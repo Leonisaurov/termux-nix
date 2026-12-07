@@ -1,418 +1,230 @@
-#!/usr/bin/env bash
-# termux-nix (host) — provision a Termux environment through termux-runtime,
-# install Nix inside it, and switch the package manager between apt and nix.
-#
-# Usage:
-#   termux-nix doctor                 host + guest capability report
-#   termux-nix setup [--reset]        create env, download Nix, install it, deploy guest files
-#   termux-nix switch --to nix|apt    switch the package manager of the environment
-#   termux-nix restore                restore the stock Termux package tools
-#   termux-nix status                 show the current manager and Nix state
-#   termux-nix run [--] cmd...        run a command inside the environment
-#   termux-nix shell                 interactive shell inside the environment
-#   termux-nix verify                end-to-end checks (version, eval, build, flakes)
-#   termux-nix env ...               passthrough to `termux-runtime env`
-#
-# Common options: --arch x86_64|aarch64|armv7|i686  --env NAME  --backend auto|ns|proot
-# Environment: TERMUX_RUNTIME (default: termux-runtime), TERMUX_RUNTIME_STORE.
-# The guest snippets below are deliberately single-quoted: their $VARS must
-# expand inside the Termux environment, not on the host. Word splitting in a
-# few `set -- $(...)` idioms and the `A && B || C` reporting lines are
-# intentional as well.
-# shellcheck disable=SC2016,SC2086,SC2015
-set -uo pipefail
+#!/bin/sh
+# termux-nix — Nix-backed package manager frontend for the Termux base system.
+# Installed at $PREFIX/bin/termux-nix by the host-side termux-nix setup.
+# The `pkg` shim dispatches here when the manager state is "nix".
+# SC2046: package ref lists are intentionally word-split into positional args.
+# SC1091: apt-env.sh lives in the guest filesystem at runtime.
+# shellcheck disable=SC2046,SC1091
+set -eu
 
-HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# shellcheck source=/dev/null
-. "$HERE/lib/nix-release.sh"
+PREFIX_GUEST="${PREFIX:-/data/data/com.termux/files/usr}"
+STATE_DIR="$PREFIX_GUEST/etc/termux-nix"
+MANAGER_FILE="$STATE_DIR/manager"
+NIX_SYS_BIN=/nix/var/nix/profiles/default/bin
+NIX_USER_BIN="${HOME}/.nix-profile/bin"
+# nix profile (>=2.14) uses the per-user profile, not ~/.nix-profile.
+NIX_PROFILE_BIN="/nix/var/nix/profiles/per-user/$(id -un 2>/dev/null || printf '%s' "${USER:-termux}")/profile/bin"
 
-TR="${TERMUX_RUNTIME:-termux-runtime}"
-ENV_NAME="${TERMUX_NIX_ENV:-termux-nix}"
-BACKEND=auto
-ARCH=""
+PATH="$NIX_PROFILE_BIN:$NIX_USER_BIN:$NIX_SYS_BIN:$PREFIX_GUEST/bin:$PATH"
+export PATH
+# Nix binaries are glibc ELFs; Termux's Bionic preload breaks them.
+# (the apt escape hatch re-adds the needed shims itself)
+unset LD_PRELOAD
 
-say() { printf '%s\n' "$*"; }
-ok()  { printf '  ok  %s\n' "$*"; }
-bad() { printf 'termux-nix: %s\n' "$*" >&2; }
-die() { bad "$*"; exit 1; }
+manager() { cat "$MANAGER_FILE" 2>/dev/null || echo apt; }
 
-host_arch() {
-  case "$(uname -m)" in
-    x86_64|amd64)   echo x86_64 ;;
-    aarch64|arm64)  echo aarch64 ;;
-    armv7l|armv8l|arm) echo armv7 ;;
-    i686|i386|x86)  echo i686 ;;
-    *) uname -m ;;
-  esac
-}
-
-need_runtime() {
-  command -v "$TR" >/dev/null 2>&1 || die "termux-runtime not found (set TERMUX_RUNTIME or put it in PATH)"
-}
-
-configure_arch() {
-  [ -n "$ARCH" ] || ARCH="$(host_arch)"
-  case "$ARCH" in
-    x86_64|aarch64|armv7|i686) ;;
-    *) die "unsupported architecture: $ARCH (x86_64, aarch64, armv7, i686)" ;;
-  esac
-}
-
-# --- termux-runtime helpers -------------------------------------------------
-
-doctor_json() {
-  "$TR" doctor --arch "$ARCH" --json 2>/dev/null
-}
-
-json_field() { # json_field FIELD  (reads stdin)
-  python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"
-}
-
-rootfs_ready() {
-  [ "$(doctor_json | json_field rootfs)" = 1 ]
-}
-
-ensure_rootfs() {
-  if rootfs_ready; then
-    ok "Termux $ARCH rootfs provisioned"
-  else
-    say "provisioning the Termux $ARCH rootfs (termux-runtime setup --arch $ARCH)"
-    "$TR" setup --arch "$ARCH" || die "termux-runtime setup failed"
-  fi
-}
-
-ensure_env() {
-  if "$TR" env list --arch "$ARCH" 2>/dev/null | awk -F'\t' 'NR>1 {print $1}' | grep -qx "$ENV_NAME"; then
-    ok "environment '$ENV_NAME' exists"
-  else
-    say "creating environment '$ENV_NAME' ($ARCH)"
-    "$TR" env create "$ENV_NAME" --arch "$ARCH" || die "termux-runtime env create failed"
-  fi
-}
-
-# Run a command inside the environment with Nix on PATH and Termux's CA bundle.
-guest_exec() {
-  "$TR" run --arch "$ARCH" --env "$ENV_NAME" --backend "$BACKEND" -- \
-    sh -c '
-      PATH="/nix/var/nix/profiles/default/bin:$HOME/.nix-profile/bin:$PATH"
-      export PATH
-      if [ -z "${NIX_SSL_CERT_FILE:-}" ] && [ -f "$PREFIX/etc/tls/cert.pem" ]; then
-        export NIX_SSL_CERT_FILE="$PREFIX/etc/tls/cert.pem"
-      fi
-      # termux-runtime preloads its Bionic compatibility shim (LD_PRELOAD) for
-      # Termux binaries. Nix binaries are glibc ELFs, and the shim NEEDs
-      # libc.so, which glibc resolves to its libc.so linker script -> invalid
-      # ELF header. Nix-side processes must run without that preload.
-      unset LD_PRELOAD
-      exec "$@"
-    ' sh "$@"
-}
-
-nix_installed() {
-  # The single-user installer may create only the per-user profile
-  # (~/.nix-profile) and no /nix/var/nix/profiles/default symlink, so ask the
-  # guest PATH instead of assuming a profile location.
-  guest_exec sh -c 'command -v nix >/dev/null' >/dev/null 2>&1
-}
-
-# --- tarball ----------------------------------------------------------------
-
-cache_dir() { printf '%s/termux-nix\n' "${XDG_CACHE_HOME:-$HOME/.cache}"; }
-
-tarball_url() {
-  case "$ARCH" in
-    x86_64) printf '%s\n' "$TERMUX_NIX_TARBALL_URL_X86_64" ;;
-    aarch64) printf '%s\n' "$TERMUX_NIX_TARBALL_URL_AARCH64" ;;
-    *) return 1 ;;
-  esac
-}
-
-tarball_sha() {
-  case "$ARCH" in
-    x86_64) printf '%s\n' "$TERMUX_NIX_TARBALL_SHA256_X86_64" ;;
-    aarch64) printf '%s\n' "$TERMUX_NIX_TARBALL_SHA256_AARCH64" ;;
-    *) return 1 ;;
-  esac
-}
-
-fetch_tarball() { # echoes the host path of the verified tarball
-  local url sha file
-  url=$(tarball_url) || return 1
-  sha=$(tarball_sha) || return 1
-  mkdir -p "$(cache_dir)" || return 1
-  file="$(cache_dir)/nix-$TERMUX_NIX_NIX_VERSION-$ARCH-linux.tar.xz"
-  if [ -f "$file" ] && printf '%s  %s\n' "$sha" "$file" | sha256sum -c - >/dev/null 2>&1; then
-    printf '%s\n' "$file"
-    return 0
-  fi
-  say "downloading $url" >&2
-  curl -fL --retry 3 -o "$file.part" "$url" >&2 || return 1
-  printf '%s  %s\n' "$sha" "$file.part" | sha256sum -c - >&2 || { bad "sha256 mismatch for $url"; rm -f "$file.part"; return 1; }
-  mv "$file.part" "$file"
-  printf '%s\n' "$file"
-}
-
-# --- commands ---------------------------------------------------------------
-
-cmd_doctor() {
-  need_runtime; configure_arch
-  say "host arch: $(uname -m)   target: $ARCH   env: $ENV_NAME"
-  doctor_json | python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-for k in ("target_arch","rootfs","userns","ptrace","qemu","qemu_runtime","network","selected_backend"):
-    print(f"  {k:16s} {d.get(k)}")
-b=d.get("blockers") or []
-print("  blockers        " + ("none" if not b else "; ".join(b)))
-'
-  if guest_exec true >/dev/null 2>&1; then
-    say "guest:"
-    guest_exec sh -c 'printf "  %-16s %s\n" prefix "$PREFIX"; printf "  %-16s %s\n" home "$HOME"; id | sed "s/^/  identity         /"'
-    if nix_installed; then
-      guest_exec sh -c 'printf "  %-16s %s\n" nix "$(nix --version 2>/dev/null || echo broken)"'
-      guest_exec sh -c 'cat "$PREFIX/etc/termux-nix/manager" 2>/dev/null | sed "s/^/  manager          /"'
-    else
-      say "  nix              not installed (run: termux-nix setup)"
-    fi
-  else
-    say "guest: environment '$ENV_NAME' not created yet (run: termux-nix setup)"
-  fi
-}
-
-cmd_setup() {
-  local reset=0
-  while [ $# -gt 0 ]; do
+use_nixpkgs() {
     case "$1" in
-      --reset) reset=1; shift ;;
-      *) die "unknown option for setup: $1 (usage: termux-nix setup [--reset])" ;;
+        *#*) printf '%s\n' "$1" ;;
+        *)   printf 'nixpkgs#%s\n' "$1" ;;
     esac
-  done
-  need_runtime; configure_arch
-  case "$ARCH" in
-    x86_64|aarch64) ;;
-    *) die "Nix release tarballs are available for x86_64 and aarch64; $ARCH is not supported by setup" ;;
-  esac
-  ensure_rootfs
-  ensure_env
-
-  if [ "$reset" = 1 ]; then
-    say "resetting the Nix installation in '$ENV_NAME'"
-    # chmod first: the store is read-only and PRoot's fake root has no
-    # DAC override, so rm cannot unlink files from 0555 directories.
-    guest_exec sh -c 'chmod -R u+w /nix 2>/dev/null; rm -rf /nix/store /nix/var "$HOME/.nix-profile"' \
-      || die "reset failed"
-  fi
-
-  local tb
-  tb=$(fetch_tarball) || die "could not obtain the Nix $TERMUX_NIX_NIX_VERSION tarball for $ARCH"
-
-  if nix_installed; then
-    ok "Nix already installed in '$ENV_NAME'"
-  else
-    say "unpacking Nix $TERMUX_NIX_NIX_VERSION inside the environment"
-    cat "$tb" | guest_exec sh -c '
-      set -e
-      src="$HOME/.cache/termux-nix/src"
-      rm -rf "$src"; mkdir -p "$src"
-      tar -xJ -C "$src"
-      mkdir -p /nix/store /nix/var/nix
-      d=$(ls -d "$src"/nix-*-linux | head -n 1)
-      cd "$d"
-      # The official 2.36 tarball defaults build-users-group to nixbld, which
-      # does not exist on Termux; single-user installs must clear it.
-      # filter-syscalls is disabled because QEMU (cross-arch runs) cannot
-      # load the seccomp BPF program ("unable to load seccomp BPF program:
-      # Invalid argument").
-      NIX_CONFIG="build-users-group =
-sandbox = false
-filter-syscalls = false" \
-      USER="${USER:-$(id -un 2>/dev/null || echo root)}" NIX_BECOME=true \
-        ./install --no-daemon --yes --no-channel-add --no-modify-profile
-    ' || die "Nix installation failed inside the environment (retry with: termux-nix --arch $ARCH setup --reset)"
-  fi
-
-  deploy_guest_files
-
-  # nix.conf: /etc/nix when writable, otherwise the per-user config.
-  guest_exec sh -c '
-    set -e
-    if mkdir -p /etc/nix 2>/dev/null && [ -w /etc/nix ]; then
-      cp "$HOME/.cache/termux-nix/bundle/guest/nix.conf" /etc/nix/nix.conf
-      echo "nix.conf installed at /etc/nix/nix.conf"
-    else
-      mkdir -p "$HOME/.config/nix"
-      cp "$HOME/.cache/termux-nix/bundle/guest/nix.conf" "$HOME/.config/nix/nix.conf"
-      echo "nix.conf installed at $HOME/.config/nix/nix.conf"
-    fi
-  ' || die "could not install nix.conf"
-
-  guest_exec sh -c '
-    set -e
-    mkdir -p "$PREFIX/etc/termux-nix" "$PREFIX/etc/profile.d"
-    [ -f "$PREFIX/etc/termux-nix/manager" ] || echo apt > "$PREFIX/etc/termux-nix/manager"
-    install -m 644 "$HOME/.cache/termux-nix/bundle/guest/profile.d-termux-nix.sh" "$PREFIX/etc/profile.d/termux-nix.sh"
-    # Login shells read etc/profile (which sources profile.d); interactive
-    # non-login shells only read ~/.bashrc, so hook it there too.
-    touch "$HOME/.bashrc"
-    if ! grep -q "termux-nix/profile hook" "$HOME/.bashrc"; then
-      printf "\n# termux-nix/profile hook\n[ -f \"\$PREFIX/etc/profile.d/termux-nix.sh\" ] && . \"\$PREFIX/etc/profile.d/termux-nix.sh\"\n" >> "$HOME/.bashrc"
-    fi
-  ' || die "could not install the profile hook"
-
-  ok "Nix $TERMUX_NIX_NIX_VERSION installed in environment '$ENV_NAME' ($ARCH)"
-  say "next: termux-nix switch --to nix   (or use 'nix' directly)"
 }
 
-deploy_guest_files() {
-  say "deploying termux-nix guest files"
-  tar -C "$HERE" -cf - guest | guest_exec sh -c '
-    set -e
-    b="$HOME/.cache/termux-nix/bundle"
-    rm -rf "$b"; mkdir -p "$b"
-    tar --no-same-owner -xf - -C "$b"
-    install -m 755 "$b/guest/termux-nix" "$PREFIX/bin/termux-nix"
-    mkdir -p "$PREFIX/etc/termux-nix"
-    install -m 644 "$b/guest/apt-env.sh" "$PREFIX/etc/termux-nix/apt-env.sh"
-  ' || die "could not deploy the guest files"
-  ok "guest files deployed"
-}
+have_nix() { command -v nix >/dev/null 2>&1; }
 
-cmd_switch() {
-  need_runtime; configure_arch
-  local to=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --to) [ $# -ge 2 ] || die "--to needs nix or apt"; to="$2"; shift 2 ;;
-      --to=*) to="${1#--to=}"; shift ;;
-      *) die "unknown option: $1 (usage: termux-nix switch --to nix|apt)" ;;
-    esac
-  done
-  [ -n "$to" ] || die "usage: termux-nix switch --to nix|apt"
-  case "$to" in nix|apt) ;; *) die "--to must be nix or apt" ;; esac
-
-  if [ "$to" = nix ]; then
-    nix_installed || die "Nix is not installed in '$ENV_NAME' yet; run: termux-nix setup"
-    guest_exec sh -c '
-      set -e
-      B="$HOME/.cache/termux-nix/bundle/guest"
-      mkdir -p "$PREFIX/etc/termux-nix"
-      for c in pkg apt apt-get; do
-        [ -e "$PREFIX/bin/$c.apt" ] || cp -p "$PREFIX/bin/$c" "$PREFIX/bin/$c.apt"
-      done
-      install -m 755 "$B/pkg" "$PREFIX/bin/pkg"
-      install -m 755 "$B/apt-shim" "$PREFIX/bin/apt"
-      install -m 755 "$B/apt-shim" "$PREFIX/bin/apt-get"
-      echo nix > "$PREFIX/etc/termux-nix/manager"
-    ' || die "switch to nix failed"
-    ok "package manager switched to nix (pkg now drives Nix; apt is disabled)"
-  else
-    guest_exec sh -c '
-      mkdir -p "$PREFIX/etc/termux-nix"
-      echo apt > "$PREFIX/etc/termux-nix/manager"
-    ' || die "switch to apt failed"
-    ok "package manager switched back to apt (shims stay installed and pass through)"
-  fi
-}
-
-# Restore the stock Termux package tools (used before uninstalling termux-nix).
-cmd_restore() {
-  need_runtime; configure_arch
-  guest_exec sh -c '
-    set -e
-    for c in pkg apt apt-get; do
-      if [ -e "$PREFIX/bin/$c.apt" ]; then mv -f "$PREFIX/bin/$c.apt" "$PREFIX/bin/$c"; fi
-    done
-    rm -f "$PREFIX/etc/termux-nix/manager"
-  ' || die "restore failed"
-  ok "stock Termux package tools restored"
-}
-
-cmd_status() {
-  need_runtime; configure_arch
-  guest_exec sh -c '
-    printf "%-10s %s\n" env "${TERMUX_NIX_ENV_NAME:-'$ENV_NAME'}"
-    printf "%-10s %s\n" arch "'"$ARCH"'"
-    printf "%-10s %s\n" manager "$(cat "$PREFIX/etc/termux-nix/manager" 2>/dev/null || echo apt)"
-    if [ -x /nix/var/nix/profiles/default/bin/nix ]; then
-      printf "%-10s %s\n" nix "$(/nix/var/nix/profiles/default/bin/nix --version)"
-    else
-      printf "%-10s %s\n" nix "not installed"
-    fi
-  '
-}
-
-cmd_run() {
-  need_runtime; configure_arch
-  [ "${1:-}" = -- ] && shift
-  if [ $# -eq 0 ]; then
-    exec "$TR" shell --arch "$ARCH" --env "$ENV_NAME" --backend "$BACKEND"
-  fi
-  guest_exec "$@"
-}
-
-cmd_shell() {
-  need_runtime; configure_arch
-  "$TR" shell --arch "$ARCH" --env "$ENV_NAME" --backend "$BACKEND"
-}
-
-cmd_env() {
-  need_runtime; configure_arch
-  "$TR" env "$@" --arch "$ARCH"
-}
-
-cmd_verify() {
-  need_runtime; configure_arch
-  local rc=0
-  say "== verify: environment '$ENV_NAME' ($ARCH) =="
-  if guest_exec sh -c 'nix --version'; then ok "nix runs"; else bad "nix --version failed"; rc=1; fi
-  if guest_exec sh -c 'nix eval --impure --expr "builtins.currentSystem"'; then ok "evaluator works"; else bad "nix eval failed"; rc=1; fi
-  if guest_exec sh -c 'nix eval --impure --expr "1 + 1"'; then ok "arithmetic eval"; else bad "arithmetic eval failed"; rc=1; fi
-  say "-- building nixpkgs#hello (needs network or cache) --"
-  if guest_exec sh -c 'nix build --no-link --print-out-paths nixpkgs#hello'; then
-    ok "nixpkgs#hello built"
-    if guest_exec sh -c 'nix run nixpkgs#hello'; then ok "nix run nixpkgs#hello"; else bad "running hello failed"; rc=1; fi
-  else
-    bad "could not build nixpkgs#hello (offline? see the error above)"; rc=1
-  fi
-  say "-- flakes --"
-  if guest_exec sh -c 'nix flake metadata nixpkgs --json >/dev/null'; then ok "flake registry + metadata"; else bad "flake metadata failed"; rc=1; fi
-  [ $rc -eq 0 ] && say "== verify: PASS ==" || say "== verify: FAIL =="
-  return $rc
-}
+die() { printf 'termux-nix: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+termux-nix — Nix as the package manager for the Termux base system
+
+Usage:
+  termux-nix install|i <pkg|flake-ref>...   install packages (bare names mean nixpkgs#<name>)
+  termux-nix remove|rm|uninstall <name>...  remove packages from the user profile
+  termux-nix list|ls                        list installed profile packages
+  termux-nix search <query>                 search nixpkgs
+  termux-nix info|show <attr>               show an attribute's description
+  termux-nix upgrade                        upgrade every profile package
+  termux-nix update                         note about registry-based nixpkgs (no-op)
+  termux-nix manager [nix|apt]              show or set the active package manager state
+  termux-nix doctor                         check nix installation health
+  termux-nix apt|apt-get <args...>          escape hatch: run the real apt/apt-get
+  termux-nix pkg <args...>                  pkg(8)-compatible frontend (used by the pkg shim)
+  termux-nix version
+
+Switching the whole system between apt and nix is done from the host side:
+  termux-nix switch --to nix     (or: termux-nix switch --to apt)
+EOF
 }
 
-main() {
-  local -a rest=()
-  while [ $# -gt 0 ]; do
+# nix profile add/remove take multiple args; build them safely with set --
+cmd_install() {
+    [ $# -ge 1 ] || die "install needs at least one package (e.g. termux-nix install git)"
+    set -- $(pkg_refs "$@")
+    nix profile add "$@"
+}
+
+cmd_remove() {
+    [ $# -ge 1 ] || die "remove needs at least one package name"
+    set -- $(for a in "$@"; do case "$a" in -*) ;; *) printf '%s\n' "$a" ;; esac; done)
+    [ $# -ge 1 ] || die "remove needs at least one package name"
+    nix profile remove "$@"
+}
+
+cmd_list()    { nix profile list; }
+
+cmd_search()  { [ $# -ge 1 ] || die "usage: termux-nix search <query>"; nix search nixpkgs "$@"; }
+
+cmd_upgrade() { nix profile upgrade --all; }
+
+cmd_update()  { printf 'termux-nix: nixpkgs is resolved through the flake registry (nixpkgs -> github:NixOS/nixpkgs/nixos-unstable); nothing to update. Use "termux-nix upgrade".\n'; }
+
+cmd_info() {
+    [ $# -eq 1 ] || die "usage: termux-nix info <attr>"
+    ref=$(use_nixpkgs "$1")
+    nix eval --raw "$ref.meta.description" 2>/dev/null \
+        || nix eval --raw "$ref.description"
+}
+
+cmd_manager() {
+    if [ $# -eq 0 ]; then
+        manager
+        return 0
+    fi
     case "$1" in
-      --arch) [ $# -ge 2 ] || die "--arch needs a value"; ARCH="$2"; shift 2 ;;
-      --arch=*) ARCH="${1#--arch=}"; shift ;;
-      --env) [ $# -ge 2 ] || die "--env needs a name"; ENV_NAME="$2"; shift 2 ;;
-      --env=*) ENV_NAME="${1#--env=}"; shift ;;
-      --backend) [ $# -ge 2 ] || die "--backend needs a value"; BACKEND="$2"; shift 2 ;;
-      --backend=*) BACKEND="${1#--backend=}"; shift ;;
-      *) rest+=("$1"); shift ;;
+        nix|apt)
+            mkdir -p "$STATE_DIR"
+            printf '%s\n' "$1" > "$MANAGER_FILE"
+            printf 'package manager set to %s\n' "$1"
+            ;;
+        *) die "unknown manager: $1 (expected nix or apt)" ;;
     esac
-  done
-  set -- "${rest[@]}"
-  local cmd="${1:-}"
-  [ $# -gt 0 ] && shift
-  case "$cmd" in
-    doctor) cmd_doctor "$@" ;;
-    setup) cmd_setup "$@" ;;
-    switch) cmd_switch "$@" ;;
-    restore) cmd_restore "$@" ;;
-    status) cmd_status "$@" ;;
-    run) cmd_run "$@" ;;
-    shell) cmd_shell "$@" ;;
-    env) cmd_env "$@" ;;
-    verify) cmd_verify "$@" ;;
-    help|--help|-h|"") usage ;;
-    *) die "unknown command: $cmd (see 'termux-nix help')" ;;
-  esac
 }
 
-main "$@"
+cmd_apt_escape() {
+    base="$1"; shift
+    real="$PREFIX_GUEST/bin/$base.apt"
+    [ -x "$real" ] || die "the real $base is not backed up at $real (was termux-nix set up correctly?)"
+    . "$PREFIX_GUEST/etc/termux-nix/apt-env.sh" 2>/dev/null || true
+    exec "$real" "$@"
+}
+
+cmd_doctor() {
+    rc=0
+    printf 'manager state : %s\n' "$(manager)"
+    if have_nix; then
+        printf 'nix           : %s\n' "$(nix --version)"
+        printf 'nix path      : %s\n' "$(command -v nix)"
+        if eval_out=$(nix eval --impure --expr 'builtins.currentSystem' 2>&1); then
+            printf 'evaluator     : ok (%s)\n' "$eval_out"
+        else
+            printf 'evaluator     : FAILED\n%s\n' "$eval_out"; rc=1
+        fi
+        if [ -r /etc/nix/nix.conf ]; then
+            printf 'nix.conf      : /etc/nix/nix.conf\n'
+        elif [ -r "$HOME/.config/nix/nix.conf" ]; then
+            printf 'nix.conf      : %s\n' "$HOME/.config/nix/nix.conf"
+        else
+            printf 'nix.conf      : MISSING\n'; rc=1
+        fi
+        if [ -w /nix/store ]; then
+            printf 'store         : writable\n'
+        else
+            printf 'store         : NOT writable\n'; rc=1
+        fi
+    else
+        printf 'nix           : NOT FOUND on PATH\n'; rc=1
+    fi
+    if [ -n "${NIX_SSL_CERT_FILE:-}" ]; then
+        printf 'ca bundle     : %s\n' "$NIX_SSL_CERT_FILE"
+    else
+        printf 'ca bundle     : NIX_SSL_CERT_FILE unset\n'
+    fi
+    return $rc
+}
+
+# --- pkg(8) compatibility layer --------------------------------------------
+
+pkg_refs() {
+    # print use_nixpkgs for every non-flag argument, one per line
+    for a in "$@"; do
+        case "$a" in
+            -*) ;; # drop apt-style flags
+            *)  use_nixpkgs "$a" ;;
+        esac
+    done
+}
+
+cmd_pkg() {
+    sub="${1:-}"; [ $# -gt 0 ] && shift
+    case "$sub" in
+        install|i|add)
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): install needs at least one package" >&2; exit 2; }
+            set -- $(pkg_refs "$@")
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): no package names given" >&2; exit 2; }
+            nix profile add "$@" ;;
+        reinstall|rei)
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): reinstall needs at least one package" >&2; exit 2; }
+            for a in "$@"; do
+                case "$a" in -*) continue ;; esac
+                nix profile remove "$a" >/dev/null 2>&1 || true
+            done
+            set -- $(pkg_refs "$@")
+            nix profile add "$@" ;;
+        uninstall|remove|rm|purge|autoremove)
+            set -- $(for a in "$@"; do case "$a" in -*) ;; *) printf '%s\n' "$a" ;; esac; done)
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): remove needs at least one package" >&2; exit 2; }
+            nix profile remove "$@" ;;
+        list|list-installed|list-packages|listinstalled)
+            nix profile list ;;
+        search|search-string|find)
+            [ $# -ge 1 ] || { echo "usage: pkg search <query>" >&2; exit 2; }
+            nix search nixpkgs "$@" ;;
+        show|info|showpkg)
+            [ $# -eq 1 ] || { echo "usage: pkg show <attr>" >&2; exit 2; }
+            cmd_info "$1" ;;
+        upgrade|upgrade-package|full-upgrade|dist-upgrade|upgrade-system|upgrade-all)
+            nix profile upgrade --all ;;
+        update)
+            cmd_update ;;
+        files|file|listfiles)
+            echo "termux-nix(pkg): 'pkg $sub' is not supported by the Nix backend; use 'nix path-info -rL <outPath>'" >&2; exit 2 ;;
+        depends|rdepends|build-dep)
+            echo "termux-nix(pkg): 'pkg $sub' is not supported by the Nix backend; use 'nix show-derivation nixpkgs#<attr>'" >&2; exit 2 ;;
+        help|--help|-h)
+            usage ;;
+        --version|-v|-V|version)
+            printf 'termux-nix pkg-shim (Nix %s)\n' "$(nix --version 2>/dev/null | awk '{print $3}')" ;;
+        "")
+            usage >&2; exit 2 ;;
+        *)
+            echo "termux-nix(pkg): unknown command '$sub' (nix backend). See 'termux-nix help'." >&2; exit 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    manager|apt|apt-get|version|--version|-v|help|--help|-h|"")
+        : # allowed without nix present
+        ;;
+    *)
+        have_nix || die "nix is not installed or not on PATH; run: termux-nix setup (from the host)"
+        ;;
+esac
+
+case "${1:-}" in
+    install|i|add)        shift; cmd_install "$@" ;;
+    remove|rm|uninstall)  shift; cmd_remove "$@" ;;
+    list|ls)              shift; cmd_list "$@" ;;
+    search)               shift; cmd_search "$@" ;;
+    upgrade)              shift; cmd_upgrade "$@" ;;
+    update)               cmd_update ;;
+    info|show)            shift; cmd_info "$@" ;;
+    doctor)               shift; cmd_doctor "$@" ;;
+    manager)              shift; cmd_manager "$@" ;;
+    apt)                  shift; cmd_apt_escape apt "$@" ;;
+    apt-get)              shift; cmd_apt_escape apt-get "$@" ;;
+    pkg)                  shift; cmd_pkg "$@" ;;
+    version|--version|-v) printf 'termux-nix (guest) 0.1.0\n' ;;
+    help|--help|-h|"")    usage ;;
+    *)                    echo "termux-nix: unknown command '$1'" >&2; usage >&2; exit 2 ;;
+esac

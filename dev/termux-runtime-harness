@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# termux-runtime-harness - development/test harness for termux-nix.
+#
+# termux-runtime emulates a Termux userland on this Linux host so install.sh
+# can be exercised without a phone. It is NOT part of the product: on a real
+# device you run ./install.sh directly inside Termux.
+#
+# Usage:
+#   dev/termux-runtime-harness setup [--arch ARCH]     provision rootfs + env
+#   dev/termux-runtime-harness push  [--arch ARCH]     copy this repo to ~/termux-nix
+#   dev/termux-runtime-harness run   [--arch ARCH] [--] cmd...
+#   dev/termux-runtime-harness shell [--arch ARCH]
+#   dev/termux-runtime-harness env   ...               passthrough to termux-runtime env
+#   dev/termux-runtime-harness doctor [--arch ARCH]
+#
+# Options: --arch x86_64|aarch64|... --env NAME (default termux-nix)
+#          --backend auto|ns|proot
+# Environment: TERMUX_RUNTIME (default termux-runtime), TERMUX_RUNTIME_STORE.
+set -uo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+TR="${TERMUX_RUNTIME:-termux-runtime}"
+ENV_NAME="${TERMUX_NIX_ENV:-termux-nix}"
+BACKEND=auto
+ARCH=""
+
+die() { printf 'harness: %s\n' "$*" >&2; exit 1; }
+
+host_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo x86_64 ;;
+    aarch64|arm64) echo aarch64 ;;
+    armv7l|armv8l|arm) echo armv7 ;;
+    i686|i386|x86) echo i686 ;;
+    *) uname -m ;;
+  esac
+}
+
+need_runtime() { command -v "$TR" >/dev/null 2>&1 || die "termux-runtime not found (set TERMUX_RUNTIME)"; }
+
+rootfs_ready() {
+  [ "$("$TR" doctor --arch "$ARCH" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("rootfs",0))')" = 1 ]
+}
+
+ensure_env() {
+  if "$TR" env list --arch "$ARCH" 2>/dev/null | awk -F'\t' 'NR>1 {print $1}' | grep -qx "$ENV_NAME"; then
+    printf '  ok  environment %s exists\n' "$ENV_NAME"
+  else
+    printf 'creating environment %s (%s)\n' "$ENV_NAME" "$ARCH"
+    "$TR" env create "$ENV_NAME" --arch "$ARCH" || die "env create failed"
+  fi
+}
+
+guest_run() {
+  "$TR" run --arch "$ARCH" --env "$ENV_NAME" --backend "$BACKEND" -- "$@"
+}
+
+cmd_setup() {
+  need_runtime
+  rootfs_ready || "$TR" setup --arch "$ARCH" || die "rootfs setup failed"
+  ensure_env
+}
+
+cmd_push() {
+  need_runtime
+  tar -C "$HERE" --exclude ./.git --exclude ./.cache -cf - . \
+    | guest_run sh -c 'mkdir -p "$HOME/termux-nix" && tar --no-same-owner -xf - -C "$HOME/termux-nix"' \
+    || die "push failed"
+  printf '  ok  repo copied to ~/termux-nix in %s (%s)\n' "$ENV_NAME" "$ARCH"
+}
+
+cmd_doctor() { need_runtime; "$TR" doctor --arch "$ARCH" --json; }
+
+cmd_env() { need_runtime; "$TR" env "$@" --arch "$ARCH"; }
+
+main() {
+  local -a rest=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --arch) ARCH="$2"; shift 2 ;;
+      --arch=*) ARCH="${1#--arch=}"; shift ;;
+      --env) ENV_NAME="$2"; shift 2 ;;
+      --env=*) ENV_NAME="${1#--env=}"; shift ;;
+      --backend) BACKEND="$2"; shift 2 ;;
+      --backend=*) BACKEND="${1#--backend=}"; shift ;;
+      *) rest+=("$1"); shift ;;
+    esac
+  done
+  set -- "${rest[@]}"
+  [ -n "$ARCH" ] || ARCH="$(host_arch)"
+  local cmd="${1:-}"
+  [ $# -gt 0 ] && shift
+  case "$cmd" in
+    setup) cmd_setup ;;
+    push) cmd_push ;;
+    run) [ "${1:-}" = -- ] && shift; guest_run "$@" ;;
+    shell) need_runtime; "$TR" shell --arch "$ARCH" --env "$ENV_NAME" --backend "$BACKEND" ;;
+    env) cmd_env "$@" ;;
+    doctor) cmd_doctor ;;
+    *) die "unknown command: $cmd (setup|push|run|shell|env|doctor)" ;;
+  esac
+}
+
+main "$@"

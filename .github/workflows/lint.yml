@@ -10,15 +10,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax check
         run: |
-          bash -n bin/termux-nix
-          bash -n tests/smoke.sh
-          sh -n guest/termux-nix
-          sh -n guest/pkg
-          sh -n guest/apt-shim
-          sh -n guest/apt-env.sh
-          sh -n guest/profile.d-termux-nix.sh
+          bash -n install.sh
+          bash -n dev/smoke.sh
+          bash -n dev/termux-runtime-harness
+          sh -n bin/termux-nix
+          sh -n share/pkg
+          sh -n share/apt-shim
+          sh -n share/apt-env.sh
+          sh -n share/profile.d-termux-nix.sh
       - name: ShellCheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck -x bin/termux-nix tests/smoke.sh
-          shellcheck -s sh guest/termux-nix guest/pkg guest/apt-shim guest/apt-env.sh guest/profile.d-termux-nix.sh
+          shellcheck -x install.sh dev/smoke.sh dev/termux-runtime-harness
+          shellcheck -s sh bin/termux-nix share/pkg share/apt-shim share/apt-env.sh share/profile.d-termux-nix.sh
