@@ -10,6 +10,7 @@ if [ "$state" = nix ]; then
     unset LD_PRELOAD
     exec "$PREFIX_GUEST/bin/termux-nix" pkg "$@"
 fi
+# shellcheck source=/dev/null
 . "$PREFIX_GUEST/etc/termux-nix/apt-env.sh" 2>/dev/null || true
 real="$PREFIX_GUEST/bin/pkg.apt"
 [ -x "$real" ] || { echo "pkg shim: real pkg ($real) not found; reinstall termux-tools" >&2; exit 127; }

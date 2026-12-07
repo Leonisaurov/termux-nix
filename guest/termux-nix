@@ -2,6 +2,9 @@
 # termux-nix — Nix-backed package manager frontend for the Termux base system.
 # Installed at $PREFIX/bin/termux-nix by the host-side termux-nix setup.
 # The `pkg` shim dispatches here when the manager state is "nix".
+# SC2046: package ref lists are intentionally word-split into positional args.
+# SC1091: apt-env.sh lives in the guest filesystem at runtime.
+# shellcheck disable=SC2046,SC1091
 set -eu
 
 PREFIX_GUEST="${PREFIX:-/data/data/com.termux/files/usr}"
