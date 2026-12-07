@@ -163,6 +163,7 @@ def main() -> int:
             "pname": name,
             "version": pkg["Version"],
             "arch": pkg.get("Architecture", args.arch),
+            "system": f"{args.arch}-android",
             "url": f"{BASE_URL}/{pkg['Filename']}",
             "sha256": pkg["SHA256"],
             "depends": deps,
@@ -194,7 +195,7 @@ let
   prefix = "{PREFIX}";
   spec = builtins.fromJSON (builtins.readFile ./packages.json);
 
-  importDeb = {{ pname, version, arch, url, sha256, depends ? [ ] }}:
+  importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ] }}:
     let
       deb = builtins.fetchurl {{
         inherit url sha256;
@@ -204,7 +205,7 @@ let
     in
     derivation {{
       name = "termux-${{pname}}-${{builtins.replaceStrings [ ":" ] [ "_" ] version}}-${{arch}}";
-      system = builtins.currentSystem;
+      inherit system;
       PATH = "${{prefix}}/bin";
       builder = "${{prefix}}/bin/bash";
       args = [

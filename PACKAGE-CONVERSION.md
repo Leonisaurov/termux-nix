@@ -88,6 +88,16 @@ Convertir las recetas `build.sh` en derivaciones Nix que compilen con
 - Paquetes que puedan aislarse con S2, con tests.
 - S3 solo donde haga falta reproducibilidad desde fuente.
 
+## Modos de uso y estrategia (propuesta)
+
+- **Modo A (coexistencia con APT)**: S1 mezclaría el `$PREFIX/lib` de Nix con
+  el de APT en runtime; dos paquetes podrían resolver una librería de versión
+  distinta. Para coexistencia segura la opción es S2 (RUNPATH por cierre) o
+  limitarse a paquetes autocontenidos. Queda abierto.
+- **Modo B (gestor principal)**: S1 con generaciones de `$PREFIX` es el modelo
+  natural: una generación es el prefijo completo y el rollback es atómico a
+  nivel de generación.
+
 ## Evidencia recogida
 
 Muestra de 20 .debs oficiales aarch64 (hello, libiconv, readline,

@@ -1,3 +1,6 @@
+# Copia de la receta oficial de termux-packages. Único cambio funcional:
+# --enable-cplusplus (ver TERMUX_PKG_EXTRA_CONFIGURE_ARGS). Al actualizar
+# libgc aguas arriba, resincronizar esta receta y conservar ese flag.
 TERMUX_PKG_HOMEPAGE=https://www.hboehm.info/gc/
 TERMUX_PKG_DESCRIPTION="Library providing the Boehm-Demers-Weiser conservative garbage collector"
 TERMUX_PKG_LICENSE="MIT"

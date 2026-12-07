@@ -81,6 +81,7 @@ class GenerationTests(unittest.TestCase):
             manifest = json.loads((out / "packages.json").read_text())
             self.assertEqual(set(manifest), {"hello", "libiconv"})
             self.assertEqual(manifest["hello"]["depends"], ["libiconv"])
+            self.assertEqual(manifest["hello"]["system"], "aarch64-android")
             report = json.loads((out / "report.json").read_text())
             self.assertEqual(report["cycles"], [])
             self.assertEqual(report["unresolved"], [])

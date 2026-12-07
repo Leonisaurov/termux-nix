@@ -21,8 +21,12 @@ funciona como programa nativo de Bionic**, con el store dentro de Termux
 - Suite funcional: 109 PASS / 8 FAIL / 21 SKIP; los FAIL clasificados como
   artefactos del entorno o funcionalidad fuera del objetivo, ninguno
   demostrado como bug del port.
-- Convertidor prototipo Termux APT → Nix: `hello`, `ripgrep` y el cierre de
-  `git` (14 paquetes) construidos; `git` ejecuta desde el store.
+- Convertidor prototipo Termux APT → Nix: `hello`, `ripgrep` y los cierres de
+  `git` (14), `python` (17) y `bash` (48) construidos; `git`, `python` y `bash`
+  ejecutan desde el store.
+- Recetas `libblake3` y `libgc` (C++ habilitado) validadas con el motor real de
+  termux-packages, tanto en on-device (Termux Runtime) como en el contenedor
+  Docker oficial (x86_64). Receta `nix`: build en contenedor en curso.
 
 ## No verificado / pendiente
 
