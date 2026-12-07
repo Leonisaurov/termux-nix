@@ -103,13 +103,39 @@ Con `NIX_CONFIG="filter-syscalls = false"`:
   (2), `ripgrep` (2) y `git` (14) construidos en el store; `hello` y
   `git` ejecutan desde el store path. `git` tiene 8 referencias directas.
 - Dos bugs reales corregidos: epoch `:` en el nombre de derivación y en el
-  nombre de `fetchurl`.
+  nombre de `fetchurl`. También se corrigió el filtro de payload y se añadió
+  extracción del árbol `control/` (conffiles y scripts) a
+  `nix-support/control/`.
+- `scripts/termux-link.py`: prototipo de activación S1 (symlinks por archivo,
+  detección de colisiones, journal y rollback) probado con `hello` en un
+  prefijo falso: 6 enlaces, ejecución, rollback y colisión detectada.
+- Tests unitarios del conversor: `python3 -m unittest discover -s tests`
+  (5 tests, OK).
 - Repo reorganizado según ADR-0006: intento glibc movido a
   `legacy/glibc-attempt/`; README nuevo; recetas iniciales en `packages/`
   (`nix`, `libblake3`, `libgc` con C++ habilitado).
 - Los 3 parches aplican limpios (`patch -p1 --dry-run`) sobre el tarball
   oficial de Nix 2.36.0; los SHA256 de Nix y BLAKE3 están fijados en las
   recetas.
+
+### Recetas validadas con el motor real de termux-packages
+
+Overlay inyectado en una copia del clon oficial y construido con
+`build-package.sh`:
+
+| Receta | Entorno | Resultado |
+| --- | --- | --- |
+| `libblake3` 1.8.9 | on-device (Termux Runtime x86_64, proot, no-root) | **PASS** (`build of 'libblake3' done`) |
+| `libblake3` 1.8.9 | contenedor Docker `ghcr.io/termux/package-builder` x86_64 | **PASS** |
+| `libgc` 8.2.12 + C++ | on-device (proot) | **PASS**, instala `gc/gc_cpp.h` y `gc_allocator.h` |
+| `libgc` 8.2.12 + C++ | contenedor Docker x86_64 | **PASS** |
+| `nix` 2.36.0 | contenedor Docker x86_64 | en ejecución al escribir esto |
+
+Notas del motor: en on-device builds hay que ejecutar con
+`LD_PRELOAD=$PREFIX/lib/libtermux-exec.so:...` y con `bash build-package.sh`
+(no hay `/bin/bash`); como el entorno de laboratorio corre como root, se usa el
+backend `proot`, que presenta uid de app (`u0_a1`). `autoreconf` hizo falta para
+`libgc` (`autoconf`, `automake`, `libtool`).
 
 ### aarch64
 

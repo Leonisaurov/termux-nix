@@ -44,6 +44,22 @@ autorización.
   `allow-symlinked-store = true` (también probable en Android real, donde
   `/data/data` suele apuntar a `/data/user/0`).
 
+## TR-005: el prefijo real del guest es `/data/com.termux`, no `/data/data/com.termux`
+
+- Observado: `$PREFIX` se imprime como `/data/data/com.termux/files/usr`, pero
+  `/data/data/com.termux` es un symlink a `../com.termux`. El toolchain de
+  termux-packages hornea RUNPATH como
+  `/data/com.termux/files/usr/bin/../../usr/lib` (ruta canónica).
+- Android real: `/data/data` suele ser symlink a `/data/user/0`; el RUNPATH
+  horneado por el mismo toolchain sería otro. La ruta lógica `/data/data/...`
+  es la estable.
+- Efecto: en el laboratorio un RUNPATH `/data/com.termux/...` funciona; en un
+  dispositivo real esa ruta no existe. Para validar RUNPATH hay que comparar
+  contra el prefijo lógico y no dar por bueno el valor canónico del runtime.
+- Caso mínimo: construir cualquier paquete con `-Wl,-rpath=$PREFIX/lib` y
+  leer con `readelf -d`.
+- No se modifica el runtime; se documenta y se valida en dispositivo.
+
 ## TR-004: sin user namespaces anidados
 
 - Observado: `unshare(CLONE_NEWUSER|CLONE_NEWNS)` → EPERM dentro del backend

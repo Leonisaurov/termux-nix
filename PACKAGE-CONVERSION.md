@@ -134,6 +134,7 @@ Probado en Termux Runtime x86_64 con Nix 2.36.0 nativo:
 | `ripgrep` | 2 | build PASS |
 | `git` | 14 | build PASS, `git --version` desde store, 8 referencias directas |
 | `python` | 17 | build PASS, `python3 -c 'print(6*7)'` → `42` desde store |
+| `bash` | 48 | build PASS, `bash --version` desde store, 5 referencias, `conffiles` preservados en `nix-support/control/` |
 
 Problemas reales encontrados y corregidos en el prototipo:
 

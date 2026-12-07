@@ -41,6 +41,28 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
 - Nota: solo se ejecuta en el camino de sandbox; con `sandbox = false` no se
   usa, pero debe compilar.
 
+## 0004 — fallback de `sandbox-shell` en cross-compilación
+
+- Archivo: `src/libstore/meson.build`.
+- Síntoma: `#if HAVE_EMBEDDED_SANDBOX_SHELL` con el macro indefinido
+  (`-Werror,-Wundef`) si `find_program(sandbox-shell)` no encuentra nada.
+- Causa: en build cruzado `find_program` solo ve el host, no el target; si no
+  hay busybox, no se define ni `HAVE_EMBEDDED_SANDBOX_SHELL` ni `SANDBOX_SHELL`.
+- Parche: rama `else` que define `HAVE_EMBEDDED_SANDBOX_SHELL=0` y
+  `SANDBOX_SHELL=/system/bin/sh` (shell de Android en el target). La receta
+  pasa `-Dlibstore:sandbox-shell=/system/bin/sh` para que sea determinista.
+- Nota: con `sandbox = false` es inerte; no se presenta como sandbox funcional.
+
+## 0005 — `libgc` con interfaz C++ (receta del overlay, no parche de Nix)
+
+- Archivo: `packages/libgc/build.sh` (copia de la receta de Termux).
+- Síntoma: `fatal error: 'gc/gc_cpp.h' file not found` al compilar `libexpr`.
+- Causa: la receta oficial no pasa `--enable-cplusplus`; bdwgc no instala
+  `gc_cpp.h`, `gc_allocator.h` ni `libgccpp`.
+- Solución: añadir `--enable-cplusplus` al configure.
+- Verificado: build con el motor de termux-packages (on-device x86_64 y
+  contenedor Docker x86_64), headers instalados.
+
 ## Sin parche: opciones upstream
 
 - `-Dlibcmd:readline-flavor=readline` evita `editline.pc` (Termux no lo

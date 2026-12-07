@@ -12,6 +12,7 @@ jobs:
         run: |
           bash -n legacy/glibc-attempt/smoke.sh
           bash -n dev/termux-runtime-harness
+          bash -n scripts/validate-deb.sh
           for recipe in packages/*/build.sh; do bash -n "$recipe"; done
           bash -n legacy/glibc-attempt/install.sh
           sh -n legacy/glibc-attempt/bin/termux-nix
@@ -20,6 +21,8 @@ jobs:
           sh -n legacy/glibc-attempt/share/apt-env.sh
           sh -n legacy/glibc-attempt/share/profile.d-termux-nix.sh
           python3 -m py_compile scripts/*.py
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
       - name: ShellCheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck

@@ -19,7 +19,7 @@ Fuente: `src/*/meson.build`, `src/libstore/meson.options`, y catálogo
 | meson | >= 1.x | NO empaquetado | — | PORT/UPSTREAM | `pip install meson` (1.12.1) en laboratorio; empaquetar para CI |
 | ninja | — | `ninja` | 1.13.2 | OK | |
 | bison / flex | parser | `bison` 3.8.2 / `flex` 2.7.17 | OK | |
-| libblake3 | >= 1.8.2 | NO | — | **PORT** | BLAKE3 1.8.9 compilado en laboratorio (CMake, `libblake3.a` + `.pc`) |
+| libblake3 | >= 1.8.2 | NO | — | **PORT** | Receta propia `packages/libblake3` (BLAKE3 1.8.9). Compilada en laboratorio y validada con el motor real de termux-packages (x86_64, on-device y contenedor Docker) |
 | boost (context, coroutine, iostreams, url) | >= 1.87 | `boost` | 1.92.0 | OK | headers + libs presentes |
 | openssl / libcrypto | >= 1.1.1 | `openssl` | 3.6.5 | OK | |
 | libarchive | >= 3.1.2 | `libarchive` | 3.8.11 | OK | |

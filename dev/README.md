@@ -82,6 +82,42 @@ ssl-cert-file = $PREFIX/etc/tls/cert.pem
 `allow-symlinked-store` es obligatorio porque `/data/data/com.termux` es un
 symlink. `filter-syscalls = false` porque el build deshabilita seccomp.
 
+## Validar las recetas con el motor real de termux-packages
+
+1. Clonar `termux/termux-packages` aparte e inyectar el overlay:
+
+```sh
+for recipe in packages/*/; do
+  name="${recipe%/}"; name="${name##*/}"
+  rm -rf termux-packages/packages/$name
+  cp -a "$recipe" termux-packages/packages/$name
+done
+```
+
+2. Con Docker (recomendado, es el camino de CI):
+
+```sh
+CONTAINER_NAME=termux-nix-builder TERMUX_DOCKER_RUN_EXTRA_ARGS="--cpus=4 --memory=4g" \
+  ./scripts/run-docker.sh bash -lc \
+  'cd /home/builder/termux-packages && ./build-package.sh -a x86_64 -f libgc'
+```
+
+`CONTAINER_NAME` distinto es necesario si ya existe un contenedor
+`termux-package-builder` creado con otros mounts: `run-docker.sh` reutiliza el
+contenedor existente y no aplica volúmenes nuevos.
+
+3. On-device dentro de Termux Runtime (backend `proot`, uid no-root):
+
+```sh
+termux-runtime run --arch x86_64 --env nix-port --backend proot -- bash -lc \
+  'cd /host && LD_PRELOAD=$PREFIX/lib/libtermux-exec.so:$PREFIX/lib/libbionic-compat.so \
+   bash ./build-package.sh -f libgc'
+```
+
+Hace falta invocar `bash` explícitamente (Termux no tiene `/bin/bash`) y
+precargar `termux-exec`. En builds que ejecuten `autogen.sh` hacen falta
+`autoconf automake libtool`.
+
 ## Suite funcional
 
 ```sh

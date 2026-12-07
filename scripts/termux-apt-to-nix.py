@@ -58,7 +58,8 @@ def split_dep(token: str) -> tuple[str, str | None, str | None]:
     m = re.match(r"([a-z0-9][a-z0-9+_.-]*)(?::[a-z0-9-]+)?\s*"
                  r"(?:\((<<|<=|=|>=|>>)\s*([^)]+)\))?", name)
     if m:
-        name, op, ver = m.group(1), m.group(2), (m.group(3) or "").strip()
+        name, op = m.group(1), m.group(2)
+        ver = (m.group(3) or "").strip() or None
     return name, op, ver
 
 
@@ -214,9 +215,16 @@ let
           ${{prefix}}/bin/dpkg-deb -x ${{deb}} $out/.deb
           if [ -d $out/.deb/data/data/com.termux/files/usr ]; then
             cp -a $out/.deb/data/data/com.termux/files/usr/. $out/
+            rm -rf $out/.deb/data/data/com.termux/files/usr
+          fi
+          if [ -n "$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]; then
+            echo "ERROR: payload fuera de ${{prefix}}:" >&2
+            find $out/.deb -mindepth 1 ! -type d | head -50 >&2
+            exit 1
           fi
           rm -rf $out/.deb
-          mkdir -p $out/nix-support
+          mkdir -p $out/nix-support/control
+          ${{prefix}}/bin/dpkg-deb -e ${{deb}} $out/nix-support/control
           printf 'pkg=%s\\nversion=%s\\narch=%s\\nsource=%s\\n' ${{pname}} ${{version}} ${{arch}} ${{deb}} \\
             > $out/nix-support/termux-meta
           printf '%s\\n' ${{builtins.concatStringsSep " " depPaths}} > $out/nix-support/termux-deps

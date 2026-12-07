@@ -1,0 +1,55 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'packages/**'
+      - '.github/workflows/build.yml'
+  pull_request:
+    paths:
+      - 'packages/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Materialize termux-packages + overlay
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/termux/termux-packages.git "$GITHUB_WORKSPACE/termux-packages"
+          for recipe in packages/*/; do
+            name="${recipe%/}"; name="${name##*/}"
+            rm -rf "$GITHUB_WORKSPACE/termux-packages/packages/$name"
+            cp -a "$recipe" "$GITHUB_WORKSPACE/termux-packages/packages/$name"
+          done
+
+      - name: Build overlay dependencies and nix
+        working-directory: termux-packages
+        run: |
+          set -euo pipefail
+          # libgc (C++ habilitado) y libblake3 primero: nix depende de las
+          # versiones del overlay, no de las del repo oficial.
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libgc"
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libblake3"
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} nix"
+
+      - name: Validate ELF (Bionic, no glibc, no host paths)
+        run: |
+          set -euo pipefail
+          DEB=$(find termux-packages/output -name 'nix_*.deb' | head -1)
+          test -n "$DEB"
+          scripts/validate-deb.sh --arch ${{ matrix.arch }} "$DEB"
+
+      - name: Upload .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: nix-${{ matrix.arch }}
+          path: termux-packages/output/nix_*.deb
+          if-no-files-found: error
