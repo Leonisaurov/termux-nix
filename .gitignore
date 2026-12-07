@@ -1,0 +1,5 @@
+# host cache of downloaded Nix tarballs
+.cache/
+# local test outputs
+tests/out/
+*.log

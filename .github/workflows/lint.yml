@@ -1,0 +1,24 @@
+name: lint
+on:
+  push:
+  pull_request:
+
+jobs:
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: |
+          bash -n bin/termux-nix
+          bash -n tests/smoke.sh
+          sh -n guest/termux-nix
+          sh -n guest/pkg
+          sh -n guest/apt-shim
+          sh -n guest/apt-env.sh
+          sh -n guest/profile.d-termux-nix.sh
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          shellcheck -x bin/termux-nix tests/smoke.sh
+          shellcheck -s sh guest/termux-nix guest/pkg guest/apt-shim guest/apt-env.sh guest/profile.d-termux-nix.sh

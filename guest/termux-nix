@@ -1,0 +1,225 @@
+#!/bin/sh
+# termux-nix — Nix-backed package manager frontend for the Termux base system.
+# Installed at $PREFIX/bin/termux-nix by the host-side termux-nix setup.
+# The `pkg` shim dispatches here when the manager state is "nix".
+set -eu
+
+PREFIX_GUEST="${PREFIX:-/data/data/com.termux/files/usr}"
+STATE_DIR="$PREFIX_GUEST/etc/termux-nix"
+MANAGER_FILE="$STATE_DIR/manager"
+NIX_SYS_BIN=/nix/var/nix/profiles/default/bin
+NIX_USER_BIN="${HOME}/.nix-profile/bin"
+
+PATH="$NIX_USER_BIN:$NIX_SYS_BIN:$PREFIX_GUEST/bin:$PATH"
+export PATH
+# Nix binaries are glibc ELFs; Termux's Bionic preload breaks them.
+# (the apt escape hatch re-adds the needed shims itself)
+unset LD_PRELOAD
+
+manager() { cat "$MANAGER_FILE" 2>/dev/null || echo apt; }
+
+use_nixpkgs() {
+    case "$1" in
+        *#*) printf '%s\n' "$1" ;;
+        *)   printf 'nixpkgs#%s\n' "$1" ;;
+    esac
+}
+
+have_nix() { command -v nix >/dev/null 2>&1; }
+
+die() { printf 'termux-nix: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<'EOF'
+termux-nix — Nix as the package manager for the Termux base system
+
+Usage:
+  termux-nix install|i <pkg|flake-ref>...   install packages (bare names mean nixpkgs#<name>)
+  termux-nix remove|rm|uninstall <name>...  remove packages from the user profile
+  termux-nix list|ls                        list installed profile packages
+  termux-nix search <query>                 search nixpkgs
+  termux-nix info|show <attr>               show an attribute's description
+  termux-nix upgrade                        upgrade every profile package
+  termux-nix update                         note about registry-based nixpkgs (no-op)
+  termux-nix manager [nix|apt]              show or set the active package manager state
+  termux-nix doctor                         check nix installation health
+  termux-nix apt|apt-get <args...>          escape hatch: run the real apt/apt-get
+  termux-nix pkg <args...>                  pkg(8)-compatible frontend (used by the pkg shim)
+  termux-nix version
+
+Switching the whole system between apt and nix is done from the host side:
+  termux-nix switch --to nix     (or: termux-nix switch --to apt)
+EOF
+}
+
+# nix profile add/remove take multiple args; build them safely with set --
+cmd_install() {
+    [ $# -ge 1 ] || die "install needs at least one package (e.g. termux-nix install git)"
+    set -- $(pkg_refs "$@")
+    nix profile add "$@"
+}
+
+cmd_remove() {
+    [ $# -ge 1 ] || die "remove needs at least one package name"
+    set -- $(for a in "$@"; do case "$a" in -*) ;; *) printf '%s\n' "$a" ;; esac; done)
+    [ $# -ge 1 ] || die "remove needs at least one package name"
+    nix profile remove "$@"
+}
+
+cmd_list()    { nix profile list; }
+
+cmd_search()  { [ $# -ge 1 ] || die "usage: termux-nix search <query>"; nix search nixpkgs "$@"; }
+
+cmd_upgrade() { nix profile upgrade --all; }
+
+cmd_update()  { printf 'termux-nix: nixpkgs is resolved through the flake registry (nixpkgs -> github:NixOS/nixpkgs/nixos-unstable); nothing to update. Use "termux-nix upgrade".\n'; }
+
+cmd_info() {
+    [ $# -eq 1 ] || die "usage: termux-nix info <attr>"
+    ref=$(use_nixpkgs "$1")
+    nix eval --raw "$ref.meta.description" 2>/dev/null \
+        || nix eval --raw "$ref.description"
+}
+
+cmd_manager() {
+    if [ $# -eq 0 ]; then
+        manager
+        return 0
+    fi
+    case "$1" in
+        nix|apt)
+            mkdir -p "$STATE_DIR"
+            printf '%s\n' "$1" > "$MANAGER_FILE"
+            printf 'package manager set to %s\n' "$1"
+            ;;
+        *) die "unknown manager: $1 (expected nix or apt)" ;;
+    esac
+}
+
+cmd_apt_escape() {
+    base="$1"; shift
+    real="$PREFIX_GUEST/bin/$base.apt"
+    [ -x "$real" ] || die "the real $base is not backed up at $real (was termux-nix set up correctly?)"
+    . "$PREFIX_GUEST/etc/termux-nix/apt-env.sh" 2>/dev/null || true
+    exec "$real" "$@"
+}
+
+cmd_doctor() {
+    rc=0
+    printf 'manager state : %s\n' "$(manager)"
+    if have_nix; then
+        printf 'nix           : %s\n' "$(nix --version)"
+        printf 'nix path      : %s\n' "$(command -v nix)"
+        if eval_out=$(nix eval --impure --expr 'builtins.currentSystem' 2>&1); then
+            printf 'evaluator     : ok (%s)\n' "$eval_out"
+        else
+            printf 'evaluator     : FAILED\n%s\n' "$eval_out"; rc=1
+        fi
+        if [ -r /etc/nix/nix.conf ]; then
+            printf 'nix.conf      : /etc/nix/nix.conf\n'
+        elif [ -r "$HOME/.config/nix/nix.conf" ]; then
+            printf 'nix.conf      : %s\n' "$HOME/.config/nix/nix.conf"
+        else
+            printf 'nix.conf      : MISSING\n'; rc=1
+        fi
+        if [ -w /nix/store ]; then
+            printf 'store         : writable\n'
+        else
+            printf 'store         : NOT writable\n'; rc=1
+        fi
+    else
+        printf 'nix           : NOT FOUND on PATH\n'; rc=1
+    fi
+    if [ -n "${NIX_SSL_CERT_FILE:-}" ]; then
+        printf 'ca bundle     : %s\n' "$NIX_SSL_CERT_FILE"
+    else
+        printf 'ca bundle     : NIX_SSL_CERT_FILE unset\n'
+    fi
+    return $rc
+}
+
+# --- pkg(8) compatibility layer --------------------------------------------
+
+pkg_refs() {
+    # print use_nixpkgs for every non-flag argument, one per line
+    for a in "$@"; do
+        case "$a" in
+            -*) ;; # drop apt-style flags
+            *)  use_nixpkgs "$a" ;;
+        esac
+    done
+}
+
+cmd_pkg() {
+    sub="${1:-}"; [ $# -gt 0 ] && shift
+    case "$sub" in
+        install|i|add)
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): install needs at least one package" >&2; exit 2; }
+            set -- $(pkg_refs "$@")
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): no package names given" >&2; exit 2; }
+            nix profile add "$@" ;;
+        reinstall|rei)
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): reinstall needs at least one package" >&2; exit 2; }
+            for a in "$@"; do
+                case "$a" in -*) continue ;; esac
+                nix profile remove "$a" >/dev/null 2>&1 || true
+            done
+            set -- $(pkg_refs "$@")
+            nix profile add "$@" ;;
+        uninstall|remove|rm|purge|autoremove)
+            set -- $(for a in "$@"; do case "$a" in -*) ;; *) printf '%s\n' "$a" ;; esac; done)
+            [ $# -ge 1 ] || { echo "termux-nix(pkg): remove needs at least one package" >&2; exit 2; }
+            nix profile remove "$@" ;;
+        list|list-installed|list-packages|listinstalled)
+            nix profile list ;;
+        search|search-string|find)
+            [ $# -ge 1 ] || { echo "usage: pkg search <query>" >&2; exit 2; }
+            nix search nixpkgs "$@" ;;
+        show|info|showpkg)
+            [ $# -eq 1 ] || { echo "usage: pkg show <attr>" >&2; exit 2; }
+            cmd_info "$1" ;;
+        upgrade|upgrade-package|full-upgrade|dist-upgrade|upgrade-system|upgrade-all)
+            nix profile upgrade --all ;;
+        update)
+            cmd_update ;;
+        files|file|listfiles)
+            echo "termux-nix(pkg): 'pkg $sub' is not supported by the Nix backend; use 'nix path-info -rL <outPath>'" >&2; exit 2 ;;
+        depends|rdepends|build-dep)
+            echo "termux-nix(pkg): 'pkg $sub' is not supported by the Nix backend; use 'nix show-derivation nixpkgs#<attr>'" >&2; exit 2 ;;
+        help|--help|-h)
+            usage ;;
+        --version|-v|-V|version)
+            printf 'termux-nix pkg-shim (Nix %s)\n' "$(nix --version 2>/dev/null | awk '{print $3}')" ;;
+        "")
+            usage >&2; exit 2 ;;
+        *)
+            echo "termux-nix(pkg): unknown command '$sub' (nix backend). See 'termux-nix help'." >&2; exit 2 ;;
+    esac
+}
+
+case "${1:-}" in
+    manager|apt|apt-get|version|--version|-v|help|--help|-h|"")
+        : # allowed without nix present
+        ;;
+    *)
+        have_nix || die "nix is not installed or not on PATH; run: termux-nix setup (from the host)"
+        ;;
+esac
+
+case "${1:-}" in
+    install|i|add)        shift; cmd_install "$@" ;;
+    remove|rm|uninstall)  shift; cmd_remove "$@" ;;
+    list|ls)              shift; cmd_list "$@" ;;
+    search)               shift; cmd_search "$@" ;;
+    upgrade)              shift; cmd_upgrade "$@" ;;
+    update)               cmd_update ;;
+    info|show)            shift; cmd_info "$@" ;;
+    doctor)               shift; cmd_doctor "$@" ;;
+    manager)              shift; cmd_manager "$@" ;;
+    apt)                  shift; cmd_apt_escape apt "$@" ;;
+    apt-get)              shift; cmd_apt_escape apt-get "$@" ;;
+    pkg)                  shift; cmd_pkg "$@" ;;
+    version|--version|-v) printf 'termux-nix (guest) 0.1.0\n' ;;
+    help|--help|-h|"")    usage ;;
+    *)                    echo "termux-nix: unknown command '$1'" >&2; usage >&2; exit 2 ;;
+esac
