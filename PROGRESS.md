@@ -107,6 +107,9 @@ Con `NIX_CONFIG="filter-syscalls = false"`:
 - Repo reorganizado según ADR-0006: intento glibc movido a
   `legacy/glibc-attempt/`; README nuevo; recetas iniciales en `packages/`
   (`nix`, `libblake3`, `libgc` con C++ habilitado).
+- Los 3 parches aplican limpios (`patch -p1 --dry-run`) sobre el tarball
+  oficial de Nix 2.36.0; los SHA256 de Nix y BLAKE3 están fijados en las
+  recetas.
 
 ### aarch64
 
