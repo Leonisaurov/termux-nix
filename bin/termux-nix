@@ -15,13 +15,12 @@
 #
 # Common options: --arch x86_64|aarch64|armv7|i686  --env NAME  --backend auto|ns|proot
 # Environment: TERMUX_RUNTIME (default: termux-runtime), TERMUX_RUNTIME_STORE.
-set -uo pipefail
-
 # The guest snippets below are deliberately single-quoted: their $VARS must
 # expand inside the Termux environment, not on the host. Word splitting in a
 # few `set -- $(...)` idioms and the `A && B || C` reporting lines are
 # intentional as well.
 # shellcheck disable=SC2016,SC2086,SC2015
+set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=/dev/null
