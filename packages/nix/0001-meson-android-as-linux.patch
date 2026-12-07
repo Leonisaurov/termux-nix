@@ -1,0 +1,57 @@
+diff --git a/src/libstore/meson.build b/src/libstore/meson.build
+index 092c96d..fb58338 100644
+--- a/src/libstore/meson.build
++++ b/src/libstore/meson.build
+@@ -80,7 +80,7 @@ foreach funcspec : check_funcs
+   configdata_priv.set(define_name, define_value)
+ endforeach
+ 
+-if host_machine.system() == 'linux'
++if (host_machine.system() == 'linux' or host_machine.system() == 'android')
+   has_landlock = cxx.has_header('linux/landlock.h')
+   configdata_priv.set('HAVE_LANDLOCK', has_landlock.to_int())
+ endif
+@@ -125,7 +125,7 @@ curl = dependency('libcurl', 'curl', version : '>= 8.17.0')
+ deps_private += curl
+ 
+ # seccomp only makes sense on Linux
+-is_linux = host_machine.system() == 'linux'
++is_linux = (host_machine.system() == 'linux' or host_machine.system() == 'android')
+ seccomp_required = get_option('seccomp-sandboxing')
+ if not is_linux and seccomp_required.enabled()
+   warning('Force-enabling seccomp on non-Linux does not make sense')
+@@ -349,7 +349,7 @@ endif
+ 
+ subdir('include/nix/store')
+ 
+-if host_machine.system() == 'linux'
++if (host_machine.system() == 'linux' or host_machine.system() == 'android')
+   subdir('linux')
+ endif
+ 
+diff --git a/src/libstore/unix/meson.build b/src/libstore/unix/meson.build
+index fc115a1..3925a5d 100644
+--- a/src/libstore/unix/meson.build
++++ b/src/libstore/unix/meson.build
+@@ -10,7 +10,7 @@ sources += files(
+ 
+ include_dirs += [ include_directories('build') ]
+ 
+-if (target_machine.system() == 'linux' or target_machine.system() == 'freebsd')
++if (target_machine.system() == 'linux' or target_machine.system() == 'android' or target_machine.system() == 'freebsd')
+   sources += files(
+     'build/chroot-derivation-builder.cc',
+   )
+diff --git a/src/libutil/meson.build b/src/libutil/meson.build
+index 7473a05..5aa4c60 100644
+--- a/src/libutil/meson.build
++++ b/src/libutil/meson.build
+@@ -235,7 +235,7 @@ if not cxx.has_header('widechar_width.h', required : false)
+   include_dirs += include_directories('./widecharwidth')
+ endif
+ 
+-if host_machine.system() == 'linux'
++if (host_machine.system() == 'linux' or host_machine.system() == 'android')
+   subdir('linux')
+ endif
+ 

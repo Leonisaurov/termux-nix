@@ -1,0 +1,97 @@
+# BOOTSTRAP-DESIGN.md
+
+Estado: **borrador** (2026-12-07). Depende de los resultados del PoC nativo.
+
+## Problema
+
+Nix es un gestor de paquetes que se instala a sí mismo en su store. Para
+arrancar necesita:
+
+1. un binario `nix` ejecutable en Bionic;
+2. un store inicializado (`nix-store --init`);
+3. una base de datos con los paths válidos de su propio cierre;
+4. un shell/bash y utilidades para construir derivaciones;
+5. un perfil/generación activable en `$PREFIX`.
+
+En Android no hay `/nix`, no hay usuarios `nixbld` y no hay daemon.
+
+## Estrategia propuesta (bootstrap de dos capas)
+
+### Capa 0 — paquete bootstrap
+
+`termux-packages` produce un paquete `nix-bootstrap` instalado por APT en
+`$PREFIX` (como cualquier paquete). Contiene:
+
+- `nix` compilado para Bionic con `store-dir=$PREFIX/nix/store`;
+- `nix.conf` mínimo (`build-users-group =`, `sandbox = false`,
+  `experimental-features = nix-command flakes`);
+- un script de primera ejecución (`nix-bootstrap-init`).
+
+Esta capa es un andamio: no es el producto final y puede convivir con APT.
+
+### Capa 1 — importar el cierre Nix al store
+
+Con el `nix` de la capa 0:
+
+1. `nix-store --init` crea la DB en `$PREFIX/nix/var/nix/db`.
+2. Se importa el cierre de Nix (binarios + libs + bash + coreutils mínimo)
+   con `nix-store --import` (NAR + firmas) o `nix-store --register-validity`
+   + `--load-db` desde un `registration` generado en build (modelo
+   nix-on-droid `nix-directory.nix`).
+3. Se crea el perfil por defecto:
+   `$PREFIX/nix/var/nix/profiles/default` → generación con `nix`, `bash`,
+   `coreutils`, CA certs.
+4. A partir de aquí, el `nix` del store es el que manda; el de la capa 0 es
+   solo un puente.
+
+### Capa 2 — activación del sistema
+
+- Generación `system` = árbol fusionado (S1 de `PACKAGE-CONVERSION.md`) con
+  los paquetes esenciales.
+- Activación por symlinks de los hijos de `$PREFIX` (excepto `nix/`) hacia la
+  generación, con journal de rollback.
+- `pkg` se reimplementa sobre Nix (no un wrapper de APT).
+
+## Circularidades y su resolución
+
+| Circularidad | Resolución |
+| --- | --- |
+| Nix necesita bash en el store para construir | bash se importa del .deb oficial en la capa 1, antes de construir nada |
+| Nix se instala a sí mismo | import del propio cierre (no build) en el bootstrap |
+| `$PREFIX` lo administran APT y Nix | capa 0 convive; la capa 2 solo se activa tras validar el perfil |
+| El perfil necesita CA certs para descargar | CA bundle de Termux (`$PREFIX/etc/tls/cert.pem`) como sandbox path/impure o paquete importado |
+| Sin sandbox, builds impuros | se documenta; binary cache mitiga |
+
+## Restricciones reales de la app Termux (verificadas)
+
+Fuente: `termux-app/app/src/main/java/com/termux/app/TermuxInstaller.java`
+(commit del clon en `RESEARCH.md`).
+
+- El zip se carga **entero en memoria** (`loadZipBytes`): el bootstrap debe ser
+  compacto. Un store Nix completo en el zip puede ser demasiado.
+- El zip contiene rutas **relativas a `$PREFIX`** y un `SYMLINKS.txt` con
+  líneas `destino←enlace` (separador `←`).
+- La app solo hace `chmod 0700` a entradas que empiezan por `bin/`,
+  `libexec`, `lib/apt/apt-helper` o `lib/apt/methods`. Un store dentro de
+  `nix/store/...` **no** recibe el bit exec automáticamente.
+- La extracción no conserva permisos arbitrarios; `SYMLINKS.txt` es
+  obligatorio (si está vacío, falla).
+
+Consecuencia de diseño: el bootstrap conviene que sea pequeño (Nix + bash +
+script de primera ejecución) y que descargue/importe el store desde la binary
+cache en el primer arranque, o que empaquete el store como un tar interno que
+un script (con bit exec en `bin/`) extrae preservando modos. Ambas variantes
+deben probarse en modo desechable.
+
+## Recuperación
+
+- Antes de activar: snapshot/backup de los symlinks y del estado.
+- `nix-env --rollback` / generaciones del perfil.
+- Script `termux-nix rollback` que restaura la generación anterior.
+- Modo failsafe: si la activación falla, restaurar el journal.
+
+## Criterios de aceptación
+
+- En entorno desechable: arrancar con el bootstrap, instalar un paquete,
+  actualizar, revertir y recuperar tras un fallo simulado.
+- En dispositivo real: mismas pruebas, documentadas con logs.

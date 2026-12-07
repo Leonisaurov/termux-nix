@@ -1,0 +1,128 @@
+# PROGRESS.md
+
+Formato por sesión: objetivo, comandos, salida, fallos, causa raíz,
+limitaciones, siguiente paso. Nunca se marca `validado` sin evidencia.
+
+## 2026-12-07 — Sesión 1: auditoría, investigación y PoC de build nativo
+
+### Objetivo
+
+Auditar el intento anterior, fijar referencias, seleccionar Nix, y validar la
+hipótesis más arriesgada: **¿compila y enlaza Nix para Bionic?**
+
+### Hecho
+
+- Auditoría del repo (commit `d76830e`): se descarta el enfoque glibc +
+  `/nix`/proot; se conservan harness y pitfalls. Detalle en `RESEARCH.md` §2.
+- Referencias clonadas y fijadas por commit (`RESEARCH.md` §1).
+- Nix fijado a 2.36.0 (`docs/adr/0002`).
+- Grafo de dependencias inventariado (`DEPENDENCIES.md`): todas las
+  dependencias de Nix están en Termux salvo `libblake3`.
+- Entorno de laboratorio: `termux-runtime env create nix-port --arch x86_64`
+  (Termux Runtime 0.1.0, backend `ns`, rootfs Termux oficial x86_64).
+- Instalados en el entorno: clang 21.1.8, make, pkg-config, git, python,
+  perl, patch, tar, xz-utils, curl, openssl, libsodium, libsqlite,
+  libarchive, libcurl, brotli, zstd, libgit2, nlohmann-json, lowdown,
+  toml11, libedit, libgc, boost(+headers), readline, libseccomp, ninja,
+  bison, flex, cmake; meson 1.12.1 vía pip.
+- BLAKE3 1.8.9 compilado e instalado en el entorno (`libblake3.a` + `.pc`).
+- `meson setup` de Nix 2.36.0 con
+  `-Dlibstore:store-dir=$PREFIX/nix/store`,
+  `-Dlocalstatedir=$PREFIX/nix/var`,
+  `-Dlibcmd:readline-flavor=readline`, sandbox seccomp desactivado,
+  tests/docs desactivados: **OK** (ver `RESEARCH.md` §5).
+
+### Fallos y causa raíz
+
+1. `-Dstore-dir` rechazado: es opción del subproyecto → `-Dlibstore:store-dir`.
+2. `nix/util/cgroup.hh` no encontrado: `host_machine.system()` en Termux es
+   `android`, y Nix gatea `subdir('linux')` con `== 'linux'` aunque el código
+   usa `#ifdef __linux__`. Parche: tratar `android` como `linux` en esos checks.
+3. `sync_file_range`/`SYNC_FILE_RANGE_WRITE` no existen en Bionic. Parche: en
+   Android no hacer nada (es solo una optimización; el fsync posterior
+   garantiza durabilidad).
+4. `libblake3` no existe en Termux: se compiló desde fuente (PORT pendiente de
+   receta formal).
+5. `editline.pc` no existe en Termux: opción upstream
+   `readline-flavor=readline`.
+
+6. `gc/gc_cpp.h` y `gc/gc_allocator.h` no vienen en el paquete `libgc` de
+   Termux (interfaz C++ deshabilitada). En el laboratorio se copiaron del
+   fuente bdwgc 8.2.12; la receta propia debe habilitar C++.
+7. `ChrootDerivationBuilder` sin definir al enlazar: `src/libstore/unix/meson.build`
+   gatea `chroot-derivation-builder.cc` con `target_machine.system() == 'linux'`.
+   Mismo parche android=linux.
+
+### Resultado del PoC: ÉXITO (nivel 2, Termux Runtime x86_64)
+
+Nix 2.36.0 compiló y enlazó en Bionic (178/178 targets, `Linking target
+src/nix/nix`). Pruebas ejecutadas con el binario nativo:
+
+- `nix --version` → `nix (Nix) 2.36.0`.
+- `nix-store --init` → DB SQLite creada en `$PREFIX/nix/var/nix/db`.
+  Requirió `allow-symlinked-store = true`: en Termux Runtime
+  `/data/data/com.termux` es un symlink (en Android real también suele serlo).
+- `nix eval --expr '1+1'` → `2`.
+- Derivación trivial (`bash` + `$out`): construida en
+  `$PREFIX/nix/store/81yzhrfzqvhmys0iyz1id5n1dcdlxphb-poc-hello`.
+- `nix profile add/list` → OK; `nix profile rollback` de generación 2 a 1 → OK.
+- `nix store gc`: conservó el path rooteado y borró el descartable → OK.
+- Export/import de cierre NAR (`nix-store --export` + `--import`) tras GC →
+  restaurado y ejecutable → OK.
+- Binary cache de fichero: `nix copy --to file://...` → narinfo + NAR;
+  `nix key generate-secret`, `nix store sign`, `nix store verify
+  --sigs-needed 1` → `VERIFY-OK`.
+- Sustitución real desde la cache firmada → `SUBSTITUTION-OK`.
+- Artefacto corrupto → rechazado (error de descompresión LZMA).
+- Build interrumpido con SIGKILL → `nix-store --verify` consistente y
+  reconstrucción posterior correcta.
+- Importación de `.deb` oficiales al store (`dpkg-deb -x` en el builder):
+  `hello` ejecuta desde el store path (`Hello, world!`, resuelve
+  `libiconv` vía `$PREFIX/lib`).
+- Cierre declarado: `nix-support/termux-deps` con el store path de
+  `libiconv`; `nix-store -q --references` lo muestra → OK.
+
+Warning esperado y correcto: `binary cache 'https://cache.nixos.org' is for
+Nix stores with prefix '/nix/store', not '<PREFIX>/nix/store'`.
+
+### Suite funcional de Nix (nivel 2)
+
+Con `NIX_CONFIG="filter-syscalls = false"`:
+
+- Lote inicial: `absolute-path-literals`, `add`, `add-scanning`, `eval`,
+  `nars`, `export`, `dump-db`, `register-validity`, `signing`, `binary-cache`,
+  `gc`, `optimise-store`, `path-info`, `store-info` → PASS.
+- `nix-profile` FAIL por el propio test: la línea 78 sobrescribe `NIX_CONFIG`
+  y `unset` en 82, perdiendo `filter-syscalls=false`; no es un fallo del port.
+- Suite `main` completa: en ejecución al escribir esto.
+
+### Conversión Termux → Nix (prototipo)
+
+- `scripts/termux-apt-to-nix.py` implementado y probado: cierres de `hello`
+  (2), `ripgrep` (2) y `git` (14) construidos en el store; `hello` y
+  `git` ejecutan desde el store path. `git` tiene 8 referencias directas.
+- Dos bugs reales corregidos: epoch `:` en el nombre de derivación y en el
+  nombre de `fetchurl`.
+- Repo reorganizado según ADR-0006: intento glibc movido a
+  `legacy/glibc-attempt/`; README nuevo; recetas iniciales en `packages/`
+  (`nix`, `libblake3`, `libgc` con C++ habilitado).
+
+### aarch64
+
+- Entorno `nix-port-aarch64` creado (Termux Runtime, PRoot+QEMU).
+- Defecto de Termux Runtime documentado (TR-001): el `libuidshim.so` precargado
+  era x86_64 en un guest aarch64; se usó la variante aarch64 del propio runtime
+  como workaround de laboratorio, sin modificar el runtime.
+- Instalación de toolchain/deps en curso bajo QEMU al escribir esto.
+
+### Limitaciones
+
+- Todo es Termux Runtime x86_64 sobre Linux, no un dispositivo Android. Las
+  conclusiones de compilación Bionic son válidas; las de restricciones de
+  kernel/SEAndroid no.
+- `unshare(CLONE_NEWUSER|CLONE_NEWNS)` falla con EPERM en el entorno `ns`:
+  sandbox de Nix no disponible (pendiente confirmar en Android real).
+- aarch64 aún no probado en esta sesión.
+- La app Termux solo pone `chmod 0700` a `bin/`, `libexec`, helpers de apt:
+  un store dentro del bootstrap no conserva exec por sí solo
+  (`BOOTSTRAP-DESIGN.md`).

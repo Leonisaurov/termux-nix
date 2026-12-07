@@ -1,0 +1,65 @@
+# TESTING-RESULTS.md
+
+Resultados reales, con entorno y comando. Formato: PASS / FAIL / SKIP / BLOQUEADO.
+
+## 2026-12-07 — Nix 2.36.0 en Termux Runtime x86_64 (backend `ns`)
+
+Entorno: `termux-runtime env nix-port --arch x86_64`, Termux Runtime 0.1.0,
+rootfs Termux oficial x86_64. Host: Linux x86_64 (Arch), 6.9 GiB RAM.
+Nix compilado en el propio entorno (clang 21.1.8, libc++ Bionic), store
+`/data/data/com.termux/files/usr/nix/store`.
+
+### PoC manual (nivel 2)
+
+| Prueba | Resultado | Evidencia |
+| --- | --- | --- |
+| Build completo de Nix 2.36.0 | PASS | `Linking target src/nix/nix` (178/178) |
+| `nix --version` | PASS | `nix (Nix) 2.36.0` |
+| `nix-store --init` | PASS | DB en `$PREFIX/nix/var/nix/db` |
+| `nix eval --expr '1+1'` | PASS | `2` |
+| Derivación trivial construida | PASS | `81yzhrfzqvhmys0iyz1id5n1dcdlxphb-poc-hello` |
+| `nix profile add/list` | PASS | perfil `poc` |
+| `nix profile rollback` | PASS | generación 2 → 1 |
+| `nix store gc` conserva roots | PASS | path rooteado conservado; descartable borrado |
+| `nix-store --export` / `--import` | PASS | cierre restaurado tras GC y binario ejecuta |
+| Binary cache `file://` | PASS | narinfo + NAR generados |
+| Firma ed25519 y `nix store verify` | PASS | `VERIFY-OK` con `--sigs-needed 1` |
+| Sustitución desde cache firmada | PASS | `SUBSTITUTION-OK` |
+| Rechazo de NAR corrupto | PASS | error de descompresión LZMA |
+| Build interrumpido (SIGKILL) y reintento | PASS | `nix-store --verify` consistente; rebuild OK |
+| Import de `.deb` hello al store y ejecución | PASS | `Hello, world!` desde store path |
+| Cierre declarado vía `nix-support/termux-deps` | PASS | `nix-store -q --references` incluye libiconv |
+
+### Suite funcional de Nix (`meson test --suite main`)
+
+Comando:
+
+```
+NIX_CONFIG="filter-syscalls = false" shell=$PREFIX/bin/bash \
+  meson test -C build-t4 --no-rebuild --suite main --num-processes 2 --print-errorlogs
+```
+
+Resultado: **109 PASS, 8 FAIL, 21 SKIP** (138 tests).
+
+Los 8 FAIL, clasificados:
+
+| Test | Causa | Clase |
+| --- | --- | --- |
+| `simple` | `[[ ! -w $outPath ]]` falla porque el usuario es root dentro del ns | artefacto del entorno (root), no del port |
+| `read-only-store` | espera fallo de escritura; root puede escribir aunque el store sea 0555 | artefacto del entorno (root) |
+| `repair` | `[ -w path ]` como root; además reconstrucción parcial | artefacto del entorno (root) |
+| `nix-profile` | el propio test sobrescribe `NIX_CONFIG` (línea 78) y lo borra (82): pierde `filter-syscalls=false` | limitación del test, no del port |
+| `impure-env` | depende de daemon y del entorno filtrado del daemon | fuera de objetivo (single-user) |
+| `nix-channel` | usa nixpkgs y espera `packages.x86_64-android.default`; nixpkgs no soporta Android nativo | limitación del objetivo |
+| `derivation-advanced-attributes` | test de chroot-store (`--store $TEST_ROOT/store`); con store dir largo el path esperado no coincide | test de chroot-store, fuera del modelo de store directo |
+| `user-envs` | el padre de `test.lock` no existe; operaciones equivalentes de perfil pasan manualmente | sin causa raíz confirmada; abierto |
+
+Conclusión honesta: ningún FAIL se ha demostrado como bug del port; tres son
+artefactos de correr como root, uno es el test, tres son de funcionalidades
+fuera del objetivo (daemon, nixpkgs, chroot-store) y uno queda abierto.
+Pendiente: repetir la suite en un Android real como usuario de app.
+
+### SKIP
+
+21 tests se saltan solos (sandbox/namespaces, daemon, ssh, overlays). Motivo
+registrado por el propio harness de Nix.

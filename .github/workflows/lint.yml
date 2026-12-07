@@ -10,16 +10,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax check
         run: |
-          bash -n install.sh
           bash -n dev/smoke.sh
           bash -n dev/termux-runtime-harness
-          sh -n bin/termux-nix
-          sh -n share/pkg
-          sh -n share/apt-shim
-          sh -n share/apt-env.sh
-          sh -n share/profile.d-termux-nix.sh
+          for recipe in packages/*/build.sh; do bash -n "$recipe"; done
+          bash -n legacy/glibc-attempt/install.sh
+          sh -n legacy/glibc-attempt/bin/termux-nix
+          sh -n legacy/glibc-attempt/share/pkg
+          sh -n legacy/glibc-attempt/share/apt-shim
+          sh -n legacy/glibc-attempt/share/apt-env.sh
+          sh -n legacy/glibc-attempt/share/profile.d-termux-nix.sh
+          python3 -m py_compile scripts/*.py
       - name: ShellCheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck -x install.sh dev/smoke.sh dev/termux-runtime-harness
-          shellcheck -s sh bin/termux-nix share/pkg share/apt-shim share/apt-env.sh share/profile.d-termux-nix.sh
+          shellcheck -x dev/smoke.sh dev/termux-runtime-harness
+          shellcheck -s sh legacy/glibc-attempt/bin/termux-nix legacy/glibc-attempt/share/pkg legacy/glibc-attempt/share/apt-shim legacy/glibc-attempt/share/apt-env.sh legacy/glibc-attempt/share/profile.d-termux-nix.sh

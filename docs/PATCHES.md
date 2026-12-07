@@ -1,0 +1,51 @@
+# PATCHES.md — parches de port y su causa raíz
+
+Cada parche debe explicar qué falla, por qué, y por qué el parche es correcto.
+Se aplican sobre Nix 2.36.0. Aún no están formalizados como archivos `.patch`;
+el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
+`packages/nix/*.patch` numerados.
+
+## 0001 — Meson: tratar Android como Linux
+
+- Archivos: `src/libutil/meson.build`, `src/libstore/meson.build`,
+  `src/libstore/unix/meson.build`.
+- Síntoma 1: `fatal error: 'nix/util/cgroup.hh' file not found`.
+- Síntoma 2 (enlazado): `undefined symbol: nix::ChrootDerivationBuilder::...`
+  porque `chroot-derivation-builder.cc` no se compila.
+- Causa: en Termux/Bionic `host_machine.system()`/`target_machine.system()`
+  es `android`; Nix ejecuta `subdir('linux')` y compila fuentes Linux solo si
+  `== 'linux'`, pero el código C++ usa `#ifdef __linux__` (definido en
+  Android) e incluye headers de `src/libutil/linux/include`.
+- Parche: `(host_machine.system() == 'linux' or host_machine.system() == 'android')`
+  y lo mismo para `target_machine` en `src/libstore/unix/meson.build`.
+- Riesgo: compila código Linux (cgroups, namespaces) en Android. Es lo correcto
+  porque el kernel es Linux; las llamadas que Android restrinja fallarán en
+  runtime y se manejan como decisión aparte (sandbox).
+
+## 0002 — Bionic no tiene `sync_file_range`
+
+- Archivo: `src/libutil/file-descriptor.cc`.
+- Síntoma: `no member named 'sync_file_range'` y `SYNC_FILE_RANGE_WRITE`
+  indefinido.
+- Causa: Bionic no declara esa función/constantes.
+- Parche: en `__ANDROID__`, no hacer nada en `startFsync()`. Es una
+  optimización de rendimiento; el `fsync` posterior (comentario del propio
+  código) garantiza la durabilidad.
+
+## 0003 — Bionic no declara `setdomainname`
+
+- Archivo: `src/libstore/linux/build/linux-derivation-builder.cc`.
+- Síntoma: `use of undeclared identifier 'setdomainname'`.
+- Causa: Bionic no expone el wrapper; el kernel sí tiene el syscall.
+- Parche: en `__ANDROID__`, `::syscall(SYS_setdomainname, ...)`.
+- Nota: solo se ejecuta en el camino de sandbox; con `sandbox = false` no se
+  usa, pero debe compilar.
+
+## Sin parche: opciones upstream
+
+- `-Dlibcmd:readline-flavor=readline` evita `editline.pc` (Termux no lo
+  provee; libedit no es compat).
+- `-Dlibstore:sandbox-shell=sh` define `HAVE_EMBEDDED_SANDBOX_SHELL=0` y
+  `SANDBOX_SHELL`; sin esto el código usa `#if HAVE_EMBEDDED_SANDBOX_SHELL`
+  con el macro indefinido (`-Werror,-Wundef`).
+- `-Dlibstore:seccomp-sandboxing=disabled`.

@@ -1,152 +1,57 @@
-# termux-nix
+# Nix for Termux
 
-Nix as the package manager for Termux.
+Port **nativo** de [Nix](https://github.com/NixOS/nix) a **Termux oficial sobre
+Android** (Bionic), con el store dentro del directorio escribible de Termux, y
+un ecosistema de paquetes basado en el catálogo nativo de Termux.
 
-It installs the official Nix release inside Termux and switches the package
-manager between the stock `apt`/`pkg` and `nix`, so `pkg install`, `pkg list`,
-`pkg search` and `pkg upgrade` keep working while Nix manages the userland.
-Inspired by [termux-pacman](https://github.com/termux-pacman/pacman-for-termux).
+No es "ejecutar la distro Nix dentro de Termux": es adaptar Nix para que sea el
+gestor de paquetes de Termux. Sin glibc, sin PRoot/chroot, sin root, sin
+sustituir la app oficial de Termux.
 
-The repo is standalone: `install.sh` + `bin/` + `share/` + `lib/` are all you
-need on a device. `dev/` contains an optional harness that emulates a Termux
-environment on a Linux host (via `termux-runtime`) for development and tests;
-it is not used by the device installer.
+## Estado
 
-## Reality check: where can Nix live?
+Fase 0 completada y primera validación técnica conseguida (2026-12-07):
 
-Official Nix binaries are hardcoded to the store at `/nix/store`. On a stock
-Android phone `/` is read-only for apps, so `/nix` can only be created:
+- Nix **2.36.0** compila y enlaza para Bionic en Termux Runtime.
+- Store propio en `$PREFIX/nix/store` (sin `/nix`, sin root): `nix eval`,
+  derivaciones, perfiles, generaciones, rollback, GC, export/import de NAR,
+  binary cache firmada y sustitución verificada.
+- Importación inicial de `.deb` oficiales de Termux al store con cierre
+  declarado.
+- Suite funcional de Nix: **109 PASS / 8 FAIL / 21 SKIP** en x86_64 Termux
+  Runtime; los fallos están clasificados como artefactos del entorno de test
+  (root, daemon, chroot store, nixpkgs sin sistema Android), no como fallos del
+  port (ver `PROGRESS.md`).
 
-- **with root** (`su`, Magisk, ...): create `/nix` once, then everything runs
-  natively as the Termux user;
-- **inside proot/chroot**: what [nix-on-droid](https://github.com/nix-community/nix-on-droid)
-  does (no root, but Nix runs under proot).
+Nada de esto está validado todavía en un teléfono Android real. Ver
+`PROGRESS.md` para el detalle y `PLAN.md` para la hoja de ruta.
 
-`./install.sh --check` tells you exactly which case your device is in. If
-`/nix` is missing and there is no `su`, the installer explains it and stops.
+## Documentación
 
-## Install on a real device (Termux)
-
-```sh
-pkg install git
-git clone https://github.com/Leonisaurov/termux-nix
-cd termux-nix
-
-./install.sh --check     # diagnose: arch, /nix, su, existing nix
-./install.sh             # install Nix + the termux-nix shims
-./install.sh --switch    # make pkg drive Nix (apt stays as escape hatch)
-```
-
-On a rooted device where `/nix` does not exist yet:
-
-```sh
-./install.sh --su        # asks before running su; creates /nix owned by you
-./install.sh --switch
-```
-
-Then restart Termux (or `source ~/.bashrc`) and:
-
-```sh
-nix --version
-pkg install ripgrep
-```
-
-### Switching back
-
-```sh
-./install.sh --apt       # pkg/apt return to the stock manager (shims pass through)
-./install.sh --restore   # remove the shims entirely
-./install.sh --reset     # delete the Nix installation (store + profile)
-```
-
-## pkg compatibility
-
-With the manager set to `nix`:
-
-| `pkg` command | Nix backend |
+| Documento | Contenido |
 | --- | --- |
-| `pkg install X` | `nix profile add nixpkgs#X` |
-| `pkg uninstall X` | `nix profile remove X` |
-| `pkg list-installed` | `nix profile list` |
-| `pkg search Q` | `nix search nixpkgs Q` |
-| `pkg upgrade` | `nix profile upgrade --all` |
-| `pkg update` | no-op (the flake registry resolves nixpkgs) |
-| `pkg files/depends` | not supported (prints the Nix equivalent) |
+| [`RESEARCH.md`](RESEARCH.md) | auditoría, referencias fijadas, evidencia del build y del store |
+| [`PLAN.md`](PLAN.md) | plan maestro por fases, gates y riesgos |
+| [`DEPENDENCIES.md`](DEPENDENCIES.md) | grafo de dependencias y disponibilidad en Termux |
+| [`PACKAGE-CONVERSION.md`](PACKAGE-CONVERSION.md) | estrategias Termux `.deb` → Nix store |
+| [`BOOTSTRAP-DESIGN.md`](BOOTSTRAP-DESIGN.md) | diseño del bootstrap Nix para Termux |
+| [`TESTING.md`](TESTING.md) | matriz de pruebas por niveles de evidencia |
+| [`PROGRESS.md`](PROGRESS.md) | bitácora verificable de sesiones |
+| [`docs/PATCHES.md`](docs/PATCHES.md) | parches de port y causa raíz |
+| [`docs/adr/`](docs/adr/) | decisiones arquitectónicas |
 
-`apt`/`apt-get` are shims: they refuse in `nix` state with a hint, and pass
-through in `apt` state. Escape hatch: `termux-nix apt-get update`.
+## Restricciones
 
-The guest frontend also works directly:
+Ver [`AGENTS.md`](AGENTS.md). Resumen: plataforma Termux oficial, Nix y
+dependencias en Android/Bionic, paquetes del catálogo compatibles con Termux,
+sin glibc como sustituto, sin PRoot/chroot/QEMU/Docker/VM en el producto, sin
+root, sin app propia, sin wrappers de APT presentados como port, sin nixpkgs
+GNU/Linux como sustituto del ecosistema Termux.
 
-```sh
-termux-nix install git     # nix profile add nixpkgs#git
-termux-nix list
-termux-nix search ripgrep
-termux-nix manager nix     # flip the state without the installer
-termux-nix doctor
-```
+Termux Runtime (`dev/`) es solo el laboratorio de desarrollo; el destino es
+Android real con Termux oficial.
 
-## aarch64
+## Licencia
 
-`install.sh` detects the machine (`aarch64` or `x86_64`) and uses the matching
-official Nix tarball. On an ARMv7/i686 device there is no official tarball and
-the installer says so (apt remains the manager).
-
-## Bionic vs glibc: what is real and what is emulation
-
-Nix never runs "on Bionic": its binaries are glibc ELFs and the Android kernel
-loads their glibc loader from `/nix/store/.../ld-linux-*.so.2`, exactly as on
-any Linux. Two things follow:
-
-- Termux sets `LD_PRELOAD=libtermux-exec.so` (a Bionic shim). glibc cannot
-  load a Bionic library, so **nix commands must run with `LD_PRELOAD`
-  cleared** - on a real phone too. `profile.d-termux-nix.sh` installs shell
-  wrappers that do exactly that for `nix`, `nix-env`, `nix-store`, ...
-  Termux binaries in the same shell keep the preload.
-- Builds run with `sandbox = false`, because Android has no unprivileged user
-  namespaces for Nix's build sandbox; binary-cache substitution covers the
-  normal workflow.
-
-The `uid`/Bionic shims that `apt` needs only exist for the emulation case
-(guest running as root) and are inert on a phone: `share/apt-env.sh` does
-nothing unless `id -u` is 0.
-
-## Development on Linux (termux-runtime)
-
-`dev/termux-runtime-harness` provisions a genuine Termux userland on this
-host through `termux-runtime` (native `ns` backend on x86_64, PRoot + QEMU
-for aarch64), pushes this repo into it and runs commands - so `install.sh`
-runs unmodified against an emulated Termux:
-
-```sh
-dev/termux-runtime-harness setup --arch x86_64
-dev/termux-runtime-harness push
-dev/termux-runtime-harness run -- bash ~/termux-nix/install.sh --switch
-dev/termux-runtime-harness shell
-
-dev/smoke.sh --arch x86_64      # full automated flow
-dev/smoke.sh --arch aarch64     # same flow under PRoot + QEMU
-```
-
-In that emulation `/` is a writable rootfs and the guest is root, so the
-installer takes the "native" path; on a phone the same code hits the real
-`/nix` permission check instead. See `docs/TESTING.md` for recorded results.
-
-## How it works
-
-1. `install.sh` verifies Termux, architecture, tools and `/nix` writability.
-2. It downloads the official Nix release tarball (sha256-pinned in
-   `lib/nix-release.sh`) and runs the upstream single-user installer with
-   Termux-appropriate settings (no daemon, no `nixbld`, no sandbox).
-3. Guest files are installed in `$PREFIX`: `termux-nix`, the `pkg`/`apt`
-   shims, a `profile.d` hook and `nix.conf` (`/etc/nix` when writable, else
-   `~/.config/nix`).
-4. `--switch` backs up `pkg`/`apt`/`apt-get` as `*.apt`, installs the shims
-   and writes `$PREFIX/etc/termux-nix/manager`.
-
-See `docs/ARCHITECTURE.md` for the design and the pitfalls solved.
-
-## License
-
-GPL-3.0-or-later. Nix itself is LGPL-2.1 and is downloaded from
-releases.nixos.org, verified by sha256.
+GPL-3.0-or-later para este proyecto. Nix es LGPL-2.1; cada paquete de Termux
+conserva su licencia. Ver [`LICENSE`](LICENSE).

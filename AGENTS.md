@@ -1,0 +1,56 @@
+# AGENTS.md — Nix for Termux
+
+## Misión
+
+Portar **Nix** de forma verdaderamente nativa a **Termux oficial sobre
+Android** (Bionic), con un Nix store dentro de rutas escribibles de Termux, y
+construir el ecosistema necesario para que Nix administre paquetes nativos de
+Termux y pueda sustituir a APT como gestor del sistema.
+
+No estamos adaptando Termux para ejecutar una distribución de Nix: adaptamos
+Nix para que sea el gestor de paquetes nativo de Termux.
+
+## Restricciones duras (no negociables)
+
+1. Plataforma objetivo: Termux oficial en Android.
+2. Nix y sus dependencias portados a Android/Bionic.
+3. Los paquetes del catálogo principal deben ser compatibles con Termux.
+4. Nada de glibc como sustituto de Bionic.
+5. Nada de PRoot, chroot, QEMU, Docker, VM ni otra distro GNU/Linux como
+   dependencia del producto final en un teléfono real.
+6. Sin root, sin tocar SELinux, bootloader ni particiones.
+7. Sin sustituir la app oficial de Termux.
+8. Nada de wrappers de APT/DPKG presentados como port de Nix.
+9. Nada de usar nixpkgs GNU/Linux como sustituto del ecosistema Termux.
+10. No alterar Termux Runtime para dar capacidades que Android no tendría.
+11. Los artefactos de usuario deben funcionar sin Termux Runtime.
+12. Éxito = comportamiento verificado, no compilación ni `nix --version`.
+
+Termux Runtime es el laboratorio; Android real es el destino. Una prueba en
+Termux Runtime no equivale a una prueba en dispositivo.
+
+## Estado del repo
+
+- El intento anterior (Nix glibc + `/nix` con root o proot) está **descartado**
+  como producto. Ver `RESEARCH.md` §2 para la auditoría.
+- Se conservan el harness de Termux Runtime (`dev/`) y los *pitfalls*
+  documentados, adaptados al nuevo producto.
+- Versión de Nix seleccionada: **2.36.0** (Meson). Store por ahora:
+  `$PREFIX/nix/store` (decisión definitiva en `docs/adr/`).
+
+## Reglas para agentes
+
+- Documenta en `PROGRESS.md` cada sesión: objetivo, comandos, salida, fallos,
+  causa raíz, limitaciones y siguiente paso.
+- No declares un hito `validado` sin salida de comando y, si es visual o de
+  comportamiento en dispositivo, sin captura o log del dispositivo.
+- Distingue siempre: planificado / implementado / compilado / probado en
+  Termux Runtime / validado en Android real.
+- No apliques un parche sin entender y documentar el problema que resuelve
+  (`docs/PATCHES.md` o comentario en el parche).
+- No uses binarios precompilados de GNU/Linux en el producto.
+- No modifiques `termux-runtime` para hacer pasar una prueba; si encuentras un
+  defecto, documenta caso mínimo, diferencia con Android real y propuesta
+  independiente.
+- Commits con historia preservada: nunca reescribas el historial del usuario.
+- Consulta `RESEARCH.md`, `PLAN.md` y `docs/adr/` antes de reabrir decisiones.

@@ -1,0 +1,19 @@
+diff --git a/src/libstore/linux/build/linux-derivation-builder.cc b/src/libstore/linux/build/linux-derivation-builder.cc
+index 31b64cf..ef5b7d8 100644
+--- a/src/libstore/linux/build/linux-derivation-builder.cc
++++ b/src/libstore/linux/build/linux-derivation-builder.cc
+@@ -731,8 +731,14 @@ void ChrootLinuxDerivationBuilder::enterChroot()
+     if (sethostname(hostname, sizeof(hostname)) == -1)
+         throw SysError("cannot set host name");
+     char domainname[] = "(none)"; // kernel default
++#ifdef __ANDROID__
++    /* Bionic does not declare setdomainname(); use the raw syscall. */
++    if (::syscall(SYS_setdomainname, domainname, sizeof(domainname)) == -1)
++        throw SysError("cannot set domain name");
++#else
+     if (setdomainname(domainname, sizeof(domainname)) == -1)
+         throw SysError("cannot set domain name");
++#endif
+ 
+     /* Make all filesystems private.  This is necessary
+        because subtrees may have been mounted as "shared"

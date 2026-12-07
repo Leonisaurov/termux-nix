@@ -1,0 +1,21 @@
+diff --git a/src/libutil/file-descriptor.cc b/src/libutil/file-descriptor.cc
+index bae9d6a..ccf307d 100644
+--- a/src/libutil/file-descriptor.cc
++++ b/src/libutil/file-descriptor.cc
+@@ -288,11 +288,15 @@ void AutoCloseFD::close()
+ 
+ void AutoCloseFD::startFsync() const
+ {
+-#ifdef __linux__
++#if defined(__linux__) && !defined(__ANDROID__)
+     if (fd != -1) {
+         /* Ignore failure, since fsync must be run later anyway. This is just a performance optimization. */
+         ::sync_file_range(fd, 0, 0, SYNC_FILE_RANGE_WRITE);
+     }
++#elif defined(__ANDROID__)
++    /* Bionic does not expose sync_file_range(); it is only a performance
++       optimization and the caller fsyncs later anyway. */
++    (void) fd;
+ #endif
+ }
+ 
