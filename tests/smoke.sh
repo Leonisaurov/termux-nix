@@ -8,6 +8,10 @@
 # cache.nixos.org. Run from the repo root or anywhere (paths are resolved).
 set -uo pipefail
 
+# Commands passed after `--` are single-quoted on purpose: they run inside the
+# Termux environment.
+# shellcheck disable=SC2016
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TN="$ROOT/bin/termux-nix"
 ENV_NAME=smoke-termux-nix
