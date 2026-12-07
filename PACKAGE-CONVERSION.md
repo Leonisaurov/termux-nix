@@ -121,6 +121,11 @@ una derivación Nix que descomprime el `.deb` con `dpkg-deb -x`, escribe
 metadata y declara sus dependencias Termux en `nix-support/termux-deps` (así
 el cierre queda en la DB de Nix).
 
+El payload del `.deb` se extrae y se reubica de
+`data/data/com.termux/files/usr/...` a la raíz del store path (`bin/`,
+`lib/`, ...), conservando las referencias internas a `$PREFIX`. Así el perfil
+de Nix y la activación son 1:1 con el prefijo.
+
 Probado en Termux Runtime x86_64 con Nix 2.36.0 nativo:
 
 | Semilla | Paquetes | Resultado |
@@ -128,6 +133,7 @@ Probado en Termux Runtime x86_64 con Nix 2.36.0 nativo:
 | `hello` | 2 | build PASS, `hello` ejecuta (`Hello, world!`) |
 | `ripgrep` | 2 | build PASS |
 | `git` | 14 | build PASS, `git --version` desde store, 8 referencias directas |
+| `python` | 17 | build PASS, `python3 -c 'print(6*7)'` → `42` desde store |
 
 Problemas reales encontrados y corregidos en el prototipo:
 

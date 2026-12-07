@@ -1,0 +1,52 @@
+# Notas del motor termux-packages (para recetas del overlay)
+
+Fuente: `termux/termux-packages` `cd6999b` investigado el 2026-12-07.
+
+## Ciclo de una receta
+
+`build-package.sh` sourcea `packages/<pkg>/build.sh` y ejecuta:
+get_source → (hostbuild) → toolchain → patch → configure → make → install →
+massage → empaquetado (`build-package.sh:763-819`).
+
+- `TERMUX_PREFIX=/data/data/com.termux/files/usr` (`scripts/properties.sh`).
+- `TERMUX_PKG_SRCURL`/`SHA256` admiten escalar o array.
+- `TERMUX_PKG_DEPENDS` = runtime (se instala para enlazar);
+  `TERMUX_PKG_BUILD_DEPENDS` = solo build.
+- Fuente `git+...`: clona la rama `v$VERSION` salvo `TERMUX_PKG_GIT_BRANCH`.
+- `TERMUX_PKG_SRCDIR` por defecto `$TERMUX_TOPDIR/$NAME/src`.
+- `TERMUX_PKG_BUILD_IN_SRC=true` usa srcdir como builddir.
+- Parches: `*.patch` del directorio del paquete, con sustitución previa de
+  `@TERMUX_PREFIX@`, `@TERMUX_HOME@`, etc., aplicados con `patch -p1` desde
+  `$TERMUX_PKG_SRCDIR`.
+- Configure Meson: `--prefix $TERMUX_PREFIX --libdir ... --includedir ...` +
+  `$TERMUX_PKG_EXTRA_CONFIGURE_ARGS`.
+- CMake: `CMAKE_INSTALL_PREFIX`, `CMAKE_SKIP_INSTALL_RPATH=ON`,
+  `BUILD_TESTING=OFF`.
+- Install: `ninja install`/`make install` directo a `$TERMUX_PREFIX`.
+- Massage: strip de `bin/lib/lib32/libexec`, `termux-elf-cleaner`, arreglo de
+  shebangs, `TERMUX_PKG_RM_AFTER_INSTALL`, split estático automático,
+  subpaquetes.
+- Conffiles: `TERMUX_PKG_CONFFILES`, relativos al prefix.
+- Subpaquetes: `<pkg>.subpackage.sh` con `TERMUX_SUBPKG_INCLUDE/...`.
+
+## casos relevantes
+
+- `meson` NO es paquete Termux: `termux_setup_meson.sh` descarga Meson
+  1.11.0 y aplica parches; en on-device requiere `python3`.
+- `pacman` es la referencia de receta portable
+  (`packages/pacman/build.sh:8-24`), con args Meson de prefix/sysconfdir/
+  localstatedir y hooks de debscripts.
+- NDK r30, API mínima 24 por defecto (`TERMUX_PKG_API_LEVEL` la sube);
+  el toolchain usa libc++ de Termux, no el del NDK.
+- `TERMUX_PKG_HOSTBUILD` (default false) corre `termux_step_host_build` antes
+  de parchear; no lo necesita Nix.
+- Tests no se ejecutan nunca en el motor.
+
+## Aplicación al proyecto
+
+- Nuestra receta `packages/nix/build.sh` pasa todas las rutas absolutas
+  (`store-dir`, `localstatedir`, `log-dir`, `sysconfdir`, `sh-program`) porque
+  los defaults de Nix son `/nix/...` y `/bin/sh`.
+- `sandbox-shell=sh` evita `-Werror=undef` en `HAVE_EMBEDDED_SANDBOX_SHELL`.
+- `lsof-program=lsof` evita hornear el lsof del host de build.
+- `libgc` del overlay habilita la interfaz C++ que Nix incluye.

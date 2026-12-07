@@ -71,7 +71,8 @@ src/nix/nix`). Pruebas ejecutadas con el binario nativo:
   restaurado y ejecutable → OK.
 - Binary cache de fichero: `nix copy --to file://...` → narinfo + NAR;
   `nix key generate-secret`, `nix store sign`, `nix store verify
-  --sigs-needed 1` → `VERIFY-OK`.
+  --sigs-needed 1` → `VERIFY-OK`. Copia de un cierre con referencias
+  (`git`, 8 directas) conserva `References` en el narinfo.
 - Sustitución real desde la cache firmada → `SUBSTITUTION-OK`.
 - Artefacto corrupto → rechazado (error de descompresión LZMA).
 - Build interrumpido con SIGKILL → `nix-store --verify` consistente y
@@ -113,7 +114,11 @@ Con `NIX_CONFIG="filter-syscalls = false"`:
 - Defecto de Termux Runtime documentado (TR-001): el `libuidshim.so` precargado
   era x86_64 en un guest aarch64; se usó la variante aarch64 del propio runtime
   como workaround de laboratorio, sin modificar el runtime.
-- Instalación de toolchain/deps en curso bajo QEMU al escribir esto.
+- Toolchain y dependencias instaladas bajo QEMU (clang 21.1.8, meson 1.12.1 vía
+  pip, BLAKE3 1.8.9 para aarch64).
+- `meson setup build-a64` **OK** bajo QEMU con las mismas opciones que x86_64.
+- `ninja -C build-a64 -j2` en ejecución al escribir esto (build completo bajo
+  emulación, puede tardar horas).
 
 ### Limitaciones
 

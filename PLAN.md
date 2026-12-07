@@ -3,6 +3,13 @@
 Estado: **v0 (2026-12-07)**. Se revisa al cerrar cada hito. Las fases pueden
 reordenarse solo con justificación técnica registrada en `PROGRESS.md`.
 
+Progreso al 2026-12-07: Fase 0 (gate cumplido); Fase 1 en curso (build nativo
+x86_64 PASS en Termux Runtime; recetas del overlay escritas pero aún no
+validadas con el motor de termux-packages); Fase 2/3 validadas parcialmente en
+el PoC (store, evaluador, derivaciones, GC, perfiles, cache firmada); Fase 4
+iniciada con el prototipo de conversión (`hello`, `ripgrep`, cierre de `git`).
+aarch64: entorno de laboratorio preparado, build pendiente.
+
 ## Principios
 
 - Primero se valida la hipótesis más arriesgada, con el experimento más

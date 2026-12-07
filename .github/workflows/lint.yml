@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax check
         run: |
-          bash -n dev/smoke.sh
+          bash -n legacy/glibc-attempt/smoke.sh
           bash -n dev/termux-runtime-harness
           for recipe in packages/*/build.sh; do bash -n "$recipe"; done
           bash -n legacy/glibc-attempt/install.sh
@@ -23,5 +23,5 @@ jobs:
       - name: ShellCheck
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
-          shellcheck -x dev/smoke.sh dev/termux-runtime-harness
+          shellcheck -x legacy/glibc-attempt/smoke.sh dev/termux-runtime-harness
           shellcheck -s sh legacy/glibc-attempt/bin/termux-nix legacy/glibc-attempt/share/pkg legacy/glibc-attempt/share/apt-shim legacy/glibc-attempt/share/apt-env.sh legacy/glibc-attempt/share/profile.d-termux-nix.sh

@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 BASE_URL = "https://packages-cf.termux.dev/apt/termux-main"
@@ -59,6 +60,33 @@ def split_dep(token: str) -> tuple[str, str | None, str | None]:
     if m:
         name, op, ver = m.group(1), m.group(2), (m.group(3) or "").strip()
     return name, op, ver
+
+
+def find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:
+    """Devuelve ciclos simples encontrados (DFS con pila de grises)."""
+    white, gray, black = 0, 1, 2
+    color = {node: white for node in graph}
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+
+    def visit(node: str) -> None:
+        color[node] = gray
+        stack.append(node)
+        for dep in graph.get(node, []):
+            if dep not in color:
+                continue
+            if color[dep] == gray:
+                start = stack.index(dep)
+                cycles.append(stack[start:] + [dep])
+            elif color[dep] == white:
+                visit(dep)
+        stack.pop()
+        color[node] = black
+
+    for node in graph:
+        if color[node] == white:
+            visit(node)
+    return cycles
 
 
 def main() -> int:
@@ -139,6 +167,8 @@ def main() -> int:
             "depends": deps,
         }
 
+    cycles = find_cycles({name: p["depends"] for name, p in manifest.items()})
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "packages.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (args.out_dir / "default.nix").write_text(DEFAULT_NIX)
@@ -147,8 +177,12 @@ def main() -> int:
         "seeds": args.seed,
         "selected": len(manifest),
         "unresolved": sorted(set(unresolved)),
+        "cycles": cycles,
         "packages": {k: v["version"] for k, v in sorted(manifest.items())},
     }
+    if cycles:
+        print("WARNING: ciclos de dependencias (Nix no puede construir ciclos):", cycles,
+              file=sys.stderr)
     (args.out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: report[k] for k in ("arch", "seeds", "selected", "unresolved")}, indent=2))
     return 0
@@ -177,7 +211,11 @@ let
         ''
           set -e
           mkdir -p $out
-          ${{prefix}}/bin/dpkg-deb -x ${{deb}} $out
+          ${{prefix}}/bin/dpkg-deb -x ${{deb}} $out/.deb
+          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then
+            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/
+          fi
+          rm -rf $out/.deb
           mkdir -p $out/nix-support
           printf 'pkg=%s\\nversion=%s\\narch=%s\\nsource=%s\\n' ${{pname}} ${{version}} ${{arch}} ${{deb}} \\
             > $out/nix-support/termux-meta
