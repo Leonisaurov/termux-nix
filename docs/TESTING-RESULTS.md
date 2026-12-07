@@ -59,6 +59,20 @@ artefactos de correr como root, uno es el test, tres son de funcionalidades
 fuera del objetivo (daemon, nixpkgs, chroot-store) y uno queda abierto.
 Pendiente: repetir la suite en un Android real como usuario de app.
 
+### Repetición como usuario no-root (backend `proot`, uid de app)
+
+`proot -i 10001:10001` presenta un uid de app, como en Android. Subconjunto
+`simple read-only-store repair`:
+
+- `read-only-store`: **PASS**. Confirma que su fallo como root era un
+  artefacto de permisos.
+- `simple`: pasa el chequeo `[[ ! -w $outPath ]]`; falla después en una
+  comprobación de `nix repl` (la salida real contiene el mensaje esperado,
+  el grep del harness no lo captura). No es un fallo del evaluador.
+- `repair`: falla al hacer `bind` de un socket Unix de GC
+  (`Invalid argument`), limitación de PRoot; como root el fallo era otro
+  (permisos). No se pudo validar el camino completo en este banco.
+
 ### SKIP
 
 21 tests se saltan solos (sandbox/namespaces, daemon, ssh, overlays). Motivo

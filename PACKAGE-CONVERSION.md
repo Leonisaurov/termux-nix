@@ -122,6 +122,12 @@ Conclusión provisional: S2 (reescritura total) implicaría reescribir cientos
 de ELF y textos por cada decena de paquetes; S1 (prefijo fusionado) es la
 estrategia realista para el núcleo, dejando S2 como mejora selectiva.
 
+En el cierre de `bash` (48 paquetes) solo 5 traen scripts de mantenimiento
+(`util-linux`, `termux-exec`, `coreutils`, `less`, `termux-tools` con
+`postinst`/`prerm`/`preinst`). Los scripts se preservan en
+`nix-support/control/` pero **no se ejecutan**: es una brecha explícita que la
+capa de activación deberá resolver o declarar.
+
 ## Prototipo implementado (2026-12-07)
 
 `scripts/termux-apt-to-nix.py`: parsea el índice APT, resuelve un cierre BFS

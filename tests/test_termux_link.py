@@ -48,6 +48,31 @@ class LinkTests(unittest.TestCase):
         (self.prefix / "bin" / "hello").write_text("otro")
         self.assertEqual(tl.link(self.prefix, self.package, self.journal), 1)
 
+    def _add_conffile(self, content="config original"):
+        (self.package / "etc").mkdir()
+        (self.package / "etc" / "foo.conf").write_text(content)
+        control = self.package / "nix-support" / "control"
+        control.mkdir(parents=True)
+        (control / "conffiles").write_text(tl.TERMUX_PREFIX + "/etc/foo.conf\n")
+
+    def test_conffile_is_copied_and_preserved(self):
+        self._add_conffile()
+        self.assertEqual(tl.link(self.prefix, self.package, self.journal), 0)
+        target = self.prefix / "etc" / "foo.conf"
+        self.assertTrue(target.is_file())
+        self.assertFalse(target.is_symlink())
+        target.write_text("editado por el usuario")
+        self.assertEqual(tl.link(self.prefix, self.package, self.journal), 0)
+        self.assertEqual(target.read_text(), "editado por el usuario")
+        self.assertEqual(tl.rollback(self.journal), 0)
+        self.assertTrue(target.exists(), "un conffile modificado no debe borrarse")
+
+    def test_conffile_unmodified_is_rolled_back(self):
+        self._add_conffile()
+        self.assertEqual(tl.link(self.prefix, self.package, self.journal), 0)
+        self.assertEqual(tl.rollback(self.journal), 0)
+        self.assertFalse((self.prefix / "etc" / "foo.conf").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
