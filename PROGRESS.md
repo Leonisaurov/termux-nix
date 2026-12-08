@@ -195,7 +195,14 @@ termux-packages. Iteraciones reales:
    `bin/nix` queda sin RUNPATH).
 9. `patchelf: wrong ELF type`: el bucle tocaba también objetos ET_REL; ahora
    solo procesa ET_DYN/ET_EXEC.
-10. Falta confirmar el run final al escribir esto.
+10. El `.deb` resultante contenía Python: Meson lo necesita en configure,
+    después del timestamp, y el empaquetado captura todo lo que cambia en el
+    prefijo. Se añadió `python` a BUILD_DEPENDS (se instala antes del
+    timestamp). El validador además distingue ejecutables reales de
+    extensiones `*.so` sin SONAME.
+11. `patchelf` fallaba en objetos ET_REL; el bucle ahora solo toca ET_DYN/
+    ET_EXEC y falla duro si patchelf falla.
+12. Falta confirmar el run final al escribir esto.
 
 El lint de GitHub Actions pasa desde el primer fix.
 

@@ -55,6 +55,12 @@ massage → empaquetado (`build-package.sh:763-819`).
   añade esa ruta por un link arg crudo).
 - Los comentarios `#` dentro de `TERMUX_PKG_EXTRA_CONFIGURE_ARGS` se pasan a
   Meson como argumentos: los comentarios van fuera de la variable.
+- Contaminación del `.deb`: el empaquetado por timestamp (`tar -N`) puede
+  arrastrar dependencias y herramientas instaladas durante el build (Python de
+  Meson, util-linux, etc.). La receta de Nix hace un snapshot del prefijo en
+  `termux_step_post_configure` y en `termux_step_post_massage` elimina del
+  staging todo path que ya existía antes de instalar Nix. Así el `.deb`
+  contiene solo lo que instala Nix.
 - RUNPATH: el script de configure de Meson vacía `LDFLAGS`, así que se pierde
   el `-Wl,-rpath=$PREFIX/lib` del toolchain. Aunque se pase `-rpath` por
   `cpp_link_args` (Meson lo muestra en su resumen), el ELF cruzado instalado

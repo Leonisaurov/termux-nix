@@ -87,18 +87,35 @@ termux_step_post_make_install() {
 		ssl-cert-file = $TERMUX_PREFIX/etc/tls/cert.pem
 	EOF
 
-	# El -rpath que se pasa a Meson no llega al binario en el build cruzado
-	# (verificado en CI: ni bin/nix ni las libs tienen RUNPATH tras install).
-	# Se fija explícitamente en todos los ELF instalados.
-	local f
+}
+
+# Snapshot del prefijo después de configurar (dependencias y herramientas ya
+# instaladas). El empaquetado por timestamp de termux-packages arrastra todo lo
+# que cambie después; esto permite descartar lo que no es nuestro.
+termux_step_post_configure() {
+	find "$TERMUX_PREFIX" -mindepth 1 \( -type f -o -type l \) \
+		| sort > "$TERMUX_PKG_TMPDIR/prefix-before.list"
+}
+
+termux_step_post_massage() {
+	local dest="$TERMUX_PKG_MASSAGEDIR/${TERMUX_PREFIX_CLASSICAL:-$TERMUX_PREFIX}" f rel
+	if [ -f "$TERMUX_PKG_TMPDIR/prefix-before.list" ]; then
+		while IFS= read -r f; do
+			rel="${f#"$TERMUX_PREFIX"/}"
+			[ "$rel" = "$f" ] || rm -f "$dest/$rel"
+		done < "$TERMUX_PKG_TMPDIR/prefix-before.list"
+		find "$dest" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+	fi
+
+	# El -rpath que se pasa a Meson no llega al ELF en el build cruzado
+	# (verificado en CI). Se fija explícitamente en lo que queda empaquetado.
 	while IFS= read -r -d '' f; do
 		[ "$(head -c4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || continue
-		# Solo ejecutables y shared objects; patchelf rechaza ET_REL/ET_CORE.
 		llvm-readelf -h "$f" | grep -qE 'Type:[[:space:]]+(DYN|EXEC)' || continue
 		patchelf --set-rpath "$TERMUX_PREFIX/lib" "$f" \
 			|| termux_error_exit "patchelf falló en $f"
-	done < <(find "$TERMUX_PREFIX/bin" "$TERMUX_PREFIX/lib" -type f -print0)
+	done < <(find "$dest/bin" "$dest/lib" -type f -print0 2>/dev/null || true)
 
-	llvm-readelf -d "$TERMUX_PREFIX/bin/nix" | grep -E 'RUNPATH|RPATH' \
+	llvm-readelf -d "$dest/bin/nix" | grep -E 'RUNPATH|RPATH' \
 		|| termux_error_exit "bin/nix sin RUNPATH tras patchelf"
 }
