@@ -527,6 +527,30 @@ termux-nix status                  -> gestor: apt; switch: ninguno (pkg original
 No hubo builds durante la importación: los paths vienen de la cache firmada.
 `dpkg -l nix` sigue mostrando el paquete de APT intacto tras el switch.
 
+### Validación en Android real x86_64 (Droidloom, nivel 3)
+
+Droidloom (AOSP Android 17, x86_64, cell `u1000`), Termux con Nix 2.36 del
+`.deb` de CI. Sin root ni `run-as`: se lanzó Termux en un display virtual
+(`cmd virtualdevice create-device M7` → display lógico 4), se escribió con
+`input -d 4 text/keyevent` y la salida se leyó de logcat (`log -t M7`). La
+cache se sirvió por HTTP desde el host con `adb reverse tcp:8129`.
+
+- `nix-bootstrap-init --cache http://127.0.0.1:8129 ...`: store inicializado,
+  perfil importado desde la cache firmada y activado; `nix --version` del
+  perfil = `nix (Nix) 2.36.0`, `perfil bash: OK`, `termux-nix` y catálogo
+  instalados.
+- `pkg install hello` → `pkg run hello` → `Hello, world!`; `pkg remove hello`;
+  reinstalación y ejecución otra vez.
+- `termux-nix switch --to apt` + `status`: `gestor: apt`,
+  `switch: ninguno (pkg original)`, catálogo de 4 paquetes; `dpkg -l nix`
+  intacto.
+- Resultado del driver: `=== M7 device end fails=0 ===`.
+
+Primera pasada fallida (causa raíz): `nix copy --from file:///data/local/tmp/…`
+intenta crear `build-trace-v2` dentro de la cache de origen y Termux no puede
+escribir en `/data/local/tmp`. Con la cache por HTTP no se escribe en el
+origen y además se validan las firmas de los artefactos.
+
 ### Defectos encontrados y causa raíz
 
 1. `build-cache.sh` no fijaba `allow-symlinked-store` ni
@@ -555,8 +579,8 @@ No hubo builds durante la importación: los paths vienen de la cache firmada.
 - El runtime corre como root: los frontends de APT (`pkg`, `apt-get`) se
   niegan a ejecutarse por su propio chequeo de seguridad. La prueba de
   «APT sigue vivo» es `dpkg -l` y el paquete intacto, no ejecutar apt-get.
-- aarch64 y teléfono físico no se probaron en esta sesión (B1/B12 siguen
-  abiertos).
+- Droidloom es un emulador AOSP x86_64 (nivel 3), no un teléfono físico;
+  aarch64 y teléfono físico no se probaron (B1/B12 siguen abiertos).
 - El artefacto de CI con perfil de bootstrap aún no se ha generado: el
   workflow ya tiene `--profile --catalog`, pero falta lanzarlo con las
   semillas del perfil mínimo y con `nix` en el perfil, que hoy se resuelve en

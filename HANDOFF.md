@@ -13,10 +13,11 @@ artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
 en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
 ejecutado; corregido el `postinst` que no creaba `var/nix`. Falta aarch64,
 teléfono físico y publicación.
-M7 validado en Termux Runtime x86_64: bootstrap del store/perfil desde la
-cache firmada y switch reversible de `pkg` APT↔Nix (detalle en `PROGRESS.md`).
-El workflow `cache` ya genera perfil y catálogo, pero el artefacto de bootstrap
-con el perfil mínimo aún no se ha lanzado en CI.
+M7 validado en Termux Runtime x86_64 (nivel 2) y en Droidloom x86_64
+(Android real emulado, nivel 3, `fails=0`): bootstrap del store/perfil desde
+la cache firmada y switch reversible de `pkg` APT↔Nix (detalle en
+`PROGRESS.md`). El workflow `cache` ya genera perfil y catálogo, pero el
+artefacto de bootstrap con el perfil mínimo aún no se ha lanzado en CI.
 
 ## Estado en una frase
 
@@ -73,11 +74,11 @@ aarch64/teléfono físico y la activación S1 por generaciones.
 Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
 SELinux deshabilitado). No validado: **teléfono físico** ni aarch64.
 
-## M7 (cerrado en laboratorio) — bootstrap mínimo y switch de coexistencia
+## M7 (cerrado) — bootstrap mínimo y switch de coexistencia
 
-Cerrado a nivel 2 (Termux Runtime x86_64) con cache generada en el propio
-Termux; el artefacto de bootstrap de CI aún no se ha ejecutado. Detalle:
-`PROGRESS.md`.
+Cerrado a nivel 2 (Termux Runtime x86_64) y nivel 3 (Droidloom x86_64,
+Android 17, `=== M7 device end fails=0 ===`); el artefacto de bootstrap de CI
+aún no se ha ejecutado. Detalle: `PROGRESS.md`.
 
 - `scripts/nix-bootstrap-init`: store/DB, `nix.conf` propio en
   `$PREFIX/nix/etc`, perfil importado con firma verificada y activado con
