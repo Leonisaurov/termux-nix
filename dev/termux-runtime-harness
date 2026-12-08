@@ -61,6 +61,7 @@ cmd_setup() {
   ensure_env
 }
 
+# shellcheck disable=SC2016  # el comando se expande dentro del guest
 cmd_push() {
   need_runtime
   tar -C "$HERE" --exclude ./.git --exclude ./.cache -cf - . \

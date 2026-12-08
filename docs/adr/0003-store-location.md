@@ -1,11 +1,11 @@
 # ADR-0003: store de Nix dentro de Termux
 
-- Estado: **propuesta** (pendiente de validación)
+- Estado: **aceptada** (decisión del usuario, 2026-12-07)
 - Fecha: 2026-12-07
 - Contexto: Android sin root no permite crear `/nix`. Termux tiene un
   directorio privado escribible: `$PREFIX` = `/data/data/com.termux/files/usr`.
   Nix 2.36 permite fijar `store-dir`, `localstatedir` y `sysconfdir` en build.
-- Decisión propuesta: `store-dir=$PREFIX/nix/store`,
+- Decisión: `store-dir=$PREFIX/nix/store`,
   `localstatedir=$PREFIX/nix/var`, `log-dir=$PREFIX/nix/var/log/nix`,
   `sysconfdir=$PREFIX/etc`.
 - Alternativas consideradas:

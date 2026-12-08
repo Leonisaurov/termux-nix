@@ -28,6 +28,14 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Djson-schema-checks=false
 "
 
+# En build cruzado Meson no encuentra Boost por sí solo (no hay .pc y el
+# sysroot es el prefijo Termux): hay que indicarle la raíz.
+termux_step_pre_configure() {
+	export BOOST_ROOT="$TERMUX_PREFIX"
+	export BOOST_INCLUDEDIR="$TERMUX_PREFIX/include"
+	export BOOST_LIBRARYDIR="$TERMUX_PREFIX/lib"
+}
+
 termux_step_post_make_install() {
 	mkdir -p "$TERMUX_PREFIX/etc/nix"
 	cat > "$TERMUX_PREFIX/etc/nix/nix.conf" <<-EOF

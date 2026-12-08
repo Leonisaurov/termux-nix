@@ -69,6 +69,24 @@ Hechos sobre Android real que condicionan el port, con fuente. Se marcan como
 - El espacio disponible lo limita la partición de datos del usuario, no un
   sandbox.
 
+## Longitud de paths y shebang
+
+- `PATH_MAX` en `/data` medido en Droidloom: 4096.
+- El shebang lo parsea el kernel con un buffer limitado históricamente a 256
+  bytes (`BINPRM_BUF_SIZE`). En Droidloom (que usa el kernel del host, 7.3.6)
+  se midió que funcionan shebangs de 4003+ bytes, pero eso refleja el kernel
+  del host, no los kernels típicos de teléfonos Android (4.14–6.6). No se
+  puede concluir que en un dispositivo real no haya límite.
+- Con store dir de 41 chars, un shebang
+  `#!/data/data/com.termux/files/usr/nix/store/<32>-<nombre>/bin/bash` mide
+  84 + len(nombre). Con el límite clásico de 255, nombres de paquete >171
+  chars romperían. Los imports S1 conservan shebangs hacia `$PREFIX`
+  (~60 chars), así que el riesgo se concentra en paquetes construidos por Nix
+  con nombres largos.
+- Mitigación: nombres cortos, wrappers en vez de shebang largo, y validación
+  en dispositivo. `MaxNameLen=211` de Nix está calculado para `/nix/store`
+  (255 total), no para nuestro store.
+
 ## Lo que sigue pendiente de dispositivo
 
 - Permisos reales del uid de app sobre `$PREFIX/nix`.

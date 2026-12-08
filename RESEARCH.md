@@ -147,7 +147,7 @@ Hecho verificado en el código de Nix 2.36.0:
   artefactos: una binary cache de `/nix/store` **no es reutilizable** con otro
   store dir. Consecuencia: hace falta binary cache propia para Termux.
 
-Ruta propuesta para el PoC (no decidida aún como definitiva):
+Ruta **decidida** (usuario, 2026-12-07; ADR-0003):
 `$PREFIX/nix/store` (= `/data/data/com.termux/files/usr/nix/store`),
 `$PREFIX/nix/var` para estado, `$PREFIX/etc/nix/nix.conf`.
 
