@@ -1114,3 +1114,21 @@ generación no cambia; si faltara un archivo, install no lo repara.
 Runtime y Droidloom con el mismo objetivo cumplido: APT reducido a
 `apt`/`dpkg`/`nix`, sistema desde Nix, ciclo del gestor funcionando.
 Suite: 70 tests OK.
+
+## Sesión M8j: Releases
+
+Objetivo: que lo publicado sea coherente y la alternativa Nix quede lista
+para consumirse.
+
+- Primer Release publicado: `v0.1.0-m8` con `cache-x86_64.tar.gz` (69 MB,
+  cierre de sistema `qmhbc0k9...`, catálogo, `bootstrap.env`, `public.key` y
+  `manifest.json`). Es el mismo artefacto validado en Termux Runtime y
+  Droidloom.
+- `cache.yml`: input opcional `release_tag` y job `release` (contents: write)
+  que empaqueta cada artefacto por arquitectura y crea o actualiza el Release
+  con `gh`. Si existe el secret `TERMUX_CACHE_SECRET_KEY` se firma con clave
+  estable; si no, la clave es efímera del run y va incluida.
+- Probado de punta a punta: dispatch con `profile=system` y
+  `release_tag=ci-release-test` (run `48190005204`): `release: success` y el
+  Release de prueba contenía `cache-x86_64.tar.gz` (71.595.504 B) y
+  `cache-aarch64.tar.gz` (68.180.245 B). Release de prueba borrado después.
