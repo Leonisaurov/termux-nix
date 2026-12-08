@@ -11,6 +11,10 @@ on:
         description: 'Cierre: minimal (seeds) o system (scripts/system-seeds.txt)'
         default: 'minimal'
         required: false
+      release_tag:
+        description: 'Tag de Release donde publicar el artefacto (vacío: no publicar)'
+        default: ''
+        required: false
   push:
     paths:
       - 'scripts/build-cache.sh'
@@ -76,6 +80,7 @@ jobs:
         env:
           SEEDS: ${{ inputs.seeds || 'hello' }}
           PROFILE_KIND: ${{ inputs.profile || 'minimal' }}
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
         run: |
           set -euo pipefail
           if [ "$PROFILE_KIND" = system ]; then
@@ -84,6 +89,14 @@ jobs:
           seed_args=()
           # Palabra a palabra a propósito: SEEDS es una lista separada por espacios.
           for seed in $SEEDS; do seed_args+=(--seed "$seed"); done
+          # Clave estable de la cache si existe el secret; si no, efímera.
+          key_args=()
+          if [ -n "${CACHE_SECRET_KEY:-}" ]; then
+            key_file="$RUNNER_TEMP/cache-secret.key"
+            printf '%s\n' "$CACHE_SECRET_KEY" > "$key_file"
+            chmod 600 "$key_file"
+            key_args=(--key-file "$key_file")
+          fi
           # --profile/--catalog: el artefacto sirve también para el bootstrap
           # (bootstrap.env + catalog.tsv + perfil por defecto). Para el perfil
           # mínimo: seeds "bash coreutils ca-certificates hello".
@@ -91,6 +104,7 @@ jobs:
             --arch "${{ matrix.arch }}" \
             --index "$RUNNER_TEMP/Packages" \
             "${seed_args[@]}" \
+            "${key_args[@]}" \
             --profile --catalog \
             --out-dir "$RUNNER_TEMP/cache-${{ matrix.arch }}"
 
@@ -106,3 +120,42 @@ jobs:
             ${{ runner.temp }}/cache-${{ matrix.arch }}/bootstrap.env
             ${{ runner.temp }}/cache-${{ matrix.arch }}/catalog.tsv
           if-no-files-found: error
+
+  release:
+    # Publica los artefactos en un Release solo si se pidió un tag.
+    if: ${{ inputs.release_tag != '' }}
+    needs: cache
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Empaquetar artefactos
+        run: |
+          set -euo pipefail
+          for dir in artifacts/cache-*; do
+            name=$(basename "$dir")
+            tar -czf "$RUNNER_TEMP/$name.tar.gz" -C artifacts "$name"
+          done
+          ls -l "$RUNNER_TEMP"/*.tar.gz
+
+      - name: Publicar Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          notes="Cache de termux-nix para $GITHUB_SHA: perfil de sistema, catálogo y
+          bootstrap.env listos para \`nix copy --from file://...\`. Verifica la firma
+          con el public.key incluido en cada tarball; si el secret
+          TERMUX_CACHE_SECRET_KEY no existe, la clave es efímera de este release."
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$RUNNER_TEMP"/cache-*.tar.gz --clobber --repo "$REPO"
+          else
+            gh release create "$TAG" "$RUNNER_TEMP"/cache-*.tar.gz \
+              --repo "$REPO" --title "$TAG" --notes "$notes"
+          fi
