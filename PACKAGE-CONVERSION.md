@@ -137,6 +137,10 @@ una derivación Nix que descomprime el `.deb` con `dpkg-deb -x`, escribe
 metadata y declara sus dependencias Termux en `nix-support/termux-deps` (así
 el cierre queda en la DB de Nix).
 
+La metadata del paquete guarda URL y SHA256 del `.deb`, no su store path: así
+el `.deb` no queda atrapado en el cierre del paquete instalado (verificado:
+`hello` solo referencia `libiconv`).
+
 El payload del `.deb` se extrae y se reubica de
 `data/data/com.termux/files/usr/...` a la raíz del store path (`bin/`,
 `lib/`, ...), conservando las referencias internas a `$PREFIX`. Así el perfil

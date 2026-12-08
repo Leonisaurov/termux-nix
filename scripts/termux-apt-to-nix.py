@@ -226,8 +226,8 @@ let
           rm -rf $out/.deb
           mkdir -p $out/nix-support/control
           ${{prefix}}/bin/dpkg-deb -e ${{deb}} $out/nix-support/control
-          printf 'pkg=%s\\nversion=%s\\narch=%s\\nsource=%s\\n' ${{pname}} ${{version}} ${{arch}} ${{deb}} \\
-            > $out/nix-support/termux-meta
+          printf 'pkg=%s\\nversion=%s\\narch=%s\\nurl=%s\\nsha256=%s\\n' \\
+            ${{pname}} ${{version}} ${{arch}} ${{url}} ${{sha256}} > $out/nix-support/termux-meta
           printf '%s\\n' ${{builtins.concatStringsSep " " depPaths}} > $out/nix-support/termux-deps
         ''
       ];

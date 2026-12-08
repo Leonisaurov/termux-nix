@@ -28,6 +28,22 @@ funciona como programa nativo de Bionic**, con el store dentro de Termux
   termux-packages, tanto en on-device (Termux Runtime) como en el contenedor
   Docker oficial (x86_64). Receta `nix`: build en contenedor en curso.
 
+## CI y plataforma (2026-12-08)
+
+- Workflows `lint` y `build` en GitHub Actions; `lint` verde. `build` itera
+  sobre el contenedor oficial de termux-packages para x86_64 y aarch64
+  (cross-compilación real, no QEMU local).
+- Decisión del usuario: builds lentos en Actions, no en local.
+- Decisiones aceptadas: store `$PREFIX/nix` (ADR-0003), conversión S1+S2
+  (ADR-0007), single-user sin daemon (ADR-0004), sandbox configurable con
+  prioridad al modo sin sandbox (ADR-0005).
+- Sonda Android propia en Droidloom (API 37, SELinux deshabilitado):
+  `unshare` user+mount OK en contexto de app targetSdk 28; exec desde app data
+  OK; hardlink OK solo por SELinux deshabilitado (en dispositivo real se
+  asume denegado). No sustituye a un teléfono real.
+- Hardlinks: corrección del usuario; Nix funciona sin ellos
+  (`auto-optimise-store = false`).
+
 ## No verificado / pendiente
 
 - **Dispositivo Android físico** (nivel 4): todo lo de permisos reales,
