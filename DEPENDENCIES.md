@@ -53,6 +53,7 @@ Fuente: `src/*/meson.build`, `src/libstore/meson.options`, y catálogo
 | user namespaces | PENDIENTE | sandbox de Nix; probar en dispositivo |
 | `/nix` en raíz | NO | se sustituye por `$PREFIX/nix` (store-dir de compilación) |
 | daemon nix | NO | single-user, sin daemon ni socket Unix largo |
+| `glob`/`globfree` | ADAPT | no están en Bionic antiguo; Termux los aporta en `libandroid-glob` (`-landroid-glob`) |
 
 ## Bloqueantes conocidos
 

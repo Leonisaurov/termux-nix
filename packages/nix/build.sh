@@ -11,6 +11,8 @@ TERMUX_PKG_DEPENDS="bash, boost, brotli, libandroid-glob, libarchive, libblake3,
 TERMUX_PKG_BUILD_DEPENDS="bison, flex"
 TERMUX_PKG_CONFFILES="etc/nix/nix.conf"
 
+# -D*c_link_args=-landroid-glob: Bionic viejo no exporta glob/globfree;
+# Termux los aporta en libandroid-glob.
 TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:store-dir=$TERMUX_PREFIX/nix/store
 -Dlocalstatedir=$TERMUX_PREFIX/nix/var
@@ -22,7 +24,6 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:seccomp-sandboxing=disabled
 -Dlibcmd:readline-flavor=readline
 -Dlibexpr:gc=enabled
-# Bionic viejo no exporta glob/globfree; Termux los aporta en libandroid-glob.
 -Dc_link_args=-landroid-glob
 -Dcpp_link_args=-landroid-glob
 -Dunit-tests=false

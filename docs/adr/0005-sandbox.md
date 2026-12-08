@@ -24,10 +24,21 @@
 - Consecuencias: nunca se presentará una ejecución sin sandbox como aislada.
   Con `sandbox = false` los builds son impuros (pueden leer el host) y menos
   reproducibles; la binary cache firmada mitiga, no elimina.
-- **Conflicto a resolver:** la restricción 5 del encargo prohíbe depender de
-  PRoot para ejecutar Nix en el producto. Una modalidad opcional de sandbox
-  con proot la contradice parcialmente. Se pregunta al usuario si se autoriza
-  como modo experimental (no default) o si se descarta.
+- **Aclaración (usuario, 2026-12-08):**
+  - Nix corre siempre nativo en Termux; **nunca** se ejecuta Nix completo bajo
+    proot.
+  - El "sandbox" es una forma de ejecutar los *builders* de derivaciones, no
+    una forma de ejecutar Nix.
+  - Modos propuestos para nuestro fork: (1) sin sandbox, (2) sandbox original
+    de Nix si el kernel lo permite, (3) sandbox adaptado con proot envolviendo
+    al builder para tener contención en la mayoría de Android.
+  - Prioridad actual: **modo sin sandbox**. El modo proot queda como
+    exploración futura; no está autorizado a implementarse todavía y no es
+    equivalente a un sandbox de seguridad.
+- **Conflicto:** la restricción 5 prohíbe depender de PRoot para ejecutar Nix.
+  Envolver solo a los builders en proot no ejecuta Nix bajo proot, pero sí
+  introduce una dependencia opcional de ese modo. Se mantiene documentado y
+  fuera del default.
 - Evidencia: `RESEARCH.md` §5/§8; `docs/PATCHES.md` 0003;
   `docs/ANDROID-CONSTRAINTS.md`.
 - Medición 2026-12-08 en Droidloom (SELinux Disabled, kernel del host): una
