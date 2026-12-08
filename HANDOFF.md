@@ -4,11 +4,11 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-07. Último commit de producto: `326d2fa`.
+Última actualización: 2026-12-08. Último commit de producto: `d0573eb`.
 CI `build` verde (run `47975931947`): `nix` compilado para x86_64 y aarch64.
-M6 implementado y validado en local: `scripts/build-cache.sh` +
-`.github/workflows/cache.yml`; falta el run real de CI y consumir el
-artefacto en el dispositivo.
+CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
+artefacto x86_64 se sustituyó en `recipe-test` sin builds. Falta aarch64 en
+dispositivo real y la publicación.
 
 ## Estado en una frase
 
@@ -90,23 +90,24 @@ Detalle y comandos: `PROGRESS.md`, sesión M6.
 
 ### Estado de M6
 
-Hecho y verificado en local:
+Hecho y verificado:
 
 - `scripts/build-cache.sh`: catálogo → build → firma ed25519 → `nix copy
-  --to file://…`; `nix-cache-info` con el `StoreDir` de Termux.
+  --to file://…` + verificación de la cache exportada; `nix-cache-info` con
+  el `StoreDir` de Termux.
 - `.github/workflows/cache.yml`: matriz x86_64/aarch64, tarball oficial,
   prefijo falso, índice APT, artefacto con cache + clave pública + manifest.
-- Sustitución real en `recipe-test` por HTTP: sin builds; clave desconocida
-  y NAR corrupto rechazados.
+  Run `47983026154` **verde** en ambos arches.
+- Sustitución real en `recipe-test` por HTTP: sin builds, tanto con una
+  cache local como con el artefacto descargado del run de CI; clave
+  desconocida y NAR corrupto rechazados.
 
 Pendiente:
 
-1. Empujar y ver el run `cache` verde (no ejecutado aún).
-2. Descargar el artefacto y sustituir en un entorno limpio; aarch64 en
-   dispositivo real.
-3. `nix profile install` desde la cache.
-4. Solo después: publicación, claves reales en secrets y `substituters` en
-   `nix.conf`.
+1. aarch64 en dispositivo real.
+2. `nix profile install` desde la cache.
+3. Publicación, claves reales en secrets y `substituters` en `nix.conf`
+   (solo con autorización).
 
 ## Entorno de laboratorio
 
@@ -117,6 +118,9 @@ Pendiente:
   overlay ya inyectado; se recrea con `scripts/run-docker.sh`.
 - Artefactos de CI descargados en `~/Develop/.tmp/termux-nix-build/artifacts-*`
   (temporales, no forman parte del repo).
+- Dispositivo real: Droidloom está disponible en este host para
+  comprobaciones puntuales (skill `droidloom-launch`); el trabajo normal va
+  contra Termux Runtime.
 - Comandos de laboratorio: `dev/README.md`.
 
 ## Decisiones cerradas

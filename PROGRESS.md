@@ -353,3 +353,16 @@ Ubuntu: contenedor glibc con el tarball oficial
 - `nix profile install` desde la cache no se probó (sí la sustitución con
   `nix-build` y `nix copy`).
 - Todo es Termux Runtime x86_64 sobre Linux, no un dispositivo Android.
+
+### Cierre en CI (2026-12-08, UTC)
+
+- Push `d0573eb` a `main`; workflows `lint` y `cache` verdes.
+- `cache` run `47983026154`: jobs `cache (aarch64)` y `cache (x86_64)` OK;
+  artefactos `cache-aarch64` y `cache-x86_64`.
+- Artefacto `cache-x86_64` descargado con `gh run download` y servido por
+  HTTP: sustitución en `recipe-test` con la clave pública del manifest →
+  `copying: 1  building: 0` para hello. El manifest declara
+  `store_dir: /data/data/com.termux/files/usr/nix/store` y el mismo path de
+  hello que el dispositivo.
+- Droidloom queda disponible para comprobaciones puntuales en dispositivo
+  real; el resto sigue en Termux Runtime.
