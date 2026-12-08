@@ -5,7 +5,8 @@ entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
 Última actualización: 2026-12-08. Último commit de producto: `d0573eb`.
-CI `build` verde (run `47975931947`): `nix` compilado para x86_64 y aarch64.
+CI `build` verde (último run `47986769477`, con el `postinst` corregido):
+`nix` compilado para x86_64 y aarch64.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
 artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
 en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
@@ -108,10 +109,12 @@ Hecho y verificado:
 - Android real (Droidloom x86_64, Android 17): Nix 2.36.0 instalado desde el
   `.deb` de CI + `libblake3` del overlay; hello y libiconv sustituidos desde
   la cache de CI por HTTP (`adb reverse`) con los mismos store paths, sin
-  builds, y `hello` ejecuta `Hello, world!`.
+  builds, y `hello` ejecuta `Hello, world!`. Clave desconocida rechazada para
+  un output (`lacks a signature by a trusted key`).
 - Defecto corregido: el `postinst` no creaba `${PREFIX}/nix/var/nix` y Nix caía
   a un chroot store en `~/.local/share/nix/root`; ahora crea `var/nix` y
-  `var/log/nix` (`packages/nix/build.sh`).
+  `var/log/nix` (`packages/nix/build.sh`), verificado reinstalando el `.deb`
+  del run `47986769477` en Droidloom.
 
 Pendiente:
 

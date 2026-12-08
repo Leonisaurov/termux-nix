@@ -437,3 +437,16 @@ store. Reproducido en Droidloom y corregido en `packages/nix/build.sh`
 - Solo x86_64; aarch64 no probado.
 - Las pruebas negativas (clave desconocida, NAR corrupto) se validaron en
   Termux Runtime, no se repitieron en Droidloom.
+
+### Cierre del defecto del postinst (Droidloom)
+
+- `build` run `47986769477` **verde** (x86_64 y aarch64) con el postinst
+  corregido. El `.deb` nuevo se reinstaló en Droidloom: el postinst instalado
+  crea `var/nix` y `var/log/nix`, `nix --version` sigue OK y `nix-build hello`
+  devuelve el mismo path.
+- Prueba negativa en Droidloom (criterio 4): `nix copy --from http://… \
+  --option trusted-public-keys <clave falsa> <output>` →
+  `error: cannot add path … because it lacks a signature by a trusted key`.
+  Los `.drv` y las fuentes fixed-output (`.deb`) no exigen firma: su path ya
+  compromete el hash del contenido; la comprobación de firma protege las
+  salidas que se instalan.
