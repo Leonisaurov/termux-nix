@@ -40,6 +40,8 @@ termux_step_post_make_install() {
 		filter-syscalls = false
 		# $PREFIX contiene symlinks (/data/data -> /data/user/0 en Android).
 		allow-symlinked-store = true
+		# SELinux de Termux deniega link(2): no usar la optimización por hardlinks.
+		auto-optimise-store = false
 		ssl-cert-file = $TERMUX_PREFIX/etc/tls/cert.pem
 	EOF
 }

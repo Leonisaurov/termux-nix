@@ -54,3 +54,9 @@ Termux Runtime no equivale a una prueba en dispositivo.
   independiente.
 - Commits con historia preservada: nunca reescribas el historial del usuario.
 - Consulta `RESEARCH.md`, `PLAN.md` y `docs/adr/` antes de reabrir decisiones.
+- **No asumir hardlinks en Termux.** SELinux deniega `link(2)` en app data
+  (corrección del usuario 2026-12-07; ver `docs/ANDROID-CONSTRAINTS.md`). Nix
+  funciona sin ellos: `auto-optimise-store = false`, `nix-store --optimise`
+  no soportado. Cualquier diseño que necesite hardlinks debe declararlo.
+- **No ejecutar builds lentos en local** (QEMU/Docker): van a GitHub Actions
+  (`build.yml`). En local solo pruebas rápidas.

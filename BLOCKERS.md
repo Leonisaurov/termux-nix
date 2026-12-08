@@ -7,7 +7,7 @@ cierra con una suposición: se cierra con un experimento o se declara abierto.
 | - | ---- | ------ | -------------------------- |
 | B1 | Validación en Android real | **ABIERTO** | Todo el trabajo está en Termux Runtime. Script de validación para dispositivo pendiente. |
 | B2 | Sandbox de Nix (user namespaces) | **ABIERTO** | `unshare(CLONE_NEWUSER\|CLONE_NEWNS)` → EPERM en Termux Runtime (`userns-test.c`). Probar en dispositivo. Mientras: `sandbox=false` (ADR-0005). |
-| B3 | Build aarch64 | **EN CURSO** | Meson configure OK bajo QEMU; `ninja -C build-a64` corriendo. |
+| B3 | Build aarch64 | **EN CI** | QEMU local falló en 99/295 por headers C++ de libgc; no se relanza. Se valida con cross-build en GitHub Actions (`build.yml`). |
 | B4 | Defecto Termux Runtime TR-001 | **DOCUMENTADO** | `libuidshim.so` x86_64 en guest aarch64. Workaround local con el shim aarch64; fix independiente propuesto en `docs/TERMUX-RUNTIME-FINDINGS.md`. |
 | B5 | Conffiles, scripts `postinst/prerm`, alternativas | **ABIERTO** | El prototipo no los maneja. Ver `PACKAGE-CONVERSION.md`. |
 | B6 | Longitud de store paths / shebang | **RIESGO** | Store dir de 41 chars vs `/nix/store` de 10: +31 chars. `MaxNameLen=211` fijo. Medir límites reales en Android. |

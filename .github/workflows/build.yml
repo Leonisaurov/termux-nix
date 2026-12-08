@@ -10,15 +10,28 @@ on:
     paths:
       - 'packages/**'
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         arch: [aarch64, x86_64]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Restore termux-packages build cache
+        uses: actions/cache@v4
+        with:
+          path: .termux-build
+          key: termux-build-${{ matrix.arch }}-${{ hashFiles('packages/**') }}
+          restore-keys: |
+            termux-build-${{ matrix.arch }}-
 
       - name: Materialize termux-packages + overlay
         run: |
@@ -32,13 +45,20 @@ jobs:
 
       - name: Build overlay dependencies and nix
         working-directory: termux-packages
+        env:
+          TERMUX_DOCKER_RUN_EXTRA_ARGS: >-
+            --cpus=4 --memory=8g
+            --volume ${{ github.workspace }}/.termux-build:/home/builder/.termux-build
         run: |
           set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.termux-build"
           # libgc (C++ habilitado) y libblake3 primero: nix depende de las
           # versiones del overlay, no de las del repo oficial.
           ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libgc"
           ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libblake3"
-          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} nix"
+          # -i: descarga las dependencias oficiales ya compiladas en vez de
+          # reconstruirlas. libgc/libblake3 del overlay ya están instalados.
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -i nix"
 
       - name: Validate ELF (Bionic, no glibc, no host paths)
         run: |

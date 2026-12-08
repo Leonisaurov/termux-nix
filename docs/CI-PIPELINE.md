@@ -23,8 +23,16 @@ Matriz `aarch64` + `x86_64`:
    Android, sin glibc, RPATH/RUNPATH).
 4. Publica el `.deb` como artifact.
 
-No hay caché de compilación entre runs todavía. `actions/cache` por hash de
-receta+parches es el siguiente paso (modelo: DNF for Termux).
+Caché: `actions/cache` sobre `.termux-build` (montado en el contenedor),
+con clave por arquitectura + hash de `packages/**` y `restore-keys` por
+arquitectura. Las dependencias de Nix se descargan con `-i` en vez de
+recompilarse.
+
+Política de recursos (decisión del usuario, 2026-12-07): los builds lentos
+(aarch64, Nix completo) se hacen en Actions, no en local con QEMU/Docker. En
+local quedan solo pruebas rápidas. Los runners de GitHub ya tienen RAM y swap
+suficientes; si se usara un runner más pequeño o self-hosted, habría que añadir
+swap/zram antes que reducir paralelismo.
 
 ## Planificado
 

@@ -146,8 +146,12 @@ backend `proot`, que presenta uid de app (`u0_a1`). `autoreconf` hizo falta para
 - Toolchain y dependencias instaladas bajo QEMU (clang 21.1.8, meson 1.12.1 vía
   pip, BLAKE3 1.8.9 para aarch64).
 - `meson setup build-a64` **OK** bajo QEMU con las mismas opciones que x86_64.
-- `ninja -C build-a64 -j2` en ejecución al escribir esto (build completo bajo
-  emulación, puede tardar horas).
+- `ninja -C build-a64 -j2` avanzó hasta **99/295** y falló en `libexpr`:
+  `gc/gc_cpp.h` no existe en el entorno aarch64 (libgc sin interfaz C++).
+- Decisión (instrucción del usuario): **no relanzar builds lentos en local**.
+  aarch64 se valida en GitHub Actions con cross-compilación
+  (`build.yml`, matriz aarch64). El entorno QEMU queda como laboratorio
+  auxiliar documentado, no como vía de validación.
 
 ### Limitaciones
 
@@ -160,3 +164,7 @@ backend `proot`, que presenta uid de app (`u0_a1`). `autoreconf` hizo falta para
 - La app Termux solo pone `chmod 0700` a `bin/`, `libexec`, helpers de apt:
   un store dentro del bootstrap no conserva exec por sí solo
   (`BOOTSTRAP-DESIGN.md`).
+- **Corrección de plataforma (usuario):** en Termux normal SELinux deniega
+  `link(2)` en app data, así que no hay hardlinks. Nix 2.36 solo los usa en
+  `optimise-store.cc` (opcional); `auto-optimise-store = false` y
+  `nix-store --optimise` no soportado. Ver `docs/ANDROID-CONSTRAINTS.md`.
