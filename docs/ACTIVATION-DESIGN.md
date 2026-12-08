@@ -97,7 +97,7 @@ modifican store paths.
 | --- | --- |
 | Enlaces por archivo con colisión, journal y rollback | prototipo OK |
 | Conffiles conservadores (no pisar) | prototipo OK |
-| Conffiles 3 vías con md5sums | diseño |
+| Conffiles 3 vías (con `--upgrade-from`, hashes y `.dpkg-new`) | prototipo OK |
 | Extracción de `control/` al store | prototipo OK |
 | Transacción con scripts en staging | diseño |
 | Shims declarativos | diseño |

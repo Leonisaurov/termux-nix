@@ -109,6 +109,9 @@ Con `NIX_CONFIG="filter-syscalls = false"`:
 - `scripts/termux-link.py`: prototipo de activación S1 (symlinks por archivo,
   detección de colisiones, journal y rollback) probado con `hello` en un
   prefijo falso: 6 enlaces, ejecución, rollback y colisión detectada.
+  Conffiles con merge de 3 vías (`--upgrade-from`): si el usuario no modificó
+  se actualiza; si modificó se conserva y se escribe `.dpkg-new`; el rollback
+  restaura solo si no hubo modificación posterior. Cubierto por tests.
 - Tests unitarios del conversor: `python3 -m unittest discover -s tests`
   (5 tests, OK).
 - Repo reorganizado según ADR-0006: intento glibc movido a
@@ -136,6 +139,23 @@ Notas del motor: en on-device builds hay que ejecutar con
 (no hay `/bin/bash`); como el entorno de laboratorio corre como root, se usa el
 backend `proot`, que presenta uid de app (`u0_a1`). `autoreconf` hizo falta para
 `libgc` (`autoconf`, `automake`, `libtool`).
+
+### CI de recetas (GitHub Actions)
+
+Workflow `build.yml` con matriz aarch64/x86_64 sobre el contenedor oficial de
+termux-packages. Iteraciones reales:
+
+1. Boost no encontrado en cross build → `BOOST_ROOT`/`BOOST_INCLUDEDIR`/
+   `BOOST_LIBRARYDIR` en `termux_step_pre_configure`.
+2. toml11 solo publica config de CMake y Meson no usa el CMake del PATH en
+   cross build. Un `--cross-file` extra no surtió efecto. Solución: parche
+   0005 (pkg-config primero) + `toml11.pc` mínimo generado en pre_configure.
+3. `gc/gc_cpp.h` no encontrado: `-i` reinstalaba el libgc oficial sobre el
+   nuestro. Se cambió a `-I` (extrae dependencias sin borrar archivos
+   existentes del prefijo).
+4. Aún pendiente: resultado del run con `-I`.
+
+El lint de GitHub Actions pasa desde el primer fix.
 
 ### aarch64
 

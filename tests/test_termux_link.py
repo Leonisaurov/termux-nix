@@ -17,6 +17,7 @@ class LinkTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         base = Path(self.tmp.name)
+        self.base = base
         self.package = base / "package"
         (self.package / "bin").mkdir(parents=True)
         (self.package / "share" / "doc").mkdir(parents=True)
@@ -72,6 +73,49 @@ class LinkTests(unittest.TestCase):
         self.assertEqual(tl.link(self.prefix, self.package, self.journal), 0)
         self.assertEqual(tl.rollback(self.journal), 0)
         self.assertFalse((self.prefix / "etc" / "foo.conf").exists())
+
+    def _conffile_package(self, name, content):
+        pkg = self.base / name
+        (pkg / "etc").mkdir(parents=True)
+        (pkg / "etc" / "foo.conf").write_text(content)
+        control = pkg / "nix-support" / "control"
+        control.mkdir(parents=True)
+        (control / "conffiles").write_text(tl.TERMUX_PREFIX + "/etc/foo.conf\n")
+        return pkg
+
+    def test_upgrade_unmodified_replaces_and_rollback_restores(self):
+        old = self._conffile_package("old", "v1")
+        new = self._conffile_package("new", "v2")
+        target = self.prefix / "etc" / "foo.conf"
+        self.assertEqual(tl.link(self.prefix, old, self.journal), 0)
+        self.assertEqual(target.read_text(), "v1")
+        self.assertEqual(tl.link(self.prefix, new, self.journal, upgrade_from=old), 0)
+        self.assertEqual(target.read_text(), "v2")
+        self.assertEqual(tl.rollback(self.journal), 0)
+        self.assertEqual(target.read_text(), "v1")
+
+    def test_upgrade_modified_preserves_user_and_writes_dpkg_new(self):
+        old = self._conffile_package("old", "v1")
+        new = self._conffile_package("new", "v2")
+        target = self.prefix / "etc" / "foo.conf"
+        self.assertEqual(tl.link(self.prefix, old, self.journal), 0)
+        target.write_text("usuario")
+        self.assertEqual(tl.link(self.prefix, new, self.journal, upgrade_from=old), 0)
+        self.assertEqual(target.read_text(), "usuario")
+        self.assertEqual((target.parent / "foo.conf.dpkg-new").read_text(), "v2")
+        self.assertEqual(tl.rollback(self.journal), 0)
+        self.assertEqual(target.read_text(), "usuario")
+        self.assertFalse((target.parent / "foo.conf.dpkg-new").exists())
+
+    def test_upgrade_same_new_content_keeps_user_without_dpkg_new(self):
+        old = self._conffile_package("old", "v1")
+        same = self._conffile_package("same", "v1")
+        target = self.prefix / "etc" / "foo.conf"
+        self.assertEqual(tl.link(self.prefix, old, self.journal), 0)
+        target.write_text("usuario")
+        self.assertEqual(tl.link(self.prefix, same, self.journal, upgrade_from=old), 0)
+        self.assertEqual(target.read_text(), "usuario")
+        self.assertFalse((target.parent / "foo.conf.dpkg-new").exists())
 
 
 if __name__ == "__main__":
