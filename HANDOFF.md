@@ -7,17 +7,20 @@ criterios de aceptación.
 Última actualización: 2026-12-08. Último commit de producto: `d0573eb`.
 CI `build` verde (run `47975931947`): `nix` compilado para x86_64 y aarch64.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
-artefacto x86_64 se sustituyó en `recipe-test` sin builds. Falta aarch64 en
-dispositivo real y la publicación.
+artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
+en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
+ejecutado; corregido el `postinst` que no creaba `var/nix`. Falta aarch64,
+teléfono físico y publicación.
 
 ## Estado en una frase
 
 Nix 2.36.0 ya es un binario Bionic nativo que funciona con store en
 `$PREFIX/nix/store`; las recetas de termux-packages construyen el `.deb` en
-GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU).
-La binary cache firmada ya se genera con paridad de store paths verificada
-contra el dispositivo; falta publicarla desde CI, consumirla en el teléfono,
-la activación por generaciones y el bootstrap.
+GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU) y
+en Android real x86_64 (Droidloom). La binary cache firmada se genera en CI
+con paridad de store paths verificada y ya se consume en el dispositivo; falta
+publicarla, aarch64/teléfono físico, la activación por generaciones y el
+bootstrap.
 
 ## Lo que NO hay que repetir
 
@@ -50,7 +53,8 @@ la activación por generaciones y el bootstrap.
 - Activación S1: `scripts/termux-link.py` con colisiones, journal, rollback y
   merge de conffiles de 3 vías.
 
-No validado: **dispositivo Android físico** (nivel 4).
+Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
+SELinux deshabilitado). No validado: **teléfono físico** ni aarch64.
 
 ## Siguiente hito: M6 — binary cache firmada del catálogo
 
@@ -101,10 +105,17 @@ Hecho y verificado:
 - Sustitución real en `recipe-test` por HTTP: sin builds, tanto con una
   cache local como con el artefacto descargado del run de CI; clave
   desconocida y NAR corrupto rechazados.
+- Android real (Droidloom x86_64, Android 17): Nix 2.36.0 instalado desde el
+  `.deb` de CI + `libblake3` del overlay; hello y libiconv sustituidos desde
+  la cache de CI por HTTP (`adb reverse`) con los mismos store paths, sin
+  builds, y `hello` ejecuta `Hello, world!`.
+- Defecto corregido: el `postinst` no creaba `${PREFIX}/nix/var/nix` y Nix caía
+  a un chroot store en `~/.local/share/nix/root`; ahora crea `var/nix` y
+  `var/log/nix` (`packages/nix/build.sh`).
 
 Pendiente:
 
-1. aarch64 en dispositivo real.
+1. aarch64 en dispositivo real y teléfono físico (SELinux activo).
 2. `nix profile install` desde la cache.
 3. Publicación, claves reales en secrets y `substituters` en `nix.conf`
    (solo con autorización).

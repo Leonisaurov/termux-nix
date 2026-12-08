@@ -366,3 +366,74 @@ Ubuntu: contenedor glibc con el tarball oficial
   hello que el dispositivo.
 - Droidloom queda disponible para comprobaciones puntuales en dispositivo
   real; el resto sigue en Termux Runtime.
+
+## Sesión M6b: cache firmada consumida en Android real (Droidloom x86_64)
+
+### Objetivo
+
+Consumir la cache firmada desde un Termux real en Android (Droidloom), no
+desde Termux Runtime (nivel 4 del testing).
+
+### Cómo se operó
+
+- Droidloom (cell u1000) ya estaba corriendo; `adb devices -l`:
+  `10.177.0.2:5555 ... model:Droidloom ...` (x86_64, Android 17, SDK 37,
+  `getenforce` no existe: SELinux deshabilitado en este AOSP).
+- `run-as` falla (`setegid(AID_PACKAGE_INFO): Operation not permitted`) y
+  `adb root` no está disponible (production build). No se puede leer el data
+  dir de Termux desde fuera.
+- Vía usada: lanzar Termux en un display virtual
+  (`cmd virtualdevice create-device`, `create-display <id>`), capturar con
+  `screencap -p -d <id de 64 bits>` y teclear con
+  `input -d <display> text/keyevent`. El display virtual es necesario porque
+  el display 0 es FLAG_SECURE (captura negra).
+- Termux no puede escribir en `/sdcard/Android/data/com.termux/files`
+  (Permission denied): la salida de los scripts va a logcat
+  (`/system/bin/log -t M6`) y se lee con `adb logcat -d -s M6`.
+
+### Instalación de Nix en el dispositivo
+
+Nix no venía instalado (`$PREFIX/nix` ausente). Script en Termux:
+`apt update` + `apt install` de las dependencias del .deb + `dpkg -i` de
+`libblake3` (overlay construido en el contenedor termux-packages) y del
+`nix_2.36.0_x86_64.deb` del run de CI `47975931947`.
+
+Resultado: `nix (Nix) 2.36.0` ejecutándose en Android real.
+
+- Hardlink en `$PREFIX/tmp`: OK (SELinux deshabilitado aquí).
+- `unshare -Ur`: falla (`/proc/self/uid_map: Read-only file system`) → el
+  sandbox de Nix no está disponible; ya se usa `sandbox = false`.
+
+### Sustitución desde la cache
+
+Cache del artefacto de CI servida por HTTP en el host con
+`adb reverse tcp:8127 tcp:8127`:
+
+```
+nix-build /data/local/tmp/m6-catalog/default.nix -A hello --no-out-link \
+  --option substituters http://127.0.0.1:8127 \
+  --option trusted-public-keys "$(cat /data/local/tmp/m6-cache.pub)" \
+  --option require-sigs true
+```
+
+- Copió `k6n3wgpc…-termux-hello-2.12.3-1-x86_64` y
+  `s3llfcmg…-termux-libiconv-1.19.1-x86_64` desde la cache; **sin builds**.
+- `nix path-info` OK y `/bin/hello` ejecutado en el dispositivo:
+  `Hello, world!`.
+
+### Defecto encontrado y corregido
+
+El `postinst` creaba `${PREFIX}/nix/var` pero no `${PREFIX}/nix/var/nix`, que
+es el state dir que Nix comprueba; sin él Nix avisa y usa un chroot store en
+`~/.local/share/nix/root`, así que el binario no aparece en la ruta lógica del
+store. Reproducido en Droidloom y corregido en `packages/nix/build.sh`
+(crea `var/nix` y `var/log/nix`). El .deb corregido sale del `build` de CI.
+
+### Limitaciones
+
+- Droidloom es un emulador Android x86_64 (AOSP), no un teléfono físico;
+  SELinux está deshabilitado, así que las restricciones reales de
+  SELinux/hardlinks de un Termux de teléfono no se ejercitan aquí.
+- Solo x86_64; aarch64 no probado.
+- Las pruebas negativas (clave desconocida, NAR corrupto) se validaron en
+  Termux Runtime, no se repitieron en Droidloom.

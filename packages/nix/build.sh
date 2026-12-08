@@ -63,10 +63,11 @@ termux_step_pre_configure() {
 
 termux_step_create_debscripts() {
 	# El store/estado no viene en el .deb: sin estos directorios Nix cae a un
-	# chroot store en ~/.local/share/nix/root.
+	# chroot store en ~/.local/share/nix/root (validado en Droidloom: var/nix
+	# es el state dir que Nix comprueba; var/log/nix, el de logs).
 	cat <<-EOF > ./postinst
 		#!${TERMUX_PREFIX}/bin/sh
-		mkdir -p "${TERMUX_PREFIX}/nix/store" "${TERMUX_PREFIX}/nix/var"
+		mkdir -p "${TERMUX_PREFIX}/nix/store" "${TERMUX_PREFIX}/nix/var/nix" "${TERMUX_PREFIX}/nix/var/log/nix"
 	EOF
 }
 
