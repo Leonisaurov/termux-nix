@@ -1,0 +1,94 @@
+name: cache
+
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: 'Paquetes semilla, separados por espacios'
+        default: 'hello'
+        required: false
+  push:
+    paths:
+      - 'scripts/build-cache.sh'
+      - 'scripts/termux-apt-to-nix.py'
+      - '.github/workflows/cache.yml'
+
+concurrency:
+  group: cache-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
+        run: |
+          set -euo pipefail
+          # El tarball oficial es un árbol /nix (store + instalador); basta
+          # extraerlo. NIX_STORE_DIR/NIX_STATE_DIR los fija build-cache.sh.
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso
+        run: |
+          set -euo pipefail
+          # Las derivaciones usan $PREFIX/bin/bash como builder y $PREFIX/bin
+          # como PATH, pero el payload Termux no se ejecuta: solo se
+          # desempaqueta con dpkg-deb. En el runner basta enlazar herramientas
+          # del host en esa ruta.
+          PREFIX=/data/data/com.termux/files/usr
+          sudo mkdir -p "$PREFIX/bin"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
+                      grep tar xz gzip env ls mv chmod touch; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          ls -l "$PREFIX/bin"
+
+      - name: Descargar índice APT de Termux
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+
+      - name: Generar cache firmada
+        env:
+          SEEDS: ${{ inputs.seeds || 'hello' }}
+        run: |
+          set -euo pipefail
+          seed_args=()
+          # Palabra a palabra a propósito: SEEDS es una lista separada por espacios.
+          for seed in $SEEDS; do seed_args+=(--seed "$seed"); done
+          scripts/build-cache.sh \
+            --arch "${{ matrix.arch }}" \
+            --index "$RUNNER_TEMP/Packages" \
+            "${seed_args[@]}" \
+            --out-dir "$RUNNER_TEMP/cache-${{ matrix.arch }}"
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: cache-${{ matrix.arch }}
+          # work/ queda fuera: estado de Nix y clave efímera de prueba.
+          path: |
+            ${{ runner.temp }}/cache-${{ matrix.arch }}/cache
+            ${{ runner.temp }}/cache-${{ matrix.arch }}/public.key
+            ${{ runner.temp }}/cache-${{ matrix.arch }}/manifest.json
+          if-no-files-found: error

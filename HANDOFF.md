@@ -4,16 +4,20 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-08. Último commit de producto: `326d2fa`.
+Última actualización: 2026-12-07. Último commit de producto: `326d2fa`.
 CI `build` verde (run `47975931947`): `nix` compilado para x86_64 y aarch64.
+M6 implementado y validado en local: `scripts/build-cache.sh` +
+`.github/workflows/cache.yml`; falta el run real de CI y consumir el
+artefacto en el dispositivo.
 
 ## Estado en una frase
 
 Nix 2.36.0 ya es un binario Bionic nativo que funciona con store en
 `$PREFIX/nix/store`; las recetas de termux-packages construyen el `.deb` en
 GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU).
-Falta convertir CI en la fuente de paquetes precompilados para el teléfono
-(binary cache firmada), la activación por generaciones y el bootstrap.
+La binary cache firmada ya se genera con paridad de store paths verificada
+contra el dispositivo; falta publicarla desde CI, consumirla en el teléfono,
+la activación por generaciones y el bootstrap.
 
 ## Lo que NO hay que repetir
 
@@ -67,47 +71,42 @@ Criterio de aceptación:
 5. Publicación en GitHub Releases/Pages **solo con autorización**; en la
    sesión de desarrollo se usan artifacts y una clave efímera.
 
-### Cómo generar los objetos de la cache en CI (decisión de diseño abierta)
+### Cómo generar los objetos de la cache en CI (resuelto: A′)
 
-Se necesita un Nix que corra en el runner (Ubuntu x86_64) **con nuestro
-store-dir** para que los store paths coincidan con los del teléfono.
-Opciones investigadas hasta ahora:
+En Nix 2.36 el store-dir es un **setting de runtime** (`store`, cuyo default
+sale de `NIX_STORE_DIR`/`NIX_STORE`), no una constante de compilación. Por eso
+no hay que recompilar Nix para Ubuntu: el runner usa el tarball oficial
+2.36.0 con `NIX_STORE_DIR=$PREFIX/nix/store`, `NIX_STATE_DIR`, `NIX_LOG_DIR` y
+`NIX_CONF_DIR` propios, más un prefijo Termux falso
+(`/data/data/com.termux/files/usr/bin/{bash,dpkg-deb,...}` → herramientas del
+host, creado con `sudo`). Las derivaciones llevan `system = $arch-android`
+(setting `system`) y el payload del `.deb` nunca se ejecuta: solo se
+desempaqueta con `dpkg-deb -x`, así que un runner x86_64 sirve también para
+aarch64.
 
-- **A. Construir Nix nativo para Ubuntu en CI** (mismo fuente y parches; los
-  parches Android son condicionales o inocuos en glibc) con
-  `-Dlibstore:store-dir=$PREFIX/nix/store`, y hacer que exista un prefijo
-  Termux falso en el runner (`/data/data/com.termux/files/usr/bin/{bash,dpkg-deb,...}`
-  como symlinks a herramientas del host, con `sudo`). Las derivaciones usan
-  exactamente los mismos strings que en el dispositivo, así que los store
-  paths coinciden; el payload sale del `.deb` con SHA256 fijado.
-  - Pro: reutiliza el conversor tal cual; validable comparando paths con el
-    dispositivo.
-  - Contra: prefijo falso; dpkg-deb del host vs Termux (solo importa el
-    contenido NAR, que es el mismo .deb).
-- **B. Ejecutar el Nix x86_64 de Android dentro de Termux Runtime (proot) en
-  el runner.**
-  - Pro: entorno idéntico al dispositivo.
-  - Contra: descargar rootfs + proot en cada job; más lento y más piezas.
-- **C. Generar NAR/narinfo/store paths en Python**, sin Nix en el runner.
-  - Pro: ligero.
-  - Contra: reimplementar el algoritmo de store paths de Nix (riesgo alto de
-    divergencia). Solo aceptable si A/B fallan.
+Paridad verificada en x86_64 (Nix oficial de Ubuntu ↔ `recipe-test`): los
+`.drv` y las salidas de hello/libiconv coinciden exactamente en el path.
+Detalle y comandos: `PROGRESS.md`, sesión M6.
 
-Recomendación para empezar: **A**, con una comprobación cruzada contra el
-dispositivo (Termux Runtime x86_64) de que `hello`/`git` producen los mismos
-store paths. Si no coinciden, pasar a B.
+### Estado de M6
 
-### Primeros pasos concretos de la próxima sesión
+Hecho y verificado en local:
 
-1. Crear un job/workflow `cache.yml` que construya Nix para Ubuntu (opción A).
-2. Ejecutar el conversor sobre `hello` y comprobar que el store path coincide
-   con el que produce el Nix Android en Termux Runtime.
-3. Exportar el cierre con `nix copy --to file://...`, firmar con
-   `nix key generate-secret` (clave efímera de test) y publicar como artifact.
-4. Probar en `recipe-test` (Termux Runtime) con
-   `nix copy --from file://... --option trusted-public-keys ...`.
-5. Solo después: workflow de publicación, claves reales en secrets,
-   `substituters` en `nix.conf`.
+- `scripts/build-cache.sh`: catálogo → build → firma ed25519 → `nix copy
+  --to file://…`; `nix-cache-info` con el `StoreDir` de Termux.
+- `.github/workflows/cache.yml`: matriz x86_64/aarch64, tarball oficial,
+  prefijo falso, índice APT, artefacto con cache + clave pública + manifest.
+- Sustitución real en `recipe-test` por HTTP: sin builds; clave desconocida
+  y NAR corrupto rechazados.
+
+Pendiente:
+
+1. Empujar y ver el run `cache` verde (no ejecutado aún).
+2. Descargar el artefacto y sustituir en un entorno limpio; aarch64 en
+   dispositivo real.
+3. `nix profile install` desde la cache.
+4. Solo después: publicación, claves reales en secrets y `substituters` en
+   `nix.conf`.
 
 ## Entorno de laboratorio
 

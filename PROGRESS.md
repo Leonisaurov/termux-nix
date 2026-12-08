@@ -263,3 +263,93 @@ queda pendiente.
   `link(2)` en app data, así que no hay hardlinks. Nix 2.36 solo los usa en
   `optimise-store.cc` (opcional); `auto-optimise-store = false` y
   `nix-store --optimise` no soportado. Ver `docs/ANDROID-CONSTRAINTS.md`.
+
+## Sesión M6: binary cache firmada (generación en CI y validación end-to-end local)
+
+### Objetivo
+
+Avanzar M6 (ADR-0008): que un Termux limpio instale del catálogo desde
+nuestra cache firmada sin compilar.
+
+### Hallazgo clave: el store-dir es un setting de runtime
+
+En Nix 2.36 `StoreDirConfig::storeDir` referencia un `StoreDirSetting`
+llamado `store`, cuyo valor por defecto sale de `NIX_STORE_DIR`/`NIX_STORE`
+o del valor compilado (`src/libstore/store-api.cc`). Verificado en
+`recipe-test`:
+
+```
+$ nix eval --raw --expr builtins.storeDir
+/data/data/com.termux/files/usr/nix/store
+$ NIX_STORE_DIR=/data/data/com.termux/files/usr/nix/store-test nix eval --raw --expr builtins.storeDir
+/data/data/com.termux/files/usr/nix/store-test
+$ NIX_STORE_DIR=... store-test nix-instantiate --expr 'derivation {... "probe" ...}'
+/data/data/com.termux/files/usr/nix/store-test/7v5jax9a2p2s9ww17303x10q81d1cri9-probe.drv
+```
+
+Consecuencia: **no hace falta recompilar Nix para Ubuntu** (la opción A del
+HANDOFF se simplifica a A′). En el runner basta el Nix oficial 2.36.0 con
+`NIX_STORE_DIR=$PREFIX/nix/store`, `NIX_STATE_DIR`, `NIX_LOG_DIR` y
+`NIX_CONF_DIR` propios. El `system = $arch-android` de las derivaciones se
+acepta con el setting `system`; el payload Termux nunca se ejecuta (solo
+`dpkg-deb -x`), así que un runner x86_64 puede generar la cache aarch64.
+
+### Paridad de store paths (Ubuntu oficial ↔ dispositivo)
+
+Ubuntu: contenedor glibc con el tarball oficial
+`nix-2.36.0-x86_64-linux` de releases.nixos.org. Dispositivo: `recipe-test`
+(Nix 2.36.0 Bionic nativo). Mismo índice `Packages` x86_64 y mismo
+`default.nix` del conversor:
+
+| objeto | Ubuntu | recipe-test |
+| --- | --- | --- |
+| hello drv | `981qm0c9…-termux-hello-2.12.3-1-x86_64.drv` | idéntico |
+| hello out | `k6n3wgpc…-termux-hello-2.12.3-1-x86_64` | idéntico |
+| libiconv drv | `q9bh61k3…-termux-libiconv-1.19.1-x86_64.drv` | idéntico |
+
+`nix-cache-info` de la cache generada:
+`StoreDir: /data/data/com.termux/files/usr/nix/store`.
+
+### Cache y sustitución (real en Termux Runtime x86_64)
+
+`scripts/build-cache.sh` genera la cache firmada con clave ed25519
+(`nix key generate-secret`/`convert-secret-to-public`, `nix store sign`,
+`nix copy --to file://…`).
+
+- hello: 6 paths; ripgrep+git: 45 paths, 25 MB.
+- En `recipe-test`, con `substituters=http://127.0.0.1:8123` y la clave
+  pública en `trusted-public-keys`, `nix-build` copia libiconv y hello desde
+  la cache: **sin builds**.
+- Cierre de ripgrep+git: `copying: 2  building: 0`.
+- `nix copy --from file:///host/cache…` exige
+  `--option trusted-public-keys`; con ella copia. Sin ella:
+  `error: cannot add path … because it lacks a signature by a trusted key`
+  (criterio 4: clave desconocida rechazada).
+- Sustitución por HTTP con clave no confiable:
+  `warning: ignoring substitute … as it's not signed by any of the keys in
+  'trusted-public-keys'` y build local.
+- NAR corrupto (un byte volteado): `error: Failed to open archive (Lzma
+  library error: Corrupted input data)`; no sustituye (criterio 4).
+- `file://` es un store confiado (`LocalBinaryCacheStore::isTrustedClient`
+  → `Trusted`), por eso la verificación de firmas se probó sirviendo la cache
+  por HTTP, que es un store no confiable.
+
+### Entregables
+
+- `scripts/build-cache.sh` (nuevo).
+- `.github/workflows/cache.yml` (matriz x86_64/aarch64: tarball oficial
+  2.36.0, prefijo Termux falso, índice APT, `build-cache.sh`, artefacto).
+- `lint.yml`: `bash -n` + `shellcheck` del script nuevo.
+- `actionlint` 1.7.12 sobre los tres workflows y `shellcheck` 0.11.0 sobre el
+  script: OK.
+
+### Pendiente / limitaciones
+
+- El workflow `cache` aún no se ha ejecutado en GitHub Actions (no se ha
+  empujado); el run verde es el siguiente paso.
+- Descargar el artefacto y repetir la sustitución en un entorno limpio;
+  aarch64 sigue pendiente en dispositivo real.
+- Claves reales en secrets y publicación (solo con autorización).
+- `nix profile install` desde la cache no se probó (sí la sustitución con
+  `nix-build` y `nix copy`).
+- Todo es Termux Runtime x86_64 sobre Linux, no un dispositivo Android.
