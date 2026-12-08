@@ -156,6 +156,11 @@ Probado en Termux Runtime x86_64 con Nix 2.36.0 nativo:
 | `python` | 17 | build PASS, `python3 -c 'print(6*7)'` → `42` desde store |
 | `bash` | 48 | build PASS, `bash --version` desde store, 5 referencias, `conffiles` preservados en `nix-support/control/` |
 
+Dry-run sobre el catálogo completo `main` aarch64 (solo resolución, sin
+construir): 3041 paquetes seleccionados de 3046 entradas, **sin ciclos**, y
+1 dependencia sin resolver (`valkey`). No es una medida de compatibilidad de
+build, solo del grafo de dependencias.
+
 Problemas reales encontrados y corregidos en el prototipo:
 
 1. Versiones Termux con epoch (`openssl 1:3.6.5`): `:` es ilegal en nombres de

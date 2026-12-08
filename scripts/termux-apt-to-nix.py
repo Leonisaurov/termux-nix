@@ -94,7 +94,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--index", required=True, type=Path)
     ap.add_argument("--arch", required=True)
-    ap.add_argument("--seed", action="append", required=True)
+    ap.add_argument("--seed", action="append", default=[])
+    ap.add_argument("--all", action="store_true", help="seleccionar todo el catálogo")
     ap.add_argument("--out-dir", required=True, type=Path)
     args = ap.parse_args()
 
@@ -110,9 +111,12 @@ def main() -> int:
                 prov = split_dep(token)[0]
                 provides.setdefault(prov, []).append(name)
 
+    if not args.all and not args.seed:
+        ap.error("indica --seed o --all")
+
     selected: dict[str, dict] = {}
     unresolved: list[str] = []
-    queue = list(args.seed)
+    queue = list(by_name) if args.all else list(args.seed)
     while queue:
         name = queue.pop(0)
         if name in selected:

@@ -60,6 +60,20 @@ autorización.
   leer con `readelf -d`.
 - No se modifica el runtime; se documenta y se valida en dispositivo.
 
+## TR-006: el backend `ns` no permite anidar user namespaces aunque Android sí
+
+- Observado: `unshare(CLONE_NEWUSER|CLONE_NEWNS)` → EPERM dentro del backend
+  `ns` (ya se está dentro de un user namespace del runtime).
+- Android real (Droidloom, app targetSdk 28, SELinux Disabled): una app puede
+  `unshare(CLONE_NEWUSER|CLONE_NEWNS)`, mapear uid/gid y crear el mount
+  namespace. Fuente: `dev/android-probe` y `ANDROID-CONSTRAINTS.md`.
+- Diferencia: el resultado del laboratorio es más pesimista que el dispositivo.
+  El sandbox de Nix podría funcionar en Android aunque falle en Termux Runtime.
+- Caso mínimo: compilar `userns-test.c` y ejecutarlo en ambos.
+- Solución independiente propuesta: permitir userns anidado en el backend `ns`
+  si el kernel lo permite, o documentar que la sonda de sandbox debe hacerse en
+  proot/dispositivo.
+
 ## TR-004: sin user namespaces anidados
 
 - Observado: `unshare(CLONE_NEWUSER|CLONE_NEWNS)` → EPERM dentro del backend

@@ -42,6 +42,20 @@ massage → empaquetado (`build-package.sh:763-819`).
   de parchear; no lo necesita Nix.
 - Tests no se ejecutan nunca en el motor.
 
+## Quirks encontrados al empaquetar Nix
+
+- `libgc` no instala `gc/gc_cpp.h` ni `gc/gc_allocator.h`; la receta del
+  overlay añade `--enable-cplusplus`. Los métodos de `gc_cleanup` son inline,
+  no hace falta `libgccpp` al enlazar.
+- `toml11` solo publica config de CMake. En cross build Meson no usa el CMake
+  del PATH (`allow_default_for_cross=false`); la receta genera un `toml11.pc`
+  y el parche 0005 hace que Nix prefiera pkg-config.
+- Bionic antiguo no exporta `glob`/`globfree`; hay que depender de
+  `libandroid-glob` y enlazar `-landroid-glob` con `-L$PREFIX/lib` (Meson no
+  añade esa ruta por un link arg crudo).
+- Los comentarios `#` dentro de `TERMUX_PKG_EXTRA_CONFIGURE_ARGS` se pasan a
+  Meson como argumentos: los comentarios van fuera de la variable.
+
 ## Aplicación al proyecto
 
 - Nuestra receta `packages/nix/build.sh` pasa todas las rutas absolutas

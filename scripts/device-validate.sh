@@ -45,7 +45,7 @@ info() {
     kv DISK_AVAILABLE "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2 {print $4 " KiB"}')"
     kv SELINUX "$(getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null || echo '?')"
     kv MOUNT_DATA "$(mount 2>/dev/null | grep -E ' /data ' | head -1)"
-    kv TERMUX_VERSION "$(prop com.termux app.version 2>/dev/null; have apt && apt-cache policy termux-tools 2>/dev/null | head -2 | tr '\n' ' ')"
+    kv TERMUX_TOOLS "$(have apt && apt-cache policy termux-tools 2>/dev/null | head -2 | tr '\n' ' ')"
 }
 
 probe_hardlink() {

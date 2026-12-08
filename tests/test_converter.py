@@ -86,6 +86,22 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(report["cycles"], [])
             self.assertEqual(report["unresolved"], [])
 
+    def test_all_selects_every_catalog_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            index = tmp / "Packages"
+            index.write_text(FIXTURE)
+            out = tmp / "catalog"
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "--index", str(index), "--arch",
+                 "aarch64", "--all", "--out-dir", str(out)],
+                check=True, capture_output=True, text=True,
+            )
+            manifest = json.loads((out / "packages.json").read_text())
+            self.assertEqual(set(manifest), {"hello", "libiconv", "openssl"})
+            self.assertEqual(manifest["openssl"]["version"], "1:3.6.5")
+            self.assertEqual(manifest["hello"]["depends"], ["libiconv"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -35,8 +35,10 @@ Termux Runtime no equivale a una prueba en dispositivo.
   como producto. Ver `RESEARCH.md` §2 para la auditoría.
 - Se conservan el harness de Termux Runtime (`dev/`) y los *pitfalls*
   documentados, adaptados al nuevo producto.
-- Versión de Nix seleccionada: **2.36.0** (Meson). Store por ahora:
-  `$PREFIX/nix/store` (decisión definitiva en `docs/adr/`).
+- Versión de Nix seleccionada: **2.36.0** (Meson). Store decidido:
+  `$PREFIX/nix/store` (ADR-0003).
+- Los builds lentos se hacen en GitHub Actions (`build.yml`); en local solo
+  pruebas rápidas.
 
 ## Reglas para agentes
 
