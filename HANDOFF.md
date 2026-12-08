@@ -137,6 +137,11 @@ Ampliar el cierre de sistema (seeds de la cache y perfil) hasta que la
 generación cubra un `usr/` usable, y repetir el modo principal en
 `recipe-test` antes que en ningún dispositivo.
 
+En curso al cerrar esta sesión: runs de `cache` con el cierre de sistema
+(`profile=system`, seeds de `scripts/system-seeds.txt`):
+`48012459772` (dispatch) y `48012437044` (push mínimo). Al terminar, descargar
+los artefactos y probar `activate --principal` en `recipe-test`.
+
 ### Riesgos de M8
 
 - Colisiones con archivos administrados por APT: un enlace de Nix sobre un
