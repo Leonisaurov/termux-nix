@@ -11,8 +11,9 @@ TERMUX_PKG_DEPENDS="bash, boost, brotli, libandroid-glob, libarchive, libblake3,
 TERMUX_PKG_BUILD_DEPENDS="bison, flex"
 TERMUX_PKG_CONFFILES="etc/nix/nix.conf"
 
-# -D*c_link_args=-landroid-glob: Bionic viejo no exporta glob/globfree;
-# Termux los aporta en libandroid-glob.
+# -D*c_link_args: Bionic viejo no exporta glob/globfree (libandroid-glob) y
+# Meson no hereda el -rpath=$PREFIX/lib que el toolchain pondría vía LDFLAGS
+# (el script de configure lo vacía). Sin RUNPATH, nix no encuentra sus .so.
 TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:store-dir=$TERMUX_PREFIX/nix/store
 -Dlocalstatedir=$TERMUX_PREFIX/nix/var
@@ -24,8 +25,8 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:seccomp-sandboxing=disabled
 -Dlibcmd:readline-flavor=readline
 -Dlibexpr:gc=enabled
--Dc_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob
--Dcpp_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob
+-Dc_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob,-rpath,$TERMUX_PREFIX/lib
+-Dcpp_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob,-rpath,$TERMUX_PREFIX/lib
 -Dunit-tests=false
 -Dfunctional-tests=false
 -Ddoc-gen=false
