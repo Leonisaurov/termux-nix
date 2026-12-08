@@ -37,7 +37,7 @@ FAILSAFE_LIST=(bin/sh bin/bash bin/env bin/login bin/pkg bin/apt bin/apt-get
     # (sincronizar con setup_tools de termux-nix-activate) y el intérprete de
     # bin/sh (dash suele ser el destino del symlink).
     bin/ln bin/sed bin/find bin/sort bin/cut bin/dirname bin/basename
-    bin/comm bin/rmdir bin/diff bin/gzip bin/dash
+    bin/comm bin/rmdir bin/diff bin/gzip bin/dash bin/mktemp bin/head
     lib/libc.so lib/libdl.so lib/libm.so
     lib/liblog.so lib/libandroid-support.so lib/libtermux-exec.so
     lib/libiconv.so)

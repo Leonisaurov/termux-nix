@@ -3,25 +3,109 @@
 # Se usan con `cache.yml` (input profile=system) y `--profile --catalog`:
 # el perfil resultante debe poder sustituir usr/ en modo principal.
 #
-# No incluye apt/dpkg a propósito: APT queda como escape hatch y el gestor
-# `pkg` lo controla termux-nix. Si una dependencia los arrastra, la
-# activación no debe pisar bin/pkg (shim de termux-nix).
+# Conjunto de referencia: los paquetes instalados por APT en Droidloom
+# (x86_64, 2026-12-08: 103 `ii`) menos:
+#   - apt, dpkg: quedan como escape hatch (y bin/pkg lo controla termux-nix);
+#   - nix: es nuestro propio port, no un paquete del catálogo de Termux.
+# Si una dependencia los arrastra, la activación no debe pisar bin/pkg (shim
+# de termux-nix) ni var/ (base de dpkg).
+attr
 bash
-coreutils
-dash
-termux-tools
-findutils
-sed
-grep
-tar
-gzip
-xz-utils
-diffutils
-procps
-ncurses-utils
-less
+bc
+boost
+brotli
+bzip2
 ca-certificates
+command-not-found
+coreutils
+curl
+dash
+debianutils
+dialog
+diffutils
+dos2unix
+ed
+findutils
+fish
+flex
+gawk
+gpgv
+grep
+gzip
+inetutils
+less
+libacl
+libandroid-glob
+libandroid-posix-semaphore
+libandroid-selinux
 libandroid-support
-libcap
-util-linux
+libandroid-wordexp
+libarchive
+libassuan
+libblake3
+libbz2
+libc++
+libcap-ng
+libcurl
+libevent
+libffi
+libgc
+libgcrypt
+libgit2
+libgmp
+libgnutls
+libgpg-error
+libiconv
+libidn2
+liblz4
+liblzma
+libmagic
+libmd
+libmpfr
+libnettle
+libnghttp2
+libnghttp3
+libngtcp2
+libnpth
+libsmartcols
+libsodium
+libsqlite
+libssh2
+libtasn1
+libtirpc
+libunbound
+libunistring
+libxml2
+lowdown
+lsof
+m4
+mandoc
+nano
+ncurses
+ncurses-utils
+net-tools
+nlohmann-json
 openssl
+p11-kit
+patch
+pcre2
+procps
+psmisc
+readline
+resolv-conf
+sed
+tar
+termux-am
+termux-am-socket
+termux-core
+termux-exec
+termux-keyring
+termux-licenses
+termux-tools
+toml11
+unzip
+util-linux
+xxhash
+xz-utils
+zlib
+zstd

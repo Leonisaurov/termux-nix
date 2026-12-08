@@ -97,7 +97,9 @@ setup_tools() {
     # prefijo, que durante la activación pasan de APT a Nix pero nunca
     # desaparecen (misma ABI bionic).
     local t src parent=${JOURNAL%/*}
-    [ "$parent" = "$JOURNAL" ] && parent=.
+    if [ -z "$parent" ] || [ "$parent" = "$JOURNAL" ]; then
+        parent=.
+    fi
     # Directorio propio y único: nunca se borra una ruta derivada del
     # --journal del usuario (podría ser suya).
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
@@ -118,7 +120,9 @@ setup_tools() {
 is_protected() { # path: nunca se toca (p.ej. el shim bin/pkg de termux-nix)
     local p
     for p in "${PROTECTED[@]}"; do
-        [ "$p" = "$1" ] && return 0
+        case "$1" in
+            "$p"|"$p"/*) return 0 ;;
+        esac
     done
     return 1
 }
@@ -480,7 +484,13 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             old=${a_source[$rel]}
             backup=${a_backup[$rel]:-}
             if [ -n "$backup" ] && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
-                if [ -d "$backup" ] && [ ! -L "$backup" ]; then
+                if [ -L "$backup" ]; then
+                    # Enlace (posiblemente a un directorio o colgante): no se
+                    # puede hashear su contenido; se restaura tal cual.
+                    sha="link:$(readlink "$backup")"
+                    record restore "$target" "$old" "$sha" "$backup"
+                    [ "$DRY_RUN" -eq 1 ] || mv -fT "$backup" "$target"
+                elif [ -d "$backup" ]; then
                     # Un directorio de APT respaldado (etc/profile.d): no
                     # tiene sha; el rollback lo trata aparte.
                     sha=directory
@@ -581,19 +591,30 @@ rollback_file() { # file
                 ;;
             restore)
                 # El forward de restore consumió el backup: se recrea desde
-                # lo restaurado si su huella coincide.
+                # lo restaurado si su huella coincide. Si el backup ya existe
+                # (mv fallido, doble rollback) se conserva el original.
                 if [ "$sha" = directory ] && [ -d "$path" ] && [ ! -L "$path" ] \
                         && [ -n "$backup" ]; then
                     mkdir -p "$(dirname "$backup")"
-                    rm -rf "$backup"
-                    cp -a "$path" "$backup"
+                    if [ ! -e "$backup" ] && [ ! -L "$backup" ]; then
+                        cp -a "$path" "$backup"
+                    fi
                     rm -rf "$path"
                     ln -s "$source" "$path"
+                elif [ "${sha#link:}" != "$sha" ] && [ -L "$path" ] \
+                        && [ "$(readlink "$path")" = "${sha#link:}" ] \
+                        && [ -n "$backup" ]; then
+                    mkdir -p "$(dirname "$backup")"
+                    if [ ! -e "$backup" ] && [ ! -L "$backup" ]; then
+                        ln -s "${sha#link:}" "$backup"
+                    fi
+                    ln -sfn "$source" "$path"
                 elif [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ] \
                         && [ -n "$backup" ]; then
                     mkdir -p "$(dirname "$backup")"
-                    rm -rf "$backup"
-                    cp -a "$path" "$backup"
+                    if [ ! -e "$backup" ] && [ ! -L "$backup" ]; then
+                        cp -a "$path" "$backup"
+                    fi
                     ln -sfn "$source" "$path"
                 else
                     note "se conserva (cambió): $path"

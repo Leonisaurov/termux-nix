@@ -181,6 +181,42 @@ class ActivationTests(ActivationBase):
         self.run_engine(gen)
         self.assertEqual((foreign / "importante").read_text(), "x")
 
+    def test_protected_path_covers_subtree(self):
+        db = self.prefix / "var/lib/dpkg"
+        db.mkdir(parents=True)
+        (db / "status").write_text("APT-DB")
+        gen = self.generation("abc-pkg", {"var/lib/dpkg/status": "nix-status",
+                                          "bin/tool": "t"})
+        result = subprocess.run(
+            ["bash", str(ENGINE), "--prefix", str(self.prefix),
+             "--journal", str(self.journal), "--generation", str(gen),
+             "--on-collision", "replace", "--protect", str(self.prefix / "var")],
+            env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((db / "status").read_text(), "APT-DB")
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+
+    def test_delta_restore_of_symlink_backup_rolls_back(self):
+        # A reemplaza un symlink a directorio; B lo retira (restore) y falla.
+        real = self.prefix / "real-dir"
+        real.mkdir()
+        (real / "keep").write_text("keep")
+        link = self.prefix / "etc/foo"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(real)
+        gen_a = self.generation("aaa-a", {"etc/foo": "a"})
+        self.run_engine(gen_a, "--on-collision", "replace")
+        self.assertTrue((self.prefix / "etc/foo").is_symlink())
+        gen_b = self.generation("bbb-b", {"etc/bar": "b"})
+        (self.prefix / "etc/bar").mkdir()
+        (self.prefix / "etc/bar/x").write_text("x")
+        result = self.run_engine(gen_b, "--upgrade-from", str(gen_a),
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.run_engine(rollback=True)
+        self.assertTrue((self.prefix / "etc/foo").is_symlink())
+        self.assertEqual((self.prefix / "etc/foo/keep").read_text(), "keep")
+
     def test_generation_outside_store_is_rejected(self):
         outside = self.base / "outside"
         outside.mkdir()
