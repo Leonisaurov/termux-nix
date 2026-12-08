@@ -7,6 +7,10 @@ on:
         description: 'Paquetes semilla, separados por espacios'
         default: 'hello'
         required: false
+      profile:
+        description: 'Cierre: minimal (seeds) o system (scripts/system-seeds.txt)'
+        default: 'minimal'
+        required: false
   push:
     paths:
       - 'scripts/build-cache.sh'
@@ -71,8 +75,12 @@ jobs:
       - name: Generar cache firmada
         env:
           SEEDS: ${{ inputs.seeds || 'hello' }}
+          PROFILE_KIND: ${{ inputs.profile || 'minimal' }}
         run: |
           set -euo pipefail
+          if [ "$PROFILE_KIND" = system ]; then
+            SEEDS=$(grep -vE '^\s*(#|$)' scripts/system-seeds.txt | tr '\n' ' ')
+          fi
           seed_args=()
           # Palabra a palabra a propósito: SEEDS es una lista separada por espacios.
           for seed in $SEEDS; do seed_args+=(--seed "$seed"); done

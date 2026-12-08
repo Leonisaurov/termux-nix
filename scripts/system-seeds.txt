@@ -1,0 +1,27 @@
+# Seeds del cierre de sistema para la cache firmada.
+#
+# Se usan con `cache.yml` (input profile=system) y `--profile --catalog`:
+# el perfil resultante debe poder sustituir usr/ en modo principal.
+#
+# No incluye apt/dpkg a propósito: APT queda como escape hatch y el gestor
+# `pkg` lo controla termux-nix. Si una dependencia los arrastra, la
+# activación no debe pisar bin/pkg (shim de termux-nix).
+bash
+coreutils
+dash
+termux-tools
+findutils
+sed
+grep
+tar
+gzip
+xz-utils
+diffutils
+procps
+ncurses-utils
+less
+ca-certificates
+libandroid-support
+libcap
+util-linux
+openssl
