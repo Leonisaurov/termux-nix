@@ -221,8 +221,12 @@ Pendiente:
 ## Entorno de laboratorio
 
 - `termux-runtime` (repo local `~/Develop/C/proot-termux/termux-runtime`,
-  versión 0.1.0). Envs: `nix-port` (x86_64, ns), `recipe-test` (x86_64,
-  instalación limpia del .deb), `nix-port-aarch64` (QEMU), `recipe-final`.
+  versión 0.1.0). Envs locales: solo `recipe-test` (x86_64, instalación
+  limpia del .deb) con snapshots `m7-start`/`m8-start`; se conserva hasta
+  cerrar el modo principal y luego se poda. Los demás entornos de
+  laboratorio (`nix-port`, `nix-port-aarch64`, `smoke-termux-nix`,
+  `termux-nix`, `recipe-final`) se borraron para liberar espacio: se
+  recrean con `dev/README.md` y los artefactos de CI/Releases.
 - Contenedor Docker `termux-nix-builder` (parado) con termux-packages y el
   overlay ya inyectado; se recrea con `scripts/run-docker.sh`.
 - Artefactos de CI descargados en `~/Develop/.tmp/termux-nix-build/artifacts-*`
