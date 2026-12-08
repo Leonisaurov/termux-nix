@@ -26,6 +26,10 @@ Fase 0 completada y primera validación técnica conseguida (2026-12-07):
 Nada de esto está validado todavía en un teléfono Android real. Ver
 `PROGRESS.md` para el detalle y `PLAN.md` para la hoja de ruta.
 
+Los builds lentos (Nix completo, aarch64) corren en **GitHub Actions**
+(`.github/workflows/build.yml`, contenedor oficial de termux-packages); en
+local solo se hacen pruebas rápidas.
+
 ## Documentación
 
 | Documento | Contenido |

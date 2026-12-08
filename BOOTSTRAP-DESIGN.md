@@ -52,6 +52,14 @@ Con el `nix` de la capa 0:
   generación, con journal de rollback.
 - `pkg` se reimplementa sobre Nix (no un wrapper de APT).
 
+## Conjunto esencial de Termux (medido en el índice main aarch64)
+
+30 paquetes declaran `Essential: yes`: `apt bash bzip2 coreutils curl dash
+diffutils dpkg findutils gawk grep gzip less libandroid-support libbz2 libc++
+libcurl liblzma libnghttp3 procps psmisc sed tar termux-core termux-exec
+termux-keyring termux-licenses termux-tools util-linux xz-utils`. Es el punto
+de partida del bootstrap; el cierre real se calcula con sus dependencias.
+
 ## Circularidades y su resolución
 
 | Circularidad | Resolución |
