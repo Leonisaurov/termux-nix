@@ -29,9 +29,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .termux-build
+          # Sin restore-keys: una cache de otra revisión de las recetas haría
+          # que build-package.sh reutilice binarios viejos (p. ej. sin RUNPATH).
           key: termux-build-${{ matrix.arch }}-${{ hashFiles('packages/**') }}
-          restore-keys: |
-            termux-build-${{ matrix.arch }}-
 
       - name: Free disk space
         run: |

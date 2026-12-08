@@ -145,7 +145,21 @@ Overlay inyectado en una copia del clon oficial y construido con
 | `libblake3` 1.8.9 | contenedor Docker `ghcr.io/termux/package-builder` x86_64 | **PASS** |
 | `libgc` 8.2.12 + C++ | on-device (proot) | **PASS**, instala `gc/gc_cpp.h` y `gc_allocator.h` |
 | `libgc` 8.2.12 + C++ | contenedor Docker x86_64 | **PASS** |
-| `nix` 2.36.0 | contenedor Docker x86_64 | en ejecución al escribir esto |
+| `nix` 2.36.0 | GitHub Actions (contenedor oficial), x86_64 y aarch64 | build **PASS**; `.deb` publicados como artifact |
+
+Validación de los `.deb` de `nix` descargados de CI:
+
+- `scripts/validate-deb.sh` → PASS en x86_64 y aarch64 (14 ELF cada uno,
+  `PT_INTERP=/system/bin/linker64`, sin glibc, LOAD alineado a 16 KiB).
+- Instalado en el entorno limpio `recipe-test`: `nix` funciona
+  (`--version`, `nix-store --init`, `nix eval`, derivación construida) pero
+  **faltaba RUNPATH** hacia `$PREFIX/lib`; se confirmó con
+  `LD_LIBRARY_PATH=$PREFIX/lib`. Corregido en la receta añadiendo
+  `-Wl,...,-rpath,$TERMUX_PREFIX/lib` a los link args (Meson vacía LDFLAGS).
+- El `.deb` aarch64 se instaló en `nix-port-aarch64` y `nix --version` +
+  `nix eval` funcionan bajo QEMU (con `LD_LIBRARY_PATH`).
+- También faltaba crear `$PREFIX/nix/store` y `$PREFIX/nix/var`: sin ellos Nix
+  cae a un chroot store en `~/.local/share/nix/root`. Añadido `postinst`.
 
 Notas del motor: en on-device builds hay que ejecutar con
 `LD_PRELOAD=$PREFIX/lib/libtermux-exec.so:...` y con `bash build-package.sh`
