@@ -145,7 +145,7 @@ Overlay inyectado en una copia del clon oficial y construido con
 | `libblake3` 1.8.9 | contenedor Docker `ghcr.io/termux/package-builder` x86_64 | **PASS** |
 | `libgc` 8.2.12 + C++ | on-device (proot) | **PASS**, instala `gc/gc_cpp.h` y `gc_allocator.h` |
 | `libgc` 8.2.12 + C++ | contenedor Docker x86_64 | **PASS** |
-| `nix` 2.36.0 | GitHub Actions (contenedor oficial), x86_64 y aarch64 | build **PASS**; `.deb` publicados como artifact |
+| `nix` 2.36.0 | GitHub Actions (contenedor oficial), x86_64 y aarch64 | **PASS**; `.deb` limpio con RUNPATH, instalado y ejecutado en Termux Runtime x86_64 y aarch64 (QEMU) |
 
 Validación de los `.deb` de `nix` descargados de CI:
 
@@ -202,7 +202,12 @@ termux-packages. Iteraciones reales:
     extensiones `*.so` sin SONAME.
 11. `patchelf` fallaba en objetos ET_REL; el bucle ahora solo toca ET_DYN/
     ET_EXEC y falla duro si patchelf falla.
-12. Falta confirmar el run final al escribir esto.
+12. Run final `7103431`: **build PASS en x86_64 y aarch64**. El `.deb` quedó
+    limpio (4.55 MB / 4.17 MB, 14 ELF) con RUNPATH, validado con
+    `--require-rpath`. Instalado en `recipe-test` (x86_64) y
+    `nix-port-aarch64` (QEMU): `nix --version`, `nix eval` y derivación
+    construida sin `LD_LIBRARY_PATH` → **recipe validada end-to-end**.
+    `WORKFLOW build` verde en GitHub Actions.
 
 El lint de GitHub Actions pasa desde el primer fix.
 

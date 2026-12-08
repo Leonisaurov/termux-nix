@@ -22,6 +22,9 @@ Fase 0 completada y primera validación técnica conseguida (2026-12-07):
   Runtime; los fallos están clasificados como artefactos del entorno de test
   (root, daemon, chroot store, nixpkgs sin sistema Android), no como fallos del
   port (ver `PROGRESS.md`).
+- Recetas para termux-packages (`libblake3`, `libgc` con C++ y `nix`):
+  workflow `build` **verde** en x86_64 y aarch64; `.deb` de Nix instalado y
+  probado en Termux Runtime x86_64 y aarch64 (QEMU).
 
 Nada de esto está validado todavía en un teléfono Android real. Ver
 `PROGRESS.md` para el detalle y `PLAN.md` para la hoja de ruta.

@@ -78,6 +78,24 @@ Pendiente: repetir la suite en un Android real como usuario de app.
   (`Invalid argument`), limitación de PRoot; como root el fallo era otro
   (permisos). No se pudo validar el camino completo en este banco.
 
+## 2026-12-08 — Receta `nix` validada end-to-end (CI + Termux Runtime)
+
+Run de GitHub Actions `47975931947` (commit `7103431`), workflow `build`:
+**PASS** para x86_64 y aarch64 usando el contenedor oficial de
+termux-packages.
+
+| Prueba | Resultado | Evidencia |
+| --- | --- | --- |
+| Build de la receta `nix` (x86_64 y aarch64 cross) | PASS | workflow verde |
+| `validate-deb.sh --require-rpath` x86_64 | PASS | 14 ELF, 4.55 MB |
+| `validate-deb.sh --require-rpath` aarch64 | PASS | 14 ELF, 4.17 MB |
+| Instalación del `.deb` en Termux limpio (`recipe-test`) | PASS | `nix --version`, `nix eval` y derivación, sin `LD_LIBRARY_PATH` |
+| Instalación y ejecución aarch64 en Termux Runtime (QEMU) | PASS | `nix --version`, `nix eval --expr '1+1'` → 2 |
+
+El `.deb` contiene 14 ELF (bin/nix + libs), alineación LOAD 16 KiB,
+`PT_INTERP=/system/bin/linker64`, RUNPATH a `$PREFIX/lib`, sin glibc y sin
+dependencias del host. La app Termux real sigue pendiente (nivel 4).
+
 ### SKIP
 
 21 tests se saltan solos (sandbox/namespaces, daemon, ssh, overlays). Motivo

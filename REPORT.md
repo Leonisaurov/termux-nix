@@ -28,9 +28,11 @@ sin resolver. No es una medida de compatibilidad de build.
 - Convertidor prototipo Termux APT → Nix: `hello`, `ripgrep` y los cierres de
   `git` (14), `python` (17) y `bash` (48) construidos; `git`, `python` y `bash`
   ejecutan desde el store.
-- Recetas `libblake3` y `libgc` (C++ habilitado) validadas con el motor real de
-  termux-packages, tanto en on-device (Termux Runtime) como en el contenedor
-  Docker oficial (x86_64). Receta `nix`: build en contenedor en curso.
+- Recetas `libblake3`, `libgc` (C++ habilitado) y `nix` validadas con el motor
+  real de termux-packages. Workflow `build` de GitHub Actions **verde** para
+  x86_64 y aarch64 (cross). Los `.deb` de `nix` (14 ELF, 16 KiB, RUNPATH,
+  sin glibc) se instalaron y probaron en Termux Runtime x86_64 y aarch64
+  (QEMU): `nix --version`, `nix eval` y derivación construida.
 
 ## CI y plataforma (2026-12-08)
 
@@ -52,8 +54,8 @@ sin resolver. No es una medida de compatibilidad de build.
 
 - **Dispositivo Android físico** (nivel 4): todo lo de permisos reales,
   SELinux, user namespaces, espacio y comportamiento de la app Termux.
-- **aarch64**: entorno creado; toolchain/deps instalándose bajo QEMU al
-  escribir esto. Aún no hay build aarch64.
+- **aarch64**: validado a nivel 2 (cross build en CI + ejecución bajo QEMU en
+  Termux Runtime). Falta ejecución en un dispositivo aarch64 real.
 - Validación de las recetas `packages/` con el motor real de termux-packages
   y su CI.
 - Scripts de mantenimiento, conffiles, alternativas, colisiones del catálogo.
