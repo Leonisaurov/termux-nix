@@ -2,6 +2,21 @@
 
 Estado: **borrador** (2026-12-07). Depende de los resultados del PoC nativo.
 
+## Estado de implementación (2026-12-08)
+
+Verificado en Android real x86_64 (Droidloom):
+
+- Nix 2.36.0 corre desde el `.deb` de CI con store en `$PREFIX/nix/store`, y
+  sustituye paquetes desde la binary cache firmada por HTTP sin compilar.
+- El `postinst` ya crea `$PREFIX/nix/var/nix` y `var/log/nix`; sin ellos Nix
+  caía a un chroot store en `~/.local/share/nix/root`.
+- La firma ed25519 de la cache protege las salidas que se instalan; los
+  `.drv` y las fuentes fixed-output se verifican por el hash de su path.
+
+Pendiente de implementar: capa 0 (`nix-bootstrap-init`), perfil por defecto
+desde la cache, `termux-nix switch` y la capa 2 de activación. Siguiente hito
+y criterios de aceptación: `HANDOFF.md` (M7).
+
 ## Problema
 
 Nix es un gestor de paquetes que se instala a sí mismo en su store. Para

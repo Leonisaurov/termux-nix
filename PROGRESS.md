@@ -450,3 +450,13 @@ store. Reproducido en Droidloom y corregido en `packages/nix/build.sh`
   Los `.drv` y las fuentes fixed-output (`.deb`) no exigen firma: su path ya
   compromete el hash del contenido; la comprobación de firma protege las
   salidas que se instalan.
+
+## Sesión Pages: guía pública y relevo del bootstrap
+
+- Publicada la guía en GitHub Pages: https://leonisaurov.github.io/termux-nix/
+  (`site/index.html`, workflow `pages.yml`, Pages en `build_type=workflow`).
+- Verificado: workflows `pages` y `lint` verdes; `curl` devuelve HTTP 200 con
+  el mismo contenido que `site/index.html`.
+- `HANDOFF.md` actualizado con el siguiente hito (M7: bootstrap mínimo y
+  switch de gestor en coexistencia) para retomar con «prosigue»; M6 queda
+  cerrado para x86_64 con sus pendientes listados.

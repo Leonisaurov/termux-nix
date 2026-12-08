@@ -57,7 +57,53 @@ bootstrap.
 Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
 SELinux deshabilitado). No validado: **teléfono físico** ni aarch64.
 
-## Siguiente hito: M6 — binary cache firmada del catálogo
+## Siguiente hito: M7 — bootstrap mínimo y cambio de gestor (coexistencia)
+
+Objetivo: que un Termux limpio instale el puente Nix, inicialice su store y
+perfil desde la binary cache firmada, y pueda cambiar `pkg` de APT a Nix y
+volver, **sin reemplazar `usr/`** (ADR-0009, modo coexistencia). Es el paso
+previo a convertir Nix en el gestor principal.
+
+Criterio de aceptación:
+
+1. `scripts/nix-bootstrap-init` (nuevo) crea
+   `$PREFIX/nix/{store,var/nix,var/log/nix}`, inicializa la DB
+   (`nix-store --init`) e importa el perfil por defecto (`nix`, `bash`,
+   `coreutils`, CA certs) desde la cache firmada, sin compilar.
+2. `$PREFIX/nix/var/nix/profiles/default` apunta a una generación utilizable y
+   el `nix` del store funciona sin el puente de la capa 0.
+3. `termux-nix switch --to nix` hace que `pkg` despache a Nix conservando APT
+   como escape hatch; `--to apt` revierte. Journal y estado en `$PREFIX/nix`.
+4. En un entorno limpio (`recipe-test`) y en Droidloom: instalar con Nix un
+   paquete pequeño del catálogo, ejecutarlo, y comprobar que APT sigue vivo.
+5. Nada fuera de `$PREFIX/nix/` y del shim de `pkg` se modifica; rollback
+   probado.
+6. Reproducible solo con artefactos de CI (o Release si se autoriza).
+
+### Primeros pasos
+
+1. Decidir la fuente de artefactos: artifacts de CI (hoy) o Release público
+   (requiere autorización; ADR-0008).
+2. Implementar `scripts/nix-bootstrap-init` y `scripts/termux-nix` (switch)
+   con tests.
+3. Fijar el perfil por defecto y producirlo/exportarlo con `cache.yml` o
+   importando el cierre NAR.
+4. Validar en `recipe-test` y Droidloom; documentar el journal.
+5. Después de M7: activación S1 por generaciones y `pkg` nativo sobre Nix;
+   luego el bootstrap principal en failsafe.
+
+### Riesgos del M7
+
+- El perfil necesita `bash`/`coreutils` del store antes de poder descargar:
+  resolver con import NAR y CA certs.
+- `pkg` es un script de `termux-tools`; el shim debe ser reversible y no
+  romper `apt` ni `termux-change-repo`.
+- Tamaño del bootstrap: la app Termux carga el zip entero en memoria
+  (`BOOTSTRAP-DESIGN.md`), así que el bootstrap principal debe ser pequeño.
+
+## M6 (cerrado) — binary cache firmada del catálogo
+
+Cerrado para x86_64; los pendientes están al final. Detalle: `PROGRESS.md`.
 
 Objetivo: que un Termux limpio instale paquetes del catálogo **descargando**
 desde nuestra cache, sin compilar (ADR-0008).
