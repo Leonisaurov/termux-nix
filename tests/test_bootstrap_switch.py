@@ -76,6 +76,66 @@ exit 0
 """
 
 
+FAKE_NIX_ENV_TXN = r"""#!/usr/bin/env bash
+printf 'nix-env %s\n' "$*" >> "$FAKE_LOG"
+profile=""; mode=""; names=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p) profile=$2; shift 2 ;;
+    -i) mode=install; shift ;;
+    -e) mode=erase; shift ;;
+    -q) mode=query; shift ;;
+    -u) mode=upgrade; shift ;;
+    --set) mode=set; shift ;;
+    --rollback) mode=rollback; shift ;;
+    --installed) shift ;;
+    *) names+=("$1"); shift ;;
+  esac
+done
+touch "$FAKE_STATE/installed"
+next_generation() {
+  n=1
+  while [ -e "$profile-$n-link" ]; do n=$((n + 1)); done
+  gen="$FAKE_STORE_DIR/generation-$n"
+  mkdir -p "$gen/bin" "$(dirname "$profile")"
+  while IFS=$'\t' read -r name path; do
+    printf '#!/bin/sh\n' > "$gen/bin/$name"
+    chmod +x "$gen/bin/$name"
+  done < "$FAKE_STATE/installed"
+  ln -sfn "$gen" "$profile-$n-link"
+  ln -sfn "$(basename "$profile")-$n-link" "$profile"
+}
+case "$mode" in
+  install)
+    for p in "${names[@]}"; do
+      n=$(basename "$p"); n=${n#*-}
+      printf '%s\t%s\n' "$n" "$p" >> "$FAKE_STATE/installed"
+    done
+    next_generation ;;
+  erase)
+    for n in "${names[@]}"; do
+      awk -F'\t' -v n="$n" '$1 != n' "$FAKE_STATE/installed" > "$FAKE_STATE/tmp"
+      mv "$FAKE_STATE/tmp" "$FAKE_STATE/installed"
+    done
+    next_generation ;;
+  query) cut -f1 "$FAKE_STATE/installed" ;;
+  set)
+    mkdir -p "$(dirname "$profile")"
+    n=1; while [ -e "$profile-$n-link" ]; do n=$((n + 1)); done
+    ln -sfn "${names[0]}" "$profile-$n-link"
+    ln -sfn "$(basename "$profile")-$n-link" "$profile" ;;
+  rollback)
+    cur=$(basename "$(readlink "$profile")")
+    n=${cur#*-}; n=${n%-link}
+    if [ "$n" -gt 1 ]; then
+      ln -sfn "$(basename "$profile")-$((n - 1))-link" "$profile"
+    fi ;;
+  upgrade) : ;;
+esac
+exit 0
+"""
+
+
 class ScriptTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -175,15 +235,28 @@ class SwitchTests(ScriptTest):
         self.assertIn("shim de Nix verificado", result.stdout)
 
 
-class PkgFrontendTests(ScriptTest):
+class PkgFrontendBase(ScriptTest):
     def setUp(self):
         super().setUp()
         self.catalog = self.nix_root / "etc" / "catalog.tsv"
         self.catalog.parent.mkdir(parents=True)
         self.hello = "/data/data/com.termux/files/usr/nix/store/" \
                      "k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64"
-        self.catalog.write_text(f"hello\t2.12.3-1\t{self.hello}\n")
+        self.bash = "/data/data/com.termux/files/usr/nix/store/" \
+                    "m1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6-termux-bash-5.3-1-x86_64"
+        self.catalog.write_text(f"hello\t2.12.3-1\t{self.hello}\n"
+                                f"bash\t5.3-1\t{self.bash}\n")
+        self._tool("nix-env", FAKE_NIX_ENV_TXN)
+        self.engine = self.nix_root / "bin" / "termux-nix-activate"
+        self.engine.parent.mkdir(parents=True, exist_ok=True)
+        source = (ROOT / "scripts" / "termux-nix-activate").read_text()
+        self.engine.write_text(source.replace(
+            "#!/data/data/com.termux/files/usr/bin/bash", "#!/usr/bin/env bash", 1))
+        self.engine.chmod(0o755)
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+
+
+class PkgFrontendTests(PkgFrontendBase):
 
     def test_install_resolves_catalog_and_lists(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
@@ -220,6 +293,49 @@ class PkgFrontendTests(ScriptTest):
         hello.chmod(0o755)
         result = self.run_script(TERMUX_NIX, "pkg", "run", "termux-hello-2.12.3-1-x86_64")
         self.assertIn("hello desde el perfil", result.stdout)
+
+
+class PkgTransactionTests(PkgFrontendBase):
+    """pkg install/remove activa la nueva generación o revierte el perfil."""
+
+    def setUp(self):
+        super().setUp()
+        self.current = self.nix_root / "var/lib/termux-nix/activation.current"
+        self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+
+    def test_first_install_activates_generation(self):
+        self.assertTrue((self.prefix / "bin/termux-hello-2.12.3-1-x86_64").is_symlink())
+        self.assertIn("generation-1", self.current.read_text())
+
+    def test_second_install_upgrades_by_delta(self):
+        self.run_script(TERMUX_NIX, "pkg", "install", "bash")
+        self.assertTrue((self.prefix / "bin/termux-bash-5.3-1-x86_64").is_symlink())
+        self.assertEqual(os.readlink(self.prefix / "bin/termux-hello-2.12.3-1-x86_64"),
+                         str(self.nix_root / "store/generation-2/bin/termux-hello-2.12.3-1-x86_64"))
+        self.assertIn("generation-2", self.current.read_text())
+        self.assertIn("relink", self.journal_text())
+
+    def test_remove_upgrades_and_deactivate_reverts_all(self):
+        self.run_script(TERMUX_NIX, "pkg", "remove", "hello")
+        self.assertFalse((self.prefix / "bin/termux-hello-2.12.3-1-x86_64").exists()
+                         or (self.prefix / "bin/termux-hello-2.12.3-1-x86_64").is_symlink())
+        self.run_script(TERMUX_NIX, "deactivate")
+        self.assertFalse((self.prefix / "bin/termux-bash-5.3-1-x86_64").exists()
+                         or (self.prefix / "bin/termux-bash-5.3-1-x86_64").is_symlink())
+        self.assertFalse(self.current.exists())
+
+    def test_failed_activation_rolls_back_profile(self):
+        self.engine.unlink()
+        result = self.run_script(TERMUX_NIX, "pkg", "install", "bash",
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("se revierte el perfil", result.stderr)
+        self.assertIn("--rollback", self.log_text())
+        self.assertEqual(os.path.basename(os.readlink(self.profile)),
+                         "default-1-link")
+
+    def journal_text(self):
+        return (self.nix_root / "var/lib/termux-nix/activation.tsv").read_text()
 
 
 class BootstrapTests(ScriptTest):

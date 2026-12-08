@@ -114,19 +114,23 @@ Hecho y validado (nivel 2 `recipe-test` y nivel 3 Droidloom, `fails=0`):
 - `termux-nix activate|deactivate`; `status` muestra la activación.
 - Activación real con `keep`: 221 colisiones conservadas, `hello` ejecuta,
   `deactivate` lo retira. 12 tests nuevos (45 en total).
+- Delta de generaciones (`--upgrade-from` con journal activo) y auto-rollback
+  en fallo: el journal consolidado revierte el delta (vuelve a A) y luego A.
+- `pkg install/remove/upgrade` activan la nueva generación en transacción; si
+  la activación falla se revierte el perfil con `nix-env --rollback`.
+  Validado en `recipe-test` y Droidloom (`fails=0`). Suite: 56 tests.
+- Espacio: store 95M; cierre activado ≈35M (126 store paths reales).
 
 Criterio de aceptación restante:
 
-1. `pkg install/remove` actualiza el perfil y activa la nueva generación de
-   forma atómica; un fallo no deja el prefijo a medias.
-2. Upgrade Nix→Nix por diff de generaciones (hoy exige `--revert`).
-3. Scripts `postinst/prerm` y alternativas (B5).
-4. Activación del prefijo completo en modo principal (reemplazo de `usr/`).
+1. Scripts `postinst/prerm` y alternativas (B5).
+2. Activación del prefijo completo en modo principal (reemplazo de `usr/`).
 
 ### Siguiente paso
 
-Integrar la activación en la transacción de `pkg install/remove` (perfil +
-activación con rollback conjunto) y medir el espacio del cierre activado.
+Soportar `postinst/prerm` de la generación en la transacción y después el
+bootstrap principal en failsafe que reemplace `usr/` conservando `$HOME` y
+`$PREFIX/nix`.
 
 ### Riesgos de M8
 

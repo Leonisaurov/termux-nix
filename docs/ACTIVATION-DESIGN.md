@@ -99,8 +99,11 @@ modifican store paths.
 | Conffiles conservadores (no pisar) | OK en bash |
 | Conffiles 3 vías (con `--upgrade-from`, hashes y `.dpkg-new`) | OK en bash |
 | Extracción de `control/` al store | prototipo OK |
-| `termux-nix activate/deactivate` | OK; `pkg` aún no lo dispara |
-| Transacción con scripts en staging | diseño |
+| `termux-nix activate/deactivate` | OK; `pkg` ya activa en transacción |
+| Upgrade Nix→Nix por delta de generaciones | OK en bash (journal consolidado) |
+| Auto-rollback de una activación fallida | OK en bash (trap `EXIT`) |
+| Transacción `pkg install/remove` + activación | OK; revierte el perfil si falla |
+| Scripts `postinst/prerm` en la transacción | diseño |
 | Shims declarativos | diseño |
 | Backend proot de contención | diseño, pendiente autorización |
 | Activación atómica de generación | diseño (hoy journal + rollback) |

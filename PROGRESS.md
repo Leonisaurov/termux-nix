@@ -639,3 +639,68 @@ Droidloom x86_64 (Android 17), mismo flujo vía driver: `226 entradas`,
   (fase principal) siguen pendientes.
 - `pkg install/remove` todavía no dispara la activación (criterio 3 de M8
   pendiente).
+
+## Sesión M8b: transacción de `pkg` y delta de generaciones
+
+### Objetivo
+
+Que `pkg install/remove/upgrade` actualice el perfil y active la nueva
+generación en una sola transacción con rollback conjunto, y que el upgrade
+Nix→Nix solo toque el diff entre generaciones.
+
+### Hecho
+
+- `termux-nix-activate`:
+  - `--upgrade-from` con journal activo hace un **delta A→B**: deshace lo que
+    A puso y B ya no trae (restaura backups de APT si los había), re-enlaza lo
+    cambiado y enlaza lo nuevo. El journal delta se consolida al final
+    (`J + delta`); el rollback invierte primero el delta (vuelve a A) y luego
+    A (vuelve al estado original).
+  - Estado por path = **última operación** del journal (`link`, `absent`,
+    `file`), no la primera: corrige el caso remove→install encadenado.
+  - Auto-rollback: un fallo a mitad revierte lo aplicado (trap `EXIT`), así
+    una activación fallida no deja el prefijo a medias.
+  - Kinds nuevos de rollback: `unlink`, `relink`, `restore`.
+- `termux-nix`: `pkg install/remove/upgrade` guardan la generación previa,
+  operan el perfil y activan con delta (`after_profile_change`); si la
+  activación falla, `nix-env --rollback` devuelve el perfil y el prefijo
+  conserva la activación anterior.
+- Tests: 18 del motor (delta, fallo, restore, conffiles, dry-run, rollback) y
+  5 de la transacción de `pkg` con perfil falso; suite total 56.
+
+### Validación
+
+`recipe-test` (Termux Runtime x86_64), secuencia remove→install→hello→
+remove→install→hello→deactivate:
+
+```
+upgrade registrado ... (colisiones conservadas: 221)   x3
+Hello, world!
+hello retirado
+Hello, world!
+=== M8 transacción end fails=0 ===
+```
+
+Espacio: store 95M; cierre activado 126 store paths reales ≈ 35M.
+
+Droidloom x86_64 (Android 17), mismo driver vía `input` + logcat:
+
+```
+M8T: === M8T device end fails=0 ===   (APT intacto, store 94M)
+```
+
+### Fallo encontrado y causa raíz
+
+El primer delta encadenado (install tras remove) decía «se conserva (cambió)»
+y no re-enlazaba: el delta leía la primera entrada del path en el journal
+consolidado (`symlink` de la generación anterior) en vez de la última
+(`unlink`). Con el modelo de estado por última operación el ciclo
+remove→install→remove→install pasa.
+
+### Límites
+
+- Un `dpkg-new` huérfano del paquete anterior puede quedarse hasta el
+  `deactivate` (se limpia al revertir su capa).
+- La activación no es atómica por rename: journal + rollback, con ventana
+  entre las operaciones.
+- Sin `postinst/prerm` todavía (B5) y sin activación del prefijo completo.

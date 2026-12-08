@@ -20,16 +20,18 @@
 #   --store DIR            store lógico (default PREFIX/nix/store); permite
 #                          activar en un staging con el store en otro sitio
 #   --generation PATH      generación del store a activar
-#   --upgrade-from PATH    generación anterior (conffiles de 3 vías)
+#   --upgrade-from PATH    generación anterior: merge de conffiles de 3 vías
+#                          y, con journal activo, delta de enlaces A→B
 #   --journal FILE         journal de la activación
 #   --on-collision MODE    fail | keep | replace (default fail)
 #   --dry-run              no escribe nada; muestra el plan
 #   --revert               revierte una activación previa antes de activar
 #   --rollback             revierte la activación del journal
 #
-# Una activación nueva con journal activo se rechaza salvo --revert: el
-# upgrade Nix→Nix con diff de generaciones aún no está implementado, y
-# --upgrade-from sirve para migrar conffiles de un prefijo gestionado por APT.
+# Con un journal activo, --upgrade-from hace el upgrade por delta: solo se
+# tocan las diferencias A→B y el journal consolidado revierte primero el
+# delta (vuelve a A) y luego A. Sin --upgrade-from hace falta --revert.
+# Un fallo a mitad de la activación revierte automáticamente lo aplicado.
 set -euo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
@@ -41,6 +43,10 @@ ON_COLLISION=fail
 DRY_RUN=0
 ROLLBACK=0
 REVERT=0
+RECORD_TO=''
+COLLISIONS=0
+IN_PROGRESS=0
+IN_PROGRESS_FILE=''
 
 die() { printf 'termux-nix-activate: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
@@ -69,7 +75,7 @@ declare -A CONFFILES=()
 sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 record() { # kind path source sha256 backup
-    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$JOURNAL"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "${RECORD_TO:-$JOURNAL}"
 }
 
 ensure_dir() { # crea los directorios que falten y los registra
@@ -146,8 +152,40 @@ handle_conffile() { # source target rel
     fi
 }
 
+link_file() { # source rel: enlaza un archivo de la generación al prefijo
+    local source=$1 rel=$2 target=$PREFIX/$2 backup
+    if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
+        return 0
+    fi
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        case "$ON_COLLISION" in
+            keep)
+                record collision "$target" "$source" - -
+                COLLISIONS=$((COLLISIONS + 1))
+                return 0
+                ;;
+            fail)
+                die "colisión en $target (usa --on-collision keep|replace)"
+                ;;
+            replace)
+                if [ -d "$target" ] && [ ! -L "$target" ]; then
+                    die "no se reemplaza el directorio $target"
+                fi
+                backup=$(backup_target "$target")
+                [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+                record replaced "$target" "$source" - "$backup"
+                return 0
+                ;;
+        esac
+    else
+        ensure_dir "$(dirname "$target")"
+    fi
+    [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+    record symlink "$target" "$source" - -
+}
+
 activate() {
-    local source rel target backup collisions=0
+    local source rel
     local -a files=()
     local store=${STORE:-$PREFIX/nix/store}
     [ -d "$GENERATION" ] || die "no existe la generación: $GENERATION"
@@ -159,20 +197,111 @@ activate() {
         fail|keep|replace) ;;
         *) die "--on-collision inválido: $ON_COLLISION" ;;
     esac
-    if [ -f "$JOURNAL" ]; then
-        if [ "$REVERT" -eq 1 ]; then
-            note "hay una activación previa; se revierte antes de continuar"
-            rollback
-        else
-            die "hay una activación activa en $JOURNAL; usa --revert o deactivate"
-        fi
+    if [ -f "$JOURNAL" ] && [ "$REVERT" -eq 1 ] && [ -z "$UPGRADE_FROM" ]; then
+        note "hay una activación previa; se revierte antes de continuar"
+        rollback
+    elif [ -f "$JOURNAL" ] && [ -z "$UPGRADE_FROM" ]; then
+        die "hay una activación activa en $JOURNAL; usa --upgrade-from o --revert"
     fi
     read_conffiles "$GENERATION/nix-support/control/conffiles"
 
     mkdir -p "$(dirname "$JOURNAL")"
+    if [ -f "$JOURNAL" ]; then
+        apply_delta
+        return 0
+    fi
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$JOURNAL"
+    IN_PROGRESS=1
+    IN_PROGRESS_FILE=$JOURNAL
 
     mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
+    for source in "${files[@]}"; do
+        rel=${source#"$GENERATION"/}
+        case "$rel" in nix-support/control/*) continue ;; esac
+        if [ -n "${CONFFILES[$rel]+x}" ]; then
+            handle_conffile "$source" "$PREFIX/$rel" "$rel"
+            continue
+        fi
+        link_file "$source" "$rel"
+    done
+
+    IN_PROGRESS=0
+    note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        note "dry-run: no se modificó el prefijo"
+    fi
+}
+
+apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal A
+    local source rel target backup old sha
+    local -a files=() keys=()
+    local -A a_state=() a_source=() a_backup=() b_files=()
+    local kind path
+    local saved_backup=$BACKUP_DIR
+    local delta=$JOURNAL.delta.$$
+
+    [ -d "$UPGRADE_FROM" ] || die "no existe la generación anterior: $UPGRADE_FROM"
+    case "$UPGRADE_FROM" in
+        "${STORE:-$PREFIX/nix/store}"/*) ;;
+        *) die "la generación anterior debe estar en ${STORE:-$PREFIX/nix/store}: $UPGRADE_FROM" ;;
+    esac
+
+    # El journal consolidado guarda el histórico: el estado de cada path es
+    # su última operación. link = enlace de Nix; absent = retirado;
+    # file = original de APT restaurado.
+    while IFS=$TAB read -r kind path source sha backup; do
+        rel=${path#"$PREFIX"/}
+        case "$kind" in
+            symlink|relink) a_state[$rel]='link'; a_source[$rel]=$source ;;
+            replaced)
+                a_state[$rel]='link'
+                a_source[$rel]=$source
+                a_backup[$rel]=$backup
+                ;;
+            unlink) a_state[$rel]='absent' ;;
+            restore) a_state[$rel]='file' ;;
+        esac
+    done < "$JOURNAL"
+
+    mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
+    for source in "${files[@]}"; do
+        rel=${source#"$GENERATION"/}
+        case "$rel" in nix-support/control/*) continue ;; esac
+        b_files["$rel"]=1
+    done
+
+    printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$delta"
+    RECORD_TO=$delta
+    BACKUP_DIR=${JOURNAL%.tsv}.delta-$$.backup
+    IN_PROGRESS=1
+    IN_PROGRESS_FILE=$delta
+
+    # 1. Deshacer lo que A puso y B ya no trae.
+    if [ ${#a_state[@]} -gt 0 ]; then
+        keys=("${!a_state[@]}")
+        for rel in "${keys[@]}"; do
+            [ -z "${b_files[$rel]+x}" ] || continue
+            target=$PREFIX/$rel
+            [ "${a_state[$rel]}" = link ] || continue
+            old=${a_source[$rel]}
+            backup=${a_backup[$rel]:-}
+            if [ -n "$backup" ] && [ -e "$backup" ]; then
+                sha=$(sha256_of "$backup")
+                if [ "$DRY_RUN" -eq 0 ]; then
+                    rm -f "$target"
+                    mv "$backup" "$target"
+                fi
+                record restore "$target" "$old" "$sha" "$backup"
+            elif [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
+                [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
+                record unlink "$target" "$old" - -
+            else
+                note "se conserva (cambió): $target"
+            fi
+        done
+    fi
+
+    # 2. Aplicar lo nuevo o cambiado de B.
     for source in "${files[@]}"; do
         rel=${source#"$GENERATION"/}
         case "$rel" in nix-support/control/*) continue ;; esac
@@ -181,53 +310,70 @@ activate() {
             handle_conffile "$source" "$target" "$rel"
             continue
         fi
-        if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
+        if [ "${a_state[$rel]:-}" = link ]; then
+            old=${a_source[$rel]}
+            [ "$(readlink "$target" 2>/dev/null)" = "$source" ] && continue
+            if [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
+                if [ "$DRY_RUN" -eq 0 ]; then
+                    rm -f "$target"
+                    ln -s "$source" "$target"
+                fi
+                record relink "$target" "$source" - "$old"
+            else
+                note "se conserva (cambió): $target"
+            fi
             continue
         fi
-        if [ -e "$target" ] || [ -L "$target" ]; then
-            case "$ON_COLLISION" in
-                keep)
-                    record collision "$target" "$source" - -
-                    collisions=$((collisions + 1))
-                    continue
-                    ;;
-                fail)
-                    die "colisión en $target (usa --on-collision keep|replace)"
-                    ;;
-                replace)
-                    if [ -d "$target" ] && [ ! -L "$target" ]; then
-                        die "no se reemplaza el directorio $target"
-                    fi
-                    backup=$(backup_target "$target")
-                    [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
-                    record replaced "$target" "$source" - "$backup"
-                    continue
-                    ;;
-            esac
-        else
-            ensure_dir "$(dirname "$target")"
-        fi
-        [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
-        record symlink "$target" "$source" - -
+        link_file "$source" "$rel"
     done
 
-    note "activación registrada en $JOURNAL (colisiones conservadas: $collisions)"
+    IN_PROGRESS=0
+    RECORD_TO=''
+    BACKUP_DIR=$saved_backup
+    [ "$DRY_RUN" -eq 1 ] || cat "$delta" >> "$JOURNAL"
+    rm -f "$delta"
+    note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
     fi
 }
 
-rollback() {
+rollback_file() { # file
+    local file=$1
     local -a lines=()
     local i kind path source sha backup
-    [ -f "$JOURNAL" ] || die "no existe el journal: $JOURNAL"
-    mapfile -t lines < "$JOURNAL"
+    [ -f "$file" ] || die "no existe el journal: $file"
+    mapfile -t lines < "$file"
     for (( i=${#lines[@]}-1; i>=1; i-- )); do
         IFS=$TAB read -r kind path source sha backup <<< "${lines[$i]}"
         case "$kind" in
             symlink)
                 if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ]; then
                     rm -f "$path"
+                else
+                    note "se conserva (cambió): $path"
+                fi
+                ;;
+            unlink)
+                if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+                    ln -s "$source" "$path"
+                else
+                    note "se conserva (cambió): $path"
+                fi
+                ;;
+            relink)
+                if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ]; then
+                    rm -f "$path"
+                    ln -s "$backup" "$path"
+                else
+                    note "se conserva (cambió): $path"
+                fi
+                ;;
+            restore)
+                if [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ] \
+                        && [ -e "$backup" ]; then
+                    mv "$path" "$backup"
+                    ln -s "$source" "$path"
                 else
                     note "se conserva (cambió): $path"
                 fi
@@ -260,9 +406,28 @@ rollback() {
             collision) : ;;
         esac
     done
-    rm -f "$JOURNAL"
+    rm -f "$file"
+}
+
+rollback() {
+    rollback_file "$JOURNAL"
     note "activación revertida"
 }
+
+abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
+    local rc=$?
+    if [ "$IN_PROGRESS" -eq 1 ]; then
+        trap - EXIT
+        IN_PROGRESS=0
+        note "la activación falló; se revierte lo aplicado"
+        if ! rollback_file "$IN_PROGRESS_FILE"; then
+            note "el rollback automático falló; revisa $IN_PROGRESS_FILE"
+        fi
+    fi
+    exit "$rc"
+}
+
+trap abort_activation EXIT
 
 if [ "$ROLLBACK" -eq 1 ]; then
     rollback

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / "scripts" / "termux-nix-activate"
 
 
-class ActivationTest(unittest.TestCase):
+class ActivationBase(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.base = Path(self._tmp.name)
@@ -50,6 +50,8 @@ class ActivationTest(unittest.TestCase):
             self.fail(f"motor falló ({result.returncode}):\n{result.stdout}\n{result.stderr}")
         return result
 
+
+class ActivationTests(ActivationBase):
     def test_link_and_rollback(self):
         gen = self.generation("abc-pkg", {"bin/tool": "#!/bin/sh\n",
                                          "share/doc/tool.txt": "doc"})
@@ -63,13 +65,13 @@ class ActivationTest(unittest.TestCase):
         self.assertFalse((self.prefix / "share/doc/tool.txt").exists())
         self.assertFalse(self.journal.exists())
 
-    def test_active_journal_requires_revert(self):
+    def test_active_journal_requires_upgrade_or_revert(self):
         old = self.generation("abc-old", {"bin/old": "old"})
         new = self.generation("def-new", {"bin/new": "new"})
         self.run_engine(old)
         result = self.run_engine(new, check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("usa --revert", result.stderr)
+        self.assertIn("--upgrade-from o --revert", result.stderr)
         self.run_engine(new, "--revert")
         self.assertFalse((self.prefix / "bin/old").exists())
         self.assertTrue((self.prefix / "bin/new").is_symlink())
@@ -117,6 +119,44 @@ class ActivationTest(unittest.TestCase):
         self.run_engine(rollback=True)
         self.assertFalse((self.prefix / "etc/foo.conf").exists())
 
+    def test_dry_run_changes_nothing(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "nix"})
+        self.run_engine(gen, "--dry-run")
+        self.assertFalse((self.prefix / "bin/tool").exists())
+        self.assertIn("symlink", self.journal.read_text())
+
+    def test_created_dirs_removed_on_rollback(self):
+        gen = self.generation("abc-pkg", {"deep/dir/tool": "x"})
+        self.run_engine(gen)
+        self.assertTrue((self.prefix / "deep/dir").is_dir())
+        self.run_engine(rollback=True)
+        self.assertFalse((self.prefix / "deep").exists())
+
+    def test_generation_outside_store_is_rejected(self):
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "tool").write_text("x")
+        result = self.run_engine(outside, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("debe estar en", result.stderr)
+
+
+class FailureTests(ActivationBase):
+    def test_failure_rolls_back_partial_activation(self):
+        gen = self.generation("abc-pkg", {"bin/aaa-new": "n",
+                                         "bin/zzz-taken": "x"})
+        (self.prefix / "bin/zzz-taken").write_text("APT")
+        result = self.run_engine(gen, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("se revierte", result.stderr)
+        self.assertFalse((self.prefix / "bin/aaa-new").exists())
+        self.assertFalse(self.journal.exists())
+        self.assertEqual((self.prefix / "bin/zzz-taken").read_text(), "APT")
+
+
+class UpgradeFromAptTests(ActivationBase):
+    """--upgrade-from migra conffiles de un prefijo gestionado por APT."""
+
     def test_upgrade_3way_unmodified_replaces_and_rollback(self):
         old = self.generation("abc-old", {"etc/foo.conf": "v1"},
                               conffiles=["etc/foo.conf"])
@@ -145,26 +185,97 @@ class ActivationTest(unittest.TestCase):
         self.assertEqual(target.read_text(), "usuario")
         self.assertFalse((self.prefix / "etc/foo.conf.dpkg-new").exists())
 
-    def test_dry_run_changes_nothing(self):
-        gen = self.generation("abc-pkg", {"bin/tool": "nix"})
-        self.run_engine(gen, "--dry-run")
-        self.assertFalse((self.prefix / "bin/tool").exists())
-        self.assertIn("symlink", self.journal.read_text())
 
-    def test_created_dirs_removed_on_rollback(self):
-        gen = self.generation("abc-pkg", {"deep/dir/tool": "x"})
-        self.run_engine(gen)
-        self.assertTrue((self.prefix / "deep/dir").is_dir())
+class DeltaTests(ActivationBase):
+    """Upgrade Nix→Nix: delta A→B sobre el journal consolidado."""
+
+    def test_delta_removes_relinks_adds_and_full_rollback(self):
+        a = self.generation("aaa-old", {"bin/keep": "k", "bin/gone": "g",
+                                        "bin/change": "c1"})
+        b = self.generation("bbb-new", {"bin/keep": "k", "bin/change": "c2",
+                                        "bin/new": "n"})
+        self.run_engine(a)
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertTrue((self.prefix / "bin/new").is_symlink())
+        self.assertFalse((self.prefix / "bin/gone").exists())
+        self.assertEqual(os.readlink(self.prefix / "bin/change"),
+                         str(b / "bin/change"))
+        self.assertEqual(os.readlink(self.prefix / "bin/keep"),
+                         str(b / "bin/keep"))
         self.run_engine(rollback=True)
-        self.assertFalse((self.prefix / "deep").exists())
+        self.assertFalse((self.prefix / "bin/new").exists())
+        self.assertFalse((self.prefix / "bin/keep").exists())
+        self.assertFalse((self.prefix / "bin/change").exists())
 
-    def test_generation_outside_store_is_rejected(self):
+    def test_delta_failure_keeps_previous_activation(self):
+        a = self.generation("aaa-old", {"bin/old": "o"})
+        b = self.generation("bbb-new", {"bin/aaa-new": "n",
+                                        "bin/zzz-taken": "x"})
+        (self.prefix / "bin/zzz-taken").write_text("APT")
+        self.run_engine(a)
+        journal_before = self.journal.read_text()
+        result = self.run_engine(b, "--upgrade-from", str(a), check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("colisión", result.stderr)
+        self.assertEqual(os.readlink(self.prefix / "bin/old"),
+                         str(a / "bin/old"))
+        self.assertFalse((self.prefix / "bin/aaa-new").exists())
+        self.assertEqual(self.journal.read_text(), journal_before)
+        self.run_engine(rollback=True)
+        self.assertFalse((self.prefix / "bin/old").exists())
+
+    def test_delta_restores_replaced_backup(self):
+        (self.prefix / "bin/tool").write_text("APT")
+        a = self.generation("aaa-old", {"bin/tool": "nix-a"})
+        b = self.generation("bbb-new", {"bin/other": "o"})
+        self.run_engine(a, "--on-collision", "replace")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual((self.prefix / "bin/tool").read_text(), "APT")
+        self.assertTrue((self.prefix / "bin/other").is_symlink())
+        self.run_engine(rollback=True)
+        self.assertEqual((self.prefix / "bin/tool").read_text(), "APT")
+        self.assertFalse((self.prefix / "bin/other").exists())
+
+    def test_delta_conffile_user_modified_keeps_dpkg_new(self):
+        a = self.generation("aaa-old", {"etc/foo.conf": "v1"},
+                            conffiles=["etc/foo.conf"])
+        b = self.generation("bbb-new", {"etc/foo.conf": "v2"},
+                            conffiles=["etc/foo.conf"])
+        self.run_engine(a)
+        target = self.prefix / "etc/foo.conf"
+        target.write_text("usuario")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual(target.read_text(), "usuario")
+        self.assertEqual((self.prefix / "etc/foo.conf.dpkg-new").read_text(), "v2")
+        self.run_engine(rollback=True)
+        self.assertEqual(target.read_text(), "usuario")
+        self.assertFalse((self.prefix / "etc/foo.conf.dpkg-new").exists())
+
+    def test_chained_deltas_after_remove_and_reinstall(self):
+        a = self.generation("aaa-one", {"bin/tool": "v1"})
+        b = self.generation("bbb-two", {"bin/other": "o"})
+        c = self.generation("ccc-three", {"bin/tool": "v3"})
+        self.run_engine(a)
+        self.run_engine(b, "--upgrade-from", str(a))
+        result = self.run_engine(c, "--upgrade-from", str(b))
+        self.assertNotIn("se conserva", result.stderr)
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"),
+                         str(c / "bin/tool"))
+        self.run_engine(rollback=True)
+        self.assertFalse((self.prefix / "bin/tool").exists())
+        self.assertFalse((self.prefix / "bin/other").exists())
+
+    def test_delta_requires_previous_generation_in_store(self):
+        a = self.generation("aaa-old", {"bin/old": "o"})
+        b = self.generation("bbb-new", {"bin/new": "n"})
+        self.run_engine(a)
         outside = self.base / "outside"
         outside.mkdir()
-        (outside / "tool").write_text("x")
-        result = self.run_engine(outside, check=False)
+        result = self.run_engine(b, "--upgrade-from", str(outside),
+                                 check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("debe estar en", result.stderr)
+        self.assertTrue((self.prefix / "bin/old").is_symlink())
 
 
 if __name__ == "__main__":

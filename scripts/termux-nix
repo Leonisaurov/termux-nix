@@ -200,8 +200,40 @@ activation_journal() { printf '%s\n' "$STATE_DIR/activation.tsv"; }
 
 activation_engine() {
     local engine=$NIX_ROOT/bin/termux-nix-activate
-    [ -x "$engine" ] || die "falta $engine (reinstala el bootstrap)"
+    [ -x "$engine" ] || return 1
     printf '%s\n' "$engine"
+}
+
+activate_generation() { # generation previous mode
+    local gen=$1 prev=$2 mode=$3 engine journal current
+    journal=$(activation_journal)
+    engine=$(activation_engine) \
+        || { note "falta el motor de activación ($NIX_ROOT/bin/termux-nix-activate)"; return 1; }
+    if [ -f "$journal" ]; then
+        current=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
+        if [ -z "$current" ] || [ "$current" != "$prev" ]; then
+            note "activación incoherente: activa ${current:-ninguna}, perfil $prev"
+            return 1
+        fi
+        "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
+            --upgrade-from "$prev" --on-collision "$mode" || return 1
+    else
+        "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
+            --on-collision "$mode" || return 1
+    fi
+    printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
+}
+
+after_profile_change() { # previous generation: activa o revierte el perfil
+    local prev=$1 new
+    new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    [ "$new" != "$prev" ] || return 0
+    if ! activate_generation "$new" "$prev" keep; then
+        note "la activación falló; se revierte el perfil a la generación anterior"
+        nix_tool nix-env -p "$PROFILE" --rollback \
+            || note "AVISO: no se pudo revertir el perfil; revisa con termux-nix status"
+        die "cambio de pkg revertido"
+    fi
 }
 
 cmd_activate() {
@@ -221,7 +253,7 @@ cmd_activate() {
     [ ! -f "$STATE_DIR/activation.current" ] \
         || upgrade=$(cat "$STATE_DIR/activation.current")
     [ -z "$upgrade" ] || extra=(--upgrade-from "$upgrade")
-    engine=$(activation_engine)
+    engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
     "$engine" --prefix "$PREFIX" --generation "$gen" \
         --journal "$(activation_journal)" --on-collision "$mode" \
         "${extra[@]}" "${dry[@]}"
@@ -229,10 +261,11 @@ cmd_activate() {
 }
 
 cmd_deactivate() {
-    local journal
+    local journal engine
     journal=$(activation_journal)
     [ -f "$journal" ] || die "no hay activación que revertir"
-    "$(activation_engine)" --rollback --journal "$journal"
+    engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
+    "$engine" --rollback --journal "$journal"
     rm -f "$STATE_DIR/activation.current"
 }
 
@@ -272,7 +305,7 @@ cmd_status() {
 }
 
 pkg_install() {
-    local arg path specs=() opts=()
+    local arg path specs=() opts=() prev
     for arg in "$@"; do
         case "$arg" in
             -* ) opts+=("$arg") ;;
@@ -287,11 +320,13 @@ pkg_install() {
         esac
     done
     [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
+    prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" "${opts[@]}" -i "${specs[@]}"
+    after_profile_change "$prev"
 }
 
 pkg_remove() {
-    local arg installed name matches
+    local arg installed name matches prev
     mapfile -t installed < <(nix_tool nix-env -p "$PROFILE" -q --installed)
     local names=()
     for arg in "$@"; do
@@ -303,7 +338,9 @@ pkg_remove() {
         done
         [ "$matches" -eq 1 ] || die "no instalado: $arg"
     done
+    prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" -e "${names[@]}"
+    after_profile_change "$prev"
 }
 
 pkg_search() {
@@ -358,7 +395,12 @@ cmd_pkg() {
     case "$cmd" in
         install|add|in) pkg_install "$@" ;;
         remove|uninstall|rm|del) pkg_remove "$@" ;;
-        upgrade|update) nix_tool nix-env -p "$PROFILE" -u '*' ;;
+        upgrade|update)
+            local prev
+            prev=$(profile_current_path || true)
+            nix_tool nix-env -p "$PROFILE" -u '*'
+            after_profile_change "$prev"
+            ;;
         list-installed|list) nix_tool nix-env -p "$PROFILE" -q --installed ;;
         search) pkg_search "$@" ;;
         info|show) pkg_info "$@" ;;
