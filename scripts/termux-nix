@@ -7,7 +7,9 @@
 #   termux-nix switch --to nix|apt [--force]
 #   termux-nix switch --rollback
 #   termux-nix activate [--on-collision keep|replace|fail] [--dry-run]
+#   termux-nix activate --principal   modo principal: sustituye usr/ (con failsafe)
 #   termux-nix deactivate
+#   termux-nix rescue                restaura el failsafe de archivos críticos
 #   termux-nix pkg <comando> [args...]
 #
 # Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
@@ -26,6 +28,12 @@ CATALOG="$CONF_DIR/catalog.tsv"
 PROFILE=${TERMUX_NIX_PROFILE:-$NIX_ROOT/var/nix/profiles/default}
 PKG_TARGET="$PREFIX/bin/pkg"
 SELF="$NIX_ROOT/bin/termux-nix"
+FAILSAFE_DIR="$STATE_DIR/failsafe"
+FAILSAFE_TAR="$FAILSAFE_DIR/usr-critical.tar"
+FAILSAFE_LIST=(bin/sh bin/bash bin/login bin/pkg bin/apt bin/apt-get
+    bin/apt-mark bin/dpkg bin/dpkg-deb lib/libc.so lib/libdl.so lib/libm.so
+    lib/liblog.so lib/libandroid-support.so lib/libtermux-exec.so)
+PRINCIPAL_MIN=(bin/env bin/sh bin/bash bin/tar bin/ls)
 
 export NIX_CONF_DIR="$CONF_DIR"
 
@@ -33,7 +41,7 @@ die() { printf 'termux-nix: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix: %s\n' "$*" >&2; }
 
 usage() {
-    sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" 2>/dev/null || true
 }
 
 sha256_file() {
@@ -236,19 +244,59 @@ after_profile_change() { # previous generation: activa o revierte el perfil
     fi
 }
 
+create_failsafe() {
+    local rel
+    local -a existing=()
+    if [ -f "$FAILSAFE_TAR" ]; then
+        note "failsafe ya existe (no se pisa): $FAILSAFE_TAR"
+        return 0
+    fi
+    mkdir -p "$FAILSAFE_DIR"
+    for rel in "${FAILSAFE_LIST[@]}"; do
+        [ -e "$PREFIX/$rel" ] && existing+=("$rel")
+    done
+    [ ${#existing[@]} -gt 0 ] || die "no hay archivos críticos que respaldar en $PREFIX"
+    tar cf "$FAILSAFE_TAR.tmp" -C "$PREFIX" "${existing[@]}"
+    mv "$FAILSAFE_TAR.tmp" "$FAILSAFE_TAR"
+    printf '%s\n' "${existing[@]}" > "$FAILSAFE_DIR/contents.txt"
+    note "failsafe creado con ${#existing[@]} archivos: $FAILSAFE_TAR"
+}
+
+cmd_rescue() {
+    [ -f "$FAILSAFE_TAR" ] || die "no hay failsafe en $FAILSAFE_TAR"
+    tar xpf "$FAILSAFE_TAR" -C "$PREFIX"
+    note "archivos críticos restaurados desde $FAILSAFE_TAR"
+    if [ -f "$(activation_journal)" ]; then
+        note "hay una activación abierta; revírtela con: termux-nix deactivate"
+    fi
+}
+
 cmd_activate() {
-    local mode=keep gen upgrade='' engine
+    local mode=keep gen upgrade='' engine principal=0
     local -a dry=() extra=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --on-collision) mode=${2-}; shift 2 ;;
+            --principal) principal=1; shift ;;
             --dry-run) dry=(--dry-run); shift ;;
             -h|--help)
-                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--dry-run]\n'
+                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--principal] [--dry-run]\n'
                 return 0 ;;
             *) die "opción desconocida: $1" ;;
         esac
     done
+    if [ "$principal" -eq 1 ]; then
+        local gen rel missing=()
+        gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+        for rel in "${PRINCIPAL_MIN[@]}"; do
+            [ -e "$gen/$rel" ] || missing+=("$rel")
+        done
+        if [ ${#missing[@]} -gt 0 ]; then
+            die "la generación no es un sistema completo (falta: ${missing[*]}); el modo principal sustituiría usr/ y rompería el prefijo"
+        fi
+        mode=replace
+        [ ${#dry[@]} -gt 0 ] || create_failsafe
+    fi
     gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
     [ ! -f "$STATE_DIR/activation.current" ] \
         || upgrade=$(cat "$STATE_DIR/activation.current")
@@ -425,6 +473,7 @@ main() {
         switch) cmd_switch "$@" ;;
         activate) cmd_activate "$@" ;;
         deactivate) cmd_deactivate ;;
+        rescue) cmd_rescue ;;
         pkg) cmd_pkg "$@" ;;
         -h|--help|help) usage ;;
         *) usage; exit 2 ;;

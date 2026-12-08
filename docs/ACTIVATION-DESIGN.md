@@ -107,7 +107,7 @@ modifican store paths.
 | Shims declarativos | diseño |
 | Backend proot de contención | diseño, pendiente autorización |
 | Activación atómica de generación | diseño (hoy journal + rollback) |
-| Activación del prefijo completo (modo principal) | diseño |
+| Activación del prefijo completo (modo principal) | mecanismo OK (failsafe+rescue); bloqueado por cierre incompleto |
 
 ## Criterios de aceptación futuros
 

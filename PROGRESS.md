@@ -734,3 +734,39 @@ Termux en el display principal con `input text` + `keyevent` (el display
 virtual no recibe input en esta sesión):
 `switch --to nix`, remove/install/hello ×2, `deactivate`:
 `=== M8T device end fails=0 ===`, `APT intacto`, store 95M.
+
+## Sesión M8c: modo principal, failsafe y rescate
+
+### Objetivo
+
+Permitir que Nix sustituya a APT en `$PREFIX` (no solo coexistir), con un
+mecanismo de rescate si el prefijo queda roto.
+
+### Hecho
+
+- `termux-nix activate --principal`: activa con `--on-collision replace`.
+- Failsafe: antes de activar guarda `bin/{sh,bash,login,pkg,apt,apt-get,
+  apt-mark,dpkg,dpkg-deb}`, `lib/{libc,libdl,libm,liblog,
+  libandroid-support,libtermux-exec}.so` en
+  `$PREFIX/nix/var/lib/termux-nix/failsafe/usr-critical.tar` (no se pisa si
+  ya existe).
+- `termux-nix rescue`: extrae el failsafe sobre el prefijo.
+- Salvaguarda: `--principal` exige que la generación traiga el cierre mínimo
+  `bin/{env,sh,bash,tar,ls}`; si falta algo se rechaza sin tocar nada.
+- Tests: 3 del modo principal + 1 de rechazo (64 en total).
+
+### Fallo encontrado y causa raíz
+
+Se probó `--principal` en `recipe-test` con el cierre actual (bash,
+coreutils, ca-certificates, hello): tras la activación faltaban `env`, `tail`
+y `wc`, y el runtime ya no podía arrancar comandos. El cierre de 4 paquetes
+no es un sistema: sustituir `usr/` con él rompe el prefijo. Recuperado con
+`termux-runtime env restore recipe-test m8-start` (el rescue no se pudo
+ejecutar porque el propio runtime no arrancaba sin `env`).
+
+### Conclusión
+
+El mecanismo está, pero el modo principal queda bloqueado hasta que exista un
+cierre de sistema completo en el store/catálogo (el perfil mínimo no lo es).
+La salvaguarda evita repetir el destrozo. Riesgo abierto: un rescue solo
+sirve si el prefijo aún puede ejecutar algo; hace falta un canal externo.

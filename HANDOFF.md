@@ -125,12 +125,17 @@ Criterio de aceptación restante:
 
 1. Scripts `postinst/prerm`: primer tramo OK (por paquete, con orden dpkg y
    rollback); faltan shims declarativos y contención de escrituras.
-2. Activación del prefijo completo en modo principal (reemplazo de `usr/`).
+2. Activación del prefijo completo en modo principal: mecanismo hecho
+   (`activate --principal`, failsafe y `rescue`) pero **bloqueado** por el
+   cierre: con los 4 paquetes actuales sustituir `usr/` rompe el prefijo
+   (probado y recuperado desde snapshot). La salvaguarda exige
+   `bin/{env,sh,bash,tar,ls}` en la generación.
 
 ### Siguiente paso
 
-Bootstrap principal en failsafe que reemplace `usr/` conservando `$HOME` y
-`$PREFIX/nix`.
+Ampliar el cierre de sistema (seeds de la cache y perfil) hasta que la
+generación cubra un `usr/` usable, y repetir el modo principal en
+`recipe-test` antes que en ningún dispositivo.
 
 ### Riesgos de M8
 

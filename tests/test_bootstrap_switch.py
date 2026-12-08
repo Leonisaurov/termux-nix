@@ -338,6 +338,57 @@ class PkgTransactionTests(PkgFrontendBase):
         return (self.nix_root / "var/lib/termux-nix/activation.tsv").read_text()
 
 
+class PrincipalTests(PkgFrontendBase):
+    """Modo principal (sustituir usr/) con failsafe y rescate."""
+
+    def setUp(self):
+        super().setUp()
+        (self.prefix / "bin/sh").write_text("APT-SH")
+        (self.prefix / "bin/bash").write_text("APT-BASH")
+        gen = self.nix_root / "store" / "generation-main"
+        (gen / "bin").mkdir(parents=True)
+        for name in ("env", "sh", "bash", "tar", "ls"):
+            (gen / "bin" / name).write_text(f"NIX-{name.upper()}")
+        (gen / "bin/tool").write_text("NIX-TOOL")
+        self.gen = gen
+        profiles = self.nix_root / "var" / "nix" / "profiles"
+        profiles.mkdir(parents=True)
+        (profiles / "default-1-link").symlink_to(gen)
+        (profiles / "default").symlink_to("default-1-link")
+        self.failsafe = (self.nix_root / "var/lib/termux-nix/failsafe"
+                         / "usr-critical.tar")
+
+    def test_principal_creates_failsafe_and_replaces(self):
+        self.run_script(TERMUX_NIX, "activate", "--principal")
+        self.assertTrue((self.prefix / "bin/sh").is_symlink())
+        self.assertTrue(self.failsafe.is_file())
+        contents = subprocess.run(["tar", "tf", str(self.failsafe)],
+                                  capture_output=True, text=True).stdout
+        self.assertIn("bin/sh", contents)
+        self.assertIn("bin/bash", contents)
+        self.assertNotIn("bin/tool", contents)
+
+    def test_rescue_restores_critical_files(self):
+        self.run_script(TERMUX_NIX, "activate", "--principal")
+        self.run_script(TERMUX_NIX, "rescue")
+        self.assertEqual((self.prefix / "bin/sh").read_text(), "APT-SH")
+        self.assertEqual((self.prefix / "bin/bash").read_text(), "APT-BASH")
+
+    def test_dry_run_does_not_create_failsafe(self):
+        self.run_script(TERMUX_NIX, "activate", "--principal", "--dry-run")
+        self.assertFalse(self.failsafe.exists())
+
+    def test_incomplete_generation_is_rejected(self):
+        (self.gen / "bin/env").unlink()
+        result = self.run_script(TERMUX_NIX, "activate", "--principal",
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no es un sistema completo", result.stderr)
+        self.assertIn("bin/env", result.stderr)
+        self.assertFalse(self.failsafe.exists())
+        self.assertFalse((self.prefix / "bin/sh").is_symlink())
+
+
 class BootstrapTests(ScriptTest):
     def _cache(self, profile_path, key="termux-test:AAAA", with_env=True):
         artifact = self.base / "artifact"
