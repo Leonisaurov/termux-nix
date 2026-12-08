@@ -166,4 +166,5 @@ real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` �
 `TESTING.md` + `docs/TESTING-RESULTS.md` · `PROGRESS.md` (bitácora) ·
 `BLOCKERS.md` · `REPORT.md` · `docs/adr/` · `docs/ANDROID-CONSTRAINTS.md` ·
 `docs/PROOT-SANDBOX.md` · `docs/TERMUX-RUNTIME-FINDINGS.md` ·
-`docs/TERMUX-PACKAGES-NOTES.md`.
+`docs/TERMUX-PACKAGES-NOTES.md` · guía web: `site/index.html`
+(https://leonisaurov.github.io/termux-nix/).

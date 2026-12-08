@@ -37,6 +37,7 @@ local solo se hacen pruebas rápidas.
 
 | Documento | Contenido |
 | --- | --- |
+| [Guía web](https://leonisaurov.github.io/termux-nix/) | qué es el proyecto, estado real y cómo cambiar a Nix |
 | [`HANDOFF.md`](HANDOFF.md) | **punto de entrada para retomar**: di «prosigue» |
 | [`RESEARCH.md`](RESEARCH.md) | auditoría, referencias fijadas, evidencia del build y del store |
 | [`PLAN.md`](PLAN.md) | plan maestro por fases, gates y riesgos |

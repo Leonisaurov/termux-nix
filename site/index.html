@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Port nativo de Nix a Termux/Android (Bionic), con store en $PREFIX/nix/store. Qué es el proyecto, qué funciona hoy y cómo cambiar a Nix, sin adornos.">
+<title>Nix para Termux</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b1220;
+    --panel: #121c2e;
+    --line: #26344d;
+    --ink: #edf2f9;
+    --muted: #a7b4c8;
+    --blue: #8ab4f8;
+    --cyan: #7ebae4;
+    --green: #9ce3b0;
+    --amber: #ffcf8c;
+    --red: #ff9d9d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
+  a { color: var(--blue); text-underline-offset: .2em; }
+  a:hover { color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+  .wrap { max-width: 54rem; margin-inline: auto; padding-inline: 24px; }
+  .site-header, footer { border-block-end: 1px solid var(--line); }
+  .site-header .wrap, footer .wrap { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; padding-block: 15px; }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+  nav a, footer a { font-size: .9rem; }
+  .brand { color: var(--ink); font-weight: 650; text-decoration: none; }
+  main { padding-block: 40px; }
+  h1, h2, h3 { line-height: 1.2; font-weight: 650; }
+  h1 { font-size: clamp(2rem, 5vw, 2.7rem); margin: 0 0 14px; }
+  h2 { font-size: 1.45rem; margin: 0 0 12px; }
+  h3 { font-size: 1.1rem; margin: 22px 0 8px; }
+  p { margin-block: 0 12px; }
+  .intro { font-size: 1.08rem; }
+  .note, footer, .muted { color: var(--muted); }
+  section { margin-top: 34px; border-top: 1px solid var(--line); padding-top: 26px; }
+  ul { margin-block: 0 12px; padding-inline-start: 1.35em; }
+  li + li { margin-top: 8px; }
+  .warning { border-inline-start: 3px solid var(--amber); padding-inline-start: 12px; }
+  .warning strong { color: var(--amber); }
+  .danger { border-inline-start: 3px solid var(--red); padding-inline-start: 12px; }
+  .danger strong { color: var(--red); }
+  details { margin-top: 8px; border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; background: var(--panel); }
+  details p { margin-top: 8px; }
+  summary { color: var(--blue); cursor: pointer; }
+  code { font: .92em ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  .snippet { margin-block: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+  pre { overflow: auto; margin: 0; padding: 10px 12px; font: .85rem/1.55 ui-monospace, Consolas, monospace; }
+  pre code { font: inherit; overflow-wrap: normal; }
+  .copy { display: block; margin: 0 8px 8px auto; padding: 3px 7px; background: transparent; color: var(--blue); border: 1px solid var(--line); border-radius: 3px; font: inherit; font-size: .8rem; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; margin-block: 12px 16px; font-size: .95rem; }
+  th, td { text-align: start; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: .8rem; white-space: nowrap; }
+  .tag.ok { color: var(--green); border-color: #2e5d3d; }
+  .tag.wip { color: var(--amber); border-color: #6b5326; }
+  .tag.no { color: var(--red); border-color: #6d3030; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+  .card { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; background: var(--panel); }
+  .card h3 { margin-top: 0; }
+  footer { border-block-start: 1px solid var(--line); border-block-end: 0; }
+  @media (max-width: 420px) {
+    .wrap { padding-inline: 16px; }
+    main { padding-block: 28px; }
+  }
+</style>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="./">termux-nix</a>
+    <nav aria-label="Navegación principal">
+      <a href="#estado">Estado</a>
+      <a href="#cambiar">Cambiar a Nix</a>
+      <a href="#probar">Probar</a>
+      <a href="#decisiones">Decisiones</a>
+      <a href="#faq">FAQ</a>
+      <a href="https://github.com/Leonisaurov/termux-nix">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <h1>Nix para Termux</h1>
+  <p class="intro">Un port <strong>nativo</strong> de Nix a Termux oficial sobre Android (Bionic), con el store dentro de <code>$PREFIX/nix/store</code> y el catálogo de paquetes de Termux como ecosistema.</p>
+  <p>No es «ejecutar la distro Nix dentro de Termux». Es adaptar Nix para que sea el gestor de paquetes de Termux: sin glibc, sin PRoot ni chroot, sin root y sin sustituir la app oficial de Termux.</p>
+  <p class="note">Versión portada: <strong>Nix 2.36.0</strong> · commit de referencia del repo: <a href="https://github.com/Leonisaurov/termux-nix">Leonisaurov/termux-nix</a> · documentación interna en <code>docs/</code>.</p>
+
+  <p class="warning"><strong>Sé directo:</strong> esto todavía <strong>no</strong> es un reemplazo de <code>apt</code> para usuarios. El binario de Nix funciona en Android, la binary cache firmada también, pero el bootstrap y el cambio de gestor siguen en diseño. Si no participas en el desarrollo, no cambies tu <code>usr/</code>.</p>
+
+  <section id="estado">
+    <h2>Estado real</h2>
+    <p>Lo que está comprobado y lo que no, sin redondear. Última actualización: 2026-12-08.</p>
+    <table>
+      <thead>
+        <tr><th scope="col">Pieza</th><th scope="col">Estado</th><th scope="col">Dónde se comprobó</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Nix 2.36.0 compila y enlaza en Bionic</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime x86_64 y aarch64 (QEMU)</td></tr>
+        <tr><td>Store en <code>$PREFIX/nix/store</code>, single-user sin daemon</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime y Droidloom (Android real x86_64)</td></tr>
+        <tr><td>Perfiles, generaciones, rollback, GC, export/import NAR</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime</td></tr>
+        <tr><td>Binary cache firmada (ed25519) y sustitución</td><td><span class="tag ok">Funciona</span></td><td>CI <code>cache</code> verde; artefacto consumido en Termux Runtime y Droidloom</td></tr>
+        <tr><td>Imagen <code>nix</code> + dependencias <code>libgc</code>/<code>libblake3</code> en termux-packages</td><td><span class="tag ok">Funciona</span></td><td>CI <code>build</code> x86_64 y aarch64</td></tr>
+        <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag wip">Prototipo</span></td><td>3041 de 3046 paquetes resueltos, sin ciclos; <code>valkey</code> pendiente</td></tr>
+        <tr><td>Activación S1 (<code>termux-link</code>): colisiones, journal, rollback, conffiles</td><td><span class="tag wip">Prototipo</span></td><td>Termux Runtime</td></tr>
+        <tr><td>Bootstrap y Nix como gestor principal</td><td><span class="tag no">Diseño</span></td><td><code>BOOTSTRAP-DESIGN.md</code></td></tr>
+        <tr><td>Teléfono físico · aarch64 real</td><td><span class="tag no">Pendiente</span></td><td>Droidloom es un emulador x86_64 con SELinux deshabilitado</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Detalle verificable: <a href="https://github.com/Leonisaurov/termux-nix/blob/main/PROGRESS.md">PROGRESS.md</a> · matriz de niveles de evidencia: <a href="https://github.com/Leonisaurov/termux-nix/blob/main/TESTING.md">TESTING.md</a>.</p>
+  </section>
+
+  <section id="cambiar">
+    <h2>Cómo cambiar a Nix</h2>
+    <p>El cambio está pensado en dos modos, igual que en otros gestores portados a Termux. <strong>Ninguno de los dos está disponible aún como instalación pública</strong>: el <code>.deb</code> de Nix y su dependencia <code>libblake3</code> se construyen en CI y todavía no se publican como release.</p>
+
+    <h3>Modo 1 · Coexistencia (reversible)</h3>
+    <p>Nix convive con APT: se instala en paralelo y <code>pkg</code>/<code>apt</code> siguen siendo el gestor del sistema. Sirve para probar Nix sin tocar nada más.</p>
+    <ul>
+      <li>Instalar el paquete <code>nix</code> y sus dependencias con el gestor actual (o <code>dpkg -i</code> si vienen de un release).</li>
+      <li>Inicializar el store y usar <code>nix</code> con comandos puntuales.</li>
+      <li>Volver atrás = desinstalar los paquetes de Nix; APT nunca se tocó.</li>
+    </ul>
+    <p class="note">Cuando exista el release, los comandos serán del estilo <code>pkg install nix</code> + <code>nix --version</code>. Hoy el artefacto solo vive en los <a href="https://github.com/Leonisaurov/termux-nix/actions">artefactos de Actions</a>.</p>
+
+    <h3>Modo 2 · Principal (bootstrap)</h3>
+    <p>Nix pasa a ser el único gestor: se reemplaza el prefijo <code>usr/</code> por uno administrado con Nix y se conserva <code>$HOME</code>. Es el objetivo del proyecto y está especificado en <a href="https://github.com/Leonisaurov/termux-nix/blob/main/BOOTSTRAP-DESIGN.md">BOOTSTRAP-DESIGN.md</a>.</p>
+    <ol>
+      <li>Backup o snapshot del <code>usr</code> actual.</li>
+      <li>Entrar en una sesión <em>failsafe</em> de Termux.</li>
+      <li>Desplegar el bootstrap mínimo (Nix nativo, configuración con <code>substituters</code> y <code>trusted-public-keys</code>, store inicializado).</li>
+      <li>Descargar perfil y utilidades esenciales desde la binary cache; el dispositivo no compila.</li>
+      <li>Activar por generaciones con journal y rollback.</li>
+    </ol>
+    <p class="note">Los nombres de comandos (<code>termux-nix switch --to nix</code>, <code>--to apt</code>) son diseño, no una interfaz publicada.</p>
+
+    <p class="danger"><strong>No lo hagas todavía:</strong> no hay bootstrap publicado ni forma pública de volver atrás. Cambiar <code>usr/</code> sin eso deja el sistema inutilizable.</p>
+  </section>
+
+  <section id="probar">
+    <h2>Si quieres probarlo hoy</h2>
+    <p>La vía realista hoy es el laboratorio de desarrollo, no la instalación de usuario.</p>
+    <ul>
+      <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/dev/README.md">dev/README.md</a>: entorno Termux Runtime (x86_64 y aarch64), builds y suite funcional.</li>
+      <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/HANDOFF.md">HANDOFF.md</a>: punto de entrada para retomar el trabajo (estado, decisiones cerradas y siguiente hito).</li>
+      <li>CI: <a href="https://github.com/Leonisaurov/termux-nix/actions/workflows/build.yml">build</a> (recetas termux-packages), <a href="https://github.com/Leonisaurov/termux-nix/actions/workflows/cache.yml">cache</a> (binary cache firmada) y <a href="https://github.com/Leonisaurov/termux-nix/actions/workflows/lint.yml">lint</a> (shellcheck, tests, actionlint).</li>
+      <li>Suite local: <code>python3 -m unittest discover -s tests</code>.</li>
+    </ul>
+    <details>
+      <summary>Qué se necesita para construir el paquete de Nix</summary>
+      <p>El build va por termux-packages con el overlay de <code>packages/</code> (<code>libgc</code> con C++, <code>libblake3</code> y <code>nix</code>) en el contenedor oficial. En local no se lanzan builds lentos: la política del proyecto es CI.</p>
+      <div class="snippet"><pre><code>./scripts/run-docker.sh bash -lc \
+  'cd /home/builder/termux-packages &amp;&amp; ./build-package.sh -a x86_64 -I nix'</code></pre></div>
+    </details>
+  </section>
+
+  <section id="decisiones">
+    <h2>Decisiones que no se reabren</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Store en <code>$PREFIX/nix/store</code></h3>
+        <p>No <code>/nix</code>: en Android sin root no hay acceso a la raíz, y el data dir de la app Termux ya es escribible. Cambiarlo invalidaría todas las caches. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0003-store-location.md">ADR-0003</a></p>
+      </div>
+      <div class="card">
+        <h3>Single-user, sin daemon</h3>
+        <p>No hay usuarios <code>nixbld</code> ni servicio: <code>build-users-group =</code> vacío. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0004-single-user-no-daemon.md">ADR-0004</a></p>
+      </div>
+      <div class="card">
+        <h3>Sin glibc, PRoot ni root</h3>
+        <p>El producto corre en Bionic sobre la app oficial de Termux. PRoot queda solo como experimento de laboratorio. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0001-native-bionic-port.md">ADR-0001</a></p>
+      </div>
+      <div class="card">
+        <h3>CI construye, el dispositivo descarga</h3>
+        <p>El teléfono consume la binary cache firmada; no compila el catálogo. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0008-ci-builds-device-substitutes.md">ADR-0008</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2>Preguntas frecuentes</h2>
+
+    <details>
+      <summary>¿Puedo reemplazar apt ya?</summary>
+      <p>No. La conversión del catálogo y la activación son prototipos, y el bootstrap está en diseño. La guía cambia cuando haya un bootstrap publicado y probado.</p>
+    </details>
+
+    <details>
+      <summary>¿Necesito root?</summary>
+      <p>No. Todo vive en el directorio de datos de la app Termux. No se toca <code>/system</code>, SELinux ni las particiones.</p>
+    </details>
+
+    <details>
+      <summary>¿Por qué no hay sandbox de Nix?</summary>
+      <p>Android no permite crear user namespaces en el contexto de Termux; sin ellos el sandbox de Nix no funciona. Se usa <code>sandbox = false</code> y se documenta el modo proot solo como experimento del builder. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0005-sandbox.md">ADR-0005</a></p>
+    </details>
+
+    <details>
+      <summary>¿Por qué no usar nixpkgs GNU/Linux?</summary>
+      <p>Porque el objetivo es que los paquetes sean nativos de Termux/Bionic y compatibles con el catálogo de Termux. Un binario glibc no es el producto. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0001-native-bionic-port.md">ADR-0001</a></p>
+    </details>
+
+    <details>
+      <summary>¿Funciona en mi teléfono?</summary>
+      <p>Probado en Termux Runtime (Linux emulando Termux) y en Android real x86_64 mediante Droidloom (emulador AOSP con SELinux deshabilitado). No está validado en un teléfono físico ni en aarch64 real.</p>
+    </details>
+
+    <details>
+      <summary>¿Qué se conserva si cambio al modo principal?</summary>
+      <p><code>$HOME</code> se conserva; el prefijo <code>usr/</code> es lo que se reemplaza. Aun así el diseño exige backup y sesión failsafe antes de tocar nada.</p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>GPL-3.0-or-later · Nix es LGPL-2.1</span>
+    <a href="https://github.com/Leonisaurov/termux-nix">Repositorio</a>
+    <a href="https://github.com/Leonisaurov/termux-nix/issues">Reportar un problema</a>
+  </div>
+</footer>
+<script>
+  if (navigator.clipboard?.writeText) {
+    for (const snippet of document.querySelectorAll('.snippet')) {
+      const button = document.createElement('button');
+      button.className = 'copy';
+      button.type = 'button';
+      button.textContent = 'Copiar comandos';
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(snippet.querySelector('code').textContent);
+          button.textContent = 'Copiado';
+        } catch {
+          button.textContent = 'No se pudo copiar';
+        }
+      });
+      snippet.append(button);
+    }
+  }
+</script>
+</body>
+</html>
