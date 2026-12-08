@@ -55,6 +55,11 @@ massage → empaquetado (`build-package.sh:763-819`).
   añade esa ruta por un link arg crudo).
 - Los comentarios `#` dentro de `TERMUX_PKG_EXTRA_CONFIGURE_ARGS` se pasan a
   Meson como argumentos: los comentarios van fuera de la variable.
+- RUNPATH: el script de configure de Meson vacía `LDFLAGS`, así que se pierde
+  el `-Wl,-rpath=$PREFIX/lib` del toolchain. Aunque se pase `-rpath` por
+  `cpp_link_args` (Meson lo muestra en su resumen), el ELF cruzado instalado
+  no lo lleva. La receta de Nix lo fija con `patchelf --set-rpath` en
+  `post_make_install` y falla si `bin/nix` queda sin RUNPATH.
 
 ## Aplicación al proyecto
 

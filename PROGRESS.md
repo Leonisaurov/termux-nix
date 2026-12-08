@@ -188,7 +188,12 @@ termux-packages. Iteraciones reales:
 7. El `.deb` seguía sin RUNPATH por la caché de Actions: `restore-keys`
    restauraba `.termux-build` de una revisión anterior y se reutilizaban
    binarios viejos. Se eliminó `restore-keys`.
-8. Falta confirmar el run final (fd144fe) al escribir esto.
+8. Un diagnóstico en CI mostró que `bin/nix` y `libnixutil.so` ya salen del
+   `install` **sin RUNPATH**: el `-rpath` pasado a Meson no llega al ELF en el
+   build cruzado, aunque Meson lo muestre en su configuración. Se sustituyó por
+   `patchelf --set-rpath $PREFIX/lib` en `post_make_install` (con fallo duro si
+   `bin/nix` queda sin RUNPATH).
+9. Falta confirmar el run final con patchelf al escribir esto.
 
 El lint de GitHub Actions pasa desde el primer fix.
 

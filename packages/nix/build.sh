@@ -90,9 +90,10 @@ termux_step_post_make_install() {
 	# Se fija explícitamente en todos los ELF instalados.
 	local f
 	while IFS= read -r -d '' f; do
-		if [ "$(head -c4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]; then
-			patchelf --set-rpath "$TERMUX_PREFIX/lib" "$f"
-		fi
+		[ "$(head -c4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || continue
+		# Solo ejecutables y shared objects; patchelf rechaza ET_REL/ET_CORE.
+		llvm-readelf -h "$f" | grep -qE 'Type:[[:space:]]+(DYN|EXEC)' || continue
+		patchelf --set-rpath "$TERMUX_PREFIX/lib" "$f"
 	done < <(find "$TERMUX_PREFIX/bin" "$TERMUX_PREFIX/lib" -type f -print0)
 
 	llvm-readelf -d "$TERMUX_PREFIX/bin/nix" | grep -E 'RUNPATH|RPATH' \
