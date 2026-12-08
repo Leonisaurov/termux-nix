@@ -56,9 +56,11 @@ jobs:
           # versiones del overlay, no de las del repo oficial.
           ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libgc"
           ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libblake3"
-          # -i: descarga las dependencias oficiales ya compiladas en vez de
-          # reconstruirlas. libgc/libblake3 del overlay ya están instalados.
-          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -i nix"
+          # -I: descarga las dependencias oficiales ya compiladas sin borrar los
+          # archivos existentes del prefijo; así sobreviven nuestro libgc con
+          # C++ y libblake3 del overlay (con -i se reinstalaría el libgc oficial
+          # sin gc_cpp.h).
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -I nix"
 
       - name: Validate ELF (Bionic, no glibc, no host paths)
         run: |

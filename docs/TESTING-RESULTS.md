@@ -29,6 +29,9 @@ Nix compilado en el propio entorno (clang 21.1.8, libc++ Bionic), store
 | Build interrumpido (SIGKILL) y reintento | PASS | `nix-store --verify` consistente; rebuild OK |
 | Import de `.deb` hello al store y ejecución | PASS | `Hello, world!` desde store path |
 | Cierre declarado vía `nix-support/termux-deps` | PASS | `nix-store -q --references` incluye libiconv |
+| Nix con `LD_PRELOAD=libtermux-exec.so` (como Termux real) | PASS | eval y build funcionan; no hay incompatibilidad Bionic↔Bionic |
+| `TMPDIR=$PREFIX/tmp` | PASS | build correcto |
+| Perfil por defecto `$HOME/.nix-profile` | PASS | `nix profile add <store path>` y ejecución de `~/.nix-profile/bin/hello` |
 
 ### Suite funcional de Nix (`meson test --suite main`)
 
