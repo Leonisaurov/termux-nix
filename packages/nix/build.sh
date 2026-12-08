@@ -59,6 +59,15 @@ termux_step_pre_configure() {
 	fi
 }
 
+termux_step_create_debscripts() {
+	# El store/estado no viene en el .deb: sin estos directorios Nix cae a un
+	# chroot store en ~/.local/share/nix/root.
+	cat <<-EOF > ./postinst
+		#!${TERMUX_PREFIX}/bin/sh
+		mkdir -p "${TERMUX_PREFIX}/nix/store" "${TERMUX_PREFIX}/nix/var"
+	EOF
+}
+
 termux_step_post_make_install() {
 	mkdir -p "$TERMUX_PREFIX/etc/nix"
 	cat > "$TERMUX_PREFIX/etc/nix/nix.conf" <<-EOF
