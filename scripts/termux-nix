@@ -30,8 +30,10 @@ PKG_TARGET="$PREFIX/bin/pkg"
 SELF="$NIX_ROOT/bin/termux-nix"
 FAILSAFE_DIR="$STATE_DIR/failsafe"
 FAILSAFE_TAR="$FAILSAFE_DIR/usr-critical.tar"
-FAILSAFE_LIST=(bin/sh bin/bash bin/login bin/pkg bin/apt bin/apt-get
-    bin/apt-mark bin/dpkg bin/dpkg-deb lib/libc.so lib/libdl.so lib/libm.so
+FAILSAFE_LIST=(bin/sh bin/bash bin/env bin/login bin/pkg bin/apt bin/apt-get
+    bin/apt-mark bin/dpkg bin/dpkg-deb bin/ls bin/cat bin/cp bin/mv bin/rm
+    bin/readlink bin/mkdir bin/sha256sum bin/tar
+    lib/libc.so lib/libdl.so lib/libm.so
     lib/liblog.so lib/libandroid-support.so lib/libtermux-exec.so)
 PRINCIPAL_MIN=(bin/env bin/sh bin/bash bin/tar bin/ls)
 
@@ -224,10 +226,11 @@ activate_generation() { # generation previous mode
             return 1
         fi
         "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
-            --upgrade-from "$prev" --on-collision "$mode" || return 1
+            --upgrade-from "$prev" --on-collision "$mode" \
+            --protect "$PKG_TARGET" || return 1
     else
         "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
-            --on-collision "$mode" || return 1
+            --on-collision "$mode" --protect "$PKG_TARGET" || return 1
     fi
     printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
@@ -262,24 +265,42 @@ create_failsafe() {
     printf '%s\n' "${existing[@]}" > "$FAILSAFE_DIR/contents.txt"
     ( cd "$FAILSAFE_DIR" && sha256sum "$(basename "$FAILSAFE_TAR")" \
         > "$(basename "$FAILSAFE_TAR").sha256" )
+    # Manifiesto del estado respaldado: hash del contenido o destino del
+    # enlace, para detectar si el prefijo cambió desde entonces.
+    {
+        for rel in "${existing[@]}"; do
+            if [ -L "$PREFIX/$rel" ]; then
+                printf 'L\t%s\t%s\n' "$rel" "$(readlink "$PREFIX/$rel")"
+            elif [ -f "$PREFIX/$rel" ]; then
+                printf 'F\t%s\t%s\n' "$rel" \
+                    "$(sha256sum "$PREFIX/$rel" | cut -d' ' -f1)"
+            fi
+        done
+    } > "$FAILSAFE_DIR/manifest.tsv"
     note "failsafe creado con ${#existing[@]} archivos: $FAILSAFE_TAR"
 }
 
 check_failsafe_stale() {
-    local rel
-    [ -f "$FAILSAFE_DIR/contents.txt" ] || return 0
-    while IFS= read -r rel; do
-        if [ ! -e "$PREFIX/$rel" ] && [ ! -L "$PREFIX/$rel" ]; then
-            note "AVISO: failsafe obsoleto: ya no existe $PREFIX/$rel"
-            return 0
-        fi
-        # Los symlinks no se comparan por contenido (tar xO no los expande).
-        [ -L "$PREFIX/$rel" ] && continue
-        if ! tar xOf "$FAILSAFE_TAR" "$rel" 2>/dev/null | cmp -s - "$PREFIX/$rel"; then
-            note "AVISO: failsafe obsoleto: $PREFIX/$rel difiere del respaldo (rescue restauraría la versión antigua)"
-            return 0
-        fi
-    done < "$FAILSAFE_DIR/contents.txt"
+    local kind rel value
+    [ -f "$FAILSAFE_DIR/manifest.tsv" ] || return 0
+    while IFS=$'\t' read -r kind rel value; do
+        case "$kind" in
+            L)
+                if [ ! -L "$PREFIX/$rel" ] \
+                        || [ "$(readlink "$PREFIX/$rel")" != "$value" ]; then
+                    note "AVISO: failsafe obsoleto: $PREFIX/$rel ya no es el enlace respaldado"
+                    return 0
+                fi
+                ;;
+            F)
+                if [ ! -f "$PREFIX/$rel" ] || [ -L "$PREFIX/$rel" ] \
+                        || [ "$(sha256sum "$PREFIX/$rel" | cut -d' ' -f1)" != "$value" ]; then
+                    note "AVISO: failsafe obsoleto: $PREFIX/$rel difiere del respaldo (rescue restauraría la versión antigua)"
+                    return 0
+                fi
+                ;;
+        esac
+    done < "$FAILSAFE_DIR/manifest.tsv"
 }
 
 cmd_rescue() {
@@ -333,6 +354,7 @@ cmd_activate() {
     engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
     "$engine" --prefix "$PREFIX" --generation "$gen" \
         --journal "$(activation_journal)" --on-collision "$mode" \
+        --protect "$PKG_TARGET" \
         "${extra[@]}" "${dry[@]}"
     [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }

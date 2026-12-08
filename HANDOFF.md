@@ -125,22 +125,19 @@ Criterio de aceptación restante:
 
 1. Scripts `postinst/prerm`: primer tramo OK (por paquete, con orden dpkg y
    rollback); faltan shims declarativos y contención de escrituras.
-2. Activación del prefijo completo en modo principal: mecanismo hecho
-   (`activate --principal`, failsafe y `rescue`) pero **bloqueado** por el
-   cierre: con los 4 paquetes actuales sustituir `usr/` rompe el prefijo
-   (probado y recuperado desde snapshot). La salvaguarda exige
-   `bin/{env,sh,bash,tar,ls}` en la generación.
+2. Activación del prefijo completo en modo principal: **validada de punta a
+   punta en Termux Runtime** (activar cierre de sistema, sistema usable,
+   `rescue`, `deactivate` y APT intacto). Pendiente la validación en
+   Droidloom y la prueba de `pkg install` con `bin/pkg` protegido.
 
 ### Siguiente paso
 
-Ampliar el cierre de sistema (seeds de la cache y perfil) hasta que la
-generación cubra un `usr/` usable, y repetir el modo principal en
-`recipe-test` antes que en ningún dispositivo.
+Repetir el ciclo en Droidloom (nivel 3) con el mismo artefacto de CI.
 
-En curso al cerrar esta sesión: runs de `cache` con el cierre de sistema
-(`profile=system`, seeds de `scripts/system-seeds.txt`):
-`48012459772` (dispatch) y `48012437044` (push mínimo). Al terminar, descargar
-los artefactos y probar `activate --principal` en `recipe-test`.
+El run de sistema `48012459772` terminó OK: artefacto `cache-x86_64` (31 MB,
+perfil `x86hd1...-user-environment`) descargado en `build/system-cache/`
+(ignorado por git). Con él se validó `activate --principal` en `recipe-test`
+(ver `PROGRESS.md`, sesión M8e).
 
 ### Riesgos de M8
 

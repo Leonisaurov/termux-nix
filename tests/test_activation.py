@@ -133,6 +133,45 @@ class ActivationTests(ActivationBase):
         self.run_engine(rollback=True)
         self.assertFalse((self.prefix / "deep").exists())
 
+    def test_engine_survives_replacing_its_own_tools(self):
+        # En Termux el prefijo es el único que trae las herramientas: si la
+        # generación las sustituye mientras se activa, el motor debe usar
+        # copias privadas y no las del prefijo que está mutando.
+        import shutil
+        tools = ["bash", "ln", "rm", "mv", "cp", "mkdir", "rmdir", "readlink",
+                 "dirname", "basename", "sort", "cut", "comm", "sed", "find",
+                 "cat", "sha256sum", "diff", "tar", "gzip"]
+        for tool in tools:
+            src = shutil.which(tool)
+            if src:
+                (self.prefix / "bin" / tool).symlink_to(src)
+        gen = self.generation(
+            "abc-tools", {f"bin/{tool}": f"nix-{tool}" for tool in tools})
+        env = {**self.env, "PATH": f"{self.prefix}/bin"}
+        result = subprocess.run(
+            ["bash", str(ENGINE), "--prefix", str(self.prefix),
+             "--journal", str(self.journal), "--generation", str(gen),
+             "--on-collision", "replace"],
+            env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("activación registrada", result.stderr)
+        for tool in tools:
+            self.assertTrue((self.prefix / "bin" / tool).is_symlink())
+
+    def test_protected_path_is_never_replaced(self):
+        shim = self.prefix / "bin/pkg"
+        shim.write_text("SHIM")
+        gen = self.generation("abc-pkg", {"bin/pkg": "nix-pkg",
+                                          "bin/tool": "t"})
+        result = subprocess.run(
+            ["bash", str(ENGINE), "--prefix", str(self.prefix),
+             "--journal", str(self.journal), "--generation", str(gen),
+             "--on-collision", "replace", "--protect", str(shim)],
+            env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(shim.read_text(), "SHIM")
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+
     def test_generation_outside_store_is_rejected(self):
         outside = self.base / "outside"
         outside.mkdir()

@@ -802,3 +802,44 @@ Validación: `python3 -m unittest discover -s tests` → 71 tests OK;
 `shellcheck` OK; en `recipe-test`: dry-run imprime el plan sin log ni journal,
 preinst con shebang `env` y modo 644 se ejecuta, postinst que falla conserva
 `act2.tsv.failed`.
+
+## Sesión M8e: modo principal de principio a fin en Termux Runtime
+
+Objetivo: sustituir `usr/` con el cierre de sistema de CI y poder revertirlo.
+
+### Fallos encontrados y causa raíz
+
+1. **El motor se quedaba sin sus propias herramientas.** Al activar el cierre
+   completo, `bin/ln` (y luego `rm`, `readlink`, `mv`) se reemplazaban a sí
+   mismos: el siguiente proceso no arrancaba. Arreglo: `setup_tools` copia las
+   herramientas del motor a `$JOURNAL.tools` antes de mutar nada y las pone
+   primero en `PATH`; `LD_LIBRARY_PATH=$PREFIX/lib` porque los binarios de
+   Termux usan `RUNPATH=$ORIGIN/../lib`.
+2. **Ventana no atómica al reemplazar.** `backup_target` movía el original y
+   el proceso siguiente (`ln`) ya no podía arrancar sin la lib. Arreglo:
+   `backup_copy` (copia) + `ln -sfn` / `mv -fT`: el original nunca desaparece
+   antes de que exista el reemplazo. Los backups ahora se restauran con
+   `mv -fT` y, si el reemplazo murió a medias, el rollback devuelve el backup.
+3. **`bin/pkg` (shim de termux-nix) era sustituido** por el `pkg` de
+   termux-tools del cierre. Arreglo: `--protect` en el motor; `termux-nix`
+   protege `$PKG_TARGET` en toda activación.
+4. **El failsafe no incluía `bin/env`** (el runtime lo necesita para arrancar
+   comandos) ni un kit de recuperación. Ahora guarda `env, ls, cat, cp, mv,
+   rm, readlink, mkdir, sha256sum, tar` además de los binarios de APT, con
+   checksum y manifiesto (hash o destino de enlace) para avisar si quedó
+   obsoleto.
+
+### Validación en recipe-test (nivel 2)
+
+Con el cierre de sistema de CI (`profile=system`, 19 seeds) importado y el
+perfil por defecto apuntando a `x86hd1...-user-environment`:
+
+- `termux-nix activate --principal` → `rc=0`; `env`, `sh`, `bash`, `ls`,
+  `grep`, `sed`, `tar`, `find` funcionan desde el cierre de Nix.
+- `rescue` tras borrar `bin/env` → `rc=0`, `env` restaurado.
+- `termux-nix deactivate` → `rc=0`, `dpkg -l` 153 `ii`, `bin/sh -> dash`.
+
+### Estado
+
+Modo principal validado en Termux Runtime. Pendiente: Droidloom (nivel 3),
+prueba de `pkg install` con el shim protegido y cierre de APT completo.

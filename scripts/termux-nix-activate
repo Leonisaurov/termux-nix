@@ -48,6 +48,8 @@ COLLISIONS=0
 IN_PROGRESS=0
 IN_PROGRESS_FILE=''
 WRITE_JOURNAL=''
+TOOL_DIR=''
+PROTECTED=()
 
 die() { printf 'termux-nix-activate: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
@@ -59,6 +61,7 @@ while [ $# -gt 0 ]; do
         --generation) GENERATION=${2-}; shift 2 ;;
         --upgrade-from) UPGRADE_FROM=${2-}; shift 2 ;;
         --journal) JOURNAL=${2-}; shift 2 ;;
+        --protect) PROTECTED+=("${2-}"); shift 2 ;;
         --on-collision) ON_COLLISION=${2-}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --revert) REVERT=1; shift ;;
@@ -86,6 +89,38 @@ record() { # kind path source sha256 backup
     printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "${RECORD_TO:-$WRITE_JOURNAL}"
 }
 
+setup_tools() {
+    # El motor sustituye en el prefijo las mismas herramientas que usa
+    # (ln, rm, mv, readlink...): si ejecutara las del prefijo se quedaría sin
+    # ellas a mitad. Se copian a un directorio privado antes de tocar nada y
+    # ese directorio va primero en PATH. Las copias dependen de las libs del
+    # prefijo, que durante la activación pasan de APT a Nix pero nunca
+    # desaparecen (misma ABI bionic).
+    local t src
+    TOOL_DIR=${JOURNAL%.tsv}.tools
+    rm -rf "$TOOL_DIR" 2>/dev/null || true
+    mkdir -p "$TOOL_DIR"
+    for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
+             find cat comm sha256sum rmdir diff tar gzip; do
+        src=$(command -v "$t" 2>/dev/null) || continue
+        cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
+    done
+    PATH=$TOOL_DIR:$PATH
+    # Los binarios de Termux se enlazan con RUNPATH=$ORIGIN/../lib; al copiarlos
+    # fuera de $PREFIX/bin esa ruta ya no resuelve. $PREFIX/lib siempre existe
+    # (APT o Nix, misma ABI) durante toda la activación.
+    LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    export PATH LD_LIBRARY_PATH
+}
+
+is_protected() { # path: nunca se toca (p.ej. el shim bin/pkg de termux-nix)
+    local p
+    for p in "${PROTECTED[@]}"; do
+        [ "$p" = "$1" ] && return 0
+    done
+    return 1
+}
+
 ensure_dir() { # crea los directorios que falten y los registra
     local dir=$1
     local -a missing=()
@@ -106,6 +141,21 @@ backup_target() { # mueve el objetivo a BACKUP_DIR y devuelve la ruta del backup
     if [ "$DRY_RUN" -eq 0 ]; then
         mkdir -p "$(dirname "$dest")"
         mv "$src" "$dest"
+    fi
+    printf '%s\n' "$dest"
+}
+
+backup_copy() { # copia el objetivo a BACKUP_DIR y devuelve la ruta del backup
+    # A diferencia de backup_target, el original sigue en su sitio hasta que
+    # el reemplazo es atómico: mover una lib antes de crear su enlace deja sin
+    # arrancar al siguiente proceso (ln, mv...).
+    local src=$1 rel dest
+    rel=${src#"$PREFIX"/}
+    dest=$BACKUP_DIR/$rel
+    if [ "$DRY_RUN" -eq 0 ]; then
+        mkdir -p "$(dirname "$dest")"
+        rm -rf "$dest"
+        cp -a "$src" "$dest"
     fi
     printf '%s\n' "$dest"
 }
@@ -223,12 +273,16 @@ run_maint() { # pkgdir script phase required
     read -r -a words <<< "$shebang"
     interp=${words[0]:-}
     # "#!/usr/bin/env bash" no se puede ejecutar como `env script` si el
-    # script no tiene +x: se toma el intérprete real y se lanza direktamente.
+    # script no tiene +x: se resuelve el intérprete real por PATH.
     if [ "${interp##*/}" = env ]; then
-        interp=${words[1]:-/bin/sh}
+        interp=${words[1]:-sh}
     fi
-    [ -n "$interp" ] || interp=/bin/sh
-    [ -x "$interp" ] || interp=/bin/sh
+    [ -n "$interp" ] || interp="sh"
+    case "$interp" in
+        */*) ;;
+        *) interp=$(command -v "$interp" 2>/dev/null || printf '%s\n' "$interp") ;;
+    esac
+    [ -x "$interp" ] || interp=$(command -v sh 2>/dev/null || printf '/bin/sh\n')
     # PATH del paquete que aporta el script, no de la generación agregada:
     # en rollback no hay generación y en un delta los paquetes son de A o B.
     if ! env PREFIX="$PREFIX" DPKG_ROOT='' \
@@ -253,6 +307,11 @@ run_maint_all() { # package-list-file script phase required
 
 link_file() { # source rel: enlaza un archivo de la generación al prefijo
     local source=$1 rel=$2 target=$PREFIX/$2 backup
+    if is_protected "$target"; then
+        record collision "$target" "$source" - -
+        COLLISIONS=$((COLLISIONS + 1))
+        return 0
+    fi
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
         return 0
     fi
@@ -267,12 +326,23 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
                 die "colisión en $target (usa --on-collision keep|replace)"
                 ;;
             replace)
-                if [ -d "$target" ] && [ ! -L "$target" ]; then
-                    die "no se reemplaza el directorio $target"
-                fi
-                backup=$(backup_target "$target")
-                [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+                # Un directorio de APT (p.ej. etc/profile.d) que la
+                # generación expone como archivo/enlace: se respalda entero y
+                # se sustituye; el rollback lo devuelve.
+                backup=$(backup_copy "$target")
+                # Se registra antes de mutar: si el reemplazo muere a medias,
+                # el rollback sabe que hay un backup que devolver.
                 record replaced "$target" "$source" - "$backup"
+                if [ "$DRY_RUN" -eq 0 ]; then
+                    if [ -d "$target" ] && [ ! -L "$target" ]; then
+                        rm -rf "$target"
+                        ln -s "$source" "$target"
+                    else
+                        # Atómico dentro de `ln`: nunca desaparece el original
+                        # antes de que exista el reemplazo.
+                        ln -sfn "$source" "$target"
+                    fi
+                fi
                 return 0
                 ;;
         esac
@@ -390,8 +460,9 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     run_maint_all "$ctx.postinst" preinst upgrade 1
     if [ "$DRY_RUN" -eq 0 ]; then
         IN_PROGRESS=1
-        IN_PROGRESS_FILE=$delta
     fi
+    # También en dry-run: el trap borra el delta temporal si algo falla.
+    IN_PROGRESS_FILE=$delta
 
     # 1. Deshacer lo que A puso y B ya no trae.
     if [ ${#a_state[@]} -gt 0 ]; then
@@ -400,14 +471,15 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             [ -z "${b_files[$rel]+x}" ] || continue
             target=$PREFIX/$rel
             [ "${a_state[$rel]}" = link ] || continue
+            if is_protected "$target"; then
+                note "protegido, no se retira: $target"
+                continue
+            fi
             old=${a_source[$rel]}
             backup=${a_backup[$rel]:-}
             if [ -n "$backup" ] && [ -e "$backup" ]; then
                 sha=$(sha256_of "$backup")
-                if [ "$DRY_RUN" -eq 0 ]; then
-                    rm -f "$target"
-                    mv "$backup" "$target"
-                fi
+                [ "$DRY_RUN" -eq 1 ] || mv -fT "$backup" "$target"
                 record restore "$target" "$old" "$sha" "$backup"
             elif [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
                 [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
@@ -430,11 +502,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         if [ "${a_state[$rel]:-}" = link ]; then
             old=${a_source[$rel]}
             [ "$(readlink "$target" 2>/dev/null)" = "$source" ] && continue
+            if is_protected "$target"; then
+                continue
+            fi
             if [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
-                if [ "$DRY_RUN" -eq 0 ]; then
-                    rm -f "$target"
-                    ln -s "$source" "$target"
-                fi
+                [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
                 record relink "$target" "$source" - "$old"
             else
                 note "se conserva (cambió): $target"
@@ -487,8 +559,7 @@ rollback_file() { # file
                 ;;
             relink)
                 if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ]; then
-                    rm -f "$path"
-                    ln -s "$backup" "$path"
+                    ln -sfn "$backup" "$path"
                 else
                     note "se conserva (cambió): $path"
                 fi
@@ -499,8 +570,8 @@ rollback_file() { # file
                 if [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ] \
                         && [ -n "$backup" ]; then
                     mkdir -p "$(dirname "$backup")"
-                    mv "$path" "$backup"
-                    ln -s "$source" "$path"
+                    cp -a "$path" "$backup"
+                    ln -sfn "$source" "$path"
                 else
                     note "se conserva (cambió): $path"
                 fi
@@ -523,8 +594,17 @@ rollback_file() { # file
             replaced)
                 if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ] \
                         && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
-                    rm -f "$path"
-                    mv "$backup" "$path"
+                    if [ -d "$backup" ] && [ ! -L "$backup" ]; then
+                        # mv -T no pone un directorio sobre un symlink; rm -rf
+                        # del symlink no toca el directorio al que apunta.
+                        rm -rf "$path"
+                    fi
+                    mv -fT "$backup" "$path"
+                elif [ ! -e "$path" ] && [ ! -L "$path" ] \
+                        && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
+                    # El reemplazo murió antes de crear el enlace: se devuelve
+                    # el backup igualmente.
+                    mv -fT "$backup" "$path"
                 else
                     note "se conserva (cambió): $path"
                 fi
@@ -556,8 +636,13 @@ rollback() {
 
 abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
     local rc=$?
-    if [ "$DRY_RUN" -eq 1 ] && [ "$WRITE_JOURNAL" != "$JOURNAL" ]; then
-        rm -f "$WRITE_JOURNAL"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        # El plan de dry-run no debe sobrevivir (ni confundirse con la capa A
+        # de un delta); el delta temporal tampoco.
+        [ "$WRITE_JOURNAL" = "$JOURNAL" ] || rm -f "$WRITE_JOURNAL"
+        if [ -n "$IN_PROGRESS_FILE" ]; then
+            rm -f "$IN_PROGRESS_FILE" "$IN_PROGRESS_FILE".packages*
+        fi
     fi
     if [ "$IN_PROGRESS" -eq 1 ]; then
         trap - EXIT
@@ -565,17 +650,23 @@ abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
         note "la activación falló; se revierte lo aplicado"
         # Se conserva el journal del intento: los efectos de los scripts de
         # mantenimiento no están contenidos y el rollback no los puede deshacer.
-        cp -p "$IN_PROGRESS_FILE" "$IN_PROGRESS_FILE.failed" 2>/dev/null || true
+        if cp -p "$IN_PROGRESS_FILE" "$IN_PROGRESS_FILE.failed" 2>/dev/null; then
+            note "journal del intento conservado en $IN_PROGRESS_FILE.failed"
+        fi
         if ! rollback_file "$IN_PROGRESS_FILE"; then
             note "el rollback automático falló; revisa $IN_PROGRESS_FILE"
         fi
-        note "journal del intento conservado en $IN_PROGRESS_FILE.failed;"
         note "revisa el prefijo por si quedaron efectos de los scripts"
+    fi
+    if [ -n "$TOOL_DIR" ] && [ -d "$TOOL_DIR" ]; then
+        "$TOOL_DIR/rm" -rf "$TOOL_DIR" 2>/dev/null || true
     fi
     exit "$rc"
 }
 
 trap abort_activation EXIT
+
+setup_tools
 
 if [ "$ROLLBACK" -eq 1 ]; then
     rollback
