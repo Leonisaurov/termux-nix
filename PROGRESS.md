@@ -180,7 +180,15 @@ termux-packages. Iteraciones reales:
 3. `gc/gc_cpp.h` no encontrado: `-i` reinstalaba el libgc oficial sobre el
    nuestro. Se cambió a `-I` (extrae dependencias sin borrar archivos
    existentes del prefijo).
-4. Aún pendiente: resultado del run con `-I`.
+4. `-I` mantuvo los headers de libgc; el build de Nix completó en ambos arch.
+5. La validación ELF falló por un bug del propio validador (la línea del
+   intérprete no está adyacente a `INTERP`); corregido.
+6. El `.deb` no tenía RUNPATH: Meson vacía `LDFLAGS` del toolchain. Se añadió
+   `-Wl,...,-rpath,$TERMUX_PREFIX/lib` a los link args.
+7. El `.deb` seguía sin RUNPATH por la caché de Actions: `restore-keys`
+   restauraba `.termux-build` de una revisión anterior y se reutilizaban
+   binarios viejos. Se eliminó `restore-keys`.
+8. Falta confirmar el run final (fd144fe) al escribir esto.
 
 El lint de GitHub Actions pasa desde el primer fix.
 

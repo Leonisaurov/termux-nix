@@ -5,15 +5,17 @@
 #   - sin dependencias glibc
 #   - sin RPATH/RUNPATH hacia el host o /nix/store ajeno
 #
-# Uso: scripts/validate-deb.sh --arch aarch64|x86_64 path/to/pkg.deb
+# Uso: scripts/validate-deb.sh [--require-rpath] --arch aarch64|x86_64 pkg.deb
 set -euo pipefail
 
 ARCH=""
 DEB=""
+REQUIRE_RPATH=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --arch) ARCH="$2"; shift 2 ;;
         --arch=*) ARCH="${1#--arch=}"; shift ;;
+        --require-rpath) REQUIRE_RPATH=1; shift ;;
         -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
         *) DEB="$1"; shift ;;
     esac
@@ -67,6 +69,10 @@ while IFS= read -r -d '' f; do
     fi
     if grep -qE 'Shared library: \[(libc\.so\.6|ld-linux|libpthread\.so\.0|libdl\.so\.2)\]' <<<"$dyn"; then
         echo "ERROR dependencia glibc: $f"; grep -E 'NEEDED' <<<"$dyn" | head; FAIL=1
+    fi
+    if [ "$REQUIRE_RPATH" = 1 ] && [ -x "$f" ] && ! grep -q 'SONAME' <<<"$dyn" \
+        && ! grep -qE '(RPATH|RUNPATH)' <<<"$dyn"; then
+        echo "ERROR ejecutable sin RPATH/RUNPATH: $f"; FAIL=1
     fi
     if grep -qE '(RPATH|RUNPATH)' <<<"$dyn"; then
         while IFS= read -r entry; do
