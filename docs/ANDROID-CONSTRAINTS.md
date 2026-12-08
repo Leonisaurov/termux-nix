@@ -87,6 +87,26 @@ Hechos sobre Android real que condicionan el port, con fuente. Se marcan como
   en dispositivo. `MaxNameLen=211` de Nix está calculado para `/nix/store`
   (255 total), no para nuestro store.
 
+## Mediciones en Droidloom (2026-12-08, Android API 37, x86_64)
+
+Sonda propia `dev/android-probe` (APK targetSdk 28, app uid 10118,
+`SELinux Disabled` en este emulador; el kernel es el del host 7.3.6):
+
+| Comprobación | Resultado | Lectura |
+| --- | --- | --- |
+| `unshare(CLONE_NEWUSER\|CLONE_NEWNS)` | **OK** | la política seccomp de app de Android 37 no lo bloquea |
+| `unshare(CLONE_NEWUSER)` + uid/gid map + `unshare(CLONE_NEWNS)` | **OK** | el sandbox de Nix podría funcionar si el kernel lo permite |
+| exec de binario copiado a `files/` | **OK** | targetSdk 28 (como Termux) evita W^X |
+| `link()` en `files/` | **OK** | pero SELinux está Disabled: **no** contradice la restricción de hardlinks en un dispositivo real con SELinux enforcing |
+| `/proc/self/attr/current` | vacío | SELinux deshabilitado en el emulador |
+| `PATH_MAX` | 4096 | |
+| `getFilesDir()` | `/data/user/0/com.termux.nixprobe/files` | el path canónico de app es `/data/user/0/...`; `/data/data` es el alias montado |
+
+Conclusión: el emulador desbloquea la duda de seccomp (unshare permitido) y de
+W^X con targetSdk 28, pero **no** modela SELinux enforcing ni el kernel de un
+teléfono. `sandbox` sigue siendo detección en runtime; en dispositivo con
+SELinux enforcing los hardlinks se asumen denegados (corrección del usuario).
+
 ## Lo que sigue pendiente de dispositivo
 
 - Permisos reales del uid de app sobre `$PREFIX/nix`.

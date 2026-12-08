@@ -30,3 +30,8 @@
   como modo experimental (no default) o si se descarta.
 - Evidencia: `RESEARCH.md` §5/§8; `docs/PATCHES.md` 0003;
   `docs/ANDROID-CONSTRAINTS.md`.
+- Medición 2026-12-08 en Droidloom (SELinux Disabled, kernel del host): una
+  app targetSdk 28 puede `unshare(CLONE_NEWUSER|CLONE_NEWNS)`, mapear uid/gid y
+  crear el mount namespace. Es decir, la política seccomp de Android no lo
+  bloquea por sí sola; la disponibilidad final depende del kernel/sysctl de
+  cada teléfono. Refuerza la decisión de sondear en runtime y ofrecer opción.

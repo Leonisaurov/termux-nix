@@ -1,1 +1,4 @@
 build/
+# generados por apkc / compilación NDK
+src/com/termux/nixprobe/R.java
+lib/*/libprobe_exec.so
