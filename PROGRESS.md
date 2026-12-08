@@ -704,3 +704,33 @@ remove→install→remove→install pasa.
 - La activación no es atómica por rename: journal + rollback, con ventana
   entre las operaciones.
 - Sin `postinst/prerm` todavía (B5) y sin activación del prefijo completo.
+
+### Tramo B5: scripts de mantenimiento por paquete
+
+- El motor ejecuta `nix-support/control/{preinst,postinst,prerm,postrm}` del
+  store path del paquete que aporta cada archivo, no del perfil agregado
+  (donde los control de todos los paquetes colisionan). Solo se ejecutan los
+  paquetes cuyos targets cambian:
+  - activación: `preinst` → archivos → `postinst`;
+  - rollback: `prerm` → revertir → `postrm`;
+  - delta: `prerm(A)` → `preinst(B)` → diff → `postinst(B)` → `postrm(A)`.
+- Entorno de los scripts: `PREFIX`, `DPKG_ROOT`, `DPKG_MAINTSCRIPT_PACKAGE`,
+  `PATH` con la generación y `$1` = `install`/`configure`/`upgrade`/`remove`.
+- `package_dir_of` normaliza el store con `readlink -f`: en Termux Runtime
+  `/data/data/com.termux/files/usr` se canonicaliza a `/data/com.termux/...`
+  y el paquete no se detectaba (corregido).
+- Un `postinst` que falla aborta la activación y el auto-rollback deja el
+  prefijo sin restos; en `pkg`, el perfil se revierte con `--rollback`.
+
+Validación con generación sintética (bash real, `PREFIX` real):
+
+- `recipe-test`: `postinst configure` y `prerm remove` en el log; postinst
+  que falla → `restos en prefix2: 0`, journal borrado.
+- Droidloom: `=== M8M end fails=0 ===`.
+
+### Validación final del tramo en Droidloom (M8T)
+
+Termux en el display principal con `input text` + `keyevent` (el display
+virtual no recibe input en esta sesión):
+`switch --to nix`, remove/install/hello ×2, `deactivate`:
+`=== M8T device end fails=0 ===`, `APT intacto`, store 95M.

@@ -103,7 +103,7 @@ modifican store paths.
 | Upgrade Nix→Nix por delta de generaciones | OK en bash (journal consolidado) |
 | Auto-rollback de una activación fallida | OK en bash (trap `EXIT`) |
 | Transacción `pkg install/remove` + activación | OK; revierte el perfil si falla |
-| Scripts `postinst/prerm` en la transacción | diseño |
+| Scripts `postinst/prerm` en la transacción | primer tramo OK (por paquete, sin shims) |
 | Shims declarativos | diseño |
 | Backend proot de contención | diseño, pendiente autorización |
 | Activación atómica de generación | diseño (hoy journal + rollback) |

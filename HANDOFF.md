@@ -123,13 +123,13 @@ Hecho y validado (nivel 2 `recipe-test` y nivel 3 Droidloom, `fails=0`):
 
 Criterio de aceptación restante:
 
-1. Scripts `postinst/prerm` y alternativas (B5).
+1. Scripts `postinst/prerm`: primer tramo OK (por paquete, con orden dpkg y
+   rollback); faltan shims declarativos y contención de escrituras.
 2. Activación del prefijo completo en modo principal (reemplazo de `usr/`).
 
 ### Siguiente paso
 
-Soportar `postinst/prerm` de la generación en la transacción y después el
-bootstrap principal en failsafe que reemplace `usr/` conservando `$HOME` y
+Bootstrap principal en failsafe que reemplace `usr/` conservando `$HOME` y
 `$PREFIX/nix`.
 
 ### Riesgos de M8

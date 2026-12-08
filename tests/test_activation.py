@@ -278,5 +278,108 @@ class DeltaTests(ActivationBase):
         self.assertTrue((self.prefix / "bin/old").is_symlink())
 
 
+class MaintenanceTests(ActivationBase):
+    """Scripts preinst/postinst/prerm/postrm por paquete."""
+
+    def package(self, name, files, scripts=()):
+        pkg = self.store / name
+        for rel, content in files.items():
+            path = pkg / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        control = pkg / "nix-support" / "control"
+        control.mkdir(parents=True, exist_ok=True)
+        for script, body in scripts.items():
+            (control / script).write_text(body)
+        return pkg
+
+    def generation_of(self, name, packages):
+        gen = self.store / name
+        for pkg in packages:
+            for path in pkg.rglob("*"):
+                if not path.is_file() or "nix-support" in path.parts:
+                    continue
+                target = gen / path.relative_to(pkg)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(path)
+        return gen
+
+    def script(self, kind, name, log):
+        return (f'#!/bin/sh\necho "{kind} {name} $1" >> {log}\n')
+
+    def test_postinst_and_prerm_run_in_order(self):
+        log = self.base / "maint.log"
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "postinst": self.script("postinst", "pkg1", log),
+            "prerm": self.script("prerm", "pkg1", log),
+        })
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.run_engine(rollback=True)
+        self.assertEqual(log.read_text().splitlines(),
+                         ["postinst pkg1 configure", "prerm pkg1 remove"])
+
+    def test_failing_postinst_aborts_activation(self):
+        pkg = self.package("pkg1", {"bin/tool": "x"},
+                           {"postinst": "#!/bin/sh\nexit 7\n"})
+        gen = self.generation_of("gen-a", [pkg])
+        result = self.run_engine(gen, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("falló postinst", result.stderr)
+        self.assertFalse((self.prefix / "bin/tool").exists())
+        self.assertFalse(self.journal.exists())
+
+    def test_delta_runs_scripts_only_for_changed_packages(self):
+        log = self.base / "maint.log"
+        p1 = self.package("p1", {"bin/one": "1"}, {
+            "postinst": self.script("postinst", "p1", log)})
+        p2 = self.package("p2", {"bin/two": "2a"}, {
+            "postinst": self.script("postinst", "p2", log),
+            "prerm": self.script("prerm", "p2", log)})
+        p3 = self.package("p3", {"bin/three": "3"}, {
+            "prerm": self.script("prerm", "p3", log),
+            "postrm": self.script("postrm", "p3", log)})
+        a = self.generation_of("gen-a", [p1, p2, p3])
+        p2b = self.package("p2b", {"bin/two": "2b"}, {
+            "postinst": self.script("postinst", "p2b", log),
+            "prerm": self.script("prerm", "p2b", log)})
+        b = self.generation_of("gen-b", [p1, p2b])
+        self.run_engine(a)
+        log.write_text("")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual(log.read_text().splitlines(), [
+            "prerm p2 upgrade",
+            "prerm p3 upgrade",
+            "postinst p2b configure",
+            "postrm p3 remove",
+        ])
+
+
+    def test_symlinked_prefix_resolves_store(self):
+        real = self.base / "real"
+        link = self.base / "link"
+        real.mkdir()
+        link.symlink_to(real)
+        store = link / "nix" / "store"
+        store.mkdir(parents=True)
+        pkg = store / "pkg1"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        control = pkg / "nix-support" / "control"
+        control.mkdir(parents=True)
+        log = self.base / "maint.log"
+        (control / "postinst").write_text(self.script("postinst", "pkg1", log))
+        gen = store / "gen-a"
+        (gen / "bin").mkdir(parents=True)
+        (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        env = {**self.env, "PREFIX": str(link)}
+        result = subprocess.run(
+            ["bash", str(ENGINE), "--prefix", str(link),
+             "--journal", str(self.journal), "--generation", str(gen)],
+            env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("postinst pkg1 configure", log.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

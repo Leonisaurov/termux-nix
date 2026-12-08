@@ -152,6 +152,73 @@ handle_conffile() { # source target rel
     fi
 }
 
+store_dir() { printf '%s\n' "${STORE:-$PREFIX/nix/store}"; }
+
+package_dir_of() { # real-path fallback-dir: store path del paquete que lo aporta
+    local real=$1 fallback=$2 store cstore rest
+    store=$(store_dir)
+    # El prefijo puede ser un symlink (p.ej. /data/data -> /data en el
+    # runtime de laboratorio): compara también la forma canónica del store
+    # y devuelve siempre la ruta lógica.
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+    case "$real" in
+        "$store"/*/*) rest=${real#"$store"/} ;;
+        "$cstore"/*/*) rest=${real#"$cstore"/} ;;
+        *) printf '%s\n' "$fallback"; return 0 ;;
+    esac
+    printf '%s\n' "$store/${rest%%/*}"
+}
+
+generation_targets() { # dir: "paquete<TAB>target real" único por archivo
+    local dir=$1 source rel real
+    while IFS= read -r -d '' source; do
+        rel=${source#"$dir"/}
+        case "$rel" in nix-support/*) continue ;; esac
+        real=$(readlink -f "$source" 2>/dev/null) || continue
+        printf '%s\t%s\n' "$(package_dir_of "$real" "$dir")" "$real"
+    done < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
+}
+
+journal_targets() { # file: "paquete<TAB>target real" de los enlaces del journal
+    local file=$1 kind path source sha backup real
+    while IFS=$TAB read -r kind path source sha backup; do
+        case "$kind" in
+            symlink|relink|replaced|conffile-new) ;;
+            *) continue ;;
+        esac
+        real=$(readlink -f "$source" 2>/dev/null) || continue
+        printf '%s\t%s\n' "$(package_dir_of "$real" "$PREFIX")" "$real"
+    done < "$file"
+}
+
+run_maint() { # pkgdir script phase required
+    local pkgdir=$1 script=$2 phase=$3 required=${4:-0} f interp
+    f=$pkgdir/nix-support/control/$script
+    [ -f "$f" ] || return 0
+    note "mantenimiento: $script de $(basename "$pkgdir") ($phase)"
+    interp=$(sed -n '1s/^#!//p' "$f")
+    interp=${interp%% *}
+    [ -n "$interp" ] || interp=/bin/sh
+    if ! env PREFIX="$PREFIX" DPKG_ROOT='' \
+            DPKG_MAINTSCRIPT_PACKAGE="$(basename "$pkgdir")" \
+            PATH="$GENERATION/bin:$PREFIX/bin:/system/bin" \
+            "$interp" "$f" "$phase"; then
+        if [ "$required" -eq 1 ]; then
+            die "falló $script de $(basename "$pkgdir") ($phase)"
+        fi
+        note "aviso: $script de $(basename "$pkgdir") falló; se continúa"
+    fi
+}
+
+run_maint_all() { # package-list-file script phase required
+    local list=$1 script=$2 phase=$3 required=$4 pkg
+    [ -f "$list" ] || return 0
+    while IFS= read -r pkg; do
+        [ -n "$pkg" ] || continue
+        run_maint "$pkg" "$script" "$phase" "$required"
+    done < "$list"
+}
+
 link_file() { # source rel: enlaza un archivo de la generación al prefijo
     local source=$1 rel=$2 target=$PREFIX/$2 backup
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
@@ -185,7 +252,7 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
 }
 
 activate() {
-    local source rel
+    local source rel ctx
     local -a files=()
     local store=${STORE:-$PREFIX/nix/store}
     [ -d "$GENERATION" ] || die "no existe la generación: $GENERATION"
@@ -213,6 +280,9 @@ activate() {
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$JOURNAL"
     IN_PROGRESS=1
     IN_PROGRESS_FILE=$JOURNAL
+    ctx=$JOURNAL.packages.$$
+    generation_targets "$GENERATION" | cut -f1 | sort -u > "$ctx.new"
+    run_maint_all "$ctx.new" preinst install 1
 
     mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
     for source in "${files[@]}"; do
@@ -225,6 +295,8 @@ activate() {
         link_file "$source" "$rel"
     done
 
+    run_maint_all "$ctx.new" postinst configure 1
+    rm -f "$ctx.new"
     IN_PROGRESS=0
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -233,7 +305,7 @@ activate() {
 }
 
 apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal A
-    local source rel target backup old sha
+    local source rel target backup old sha ctx
     local -a files=() keys=()
     local -A a_state=() a_source=() a_backup=() b_files=()
     local kind path
@@ -273,6 +345,13 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$delta"
     RECORD_TO=$delta
     BACKUP_DIR=${JOURNAL%.tsv}.delta-$$.backup
+    ctx=$delta.packages
+    generation_targets "$UPGRADE_FROM" | sort -u > "$ctx.old"
+    generation_targets "$GENERATION" | sort -u > "$ctx.new"
+    comm -23 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.prerm"
+    comm -13 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.postinst"
+    run_maint_all "$ctx.prerm" prerm upgrade 0
+    run_maint_all "$ctx.postinst" preinst upgrade 1
     IN_PROGRESS=1
     IN_PROGRESS_FILE=$delta
 
@@ -332,6 +411,9 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     BACKUP_DIR=$saved_backup
     [ "$DRY_RUN" -eq 1 ] || cat "$delta" >> "$JOURNAL"
     rm -f "$delta"
+    run_maint_all "$ctx.postinst" postinst configure 0
+    run_maint_all "$ctx.prerm" postrm remove 0
+    rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
@@ -410,7 +492,12 @@ rollback_file() { # file
 }
 
 rollback() {
+    local ctx=$JOURNAL.packages.$$
+    journal_targets "$JOURNAL" | cut -f1 | sort -u > "$ctx.prerm"
+    run_maint_all "$ctx.prerm" prerm remove 0
     rollback_file "$JOURNAL"
+    run_maint_all "$ctx.prerm" postrm remove 0
+    rm -f "$ctx.prerm"
     note "activación revertida"
 }
 
