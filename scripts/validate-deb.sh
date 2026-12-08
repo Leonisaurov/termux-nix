@@ -49,6 +49,15 @@ while IFS= read -r -d '' f; do
     if [ -x "$f" ] && ! grep -q 'SONAME' <<<"$dyn" && [ -z "$interp" ]; then
         echo "ERROR sin PT_INTERP Android: $f"; FAIL=1
     fi
+    # Android 15+ / Google Play: binarios de 64 bits alineados a 16 KiB.
+    if grep -q 'ELF64' <<<"$hdr"; then
+        while IFS= read -r align; do
+            [ -n "$align" ] || continue
+            if [ $((align)) -lt 16384 ]; then
+                echo "ERROR alineación LOAD < 16 KiB ($align): $f"; FAIL=1
+            fi
+        done < <(readelf -lW "$f" | awk '/^  LOAD/{print $NF}' | sort -u)
+    fi
     if grep -qE 'Shared library: \[(libc\.so\.6|ld-linux|libpthread\.so\.0|libdl\.so\.2)\]' <<<"$dyn"; then
         echo "ERROR dependencia glibc: $f"; grep -E 'NEEDED' <<<"$dyn" | head; FAIL=1
     fi

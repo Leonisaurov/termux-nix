@@ -69,6 +69,27 @@ Hechos sobre Android real que condicionan el port, con fuente. Se marcan como
 - El espacio disponible lo limita la partición de datos del usuario, no un
   sandbox.
 
+## Páginas de 16 KiB (Android 15+)
+
+- Android 15 admite dispositivos con páginas de 16 KiB; Google Play exige que
+  las apps nativas de 64 bits estén alineadas a 16 KiB. Termux ha reconstruido
+  sus paquetes para ello (termux-packages#21688 cerrado).
+  Fuente: termux/termux-packages#21688, termux/termux-app#4185.
+- Medido: `libblake3` y `libgc` construidos con el toolchain de termux-packages
+  tienen `LOAD ... Align 0x4000` (16 KiB). `scripts/validate-deb.sh` ahora
+  falla si un ELF64 tiene algún LOAD con alineación menor.
+- Consecuencia: cualquier artefacto nuestro debe salir del toolchain de
+  termux-packages, no de un clang suelto con alineación por defecto de 4 KiB.
+
+## Límites de procesos en Android 12+
+
+- Android 12 introduce `PhantomProcessKiller` y un máximo global de ~32
+  procesos hijos "fantasma" para apps en segundo plano; los procesos que
+  consumen CPU pueden matarse. Fuente: docs de restricciones de Android 12.
+- Consecuencia: los builds de Nix deben correr con Termux en primer plano y
+  con paralelismo moderado (`-j`), no como servicio en background. Es una
+  limitación de la plataforma, no del port.
+
 ## Longitud de paths y shebang
 
 - `PATH_MAX` en `/data` medido en Droidloom: 4096.
