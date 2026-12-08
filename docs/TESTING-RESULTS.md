@@ -33,6 +33,7 @@ Nix compilado en el propio entorno (clang 21.1.8, libc++ Bionic), store
 | `TMPDIR=$PREFIX/tmp` | PASS | build correcto |
 | Perfil por defecto `$HOME/.nix-profile` | PASS | `nix profile add <store path>` y ejecución de `~/.nix-profile/bin/hello` |
 | `nix-env` legacy (perfil aparte) | PASS | instalación y consulta; el perfil nuevo de `nix profile` es incompatible con `nix-env`, como en upstream |
+| `nix repl` (readline) | PASS | evalúa `1+1` → 2 |
 
 ### Suite funcional de Nix (`meson test --suite main`)
 

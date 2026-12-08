@@ -7,7 +7,7 @@ TERMUX_PKG_VERSION=2.36.0
 TERMUX_PKG_SRCURL=https://github.com/NixOS/nix/archive/refs/tags/${TERMUX_PKG_VERSION}.tar.gz
 TERMUX_PKG_SHA256=9e1efb11f65046ea2b02d2a57c07369e354ac619938d638051fff083fcdc5be3
 TERMUX_PKG_AUTO_UPDATE=true
-TERMUX_PKG_DEPENDS="bash, boost, brotli, libarchive, libblake3, libc++, libcurl, libgc, libgit2, libsodium, libsqlite, lowdown, lsof, nlohmann-json, openssl, readline, toml11, zstd"
+TERMUX_PKG_DEPENDS="bash, boost, brotli, libandroid-glob, libarchive, libblake3, libc++, libcurl, libgc, libgit2, libsodium, libsqlite, lowdown, lsof, nlohmann-json, openssl, readline, toml11, zstd"
 TERMUX_PKG_BUILD_DEPENDS="bison, flex"
 TERMUX_PKG_CONFFILES="etc/nix/nix.conf"
 
@@ -22,6 +22,9 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:seccomp-sandboxing=disabled
 -Dlibcmd:readline-flavor=readline
 -Dlibexpr:gc=enabled
+# Bionic viejo no exporta glob/globfree; Termux los aporta en libandroid-glob.
+-Dc_link_args=-landroid-glob
+-Dcpp_link_args=-landroid-glob
 -Dunit-tests=false
 -Dfunctional-tests=false
 -Ddoc-gen=false
