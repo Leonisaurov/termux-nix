@@ -42,7 +42,6 @@ libandroid-support
 libandroid-wordexp
 libarchive
 libassuan
-libblake3
 libbz2
 libc++
 libcap-ng
