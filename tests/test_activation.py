@@ -65,6 +65,36 @@ class ActivationTests(ActivationBase):
         self.assertFalse((self.prefix / "share/doc/tool.txt").exists())
         self.assertFalse(self.journal.exists())
 
+    def test_stale_link_from_other_generation_is_relinked(self):
+        # Un enlace de otra generación al mismo archivo final no es colisión:
+        # se re-apunta al source actual y el journal lo registra como relink.
+        pkg = self.store / "pkg-real"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        a = self.store / "aaa-one"
+        b = self.store / "bbb-two"
+        for gen in (a, b):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        self.run_engine(a, "--on-collision", "fail")
+        self.journal.unlink()
+        self.run_engine(b, "--on-collision", "fail")
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"),
+                         str(b / "bin/tool"))
+        self.assertIn("relink", self.journal.read_text())
+
+    def test_reactivation_keeps_complete_inventory(self):
+        # Reactivar sobre un prefijo ya enlazado no debe vaciar el journal:
+        # un delta posterior lo usa como inventario de la capa Nix.
+        gen = self.generation("abc-pkg", {"bin/tool": "x",
+                                         "share/doc/t.txt": "d"})
+        self.run_engine(gen)
+        self.journal.unlink()
+        self.run_engine(gen)
+        text = self.journal.read_text()
+        self.assertIn("bin/tool", text)
+        self.assertIn("share/doc/t.txt", text)
+
     def test_active_journal_requires_upgrade_or_revert(self):
         old = self.generation("abc-old", {"bin/old": "old"})
         new = self.generation("def-new", {"bin/new": "new"})

@@ -319,14 +319,28 @@ run_maint_all() { # package-list-file script phase required
 }
 
 link_file() { # source rel: enlaza un archivo de la generación al prefijo
-    local source=$1 rel=$2 target=$PREFIX/$2 backup
+    local source=$1 rel=$2 target=$PREFIX/$2 backup real_source real_target
     if is_protected "$target"; then
         record collision "$target" "$source" - -
         COLLISIONS=$((COLLISIONS + 1))
         return 0
     fi
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
+        # Se registra igualmente: el journal es el inventario de la capa Nix
+        # y un delta posterior no debe creer que el path está ausente.
+        record symlink "$target" "$source" - -
         return 0
+    fi
+    if [ -L "$target" ]; then
+        # Enlace obsoleto de otra generación al mismo archivo final: no es
+        # una colisión, se re-apunta al source de la generación activa.
+        real_target=$(readlink -f "$target" 2>/dev/null || true)
+        real_source=$(readlink -f "$source" 2>/dev/null || true)
+        if [ -n "$real_target" ] && [ "$real_target" = "$real_source" ]; then
+            [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
+            record relink "$target" "$source" - -
+            return 0
+        fi
     fi
     if [ -e "$target" ] || [ -L "$target" ]; then
         case "$ON_COLLISION" in

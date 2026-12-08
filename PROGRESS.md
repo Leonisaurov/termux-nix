@@ -981,3 +981,35 @@ Los CONFIRMADOS previos (H1, H4, H5, H6) se re-falsificaron contra HEAD y
 están corregidos. Inciertos abiertos: `timeout` fuera de `FAILSAFE_LIST`,
 contrato de stdin cerrado para postinst que lo consulten, LD_LIBRARY_PATH
 global y atomicidad de `ln -sfn`.
+
+### Relink de generaciones y ciclo `pkg` real (M8g ampliada)
+
+Al probar `pkg remove bc` en Droidloom se vio que no retiraba nada: los enlaces
+del prefijo apuntaban a la generación anterior y `link_file` los contaba como
+colisión (3626 «conservadas»), así que el journal dejaba de ser un inventario
+y el delta no podía retirar nada.
+
+Arreglo en `scripts/termux-nix-activate`: si el enlace apunta a otra
+generación pero resuelve al mismo archivo final (`readlink -f` igual), se
+re-apunta al source actual y se registra como `relink` (no es colisión). Los
+enlaces ya correctos también se registran (`symlink`), para que una
+reactivación completa mantenga el journal íntegro. Tests nuevos:
+`test_stale_link_from_other_generation_is_relinked` y
+`test_reactivation_keeps_complete_inventory`; verificado por mutación
+(sin el caso relink el motor muere con «colisión» y el test falla).
+
+En Droidloom, con el perfil fijado al cierre (`nix-env --set`) y
+`activation.current` coherente:
+
+```
+journal completo: 3634 líneas
+pkg remove bc rc=0   → bc ausente del prefijo
+pkg install bc rc=0  → bc 1.08.2
+bash=ok  sh=<store>/sh  patch=GNU patch 2.8.1  apt-ii=3
+```
+
+Incidencia: escribir `activation.current` a mano sin mover el perfil a la
+misma generación hace que el chequeo de coherencia aborte el cambio de `pkg`
+(con razón). El perfil y `activation.current` deben fijarse juntos.
+
+Suite: 66 tests OK.
