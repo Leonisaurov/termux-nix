@@ -65,6 +65,32 @@ class ActivationTests(ActivationBase):
         self.assertFalse((self.prefix / "share/doc/tool.txt").exists())
         self.assertFalse(self.journal.exists())
 
+    def test_remove_does_not_resurrect_old_generation_link(self):
+        # Un backup de enlace dentro del store es de nuestra capa: al retirar
+        # el paquete no debe restaurarse el enlace de la generación vieja.
+        pkg = self.store / "pkg-real"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        a = self.store / "aaa-one"
+        b = self.store / "bbb-two"
+        c = self.store / "ccc-three"
+        for gen in (a, b):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        (c / "bin").mkdir(parents=True)
+        (c / "bin/other").write_text("o")
+        self.run_engine(a)
+        self.journal.unlink()
+        self.run_engine(b)  # relink con backup = enlace de a
+        self.run_engine(c, "--upgrade-from", str(b))
+        self.assertFalse((self.prefix / "bin/tool").exists()
+                         or (self.prefix / "bin/tool").is_symlink())
+        # El rollback completo deshace todo el histórico del journal (también
+        # la activación de b): vuelve al enlace de a.
+        self.run_engine(rollback=True)
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"),
+                         str(a / "bin/tool"))
+
     def test_relink_rollback_restores_previous_link(self):
         # K1: el relink guarda el destino anterior; el rollback debe devolver
         # el enlace a la generación previa, no dejarlo colgante a '-'.

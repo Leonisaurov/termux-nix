@@ -11,8 +11,10 @@ CI `build` verde (último run `47986769477`, con el `postinst` corregido):
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
 artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
 en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
-ejecutado; corregido el `postinst` que no creaba `var/nix`. Falta aarch64,
-teléfono físico y publicación.
+ejecutado; corregido el `postinst` que no creaba `var/nix`. Teléfono físico y
+aarch64 en dispositivo quedan **fuera de alcance por ahora** (se retoman solo
+si el usuario lo pide, 2026-12-08). La publicación de Releases está en
+alcance.
 M7 validado en Termux Runtime x86_64 (nivel 2) y en Droidloom x86_64
 (Android real emulado, nivel 3, `fails=0`): bootstrap del store/perfil desde
 la cache firmada y switch reversible de `pkg` APT↔Nix (detalle en
@@ -29,7 +31,8 @@ con paridad de store paths verificada y ya se consume en el dispositivo. El
 bootstrap mínimo (`nix-bootstrap-init`) y el cambio de gestor en coexistencia
 (`termux-nix switch`) funcionan en Termux Runtime x86_64 y Droidloom; la
 activación S1 (`termux-nix activate/deactivate`) está validada en ambos y le
-falta integrarse en `pkg`. Falta publicar, aarch64 y teléfono físico.
+falta integrarse en `pkg`. Teléfono físico y aarch64 en dispositivo están
+fuera de alcance por ahora; Releases sigue en alcance.
 
 ## Lo que NO hay que repetir
 
@@ -48,6 +51,9 @@ falta integrarse en `pkg`. Falta publicar, aarch64 y teléfono físico.
   existente no se sobrescribe y se mezclan firmas de claves efímeras distintas.
 - Nix cachea `.narinfo` en `$HOME/.cache/nix/binary-cache-v8.sqlite`; si una
   firma válida se rechaza, borra esa cache antes de depurar otra cosa.
+- No reabrir teléfono físico ni aarch64 en dispositivo hasta que el usuario lo
+  pida (2026-12-08). Releases sí está en alcance: publicar ahí lo que deba
+  consumirse de forma coherente.
 - El `pkg` del sistema solo lo toca `termux-nix switch`; el estado y el
   journal viven en `$PREFIX/nix/var/lib/termux-nix`.
 
@@ -76,7 +82,8 @@ falta integrarse en `pkg`. Falta publicar, aarch64 y teléfono físico.
   `termux-nix activate/deactivate` validado en Termux Runtime y Droidloom.
 
 Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
-SELinux deshabilitado). No validado: **teléfono físico** ni aarch64.
+SELinux deshabilitado). No validado: teléfono físico ni aarch64 en
+dispositivo (fuera de alcance por ahora).
 
 ## M7 (cerrado) — bootstrap mínimo y switch de coexistencia
 
@@ -96,9 +103,9 @@ aún no se ha ejecutado. Detalle: `PROGRESS.md`.
 - Criterios M7 1-5 validados en `recipe-test`; el 6 es parcial (cache local,
   no artefacto de CI).
 
-Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello`,
-aarch64, Droidloom/teléfono y decidir si `nix` entra al perfil desde CI en vez
-del puente de la capa 0.
+Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello` y
+decidir si `nix` entra al perfil desde CI en vez del puente de la capa 0.
+(teléfono y aarch64 en dispositivo: fuera de alcance por ahora.)
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 
@@ -142,7 +149,9 @@ Pendiente:
 - Quinta ronda del crítico sobre `2738739`/`484aeb1` y los cambios de M8g.
 - Repetir poda y verificación en Termux Runtime.
 - Probar `pkg install/remove` tras la poda (ciclo del gestor Nix sin APT).
-- Publicar aarch64, teléfono físico y Releases.
+
+Teléfono físico y aarch64 en dispositivo: fuera de alcance por ahora (se
+retoman solo si el usuario lo pide). Releases sí está en alcance.
 
 Procedimiento de recuperación si una poda forzada deja el prefijo sin shell:
 ejecutar el motor directamente con el bash del store
@@ -221,10 +230,11 @@ Hecho y verificado:
 
 Pendiente:
 
-1. aarch64 en dispositivo real y teléfono físico (SELinux activo).
-2. `nix profile install` desde la cache.
-3. Publicación, claves reales en secrets y `substituters` en `nix.conf`
-   (solo con autorización).
+1. `nix profile install` desde la cache.
+2. Publicación en Releases, `substituters` en `nix.conf` y claves reales en
+   secrets (Releases sí está en alcance; claves reales con autorización).
+3. Teléfono físico y aarch64 en dispositivo: fuera de alcance por ahora,
+   solo si el usuario lo pide.
 
 ## Entorno de laboratorio
 

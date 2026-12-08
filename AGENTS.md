@@ -65,3 +65,7 @@ Termux Runtime no equivale a una prueba en dispositivo.
   no soportado. Cualquier diseño que necesite hardlinks debe declararlo.
 - **No ejecutar builds lentos en local** (QEMU/Docker): van a GitHub Actions
   (`build.yml`). En local solo pruebas rápidas.
+- **Alcance de plataformas** (decisión del usuario 2026-12-08): teléfono físico
+  y aarch64 en dispositivo no se retoman hasta que el usuario lo pida. No
+  listarlos como pendientes. **Releases sí está en alcance** y es prioritario:
+  lo que deba consumirse de forma coherente se publica ahí.

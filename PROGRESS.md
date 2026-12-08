@@ -1060,3 +1060,57 @@ log de rollback e inventario. Arreglo:
 Tests: 69 OK, y verificado por mutación (quitando el backup del relink,
 convirtiendo `present` en `symlink` o desactivando la rama del enlace roto,
 los tres tests nuevos fallan).
+
+## Sesión M8i: poda de APT en Termux Runtime y lecciones del deactivate
+
+Entorno `recipe-test` (x86_64, ns, root). Snapshot `m8h-pre-prune` tomado antes
+de tocar nada.
+
+### Intento 1 (fallido) y causa raíz
+
+`termux-nix deactivate` con el journal de M8h (escrito por el motor anterior)
+salió `rc=127` y dejó el prefijo sin herramientas (`ln`, `mkdir`, `ls`... no
+existen). Causa: ese journal registraba como `symlink` (creados por esta
+activación) hasta los enlaces preexistentes, así que el rollback retiró la
+capa Nix entera. Es el riesgo que el crítico marcó como incierto y que el
+tipo `present` (546baa1) corrige hacia adelante. Se restauró el snapshot
+`m8h-pre-prune` con `termux env restore`.
+
+### Intento 2 (éxito)
+
+Sin `deactivate`: se aparta el journal viejo (el prefijo sigue enlazado a
+Nix), se limpia el registro de dpkg (solo `apt`, `dpkg`, `nix`, con
+`status.bak-pre-clean`) y se hace una activación completa con el motor nuevo.
+
+```
+apt antes: 153
+status: ii=3 audit=[]
+set rc=0 perfil=qmhbc0k9...
+activate rc=0
+journal nuevo: 3634 líneas relink=3622 collision=3
+bash=ok patch=GNU patch 2.8.1
+apt/dpkg/nix registrados; herramientas del cierre presentes
+```
+
+Ciclo del gestor después de la poda (`termux-nix pkg remove/install bc`):
+rc=0 y bc vuelve desde una generación del cierre
+(`qxlbh48...-user-environment/bin/bc`, bc 1.08.2), con `apt-ii=3`.
+
+### Incidencia: huérfanos restaurados
+
+Un `remove bc` anterior había restaurado 7 archivos de APT (bin/bc, dc, man,
+info, doc) que dpkg ya no conocía: el delta los devolvía desde
+`activation.backup`. Se borraron los huérfanos y se re-instaló bc desde el
+cierre. `apply_delta` solo restaura backups de entradas `replaced` (archivos
+de APT), no de `relink`, así que no hay resurrección desde generaciones Nix.
+
+### Limitación conocida
+
+`pkg install` de un paquete ya presente en el perfil no activa nada si la
+generación no cambia; si faltara un archivo, install no lo repara.
+
+### Estado
+
+Runtime y Droidloom con el mismo objetivo cumplido: APT reducido a
+`apt`/`dpkg`/`nix`, sistema desde Nix, ciclo del gestor funcionando.
+Suite: 70 tests OK.
