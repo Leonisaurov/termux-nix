@@ -227,6 +227,8 @@ El lint de GitHub Actions pasa desde el primer fix.
   (`build.yml`, matriz aarch64). El entorno QEMU queda como laboratorio
   auxiliar documentado, no como vía de validación.
 
+Documentación de relevo: `HANDOFF.md` (para retomar con «prosigue»).
+
 ### Decisiones del usuario (2026-12-08)
 
 - Store definitivo: `$PREFIX/nix` (ADR-0003).

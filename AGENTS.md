@@ -42,6 +42,9 @@ Termux Runtime no equivale a una prueba en dispositivo.
 
 ## Reglas para agentes
 
+- Al empezar una sesión nueva, lee `HANDOFF.md`: contiene el estado, lo que no
+  hay que repetir y el siguiente hito con criterios de aceptación.
+
 - Documenta en `PROGRESS.md` cada sesión: objetivo, comandos, salida, fallos,
   causa raíz, limitaciones y siguiente paso.
 - No declares un hito `validado` sin salida de comando y, si es visual o de

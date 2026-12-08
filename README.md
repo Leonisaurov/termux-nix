@@ -37,6 +37,7 @@ local solo se hacen pruebas rápidas.
 
 | Documento | Contenido |
 | --- | --- |
+| [`HANDOFF.md`](HANDOFF.md) | **punto de entrada para retomar**: di «prosigue» |
 | [`RESEARCH.md`](RESEARCH.md) | auditoría, referencias fijadas, evidencia del build y del store |
 | [`PLAN.md`](PLAN.md) | plan maestro por fases, gates y riesgos |
 | [`DEPENDENCIES.md`](DEPENDENCIES.md) | grafo de dependencias y disponibilidad en Termux |
