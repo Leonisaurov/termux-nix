@@ -112,8 +112,13 @@ Con `NIX_CONFIG="filter-syscalls = false"`:
   Conffiles con merge de 3 vías (`--upgrade-from`): si el usuario no modificó
   se actualiza; si modificó se conserva y se escribe `.dpkg-new`; el rollback
   restaura solo si no hubo modificación posterior. Cubierto por tests.
-- Tests unitarios: `python3 -m unittest discover -s tests` (13 tests, OK:
+- Tests unitarios: `python3 -m unittest discover -s tests` (14 tests, OK:
   conversor, activación y merge de conffiles).
+- Dry-run del catálogo completo aarch64: 3041/3046 entradas resueltas, sin
+  ciclos; `valkey` sin resolver (dependencia de `valkey-static`, ausente del
+  índice). No es una medida de compatibilidad de build.
+- Cierre esencial de Termux (30 semillas `Essential`): 71 paquetes, ~84 MiB
+  instalados. Estimación para el bootstrap.
 - `scripts/device-validate.sh`: recolección en una ejecución para dispositivo
   real (sistema, SELinux, hardlinks, exec, user namespaces, shebang, estado de
   Nix). Ejecutado en Termux Runtime para comprobar que no rompe; en Android

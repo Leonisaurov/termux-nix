@@ -11,6 +11,10 @@ funciona como programa nativo de Bionic**, con el store dentro de Termux
 
 ## Verificado (nivel 2, Termux Runtime x86_64)
 
+Nota de alcance: 3041 de 3046 entradas del catálogo `main` aarch64 resuelven
+en un dry-run del conversor, sin ciclos, con `valkey` como única dependencia
+sin resolver. No es una medida de compatibilidad de build.
+
 - Build completo de Nix 2.36.0 con clang 21/libc++ de Termux.
 - Evaluador, store SQLite, derivaciones, perfiles, generaciones, rollback,
   GC, export/import NAR.

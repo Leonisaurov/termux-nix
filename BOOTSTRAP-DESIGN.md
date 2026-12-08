@@ -58,7 +58,11 @@ Con el `nix` de la capa 0:
 diffutils dpkg findutils gawk grep gzip less libandroid-support libbz2 libc++
 libcurl liblzma libnghttp3 procps psmisc sed tar termux-core termux-exec
 termux-keyring termux-licenses termux-tools util-linux xz-utils`. Es el punto
-de partida del bootstrap; el cierre real se calcula con sus dependencias.
+de partida del bootstrap.
+
+Cierre calculado (BFS sobre Depends/Pre-Depends/alternativas del índice
+aarch64): **71 paquetes, ~84 MiB instalados** (sin comprimir; no incluye Nix ni
+su propio store). Es una estimación de tamaño para el bootstrap, no un build.
 
 ## Circularidades y su resolución
 

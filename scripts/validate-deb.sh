@@ -47,7 +47,12 @@ while IFS= read -r -d '' f; do
     # Los ejecutables necesitan el linker de Android; las librerías
     # compartidas (con SONAME) no llevan PT_INTERP.
     if [ -x "$f" ] && ! grep -q 'SONAME' <<<"$dyn" && [ -z "$interp" ]; then
-        echo "ERROR sin PT_INTERP Android: $f"; FAIL=1
+        echo "ERROR sin PT_INTERP Android: $f"
+        readelf -h "$f" | grep -E 'Type|Machine' || true
+        readelf -l "$f" | head -20 || true
+        file "$f" 2>/dev/null || true
+        head -c 64 "$f" | od -An -tx1 | head -2 || true
+        FAIL=1
     fi
     # Android 15+ / Google Play: binarios de 64 bits alineados a 16 KiB.
     if grep -q 'ELF64' <<<"$hdr"; then

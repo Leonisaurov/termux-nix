@@ -78,6 +78,7 @@ jobs:
           scripts/validate-deb.sh --arch ${{ matrix.arch }} "$DEB"
 
       - name: Upload .deb
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: nix-${{ matrix.arch }}
