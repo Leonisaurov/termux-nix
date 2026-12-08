@@ -167,6 +167,12 @@ def main() -> int:
             "url": f"{BASE_URL}/{pkg['Filename']}",
             "sha256": pkg["SHA256"],
             "depends": deps,
+            "provides": [split_dep(t)[0] for t in pkg.get("Provides", "").split(",") if t.strip()],
+            "recommends": [split_dep(t)[0] for t in pkg.get("Recommends", "").split(",") if t.strip()],
+            "conflicts": [split_dep(t)[0] for t in pkg.get("Conflicts", "").split(",") if t.strip()],
+            "breaks": [split_dep(t)[0] for t in pkg.get("Breaks", "").split(",") if t.strip()],
+            "replaces": [split_dep(t)[0] for t in pkg.get("Replaces", "").split(",") if t.strip()],
+            "essential": pkg.get("Essential") == "yes",
         }
 
     cycles = find_cycles({name: p["depends"] for name, p in manifest.items()})
@@ -195,7 +201,7 @@ let
   prefix = "{PREFIX}";
   spec = builtins.fromJSON (builtins.readFile ./packages.json);
 
-  importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ] }}:
+  importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ], ... }}:
     let
       deb = builtins.fetchurl {{
         inherit url sha256;
