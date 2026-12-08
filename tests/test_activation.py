@@ -65,6 +65,44 @@ class ActivationTests(ActivationBase):
         self.assertFalse((self.prefix / "share/doc/tool.txt").exists())
         self.assertFalse(self.journal.exists())
 
+    def test_relink_rollback_restores_previous_link(self):
+        # K1: el relink guarda el destino anterior; el rollback debe devolver
+        # el enlace a la generación previa, no dejarlo colgante a '-'.
+        pkg = self.store / "pkg-real"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        a = self.store / "aaa-one"
+        b = self.store / "bbb-two"
+        for gen in (a, b):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        self.run_engine(a)
+        self.journal.unlink()
+        self.run_engine(b)
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"), str(b / "bin/tool"))
+        self.run_engine(rollback=True)
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"), str(a / "bin/tool"))
+
+    def test_reactivation_rollback_keeps_preexisting_links(self):
+        # Los enlaces que ya existían antes del journal son inventario
+        # (present): el rollback no los retira.
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        self.journal.unlink()
+        self.run_engine(gen)
+        self.assertIn("present", self.journal.read_text())
+        self.run_engine(rollback=True)
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+
+    def test_dangling_store_link_is_relinked_even_with_keep(self):
+        # K2: un enlace roto que apunta al store (generación recolectada) es
+        # nuestro: se re-apunta aunque el modo sea keep.
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        link = self.prefix / "bin/tool"
+        link.symlink_to(self.store / "generacion-borrada" / "bin/tool")
+        self.run_engine(gen, "--on-collision", "keep")
+        self.assertEqual(os.readlink(link), str(gen / "bin/tool"))
+
     def test_stale_link_from_other_generation_is_relinked(self):
         # Un enlace de otra generación al mismo archivo final no es colisión:
         # se re-apunta al source actual y el journal lo registra como relink.

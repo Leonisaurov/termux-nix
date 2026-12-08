@@ -319,26 +319,35 @@ run_maint_all() { # package-list-file script phase required
 }
 
 link_file() { # source rel: enlaza un archivo de la generación al prefijo
-    local source=$1 rel=$2 target=$PREFIX/$2 backup real_source real_target
+    local source=$1 rel=$2 target=$PREFIX/$2 backup real_source real_target old stale=0
+    local store=${STORE:-$PREFIX/nix/store}
     if is_protected "$target"; then
         record collision "$target" "$source" - -
         COLLISIONS=$((COLLISIONS + 1))
         return 0
     fi
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
-        # Se registra igualmente: el journal es el inventario de la capa Nix
-        # y un delta posterior no debe creer que el path está ausente.
-        record symlink "$target" "$source" - -
+        # Inventario: el enlace ya existía antes de este journal. El rollback
+        # no debe retirarlo (solo deshace lo que aplicó esta activación), pero
+        # el delta necesita saber que el path está enlazado.
+        record present "$target" "$source" - -
         return 0
     fi
     if [ -L "$target" ]; then
-        # Enlace obsoleto de otra generación al mismo archivo final: no es
-        # una colisión, se re-apunta al source de la generación activa.
+        # Enlace obsoleto (de otra generación o roto tras el GC) al mismo
+        # archivo final: no es una colisión, se re-apunta a la generación
+        # activa guardando el destino anterior para el rollback.
+        old=$(readlink "$target")
         real_target=$(readlink -f "$target" 2>/dev/null || true)
         real_source=$(readlink -f "$source" 2>/dev/null || true)
         if [ -n "$real_target" ] && [ "$real_target" = "$real_source" ]; then
+            stale=1
+        elif [ ! -e "$target" ]; then
+            case "$old" in "$store"/*) stale=1 ;; esac
+        fi
+        if [ "$stale" -eq 1 ]; then
             [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
-            record relink "$target" "$source" - -
+            record relink "$target" "$source" - "$old"
             return 0
         fi
     fi
@@ -457,7 +466,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     while IFS=$TAB read -r kind path source sha backup; do
         rel=${path#"$PREFIX"/}
         case "$kind" in
-            symlink|relink) a_state[$rel]='link'; a_source[$rel]=$source ;;
+            symlink|relink|present) a_state[$rel]='link'; a_source[$rel]=$source ;;
             replaced)
                 a_state[$rel]='link'
                 a_source[$rel]=$source
@@ -675,6 +684,7 @@ rollback_file() { # file
                 fi
                 ;;
             dir) rmdir "$path" 2>/dev/null || true ;;
+            present) : ;;
             collision) : ;;
         esac
     done

@@ -1037,3 +1037,26 @@ sistema: bash=ok sh=sh apt-ii=153
 Notas: el `pkg` de APT no corre como root; en el laboratorio se usa el
 frontend Nix directo. La poda de APT se validó en Droidloom (M8g); en Runtime
 queda pendiente si se quiere paridad total del laboratorio.
+
+### Sexta ronda del crítico: K1, K2 y separación inventario/rollback
+
+Dos CONFIRMADOS sobre el cambio de relink:
+
+- K1: un `relink` registrado por `link_file` guardaba `backup=-` y el rollback
+  hacía `ln -sfn "$backup"`, dejando un enlace colgante a `-`.
+- K2: un enlace roto del store (generación recolectada) se trataba como
+  colisión; con `keep` (el modo de `pkg`) el archivo nunca se instalaba.
+
+Además el crítico señaló el diseño de fondo: el journal no puede ser a la vez
+log de rollback e inventario. Arreglo:
+
+- `link_file` guarda el destino anterior en los `relink` (K1) y reconoce como
+  propios los enlaces rotos bajo el store, re-apuntándolos también con `keep`
+  (K2).
+- Nuevo tipo `present` para enlaces que ya existían: el delta lo trata como
+  estado `link` y el rollback no lo toca (solo se deshace lo aplicado).
+- `apply_delta` parsea `present`; `rollback_file` lo ignora.
+
+Tests: 69 OK, y verificado por mutación (quitando el backup del relink,
+convirtiendo `present` en `symlink` o desactivando la rama del enlace roto,
+los tres tests nuevos fallan).
