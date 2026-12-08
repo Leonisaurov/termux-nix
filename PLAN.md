@@ -12,10 +12,16 @@ perfiles, cache firmada); Fase 4 iniciada con el prototipo de conversión
 
 Decisiones 2026-12-08: store `$PREFIX/nix` (ADR-0003 aceptada), conversión
 S1 base + S2 selectiva (ADR-0007), single-user sin daemon (ADR-0004), sandbox
-configurable con sonda en runtime (ADR-0005, pendiente el modo proot). Los
-builds lentos se ejecutan en GitHub Actions, no en local (política del
-usuario); en local solo pruebas rápidas. aarch64 se valida por cross-build en
-CI.
+configurable con sonda en runtime y prioridad al modo sin sandbox; el modo
+proot queda **autorizado como experimental** (ADR-0005). Los builds lentos se
+ejecutan en GitHub Actions, no en local (política del usuario); en local solo
+pruebas rápidas. aarch64 se valida por cross-build en CI. Distribución:
+CI construye y el dispositivo solo descarga (ADR-0008); bootstrap mínimo con
+pasos de cambio de gestor al estilo pacman-for-termux (ADR-0009). GC del
+evaluador: se mantiene Boehm GC real vía overlay `libgc` con C++.
+
+Estado adicional: workflow `build` verde en x86_64 y aarch64; `.deb` de Nix
+instalado y probado en Termux Runtime x86_64 y aarch64 (QEMU).
 
 ## Principios
 

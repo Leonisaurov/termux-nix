@@ -227,6 +227,25 @@ El lint de GitHub Actions pasa desde el primer fix.
   (`build.yml`, matriz aarch64). El entorno QEMU queda como laboratorio
   auxiliar documentado, no como vía de validación.
 
+### Decisiones del usuario (2026-12-08)
+
+- Store definitivo: `$PREFIX/nix` (ADR-0003).
+- Conversión: S1 base + S2 selectiva (ADR-0007).
+- Sandbox: tres modos; prioridad sin sandbox; **modo proot autorizado como
+  experimental** (ADR-0005). Nix nunca se ejecuta bajo proot: solo el builder.
+- Bootstrap mínimo, con pasos explícitos de cambio de gestor al estilo
+  pacman-for-termux (ADR-0009).
+- Distribución: CI/Actions construye; el teléfono solo descarga artefactos
+  precompilados de la binary cache (ADR-0008).
+- GC del evaluador: la mejor opción, es decir Boehm GC real con el overlay
+  `libgc` habilitado para C++.
+
+Proot-sandbox: primer PoC manual PASS en Termux Runtime x86_64 (proot
+5.1.107.104): un proceso bajo proot con binds a `$PREFIX` y `/system` no ve
+`$HOME` y escribe solo en el build dir. No hay read-only real ni aislamiento
+de red; el diseño está en `docs/PROOT-SANDBOX.md` y la integración con Nix
+queda pendiente.
+
 ### Limitaciones
 
 - Todo es Termux Runtime x86_64 sobre Linux, no un dispositivo Android. Las

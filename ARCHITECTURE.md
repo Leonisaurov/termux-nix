@@ -67,6 +67,26 @@ Limitaciones conocidas: sin aislamiento por paquete en runtime, conffiles
 mutables y scripts de mantenimiento necesitan una capa propia
 (`PACKAGE-CONVERSION.md`).
 
+## Distribución: CI construye, el dispositivo sustituye
+
+GitHub Actions (contenedor oficial de termux-packages) compila Nix y el
+catálogo. Los teléfonos **no compilan**: descargan NARs y narinfo firmados de
+nuestra binary cache (GitHub Releases para NARs grandes y Pages para metadata).
+El `nix` del dispositivo se configura con `substituters` y
+`trusted-public-keys`; los builds locales quedan para desarrollo explícito.
+Consecuencia: CI y dispositivo deben compartir exactamente el mismo
+`store-dir` e inputs, porque el store path es la identidad del artefacto
+(ADR-0008).
+
+## Sandbox
+
+Tres modos planificados, prioridad al más simple (ADR-0005):
+
+- `none` (default): `sandbox = false`, documentado.
+- `nix`: sandbox original, solo si la sonda de namespaces en runtime lo permite.
+- `proot`: experimental autorizado; envuelve **solo al builder** con proot
+  (Nix sigue nativo). No es un sandbox de seguridad equivalente.
+
 ## Bootstrap
 
 Dos capas (detalle en `BOOTSTRAP-DESIGN.md`): paquete puente instalado por APT

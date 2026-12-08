@@ -52,6 +52,37 @@ Con el `nix` de la capa 0:
   generación, con journal de rollback.
 - `pkg` se reimplementa sobre Nix (no un wrapper de APT).
 
+## Distribución: el dispositivo no compila (decisión 2026-12-08)
+
+CI construye Nix y el catálogo; el teléfono solo descarga. El bootstrap debe:
+
+1. traer un `nix` nativo y la configuración con `substituters` +
+   `trusted-public-keys` de nuestra binary cache;
+2. inicializar el store;
+3. descargar del cache el perfil por defecto y las utilidades esenciales
+   (`nix copy --from ...` o sustitución normal);
+4. no intentar builds locales de paquetes del catálogo por defecto.
+
+## Pasos de cambio de gestor (modelo pacman-for-termux)
+
+Coexistencia (reversible, no borra APT):
+
+1. Instalar el paquete `nix` (release/artefacto) con el gestor actual.
+2. `nix-bootstrap-init`: crea `$PREFIX/nix/{store,var}`, inicializa la DB y
+   descarga el perfil mínimo.
+3. `termux-nix switch --to nix`: `pkg` pasa a despachar a Nix (APT queda como
+   escape hatch).
+4. Para volver: `termux-nix switch --to apt`.
+
+Principal (reemplaza el bootstrap, conserva `$HOME`):
+
+1. Backup/snapshot del `usr` actual.
+2. Entrar en sesión failsafe de Termux.
+3. Mover el `usr` actual y extraer el bootstrap Nix (zip/tar con
+   `SYMLINKS.txt`).
+4. Primera ejecución: inicializar store y descargar desde la cache.
+5. Si falla, restaurar el `usr` anterior (rollback documentado).
+
 ## Conjunto esencial de Termux (medido en el índice main aarch64)
 
 30 paquetes declaran `Essential: yes`: `apt bash bzip2 coreutils curl dash
