@@ -112,8 +112,16 @@ Con `NIX_CONFIG="filter-syscalls = false"`:
   Conffiles con merge de 3 vías (`--upgrade-from`): si el usuario no modificó
   se actualiza; si modificó se conserva y se escribe `.dpkg-new`; el rollback
   restaura solo si no hubo modificación posterior. Cubierto por tests.
-- Tests unitarios del conversor: `python3 -m unittest discover -s tests`
-  (5 tests, OK).
+- Tests unitarios: `python3 -m unittest discover -s tests` (13 tests, OK:
+  conversor, activación y merge de conffiles).
+- `scripts/device-validate.sh`: recolección en una ejecución para dispositivo
+  real (sistema, SELinux, hardlinks, exec, user namespaces, shebang, estado de
+  Nix). Ejecutado en Termux Runtime para comprobar que no rompe; en Android
+  real queda pendiente.
+- Sonda Android propia (`dev/android-probe`) ejecutada en Droidloom (API 37,
+  SELinux deshabilitado): `unshare` de user+mount namespace OK, exec desde
+  app data OK con targetSdk 28, hardlink OK solo porque SELinux está
+  deshabilitado (no contradice la restricción en dispositivo real).
 - Repo reorganizado según ADR-0006: intento glibc movido a
   `legacy/glibc-attempt/`; README nuevo; recetas iniciales en `packages/`
   (`nix`, `libblake3`, `libgc` con C++ habilitado).
