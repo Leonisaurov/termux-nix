@@ -26,7 +26,7 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dfunctional-tests=false
 -Ddoc-gen=false
 -Djson-schema-checks=false
---cross-file=$TERMUX_PKG_BUILDER_DIR/cmake-cross.ini
+--cross-file=$TERMUX_PKG_TMPDIR/cmake-cross.ini
 "
 
 # En build cruzado Meson no encuentra Boost por sí solo (no hay .pc y el
@@ -35,6 +35,10 @@ termux_step_pre_configure() {
 	export BOOST_ROOT="$TERMUX_PREFIX"
 	export BOOST_INCLUDEDIR="$TERMUX_PREFIX/include"
 	export BOOST_LIBRARYDIR="$TERMUX_PREFIX/lib"
+	# Meson busca CMake para la máquina host (target) en cross builds y no
+	# acepta el CMake por defecto del PATH. Se lo damos explícito.
+	printf '[binaries]\ncmake = %s\n' "'$(command -v cmake)'" \
+		> "$TERMUX_PKG_TMPDIR/cmake-cross.ini"
 }
 
 termux_step_post_make_install() {
