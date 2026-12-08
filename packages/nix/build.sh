@@ -8,7 +8,9 @@ TERMUX_PKG_SRCURL=https://github.com/NixOS/nix/archive/refs/tags/${TERMUX_PKG_VE
 TERMUX_PKG_SHA256=9e1efb11f65046ea2b02d2a57c07369e354ac619938d638051fff083fcdc5be3
 TERMUX_PKG_AUTO_UPDATE=true
 TERMUX_PKG_DEPENDS="bash, boost, brotli, libandroid-glob, libarchive, libblake3, libc++, libcurl, libgc, libgit2, libsodium, libsqlite, lowdown, lsof, nlohmann-json, openssl, readline, toml11, zstd"
-TERMUX_PKG_BUILD_DEPENDS="bison, flex, patchelf"
+# python: lo usa Meson en configure; declararlo evita que se instale después
+# del timestamp y termine empaquetado dentro de nix.
+TERMUX_PKG_BUILD_DEPENDS="bison, flex, patchelf, python"
 TERMUX_PKG_CONFFILES="etc/nix/nix.conf"
 
 # -D*c_link_args: Bionic viejo no exporta glob/globfree; Termux los aporta en
@@ -93,7 +95,8 @@ termux_step_post_make_install() {
 		[ "$(head -c4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || continue
 		# Solo ejecutables y shared objects; patchelf rechaza ET_REL/ET_CORE.
 		llvm-readelf -h "$f" | grep -qE 'Type:[[:space:]]+(DYN|EXEC)' || continue
-		patchelf --set-rpath "$TERMUX_PREFIX/lib" "$f"
+		patchelf --set-rpath "$TERMUX_PREFIX/lib" "$f" \
+			|| termux_error_exit "patchelf falló en $f"
 	done < <(find "$TERMUX_PREFIX/bin" "$TERMUX_PREFIX/lib" -type f -print0)
 
 	llvm-readelf -d "$TERMUX_PREFIX/bin/nix" | grep -E 'RUNPATH|RPATH' \

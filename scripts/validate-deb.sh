@@ -48,9 +48,16 @@ while IFS= read -r -d '' f; do
     if ! grep -q "$MACHINE_RE" <<<"$hdr"; then
         echo "ERROR arch: $f"; grep Machine <<<"$hdr"; FAIL=1
     fi
-    # Los ejecutables necesitan el linker de Android; las librerías
-    # compartidas (con SONAME) no llevan PT_INTERP.
-    if [ -x "$f" ] && ! grep -q 'SONAME' <<<"$dyn" && [ -z "$interp" ]; then
+    # Ejecutable: ET_EXEC, o ET_DYN sin SONAME y que no es una extensión
+    # compartida (*.so). Las librerías no llevan PT_INTERP.
+    is_exe=0
+    if grep -qE 'Type:[[:space:]]+EXEC' <<<"$hdr"; then
+        is_exe=1
+    elif grep -qE 'Type:[[:space:]]+DYN' <<<"$hdr" \
+        && ! grep -q 'SONAME' <<<"$dyn" && [[ "$f" != *.so* ]]; then
+        is_exe=1
+    fi
+    if [ "$is_exe" = 1 ] && [ -z "$interp" ]; then
         echo "ERROR sin PT_INTERP Android: $f"
         readelf -h "$f" | grep -E 'Type|Machine' || true
         readelf -l "$f" | head -20 || true
@@ -70,7 +77,7 @@ while IFS= read -r -d '' f; do
     if grep -qE 'Shared library: \[(libc\.so\.6|ld-linux|libpthread\.so\.0|libdl\.so\.2)\]' <<<"$dyn"; then
         echo "ERROR dependencia glibc: $f"; grep -E 'NEEDED' <<<"$dyn" | head; FAIL=1
     fi
-    if [ "$REQUIRE_RPATH" = 1 ] && [ -x "$f" ] && ! grep -q 'SONAME' <<<"$dyn" \
+    if [ "$REQUIRE_RPATH" = 1 ] && [ "$is_exe" = 1 ] \
         && ! grep -qE '(RPATH|RUNPATH)' <<<"$dyn"; then
         echo "ERROR ejecutable sin RPATH/RUNPATH: $f"; FAIL=1
     fi

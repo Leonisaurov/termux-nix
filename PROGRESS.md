@@ -193,7 +193,9 @@ termux-packages. Iteraciones reales:
    build cruzado, aunque Meson lo muestre en su configuración. Se sustituyó por
    `patchelf --set-rpath $PREFIX/lib` en `post_make_install` (con fallo duro si
    `bin/nix` queda sin RUNPATH).
-9. Falta confirmar el run final con patchelf al escribir esto.
+9. `patchelf: wrong ELF type`: el bucle tocaba también objetos ET_REL; ahora
+   solo procesa ET_DYN/ET_EXEC.
+10. Falta confirmar el run final al escribir esto.
 
 El lint de GitHub Actions pasa desde el primer fix.
 
