@@ -53,7 +53,23 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   pasa `-Dlibstore:sandbox-shell=/system/bin/sh` para que sea determinista.
 - Nota: con `sandbox = false` es inerte; no se presenta como sandbox funcional.
 
-## 0005 — `libgc` con interfaz C++ (receta del overlay, no parche de Nix)
+## 0005 — toml11 por pkg-config primero
+
+- Archivo: `src/libexpr/meson.build`.
+- Síntoma: en cross build, `Dependency lookup for toml11 with method 'cmake'
+  failed: CMake binary for machine host machine not found`.
+- Causa: Meson busca CMake para la máquina host (target) y no cae al CMake
+  del PATH (`allow_default_for_cross=False`); toml11 solo publica config de
+  CMake. Pasar un `--cross-file` extra con `[binaries] cmake` no surtió efecto
+  en CI (dos intentos).
+- Parche: intentar `pkg-config` primero y caer a `cmake` si no existe.
+- Complemento en la receta: `termux_step_pre_configure` genera un
+  `toml11.pc` mínimo (header-only) en el prefijo si no existe, con versión
+  leída de `toml11ConfigVersion.cmake`.
+- Verificado: suite funcional x86_64 local (pkg-config encontraba toml11);
+  CI pendiente al escribir esto.
+
+## 0006 — `libgc` con interfaz C++ (receta del overlay, no parche de Nix)
 
 - Archivo: `packages/libgc/build.sh` (copia de la receta de Termux).
 - Síntoma: `fatal error: 'gc/gc_cpp.h' file not found` al compilar `libexpr`.

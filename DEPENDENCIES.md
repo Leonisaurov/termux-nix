@@ -34,7 +34,7 @@ Fuente: `src/*/meson.build`, `src/libstore/meson.options`, y catálogo
 | readline | — | `readline` | 8.3.6 | OK | usar `-Dlibcmd:readline-flavor=readline` |
 | editline | >= 1.14 | `libedit` | 20260512 | UPSTREAM | no expone `editline.pc`; se evita con readline |
 | bdw-gc (Boehm) | — | `libgc` | 8.2.12 | ADAPT | Termux no instala `gc/gc_cpp.h` ni `gc/gc_allocator.h` (interfaz C++ deshabilitada); se copiaron del fuente 8.2.12 para el PoC y la receta propia debe habilitar C++ |
-| toml11 | — | `toml11` | 4.4.0 | OK | |
+| toml11 | >= 3.7 | `toml11` | 4.4.0 | ADAPT | solo instala config de CMake; en cross build hay que dar `cmake` a Meson vía `--cross-file` (lo genera la receta) |
 | libseccomp | sandbox | `libseccomp` | 2.6.2 | OPT | sandbox desactivado en el PoC |
 | LLVM | >= 16 | `llvm`/`lld` | 21.1.8 | OPT | solo plugin clang-tidy |
 | gtest/gmock | tests | NO instalados | — | OPT | `-Dunit-tests=false` |

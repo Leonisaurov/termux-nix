@@ -26,7 +26,6 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dfunctional-tests=false
 -Ddoc-gen=false
 -Djson-schema-checks=false
---cross-file=$TERMUX_PKG_TMPDIR/cmake-cross.ini
 "
 
 # En build cruzado Meson no encuentra Boost por sí solo (no hay .pc y el
@@ -35,10 +34,24 @@ termux_step_pre_configure() {
 	export BOOST_ROOT="$TERMUX_PREFIX"
 	export BOOST_INCLUDEDIR="$TERMUX_PREFIX/include"
 	export BOOST_LIBRARYDIR="$TERMUX_PREFIX/lib"
-	# Meson busca CMake para la máquina host (target) en cross builds y no
-	# acepta el CMake por defecto del PATH. Se lo damos explícito.
-	printf '[binaries]\ncmake = %s\n' "'$(command -v cmake)'" \
-		> "$TERMUX_PKG_TMPDIR/cmake-cross.ini"
+	# toml11 solo instala config de CMake, y Meson en cross build no usa el
+	# CMake del PATH para la máquina host. Se publica un toml11.pc mínimo
+	# (header-only) y el parche 0005 hace que Nix prefiera pkg-config.
+	if [ ! -f "$TERMUX_PREFIX/lib/pkgconfig/toml11.pc" ]; then
+		local toml11_version
+		toml11_version=$(sed -n 's/.*PACKAGE_VERSION "\([0-9.]*\)".*/\1/p' \
+			"$TERMUX_PREFIX/lib/cmake/toml11/toml11ConfigVersion.cmake" 2>/dev/null | head -n1)
+		: "${toml11_version:=4.4.0}"
+		mkdir -p "$TERMUX_PREFIX/lib/pkgconfig"
+		cat > "$TERMUX_PREFIX/lib/pkgconfig/toml11.pc" <<-EOF
+			prefix=$TERMUX_PREFIX
+			includedir=\${prefix}/include
+			Name: toml11
+			Description: TOML parser for C++
+			Version: $toml11_version
+			Cflags: -I\${includedir}
+		EOF
+	fi
 }
 
 termux_step_post_make_install() {

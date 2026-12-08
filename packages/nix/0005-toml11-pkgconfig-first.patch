@@ -1,0 +1,22 @@
+--- a/src/libexpr/meson.build
++++ b/src/libexpr/meson.build
+@@ -82,9 +82,18 @@
+ toml11 = dependency(
+   'toml11',
+   version : '>=3.7.0',
+-  method : 'cmake',
++  method : 'pkg-config',
+   include_type : 'system',
++  required : false,
+ )
++if not toml11.found()
++  toml11 = dependency(
++    'toml11',
++    version : '>=3.7.0',
++    method : 'cmake',
++    include_type : 'system',
++  )
++endif
+ 
+ configdata_priv.set(
+   'HAVE_TOML11_4',
