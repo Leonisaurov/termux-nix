@@ -3,12 +3,19 @@
 Estado: **v0 (2026-12-07)**. Se revisa al cerrar cada hito. Las fases pueden
 reordenarse solo con justificación técnica registrada en `PROGRESS.md`.
 
-Progreso al 2026-12-07: Fase 0 (gate cumplido); Fase 1 en curso (build nativo
-x86_64 PASS en Termux Runtime; recetas del overlay escritas pero aún no
-validadas con el motor de termux-packages); Fase 2/3 validadas parcialmente en
-el PoC (store, evaluador, derivaciones, GC, perfiles, cache firmada); Fase 4
-iniciada con el prototipo de conversión (`hello`, `ripgrep`, cierre de `git`).
-aarch64: entorno de laboratorio preparado, build pendiente.
+Progreso al 2026-12-08: Fase 0 (gate cumplido); Fase 1 en curso (build nativo
+x86_64 PASS en Termux Runtime; recetas `libblake3` y `libgc` validadas con el
+motor de termux-packages, receta `nix` validándose en GitHub Actions);
+Fase 2/3 validadas parcialmente en el PoC (store, evaluador, derivaciones, GC,
+perfiles, cache firmada); Fase 4 iniciada con el prototipo de conversión
+(`hello`, `ripgrep`, cierres de `git`, `python`, `bash`).
+
+Decisiones 2026-12-08: store `$PREFIX/nix` (ADR-0003 aceptada), conversión
+S1 base + S2 selectiva (ADR-0007), single-user sin daemon (ADR-0004), sandbox
+configurable con sonda en runtime (ADR-0005, pendiente el modo proot). Los
+builds lentos se ejecutan en GitHub Actions, no en local (política del
+usuario); en local solo pruebas rápidas. aarch64 se valida por cross-build en
+CI.
 
 ## Principios
 

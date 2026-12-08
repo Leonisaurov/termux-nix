@@ -26,6 +26,7 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dfunctional-tests=false
 -Ddoc-gen=false
 -Djson-schema-checks=false
+--cross-file=$TERMUX_PKG_BUILDER_DIR/cmake-cross.ini
 "
 
 # En build cruzado Meson no encuentra Boost por sí solo (no hay .pc y el
