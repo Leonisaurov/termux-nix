@@ -84,4 +84,10 @@ termux_step_post_make_install() {
 		auto-optimise-store = false
 		ssl-cert-file = $TERMUX_PREFIX/etc/tls/cert.pem
 	EOF
+
+	# Diagnóstico de CI: el RUNPATH debe existir antes del massage.
+	llvm-readelf -d "$TERMUX_PREFIX/bin/nix" | grep -E 'RUNPATH|RPATH' \
+		|| echo "DIAG: bin/nix SIN RUNPATH tras install"
+	llvm-readelf -d "$TERMUX_PREFIX/lib/libnixutil.so" | grep -E 'RUNPATH|RPATH' \
+		|| echo "DIAG: libnixutil.so SIN RUNPATH tras install"
 }
