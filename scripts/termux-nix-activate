@@ -105,7 +105,7 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip; do
+             find cat comm sha256sum rmdir diff tar gzip timeout; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -289,12 +289,19 @@ run_maint() { # pkgdir script phase required
         *) interp=$(command -v "$interp" 2>/dev/null || printf '%s\n' "$interp") ;;
     esac
     [ -x "$interp" ] || interp=$(command -v sh 2>/dev/null || printf '/bin/sh\n')
+    # stdin cerrado: un script que lea de la terminal colgaría la activación
+    # (visto en Droidloom con postinst de paquetes del cierre). Timeout como
+    # red de seguridad para scripts que esperen otra cosa.
+    local -a wrap=()
+    if command -v timeout >/dev/null 2>&1; then
+        wrap=(timeout 600)
+    fi
     # PATH del paquete que aporta el script, no de la generación agregada:
     # en rollback no hay generación y en un delta los paquetes son de A o B.
-    if ! env PREFIX="$PREFIX" DPKG_ROOT='' \
+    if ! "${wrap[@]}" env PREFIX="$PREFIX" DPKG_ROOT='' \
             DPKG_MAINTSCRIPT_PACKAGE="$(basename "$pkgdir")" \
             PATH="$pkgdir/bin:$PREFIX/bin:/system/bin" \
-            "$interp" "$f" "$phase"; then
+            "$interp" "$f" "$phase" < /dev/null; then
         if [ "$required" -eq 1 ]; then
             die "falló $script de $(basename "$pkgdir") ($phase)"
         fi

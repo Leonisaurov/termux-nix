@@ -404,6 +404,26 @@ class MaintenanceTests(ActivationBase):
         self.assertEqual(log.read_text().splitlines(),
                          ["postinst pkg1 configure", "prerm pkg1 remove"])
 
+    def test_postinst_reading_stdin_does_not_hang(self):
+        # Un postinst que lea stdin no debe colgar la activación: el motor
+        # los ejecuta con stdin cerrado (/dev/null). El pipe del test nunca
+        # manda EOF ni datos, así que sin el arreglo el motor se colgaría.
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "postinst": "#!/bin/sh\nread -r line\necho \"leido: $line\"\n"})
+        gen = self.generation_of("gen-a", [pkg])
+        read_fd, write_fd = os.pipe()
+        try:
+            result = subprocess.run(
+                ["bash", str(ENGINE), "--prefix", str(self.prefix),
+                 "--journal", str(self.journal), "--generation", str(gen)],
+                env=self.env, capture_output=True, text=True,
+                stdin=read_fd, timeout=60, check=False)
+        finally:
+            os.close(read_fd)
+            os.close(write_fd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+
     def test_failing_postinst_aborts_activation(self):
         pkg = self.package("pkg1", {"bin/tool": "x"},
                            {"postinst": "#!/bin/sh\nexit 7\n"})

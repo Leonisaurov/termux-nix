@@ -4,8 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-08 (sesión M7). Último commit de producto: el
-de la sesión M7 (`git log -1`).
+Última actualización: 2026-12-08 (sesión M8g). Último commit de producto: el
+de la sesión M8g (`git log -1`).
 CI `build` verde (último run `47986769477`, con el `postinst` corregido):
 `nix` compilado para x86_64 y aarch64.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
@@ -128,18 +128,25 @@ Criterio de aceptación restante:
 2. Activación del prefijo completo en modo principal: **validada de punta a
    punta en Termux Runtime y en Droidloom** (activar cierre de sistema,
    sistema usable, `pkg install/remove`, `rescue`, `deactivate` y APT
-   intacto). Quedan la contención de escrituras de los scripts y el cierre
-   completo de APT (hoy conviven 103 paquetes de APT).
+   intacto). En Droidloom el APT ya está cerrado: solo quedan `apt`, `dpkg`
+   y `nix` registrados (sesión M8g); falta repetirlo en Termux Runtime.
 
 ### Siguiente paso
 
-Ampliar el catálogo/cierre hasta cubrir el sistema de APT completo y podar
-los paquetes de APT que Nix ya sustituye.
+Sesión M8g: el mantenimiento ya no se cuelga (stdin cerrado + `timeout 600`)
+y Droidloom corre entero desde el cierre con APT reducido a `apt`/`dpkg`/`nix`.
+Pendiente:
 
-El run de sistema `48012459772` terminó OK: artefacto `cache-x86_64` (31 MB,
-perfil `x86hd1...-user-environment`) descargado en `build/system-cache/`
-(ignorado por git). Con él se validó `activate --principal` en `recipe-test`
-(ver `PROGRESS.md`, sesión M8e).
+- Quinta ronda del crítico sobre `2738739`/`484aeb1` y los cambios de M8g.
+- Repetir poda y verificación en Termux Runtime.
+- Probar `pkg install/remove` tras la poda (ciclo del gestor Nix sin APT).
+- Publicar aarch64, teléfono físico y Releases.
+
+Procedimiento de recuperación si una poda forzada deja el prefijo sin shell:
+ejecutar el motor directamente con el bash del store
+(`$GEN/bin/bash $PREFIX/nix/bin/termux-nix-activate --prefix ... --generation
+... --journal ... --on-collision replace --protect bin/pkg --protect var`).
+Detalle en `PROGRESS.md` (M8g).
 
 ### Riesgos de M8
 

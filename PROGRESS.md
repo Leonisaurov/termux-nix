@@ -875,3 +875,94 @@ Fallos encontrados y corregidos en el camino:
 - `nix copy` inicializaba trazas en el directorio de cache: la cache del
   laboratorio necesita ser escribible por el usuario que corre nix (en CI
   corre como root).
+
+## Sesión M8g: cierre de APT en Droidloom y cuelgue del mantenimiento
+
+Dispositivo: Droidloom x86_64, Termux en display virtual, resultados por
+`logcat -s D8`. Cierre completo de CI `qmhbc0k9...-user-environment` activo.
+
+### Objetivo
+
+Podar los paquetes de APT ya sustituidos por el cierre y dejar solo
+`apt`/`dpkg` (escape hatch) y `nix` (port propio), sin que la reactivación se
+cuelgue.
+
+### Cuelgue de la reactivación (causa raíz y arreglo)
+
+Tras `deactivate` + `dpkg -r patch`, la reactivación principal se quedó con
+7 s de CPU en ~25 min y se interrumpió con Ctrl-C. El log terminaba en
+`termux-exec.postinst: End` y `activación registrada`: el motor había hecho su
+trabajo y el cuelgue estaba en el mantenimiento: `run_maint` ejecutaba los
+postinst del cierre sin cerrar stdin, así que un postinst que lee de la
+terminal espera para siempre en una sesión interactiva.
+
+Arreglo en `scripts/termux-nix-activate`:
+
+- `run_maint` ejecuta los scripts con `< /dev/null` y `timeout 600` cuando hay
+  `timeout` (se añadió a las herramientas de `setup_tools`).
+- Test nuevo `test_postinst_reading_stdin_does_not_hang`: el motor recibe como
+  stdin un pipe abierto que nunca da EOF; la activación debe terminar.
+
+### Comandos y salida
+
+```
+python3 -m unittest tests.test_activation -q   → Ran 35 tests ... OK
+python3 -m unittest tests.test_bootstrap_switch -q → Ran 29 tests ... OK
+bash -n scripts/termux-nix-activate             → OK
+shellcheck                                     → no instalado en esta máquina
+```
+
+En Droidloom, con el motor ya parcheado:
+
+```
+motor: dev-null=14 timeout=1
+delta rc=0                     (activate --principal con el journal activo)
+deactivate rc=0
+dpkg -r <15 paquetes>            → 3 quitados; el resto rc=1 por
+                                  dependencias (libacl→attr, fish→bc,
+                                  nix→brotli/zstd, apt/dpkg→zstd) o essential
+activate rc=0
+patch/bc/ed/gawk/less/zstd/xz    → funcionan desde el cierre de Nix
+bash=ok ls=ok sh=<store>/bin/sh
+```
+
+### Poda forzada e incidencias
+
+- `dpkg --force-depends --force-remove-essential -r` de lo que quedaba quitó
+  también `bash`/`sh`/`coreutils`: la reactivación lanzada con el frontend dio
+  `activate rc=126` (no hay `sh` en el prefijo) y el sistema quedó sin shell
+  nuevo.
+- Recuperación: ejecutar el motor directamente con el bash del store
+  (`$GEN/bin/bash $PREFIX/nix/bin/termux-nix-activate ...`) → `engine rc=0`,
+  prefijo completo otra vez.
+- Segunda ronda forzada: `activate rc=0`; dpkg se rompe a mitad (postrm sin
+  `sh`) y deja 78 `ri`, 4 `rH`, 3 `rc`.
+- Cierre: limpieza de `$PREFIX/var/lib/dpkg/status` (bloques de paquetes que no
+  sean `apt`/`dpkg`/`nix`), con copia `status.bak-pre-clean` y restauración si
+  `dpkg -l` dejaba de funcionar.
+
+Estado final verificado:
+
+```
+dpkg -l → solo apt, dpkg, nix (ii=3); dpkg --audit vacío
+apt 2.8.4 / dpkg 1.22.6 funcionan
+bash=ok  sh=<store>/bin/sh  patch=GNU patch 2.8.1
+termux-nix status → gestor nix, pkg shim verificado, catálogo 99 paquetes
+```
+
+### Limitaciones
+
+- Ningún paquete de APT se marca `ii` salvo los 3, pero la base de dpkg se
+  limpió por edición directa del status (no por dpkg). Los archivos que esos
+  paquetes registraban ya los provee Nix.
+- El forzado masivo deja el prefijo sin shell a mitad; usar el bash del store
+  para relanzar el motor es el procedimiento de recuperación.
+- Falta repetir el ciclo completo en Termux Runtime y probar
+  `pkg install/remove` después de la poda.
+
+### Siguiente paso
+
+- Quinta ronda del crítico sobre `2738739`/`484aeb1` y este cambio.
+- Repetir poda y verificación en Termux Runtime.
+- Probar `pkg install/remove` tras la poda para confirmar el ciclo del gestor
+  Nix sin APT.
