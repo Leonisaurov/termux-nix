@@ -591,3 +591,51 @@ origen y además se validan las firmas de los artefactos.
 
 M8: activación S1 por generaciones sobre `$PREFIX` y `pkg` nativo que opere el
 perfil del sistema con journal y rollback (ver `HANDOFF.md`).
+
+## Sesión M8 (en curso): activación S1 por generaciones
+
+### Objetivo
+
+Materializar la generación activa del perfil en `$PREFIX` con journal y
+rollback, y exponerlo desde `termux-nix`, sin depender de Python en el
+dispositivo.
+
+### Entregables
+
+- `scripts/termux-nix-activate` (bash): enlaces al store, conffiles con merge
+  de 3 vías por hashes (`--upgrade-from`), política de colisión
+  `fail|keep|replace`, journal TSV con backup, `--dry-run`, `--revert` y
+  `--rollback`. `--store` separa el store lógico del prefijo de activación
+  (staging).
+- `termux-nix activate|deactivate` y línea de activación en `status`; el
+  bootstrap instala el motor junto a `termux-nix`.
+- `tests/test_activation.py`: 12 tests (enlaces, colisiones, conffiles,
+  upgrade 3 vías, dry-run, rollback de directorios, journal activo, rechazo
+  fuera del store). Suite total: 45 tests.
+
+### Validación (nivel 2 y 3)
+
+`recipe-test` (Termux Runtime x86_64), generación `agyg377b…-user-environment`:
+
+- Activación en prefijo staging + rollback: `restos staging: 0`.
+- Activación sobre el prefijo real con `--on-collision keep`:
+  `221 colisiones conservadas`; `$PREFIX/bin/hello` → store; `hello` imprime
+  `Hello, world!`.
+- `termux-nix deactivate`: `hello retirado`, `activación: ninguna`.
+
+Droidloom x86_64 (Android 17), mismo flujo vía driver: `226 entradas`,
+`221 colisiones`, `Hello, world!`, `hello-retirado`,
+`=== M8 device end fails=0 ===`.
+
+### Decisiones y límites
+
+- Una activación activa a la vez: activar con journal existente exige
+  `--revert`. El upgrade Nix→Nix con diff de generaciones queda pendiente;
+  `--upgrade-from` está pensado para migrar conffiles de un prefijo de APT.
+- `activate` usa `keep` por defecto: en coexistencia solo añade lo que APT no
+  tiene y registra el resto como colisión.
+- No es atómico por rename de staging (journal + rollback sí); los scripts de
+  mantenimiento (`postinst/prerm`, B5) y la activación del prefijo completo
+  (fase principal) siguen pendientes.
+- `pkg install/remove` todavía no dispara la activación (criterio 3 de M8
+  pendiente).

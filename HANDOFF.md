@@ -27,8 +27,9 @@ GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU) y
 en Android real x86_64 (Droidloom). La binary cache firmada se genera en CI
 con paridad de store paths verificada y ya se consume en el dispositivo. El
 bootstrap mínimo (`nix-bootstrap-init`) y el cambio de gestor en coexistencia
-(`termux-nix switch`) funcionan en Termux Runtime x86_64; falta publicar,
-aarch64/teléfono físico y la activación S1 por generaciones.
+(`termux-nix switch`) funcionan en Termux Runtime x86_64 y Droidloom; la
+activación S1 (`termux-nix activate/deactivate`) está validada en ambos y le
+falta integrarse en `pkg`. Falta publicar, aarch64 y teléfono físico.
 
 ## Lo que NO hay que repetir
 
@@ -70,6 +71,9 @@ aarch64/teléfono físico y la activación S1 por generaciones.
   la cache HTTP, lo activa, instala `termux-nix` y deja journal/rollback;
   `scripts/termux-nix switch --to nix|apt` cambia `pkg` reversiblemente y el
   frontend `pkg` instala/ejecuta/desinstala paquetes del catálogo.
+- Activación S1 M8: `scripts/termux-nix-activate` materializa la generación en
+  `$PREFIX` con conffiles de 3 vías, colisiones y journal rollback;
+  `termux-nix activate/deactivate` validado en Termux Runtime y Droidloom.
 
 Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
 SELinux deshabilitado). No validado: **teléfono físico** ni aarch64.
@@ -96,33 +100,33 @@ Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello`,
 aarch64, Droidloom/teléfono y decidir si `nix` entra al perfil desde CI en vez
 del puente de la capa 0.
 
-## Siguiente hito: M8 — activación S1 por generaciones y `pkg` nativo
+## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 
 Objetivo: tras el bootstrap de coexistencia, materializar la generación del
 perfil en `$PREFIX` (excepto `nix/`) con journal y rollback, y que `pkg`
 opere el perfil del sistema en lugar de solo el perfil de usuario.
 
-Criterio de aceptación:
+Hecho y validado (nivel 2 `recipe-test` y nivel 3 Droidloom, `fails=0`):
 
-1. `termux-nix activate` aplica la generación activa a `$PREFIX` con la
-   semántica de `termux-link.py` (colisiones, conffiles de 3 vías, journal).
-2. `termux-nix deactivate` (o `switch --to apt`) retira los enlaces y restaura
-   los conffiles sin pisar cambios del usuario.
-3. `pkg install/remove` actualiza el perfil del sistema y activa la nueva
-   generación de forma atómica; un fallo no deja el prefijo a medias.
-4. APT sigue operativo como escape hatch durante todo M8.
-5. Validado en `recipe-test` y, si Droidloom sigue disponible, en Android
-   real x86_64.
-6. Activación idempotente y rollback probado.
+- `scripts/termux-nix-activate` en bash: enlaces, conffiles de 3 vías,
+  colisiones `fail|keep|replace`, journal TSV con backup, `--dry-run`,
+  `--revert`, `--rollback` y `--store` para staging.
+- `termux-nix activate|deactivate`; `status` muestra la activación.
+- Activación real con `keep`: 221 colisiones conservadas, `hello` ejecuta,
+  `deactivate` lo retira. 12 tests nuevos (45 en total).
 
-### Primeros pasos
+Criterio de aceptación restante:
 
-1. Decidir cómo se ejecuta la activación: `termux-link.py` necesita python
-   (no esencial); portar a bash o empaquetar el intérprete en el perfil.
-2. Añadir `activate`/`deactivate` a `termux-nix` con journal por generación.
-3. Resolver colisiones con archivos de APT: precedencia, `.dpkg-new` y
-   política no interactiva.
-4. Repetir en Droidloom y actualizar `ACTIVATION-DESIGN.md`.
+1. `pkg install/remove` actualiza el perfil y activa la nueva generación de
+   forma atómica; un fallo no deja el prefijo a medias.
+2. Upgrade Nix→Nix por diff de generaciones (hoy exige `--revert`).
+3. Scripts `postinst/prerm` y alternativas (B5).
+4. Activación del prefijo completo en modo principal (reemplazo de `usr/`).
+
+### Siguiente paso
+
+Integrar la activación en la transacción de `pkg install/remove` (perfil +
+activación con rollback conjunto) y medir el espacio del cierre activado.
 
 ### Riesgos de M8
 

@@ -6,10 +6,13 @@
 #   termux-nix status
 #   termux-nix switch --to nix|apt [--force]
 #   termux-nix switch --rollback
+#   termux-nix activate [--on-collision keep|replace|fail] [--dry-run]
+#   termux-nix deactivate
 #   termux-nix pkg <comando> [args...]
 #
 # Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
-# $PREFIX/bin/pkg, y se revierte con `switch --to apt` o `--rollback`.
+# $PREFIX/bin/pkg (y lo que active S1), y se revierte con `switch --to apt`,
+# `--rollback` o `deactivate`.
 set -euo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
@@ -180,6 +183,59 @@ cmd_switch() {
     esac
 }
 
+profile_current_path() {
+    local link=$PROFILE target
+    [ -L "$link" ] || return 1
+    while [ -L "$link" ]; do
+        target=$(readlink "$link")
+        case "$target" in
+            /*) link=$target ;;
+            *) link=$(dirname "$link")/$target ;;
+        esac
+    done
+    printf '%s\n' "$link"
+}
+
+activation_journal() { printf '%s\n' "$STATE_DIR/activation.tsv"; }
+
+activation_engine() {
+    local engine=$NIX_ROOT/bin/termux-nix-activate
+    [ -x "$engine" ] || die "falta $engine (reinstala el bootstrap)"
+    printf '%s\n' "$engine"
+}
+
+cmd_activate() {
+    local mode=keep gen upgrade='' engine
+    local -a dry=() extra=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --on-collision) mode=${2-}; shift 2 ;;
+            --dry-run) dry=(--dry-run); shift ;;
+            -h|--help)
+                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--dry-run]\n'
+                return 0 ;;
+            *) die "opción desconocida: $1" ;;
+        esac
+    done
+    gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    [ ! -f "$STATE_DIR/activation.current" ] \
+        || upgrade=$(cat "$STATE_DIR/activation.current")
+    [ -z "$upgrade" ] || extra=(--upgrade-from "$upgrade")
+    engine=$(activation_engine)
+    "$engine" --prefix "$PREFIX" --generation "$gen" \
+        --journal "$(activation_journal)" --on-collision "$mode" \
+        "${extra[@]}" "${dry[@]}"
+    [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
+}
+
+cmd_deactivate() {
+    local journal
+    journal=$(activation_journal)
+    [ -f "$journal" ] || die "no hay activación que revertir"
+    "$(activation_engine)" --rollback --journal "$journal"
+    rm -f "$STATE_DIR/activation.current"
+}
+
 cmd_status() {
     local nix_bin='' pkg_sha='' shim_sha=''
     nix_bin="$PROFILE/bin/nix"
@@ -205,6 +261,13 @@ cmd_status() {
             "$(wc -l < "$CATALOG")"
     else
         printf 'catálogo: ausente (%s)\n' "$CATALOG"
+    fi
+    if [ -f "$(activation_journal)" ]; then
+        printf 'activación: %s entradas en %s\n' \
+            "$(($(wc -l < "$(activation_journal)") - 1))" \
+            "$(activation_journal)"
+    else
+        printf 'activación: ninguna\n'
     fi
 }
 
@@ -318,6 +381,8 @@ main() {
     case "$cmd" in
         status) cmd_status ;;
         switch) cmd_switch "$@" ;;
+        activate) cmd_activate "$@" ;;
+        deactivate) cmd_deactivate ;;
         pkg) cmd_pkg "$@" ;;
         -h|--help|help) usage ;;
         *) usage; exit 2 ;;

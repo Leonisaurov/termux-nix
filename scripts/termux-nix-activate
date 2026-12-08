@@ -1,0 +1,272 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# termux-nix-activate: activa una generación del store de Nix en $PREFIX (S1).
+#
+# - Archivos normales: symlink al store.
+# - Conffiles (``nix-support/control/conffiles``): se copian al prefijo. Con
+#   ``--upgrade-from`` se hace merge de 3 vías con hashes, como dpkg:
+#   usuario sin modificar -> se instala el nuevo; usuario modificado -> se
+#   conserva y se escribe ``.dpkg-new`` si el paquete nuevo también cambió.
+# - Colisiones con archivos existentes: ``--on-collision fail`` (default),
+#   ``keep`` (se conserva lo existente y se registra) o ``replace`` (se guarda
+#   backup y se enlaza).
+# - Journal TSV con rollback: no elimina ni pisa cambios del usuario.
+#
+# Uso:
+#   termux-nix-activate --generation STORE_PATH --journal FILE [opciones]
+#   termux-nix-activate --rollback --journal FILE
+#
+# Opciones:
+#   --prefix DIR           prefijo a activar (default /data/data/com.termux/files/usr)
+#   --store DIR            store lógico (default PREFIX/nix/store); permite
+#                          activar en un staging con el store en otro sitio
+#   --generation PATH      generación del store a activar
+#   --upgrade-from PATH    generación anterior (conffiles de 3 vías)
+#   --journal FILE         journal de la activación
+#   --on-collision MODE    fail | keep | replace (default fail)
+#   --dry-run              no escribe nada; muestra el plan
+#   --revert               revierte una activación previa antes de activar
+#   --rollback             revierte la activación del journal
+#
+# Una activación nueva con journal activo se rechaza salvo --revert: el
+# upgrade Nix→Nix con diff de generaciones aún no está implementado, y
+# --upgrade-from sirve para migrar conffiles de un prefijo gestionado por APT.
+set -euo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+STORE=''
+GENERATION=''
+UPGRADE_FROM=''
+JOURNAL=''
+ON_COLLISION=fail
+DRY_RUN=0
+ROLLBACK=0
+REVERT=0
+
+die() { printf 'termux-nix-activate: %s\n' "$*" >&2; exit 1; }
+note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix) PREFIX=${2-}; shift 2 ;;
+        --store) STORE=${2-}; shift 2 ;;
+        --generation) GENERATION=${2-}; shift 2 ;;
+        --upgrade-from) UPGRADE_FROM=${2-}; shift 2 ;;
+        --journal) JOURNAL=${2-}; shift 2 ;;
+        --on-collision) ON_COLLISION=${2-}; shift 2 ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --revert) REVERT=1; shift ;;
+        --rollback) ROLLBACK=1; shift ;;
+        -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "opción desconocida: $1" ;;
+    esac
+done
+
+[ -n "$JOURNAL" ] || die "falta --journal"
+BACKUP_DIR=${BACKUP_DIR:-${JOURNAL%.tsv}.backup}
+TAB=$'\t'
+declare -A CONFFILES=()
+
+sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
+
+record() { # kind path source sha256 backup
+    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$JOURNAL"
+}
+
+ensure_dir() { # crea los directorios que falten y los registra
+    local dir=$1
+    local -a missing=()
+    while [ ! -d "$dir" ]; do
+        missing=("$dir" "${missing[@]}")
+        dir=$(dirname "$dir")
+    done
+    for dir in "${missing[@]}"; do
+        [ "$DRY_RUN" -eq 1 ] || mkdir "$dir"
+        record dir "$dir" - - -
+    done
+}
+
+backup_target() { # mueve el objetivo a BACKUP_DIR y devuelve la ruta del backup
+    local src=$1 rel dest
+    rel=${src#"$PREFIX"/}
+    dest=$BACKUP_DIR/$rel
+    if [ "$DRY_RUN" -eq 0 ]; then
+        mkdir -p "$(dirname "$dest")"
+        mv "$src" "$dest"
+    fi
+    printf '%s\n' "$dest"
+}
+
+read_conffiles() {
+    local file=$1 line
+    CONFFILES=()
+    [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        line=${line#"${line%%[![:space:]]*}"}
+        line=${line%"${line##*[![:space:]]}"}
+        [ -n "$line" ] || continue
+        case "$line" in
+            "$PREFIX"/*) CONFFILES[${line#"$PREFIX"/}]=1 ;;
+            *) note "conffile fuera del prefijo Termux, se ignora: $line" ;;
+        esac
+    done < "$file"
+}
+
+handle_conffile() { # source target rel
+    local source=$1 target=$2 rel=$3
+    local new_hash user_hash old_hash='' old_source='' backup='' dist=''
+    new_hash=$(sha256_of "$source")
+
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+        ensure_dir "$(dirname "$target")"
+        [ "$DRY_RUN" -eq 1 ] || cp -p "$source" "$target"
+        record conffile-new "$target" "$source" "$new_hash" -
+        return 0
+    fi
+
+    user_hash=$(sha256_of "$target")
+    old_source=$UPGRADE_FROM/$rel
+    if [ -n "$UPGRADE_FROM" ] && [ -f "$old_source" ]; then
+        old_hash=$(sha256_of "$old_source")
+        if [ "$user_hash" = "$old_hash" ] && [ "$new_hash" != "$old_hash" ]; then
+            backup=$(backup_target "$target")
+            [ "$DRY_RUN" -eq 1 ] || cp -p "$source" "$target"
+            record conffile-replaced "$target" "$source" "$new_hash" "$backup"
+            return 0
+        fi
+        [ "$new_hash" != "$old_hash" ] || return 0
+    fi
+
+    if [ "$user_hash" != "$new_hash" ]; then
+        dist=$target.dpkg-new
+        if [ ! -e "$dist" ]; then
+            [ "$DRY_RUN" -eq 1 ] || cp -p "$source" "$dist"
+            record dpkg-new "$dist" "$source" "$new_hash" -
+        fi
+    fi
+}
+
+activate() {
+    local source rel target backup collisions=0
+    local -a files=()
+    local store=${STORE:-$PREFIX/nix/store}
+    [ -d "$GENERATION" ] || die "no existe la generación: $GENERATION"
+    case "$GENERATION" in
+        "$store"/*) ;;
+        *) die "la generación debe estar en $store: $GENERATION" ;;
+    esac
+    case "$ON_COLLISION" in
+        fail|keep|replace) ;;
+        *) die "--on-collision inválido: $ON_COLLISION" ;;
+    esac
+    if [ -f "$JOURNAL" ]; then
+        if [ "$REVERT" -eq 1 ]; then
+            note "hay una activación previa; se revierte antes de continuar"
+            rollback
+        else
+            die "hay una activación activa en $JOURNAL; usa --revert o deactivate"
+        fi
+    fi
+    read_conffiles "$GENERATION/nix-support/control/conffiles"
+
+    mkdir -p "$(dirname "$JOURNAL")"
+    printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$JOURNAL"
+
+    mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
+    for source in "${files[@]}"; do
+        rel=${source#"$GENERATION"/}
+        case "$rel" in nix-support/control/*) continue ;; esac
+        target=$PREFIX/$rel
+        if [ -n "${CONFFILES[$rel]+x}" ]; then
+            handle_conffile "$source" "$target" "$rel"
+            continue
+        fi
+        if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
+            continue
+        fi
+        if [ -e "$target" ] || [ -L "$target" ]; then
+            case "$ON_COLLISION" in
+                keep)
+                    record collision "$target" "$source" - -
+                    collisions=$((collisions + 1))
+                    continue
+                    ;;
+                fail)
+                    die "colisión en $target (usa --on-collision keep|replace)"
+                    ;;
+                replace)
+                    if [ -d "$target" ] && [ ! -L "$target" ]; then
+                        die "no se reemplaza el directorio $target"
+                    fi
+                    backup=$(backup_target "$target")
+                    [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+                    record replaced "$target" "$source" - "$backup"
+                    continue
+                    ;;
+            esac
+        else
+            ensure_dir "$(dirname "$target")"
+        fi
+        [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+        record symlink "$target" "$source" - -
+    done
+
+    note "activación registrada en $JOURNAL (colisiones conservadas: $collisions)"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        note "dry-run: no se modificó el prefijo"
+    fi
+}
+
+rollback() {
+    local -a lines=()
+    local i kind path source sha backup
+    [ -f "$JOURNAL" ] || die "no existe el journal: $JOURNAL"
+    mapfile -t lines < "$JOURNAL"
+    for (( i=${#lines[@]}-1; i>=1; i-- )); do
+        IFS=$TAB read -r kind path source sha backup <<< "${lines[$i]}"
+        case "$kind" in
+            symlink)
+                if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ]; then
+                    rm -f "$path"
+                else
+                    note "se conserva (cambió): $path"
+                fi
+                ;;
+            conffile-new|dpkg-new)
+                if [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ]; then
+                    rm -f "$path"
+                else
+                    note "conffile modificado, se conserva: $path"
+                fi
+                ;;
+            conffile-replaced)
+                if [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ] \
+                        && [ -f "$backup" ]; then
+                    mv "$backup" "$path"
+                else
+                    note "conffile modificado, se conserva: $path"
+                fi
+                ;;
+            replaced)
+                if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ] \
+                        && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
+                    rm -f "$path"
+                    mv "$backup" "$path"
+                else
+                    note "se conserva (cambió): $path"
+                fi
+                ;;
+            dir) rmdir "$path" 2>/dev/null || true ;;
+            collision) : ;;
+        esac
+    done
+    rm -f "$JOURNAL"
+    note "activación revertida"
+}
+
+if [ "$ROLLBACK" -eq 1 ]; then
+    rollback
+else
+    [ -n "$GENERATION" ] || die "falta --generation (o usa --rollback)"
+    activate
+fi

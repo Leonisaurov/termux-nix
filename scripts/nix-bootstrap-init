@@ -182,17 +182,24 @@ write_config() {
 }
 
 install_termux_nix() {
-    local src=$TERMUX_NIX_SRC
-    if [ -z "$src" ]; then
-        src=$(dirname "$0")/termux-nix
-        [ -f "$src" ] || return 0
+    local dir name src
+    if [ -n "$TERMUX_NIX_SRC" ]; then
+        dir=$(dirname "$TERMUX_NIX_SRC")
+    else
+        dir=$(dirname "$0")
     fi
-    [ -f "$src" ] || die "no existe --termux-nix: $src"
     mkdir -p "$NIX_ROOT/bin"
-    cp "$src" "$NIX_ROOT/bin/termux-nix.tmp"
-    chmod 755 "$NIX_ROOT/bin/termux-nix.tmp"
-    mv "$NIX_ROOT/bin/termux-nix.tmp" "$NIX_ROOT/bin/termux-nix"
-    note "termux-nix instalado en $NIX_ROOT/bin/termux-nix"
+    for name in termux-nix termux-nix-activate; do
+        src=$dir/$name
+        if [ ! -f "$src" ]; then
+            [ "$name" = termux-nix ] && die "no existe --termux-nix: $src"
+            continue
+        fi
+        cp "$src" "$NIX_ROOT/bin/$name.tmp"
+        chmod 755 "$NIX_ROOT/bin/$name.tmp"
+        mv "$NIX_ROOT/bin/$name.tmp" "$NIX_ROOT/bin/$name"
+        note "$name instalado en $NIX_ROOT/bin/$name"
+    done
 }
 
 import_catalog() {

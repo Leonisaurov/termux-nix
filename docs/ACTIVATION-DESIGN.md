@@ -95,14 +95,16 @@ modifican store paths.
 
 | Pieza | Estado |
 | --- | --- |
-| Enlaces por archivo con colisión, journal y rollback | prototipo OK |
-| Conffiles conservadores (no pisar) | prototipo OK |
-| Conffiles 3 vías (con `--upgrade-from`, hashes y `.dpkg-new`) | prototipo OK |
+| Enlaces por archivo con colisión, journal y rollback | OK en bash (`scripts/termux-nix-activate`, validado en `recipe-test` y Droidloom) |
+| Conffiles conservadores (no pisar) | OK en bash |
+| Conffiles 3 vías (con `--upgrade-from`, hashes y `.dpkg-new`) | OK en bash |
 | Extracción de `control/` al store | prototipo OK |
+| `termux-nix activate/deactivate` | OK; `pkg` aún no lo dispara |
 | Transacción con scripts en staging | diseño |
 | Shims declarativos | diseño |
 | Backend proot de contención | diseño, pendiente autorización |
-| Activación atómica de generación | diseño |
+| Activación atómica de generación | diseño (hoy journal + rollback) |
+| Activación del prefijo completo (modo principal) | diseño |
 
 ## Criterios de aceptación futuros
 

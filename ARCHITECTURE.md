@@ -128,4 +128,4 @@ conversor ──► packages.json ──► derivaciones ──► store paths
 | Android real | emulado (Droidloom x86_64); teléfono físico **no validado** |
 | Catálogo completo | prototipo con cierres pequeños |
 | Bootstrap/switch de coexistencia | implementado y validado en Termux Runtime (M7) |
-| Nix como gestor principal | diseñado (activación S1 en M8) |
+| Nix como gestor principal | activación S1 en curso (activate/deactivate validados) |
