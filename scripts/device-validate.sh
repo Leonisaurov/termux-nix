@@ -147,8 +147,9 @@ report() {
 raw=$(report)
 if [ "$JSON" = 1 ]; then
     # Salida JSON simple (sin dependencias externas más allá de sed).
-    rendered=$(printf '%s\n' "$raw" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/  "/; s/$/",/')
-    rendered="{\"lines\": [\n${rendered%?}\n]}"
+    body=$(printf '%s\n' "$raw" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/    "/; s/$/",/')
+    body=${body%?}
+    rendered=$(printf '{\n  "lines": [\n%s\n  ]\n}' "$body")
 else
     rendered=$raw
 fi
