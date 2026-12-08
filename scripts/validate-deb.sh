@@ -39,7 +39,9 @@ while IFS= read -r -d '' f; do
     [ "$(head -c4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || continue
     COUNT=$((COUNT + 1))
     hdr=$(readelf -h "$f")
-    interp=$(readelf -l "$f" | grep -A1 INTERP | grep -o '/system/bin/[a-z0-9]*' || true)
+    # El path del intérprete aparece en la línea "[Requesting program
+    # interpreter: ...]", no necesariamente en la línea siguiente a INTERP.
+    interp=$(readelf -l "$f" | grep -o '/system/bin/linker[0-9]*' | head -1 || true)
     dyn=$(readelf -d "$f" 2>/dev/null || true)
     if ! grep -q "$MACHINE_RE" <<<"$hdr"; then
         echo "ERROR arch: $f"; grep Machine <<<"$hdr"; FAIL=1
