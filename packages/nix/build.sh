@@ -8,12 +8,12 @@ TERMUX_PKG_SRCURL=https://github.com/NixOS/nix/archive/refs/tags/${TERMUX_PKG_VE
 TERMUX_PKG_SHA256=9e1efb11f65046ea2b02d2a57c07369e354ac619938d638051fff083fcdc5be3
 TERMUX_PKG_AUTO_UPDATE=true
 TERMUX_PKG_DEPENDS="bash, boost, brotli, libandroid-glob, libarchive, libblake3, libc++, libcurl, libgc, libgit2, libsodium, libsqlite, lowdown, lsof, nlohmann-json, openssl, readline, toml11, zstd"
-TERMUX_PKG_BUILD_DEPENDS="bison, flex"
+TERMUX_PKG_BUILD_DEPENDS="bison, flex, patchelf"
 TERMUX_PKG_CONFFILES="etc/nix/nix.conf"
 
-# -D*c_link_args: Bionic viejo no exporta glob/globfree (libandroid-glob) y
-# Meson no hereda el -rpath=$PREFIX/lib que el toolchain pondría vía LDFLAGS
-# (el script de configure lo vacía). Sin RUNPATH, nix no encuentra sus .so.
+# -D*c_link_args: Bionic viejo no exporta glob/globfree; Termux los aporta en
+# libandroid-glob. El RUNPATH hacia $PREFIX/lib se fija con patchelf tras
+# instalar (Meson vacía LDFLAGS y el -rpath de Meson no llega al ELF cruzado).
 TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:store-dir=$TERMUX_PREFIX/nix/store
 -Dlocalstatedir=$TERMUX_PREFIX/nix/var
@@ -25,8 +25,8 @@ TERMUX_PKG_EXTRA_CONFIGURE_ARGS="
 -Dlibstore:seccomp-sandboxing=disabled
 -Dlibcmd:readline-flavor=readline
 -Dlibexpr:gc=enabled
--Dc_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob,-rpath,$TERMUX_PREFIX/lib
--Dcpp_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob,-rpath,$TERMUX_PREFIX/lib
+-Dc_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob
+-Dcpp_link_args=-Wl,-L$TERMUX_PREFIX/lib,-landroid-glob
 -Dunit-tests=false
 -Dfunctional-tests=false
 -Ddoc-gen=false
@@ -85,9 +85,16 @@ termux_step_post_make_install() {
 		ssl-cert-file = $TERMUX_PREFIX/etc/tls/cert.pem
 	EOF
 
-	# Diagnóstico de CI: el RUNPATH debe existir antes del massage.
+	# El -rpath que se pasa a Meson no llega al binario en el build cruzado
+	# (verificado en CI: ni bin/nix ni las libs tienen RUNPATH tras install).
+	# Se fija explícitamente en todos los ELF instalados.
+	local f
+	while IFS= read -r -d '' f; do
+		if [ "$(head -c4 "$f" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ]; then
+			patchelf --set-rpath "$TERMUX_PREFIX/lib" "$f"
+		fi
+	done < <(find "$TERMUX_PREFIX/bin" "$TERMUX_PREFIX/lib" -type f -print0)
+
 	llvm-readelf -d "$TERMUX_PREFIX/bin/nix" | grep -E 'RUNPATH|RPATH' \
-		|| echo "DIAG: bin/nix SIN RUNPATH tras install"
-	llvm-readelf -d "$TERMUX_PREFIX/lib/libnixutil.so" | grep -E 'RUNPATH|RPATH' \
-		|| echo "DIAG: libnixutil.so SIN RUNPATH tras install"
+		|| termux_error_exit "bin/nix sin RUNPATH tras patchelf"
 }
