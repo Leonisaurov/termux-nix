@@ -32,6 +32,9 @@ index=
 out_dir=
 seeds=()
 key_file=
+make_profile=0
+make_catalog=0
+extra_paths=()
 
 usage() {
   cat >&2 <<'EOF'
@@ -43,6 +46,10 @@ uso: build-cache.sh --arch ARCH --index PACKAGES --seed PAQUETE [--seed ...] --o
   --out-dir DIR     directorio de salida
   --prefix DIR      prefijo Termux (default /data/data/com.termux/files/usr)
   --key-file FILE   clave secreta ed25519 para firmar (default: efímera)
+  --profile         crea un perfil por defecto con las salidas (+ --extra-path)
+                    y lo exporta; es el perfil del bootstrap
+  --catalog         escribe catalog.tsv (nombre, versión, store path) para pkg
+  --extra-path PATH store path adicional dentro del perfil (repetible)
 EOF
 }
 
@@ -56,6 +63,9 @@ while [ $# -gt 0 ]; do
     --out-dir) out_dir=${2-}; shift 2 ;;
     --prefix) prefix=${2-}; shift 2 ;;
     --key-file) key_file=${2-}; shift 2 ;;
+    --profile) make_profile=1; shift ;;
+    --catalog) make_catalog=1; shift ;;
+    --extra-path) extra_paths+=("${2-}"); shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) usage; die "argumento desconocido: $1" ;;
   esac
@@ -69,7 +79,7 @@ done
 if [ -n "$key_file" ] && [ ! -f "$key_file" ]; then
   die "no existe la clave: $key_file"
 fi
-for tool in nix nix-build nix-instantiate nix-store python3; do
+for tool in nix nix-build nix-instantiate nix-store nix-env python3; do
   command -v "$tool" >/dev/null || die "falta $tool en PATH"
 done
 for tool in bash dpkg-deb; do
@@ -94,6 +104,10 @@ experimental-features = nix-command flakes
 build-users-group =
 sandbox = false
 filter-syscalls = false
+# El prefijo Termux contiene symlinks (/data/data -> /data/user/0 en Android).
+allow-symlinked-store = true
+# SELinux de Termux deniega link(2).
+auto-optimise-store = false
 system = $arch-android
 EOF
 
@@ -114,6 +128,24 @@ nix-instantiate "$work_dir/catalog/default.nix" "${attr_args[@]}" > "$work_dir/d
 nix-store --realise $(cat "$work_dir/drvs.txt") > "$work_dir/outputs.txt"
 cat "$work_dir/drvs.txt" "$work_dir/outputs.txt"
 
+profile_path=
+if [ "$make_profile" -eq 1 ]; then
+  echo "== perfil por defecto"
+  for p in "${extra_paths[@]}"; do
+    [ -e "$p" ] || die "no existe --extra-path: $p"
+  done
+  profile_root=$work_dir/profile/default
+  mkdir -p "$(dirname "$profile_root")"
+  # shellcheck disable=SC2046 # los paths no contienen espacios
+  nix-env -p "$profile_root" -i $(cat "$work_dir/outputs.txt") "${extra_paths[@]}"
+  # El perfil apunta a default-N-link y este al store path. Sin readlink -f:
+  # $PREFIX contiene symlinks y Nix rechaza el path resuelto.
+  link=$(readlink "$profile_root")
+  case "$link" in /*) ;; *) link=$(dirname "$profile_root")/$link ;; esac
+  profile_path=$(readlink "$link")
+  echo "perfil: $profile_path"
+fi
+
 echo "== firma"
 keys_dir=$work_dir/keys
 mkdir -p "$keys_dir"
@@ -127,8 +159,11 @@ public_key=$out_dir/public.key
 nix key convert-secret-to-public < "$secret_key" > "$public_key"
 
 mapfile -t sign_paths < <(
-  # shellcheck disable=SC2046
-  nix-store --query --requisites $(cat "$work_dir/drvs.txt" "$work_dir/outputs.txt") | sort -u
+  {
+    # shellcheck disable=SC2046
+    nix-store --query --requisites $(cat "$work_dir/drvs.txt" "$work_dir/outputs.txt")
+    [ -z "$profile_path" ] || printf '%s\n' "$profile_path"
+  } | sort -u
 )
 nix store sign --key-file "$secret_key" "${sign_paths[@]}"
 
@@ -139,8 +174,45 @@ echo "== verificación de la cache exportada"
 nix store verify --store "file://$cache_dir" --all --sigs-needed 1 \
   --trusted-public-keys "$(cat "$public_key")"
 
+if [ "$make_catalog" -eq 1 ]; then
+  echo "== catálogo pkg"
+  : > "$work_dir/seed-outputs.tsv"
+  for seed in "${seeds[@]}"; do
+    drv=$(nix-instantiate "$work_dir/catalog/default.nix" -A "$seed")
+    out=$(nix-store -q --outputs "$drv" | head -n1)
+    printf '%s\t%s\n' "$seed" "$out" >> "$work_dir/seed-outputs.tsv"
+  done
+  python3 - "$work_dir/catalog/packages.json" "$work_dir/seed-outputs.tsv" \
+      "$out_dir/catalog.tsv" <<'PY'
+import json
+import sys
+
+spec = json.load(open(sys.argv[1]))
+lines = []
+with open(sys.argv[2]) as fh:
+    for line in fh:
+        name, path = line.rstrip("\n").split("\t")
+        lines.append(f"{name}\t{spec[name]['version']}\t{path}")
+with open(sys.argv[3], "w") as fh:
+    fh.write("\n".join(lines) + ("\n" if lines else ""))
+PY
+fi
+
+{
+  [ -z "$profile_path" ] || printf 'PROFILE_PATH=%s\n' "$profile_path"
+  printf 'PUBLIC_KEY=%s\n' "$(cat "$public_key")"
+  printf 'STORE_DIR=%s\n' "$NIX_STORE_DIR"
+  printf 'ARCH=%s\n' "$arch"
+  printf 'GENERATED=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > "$out_dir/bootstrap.env"
+# También dentro de la cache: el dispositivo puede pedirlos por HTTP.
+cp "$out_dir/bootstrap.env" "$cache_dir/bootstrap.env"
+[ "$make_catalog" -eq 0 ] || cp "$out_dir/catalog.tsv" "$cache_dir/catalog.tsv"
+
 echo "== manifest"
 export MANIFEST_ARCH=$arch MANIFEST_STORE_DIR=$NIX_STORE_DIR
+export MANIFEST_PROFILE_PATH=$profile_path
+export MANIFEST_CATALOG=$make_catalog
 export MANIFEST_SEEDS="${seeds[*]}"
 export MANIFEST_INDEX_SHA256
 MANIFEST_INDEX_SHA256=$(sha256sum "$index" | cut -d' ' -f1)
@@ -162,6 +234,8 @@ with open(sys.argv[1], "w") as f:
             "index_sha256": os.environ["MANIFEST_INDEX_SHA256"],
             "public_key": os.environ["MANIFEST_PUBLIC_KEY"],
             "nix_version": os.environ["MANIFEST_NIX_VERSION"],
+            "profile_path": os.environ["MANIFEST_PROFILE_PATH"],
+            "catalog": os.environ["MANIFEST_CATALOG"] == "1",
             "drvs": open(sys.argv[2]).read().split(),
             "outputs": open(sys.argv[3]).read().split(),
         },

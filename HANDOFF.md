@@ -4,7 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-08. Último commit de producto: `d0573eb`.
+Última actualización: 2026-12-08 (sesión M7). Último commit de producto: el
+de la sesión M7 (`git log -1`).
 CI `build` verde (último run `47986769477`, con el `postinst` corregido):
 `nix` compilado para x86_64 y aarch64.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
@@ -12,6 +13,10 @@ artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
 en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
 ejecutado; corregido el `postinst` que no creaba `var/nix`. Falta aarch64,
 teléfono físico y publicación.
+M7 validado en Termux Runtime x86_64: bootstrap del store/perfil desde la
+cache firmada y switch reversible de `pkg` APT↔Nix (detalle en `PROGRESS.md`).
+El workflow `cache` ya genera perfil y catálogo, pero el artefacto de bootstrap
+con el perfil mínimo aún no se ha lanzado en CI.
 
 ## Estado en una frase
 
@@ -19,9 +24,10 @@ Nix 2.36.0 ya es un binario Bionic nativo que funciona con store en
 `$PREFIX/nix/store`; las recetas de termux-packages construyen el `.deb` en
 GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU) y
 en Android real x86_64 (Droidloom). La binary cache firmada se genera en CI
-con paridad de store paths verificada y ya se consume en el dispositivo; falta
-publicarla, aarch64/teléfono físico, la activación por generaciones y el
-bootstrap.
+con paridad de store paths verificada y ya se consume en el dispositivo. El
+bootstrap mínimo (`nix-bootstrap-init`) y el cambio de gestor en coexistencia
+(`termux-nix switch`) funcionan en Termux Runtime x86_64; falta publicar,
+aarch64/teléfono físico y la activación S1 por generaciones.
 
 ## Lo que NO hay que repetir
 
@@ -36,6 +42,12 @@ bootstrap.
   usuario). `auto-optimise-store = false`.
 - No asumir que el sandbox de Nix funciona: se sondea en runtime. El modo
   proot está autorizado como experimental y Nix nunca corre bajo proot.
+- No reutilizar un `--out-dir` de `build-cache.sh` entre ejecuciones: la cache
+  existente no se sobrescribe y se mezclan firmas de claves efímeras distintas.
+- Nix cachea `.narinfo` en `$HOME/.cache/nix/binary-cache-v8.sqlite`; si una
+  firma válida se rechaza, borra esa cache antes de depurar otra cosa.
+- El `pkg` del sistema solo lo toca `termux-nix switch`; el estado y el
+  journal viven en `$PREFIX/nix/var/lib/termux-nix`.
 
 ## Verificado (nivel 2, Termux Runtime)
 
@@ -53,53 +65,71 @@ bootstrap.
   (3041/3046, sin ciclos, `valkey` sin resolver).
 - Activación S1: `scripts/termux-link.py` con colisiones, journal, rollback y
   merge de conffiles de 3 vías.
+- Bootstrap M7: `scripts/nix-bootstrap-init` importa el perfil firmado desde
+  la cache HTTP, lo activa, instala `termux-nix` y deja journal/rollback;
+  `scripts/termux-nix switch --to nix|apt` cambia `pkg` reversiblemente y el
+  frontend `pkg` instala/ejecuta/desinstala paquetes del catálogo.
 
 Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
 SELinux deshabilitado). No validado: **teléfono físico** ni aarch64.
 
-## Siguiente hito: M7 — bootstrap mínimo y cambio de gestor (coexistencia)
+## M7 (cerrado en laboratorio) — bootstrap mínimo y switch de coexistencia
 
-Objetivo: que un Termux limpio instale el puente Nix, inicialice su store y
-perfil desde la binary cache firmada, y pueda cambiar `pkg` de APT a Nix y
-volver, **sin reemplazar `usr/`** (ADR-0009, modo coexistencia). Es el paso
-previo a convertir Nix en el gestor principal.
+Cerrado a nivel 2 (Termux Runtime x86_64) con cache generada en el propio
+Termux; el artefacto de bootstrap de CI aún no se ha ejecutado. Detalle:
+`PROGRESS.md`.
+
+- `scripts/nix-bootstrap-init`: store/DB, `nix.conf` propio en
+  `$PREFIX/nix/etc`, perfil importado con firma verificada y activado con
+  `nix-env --set`, catálogo, `termux-nix`, journal y `--rollback`. Si el
+  perfil no trae `nix`, importa el binario de la capa 0 como store path.
+- `scripts/termux-nix`: `switch --to nix|apt`, `--rollback`, `status` y
+  frontend `pkg` (`install/remove/upgrade/search/info/list-installed/files/
+  run/clean`, escape `--apt`).
+- `scripts/build-cache.sh --profile --catalog`: perfil firmado,
+  `bootstrap.env` y `catalog.tsv` dentro de la cache; `cache.yml` los sube.
+- Criterios M7 1-5 validados en `recipe-test`; el 6 es parcial (cache local,
+  no artefacto de CI).
+
+Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello`,
+aarch64, Droidloom/teléfono y decidir si `nix` entra al perfil desde CI en vez
+del puente de la capa 0.
+
+## Siguiente hito: M8 — activación S1 por generaciones y `pkg` nativo
+
+Objetivo: tras el bootstrap de coexistencia, materializar la generación del
+perfil en `$PREFIX` (excepto `nix/`) con journal y rollback, y que `pkg`
+opere el perfil del sistema en lugar de solo el perfil de usuario.
 
 Criterio de aceptación:
 
-1. `scripts/nix-bootstrap-init` (nuevo) crea
-   `$PREFIX/nix/{store,var/nix,var/log/nix}`, inicializa la DB
-   (`nix-store --init`) e importa el perfil por defecto (`nix`, `bash`,
-   `coreutils`, CA certs) desde la cache firmada, sin compilar.
-2. `$PREFIX/nix/var/nix/profiles/default` apunta a una generación utilizable y
-   el `nix` del store funciona sin el puente de la capa 0.
-3. `termux-nix switch --to nix` hace que `pkg` despache a Nix conservando APT
-   como escape hatch; `--to apt` revierte. Journal y estado en `$PREFIX/nix`.
-4. En un entorno limpio (`recipe-test`) y en Droidloom: instalar con Nix un
-   paquete pequeño del catálogo, ejecutarlo, y comprobar que APT sigue vivo.
-5. Nada fuera de `$PREFIX/nix/` y del shim de `pkg` se modifica; rollback
-   probado.
-6. Reproducible solo con artefactos de CI (o Release si se autoriza).
+1. `termux-nix activate` aplica la generación activa a `$PREFIX` con la
+   semántica de `termux-link.py` (colisiones, conffiles de 3 vías, journal).
+2. `termux-nix deactivate` (o `switch --to apt`) retira los enlaces y restaura
+   los conffiles sin pisar cambios del usuario.
+3. `pkg install/remove` actualiza el perfil del sistema y activa la nueva
+   generación de forma atómica; un fallo no deja el prefijo a medias.
+4. APT sigue operativo como escape hatch durante todo M8.
+5. Validado en `recipe-test` y, si Droidloom sigue disponible, en Android
+   real x86_64.
+6. Activación idempotente y rollback probado.
 
 ### Primeros pasos
 
-1. Decidir la fuente de artefactos: artifacts de CI (hoy) o Release público
-   (requiere autorización; ADR-0008).
-2. Implementar `scripts/nix-bootstrap-init` y `scripts/termux-nix` (switch)
-   con tests.
-3. Fijar el perfil por defecto y producirlo/exportarlo con `cache.yml` o
-   importando el cierre NAR.
-4. Validar en `recipe-test` y Droidloom; documentar el journal.
-5. Después de M7: activación S1 por generaciones y `pkg` nativo sobre Nix;
-   luego el bootstrap principal en failsafe.
+1. Decidir cómo se ejecuta la activación: `termux-link.py` necesita python
+   (no esencial); portar a bash o empaquetar el intérprete en el perfil.
+2. Añadir `activate`/`deactivate` a `termux-nix` con journal por generación.
+3. Resolver colisiones con archivos de APT: precedencia, `.dpkg-new` y
+   política no interactiva.
+4. Repetir en Droidloom y actualizar `ACTIVATION-DESIGN.md`.
 
-### Riesgos del M7
+### Riesgos de M8
 
-- El perfil necesita `bash`/`coreutils` del store antes de poder descargar:
-  resolver con import NAR y CA certs.
-- `pkg` es un script de `termux-tools`; el shim debe ser reversible y no
-  romper `apt` ni `termux-change-repo`.
-- Tamaño del bootstrap: la app Termux carga el zip entero en memoria
-  (`BOOTSTRAP-DESIGN.md`), así que el bootstrap principal debe ser pequeño.
+- Colisiones con archivos administrados por APT: un enlace de Nix sobre un
+  archivo de APT rompe la desinstalación de APT.
+- Scripts `postinst/prerm` y alternativas (B5).
+- Rollback de conffiles modificados por el usuario.
+- Tamaño del cierre activado en `$PREFIX` (espacio).
 
 ## M6 (cerrado) — binary cache firmada del catálogo
 

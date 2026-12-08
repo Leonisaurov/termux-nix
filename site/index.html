@@ -91,7 +91,7 @@
   <p>No es «ejecutar la distro Nix dentro de Termux». Es adaptar Nix para que sea el gestor de paquetes de Termux: sin glibc, sin PRoot ni chroot, sin root y sin sustituir la app oficial de Termux.</p>
   <p class="note">Versión portada: <strong>Nix 2.36.0</strong> · commit de referencia del repo: <a href="https://github.com/Leonisaurov/termux-nix">Leonisaurov/termux-nix</a> · documentación interna en <code>docs/</code>.</p>
 
-  <p class="warning"><strong>Sé directo:</strong> esto todavía <strong>no</strong> es un reemplazo de <code>apt</code> para usuarios. El binario de Nix funciona en Android, la binary cache firmada también, pero el bootstrap y el cambio de gestor siguen en diseño. Si no participas en el desarrollo, no cambies tu <code>usr/</code>.</p>
+  <p class="warning"><strong>Sé directo:</strong> esto todavía <strong>no</strong> es un reemplazo de <code>apt</code> para usuarios. El binario de Nix funciona en Android, la binary cache firmada también, y el bootstrap mínimo con cambio de gestor reversible ya funciona en el laboratorio (Termux Runtime), pero no hay release público ni activación completa de <code>$PREFIX</code>. Si no participas en el desarrollo, no cambies tu <code>usr/</code>.</p>
 
   <section id="estado">
     <h2>Estado real</h2>
@@ -108,7 +108,8 @@
         <tr><td>Imagen <code>nix</code> + dependencias <code>libgc</code>/<code>libblake3</code> en termux-packages</td><td><span class="tag ok">Funciona</span></td><td>CI <code>build</code> x86_64 y aarch64</td></tr>
         <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag wip">Prototipo</span></td><td>3041 de 3046 paquetes resueltos, sin ciclos; <code>valkey</code> pendiente</td></tr>
         <tr><td>Activación S1 (<code>termux-link</code>): colisiones, journal, rollback, conffiles</td><td><span class="tag wip">Prototipo</span></td><td>Termux Runtime</td></tr>
-        <tr><td>Bootstrap y Nix como gestor principal</td><td><span class="tag no">Diseño</span></td><td><code>BOOTSTRAP-DESIGN.md</code></td></tr>
+        <tr><td>Bootstrap mínimo y switch APT↔Nix reversible</td><td><span class="tag wip">Prototipo</span></td><td>Termux Runtime x86_64 (<code>nix-bootstrap-init</code>, <code>termux-nix switch</code>)</td></tr>
+        <tr><td>Activación S1 de la generación en <code>$PREFIX</code> y Nix como gestor principal</td><td><span class="tag no">Diseño</span></td><td><code>ACTIVATION-DESIGN.md</code>, siguiente hito M8</td></tr>
         <tr><td>Teléfono físico · aarch64 real</td><td><span class="tag no">Pendiente</span></td><td>Droidloom es un emulador x86_64 con SELinux deshabilitado</td></tr>
       </tbody>
     </table>
@@ -120,13 +121,14 @@
     <p>El cambio está pensado en dos modos, igual que en otros gestores portados a Termux. <strong>Ninguno de los dos está disponible aún como instalación pública</strong>: el <code>.deb</code> de Nix y su dependencia <code>libblake3</code> se construyen en CI y todavía no se publican como release.</p>
 
     <h3>Modo 1 · Coexistencia (reversible)</h3>
-    <p>Nix convive con APT: se instala en paralelo y <code>pkg</code>/<code>apt</code> siguen siendo el gestor del sistema. Sirve para probar Nix sin tocar nada más.</p>
+    <p>Nix convive con APT: se instala en paralelo y <code>pkg</code> puede despachar a Nix sin borrar APT. El flujo ya está implementado en el repo y probado en el laboratorio:</p>
     <ul>
       <li>Instalar el paquete <code>nix</code> y sus dependencias con el gestor actual (o <code>dpkg -i</code> si vienen de un release).</li>
-      <li>Inicializar el store y usar <code>nix</code> con comandos puntuales.</li>
-      <li>Volver atrás = desinstalar los paquetes de Nix; APT nunca se tocó.</li>
+      <li><code>nix-bootstrap-init --cache …</code>: inicializa store, configura la binary cache firmada e importa el perfil sin compilar.</li>
+      <li><code>termux-nix switch --to nix</code>: <code>pkg</code> pasa a Nix; APT sigue disponible con <code>pkg --apt …</code>.</li>
+      <li><code>termux-nix switch --to apt</code> (o <code>--rollback</code>) devuelve <code>pkg</code> a APT.</li>
     </ul>
-    <p class="note">Cuando exista el release, los comandos serán del estilo <code>pkg install nix</code> + <code>nix --version</code>. Hoy el artefacto solo vive en los <a href="https://github.com/Leonisaurov/termux-nix/actions">artefactos de Actions</a>.</p>
+    <p class="note">Todavía no hay release público: el <code>.deb</code> de Nix, la cache y el catálogo viven en los <a href="https://github.com/Leonisaurov/termux-nix/actions">artefactos de Actions</a> y hacen falta pasos manuales.</p>
 
     <h3>Modo 2 · Principal (bootstrap)</h3>
     <p>Nix pasa a ser el único gestor: se reemplaza el prefijo <code>usr/</code> por uno administrado con Nix y se conserva <code>$HOME</code>. Es el objetivo del proyecto y está especificado en <a href="https://github.com/Leonisaurov/termux-nix/blob/main/BOOTSTRAP-DESIGN.md">BOOTSTRAP-DESIGN.md</a>.</p>
@@ -137,7 +139,7 @@
       <li>Descargar perfil y utilidades esenciales desde la binary cache; el dispositivo no compila.</li>
       <li>Activar por generaciones con journal y rollback.</li>
     </ol>
-    <p class="note">Los nombres de comandos (<code>termux-nix switch --to nix</code>, <code>--to apt</code>) son diseño, no una interfaz publicada.</p>
+    <p class="note">Los comandos (<code>nix-bootstrap-init</code>, <code>termux-nix switch --to nix|apt</code>) ya existen en el repo y en el laboratorio, pero no forman parte de una instalación pública.</p>
 
     <p class="danger"><strong>No lo hagas todavía:</strong> no hay bootstrap publicado ni forma pública de volver atrás. Cambiar <code>usr/</code> sin eso deja el sistema inutilizable.</p>
   </section>

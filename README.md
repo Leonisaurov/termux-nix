@@ -25,6 +25,10 @@ Fase 0 completada y primera validación técnica conseguida (2026-12-07):
 - Recetas para termux-packages (`libblake3`, `libgc` con C++ y `nix`):
   workflow `build` **verde** en x86_64 y aarch64; `.deb` de Nix instalado y
   probado en Termux Runtime x86_64 y aarch64 (QEMU).
+- Bootstrap mínimo y switch de gestor en coexistencia: `nix-bootstrap-init`
+  importa el perfil firmado y `termux-nix switch --to nix|apt` cambia `pkg`
+  de forma reversible, con frontend `pkg` sobre Nix (M7, Termux Runtime
+  x86_64; falta la activación por generaciones en `$PREFIX`).
 
 Nada de esto está validado todavía en un teléfono Android real. Ver
 `PROGRESS.md` para el detalle y `PLAN.md` para la hoja de ruta.

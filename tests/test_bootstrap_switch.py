@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Tests de nix-bootstrap-init y termux-nix con herramientas nix simuladas."""
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TERMUX_NIX = ROOT / "scripts" / "termux-nix"
+BOOTSTRAP = ROOT / "scripts" / "nix-bootstrap-init"
+
+ORIGINAL_PKG = """\
+#!/usr/bin/env bash
+printf 'APT:%s\\n' "$*"
+"""
+
+FAKE_NIX = r"""#!/usr/bin/env bash
+printf 'nix %s\n' "$*" >> "$FAKE_LOG"
+if [ "${1-}" = eval ]; then printf '%s\n' "$FAKE_STORE_DIR"; fi
+exit 0
+"""
+
+FAKE_NIX_STORE = r"""#!/usr/bin/env bash
+printf 'nix-store %s\n' "$*" >> "$FAKE_LOG"
+if [ "${1-}" = --init ]; then
+  mkdir -p "$FAKE_STORE_DIR" "$FAKE_STORE_DIR/../var/nix/db"
+fi
+exit 0
+"""
+
+FAKE_NIX_ENV = r"""#!/usr/bin/env bash
+printf 'nix-env %s\n' "$*" >> "$FAKE_LOG"
+profile=""; mode=""; names=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p) profile=$2; shift 2 ;;
+    -i) mode=install; shift ;;
+    -e) mode=erase; shift ;;
+    -q) mode=query; shift ;;
+    -u) mode=upgrade; shift ;;
+    --set) mode=set; shift ;;
+    --installed) shift ;;
+    *) names+=("$1"); shift ;;
+  esac
+done
+touch "$FAKE_STATE/installed"
+case "$mode" in
+  install)
+    for p in "${names[@]}"; do
+      n=$(basename "$p"); n=${n#*-}
+      printf '%s\t%s\n' "$n" "$p" >> "$FAKE_STATE/installed"
+      mkdir -p "$profile/bin"
+      printf '#!/bin/sh\n' > "$profile/bin/$n"
+      chmod +x "$profile/bin/$n"
+    done ;;
+  erase)
+    for n in "${names[@]}"; do
+      awk -F'\t' -v n="$n" '$1 != n' "$FAKE_STATE/installed" > "$FAKE_STATE/tmp"
+      mv "$FAKE_STATE/tmp" "$FAKE_STATE/installed"
+    done ;;
+  query) cut -f1 "$FAKE_STATE/installed" ;;
+  set)
+    mkdir -p "$(dirname "$profile")"
+    n=1; while [ -e "$profile-$n-link" ]; do n=$((n + 1)); done
+    ln -sfn "${names[0]}" "$profile-$n-link"
+    ln -sfn "$(basename "$profile")-$n-link" "$profile" ;;
+  upgrade) : ;;
+esac
+exit 0
+"""
+
+FAKE_GARBAGE = r"""#!/usr/bin/env bash
+printf 'nix-collect-garbage %s\n' "$*" >> "$FAKE_LOG"
+exit 0
+"""
+
+
+class ScriptTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+        self.prefix = self.base / "prefix"
+        (self.prefix / "bin").mkdir(parents=True)
+        self.fakebin = self.base / "fakebin"
+        self.fakebin.mkdir()
+        self.log = self.base / "fake.log"
+        self.log.write_text("")
+        self.fake_state = self.base / "fake-state"
+        self.fake_state.mkdir()
+        self.nix_root = self.prefix / "nix"
+        self.profile = self.nix_root / "var" / "nix" / "profiles" / "default"
+        self.env = {
+            **os.environ,
+            "PREFIX": str(self.prefix),
+            "NIX_ROOT": str(self.nix_root),
+            "FAKE_LOG": str(self.log),
+            "FAKE_STORE_DIR": str(self.nix_root / "store"),
+            "FAKE_STATE": str(self.fake_state),
+            "PATH": f"{self.fakebin}:{os.environ['PATH']}",
+            "HOME": str(self.base / "home"),
+        }
+        self._tool("nix", FAKE_NIX)
+        self._tool("nix-env", FAKE_NIX_ENV)
+        self._tool("nix-store", FAKE_NIX_STORE)
+        self._tool("nix-collect-garbage", FAKE_GARBAGE)
+        self.pkg = self.prefix / "bin" / "pkg"
+        self.pkg.write_text(ORIGINAL_PKG)
+        self.pkg.chmod(0o700)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _tool(self, name, content):
+        path = self.fakebin / name
+        path.write_text(content)
+        path.chmod(0o755)
+
+    def run_script(self, script, *args, check=True):
+        result = subprocess.run(
+            ["bash", str(script), *args],
+            env=self.env, capture_output=True, text=True, check=False,
+        )
+        if check and result.returncode != 0:
+            self.fail(f"{script.name} {' '.join(args)} falló "
+                      f"({result.returncode}):\n{result.stdout}\n{result.stderr}")
+        return result
+
+    def log_text(self):
+        return self.log.read_text()
+
+
+class SwitchTests(ScriptTest):
+    def test_switch_to_nix_and_back_restores_pkg(self):
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.assertIn('exec "$TN" pkg', self.pkg.read_text())
+        self.assertTrue((self.nix_root / "var/lib/termux-nix/switch.journal").is_file())
+        self.assertEqual(
+            (self.nix_root / "var/lib/termux-nix/manager").read_text().strip(), "nix")
+        self.assertTrue((self.nix_root / "bin/termux-nix").is_file())
+
+        self.run_script(TERMUX_NIX, "switch", "--to", "apt")
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+        self.assertFalse((self.nix_root / "var/lib/termux-nix/switch.journal").exists())
+        self.assertEqual(
+            (self.nix_root / "var/lib/termux-nix/manager").read_text().strip(), "apt")
+
+    def test_switch_is_idempotent(self):
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        first = self.pkg.read_text()
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.assertIn("ya está activo", result.stderr)
+        self.assertEqual(self.pkg.read_text(), first)
+
+    def test_switch_back_refuses_when_pkg_changed(self):
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        with self.pkg.open("a") as fh:
+            fh.write("# cambio local\n")
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "apt", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cambió desde el switch", result.stderr)
+        self.run_script(TERMUX_NIX, "switch", "--to", "apt", "--force")
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+
+    def test_rollback_restores_pkg(self):
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.run_script(TERMUX_NIX, "switch", "--rollback")
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+        self.assertFalse((self.nix_root / "var/lib/termux-nix/switch.journal").exists())
+
+    def test_status_reports_shim(self):
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        result = self.run_script(TERMUX_NIX, "status")
+        self.assertIn("gestor:   nix", result.stdout)
+        self.assertIn("shim de Nix verificado", result.stdout)
+
+
+class PkgFrontendTests(ScriptTest):
+    def setUp(self):
+        super().setUp()
+        self.catalog = self.nix_root / "etc" / "catalog.tsv"
+        self.catalog.parent.mkdir(parents=True)
+        self.hello = "/data/data/com.termux/files/usr/nix/store/" \
+                     "k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64"
+        self.catalog.write_text(f"hello\t2.12.3-1\t{self.hello}\n")
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+
+    def test_install_resolves_catalog_and_lists(self):
+        self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+        self.assertIn(f"nix-env -p {self.profile} -i {self.hello}", self.log_text())
+        result = self.run_script(TERMUX_NIX, "pkg", "list-installed")
+        self.assertIn("termux-hello-2.12.3-1-x86_64", result.stdout)
+
+    def test_remove_by_short_name(self):
+        self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+        self.run_script(TERMUX_NIX, "pkg", "remove", "hello")
+        self.assertIn("nix-env -p", self.log_text())
+        self.assertIn("-e termux-hello-2.12.3-1-x86_64", self.log_text())
+        result = self.run_script(TERMUX_NIX, "pkg", "list-installed")
+        self.assertEqual(result.stdout.strip(), "")
+
+    def test_remove_unknown_fails(self):
+        result = self.run_script(TERMUX_NIX, "pkg", "remove", "nope", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no instalado", result.stderr)
+
+    def test_search_catalog(self):
+        result = self.run_script(TERMUX_NIX, "pkg", "search", "hel")
+        self.assertIn("hello", result.stdout)
+        self.assertIn(self.hello, result.stdout)
+
+    def test_apt_escape_hatch_runs_original_pkg(self):
+        result = self.run_script(TERMUX_NIX, "pkg", "--apt", "update")
+        self.assertIn("APT:update", result.stdout)
+
+    def test_run_uses_profile_path(self):
+        self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+        hello = self.profile / "bin" / "termux-hello-2.12.3-1-x86_64"
+        hello.write_text("#!/bin/sh\nprintf 'hello desde el perfil\\n'\n")
+        hello.chmod(0o755)
+        result = self.run_script(TERMUX_NIX, "pkg", "run", "termux-hello-2.12.3-1-x86_64")
+        self.assertIn("hello desde el perfil", result.stdout)
+
+
+class BootstrapTests(ScriptTest):
+    def _cache(self, profile_path, key="termux-test:AAAA", with_env=True):
+        artifact = self.base / "artifact"
+        cache = artifact / "cache"
+        cache.mkdir(parents=True)
+        (cache / "nix-cache-info").write_text("StoreDir: /data/data/com.termux/files/usr/nix/store\n")
+        if with_env:
+            (artifact / "bootstrap.env").write_text(
+                f"PROFILE_PATH={profile_path}\n"
+                f"PUBLIC_KEY={key}\n"
+                "STORE_DIR=/data/data/com.termux/files/usr/nix/store\n")
+        (artifact / "catalog.tsv").write_text(
+            "hello\t2.12.3-1\t/data/data/com.termux/files/usr/nix/store/abc-termux-hello\n")
+        return artifact
+
+    def test_init_imports_profile_and_writes_config(self):
+        profile_path = ("/data/data/com.termux/files/usr/nix/store/"
+                        "ralmglq602b343mff9ng6fs7bd625bl0-user-environment")
+        artifact = self._cache(profile_path)
+        self.run_script(BOOTSTRAP, "--cache", str(artifact),
+                        "--termux-nix", str(TERMUX_NIX))
+
+        conf = (self.nix_root / "etc" / "nix.conf").read_text()
+        self.assertIn("substituters = file://" + str(artifact / "cache"), conf)
+        self.assertIn("trusted-public-keys = termux-test:AAAA", conf)
+        self.assertIn("sandbox = false", conf)
+        log = self.log_text()
+        self.assertIn("nix-store --init", log)
+        self.assertIn(f"nix copy --from file://{artifact / 'cache'} {profile_path}", log)
+        self.assertIn(f"nix-env -p {self.profile} --set {profile_path}", log)
+        self.assertTrue((self.nix_root / "bin" / "termux-nix").is_file())
+        self.assertTrue((self.nix_root / "etc" / "catalog.tsv").is_file())
+        self.assertTrue((self.nix_root / "var/lib/termux-nix/bootstrap.state").is_file())
+
+    def test_init_is_idempotent_for_config(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--no-profile")
+        first = (self.nix_root / "etc" / "nix.conf").read_text()
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--no-profile")
+        self.assertEqual((self.nix_root / "etc" / "nix.conf").read_text(), first)
+
+    def test_different_config_requires_force_and_rollback_restores(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment")
+        conf_dir = self.nix_root / "etc"
+        conf_dir.mkdir(parents=True)
+        (conf_dir / "nix.conf").write_text("config del usuario\n")
+        result = self.run_script(BOOTSTRAP, "--cache", str(artifact),
+                                 "--no-profile", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("usa --force", result.stderr)
+
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--no-profile", "--force")
+        self.assertNotEqual((conf_dir / "nix.conf").read_text(), "config del usuario\n")
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertEqual((conf_dir / "nix.conf").read_text(), "config del usuario\n")
+
+    def test_explicit_key_and_profile_path(self):
+        cache = self.base / "plain-cache"
+        cache.mkdir()
+        (cache / "nix-cache-info").write_text("StoreDir: /data/data/com.termux/files/usr/nix/store\n")
+        path = "/data/data/com.termux/files/usr/nix/store/y-pkg"
+        self.run_script(BOOTSTRAP, "--cache", str(cache),
+                        "--public-key", "otra:BBBB", "--set-path", path)
+        conf = (self.nix_root / "etc" / "nix.conf").read_text()
+        self.assertIn("trusted-public-keys = otra:BBBB", conf)
+        self.assertIn(f"nix-env -p {self.profile} --set {path}", self.log_text())
+
+    def test_rollback_removes_profile_created_by_bootstrap(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.assertTrue(self.profile.is_symlink())
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertFalse(self.profile.exists() or self.profile.is_symlink())
+        self.assertFalse((self.nix_root / "var/lib/termux-nix/bootstrap.journal").exists())
+
+    def test_catalog_option_is_imported(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        catalog = self.base / "catalog.tsv"
+        catalog.write_text("ripgrep\t16.0.0\t/data/data/com.termux/files/usr/nix/store/rg-termux-ripgrep\n")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+                        "--catalog", str(catalog), "--no-profile")
+        self.assertEqual((self.nix_root / "etc" / "catalog.tsv").read_text(),
+                         catalog.read_text())
+
+    def test_profile_set_is_idempotent(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.assertEqual(
+            self.log_text().count(f"nix-env -p {self.profile} --set {profile_path}"), 1)
+
+    def test_missing_key_fails(self):
+        cache = self.base / "plain-cache"
+        cache.mkdir()
+        (cache / "nix-cache-info").write_text("StoreDir: /data/data/com.termux/files/usr/nix/store\n")
+        result = self.run_script(BOOTSTRAP, "--cache", str(cache), "--no-profile", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("falta la clave pública", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,7 +8,9 @@ x86_64 PASS en Termux Runtime; recetas `libblake3` y `libgc` validadas con el
 motor de termux-packages, receta `nix` validándose en GitHub Actions);
 Fase 2/3 validadas parcialmente en el PoC (store, evaluador, derivaciones, GC,
 perfiles, cache firmada); Fase 4 iniciada con el prototipo de conversión
-(`hello`, `ripgrep`, cierres de `git`, `python`, `bash`).
+(`hello`, `ripgrep`, cierres de `git`, `python`, `bash`); Fase 6 con cache
+firmada en CI; Fase 8/9 iniciadas con el bootstrap mínimo y el switch de
+coexistencia validados en Termux Runtime x86_64 (M7).
 
 Decisiones 2026-12-08: store `$PREFIX/nix` (ADR-0003 aceptada), conversión
 S1 base + S2 selectiva (ADR-0007), single-user sin daemon (ADR-0004), sandbox

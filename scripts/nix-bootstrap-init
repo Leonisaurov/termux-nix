@@ -1,0 +1,355 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# nix-bootstrap-init: inicializa el store de Nix en Termux e importa el perfil
+# por defecto desde una binary cache firmada, sin compilar nada.
+#
+# Uso:
+#   nix-bootstrap-init --cache URL|DIR [opciones]
+#   nix-bootstrap-init --rollback
+#
+# Opciones:
+#   --cache URL|DIR        binary cache (file://, http://, https:// o un dir)
+#   --bootstrap-env FILE   bootstrap.env con PROFILE_PATH/PUBLIC_KEY/STORE_DIR
+#                          (por defecto: $CACHE/bootstrap.env si es un dir)
+#   --public-key KEY       clave pública ed25519 de la cache
+#   --public-key-file FILE clave pública en un archivo
+#   --profile PATH         perfil a crear (default $PREFIX/nix/var/nix/profiles/default)
+#   --profile-path PATH    store path a importar e instalar (repetible; si no,
+#                          se usa PROFILE_PATH de bootstrap.env con --set)
+#   --nix BIN              binario nix a usar (default: $PREFIX/bin/nix)
+#   --prefix DIR           prefijo Termux (default /data/data/com.termux/files/usr)
+#   --termux-nix FILE      copia este script a $PREFIX/nix/bin/termux-nix
+#   --catalog FILE         catálogo pkg (catalog.tsv) a importar
+#   --no-profile           solo inicializa store y configuración
+#   --force                reemplaza nix.conf existente (se guarda backup)
+#   --rollback             deshace el bootstrap según el journal
+#
+# Escribe solo bajo $PREFIX/nix (y el shim de pkg lo gestiona termux-nix).
+set -euo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+NIX_ROOT=${NIX_ROOT:-$PREFIX/nix}
+
+CACHE=
+PROFILE_ARG=
+BOOTSTRAP_ENV=
+PUBLIC_KEY=
+PUBLIC_KEY_FILE=
+NIX_BIN=
+TERMUX_NIX_SRC=
+CATALOG_SRC=
+FORCE=0
+NO_PROFILE=0
+ROLLBACK=0
+declare -a PROFILE_PATHS=()
+declare -a SET_PATHS=()
+
+die() { printf 'nix-bootstrap-init: %s\n' "$*" >&2; exit 1; }
+note() { printf 'nix-bootstrap-init: %s\n' "$*" >&2; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --cache) CACHE=${2-}; shift 2 ;;
+        --bootstrap-env) BOOTSTRAP_ENV=${2-}; shift 2 ;;
+        --public-key) PUBLIC_KEY=${2-}; shift 2 ;;
+        --public-key-file) PUBLIC_KEY_FILE=${2-}; shift 2 ;;
+        --profile) PROFILE_ARG=${2-}; shift 2 ;;
+        --profile-path) PROFILE_PATHS+=("${2-}"); shift 2 ;;
+        --set-path) SET_PATHS+=("${2-}"); shift 2 ;;
+        --nix) NIX_BIN=${2-}; shift 2 ;;
+        --prefix) PREFIX=${2-}; NIX_ROOT=$PREFIX/nix; shift 2 ;;
+        --termux-nix) TERMUX_NIX_SRC=${2-}; shift 2 ;;
+        --catalog) CATALOG_SRC=${2-}; shift 2 ;;
+        --no-profile) NO_PROFILE=1; shift ;;
+        --force) FORCE=1; shift ;;
+        --rollback) ROLLBACK=1; shift ;;
+        -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "opción desconocida: $1" ;;
+    esac
+done
+
+STATE_DIR="$NIX_ROOT/var/lib/termux-nix"
+CONF_DIR="$NIX_ROOT/etc"
+PROFILE=${PROFILE_ARG:-$NIX_ROOT/var/nix/profiles/default}
+JOURNAL="$STATE_DIR/bootstrap.journal"
+
+journal_get() {
+    [ -f "$JOURNAL" ] || return 1
+    sed -n "s/^$1=//p" "$JOURNAL" | tail -n1
+}
+
+journal_add() { printf '%s\n' "$1" >> "$JOURNAL"; }
+
+env_get() {
+    local file=$1 key=$2 value
+    [ -f "$file" ] || return 1
+    value=$(sed -n "s/^$key=//p" "$file" | tail -n1)
+    [ -n "$value" ] || return 1
+    value=${value#\"}; value=${value%\"}
+    printf '%s\n' "$value"
+}
+
+do_rollback() {
+    local config_backup profile_existed profile_before
+    [ -f "$JOURNAL" ] || die "no hay journal de bootstrap en $JOURNAL"
+    config_backup=$(journal_get config_backup || true)
+    if [ -n "$config_backup" ] && [ -f "$config_backup" ]; then
+        cp -p "$config_backup" "$CONF_DIR/nix.conf"
+        note "nix.conf restaurado desde $config_backup"
+    fi
+    profile_existed=$(journal_get profile_existed || printf '1\n')
+    if [ "$profile_existed" = 0 ]; then
+        rm -f "$PROFILE"
+        rm -f "$PROFILE"-*-link
+        note "perfil $PROFILE retirado (generaciones eliminadas)"
+    else
+        profile_before=$(journal_get profile_before || true)
+        if [ -n "$profile_before" ]; then
+            ln -sfn "$profile_before" "$PROFILE"
+            note "perfil restaurado a $profile_before"
+        fi
+    fi
+    rm -f "$JOURNAL"
+    note "rollback del bootstrap completado; los store paths no se borran (nix-collect-garbage)"
+}
+
+resolve_nix() {
+    if [ -z "$NIX_BIN" ]; then
+        if [ -x "$PREFIX/bin/nix" ]; then
+            NIX_BIN=$PREFIX/bin/nix
+        else
+            NIX_BIN=$(command -v nix 2>/dev/null || true)
+        fi
+    fi
+    [ -n "$NIX_BIN" ] && [ -x "$NIX_BIN" ] || die "no se encuentra un binario nix"
+}
+
+resolve_tool() { # $1 = nix-store|nix-env
+    local tool=$1 cand
+    cand="$PROFILE/bin/$tool"
+    [ -x "$cand" ] || cand="$PREFIX/bin/$tool"
+    [ -x "$cand" ] || cand=$(command -v "$tool" 2>/dev/null || true)
+    [ -n "$cand" ] || die "no se encuentra $tool (¿paquete nix incompleto?)"
+    printf '%s\n' "$cand"
+}
+
+nix_run() { NIX_CONF_DIR="$CONF_DIR" "$NIX_BIN" "$@"; }
+
+profile_current_path() {
+    local link=$PROFILE target
+    [ -L "$link" ] || return 1
+    while [ -L "$link" ]; do
+        target=$(readlink "$link")
+        case "$target" in
+            /*) link=$target ;;
+            *) link=$(dirname "$link")/$target ;;
+        esac
+    done
+    printf '%s\n' "$link"
+}
+
+write_config() {
+    local want=$CONF_DIR/nix.conf.new
+    mkdir -p "$CONF_DIR"
+    {
+        printf '# Nix for Termux: configuración del bootstrap (nix-bootstrap-init).\n'
+        printf 'experimental-features = nix-command flakes\n'
+        printf 'build-users-group =\n'
+        printf 'sandbox = false\n'
+        printf 'filter-syscalls = false\n'
+        printf 'allow-symlinked-store = true\n'
+        printf 'auto-optimise-store = false\n'
+        if [ -f "$PREFIX/etc/tls/cert.pem" ]; then
+            printf 'ssl-cert-file = %s\n' "$PREFIX/etc/tls/cert.pem"
+        fi
+        printf 'substituters = %s\n' "$CACHE_URL"
+        printf 'trusted-public-keys = %s\n' "$PUBLIC_KEY"
+    } > "$want"
+
+    if [ -f "$CONF_DIR/nix.conf" ]; then
+        if cmp -s "$want" "$CONF_DIR/nix.conf"; then
+            rm -f "$want"
+            note "nix.conf ya está al día"
+            return 0
+        fi
+        if [ "$FORCE" -ne 1 ]; then
+            rm -f "$want"
+            die "$CONF_DIR/nix.conf existe y difiere; usa --force para reemplazarlo"
+        fi
+        cp -p "$CONF_DIR/nix.conf" "$STATE_DIR/nix.conf.before"
+        journal_add "config_backup=$STATE_DIR/nix.conf.before"
+    fi
+    mv "$want" "$CONF_DIR/nix.conf"
+}
+
+install_termux_nix() {
+    local src=$TERMUX_NIX_SRC
+    if [ -z "$src" ]; then
+        src=$(dirname "$0")/termux-nix
+        [ -f "$src" ] || return 0
+    fi
+    [ -f "$src" ] || die "no existe --termux-nix: $src"
+    mkdir -p "$NIX_ROOT/bin"
+    cp "$src" "$NIX_ROOT/bin/termux-nix.tmp"
+    chmod 755 "$NIX_ROOT/bin/termux-nix.tmp"
+    mv "$NIX_ROOT/bin/termux-nix.tmp" "$NIX_ROOT/bin/termux-nix"
+    note "termux-nix instalado en $NIX_ROOT/bin/termux-nix"
+}
+
+import_catalog() {
+    local src=${CATALOG_SRC:-$ARTIFACT_DIR/catalog.tsv}
+    [ -f "$src" ] || src=$CACHE_DIR/catalog.tsv
+    [ -f "$src" ] || return 0
+    mkdir -p "$CONF_DIR"
+    if [ -f "$CONF_DIR/catalog.tsv" ] && ! cmp -s "$src" "$CONF_DIR/catalog.tsv"; then
+        cp -p "$CONF_DIR/catalog.tsv" "$STATE_DIR/catalog.tsv.before"
+        journal_add "catalog_backup=$STATE_DIR/catalog.tsv.before"
+    fi
+    cp "$src" "$CONF_DIR/catalog.tsv"
+    note "catálogo importado: $CONF_DIR/catalog.tsv"
+}
+
+main() {
+    local store_dir profile_existed=0 profile_before='' path
+    [ "$ROLLBACK" -eq 1 ] && { do_rollback; return; }
+
+    [ -n "$CACHE" ] || die "falta --cache (o NIX_BOOTSTRAP_CACHE)"
+    resolve_nix
+    mkdir -p "$NIX_ROOT/store" "$NIX_ROOT/var/nix" "$NIX_ROOT/var/log/nix" \
+        "$STATE_DIR" "$CONF_DIR"
+
+    local artifact_dir=
+    CACHE_DIR=
+    case "$CACHE" in
+        file://*) CACHE_DIR=${CACHE#file://} ;;
+        http://*|https://*) CACHE_URL=$CACHE ;;
+        *)
+            [ -d "$CACHE" ] || die "cache no encontrada: $CACHE"
+            artifact_dir=$(cd "$CACHE" && pwd)
+            if [ -f "$artifact_dir/nix-cache-info" ]; then
+                CACHE_DIR=$artifact_dir
+            elif [ -f "$artifact_dir/cache/nix-cache-info" ]; then
+                CACHE_DIR=$artifact_dir/cache
+            else
+                die "no es una binary cache (falta nix-cache-info): $CACHE"
+            fi
+            ;;
+    esac
+    if [ -n "$CACHE_DIR" ]; then
+        [ -f "$CACHE_DIR/nix-cache-info" ] || die "no es una binary cache: $CACHE_DIR"
+        CACHE_URL="file://$CACHE_DIR"
+        [ -n "$artifact_dir" ] || artifact_dir=$(dirname "$CACHE_DIR")
+    fi
+    ARTIFACT_DIR=$artifact_dir
+
+    if [ -z "$BOOTSTRAP_ENV" ]; then
+        if [ -n "$artifact_dir" ] && [ -f "$artifact_dir/bootstrap.env" ]; then
+            BOOTSTRAP_ENV=$artifact_dir/bootstrap.env
+        elif [ -n "$CACHE_DIR" ] && [ -f "$CACHE_DIR/bootstrap.env" ]; then
+            BOOTSTRAP_ENV=$CACHE_DIR/bootstrap.env
+        fi
+    fi
+    if [ -n "$BOOTSTRAP_ENV" ]; then
+        [ -f "$BOOTSTRAP_ENV" ] || die "no existe bootstrap.env: $BOOTSTRAP_ENV"
+        [ -n "$PUBLIC_KEY" ] || PUBLIC_KEY=$(env_get "$BOOTSTRAP_ENV" PUBLIC_KEY || true)
+        if [ ${#SET_PATHS[@]} -eq 0 ]; then
+            path=$(env_get "$BOOTSTRAP_ENV" PROFILE_PATH || true)
+            [ -z "$path" ] || SET_PATHS+=("$path")
+        fi
+    fi
+    if [ -z "$PUBLIC_KEY" ] && [ -n "$PUBLIC_KEY_FILE" ]; then
+        [ -f "$PUBLIC_KEY_FILE" ] || die "no existe la clave: $PUBLIC_KEY_FILE"
+        PUBLIC_KEY=$(cat "$PUBLIC_KEY_FILE")
+    fi
+    [ -n "$PUBLIC_KEY" ] || die "falta la clave pública (--public-key/--public-key-file)"
+
+    journal_add "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    write_config
+
+    store_dir=$(nix_run eval --raw --expr builtins.storeDir)
+    if [ "$store_dir" != "$NIX_ROOT/store" ]; then
+        note "AVISO: store de Nix = $store_dir, esperado $NIX_ROOT/store"
+    fi
+
+    note "inicializando store en $store_dir"
+    NIX_CONF_DIR="$CONF_DIR" "$(resolve_tool nix-store)" --init
+
+    if [ "$NO_PROFILE" -eq 0 ]; then
+        [ ${#PROFILE_PATHS[@]} -gt 0 ] || [ ${#SET_PATHS[@]} -gt 0 ] \
+            || die "sin --profile-path/--set-path ni PROFILE_PATH en bootstrap.env (o usa --no-profile)"
+
+        for path in "${PROFILE_PATHS[@]}" "${SET_PATHS[@]}"; do
+            note "importando $path desde $CACHE_URL"
+            nix_run copy --from "$CACHE_URL" "$path" \
+                --option trusted-public-keys "$PUBLIC_KEY" \
+                --option substituters '' \
+                --option require-sigs true
+        done
+
+        mkdir -p "$(dirname "$PROFILE")"
+        if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
+            profile_existed=1
+            profile_before=$(readlink "$PROFILE" || true)
+        fi
+        journal_add "profile=$PROFILE"
+        journal_add "profile_existed=$profile_existed"
+        [ "$profile_existed" -eq 1 ] && journal_add "profile_before=$profile_before"
+
+        if [ ${#PROFILE_PATHS[@]} -gt 0 ]; then
+            NIX_CONF_DIR="$CONF_DIR" "$(resolve_tool nix-env)" -p "$PROFILE" \
+                -i "${PROFILE_PATHS[@]}"
+        fi
+        for path in "${SET_PATHS[@]}"; do
+            if [ "$(profile_current_path || true)" = "$path" ]; then
+                note "el perfil ya apunta a $path"
+                continue
+            fi
+            NIX_CONF_DIR="$CONF_DIR" "$(resolve_tool nix-env)" -p "$PROFILE" \
+                --set "$path"
+        done
+
+        # Puente de coexistencia: si el perfil no trae nix, se importa el de la
+        # capa 0 (binarios instalados por APT) como store path. Sus librerías
+        # siguen resolviéndose por RUNPATH=$PREFIX/lib hasta la fase principal.
+        if [ ! -x "$PROFILE/bin/nix" ] && [ -x "$PREFIX/bin/nix" ]; then
+            local staging=$NIX_ROOT/tmp/nix-package store_tool nix_pkg tool
+            mkdir -p "$staging/bin"
+            for tool in nix nix-env nix-store nix-build nix-instantiate \
+                    nix-collect-garbage; do
+                [ -e "$PREFIX/bin/$tool" ] && cp -p "$PREFIX/bin/$tool" "$staging/bin/"
+            done
+            store_tool=$(resolve_tool nix-store)
+            nix_pkg=$(NIX_CONF_DIR="$CONF_DIR" "$store_tool" --add "$staging")
+            rm -rf "$staging"
+            note "nix de la capa 0 importado al store: $nix_pkg"
+            NIX_CONF_DIR="$CONF_DIR" "$(resolve_tool nix-env)" -p "$PROFILE" \
+                -i "$nix_pkg"
+        fi
+
+        if [ -x "$PROFILE/bin/nix" ]; then
+            NIX_CONF_DIR="$CONF_DIR" "$PROFILE/bin/nix" --version
+        else
+            note "AVISO: el perfil no incluye bin/nix"
+        fi
+        if [ -x "$PROFILE/bin/bash" ]; then
+            "$PROFILE/bin/bash" -c 'printf "perfil bash: OK\n"'
+        fi
+    fi
+
+    install_termux_nix
+    import_catalog
+
+    {
+        printf 'cache=%s\n' "$CACHE_URL"
+        printf 'public_key=%s\n' "$PUBLIC_KEY"
+        printf 'store_dir=%s\n' "$store_dir"
+        printf 'profile=%s\n' "$PROFILE"
+        printf 'date=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$STATE_DIR/bootstrap.state"
+
+    note "bootstrap completado"
+    note "  store:   $store_dir"
+    note "  perfil:  $PROFILE"
+    note "  gestor:  cambia con: $NIX_ROOT/bin/termux-nix switch --to nix"
+}
+
+main "$@"

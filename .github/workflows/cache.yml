@@ -76,10 +76,14 @@ jobs:
           seed_args=()
           # Palabra a palabra a propósito: SEEDS es una lista separada por espacios.
           for seed in $SEEDS; do seed_args+=(--seed "$seed"); done
+          # --profile/--catalog: el artefacto sirve también para el bootstrap
+          # (bootstrap.env + catalog.tsv + perfil por defecto). Para el perfil
+          # mínimo: seeds "bash coreutils ca-certificates hello".
           scripts/build-cache.sh \
             --arch "${{ matrix.arch }}" \
             --index "$RUNNER_TEMP/Packages" \
             "${seed_args[@]}" \
+            --profile --catalog \
             --out-dir "$RUNNER_TEMP/cache-${{ matrix.arch }}"
 
       - name: Subir artefacto
@@ -91,4 +95,6 @@ jobs:
             ${{ runner.temp }}/cache-${{ matrix.arch }}/cache
             ${{ runner.temp }}/cache-${{ matrix.arch }}/public.key
             ${{ runner.temp }}/cache-${{ matrix.arch }}/manifest.json
+            ${{ runner.temp }}/cache-${{ matrix.arch }}/bootstrap.env
+            ${{ runner.temp }}/cache-${{ matrix.arch }}/catalog.tsv
           if-no-files-found: error

@@ -460,3 +460,110 @@ store. Reproducido en Droidloom y corregido en `packages/nix/build.sh`
 - `HANDOFF.md` actualizado con el siguiente hito (M7: bootstrap mínimo y
   switch de gestor en coexistencia) para retomar con «prosigue»; M6 queda
   cerrado para x86_64 con sus pendientes listados.
+
+## Sesión M7: bootstrap mínimo y switch de gestor en coexistencia
+
+### Objetivo
+
+M7 de `HANDOFF.md`: que un Termux limpio instale el puente Nix, inicialice
+store y perfil desde la binary cache firmada, y pueda cambiar `pkg` de APT a
+Nix y volver, sin reemplazar `usr/` (ADR-0009, coexistencia).
+
+### Entregables
+
+- `scripts/nix-bootstrap-init`: inicializa `$PREFIX/nix/{store,var}`,
+  escribe `$PREFIX/nix/etc/nix.conf` (substituters + trusted-public-keys),
+  importa el perfil por la URL de la cache (firma verificada), lo activa con
+  `nix-env --set` (o instala paths con `-i`), importa `catalog.tsv`,
+  instala `termux-nix` y registra journal/estado. `--rollback` deshace.
+  Si el perfil no trae `nix`, importa el de la capa 0 (APT) como store path.
+- `scripts/termux-nix`: `status`, `switch --to nix|apt`, `switch --rollback`
+  y frontend `pkg` sobre Nix (`install`, `remove`, `upgrade`, `search`,
+  `info`, `list-installed`, `files`, `run`, `clean`, `--apt`).
+- `scripts/build-cache.sh`: nuevas opciones `--profile`, `--catalog` y
+  `--extra-path`; escribe `bootstrap.env`, `catalog.tsv` y el perfil firmado
+  dentro de la cache.
+- `tests/test_bootstrap_switch.py` (17 tests con `nix`/`nix-env` simulados);
+  suite total 33 tests.
+- `lint.yml`: `bash -n` + `shellcheck` de los dos scripts nuevos.
+- `cache.yml`: genera perfil y catálogo en el artefacto; sube
+  `bootstrap.env` y `catalog.tsv`.
+
+### Validación real (nivel 2, Termux Runtime x86_64)
+
+Entorno `recipe-test` (Nix 2.36.0 instalado del `.deb` de CI). Cache generada
+dentro del propio Termux con `build-cache.sh` (semillas `bash coreutils
+ca-certificates hello`, perfil incluido, clave ed25519 efímera) y servida por
+HTTP en `127.0.0.1:8129` desde el host.
+
+Bootstrap sobre un store vacío (`$PREFIX/nix` movido aparte, DB nueva):
+
+```
+nix-bootstrap-init: inicializando store en /data/data/com.termux/files/usr/nix/store
+nix-bootstrap-init: importando .../6vzr5cljscv9hhzgdvknysxd95i0l791-user-environment desde http://127.0.0.1:8129
+copying 51 paths...
+nix-bootstrap-init: nix de la capa 0 importado al store: .../aqj6nqymmhy52bm285m0pzbyrc2vn3r6-nix-package
+installing 'nix-package'
+nix (Nix) 2.36.0
+perfil bash: OK
+nix-bootstrap-init: bootstrap completado
+```
+
+Switch y frontend:
+
+```
+$ termux-nix switch --to nix
+pkg shim instalado; pkg help        -> "pkg sobre Nix (shim de termux-nix)"
+pkg install hello                  -> installing 'termux-hello-2.12.3-1-x86_64'
+pkg run hello                      -> Hello, world!
+pkg search hello                   -> hello  2.12.3-1  /data/.../k6n3...-termux-hello...
+pkg remove hello                   -> uninstalling ...
+pkg install hello                  -> reinstalado
+pkg --apt --version                -> "Error: Cannot run 'pkg' command as root"
+termux-nix switch --rollback        -> pkg vuelve a despachar a APT
+termux-nix status                  -> gestor: apt; switch: ninguno (pkg original)
+```
+
+No hubo builds durante la importación: los paths vienen de la cache firmada.
+`dpkg -l nix` sigue mostrando el paquete de APT intacto tras el switch.
+
+### Defectos encontrados y causa raíz
+
+1. `build-cache.sh` no fijaba `allow-symlinked-store` ni
+   `auto-optimise-store`: el primer `nix-store` en Termux fallaba con
+   `the path "/data/data/com.termux" is a symlink; this is not allowed`.
+   Corregido en el nix.conf del script.
+2. `nix-bootstrap-init` evaluaba `builtins.storeDir` antes de escribir
+   `nix.conf`, con `nix-command` deshabilitado. Reordenado: primero config.
+3. El catálogo no se podía importar cuando la cache era HTTP (solo se leía del
+   directorio local). Añadido `--catalog FILE` y copia de `catalog.tsv` y
+   `bootstrap.env` dentro de la cache.
+4. Nix cachea los `.narinfo` en `$HOME/.cache/nix/binary-cache-v8.sqlite`:
+   tras refirmar una cache, una respuesta vieja puede hacer rechazar firmas
+   válidas (`lacks a signature by a trusted key`). En laboratorio se borra esa
+   cache; en producto no hace falta si la cache se genera una sola vez con una
+   sola clave.
+5. Reutilizar `--out-dir` entre ejecuciones mezcla firmas de claves efímeras
+   distintas (la cache existente no se sobrescribe). Recomendación: usar un
+   `--out-dir` nuevo por generación; queda como guard pendiente.
+
+### Limitaciones
+
+- `bin/nix` del perfil comparte las librerías de `$PREFIX/lib`
+  (RUNPATH del `.deb`): no es aún un cierre independiente. Eso es S2, fase
+  principal.
+- El runtime corre como root: los frontends de APT (`pkg`, `apt-get`) se
+  niegan a ejecutarse por su propio chequeo de seguridad. La prueba de
+  «APT sigue vivo» es `dpkg -l` y el paquete intacto, no ejecutar apt-get.
+- aarch64 y teléfono físico no se probaron en esta sesión (B1/B12 siguen
+  abiertos).
+- El artefacto de CI con perfil de bootstrap aún no se ha generado: el
+  workflow ya tiene `--profile --catalog`, pero falta lanzarlo con las
+  semillas del perfil mínimo y con `nix` en el perfil, que hoy se resuelve en
+  el dispositivo con el puente de la capa 0.
+- Release pública no autorizada (ADR-0008): todo esto es laboratorio.
+
+### Siguiente paso
+
+M8: activación S1 por generaciones sobre `$PREFIX` y `pkg` nativo que opere el
+perfil del sistema con journal y rollback (ver `HANDOFF.md`).

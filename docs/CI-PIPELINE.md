@@ -1,7 +1,9 @@
 # CI-PIPELINE.md
 
-Estado 2026-12-07: workflows `lint` y `build` implementados; catálogo,
-binary cache, firmas y bootstrap son **planificados** (no implementados).
+Estado 2026-12-08: workflows `lint`, `build`, `cache` y `pages`
+implementados; el bootstrap mínimo y el switch de coexistencia están
+implementados y validados en Termux Runtime, pero el artefacto de bootstrap
+de CI aún no se ha lanzado.
 
 ## `lint.yml` (implementado)
 
@@ -39,14 +41,23 @@ reutiliza `.termux-build` con `actions/cache`. zram/swap no aporta aquí (es
 RAM comprimida, y el problema no es RAM); si se usara un runner self-hosted
 con poca RAM, ahí sí tendría sentido añadir swap/zram.
 
+## `cache.yml` (implementado y ejecutado)
+
+Matriz `aarch64` + `x86_64`: tarball oficial de Nix 2.36.0, prefijo Termux
+falso para el builder, índice APT de Termux y `scripts/build-cache.sh`.
+Genera la binary cache firmada (clave efímera de prueba), el perfil por
+defecto (`--profile`), `catalog.tsv` (`--catalog`), `bootstrap.env` y
+`manifest.json`. Los `.drv` y las fuentes fixed-output no exigen firma; las
+salidas del perfil sí y se exportan firmadas.
+
 ## Planificado
 
 - **Catálogo**: sincronización desde el índice APT firmado, conversión
   incremental, informe de cobertura (`RESEARCH.md` §9).
-- **Binary cache**: NAR + narinfo firmados ed25519, clave privada solo en
-  secrets del CI, nunca en el repo.
-- **Bootstrap**: generación del zip para la app Termux y validación en
-  dispositivo.
+- **Bootstrap en CI**: lanzar `cache` con las semillas del perfil mínimo
+  (`bash coreutils ca-certificates hello`) e incluir `nix` en el perfil.
+- **Bootstrap de la app**: generación del zip para la app Termux y validación
+  en dispositivo.
 - **Publicación**: releases de GitHub para NARs grandes, Pages para metadata.
   No se publica nada sin autorización explícita.
 

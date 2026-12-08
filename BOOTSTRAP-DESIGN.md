@@ -2,20 +2,38 @@
 
 Estado: **borrador** (2026-12-07). Depende de los resultados del PoC nativo.
 
-## Estado de implementación (2026-12-08)
+## Estado de implementación (2026-12-08, M7)
 
-Verificado en Android real x86_64 (Droidloom):
+Implementado y validado en Termux Runtime x86_64 (nivel 2; cache generada en
+el propio Termux):
 
-- Nix 2.36.0 corre desde el `.deb` de CI con store en `$PREFIX/nix/store`, y
-  sustituye paquetes desde la binary cache firmada por HTTP sin compilar.
-- El `postinst` ya crea `$PREFIX/nix/var/nix` y `var/log/nix`; sin ellos Nix
-  caía a un chroot store en `~/.local/share/nix/root`.
-- La firma ed25519 de la cache protege las salidas que se instalan; los
-  `.drv` y las fuentes fixed-output se verifican por el hash de su path.
+- Capa 0/1: `scripts/nix-bootstrap-init` crea `$PREFIX/nix/{store,var}`,
+  escribe `$PREFIX/nix/etc/nix.conf` (substituters + trusted-public-keys),
+  inicializa la DB, importa el perfil firmado desde la cache por HTTP, lo
+  activa con `nix-env --set`, importa `catalog.tsv`, instala `termux-nix` y
+  registra journal/estado/rollback. Si el perfil no trae `nix`, importa el
+  binario de la capa 0 como store path.
+- Cambio de gestor: `scripts/termux-nix switch --to nix|apt`,
+  `switch --rollback` y frontend `pkg` sobre Nix con escape `pkg --apt`.
+- Generación de artefacto: `scripts/build-cache.sh --profile --catalog`
+  escribe el perfil firmado, `bootstrap.env` y `catalog.tsv`; `cache.yml` los
+  publica en el artefacto.
 
-Pendiente de implementar: capa 0 (`nix-bootstrap-init`), perfil por defecto
-desde la cache, `termux-nix switch` y la capa 2 de activación. Siguiente hito
-y criterios de aceptación: `HANDOFF.md` (M7).
+Verificado antes en Android real x86_64 (Droidloom): Nix del `.deb` de CI,
+sustitución desde la cache firmada y `postinst` corregido.
+
+Pendiente: capa 2 (activación de la generación en `$PREFIX`, M8), artefacto de
+bootstrap en CI, aarch64/teléfono físico y publicación. Criterios: `HANDOFF.md`.
+
+## Uso (laboratorio)
+
+1. Descargar el artefacto de cache (`cache/`, `public.key`, `bootstrap.env`,
+   `catalog.tsv`).
+2. `nix-bootstrap-init --cache <dir|URL>` (con `--bootstrap-env` y
+   `--catalog` si la cache es HTTP).
+3. `termux-nix switch --to nix`.
+4. `pkg install hello` · `pkg run hello` · `pkg remove hello`.
+5. `termux-nix switch --to apt` (o `--rollback`) devuelve `pkg` a APT.
 
 ## Problema
 

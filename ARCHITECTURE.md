@@ -91,7 +91,10 @@ Tres modos planificados, prioridad al más simple (ADR-0005):
 
 Dos capas (detalle en `BOOTSTRAP-DESIGN.md`): paquete puente instalado por APT
 y, después, importación del cierre de Nix al store y activación por
-generaciones.
+generaciones. Implementado (M7, Termux Runtime): `nix-bootstrap-init`
+(stores, perfil firmado, catálogo, journal) y `termux-nix switch` para
+coexistencia reversible con APT. Pendiente: activación de la generación en
+`$PREFIX` (capa 2).
 
 ## Flujo de datos del catálogo
 
@@ -121,7 +124,8 @@ conversor ──► packages.json ──► derivaciones ──► store paths
 | --- | --- |
 | Nix compila en Bionic | probado (Termux Runtime x86_64) |
 | Nix ejecuta y administra store | probado (nivel 2) |
-| aarch64 | entorno preparado; build pendiente |
-| Android real | **no validado** |
+| aarch64 | build CI OK; ejecución QEMU; dispositivo pendiente |
+| Android real | emulado (Droidloom x86_64); teléfono físico **no validado** |
 | Catálogo completo | prototipo con cierres pequeños |
-| Bootstrap/gestor principal | diseñado, no implementado |
+| Bootstrap/switch de coexistencia | implementado y validado en Termux Runtime (M7) |
+| Nix como gestor principal | diseñado (activación S1 en M8) |

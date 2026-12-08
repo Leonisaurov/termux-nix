@@ -1,0 +1,327 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# termux-nix: cambia el gestor de paquetes de Termux entre APT y Nix
+# (modalidad coexistencia) y expone un frontend `pkg` sobre Nix.
+#
+# Uso:
+#   termux-nix status
+#   termux-nix switch --to nix|apt [--force]
+#   termux-nix switch --rollback
+#   termux-nix pkg <comando> [args...]
+#
+# Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
+# $PREFIX/bin/pkg, y se revierte con `switch --to apt` o `--rollback`.
+set -euo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+NIX_ROOT=${NIX_ROOT:-$PREFIX/nix}
+STATE_DIR="$NIX_ROOT/var/lib/termux-nix"
+BACKUP_DIR="$STATE_DIR/backup"
+JOURNAL="$STATE_DIR/switch.journal"
+MANAGER_FILE="$STATE_DIR/manager"
+CONF_DIR="$NIX_ROOT/etc"
+CATALOG="$CONF_DIR/catalog.tsv"
+PROFILE=${TERMUX_NIX_PROFILE:-$NIX_ROOT/var/nix/profiles/default}
+PKG_TARGET="$PREFIX/bin/pkg"
+SELF="$NIX_ROOT/bin/termux-nix"
+
+export NIX_CONF_DIR="$CONF_DIR"
+
+die() { printf 'termux-nix: %s\n' "$*" >&2; exit 1; }
+note() { printf 'termux-nix: %s\n' "$*" >&2; }
+
+usage() {
+    sed -n '2,13p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+}
+
+sha256_file() {
+    [ -f "$1" ] || return 1
+    sha256sum "$1" | cut -d' ' -f1
+}
+
+journal_get() {
+    [ -f "$JOURNAL" ] || return 1
+    sed -n "s/^$1=//p" "$JOURNAL" | tail -n1
+}
+
+manager() {
+    if [ -f "$MANAGER_FILE" ]; then
+        cat "$MANAGER_FILE"
+    else
+        printf 'apt\n'
+    fi
+}
+
+install_self() {
+    local src=$1
+    [ -f "$src" ] || die "no se encuentra el script origen: $src"
+    mkdir -p "$(dirname "$SELF")"
+    if [ ! -f "$SELF" ] || ! cmp -s "$src" "$SELF"; then
+        cp "$src" "$SELF.tmp"
+        chmod 755 "$SELF.tmp"
+        mv "$SELF.tmp" "$SELF"
+    fi
+}
+
+nix_tool() {
+    local tool=$1 cand
+    shift
+    cand="$PROFILE/bin/$tool"
+    [ -x "$cand" ] || cand="$PREFIX/bin/$tool"
+    [ -x "$cand" ] || cand=$(command -v "$tool" 2>/dev/null || true)
+    [ -n "$cand" ] || die "no se encuentra $tool"
+    NIX_CONF_DIR="$CONF_DIR" "$cand" "$@"
+}
+
+catalog_lookup() {
+    local name=$1
+    [ -f "$CATALOG" ] || return 1
+    awk -F'\t' -v n="$name" '$1 == n { print $3; found = 1; exit }
+        END { exit(found ? 0 : 1) }' "$CATALOG"
+}
+
+write_shim() {
+    local target=$1
+    cat > "$target" <<EOF
+#!/data/data/com.termux/files/usr/bin/sh
+# pkg shim instalado por termux-nix: despacha a Nix.
+# APT sigue disponible: pkg --apt <args>
+# Revertir: termux-nix switch --to apt
+PREFIX=$PREFIX
+TN="\$PREFIX/nix/bin/termux-nix"
+if [ -x "\$TN" ]; then exec "\$TN" pkg "\$@"; fi
+B="\$PREFIX/nix/var/lib/termux-nix/backup/pkg"
+if [ -x "\$B" ]; then exec "\$B" "\$@"; fi
+exec "\$PREFIX/bin/apt-get" "\$@"
+EOF
+}
+
+switch_to_nix() {
+    local force=$1 orig_sha shim_sha mode tmp
+    if [ "$(manager)" = nix ] && [ -f "$JOURNAL" ]; then
+        note "ya está activo Nix como gestor de pkg"
+        return 0
+    fi
+    if [ ! -x "$PROFILE/bin/nix" ] && [ ! -x "$PREFIX/bin/nix" ] \
+            && ! command -v nix >/dev/null 2>&1; then
+        die "no hay nix ejecutable (perfil $PROFILE)"
+    fi
+    [ -f "$PKG_TARGET" ] || die "no existe $PKG_TARGET (¿termux-tools instalado?)"
+    if [ ! -f "$JOURNAL" ] \
+            && grep -q 'pkg shim instalado por termux-nix' "$PKG_TARGET"; then
+        die "$PKG_TARGET ya es un shim sin journal; restaura pkg a mano"
+    fi
+    install_self "$0"
+
+    mkdir -p "$BACKUP_DIR"
+    if [ ! -f "$BACKUP_DIR/pkg" ]; then
+        cp -p "$PKG_TARGET" "$BACKUP_DIR/pkg"
+    fi
+    orig_sha=$(sha256_file "$BACKUP_DIR/pkg")
+    mode=$(stat -c '%a' "$PKG_TARGET")
+
+    tmp="$PKG_TARGET.termux-nix.$$"
+    write_shim "$tmp"
+    chmod "$mode" "$tmp"
+    shim_sha=$(sha256_file "$tmp")
+
+    {
+        printf 'target=%s\n' "$PKG_TARGET"
+        printf 'backup=%s\n' "$BACKUP_DIR/pkg"
+        printf 'original_sha256=%s\n' "$orig_sha"
+        printf 'shim_sha256=%s\n' "$shim_sha"
+        printf 'created=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$JOURNAL.tmp"
+    mv "$JOURNAL.tmp" "$JOURNAL"
+    mv -f "$tmp" "$PKG_TARGET"
+    printf 'nix\n' > "$MANAGER_FILE"
+    note "pkg ahora despacha a Nix; APT sigue en su sitio (escape: pkg --apt ...)"
+}
+
+switch_to_apt() {
+    local force=$1 target backup shim_sha current tmp
+    [ -f "$JOURNAL" ] || die "no hay ningún switch que revertir"
+    target=$(journal_get target) || die "journal sin target"
+    backup=$(journal_get backup) || die "journal sin backup"
+    shim_sha=$(journal_get shim_sha256) || die "journal sin shim_sha256"
+    [ -f "$backup" ] || die "falta el backup del pkg original: $backup"
+
+    current=$(sha256_file "$target" 2>/dev/null || true)
+    if [ "$current" != "$shim_sha" ] && [ "$force" -ne 1 ]; then
+        die "pkg cambió desde el switch; revisa $target o usa --force"
+    fi
+
+    tmp="$target.termux-nix.restore.$$"
+    cp -p "$backup" "$tmp"
+    mv -f "$tmp" "$target"
+    rm -f "$JOURNAL"
+    printf 'apt\n' > "$MANAGER_FILE"
+    note "pkg vuelve a despachar a APT"
+}
+
+cmd_switch() {
+    local to='' rollback=0 force=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --to) to=${2-}; shift 2 ;;
+            --rollback) rollback=1; shift ;;
+            --force) force=1; shift ;;
+            -h|--help) usage; return 0 ;;
+            *) die "opción desconocida: $1" ;;
+        esac
+    done
+    if [ "$rollback" -eq 1 ]; then
+        switch_to_apt "$force"
+        return
+    fi
+    case "$to" in
+        nix) switch_to_nix "$force" ;;
+        apt) switch_to_apt "$force" ;;
+        *) die "uso: termux-nix switch --to nix|apt [--force]" ;;
+    esac
+}
+
+cmd_status() {
+    local nix_bin='' pkg_sha='' shim_sha=''
+    nix_bin="$PROFILE/bin/nix"
+    [ -x "$nix_bin" ] || nix_bin="$PREFIX/bin/nix"
+    [ -x "$nix_bin" ] || nix_bin='(no encontrado)'
+    printf 'gestor:   %s\n' "$(manager)"
+    printf 'perfil:   %s\n' "$PROFILE"
+    printf 'nix:      %s\n' "$nix_bin"
+    if [ -f "$JOURNAL" ]; then
+        shim_sha=$(journal_get shim_sha256 || true)
+        pkg_sha=$(sha256_file "$PKG_TARGET" 2>/dev/null || true)
+        printf 'switch:   activo (journal %s)\n' "$JOURNAL"
+        if [ "$pkg_sha" = "$shim_sha" ]; then
+            printf 'pkg:      shim de Nix verificado\n'
+        else
+            printf 'pkg:      AVISO: no coincide con el shim registrado\n'
+        fi
+    else
+        printf 'switch:   ninguno (pkg original)\n'
+    fi
+    if [ -f "$CATALOG" ]; then
+        printf 'catálogo: %s (%s paquetes)\n' "$CATALOG" \
+            "$(wc -l < "$CATALOG")"
+    else
+        printf 'catálogo: ausente (%s)\n' "$CATALOG"
+    fi
+}
+
+pkg_install() {
+    local arg path specs=() opts=()
+    for arg in "$@"; do
+        case "$arg" in
+            -* ) opts+=("$arg") ;;
+            /* ) [ -e "$arg" ] || die "no existe: $arg"; specs+=("$arg") ;;
+            * )
+                if path=$(catalog_lookup "$arg"); then
+                    specs+=("$path")
+                else
+                    specs+=("$arg")
+                fi
+                ;;
+        esac
+    done
+    [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
+    nix_tool nix-env -p "$PROFILE" "${opts[@]}" -i "${specs[@]}"
+}
+
+pkg_remove() {
+    local arg installed name matches
+    mapfile -t installed < <(nix_tool nix-env -p "$PROFILE" -q --installed)
+    local names=()
+    for arg in "$@"; do
+        matches=0
+        for name in "${installed[@]}"; do
+            case "$name" in
+                "$arg"|"$arg"-*|*"-${arg}-"*) names+=("$name"); matches=1 ;;
+            esac
+        done
+        [ "$matches" -eq 1 ] || die "no instalado: $arg"
+    done
+    nix_tool nix-env -p "$PROFILE" -e "${names[@]}"
+}
+
+pkg_search() {
+    local pat=${1-}
+    [ -n "$pat" ] || die "uso: pkg search PATRÓN"
+    [ -f "$CATALOG" ] || die "no hay catálogo en $CATALOG"
+    awk -F'\t' -v pat="$pat" 'tolower($1) ~ tolower(pat) {
+        printf "%-28s %-18s %s\n", $1, $2, $3 }' "$CATALOG"
+}
+
+pkg_info() {
+    local name=$1 path
+    [ -n "$name" ] || die "uso: pkg info PAQUETE"
+    if path=$(catalog_lookup "$name"); then
+        printf 'nombre: %s\nstore:  %s\n' "$name" "$path"
+        nix_tool nix path-info "$path" 2>/dev/null || true
+    else
+        nix_tool nix path-info "$name"
+    fi
+}
+
+pkg_apt() {
+    if [ -x "$BACKUP_DIR/pkg" ]; then
+        exec "$BACKUP_DIR/pkg" "$@"
+    fi
+    exec "$PREFIX/bin/apt-get" "$@"
+}
+
+pkg_help() {
+    cat <<'EOF'
+pkg sobre Nix (shim de termux-nix)
+
+  pkg install PAQUETE...     instala del catálogo Nix (o un store path/ref)
+  pkg remove PAQUETE...      desinstala del perfil
+  pkg upgrade|update        actualiza lo instalado
+  pkg list-installed        lista el perfil
+  pkg search PATRÓN         busca en el catálogo
+  pkg info PAQUETE          información del catálogo/store
+  pkg files PAQUETE         archivos del perfil
+  pkg run COMANDO...        ejecuta con el bin del perfil en PATH
+  pkg clean                 recoge basura de Nix (respeta raíces)
+  pkg --apt ARGS...         escape hatch: pkg de APT original
+
+Perfil: $PREFIX/nix/var/nix/profiles/default
+Volver a APT: termux-nix switch --to apt
+EOF
+}
+
+cmd_pkg() {
+    local cmd=${1:-help}
+    [ $# -gt 0 ] && shift
+    case "$cmd" in
+        install|add|in) pkg_install "$@" ;;
+        remove|uninstall|rm|del) pkg_remove "$@" ;;
+        upgrade|update) nix_tool nix-env -p "$PROFILE" -u '*' ;;
+        list-installed|list) nix_tool nix-env -p "$PROFILE" -q --installed ;;
+        search) pkg_search "$@" ;;
+        info|show) pkg_info "$@" ;;
+        files)
+            local name=${1-}
+            [ -n "$name" ] || die "uso: pkg files PAQUETE"
+            find "$PROFILE" -maxdepth 3 -name "*${name}*" 2>/dev/null | sort
+            ;;
+        run) [ $# -gt 0 ] || die "uso: pkg run COMANDO..."; PATH="$PROFILE/bin:$PATH" exec "$@" ;;
+        clean) nix_tool nix-collect-garbage "$@" ;;
+        --apt|apt) pkg_apt "$@" ;;
+        help|-h|--help) pkg_help ;;
+        *) die "comando pkg desconocido: $cmd (pkg help)" ;;
+    esac
+}
+
+main() {
+    local cmd=${1:-help}
+    [ $# -gt 0 ] && shift
+    case "$cmd" in
+        status) cmd_status ;;
+        switch) cmd_switch "$@" ;;
+        pkg) cmd_pkg "$@" ;;
+        -h|--help|help) usage ;;
+        *) usage; exit 2 ;;
+    esac
+}
+
+main "$@"

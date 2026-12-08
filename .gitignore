@@ -3,5 +3,6 @@
 __pycache__/
 *.pyc
 # local test outputs
+build/
 tests/out/
 *.log
