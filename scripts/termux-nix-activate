@@ -47,6 +47,7 @@ RECORD_TO=''
 COLLISIONS=0
 IN_PROGRESS=0
 IN_PROGRESS_FILE=''
+WRITE_JOURNAL=''
 
 die() { printf 'termux-nix-activate: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
@@ -68,6 +69,13 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$JOURNAL" ] || die "falta --journal"
+# En --dry-run el plan no se mezcla con el journal real: se escribe aparte y
+# se borra al terminar. Si no, un dry-run se interpretaría luego como capa A
+# de un delta y los scripts de mantenimiento se ejecutarían "de verdad".
+WRITE_JOURNAL=$JOURNAL
+if [ "$DRY_RUN" -eq 1 ]; then
+    WRITE_JOURNAL=$JOURNAL.dry-run
+fi
 BACKUP_DIR=${BACKUP_DIR:-${JOURNAL%.tsv}.backup}
 TAB=$'\t'
 declare -A CONFFILES=()
@@ -75,7 +83,7 @@ declare -A CONFFILES=()
 sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
 record() { # kind path source sha256 backup
-    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "${RECORD_TO:-$JOURNAL}"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "${RECORD_TO:-$WRITE_JOURNAL}"
 }
 
 ensure_dir() { # crea los directorios que falten y los registra
@@ -154,6 +162,16 @@ handle_conffile() { # source target rel
 
 store_dir() { printf '%s\n' "${STORE:-$PREFIX/nix/store}"; }
 
+in_store() { # path: ¿está dentro del store (forma lógica o canónica)?
+    local p=$1 store cstore
+    store=$(store_dir)
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+    case "$p" in
+        "$store"/*|"$cstore"/*) return 0 ;;
+    esac
+    return 1
+}
+
 package_dir_of() { # real-path fallback-dir: store path del paquete que lo aporta
     local real=$1 fallback=$2 store cstore rest
     store=$(store_dir)
@@ -192,16 +210,30 @@ journal_targets() { # file: "paquete<TAB>target real" de los enlaces del journal
 }
 
 run_maint() { # pkgdir script phase required
-    local pkgdir=$1 script=$2 phase=$3 required=${4:-0} f interp
+    local pkgdir=$1 script=$2 phase=$3 required=${4:-0} f shebang interp
+    local -a words=()
     f=$pkgdir/nix-support/control/$script
     [ -f "$f" ] || return 0
+    if [ "$DRY_RUN" -eq 1 ]; then
+        note "dry-run: no se ejecuta $script de $(basename "$pkgdir") ($phase)"
+        return 0
+    fi
     note "mantenimiento: $script de $(basename "$pkgdir") ($phase)"
-    interp=$(sed -n '1s/^#!//p' "$f")
-    interp=${interp%% *}
+    shebang=$(sed -n '1s/^#!//p' "$f")
+    read -r -a words <<< "$shebang"
+    interp=${words[0]:-}
+    # "#!/usr/bin/env bash" no se puede ejecutar como `env script` si el
+    # script no tiene +x: se toma el intérprete real y se lanza direktamente.
+    if [ "${interp##*/}" = env ]; then
+        interp=${words[1]:-/bin/sh}
+    fi
     [ -n "$interp" ] || interp=/bin/sh
+    [ -x "$interp" ] || interp=/bin/sh
+    # PATH del paquete que aporta el script, no de la generación agregada:
+    # en rollback no hay generación y en un delta los paquetes son de A o B.
     if ! env PREFIX="$PREFIX" DPKG_ROOT='' \
             DPKG_MAINTSCRIPT_PACKAGE="$(basename "$pkgdir")" \
-            PATH="$GENERATION/bin:$PREFIX/bin:/system/bin" \
+            PATH="$pkgdir/bin:$PREFIX/bin:/system/bin" \
             "$interp" "$f" "$phase"; then
         if [ "$required" -eq 1 ]; then
             die "falló $script de $(basename "$pkgdir") ($phase)"
@@ -256,10 +288,9 @@ activate() {
     local -a files=()
     local store=${STORE:-$PREFIX/nix/store}
     [ -d "$GENERATION" ] || die "no existe la generación: $GENERATION"
-    case "$GENERATION" in
-        "$store"/*) ;;
-        *) die "la generación debe estar en $store: $GENERATION" ;;
-    esac
+    if ! in_store "$GENERATION"; then
+        die "la generación debe estar en $store: $GENERATION"
+    fi
     case "$ON_COLLISION" in
         fail|keep|replace) ;;
         *) die "--on-collision inválido: $ON_COLLISION" ;;
@@ -267,6 +298,9 @@ activate() {
     if [ -f "$JOURNAL" ] && [ "$REVERT" -eq 1 ] && [ -z "$UPGRADE_FROM" ]; then
         note "hay una activación previa; se revierte antes de continuar"
         rollback
+        # En dry-run solo se muestra el plan de reversión; no se planifica
+        # encima una activación que dependa del estado ya revertido.
+        [ "$DRY_RUN" -eq 0 ] || return 0
     elif [ -f "$JOURNAL" ] && [ -z "$UPGRADE_FROM" ]; then
         die "hay una activación activa en $JOURNAL; usa --upgrade-from o --revert"
     fi
@@ -277,9 +311,11 @@ activate() {
         apply_delta
         return 0
     fi
-    printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$JOURNAL"
-    IN_PROGRESS=1
-    IN_PROGRESS_FILE=$JOURNAL
+    printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$WRITE_JOURNAL"
+    if [ "$DRY_RUN" -eq 0 ]; then
+        IN_PROGRESS=1
+        IN_PROGRESS_FILE=$JOURNAL
+    fi
     ctx=$JOURNAL.packages.$$
     generation_targets "$GENERATION" | cut -f1 | sort -u > "$ctx.new"
     run_maint_all "$ctx.new" preinst install 1
@@ -300,6 +336,7 @@ activate() {
     IN_PROGRESS=0
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     if [ "$DRY_RUN" -eq 1 ]; then
+        cat "$WRITE_JOURNAL"
         note "dry-run: no se modificó el prefijo"
     fi
 }
@@ -313,10 +350,9 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     local delta=$JOURNAL.delta.$$
 
     [ -d "$UPGRADE_FROM" ] || die "no existe la generación anterior: $UPGRADE_FROM"
-    case "$UPGRADE_FROM" in
-        "${STORE:-$PREFIX/nix/store}"/*) ;;
-        *) die "la generación anterior debe estar en ${STORE:-$PREFIX/nix/store}: $UPGRADE_FROM" ;;
-    esac
+    if ! in_store "$UPGRADE_FROM"; then
+        die "la generación anterior debe estar en $(store_dir): $UPGRADE_FROM"
+    fi
 
     # El journal consolidado guarda el histórico: el estado de cada path es
     # su última operación. link = enlace de Nix; absent = retirado;
@@ -344,7 +380,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
 
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$delta"
     RECORD_TO=$delta
-    BACKUP_DIR=${JOURNAL%.tsv}.delta-$$.backup
+    BACKUP_DIR=${JOURNAL%.tsv}.delta-$$-$RANDOM.backup
     ctx=$delta.packages
     generation_targets "$UPGRADE_FROM" | sort -u > "$ctx.old"
     generation_targets "$GENERATION" | sort -u > "$ctx.new"
@@ -352,8 +388,10 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     comm -13 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.postinst"
     run_maint_all "$ctx.prerm" prerm upgrade 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
-    IN_PROGRESS=1
-    IN_PROGRESS_FILE=$delta
+    if [ "$DRY_RUN" -eq 0 ]; then
+        IN_PROGRESS=1
+        IN_PROGRESS_FILE=$delta
+    fi
 
     # 1. Deshacer lo que A puso y B ya no trae.
     if [ ${#a_state[@]} -gt 0 ]; then
@@ -409,7 +447,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     IN_PROGRESS=0
     RECORD_TO=''
     BACKUP_DIR=$saved_backup
-    [ "$DRY_RUN" -eq 1 ] || cat "$delta" >> "$JOURNAL"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        cat "$delta"
+    else
+        cat "$delta" >> "$JOURNAL"
+    fi
     rm -f "$delta"
     run_maint_all "$ctx.postinst" postinst configure 0
     run_maint_all "$ctx.prerm" postrm remove 0
@@ -452,8 +494,11 @@ rollback_file() { # file
                 fi
                 ;;
             restore)
+                # El forward de restore consumió el backup (mv backup path):
+                # se recrea desde el archivo restaurado si su hash coincide.
                 if [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ] \
-                        && [ -e "$backup" ]; then
+                        && [ -n "$backup" ]; then
+                    mkdir -p "$(dirname "$backup")"
                     mv "$path" "$backup"
                     ln -s "$source" "$path"
                 else
@@ -493,6 +538,14 @@ rollback_file() { # file
 
 rollback() {
     local ctx=$JOURNAL.packages.$$
+    if [ "$DRY_RUN" -eq 1 ]; then
+        note "dry-run: se revertiría $JOURNAL (no se toca el prefijo)"
+        while IFS=$TAB read -r kind path source sha backup; do
+            [ "$kind" = kind ] && continue
+            printf '  %s %s\n' "$kind" "$path" >&2
+        done < "$JOURNAL"
+        return 0
+    fi
     journal_targets "$JOURNAL" | cut -f1 | sort -u > "$ctx.prerm"
     run_maint_all "$ctx.prerm" prerm remove 0
     rollback_file "$JOURNAL"
@@ -503,13 +556,21 @@ rollback() {
 
 abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
     local rc=$?
+    if [ "$DRY_RUN" -eq 1 ] && [ "$WRITE_JOURNAL" != "$JOURNAL" ]; then
+        rm -f "$WRITE_JOURNAL"
+    fi
     if [ "$IN_PROGRESS" -eq 1 ]; then
         trap - EXIT
         IN_PROGRESS=0
         note "la activación falló; se revierte lo aplicado"
+        # Se conserva el journal del intento: los efectos de los scripts de
+        # mantenimiento no están contenidos y el rollback no los puede deshacer.
+        cp -p "$IN_PROGRESS_FILE" "$IN_PROGRESS_FILE.failed" 2>/dev/null || true
         if ! rollback_file "$IN_PROGRESS_FILE"; then
             note "el rollback automático falló; revisa $IN_PROGRESS_FILE"
         fi
+        note "journal del intento conservado en $IN_PROGRESS_FILE.failed;"
+        note "revisa el prefijo por si quedaron efectos de los scripts"
     fi
     exit "$rc"
 }

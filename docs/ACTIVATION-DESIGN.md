@@ -113,6 +113,8 @@ modifican store paths.
 
 - Instalar/actualizar/desinstalar `bash`, `git`, `python` en un entorno
   desechable sin tocar sus configuraciones existentes.
-- Un `postinst` con error no deja el prefijo a medias.
+- Un `postinst` con error revierte los enlaces aplicados y conserva el
+  journal del intento para auditar los efectos del script; la contención de
+  sus escrituras (fuera del journal) sigue pendiente.
 - Rollback restaura la generación y el estado mutable exacto.
 - Un script que intente escribir fuera de `$PREFIX` se rechaza y revierte.

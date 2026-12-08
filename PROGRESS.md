@@ -770,3 +770,35 @@ El mecanismo está, pero el modo principal queda bloqueado hasta que exista un
 cierre de sistema completo en el store/catálogo (el perfil mínimo no lo es).
 La salvaguarda evita repetir el destrozo. Riesgo abierto: un rescue solo
 sirve si el prefijo aún puede ejecutar algo; hace falta un canal externo.
+
+## Sesión M8d: correcciones del crítico adversarial
+
+Hallazgos CONFIRMADO del crítico sobre `86dfa9b`/`7254c54`/`a9d3f53`:
+
+- **F1 (delta→restore→fallo)**: el forward de `restore` consumía el backup
+  (`mv backup target`) y el rollback exigía que existiera. Ahora el rollback
+  de `restore` recrea el backup desde el archivo restaurado (verificado por
+  sha) y re-enlaza. Test: A reemplaza un archivo de APT, B lo retira y falla;
+  el rollback de A devuelve el archivo de APT.
+- **F2 (dry-run)**: `--dry-run` ejecutaba scripts de mantenimiento y escribía
+  el journal real, que un upgrade posterior confundía con la capa A. Ahora no
+  ejecuta mantenimiento, escribe el plan en `$JOURNAL.dry-run`, lo imprime y
+  lo borra al salir; `--revert --dry-run` solo muestra el plan de reversión.
+- **F3 (PATH del mantenimiento)**: en rollback no hay generación y en un
+  delta el paquete puede ser de A o B. Ahora `PATH=$pkgdir/bin:$PREFIX/bin:
+  /system/bin` por paquete.
+- **F4 (shebang `env`)**: `#!/usr/bin/env bash` se ejecutaba como
+  `env script`, que exige +x. Ahora se resuelve el intérprete real.
+- **F5 (efectos del postinst)**: el auto-rollback borraba el journal y
+  ocultaba los efectos del script. Ahora conserva `*.failed` y avisa; la
+  contención de escrituras sigue pendiente (diseño).
+- **F6/F7 (rescue/failsafe)**: el failsafe lleva checksum sha256, `rescue`
+  lo verifica (y valida el tar) antes de extraer, y avisa si el respaldo
+  quedó obsoleto respecto al prefijo.
+- Inciertos corregidos de paso: comparación del store también en forma
+  canónica (`in_store`), `BACKUP_DIR` del delta sin colisión por PID.
+
+Validación: `python3 -m unittest discover -s tests` → 71 tests OK;
+`shellcheck` OK; en `recipe-test`: dry-run imprime el plan sin log ni journal,
+preinst con shebang `env` y modo 644 se ejecuta, postinst que falla conserva
+`act2.tsv.failed`.

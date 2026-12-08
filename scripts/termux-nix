@@ -249,6 +249,7 @@ create_failsafe() {
     local -a existing=()
     if [ -f "$FAILSAFE_TAR" ]; then
         note "failsafe ya existe (no se pisa): $FAILSAFE_TAR"
+        check_failsafe_stale
         return 0
     fi
     mkdir -p "$FAILSAFE_DIR"
@@ -259,12 +260,40 @@ create_failsafe() {
     tar cf "$FAILSAFE_TAR.tmp" -C "$PREFIX" "${existing[@]}"
     mv "$FAILSAFE_TAR.tmp" "$FAILSAFE_TAR"
     printf '%s\n' "${existing[@]}" > "$FAILSAFE_DIR/contents.txt"
+    ( cd "$FAILSAFE_DIR" && sha256sum "$(basename "$FAILSAFE_TAR")" \
+        > "$(basename "$FAILSAFE_TAR").sha256" )
     note "failsafe creado con ${#existing[@]} archivos: $FAILSAFE_TAR"
+}
+
+check_failsafe_stale() {
+    local rel
+    [ -f "$FAILSAFE_DIR/contents.txt" ] || return 0
+    while IFS= read -r rel; do
+        if [ ! -e "$PREFIX/$rel" ] && [ ! -L "$PREFIX/$rel" ]; then
+            note "AVISO: failsafe obsoleto: ya no existe $PREFIX/$rel"
+            return 0
+        fi
+        # Los symlinks no se comparan por contenido (tar xO no los expande).
+        [ -L "$PREFIX/$rel" ] && continue
+        if ! tar xOf "$FAILSAFE_TAR" "$rel" 2>/dev/null | cmp -s - "$PREFIX/$rel"; then
+            note "AVISO: failsafe obsoleto: $PREFIX/$rel difiere del respaldo (rescue restauraría la versión antigua)"
+            return 0
+        fi
+    done < "$FAILSAFE_DIR/contents.txt"
 }
 
 cmd_rescue() {
     [ -f "$FAILSAFE_TAR" ] || die "no hay failsafe en $FAILSAFE_TAR"
-    tar xpf "$FAILSAFE_TAR" -C "$PREFIX"
+    if [ -f "$FAILSAFE_TAR.sha256" ]; then
+        ( cd "$FAILSAFE_DIR" \
+            && sha256sum -c --quiet "$(basename "$FAILSAFE_TAR").sha256" ) \
+            || die "failsafe corrupto (checksum no coincide): $FAILSAFE_TAR"
+    else
+        note "aviso: no hay checksum del failsafe; solo se valida el tar"
+    fi
+    tar tf "$FAILSAFE_TAR" > /dev/null || die "failsafe ilegible: $FAILSAFE_TAR"
+    note "se sobrescriben los archivos críticos del prefijo con el failsafe"
+    tar xpf "$FAILSAFE_TAR" -C "$PREFIX" || die "extracción del failsafe incompleta"
     note "archivos críticos restaurados desde $FAILSAFE_TAR"
     if [ -f "$(activation_journal)" ]; then
         note "hay una activación abierta; revírtela con: termux-nix deactivate"

@@ -121,9 +121,10 @@ class ActivationTests(ActivationBase):
 
     def test_dry_run_changes_nothing(self):
         gen = self.generation("abc-pkg", {"bin/tool": "nix"})
-        self.run_engine(gen, "--dry-run")
+        result = self.run_engine(gen, "--dry-run")
         self.assertFalse((self.prefix / "bin/tool").exists())
-        self.assertIn("symlink", self.journal.read_text())
+        self.assertIn("symlink", result.stdout)
+        self.assertFalse(self.journal.exists())
 
     def test_created_dirs_removed_on_rollback(self):
         gen = self.generation("abc-pkg", {"deep/dir/tool": "x"})
@@ -328,6 +329,82 @@ class MaintenanceTests(ActivationBase):
         self.assertIn("falló postinst", result.stderr)
         self.assertFalse((self.prefix / "bin/tool").exists())
         self.assertFalse(self.journal.exists())
+        # Los efectos del postinst no están contenidos: el journal del intento
+        # se conserva para poder auditar qué se aplicó.
+        self.assertIn("journal del intento conservado", result.stderr)
+        self.assertEqual(len(list(self.base.glob("activation.tsv.failed"))), 1)
+
+    def test_delta_failure_after_restore_can_still_roll_back(self):
+        # A reemplaza un archivo de APT; B lo retira (restore) y luego falla.
+        # El rollback del delta debe recrear el backup que consumió restore
+        # para que la reversión de A devuelva el archivo de APT.
+        apt = self.prefix / "bin/tool"
+        apt.write_text("APT")
+        gen_a = self.generation("aaa-a", {"bin/tool": "a"})
+        self.run_engine(gen_a, "--on-collision", "replace")
+        gen_b = self.generation("bbb-b", {"bin/dir": "b"})
+        (self.prefix / "bin/dir").mkdir()
+        (self.prefix / "bin/dir/keep").write_text("keep")
+        result = self.run_engine(gen_b, "--upgrade-from", str(gen_a),
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("colisión", result.stderr)
+        # El rollback automático del delta devolvió el enlace de A.
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+        self.run_engine(rollback=True)
+        self.assertEqual(apt.read_text(), "APT")
+        self.assertFalse(apt.is_symlink())
+
+    def test_dry_run_does_not_run_maintenance(self):
+        log = self.base / "maint.log"
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "postinst": self.script("postinst", "pkg1", log),
+            "prerm": self.script("prerm", "pkg1", log)})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen, "--dry-run")
+        self.assertFalse(log.exists())
+        self.assertFalse((self.prefix / "bin/tool").exists())
+        # El plan no se mezcla con el journal real ni deja un journal falso
+        # que un upgrade posterior confunda con la capa A.
+        self.assertFalse(self.journal.exists())
+        self.assertFalse((self.base / "activation.tsv.dry-run").exists())
+
+    def test_delta_dry_run_keeps_journal_and_scripts(self):
+        log = self.base / "maint.log"
+        pkg = self.package("pkg1", {"bin/one": "1"}, {
+            "postinst": self.script("postinst", "pkg1", log)})
+        a = self.generation_of("gen-a", [pkg])
+        self.run_engine(a)
+        before = self.journal.read_text()
+        log.write_text("")
+        pkg2 = self.package("pkg2", {"bin/two": "2"}, {
+            "postinst": self.script("postinst", "pkg2", log)})
+        b = self.generation_of("gen-b", [pkg, pkg2])
+        self.run_engine(b, "--upgrade-from", str(a), "--dry-run")
+        self.assertEqual(self.journal.read_text(), before)
+        self.assertFalse((self.prefix / "bin/two").exists())
+        self.assertEqual(log.read_text(), "")
+
+    def test_rollback_maintenance_path_uses_package_dir(self):
+        log = self.base / "path.log"
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "prerm": f'#!/bin/sh\nprintf "%s\\n" "$PATH" >> {log}\n'})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.run_engine(rollback=True)
+        self.assertIn(str(pkg / "bin"), log.read_text())
+
+    def test_env_shebang_without_exec_bit(self):
+        log = self.base / "maint.log"
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {})
+        control = pkg / "nix-support" / "control"
+        script = control / "postinst"
+        script.write_text(
+            f'#!/usr/bin/env bash\necho "postinst pkg1" >> {log}\n')
+        self.assertEqual(script.stat().st_mode & 0o111, 0)
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.assertIn("postinst pkg1", log.read_text())
 
     def test_delta_runs_scripts_only_for_changed_packages(self):
         log = self.base / "maint.log"

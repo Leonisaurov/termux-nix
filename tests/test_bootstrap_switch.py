@@ -378,6 +378,24 @@ class PrincipalTests(PkgFrontendBase):
         self.run_script(TERMUX_NIX, "activate", "--principal", "--dry-run")
         self.assertFalse(self.failsafe.exists())
 
+    def test_rescue_rejects_corrupt_failsafe(self):
+        self.run_script(TERMUX_NIX, "activate", "--principal")
+        data = bytearray(self.failsafe.read_bytes())
+        data[len(data) // 2] ^= 0xFF
+        self.failsafe.write_bytes(bytes(data))
+        result = self.run_script(TERMUX_NIX, "rescue", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("corrupto", result.stderr)
+        # No se extrajo nada a medias: bin/sh sigue siendo el enlace de Nix.
+        self.assertTrue((self.prefix / "bin/sh").is_symlink())
+
+    def test_stale_failsafe_warns_before_reuse(self):
+        self.run_script(TERMUX_NIX, "activate", "--principal")
+        self.run_script(TERMUX_NIX, "deactivate")
+        (self.prefix / "bin/bash").write_text("USER-CHANGED")
+        result = self.run_script(TERMUX_NIX, "activate", "--principal")
+        self.assertIn("failsafe obsoleto", result.stderr)
+
     def test_incomplete_generation_is_rejected(self):
         (self.gen / "bin/env").unlink()
         result = self.run_script(TERMUX_NIX, "activate", "--principal",
