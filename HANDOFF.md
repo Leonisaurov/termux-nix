@@ -129,7 +129,9 @@ Criterio de aceptación restante:
    punta en Termux Runtime y en Droidloom** (activar cierre de sistema,
    sistema usable, `pkg install/remove`, `rescue`, `deactivate` y APT
    intacto). En Droidloom el APT ya está cerrado: solo quedan `apt`, `dpkg`
-   y `nix` registrados (sesión M8g); falta repetirlo en Termux Runtime.
+   y `nix` registrados (sesión M8g). En Termux Runtime se activó el mismo
+   cierre completo y se validó el ciclo del gestor (M8h); la poda de APT en
+   Runtime queda pendiente.
 
 ### Siguiente paso
 

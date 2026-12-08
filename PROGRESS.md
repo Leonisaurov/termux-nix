@@ -1013,3 +1013,27 @@ misma generación hace que el chequeo de coherencia aborte el cambio de `pkg`
 (con razón). El perfil y `activation.current` deben fijarse juntos.
 
 Suite: 66 tests OK.
+
+## Sesión M8h: cierre completo y ciclo del gestor en Termux Runtime
+
+Entorno `recipe-test` (x86_64, backend ns; el runtime ejecuta como root).
+Importado el artefacto `system-cache-full` con `nix copy --from file://` y
+`nix-env --set` al perfil `qmhbc0k9...`; después
+`termux-nix activate --principal`.
+
+```
+apt antes: 153
+copy rc=0  set rc=0
+activate → "activación registrada" (colisiones conservadas: 3)
+           aviso benigno: termux-exec.postinst sin getprop de Android
+pkg remove bc → "Error: Cannot run 'pkg' command as root"
+           (el $PREFIX/bin/pkg del entorno es el de APT; el runtime es root)
+termux-nix pkg remove bc   rc=0 → bin/bc vuelve a ser el ELF de APT
+           (el delta restaura el backup: correcto, APT aún lo posee)
+termux-nix pkg install bc  rc=0 → bc 1.08.2 desde el cierre
+sistema: bash=ok sh=sh apt-ii=153
+```
+
+Notas: el `pkg` de APT no corre como root; en el laboratorio se usa el
+frontend Nix directo. La poda de APT se validó en Droidloom (M8g); en Runtime
+queda pendiente si se quiere paridad total del laboratorio.
