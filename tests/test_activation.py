@@ -382,6 +382,26 @@ class MaintenanceTests(ActivationBase):
         self.assertIn("journal del intento conservado", result.stderr)
         self.assertEqual(len(list(self.base.glob("activation.tsv.failed"))), 1)
 
+    def test_delta_restore_of_directory_rolls_back(self):
+        # A reemplaza un directorio de APT; B lo retira (restore del dir) y
+        # luego falla. El rollback debe recrear el backup del directorio y
+        # permitir que la reversión de A lo devuelva entero.
+        etc = self.prefix / "etc/foo"
+        (etc / "sub").mkdir(parents=True)
+        (etc / "sub/keep").write_text("keep")
+        gen_a = self.generation("aaa-a", {"etc/foo": "a"})
+        self.run_engine(gen_a, "--on-collision", "replace")
+        self.assertTrue((self.prefix / "etc/foo").is_symlink())
+        gen_b = self.generation("bbb-b", {"etc/bar": "b"})
+        (self.prefix / "etc/bar").mkdir()
+        (self.prefix / "etc/bar/x").write_text("x")
+        result = self.run_engine(gen_b, "--upgrade-from", str(gen_a),
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((self.prefix / "etc/foo").is_symlink())
+        self.run_engine(rollback=True)
+        self.assertEqual((self.prefix / "etc/foo/sub/keep").read_text(), "keep")
+
     def test_delta_failure_after_restore_can_still_roll_back(self):
         # A reemplaza un archivo de APT; B lo retira (restore) y luego falla.
         # El rollback del delta debe recrear el backup que consumió restore

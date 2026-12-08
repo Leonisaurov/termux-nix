@@ -126,13 +126,15 @@ Criterio de aceptación restante:
 1. Scripts `postinst/prerm`: primer tramo OK (por paquete, con orden dpkg y
    rollback); faltan shims declarativos y contención de escrituras.
 2. Activación del prefijo completo en modo principal: **validada de punta a
-   punta en Termux Runtime** (activar cierre de sistema, sistema usable,
-   `rescue`, `deactivate` y APT intacto). Pendiente la validación en
-   Droidloom y la prueba de `pkg install` con `bin/pkg` protegido.
+   punta en Termux Runtime y en Droidloom** (activar cierre de sistema,
+   sistema usable, `pkg install/remove`, `rescue`, `deactivate` y APT
+   intacto). Quedan la contención de escrituras de los scripts y el cierre
+   completo de APT (hoy conviven 103 paquetes de APT).
 
 ### Siguiente paso
 
-Repetir el ciclo en Droidloom (nivel 3) con el mismo artefacto de CI.
+Ampliar el catálogo/cierre hasta cubrir el sistema de APT completo y podar
+los paquetes de APT que Nix ya sustituye.
 
 El run de sistema `48012459772` terminó OK: artefacto `cache-x86_64` (31 MB,
 perfil `x86hd1...-user-environment`) descargado en `build/system-cache/`

@@ -843,3 +843,35 @@ perfil por defecto apuntando a `x86hd1...-user-environment`:
 
 Modo principal validado en Termux Runtime. Pendiente: Droidloom (nivel 3),
 prueba de `pkg install` con el shim protegido y cierre de APT completo.
+
+## Sesión M8f: modo principal validado en Droidloom
+
+Dispositivo: Droidloom x86_64 (Android 17), Termux en un display virtual
+(`cmd virtualdevice`), comandos por `input -d <display> text` y resultados por
+`logcat -s D8`. Termux APT: 103 paquetes `ii` antes y después.
+
+Ciclo ejecutado con el cierre de sistema de CI (`profile=system`) importado y
+el perfil por defecto apuntando a `x86hd1...-user-environment`:
+
+```
+activate rc=0
+pkg: shim de termux-nix conservado (menciona termux-nix)
+ok env / sh / bash / ls / grep / sed / tar (GNU tar 1.35) / find
+apt durante Nix principal: 103
+pkg install hello rc=0   → hello: Hello, world!
+pkg remove hello  rc=0
+rescue rc=0              → bin/env restaurado
+deactivate rc=0          → apt: 103, sh: dash
+=== D8 principal end fails=0 ===
+```
+
+Fallos encontrados y corregidos en el camino:
+
+- `nix` desaparecía del perfil al activar el cierre de sistema (nix es nuestro
+  port, no un paquete del catálogo de Termux): `nix_tool_path` cae ahora al
+  nix del store.
+- La generación sustituía `$PREFIX/var` (de procps) tapando la base de dpkg y
+  rompiendo `update-alternatives`: `var` se protege en toda activación.
+- `nix copy` inicializaba trazas en el directorio de cache: la cache del
+  laboratorio necesita ser escribible por el usuario que corre nix (en CI
+  corre como root).
