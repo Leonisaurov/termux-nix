@@ -33,8 +33,14 @@ FAILSAFE_TAR="$FAILSAFE_DIR/usr-critical.tar"
 FAILSAFE_LIST=(bin/sh bin/bash bin/env bin/login bin/pkg bin/apt bin/apt-get
     bin/apt-mark bin/dpkg bin/dpkg-deb bin/ls bin/cat bin/cp bin/mv bin/rm
     bin/readlink bin/mkdir bin/sha256sum bin/tar
+    # Kit de recuperación: las herramientas que usa el motor de activación
+    # (sincronizar con setup_tools de termux-nix-activate) y el intérprete de
+    # bin/sh (dash suele ser el destino del symlink).
+    bin/ln bin/sed bin/find bin/sort bin/cut bin/dirname bin/basename
+    bin/comm bin/rmdir bin/diff bin/gzip bin/dash
     lib/libc.so lib/libdl.so lib/libm.so
-    lib/liblog.so lib/libandroid-support.so lib/libtermux-exec.so)
+    lib/liblog.so lib/libandroid-support.so lib/libtermux-exec.so
+    lib/libiconv.so)
 PRINCIPAL_MIN=(bin/env bin/sh bin/bash bin/tar bin/ls)
 
 export NIX_CONF_DIR="$CONF_DIR"
@@ -75,12 +81,27 @@ install_self() {
     fi
 }
 
-nix_tool() {
+nix_tool_path() {
     local tool=$1 cand
-    shift
     cand="$PROFILE/bin/$tool"
     [ -x "$cand" ] || cand="$PREFIX/bin/$tool"
     [ -x "$cand" ] || cand=$(command -v "$tool" 2>/dev/null || true)
+    if [ ! -x "$cand" ]; then
+        # El perfil puede no incluir nix (p.ej. tras activar un cierre de
+        # sistema del catálogo de Termux): se usa el nix del store.
+        # Los nombres del store son hash+nombre: sin espacios ni metacaracteres.
+        # shellcheck disable=SC2012
+        cand=$(ls -d "$PREFIX"/nix/store/*-nix-*/bin/"$tool" 2>/dev/null \
+            | head -1 || true)
+        [ -x "$cand" ] || cand=''
+    fi
+    printf '%s\n' "$cand"
+}
+
+nix_tool() {
+    local tool=$1 cand
+    shift
+    cand=$(nix_tool_path "$tool")
     [ -n "$cand" ] || die "no se encuentra $tool"
     NIX_CONF_DIR="$CONF_DIR" "$cand" "$@"
 }
@@ -227,10 +248,11 @@ activate_generation() { # generation previous mode
         fi
         "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
             --upgrade-from "$prev" --on-collision "$mode" \
-            --protect "$PKG_TARGET" || return 1
+            --protect "$PKG_TARGET" --protect "$PREFIX/var" || return 1
     else
         "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
-            --on-collision "$mode" --protect "$PKG_TARGET" || return 1
+            --on-collision "$mode" --protect "$PKG_TARGET" \
+            --protect "$PREFIX/var" || return 1
     fi
     printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
@@ -354,7 +376,7 @@ cmd_activate() {
     engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
     "$engine" --prefix "$PREFIX" --generation "$gen" \
         --journal "$(activation_journal)" --on-collision "$mode" \
-        --protect "$PKG_TARGET" \
+        --protect "$PKG_TARGET" --protect "$PREFIX/var" \
         "${extra[@]}" "${dry[@]}"
     [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
@@ -370,9 +392,8 @@ cmd_deactivate() {
 
 cmd_status() {
     local nix_bin='' pkg_sha='' shim_sha=''
-    nix_bin="$PROFILE/bin/nix"
-    [ -x "$nix_bin" ] || nix_bin="$PREFIX/bin/nix"
-    [ -x "$nix_bin" ] || nix_bin='(no encontrado)'
+    nix_bin=$(nix_tool_path nix)
+    [ -n "$nix_bin" ] || nix_bin='(no encontrado)'
     printf 'gestor:   %s\n' "$(manager)"
     printf 'perfil:   %s\n' "$PROFILE"
     printf 'nix:      %s\n' "$nix_bin"

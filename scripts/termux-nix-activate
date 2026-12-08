@@ -96,10 +96,12 @@ setup_tools() {
     # ese directorio va primero en PATH. Las copias dependen de las libs del
     # prefijo, que durante la activación pasan de APT a Nix pero nunca
     # desaparecen (misma ABI bionic).
-    local t src
-    TOOL_DIR=${JOURNAL%.tsv}.tools
-    rm -rf "$TOOL_DIR" 2>/dev/null || true
-    mkdir -p "$TOOL_DIR"
+    local t src parent=${JOURNAL%/*}
+    [ "$parent" = "$JOURNAL" ] && parent=.
+    # Directorio propio y único: nunca se borra una ruta derivada del
+    # --journal del usuario (podría ser suya).
+    TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
+        || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
              find cat comm sha256sum rmdir diff tar gzip; do
         src=$(command -v "$t" 2>/dev/null) || continue
@@ -477,9 +479,19 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             fi
             old=${a_source[$rel]}
             backup=${a_backup[$rel]:-}
-            if [ -n "$backup" ] && [ -e "$backup" ]; then
-                sha=$(sha256_of "$backup")
-                [ "$DRY_RUN" -eq 1 ] || mv -fT "$backup" "$target"
+            if [ -n "$backup" ] && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
+                if [ -d "$backup" ] && [ ! -L "$backup" ]; then
+                    # Un directorio de APT respaldado (etc/profile.d): no
+                    # tiene sha; el rollback lo trata aparte.
+                    sha=directory
+                    if [ "$DRY_RUN" -eq 0 ]; then
+                        rm -rf "$target"
+                        mv -fT "$backup" "$target"
+                    fi
+                else
+                    sha=$(sha256_of "$backup")
+                    [ "$DRY_RUN" -eq 1 ] || mv -fT "$backup" "$target"
+                fi
                 record restore "$target" "$old" "$sha" "$backup"
             elif [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
                 [ "$DRY_RUN" -eq 1 ] || rm -f "$target"

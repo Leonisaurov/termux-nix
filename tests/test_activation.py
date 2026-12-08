@@ -140,7 +140,7 @@ class ActivationTests(ActivationBase):
         import shutil
         tools = ["bash", "ln", "rm", "mv", "cp", "mkdir", "rmdir", "readlink",
                  "dirname", "basename", "sort", "cut", "comm", "sed", "find",
-                 "cat", "sha256sum", "diff", "tar", "gzip"]
+                 "cat", "sha256sum", "diff", "tar", "gzip", "mktemp"]
         for tool in tools:
             src = shutil.which(tool)
             if src:
@@ -171,6 +171,15 @@ class ActivationTests(ActivationBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(shim.read_text(), "SHIM")
         self.assertTrue((self.prefix / "bin/tool").is_symlink())
+
+    def test_foreign_tools_dir_is_not_removed(self):
+        # El motor no debe borrar rutas derivadas del --journal del usuario.
+        foreign = self.base / "activation.tools"
+        foreign.mkdir()
+        (foreign / "importante").write_text("x")
+        gen = self.generation("abc-pkg", {"bin/tool": "t"})
+        self.run_engine(gen)
+        self.assertEqual((foreign / "importante").read_text(), "x")
 
     def test_generation_outside_store_is_rejected(self):
         outside = self.base / "outside"
