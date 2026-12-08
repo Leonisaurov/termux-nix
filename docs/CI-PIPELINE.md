@@ -30,9 +30,14 @@ recompilarse.
 
 Política de recursos (decisión del usuario, 2026-12-07): los builds lentos
 (aarch64, Nix completo) se hacen en Actions, no en local con QEMU/Docker. En
-local quedan solo pruebas rápidas. Los runners de GitHub ya tienen RAM y swap
-suficientes; si se usara un runner más pequeño o self-hosted, habría que añadir
-swap/zram antes que reducir paralelismo.
+local quedan solo pruebas rápidas.
+
+Recursos en Actions: los runners estándar de ubuntu-24.04 tienen 4 vCPU y
+16 GiB de RAM, suficientes para compilar Nix; el recurso escaso es el disco,
+así que el workflow libera Android SDK/.NET/GHC/CodeQL antes de empezar y
+reutiliza `.termux-build` con `actions/cache`. zram/swap no aporta aquí (es
+RAM comprimida, y el problema no es RAM); si se usara un runner self-hosted
+con poca RAM, ahí sí tendría sentido añadir swap/zram.
 
 ## Planificado
 

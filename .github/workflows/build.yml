@@ -33,6 +33,14 @@ jobs:
           restore-keys: |
             termux-build-${{ matrix.arch }}-
 
+      - name: Free disk space
+        run: |
+          # El runner no necesita Android SDK, .NET, GHC ni CodeQL para este
+          # build (todo corre en el contenedor de termux-packages).
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
       - name: Materialize termux-packages + overlay
         run: |
           set -euo pipefail
