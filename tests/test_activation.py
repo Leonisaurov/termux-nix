@@ -405,12 +405,17 @@ class MaintenanceTests(ActivationBase):
                          ["postinst pkg1 configure", "prerm pkg1 remove"])
 
     def test_postinst_reading_stdin_does_not_hang(self):
-        # Un postinst que lea stdin no debe colgar la activación: el motor
-        # los ejecuta con stdin cerrado (/dev/null). El pipe del test nunca
-        # manda EOF ni datos, así que sin el arreglo el motor se colgaría.
-        pkg = self.package("pkg1", {"bin/tool": "x"}, {
-            "postinst": "#!/bin/sh\nread -r line\necho \"leido: $line\"\n"})
-        gen = self.generation_of("gen-a", [pkg])
+        # Los scripts de mantenimiento no deben poder leer stdin: el bucle de
+        # run_maint_all tiene como stdin la lista de paquetes, así que un
+        # postinst que lea se comería el paquete siguiente (y sin datos se
+        # colgaría en una terminal interactiva). El pipe del test nunca da EOF
+        # ni datos; con el arreglo los dos postinst corren.
+        log = self.base / "maint.log"
+        pkg1 = self.package("pkg1", {"bin/a": "a"}, {
+            "postinst": f"#!/bin/sh\nread -r line\necho \"pkg1 leyo: $line\" >> {log}\n"})
+        pkg2 = self.package("pkg2", {"bin/b": "b"}, {
+            "postinst": self.script("postinst", "pkg2", log)})
+        gen = self.generation_of("gen-a", [pkg1, pkg2])
         read_fd, write_fd = os.pipe()
         try:
             result = subprocess.run(
@@ -422,7 +427,8 @@ class MaintenanceTests(ActivationBase):
             os.close(read_fd)
             os.close(write_fd)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+        self.assertEqual(log.read_text().splitlines(),
+                         ["pkg1 leyo: ", "postinst pkg2 configure"])
 
     def test_failing_postinst_aborts_activation(self):
         pkg = self.package("pkg1", {"bin/tool": "x"},

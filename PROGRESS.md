@@ -966,3 +966,18 @@ termux-nix status → gestor nix, pkg shim verificado, catálogo 99 paquetes
 - Repetir poda y verificación en Termux Runtime.
 - Probar `pkg install/remove` tras la poda para confirmar el ciclo del gestor
   Nix sin APT.
+
+### Quinta ronda del crítico (modo B) y J1
+
+Un CONFIRMADO de baja severidad, J1: el test
+`test_postinst_reading_stdin_does_not_hang` no fallaba sin el arreglo con un
+solo paquete, porque el stdin de `run_maint` es la lista del bucle
+`run_maint_all` y con una sola entrada `read` ve EOF. Corregido con dos
+paquetes: el `postinst` de `pkg1` hace `read` y debe verse `pkg1 leyo: `
+vacío y después `postinst pkg2 configure`. Verificado por mutación (motor sin
+`< /dev/null` → el test falla: `pkg1 leyo: <store>/pkg2` y pkg2 se salta).
+Se añadieron además `env` a `setup_tools` y `--kill-after=30` al timeout.
+Los CONFIRMADOS previos (H1, H4, H5, H6) se re-falsificaron contra HEAD y
+están corregidos. Inciertos abiertos: `timeout` fuera de `FAILSAFE_LIST`,
+contrato de stdin cerrado para postinst que lo consulten, LD_LIBRARY_PATH
+global y atomicidad de `ln -sfn`.

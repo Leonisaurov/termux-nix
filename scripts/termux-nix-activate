@@ -105,7 +105,7 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip timeout; do
+             find cat comm sha256sum rmdir diff tar gzip timeout env; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -294,7 +294,7 @@ run_maint() { # pkgdir script phase required
     # red de seguridad para scripts que esperen otra cosa.
     local -a wrap=()
     if command -v timeout >/dev/null 2>&1; then
-        wrap=(timeout 600)
+        wrap=(timeout --kill-after=30 600)
     fi
     # PATH del paquete que aporta el script, no de la generación agregada:
     # en rollback no hay generación y en un delta los paquetes son de A o B.
