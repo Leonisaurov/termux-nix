@@ -1288,3 +1288,20 @@ Límite conocido: la reanudación descarga toda la cache acumulada; con ~30 GB
 de cache final no cabrá en el disco del runner. La vía siguiente es publicar
 narinfos planos por HTTP (URL absoluta del NAR en el narinfo) para que Nix
 descargue solo lo necesario.
+
+### Cierre de la reconstrucción x86_64 (M9c)
+
+Defectos que aparecieron al encadenar lotes, con su arreglo:
+
+- Un lote de 300 paquetes pesa 3,69 GB y GitHub rechaza assets >= 2 GiB
+  (`size must be less than 2147483648`): el workflow trocea a 1900 MiB
+  (`.part-NN`) y la reanudación concatena las partes.
+- La reanudación descargando toda la cache agotó el disco del runner
+  (`No space left on device`) incluso liberando espacio. Se añadió el input
+  `download_cache` (default false): el checkpoint `done.tsv` evita repetir y
+  re-publicar; los outputs del lote se publican siempre. `new_paths` excluye
+  los hashes ya registrados salvo los del lote.
+
+Estado: **catálogo main x86_64 completo, 3056/3056** (el índice creció de
+3049 a 3056 durante el día; los nuevos entran como lotes nuevos). Último run
+de cierre verde con «nada pendiente». Aarch64: EN CURSO.
