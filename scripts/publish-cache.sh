@@ -48,6 +48,14 @@ INDEX=$WORK/narinfo-index
 NARS=$WORK/nars
 mkdir -p "$WORK" "$INDEX" "$NARS" "$CACHE_ROOT"
 
+# El store lógico de los narinfos es el de Termux: sin esto, `nix store
+# sign/verify --store file://...` rechaza los StorePath del catálogo.
+export NIX_STORE_DIR=${NIX_STORE_DIR:-/data/data/com.termux/files/usr/nix/store}
+export NIX_CONF_DIR=${NIX_CONF_DIR:-$WORK/nix-conf}
+mkdir -p "$NIX_CONF_DIR"
+printf '%s\n' 'experimental-features = nix-command flakes' \
+  > "$NIX_CONF_DIR/nix.conf"
+
 # Estado, checkpoint e índice previos. Si no existen es la primera ejecución.
 gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
   --pattern "catalog-done-$ARCH.tsv" \
