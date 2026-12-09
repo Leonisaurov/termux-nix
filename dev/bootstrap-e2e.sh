@@ -1,0 +1,101 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# E2E del bootstrap independiente dentro de Termux Runtime (o DroidLoom).
+#
+# Instala el artefacto publicado con el mecanismo usr-n (prepare + swap),
+# comprueba el prefijo nuevo y el ciclo de pkg, y vuelve al prefijo anterior.
+#
+# Uso:
+#   termux-runtime run --env recipe-test -- bash /host/dev/bootstrap-e2e.sh \
+#       /host/ruta/bootstrap-x86_64.tar.gz [sha256]
+#
+# Variables: PREFIX (default Termux), KEEP_PREFIX=1 para no deshacer al final.
+set -uo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+artifact=${1:?falta el artefacto}
+sha=${2:-}
+host=$(cd "$(dirname "$0")/.." && pwd)
+dest=$PREFIX-n
+passes=0
+fails=0
+log=$(mktemp)
+
+pass() { passes=$((passes + 1)); printf 'PASS %s\n' "$*"; }
+fail() { fails=$((fails + 1)); printf 'FAIL %s\n' "$*"; }
+check() { # nombre comando...
+    local name=$1; shift
+    if "$@" >>"$log" 2>&1; then pass "$name"; else fail "$name (ver $log)"; fi
+}
+check_out() { # nombre patrón comando...
+    local name=$1 pat=$2; shift 2
+    local out
+    out=$("$@" 2>>"$log") || { fail "$name (falló)"; return; }
+    if printf '%s' "$out" | grep -q "$pat"; then pass "$name"; else fail "$name (sin $pat: $out)"; fi
+}
+
+echo "== preparar $artifact en $dest"
+if [ -f "$dest/nix/var/lib/termux-nix/bootstrap-swap.tsv" ]; then
+    bash "$host/scripts/termux-nix-bootstrap" rollback --yes >>"$log" 2>&1 || true
+fi
+if [ -e "$dest" ]; then
+    mv "$dest" "$dest.old.$$" || { echo "no se puede apartar $dest" >&2; exit 1; }
+fi
+if ! bash "$host/scripts/termux-nix-bootstrap" prepare --artifact "$artifact" \
+        ${sha:+--sha256 "$sha"} --dest "$dest"; then
+    echo "FAIL prepare"
+    exit 1
+fi
+pass prepare
+
+echo "== swap"
+if ! bash "$host/scripts/termux-nix-bootstrap" install --swap --yes; then
+    fail "install --swap (se intenta rescate)"
+    bash "$host/scripts/termux-nix-bootstrap" rollback --yes >>"$log" 2>&1 || true
+    echo "== resumen: $passes PASS / $fails FAIL"
+    exit 1
+fi
+pass "install --swap"
+
+echo "== prefijo nuevo"
+check_out "bash del prefijo nuevo" "bash-ok" "$PREFIX/bin/bash" -c 'echo bash-ok'
+check_out "nix --version" "nix" "$PREFIX/bin/nix" --version
+check_out "pkg help" "pkg" "$PREFIX/bin/pkg" help
+[ ! -e "$PREFIX/bin/apt-get" ] && pass "sin apt-get" || fail "apt-get sigue en el prefijo"
+check "perfil por defecto" test -e "$PREFIX/nix/var/nix/profiles/default"
+check "base de datos del store" test -e "$PREFIX/nix/var/nix/db/db.sqlite"
+
+echo "== configuración del repositorio remoto"
+conf=$PREFIX/nix/etc/nix.conf
+check "require-sigs en nix.conf" grep -q '^require-sigs = true' "$conf"
+check "trusted-public-keys en nix.conf" grep -q '^trusted-public-keys = ' "$conf"
+check "substituters en nix.conf" grep -q '^substituters = https://' "$conf"
+
+echo "== ciclo pkg"
+check "pkg update" "$PREFIX/bin/pkg" update
+check "pkg install hello" "$PREFIX/bin/pkg" install hello
+check_out "hello instalado" "hello" "$PREFIX/bin/pkg" list-installed
+check_out "hello ejecuta" "Hello" "$PREFIX/bin/pkg" run hello
+check "pkg files hello" "$PREFIX/bin/pkg" files hello
+check "pkg info hello" "$PREFIX/bin/pkg" info hello
+check "pkg search hello" "$PREFIX/bin/pkg" search hello
+gen1=$(readlink -f "$PREFIX/nix/var/nix/profiles/default" || true)
+check "pkg reinstall hello" "$PREFIX/bin/pkg" reinstall hello
+gen2=$(readlink -f "$PREFIX/nix/var/nix/profiles/default" || true)
+[ "$gen1" != "$gen2" ] && pass "reinstall crea generación nueva" \
+    || fail "reinstall no cambió la generación"
+check "pkg rollback" "$PREFIX/bin/pkg" rollback
+gen3=$(readlink -f "$PREFIX/nix/var/nix/profiles/default" || true)
+[ "$gen3" = "$gen1" ] && pass "rollback vuelve a la generación anterior" \
+    || fail "rollback no volvió ($gen3 != $gen1)"
+check "pkg upgrade" "$PREFIX/bin/pkg" upgrade
+check "pkg remove hello" "$PREFIX/bin/pkg" remove hello
+check "pkg clean" "$PREFIX/bin/pkg" clean
+
+if [ "${KEEP_PREFIX:-0}" != 1 ]; then
+    echo "== deshacer el bootstrap"
+    check "bootstrap rollback" bash "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
+    check "APT de vuelta" "$PREFIX/bin/apt-get" --version
+fi
+
+echo "== resumen: $passes PASS / $fails FAIL"
+[ "$fails" -eq 0 ]
