@@ -121,17 +121,27 @@ jobs:
             --pattern "trusted-public-keys.txt" || true
           # Todo tar de cache del archivo del Release, en orden: cada lote solo
           # trae sus paths nuevos y la cache se reconstruye fusionándolos.
+          # Los tars >2 GiB se publican troceados (.part-NN) y se concatenan.
           mapfile -t assets < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
             --json assets --jq '.assets[].name' \
-            | grep -E "^catalog-cache-$ARCH(-[0-9]+)?\.tar\.gz$" | sort -V || true)
-          if [ ${#assets[@]} -gt 0 ]; then
-            echo "cache de partida: ${#assets[@]} lote(s)"
-            for asset in "${assets[@]}"; do
-              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
-                --dir "$RUNNER_TEMP" --pattern "$asset"
-              tar -xzf "$RUNNER_TEMP/$asset" -C "$OUT"
-            done
-          fi
+            | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$" | sort -V || true)
+          declare -A bases=()
+          for asset in "${assets[@]}"; do
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP" --pattern "$asset"
+            case "$asset" in
+              *.part-*)
+                base=${asset%.part-*}
+                bases[$base]=1
+                cat "$RUNNER_TEMP/$asset" >> "$RUNNER_TEMP/$base"
+                ;;
+              *) tar -xzf "$RUNNER_TEMP/$asset" -C "$OUT" ;;
+            esac
+          done
+          for base in "${!bases[@]}"; do
+            echo "cache de partida: $base ($(stat -c %s "$RUNNER_TEMP/$base") B)"
+            tar -xzf "$RUNNER_TEMP/$base" -C "$OUT"
+          done
           ls -la "$OUT"
 
       - name: Construir lotes
@@ -216,10 +226,15 @@ jobs:
               [ -e "$dir/$f" ] && files+=("$f")
             done
             [ ${#files[@]} -gt 0 ] || continue
-            tar -czf "$RUNNER_TEMP/catalog-cache-$arch-$RUN_NUMBER.tar.gz" \
-              -C "$dir" "${files[@]}"
+            out="$RUNNER_TEMP/catalog-cache-$arch-$RUN_NUMBER.tar.gz"
+            tar -czf "$out" -C "$dir" "${files[@]}"
+            # GitHub Release rechaza assets de 2 GiB o más.
+            if [ "$(stat -c %s "$out")" -ge 2000000000 ]; then
+              split -b 1900M -d -a 2 "$out" "$out.part-"
+              rm -f "$out"
+            fi
           done
-          tarballs=("$RUNNER_TEMP"/catalog-cache-*.tar.gz)
+          tarballs=("$RUNNER_TEMP"/catalog-cache-*.tar.gz*)
           [ ${#tarballs[@]} -gt 0 ] || { echo "nada que publicar"; exit 0; }
           ls -l "${tarballs[@]}"
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
