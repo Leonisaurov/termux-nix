@@ -1195,4 +1195,32 @@ Release, construye N lotes y publica cache+checkpoint+claves acumuladas.
 Sin trigger push: cada lote consume horas de runner.
 
 Primer lote en CI (workflow_dispatch, 5 paquetes, offset 1500, Release de
-prueba `catalog-cache-test`, run `48199850947`): PENDIENTE DE RESULTADO.
+prueba `catalog-cache-test`, run `48199850947`): **falló**. Dos causas raíz:
+
+1. `nix-instantiate -A <nombre>` rompe con nombres que llevan punto
+   (`aspnetcore-runtime-10.0` se interpreta como selección anidada). Se
+   selecciona con `builtins.getAttr` desde una lista literal.
+2. `neovim-nightly 0.13.0~dev-...`: Nix rechaza `~` (y `:`) en nombres de
+   store path, tanto en el `name` del `fetchurl` del .deb como en el de la
+   derivación. El converter sanea la versión en ambos.
+
+Además, instanciar TODO el pendiente tardó 38 minutos antes de fallar; ahora
+solo se instancia el lote. Ambos arreglos verificados con el Nix real del
+laboratorio (neovim-nightly y aspnetcore-runtime-10.0 instancian).
+
+Segundo lote en CI (10 paquetes, offset 1500, run `48206900054`): **verde** en
+1m17s. Publicó `catalog-cache-x86_64-4.tar.gz` (19,5 MB: 36 narinfos + NARs +
+`nix-cache-info`), `catalog-done-x86_64.tsv` (10 paquetes) y
+`trusted-public-keys.txt` en el Release de prueba. El flujo `cache` del mismo
+push también quedó verde con el converter nuevo.
+
+Consumo verificado en Termux Runtime x86_64: extraída la cache, `nix store
+verify --all --sigs-needed 1` y sustitución real de
+`7bfbh...-termux-libsearpc-1_3.3.0-x86_64` con
+`nix-store --realise --option substituters file://... --option require-sigs
+true --option trusted-public-keys <clave del lote>` (el path se materializó en
+el store). Es la prueba de que un dispositivo puede sustituir de la cache
+publicada.
+
+Tercer lote (producción, 100 paquetes × 2 lotes, Release `catalog-cache`, run
+`48207541354`): PENDIENTE DE RESULTADO.
