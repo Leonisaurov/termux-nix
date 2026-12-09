@@ -206,6 +206,39 @@ PY
 done
 
 # Índice y metadatos finales.
+# Si ya se procesaron todos los tars, el índice debe cubrir el checkpoint
+# entero: ningún paquete marcado como convertido puede quedarse sin narinfo.
+all_processed=1
+for base in "${assets_ordered[@]}"; do
+  python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)' \
+    "$processed_json" "$base" || all_processed=0
+done
+if [ "$all_processed" -eq 1 ]; then
+  note "todos los tars procesados: verificando el checkpoint completo"
+  python3 - "$DONE_FILE" "$INDEX" "$ARCH" <<'PY'
+import sys
+from pathlib import Path
+done, index, arch = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+have = {p.stem for p in index.glob("*.narinfo")}
+missing = []
+covered = 0
+for line in done.read_text().splitlines():
+    parts = line.split("\t")
+    if len(parts) < 3 or parts[2] != arch:
+        continue
+    h = parts[1].rsplit("/", 1)[-1].split("-", 1)[0]
+    if h in have:
+        covered += 1
+    else:
+        missing.append(f"{parts[0]}: {parts[1]}")
+if missing:
+    print(f"ERROR: {len(missing)} paquetes del checkpoint sin narinfo", file=sys.stderr)
+    for m in missing[:20]:
+        print("  " + m, file=sys.stderr)
+    sys.exit(1)
+print(f"checkpoint completo: {covered} paquetes con narinfo")
+PY
+fi
 store_dir=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("store_dir","/data/data/com.termux/files/usr/nix/store"))' "$WORK/catalog-state-$ARCH.json" 2>/dev/null || echo /data/data/com.termux/files/usr/nix/store)
 cat > "$INDEX/nix-cache-info" <<EOF
 StoreDir: $store_dir

@@ -177,7 +177,8 @@ def main() -> int:
     ap.add_argument("--shards-out", type=Path)
     ap.add_argument("--catalog-out", type=Path)
     ap.add_argument("--source", default="")
-    ap.add_argument("--keep-existing", action="store_true", default=True)
+    ap.add_argument("--require-complete", action="store_true",
+                    help="falla si una entrada del checkpoint no tiene narinfo")
     args = ap.parse_args()
 
     cache_dir: Path = args.cache_dir
@@ -367,7 +368,13 @@ def main() -> int:
     print(json.dumps({k: manifest[k] for k in (
         "arch", "narinfos_total", "narinfos_new", "nars_new", "shards",
         "catalog_rows")}, indent=2))
-    problems = len(missing_nar) + len(bad) + len(refs_missing) + len(missing_checkpoint)
+    problems = len(missing_nar) + len(bad) + len(refs_missing)
+    if args.require_complete:
+        problems += len(missing_checkpoint)
+    if missing_checkpoint:
+        print(f"aviso: {len(missing_checkpoint)} entradas del checkpoint sin "
+              "narinfo en el índice parcial (se verifica al completar)",
+              file=sys.stderr)
     if problems:
         print(f"ERROR: {problems} problemas", file=sys.stderr)
         for key in ("bad", "missing_nar", "references_missing", "missing_checkpoint"):
