@@ -186,6 +186,7 @@ sandbox = false
 filter-syscalls = false
 allow-symlinked-store = true
 auto-optimise-store = false
+ssl-cert-file = $PREFIX/etc/tls/cert.pem
 substituters = $CACHE_URL
 trusted-public-keys = $public_key
 require-sigs = true

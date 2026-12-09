@@ -128,8 +128,10 @@ for base in "${assets_ordered[@]}"; do
   note "firmando con la clave de producción"
   nix store sign --store "file://$CACHE_DIR" --all --key-file "$KEY_FILE"
   note "verificando firmas y contenido"
+  # En Nix 2.36 la verificación de contenido es el comportamiento por defecto
+  # (existe --no-contents); las claves van como setting, no como flag.
   nix store verify --store "file://$CACHE_DIR" --all --sigs-needed 1 \
-    --trusted-public-keys "$(cat "$PUBLIC_KEY_FILE")" --check-contents
+    --option trusted-public-keys "$(cat "$PUBLIC_KEY_FILE")"
 
   shards_out=$WORK/shards-$processed_count.tsv
   : > "$shards_out"

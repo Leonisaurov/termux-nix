@@ -249,6 +249,10 @@ def main() -> int:
         if info.get("FileSize") and int(info["FileSize"]) != actual_size:
             bad.append(f"{hash_part}: FileSize no coincide")
             continue
+        if actual_size >= 2_000_000_000:
+            # Límite de asset de GitHub Release: no se puede publicar así.
+            bad.append(f"{hash_part}: NAR de {actual_size} B supera el límite de 2 GB")
+            continue
         actual_nar, actual_nar_size = nar_hash_stream(nar_path, compression)
         if parse_hash(info["NarHash"])[1].hex() != actual_nar:
             bad.append(f"{hash_part}: NarHash no coincide")
