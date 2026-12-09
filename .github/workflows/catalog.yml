@@ -65,8 +65,9 @@ jobs:
           python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint -v
 
   check:
-    # Decide si hay algo nuevo comparando el índice APT con el estado del
-    # último run publicado. Evita gastar runner en un no-op.
+    # Decide si hay algo nuevo comparando el estado publicado con el índice
+    # APT actual: misma selección por huella que el job de construcción, sin
+    # Nix. Evita gastar runner en un no-op.
     runs-on: ubuntu-24.04
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
@@ -96,22 +97,28 @@ jobs:
               --pattern 'catalog-failed-*.tsv' --clobber 2>/dev/null || true
             conv=$(sha256sum scripts/termux-apt-to-nix.py | cut -d' ' -f1)
             for arch in x86_64 aarch64; do
+              done=$work/catalog-done-$arch.tsv
               state=$work/catalog-state-$arch.json
-              [ -f "$state" ] || { changed=true; continue; }
+              if [ ! -f "$done" ] || [ ! -f "$state" ]; then
+                echo "$arch: sin checkpoint/estado publicado"
+                changed=true
+                continue
+              fi
               curl -fsSL --retry 3 -o "$work/Packages-$arch" \
                 "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$arch/Packages"
-              now=$(sha256sum "$work/Packages-$arch" | cut -d' ' -f1)
-              was=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("index_sha256",""))' "$state")
-              was_conv=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("converter_rev",""))' "$state")
-              total=$(grep -c '^Package: ' "$work/Packages-$arch" || true)
-              done=0; failed=0
-              [ -f "$work/catalog-done-$arch.tsv" ] && done=$(awk -F'\t' -v a="$arch" '$3 == a' "$work/catalog-done-$arch.tsv" | wc -l)
-              [ -f "$work/catalog-failed-$arch.tsv" ] && failed=$(awk -F'\t' -v a="$arch" '$3 == a { print $1 }' "$work/catalog-failed-$arch.tsv" | sort -u | wc -l)
-              pending=$((total - done - failed))
-              echo "$arch: índice ahora=$now estado=$was conversor=$conv/$was_conv paquetes=$total hechos=$done fallidos=$failed pendientes=$pending"
-              if [ "$now" != "$was" ] || [ "$conv" != "$was_conv" ] || [ "$pending" -gt 0 ]; then
-                changed=true
-              fi
+              python3 scripts/termux-apt-to-nix.py --index "$work/Packages-$arch" \
+                --arch "$arch" --all --out-dir "$work/catalog-$arch" >/dev/null
+              python3 scripts/catalog-checkpoint.py select \
+                --packages-json "$work/catalog-$arch/packages.json" \
+                --done-file "$done" --arch "$arch" --state-file "$state" \
+                --converter-rev "$conv" \
+                --store-dir /data/data/com.termux/files/usr/nix/store \
+                --max-packages 1 \
+                --failed-file "$work/catalog-failed-$arch.tsv" \
+                --pending-out "$work/pending-$arch.txt" \
+                --batch-out "$work/batch-$arch.txt" | sed "s/^/$arch: /"
+              pending=$(wc -l < "$work/pending-$arch.txt")
+              [ "$pending" -eq 0 ] || changed=true
             done
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
