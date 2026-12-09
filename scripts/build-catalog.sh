@@ -375,16 +375,25 @@ PY
 # mismo directorio que la cache de salida (reanudación del workflow), consultar
 # el directorio en vivo haría que la deduplicación borrase lo recién copiado.
 remote_snapshot=
+same_cache=0
 if [ -n "$cache_url" ]; then
   case "$cache_url" in
     http://*|https://*) ;;
     *)
       remote_dir=${cache_url#file://}
       if [ -d "$remote_dir" ]; then
-        remote_snapshot=$work_dir/remote-snapshot.txt
-        find "$remote_dir" -maxdepth 1 -name '*.narinfo' -printf '%f\n' \
-          | sed 's/\.narinfo$//' | sort > "$remote_snapshot"
-        echo "== cache remota: $(wc -l < "$remote_snapshot") narinfos al inicio"
+        # Si la "remota" es la cache de salida del propio run no hay nada
+        # remoto: lo acumulado se publica entero y no se deduplica.
+        if [ -d "$cache_dir" ] \
+            && [ "$(cd "$remote_dir" && pwd -P)" = "$(cd "$cache_dir" && pwd -P)" ]; then
+          same_cache=1
+          echo "== cache remota = cache de salida: sin deduplicación"
+        else
+          remote_snapshot=$work_dir/remote-snapshot.txt
+          find "$remote_dir" -maxdepth 1 -name '*.narinfo' -printf '%f\n' \
+            | sed 's/\.narinfo$//' | sort > "$remote_snapshot"
+          echo "== cache remota: $(wc -l < "$remote_snapshot") narinfos al inicio"
+        fi
       fi
       ;;
   esac
@@ -427,7 +436,7 @@ else
 fi
 # nix copy arrastra el cierre: puede haber copiado paths cuya firma ya estaba
 # publicada. Se quitan de la cache local para no re-subirlos en cada lote.
-if [ -d "$cache_dir" ] && [ -n "$cache_url" ]; then
+if [ -d "$cache_dir" ] && [ -n "$cache_url" ] && [ "$same_cache" -eq 0 ]; then
   for info in "$cache_dir"/*.narinfo; do
     [ -e "$info" ] || continue
     hash=$(basename "$info" .narinfo)
@@ -442,6 +451,11 @@ fi
 # borran, el checkpoint diría "hecho" sin nada publicado (pasó en M9b).
 for out in "${built_outputs[@]}"; do
   hash=$(basename "$out" | cut -d- -f1)
+  # Ya publicado en una cache remota distinta: no hace falta en la local.
+  if [ "$same_cache" -eq 0 ] && [ -n "$remote_snapshot" ] \
+      && grep -qxF "$hash" "$remote_snapshot"; then
+    continue
+  fi
   [ -f "$cache_dir/$hash.narinfo" ] \
     || die "output del lote sin narinfo en la cache: $out"
 done
