@@ -1,0 +1,442 @@
+#!/usr/bin/env bash
+# Construye la binary cache del catálogo Termux completo por lotes.
+#
+# Igual que build-cache.sh, está pensado para un runner Ubuntu con Nix 2.36:
+# adopta el store-dir lógico de Termux con NIX_STORE_DIR y usa un prefijo
+# Termux falso para el builder ($PREFIX/bin/bash, dpkg-deb). Nada del payload
+# Termux se ejecuta: los .deb solo se desempaquetan, así que sirve igual para
+# aarch64 o x86_64.
+#
+# El store del catálogo completo (3049 paquetes en x86_64) no cabe en un
+# runner, así que el trabajo es incremental y reanudable:
+#   1. convierte el catálogo completo (termux-apt-to-nix.py --all)
+#   2. elige los primeros --max-packages paquetes que no estén en el checkpoint
+#   3. construye el lote; con --cache-url, Nix sustituye de la cache publicada
+#      las dependencias ya convertidas en vez de reconstruirlas
+#   4. firma y copia a la cache local solo los paths que no estén ya en la
+#      cache remota
+#   5. registra en el checkpoint TODO output realizado en el run (también las
+#      dependencias nuevas), no solo los del lote, para no repetirlas
+#
+# Uso:
+#   scripts/build-catalog.sh --arch x86_64 --index Packages \
+#       --out-dir build/catalog-x86_64
+#
+# Requisitos (solo fuera de --dry-run):
+#   - nix, nix-build, nix-instantiate, nix-store, nix-env en PATH
+#   - python3 (también en --dry-run: el conversor es Python)
+#   - $PREFIX/bin con bash, dpkg-deb y coreutils (el workflow los crea)
+#   - curl si --cache-url es HTTP(S)
+#
+# Salida ($out-dir):
+#   cache/                    binary cache de los paths nuevos
+#   catalog-done.tsv          checkpoint nombre<TAB>store-path<TAB>arch
+#   public.key                clave pública del run
+#   trusted-public-keys.txt   claves públicas acumuladas (la descarga el workflow)
+#   batch.env                 resumen del lote (ARCH, BATCH_*, CACHE_URL, ...)
+#   work/                     catálogo generado y estado local de Nix (no publicar)
+#
+# Clave: --key-file usa una clave existente; sin él se genera una efímera de
+# prueba en work/keys/. Las claves reales nunca entran en el repo.
+
+set -euo pipefail
+
+prefix=/data/data/com.termux/files/usr
+arch=
+index=
+out_dir=
+key_file=
+cache_url=
+done_file=
+failed_file=
+retry_failed=0
+reset_done=0
+max_packages=100
+max_jobs=2
+offset=0
+dry_run=0
+
+usage() {
+  cat >&2 <<'EOF'
+uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
+
+  --arch ARCH        x86_64 | aarch64 (arquitectura del catálogo Termux)
+  --index FILE       índice Packages de Termux (APT)
+  --out-dir DIR      directorio de salida (cache, checkpoint y estado)
+  --prefix DIR       prefijo Termux (default /data/data/com.termux/files/usr)
+  --key-file FILE    clave secreta ed25519 para firmar (default: efímera)
+  --cache-url URL    cache ya publicada (http(s)://, file:// o DIR) de la que
+                     sustituir dependencias y que define los narinfos existentes
+  --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv)
+  --failed-file FILE paquetes que fallaron (default DIR/catalog-failed.tsv);
+                     se saltan en lotes siguientes salvo --retry-failed
+  --retry-failed     reintenta los paquetes fallidos
+  --reset-done       ignora el checkpoint existente (empieza de cero)
+  --max-packages N   paquetes por lote (default 100)
+  --offset N         salta los primeros N pendientes (muestreo de un lote
+                     representativo en cualquier punto del catálogo)
+  --max-jobs N       builds en paralelo (default 2)
+  --dry-run          imprime el lote elegido y sale sin construir
+EOF
+}
+
+die() { echo "error: $*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --arch) arch=${2-}; shift 2 ;;
+    --index) index=${2-}; shift 2 ;;
+    --out-dir) out_dir=${2-}; shift 2 ;;
+    --prefix) prefix=${2-}; shift 2 ;;
+    --key-file) key_file=${2-}; shift 2 ;;
+    --cache-url) cache_url=${2-}; shift 2 ;;
+    --done-file) done_file=${2-}; shift 2 ;;
+    --failed-file) failed_file=${2-}; shift 2 ;;
+    --retry-failed) retry_failed=1; shift ;;
+    --reset-done) reset_done=1; shift ;;
+    --max-packages) max_packages=${2-}; shift 2 ;;
+    --offset) offset=${2-}; shift 2 ;;
+    --max-jobs) max_jobs=${2-}; shift 2 ;;
+    --dry-run) dry_run=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; die "argumento desconocido: $1" ;;
+  esac
+done
+
+[ -n "$arch" ] || { usage; die "falta --arch"; }
+case "$arch" in
+  x86_64|aarch64) ;;
+  *) die "arquitectura no soportada: $arch (x86_64 | aarch64)" ;;
+esac
+[ -n "$index" ] || { usage; die "falta --index"; }
+[ -n "$out_dir" ] || { usage; die "falta --out-dir"; }
+[ -f "$index" ] || die "no existe el índice: $index"
+[[ "$max_packages" =~ ^[1-9][0-9]*$ ]] || die "--max-packages debe ser un entero positivo"
+[[ "$offset" =~ ^[0-9]+$ ]] || die "--offset debe ser un entero no negativo"
+[[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
+if [ -n "$key_file" ] && [ ! -f "$key_file" ]; then
+  die "no existe la clave: $key_file"
+fi
+
+command -v python3 >/dev/null || die "falta python3 en PATH"
+# --dry-run solo convierte y elige lote: no toca el store ni el prefijo falso,
+# así se puede ejecutar en un host sin Nix (los tests lo aprovechan).
+if [ "$dry_run" -eq 0 ]; then
+  for tool in nix nix-build nix-instantiate nix-store nix-env; do
+    command -v "$tool" >/dev/null || die "falta $tool en PATH"
+  done
+  for tool in bash dpkg-deb; do
+    [ -x "$prefix/bin/$tool" ] || die "falta $prefix/bin/$tool (prefijo Termux falso)"
+  done
+  case "$cache_url" in
+    http://*|https://*) command -v curl >/dev/null || die "falta curl para --cache-url HTTP" ;;
+  esac
+fi
+
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+mkdir -p "$out_dir"
+out_dir=$(cd "$out_dir" && pwd)
+work_dir=$out_dir/work
+cache_dir=$out_dir/cache
+catalog_dir=$work_dir/catalog
+mkdir -p "$work_dir"
+done_file=${done_file:-$out_dir/catalog-done.tsv}
+failed_file=${failed_file:-$out_dir/catalog-failed.tsv}
+
+join_spaces() {
+  local out= item
+  for item in "$@"; do
+    out+=${out:+ }$item
+  done
+  printf '%s' "$out"
+}
+
+new_paths=()
+
+write_batch_env() {
+  {
+    printf 'ARCH=%s\n' "$arch"
+    printf 'BATCH_SIZE=%s\n' "${#batch_names[@]}"
+    printf 'BATCH_PACKAGES=%s\n' "$(join_spaces "${batch_names[@]}")"
+    printf 'BATCH_NEW_PATHS=%s\n' "$(join_spaces "${new_paths[@]}")"
+    printf 'FAILED_COUNT=%s\n' "$(wc -l < "$work_dir/batch-failed.txt" 2>/dev/null || echo 0)"
+    printf 'FAILED_PACKAGES=%s\n' "$(tr '\n' ' ' < "$work_dir/batch-failed.txt" 2>/dev/null || true)"
+    printf 'CACHE_URL=%s\n' "$cache_url"
+    printf 'PUBLIC_KEY=%s\n' "$(cat "$out_dir/public.key")"
+    printf 'GENERATED=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } > "$out_dir/batch.env"
+}
+
+echo "== catálogo completo ($arch)"
+python3 "$repo_root/scripts/termux-apt-to-nix.py" \
+  --index "$index" --arch "$arch" --all --out-dir "$catalog_dir"
+
+# Pendientes = nombres del catálogo sin entrada (nombre, arch) en el checkpoint;
+# el lote son los primeros --max-packages de esa lista ordenada.
+python3 - "$catalog_dir/packages.json" "$done_file" "$arch" "$max_packages" \
+    "$reset_done" "$work_dir/pending-names.txt" "$work_dir/batch-names.txt" \
+    "$failed_file" "$retry_failed" "$offset" <<'PY'
+import json
+import os
+import sys
+
+spec = json.load(open(sys.argv[1]))
+done_file, arch, limit = sys.argv[2], sys.argv[3], int(sys.argv[4])
+reset, out_all, out_batch = sys.argv[5] == "1", sys.argv[6], sys.argv[7]
+failed_file, retry_failed = sys.argv[8], sys.argv[9] == "1"
+offset = int(sys.argv[10])
+
+done = set()
+if not reset and os.path.exists(done_file):
+    with open(done_file) as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t")
+            # Checkpoint TSV: nombre<TAB>store-path<TAB>arch.
+            if len(parts) == 3 and parts[2] == arch:
+                done.add(parts[0])
+failed = set()
+if not retry_failed and os.path.exists(failed_file):
+    with open(failed_file) as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) >= 3 and parts[2] == arch:
+                failed.add(parts[0])
+
+names = sorted(spec)
+pending = [name for name in names if name not in done and name not in failed]
+batch = pending[offset:offset + limit]
+print(f"catalogo={len(names)} hechos={len(names) - len(pending)} "
+      f"pendientes={len(pending)} lote={len(batch)}")
+for path, entries in ((out_all, pending), (out_batch, batch)):
+    with open(path, "w") as fh:
+        for name in entries:
+            fh.write(name + "\n")
+PY
+mapfile -t pending_names < "$work_dir/pending-names.txt"
+mapfile -t batch_names < "$work_dir/batch-names.txt"
+
+if [ "$dry_run" -eq 1 ]; then
+  echo "== dry-run: lote ($arch)"
+  for name in "${batch_names[@]}"; do
+    printf 'BATCH_PACKAGE=%s\n' "$name"
+  done
+  exit 0
+fi
+
+# El store lógico es el de Termux; el físico vive en $prefix de este host.
+export NIX_STORE_DIR=$prefix/nix/store
+export NIX_STATE_DIR=$work_dir/nix-state
+export NIX_LOG_DIR=$work_dir/nix-log
+export NIX_CONF_DIR=$work_dir/nix-conf
+mkdir -p "$NIX_STATE_DIR" "$NIX_LOG_DIR" "$NIX_CONF_DIR"
+
+substituters_url=
+if [ -n "$cache_url" ]; then
+  case "$cache_url" in
+    http://*|https://*|file://*) substituters_url=$cache_url ;;
+    *) substituters_url=file://$cache_url ;;
+  esac
+fi
+
+{
+  cat <<EOF
+experimental-features = nix-command flakes
+build-users-group =
+sandbox = false
+filter-syscalls = false
+# El prefijo Termux contiene symlinks (/data/data -> /data/user/0 en Android).
+allow-symlinked-store = true
+# SELinux de Termux deniega link(2).
+auto-optimise-store = false
+system = $arch-android
+# nix-store --realise no acepta --max-jobs como flag en 2.36: va como setting.
+max-jobs = $max_jobs
+EOF
+  if [ -n "$substituters_url" ]; then
+    printf 'substituters = %s\n' "$substituters_url"
+    if [ -f "$out_dir/trusted-public-keys.txt" ]; then
+      printf 'trusted-public-keys = %s\n' \
+        "$(tr '\n' ' ' < "$out_dir/trusted-public-keys.txt")"
+    fi
+  fi
+} > "$NIX_CONF_DIR/nix.conf"
+
+# Inicializa el store lógico antes de tocar claves o derivaciones.
+nix-store --init
+
+# Clave de firma: la del secret si existe; si no, efímera de este run.
+echo "== clave de firma"
+keys_dir=$work_dir/keys
+mkdir -p "$keys_dir"
+if [ -n "$key_file" ]; then
+  secret_key=$key_file
+else
+  secret_key=$keys_dir/secret.key
+  nix key generate-secret --key-name "termux-catalog-$arch" > "$secret_key"
+fi
+public_key=$out_dir/public.key
+nix key convert-secret-to-public < "$secret_key" > "$public_key"
+
+if [ "${#batch_names[@]}" -eq 0 ]; then
+  echo "== nada pendiente: el checkpoint está al día"
+  write_batch_env
+  exit 0
+fi
+
+echo "== drvs pendientes (${#pending_names[@]})"
+pending_args=()
+for name in "${pending_names[@]}"; do
+  pending_args+=(-A "$name")
+done
+nix-instantiate "$catalog_dir/default.nix" "${pending_args[@]}" \
+  > "$work_dir/pending-drvs.txt"
+mapfile -t pending_drvs < "$work_dir/pending-drvs.txt"
+[ "${#pending_drvs[@]}" -eq "${#pending_names[@]}" ] \
+  || die "nix-instantiate devolvió ${#pending_drvs[@]} drvs para ${#pending_names[@]} paquetes"
+
+# Una salida por derivación; el orden de --outputs preserva el de los drvs.
+nix-store -q --outputs "${pending_drvs[@]}" > "$work_dir/pending-outputs.txt"
+mapfile -t pending_outputs < "$work_dir/pending-outputs.txt"
+[ "${#pending_outputs[@]}" -eq "${#pending_drvs[@]}" ] \
+  || die "cada drv debe tener una sola salida (${#pending_outputs[@]} outputs para ${#pending_drvs[@]} drvs)"
+
+batch_size=${#batch_names[@]}
+batch_drvs=("${pending_drvs[@]:0:$batch_size}")
+
+echo "== construir lote ($batch_size paquetes, max-jobs $max_jobs)"
+# --keep-going: un paquete roto no debe impedir construir y publicar el resto,
+# o el catálogo se quedaría bloqueado para siempre en el primero que falle.
+nix-store --realise --keep-going "${batch_drvs[@]}" \
+  > "$work_dir/batch-outputs.txt" || true
+mapfile -t batch_outputs < "$work_dir/batch-outputs.txt"
+# Con --keep-going el orden de los outputs construidos puede no casar con el
+# de los drvs: se empareja por el mapa drv->output preguntando a Nix.
+: > "$work_dir/batch-failed.txt"
+built_outputs=()
+for ((i = 0; i < batch_size; i++)); do
+  out=$(nix-store -q --outputs "${batch_drvs[$i]}" | head -n1)
+  if [ -n "$out" ] && [ -e "$out" ] && nix-store --check-validity "$out" 2>/dev/null; then
+    built_outputs+=("$out")
+  else
+    printf '%s\n' "${batch_names[$i]}" >> "$work_dir/batch-failed.txt"
+  fi
+done
+batch_outputs=("${built_outputs[@]}")
+echo "construidos ${#batch_outputs[@]}/$batch_size (fallidos $(wc -l < "$work_dir/batch-failed.txt"))"
+# Cierre completo de lo construido: outputs del lote, dependencias y .deb.
+nix-store --query --requisites "${batch_outputs[@]}" | sort -u \
+  > "$work_dir/requisites.txt"
+
+# Los fallidos se anotan para saltarlos en próximos lotes (--retry-failed los
+# vuelve a intentar). Sin esto un paquete roto bloquearía el catálogo entero.
+if [ -s "$work_dir/batch-failed.txt" ]; then
+  while IFS= read -r name; do
+    printf '%s\t%s\t%s\n' "$name" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arch" \
+      >> "$failed_file"
+  done < "$work_dir/batch-failed.txt"
+  sort -u -o "$failed_file" "$failed_file"
+fi
+
+echo "== checkpoint"
+python3 - "$work_dir/pending-names.txt" "$work_dir/pending-outputs.txt" \
+    "$work_dir/requisites.txt" "$done_file" "$arch" "$reset_done" <<'PY'
+import os
+import sys
+
+names = open(sys.argv[1]).read().split()
+outputs = open(sys.argv[2]).read().split()
+realised = set(open(sys.argv[3]).read().split())
+done_file, arch, reset = sys.argv[4], sys.argv[5], sys.argv[6] == "1"
+if len(names) != len(outputs):
+    sys.exit(f"error: {len(names)} nombres para {len(outputs)} outputs")
+
+entries = {}
+if not reset and os.path.exists(done_file):
+    with open(done_file) as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) == 3:
+                entries[(parts[0], parts[2])] = parts[1]
+
+new = 0
+for name, out in zip(names, outputs):
+    if out in realised and (name, arch) not in entries:
+        entries[(name, arch)] = out
+        new += 1
+
+tmp = done_file + ".tmp"
+with open(tmp, "w") as fh:
+    for (name, entry_arch), out in sorted(entries.items()):
+        fh.write(f"{name}\t{out}\t{entry_arch}\n")
+os.replace(tmp, done_file)
+print(f"checkpoint: {len(entries)} entradas ({new} nuevas)")
+PY
+
+# Cache remota: solo se firma y publica lo que aún no tiene narinfo allí.
+cache_has() {
+  local hash=$1
+  [ -n "$cache_url" ] || return 1
+  case "$cache_url" in
+    http://*|https://*)
+      curl -sf -o /dev/null --max-time 15 "$cache_url/$hash.narinfo" ;;
+    file://*)
+      [ -f "${cache_url#file://}/$hash.narinfo" ] ;;
+    *)
+      [ -f "$cache_url/$hash.narinfo" ] ;;
+  esac
+}
+
+echo "== paths nuevos (fuera de la cache remota)"
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  hash=$(basename "$path" | cut -d- -f1)
+  cache_has "$hash" && continue
+  new_paths+=("$path")
+done < "$work_dir/requisites.txt"
+
+# No se borran los .deb con nix-store --delete: son inputs fetchurl compartidos
+# por muchos paquetes y seguirían referenciados por drvs pendientes; forzarlo
+# solo haría que el siguiente lote los re-descargue. El store del runner es
+# efímero.
+if [ "${#new_paths[@]}" -gt 0 ]; then
+  echo "== firma y exportación (${#new_paths[@]} paths)"
+  nix store sign --key-file "$secret_key" "${new_paths[@]}"
+  nix copy --to "file://$cache_dir" "${new_paths[@]}"
+else
+  echo "== todo está ya en la cache remota; nada que firmar"
+fi
+# nix copy arrastra el cierre: puede haber copiado paths cuya firma ya estaba
+# publicada. Se quitan de la cache local para no re-subirlos en cada lote.
+if [ -d "$cache_dir" ] && [ -n "$cache_url" ]; then
+  for info in "$cache_dir"/*.narinfo; do
+    [ -e "$info" ] || continue
+    hash=$(basename "$info" .narinfo)
+    cache_has "$hash" || continue
+    url=$(sed -n 's/^URL: //p' "$info")
+    rm -f "$info"
+    [ -z "$url" ] || rm -f "$cache_dir/$url"
+  done
+fi
+
+if [ -d "$cache_dir" ] && [ -n "$(ls -A "$cache_dir" 2>/dev/null)" ]; then
+  echo "== verificación de la cache exportada"
+  # Claves acumuladas: con clave efímera, runs anteriores firmaron con otras.
+  trusted_keys=$(cat "$public_key")
+  if [ -f "$out_dir/trusted-public-keys.txt" ]; then
+    trusted_keys+=" $(tr '\n' ' ' < "$out_dir/trusted-public-keys.txt")"
+  fi
+  nix store verify --store "file://$cache_dir" --all --sigs-needed 1 \
+    --trusted-public-keys "$trusted_keys"
+fi
+
+write_batch_env
+touch "$out_dir/trusted-public-keys.txt"
+if ! grep -qxF "$(cat "$public_key")" "$out_dir/trusted-public-keys.txt"; then
+  cat "$public_key" >> "$out_dir/trusted-public-keys.txt"
+fi
+
+echo
+echo "lote listo: $batch_size paquetes, ${#new_paths[@]} paths nuevos"
+echo "cache: $cache_dir"
+echo "checkpoint: $done_file"
+echo "clave pública: $(cat "$public_key")"

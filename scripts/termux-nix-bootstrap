@@ -1,0 +1,368 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# termux-nix-bootstrap: prepara e instala un prefijo Nix independiente en
+# $PREFIX-n y lo intercambia con $PREFIX conservando el anterior como respaldo.
+#
+# Uso:
+#   termux-nix-bootstrap prepare --artifact FILE|URL [opciones]
+#   termux-nix-bootstrap install [--swap] [--yes]
+#   termux-nix-bootstrap rollback [--yes]
+#   termux-nix-bootstrap status
+#
+# Opciones de prepare:
+#   --artifact FILE|URL   bootstrap (tar.gz) local o remoto
+#   --sha256 HEX          hash esperado del artefacto (obligatorio con URL)
+#   --dest DIR            prefijo nuevo (default $PREFIX-n)
+#
+# El bootstrap contiene el usr-n completo: árbol activado, nix/store con su
+# base de datos, perfiles y generaciones, catálogo y bin/pkg nativo. Los
+# enlaces del árbol apuntan al prefijo FINAL ($PREFIX): antes del swap usr-n
+# no es ejecutable por sí solo y no se valida ejecutándolo.
+#
+# install:
+#   1. valida la estructura de $DEST y que no haya enlaces al prefijo temporal;
+#   2. escribe el journal y el script de rescate dentro de $DEST;
+#   3. intercambia $PREFIX <-> $DEST (renameat2 RENAME_EXCHANGE con python3;
+#      si no hay python3, doble mv con trap de reversión);
+#   4. verifica el prefijo nuevo (bash, nix, pkg) y revierte si falla.
+#
+# El prefijo anterior queda en $DEST y se recupera con `rollback` (o con el
+# rescue-swap que queda en el nuevo prefijo). No se borra nada automáticamente.
+set -euo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+DEST=
+ARTIFACT=
+SHA256=
+SWAP=0
+YES=0
+VERIFY_TIMEOUT=30
+
+die() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; exit 1; }
+note() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; }
+
+usage() {
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+}
+
+sha256_file() { sha256sum "$1" | cut -d' ' -f1; }
+
+# El journal se escribe en el prefijo NUEVO antes del swap, para que tras el
+# intercambio quede en $PREFIX (el nuevo). En rollback se lee de $PREFIX.
+JOURNAL_ROOT=$PREFIX
+state_dir() { printf '%s/nix/var/lib/termux-nix\n' "$JOURNAL_ROOT"; }
+journal_path() { printf '%s/bootstrap-swap.tsv\n' "$(state_dir)"; }
+
+journal_get() {
+    local journal
+    journal=$(journal_path)
+    [ -f "$journal" ] || return 1
+    sed -n "s/^$1=//p" "$journal" | tail -n1
+}
+
+journal_set() { # clave valor
+    local journal tmp
+    journal=$(journal_path)
+    mkdir -p "$(dirname "$journal")"
+    tmp=$journal.tmp
+    if [ -f "$journal" ]; then
+        grep -v "^$1=" "$journal" > "$tmp" || true
+    else
+        : > "$tmp"
+    fi
+    printf '%s=%s\n' "$1" "$2" >> "$tmp"
+    mv "$tmp" "$journal"
+}
+
+require_structure() {
+    local dir=$1 rel missing=()
+    for rel in bin/bash bin/sh bin/pkg nix/bin/termux-nix \
+            nix/var/nix/db/db.sqlite nix/var/nix/profiles/default \
+            nix/etc/nix.conf; do
+        [ -e "$dir/$rel" ] || missing+=("$rel")
+    done
+    ls -d "$dir"/nix/store/*-nix-* >/dev/null 2>&1 \
+        || missing+=("nix/store/*-nix-*")
+    if [ ${#missing[@]} -gt 0 ]; then
+        die "el bootstrap no está completo en $dir (falta: ${missing[*]})"
+    fi
+}
+
+check_links() { # ningún enlace debe apuntar al prefijo temporal ni al destino
+    local dir=$1 bad=0 link target root
+    while IFS= read -r link; do
+        target=$(readlink "$link") || continue
+        for root in "$dir" "$DEST"; do
+            [ -n "$root" ] || continue
+            case "$target" in
+                "$root"/*)
+                    printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
+                    bad=1
+                    ;;
+            esac
+        done
+    done < <(find "$dir" -type l 2>/dev/null)
+    [ "$bad" -eq 0 ] || die "hay enlaces al prefijo temporal ($dir); el bootstrap no es válido para el swap"
+}
+
+cmd_prepare() {
+    local artifact sha actual tmp extract
+    artifact=$ARTIFACT
+    [ -n "$artifact" ] || die "falta --artifact"
+    [ -n "$DEST" ] || DEST=$PREFIX-n
+    [ -e "$DEST" ] && die "$DEST ya existe; retíralo o usa --dest"
+
+    local tmp_base=${TMPDIR:-$PREFIX/tmp}
+    mkdir -p "$tmp_base"
+    tmp=$(mktemp -d -p "$tmp_base" termux-bootstrap.XXXXXX)
+    case "$artifact" in
+        http://*|https://*)
+            [ -n "$SHA256" ] || die "con URL hace falta --sha256"
+            curl -fsSL --retry 3 -o "$tmp/artifact" "$artifact" \
+                || die "no se pudo descargar $artifact"
+            artifact=$tmp/artifact
+            ;;
+        *://*) die "protocolo no soportado: $artifact" ;;
+    esac
+    [ -f "$artifact" ] || die "no existe el artefacto: $artifact"
+    actual=$(sha256_file "$artifact")
+    if [ -n "$SHA256" ]; then
+        [ "$actual" = "$SHA256" ] || die "sha256 no coincide: esperado $SHA256, real $actual"
+        note "sha256 verificado: $actual"
+    else
+        note "AVISO: sin --sha256; hash del artefacto: $actual"
+    fi
+
+    extract=$DEST.tmp.$$
+    rm -rf "$extract"
+    mkdir -p "$extract"
+    # tar -p conserva modos y symlinks; el owner solo importa ejecutando
+    # como root en el laboratorio.
+    tar -xpf "$artifact" -C "$extract" || { rm -rf "$extract"; die "extracción fallida"; }
+    # Acepta el prefijo en la raíz del tar o bajo usr/.
+    if [ ! -e "$extract/bin/bash" ] && [ -e "$extract/usr/bin/bash" ]; then
+        extract=$extract/usr
+    fi
+    require_structure "$extract"
+    check_links "$extract"
+    mv "$extract" "$DEST"
+    printf '%s\n' "$actual" > "$DEST.sha256"
+    rm -rf "$tmp"
+    note "bootstrap preparado en $DEST (sha256 $actual)"
+}
+
+cmd_install() {
+    local dest=$DEST journal rescue stage bak
+    [ -n "$dest" ] || dest=$PREFIX-n
+    [ -d "$dest" ] || die "no existe $dest; ejecuta prepare"
+    require_structure "$dest"
+    check_links "$dest"
+    if [ "$SWAP" -ne 1 ]; then
+        note "estructura válida en $dest; usa --swap para intercambiarlo con $PREFIX"
+        return 0
+    fi
+    [ -d "$PREFIX" ] || die "no existe el prefijo actual $PREFIX"
+    if [ "$YES" -ne 1 ]; then
+        printf 'Se intercambiará %s <-> %s. El anterior quedará en %s.\n' \
+            "$PREFIX" "$dest" "$dest"
+        printf '¿Continuar? [s/N] '
+        read -r answer
+        case "$answer" in y|Y|s|S|si|sí|Si|Sí) ;; *) die "cancelado" ;; esac
+    fi
+
+    JOURNAL_ROOT=$dest
+    journal_set phase prepared
+    journal_set old_prefix "$dest"
+    journal_set new_prefix "$PREFIX"
+    journal_set artifact_sha256 "$(cat "$dest.sha256" 2>/dev/null || printf '?')"
+    journal_set prepared_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+    # Rescate: se ejecuta con el bash del prefijo anterior (que tras el swap
+    # vive en $dest) y deshace el intercambio sin depender del prefijo nuevo.
+    rescue=$(state_dir)/rescue-swap
+    mkdir -p "$(dirname "$rescue")"
+    cat > "$rescue" <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+# Generado por termux-nix-bootstrap: deshace el swap con el prefijo anterior.
+# NEW = prefijo activo; OLD = prefijo anterior (el que hay que reactivar).
+set -eu
+NEW=@NEW@
+OLD=@OLD@
+[ -d "$OLD/bin" ] || { echo "rescue: no hay prefijo anterior en $OLD" >&2; exit 1; }
+exec "$OLD/bin/bash" -c '
+    set -eu
+    NEW=$1; OLD=$2
+    if command -v python3 >/dev/null 2>&1; then
+        if python3 - "$NEW" "$OLD" <<"PY"
+import ctypes, os, platform, sys
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
+NUMBERS = {"x86_64": 316, "aarch64": 276, "armv7l": 382, "armv8l": 382,
+           "i686": 353, "i386": 353}
+nr = NUMBERS.get(platform.machine())
+if nr is None:
+    sys.exit(1)
+libc = ctypes.CDLL(None, use_errno=True)
+a, b = os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2])
+r = libc.syscall(ctypes.c_long(nr), ctypes.c_int(AT_FDCWD), ctypes.c_char_p(a),
+                 ctypes.c_int(AT_FDCWD), ctypes.c_char_p(b),
+                 ctypes.c_uint(RENAME_EXCHANGE))
+sys.exit(0 if r == 0 else 2)
+PY
+        then
+            echo "rescue: intercambio deshecho (renameat2)"
+            exit 0
+        fi
+    fi
+    mv "$NEW" "$NEW.rescue.$$"
+    mv "$OLD" "$NEW"
+    mv "$NEW.rescue.$$" "$OLD"
+    echo "rescue: intercambio deshecho (mv)"
+' bash "$NEW" "$OLD"
+EOF
+    sed -i "s|@NEW@|$PREFIX|g; s|@OLD@|$dest|g" "$rescue"
+    chmod 755 "$rescue"
+
+    note "intercambiando $PREFIX <-> $dest"
+    if ! exchange_paths "$PREFIX" "$dest"; then
+        # Fallback sin python3 o sin renameat2: doble mv con reversión.
+        bak=$dest.old.$$
+        mv "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
+        if ! mv "$dest" "$PREFIX"; then
+            mv "$bak" "$PREFIX"
+            die "swap fallido; prefijo original restaurado"
+        fi
+        if ! mv "$bak" "$dest"; then
+            note "AVISO: el prefijo anterior quedó en $bak; muévelo a $dest a mano"
+            journal_set old_prefix "$bak"
+        fi
+    fi
+    # Tras el intercambio el journal vive en el prefijo nuevo ($PREFIX).
+    JOURNAL_ROOT=$PREFIX
+    journal_set phase swapped
+
+    if ! verify_prefix; then
+        note "la verificación del prefijo nuevo falló; revirtiendo"
+        do_exchange "$PREFIX" "$dest" || note "AVISO: reversión fallida; usa $rescue"
+        journal_set phase reverted
+        die "swap revertido: el prefijo anterior sigue activo"
+    fi
+    journal_set phase done
+    journal_set swapped_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    note "bootstrap instalado: $PREFIX usa el prefijo nuevo"
+    note "el anterior está en $dest; para volver: termux-nix-bootstrap rollback"
+}
+
+# Intercambio atómico con renameat2(RENAME_EXCHANGE). Bionic no exporta el
+# símbolo renameat2; se invoca por syscall(2) con el número de cada arch.
+exchange_paths() {
+    local a=$1 b=$2
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 - "$a" "$b" <<'PY'
+import ctypes, os, platform, sys
+
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
+# Números de syscall de renameat2 por arquitectura Linux.
+NUMBERS = {"x86_64": 316, "aarch64": 276, "armv7l": 382, "armv8l": 382,
+           "i686": 353, "i386": 353}
+nr = NUMBERS.get(platform.machine())
+if nr is None:
+    sys.exit(1)
+libc = ctypes.CDLL(None, use_errno=True)
+a, b = os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2])
+r = libc.syscall(ctypes.c_long(nr), ctypes.c_int(AT_FDCWD), ctypes.c_char_p(a),
+                 ctypes.c_int(AT_FDCWD), ctypes.c_char_p(b),
+                 ctypes.c_uint(RENAME_EXCHANGE))
+if r != 0:
+    sys.exit(2)
+PY
+}
+
+do_exchange() {
+    local a=$1 b=$2 tmp
+    exchange_paths "$a" "$b" && return 0
+    tmp=$a.swap.$$
+    mv "$a" "$tmp" && mv "$b" "$a" && mv "$tmp" "$b"
+}
+
+verify_prefix() {
+    local ok=1
+    timeout "$VERIFY_TIMEOUT" "$PREFIX/bin/bash" -c 'echo bash-ok' \
+        || { note "bin/bash no ejecuta"; ok=0; }
+    local nix_bin=''
+    if [ -x "$PREFIX/bin/nix" ]; then
+        nix_bin=$PREFIX/bin/nix
+    else
+        # shellcheck disable=SC2012 # nombres del store: hash+nombre, sin espacios
+        nix_bin=$(ls -d "$PREFIX"/nix/store/*-nix-*/bin/nix 2>/dev/null | head -1 || true)
+    fi
+    if [ -n "$nix_bin" ]; then
+        timeout "$VERIFY_TIMEOUT" "$nix_bin" --version \
+            || { note "nix no ejecuta"; ok=0; }
+    else
+        note "no hay binario nix en el prefijo nuevo"; ok=0
+    fi
+    if [ -x "$PREFIX/bin/pkg" ]; then
+        timeout "$VERIFY_TIMEOUT" "$PREFIX/bin/pkg" help >/dev/null 2>&1 \
+            || { note "pkg help falla"; ok=0; }
+    else
+        note "no hay bin/pkg"; ok=0
+    fi
+    [ "$ok" -eq 1 ]
+}
+
+cmd_rollback() {
+    local old phase
+    old=$(journal_get old_prefix || true)
+    phase=$(journal_get phase || true)
+    [ -n "$old" ] || die "no hay journal de bootstrap-swap"
+    case "$phase" in
+        done|swapped) ;;
+        *) die "el journal no está en fase de swap ($phase)" ;;
+    esac
+    [ -d "$old/bin" ] || die "no existe el prefijo anterior en $old"
+    if [ "$YES" -ne 1 ]; then
+        printf 'Se devolverá %s y el actual quedará en %s. ¿Continuar? [s/N] ' \
+            "$old" "$PREFIX"
+        read -r answer
+        case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
+    fi
+    do_exchange "$PREFIX" "$old"
+    journal_set phase rolled-back
+    note "rollback hecho: $old vuelve a ser el prefijo activo"
+}
+
+cmd_status() {
+    local journal
+    journal=$(journal_path)
+    printf 'prefix: %s\n' "$PREFIX"
+    printf 'nuevo:  %s%s\n' "$PREFIX-n" \
+        "$([ -d "$PREFIX-n" ] && printf ' (existe)' || printf ' (ausente)')"
+    if [ -f "$journal" ]; then
+        printf 'journal: %s\n' "$journal"
+        sed 's/^/  /' "$journal"
+    else
+        printf 'journal: ninguno\n'
+    fi
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        prepare|install|rollback|status) cmd=$1; shift ;;
+        --artifact) ARTIFACT=${2-}; shift 2 ;;
+        --sha256) SHA256=${2-}; shift 2 ;;
+        --dest) DEST=${2-}; shift 2 ;;
+        --swap) SWAP=1; shift ;;
+        --yes|-y) YES=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "argumento desconocido: $1" ;;
+    esac
+done
+
+case "${cmd:-}" in
+    prepare) cmd_prepare ;;
+    install) cmd_install ;;
+    rollback) cmd_rollback ;;
+    status) cmd_status ;;
+    *) usage; exit 2 ;;
+esac

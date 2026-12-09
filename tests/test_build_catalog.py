@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Tests de la selección de lotes de build-catalog.sh (sin Nix).
+
+El script solo se ejecuta con --dry-run: convierte un índice fixture y elige
+el lote; no toca el store ni el prefijo Termux falso.
+"""
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "build-catalog.sh"
+
+# Nombres ordenados: alpha, beta, delta, gamma.
+FIXTURE = """\
+Package: alpha
+Architecture: x86_64
+Version: 1.0
+Depends: beta
+Filename: pool/main/a/alpha/alpha_1.0_x86_64.deb
+SHA256: aa
+
+Package: beta
+Architecture: x86_64
+Version: 1.0
+Filename: pool/main/b/beta/beta_1.0_x86_64.deb
+SHA256: bb
+
+Package: gamma
+Architecture: all
+Version: 2.0
+Filename: pool/main/g/gamma/gamma_2.0_all.deb
+SHA256: cc
+
+Package: delta
+Architecture: x86_64
+Version: 1.0
+Filename: pool/main/d/delta/delta_1.0_x86_64.deb
+SHA256: dd
+"""
+
+
+class CatalogSelectionTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.index = self.dir / "Packages"
+        self.index.write_text(FIXTURE)
+        self.out = self.dir / "out"
+
+    def run_script(self, *extra, env=None):
+        cmd = ["bash", str(SCRIPT), "--dry-run", "--arch", "x86_64",
+               "--index", str(self.index), "--out-dir", str(self.out), *extra]
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        return proc
+
+    def run_dry(self, *extra, env=None):
+        proc = self.run_script(*extra, env=env)
+        return [line.split("=", 1)[1] for line in proc.stdout.splitlines()
+                if line.startswith("BATCH_PACKAGE=")]
+
+    def write_done(self, *entries):
+        done = self.dir / "done.tsv"
+        done.write_text("".join("\t".join(e) + "\n" for e in entries))
+        return done
+
+    def test_dry_run_genera_catalogo_y_elige_lote_ordenado(self):
+        self.assertEqual(self.run_dry("--max-packages", "2"), ["alpha", "beta"])
+        self.assertTrue((self.out / "work" / "catalog" / "packages.json").is_file())
+
+    def test_respeta_el_tamano_de_lote(self):
+        self.assertEqual(
+            self.run_dry("--max-packages", "3"), ["alpha", "beta", "delta"])
+
+    def test_done_file_se_respeta(self):
+        done = self.write_done(("alpha", "/nix/store/x-alpha", "x86_64"))
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--done-file", str(done)),
+            ["beta", "delta"])
+
+    def test_reset_done_ignora_el_checkpoint(self):
+        done = self.write_done(("alpha", "/nix/store/x-alpha", "x86_64"))
+        self.assertEqual(
+            self.run_dry("--max-packages", "1", "--done-file", str(done),
+                         "--reset-done"),
+            ["alpha"])
+
+    def test_done_de_otra_arch_no_cuenta(self):
+        done = self.write_done(("alpha", "/nix/store/x-alpha", "aarch64"))
+        self.assertEqual(
+            self.run_dry("--max-packages", "1", "--done-file", str(done)),
+            ["alpha"])
+
+    def test_done_file_por_defecto(self):
+        # Sin --done-file se usa $out_dir/catalog-done.tsv.
+        self.out.mkdir()
+        (self.out / "catalog-done.tsv").write_text(
+            "beta\t/nix/store/x-beta\tx86_64\n")
+        self.assertEqual(
+            self.run_dry("--max-packages", "2"), ["alpha", "delta"])
+
+    def test_resumen_de_conteos(self):
+        done = self.write_done(("alpha", "/nix/store/x-alpha", "x86_64"))
+        proc = self.run_script("--max-packages", "2", "--done-file", str(done))
+        self.assertIn("catalogo=4 hechos=1 pendientes=3 lote=2", proc.stdout)
+
+    def test_seleccion_estable(self):
+        self.assertEqual(self.run_dry("--max-packages", "3"),
+                         self.run_dry("--max-packages", "3"))
+
+    def test_dry_run_no_invoca_nix(self):
+        # Un nix falso que falla: si el dry-run lo llamara, el test caería.
+        bin_dir = self.dir / "bin"
+        bin_dir.mkdir()
+        for tool in ("nix", "nix-build", "nix-instantiate", "nix-store",
+                     "nix-env"):
+            fake = bin_dir / tool
+            fake.write_text("#!/bin/sh\nexit 99\n")
+            fake.chmod(0o755)
+        env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+        self.assertEqual(self.run_dry("--max-packages", "1", env=env), ["alpha"])
+
+
+if __name__ == "__main__":
+    unittest.main()

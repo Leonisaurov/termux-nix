@@ -1,0 +1,246 @@
+name: catalog
+
+# Cache del catálogo Termux completo por lotes incrementales. Cada ejecución
+# construye como mucho max_batches lotes de batch_size paquetes y acumula la
+# cache + el checkpoint en el Release. El store completo no cabe en el runner.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura del catálogo'
+        type: choice
+        options: [x86_64, aarch64]
+        default: x86_64
+      batch_size:
+        description: 'Paquetes por lote'
+        default: '100'
+        required: false
+      max_batches:
+        description: 'Lotes por ejecución'
+        default: '1'
+        required: false
+      offset:
+        description: 'Salta los primeros N pendientes (muestreo)'
+        default: '0'
+        required: false
+      release_tag:
+        description: 'Tag de Release de la cache del catálogo'
+        default: 'catalog-cache'
+        required: false
+      dry_run:
+        description: 'Solo mostrar el lote elegido'
+        type: boolean
+        default: false
+  push:
+    paths:
+      - 'scripts/build-catalog.sh'
+      - '.github/workflows/catalog.yml'
+
+concurrency:
+  group: catalog-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis y tests
+        run: |
+          set -euo pipefail
+          bash -n scripts/build-catalog.sh
+          python3 -m unittest tests.test_build_catalog -v
+
+  catalog:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ['${{ inputs.arch || ''x86_64'' }}']
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
+        run: |
+          set -euo pipefail
+          # El tarball oficial es un árbol /nix (store + instalador); basta
+          # extraerlo. NIX_STORE_DIR/NIX_STATE_DIR los fija build-catalog.sh.
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso
+        run: |
+          set -euo pipefail
+          # Igual que cache.yml: las derivaciones usan $PREFIX/bin/bash como
+          # builder y $PREFIX/bin como PATH, pero el payload Termux no se
+          # ejecuta (solo dpkg-deb -x), así que basta enlazar el host.
+          sudo mkdir -p "$PREFIX/bin"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
+                      grep tar xz gzip env ls mv chmod touch; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          ls -l "$PREFIX/bin"
+
+      - name: Descargar índice APT de Termux
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+
+      - name: Reanudar desde el Release (checkpoint, claves y cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || 'catalog-cache' }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/catalog-$ARCH"
+          mkdir -p "$OUT"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "no existe el Release $TAG: primer lote desde cero"
+            exit 0
+          fi
+          # Checkpoint, fallidos y claves sueltos (se suben con --clobber).
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$OUT" \
+            --pattern "catalog-done-$ARCH.tsv" \
+            --pattern "catalog-failed-$ARCH.tsv" \
+            --pattern "trusted-public-keys.txt" || true
+          # Todo tar de cache del archivo del Release, en orden: cada lote solo
+          # trae sus paths nuevos y la cache se reconstruye fusionándolos.
+          mapfile -t assets < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' \
+            | grep -E "^catalog-cache-$ARCH(-[0-9]+)?\.tar\.gz$" | sort -V || true)
+          if [ ${#assets[@]} -gt 0 ]; then
+            echo "cache de partida: ${#assets[@]} lote(s)"
+            for asset in "${assets[@]}"; do
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --dir "$RUNNER_TEMP" --pattern "$asset"
+              tar -xzf "$RUNNER_TEMP/$asset" -C "$OUT"
+            done
+          fi
+          ls -la "$OUT"
+
+      - name: Construir lotes
+        env:
+          # Clave estable si existe el secret; si no, efímera por lote y la
+          # pública se acumula en trusted-public-keys.txt. Con clave efímera la
+          # cache antigua sigue siendo válida solo si su clave está acumulada.
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+          ARCH: ${{ matrix.arch }}
+          BATCH_SIZE: ${{ inputs.batch_size || '100' }}
+          MAX_BATCHES: ${{ inputs.max_batches || '1' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/catalog-$ARCH"
+          key_args=()
+          if [ -n "${CACHE_SECRET_KEY:-}" ]; then
+            key_file="$RUNNER_TEMP/cache-secret.key"
+            printf '%s\n' "$CACHE_SECRET_KEY" > "$key_file"
+            chmod 600 "$key_file"
+            key_args=(--key-file "$key_file")
+          fi
+          dry_args=()
+          if [ "$DRY_RUN" = true ]; then dry_args=(--dry-run); fi
+          for _ in $(seq 1 "$MAX_BATCHES"); do
+            cache_args=()
+            if [ -d "$OUT/cache" ]; then cache_args=(--cache-url "$OUT/cache"); fi
+            scripts/build-catalog.sh \
+              --arch "$ARCH" \
+              --index "$RUNNER_TEMP/Packages" \
+              --out-dir "$OUT" \
+              --done-file "$OUT/catalog-done-$ARCH.tsv" \
+              --failed-file "$OUT/catalog-failed-$ARCH.tsv" \
+              --max-packages "$BATCH_SIZE" \
+              --offset "${{ inputs.offset || '0' }}" \
+              "${key_args[@]}" "${cache_args[@]}" "${dry_args[@]}"
+            [ "$DRY_RUN" = true ] && break
+            size=$(sed -n 's/^BATCH_SIZE=//p' "$OUT/batch.env")
+            [ "${size:-0}" -gt 0 ] || break
+          done
+
+      - name: Subir artefacto
+        if: ${{ !inputs.dry_run }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-${{ matrix.arch }}
+          # work/ queda fuera: estado de Nix y clave efímera de prueba.
+          path: |
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/cache
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/catalog-done-${{ matrix.arch }}.tsv
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/catalog-failed-${{ matrix.arch }}.tsv
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/trusted-public-keys.txt
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/public.key
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/batch.env
+          if-no-files-found: warn
+
+  release:
+    # Publica el lote en el Release del catálogo (por defecto catalog-cache).
+    if: ${{ needs.catalog.result == 'success' && !inputs.dry_run }}
+    needs: catalog
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Empaquetar y publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag || 'catalog-cache' }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for dir in artifacts/catalog-*; do
+            arch=${dir#artifacts/catalog-}
+            files=()
+            for f in cache "catalog-done-$arch.tsv" trusted-public-keys.txt \
+                     public.key batch.env; do
+              [ -e "$dir/$f" ] && files+=("$f")
+            done
+            [ ${#files[@]} -gt 0 ] || continue
+            tar -czf "$RUNNER_TEMP/catalog-cache-$arch-$RUN_NUMBER.tar.gz" \
+              -C "$dir" "${files[@]}"
+          done
+          tarballs=("$RUNNER_TEMP"/catalog-cache-*.tar.gz)
+          [ ${#tarballs[@]} -gt 0 ] || { echo "nada que publicar"; exit 0; }
+          ls -l "${tarballs[@]}"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
+              --notes "Cache incremental del catálogo termux-nix (x86_64/aarch64).
+              Cada tar es un lote firmado; el checkpoint catalog-done-<arch>.tsv
+              permite reanudar. Verifica con trusted-public-keys.txt."
+          fi
+          gh release upload "$TAG" "${tarballs[@]}" \
+            --repo "$GITHUB_REPOSITORY"
+          # Checkpoint y claves sueltos: se reemplazan en cada lote.
+          for dir in artifacts/catalog-*; do
+            arch=${dir#artifacts/catalog-}
+            for f in "catalog-done-$arch.tsv" "catalog-failed-$arch.tsv" \
+                     trusted-public-keys.txt; do
+              [ -e "$dir/$f" ] || continue
+              # El nombre del asset debe ser estable entre runs.
+              cp "$dir/$f" "$RUNNER_TEMP/$f"
+              gh release upload "$TAG" "$RUNNER_TEMP/$f" --clobber \
+                --repo "$GITHUB_REPOSITORY"
+            done
+          done
