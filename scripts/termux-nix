@@ -114,6 +114,80 @@ catalog_lookup() {
         END { exit(found ? 0 : 1) }' "$CATALOG"
 }
 
+catalog_version() {
+    local name=$1
+    [ -f "$CATALOG" ] || return 1
+    awk -F'\t' -v n="$name" '$1 == n { print $2; found = 1; exit }
+        END { exit(found ? 0 : 1) }' "$CATALOG"
+}
+
+# URL base de la binary cache remota: primer substituter http(s) de nix.conf.
+cache_base_url() {
+    local url
+    url=$(sed -n 's/^substituters *= *//p' "$CONF_DIR/nix.conf" 2>/dev/null \
+        | tr ' ' '\n' | grep -E '^https?://' | head -1 || true)
+    [ -n "$url" ] || return 1
+    printf '%s\n' "${url%/}"
+}
+
+http_get() { # url destino
+    local url=$1 dest=$2
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 -o "$dest" "$url"
+    else
+        # Sin curl: el propio Nix descarga y deja el archivo en el store.
+        local json path
+        json=$(nix_tool nix store prefetch-file --json "$url") || return 1
+        path=$(printf '%s\n' "$json" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
+        [ -n "$path" ] && cp "$path" "$dest"
+    fi
+}
+
+profile_installed_paths() {
+    nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null | awk 'NF { print $NF }'
+}
+
+# Nombre de paquete de un output: termux-meta (pkg=) o, si no, el catálogo.
+package_name_of() {
+    local path=$1 meta name
+    meta=$path/nix-support/termux-meta
+    if [ -f "$meta" ]; then
+        name=$(sed -n 's/^pkg=//p' "$meta" | head -1)
+        [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
+    fi
+    if [ -f "$CATALOG" ]; then
+        awk -F'\t' -v p="$path" '$3 == p { print $1; found = 1; exit }
+            END { exit(found ? 0 : 1) }' "$CATALOG" && return 0
+    fi
+    return 1
+}
+
+package_version_of() {
+    local path=$1
+    sed -n 's/^version=//p' "$path/nix-support/termux-meta" 2>/dev/null | head -1
+}
+
+version_newer() { # candidata instalada
+    [ "$1" != "$2" ] || return 1
+    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+}
+
+lock_acquire() {
+    local dir=$STATE_DIR/lock waited=0
+    mkdir -p "$STATE_DIR"
+    while ! mkdir "$dir" 2>/dev/null; do
+        waited=$((waited + 1))
+        [ "$waited" -le 120 ] || die "otro pkg lleva más de 120s operando ($dir)"
+        sleep 1
+    done
+    trap 'rmdir "$STATE_DIR/lock" 2>/dev/null || true' EXIT
+}
+
+lock_release() {
+    rmdir "$STATE_DIR/lock" 2>/dev/null || true
+    trap - EXIT
+}
+
 write_shim() {
     local target=$1
     cat > "$target" <<EOF
@@ -216,7 +290,7 @@ cmd_switch() {
 }
 
 profile_current_path() {
-    local link=$PROFILE target
+    local link=${1:-$PROFILE} target
     [ -L "$link" ] || return 1
     while [ -L "$link" ]; do
         target=$(readlink "$link")
@@ -441,9 +515,11 @@ pkg_install() {
         esac
     done
     [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
+    lock_acquire
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" "${opts[@]}" -i "${specs[@]}"
     after_profile_change "$prev"
+    lock_release
 }
 
 pkg_remove() {
@@ -459,9 +535,111 @@ pkg_remove() {
         done
         [ "$matches" -eq 1 ] || die "no instalado: $arg"
     done
+    lock_acquire
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" -e "${names[@]}"
     after_profile_change "$prev"
+    lock_release
+}
+
+# Crea un entorno de usuario con exactamente los paths dados y lo fija como
+# perfil del sistema en una sola generación (un solo paso de activación).
+set_profile_paths() {
+    local tmp=$STATE_DIR/profile-new gen
+    rm -rf "$tmp"
+    nix_tool nix-env -p "$tmp" -i "$@" || { rm -rf "$tmp"; return 1; }
+    gen=$(profile_current_path "$tmp") || { rm -rf "$tmp"; return 1; }
+    nix_tool nix-env -p "$PROFILE" --set "$gen"
+    rm -rf "$tmp"
+}
+
+# pkg update: refresca el catálogo remoto (no toca lo instalado).
+pkg_update() {
+    local cache tmp lines
+    cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
+    mkdir -p "$CONF_DIR"
+    tmp=$CATALOG.new.$$
+    note "catálogo: $cache/catalog.tsv"
+    http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp"; die "no se pudo descargar el catálogo remoto"; }
+    awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' \
+        "$tmp" || { rm -f "$tmp"; die "el catálogo remoto no tiene el formato esperado"; }
+    lines=$(wc -l < "$tmp")
+    [ ! -f "$CATALOG" ] || cp -p "$CATALOG" "$CATALOG.bak"
+    mv "$tmp" "$CATALOG"
+    note "catálogo actualizado: $lines paquetes ($CATALOG)"
+}
+
+# pkg upgrade: sustituye cada paquete instalado por su versión del catálogo.
+pkg_upgrade() {
+    local path name want have cand prev changed=0
+    local -a installed=() desired=()
+    lock_acquire
+    prev=$(profile_current_path || true)
+    mapfile -t installed < <(profile_installed_paths)
+    if [ ${#installed[@]} -eq 0 ]; then
+        note "no hay paquetes instalados en el perfil"
+        lock_release
+        return 0
+    fi
+    for path in "${installed[@]}"; do
+        name=$(package_name_of "$path" || true)
+        want=''
+        [ -z "$name" ] || want=$(catalog_lookup "$name" || true)
+        if [ -n "$want" ] && [ "$want" != "$path" ]; then
+            have=$(package_version_of "$path")
+            cand=$(catalog_version "$name" || true)
+            # Solo se sube de versión; un catálogo viejo no degrada lo instalado.
+            if [ -z "$have" ] || [ -z "$cand" ] || ! version_newer "$have" "$cand"; then
+                printf 'actualiza %s: %s -> %s\n' "$name" "${have:-?}" "${cand:-?}"
+                desired+=("$want")
+                changed=1
+                continue
+            fi
+        fi
+        desired+=("$path")
+    done
+    if [ "$changed" -eq 0 ]; then
+        note "todo está ya en la versión del catálogo"
+        lock_release
+        return 0
+    fi
+    set_profile_paths "${desired[@]}"
+    after_profile_change "$prev"
+    lock_release
+}
+
+# pkg reinstall: regenera el entorno con el paquete del catálogo y reactiva.
+pkg_reinstall() {
+    local name path prev p
+    local -a installed=() desired=()
+    [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
+    lock_acquire
+    prev=$(profile_current_path || true)
+    mapfile -t installed < <(profile_installed_paths)
+    for name in "$@"; do
+        path=$(catalog_lookup "$name") || die "no está en el catálogo: $name (pkg update)"
+        desired=()
+        for p in "${installed[@]}"; do
+            [ "$(package_name_of "$p" || true)" = "$name" ] || desired+=("$p")
+        done
+        desired+=("$path")
+        set_profile_paths "${desired[@]}"
+        after_profile_change "$prev"
+        prev=$(profile_current_path || true)
+        installed=("${desired[@]}")
+        note "reinstalado $name"
+    done
+    lock_release
+}
+
+# pkg rollback: vuelve a la generación anterior del perfil y la activa.
+pkg_rollback() {
+    local prev
+    lock_acquire
+    prev=$(profile_current_path || true)
+    nix_tool nix-env -p "$PROFILE" --rollback || { lock_release; die "no hay generación anterior"; }
+    after_profile_change "$prev"
+    lock_release
 }
 
 pkg_search() {
@@ -473,14 +651,35 @@ pkg_search() {
 }
 
 pkg_info() {
-    local name=$1 path
+    local name=$1 path have=''
     [ -n "$name" ] || die "uso: pkg info PAQUETE"
-    if path=$(catalog_lookup "$name"); then
-        printf 'nombre: %s\nstore:  %s\n' "$name" "$path"
-        nix_tool nix path-info "$path" 2>/dev/null || true
-    else
+    path=$(catalog_lookup "$name" || true)
+    if [ -z "$path" ]; then
         nix_tool nix path-info "$name"
+        return
     fi
+    for p in $(profile_installed_paths); do
+        if [ "$(package_name_of "$p" || true)" = "$name" ]; then have=$p; break; fi
+    done
+    printf 'nombre:    %s\n' "$name"
+    printf 'versión:   %s\n' "$(catalog_version "$name" || true)"
+    printf 'catálogo:  %s\n' "$path"
+    printf 'instalado: %s\n' "${have:-no}"
+    if [ -n "$have" ] && [ -f "$have/nix-support/termux-deps" ]; then
+        printf 'deps:      %s\n' "$(cat "$have/nix-support/termux-deps")"
+    fi
+}
+
+pkg_files() {
+    local name=${1-} path='' p
+    [ -n "$name" ] || die "uso: pkg files PAQUETE"
+    for p in $(profile_installed_paths); do
+        if [ "$(package_name_of "$p" || true)" = "$name" ]; then path=$p; break; fi
+    done
+    [ -n "$path" ] || path=$(catalog_lookup "$name" || true)
+    [ -n "$path" ] || die "no encontrado: $name"
+    [ -d "$path" ] || die "no materializado en el store: $path (pkg install $name)"
+    ( cd "$path" && find . -mindepth 1 ! -path './nix-support*' | sed 's|^\./||' | sort )
 }
 
 pkg_apt() {
@@ -496,11 +695,14 @@ pkg sobre Nix (shim de termux-nix)
 
   pkg install PAQUETE...     instala del catálogo Nix (o un store path/ref)
   pkg remove PAQUETE...      desinstala del perfil
-  pkg upgrade|update        actualiza lo instalado
+  pkg update                refresca el catálogo remoto
+  pkg upgrade               actualiza los paquetes instalados a la versión del catálogo
+  pkg reinstall PAQUETE...  reinstala desde el catálogo
+  pkg rollback              vuelve a la generación anterior del perfil
   pkg list-installed        lista el perfil
   pkg search PATRÓN         busca en el catálogo
   pkg info PAQUETE          información del catálogo/store
-  pkg files PAQUETE         archivos del perfil
+  pkg files PAQUETE         archivos que instala un paquete
   pkg run COMANDO...        ejecuta con el bin del perfil en PATH
   pkg clean                 recoge basura de Nix (respeta raíces)
   pkg --apt ARGS...         escape hatch: pkg de APT original
@@ -516,20 +718,14 @@ cmd_pkg() {
     case "$cmd" in
         install|add|in) pkg_install "$@" ;;
         remove|uninstall|rm|del) pkg_remove "$@" ;;
-        upgrade|update)
-            local prev
-            prev=$(profile_current_path || true)
-            nix_tool nix-env -p "$PROFILE" -u '*'
-            after_profile_change "$prev"
-            ;;
+        update) pkg_update ;;
+        upgrade) pkg_upgrade ;;
+        reinstall) pkg_reinstall "$@" ;;
+        rollback) pkg_rollback ;;
         list-installed|list) nix_tool nix-env -p "$PROFILE" -q --installed ;;
         search) pkg_search "$@" ;;
         info|show) pkg_info "$@" ;;
-        files)
-            local name=${1-}
-            [ -n "$name" ] || die "uso: pkg files PAQUETE"
-            find "$PROFILE" -maxdepth 3 -name "*${name}*" 2>/dev/null | sort
-            ;;
+        files) pkg_files "$@" ;;
         run) [ $# -gt 0 ] || die "uso: pkg run COMANDO..."; PATH="$PROFILE/bin:$PATH" exec "$@" ;;
         clean) nix_tool nix-collect-garbage "$@" ;;
         --apt|apt) pkg_apt "$@" ;;
@@ -547,6 +743,7 @@ main() {
         activate) cmd_activate "$@" ;;
         deactivate) cmd_deactivate ;;
         rescue) cmd_rescue ;;
+        failsafe) create_failsafe ;;
         pkg) cmd_pkg "$@" ;;
         bootstrap)
             local engine=$NIX_ROOT/bin/termux-nix-bootstrap
