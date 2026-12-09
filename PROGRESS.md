@@ -1305,3 +1305,29 @@ Defectos que aparecieron al encadenar lotes, con su arreglo:
 Estado: **catálogo main x86_64 completo, 3056/3056** (el índice creció de
 3049 a 3056 durante el día; los nuevos entran como lotes nuevos). Último run
 de cierre verde con «nada pendiente». Aarch64: EN CURSO.
+
+## Sesión M9d: cadena de confianza (clave de producción)
+
+El segundo QA (muestra de tars 19/27/40) confirmó integridad de contenido
+(718/1806 narinfos con su NAR, FileSize correcto, `nix store verify
+--no-trust` OK, git y openssl ejecutan tras sustitución permisiva) pero la
+cadena de confianza estaba rota: cada lote se firmó con una clave efímera
+distinta y `trusted-public-keys.txt` no contenía ninguna de ellas, así que
+con `require-sigs true` todo path era untrusted. Causa de fondo: claves
+efímeras por invocación en vez de una clave de producción persistente.
+
+Hecho:
+
+- Clave de producción ed25519 generada (`termux-catalog`), pública en
+  `keys/cache-public.key`. La secreta está en el secret del repo
+  `TERMUX_CACHE_SECRET_KEY` y en `~/.config/termux-nix/cache-secret.key`
+  (0600, fuera del repo).
+- Re-firma sin materializar el store, verificada: en recipe-test,
+  `nix store sign --store file://.../cache --all --key-file <secreta>` y
+  `nix store verify --all --sigs-needed 1 --trusted-public-keys
+  "$(cat keys/cache-public.key)"` → `VERIFY-PROD-OK`.
+
+Pendiente: re-firmar la cache publicada (30 tars, se hace tar a tar en CI con
+el mismo comando: descargar, extraer, firmar, re-empaquetar, re-subir con
+--clobber) y el bootstrap de `v0.1.0-m8`. Los runs nuevos ya usan el secret
+estable.
