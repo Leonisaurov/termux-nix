@@ -14,6 +14,9 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -85,3 +88,20 @@ jobs:
           name: nix-${{ matrix.arch }}
           path: termux-packages/output/nix_*.deb
           if-no-files-found: error
+
+      - name: Publicar .deb en el Release nix-debs
+        if: github.event_name != 'pull_request' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=nix-debs
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "$tag" \
+              --notes "Ports de Nix y del overlay para Termux (.deb por arquitectura). Los consume el bootstrap independiente."
+          fi
+          # Solo los paquetes del overlay que el bootstrap necesita.
+          shopt -s nullglob
+          debs=(termux-packages/output/nix_*.deb termux-packages/output/libblake3_*.deb termux-packages/output/libgc_*.deb)
+          [ ${#debs[@]} -gt 0 ] || { echo "sin .deb que publicar" >&2; exit 1; }
+          gh release upload "$tag" "${debs[@]}" --clobber --repo "$GITHUB_REPOSITORY"

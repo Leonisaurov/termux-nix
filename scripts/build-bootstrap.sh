@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+# Genera un bootstrap independiente de Termux con Nix como gestor: un prefijo
+# `usr` completo (store con la base de datos, perfil por defecto, árbol
+# activado, configuración con substituters y clave pública, catálogo y
+# bin/pkg nativo) que se instala con `termux-nix bootstrap prepare/install`.
+#
+# Se ejecuta en un runner Ubuntu con Nix 2.36 oficial: el store lógico es el de
+# Termux y el prefijo se ensambla directamente en su ruta final
+# (/data/data/com.termux/files/usr), de modo que todos los enlaces del
+# artefacto apuntan al prefijo que tendrá en el dispositivo. Nada del payload
+# Termux se ejecuta en el runner.
+#
+# Variables:
+#   ARCH            x86_64 | aarch64
+#   PREFIX          prefijo Termux (default /data/data/com.termux/files/usr)
+#   WORK            directorio de trabajo
+#   OUT             tar.gz de salida
+#   CACHE_URL       binary cache HTTP plana publicada
+#   PUBLIC_KEY_FILE clave pública de la cache
+#   PACKAGES_INDEX  índice Packages de Termux
+#   NIX_DEB         .deb del port de Nix
+#   LIBBLAKE3_DEB   .deb de libblake3 del overlay
+#   SEEDS_FILE      paquetes semilla del perfil (default scripts/system-seeds.txt)
+#   MAX_JOBS        builds en paralelo (default 2)
+set -euo pipefail
+
+: "${ARCH:?}" "${WORK:?}" "${OUT:?}" "${CACHE_URL:?}" "${PUBLIC_KEY_FILE:?}"
+: "${PACKAGES_INDEX:?}" "${NIX_DEB:?}" "${LIBBLAKE3_DEB:?}"
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+MAX_JOBS=${MAX_JOBS:-2}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
+SEEDS_FILE=${SEEDS_FILE:-$REPO_ROOT/scripts/system-seeds.txt}
+
+die() { echo "bootstrap: $*" >&2; exit 1; }
+note() { echo "bootstrap: $*" >&2; }
+
+for tool in nix nix-build nix-instantiate nix-store nix-env dpkg-deb python3; do
+  command -v "$tool" >/dev/null || die "falta $tool en PATH"
+done
+[ -f "$PUBLIC_KEY_FILE" ] || die "falta la clave pública: $PUBLIC_KEY_FILE"
+[ -f "$PACKAGES_INDEX" ] || die "falta el índice APT: $PACKAGES_INDEX"
+[ -f "$NIX_DEB" ] || die "falta el .deb de Nix: $NIX_DEB"
+[ -f "$LIBBLAKE3_DEB" ] || die "falta el .deb de libblake3: $LIBBLAKE3_DEB"
+
+WORK=$(cd "$WORK" 2>/dev/null && pwd || { mkdir -p "$WORK"; cd "$WORK"; pwd; })
+OUT_DIR=$(dirname "$OUT"); mkdir -p "$OUT_DIR"
+OUT=$(cd "$OUT_DIR" && pwd)/$(basename "$OUT")
+public_key=$(cat "$PUBLIC_KEY_FILE")
+
+# El conversor fija el prefijo Termux; el prefijo físico del runner es el mismo
+# para que los enlaces del artefacto sean los definitivos.
+[ "$PREFIX" = "/data/data/com.termux/files/usr" ] \
+  || die "PREFIX debe ser /data/data/com.termux/files/usr (el conversor lo fija)"
+
+rm -rf "$PREFIX"
+mkdir -p "$PREFIX" "$WORK"
+
+export NIX_STORE_DIR=$PREFIX/nix/store
+export NIX_STATE_DIR=$PREFIX/nix/var/nix
+export NIX_LOG_DIR=$PREFIX/nix/var/log/nix
+export NIX_CONF_DIR=$WORK/nix-conf
+mkdir -p "$NIX_STORE_DIR" "$NIX_STATE_DIR" "$NIX_LOG_DIR" "$NIX_CONF_DIR"
+
+cat > "$NIX_CONF_DIR/nix.conf" <<EOF
+experimental-features = nix-command flakes
+build-users-group =
+sandbox = false
+filter-syscalls = false
+allow-symlinked-store = true
+auto-optimise-store = false
+system = $ARCH-android
+max-jobs = $MAX_JOBS
+substituters = $CACHE_URL
+trusted-public-keys = $public_key
+require-sigs = true
+EOF
+
+# Prefijo Termux falso para el builder de las derivaciones (bash, dpkg-deb y
+# coreutils del host). Se retira antes de activar el árbol real.
+fake_tools=(bash sh dpkg-deb mkdir cp rm find head printf cat sed grep tar xz
+             gzip env ls mv chmod touch install dirname basename sort cut)
+mkdir -p "$PREFIX/bin"
+for tool in "${fake_tools[@]}"; do
+  src=$(type -P "$tool" || true)
+  [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+done
+
+cleanup_fakes() {
+  local tool
+  for tool in "${fake_tools[@]}"; do
+    if [ -L "$PREFIX/bin/$tool" ]; then rm -f "$PREFIX/bin/$tool"; fi
+  done
+}
+trap cleanup_fakes EXIT
+
+echo "== store"
+nix-store --init
+
+echo "== catálogo de semillas"
+mapfile -t seeds < <(grep -vE '^\s*(#|$)' "$SEEDS_FILE")
+seed_args=()
+for seed in "${seeds[@]}"; do seed_args+=(--seed "$seed"); done
+python3 "$REPO_ROOT/scripts/termux-apt-to-nix.py" \
+  --index "$PACKAGES_INDEX" --arch "$ARCH" "${seed_args[@]}" \
+  --out-dir "$WORK/catalog"
+
+# Solo las semillas realmente resueltas por el conversor (alguna puede no
+# existir o ser virtual en el índice).
+mapfile -t seeds < <(python3 -c 'import json,sys; print("\n".join(sorted(json.load(open(sys.argv[1])))))' "$WORK/catalog/packages.json")
+[ ${#seeds[@]} -gt 0 ] || die "el conversor no resolvió ninguna semilla"
+
+echo "== derivaciones de semillas (${#seeds[@]})"
+seed_expr='['
+for seed in "${seeds[@]}"; do seed_expr+=" \"$seed\""; done
+seed_expr+=' ]'
+nix-instantiate --expr \
+  "let c = import $WORK/catalog/default.nix; in map (n: c.\${n}) $seed_expr" \
+  > "$WORK/seed-drvs.txt"
+mapfile -t seed_drvs < "$WORK/seed-drvs.txt"
+[ "${#seed_drvs[@]}" -gt 0 ] || die "sin derivaciones de semillas"
+
+echo "== realizar cierre desde la cache (solo NAR necesarios)"
+nix-store --realise "${seed_drvs[@]}" > "$WORK/seed-outputs.txt"
+mapfile -t seed_outputs < "$WORK/seed-outputs.txt"
+note "salidas de semillas: ${#seed_outputs[@]}"
+: > "$WORK/seed-outputs.tsv"
+for ((i = 0; i < ${#seeds[@]}; i++)); do
+  printf '%s\t%s\n' "${seeds[$i]}" "${seed_outputs[$i]}" >> "$WORK/seed-outputs.tsv"
+done
+
+# Payloads de nuestros .deb como store paths: se activan como cualquier
+# paquete y Nix los conoce (sin depender de APT/DPKG).
+add_deb_payload() { # deb name
+  local deb=$1 name=$2 tmp out
+  tmp=$(mktemp -d "$WORK/deb.XXXXXX")
+  dpkg-deb -x "$deb" "$tmp/root"
+  local payload=$tmp/root$PREFIX
+  [ -d "$payload" ] || die "$deb no instala bajo $PREFIX"
+  mkdir -p "$tmp/$name"
+  cp -a "$payload/." "$tmp/$name/"
+  out=$(nix-store --add-fixed sha256 "$tmp/$name")
+  rm -rf "$tmp"
+  printf '%s\n' "$out"
+}
+
+echo "== Nix y libblake3 del overlay en el store"
+nix_store_path=$(add_deb_payload "$NIX_DEB" "nix-2.36.0-termux")
+blake3_store_path=$(add_deb_payload "$LIBBLAKE3_DEB" "libblake3-termux")
+note "nix:    $nix_store_path"
+note "blake3: $blake3_store_path"
+
+echo "== perfil por defecto"
+PROFILE=$PREFIX/nix/var/nix/profiles/default
+mkdir -p "$(dirname "$PROFILE")"
+nix-env -p "$PROFILE" -i "${seed_outputs[@]}" "$nix_store_path" "$blake3_store_path"
+link=$(readlink "$PROFILE")
+case "$link" in /*) ;; *) link=$(dirname "$PROFILE")/$link ;; esac
+generation=$(readlink "$link")
+note "generación: $generation"
+
+echo "== scripts de termux-nix"
+mkdir -p "$PREFIX/nix/bin"
+for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init; do
+  install -m 755 "$REPO_ROOT/scripts/$name" "$PREFIX/nix/bin/$name"
+done
+
+cleanup_fakes
+
+echo "== activación del cierre en el prefijo"
+STATE_DIR=$PREFIX/nix/var/lib/termux-nix
+mkdir -p "$STATE_DIR"
+bash "$PREFIX/nix/bin/termux-nix-activate" \
+  --prefix "$PREFIX" --generation "$generation" \
+  --journal "$STATE_DIR/activation.tsv" --on-collision replace \
+  --protect "$PREFIX/var"
+
+echo "== configuración final"
+mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
+write_conf() {
+  cat > "$1" <<EOF
+# Nix for Termux: bootstrap independiente (termux-nix).
+experimental-features = nix-command flakes
+build-users-group =
+sandbox = false
+filter-syscalls = false
+allow-symlinked-store = true
+auto-optimise-store = false
+substituters = $CACHE_URL
+trusted-public-keys = $public_key
+require-sigs = true
+EOF
+}
+write_conf "$PREFIX/nix/etc/nix.conf"
+write_conf "$PREFIX/etc/nix/nix.conf"
+
+# Catálogo pkg del bootstrap: el completo publicado para la arquitectura.
+if ! curl -fsSL --retry 3 -o "$PREFIX/nix/etc/catalog.tsv" "$CACHE_URL/catalog.tsv"; then
+  note "aviso: no se pudo descargar catalog.tsv; se usa solo el de semillas"
+  python3 - "$WORK/catalog/packages.json" "$WORK/seed-outputs.tsv" \
+      "$PREFIX/nix/etc/catalog.tsv" <<'PY'
+import json, sys
+spec = json.load(open(sys.argv[1]))
+out = {}
+for line in open(sys.argv[2]):
+    name, path = line.rstrip("\n").split("\t")
+    out[name] = path
+with open(sys.argv[3], "w") as fh:
+    for name in sorted(out):
+        fh.write(f"{name}\t{spec[name]['version']}\t{out[name]}\n")
+PY
+fi
+[ -s "$PREFIX/nix/etc/catalog.tsv" ] || die "catalog.tsv vacío"
+
+# bin/pkg nativo: no hay APT en este prefijo.
+cat > "$PREFIX/bin/pkg" <<'EOF'
+#!/data/data/com.termux/files/usr/bin/sh
+# pkg shim del bootstrap termux-nix: despacha al frontend Nix.
+PREFIX=/data/data/com.termux/files/usr
+TN="$PREFIX/nix/bin/termux-nix"
+[ -x "$TN" ] || { echo "pkg: falta $TN" >&2; exit 1; }
+exec "$TN" pkg "$@"
+EOF
+chmod 755 "$PREFIX/bin/pkg"
+
+echo "== failsafe y limpieza del journal de ensamblado"
+PATH="$PREFIX/bin:$PATH" PREFIX="$PREFIX" \
+  bash "$PREFIX/nix/bin/termux-nix" failsafe
+# El journal de la activación inicial se retira: la próxima operación de pkg
+# crea uno nuevo con el inventario completo. El failsafe y las generaciones del
+# perfil quedan como recuperación.
+rm -f "$STATE_DIR/activation.tsv" "$STATE_DIR/activation.current"
+rm -rf "$STATE_DIR/activation.backup"
+
+echo "== verificación estructural"
+[ -x "$PREFIX/bin/bash" ] || [ -L "$PREFIX/bin/bash" ] || die "falta bin/bash tras activar"
+[ -e "$PREFIX/nix/var/nix/db/db.sqlite" ] || die "falta la base de datos del store"
+[ -L "$PREFIX/nix/var/nix/profiles/default" ] || [ -e "$PREFIX/nix/var/nix/profiles/default" ] \
+  || die "falta el perfil por defecto"
+bad_links=$(find "$PREFIX" -type l -lname "$WORK/*" 2>/dev/null | wc -l)
+[ "$bad_links" -eq 0 ] || die "$bad_links enlaces apuntan al directorio de trabajo"
+for rel in bin/bash bin/sh bin/pkg nix/bin/termux-nix nix/etc/nix.conf \
+           nix/etc/catalog.tsv nix/var/nix/db/db.sqlite; do
+  [ -e "$PREFIX/$rel" ] || die "bootstrap incompleto: falta $rel"
+done
+
+echo "== empaquetado"
+tar -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$PREFIX")"
+mv "$OUT.tmp" "$OUT"
+sha=$(sha256sum "$OUT" | cut -d' ' -f1)
+printf '%s\n' "$sha" > "$OUT.sha256"
+python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CACHE_URL" "$public_key" <<'PY'
+import json, os, sys
+out, sha, arch, generation, cache, key = sys.argv[1:7]
+manifest = {
+    "artifact": os.path.basename(out),
+    "sha256": sha,
+    "size": os.path.getsize(out),
+    "arch": arch,
+    "generation": generation,
+    "store_dir": "/data/data/com.termux/files/usr/nix/store",
+    "substituter": cache,
+    "public_key": key,
+}
+with open(out + ".json", "w") as fh:
+    json.dump(manifest, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+print(json.dumps(manifest, indent=2, sort_keys=True))
+PY
+echo "bootstrap listo: $OUT"

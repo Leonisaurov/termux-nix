@@ -1,0 +1,128 @@
+name: bootstrap
+
+# Genera el bootstrap independiente usr-n (prefijo Termux con Nix y su cierre)
+# desde la binary cache HTTP plana publicada y los .deb del port de Nix.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura'
+        type: choice
+        options: [x86_64, aarch64]
+        default: x86_64
+      release_tag:
+        description: 'Release donde publicar el bootstrap (vacío: solo artefacto)'
+        default: ''
+        required: false
+      cache_url:
+        description: 'URL de la binary cache (vacío: GitHub Pages del repo)'
+        default: ''
+        required: false
+
+concurrency:
+  group: bootstrap-${{ inputs.arch || 'x86_64' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  ARCH: ${{ inputs.arch || 'x86_64' }}
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis y tests
+        run: |
+          set -euo pipefail
+          bash -n scripts/build-bootstrap.sh
+          python3 -m unittest tests.test_bootstrap_prefix tests.test_bootstrap_switch -v
+
+  bootstrap:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Índice APT de Termux
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+
+      - name: .deb de Nix y libblake3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/debs"
+          gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP/debs" --clobber \
+            --pattern "nix_*_${ARCH}.deb" \
+            --pattern "libblake3_*_${ARCH}.deb"
+          ls -l "$RUNNER_TEMP/debs"
+
+      - name: Generar bootstrap
+        env:
+          CACHE_URL_INPUT: ${{ inputs.cache_url }}
+        run: |
+          set -euo pipefail
+          CACHE_URL=${CACHE_URL_INPUT:-https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH}
+          echo "cache: $CACHE_URL"
+          WORK=$RUNNER_TEMP/work
+          mkdir -p "$WORK"
+          ARCH=$ARCH WORK=$WORK \
+            OUT="$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" \
+            CACHE_URL="$CACHE_URL" \
+            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+            PACKAGES_INDEX="$RUNNER_TEMP/Packages" \
+            NIX_DEB=$(ls "$RUNNER_TEMP"/debs/nix_*.deb | head -1) \
+            LIBBLAKE3_DEB=$(ls "$RUNNER_TEMP"/debs/libblake3_*.deb | head -1) \
+            bash scripts/build-bootstrap.sh
+
+      - name: Subir artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootstrap-${{ env.ARCH }}
+          path: |
+            ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz
+            ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz.sha256
+            ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz.json
+          if-no-files-found: error
+
+      - name: Publicar en Release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
+              --notes "Bootstrap independiente termux-nix: prefijo usr completo con Nix, store registrado, perfil, catálogo y bin/pkg nativo. Instalar con termux-nix bootstrap prepare/install."
+          fi
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
+            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz \
+            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.sha256 \
+            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.json
