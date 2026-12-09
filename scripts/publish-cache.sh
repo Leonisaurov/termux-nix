@@ -163,18 +163,28 @@ for base in "${assets_ordered[@]}"; do
           --notes "NAR de la binary cache termux-nix ($ARCH). Assets individuales: Nix descarga solo los NAR necesarios."
       fi
       mapfile -t shard_files < <(awk -F'\t' -v s="$shard" '$1 == s { print $3 }' "$shards_out")
+      # Lo ya subido en un intento anterior no se repite (el run puede haberse
+      # cortado por límite de API): el estado real es el del Release.
+      uploaded=$WORK/uploaded-$tag.txt
+      gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' \
+        > "$uploaded" 2>/dev/null || : > "$uploaded"
       for ((i = 0; i < ${#shard_files[@]}; i += 100)); do
-        chunk=("${shard_files[@]:i:100}")
+        chunk=()
+        for f in "${shard_files[@]:i:100}"; do
+          grep -qxF "$(basename "$f")" "$uploaded" || chunk+=("$f")
+        done
+        [ ${#chunk[@]} -gt 0 ] || continue
         ok=0
-        for attempt in 1 2 3; do
-          if gh release upload "$tag" "${chunk[@]}" --repo "$REPO" --clobber; then
+        for attempt in 1 2 3 4 5; do
+          if gh release upload "$tag" "${chunk[@]}" --repo "$REPO"; then
             ok=1
             break
           fi
           note "reintento de subida ($attempt) para $tag"
-          sleep 15
+          sleep $((attempt * 20))
         done
         [ "$ok" -eq 1 ] || die "no se pudieron subir ${#chunk[@]} NAR a $tag"
+        for f in "${chunk[@]}"; do basename "$f"; done >> "$uploaded"
       done
       note "subidos a $tag: ${#shard_files[@]} NAR"
     done < <(cut -f1 "$shards_out" | sort -un)
