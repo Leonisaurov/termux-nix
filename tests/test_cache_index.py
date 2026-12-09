@@ -131,7 +131,12 @@ class CacheIndexTests(unittest.TestCase):
         checkpoint.write_text(
             "a\t/data/data/com.termux/files/usr/nix/store/aaaa-termux-a-1-x86_64\tx86_64\n"
             "b\t/data/data/com.termux/files/usr/nix/store/cccc-termux-b-1-x86_64\tx86_64\n")
+        # Índice parcial: se avisa pero no se falla.
         proc = self.run_index(checkpoint=checkpoint)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertEqual(len(json.loads(self.manifest.read_text())["missing_checkpoint"]), 1)
+        # Índice completo: es un error.
+        proc = self.run_index("--require-complete", checkpoint=checkpoint)
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(len(json.loads(self.manifest.read_text())["missing_checkpoint"]), 1)
 
