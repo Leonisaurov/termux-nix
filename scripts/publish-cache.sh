@@ -23,6 +23,8 @@
 #   PUBLIC_KEY_FILE   clave pública de producción
 set -euo pipefail
 export LC_ALL=C
+# nix store sign/verify son comandos de nix-command.
+export NIX_CONFIG="${NIX_CONFIG:-experimental-features = nix-command flakes}"
 
 : "${ARCH:?}" "${REPO:?}" "${WORK:?}" "${KEY_FILE:?}" "${PUBLIC_KEY_FILE:?}"
 SOURCE_TAG=${SOURCE_TAG:-catalog-cache}
