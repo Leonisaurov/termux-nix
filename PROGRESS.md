@@ -1264,3 +1264,27 @@ se reconvierte desde cero; el run de aarch64 en curso se canceló.
 
 Validación del arreglo en `catalog-cache-test` (5 paquetes, offset 2600, run
 `48241534271`): PENDIENTE DE RESULTADO.
+
+### Resolución de M9b (tres defectos)
+
+1. Deduplicación contra la propia cache de salida: cuando `--cache-url`
+   resuelve al mismo directorio que la cache del run, se omite la
+   deduplicación (se publica entera). Además, la foto de narinfos remotos
+   evita borrar lo copiado en la misma invocación.
+2. Verificación de firmas: `nix store verify --all` contra claves históricas
+   fallaba con claves efímeras de otros runs (`is untrusted`); ahora cada run
+   verifica solo los paths que firma, con su clave. El archivo acumulado de
+   claves se sigue publicando para los consumidores.
+3. Límite de GitHub Release (2 GiB por asset): un lote de 300 paquetes pesaba
+   3,69 GB y la subida falló con `size must be less than 2147483648`. El
+   workflow trocea a 1900 MiB (`.part-NN`) y la reanudación concatena las
+   partes antes de extraer.
+
+Runs verdes tras los arreglos: `48246315876` (tar de 1,83 GB con 400
+paquetes), `48254686769` (2 partes, checkpoint 700), `48259990401`. La
+reconstrucción del catálogo x86_64 sigue encadenada.
+
+Límite conocido: la reanudación descarga toda la cache acumulada; con ~30 GB
+de cache final no cabrá en el disco del runner. La vía siguiente es publicar
+narinfos planos por HTTP (URL absoluta del NAR en el narinfo) para que Nix
+descargue solo lo necesario.
