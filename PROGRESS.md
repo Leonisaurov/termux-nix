@@ -1229,4 +1229,11 @@ concatenaba sin salto final y dos claves quedaban pegadas
 (`...=termux-catalog...`); ahora cada clave va en su línea y se re-subió el
 archivo corregido al Release.
 
-Siguiente lote de producción: PENDIENTE.
+Lotes de producción encadenados (runs `48209611479`, `48212070093`,
+`48214910121`, `48220231415`, `48222247834`, `48224218021`, `48228832923`,
+`48233509282`, `48237048591`, todos verdes): **catálogo `main` x86_64
+completo: 3049/3049 paquetes** convertidos, firmados y publicados en el
+Release `catalog-cache` (10 tars de cache), sin paquetes fallidos. Cada lote
+reanuda del checkpoint anterior y solo publica sus paths nuevos.
+
+Catálogo aarch64: EN CURSO con la misma infraestructura.
