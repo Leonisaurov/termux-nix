@@ -368,9 +368,12 @@ def main() -> int:
     print(json.dumps({k: manifest[k] for k in (
         "arch", "narinfos_total", "narinfos_new", "nars_new", "shards",
         "catalog_rows")}, indent=2))
-    problems = len(missing_nar) + len(bad) + len(refs_missing)
+    problems = len(missing_nar) + len(bad)
     if args.require_complete:
-        problems += len(missing_checkpoint)
+        problems += len(missing_checkpoint) + len(refs_missing)
+    if refs_missing:
+        print(f"aviso: {len(refs_missing)} referencias aún sin narinfo "
+              "(al final del índice completo se verifican)", file=sys.stderr)
     if missing_checkpoint:
         print(f"aviso: {len(missing_checkpoint)} entradas del checkpoint sin "
               "narinfo en el índice parcial (se verifica al completar)",

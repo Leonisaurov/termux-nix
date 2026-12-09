@@ -214,12 +214,21 @@ for base in "${assets_ordered[@]}"; do
     "$processed_json" "$base" || all_processed=0
 done
 if [ "$all_processed" -eq 1 ]; then
-  note "todos los tars procesados: verificando el checkpoint completo"
+  note "todos los tars procesados: verificando checkpoint y referencias"
   python3 - "$DONE_FILE" "$INDEX" "$ARCH" <<'PY'
 import sys
 from pathlib import Path
 done, index, arch = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
-have = {p.stem for p in index.glob("*.narinfo")}
+infos = {}
+for p in index.glob("*.narinfo"):
+    path = refs = None
+    for line in p.read_text().splitlines():
+        if line.startswith("StorePath: "):
+            path = line.split(": ", 1)[1]
+        elif line.startswith("References: "):
+            refs = line.split(": ", 1)[1].split()
+    if path:
+        infos[path.rsplit("/", 1)[-1]] = refs or []
 missing = []
 covered = 0
 for line in done.read_text().splitlines():
@@ -227,16 +236,23 @@ for line in done.read_text().splitlines():
     if len(parts) < 3 or parts[2] != arch:
         continue
     h = parts[1].rsplit("/", 1)[-1].split("-", 1)[0]
-    if h in have:
+    if h in {k.split("-", 1)[0] for k in infos}:
         covered += 1
     else:
         missing.append(f"{parts[0]}: {parts[1]}")
+dangling = [(n, r) for n, refs in infos.items() for r in refs
+            if r != n and r not in infos]
 if missing:
     print(f"ERROR: {len(missing)} paquetes del checkpoint sin narinfo", file=sys.stderr)
     for m in missing[:20]:
         print("  " + m, file=sys.stderr)
+if dangling:
+    print(f"ERROR: {len(dangling)} referencias sin narinfo en el índice", file=sys.stderr)
+    for n, r in dangling[:20]:
+        print(f"  {n} -> {r}", file=sys.stderr)
+if missing or dangling:
     sys.exit(1)
-print(f"checkpoint completo: {covered} paquetes con narinfo")
+print(f"índice completo: {covered} paquetes del checkpoint, {len(infos)} paths, referencias cerradas")
 PY
 fi
 store_dir=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("store_dir","/data/data/com.termux/files/usr/nix/store"))' "$WORK/catalog-state-$ARCH.json" 2>/dev/null || echo /data/data/com.termux/files/usr/nix/store)
