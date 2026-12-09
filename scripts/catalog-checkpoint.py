@@ -79,10 +79,25 @@ def parse_done(path: Path) -> dict[tuple[str, str], dict]:
 
 
 def store_path_version(output: str) -> str:
-    """Versión embebida en el nombre de un store path termux-<name>-<ver>-<arch>."""
+    """Versión embebida en el nombre de un store path termux-<name>-<ver>-<arch>.
+
+    Solo es una aproximación (la versión puede contener guiones); para comparar
+    entradas legacy se usa legacy_matches, que compara el nombre completo.
+    """
     base = output.rsplit("/", 1)[-1]
     m = re.match(r"^[0-9a-z]+-termux-.+-(.+)-[^-]+$", base)
     return m.group(1) if m else ""
+
+
+def legacy_matches(output: str, name: str, version: str, arch: str) -> bool:
+    """¿El store path corresponde a termux-<name>-<version>-<arch|all>?"""
+    base = output.rsplit("/", 1)[-1]
+    prefix = base.split("-", 1)[1] if "-" in base else base
+    for ver in {version, safe_version(version)}:
+        for a in {arch, "all"}:
+            if prefix == f"termux-{name}-{ver}-{a}":
+                return True
+    return False
 
 
 def load_state(path: Path) -> dict:
@@ -131,7 +146,7 @@ def cmd_select(args: argparse.Namespace) -> int:
             if args.strict_legacy:
                 reasons[name] = "legacy"
                 continue
-            if store_path_version(entry["output"]) != safe_version(pkg["version"]):
+            if not legacy_matches(entry["output"], name, pkg["version"], args.arch):
                 reasons[name] = "version"
                 continue
             # Huella desconocida: se acepta la actual (el catálogo se
