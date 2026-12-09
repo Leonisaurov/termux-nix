@@ -129,11 +129,12 @@ Hecho y verificado (nivel 2, Termux Runtime x86_64):
 
 Pendiente:
 
-1. Catálogo en CI: lote de 10 paquetes validado (run `48206900054`, Release de
-   prueba) incluida la sustitución real en Termux Runtime desde la cache
-   publicada. Primer lote de producción (200 paquetes, run `48207541354`)
-   lanzado sobre el Release `catalog-cache`; faltan lotes hasta cubrir `main`
-   (3049 en x86_64) y luego aarch64.
+1. Catálogo en CI: **main x86_64 completo, 3056/3056**, publicado en el
+   Release `catalog-cache` (tars troceados a <2 GiB) con checkpoint
+   `catalog-done-x86_64.tsv`. La reanudación no descarga la cache
+   (`download_cache=false`): el checkpoint evita repetir trabajo. aarch64 en
+   curso. Auditoría pendiente de repetición sobre la cache final (un
+   subagente QA encontró el incidente de los tars vacíos de M9b).
 2. Generador del bootstrap distribuible en CI (empaquetar store+árbol activado
    desde la cache firmada y publicarlo en Releases) y E2E desde el artefacto.
 3. Validación en DroidLoom del bootstrap instalado.
