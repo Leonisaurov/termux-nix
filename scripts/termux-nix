@@ -11,6 +11,7 @@
 #   termux-nix deactivate
 #   termux-nix rescue                restaura el failsafe de archivos críticos
 #   termux-nix pkg <comando> [args...]
+#   termux-nix bootstrap <prepare|install|rollback|status> [args...]
 #
 # Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
 # $PREFIX/bin/pkg (y lo que active S1), y se revierte con `switch --to apt`,
@@ -547,6 +548,11 @@ main() {
         deactivate) cmd_deactivate ;;
         rescue) cmd_rescue ;;
         pkg) cmd_pkg "$@" ;;
+        bootstrap)
+            local engine=$NIX_ROOT/bin/termux-nix-bootstrap
+            [ -x "$engine" ] || die "falta $engine (reinstala el bootstrap)"
+            exec "$engine" "$@"
+            ;;
         -h|--help|help) usage ;;
         *) usage; exit 2 ;;
     esac

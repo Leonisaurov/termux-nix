@@ -4,8 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-08 (sesión M8g). Último commit de producto: el
-de la sesión M8g (`git log -1`).
+Última actualización: 2026-12-09 (sesión M9a). Último commit de producto: el
+de la sesión M9a (`git log -1`). Detalle: `PROGRESS.md` M8h-M8j y M9a.
 CI `build` verde (último run `47986769477`, con el `postinst` corregido):
 `nix` compilado para x86_64 y aarch64.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
@@ -106,6 +106,35 @@ aún no se ha ejecutado. Detalle: `PROGRESS.md`.
 Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello` y
 decidir si `nix` entra al perfil desde CI en vez del puente de la capa 0.
 (teléfono y aarch64 en dispositivo: fuera de alcance por ahora.)
+
+## M9 (en curso) — bootstrap independiente `usr-n` y catálogo completo
+
+Objetivo del producto principal: prefijo Nix propio sin APT ni DPKG y catálogo
+`main` completo convertido y publicado.
+
+Hecho y verificado (nivel 2, Termux Runtime x86_64):
+
+- `scripts/termux-nix-bootstrap` (`termux-nix bootstrap`): `prepare` de un
+  artefacto tar.gz con sha256, validación de estructura y enlaces, `install
+  --swap` con intercambio atómico `renameat2(RENAME_EXCHANGE)` (invocado por
+  `syscall` porque Bionic no exporta el símbolo), verificación y rollback
+  automático, `rollback` manual y `status`. Journal y `rescue-swap` dentro del
+  prefijo nuevo.
+- Ciclo validado en `recipe-test`: swap usr↔usr-n, bash/nix/pkg del prefijo
+  nuevo, APT ausente, rollback, segundo swap y `pkg install/run/remove bc` sin
+  APT. Tests: `tests/test_bootstrap_prefix.py` (7).
+- `scripts/build-catalog.sh` + `.github/workflows/catalog.yml`: conversión del
+  catálogo completo por lotes con checkpoint done/failed, `--keep-going`,
+  cache incremental firmada y publicación en Releases.
+
+Pendiente:
+
+1. Primer lote real en CI (run `48199850947`, 5 paquetes, Release de prueba):
+   confirmar y luego lanzar lotes mayores hasta cubrir `main`.
+2. Generador del bootstrap distribuible en CI (empaquetar store+árbol activado
+   desde la cache firmada y publicarlo en Releases) y E2E desde el artefacto.
+3. Validación en DroidLoom del bootstrap instalado.
+4. Clave de firma estable como secret (hoy la pública se acumula si no existe).
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 

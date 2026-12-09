@@ -189,7 +189,7 @@ install_termux_nix() {
         dir=$(dirname "$0")
     fi
     mkdir -p "$NIX_ROOT/bin"
-    for name in termux-nix termux-nix-activate; do
+    for name in termux-nix termux-nix-activate termux-nix-bootstrap; do
         src=$dir/$name
         if [ ! -f "$src" ]; then
             [ "$name" = termux-nix ] && die "no existe --termux-nix: $src"

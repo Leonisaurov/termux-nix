@@ -108,6 +108,22 @@ class CatalogSelectionTests(unittest.TestCase):
         proc = self.run_script("--max-packages", "2", "--done-file", str(done))
         self.assertIn("catalogo=4 hechos=1 pendientes=3 lote=2", proc.stdout)
 
+    def test_offset_salta_pendientes(self):
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--offset", "2"),
+            ["delta", "gamma"])
+
+    def test_fallidos_se_saltan_salvo_retry(self):
+        failed = self.dir / "failed.tsv"
+        failed.write_text("alpha\t2026-12-09T00:00:00Z\tx86_64\n")
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(failed)),
+            ["beta", "delta"])
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(failed),
+                         "--retry-failed"),
+            ["alpha", "beta"])
+
     def test_seleccion_estable(self):
         self.assertEqual(self.run_dry("--max-packages", "3"),
                          self.run_dry("--max-packages", "3"))

@@ -25,6 +25,35 @@ sustitución desde la cache firmada y `postinst` corregido.
 Pendiente: capa 2 (activación de la generación en `$PREFIX`, M8), artefacto de
 bootstrap en CI, aarch64/teléfono físico y publicación. Criterios: `HANDOFF.md`.
 
+## Prefijo independiente `usr-n` (M9a, implementado y validado en Termux Runtime)
+
+Flujo objetivo del producto principal, sin APT ni DPKG:
+
+1. Descargar `bootstrap-<arch>.tar.gz` de Releases y verificar su sha256
+   (publicado junto al artefacto).
+2. `termux-nix bootstrap prepare --artifact URL --sha256 HEX`: extrae en
+   `$PREFIX-n` conservando modos y symlinks y valida la estructura (bash, pkg,
+   nix, DB, perfil, nix.conf) y que ningún enlace apunte al prefijo temporal.
+3. Abrir una sesión failsafe de Termux.
+4. `termux-nix bootstrap install --swap --yes`: intercambio atómico
+   `renameat2(RENAME_EXCHANGE)` entre `$PREFIX` y `$PREFIX-n`; el prefijo
+   anterior queda en `$PREFIX-n`. Verifica bash, nix y pkg del nuevo y revierte
+   solo si falla. Journal y `rescue-swap` quedan en `$PREFIX/nix/var/lib/termux-nix`.
+5. Abrir una sesión normal.
+6. Recuperación: `termux-nix bootstrap rollback` o
+   `$PREFIX/nix/var/lib/termux-nix/rescue-swap` con el bash del prefijo anterior.
+
+Los enlaces del árbol activado apuntan al prefijo FINAL (`$PREFIX`): antes del
+swap `usr-n` no es ejecutable por sí solo y no se valida ejecutándolo; la
+verificación completa es posterior al intercambio, con rollback automático.
+La verificación de firmas del store (`nix store verify`) también es posterior:
+antes solo hay sha256 del artefacto.
+
+Limitaciones: el generador del artefacto en CI aún no existe; el exchange usa
+python3 (sin él, doble `mv` con reversión); Termux oficial no permite
+automatizar la sesión failsafe, así que el swap corre desde una sesión normal
+con el prefijo anterior conservado.
+
 ## Uso (laboratorio)
 
 1. Descargar el artefacto de cache (`cache/`, `public.key`, `bootstrap.env`,

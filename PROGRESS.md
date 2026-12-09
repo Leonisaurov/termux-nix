@@ -1132,3 +1132,67 @@ para consumirse.
   `release_tag=ci-release-test` (run `48190005204`): `release: success` y el
   Release de prueba contenía `cache-x86_64.tar.gz` (71.595.504 B) y
   `cache-aarch64.tar.gz` (68.180.245 B). Release de prueba borrado después.
+
+## Sesión M9a: bootstrap independiente usr-n y conversión del catálogo por lotes
+
+Objetivo: avanzar hacia el producto principal (prefijo Nix propio, sin APT ni
+DPKG) y hacia la conversión del catálogo completo, en ese orden de riesgo.
+
+### termux-nix-bootstrap (nuevo)
+
+`scripts/termux-nix-bootstrap` prepara un prefijo nuevo `$PREFIX-n` desde un
+artefacto (tar.gz) y lo intercambia con `$PREFIX` conservando el anterior en
+`$PREFIX-n`:
+
+- `prepare --artifact FILE|URL [--sha256 HEX] [--dest DIR]`: descarga,
+  verifica sha256, extrae con `tar -xp` (modos y symlinks) y valida la
+  estructura (bash, pkg, nix, DB, perfil, nix.conf) y que ningún enlace apunte
+  al prefijo temporal.
+- `install [--swap] [--yes]`: intercambio atómico con
+  `renameat2(RENAME_EXCHANGE)`; verifica bash, nix y pkg del prefijo nuevo y
+  revierte si falla. Escribe journal y `rescue-swap` dentro del prefijo nuevo.
+- `rollback` y `status`.
+- Integrado como `termux-nix bootstrap` y copiado por `nix-bootstrap-init`.
+
+Fallos encontrados y causa raíz:
+
+1. `ctypes.CDLL(None).renameat2` → `undefined symbol: renameat2`: Bionic no
+   exporta el wrapper. Se invoca por `syscall(2)` con el número por
+   arquitectura (x86_64 316, aarch64 276, arm 382, i686 353) y hay fallback a
+   doble `mv` con reversión.
+2. El journal se escribía en `$PREFIX` antes del swap, así que tras el
+   intercambio quedaba en el prefijo viejo. Ahora se escribe en `$DEST` y
+   pasa a `$PREFIX` con el swap (`JOURNAL_ROOT`).
+
+Validación en Termux Runtime x86_64 (`recipe-test`, backend ns): se preparó
+`usr-n` como copia del prefijo podando APT/DPKG y con `bin/pkg` nativo;
+`install --swap` intercambió, `bash`, `nix` y `pkg help` del prefijo nuevo
+funcionaron y `apt`/`dpkg` desaparecieron del PATH; `rollback` devolvió APT;
+un segundo swap y el ciclo `pkg install/run/remove bc` funcionaron sin APT
+(`bc 1.08.2` ejecutado desde el cierre). El snapshot `m8-pre-usrn` se restauró
+después. Tests: `tests/test_bootstrap_prefix.py` (7, incluye swap y rollback
+reales en un prefijo temporal del host).
+
+Limitaciones: el bootstrap distribuible (generador en CI que empaquete
+store+árbol activado desde la cache firmada) aún no existe; la verificación de
+firmas del store se hace tras el swap (`nix store verify`), no antes de
+extraer; el exchange depende de python3 (si no está, doble mv).
+
+### Catálogo completo por lotes
+
+`scripts/build-catalog.sh` (nuevo): convierte el catálogo completo
+(`termux-apt-to-nix.py --all`, 3049 paquetes x86_64) en lotes reanudables:
+
+- checkpoint `catalog-done.tsv` (nombre, store path, arch) y
+  `catalog-failed.tsv` para no bloquearse con un paquete roto (`--keep-going`,
+  `--retry-failed`);
+- `--cache-url` sustituye dependencias ya publicadas y evita re-firmar
+  narinfos existentes; la cache local se deduplica contra la remota;
+- `--offset` para muestrear un lote representativo; `--dry-run` sin Nix.
+
+`.github/workflows/catalog.yml` (nuevo): reanuda checkpoint/cache del
+Release, construye N lotes y publica cache+checkpoint+claves acumuladas.
+Sin trigger push: cada lote consume horas de runner.
+
+Primer lote en CI (workflow_dispatch, 5 paquetes, offset 1500, Release de
+prueba `catalog-cache-test`, run `48199850947`): PENDIENTE DE RESULTADO.
