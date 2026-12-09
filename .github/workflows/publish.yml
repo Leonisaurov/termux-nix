@@ -1,0 +1,220 @@
+name: publish
+
+# Publica la binary cache HTTP plana: narinfos firmados con la clave de
+# producción en GitHub Pages y NAR individuales como assets de Releases.
+# Reanudable: cada tar procesado se anota en cache-publish-state-<arch>.json.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura a publicar'
+        type: choice
+        options: [x86_64, aarch64]
+        default: x86_64
+      max_tars:
+        description: 'Tars a procesar en esta ejecución'
+        default: '1'
+        required: false
+      source_tag:
+        description: 'Release con los tars del catálogo'
+        default: 'catalog-cache'
+        required: false
+      deploy_pages:
+        description: 'Desplegar GitHub Pages con el índice'
+        type: boolean
+        default: true
+      verify:
+        description: 'Verificar instalación desde el repositorio publicado'
+        type: boolean
+        default: true
+
+concurrency:
+  group: publish-${{ inputs.arch || 'x86_64' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+  ARCH: ${{ inputs.arch || 'x86_64' }}
+  SOURCE_TAG: ${{ inputs.source_tag || 'catalog-cache' }}
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis y tests
+        run: |
+          set -euo pipefail
+          bash -n scripts/publish-cache.sh
+          bash -n scripts/build-pages-tree.sh
+          python3 -m unittest tests.test_cache_index -v
+
+  publish:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Publicar lote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+          RUN_ID: ${{ github.run_id }}
+          MAX_TARS: ${{ inputs.max_tars || '1' }}
+        run: |
+          set -euo pipefail
+          [ -n "${CACHE_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CACHE_SECRET_KEY (clave de producción)" >&2
+            exit 1
+          }
+          key=$RUNNER_TEMP/cache-secret.key
+          printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          WORK=$RUNNER_TEMP/work
+          mkdir -p "$WORK"
+          WORK="$WORK" KEY_FILE="$key" \
+            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+            NAR_TAG_PREFIX="nar-$ARCH-$RUN_ID" \
+            bash scripts/publish-cache.sh
+
+      - name: Guardar índice del run
+        uses: actions/upload-artifact@v4
+        with:
+          name: cache-index-${{ env.ARCH }}
+          path: |
+            ${{ runner.temp }}/work/narinfo-index
+            ${{ runner.temp }}/work/catalog.tsv
+            ${{ runner.temp }}/work/publish-manifest-${{ env.ARCH }}.json
+          if-no-files-found: error
+
+  pages:
+    needs: publish
+    if: ${{ inputs.deploy_pages }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Árbol de Pages (sitio + cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/build-pages-tree.sh "$RUNNER_TEMP/pages" "$GITHUB_REPOSITORY"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  verify:
+    needs: [publish, pages]
+    if: ${{ inputs.verify }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+
+      - name: Preparar store lógico de Termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/nix/store"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          export NIX_STORE_DIR=$PREFIX/nix/store
+          export NIX_STATE_DIR=$RUNNER_TEMP/verify-state
+          export NIX_LOG_DIR=$RUNNER_TEMP/verify-log
+          export NIX_CONF_DIR=$RUNNER_TEMP/verify-conf
+          mkdir -p "$NIX_STATE_DIR" "$NIX_LOG_DIR" "$NIX_CONF_DIR"
+          cat > "$NIX_CONF_DIR/nix.conf" <<EOF
+          experimental-features = nix-command
+          build-users-group =
+          sandbox = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          EOF
+          nix-store --init
+
+      - name: Esperar a Pages y verificar sustitución selectiva
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          echo "Pages: $PAGES_URL"
+          export NIX_STORE_DIR=$PREFIX/nix/store
+          export NIX_STATE_DIR=$RUNNER_TEMP/verify-state
+          export NIX_LOG_DIR=$RUNNER_TEMP/verify-log
+          export NIX_CONF_DIR=$RUNNER_TEMP/verify-conf
+          PUB=$(cat keys/cache-public.key)
+          mkdir -p "$RUNNER_TEMP/index"
+          gh release download "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP" --clobber --pattern "narinfo-index-$ARCH.tar.gz"
+          tar -xzf "$RUNNER_TEMP/narinfo-index-$ARCH.tar.gz" -C "$RUNNER_TEMP/index"
+          # Paquete pequeño representativo con dependencias.
+          row=$(grep -E '^hello\t' "$RUNNER_TEMP/index/catalog.tsv" | head -1 || true)
+          [ -n "$row" ] || row=$(head -1 "$RUNNER_TEMP/index/catalog.tsv")
+          PATH_OUT=$(printf '%s\n' "$row" | cut -f3)
+          echo "verificando $row"
+          for i in $(seq 1 20); do
+            if curl -fsS -o /dev/null "$PAGES_URL/cache/$ARCH/nix-cache-info"; then break; fi
+            echo "Pages aún no sirve el índice ($i); esperando"
+            sleep 15
+          done
+          # Consulta de narinfo por HTTPS.
+          nix path-info --store "$PAGES_URL/cache/$ARCH" "$PATH_OUT"
+          # Realización con require-sigs: solo NAR del cierre necesario.
+          nix-store --realise "$PATH_OUT" \
+            --option substituters "$PAGES_URL/cache/$ARCH" \
+            --option trusted-public-keys "$PUB" \
+            --option require-sigs true \
+            --option narinfo-cache-negative-ttl 0 \
+            --option narinfo-cache-positive-ttl 0
+          closure=$(nix-store --query --requisites "$PATH_OUT")
+          n=$(printf '%s\n' "$closure" | wc -l)
+          materialized=$(find "$NIX_STORE_DIR" -mindepth 1 -maxdepth 1 -type d | wc -l)
+          echo "cierre=$n materializados=$materialized"
+          [ "$materialized" -eq "$n" ] || {
+            echo "materializados != cierre: se descargó de más o de menos" >&2
+            exit 1
+          }
+          du -sh "$NIX_STORE_DIR"
+          echo "VERIFY-REMOTE-OK"
