@@ -31,10 +31,8 @@ on:
         description: 'Solo mostrar el lote elegido'
         type: boolean
         default: false
-  push:
-    paths:
-      - 'scripts/build-catalog.sh'
-      - '.github/workflows/catalog.yml'
+  # Sin trigger push: cada lote real consume horas de runner y publica en un
+  # Release; se lanza a mano con los inputs elegidos.
 
 concurrency:
   group: catalog-${{ github.ref }}
