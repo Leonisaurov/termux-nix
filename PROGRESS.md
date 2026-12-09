@@ -1237,3 +1237,30 @@ Release `catalog-cache` (10 tars de cache), sin paquetes fallidos. Cada lote
 reanuda del checkpoint anterior y solo publica sus paths nuevos.
 
 Catálogo aarch64: EN CURSO con la misma infraestructura.
+
+## Sesión M9b: auditoría independiente de la cache y reconstrucción
+
+Un subagente QA auditó el Release de producción `catalog-cache` (3049 en el
+checkpoint, 10 tars). **Defecto grave**: ningún tar contenía narinfo ni NAR;
+solo `nix-cache-info`, `catalog-done-x86_64.tsv`, claves, `public.key` y
+`batch.env`. La verificación `nix store verify --all` de cada run pasaba
+trivialmente porque la cache no tenía paths que verificar.
+
+Causa raíz: al reanudar, `catalog.yml` pasa `--cache-url "$OUT/cache"`, el
+mismo directorio que la cache de salida de `build-catalog.sh`. La
+deduplicación consultaba la cache remota en vivo y borraba justo los narinfos
+y NARs recién copiados; el checkpoint, que no depende de la cache, seguía
+avanzando.
+
+Arreglo: se toma una foto de los narinfos remotos (`remote-snapshot.txt`)
+antes de construir y `cache_has` consulta la foto cuando la cache es local.
+Guarda adicional: el run falla si un output del lote no tiene su narinfo en la
+cache final.
+
+Limpieza: se borraron del Release los 10 tars vacíos y el checkpoint inválido
+(copia en `build/catalog-done-x86_64.tsv.invalid-20261209`), y se normalizó
+`trusted-public-keys.txt` a una clave por línea (2 claves). El catálogo x86_64
+se reconvierte desde cero; el run de aarch64 en curso se canceló.
+
+Validación del arreglo en `catalog-cache-test` (5 paquetes, offset 2600, run
+`48241534271`): PENDIENTE DE RESULTADO.
