@@ -371,9 +371,31 @@ print(f"checkpoint: {len(entries)} entradas ({new} nuevas)")
 PY
 
 # Cache remota: solo se firma y publica lo que aún no tiene narinfo allí.
+# Para cache local se toma una foto ANTES de copiar nada: si --cache-url es el
+# mismo directorio que la cache de salida (reanudación del workflow), consultar
+# el directorio en vivo haría que la deduplicación borrase lo recién copiado.
+remote_snapshot=
+if [ -n "$cache_url" ]; then
+  case "$cache_url" in
+    http://*|https://*) ;;
+    *)
+      remote_dir=${cache_url#file://}
+      if [ -d "$remote_dir" ]; then
+        remote_snapshot=$work_dir/remote-snapshot.txt
+        find "$remote_dir" -maxdepth 1 -name '*.narinfo' -printf '%f\n' \
+          | sed 's/\.narinfo$//' | sort > "$remote_snapshot"
+        echo "== cache remota: $(wc -l < "$remote_snapshot") narinfos al inicio"
+      fi
+      ;;
+  esac
+fi
 cache_has() {
   local hash=$1
   [ -n "$cache_url" ] || return 1
+  if [ -n "$remote_snapshot" ]; then
+    grep -qxF "$hash" "$remote_snapshot"
+    return
+  fi
   case "$cache_url" in
     http://*|https://*)
       curl -sf -o /dev/null --max-time 15 "$cache_url/$hash.narinfo" ;;
@@ -416,6 +438,13 @@ if [ -d "$cache_dir" ] && [ -n "$cache_url" ]; then
   done
 fi
 
+# Ningún output del lote puede faltar en la cache: si el dedupe o la copia lo
+# borran, el checkpoint diría "hecho" sin nada publicado (pasó en M9b).
+for out in "${built_outputs[@]}"; do
+  hash=$(basename "$out" | cut -d- -f1)
+  [ -f "$cache_dir/$hash.narinfo" ] \
+    || die "output del lote sin narinfo en la cache: $out"
+done
 if [ -d "$cache_dir" ] && [ -n "$(ls -A "$cache_dir" 2>/dev/null)" ]; then
   echo "== verificación de la cache exportada"
   # Claves acumuladas: con clave efímera, runs anteriores firmaron con otras.
