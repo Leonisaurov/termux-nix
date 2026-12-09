@@ -99,10 +99,12 @@ for base in "${assets_ordered[@]}"; do
   mapfile -t tar_parts < <(printf '%s\n' "${all_tars[@]}" | grep -E "^${base//./\\.}(\.part-[0-9]+)?$" | sort -V)
   out=$WORK/$base
   : > "$out"
+  parts_dir=$WORK/parts
+  rm -rf "$parts_dir" && mkdir -p "$parts_dir"
   for part in "${tar_parts[@]}"; do
-    gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --pattern "$part" --clobber
-    cat "$WORK/$part" >> "$out"
-    rm -f "$WORK/$part"
+    gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$parts_dir" --pattern "$part" --clobber
+    cat "$parts_dir/$part" >> "$out"
+    rm -f "$parts_dir/$part"
   done
   tar -xzf "$out" -C "$CACHE_ROOT"
   rm -f "$out"
