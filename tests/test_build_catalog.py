@@ -77,20 +77,20 @@ class CatalogSelectionTests(unittest.TestCase):
             self.run_dry("--max-packages", "3"), ["alpha", "beta", "delta"])
 
     def test_done_file_se_respeta(self):
-        done = self.write_done(("alpha", "/nix/store/x-alpha", "x86_64"))
+        done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "x86_64"))
         self.assertEqual(
             self.run_dry("--max-packages", "2", "--done-file", str(done)),
             ["beta", "delta"])
 
     def test_reset_done_ignora_el_checkpoint(self):
-        done = self.write_done(("alpha", "/nix/store/x-alpha", "x86_64"))
+        done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "x86_64"))
         self.assertEqual(
             self.run_dry("--max-packages", "1", "--done-file", str(done),
                          "--reset-done"),
             ["alpha"])
 
     def test_done_de_otra_arch_no_cuenta(self):
-        done = self.write_done(("alpha", "/nix/store/x-alpha", "aarch64"))
+        done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "aarch64"))
         self.assertEqual(
             self.run_dry("--max-packages", "1", "--done-file", str(done)),
             ["alpha"])
@@ -99,12 +99,12 @@ class CatalogSelectionTests(unittest.TestCase):
         # Sin --done-file se usa $out_dir/catalog-done.tsv.
         self.out.mkdir()
         (self.out / "catalog-done.tsv").write_text(
-            "beta\t/nix/store/x-beta\tx86_64\n")
+            "beta\t/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-termux-beta-1.0-x86_64\tx86_64\n")
         self.assertEqual(
             self.run_dry("--max-packages", "2"), ["alpha", "delta"])
 
     def test_resumen_de_conteos(self):
-        done = self.write_done(("alpha", "/nix/store/x-alpha", "x86_64"))
+        done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "x86_64"))
         proc = self.run_script("--max-packages", "2", "--done-file", str(done))
         self.assertIn("catalogo=4 hechos=1 pendientes=3 lote=2", proc.stdout)
 

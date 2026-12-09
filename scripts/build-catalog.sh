@@ -49,8 +49,10 @@ key_file=
 cache_url=
 done_file=
 failed_file=
+state_file=
 retry_failed=0
 reset_done=0
+strict_legacy=0
 max_packages=100
 max_jobs=2
 offset=0
@@ -67,11 +69,17 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --key-file FILE    clave secreta ed25519 para firmar (default: efímera)
   --cache-url URL    cache ya publicada (http(s)://, file:// o DIR) de la que
                      sustituir dependencias y que define los narinfos existentes
-  --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv)
+  --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv); cada
+                     entrada guarda versión, sha256 del .deb, revisión del
+                     conversor y store paths de dependencias
+  --state-file FILE  estado global del checkpoint (default
+                     DIR/catalog-state-ARCH.json): store-dir, conversor e índice
   --failed-file FILE paquetes que fallaron (default DIR/catalog-failed.tsv);
                      se saltan en lotes siguientes salvo --retry-failed
   --retry-failed     reintenta los paquetes fallidos
   --reset-done       ignora el checkpoint existente (empieza de cero)
+  --strict-legacy    marca pendientes las entradas antiguas sin huella (en vez
+                     de aceptarlas por versión y rellenarlas al reconstruir)
   --max-packages N   paquetes por lote (default 100)
   --offset N         salta los primeros N pendientes (muestreo de un lote
                      representativo en cualquier punto del catálogo)
@@ -91,9 +99,11 @@ while [ $# -gt 0 ]; do
     --key-file) key_file=${2-}; shift 2 ;;
     --cache-url) cache_url=${2-}; shift 2 ;;
     --done-file) done_file=${2-}; shift 2 ;;
+    --state-file) state_file=${2-}; shift 2 ;;
     --failed-file) failed_file=${2-}; shift 2 ;;
     --retry-failed) retry_failed=1; shift ;;
     --reset-done) reset_done=1; shift ;;
+    --strict-legacy) strict_legacy=1; shift ;;
     --max-packages) max_packages=${2-}; shift 2 ;;
     --offset) offset=${2-}; shift 2 ;;
     --max-jobs) max_jobs=${2-}; shift 2 ;;
@@ -142,6 +152,9 @@ catalog_dir=$work_dir/catalog
 mkdir -p "$work_dir"
 done_file=${done_file:-$out_dir/catalog-done.tsv}
 failed_file=${failed_file:-$out_dir/catalog-failed.tsv}
+state_file=${state_file:-$out_dir/catalog-state-$arch.json}
+# Revisión del conversor: un cambio en él invalida la huella del checkpoint.
+converter_rev=$(sha256sum "$repo_root/scripts/termux-apt-to-nix.py" | cut -d' ' -f1)
 
 join_spaces() {
   local out= item
@@ -171,49 +184,46 @@ echo "== catálogo completo ($arch)"
 python3 "$repo_root/scripts/termux-apt-to-nix.py" \
   --index "$index" --arch "$arch" --all --out-dir "$catalog_dir"
 
-# Pendientes = nombres del catálogo sin entrada (nombre, arch) en el checkpoint;
-# el lote son los primeros --max-packages de esa lista ordenada.
-python3 - "$catalog_dir/packages.json" "$done_file" "$arch" "$max_packages" \
-    "$reset_done" "$work_dir/pending-names.txt" "$work_dir/batch-names.txt" \
-    "$failed_file" "$retry_failed" "$offset" <<'PY'
+# Pendientes según huella (versión, sha256, conversor, store paths de
+# dependencias) y estado global; el lote son los primeros --max-packages.
+index_sha256=$(sha256sum "$index" | cut -d' ' -f1)
+python3 - "$state_file" "$arch" "$prefix/nix/store" "$converter_rev" \
+    "$index_sha256" <<'PY'
 import json
-import os
 import sys
 
-spec = json.load(open(sys.argv[1]))
-done_file, arch, limit = sys.argv[2], sys.argv[3], int(sys.argv[4])
-reset, out_all, out_batch = sys.argv[5] == "1", sys.argv[6], sys.argv[7]
-failed_file, retry_failed = sys.argv[8], sys.argv[9] == "1"
-offset = int(sys.argv[10])
-
-done = set()
-if not reset and os.path.exists(done_file):
-    with open(done_file) as fh:
-        for line in fh:
-            parts = line.rstrip("\n").split("\t")
-            # Checkpoint TSV: nombre<TAB>store-path<TAB>arch.
-            if len(parts) == 3 and parts[2] == arch:
-                done.add(parts[0])
-failed = set()
-if not retry_failed and os.path.exists(failed_file):
-    with open(failed_file) as fh:
-        for line in fh:
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) >= 3 and parts[2] == arch:
-                failed.add(parts[0])
-
-names = sorted(spec)
-pending = [name for name in names if name not in done and name not in failed]
-batch = pending[offset:offset + limit]
-print(f"catalogo={len(names)} hechos={len(names) - len(pending)} "
-      f"pendientes={len(pending)} lote={len(batch)}")
-for path, entries in ((out_all, pending), (out_batch, batch)):
-    with open(path, "w") as fh:
-        for name in entries:
-            fh.write(name + "\n")
+path, arch, store_dir, conv, index_sha = sys.argv[1:6]
+try:
+    state = json.load(open(path))
+except (OSError, ValueError):
+    state = {}
+state.update({"format": 2, "arch": arch, "store_dir": store_dir,
+              "converter_rev": conv, "index_sha256": index_sha})
+with open(path, "w") as fh:
+    json.dump(state, fh, indent=2, sort_keys=True)
+    fh.write("\n")
 PY
+select_args=()
+[ "$retry_failed" -eq 0 ] || select_args+=(--retry-failed)
+[ "$reset_done" -eq 0 ] || select_args+=(--reset-done)
+[ "$strict_legacy" -eq 0 ] || select_args+=(--strict-legacy)
+python3 "$repo_root/scripts/catalog-checkpoint.py" select \
+  --packages-json "$catalog_dir/packages.json" \
+  --done-file "$done_file" --arch "$arch" --state-file "$state_file" \
+  --converter-rev "$converter_rev" \
+  --store-dir "$prefix/nix/store" \
+  --max-packages "$max_packages" --offset "$offset" \
+  --failed-file "$failed_file" \
+  --pending-out "$work_dir/pending-names.txt" \
+  --batch-out "$work_dir/batch-names.txt" \
+  --reasons-out "$work_dir/batch-reasons.tsv" \
+  "${select_args[@]}"
 mapfile -t pending_names < "$work_dir/pending-names.txt"
 mapfile -t batch_names < "$work_dir/batch-names.txt"
+if [ -s "$work_dir/batch-reasons.tsv" ]; then
+  echo "== motivos del lote (primeros 15)"
+  head -15 "$work_dir/batch-reasons.tsv"
+fi
 
 if [ "$dry_run" -eq 1 ]; then
   echo "== dry-run: lote ($arch)"
@@ -342,33 +352,11 @@ if [ -s "$work_dir/batch-failed.txt" ]; then
 fi
 
 echo "== checkpoint"
-python3 - "$work_dir/batch-realised.tsv" "$done_file" "$arch" "$reset_done" <<'PY'
-import os
-import sys
-
-done_file, arch, reset = sys.argv[2], sys.argv[3], sys.argv[4] == "1"
-entries = {}
-if not reset and os.path.exists(done_file):
-    with open(done_file) as fh:
-        for line in fh:
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) == 3:
-                entries[(parts[0], parts[2])] = parts[1]
-
-new = 0
-for line in open(sys.argv[1]):
-    name, out = line.rstrip("\n").split("\t")
-    if (name, arch) not in entries:
-        entries[(name, arch)] = out
-        new += 1
-
-tmp = done_file + ".tmp"
-with open(tmp, "w") as fh:
-    for (name, entry_arch), out in sorted(entries.items()):
-        fh.write(f"{name}\t{out}\t{entry_arch}\n")
-os.replace(tmp, done_file)
-print(f"checkpoint: {len(entries)} entradas ({new} nuevas)")
-PY
+python3 "$repo_root/scripts/catalog-checkpoint.py" record \
+  --packages-json "$catalog_dir/packages.json" \
+  --done-file "$done_file" --arch "$arch" \
+  --converter-rev "$converter_rev" \
+  --realised "$work_dir/batch-realised.tsv"
 
 # Cache remota: solo se firma y publica lo que aún no tiene narinfo allí.
 # Para cache local se toma una foto ANTES de copiar nada: si --cache-url es el

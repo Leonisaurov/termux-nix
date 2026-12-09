@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Checkpoint incremental del catálogo Termux→Nix.
+
+El checkpoint antiguo (nombre, store path, arch) solo evitaba repetir por
+nombre: una versión nueva del .deb o un cambio en el conversor no se
+detectaban. Aquí cada entrada guarda la huella con la que se construyó:
+
+    nombre <TAB> output <TAB> arch <TAB> version <TAB> sha256 <TAB> \
+        revisión-conversor <TAB> store-paths-de-dependencias
+
+y un archivo de estado por arquitectura (``catalog-state-<arch>.json``) fija
+el store-dir, la revisión del conversor y el sha256 del índice APT.
+
+Un paquete está pendiente si:
+  - no tiene entrada,
+  - cambió su versión o el SHA256 del .deb de origen,
+  - cambió la revisión del conversor o el store-dir (afecta a todos),
+  - cambió el store path de alguna dependencia directa (propagado de forma
+    transitiva por punto fijo: si A se reconstruye, B que depende de A también),
+  - estaba marcado como fallido y no se pide --retry-failed.
+
+Las entradas antiguas de 3 columnas se aceptan: se comparan por la versión
+extraída del nombre del store path y se rellenan con la huella actual (el
+catálogo se reconstruyó con el conversor actual, así que es correcto hasta
+el próximo cambio). ``--strict-legacy`` las marca pendientes en su lugar.
+
+Uso:
+    catalog-checkpoint.py select --packages-json FILE --done-file FILE \
+        --arch ARCH --state-file FILE --converter-rev REV --store-dir DIR \
+        --max-packages N [--offset N] [--failed-file FILE] [--retry-failed] \
+        [--reset-done] [--strict-legacy] --pending-out FILE --batch-out FILE \
+        [--reasons-out FILE]
+    catalog-checkpoint.py record --packages-json FILE --done-file FILE \
+        --arch ARCH --converter-rev REV --realised FILE
+    catalog-checkpoint.py catalog --done-file FILE --packages-json FILE \
+        --output FILE
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+
+def safe_version(version: str) -> str:
+    """La versión que aparece en el nombre del store path (converter)."""
+    return version.replace(":", "_").replace("~", "_")
+
+
+def parse_done(path: Path) -> dict[tuple[str, str], dict]:
+    entries: dict[tuple[str, str], dict] = {}
+    if not path.exists():
+        return entries
+    for line in path.read_text().splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        name, output, arch = parts[0], parts[1], parts[2]
+        entry = {
+            "name": name,
+            "output": output,
+            "arch": arch,
+            "version": None,
+            "sha256": None,
+            "conv": None,
+            "deps": [],
+            "legacy": len(parts) < 7,
+        }
+        if len(parts) >= 7:
+            entry["version"] = parts[3] or None
+            entry["sha256"] = parts[4] or None
+            entry["conv"] = parts[5] or None
+            entry["deps"] = [d for d in parts[6].split() if d]
+        entries[(name, arch)] = entry
+    return entries
+
+
+def store_path_version(output: str) -> str:
+    """Versión embebida en el nombre de un store path termux-<name>-<ver>-<arch>."""
+    base = output.rsplit("/", 1)[-1]
+    m = re.match(r"^[0-9a-z]+-termux-.+-(.+)-[^-]+$", base)
+    return m.group(1) if m else ""
+
+
+def load_state(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def cmd_select(args: argparse.Namespace) -> int:
+    spec = json.loads(Path(args.packages_json).read_text())
+    done_path = Path(args.done_file)
+    entries = parse_done(done_path)
+    state = load_state(Path(args.state_file))
+    global_stale = ""
+    if state.get("store_dir") and state["store_dir"] != args.store_dir:
+        global_stale = "store-dir"
+    elif state.get("converter_rev") and state["converter_rev"] != args.converter_rev:
+        global_stale = "conversor"
+
+    failed: set[str] = set()
+    if not args.retry_failed and args.failed_file:
+        fpath = Path(args.failed_file)
+        if fpath.exists():
+            for line in fpath.read_text().splitlines():
+                parts = line.split("\t")
+                if len(parts) >= 3 and parts[2] == args.arch:
+                    failed.add(parts[0])
+
+    # Huella actual de cada paquete y motivo de reconstrucción.
+    reasons: dict[str, str] = {}
+    current_output: dict[str, str] = {}
+    for name in sorted(spec):
+        pkg = spec[name]
+        entry = entries.get((name, args.arch))
+        if args.reset_done or entry is None:
+            reasons[name] = "nuevo" if not args.reset_done else "reset"
+            continue
+        current_output[name] = entry["output"]
+        if global_stale:
+            reasons[name] = global_stale
+            continue
+        if entry["legacy"]:
+            if args.strict_legacy:
+                reasons[name] = "legacy"
+                continue
+            if store_path_version(entry["output"]) != safe_version(pkg["version"]):
+                reasons[name] = "version"
+                continue
+            # Huella desconocida: se acepta la actual (el catálogo se
+            # reconstruyó con este conversor) y se detectará a partir de ahora.
+            continue
+        if entry["version"] != pkg["version"]:
+            reasons[name] = "version"
+        elif entry["sha256"] and entry["sha256"] != pkg["sha256"]:
+            reasons[name] = "sha256"
+        elif entry["conv"] and entry["conv"] != args.converter_rev:
+            reasons[name] = "conversor"
+
+    # Propagación transitiva: si una dependencia se reconstruye, sus
+    # dependientes también (su input-addressed store path cambia). Las
+    # entradas legacy no registraron dependencias: se validan por versión
+    # hasta su primera reconstrucción (documentado en HANDOFF).
+    changed = True
+    while changed:
+        changed = False
+        for name in sorted(spec):
+            if name in reasons:
+                continue
+            entry = entries.get((name, args.arch))
+            if entry is None or entry["legacy"]:
+                continue
+            for dep in spec[name].get("depends", []):
+                if dep in reasons:
+                    reasons[name] = f"dep:{dep}"
+                    changed = True
+                    break
+                dep_entry = entries.get((dep, args.arch))
+                if dep_entry and entry["deps"] \
+                        and dep_entry["output"] not in entry["deps"]:
+                    reasons[name] = f"dep-path:{dep}"
+                    changed = True
+                    break
+
+    pending = [n for n in sorted(spec) if n in reasons and n not in failed]
+    batch = pending[args.offset:args.offset + args.max_packages]
+    print(f"catalogo={len(spec)} hechos={len(spec) - len(pending)} "
+          f"pendientes={len(pending)} lote={len(batch)}")
+    if args.reasons_out:
+        with open(args.reasons_out, "w") as fh:
+            for name in sorted(reasons):
+                if name not in failed or args.retry_failed:
+                    fh.write(f"{name}\t{reasons[name]}\n")
+    with open(args.pending_out, "w") as fh:
+        for name in pending:
+            fh.write(name + "\n")
+    with open(args.batch_out, "w") as fh:
+        for name in batch:
+            fh.write(name + "\n")
+    return 0
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    spec = json.loads(Path(args.packages_json).read_text())
+    done_path = Path(args.done_file)
+    entries = parse_done(done_path)
+    # Outputs nuevos del lote (un output por paquete).
+    realised: dict[str, str] = {}
+    if Path(args.realised).exists():
+        for line in Path(args.realised).read_text().splitlines():
+            parts = line.split("\t")
+            if len(parts) == 2:
+                realised[parts[0]] = parts[1]
+    # Estado final nombre→output: checkpoint + lote (el lote manda).
+    outputs = {name: e["output"] for (name, arch), e in entries.items()
+               if arch == args.arch}
+    for name, out in realised.items():
+        entries.pop((name, args.arch), None)  # se reescribe con huella completa
+        outputs[name] = out
+    lines: dict[tuple[str, str], str] = {}
+    for (name, arch), e in entries.items():
+        lines[(name, arch)] = "\t".join(
+            [e["name"], e["output"], e["arch"]] +
+            ([e["version"] or "", e["sha256"] or "", e["conv"] or "",
+              " ".join(e["deps"])] if not e["legacy"] else []))
+    new = 0
+    for name, out in realised.items():
+        pkg = spec.get(name, {})
+        deps = []
+        for dep in pkg.get("depends", []):
+            path = outputs.get(dep)
+            if path:
+                deps.append(path)
+        lines[(name, args.arch)] = "\t".join([
+            name, out, args.arch, pkg.get("version", ""),
+            pkg.get("sha256", ""), args.converter_rev, " ".join(deps)])
+        new += 1
+    tmp = done_path.with_suffix(done_path.suffix + ".tmp")
+    with open(tmp, "w") as fh:
+        for key in sorted(lines):
+            fh.write(lines[key] + "\n")
+    os.replace(tmp, done_path)
+    print(f"checkpoint: {len(lines)} entradas ({new} nuevas)")
+    return 0
+
+
+def cmd_catalog(args: argparse.Namespace) -> int:
+    """catalog.tsv para pkg: nombre, versión, store path."""
+    spec = json.loads(Path(args.packages_json).read_text())
+    entries = parse_done(Path(args.done_file))
+    rows = []
+    for (name, _arch), e in sorted(entries.items()):
+        version = e["version"] or spec.get(name, {}).get("version", "") \
+            or store_path_version(e["output"])
+        rows.append(f"{name}\t{version}\t{e['output']}")
+    Path(args.output).write_text("".join(r + "\n" for r in rows))
+    print(f"catalog.tsv: {len(rows)} paquetes")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sel = sub.add_parser("select")
+    sel.add_argument("--packages-json", required=True)
+    sel.add_argument("--done-file", required=True)
+    sel.add_argument("--arch", required=True)
+    sel.add_argument("--state-file", required=True)
+    sel.add_argument("--converter-rev", required=True)
+    sel.add_argument("--store-dir", required=True)
+    sel.add_argument("--max-packages", type=int, required=True)
+    sel.add_argument("--offset", type=int, default=0)
+    sel.add_argument("--failed-file")
+    sel.add_argument("--retry-failed", action="store_true")
+    sel.add_argument("--reset-done", action="store_true")
+    sel.add_argument("--strict-legacy", action="store_true")
+    sel.add_argument("--pending-out", required=True)
+    sel.add_argument("--batch-out", required=True)
+    sel.add_argument("--reasons-out")
+    sel.set_defaults(func=cmd_select)
+
+    rec = sub.add_parser("record")
+    rec.add_argument("--packages-json", required=True)
+    rec.add_argument("--done-file", required=True)
+    rec.add_argument("--arch", required=True)
+    rec.add_argument("--converter-rev", required=True)
+    rec.add_argument("--realised", required=True)
+    rec.set_defaults(func=cmd_record)
+
+    cat = sub.add_parser("catalog")
+    cat.add_argument("--done-file", required=True)
+    cat.add_argument("--packages-json", required=True)
+    cat.add_argument("--output", required=True)
+    cat.set_defaults(func=cmd_catalog)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
