@@ -76,21 +76,31 @@ trusted-public-keys = $public_key
 require-sigs = true
 EOF
 
-# Prefijo Termux falso para el builder de las derivaciones (bash, dpkg-deb y
-# coreutils del host). Se retira antes de activar el árbol real.
+# Prefijo Termux falso para el builder de las derivaciones y para los scripts
+# de mantenimiento durante el ensamblado (bash, dpkg-deb y coreutils del host).
+# Se retira después de activar: solo queda lo que el árbol real reemplazó.
 fake_tools=(bash sh dpkg-deb mkdir cp rm find head printf cat sed grep tar xz
              gzip env ls mv chmod touch install dirname basename sort cut)
 mkdir -p "$PREFIX/bin"
+: > "$WORK/fake-links.tsv"
 for tool in "${fake_tools[@]}"; do
   src=$(type -P "$tool" || true)
-  [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+  if [ -n "$src" ]; then
+    ln -sf "$src" "$PREFIX/bin/$tool"
+    printf 'bin/%s\t%s\n' "$tool" "$src" >> "$WORK/fake-links.tsv"
+  fi
 done
 
 cleanup_fakes() {
-  local tool
-  for tool in "${fake_tools[@]}"; do
-    if [ -L "$PREFIX/bin/$tool" ]; then rm -f "$PREFIX/bin/$tool"; fi
-  done
+  local rel target
+  [ -f "$WORK/fake-links.tsv" ] || return 0
+  while IFS=$'\t' read -r rel target; do
+    # Solo se borra el enlace falso: si la activación lo reemplazó por uno
+    # del store, el destino ya no es la herramienta del host.
+    if [ -L "$PREFIX/$rel" ] && [ "$(readlink "$PREFIX/$rel")" = "$target" ]; then
+      rm -f "$PREFIX/$rel"
+    fi
+  done < "$WORK/fake-links.tsv"
 }
 trap cleanup_fakes EXIT
 
@@ -165,8 +175,6 @@ for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-in
   install -m 755 "$REPO_ROOT/scripts/$name" "$PREFIX/nix/bin/$name"
 done
 
-cleanup_fakes
-
 echo "== activación del cierre en el prefijo"
 STATE_DIR=$PREFIX/nix/var/lib/termux-nix
 mkdir -p "$STATE_DIR"
@@ -174,6 +182,7 @@ bash "$PREFIX/nix/bin/termux-nix-activate" \
   --prefix "$PREFIX" --generation "$generation" \
   --journal "$STATE_DIR/activation.tsv" --on-collision replace \
   --protect "$PREFIX/var"
+cleanup_fakes
 
 echo "== configuración final"
 mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
