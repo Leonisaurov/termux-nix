@@ -23,6 +23,10 @@ on:
         description: 'Salta los primeros N pendientes (muestreo)'
         default: '0'
         required: false
+      download_cache:
+        description: 'Descargar la cache acumulada al reanudar (consume mucho disco)'
+        type: boolean
+        default: false
       release_tag:
         description: 'Tag de Release de la cache del catálogo'
         default: 'catalog-cache'
@@ -127,6 +131,14 @@ jobs:
             --pattern "catalog-done-$ARCH.tsv" \
             --pattern "catalog-failed-$ARCH.tsv" \
             --pattern "trusted-public-keys.txt" || true
+          # La cache acumulada se descarga solo si se pide: con el catálogo
+          # grande supera el disco del runner. El checkpoint done.tsv basta
+          # para no repetir trabajo ni re-publicar paths.
+          if [ "${{ inputs.download_cache || 'false' }}" != "true" ]; then
+            echo "sin descarga de cache (download_cache=false)"
+            ls -la "$OUT"
+            exit 0
+          fi
           # Todo tar de cache del archivo del Release, en orden: cada lote solo
           # trae sus paths nuevos y la cache se reconstruye fusionándolos.
           # Los tars >2 GiB se publican troceados (.part-NN) y se concatenan.

@@ -415,10 +415,21 @@ cache_has() {
   esac
 }
 
-echo "== paths nuevos (fuera de la cache remota)"
+echo "== paths nuevos (fuera de la cache remota y del checkpoint)"
+# El checkpoint también hace de cache: un path ya registrado (aunque la cache
+# remota no esté materializada en el runner) no se re-firma ni se re-publica.
+# Los outputs del lote sí se publican siempre (acaban de registrarse).
+for out in "${built_outputs[@]}"; do basename "$out" | cut -d- -f1; done \
+  | sort -u > "$work_dir/batch-hashes.txt"
+awk -F'\t' '{ n=$2; sub(/.*\//, "", n); sub(/-.*/, "", n); print n }' \
+  "$done_file" 2>/dev/null | sort -u > "$work_dir/done-hashes.txt"
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   hash=$(basename "$path" | cut -d- -f1)
+  if ! grep -qxF "$hash" "$work_dir/batch-hashes.txt" \
+      && grep -qxF "$hash" "$work_dir/done-hashes.txt"; then
+    continue
+  fi
   cache_has "$hash" && continue
   new_paths+=("$path")
 done < "$work_dir/requisites.txt"
