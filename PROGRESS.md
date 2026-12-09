@@ -1223,4 +1223,10 @@ el store). Es la prueba de que un dispositivo puede sustituir de la cache
 publicada.
 
 Tercer lote (producción, 100 paquetes × 2 lotes, Release `catalog-cache`, run
-`48207541354`): PENDIENTE DE RESULTADO.
+`48207541354`): **verde**. Publicó `catalog-cache-x86_64-5.tar.gz` y un
+checkpoint con 200 paquetes. Defecto corregido: `trusted-public-keys.txt` se
+concatenaba sin salto final y dos claves quedaban pegadas
+(`...=termux-catalog...`); ahora cada clave va en su línea y se re-subió el
+archivo corregido al Release.
+
+Siguiente lote de producción: PENDIENTE.

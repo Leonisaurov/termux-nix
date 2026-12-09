@@ -429,8 +429,10 @@ fi
 
 write_batch_env
 touch "$out_dir/trusted-public-keys.txt"
+# Una clave por línea, siempre con salto final: el archivo se concatena luego
+# con tr '\n' ' ' y sin separador dos claves se fundirían en una inválida.
 if ! grep -qxF "$(cat "$public_key")" "$out_dir/trusted-public-keys.txt"; then
-  cat "$public_key" >> "$out_dir/trusted-public-keys.txt"
+  printf '%s\n' "$(cat "$public_key")" >> "$out_dir/trusted-public-keys.txt"
 fi
 
 echo
