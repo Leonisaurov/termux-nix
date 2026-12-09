@@ -1,10 +1,14 @@
 name: pages
 
+# Despliega el sitio Y la binary cache plana (narinfos) del Release del
+# catálogo. Un deploy de Pages reemplaza el árbol completo: si solo se subiera
+# site/, la cache desaparecería del sitio.
 on:
   push:
     branches: [main]
     paths:
       - 'site/**'
+      - 'scripts/build-pages-tree.sh'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -25,9 +29,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Árbol de Pages (sitio + cache)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/build-pages-tree.sh "$RUNNER_TEMP/pages" "$GITHUB_REPOSITORY"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: ${{ runner.temp }}/pages
       - id: deployment
         uses: actions/deploy-pages@v4

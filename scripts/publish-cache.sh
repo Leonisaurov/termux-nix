@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# Publica la binary cache HTTP plana del catálogo a partir de los tars
+# acumulados en un Release: firma con la clave de producción, verifica,
+# indexa (narinfo + NAR individual) y sube los NAR como assets de Releases
+# por shards. Reanudable por estado: cada tar procesado se anota y no se
+# repite.
+#
+# Requisitos: nix con soporte de binary cache, gh autenticado (GH_TOKEN),
+# python3, curl, tar. Pensado para el runner de GitHub Actions.
+#
+# Variables:
+#   ARCH              arquitectura (x86_64|aarch64)
+#   REPO              owner/repo
+#   SOURCE_TAG        Release con catalog-done/state/index (default catalog-cache)
+#   RUN_ID            identificador del run para los shards (default: número)
+#   NAR_TAG_PREFIX    prefijo de los Releases de NAR (default nar-$ARCH-$RUN_ID)
+#   MAX_TARS          tars a procesar en esta ejecución (default 1)
+#   MAX_ASSETS        NARs por shard (default 900)
+#   NARINFO_INDEX_TAR índice acumulado (tar.gz de narinfos)
+#   STATE_FILE        estado JSON de publicación
+#   WORK              directorio de trabajo
+#   KEY_FILE          clave secreta de producción
+#   PUBLIC_KEY_FILE   clave pública de producción
+set -euo pipefail
+export LC_ALL=C
+
+: "${ARCH:?}" "${REPO:?}" "${WORK:?}" "${KEY_FILE:?}" "${PUBLIC_KEY_FILE:?}"
+SOURCE_TAG=${SOURCE_TAG:-catalog-cache}
+RUN_ID=${RUN_ID:-local}
+NAR_TAG_PREFIX=${NAR_TAG_PREFIX:-nar-$ARCH-$RUN_ID}
+MAX_TARS=${MAX_TARS:-1}
+MAX_ASSETS=${MAX_ASSETS:-900}
+NARINFO_INDEX_TAR=${NARINFO_INDEX_TAR:-$WORK/narinfo-index-$ARCH.tar.gz}
+STATE_FILE=${STATE_FILE:-$WORK/cache-publish-state-$ARCH.json}
+DONE_FILE=${DONE_FILE:-$WORK/catalog-done-$ARCH.tsv}
+CATALOG_OUT=${CATALOG_OUT:-$WORK/catalog.tsv}
+MANIFEST_OUT=${MANIFEST_OUT:-$WORK/publish-manifest-$ARCH.json}
+NAR_URL_TEMPLATE=${NAR_URL_TEMPLATE:-https://github.com/$REPO/releases/download/$NAR_TAG_PREFIX-{shard}}
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+die() { echo "publish-cache: $*" >&2; exit 1; }
+note() { echo "publish-cache: $*" >&2; }
+
+CACHE_ROOT=$WORK/cache-root
+INDEX=$WORK/narinfo-index
+NARS=$WORK/nars
+mkdir -p "$WORK" "$INDEX" "$NARS" "$CACHE_ROOT"
+
+# Estado, checkpoint e índice previos. Si no existen es la primera ejecución.
+gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
+  --pattern "catalog-done-$ARCH.tsv" \
+  --pattern "catalog-state-$ARCH.json" \
+  --pattern "trusted-public-keys.txt" || true
+gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
+  --pattern "$(basename "$NARINFO_INDEX_TAR")" \
+  --pattern "$(basename "$STATE_FILE")" || true
+[ -f "$DONE_FILE" ] || die "falta el checkpoint $DONE_FILE"
+if [ -f "$NARINFO_INDEX_TAR" ]; then
+  tar -xzf "$NARINFO_INDEX_TAR" -C "$INDEX"
+  note "índice previo: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos"
+fi
+
+shard_next=1
+processed_json='[]'
+if [ -f "$STATE_FILE" ]; then
+  shard_next=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("shard_next",1))' "$STATE_FILE")
+  processed_json=$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])).get("processed_tars",[])))' "$STATE_FILE")
+fi
+note "estado: shard_next=$shard_next tars procesados=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$processed_json")"
+
+mapfile -t all_tars < <(gh release view "$SOURCE_TAG" --repo "$REPO" \
+  --json assets --jq '.assets[].name' \
+  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$" | sort -V)
+# Bases en orden: cada tar troceado se trata como una sola unidad.
+assets_ordered=()
+declare -A emitted=()
+for asset in "${all_tars[@]}"; do
+  case "$asset" in
+    *.part-*) base=${asset%.part-*} ;;
+    *) base=$asset ;;
+  esac
+  if [ -z "${emitted[$base]:-}" ]; then
+    assets_ordered+=("$base")
+    emitted[$base]=1
+  fi
+done
+
+processed_count=0
+for base in "${assets_ordered[@]}"; do
+  [ "$processed_count" -lt "$MAX_TARS" ] || break
+  if python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)' \
+      "$processed_json" "$base"; then
+    continue
+  fi
+  note "== tar $base"
+  rm -rf "$CACHE_ROOT" && mkdir -p "$CACHE_ROOT"
+  mapfile -t tar_parts < <(printf '%s\n' "${all_tars[@]}" | grep -E "^${base//./\\.}(\.part-[0-9]+)?$" | sort -V)
+  out=$WORK/$base
+  : > "$out"
+  for part in "${tar_parts[@]}"; do
+    gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --pattern "$part" --clobber
+    cat "$WORK/$part" >> "$out"
+    rm -f "$WORK/$part"
+  done
+  tar -xzf "$out" -C "$CACHE_ROOT"
+  rm -f "$out"
+  CACHE_DIR=$CACHE_ROOT/cache
+  if [ ! -d "$CACHE_DIR" ]; then
+    # Lote sin paths nuevos: solo checkpoint/claves.
+    note "$base no trae cache; se marca procesado"
+    processed_json=$(python3 -c 'import json,sys; l=json.loads(sys.argv[1]); l.append(sys.argv[2]); print(json.dumps(sorted(set(l))))' "$processed_json" "$base")
+    processed_count=$((processed_count + 1))
+    continue
+  fi
+
+  note "firmando con la clave de producción"
+  nix store sign --store "file://$CACHE_DIR" --all --key-file "$KEY_FILE"
+  note "verificando firmas y contenido"
+  nix store verify --store "file://$CACHE_DIR" --all --sigs-needed 1 \
+    --trusted-public-keys "$(cat "$PUBLIC_KEY_FILE")" --check-contents
+
+  shards_out=$WORK/shards-$processed_count.tsv
+  : > "$shards_out"
+  note "indexando"
+  python3 "$SCRIPT_DIR/cache-index.py" \
+    --cache-dir "$CACHE_DIR" --index-dir "$INDEX" --nar-dir "$NARS" \
+    --arch "$ARCH" --nar-base-template "$NAR_URL_TEMPLATE" \
+    --run "$RUN_ID" --shard-start "$shard_next" \
+    --max-assets-per-shard "$MAX_ASSETS" \
+    --checkpoint "$DONE_FILE" \
+    --shards-out "$shards_out" \
+    --catalog-out "$CATALOG_OUT" \
+    --manifest "$WORK/manifest-$processed_count.json" \
+    --source "$base"
+
+  # Sube los NAR de este tar a sus shards antes de dar el tar por procesado.
+  if [ -s "$shards_out" ]; then
+    while read -r shard; do
+      tag=$NAR_TAG_PREFIX-$shard
+      if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+        gh release create "$tag" --repo "$REPO" --title "$tag" \
+          --notes "NAR de la binary cache termux-nix ($ARCH). Assets individuales: Nix descarga solo los NAR necesarios."
+      fi
+      mapfile -t shard_files < <(awk -F'\t' -v s="$shard" '$1 == s { print $3 }' "$shards_out")
+      for ((i = 0; i < ${#shard_files[@]}; i += 100)); do
+        chunk=("${shard_files[@]:i:100}")
+        ok=0
+        for attempt in 1 2 3; do
+          if gh release upload "$tag" "${chunk[@]}" --repo "$REPO" --clobber; then
+            ok=1
+            break
+          fi
+          note "reintento de subida ($attempt) para $tag"
+          sleep 15
+        done
+        [ "$ok" -eq 1 ] || die "no se pudieron subir ${#chunk[@]} NAR a $tag"
+      done
+      note "subidos a $tag: ${#shard_files[@]} NAR"
+    done < <(cut -f1 "$shards_out" | sort -un)
+    shard_next=$(python3 - "$shards_out" "$shard_next" <<'PY'
+import sys
+shards = [int(l.split("\t")[0]) for l in open(sys.argv[1]) if l.strip()]
+print(max(shards + [int(sys.argv[2])]) + 1)
+PY
+)
+    # Los NAR ya están en el Release: libera disco.
+    rm -rf "$NARS" && mkdir -p "$NARS"
+  fi
+
+  processed_json=$(python3 -c 'import json,sys; l=json.loads(sys.argv[1]); l.append(sys.argv[2]); print(json.dumps(sorted(set(l))))' "$processed_json" "$base")
+  processed_count=$((processed_count + 1))
+  # Estado tras cada tar: si el run muere después, no se repite lo publicado.
+  python3 - "$STATE_FILE" "$shard_next" "$processed_json" "$ARCH" <<'PY'
+import json, sys, time
+path, shard, processed, arch = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4]
+json.dump({"arch": arch, "shard_next": shard, "processed_tars": processed,
+           "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+          open(path, "w"), indent=2, sort_keys=True)
+PY
+  tar -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .
+  mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
+  gh release upload "$SOURCE_TAG" --repo "$REPO" --clobber \
+    "$NARINFO_INDEX_TAR" "$STATE_FILE"
+  rm -rf "$CACHE_ROOT" && mkdir -p "$CACHE_ROOT"
+done
+
+# Índice y metadatos finales.
+store_dir=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("store_dir","/data/data/com.termux/files/usr/nix/store"))' "$WORK/catalog-state-$ARCH.json" 2>/dev/null || echo /data/data/com.termux/files/usr/nix/store)
+cat > "$INDEX/nix-cache-info" <<EOF
+StoreDir: $store_dir
+WantMassQuery: 1
+Priority: 40
+EOF
+cp "$PUBLIC_KEY_FILE" "$INDEX/public.key"
+[ -f "$CATALOG_OUT" ] || : > "$CATALOG_OUT"
+cp "$CATALOG_OUT" "$INDEX/catalog.tsv"
+python3 - "$MANIFEST_OUT" "$ARCH" "$INDEX" "$CATALOG_OUT" "$NAR_TAG_PREFIX" "$PUBLIC_KEY_FILE" <<'PY'
+import hashlib, json, sys, time
+from pathlib import Path
+out, arch, index, catalog, nar_prefix, pub = sys.argv[1:7]
+index = Path(index)
+h = hashlib.sha256()
+for p in sorted(index.glob("*.narinfo")):
+    h.update(p.read_bytes())
+manifest = {
+    "arch": arch,
+    "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "narinfos": len(list(index.glob("*.narinfo"))),
+    "catalog_rows": len(Path(catalog).read_text().splitlines()) if Path(catalog).exists() else 0,
+    "index_sha256": h.hexdigest(),
+    "nar_release_prefix": nar_prefix,
+    "public_key": Path(pub).read_text().strip(),
+}
+Path(out).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+Path(index, "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+print(json.dumps(manifest, indent=2, sort_keys=True))
+PY
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .
+if [ -f "$NARINFO_INDEX_TAR" ] && cmp -s "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"; then
+  note "el índice no cambió; no se re-publica"
+  rm -f "$NARINFO_INDEX_TAR.tmp"
+else
+  mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
+  gh release upload "$SOURCE_TAG" --repo "$REPO" --clobber \
+    "$NARINFO_INDEX_TAR" "$STATE_FILE" "$MANIFEST_OUT" "$CATALOG_OUT"
+fi
+
+note "publicación terminada: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos, shard_next=$shard_next"
