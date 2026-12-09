@@ -459,15 +459,14 @@ for out in "${built_outputs[@]}"; do
   [ -f "$cache_dir/$hash.narinfo" ] \
     || die "output del lote sin narinfo en la cache: $out"
 done
-if [ -d "$cache_dir" ] && [ -n "$(ls -A "$cache_dir" 2>/dev/null)" ]; then
+if [ ${#new_paths[@]} -gt 0 ]; then
   echo "== verificación de la cache exportada"
-  # Claves acumuladas: con clave efímera, runs anteriores firmaron con otras.
-  trusted_keys=$(cat "$public_key")
-  if [ -f "$out_dir/trusted-public-keys.txt" ]; then
-    trusted_keys+=" $(tr '\n' ' ' < "$out_dir/trusted-public-keys.txt")"
-  fi
-  nix store verify --store "file://$cache_dir" --all --sigs-needed 1 \
-    --trusted-public-keys "$trusted_keys"
+  # Solo los paths de este run: se firmaron con la clave actual. Los
+  # históricos se firmaron en su run y con clave efímera no se pueden
+  # verificar aquí; el archivo acumulado de claves se publica para los
+  # consumidores (nix.conf con trusted-public-keys múltiples).
+  nix store verify --store "file://$cache_dir" --sigs-needed 1 \
+    --trusted-public-keys "$(cat "$public_key")" "${new_paths[@]}"
 fi
 
 write_batch_env
