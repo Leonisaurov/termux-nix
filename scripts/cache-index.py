@@ -58,22 +58,25 @@ def parse_hash(value: str) -> tuple[str, bytes]:
 
 
 def decode_nix32(s: str) -> bytes:
+    # Nix imprime el hash del bit más significativo al menos significativo:
+    # el carácter s[p] cubre los bits que empiezan en (len-1-p)*5, LSB-first.
     out = bytearray((len(s) * 5) // 8)
-    for n, ch in enumerate(s):
+    length = len(s)
+    for p, ch in enumerate(s):
+        n = length - 1 - p
         v = NIX32.index(ch)
         for b in range(5):
             if (v >> b) & 1:
                 bit = n * 5 + b
-                if bit // 8 >= len(out):
-                    break
-                out[bit // 8] |= 1 << (bit % 8)
+                if bit // 8 < len(out):
+                    out[bit // 8] |= 1 << (bit % 8)
     return bytes(out)
 
 
 def encode_nix32(data: bytes) -> str:
     length = (len(data) * 8 - 1) // 5 + 1
     chars = []
-    for n in range(length):
+    for n in range(length - 1, -1, -1):
         b = n * 5
         i, j = b // 8, b % 8
         c = data[i] >> j

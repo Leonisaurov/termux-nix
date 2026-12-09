@@ -158,6 +158,11 @@ class CacheIndexTests(unittest.TestCase):
     def test_nix32_ida_y_vuelta(self):
         for data in (b"", b"\x00\x01\x02\xff", hashlib.sha256(b"x").digest()):
             self.assertEqual(ci.decode_nix32(ci.encode_nix32(data)), data)
+        # Vector real de un narinfo publicado (Nix imprime el bit más
+        # significativo primero): un error de orden invierte el hash.
+        real = bytes.fromhex("d97855fc6abdff5ca2b5cbc496f6d549e65936fb94c3cd0499db82c05462714b")
+        self.assertEqual(ci.encode_nix32(real),
+                         "0jvic9ac10nvk42cvhwlzcv5krj9spv9di6bnni5rzxxdby5ay6r")
 
 
 if __name__ == "__main__":
