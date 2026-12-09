@@ -284,11 +284,14 @@ if [ "${#batch_names[@]}" -eq 0 ]; then
 fi
 
 echo "== drvs pendientes (${#pending_names[@]})"
-pending_args=()
-for name in "${pending_names[@]}"; do
-  pending_args+=(-A "$name")
-done
-nix-instantiate "$catalog_dir/default.nix" "${pending_args[@]}" \
+# -A no vale para nombres con punto (p. ej. aspnetcore-runtime-10.0: -A lo
+# interpreta como selección anidada). Se seleccionan con builtins.getAttr.
+nix-instantiate --expr \
+  "let c = import $catalog_dir/default.nix;
+       ns = builtins.filter (n: n != \"\")
+              (builtins.filter builtins.isString
+                (builtins.split \"\\n\" (builtins.readFile $work_dir/pending-names.txt)));
+   in map (n: c.\${n}) ns" \
   > "$work_dir/pending-drvs.txt"
 mapfile -t pending_drvs < "$work_dir/pending-drvs.txt"
 [ "${#pending_drvs[@]}" -eq "${#pending_names[@]}" ] \
