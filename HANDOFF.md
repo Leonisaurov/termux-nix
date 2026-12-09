@@ -129,8 +129,11 @@ Hecho y verificado (nivel 2, Termux Runtime x86_64):
 
 Pendiente:
 
-1. Primer lote real en CI (run `48199850947`, 5 paquetes, Release de prueba):
-   confirmar y luego lanzar lotes mayores hasta cubrir `main`.
+1. Catálogo en CI: lote de 10 paquetes validado (run `48206900054`, Release de
+   prueba) incluida la sustitución real en Termux Runtime desde la cache
+   publicada. Primer lote de producción (200 paquetes, run `48207541354`)
+   lanzado sobre el Release `catalog-cache`; faltan lotes hasta cubrir `main`
+   (3049 en x86_64) y luego aarch64.
 2. Generador del bootstrap distribuible en CI (empaquetar store+árbol activado
    desde la cache firmada y publicarlo en Releases) y E2E desde el artefacto.
 3. Validación en DroidLoom del bootstrap instalado.
