@@ -29,7 +29,7 @@ export NIX_CONFIG="${NIX_CONFIG:-experimental-features = nix-command flakes}"
 : "${ARCH:?}" "${REPO:?}" "${WORK:?}" "${KEY_FILE:?}" "${PUBLIC_KEY_FILE:?}"
 SOURCE_TAG=${SOURCE_TAG:-catalog-cache}
 RUN_ID=${RUN_ID:-local}
-NAR_TAG_PREFIX=${NAR_TAG_PREFIX:-nar-$ARCH-$RUN_ID}
+NAR_TAG_PREFIX=${NAR_TAG_PREFIX:-nar-$ARCH}
 MAX_TARS=${MAX_TARS:-1}
 MAX_ASSETS=${MAX_ASSETS:-900}
 NARINFO_INDEX_TAR=${NARINFO_INDEX_TAR:-$WORK/narinfo-index-$ARCH.tar.gz}
@@ -182,6 +182,14 @@ for base in "${assets_ordered[@]}"; do
           fi
           note "reintento de subida ($attempt) para $tag"
           sleep $((attempt * 20))
+          # Una subida en bloque puede fallar a mitad: se relee lo que sí
+          # llegó y solo se reintenta lo que falta.
+          gh release view "$tag" --repo "$REPO" --json assets \
+            --jq '.assets[].name' > "$uploaded" 2>/dev/null || true
+          mapfile -t chunk < <(for f in "${chunk[@]}"; do
+            grep -qxF "$(basename "$f")" "$uploaded" || printf '%s\n' "$f"
+          done)
+          [ ${#chunk[@]} -gt 0 ] || { ok=1; break; }
         done
         [ "$ok" -eq 1 ] || die "no se pudieron subir ${#chunk[@]} NAR a $tag"
         for f in "${chunk[@]}"; do basename "$f"; done >> "$uploaded"

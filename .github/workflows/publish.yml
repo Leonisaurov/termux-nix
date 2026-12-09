@@ -99,7 +99,7 @@ jobs:
           mkdir -p "$WORK"
           WORK="$WORK" KEY_FILE="$key" \
             PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
-            NAR_TAG_PREFIX="nar-$ARCH-$RUN_ID" \
+            NAR_TAG_PREFIX="nar-$ARCH" \
             bash scripts/publish-cache.sh
 
       - name: Guardar índice del run
