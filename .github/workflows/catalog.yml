@@ -177,12 +177,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag || 'catalog-cache' }}
           ARCH: ${{ matrix.arch }}
-          FORCE: ${{ inputs.force || 'false' }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/catalog-$ARCH"
           mkdir -p "$OUT"
-          skip=false
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Checkpoint, estado, fallidos y claves sueltos (se suben con --clobber).
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$OUT" \
@@ -190,21 +188,14 @@ jobs:
               --pattern "catalog-state-$ARCH.json" \
               --pattern "catalog-failed-$ARCH.tsv" \
               --pattern "trusted-public-keys.txt" || true
-            # Sin cambios de índice no hay nada que reconstruir.
-            if [ "$FORCE" != true ] && [ -f "$OUT/catalog-state-$ARCH.json" ]; then
-              now=$(sha256sum "$RUNNER_TEMP/Packages" | cut -d' ' -f1)
-              was=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("index_sha256",""))' "$OUT/catalog-state-$ARCH.json")
-              if [ "$now" = "$was" ]; then
-                echo "índice sin cambios ($now): no se construye nada"
-                skip=true
-              fi
-            fi
+            # La decisión de construir o no la toma el job `check` (índice,
+            # conversor y pendientes); aquí solo se gestiona la reanudación.
             # La cache acumulada se descarga solo si se pide: con el catálogo
             # grande supera el disco del runner. El checkpoint done.tsv basta
             # para no repetir trabajo ni re-publicar paths.
-            if [ "$skip" = true ] || [ "${{ inputs.download_cache || 'false' }}" != "true" ]; then
-              echo "skip=$skip download_cache=false"
-              echo "skip=$skip" >> "$GITHUB_OUTPUT"
+            if [ "${{ inputs.download_cache || 'false' }}" != "true" ]; then
+              echo "download_cache=false: se reanuda solo con el checkpoint"
+              echo "skip=false" >> "$GITHUB_OUTPUT"
               ls -la "$OUT"
               exit 0
             fi
@@ -235,7 +226,7 @@ jobs:
           else
             echo "no existe el Release $TAG: primer lote desde cero"
           fi
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - name: Construir lotes
         id: build
