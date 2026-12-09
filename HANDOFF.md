@@ -129,16 +129,23 @@ Hecho y verificado (nivel 2, Termux Runtime x86_64):
 
 Pendiente:
 
-1. Catálogo en CI: **main x86_64 completo, 3056/3056**, publicado en el
-   Release `catalog-cache` (tars troceados a <2 GiB) con checkpoint
-   `catalog-done-x86_64.tsv`. La reanudación no descarga la cache
-   (`download_cache=false`): el checkpoint evita repetir trabajo. aarch64 en
-   curso. Auditoría pendiente de repetición sobre la cache final (un
-   subagente QA encontró el incidente de los tars vacíos de M9b).
-2. Generador del bootstrap distribuible en CI (empaquetar store+árbol activado
+1. Catálogo: **main x86_64 completo, 3056/3056** en el Release
+   `catalog-cache` (tars troceados a <2 GiB, checkpoint
+   `catalog-done-x86_64.tsv`). La reanudación no descarga la cache
+   (`download_cache=false`). aarch64: encadenando lotes.
+2. **Re-firmar los tars publicados con la clave de producción estable**
+   (M9d): la cache se firmó con claves efímeras por lote y
+   `trusted-public-keys.txt` no las contiene, así que `require-sigs true`
+   rechaza todo path. La pública está en `keys/cache-public.key`; la secreta
+   es el secret `TERMUX_CACHE_SECRET_KEY` y `~/.config/termux-nix/cache-secret.key`.
+   Comando verificado en recipe-test: `nix store sign --store file://<cache>
+   --all --key-file <secreta>` (después `nix store verify --all
+   --sigs-needed 1 --trusted-public-keys "$(cat keys/cache-public.key)"`).
+   Se hace tar a tar en CI: descargar, extraer, firmar, re-empaquetar y subir
+   con `--clobber`; el bootstrap de `v0.1.0-m8` también.
+3. Generador del bootstrap distribuible en CI (empaquetar store+árbol activado
    desde la cache firmada y publicarlo en Releases) y E2E desde el artefacto.
-3. Validación en DroidLoom del bootstrap instalado.
-4. Clave de firma estable como secret (hoy la pública se acumula si no existe).
+4. Validación en DroidLoom del bootstrap instalado.
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 
