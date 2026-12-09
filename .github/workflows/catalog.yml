@@ -66,6 +66,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free disk space
+        run: |
+          # La reanudación descarga la cache acumulada y el store del lote;
+          # el runner no necesita Android SDK, .NET, GHC ni CodeQL.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
       - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
         run: |
           set -euo pipefail
