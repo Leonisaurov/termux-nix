@@ -189,11 +189,14 @@ jobs:
           gh release download "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP" --clobber --pattern "narinfo-index-$ARCH.tar.gz"
           tar -xzf "$RUNNER_TEMP/narinfo-index-$ARCH.tar.gz" -C "$RUNNER_TEMP/index"
-          # Un path ya indexado (preferiblemente hello, que tiene dependencias):
-          # su cierre está completo por construcción del índice.
-          info=$(grep -l '^StorePath: .*/termux-hello-' "$RUNNER_TEMP/index"/*.narinfo 2>/dev/null | head -1 || true)
-          [ -n "$info" ] || info=$(ls "$RUNNER_TEMP/index"/*.narinfo | head -1)
-          PATH_OUT=$(sed -n 's/^StorePath: //p' "$info")
+          # Un path cuyo cierre esté completo en el índice (preferiblemente
+          # hello): durante la publicación incremental aún puede haber refs
+          # pendientes en tars posteriores.
+          PATH_OUT=$(python3 scripts/pick-verifiable-path.py "$RUNNER_TEMP/index" hello)
+          if [ "$PATH_OUT" = NONE ]; then
+            echo "::warning::índice parcial: ningún path tiene su cierre completo todavía; no se verifica la sustitución"
+            exit 0
+          fi
           echo "verificando $PATH_OUT"
           for i in $(seq 1 20); do
             if curl -fsS -o /dev/null "$PAGES_URL/cache/$ARCH/nix-cache-info"; then break; fi

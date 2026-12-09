@@ -138,7 +138,7 @@ http_get() { # url destino
         # Sin curl: el propio Nix descarga y deja el archivo en el store.
         local json path
         json=$(nix_tool nix store prefetch-file --json "$url") || return 1
-        path=$(printf '%s\n' "$json" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
+        path=$(printf '%s\n' "$json" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
         [ -n "$path" ] && cp "$path" "$dest"
     fi
 }
@@ -508,8 +508,11 @@ pkg_install() {
             * )
                 if path=$(catalog_lookup "$arg"); then
                     specs+=("$path")
-                else
+                elif [ "${arg#*/}" != "$arg" ] || [ "${arg#*#}" != "$arg" ]; then
+                    # store path o expresión nix (p.ej. nixpkgs#hola)
                     specs+=("$arg")
+                else
+                    die "no está en el catálogo: $arg (pkg update)"
                 fi
                 ;;
         esac
