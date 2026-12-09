@@ -135,9 +135,10 @@ cmd_prepare() {
     extract=$DEST.tmp.$$
     rm -rf "$extract"
     mkdir -p "$extract"
-    # tar -p conserva modos y symlinks; el owner solo importa ejecutando
+    # tar -p conserva modos y symlinks; --hard-dereference evita hardlinks,
+    # que SELinux de Termux puede denegar. El owner solo importa ejecutando
     # como root en el laboratorio.
-    tar -xpf "$artifact" -C "$extract" || { rm -rf "$extract"; die "extracción fallida"; }
+    tar -xp --hard-dereference -f "$artifact" -C "$extract" || { rm -rf "$extract"; die "extracción fallida"; }
     # Acepta el prefijo en la raíz del tar o bajo usr/.
     if [ ! -e "$extract/bin/bash" ] && [ -e "$extract/usr/bin/bash" ]; then
         extract=$extract/usr

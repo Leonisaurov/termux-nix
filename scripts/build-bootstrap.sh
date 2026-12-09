@@ -255,7 +255,7 @@ for rel in bin/bash bin/sh bin/pkg nix/bin/termux-nix nix/etc/nix.conf \
 done
 
 echo "== empaquetado"
-tar -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$PREFIX")"
+tar --hard-dereference -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$PREFIX")"
 mv "$OUT.tmp" "$OUT"
 sha=$(sha256sum "$OUT" | cut -d' ' -f1)
 printf '%s\n' "$sha" > "$OUT.sha256"
