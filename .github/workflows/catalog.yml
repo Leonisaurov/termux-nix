@@ -71,6 +71,7 @@ jobs:
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
     steps:
+      - uses: actions/checkout@v4
       - name: Comparar índice remoto con el estado publicado
         id: compare
         env:
@@ -90,7 +91,10 @@ jobs:
             changed=true
           else
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$work" \
-              --pattern 'catalog-state-*.json' --clobber 2>/dev/null || true
+              --pattern 'catalog-state-*.json' \
+              --pattern 'catalog-done-*.tsv' \
+              --pattern 'catalog-failed-*.tsv' --clobber 2>/dev/null || true
+            conv=$(sha256sum scripts/termux-apt-to-nix.py | cut -d' ' -f1)
             for arch in x86_64 aarch64; do
               state=$work/catalog-state-$arch.json
               [ -f "$state" ] || { changed=true; continue; }
@@ -98,8 +102,16 @@ jobs:
                 "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$arch/Packages"
               now=$(sha256sum "$work/Packages-$arch" | cut -d' ' -f1)
               was=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("index_sha256",""))' "$state")
-              echo "$arch: índice ahora=$now estado=$was"
-              [ "$now" = "$was" ] || changed=true
+              was_conv=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("converter_rev",""))' "$state")
+              total=$(grep -c '^Package: ' "$work/Packages-$arch" || true)
+              done=0; failed=0
+              [ -f "$work/catalog-done-$arch.tsv" ] && done=$(awk -F'\t' -v a="$arch" '$3 == a' "$work/catalog-done-$arch.tsv" | wc -l)
+              [ -f "$work/catalog-failed-$arch.tsv" ] && failed=$(awk -F'\t' -v a="$arch" '$3 == a { print $1 }' "$work/catalog-failed-$arch.tsv" | sort -u | wc -l)
+              pending=$((total - done - failed))
+              echo "$arch: índice ahora=$now estado=$was conversor=$conv/$was_conv paquetes=$total hechos=$done fallidos=$failed pendientes=$pending"
+              if [ "$now" != "$was" ] || [ "$conv" != "$was_conv" ] || [ "$pending" -gt 0 ]; then
+                changed=true
+              fi
             done
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
