@@ -114,6 +114,24 @@ class PrepareTests(BootstrapBase):
         self.assertIn("enlaces al prefijo temporal", result.stderr)
 
 
+class TermuxNixDispatchTests(BootstrapBase):
+    def test_bootstrap_subcommand_dispatches(self):
+        nix_root = self.base / "nixroot"
+        (nix_root / "bin").mkdir(parents=True)
+        # Wrapper con shebang del host: el script real usa el bash de Termux.
+        target = nix_root / "bin" / "termux-nix-bootstrap"
+        target.write_text(f'#!/bin/sh\nexec bash {SCRIPT} "$@"\n')
+        target.chmod(0o755)
+        env = {**os.environ, "PREFIX": str(self.prefix),
+               "NIX_ROOT": str(nix_root)}
+        result = subprocess.run(
+            ["bash", str(ROOT / "scripts" / "termux-nix"), "bootstrap",
+             "status"],
+            env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("prefix:", result.stdout)
+
+
 class SwapTests(BootstrapBase):
     def prepare(self):
         src = self.base / "src"
