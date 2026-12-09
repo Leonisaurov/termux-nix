@@ -283,52 +283,53 @@ if [ "${#batch_names[@]}" -eq 0 ]; then
   exit 0
 fi
 
-echo "== drvs pendientes (${#pending_names[@]})"
-# -A no vale para nombres con punto (p. ej. aspnetcore-runtime-10.0: -A lo
-# interpreta como selección anidada). Se seleccionan con builtins.getAttr.
+echo "== instanciar lote (${#batch_names[@]})"
+# Solo se instancia el lote: instanciar los 3049 pendientes tarda decenas de
+# minutos en el runner. -A no vale para nombres con punto (aspnetcore-
+# runtime-10.0 se interpretaría como selección anidada), así que se selecciona
+# con builtins.getAttr desde una lista literal.
+batch_expr='['
+for name in "${batch_names[@]}"; do batch_expr+=" \"$name\""; done
+batch_expr+=' ]'
 nix-instantiate --expr \
-  "let c = import $catalog_dir/default.nix;
-       ns = builtins.filter (n: n != \"\")
-              (builtins.filter builtins.isString
-                (builtins.split \"\\n\" (builtins.readFile $work_dir/pending-names.txt)));
-   in map (n: c.\${n}) ns" \
-  > "$work_dir/pending-drvs.txt"
-mapfile -t pending_drvs < "$work_dir/pending-drvs.txt"
-[ "${#pending_drvs[@]}" -eq "${#pending_names[@]}" ] \
-  || die "nix-instantiate devolvió ${#pending_drvs[@]} drvs para ${#pending_names[@]} paquetes"
+  "let c = import $catalog_dir/default.nix; in map (n: c.\${n}) $batch_expr" \
+  > "$work_dir/batch-drvs.txt"
+mapfile -t batch_drvs < "$work_dir/batch-drvs.txt"
+batch_size=${#batch_names[@]}
+[ "${#batch_drvs[@]}" -eq "$batch_size" ] \
+  || die "nix-instantiate devolvió ${#batch_drvs[@]} drvs para $batch_size paquetes"
 
 # Una salida por derivación; el orden de --outputs preserva el de los drvs.
-nix-store -q --outputs "${pending_drvs[@]}" > "$work_dir/pending-outputs.txt"
-mapfile -t pending_outputs < "$work_dir/pending-outputs.txt"
-[ "${#pending_outputs[@]}" -eq "${#pending_drvs[@]}" ] \
-  || die "cada drv debe tener una sola salida (${#pending_outputs[@]} outputs para ${#pending_drvs[@]} drvs)"
-
-batch_size=${#batch_names[@]}
-batch_drvs=("${pending_drvs[@]:0:$batch_size}")
+nix-store -q --outputs "${batch_drvs[@]}" > "$work_dir/batch-expected.txt"
+mapfile -t pending_outputs < "$work_dir/batch-expected.txt"
+[ "${#pending_outputs[@]}" -eq "$batch_size" ] \
+  || die "cada drv debe tener una sola salida (${#pending_outputs[@]} outputs para $batch_size drvs)"
 
 echo "== construir lote ($batch_size paquetes, max-jobs $max_jobs)"
 # --keep-going: un paquete roto no debe impedir construir y publicar el resto,
 # o el catálogo se quedaría bloqueado para siempre en el primero que falle.
 nix-store --realise --keep-going "${batch_drvs[@]}" \
   > "$work_dir/batch-outputs.txt" || true
-mapfile -t batch_outputs < "$work_dir/batch-outputs.txt"
-# Con --keep-going el orden de los outputs construidos puede no casar con el
-# de los drvs: se empareja por el mapa drv->output preguntando a Nix.
 : > "$work_dir/batch-failed.txt"
+: > "$work_dir/batch-realised.tsv"
 built_outputs=()
 for ((i = 0; i < batch_size; i++)); do
-  out=$(nix-store -q --outputs "${batch_drvs[$i]}" | head -n1)
+  out=${pending_outputs[$i]}
   if [ -n "$out" ] && [ -e "$out" ] && nix-store --check-validity "$out" 2>/dev/null; then
     built_outputs+=("$out")
+    printf '%s\t%s\n' "${batch_names[$i]}" "$out" >> "$work_dir/batch-realised.tsv"
   else
     printf '%s\n' "${batch_names[$i]}" >> "$work_dir/batch-failed.txt"
   fi
 done
-batch_outputs=("${built_outputs[@]}")
-echo "construidos ${#batch_outputs[@]}/$batch_size (fallidos $(wc -l < "$work_dir/batch-failed.txt"))"
+echo "construidos ${#built_outputs[@]}/$batch_size (fallidos $(wc -l < "$work_dir/batch-failed.txt"))"
 # Cierre completo de lo construido: outputs del lote, dependencias y .deb.
-nix-store --query --requisites "${batch_outputs[@]}" | sort -u \
-  > "$work_dir/requisites.txt"
+if [ ${#built_outputs[@]} -gt 0 ]; then
+  nix-store --query --requisites "${built_outputs[@]}" | sort -u \
+    > "$work_dir/requisites.txt"
+else
+  : > "$work_dir/requisites.txt"
+fi
 
 # Los fallidos se anotan para saltarlos en próximos lotes (--retry-failed los
 # vuelve a intentar). Sin esto un paquete roto bloquearía el catálogo entero.
@@ -341,18 +342,11 @@ if [ -s "$work_dir/batch-failed.txt" ]; then
 fi
 
 echo "== checkpoint"
-python3 - "$work_dir/pending-names.txt" "$work_dir/pending-outputs.txt" \
-    "$work_dir/requisites.txt" "$done_file" "$arch" "$reset_done" <<'PY'
+python3 - "$work_dir/batch-realised.tsv" "$done_file" "$arch" "$reset_done" <<'PY'
 import os
 import sys
 
-names = open(sys.argv[1]).read().split()
-outputs = open(sys.argv[2]).read().split()
-realised = set(open(sys.argv[3]).read().split())
-done_file, arch, reset = sys.argv[4], sys.argv[5], sys.argv[6] == "1"
-if len(names) != len(outputs):
-    sys.exit(f"error: {len(names)} nombres para {len(outputs)} outputs")
-
+done_file, arch, reset = sys.argv[2], sys.argv[3], sys.argv[4] == "1"
 entries = {}
 if not reset and os.path.exists(done_file):
     with open(done_file) as fh:
@@ -362,8 +356,9 @@ if not reset and os.path.exists(done_file):
                 entries[(parts[0], parts[2])] = parts[1]
 
 new = 0
-for name, out in zip(names, outputs):
-    if out in realised and (name, arch) not in entries:
+for line in open(sys.argv[1]):
+    name, out = line.rstrip("\n").split("\t")
+    if (name, arch) not in entries:
         entries[(name, arch)] = out
         new += 1
 

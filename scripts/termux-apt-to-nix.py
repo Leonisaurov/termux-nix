@@ -207,14 +207,16 @@ let
 
   importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ], ... }}:
     let
+      # Nix rechaza ':' y '~' en nombres de store path (p. ej. 1:2.3, 0.13~dev).
+      safeVersion = builtins.replaceStrings [ ":" "~" ] [ "_" "_" ] version;
       deb = builtins.fetchurl {{
         inherit url sha256;
-        name = "termux-${{pname}}-${{builtins.replaceStrings [ ":" ] [ "_" ] version}}-${{arch}}.deb";
+        name = "termux-${{pname}}-${{safeVersion}}-${{arch}}.deb";
       }};
       depPaths = map (d: "${{built.${{d}}}}") depends;
     in
     derivation {{
-      name = "termux-${{pname}}-${{builtins.replaceStrings [ ":" ] [ "_" ] version}}-${{arch}}";
+      name = "termux-${{pname}}-${{safeVersion}}-${{arch}}";
       inherit system;
       PATH = "${{prefix}}/bin";
       builder = "${{prefix}}/bin/bash";
