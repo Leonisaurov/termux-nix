@@ -324,6 +324,24 @@ jobs:
           merge-multiple: false
         continue-on-error: true
 
+      - name: Esperar si el límite de API está agotado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          line=$(curl -fsS -H "Authorization: token $GH_TOKEN" \
+            https://api.github.com/rate_limit \
+            | python3 -c 'import json,sys; c=json.load(sys.stdin)["resources"]["core"]; print(c["remaining"], c["reset"])')
+          read -r remaining reset <<< "$line"
+          echo "límite de API: $remaining restantes"
+          if [ "$remaining" -lt 300 ]; then
+            wait=$((reset - $(date +%s) + 15))
+            [ "$wait" -gt 0 ] || wait=15
+            [ "$wait" -le 3900 ] || wait=3900
+            echo "esperando ${wait}s al reset"
+            sleep "$wait"
+          fi
+
       - name: Empaquetar y publicar
         env:
           GH_TOKEN: ${{ github.token }}
