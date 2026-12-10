@@ -1331,3 +1331,93 @@ Pendiente: re-firmar la cache publicada (30 tars, se hace tar a tar en CI con
 el mismo comando: descargar, extraer, firmar, re-empaquetar, re-subir con
 --clobber) y el bootstrap de `v0.1.0-m8`. Los runs nuevos ya usan el secret
 estable.
+
+## Sesión M9e: checkpoint por huella, cache HTTP plana y bootstrap en CI
+
+Objetivo: cerrar los tres huecos que impedían un producto distribuible (el
+checkpoint solo miraba nombres, la cache publicada era un tar sin narinfo
+individual y el bootstrap no se generaba en CI) sin repetir lo ya hecho.
+
+### Checkpoint incremental por huella
+
+`scripts/catalog-checkpoint.py` (nuevo) sustituye la selección por nombre:
+
+- Entrada v2: `nombre, output, arch, versión, sha256 del .deb, revisión del
+  conversor, store paths de dependencias`.
+- Un paquete está pendiente si no tiene entrada, cambió su versión o el
+  SHA256 de origen, cambió la revisión del conversor o el store-dir, o cambió
+  el store path de una dependencia (propagado transitivamente por punto fijo,
+  porque el path input-addressed del dependiente cambia).
+- Las entradas antiguas de 3 columnas se comparan por el nombre completo del
+  store path (`termux-<name>-<version>-<arch|all>`) y se rellenan al
+  reconstruirse; no se fuerzan 3056 reconstrucciones solo por migrar el
+  formato. `--strict-legacy` las marca pendientes si se quiere.
+- `catalog-state-<arch>.json` guarda store-dir, revisión del conversor y
+  sha256 del índice APT.
+
+Verificado en local con el índice real: el x86_64 pasó de 1317 falsos
+pendientes (entrada legacy mal parseada) a 69 reales: 65 actualizaciones de
+versión del índice (curl 8.23→8.24, codex 0.174→0.175...) y 4 dependientes.
+Tests: `tests/test_catalog_checkpoint.py` (11) + los 11 de build-catalog.
+
+### Binary cache HTTP plana
+
+`scripts/cache-index.py` + `scripts/publish-cache.sh` + `publish.yml`:
+
+- Verifica cada NAR (`FileHash`/`FileSize` y `NarHash`/`NarSize`) antes de
+  publicarlo; corrige el orden de bytes de la base32 de Nix (un vector real
+  de narinfo lo cubre en tests).
+- Reescribe `URL:` a una URL absoluta del NAR (Nix la respeta:
+  `parseURLRelative`); el narinfo sigue firmado porque la URL no está en la
+  huella.
+- Deduplica por `FileHash` y reparte NAR en shards de 900 assets de Releases.
+- Estado reanudable `cache-publish-state-<arch>.json`; un tar procesado no se
+  repite y una subida cortada se reanuda leyendo los assets del Release.
+- `narinfo-index-<arch>.tar.gz` acumulado + `nix-cache-info` + `catalog.tsv` +
+  `manifest.json` se publican en el Release del catálogo; Pages despliega el
+  índice (`build-pages-tree.sh`; `pages.yml` también lo incluye para no
+  borrarlo al desplegar el sitio).
+- Al completar el último tar se cruzan el checkpoint entero y las
+  referencias del índice: ningún paquete convertido sin narinfo y ninguna
+  referencia colgando.
+
+Primer lote publicado (tar x86_64-19): 718 narinfos firmados con la clave de
+producción y 718 NAR subidos. El job de verificación del workflow consultó el
+narinfo por HTTPS (`nix path-info --store https://.../cache/x86_64`) y
+materializó un path con su cierre completo con `require-sigs true` y la clave
+de producción, sin cache local. El chequeo final de conteo falló por contar
+`.links` del store (corregido); la sustitución en sí quedó demostrada en el
+log. Aarch64 publicó su primer shard en paralelo.
+
+### pkg real
+
+`scripts/termux-nix`:
+
+- `pkg update` descarga `catalog.tsv` del substituter y lo reemplaza
+  atómicamente (guarda `.bak`).
+- `pkg upgrade` compara cada paquete instalado con el catálogo y, si hay
+  versión nueva, construye un entorno nuevo y lo fija con `nix-env --set`
+  (una generación, una activación) en vez de `nix-env -u '*'`, que no hacía
+  nada útil sobre paths.
+- `pkg reinstall` regenera el entorno con el path del catálogo.
+- `pkg rollback` vuelve la generación anterior y la activa por delta.
+- `pkg files` lista los archivos del store del paquete instalado (no un
+  `find` sobre el perfil).
+- Concurrencia: cerrojo por directorio en `$PREFIX/nix/var/lib/termux-nix/lock`.
+- Probado `pkg update` en Termux Runtime x86_64 contra Pages: 3056 paquetes.
+
+### Bootstrap independiente en CI
+
+`scripts/build-bootstrap.sh` + `bootstrap.yml`:
+
+- Ensambla el prefijo final directamente en
+  `/data/data/com.termux/files/usr` del runner: realiza el cierre de
+  `system-seeds.txt` desde la cache plana, mete el `.deb` de Nix y libblake3
+  como store paths, crea el perfil por defecto, activa el árbol con el motor
+  real, escribe `nix.conf` (substituters, clave, require-sigs, ssl-cert-file),
+  el catálogo y `bin/pkg`, crea el failsafe y empaqueta.
+- `build.yml` publica los `.deb` de nix/libgc/libblake3 en el Release
+  `nix-debs` para que el bootstrap no dependa de artefactos efímeros.
+- El artefacto se instala con `termux-nix bootstrap prepare/install --swap`
+  (mecanismo usr-n ya validado); `dev/bootstrap-e2e.sh` hace el ciclo completo
+  en Termux Runtime.
