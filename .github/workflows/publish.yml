@@ -127,6 +127,11 @@ jobs:
     needs: publish
     if: ${{ inputs.deploy_pages }}
     runs-on: ubuntu-24.04
+    # Mismo grupo que pages.yml: dos runs (x86_64/aarch64) no pueden desplegar
+    # Pages a la vez o uno de los dos falla.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       contents: read
       pages: write
