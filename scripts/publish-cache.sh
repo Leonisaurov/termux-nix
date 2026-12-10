@@ -59,7 +59,7 @@ printf '%s\n' 'experimental-features = nix-command flakes' \
 # Estado, checkpoint e índice previos. Si no existen es la primera ejecución.
 # El Release se reescribe con --clobber mientras otro run publica: se reintenta
 # hasta tener el checkpoint.
-for attempt in 1 2 3 4 5 6 7 8; do
+for attempt in $(seq 1 15); do
   for pattern in "catalog-done-$ARCH.tsv" "catalog-state-$ARCH.json" \
                  "trusted-public-keys.txt"; do
     gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
@@ -69,10 +69,26 @@ for attempt in 1 2 3 4 5 6 7 8; do
   note "checkpoint aún no disponible (intento $attempt); reintentando"
   sleep 20
 done
-gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
-  --pattern "$(basename "$NARINFO_INDEX_TAR")" || true
-gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
-  --pattern "$(basename "$STATE_FILE")" || true
+# Descarga un asset con reintentos: 0 si se descargó o si el Release no lo
+# tiene todavía (primera ejecución); 1 si el Release lo lista pero no baja.
+fetch_asset() {
+  local name=$1 attempt assets
+  for attempt in $(seq 1 10); do
+    if gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" \
+        --clobber --pattern "$name" 2>/dev/null; then
+      return 0
+    fi
+    assets=$(gh release view "$SOURCE_TAG" --repo "$REPO" --json assets \
+      --jq '.assets[].name' 2>/dev/null) || { sleep 15; continue; }
+    printf '%s\n' "$assets" | grep -qxF "$name" || return 0
+    note "asset $name aún no descargable (intento $attempt); reintentando"
+    sleep 15
+  done
+  return 1
+}
+fetch_asset "$(basename "$NARINFO_INDEX_TAR")" \
+  || die "no se pudo descargar el índice acumulado"
+fetch_asset "$(basename "$STATE_FILE")" || die "no se pudo descargar el estado"
 [ -f "$DONE_FILE" ] || die "falta el checkpoint $DONE_FILE"
 if [ -f "$NARINFO_INDEX_TAR" ]; then
   tar -xzf "$NARINFO_INDEX_TAR" -C "$INDEX"
