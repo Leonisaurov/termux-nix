@@ -187,6 +187,9 @@ cleanup_fakes
 echo "== configuración final"
 mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
 write_conf() {
+  # Si la activación dejó un enlace al store, se retira antes de escribir:
+  # escribir a través del enlace modificaría el store (solo lectura).
+  rm -f "$1"
   cat > "$1" <<EOF
 # Nix for Termux: bootstrap independiente (termux-nix).
 experimental-features = nix-command flakes
@@ -223,6 +226,8 @@ fi
 [ -s "$PREFIX/nix/etc/catalog.tsv" ] || die "catalog.tsv vacío"
 
 # bin/pkg nativo: no hay APT en este prefijo.
+# termux-tools del cierre instala su propio bin/pkg: se sustituye.
+rm -f "$PREFIX/bin/pkg"
 cat > "$PREFIX/bin/pkg" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/sh
 # pkg shim del bootstrap termux-nix: despacha al frontend Nix.
@@ -234,8 +239,9 @@ EOF
 chmod 755 "$PREFIX/bin/pkg"
 
 echo "== failsafe y limpieza del journal de ensamblado"
-PATH="$PREFIX/bin:$PATH" PREFIX="$PREFIX" \
-  bash "$PREFIX/nix/bin/termux-nix" failsafe
+# El failsafe usa herramientas del host (tar, sha256sum): el bin del prefijo es
+# payload Termux y no se ejecuta en el runner.
+PREFIX="$PREFIX" bash "$PREFIX/nix/bin/termux-nix" failsafe
 # El journal de la activación inicial se retira: la próxima operación de pkg
 # crea uno nuevo con el inventario completo. El failsafe y las generaciones del
 # perfil quedan como recuperación.
