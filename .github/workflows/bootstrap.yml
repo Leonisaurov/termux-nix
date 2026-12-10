@@ -70,6 +70,13 @@ jobs:
           echo "$NIX_BIN" >> "$GITHUB_PATH"
           "$NIX_BIN/nix" --version
 
+      - name: Preparar prefijo lógico de Termux
+        run: |
+          set -euo pipefail
+          # El prefijo se ensambla en su ruta final; el runner es efímero.
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+
       - name: Índice APT de Termux
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
