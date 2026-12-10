@@ -238,6 +238,23 @@ for base in "${assets_ordered[@]}"; do
       fi
       note "shard $tag: ${#shard_files[@]} NAR"
     done < <(cut -f1 "$shards_out" | sort -un)
+    # Antes de confirmar el índice: cada NAR listado debe existir de verdad en
+    # su Release. Una subida perdida no puede quedar como narinfo válido.
+    while read -r shard; do
+      tag=$NAR_TAG_PREFIX-$shard
+      assets_file=$WORK/assets-$tag.txt
+      gh release view "$tag" --repo "$REPO" --json assets \
+        --jq '.assets[].name' > "$assets_file"
+      missing_assets=$(awk -F'\t' -v s="$shard" '$1 == s { print $3 }' "$shards_out" \
+        | while read -r f; do
+            b=$(basename "$f")
+            grep -qxF "$b" "$assets_file" || printf '%s\n' "$b"
+          done)
+      if [ -n "$missing_assets" ]; then
+        printf '%s\n' "$missing_assets" >&2
+        die "hay NAR del lote que no están en $tag"
+      fi
+    done < <(cut -f1 "$shards_out" | sort -un)
     shard_next=$(python3 - "$shards_out" "$shard_next" <<'PY'
 import sys
 shards = [int(l.split("\t")[0]) for l in open(sys.argv[1]) if l.strip()]
@@ -312,6 +329,40 @@ if missing or dangling:
     sys.exit(1)
 print(f"índice completo: {covered} paquetes del checkpoint, {len(infos)} paths, referencias cerradas")
 PY
+  if [ "${VERIFY_ASSETS:-1}" = 1 ]; then
+    note "auditando los NAR publicados de todos los shards"
+    gh release list --repo "$REPO" --limit 500 --json tagName --jq '.[].tagName' \
+      | grep -E "^$NAR_TAG_PREFIX-[0-9]+$" | sort -V > "$WORK/nar-tags.txt" || true
+    : > "$WORK/published-assets.txt"
+    while read -r tag; do
+      gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' \
+        | sed "s|^|$tag/|" >> "$WORK/published-assets.txt"
+    done < "$WORK/nar-tags.txt"
+    sort -u -o "$WORK/published-assets.txt" "$WORK/published-assets.txt"
+    python3 - "$INDEX" "$WORK/published-assets.txt" <<'PY'
+import sys
+from pathlib import Path
+index, assets = Path(sys.argv[1]), set(Path(sys.argv[2]).read_text().splitlines())
+missing = []
+for p in index.glob("*.narinfo"):
+    for line in p.read_text().splitlines():
+        if line.startswith("URL: "):
+            url = line.split(": ", 1)[1]
+            marker = "/releases/download/"
+            if marker not in url:
+                missing.append(f"{p.name}: URL no publicada {url}")
+                continue
+            tag_name = url.split(marker, 1)[1]
+            if tag_name not in assets:
+                missing.append(f"{p.name}: {tag_name}")
+if missing:
+    print(f"ERROR: {len(missing)} NAR referenciados sin asset", file=sys.stderr)
+    for m in missing[:30]:
+        print("  " + m, file=sys.stderr)
+    sys.exit(1)
+print(f"assets verificados: {len(assets)} NAR publicados, todas las URLs presentes")
+PY
+  fi
 fi
 store_dir=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("store_dir","/data/data/com.termux/files/usr/nix/store"))' "$WORK/catalog-state-$ARCH.json" 2>/dev/null || echo /data/data/com.termux/files/usr/nix/store)
 cat > "$INDEX/nix-cache-info" <<EOF
