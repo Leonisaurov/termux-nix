@@ -56,6 +56,8 @@ jobs:
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    outputs:
+      complete: ${{ steps.publish.outputs.complete }}
     permissions:
       contents: write
     steps:
@@ -85,6 +87,7 @@ jobs:
             https://api.github.com/rate_limit | jq -c '.resources.core'
 
       - name: Publicar lote
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -125,7 +128,9 @@ jobs:
 
   pages:
     needs: publish
-    if: ${{ inputs.deploy_pages }}
+    # Solo se despliega un índice auditado completo: un índice parcial dejaría
+    # la cache publicada peor que no tocarla.
+    if: ${{ inputs.deploy_pages && needs.publish.outputs.complete == 'true' }}
     runs-on: ubuntu-24.04
     # Mismo grupo que pages.yml: dos runs (x86_64/aarch64) no pueden desplegar
     # Pages a la vez o uno de los dos falla.

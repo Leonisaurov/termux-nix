@@ -418,3 +418,8 @@ else
 fi
 
 note "publicación terminada: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos, shard_next=$shard_next"
+# Solo un índice auditado completo puede desplegarse en Pages (lo lee el job
+# `pages` del workflow de publicación).
+if [ "$all_processed" -eq 1 ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "complete=true" >> "$GITHUB_OUTPUT"
+fi
