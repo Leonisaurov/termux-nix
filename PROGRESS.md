@@ -1473,3 +1473,36 @@ producción con `require-sigs = true` y descarga solo los NAR del cierre que
 faltaban (9 de 33; los otros 24 ya estaban). No se descargó el catálogo
 completo. Es la validación en la plataforma objetivo (Bionic) del repositorio
 remoto, no solo en el runner glibc.
+
+### Bootstrap independiente generado en CI
+
+`scripts/build-bootstrap.sh` + `bootstrap.yml`:
+
+- Ensambla el prefijo en su ruta final del runner
+  (`/data/data/com.termux/files/usr`): realiza el cierre de `system-seeds.txt`
+  desde la cache plana (sustituyendo lo publicado y construyendo desde el
+  `.deb` lo que falte), añade los payloads de `nix` y `libblake3` como store
+  paths, crea el perfil por defecto, activa el árbol con el motor real
+  (`--skip-maint`: los scripts de mantenimiento corren en el dispositivo en la
+  primera operación de pkg), escribe `nix.conf` en `nix/etc` y `etc/nix`
+  (substituters, clave, `require-sigs`, `ssl-cert-file`), el catálogo y
+  `bin/pkg`, crea el failsafe y empaqueta con `--hard-dereference`.
+- Gate de bibliotecas: antes de empaquetar se comprueban los `DT_NEEDED` de
+  todo el payload de Nix contra el árbol activado (con la lista blanca de
+  bibliotecas del sistema Android). Un cierre de semillas incompleto falla con
+  la lista exacta de librerías, no genera un bootstrap roto.
+- Runs verdes: `48467824564` (x86_64, primer artefacto de sistema completo) y
+  `48472458116` (aarch64). Tamaño 93-106 MB (con `python` incluido).
+
+E2E `dev/bootstrap-e2e.sh` en Termux Runtime x86_64:
+
+- `prepare` con sha256, swap atómico, `bash`/`nix --version`/`pkg help` del
+  prefijo nuevo, sin `apt-get`, perfil y DB del store, `nix.conf` con
+  `require-sigs`/clave/substituters.
+- `pkg update`, `install 7zip` (paquete fuera del bootstrap, desde la cache
+  plana), `list-installed`, `run`, `files`, `info`, `search`, `reinstall`
+  (generación nueva), `rollback`, `upgrade`, `remove`, `clean` y rollback final
+  del bootstrap al prefijo APT.
+- El intercambio usa `renameat2` (python3); el fallback de doble `mv` no es
+  fiable en Termux Runtime porque `/system` vive dentro del prefijo (TR-007,
+  documentado). En Android real `/system` es independiente.
