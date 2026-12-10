@@ -520,7 +520,8 @@ pkg_install() {
     [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
     lock_acquire
     prev=$(profile_current_path || true)
-    nix_tool nix-env -p "$PROFILE" "${opts[@]}" -i "${specs[@]}"
+    nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
+        "${opts[@]}" -i "${specs[@]}"
     after_profile_change "$prev"
     lock_release
 }
@@ -550,7 +551,8 @@ pkg_remove() {
 set_profile_paths() {
     local tmp=$STATE_DIR/profile-new gen
     rm -rf "$tmp"
-    nix_tool nix-env -p "$tmp" -i "$@" || { rm -rf "$tmp"; return 1; }
+    nix_tool nix-env -p "$tmp" --option narinfo-cache-negative-ttl 0 -i "$@" \
+        || { rm -rf "$tmp"; return 1; }
     gen=$(profile_current_path "$tmp") || { rm -rf "$tmp"; return 1; }
     nix_tool nix-env -p "$PROFILE" --set "$gen"
     rm -rf "$tmp"

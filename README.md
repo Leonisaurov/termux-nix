@@ -10,28 +10,30 @@ sustituir la app oficial de Termux.
 
 ## Estado
 
-Fase 0 completada y primera validación técnica conseguida (2026-12-07):
+Producto en construcción avanzada (2026-12-10). Lo verificado:
 
-- Nix **2.36.0** compila y enlaza para Bionic en Termux Runtime.
-- Store propio en `$PREFIX/nix/store` (sin `/nix`, sin root): `nix eval`,
-  derivaciones, perfiles, generaciones, rollback, GC, export/import de NAR,
-  binary cache firmada y sustitución verificada.
-- Importación inicial de `.deb` oficiales de Termux al store con cierre
-  declarado.
-- Suite funcional de Nix: **109 PASS / 8 FAIL / 21 SKIP** en x86_64 Termux
-  Runtime; los fallos están clasificados como artefactos del entorno de test
-  (root, daemon, chroot store, nixpkgs sin sistema Android), no como fallos del
-  port (ver `PROGRESS.md`).
-- Recetas para termux-packages (`libblake3`, `libgc` con C++ y `nix`):
-  workflow `build` **verde** en x86_64 y aarch64; `.deb` de Nix instalado y
-  probado en Termux Runtime x86_64 y aarch64 (QEMU).
-- Bootstrap mínimo y switch de gestor en coexistencia: `nix-bootstrap-init`
-  importa el perfil firmado y `termux-nix switch --to nix|apt` cambia `pkg`
-  de forma reversible, con frontend `pkg` sobre Nix (M7, Termux Runtime
-  x86_64; falta la activación por generaciones en `$PREFIX`).
+- Nix **2.36.0** compila y enlaza para Bionic; el store vive en
+  `$PREFIX/nix/store` (sin `/nix`, sin root). Evaluador, derivaciones,
+  perfiles, generaciones, rollback, GC, export/import NAR, binary cache
+  firmada y sustitución funcionan en Termux Runtime x86_64.
+- Recetas de termux-packages (`libblake3`, `libgc` con C++ y `nix`) verdes en
+  CI x86_64 y aarch64; los `.deb` se publican en el Release `nix-debs`.
+- Catálogo `main` x86_64 completo convertido (3056 paquetes) y aarch64 en
+  conversión por lotes con checkpoint por huella.
+- Binary cache HTTP plana publicada de forma incremental: narinfos firmados
+  con la clave de producción en GitHub Pages y NAR individuales en Releases,
+  consumible con `require-sigs` sin descargar el catálogo completo.
+- Bootstrap independiente `usr-n` (prefijo completo con Nix, store, perfil,
+  configuración, catálogo y `bin/pkg`), instalable con swap atómico y
+  rollback; `pkg` nativo con update, upgrade, install, remove, reinstall,
+  rollback, search, info, files y clean.
+- Activación por generaciones en `$PREFIX` con conffiles a 3 vías, journal y
+  rollback, validada en Termux Runtime y DroidLoom x86_64 (Android real
+  emulado).
 
-Nada de esto está validado todavía en un teléfono Android real. Ver
-`PROGRESS.md` para el detalle y `PLAN.md` para la hoja de ruta.
+Fuera de alcance por ahora: teléfono físico y aarch64 en dispositivo (decisión
+del usuario, 2026-12-08). Detalle y pendientes exactos: `HANDOFF.md` y
+`PROGRESS.md`; matriz de evidencia: `TESTING.md`.
 
 Los builds lentos (Nix completo, aarch64) corren en **GitHub Actions**
 (`.github/workflows/build.yml`, contenedor oficial de termux-packages); en
