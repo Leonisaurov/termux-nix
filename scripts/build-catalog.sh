@@ -264,6 +264,7 @@ max-jobs = $max_jobs
 EOF
   if [ -n "$substituters_url" ]; then
     printf 'substituters = %s\n' "$substituters_url"
+    printf 'require-sigs = true\n'
     if [ -f "$out_dir/trusted-public-keys.txt" ]; then
       printf 'trusted-public-keys = %s\n' \
         "$(tr '\n' ' ' < "$out_dir/trusted-public-keys.txt")"

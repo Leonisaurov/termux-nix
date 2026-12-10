@@ -59,17 +59,19 @@ printf '%s\n' 'experimental-features = nix-command flakes' \
 # Estado, checkpoint e índice previos. Si no existen es la primera ejecución.
 # El Release se reescribe con --clobber mientras otro run publica: se reintenta
 # hasta tener el checkpoint.
-for attempt in 1 2 3 4 5; do
-  gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
-    --pattern "catalog-done-$ARCH.tsv" \
-    --pattern "catalog-state-$ARCH.json" \
-    --pattern "trusted-public-keys.txt" || true
+for attempt in 1 2 3 4 5 6 7 8; do
+  for pattern in "catalog-done-$ARCH.tsv" "catalog-state-$ARCH.json" \
+                 "trusted-public-keys.txt"; do
+    gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
+      --pattern "$pattern" || true
+  done
   [ -f "$DONE_FILE" ] && break
   note "checkpoint aún no disponible (intento $attempt); reintentando"
-  sleep 15
+  sleep 20
 done
 gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
-  --pattern "$(basename "$NARINFO_INDEX_TAR")" \
+  --pattern "$(basename "$NARINFO_INDEX_TAR")" || true
+gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
   --pattern "$(basename "$STATE_FILE")" || true
 [ -f "$DONE_FILE" ] || die "falta el checkpoint $DONE_FILE"
 if [ -f "$NARINFO_INDEX_TAR" ]; then
