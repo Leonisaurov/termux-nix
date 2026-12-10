@@ -451,11 +451,13 @@ fi
 # borran, el checkpoint diría "hecho" sin nada publicado (pasó en M9b).
 for out in "${built_outputs[@]}"; do
   hash=$(basename "$out" | cut -d- -f1)
-  # Ya publicado en una cache remota distinta: no hace falta en la local.
+  # Ya publicado en una cache remota (tar local ya fusionado o cache plana
+  # HTTP): no hace falta en la local.
   if [ "$same_cache" -eq 0 ] && [ -n "$remote_snapshot" ] \
       && grep -qxF "$hash" "$remote_snapshot"; then
     continue
   fi
+  cache_has "$hash" && continue
   [ -f "$cache_dir/$hash.narinfo" ] \
     || die "output del lote sin narinfo en la cache: $out"
 done
