@@ -43,6 +43,25 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 die() { echo "publish-cache: $*" >&2; exit 1; }
 note() { echo "publish-cache: $*" >&2; }
 
+# El GITHUB_TOKEN de Actions tiene un límite por hora; si quedan pocas
+# peticiones, se espera al reset en vez de fallar a mitad de subida.
+wait_for_rate_limit() {
+  local need=${1:-100} line remaining reset wait now
+  line=$(curl -fsS -H "Authorization: token ${GH_TOKEN:-}" \
+    https://api.github.com/rate_limit 2>/dev/null \
+    | python3 -c 'import json,sys; c=json.load(sys.stdin)["resources"]["core"]; print(c["remaining"], c["reset"])' 2>/dev/null) || return 0
+  read -r remaining reset <<< "$line"
+  note "límite de API: ${remaining} peticiones restantes"
+  if [ "${remaining:-0}" -lt "$need" ]; then
+    now=$(date +%s)
+    wait=$((reset - now + 15))
+    [ "$wait" -gt 0 ] || wait=15
+    [ "$wait" -le 3900 ] || wait=3900
+    note "esperando ${wait}s al reset del límite (necesarias $need)"
+    sleep "$wait"
+  fi
+}
+
 CACHE_ROOT=$WORK/cache-root
 INDEX=$WORK/narinfo-index
 mkdir -p "$WORK" "$INDEX" "$CACHE_ROOT"
@@ -120,6 +139,7 @@ for asset in "${all_tars[@]}"; do
 done
 
 processed_count=0
+wait_for_rate_limit 200
 for base in "${assets_ordered[@]}"; do
   [ "$processed_count" -lt "$MAX_TARS" ] || break
   if python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)' \
