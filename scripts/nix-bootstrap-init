@@ -163,6 +163,10 @@ write_config() {
         fi
         printf 'substituters = %s\n' "$CACHE_URL"
         printf 'trusted-public-keys = %s\n' "$PUBLIC_KEY"
+        printf 'require-sigs = true\n'
+        printf 'connect-timeout = 10\n'
+        printf 'stalled-download-timeout = 60\n'
+        printf 'filetransfer-retry-attempts = 3\n'
     } > "$want"
 
     if [ -f "$CONF_DIR/nix.conf" ]; then

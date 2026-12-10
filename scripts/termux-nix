@@ -536,6 +536,8 @@ pkg_install() {
     lock_acquire
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
+        --option stalled-download-timeout 60 --option connect-timeout 10 \
+        --option filetransfer-retry-attempts 3 \
         "${opts[@]}" -i "${specs[@]}"
     after_profile_change "$prev"
     lock_release
@@ -566,7 +568,7 @@ pkg_remove() {
 set_profile_paths() {
     local tmp=$STATE_DIR/profile-new gen
     rm -rf "$tmp"
-    nix_tool nix-env -p "$tmp" --option narinfo-cache-negative-ttl 0 -i "$@" \
+    nix_tool nix-env -p "$tmp" --option narinfo-cache-negative-ttl 0 --option stalled-download-timeout 60 --option connect-timeout 10 --option filetransfer-retry-attempts 3 -i "$@" \
         || { rm -rf "$tmp"; return 1; }
     gen=$(profile_current_path "$tmp") || { rm -rf "$tmp"; return 1; }
     nix_tool nix-env -p "$PROFILE" --set "$gen"

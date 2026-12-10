@@ -74,6 +74,9 @@ max-jobs = $MAX_JOBS
 substituters = $CACHE_URL
 trusted-public-keys = $public_key
 require-sigs = true
+connect-timeout = 10
+stalled-download-timeout = 60
+filetransfer-retry-attempts = 3
 EOF
 
 # Prefijo Termux falso para el builder de las derivaciones y para los scripts
@@ -218,6 +221,9 @@ ssl-cert-file = $PREFIX/etc/tls/cert.pem
 substituters = $CACHE_URL
 trusted-public-keys = $public_key
 require-sigs = true
+connect-timeout = 10
+stalled-download-timeout = 60
+filetransfer-retry-attempts = 3
 EOF
 }
 write_conf "$PREFIX/nix/etc/nix.conf"
