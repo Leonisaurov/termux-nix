@@ -79,6 +79,11 @@ jobs:
           echo "$NIX_BIN" >> "$GITHUB_PATH"
           "$NIX_BIN/nix" --version
 
+      - name: API rate limit (antes)
+        run: |
+          curl -fsS -H "Authorization: token ${{ github.token }}" \
+            https://api.github.com/rate_limit | jq -c '.resources.core'
+
       - name: Publicar lote
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,6 +116,12 @@ jobs:
             ${{ runner.temp }}/work/catalog.tsv
             ${{ runner.temp }}/work/publish-manifest-${{ env.ARCH }}.json
           if-no-files-found: error
+
+      - name: API rate limit (después)
+        if: always()
+        run: |
+          curl -fsS -H "Authorization: token ${{ github.token }}" \
+            https://api.github.com/rate_limit | jq -c '.resources.core'
 
   pages:
     needs: publish
