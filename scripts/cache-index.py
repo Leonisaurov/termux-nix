@@ -280,8 +280,11 @@ def main() -> int:
         else:
             if shard_count.get(shard, 0) >= args.max_assets_per_shard:
                 shard += 1
+            # El nombre del asset es el nombre del NAR en la cache (base32 de
+            # Nix), que es también el basename del fichero que se sube. Usar
+            # el FileHash en hex generaba URLs a assets inexistentes.
             url = args.nar_base_template.format(
-                arch=args.arch, shard=shard, run=args.run) + f"/{fhash}{suffix}"
+                arch=args.arch, shard=shard, run=args.run) + f"/{base_name}"
             shard_count[shard] = shard_count.get(shard, 0) + 1
             url_by_filehash[fhash] = url
             uploads.append((shard, fhash, nar_path, suffix))
