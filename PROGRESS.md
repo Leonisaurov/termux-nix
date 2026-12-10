@@ -1449,3 +1449,27 @@ reanudación por estado y por lista de assets, descarga independiente de cada
 asset con reintentos, espera al reset del límite antes de publicar, y subida
 de NAR en paralelo por la API de uploads. Aun así el catálogo completo de NAR
 individuales requiere varias horas de CI repartidas (BLOCKERS B13/B14).
+
+### Sustitución desde la cache plana con el Nix real de Termux (Bionic)
+
+En el entorno `recipe-test` (x86_64, backend ns), usando el Nix del `.deb` del
+producto y el store real del entorno:
+
+```
+path = .../8gpi8d054qzzsw4m3zzi5rn8wvvl49ki-termux-7zip-26.06-x86_64
+this path will be fetched (1.6 MiB download, 9.4 MiB unpacked)
+copying path ... from 'https://leonisaurov.github.io/termux-nix/cache/x86_64'...
+antes=124 despues=125 nuevos=1 cierre=1
+```
+
+Y con un cierre de 33 paths (`termux-build-essential`):
+
+```
+antes=125 despues=134 nuevos=9 cierre=33
+```
+
+Es decir: el Nix de Termux consulta el narinfo por HTTPS, acepta la firma de
+producción con `require-sigs = true` y descarga solo los NAR del cierre que
+faltaban (9 de 33; los otros 24 ya estaban). No se descargó el catálogo
+completo. Es la validación en la plataforma objetivo (Bionic) del repositorio
+remoto, no solo en el runner glibc.
