@@ -327,6 +327,8 @@ Pendiente:
 ## Riesgos abiertos
 
 - Dispositivo físico: permisos, SELinux, userns, W^X, espacio.
+- Límite de la API de GitHub para `GITHUB_TOKEN` y hosting de NAR
+  individuales (infraestructura; `BLOCKERS.md` B13/B14).
 - Límite de shebang/path con store largo en kernels Android antiguos.
 - Conffiles/scripts de mantenimiento y colisiones en la activación completa.
 - Tamaño del bootstrap y restricciones de la app Termux.
@@ -338,6 +340,9 @@ Pendiente:
 real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` ·
 `TESTING.md` + `docs/TESTING-RESULTS.md` · `PROGRESS.md` (bitácora) ·
 `BLOCKERS.md` · `REPORT.md` · `docs/adr/` · `docs/ANDROID-CONSTRAINTS.md` ·
+`docs/REMOTE-CACHE.md` (binary cache HTTP plana) ·
+`docs/CI-PIPELINE.md` (workflows) ·
+`docs/DROIDLOOM-DIFFERENCES.md` (emulador vs Android físico) ·
 `docs/PROOT-SANDBOX.md` · `docs/TERMUX-RUNTIME-FINDINGS.md` ·
 `docs/TERMUX-PACKAGES-NOTES.md` · guía web: `site/index.html`
 (https://leonisaurov.github.io/termux-nix/).
