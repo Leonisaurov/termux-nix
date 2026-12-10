@@ -13,11 +13,11 @@ on:
     inputs:
       batch_size:
         description: 'Paquetes por lote'
-        default: '100'
+        default: '150'
         required: false
       max_batches:
         description: 'Lotes por ejecución'
-        default: '1'
+        default: '2'
         required: false
       offset:
         description: 'Salta los primeros N pendientes (muestreo)'
@@ -414,6 +414,6 @@ jobs:
           done
           # Encadena la publicación de la cache HTTP plana (narinfo + NAR).
           gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
-            -f arch=x86_64 -f max_tars=1 || true
+            -f arch=x86_64 -f max_tars=2 || true
           gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
-            -f arch=aarch64 -f max_tars=1 || true
+            -f arch=aarch64 -f max_tars=2 || true
