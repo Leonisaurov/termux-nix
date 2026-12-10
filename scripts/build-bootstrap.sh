@@ -275,6 +275,25 @@ for rel in bin/bash bin/sh bin/pkg nix/bin/termux-nix nix/etc/nix.conf \
   [ -e "$PREFIX/$rel" ] || die "bootstrap incompleto: falta $rel"
 done
 
+echo "== comprobación de bibliotecas del payload de Nix"
+# El binario es Bionic y no se ejecuta en el runner: se validan sus DT_NEEDED
+# contra el árbol activado. Evita publicar un bootstrap que no pueda arrancar
+# Nix (pasó con liblowdown.so.5 ausente del cierre de semillas).
+missing_libs=()
+while IFS= read -r -d '' f; do
+  [ "$(head -c4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 7f454c46 ] || continue
+  while read -r lib; do
+    [ -n "$lib" ] || continue
+    [ -e "$PREFIX/lib/$lib" ] || [ -e "$nix_store_path/lib/$lib" ] \
+      || [ -e "$blake3_store_path/lib/$lib" ] || missing_libs+=("$lib")
+  done < <(readelf -d "$f" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p')
+done < <(find "$nix_store_path" -type f -print0)
+if [ ${#missing_libs[@]} -gt 0 ]; then
+  printf 'bootstrap: faltan bibliotecas para Nix:\n' >&2
+  printf '%s\n' "${missing_libs[@]}" | sort -u >&2
+  die "el cierre de semillas no cubre las dependencias de Nix"
+fi
+
 echo "== empaquetado"
 tar --hard-dereference -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$PREFIX")"
 mv "$OUT.tmp" "$OUT"

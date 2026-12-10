@@ -66,6 +66,14 @@ if [ -L /system ] && [ ! -e "$dest/opt/aosp" ]; then
         echo "copiado opt/aosp al prefijo nuevo (Termux Runtime)"
     fi
 fi
+# Los shims del runtime (libbionic-compat, libuidshim) viven en el prefijo
+# base y no son paquetes del catálogo. En Android real no existen.
+for lib in libbionic-compat.so libuidshim.so; do
+    if [ -e "$PREFIX/lib/$lib" ] && [ ! -e "$dest/lib/$lib" ]; then
+        cp -a "$PREFIX/lib/$lib" "$dest/lib/$lib"
+        echo "copiado $lib al prefijo nuevo (Termux Runtime)"
+    fi
+done
 
 echo "== swap"
 if ! bash "$host/scripts/termux-nix-bootstrap" install --swap --yes; then
@@ -115,7 +123,7 @@ if [ "${KEEP_PREFIX:-0}" != 1 ]; then
     echo "== deshacer el bootstrap"
     # El rollback mueve $PREFIX: se ejecuta con el bash del prefijo anterior
     # (el que quedó en $dest), no con el que se está moviendo.
-    check "bootstrap rollback" env PREFIX="$PREFIX" \
+    check "bootstrap rollback" env PREFIX="$PREFIX" PATH="$dest/bin:$PATH" \
         "$dest/bin/bash" "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
     check "APT de vuelta" "$PREFIX/bin/apt-get" --version
 fi

@@ -252,7 +252,12 @@ EOF
 
     if ! verify_prefix; then
         note "la verificación del prefijo nuevo falló; revirtiendo"
-        do_exchange "$PREFIX" "$dest" || note "AVISO: reversión fallida; usa $rescue"
+        # python3 puede existir solo en el prefijo anterior: se antepone su
+        # bin para el intercambio atómico (el fallback de mv no es fiable si
+        # /system depende del prefijo, como en Termux Runtime).
+        if ! ( PATH="$dest/bin:$PATH"; do_exchange "$PREFIX" "$dest" ); then
+            note "AVISO: reversión fallida; usa el rescue-swap del prefijo"
+        fi
         journal_set phase reverted
         die "swap revertido: el prefijo anterior sigue activo"
     fi
