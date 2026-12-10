@@ -34,6 +34,13 @@ check_out() { # nombre patrón comando...
 }
 
 echo "== preparar $artifact en $dest"
+if [ "${FORCE_MV:-0}" != 1 ]; then
+    # El fallback de doble mv depende de que /system/bin/linker64 siga
+    # resolviendo tras mover el prefijo; en Termux Runtime es un enlace al
+    # prefijo, así que el intercambio debe ser renameat2 (python3).
+    command -v python3 >/dev/null \
+        || { echo "E2E requiere python3 para renameat2 (o FORCE_MV=1 en un entorno con linker real)" >&2; exit 1; }
+fi
 if [ -f "$dest/nix/var/lib/termux-nix/bootstrap-swap.tsv" ]; then
     bash "$host/scripts/termux-nix-bootstrap" rollback --yes >>"$log" 2>&1 || true
 fi
@@ -46,6 +53,19 @@ if ! bash "$host/scripts/termux-nix-bootstrap" prepare --artifact "$artifact" \
     exit 1
 fi
 pass prepare
+
+# En Termux Runtime /system es un enlace DENTRO del prefijo
+# (/system -> .../usr/opt/aosp), así que al intercambiar el prefijo el runtime
+# se queda sin linker. En Android real /system es independiente. Para el E2E se
+# copia opt/aosp al prefijo nuevo; no forma parte del artefacto de producto.
+if [ -L /system ] && [ ! -e "$dest/opt/aosp" ]; then
+    system_target=$(readlink -f /system)
+    if [ -n "$system_target" ] && [ -d "$system_target" ]; then
+        mkdir -p "$dest/opt"
+        cp -a "$system_target" "$dest/opt/aosp"
+        echo "copiado opt/aosp al prefijo nuevo (Termux Runtime)"
+    fi
+fi
 
 echo "== swap"
 if ! bash "$host/scripts/termux-nix-bootstrap" install --swap --yes; then

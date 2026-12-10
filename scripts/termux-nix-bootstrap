@@ -237,7 +237,7 @@ EOF
         bak=$dest.old.$$
         [ -x "$PREFIX/bin/mv" ] || die "no hay mv en $PREFIX para el swap"
         "$PREFIX/bin/mv" "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
-        if ! "$dest/bin/mv" "$dest" "$PREFIX"; then
+        if ! "$bak/bin/mv" "$dest" "$PREFIX"; then
             "$bak/bin/mv" "$bak" "$PREFIX" || true
             die "swap fallido; prefijo original restaurado"
         fi
