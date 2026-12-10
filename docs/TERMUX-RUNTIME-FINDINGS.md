@@ -80,3 +80,21 @@ autorización.
   `ns` (ya se está en un userns).
 - Efecto: el sandbox de Nix no se puede probar aquí. En Android real también
   se espera restringido; pendiente de evidencia en dispositivo.
+
+## TR-007: `/system` vive dentro del prefijo, así que reemplazar `usr/` rompe el runtime
+
+- Observado (2026-12-10, env `recipe-test`): `/system` es un enlace a
+  `data/com.termux/files/usr/opt/aosp` (dentro del prefijo). Al intercambiar
+  `usr` por un prefijo que no contiene `opt/aosp`, los binarios Termux dejan de
+  arrancar: `CANNOT LINK EXECUTABLE ...: library "libbionic-compat.so" not found`
+  o `required file not found`.
+- Además, `/system/bin/linker64` y los shims `libbionic-compat.so` /
+  `libuidshim.so` son parte del prefijo base, no paquetes del catálogo.
+- Android real: `/system` es independiente del prefijo de la app; no aplica.
+- Consecuencia: un swap `usr`↔`usr-n` en Termux Runtime solo funciona si el
+  prefijo nuevo contiene una copia de `opt/aosp` y de los shims. Es un
+  workaround del banco de pruebas (`dev/bootstrap-e2e.sh`), no del producto.
+- Caso mínimo: extraer un prefijo sin `opt/aosp`, intercambiarlo y ejecutar
+  cualquier binario Termux.
+- No se modifica el runtime; en DroidLoom/Android real el E2E no necesita el
+  workaround.
