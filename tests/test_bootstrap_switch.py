@@ -40,6 +40,7 @@ while [ $# -gt 0 ]; do
     -q) mode=query; shift ;;
     -u) mode=upgrade; shift ;;
     --set) mode=set; shift ;;
+    --option) shift 3 ;;
     --installed) shift ;;
     *) names+=("$1"); shift ;;
   esac
@@ -87,6 +88,7 @@ while [ $# -gt 0 ]; do
     -q) mode=query; shift ;;
     -u) mode=upgrade; shift ;;
     --set) mode=set; shift ;;
+    --option) shift 3 ;;
     --rollback) mode=rollback; shift ;;
     --installed) shift ;;
     *) names+=("$1"); shift ;;
@@ -260,7 +262,9 @@ class PkgFrontendTests(PkgFrontendBase):
 
     def test_install_resolves_catalog_and_lists(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
-        self.assertIn(f"nix-env -p {self.profile} -i {self.hello}", self.log_text())
+        log = self.log_text()
+        self.assertIn(f"-p {self.profile}", log)
+        self.assertIn(f"-i {self.hello}", log)
         result = self.run_script(TERMUX_NIX, "pkg", "list-installed")
         self.assertIn("termux-hello-2.12.3-1-x86_64", result.stdout)
 
