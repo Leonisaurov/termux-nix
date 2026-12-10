@@ -18,7 +18,8 @@ host=$(cd "$(dirname "$0")/.." && pwd)
 dest=$PREFIX-n
 passes=0
 fails=0
-log=$(mktemp)
+log=/data/data/com.termux/files/home/bootstrap-e2e.log
+: > "$log"
 
 pass() { passes=$((passes + 1)); printf 'PASS %s\n' "$*"; }
 fail() { fails=$((fails + 1)); printf 'FAIL %s\n' "$*"; }
@@ -126,8 +127,8 @@ if [ "${KEEP_PREFIX:-0}" != 1 ]; then
     echo "== deshacer el bootstrap"
     # El rollback mueve $PREFIX: se ejecuta con el bash del prefijo anterior
     # (el que quedó en $dest), no con el que se está moviendo.
-    check "bootstrap rollback" env PREFIX="$PREFIX" PATH="$dest/bin:$PATH" \
-        "$dest/bin/bash" "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
+    check "bootstrap rollback" env PREFIX="$PREFIX" \
+        bash "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
     check "APT de vuelta" "$PREFIX/bin/apt-get" --version
 fi
 

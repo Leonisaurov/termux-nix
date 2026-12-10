@@ -112,6 +112,9 @@ if [ -n "${SEEDS:-}" ]; then
   read -r -a seeds <<< "$SEEDS"
 else
   mapfile -t seeds < <(grep -vE '^\s*(#|$)' "$SEEDS_FILE")
+  # python3 hace falta en el prefijo para el intercambio atómico del rollback
+  # en dispositivos sin renameat2 nativo desde otro binario.
+  printf '%s\n' "${seeds[@]}" | grep -qxF python || seeds+=(python)
 fi
 seed_args=()
 for seed in "${seeds[@]}"; do seed_args+=(--seed "$seed"); done
@@ -302,6 +305,10 @@ if [ ${#missing_libs[@]} -gt 0 ]; then
   printf '%s\n' "${missing_libs[@]}" | sort -u >&2
   die "el cierre de semillas no cubre las dependencias de Nix"
 fi
+
+# TMPDIR de Termux: la app y termux-exec lo esperan en $PREFIX/tmp.
+mkdir -p "$PREFIX/tmp"
+chmod 700 "$PREFIX/tmp"
 
 echo "== empaquetado"
 tar --hard-dereference -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$PREFIX")"
