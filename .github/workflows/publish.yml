@@ -214,7 +214,10 @@ jobs:
             --option narinfo-cache-positive-ttl 0
           closure=$(nix-store --query --requisites "$PATH_OUT")
           n=$(printf '%s\n' "$closure" | wc -l)
-          materialized=$(find "$NIX_STORE_DIR" -mindepth 1 -maxdepth 1 -type d | wc -l)
+          # Solo paths del store (32 caracteres de hash + guion): el store
+          # puede tener directorios internos como .links.
+          materialized=$(find "$NIX_STORE_DIR" -mindepth 1 -maxdepth 1 -type d \
+            -name '????????????????????????????????-*' | wc -l)
           echo "cierre=$n materializados=$materialized"
           [ "$materialized" -eq "$n" ] || {
             echo "materializados != cierre: se descargó de más o de menos" >&2
