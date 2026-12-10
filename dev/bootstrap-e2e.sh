@@ -99,15 +99,18 @@ check "trusted-public-keys en nix.conf" grep -q '^trusted-public-keys = ' "$conf
 check "substituters en nix.conf" grep -q '^substituters = https://' "$conf"
 
 echo "== ciclo pkg"
+# Paquete NO incluido en el bootstrap y presente en la cache plana.
+pkgname=${PACKAGE:-7zip}
+pkgcmd=${PKG_BIN:-7zz}
 check "pkg update" "$PREFIX/bin/pkg" update
-check "pkg install hello" "$PREFIX/bin/pkg" install hello
-check_out "hello instalado" "hello" "$PREFIX/bin/pkg" list-installed
-check_out "hello ejecuta" "Hello" "$PREFIX/bin/pkg" run hello
-check "pkg files hello" "$PREFIX/bin/pkg" files hello
-check "pkg info hello" "$PREFIX/bin/pkg" info hello
-check "pkg search hello" "$PREFIX/bin/pkg" search hello
+check "pkg install $pkgname" "$PREFIX/bin/pkg" install "$pkgname"
+check_out "$pkgname instalado" "$pkgname" "$PREFIX/bin/pkg" list-installed
+check_out "$pkgname en PATH del perfil" "$pkgcmd" "$PREFIX/bin/pkg" run bash -c "command -v $pkgcmd"
+check "pkg files $pkgname" "$PREFIX/bin/pkg" files "$pkgname"
+check "pkg info $pkgname" "$PREFIX/bin/pkg" info "$pkgname"
+check "pkg search $pkgname" "$PREFIX/bin/pkg" search "^$pkgname$"
 gen1=$(readlink -f "$PREFIX/nix/var/nix/profiles/default" || true)
-check "pkg reinstall hello" "$PREFIX/bin/pkg" reinstall hello
+check "pkg reinstall $pkgname" "$PREFIX/bin/pkg" reinstall "$pkgname"
 gen2=$(readlink -f "$PREFIX/nix/var/nix/profiles/default" || true)
 [ "$gen1" != "$gen2" ] && pass "reinstall crea generación nueva" \
     || fail "reinstall no cambió la generación"
@@ -116,7 +119,7 @@ gen3=$(readlink -f "$PREFIX/nix/var/nix/profiles/default" || true)
 [ "$gen3" = "$gen1" ] && pass "rollback vuelve a la generación anterior" \
     || fail "rollback no volvió ($gen3 != $gen1)"
 check "pkg upgrade" "$PREFIX/bin/pkg" upgrade
-check "pkg remove hello" "$PREFIX/bin/pkg" remove hello
+check "pkg remove $pkgname" "$PREFIX/bin/pkg" remove "$pkgname"
 check "pkg clean" "$PREFIX/bin/pkg" clean
 
 if [ "${KEEP_PREFIX:-0}" != 1 ]; then
