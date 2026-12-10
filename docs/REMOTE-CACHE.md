@@ -62,3 +62,16 @@ El workflow `publish` termina con un job que, en un store lógico limpio:
 
 `scripts/pick-verifiable-path.py` elige el path a verificar cuando el índice
 aún es parcial.
+
+## Límites de la infraestructura
+
+- GitHub Pages aloja los narinfos (texto, ~14 MB para 3 000 paths), no el
+  store: el límite de 1 GB del sitio no da para los NAR.
+- Los NAR son assets individuales de Releases. El `GITHUB_TOKEN` de Actions
+  tiene un límite de peticiones por hora que obliga a repartir la publicación
+  en varios runs; el workflow espera al reset y reanuda por estado.
+- Cada run de `publish` procesa como mucho `max_tars` tars (un tar es la
+  unidad de consistencia: si se corta, el índice no se actualiza).
+- La subida de NAR va en paralelo por la API de uploads; antes de confirmar el
+  índice se comprueba que cada asset prometido existe de verdad en su Release.
+

@@ -129,7 +129,10 @@ if [ "${KEEP_PREFIX:-0}" != 1 ]; then
     # (el que quedó en $dest), no con el que se está moviendo.
     check "bootstrap rollback" env PREFIX="$PREFIX" \
         bash "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
-    check "APT de vuelta" "$PREFIX/bin/apt-get" --version
+    # apt-get se niega a correr como root (el backend ns del laboratorio es
+    # root); se comprueba que el prefijo APT volvió.
+    check "APT de vuelta" test -x "$PREFIX/bin/apt-get"
+    check "dpkg de vuelta" test -x "$PREFIX/bin/dpkg"
 fi
 
 echo "== resumen: $passes PASS / $fails FAIL"
