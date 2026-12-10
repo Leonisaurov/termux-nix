@@ -25,6 +25,7 @@
 #   --journal FILE         journal de la activación
 #   --on-collision MODE    fail | keep | replace (default fail)
 #   --dry-run              no escribe nada; muestra el plan
+#   --skip-maint           no ejecuta preinst/postinst/prerm/postrm (ensamblado de bootstrap)
 #   --revert               revierte una activación previa antes de activar
 #   --rollback             revierte la activación del journal
 #
@@ -41,6 +42,7 @@ UPGRADE_FROM=''
 JOURNAL=''
 ON_COLLISION=fail
 DRY_RUN=0
+SKIP_MAINT=0
 ROLLBACK=0
 REVERT=0
 RECORD_TO=''
@@ -64,6 +66,7 @@ while [ $# -gt 0 ]; do
         --protect) PROTECTED+=("${2-}"); shift 2 ;;
         --on-collision) ON_COLLISION=${2-}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
+        --skip-maint) SKIP_MAINT=1; shift ;;
         --revert) REVERT=1; shift ;;
         --rollback) ROLLBACK=1; shift ;;
         -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -270,6 +273,12 @@ run_maint() { # pkgdir script phase required
     local -a words=()
     f=$pkgdir/nix-support/control/$script
     [ -f "$f" ] || return 0
+    if [ "$SKIP_MAINT" -eq 1 ]; then
+        # Ensamblado del bootstrap en un host que no es Termux: los scripts
+        # se ejecutan en el dispositivo en la primera operación de pkg.
+        note "mantenimiento omitido: $script de $(basename "$pkgdir") ($phase)"
+        return 0
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se ejecuta $script de $(basename "$pkgdir") ($phase)"
         return 0

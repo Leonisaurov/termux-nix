@@ -185,6 +185,7 @@ mkdir -p "$STATE_DIR"
 bash "$PREFIX/nix/bin/termux-nix-activate" \
   --prefix "$PREFIX" --generation "$generation" \
   --journal "$STATE_DIR/activation.tsv" --on-collision replace \
+  --skip-maint \
   --protect "$PREFIX/var"
 cleanup_fakes
 
@@ -247,8 +248,10 @@ echo "== failsafe y limpieza del journal de ensamblado"
 # payload Termux y no se ejecuta en el runner.
 PREFIX="$PREFIX" bash "$PREFIX/nix/bin/termux-nix" failsafe
 # El journal de la activación inicial se retira: la próxima operación de pkg
-# crea uno nuevo con el inventario completo. El failsafe y las generaciones del
-# perfil quedan como recuperación.
+# crea uno nuevo con el inventario completo y ejecuta los scripts de
+# mantenimiento en el dispositivo (aquí se omiten con --skip-maint porque el
+# payload Termux no se ejecuta en el runner). El failsafe y las generaciones
+# del perfil quedan como recuperación.
 rm -f "$STATE_DIR/activation.tsv" "$STATE_DIR/activation.current"
 rm -rf "$STATE_DIR/activation.backup"
 
