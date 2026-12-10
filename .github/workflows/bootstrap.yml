@@ -137,4 +137,6 @@ jobs:
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
             "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz \
             "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.sha256 \
-            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.json
+            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.json \
+            scripts/termux-nix-bootstrap \
+            keys/cache-public.key
