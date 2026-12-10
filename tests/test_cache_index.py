@@ -144,13 +144,15 @@ class CacheIndexTests(unittest.TestCase):
         write_cache(self.cache, [("aaaa-termux-a-1-x86_64", b"data", "")])
         checkpoint = self.dir / "done.tsv"
         checkpoint.write_text(
-            "a\t/data/data/com.termux/files/usr/nix/store/aaaa-termux-a-1-x86_64\tx86_64\t1.0\tsha\trev\t\n")
+            "a\t/data/data/com.termux/files/usr/nix/store/aaaa-termux-a-1-x86_64\tx86_64\t1.0\tsha\trev\t\n"
+            "c\t/data/data/com.termux/files/usr/nix/store/cccc-termux-c-2.5-1-all\tx86_64\n")
         catalog = self.dir / "catalog.tsv"
         proc = self.run_index("--catalog-out", str(catalog), checkpoint=checkpoint)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(
             catalog.read_text(),
-            "a\t1.0\t/data/data/com.termux/files/usr/nix/store/aaaa-termux-a-1-x86_64\n")
+            "a\t1.0\t/data/data/com.termux/files/usr/nix/store/aaaa-termux-a-1-x86_64\n"
+            "c\t2.5-1\t/data/data/com.termux/files/usr/nix/store/cccc-termux-c-2.5-1-all\n")
 
     def test_shards_respetan_el_maximo(self):
         entries = [(f"{i:04x}-termux-p{i}-1-x86_64", bytes([i]), "") for i in range(5)]

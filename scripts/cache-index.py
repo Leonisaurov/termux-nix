@@ -321,6 +321,18 @@ def main() -> int:
                 continue
             name, out = parts[0], parts[1]
             version = parts[3] if len(parts) >= 7 and parts[3] else ""
+            if not version:
+                # Entrada legacy: el nombre del store path es
+                # <hash>-termux-<name>-<version>-<arch|all>.
+                base = out.rsplit("/", 1)[-1]
+                base = base.split("-", 1)[1] if "-" in base else base
+                prefix = f"termux-{name}-"
+                if base.startswith(prefix):
+                    version = base[len(prefix):]
+                    for suffix in (f"-{args.arch}", "-all"):
+                        if version.endswith(suffix):
+                            version = version[:-len(suffix)]
+                            break
             rows.append(f"{name}\t{version}\t{out}")
         args.catalog_out.parent.mkdir(parents=True, exist_ok=True)
         args.catalog_out.write_text("".join(r + "\n" for r in rows))
