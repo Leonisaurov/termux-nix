@@ -153,7 +153,7 @@ add_deb_payload() { # deb name
   [ -d "$payload" ] || die "$deb no instala bajo $PREFIX"
   mkdir -p "$tmp/$name"
   cp -a "$payload/." "$tmp/$name/"
-  out=$(nix-store --add-fixed sha256 "$tmp/$name")
+  out=$(nix-store --add-fixed --recursive sha256 "$tmp/$name")
   rm -rf "$tmp"
   printf '%s\n' "$out"
 }
