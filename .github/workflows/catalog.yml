@@ -260,7 +260,20 @@ jobs:
           if [ "$DRY_RUN" = true ]; then dry_args=(--dry-run); fi
           for _ in $(seq 1 "$MAX_BATCHES"); do
             cache_args=()
-            if [ -d "$OUT/cache" ]; then cache_args=(--cache-url "$OUT/cache"); fi
+            if [ -d "$OUT/cache" ]; then
+              # Cache local completa descargada: úsala tal cual.
+              cache_args=(--cache-url "$OUT/cache")
+            else
+              # Cache HTTP plana publicada: Nix sustituye solo los NAR que
+              # necesita en vez de reconstruir dependencias ya convertidas.
+              pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+              cache_args=(--cache-url "$pages/cache/$ARCH")
+            fi
+            # La clave de producción debe estar entre las confiables.
+            key=$(cat keys/cache-public.key)
+            touch "$OUT/trusted-public-keys.txt"
+            grep -qxF "$key" "$OUT/trusted-public-keys.txt" \
+              || printf '%s\n' "$key" >> "$OUT/trusted-public-keys.txt"
             ok=0
             for attempt in 1 2 3; do
               if scripts/build-catalog.sh \
