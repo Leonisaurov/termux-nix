@@ -4,35 +4,40 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-09 (sesión M9a). Último commit de producto: el
-de la sesión M9a (`git log -1`). Detalle: `PROGRESS.md` M8h-M8j y M9a.
-CI `build` verde (último run `47986769477`, con el `postinst` corregido):
-`nix` compilado para x86_64 y aarch64.
+Última actualización: 2026-12-10 (sesión M9e). Último commit de producto: el
+de la sesión M9e (`git log -1`). Detalle: `PROGRESS.md` M9a-M9e.
+CI `build` verde (run `48428370316`): `nix` x86_64 y aarch64; los `.deb` de
+`nix`, `libgc` y `libblake3` se publican en el Release `nix-debs`.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
 artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
 en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
-ejecutado; corregido el `postinst` que no creaba `var/nix`. Teléfono físico y
-aarch64 en dispositivo quedan **fuera de alcance por ahora** (se retoman solo
-si el usuario lo pide, 2026-12-08). La publicación de Releases está en
-alcance.
+ejecutado; corregido el `postinst` que no creaba `var/nix`.
 M7 validado en Termux Runtime x86_64 (nivel 2) y en Droidloom x86_64
 (Android real emulado, nivel 3, `fails=0`): bootstrap del store/perfil desde
-la cache firmada y switch reversible de `pkg` APT↔Nix (detalle en
-`PROGRESS.md`). El workflow `cache` ya genera perfil y catálogo, pero el
-artefacto de bootstrap con el perfil mínimo aún no se ha lanzado en CI.
+la cache firmada y switch reversible de `pkg` APT↔Nix.
+M9e: binary cache HTTP plana en publicación incremental (narinfos firmados
+con la clave de producción en Pages + NAR individuales en Releases), checkpoint
+del catálogo por huella, `pkg update/upgrade/reinstall/rollback` reales y
+generador del bootstrap `usr-n` en CI. El catálogo x86_64 está completo
+(3056 paquetes); aarch64 en conversión (1134 al cerrar esta nota); la cache
+plana se publica tar a tar y el bootstrap completo se lanza cuando el cierre
+del sistema esté publicado.
+Teléfono físico y aarch64 en dispositivo quedan **fuera de alcance por
+ahora** (se retoman solo si el usuario lo pide, 2026-12-08). Releases sí está
+en alcance y es el mecanismo de distribución.
 
 ## Estado en una frase
 
 Nix 2.36.0 ya es un binario Bionic nativo que funciona con store en
 `$PREFIX/nix/store`; las recetas de termux-packages construyen el `.deb` en
 GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU) y
-en Android real x86_64 (Droidloom). La binary cache firmada se genera en CI
-con paridad de store paths verificada y ya se consume en el dispositivo. El
-bootstrap mínimo (`nix-bootstrap-init`) y el cambio de gestor en coexistencia
-(`termux-nix switch`) funcionan en Termux Runtime x86_64 y Droidloom; la
-activación S1 (`termux-nix activate/deactivate`) está validada en ambos y le
-falta integrarse en `pkg`. Teléfono físico y aarch64 en dispositivo están
-fuera de alcance por ahora; Releases sigue en alcance.
+en Android real x86_64 (Droidloom). La binary cache HTTP plana (narinfos en
+Pages, NAR individuales en Releases) se publica de forma incremental y ya se
+consume por HTTPS; el catálogo x86_64 está completo y el bootstrap
+independiente `usr-n` y `pkg` sobre Nix están implementados y validados en
+laboratorio. Lo que falta para declarar el producto terminado es la
+publicación completa de la cache por arquitectura, el bootstrap completo
+descargable y la validación E2E desde artefactos publicados.
 
 ## Lo que NO hay que repetir
 
@@ -107,7 +112,7 @@ Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello` y
 decidir si `nix` entra al perfil desde CI en vez del puente de la capa 0.
 (teléfono y aarch64 en dispositivo: fuera de alcance por ahora.)
 
-## M9 (en curso) — bootstrap independiente `usr-n` y catálogo completo
+## M9 (en curso) — bootstrap independiente `usr-n`, catálogo y cache remota
 
 Objetivo del producto principal: prefijo Nix propio sin APT ni DPKG y catálogo
 `main` completo convertido y publicado.
@@ -119,33 +124,44 @@ Hecho y verificado (nivel 2, Termux Runtime x86_64):
   --swap` con intercambio atómico `renameat2(RENAME_EXCHANGE)` (invocado por
   `syscall` porque Bionic no exporta el símbolo), verificación y rollback
   automático, `rollback` manual y `status`. Journal y `rescue-swap` dentro del
-  prefijo nuevo.
+  prefijo nuevo. Extracción con `--hard-dereference` (SELinux puede denegar
+  hardlinks).
 - Ciclo validado en `recipe-test`: swap usr↔usr-n, bash/nix/pkg del prefijo
   nuevo, APT ausente, rollback, segundo swap y `pkg install/run/remove bc` sin
-  APT. Tests: `tests/test_bootstrap_prefix.py` (7).
+  APT. Tests: `tests/test_bootstrap_prefix.py`.
 - `scripts/build-catalog.sh` + `.github/workflows/catalog.yml`: conversión del
-  catálogo completo por lotes con checkpoint done/failed, `--keep-going`,
-  cache incremental firmada y publicación en Releases.
+  catálogo completo por lotes con checkpoint por huella, `--keep-going`,
+  cache incremental firmada, sincronización periódica (`schedule`) y
+  reintentos.
+- `scripts/catalog-checkpoint.py`: detecta cambios por versión, SHA256 de
+  origen, revisión del conversor y store paths de dependencias (transitivo).
+- `scripts/publish-cache.sh` + `scripts/cache-index.py` + `publish.yml`:
+  binary cache HTTP plana. Verifica cada NAR (FileHash/FileSize/NarHash/
+  NarSize), re-firma los narinfos con la clave de producción, reescribe la URL
+  a un NAR individual de Release y publica el índice en Pages. Reanudable por
+  estado y por assets del Release.
+- `scripts/build-bootstrap.sh` + `bootstrap.yml`: ensambla el prefijo `usr-n`
+  completo en el runner (cierre de semillas desde la cache plana, `.deb` de Nix
+  y libblake3 como store paths, perfil, activación, nix.conf, catálogo,
+  `bin/pkg`, failsafe) y lo empaqueta para `termux-nix bootstrap`.
+- `pkg update/upgrade/reinstall/rollback/files` reales sobre el perfil.
 
-Pendiente:
+Pendiente (en orden de dependencia):
 
-1. Catálogo: **main x86_64 completo, 3056/3056** en el Release
-   `catalog-cache` (tars troceados a <2 GiB, checkpoint
-   `catalog-done-x86_64.tsv`). La reanudación no descarga la cache
-   (`download_cache=false`). aarch64: encadenando lotes.
-2. **Re-firmar los tars publicados con la clave de producción estable**
-   (M9d): la cache se firmó con claves efímeras por lote y
-   `trusted-public-keys.txt` no las contiene, así que `require-sigs true`
-   rechaza todo path. La pública está en `keys/cache-public.key`; la secreta
-   es el secret `TERMUX_CACHE_SECRET_KEY` y `~/.config/termux-nix/cache-secret.key`.
-   Comando verificado en recipe-test: `nix store sign --store file://<cache>
-   --all --key-file <secreta>` (después `nix store verify --all
-   --sigs-needed 1 --trusted-public-keys "$(cat keys/cache-public.key)"`).
-   Se hace tar a tar en CI: descargar, extraer, firmar, re-empaquetar y subir
-   con `--clobber`; el bootstrap de `v0.1.0-m8` también.
-3. Generador del bootstrap distribuible en CI (empaquetar store+árbol activado
-   desde la cache firmada y publicarlo en Releases) y E2E desde el artefacto.
-4. Validación en DroidLoom del bootstrap instalado.
+1. **Cache plana completa**: publicar todos los tars del catálogo (x86_64 está
+   completo en checkpoint; aarch64 en conversión, 1134/3088 al escribir esto).
+   Cada tar es un run de `publish`; el límite de la API de GitHub obliga a
+   repartirlo. Al procesar el último tar el script verifica checkpoint y
+   referencias completas.
+2. **Bootstrap completo en CI**: lanzar `bootstrap` con las semillas de
+   sistema cuando su cierre esté publicado y publicar `bootstrap-<arch>.tar.gz`
+   + sha256 + manifest en el Release `bootstrap`.
+3. **E2E en Termux Runtime** (`dev/bootstrap-e2e.sh`): instalación limpia del
+   artefacto publicado, repo remoto, instalar/actualizar/eliminar/rollback/
+   recuperación.
+4. **DroidLoom**: repetir el E2E en Android real emulado x86_64.
+5. Repetir el ciclo completo de `pkg` en `recipe-test` tras la poda (HANDOFF
+   M8, sexta ronda) y cerrar la quinta ronda del crítico sobre `2738739`.
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 

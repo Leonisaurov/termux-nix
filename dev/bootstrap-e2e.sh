@@ -93,7 +93,10 @@ check "pkg clean" "$PREFIX/bin/pkg" clean
 
 if [ "${KEEP_PREFIX:-0}" != 1 ]; then
     echo "== deshacer el bootstrap"
-    check "bootstrap rollback" bash "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
+    # El rollback mueve $PREFIX: se ejecuta con el bash del prefijo anterior
+    # (el que quedó en $dest), no con el que se está moviendo.
+    check "bootstrap rollback" env PREFIX="$PREFIX" \
+        "$dest/bin/bash" "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes
     check "APT de vuelta" "$PREFIX/bin/apt-get" --version
 fi
 

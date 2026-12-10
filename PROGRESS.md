@@ -1421,3 +1421,31 @@ log. Aarch64 publicó su primer shard en paralelo.
 - El artefacto se instala con `termux-nix bootstrap prepare/install --swap`
   (mecanismo usr-n ya validado); `dev/bootstrap-e2e.sh` hace el ciclo completo
   en Termux Runtime.
+
+### Consumo real de la cache plana
+
+- `pkg update` en Termux Runtime x86_64 (`recipe-test`) contra Pages: descargó
+  `catalog.tsv` (3056 paquetes) y lo reemplazó; `pkg search`, `pkg info`,
+  `pkg files` y `pkg list-installed` funcionaron sobre el prefijo real.
+- Verificación de sustitución en CI: con un store lógico limpio y
+  `require-sigs true`, el job consultó el narinfo por HTTPS y materializó
+  `termux-resolv-conf` desde `https://leonisaurov.github.io/termux-nix/cache/x86_64`,
+  con el NAR descargado de su asset de Release (URL absoluta en el narinfo).
+  El chequeo de conteo falló por contar `.links` del store; se corrigió el
+  filtro (solo paths `<hash>-*`).
+
+### Límite de la API de GitHub
+
+Con varios workflows concurrentes, el `GITHUB_TOKEN` agotó su límite por hora:
+
+```
+HTTP 403: API rate limit exceeded for installation.
+request ID 8930:45056:B03F9:1F2A53:6B19EDE4, 2026-12-10 00:10:13 UTC
+```
+
+El `release` del catálogo falló al subir y `publish` no pudo resolver el
+Release durante minutos ("release not found"). Mitigaciones implementadas:
+reanudación por estado y por lista de assets, descarga independiente de cada
+asset con reintentos, espera al reset del límite antes de publicar, y subida
+de NAR en paralelo por la API de uploads. Aun así el catálogo completo de NAR
+individuales requiere varias horas de CI repartidas (BLOCKERS B13/B14).
