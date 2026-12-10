@@ -165,7 +165,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache-dir", required=True, type=Path)
     ap.add_argument("--index-dir", required=True, type=Path)
-    ap.add_argument("--nar-dir", required=True, type=Path)
+    ap.add_argument("--nar-dir", type=Path,
+                    help="copia opcional de los NAR para subir (si falta se "
+                         "usa el archivo original de la cache)")
     ap.add_argument("--arch", required=True)
     ap.add_argument("--nar-base-template", required=True,
                     help="URL con {arch}, {shard} y opcionalmente {run}")
@@ -183,9 +185,10 @@ def main() -> int:
 
     cache_dir: Path = args.cache_dir
     index_dir: Path = args.index_dir
-    nar_dir: Path = args.nar_dir
+    nar_dir: Path | None = args.nar_dir
     index_dir.mkdir(parents=True, exist_ok=True)
-    nar_dir.mkdir(parents=True, exist_ok=True)
+    if nar_dir is not None:
+        nar_dir.mkdir(parents=True, exist_ok=True)
 
     existing = load_existing(index_dir)
     # fileHash → URL ya publicada (de narinfos existentes).
@@ -299,17 +302,23 @@ def main() -> int:
         (index_dir / f"{hash_part}.narinfo").write_text("\n".join(text) + "\n")
         new_infos += 1
 
-    # NARs a subir: copia local deduplicada por filehash.
+    # NARs a subir: copia local opcional, deduplicada por filehash.
+    upload_files = []
     for shard_id, fhash, src, suffix in uploads:
-        dst = nar_dir / f"{fhash}{suffix}"
-        if not dst.exists():
-            shutil.copyfile(src, dst)
+        upload_files.append((shard_id, fhash, src, suffix))
+    if nar_dir is not None:
+        upload_files = []
+        for shard_id, fhash, src, suffix in uploads:
+            dst = nar_dir / f"{fhash}{suffix}"
+            if not dst.exists():
+                shutil.copyfile(src, dst)
+            upload_files.append((shard_id, fhash, dst, suffix))
 
     # Shards para el workflow: shard<TAB>filehash<TAB>ruta.
     if args.shards_out:
         with open(args.shards_out, "w") as fh:
-            for shard_id, fhash, _src, suffix in sorted(uploads):
-                fh.write(f"{shard_id}\t{fhash}\t{nar_dir / (fhash + suffix)}\n")
+            for shard_id, fhash, path, _suffix in sorted(upload_files):
+                fh.write(f"{shard_id}\t{fhash}\t{path}\n")
 
     # Catálogo pkg desde el checkpoint (nombre, versión, store path).
     catalog_rows = 0
@@ -354,7 +363,7 @@ def main() -> int:
     index_sha = hashlib.sha256()
     for p in index_infos:
         index_sha.update(p.read_bytes())
-    nars_on_disk = len(list(nar_dir.glob("*.nar.xz"))) if nar_dir.exists() else 0
+    nars_on_disk = len(list(nar_dir.glob("*.nar*"))) if nar_dir and nar_dir.exists() else 0
 
     manifest = {
         "arch": args.arch,

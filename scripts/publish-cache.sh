@@ -45,8 +45,7 @@ note() { echo "publish-cache: $*" >&2; }
 
 CACHE_ROOT=$WORK/cache-root
 INDEX=$WORK/narinfo-index
-NARS=$WORK/nars
-mkdir -p "$WORK" "$INDEX" "$NARS" "$CACHE_ROOT"
+mkdir -p "$WORK" "$INDEX" "$CACHE_ROOT"
 
 # El store lógico de los narinfos es el de Termux: sin esto, `nix store
 # sign/verify --store file://...` rechaza los StorePath del catálogo.
@@ -162,7 +161,7 @@ for base in "${assets_ordered[@]}"; do
   : > "$shards_out"
   note "indexando"
   python3 "$SCRIPT_DIR/cache-index.py" \
-    --cache-dir "$CACHE_DIR" --index-dir "$INDEX" --nar-dir "$NARS" \
+    --cache-dir "$CACHE_DIR" --index-dir "$INDEX" \
     --arch "$ARCH" --nar-base-template "$NAR_URL_TEMPLATE" \
     --run "$RUN_ID" --shard-start "$shard_next" \
     --max-assets-per-shard "$MAX_ASSETS" \
@@ -225,8 +224,6 @@ shards = [int(l.split("\t")[0]) for l in open(sys.argv[1]) if l.strip()]
 print(max(shards + [int(sys.argv[2])]) + 1)
 PY
 )
-    # Los NAR ya están en el Release: libera disco.
-    rm -rf "$NARS" && mkdir -p "$NARS"
   fi
 
   processed_json=$(python3 -c 'import json,sys; l=json.loads(sys.argv[1]); l.append(sys.argv[2]); print(json.dumps(sorted(set(l))))' "$processed_json" "$base")
