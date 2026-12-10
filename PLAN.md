@@ -3,14 +3,19 @@
 Estado: **v0 (2026-12-07)**. Se revisa al cerrar cada hito. Las fases pueden
 reordenarse solo con justificación técnica registrada en `PROGRESS.md`.
 
-Progreso al 2026-12-08: Fase 0 (gate cumplido); Fase 1 en curso (build nativo
-x86_64 PASS en Termux Runtime; recetas `libblake3` y `libgc` validadas con el
-motor de termux-packages, receta `nix` validándose en GitHub Actions);
-Fase 2/3 validadas parcialmente en el PoC (store, evaluador, derivaciones, GC,
-perfiles, cache firmada); Fase 4 iniciada con el prototipo de conversión
-(`hello`, `ripgrep`, cierres de `git`, `python`, `bash`); Fase 6 con cache
-firmada en CI; Fase 8/9 iniciadas con el bootstrap mínimo y el switch de
-coexistencia validados en Termux Runtime x86_64 (M7).
+Progreso al 2026-12-10: Fase 0 (gate cumplido); Fase 1 cerrada (build nativo
+x86_64/aarch64 en CI, recetas `libblake3`, `libgc` y `nix` validadas); Fases
+2/3 validadas (store, evaluador, derivaciones, GC, perfiles, cache firmada);
+Fase 4 con el catálogo `main` x86_64 completo convertido (3056 paquetes) y
+aarch64 en curso; Fase 5 con activación S1 por generaciones y `pkg` nativo
+(update, upgrade, install, remove, reinstall, rollback, files...) validados en
+Termux Runtime y DroidLoom; Fase 6 con la binary cache HTTP plana publicada en
+Pages + Releases (narinfos firmados con la clave de producción y NAR
+individuales, en publicación incremental); Fase 7 con checkpoint por huella y
+sincronización periódica;
+Fases 8/9 con el bootstrap independiente `usr-n`, su generador en CI y el
+swap atómico validado; Fase 10 en curso (validación E2E desde artefactos
+publicados).
 
 Decisiones 2026-12-08: store `$PREFIX/nix` (ADR-0003 aceptada), conversión
 S1 base + S2 selectiva (ADR-0007), single-user sin daemon (ADR-0004), sandbox

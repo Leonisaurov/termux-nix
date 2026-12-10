@@ -108,7 +108,11 @@ echo "== store"
 nix-store --init
 
 echo "== catálogo de semillas"
-mapfile -t seeds < <(grep -vE '^\s*(#|$)' "$SEEDS_FILE")
+if [ -n "${SEEDS:-}" ]; then
+  read -r -a seeds <<< "$SEEDS"
+else
+  mapfile -t seeds < <(grep -vE '^\s*(#|$)' "$SEEDS_FILE")
+fi
 seed_args=()
 for seed in "${seeds[@]}"; do seed_args+=(--seed "$seed"); done
 python3 "$REPO_ROOT/scripts/termux-apt-to-nix.py" \

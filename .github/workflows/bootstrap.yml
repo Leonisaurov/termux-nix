@@ -18,6 +18,10 @@ on:
         description: 'URL de la binary cache (vacío: GitHub Pages del repo)'
         default: ''
         required: false
+      seeds:
+        description: "Semillas separadas por espacios (vacío: scripts/system-seeds.txt; para pruebas rápidas usa un conjunto mínimo)"
+        default: ''
+        required: false
 
 concurrency:
   group: bootstrap-${{ inputs.arch || 'x86_64' }}
@@ -86,6 +90,7 @@ jobs:
       - name: Generar bootstrap
         env:
           CACHE_URL_INPUT: ${{ inputs.cache_url }}
+          SEEDS: ${{ inputs.seeds }}
         run: |
           set -euo pipefail
           CACHE_URL=${CACHE_URL_INPUT:-https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH}
