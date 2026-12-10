@@ -147,24 +147,39 @@ profile_installed_paths() {
     nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null | awk 'NF { print $NF }'
 }
 
-# Nombre de paquete de un output: termux-meta (pkg=) o, si no, el catálogo.
+# Nombre de paquete de un output: termux-meta (pkg=), el catálogo por path o,
+# si el catálogo ya reemplazó esa versión, por el nombre del store path
+# (termux-<name>-..., eligiendo el nombre de paquete más largo que encaje).
 package_name_of() {
-    local path=$1 meta name
+    local path=$1 meta name base best=''
     meta=$path/nix-support/termux-meta
     if [ -f "$meta" ]; then
         name=$(sed -n 's/^pkg=//p' "$meta" | head -1)
         [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
     fi
     if [ -f "$CATALOG" ]; then
-        awk -F'\t' -v p="$path" '$3 == p { print $1; found = 1; exit }
-            END { exit(found ? 0 : 1) }' "$CATALOG" && return 0
+        if awk -F'\t' -v p="$path" '$3 == p { print $1; found = 1; exit }
+                END { exit(found ? 0 : 1) }' "$CATALOG"; then
+            return 0
+        fi
+        base=${path##*/}
+        base=${base#*-}
+        base=${base#termux-}
+        while IFS=$'\t' read -r name _; do
+            [ -n "$name" ] || continue
+            case "$base" in
+                "$name"-*) [ ${#name} -gt ${#best} ] && best=$name ;;
+            esac
+        done < "$CATALOG"
+        [ -n "$best" ] && { printf '%s\n' "$best"; return 0; }
     fi
     return 1
 }
 
 package_version_of() {
-    local path=$1
-    sed -n 's/^version=//p' "$path/nix-support/termux-meta" 2>/dev/null | head -1
+    local path=$1 meta=$1/nix-support/termux-meta
+    [ -f "$meta" ] || return 0
+    sed -n 's/^version=//p' "$meta" | head -1
 }
 
 version_newer() { # candidata instalada

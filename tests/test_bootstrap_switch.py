@@ -79,7 +79,7 @@ exit 0
 
 FAKE_NIX_ENV_TXN = r"""#!/usr/bin/env bash
 printf 'nix-env %s\n' "$*" >> "$FAKE_LOG"
-profile=""; mode=""; names=()
+profile=""; mode=""; names=(); out_path=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -p) profile=$2; shift 2 ;;
@@ -91,6 +91,7 @@ while [ $# -gt 0 ]; do
     --option) shift 3 ;;
     --rollback) mode=rollback; shift ;;
     --installed) shift ;;
+    --out-path) out_path=1; shift ;;
     *) names+=("$1"); shift ;;
   esac
 done
@@ -120,7 +121,9 @@ case "$mode" in
       mv "$FAKE_STATE/tmp" "$FAKE_STATE/installed"
     done
     next_generation ;;
-  query) cut -f1 "$FAKE_STATE/installed" ;;
+  query)
+    if [ "$out_path" -eq 1 ]; then awk '{print $1" "$2}' "$FAKE_STATE/installed"
+    else cut -f1 "$FAKE_STATE/installed"; fi ;;
   set)
     mkdir -p "$(dirname "$profile")"
     n=1; while [ -e "$profile-$n-link" ]; do n=$((n + 1)); done
@@ -275,6 +278,24 @@ class PkgFrontendTests(PkgFrontendBase):
         self.assertIn("-e termux-hello-2.12.3-1-x86_64", self.log_text())
         result = self.run_script(TERMUX_NIX, "pkg", "list-installed")
         self.assertEqual(result.stdout.strip(), "")
+
+    def test_upgrade_replaces_with_catalog_version(self):
+        self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+        newer = "/data/data/com.termux/files/usr/nix/store/" \
+                "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-termux-hello-2.13.0-1-x86_64"
+        self.catalog.write_text(f"hello\t2.13.0\t{newer}\n"
+                                f"bash\t5.3-1\t{self.bash}\n")
+        self.run_script(TERMUX_NIX, "pkg", "upgrade")
+        log = self.log_text()
+        self.assertIn(newer, log)
+        self.assertIn("--set", log)
+
+    def test_upgrade_sin_cambios_no_activa(self):
+        self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+        before = self.log_text().count("--set")
+        result = self.run_script(TERMUX_NIX, "pkg", "upgrade")
+        self.assertIn("todo está ya", result.stderr)
+        self.assertEqual(before, self.log_text().count("--set"))
 
     def test_remove_unknown_fails(self):
         result = self.run_script(TERMUX_NIX, "pkg", "remove", "nope", check=False)
