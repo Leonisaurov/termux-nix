@@ -95,7 +95,7 @@
 
   <section id="estado">
     <h2>Estado real</h2>
-    <p>Lo que está comprobado y lo que no, sin redondear. Última actualización: 2026-12-08.</p>
+    <p>Lo que está comprobado y lo que no, sin redondear. Última actualización: 2026-12-10.</p>
     <table>
       <thead>
         <tr><th scope="col">Pieza</th><th scope="col">Estado</th><th scope="col">Dónde se comprobó</th></tr>
@@ -106,11 +106,11 @@
         <tr><td>Perfiles, generaciones, rollback, GC, export/import NAR</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime</td></tr>
         <tr><td>Binary cache firmada (ed25519) y sustitución</td><td><span class="tag ok">Funciona</span></td><td>CI <code>cache</code> verde; artefacto consumido en Termux Runtime y Droidloom</td></tr>
         <tr><td>Imagen <code>nix</code> + dependencias <code>libgc</code>/<code>libblake3</code> en termux-packages</td><td><span class="tag ok">Funciona</span></td><td>CI <code>build</code> x86_64 y aarch64</td></tr>
-        <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag wip">Prototipo</span></td><td>3041 de 3046 paquetes resueltos, sin ciclos; <code>valkey</code> pendiente</td></tr>
-        <tr><td>Activación S1 (<code>termux-link</code>): colisiones, journal, rollback, conffiles</td><td><span class="tag wip">Prototipo</span></td><td>Termux Runtime</td></tr>
-        <tr><td>Bootstrap mínimo y switch APT↔Nix reversible</td><td><span class="tag wip">Prototipo</span></td><td>Termux Runtime x86_64 y Droidloom x86_64 (Android emulado)</td></tr>
-        <tr><td>Activación S1 de la generación en <code>$PREFIX</code> y Nix como gestor principal</td><td><span class="tag no">Diseño</span></td><td><code>ACTIVATION-DESIGN.md</code>, siguiente hito M8</td></tr>
-        <tr><td>Teléfono físico · aarch64 real</td><td><span class="tag no">Pendiente</span></td><td>Droidloom es un emulador x86_64 con SELinux deshabilitado</td></tr>
+        <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag ok">x86_64 completa</span></td><td>3056 paquetes x86_64 con checkpoint por huella; aarch64 en conversión por lotes</td></tr>
+        <tr><td>Binary cache HTTP plana (narinfo en Pages, NAR individuales)</td><td><span class="tag wip">En publicación</span></td><td>Firmada con la clave de producción; Nix consulta el narinfo por HTTPS y descarga solo el NAR necesario (verificado en CI)</td></tr>
+        <tr><td>Activación S1: colisiones, journal, rollback, conffiles</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime y Droidloom x86_64 (Android emulado)</td></tr>
+        <tr><td>Bootstrap independiente <code>usr-n</code> y <code>pkg</code> sobre Nix</td><td><span class="tag wip">En validación</span></td><td>Swap atómico y rollback validados; generador en CI y E2E desde Releases en curso</td></tr>
+        <tr><td>Teléfono físico · aarch64 real</td><td><span class="tag no">Fuera de alcance</span></td><td>Decisión del usuario (2026-12-08); Droidloom es un emulador x86_64 con SELinux deshabilitado</td></tr>
       </tbody>
     </table>
     <p class="note">Detalle verificable: <a href="https://github.com/Leonisaurov/termux-nix/blob/main/PROGRESS.md">PROGRESS.md</a> · matriz de niveles de evidencia: <a href="https://github.com/Leonisaurov/termux-nix/blob/main/TESTING.md">TESTING.md</a>.</p>
