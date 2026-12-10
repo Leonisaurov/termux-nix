@@ -170,33 +170,38 @@ for base in "${assets_ordered[@]}"; do
       uploaded=$WORK/uploaded-$tag.txt
       gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' \
         > "$uploaded" 2>/dev/null || : > "$uploaded"
-      for ((i = 0; i < ${#shard_files[@]}; i += 100)); do
-        chunk=()
-        for f in "${shard_files[@]:i:100}"; do
-          grep -qxF "$(basename "$f")" "$uploaded" || chunk+=("$f")
-        done
-        [ ${#chunk[@]} -gt 0 ] || continue
-        ok=0
-        for attempt in 1 2 3 4 5; do
-          if gh release upload "$tag" "${chunk[@]}" --repo "$REPO"; then
-            ok=1
-            break
-          fi
-          note "reintento de subida ($attempt) para $tag"
-          sleep $((attempt * 20))
-          # Una subida en bloque puede fallar a mitad: se relee lo que sí
-          # llegó y solo se reintenta lo que falta.
-          gh release view "$tag" --repo "$REPO" --json assets \
-            --jq '.assets[].name' > "$uploaded" 2>/dev/null || true
-          mapfile -t chunk < <(for f in "${chunk[@]}"; do
-            grep -qxF "$(basename "$f")" "$uploaded" || printf '%s\n' "$f"
-          done)
-          [ ${#chunk[@]} -gt 0 ] || { ok=1; break; }
-        done
-        [ "$ok" -eq 1 ] || die "no se pudieron subir ${#chunk[@]} NAR a $tag"
-        for f in "${chunk[@]}"; do basename "$f"; done >> "$uploaded"
-      done
-      note "subidos a $tag: ${#shard_files[@]} NAR"
+      mapfile -t todo < <(for f in "${shard_files[@]}"; do
+        grep -qxF "$(basename "$f")" "$uploaded" || printf '%s\n' "$f"
+      done)
+      if [ ${#todo[@]} -gt 0 ]; then
+        release_id=$(gh release view "$tag" --repo "$REPO" --json databaseId --jq .databaseId)
+        export GH_TOKEN REPO release_id UPLOADED=$uploaded
+        # Subidas en paralelo con la API de assets (curl directo al endpoint de
+        # uploads): es el cuello de botella del catálogo completo. Un fallo se
+        # reintenta; si persiste, el run muere y el siguiente reanuda porque el
+        # estado real es la lista de assets del Release.
+        if printf '%s\0' "${todo[@]}" | xargs -0 -r -n1 -P4 bash -c '
+            f=$1; name=$(basename "$f")
+            for a in 1 2 3; do
+              if curl -fsS --retry 2 -X POST \
+                   -H "Authorization: token $GH_TOKEN" \
+                   -H "Content-Type: application/octet-stream" \
+                   --data-binary @"$f" \
+                   "https://uploads.github.com/repos/$REPO/releases/$release_id/assets?name=$name" \
+                   >/dev/null; then
+                printf "%s\n" "$name" >> "$UPLOADED"
+                exit 0
+              fi
+              sleep $((a * 10))
+            done
+            echo "falló la subida de $name" >&2
+            exit 1' _; then
+          note "NAR subidos a $tag: ${#todo[@]}"
+        else
+          die "no se pudieron subir todos los NAR a $tag"
+        fi
+      fi
+      note "shard $tag: ${#shard_files[@]} NAR"
     done < <(cut -f1 "$shards_out" | sort -un)
     shard_next=$(python3 - "$shards_out" "$shard_next" <<'PY'
 import sys
