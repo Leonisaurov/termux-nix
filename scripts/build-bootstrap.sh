@@ -190,11 +190,19 @@ bash "$PREFIX/nix/bin/termux-nix-activate" \
 cleanup_fakes
 
 echo "== configuración final"
+ls -ld "$PREFIX/etc" "$PREFIX/etc/nix" "$PREFIX/etc/nix/nix.conf" 2>/dev/null || true
 mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
 write_conf() {
-  # Si la activación dejó un enlace al store, se retira antes de escribir:
-  # escribir a través del enlace modificaría el store (solo lectura).
-  rm -f "$1"
+  # Si la activación dejó un enlace (o el directorio entero) del store, se
+  # retira antes de escribir: escribir a través del enlace modificaría el
+  # store (solo lectura).
+  local dir
+  dir=$(dirname "$1")
+  if ! rm -f "$1" 2>/dev/null; then
+    note "no se pudo retirar $1; se reemplaza $dir"
+    rm -rf "$dir" 2>/dev/null || true
+  fi
+  mkdir -p "$dir"
   cat > "$1" <<EOF
 # Nix for Termux: bootstrap independiente (termux-nix).
 experimental-features = nix-command flakes
