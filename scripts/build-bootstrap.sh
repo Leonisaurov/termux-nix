@@ -284,6 +284,15 @@ while IFS= read -r -d '' f; do
   [ "$(head -c4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 7f454c46 ] || continue
   while read -r lib; do
     [ -n "$lib" ] || continue
+    case "$lib" in
+      # Bibliotecas del sistema Android (no viven en el prefijo).
+      libc.so|libdl.so|libm.so|liblog.so|libandroid.so|libstdc++.so) continue ;;
+    esac
+    if [ "${lib#/}" != "$lib" ]; then
+      # NEEDED con ruta absoluta (p. ej. libsqlite3.so de Termux).
+      [ -e "$lib" ] || missing_libs+=("$lib")
+      continue
+    fi
     [ -e "$PREFIX/lib/$lib" ] || [ -e "$nix_store_path/lib/$lib" ] \
       || [ -e "$blake3_store_path/lib/$lib" ] || missing_libs+=("$lib")
   done < <(readelf -d "$f" 2>/dev/null | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p')

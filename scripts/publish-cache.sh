@@ -121,9 +121,21 @@ if [ -f "$STATE_FILE" ]; then
 fi
 note "estado: shard_next=$shard_next tars procesados=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$processed_json")"
 
-mapfile -t all_tars < <(gh release view "$SOURCE_TAG" --repo "$REPO" \
-  --json assets --jq '.assets[].name' \
-  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$" | sort -V)
+assets_text=''
+for attempt in 1 2 3 4 5; do
+  if assets_text=$(gh release view "$SOURCE_TAG" --repo "$REPO" --json assets \
+      --jq '.assets[].name' 2>/dev/null); then
+    break
+  fi
+  note "no se pudo leer el Release (intento $attempt); reintentando"
+  sleep 15
+done
+mapfile -t all_tars < <(printf '%s\n' "$assets_text" \
+  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$" | sort -V || true)
+if [ ${#all_tars[@]} -eq 0 ]; then
+  note "el Release no tiene tars del catálogo para $ARCH; nada que publicar"
+  exit 0
+fi
 # Bases en orden: cada tar troceado se trata como una sola unidad.
 assets_ordered=()
 declare -A emitted=()
@@ -288,6 +300,7 @@ for base in "${assets_ordered[@]}"; do
   python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in json.loads(sys.argv[1]) else 1)' \
     "$processed_json" "$base" || all_processed=0
 done
+[ ${#assets_ordered[@]} -gt 0 ] || all_processed=0
 if [ "$all_processed" -eq 1 ]; then
   note "todos los tars procesados: verificando checkpoint y referencias"
   python3 - "$DONE_FILE" "$INDEX" "$ARCH" <<'PY'
@@ -332,7 +345,7 @@ PY
   if [ "${VERIFY_ASSETS:-1}" = 1 ]; then
     note "auditando los NAR publicados de todos los shards"
     gh release list --repo "$REPO" --limit 500 --json tagName --jq '.[].tagName' \
-      | grep -E "^$NAR_TAG_PREFIX-[0-9]+$" | sort -V > "$WORK/nar-tags.txt" || true
+      | grep -E "^$NAR_TAG_PREFIX(-[0-9]+)+$" | sort -V > "$WORK/nar-tags.txt" || true
     : > "$WORK/published-assets.txt"
     while read -r tag; do
       gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' \
