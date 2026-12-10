@@ -49,10 +49,13 @@ verificación completa es posterior al intercambio, con rollback automático.
 La verificación de firmas del store (`nix store verify`) también es posterior:
 antes solo hay sha256 del artefacto.
 
-Limitaciones: el generador del artefacto en CI aún no existe; el exchange usa
-python3 (sin él, doble `mv` con reversión); Termux oficial no permite
+Limitaciones (actualizado 2026-12-10): el generador del artefacto existe en CI
+(`scripts/build-bootstrap.sh` + `bootstrap.yml`) y produce el prefijo completo
+desde la cache plana; el exchange usa python3 (incluido en el bootstrap) y, sin
+él, doble `mv` con reversión (no fiable si `/system` depende del prefijo, como
+en Termux Runtime; en Android real es independiente). Termux oficial no permite
 automatizar la sesión failsafe, así que el swap corre desde una sesión normal
-con el prefijo anterior conservado.
+con el prefijo anterior conservado y `rescue-swap` como red de seguridad.
 
 ## Uso (laboratorio)
 
