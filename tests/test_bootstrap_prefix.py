@@ -2,6 +2,7 @@
 """Tests del bootstrap de prefijo independiente (termux-nix-bootstrap)."""
 import hashlib
 import os
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -21,6 +22,7 @@ class BootstrapBase(unittest.TestCase):
         self.prefix.mkdir()
         (self.prefix / "bin").mkdir()
         (self.prefix / "bin" / "marca-vieja").write_text("viejo\n")
+        (self.prefix / "bin" / "mv").symlink_to(shutil.which("mv"))
         self.env = {**os.environ, "PREFIX": str(self.prefix)}
 
     def tearDown(self):
@@ -44,6 +46,7 @@ class BootstrapBase(unittest.TestCase):
             path.write_text(f"#!/bin/sh\necho {text}\nexit 0\n")
             path.chmod(0o755)
         (root / "bin" / "sh").symlink_to(root / "bin" / "bash")
+        (root / "bin" / "mv").symlink_to(shutil.which("mv"))
         (root / "nix" / "bin").mkdir(parents=True)
         (root / "nix" / "bin" / "termux-nix").write_text("#!/bin/sh\n")
         store = root / "nix" / "store" / "abc-nix-2.36.0" / "bin"
@@ -102,6 +105,20 @@ class PrepareTests(BootstrapBase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no está completo", result.stderr)
 
+    def test_prepare_accepts_links_to_final_prefix(self):
+        # El árbol activado del bootstrap apunta al prefijo FINAL: antes del
+        # swap esos enlaces cuelgan y no deben invalidar el artefacto.
+        src = self.base / "src"
+        self.make_prefix(src, "nuevo")
+        (src / "bin" / "bash").unlink()
+        (src / "bin" / "bash").symlink_to(
+            "/data/data/com.termux/files/usr/nix/store/abc-bash/bin/bash")
+        artifact = self.base / "bootstrap.tar.gz"
+        self.make_artifact(artifact, src)
+        self.run_bootstrap("prepare", "--artifact", str(artifact),
+                           "--dest", str(self.dest))
+        self.assertTrue((self.dest / "bin" / "bash").is_symlink())
+
     def test_prepare_rejects_links_to_temp_prefix(self):
         src = self.base / "src"
         self.make_prefix(src, "nuevo")
@@ -159,6 +176,19 @@ class SwapTests(BootstrapBase):
         self.run_bootstrap("rollback", "--yes")
         self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
         self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
+
+    def test_swap_with_forced_mv_fallback(self):
+        # Sin renameat2/python3: doble mv con rutas absolutas del prefijo.
+        self.prepare()
+        env = {**self.env, "TERMUX_NIX_FORCE_MV": "1"}
+        subprocess.run(["bash", str(SCRIPT), "install", "--swap", "--yes",
+                        "--dest", str(self.dest)], env=env, check=True,
+                       capture_output=True, text=True)
+        self.assertEqual((self.prefix / "marca").read_text(), "nuevo\n")
+        self.assertTrue((self.dest / "bin" / "marca-vieja").exists())
+        subprocess.run(["bash", str(SCRIPT), "rollback", "--yes"], env=env,
+                       check=True, capture_output=True, text=True)
+        self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
 
     def test_rollback_without_journal_fails(self):
         result = self.run_bootstrap("rollback", "--yes", check=False)

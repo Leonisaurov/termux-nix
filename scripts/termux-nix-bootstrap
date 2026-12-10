@@ -75,10 +75,12 @@ journal_set() { # clave valor
 
 require_structure() {
     local dir=$1 rel missing=()
+    # Un enlace al prefijo final es válido aunque cuelgue antes del swap.
+    exists() { [ -e "$1" ] || [ -L "$1" ]; }
     for rel in bin/bash bin/sh bin/pkg nix/bin/termux-nix \
             nix/var/nix/db/db.sqlite nix/var/nix/profiles/default \
             nix/etc/nix.conf; do
-        [ -e "$dir/$rel" ] || missing+=("$rel")
+        exists "$dir/$rel" || missing+=("$rel")
     done
     ls -d "$dir"/nix/store/*-nix-* >/dev/null 2>&1 \
         || missing+=("nix/store/*-nix-*")
@@ -135,12 +137,14 @@ cmd_prepare() {
     extract=$DEST.tmp.$$
     rm -rf "$extract"
     mkdir -p "$extract"
-    # tar -p conserva modos y symlinks; --hard-dereference evita hardlinks,
-    # que SELinux de Termux puede denegar. El owner solo importa ejecutando
-    # como root en el laboratorio.
-    tar -xp --hard-dereference -f "$artifact" -C "$extract" || { rm -rf "$extract"; die "extracción fallida"; }
+    # tar -p conserva modos y symlinks; --hard-dereference evita hardlinks
+    # (SELinux de Termux puede denegarlos) y --no-same-owner evita heredar el
+    # uid del runner (en el dispositivo manda el usuario que instala).
+    tar -xp --hard-dereference --no-same-owner -f "$artifact" -C "$extract" \
+        || { rm -rf "$extract"; die "extracción fallida"; }
     # Acepta el prefijo en la raíz del tar o bajo usr/.
-    if [ ! -e "$extract/bin/bash" ] && [ -e "$extract/usr/bin/bash" ]; then
+    if [ ! -e "$extract/bin/bash" ] && [ ! -L "$extract/bin/bash" ] \
+            && { [ -e "$extract/usr/bin/bash" ] || [ -L "$extract/usr/bin/bash" ]; }; then
         extract=$extract/usr
     fi
     require_structure "$extract"
@@ -214,9 +218,9 @@ PY
             exit 0
         fi
     fi
-    mv "$NEW" "$NEW.rescue.$$"
-    mv "$OLD" "$NEW"
-    mv "$NEW.rescue.$$" "$OLD"
+    "$NEW/bin/mv" "$NEW" "$NEW.rescue.$$"
+    "$OLD/bin/mv" "$OLD" "$NEW"
+    "$NEW/bin/mv" "$NEW.rescue.$$" "$OLD"
     echo "rescue: intercambio deshecho (mv)"
 ' bash "$NEW" "$OLD"
 EOF
@@ -226,13 +230,18 @@ EOF
     note "intercambiando $PREFIX <-> $dest"
     if ! exchange_paths "$PREFIX" "$dest"; then
         # Fallback sin python3 o sin renameat2: doble mv con reversión.
+        # Las herramientas no pueden resolverse por PATH: al mover el prefijo
+        # desaparecen y bash conservaría la ruta cacheada. Se usan rutas
+        # absolutas del prefijo que toca en cada paso (cada binario encuentra
+        # sus libs por RUNPATH relativo a su propia ubicación).
         bak=$dest.old.$$
-        mv "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
-        if ! mv "$dest" "$PREFIX"; then
-            mv "$bak" "$PREFIX"
+        [ -x "$PREFIX/bin/mv" ] || die "no hay mv en $PREFIX para el swap"
+        "$PREFIX/bin/mv" "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
+        if ! "$dest/bin/mv" "$dest" "$PREFIX"; then
+            "$bak/bin/mv" "$bak" "$PREFIX" || true
             die "swap fallido; prefijo original restaurado"
         fi
-        if ! mv "$bak" "$dest"; then
+        if ! "$PREFIX/bin/mv" "$bak" "$dest"; then
             note "AVISO: el prefijo anterior quedó en $bak; muévelo a $dest a mano"
             journal_set old_prefix "$bak"
         fi
@@ -257,6 +266,9 @@ EOF
 # símbolo renameat2; se invoca por syscall(2) con el número de cada arch.
 exchange_paths() {
     local a=$1 b=$2
+    # TERMUX_NIX_FORCE_MV=1 fuerza el camino portable (dispositivos sin
+    # renameat2 o sin python3); también lo usan los tests.
+    [ "${TERMUX_NIX_FORCE_MV:-0}" = 1 ] && return 1
     command -v python3 >/dev/null 2>&1 || return 1
     python3 - "$a" "$b" <<'PY'
 import ctypes, os, platform, sys
@@ -283,7 +295,8 @@ do_exchange() {
     local a=$1 b=$2 tmp
     exchange_paths "$a" "$b" && return 0
     tmp=$a.swap.$$
-    mv "$a" "$tmp" && mv "$b" "$a" && mv "$tmp" "$b"
+    # Rutas absolutas: mover el prefijo invalida las herramientas del PATH.
+    "$a/bin/mv" "$a" "$tmp" && "$b/bin/mv" "$b" "$a" && "$a/bin/mv" "$tmp" "$b"
 }
 
 verify_prefix() {
