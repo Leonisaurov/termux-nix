@@ -111,6 +111,11 @@ fetch_asset "$(basename "$STATE_FILE")" || die "no se pudo descargar el estado"
 if [ -f "$NARINFO_INDEX_TAR" ]; then
   tar -xzf "$NARINFO_INDEX_TAR" -C "$INDEX"
   note "índice previo: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos"
+  # En un run sin tars nuevos, el catálogo reutilizable es el del índice
+  # previo (subirlo vacío da HTTP 400 en la API de assets).
+  if [ -s "$INDEX/catalog.tsv" ]; then
+    cp "$INDEX/catalog.tsv" "$CATALOG_OUT"
+  fi
 fi
 
 shard_next=1
@@ -413,8 +418,20 @@ if [ -f "$NARINFO_INDEX_TAR" ] && cmp -s "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDE
   rm -f "$NARINFO_INDEX_TAR.tmp"
 else
   mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
-  gh release upload "$SOURCE_TAG" --repo "$REPO" --clobber \
-    "$NARINFO_INDEX_TAR" "$STATE_FILE" "$MANIFEST_OUT" "$CATALOG_OUT"
+  upload_files=("$NARINFO_INDEX_TAR" "$STATE_FILE" "$MANIFEST_OUT")
+  # Un catalog.tsv vacío rompe la subida (HTTP 400): solo se sube con contenido.
+  if [ -s "$CATALOG_OUT" ]; then upload_files+=("$CATALOG_OUT"); fi
+  ok=0
+  for attempt in 1 2 3; do
+    if gh release upload "$SOURCE_TAG" "${upload_files[@]}" \
+        --repo "$REPO" --clobber; then
+      ok=1
+      break
+    fi
+    note "reintento de subida del índice ($attempt)"
+    sleep 20
+  done
+  [ "$ok" -eq 1 ] || die "no se pudo subir el índice acumulado"
 fi
 
 note "publicación terminada: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos, shard_next=$shard_next"
