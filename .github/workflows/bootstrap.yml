@@ -111,11 +111,10 @@ jobs:
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
-          meta_args=()
           if [ -n "${METADATA_SECRET_KEY:-}" ]; then
             printf '%s\n' "$METADATA_SECRET_KEY" > "$RUNNER_TEMP/catalog-metadata.key.pem"
             chmod 600 "$RUNNER_TEMP/catalog-metadata.key.pem"
-            meta_args=(METADATA_KEY_FILE="$RUNNER_TEMP/catalog-metadata.key.pem")
+            export METADATA_KEY_FILE="$RUNNER_TEMP/catalog-metadata.key.pem"
           fi
           CACHE_URL=${CACHE_URL_INPUT:-https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH}
           echo "cache: $CACHE_URL"
@@ -128,7 +127,6 @@ jobs:
             PACKAGES_INDEX="$RUNNER_TEMP/Packages" \
             NIX_DEB=$(ls "$RUNNER_TEMP"/debs/nix_*.deb | head -1) \
             LIBBLAKE3_DEB=$(ls "$RUNNER_TEMP"/debs/libblake3_*.deb | head -1) \
-            "${meta_args[@]+"${meta_args[@]}"}" \
             bash scripts/build-bootstrap.sh
 
       - name: Subir artefacto
