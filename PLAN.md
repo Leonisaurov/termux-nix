@@ -11,7 +11,7 @@ aarch64 en curso; Fase 5 con activación S1 por generaciones y `pkg` nativo
 (update, upgrade, install, remove, reinstall, rollback, files...) validados en
 Termux Runtime y DroidLoom; Fase 6 con la binary cache HTTP plana publicada en
 Pages + Releases (narinfos firmados con la clave de producción y NAR
-individuales, en publicación incremental); Fase 7 con checkpoint por huella y
+individuales, completa y auditada en ambas arquitecturas); Fase 7 con checkpoint por huella y
 sincronización periódica;
 Fases 8/9 con el bootstrap independiente `usr-n`, su generador en CI y el
 swap atómico validado; Fase 10 en curso (validación E2E desde artefactos

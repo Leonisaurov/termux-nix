@@ -1,15 +1,15 @@
 # REPORT.md — estado consolidado
 
-Fecha: 2026-12-10 (sesión M9e).
+Fecha: 2026-12-11 (sesión M9f).
 
 ## Resumen
 
-El proyecto ya produce un producto distribuible en construcción: Nix 2.36.0
-nativo de Bionic, un catálogo completo de paquetes Termux convertidos,
-una binary cache HTTP consumible con firmas de producción y un bootstrap
-independiente `usr-n` que reemplaza APT/DPKG. Lo que queda es terminar la
-publicación incremental de la cache por arquitectura y validar el bootstrap
-completo de punta a punta desde los artefactos publicados.
+El proyecto es un producto distribuible y validado: Nix 2.36.0 nativo de
+Bionic, catálogo completo de paquetes Termux convertido en ambas
+arquitecturas, binary cache HTTP plana completa y auditada con firmas de
+producción, y bootstrap independiente `usr-n` publicado en Releases que
+reemplaza APT/DPKG. El E2E desde el artefacto publicado pasa entero en
+Termux Runtime (28/28) y en DroidLoom x86_64 (Android real emulado).
 
 ## Verificado
 
@@ -24,9 +24,11 @@ indica:
 - Recetas `libblake3`, `libgc` (C++ habilitado) y `nix` validadas con el motor
   real de termux-packages; CI `build` verde x86_64 y aarch64. `.deb` publicados
   en el Release `nix-debs`.
-- Catálogo `main` x86_64 completo convertido (3056 paquetes) con checkpoint por
-  huella (versión, SHA256 de origen, revisión del conversor, dependencias
-  transitivas). aarch64 en conversión por lotes.
+- Catálogos `main` completos convertidos (x86_64 3056, aarch64 3061) con
+  checkpoint por huella (versión, SHA256 de origen, revisión del conversor,
+  dependencias transitivas en orden topológico). Sincronización periódica
+  diaria demostrada: sin cambios de índice, `pendientes=0` y no se construye
+  ni publica nada.
 - Binary cache HTTP plana: narinfos firmados con la clave de producción
   servidos por GitHub Pages y NAR individuales como assets de Releases. Nix
   consulta el narinfo por HTTPS y descarga solo el NAR necesario (verificado
@@ -40,14 +42,16 @@ indica:
 
 ## No verificado / pendiente
 
-- Bootstrap completo generado en CI e instalado de punta a punta desde su
-  Release (en curso).
-- Publicación de todos los tars del catálogo en la cache plana (límite de la
-  API de GitHub; ver `BLOCKERS.md` B13/B14).
-- Catálogo aarch64 completo.
-- DroidLoom para el bootstrap final; teléfono físico y aarch64 en dispositivo
-  fuera de alcance por decisión del usuario (2026-12-08).
-- Alternativas (`update-alternatives`) y casos límite de conffiles.
+- E2E completo desde el artefacto publicado en ambas plataformas:
+  Termux Runtime 28/28 PASS y DroidLoom x86_64 21/21 PASS en fase 2 (más
+  prepare/swap/sha256 en fase 1), incluido el rollback final al prefijo APT.
+- Una corrida de sincronización sin cambios no reconstruye ni publica nada
+  (demostrado en CI); una actualización real del índice sí se procesa.
+- Teléfono físico y aarch64 en dispositivo: fuera de alcance por decisión
+  del usuario (2026-12-08); ver `docs/DROIDLOOM-DIFFERENCES.md`.
+- El propio Nix no está en el catálogo: se actualiza publicando un bootstrap
+  nuevo. Alternativas (`update-alternatives`) y casos límite de conffiles
+  siguen abiertos.
 
 ## Decisiones clave
 

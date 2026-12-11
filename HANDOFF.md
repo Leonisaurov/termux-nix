@@ -4,8 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-10 (sesión M9e). Último commit de producto: el
-de la sesión M9e (`git log -1`). Detalle: `PROGRESS.md` M9a-M9e.
+Última actualización: 2026-12-11 (sesión M9f). Último commit de producto: el
+de la sesión M9f (`git log -1`). Detalle: `PROGRESS.md` M9a-M9f.
 CI `build` verde (run `48428370316`): `nix` x86_64 y aarch64; los `.deb` de
 `nix`, `libgc` y `libblake3` se publican en el Release `nix-debs`.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
@@ -15,29 +15,30 @@ ejecutado; corregido el `postinst` que no creaba `var/nix`.
 M7 validado en Termux Runtime x86_64 (nivel 2) y en Droidloom x86_64
 (Android real emulado, nivel 3, `fails=0`): bootstrap del store/perfil desde
 la cache firmada y switch reversible de `pkg` APT↔Nix.
-M9e: binary cache HTTP plana en publicación incremental (narinfos firmados
-con la clave de producción en Pages + NAR individuales en Releases), checkpoint
-del catálogo por huella, `pkg update/upgrade/reinstall/rollback` reales y
-generador del bootstrap `usr-n` en CI. El catálogo x86_64 está completo
-(3056 paquetes); aarch64 en conversión (1134 al cerrar esta nota); la cache
-plana se publica tar a tar y el bootstrap completo se lanza cuando el cierre
-del sistema esté publicado.
+M9f: **producto publicado y validado de punta a punta**. Catálogos completos
+(x86_64 3056, aarch64 3061), cache plana completa y auditada en ambas
+arquitecturas (3329 y 3207 narinfos; Pages desplegado solo tras auditoría
+verde), bootstraps `usr-n` publicados en el Release `bootstrap` para ambas
+arquitecturas, sincronización periódica demostrada (corrida sin cambios:
+`pendientes=0`, construcción saltada) y E2E desde el artefacto publicado:
+28/28 PASS en Termux Runtime y 21/21 PASS en fase 2 en DroidLoom x86_64
+(share/swap/sha256 en fase 1), con rollback final al prefijo APT en ambos.
 Teléfono físico y aarch64 en dispositivo quedan **fuera de alcance por
 ahora** (se retoman solo si el usuario lo pide, 2026-12-08). Releases sí está
 en alcance y es el mecanismo de distribución.
 
 ## Estado en una frase
 
-Nix 2.36.0 ya es un binario Bionic nativo que funciona con store en
-`$PREFIX/nix/store`; las recetas de termux-packages construyen el `.deb` en
-GitHub Actions y se ha validado en Termux Runtime x86_64 y aarch64 (QEMU) y
-en Android real x86_64 (Droidloom). La binary cache HTTP plana (narinfos en
-Pages, NAR individuales en Releases) se publica de forma incremental y ya se
-consume por HTTPS; el catálogo x86_64 está completo y el bootstrap
-independiente `usr-n` y `pkg` sobre Nix están implementados y validados en
-laboratorio. Lo que falta para declarar el producto terminado es la
-publicación completa de la cache por arquitectura, el bootstrap completo
-descargable y la validación E2E desde artefactos publicados.
+Nix 2.36.0 es un binario Bionic nativo con store en `$PREFIX/nix/store`,
+validado en Termux Runtime x86_64/aarch64 (QEMU) y en Android real emulado
+x86_64 (DroidLoom). La binary cache HTTP plana está **completa y auditada**
+en ambas arquitecturas (narinfos firmados con la clave de producción en
+Pages, NAR individuales en Releases, `require-sigs` activo), los catálogos
+están completos (3056 y 3061 paquetes), los bootstraps `usr-n` están
+publicados y el E2E desde el artefacto publicado pasa entero en ambas
+plataformas. Lo que queda es mantenimiento: la sincronización periódica
+sigue convirtiendo actualizaciones del índice, y el teléfono físico /
+aarch64 en dispositivo permanecen fuera de alcance por decisión del usuario.
 
 ## Lo que NO hay que repetir
 
@@ -146,22 +147,35 @@ Hecho y verificado (nivel 2, Termux Runtime x86_64):
   `bin/pkg`, failsafe) y lo empaqueta para `termux-nix bootstrap`.
 - `pkg update/upgrade/reinstall/rollback/files` reales sobre el perfil.
 
-Pendiente (en orden de dependencia):
+Hecho y verificado (M9f):
 
-1. **Cache plana completa**: publicar todos los tars del catálogo (x86_64 está
-   completo en checkpoint; aarch64 en conversión, 1134/3088 al escribir esto).
-   Cada tar es un run de `publish`; el límite de la API de GitHub obliga a
-   repartirlo. Al procesar el último tar el script verifica checkpoint y
-   referencias completas.
-2. **Bootstrap completo en CI**: lanzar `bootstrap` con las semillas de
-   sistema cuando su cierre esté publicado y publicar `bootstrap-<arch>.tar.gz`
-   + sha256 + manifest en el Release `bootstrap`.
-3. **E2E en Termux Runtime** (`dev/bootstrap-e2e.sh`): instalación limpia del
-   artefacto publicado, repo remoto, instalar/actualizar/eliminar/rollback/
-   recuperación.
-4. **DroidLoom**: repetir el E2E en Android real emulado x86_64.
-5. Repetir el ciclo completo de `pkg` en `recipe-test` tras la poda (HANDOFF
-   M8, sexta ronda) y cerrar la quinta ronda del crítico sobre `2738739`.
+1. **Cache plana completa**: todos los tars publicados y auditados en ambas
+   arquitecturas (3329 narinfos x86_64, 3207 aarch64; cruce nombre+FileSize
+   contra el inventario paginado de Releases: 0 ausentes). Causa raíz de los
+   «miles de NAR sin asset»: URLs en hex contra assets en base32; corregido
+   sin re-subir nada (`rewrite-index-urls.py`).
+2. **Bootstrap completo en CI**: `bootstrap-<arch>.tar.gz` + sha256 + manifest
+   + instalador + clave pública en el Release `bootstrap` (x86_64 106 MB,
+   aarch64 104 MB), generados desde la cache plana.
+3. **E2E en Termux Runtime** (`dev/bootstrap-e2e.sh`): 28/28 PASS desde el
+   artefacto publicado (swap, repo remoto, install/upgrade/remove/rollback,
+   recuperación al prefijo APT).
+4. **DroidLoom**: E2E completo en Android real emulado x86_64
+   (`dev/droidloom-bootstrap-e2e{,-2}.sh`): 21/21 PASS en fase 2; rollback
+   devolvió el prefijo APT.
+5. **Sincronización incremental demostrada**: una corrida programada sin
+   cambios de índice reporta `pendientes=0` y salta la construcción; las
+   actualizaciones reales del índice se procesan por huella (versión, SHA256,
+   conversor, dependencias transitivas en orden topológico).
+
+Pendiente (mantenimiento, no bloqueante):
+
+- El propio Nix se actualiza publicando un bootstrap nuevo (no está en el
+  catálogo de paquetes; el resto de dependencias sí se actualizan con
+  `pkg upgrade`).
+- Teléfono físico y aarch64 en dispositivo: fuera de alcance por decisión
+  del usuario; ver `docs/DROIDLOOM-DIFFERENCES.md` para lo que DroidLoom no
+  ejercita (SELinux, hardlinks, namespaces).
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 

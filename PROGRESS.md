@@ -1533,3 +1533,59 @@ inventario paginado de Releases, nombre y FileSize):
   (b) un run muerto a mitad de la subida del índice lo dejaba ausente y los
   siguientes morían en la auditoría sin poder restaurarlo — recuperado
   re-subiendo el índice verificado.
+
+## Sesión M9f: cierre — catálogo completo, cache auditada, E2E en ambas plataformas
+
+### Catálogo y cache completos (ambas arquitecturas)
+
+- Checkpoints finales: x86_64 3056/3056, aarch64 3061/3061.
+- Cache plana auditada: x86_64 3329 narinfos, aarch64 3207; cruce de cada
+  narinfo contra el inventario paginado de Releases (nombre base32 del
+  FileHash + FileSize): 0 ausentes, 0 tamaños distintos en ambas.
+- Ningún paquete del checkpoint sin narinfo (verificado por script).
+- La selección de lotes es ahora topológica: sin esto, los dependientes
+  alfabéticamente anteriores a su dependencia (p. ej. `2ping` < `python`)
+  reconstruían siempre contra la ruta vieja y el catálogo aarch64 no
+  progresaba (1030 hechos clavados, 0 paths nuevos por lote). Con el arreglo
+  pasó de 1186 a 3061 en una noche de runs.
+- Sincronización incremental demostrada en CI: corrida sin cambios de índice
+  → `pendientes=0` en ambas arquitecturas y jobs de construcción saltados
+  (run `48865991447`); las actualizaciones reales se procesan por huella.
+
+### Bootstraps publicados
+
+- Release `bootstrap`: `bootstrap-x86_64.tar.gz` (106238202 B, sha256
+  verificado tras descargar) y `bootstrap-aarch64.tar.gz` (103685074 B), con
+  `.sha256`, manifest JSON, instalador `termux-nix-bootstrap` y clave pública.
+  Generados con `bootstrap.yml` en HEAD (incluyen `python` para renameat2 en
+  el rollback, timeouts de descarga y `$PREFIX/tmp`).
+
+### E2E desde el artefacto publicado
+
+- Termux Runtime x86_64 (env limpio `e2e-final`, artefacto de Releases):
+  **28 PASS / 0 FAIL** — prepare+swap, sin apt-get, nix.conf con
+  require-sigs/clave/substituters, pkg update, install 7zip desde la cache
+  HTTPS, reinstall con generación nueva, rollback de perfil, upgrade,
+  remove, clean y rollback final al prefijo APT (`apt`/`dpkg` presentes).
+- DroidLoom x86_64 (Android real emulado, SDK 37): fase 1 (descarga del
+  artefacto de Releases, sha256, prepare, swap atómico) OK; sesión nueva en
+  el prefijo bootstrap y fase 2 (`dev/droidloom-bootstrap-e2e-2.sh`):
+  **21 PASS / 0 FAIL**, incluido upgrade y rollback final a APT. El cell
+  quedó parado como estaba al empezar.
+- Diferencias DroidLoom vs físico documentadas en
+  `docs/DROIDLOOM-DIFFERENCES.md` (SELinux deshabilitado, hardlinks
+  permitidos, namespaces): no se ocultan incompatibilidades.
+- Encontrado en el camino: en el dispositivo el `pkg` M8 no acepta `-y` y el
+  frontend viejo no conocía el catálogo nuevo; se instaló el frontend actual
+  y `python` desde la cache publicada (validación extra del modo
+  coexistencia). El postinst de `python` imprime un traceback de py3compile
+  (espera metadata dpkg); no bloquea porque en deltas es no requerido.
+
+### Estado de cierre
+
+Con bootstraps descargables, repositorio remoto funcional, catálogo
+completo, sincronización periódica y validación integral desde instalación
+limpia, el producto cumple los criterios de cierre de M9. Quedan como
+mantenimiento: actualizaciones futuras del índice (automáticas), el propio
+Nix (se actualiza con bootstrap nuevo) y teléfono físico / aarch64 en
+dispositivo (fuera de alcance por decisión del usuario).
