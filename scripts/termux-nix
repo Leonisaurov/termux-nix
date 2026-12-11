@@ -764,7 +764,7 @@ PY
 # El cierre declarado (termux-deps/referencias) debe entrar también en el
 # perfil: si no, la generación activada no enlaza las libs de las deps.
 install_missing_closure() { # spec-path...
-    local store_tool spec closure missing=() p
+    local store_tool spec missing=() p
     store_tool=$(nix_tool_path nix-store || true)
     [ -n "$store_tool" ] || { note "aviso: sin nix-store no se completa el cierre"; return 0; }
     local -A in_profile=()
