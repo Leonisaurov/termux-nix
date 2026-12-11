@@ -69,12 +69,12 @@ class CatalogSelectionTests(unittest.TestCase):
         return done
 
     def test_dry_run_genera_catalogo_y_elige_lote_ordenado(self):
-        self.assertEqual(self.run_dry("--max-packages", "2"), ["alpha", "beta"])
+        self.assertEqual(self.run_dry("--max-packages", "2"), ["beta", "alpha"])
         self.assertTrue((self.out / "work" / "catalog" / "packages.json").is_file())
 
     def test_respeta_el_tamano_de_lote(self):
         self.assertEqual(
-            self.run_dry("--max-packages", "3"), ["alpha", "beta", "delta"])
+            self.run_dry("--max-packages", "3"), ["beta", "alpha", "delta"])
 
     def test_done_file_se_respeta(self):
         done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "x86_64"))
@@ -87,13 +87,13 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.run_dry("--max-packages", "1", "--done-file", str(done),
                          "--reset-done"),
-            ["alpha"])
+            ["beta"])
 
     def test_done_de_otra_arch_no_cuenta(self):
         done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "aarch64"))
         self.assertEqual(
             self.run_dry("--max-packages", "1", "--done-file", str(done)),
-            ["alpha"])
+            ["beta"])
 
     def test_done_file_por_defecto(self):
         # Sin --done-file se usa $out_dir/catalog-done.tsv.
@@ -122,7 +122,7 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.run_dry("--max-packages", "2", "--failed-file", str(failed),
                          "--retry-failed"),
-            ["alpha", "beta"])
+            ["beta", "alpha"])
 
     def test_seleccion_estable(self):
         self.assertEqual(self.run_dry("--max-packages", "3"),
@@ -138,7 +138,7 @@ class CatalogSelectionTests(unittest.TestCase):
             fake.write_text("#!/bin/sh\nexit 99\n")
             fake.chmod(0o755)
         env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
-        self.assertEqual(self.run_dry("--max-packages", "1", env=env), ["alpha"])
+        self.assertEqual(self.run_dry("--max-packages", "1", env=env), ["beta"])
 
 
 if __name__ == "__main__":

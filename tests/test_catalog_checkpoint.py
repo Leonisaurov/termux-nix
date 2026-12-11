@@ -116,6 +116,16 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(by_name["beta"][3:6], ["2.0", "bb", "rev1"])
         self.assertEqual(by_name["beta"][6], store("alpha", "1.0"))
 
+    def test_dependencia_posterior_en_el_alfabeto_va_primero(self):
+        # Regresión: 2ping (dependiente) < python (dependencia) en orden
+        # alfabético. Sin orden topológico, el lote reconstruía siempre a
+        # los dependientes contra la ruta vieja y nunca progresaba.
+        self.spec.write_text(json.dumps({
+            "aaa-live": {"version": "1", "sha256": "aa", "depends": ["zzz-lib"]},
+            "zzz-lib": {"version": "2", "sha256": "zz", "depends": []},
+        }))
+        self.assertEqual(self.select(), ["zzz-lib", "aaa-live"])
+
     def test_catalog_tsv(self):
         self.write_v2(
             ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", ""),

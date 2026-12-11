@@ -185,6 +185,31 @@ def cmd_select(args: argparse.Namespace) -> int:
                     break
 
     pending = [n for n in sorted(spec) if n in reasons and n not in failed]
+    # Orden topológico (dependencias primero): sin esto, un dependiente
+    # alfabéticamente anterior a su dependencia (2ping < python) se construye
+    # contra la ruta vieja, queda pendiente por dep:* y el lote se repite.
+    pending_set = set(pending)
+    dependents: dict[str, list[str]] = {}
+    indegree: dict[str, int] = {}
+    for name in pending:
+        deps = [d for d in spec[name].get("depends", []) if d in pending_set]
+        indegree[name] = len(deps)
+        for dep in deps:
+            dependents.setdefault(dep, []).append(name)
+    import heapq
+    ready = [n for n in pending if indegree[n] == 0]
+    heapq.heapify(ready)
+    ordered: list[str] = []
+    while ready:
+        name = heapq.heappop(ready)
+        ordered.append(name)
+        for dependent in dependents.get(name, []):
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                heapq.heappush(ready, dependent)
+    if len(ordered) < len(pending):  # ciclo residual: orden alfabético
+        ordered.extend(n for n in pending if n not in ordered)
+    pending = ordered
     batch = pending[args.offset:args.offset + args.max_packages]
     print(f"catalogo={len(spec)} hechos={len(spec) - len(pending)} "
           f"pendientes={len(pending)} lote={len(batch)}")
