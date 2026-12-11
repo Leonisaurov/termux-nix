@@ -1,0 +1,37 @@
+# Paquetes Essential de termux-main (Essential: yes en el índice APT).
+# Generado desde build/index/Packages-{x86_64,aarch64} (conjuntos idénticos);
+# regenerar al actualizar el índice base. pkg remove se niega a quitarlos.
+# nix y termux-nix se añaden a mano: son el propio gestor y no deben
+# poder quitarse con pkg remove en una operación ordinaria.
+apt
+bash
+bzip2
+coreutils
+curl
+dash
+diffutils
+dpkg
+findutils
+gawk
+grep
+gzip
+less
+libandroid-support
+libbz2
+libc++
+libcurl
+liblzma
+libnghttp3
+nix
+procps
+psmisc
+sed
+tar
+termux-core
+termux-exec
+termux-keyring
+termux-licenses
+termux-nix
+termux-tools
+util-linux
+xz-utils

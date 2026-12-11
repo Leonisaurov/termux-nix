@@ -1,6 +1,6 @@
 # REPORT.md — estado consolidado
 
-Fecha: 2026-12-11 (sesión M9f).
+Fecha: 2026-12-11 (sesión M10).
 
 ## Resumen
 
@@ -49,9 +49,14 @@ indica:
   (demostrado en CI); una actualización real del índice sí se procesa.
 - Teléfono físico y aarch64 en dispositivo: fuera de alcance por decisión
   del usuario (2026-12-08); ver `docs/DROIDLOOM-DIFFERENCES.md`.
-- El propio Nix no está en el catálogo: se actualiza publicando un bootstrap
-  nuevo. Alternativas (`update-alternatives`) y casos límite de conffiles
-  siguen abiertos.
+- El propio Nix, `libblake3` y las herramientas `termux-nix` ya están en
+  el catálogo como paquetes propios actualizables (upgrade entre
+  versiones demostrado con rollback; ver PROGRESS M10).
+- `update-alternatives` tiene shim declarativo y los conffiles obsoletos
+  están resueltos; limitaciones v1 documentadas en BLOCKERS B5.
+- Cadena de confianza reforzada: índice APT verificado contra InRelease
+  firmado, metadatos del catálogo y manifests firmados y verificados en
+  cliente, `.deb` del overlay con SHA256SUMS firmado.
 
 ## Decisiones clave
 

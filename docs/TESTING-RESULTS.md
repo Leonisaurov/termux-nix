@@ -100,3 +100,19 @@ dependencias del host. La app Termux real sigue pendiente (nivel 4).
 
 21 tests se saltan solos (sandbox/namespaces, daemon, ssh, overlays). Motivo
 registrado por el propio harness de Nix.
+
+## 2026-12-11 — Clasificación M10 de los 8 FAIL (suite 2.36.0)
+
+Revisión de aplicabilidad al port Bionic; ningún FAIL restante es un bug
+del port:
+
+| Test | Clase M10 | Evidencia |
+| --- | --- | --- |
+| `simple`, `read-only-store`, `repair` | artefacto de root en laboratorio | `read-only-store` PASS como no-root; los tres dependen de que `root` sí puede escribir en paths de solo lectura |
+| `nix-profile` | bug del propio test | sobrescribe `NIX_CONFIG` y pierde `filter-syscalls=false` |
+| `impure-env` | fuera de objetivo | depende del daemon (ADR-0004: single-user) |
+| `nix-channel` | fuera de objetivo | nixpkgs no soporta Android nativo |
+| `derivation-advanced-attributes` | fuera del modelo | test de chroot-store; nuestro store-dir es directo (ADR-0003) |
+| `user-envs` (B10) | precondición del harness, no del port | reproducido el error exacto de `test.lock` sin crear `$profiles`; con la precondición del harness upstream, 18 PASS / 0 FAIL y 7 generaciones (`dev/user-envs-repro.sh`, Termux Runtime). Con `--profile android` el builder no abre `/dev/ptmx` (restricción del runtime, no de Nix en Android) |
+
+Los 21 SKIP son del propio harness (sandbox/daemon/ssh/overlays).

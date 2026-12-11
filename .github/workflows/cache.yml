@@ -75,6 +75,7 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
             "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+            bash scripts/verify-termux-index.sh "${{ matrix.arch }}" "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/verify-index" >/dev/null
 
       - name: Generar cache firmada
         env:

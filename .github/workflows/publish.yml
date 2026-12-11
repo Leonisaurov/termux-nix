@@ -4,6 +4,9 @@ name: publish
 # producción en GitHub Pages y NAR individuales como assets de Releases.
 # Reanudable: cada tar procesado se anota en cache-publish-state-<arch>.json.
 on:
+  # Sin schedule propio: lo dispara catalog.yml al publicar un lote nuevo
+  # (ambas arquitecturas). Un schedule de un solo arch dejaría la otra sin
+  # publicar en silencio.
   workflow_dispatch:
     inputs:
       arch:
@@ -92,20 +95,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
           RUN_ID: ${{ github.run_id }}
-          MAX_TARS: ${{ inputs.max_tars || '1' }}
+          MAX_TARS: ${{ inputs.max_tars || '10' }}
         run: |
           set -euo pipefail
           [ -n "${CACHE_SECRET_KEY:-}" ] || {
             echo "falta el secret TERMUX_CACHE_SECRET_KEY (clave de producción)" >&2
             exit 1
           }
+          [ -n "${METADATA_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY (firma de metadatos)" >&2
+            exit 1
+          }
           key=$RUNNER_TEMP/cache-secret.key
           printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
           chmod 600 "$key"
+          meta_key=$RUNNER_TEMP/catalog-metadata.key.pem
+          printf '%s\n' "$METADATA_SECRET_KEY" > "$meta_key"
+          chmod 600 "$meta_key"
           WORK=$RUNNER_TEMP/work
           mkdir -p "$WORK"
-          WORK="$WORK" KEY_FILE="$key" \
+          WORK="$WORK" KEY_FILE="$key" METADATA_KEY_FILE="$meta_key" \
             PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
             NAR_TAG_PREFIX="nar-$ARCH" \
             bash scripts/publish-cache.sh

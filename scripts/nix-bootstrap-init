@@ -204,6 +204,13 @@ install_termux_nix() {
         mv "$NIX_ROOT/bin/$name.tmp" "$NIX_ROOT/bin/$name"
         note "$name instalado en $NIX_ROOT/bin/$name"
     done
+    # Datos del gestor junto a los scripts si están disponibles (el paquete
+    # propio termux-nix los resincroniza en cada cambio de perfil).
+    mkdir -p "$CONF_DIR"
+    [ -f "$dir/../scripts/essential.txt" ] \
+        && cp "$dir/../scripts/essential.txt" "$CONF_DIR/essential.txt"
+    [ -f "$dir/../keys/catalog-metadata.pub.pem" ] \
+        && cp "$dir/../keys/catalog-metadata.pub.pem" "$CONF_DIR/catalog-metadata.pub.pem"
 }
 
 import_catalog() {

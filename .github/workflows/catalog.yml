@@ -95,7 +95,7 @@ jobs:
               --pattern 'catalog-state-*.json' \
               --pattern 'catalog-done-*.tsv' \
               --pattern 'catalog-failed-*.tsv' --clobber 2>/dev/null || true
-            conv=$(sha256sum scripts/termux-apt-to-nix.py | cut -d' ' -f1)
+            conv=$(python3 scripts/termux-apt-to-nix.py --semantics-rev)
             for arch in x86_64 aarch64; do
               done=$work/catalog-done-$arch.tsv
               state=$work/catalog-state-$arch.json
@@ -106,6 +106,7 @@ jobs:
               fi
               curl -fsSL --retry 3 -o "$work/Packages-$arch" \
                 "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$arch/Packages"
+              bash scripts/verify-termux-index.sh "$arch" "$work/Packages-$arch" "$work/verify-$arch" >/dev/null
               python3 scripts/termux-apt-to-nix.py --index "$work/Packages-$arch" \
                 --arch "$arch" --all --out-dir "$work/catalog-$arch" >/dev/null
               python3 scripts/catalog-checkpoint.py select \
@@ -115,6 +116,7 @@ jobs:
                 --store-dir /data/data/com.termux/files/usr/nix/store \
                 --max-packages 1 \
                 --failed-file "$work/catalog-failed-$arch.tsv" \
+                --retry-failed \
                 --pending-out "$work/pending-$arch.txt" \
                 --batch-out "$work/batch-$arch.txt" | sed "s/^/$arch: /"
               pending=$(wc -l < "$work/pending-$arch.txt")
@@ -177,6 +179,7 @@ jobs:
           set -euo pipefail
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
             "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/verify-index" >/dev/null
 
       - name: Reanudar desde el Release (checkpoint, claves y cache)
         id: resume
@@ -243,8 +246,8 @@ jobs:
           # pública se acumula en trusted-public-keys.txt.
           CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
           ARCH: ${{ matrix.arch }}
-          BATCH_SIZE: ${{ inputs.batch_size || '100' }}
-          MAX_BATCHES: ${{ inputs.max_batches || '1' }}
+          BATCH_SIZE: ${{ inputs.batch_size || '300' }}
+          MAX_BATCHES: ${{ inputs.max_batches || '2' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: |
           set -euo pipefail
@@ -285,6 +288,7 @@ jobs:
                   --failed-file "$OUT/catalog-failed-$ARCH.tsv" \
                   --max-packages "$BATCH_SIZE" \
                   --offset "${{ inputs.offset || '0' }}" \
+                  --retry-failed \
                   "${key_args[@]}" "${cache_args[@]}" "${dry_args[@]}"; then
                 ok=1
                 break
@@ -322,7 +326,8 @@ jobs:
 
   release:
     # Publica el lote en el Release del catálogo (por defecto catalog-cache).
-    if: ${{ needs.catalog.result == 'success' && !inputs.dry_run }}
+    # Por artefacto presente: si una arquitectura falla, la otra sí se publica.
+    if: ${{ always() && needs.catalog.result != 'cancelled' && needs.catalog.result != 'skipped' && !inputs.dry_run }}
     needs: catalog
     runs-on: ubuntu-24.04
     permissions:
@@ -413,7 +418,17 @@ jobs:
             done
           done
           # Encadena la publicación de la cache HTTP plana (narinfo + NAR).
-          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
-            -f arch=x86_64 -f max_tars=2 || true
-          gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
-            -f arch=aarch64 -f max_tars=2 || true
+          # Sin `|| true`: si el dispatch falla, el run queda en rojo y se ve.
+          for arch in x86_64 aarch64; do
+            dispatched=0
+            for attempt in 1 2 3; do
+              if gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
+                   -f arch="$arch" -f max_tars=10; then
+                dispatched=1
+                break
+              fi
+              echo "dispatch de publish($arch) falló (intento $attempt)" >&2
+              sleep 30
+            done
+            [ "$dispatched" -eq 1 ] || { echo "no se pudo disparar publish($arch)" >&2; exit 1; }
+          done

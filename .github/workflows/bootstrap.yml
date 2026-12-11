@@ -81,6 +81,7 @@ jobs:
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
             "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+            bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/verify-index" >/dev/null
 
       - name: .deb de Nix y libblake3
         env:
@@ -91,15 +92,31 @@ jobs:
           gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/debs" --clobber \
             --pattern "nix_*_${ARCH}.deb" \
-            --pattern "libblake3_*_${ARCH}.deb"
+            --pattern "libblake3_*_${ARCH}.deb" \
+            --pattern "libgc_*_${ARCH}.deb" \
+            --pattern "SHA256SUMS-$ARCH" \
+            --pattern "SHA256SUMS-$ARCH.sig"
           ls -l "$RUNNER_TEMP/debs"
+          # Verificar firma y hashes de los .deb contra la clave de metadatos.
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
+            -sigfile "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH.sig" >/dev/null \
+            || { echo "firma de SHA256SUMS-$ARCH no válida" >&2; exit 1; }
+          (cd "$RUNNER_TEMP/debs" && sha256sum -c "SHA256SUMS-$ARCH")
 
       - name: Generar bootstrap
         env:
           CACHE_URL_INPUT: ${{ inputs.cache_url }}
           SEEDS: ${{ inputs.seeds }}
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
+          meta_args=()
+          if [ -n "${METADATA_SECRET_KEY:-}" ]; then
+            printf '%s\n' "$METADATA_SECRET_KEY" > "$RUNNER_TEMP/catalog-metadata.key.pem"
+            chmod 600 "$RUNNER_TEMP/catalog-metadata.key.pem"
+            meta_args=(METADATA_KEY_FILE="$RUNNER_TEMP/catalog-metadata.key.pem")
+          fi
           CACHE_URL=${CACHE_URL_INPUT:-https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH}
           echo "cache: $CACHE_URL"
           WORK=$RUNNER_TEMP/work
@@ -111,6 +128,7 @@ jobs:
             PACKAGES_INDEX="$RUNNER_TEMP/Packages" \
             NIX_DEB=$(ls "$RUNNER_TEMP"/debs/nix_*.deb | head -1) \
             LIBBLAKE3_DEB=$(ls "$RUNNER_TEMP"/debs/libblake3_*.deb | head -1) \
+            "${meta_args[@]+"${meta_args[@]}"}" \
             bash scripts/build-bootstrap.sh
 
       - name: Subir artefacto
@@ -121,7 +139,33 @@ jobs:
             ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz
             ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz.sha256
             ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz.json
+            ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz.json.sig
           if-no-files-found: error
+
+      - name: Exportar paquetes propios a la cache del catálogo
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$PREFIX/nix/var/nix"
+          export NIX_LOG_DIR="$PREFIX/nix/var/log/nix"
+          export NIX_CONF_DIR="$RUNNER_TEMP/nix-conf"
+          mkdir -p "$NIX_CONF_DIR"
+          printf 'experimental-features = nix-command flakes\n' > "$NIX_CONF_DIR/nix.conf"
+          own_cache="$RUNNER_TEMP/own-publish"
+          mkdir -p "$own_cache/cache"
+          mapfile -t own_paths < <(cut -f3 "$RUNNER_TEMP/work/own-paths.tsv")
+          echo "paths propios: ${own_paths[*]}"
+          nix copy --to "file://$own_cache/cache" "${own_paths[@]}"
+          cp "$RUNNER_TEMP/work/own-paths.tsv" "$own_cache/own-packages.tsv"
+          tar -czf "$RUNNER_TEMP/catalog-cache-$ARCH-${{ github.run_number }}.tar.gz" \
+            -C "$own_cache" cache own-packages.tsv
+          ls -lh "$RUNNER_TEMP/catalog-cache-$ARCH-${{ github.run_number }}.tar.gz"
+          gh release upload catalog-cache \
+            "$RUNNER_TEMP/catalog-cache-$ARCH-${{ github.run_number }}.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Publicar en Release
         if: ${{ inputs.release_tag != '' }}
@@ -134,9 +178,13 @@ jobs:
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
               --notes "Bootstrap independiente termux-nix: prefijo usr completo con Nix, store registrado, perfil, catálogo y bin/pkg nativo. Instalar con termux-nix bootstrap prepare/install."
           fi
+          files=("$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz
+                 "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.sha256
+                 "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.json
+                 scripts/termux-nix-bootstrap
+                 keys/cache-public.key
+                 keys/catalog-metadata.pub.pem)
+          [ -f "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig" ] \
+            && files+=("$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig")
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
-            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz \
-            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.sha256 \
-            "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.json \
-            scripts/termux-nix-bootstrap \
-            keys/cache-public.key
+            "${files[@]}"

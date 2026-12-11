@@ -182,10 +182,70 @@ package_version_of() {
     sed -n 's/^version=//p' "$meta" | head -1
 }
 
-version_newer() { # candidata instalada
+# Clave pública de metadatos del catálogo (keys/catalog-metadata.pub.pem):
+# pkg update verifica la firma de catalog.tsv antes de aceptarlo.
+CATALOG_METADATA_PUB='MCowBQYDK2VwAyEAfNaV/CbLir2EoRvFeyoA/77Wck1k8Mkx2hYe24H47ig='
+
+version_newer() { # candidata instalada (comparación Debian, con epoch)
     [ "$1" != "$2" ] || return 1
+    if command -v python3 >/dev/null 2>&1; then
+        python3 - "$1" "$2" <<'PY'
+import sys
+def order(c):
+    if c == '~': return -1
+    if not c or c.isdigit(): return 0
+    return ord(c) if c.isalpha() else ord(c) + 256
+def verrevcmp(a, b):
+    i = j = 0
+    while i < len(a) or j < len(b):
+        first = 0
+        while (i < len(a) and not a[i].isdigit()) or (j < len(b) and not b[j].isdigit()):
+            oa = order(a[i] if i < len(a) else ''); ob = order(b[j] if j < len(b) else '')
+            if oa != ob: return -1 if oa < ob else 1
+            i += 1; j += 1
+        while i < len(a) and a[i] == '0': i += 1
+        while j < len(b) and b[j] == '0': j += 1
+        while i < len(a) and j < len(b) and a[i].isdigit() and b[j].isdigit():
+            if not first and a[i] != b[j]: first = -1 if a[i] < b[j] else 1
+            i += 1; j += 1
+        if i < len(a) and a[i].isdigit(): return 1
+        if j < len(b) and b[j].isdigit(): return -1
+        if first: return first
+    return 0
+def split(v):
+    epoch = 0
+    if ':' in v:
+        h, _, r = v.partition(':')
+        if h.isdigit(): epoch, v = int(h), r
+    u, sep, rev = v.rpartition('-')
+    return epoch, (u if sep else v), (rev if sep else '')
+ea, ua, ra = split(sys.argv[1]); eb, ub, rb = split(sys.argv[2])
+c = (ea > eb) - (ea < eb) or verrevcmp(ua, ub) or verrevcmp(ra, rb)
+sys.exit(0 if c >= 0 else 1)
+PY
+        return $?
+    fi
+    # Sin python3: sort -V no entiende epoch (degrada, no inventa).
     [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
 }
+
+# Binario nix-env capturado al inicio de la transacción: el rollback debe
+# ejecutarlo el gestor VIEJO, nunca el recién instalado (p. ej. al
+# auto-actualizar nix: tras --set, nix_tool resolvería el nuevo).
+TX_NIX_ENV=''
+
+tx_capture_tools() {
+    TX_NIX_ENV=$(nix_tool_path nix-env || true)
+}
+
+nix_env_rollback() {
+    if [ -n "$TX_NIX_ENV" ] && [ -x "$TX_NIX_ENV" ]; then
+        NIX_CONF_DIR="$CONF_DIR" "$TX_NIX_ENV" -p "$PROFILE" --rollback
+    else
+        nix_tool nix-env -p "$PROFILE" --rollback
+    fi
+}
+
 
 lock_acquire() {
     local dir=$STATE_DIR/lock waited=0
@@ -325,11 +385,40 @@ activation_engine() {
     printf '%s\n' "$engine"
 }
 
+# Sincroniza los scripts del gestor desde el store path instalado de
+# termux-nix. El builder de nix-env NO incorpora el árbol nix/ del payload
+# a la generación (verificado: gen/nix/ queda vacío), así que la activación
+# no puede actualizar $PREFIX/nix/bin: se copia explícitamente tras cada
+# cambio de perfil (install/upgrade/rollback/reinstall), con tmp+mv para
+# no truncar el script en ejecución. El rollback de generación también
+# resincroniza (vuelve a los scripts de esa generación).
+sync_own_tools() {
+    local p f tmp
+    for p in $(profile_installed_paths); do
+        [ "$(package_name_of "$p" || true)" = termux-nix ] || continue
+        [ -d "$p/nix/bin" ] || return 0
+        mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
+        for f in "$p"/nix/bin/*; do
+            [ -f "$f" ] || continue
+            tmp=$NIX_ROOT/bin/.sync.$$.tmp
+            cp "$f" "$tmp" && chmod 755 "$tmp" && mv "$tmp" "$NIX_ROOT/bin/$(basename "$f")"
+        done
+        for f in "$p"/nix/etc/catalog-metadata.pub.pem "$p"/nix/etc/essential.txt; do
+            [ -f "$f" ] && cp "$f" "$CONF_DIR/$(basename "$f")"
+        done
+        return 0
+    done
+    return 0
+}
+
 activate_generation() { # generation previous mode
     local gen=$1 prev=$2 mode=$3 engine journal current
+    local -a protect=(--protect "$NIX_ROOT/bin")
     journal=$(activation_journal)
     engine=$(activation_engine) \
         || { note "falta el motor de activación ($NIX_ROOT/bin/termux-nix-activate)"; return 1; }
+    # $PREFIX/nix/bin (el propio gestor) nunca lo pisa la activación: lo
+    # actualiza sync_own_tools desde el store path, fuera del motor.
     if [ -f "$journal" ]; then
         current=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
         if [ -z "$current" ] || [ "$current" != "$prev" ]; then
@@ -338,11 +427,12 @@ activate_generation() { # generation previous mode
         fi
         "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
             --upgrade-from "$prev" --on-collision "$mode" \
-            --protect "$PKG_TARGET" --protect "$PREFIX/var" || return 1
+            --protect "$PKG_TARGET" --protect "$PREFIX/var" \
+            "${protect[@]}" || return 1
     else
         "$engine" --prefix "$PREFIX" --generation "$gen" --journal "$journal" \
             --on-collision "$mode" --protect "$PKG_TARGET" \
-            --protect "$PREFIX/var" || return 1
+            --protect "$PREFIX/var" "${protect[@]}" || return 1
     fi
     printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
@@ -353,10 +443,13 @@ after_profile_change() { # previous generation: activa o revierte el perfil
     [ "$new" != "$prev" ] || return 0
     if ! activate_generation "$new" "$prev" keep; then
         note "la activación falló; se revierte el perfil a la generación anterior"
-        nix_tool nix-env -p "$PROFILE" --rollback \
+        # Con el nix-env capturado al inicio de la transacción (el viejo):
+        # tras un auto-upgrade de nix, nix_tool resolvería el nuevo.
+        nix_env_rollback \
             || note "AVISO: no se pudo revertir el perfil; revisa con termux-nix status"
         die "cambio de pkg revertido"
     fi
+    sync_own_tools
 }
 
 create_failsafe() {
@@ -467,6 +560,7 @@ cmd_activate() {
     "$engine" --prefix "$PREFIX" --generation "$gen" \
         --journal "$(activation_journal)" --on-collision "$mode" \
         --protect "$PKG_TARGET" --protect "$PREFIX/var" \
+        --protect "$NIX_ROOT/bin" \
         "${extra[@]}" "${dry[@]}"
     [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
@@ -514,8 +608,186 @@ cmd_status() {
     fi
 }
 
+# Chequeo Conflicts/Breaks (con versión) del candidato contra lo instalado
+# y viceversa, leyendo nix-support/control de ambos. Sale 1 si hay choque.
+check_conflicts() { # candidate-path...
+    local -a cands=("$@") inst_lines=() p n v
+    mapfile -t inst_lines < <(profile_installed_paths)
+    if ! command -v python3 >/dev/null 2>&1; then
+        # Sin python3 (p. ej. coexistencia sin el paquete python): chequeo
+        # degradado por nombre, sin restricciones de versión, y aviso.
+        note "aviso: sin python3; Conflicts/Breaks se comprueban solo por nombre"
+        local cand kind cname
+        for cand in "$@"; do
+            [ -d "$cand" ] || continue
+            for kind in conflicts breaks; do
+                [ -f "$cand/nix-support/control/$kind" ] || continue
+                while IFS= read -r cname; do
+                    [ -n "$cname" ] || continue
+                    case " $cname " in
+                        *" $cname "*)
+                            for p in $(profile_installed_paths); do
+                                [ "$p" != "$cand" ] && [ "$(package_name_of "$p" || true)" = "$cname" ] \
+                                    && { echo "conflicto: $kind $cname (sin versión)" >&2; return 1; }
+                            done ;;
+                    esac
+                done < <(tr ',' '\n' < "$cand/nix-support/control/$kind" \
+                            | sed -E 's/ *\(.*//;s/ *\|[^|]*//g;s/^ *//;s/ *$//' \
+                            | cut -d' ' -f1 | sort -u)
+            done
+        done
+        # Y al revés: conflicts/breaks de lo instalado contra el candidato.
+        local cname2
+        for cand in "$@"; do
+            [ -d "$cand" ] || continue
+            cname=$(package_name_of "$cand" || true)
+            for p in $(profile_installed_paths); do
+                [ "$p" = "$cand" ] && continue
+                for kind in conflicts breaks; do
+                    [ -f "$p/nix-support/control/$kind" ] || continue
+                    while IFS= read -r cname2; do
+                        [ "$cname2" = "$cname" ] \
+                            && { echo "conflicto: $(package_name_of "$p" || true) $kind $cname2 (sin versión)" >&2; return 1; }
+                    done < <(tr ',' '\n' < "$p/nix-support/control/$kind" \
+                                | sed -E 's/ *\(.*//;s/ *\|[^|]*//g;s/^ *//;s/ *$//' \
+                                | cut -d' ' -f1 | sort -u)
+                done
+            done
+        done
+        return 0
+    fi
+    local -a argv=()
+    for p in "${inst_lines[@]}"; do
+        n=$(package_name_of "$p" || true); [ -n "$n" ] || continue
+        v=$(package_version_of "$p"); [ -n "$v" ] || v=$(catalog_version "$n" || true)
+        argv+=("$n	${v:-0}	$p")
+    done
+    python3 - "${argv[@]}" --cands "${cands[@]}" <<'PY'
+import re, sys
+from pathlib import Path
+args = sys.argv[1:]
+sep = args.index('--cands')
+inst_args, cand_paths = args[:sep], args[sep+1:]
+
+def order(c):
+    if c == '~': return -1
+    if not c or c.isdigit(): return 0
+    return ord(c) if c.isalpha() else ord(c) + 256
+def verrevcmp(a, b):
+    i = j = 0
+    while i < len(a) or j < len(b):
+        first = 0
+        while (i < len(a) and not a[i].isdigit()) or (j < len(b) and not b[j].isdigit()):
+            oa = order(a[i] if i < len(a) else ''); ob = order(b[j] if j < len(b) else '')
+            if oa != ob: return -1 if oa < ob else 1
+            i += 1; j += 1
+        while i < len(a) and a[i] == '0': i += 1
+        while j < len(b) and b[j] == '0': j += 1
+        while i < len(a) and j < len(b) and a[i].isdigit() and b[j].isdigit():
+            if not first and a[i] != b[j]: first = -1 if a[i] < b[j] else 1
+            i += 1; j += 1
+        if i < len(a) and a[i].isdigit(): return 1
+        if j < len(b) and b[j].isdigit(): return -1
+        if first: return first
+    return 0
+def cmpv(a, b):
+    def split(v):
+        e = 0
+        if ':' in v:
+            h, _, r = v.partition(':')
+            if h.isdigit(): e, v = int(h), r
+        u, s, rev = v.rpartition('-')
+        return e, (u if s else v), (rev if s else '')
+    ea, ua, ra = split(a); eb, ub, rb = split(b)
+    return (ea > eb) - (ea < eb) or verrevcmp(ua, ub) or verrevcmp(ra, rb)
+def satisfies(ver, op, wanted):
+    if not op or not wanted: return True
+    c = cmpv(ver, wanted)
+    # dpkg: '<' y '>' a secas son obsoletos y equivalen a '<=' y '>='
+    return {'<<': c < 0, '<': c <= 0, '<=': c <= 0, '=': c == 0,
+            '!=': c != 0, '<>': c != 0, '>=': c >= 0, '>>': c > 0, '>': c >= 0}.get(op, False)
+
+DEP = re.compile(r"([a-z0-9][a-z0-9+._-]*)(?::[a-z0-9-]+)?\s*(?:\((<<|<=|=|>=|>>|<>|<|>)\s*([^)]+)\))?")
+def field(path, name):
+    f = Path(path) / 'nix-support' / 'control' / name
+    if not f.is_file(): return []
+    out = []
+    for tok in f.read_text(errors='replace').split(','):
+        for alt in tok.split('|'):
+            m = DEP.match(alt.strip())
+            if m: out.append((m.group(1), m.group(2), (m.group(3) or '').strip() or None))
+    return out
+
+def meta(path):
+    name = Path(path).name
+    f = Path(path) / 'nix-support' / 'termux-meta'
+    if f.is_file():
+        for line in f.read_text(errors='replace').splitlines():
+            if line.startswith('pkg='): name = line[4:]
+    return name
+
+installed = {}   # name -> (version, path, provides:set)
+for a in inst_args:
+    name, ver, path = a.split('\t')
+    installed[name] = (ver, path, {n for n, _o, _v in field(path, 'provides')})
+
+violations = []
+def check(owner_name, owner_path, target_name, target_ver):
+    for kind in ('conflicts', 'breaks'):
+        for n, op, ver in field(owner_path, kind):
+            hit = None
+            if n == target_name: hit = target_ver
+            else:
+                for iname, (iver, _p, prov) in installed.items():
+                    if n in prov and iname != target_name: hit = iver
+            if hit is not None and satisfies(hit, op, ver):
+                violations.append(f"{owner_name} {kind} {n} ({op or ''} {ver or ''}) choca con {target_name} {hit}")
+
+for cp in cand_paths:
+    if not Path(cp).is_dir(): continue
+    cname = meta(cp)
+    f = Path(cp) / 'nix-support' / 'termux-meta'
+    cver = '0'
+    if f.is_file():
+        for line in f.read_text(errors='replace').splitlines():
+            if line.startswith('version='): cver = line[8:]
+    for iname, (iver, ipath, _prov) in installed.items():
+        if Path(ipath) == Path(cp): continue
+        check(cname, cp, iname, iver)
+        check(iname, ipath, cname, cver)
+for v in violations:
+    print('conflicto: ' + v, file=sys.stderr)
+sys.exit(1 if violations else 0)
+PY
+}
+
+# El cierre declarado (termux-deps/referencias) debe entrar también en el
+# perfil: si no, la generación activada no enlaza las libs de las deps.
+install_missing_closure() { # spec-path...
+    local store_tool spec closure missing=() p
+    store_tool=$(nix_tool_path nix-store || true)
+    [ -n "$store_tool" ] || { note "aviso: sin nix-store no se completa el cierre"; return 0; }
+    local -A in_profile=()
+    while IFS= read -r p; do [ -n "$p" ] && in_profile[$p]=1; done < <(profile_installed_paths)
+    for spec in "$@"; do
+        while IFS= read -r p; do
+            case "$p" in
+                /*) [ -n "${in_profile[$p]:-}" ] || missing+=("$p") ;;
+            esac
+        done < <(NIX_CONF_DIR="$CONF_DIR" "$store_tool" -qR "$spec" 2>/dev/null || true)
+    done
+    [ ${#missing[@]} -eq 0 ] && return 0
+    # Deduplicar conservando orden.
+    local -A seen=(); local -a uniq=()
+    for p in "${missing[@]}"; do
+        [ -z "${seen[$p]:-}" ] && { seen[$p]=1; uniq+=("$p"); }
+    done
+    note "completando el cierre: ${#uniq[@]} dependencias"
+    nix_tool nix-env -p "$PROFILE" -i "${uniq[@]}"
+}
+
 pkg_install() {
-    local arg path specs=() opts=() prev
+    local arg path specs=() opts=() prev p
     for arg in "$@"; do
         case "$arg" in
             -* ) opts+=("$arg") ;;
@@ -534,20 +806,42 @@ pkg_install() {
     done
     [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
     lock_acquire
+    tx_capture_tools
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
         --option stalled-download-timeout 60 --option connect-timeout 10 \
         --option filetransfer-retry-attempts 3 \
         "${opts[@]}" -i "${specs[@]}"
+    # Con los paths ya realizados se puede leer su control/ y comprobar
+    # Conflicts/Breaks contra el perfil (sin activar nada todavía).
+    if ! check_conflicts "${specs[@]}"; then
+        note "instalación rechazada por Conflicts/Breaks; se revierte el perfil"
+        nix_env_rollback || true
+        lock_release
+        die "instalación rechazada por Conflicts/Breaks (arriba)"
+    fi
+    if ! install_missing_closure "${specs[@]}"; then
+        note "falló completar el cierre; se revierte el perfil"
+        nix_env_rollback || true
+        lock_release
+        die "instalación abortada: no se pudo completar el cierre de dependencias"
+    fi
     after_profile_change "$prev"
     lock_release
 }
 
 pkg_remove() {
-    local arg installed name matches prev
+    local arg installed name matches prev force=0
+    local -a args=()
+    for arg in "$@"; do
+        case "$arg" in
+            --force) force=1 ;;
+            *) args+=("$arg") ;;
+        esac
+    done
     mapfile -t installed < <(nix_tool nix-env -p "$PROFILE" -q --installed)
     local names=()
-    for arg in "$@"; do
+    for arg in "${args[@]}"; do
         matches=0
         for name in "${installed[@]}"; do
             case "$name" in
@@ -556,7 +850,29 @@ pkg_remove() {
         done
         [ "$matches" -eq 1 ] || die "no instalado: $arg"
     done
+    # Essential (Essential: yes en el índice): no se quitan del sistema
+    # salvo --force explícito. Se comprueba por nombre REAL resuelto
+    # (package_name_of), no por el patrón del usuario: un glob como
+    # 'bas?' no debe colar un essential. Lista en $CONF_DIR/essential.txt.
+    if [ "$force" -ne 1 ] && [ -f "$CONF_DIR/essential.txt" ]; then
+        local ipath iname
+        while IFS= read -r ipath; do
+            iname=$(package_name_of "$ipath" || true)
+            [ -n "$iname" ] || continue
+            # ¿Está entre los resueltos a quitar? (por nombre de perfil)
+            local hit=0 n2
+            for n2 in "${names[@]}"; do
+                case "$n2" in
+                    "$iname"|"$iname"-*) hit=1 ;;
+                esac
+            done
+            if [ "$hit" -eq 1 ] && grep -qxF "$iname" "$CONF_DIR/essential.txt"; then
+                die "paquete Essential, no se elimina: $iname (usa --force si sabes lo que haces)"
+            fi
+        done < <(profile_installed_paths)
+    fi
     lock_acquire
+    tx_capture_tools
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" -e "${names[@]}"
     after_profile_change "$prev"
@@ -576,13 +892,55 @@ set_profile_paths() {
 }
 
 # pkg update: refresca el catálogo remoto (no toca lo instalado).
+# Si el servidor publica catalog.tsv.sig, se verifica contra la clave de
+# metadatos embarcada antes de aceptar el catálogo (fail closed); sin firma
+# publicada (cachés anteriores a M10) se acepta con aviso.
+verify_catalog_signature() { # tsv sig
+    local tsv=$1 sig=$2 pubtmp
+    command -v openssl >/dev/null 2>&1 \
+        || die "falta openssl: no se puede verificar la firma del catálogo"
+    pubtmp=$CONF_DIR/.catalog-metadata.pub.$$
+    { printf '%s\n' '-----BEGIN PUBLIC KEY-----'
+      printf '%s\n' "$CATALOG_METADATA_PUB"
+      printf '%s\n' '-----END PUBLIC KEY-----'
+    } > "$pubtmp"
+    if openssl pkeyutl -verify -pubin -inkey "$pubtmp" -rawin \
+            -in "$tsv" -sigfile "$sig" 2>/dev/null; then
+        rm -f "$pubtmp"
+        note "firma del catálogo verificada"
+        return 0
+    fi
+    rm -f "$pubtmp"
+    return 1
+}
+
 pkg_update() {
-    local cache tmp lines
+    local cache tmp sig lines
     cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
     mkdir -p "$CONF_DIR"
     tmp=$CATALOG.new.$$
+    sig=$CATALOG.sig.$$
     note "catálogo: $cache/catalog.tsv"
-    http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp"; die "no se pudo descargar el catálogo remoto"; }
+    http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp" "$sig"; die "no se pudo descargar el catálogo remoto"; }
+    sig_code=000
+    if command -v curl >/dev/null 2>&1; then
+        sig_code=$(curl -sL -o /dev/null -w '%{http_code}' "$cache/catalog.tsv.sig" || echo 000)
+    fi
+    if [ "$sig_code" = 200 ] || { [ "$sig_code" = 000 ] && http_get "$cache/catalog.tsv.sig" "$sig"; }; then
+        if [ "$sig_code" = 200 ]; then
+            http_get "$cache/catalog.tsv.sig" "$sig" \
+                || { rm -f "$tmp" "$sig"; die "no se pudo descargar catalog.tsv.sig"; }
+        fi
+        verify_catalog_signature "$tmp" "$sig" \
+            || { rm -f "$tmp" "$sig"; die "la firma de catalog.tsv NO es válida; catálogo no actualizado"; }
+        cp "$sig" "$CATALOG.sig"
+    elif [ "$sig_code" = 404 ]; then
+        note "aviso: el servidor no publica firma para catalog.tsv (transición M10)"
+        rm -f "$sig"
+    else
+        rm -f "$tmp" "$sig"
+        die "no se pudo comprobar la firma del catálogo (HTTP $sig_code); catálogo no actualizado"
+    fi
     awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' \
         "$tmp" || { rm -f "$tmp"; die "el catálogo remoto no tiene el formato esperado"; }
     lines=$(wc -l < "$tmp")
@@ -596,6 +954,7 @@ pkg_upgrade() {
     local path name want have cand prev changed=0
     local -a installed=() desired=()
     lock_acquire
+    tx_capture_tools
     prev=$(profile_current_path || true)
     mapfile -t installed < <(profile_installed_paths)
     if [ ${#installed[@]} -eq 0 ]; then
@@ -636,6 +995,7 @@ pkg_reinstall() {
     local -a installed=() desired=()
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
     lock_acquire
+    tx_capture_tools
     prev=$(profile_current_path || true)
     mapfile -t installed < <(profile_installed_paths)
     for name in "$@"; do
@@ -658,6 +1018,7 @@ pkg_reinstall() {
 pkg_rollback() {
     local prev
     lock_acquire
+    tx_capture_tools
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" --rollback || { lock_release; die "no hay generación anterior"; }
     after_profile_change "$prev"

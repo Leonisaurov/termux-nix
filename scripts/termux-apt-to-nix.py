@@ -13,6 +13,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import sys
@@ -21,46 +22,179 @@ from pathlib import Path
 BASE_URL = "https://packages-cf.termux.dev/apt/termux-main"
 PREFIX = "/data/data/com.termux/files/usr"
 
+# Revisión de la semántica de selección/resolución. El checkpoint usa esto
+# (no el hash del archivo): subirla solo cuando cambie qué paquetes entran en
+# el cierre o con qué dependencias, nunca por comentarios o tests.
+SEMANTICS_REV = "apt-semantics-2"
+
 
 def parse_packages(path: Path) -> list[dict[str, str]]:
     packages = []
     current: dict[str, str] = {}
+    last_key = ""
     for raw in path.read_text(errors="replace").splitlines():
         if not raw.strip():
             if current:
                 packages.append(current)
                 current = {}
+            last_key = ""
             continue
-        if raw[:1] in " \t" or ":" not in raw:
+        if raw[:1] in " \t":
+            # Línea de continuación (p. ej. un Depends plegado): se concatena
+            # al campo anterior, no se descarta.
+            if last_key:
+                current[last_key] = (current[last_key] + " " + raw.strip()).strip()
+            continue
+        if ":" not in raw:
             continue
         key, value = raw.split(":", 1)
-        current[key] = value.strip()
+        current[key.strip()] = value.strip()
+        last_key = key.strip()
     if current:
         packages.append(current)
     return packages
 
 
-def parse_version(version: str) -> tuple:
-    # Aproximación suficiente para elegir entre versiones del repo:
-    # epoch:numeric.alpha
-    epoch, _, rest = version.partition(":")
-    if not rest:
-        epoch, rest = "0", version
-    nums = re.findall(r"\d+", rest)
-    return (int(epoch or 0), *[int(n) for n in nums[:4]])
+def _order(ch: str) -> int:
+    # Orden dpkg: '~' antes que todo (incluso el fin de cadena), letras por
+    # su código, resto por código+256, dígitos y fin de cadena a 0.
+    if ch == "~":
+        return -1
+    if not ch:
+        return 0
+    if ch.isdigit():
+        return 0
+    if ch.isalpha():
+        return ord(ch)
+    return ord(ch) + 256
+
+
+def _verrevcmp(a: str, b: str) -> int:
+    i = j = 0
+    while i < len(a) or j < len(b):
+        first_diff = 0
+        while (i < len(a) and not a[i].isdigit()) or (j < len(b) and not b[j].isdigit()):
+            oa = _order(a[i] if i < len(a) else "")
+            ob = _order(b[j] if j < len(b) else "")
+            if oa != ob:
+                return -1 if oa < ob else 1
+            i += 1
+            j += 1
+        while i < len(a) and a[i] == "0":
+            i += 1
+        while j < len(b) and b[j] == "0":
+            j += 1
+        while i < len(a) and j < len(b) and a[i].isdigit() and b[j].isdigit():
+            if not first_diff and a[i] != b[j]:
+                first_diff = -1 if a[i] < b[j] else 1
+            i += 1
+            j += 1
+        if i < len(a) and a[i].isdigit():
+            return 1
+        if j < len(b) and b[j].isdigit():
+            return -1
+        if first_diff:
+            return first_diff
+    return 0
+
+
+def compare_versions(a: str, b: str) -> int:
+    """Comparación de versiones Debian (epoch, upstream, revisión)."""
+    def split(v: str) -> tuple[int, str, str]:
+        epoch = 0
+        if ":" in v:
+            head, _, rest = v.partition(":")
+            if head.isdigit():
+                epoch, v = int(head), rest
+        upstream, sep, revision = v.rpartition("-")
+        if not sep:
+            upstream, revision = v, ""
+        return epoch, upstream, revision
+
+    ea, ua, ra = split(a)
+    eb, ub, rb = split(b)
+    if ea != eb:
+        return -1 if ea < eb else 1
+    c = _verrevcmp(ua, ub)
+    return c if c else _verrevcmp(ra, rb)
+
+
+def version_satisfies(version: str, op: str | None, wanted: str | None) -> bool:
+    if not op or not wanted:
+        return True
+    c = compare_versions(version, wanted)
+    # dpkg: '<' y '>' a secas son obsoletos y equivalen a '<=' y '>='.
+    return {
+        "<<": c < 0, "<": c <= 0,
+        "<=": c <= 0,
+        "=": c == 0,
+        "!=": c != 0, "<>": c != 0,
+        ">=": c >= 0,
+        ">>": c > 0, ">": c >= 0,
+    }.get(op, False)
+
+
+def _text(v) -> str:
+    return v.text if isinstance(v, DebVersion) else str(v)
+
+
+@functools.total_ordering
+class DebVersion:
+    def __init__(self, text: str):
+        self.text = text
+
+    def __eq__(self, other):
+        return compare_versions(self.text, _text(other)) == 0
+
+    def __lt__(self, other):
+        return compare_versions(self.text, _text(other)) < 0
+
+    def __repr__(self):
+        return f"DebVersion({self.text!r})"
+
+
+def parse_version(version: str) -> DebVersion:
+    return DebVersion(version)
+
+
+DEP_RE = re.compile(
+    r"([a-z0-9][a-z0-9+._-]*)(?::[a-z0-9-]+)?\s*"
+    r"(?:\((<<|<=|=|>=|>>|<>|<|>)\s*([^)]+)\))?")
 
 
 def split_dep(token: str) -> tuple[str, str | None, str | None]:
-    token = token.strip()
-    alt = token.split("|")
-    name = alt[0].strip()
+    """Primer alternativa de un token (compatibilidad histórica)."""
+    token = token.strip().split("|")[0].strip()
     op = ver = None
-    m = re.match(r"([a-z0-9][a-z0-9+_.-]*)(?::[a-z0-9-]+)?\s*"
-                 r"(?:\((<<|<=|=|>=|>>)\s*([^)]+)\))?", name)
+    name = token
+    m = DEP_RE.match(token)
     if m:
         name, op = m.group(1), m.group(2)
         ver = (m.group(3) or "").strip() or None
     return name, op, ver
+
+
+def parse_dep_field(value: str) -> list[list[tuple[str, str | None, str | None]]]:
+    """Campo de dependencias: grupos separados por ','; cada grupo es la
+    lista de alternativas separadas por '|' (nombre, op, versión)."""
+    groups = []
+    for token in value.split(","):
+        alts = []
+        for alt in token.split("|"):
+            if alt.strip():
+                alts.append(split_dep(alt))
+        if alts:
+            groups.append(alts)
+    return groups
+
+
+def parse_versioned_field(value: str) -> list[dict]:
+    """Provides/Conflicts/Breaks/Replaces conservando op y versión."""
+    out = []
+    for group in parse_dep_field(value):
+        name, op, ver = group[0]
+        out.append({"name": name, "op": op, "version": ver})
+    return out
 
 
 def find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:
@@ -91,6 +225,9 @@ def find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:
 
 
 def main() -> int:
+    if "--semantics-rev" in sys.argv:
+        print(SEMANTICS_REV)
+        return 0
     ap = argparse.ArgumentParser()
     ap.add_argument("--index", required=True, type=Path)
     ap.add_argument("--arch", required=True)
@@ -101,66 +238,92 @@ def main() -> int:
 
     packages = parse_packages(args.index)
     by_name: dict[str, dict[str, str]] = {}
-    provides: dict[str, list[str]] = {}
+    # nombre virtual -> [(proveedor, versión del Provides o None)]
+    provides: dict[str, list[tuple[str, str | None]]] = {}
     for p in packages:
         name = p["Package"]
-        if name not in by_name or parse_version(p["Version"]) > parse_version(by_name[name]["Version"]):
+        if name not in by_name or compare_versions(
+                p["Version"], by_name[name]["Version"]) > 0:
             by_name[name] = p
-        for token in p.get("Provides", "").split(","):
-            if token.strip():
-                prov = split_dep(token)[0]
-                provides.setdefault(prov, []).append(name)
+        for prov in parse_versioned_field(p.get("Provides", "")):
+            provides.setdefault(prov["name"], []).append((name, prov["version"]))
 
     if not args.all and not args.seed:
         ap.error("indica --seed o --all")
 
     selected: dict[str, dict] = {}
     unresolved: list[str] = []
+    virtual: set[str] = set()
+    queued: set[str] = set()
     queue = list(by_name) if args.all else list(args.seed)
+    queued.update(queue)
     while queue:
         name = queue.pop(0)
         if name in selected:
             continue
         pkg = by_name.get(name)
         if pkg is None and name in provides:
-            pkg = by_name[provides[name][0]]
+            for provider, _pv in provides[name]:
+                if provider in by_name:
+                    pkg = by_name[provider]
+                    break
         if pkg is None:
-            unresolved.append(name)
+            # Virtual del sistema (sh, libc, ...): no es un paquete del
+            # catálogo; se registra aparte en vez de contarlo como roto.
+            virtual.add(name)
             continue
         if pkg.get("Architecture") not in (args.arch, "all"):
             unresolved.append(f"{name} (arch {pkg.get('Architecture')})")
             continue
         selected[pkg["Package"]] = pkg
+        # Se encolan TODAS las alternativas de cada grupo: elegir solo la
+        # primera perdía dependencias cuando esta no estaba disponible.
         for field in ("Pre-Depends", "Depends"):
-            for token in pkg.get(field, "").split(","):
-                dep, _, _ = split_dep(token)
-                if dep and dep not in selected:
-                    queue.append(dep)
+            for group in parse_dep_field(pkg.get(field, "")):
+                for dep, _op, _ver in group:
+                    cand = dep
+                    if cand not in by_name and cand in provides:
+                        cand = provides[cand][0][0]
+                    if cand and cand not in selected and cand not in queued:
+                        queued.add(cand)
+                        queue.append(cand)
 
-    # Dependencias resueltas por nombre de paquete (alternativas: primera
-    # disponible; si no, se ignora).
-    def resolve(token: str) -> str | None:
-        for alt in token.split("|"):
-            dep, _, _ = split_dep(alt)
-            if dep in selected:
-                return dep
-            if dep in provides:
-                for candidate in provides[dep]:
-                    if candidate in selected:
-                        return candidate
-            if dep in by_name and dep not in selected:
-                # dependencia virtual del sistema (sh, libc, ...) o no resuelta
-                return None
+    def candidates_for(dep: str) -> list[tuple[str, str | None]]:
+        """[(paquete, versión a comprobar)] para un nombre real o virtual."""
+        if dep in selected:
+            return [(dep, selected[dep]["Version"])]
+        out = []
+        for provider, pver in provides.get(dep, []):
+            if provider in selected:
+                out.append((provider, pver or selected[provider]["Version"]))
+        return out
+
+    # Resolución con restricciones: se prueba cada alternativa y se exige que
+    # la versión del candidato satisfaga el operador declarado. Una
+    # alternativa conocida pero no seleccionada ya no aborta el grupo.
+    version_violations: list[dict] = []
+
+    def resolve(group, owner: str) -> str | None:
+        saw_candidate = False
+        for dep, op, ver in group:
+            for cand, cand_ver in candidates_for(dep):
+                saw_candidate = True
+                if version_satisfies(cand_ver, op, ver):
+                    return cand
+                version_violations.append({
+                    "package": owner, "dependency": dep, "op": op,
+                    "wanted": ver, "candidate": cand, "found": cand_ver,
+                })
+        if not saw_candidate:
+            virtual.update(dep for dep, _o, _v in group)
         return None
 
     manifest = {}
     for name, pkg in sorted(selected.items()):
         deps = []
         for field in ("Pre-Depends", "Depends"):
-            for token in pkg.get(field, "").split(","):
-                if not token.strip():
-                    continue
-                dep = resolve(token)
+            for group in parse_dep_field(pkg.get(field, "")):
+                dep = resolve(group, name)
                 if dep and dep not in deps and dep != name:
                     deps.append(dep)
         manifest[name] = {
@@ -171,13 +334,30 @@ def main() -> int:
             "url": f"{BASE_URL}/{pkg['Filename']}",
             "sha256": pkg["SHA256"],
             "depends": deps,
-            "provides": [split_dep(t)[0] for t in pkg.get("Provides", "").split(",") if t.strip()],
-            "recommends": [split_dep(t)[0] for t in pkg.get("Recommends", "").split(",") if t.strip()],
-            "conflicts": [split_dep(t)[0] for t in pkg.get("Conflicts", "").split(",") if t.strip()],
-            "breaks": [split_dep(t)[0] for t in pkg.get("Breaks", "").split(",") if t.strip()],
-            "replaces": [split_dep(t)[0] for t in pkg.get("Replaces", "").split(",") if t.strip()],
+            "provides": parse_versioned_field(pkg.get("Provides", "")),
+            "recommends": parse_versioned_field(pkg.get("Recommends", "")),
+            "conflicts": parse_versioned_field(pkg.get("Conflicts", "")),
+            "breaks": parse_versioned_field(pkg.get("Breaks", "")),
+            "replaces": parse_versioned_field(pkg.get("Replaces", "")),
             "essential": pkg.get("Essential") == "yes",
         }
+
+    # Conflictos dentro del cierre: A declara Conflicts/Breaks sobre B (con
+    # versión si aplica) y B está seleccionado -> violación registrada, no
+    # silenciosa. No se elimina nadie: el operador decide en publicación.
+    closure_conflicts: list[dict] = []
+    for name, entry in sorted(manifest.items()):
+        for kind in ("conflicts", "breaks"):
+            for spec_ in entry[kind]:
+                for cand, cand_ver in candidates_for(spec_["name"]):
+                    if cand == name:
+                        continue
+                    if version_satisfies(cand_ver, spec_["op"], spec_["version"]):
+                        closure_conflicts.append({
+                            "package": name, "kind": kind,
+                            "other": cand, "op": spec_["op"],
+                            "version": spec_["version"], "found": cand_ver,
+                        })
 
     cycles = find_cycles({name: p["depends"] for name, p in manifest.items()})
 
@@ -187,11 +367,21 @@ def main() -> int:
     report = {
         "arch": args.arch,
         "seeds": args.seed,
+        "semantics_rev": SEMANTICS_REV,
         "selected": len(manifest),
         "unresolved": sorted(set(unresolved)),
+        "virtual": sorted(virtual),
+        "version_violations": version_violations,
+        "closure_conflicts": closure_conflicts,
         "cycles": cycles,
         "packages": {k: v["version"] for k, v in sorted(manifest.items())},
     }
+    if version_violations:
+        print(f"WARNING: {len(version_violations)} restricciones de versión "
+              "no satisfechas en el cierre", file=sys.stderr)
+    if closure_conflicts:
+        print(f"WARNING: {len(closure_conflicts)} conflictos dentro del "
+              "cierre seleccionado", file=sys.stderr)
     if cycles:
         print("WARNING: ciclos de dependencias (Nix no puede construir ciclos):", cycles,
               file=sys.stderr)

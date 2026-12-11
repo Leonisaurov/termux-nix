@@ -65,6 +65,33 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(conv.find_cycles({"a": ["b"], "b": ["a"]}), [["a", "b", "a"]])
         self.assertEqual(conv.find_cycles({"a": ["b"], "b": []}), [])
 
+    def test_version_ordering_debian(self):
+        # '=' del algoritmo Debian: '~' ordena antes que todo, incluso que
+        # el fin de cadena; la revisión tras el último '-' manda al final.
+        self.assertLess(conv.parse_version("1.2~rc1"), conv.parse_version("1.2"))
+        self.assertLess(conv.parse_version("1.2-1"), conv.parse_version("1.2-2"))
+        self.assertLess(conv.parse_version("1.9"), conv.parse_version("1.10"))
+        self.assertGreater(conv.parse_version("1:0.1"), conv.parse_version("9.9"))
+        self.assertEqual(conv.compare_versions("1.0", "1.0-0"), 0)
+        self.assertTrue(conv.version_satisfies("2.0", ">=", "1.0"))
+        self.assertFalse(conv.version_satisfies("1.0", ">=", "2.0"))
+        self.assertFalse(conv.version_satisfies("1.2~rc1", "=", "1.2"))
+        # dpkg: '<' y '>' a secas son obsoletos y equivalen a '<=' y '>='.
+        self.assertTrue(conv.version_satisfies("1.0", "<", "1.0"))
+        self.assertTrue(conv.version_satisfies("1.0", ">", "1.0"))
+        self.assertFalse(conv.version_satisfies("1.0", "<<", "1.0"))
+
+    def test_continuation_lines_join_field(self):
+        text = ("Package: app\nVersion: 1\nDepends: foo,\n\tbar (>= 2)\n"
+                "Filename: pool/a/app.deb\nSHA256: xx\n\n"
+                "Package: foo\nVersion: 1\nFilename: pool/f/foo.deb\nSHA256: yy\n\n"
+                "Package: bar\nVersion: 2.5\nFilename: pool/b/bar.deb\nSHA256: zz\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            idx = Path(tmp) / "Packages"
+            idx.write_text(text)
+            pkgs = conv.parse_packages(idx)
+        self.assertIn("bar", pkgs[0]["Depends"])
+
 
 class GenerationTests(unittest.TestCase):
     def test_generates_manifest_without_cycles(self):
@@ -85,6 +112,56 @@ class GenerationTests(unittest.TestCase):
             report = json.loads((out / "report.json").read_text())
             self.assertEqual(report["cycles"], [])
             self.assertEqual(report["unresolved"], [])
+
+    def run_converter(self, text, *extra):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        index = base / "Packages"
+        index.write_text(text)
+        out = base / "catalog"
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "--index", str(index), "--arch",
+             "aarch64", "--out-dir", str(out), *extra],
+            check=True, capture_output=True, text=True,
+        )
+        return (json.loads((out / "packages.json").read_text()),
+                json.loads((out / "report.json").read_text()))
+
+    PKG = ("Package: {n}\nArchitecture: aarch64\nVersion: {v}\n{extra}"
+           "Filename: pool/{n}.deb\nSHA256: s{n}\n\n")
+
+    def test_version_constraint_enforced(self):
+        text = (self.PKG.format(n="app", v="1.0", extra="Depends: bar (>= 2.0)\n")
+                + self.PKG.format(n="bar", v="1.0", extra=""))
+        manifest, report = self.run_converter(text, "--seed", "app")
+        self.assertEqual(manifest["app"]["depends"], [])
+        self.assertEqual(len(report["version_violations"]), 1)
+        self.assertEqual(report["version_violations"][0]["dependency"], "bar")
+
+    def test_alternative_fallback_when_first_missing(self):
+        text = (self.PKG.format(n="app", v="1.0", extra="Depends: mksh | bar\n")
+                + self.PKG.format(n="bar", v="2.0", extra=""))
+        manifest, _ = self.run_converter(text, "--seed", "app")
+        self.assertIn("bar", manifest["app"]["depends"])
+        self.assertIn("bar", manifest)
+
+    def test_versioned_conflict_in_report_not_silent(self):
+        text = (self.PKG.format(
+                    n="app", v="1.0",
+                    extra="Depends: bar\nConflicts: bar (<< 2.0)\n")
+                + self.PKG.format(n="bar", v="1.5", extra=""))
+        manifest, report = self.run_converter(text, "--all")
+        self.assertEqual(manifest["app"]["conflicts"],
+                         [{"name": "bar", "op": "<<", "version": "2.0"}])
+        self.assertEqual(len(report["closure_conflicts"]), 1)
+
+    def test_versioned_provides_resolution(self):
+        text = (self.PKG.format(n="app", v="1.0", extra="Depends: virt (= 3.0)\n")
+                + self.PKG.format(n="prova", v="1.0", extra="Provides: virt (= 3.0)\n")
+                + self.PKG.format(n="provb", v="1.0", extra="Provides: virt (= 2.0)\n"))
+        manifest, report = self.run_converter(text, "--seed", "app")
+        self.assertIn("prova", manifest["app"]["depends"])
 
     def test_all_selects_every_catalog_package(self):
         with tempfile.TemporaryDirectory() as tmp:

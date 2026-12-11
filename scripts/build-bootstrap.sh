@@ -150,36 +150,80 @@ for ((i = 0; i < ${#seeds[@]}; i++)); do
 done
 
 # Payloads de nuestros .deb como store paths: se activan como cualquier
-# paquete y Nix los conoce (sin depender de APT/DPKG).
-add_deb_payload() { # deb name
-  local deb=$1 name=$2 tmp out
+# paquete y Nix los conoce (sin depender de APT/DPKG). Llevan termux-meta
+# (pkg/version/arch) para que el catálogo los trate como paquetes propios
+# actualizables (pkg upgrade nix/libblake3); la fila de catalog.tsv la
+# publica publish-cache desde own-paths.tsv (ver bootstrap.yml).
+add_deb_payload() { # deb pkgname version dir-name
+  local deb=$1 pkg=$2 version=$3 name=$4 tmp out
   tmp=$(mktemp -d "$WORK/deb.XXXXXX")
   dpkg-deb -x "$deb" "$tmp/root"
   local payload=$tmp/root$PREFIX
   [ -d "$payload" ] || die "$deb no instala bajo $PREFIX"
   mkdir -p "$tmp/$name"
   cp -a "$payload/." "$tmp/$name/"
+  mkdir -p "$tmp/$name/nix-support"
+  printf 'pkg=%s\nversion=%s\narch=%s\n' "$pkg" "$version" "$ARCH" \
+    > "$tmp/$name/nix-support/termux-meta"
+  out=$(nix-store --add-fixed --recursive sha256 "$tmp/$name")
+  rm -rf "$tmp"
+  printf '%s\n' "$out"
+}
+
+# Paquete termux-nix: los scripts del gestor como store path con layout de
+# prefijo (nix/bin/..., nix/etc/...), para que se actualicen con `pkg
+# upgrade termux-nix` en vez de reinstalar el bootstrap.
+add_tools_payload() { # version
+  local version=$1 tmp out name
+  tmp=$(mktemp -d "$WORK/tools.XXXXXX")
+  name="termux-nix-$version"
+  mkdir -p "$tmp/$name/nix/bin" "$tmp/$name/nix/etc" "$tmp/$name/nix-support"
+  for script in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init; do
+    install -m 755 "$REPO_ROOT/scripts/$script" "$tmp/$name/nix/bin/$script"
+  done
+  install -m 644 "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
+    "$tmp/$name/nix/etc/catalog-metadata.pub.pem"
+  install -m 644 "$REPO_ROOT/scripts/essential.txt" \
+    "$tmp/$name/nix/etc/essential.txt"
+  printf 'pkg=termux-nix\nversion=%s\narch=%s\n' "$version" "$ARCH" \
+    > "$tmp/$name/nix-support/termux-meta"
   out=$(nix-store --add-fixed --recursive sha256 "$tmp/$name")
   rm -rf "$tmp"
   printf '%s\n' "$out"
 }
 
 echo "== Nix y libblake3 del overlay en el store"
-nix_store_path=$(add_deb_payload "$NIX_DEB" "nix-2.36.0-termux")
-blake3_store_path=$(add_deb_payload "$LIBBLAKE3_DEB" "libblake3-termux")
-note "nix:    $nix_store_path"
-note "blake3: $blake3_store_path"
+nix_version=$(dpkg-deb -f "$NIX_DEB" Version)
+blake3_version=$(dpkg-deb -f "$LIBBLAKE3_DEB" Version)
+nix_store_path=$(add_deb_payload "$NIX_DEB" nix "$nix_version" "nix-2.36.0-termux")
+blake3_store_path=$(add_deb_payload "$LIBBLAKE3_DEB" libblake3 "$blake3_version" "libblake3-termux")
+# Versión monótona (nº de commits en la historia): un hash corto no
+# ordena como versión Debian y `pkg upgrade` no subiría siempre.
+tools_version=${TERMUX_NIX_VERSION:-$(git -C "$REPO_ROOT" rev-list --count HEAD 2>/dev/null || echo 0).$(git -C "$REPO_ROOT" rev-parse --short=12 HEAD 2>/dev/null || echo m10)}
+tools_store_path=$(add_tools_payload "$tools_version")
+note "nix:    $nix_store_path ($nix_version)"
+note "blake3: $blake3_store_path ($blake3_version)"
+note "termux-nix: $tools_store_path ($tools_version)"
+printf 'nix\t%s\t%s\nlibblake3\t%s\t%s\ntermux-nix\t%s\t%s\n' \
+  "$nix_version" "$nix_store_path" \
+  "$blake3_version" "$blake3_store_path" \
+  "$tools_version" "$tools_store_path" > "$WORK/own-paths.tsv"
+[ "${OWN_PATHS_OUT:-$WORK/own-paths.tsv}" = "$WORK/own-paths.tsv" ] || cp "$WORK/own-paths.tsv" "$OWN_PATHS_OUT"
 
 echo "== perfil por defecto"
 PROFILE=$PREFIX/nix/var/nix/profiles/default
 mkdir -p "$(dirname "$PROFILE")"
-nix-env -p "$PROFILE" -i "${seed_outputs[@]}" "$nix_store_path" "$blake3_store_path"
+nix-env -p "$PROFILE" -i "${seed_outputs[@]}" "$nix_store_path" "$blake3_store_path" "$tools_store_path"
 link=$(readlink "$PROFILE")
 case "$link" in /*) ;; *) link=$(dirname "$PROFILE")/$link ;; esac
 generation=$(readlink "$link")
 note "generación: $generation"
 
 echo "== scripts de termux-nix"
+# Copia directa: la generación de nix-env no incorpora el árbol nix/ del
+# payload (gen/nix/ vacío), así que el perfil no puede activarlos. Quedan
+# también como paquete propio instalado: tras cada cambio de perfil,
+# `pkg` resincroniza estos archivos desde su store path (sync_own_tools).
 mkdir -p "$PREFIX/nix/bin"
 for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init; do
   install -m 755 "$REPO_ROOT/scripts/$name" "$PREFIX/nix/bin/$name"
@@ -228,6 +272,10 @@ EOF
 }
 write_conf "$PREFIX/nix/etc/nix.conf"
 write_conf "$PREFIX/etc/nix/nix.conf"
+install -m 644 "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
+  "$PREFIX/nix/etc/catalog-metadata.pub.pem"
+install -m 644 "$REPO_ROOT/scripts/essential.txt" \
+  "$PREFIX/nix/etc/essential.txt"
 
 # Catálogo pkg del bootstrap: el completo publicado para la arquitectura.
 if ! curl -fsSL --retry 3 -o "$PREFIX/nix/etc/catalog.tsv" "$CACHE_URL/catalog.tsv"; then
@@ -246,6 +294,22 @@ with open(sys.argv[3], "w") as fh:
 PY
 fi
 [ -s "$PREFIX/nix/etc/catalog.tsv" ] || die "catalog.tsv vacío"
+# Filas de paquetes propios (nix/libblake3/termux-nix): sustituyen cualquier
+# fila previa con ese nombre en el catálogo descargado.
+python3 - "$PREFIX/nix/etc/catalog.tsv" "$WORK/own-paths.tsv" <<'PY'
+import sys
+from pathlib import Path
+catalog, own = Path(sys.argv[1]), Path(sys.argv[2])
+own_rows = {}
+for line in own.read_text().splitlines():
+    parts = line.split("\t")
+    if len(parts) == 3:
+        own_rows[parts[0]] = line
+rows = [r for r in catalog.read_text().splitlines()
+        if r.split("\t")[0] not in own_rows]
+rows.extend(own_rows[k] for k in sorted(own_rows))
+catalog.write_text("".join(r + "\n" for r in rows))
+PY
 
 # bin/pkg nativo: no hay APT en este prefijo.
 # termux-tools del cierre instala su propio bin/pkg: se sustituye.
@@ -321,9 +385,14 @@ tar --hard-dereference -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$P
 mv "$OUT.tmp" "$OUT"
 sha=$(sha256sum "$OUT" | cut -d' ' -f1)
 printf '%s\n' "$sha" > "$OUT.sha256"
-python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CACHE_URL" "$public_key" <<'PY'
+python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CACHE_URL" "$public_key" "$WORK/own-paths.tsv" <<'PY'
 import json, os, sys
-out, sha, arch, generation, cache, key = sys.argv[1:7]
+out, sha, arch, generation, cache, key, own_file = sys.argv[1:8]
+own = []
+for line in open(own_file):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) == 3:
+        own.append({"name": parts[0], "version": parts[1], "store_path": parts[2]})
 manifest = {
     "artifact": os.path.basename(out),
     "sha256": sha,
@@ -333,10 +402,19 @@ manifest = {
     "store_dir": "/data/data/com.termux/files/usr/nix/store",
     "substituter": cache,
     "public_key": key,
+    "own_packages": own,
 }
 with open(out + ".json", "w") as fh:
     json.dump(manifest, fh, indent=2, sort_keys=True)
     fh.write("\n")
 print(json.dumps(manifest, indent=2, sort_keys=True))
 PY
+# Firma del manifiesto (la verifica termux-nix-bootstrap prepare --manifest).
+if [ -n "${METADATA_KEY_FILE:-}" ]; then
+  [ -f "$METADATA_KEY_FILE" ] || die "falta METADATA_KEY_FILE: $METADATA_KEY_FILE"
+  bash "$REPO_ROOT/scripts/sign-metadata.sh" "$METADATA_KEY_FILE" "$OUT.json"
+  note "manifiesto firmado: $OUT.json.sig"
+else
+  note "AVISO: sin METADATA_KEY_FILE; el manifiesto queda sin firmar (solo desarrollo)"
+fi
 echo "bootstrap listo: $OUT"

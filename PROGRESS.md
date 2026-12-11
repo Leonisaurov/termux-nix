@@ -1589,3 +1589,129 @@ limpia, el producto cumple los criterios de cierre de M9. Quedan como
 mantenimiento: actualizaciones futuras del índice (automáticas), el propio
 Nix (se actualiza con bootstrap nuevo) y teléfono físico / aarch64 en
 dispositivo (fuera de alcance por decisión del usuario).
+
+## Sesión M10: consolidación definitiva
+
+Base M9f (`19ac67a`). Auditoría por frentes con 4 subagentes + crítico
+modo A (APROBAR CON CONDICIONES) y 3 rondas de modo B hasta cerrar sin
+CONFIRMADO pendientes de la última ronda. 151 tests unitarios.
+
+### F2 — Semántica del conversor (scripts/termux-apt-to-nix.py)
+
+- Comparador de versiones Debian real (`compare_versions`: epoch, `~`,
+  sufijos, revisión tras el último `-`). El anterior elegía `1.2~rc1`
+  sobre `1.2`. `<`/`>` a secas = `<=`/`>=` (semántica dpkg).
+- Alternativas `a | b`: se encolan TODAS y `resolve` prueba cada una con
+  su restricción de versión; antes solo la primera y abortaba. Las líneas
+  de continuación del índice ya no se descartan.
+- Provides/Conflicts/Breaks/Replaces con (nombre, op, versión) en el
+  manifiesto; violaciones de versión y conflictos del cierre en
+  `report.json`. En el índice real x86_64: 1 violación
+  (`octomap-static` pide `octomap (= 1.10.1)`, hay 2.0.1) y 44 pares
+  Conflicts/Breaks (parejas de exclusión mutua, correctas).
+- `SEMANTICS_REV` (apt-semantics-2) sustituye al hash del archivo como
+  revisión del checkpoint (`--semantics-rev`): futuras ediciones inocuas
+  no invalidan el catálogo; esta sí dispara una revalidación por
+  sustitución (la mayoría de paths no cambian: `DEFAULT_NIX` intacto).
+- `pkg install` ahora completa el cierre de dependencias en el perfil
+  (antes solo instalaba los specs), comprueba Conflicts/Breaks contra lo
+  instalado y `pkg remove` se niega a quitar Essential (salvo `--force`)
+  comprobando por nombre real resuelto. `version_newer` con epoch.
+
+### F3 — Activación (B5)
+
+- Shim `update-alternatives` en shell puro (sin awk: en el PATH de los
+  scripts de mantenimiento no está garantizado; una primera versión con
+  awk fallaba en tests y dejaba enlaces colgantes). Estado en
+  `var/lib/termux-nix/`. Limitación v1: no se revierte con el journal.
+- Scripts de mantenimiento: `$2` = versión (termux-meta del dueño),
+  `DPKG_MAINTSCRIPT_NAME/ARCH`, PATH con el TOOL_DIR del shim.
+- Delta: `postrm upgrade` para paquetes actualizados (antes recibían
+  `postrm remove`), y conffiles obsoletos: sin modificar se retiran con
+  backup reversible; modificados se conservan.
+
+### F1 — Paquetes propios en el catálogo
+
+- `nix`/`libblake3` (de sus `.deb` del overlay, con termux-meta) y
+  `termux-nix` (scripts empaquetados con layout `nix/bin`+`nix/etc`) se
+  publican desde `bootstrap.yml` como tar de catálogo (`cache/`+
+  `own-packages.tsv`); `publish-cache.sh` persiste `own-catalog.tsv` en
+  el índice y fusiona las filas en `catalog.tsv` antes de firmar.
+- Hallazgo clave: el builder de nix-env NO fusiona el árbol `nix/` del
+  payload en la generación (`gen/nix/` vacío, verificado). Por eso el
+  gestor se auto-actualiza vía `sync_own_tools`: tras cada cambio de
+  perfil copia los scripts del store path instalado a `$PREFIX/nix/bin`
+  (tmp+mv). El rollback devuelve generación y scripts a la par.
+- Rollback de perfil con el `nix-env` capturado al inicio de la
+  transacción (nunca el recién instalado). Versión de termux-nix
+  monótona `<nº commits>.<hash>` (un hash solo no ordena como Debian).
+- `$PREFIX/nix/bin` protegido en toda activación; `nix` y `termux-nix`
+  marcados Essential propios en `scripts/essential.txt`.
+
+### F4 — Cadena de confianza
+
+- Origen: `scripts/verify-termux-index.sh` verifica el `Packages`
+  contra el `InRelease` firmado (fingerprint fijado
+  `CC72CF8B…E57CF20C`, clave embarcada en `keys/termux-autobuilds.gpg`
+  validada por fingerprint). Usado en catalog/cache/bootstrap. Paquete
+  adulterado -> rechazo probado en local.
+- Tarball oficial de Nix 2.36.0 con SHA256 fijado en los workflows.
+- Metadatos firmados (ed25519/openssl): `catalog.tsv` y `manifest.json`
+  en publish, manifest del bootstrap, `SHA256SUMS-<arch>` de los `.deb`.
+  Secreto `TERMUX_CATALOG_METADATA_KEY`; pública embarcada en
+  `keys/catalog-metadata.pub.pem` y en los clientes (`pkg update`
+  verifica fail-closed salvo 404 explícito de transición;
+  `termux-nix-bootstrap prepare --manifest` verifica firma y sha256).
+
+### F5 — Upgrades reales entre versiones
+
+- `dev/upgrade-demo.sh` en Termux Runtime (prefijo falso, nix real del
+  entorno): payloads v1->v2 de `nix`, `libblake3`, `termux-nix` y
+  `hello` (catálogo) instalados y actualizados con `pkg upgrade`
+  (versiones distintas), no-op detectado en la segunda corrida y
+  rollback a v1 con scripts resincronizados: 15 PASS / 0 FAIL. Los
+  payloads son fixtures etiquetados (symlinks + marcador); el mecanismo
+  (catálogo -> perfil -> activación -> sync) es el de producción.
+
+### F6 — Suite original de Nix
+
+- Los 8 FAIL clasificados de nuevo sin aceptar «no aplicable» sin
+  evidencia (tabla en docs/TESTING-RESULTS.md, M10). B10 cerrado:
+  reproducido el error exacto `opening lock file .../test.lock` — el
+  padre `$profiles` no existía (el harness upstream lo crea; nix-env no
+  crea padres y `--switch-profile` sale 0 sin crear nada). Con la
+  precondición, el núcleo de `user-envs-test-case.sh` pasa entero:
+  18 PASS / 0 FAIL y 7 generaciones (`dev/user-envs-repro.sh`).
+  Limitación del banco: con `--profile android` el builder no abre
+  `/dev/ptmx` en Termux Runtime (restricción del runtime).
+
+### F7 — Sincronización sin intervención
+
+- `--retry-failed` cableado en catalog.yml (check y build): los fallidos
+  ya no quedan excluidos para siempre (era CONFIRMADO del crítico).
+- Release por artefacto presente (una arch que falla ya no hunde la
+  otra); cadena a publish con reintentos y sin `|| true`; lotes de
+  schedule 300x2. `index_sha256` deja de anunciarse como garantía (la
+  comparación real es el checkpoint por huella).
+
+### F8 — Auditoría del catálogo
+
+- `scripts/audit-catalog.py` (convertido/instalable/verificado):
+  x86_64 3056 convertidos = 3056 instalables; aarch64 3061 = 3061;
+  0 narinfos ausentes; muestra HEAD (83) verde en narinfo y NAR.
+  273 (x86_64) / 146 (aarch64) narinfos huérfanos de versiones viejas
+  permanecen en el índice (acumulativo por diseño).
+- Familias (`dev/family-tests.sh`, cache HTTPS con `require-sigs`):
+  hello, bc, python, curl, git, openssl-tool, 7zip, coreutils,
+  libxml2-utils, sqlite realizados y ejecutados: 20 PASS / 0 FAIL.
+  (curl-r6b2 falló primero por narinfo cacheado viejo con URL hex en
+  `~/.cache/nix` del entorno; aislando la caché, verde. El asset
+  existe en base32.)
+
+### Crítico (ciclos modo A/B)
+
+Rondas B: R1 RECHAZAR (5 CONFIRMADO: cp sobre sí mismo, libgc en sumas,
+enlaces colgantes del shim, fallback sin python3 inerte, fail-open de
+firma) corregidos; R2 RECHAZAR (3: rc de --query, versión hash,
+bypass Essential) corregidos; R3 RECHAZAR (1: shim pisaba la variable
+`path` del llamante) corregido con `local` + test del caso exacto.

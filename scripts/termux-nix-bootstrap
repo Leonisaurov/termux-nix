@@ -11,6 +11,9 @@
 # Opciones de prepare:
 #   --artifact FILE|URL   bootstrap (tar.gz) local o remoto
 #   --sha256 HEX          hash esperado del artefacto (obligatorio con URL)
+#   --manifest FILE|URL   manifiesto firmado del bootstrap (.json): si se
+#                         pasa, su firma (sobre <manifest>.sig, clave de
+#                         metadatos embarcada) y su sha256 se verifican
 #   --dest DIR            prefijo nuevo (default $PREFIX-n)
 #
 # El bootstrap contiene el usr-n completo: árbol activado, nix/store con su
@@ -33,6 +36,9 @@ PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 DEST=
 ARTIFACT=
 SHA256=
+MANIFEST=
+# Clave pública de metadatos (keys/catalog-metadata.pub.pem).
+CATALOG_METADATA_PUB='MCowBQYDK2VwAyEAfNaV/CbLir2EoRvFeyoA/77Wck1k8Mkx2hYe24H47ig='
 SWAP=0
 YES=0
 VERIFY_TIMEOUT=30
@@ -106,6 +112,40 @@ check_links() { # ningún enlace debe apuntar al prefijo temporal ni al destino
     [ "$bad" -eq 0 ] || die "hay enlaces al prefijo temporal ($dir); el bootstrap no es válido para el swap"
 }
 
+verify_manifest() { # manifest-or-url actual-sha tmpdir
+    local man=$1 actual=$2 tmp=$3 mfile=$tmp/manifest.json mpub
+    command -v openssl >/dev/null 2>&1 \
+        || die "falta openssl: no se puede verificar el manifiesto"
+    case "$man" in
+        http://*|https://*)
+            curl -fsSL --retry 3 -o "$mfile" "$man" \
+                || die "no se pudo descargar el manifiesto: $man"
+            curl -fsSL --retry 3 -o "$mfile.sig" "$man.sig" \
+                || die "no se pudo descargar la firma del manifiesto"
+            ;;
+        *)
+            [ -f "$man" ] || die "no existe el manifiesto: $man"
+            [ -f "$man.sig" ] || die "falta la firma del manifiesto: $man.sig"
+            cp "$man" "$mfile"; cp "$man.sig" "$mfile.sig"
+            ;;
+    esac
+    mpub=$tmp/catalog-metadata.pub.pem
+    { printf '%s\n' '-----BEGIN PUBLIC KEY-----'
+      printf '%s\n' "$CATALOG_METADATA_PUB"
+      printf '%s\n' '-----END PUBLIC KEY-----'
+    } > "$mpub"
+    openssl pkeyutl -verify -pubin -inkey "$mpub" -rawin \
+        -in "$mfile" -sigfile "$mfile.sig" >/dev/null 2>&1 \
+        || die "la firma del manifiesto NO es válida"
+    note "firma del manifiesto verificada"
+    local want
+    want=$(sed -n 's/.*"sha256" *: *"\([0-9a-f]*\)".*/\1/p' "$mfile" | head -1)
+    [ -n "$want" ] || die "el manifiesto no declara sha256"
+    [ "$want" = "$actual" ] \
+        || die "el sha256 del manifiesto ($want) no coincide con el artefacto ($actual)"
+    note "sha256 del manifiesto verificado: $actual"
+}
+
 cmd_prepare() {
     local artifact sha actual tmp extract
     artifact=$ARTIFACT
@@ -132,6 +172,10 @@ cmd_prepare() {
         note "sha256 verificado: $actual"
     else
         note "AVISO: sin --sha256; hash del artefacto: $actual"
+    fi
+
+    if [ -n "$MANIFEST" ]; then
+        verify_manifest "$MANIFEST" "$actual" "$tmp"
     fi
 
     extract=$DEST.tmp.$$
@@ -370,6 +414,7 @@ while [ $# -gt 0 ]; do
         prepare|install|rollback|status) cmd=$1; shift ;;
         --artifact) ARTIFACT=${2-}; shift 2 ;;
         --sha256) SHA256=${2-}; shift 2 ;;
+        --manifest) MANIFEST=${2-}; shift 2 ;;
         --dest) DEST=${2-}; shift 2 ;;
         --swap) SWAP=1; shift ;;
         --yes|-y) YES=1; shift ;;

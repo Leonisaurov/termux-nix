@@ -21,6 +21,8 @@
 #   WORK              directorio de trabajo
 #   KEY_FILE          clave secreta de producción
 #   PUBLIC_KEY_FILE   clave pública de producción
+#   METADATA_KEY_FILE clave ed25519 para firmar catalog.tsv/manifest.json
+#                     (si está definida, la firma es obligatoria)
 set -euo pipefail
 export LC_ALL=C
 # nix store sign/verify son comandos de nix-command.
@@ -207,6 +209,12 @@ for base in "${assets_ordered[@]}"; do
     --catalog-out "$CATALOG_OUT" \
     --manifest "$WORK/manifest-$processed_count.json" \
     --source "$base"
+  # Paquetes propios (nix/libblake3/termux-nix): el tar del bootstrap trae
+  # own-packages.tsv en su raíz. Persiste en el índice y se fusiona abajo.
+  if [ -f "$CACHE_ROOT/own-packages.tsv" ]; then
+    cp "$CACHE_ROOT/own-packages.tsv" "$INDEX/own-catalog.tsv"
+    note "paquetes propios actualizados desde $base"
+  fi
 
   # Sube los NAR de este tar a sus shards antes de dar el tar por procesado.
   if [ -s "$shards_out" ]; then
@@ -391,6 +399,25 @@ EOF
 cp "$PUBLIC_KEY_FILE" "$INDEX/public.key"
 [ -f "$CATALOG_OUT" ] || : > "$CATALOG_OUT"
 cp "$CATALOG_OUT" "$INDEX/catalog.tsv"
+# Fusionar paquetes propios en el catálogo (sustituyen su fila si existía).
+if [ -s "$INDEX/own-catalog.tsv" ]; then
+  python3 - "$INDEX/catalog.tsv" "$INDEX/own-catalog.tsv" <<'PY'
+import sys
+from pathlib import Path
+catalog, own = Path(sys.argv[1]), Path(sys.argv[2])
+own_rows = {}
+for line in own.read_text().splitlines():
+    parts = line.split("\t")
+    if len(parts) == 3:
+        own_rows[parts[0]] = line
+rows = [r for r in catalog.read_text().splitlines()
+        if r.split("\t")[0] not in own_rows]
+rows.extend(own_rows[k] for k in sorted(own_rows))
+catalog.write_text("".join(r + "\n" for r in rows))
+PY
+  cp "$INDEX/catalog.tsv" "$CATALOG_OUT"
+  note "catálogo con paquetes propios fusionado ($(wc -l < "$INDEX/catalog.tsv") filas)"
+fi
 python3 - "$MANIFEST_OUT" "$ARCH" "$INDEX" "$CATALOG_OUT" "$NAR_TAG_PREFIX" "$PUBLIC_KEY_FILE" <<'PY'
 import hashlib, json, sys, time
 from pathlib import Path
@@ -412,6 +439,18 @@ Path(out).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 Path(index, "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 print(json.dumps(manifest, indent=2, sort_keys=True))
 PY
+# Firma de metadatos: el cliente verifica catalog.tsv/manifest.json contra
+# la clave pública embarcada (keys/catalog-metadata.pub.pem) antes de usarlos.
+if [ -n "${METADATA_KEY_FILE:-}" ]; then
+  [ -f "$METADATA_KEY_FILE" ] || die "falta METADATA_KEY_FILE: $METADATA_KEY_FILE"
+  bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" \
+    "$INDEX/catalog.tsv" "$INDEX/manifest.json" "$MANIFEST_OUT"
+  cp "$INDEX/catalog.tsv.sig" "$CATALOG_OUT.sig"
+  cp "$INDEX/manifest.json.sig" "$MANIFEST_OUT.sig"
+  note "metadatos firmados: catalog.tsv, manifest.json"
+else
+  note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json quedan sin firmar (solo desarrollo)"
+fi
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .
 if [ -f "$NARINFO_INDEX_TAR" ] && cmp -s "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"; then
   note "el índice no cambió; no se re-publica"
@@ -421,6 +460,9 @@ else
   upload_files=("$NARINFO_INDEX_TAR" "$STATE_FILE" "$MANIFEST_OUT")
   # Un catalog.tsv vacío rompe la subida (HTTP 400): solo se sube con contenido.
   if [ -s "$CATALOG_OUT" ]; then upload_files+=("$CATALOG_OUT"); fi
+  for sig in "$CATALOG_OUT.sig" "$MANIFEST_OUT.sig"; do
+    [ -f "$sig" ] && upload_files+=("$sig")
+  done
   ok=0
   for attempt in 1 2 3; do
     if gh release upload "$SOURCE_TAG" "${upload_files[@]}" \

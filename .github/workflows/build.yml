@@ -93,6 +93,7 @@ jobs:
         if: github.event_name != 'pull_request' && success()
         env:
           GH_TOKEN: ${{ github.token }}
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
         run: |
           set -euo pipefail
           tag=nix-debs
@@ -104,4 +105,18 @@ jobs:
           shopt -s nullglob
           debs=(termux-packages/output/nix_*.deb termux-packages/output/libblake3_*.deb termux-packages/output/libgc_*.deb)
           [ ${#debs[@]} -gt 0 ] || { echo "sin .deb que publicar" >&2; exit 1; }
-          gh release upload "$tag" "${debs[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          # SHA256SUMS por arquitectura, firmado: bootstrap.yml lo verifica
+          # contra keys/catalog-metadata.pub.pem antes de ensamblar nada.
+          sums="$RUNNER_TEMP/SHA256SUMS-${{ matrix.arch }}"
+          (cd termux-packages/output && sha256sum nix_*.deb libblake3_*.deb libgc_*.deb) > "$sums"
+          files=("${debs[@]}" "$sums")
+          if [ -n "${METADATA_SECRET_KEY:-}" ]; then
+            printf '%s\n' "$METADATA_SECRET_KEY" > "$RUNNER_TEMP/catalog-metadata.key.pem"
+            chmod 600 "$RUNNER_TEMP/catalog-metadata.key.pem"
+            bash scripts/sign-metadata.sh "$RUNNER_TEMP/catalog-metadata.key.pem" "$sums"
+            files+=("$sums.sig")
+          else
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY: SHA256SUMS debe ir firmado" >&2
+            exit 1
+          fi
+          gh release upload "$tag" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"

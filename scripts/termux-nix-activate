@@ -108,7 +108,7 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip timeout env; do
+             find cat comm sha256sum rmdir diff tar gzip timeout env chmod; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -118,6 +118,153 @@ setup_tools() {
     # (APT o Nix, misma ABI) durante toda la activación.
     LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
     export PATH LD_LIBRARY_PATH
+    write_alternatives_shim
+}
+
+write_alternatives_shim() {
+    # update-alternatives declarativo: los postinst de Termux lo invocan para
+    # registrar enlaces gestionados (p. ej. /bin/sh -> dash/bash). Sin APT no
+    # hay dpkg, así que el motor embarca este shim suficiente
+    # (--install/--set/--remove/--remove-all/--query). Estado persistente en
+    # $PREFIX/var/lib/termux-nix/ (protegido de la activación); los enlaces
+    # creados pasan por $PREFIX/etc/alternatives/<nombre>, igual que en dpkg.
+    # Limitación v1: el registro no se revierte con el journal de activación
+    # (los efectos de los scripts no están contenidos); --remove-all es la
+    # vía manual. Ver BLOCKERS B5.
+    cat > "$TOOL_DIR/update-alternatives" <<'SHIM'
+#!/bin/sh
+# Shim de update-alternatives para el prefijo sin dpkg (ver termux-nix-activate).
+# Shell puro a proposito: en el PATH de los scripts de mantenimiento solo
+# estan garantizadas las herramientas copiadas por el motor (sin awk/sed).
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+STATE=$PREFIX/var/lib/termux-nix/alternatives
+REG=$STATE.tsv
+CUR=$STATE.current
+TAB=$(printf '\t')
+
+die() { echo "update-alternatives: $*" >&2; exit 1; }
+ensure_state() {
+    mkdir -p "$PREFIX/var/lib/termux-nix" "$PREFIX/etc/alternatives"
+    [ -f "$REG" ] || : > "$REG"
+    [ -f "$CUR" ] || : > "$CUR"
+}
+# Fila actual de un nombre: variables reg_link/reg_path/reg_prio (primera).
+reg_first() {
+    local n link path prio
+    reg_link=''; reg_path=''; reg_prio=''
+    while IFS="$TAB" read -r n link path prio; do
+        if [ "$n" = "$1" ]; then reg_link=$link; reg_path=$path; reg_prio=$prio; return 0; fi
+    done < "$REG"
+    return 1
+}
+manual_of() {
+    local n path
+    manual=''
+    while IFS="$TAB" read -r n path; do
+        if [ "$n" = "$1" ]; then manual=$path; return 0; fi
+    done < "$CUR"
+    return 1
+}
+refresh() { # name
+    reg_first "$1" || return 0
+    local master=$reg_link best='' best_prio=-999999999 manual='' n link path prio
+    manual_of "$1" || true
+    while IFS="$TAB" read -r n link path prio; do
+        [ "$n" = "$1" ] || continue
+        if [ "$path" = "$manual" ]; then best=$path; fi
+        if [ -z "$manual" ] && [ -e "$path" ]; then
+            case $prio in ''|*[!0-9-]*) prio=0 ;; esac
+            if [ "$prio" -gt "$best_prio" ]; then best=$path; best_prio=$prio; fi
+        fi
+    done < "$REG"
+    if [ -n "$best" ] && { [ -e "$best" ] || [ -n "$manual" ]; }; then
+        ln -sfn "$best" "$PREFIX/etc/alternatives/$1"
+        case $master in */*) mkdir -p "${master%/*}" ;; esac
+        ln -sfn "$PREFIX/etc/alternatives/$1" "$master"
+    else
+        rm -f "$PREFIX/etc/alternatives/$1" "$master"
+    fi
+}
+# Borra filas de REG ($2 = ruta a borrar; vacio = todas las del nombre).
+reg_delete() {
+    local tmp=$REG.tmp.$$ n link path prio
+    : > "$tmp"
+    while IFS="$TAB" read -r n link path prio; do
+        if [ "$n" = "$1" ] && { [ -z "$2" ] || [ "$path" = "$2" ]; }; then continue; fi
+        printf '%s\t%s\t%s\t%s\n' "$n" "$link" "$path" "$prio" >> "$tmp"
+    done < "$REG"
+    mv "$tmp" "$REG"
+}
+cur_delete() {
+    local tmp=$CUR.tmp.$$ n path
+    : > "$tmp"
+    while IFS="$TAB" read -r n path; do
+        if [ "$n" = "$1" ] && { [ -z "$2" ] || [ "$path" = "$2" ]; }; then continue; fi
+        printf '%s\t%s\n' "$n" "$path" >> "$tmp"
+    done < "$CUR"
+    mv "$tmp" "$CUR"
+}
+
+cmd=${1:-display}; shift 2>/dev/null || true
+case "$cmd" in
+    --install)
+        [ $# -ge 4 ] || die "uso: --install <link> <name> <path> <priority>"
+        ensure_state
+        reg_delete "$2" "$3"
+        printf '%s\t%s\t%s\t%s\n' "$2" "$1" "$3" "$4" >> "$REG"
+        refresh "$2"
+        ;;
+    --set)
+        [ $# -ge 2 ] || die "uso: --set <name> <path>"
+        ensure_state
+        # Como dpkg: la ruta debe estar registrada para ese nombre.
+        registered=0
+        while IFS="$TAB" read -r n link path prio; do
+            if [ "$n" = "$1" ] && [ "$path" = "$2" ]; then registered=1; fi
+        done < "$REG"
+        [ "$registered" -eq 1 ] || die "no hay alternativa registrada: $1 -> $2"
+        cur_delete "$1" ''
+        printf '%s\t%s\n' "$1" "$2" >> "$CUR"
+        refresh "$1"
+        ;;
+    --remove|--remove-all)
+        name=$1; path=${2:-}
+        ensure_state
+        reg_first "$name" || die "no hay alternativas para $name"
+        master=$reg_link
+        reg_delete "$name" "$path"
+        cur_delete "$name" "$path"
+        if reg_first "$name"; then
+            refresh "$name"
+        else
+            rm -f "$master" "$PREFIX/etc/alternatives/$name"
+        fi
+        ;;
+    --query|--display)
+        name=$1
+        ensure_state
+        found=0
+        while IFS="$TAB" read -r n link path prio; do
+            [ "$n" = "$name" ] || continue
+            found=1
+            printf '%s\t%s\t%s\t%s\n' "$name" "$link" "$path" "$prio"
+        done < "$REG"
+        [ "$found" -eq 1 ] || die "no hay alternativas para $name"
+        if manual_of "$name"; then printf 'manual\t%s\n' "$manual"; fi
+        true
+        ;;
+    --config)
+        die "--config no interactivo; usa --set <nombre> <ruta>"
+        ;;
+    *) die "opción no soportada: $cmd (--install/--set/--remove/--remove-all/--query)" ;;
+esac
+SHIM
+    # Shebang del prefijo (semántica Termux/libtermux-exec) en vez de /bin/sh,
+    # solo si ese intérprete existe en este prefijo (en laboratorio puede no).
+    if [ -e "$PREFIX/bin/sh" ] || [ -L "$PREFIX/bin/sh" ]; then
+        sed -i "1s|^#!.*|#!$PREFIX/bin/sh|" "$TOOL_DIR/update-alternatives" 2>/dev/null || true
+    fi
+    chmod 755 "$TOOL_DIR/update-alternatives"
 }
 
 is_protected() { # path: nunca se toca (p.ej. el shim bin/pkg de termux-nix)
@@ -305,12 +452,21 @@ run_maint() { # pkgdir script phase required
     if command -v timeout >/dev/null 2>&1; then
         wrap=(timeout --kill-after=30 600)
     fi
+    # $2 y el entorno siguen la convención dpkg: versión del paquete dueño
+    # del script (termux-meta), nombre del script y arquitectura.
+    local version='' meta=$pkgdir/nix-support/termux-meta
+    [ -f "$meta" ] && version=$(sed -n 's/^version=//p' "$meta" | head -1)
+    local march=''
+    [ -f "$meta" ] && march=$(sed -n 's/^arch=//p' "$meta" | head -1)
     # PATH del paquete que aporta el script, no de la generación agregada:
     # en rollback no hay generación y en un delta los paquetes son de A o B.
+    # $TOOL_DIR trae el shim update-alternatives para los postinst.
     if ! "${wrap[@]}" env PREFIX="$PREFIX" DPKG_ROOT='' \
             DPKG_MAINTSCRIPT_PACKAGE="$(basename "$pkgdir")" \
-            PATH="$pkgdir/bin:$PREFIX/bin:/system/bin" \
-            "$interp" "$f" "$phase" < /dev/null; then
+            DPKG_MAINTSCRIPT_NAME="$script" \
+            DPKG_MAINTSCRIPT_ARCH="${march:-${ARCH:-}}" \
+            PATH="$pkgdir/bin:$TOOL_DIR:$PREFIX/bin:/system/bin" \
+            "$interp" "$f" "$phase" "$version" < /dev/null; then
         if [ "$required" -eq 1 ]; then
             die "falló $script de $(basename "$pkgdir") ($phase)"
         fi
@@ -501,6 +657,29 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     generation_targets "$GENERATION" | sort -u > "$ctx.new"
     comm -23 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.prerm"
     comm -13 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.postinst"
+    # Actualizados = mismo nombre de paquete en A y B con distinto path
+    # (termux-meta pkg=). Su cierre es postrm upgrade, no postrm remove.
+    : > "$ctx.upgraded"; : > "$ctx.removed"
+    if [ -s "$ctx.prerm" ]; then
+        local -A b_names=()
+        local pdir pname
+        while IFS=$'\t' read -r pdir _t; do
+            pname=''
+            [ -f "$pdir/nix-support/termux-meta" ] \
+                && pname=$(sed -n 's/^pkg=//p' "$pdir/nix-support/termux-meta" | head -1)
+            [ -n "$pname" ] && b_names[$pname]=1
+        done < "$ctx.new"
+        while IFS= read -r pdir; do
+            pname=''
+            [ -f "$pdir/nix-support/termux-meta" ] \
+                && pname=$(sed -n 's/^pkg=//p' "$pdir/nix-support/termux-meta" | head -1)
+            if [ -n "$pname" ] && [ -n "${b_names[$pname]:-}" ]; then
+                echo "$pdir" >> "$ctx.upgraded"
+            else
+                echo "$pdir" >> "$ctx.removed"
+            fi
+        done < "$ctx.prerm"
+    fi
     run_maint_all "$ctx.prerm" prerm upgrade 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
     if [ "$DRY_RUN" -eq 0 ]; then
@@ -554,6 +733,37 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         done
     fi
 
+    # 1b. Conffiles obsoletos: los tenía A y B ya no (ni como conffile ni
+    # como archivo). Sin modificar -> se retira (con backup, reversible);
+    # modificado por el usuario -> se conserva, igual que en dpkg.
+    {
+        local -A old_conffiles=()
+        local cf_line cf_pkg
+        while IFS=$'\t' read -r cf_pkg _t; do
+            [ -f "$cf_pkg/nix-support/control/conffiles" ] || continue
+            while IFS= read -r cf_line; do
+                case "$cf_line" in
+                    "$PREFIX"/*) old_conffiles[${cf_line#"$PREFIX"/}]=1 ;;
+                esac
+            done < "$cf_pkg/nix-support/control/conffiles"
+        done < "$ctx.old"
+        for rel in "${!old_conffiles[@]}"; do
+            [ -z "${CONFFILES[$rel]+x}" ] || continue
+            [ -z "${b_files[$rel]+x}" ] || continue
+            target=$PREFIX/$rel
+            [ -f "$target" ] || continue
+            old=$UPGRADE_FROM/$rel
+            [ -f "$old" ] || continue
+            if [ "$(sha256_of "$target")" = "$(sha256_of "$old")" ]; then
+                backup=$(backup_target "$target")
+                record conffile-removed "$target" "$old" "$(sha256_of "$old")" "$backup"
+                [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
+            else
+                note "conffile obsoleto modificado, se conserva: $target"
+            fi
+        done
+    }
+
     # 2. Aplicar lo nuevo o cambiado de B.
     for source in "${files[@]}"; do
         rel=${source#"$GENERATION"/}
@@ -590,8 +800,12 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     fi
     rm -f "$delta"
     run_maint_all "$ctx.postinst" postinst configure 0
-    run_maint_all "$ctx.prerm" postrm remove 0
-    rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst
+    # Orden dpkg en upgrade: ... postinst configure (nuevo), postrm upgrade
+    # (viejo). Los retirados de verdad cierran con postrm remove.
+    run_maint_all "$ctx.upgraded" postrm upgrade 0
+    run_maint_all "$ctx.removed" postrm remove 0
+    rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
+        "$ctx.upgraded" "$ctx.removed"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
@@ -672,6 +886,14 @@ rollback_file() { # file
                     mv "$backup" "$path"
                 else
                     note "conffile modificado, se conserva: $path"
+                fi
+                ;;
+            conffile-removed)
+                if [ ! -e "$path" ] && [ -f "$backup" ]; then
+                    mkdir -p "$(dirname "$path")"
+                    mv "$backup" "$path"
+                else
+                    note "conffile obsoleto: no se restaura (existe o falta backup): $path"
                 fi
                 ;;
             replaced)

@@ -234,7 +234,7 @@ class ActivationTests(ActivationBase):
         import shutil
         tools = ["bash", "ln", "rm", "mv", "cp", "mkdir", "rmdir", "readlink",
                  "dirname", "basename", "sort", "cut", "comm", "sed", "find",
-                 "cat", "sha256sum", "diff", "tar", "gzip", "mktemp"]
+                 "cat", "sha256sum", "diff", "tar", "gzip", "mktemp", "chmod"]
         for tool in tools:
             src = shutil.which(tool)
             if src:
@@ -523,6 +523,116 @@ class MaintenanceTests(ActivationBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(log.read_text().splitlines(),
                          ["pkg1 leyo: ", "postinst pkg2 configure"])
+
+    def meta(self, pkg, name="pkg1", version="1.0"):
+        (pkg / "nix-support" / "termux-meta").write_text(
+            f"pkg={name}\nversion={version}\narch=x86_64\n")
+
+    def test_maintscript_receives_version_and_name(self):
+        log = self.base / "maint.log"
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "postinst": (f'#!/bin/sh\necho "$1|$2|$DPKG_MAINTSCRIPT_NAME|'
+                         f'$DPKG_MAINTSCRIPT_ARCH|$DPKG_MAINTSCRIPT_PACKAGE" >> {log}\n')})
+        self.meta(pkg, version="5.6")
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.assertEqual(log.read_text().splitlines(),
+                         ["configure|5.6|postinst|x86_64|pkg1"])
+
+    def test_update_alternatives_shim(self):
+        pkg = self.package("pkg1", {"bin/nano": "x", "bin/editor": "y"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install $PREFIX/bin/editor editor "
+                         "$PREFIX/bin/nano 50\n"
+                         "update-alternatives --set editor $PREFIX/bin/nano\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        editor = self.prefix / "bin" / "editor"
+        self.assertTrue(editor.is_symlink())
+        self.assertEqual(os.readlink(editor),
+                         str(self.prefix / "etc/alternatives/editor"))
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/editor"),
+                         str(self.prefix / "bin/nano"))
+        reg = (self.prefix / "var/lib/termux-nix/alternatives.tsv")
+        self.assertIn("editor", reg.read_text())
+
+    def test_update_alternatives_remove_last_cleans_links(self):
+        # Crítico M10 #3: al quitar la última alternativa no deben quedar
+        # enlaces colgantes (master -> /etc/alternatives/<nombre>).
+        pkg = self.package("pkg1", {"bin/nano": "x", "bin/editor": "y"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install $PREFIX/bin/editor editor "
+                         "$PREFIX/bin/nano 50\n"
+                         "update-alternatives --remove editor $PREFIX/bin/nano\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        editor = self.prefix / "bin/editor"
+        self.assertFalse(editor.is_symlink() or editor.exists(),
+                         "quedó el master link colgando")
+        self.assertFalse((self.prefix / "etc/alternatives/editor").is_symlink())
+
+    def test_update_alternatives_remove_specific_path(self):
+        # Ronda 3 del crítico: --remove <name> <path> debe borrar ESA ruta,
+        # no la primera fila (reg_first no debe pisar la variable path).
+        pkg = self.package("pkg1", {"bin/a": "a", "bin/b": "b", "bin/tool": "t"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install $PREFIX/bin/tool tool "
+                         "$PREFIX/bin/a 5\n"
+                         "update-alternatives --install $PREFIX/bin/tool tool "
+                         "$PREFIX/bin/b 7\n"
+                         "update-alternatives --remove tool $PREFIX/bin/b\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        reg = (self.prefix / "var/lib/termux-nix/alternatives.tsv").read_text()
+        self.assertIn("/bin/a", reg)
+        self.assertNotIn("/bin/b", reg)
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/tool"),
+                         str(self.prefix / "bin/a"))
+
+    def test_update_alternatives_set_unregistered_fails(self):
+        # --set a una ruta no registrada: dpkg falla; el shim tambien (y
+        # no borra los enlaces buenos).
+        pkg = self.package("pkg1", {"bin/a": "a", "bin/tool": "t"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install $PREFIX/bin/tool tool "
+                         "$PREFIX/bin/a 5\n"
+                         "update-alternatives --set tool $PREFIX/bin/ghost\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        result = self.run_engine(gen, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/tool")
+                         if (self.prefix / "etc/alternatives/tool").is_symlink() else "",
+                         str(self.prefix / "bin/a"))
+
+    def test_delta_upgrade_runs_postrm_upgrade_not_remove(self):
+        log = self.base / "maint.log"
+        old = self.package("pkg1-v1", {"bin/tool": "v1"}, {
+            "prerm": self.script("prerm", "pkg1", log),
+            "postrm": self.script("postrm", "pkg1", log),
+        })
+        self.meta(old, version="1.0")
+        new = self.package("pkg1-v2", {"bin/tool": "v2"}, {})
+        self.meta(new, version="2.0")
+        gen_a = self.generation_of("gen-a", [old])
+        self.run_engine(gen_a)
+        log.write_text("")
+        gen_b = self.generation_of("gen-b", [new])
+        self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        lines = log.read_text().splitlines()
+        self.assertIn("prerm pkg1 upgrade", lines)
+        self.assertIn("postrm pkg1 upgrade", lines)
+        self.assertNotIn("postrm pkg1 remove", lines)
+
+    def test_delta_removes_unmodified_obsolete_conffile(self):
+        a = self.generation("gen-a", {"etc/foo.conf": "conf\n"},
+                            conffiles=["etc/foo.conf"])
+        self.run_engine(a)
+        target = self.prefix / "etc/foo.conf"
+        self.assertTrue(target.exists())
+        b = self.generation("gen-b", {"bin/tool": "x"})
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertFalse(target.exists())
+        self.assertIn("conffile-removed", self.journal.read_text())
 
     def test_failing_postinst_aborts_activation(self):
         pkg = self.package("pkg1", {"bin/tool": "x"},

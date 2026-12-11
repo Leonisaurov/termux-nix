@@ -153,8 +153,10 @@ mkdir -p "$work_dir"
 done_file=${done_file:-$out_dir/catalog-done.tsv}
 failed_file=${failed_file:-$out_dir/catalog-failed.tsv}
 state_file=${state_file:-$out_dir/catalog-state-$arch.json}
-# Revisión del conversor: un cambio en él invalida la huella del checkpoint.
-converter_rev=$(sha256sum "$repo_root/scripts/termux-apt-to-nix.py" | cut -d' ' -f1)
+# Revisión de semántica del conversor (constante en el propio conversor):
+# solo invalida el checkpoint cuando cambia la selección/resolución, no ante
+# cualquier edición del archivo.
+converter_rev=$(python3 "$repo_root/scripts/termux-apt-to-nix.py" --semantics-rev)
 
 join_spaces() {
   local out= item

@@ -4,8 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-11 (sesión M9f). Último commit de producto: el
-de la sesión M9f (`git log -1`). Detalle: `PROGRESS.md` M9a-M9f.
+Última actualización: 2026-12-11 (sesión M10). Último commit de producto: el
+de la sesión M10 (`git log -1`). Detalle: `PROGRESS.md` M9a-M10.
 CI `build` verde (run `48428370316`): `nix` x86_64 y aarch64; los `.deb` de
 `nix`, `libgc` y `libblake3` se publican en el Release `nix-debs`.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
@@ -176,6 +176,60 @@ Pendiente (mantenimiento, no bloqueante):
 - Teléfono físico y aarch64 en dispositivo: fuera de alcance por decisión
   del usuario; ver `docs/DROIDLOOM-DIFFERENCES.md` para lo que DroidLoom no
   ejercita (SELinux, hardlinks, namespaces).
+
+## M10 (cerrado) — consolidación: gestor en el catálogo, confianza y semántica
+
+Hecho y verificado:
+
+1. **Paquetes propios en el catálogo**: `nix`, `libblake3` y `termux-nix`
+   se publican como paths firmados (tar `catalog-cache-<arch>-*` del
+   workflow `bootstrap` -> `publish`); filas en `catalog.tsv` vía
+   `own-catalog.tsv`. `pkg upgrade nix|termux-nix|libblake3` funciona con
+   rollback; el rollback usa el `nix-env` capturado al inicio de la
+   transacción y los scripts del gestor se resincronizan desde el store
+   path tras cada cambio de perfil (`sync_own_tools`: el builder de
+   nix-env no fusiona el árbol `nix/` del payload en la generación).
+   Versión de `termux-nix` monótona: `<nº commits>.<hash corto>`.
+2. **Semántica de dependencias**: comparador Debian real (epoch, `~`,
+   revisión), alternativas completas con restricciones aplicadas,
+   Provides/Conflicts/Breaks/Replaces con versión en el manifiesto,
+   violaciones y conflictos del cierre en `report.json` (no silenciosos:
+   en el índice real, 1 violación `octomap-static` y 44 pares
+   Conflicts/Breaks). `SEMANTICS_REV` en el conversor sustituye al hash
+   del archivo para no invalidar el catálogo por retoques inocuos.
+3. **Activación**: shim `update-alternatives` en shell puro (sin awk),
+   scripts con `$2` y `DPKG_MAINTSCRIPT_*`, `postrm upgrade` en delta,
+   conffiles obsoletos (sin modificar = retiran con backup; modificados =
+   se conservan). B5 mitigado con limitaciones documentadas.
+4. **Confianza**: el índice APT se verifica contra el `InRelease` firmado
+   (`scripts/verify-termux-index.sh`, fingerprint
+   `CC72CF8B…E57CF20C` fijado) en catalog/cache/bootstrap; el tarball de
+   Nix 2.36.0 va con SHA256 fijado; `catalog.tsv`, manifests y
+   `SHA256SUMS` de `.deb` se firman con ed25519 (clave de metadatos,
+   secretos `TERMUX_CATALOG_METADATA_KEY`) y el cliente los verifica
+   (fail-closed salvo 404 explícito en la transición).
+5. **Upgrades reales demostrados**: `dev/upgrade-demo.sh` (Termux
+   Runtime): `nix`, `libblake3`, `termux-nix` y `hello` de catálogo entre
+   versiones distintas v1->v2 con `pkg upgrade`, no-op detectado y
+   rollback a v1 (15 PASS / 0 FAIL). Fixtures de payload etiquetados como
+   tales (symlinks a binarios reales + marcador); el mecanismo es el real.
+6. **Suite de Nix**: los 8 FAIL clasificados (docs/TESTING-RESULTS.md
+   M10); B10 cerrado con causa raíz (precondición del harness) y
+   reproducción 18/18 con 7 generaciones (`dev/user-envs-repro.sh`).
+7. **Sync sin intervención**: `--retry-failed` por fin cableado en el
+   workflow (los fallidos ya no quedan fuera para siempre), release por
+   artefacto presente, cadena a `publish` con reintentos y sin `|| true`.
+8. **Auditoría F8**: `scripts/audit-catalog.py` distingue
+   convertido/instalable/verificado (muestra HEAD): x86_64 3056/3056,
+   aarch64 3061/3061 sin narinfo ausente; pruebas por familia
+   (`dev/family-tests.sh`, desde la cache HTTPS con `require-sigs`):
+   20 PASS / 0 FAIL en 10 familias.
+
+Pendiente (mantenimiento): teléfono físico / aarch64 en dispositivo
+(fuera de alcance 2026-12-08); staging de scripts de mantenimiento y
+reversión del registro de alternativas (B5 v1); revalidación del
+catálogo por el bump `apt-semantics-2` (automática vía sync diaria,
+sustituyendo desde la cache publicada).
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 
