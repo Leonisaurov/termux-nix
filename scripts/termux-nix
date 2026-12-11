@@ -413,7 +413,10 @@ sync_own_tools() {
 
 activate_generation() { # generation previous mode
     local gen=$1 prev=$2 mode=$3 engine journal current
-    local -a protect=(--protect "$NIX_ROOT/bin")
+    # Todo $PREFIX/nix queda fuera de la activación: la generación puede
+    # traer ficheros nix/* (payload propio) y respaldar $PREFIX/nix dentro
+    # de sí mismo rompe el cp. Lo gestionan sync_own_tools y la config.
+    local -a protect=(--protect "$NIX_ROOT")
     journal=$(activation_journal)
     engine=$(activation_engine) \
         || { note "falta el motor de activación ($NIX_ROOT/bin/termux-nix-activate)"; return 1; }
@@ -560,7 +563,7 @@ cmd_activate() {
     "$engine" --prefix "$PREFIX" --generation "$gen" \
         --journal "$(activation_journal)" --on-collision "$mode" \
         --protect "$PKG_TARGET" --protect "$PREFIX/var" \
-        --protect "$NIX_ROOT/bin" \
+        --protect "$NIX_ROOT" \
         "${extra[@]}" "${dry[@]}"
     [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }

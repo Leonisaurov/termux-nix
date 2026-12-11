@@ -236,6 +236,7 @@ bash "$PREFIX/nix/bin/termux-nix-activate" \
   --prefix "$PREFIX" --generation "$generation" \
   --journal "$STATE_DIR/activation.tsv" --on-collision replace \
   --skip-maint \
+  --protect "$PREFIX/nix" \
   --protect "$PREFIX/var"
 cleanup_fakes
 
