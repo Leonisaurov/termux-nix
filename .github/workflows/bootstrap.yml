@@ -50,7 +50,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     steps:
+      # fetch-depth 0: la versión de termux-nix usa el nº de commits como
+      # parte monótona; con el checkout shallow siempre sería 1.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Free disk space
         run: |
