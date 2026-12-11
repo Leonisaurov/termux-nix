@@ -1506,3 +1506,30 @@ E2E `dev/bootstrap-e2e.sh` en Termux Runtime x86_64:
 - El intercambio usa `renameat2` (python3); el fallback de doble `mv` no es
   fiable en Termux Runtime porque `/system` vive dentro del prefijo (TR-007,
   documentado). En Android real `/system` es independiente.
+
+### Causa raíz de los miles de NAR «sin asset»: nombre hex vs base32
+
+La auditoría final reportó 2926 (x86_64) y 986 (aarch64) NAR referenciados
+sin asset. Diagnóstico completo (cross-check de cada narinfo contra el
+inventario paginado de Releases, nombre y FileSize):
+
+- Los assets existían **todos** (3252/3252 y 1540/1540 tras el arreglo), con
+  el FileSize correcto.
+- El fallo era de nombre: cache-index.py escribía la URL con el FileHash en
+  hexadecimal, pero los assets subidos llevan el nombre base32 de Nix (el
+  nombre del fichero en la cache). Desde el shard 3 (cuando se dejó de copiar
+  el NAR a un directorio intermedio con nombre hex) ninguna URL resolvía.
+- Arreglo: `cache-index.py` usa el basename real del NAR en la cache;
+  `scripts/rewrite-index-urls.py` reescribe las URLs de los índices ya
+  publicados derivando el nombre base32 del FileHash (la URL no está en la
+  huella firmada). No hubo que re-subir ningún NAR.
+- Verificado tras el arreglo: cruce nombre+FileSize limpio en ambas
+  arquitecturas, auditoría final de publish en verde con despliegue de
+  Pages, e instalación real por HTTPS (`flex`, `libcurl`) con el Nix de
+  Termux (Bionic) y `require-sigs=true` contra el índice desplegado.
+- Dos fallos colaterales corregidos en la misma pasada:
+  (a) un run sin tars nuevos subía `catalog.tsv` vacío (HTTP 400) — ahora se
+  reutiliza el del índice previo y se reintenta la subida final;
+  (b) un run muerto a mitad de la subida del índice lo dejaba ausente y los
+  siguientes morían en la auditoría sin poder restaurarlo — recuperado
+  re-subiendo el índice verificado.
