@@ -1165,6 +1165,18 @@ rollback_file() { # file
     local i kind path source sha backup
     [ -f "$file" ] || die "no existe el journal: $file"
     mapfile -t lines < "$file"
+    # Paths desviados en este journal: su rollback ya restaura el dir
+    # real; el record materialized anterior no debe volver a tocarlo
+    # (borraria el contenido del usuario restaurado).
+    local -A diverted_paths=()
+    local _line _kind _path _rest
+    local _li=0 last_altsnap=-1
+    for _line in "${lines[@]}"; do
+        IFS=$'\t' read -r _kind _path _rest <<< "$_line"
+        [ "$_kind" = materialized-diverted ] && diverted_paths[$_path]=1
+        [ "$_kind" = altsnap ] && last_altsnap=$_li
+        _li=$((_li+1))
+    done
     for (( i=${#lines[@]}-1; i>=1; i-- )); do
         IFS=$TAB read -r kind path source sha backup <<< "${lines[$i]}"
         case "$kind" in
@@ -1311,7 +1323,9 @@ rollback_file() { # file
                 fi
                 ;;
             materialized)
-                if [ -d "$path" ] && [ ! -L "$path" ]; then
+                if [ -n "${diverted_paths[$path]:-}" ]; then
+                    note "materialized omitido (restaurado por materialized-diverted): $path"
+                elif [ -d "$path" ] && [ ! -L "$path" ]; then
                     rm -rf "$path"
                     ln -s "$source" "$path"
                 else
@@ -1331,7 +1345,16 @@ rollback_file() { # file
             altsnap)
                 # Efectos de scripts en vuelo (sin diff registrado) y
                 # registro de alternativas, desde el snapshot previo.
-                maint_undo_diff "$source" "$backup" "$file"
+                # El diff en vuelo SOLO es seguro contra el snapshot mas
+                # reciente: contra uno viejo, los ficheros creados por
+                # el usuario entre transacciones parecerian creados por
+                # scripts y se borrarian. Los records de fase (con sha
+                # post verificado) cubren las transacciones viejas; el
+                # registro de alternativas si se restaura en cadena
+                # hasta el snapshot mas antiguo.
+                if [ "$i" = "$last_altsnap" ]; then
+                    maint_undo_diff "$source" "$backup" "$file"
+                fi
                 maint_restore_alternatives "$backup"
                 ;;
             dir) rmdir "$path" 2>/dev/null || true ;;
