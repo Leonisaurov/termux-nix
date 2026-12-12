@@ -108,7 +108,7 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64 tr; do
+             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64 tr xargs; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -917,20 +917,64 @@ maint_b64d() { printf '%s' "$1" | base64 -d 2>/dev/null || true; }
 maint_b64e() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
 maint_manifest() { # outfile
-    local out=$1 p rel
+    # Formato por línea: rel<TAB>tipo<TAB>valor. tipo = l0/l1/f0/f1:
+    # el sufijo 1 indica rel (y el destino en el caso l) codificados en
+    # base64 sin wrap (solo cuando hay tab/newline/backslash; el caso
+    # común va crudo, sin forks). Los regulares se hashean con UN
+    # sha256sum por lotes; los de nombre raro, uno a uno.
+    local out=$1
     : > "$out"
+    local list0=$out.list0 p rel target coded relfield
+    : > "$list0"
     ( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./var/lib/termux-nix -o -path ./tmp \) -prune -o \( -type f -o -type l \) -print0 ) \
         | sort -z | while IFS= read -r -d '' p; do
             rel=${p#./}
+            coded=0; relfield=$rel
+            case "$rel" in
+                *$'\t'*|*$'\n'*|*\\*) relfield=$(maint_b64e "$rel"); coded=1 ;;
+            esac
             if [ -L "$PREFIX/$rel" ]; then
-                printf '%s\tl\t%s\n' "$(maint_b64e "$rel")" \
-                    "$(maint_b64e "$(readlink "$PREFIX/$rel")")"
+                target=$(readlink "$PREFIX/$rel")
+                case "$target" in
+                    *$'\t'*|*$'\n'*|*\\*) coded=1 ;;
+                esac
+                if [ "$coded" = 1 ]; then
+                    printf '%s\tl1\t%s\n' "$relfield" "$(maint_b64e "$target")"
+                else
+                    printf '%s\tl0\t%s\n' "$rel" "$target"
+                fi
             else
-                printf '%s\tf\t%s\n' "$(maint_b64e "$rel")" \
-                    "$(sha256_of "$PREFIX/$rel")"
+                case "$rel" in
+                    *$'\t'*|*$'\n'*|*\\*)
+                        printf '%s\tf1\t%s\n' "$relfield" "$(sha256_of "$PREFIX/$rel")"
+                        ;;
+                    *)
+                        printf '%s\0' "$p" >> "$list0"
+                        ;;
+                esac
             fi
         done >> "$out"
+    if [ -s "$list0" ]; then
+        ( cd "$PREFIX" && xargs -0 sha256sum < "$list0" ) \
+            | while IFS= read -r line; do
+                local hash=${line%% *} path=${line#*  }
+                [ -n "$hash" ] && [ -n "$path" ] || continue
+                printf '%s\tf0\t%s\n' "${path#./}" "$hash"
+            done >> "$out"
+    fi
+    rm -f "$list0"
 }
+
+# Decodifica una entrada del manifiesto a $rel $type $val.
+maint_decode_entry() { # relfield tipo valor
+    rel=$1; type=$2; val=$3
+    case "$type" in
+        *1) rel=$(maint_b64d "$rel") ;;
+    esac
+    [ "$type" = l1 ] && val=$(maint_b64d "$val")
+    type=${type:0:1}
+}
+
 
 maint_snapshot() { # etiqueta [con-altsnap=1]
     [ "$DRY_RUN" -eq 1 ] && return 0
@@ -941,8 +985,8 @@ maint_snapshot() { # etiqueta [con-altsnap=1]
     MAINT_PRE_MANIFEST=$snap/pre.manifest
     MAINT_PRE_DIR=$snap
     while IFS=$'\t' read -r rel64 type val; do
+        maint_decode_entry "$rel64" "$type" "$val"
         [ "$type" = f ] || continue
-        rel=$(maint_b64d "$rel64")
         mkdir -p "$snap/pre/$(dirname "$rel")"
         cp -p "$PREFIX/$rel" "$snap/pre/$rel" 2>/dev/null || true
     done < "$MAINT_PRE_MANIFEST"
@@ -968,11 +1012,11 @@ maint_diff_records() {
     local -A pre_type=() pre_val=() post_type=() post_val=()
     local rel64
     while IFS=$'\t' read -r rel64 type val; do
-        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
+        maint_decode_entry "$rel64" "$type" "$val"
         pre_type[$rel]=$type; pre_val[$rel]=$val
     done < "$MAINT_PRE_MANIFEST"
     while IFS=$'\t' read -r rel64 type val; do
-        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
+        maint_decode_entry "$rel64" "$type" "$val"
         post_type[$rel]=$type; post_val[$rel]=$val
     done < "$post"
     for rel in "${!post_type[@]}"; do
@@ -1039,11 +1083,11 @@ maint_undo_diff() { # premanifest snapdir journal
     local -A pre_type=() pre_val=() post_type=() post_val=()
     local rel64
     while IFS=$'\t' read -r rel64 type val; do
-        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
+        maint_decode_entry "$rel64" "$type" "$val"
         pre_type[$rel]=$type; pre_val[$rel]=$val
     done < "$pre"
     while IFS=$'\t' read -r rel64 type val; do
-        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
+        maint_decode_entry "$rel64" "$type" "$val"
         post_type[$rel]=$type; post_val[$rel]=$val
     done < "$post"
     for rel in "${!post_type[@]}"; do

@@ -445,18 +445,23 @@ activate_generation() { # generation previous mode
 # desde un bootstrap anterior (su activación conservaba los enlaces de
 # ensamblado). Se repara re-ejecutando el delta con el motor ya nuevo.
 stale_store_links_exist() { # generation
-    local gen=$1 store=$PREFIX/nix/store cstore src rel target old
-    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+    # Comparacion por cadenas (sin readlink -f por fichero: en el
+    # dispositivo/emulador eran miles de forks por transaccion).
+    local gen=$1 store=$PREFIX/nix/store src rel target old
     while IFS= read -r -d '' src; do
         rel=${src#"$gen"/}
         target=$PREFIX/$rel
         [ -L "$target" ] || continue
         old=$(readlink "$target")
         case "$old" in
-            "$store"/*|"$cstore"/*) ;;
+            "$store"/*) ;;
             *) continue ;;
         esac
-        [ "$(readlink -f "$target" 2>/dev/null)" != "$(readlink -f "$src" 2>/dev/null)" ] && return 0
+        case "$old" in
+            "$gen"/*) continue ;;
+        esac
+        [ "$(readlink "$src")" = "$old" ] && continue
+        return 0
     done < <(find "$gen" \( -type f -o -type l \) -print0 2>/dev/null)
     return 1
 }

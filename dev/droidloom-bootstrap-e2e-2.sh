@@ -24,7 +24,14 @@ run "pkg help" "$PREFIX/bin/pkg" help
 run "perfil por defecto" test -e "$PREFIX/nix/var/nix/profiles/default"
 run "require-sigs" grep -q '^require-sigs = true' "$PREFIX/nix/etc/nix.conf"
 
-run "pkg update" "$PREFIX/bin/pkg" update
+# M10.1 (distinto de M9f): build B de CI (revisión 1 + marcador) y
+# verificación de firma en pkg update (sin excepción 404).
+run "M10.1 marcador build B" test -f "$PREFIX/share/nix/termux-build-marker.txt"
+run "M10.1 catalogo trae nix 2.36.0-1" grep -Pq '^nix\t2\.36\.0-1\t' "$PREFIX/nix/etc/catalog.tsv"
+run "M10.1 openssl CLI presente" "$PREFIX/bin/openssl" version
+
+run "pkg update (firma obligatoria)" "$PREFIX/bin/pkg" update
+run "M10.1 firma del catalogo guardada" test -s "$PREFIX/nix/etc/catalog.tsv.sig"
 run "pkg install 7zip" "$PREFIX/bin/pkg" install 7zip
 run "pkg list-installed" "$PREFIX/bin/pkg" list-installed
 run "7zz en PATH del perfil" "$PREFIX/bin/pkg" run bash -c 'command -v 7zz'

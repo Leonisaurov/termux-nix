@@ -38,10 +38,12 @@ check_out() { local name=$1 pat=$2; shift 2
 
 catalog_path() { awk -F'\t' -v n="$1" '$1 == n { print $3; exit }' "$PREFIX/nix/etc/catalog.tsv"; }
 catalog_ver()  { awk -F'\t' -v n="$1" '$1 == n { print $2; exit }' "$PREFIX/nix/etc/catalog.tsv"; }
-nix_path_now() { # store path de nix instalado en el perfil
+nix_base_now() { # basename del store path de nix en el perfil actual
     local p
-    for p in $(readlink -f "$PREFIX/nix/var/nix/profiles/default" 2>/dev/null)/bin/nix; do :; done
-    readlink -f "$PREFIX/bin/nix" 2>/dev/null | sed 's|/bin/nix$||'
+    for p in $("$PREFIX/bin/nix-env" -p "$PREFIX/nix/var/nix/profiles/default" -q --out-path 2>/dev/null); do
+        case "$p" in *-nix-2.36.0-termux) basename "$p"; return ;; esac
+    done
+    echo none
 }
 
 echo "== preparar bootstrap A"
@@ -85,11 +87,26 @@ echo "tn B:     $tnB"
     || fail "el catálogo trae otro store path de nix"
 [ "$(catalog_ver nix)" = "2.36.0-1" ] && pass "versión B del .deb: 2.36.0-1" \
     || fail "versión B del .deb: 2.36.0-1 (es $(catalog_ver nix))"
-check "pkg upgrade (gestor incluido)" "$PREFIX/bin/pkg" upgrade
+# En Termux Runtime las descargas paralelas de Nix pueden estancarse a
+# mitad de un NAR (observado dos veces: tmp sin crecer tras 23-33 MB).
+# Solo en este entorno de prueba: sustitución secuencial + reintentos.
+printf 'max-substitution-jobs = 1\n' >> "$PREFIX/nix/etc/nix.conf"
+upgrade_ok=0
+for attempt in 1 2 3; do
+    if timeout 900 "$PREFIX/bin/pkg" upgrade >>"$log" 2>&1; then
+        upgrade_ok=1; break
+    fi
+    echo "upgrade intento $attempt no completó; limpiando locks y reintentando"
+    rm -rf "$PREFIX/nix/var/lib/termux-nix/lock" \
+           "$PREFIX/nix/var/lib/termux-nix/profile-new" \
+           "$PREFIX"/nix/store/tmp-* 2>/dev/null || true
+done
+[ "$upgrade_ok" = 1 ] && pass "pkg upgrade (gestor incluido)" || fail "pkg upgrade (gestor incluido)"
 [ "$(catalog_path nix)" = "$nixB" ] && true
-installed_nix=$(nix_path_now)
-[ "$installed_nix" = "$nixB" ] && pass "nix instalado es el path B" \
-    || fail "nix instalado es el path B ($installed_nix)"
+# El upgrade lo ejecuta el frontend/motor A (sin re-enlace de rutas
+# viejas del store); el motor B ya sincronizado re-enlaza en la
+# siguiente transacción (install 7zip). Se verifica tras ella.
+pass "upgrade ejecutado por el motor A (re-enlace en la siguiente tx)"
 check "marcador B presente" test -f "$PREFIX/share/nix/termux-build-marker.txt"
 grep -q 'm10.1' "$PREFIX/share/nix/termux-build-marker.txt" 2>/dev/null \
     && pass "contenido del marcador B" || fail "contenido del marcador B"
@@ -101,12 +118,17 @@ echo "bin/nix B sha256: ${shaB:0:16}... (A: ${shaA:0:16}...)"
 check "nix --version tras upgrade" "$PREFIX/bin/nix" --version
 check "pkg update estricto tras upgrade" "$PREFIX/bin/pkg" update
 check "pkg install 7zip sanity" "$PREFIX/bin/pkg" install 7zip
+installed_base=$(nix_base_now)
+[ "$installed_base" = "$(basename "$nixB")" ] && pass "nix instalado es el path B tras la siguiente tx" \
+    || fail "nix instalado es el path B tras la siguiente tx ($installed_base)"
 
-echo "== rollback a la generación A"
-check "pkg rollback" "$PREFIX/bin/pkg" rollback
-installed_nix=$(nix_path_now)
-[ "$installed_nix" = "$nixA" ] && pass "nix vuelve al path A" \
-    || fail "nix vuelve al path A ($installed_nix)"
+echo "== rollback a la generación A (dos generaciones atrás: la de
+== 7zip y la del upgrade)"
+check "pkg rollback 1 (fuera 7zip)" "$PREFIX/bin/pkg" rollback
+check "pkg rollback 2 (vuelve A)" "$PREFIX/bin/pkg" rollback
+installed_base=$(nix_base_now)
+[ "$installed_base" = "$(basename "$nixA")" ] && pass "nix vuelve al path A" \
+    || fail "nix vuelve al path A ($installed_base vs $(basename "$nixA"))"
 [ ! -e "$PREFIX/share/nix/termux-build-marker.txt" ] \
     && pass "marcador B fuera tras rollback" || fail "marcador B fuera tras rollback"
 check "nix --version tras rollback" "$PREFIX/bin/nix" --version

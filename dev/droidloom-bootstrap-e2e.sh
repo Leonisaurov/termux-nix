@@ -7,8 +7,8 @@ set -uo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 TAG=termux-bootstrap
-URL=https://github.com/Leonisaurov/termux-nix/releases/download/bootstrap
-SHA=1b3dc3bd0f29724f133b99d0104d798af5769bfc043e8b7a6f71cd14047bdc97
+URL=https://github.com/Leonisaurov/termux-nix/releases/download/m10.1
+SHA=915a724e92b89d8cbcf20953a5686cfcb6b4de4c6220c247c9443f5a5b993d33
 ART=$HOME/bootstrap-x86_64.tar.gz
 OUT=$HOME/e2e-droidloom.log
 : > "$OUT"
@@ -50,9 +50,21 @@ curl -fL --retry 3 -o "$HOME/termux-nix-bootstrap" \
   "$URL/termux-nix-bootstrap" || { say "FAIL instalador"; exit 1; }
 chmod +x "$HOME/termux-nix-bootstrap"
 
-say "prepare"
+say "descargando manifiesto firmado"
+curl -fL --retry 3 -o "$HOME/bootstrap-x86_64.tar.gz.json" \
+  "$URL/bootstrap-x86_64.tar.gz.json" || { say "FAIL manifiesto"; exit 1; }
+curl -fL --retry 3 -o "$HOME/bootstrap-x86_64.tar.gz.json.sig" \
+  "$URL/bootstrap-x86_64.tar.gz.json.sig" || { say "FAIL firma manifiesto"; exit 1; }
+
+# Destino de sesiones anteriores (guardia del prepare).
+if [ -e "$PREFIX-n" ]; then
+  chmod -R u+w "$PREFIX-n" 2>/dev/null || true
+  rm -rf "$PREFIX-n"
+fi
+
+say "prepare (manifiesto firmado obligatorio, flujo oficial M10.1)"
 bash "$HOME/termux-nix-bootstrap" prepare --artifact "$ART" \
-  --sha256 "$SHA" >> "$OUT" 2>&1 || { say "FAIL prepare"; exit 1; }
+  --manifest "$HOME/bootstrap-x86_64.tar.gz.json" >> "$OUT" 2>&1 || { say "FAIL prepare"; exit 1; }
 say "PASS prepare"
 
 say "swap"
