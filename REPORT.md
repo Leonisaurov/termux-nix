@@ -1,6 +1,6 @@
 # REPORT.md — estado consolidado
 
-Fecha: 2026-12-11 (sesión M10).
+Fecha: 2026-12-12 (sesión M10.1).
 
 ## Resumen
 
@@ -60,6 +60,13 @@ indica:
 - Cadena de confianza reforzada: índice APT verificado contra InRelease
   firmado, metadatos del catálogo y manifests firmados y verificados en
   cliente, `.deb` del overlay con SHA256SUMS firmado.
+- M10.1: la firma del catálogo y del manifiesto del bootstrap son
+  obligatorias sin excepción (ni 404); auto-actualización real entre
+  dos builds de CI demostrada (25/25 en Termux Runtime); transacciones
+  con snapshot/rollback de efectos de scripts y de update-alternatives;
+  Release estable `m10.1` publicada. En DroidLoom el E2E final da
+  24 PASS / 1 FAIL (el prefijo restaurado ya venía sin apt-get/dpkg de
+  la preparación; swap/rollback del bootstrap pasan).
 
 ## Decisiones clave
 

@@ -8,7 +8,7 @@ set -uo pipefail
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 TAG=termux-bootstrap
 URL=https://github.com/Leonisaurov/termux-nix/releases/download/m10.1
-SHA=915a724e92b89d8cbcf20953a5686cfcb6b4de4c6220c247c9443f5a5b993d33
+SHA=525ef9c1462b662fc46a21afd74a5f35938beb0450027ef2e7d423cac0899914
 ART=$HOME/bootstrap-x86_64.tar.gz
 OUT=$HOME/e2e-droidloom.log
 : > "$OUT"

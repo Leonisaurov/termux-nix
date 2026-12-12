@@ -4,8 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-11 (sesión M10). Último commit de producto: el
-de la sesión M10 (`git log -1`). Detalle: `PROGRESS.md` M9a-M10.
+Última actualización: 2026-12-12 (sesión M10.1). Último commit de producto: el
+de la sesión M10.1 (`git log -1`). Detalle: `PROGRESS.md` M9a-M10.1.
 CI `build` verde (run `48428370316`): `nix` x86_64 y aarch64; los `.deb` de
 `nix`, `libgc` y `libblake3` se publican en el Release `nix-debs`.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el

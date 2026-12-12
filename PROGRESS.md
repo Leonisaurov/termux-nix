@@ -1747,3 +1747,115 @@ propios instalables en ambas arches (auditoría final: x86_64
 `48893826381`, bootstraps `48910403003`/`48910407963` (+ reconstrucción
 con openssl-tool `48907890757`/`48907894725`), publish
 `48911481101`/`48911522278` — todos success.
+
+## Sesión M10.1: correcciones finales y estabilización
+
+Base M10 (`b9bc9a9`). Crítico modo A + rondas B hasta APROBAR (R12/R13
+sin CONFIRMADO; R8-R11 cazaron defectos reales del propio M10.1 ya
+corregidos). Suite local final: 167 tests OK. Lint CI verde.
+
+### 1. Firma obligatoria sin excepciones
+
+- `pkg update`: eliminada la aceptación de catálogo sin firma (antes
+  HTTP 404 explícito). Descarga+verificación siempre; cualquier fallo
+  (red, 404, corrupción, sin openssl) rechaza. Sin curl ya no hay
+  fallback silencioso (curl/openssl son semillas garantizadas).
+- Bootstrap: `prepare` con artefacto remoto exige `--manifest`
+  (firmado y sha verificado); `--sha256` suelto ya no basta.
+  `BOOTSTRAP-DESIGN.md` actualizado al flujo oficial.
+
+### 2. Autoactualización real entre builds de CI
+
+- Build A (run 48893821365): nix 2.36.0 / libblake3 1.8.9.
+  Build B (run 48927178975): recetas con REVISION=1 + fichero marcador
+  en el payload → nix 2.36.0-1 / libblake3 1.8.9-1. Los .deb difieren
+  (sha256: nix ff13220a…→44888d0a…, blake3 68d58430…→78ba677f…);
+  el ELF de bin/nix es idéntico (build determinista): el criterio
+  cumplido es store path + versión de .deb distintos (observación
+  del crítico modo A), no el sha del binario.
+- `dev/real-upgrade-demo.sh` en Termux Runtime: instala el bootstrap
+  A (172, artefacto local), `pkg update` al catálogo B,
+  `pkg upgrade` (sin reponer el prefijo) y rollback x2 a A:
+  **25 PASS / 0 FAIL**. El upgrade lo ejecuta el frontend A; su motor
+  conserva los enlaces viejos del store y el motor B sincronizado
+  re-enlaza en la siguiente transacción (verificado por aserción
+  tras `pkg install 7zip`); el marcador y las versiones cambian en el
+  acto. En TR las descargas paralelas de Nix se estancan a veces a
+  mitad de NAR: la demo usa sustitución secuencial + reintentos
+  (solo entorno de prueba).
+
+### 3. Transacciones (scripts + alternativas)
+
+- Snapshot previo a cada fase de mantenimiento (manifiesto del
+  prefijo con sha256 por lotes, copia de ficheros regulares y del
+  registro de update-alternatives), con record `altsnap` en el
+  journal ANTES de ejecutar scripts (crash-consistent ante SIGKILL).
+- Diffs por fase con records maint-created/modified/deleted
+  verificados por sha post al revertir; el undo en vuelo contra el
+  snapshot solo corre para la transacción más reciente (contra
+  snapshots viejos borraría ediciones legítimas del usuario).
+- Rollback del registro de alternativas (restaura ficheros y
+  enlaces vía shim --refresh-all, retira los nombres añadidos).
+- Directorios symlink de la generación (etc/termux → 0555 del store)
+  se materializan (copia real + u+w en dirs, record `materialized`)
+  antes de mover/borrar/enlazar dentro; al revertir un delta se
+  DESVÍAN a backup journalizado, nunca rm -rf (no se pierde contenido
+  del usuario creado dentro). `backup_target` aborta si no puede
+  materializar (nunca mv a través de un symlink al store).
+- Manifiesto v2: sha256sum por lotes (xargs) y base64 solo donde hay
+  tab/newline/backslash; records de fase codifican rutas y backups
+  raros con prefijo `b64:`.
+- Tests de estado final (no de rc): efectos creados/modificados/
+  borrados revertidos, alternativas restauradas, SIGTERM (trap →
+  rollback automático) y SIGKILL (rollback manual) restauran el
+  estado exacto. 57 tests de activación.
+
+### 4. Dependencias
+
+- octomap-static: el conversor conserva la arista insatisfactoria
+  (marcada broken); la verificación transaccional rechaza su
+  instalación con la violación a la vista. Sigue en el catálogo como
+  convertido-no-instalable (bug upstream: octomap-static pide
+  (= 1.10.1) y el índice trae 2.0.1).
+- verify_transaction reescrito: universo = perfil final; deps de
+  todo el perfil (las que ya venían rotas no se culpan a la tx);
+  Conflicts/Breaks en todas direcciones (incl. candidato-vs-
+  candidato); Provides versionados correctos (sin versión solo
+  satisface deps sin restricción, y conflictos sin versión sí casan
+  con Provides sin versión). pkg upgrade/reinstall verifican la
+  generación completa antes de activar (rollback al anterior si no).
+- Sin degradación silenciosa: python3 exigido en install/upgrade/
+  reinstall (semilla `python` añadida a system-seeds.txt; el
+  bootstrap ya lo forzaba), openssl exigido en update/prepare
+  (semilla openssl-tool desde M10). Sin python3, la operación se
+  rechaza con el remedio explícito.
+- Los 44 pares Conflicts/Breaks del índice real son exclusiones
+  mutuas entre files (p. ej. dotnet-host 8/9/10/11); quedan
+  registrados por el conversor y ahora se hacen cumplir al instalar.
+
+### 5. Validación final (artefactos publicados)
+
+- Termux Runtime: E2E con el bootstrap final (188) **28 PASS / 0 FAIL**
+  (`build/e2e-m101.log`), incluida `pkg update` con firma obligatoria.
+- DroidLoom (Android real emulado, cell devuelto a stopped al cerrar):
+  fase 1 PASS prepare con manifiesto firmado + swap; fase 2
+  **24 PASS / 1 FAIL**. Los checks nuevos M10.1 (marcador build B,
+  catálogo 2.36.0-1, openssl, update con firma) pasan; reinstall/
+  rollback/upgrade/remove/clean pasan (la primera pasada falló en
+  cadena por el EACCES de mirrors, corregido en esta sesión). El
+  único FAIL es «APT de vuelta»: el prefijo restaurado ya VENÍA sin
+  apt-get/dpkg desde la preparación de esta sesión (una activación
+  legacy de coexistencia al instalar openssl-tool los retiró antes
+  de la fase 1); el swap/rollback del bootstrap en sí pasa. No se
+  ocultó modificando el entorno: queda registrado aquí y en el log.
+- Distinción: lo M9f (swap/pkg básico) vs lo nuevo M10.1 (firma
+  obligatoria, marcador/versión B, transacciones).
+
+### 6. Release estable
+
+Release **`m10.1`** en GitHub con bootstrap x86_64/aarch64,
+.sha256 (verificados), manifest.json + .sig (verificados),
+instalador termux-nix-bootstrap, claves públicas y notas de
+instalación con el flujo oficial verificado (`--manifest`).
+Hashes finales: x86_64 525ef9c1…, aarch64 92463d1d… (artefactos
+termux-nix 188.37e2307). Pages sirve el catálogo con esos paths.

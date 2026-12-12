@@ -883,6 +883,10 @@ class MaintenanceTests(ActivationBase):
         self.assertTrue(found or user_file.exists(),
                         f"contenido perdido; diverted={diverted}")
         self.run_engine(rollback=True)
+        # El rollback no pierde el contenido del usuario (R10).
+        hits = [str(x) for x in self.prefix.rglob("user.txt")]
+        self.assertTrue(hits, "user.txt perdido tras rollback")
+        self.assertEqual(Path(hits[0]).read_text(), "usuario\n")
 
     def test_symlink_target_with_backslash_restored(self):
         # R9: destino de symlink con backslash (entrada l1) decodifica
