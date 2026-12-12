@@ -108,7 +108,7 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64; do
+             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64 tr; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -844,19 +844,20 @@ MAINT_PRE_DIR=''
 
 # El manifiesto codifica rutas (y destinos de symlink) en base64: los
 # nombres con newline/tab no pueden romper el formato por líneas.
-maint_b64d() { printf '%s' "$1" | base64 -d 2>/dev/null; }
+maint_b64d() { printf '%s' "$1" | base64 -d 2>/dev/null || true; }
+maint_b64e() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
 maint_manifest() { # outfile
     local out=$1 p rel
     : > "$out"
-    ( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./tmp \) -prune -o \( -type f -o -type l \) -print0 ) \
+    ( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./var/lib/termux-nix -o -path ./tmp \) -prune -o \( -type f -o -type l \) -print0 ) \
         | sort -z | while IFS= read -r -d '' p; do
             rel=${p#./}
             if [ -L "$PREFIX/$rel" ]; then
-                printf '%s\tl\t%s\n' "$(printf '%s' "$rel" | base64)" \
-                    "$(printf '%s' "$(readlink "$PREFIX/$rel")" | base64)"
+                printf '%s\tl\t%s\n' "$(maint_b64e "$rel")" \
+                    "$(maint_b64e "$(readlink "$PREFIX/$rel")")"
             else
-                printf '%s\tf\t%s\n' "$(printf '%s' "$rel" | base64)" \
+                printf '%s\tf\t%s\n' "$(maint_b64e "$rel")" \
                     "$(sha256_of "$PREFIX/$rel")"
             fi
         done >> "$out"
@@ -914,10 +915,10 @@ maint_diff_records() {
         esac
         if [ -z "${pre_type[$rel]:-}" ]; then
             presha=-; [ "${post_type[$rel]}" = f ] && presha=${post_val[$rel]}
-            record maint-created "$PREFIX/$rel" "${post_type[$rel]}:${post_val[$rel]}" "$presha" -
+            record maint-created "$PREFIX/$rel" "${post_type[$rel]}:$(maint_b64e "${post_val[$rel]}")" "$presha" -
         elif [ "${pre_type[$rel]}" != "${post_type[$rel]}" ] || [ "${pre_val[$rel]}" != "${post_val[$rel]}" ]; then
             presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
-            record maint-modified "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}|${post_type[$rel]}:${post_val[$rel]}" "$presha" "$bk"
+            record maint-modified "$PREFIX/$rel" "${pre_type[$rel]}:$(maint_b64e "${pre_val[$rel]}")|${post_type[$rel]}:$(maint_b64e "${post_val[$rel]}")" "$presha" "$bk"
         fi
     done
     for rel in "${!pre_type[@]}"; do
@@ -929,7 +930,7 @@ maint_diff_records() {
                 continue ;;
         esac
         presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
-        record maint-deleted "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}|X:-" "$presha" "$bk"
+        record maint-deleted "$PREFIX/$rel" "${pre_type[$rel]}:$(maint_b64e "${pre_val[$rel]}")|X:-" "$presha" "$bk"
     done
     rm -f "$post"
 }
@@ -1129,7 +1130,7 @@ rollback_file() { # file
                 ;;
             maint-created)
                 if [ "${source%%:*}" = l ]; then
-                    [ -L "$path" ] && [ "$(readlink "$path")" = "${source#l:}" ] && rm -f "$path"
+                    [ -L "$path" ] && [ "$(readlink "$path")" = "$(maint_b64d "${source#l:}")" ] && rm -f "$path"
                 elif [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ]; then
                     rm -f "$path"
                 else
@@ -1141,8 +1142,10 @@ rollback_file() { # file
                 # restaura si lo actual sigue siendo el estado post
                 # del script; si el usuario editó después, se conserva.
                 local pre_type=${source%%:*} rest=${source#*:}
-                local pre_val=${rest%%|*} post_part=${rest#*|}
-                local post_type=${post_part%%:*} post_val=${post_part#*:}
+                local pre_val post_part post_type post_val
+                pre_val=$(maint_b64d "${rest%%|*}"); post_part=${rest#*|}
+                post_type=${post_part%%:*}
+                if [ "$post_type" = X ]; then post_val=-; else post_val=$(maint_b64d "${post_part#*:}"); fi
                 if [ "$kind" = maint-deleted ]; then
                     if [ -e "$path" ] || [ -L "$path" ]; then
                         note "maint-deleted conservado (algo existe ahora): $path"

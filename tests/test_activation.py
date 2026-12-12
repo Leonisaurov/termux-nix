@@ -235,7 +235,7 @@ class ActivationTests(ActivationBase):
         tools = ["bash", "ln", "rm", "mv", "cp", "mkdir", "rmdir", "readlink",
                  "dirname", "basename", "sort", "cut", "comm", "sed", "find",
                  "cat", "sha256sum", "diff", "tar", "gzip", "mktemp", "chmod",
-                 "base64"]
+                 "base64", "tr"]
         for tool in tools:
             src = shutil.which(tool)
             if src:
@@ -761,6 +761,32 @@ class MaintenanceTests(ActivationBase):
         self.run_engine(rollback=True)
         self.assertEqual(weird.read_text(), "original\n")
         self.assertFalse((self.prefix / "share-creado.txt").exists())
+
+    def test_maint_long_path_and_pipe_target(self):
+        # R6: ruta >57 bytes (base64 sin wrap) y destino de symlink con
+        # '|' (source codificado) restauran correctamente.
+        long_rel = "etc/" + "d" * 70 + ".conf"
+        target_with_pipe = self.prefix / "opt/target|with|pipes"
+        target_with_pipe.parent.mkdir(parents=True, exist_ok=True)
+        target_with_pipe.write_text("destino\n")
+        new_target = self.prefix / "opt/new-target"
+        new_target.write_text("nuevo\n")
+        link = self.prefix / "bin/enlace"
+        link.symlink_to(target_with_pipe)
+        long_file = self.prefix / long_rel
+        long_file.parent.mkdir(parents=True, exist_ok=True)
+        long_file.write_text("original\n")
+        pkg = self.package("pkg1", {"bin/tool": "t"}, {
+            "postinst": ("#!/bin/sh\n"
+                         f"printf 'modificado\\n' > $PREFIX/{long_rel}\n"
+                         f"ln -sfn {new_target} $PREFIX/bin/enlace\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.assertEqual(long_file.read_text(), "modificado\n")
+        self.assertEqual(os.readlink(link), str(new_target))
+        self.run_engine(rollback=True)
+        self.assertEqual(long_file.read_text(), "original\n")
+        self.assertEqual(os.readlink(link), str(target_with_pipe))
 
     def test_delta_upgrade_runs_postrm_upgrade_not_remove(self):
         log = self.base / "maint.log"

@@ -754,10 +754,32 @@ def alt_satisfied(dep, op, ver):
         if satisfies(ever, op, ver): return True
     return False
 
-for e in new_entries:
+# Universo previo para no culpar a la tx de deps que ya venían rotas:
+# solo se rechaza si la dep queda insatisfecha ahora y lo nuevo o lo
+# satisfecho antes se ha movido (paquete nuevo o dependiente afectado).
+prev_universe = []
+for a in inst_args:
+    _n, _v, _p = a.split('\t')
+    if Path(_p).is_dir(): prev_universe.append(entry_of(_p, _n, _v))
+def alt_satisfied_in(dep, op, ver, univ):
+    for e in univ:
+        cands = []
+        if e.name == dep: cands.append(e.version)
+        if dep in e.provides: cands.append(e.provides[dep])
+        for ever in cands:
+            if ever is None:
+                if not op and not ver: return True
+            elif satisfies(ever, op, ver): return True
+    return False
+
+for e in universe:
+    is_new = e.path not in prev_by_path
     for group in e.depends:
         if any(alt_satisfied(d, o, v) for d, o, v in group):
             continue
+        if not is_new and not any(
+                alt_satisfied_in(d, o, v, prev_universe) for d, o, v in group):
+            continue  # ya estaba insatisfecha antes de la tx
         details = []
         for d, o, v in group:
             provs = [(pe.name, pv) for pe, pv in providers_of(d)]
@@ -778,8 +800,8 @@ for owner in universe:
                 if target.path == owner.path: continue
                 if owner.path not in new_paths_set and target.path not in new_paths_set:
                     continue
-                if tver is not None and satisfies(tver, o, v):
-                    errors.append(f"conflicto: {owner.name} entra en conflicto con {target.name} {tver} ({d} ({o or ''} {v or ''}))")
+                if (tver is None and not o and not v) or (tver is not None and satisfies(tver, o, v)):
+                    errors.append(f"conflicto: {owner.name} entra en conflicto con {target.name} {tver if tver is not None else '(sin versión)'} ({d} ({o or ''} {v or ''}))")
 for e in errors:
     print(e, file=sys.stderr)
 sys.exit(1 if errors else 0)
