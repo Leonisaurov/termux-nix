@@ -253,6 +253,16 @@ case "$cmd" in
         if manual_of "$name"; then printf 'manual\t%s\n' "$manual"; fi
         true
         ;;
+    --refresh-all)
+        ensure_state
+        seen=''
+        while IFS="$TAB" read -r n link path prio; do
+            [ -n "$n" ] || continue
+            case " $seen " in *" $n "*) continue ;; esac
+            seen="$seen $n"
+            refresh "$n"
+        done < "$REG"
+        ;;
     --config)
         die "--config no interactivo; usa --set <nombre> <ruta>"
         ;;
@@ -589,7 +599,9 @@ activate() {
     fi
     ctx=$JOURNAL.packages.$$
     generation_targets "$GENERATION" | cut -f1 | sort -u > "$ctx.new"
+    maint_snapshot fresh
     run_maint_all "$ctx.new" preinst install 1
+    maint_diff_records
 
     mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
     for source in "${files[@]}"; do
@@ -602,7 +614,9 @@ activate() {
         link_file "$source" "$rel"
     done
 
+    maint_snapshot fresh-post 0
     run_maint_all "$ctx.new" postinst configure 1
+    maint_diff_records
     rm -f "$ctx.new"
     IN_PROGRESS=0
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
@@ -680,8 +694,10 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             fi
         done < "$ctx.prerm"
     fi
+    maint_snapshot delta
     run_maint_all "$ctx.prerm" prerm upgrade 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
+    maint_diff_records
     if [ "$DRY_RUN" -eq 0 ]; then
         IN_PROGRESS=1
     fi
@@ -799,11 +815,13 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         cat "$delta" >> "$JOURNAL"
     fi
     rm -f "$delta"
+    maint_snapshot delta-post 0
     run_maint_all "$ctx.postinst" postinst configure 0
     # Orden dpkg en upgrade: ... postinst configure (nuevo), postrm upgrade
     # (viejo). Los retirados de verdad cierran con postrm remove.
     run_maint_all "$ctx.upgraded" postrm upgrade 0
     run_maint_all "$ctx.removed" postrm remove 0
+    maint_diff_records
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
         "$ctx.upgraded" "$ctx.removed"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
@@ -811,6 +829,178 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         note "dry-run: no se modificó el prefijo"
     fi
 }
+
+# --- Transacciones de mantenimiento (M10.1) ---
+# Antes de ejecutar scripts se toma un snapshot: manifiesto del prefijo
+# (tipo/sha/enlace por ruta, sin nix/store ni nix/var), copia de los
+# ficheros regulares (los symlinks se restauran por destino, sin copia;
+# nada de hardlinks: SELinux los deniega en app data) y copia del
+# registro de update-alternatives. El record `altsnap` se escribe en el
+# journal ANTES de los scripts: si el proceso muere (SIGKILL), el
+# rollback manual usa ese manifiesto para deshacer efectos en vuelo.
+ALTS_DIR=$PREFIX/var/lib/termux-nix
+MAINT_PRE_MANIFEST=''
+MAINT_PRE_DIR=''
+
+maint_manifest() { # outfile
+    local out=$1 p rel
+    : > "$out"
+    ( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./tmp \) -prune -o \( -type f -o -type l \) -print0 ) \
+        | sort -z | while IFS= read -r -d '' p; do
+            rel=${p#./}
+            if [ -L "$PREFIX/$rel" ]; then
+                printf '%s\tl\t%s\n' "$rel" "$(readlink "$PREFIX/$rel")"
+            else
+                printf '%s\tf\t%s\n' "$rel" "$(sha256_of "$PREFIX/$rel")"
+            fi
+        done >> "$out"
+}
+
+maint_snapshot() { # etiqueta [con-altsnap=1]
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    [ "$SKIP_MAINT" -eq 1 ] && return 0
+    local snap=$BACKUP_DIR/maint-$1.$$ rel type val f
+    mkdir -p "$snap/pre" "$snap/altsnap"
+    maint_manifest "$snap/pre.manifest"
+    MAINT_PRE_MANIFEST=$snap/pre.manifest
+    MAINT_PRE_DIR=$snap
+    while IFS=$'\t' read -r rel type val; do
+        [ "$type" = f ] || continue
+        mkdir -p "$snap/pre/$(dirname "$rel")"
+        cp -p "$PREFIX/$rel" "$snap/pre/$rel" 2>/dev/null || true
+    done < "$MAINT_PRE_MANIFEST"
+    for f in alternatives.tsv alternatives.current; do
+        [ -f "$ALTS_DIR/$f" ] && cp -p "$ALTS_DIR/$f" "$snap/altsnap/$f"
+    done
+    # Solo el primer snapshot escribe el record altsnap (estado inicial
+    # de la transacción); los siguientes solo fijan la línea base de la
+    # fase siguiente (post-linking) para el diff de postinst/postrm.
+    if [ "${2:-1}" = 1 ]; then
+        record altsnap "$ALTS_DIR/alternatives.tsv" "$MAINT_PRE_MANIFEST" - "$snap"
+    fi
+}
+
+# Compara el manifiesto previo con el actual y vuelca records
+# maint-created/modified/deleted en el journal corriente.
+maint_diff_records() {
+    [ -n "$MAINT_PRE_MANIFEST" ] || return 0
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    [ -f "$MAINT_PRE_MANIFEST" ] || return 0
+    local post=$MAINT_PRE_DIR/post.$$.manifest rel type val bk presha
+    maint_manifest "$post"
+    local -A pre_type=() pre_val=() post_type=() post_val=()
+    while IFS=$'\t' read -r rel type val; do
+        pre_type[$rel]=$type; pre_val[$rel]=$val
+    done < "$MAINT_PRE_MANIFEST"
+    while IFS=$'\t' read -r rel type val; do
+        post_type[$rel]=$type; post_val[$rel]=$val
+    done < "$post"
+    for rel in "${!post_type[@]}"; do
+        bk=-; [ -f "$MAINT_PRE_DIR/pre/$rel" ] && bk=$MAINT_PRE_DIR/pre/$rel
+        if [ -z "${pre_type[$rel]:-}" ]; then
+            presha=-; [ "${post_type[$rel]}" = f ] && presha=${post_val[$rel]}
+            record maint-created "$PREFIX/$rel" "${post_type[$rel]}:${post_val[$rel]}" "$presha" -
+        elif [ "${pre_type[$rel]}" != "${post_type[$rel]}" ] || [ "${pre_val[$rel]}" != "${post_val[$rel]}" ]; then
+            presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
+            record maint-modified "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}" "$presha" "$bk"
+        fi
+    done
+    for rel in "${!pre_type[@]}"; do
+        [ -n "${post_type[$rel]:-}" ] && continue
+        bk=-; [ -f "$MAINT_PRE_DIR/pre/$rel" ] && bk=$MAINT_PRE_DIR/pre/$rel
+        presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
+        record maint-deleted "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}" "$presha" "$bk"
+    done
+    rm -f "$post"
+}
+
+maint_restore_one() { # rel type val snapdir
+    local rel=$1 type=$2 val=$3 snap=$4
+    mkdir -p "$(dirname "$PREFIX/$rel")"
+    if [ "$type" = l ]; then
+        ln -sfn "$val" "$PREFIX/$rel"
+    elif [ -f "$snap/pre/$rel" ]; then
+        cp -p "$snap/pre/$rel" "$PREFIX/$rel"
+    else
+        note "maint: sin copia previa para restaurar: $PREFIX/$rel"
+        return 1
+    fi
+}
+
+# Deshace en vivo los efectos de scripts comparando con el manifiesto
+# previo (lo usa el record altsnap cuando no hubo diff registrado,
+# p. ej. tras SIGKILL).
+maint_undo_diff() { # premanifest snapdir journal
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    local pre=$1 snap=$2 rel type val
+    local post=$snap/post-undo.$$.manifest
+    # Rutas que el journal ya reclama (records del motor o de fase):
+    # el undo en vuelo NO las toca — una edición posterior del usuario
+    # no es un efecto de script y borrarla sería peor que no tocarla.
+    local -A claimed=()
+    if [ -n "${3:-}" ] && [ -f "$3" ]; then
+        local _k _p _s _h _b
+        while IFS=$'	' read -r _k _p _s _h _b; do
+            [ -n "$_p" ] && claimed[$_p]=1
+        done < "$3"
+    fi
+    [ -f "$pre" ] || return 0
+    maint_manifest "$post"
+    local -A pre_type=() pre_val=() post_type=() post_val=()
+    while IFS=$'\t' read -r rel type val; do
+        pre_type[$rel]=$type; pre_val[$rel]=$val
+    done < "$pre"
+    while IFS=$'\t' read -r rel type val; do
+        post_type[$rel]=$type; post_val[$rel]=$val
+    done < "$post"
+    for rel in "${!post_type[@]}"; do
+        [ -n "${claimed[$PREFIX/$rel]:-}" ] && continue
+        if [ -z "${pre_type[$rel]:-}" ]; then
+            rm -f "$PREFIX/$rel"
+        elif [ "${pre_type[$rel]}" != "${post_type[$rel]}" ] || [ "${pre_val[$rel]}" != "${post_val[$rel]}" ]; then
+            maint_restore_one "$rel" "${pre_type[$rel]}" "${pre_val[$rel]}" "$snap" || true
+        fi
+    done
+    for rel in "${!pre_type[@]}"; do
+        [ -n "${post_type[$rel]:-}" ] && continue
+        [ -n "${claimed[$PREFIX/$rel]:-}" ] && continue
+        maint_restore_one "$rel" "${pre_type[$rel]}" "${pre_val[$rel]}" "$snap" || true
+    done
+    rm -f "$post"
+}
+
+# Restaura registro+enlaces de update-alternatives desde el snapshot:
+# fuera los nombres que solo existan en el registro actual, dentro los
+# del snapshot, y refresh de enlaces con el shim.
+maint_restore_alternatives() { # snapdir
+    local snap=$1 n link path prio
+    mkdir -p "$ALTS_DIR"
+    local -A snap_names=()
+    if [ -f "$snap/altsnap/alternatives.tsv" ]; then
+        while IFS=$'\t' read -r n link path prio; do
+            [ -n "$n" ] && snap_names[$n]=$link
+        done < "$snap/altsnap/alternatives.tsv"
+    fi
+    if [ -f "$ALTS_DIR/alternatives.tsv" ]; then
+        while IFS=$'\t' read -r n link path prio; do
+            [ -n "$n" ] && [ -z "${snap_names[$n]:-}" ] && rm -f "$link" "$PREFIX/etc/alternatives/$n"
+        done < "$ALTS_DIR/alternatives.tsv"
+    fi
+    if [ -f "$snap/altsnap/alternatives.tsv" ]; then
+        cp -p "$snap/altsnap/alternatives.tsv" "$ALTS_DIR/alternatives.tsv"
+    else
+        rm -f "$ALTS_DIR/alternatives.tsv"
+    fi
+    if [ -f "$snap/altsnap/alternatives.current" ]; then
+        cp -p "$snap/altsnap/alternatives.current" "$ALTS_DIR/alternatives.current"
+    else
+        rm -f "$ALTS_DIR/alternatives.current"
+    fi
+    if [ -n "$TOOL_DIR" ] && [ -x "$TOOL_DIR/update-alternatives" ]; then
+        PREFIX="$PREFIX" "$TOOL_DIR/update-alternatives" --refresh-all >/dev/null 2>&1 || true
+    fi
+}
+
 
 rollback_file() { # file
     local file=$1
@@ -914,6 +1104,32 @@ rollback_file() { # file
                     note "se conserva (cambió): $path"
                 fi
                 ;;
+            maint-created)
+                if [ "${source%%:*}" = l ]; then
+                    [ -L "$path" ] && [ "$(readlink "$path")" = "${source#l:}" ] && rm -f "$path"
+                elif [ -f "$path" ] && [ "$(sha256_of "$path")" = "$sha" ]; then
+                    rm -f "$path"
+                else
+                    note "maint-created conservado (cambió): $path"
+                fi
+                ;;
+            maint-modified|maint-deleted)
+                if [ "${source%%:*}" = l ]; then
+                    mkdir -p "$(dirname "$path")"
+                    ln -sfn "${source#l:}" "$path"
+                elif [ -n "$backup" ] && [ -f "$backup" ]; then
+                    mkdir -p "$(dirname "$path")"
+                    cp -p "$backup" "$path"
+                else
+                    note "maint: sin copia previa para restaurar: $path"
+                fi
+                ;;
+            altsnap)
+                # Efectos de scripts en vuelo (sin diff registrado) y
+                # registro de alternativas, desde el snapshot previo.
+                maint_undo_diff "$source" "$backup" "$file"
+                maint_restore_alternatives "$backup"
+                ;;
             dir) rmdir "$path" 2>/dev/null || true ;;
             present) : ;;
             collision) : ;;
@@ -956,6 +1172,9 @@ abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
         note "la activación falló; se revierte lo aplicado"
         # Se conserva el journal del intento: los efectos de los scripts de
         # mantenimiento no están contenidos y el rollback no los puede deshacer.
+        # Sin diff aquí: a mitad de linking, los efectos visibles son del
+        # propio motor (ya registrados); el undo en vuelo del altsnap
+        # (con rutas reclamadas saltadas) cubre los de scripts.
         if cp -p "$IN_PROGRESS_FILE" "$IN_PROGRESS_FILE.failed" 2>/dev/null; then
             note "journal del intento conservado en $IN_PROGRESS_FILE.failed"
         fi
@@ -971,6 +1190,10 @@ abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
 }
 
 trap abort_activation EXIT
+# TERM/INT deben disparar el rollback del trap EXIT (si no, el proceso
+# muere sin revertir lo aplicado).
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 setup_tools
 

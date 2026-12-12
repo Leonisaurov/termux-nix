@@ -600,9 +600,149 @@ class MaintenanceTests(ActivationBase):
         gen = self.generation_of("gen-a", [pkg])
         result = self.run_engine(gen, check=False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/tool")
-                         if (self.prefix / "etc/alternatives/tool").is_symlink() else "",
-                         str(self.prefix / "bin/a"))
+        # El rollback (altsnap) deja el registro como antes de la tx:
+        # sin enlaces de alternativas creados por el postinst fallido.
+        self.assertFalse((self.prefix / "etc/alternatives/tool").is_symlink())
+
+    # --- M10.1: transacciones de mantenimiento ---
+
+    def maint_package(self, loop=False):
+        body = (
+            "#!/bin/sh\n"
+            "mkdir -p $PREFIX/share\n"
+            "echo creado > $PREFIX/share/creado.txt\n"
+            "echo modificado > $PREFIX/etc/preexistente.conf\n"
+            "rm -f $PREFIX/etc/borrable.conf\n"
+            "update-alternatives --install $PREFIX/bin/editor editor "
+            "$PREFIX/bin/nano 50\n")
+        if loop:
+            body += (": > $PREFIX/.maint-marker\n"
+                     "while [ ! -e $PREFIX/.maint-stop ]; do :; done\n")
+        return self.package("pkg1", {"bin/nano": "x", "bin/tool": "t"},
+                            {"postinst": body})
+
+    def seed_user_files(self):
+        (self.prefix / "etc").mkdir(exist_ok=True)
+        (self.prefix / "etc/preexistente.conf").write_text("original\n")
+        (self.prefix / "etc/borrable.conf").write_text("borrable\n")
+        # bin/nano preexistente como fichero regular (la generación lo
+        # colisiona en modo keep): es el destino de la alternativa.
+        (self.prefix / "bin/nano").write_text("nano-previo\n")
+
+    def seed_alternatives(self):
+        state = self.prefix / "var/lib/termux-nix"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "alternatives.tsv").write_text(
+            f"tool\t{self.prefix}/bin/tool\t{self.prefix}/bin/nano\t10\n")
+        (self.prefix / "etc/alternatives").mkdir(parents=True, exist_ok=True)
+        (self.prefix / "etc/alternatives/tool").symlink_to(
+            self.prefix / "bin/nano")
+        tool = self.prefix / "bin/tool"
+        if tool.exists() or tool.is_symlink():
+            tool.unlink()
+        tool.symlink_to(self.prefix / "etc/alternatives/tool")
+
+    def assert_maint_effects_present(self):
+        self.assertEqual((self.prefix / "share/creado.txt").read_text(), "creado\n")
+        self.assertEqual((self.prefix / "etc/preexistente.conf").read_text(),
+                         "modificado\n")
+        self.assertFalse((self.prefix / "etc/borrable.conf").exists())
+        self.assertTrue((self.prefix / "bin/editor").is_symlink())
+
+    def assert_maint_effects_reverted(self):
+        self.assertFalse((self.prefix / "share/creado.txt").exists())
+        self.assertEqual((self.prefix / "etc/preexistente.conf").read_text(),
+                         "original\n")
+        self.assertEqual((self.prefix / "etc/borrable.conf").read_text(),
+                         "borrable\n")
+        self.assertFalse((self.prefix / "bin/editor").is_symlink()
+                         or (self.prefix / "bin/editor").exists())
+
+    def test_maint_effects_recorded_and_rolled_back(self):
+        self.seed_user_files()
+        self.seed_alternatives()
+        pkg = self.maint_package()
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen, "--on-collision", "keep")
+        self.assert_maint_effects_present()
+        journal = self.journal.read_text()
+        self.assertIn("maint-created", journal)
+        self.assertIn("maint-modified", journal)
+        self.assertIn("maint-deleted", journal)
+        self.assertIn("altsnap", journal)
+        self.run_engine(rollback=True)
+        self.assert_maint_effects_reverted()
+        # La alternativa preexistente sigue registrada y enlazada.
+        reg = (self.prefix / "var/lib/termux-nix/alternatives.tsv").read_text()
+        self.assertIn("tool", reg)
+        self.assertNotIn("editor", reg)
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/tool"),
+                         str(self.prefix / "bin/nano"))
+
+    def run_engine_killed(self, sig):
+        """Arranca el motor con un postinst en bucle y lo mata por signal
+        al grupo de procesos; devuelve el proceso terminado."""
+        import signal as signal_mod
+        import time
+        pkg = self.maint_package(loop=True)
+        gen = self.generation_of("gen-a", [pkg])
+        proc = subprocess.Popen(
+            ["bash", str(ENGINE), "--prefix", str(self.prefix),
+             "--journal", str(self.journal), "--generation", str(gen),
+             "--on-collision", "keep"],
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, start_new_session=True)
+        marker = self.prefix / ".maint-marker"
+        deadline = time.time() + 60
+        while not marker.exists():
+            if proc.poll() is not None:
+                self.fail(f"motor murió antes del marker: {proc.stderr.read()}")
+            if time.time() > deadline:
+                os.killpg(proc.pid, signal_mod.SIGKILL)
+                self.fail("el postinst no llegó al bucle")
+            time.sleep(0.05)
+        # El wrapper `timeout` del motor pone al postinst en otro grupo:
+        # hay que matar el árbol entero, no solo el grupo del líder.
+        def descendants(pid):
+            out = subprocess.run(["pgrep", "-P", str(pid)],
+                                 capture_output=True, text=True).stdout
+            kids = []
+            for tok in out.split():
+                kids.append(int(tok))
+                kids.extend(descendants(int(tok)))
+            return kids
+        tree = descendants(proc.pid)
+        for pid in reversed(tree):
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        try:
+            os.kill(proc.pid, sig)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=60)
+        return proc
+
+    def test_sigterm_during_postinst_rolls_back(self):
+        import signal as signal_mod
+        self.seed_user_files()
+        self.seed_alternatives()
+        self.run_engine_killed(signal_mod.SIGTERM)
+        # El trap de activación revierte solo: estado final = inicial.
+        self.assert_maint_effects_reverted()
+        self.assertFalse((self.prefix / ".maint-marker").exists())
+
+    def test_sigkill_during_postinst_manual_rollback(self):
+        import signal as signal_mod
+        self.seed_user_files()
+        self.seed_alternatives()
+        self.run_engine_killed(signal_mod.SIGKILL)
+        # Nada revertido aún (el journal quedó a mitad).
+        self.assert_maint_effects_present()
+        self.run_engine(rollback=True)
+        self.assert_maint_effects_reverted()
+        self.assertFalse((self.prefix / ".maint-marker").exists())
 
     def test_delta_upgrade_runs_postrm_upgrade_not_remove(self):
         log = self.base / "maint.log"
