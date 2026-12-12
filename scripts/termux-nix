@@ -719,19 +719,26 @@ def entry_of(path, name=None, ver=None):
     e.provides = {}
     for group in field(path, 'provides'):
         for n, _o, v in group:
-            e.provides[n] = v or e.version
+            # None = Provides sin versión: solo satisface deps sin
+            # restricción de versión (corrección R6 del crítico).
+            e.provides[n] = v
     e.depends = field(path, 'depends') + field(path, 'pre-depends')
     e.conflicts = field(path, 'conflicts') + field(path, 'breaks')
     return e
 
-universe = []
-for a in inst_args:
-    name, ver, path = a.split('\t')
-    if Path(path).is_dir(): universe.append(entry_of(path, name, ver))
 new_entries = []
 for cp in cand_paths:
     if Path(cp).is_dir():
-        e = entry_of(cp); new_entries.append(e); universe.append(e)
+        new_entries.append(entry_of(cp))
+# Universo = perfil FINAL de la transacción (los paths pasados por
+# --cands ya son el perfil resultante): una versión reemplazada no
+# está y no cuenta; una que permanece, sí (corrección R6).
+prev_by_path = {}
+for a in inst_args:
+    _n, _v, _p = a.split('\t')
+    prev_by_path[_p] = (_n, _v)
+universe = new_entries
+new_entries = [e for e in new_entries if e.path not in prev_by_path]
 
 errors = []
 def providers_of(depname):
@@ -741,6 +748,9 @@ def providers_of(depname):
 
 def alt_satisfied(dep, op, ver):
     for _e, ever in providers_of(dep):
+        if ever is None:
+            if not op or not ver: return True
+            continue
         if satisfies(ever, op, ver): return True
     return False
 
@@ -768,7 +778,7 @@ for owner in universe:
                 if target.path == owner.path: continue
                 if owner.path not in new_paths_set and target.path not in new_paths_set:
                     continue
-                if satisfies(tver, o, v):
+                if tver is not None and satisfies(tver, o, v):
                     errors.append(f"conflicto: {owner.name} entra en conflicto con {target.name} {tver} ({d} ({o or ''} {v or ''}))")
 for e in errors:
     print(e, file=sys.stderr)
@@ -779,13 +789,18 @@ PYEOF
 # Revierte el perfil hasta la generación indicada (con el nix-env viejo).
 rollback_profile_to() { # generation
     local target=$1 cur i=0
+    [ -n "$target" ] || { note "rollback_profile_to sin generación destino; no se toca el perfil"; return 1; }
     while [ "$i" -lt 4 ]; do
         cur=$(profile_current_path || true)
         [ "$cur" = "$target" ] && return 0
-        nix_env_rollback >/dev/null 2>&1 || return 1
+        nix_env_rollback >/dev/null 2>&1 || break
         i=$((i+1))
     done
-    [ "$(profile_current_path || true)" = "$target" ]
+    if [ "$(profile_current_path || true)" != "$target" ]; then
+        note "AVISO: el perfil no volvió a la generación destino; revisa con termux-nix status"
+        return 1
+    fi
+    return 0
 }
 
 # Escribe nombre<TAB>versión<TAB>path de los paths dados a un fichero.
@@ -991,7 +1006,6 @@ pkg_update() {
 pkg_upgrade() {
     local path name want have cand prev changed=0
     local -a installed=() desired=()
-    require_python3
     lock_acquire
     tx_capture_tools
     prev=$(profile_current_path || true)
@@ -1023,6 +1037,7 @@ pkg_upgrade() {
         lock_release
         return 0
     fi
+    require_python3
     set_profile_paths "${desired[@]}"
     # La generación nueva completa debe satisfacer dependencias y
     # Conflicts; si no, se revierte el perfil sin activar.

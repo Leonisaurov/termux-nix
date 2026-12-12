@@ -108,7 +108,7 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip timeout env chmod; do
+             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -460,7 +460,7 @@ run_maint() { # pkgdir script phase required
     # red de seguridad para scripts que esperen otra cosa.
     local -a wrap=()
     if command -v timeout >/dev/null 2>&1; then
-        wrap=(timeout --kill-after=30 600)
+        wrap=(timeout --foreground --kill-after=30 600)
     fi
     # $2 y el entorno siguen la convención dpkg: versión del paquete dueño
     # del script (termux-meta), nombre del script y arquitectura.
@@ -842,6 +842,10 @@ ALTS_DIR=$PREFIX/var/lib/termux-nix
 MAINT_PRE_MANIFEST=''
 MAINT_PRE_DIR=''
 
+# El manifiesto codifica rutas (y destinos de symlink) en base64: los
+# nombres con newline/tab no pueden romper el formato por líneas.
+maint_b64d() { printf '%s' "$1" | base64 -d 2>/dev/null; }
+
 maint_manifest() { # outfile
     local out=$1 p rel
     : > "$out"
@@ -849,9 +853,11 @@ maint_manifest() { # outfile
         | sort -z | while IFS= read -r -d '' p; do
             rel=${p#./}
             if [ -L "$PREFIX/$rel" ]; then
-                printf '%s\tl\t%s\n' "$rel" "$(readlink "$PREFIX/$rel")"
+                printf '%s\tl\t%s\n' "$(printf '%s' "$rel" | base64)" \
+                    "$(printf '%s' "$(readlink "$PREFIX/$rel")" | base64)"
             else
-                printf '%s\tf\t%s\n' "$rel" "$(sha256_of "$PREFIX/$rel")"
+                printf '%s\tf\t%s\n' "$(printf '%s' "$rel" | base64)" \
+                    "$(sha256_of "$PREFIX/$rel")"
             fi
         done >> "$out"
 }
@@ -864,8 +870,9 @@ maint_snapshot() { # etiqueta [con-altsnap=1]
     maint_manifest "$snap/pre.manifest"
     MAINT_PRE_MANIFEST=$snap/pre.manifest
     MAINT_PRE_DIR=$snap
-    while IFS=$'\t' read -r rel type val; do
+    while IFS=$'\t' read -r rel64 type val; do
         [ "$type" = f ] || continue
+        rel=$(maint_b64d "$rel64")
         mkdir -p "$snap/pre/$(dirname "$rel")"
         cp -p "$PREFIX/$rel" "$snap/pre/$rel" 2>/dev/null || true
     done < "$MAINT_PRE_MANIFEST"
@@ -889,27 +896,40 @@ maint_diff_records() {
     local post=$MAINT_PRE_DIR/post.$$.manifest rel type val bk presha
     maint_manifest "$post"
     local -A pre_type=() pre_val=() post_type=() post_val=()
-    while IFS=$'\t' read -r rel type val; do
+    local rel64
+    while IFS=$'\t' read -r rel64 type val; do
+        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
         pre_type[$rel]=$type; pre_val[$rel]=$val
     done < "$MAINT_PRE_MANIFEST"
-    while IFS=$'\t' read -r rel type val; do
+    while IFS=$'\t' read -r rel64 type val; do
+        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
         post_type[$rel]=$type; post_val[$rel]=$val
     done < "$post"
     for rel in "${!post_type[@]}"; do
         bk=-; [ -f "$MAINT_PRE_DIR/pre/$rel" ] && bk=$MAINT_PRE_DIR/pre/$rel
+        case "$rel" in
+            *$'\n'*|*$'\t'*)
+                note "maint: efecto sin record (ruta con newline/tab; lo cubre el undo en vuelo): $PREFIX/$rel"
+                continue ;;
+        esac
         if [ -z "${pre_type[$rel]:-}" ]; then
             presha=-; [ "${post_type[$rel]}" = f ] && presha=${post_val[$rel]}
             record maint-created "$PREFIX/$rel" "${post_type[$rel]}:${post_val[$rel]}" "$presha" -
         elif [ "${pre_type[$rel]}" != "${post_type[$rel]}" ] || [ "${pre_val[$rel]}" != "${post_val[$rel]}" ]; then
             presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
-            record maint-modified "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}" "$presha" "$bk"
+            record maint-modified "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}|${post_type[$rel]}:${post_val[$rel]}" "$presha" "$bk"
         fi
     done
     for rel in "${!pre_type[@]}"; do
         [ -n "${post_type[$rel]:-}" ] && continue
         bk=-; [ -f "$MAINT_PRE_DIR/pre/$rel" ] && bk=$MAINT_PRE_DIR/pre/$rel
+        case "$rel" in
+            *$'\n'*|*$'\t'*)
+                note "maint: efecto sin record (ruta con newline/tab; lo cubre el undo en vuelo): $PREFIX/$rel"
+                continue ;;
+        esac
         presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
-        record maint-deleted "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}" "$presha" "$bk"
+        record maint-deleted "$PREFIX/$rel" "${pre_type[$rel]}:${pre_val[$rel]}|X:-" "$presha" "$bk"
     done
     rm -f "$post"
 }
@@ -947,10 +967,13 @@ maint_undo_diff() { # premanifest snapdir journal
     [ -f "$pre" ] || return 0
     maint_manifest "$post"
     local -A pre_type=() pre_val=() post_type=() post_val=()
-    while IFS=$'\t' read -r rel type val; do
+    local rel64
+    while IFS=$'\t' read -r rel64 type val; do
+        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
         pre_type[$rel]=$type; pre_val[$rel]=$val
     done < "$pre"
-    while IFS=$'\t' read -r rel type val; do
+    while IFS=$'\t' read -r rel64 type val; do
+        rel=$(maint_b64d "$rel64"); [ "$type" = l ] && val=$(maint_b64d "$val")
         post_type[$rel]=$type; post_val[$rel]=$val
     done < "$post"
     for rel in "${!post_type[@]}"; do
@@ -1114,14 +1137,37 @@ rollback_file() { # file
                 fi
                 ;;
             maint-modified|maint-deleted)
-                if [ "${source%%:*}" = l ]; then
-                    mkdir -p "$(dirname "$path")"
-                    ln -sfn "${source#l:}" "$path"
-                elif [ -n "$backup" ] && [ -f "$backup" ]; then
-                    mkdir -p "$(dirname "$path")"
-                    cp -p "$backup" "$path"
+                # source = tipoPre:valPre|tipoPost:valPost. Solo se
+                # restaura si lo actual sigue siendo el estado post
+                # del script; si el usuario editó después, se conserva.
+                local pre_type=${source%%:*} rest=${source#*:}
+                local pre_val=${rest%%|*} post_part=${rest#*|}
+                local post_type=${post_part%%:*} post_val=${post_part#*:}
+                if [ "$kind" = maint-deleted ]; then
+                    if [ -e "$path" ] || [ -L "$path" ]; then
+                        note "maint-deleted conservado (algo existe ahora): $path"
+                    elif [ "$pre_type" = l ]; then
+                        mkdir -p "$(dirname "$path")"; ln -sfn "$pre_val" "$path"
+                    elif [ -n "$backup" ] && [ -f "$backup" ]; then
+                        mkdir -p "$(dirname "$path")"; cp -p "$backup" "$path"
+                    else
+                        note "maint: sin copia previa para restaurar: $path"
+                    fi
+                elif [ "$pre_type" = l ]; then
+                    if [ -L "$path" ] && [ "$(readlink "$path")" = "$post_val" ]; then
+                        mkdir -p "$(dirname "$path")"; ln -sfn "$pre_val" "$path"
+                    else
+                        note "maint-modified conservado (cambió tras la tx): $path"
+                    fi
+                elif [ "$post_type" = f ] && [ -f "$path" ] && [ "$post_val" != "-" ] \
+                        && [ "$(sha256_of "$path")" = "$post_val" ] \
+                        && [ -n "$backup" ] && [ -f "$backup" ]; then
+                    mkdir -p "$(dirname "$path")"; cp -p "$backup" "$path"
+                elif [ "$post_type" = l ] && [ -L "$path" ] && [ "$(readlink "$path")" = "$post_val" ] \
+                        && [ -n "$backup" ] && [ -f "$backup" ]; then
+                    mkdir -p "$(dirname "$path")"; cp -p "$backup" "$path"
                 else
-                    note "maint: sin copia previa para restaurar: $path"
+                    note "maint-modified conservado (cambió tras la tx o sin copia): $path"
                 fi
                 ;;
             altsnap)

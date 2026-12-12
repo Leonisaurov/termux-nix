@@ -159,6 +159,50 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertIn("dependencia:", proc.stderr)
         self.assertIn("9.9", proc.stderr)
 
+    def test_unversioned_provides_does_not_satisfy_versioned_dep(self):
+        # Crítico R6: Provides sin versión NO satisface una dep versionada.
+        prov = self.store_pkg("e" * 32 + "-termux-prov-1.0-x86_64", "prov",
+                              "1.0", {"provides": "virt\n"})
+        dep = self.store_pkg("f" * 32 + "-termux-dep-1.0-x86_64", "dep",
+                             "1.0", {"depends": "virt (>= 2.0)\n"})
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + f"prov\t1.0\t{prov}\ndep\t1.0\t{dep}\n")
+        self.fake_profile([])
+        proc = self.run_pkg("install", "prov", "dep")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("dependencia:", proc.stderr)
+
+    def test_version_dep_unsatisfied_by_new_version(self):
+        # bb 2.0 está en la transacción pero aa exige << 2.0: rechazo
+        # (el universo es el perfil final; aquí no hay otra bb).
+        b2 = self.store_pkg("2" * 32 + "-termux-bb-2.0-x86_64", "bb", "2.0")
+        a = self.store_pkg("3" * 32 + "-termux-aa-1.0-x86_64", "aa", "1.0",
+                           {"depends": "bb (<< 2.0)\n"})
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + f"aa\t1.0\t{a}\nbb\t2.0\t{b2}\n")
+        self.fake_profile([])
+        proc = self.run_pkg("install", "aa", "bb")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("dependencia:", proc.stderr)
+
+    def test_old_version_kept_in_profile_still_conflicts(self):
+        # En install, cc 1.0 PERMANECE en el perfil final junto a cc 2.0:
+        # su Conflicts contra aa sigue aplicando (universo = perfil
+        # final). En upgrade/reinstall la versión vieja sale del
+        # desired y por tanto del universo.
+        c1 = self.store_pkg("4" * 32 + "-termux-cc-1.0-x86_64", "cc", "1.0",
+                            {"conflicts": "aa\n"})
+        c2 = self.store_pkg("5" * 32 + "-termux-cc-2.0-x86_64", "cc", "2.0")
+        aa = self.store_pkg("6" * 32 + "-termux-aa-1.0-x86_64", "aa", "1.0")
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + f"aa\t1.0\t{aa}\ncc\t2.0\t{c2}\n")
+        self.fake_profile([c1])
+        proc = self.run_pkg("install", "aa", "cc")
+        self.assertIn("conflicto:", proc.stderr)
+
     def test_install_conflict_rejected(self):
         bar = self.store / ("c" * 32 + "-termux-bar-1.0-x86_64")
         (bar / "nix-support").mkdir(parents=True)

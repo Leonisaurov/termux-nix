@@ -234,7 +234,8 @@ class ActivationTests(ActivationBase):
         import shutil
         tools = ["bash", "ln", "rm", "mv", "cp", "mkdir", "rmdir", "readlink",
                  "dirname", "basename", "sort", "cut", "comm", "sed", "find",
-                 "cat", "sha256sum", "diff", "tar", "gzip", "mktemp", "chmod"]
+                 "cat", "sha256sum", "diff", "tar", "gzip", "mktemp", "chmod",
+                 "base64"]
         for tool in tools:
             src = shutil.which(tool)
             if src:
@@ -743,6 +744,23 @@ class MaintenanceTests(ActivationBase):
         self.run_engine(rollback=True)
         self.assert_maint_effects_reverted()
         self.assertFalse((self.prefix / ".maint-marker").exists())
+
+    def test_maint_effects_newline_filename(self):
+        # Crítico R6: ruta con newline no rompe el manifiesto (base64) y
+        # el rollback la restaura vía undo en vuelo.
+        weird = self.prefix / "etc/bad\nname.txt"
+        weird.parent.mkdir(parents=True, exist_ok=True)
+        weird.write_text("original\n")
+        pkg = self.package("pkg1", {"bin/tool": "t"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "printf 'modificado\\n' > \"$PREFIX/etc/bad\nname.txt\"\n"
+                         "printf x > \"$PREFIX/share-creado.txt\"\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.assertEqual(weird.read_text(), "modificado\n")
+        self.run_engine(rollback=True)
+        self.assertEqual(weird.read_text(), "original\n")
+        self.assertFalse((self.prefix / "share-creado.txt").exists())
 
     def test_delta_upgrade_runs_postrm_upgrade_not_remove(self):
         log = self.base / "maint.log"
