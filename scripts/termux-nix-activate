@@ -1023,6 +1023,22 @@ maint_snapshot() { # etiqueta [con-altsnap=1]
 
 # Compara el manifiesto previo con el actual y vuelca records
 # maint-created/modified/deleted en el journal corriente.
+# Ruta para el journal: tab/newline no caben en el TSV -> prefijo b64:.
+maint_journal_path() { # rel
+    case "$1" in
+        *$'\t'*|*$'\n'*) printf 'b64:%s' "$(maint_b64e "$PREFIX/$1")" ;;
+        *) printf '%s' "$PREFIX/$1" ;;
+    esac
+}
+
+# Columna de ruta en el journal: codificar tab/newline como b64:.
+maint_journal_abspath() { # ruta absoluta
+    case "$1" in
+        *$'\t'*|*$'\n'*) printf 'b64:%s' "$(maint_b64e "$1")" ;;
+        *) printf '%s' "$1" ;;
+    esac
+}
+
 maint_diff_records() {
     [ -n "$MAINT_PRE_MANIFEST" ] || return 0
     [ "$DRY_RUN" -eq 1 ] && return 0
@@ -1039,31 +1055,23 @@ maint_diff_records() {
         maint_decode_entry "$rel64" "$type" "$val"
         post_type[$rel]=$type; post_val[$rel]=$val
     done < "$post"
+    local jpath
     for rel in "${!post_type[@]}"; do
         bk=-; [ -f "$MAINT_PRE_DIR/pre/$rel" ] && bk=$MAINT_PRE_DIR/pre/$rel
-        case "$rel" in
-            *$'\n'*|*$'\t'*)
-                note "maint: efecto sin record (ruta con newline/tab; lo cubre el undo en vuelo): $PREFIX/$rel"
-                continue ;;
-        esac
+        jpath=$(maint_journal_path "$rel")
         if [ -z "${pre_type[$rel]:-}" ]; then
             presha=-; [ "${post_type[$rel]}" = f ] && presha=${post_val[$rel]}
-            record maint-created "$PREFIX/$rel" "${post_type[$rel]}:$(maint_b64e "${post_val[$rel]}")" "$presha" -
+            record maint-created "$jpath" "${post_type[$rel]}:$(maint_b64e "${post_val[$rel]}")" "$presha" -
         elif [ "${pre_type[$rel]}" != "${post_type[$rel]}" ] || [ "${pre_val[$rel]}" != "${post_val[$rel]}" ]; then
             presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
-            record maint-modified "$PREFIX/$rel" "${pre_type[$rel]}:$(maint_b64e "${pre_val[$rel]}")|${post_type[$rel]}:$(maint_b64e "${post_val[$rel]}")" "$presha" "$bk"
+            record maint-modified "$jpath" "${pre_type[$rel]}:$(maint_b64e "${pre_val[$rel]}")|${post_type[$rel]}:$(maint_b64e "${post_val[$rel]}")" "$presha" "$(maint_journal_abspath "$bk")"
         fi
     done
     for rel in "${!pre_type[@]}"; do
         [ -n "${post_type[$rel]:-}" ] && continue
         bk=-; [ -f "$MAINT_PRE_DIR/pre/$rel" ] && bk=$MAINT_PRE_DIR/pre/$rel
-        case "$rel" in
-            *$'\n'*|*$'\t'*)
-                note "maint: efecto sin record (ruta con newline/tab; lo cubre el undo en vuelo): $PREFIX/$rel"
-                continue ;;
-        esac
         presha=-; [ "${pre_type[$rel]}" = f ] && presha=${pre_val[$rel]}
-        record maint-deleted "$PREFIX/$rel" "${pre_type[$rel]}:$(maint_b64e "${pre_val[$rel]}")|X:-" "$presha" "$bk"
+        record maint-deleted "$(maint_journal_path "$rel")" "${pre_type[$rel]}:$(maint_b64e "${pre_val[$rel]}")|X:-" "$presha" "$(maint_journal_abspath "$bk")"
     done
     rm -f "$post"
 }
@@ -1095,6 +1103,7 @@ maint_undo_diff() { # premanifest snapdir journal
     if [ -n "${3:-}" ] && [ -f "$3" ]; then
         local _k _p _s _h _b
         while IFS=$'	' read -r _k _p _s _h _b; do
+            case "$_p" in b64:*) _p=$(maint_b64d "${_p#b64:}") ;; esac
             [ -n "$_p" ] && claimed[$_p]=1
         done < "$3"
     fi
@@ -1173,12 +1182,15 @@ rollback_file() { # file
     local _li=0 last_altsnap=-1
     for _line in "${lines[@]}"; do
         IFS=$'\t' read -r _kind _path _rest <<< "$_line"
+        case "$_path" in b64:*) _path=$(maint_b64d "${_path#b64:}") ;; esac
         [ "$_kind" = materialized-diverted ] && diverted_paths[$_path]=1
         [ "$_kind" = altsnap ] && last_altsnap=$_li
         _li=$((_li+1))
     done
     for (( i=${#lines[@]}-1; i>=1; i-- )); do
         IFS=$TAB read -r kind path source sha backup <<< "${lines[$i]}"
+        case "$path" in b64:*) path=$(maint_b64d "${path#b64:}") ;; esac
+        case "$backup" in b64:*) backup=$(maint_b64d "${backup#b64:}") ;; esac
         case "$kind" in
             dir|present|collision) ;;
             *) materialize_parents "$path" || true ;;
