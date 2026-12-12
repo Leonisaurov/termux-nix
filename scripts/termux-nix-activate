@@ -1139,7 +1139,7 @@ maint_undo_diff() { # premanifest snapdir journal
 # fuera los nombres que solo existan en el registro actual, dentro los
 # del snapshot, y refresh de enlaces con el shim.
 maint_restore_alternatives() { # snapdir
-    local snap=$1 n link path prio
+    local snap=$1 n link path
     mkdir -p "$ALTS_DIR"
     local -A snap_names=()
     if [ -f "$snap/altsnap/alternatives.tsv" ]; then
