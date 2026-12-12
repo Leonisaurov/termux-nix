@@ -1715,3 +1715,35 @@ enlaces colgantes del shim, fallback sin python3 inerte, fail-open de
 firma) corregidos; R2 RECHAZAR (3: rc de --query, versión hash,
 bypass Essential) corregidos; R3 RECHAZAR (1: shim pisaba la variable
 `path` del llamante) corregido con `local` + test del caso exacto.
+
+### Cierre publicado (tras el commit M10)
+
+Tres defectos cazados por la propia publicación y corregidos:
+
+- `build-bootstrap` fallaba en CI: la generación SÍ trae ficheros
+  `nix/*` reales (en la demo eran symlinks y la generación salía vacía)
+  y la activación intentaba respaldar `$PREFIX/nix` dentro de sí misma.
+  Ahora se protege todo `$PREFIX/nix` en la activación (lo sincroniza
+  `sync_own_tools`). Bootstraps verdes tras el cambio.
+- La versión de `termux-nix` publicada era `1.<hash>`: el checkout de
+  CI es shallow y el conteo daba 1. Con `fetch-depth: 0` la versión es
+  `<nº commits>.<hash>` (Pages sirve ya `172.1a35be8…`).
+- Los tars de paquetes propios colisionaban con los de catálogo
+  (`catalog-cache-<arch>-<run_number>`, contadores por workflow):
+  publish los saltaba como ya procesados. Namespace separado
+  `own-cache-<arch>-<run_number>.tar.gz` en bootstrap y publish.
+- El E2E con el primer artefacto M10 dio 27/28: `pkg update` fallaba
+  porque la semilla `openssl` no trae el CLI (`openssl-tool`). Añadida
+  la semilla; E2E final con el artefacto reconstruido: **28 PASS /
+  0 FAIL** (`build/e2e-m10-final.log`), incluida `pkg update` con
+  verificación de firma del catálogo.
+
+Estado publicado final: bootstraps M10 en Release `bootstrap` (ambas
+arquitecturas, manifest firmado verificado), catálogo revalidado en CI
+por el bump de semántica, Pages con `catalog.tsv` firmado y paquetes
+propios instalables en ambas arches (auditoría final: x86_64
+3056/3056, aarch64 3061/3061, propios instalables). Suite local:
+152 tests OK. Runs CI clave: build `48893821365`, catalog
+`48893826381`, bootstraps `48910403003`/`48910407963` (+ reconstrucción
+con openssl-tool `48907890757`/`48907894725`), publish
+`48911481101`/`48911522278` — todos success.

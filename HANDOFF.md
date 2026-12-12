@@ -227,9 +227,10 @@ Hecho y verificado:
 
 Pendiente (mantenimiento): teléfono físico / aarch64 en dispositivo
 (fuera de alcance 2026-12-08); staging de scripts de mantenimiento y
-reversión del registro de alternativas (B5 v1); revalidación del
-catálogo por el bump `apt-semantics-2` (automática vía sync diaria,
-sustituyendo desde la cache publicada).
+reversión del registro de alternativas (B5 v1). La revalidación por el
+bump `apt-semantics-2` ya corrió en CI (catálogo completo verde) y el
+E2E con el bootstrap M10 final pasa 28/28 en Termux Runtime (incluida
+`pkg update` con verificación de firma).
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 

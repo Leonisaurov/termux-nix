@@ -36,6 +36,9 @@ indica:
 - Activación por generaciones en `$PREFIX` con conffiles de 3 vías, journal y
   rollback; `pkg` nativo (update, upgrade, install, remove, reinstall,
   rollback, search, info, files, clean) sobre el perfil del sistema.
+- Paquetes propios `nix`/`libblake3`/`termux-nix` en el catálogo
+  publicado (Pages sirve `termux-nix 172.<hash>`; upgrade entre
+  versiones demostrado en `dev/upgrade-demo.sh`).
 - Bootstrap `usr-n`: preparación con sha256, swap atómico con
   `renameat2(RENAME_EXCHANGE)` (syscall directa; fallback con doble `mv`),
   verificación y rollback; ciclo validado en Termux Runtime con APT fuera.
