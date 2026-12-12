@@ -85,6 +85,7 @@ ncurses-utils
 net-tools
 nlohmann-json
 openssl
+openssl-tool
 p11-kit
 patch
 pcre2
