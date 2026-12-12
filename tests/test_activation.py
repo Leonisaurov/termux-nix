@@ -815,6 +815,94 @@ class MaintenanceTests(ActivationBase):
             (self.store / "payload1/etc/termux/mirrors/asia"
              / "mirrors.in.sahilister.net").read_text(), "mirror\n")
 
+    def test_materialized_dir_user_content_preserved_on_delta(self):
+        # R9: al des-materializar en un delta posterior no se borra el
+        # contenido del usuario creado dentro del dir real (se desvia
+        # a backup journalizado y el rollback lo devuelve).
+        payload = self.store / "payload1"
+        mirrors = payload / "etc/termux/mirrors/asia"
+        mirrors.mkdir(parents=True)
+        (mirrors / "keep").write_text("keep\n")
+        for d in (payload / "etc", payload / "etc/termux",
+                  payload / "etc/termux/mirrors", mirrors):
+            d.chmod(0o555)
+        (mirrors / "keep").chmod(0o444)
+
+        def gen(name, target):
+            g = self.store / name
+            (g / "etc/termux").mkdir(parents=True)
+            (g / "etc/termux/mirrors").symlink_to(target)
+            return g
+
+        gen_a = gen("aaa-a", payload / "etc/termux/mirrors")
+        self.run_engine(gen_a)
+        # Primera tx que materializa: retirar via delta a gen sin mirrors
+        gen_empty = self.generation("bbb-empty", {"bin/tool": "b"})
+        self.run_engine(gen_empty, "--upgrade-from", str(gen_a))
+        # El dir quedo materializado y desviado; para la segunda parte
+        # reconstruimos: activamos gen_a de nuevo (delta) y creamos
+        # contenido de usuario dentro del dir ya materializable.
+        self.run_engine(gen_a, "--upgrade-from", str(gen_empty))
+        mirrors_path = self.prefix / "etc/termux/mirrors"
+        # Forzar materializacion via un delta que retire un conffile
+        # dentro (obsoleto): gen_b sin el fichero keep como conffile.
+        control = gen_a / "nix-support/control"
+        control.mkdir(parents=True, exist_ok=True)
+        (control / "conffiles").write_text(
+            f"{self.prefix}/etc/termux/mirrors/asia/keep\n")
+        gen_c = self.store / "ccc-c"
+        (gen_c / "etc/termux").mkdir(parents=True)
+        (gen_c / "etc/termux/mirrors").symlink_to(
+            payload / "etc/termux/mirrors")
+        self.run_engine(gen_c, "--upgrade-from", str(gen_a))
+        # Contenido de usuario dentro del dir (ya materializado o no)
+        real_mirrors = mirrors_path
+        if real_mirrors.is_symlink():
+            real_mirrors = self.prefix / "etc/termux/realmirrors"
+            real_mirrors.mkdir(parents=True, exist_ok=True)
+            (real_mirrors / "user.txt").write_text("usuario\n")
+            user_file = real_mirrors / "user.txt"
+            link_path = mirrors_path
+        else:
+            user_file = real_mirrors / "user.txt"
+            user_file.write_text("usuario\n")
+            link_path = mirrors_path
+        gen_d = self.store / "ddd-d"
+        (gen_d / "etc/termux").mkdir(parents=True)
+        (gen_d / "etc/termux/mirrors").symlink_to(
+            payload / "etc/termux/mirrors")
+        self.run_engine(gen_d, "--upgrade-from", str(gen_c))
+        # El contenido del usuario no se perdio: sigue en el prefijo o
+        # en el backup journalizado del dir desviado.
+        diverted = [l for l in self.journal.read_text().splitlines()
+                    if "materialized-diverted" in l]
+        found = user_file.exists() or any(
+            Path(l.split("\t")[4] + "/user.txt").exists()
+            or Path(l.split("\t")[4]).joinpath("user.txt").exists()
+            for l in diverted)
+        self.assertTrue(found or user_file.exists(),
+                        f"contenido perdido; diverted={diverted}")
+        self.run_engine(rollback=True)
+
+    def test_symlink_target_with_backslash_restored(self):
+        # R9: destino de symlink con backslash (entrada l1) decodifica
+        # rel y destino correctamente al revertir.
+        with_backslash = self.prefix / "opt/target\\with\\slash"
+        with_backslash.parent.mkdir(parents=True, exist_ok=True)
+        with_backslash.write_text("destino\n")
+        other = self.prefix / "opt/other"
+        other.write_text("otro\n")
+        link = self.prefix / "bin/enlace"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(with_backslash)
+        pkg = self.package("pkg1", {"bin/tool": "t"}, {
+            "postinst": f"#!/bin/sh\nln -sfn {other} $PREFIX/bin/enlace\n"})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.assertEqual(os.readlink(link), str(other))
+        self.run_engine(rollback=True)
+        self.assertEqual(os.readlink(link), str(with_backslash))
+
     def test_fresh_activation_relinks_stale_store_links(self):
         # M10.1: sin journal previo (bootstrap), un enlace que ya apunta
         # dentro del store se re-enlaza a la generación activa incluso

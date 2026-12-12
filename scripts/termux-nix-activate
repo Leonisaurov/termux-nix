@@ -708,6 +708,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             unlink) a_state[$rel]='absent' ;;
             restore) a_state[$rel]='file' ;;
             materialized) a_state[$rel]='materialized'; a_source[$rel]=$source ;;
+            materialized-diverted) a_state[$rel]='diverted'; a_source[$rel]=$source; a_backup[$rel]=$backup ;;
         esac
     done < "$JOURNAL"
 
@@ -765,13 +766,20 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         for rel in "${keys[@]}"; do
             [ -z "${b_files[$rel]+x}" ] || continue
             target=$PREFIX/$rel
+            if [ "${a_state[$rel]}" = diverted ]; then
+                continue
+            fi
             if [ "${a_state[$rel]}" = materialized ]; then
                 if is_protected "$target"; then
                     note "protegido, no se retira: $target"
                     continue
                 fi
-                record unlink "$target" "${a_source[$rel]}" - -
-                [ "$DRY_RUN" -eq 1 ] || rm -rf "$target"
+                # Desviar (nunca rm -rf): el dir real puede tener
+                # contenido del usuario creado tras materializar.
+                local divert=$BACKUP_DIR/materialized-diverted/$rel
+                mkdir -p "$(dirname "$divert")"
+                record materialized-diverted "$target" "${a_source[$rel]}" - "$divert"
+                [ "$DRY_RUN" -eq 1 ] || mv "$target" "$divert"
                 continue
             fi
             [ "${a_state[$rel]}" = link ] || continue
@@ -853,8 +861,20 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             handle_conffile "$source" "$target" "$rel"
             continue
         fi
+        if [ "${a_state[$rel]:-}" = diverted ]; then
+            # Ya desviado en una tx anterior: solo falta el symlink de B
+            # si el path esta ausente (caso paso-1); si ya enlaza, seguir.
+            if [ ! -L "$target" ] && [ ! -e "$target" ]; then
+                [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+                record relink "$target" "$source" - "${a_source[$rel]}"
+            fi
+            continue
+        fi
         if [ "${a_state[$rel]:-}" = materialized ]; then
-            [ "$DRY_RUN" -eq 1 ] || { rm -rf "$target"; ln -s "$source" "$target"; }
+            local divert=$BACKUP_DIR/materialized-diverted/$rel
+            mkdir -p "$(dirname "$divert")"
+            record materialized-diverted "$target" "${a_source[$rel]}" - "$divert"
+            [ "$DRY_RUN" -eq 1 ] || { mv "$target" "$divert"; ln -s "$source" "$target"; }
             record relink "$target" "$source" - "${a_source[$rel]}"
             continue
         fi
@@ -939,7 +959,7 @@ maint_manifest() { # outfile
                     *$'\t'*|*$'\n'*|*\\*) coded=1 ;;
                 esac
                 if [ "$coded" = 1 ]; then
-                    printf '%s\tl1\t%s\n' "$relfield" "$(maint_b64e "$target")"
+                    printf '%s\tl1\t%s\n' "$(maint_b64e "$rel")" "$(maint_b64e "$target")"
                 else
                     printf '%s\tl0\t%s\n' "$rel" "$target"
                 fi
@@ -1296,6 +1316,16 @@ rollback_file() { # file
                     ln -s "$source" "$path"
                 else
                     note "materialized conservado (no es dir real): $path"
+                fi
+                ;;
+            materialized-diverted)
+                # El dir real desviado vuelve a su sitio (fuera el
+                # symlink/contenido que haya dejado la transaccion).
+                if [ -n "$backup" ] && [ -d "$backup" ]; then
+                    rm -rf "$path"
+                    mv "$backup" "$path"
+                else
+                    note "materialized-diverted sin backup: $path"
                 fi
                 ;;
             altsnap)
