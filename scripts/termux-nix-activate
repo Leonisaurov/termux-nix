@@ -308,7 +308,7 @@ ensure_dir() { # crea los directorios que falten y los registra
 # con las mismas entradas (los symlinks internos se conservan).
 materialize_parents() { # path absoluto bajo $PREFIX
     [ "$DRY_RUN" -eq 1 ] && return 0
-    local path=$1 rel=${1#"$PREFIX"/} cur=$PREFIX part target tmpd
+    local path=$1 rel=${1#"$PREFIX"/} cur=$PREFIX target tmpd
     [ "$path" != "$rel" ] || return 0
     local -a parts=()
     IFS=/ read -r -a parts <<< "$rel"
@@ -1143,12 +1143,12 @@ maint_restore_alternatives() { # snapdir
     mkdir -p "$ALTS_DIR"
     local -A snap_names=()
     if [ -f "$snap/altsnap/alternatives.tsv" ]; then
-        while IFS=$'\t' read -r n link path prio; do
+        while IFS=$'\t' read -r n link path _prio; do
             [ -n "$n" ] && snap_names[$n]=$link
         done < "$snap/altsnap/alternatives.tsv"
     fi
     if [ -f "$ALTS_DIR/alternatives.tsv" ]; then
-        while IFS=$'\t' read -r n link path prio; do
+        while IFS=$'\t' read -r n link path _prio; do
             [ -n "$n" ] && [ -z "${snap_names[$n]:-}" ] && rm -f "$link" "$PREFIX/etc/alternatives/$n"
         done < "$ALTS_DIR/alternatives.tsv"
     fi

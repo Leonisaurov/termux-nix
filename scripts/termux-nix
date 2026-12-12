@@ -930,7 +930,9 @@ pkg_install() {
     tx_capture_tools
     prev=$(profile_current_path || true)
     local prev_snap=$STATE_DIR/.prev-installed.$$
-    installed_snapshot "$prev_snap" $(profile_installed_paths)
+    local -a _prev_paths=()
+    mapfile -t _prev_paths < <(profile_installed_paths)
+    installed_snapshot "$prev_snap" "${_prev_paths[@]}"
     nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
         --option stalled-download-timeout 60 --option connect-timeout 10 \
         --option filetransfer-retry-attempts 3 \
