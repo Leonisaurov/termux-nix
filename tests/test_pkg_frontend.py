@@ -103,6 +103,62 @@ class PkgFrontendTests(unittest.TestCase):
             self.assertEqual(proc.returncode, want_rc,
                              f"{have} vs {cand}: {proc.stderr}")
 
+    def fake_profile(self, installed):
+        """nix-env falso con perfil persistente (state file)."""
+        state = self.prefix / "fake-profile.txt"
+        state.write_text("".join(f"{p}\n" for p in installed))
+        fake = (self.prefix / "nix/var/nix/profiles/default/bin/nix-env")
+        fake.write_text(
+            "#!/bin/sh\n"
+            f"state={state}\n"
+            "install=0\n"
+            "for a in \"$@\"; do\n"
+            "  [ \"$a\" = \"-i\" ] && install=1 && continue\n"
+            "  [ \"$install\" = 1 ] && case \"$a\" in -*) ;; /*) echo \"$a\" >> \"$state\" ;; esac\n"
+            "done\n"
+            "case \"$*\" in\n"
+            "  *--out-path*) cat \"$state\" ;;\n"
+            "  *) exit 0 ;;\n"
+            "esac\n")
+        fake.chmod(0o755)
+        return state
+
+    def store_pkg(self, dirname, name, version, control=None):
+        p = self.store / dirname
+        (p / "nix-support" / "control").mkdir(parents=True)
+        (p / "nix-support" / "termux-meta").write_text(
+            f"pkg={name}\nversion={version}\narch=x86_64\n")
+        for kind, body in (control or {}).items():
+            (p / "nix-support" / "control" / kind).write_text(body)
+        return p
+
+    def test_install_candidate_vs_candidate_conflict(self):
+        a = self.store_pkg("a" * 32 + "-termux-aaa-1.0-x86_64", "aaa", "1.0",
+                           {"conflicts": "bbb\n"})
+        b = self.store_pkg("b" * 32 + "-termux-bbb-1.0-x86_64", "bbb", "1.0")
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + f"aaa\t1.0\t{a}\nbbb\t1.0\t{b}\n")
+        self.fake_profile([])
+        proc = self.run_pkg("install", "aaa", "bbb")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("conflicto:", proc.stderr)
+
+    def test_install_unsatisfiable_version_dep(self):
+        # Caso octomap-static: la versión pedida no existe en el perfil.
+        bar = self.store_pkg("c" * 32 + "-termux-bar-1.0-x86_64", "bar", "1.0")
+        octo = self.store_pkg(
+            "d" * 32 + "-termux-octo-static-1.0-x86_64", "octo-static", "1.0",
+            {"depends": "bar (= 9.9)\n"})
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + f"octo-static\t1.0\t{octo}\n")
+        self.fake_profile([bar])
+        proc = self.run_pkg("install", "octo-static")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("dependencia:", proc.stderr)
+        self.assertIn("9.9", proc.stderr)
+
     def test_install_conflict_rejected(self):
         bar = self.store / ("c" * 32 + "-termux-bar-1.0-x86_64")
         (bar / "nix-support").mkdir(parents=True)
@@ -116,10 +172,19 @@ class PkgFrontendTests(unittest.TestCase):
         catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
         catalog.write_text(catalog.read_text() + f"cand\t2.0\t{cand}\n")
         fake = (self.prefix / "nix/var/nix/profiles/default/bin/nix-env")
+        # Perfil simulado con estado: -i añade paths, --out-path los lista.
+        state = self.prefix / "fake-profile.txt"
+        state.write_text(f"{bar}\n")
         fake.write_text(
             "#!/bin/sh\n"
+            f"state={state}\n"
+            "install=0\n"
+            "for a in \"$@\"; do\n"
+            "  [ \"$a\" = \"-i\" ] && install=1 && continue\n"
+            "  [ \"$install\" = 1 ] && case \"$a\" in -*) ;; /*) echo \"$a\" >> \"$state\" ;; esac\n"
+            "done\n"
             "case \"$*\" in\n"
-            f"  *--out-path*) echo '{bar}' ;;\n"
+            "  *--out-path*) cat \"$state\" ;;\n"
             "  *) exit 0 ;;\n"
             "esac\n")
         fake.chmod(0o755)

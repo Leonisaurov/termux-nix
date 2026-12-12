@@ -135,7 +135,10 @@ class GenerationTests(unittest.TestCase):
         text = (self.PKG.format(n="app", v="1.0", extra="Depends: bar (>= 2.0)\n")
                 + self.PKG.format(n="bar", v="1.0", extra=""))
         manifest, report = self.run_converter(text, "--seed", "app")
-        self.assertEqual(manifest["app"]["depends"], [])
+        # M10.1: la arista se conserva (marcada broken); la instalación
+        # la rechazará, pero el grafo no miente ni la pierde en silencio.
+        self.assertEqual(manifest["app"]["depends"], ["bar"])
+        self.assertTrue(manifest["app"]["broken"])
         self.assertEqual(len(report["version_violations"]), 1)
         self.assertEqual(report["version_violations"][0]["dependency"], "bar")
 

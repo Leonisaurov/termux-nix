@@ -81,6 +81,15 @@ class PrepareTests(BootstrapBase):
         self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
         self.assertTrue(Path(str(self.dest) + ".sha256").exists())
 
+    def test_prepare_url_requires_signed_manifest(self):
+        # M10.1: artefacto remoto sin --manifest se rechaza antes de
+        # descargar nada.
+        result = self.run_bootstrap(
+            "prepare", "--artifact", "https://invalid.example/boot.tar.gz",
+            "--dest", str(self.base / "dest-url"), check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--manifest", result.stderr)
+
     def test_prepare_rejects_bad_sha256(self):
         src = self.base / "src"
         self.make_prefix(src, "nuevo")

@@ -29,11 +29,15 @@ bootstrap en CI, aarch64/teléfono físico y publicación. Criterios: `HANDOFF.m
 
 Flujo objetivo del producto principal, sin APT ni DPKG:
 
-1. Descargar `bootstrap-<arch>.tar.gz` de Releases y verificar su sha256
-   (publicado junto al artefacto).
-2. `termux-nix bootstrap prepare --artifact URL --sha256 HEX`: extrae en
-   `$PREFIX-n` conservando modos y symlinks y valida la estructura (bash, pkg,
-   nix, DB, perfil, nix.conf) y que ningún enlace apunte al prefijo temporal.
+1. Descargar `bootstrap-<arch>.tar.gz` y su `bootstrap-<arch>.tar.gz.json`
+   (manifiesto) de Releases.
+2. `termux-nix bootstrap prepare --artifact URL --manifest URL` (con URL el
+   manifiesto firmado es obligatorio desde M10.1: se verifica la firma
+   ed25519 del manifiesto contra la clave embarcada y que el sha256 que
+   declara coincide con el artefacto; `--sha256` suelto ya no basta):
+   extrae en `$PREFIX-n` conservando modos y symlinks y valida la
+   estructura (bash, pkg, nix, DB, perfil, nix.conf) y que ningún enlace
+   apunte al prefijo temporal.
 3. Abrir una sesión failsafe de Termux.
 4. `termux-nix bootstrap install --swap --yes`: intercambio atómico
    `renameat2(RENAME_EXCHANGE)` entre `$PREFIX` y `$PREFIX-n`; el prefijo
@@ -46,8 +50,9 @@ Flujo objetivo del producto principal, sin APT ni DPKG:
 Los enlaces del árbol activado apuntan al prefijo FINAL (`$PREFIX`): antes del
 swap `usr-n` no es ejecutable por sí solo y no se valida ejecutándolo; la
 verificación completa es posterior al intercambio, con rollback automático.
-La verificación de firmas del store (`nix store verify`) también es posterior:
-antes solo hay sha256 del artefacto.
+La verificación de firmas del store (`nix store verify`) también es posterior;
+antes del swap la autenticación es la firma del manifiesto (M10.1): sin
+manifiesto válido no se prepara ningún artefacto remoto.
 
 Limitaciones (actualizado 2026-12-10): el generador del artefacto existe en CI
 (`scripts/build-bootstrap.sh` + `bootstrap.yml`) y produce el prefijo completo

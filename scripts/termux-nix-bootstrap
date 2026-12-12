@@ -10,10 +10,13 @@
 #
 # Opciones de prepare:
 #   --artifact FILE|URL   bootstrap (tar.gz) local o remoto
-#   --sha256 HEX          hash esperado del artefacto (obligatorio con URL)
-#   --manifest FILE|URL   manifiesto firmado del bootstrap (.json): si se
-#                         pasa, su firma (sobre <manifest>.sig, clave de
-#                         metadatos embarcada) y su sha256 se verifican
+#   --manifest FILE|URL   manifiesto firmado del bootstrap (.json):
+#                         OBLIGATORIO con URL (M10.1): su firma (sobre
+#                         <manifest>.sig, clave de metadatos embarcada)
+#                         y el sha256 que declara se verifican; sin él
+#                         no se acepta un artefacto remoto. Con fichero
+#                         local es opcional.
+#   --sha256 HEX          hash esperado adicional (opcional)
 #   --dest DIR            prefijo nuevo (default $PREFIX-n)
 #
 # El bootstrap contiene el usr-n completo: árbol activado, nix/store con su
@@ -158,7 +161,10 @@ cmd_prepare() {
     tmp=$(mktemp -d -p "$tmp_base" termux-bootstrap.XXXXXX)
     case "$artifact" in
         http://*|https://*)
-            [ -n "$SHA256" ] || die "con URL hace falta --sha256"
+            # M10.1: un artefacto remoto sin manifiesto firmado no se
+            # acepta (el sha256 suelto viene del mismo origen que el
+            # artefacto y no autentica nada por sí solo).
+            [ -n "$MANIFEST" ] || die "con URL hace falta --manifest URL (manifiesto firmado, obligatorio)"
             curl -fsSL --retry 3 -o "$tmp/artifact" "$artifact" \
                 || die "no se pudo descargar $artifact"
             artifact=$tmp/artifact

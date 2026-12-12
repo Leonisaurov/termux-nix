@@ -7,6 +7,8 @@
 # (x86_64, 2026-12-08: 103 `ii`) menos:
 #   - apt, dpkg: quedan como escape hatch (y bin/pkg lo controla termux-nix);
 #   - nix: es nuestro propio port, no un paquete del catálogo de Termux.
+# python va explícito (además del añadido en build-bootstrap.sh): la
+# verificación de dependencias del gestor lo exige (M10.1).
 # Si una dependencia los arrastra, la activación no debe pisar bin/pkg (shim
 # de termux-nix) ni var/ (base de dpkg).
 attr
@@ -91,6 +93,7 @@ patch
 pcre2
 procps
 psmisc
+python
 readline
 resolv-conf
 sed

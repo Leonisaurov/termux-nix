@@ -304,19 +304,28 @@ def main() -> int:
     version_violations: list[dict] = []
 
     def resolve(group, owner: str) -> str | None:
+        # Si ninguna alternativa satisface la versión, se conserva la
+        # arista al primer candidato que la viola (M10.1): el paquete
+        # queda marcado broken y la instalación lo rechaza con la
+        # violación a la vista, en vez de perder la dependencia en
+        # silencio (caso real: octomap-static -> octomap (= 1.10.1)).
         saw_candidate = False
+        first_violating = None
         for dep, op, ver in group:
             for cand, cand_ver in candidates_for(dep):
                 saw_candidate = True
                 if version_satisfies(cand_ver, op, ver):
                     return cand
+                if first_violating is None:
+                    first_violating = cand
                 version_violations.append({
                     "package": owner, "dependency": dep, "op": op,
                     "wanted": ver, "candidate": cand, "found": cand_ver,
                 })
         if not saw_candidate:
             virtual.update(dep for dep, _o, _v in group)
-        return None
+            return None
+        return first_violating
 
     manifest = {}
     for name, pkg in sorted(selected.items()):
@@ -340,7 +349,13 @@ def main() -> int:
             "breaks": parse_versioned_field(pkg.get("Breaks", "")),
             "replaces": parse_versioned_field(pkg.get("Replaces", "")),
             "essential": pkg.get("Essential") == "yes",
+            "broken": False,
         }
+
+    broken_owners = {v["package"] for v in version_violations}
+    for bname in broken_owners:
+        if bname in manifest:
+            manifest[bname]["broken"] = True
 
     # Conflictos dentro del cierre: A declara Conflicts/Breaks sobre B (con
     # versión si aplica) y B está seleccionado -> violación registrada, no

@@ -611,66 +611,37 @@ cmd_status() {
     fi
 }
 
-# Chequeo Conflicts/Breaks (con versión) del candidato contra lo instalado
-# y viceversa, leyendo nix-support/control de ambos. Sale 1 si hay choque.
-check_conflicts() { # candidate-path...
-    local -a cands=("$@") inst_lines=() p n v
-    mapfile -t inst_lines < <(profile_installed_paths)
-    if ! command -v python3 >/dev/null 2>&1; then
-        # Sin python3 (p. ej. coexistencia sin el paquete python): chequeo
-        # degradado por nombre, sin restricciones de versión, y aviso.
-        note "aviso: sin python3; Conflicts/Breaks se comprueban solo por nombre"
-        local cand kind cname
-        for cand in "$@"; do
-            [ -d "$cand" ] || continue
-            for kind in conflicts breaks; do
-                [ -f "$cand/nix-support/control/$kind" ] || continue
-                while IFS= read -r cname; do
-                    [ -n "$cname" ] || continue
-                    case " $cname " in
-                        *" $cname "*)
-                            for p in $(profile_installed_paths); do
-                                [ "$p" != "$cand" ] && [ "$(package_name_of "$p" || true)" = "$cname" ] \
-                                    && { echo "conflicto: $kind $cname (sin versión)" >&2; return 1; }
-                            done ;;
-                    esac
-                done < <(tr ',' '\n' < "$cand/nix-support/control/$kind" \
-                            | sed -E 's/ *\(.*//;s/ *\|[^|]*//g;s/^ *//;s/ *$//' \
-                            | cut -d' ' -f1 | sort -u)
-            done
-        done
-        # Y al revés: conflicts/breaks de lo instalado contra el candidato.
-        local cname2
-        for cand in "$@"; do
-            [ -d "$cand" ] || continue
-            cname=$(package_name_of "$cand" || true)
-            for p in $(profile_installed_paths); do
-                [ "$p" = "$cand" ] && continue
-                for kind in conflicts breaks; do
-                    [ -f "$p/nix-support/control/$kind" ] || continue
-                    while IFS= read -r cname2; do
-                        [ "$cname2" = "$cname" ] \
-                            && { echo "conflicto: $(package_name_of "$p" || true) $kind $cname2 (sin versión)" >&2; return 1; }
-                    done < <(tr ',' '\n' < "$p/nix-support/control/$kind" \
-                                | sed -E 's/ *\(.*//;s/ *\|[^|]*//g;s/^ *//;s/ *$//' \
-                                | cut -d' ' -f1 | sort -u)
-                done
-            done
-        done
-        return 0
-    fi
-    local -a argv=()
-    for p in "${inst_lines[@]}"; do
-        n=$(package_name_of "$p" || true); [ -n "$n" ] || continue
-        v=$(package_version_of "$p"); [ -n "$v" ] || v=$(catalog_version "$n" || true)
-        argv+=("$n	${v:-0}	$p")
-    done
-    python3 - "${argv[@]}" --cands "${cands[@]}" <<'PY'
+# M10.1: sin python3 no hay verificación de dependencias fiel (versiones
+# Debian, Provides versionados). Las semillas garantizan python en el
+# bootstrap principal y en el perfil de sistema; sin él se rechaza la
+# operación en vez de degradar el chequeo en silencio.
+require_python3() {
+    command -v python3 >/dev/null 2>&1 || die "falta python3: necesario para verificar dependencias y versiones; instálalo (pkg --apt install python o reinstala el bootstrap)"
+}
+
+# Verificación transaccional (M10.1): sobre el universo instalado+nuevo
+# comprueba, para las entradas NUEVAS de la transacción,
+#   - Depends/Pre-Depends satisfechos por el universo (alternativas,
+#     operadores de versión y Provides versionados incluidos), y
+#   - Conflicts/Breaks sin choques (nuevo contra instalado, instalado
+#     contra nuevo y nuevo contra nuevo, con versión).
+# Uso: verify_transaction <fichero-instalados-previos> <path-nuevo>...
+# El fichero lleva líneas nombre<TAB>versión<TAB>path.
+verify_transaction() { # prev-installed-file new-path...
+    local prev_file=$1; shift
+    local -a argv=() p n v
+    while IFS=$'\t' read -r n v p; do
+        [ -n "$n" ] && argv+=("$n	$v	$p")
+    done < "$prev_file"
+    python3 - "${argv[@]}" --cands "$@" --catalog "$CATALOG" <<'PYEOF'
 import re, sys
 from pathlib import Path
 args = sys.argv[1:]
 sep = args.index('--cands')
-inst_args, cand_paths = args[:sep], args[sep+1:]
+cat_at = args.index('--catalog')
+inst_args = args[:sep]
+cand_paths = args[sep+1:cat_at]
+catalog_path = args[cat_at+1] if cat_at+1 < len(args) else ''
 
 def order(c):
     if c == '~': return -1
@@ -693,75 +664,140 @@ def verrevcmp(a, b):
         if j < len(b) and b[j].isdigit(): return -1
         if first: return first
     return 0
+def split(v):
+    e = 0
+    if ':' in v:
+        h, _, r = v.partition(':')
+        if h.isdigit(): e, v = int(h), r
+    u, s, rev = v.rpartition('-')
+    return e, (u if s else v), (rev if s else '')
 def cmpv(a, b):
-    def split(v):
-        e = 0
-        if ':' in v:
-            h, _, r = v.partition(':')
-            if h.isdigit(): e, v = int(h), r
-        u, s, rev = v.rpartition('-')
-        return e, (u if s else v), (rev if s else '')
     ea, ua, ra = split(a); eb, ub, rb = split(b)
     return (ea > eb) - (ea < eb) or verrevcmp(ua, ub) or verrevcmp(ra, rb)
 def satisfies(ver, op, wanted):
     if not op or not wanted: return True
     c = cmpv(ver, wanted)
-    # dpkg: '<' y '>' a secas son obsoletos y equivalen a '<=' y '>='
     return {'<<': c < 0, '<': c <= 0, '<=': c <= 0, '=': c == 0,
             '!=': c != 0, '<>': c != 0, '>=': c >= 0, '>>': c > 0, '>': c >= 0}.get(op, False)
 
 DEP = re.compile(r"([a-z0-9][a-z0-9+._-]*)(?::[a-z0-9-]+)?\s*(?:\((<<|<=|=|>=|>>|<>|<|>)\s*([^)]+)\))?")
 def field(path, name):
     f = Path(path) / 'nix-support' / 'control' / name
-    if not f.is_file(): return []
-    out = []
+    groups = []
+    if not f.is_file(): return groups
     for tok in f.read_text(errors='replace').split(','):
+        alts = []
         for alt in tok.split('|'):
             m = DEP.match(alt.strip())
-            if m: out.append((m.group(1), m.group(2), (m.group(3) or '').strip() or None))
-    return out
+            if m: alts.append((m.group(1), m.group(2), (m.group(3) or '').strip() or None))
+        if alts: groups.append(alts)
+    return groups
 
 def meta(path):
-    name = Path(path).name
+    name = Path(path).name.split('-', 1)[-1]
+    ver = '0'
     f = Path(path) / 'nix-support' / 'termux-meta'
     if f.is_file():
         for line in f.read_text(errors='replace').splitlines():
             if line.startswith('pkg='): name = line[4:]
-    return name
+            elif line.startswith('version='): ver = line[8:]
+    return name, ver
 
-installed = {}   # name -> (version, path, provides:set)
+catalog = {}
+if catalog_path and Path(catalog_path).is_file():
+    for line in Path(catalog_path).read_text(errors='replace').splitlines():
+        parts = line.split('\t')
+        if len(parts) >= 2: catalog[parts[0]] = parts[1]
+
+class Entry:
+    pass
+
+def entry_of(path, name=None, ver=None):
+    e = Entry(); e.path = str(path)
+    mn, mv = meta(path)
+    e.name = name or mn; e.version = ver or mv
+    e.provides = {}
+    for group in field(path, 'provides'):
+        for n, _o, v in group:
+            e.provides[n] = v or e.version
+    e.depends = field(path, 'depends') + field(path, 'pre-depends')
+    e.conflicts = field(path, 'conflicts') + field(path, 'breaks')
+    return e
+
+universe = []
 for a in inst_args:
     name, ver, path = a.split('\t')
-    installed[name] = (ver, path, {n for n, _o, _v in field(path, 'provides')})
-
-violations = []
-def check(owner_name, owner_path, target_name, target_ver):
-    for kind in ('conflicts', 'breaks'):
-        for n, op, ver in field(owner_path, kind):
-            hit = None
-            if n == target_name: hit = target_ver
-            else:
-                for iname, (iver, _p, prov) in installed.items():
-                    if n in prov and iname != target_name: hit = iver
-            if hit is not None and satisfies(hit, op, ver):
-                violations.append(f"{owner_name} {kind} {n} ({op or ''} {ver or ''}) choca con {target_name} {hit}")
-
+    if Path(path).is_dir(): universe.append(entry_of(path, name, ver))
+new_entries = []
 for cp in cand_paths:
-    if not Path(cp).is_dir(): continue
-    cname = meta(cp)
-    f = Path(cp) / 'nix-support' / 'termux-meta'
-    cver = '0'
-    if f.is_file():
-        for line in f.read_text(errors='replace').splitlines():
-            if line.startswith('version='): cver = line[8:]
-    for iname, (iver, ipath, _prov) in installed.items():
-        if Path(ipath) == Path(cp): continue
-        check(cname, cp, iname, iver)
-        check(iname, ipath, cname, cver)
-for v in violations:
-    print('conflicto: ' + v, file=sys.stderr)
-sys.exit(1 if violations else 0)
-PY
+    if Path(cp).is_dir():
+        e = entry_of(cp); new_entries.append(e); universe.append(e)
+
+errors = []
+def providers_of(depname):
+    for e in universe:
+        if e.name == depname: yield e, e.version
+        elif depname in e.provides: yield e, e.provides[depname]
+
+def alt_satisfied(dep, op, ver):
+    for _e, ever in providers_of(dep):
+        if satisfies(ever, op, ver): return True
+    return False
+
+for e in new_entries:
+    for group in e.depends:
+        if any(alt_satisfied(d, o, v) for d, o, v in group):
+            continue
+        details = []
+        for d, o, v in group:
+            provs = [(pe.name, pv) for pe, pv in providers_of(d)]
+            if provs:
+                details.append(f"{d} ({o or ''} {v or ''}) presente: " +
+                                ", ".join(f"{n} {pv}" for n, pv in provs))
+            elif d in catalog:
+                details.append(f"{d} ({o or ''} {v or ''}) está en el catálogo ({catalog[d]}) pero no en la transacción")
+            else:
+                details.append(f"{d} ({o or ''} {v or ''}) sin proveedor en catálogo ni perfil")
+        errors.append(f"dependencia: {e.name} requiere " + "; ".join(details))
+
+new_paths_set = {e.path for e in new_entries}
+for owner in universe:
+    for group in owner.conflicts:
+        for d, o, v in group:
+            for target, tver in providers_of(d):
+                if target.path == owner.path: continue
+                if owner.path not in new_paths_set and target.path not in new_paths_set:
+                    continue
+                if satisfies(tver, o, v):
+                    errors.append(f"conflicto: {owner.name} entra en conflicto con {target.name} {tver} ({d} ({o or ''} {v or ''}))")
+for e in errors:
+    print(e, file=sys.stderr)
+sys.exit(1 if errors else 0)
+PYEOF
+}
+
+# Revierte el perfil hasta la generación indicada (con el nix-env viejo).
+rollback_profile_to() { # generation
+    local target=$1 cur i=0
+    while [ "$i" -lt 4 ]; do
+        cur=$(profile_current_path || true)
+        [ "$cur" = "$target" ] && return 0
+        nix_env_rollback >/dev/null 2>&1 || return 1
+        i=$((i+1))
+    done
+    [ "$(profile_current_path || true)" = "$target" ]
+}
+
+# Escribe nombre<TAB>versión<TAB>path de los paths dados a un fichero.
+installed_snapshot() { # outfile path...
+    local out=$1; shift
+    : > "$out"
+    local p n v
+    for p in "$@"; do
+        n=$(package_name_of "$p" || true); [ -n "$n" ] || continue
+        v=$(package_version_of "$p"); [ -n "$v" ] || v=$(catalog_version "$n" || true)
+        printf '%s\t%s\t%s\n' "$n" "${v:-0}" "$p" >> "$out"
+    done
 }
 
 # El cierre declarado (termux-deps/referencias) debe entrar también en el
@@ -808,27 +844,36 @@ pkg_install() {
         esac
     done
     [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
+    require_python3
     lock_acquire
     tx_capture_tools
     prev=$(profile_current_path || true)
+    local prev_snap=$STATE_DIR/.prev-installed.$$
+    installed_snapshot "$prev_snap" $(profile_installed_paths)
     nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
         --option stalled-download-timeout 60 --option connect-timeout 10 \
         --option filetransfer-retry-attempts 3 \
         "${opts[@]}" -i "${specs[@]}"
-    # Con los paths ya realizados se puede leer su control/ y comprobar
-    # Conflicts/Breaks contra el perfil (sin activar nada todavía).
-    if ! check_conflicts "${specs[@]}"; then
-        note "instalación rechazada por Conflicts/Breaks; se revierte el perfil"
-        nix_env_rollback || true
-        lock_release
-        die "instalación rechazada por Conflicts/Breaks (arriba)"
-    fi
     if ! install_missing_closure "${specs[@]}"; then
         note "falló completar el cierre; se revierte el perfil"
-        nix_env_rollback || true
+        rollback_profile_to "$prev" || true
+        rm -f "$prev_snap"
         lock_release
         die "instalación abortada: no se pudo completar el cierre de dependencias"
     fi
+    # Verificación transaccional completa (dependencias y Conflicts/
+    # Breaks de lo nuevo contra el universo final) ya con todo realizado
+    # y antes de activar nada.
+    local -a new_paths=()
+    while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
+    if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
+        note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
+        rollback_profile_to "$prev" || true
+        rm -f "$prev_snap"
+        lock_release
+        die "instalación rechazada (Conflicts/dependencias)"
+    fi
+    rm -f "$prev_snap"
     after_profile_change "$prev"
     lock_release
 }
@@ -895,9 +940,9 @@ set_profile_paths() {
 }
 
 # pkg update: refresca el catálogo remoto (no toca lo instalado).
-# Si el servidor publica catalog.tsv.sig, se verifica contra la clave de
-# metadatos embarcada antes de aceptar el catálogo (fail closed); sin firma
-# publicada (cachés anteriores a M10) se acepta con aviso.
+# La firma es obligatoria (M10.1): se verifica contra la clave de
+# metadatos embarcada antes de aceptar el catálogo; cualquier ausencia
+# o invalidez rechaza la actualización.
 verify_catalog_signature() { # tsv sig
     local tsv=$1 sig=$2 pubtmp
     command -v openssl >/dev/null 2>&1 \
@@ -925,25 +970,15 @@ pkg_update() {
     sig=$CATALOG.sig.$$
     note "catálogo: $cache/catalog.tsv"
     http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp" "$sig"; die "no se pudo descargar el catálogo remoto"; }
-    sig_code=000
-    if command -v curl >/dev/null 2>&1; then
-        sig_code=$(curl -sL -o /dev/null -w '%{http_code}' "$cache/catalog.tsv.sig" || echo 000)
-    fi
-    if [ "$sig_code" = 200 ] || { [ "$sig_code" = 000 ] && http_get "$cache/catalog.tsv.sig" "$sig"; }; then
-        if [ "$sig_code" = 200 ]; then
-            http_get "$cache/catalog.tsv.sig" "$sig" \
-                || { rm -f "$tmp" "$sig"; die "no se pudo descargar catalog.tsv.sig"; }
-        fi
-        verify_catalog_signature "$tmp" "$sig" \
-            || { rm -f "$tmp" "$sig"; die "la firma de catalog.tsv NO es válida; catálogo no actualizado"; }
-        cp "$sig" "$CATALOG.sig"
-    elif [ "$sig_code" = 404 ]; then
-        note "aviso: el servidor no publica firma para catalog.tsv (transición M10)"
-        rm -f "$sig"
-    else
-        rm -f "$tmp" "$sig"
-        die "no se pudo comprobar la firma del catálogo (HTTP $sig_code); catálogo no actualizado"
-    fi
+    # M10.1: sin excepción. La firma es obligatoria en producción: si no
+    # se puede descargar o no verifica, el catálogo se rechaza siempre
+    # (un 404 tampoco es aceptable: equivaldría a aceptar una respuesta
+    # sin firmar de un espejo o un atacante).
+    http_get "$cache/catalog.tsv.sig" "$sig" \
+        || { rm -f "$tmp" "$sig"; die "no se pudo descargar catalog.tsv.sig (firma obligatoria); catálogo no actualizado"; }
+    verify_catalog_signature "$tmp" "$sig" \
+        || { rm -f "$tmp" "$sig"; die "la firma de catalog.tsv NO es válida; catálogo no actualizado"; }
+    cp "$sig" "$CATALOG.sig"
     awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' \
         "$tmp" || { rm -f "$tmp"; die "el catálogo remoto no tiene el formato esperado"; }
     lines=$(wc -l < "$tmp")
@@ -956,6 +991,7 @@ pkg_update() {
 pkg_upgrade() {
     local path name want have cand prev changed=0
     local -a installed=() desired=()
+    require_python3
     lock_acquire
     tx_capture_tools
     prev=$(profile_current_path || true)
@@ -988,6 +1024,20 @@ pkg_upgrade() {
         return 0
     fi
     set_profile_paths "${desired[@]}"
+    # La generación nueva completa debe satisfacer dependencias y
+    # Conflicts; si no, se revierte el perfil sin activar.
+    local prev_snap=$STATE_DIR/.prev-installed.$$
+    installed_snapshot "$prev_snap" "${installed[@]}"
+    local -a new_paths=()
+    while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
+    if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
+        note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
+        rollback_profile_to "$prev" || true
+        rm -f "$prev_snap"
+        lock_release
+        die "upgrade rechazado (Conflicts/dependencias)"
+    fi
+    rm -f "$prev_snap"
     after_profile_change "$prev"
     lock_release
 }
@@ -997,6 +1047,7 @@ pkg_reinstall() {
     local name path prev p
     local -a installed=() desired=()
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
+    require_python3
     lock_acquire
     tx_capture_tools
     prev=$(profile_current_path || true)
@@ -1008,7 +1059,19 @@ pkg_reinstall() {
             [ "$(package_name_of "$p" || true)" = "$name" ] || desired+=("$p")
         done
         desired+=("$path")
+        local prev_snap=$STATE_DIR/.prev-installed.$$
+        installed_snapshot "$prev_snap" "${installed[@]}"
         set_profile_paths "${desired[@]}"
+        local -a new_paths=()
+        while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
+        if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
+            note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
+            rollback_profile_to "$prev" || true
+            rm -f "$prev_snap"
+            lock_release
+            die "reinstall rechazado (Conflicts/dependencias)"
+        fi
+        rm -f "$prev_snap"
         after_profile_change "$prev"
         prev=$(profile_current_path || true)
         installed=("${desired[@]}")
