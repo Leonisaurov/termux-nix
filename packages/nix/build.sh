@@ -4,6 +4,7 @@ TERMUX_PKG_LICENSE="LGPL-2.1"
 TERMUX_PKG_LICENSE_FILE="COPYING"
 TERMUX_PKG_MAINTAINER="@Leonisaurov"
 TERMUX_PKG_VERSION=2.36.0
+TERMUX_PKG_REVISION=1
 TERMUX_PKG_SRCURL=https://github.com/NixOS/nix/archive/refs/tags/${TERMUX_PKG_VERSION}.tar.gz
 TERMUX_PKG_SHA256=9e1efb11f65046ea2b02d2a57c07369e354ac619938d638051fff083fcdc5be3
 TERMUX_PKG_AUTO_UPDATE=true
@@ -72,6 +73,10 @@ termux_step_create_debscripts() {
 }
 
 termux_step_post_make_install() {
+	# Marcador de build M10.1: hace el payload (y el store path) distintos
+	# del build anterior de forma verificable en el dispositivo.
+	mkdir -p "$TERMUX_PREFIX/share/nix"
+	printf 'termux-nix-build m10.1 revision 1\n' > "$TERMUX_PREFIX/share/nix/termux-build-marker.txt"
 	mkdir -p "$TERMUX_PREFIX/etc/nix"
 	cat > "$TERMUX_PREFIX/etc/nix/nix.conf" <<-EOF
 		# Nix for Termux: instalación single-user, sin daemon ni usuarios nixbld.
