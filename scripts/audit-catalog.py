@@ -69,8 +69,17 @@ def main() -> int:
 
     # Índice publicado: store path -> (narinfo hash, URL del NAR).
     by_path: dict[str, dict] = {}
+    own_paths: dict[str, str] = {}
     with tarfile.open(args.index_tar, "r:gz") as tf:
         for member in tf.getmembers():
+            if member.name.endswith("own-catalog.tsv"):
+                raw = tf.extractfile(member)
+                if raw is not None:
+                    for line in raw.read().decode().splitlines():
+                        parts = line.split("\t")
+                        if len(parts) == 3:
+                            own_paths[parts[0]] = parts[2]
+                continue
             if not member.name.endswith(".narinfo"):
                 continue
             raw = tf.extractfile(member)
@@ -127,9 +136,14 @@ def main() -> int:
             else:
                 failed_head.append(name)
 
+    own_installable = sorted(
+        n for n, p in own_paths.items() if p in by_path)
+
     report = {
         "arch": args.arch,
         "converted": len(converted),
+        "own_in_index": sorted(own_paths),
+        "own_installable": own_installable,
         "installable": len(installable),
         "missing_narinfo": missing_narinfo,
         "missing_asset": missing_asset if assets is not None else None,
@@ -137,7 +151,6 @@ def main() -> int:
         "verified_sample": len(verified),
         "verified_failed": failed_head,
         "own_in_catalog": sorted(OWN & set(converted)),
-        "own_installable": sorted(OWN & set(installable)),
     }
     text = json.dumps(report, indent=2, sort_keys=True)
     print(text)
