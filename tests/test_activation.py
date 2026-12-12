@@ -763,16 +763,27 @@ class MaintenanceTests(ActivationBase):
         self.assertFalse((self.prefix / "share-creado.txt").exists())
 
     def test_delta_obsolete_conffile_through_symlinked_dir(self):
-        # Escenario mirrors de DroidLoom: etc/termux/mirrors es un symlink
-        # (cadena prefijo -> generación -> payload 0555); al retirar su
-        # conffile en un delta, el backup (mv) debe materializar el
-        # padre, no fallar EACCES.
+        # Escenario mirrors de DroidLoom (R8): cadena prefijo ->
+        # generacion -> payload (dirs 0555, ficheros 0444 como en el
+        # store real). Al retirar el conffile obsoleto en un delta, el
+        # backup NO debe fallar EACCES ni mutar el payload, y el
+        # rollback debe restaurar fichero y symlink de directorio.
         def payload(name, files):
-            base = self.store / name / "etc/termux/mirrors/asia"
-            base.mkdir(parents=True)
+            base = self.store / name
+            asia = base / "etc/termux/mirrors/asia"
+            asia.mkdir(parents=True)
             for fn, content in files.items():
-                (base / fn).write_text(content)
-            return self.store / name / "etc/termux/mirrors"
+                (asia / fn).write_text(content)
+                (asia / fn).chmod(0o444)
+            control = base / "nix-support/control"
+            control.mkdir(parents=True)
+            (control / "conffiles").write_text(
+                f"{self.prefix}/etc/termux/mirrors/asia/"
+                "mirrors.in.sahilister.net\n")
+            for d in (base / "etc", base / "etc/termux",
+                      base / "etc/termux/mirrors", asia):
+                d.chmod(0o555)
+            return base / "etc/termux/mirrors"
 
         p1 = payload("payload1", {"mirrors.in.sahilister.net": "mirror\n",
                                   "keep": "keep\n"})
@@ -782,11 +793,6 @@ class MaintenanceTests(ActivationBase):
             g = self.store / name
             (g / "etc/termux").mkdir(parents=True)
             (g / "etc/termux/mirrors").symlink_to(mirrors_target)
-            control = g / "nix-support/control"
-            control.mkdir(parents=True)
-            (control / "conffiles").write_text(
-                f"{self.prefix}/etc/termux/mirrors/asia/"
-                "mirrors.in.sahilister.net\n")
             return g
 
         gen_a = gen("aaa-a", p1)
@@ -797,10 +803,17 @@ class MaintenanceTests(ActivationBase):
         gen_b = gen("bbb-b", p2)
         self.run_engine(gen_b, "--upgrade-from", str(gen_a))
         self.assertFalse(target.exists() or target.is_symlink())
+        # El payload del store quedo intacto (el mv no lo atraveso).
+        self.assertEqual(
+            (self.store / "payload1/etc/termux/mirrors/asia"
+             / "mirrors.in.sahilister.net").read_text(), "mirror\n")
         self.run_engine(rollback=True)
-        # Rollback completo: vuelve al estado previo a A (sin el
-        # symlink de mirrors), sin errores de EACCES por el camino.
+        # Rollback completo: estado previo a A (sin el symlink), y el
+        # payload sigue intacto en el store.
         self.assertFalse((self.prefix / "etc/termux/mirrors").is_symlink())
+        self.assertEqual(
+            (self.store / "payload1/etc/termux/mirrors/asia"
+             / "mirrors.in.sahilister.net").read_text(), "mirror\n")
 
     def test_fresh_activation_relinks_stale_store_links(self):
         # M10.1: sin journal previo (bootstrap), un enlace que ya apunta

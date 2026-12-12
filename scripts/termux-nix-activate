@@ -307,6 +307,7 @@ ensure_dir() { # crea los directorios que falten y los registra
 # store. Se sustituye cada componente symlink por un directorio real
 # con las mismas entradas (los symlinks internos se conservan).
 materialize_parents() { # path absoluto bajo $PREFIX
+    [ "$DRY_RUN" -eq 1 ] && return 0
     local path=$1 rel=${1#"$PREFIX"/} cur=$PREFIX part target tmpd
     [ "$path" != "$rel" ] || return 0
     local -a parts=()
@@ -324,8 +325,12 @@ materialize_parents() { # path absoluto bajo $PREFIX
         tmpd=$cur.materialize.$$
         mkdir -p "$tmpd"
         if cp -a "$cur"/. "$tmpd"/ 2>/dev/null; then
+            # La copia hereda modos del store (0555): sin u+w el mv
+            # posterior dentro del dir volveria a fallar EACCES.
+            find "$tmpd" -type d -exec chmod u+w {} + 2>/dev/null || true
             rm -f "$cur"
             mv "$tmpd" "$cur"
+            record materialized "$cur" "$target" - -
             note "directorio materializado: $cur"
         else
             rm -rf "$tmpd"
@@ -338,7 +343,8 @@ materialize_parents() { # path absoluto bajo $PREFIX
 
 backup_target() { # mueve el objetivo a BACKUP_DIR y devuelve la ruta del backup
     local src=$1 rel dest
-    materialize_parents "$src" || true
+    materialize_parents "$src" \
+        || die "no se pudo materializar el padre de $src; se aborta para no mutar el store"
     rel=${src#"$PREFIX"/}
     dest=$BACKUP_DIR/$rel
     if [ "$DRY_RUN" -eq 0 ]; then
@@ -701,6 +707,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
                 ;;
             unlink) a_state[$rel]='absent' ;;
             restore) a_state[$rel]='file' ;;
+            materialized) a_state[$rel]='materialized'; a_source[$rel]=$source ;;
         esac
     done < "$JOURNAL"
 
@@ -758,6 +765,15 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         for rel in "${keys[@]}"; do
             [ -z "${b_files[$rel]+x}" ] || continue
             target=$PREFIX/$rel
+            if [ "${a_state[$rel]}" = materialized ]; then
+                if is_protected "$target"; then
+                    note "protegido, no se retira: $target"
+                    continue
+                fi
+                record unlink "$target" "${a_source[$rel]}" - -
+                [ "$DRY_RUN" -eq 1 ] || rm -rf "$target"
+                continue
+            fi
             [ "${a_state[$rel]}" = link ] || continue
             if is_protected "$target"; then
                 note "protegido, no se retira: $target"
@@ -835,6 +851,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         target=$PREFIX/$rel
         if [ -n "${CONFFILES[$rel]+x}" ]; then
             handle_conffile "$source" "$target" "$rel"
+            continue
+        fi
+        if [ "${a_state[$rel]:-}" = materialized ]; then
+            [ "$DRY_RUN" -eq 1 ] || { rm -rf "$target"; ln -s "$source" "$target"; }
+            record relink "$target" "$source" - "${a_source[$rel]}"
             continue
         fi
         if [ "${a_state[$rel]:-}" = link ]; then
@@ -1223,6 +1244,14 @@ rollback_file() { # file
                     mkdir -p "$(dirname "$path")"; cp -p "$backup" "$path"
                 else
                     note "maint-modified conservado (cambió tras la tx o sin copia): $path"
+                fi
+                ;;
+            materialized)
+                if [ -d "$path" ] && [ ! -L "$path" ]; then
+                    rm -rf "$path"
+                    ln -s "$source" "$path"
+                else
+                    note "materialized conservado (no es dir real): $path"
                 fi
                 ;;
             altsnap)
