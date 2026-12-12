@@ -440,6 +440,27 @@ activate_generation() { # generation previous mode
     printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
 
+# ¿Quedan enlaces del prefijo apuntando a ficheros del store que no son
+# los de la generación activa? Ocurre tras auto-actualizar el gestor
+# desde un bootstrap anterior (su activación conservaba los enlaces de
+# ensamblado). Se repara re-ejecutando el delta con el motor ya nuevo.
+stale_store_links_exist() { # generation
+    local gen=$1 store=$PREFIX/nix/store cstore src rel target old
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+    while IFS= read -r -d '' src; do
+        rel=${src#"$gen"/}
+        target=$PREFIX/$rel
+        [ -L "$target" ] || continue
+        old=$(readlink "$target")
+        case "$old" in
+            "$store"/*|"$cstore"/*) ;;
+            *) continue ;;
+        esac
+        [ "$(readlink -f "$target" 2>/dev/null)" != "$(readlink -f "$src" 2>/dev/null)" ] && return 0
+    done < <(find "$gen" \( -type f -o -type l \) -print0 2>/dev/null)
+    return 1
+}
+
 after_profile_change() { # previous generation: activa o revierte el perfil
     local prev=$1 new
     new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
@@ -453,6 +474,24 @@ after_profile_change() { # previous generation: activa o revierte el perfil
         die "cambio de pkg revertido"
     fi
     sync_own_tools
+    # Auto-actualización del gestor: si el motor que activó era el viejo
+    # y quedan enlaces obsoletos del store, se re-activa el mismo delta
+    # con el motor ya sincronizado (sin pasar por el chequeo de
+    # activation.current, que ya apunta a la generación nueva).
+    if stale_store_links_exist "$new"; then
+        local engine journal
+        engine=$(activation_engine || true)
+        journal=$(activation_journal)
+        if [ -n "$engine" ] && [ -x "$engine" ] && [ -f "$journal" ]; then
+            note "re-activando con el motor actualizado (enlaces obsoletos del store)"
+            "$engine" --prefix "$PREFIX" --generation "$new" --journal "$journal" \
+                --upgrade-from "$prev" --on-collision keep \
+                --protect "$PKG_TARGET" --protect "$PREFIX/var" \
+                --protect "$NIX_ROOT" \
+                || note "AVISO: la re-activación no completó; revisa con termux-nix status"
+            sync_own_tools
+        fi
+    fi
 }
 
 create_failsafe() {

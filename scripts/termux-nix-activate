@@ -515,10 +515,20 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
         old=$(readlink "$target")
         real_target=$(readlink -f "$target" 2>/dev/null || true)
         real_source=$(readlink -f "$source" 2>/dev/null || true)
+        # Destino actual dentro del store (forma lógica o canónica): es
+        # un enlace gestionado por Nix (p. ej. de la generación de
+        # ensamblado del bootstrap, cuyo journal no viaja en el
+        # artefacto). Re-enlazarlo a la generación activa no es una
+        # colisión con un fichero de APT/usuario, y sin esto un upgrade
+        # tras el bootstrap conservaría los enlaces viejos en silencio.
+        local cstore
+        cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
         if [ -n "$real_target" ] && [ "$real_target" = "$real_source" ]; then
             stale=1
         elif [ ! -e "$target" ]; then
-            case "$old" in "$store"/*) stale=1 ;; esac
+            case "$old" in "$store"/*|"$cstore"/*) stale=1 ;; esac
+        else
+            case "$old" in "$store"/*|"$cstore"/*) stale=1 ;; esac
         fi
         if [ "$stale" -eq 1 ]; then
             [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"

@@ -762,6 +762,20 @@ class MaintenanceTests(ActivationBase):
         self.assertEqual(weird.read_text(), "original\n")
         self.assertFalse((self.prefix / "share-creado.txt").exists())
 
+    def test_fresh_activation_relinks_stale_store_links(self):
+        # M10.1: sin journal previo (bootstrap), un enlace que ya apunta
+        # dentro del store se re-enlaza a la generación activa incluso
+        # en modo keep; el rollback lo devuelve.
+        gen_a = self.generation("aaa-a", {"bin/tool": "a"})
+        self.run_engine(gen_a)
+        self.journal.unlink()  # como al publicar el bootstrap
+        gen_b = self.generation("bbb-b", {"bin/tool": "b"})
+        self.run_engine(gen_b)  # keep por defecto
+        tool = self.prefix / "bin/tool"
+        self.assertEqual(os.readlink(tool), str(gen_b / "bin/tool"))
+        self.run_engine(rollback=True)
+        self.assertEqual(os.readlink(tool), str(gen_a / "bin/tool"))
+
     def test_maint_long_path_and_pipe_target(self):
         # R6: ruta >57 bytes (base64 sin wrap) y destino de symlink con
         # '|' (source codificado) restauran correctamente.
