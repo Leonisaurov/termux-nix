@@ -162,11 +162,14 @@ jobs:
           echo "paths propios: ${own_paths[*]}"
           nix copy --to "file://$own_cache/cache" "${own_paths[@]}"
           cp "$RUNNER_TEMP/work/own-paths.tsv" "$own_cache/own-packages.tsv"
-          tar -czf "$RUNNER_TEMP/catalog-cache-$ARCH-${{ github.run_number }}.tar.gz" \
+          # Namespace propio (own-cache-...): el nº de run es por-workflow y
+          # reusar catalog-cache-<arch>-<n> clobbereaba tars de catálogo ya
+          # procesados (publish los saltaba para siempre).
+          tar -czf "$RUNNER_TEMP/own-cache-$ARCH-${{ github.run_number }}.tar.gz" \
             -C "$own_cache" cache own-packages.tsv
-          ls -lh "$RUNNER_TEMP/catalog-cache-$ARCH-${{ github.run_number }}.tar.gz"
+          ls -lh "$RUNNER_TEMP/own-cache-$ARCH-${{ github.run_number }}.tar.gz"
           gh release upload catalog-cache \
-            "$RUNNER_TEMP/catalog-cache-$ARCH-${{ github.run_number }}.tar.gz" \
+            "$RUNNER_TEMP/own-cache-$ARCH-${{ github.run_number }}.tar.gz" \
             --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Publicar en Release

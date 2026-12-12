@@ -138,7 +138,7 @@ for attempt in 1 2 3 4 5; do
   sleep 15
 done
 mapfile -t all_tars < <(printf '%s\n' "$assets_text" \
-  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$" | sort -V || true)
+  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$|^own-cache-$ARCH-[0-9]+\.tar\.gz$" | sort -V || true)
 if [ ${#all_tars[@]} -eq 0 ]; then
   note "el Release no tiene tars del catálogo para $ARCH; nada que publicar"
   exit 0
