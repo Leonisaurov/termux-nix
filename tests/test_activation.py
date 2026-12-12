@@ -762,6 +762,46 @@ class MaintenanceTests(ActivationBase):
         self.assertEqual(weird.read_text(), "original\n")
         self.assertFalse((self.prefix / "share-creado.txt").exists())
 
+    def test_delta_obsolete_conffile_through_symlinked_dir(self):
+        # Escenario mirrors de DroidLoom: etc/termux/mirrors es un symlink
+        # (cadena prefijo -> generación -> payload 0555); al retirar su
+        # conffile en un delta, el backup (mv) debe materializar el
+        # padre, no fallar EACCES.
+        def payload(name, files):
+            base = self.store / name / "etc/termux/mirrors/asia"
+            base.mkdir(parents=True)
+            for fn, content in files.items():
+                (base / fn).write_text(content)
+            return self.store / name / "etc/termux/mirrors"
+
+        p1 = payload("payload1", {"mirrors.in.sahilister.net": "mirror\n",
+                                  "keep": "keep\n"})
+        p2 = payload("payload2", {"keep": "keep\n"})
+
+        def gen(name, mirrors_target):
+            g = self.store / name
+            (g / "etc/termux").mkdir(parents=True)
+            (g / "etc/termux/mirrors").symlink_to(mirrors_target)
+            control = g / "nix-support/control"
+            control.mkdir(parents=True)
+            (control / "conffiles").write_text(
+                f"{self.prefix}/etc/termux/mirrors/asia/"
+                "mirrors.in.sahilister.net\n")
+            return g
+
+        gen_a = gen("aaa-a", p1)
+        self.run_engine(gen_a)
+        target = (self.prefix / "etc/termux/mirrors/asia"
+                  / "mirrors.in.sahilister.net")
+        self.assertEqual(target.read_text(), "mirror\n")
+        gen_b = gen("bbb-b", p2)
+        self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        self.assertFalse(target.exists() or target.is_symlink())
+        self.run_engine(rollback=True)
+        # Rollback completo: vuelve al estado previo a A (sin el
+        # symlink de mirrors), sin errores de EACCES por el camino.
+        self.assertFalse((self.prefix / "etc/termux/mirrors").is_symlink())
+
     def test_fresh_activation_relinks_stale_store_links(self):
         # M10.1: sin journal previo (bootstrap), un enlace que ya apunta
         # dentro del store se re-enlaza a la generación activa incluso

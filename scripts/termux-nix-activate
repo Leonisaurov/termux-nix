@@ -300,8 +300,45 @@ ensure_dir() { # crea los directorios que falten y los registra
     done
 }
 
+# Materializa los directorios symlink del prefijo en el camino a $1:
+# la generacion puede traer directorios enteros como symlink (p. ej.
+# etc/termux -> user-environment/etc/termux, 0555 en el store); mover,
+# borrar o enlazar dentro de ellos falla con EACCES o escribiria en el
+# store. Se sustituye cada componente symlink por un directorio real
+# con las mismas entradas (los symlinks internos se conservan).
+materialize_parents() { # path absoluto bajo $PREFIX
+    local path=$1 rel=${1#"$PREFIX"/} cur=$PREFIX part target tmpd
+    [ "$path" != "$rel" ] || return 0
+    local -a parts=()
+    IFS=/ read -r -a parts <<< "$rel"
+    local i
+    for (( i=0; i<${#parts[@]}-1; i++ )); do
+        cur=$cur/${parts[i]}
+        [ -L "$cur" ] || continue
+        [ -d "$cur" ] || continue
+        target=$(readlink "$cur")
+        case "$target" in
+            /*) ;;
+            *) target=$(dirname "$cur")/$target ;;
+        esac
+        tmpd=$cur.materialize.$$
+        mkdir -p "$tmpd"
+        if cp -a "$cur"/. "$tmpd"/ 2>/dev/null; then
+            rm -f "$cur"
+            mv "$tmpd" "$cur"
+            note "directorio materializado: $cur"
+        else
+            rm -rf "$tmpd"
+            note "aviso: no se pudo materializar $cur"
+            return 1
+        fi
+    done
+    return 0
+}
+
 backup_target() { # mueve el objetivo a BACKUP_DIR y devuelve la ruta del backup
     local src=$1 rel dest
+    materialize_parents "$src" || true
     rel=${src#"$PREFIX"/}
     dest=$BACKUP_DIR/$rel
     if [ "$DRY_RUN" -eq 0 ]; then
@@ -501,6 +538,7 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
         COLLISIONS=$((COLLISIONS + 1))
         return 0
     fi
+    materialize_parents "$target" || true
     if [ -L "$target" ] && [ "$(readlink "$target")" = "$source" ]; then
         # Inventario: el enlace ya existía antes de este journal. El rollback
         # no debe retirarlo (solo deshace lo que aplicó esta activación), pero
@@ -1044,6 +1082,10 @@ rollback_file() { # file
     mapfile -t lines < "$file"
     for (( i=${#lines[@]}-1; i>=1; i-- )); do
         IFS=$TAB read -r kind path source sha backup <<< "${lines[$i]}"
+        case "$kind" in
+            dir|present|collision) ;;
+            *) materialize_parents "$path" || true ;;
+        esac
         case "$kind" in
             symlink)
                 if [ -L "$path" ] && [ "$(readlink "$path")" = "$source" ]; then
