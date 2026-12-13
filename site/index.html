@@ -91,11 +91,11 @@
   <p>No es «ejecutar la distro Nix dentro de Termux». Es adaptar Nix para que sea el gestor de paquetes de Termux: sin glibc, sin PRoot ni chroot, sin root y sin sustituir la app oficial de Termux.</p>
   <p class="note">Versión portada: <strong>Nix 2.36.0</strong> · commit de referencia del repo: <a href="https://github.com/Leonisaurov/termux-nix">Leonisaurov/termux-nix</a> · documentación interna en <code>docs/</code>.</p>
 
-  <p class="warning"><strong>Sé directo:</strong> esto todavía <strong>no</strong> es un reemplazo de <code>apt</code> para usuarios. El binario de Nix funciona en Android, la binary cache firmada también, y el bootstrap mínimo con cambio de gestor reversible ya funciona en el laboratorio (Termux Runtime), pero no hay release público ni activación completa de <code>$PREFIX</code>. Si no participas en el desarrollo, no cambies tu <code>usr/</code>.</p>
+  <p class="warning"><strong>Sé directo:</strong> hay una <strong>release estable publicada</strong> (tag <code>m10.1</code>) con bootstrap completo, catálogo y binary cache — validada en Termux Runtime y en Android real emulado (Droidloom), incluida una instalación oficial limpia de Termux. <strong>No está validada en un teléfono físico</strong> (fuera de alcance por decisión del usuario): SELinux, hardlinks y namespaces reales quedan sin ejercitar ahí. El bootstrap conserva el prefijo anterior y ofrece rollback, pero cambiar <code>usr/</code> sigue siendo un paso serio: lee la nota de la sección «Cambiar a Nix».</p>
 
   <section id="estado">
     <h2>Estado real</h2>
-    <p>Lo que está comprobado y lo que no, sin redondear. Última actualización: 2026-12-10.</p>
+    <p>Lo que está comprobado y lo que no, sin redondear. Última actualización: 2026-12-13 (cierre M10.1).</p>
     <table>
       <thead>
         <tr><th scope="col">Pieza</th><th scope="col">Estado</th><th scope="col">Dónde se comprobó</th></tr>
@@ -106,10 +106,12 @@
         <tr><td>Perfiles, generaciones, rollback, GC, export/import NAR</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime</td></tr>
         <tr><td>Binary cache firmada (ed25519) y sustitución</td><td><span class="tag ok">Funciona</span></td><td>CI <code>cache</code> verde; artefacto consumido en Termux Runtime y Droidloom</td></tr>
         <tr><td>Imagen <code>nix</code> + dependencias <code>libgc</code>/<code>libblake3</code> en termux-packages</td><td><span class="tag ok">Funciona</span></td><td>CI <code>build</code> x86_64 y aarch64</td></tr>
-        <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag ok">x86_64 completa</span></td><td>3056 paquetes x86_64 con checkpoint por huella; aarch64 en conversión por lotes</td></tr>
-        <tr><td>Binary cache HTTP plana (narinfo en Pages, NAR individuales)</td><td><span class="tag wip">En publicación</span></td><td>Firmada con la clave de producción; Nix consulta el narinfo por HTTPS y descarga solo el NAR necesario (verificado en CI)</td></tr>
-        <tr><td>Activación S1: colisiones, journal, rollback, conffiles</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime y Droidloom x86_64 (Android emulado)</td></tr>
-        <tr><td>Bootstrap independiente <code>usr-n</code> y <code>pkg</code> sobre Nix</td><td><span class="tag wip">En validación</span></td><td>Swap atómico y rollback validados; generador en CI y E2E desde Releases en curso</td></tr>
+        <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag ok">Completa</span></td><td>3056 paquetes x86_64 y 3061 aarch64 con checkpoint por huella y sincronización diaria; semántica Debian completa (versiones, alternativas, Provides/Conflicts)</td></tr>
+        <tr><td>Binary cache HTTP plana (narinfo en Pages, NAR individuales)</td><td><span class="tag ok">Completa y auditada</span></td><td>Firmada con la clave de producción; el dispositivo descarga solo los NAR necesarios, con <code>require-sigs</code></td></tr>
+        <tr><td>Activación S1: colisiones, journal, rollback, conffiles</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime y Droidloom x86_64, con transacciones de mantenimiento revertibles (snapshot + journal)</td></tr>
+        <tr><td>Bootstrap independiente <code>usr-n</code> y <code>pkg</code> sobre Nix</td><td><span class="tag ok">Publicado</span></td><td>Release estable <code>m10.1</code>: swap atómico, rollback al prefijo APT y E2E 28/28 en Termux Runtime y 26/26 en Droidloom desde Termux oficial limpio</td></tr>
+        <tr><td>El propio Nix dentro del catálogo</td><td><span class="tag ok">Funciona</span></td><td><code>pkg upgrade nix|libblake3|termux-nix</code> entre builds reales de CI, con rollback (demostrado de punta a punta)</td></tr>
+        <tr><td><code>octomap-static</code></td><td><span class="tag wip">No instalable</span></td><td>Convertido, pero su dependencia <code>octomap (= 1.10.1)</code> no existe en el índice actual (2.0.1): el gestor lo rechaza al instalar con la violación explícita</td></tr>
         <tr><td>Teléfono físico · aarch64 real</td><td><span class="tag no">Fuera de alcance</span></td><td>Decisión del usuario (2026-12-08); Droidloom es un emulador x86_64 con SELinux deshabilitado</td></tr>
       </tbody>
     </table>
@@ -118,7 +120,7 @@
 
   <section id="cambiar">
     <h2>Cómo cambiar a Nix</h2>
-    <p>El cambio está pensado en dos modos, igual que en otros gestores portados a Termux. <strong>Ninguno de los dos está disponible aún como instalación pública</strong>: el <code>.deb</code> de Nix y su dependencia <code>libblake3</code> se construyen en CI y todavía no se publican como release.</p>
+    <p>El cambio está pensado en dos modos. El <strong>modo principal (bootstrap)</strong> tiene release estable publicada (<code>m10.1</code>) con verificación de manifiesto firmado. El de coexistencia existe en el repo para desarrollo.</p>
 
     <h3>Modo 1 · Coexistencia (reversible)</h3>
     <p>Nix convive con APT: se instala en paralelo y <code>pkg</code> puede despachar a Nix sin borrar APT. El flujo ya está implementado en el repo y probado en el laboratorio:</p>
@@ -128,25 +130,23 @@
       <li><code>termux-nix switch --to nix</code>: <code>pkg</code> pasa a Nix; APT sigue disponible con <code>pkg --apt …</code>.</li>
       <li><code>termux-nix switch --to apt</code> (o <code>--rollback</code>) devuelve <code>pkg</code> a APT.</li>
     </ul>
-    <p class="note">Todavía no hay release público: el <code>.deb</code> de Nix, la cache y el catálogo viven en los <a href="https://github.com/Leonisaurov/termux-nix/actions">artefactos de Actions</a> y hacen falta pasos manuales.</p>
+    <p class="note">Los <code>.deb</code> de Nix/libblake3/libgc del overlay se publican en el Release <code>nix-debs</code>; la instalación de usuario recomendada es el bootstrap de abajo.</p>
 
     <h3>Modo 2 · Principal (bootstrap)</h3>
     <p>Nix pasa a ser el único gestor: se reemplaza el prefijo <code>usr/</code> por uno administrado con Nix y se conserva <code>$HOME</code>. Es el objetivo del proyecto y está especificado en <a href="https://github.com/Leonisaurov/termux-nix/blob/main/BOOTSTRAP-DESIGN.md">BOOTSTRAP-DESIGN.md</a>.</p>
     <ol>
-      <li>Backup o snapshot del <code>usr</code> actual.</li>
-      <li>Entrar en una sesión <em>failsafe</em> de Termux.</li>
-      <li>Desplegar el bootstrap mínimo (Nix nativo, configuración con <code>substituters</code> y <code>trusted-public-keys</code>, store inicializado).</li>
-      <li>Descargar perfil y utilidades esenciales desde la binary cache; el dispositivo no compila.</li>
-      <li>Activar por generaciones con journal y rollback.</li>
+      <li>Descargar <code>termux-nix-bootstrap</code> y <code>bootstrap-&lt;arch&gt;.tar.gz</code> (+ su manifiesto <code>.json</code>) de la <a href="https://github.com/Leonisaurov/termux-nix/releases/tag/m10.1">release m10.1</a>. Prerequisitos en el prefijo actual: <code>curl</code>, <code>openssl</code> y <code>python3</code> (en una instalación limpia: <code>apt-get install -y python openssl-tool</code>).</li>
+      <li><code>termux-nix-bootstrap prepare --artifact URL --manifest URL</code>: la firma del manifiesto (obligatoria desde M10.1) y el sha256 declarado se verifican antes de extraer nada.</li>
+      <li>Entrar en una sesión <em>failsafe</em> de Termux y ejecutar <code>termux-nix-bootstrap install --swap --yes</code> (intercambio atómico <code>renameat2</code>; el prefijo anterior queda conservado).</li>
+      <li>Abrir una sesión normal: <code>pkg update</code> verifica la firma del catálogo antes de aceptarlo; <code>termux-nix bootstrap rollback</code> devuelve el prefijo APT anterior.</li>
     </ol>
-    <p class="note">Los comandos (<code>nix-bootstrap-init</code>, <code>termux-nix switch --to nix|apt</code>) ya existen en el repo y en el laboratorio, pero no forman parte de una instalación pública.</p>
 
-    <p class="danger"><strong>No lo hagas todavía:</strong> no hay bootstrap publicado ni forma pública de volver atrás. Cambiar <code>usr/</code> sin eso deja el sistema inutilizable.</p>
+    <p class="danger"><strong>Ojo:</strong> validado en Termux Runtime y en el emulador Droidloom (SELinux deshabilitado), <strong>no en un teléfono físico</strong>. Haz backup de <code>$HOME</code> antes de cambiar <code>usr/</code>; el rollback existe y está probado en emulador, pero en hardware real es tu red de seguridad, no una garantía.</p>
   </section>
 
   <section id="probar">
-    <h2>Si quieres probarlo hoy</h2>
-    <p>La vía realista hoy es el laboratorio de desarrollo, no la instalación de usuario.</p>
+    <h2>Probarlo</h2>
+    <p>Instalación de usuario: la release <a href="https://github.com/Leonisaurov/termux-nix/releases/tag/m10.1"><code>m10.1</code></a> (procedimiento en la sección anterior). Para desarrollo:</p>
     <ul>
       <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/dev/README.md">dev/README.md</a>: entorno Termux Runtime (x86_64 y aarch64), builds y suite funcional.</li>
       <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/HANDOFF.md">HANDOFF.md</a>: punto de entrada para retomar el trabajo (estado, decisiones cerradas y siguiente hito).</li>
@@ -188,7 +188,7 @@
 
     <details>
       <summary>¿Puedo reemplazar apt ya?</summary>
-      <p>No. La conversión del catálogo y la activación son prototipos, y el bootstrap está en diseño. La guía cambia cuando haya un bootstrap publicado y probado.</p>
+      <p>Sí, con el bootstrap de la release <code>m10.1</code> — es un Nix completo con catálogo, cache firmada y rollback al prefijo APT probados en Termux Runtime y en el emulador Droidloom desde una instalación oficial limpia. No está validado en teléfono físico: si tu dispositivo es uno, entiende el riesgo (SELinux/hardlinks reales sin ejercitar) o espera a esa validación.</p>
     </details>
 
     <details>
@@ -208,7 +208,7 @@
 
     <details>
       <summary>¿Funciona en mi teléfono?</summary>
-      <p>Probado en Termux Runtime (Linux emulando Termux) y en Android real x86_64 mediante Droidloom (emulador AOSP con SELinux deshabilitado). No está validado en un teléfono físico ni en aarch64 real.</p>
+      <p>Probado en Termux Runtime (Linux emulando Termux) y en Android real x86_64 mediante Droidloom (emulador AOSP con SELinux deshabilitado), incluida una instalación oficial de Termux completamente limpia (26/26). No está validado en un teléfono físico ni en aarch64 real (fuera de alcance por decisión del usuario).</p>
     </details>
 
     <details>
