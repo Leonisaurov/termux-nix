@@ -116,7 +116,7 @@ Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello` y
 decidir si `nix` entra al perfil desde CI en vez del puente de la capa 0.
 (teléfono y aarch64 en dispositivo: fuera de alcance por ahora.)
 
-## M9 (en curso) — bootstrap independiente `usr-n`, catálogo y cache remota
+## M9 (cerrado) — bootstrap independiente `usr-n`, catálogo y cache remota
 
 Objetivo del producto principal: prefijo Nix propio sin APT ni DPKG y catálogo
 `main` completo convertido y publicado.
@@ -240,7 +240,7 @@ convertido pero no instalable: su dependencia `octomap (= 1.10.1)` no
 existe en el índice actual (2.0.1); el gestor lo rechaza al instalar
 con la violación explícita.
 
-## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
+## M8 (cerrado) — activación S1 por generaciones y `pkg` nativo
 
 Objetivo: tras el bootstrap de coexistencia, materializar la generación del
 perfil en `$PREFIX` (excepto `nix/`) con journal y rollback, y que `pkg`

@@ -3,19 +3,18 @@
 Estado: **v0 (2026-12-07)**. Se revisa al cerrar cada hito. Las fases pueden
 reordenarse solo con justificación técnica registrada en `PROGRESS.md`.
 
-Progreso al 2026-12-10: Fase 0 (gate cumplido); Fase 1 cerrada (build nativo
-x86_64/aarch64 en CI, recetas `libblake3`, `libgc` y `nix` validadas); Fases
-2/3 validadas (store, evaluador, derivaciones, GC, perfiles, cache firmada);
-Fase 4 con el catálogo `main` x86_64 completo convertido (3056 paquetes) y
-aarch64 en curso; Fase 5 con activación S1 por generaciones y `pkg` nativo
-(update, upgrade, install, remove, reinstall, rollback, files...) validados en
-Termux Runtime y DroidLoom; Fase 6 con la binary cache HTTP plana publicada en
-Pages + Releases (narinfos firmados con la clave de producción y NAR
-individuales, completa y auditada en ambas arquitecturas); Fase 7 con checkpoint por huella y
-sincronización periódica;
-Fases 8/9 con el bootstrap independiente `usr-n`, su generador en CI y el
-swap atómico validado; Fase 10 en curso (validación E2E desde artefactos
-publicados).
+Progreso al 2026-12-13 (cierre M10.1): todas las fases cerradas. Fase 1
+(build nativo x86_64/aarch64 en CI, recetas `libblake3`, `libgc` y `nix`);
+Fases 2/3 (store, evaluador, derivaciones, GC, perfiles, cache firmada);
+Fase 4 con ambos catálogos completos (x86_64 3056, aarch64 3061; excepción
+conocida: `octomap-static` convertido pero no instalable por violación de
+versión upstream); Fase 5 (activación S1 y `pkg` nativo completo validados
+en Termux Runtime y DroidLoom); Fase 6 (binary cache HTTP plana completa y
+auditada en Pages + Releases); Fase 7 (checkpoint por huella + sync diaria
+sin intervención); Fases 8/9 (bootstrap `usr-n` publicado, Release estable
+`m10.1`); Fase 10 (E2E desde artefactos publicados: 28/28 Termux Runtime,
+26/26 DroidLoom desde instalación oficial limpia). El plan queda cerrado;
+el proyecto sigue en mantenimiento.
 
 Decisiones 2026-12-08: store `$PREFIX/nix` (ADR-0003 aceptada), conversión
 S1 base + S2 selectiva (ADR-0007), single-user sin daemon (ADR-0004), sandbox
@@ -165,7 +164,7 @@ Gate: entorno desechable arranca sin APT operativo, instala/actualiza/revierte.
 
 | # | Riesgo | Experimento mínimo | Estado |
 | - | ------ | ------------------ | ------ |
-| R1 | Bionic rompe Nix en más sitios | build+run x86_64 en Termux Runtime | en curso |
+| R1 | Bionic rompe Nix en más sitios | build+run x86_64 en Termux Runtime | cerrado (build+run repetidos en CI y dispositivo emulado) |
 | R2 | Sin user namespaces no hay sandbox | `unshare(CLONE_NEWUSER)` en dispositivo | pendiente |
 | R3 | Cambiar store dir invalida caches | narinfo/hash con store dir distinto | pendiente |
 | R4 | .deb depende de `$PREFIX` mutable | analizar DT_NEEDED/RPATH de un .deb real | pendiente |

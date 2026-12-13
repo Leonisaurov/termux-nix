@@ -1,9 +1,10 @@
 # CI-PIPELINE.md
 
-Estado 2026-12-10: workflows `lint`, `build`, `cache`, `catalog`, `publish`,
-`bootstrap` y `pages`. El producto ya se publica en Releases y GitHub Pages;
-el bootstrap completo se lanza cuando el cierre del sistema está en la cache
-plana (ver `HANDOFF.md`).
+Estado 2026-12-13: workflows `lint`, `build`, `cache`, `catalog`, `publish`,
+`bootstrap` y `pages`. El producto está publicado (Release estable `m10.1`
+y `bootstrap`, cache plana en Pages); la sync diaria, la publicación
+incremental con reintentos y la verificación del índice APT firmado corren
+sin intervención manual (ver `HANDOFF.md`).
 
 ## `lint.yml`
 

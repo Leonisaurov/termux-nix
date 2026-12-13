@@ -126,6 +126,6 @@ conversor ──► packages.json ──► derivaciones ──► store paths
 | Nix ejecuta y administra store | probado (nivel 2) |
 | aarch64 | build CI OK; ejecución QEMU; dispositivo pendiente |
 | Android real | emulado (Droidloom x86_64); teléfono físico **no validado** |
-| Catálogo completo | prototipo con cierres pequeños |
+| Catálogo completo | completo y auditado en ambas arquitecturas (salvo `octomap-static`, no instalable por violación upstream) |
 | Bootstrap/switch de coexistencia | implementado y validado en Termux Runtime (M7) |
-| Nix como gestor principal | activación S1 en curso (activate/deactivate validados) |
+| Nix como gestor principal | bootstrap publicado y validado (Release `m10.1`) |

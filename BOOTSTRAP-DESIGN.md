@@ -54,9 +54,9 @@ La verificación de firmas del store (`nix store verify`) también es posterior;
 antes del swap la autenticación es la firma del manifiesto (M10.1): sin
 manifiesto válido no se prepara ningún artefacto remoto.
 
-Limitaciones (actualizado 2026-12-10): el generador del artefacto existe en CI
-(`scripts/build-bootstrap.sh` + `bootstrap.yml`) y produce el prefijo completo
-desde la cache plana; el exchange usa python3 (incluido en el bootstrap) y, sin
+Limitaciones (actualizado 2026-12-13): el artefacto se publica en la Release
+estable `m10.1` (y en `bootstrap`), generado en CI
+(`scripts/build-bootstrap.sh` + `bootstrap.yml`) desde la cache plana; el exchange usa python3 (incluido en el bootstrap) y, sin
 él, doble `mv` con reversión (no fiable si `/system` depende del prefijo, como
 en Termux Runtime; en Android real es independiente). Termux oficial no permite
 automatizar la sesión failsafe, así que el swap corre desde una sesión normal
