@@ -171,6 +171,12 @@ Problemas reales encontrados y corregidos en el prototipo:
 Pendiente del prototipo: scripts de mantenimiento, conffiles, alternativas,
 colisiones, ciclos de dependencias, arquitecturas `all`, y `Recommends`.
 
+Actualización 2026-12-13 (cierre M10.1): todo lo anterior está implementado
+y en producción — scripts de mantenimiento con snapshot/rollback transaccional,
+conffiles a 3 vías y obsoletos resueltos, update-alternatives declarativo con
+rollback del registro, colisiones con journal, catálogos completos en ambas
+arquitecturas. Resumen vigente: `HANDOFF.md` y `REPORT.md`.
+
 ## Preguntas a resolver antes de decidir
 
 1. ¿Cuántos paquetes del `main` tienen ELF sin RUNPATH o con rutas distintas?
