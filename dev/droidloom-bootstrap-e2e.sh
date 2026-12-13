@@ -20,21 +20,35 @@ say() {
 
 say "inicio $(date)"
 say "prefix=$PREFIX"
+# Cierre M10.1: instalacion oficial limpia — APT/DPKG deben estar
+# presentes ANTES de instalar Nix (y se reverifican tras el rollback
+# en fase 2). Sin esto el E2E no vale como cero fallos.
+if [ -x "$PREFIX/bin/apt-get" ] && [ -x "$PREFIX/bin/dpkg" ]; then
+  say "PASS apt-get y dpkg presentes antes de Nix (instalacion limpia)"
+else
+  say "FAIL apt-get/dpkg ausentes antes de Nix"; exit 1
+fi
 
 cd "$HOME" || exit 1
 
 # renameat2 se invoca por syscall desde python3 (Bionic no exporta el simbolo).
-if ! command -v python3 >/dev/null 2>&1; then
-  say "instalando python3 (antes del swap)"
+# openssl CLI: prerequisito documentado del manifiesto firmado (la
+# instalacion limpia oficial no lo trae de serie).
+if ! command -v python3 >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1; then
+  say "instalando python3/openssl-tool (antes del swap)"
   # En este dispositivo pkg ya puede ser el shim de Nix (sin flag -y); si no,
   # se usa apt-get directamente.
-  if pkg install python >> "$OUT" 2>&1; then
-    say "python3 via pkg"
-  else
+  # Instalacion limpia (pkg oficial interactivo): apt-get -y directo.
+  # Coexistencia (pkg = shim de Nix sin -y): via pkg.
+  if [ -x "$PREFIX/bin/apt-get" ] && ! grep -q 'pkg shim instalado por termux-nix' "$PREFIX/bin/pkg" 2>/dev/null; then
     apt-get update >> "$OUT" 2>&1
-    apt-get install -y python >> "$OUT" 2>&1 \
+    apt-get install -y python openssl-tool >> "$OUT" 2>&1 < /dev/null \
       || { say "FAIL python3"; exit 1; }
     say "python3 via apt-get"
+  elif pkg install python >> "$OUT" 2>&1; then
+    say "python3 via pkg"
+  else
+    say "FAIL python3"; exit 1
   fi
 fi
 say "python3: $(command -v python3)"

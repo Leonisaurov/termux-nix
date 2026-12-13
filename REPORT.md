@@ -1,6 +1,6 @@
 # REPORT.md — estado consolidado
 
-Fecha: 2026-12-12 (sesión M10.1).
+Fecha: 2026-12-13 (cierre de validación M10.1).
 
 ## Resumen
 
@@ -48,6 +48,11 @@ indica:
 - E2E completo desde el artefacto publicado en ambas plataformas:
   Termux Runtime 28/28 PASS y DroidLoom x86_64 21/21 PASS en fase 2 (más
   prepare/swap/sha256 en fase 1), incluido el rollback final al prefijo APT.
+- Cierre M10.1 (2026-12-13): E2E repetido en DroidLoom desde una
+  instalación oficial de Termux completamente limpia (APT/DPKG
+  verificados antes y después): **26 PASS / 0 FAIL**. La Release `m10.1`
+  se verificó byte a byte contra el artefacto probado en ese E2E
+  (sha256 525ef9c1… y firma del manifiesto).
 - Una corrida de sincronización sin cambios no reconstruye ni publica nada
   (demostrado en CI); una actualización real del índice sí se procesa.
 - Teléfono físico y aarch64 en dispositivo: fuera de alcance por decisión
@@ -55,8 +60,13 @@ indica:
 - El propio Nix, `libblake3` y las herramientas `termux-nix` ya están en
   el catálogo como paquetes propios actualizables (upgrade entre
   versiones demostrado con rollback; ver PROGRESS M10).
-- `update-alternatives` tiene shim declarativo y los conffiles obsoletos
-  están resueltos; limitaciones v1 documentadas en BLOCKERS B5.
+- `update-alternatives` tiene shim declarativo con rollback del registro
+  y los conffiles obsoletos están resueltos; limitaciones v1 en BLOCKERS B5
+  (los scripts de mantenimiento no corren en staging: sus efectos se
+  registran y revierten por snapshot, no se contienen en vivo).
+- `octomap-static`: convertido pero no instalable por violación de
+  versión de su dependencia en el índice upstream (rechazo explícito
+  al instalar; no es un defecto del conversor, que ahora la registra).
 - Cadena de confianza reforzada: índice APT verificado contra InRelease
   firmado, metadatos del catálogo y manifests firmados y verificados en
   cliente, `.deb` del overlay con SHA256SUMS firmado.

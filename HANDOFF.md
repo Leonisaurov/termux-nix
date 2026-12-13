@@ -4,8 +4,11 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-12 (sesión M10.1). Último commit de producto: el
-de la sesión M10.1 (`git log -1`). Detalle: `PROGRESS.md` M9a-M10.1.
+Última actualización: 2026-12-13 (cierre de validación M10.1). Último commit
+de producto: el del cierre M10.1 (`git log -1`). Detalle: `PROGRESS.md`
+M9a-M10.1. El desarrollo principal está cerrado; el proyecto queda en
+mantenimiento (sync diaria del catálogo y nuevas versiones de Nix cuando
+correspondan). La validación física sigue aplazada por decisión del usuario.
 CI `build` verde (run `48428370316`): `nix` x86_64 y aarch64; los `.deb` de
 `nix`, `libgc` y `libblake3` se publican en el Release `nix-debs`.
 CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
@@ -226,11 +229,16 @@ Hecho y verificado:
    20 PASS / 0 FAIL en 10 familias.
 
 Pendiente (mantenimiento): teléfono físico / aarch64 en dispositivo
-(fuera de alcance 2026-12-08); staging de scripts de mantenimiento y
-reversión del registro de alternativas (B5 v1). La revalidación por el
-bump `apt-semantics-2` ya corrió en CI (catálogo completo verde) y el
-E2E con el bootstrap M10 final pasa 28/28 en Termux Runtime (incluida
-`pkg update` con verificación de firma).
+(fuera de alcance 2026-12-08); staging de scripts de mantenimiento (B5 v1).
+La revalidación por el bump `apt-semantics-2` ya corrió en CI (catálogo
+completo verde); el E2E con el bootstrap M10.1 final pasa 28/28 en
+Termux Runtime y **26/26 en DroidLoom desde una instalación oficial
+completamente limpia** (APT/DPKG verificados antes y después, cero
+fallos, sin reparaciones manuales), con la Release `m10.1` verificada
+byte a byte contra el artefacto probado. `octomap-static` queda
+convertido pero no instalable: su dependencia `octomap (= 1.10.1)` no
+existe en el índice actual (2.0.1); el gestor lo rechaza al instalar
+con la violación explícita.
 
 ## M8 (en curso) — activación S1 por generaciones y `pkg` nativo
 

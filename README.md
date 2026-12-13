@@ -10,7 +10,8 @@ sustituir la app oficial de Termux.
 
 ## Estado
 
-Producto publicado y validado de punta a punta (2026-12-11). Lo verificado:
+Producto publicado y validado de punta a punta (M10.1, 2026-12-13; Release
+estable `m10.1`). Lo verificado:
 
 - Nix **2.36.0** compila y enlaza para Bionic; el store vive en
   `$PREFIX/nix/store` (sin `/nix`, sin root). Evaluador, derivaciones,
@@ -30,7 +31,17 @@ Producto publicado y validado de punta a punta (2026-12-11). Lo verificado:
   rollback, search, info, files y clean.
 - Activación por generaciones en `$PREFIX` con conffiles a 3 vías, journal y
   rollback, validada en Termux Runtime y DroidLoom x86_64 (Android real
-  emulado).
+  emulado). Transacciones completas: snapshot y rollback de efectos de
+  scripts de mantenimiento y de update-alternatives (incl. interrupción).
+- Confianza de extremo a extremo: índice APT verificado contra el
+  InRelease firmado, catálogo y manifiestos firmados (verificación
+  obligatoria en cliente, sin excepciones), SHA256 fijados en CI.
+- El propio Nix, libblake3 y termux-nix están en el catálogo como
+  paquetes propios: `pkg upgrade nix` entre builds reales de CI,
+  demostrado con rollback. Excepción conocida: `octomap-static` está
+  convertido pero no instalable (su dependencia `octomap (= 1.10.1)`
+  no existe en el índice actual, que trae 2.0.1; la instalación lo
+  rechaza con la violación explícita en vez de degradar).
 
 Fuera de alcance por ahora: teléfono físico y aarch64 en dispositivo (decisión
 del usuario, 2026-12-08). Detalle y pendientes exactos: `HANDOFF.md` y

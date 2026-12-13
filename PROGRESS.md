@@ -1859,3 +1859,24 @@ instalador termux-nix-bootstrap, claves públicas y notas de
 instalación con el flujo oficial verificado (`--manifest`).
 Hashes finales: x86_64 525ef9c1…, aarch64 92463d1d… (artefactos
 termux-nix 188.37e2307). Pages sirve el catálogo con esos paths.
+
+## Cierre de validación M10.1 (2026-12-13, desde e9ce7f2)
+
+- DroidLoom con instalación oficial de Termux completamente limpia
+  (`pm clear` + bootstrap oficial; APT/DPKG verificados presentes
+  antes de Nix): fase 1 (manifiesto firmado obligatorio + swap) y
+  fase 2 completas con **26 PASS / 0 FAIL**, incluidos APT y DPKG de
+  vuelta tras el rollback del bootstrap. Sin reparaciones manuales:
+  los únicos pasos previos fueron los oficiales de primer uso
+  (termux-setup-storage y apt-get install -y de python/openssl-tool
+  —prerequisitos documentados— con stdin /dev/null; la primera
+  pasada se colgó en el prompt interactivo de conffile de openssl
+  bajo dpkg, causa raíz identificada y documentada).
+- Release `m10.1` verificada contra lo probado: el artefacto
+  descargado de la Release da sha256 525ef9c1… (idéntico al del E2E),
+  manifiesto firmado OK, `.sha256` consistente; Pages sirve
+  catalog.tsv firmado con termux-nix 188.37e2307 y nix/libblake3
+  build B. El cell quedó detenido (estado inicial stopped).
+- Desarrollo principal cerrado: el proyecto queda en mantenimiento
+  (sync diaria + nuevas versiones de Nix cuando correspondan).
+  Validación física sigue aplazada por decisión del usuario.

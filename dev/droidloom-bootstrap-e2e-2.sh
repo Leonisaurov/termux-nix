@@ -52,5 +52,6 @@ say "rollback del bootstrap"
 bash "$PREFIX/nix/bin/termux-nix-bootstrap" rollback --yes >> "$OUT" 2>&1 \
   && ok "bootstrap rollback" || bad "bootstrap rollback"
 [ -x "$PREFIX/bin/apt-get" ] && ok "APT de vuelta" || bad "APT no volvio"
+[ -x "$PREFIX/bin/dpkg" ] && ok "DPKG de vuelta" || bad "DPKG no volvio"
 
 say "resumen: $pass PASS / $fail FAIL"
