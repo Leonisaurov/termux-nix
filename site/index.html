@@ -77,6 +77,7 @@
     <nav aria-label="Navegación principal">
       <a href="#estado">Estado</a>
       <a href="#cambiar">Cambiar a Nix</a>
+      <a href="#pasos">Paso a paso</a>
       <a href="#probar">Probar</a>
       <a href="#decisiones">Decisiones</a>
       <a href="#faq">FAQ</a>
@@ -142,6 +143,67 @@
     </ol>
 
     <p class="danger"><strong>Ojo:</strong> validado en Termux Runtime y en el emulador Droidloom (SELinux deshabilitado), <strong>no en un teléfono físico</strong>. Haz backup de <code>$HOME</code> antes de cambiar <code>usr/</code>; el rollback existe y está probado en emulador, pero en hardware real es tu red de seguridad, no una garantía.</p>
+  </section>
+
+  <section id="pasos">
+    <h2>Paso a paso: de apt a Nix</h2>
+    <p>Desde una instalación oficial limpia de Termux, sin compilar nada: el dispositivo descarga el bootstrap (∼110&nbsp;MB) y el catálogo se consume de la binary cache firmada. Cada bloque es copiable tal cual.</p>
+
+    <h3>0 · Prerequisitos</h3>
+    <p><code>python3</code> ejecuta el intercambio atómico del prefijo y <code>openssl</code> verifica la firma del manifiesto. Si <code>dpkg</code> pregunta por el conffile de OpenSSL, <code>Enter</code> (mantener la versión actual) es correcto.</p>
+    <div class="snippet"><pre><code>apt-get update
+apt-get install -y python openssl-tool</code></pre></div>
+
+    <h3>1 · Descarga el instalador</h3>
+    <div class="snippet"><pre><code>BASE=https://github.com/Leonisaurov/termux-nix/releases/download/m10.1
+curl -fSLO $BASE/termux-nix-bootstrap
+chmod 755 termux-nix-bootstrap</code></pre></div>
+
+    <h3>2 · Descarga el bootstrap de tu arquitectura</h3>
+    <p>Comprueba primero la tuya con <code>uname -m</code> (<code>x86_64</code> o <code>aarch64</code>). Ejemplo con x86_64; el manifiesto y su firma son obligatorios desde M10.1:</p>
+    <div class="snippet"><pre><code>curl -fSLO $BASE/bootstrap-x86_64.tar.gz
+curl -fSLO $BASE/bootstrap-x86_64.tar.gz.json
+curl -fSLO $BASE/bootstrap-x86_64.tar.gz.json.sig</code></pre></div>
+
+    <h3>3 · (Opcional) Verifícalo tú mismo antes de instalar</h3>
+    <p>El paso 4 lo hace por ti automáticamente, pero puedes comprobarlo a mano: el hash debe coincidir con el <code>.sha256</code> publicado y la firma del manifiesto debe verificar con la clave pública de metadatos (también en la release).</p>
+    <div class="snippet"><pre><code>sha256sum bootstrap-x86_64.tar.gz
+cat bootstrap-x86_64.tar.gz.sha256
+openssl pkeyutl -verify -pubin -inkey &lt;(curl -fsSL $BASE/catalog-metadata.pub.pem) \
+  -rawin -in bootstrap-x86_64.tar.gz.json \
+  -sigfile bootstrap-x86_64.tar.gz.json.sig</code></pre></div>
+
+    <h3>4 · Prepara el prefijo nuevo</h3>
+    <p>Verifica firma y sha256 del manifiesto, extrae en <code>$PREFIX-n</code> y valida la estructura. No toca el prefijo actual:</p>
+    <div class="snippet"><pre><code>./termux-nix-bootstrap prepare --artifact bootstrap-x86_64.tar.gz \
+  --manifest bootstrap-x86_64.tar.gz.json</code></pre></div>
+
+    <h3>5 · Sesión failsafe y swap</h3>
+    <p>Abre una sesión nueva de Termux (botón <code>+</code>) y déjala abierta: es tu rescate si algo va mal. En la sesión original:</p>
+    <div class="snippet"><pre><code>./termux-nix-bootstrap install --swap --yes</code></pre></div>
+    <p>La sesión actual muere al intercambiar los prefijos: es normal. Cierra Termux por completo y vuelve a abrirlo.</p>
+
+    <h3>6 · Comprueba que ha quedado bien</h3>
+    <div class="snippet"><pre><code>nix --version
+pkg update
+pkg install hello
+hello
+pkg list-installed</code></pre></div>
+    <p><code>pkg update</code> verifica la firma del catálogo antes de aceptarlo: sin firma válida no actualiza nada. Ya no hay <code>apt-get</code> en este prefijo: <code>pkg</code> es el frontend de Nix (arriba tienes la tabla de equivalencias).</p>
+
+    <h3>7 · Día a día</h3>
+    <div class="snippet"><pre><code>pkg install ripgrep     # instala del catálogo (solo descarga lo necesario)
+pkg search '^7zip$'     # busca en el catálogo publicado
+pkg files ripgrep       # qué archivos instala
+pkg upgrade             # actualiza todo lo instalado (incluido el propio nix)
+pkg remove ripgrep
+pkg rollback            # vuelve a la generación anterior del perfil
+pkg clean               # recoge basura de Nix respetando las raíces</code></pre></div>
+
+    <h3>8 · Volver a APT</h3>
+    <p>El prefijo anterior se conservó intacto en <code>$PREFIX-n</code>. Para volver:</p>
+    <div class="snippet"><pre><code>$PREFIX/nix/bin/termux-nix-bootstrap rollback --yes</code></pre></div>
+    <p>Y reabre Termux: <code>apt-get</code> y <code>dpkg</code> están de vuelta. Haz backup de <code>$HOME</code> antes del paso 5; en teléfono físico el procedimiento no está validado todavía (ver el aviso inicial).</p>
   </section>
 
   <section id="probar">
