@@ -17,7 +17,7 @@ done
 # dpkg abre un prompt de conffile para openssl.cnf (medido en CI y en
 # M10.1/DroidLoom): sin esto el install muere con "end of file on stdin".
 export DEBIAN_FRONTEND=noninteractive
-apt-get -y -o Dpkg::Options::="--force-confold" install sqlite curl < /dev/null \
+apt-get -y -o Dpkg::Options::="--force-confold" install libsqlite curl < /dev/null \
   || { echo "instalación de sqlite/curl falló"; exit 1; }
 lib=/data/data/com.termux/files/usr/lib/libsqlite3.so
 [ -e "$lib" ] && echo "libsqlite3: $(ls -l "$lib" | awk '{print $NF}')" || { echo "falta $lib"; exit 1; }
