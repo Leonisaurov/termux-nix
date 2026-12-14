@@ -190,6 +190,38 @@ for base in "${assets_ordered[@]}"; do
 
   note "firmando con la clave de producción"
   nix store sign --store "file://$CACHE_DIR" --all --key-file "$KEY_FILE"
+  # Un tar puede traer narinfos de paths cuya NAR ya estaba en el índice
+  # publicado: el dedupe de build-catalog borra el NAR del lote pero deja el
+  # narinfo, y `nix store verify --all` aborta con "file ... does not exist"
+  # (medido en M11, tar catalog-cache-x86_64-115). Si el path YA está en el
+  # índice previo se descarta el narinfo local; si no está, se deja y la
+  # verificación falla como debe (nunca se publica un índice con un NAR que
+  # falta).
+  python3 - "$CACHE_DIR" "$INDEX" <<'PY'
+import os, sys
+from pathlib import Path
+cache, index = Path(sys.argv[1]), Path(sys.argv[2])
+dropped = kept = 0
+for info in sorted(cache.glob("*.narinfo")):
+    url = ""
+    for line in info.read_text(errors="replace").splitlines():
+        if line.startswith("URL: "):
+            url = line[5:].strip()
+            break
+    nar = cache / url if url else None
+    if nar and nar.is_file():
+        continue
+    if (index / info.name).is_file():
+        info.unlink()
+        dropped += 1
+    else:
+        kept += 1
+        print(f"publish-cache: narinfo sin NAR y sin versión publicada: {info.name}",
+              file=sys.stderr)
+print(f"publish-cache: dedupe narinfo: {dropped} descartados (ya publicados), "
+      f"{kept} sin NAR pendientes de verificación", file=sys.stderr)
+sys.exit(1 if kept else 0)
+PY
   note "verificando firmas y contenido"
   # En Nix 2.36 la verificación de contenido es el comportamiento por defecto
   # (existe --no-contents); las claves van como setting, no como flag.
