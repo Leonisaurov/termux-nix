@@ -646,6 +646,12 @@ cmd_status() {
         else
             printf 'pkg:      AVISO: no coincide con el shim registrado\n'
         fi
+    elif [ "$(manager)" = nix ] && grep -q 'pkg shim del bootstrap' "$PKG_TARGET" 2>/dev/null; then
+        # Prefijo del bootstrap (M11): bin/pkg lo escribe el artefacto, no
+        # `switch`, así que no hay journal de switch. Sin esta rama el estado
+        # se leía como "pkg original" y parecía que APT seguía al mando.
+        printf 'switch:   nix nativo (bootstrap usr-n)\n'
+        printf 'pkg:      shim del bootstrap verificado\n'
     else
         printf 'switch:   ninguno (pkg original)\n'
     fi
