@@ -14,6 +14,11 @@ ok()  { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
 
 TERMUX_HOME=${TERMUX_HOME:-/data/data/com.termux/files/home}
+# Bajo `run-as` no hay PATH ni TMPDIR de Termux: sin esto nix busca /tmp y
+# curl/pgrep no se encuentran (medido en CI).
+export PATH=/data/data/com.termux/files/usr/bin:$PATH
+export TMPDIR=${TMPDIR:-/data/data/com.termux/files/usr/tmp}
+mkdir -p "$TMPDIR" 2>/dev/null || true
 BOOT=${BOOT:-$TERMUX_HOME/nixboot/usr}
 NIX=$(ls -d "$BOOT"/nix/store/*-nix-2.36.0-termux/bin/nix 2>/dev/null | head -1)
 [ -x "$NIX" ] || { echo "no hay binario nix en $BOOT"; exit 1; }
