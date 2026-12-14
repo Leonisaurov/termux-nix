@@ -140,6 +140,24 @@ SELinux enforcing los hardlinks se asumen denegados (corrección del usuario).
 Nada de esto se puede cerrar con emulación; requiere el script de validación en
 un teléfono.
 
+## Latencia medida (SM-G781U, aarch64, Android 13)
+
+| Operación | Tiempo |
+| --- | --- |
+| `nix --version`, `nix eval`, `nix store info` | < 1 s |
+| `pkg update` (descarga + firma del catálogo) | 1 s |
+| `pkg install` (primera activación del cierre, ~4.000 entradas) | 572 s |
+| `pkg install` (delta) | 493-597 s |
+| `pkg remove` | 515 s |
+| GC real (`nix-collect-garbage -d`, 27 paths) | 1 s |
+| `pkg upgrade` sin cambios | no-op inmediato |
+
+El cuello es `nix-env -i` (reconstruye el entorno de usuario con ~4.000
+enlaces) más el recorrido del journal en bash; no es el evaluador ni el store.
+La compactación del journal (M11) evita que la latencia crezca con el uso pero
+no la reduce. Es deuda de rendimiento conocida, no un fallo funcional.
+
+
 ## Medido en teléfono físico (2026-12-13, SM-G781U, Android 13, aarch64)
 
 Termux custom con control externo (`tx`, skill `termux-bridge`), uid de app

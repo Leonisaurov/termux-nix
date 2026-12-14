@@ -1974,3 +1974,107 @@ El índice de Termux pasó a `openssl 1:4.1.1` y el `.deb` rev.2 enlaza
 workflow reportó aarch64 811 pendientes y x86_64 3060 (checkpoint de x86_64 a
 cero). Se lanzó `catalog` (lotes de 300) para resincronizar aarch64; x86_64
 queda como mantenimiento (B13) en la cola de runs.
+
+### Estado de la instalación en el teléfono (m11 / m11.1)
+
+- Bootstrap `m11` (nix rev.2) instalado con swap en el teléfono: `bash-ok`,
+  `nix 2.36.0`, `pkg update` con **firma verificada**, `pkg install hello`
+  activó el cierre completo (3795 entradas del journal) y `hello` →
+  `Hello, world!`. El prefijo anterior (pacman) quedó en `usr-n`.
+- Defectos de UX detectados en dispositivo y corregidos:
+  1. `bin/termux-nix` no existía (los scripts viven en `nix/bin`); el
+     bootstrap ahora crea el symlink.
+  2. `termux-nix status` decía `gestor: apt` en un prefijo sin APT; el
+     bootstrap escribe `manager=nix` y `manager()` sondea `apt-get`/`dpkg`.
+  3. `after_profile_change` re-activaba el delta completo en cada
+     transacción (log: «re-activando con el motor actualizado»), duplicando
+     el tiempo. Ahora solo re-activa si cambió el propio motor.
+  4. `status` reportaba «switch: ninguno (pkg original)» con el shim del
+     bootstrap; ahora distingue `nix nativo (bootstrap usr-n)`.
+- `m11.1` (mismos parches + los 4 fixes) verificado **dentro del tar**
+  antes de reinstalar (sha256 `2a48ff56…`): `usr/bin/termux-nix` symlink,
+  `manager=nix`, marcador `m11 revision 2`, `engine_sha_before` en el
+  script. Instalado con swap en `usr-m11`; `termux-nix status` → `gestor:
+  nix`.
+- Precondición de la batería verificada fuera del teléfono: los cierres
+  completos de `hello`, `ripgrep`, `git`, `python`, `curl`, `openssl` y
+  `7zip` aarch64 se copian desde la cache publicada con `require-sigs`
+  (7/7 OK) en un store limpio de Termux Runtime.
+- Resultados parciales de la matriz en el dispositivo (`dev/device-validate-m11.sh`):
+  `nix --version`, `nix eval`, `nix store info`, `pkg update` firmado,
+  `pkg install ripgrep` (497 s), `rg --version`, `pkg install python`
+  (555 s), `python3 -c`, `pkg install curl` (531 s), `curl --version` y
+  una descarga HTTPS: PASS. `pkg install git` terminó con **rc=143
+  (SIGTERM)** a los 507 s y `git` no quedó instalado; el resto de la
+  batería seguía en curso cuando el teléfono se desconectó del USB (dos
+  veces).
+- Latencia medida: 8-9 min por instalación incluso con el fix de la doble
+  activación, dominada por `nix-env -i` (reconstruye un entorno de ~3800
+  enlaces) y por el recorrido del journal en bash. Es deuda de rendimiento,
+  no un fallo funcional; se documenta y se propone reducción (motor con
+  menos forks o delta materializado) fuera de M11.
+
+### Cierre funcional en el teléfono (artefacto final `m11.2`)
+
+Sobre un prefijo recién instalado con `m11.2` (sha256
+`7a7f5bce…`, scripts con lock `flock`, compactación de journal y `status`
+corregido; paridad byte a byte verificada: los sha256 de
+`nix/bin/termux-nix{,-activate}` del tar coinciden con los del dispositivo):
+
+```
+PASS: pkg update firmado (1s)          Signature Verified Successfully
+PASS: pkg install hello (572s)         activación completa del cierre
+PASS: hello (0s)                       Hello, world!
+PASS: pkg install git (493s)           git 2.56.1
+PASS: pkg remove hello (515s)          hello ausente
+PASS: pkg install hello (de nuevo)     Hello, world!
+PASS: GC real (1s)                     nix-collect-garbage -d
+PASS: hello tras GC
+PASS: lock liberado tras matar el grupo
+PASS: pkg install nano (597s)          gestor operativo tras el lock
+RESULTADO FINAL: FAILS=0
+```
+
+Antes, con `m11.1`: `nix --version`, `nix eval`, `nix store info`,
+`pkg update` firmado, `pkg install ripgrep|python|curl|openssl|7zip`
+(con `rg`, `python3`, `curl` HTTPS, `openssl version`, `7z i`),
+`pkg remove ripgrep` + reinstalación, `pkg reinstall hello`, `pkg upgrade`
+(no-op correcto), `pkg rollback`, `pkg clean` y GC real
+(`27 store paths deleted, 5.2 MiB freed`). Los únicos FAIL fueron de la
+propia matriz (`7z --version`, que no es una opción de 7-Zip, y
+`nix store verify` sin argumento) y un `SIGTERM` externo al bridge durante
+`pkg install git`; repetido, git instaló correctamente.
+
+### Defectos encontrados por la matriz y corregidos
+
+1. **Lock huérfano tras SIGKILL** (bloqueante): el `mkdir`-lock no se
+   liberaba y el siguiente gestor esperaba 120 s y fallaba
+   (`otro pkg lleva más de 120s operando`). Ahora `flock` (el kernel lo
+   libera al morir el último tenedor; verificado en el teléfono matando el
+   grupo) con fallback `mkdir`+PID que recupera dueños muertos y sigue
+   bloqueando con dueño vivo (dos tests).
+2. **Journal sin compactar**: creció de 3.795 a 42.178 líneas en diez
+   transacciones y cada activación lo recorría entero. `compact_journal`
+   conserva la última operación por path (semántica que ya usan
+   `apply_delta` y `--rollback`) con solo builtins de bash. Medido en el
+   dispositivo: `11896 -> 4086`; el journal oscila entre ~4k y ~8k.
+3. **`sync_own_tools` revierte los scripts** del gestor desde el store path
+   en cada transacción: actualizar `nix/bin/*` a mano no persiste. La vía
+   correcta es el `termux-nix` del catálogo (autoactualización), que hoy
+   queda abierta como B18.
+4. **Recuperación tras interrupción**: un `activation.current` incoherente
+   aborta con «activación incoherente» y revierte el perfil. Procedimiento
+   validado en el teléfono: conservar copia del journal, borrar
+   `activation.tsv`/`activation.current`/restos `.delta` y `termux-nix
+   activate` reconstruye el inventario sin revertir nada (42.178 → 3.808
+   líneas; `hello`, `rg` y `python3` siguieron funcionando).
+
+### Limitaciones medidas (no bloquean el producto, sí el uso cómodo)
+
+- **Latencia**: 500-600 s por transacción en este teléfono (SM-G781U,
+  aarch64, Android 13), dominada por `nix-env -i` (reconstruye un entorno
+  de ~4.000 enlaces) y el recorrido del journal en bash. La compactación
+  evita que empeore con el uso, no la reduce. Deuda de rendimiento.
+- La matriz se ejecutó en dos rondas por desconexiones del teléfono (el
+  usuario lo usa mientras se prueba): cada ronda necesitó reinstalar el
+  bootstrap para partir de estado limpio.

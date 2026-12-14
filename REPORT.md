@@ -18,6 +18,20 @@ en el dispositivo: el seccomp de app de Android **mata** el proceso en
 con ENOSYS. Corregido con el parche 0007 (`__ANDROID__`: fallbacks
 iterativos + ENOSYS en los wrappers del builder) y `nix` revisión 2.
 
+Estado de M11: **validado en el teléfono** con el bootstrap `m11.2`
+(sha256 `7a7f5bce…`, Release). Matriz final en el dispositivo, prefijo
+recién instalado: `pkg update` con firma, `hello`, `git`, remove y
+reinstalación, GC real y recuperación del lock tras SIGKILL →
+**FAILS=0**. Antes, con `m11.1`: `ripgrep`, `python`, `curl`, `openssl`,
+`7zip`, `pkg upgrade` (no-op), `pkg rollback`. El prefijo pacman original
+se retiró (el usuario autorizó borrarlo). Detalle: `PROGRESS.md` (M11),
+`docs/ANDROID-CONSTRAINTS.md` (mediciones) y `HANDOFF.md`.
+
+Deuda abierta tras M11: autoactualización de `termux-nix` por catálogo
+(B18), sincronización del catálogo x86_64 (B16) y latencia de ~500-600 s
+por transacción en el teléfono (deuda de rendimiento, no funcional).
+
+
 ## Verificado
 
 Nivel 2 (Termux Runtime x86_64/aarch64) y nivel 3 en DroidLoom x86_64 donde se

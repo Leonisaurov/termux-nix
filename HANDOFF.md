@@ -4,179 +4,119 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-13 (cierre de validación M10.1). Último commit
-de producto: el del cierre M10.1 (`git log -1`). Detalle: `PROGRESS.md`
-M9a-M10.1. El desarrollo principal está cerrado; el proyecto queda en
-mantenimiento (sync diaria del catálogo y nuevas versiones de Nix cuando
-correspondan). La validación física sigue aplazada por decisión del usuario.
-CI `build` verde (run `48428370316`): `nix` x86_64 y aarch64; los `.deb` de
-`nix`, `libgc` y `libblake3` se publican en el Release `nix-debs`.
-CI `cache` verde (run `47983026154`): cache firmada x86_64 y aarch64; el
-artefacto x86_64 se sustituyó en `recipe-test` sin builds. M6 validado además
-en Android real x86_64 (Droidloom): hello sustituido desde la cache de CI y
-ejecutado; corregido el `postinst` que no creaba `var/nix`.
-M7 validado en Termux Runtime x86_64 (nivel 2) y en Droidloom x86_64
-(Android real emulado, nivel 3, `fails=0`): bootstrap del store/perfil desde
-la cache firmada y switch reversible de `pkg` APT↔Nix.
-M9f: **producto publicado y validado de punta a punta**. Catálogos completos
-(x86_64 3056, aarch64 3061), cache plana completa y auditada en ambas
-arquitecturas (3329 y 3207 narinfos; Pages desplegado solo tras auditoría
-verde), bootstraps `usr-n` publicados en el Release `bootstrap` para ambas
-arquitecturas, sincronización periódica demostrada (corrida sin cambios:
-`pendientes=0`, construcción saltada) y E2E desde el artefacto publicado:
-28/28 PASS en Termux Runtime y 21/21 PASS en fase 2 en DroidLoom x86_64
-(share/swap/sha256 en fase 1), con rollback final al prefijo APT en ambos.
-Teléfono físico y aarch64 en dispositivo quedan **fuera de alcance por
-ahora** (se retoman solo si el usuario lo pide, 2026-12-08). Releases sí está
-en alcance y es el mecanismo de distribución.
+Última actualización: 2026-12-14 (M11: teléfono físico aarch64 validado).
 
-## Estado en una frase
+## Estado en una frase (M11)
 
-Nix 2.36.0 es un binario Bionic nativo con store en `$PREFIX/nix/store`,
-validado en Termux Runtime x86_64/aarch64 (QEMU) y en Android real emulado
-x86_64 (DroidLoom). La binary cache HTTP plana está **completa y auditada**
-en ambas arquitecturas (narinfos firmados con la clave de producción en
-Pages, NAR individuales en Releases, `require-sigs` activo), los catálogos
-están completos (3056 y 3061 paquetes), los bootstraps `usr-n` están
-publicados y el E2E desde el artefacto publicado pasa entero en ambas
-plataformas. Lo que queda es mantenimiento: la sincronización periódica
-sigue convirtiendo actualizaciones del índice, y el teléfono físico /
-aarch64 en dispositivo permanecen fuera de alcance por decisión del usuario.
+Nix 2.36.0 funciona en un **teléfono Android real aarch64** (SM-G781U,
+Android 13, SELinux Enforcing, uid de app): el `Bad system call` que impedía
+cualquier operación de store era el seccomp de app matando con SIGSYS
+`openat2`/`fchmodat2` (Nix solo degradaba con ENOSYS) y está corregido en el
+parche 0007 con `nix` revisión 2; el bootstrap `m11.2` instala el prefijo Nix
+por swap y la matriz funcional en el dispositivo termina **FAILS=0**.
+
+## M11 — lo verificado en el teléfono (2026-12-13/14)
+
+- **Causa raíz**: `strace -f` en el dispositivo → `SIGSYS`,
+  `si_syscall=__NR_openat2`, `si_code=SYS_SECCOMP`. El filtro de app **mata**
+  en vez de devolver ENOSYS; Nix 2.36 solo caía al fallback con ENOSYS.
+  Letales además: `fchmodat2`, `clone3`, `open_tree`, `move_mount`, landlock,
+  `epoll_pwait2`, `io_uring_setup`, `rseq`, `futex_waitv`. Degradan:
+  `close_range`, `statx`, `memfd_create`, `copy_file_range`, `membarrier`,
+  `capget`, `renameat2`, `pidfd_open`. Sonda de regresión:
+  `dev/device-syscall-probe.py`.
+- **Corrección**: `packages/nix/0007-android-seccomp-syscalls.patch`
+  (`__ANDROID__`: sin vías rápidas, fallbacks iterativos; wrappers del builder
+  devuelven ENOSYS). `TERMUX_PKG_REVISION=2`. CI `build` verde en ambas
+  arquitecturas; `.deb` `nix_2.36.0-2` publicado.
+- **Bootstrap final `m11.2`** (Release, sha256 `7a7f5bce…`, manifiesto
+  firmado): instalación por swap validada en el teléfono; prefijo Nix activo,
+  `termux-nix` en PATH, `manager=nix`.
+- **Matriz funcional** (`dev/device-validate-m11.sh`): `pkg update` con firma
+  obligatoria, `hello`, `ripgrep`, `git`, `python`, `curl`, `openssl`, `7zip`,
+  remove/reinstall/upgrade/rollback, GC real (`27 store paths deleted`) y lock
+  tras SIGKILL: **FAILS=0** en la ronda final.
+- **Defectos corregidos por la matriz**: lock huérfano tras SIGKILL (ahora
+  `flock` + fallback PID), journal sin compactar (42k → ~4k líneas), `status`
+  del bootstrap, `bin/termux-nix` ausente y doble activación por transacción.
+- **Precondición de cache**: los cierres de los siete paquetes se copian con
+  `require-sigs` desde la cache publicada en un store limpio (7/7).
 
 ## Lo que NO hay que repetir
 
-- No re-auditar el intento anterior: está en `legacy/glibc-attempt/` y
-  auditado en `RESEARCH.md` §2.
-- No volver a portar Nix a Bionic desde cero: los parches están en
-  `packages/nix/*.patch` y documentados en `docs/PATCHES.md`.
-- No cambiar `store-dir`: `$PREFIX/nix/store` está decidido (ADR-0003) y
-  cambiarlo invalida todos los hashes.
-- No ejecutar builds lentos en local (QEMU/Docker): la política es CI.
-- No asumir hardlinks en Termux (SELinux deniega `link(2)`, corrección del
-  usuario). `auto-optimise-store = false`.
-- No asumir que el sandbox de Nix funciona: se sondea en runtime. El modo
-  proot está autorizado como experimental y Nix nunca corre bajo proot.
-- No reutilizar un `--out-dir` de `build-cache.sh` entre ejecuciones: la cache
-  existente no se sobrescribe y se mezclan firmas de claves efímeras distintas.
-- Nix cachea `.narinfo` en `$HOME/.cache/nix/binary-cache-v8.sqlite`; si una
-  firma válida se rechaza, borra esa cache antes de depurar otra cosa.
-- No reabrir teléfono físico ni aarch64 en dispositivo hasta que el usuario lo
-  pida (2026-12-08). Releases sí está en alcance: publicar ahí lo que deba
-  consumirse de forma coherente.
-- El `pkg` del sistema solo lo toca `termux-nix switch`; el estado y el
-  journal viven en `$PREFIX/nix/var/lib/termux-nix`.
+- No volver a diagnosticar el `Bad system call` como SELinux, hardlinks o
+  sandbox: es seccomp de app y está medido con `strace` (parche 0007).
+- No actualizar los scripts del gestor copiándolos a `$PREFIX/nix/bin`:
+  `sync_own_tools` los revierte desde el store path en cada transacción. La
+  vía es el `termux-nix` del catálogo (ver B18, hoy abierto).
+- No reutilizar un `--out-dir` de `build-cache.sh` entre ejecuciones (mezcla
+  claves efímeras), ni elegir `.deb` por glob en el Release `nix-debs`: usar
+  el `SHA256SUMS-<arch>` firmado.
+- No ejecutar builds lentos en local: la política es CI. En el teléfono no se
+  compila nada (solo diagnóstico y validación).
+- No asumir hardlinks en Termux (EACCES medido en el teléfono).
+- No asumir que `openat2`/`fchmodat2` devuelven ENOSYS en Android: matan.
+- No reabrir `store-dir` (ADR-0003) ni la versión de Nix (ADR-0002).
 
-## Verificado (nivel 2, Termux Runtime)
+## Pendiente (siguiente hito sugerido)
 
-- Nix nativo: eval, store SQLite, derivaciones, perfiles, generaciones,
-  rollback, GC, export/import NAR, binary cache firmada, sustitución,
-  rechazo de artefacto corrupto y recuperación tras interrupción.
-- `LD_PRELOAD=libtermux-exec.so`, `TMPDIR=$PREFIX/tmp` y perfil
-  `$HOME/.nix-profile` funcionan.
-- Suite funcional: 109 PASS / 8 FAIL / 21 SKIP; fallos clasificados en
-  `docs/TESTING-RESULTS.md`.
-- Recetas `libblake3`, `libgc` (C++) y `nix` con el motor real de
-  termux-packages; `.deb` de Nix instalado y ejecutado en x86_64 y aarch64.
-- Conversor `scripts/termux-apt-to-nix.py`: cierres de `hello`, `ripgrep`,
-  `git`, `python`, `bash` construidos y ejecutados; catálogo completo resuelto
-  (3041/3046, sin ciclos, `valkey` sin resolver).
-- Activación S1: `scripts/termux-link.py` con colisiones, journal, rollback y
-  merge de conffiles de 3 vías.
-- Bootstrap M7: `scripts/nix-bootstrap-init` importa el perfil firmado desde
-  la cache HTTP, lo activa, instala `termux-nix` y deja journal/rollback;
-  `scripts/termux-nix switch --to nix|apt` cambia `pkg` reversiblemente y el
-  frontend `pkg` instala/ejecuta/desinstala paquetes del catálogo.
-- Activación S1 M8: `scripts/termux-nix-activate` materializa la generación en
-  `$PREFIX` con conffiles de 3 vías, colisiones y journal rollback;
-  `termux-nix activate/deactivate` validado en Termux Runtime y Droidloom.
+1. **B18**: autoactualización de `termux-nix` (nombre del `own-cache` por
+   `run_id`/versión en vez de `run_number` + `--clobber`, y que `publish` no
+   salte un tar reemplazado). Sin esto, los fixes del gestor solo llegan
+   reinstalando el bootstrap.
+2. **B16**: completar la sincronización del catálogo x86_64 (checkpoint a
+   cero; 413/3060 hechos). Necesario para publicar el cierre x86_64 con
+   OpenSSL 4 y para un bootstrap x86_64.
+3. **Rendimiento**: 500-600 s por transacción en el teléfono por
+   `nix-env -i` + activación en bash. Reducir forks o materializar el delta.
+4. Validar en DroidLoom o en un emulador de CI lo que no dependa de SELinux
+   del teléfono (el usuario ofrece esa vía; el teléfono queda fuera de uso).
+5. Repetir `pkg rollback` e interrupción SIGKILL + recuperación sobre `m11.2`
+   (se validaron sobre `m11.1`).
 
-Validado en Android real x86_64: Droidloom (emulador AOSP, Android 17,
-SELinux deshabilitado). No validado: teléfono físico ni aarch64 en
-dispositivo (fuera de alcance por ahora).
+## Entorno de laboratorio
 
-## M7 (cerrado) — bootstrap mínimo y switch de coexistencia
+- `termux-runtime` (repo local `~/Develop/C/proot-termux/termux-runtime`,
+  0.1.0): entornos `recipe-test` (x86_64) y `nix-port-aarch64`.
+- DroidLoom disponible en este host (skill `droidloom-launch`).
+- Artefactos de CI en `~/Develop/.tmp/termux-nix-build/artifacts-*`
+  (temporales).
+- Teléfono físico SM-G781U por ADB + `tx` (skill `termux-bridge`): **el
+  usuario lo desconecta cuando lo usa**; las pruebas deben ser reanudables.
 
-Cerrado a nivel 2 (Termux Runtime x86_64) y nivel 3 (Droidloom x86_64,
-Android 17, `=== M7 device end fails=0 ===`); el artefacto de bootstrap de CI
-aún no se ha ejecutado. Detalle: `PROGRESS.md`.
+## Decisiones cerradas
 
-- `scripts/nix-bootstrap-init`: store/DB, `nix.conf` propio en
-  `$PREFIX/nix/etc`, perfil importado con firma verificada y activado con
-  `nix-env --set`, catálogo, `termux-nix`, journal y `--rollback`. Si el
-  perfil no trae `nix`, importa el binario de la capa 0 como store path.
-- `scripts/termux-nix`: `switch --to nix|apt`, `--rollback`, `status` y
-  frontend `pkg` (`install/remove/upgrade/search/info/list-installed/files/
-  run/clean`, escape `--apt`).
-- `scripts/build-cache.sh --profile --catalog`: perfil firmado,
-  `bootstrap.env` y `catalog.tsv` dentro de la cache; `cache.yml` los sube.
-- Criterios M7 1-5 validados en `recipe-test`; el 6 es parcial (cache local,
-  no artefacto de CI).
+| Decisión | ADR |
+| --- | --- |
+| Port nativo Bionic, sin glibc/proot para Nix | 0001 |
+| Nix 2.36.0 | 0002 |
+| Store `$PREFIX/nix/store` | 0003 |
+| Single-user, sin daemon | 0004 |
+| Sandbox: none default, nix si se puede, proot experimental autorizado | 0005 |
+| Restructura del repo y legacy | 0006 |
+| Conversión S1 base + S2 selectiva | 0007 |
+| CI construye, dispositivo descarga | 0008 |
+| Bootstrap mínimo con pasos de cambio de gestor | 0009 |
 
-Pendiente: lanzar `cache` con seeds `bash coreutils ca-certificates hello` y
-decidir si `nix` entra al perfil desde CI en vez del puente de la capa 0.
-(teléfono y aarch64 en dispositivo: fuera de alcance por ahora.)
+## Mapa de documentación
 
-## M9 (cerrado) — bootstrap independiente `usr-n`, catálogo y cache remota
-
-Objetivo del producto principal: prefijo Nix propio sin APT ni DPKG y catálogo
-`main` completo convertido y publicado.
-
-Hecho y verificado (nivel 2, Termux Runtime x86_64):
-
-- `scripts/termux-nix-bootstrap` (`termux-nix bootstrap`): `prepare` de un
-  artefacto tar.gz con sha256, validación de estructura y enlaces, `install
-  --swap` con intercambio atómico `renameat2(RENAME_EXCHANGE)` (invocado por
-  `syscall` porque Bionic no exporta el símbolo), verificación y rollback
-  automático, `rollback` manual y `status`. Journal y `rescue-swap` dentro del
-  prefijo nuevo. Extracción con `--hard-dereference` (SELinux puede denegar
-  hardlinks).
-- Ciclo validado en `recipe-test`: swap usr↔usr-n, bash/nix/pkg del prefijo
-  nuevo, APT ausente, rollback, segundo swap y `pkg install/run/remove bc` sin
-  APT. Tests: `tests/test_bootstrap_prefix.py`.
-- `scripts/build-catalog.sh` + `.github/workflows/catalog.yml`: conversión del
-  catálogo completo por lotes con checkpoint por huella, `--keep-going`,
-  cache incremental firmada, sincronización periódica (`schedule`) y
-  reintentos.
-- `scripts/catalog-checkpoint.py`: detecta cambios por versión, SHA256 de
-  origen, revisión del conversor y store paths de dependencias (transitivo).
-- `scripts/publish-cache.sh` + `scripts/cache-index.py` + `publish.yml`:
-  binary cache HTTP plana. Verifica cada NAR (FileHash/FileSize/NarHash/
-  NarSize), re-firma los narinfos con la clave de producción, reescribe la URL
-  a un NAR individual de Release y publica el índice en Pages. Reanudable por
-  estado y por assets del Release.
-- `scripts/build-bootstrap.sh` + `bootstrap.yml`: ensambla el prefijo `usr-n`
-  completo en el runner (cierre de semillas desde la cache plana, `.deb` de Nix
-  y libblake3 como store paths, perfil, activación, nix.conf, catálogo,
-  `bin/pkg`, failsafe) y lo empaqueta para `termux-nix bootstrap`.
-- `pkg update/upgrade/reinstall/rollback/files` reales sobre el perfil.
-
-Hecho y verificado (M9f):
-
-1. **Cache plana completa**: todos los tars publicados y auditados en ambas
-   arquitecturas (3329 narinfos x86_64, 3207 aarch64; cruce nombre+FileSize
-   contra el inventario paginado de Releases: 0 ausentes). Causa raíz de los
-   «miles de NAR sin asset»: URLs en hex contra assets en base32; corregido
-   sin re-subir nada (`rewrite-index-urls.py`).
-2. **Bootstrap completo en CI**: `bootstrap-<arch>.tar.gz` + sha256 + manifest
-   + instalador + clave pública en el Release `bootstrap` (x86_64 106 MB,
-   aarch64 104 MB), generados desde la cache plana.
-3. **E2E en Termux Runtime** (`dev/bootstrap-e2e.sh`): 28/28 PASS desde el
-   artefacto publicado (swap, repo remoto, install/upgrade/remove/rollback,
-   recuperación al prefijo APT).
-4. **DroidLoom**: E2E completo en Android real emulado x86_64
-   (`dev/droidloom-bootstrap-e2e{,-2}.sh`): 21/21 PASS en fase 2; rollback
-   devolvió el prefijo APT.
-5. **Sincronización incremental demostrada**: una corrida programada sin
-   cambios de índice reporta `pendientes=0` y salta la construcción; las
-   actualizaciones reales del índice se procesan por huella (versión, SHA256,
-   conversor, dependencias transitivas en orden topológico).
+`RESEARCH.md` (evidencia) · `PLAN.md` (fases) · `ARCHITECTURE.md` (diseño
+real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` ·
+`TESTING.md` + `docs/TESTING-RESULTS.md` · `PROGRESS.md` (bitácora) ·
+`BLOCKERS.md` · `REPORT.md` · `docs/adr/` · `docs/ANDROID-CONSTRAINTS.md`
+(mediciones en teléfono físico) · `docs/REMOTE-CACHE.md` ·
+`docs/CI-PIPELINE.md` · `docs/DROIDLOOM-DIFFERENCES.md` ·
+`docs/PATCHES.md` (0007) · `docs/PROOT-SANDBOX.md` ·
+`docs/TERMUX-RUNTIME-FINDINGS.md` · `docs/TERMUX-PACKAGES-NOTES.md` ·
+guía web: `site/index.html`
+(https://leonisaurov.github.io/termux-nix/).
 
 Pendiente (mantenimiento, no bloqueante):
 
 - El propio Nix se actualiza publicando un bootstrap nuevo (no está en el
   catálogo de paquetes; el resto de dependencias sí se actualizan con
   `pkg upgrade`).
-- Teléfono físico y aarch64 en dispositivo: fuera de alcance por decisión
+- Teléfono físico y aarch64 en dispositivo: **validado en M11** (esta sección es histórica); antes, por decisión
   del usuario; ver `docs/DROIDLOOM-DIFFERENCES.md` para lo que DroidLoom no
   ejercita (SELinux, hardlinks, namespaces).
 
@@ -229,7 +169,7 @@ Hecho y verificado:
    20 PASS / 0 FAIL en 10 familias.
 
 Pendiente (mantenimiento): teléfono físico / aarch64 en dispositivo
-(fuera de alcance 2026-12-08); staging de scripts de mantenimiento (B5 v1).
+(entonces fuera de alcance; M11 lo validó); staging de scripts de mantenimiento (B5 v1).
 La revalidación por el bump `apt-semantics-2` ya corrió en CI (catálogo
 completo verde); el E2E con el bootstrap M10.1 final pasa 28/28 en
 Termux Runtime y **26/26 en DroidLoom desde una instalación oficial
@@ -283,7 +223,7 @@ Pendiente:
 - Repetir poda y verificación en Termux Runtime.
 - Probar `pkg install/remove` tras la poda (ciclo del gestor Nix sin APT).
 
-Teléfono físico y aarch64 en dispositivo: fuera de alcance por ahora (se
+Teléfono físico y aarch64 en dispositivo: **M11 lo validó**; históricamente fuera de alcance (se
 retoman solo si el usuario lo pide). Releases sí está en alcance.
 
 Procedimiento de recuperación si una poda forzada deja el prefijo sin shell:
@@ -366,7 +306,7 @@ Pendiente:
 1. `nix profile install` desde la cache.
 2. Publicación en Releases, `substituters` en `nix.conf` y claves reales en
    secrets (Releases sí está en alcance; claves reales con autorización).
-3. Teléfono físico y aarch64 en dispositivo: fuera de alcance por ahora,
+3. Teléfono físico y aarch64 en dispositivo: **M11 lo validó**; históricamente fuera de alcance,
    solo si el usuario lo pide.
 
 ## Entorno de laboratorio
