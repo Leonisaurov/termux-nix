@@ -1,0 +1,228 @@
+name: android-emulator
+
+# Validación funcional de Nix for Termux en un emulador Android real dentro de
+# GitHub Actions (sin teléfono, sin DroidLoom, sin Termux Runtime).
+#
+# Levanta un AVD x86_64 con KVM (receta de Leonisaurov/mobilelab), instala la
+# APK debug de Termux (permite `run-as`: los binarios corren como el uid de la
+# app, no como root) y ejecuta los scripts de ci/ dentro de Termux.
+#
+#   smoke   -> nix --version, prefetch local, copy de hello desde la cache
+#   seccomp -> rev.1 (sin parche) debe morir por SIGSYS; rev.2 debe funcionar
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_level:
+        description: 'API level del sistema (33 = Android 13, como el teléfono)'
+        default: '33'
+        required: false
+      mode:
+        description: 'smoke | seccomp'
+        type: choice
+        options: [smoke, seccomp]
+        default: smoke
+      bootstrap_url:
+        description: 'Bootstrap x86_64 tar.gz (vacío: Release bootstrap)'
+        default: ''
+        required: false
+      bootstrap_sha256:
+        description: 'sha256 esperado (vacío: se lee del .sha256 del Release)'
+        default: ''
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-emulator-${{ github.ref }}-${{ inputs.api_level }}
+  cancel-in-progress: false
+
+env:
+  ANDROID_API: ${{ inputs.api_level || '33' }}
+  TERMUX_APK_VERSION: v0.118.3
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache system image
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/system-images
+            /usr/local/lib/android/sdk/emulator
+            ~/.android/avd
+          key: avd-${{ env.ANDROID_API }}-x86_64-${{ runner.os }}
+
+      - name: Install emulator runtime libraries
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libpulse0 libnss3 libx11-6 libxcomposite1 libxcursor1 libxi6 \
+            libxtst6 libxrandr2 libgl1 libglu1-mesa libxdamage1 libgbm1
+
+      - name: Install emulator + system image
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platform-tools" "emulator" \
+            "system-images;android-$ANDROID_API;google_apis;x86_64"
+          "$SDK/emulator/emulator" -version | head -2
+
+      - name: Create and boot AVD
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+            -n nix -k "system-images;android-$ANDROID_API;google_apis;x86_64" \
+            -d pixel_5 --force
+          "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -accel on \
+            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          for i in $(seq 1 180); do
+            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 2
+          done
+          adb shell settings put global window_animation_scale 0 || true
+          adb shell input keyevent 82 || true
+          adb devices -l
+          adb shell getprop ro.build.version.sdk
+          adb shell getenforce || true
+
+      - name: Install Termux (debug APK, run-as allowed)
+        run: |
+          set -euo pipefail
+          URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
+          adb install -r "$RUNNER_TEMP/termux.apk"
+          adb shell am start -n com.termux/.app.TermuxActivity
+          for i in $(seq 1 150); do
+            if adb shell run-as com.termux test -x files/usr/bin/bash 2>/dev/null; then break; fi
+            sleep 2
+          done
+          adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok; uname -m; id'
+
+      - name: Download and verify bootstrap
+        id: boot
+        env:
+          BOOT_URL: ${{ inputs.bootstrap_url }}
+          BOOT_SHA: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BOOT_URL:-}" ]; then
+            BOOT_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/bootstrap/bootstrap-x86_64.tar.gz"
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/bootstrap.tar.gz" "$BOOT_URL"
+          if [ -z "${BOOT_SHA:-}" ]; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/bootstrap.sha256" "${BOOT_URL}.sha256"
+            BOOT_SHA=$(cut -d' ' -f1 "$RUNNER_TEMP/bootstrap.sha256")
+          fi
+          echo "$BOOT_SHA  $RUNNER_TEMP/bootstrap.tar.gz" | sha256sum -c -
+          echo "url=$BOOT_URL" >> "$GITHUB_OUTPUT"
+          ls -lh "$RUNNER_TEMP/bootstrap.tar.gz"
+
+      - name: Push bootstrap into Termux and extract
+        run: |
+          set -euo pipefail
+          adb push "$RUNNER_TEMP/bootstrap.tar.gz" /data/local/tmp/bootstrap.tar.gz
+          adb shell run-as com.termux mkdir -p files/home/nixboot
+          adb shell run-as com.termux files/usr/bin/tar -xzf \
+            /data/local/tmp/bootstrap.tar.gz -C files/home/nixboot
+          adb shell run-as com.termux ls files/home/nixboot
+          adb shell run-as com.termux cat \
+            files/home/nixboot/usr/nix/store/*-nix-2.36.0-termux/share/nix/termux-build-marker.txt \
+            | tee "$RUNNER_TEMP/marker.txt"
+
+      - name: Push CI scripts
+        run: |
+          set -euo pipefail
+          for f in ci/android-smoke.sh ci/android-seccomp.sh; do
+            adb push "$f" "/data/local/tmp/$(basename "$f")"
+            adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
+            adb shell run-as com.termux chmod 755 "files/home/$(basename "$f")"
+          done
+
+      - name: Run smoke inside Termux
+        if: inputs.mode == 'smoke'
+        run: |
+          set -euo pipefail
+          adb shell run-as com.termux files/usr/bin/bash files/home/android-smoke.sh \
+            | tee "$RUNNER_TEMP/smoke.log"
+
+      - name: Run seccomp regression (rev.1 must die, rev.2 must work)
+        if: inputs.mode == 'seccomp'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for rev in 1 2; do
+            mkdir -p "$RUNNER_TEMP/nix-$rev"
+            gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+              --pattern "nix_2.36.0-${rev}_x86_64.deb" \
+              --dir "$RUNNER_TEMP/nix-$rev" --clobber
+            (cd "$RUNNER_TEMP/nix-$rev" && ar x "nix_2.36.0-${rev}_x86_64.deb" \
+              && tar -xJf data.tar.xz)
+            adb push "$RUNNER_TEMP/nix-$rev/data/data/com.termux/files/usr/bin/nix" \
+              "/data/local/tmp/nix-$rev"
+            adb shell run-as com.termux cp "/data/local/tmp/nix-$rev" "files/home/nix-$rev"
+            adb shell run-as com.termux chmod 755 "files/home/nix-$rev"
+          done
+          mkdir -p "$RUNNER_TEMP/ssl4"
+          curl -fsSL -o "$RUNNER_TEMP/openssl4.deb" \
+            "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_x86_64.deb"
+          (cd "$RUNNER_TEMP/ssl4" && ar x ../openssl4.deb && tar -xJf data.tar.xz \
+            && cp -L data/data/com.termux/files/usr/lib/libcrypto.so.4 \
+                     data/data/com.termux/files/usr/lib/libssl.so.4 .)
+          adb shell run-as com.termux mkdir -p files/home/ssl4
+          for f in libcrypto.so.4 libssl.so.4; do
+            adb push "$RUNNER_TEMP/ssl4/$f" "/data/local/tmp/$f"
+            adb shell run-as com.termux cp "/data/local/tmp/$f" "files/home/ssl4/$f"
+          done
+          adb shell run-as com.termux files/usr/bin/bash files/home/android-seccomp.sh \
+            files/home/nix-1 files/home/nix-2 files/home/nixboot/usr files/home/ssl4 \
+            | tee "$RUNNER_TEMP/seccomp.log"
+
+      - name: Collect evidence
+        if: always()
+        run: |
+          set -uo pipefail
+          adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
+          adb shell getprop > "$RUNNER_TEMP/getprop.txt" || true
+          adb shell dumpsys package com.termux > "$RUNNER_TEMP/termux-package.txt" || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-${{ github.run_id }}-${{ inputs.mode }}
+          path: |
+            ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/smoke.log
+            ${{ runner.temp }}/seccomp.log
+            ${{ runner.temp }}/marker.txt
+            ${{ runner.temp }}/logcat.txt
+            ${{ runner.temp }}/getprop.txt
+            ${{ runner.temp }}/termux-package.txt
+          if-no-files-found: warn
+          retention-days: 14

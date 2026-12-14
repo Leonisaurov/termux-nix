@@ -81,3 +81,9 @@ Termux Runtime no equivale a una prueba en dispositivo.
   ejecutarla con `setsid` y log en disco, y no asumir que el dispositivo
   seguirá conectado al terminar. Al desbloquear DroidLoom/emuladores en CI se
   prefiere esa vía para lo que no dependa de SELinux del teléfono.
+- **Toda validación va por CI con emuladores** (decisión del usuario
+  2026-12-14, M11): no usar DroidLoom ni Termux Runtime para validar. La
+  matriz funcional se ejecuta en un AVD Android (x86_64) dentro de GitHub
+  Actions, con Termux instalado y el bootstrap de Nix; los resultados y logs
+  se publican como artefactos del run. El teléfono físico sigue siendo la
+  referencia para SELinux/seccomp reales, pero no el laboratorio por defecto.
