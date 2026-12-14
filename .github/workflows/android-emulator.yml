@@ -179,6 +179,17 @@ jobs:
             'cat files/home/nixboot/usr/nix/store/*-nix-2.36.0-termux/share/nix/termux-build-marker.txt' \
             | tee "$RUNNER_TEMP/marker.txt"
 
+      - name: Install Termux packages the bootstrap needs
+        run: |
+          set -euo pipefail
+          # El binario nix trae un NEEDED con ruta absoluta
+          # ($PREFIX/lib/libsqlite3.so) y el smoke usa curl para el catálogo;
+          # la APK base de Termux no los trae.
+          timeout 300 adb shell run-as com.termux files/usr/bin/bash -c \
+            'yes | pkg update && pkg install -y sqlite curl' \
+            | tee "$RUNNER_TEMP/pkg.log"
+          timeout 60 adb shell run-as com.termux ls -l files/usr/lib/libsqlite3.so
+
       - name: Push CI scripts
         run: |
           set -euo pipefail
