@@ -65,7 +65,12 @@ Termux Runtime no equivale a una prueba en dispositivo.
   no soportado. Cualquier diseño que necesite hardlinks debe declararlo.
 - **No ejecutar builds lentos en local** (QEMU/Docker): van a GitHub Actions
   (`build.yml`). En local solo pruebas rápidas.
-- **Alcance de plataformas** (decisión del usuario 2026-12-08): teléfono físico
-  y aarch64 en dispositivo no se retoman hasta que el usuario lo pida. No
-  listarlos como pendientes. **Releases sí está en alcance** y es prioritario:
-  lo que deba consumirse de forma coherente se publica ahí.
+- **Alcance de plataformas** (decisión del usuario 2026-12-13, M11): teléfono
+  físico aarch64 conectado por ADB y validación en dispositivo real son
+  **prioritarios** y están autorizados; el fallo en el teléfono (`Bad system
+  call` en `termux-nix`) es el bug principal a corregir. Termux Runtime y
+  DroidLoom complementan, nunca sustituyen, la validación física. El teléfono
+  es personal: sin `pm clear`, sin desinstalar Termux, sin root/SELinux/
+  seccomp tocados; operaciones reversibles con staging y respaldo del prefijo
+  anterior. **Releases sí está en alcance** y es prioritario: lo que deba
+  consumirse de forma coherente se publica ahí.

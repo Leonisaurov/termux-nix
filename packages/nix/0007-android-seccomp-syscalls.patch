@@ -1,0 +1,84 @@
+diff --git a/src/libutil/unix/file-system-at.cc b/src/libutil/unix/file-system-at.cc
+--- a/src/libutil/unix/file-system-at.cc
++++ b/src/libutil/unix/file-system-at.cc
+@@ -12,14 +12,19 @@
+ #  include <sys/syscall.h> /* pull __NR_* definitions */
+ #endif
+ 
+-#if defined(__linux__) && defined(__NR_openat2)
++/* Android (M11): the app seccomp filter kills the process with SIGSYS on
++   openat2/fchmodat2 instead of returning ENOSYS (measured on a physical
++   SM-G781U, Android 13: si_syscall=__NR_openat2, si_code=SYS_SECCOMP), so
++   the ENOSYS-only fallback below never runs. Use the portable iterative
++   fallbacks on Android. */
++#if defined(__linux__) && defined(__NR_openat2) && !defined(__ANDROID__)
+ #  define HAVE_OPENAT2 1
+ #  include <linux/openat2.h>
+ #else
+ #  define HAVE_OPENAT2 0
+ #endif
+ 
+-#if defined(__linux__) && defined(__NR_fchmodat2)
++#if defined(__linux__) && defined(__NR_fchmodat2) && !defined(__ANDROID__)
+ #  define HAVE_FCHMODAT2 1
+ #else
+ #  define HAVE_FCHMODAT2 0
+diff --git a/src/libstore/linux/build/linux-derivation-builder.cc b/src/libstore/linux/build/linux-derivation-builder.cc
+--- a/src/libstore/linux/build/linux-derivation-builder.cc
++++ b/src/libstore/linux/build/linux-derivation-builder.cc
+@@ -55,7 +55,16 @@
+ 
+ static int open_tree(int dirfd, const char * filename, unsigned int flags)
+ {
++#ifdef __ANDROID__
++    /* Android app seccomp kills with SIGSYS on open_tree (428) instead of
++       returning ENOSYS; report unavailable so callers fail cleanly. The
++       sandbox is disabled in our product configs, so this is unreachable
++       there and only guards a user-enabled sandbox. */
++    errno = ENOSYS;
++    return -1;
++#else
+     return ::syscall(__NR_open_tree, dirfd, filename, flags);
++#endif
+ }
+ 
+ #endif
+@@ -72,7 +81,12 @@
+ 
+ static int move_mount(int sourceDirFd, const char * source, int destDirFd, const char * dest, unsigned int flags)
+ {
++#ifdef __ANDROID__
++    errno = ENOSYS;
++    return -1;
++#else
+     return ::syscall(__NR_move_mount, sourceDirFd, source, destDirFd, dest, flags);
++#endif
+ }
+ 
+ #endif
+@@ -187,12 +201,25 @@
+ 
+ static int landlockCreateRuleset(const ::landlock_ruleset_attr * attr, std::size_t size, std::uint32_t flags)
+ {
++#ifdef __ANDROID__
++    /* Seccomp kills with SIGSYS on landlock syscalls on Android; the
++       availability probe in getLandlockAbiVersion treats -1 as
++       "landlock is not available", which is the correct report here. */
++    errno = ENOSYS;
++    return -1;
++#else
+     return ::syscall(__NR_landlock_create_ruleset, attr, size, flags);
++#endif
+ }
+ 
+ static int landlockRestrictSelf(Descriptor rulesetFd, std::uint32_t flags)
+ {
++#ifdef __ANDROID__
++    errno = ENOSYS;
++    return -1;
++#else
+     return ::syscall(__NR_landlock_restrict_self, rulesetFd, flags);
++#endif
+ }
+ 
+ static int getLandlockAbiVersion()

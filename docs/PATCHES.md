@@ -79,6 +79,54 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
 - Verificado: build con el motor de termux-packages (on-device x86_64 y
   contenedor Docker x86_64), headers instalados.
 
+## 0007 — Android seccomp mata el proceso en `openat2`/`fchmodat2` (SIGSYS)
+
+- Archivos: `src/libutil/unix/file-system-at.cc`,
+  `src/libstore/linux/build/linux-derivation-builder.cc`.
+- Síntoma: en un teléfono físico (SM-G781U, Android 13, kernel 4.19,
+  SELinux Enforcing, targetSdk 28), cualquier operación de Nix que añade
+  contenido al store muere con `Bad system call` (señal 31): el usuario lo
+  vio en `termux-nix` línea 102 (`nix_tool()`, que ejecuta el binario nix
+  en la 107); reproducido con `nix store prefetch-file` y `nix copy`
+  (rc=159, al copiar el primer path). `nix --version`, `eval` y GC en seco
+  funcionaban. En Termux Runtime y DroidLoom no se reproducía.
+- Causa raíz: Nix 2.36 intenta primero `syscall(__NR_openat2)` con
+  `RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS` (`openFileEnsureBeneathNoSymlinks`)
+  y solo retrocede al recorrido iterativo con `openat` si el kernel
+  devuelve ENOSYS; idéntico patrón con `fchmodat2` en
+  `fchmodatTryNoFollow` (su único caller es `_deletePath`, el borrado del
+  GC sobre directorios 0555). Los headers del toolchain definen
+  `__NR_openat2`/`__NR_fchmodat2`, así que el código se compila. Pero bajo
+  el filtro seccomp de app de Android esas syscalls no están en la
+  allowlist y el resultado es `SECCOMP_RET_KILL_PROCESS`: el proceso muere
+  con SIGSYS antes de poder retroceder. Verificado por `strace -f` en el
+  teléfono: `si_syscall=__NR_openat2, si_code=SYS_SECCOMP` justo tras
+  crear el tmpdir del store; sondas en subprocesos confirman el mismo
+  comportamiento letal para `fchmodat2` (452), `clone3` (435),
+  `open_tree` (428), `move_mount` (429), landlock (444-446),
+  `io_uring_setup` (425), `rseq` (293), `epoll_pwait2` (441) y
+  `futex_waitv` (449), mientras `close_range` (436) degrada a ENOSYS y
+  `statx`/`memfd_create`/`copy_file_range`/`membarrier`/`capget`/
+  `renameat2` devuelven error normal. En los laboratorios no se veía
+  porque el kernel del host sí soporta `openat2` y su seccomp lo permite.
+- Parche: en `__ANDROID__`, no compilar las vías rápidas
+  (`HAVE_OPENAT2`/`HAVE_FCHMODAT2` a 0) y usar los fallbacks iterativos
+  ya existentes (el mismo recorrido que usa FreeBSD); en el builder de
+  sandbox, los wrappers de `open_tree`/`move_mount`/landlock devuelven
+  -1 con `errno = ENOSYS` en Android para que los callers («no
+  disponible») fallen limpio en vez de morir por señal. El sandbox sigue
+  desactivado en nuestras configs (`sandbox = false`), así que los
+  wrappers del builder son solo defensa ante una activación manual.
+- Coste aceptado: `__ANDROID__` también se define en DroidLoom, que
+  pierde la vía rápida de `openat2` aunque allí funcione; el fallback
+  mantiene el contrato (salvo códigos de error ante symlinks: `ELOOP`
+  pasa a `ENOTDIR`→`SymlinkNotAllowed`, ambos fallan seguro). Nix no se
+  ejecuta bajo esas syscalls en ningún Android, con independencia del
+  kernel: la decisión es no intentarlas nunca en la plataforma.
+- Verificado: `patch -p1 --dry-run` limpio sobre el tarball oficial
+  2.36.0 (sha256 fijado en la receta); revalidación en CI y en el
+  teléfono físico pendiente al crear el parche (M11).
+
 ## Sin parche: opciones upstream
 
 - `-Dlibcmd:readline-flavor=readline` evita `editline.pc` (Termux no lo
