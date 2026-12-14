@@ -225,10 +225,10 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
-          adb devices -l > "$RUNNER_TEMP/devices.txt" 2>&1 || true
-          adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
-          adb shell getprop > "$RUNNER_TEMP/getprop.txt" || true
-          adb shell dumpsys package com.termux > "$RUNNER_TEMP/termux-package.txt" || true
+          timeout 20 adb devices -l > "$RUNNER_TEMP/devices.txt" 2>&1 || true
+          timeout 30 adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
+          timeout 20 adb shell getprop > "$RUNNER_TEMP/getprop.txt" || true
+          timeout 30 adb shell dumpsys package com.termux > "$RUNNER_TEMP/termux-package.txt" || true
 
       - name: Upload evidence
         if: always()
