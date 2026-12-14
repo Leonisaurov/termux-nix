@@ -707,7 +707,11 @@ compact_journal() {
         last[${paths[$i]}]=$i
     done
     uniq=${#last[@]}
-    [ "$uniq" -gt 0 ] && [ "$lines" -gt $((uniq * 2)) ] || return 0
+    # Compactar solo si hay redundancia real: un delta re-registra el
+    # inventario completo, pero los paths únicos pueden ser muchos (conffiles,
+    # materializados). El umbral relativo 2x de M11 no se alcanzaba en el
+    # teléfono (11.932 líneas con ~6.000 paths) y el journal no se compactaba.
+    [ "$uniq" -gt 0 ] && [ "$lines" -gt $((uniq + 1000)) ] || return 0
     tmp=$JOURNAL.compact.$$
     : > "$tmp" || return 0
     for ((i = 0; i < lines; i++)); do
