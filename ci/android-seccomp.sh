@@ -9,6 +9,9 @@
 set -u
 REV1=$1; REV2=$2; BOOT=$3; SSL4=${4:-}
 TERMUX_HOME=${TERMUX_HOME:-/data/data/com.termux/files/home}
+export PATH=/data/data/com.termux/files/usr/bin:$PATH
+export TMPDIR=${TMPDIR:-/data/data/com.termux/files/usr/tmp}
+mkdir -p "$TMPDIR" 2>/dev/null || true
 WORK=$TERMUX_HOME/seccomp
 mkdir -p "$WORK/store" "$WORK/state" "$WORK/log" "$WORK/conf"
 export NIX_STORE_DIR=$WORK/store NIX_STATE_DIR=$WORK/state \
