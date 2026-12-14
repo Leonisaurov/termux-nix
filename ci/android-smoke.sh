@@ -31,7 +31,9 @@ for d in "$BOOT"/nix/store/*/lib "$BOOT"/lib ${SSL4:-} ${EXTRA_LIB:-}; do
 done
 export LD_LIBRARY_PATH="$libs"
 
-STORE=${NIX_STORE_DIR:-$TERMUX_HOME/smoke/store}
+# El store lógico DEBE ser el del narinfo publicado
+# ($PREFIX/nix/store); el estado sí puede ser temporal.
+STORE=${NIX_STORE_DIR:-/data/data/com.termux/files/usr/nix/store}
 export NIX_STORE_DIR="$STORE"
 export NIX_STATE_DIR=${NIX_STATE_DIR:-$TERMUX_HOME/smoke/state}
 export NIX_LOG_DIR=${NIX_LOG_DIR:-$TERMUX_HOME/smoke/log}
