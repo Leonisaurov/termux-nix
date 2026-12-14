@@ -176,14 +176,15 @@ jobs:
           echo "paths propios: ${own_paths[*]}"
           nix copy --to "file://$own_cache/cache" "${own_paths[@]}"
           cp "$RUNNER_TEMP/work/own-paths.tsv" "$own_cache/own-packages.tsv"
-          # Namespace propio (own-cache-...): el nº de run es por-workflow y
-          # reusar catalog-cache-<arch>-<n> clobbereaba tars de catálogo ya
-          # procesados (publish los saltaba para siempre).
-          tar -czf "$RUNNER_TEMP/own-cache-$ARCH-${{ github.run_number }}.tar.gz" \
-            -C "$own_cache" cache own-packages.tsv
-          ls -lh "$RUNNER_TEMP/own-cache-$ARCH-${{ github.run_number }}.tar.gz"
-          gh release upload catalog-cache \
-            "$RUNNER_TEMP/own-cache-$ARCH-${{ github.run_number }}.tar.gz" \
+          # Namespace propio (own-cache-...): se usa el run_id GLOBAL, no el
+          # run_number (que es por-workflow y se repite cada día): con el
+          # run_number + --clobber el tar de hoy sobrescribía el de ayer y
+          # `publish` lo daba por procesado, así que el catálogo nunca recibía
+          # el termux-nix nuevo (B18, medido en M11).
+          name="own-cache-$ARCH-${{ github.run_id }}.tar.gz"
+          tar -czf "$RUNNER_TEMP/$name" -C "$own_cache" cache own-packages.tsv
+          ls -lh "$RUNNER_TEMP/$name"
+          gh release upload catalog-cache "$RUNNER_TEMP/$name" \
             --repo "$GITHUB_REPOSITORY" --clobber
 
       - name: Publicar en Release
