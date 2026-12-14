@@ -30,6 +30,7 @@ jobs:
           sh -n legacy/glibc-attempt/share/apt-env.sh
           sh -n legacy/glibc-attempt/share/profile.d-termux-nix.sh
           python3 -m py_compile scripts/*.py
+          python3 -m py_compile dev/device-syscall-probe.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
       - name: ShellCheck

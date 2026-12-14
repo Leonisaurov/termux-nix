@@ -263,7 +263,19 @@ auto-optimise-store = false
 system = $arch-android
 # nix-store --realise no acepta --max-jobs como flag en 2.36: va como setting.
 max-jobs = $max_jobs
+# Descargas de narinfo/NAR acotadas: con el default (25 conexiones) y un lote
+# de cientos de derivaciones, el CDN de Pages devuelve respuestas truncadas o
+# vacías que Nix interpreta como narinfo corrupto ("StorePath missing") y
+# aborta el lote entero aunque --keep-going esté activo. Medido en el run
+# 49187493285: construidos 0/300 con un único error de narinfo.
+http-connections = 4
+max-substitution-jobs = 4
+connect-timeout = 10
+stalled-download-timeout = 60
+filetransfer-retry-attempts = 3
 EOF
+
+
   if [ -n "$substituters_url" ]; then
     printf 'substituters = %s\n' "$substituters_url"
     printf 'require-sigs = true\n'

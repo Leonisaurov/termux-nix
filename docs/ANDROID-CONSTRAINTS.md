@@ -139,3 +139,46 @@ SELinux enforcing los hardlinks se asumen denegados (corrección del usuario).
 
 Nada de esto se puede cerrar con emulación; requiere el script de validación en
 un teléfono.
+
+## Medido en teléfono físico (2026-12-13, SM-G781U, Android 13, aarch64)
+
+Termux custom con control externo (`tx`, skill `termux-bridge`), uid de app
+`u0_a780`, contexto `u:r:untrusted_app_27:s0:c12,c259,c512,c768`, targetSdk
+28, `Seccomp: 2` en `/proc/self/status`, SELinux **Enforcing**, kernel
+`4.19.113` Samsung, página de **4 KiB**. Diferencias con la Termux oficial:
+
+| Tema | Medido | Nota |
+| --- | --- | --- |
+| Gestor de paquetes | **pacman**, no APT/DPKG (`apt`, `dpkg` ausentes) | el bootstrap de coexistencia con APT no aplica; el prefijo se sustituye por el usr-n de Nix |
+| Hardlinks (`link(2)`) | **EACCES** ("Permission denied") | confirma la restricción; `auto-optimise-store = false` |
+| Symlinks | OK | |
+| SQLite | OK | |
+| `unshare` (NEWUSER/NEWNS) | **EINVAL / EPERM** | sandbox de Nix no disponible: `sandbox = false` |
+| `getenforce` desde la app | "Permission denied" | el estado se lee con `adb shell getenforce` → `Enforcing` |
+| Página | 4096 | el toolchain de termux-packages sigue alineando a 16 KiB; ambos válidos |
+
+### Seccomp de app: syscalls que MATAN con SIGSYS
+
+Bajo el filtro de app, varias syscalls **no devuelven ENOSYS**: el kernel mata
+el proceso (`SECCOMP_RET_KILL_PROCESS`, señal 31). Medido con
+`dev/device-syscall-probe.py` (cada sonda en un subproceso) y confirmado con
+`strace -f`:
+
+- Letales: `openat2` (437), `fchmodat2` (452), `clone3` (435), `open_tree`
+  (428), `move_mount` (429), `landlock_create_ruleset`/`add_rule`/
+  `restrict_self` (444-446), `epoll_pwait2` (441), `io_uring_setup` (425),
+  `rseq` (293), `futex_waitv` (449).
+- Degradan con error normal: `close_range` (436, ENOSYS), `statx`, `memfd_create`,
+  `copy_file_range`, `membarrier`, `capget`, `renameat2`, `pidfd_open`.
+
+Consecuencia de diseño: **no se puede sondear una syscall nueva esperando
+ENOSYS**. Un binario que intenta `openat2` "por si el kernel lo soporta" muere
+en Android aunque el kernel lo tenga. Es el fallo `Bad system call` de Nix
+2.36 (parche 0007: no intentar `openat2`/`fchmodat2` en `__ANDROID__`).
+
+Lo que esto implica para el catálogo: un paquete del catálogo (Rust/Go,
+coreutils, tar…) podría usar alguna de las letales. Se comprobó `coreutils`
+`cp`/`chmod`/`rm` y `tar` del cierre: ninguna de las letales apareció en
+`strace`, y `close_range` degrada. La matriz de validación incluye ejecutar
+las operaciones reales (instalar, ejecutar, borrar, GC) para detectarlo.
+

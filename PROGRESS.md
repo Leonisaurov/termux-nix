@@ -1880,3 +1880,97 @@ termux-nix 188.37e2307). Pages sirve el catálogo con esos paths.
 - Desarrollo principal cerrado: el proyecto queda en mantenimiento
   (sync diaria + nuevas versiones de Nix cuando correspondan).
   Validación física sigue aplazada por decisión del usuario.
+
+## Sesión M11: teléfono físico aarch64 — `Bad system call` en `termux-nix`
+
+### Objetivo
+
+M11 (decisión del usuario 2026-12-13): validar y corregir Nix en el teléfono
+físico aarch64 (SM-G781U) mediante el puente `tx` de Termux, sin compilar en el
+dispositivo y sin desactivar protecciones de Android.
+
+### Entorno medido (TX, `tx exec`, uid real de Termux)
+
+- `uid=10780(u0_a780)`, `context=u:r:untrusted_app_27:s0:c12,c259,c512,c768`.
+- Android 13 (SDK 33), `targetSdk=28`, APK versionCode 1022 (Termux custom con
+  control externo), kernel `4.19.113` aarch64, **SELinux Enforcing**
+  (`adb shell getenforce`; desde la app `getenforce` da "Permission denied").
+- **Gestor de paquetes: pacman** (esta Termux no trae `apt`/`dpkg`): el camino
+  de coexistencia con APT no aplica; el prefijo se sustituye por el `usr-n`.
+- Página de 4 KiB. `Seccomp: 2` en `/proc/self/status`.
+- Hardlinks: `ln` → EACCES (confirma la restricción). Symlinks y SQLite: OK.
+- `unshare(NEWUSER)` → EINVAL/EPERM: sandbox de Nix no disponible.
+
+### Reproducción del fallo
+
+Sin Nix instalado en el prefijo, se extrajeron en staging
+(`~/m11-boot`, sin swap ni cambios en `$PREFIX` salvo un `nix/store` vacío de
+prueba) el bootstrap aarch64 publicado y el `.deb` `nix_2.36.0-1`.
+
+- `nix --version`, `nix eval`, eval con GC pesado, `nix-collect-garbage
+  --dry-run`, `nix store ping` remoto: **OK**.
+- `nix store prefetch-file` (HTTP localhost) y `nix copy --from` (cache HTTPS):
+  **rc=159, "Bad system call"** al añadir el primer path al store. Es el mismo
+  fallo que ve el usuario en `scripts/termux-nix:102` (`nix_tool()`, que
+  ejecuta el binario en la 107).
+
+### Causa raíz (probada, no supuesta)
+
+`strace -f` del `prefetch-file`:
+
+```
+openat2(15, "x", {flags=O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC, mode=0666,
+                 resolve=RESOLVE_NO_SYMLINKS|RESOLVE_BENEATH}, 24)
+--- SIGSYS {si_signo=SIGSYS, si_code=SYS_SECCOMP,
+            si_syscall=__NR_openat2, si_arch=AUDIT_ARCH_AARCH64} ---
+```
+
+Nix 2.36 (`src/libutil/unix/file-system-at.cc`) intenta `__NR_openat2` primero
+y **solo** cae al recorrido iterativo con `openat` si el kernel devuelve
+`ENOSYS`. El filtro seccomp de la app de Android no devuelve error: aplica
+`SECCOMP_RET_KILL_PROCESS` y el proceso muere con señal 31 (SIGSYS). Lo mismo
+con `fchmodat2` (452), cuyo único caller es `_deletePath` (borrado del GC sobre
+directorios 0555).
+
+Sondas por subproceso (`dev/device-syscall-probe.py`): letales `openat2`,
+`fchmodat2`, `clone3`, `open_tree`, `move_mount`, landlock (444-446),
+`epoll_pwait2`, `io_uring_setup`, `rseq`, `futex_waitv`; degradan con error
+normal `close_range`, `statx`, `memfd_create`, `copy_file_range`,
+`membarrier`, `capget`, `renameat2`, `pidfd_open`. En DroidLoom/Termux Runtime
+no se veía porque el kernel del host soporta `openat2` y su seccomp lo permite.
+
+### Corrección
+
+- `packages/nix/0007-android-seccomp-syscalls.patch`: en `__ANDROID__`,
+  `HAVE_OPENAT2`/`HAVE_FCHMODAT2` a 0 (se usa el fallback iterativo que ya
+  existe, el mismo de FreeBSD) y los wrappers `open_tree`/`move_mount`/
+  landlock del builder de sandbox devuelven `-1` con `errno=ENOSYS`.
+- `TERMUX_PKG_REVISION=2`, marcador `m11 revision 2`.
+- `docs/PATCHES.md` 0007 con causa y coste (DroidLoom también pierde la vía
+  rápida; el fallback mantiene el contrato).
+- `dev/device-syscall-probe.py`: prueba de regresión ejecutable en el teléfono
+  (y `py_compile` en `lint`).
+- `.github/workflows/bootstrap.yml`: los `.deb` se eligen por el
+  `SHA256SUMS-<arch>` firmado, no por glob (`ls | head -1` podía montar el
+  `nix_2.36.0-1` viejo junto al `-2`).
+
+### Verificación en el teléfono (staging, sin swap)
+
+Con el `.deb` `nix_2.36.0-2` (marcador `m11 revision 2`, sin
+`mov w0,#437` ni `#452` en libnixutil/libnixstore) y las libs actuales del
+índice (openssl 4.1.1):
+
+- `nix store prefetch-file http://127.0.0.1/...` → **rc=0**, descargado y
+  añadido al store.
+- `nix copy --from https://…/cache/aarch64 <ripgrep>` → **rc=0**, 2 paths
+  copiados desde HTTPS con `require-sigs`; `rg --version` → `ripgrep 16.0.0`.
+- Fallback del GC probado: `openat(O_PATH|O_NOFOLLOW)` + `chmod
+  /proc/self/fd/N` sobre un directorio 0555 → rc=0 y `rm -rf` posterior OK.
+
+### Deriva detectada: OpenSSL 4 en el índice
+
+El índice de Termux pasó a `openssl 1:4.1.1` y el `.deb` rev.2 enlaza
+`libcrypto.so.4`; el catálogo publicado servía `1:3.6.5`. El `check` del
+workflow reportó aarch64 811 pendientes y x86_64 3060 (checkpoint de x86_64 a
+cero). Se lanzó `catalog` (lotes de 300) para resincronizar aarch64; x86_64
+queda como mantenimiento (B13) en la cola de runs.
