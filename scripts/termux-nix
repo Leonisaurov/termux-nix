@@ -236,6 +236,7 @@ PY
 # ejecutarlo el gestor VIEJO, nunca el recién instalado (p. ej. al
 # auto-actualizar nix: tras --set, nix_tool resolvería el nuevo).
 TX_NIX_ENV=''
+LOCK_MODE=''
 
 tx_capture_tools() {
     TX_NIX_ENV=$(nix_tool_path nix-env || true)
@@ -251,18 +252,49 @@ nix_env_rollback() {
 
 
 lock_acquire() {
-    local dir=$STATE_DIR/lock waited=0
+    local dir=$STATE_DIR/lock waited=0 pid=''
     mkdir -p "$STATE_DIR"
-    while ! mkdir "$dir" 2>/dev/null; do
+    # flock se libera solo cuando el proceso muere (incluido SIGKILL), que es
+    # justo el caso que dejaba el gestor bloqueado: un pkg interrumpido
+    # dejaba el directorio-lock y el siguiente esperaba 120 s y fallaba
+    # (reproducido en el teléfono, M11). El fallback por PID cubre prefijos
+    # sin flock (util-linux): si el dueño ya no existe, el lock es obsoleto.
+    if [ "${TERMUX_NIX_LOCK_MODE:-}" != dir ] && command -v flock >/dev/null 2>&1; then
+        exec 9>>"$STATE_DIR/lock.flock"
+        if ! flock -w 600 9; then
+            exec 9>&-
+            die "otro pkg lleva más de 600s operando ($STATE_DIR/lock.flock)"
+        fi
+        LOCK_MODE=flock
+        return 0
+    fi
+    while :; do
+        if mkdir "$dir" 2>/dev/null; then
+            printf '%s\n' "$$" > "$dir/pid"
+            LOCK_MODE=dir
+            trap 'rm -f "$STATE_DIR/lock/pid"; rmdir "$STATE_DIR/lock" 2>/dev/null || true' EXIT
+            return 0
+        fi
+        if [ -f "$dir/pid" ]; then
+            pid=$(cat "$dir/pid" 2>/dev/null || true)
+        fi
+        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+            note "lock obsoleto de $pid; se recupera"
+            rm -rf "$dir"
+            continue
+        fi
         waited=$((waited + 1))
         [ "$waited" -le 120 ] || die "otro pkg lleva más de 120s operando ($dir)"
         sleep 1
     done
-    trap 'rmdir "$STATE_DIR/lock" 2>/dev/null || true' EXIT
 }
 
 lock_release() {
-    rmdir "$STATE_DIR/lock" 2>/dev/null || true
+    case "${LOCK_MODE:-}" in
+        flock) exec 9>&- ;;
+        dir) rm -f "$STATE_DIR/lock/pid"; rmdir "$STATE_DIR/lock" 2>/dev/null || true ;;
+    esac
+    LOCK_MODE=''
     trap - EXIT
 }
 

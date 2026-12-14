@@ -108,7 +108,8 @@ setup_tools() {
     TOOL_DIR=$(mktemp -d "$parent/.termux-nix-tools.XXXXXX") \
         || die "no se pudo crear el directorio de herramientas"
     for t in rm readlink sort mv ln dirname cut basename mkdir cp sed \
-             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64 tr xargs; do
+             find cat comm sha256sum rmdir diff tar gzip timeout env chmod base64 tr xargs \
+             wc awk; do
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
@@ -674,10 +675,47 @@ activate() {
     rm -f "$ctx.new"
     IN_PROGRESS=0
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+    compact_journal
     if [ "$DRY_RUN" -eq 1 ]; then
         cat "$WRITE_JOURNAL"
         note "dry-run: no se modificó el prefijo"
     fi
+}
+
+# El journal es a la vez inventario y log de rollback, y el estado de cada
+# path es su ÚLTIMA operación (así lo leen apply_delta y el rollback). Sin
+# compactar, cada transacción añade el inventario completo (~3800 líneas):
+# medido en el teléfono, 10 operaciones dejaron 38.371 entradas y la
+# activación las recorría todas, así que la latencia crecía con el uso.
+# Se conserva la última aparición de cada path, en su orden original, cuando
+# el journal duplica el inventario. Semánticamente equivalente para
+# apply_delta y --rollback (ambos aplican la última operación por path).
+compact_journal() {
+    local lines uniq tmp i path
+    local -a content=() paths=()
+    local -A last=()
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ -f "$JOURNAL" ] || return 0
+    # Solo builtins: el motor debe sobrevivir a un prefijo mínimo (el test
+    # test_engine_survives_replacing_its_own_tools corre sin wc/awk).
+    mapfile -t content < "$JOURNAL" || return 0
+    lines=${#content[@]}
+    [ "$lines" -gt 5000 ] || return 0
+    for ((i = 0; i < lines; i++)); do
+        path=${content[$i]#*$'\t'}
+        paths[$i]=${path%%$'\t'*}
+        last[${paths[$i]}]=$i
+    done
+    uniq=${#last[@]}
+    [ "$uniq" -gt 0 ] && [ "$lines" -gt $((uniq * 2)) ] || return 0
+    tmp=$JOURNAL.compact.$$
+    : > "$tmp" || return 0
+    for ((i = 0; i < lines; i++)); do
+        [ "${last[${paths[$i]}]}" = "$i" ] && printf '%s\n' "${content[$i]}" >> "$tmp"
+    done
+    [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
+    mv "$tmp" "$JOURNAL"
+    note "journal compactado: $lines -> ${uniq} líneas"
 }
 
 apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal A
@@ -914,6 +952,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
         "$ctx.upgraded" "$ctx.removed"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+    compact_journal
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
     fi

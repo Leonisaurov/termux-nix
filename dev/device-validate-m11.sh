@@ -44,7 +44,7 @@ run "curl GET https" curl -fsS -o /dev/null https://leonisaurov.github.io/termux
 run "pkg install openssl" pkg install openssl
 run "openssl version" openssl version
 run "pkg install 7zip" pkg install 7zip
-run "7z --version" 7z --version
+run "7z i (info)" 7z i
 
 echo "## ciclo install/remove/reinstall/upgrade/rollback"
 run "pkg remove ripgrep" pkg remove ripgrep

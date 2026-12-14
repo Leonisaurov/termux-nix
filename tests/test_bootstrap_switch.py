@@ -3,6 +3,7 @@
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -277,6 +278,48 @@ class PkgFrontendBase(ScriptTest):
 
 
 class PkgFrontendTests(PkgFrontendBase):
+
+    def test_stale_dir_lock_from_killed_package_is_recovered(self):
+        # M11 en el teléfono: un `pkg install` muerto por SIGKILL dejaba el
+        # directorio-lock y el siguiente gestor esperaba 120 s y fallaba. El
+        # fallback por PID debe detectar que el dueño ya no existe.
+        state = self.nix_root / "var" / "lib" / "termux-nix"
+        lock = state / "lock"
+        lock.mkdir(parents=True)
+        (lock / "pid").write_text("999999\n")  # PID inexistente
+        env = {**self.env, "TERMUX_NIX_LOCK_MODE": "dir"}
+        result = subprocess.run(
+            ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("lock obsoleto", result.stderr)
+        self.assertFalse(lock.exists())
+
+    def test_live_dir_lock_still_blocks(self):
+        # El fallback no puede convertirse en "ignorar el lock": un dueño vivo
+        # (este mismo proceso) debe bloquear la operación.
+        state = self.nix_root / "var" / "lib" / "termux-nix"
+        lock = state / "lock"
+        lock.mkdir(parents=True)
+        (lock / "pid").write_text(f"{os.getpid()}\n")
+        env = {**self.env, "TERMUX_NIX_LOCK_MODE": "dir"}
+        proc = subprocess.Popen(
+            ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            # Sigue esperando tras unos segundos: no ha ignorado el lock.
+            time.sleep(5)
+            self.assertIsNone(proc.poll(), "el gestor ignoró un lock con dueño vivo")
+            self.assertTrue(lock.exists())
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+
 
     def test_install_resolves_catalog_and_lists(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
