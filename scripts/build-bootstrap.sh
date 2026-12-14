@@ -325,6 +325,15 @@ exec "$TN" pkg "$@"
 EOF
 chmod 755 "$PREFIX/bin/pkg"
 
+# En este prefijo no hay APT: el gestor es Nix desde el primer arranque. Sin
+# este archivo `termux-nix status` reportaba `apt` (el default de coexistencia)
+# y `switch --to nix` se negaba por no haber journal de switch.
+printf 'nix\n' > "$STATE_DIR/manager"
+# Acceso directo: los scripts viven en nix/bin (fuera de la activación) y la
+# documentación invoca `termux-nix` directamente, así que debe estar en PATH.
+chmod 755 "$STATE_DIR" 2>/dev/null || true
+ln -sfn "$PREFIX/nix/bin/termux-nix" "$PREFIX/bin/termux-nix"
+
 echo "== failsafe y limpieza del journal de ensamblado"
 # El failsafe usa herramientas del host (tar, sha256sum): el bin del prefijo es
 # payload Termux y no se ejecuta en el runner.

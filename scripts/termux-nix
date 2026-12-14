@@ -66,6 +66,9 @@ journal_get() {
 manager() {
     if [ -f "$MANAGER_FILE" ]; then
         cat "$MANAGER_FILE"
+    elif [ ! -x "$PREFIX/bin/apt-get" ] && [ ! -x "$PREFIX/bin/dpkg" ]; then
+        # Prefijo del bootstrap (sin APT): el gestor es Nix por construcción.
+        printf 'nix\n'
     else
         printf 'apt\n'
     fi
@@ -467,9 +470,10 @@ stale_store_links_exist() { # generation
 }
 
 after_profile_change() { # previous generation: activa o revierte el perfil
-    local prev=$1 new
+    local prev=$1 new engine_sha_before engine_sha_after
     new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
     [ "$new" != "$prev" ] || return 0
+    engine_sha_before=$(sha256_file "$(activation_engine || true)" 2>/dev/null || true)
     if ! activate_generation "$new" "$prev" keep; then
         note "la activación falló; se revierte el perfil a la generación anterior"
         # Con el nix-env capturado al inicio de la transacción (el viejo):
@@ -479,11 +483,16 @@ after_profile_change() { # previous generation: activa o revierte el perfil
         die "cambio de pkg revertido"
     fi
     sync_own_tools
+    engine_sha_after=$(sha256_file "$(activation_engine || true)" 2>/dev/null || true)
     # Auto-actualización del gestor: si el motor que activó era el viejo
-    # y quedan enlaces obsoletos del store, se re-activa el mismo delta
-    # con el motor ya sincronizado (sin pasar por el chequeo de
-    # activation.current, que ya apunta a la generación nueva).
-    if stale_store_links_exist "$new"; then
+    # (cambió con sync_own_tools) y quedan enlaces obsoletos del store, se
+    # re-activa el mismo delta con el motor ya sincronizado (sin pasar por el
+    # chequeo de activation.current, que ya apunta a la generación nueva).
+    # El chequeo se limita a ese caso: recorrer miles de enlaces en cada
+    # instalación costaba una segunda activación completa (medido en el
+    # teléfono: ~9 min por paquete en vez de ~4).
+    if [ "$engine_sha_before" != "$engine_sha_after" ] \
+            && stale_store_links_exist "$new"; then
         local engine journal
         engine=$(activation_engine || true)
         journal=$(activation_journal)

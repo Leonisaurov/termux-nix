@@ -196,6 +196,21 @@ class ScriptTest(unittest.TestCase):
 
 
 class SwitchTests(ScriptTest):
+    def test_manager_defaults_to_apt_when_apt_is_present(self):
+        # Coexistencia (M7): sin archivo de estado y con APT instalado, el
+        # gestor es apt hasta que se cambie explícitamente.
+        (self.prefix / "bin" / "apt-get").write_text("#!/bin/sh\n")
+        (self.prefix / "bin" / "apt-get").chmod(0o755)
+        out = self.run_script(TERMUX_NIX, "status").stdout
+        self.assertIn("gestor:   apt", out)
+
+    def test_manager_defaults_to_nix_without_apt(self):
+        # Bootstrap independiente (M11): si el prefijo no tiene APT ni DPKG,
+        # el gestor es Nix aunque falte el archivo de estado. Antes reportaba
+        # `apt` y `switch --to nix` se negaba por no haber journal.
+        out = self.run_script(TERMUX_NIX, "status").stdout
+        self.assertIn("gestor:   nix", out)
+
     def test_switch_to_nix_and_back_restores_pkg(self):
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
         self.assertIn('exec "$TN" pkg', self.pkg.read_text())
