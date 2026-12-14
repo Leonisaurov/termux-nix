@@ -96,15 +96,22 @@ jobs:
           set -euxo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           "$SDK/emulator/emulator" -accel-check || true
-          echo "no" | timeout 120 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "no" | timeout 180 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
             -n nix -k "system-images;android-$ANDROID_API;google_apis;x86_64" \
-            -d pixel_5 --force
-          ls -la "$HOME/.android/avd"
+            -d pixel_5 --force -p "$ANDROID_AVD_HOME/nix.avd"
+          echo "--- avdmanager list avd"
+          timeout 60 "$SDK/cmdline-tools/latest/bin/avdmanager" list avd || true
+          echo "--- AVD home"
+          ls -la "$ANDROID_AVD_HOME" || true
+          find "$HOME" -maxdepth 4 -name 'nix.avd' 2>/dev/null || true
 
       - name: Boot AVD
         run: |
           set -uxo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
           nohup "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -accel on -memory 2048 \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
