@@ -197,11 +197,12 @@ for base in "${assets_ordered[@]}"; do
   # índice previo se descarta el narinfo local; si no está, se deja y la
   # verificación falla como debe (nunca se publica un índice con un NAR que
   # falta).
-  python3 - "$CACHE_DIR" "$INDEX" <<'PY'
-import os, sys
+  python3 - "$CACHE_DIR" "$INDEX" "$DONE_FILE" <<'PY'
+import sys
 from pathlib import Path
-cache, index = Path(sys.argv[1]), Path(sys.argv[2])
+cache, index, done = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
 dropped = kept = 0
+incomplete = set()
 for info in sorted(cache.glob("*.narinfo")):
     url = ""
     for line in info.read_text(errors="replace").splitlines():
@@ -215,12 +216,26 @@ for info in sorted(cache.glob("*.narinfo")):
         info.unlink()
         dropped += 1
     else:
+        # El lote trae el narinfo pero no el NAR y no hay versión publicada:
+        # el dedupe de build-catalog lo dio por remoto cuando no lo estaba.
+        # Se descarta el narinfo y se retira el path del checkpoint para que
+        # el próximo run lo reconstruya (auto-reparación), en vez de publicar
+        # un índice con un NAR que falta o de bloquear todo el catálogo.
+        info.unlink()
+        incomplete.add(info.stem)
         kept += 1
-        print(f"publish-cache: narinfo sin NAR y sin versión publicada: {info.name}",
-              file=sys.stderr)
 print(f"publish-cache: dedupe narinfo: {dropped} descartados (ya publicados), "
-      f"{kept} sin NAR pendientes de verificación", file=sys.stderr)
-sys.exit(1 if kept else 0)
+      f"{kept} incompletos retirados del checkpoint", file=sys.stderr)
+if incomplete and done.is_file():
+    lines = done.read_text(errors="replace").splitlines()
+    def hash_of(line):
+        parts = line.split("\t")
+        return parts[1].rsplit("/", 1)[-1].split("-", 1)[0] if len(parts) > 1 else ""
+    kept_lines = [l for l in lines if hash_of(l) not in incomplete]
+    removed = len(lines) - len(kept_lines)
+    done.write_text("".join(l + "\n" for l in kept_lines))
+    print(f"publish-cache: checkpoint: {removed} paths retirados para reconstruir",
+          file=sys.stderr)
 PY
   note "verificando firmas y contenido"
   # En Nix 2.36 la verificación de contenido es el comportamiento por defecto
