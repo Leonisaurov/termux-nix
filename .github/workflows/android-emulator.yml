@@ -91,35 +91,50 @@ jobs:
           echo "$SDK/emulator" >> "$GITHUB_PATH"
           "$SDK/emulator/emulator" -version | head -2
 
-      - name: Create and boot AVD
+      - name: Create AVD
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+          "$SDK/emulator/emulator" -accel-check || true
+          echo "no" | timeout 120 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
             -n nix -k "system-images;android-$ANDROID_API;google_apis;x86_64" \
             -d pixel_5 --force
-          "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
+          ls -la "$HOME/.android/avd"
+
+      - name: Boot AVD
+        run: |
+          set -uxo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          nohup "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -accel on -memory 2048 \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 900 adb wait-for-device || {
-            echo "el emulador no apareció en 15 min"; tail -n 60 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          for i in $(seq 1 180); do
-            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
-            sleep 2
+          echo "emulator lanzado; esperando al dispositivo"
+          for i in $(seq 1 120); do
+            if timeout 10 adb devices | grep -q "emulator.*device"; then
+              echo "dispositivo presente tras $((i*5))s"; break
+            fi
+            sleep 5
           done
-          adb shell settings put global window_animation_scale 0 || true
-          adb shell input keyevent 82 || true
-          adb devices -l
-          adb shell getprop ro.build.version.sdk
-          adb shell getenforce || true
+          adb devices -l || true
+          for i in $(seq 1 180); do
+            if timeout 15 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' | grep -qx 1; then
+              echo "boot completado tras $((i*5))s"; break
+            fi
+            sleep 5
+          done
+          timeout 30 adb shell settings put global window_animation_scale 0 || true
+          timeout 30 adb shell input keyevent 82 || true
+          timeout 30 adb shell getprop ro.build.version.sdk || true
+          timeout 30 adb shell getenforce || true
+          tail -n 30 "$RUNNER_TEMP/emulator.log" || true
 
       - name: Install Termux (debug APK, run-as allowed)
         run: |
           set -euo pipefail
           URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
-          adb install -r "$RUNNER_TEMP/termux.apk"
-          adb shell am start -n com.termux/.app.TermuxActivity
+          timeout 300 adb install -r "$RUNNER_TEMP/termux.apk"
+          timeout 60 adb shell am start -n com.termux/.app.TermuxActivity || true
           for i in $(seq 1 150); do
             if adb shell run-as com.termux test -x files/usr/bin/bash 2>/dev/null; then break; fi
             sleep 2
