@@ -5,8 +5,16 @@
 #   adb shell run-as com.termux files/usr/bin/bash files/home/termux-prepare.sh
 export PATH=/data/data/com.termux/files/usr/bin:$PATH
 set -u
-yes | pkg update || true
-pkg install -y sqlite curl
+# Los mirrors aleatorios de Termux sufren desincronización (Medido en CI:
+# "Mirror sync in progress?" y el pkg install falla). Se fija el oficial.
+printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
+  > /data/data/com.termux/files/usr/etc/apt/sources.list
+for intento in 1 2 3; do
+  yes | pkg update && break
+  echo "pkg update falló (intento $intento); reintentando"
+  sleep 10
+done
+pkg install -y sqlite curl || { echo "pkg install falló"; exit 1; }
 lib=/data/data/com.termux/files/usr/lib/libsqlite3.so
 [ -e "$lib" ] && echo "libsqlite3: $(ls -l "$lib" | awk '{print $NF}')" || { echo "falta $lib"; exit 1; }
 command -v curl >/dev/null && echo "curl: $(curl --version | head -1)"
