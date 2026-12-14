@@ -8,7 +8,8 @@
 # Uso: android-seccomp.sh REV1_BIN REV2_BIN BOOT_ROOT SSL4_DIR
 set -u
 REV1=$1; REV2=$2; BOOT=$3; SSL4=${4:-}
-WORK=$HOME/seccomp
+TERMUX_HOME=${TERMUX_HOME:-/data/data/com.termux/files/home}
+WORK=$TERMUX_HOME/seccomp
 mkdir -p "$WORK/store" "$WORK/state" "$WORK/log" "$WORK/conf"
 export NIX_STORE_DIR=$WORK/store NIX_STATE_DIR=$WORK/state \
        NIX_LOG_DIR=$WORK/log NIX_CONF_DIR=$WORK/conf
@@ -25,12 +26,12 @@ for d in "$BOOT"/nix/store/*/lib "$BOOT"/lib "$SSL4"; do
     [ -d "$d" ] && libs="$libs$d:"
 done
 export LD_LIBRARY_PATH="$libs"
-printf 'probe\n' > "$HOME/probe.txt"
+printf 'probe\n' > "$TERMUX_HOME/probe.txt"
 FAIL=0
 for tag in rev1 rev2; do
     bin=$REV1; [ "$tag" = rev2 ] && bin=$REV2
     [ -x "$bin" ] || { echo "FAIL: lack $tag"; FAIL=$((FAIL+1)); continue; }
-    "$bin" store prefetch-file "file://$HOME/probe.txt" >"$WORK/$tag.log" 2>&1
+    "$bin" store prefetch-file "file://$TERMUX_HOME/probe.txt" >"$WORK/$tag.log" 2>&1
     rc=$?
     echo "$tag: rc=$rc"
     tail -n 2 "$WORK/$tag.log" || true

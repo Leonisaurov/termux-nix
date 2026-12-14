@@ -5,7 +5,7 @@
 # en staging, sin tocar el prefijo de Termux.
 #
 # Variables:
-#   BOOT      raíz del bootstrap (default $HOME/nixboot/usr)
+#   BOOT      raíz del bootstrap (default $TERMUX_HOME/nixboot/usr)
 #   SSL4      directorio con libcrypto.so.4/libssl.so.4 del .deb de Termux
 #   EXTRA_LIB directorio extra de libs (para el binario rev.1/rev.2 suelto)
 set -u
@@ -13,7 +13,8 @@ FAIL=0
 ok()  { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
 
-BOOT=${BOOT:-$HOME/nixboot/usr}
+TERMUX_HOME=${TERMUX_HOME:-/data/data/com.termux/files/home}
+BOOT=${BOOT:-$TERMUX_HOME/nixboot/usr}
 NIX=$(ls -d "$BOOT"/nix/store/*-nix-2.36.0-termux/bin/nix 2>/dev/null | head -1)
 [ -x "$NIX" ] || { echo "no hay binario nix en $BOOT"; exit 1; }
 echo "binario: $NIX"
@@ -25,11 +26,11 @@ for d in "$BOOT"/nix/store/*/lib "$BOOT"/lib ${SSL4:-} ${EXTRA_LIB:-}; do
 done
 export LD_LIBRARY_PATH="$libs"
 
-STORE=${NIX_STORE_DIR:-$HOME/smoke/store}
+STORE=${NIX_STORE_DIR:-$TERMUX_HOME/smoke/store}
 export NIX_STORE_DIR="$STORE"
-export NIX_STATE_DIR=${NIX_STATE_DIR:-$HOME/smoke/state}
-export NIX_LOG_DIR=${NIX_LOG_DIR:-$HOME/smoke/log}
-export NIX_CONF_DIR=${NIX_CONF_DIR:-$HOME/smoke/conf}
+export NIX_STATE_DIR=${NIX_STATE_DIR:-$TERMUX_HOME/smoke/state}
+export NIX_LOG_DIR=${NIX_LOG_DIR:-$TERMUX_HOME/smoke/log}
+export NIX_CONF_DIR=${NIX_CONF_DIR:-$TERMUX_HOME/smoke/conf}
 mkdir -p "$NIX_STORE_DIR" "$NIX_STATE_DIR" "$NIX_LOG_DIR" "$NIX_CONF_DIR"
 cat > "$NIX_CONF_DIR/nix.conf" <<EOF
 experimental-features = nix-command flakes
@@ -51,8 +52,8 @@ echo "== nix --version"
 if "$NIX" --version; then ok "nix --version"; else bad "nix --version"; fi
 
 echo "== prefetch local (añade al store; aquí moría el SIGSYS)"
-printf 'hola desde el AVD\n' > "$HOME/fichero.txt"
-if "$NIX" store prefetch-file "file://$HOME/fichero.txt"; then ok "prefetch local"; else bad "prefetch local"; fi
+printf 'hola desde el AVD\n' > "$TERMUX_HOME/fichero.txt"
+if "$NIX" store prefetch-file "file://$TERMUX_HOME/fichero.txt"; then ok "prefetch local"; else bad "prefetch local"; fi
 
 echo "== copy de hello desde la cache publicada"
 P=$(curl -fsSL https://leonisaurov.github.io/termux-nix/cache/x86_64/catalog.tsv \
