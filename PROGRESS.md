@@ -2078,3 +2078,73 @@ propia matriz (`7z --version`, que no es una opción de 7-Zip, y
 - La matriz se ejecutó en dos rondas por desconexiones del teléfono (el
   usuario lo usa mientras se prueba): cada ronda necesitó reinstalar el
   bootstrap para partir de estado limpio.
+
+## Sesión M11b: validación en CI con emulador Android (sin teléfono)
+
+Decisión del usuario (2026-12-14): **toda validación por CI con emuladores**;
+no usar DroidLoom ni Termux Runtime. El teléfono queda como referencia de
+SELinux/seccomp reales, no como laboratorio.
+
+### Workflow `android-emulator.yml`
+
+Basado en la receta de `Leonisaurov/mobilelab` (AVD + KVM). Levanta un AVD
+x86_64 `google_apis` API 33, instala la APK **debug** de Termux (v0.118.3) para
+poder usar `run-as` como uid de la app (no root), extrae el bootstrap de Nix en
+el data dir y ejecuta `ci/*.sh` dentro de Termux.
+
+Iteraciones necesarias (todas medidas en CI):
+
+1. `adb` no estaba en PATH → añadir `platform-tools`/`emulator`.
+2. `avdmanager` no dejaba el AVD donde se esperaba → fijar
+   `ANDROID_AVD_HOME` y `-p`.
+3. `adb wait-for-device` sin timeout colgaba el job → timeouts por comando,
+   `-accel-check` y diagnóstico del emulador.
+4. `run-as` no tiene shell: los globs y `bash -c` con quoting no funcionan →
+   todo va en scripts versionados (`ci/termux-prepare.sh`, `ci/android-*.sh`).
+5. El binario nix pide `$PREFIX/lib/libsqlite3.so` (NEEDED absoluto) y el
+   Termux base no la trae: `libsqlite` + `curl` se instalan con `pkg`.
+6. Los mirrors aleatorios de Termux fallan por desincronización → fijar
+   `packages-cf.termux.dev` y reintentar.
+7. `dpkg` abría el prompt de conffile de `openssl.cnf` → `DEBIAN_FRONTEND=
+   noninteractive` + `--force-confold` (misma causa que en M10.1/DroidLoom).
+8. Bajo `run-as`, `HOME` es `/data/user/0/com.termux` y no hay PATH/TMPDIR de
+   Termux → rutas absolutas y exportar `PATH`/`TMPDIR` en los scripts.
+
+### Resultados (runs reales)
+
+`mode=smoke` (run `49284041447`, **success**):
+
+```
+nix (Nix) 2.36.0
+PASS: nix --version
+PASS: prefetch local
+PASS: copy desde cache
+PASS: hello ejecuta
+RESULTADO: FAILS=0
+```
+
+`mode=seccomp` (run `49289696685`, **success**):
+
+```
+rev1: rc=0
+SKIP: este AVD no mata openat2 (kernel/seccomp distinto)
+rev2: rc=0
+PASS: rev2 funciona con el parche
+RESULTADO: FAILS=0
+```
+
+Conclusión honesta: el AVD de CI **no reproduce** el seccomp de app del
+teléfono (igual que DroidLoom); el binario sin parche también sobrevive allí.
+CI sirve para la matriz funcional (store, cache firmada, ejecución) y para no
+depender de hardware; la prueba del SIGSYS sigue siendo el teléfono físico, ya
+documentada. `ci/android-seccomp.sh` reporta SKIP en vez de un falso PASS.
+
+### Infraestructura: B18 corregido y B19 detectado
+
+- B18: `own-cache` pasa a nombre por `github.run_id` (antes `run_number` +
+  `--clobber` repetía nombre cada día y `publish` lo saltaba).
+- B19: el publish de x86_64 falla con un NAR truncado del lote
+  (`Lzma: No progress`). Antes se corrigió el caso de narinfos sin NAR
+  (se descartan si ya están publicados; si no, se retiran del checkpoint para
+  reconstruirlos). aarch64 publica sin problema y su catálogo queda con 0
+  pendientes.

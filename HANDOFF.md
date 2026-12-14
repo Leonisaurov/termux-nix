@@ -74,6 +74,25 @@ por swap y la matriz funcional en el dispositivo termina **FAILS=0**.
 5. Repetir `pkg rollback` e interrupción SIGKILL + recuperación sobre `m11.2`
    (se validaron sobre `m11.1`).
 
+## Validación en CI (M11b, decisión del usuario 2026-12-14)
+
+Toda la validación va por **GitHub Actions con emulador Android**
+(`.github/workflows/android-emulator.yml`): AVD x86_64 API 33 con KVM, APK
+debug de Termux (`run-as`, uid de app), bootstrap extraído en el data dir y
+scripts de `ci/` ejecutados dentro de Termux. No se usa DroidLoom ni Termux
+Runtime.
+
+- `mode=smoke` (run `49284041447`): `nix --version`, prefetch local, `copy`
+  firmado de hello y `Hello, world!` -> **4/4 PASS**.
+- `mode=seccomp` (run `49289696685`): rev.1 (sin parche) **sobrevive** en el
+  AVD -> SKIP honesto; rev.2 PASS. El emulador no reproduce el seccomp del
+  teléfono (B20); el SIGSYS se prueba en el teléfono.
+- Trampas ya resueltas en el workflow: `adb` fuera de PATH, `ANDROID_AVD_HOME`
+  al crear el AVD, `run-as` sin shell (todo en scripts, no `bash -c`),
+  `libsqlite`/`curl` con `pkg`, mirror oficial fijo, `DEBIAN_FRONTEND=
+  noninteractive` para el conffile de openssl, `PATH`/`TMPDIR`/rutas absolutas
+  bajo `run-as`.
+
 ## Entorno de laboratorio
 
 - `termux-runtime` (repo local `~/Develop/C/proot-termux/termux-runtime`,
