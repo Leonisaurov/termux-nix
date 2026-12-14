@@ -87,6 +87,8 @@ jobs:
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
             "platform-tools" "emulator" \
             "system-images;android-$ANDROID_API;google_apis;x86_64"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/emulator" >> "$GITHUB_PATH"
           "$SDK/emulator/emulator" -version | head -2
 
       - name: Create and boot AVD
