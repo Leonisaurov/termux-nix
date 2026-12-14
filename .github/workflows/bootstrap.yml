@@ -93,20 +93,34 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/debs"
+          # El Release nix-debs acumula generaciones anteriores de .deb. Elegir
+          # por glob (`ls | head -1`) podía montar un nix viejo, sin los parches
+          # del port: p. ej. nix_2.36.0-1 ordena antes que nix_2.36.0-2. La
+          # fuente de verdad es el SHA256SUMS firmado del último build: se
+          # descargan exactamente los nombres que declara y nada más.
           gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/debs" --clobber \
-            --pattern "nix_*_${ARCH}.deb" \
-            --pattern "libblake3_*_${ARCH}.deb" \
-            --pattern "libgc_*_${ARCH}.deb" \
             --pattern "SHA256SUMS-$ARCH" \
             --pattern "SHA256SUMS-$ARCH.sig"
-          ls -l "$RUNNER_TEMP/debs"
-          # Verificar firma y hashes de los .deb contra la clave de metadatos.
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
             -in "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
             -sigfile "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH.sig" >/dev/null \
             || { echo "firma de SHA256SUMS-$ARCH no válida" >&2; exit 1; }
+          mapfile -t debs < <(awk '$2 ~ /\.deb$/ { print $2 }' "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH")
+          [ ${#debs[@]} -gt 0 ] || { echo "SHA256SUMS-$ARCH no lista .deb" >&2; exit 1; }
+          for name in "${debs[@]}"; do
+            gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/debs" --clobber --pattern "$name"
+          done
+          ls -l "$RUNNER_TEMP/debs"
           (cd "$RUNNER_TEMP/debs" && sha256sum -c "SHA256SUMS-$ARCH")
+          # Un único nix y un único libblake3 en el índice firmado.
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^nix_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS-$ARCH debe listar exactamente un nix_*.deb" >&2; exit 1; }
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^libblake3_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS-$ARCH debe listar exactamente un libblake3_*.deb" >&2; exit 1; }
+          awk '$2 ~ /\.deb$/ { print $2 }' "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
+            > "$RUNNER_TEMP/debs/verified-debs.txt"
 
       - name: Generar bootstrap
         env:
@@ -129,8 +143,8 @@ jobs:
             CACHE_URL="$CACHE_URL" \
             PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
             PACKAGES_INDEX="$RUNNER_TEMP/Packages" \
-            NIX_DEB=$(ls "$RUNNER_TEMP"/debs/nix_*.deb | head -1) \
-            LIBBLAKE3_DEB=$(ls "$RUNNER_TEMP"/debs/libblake3_*.deb | head -1) \
+            NIX_DEB="$RUNNER_TEMP/debs/$(awk '$0 ~ /^nix_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")" \
+            LIBBLAKE3_DEB="$RUNNER_TEMP/debs/$(awk '$0 ~ /^libblake3_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")" \
             bash scripts/build-bootstrap.sh
 
       - name: Subir artefacto
