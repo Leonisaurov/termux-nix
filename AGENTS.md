@@ -74,3 +74,10 @@ Termux Runtime no equivale a una prueba en dispositivo.
   seccomp tocados; operaciones reversibles con staging y respaldo del prefijo
   anterior. **Releases sí está en alcance** y es prioritario: lo que deba
   consumirse de forma coherente se publica ahí.
+- **El teléfono se comparte** (corrección del usuario 2026-12-14, M11): el
+  usuario lo usa mientras se prueba y **lo desconecta a propósito**; no es un
+  fallo de USB. Diseñar cada prueba en el dispositivo para ser **reanudable y
+  agrupada** (una transacción con varios paquetes mejor que una por paquete),
+  ejecutarla con `setsid` y log en disco, y no asumir que el dispositivo
+  seguirá conectado al terminar. Al desbloquear DroidLoom/emuladores en CI se
+  prefiere esa vía para lo que no dependa de SELinux del teléfono.
