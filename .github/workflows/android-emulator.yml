@@ -175,8 +175,8 @@ jobs:
           adb shell run-as com.termux files/usr/bin/tar -xzf \
             /data/local/tmp/bootstrap.tar.gz -C files/home/nixboot
           adb shell run-as com.termux ls files/home/nixboot
-          adb shell run-as com.termux cat \
-            files/home/nixboot/usr/nix/store/*-nix-2.36.0-termux/share/nix/termux-build-marker.txt \
+          adb shell run-as com.termux files/usr/bin/bash -c \
+            'cat files/home/nixboot/usr/nix/store/*-nix-2.36.0-termux/share/nix/termux-build-marker.txt' \
             | tee "$RUNNER_TEMP/marker.txt"
 
       - name: Push CI scripts
