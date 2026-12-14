@@ -14,7 +14,11 @@ for intento in 1 2 3; do
   echo "pkg update falló (intento $intento); reintentando"
   sleep 10
 done
-pkg install -y sqlite curl || { echo "pkg install falló"; exit 1; }
+# dpkg abre un prompt de conffile para openssl.cnf (medido en CI y en
+# M10.1/DroidLoom): sin esto el install muere con "end of file on stdin".
+export DEBIAN_FRONTEND=noninteractive
+apt-get -y -o Dpkg::Options::="--force-confold" install sqlite curl < /dev/null \
+  || { echo "instalación de sqlite/curl falló"; exit 1; }
 lib=/data/data/com.termux/files/usr/lib/libsqlite3.so
 [ -e "$lib" ] && echo "libsqlite3: $(ls -l "$lib" | awk '{print $NF}')" || { echo "falta $lib"; exit 1; }
 command -v curl >/dev/null && echo "curl: $(curl --version | head -1)"
