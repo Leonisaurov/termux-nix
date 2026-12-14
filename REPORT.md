@@ -1,6 +1,6 @@
 # REPORT.md — estado consolidado
 
-Fecha: 2026-12-13 (cierre de validación M10.1).
+Fecha: 2026-12-14 (M11: teléfono físico aarch64, en curso de validación).
 
 ## Resumen
 
@@ -10,6 +10,13 @@ arquitecturas, binary cache HTTP plana completa y auditada con firmas de
 producción, y bootstrap independiente `usr-n` publicado en Releases que
 reemplaza APT/DPKG. El E2E desde el artefacto publicado pasa entero en
 Termux Runtime (28/28) y en DroidLoom x86_64 (Android real emulado).
+
+M11 añade el primer fallo reproducible **en teléfono físico**: `Bad system
+call` (SIGSYS) al añadir contenido al store. Causa raíz medida con `strace`
+en el dispositivo: el seccomp de app de Android **mata** el proceso en
+`openat2`/`fchmodat2` en vez de devolver ENOSYS, y Nix 2.36 solo degradaba
+con ENOSYS. Corregido con el parche 0007 (`__ANDROID__`: fallbacks
+iterativos + ENOSYS en los wrappers del builder) y `nix` revisión 2.
 
 ## Verificado
 
