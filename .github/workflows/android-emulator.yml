@@ -99,9 +99,10 @@ jobs:
             -n nix -k "system-images;android-$ANDROID_API;google_apis;x86_64" \
             -d pixel_5 --force
           "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
-            -gpu swiftshader_indirect -no-snapshot -accel on \
+            -gpu swiftshader_indirect -no-snapshot -accel on -memory 2048 \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          adb wait-for-device
+          timeout 900 adb wait-for-device || {
+            echo "el emulador no apareció en 15 min"; tail -n 60 "$RUNNER_TEMP/emulator.log"; exit 1; }
           for i in $(seq 1 180); do
             [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
             sleep 2
@@ -209,6 +210,7 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
+          adb devices -l > "$RUNNER_TEMP/devices.txt" 2>&1 || true
           adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
           adb shell getprop > "$RUNNER_TEMP/getprop.txt" || true
           adb shell dumpsys package com.termux > "$RUNNER_TEMP/termux-package.txt" || true
@@ -220,6 +222,7 @@ jobs:
           name: android-emulator-${{ github.run_id }}-${{ inputs.mode }}
           path: |
             ${{ runner.temp }}/emulator.log
+            ${{ runner.temp }}/devices.txt
             ${{ runner.temp }}/smoke.log
             ${{ runner.temp }}/seccomp.log
             ${{ runner.temp }}/marker.txt
