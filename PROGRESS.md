@@ -2148,3 +2148,18 @@ documentada. `ci/android-seccomp.sh` reporta SKIP en vez de un falso PASS.
   (se descartan si ya están publicados; si no, se retiran del checkpoint para
   reconstruirlos). aarch64 publica sin problema y su catálogo queda con 0
   pendientes.
+
+## Revisión del teléfono (2026-12-16)
+
+Estado encontrado: prefijo Nix con `m11.2` (marcador m11 revision 2),
+`termux-nix 201`, gestor nix y 111 paquetes en el perfil, pero con un
+`switch.journal` espurio de un `switch --to nix` ejecutado sobre un prefijo que
+ya era Nix (el backup era otro shim, no APT). Se restauró el shim del
+bootstrap y se retiró el journal: `switch: nix nativo (bootstrap usr-n)`.
+
+Prueba funcional agrupada (`setsid`, ~10 min por transacción), FAILS=0:
+`pkg update` firmado; `hello` y `git --version`; `pkg install ripgrep` (606 s)
++ `rg --version`; `pkg remove ripgrep` (551 s) y ausencia comprobada; `pkg
+install ripgrep` de vuelta (569 s) + `rg --version`; `nix-collect-garbage -d`;
+`hello` y `git` tras el GC. Estado final: gestor nix, catálogo 3068, journal
+8184 líneas (compactará en la siguiente transacción).
