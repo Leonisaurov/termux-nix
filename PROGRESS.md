@@ -2163,3 +2163,40 @@ Prueba funcional agrupada (`setsid`, ~10 min por transacción), FAILS=0:
 install ripgrep` de vuelta (569 s) + `rg --version`; `nix-collect-garbage -d`;
 `hello` y `git` tras el GC. Estado final: gestor nix, catálogo 3068, journal
 8184 líneas (compactará en la siguiente transacción).
+
+## Sesión M11c: `pkg install fish` ejecutaba APT (perfil de Nix delante en PATH)
+
+Síntoma reportado en el teléfono (2026-12-16): `pkg install fish` falla con
+`Error: None of the mirrors are accessible`. Pantalla (`tx screen`):
+
+```
+~ $ pkg
+Usage: pkg [--check-mirror] command [arguments]
+A tool for managing apt packages.
+...
+/data/data/com.termux/files/usr/nix/var/nix/profiles/default/bin/pkg: line 135:
+  .../etc/termux/mirrors/default: No such file or directory
+```
+
+Causa raíz: en la **sesión de login** el PATH era
+`~/.nix-profile/bin:$PREFIX/nix/var/nix/profiles/default/bin:$PREFIX/bin`.
+El perfil de Nix (generación del cierre) trae `termux-tools`, cuyo `bin/pkg`
+es el de APT y gana al shim de `$PREFIX/bin/pkg`. En `tx exec` (sin login) el
+PATH era solo `$PREFIX/bin` y por eso las pruebas anteriores pasaban. Además
+`$PREFIX/etc/profile` y `$PREFIX/etc/bash.bashrc` son symlinks a la generación
+y `profile.d/nix.sh` antepone `$NIX_LINK/bin`.
+
+Corrección: `scripts/profile-d-zz-termux-nix.sh`, instalado como
+`$PREFIX/etc/profile.d/zz-termux-nix.sh` (se sourcea desde `/etc/profile`):
+saca del PATH los directorios del perfil de Nix y deja `$PREFIX/bin` primero
+(los paquetes de `pkg` se materializan en `$PREFIX/bin` vía
+`termux-nix-activate`, el perfil no hace falta en PATH). Añadido a
+`build-bootstrap.sh` para el próximo artefacto y aplicado ya en el teléfono.
+
+Verificación en el teléfono:
+
+- Sesión nueva (`tx new`): `PATH=/data/data/com.termux/files/usr/bin`,
+  `command -v pkg` -> `$PREFIX/bin/pkg`.
+- `pkg install fish` -> descarga desde la cache, `rc=0`; `fish, version 4.9.3`;
+  `journal compactado: 12207 -> 4093 líneas`; `hello` -> `Hello, world!`;
+  `termux-nix status`: gestor nix, shim del bootstrap verificado.
