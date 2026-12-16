@@ -428,7 +428,8 @@ cp "$PUBLIC_KEY_FILE" "$INDEX/public.key"
 # El catálogo pkg sale del checkpoint vigente, también cuando no hay tars
 # nuevos que procesar en este run (p.ej. reintento tras un fallo en el
 # cierre): así catalog.tsv y el flake reflejan el último checkpoint.
-if [ -n "${PACKAGES_JSON:-}" ] && [ -f "$PACKAGES_JSON" ] && [ -f "$DONE_FILE" ]; then
+if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
+    && [ -f "$PACKAGES_JSON" ] && [ -f "$DONE_FILE" ]; then
   python3 "$SCRIPT_DIR/catalog-checkpoint.py" catalog \
     --done-file "$DONE_FILE" --packages-json "$PACKAGES_JSON" \
     --output "$CATALOG_OUT" >/dev/null
@@ -456,7 +457,8 @@ fi
 # Flake perezoso del catálogo: se genera desde packages.json y el catalog.tsv
 # ya fusionado; solo expone paquetes cuya salida reconstruida coincide con la
 # publicada. Se sirve como tarball (y se firma con la clave de metadatos).
-if [ -n "${PACKAGES_JSON:-}" ] && [ -f "$PACKAGES_JSON" ]; then
+if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
+    && [ -f "$PACKAGES_JSON" ]; then
   flake_dir=$WORK/termux-flake
   rm -rf "$flake_dir"
   python3 "$SCRIPT_DIR/gen-flake.py" \

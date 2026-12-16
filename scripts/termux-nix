@@ -1240,20 +1240,30 @@ write_flake_registry() { # dir
 }
 
 ensure_flake_conf() {
-    local conf arch
+    local conf arch need_registry need_system tmp
+    arch=$(uname -m 2>/dev/null || true)
     for conf in "$CONF_DIR/nix.conf" "$PREFIX/etc/nix/nix.conf"; do
         [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
+        need_registry=0
+        need_system=0
         if ! grep -q '^[[:space:]]*flake-registry[[:space:]]*=' "$conf"; then
-            [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
-            printf '\n# Flake del catálogo (termux-nix)\nflake-registry = %s\n' \
-                "$CONF_DIR/flake-registry.json" >> "$conf"
+            need_registry=1
         fi
         if ! grep -q '^[[:space:]]*system[[:space:]]*=' "$conf"; then
-            arch=$(uname -m 2>/dev/null || true)
-            case "$arch" in
-                aarch64|x86_64) printf 'system = %s-android\n' "$arch" >> "$conf" ;;
-            esac
+            case "$arch" in aarch64|x86_64) need_system=1 ;; esac
         fi
+        [ "$need_registry$need_system" = 00 ] && continue
+        [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
+        tmp=$conf.termux-nix.$$
+        cp -p "$conf" "$tmp" || continue
+        if [ "$need_registry" -eq 1 ]; then
+            printf '\n# Flake del catálogo (termux-nix)\nflake-registry = %s\n' \
+                "$CONF_DIR/flake-registry.json" >> "$tmp"
+        fi
+        if [ "$need_system" -eq 1 ]; then
+            printf 'system = %s-android\n' "$arch" >> "$tmp"
+        fi
+        mv -f "$tmp" "$conf"
     done
 }
 
@@ -1304,8 +1314,17 @@ pkg_update() {
     mv "$tmp" "$CATALOG"
     catalog_invalidate
     if [ "$have_flake" -eq 1 ]; then
-        rm -rf "$CONF_DIR/termux-flake"
-        mv "$flake_new" "$CONF_DIR/termux-flake"
+        local flake_old=$CONF_DIR/termux-flake.old.$$
+        rm -rf "$flake_old"
+        if [ -e "$CONF_DIR/termux-flake" ]; then
+            mv "$CONF_DIR/termux-flake" "$flake_old"
+        fi
+        if mv "$flake_new" "$CONF_DIR/termux-flake"; then
+            rm -rf "$flake_old"
+        else
+            [ -e "$flake_old" ] && mv "$flake_old" "$CONF_DIR/termux-flake"
+            die "no se pudo instalar el flake nuevo; se conserva el anterior"
+        fi
         write_flake_registry "$CONF_DIR/termux-flake"
         ensure_flake_conf
         note "flake del catálogo actualizado ($CONF_DIR/termux-flake)"
