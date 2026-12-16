@@ -52,9 +52,43 @@ IN_PROGRESS_FILE=''
 WRITE_JOURNAL=''
 TOOL_DIR=''
 PROTECTED=()
+TIMING=${TERMUX_NIX_TIMING:-0}
+TIMING_STACK=()
+_TIMING_NOW=0
 
 die() { printf 'termux-nix-activate: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
+
+# Instrumentación opcional (TERMUX_NIX_TIMING=1): "timing: <fase> <seg>".
+# Desactivada no imprime nada (stderr no cambia) y no lanza ningún proceso.
+# La pila permite fases anidadas (total > mantenimiento > ...).
+_timing_mark() {
+    if [ -n "${EPOCHREALTIME:-}" ]; then
+        local s=$EPOCHREALTIME frac
+        case "$s" in *,*) s=${s/,/.} ;; esac
+        frac=${s#*.}
+        frac=${frac}000
+        _TIMING_NOW=$(( ${s%%.*} * 1000 + 10#${frac:0:3} ))
+    else
+        _TIMING_NOW=$(( SECONDS * 1000 ))
+    fi
+}
+timing_start() {
+    [ "$TIMING" = 1 ] || return 0
+    _timing_mark
+    TIMING_STACK+=("$_TIMING_NOW")
+}
+timing_end() { # fase
+    [ "$TIMING" = 1 ] || return 0
+    local n=${#TIMING_STACK[@]} t0 ms
+    [ "$n" -gt 0 ] || return 0
+    n=$((n - 1))
+    t0=${TIMING_STACK[$n]}
+    unset "TIMING_STACK[$n]"
+    _timing_mark
+    ms=$((_TIMING_NOW - t0))
+    printf 'timing: %s %d.%03d\n' "$1" $((ms / 1000)) $((ms % 1000)) >&2
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -432,40 +466,59 @@ in_store() { # path: ¿está dentro del store (forma lógica o canónica)?
     return 1
 }
 
-package_dir_of() { # real-path fallback-dir: store path del paquete que lo aporta
-    local real=$1 fallback=$2 store cstore rest
-    store=$(store_dir)
+# Fija PACKAGE_DIR al store path del paquete que aporta $1 (target real), o
+# al fallback $2 si no está dentro del store. Sin subshell: lo llaman bucles
+# por fichero, así que $3 (store lógico) y $4 (su forma canónica) se
+# calculan UNA vez fuera.
+package_dir_set() { # real-path fallback-dir store cstore
+    local real=$1 rest
+    PACKAGE_DIR=$2
     # El prefijo puede ser un symlink (p.ej. /data/data -> /data en el
     # runtime de laboratorio): compara también la forma canónica del store
     # y devuelve siempre la ruta lógica.
-    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
     case "$real" in
-        "$store"/*/*) rest=${real#"$store"/} ;;
-        "$cstore"/*/*) rest=${real#"$cstore"/} ;;
-        *) printf '%s\n' "$fallback"; return 0 ;;
+        "$3"/*/*) rest=${real#"$3"/} ;;
+        "$4"/*/*) rest=${real#"$4"/} ;;
+        *) return 0 ;;
     esac
-    printf '%s\n' "$store/${rest%%/*}"
+    PACKAGE_DIR=$3/${rest%%/*}
 }
 
-generation_targets() { # dir: "paquete<TAB>target real" único por archivo
-    local dir=$1 source rel real
+generation_targets_loop() { # dir (lista NUL de ficheros por stdin)
+    local dir=$1 source rel real store cstore
+    store=$(store_dir)
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
     while IFS= read -r -d '' source; do
         rel=${source#"$dir"/}
         case "$rel" in nix-support/*) continue ;; esac
         real=$(readlink -f "$source" 2>/dev/null) || continue
-        printf '%s\t%s\n' "$(package_dir_of "$real" "$dir")" "$real"
-    done < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
+        package_dir_set "$real" "$dir" "$store" "$cstore"
+        printf '%s\t%s\n' "$PACKAGE_DIR" "$real"
+    done
+}
+
+generation_targets() { # dir [lista NUL ya calculada]: "paquete<TAB>target real"
+    local dir=$1 list=${2:-}
+    if [ -n "$list" ]; then
+        generation_targets_loop "$dir" < "$list"
+    else
+        generation_targets_loop "$dir" \
+            < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
+    fi
 }
 
 journal_targets() { # file: "paquete<TAB>target real" de los enlaces del journal
-    local file=$1 kind path source sha backup real
+    local file=$1 kind path source sha backup real store cstore
+    store=$(store_dir)
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
     while IFS=$TAB read -r kind path source sha backup; do
         case "$kind" in
             symlink|relink|replaced|conffile-new) ;;
             *) continue ;;
         esac
         real=$(readlink -f "$source" 2>/dev/null) || continue
-        printf '%s\t%s\n' "$(package_dir_of "$real" "$PREFIX")" "$real"
+        package_dir_set "$real" "$PREFIX" "$store" "$cstore"
+        printf '%s\t%s\n' "$PACKAGE_DIR" "$real"
     done < "$file"
 }
 
@@ -535,6 +588,22 @@ run_maint_all() { # package-list-file script phase required
         [ -n "$pkg" ] || continue
         run_maint "$pkg" "$script" "$phase" "$required"
     done < "$list"
+}
+
+# ¿Ejecutaría run_maint_all algo para estos scripts en esta lista? Solo
+# builtins: evita tomar snapshots completos del prefijo cuando no hay
+# ningún script que vaya a correr.
+maint_any() { # package-list-file script...
+    local list=$1 script pkg
+    shift
+    [ -f "$list" ] || return 1
+    for script in "$@"; do
+        while IFS= read -r pkg; do
+            [ -n "$pkg" ] || continue
+            [ -f "$pkg/nix-support/control/$script" ] && return 0
+        done < "$list"
+    done
+    return 1
 }
 
 link_file() { # source rel: enlaza un archivo de la generación al prefijo
@@ -647,17 +716,30 @@ activate() {
         apply_delta
         return 0
     fi
+    timing_start # total
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$WRITE_JOURNAL"
     if [ "$DRY_RUN" -eq 0 ]; then
         IN_PROGRESS=1
         IN_PROGRESS_FILE=$JOURNAL
     fi
     ctx=$JOURNAL.packages.$$
+    timing_start # maint_pre
     generation_targets "$GENERATION" | cut -f1 | sort -u > "$ctx.new"
-    maint_snapshot fresh
+    local has_pre=0 has_post=0
+    if maint_any "$ctx.new" preinst; then has_pre=1; fi
+    if maint_any "$ctx.new" postinst; then has_post=1; fi
+    # Sin scripts no hay efectos que contener: ni snapshot ni diff (cada uno
+    # recorre y hashea el prefijo entero). Con algún script, el primer
+    # snapshot se mantiene siempre: su record altsnap es lo que revierte los
+    # efectos en vuelo si el proceso muere durante un script.
+    if [ "$has_pre" -eq 1 ] || [ "$has_post" -eq 1 ]; then
+        maint_snapshot fresh
+    fi
     run_maint_all "$ctx.new" preinst install 1
-    maint_diff_records
+    if [ "$has_pre" -eq 1 ]; then maint_diff_records; fi
+    timing_end maint_pre
 
+    timing_start # link
     mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
     for source in "${files[@]}"; do
         rel=${source#"$GENERATION"/}
@@ -668,18 +750,26 @@ activate() {
         fi
         link_file "$source" "$rel"
     done
+    timing_end link
 
-    maint_snapshot fresh-post 0
+    timing_start # maint_post
+    if [ "$has_post" -eq 1 ]; then
+        maint_snapshot fresh-post 0
+    fi
     run_maint_all "$ctx.new" postinst configure 1
-    maint_diff_records
+    if [ "$has_post" -eq 1 ]; then maint_diff_records; fi
+    timing_end maint_post
     rm -f "$ctx.new"
     IN_PROGRESS=0
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+    timing_start # compact
     compact_journal
+    timing_end compact
     if [ "$DRY_RUN" -eq 1 ]; then
         cat "$WRITE_JOURNAL"
         note "dry-run: no se modificó el prefijo"
     fi
+    timing_end total
 }
 
 # El journal es a la vez inventario y log de rollback, y el estado de cada
@@ -729,12 +819,14 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     local kind path
     local saved_backup=$BACKUP_DIR
     local delta=$JOURNAL.delta.$$
+    timing_start # total
 
     [ -d "$UPGRADE_FROM" ] || die "no existe la generación anterior: $UPGRADE_FROM"
     if ! in_store "$UPGRADE_FROM"; then
         die "la generación anterior debe estar en $(store_dir): $UPGRADE_FROM"
     fi
 
+    timing_start # delta_scan
     # El journal consolidado guarda el histórico: el estado de cada path es
     # su última operación. link = enlace de Nix; absent = retirado;
     # file = original de APT restaurado.
@@ -754,7 +846,14 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         esac
     done < "$JOURNAL"
 
-    mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
+    ctx=$delta.packages
+    # Una sola pasada sobre B: la lista NUL ya calculada sirve para b_files y
+    # para generation_targets (que si no repetiría find+sort sobre la misma
+    # generación). Con pipefail, un find parcial no debe abortar el motor:
+    # el comportamiento previo (process substitution) tampoco lo hacía.
+    find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
+        > "$ctx.files" || true
+    mapfile -d '' files < "$ctx.files"
     for source in "${files[@]}"; do
         rel=${source#"$GENERATION"/}
         case "$rel" in nix-support/control/*) continue ;; esac
@@ -764,9 +863,8 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$delta"
     RECORD_TO=$delta
     BACKUP_DIR=${JOURNAL%.tsv}.delta-$$-$RANDOM.backup
-    ctx=$delta.packages
     generation_targets "$UPGRADE_FROM" | sort -u > "$ctx.old"
-    generation_targets "$GENERATION" | sort -u > "$ctx.new"
+    generation_targets "$GENERATION" "$ctx.files" | sort -u > "$ctx.new"
     comm -23 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.prerm"
     comm -13 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.postinst"
     # Actualizados = mismo nombre de paquete en A y B con distinto path
@@ -792,10 +890,26 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             fi
         done < "$ctx.prerm"
     fi
-    maint_snapshot delta
+    timing_end delta_scan
+    timing_start # maint_pre
+    local has_pre=0 has_post=0
+    if maint_any "$ctx.prerm" prerm || maint_any "$ctx.postinst" preinst; then
+        has_pre=1
+    fi
+    if maint_any "$ctx.postinst" postinst || maint_any "$ctx.upgraded" postrm \
+            || maint_any "$ctx.removed" postrm; then
+        has_post=1
+    fi
+    # Igual que en activate(): sin scripts no hay snapshot/diff; si hay
+    # alguno, el snapshot previo al delta se mantiene para que el altsnap
+    # revierta los efectos en vuelo de la fase post si el proceso muere.
+    if [ "$has_pre" -eq 1 ] || [ "$has_post" -eq 1 ]; then
+        maint_snapshot delta
+    fi
     run_maint_all "$ctx.prerm" prerm upgrade 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
-    maint_diff_records
+    if [ "$has_pre" -eq 1 ]; then maint_diff_records; fi
+    timing_end maint_pre
     if [ "$DRY_RUN" -eq 0 ]; then
         IN_PROGRESS=1
     fi
@@ -803,6 +917,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     IN_PROGRESS_FILE=$delta
 
     # 1. Deshacer lo que A puso y B ya no trae.
+    timing_start # unlink
     if [ ${#a_state[@]} -gt 0 ]; then
         keys=("${!a_state[@]}")
         for rel in "${keys[@]}"; do
@@ -893,8 +1008,10 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             fi
         done
     }
+    timing_end unlink
 
     # 2. Aplicar lo nuevo o cambiado de B.
+    timing_start # link
     for source in "${files[@]}"; do
         rel=${source#"$GENERATION"/}
         case "$rel" in nix-support/control/*) continue ;; esac
@@ -922,6 +1039,15 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         fi
         if [ "${a_state[$rel]:-}" = link ]; then
             old=${a_source[$rel]}
+            # Atajo sin forks: si el journal A ya dice que este path es un
+            # enlace a $source y no hay conffile ni backup pendientes, no hay
+            # nada que hacer. Si el usuario cambió o borró el enlace, la rama
+            # de abajo tampoco lo repara: solo avisa "se conserva (cambió)" y
+            # sigue, así que el resultado del prefijo es el mismo sin readlink.
+            if [ "$old" = "$source" ] && [ -z "${CONFFILES[$rel]+x}" ] \
+                    && [ -z "${a_backup[$rel]:-}" ]; then
+                continue
+            fi
             [ "$(readlink "$target" 2>/dev/null)" = "$source" ] && continue
             if is_protected "$target"; then
                 continue
@@ -936,6 +1062,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         fi
         link_file "$source" "$rel"
     done
+    timing_end link
 
     IN_PROGRESS=0
     RECORD_TO=''
@@ -946,20 +1073,27 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         cat "$delta" >> "$JOURNAL"
     fi
     rm -f "$delta"
-    maint_snapshot delta-post 0
+    timing_start # maint_post
+    if [ "$has_post" -eq 1 ]; then
+        maint_snapshot delta-post 0
+    fi
     run_maint_all "$ctx.postinst" postinst configure 0
     # Orden dpkg en upgrade: ... postinst configure (nuevo), postrm upgrade
     # (viejo). Los retirados de verdad cierran con postrm remove.
     run_maint_all "$ctx.upgraded" postrm upgrade 0
     run_maint_all "$ctx.removed" postrm remove 0
-    maint_diff_records
+    if [ "$has_post" -eq 1 ]; then maint_diff_records; fi
+    timing_end maint_post
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
-        "$ctx.upgraded" "$ctx.removed"
+        "$ctx.upgraded" "$ctx.removed" "$ctx.files"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+    timing_start # compact
     compact_journal
+    timing_end compact
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
     fi
+    timing_end total
 }
 
 # --- Transacciones de mantenimiento (M10.1) ---
@@ -987,17 +1121,21 @@ maint_manifest() { # outfile
     # sha256sum por lotes; los de nombre raro, uno a uno.
     local out=$1
     : > "$out"
-    local list0=$out.list0 p rel target coded relfield
+    local list0=$out.list0 p rel target coded relfield type
     : > "$list0"
-    ( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./var/lib/termux-nix -o -path ./tmp \) -prune -o \( -type f -o -type l \) -print0 ) \
-        | sort -z | while IFS= read -r -d '' p; do
+    if ( cd "$PREFIX" && find . -maxdepth 0 -printf '' ) >/dev/null 2>&1; then
+        # find con -printf (GNU): UNA invocación para todo el prefijo y ni un
+        # readlink por symlink (%y tipo, %p ruta, %l destino). Campos NUL:
+        # los nombres con tab/newline/backslash no rompen el parseo.
+        while IFS= read -r -d '' type \
+                && IFS= read -r -d '' p \
+                && IFS= read -r -d '' target; do
             rel=${p#./}
             coded=0; relfield=$rel
             case "$rel" in
                 *$'\t'*|*$'\n'*|*\\*) relfield=$(maint_b64e "$rel"); coded=1 ;;
             esac
-            if [ -L "$PREFIX/$rel" ]; then
-                target=$(readlink "$PREFIX/$rel")
+            if [ "$type" = l ]; then
                 case "$target" in
                     *$'\t'*|*$'\n'*|*\\*) coded=1 ;;
                 esac
@@ -1016,7 +1154,38 @@ maint_manifest() { # outfile
                         ;;
                 esac
             fi
-        done >> "$out"
+        done >> "$out" < <( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./var/lib/termux-nix -o -path ./tmp \) -prune -o \( -type f -o -type l \) -printf '%y\0%p\0%l\0' )
+    else
+        # Fallback sin -printf: readlink por symlink (find antiguo/busybox).
+        ( cd "$PREFIX" && find . \( -path ./nix/store -o -path ./nix/var -o -path ./var/lib/termux-nix -o -path ./tmp \) -prune -o \( -type f -o -type l \) -print0 ) \
+            | sort -z | while IFS= read -r -d '' p; do
+                rel=${p#./}
+                coded=0; relfield=$rel
+                case "$rel" in
+                    *$'\t'*|*$'\n'*|*\\*) relfield=$(maint_b64e "$rel"); coded=1 ;;
+                esac
+                if [ -L "$PREFIX/$rel" ]; then
+                    target=$(readlink "$PREFIX/$rel")
+                    case "$target" in
+                        *$'\t'*|*$'\n'*|*\\*) coded=1 ;;
+                    esac
+                    if [ "$coded" = 1 ]; then
+                        printf '%s\tl1\t%s\n' "$(maint_b64e "$rel")" "$(maint_b64e "$target")"
+                    else
+                        printf '%s\tl0\t%s\n' "$rel" "$target"
+                    fi
+                else
+                    case "$rel" in
+                        *$'\t'*|*$'\n'*|*\\*)
+                            printf '%s\tf1\t%s\n' "$relfield" "$(sha256_of "$PREFIX/$rel")"
+                            ;;
+                        *)
+                            printf '%s\0' "$p" >> "$list0"
+                            ;;
+                    esac
+                fi
+            done >> "$out"
+    fi
     if [ -s "$list0" ]; then
         ( cd "$PREFIX" && xargs -0 sha256sum < "$list0" ) \
             | while IFS= read -r line; do

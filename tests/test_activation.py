@@ -37,14 +37,14 @@ class ActivationBase(unittest.TestCase):
                 "".join(f"{self.prefix}/{rel}\n" for rel in conffiles))
         return gen
 
-    def run_engine(self, gen=None, *args, rollback=False, check=True):
+    def run_engine(self, gen=None, *args, rollback=False, check=True, env=None):
         cmd = ["bash", str(ENGINE), "--prefix", str(self.prefix),
                "--journal", str(self.journal)]
         if rollback:
             cmd.append("--rollback")
         else:
             cmd += ["--generation", str(gen), *args]
-        result = subprocess.run(cmd, env=self.env, capture_output=True,
+        result = subprocess.run(cmd, env=env or self.env, capture_output=True,
                                 text=True, check=False)
         if check and result.returncode != 0:
             self.fail(f"motor falló ({result.returncode}):\n{result.stdout}\n{result.stderr}")
@@ -1108,6 +1108,30 @@ class MaintenanceTests(ActivationBase):
             "postrm p3 remove",
         ])
 
+
+    def test_no_maint_scripts_skips_snapshot(self):
+        # Sin preinst/postinst no hay efectos que contener: no se toman los
+        # snapshots completos del prefijo ni se escriben records de fase.
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        journal = self.journal.read_text()
+        self.assertNotIn("altsnap", journal)
+        self.assertNotIn("maint-created", journal)
+        self.assertFalse((self.base / "activation.backup").exists())
+        # Un delta sin scripts tampoco los toma.
+        b = self.generation("def-new", {"bin/other": "o"})
+        self.run_engine(b, "--upgrade-from", str(gen))
+        self.assertNotIn("altsnap", self.journal.read_text())
+
+    def test_timing_is_opt_in(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        plain = self.run_engine(gen)
+        self.assertNotIn("timing:", plain.stderr)
+        self.run_engine(rollback=True)
+        timed = self.run_engine(
+            gen, env={**self.env, "TERMUX_NIX_TIMING": "1"})
+        self.assertIn("timing: total", timed.stderr)
+        self.assertIn("timing: link", timed.stderr)
 
     def test_symlinked_prefix_resolves_store(self):
         real = self.base / "real"
