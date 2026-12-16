@@ -2200,3 +2200,141 @@ Verificación en el teléfono:
 - `pkg install fish` -> descarga desde la cache, `rc=0`; `fish, version 4.9.3`;
   `journal compactado: 12207 -> 4093 líneas`; `hello` -> `Hello, world!`;
   `termux-nix status`: gestor nix, shim del bootstrap verificado.
+
+## Sesión M12: CI focalizada, flake `termux` perezoso y rendimiento del frontend/activación
+
+### Auditoría inicial
+
+- `build.yml` reconstruía `libgc+libblake3+nix` en ambas arquitecturas en
+  cualquier cambio de receta, con una única cache
+  `termux-build-v2-<arch>-hash(packages/**)`: modificar `nix` invalidaba
+  también `libgc`/`libblake3`. `catalog.yml` no permitía elegir paquete ni
+  arquitectura. `lint` fallaba por SC2004 en `termux-nix-activate`.
+- No existía flake; `default.nix` usa `builtins.fetchurl { url; sha256; name; }`
+  (primitivo de evaluación: forzar una derivación descarga el `.deb`). Un
+  flake que expusiera esas derivaciones descargaría/forzaría miles de `.deb`
+  en `nix search`/`nix flake show`.
+- `pkg` usaba `nix-env` con dos `nix-env -i` por transacción (incluido
+  `install_missing_closure`), `awk` sobre `catalog.tsv` por cada path en
+  `package_name_of`/`sync_own_tools` y un `python3` por paquete en
+  `pkg upgrade`. La activación en bash hacía varias pasadas completas al
+  prefijo con `readlink` por symlink y snapshots de mantenimiento completos
+  aunque no hubiera scripts. Latencia medida en el teléfono (M11): 500-600 s.
+- `publish` x86_64 estaba bloqueado por un NAR truncado en
+  `catalog-cache-x86_64-115.tar.gz` (B19): `nix store verify` abortaba y los
+  tars posteriores no se publicaban; Pages servía un índice del 2026-12-12.
+
+### Cambios realizados
+
+1. **CI focalizada**:
+   - `scripts/impact.py` (+12 tests): grafo por rutas → componentes, niveles
+     (`estatico`, `eval`, `cache`, `build_focalizado`, `integracion`,
+     `global`) y targets; separa reevaluar de reconstruir.
+   - `build.yml`: inputs `arch`, `packages`, `eval_only`; matriz dinámica;
+     caches de `.termux-build/<pkg>` por receta; la cache de `nix` incluye
+     los hashes de `libgc` y `libblake3` (fix crítico); `eval_only` no
+     construye. Disparo push solo por `packages/**` (editar el workflow ya no
+     lanza builds).
+   - `catalog.yml`: inputs `arch` y `packages`; con paquetes explícitos omite
+     `check` global y `build-catalog.sh --package` construye solo esos
+     (reutilizando cache remota) en un lote.
+   - `cache.yml`: solo se dispara por `scripts/build-cache.sh` (cambios de
+     metadatos del conversor no lanzan caches pesadas).
+   - `scripts/catalog-checkpoint.py` sin cambios; `build-catalog.sh` registra
+     también las dependencias del cierre realizadas por un build focalizado
+     (`termux-meta` con `version` y `sha256` iguales; sin sha no registra).
+2. **Flake `termux`** (`scripts/gen-flake.py`, `docs/FLAKE-DESIGN.md`):
+   - Reconstrucción offline en Python del ATerm exacto del `.drv` original
+     (Nix 2.36): verificado contra `catalog.tsv` (store paths de salida) y
+     `Deriver` del narinfo de `hello` (`981qm0c9…`); 2265/3049 coinciden en
+     el fixture de auditoría (el resto, versiones/dependencias cambiadas).
+   - `flake.nix` expone `packages.<arch>-android` y
+     `legacyPackages.<arch>-android`; cada paquete es attrset
+     `type="derivation"` con `outputName`, `pname`, `meta` y `drvPath`
+     perezoso (`builtins.toFile`), con los `.drv` de dependencias
+     materializados vía `deepSeq` antes. `nix search`/`flake show` solo leen
+     type/name/meta: 0 s, 0 `.deb`, +1 path; `nix build`/`profile`/`shell`
+     realizan el MISMO store path de la cache firmada sin compilar.
+   - `checks.<sistema>` con canarios vía `builtins.listToAttrs`+`hasAttr`
+     (Nix no tiene `builtins.filterAttrs`).
+   - `gen-flake.py --catalog-tsv` solo expone salidas que coinciden con el
+     catálogo publicado y cierra dependencias (un dep no expuesto omite al
+     dependiente); nombres con `.` se exponen con `_`; colisiones se omiten
+     en vez de abortar.
+3. **Publicación/flake registry**:
+   - `publish-cache.sh` prepara `packages.json` (workflow), provee
+     `cache-validate.py` (valida NAR antes de firmar; campos obligatorios,
+     `FileHash/FileSize/NarHash/NarSize`, xz/bzip2/zstd/none, sin path
+     traversal; descarta duplicados publicados y retira del checkpoint los
+     corruptos no publicados subiendo el checkpoint corregido), poda
+     narinfos históricos colgantes (`prune-index.py`), regenera
+     `catalog.tsv` desde el checkpoint vigente incluso sin tars nuevos,
+     genera/firma `termux-flake.tar.gz` dentro del índice y falla si no
+     puede leer el Release. `publish.yml` añade `packages.json`, reintenta
+     deploy de Pages una vez y conserva la cadena de verificación.
+   - `build-bootstrap.sh` verifica la firma del flake (fail-closed si el tar
+     existe sin firma), lo extrae en `$PREFIX/nix/etc/termux-flake`, escribe
+     `flake-registry.json` (`termux` → path local) y añade
+     `flake-registry` + `system = <arch>-android` a `nix.conf`.
+   - `pkg update` descarga/verifica el flake firmado junto al catálogo,
+     lo sustituye, escribe el registro y añade las líneas a `nix.conf` de
+     prefijos antiguos (con backup `.termux-nix.bak`, solo ficheros reales
+     escribibles); actualiza el catálogo en memoria.
+4. **Rendimiento frontend `pkg`** (`b0ae3f6`):
+   - Catálogo cargado una vez en arrays asociativos; `package_name_of`
+     prioriza el mapa; `profile_installed_paths` memoizado por transacción e
+     invalidado en cada mutación; `sync_own_tools` usa el mapa;
+     `version_newer` portado a bash puro (paridad dpkg); opciones
+     `TERMUX_NIX_TIMING=1` con fases por stderr (apagado por defecto).
+5. **Rendimiento activación** (`af803eb`):
+   - `apply_delta`: atajo seguro sin `readlink` cuando journal ya apunta a la
+     misma fuente; lista NUL de B reutilizada; menos subshells en
+     `generation_targets`/`journal_targets`.
+   - `maint_any` omite `maint_snapshot`/`maint_diff_records` completos si no
+     hay scripts de mantenimiento que ejecutar; `maint_manifest` usa
+     `find -printf` en una pasada (fallback al bucle anterior si GNU find no
+     está); timing opcional. Medición sintética local (400 ficheros, forks
+     con `strace -f`): fresh 12202→3350 forks, delta 21027→6573; tiempo
+     combinado 21.7→7.0 s (sin scripts). Tests: 59 OK.
+6. **Pruebas y CI**: `flake-eval.yml` + `ci/flake-eval.sh` (show/search/eval/
+   build mismo outPath/profile add-list-remove-rollback/shell sin `.deb`,
+   verifica Deriver del narinfo) y `ci/android-smoke.sh` (search/build/run
+   del flake en AVD). `tests`: 212 OK en local (gen-flake, cache-validate,
+   prune-index, impact, build_catalog, pkg_frontend, activation, etc.).
+
+### Evidencia CI (2026-12-16)
+
+- `lint` run `49922209859`/`49926439202`/…: success (SC2004 corregido).
+- `flake-eval` x86_64 run `49922571997` y `49928552050`: **FAILS=0**;
+  `search` 0 s, `show` 1 s, `build termux#hello` 1 s con el mismo
+  outPath `k6n3wg…` y +4 paths sin `.deb`; `drv reconstruido == Deriver
+  publicado: 981qm0c9…`; profile moderno + rollback; `nix shell` OK.
+- `flake-eval` aarch64 run `49926116364`: success FAILS=0 (hello
+  `f5yblrg…`, 2478 paquetes en el flake aarch64).
+- `publish` aarch64 run `49924963285`: success completo (publish, pages con
+  reintento, verify); Pages sirve `cache/aarch64/termux-flake.tar.gz` y
+  `.sig`, firma verificada con `keys/catalog-metadata.pub.pem`, 2478
+  paquetes.
+- `bootstrap` aarch64 run `49925716274` (release `m12`): success, log
+  `flake del catálogo instalado ... (registro termux)`, sha256
+  `3dd81829…`. Se repetirá con los fixes finales.
+- `publish` x86_64 run `49924557155`: procesó tar 115 (571 NAR nuevos,
+  shard `nar-x86_64-29`), pero falló en el cierre por una referencia
+  histórica colgante (`weechat-ruby-plugin` antiguo → `weechat` sin
+  narinfo); se añadió `prune-index.py` y se relanzó (`49928553076`).
+
+### Pendiente inmediato
+
+- Confirmar `publish` x86_64 tras la poda; recalcular `catalog.tsv`/flake
+  con el checkpoint vigente; relanzar `bootstrap` x86_64/aarch64 `m12` con
+  los fixes finales y `android-emulator` smoke (search/build/run flake).
+- Sincronizar canarios con `catalog.yml --packages` (ripgrep, neovim,
+  python, git, fish, curl…: hoy 1206 paquetes x86_64 pendientes por deriva
+  del índice APT; el flake omite honestamente los no publicados).
+- M13: unificar `pkg` con `nix profile` (diseño en
+  `docs/PROFILE-MIGRATION.md`), medir tiempos reales con
+  `TERMUX_NIX_TIMING=1` en el AVD/teléfono, migración de perfil legacy y
+  activación tras cambios directos de `nix profile`.
+- M14/M15: paquetes autónomos S2, `stdenv`/`mkShell`/toolchain
+  `termuxpkgs`, `apps`/`devShells`/`templates` completos del flake.
+

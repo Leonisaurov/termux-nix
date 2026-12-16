@@ -434,9 +434,16 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     --done-file "$DONE_FILE" --packages-json "$PACKAGES_JSON" \
     --output "$CATALOG_OUT" >/dev/null
 fi
-cp "$CATALOG_OUT" "$INDEX/catalog.tsv"
+if [ "$all_processed" -eq 1 ]; then
+  cp "$CATALOG_OUT" "$INDEX/catalog.tsv"
+else
+  # Índice parcial: no publicar catálogo/flake que prometan paths sin
+  # narinfo todavía; se regeneran cuando el índice esté completo.
+  rm -f "$INDEX/catalog.tsv" "$INDEX/catalog.tsv.sig" \
+        "$INDEX/termux-flake.tar.gz" "$INDEX/termux-flake.tar.gz.sig"
+fi
 # Fusionar paquetes propios en el catálogo (sustituyen su fila si existía).
-if [ -s "$INDEX/own-catalog.tsv" ]; then
+if [ "$all_processed" -eq 1 ] && [ -s "$INDEX/own-catalog.tsv" ]; then
   python3 - "$INDEX/catalog.tsv" "$INDEX/own-catalog.tsv" <<'PY'
 import sys
 from pathlib import Path
@@ -496,7 +503,7 @@ print(json.dumps(manifest, indent=2, sort_keys=True))
 PY
 # Firma de metadatos: el cliente verifica catalog.tsv/manifest.json contra
 # la clave pública embarcada (keys/catalog-metadata.pub.pem) antes de usarlos.
-if [ -n "${METADATA_KEY_FILE:-}" ]; then
+if [ -n "${METADATA_KEY_FILE:-}" ] && [ "$all_processed" -eq 1 ]; then
   [ -f "$METADATA_KEY_FILE" ] || die "falta METADATA_KEY_FILE: $METADATA_KEY_FILE"
   meta_files=("$INDEX/catalog.tsv" "$INDEX/manifest.json" "$MANIFEST_OUT")
   if [ -f "$INDEX/termux-flake.tar.gz" ]; then
@@ -506,8 +513,10 @@ if [ -n "${METADATA_KEY_FILE:-}" ]; then
   cp "$INDEX/catalog.tsv.sig" "$CATALOG_OUT.sig"
   cp "$INDEX/manifest.json.sig" "$MANIFEST_OUT.sig"
   note "metadatos firmados: catalog.tsv, manifest.json${meta_files[3]:+, termux-flake.tar.gz}"
-else
+elif [ "$all_processed" -eq 1 ]; then
   note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json quedan sin firmar (solo desarrollo)"
+else
+  note "índice parcial: sin firma de metadatos hasta completar los tars"
 fi
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .
 if [ -f "$NARINFO_INDEX_TAR" ] && cmp -s "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"; then
@@ -515,12 +524,15 @@ if [ -f "$NARINFO_INDEX_TAR" ] && cmp -s "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDE
   rm -f "$NARINFO_INDEX_TAR.tmp"
 else
   mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
-  upload_files=("$NARINFO_INDEX_TAR" "$STATE_FILE" "$MANIFEST_OUT")
-  # Un catalog.tsv vacío rompe la subida (HTTP 400): solo se sube con contenido.
-  if [ -s "$CATALOG_OUT" ]; then upload_files+=("$CATALOG_OUT"); fi
-  for sig in "$CATALOG_OUT.sig" "$MANIFEST_OUT.sig"; do
-    [ -f "$sig" ] && upload_files+=("$sig")
-  done
+  upload_files=("$NARINFO_INDEX_TAR" "$STATE_FILE")
+  if [ "$all_processed" -eq 1 ]; then
+    upload_files+=("$MANIFEST_OUT")
+    # Un catalog.tsv vacío rompe la subida (HTTP 400): solo con contenido.
+    if [ -s "$CATALOG_OUT" ]; then upload_files+=("$CATALOG_OUT"); fi
+    for sig in "$CATALOG_OUT.sig" "$MANIFEST_OUT.sig"; do
+      if [ -f "$sig" ]; then upload_files+=("$sig"); fi
+    done
+  fi
   ok=0
   for attempt in 1 2 3; do
     if gh release upload "$SOURCE_TAG" "${upload_files[@]}" \

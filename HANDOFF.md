@@ -4,16 +4,22 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-14 (M11: teléfono físico aarch64 validado).
+Última actualización: 2026-12-16 (M12 en curso: CI focalizada, flake
+`termux` perezoso y optimizaciones de frontend/activación).
 
-## Estado en una frase (M11)
+## Estado en una frase (M12)
 
-Nix 2.36.0 funciona en un **teléfono Android real aarch64** (SM-G781U,
-Android 13, SELinux Enforcing, uid de app): el `Bad system call` que impedía
-cualquier operación de store era el seccomp de app matando con SIGSYS
-`openat2`/`fchmodat2` (Nix solo degradaba con ENOSYS) y está corregido en el
-parche 0007 con `nix` revisión 2; el bootstrap `m11.2` instala el prefijo Nix
-por swap y la matriz funcional en el dispositivo termina **FAILS=0**.
+Sobre lo validado en M11 (teléfono aarch64 real, `Bad system call` = seccomp
+de app sobre `openat2`/`fchmodat2`, parche 0007 rev.2, bootstrap `m11.2`
+FAILS=0), M12 añade: CI focalizada por paquete/arquitectura con cache por
+receta y `scripts/impact.py`; flake `termux` que reutiliza los store paths
+firmados sin descargar `.deb` ni reconstruir (`nix search`/`show` 0-1 s,
+`build termux#hello` mismo outPath; verificado en CI x86_64 y aarch64);
+registro local `termux` en el bootstrap y sincronización firmada del flake
+en `pkg update`; `pkg` con catálogo en memoria/caché de perfil/`version_newer`
+en bash y motor de activación con ~4x menos forks. `publish` auto-cura NAR
+corruptos (B19) y poda narinfos históricos colgantes. Detalle y evidencia:
+`PROGRESS.md` (sesión M12), `docs/FLAKE-DESIGN.md`, `docs/CI-PIPELINE.md`.
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
 
@@ -60,19 +66,23 @@ por swap y la matriz funcional en el dispositivo termina **FAILS=0**.
 
 ## Pendiente (siguiente hito sugerido)
 
-1. **B18**: autoactualización de `termux-nix` (nombre del `own-cache` por
-   `run_id`/versión en vez de `run_number` + `--clobber`, y que `publish` no
-   salte un tar reemplazado). Sin esto, los fixes del gestor solo llegan
-   reinstalando el bootstrap.
-2. **B16**: completar la sincronización del catálogo x86_64 (checkpoint a
-   cero; 413/3060 hechos). Necesario para publicar el cierre x86_64 con
-   OpenSSL 4 y para un bootstrap x86_64.
-3. **Rendimiento**: 500-600 s por transacción en el teléfono por
-   `nix-env -i` + activación en bash. Reducir forks o materializar el delta.
-4. Validar en DroidLoom o en un emulador de CI lo que no dependa de SELinux
-   del teléfono (el usuario ofrece esa vía; el teléfono queda fuera de uso).
-5. Repetir `pkg rollback` e interrupción SIGKILL + recuperación sobre `m11.2`
-   (se validaron sobre `m11.1`).
+1. **Cierre M12**: confirmar `publish` x86_64 con `prune-index.py`, relanzar
+   `bootstrap` x86_64/aarch64 `m12` con los fixes finales y el smoke del AVD
+   (`ci/android-smoke.sh` ya prueba `nix search`/`build`/`run` del flake).
+2. **Sincronizar canarios** con `catalog.yml` (`packages`: ripgrep, neovim,
+   python, git, fish, curl…): x86_64 tiene ~1206 pendientes por deriva del
+   índice APT y el flake omite los no publicados.
+3. **M13 — unificación `pkg` ↔ `nix profile`** (`docs/PROFILE-MIGRATION.md`):
+   perfil por defecto compartido (`$PREFIX/nix/var/nix/profiles/default`),
+   migración legacy `manifest.nix` → `manifest.json`, escribir con
+   `nix profile add/remove/rollback`, activación tras cambios directos,
+   PATH/shells. Medir tiempos reales con `TERMUX_NIX_TIMING=1` en AVD y
+   teléfono.
+4. **M14/M15**: estrategia S2 (paquetes autónomos desde el store, sin cierre
+   en el perfil), `stdenv`/`mkShell`/toolchain `termuxpkgs`, overlays,
+   plantillas y `apps`/`devShells`/`templates` completos del flake.
+5. Mantenimiento: B13/B14 (límites de API/hosting de NARs), staging de
+   scripts de mantenimiento (B5 v1), revalidación periódica en dispositivo.
 
 ## Validación en CI (M11b, decisión del usuario 2026-12-14)
 

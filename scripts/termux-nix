@@ -1322,7 +1322,10 @@ pkg_update() {
         if mv "$flake_new" "$CONF_DIR/termux-flake"; then
             rm -rf "$flake_old"
         else
-            [ -e "$flake_old" ] && mv "$flake_old" "$CONF_DIR/termux-flake"
+            if [ -e "$flake_old" ]; then
+                mv "$flake_old" "$CONF_DIR/termux-flake"
+            fi
+            rm -rf "$flake_new"
             die "no se pudo instalar el flake nuevo; se conserva el anterior"
         fi
         write_flake_registry "$CONF_DIR/termux-flake"
