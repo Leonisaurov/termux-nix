@@ -348,9 +348,10 @@ FLAKE_NIX = '''{
 
       packages = builtins.mapAttrs (_: mkPkg) data.packages;
 
-      canaries = builtins.filterAttrs
-        (n: _: builtins.elem n [ "hello" "ripgrep" "git" "python" "vim" "neovim" ])
-        packages;
+      canaries = builtins.listToAttrs (map
+        (n: { name = n; value = packages.${n}; })
+        (builtins.filter (n: builtins.hasAttr n packages)
+          [ "hello" "ripgrep" "git" "python" "vim" "neovim" ]));
     in {
       packages.${system} = packages;
       legacyPackages.${system} = packages;
