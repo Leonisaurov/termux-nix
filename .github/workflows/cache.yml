@@ -18,8 +18,6 @@ on:
   push:
     paths:
       - 'scripts/build-cache.sh'
-      - 'scripts/termux-apt-to-nix.py'
-      - '.github/workflows/cache.yml'
 
 concurrency:
   group: cache-${{ github.ref }}

@@ -98,11 +98,17 @@ deb_after_search=$(deb_count)
     && pass "search no materializa el catálogo (+$((store_after_search - store_before)) paths)" \
     || fail "search materializó demasiados paths (+$((store_after_search - store_before)))"
 
-# 3. nix eval de metadatos.
+# 3. nix eval de metadatos (el texto depende del índice APT vigente).
+expected_desc=$(python3 - "$catalog_json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+print(data["packages"]["hello"]["meta"]["description"])
+PY
+)
 eval_out=$(nix eval --raw "path:$flake_dir#packages.$system.hello.meta.description" 2>"$tmp/eval.err") \
-    && [ "$eval_out" = "GNU Hello" ] \
+    && [ -n "$eval_out" ] && [ "$eval_out" = "$expected_desc" ] \
     && pass "nix eval meta.description hello" \
-    || { fail "nix eval meta.description hello"; cat "$tmp/eval.err" >&2; }
+    || { fail "nix eval meta.description hello (got '$eval_out', expected '$expected_desc')"; cat "$tmp/eval.err" >&2; }
 
 # 4. nix build del paquete canario desde la cache firmada (mismo store path).
 expected_hello=$(python3 - "$catalog_json" <<'PY'

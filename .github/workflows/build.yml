@@ -19,7 +19,6 @@ on:
   push:
     paths:
       - 'packages/**'
-      - '.github/workflows/build.yml'
   pull_request:
     paths:
       - 'packages/**'
