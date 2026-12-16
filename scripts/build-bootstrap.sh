@@ -243,6 +243,40 @@ cleanup_fakes
 echo "== configuración final"
 ls -ld "$PREFIX/etc" "$PREFIX/etc/nix" "$PREFIX/etc/nix/nix.conf" 2>/dev/null || true
 mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
+
+# Flake del catálogo (registro local `termux`): tarball firmado con la clave
+# de metadatos. Si la cache aún no lo publica se omite con aviso (no rompe el
+# bootstrap); si existe, la firma es obligatoria.
+flake_registry_line=''
+if curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz" \
+    "$CACHE_URL/termux-flake.tar.gz" \
+    && curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz.sig" \
+    "$CACHE_URL/termux-flake.tar.gz.sig"; then
+  openssl pkeyutl -verify -pubin -inkey "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
+    -rawin -in "$WORK/termux-flake.tar.gz" \
+    -sigfile "$WORK/termux-flake.tar.gz.sig" >/dev/null \
+    || die "la firma de termux-flake.tar.gz no es válida"
+  rm -rf "$PREFIX/nix/etc/termux-flake"
+  mkdir -p "$PREFIX/nix/etc/termux-flake"
+  tar -xzf "$WORK/termux-flake.tar.gz" -C "$PREFIX/nix/etc/termux-flake"
+  [ -f "$PREFIX/nix/etc/termux-flake/flake.nix" ] \
+    || die "termux-flake.tar.gz sin flake.nix"
+  python3 - "$PREFIX/nix/etc/flake-registry.json" "$PREFIX/nix/etc/termux-flake" <<'PY'
+import json, sys
+json.dump({
+    "version": 2,
+    "flakes": [{
+        "from": {"type": "indirect", "id": "termux"},
+        "to": {"type": "path", "path": sys.argv[2]},
+    }],
+}, open(sys.argv[1], "w"), indent=2)
+PY
+  flake_registry_line="flake-registry = $PREFIX/nix/etc/flake-registry.json"
+  note "flake del catálogo instalado en $PREFIX/nix/etc/termux-flake (registro termux)"
+else
+  note "AVISO: la cache no publica termux-flake.tar.gz; bootstrap sin flake local"
+fi
+
 write_conf() {
   # Si la activación dejó un enlace (o el directorio entero) del store, se
   # retira antes de escribir: escribir a través del enlace modificaría el
@@ -262,6 +296,7 @@ sandbox = false
 filter-syscalls = false
 allow-symlinked-store = true
 auto-optimise-store = false
+system = ${ARCH}-android
 ssl-cert-file = $PREFIX/etc/tls/cert.pem
 substituters = $CACHE_URL
 trusted-public-keys = $public_key
@@ -269,6 +304,7 @@ require-sigs = true
 connect-timeout = 10
 stalled-download-timeout = 60
 filetransfer-retry-attempts = 3
+${flake_registry_line}
 EOF
 }
 write_conf "$PREFIX/nix/etc/nix.conf"

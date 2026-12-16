@@ -23,6 +23,8 @@
 #   PUBLIC_KEY_FILE   clave pública de producción
 #   METADATA_KEY_FILE clave ed25519 para firmar catalog.tsv/manifest.json
 #                     (si está definida, la firma es obligatoria)
+#   PACKAGES_JSON     packages.json del conversor: si existe se genera y
+#                     publica el flake perezoso (termux-flake.tar.gz firmado)
 set -euo pipefail
 export LC_ALL=C
 # nix store sign/verify son comandos de nix-command.
@@ -188,60 +190,32 @@ for base in "${assets_ordered[@]}"; do
     continue
   fi
 
-  note "firmando con la clave de producción"
-  nix store sign --store "file://$CACHE_DIR" --all --key-file "$KEY_FILE"
-  # Un tar puede traer narinfos de paths cuya NAR ya estaba en el índice
-  # publicado: el dedupe de build-catalog borra el NAR del lote pero deja el
-  # narinfo, y `nix store verify --all` aborta con "file ... does not exist"
-  # (medido en M11, tar catalog-cache-x86_64-115). Si el path YA está en el
-  # índice previo se descarta el narinfo local; si no está, se deja y la
-  # verificación falla como debe (nunca se publica un índice con un NAR que
-  # falta).
-  python3 - "$CACHE_DIR" "$INDEX" "$DONE_FILE" <<'PY'
-import sys
-from pathlib import Path
-cache, index, done = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
-dropped = kept = 0
-incomplete = set()
-for info in sorted(cache.glob("*.narinfo")):
-    url = ""
-    for line in info.read_text(errors="replace").splitlines():
-        if line.startswith("URL: "):
-            url = line[5:].strip()
-            break
-    nar = cache / url if url else None
-    if nar and nar.is_file():
-        continue
-    if (index / info.name).is_file():
-        info.unlink()
-        dropped += 1
-    else:
-        # El lote trae el narinfo pero no el NAR y no hay versión publicada:
-        # el dedupe de build-catalog lo dio por remoto cuando no lo estaba.
-        # Se descarta el narinfo y se retira el path del checkpoint para que
-        # el próximo run lo reconstruya (auto-reparación), en vez de publicar
-        # un índice con un NAR que falta o de bloquear todo el catálogo.
-        info.unlink()
-        incomplete.add(info.stem)
-        kept += 1
-print(f"publish-cache: dedupe narinfo: {dropped} descartados (ya publicados), "
-      f"{kept} incompletos retirados del checkpoint", file=sys.stderr)
-if incomplete and done.is_file():
-    lines = done.read_text(errors="replace").splitlines()
-    def hash_of(line):
-        parts = line.split("\t")
-        return parts[1].rsplit("/", 1)[-1].split("-", 1)[0] if len(parts) > 1 else ""
-    kept_lines = [l for l in lines if hash_of(l) not in incomplete]
-    removed = len(lines) - len(kept_lines)
-    done.write_text("".join(l + "\n" for l in kept_lines))
-    print(f"publish-cache: checkpoint: {removed} paths retirados para reconstruir",
-          file=sys.stderr)
-PY
-  note "verificando firmas y contenido"
-  # En Nix 2.36 la verificación de contenido es el comportamiento por defecto
-  # (existe --no-contents); las claves van como setting, no como flag.
-  nix store verify --store "file://$CACHE_DIR" --all --sigs-needed 1 \
-    --option trusted-public-keys "$(cat "$PUBLIC_KEY_FILE")"
+  # Valida cada NAR antes de firmar: descarta duplicados ya publicados y
+  # NAR truncados/corruptos (B19); si el path no estaba publicado retira su
+  # hash del checkpoint para que el próximo run lo reconstruya y sube el
+  # checkpoint corregido.
+  python3 "$SCRIPT_DIR/cache-validate.py" \
+    --cache-dir "$CACHE_DIR" --index-dir "$INDEX" \
+    --checkpoint "$DONE_FILE" --marker "$WORK/checkpoint-changed" \
+    --report "$WORK/cache-validate-$processed_count.json"
+  if [ -f "$WORK/checkpoint-changed" ]; then
+    # El checkpoint publicado debe dejar de declarar hechos los paths roto:
+    # el próximo run de catalog los verá pendientes y los reconstruirá.
+    gh release upload "$SOURCE_TAG" "$DONE_FILE" --repo "$REPO" --clobber \
+      || die "no se pudo subir el checkpoint corregido"
+    rm -f "$WORK/checkpoint-changed"
+  fi
+  if ls "$CACHE_DIR"/*.narinfo >/dev/null 2>&1; then
+    note "firmando con la clave de producción"
+    nix store sign --store "file://$CACHE_DIR" --all --key-file "$KEY_FILE"
+    note "verificando firmas y contenido"
+    # En Nix 2.36 la verificación de contenido es el comportamiento por defecto
+    # (existe --no-contents); las claves van como setting, no como flag.
+    nix store verify --store "file://$CACHE_DIR" --all --sigs-needed 1 \
+      --option trusted-public-keys "$(cat "$PUBLIC_KEY_FILE")"
+  else
+    note "lote sin narinfos válidos nuevos; nada que firmar/verificar"
+  fi
 
   shards_out=$WORK/shards-$processed_count.tsv
   : > "$shards_out"
@@ -465,6 +439,24 @@ PY
   cp "$INDEX/catalog.tsv" "$CATALOG_OUT"
   note "catálogo con paquetes propios fusionado ($(wc -l < "$INDEX/catalog.tsv") filas)"
 fi
+# Flake perezoso del catálogo: se genera desde packages.json y el catalog.tsv
+# ya fusionado; solo expone paquetes cuya salida reconstruida coincide con la
+# publicada. Se sirve como tarball (y se firma con la clave de metadatos).
+if [ -n "${PACKAGES_JSON:-}" ] && [ -f "$PACKAGES_JSON" ]; then
+  flake_dir=$WORK/termux-flake
+  rm -rf "$flake_dir"
+  python3 "$SCRIPT_DIR/gen-flake.py" \
+    --packages-json "$PACKAGES_JSON" \
+    --catalog-tsv "$INDEX/catalog.tsv" \
+    --arch "$ARCH" \
+    --out-dir "$flake_dir" \
+    --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --report "$WORK/flake-report-$ARCH.json"
+  tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+    -czf "$INDEX/termux-flake.tar.gz" -C "$flake_dir" .
+  rm -rf "$flake_dir"
+fi
+
 python3 - "$MANIFEST_OUT" "$ARCH" "$INDEX" "$CATALOG_OUT" "$NAR_TAG_PREFIX" "$PUBLIC_KEY_FILE" <<'PY'
 import hashlib, json, sys, time
 from pathlib import Path
@@ -490,11 +482,14 @@ PY
 # la clave pública embarcada (keys/catalog-metadata.pub.pem) antes de usarlos.
 if [ -n "${METADATA_KEY_FILE:-}" ]; then
   [ -f "$METADATA_KEY_FILE" ] || die "falta METADATA_KEY_FILE: $METADATA_KEY_FILE"
-  bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" \
-    "$INDEX/catalog.tsv" "$INDEX/manifest.json" "$MANIFEST_OUT"
+  meta_files=("$INDEX/catalog.tsv" "$INDEX/manifest.json" "$MANIFEST_OUT")
+  if [ -f "$INDEX/termux-flake.tar.gz" ]; then
+    meta_files+=("$INDEX/termux-flake.tar.gz")
+  fi
+  bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "${meta_files[@]}"
   cp "$INDEX/catalog.tsv.sig" "$CATALOG_OUT.sig"
   cp "$INDEX/manifest.json.sig" "$MANIFEST_OUT.sig"
-  note "metadatos firmados: catalog.tsv, manifest.json"
+  note "metadatos firmados: catalog.tsv, manifest.json${meta_files[3]:+, termux-flake.tar.gz}"
 else
   note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json quedan sin firmar (solo desarrollo)"
 fi

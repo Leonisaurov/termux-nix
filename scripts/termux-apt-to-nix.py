@@ -350,6 +350,10 @@ def main() -> int:
             "replaces": parse_versioned_field(pkg.get("Replaces", "")),
             "essential": pkg.get("Essential") == "yes",
             "broken": False,
+            # Metadatos para búsqueda/CLI (flakes). No forman parte de la
+            # derivación ni de su huella: añadirlos no invalida el catálogo.
+            "description": pkg.get("Description", ""),
+            "homepage": pkg.get("Homepage", ""),
         }
 
     broken_owners = {v["package"] for v in version_violations}

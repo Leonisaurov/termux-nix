@@ -89,6 +89,19 @@ jobs:
           curl -fsS -H "Authorization: token ${{ github.token }}" \
             https://api.github.com/rate_limit | jq -c '.resources.core'
 
+      - name: Metadatos del catálogo (packages.json para el flake)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-$ARCH" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages-$ARCH" \
+            "$RUNNER_TEMP/verify-index-$ARCH" >/dev/null
+          mkdir -p "$RUNNER_TEMP/catalog-meta-$ARCH"
+          python3 scripts/termux-apt-to-nix.py \
+            --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
+            --out-dir "$RUNNER_TEMP/catalog-meta-$ARCH" >/dev/null
+          test -s "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json"
+
       - name: Publicar lote
         id: publish
         env:
@@ -96,6 +109,7 @@ jobs:
           REPO: ${{ github.repository }}
           CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+          PACKAGES_JSON: ${{ runner.temp }}/catalog-meta-${{ inputs.arch || 'x86_64' }}/packages.json
           RUN_ID: ${{ github.run_id }}
           MAX_TARS: ${{ inputs.max_tars || '10' }}
         run: |
@@ -167,6 +181,17 @@ jobs:
           path: ${{ runner.temp }}/pages
       - id: deployment
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub Pages devuelve ocasionalmente "Fetching artifact metadata
+      # failed" de forma transitoria (visto en M11b): se reintenta el deploy.
+      - id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+      - name: Comprobar despliegue de Pages
+        if: steps.deployment.outcome == 'failure' && steps.deployment-retry.outcome == 'failure'
+        run: |
+          echo "el despliegue de Pages falló dos veces" >&2
+          exit 1
 
   verify:
     needs: [publish, pages]
