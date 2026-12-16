@@ -46,6 +46,7 @@ sandbox = false
 filter-syscalls = false
 allow-symlinked-store = true
 auto-optimise-store = false
+system = x86_64-android
 substituters = https://leonisaurov.github.io/termux-nix/cache/x86_64
 require-sigs = true
 trusted-public-keys = termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw=
@@ -72,6 +73,37 @@ if [ -n "${P:-}" ] && "$NIX" copy --from https://leonisaurov.github.io/termux-ni
     if [ -x "$H" ] && "$H" | grep -q 'Hello, world!'; then ok "hello ejecuta"; else bad "hello ejecuta"; fi
 else
     bad "copy desde cache"
+fi
+
+# Flake del catálogo (si el bootstrap lo incluye): registro local `termux`,
+# búsqueda sin descargas y build del canario con el MISMO store path.
+FLAKE=$BOOT/nix/etc/termux-flake
+if [ -f "$FLAKE/flake.nix" ]; then
+    REG=$TERMUX_HOME/smoke/flake-registry.json
+    mkdir -p "$TERMUX_HOME/smoke"
+    printf '{"version":2,"flakes":[{"from":{"type":"indirect","id":"termux"},"to":{"type":"path","path":"%s"}}]}\n' \
+        "$FLAKE" > "$REG"
+    if "$NIX" search --json --option flake-registry "$REG" termux hello \
+            > "$TERMUX_HOME/smoke/search.json" 2>"$TERMUX_HOME/smoke/search.err" \
+            && grep -q '"description"' "$TERMUX_HOME/smoke/search.json"; then
+        ok "flake search termux hello"
+    else
+        bad "flake search termux hello"
+        cat "$TERMUX_HOME/smoke/search.err"
+    fi
+    if [ -n "${P:-}" ]; then
+        exp=$STORE/${P##*/}
+        if out=$("$NIX" build --no-link --print-out-paths \
+                --option flake-registry "$REG" termux#hello 2>"$TERMUX_HOME/smoke/flakebuild.err") \
+                && [ "$out" = "$exp" ]; then
+            ok "flake build termux#hello reutiliza el path publicado"
+        else
+            bad "flake build termux#hello (got '$out', expected '$exp')"
+            cat "$TERMUX_HOME/smoke/flakebuild.err"
+        fi
+    fi
+else
+    echo "SKIP: el bootstrap no incluye termux-flake (bootstrap anterior a M12)"
 fi
 
 echo "RESULTADO: FAILS=$FAIL"
