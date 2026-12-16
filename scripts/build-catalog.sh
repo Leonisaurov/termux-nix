@@ -384,6 +384,55 @@ else
   : > "$work_dir/requisites.txt"
 fi
 
+# Dependencias realizadas por el cierre (p.ej. un canario build focalizado):
+# se registran también en el checkpoint si su termux-meta coincide con la
+# versión/sha256 del catálogo actual. Sin esto, un build focalizado dejaba
+# dependencias nuevas en la cache pero fuera de catalog.tsv/checkpoint.
+if [ ${#built_outputs[@]} -gt 0 ]; then
+  python3 - "$catalog_dir/packages.json" "$work_dir/requisites.txt" \
+      "$prefix/nix/store" "$work_dir/batch-realised.tsv" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+spec = json.load(open(sys.argv[1]))
+requisites = Path(sys.argv[2]).read_text().splitlines()
+store = Path(sys.argv[3])
+realised = Path(sys.argv[4])
+already = set()
+if realised.exists():
+    for line in realised.read_text().splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2:
+            already.add(parts[0])
+extra = []
+for path in requisites:
+    meta = store / path.rsplit("/", 1)[-1] / "nix-support" / "termux-meta"
+    if not meta.is_file():
+        continue
+    fields = {}
+    for line in meta.read_text(errors="replace").splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            fields[k] = v
+    name = fields.get("pkg", "")
+    pkg = spec.get(name)
+    if not pkg or name in already:
+        continue
+    if fields.get("version") != pkg.get("version"):
+        continue
+    if fields.get("sha256") and fields.get("sha256") != pkg.get("sha256"):
+        continue
+    extra.append(f"{name}\t{path}")
+    already.add(name)
+if extra:
+    with open(realised, "a") as fh:
+        for line in sorted(extra):
+            fh.write(line + "\n")
+    print(f"checkpoint: +{len(extra)} dependencias del cierre realizadas")
+PY
+fi
+
 # Los fallidos se anotan para saltarlos en próximos lotes (--retry-failed los
 # vuelve a intentar). Sin esto un paquete roto bloquearía el catálogo entero.
 if [ -s "$work_dir/batch-failed.txt" ]; then

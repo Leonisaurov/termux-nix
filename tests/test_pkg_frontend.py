@@ -343,6 +343,33 @@ class PkgFrontendTests(unittest.TestCase):
             [int(l.split()[-1]) for l in lines if l.startswith("-- calls")],
             [1, 2])
 
+    def test_ensure_flake_conf_registro_y_system_idempotente(self):
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        conf = self.prefix / "nix" / "etc" / "nix.conf"
+        conf.write_text("sandbox = false\n")
+        script = (
+            src
+            + '\nwrite_flake_registry "$CONF_DIR/termux-flake"\n'
+            + 'ensure_flake_conf\n'
+            + 'ensure_flake_conf\n')
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = subprocess.run(["bash", "-c", script], capture_output=True,
+                              text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = conf.read_text()
+        self.assertEqual(text.count("flake-registry = "), 1)
+        self.assertIn(f"flake-registry = {self.prefix}/nix/etc/flake-registry.json",
+                      text)
+        self.assertEqual(text.count("system = "), 1)
+        self.assertIn("system = ", text)
+        self.assertTrue((self.prefix / "nix" / "etc" / "flake-registry.json").is_file())
+        import json
+        reg = json.loads((self.prefix / "nix" / "etc" / "flake-registry.json").read_text())
+        self.assertEqual(reg["flakes"][0]["from"], {"type": "indirect", "id": "termux"})
+        self.assertEqual(reg["flakes"][0]["to"]["type"], "path")
+        self.assertTrue(reg["flakes"][0]["to"]["path"].endswith("/nix/etc/termux-flake"))
+        self.assertTrue((self.prefix / "nix" / "etc" / "nix.conf.termux-nix.bak").is_file())
+
     def test_timing_solo_con_TERMUX_NIX_TIMING(self):
         off = self.run_pkg("upgrade")
         on = subprocess.run(

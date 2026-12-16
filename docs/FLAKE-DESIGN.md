@@ -79,7 +79,31 @@ firmó.
   `$PREFIX/nix/etc/flake-registry.json` con la entrada `termux` →
   `path:$PREFIX/nix/etc/termux-flake`; `nix.conf` usa ese registro
   (`flake-registry`) y fija `system = <arch>-android`.
+- `pkg update` descarga y verifica la firma de `termux-flake.tar.gz` junto al
+  catálogo, sustituye el flake local, escribe el registro y añade
+  `flake-registry`/`system` a `nix.conf` (con backup `.termux-nix.bak`) si
+  faltan en prefijos antiguos.
 - El registro local funciona sin red y se actualiza con el catálogo.
+
+## Verificación en CI (run `49922571997`)
+
+`flake-eval` ejecutó sobre el Nix 2.36 oficial con el store lógico de Termux
+y la cache publicada (reescrita con `system = x86_64-android`):
+
+```
+PASS: nix flake show                         (1 s)
+PASS: nix search termux hello                (0 s; +1 path, 0 .deb)
+PASS: nix eval meta.description hello
+PASS: nix build termux#hello                 (1 s; mismo store path k6n3wg…)
+PASS: build no descarga el .deb; solo +4 paths del cierre
+PASS: nix profile add/list/remove/rollback termux#hello (manifest.json)
+PASS: nix shell termux#hello --command /bin/true
+RESULTADO: FAILS=0
+```
+
+En Android (AVD x86_64) `ci/android-smoke.sh` añade la misma prueba de
+`nix search` y `nix build termux#hello` contra el bootstrap que incluya el
+flake.
 
 ## Uso
 
@@ -103,6 +127,11 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
   el flake expone `checks` con los canarios ya empaquetados; `nix run
   termux#<pkg>` funciona por el fallback de `packages` con
   `meta.mainProgram`.
+- El flake está pensado para **sustituir** desde la binary cache firmada
+  (`require-sigs`): si se desactiva la sustitución, el builder del `.drv`
+  fachada necesitaría el `.deb` como input source (no está en la cache y el
+  flake no ejecuta `fetchurl` en evaluación). Construir el catálogo desde
+  cero no es un caso soportado en el dispositivo; se hace en CI.
 - Los paquetes propios del overlay (`nix`, `libblake3`, `termux-nix`) no se
   derivan de `packages.json` y aún no están en el flake.
 - No se puede fijar una revisión histórica de "todo el catálogo" con un SHA
