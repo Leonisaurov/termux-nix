@@ -138,10 +138,12 @@ jobs:
           for line in narinfo.splitlines():
               if line.startswith("Deriver: "):
                   deriver = line[len("Deriver: "):].strip()
-          if deriver != pkg["publishedDrvPath"]:
+          # El campo Deriver del narinfo es el nombre del store path (sin
+          # store dir); se compara el basename.
+          if not deriver or deriver.rsplit("/", 1)[-1] != pkg["publishedDrvPath"].rsplit("/", 1)[-1]:
               raise SystemExit(
-                  f"Deriver del narinfo {deriver} != .drv reconstruido "
-                  f"{pkg['publishedDrvPath']}")
+                  f"Deriver del narinfo {deriver!r} != .drv reconstruido "
+                  f"{pkg['publishedDrvPath']!r}")
           print("drv reconstruido == Deriver publicado:", deriver)
           PY
 
