@@ -2360,8 +2360,9 @@ Verificación en el teléfono:
 
 ### Pendiente inmediato
 
-- M12 cerrado funcionalmente; smoke final del AVD con el bootstrap `m12`
-  definitivo (`49932775844`, lanzado al cierre) en curso.
+- M12 cerrado: smoke final del AVD con el bootstrap `m12` definitivo
+  (`49932775844`) success, `RESULTADO: FAILS=0` (nix --version, prefetch,
+  copy, hello, flake search/build/run).
 - M13: unificar `pkg` con `nix profile` (diseño en
   `docs/PROFILE-MIGRATION.md`), medir tiempos reales con
   `TERMUX_NIX_TIMING=1` en el AVD/teléfono, migración de perfil legacy y
