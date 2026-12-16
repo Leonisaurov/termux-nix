@@ -420,6 +420,14 @@ Priority: 40
 EOF
 cp "$PUBLIC_KEY_FILE" "$INDEX/public.key"
 [ -f "$CATALOG_OUT" ] || : > "$CATALOG_OUT"
+# El catálogo pkg sale del checkpoint vigente, también cuando no hay tars
+# nuevos que procesar en este run (p.ej. reintento tras un fallo en el
+# cierre): así catalog.tsv y el flake reflejan el último checkpoint.
+if [ -n "${PACKAGES_JSON:-}" ] && [ -f "$PACKAGES_JSON" ] && [ -f "$DONE_FILE" ]; then
+  python3 "$SCRIPT_DIR/catalog-checkpoint.py" catalog \
+    --done-file "$DONE_FILE" --packages-json "$PACKAGES_JSON" \
+    --output "$CATALOG_OUT" >/dev/null
+fi
 cp "$CATALOG_OUT" "$INDEX/catalog.tsv"
 # Fusionar paquetes propios en el catálogo (sustituyen su fila si existía).
 if [ -s "$INDEX/own-catalog.tsv" ]; then
