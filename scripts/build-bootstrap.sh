@@ -312,6 +312,12 @@ rows.extend(own_rows[k] for k in sorted(own_rows))
 catalog.write_text("".join(r + "\n" for r in rows))
 PY
 
+# El perfil de Nix mete su bin/ (con el pkg de APT de termux-tools) delante
+# de $PREFIX/bin en el login; sin esto `pkg install` ejecutaba APT.
+mkdir -p "$PREFIX/etc/profile.d"
+install -m 644 "$REPO_ROOT/scripts/profile-d-zz-termux-nix.sh" \
+  "$PREFIX/etc/profile.d/zz-termux-nix.sh"
+
 # bin/pkg nativo: no hay APT en este prefijo.
 # termux-tools del cierre instala su propio bin/pkg: se sustituye.
 rm -f "$PREFIX/bin/pkg"
