@@ -125,6 +125,25 @@ jobs:
           for canary in ("hello", "ripgrep", "vim", "neovim", "python", "git", "fish", "nano", "curl"):
               print(f"  {canary}: {'sí' if canary in pkgs else 'no (pendiente de sincronizar)'}")
           PY
+          # Verificar el .drv reconstruido contra el Deriver publicado en el
+          # narinfo de hello (no solo el outPath de catalog.tsv).
+          python3 - "$RUNNER_TEMP/termux-flake/catalog.json" "$PAGES_URL/cache/$ARCH" <<'PY'
+          import json, sys, urllib.request
+          data = json.load(open(sys.argv[1]))
+          pkg = data["packages"]["hello"]
+          store_hash = pkg["outPath"].rsplit("/", 1)[-1].split("-", 1)[0]
+          narinfo = urllib.request.urlopen(
+              f"{sys.argv[2]}/{store_hash}.narinfo").read().decode()
+          deriver = ""
+          for line in narinfo.splitlines():
+              if line.startswith("Deriver: "):
+                  deriver = line[len("Deriver: "):].strip()
+          if deriver != pkg["publishedDrvPath"]:
+              raise SystemExit(
+                  f"Deriver del narinfo {deriver} != .drv reconstruido "
+                  f"{pkg['publishedDrvPath']}")
+          print("drv reconstruido == Deriver publicado:", deriver)
+          PY
 
       - name: Probar flake con Nix (sin construir paquetes)
         run: bash ci/flake-eval.sh "$RUNNER_TEMP/termux-flake"

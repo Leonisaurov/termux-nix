@@ -112,6 +112,8 @@ class GenFlakeTests(unittest.TestCase):
             self.assertIn('outputName = "out"', flake)
             self.assertIn('pname = p.pname', flake)
             self.assertIn("builtins.deepSeq", flake)
+            self.assertIn("builtins.filterAttrs", flake)
+            self.assertNotIn("intersectAttrs", flake)
             data = json.loads((out / "catalog.json").read_text())
             self.assertEqual(data["system"], "x86_64-android")
             self.assertEqual(set(data["packages"]), {"hello", "libiconv"})

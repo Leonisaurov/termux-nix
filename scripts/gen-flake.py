@@ -17,11 +17,12 @@ mismo que el de la cache publicada, se sustituye sin compilar ni descargar
 el .deb. ``nix search`` y ``nix flake show`` solo leen type/name/meta y no
 fuerzan drvPath.
 
-Validación clave: el store path de salida y el del .drv reproducidos deben
-coincidir con los publicados (catalog.tsv y Deriver del narinfo). Con
-``--catalog-tsv`` solo se exponen los paquetes cuya salida reconstruida
-coincide exactamente con la publicada; el resto se lista en el informe de
-omisiones (catálogo en sincronización o pendiente de construir).
+Validación: con ``--catalog-tsv`` solo se exponen los paquetes cuya salida
+reconstruida coincide exactamente con el store path publicado en
+catalog.tsv; el resto se lista en el informe de omisiones (catálogo en
+sincronización o pendiente de construir). El `.drv` reconstruido se valida
+contra el Deriver publicado de hello en tests y en el workflow
+`flake-eval` (y `nix build` materializa el mismo outPath desde la cache).
 
 Uso:
     scripts/gen-flake.py --packages-json packages.json --arch x86_64 \
@@ -347,14 +348,9 @@ FLAKE_NIX = '''{
 
       packages = builtins.mapAttrs (_: mkPkg) data.packages;
 
-      canaries = builtins.intersectAttrs packages {
-        hello = null;
-        ripgrep = null;
-        git = null;
-        python = null;
-        vim = null;
-        neovim = null;
-      };
+      canaries = builtins.filterAttrs
+        (n: _: builtins.elem n [ "hello" "ripgrep" "git" "python" "vim" "neovim" ])
+        packages;
     in {
       packages.${system} = packages;
       legacyPackages.${system} = packages;
@@ -389,9 +385,11 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         pkg = packages[apt_name]
         attr = attr_name_for(apt_name)
         if attr in used_attrs and used_attrs[attr] != apt_name:
-            raise SystemExit(
-                f"gen-flake: colisión de nombre de atributo {attr!r}: "
-                f"{used_attrs[attr]} y {apt_name}")
+            # Colisión tras sustituir '.': se omite este paquete (y sus
+            # dependientes por el cierre de abajo) en vez de tumbar el flake.
+            skipped[apt_name] = (
+                f"colisión de atributo {attr!r} con {used_attrs[attr]}")
+            continue
         used_attrs[attr] = apt_name
         candidates[apt_name] = {"attr": attr, "info": info, "pkg": pkg}
 

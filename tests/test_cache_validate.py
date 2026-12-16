@@ -133,6 +133,48 @@ class CacheValidateTests(unittest.TestCase):
         self.assertFalse(info.exists())
         self.assertEqual(result["incomplete_removed"], 1)
 
+    def test_narinfo_sin_campos_de_contenido_es_corrupto(self):
+        info = make_valid_narinfo(self.cache, "2" * 32, "termux-m-1-x86_64")
+        text = "\n".join(line for line in info.read_text().splitlines()
+                         if not line.startswith("NarHash:")) + "\n"
+        info.write_text(text)
+        self.done.write_text("")
+        result = self.mod.validate(self.cache, self.index, self.done)
+        self.assertFalse(info.exists())
+        self.assertEqual(result["incomplete_removed"], 1)
+        self.assertTrue(any("falta NarHash" in c for c in result["corrupt"]))
+
+    def test_url_fuera_de_cache_no_toca_ficheros(self):
+        victim = self.root / "victima.nar.xz"
+        victim.write_bytes(b"no tocar")
+        info = make_valid_narinfo(self.cache, "3" * 32, "termux-t-1-x86_64")
+        text = info.read_text().replace(
+            f"URL: {'3' * 32}.nar.xz", "URL: ../victima.nar.xz")
+        info.write_text(text)
+        self.done.write_text("")
+        result = self.mod.validate(self.cache, self.index, self.done)
+        self.assertFalse(info.exists())
+        self.assertTrue(victim.exists())
+        self.assertTrue(any("fuera de la cache" in c for c in result["corrupt"]))
+
+    def test_compresion_bzip2_valida(self):
+        import bz2
+        payload = b"nar-bzip2"
+        comp = bz2.compress(payload)
+        nar = self.cache / ("4" * 32 + ".nar.bz2")
+        nar.write_bytes(comp)
+        info = self.cache / ("4" * 32 + ".narinfo")
+        info.write_text(
+            "StorePath: /data/data/com.termux/files/usr/nix/store/"
+            + "4" * 32 + "-termux-b-1-x86_64\n"
+            f"URL: {nar.name}\nCompression: bzip2\n"
+            f"FileHash: {sri(comp)}\nFileSize: {len(comp)}\n"
+            f"NarHash: {sri(payload)}\nNarSize: {len(payload)}\n")
+        self.done.write_text("")
+        result = self.mod.validate(self.cache, self.index, self.done)
+        self.assertTrue(info.exists())
+        self.assertEqual(result["incomplete_removed"], 0)
+
     def test_cli_escribe_marcador_y_reporte(self):
         make_valid_narinfo(self.cache, "1" * 32, "termux-a-1-x86_64")
         (self.cache / ("1" * 32 + ".nar.xz")).write_bytes(b"corrupto")

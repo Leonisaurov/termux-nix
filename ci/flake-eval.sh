@@ -79,8 +79,7 @@ else
 fi
 t1=$(date +%s)
 echo "timing: nix-search $((t1 - t0))s"
-python3 - "$tmp/search.json" "$system" <<'PY' && pass "search devuelve hello con descripción" \
-    || echo "FAIL: search sin hello/description" >&2
+if python3 - "$tmp/search.json" "$system" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 matches = [k for k in data if k.endswith(".hello")]
@@ -90,6 +89,11 @@ entry = data[matches[0]]
 if not entry.get("description"):
     raise SystemExit("description vacía")
 PY
+then
+    pass "search devuelve hello con descripción"
+else
+    fail "search sin hello/description"
+fi
 store_after_search=$(store_listing | wc -l)
 deb_after_search=$(deb_count)
 [ "$deb_after_search" -eq 0 ] \
@@ -152,9 +156,7 @@ else
     cat "$tmp/profile.err" >&2
 fi
 if nix profile list --profile "$profile" --json > "$tmp/profile.json" 2>/dev/null; then
-    python3 - "$tmp/profile.json" "$expected_hello" <<'PY' \
-        && pass "nix profile list contiene el path publicado" \
-        || echo "FAIL: perfil sin el path de hello" >&2
+    if python3 - "$tmp/profile.json" "$expected_hello" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 paths = []
@@ -163,6 +165,11 @@ for el in data.get("elements", {}).values():
 if sys.argv[2] not in paths:
     raise SystemExit(f"falta {sys.argv[2]} en {paths}")
 PY
+    then
+        pass "nix profile list contiene el path publicado"
+    else
+        fail "perfil sin el path de hello"
+    fi
 else
     fail "nix profile list"
 fi
@@ -185,9 +192,7 @@ else
     cat "$tmp/rollback.err" >&2
 fi
 if nix profile list --profile "$profile" --json > "$tmp/profile2.json" 2>/dev/null; then
-    python3 - "$tmp/profile2.json" "$expected_hello" <<'PY' \
-        && pass "rollback restaura hello" \
-        || echo "FAIL: rollback no restaura hello" >&2
+    if python3 - "$tmp/profile2.json" "$expected_hello" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 paths = []
@@ -196,6 +201,11 @@ for el in data.get("elements", {}).values():
 if sys.argv[2] not in paths:
     raise SystemExit(f"falta {sys.argv[2]} tras rollback en {paths}")
 PY
+    then
+        pass "rollback restaura hello"
+    else
+        fail "rollback no restaura hello"
+    fi
 else
     fail "nix profile list tras rollback"
 fi

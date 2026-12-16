@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import bz2
 import hashlib
 import json
 import lzma
@@ -65,9 +66,14 @@ def hash_bytes(value: str) -> bytes:
     return base64.b64decode(value)
 
 
-def validate_nar(nar: Path, text: str) -> str:
+def validate_nar(nar: Path | None, text: str) -> str:
     """Devuelve '' si el NAR es válido o el motivo si está roto."""
-    if not nar.is_file():
+    # Fail closed: un narinfo sin los campos de contenido completos no se
+    # puede verificar y no debe firmarse/publicarse.
+    for req in ("FileHash", "FileSize", "NarHash", "NarSize"):
+        if not field(text, req):
+            return f"falta {req}"
+    if nar is None or not nar.is_file():
         return "NAR ausente"
     try:
         fh = field(text, "FileHash")
@@ -78,9 +84,9 @@ def validate_nar(nar: Path, text: str) -> str:
             for chunk in iter(lambda: raw.read(1 << 20), b""):
                 fh_stream.update(chunk)
                 fsize_stream += len(chunk)
-        if fh and hash_bytes(fh) != fh_stream.digest():
+        if hash_bytes(fh) != fh_stream.digest():
             return "FileHash no coincide"
-        if fsize and int(fsize) != fsize_stream:
+        if int(fsize) != fsize_stream:
             return "FileSize no coincide"
         compression = field(text, "Compression") or "bzip2"
         nh_stream = hashlib.sha256()
@@ -96,7 +102,12 @@ def validate_nar(nar: Path, text: str) -> str:
                 for chunk in iter(lambda: ctx.read(1 << 20), b""):
                     nh_stream.update(chunk)
                     nsize_stream += len(chunk)
-        else:
+        elif compression == "bzip2":
+            with bz2.open(nar, "rb") as ctx:
+                for chunk in iter(lambda: ctx.read(1 << 20), b""):
+                    nh_stream.update(chunk)
+                    nsize_stream += len(chunk)
+        elif compression == "zstd":
             proc = subprocess.Popen(["zstd", "-dc", str(nar)],
                                     stdout=subprocess.PIPE)
             assert proc.stdout is not None
@@ -105,11 +116,13 @@ def validate_nar(nar: Path, text: str) -> str:
                 nsize_stream += len(chunk)
             if proc.wait() != 0:
                 raise RuntimeError("zstd falló")
+        else:
+            return f"compresión no soportada: {compression}"
         nh = field(text, "NarHash")
         nsize = field(text, "NarSize")
-        if nh and hash_bytes(nh) != nh_stream.digest():
+        if hash_bytes(nh) != nh_stream.digest():
             return "NarHash no coincide"
-        if nsize and int(nsize) != nsize_stream:
+        if int(nsize) != nsize_stream:
             return "NarSize no coincide"
     except Exception as exc:  # lzma corrupto, etc.
         return f"NAR ilegible ({exc})"
@@ -120,11 +133,22 @@ def validate(cache: Path, index: Path, done: Path) -> dict:
     dropped = 0
     incomplete: set[str] = set()
     corrupt: list[str] = []
+    cache_root = cache.resolve()
     for info in sorted(cache.glob("*.narinfo")):
         text = info.read_text(errors="replace")
         url = field(text, "URL")
-        nar = cache / url if url else None
-        reason = validate_nar(nar, text) if nar else "NAR ausente"
+        nar: Path | None = None
+        reason = ""
+        if not url:
+            reason = "sin URL"
+        else:
+            candidate = (cache / url).resolve()
+            if not candidate.is_relative_to(cache_root):
+                # No leer ni borrar nada fuera de la cache (path traversal).
+                reason = "URL fuera de la cache"
+            else:
+                nar = candidate
+                reason = validate_nar(nar, text)
         if not reason:
             continue
         if (index / info.name).is_file():
@@ -133,7 +157,7 @@ def validate(cache: Path, index: Path, done: Path) -> dict:
             dropped += 1
             continue
         info.unlink()
-        if nar and nar.is_file():
+        if nar is not None and nar.is_file():
             nar.unlink()
         incomplete.add(info.stem)
         corrupt.append(f"{info.stem}: {reason}")

@@ -249,9 +249,10 @@ mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
 # bootstrap); si existe, la firma es obligatoria.
 flake_registry_line=''
 if curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz" \
-    "$CACHE_URL/termux-flake.tar.gz" \
-    && curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz.sig" \
-    "$CACHE_URL/termux-flake.tar.gz.sig"; then
+    "$CACHE_URL/termux-flake.tar.gz"; then
+  curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz.sig" \
+    "$CACHE_URL/termux-flake.tar.gz.sig" \
+    || die "termux-flake.tar.gz publicado sin firma (.sig)"
   openssl pkeyutl -verify -pubin -inkey "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
     -rawin -in "$WORK/termux-flake.tar.gz" \
     -sigfile "$WORK/termux-flake.tar.gz.sig" >/dev/null \

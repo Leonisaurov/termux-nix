@@ -421,7 +421,9 @@ for path in requisites:
         continue
     if fields.get("version") != pkg.get("version"):
         continue
-    if fields.get("sha256") and fields.get("sha256") != pkg.get("sha256"):
+    # La huella completa exige el sha256 del .deb: sin él (p.ej. un payload
+    # propio con la misma versión) no se marca como hecho.
+    if not fields.get("sha256") or fields.get("sha256") != pkg.get("sha256"):
         continue
     extra.append(f"{name}\t{path}")
     already.add(name)
