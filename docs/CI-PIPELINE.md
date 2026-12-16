@@ -12,20 +12,44 @@ En cada push/PR:
 
 1. `bash -n` de harness, recetas, scripts y el E2E de bootstrap; `sh -n` de
    los shims legacy.
-2. `python3 -m py_compile` de `scripts/*.py`.
+2. `python3 -m py_compile` de `scripts/*.py` (incluido `scripts/impact.py`).
 3. Tests unitarios: `python3 -m unittest discover -s tests`.
 4. `shellcheck` de los scripts seleccionados.
 
+## `scripts/impact.py`
+
+Grafo de impacto estático de un cambio: `--changed-file F...` o
+`--git-range BASE..HEAD` (solo `git diff --name-only`). Emite JSON con los
+archivos, los componentes afectados, los niveles recomendados (`estatico`,
+`eval`, `cache`, `build_focalizado`, `integracion`, `global`) y targets de CI.
+Distingue reevaluar de reconstruir: un cambio del conversor o de metadatos
+queda en `eval`; solo una receta concreta pide `build:<pkg>`.
+
 ## `build.yml`
 
-Matriz `aarch64` + `x86_64`:
+Matriz `aarch64` + `x86_64` (dinámica: el input `arch` la reduce a una).
+
+`workflow_dispatch` acepta:
+
+- `arch`: `both` (default), `x86_64` o `aarch64`.
+- `packages`: lista separada por espacios, default `libgc libblake3 nix`;
+  cada nombre debe existir en `packages/`. Si incluye `nix`, se construyen
+  antes `libgc` y `libblake3`.
+- `eval_only`: solo `bash -n` de las recetas y source de su metadata (eval del
+  overlay); no construye ni publica nada.
+
+Pasos:
 
 1. Clona `termux/termux-packages` y materializa el overlay (`packages/*`).
-2. Construye en el contenedor oficial `ghcr.io/termux/package-builder`:
-   `libgc` → `libblake3` → `nix` (secuencial, mismo contenedor).
-3. Valida el `.deb` de `nix` con `scripts/validate-deb.sh`.
-4. Publica el `.deb` como artifact y en el Release `nix-debs` (lo consume el
-   bootstrap independiente).
+2. Restaura una cache por receta (`termux-build-<pkg>-<arch>-hash(packages/<pkg>/**)`)
+   sobre `.termux-build/<pkg>`, más la de descargas (`_cache`) con
+   `restore-keys`: un cambio en `nix` no invalida la de `libgc`.
+3. Construye en el contenedor oficial `ghcr.io/termux/package-builder` los
+   paquetes pedidos, secuenciales y en orden de dependencia: `libgc` →
+   `libblake3` → `nix` (con `-I`) → resto. Con cache hit no se fuerza `-f`.
+4. Valida el `.deb` de `nix` con `scripts/validate-deb.sh` (salvo `eval_only`).
+5. Publica el `.deb` como artifact y, fuera de PR/`eval_only`, en el Release
+   `nix-debs` con `SHA256SUMS` firmado (lo consume el bootstrap independiente).
 
 ## `cache.yml`
 
@@ -38,19 +62,27 @@ Genera la binary cache firmada, el perfil por defecto (`--profile`),
 
 ## `catalog.yml` (conversión del catálogo completo)
 
-Disparadores: manual y `schedule` diario.
+Disparadores: manual y `schedule` diario. `workflow_dispatch` acepta `arch`
+(`both`|`x86_64`|`aarch64`, matriz dinámica), `packages` (vacío = lote normal;
+si no, canarios concretos), `batch_size`, `max_batches`, `offset`,
+`download_cache`, `dry_run`, `force` y `release_tag`.
 
-1. `check`: convierte el índice APT de cada arquitectura y ejecuta la misma
+1. `validate`: sintaxis de `build-catalog.sh` y tests (`test_build_catalog`,
+   `test_catalog_checkpoint`, `test_impact`).
+2. `check`: convierte el índice APT de cada arquitectura y ejecuta la misma
    selección por huella que el build (`catalog-checkpoint.py select`). Si no
    hay pendientes, ni el índice ni el conversor cambiaron, los jobs de
-   construcción se saltan (`changed=false`).
-2. `catalog` (matriz x86_64/aarch64): convierte y construye como mucho
-   `max_batches` lotes de `batch_size` paquetes con `build-catalog.sh`,
+   construcción se saltan (`changed=false`). Con `packages` no se compara:
+   se fuerza el build focalizado.
+3. `catalog` (matriz x86_64/aarch64 según `arch`): convierte y construye como
+   mucho `max_batches` lotes de `batch_size` paquetes con `build-catalog.sh`,
    reintentando cada lote hasta 3 veces. Reanuda del checkpoint del Release
-   (`download_cache=false`: no descarga la cache acumulada).
-3. `release`: empaqueta la cache del lote + checkpoint + estado + claves, trocea
-   a <2 GiB y la publica en `catalog-cache`; después dispara `publish` para
-   ambas arquitecturas.
+   (`download_cache=false`: no descarga la cache acumulada). Con `packages`
+   se pasa `--package`: construye solo esos (aunque el checkpoint los marque
+   hechos), reutiliza la cache remota y hace un único lote.
+4. `release`: empaqueta la cache del lote + checkpoint + estado + claves, trocea
+   a <2 GiB y la publica en `catalog-cache`; después dispara `publish` solo
+   para las arquitecturas construidas en el run.
 
 ## `publish.yml` (binary cache HTTP plana)
 

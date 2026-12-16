@@ -20,6 +20,7 @@ jobs:
           bash -n scripts/build-bootstrap.sh
           bash -n dev/bootstrap-e2e.sh
           bash -n scripts/nix-bootstrap-init
+          bash -n scripts/termux-nix-bootstrap
           bash -n scripts/termux-nix
           bash -n scripts/termux-nix-activate
           for recipe in packages/*/build.sh; do bash -n "$recipe"; done
@@ -30,6 +31,7 @@ jobs:
           sh -n legacy/glibc-attempt/share/apt-env.sh
           sh -n legacy/glibc-attempt/share/profile.d-termux-nix.sh
           python3 -m py_compile scripts/*.py
+          python3 -m py_compile scripts/impact.py
           python3 -m py_compile dev/device-syscall-probe.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v

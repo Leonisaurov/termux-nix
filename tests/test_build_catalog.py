@@ -124,6 +124,39 @@ class CatalogSelectionTests(unittest.TestCase):
                          "--retry-failed"),
             ["beta", "alpha"])
 
+    def test_package_explicito_ignora_el_checkpoint(self):
+        # Un canario se reconstruye aunque el checkpoint lo marque hecho.
+        done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "x86_64"))
+        self.assertEqual(
+            self.run_dry("--package", "alpha", "--done-file", str(done)),
+            ["alpha"])
+
+    def test_package_acepta_comas_y_espacios(self):
+        self.assertEqual(self.run_dry("--package", "gamma,alpha"),
+                         ["gamma", "alpha"])
+        self.assertEqual(self.run_dry("--package", "gamma alpha"),
+                         ["gamma", "alpha"])
+
+    def test_package_repetible(self):
+        self.assertEqual(
+            self.run_dry("--package", "delta", "--package", "beta"),
+            ["delta", "beta"])
+
+    def test_package_desconocido_falla_claro(self):
+        proc = subprocess.run(
+            ["bash", str(SCRIPT), "--dry-run", "--arch", "x86_64",
+             "--index", str(self.index), "--out-dir", str(self.out),
+             "--package", "nope"],
+            capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("no presentes en el catálogo: nope", proc.stderr)
+
+    def test_package_no_construye_el_resto(self):
+        # Solo los pedidos: ni pendientes normales ni el lote por tamaño.
+        self.assertEqual(
+            self.run_dry("--package", "delta", "--max-packages", "3"),
+            ["delta"])
+
     def test_seleccion_estable(self):
         self.assertEqual(self.run_dry("--max-packages", "3"),
                          self.run_dry("--max-packages", "3"))

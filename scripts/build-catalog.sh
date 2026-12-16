@@ -57,6 +57,7 @@ max_packages=100
 max_jobs=2
 offset=0
 dry_run=0
+package_names=()
 
 usage() {
   cat >&2 <<'EOF'
@@ -84,6 +85,10 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --offset N         salta los primeros N pendientes (muestreo de un lote
                      representativo en cualquier punto del catálogo)
   --max-jobs N       builds en paralelo (default 2)
+  --package LISTA    construye explícitamente esos paquetes (repetible; acepta
+                     comas o espacios), aunque el checkpoint los marque hechos:
+                     sirve para probar una receta/canario. No construye el
+                     resto. Ignora --max-packages/--offset.
   --dry-run          imprime el lote elegido y sale sin construir
 EOF
 }
@@ -107,6 +112,12 @@ while [ $# -gt 0 ]; do
     --max-packages) max_packages=${2-}; shift 2 ;;
     --offset) offset=${2-}; shift 2 ;;
     --max-jobs) max_jobs=${2-}; shift 2 ;;
+    --package)
+      raw=${2-}
+      raw=${raw//,/ }
+      read -r -a names <<< "$raw" || true
+      package_names+=("${names[@]}")
+      shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) usage; die "argumento desconocido: $1" ;;
@@ -209,19 +220,36 @@ select_args=()
 [ "$retry_failed" -eq 0 ] || select_args+=(--retry-failed)
 [ "$reset_done" -eq 0 ] || select_args+=(--reset-done)
 [ "$strict_legacy" -eq 0 ] || select_args+=(--strict-legacy)
-python3 "$repo_root/scripts/catalog-checkpoint.py" select \
-  --packages-json "$catalog_dir/packages.json" \
-  --done-file "$done_file" --arch "$arch" --state-file "$state_file" \
-  --converter-rev "$converter_rev" \
-  --store-dir "$prefix/nix/store" \
-  --max-packages "$max_packages" --offset "$offset" \
-  --failed-file "$failed_file" \
-  --pending-out "$work_dir/pending-names.txt" \
-  --batch-out "$work_dir/batch-names.txt" \
-  --reasons-out "$work_dir/batch-reasons.tsv" \
-  "${select_args[@]}"
-mapfile -t pending_names < "$work_dir/pending-names.txt"
-mapfile -t batch_names < "$work_dir/batch-names.txt"
+if [ ${#package_names[@]} -gt 0 ]; then
+  # Selección explícita (canarios): se construyen aunque el checkpoint los
+  # marque hechos. No se toca el resto del catálogo.
+  missing=$(python3 - "$catalog_dir/packages.json" "${package_names[@]}" <<'PY'
+import json
+import sys
+
+spec = json.load(open(sys.argv[1]))
+print(" ".join(name for name in sys.argv[2:] if name not in spec))
+PY
+)
+  [ -z "$missing" ] || die "paquete(s) no presentes en el catálogo: $missing"
+  echo "== selección explícita: ${package_names[*]}"
+  batch_names=("${package_names[@]}")
+  : > "$work_dir/batch-reasons.tsv"
+else
+  python3 "$repo_root/scripts/catalog-checkpoint.py" select \
+    --packages-json "$catalog_dir/packages.json" \
+    --done-file "$done_file" --arch "$arch" --state-file "$state_file" \
+    --converter-rev "$converter_rev" \
+    --store-dir "$prefix/nix/store" \
+    --max-packages "$max_packages" --offset "$offset" \
+    --failed-file "$failed_file" \
+    --pending-out "$work_dir/pending-names.txt" \
+    --batch-out "$work_dir/batch-names.txt" \
+    --reasons-out "$work_dir/batch-reasons.tsv" \
+    "${select_args[@]}"
+  mapfile -t pending_names < "$work_dir/pending-names.txt"
+  mapfile -t batch_names < "$work_dir/batch-names.txt"
+fi
 if [ -s "$work_dir/batch-reasons.tsv" ]; then
   echo "== motivos del lote (primeros 15)"
   head -15 "$work_dir/batch-reasons.tsv"

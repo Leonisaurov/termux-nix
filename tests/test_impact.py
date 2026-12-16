@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Tests de scripts/impact.py: grafo de impacto estático (sin builds)."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "impact.py"
+
+
+def run_impact(*args, cwd=None):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        capture_output=True, text=True, cwd=cwd,
+    )
+
+
+class ImpactTests(unittest.TestCase):
+    def impact(self, *files):
+        args = []
+        for f in files:
+            args += ["--changed-file", f]
+        proc = run_impact(*args)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_docs_no_dispara_build(self):
+        out = self.impact("docs/CI-PIPELINE.md")
+        self.assertEqual(out["components"], ["docs"])
+        self.assertEqual(out["levels"], ["estatico"])
+        self.assertEqual(out["targets"], ["lint"])
+        self.assertEqual(out["rebuild"], [])
+        self.assertFalse(out["reevaluate"])
+        self.assertNotIn("build_focalizado", out["levels"])
+        self.assertNotIn("global", out["levels"])
+
+    def test_cambio_de_tests_solo_estatico(self):
+        out = self.impact("tests/test_converter.py")
+        self.assertEqual(out["components"], ["tests"])
+        self.assertEqual(out["levels"], ["estatico"])
+
+    def test_receta_libblake3_solo_ese_paquete(self):
+        out = self.impact("packages/libblake3/build.sh")
+        self.assertIn("recipes", out["components"])
+        self.assertIn("build_focalizado", out["levels"])
+        self.assertEqual(out["rebuild"], ["libblake3"])
+        self.assertIn("build:libblake3", out["targets"])
+        self.assertNotIn("build:nix", out["targets"])
+
+    def test_patch_de_nix_solo_reconstruye_nix(self):
+        out = self.impact("packages/nix/0001-meson-android-as-linux.patch")
+        self.assertEqual(out["rebuild"], ["nix"])
+        self.assertIn("build:nix", out["targets"])
+        self.assertNotIn("build:libblake3", out["targets"])
+        self.assertNotIn("build:libgc", out["targets"])
+
+    def test_frontend_sin_build_de_catalogo(self):
+        out = self.impact("scripts/termux-nix")
+        self.assertIn("frontend", out["components"])
+        self.assertIn("estatico", out["levels"])
+        self.assertIn("integracion", out["levels"])
+        self.assertNotIn("build_focalizado", out["levels"])
+        self.assertNotIn("global", out["levels"])
+        self.assertNotIn("catalog", out["targets"])
+        self.assertEqual(out["rebuild"], [])
+
+    def test_publish_no_reconstruye_catalogo(self):
+        out = self.impact("scripts/publish-cache.sh")
+        self.assertIn("publish", out["components"])
+        self.assertEqual(out["levels"], ["estatico", "integracion"])
+        self.assertNotIn("build_focalizado", out["levels"])
+        self.assertNotIn("catalog", out["targets"])
+        self.assertEqual(out["rebuild"], [])
+
+    def test_conversor_reevalua_sin_reconstruir(self):
+        out = self.impact("scripts/termux-apt-to-nix.py")
+        self.assertIn("converter", out["components"])
+        self.assertIn("catalog-generator", out["components"])
+        self.assertIn("eval", out["levels"])
+        self.assertNotIn("build_focalizado", out["levels"])
+        self.assertNotIn("global", out["levels"])
+        self.assertTrue(out["reevaluate"])
+        self.assertEqual(out["rebuild"], [])
+
+    def test_varias_rutas_agregan(self):
+        out = self.impact("docs/CI-PIPELINE.md",
+                          "packages/libblake3/build.sh",
+                          "packages/nix/build.sh")
+        self.assertEqual(out["rebuild"], ["libblake3", "nix"])
+        self.assertEqual(out["components"], ["docs", "recipes"])
+        self.assertIn("build:libblake3", out["targets"])
+        self.assertIn("build:nix", out["targets"])
+        # Un componente documental no rebaja el nivel más caro del conjunto.
+        self.assertEqual(out["levels"],
+                         ["estatico", "build_focalizado"])
+
+    def test_ruta_desconocida_solo_estatica(self):
+        out = self.impact("NOTAS.txt")
+        self.assertEqual(out["levels"], ["estatico"])
+        self.assertEqual(out["components"], [])
+
+    def test_git_range(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name)
+        git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.com"]
+
+        def call(*args):
+            subprocess.run([*git, *args], cwd=repo, check=True,
+                           capture_output=True, text=True)
+
+        call("init", "-q")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "a.md").write_text("x\n")
+        call("add", ".")
+        call("commit", "-qm", "docs")
+        (repo / "packages" / "nix").mkdir(parents=True)
+        (repo / "packages" / "nix" / "p.patch").write_text("x\n")
+        call("add", ".")
+        call("commit", "-qm", "nix")
+
+        proc = run_impact("--git-range", "HEAD~1..HEAD", cwd=repo)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["files"], ["packages/nix/p.patch"])
+        self.assertEqual(out["rebuild"], ["nix"])
+
+    def test_sin_rutas_es_error(self):
+        proc = run_impact()
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("no hay archivos cambiados", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

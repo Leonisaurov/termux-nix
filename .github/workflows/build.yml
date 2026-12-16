@@ -2,6 +2,20 @@ name: build
 
 on:
   workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura a construir'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      packages:
+        description: 'Paquetes separados por espacios (deben existir en packages/)'
+        default: 'libgc libblake3 nix'
+        required: false
+      eval_only:
+        description: 'Solo valida sintaxis de recetas y evalúa el overlay (sin construir)'
+        type: boolean
+        default: false
   push:
     paths:
       - 'packages/**'
@@ -24,18 +38,86 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [aarch64, x86_64]
+        # both es el default (también en push/PR, donde inputs.arch no existe).
+        arch: ${{ fromJSON(inputs.arch == 'x86_64' && '["x86_64"]' || inputs.arch == 'aarch64' && '["aarch64"]' || '["aarch64","x86_64"]') }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Restore termux-packages build cache
+      - name: Resolver plan de build
+        id: plan
+        env:
+          INPUT_PACKAGES: ${{ inputs.packages }}
+        run: |
+          set -euo pipefail
+          requested="${INPUT_PACKAGES:-libgc libblake3 nix}"
+          read -r -a pkgs <<< "$requested"
+          [ ${#pkgs[@]} -gt 0 ] || { echo "::error::lista de paquetes vacía"; exit 1; }
+          for p in "${pkgs[@]}"; do
+            [ -n "$p" ] || { echo "::error::nombre de paquete vacío"; exit 1; }
+            case "$p" in
+              *[!A-Za-z0-9._+-]*) echo "::error::nombre de paquete inválido: $p"; exit 1 ;;
+            esac
+            [ -d "packages/$p" ] \
+              || { echo "::error::paquete desconocido: $p (no existe packages/$p)"; exit 1; }
+          done
+          has() { local needle=$1 p; for p in "${pkgs[@]}"; do [ "$p" = "$needle" ] && return 0; done; return 1; }
+          want_libgc=false want_libblake3=false want_nix=false
+          has libgc && want_libgc=true
+          has libblake3 && want_libblake3=true
+          has nix && want_nix=true
+          # nix se enlaza contra las versiones del overlay: sus deps se
+          # construyen/instalan antes en el mismo contenedor.
+          [ "$want_nix" = true ] && { want_libgc=true; want_libblake3=true; }
+          others=()
+          for p in "${pkgs[@]}"; do
+            case "$p" in libgc|libblake3|nix) ;; *) others+=("$p") ;; esac
+          done
+          {
+            echo "requested=${pkgs[*]}"
+            echo "want_libgc=$want_libgc"
+            echo "want_libblake3=$want_libblake3"
+            echo "want_nix=$want_nix"
+            echo "others=${others[*]:-}"
+          } >> "$GITHUB_OUTPUT"
+
+      # Una cache por receta: un cambio en packages/nix no invalida la de
+      # libgc. Los paths son los subdirectorios que el contenedor de
+      # termux-packages usa dentro del volumen .termux-build.
+      - name: Cache libgc
+        id: cache-libgc
+        if: ${{ steps.plan.outputs.want_libgc == 'true' }}
         uses: actions/cache@v4
         with:
-          path: .termux-build
-          # Sin restore-keys: una cache de otra revisión de las recetas haría
-          # que build-package.sh reutilice binarios viejos (p. ej. sin RUNPATH).
-          # v2: la cache v1 quedó envenenada con binarios sin RUNPATH.
-          key: termux-build-v2-${{ matrix.arch }}-${{ hashFiles('packages/**') }}
+          path: .termux-build/libgc
+          key: termux-build-libgc-${{ matrix.arch }}-${{ hashFiles('packages/libgc/**') }}
+
+      - name: Cache libblake3
+        id: cache-libblake3
+        if: ${{ steps.plan.outputs.want_libblake3 == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: .termux-build/libblake3
+          key: termux-build-libblake3-${{ matrix.arch }}-${{ hashFiles('packages/libblake3/**') }}
+
+      - name: Cache nix
+        id: cache-nix
+        if: ${{ steps.plan.outputs.want_nix == 'true' }}
+        uses: actions/cache@v4
+        with:
+          # Sin restore-keys: una cache de otra revisión haría que
+          # build-package.sh reutilice binarios viejos (p. ej. sin RUNPATH).
+          path: .termux-build/nix
+          key: termux-build-nix-${{ matrix.arch }}-${{ hashFiles('packages/nix/**') }}
+
+      - name: Cache descargas de termux-packages
+        if: ${{ !inputs.eval_only }}
+        uses: actions/cache@v4
+        with:
+          # Solo tarballs descargados por URL+sha256: restore-keys es seguro
+          # aquí (a diferencia de la cache de builds).
+          path: .termux-build/_cache
+          key: termux-download-${{ matrix.arch }}-${{ hashFiles('packages/**') }}
+          restore-keys: termux-download-${{ matrix.arch }}-
 
       - name: Free disk space
         run: |
@@ -46,6 +128,7 @@ jobs:
           df -h /
 
       - name: Materialize termux-packages + overlay
+        if: ${{ !inputs.eval_only }}
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/termux/termux-packages.git "$GITHUB_WORKSPACE/termux-packages"
@@ -55,26 +138,100 @@ jobs:
             cp -a "$recipe" "$GITHUB_WORKSPACE/termux-packages/packages/$name"
           done
 
-      - name: Build overlay dependencies and nix
+      - name: Eval de recetas y overlay (sin construir)
+        if: ${{ inputs.eval_only }}
+        env:
+          ARCH: ${{ matrix.arch }}
+          REQUESTED: ${{ steps.plan.outputs.requested }}
+        run: |
+          set -euo pipefail
+          # Sintaxis de todas las recetas del overlay.
+          for recipe in packages/*/build.sh; do bash -n "$recipe"; done
+          # Evalúa la metadata de las pedidas sourceándolas con el entorno
+          # mínimo del builder, sin ejecutar ningún paso de build.
+          for pkg in $REQUESTED; do
+            (
+              set +u
+              TERMUX_PREFIX=/data/data/com.termux/files/usr
+              TERMUX_ARCH=$ARCH
+              TERMUX_PKG_NAME=$pkg
+              # shellcheck disable=SC1090
+              source "packages/$pkg/build.sh"
+              set -u
+              : "${TERMUX_PKG_VERSION:?falta TERMUX_PKG_VERSION en $pkg}"
+              echo "eval $pkg: version=$TERMUX_PKG_VERSION arch=$ARCH"
+            )
+          done
+
+      - name: Build libgc
+        if: ${{ !inputs.eval_only && steps.plan.outputs.want_libgc == 'true' }}
         working-directory: termux-packages
         env:
+          ARCH: ${{ matrix.arch }}
+          CACHE_HIT: ${{ steps.cache-libgc.outputs.cache-hit }}
           TERMUX_DOCKER_RUN_EXTRA_ARGS: >-
             --cpus=4 --memory=8g
             --volume ${{ github.workspace }}/.termux-build:/home/builder/.termux-build
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/.termux-build"
-          # libgc (C++ habilitado) y libblake3 primero: nix depende de las
-          # versiones del overlay, no de las del repo oficial.
-          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libgc"
-          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -f libblake3"
+          # Cache hit: sin -f se reutiliza lo compilado (pero se reinstala en el
+          # prefijo, efímero, que nix necesita con -I).
+          force=-f
+          [ "$CACHE_HIT" = true ] && force=
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a $ARCH $force libgc"
+
+      - name: Build libblake3
+        if: ${{ !inputs.eval_only && steps.plan.outputs.want_libblake3 == 'true' }}
+        working-directory: termux-packages
+        env:
+          ARCH: ${{ matrix.arch }}
+          CACHE_HIT: ${{ steps.cache-libblake3.outputs.cache-hit }}
+          TERMUX_DOCKER_RUN_EXTRA_ARGS: >-
+            --cpus=4 --memory=8g
+            --volume ${{ github.workspace }}/.termux-build:/home/builder/.termux-build
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.termux-build"
+          force=-f
+          [ "$CACHE_HIT" = true ] && force=
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a $ARCH $force libblake3"
+
+      - name: Build nix
+        if: ${{ !inputs.eval_only && steps.plan.outputs.want_nix == 'true' }}
+        working-directory: termux-packages
+        env:
+          ARCH: ${{ matrix.arch }}
+          TERMUX_DOCKER_RUN_EXTRA_ARGS: >-
+            --cpus=4 --memory=8g
+            --volume ${{ github.workspace }}/.termux-build:/home/builder/.termux-build
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.termux-build"
           # -I: descarga las dependencias oficiales ya compiladas sin borrar los
           # archivos existentes del prefijo; así sobreviven nuestro libgc con
           # C++ y libblake3 del overlay (con -i se reinstalaría el libgc oficial
           # sin gc_cpp.h).
-          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a ${{ matrix.arch }} -I nix"
+          ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a $ARCH -I nix"
+
+      - name: Build resto de paquetes pedidos
+        if: ${{ !inputs.eval_only && steps.plan.outputs.others != '' }}
+        working-directory: termux-packages
+        env:
+          ARCH: ${{ matrix.arch }}
+          OTHERS: ${{ steps.plan.outputs.others }}
+          TERMUX_DOCKER_RUN_EXTRA_ARGS: >-
+            --cpus=4 --memory=8g
+            --volume ${{ github.workspace }}/.termux-build:/home/builder/.termux-build
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.termux-build"
+          for pkg in $OTHERS; do
+            ./scripts/run-docker.sh bash -lc "cd /home/builder/termux-packages && ./build-package.sh -a $ARCH -f $pkg"
+          done
 
       - name: Validate ELF (Bionic, no glibc, no host paths)
+        if: ${{ !inputs.eval_only && steps.plan.outputs.want_nix == 'true' }}
         run: |
           set -euo pipefail
           DEB=$(find termux-packages/output -name 'nix_*.deb' | head -1)
@@ -82,15 +239,15 @@ jobs:
           scripts/validate-deb.sh --arch ${{ matrix.arch }} --require-rpath "$DEB"
 
       - name: Upload .deb
-        if: always()
+        if: ${{ always() && !inputs.eval_only }}
         uses: actions/upload-artifact@v4
         with:
-          name: nix-${{ matrix.arch }}
-          path: termux-packages/output/nix_*.deb
+          name: debs-${{ matrix.arch }}
+          path: termux-packages/output/*.deb
           if-no-files-found: error
 
       - name: Publicar .deb en el Release nix-debs
-        if: github.event_name != 'pull_request' && success()
+        if: ${{ github.event_name != 'pull_request' && !inputs.eval_only && steps.plan.outputs.want_nix == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}

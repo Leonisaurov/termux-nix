@@ -11,6 +11,15 @@ name: catalog
 on:
   workflow_dispatch:
     inputs:
+      arch:
+        description: 'Arquitectura a construir'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      packages:
+        description: 'Paquetes concretos separados por espacios (vacío = lote normal)'
+        default: ''
+        required: false
       batch_size:
         description: 'Paquetes por lote'
         default: '150'
@@ -62,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/build-catalog.sh
-          python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint -v
+          python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint tests.test_impact -v
 
   check:
     # Decide si hay algo nuevo comparando el estado publicado con el índice
@@ -79,8 +88,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag || 'catalog-cache' }}
           FORCE: ${{ inputs.force || 'false' }}
+          PACKAGES: ${{ inputs.packages || '' }}
         run: |
           set -euo pipefail
+          if [ -n "$PACKAGES" ]; then
+            # Build focalizado (canarios): no se compara el catálogo global.
+            echo "packages=$PACKAGES: build focalizado, se omite la comparación global"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           work=$RUNNER_TEMP/check
           mkdir -p "$work"
           changed=false
@@ -133,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, aarch64]
+        arch: ${{ fromJSON(inputs.arch == 'x86_64' && '["x86_64"]' || inputs.arch == 'aarch64' && '["aarch64"]' || '["x86_64","aarch64"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -249,6 +265,7 @@ jobs:
           BATCH_SIZE: ${{ inputs.batch_size || '300' }}
           MAX_BATCHES: ${{ inputs.max_batches || '2' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          PACKAGES: ${{ inputs.packages || '' }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/catalog-$ARCH"
@@ -261,6 +278,12 @@ jobs:
           fi
           dry_args=()
           if [ "$DRY_RUN" = true ]; then dry_args=(--dry-run); fi
+          pkg_args=()
+          if [ -n "$PACKAGES" ]; then
+            # Canarios: build-catalog.sh construye explícitamente esta lista
+            # (aunque el checkpoint los marque hechos) y nada más.
+            pkg_args=(--package "$PACKAGES")
+          fi
           for _ in $(seq 1 "$MAX_BATCHES"); do
             cache_args=()
             if [ -d "$OUT/cache" ]; then
@@ -289,7 +312,7 @@ jobs:
                   --max-packages "$BATCH_SIZE" \
                   --offset "${{ inputs.offset || '0' }}" \
                   --retry-failed \
-                  "${key_args[@]}" "${cache_args[@]}" "${dry_args[@]}"; then
+                  "${key_args[@]}" "${cache_args[@]}" "${dry_args[@]}" "${pkg_args[@]}"; then
                 ok=1
                 break
               fi
@@ -298,6 +321,9 @@ jobs:
             done
             [ "$ok" -eq 1 ] || { echo "el lote agotó los reintentos" >&2; exit 1; }
             [ "$DRY_RUN" = true ] && break
+            # Focalizado: un solo lote con los paquetes pedidos; el resto del
+            # catálogo no se toca.
+            [ -z "$PACKAGES" ] || break
             size=$(sed -n 's/^BATCH_SIZE=//p' "$OUT/batch.env")
             [ "${size:-0}" -gt 0 ] || break
           done
@@ -417,9 +443,17 @@ jobs:
                 --repo "$GITHUB_REPOSITORY"
             done
           done
-          # Encadena la publicación de la cache HTTP plana (narinfo + NAR).
+          # Encadena la publicación de la cache HTTP plana (narinfo + NAR),
+          # solo para las arquitecturas que realmente construyeron en este run.
           # Sin `|| true`: si el dispatch falla, el run queda en rojo y se ve.
-          for arch in x86_64 aarch64; do
+          arches=()
+          for dir in artifacts/catalog-*; do
+            [ -d "$dir" ] || continue
+            [ -e "$dir/batch.env" ] || [ -e "$dir/cache" ] || continue
+            arches+=("${dir#artifacts/catalog-}")
+          done
+          [ ${#arches[@]} -gt 0 ] || { echo "sin arquitecturas construidas" >&2; exit 1; }
+          for arch in "${arches[@]}"; do
             dispatched=0
             for attempt in 1 2 3; do
               if gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
