@@ -49,6 +49,24 @@ export NIX_CONF_DIR="$CONF_DIR"
 die() { printf 'termux-nix: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix: %s\n' "$*" >&2; }
 
+# Instrumentación opcional de tiempos (TERMUX_NIX_TIMING=1, apagada por
+# defecto): líneas "timing: <fase> <segundos>" a stderr. SECONDS es builtin,
+# así que no hay forks; apagada no imprime nada ni cambia stdout/stderr.
+TIMING=0
+if [ "${TERMUX_NIX_TIMING:-0}" = 1 ]; then TIMING=1; fi
+_TIMING_T0=0
+timing_start() { if [ "$TIMING" -eq 1 ]; then _TIMING_T0=$SECONDS; fi; }
+timing_mark() { # fase: segundos desde la marca anterior
+    [ "$TIMING" -eq 1 ] || return 0
+    local now=$SECONDS
+    printf 'timing: %s %s\n' "$1" $((now - _TIMING_T0)) >&2
+    _TIMING_T0=$now
+}
+timing_since() { # fase inicio
+    [ "$TIMING" -eq 1 ] || return 0
+    printf 'timing: %s %s\n' "$1" $((SECONDS - $2)) >&2
+}
+
 usage() {
     awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" 2>/dev/null || true
 }
@@ -110,18 +128,52 @@ nix_tool() {
     NIX_CONF_DIR="$CONF_DIR" "$cand" "$@"
 }
 
-catalog_lookup() {
-    local name=$1
+# Catálogo en memoria una sola vez por proceso: antes cada lookup/version/
+# package_name_of lanzaba un awk que recorría catalog.tsv (3068+ líneas) y
+# en el teléfono se pagaba por cada path instalado.
+_CATALOG_LOADED=''
+_CATALOG_NAMES=()
+declare -A _CATALOG_PATH=() _CATALOG_VERSION=() _CATALOG_NAME_BY_PATH=()
+
+catalog_invalidate() {
+    _CATALOG_LOADED=''
+    _CATALOG_NAMES=()
+    _CATALOG_PATH=()
+    _CATALOG_VERSION=()
+    _CATALOG_NAME_BY_PATH=()
+}
+
+catalog_load_once() {
     [ -f "$CATALOG" ] || return 1
-    awk -F'\t' -v n="$name" '$1 == n { print $3; found = 1; exit }
-        END { exit(found ? 0 : 1) }' "$CATALOG"
+    [ -z "$_CATALOG_LOADED" ] || return 0
+    local name version path _rest
+    # `|| [ -n "$name" ]`: también procesa la última línea sin salto final,
+    # como hacía awk.
+    while IFS=$'\t' read -r name version path _rest || [ -n "$name" ]; do
+        [ -n "$name" ] || continue
+        # Primera aparición, igual que el awk con `exit` anterior.
+        if [ -z "${_CATALOG_PATH[$name]+x}" ]; then
+            _CATALOG_PATH[$name]=$path
+            _CATALOG_VERSION[$name]=$version
+            _CATALOG_NAMES+=("$name")
+        fi
+        if [ -n "$path" ] && [ -z "${_CATALOG_NAME_BY_PATH[$path]+x}" ]; then
+            _CATALOG_NAME_BY_PATH[$path]=$name
+        fi
+    done < "$CATALOG"
+    _CATALOG_LOADED=1
+}
+
+catalog_lookup() {
+    catalog_load_once || return 1
+    [ -n "${_CATALOG_PATH[$1]+x}" ] || return 1
+    printf '%s\n' "${_CATALOG_PATH[$1]}"
 }
 
 catalog_version() {
-    local name=$1
-    [ -f "$CATALOG" ] || return 1
-    awk -F'\t' -v n="$name" '$1 == n { print $2; found = 1; exit }
-        END { exit(found ? 0 : 1) }' "$CATALOG"
+    catalog_load_once || return 1
+    [ -n "${_CATALOG_VERSION[$1]+x}" ] || return 1
+    printf '%s\n' "${_CATALOG_VERSION[$1]}"
 }
 
 # URL base de la binary cache remota: primer substituter http(s) de nix.conf.
@@ -146,8 +198,29 @@ http_get() { # url destino
     fi
 }
 
+# Caché del perfil por transacción: `nix-env -q --out-path` se lanzaba varias
+# veces por operación (instalados previos, cierre, verificación, sync). Se
+# invalida en cada mutación del perfil (nix-env -i/-e/--set/--rollback).
+_PROFILE_PATHS_CACHE=''
+_PROFILE_PATHS=()
+
+profile_paths_invalidate() {
+    _PROFILE_PATHS_CACHE=''
+    _PROFILE_PATHS=()
+}
+
 profile_installed_paths() {
-    nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null | awk 'NF { print $NF }'
+    if [ "$_PROFILE_PATHS_CACHE" = 1 ]; then
+        [ ${#_PROFILE_PATHS[@]} -eq 0 ] \
+            || printf '%s\n' "${_PROFILE_PATHS[@]}"
+        return 0
+    fi
+    local -a paths=()
+    mapfile -t paths < <(nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null \
+        | awk 'NF { print $NF }')
+    _PROFILE_PATHS=("${paths[@]}")
+    _PROFILE_PATHS_CACHE=1
+    [ ${#paths[@]} -eq 0 ] || printf '%s\n' "${paths[@]}"
 }
 
 # Nombre de paquete de un output: termux-meta (pkg=), el catálogo por path o,
@@ -160,20 +233,20 @@ package_name_of() {
         name=$(sed -n 's/^pkg=//p' "$meta" | head -1)
         [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
     fi
-    if [ -f "$CATALOG" ]; then
-        if awk -F'\t' -v p="$path" '$3 == p { print $1; found = 1; exit }
-                END { exit(found ? 0 : 1) }' "$CATALOG"; then
+    if catalog_load_once; then
+        if [ -n "${_CATALOG_NAME_BY_PATH[$path]+x}" ]; then
+            printf '%s\n' "${_CATALOG_NAME_BY_PATH[$path]}"
             return 0
         fi
         base=${path##*/}
         base=${base#*-}
         base=${base#termux-}
-        while IFS=$'\t' read -r name _; do
+        for name in "${_CATALOG_NAMES[@]}"; do
             [ -n "$name" ] || continue
             case "$base" in
                 "$name"-*) [ ${#name} -gt ${#best} ] && best=$name ;;
             esac
-        done < "$CATALOG"
+        done
         [ -n "$best" ] && { printf '%s\n' "$best"; return 0; }
     fi
     return 1
@@ -189,47 +262,87 @@ package_version_of() {
 # pkg update verifica la firma de catalog.tsv antes de aceptarlo.
 CATALOG_METADATA_PUB='MCowBQYDK2VwAyEAfNaV/CbLir2EoRvFeyoA/77Wck1k8Mkx2hYe24H47ig='
 
-version_newer() { # candidata instalada (comparación Debian, con epoch)
-    [ "$1" != "$2" ] || return 1
-    if command -v python3 >/dev/null 2>&1; then
-        python3 - "$1" "$2" <<'PY'
-import sys
-def order(c):
-    if c == '~': return -1
-    if not c or c.isdigit(): return 0
-    return ord(c) if c.isalpha() else ord(c) + 256
-def verrevcmp(a, b):
-    i = j = 0
-    while i < len(a) or j < len(b):
-        first = 0
-        while (i < len(a) and not a[i].isdigit()) or (j < len(b) and not b[j].isdigit()):
-            oa = order(a[i] if i < len(a) else ''); ob = order(b[j] if j < len(b) else '')
-            if oa != ob: return -1 if oa < ob else 1
-            i += 1; j += 1
-        while i < len(a) and a[i] == '0': i += 1
-        while j < len(b) and b[j] == '0': j += 1
-        while i < len(a) and j < len(b) and a[i].isdigit() and b[j].isdigit():
-            if not first and a[i] != b[j]: first = -1 if a[i] < b[j] else 1
-            i += 1; j += 1
-        if i < len(a) and a[i].isdigit(): return 1
-        if j < len(b) and b[j].isdigit(): return -1
-        if first: return first
-    return 0
-def split(v):
-    epoch = 0
-    if ':' in v:
-        h, _, r = v.partition(':')
-        if h.isdigit(): epoch, v = int(h), r
-    u, sep, rev = v.rpartition('-')
-    return epoch, (u if sep else v), (rev if sep else '')
-ea, ua, ra = split(sys.argv[1]); eb, ub, rb = split(sys.argv[2])
-c = (ea > eb) - (ea < eb) or verrevcmp(ua, ub) or verrevcmp(ra, rb)
-sys.exit(0 if c >= 0 else 1)
-PY
-        return $?
+# Comparación Debian (epoch, upstream, revision) en bash puro: pkg upgrade la
+# usaba por paquete con un fork de python3. Misma semántica que dpkg: '~'
+# ordena antes que todo, los dígitos se comparan numéricamente y la revisión
+# es lo que sigue al último '-'.
+_vercmp_order() { # char → _ORD (0 vacío/dígito, -1 '~', ASCII, +256 si no alfa)
+    local c=$1 n
+    case "$c" in
+        '~') _ORD=-1 ;;
+        ''|[0-9]) _ORD=0 ;;
+        *)
+            printf -v n '%d' "'$c"
+            case "$c" in
+                [a-zA-Z]) _ORD=$n ;;
+                *) _ORD=$((n + 256)) ;;
+            esac
+            ;;
+    esac
+}
+
+_verrevcmp() { # a b → _VRC (-1, 0 o 1)
+    local a=$1 b=$2 i=0 j=0 la=${#1} lb=${#2} first ca cb oa ob
+    while [ "$i" -lt "$la" ] || [ "$j" -lt "$lb" ]; do
+        first=0
+        while { [ "$i" -lt "$la" ] && [[ ${a:i:1} != [0-9] ]]; } \
+                || { [ "$j" -lt "$lb" ] && [[ ${b:j:1} != [0-9] ]]; }; do
+            ca=${a:i:1}; cb=${b:j:1}
+            _vercmp_order "$ca"; oa=$_ORD
+            _vercmp_order "$cb"; ob=$_ORD
+            if [ "$oa" -ne "$ob" ]; then
+                if [ "$oa" -lt "$ob" ]; then _VRC=-1; else _VRC=1; fi
+                return 0
+            fi
+            i=$((i + 1)); j=$((j + 1))
+        done
+        while [ "$i" -lt "$la" ] && [ "${a:i:1}" = 0 ]; do i=$((i + 1)); done
+        while [ "$j" -lt "$lb" ] && [ "${b:j:1}" = 0 ]; do j=$((j + 1)); done
+        while [ "$i" -lt "$la" ] && [ "$j" -lt "$lb" ] \
+                && [[ ${a:i:1} == [0-9] ]] && [[ ${b:j:1} == [0-9] ]]; do
+            if [ "$first" -eq 0 ] && [ "${a:i:1}" != "${b:j:1}" ]; then
+                if [[ ${a:i:1} < ${b:j:1} ]]; then first=-1; else first=1; fi
+            fi
+            i=$((i + 1)); j=$((j + 1))
+        done
+        if [ "$i" -lt "$la" ] && [[ ${a:i:1} == [0-9] ]]; then _VRC=1; return 0; fi
+        if [ "$j" -lt "$lb" ] && [[ ${b:j:1} == [0-9] ]]; then _VRC=-1; return 0; fi
+        if [ "$first" -ne 0 ]; then _VRC=$first; return 0; fi
+    done
+    _VRC=0
+}
+
+_version_split() { # v → _VS_EPOCH _VS_UP _VS_REV
+    local v=$1 head
+    _VS_EPOCH=0
+    if [[ $v == *:* ]]; then
+        head=${v%%:*}
+        if [[ $head =~ ^[0-9]+$ ]]; then
+            _VS_EPOCH=$((10#$head))
+            v=${v#*:}
+        fi
     fi
-    # Sin python3: sort -V no entiende epoch (degrada, no inventa).
-    [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+    if [[ $v == *-* ]]; then
+        _VS_UP=${v%-*}
+        _VS_REV=${v##*-}
+    else
+        _VS_UP=$v
+        _VS_REV=''
+    fi
+}
+
+version_newer() { # instalada candidata: 0 si la instalada ya es >= candidata
+    [ "$1" != "$2" ] || return 1
+    local LC_ALL=C ea eb c ua ub ra rb
+    _version_split "$1"; ea=$_VS_EPOCH; ua=$_VS_UP; ra=$_VS_REV
+    _version_split "$2"; eb=$_VS_EPOCH; ub=$_VS_UP; rb=$_VS_REV
+    if [ "$ea" -ne "$eb" ]; then
+        if [ "$ea" -gt "$eb" ]; then c=1; else c=-1; fi
+    else
+        _verrevcmp "$ua" "$ub"; c=$_VRC
+        if [ "$c" -eq 0 ]; then _verrevcmp "$ra" "$rb"; c=$_VRC; fi
+    fi
+    [ "$c" -ge 0 ]
 }
 
 # Binario nix-env capturado al inicio de la transacción: el rollback debe
@@ -248,6 +361,7 @@ nix_env_rollback() {
     else
         nix_tool nix-env -p "$PROFILE" --rollback
     fi
+    profile_paths_invalidate
 }
 
 
@@ -428,9 +542,14 @@ activation_engine() {
 # no truncar el script en ejecución. El rollback de generación también
 # resincroniza (vuelve a los scripts de esa generación).
 sync_own_tools() {
-    local p f tmp
+    local p f tmp name
+    catalog_load_once || true
     for p in $(profile_installed_paths); do
-        [ "$(package_name_of "$p" || true)" = termux-nix ] || continue
+        # Mapa path→name ya cargado; package_name_of (termux-meta) solo para
+        # paths que no están en el catálogo.
+        name=${_CATALOG_NAME_BY_PATH[$p]:-}
+        [ -n "$name" ] || name=$(package_name_of "$p" || true)
+        [ "$name" = termux-nix ] || continue
         [ -d "$p/nix/bin" ] || return 0
         mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
         for f in "$p"/nix/bin/*; do
@@ -502,10 +621,13 @@ stale_store_links_exist() { # generation
 }
 
 after_profile_change() { # previous generation: activa o revierte el perfil
-    local prev=$1 new engine_sha_before engine_sha_after
+    local prev=$1 new engine_sha_before engine_sha_after t0=0
     new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
     [ "$new" != "$prev" ] || return 0
+    # La generación cambió: el conjunto de paths instalados ya no es el cacheado.
+    profile_paths_invalidate
     engine_sha_before=$(sha256_file "$(activation_engine || true)" 2>/dev/null || true)
+    if [ "$TIMING" -eq 1 ]; then t0=$SECONDS; fi
     if ! activate_generation "$new" "$prev" keep; then
         note "la activación falló; se revierte el perfil a la generación anterior"
         # Con el nix-env capturado al inicio de la transacción (el viejo):
@@ -514,7 +636,10 @@ after_profile_change() { # previous generation: activa o revierte el perfil
             || note "AVISO: no se pudo revertir el perfil; revisa con termux-nix status"
         die "cambio de pkg revertido"
     fi
+    timing_since activate "$t0"
+    if [ "$TIMING" -eq 1 ]; then t0=$SECONDS; fi
     sync_own_tools
+    timing_since sync_tools "$t0"
     engine_sha_after=$(sha256_file "$(activation_engine || true)" 2>/dev/null || true)
     # Auto-actualización del gestor: si el motor que activó era el viejo
     # (cambió con sync_own_tools) y quedan enlaces obsoletos del store, se
@@ -951,10 +1076,11 @@ install_missing_closure() { # spec-path...
     done
     note "completando el cierre: ${#uniq[@]} dependencias"
     nix_tool nix-env -p "$PROFILE" -i "${uniq[@]}"
+    profile_paths_invalidate
 }
 
 pkg_install() {
-    local arg path specs=() opts=() prev p
+    local arg path specs=() opts=() prev p t_total=0
     for arg in "$@"; do
         case "$arg" in
             -* ) opts+=("$arg") ;;
@@ -973,7 +1099,10 @@ pkg_install() {
     done
     [ ${#specs[@]} -gt 0 ] || die "nada que instalar"
     require_python3
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
+    timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
     local prev_snap=$STATE_DIR/.prev-installed.$$
@@ -984,6 +1113,8 @@ pkg_install() {
         --option stalled-download-timeout 60 --option connect-timeout 10 \
         --option filetransfer-retry-attempts 3 \
         "${opts[@]}" -i "${specs[@]}"
+    profile_paths_invalidate
+    timing_mark install_nix_env
     if ! install_missing_closure "${specs[@]}"; then
         note "falló completar el cierre; se revierte el perfil"
         rollback_profile_to "$prev" || true
@@ -991,6 +1122,7 @@ pkg_install() {
         lock_release
         die "instalación abortada: no se pudo completar el cierre de dependencias"
     fi
+    timing_mark closure
     # Verificación transaccional completa (dependencias y Conflicts/
     # Breaks de lo nuevo contra el universo final) ya con todo realizado
     # y antes de activar nada.
@@ -1003,13 +1135,15 @@ pkg_install() {
         lock_release
         die "instalación rechazada (Conflicts/dependencias)"
     fi
+    timing_mark verify
     rm -f "$prev_snap"
     after_profile_change "$prev"
     lock_release
+    timing_since total "$t_total"
 }
 
 pkg_remove() {
-    local arg installed name matches prev force=0
+    local arg installed name matches prev force=0 t_total=0
     local -a args=()
     for arg in "$@"; do
         case "$arg" in
@@ -1049,12 +1183,18 @@ pkg_remove() {
             fi
         done < <(profile_installed_paths)
     fi
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
+    timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" -e "${names[@]}"
+    profile_paths_invalidate
+    timing_mark remove
     after_profile_change "$prev"
     lock_release
+    timing_since total "$t_total"
 }
 
 # Crea un entorno de usuario con exactamente los paths dados y lo fija como
@@ -1066,6 +1206,7 @@ set_profile_paths() {
         || { rm -rf "$tmp"; return 1; }
     gen=$(profile_current_path "$tmp") || { rm -rf "$tmp"; return 1; }
     nix_tool nix-env -p "$PROFILE" --set "$gen"
+    profile_paths_invalidate
     rm -rf "$tmp"
 }
 
@@ -1092,42 +1233,101 @@ verify_catalog_signature() { # tsv sig
     return 1
 }
 
+write_flake_registry() { # dir
+    local dir=$1 tmp=$CONF_DIR/flake-registry.json.tmp.$$
+    printf '{\n  "version": 2,\n  "flakes": [\n    {"from": {"type": "indirect", "id": "termux"}, "to": {"type": "path", "path": "%s"}}\n  ]\n}\n' \
+        "$dir" > "$tmp" && mv "$tmp" "$CONF_DIR/flake-registry.json"
+}
+
+ensure_flake_conf() {
+    local conf arch
+    for conf in "$CONF_DIR/nix.conf" "$PREFIX/etc/nix/nix.conf"; do
+        [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
+        if ! grep -q '^[[:space:]]*flake-registry[[:space:]]*=' "$conf"; then
+            [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
+            printf '\n# Flake del catálogo (termux-nix)\nflake-registry = %s\n' \
+                "$CONF_DIR/flake-registry.json" >> "$conf"
+        fi
+        if ! grep -q '^[[:space:]]*system[[:space:]]*=' "$conf"; then
+            arch=$(uname -m 2>/dev/null || true)
+            case "$arch" in
+                aarch64|x86_64) printf 'system = %s-android\n' "$arch" >> "$conf" ;;
+            esac
+        fi
+    done
+}
+
 pkg_update() {
     local cache tmp sig lines
+    local flake_tgz=$CONF_DIR/.termux-flake.tar.gz.$$ flake_sig=$CONF_DIR/.termux-flake.tar.gz.sig.$$
+    local flake_new=$CONF_DIR/termux-flake.new.$$
     cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
     mkdir -p "$CONF_DIR"
     tmp=$CATALOG.new.$$
     sig=$CATALOG.sig.$$
+    # Flake del catálogo (termux-flake.tar.gz firmado): se prepara y verifica
+    # antes de tocar el catálogo; si el mirror aún no lo publica (404/caída)
+    # se conserva el flake actual con aviso.
+    local have_flake=0
+    rm -rf "$flake_new"
+    if http_get "$cache/termux-flake.tar.gz" "$flake_tgz"; then
+        http_get "$cache/termux-flake.tar.gz.sig" "$flake_sig" \
+            || { rm -f "$flake_tgz" "$flake_sig"; die "falta la firma de termux-flake.tar.gz; catálogo no actualizado"; }
+        verify_catalog_signature "$flake_tgz" "$flake_sig" \
+            || { rm -f "$flake_tgz" "$flake_sig"; die "la firma de termux-flake.tar.gz NO es válida; catálogo no actualizado"; }
+        mkdir -p "$flake_new"
+        tar -xzf "$flake_tgz" -C "$flake_new" 2>/dev/null \
+            || { rm -rf "$flake_new"; rm -f "$flake_tgz" "$flake_sig"; die "termux-flake.tar.gz ilegible"; }
+        [ -f "$flake_new/flake.nix" ] \
+            || { rm -rf "$flake_new"; rm -f "$flake_tgz" "$flake_sig"; die "termux-flake.tar.gz sin flake.nix"; }
+        have_flake=1
+        rm -f "$flake_tgz" "$flake_sig"
+    else
+        note "aviso: la cache no publica termux-flake.tar.gz (se conserva el flake actual)"
+        rm -f "$flake_tgz" "$flake_sig"
+    fi
     note "catálogo: $cache/catalog.tsv"
-    http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp" "$sig"; die "no se pudo descargar el catálogo remoto"; }
+    http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp" "$sig"; rm -rf "$flake_new"; die "no se pudo descargar el catálogo remoto"; }
     # M10.1: sin excepción. La firma es obligatoria en producción: si no
     # se puede descargar o no verifica, el catálogo se rechaza siempre
     # (un 404 tampoco es aceptable: equivaldría a aceptar una respuesta
     # sin firmar de un espejo o un atacante).
     http_get "$cache/catalog.tsv.sig" "$sig" \
-        || { rm -f "$tmp" "$sig"; die "no se pudo descargar catalog.tsv.sig (firma obligatoria); catálogo no actualizado"; }
+        || { rm -f "$tmp" "$sig"; rm -rf "$flake_new"; die "no se pudo descargar catalog.tsv.sig (firma obligatoria); catálogo no actualizado"; }
     verify_catalog_signature "$tmp" "$sig" \
-        || { rm -f "$tmp" "$sig"; die "la firma de catalog.tsv NO es válida; catálogo no actualizado"; }
+        || { rm -f "$tmp" "$sig"; rm -rf "$flake_new"; die "la firma de catalog.tsv NO es válida; catálogo no actualizado"; }
     cp "$sig" "$CATALOG.sig"
     awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' \
-        "$tmp" || { rm -f "$tmp"; die "el catálogo remoto no tiene el formato esperado"; }
+        "$tmp" || { rm -f "$tmp"; rm -rf "$flake_new"; die "el catálogo remoto no tiene el formato esperado"; }
     lines=$(wc -l < "$tmp")
     [ ! -f "$CATALOG" ] || cp -p "$CATALOG" "$CATALOG.bak"
     mv "$tmp" "$CATALOG"
+    catalog_invalidate
+    if [ "$have_flake" -eq 1 ]; then
+        rm -rf "$CONF_DIR/termux-flake"
+        mv "$flake_new" "$CONF_DIR/termux-flake"
+        write_flake_registry "$CONF_DIR/termux-flake"
+        ensure_flake_conf
+        note "flake del catálogo actualizado ($CONF_DIR/termux-flake)"
+    fi
     note "catálogo actualizado: $lines paquetes ($CATALOG)"
 }
 
 # pkg upgrade: sustituye cada paquete instalado por su versión del catálogo.
 pkg_upgrade() {
-    local path name want have cand prev changed=0
+    local path name want have cand prev changed=0 t_total=0
     local -a installed=() desired=()
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
+    timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
     mapfile -t installed < <(profile_installed_paths)
     if [ ${#installed[@]} -eq 0 ]; then
         note "no hay paquetes instalados en el perfil"
         lock_release
+        timing_since total "$t_total"
         return 0
     fi
     for path in "${installed[@]}"; do
@@ -1147,13 +1347,16 @@ pkg_upgrade() {
         fi
         desired+=("$path")
     done
+    timing_mark plan
     if [ "$changed" -eq 0 ]; then
         note "todo está ya en la versión del catálogo"
         lock_release
+        timing_since total "$t_total"
         return 0
     fi
     require_python3
     set_profile_paths "${desired[@]}"
+    timing_mark set_profile
     # La generación nueva completa debe satisfacer dependencias y
     # Conflicts; si no, se revierte el perfil sin activar.
     local prev_snap=$STATE_DIR/.prev-installed.$$
@@ -1167,18 +1370,23 @@ pkg_upgrade() {
         lock_release
         die "upgrade rechazado (Conflicts/dependencias)"
     fi
+    timing_mark verify
     rm -f "$prev_snap"
     after_profile_change "$prev"
     lock_release
+    timing_since total "$t_total"
 }
 
 # pkg reinstall: regenera el entorno con el paquete del catálogo y reactiva.
 pkg_reinstall() {
-    local name path prev p
+    local name path prev p t_total=0
     local -a installed=() desired=()
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
     require_python3
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
+    timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
     mapfile -t installed < <(profile_installed_paths)
@@ -1192,6 +1400,7 @@ pkg_reinstall() {
         local prev_snap=$STATE_DIR/.prev-installed.$$
         installed_snapshot "$prev_snap" "${installed[@]}"
         set_profile_paths "${desired[@]}"
+        timing_mark set_profile
         local -a new_paths=()
         while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
         if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
@@ -1201,6 +1410,7 @@ pkg_reinstall() {
             lock_release
             die "reinstall rechazado (Conflicts/dependencias)"
         fi
+        timing_mark verify
         rm -f "$prev_snap"
         after_profile_change "$prev"
         prev=$(profile_current_path || true)
@@ -1208,17 +1418,24 @@ pkg_reinstall() {
         note "reinstalado $name"
     done
     lock_release
+    timing_since total "$t_total"
 }
 
 # pkg rollback: vuelve a la generación anterior del perfil y la activa.
 pkg_rollback() {
-    local prev
+    local prev t_total=0
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
+    timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
     nix_tool nix-env -p "$PROFILE" --rollback || { lock_release; die "no hay generación anterior"; }
+    profile_paths_invalidate
+    timing_mark rollback
     after_profile_change "$prev"
     lock_release
+    timing_since total "$t_total"
 }
 
 pkg_search() {

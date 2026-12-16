@@ -1,10 +1,13 @@
 # CI-PIPELINE.md
 
-Estado 2026-12-13: workflows `lint`, `build`, `cache`, `catalog`, `publish`,
-`bootstrap` y `pages`. El producto está publicado (Release estable `m10.1`
-y `bootstrap`, cache plana en Pages); la sync diaria, la publicación
-incremental con reintentos y la verificación del índice APT firmado corren
-sin intervención manual (ver `HANDOFF.md`).
+Estado 2026-12-16: workflows `lint`, `build`, `cache`, `catalog`, `publish`,
+`bootstrap`, `pages`, `flake-eval` y `android-emulator`. El producto está
+publicado (cache plana en Pages con flake `termux`); la sync diaria, la
+publicación incremental con reintentos y la verificación del índice APT
+firmado corren sin intervención manual (ver `HANDOFF.md`).
+`build.yml` solo se dispara por `packages/**` y `cache.yml` por
+`scripts/build-cache.sh`: editar un workflow o metadatos del conversor no
+lanza builds pesados.
 
 ## `lint.yml`
 
@@ -87,21 +90,39 @@ si no, canarios concretos), `batch_size`, `max_batches`, `offset`,
 ## `publish.yml` (binary cache HTTP plana)
 
 1. `validate`: tests del índice y sintaxis.
-2. `publish`: `scripts/publish-cache.sh` procesa hasta `max_tars` tars del
-   catálogo:
+2. `publish`: prepara `packages.json` del índice APT verificado y
+   `scripts/publish-cache.sh` procesa hasta `max_tars` tars del catálogo:
+   - `cache-validate.py` valida cada NAR antes de firmar: descarta duplicados
+     ya publicados y NAR corruptos/truncados (B19); si el path no estaba
+     publicado, lo retira del checkpoint (y sube el checkpoint corregido) para
+     que el próximo run lo reconstruya;
    - firma los narinfos con la clave de producción (`nix store sign`) y
      verifica firmas y contenido (`nix store verify`);
    - `cache-index.py` verifica FileHash/FileSize/NarHash/NarSize, comprueba la
      estructura, reescribe `URL:` a la URL absoluta del NAR y reparte los NAR
      nuevos en shards de 900 assets;
+   - genera y firma el flake perezoso (`termux-flake.tar.gz`) desde
+     `packages.json` y el `catalog.tsv` final (ver `docs/FLAKE-DESIGN.md`);
    - sube los NAR a Releases (`nar-<arch>-<shard>`) en paralelo por la API de
      uploads;
    - actualiza `narinfo-index-<arch>.tar.gz` y el estado solo tras la subida;
    - espera al reset del límite de API si hace falta.
-3. `pages`: despliega el sitio + los índices de ambas arquitecturas.
+3. `pages`: despliega el sitio + los índices de ambas arquitecturas (con
+   reintento del deploy ante el error transitorio de metadata de Pages).
 4. `verify`: en un store limpio consulta el narinfo por HTTPS y realiza un path
    con cierre completo con `require-sigs true`, comprobando que lo
    materializado coincide con el cierre.
+
+## `flake-eval.yml`
+
+En push de cambios del flake/generador/conversor o manual (`arch`): instala
+Nix 2.36 oficial con el store lógico de Termux, genera el flake desde el
+índice APT verificado y el `catalog.tsv` publicado, y ejecuta
+`ci/flake-eval.sh`: `nix flake show`, `nix search termux hello` (sin `.deb`
+ni materializar el catálogo), `nix eval` de metadatos, `nix build
+termux#hello` comprobando que devuelve el MISMO store path publicado y añade
+solo su cierre, `nix profile add/remove/rollback` con `manifest.json`,
+`nix shell` y ausencia total de `.deb` en el store.
 
 ## `bootstrap.yml`
 

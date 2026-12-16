@@ -93,6 +93,13 @@ class PkgFrontendTests(unittest.TestCase):
             ("1.9", "1.10", 1),     # instalado menor: sí hay upgrade
             ("1.2", "1.2~rc1", 0),  # 1.2 > 1.2~rc1: no "sube" a la rc
             ("1.2~rc1", "1.2", 1),
+            ("2.0", "2.0-0", 0),    # revisión vacía == '0' (dpkg)
+            ("1.0-1", "1.0-2", 1),
+            ("1.0~~", "1.0~", 1),   # '~~' ordena antes que '~'
+            ("10.0", "9.0", 0),     # dígitos: 10 > 9 (no compara texto)
+            ("1:1.0-1", "1:1.0", 0),
+            ("1.0-1ubuntu1", "1.0-1", 0),
+            ("1.0+git", "1.0", 0),  # '+' (43+256) por encima del fin de cadena
         ]
         for have, cand, want_rc in cases:
             proc = subprocess.run(
@@ -241,6 +248,114 @@ class PkgFrontendTests(unittest.TestCase):
         proc = self.run_pkg("list-installed")
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertEqual(proc.stdout.strip(), "")
+
+    # --- Funciones del frontend aisladas (source sin ejecutar main) ---------
+
+    def run_sourced(self, body, env=None, path_prepend=None):
+        """Ejecuta `body` con las funciones del script ya definidas."""
+        src = SCRIPT.read_text().rsplit("\nmain ", 1)[0]
+        full_env = dict(os.environ, PREFIX=str(self.prefix))
+        if env:
+            full_env.update(env)
+        if path_prepend is not None:
+            full_env["PATH"] = f"{path_prepend}{os.pathsep}{full_env['PATH']}"
+        return subprocess.run(["bash", "-c", src + "\n" + body],
+                              capture_output=True, text=True, env=full_env)
+
+    def no_awk_stub(self):
+        """awk falso que registra su uso: el catálogo en memoria no debe usarlo."""
+        stub = self.prefix / "stub"
+        stub.mkdir(exist_ok=True)
+        log = self.prefix / "awk.log"
+        awk = stub / "awk"
+        awk.write_text(f"#!/bin/sh\necho invoked >> '{log}'\nexit 99\n")
+        awk.chmod(0o755)
+        return stub, log
+
+    def test_catalog_lookup_y_version_sin_awk(self):
+        stub, log = self.no_awk_stub()
+        # Última línea sin salto final: debe leerse igual que con awk.
+        (self.prefix / "nix" / "etc" / "catalog.tsv").write_text(
+            f"foo\t1.2\t{self.foo}\nbar\t2.0\t/sin/salto")
+        proc = self.run_sourced(
+            "catalog_lookup foo\n"
+            "catalog_version foo\n"
+            "catalog_lookup bar\n"
+            "catalog_lookup no-existe || echo SIN_MATCH\n",
+            path_prepend=stub)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(),
+                         [str(self.foo), "1.2", "/sin/salto", "SIN_MATCH"])
+        self.assertFalse(log.exists(), "catalog_lookup no debe lanzar awk")
+
+    def test_catalog_ausente_mantiene_el_fallo(self):
+        (self.prefix / "nix" / "etc" / "catalog.tsv").unlink()
+        proc = self.run_sourced(
+            "catalog_lookup foo || echo SIN_CATALOGO\n"
+            "catalog_version foo || echo SIN_VERSION\n")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), ["SIN_CATALOGO", "SIN_VERSION"])
+
+    def test_package_name_of_mapa_meta_y_heuristica(self):
+        stub, log = self.no_awk_stub()
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + "qu\t0.1\t/otro/qu\nqux\t4.0\t/otro/qux\n")
+        baz = self.store / ("c" * 32 + "-termux-baz-3.0-x86_64")
+        (baz / "nix-support").mkdir(parents=True)
+        (baz / "nix-support" / "termux-meta").write_text(
+            "pkg=baz\nversion=3.0\n")
+        bar = self.store / ("b" * 32 + "-termux-bar-2.0-x86_64")
+        heur = self.store / ("d" * 32 + "-termux-qux-4.0-x86_64")
+        nada = self.store / ("e" * 32 + "-termux-nada-1.0-x86_64")
+        proc = self.run_sourced(
+            f'package_name_of "{bar}"\n'    # solo el mapa path→name
+            f'package_name_of "{baz}"\n'    # fallback termux-meta
+            f'package_name_of "{heur}"\n'   # heurística por basename (qux > qu)
+            f'package_name_of "{nada}" || echo SIN_MATCH\n',
+            path_prepend=stub)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(),
+                         ["bar", "baz", "qux", "SIN_MATCH"])
+        self.assertFalse(log.exists(), "package_name_of no debe lanzar awk")
+
+    def test_profile_installed_paths_cachea_por_transaccion(self):
+        state = self.prefix / "fake-profile.txt"
+        state.write_text("/store/a\n/store/b\n")
+        counter = self.prefix / "nix-env-calls"
+        fake = self.prefix / "nix/var/nix/profiles/default/bin/nix-env"
+        fake.write_text("#!/bin/sh\n"
+                        f"echo call >> '{counter}'\n"
+                        f"cat '{state}'\n")
+        fake.chmod(0o755)
+        proc = self.run_sourced(
+            "profile_installed_paths\n"
+            "profile_installed_paths\n"
+            f'printf -- "-- calls %s\\n" "$(wc -l < {counter})"\n'
+            "profile_paths_invalidate\n"
+            "profile_installed_paths\n"
+            f'printf -- "-- calls %s\\n" "$(wc -l < {counter})"\n')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = proc.stdout.splitlines()
+        self.assertEqual(lines[:4],
+                         ["/store/a", "/store/b", "/store/a", "/store/b"])
+        self.assertEqual(
+            [int(l.split()[-1]) for l in lines if l.startswith("-- calls")],
+            [1, 2])
+
+    def test_timing_solo_con_TERMUX_NIX_TIMING(self):
+        off = self.run_pkg("upgrade")
+        on = subprocess.run(
+            ["bash", str(SCRIPT), "pkg", "upgrade"],
+            capture_output=True, text=True,
+            env=dict(os.environ, PREFIX=str(self.prefix),
+                     TERMUX_NIX_TIMING="1"))
+        self.assertEqual(off.returncode, 0, off.stderr)
+        self.assertEqual(on.returncode, 0, on.stderr)
+        self.assertNotIn("timing:", off.stderr)
+        self.assertEqual(off.stdout, on.stdout)
+        self.assertIn("timing: lock", on.stderr)
+        self.assertIn("timing: total", on.stderr)
 
 
 if __name__ == "__main__":
