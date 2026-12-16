@@ -338,6 +338,11 @@ done
 [ ${#assets_ordered[@]} -gt 0 ] || all_processed=0
 if [ "$all_processed" -eq 1 ]; then
   note "todos los tars procesados: verificando checkpoint y referencias"
+  # Poda de narinfos históricos con referencias colgantes (restos B19);
+  # si un path del checkpoint vigente las tiene, falla para reconstruirlo.
+  python3 "$SCRIPT_DIR/prune-index.py" \
+    --index-dir "$INDEX" --checkpoint "$DONE_FILE" --arch "$ARCH" \
+    || die "hay paquetes del checkpoint con referencias sin narinfo; reconstruir antes de publicar"
   python3 - "$DONE_FILE" "$INDEX" "$ARCH" <<'PY'
 import sys
 from pathlib import Path
@@ -448,14 +453,6 @@ PY
   cp "$INDEX/catalog.tsv" "$CATALOG_OUT"
   note "catálogo con paquetes propios fusionado ($(wc -l < "$INDEX/catalog.tsv") filas)"
 fi
-# Poda narinfos históricos con referencias colgantes (p.ej. restos de B19):
-# si un path del checkpoint vigente tiene referencias sin narinfo se falla
-# para reconstruirlo; los históricos no protegidos se retiran del índice.
-note "podando referencias históricas colgantes del índice"
-python3 "$SCRIPT_DIR/prune-index.py" \
-  --index-dir "$INDEX" --checkpoint "$DONE_FILE" --arch "$ARCH" \
-  || die "hay paquetes del checkpoint con referencias sin narinfo; reconstruir antes de publicar"
-
 # Flake perezoso del catálogo: se genera desde packages.json y el catalog.tsv
 # ya fusionado; solo expone paquetes cuya salida reconstruida coincide con la
 # publicada. Se sirve como tarball (y se firma con la clave de metadatos).
