@@ -2302,39 +2302,73 @@ Verificación en el teléfono:
    del flake en AVD). `tests`: 212 OK en local (gen-flake, cache-validate,
    prune-index, impact, build_catalog, pkg_frontend, activation, etc.).
 
+### Revisión crítica (`critico`, 3 rondas)
+
+- Ronda 1: 8 hallazgos CONFIRMADO (FAILs no contados en `flake-eval`,
+  `checks` con `intersectAttrs`→null, campos hash opcionales/path traversal
+  en `cache-validate`, API de Release silenciosa, cache de nix sin
+  libgc/libblake3, sha256 opcional en registro de deps, promesa de
+  validar Deriver) → corregidos en `d5cb52a`/`9919963`/`48baca9`/
+  `prune-index.py`. Un arreglo del crítico (`builtins.filterAttrs`) no
+  existe en Nix; se sustituyó por `builtins.listToAttrs`+`hasAttr`.
+- Ronda 2: activación `af803eb` sin bug confirmado; N1 (publicar
+  catalog/flake con índice parcial), swap del flake, `urlopen` sin timeout
+  → corregidos en `11baec3` (`all_processed=1` exige catalog/flake/firmas;
+  backup/rollback del directorio del flake; timeout+3 reintentos).
+- Ronda 3: **APROBAR**; se aplicaron además las condiciones no bloqueantes
+  (`5bd6a23`: índice parcial no sube catalog/manifest firmado ni flake;
+  `pkg update` restaura el flake anterior si `mv` falla).
+
 ### Evidencia CI (2026-12-16)
 
-- `lint` run `49922209859`/`49926439202`/…: success (SC2004 corregido).
-- `flake-eval` x86_64 run `49922571997` y `49928552050`: **FAILS=0**;
-  `search` 0 s, `show` 1 s, `build termux#hello` 1 s con el mismo
-  outPath `k6n3wg…` y +4 paths sin `.deb`; `drv reconstruido == Deriver
-  publicado: 981qm0c9…`; profile moderno + rollback; `nix shell` OK.
-- `flake-eval` aarch64 run `49926116364`: success FAILS=0 (hello
-  `f5yblrg…`, 2478 paquetes en el flake aarch64).
-- `publish` aarch64 run `49924963285`: success completo (publish, pages con
-  reintento, verify); Pages sirve `cache/aarch64/termux-flake.tar.gz` y
-  `.sig`, firma verificada con `keys/catalog-metadata.pub.pem`, 2478
-  paquetes.
-- `bootstrap` aarch64 run `49925716274` (release `m12`): success, log
-  `flake del catálogo instalado ... (registro termux)`, sha256
-  `3dd81829…`. Se repetirá con los fixes finales.
-- `publish` x86_64 run `49924557155`: procesó tar 115 (571 NAR nuevos,
-  shard `nar-x86_64-29`), pero falló en el cierre por una referencia
-  histórica colgante (`weechat-ruby-plugin` antiguo → `weechat` sin
-  narinfo); se añadió `prune-index.py` y se relanzó (`49928553076`).
+- `lint`: success en todos los pushes (SC2004 corregido; 212 tests local OK).
+- `flake-eval` (Nix 2.36, cache firmada, `require-sigs`):
+  - x86_64 `49922571997`, `49928552050`, `49929869970`: **FAILS=0**;
+    `nix search` 0 s / `flake show` 1 s (0 `.deb`, +1 path);
+    `nix build termux#hello` 1 s, mismo outPath `k6n3wg…`, +4 paths sin
+    `.deb`; `drv reconstruido == Deriver publicado: 981qm0c9…`;
+    `nix profile add/list/remove/rollback` (manifest.json) y `nix shell` OK.
+  - aarch64 `49926116364`, `49928716957`: **FAILS=0**; hello `f5yblrg…`,
+    Deriver `7bw61w…` reconstruido exacto; 2478 paquetes en el flake.
+- `publish` aarch64 `49924963285`: success (publish/pages/verify); Pages
+  sirve `cache/aarch64/termux-flake.tar.gz(.sig)` con firma válida.
+- `publish` x86_64 `49924557155`: procesó tar 115 (571 NAR nuevos, shard
+  `nar-x86_64-29`) y detectó la referencia histórica colgante
+  (`weechat-ruby-plugin` antiguo → `weechat` sin narinfo); `prune-index.py`
+  la podó y `49928988223` terminó success (publish/pages/verify), Pages con
+  `cache/x86_64/termux-flake.tar.gz(.sig)` (2124 paquetes, 3035 filas).
+- Build focalizado de canarios (`catalog.yml -f packages=...`):
+  - x86_64 `49929942676`: 9/9 canarios, 0 fallidos, +56 dependencias del
+    cierre registradas, 3 paths nuevos; publish `49930467058` success y
+    flake x86_64 con 2132 paquetes y todos los canarios presentes
+    (hello ripgrep vim neovim python git fish nano curl).
+  - aarch64 `49931053383`: success; publish `49931407401` success; flake
+    aarch64 con 2493 paquetes y todos los canarios presentes.
+- `bootstrap` `m12` (x86_64 `49929903762`, aarch64 `49929909131`):
+  success; log `flake del catálogo instalado ... (registro termux)`;
+  sha256 x86_64 `0596aad3…`. Relanzado con el flake final de canarios:
+  x86_64 `49932005210` (sha256 `89d76584…`), aarch64 `49932010265`
+  (sha256 `f253ac36…`), ambos success con el flake instalado.
+- `flake-eval` final con flake de canarios: x86_64 `49932016164` y aarch64
+  `49932021177`, ambos success.
+- `android-emulator` smoke `49931016196` (AVD Android 13 x86_64, Termux
+  APK debug, run-as, bootstrap m12):
+  `PASS: nix --version`, `prefetch local`, `copy desde cache`,
+  `hello ejecuta`, `flake search termux hello`,
+  `flake build termux#hello reutiliza el path publicado`,
+  `flake run termux#hello` → **RESULTADO: FAILS=0**.
 
 ### Pendiente inmediato
 
-- Confirmar `publish` x86_64 tras la poda; recalcular `catalog.tsv`/flake
-  con el checkpoint vigente; relanzar `bootstrap` x86_64/aarch64 `m12` con
-  los fixes finales y `android-emulator` smoke (search/build/run flake).
-- Sincronizar canarios con `catalog.yml --packages` (ripgrep, neovim,
-  python, git, fish, curl…: hoy 1206 paquetes x86_64 pendientes por deriva
-  del índice APT; el flake omite honestamente los no publicados).
+- M12 cerrado funcionalmente; smoke final del AVD con el bootstrap `m12`
+  definitivo (`49932775844`, lanzado al cierre) en curso.
 - M13: unificar `pkg` con `nix profile` (diseño en
   `docs/PROFILE-MIGRATION.md`), medir tiempos reales con
   `TERMUX_NIX_TIMING=1` en el AVD/teléfono, migración de perfil legacy y
   activación tras cambios directos de `nix profile`.
+- Mantenimiento del catálogo: sincronizar el resto de pendientes x86_64
+  (~1200 por deriva del índice APT) por lotes; el flake omite honestamente
+  los no publicados.
 - M14/M15: paquetes autónomos S2, `stdenv`/`mkShell`/toolchain
   `termuxpkgs`, `apps`/`devShells`/`templates` completos del flake.
 
