@@ -42,6 +42,16 @@ estable `m10.1`). Lo verificado:
   convertido pero no instalable (su dependencia `octomap (= 1.10.1)`
   no existe en el índice actual, que trae 2.0.1; la instalación lo
   rechaza con la violación explícita en vez de degradar).
+- Catálogo como flake moderno (`termux`): `nix search termux …`, `nix build
+  termux#hello`, `nix profile add termux#…`, `nix shell` y `nix run`
+  reutilizan los store paths de la binary cache firmada sin descargar `.deb`
+  en evaluación ni reconstruir (M12; `docs/FLAKE-DESIGN.md`). Registro local
+  `termux` en el bootstrap; la sincronización del flake va firmada con
+  `pkg update`.
+- CI focalizada: `build.yml` (arch/packages/eval_only, caches por receta),
+  `catalog.yml` (arch/packages canario con `build-catalog.sh --package`),
+  `flake-eval.yml` y `scripts/impact.py`; el teléfono y el AVD validan la
+  matriz funcional cuando corresponde (`docs/CI-PIPELINE.md`).
 
 Fuera de alcance por ahora: teléfono físico y aarch64 en dispositivo (decisión
 del usuario, 2026-12-08). Detalle y pendientes exactos: `HANDOFF.md` y

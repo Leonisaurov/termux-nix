@@ -126,9 +126,14 @@ def classify(path: str) -> Impact:
         imp.add(components={"frontend"}, levels={"estatico", "integracion"},
                 targets={"cache"})
 
-    elif p == "scripts/gen-flake.py":
+    elif p in {"scripts/gen-flake.py", "ci/flake-eval.sh"}:
         imp.add(components={"flake"}, levels={"estatico", "eval"},
                 targets={"flake-eval"})
+
+    elif p == "scripts/cache-validate.py":
+        imp.add(components={"publish", "cache"},
+                levels={"estatico", "integracion"},
+                targets={"publish:validate", "cache"})
 
     elif p == "scripts/verify-termux-index.sh":
         imp.add(components={"catalog-generator"}, levels={"estatico"},

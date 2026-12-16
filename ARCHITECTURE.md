@@ -111,6 +111,28 @@ conversor ──► packages.json ──► derivaciones ──► store paths
                                          nix profile / sistema
 ```
 
+## Flake del catálogo (`termux`)
+
+`scripts/gen-flake.py` reconstruye offline el `.drv` (ATerm exacto) de cada
+paquete desde `packages.json` y emite un flake con `packages.<sistema>` y
+`legacyPackages.<sistema>` (`x86_64-android` / `aarch64-android`). El
+`drvPath` es perezoso (`builtins.toFile`): `nix search`/`nix flake show` no
+descargan `.deb` ni materializan el catálogo; `nix build`/`profile`/`shell`
+realizan el **mismo store path** de la cache firmada sin compilar. Se
+publica firmado como `termux-flake.tar.gz` en Pages y el bootstrap instala un
+registro local `termux` (`path:$PREFIX/nix/etc/termux-flake`). Detalle y
+limitaciones en `docs/FLAKE-DESIGN.md`.
+
+## CI focalizada
+
+`workflow_dispatch` permite elegir arquitectura, paquetes y `eval_only` en
+`build.yml`, y arquitectura/paquetes canario en `catalog.yml`
+(`build-catalog.sh --package`). Las caches de termux-packages se separan por
+receta; `scripts/impact.py` clasifica un cambio en niveles (estático, eval,
+cache, build focalizado, integración, global) distinguiendo reevaluar de
+reconstruir. `flake-eval.yml` valida el flake contra Nix 2.36 sin construir
+paquetes.
+
 ## Modos de uso
 
 - **A. Coexistencia**: APT sigue administrando `$PREFIX`; Nix vive en

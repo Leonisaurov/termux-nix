@@ -75,6 +75,16 @@ class ImpactTests(unittest.TestCase):
         self.assertNotIn("catalog", out["targets"])
         self.assertEqual(out["rebuild"], [])
 
+    def test_flake_y_cache_validate(self):
+        out = self.impact("scripts/gen-flake.py")
+        self.assertIn("flake", out["components"])
+        self.assertIn("flake-eval", out["targets"])
+        self.assertNotIn("build_focalizado", out["levels"])
+        out = self.impact("scripts/cache-validate.py")
+        self.assertIn("publish", out["components"])
+        self.assertIn("publish:validate", out["targets"])
+        self.assertEqual(out["rebuild"], [])
+
     def test_conversor_reevalua_sin_reconstruir(self):
         out = self.impact("scripts/termux-apt-to-nix.py")
         self.assertIn("converter", out["components"])

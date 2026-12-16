@@ -102,6 +102,14 @@ if [ -f "$FLAKE/flake.nix" ]; then
             cat "$TERMUX_HOME/smoke/flakebuild.err"
         fi
     fi
+    if "$NIX" run --option flake-registry "$REG" termux#hello \
+            > "$TERMUX_HOME/smoke/flakerun.out" 2>"$TERMUX_HOME/smoke/flakerun.err" \
+            && grep -q 'Hello, world!' "$TERMUX_HOME/smoke/flakerun.out"; then
+        ok "flake run termux#hello"
+    else
+        bad "flake run termux#hello"
+        cat "$TERMUX_HOME/smoke/flakerun.err"
+    fi
 else
     echo "SKIP: el bootstrap no incluye termux-flake (bootstrap anterior a M12)"
 fi
