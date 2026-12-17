@@ -613,7 +613,7 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "system = ${ARCH}-android", "--s2-packages s2/packages.json",
             "scripts/s2-verify.py", "scripts/publish-s2.sh",
             "nix-store --init", "nix store sign",
-            "nix copy --no-recursive", "publish-${{ matrix.arch }}",
+            "nix copy --to", "s2 cache filtrada", "publish-${{ matrix.arch }}",
             "build-pages-tree.sh", "actions/deploy-pages",
             "contents: write", "pages: write",
         ):

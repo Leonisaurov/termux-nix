@@ -338,30 +338,30 @@ jobs:
           # S2 para no republicar NARs del catálogo S1.
           nix copy --to "file://$cache_dir" "${outs[@]}"
           python3 - "$cache_dir" "${outs[@]}" <<'PY'
-import sys
-from pathlib import Path
+          import sys
+          from pathlib import Path
 
-cache = Path(sys.argv[1])
-keep = set(sys.argv[2:])
-for info in sorted(cache.glob("*.narinfo")):
-    fields = {}
-    for line in info.read_text(errors="replace").splitlines():
-        if ": " in line:
-            k, v = line.split(": ", 1)
-            fields[k.strip()] = v.strip()
-    if fields.get("StorePath") in keep:
-        continue
-    url = fields.get("URL")
-    if url:
-        candidate = cache / url
-        if candidate.is_file():
-            candidate.unlink()
-    info.unlink()
-remaining = sorted(p.stem for p in cache.glob("*.narinfo"))
-print(f"s2 cache filtrada: {len(remaining)} narinfos S2 (de {len(keep)} outputs)")
-if len(remaining) != len(keep):
-    raise SystemExit("la cache S2 no contiene exactamente los outputs construidos")
-PY
+          cache = Path(sys.argv[1])
+          keep = set(sys.argv[2:])
+          for info in sorted(cache.glob("*.narinfo")):
+              fields = {}
+              for line in info.read_text(errors="replace").splitlines():
+                  if ": " in line:
+                      k, v = line.split(": ", 1)
+                      fields[k.strip()] = v.strip()
+              if fields.get("StorePath") in keep:
+                  continue
+              url = fields.get("URL")
+              if url:
+                  candidate = cache / url
+                  if candidate.is_file():
+                      candidate.unlink()
+              info.unlink()
+          remaining = sorted(p.stem for p in cache.glob("*.narinfo"))
+          print(f"s2 cache filtrada: {len(remaining)} narinfos S2 (de {len(keep)} outputs)")
+          if len(remaining) != len(keep):
+              raise SystemExit("la cache S2 no contiene exactamente los outputs construidos")
+          PY
           WORK="$RUNNER_TEMP/publish-s2-$ARCH" \
             CACHE_DIR="$cache_dir" \
             KEY_FILE="$key" \
