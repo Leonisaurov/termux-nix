@@ -2564,6 +2564,11 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
     corregido en `396fc62`: workflow empuja `nix/termuxpkgs` del commit a
     `$HOME/android-m15-termuxpkgs`, el script exige esa copia, concurrency
     del workflow por `mode`, y diagnóstico de reintento git en full.
+  - **Revalidación full con activación optimizada**: run `50008970975`
+    (commit `c6b1d75`, bootstrap m13 `79e88527…`, `mode=full`): **success,
+    `RESULTADO: FAILS=0`** (único SKIP: `pkg upgrade` con cambio de versión,
+    catálogo sin dos versiones). Confirma la matriz completa con el fast path
+    Python3 de `termux-nix-activate`.
   - **Cierre M13 en AVD (run `49985348325`, commit `396fc62`, bootstrap m13)**:
     **`RESULTADO: FAILS=0`**. Pasaron fase A normal (swap), fase B (login
     shell, PATH, shim `pkg`, perfil compartido, registro `termux`) y fase C:

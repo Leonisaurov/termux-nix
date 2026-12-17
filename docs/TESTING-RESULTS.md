@@ -129,8 +129,9 @@ Procedimiento, entradas y qué verifica cada modo:
   no-op/rollback, perfil adicional, nix shell/run/search/eval/repl, GC, flake
   check trivial, SIGKILL de `pkg install git` con reintento y verificación).
   `pkg upgrade` v1→v2 queda `SKIP` honesto (catálogo sin dos versiones).
-  `mode=full` run `50008970975` se lanzó con el bootstrap con activación
-  optimizada para revalidar la matriz.
+  Revalidación `mode=full` run `50008970975` (bootstrap con activación
+  optimizada, commit `c6b1d75`): **success, `RESULTADO: FAILS=0`** (mismo
+  SKIP honesto de upgrade v1→v2).
 - `mode=bench` (`ci/android-bench.sh`): `49985351993` (baseline) y
   `49997853197` (post fast path Python3 de activación, bootstrap
   `49997165808`) **`RESULTADO: BENCH OK`**; timings en
