@@ -773,13 +773,13 @@ else
     fail "flake init/new no copiaron todos los ficheros de la plantilla"
 fi
 
-# La plantilla publicada usa inputs termux/termuxpkgs con rutas de dispositivo;
-# en CI se fijan con --override-input (sin editar la plantilla publicada).
+# La plantilla publicada usa el input termux con ruta de dispositivo y consume
+# termuxpkgs desde lib.termuxpkgs del propio flake; en CI se fija el input con
+# --override-input (sin editar la plantilla publicada).
 tmpl_pkgs=""
 if tmpl_pkgs=$(nix_cmd "$cmd_timeout" eval --offline --json \
         --apply 'builtins.attrNames' \
         --override-input termux "path:$flake_dir" \
-        --override-input termuxpkgs "path:$flake_dir/termuxpkgs" \
         "path:$new_dir#packages.$system" 2> "$tmp/tmpl-eval.err"); then
     if python3 - "$tmpl_pkgs" <<'PY'
 import json, sys
@@ -798,7 +798,6 @@ else
 fi
 if nix_cmd "$cmd_timeout" flake show --offline --no-write-lock-file --all-systems \
         --override-input termux "path:$flake_dir" \
-        --override-input termuxpkgs "path:$flake_dir/termuxpkgs" \
         "path:$new_dir" > "$tmp/tmpl-show.out" 2> "$tmp/tmpl-show.err"; then
     if grep -q "catalog-hello\|hello" "$tmp/tmpl-show.out"; then
         pass "nix flake show offline del proyecto de plantilla"

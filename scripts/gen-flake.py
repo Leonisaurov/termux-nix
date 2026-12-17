@@ -102,6 +102,30 @@ def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def bundle_sha256(root: Path) -> str:
+    """Hash determinista de un árbol de ficheros (rutas + contenido).
+
+    Se usa para verificar que el ``termuxpkgs/`` empaquetado en el flake
+    publicado corresponde exactamente a la copia del commit bajo prueba.
+    Excluye ``__pycache__`` y ``*.pyc``. El mismo algoritmo lo implementan
+    ``scripts/termuxpkgs-hash.py`` (workflow) y el runner M15 (AVD).
+    """
+    h = hashlib.sha256()
+    files = sorted(
+        p for p in root.rglob("*")
+        if p.is_file()
+        and "__pycache__" not in p.parts
+        and p.suffix != ".pyc"
+    )
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(path.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
 def nix32_encode(data: bytes) -> str:
     """Codificación BaseNix32 de Nix (bits LSB-first, salida invertida)."""
     if not data:
@@ -560,11 +584,33 @@ FLAKE_NIX = '''{
           shellHook = "echo termuxpkgs devShell";
         };
       } else { };
-      templates.default = {
-        path = ./templates/default;
-        description = "Proyecto mínimo con termux + termuxpkgs (Android/Bionic)";
+      templates = {
+        default = {
+          path = ./templates/default;
+          description = "Proyecto mínimo C con termux + termuxpkgs (Android/Bionic)";
+        };
+        cxx = {
+          path = ./templates/cxx;
+          description = "Proyecto C++ mínimo con termux + termuxpkgs (Android/Bionic)";
+        };
+        autotools = {
+          path = ./templates/autotools;
+          description = "Proyecto Autoconf/Automake real con termuxpkgs";
+        };
+        cmake = {
+          path = ./templates/cmake;
+          description = "Proyecto CMake real con termuxpkgs";
+        };
+        meson = {
+          path = ./templates/meson;
+          description = "Proyecto Meson/Ninja real con termuxpkgs";
+        };
       };
+      # Hash determinista del árbol termuxpkgs empaquetado (se calcula en
+      # scripts/gen-flake.py y lo verifica el runner M15 contra el commit).
+      termuxpkgsBundle = builtins.trim (builtins.readFile ./termuxpkgs.sha256);
       lib.termuxpkgs = termuxpkgs;
+      inherit termuxpkgsBundle;
     };
 }
 '''
@@ -708,18 +754,29 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         for attr in sorted(exposed):
             e = exposed[attr]
             fh.write(f"{e['aptName']}\t{e['attr']}\t{e['outPath']}\n")
-    # Biblioteca termuxpkgs + plantilla mínima dentro del flake publicado.
+    # Biblioteca termuxpkgs + plantillas + ejemplos completos dentro del
+    # flake publicado, y manifiesto de hash del árbol empaquetado.
     repo_tp = Path(__file__).resolve().parent.parent / "nix" / "termuxpkgs"
     if repo_tp.is_dir():
+        tp_hash = bundle_sha256(repo_tp)
         dest_tp = out_dir / "termuxpkgs"
         if dest_tp.exists():
             shutil.rmtree(dest_tp)
         shutil.copytree(repo_tp, dest_tp)
-        tpl = out_dir / "templates" / "default"
-        tpl.mkdir(parents=True, exist_ok=True)
-        example = repo_tp / "examples" / "hello-flake" / "flake.nix"
-        if example.is_file():
-            shutil.copy2(example, tpl / "flake.nix")
+        repo_templates = repo_tp / "templates"
+        if repo_templates.is_dir():
+            dest_templates = out_dir / "templates"
+            if dest_templates.exists():
+                shutil.rmtree(dest_templates)
+            shutil.copytree(repo_templates, dest_templates)
+        else:
+            tpl = out_dir / "templates" / "default"
+            tpl.mkdir(parents=True, exist_ok=True)
+            example = repo_tp / "examples" / "hello-flake" / "flake.nix"
+            if example.is_file():
+                shutil.copy2(example, tpl / "flake.nix")
+        (out_dir / "termuxpkgs.sha256").write_text(tp_hash + "\n")
+        report["termuxpkgsSha256"] = tp_hash
     return report
 
 

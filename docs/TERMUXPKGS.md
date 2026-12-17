@@ -4,7 +4,22 @@ Estado: **implementado, integrado en el flake y validado en AVD Android
 x86_64**. Contexto de derivación con `appendContext`/`inputDrvs` verificado en
 CI (`flake-eval` runs `50139759319`/`50154723369`, `eval-smoke FAILS=0`) y
 toolchain declarativo validado en AVD (`mode=m15` run `50154403273`, commit
-`1b075c1`, bootstrap `ce16af8f…`, **`FAILS=0`**): store inicial sin raíces
+`1b075c1`, bootstrap `ce16af8f…`, **`FAILS=0`**). El runner `mode=m15` actual
+valida el flujo del usuario final **exclusivamente desde el flake publicado
+por `tarball+https`** (sin copia de `nix/termuxpkgs` del checkout): metadata,
+`flake show/check/run`, `flake init -t <publicado>#<plantilla>`, `flake lock`
+con `narHash`, `nix build`/ejecución, `nix develop`, `print-dev-env --json`,
+reutilización del store, y proyectos reales C, C++, Autoconf/Automake
+(`autoreconf -fi`+`./configure`+`make install`), CMake y Meson/Ninja. El
+workflow calcula `M15_EXPECT_TERMUXPKGS_SHA256` (`scripts/termuxpkgs-hash.py`)
+y el script compara el hash del árbol `termuxpkgs` publicado
+(`termuxpkgs.sha256` y `lib.termuxpkgsBundle`): si el snapshot publicado es
+anterior al commit, **falla claro**; por eso `mode=m15` exige publicar un
+snapshot nuevo antes de lanzar el AVD. CMake sigue `SKIP` honesto mientras
+`cmake` no esté expuesto en el flake publicado; Meson no está en termux-main
+APT y se valida con la receta reproducible `termuxpkgs.recipes.meson` (sdist
+fijado de PyPI por URL+sha256, python del catálogo), o `SKIP` si falta
+ninja/python en el catálogo. El detalle de lo validado previamente: store inicial sin raíces
 del toolchain, `nix build` resuelve toolchain/sysroot/resource/libc++
 automáticamente desde la cache firmada (`require-sigs`, sin prefetch manual ni
 sysroot en `$HOME`, sin `.deb` nuevos), build C real con biblioteca dinámica,
@@ -38,9 +53,12 @@ Archivos:
 | `nix/termuxpkgs/lib.nix` | Utilidades puras mínimas (sin nixpkgs). |
 | `nix/termuxpkgs/overlays.nix` | `composeExtension`, `composeManyExtensions`, `applyOverlays`. |
 | `nix/termuxpkgs/setup.sh` | Fases de construcción y `runHook`/`patchShebangs`. |
-| `nix/termuxpkgs/examples/hello-flake/` | Plantilla de flake de proyecto. |
+| `nix/termuxpkgs/recipes/meson.nix` | Receta Meson desde sdist PyPI fijado (URL+sha256) con `buildPythonApplication` y python del catálogo. |
+| `nix/termuxpkgs/templates/{default,cxx,autotools,cmake,meson}/` | Plantillas publicadas por `gen-flake.py` y usadas por `nix flake init -t`. |
+| `nix/termuxpkgs/examples/hello-flake/` | Ejemplo completo (copia sincronizada de `templates/default`). |
 | `nix/termuxpkgs/tests/eval-smoke.sh` | Smoke de evaluación con Nix 2.36 (sin construir). |
 | `scripts/termuxpkgs-bundle.sh` | Copia `nix/termuxpkgs/` a `DEST/termuxpkgs/` del flake generado. |
+| `scripts/termuxpkgs-hash.py` | Hash determinista del árbol `termuxpkgs` (mismo algoritmo que `gen-flake.py`; lo usa el workflow M15). |
 | `tests/test_termuxpkgs.py` | Tests estáticos ligeros (Python stdlib). |
 
 ## Arquitectura
@@ -71,8 +89,30 @@ attrset con `lib`, `stdenv`, `mkDerivation`, `mkShell`, `fetchurl`,
 `fetchzip`, `fetchTarball`, `callPackage`, `callPackageWith`, `callPackages`,
 `overlays`, `packages`/`pkgs` (catálogo con overrides/overlays), `catalog`
 (el `pkgs` original), `tools`, `termuxpkgs`, `packagesFromDirectory` /
-`mkPackages`, `templates`, `examples`, `writeText`,
-`writeShellScript`/`writeShellScriptBin`, `runCommand`/`runCommandLocal`.
+`mkPackages`, `templates` (default/cxx/autotools/cmake/meson/hello-flake),
+`examples`, `buildPythonApplication`, `recipes` (`recipes.meson`),
+`writeText`, `writeShellScript`/`writeShellScriptBin`,
+`runCommand`/`runCommandLocal`.
+
+### `buildPythonApplication` y `recipes.meson`
+
+Helper mínimo para aplicaciones Python puras sin pip ni red: copia el árbol
+desempaquetado a `$out/lib/<pname>`, añade el `python` del catálogo a
+`nativeBuildInputs` (como `inputDrv` real) y genera `$out/bin/<mainProgram>`
+con `PYTHONPATH` y `exec` del `python3` del catálogo. Acepta `pname`,
+`version`, `src`, `entryPoint` (por defecto `<mainProgram>.py`),
+`mainProgram`, `installPhase`, `meta`, etc.
+
+`recipes.meson` (en `nix/termuxpkgs/recipes/meson.nix`) empaqueta Meson
+1.12.1 desde el sdist fijado de PyPI (`url` + `sha256` versionados, sin
+descarga abierta) con `buildPythonApplication` y `entryPoint = "meson.py"`.
+Meson no existe en termux-main APT; esta es la vía mínima reproducible en el
+AVD mientras no se publique un paquete Meson en la cache del catálogo. Si se
+publica `meson` en el flake, la plantilla M15 lo prefiere (`catalog.meson`);
+si falta `ninja` o `python`, el runner reporta `SKIP` honesto. La publicación
+del paquete Meson en el catálogo requeriría un frente de CI de overlay/cache
+(recipe `packages/meson` + build firmado y entrada en `packages.json`), que no
+se simula aquí.
 
 ### `lib`
 
@@ -275,9 +315,19 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
   catálogo), `fromCatalog`, `mkPackage`, `overlayFor` y `packages`.
 - `packagesFromDirectory dir scope` / `mkPackages` cargan `*.nix` de un
   directorio y los pasan por `callPackageWith`.
-- `templates.default`/`templates.hello-flake` apuntan a
-  `examples/hello-flake` (flujo con `termux#...`, `mkDerivation`, `mkShell`,
-  `apps` y `devShells`).
+- `templates.default`/`templates.cxx`/`templates.autotools`/
+  `templates.cmake`/`templates.meson` y `templates.hello-flake` publican
+  proyectos completos que consumen el flake `termux` y usan
+  `termux.lib.termuxpkgs` (sin input `termuxpkgs` aparte), con `apps`,
+  `devShells` y fuentes en el mismo directorio. `examples/hello-flake` es
+  copia sincronizada de `templates/default`.
+- `autotools` reubica los scripts/datos de `autoconf`/`automake` del catálogo
+  a un prefijo del store (sustituyendo el prefijo Termux incrustado) y enlaza
+  `perl`/`m4`/`sh` del catálogo; el proyecto ejecuta `autoreconf -fi`,
+  `./configure` y `make install` reales con `preConfigure` y exporta
+  `PERL5LIB` a la librería estándar del perl del catálogo. `cmake` incluye
+  `catalog.cmake`/`catalog.ninja` si están publicados; `meson` usa
+  `tp.recipes.meson` + `catalog.ninja` + `catalog.python`.
 
 ## Diferencias con el `stdenv` de nixpkgs
 
@@ -313,23 +363,48 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
 
 ## Integración en `gen-flake.py` (aplicada)
 
-`scripts/gen-flake.py` copia `nix/termuxpkgs/` y `templates/default` al flake
-publicado, y expone:
+`scripts/gen-flake.py` copia `nix/termuxpkgs/` completo (`default.nix`,
+`lib.nix`, `overlays.nix`, `setup.sh`, `recipes/`, `templates/`, `examples/`,
+`tests/`) y `templates/*` al flake publicado; escribe `termuxpkgs.sha256`
+(hash determinista del árbol empaquetado, `bundle_sha256`) y lo expone como
+`lib.termuxpkgsBundle`. Expone:
 
-1. `lib.termuxpkgs` (import `./termuxpkgs/default.nix`);
+1. `lib.termuxpkgs` (import `./termuxpkgs/default.nix`) y
+   `lib.termuxpkgsBundle`;
 2. `packages.<system>`/`legacyPackages.<system>` con las fachadas publicadas
    (mismos `outPath` firmados) más `packages.tsv` para `pkg`;
 3. `apps.<system>` con `meta.mainProgram` (`hello`, `ripgrep`, `vim`, `python`,
    `git`, `nano`, etc.);
 4. `devShells.<system>.default` condicional a que el catálogo tenga el
    toolchain completo (validado con `nix develop` en AVD);
-5. `templates.default` → `templates/default` (flujo `termuxpkgs` de proyecto);
+5. `templates.{default,cxx,autotools,cmake,meson}` con proyectos completos
+   (`src`/fuentes incluidas; `nix flake init -t <flake>#<plantilla>`);
 6. `checks.<system>` con canarios;
 7. `nix/termuxpkgs/**` dispara `flake-eval` sin build (`ci-plan.py`/workflows).
 
-`ci/flake-eval.sh` invoca `nix/termuxpkgs/tests/eval-smoke.sh`. La plantilla
-`nix/termuxpkgs/examples/hello-flake/` sigue como ejemplo adicional; `nix flake
-init/new` y `apps`/`templates` en AVD quedan pendientes de validación.
+El flujo `mode=m15` (`ci/android-m15.sh`) no copia `nix/termuxpkgs` del
+checkout: entra por `nix flake metadata tarball+https://.../termux-flake.tar.gz`,
+verifica el árbol/hashes publicados contra `M15_EXPECT_TERMUXPKGS_SHA256`
+(calculado por el workflow con `scripts/termuxpkgs-hash.py`; si el snapshot
+es anterior al commit, falla), ejecuta `flake show --all-systems`, `flake
+check --no-build`, `nix run #hello`, y por cada plantilla `flake init -t`,
+`flake lock` con el input reescrito al `tarball+https` (sin registro local),
+`nix build`, ejecución y parser ELF. Tras el primer build comprueba la
+materialización automática del toolchain sin `.deb` nuevos y la ausencia de
+`$PREFIX/lib`/RUNPATH ajeno; valida `nix develop` no interactivo,
+`nix print-dev-env --json` (PATH/CC/LD_LIBRARY_PATH/TERMUXPKGS_SYSROOT del
+store, `bashFunctions` no vacío) y repite el build comparando `outPath`,
+manifiesto del store (idéntico) y log sin `downloading`/`copying path`.
+Mantiene `NIX_CONFIG` conservador (`http2=false`, `http-connections=4`,
+`max-substitution-jobs=4`, timeouts) y exige `require-sigs=true`.
+
+El presupuesto de `timeout` literales del script suma **3300 s** (<7200 s;
+máximo 600 s por comando). La validación en AVD `mode=m15` de este flujo
+requiere un **snapshot publicado nuevo** (con `termuxpkgs.sha256` y las
+plantillas nuevas) antes de lanzar el workflow; sin él el script falla de
+forma explícita en la verificación de hash en lugar de dar un PASS falso con
+una biblioteca anterior. `ci/flake-eval.sh` invoca
+`nix/termuxpkgs/tests/eval-smoke.sh`.
 
 ## Pruebas P1 (estado y criterios)
 
@@ -389,20 +464,30 @@ sandbox, verificadas con Nix 2.36 real.
   este diseño. No se inventan `outPath`: siguen siendo los firmados.
 - **`sandbox = false`**: no hay aislamiento; es una decisión de la
   plataforma (`docs/adr/0005-sandbox.md`). No se promete sandbox.
-- **Fases mínimas**: `setup.sh` cubre `configure`, CMake y Meson/Ninja con
-  detección automática, pero `autoreconf`/`zip`/`unzip` no se ejecutan; se
-  cubren con fases personalizadas o paquetes del catálogo añadidos a
-  `nativeBuildInputs`. La validación real de CMake/Meson depende de su
-  publicación en la cache firmada (si faltan, el runner reporta SKIP honesto;
-  si están y fallan, FAIL). C++ usa libc++ del catálogo, RUNPATH al store
-  para `libc++_shared.so` y enlaza estático si existe `libc++.a`; validado
-  en AVD `50154403273`.
+- **Fases mínimas**: `setup.sh` no ejecuta `autoreconf` en
+  `configurePhase` por defecto; la plantilla `autotools` lo hace en
+  `preConfigure` y el runner valida `autoreconf -fi` + `./configure` +
+  `make install` reales con los paquetes `autoconf`/`automake`/`m4`/`perl`
+  del catálogo reubicados a un prefijo del store (sus scripts traen el
+  prefijo Termux incrustado y perl su `@INC`; se reescriben y se exporta
+  `PERL5LIB`). `cmake` y `meson` dependen de que los paquetes estén en el
+  catálogo/receta: si `cmake` falta se reporta `SKIP` honesto; si está y
+  falla, `FAIL`. Meson no está en termux-main APT; se valida con
+  `recipes.meson` fijado por sha256 desde PyPI y python del catálogo; para
+  publicarlo como paquete del catálogo falta el frente de CI de overlay/cache
+  (recipe `packages/meson` + build firmado + entrada en `packages.json`).
+  C++ usa libc++ del catálogo, RUNPATH al store para `libc++_shared.so` y
+  enlaza estático si existe `libc++.a`; validado en AVD `50154403273`.
 - **`writeText`** es `builtins.toFile` (no derivación), por lo que no admite
   referencias con contexto de la misma forma que nixpkgs.
 - **Evaluación de `fetchurl`**: `builtins.fetchurl`/`fetchTarball` son
-  perezosos y no descargan salvo que se fuerce el resultado; los hashes
-  SRI/hex se pasan tal cual a `sha256` del primop (si Nix 2.36 rechaza
-  alguna forma, usar hex/base32; validar en CI).
-- **Integración en `gen-flake.py`**: aplicada (copia `termuxpkgs/` y
-  `templates/default`, expone `apps`, `devShells.default` condicional,
-  `templates.default` y `lib.termuxpkgs`; `packages.tsv` para `pkg`).
+  perezosos y no descargan salvo que se fuerce el resultado; `recipes.meson`
+  lleva URL y sha256 fijados (sin descarga abierta); los hashes SRI/hex se
+  pasan tal cual a `sha256` del primop (si Nix 2.36 rechaza alguna forma,
+  usar hex/base32; validar en CI).
+- **Integración en `gen-flake.py`**: aplicada (copia `termuxpkgs/` completo,
+  `recipes/`, `templates/`, `examples/`, escribe `termuxpkgs.sha256`, expone
+  `apps`, `devShells.default` condicional, `templates.*`,
+  `lib.termuxpkgsBundle` y `lib.termuxpkgs`; `packages.tsv` para `pkg`).
+  `mode=m15` ya no usa copia del checkout y exige snapshot publicado nuevo
+  antes del AVD.

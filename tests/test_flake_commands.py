@@ -249,9 +249,9 @@ class ShellScriptStaticTests(unittest.TestCase):
         self.assertIn("flake init/new copian todos los ficheros de la plantilla byte a byte",
                       self.commands)
         self.assertIn("--override-input termux \"path:$flake_dir\"", self.commands_flat)
-        self.assertIn(
-            '--override-input termuxpkgs "path:$flake_dir/termuxpkgs"',
-            self.commands_flat)
+        # La plantilla consume termuxpkgs desde lib.termuxpkgs del flake
+        # publicado (ya no hay input termuxpkgs que sobreescribir).
+        self.assertNotIn("override-input termuxpkgs", self.commands_flat)
         self.assertIn("--apply 'builtins.attrNames'", self.commands_flat)
         self.assertIn("path:$new_dir#packages.$system", self.commands)
         self.assertIn("override-input no escribe flake.lock", self.commands)

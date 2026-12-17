@@ -71,9 +71,12 @@ in {
   fuerza).
 - `callPackage`, `callPackageWith`, `callPackages`, `overlays`
   (`composeExtension`, `composeManyExtensions`, `applyOverlays`),
-  `packagesFromDirectory` / `mkPackages`, `templates` (plantilla
-  `hello-flake`), `termuxpkgs` (helpers propios: `nix`, `termuxNix`,
-  `fromCatalog`, `mkPackage`, `overlayFor`).
+  `packagesFromDirectory` / `mkPackages`, `templates`
+  (`default`, `cxx`, `autotools`, `cmake`, `meson`, `hello-flake`),
+  `buildPythonApplication` (wrapper Python puro con python del catálogo),
+  `recipes` (`recipes.meson` desde sdist PyPI fijado por URL+sha256),
+  `termuxpkgs` (helpers propios: `nix`, `termuxNix`, `fromCatalog`,
+  `mkPackage`, `overlayFor`).
 - `overrides`: añade o sustituye paquetes del catálogo antes de construir el
   `stdenv`; `overlays`: lista de overlays `final: prev: { ... }` aplicada
   sobre el catálogo.

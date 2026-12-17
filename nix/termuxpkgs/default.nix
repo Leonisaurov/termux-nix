@@ -105,6 +105,8 @@ let
     "liblzma"
     "libandroid-support"
     "libandroid-posix-semaphore"
+    "libandroid-utimes"
+    "libandroid-spawn"
     "glib"
     "pcre2"
     "libcrypt"
@@ -502,6 +504,55 @@ let
       };
     in result;
 
+  # Python del catálogo (runtime) y helper mínimo para aplicaciones Python
+  # puras (p.ej. Meson): copia el árbol desempaquetado a $out/lib/<pname> y
+  # genera un wrapper en $out/bin/<mainProgram> que ejecuta entryPoint con el
+  # python3 del catálogo y PYTHONPATH apuntando a la copia. Sin pip/red.
+  pythonPkg =
+    if builtins.hasAttr "python" effectivePkgs
+    then builtins.getAttr "python" effectivePkgs
+    else throw (
+      "termuxpkgs.buildPythonApplication: falta 'python' del catálogo termux; "
+      + "añádelo con overrides/overlays o publica el paquete"
+    );
+  pythonBin = "${outPathOf pythonPkg}/bin/python3";
+
+  buildPythonApplication = args:
+    let
+      pname = args.pname or (throw "termuxpkgs.buildPythonApplication: falta `pname`");
+      version = args.version or "";
+      mainProgram = args.mainProgram or pname;
+      entryPoint = args.entryPoint or "${mainProgram}.py";
+      defaultInstallPhase = ''
+        mkdir -p "$out/lib/${pname}" "$out/bin"
+        cp -a . "$out/lib/${pname}/"
+        cat > "$out/bin/${mainProgram}" <<'TERMUXPKGS_PY_APP_EOF'
+#!${bashPath}
+script="$0"
+case "$script" in
+  */*) ;;
+  *) script=$(command -v -- "$script") ;;
+esac
+bin_dir=$(dirname -- "$script")
+out_dir=$(dirname -- "$bin_dir")
+export PYTHONPATH="$out_dir/lib/${pname}"
+exec "${pythonBin}" "$out_dir/lib/${pname}/${entryPoint}" "$@"
+TERMUXPKGS_PY_APP_EOF
+        chmod 0755 "$out/bin/${mainProgram}"
+      '';
+    in
+      mkDerivation (args // {
+        inherit pname version;
+        nativeBuildInputs = (args.nativeBuildInputs or [ ]) ++ [ pythonPkg ];
+        dontConfigure = args.dontConfigure or true;
+        dontBuild = args.dontBuild or true;
+        phases = args.phases or [ "unpackPhase" "patchPhase" "installPhase" "fixupPhase" ];
+        installPhase = args.installPhase or defaultInstallPhase;
+        meta = (args.meta or { }) // {
+          mainProgram = (args.meta or { }).mainProgram or mainProgram;
+        };
+      });
+
   mkShell = args:
     let
       name = args.name or "termux-shell";
@@ -671,6 +722,7 @@ let
   scope = effectivePkgs // {
     inherit system callPackage callPackageWith callPackages;
     inherit stdenv mkDerivation mkShell fetchurl fetchzip fetchTarball;
+    inherit buildPythonApplication;
     inherit toolchain;
     lib = libFinal;
     pkgs = effectivePkgs;
@@ -733,6 +785,36 @@ let
     path = ./examples/hello-flake;
   };
 
+  # Recetas reproducibles propias (fuentes fijadas por URL+sha256; sin
+  # descarga abierta). Se evalúan de forma perezosa: solo al forzarlas.
+  recipes = {
+    meson = callPackage ./recipes/meson.nix { };
+  };
+
+  templates = {
+    default = {
+      description = "Proyecto mínimo C con termux + termuxpkgs (Android/Bionic)";
+      path = ./templates/default;
+    };
+    cxx = {
+      description = "Proyecto C++ mínimo con termux + termuxpkgs (Android/Bionic)";
+      path = ./templates/cxx;
+    };
+    autotools = {
+      description = "Proyecto Autoconf/Automake real con termuxpkgs";
+      path = ./templates/autotools;
+    };
+    cmake = {
+      description = "Proyecto CMake real con termuxpkgs";
+      path = ./templates/cmake;
+    };
+    meson = {
+      description = "Proyecto Meson/Ninja real con termuxpkgs";
+      path = ./templates/meson;
+    };
+    "hello-flake" = helloFlakeTemplate;
+  };
+
   termuxpkgsSelf = {
     inherit system;
     packages = effectivePkgs;
@@ -790,13 +872,12 @@ in {
   inherit toolchainRuntimePackages;
   toolchainRuntime = runtimePresent;
   toolchainLibPath = runtimeLibPath;
+  inherit recipes;
+  buildPythonApplication = buildPythonApplication;
   termuxpkgs = termuxpkgsSelf;
   packagesFromDirectory = packagesFromDirectory;
   mkPackages = packagesFromDirectory;
-  templates = {
-    default = helloFlakeTemplate;
-    "hello-flake" = helloFlakeTemplate;
-  };
+  inherit templates;
   examples = {
     helloFlake = ./examples/hello-flake;
   };

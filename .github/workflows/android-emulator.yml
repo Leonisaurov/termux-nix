@@ -11,7 +11,9 @@ name: android-emulator
 #   seccomp -> rev.1 (sin parche) debe morir por SIGSYS; rev.2 debe funcionar
 #   full    -> instalación normal (prepare/install --swap) + matriz funcional
 #   bench   -> instalación normal si hace falta + benchmarks TERMUX_NIX_TIMING=1
-#   m15     -> mkDerivation/mkShell nativos con termuxpkgs del commit
+#   m15     -> flujo publicado (tarball+https): init/lock/build/run/develop/
+#              print-dev-env/reuso; exige snapshot publicado del commit
+#              (verifica M15_EXPECT_TERMUXPKGS_SHA256 contra el flake)
 #   s2      -> autonomía S2: clasificación real y adaptación de canarios
 #              (ci/android-s2.sh instala el bootstrap normal si falta)
 #
@@ -291,13 +293,6 @@ jobs:
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$s")" "files/home/scripts/$(basename "$s")"
             adb shell run-as com.termux chmod 755 "files/home/scripts/$(basename "$s")"
           done
-          # nix/termuxpkgs del commit bajo prueba: el flake publicado en el
-          # snapshot puede ser anterior; M15 debe validar esta copia.
-          adb shell run-as com.termux rm -rf files/home/android-m15-termuxpkgs
-          adb push nix/termuxpkgs /data/local/tmp/android-m15-termuxpkgs
-          adb shell run-as com.termux cp -r \
-            /data/local/tmp/android-m15-termuxpkgs files/home/android-m15-termuxpkgs
-          adb shell run-as com.termux ls files/home/android-m15-termuxpkgs/default.nix
 
       - name: Run full integration inside Termux (normal install + matrix)
         if: inputs.mode == 'full'
@@ -339,7 +334,7 @@ jobs:
             files/usr/bin/bash files/home/android-bench.sh \
             | tee "$RUNNER_TEMP/bench.log"
 
-      - name: Run M15 native termuxpkgs build inside Termux
+      - name: Run M15 published-flake flow inside Termux
         if: inputs.mode == 'm15'
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -348,13 +343,18 @@ jobs:
         run: |
           set -euo pipefail
           # android-m15.sh instala el bootstrap normal si hace falta y valida
-          # mkDerivation/mkShell nativos con las rutas reales del flake.
+          # EXCLUSIVAMENTE el flake publicado por tarball+https (sin copias de
+          # nix/termuxpkgs). El hash del árbol termuxpkgs del commit se compara
+          # con el publicado: si el snapshot es anterior, el script falla claro.
+          TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)
+          echo "termuxpkgs esperado del commit: $TP_SHA"
           timeout 7200 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
             "RELEASE_TAG=${RELEASE_TAG}" \
             "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "M15_EXPECT_TERMUXPKGS_SHA256=${TP_SHA}" \
             files/usr/bin/bash files/home/android-m15.sh \
             | tee "$RUNNER_TEMP/m15.log"
 

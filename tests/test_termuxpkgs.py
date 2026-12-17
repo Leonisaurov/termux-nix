@@ -24,9 +24,20 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             TP / "overlays.nix",
             TP / "setup.sh",
             TP / "README.md",
+            TP / "recipes" / "meson.nix",
+            TP / "templates" / "default" / "flake.nix",
+            TP / "templates" / "cxx" / "flake.nix",
+            TP / "templates" / "autotools" / "flake.nix",
+            TP / "templates" / "autotools" / "configure.ac",
+            TP / "templates" / "autotools" / "Makefile.am",
+            TP / "templates" / "cmake" / "flake.nix",
+            TP / "templates" / "cmake" / "CMakeLists.txt",
+            TP / "templates" / "meson" / "flake.nix",
+            TP / "templates" / "meson" / "meson.build",
             TP / "examples" / "hello-flake" / "flake.nix",
             SMOKE,
             BUNDLE,
+            ROOT / "scripts" / "termuxpkgs-hash.py",
             DOC,
         ):
             self.assertTrue(path.is_file(), f"falta {path.relative_to(ROOT)}")
@@ -52,7 +63,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             "fetchzip", "fetchTarball", "callPackage", "callPackages",
             "overlays", "packagesFromDirectory", "mkPackages", "templates",
             "termuxpkgs", "system", "runCommand", "writeShellScriptBin",
-            "toolchain",
+            "toolchain", "buildPythonApplication", "recipes",
         ):
             self.assertIn(symbol, text)
         # La derivación debe ser nativa y usar el bash del catálogo.
@@ -170,7 +181,13 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertTrue((copied / "overlays.nix").is_file())
             self.assertTrue((copied / "setup.sh").is_file())
             self.assertTrue((copied / "README.md").is_file())
+            self.assertTrue((copied / "recipes" / "meson.nix").is_file())
+            self.assertTrue((copied / "templates" / "default" / "flake.nix").is_file())
+            self.assertTrue((copied / "templates" / "autotools" / "configure.ac").is_file())
+            self.assertTrue((copied / "templates" / "cmake" / "CMakeLists.txt").is_file())
+            self.assertTrue((copied / "templates" / "meson" / "meson.build").is_file())
             self.assertTrue((copied / "examples" / "hello-flake" / "flake.nix").is_file())
+            self.assertTrue((copied / "examples" / "hello-flake" / "hello.c").is_file())
             self.assertTrue((copied / "tests" / "eval-smoke.sh").is_file())
             self.assertEqual(
                 (copied / "default.nix").read_text(),
@@ -196,7 +213,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         # Los paquetes del cierre son opcionales; requiredTools sigue aparte.
         self.assertIn("requiredTools", text)
 
-    def test_android_m15_cierre_toolchain_y_build_c(self):
+    def test_android_m15_flujo_publicado_y_proyectos_reales(self):
         text = CI_M15.read_text()
         self.assertIn("RESULTADO: FAILS=%s", text)
         self.assertIn("catalog.json", text)
@@ -204,27 +221,48 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertIn(f'"{root}"', text)
         for pkg in ("ndk-sysroot", "libcompiler-rt", "libc++", "lld", "llvm"):
             self.assertIn(f'"{pkg}"', text)
+        # Flujo exclusivamente desde el flake publicado por tarball+https.
+        self.assertIn("tarball+https", text)
+        self.assertIn("termux-flake.tar.gz", text)
+        self.assertIn("M15_EXPECT_TERMUXPKGS_SHA256", text)
+        self.assertIn("lib.termuxpkgsBundle", text)
+        self.assertIn("termuxpkgs.sha256", text)
+        self.assertIn("pkg update", text)
+        self.assertIn("nix flake metadata", text)
+        self.assertIn("nix flake show --all-systems", text)
+        self.assertIn("nix flake check --no-build", text)
+        self.assertIn("nix run", text)
+        self.assertIn("nix flake init", text)
+        self.assertIn("nix flake lock", text)
         self.assertIn("nix build --no-link --print-out-paths", text)
-        # Proyecto C real con biblioteca dinámica, C++, configure y CMake/Meson
-        # condicionales; el toolchain lo resuelve Nix (sin flags manuales).
-        self.assertIn("src/hello.c", text)
+        self.assertIn("nix develop", text)
+        self.assertIn("nix print-dev-env --json", text)
+        self.assertIn("store_manifest", text)
+        self.assertIn("reutilización del store", text)
+        self.assertIn("downloading|copying path", text)
+        self.assertIn("cmp -s", text)
+        self.assertIn("require-sigs", text)
+        self.assertIn("store inicial sin toolchain", text)
+        self.assertIn("env -u LD_LIBRARY_PATH", text)
+        self.assertIn('magic" = "7f454c46"', text)
+        self.assertIn("TERMUXPKGS_SYSROOT", text)
+        self.assertIn("print-dev-env", text)
+        # Plantillas reales publicadas: default, cxx, autotools, cmake, meson.
+        for tpl in ("default", "cxx", "autotools", "cmake", "meson"):
+            self.assertIn(f"build_template {tpl} ", text, f"CI M15 no valida {tpl}")
+        self.assertIn("autoreconf -fi", text)
         self.assertIn("termuxpkgs-c-ok", text)
-        self.assertIn("Makefile", text)
-        for attr in ("#native", "#c-smoke", "#cxx-smoke",
-                     "#configure-smoke", "#cmake-smoke", "#meson-smoke"):
-            self.assertIn(attr, text, f"CI M15 no construye {attr}")
         self.assertIn("termuxpkgs-cxx-ok", text)
         self.assertIn("termuxpkgs-configure-ok", text)
         self.assertIn("termuxpkgs-cmake-ok", text)
         self.assertIn("termuxpkgs-meson-ok", text)
         self.assertIn("libtpmsg.so", text)
-        self.assertIn("require-sigs", text)
-        self.assertIn("path:$proj#native", text)
-        self.assertIn("env -u LD_LIBRARY_PATH", text)
-        self.assertIn('magic" = "7f454c46"', text)
-        self.assertIn("store inicial sin toolchain", text)
-        self.assertIn("TERMUXPKGS_SYSROOT", text)
-        # Sin prefetch/curl manual ni sysroot/resource flags/preparación en $HOME.
+        self.assertIn("recipes.meson", text)
+        self.assertIn("SKIP", text)
+        # Sin copia local de nix/termuxpkgs del repo ni prefetch/curl manual,
+        # ni flags de sysroot/resource en $HOME.
+        self.assertNotIn("android-m15-termuxpkgs", text)
+        self.assertNotIn("android-m15-termuxpkgs", CI_M15.read_text())
         self.assertNotIn("curl ", text)
         self.assertNotIn("local_cache", text)
         self.assertNotIn("file://", text)
@@ -233,6 +271,13 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertNotIn("-fno-termux-rpath", text)
         self.assertNotIn("android-m15-sysroot", text)
         self.assertNotIn("android-m15-resource", text)
+        # El workflow ya no empuja ninguna copia de nix/termuxpkgs al AVD y
+        # pasa el hash esperado del commit al runner.
+        wf = (ROOT / ".github" / "workflows" / "android-emulator.yml").read_text()
+        self.assertNotIn("adb push nix/termuxpkgs", wf)
+        self.assertNotIn("android-m15-termuxpkgs", wf)
+        self.assertIn("M15_EXPECT_TERMUXPKGS_SHA256", wf)
+        self.assertIn("scripts/termuxpkgs-hash.py", wf)
 
     def test_bash_syntax(self):
         for script in (TP / "setup.sh", SMOKE, BUNDLE, FLAKE_EVAL, CI_M15):
@@ -254,22 +299,11 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("chmod -R u+w .", text)
         self.assertIn("--jobserver-style=pipe", text)
 
-    def test_ci_m15_importa_termuxpkgs_del_repositorio(self):
-        text = CI_M15.read_text()
-        self.assertIn('tp_src="$HOME/android-m15-termuxpkgs"', text)
-        self.assertIn('LD_LIBRARY_PATH = ldLibraryPath;', text)
-        self.assertIn('cp -r "$tp_src" "$proj/tp"', text)
-        self.assertIn('import ./tp/default.nix', text)
-        self.assertNotIn('import "${termux}/termuxpkgs/default.nix"', text)
-        wf = (ROOT / ".github" / "workflows" / "android-emulator.yml").read_text()
-        self.assertIn('adb push nix/termuxpkgs', wf)
-        self.assertIn('files/home/android-m15-termuxpkgs', wf)
-
     def test_ci_m15_verifica_runpath_dinamico_y_fallback(self):
         text = CI_M15.read_text()
         self.assertIn('DT_RPATH, DT_RUNPATH', text)
         self.assertIn('RUNPATH/RPATH no permitido', text)
-        self.assertIn('termuxpkgs del repositorio', text)
+        self.assertIn('flake publicado', text)
         self.assertNotIn('catalog.json sin campo deps', text)
         import re
         timeouts = [int(x) for x in re.findall(
@@ -288,6 +322,72 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("mkShell", text)
         self.assertIn("devShells", text)
         self.assertIn("apps", text)
+        self.assertEqual(
+            text,
+            (TP / "templates" / "default" / "flake.nix").read_text(),
+            "examples/hello-flake y templates/default deben corresponder",
+        )
+
+    def test_build_python_application_y_receta_meson(self):
+        text = (TP / "default.nix").read_text()
+        for token in (
+            "buildPythonApplication = args:",
+            "pythonPkg",
+            "pythonBin",
+            "entryPoint",
+            "PYTHONPATH",
+            "recipes = {",
+            "meson = callPackage ./recipes/meson.nix",
+            "./templates/default",
+            "./templates/autotools",
+            "./templates/cmake",
+            "./templates/meson",
+        ):
+            self.assertIn(token, text, f"default.nix no contiene {token!r}")
+        recipe = (TP / "recipes" / "meson.nix").read_text()
+        self.assertIn("buildPythonApplication", recipe)
+        self.assertIn("fetchurl", recipe)
+        self.assertIn("version = \"1.12.1\"", recipe)
+        self.assertIn("https://files.pythonhosted.org/", recipe)
+        self.assertRegex(recipe, r'sha256 = "[0-9a-f]{64}"')
+        self.assertNotIn("fakeSha256", recipe)
+        self.assertNotIn("fakeHash", recipe)
+        self.assertIn('entryPoint = "meson.py"', recipe)
+
+    def test_templates_publicadas_consumen_flake_publicado(self):
+        for name in ("default", "cxx", "autotools", "cmake", "meson"):
+            text = (TP / "templates" / name / "flake.nix").read_text()
+            self.assertIn("termux.lib.termuxpkgs", text, name)
+            self.assertIn('inputs.termux.url = "path:', text, name)
+            self.assertIn("/data/data/com.termux/files/usr/nix/etc/termux-flake", text, name)
+            self.assertNotIn("termuxpkgs = {", text, name)
+            self.assertNotIn("glibc", text.lower(), name)
+            self.assertNotIn("nixpkgs", text, name)
+            self.assertNotIn(".deb", text, name)
+        self.assertIn("autoreconf -fi",
+                      (TP / "templates" / "autotools" / "flake.nix").read_text())
+        self.assertIn("libandroid-utimes",
+                      (TP / "templates" / "autotools" / "flake.nix").read_text())
+        self.assertIn("catalog.cmake",
+                      (TP / "templates" / "cmake" / "flake.nix").read_text())
+        self.assertIn("tp.recipes.meson",
+                      (TP / "templates" / "meson" / "flake.nix").read_text())
+
+    def test_hash_termuxpkgs_reproducible(self):
+        result = subprocess.run(
+            ["python3", str(ROOT / "scripts" / "termuxpkgs-hash.py"),
+             str(TP)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        digest = result.stdout.strip()
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        again = subprocess.run(
+            ["python3", str(ROOT / "scripts" / "termuxpkgs-hash.py")],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stdout.strip(), digest)
 
     def test_nix_parse_si_hay_nix(self):
         nix_inst = shutil.which("nix-instantiate")

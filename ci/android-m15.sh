@@ -1,17 +1,28 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# M15: validación en Android de derivaciones nativas de termuxpkgs y builds
-# reales (C, C++, configure, CMake/Meson si están en el catálogo publicado)
-# con el toolchain declarativo del catálogo.
+# M15: validación en Android del flujo real del usuario final usando
+# EXCLUSIVAMENTE el flake publicado (tarball+https de la cache firmada), sin
+# copia de nix/termuxpkgs del checkout de CI:
+#   - pkg update para el bootstrap/registro oficiales;
+#   - nix flake metadata/show/check/run del flake publicado;
+#   - nix flake init -t <flake publicado>#<plantilla> (default/cxx/autotools/
+#     cmake/meson), nix flake lock contra el tarball+https, nix build y
+#     ejecución del binario real (C con biblioteca dinámica, C++, Autoconf/
+#     Automake con autoreconf -fi + ./configure + make install, CMake y
+#     Meson/Ninja con receta fijada de termuxpkgs);
+#   - nix develop no interactivo, nix print-dev-env --json, y repetición de
+#     build comprobando reutilización del store (mismo outPath, sin paths
+#     nuevos, sin descargas, sin .deb nuevos).
 #
-# El bootstrap normal se instala si hace falta. Desde un store que NO contiene
-# el toolchain, un único `nix build` de un proyecto que importa termuxpkgs debe
-# resolver automáticamente sus dependencias desde la cache firmada
-# (require-sigs activo): no hay descargas manuales, ni sysroot o resource-dir
-# preparados en $HOME (los crean derivaciones reales de termuxpkgs).
+# El flake publicado debe corresponder al commit bajo prueba: el workflow
+# calcula M15_EXPECT_TERMUXPKGS_SHA256 con scripts/termuxpkgs-hash.py y este
+# script compara el hash del árbol termuxpkgs publicado (termuxpkgs.sha256 /
+# lib.termuxpkgsBundle). Si falta o no coincide, falla claro: publica un
+# snapshot nuevo antes de lanzar el AVD.
 #
 # Se ejecuta como uid de Termux (run-as) con HOME/PREFIX de Termux.
 # Variables: RELEASE_TAG/RELEASE_REPO/BOOTSTRAP_URL/BOOTSTRAP_MANIFEST/
-# BOOTSTRAP_SHA256 (se pasan a android-full.sh si hay que instalar).
+# BOOTSTRAP_SHA256 (se pasan a android-full.sh si hay que instalar),
+# M15_EXPECT_TERMUXPKGS_SHA256 (obligatorio), M15_PAGES_URL (opcional).
 # Salida: PASS/FAIL/SKIP, "RESULTADO: FAILS=N"; exit=FAILS.
 set -uo pipefail
 
@@ -44,7 +55,9 @@ if [ "${M15_IN_LOGIN:-0}" != 1 ]; then
         PATH="$PREFIX/bin:/system/bin:/system/xbin" \
         RELEASE_TAG="${RELEASE_TAG:-}" RELEASE_REPO="${RELEASE_REPO:-}" \
         BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
-        BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" M15_IN_LOGIN=1 \
+        BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
+        M15_EXPECT_TERMUXPKGS_SHA256="${M15_EXPECT_TERMUXPKGS_SHA256:-}" \
+        M15_PAGES_URL="${M15_PAGES_URL:-}" M15_IN_LOGIN=1 \
         "$PREFIX/bin/bash" -l "$SELF"
 fi
 
@@ -54,47 +67,40 @@ bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 skip() { printf 'SKIP: %s\n' "$1"; }
 finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
 
-echo "== M15 termuxpkgs en Android: uid=$(id -u 2>/dev/null) arch=$(uname -m) PATH=$PATH"
+echo "== M15 flujo publicado en Android: uid=$(id -u 2>/dev/null) arch=$(uname -m) PATH=$PATH"
 [ -x "$PREFIX/bin/nix" ] || [ -L "$PREFIX/bin/nix" ] || [ -n "$(command -v nix || true)" ] || {
     bad "nix no disponible en el prefijo"; finish
 }
 
+# Mirror oficial fijo (misma lección que android-full.sh: mirrors aleatorios
+# desincronizados devuelven 404) y pkg update para obtener flake/registro.
+mkdir -p "$PREFIX/etc/apt" 2>/dev/null || true
+printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
+    > "$PREFIX/etc/apt/sources.list" 2>/dev/null || true
+export TERMUX_PKG_NO_MIRROR_SELECT=1
 if timeout 600 pkg update > "$HOME/android-m15-update.log" 2>&1; then
-    ok "pkg update (snapshot/flake vigente)"
+    ok "pkg update (bootstrap/flake/registro oficiales)"
 else
     bad "pkg update"; tail -n 10 "$HOME/android-m15-update.log"; finish
 fi
 
-flake=""
-for cand in "$PREFIX/nix/etc/current/termux-flake" \
-            "$PREFIX/nix/etc/termux-flake"; do
-    if [ -f "$cand/flake.nix" ]; then flake=$cand; break; fi
-done
-if [ -z "$flake" ]; then
-    bad "no se encontró el flake local del catálogo"; finish
-fi
-ok "flake local: $flake"
+# Red de sustitución conservadora (misma lección que B15/flake-eval): menos
+# conexiones concurrentes contra Pages/Releases evitan narinfos truncados y
+# descargas colgadas en el AVD. Nix sigue sustituyendo por require-sigs.
+export NIX_CONFIG="http-connections = 4
+max-substitution-jobs = 4
+http2 = false
+connect-timeout = 10
+stalled-download-timeout = 30
+filetransfer-retry-attempts = 3"
 
-# La biblioteca termuxpkgs que se valida debe ser la del commit bajo prueba,
-# no la copia de un snapshot publicado anterior (que podría no tener los
-# cambios). El workflow empuja nix/termuxpkgs del repo a esta ruta.
-tp_src="$HOME/android-m15-termuxpkgs"
-if [ ! -f "$tp_src/default.nix" ]; then
-    bad "falta $tp_src/default.nix (copia de nix/termuxpkgs del repo); no se valida la del flake publicado"
-    finish
+if timeout -k 10 60 nix config show http2 2>/dev/null | grep -Eqi '(^|[[:space:]])false([[:space:]]|$)'; then
+    ok "Nix: http2=false (red conservadora aplicada)"
+else
+    bad "Nix: http2 no es false (NIX_CONFIG no aplicado)"
 fi
-if ! grep -q 'LD_LIBRARY_PATH = ldLibraryPath;' "$tp_src/default.nix"; then
-    bad "termuxpkgs del repo no contiene el export LD_LIBRARY_PATH esperado ($tp_src)"
-    finish
-fi
-if ! grep -q 'TERMUXPKGS_SYSROOT' "$tp_src/default.nix"; then
-    bad "termuxpkgs del repo no contiene el toolchain declarativo esperado ($tp_src)"
-    finish
-fi
-ok "termuxpkgs del repositorio: $tp_src"
 
-# La cache firmada debe exigir firmas (require-sigs = true).
-if timeout 60 "$PREFIX/bin/nix" config show require-sigs \
+if timeout -k 10 60 nix config show require-sigs \
         > "$HOME/android-m15-conf.log" 2>&1 \
         && grep -Eq '(^|[[:space:]])(true|1)([[:space:]]|$)' "$HOME/android-m15-conf.log"; then
     ok "require-sigs activo en nix.conf"
@@ -103,22 +109,160 @@ else
     tail -n 10 "$HOME/android-m15-conf.log" 2>/dev/null || true
 fi
 
-# Red de sustitución conservadora (misma lección que B15 en el catálogo y que
-# flake-eval): menos conexiones concurrentes contra Pages/Releases evitan
-# narinfos truncados y descargas colgadas en el AVD al resolver el toolchain.
-# No sustituye la resolución declarativa: Nix sigue sustituyendo inputDrvs con
-# require-sigs desde la cache firmada y sin descargas manuales.
-export NIX_CONFIG="http-connections = 4
-max-substitution-jobs = 4
-http2 = false
-connect-timeout = 10
-stalled-download-timeout = 30
-filetransfer-retry-attempts = 3"
+arch="$(uname -m)"
+case "$arch" in
+    x86_64|aarch64) ;;
+    *) bad "arquitectura no soportada: $arch"; finish ;;
+esac
+sys="${arch}-android"
+PAGES_URL="${M15_PAGES_URL:-https://leonisaurov.github.io/termux-nix/cache/$arch}"
+FLAKE_URL="tarball+${PAGES_URL}/termux-flake.tar.gz"
+echo "== flake publicado: $FLAKE_URL (system=$sys)"
 
-rm -rf "$HOME/android-m15-flake"
+# ------------------------------------------------- resolucion flake oficial ----
+# Resuelve el flake publicado directamente por tarball+https (sin registro
+# local ni copia del repo). Se registra su path de store y su metadato
+# generated para que el log demuestre qué snapshot se validó.
+meta_json="$HOME/android-m15-flake-metadata.json"
+meta_log="$HOME/android-m15-flake-metadata.log"
+flake_src=""
+if timeout -k 10 240 nix flake metadata --json "$FLAKE_URL" \
+        > "$meta_json" 2> "$meta_log"; then
+    if flake_src=$(python3 - "$meta_json" "$PREFIX/nix/store" <<'PY'
+import json, os, sys
+data = json.load(open(sys.argv[1]))
+path = data.get("path")
+if not path:
+    raise SystemExit("metadata sin campo 'path'")
+if not path.startswith(sys.argv[2].rstrip("/") + "/"):
+    raise SystemExit(f"path del flake no está en el store: {path}")
+forbidden = "android-m15-" + "termuxpkgs"
+if forbidden in json.dumps(data):
+    raise SystemExit("metadata referencia una copia local prohibida")
+print(path)
+PY
+    ); then
+        ok "flake publicado resuelto por tarball+https: $flake_src"
+    else
+        bad "nix flake metadata del flake publicado (path/estructura inválidos)"
+        tail -n 20 "$meta_log" 2>/dev/null || true
+        flake_src=""
+    fi
+else
+    bad "nix flake metadata $FLAKE_URL falló/timeout"
+    tail -n 20 "$meta_log" 2>/dev/null || true
+fi
+[ -n "$flake_src" ] || { echo "== resumen M15: FAILS=$FAIL"; finish; }
 
+# Verifica que el snapshot publicado trae el árbol termuxpkgs COMPLETO y que
+# su hash corresponde al commit bajo prueba (fail-closed: nada de PASS con una
+# biblioteca vieja o incompleta).
+bundle_report="$HOME/android-m15-bundle-check.log"
+if python3 - "$flake_src" "${M15_EXPECT_TERMUXPKGS_SHA256:-}" \
+        > "$bundle_report" 2>&1 <<'PY'
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+flake_src = Path(sys.argv[1])
+expected = sys.argv[2].strip()
+required = [
+    "flake.nix",
+    "catalog.json",
+    "packages.tsv",
+    "termuxpkgs.sha256",
+    "termuxpkgs/default.nix",
+    "termuxpkgs/lib.nix",
+    "termuxpkgs/overlays.nix",
+    "termuxpkgs/setup.sh",
+    "termuxpkgs/README.md",
+    "termuxpkgs/recipes/meson.nix",
+    "termuxpkgs/templates/default/flake.nix",
+    "termuxpkgs/templates/cxx/flake.nix",
+    "termuxpkgs/templates/autotools/flake.nix",
+    "termuxpkgs/templates/cmake/flake.nix",
+    "termuxpkgs/templates/meson/flake.nix",
+    "termuxpkgs/examples/hello-flake/flake.nix",
+    "templates/default/flake.nix",
+    "templates/cxx/flake.nix",
+    "templates/autotools/flake.nix",
+    "templates/cmake/flake.nix",
+    "templates/meson/flake.nix",
+]
+missing = [p for p in required if not (flake_src / p).is_file()]
+if missing:
+    raise SystemExit(
+        "flake publicado incompleto (snapshot anterior a este commit?): falta "
+        + ", ".join(missing))
+if not (flake_src / "termuxpkgs" / "examples" / "hello-flake" / "hello.c").is_file():
+    raise SystemExit("flake publicado sin fuentes completas del ejemplo")
+if not (flake_src / "templates" / "default" / "hello.c").is_file():
+    raise SystemExit("flake publicado sin fuentes completas de la plantilla default")
+
+
+def bundle_sha256(root: Path) -> str:
+    h = hashlib.sha256()
+    files = sorted(
+        p for p in root.rglob("*")
+        if p.is_file()
+        and "__pycache__" not in p.parts
+        and p.suffix != ".pyc"
+    )
+    for path in files:
+        rel = path.relative_to(root).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(path.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+actual = bundle_sha256(flake_src / "termuxpkgs")
+manifest = (flake_src / "termuxpkgs.sha256").read_text(encoding="utf-8").strip()
+if manifest != actual:
+    raise SystemExit(
+        f"termuxpkgs.sha256 no coincide con el árbol empaquetado "
+        f"({manifest} != {actual})")
+if not expected:
+    raise SystemExit(
+        "M15_EXPECT_TERMUXPKGS_SHA256 no definido: no se puede verificar que "
+        "el flake publicado corresponda al commit bajo prueba; publica un "
+        "snapshot y pasa el hash de scripts/termuxpkgs-hash.py")
+if actual != expected:
+    raise SystemExit(
+        "el flake publicado NO corresponde al commit bajo prueba: "
+        f"publicado={actual} esperado={expected}. Publica un snapshot nuevo "
+        "(publish-cache/flake) antes de lanzar mode=m15")
+cat = json.load(open(flake_src / "catalog.json", encoding="utf-8"))
+print(f"termuxpkgs publicado verificado: sha256={actual} "
+      f"generated={cat.get('generated', '')} packages={cat.get('count')}")
+PY
+then
+    ok "$(cat "$bundle_report")"
+else
+    bad "flake publicado no verificable: $(cat "$bundle_report")"
+    finish
+fi
+
+# El flake debe exponer el mismo hash (lib.termuxpkgsBundle): verifica que la
+# salida pública y termuxpkgs.sha256 corresponden al commit bajo prueba.
+bundle_exposed_log="$HOME/android-m15-bundle-exposed.log"
+if bundle_exposed=$(timeout -k 10 120 nix eval --raw "$FLAKE_URL#lib.termuxpkgsBundle" \
+        2> "$bundle_exposed_log") \
+        && [ -n "$bundle_exposed" ] \
+        && [ "$bundle_exposed" = "${M15_EXPECT_TERMUXPKGS_SHA256:-}" ]; then
+    ok "lib.termuxpkgsBundle del flake publicado coincide con el commit ($bundle_exposed)"
+else
+    bad "lib.termuxpkgsBundle ausente o no coincide con M15_EXPECT_TERMUXPKGS_SHA256 (ver $bundle_exposed_log)"
+    tail -n 10 "$bundle_exposed_log" 2>/dev/null || true
+    finish
+fi
+
+catalog_json="$flake_src/catalog.json"
 catalog_has() {
-    python3 - "$flake/catalog.json" "$1" <<'PY'
+    python3 - "$catalog_json" "$1" <<'PY'
 import json, sys
 pkgs = json.load(open(sys.argv[1])).get("packages") or {}
 sys.exit(0 if isinstance(pkgs.get(sys.argv[2]), dict) else 1)
@@ -128,7 +272,7 @@ PY
 # Criterio fundamental: el store inicial NO debe traer el toolchain. Si ya
 # estuviera, la prueba de resolución automática sería vacía (fail-closed).
 store_check_log="$HOME/android-m15-store-check.log"
-if python3 - "$flake/catalog.json" "$PREFIX/nix/store" \
+if python3 - "$catalog_json" "$PREFIX/nix/store" \
         "$HOME/android-m15-debs-before.txt" > "$store_check_log" 2>&1 <<'PY'
 import json
 import os
@@ -136,7 +280,7 @@ import sys
 
 catalog, store, deb_before = sys.argv[1], sys.argv[2], sys.argv[3]
 # El bootstrap trae .deb de sus semillas como inputSrcs históricos: se
-# registran para comprobar DESPUÉS que el build no materializa .deb nuevos.
+# registran para comprobar DESPUÉS que el flujo no materializa .deb nuevos.
 debs = sorted(n for n in os.listdir(store) if n.endswith(".deb"))
 with open(deb_before, "w", encoding="utf-8") as fh:
     fh.write("\n".join(debs) + ("\n" if debs else ""))
@@ -171,289 +315,70 @@ else
     finish
 fi
 
-proj="$HOME/android-m15-flake"
-sys="$(uname -m)-android"
-rm -rf "$proj"
-mkdir -p "$proj/src" "$proj/src-cxx" "$proj/src-configure" \
-    "$proj/src-cmake" "$proj/src-meson"
-cp -r "$tp_src" "$proj/tp"
-rm -rf "$proj/tp/tests"
+# ------------------------------------------------- salidas del flake oficial --
+show_json="$HOME/android-m15-flake-show.json"
+if timeout -k 10 240 nix flake show --all-systems --json --no-write-lock-file "$FLAKE_URL" \
+        > "$show_json" 2> "$HOME/android-m15-flake-show.log"; then
+    if python3 - "$show_json" "$sys" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+sysname = sys.argv[2]
 
-cat > "$proj/src/libmsg.c" <<'EOF'
-const char *tp_msg(void) {
-    return "termuxpkgs-c-ok";
-}
-EOF
+def get(*path):
+    cur = data
+    for key in path:
+        if not isinstance(cur, dict) or key not in cur:
+            return None
+        cur = cur[key]
+    return cur
 
-cat > "$proj/src/hello.c" <<'EOF'
-#include <stdio.h>
-
-const char *tp_msg(void);
-
-int main(void) {
-    puts(tp_msg());
-    return 0;
-}
-EOF
-
-cat > "$proj/src/Makefile" <<'EOF'
-CC ?= cc
-CFLAGS ?= -O2
-PREFIX ?= /data/data/com.termux/files/usr
-
-all: libtpmsg.so tp-c
-
-libtpmsg.so: libmsg.c
-	$(CC) $(CFLAGS) -fPIC -shared -o $@ libmsg.c $(LDFLAGS)
-
-tp-c: hello.c libtpmsg.so
-	$(CC) $(CFLAGS) -o $@ hello.c -L. -ltpmsg -Wl,-rpath,'$$ORIGIN/../lib' $(LDFLAGS)
-
-install: libtpmsg.so tp-c
-	mkdir -p $(PREFIX)/bin $(PREFIX)/lib
-	install -m 0755 tp-c $(PREFIX)/bin/tp-c
-	install -m 0644 libtpmsg.so $(PREFIX)/lib/libtpmsg.so
-
-clean:
-	rm -f tp-c libtpmsg.so
-
-.PHONY: all install clean
-EOF
-
-cat > "$proj/src-cxx/hello.cpp" <<'EOF'
-#include <iostream>
-#include <string>
-
-int main() {
-    std::string msg = "termuxpkgs-cxx-ok";
-    std::cout << msg << std::endl;
-    return 0;
-}
-EOF
-
-cat > "$proj/src-cxx/Makefile" <<'EOF'
-CXX ?= c++
-CXXFLAGS ?= -O2
-PREFIX ?= /data/data/com.termux/files/usr
-
-all: tp-cxx
-
-tp-cxx: hello.cpp
-	$(CXX) $(CXXFLAGS) -o $@ hello.cpp $(LDFLAGS)
-
-install: tp-cxx
-	mkdir -p $(PREFIX)/bin
-	install -m 0755 tp-cxx $(PREFIX)/bin/tp-cxx
-
-clean:
-	rm -f tp-cxx
-
-.PHONY: all install clean
-EOF
-
-cat > "$proj/src-configure/hello.c" <<'EOF'
-#include <stdio.h>
-
-int main(void) {
-    puts("termuxpkgs-configure-ok");
-    return 0;
-}
-EOF
-
-cat > "$proj/src-configure/configure" <<'EOF'
-#!/bin/sh
-prefix=/usr/local
-for arg in "$@"; do
-    case "$arg" in
-        --prefix=*) prefix=${arg#--prefix=} ;;
-    esac
-done
-cat > Makefile <<MAKEFILE
-CC ?= cc
-CFLAGS ?= -O2
-prefix = $prefix
-
-all: tp-configure
-
-tp-configure: hello.c
-	\$(CC) \$(CFLAGS) -o \$@ hello.c \$(LDFLAGS)
-
-install: tp-configure
-	mkdir -p \$(prefix)/bin
-	install -m 0755 tp-configure \$(prefix)/bin/tp-configure
-
-.PHONY: all install
-MAKEFILE
-EOF
-
-cat > "$proj/src-cmake/hello.c" <<'EOF'
-#include <stdio.h>
-
-int main(void) {
-    puts("termuxpkgs-cmake-ok");
-    return 0;
-}
-EOF
-
-cat > "$proj/src-cmake/CMakeLists.txt" <<'EOF'
-cmake_minimum_required(VERSION 3.16)
-project(termuxpkgs_cmake C)
-add_executable(tp-cmake hello.c)
-install(TARGETS tp-cmake RUNTIME DESTINATION bin)
-EOF
-
-cat > "$proj/src-meson/hello.c" <<'EOF'
-#include <stdio.h>
-
-int main(void) {
-    puts("termuxpkgs-meson-ok");
-    return 0;
-}
-EOF
-
-cat > "$proj/src-meson/meson.build" <<'EOF'
-project('termuxpkgs_meson', 'c')
-executable('tp-meson', 'hello.c', install: true)
-EOF
-
-python3 - "$proj/flake.nix" "$flake" "$sys" <<'PY'
-import sys
-
-out, flake, system = sys.argv[1:4]
-text = '''{
-  description = "Termux-Nix M15 native smoke (termuxpkgs)";
-
-  inputs.termux.url = "path:__FLAKE__";
-
-  outputs = { self, termux }:
-    let
-      system = "__SYSTEM__";
-      pkgs = termux.packages.${system};
-      tp = import ./tp/default.nix {
-        inherit pkgs system;
-      };
-      optAttrs = cond: attrs: if cond then attrs else { };
-
-      native = tp.mkDerivation {
-        pname = "termuxpkgs-native-smoke";
-        version = "1.0";
-        dontUnpack = true;
-        dontConfigure = true;
-        dontBuild = true;
-        dontFixup = true;
-        phases = [ "installPhase" ];
-        installPhase = ''
-          mkdir -p "$out/bin"
-          printf '#!/data/data/com.termux/files/usr/bin/bash\\necho termuxpkgs-native-ok\\n' > "$out/bin/tp-smoke"
-          chmod 0755 "$out/bin/tp-smoke"
-        '';
-        meta = {
-          description = "Derivación nativa mínima construida con termuxpkgs";
-          mainProgram = "tp-smoke";
-        };
-      };
-
-      cHello = tp.mkDerivation {
-        pname = "termuxpkgs-c-smoke";
-        version = "1.0";
-        src = ./src;
-        dontConfigure = true;
-        installFlags = "PREFIX=${builtins.placeholder "out"}";
-        meta = {
-          description = "Build C real (Bionic) con biblioteca dinámica y toolchain del catálogo";
-          mainProgram = "tp-c";
-        };
-      };
-
-      cxxHello = tp.mkDerivation {
-        pname = "termuxpkgs-cxx-smoke";
-        version = "1.0";
-        src = ./src-cxx;
-        dontConfigure = true;
-        installFlags = "PREFIX=${builtins.placeholder "out"}";
-        meta = {
-          description = "Build C++ real (libc++/Bionic) con toolchain del catálogo";
-          mainProgram = "tp-cxx";
-        };
-      };
-
-      configureHello = tp.mkDerivation {
-        pname = "termuxpkgs-configure-smoke";
-        version = "1.0";
-        src = ./src-configure;
-        meta = {
-          description = "Build con configure + Makefile (fases por defecto de termuxpkgs)";
-          mainProgram = "tp-configure";
-        };
-      };
-
-      cmakeHello = tp.mkDerivation {
-        pname = "termuxpkgs-cmake-smoke";
-        version = "1.0";
-        src = ./src-cmake;
-        nativeBuildInputs =
-          (if builtins.hasAttr "cmake" pkgs then [ pkgs.cmake ] else [ ])
-          ++ (if builtins.hasAttr "ninja" pkgs then [ pkgs.ninja ] else [ ]);
-        meta = {
-          description = "Build CMake (fase configurePhase de termuxpkgs)";
-          mainProgram = "tp-cmake";
-        };
-      };
-
-      mesonHello = tp.mkDerivation {
-        pname = "termuxpkgs-meson-smoke";
-        version = "1.0";
-        src = ./src-meson;
-        nativeBuildInputs =
-          (if builtins.hasAttr "meson" pkgs then [ pkgs.meson ] else [ ])
-          ++ (if builtins.hasAttr "ninja" pkgs then [ pkgs.ninja ] else [ ]);
-        meta = {
-          description = "Build Meson/Ninja (fase configurePhase de termuxpkgs)";
-          mainProgram = "tp-meson";
-        };
-      };
-
-      shell = tp.mkShell {
-        name = "termux-native-shell";
-        packages = [ pkgs.bash pkgs.coreutils ];
-        shellHook = ''
-          echo termux-mkShell-ok
-        '';
-      };
-    in {
-      packages.${system} =
-        {
-          default = cHello;
-          c-smoke = cHello;
-          cxx-smoke = cxxHello;
-          configure-smoke = configureHello;
-          native = native;
-        }
-        // optAttrs (builtins.hasAttr "cmake" pkgs) { cmake-smoke = cmakeHello; }
-        // optAttrs ((builtins.hasAttr "meson" pkgs) && (builtins.hasAttr "ninja" pkgs)) { meson-smoke = mesonHello; };
-      devShells.${system} = {
-        default = shell;
-      };
-      apps.${system} = {
-        default = {
-          type = "app";
-          program = "${cHello}/bin/tp-c";
-        };
-        cxx = {
-          type = "app";
-          program = "${cxxHello}/bin/tp-cxx";
-        };
-      };
-      checks.${system} = { native = native; c-smoke = cHello; };
-    };
-}
-'''
-text = (text.replace("__FLAKE__", flake)
-            .replace("__SYSTEM__", system))
-open(out, "w").write(text)
+problems = []
+for path in (("packages", sysname), ("apps", sysname),
+             ("devShells", sysname), ("checks", sysname)):
+    if not isinstance(get(*path), dict) or not get(*path):
+        problems.append(".".join(path))
+templates = data.get("templates")
+if not isinstance(templates, dict):
+    problems.append("templates")
+else:
+    for name in ("default", "cxx", "autotools", "cmake", "meson"):
+        if name not in templates:
+            problems.append(f"templates.{name}")
+show = get("packages", sysname) or {}
+for name in ("hello", "bash", "coreutils", "clang", "binutils", "make"):
+    if name not in show:
+        problems.append(f"packages.{sysname}.{name}")
+if problems:
+    raise SystemExit("salidas ausentes: " + ", ".join(problems))
 PY
-if [ -f "$proj/flake.nix" ]; then ok "proyecto flake creado ($sys)"; else bad "no se creó $proj/flake.nix"; finish; fi
+    then
+        ok "nix flake show --all-systems del flake publicado (packages/apps/devShells/checks/templates)"
+    else
+        bad "nix flake show del flake publicado sin las salidas esperadas"
+    fi
+else
+    bad "nix flake show --all-systems $FLAKE_URL falló/timeout"
+    tail -n 20 "$HOME/android-m15-flake-show.log" 2>/dev/null || true
+fi
 
+if timeout -k 15 240 nix flake check --no-build --no-write-lock-file "$FLAKE_URL" \
+        > "$HOME/android-m15-flake-check.log" 2>&1; then
+    ok "nix flake check --no-build del flake publicado"
+else
+    bad "nix flake check --no-build del flake publicado"
+    tail -n 30 "$HOME/android-m15-flake-check.log" 2>/dev/null || true
+fi
+
+run_log="$HOME/android-m15-run-hello.log"
+if timeout -k 15 240 nix run "$FLAKE_URL#hello" > "$run_log" 2>&1 \
+        && grep -q 'Hello, world!' "$run_log"; then
+    ok "nix run flake publicado #hello ejecuta: $(head -n 1 "$run_log")"
+else
+    bad "nix run $FLAKE_URL#hello falló o salida inesperada"
+    tail -n 20 "$run_log" 2>/dev/null || true
+fi
+
+# --------------------------------------------------------------- utilidades ---
 check_elf() {
     local label="$1"; shift
     local forbidden=("$PREFIX/lib")
@@ -551,68 +476,140 @@ run_elf_output() {
     fi
 }
 
-# Comprobar que las opciones de red conservadoras se aplican de verdad y que
-# la evaluación del flake (drvPath) termina antes de lanzar el build.
-if timeout -k 10 60 nix config show http2 2>/dev/null | grep -Eqi '(^|[[:space:]])false([[:space:]]|$)'; then
-    ok "Nix: http2=false (red conservadora aplicada)"
-else
-    bad "Nix: http2 no es false (NIX_CONFIG no aplicado)"
-fi
-eval_log="$HOME/android-m15-eval.log"
-if timeout -k 10 180 nix eval --raw "path:$proj#packages.$sys.native.drvPath" \
-        > "$eval_log" 2>&1; then
-    ok "evaluación del flake y .drv nativo ($(head -c 120 "$eval_log"))"
-else
-    bad "evaluación del flake nativo falló/timeout"
-    tail -n 20 "$eval_log" 2>/dev/null || true
-fi
-
-# ---------------------------------------------------------------- native ----
-native_log="$HOME/android-m15-build-native.log"
-native_out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
-    "path:$proj#native" 2> "$native_log") \
-    || { bad "nix build path:$proj#native (mkDerivation nativa)"; tail -n 30 "$native_log"; native_out=""; }
-if [ -n "$native_out" ] && [ -x "$native_out/bin/tp-smoke" ]; then
-    if "$native_out/bin/tp-smoke" | grep -q 'termuxpkgs-native-ok'; then
-        ok "nix build termuxpkgs/mkDerivation ejecuta ($native_out)"
-    else
-        bad "salida de tp-smoke inesperada"
+# Prepara un proyecto desde una plantilla DEL FLAKE PUBLICADO, reescribe el
+# input termux del proyecto a tarball+https (sin registro local ni copia del
+# repo) y fija flake.lock con narHash del snapshot publicado.
+prep_template() {
+    local tpl="$1" dir="$2"
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    if ! (cd "$dir" && timeout -k 10 120 nix flake init -t "$FLAKE_URL#$tpl" \
+            > "$dir.init.log" 2>&1); then
+        bad "nix flake init -t $FLAKE_URL#$tpl"
+        tail -n 20 "$dir.init.log" 2>/dev/null || true
+        return 1
     fi
-else
-    [ -n "$native_out" ] && bad "nix build no produjo $native_out/bin/tp-smoke"
-fi
-
-# --------------------------------------------------------------------- C ----
-c_log="$HOME/android-m15-c-build.log"
-c_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
-    "path:$proj#c-smoke" 2> "$c_log") \
-    || { bad "nix build path:$proj#c-smoke (C + lib dynamic + toolchain declarativo)"; tail -n 80 "$c_log"; c_out=""; }
-if [ -n "$c_out" ] && [ -x "$c_out/bin/tp-c" ]; then
-    magic=$(od -An -tx1 -N4 "$c_out/bin/tp-c" | tr -d ' \n')
-    if [ "$magic" = "7f454c46" ]; then
-        ok "build C produce ELF ejecutable ($c_out/bin/tp-c)"
-    else
-        bad "tp-c no es ELF (magic=$magic)"
+    if [ ! -f "$dir/flake.nix" ]; then
+        bad "nix flake init no creó $dir/flake.nix"
+        return 1
     fi
-    run_elf_output "tp-c" "$c_out/bin/tp-c" "termuxpkgs-c-ok"
+    if ! python3 - "$dir/flake.nix" "$FLAKE_URL" <<'PY'
+import re
+import sys
+
+path, url = sys.argv[1], sys.argv[2]
+text = open(path, encoding="utf-8").read()
+new, n = re.subn(
+    r'(?m)^(\s*inputs\.termux\.url\s*=\s*)"[^"]*"(;)',
+    lambda m: m.group(1) + '"' + url + '"' + m.group(2),
+    text,
+    count=1,
+)
+if n != 1:
+    raise SystemExit("no se encontró inputs.termux.url en la plantilla")
+if ("android-m15-" + "termuxpkgs") in new or "path:../.." in new:
+    raise SystemExit("la plantilla referencia una copia local prohibida")
+open(path, "w", encoding="utf-8").write(new)
+PY
+    then
+        bad "no se pudo fijar inputs.termux.url al flake publicado en $dir/flake.nix"
+        return 1
+    fi
+    if ! (cd "$dir" && timeout -k 10 240 nix flake lock \
+            > "$dir.lock.log" 2>&1); then
+        bad "nix flake lock falló/timeout en $dir"
+        tail -n 20 "$dir.lock.log" 2>/dev/null || true
+        return 1
+    fi
+    if python3 - "$dir/flake.lock" "$FLAKE_URL" <<'PY'
+import json
+import sys
+
+raw = open(sys.argv[1], encoding="utf-8").read()
+data = json.loads(raw)
+if "tarball" not in raw or "https://" not in raw:
+    raise SystemExit("flake.lock sin input tarball+https")
+if "/data/data/com.termux/files/usr/nix/etc/termux-flake" in raw:
+    raise SystemExit("flake.lock usa el flake local del registro en vez del publicado")
+if ("android-m15-" + "termuxpkgs") in raw:
+    raise SystemExit("flake.lock referencia una copia local prohibida")
+found = False
+stack = [data]
+while stack:
+    cur = stack.pop()
+    if isinstance(cur, dict):
+        if "narHash" in cur:
+            found = True
+            break
+        stack.extend(cur.values())
+    elif isinstance(cur, list):
+        stack.extend(cur)
+if not found:
+    raise SystemExit("flake.lock sin narHash")
+PY
+    then
+        ok "plantilla $tpl: nix flake init + lock contra flake publicado ($dir)"
+    else
+        bad "flake.lock de $tpl no fija el flake publicado"
+        return 1
+    fi
+    return 0
+}
+
+build_template() {
+    local tpl="$1" dir="$2" bin_rel="$3" expected="$4" label="$5"
+    prep_template "$tpl" "$dir" || return 1
+    local log="$HOME/android-m15-build-$tpl.log"
+    local out
+    out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
+        "path:$dir#default" 2> "$log") \
+        || { bad "nix build plantilla $tpl ($label)"; tail -n 60 "$log" 2>/dev/null || true; return 1; }
+    if [ -z "$out" ] || [ ! -x "$out/$bin_rel" ]; then
+        bad "nix build plantilla $tpl no produjo $out/$bin_rel"
+        return 1
+    fi
+    local magic magic_ok=0
+    magic=$(od -An -tx1 -N4 "$out/$bin_rel" | tr -d ' \n' 2>/dev/null || true)
+    [ "$magic" = "7f454c46" ] && magic_ok=1
+    if [ "$magic_ok" != 1 ]; then
+        bad "$label no es ELF (magic=$magic)"
+        return 1
+    fi
+    run_elf_output "$label" "$out/$bin_rel" "$expected"
+    check_elf "$label" "$out/$bin_rel"
+    echo "$out" > "$dir.outpath"
+    return 0
+}
+
+store_manifest() {
+    python3 - "$PREFIX/nix/store" "$1" <<'PY'
+import os
+import sys
+store, out = sys.argv[1], sys.argv[2]
+names = sorted(os.listdir(store))
+with open(out, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(names) + ("\n" if names else ""))
+print(len(names))
+PY
+}
+
+# -------------------------------------------------------- proyecto plantilla --
+proj="$HOME/android-m15-project"
+if build_template default "$proj" "bin/tp-c" "termuxpkgs-c-ok" "C/Bionic (plantilla default)"; then
+    c_out=$(cat "$proj.outpath")
     if [ -f "$c_out/lib/libtpmsg.so" ]; then
         check_elf "tp-c/libtpmsg.so" "$c_out/bin/tp-c" "$c_out/lib/libtpmsg.so"
     else
-        bad "build C dinámico no instaló $c_out/lib/libtpmsg.so"
+        bad "plantilla default no instaló $c_out/lib/libtpmsg.so"
     fi
 else
-    if [ -n "$c_out" ]; then
-        bad "nix build no produjo $c_out/bin/tp-c"
-    else
-        bad "sin salida del build C (ver $c_log)"
-        tail -n 40 "$c_log" 2>/dev/null || true
-    fi
+    bad "flujo principal de plantilla default falló; se continúa con el resto"
 fi
 
-# El build anterior debió materializar el toolchain desde la cache firmada
+# El primer build debió materializar el toolchain desde la cache firmada
 # automáticamente y sin .deb en el store.
 auto_resolve_log="$HOME/android-m15-autoresolve.log"
-if python3 - "$flake/catalog.json" "$PREFIX/nix/store" \
+if python3 - "$catalog_json" "$PREFIX/nix/store" \
         "$HOME/android-m15-debs-before.txt" > "$auto_resolve_log" 2>&1 <<'PY'
 import json
 import os
@@ -648,78 +645,163 @@ else
     bad "nix build no resolvió el toolchain automáticamente ($(cat "$auto_resolve_log"))"
 fi
 
-# ------------------------------------------------------------------- C++ ----
-if catalog_has "libc++"; then
-    cxx_log="$HOME/android-m15-cxx-build.log"
-    cxx_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
-        "path:$proj#cxx-smoke" 2> "$cxx_log") \
-        || { bad "nix build path:$proj#cxx-smoke (C++ con libc++)"; tail -n 80 "$cxx_log"; cxx_out=""; }
-    if [ -n "$cxx_out" ] && [ -x "$cxx_out/bin/tp-cxx" ]; then
-        run_elf_output "tp-cxx" "$cxx_out/bin/tp-cxx" "termuxpkgs-cxx-ok"
-        check_elf "tp-cxx" "$cxx_out/bin/tp-cxx"
-    elif [ -n "$cxx_out" ]; then
-        bad "nix build no produjo $cxx_out/bin/tp-cxx"
+# devShell + print-dev-env del proyecto de plantilla (desde flake publicado).
+dfile="$HOME/android-m15-devshell.log"
+if timeout -k 15 300 nix develop "path:$proj" --command bash -c \
+        'command -v mkdir >/dev/null && printf "M15_DEV_CC=%s\nM15_DEV_SYSROOT=%s\nM15_DEV_HOOK=%s\nM15_DEV_MKDIR=ok\n" "$CC" "$TERMUXPKGS_SYSROOT" "$shellHook"' \
+        > "$dfile" 2>&1 \
+        && grep -q 'termux-mkShell-ok' "$dfile" \
+        && grep -Eq 'M15_DEV_CC=.*nix/store/' "$dfile" \
+        && grep -Eq 'M15_DEV_SYSROOT=.*nix/store/' "$dfile" \
+        && grep -q 'M15_DEV_MKDIR=ok' "$dfile"; then
+    ok "nix develop no interactivo (mkShell: bash/coreutils, CC y sysroot del store, shellHook)"
+else
+    bad "nix develop (mkShell) de la plantilla"
+    tail -n 30 "$dfile" 2>/dev/null || true
+fi
+
+printdev_json="$HOME/android-m15-print-dev-env.json"
+printdev_msg="$HOME/android-m15-print-dev-env-check.txt"
+if timeout -k 10 120 nix print-dev-env --json "path:$proj" \
+        > "$printdev_json" 2> "$HOME/android-m15-print-dev-env.log"; then
+    if python3 - "$printdev_json" > "$printdev_msg" 2>&1 <<'PY'
+import json
+import sys
+
+data = json.load(open(sys.argv[1]))
+variables = data.get("variables") or {}
+if not isinstance(variables, dict):
+    raise SystemExit("print-dev-env sin object variables")
+
+def value(name):
+    item = variables.get(name)
+    if isinstance(item, dict):
+        return str(item.get("value", ""))
+    if item is None:
+        return ""
+    return str(item)
+
+problems = []
+for name in ("PATH", "CC", "LD_LIBRARY_PATH", "TERMUXPKGS_SYSROOT"):
+    v = value(name)
+    if "nix/store/" not in v:
+        problems.append(f"{name} sin ruta del store ({v[:80]!r})")
+if not data.get("bashFunctions"):
+    problems.append("bashFunctions vacío")
+if problems:
+    raise SystemExit("; ".join(problems))
+print("print-dev-env --json válido: variables y bashFunctions con rutas del store "
+      f"({len(variables)} variables, {len(data.get('bashFunctions') or {})} funciones)")
+PY
+    then
+        ok "$(cat "$printdev_msg")"
+    else
+        bad "nix print-dev-env --json sin variables/rutas del store esperadas ($(cat "$printdev_msg"))"
     fi
+else
+    bad "nix print-dev-env --json falló/timeout"
+    tail -n 20 "$HOME/android-m15-print-dev-env.log" 2>/dev/null || true
+fi
+
+# Reutilización del store: repetir build/operación y comprobar mismo outPath,
+# sin paths nuevos en el store, sin descargas y sin .deb nuevos.
+if [ -n "${c_out:-}" ] && [ -d "$proj" ]; then
+    before_store="$HOME/android-m15-store-before-reuse.txt"
+    after_store="$HOME/android-m15-store-after-reuse.txt"
+    store_manifest "$before_store" >/dev/null 2>&1 || true
+    reuse_log="$HOME/android-m15-reuse.log"
+    reuse_out=$(timeout -k 15 120 nix build --no-link --print-out-paths \
+        "path:$proj#default" 2> "$reuse_log" || true)
+    store_manifest "$after_store" >/dev/null 2>&1 || true
+    reuse_ok=1
+    [ "$reuse_out" = "$c_out" ] || reuse_ok=0
+    if [ -s "$reuse_log" ] && grep -Eqi 'downloading|copying path' "$reuse_log"; then
+        reuse_ok=0
+        bad "build repetido intentó descargar/copiar paths (ver $reuse_log)"
+    fi
+    if ! cmp -s "$before_store" "$after_store"; then
+        reuse_ok=0
+        bad "build repetido añadió paths nuevos al store (manifiesto antes/después difiere)"
+    fi
+    if [ "$reuse_ok" = 1 ]; then
+        ok "reutilización del store: mismo outPath ($reuse_out), store sin paths nuevos y sin descargas"
+    elif [ "$reuse_out" != "$c_out" ]; then
+        bad "build repetido devolvió otro outPath ($reuse_out != $c_out)"
+    fi
+    run_elf_output "tp-c (reutilizado)" "$c_out/bin/tp-c" "termuxpkgs-c-ok"
+else
+    skip "reutilización del store: no hubo outPath del build principal"
+fi
+
+# ---------------------------------------------------------------- C++ real ----
+if catalog_has "libc++"; then
+    build_template cxx "$HOME/android-m15-cxx" "bin/tp-cxx" \
+        "termuxpkgs-cxx-ok" "C++/libc++ (plantilla cxx)" \
+        || true
 else
     skip "C++: libc++ ausente del catálogo publicado; no validado"
 fi
 
-# ------------------------------------------------------------- configure ----
-conf_log="$HOME/android-m15-configure-build.log"
-conf_out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
-    "path:$proj#configure-smoke" 2> "$conf_log") \
-    || { bad "nix build path:$proj#configure-smoke (fases configure/Makefile)"; tail -n 80 "$conf_log"; conf_out=""; }
-if [ -n "$conf_out" ] && [ -x "$conf_out/bin/tp-configure" ]; then
-    run_elf_output "tp-configure" "$conf_out/bin/tp-configure" "termuxpkgs-configure-ok"
-    check_elf "tp-configure" "$conf_out/bin/tp-configure"
-elif [ -n "$conf_out" ]; then
-    bad "nix build no produjo $conf_out/bin/tp-configure"
+# ------------------------------------------------- Autoconf/Automake real ----
+autotools_missing=""
+for tool in autoconf automake m4 perl; do
+    catalog_has "$tool" || autotools_missing="$autotools_missing $tool"
+done
+if [ -z "$autotools_missing" ]; then
+    build_template autotools "$HOME/android-m15-autotools" \
+        "bin/tp-autotools" "termuxpkgs-configure-ok" \
+        "Autoconf/Automake (autoreconf -fi + ./configure + make install)" \
+        || true
+else
+    skip "Autoconf/Automake: faltan del catálogo publicado:$autotools_missing"
 fi
 
-# ------------------------------------------------------------------ CMake ----
+# ---------------------------------------------------------------- CMake ------
 if catalog_has "cmake"; then
-    cmake_log="$HOME/android-m15-cmake-build.log"
-    cmake_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
-        "path:$proj#cmake-smoke" 2> "$cmake_log") \
-        || { bad "nix build path:$proj#cmake-smoke (CMake)"; tail -n 80 "$cmake_log"; cmake_out=""; }
-    if [ -n "$cmake_out" ] && [ -x "$cmake_out/bin/tp-cmake" ]; then
-        run_elf_output "tp-cmake" "$cmake_out/bin/tp-cmake" "termuxpkgs-cmake-ok"
-        check_elf "tp-cmake" "$cmake_out/bin/tp-cmake"
-    elif [ -n "$cmake_out" ]; then
-        bad "nix build no produjo $cmake_out/bin/tp-cmake"
-    fi
+    build_template cmake "$HOME/android-m15-cmake" \
+        "bin/tp-cmake" "termuxpkgs-cmake-ok" "CMake (plantilla cmake)" \
+        || true
 else
-    skip "CMake: paquete cmake ausente del catálogo publicado; no validado"
+    skip "CMake: paquete cmake ausente del catálogo publicado; plantilla publicada y lista para cuando se publique"
 fi
 
-# ------------------------------------------------------------ Meson/Ninja ----
-if catalog_has "meson" && catalog_has "ninja"; then
-    meson_log="$HOME/android-m15-meson-build.log"
-    meson_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
-        "path:$proj#meson-smoke" 2> "$meson_log") \
-        || { bad "nix build path:$proj#meson-smoke (Meson/Ninja)"; tail -n 80 "$meson_log"; meson_out=""; }
-    if [ -n "$meson_out" ] && [ -x "$meson_out/bin/tp-meson" ]; then
-        run_elf_output "tp-meson" "$meson_out/bin/tp-meson" "termuxpkgs-meson-ok"
-        check_elf "tp-meson" "$meson_out/bin/tp-meson"
-    elif [ -n "$meson_out" ]; then
-        bad "nix build no produjo $meson_out/bin/tp-meson"
-    fi
-elif catalog_has "meson"; then
+# ------------------------------------------------------------ Meson/Ninja -----
+if ! catalog_has "ninja"; then
     skip "Meson/Ninja: ninja ausente del catálogo publicado; no validado"
+elif catalog_has "meson"; then
+    build_template meson "$HOME/android-m15-meson" \
+        "bin/tp-meson" "termuxpkgs-meson-ok" "Meson/Ninja (meson del catálogo)" \
+        || true
+elif ! catalog_has "python"; then
+    skip "Meson/Ninja: python ausente del catálogo publicado; receta meson no evaluable (meson no está en termux-main APT)"
 else
-    skip "Meson/Ninja: paquete meson ausente del catálogo publicado; no validado"
+    skip "Meson/Ninja: paquete meson ausente del flake publicado (no está en termux-main APT); se valida la receta reproducible termuxpkgs.recipes.meson (sdist PyPI 1.12.1, sha256 fijado, python del catálogo)"
+    build_template meson "$HOME/android-m15-meson" \
+        "bin/tp-meson" "termuxpkgs-meson-ok" \
+        "Meson/Ninja (receta termuxpkgs recipes.meson 1.12.1, pin sha256; no paquete del catálogo APT)" \
+        || true
 fi
 
-# --------------------------------------------------------------- devShell ----
-dfile="$HOME/android-m15-devshell.log"
-if timeout -k 15 600 nix develop "path:$proj" --command bash -c \
-        'command -v mkdir >/dev/null && printf "M15_SHELL_HOOK=%s\n" "$shellHook"' \
-        > "$dfile" 2>&1 \
-        && grep -q 'M15_SHELL_HOOK=echo termux-mkShell-ok' "$dfile"; then
-    ok "nix develop (mkShell: bash/coreutils en PATH y shellHook)"
+# ------------------------------------------------------- chequeo final .deb --
+if python3 - "$PREFIX/nix/store" "$HOME/android-m15-debs-before.txt" \
+        > "$HOME/android-m15-debs-final.log" 2>&1 <<'PY'
+import os
+import sys
+
+store, before_path = sys.argv[1], sys.argv[2]
+before = set()
+if os.path.isfile(before_path):
+    before = {l for l in open(before_path, encoding="utf-8").read().splitlines() if l}
+new_debs = sorted(n for n in os.listdir(store)
+                  if n.endswith(".deb") and n not in before)
+if new_debs:
+    raise SystemExit("aparecieron .deb nuevos en el store: " + ", ".join(new_debs[:5]))
+print("sin .deb nuevos en el store durante el flujo publicado")
+PY
+then
+    ok "$(cat "$HOME/android-m15-debs-final.log")"
 else
-    bad "nix develop (mkShell)"
-    tail -n 20 "$dfile"
+    bad "el flujo materializó .deb nuevos ($(cat "$HOME/android-m15-debs-final.log"))"
 fi
 
 echo "== resumen M15: FAILS=$FAIL"

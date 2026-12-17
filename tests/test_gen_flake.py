@@ -136,11 +136,30 @@ class GenFlakeTests(unittest.TestCase):
                              sorted([f"hello\thello\t{HELLO_OUT}",
                                      f"libiconv\tlibiconv\t{LIBICONV_OUT}"]))
             self.assertTrue((out / "termuxpkgs" / "default.nix").is_file())
+            self.assertTrue((out / "termuxpkgs" / "lib.nix").is_file())
+            self.assertTrue((out / "termuxpkgs" / "overlays.nix").is_file())
+            self.assertTrue((out / "termuxpkgs" / "setup.sh").is_file())
+            self.assertTrue((out / "termuxpkgs" / "recipes" / "meson.nix").is_file())
             self.assertTrue((out / "templates" / "default" / "flake.nix").is_file())
+            self.assertTrue((out / "templates" / "default" / "hello.c").is_file())
+            self.assertTrue((out / "templates" / "autotools" / "configure.ac").is_file())
+            self.assertTrue((out / "templates" / "cmake" / "CMakeLists.txt").is_file())
+            self.assertTrue((out / "templates" / "meson" / "meson.build").is_file())
+            self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "flake.nix").is_file())
+            self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "hello.c").is_file())
             self.assertIn("termuxpkgs", flake)
             self.assertIn("apps.${system}", flake)
             self.assertIn("devShells.${system}", flake)
-            self.assertIn("templates.default", flake)
+            self.assertIn("templates = {", flake)
+            for tpl in ("default", "cxx", "autotools", "cmake", "meson"):
+                self.assertIn(f"path = ./templates/{tpl};", flake)
+            self.assertIn("termuxpkgsBundle = builtins.trim", flake)
+            # Hash manifiesto del árbol empaquetado (coincide con el repo).
+            repo_tp = ROOT / "nix" / "termuxpkgs"
+            expected_hash = self.mod.bundle_sha256(repo_tp)
+            self.assertEqual(
+                (out / "termuxpkgs.sha256").read_text().strip(), expected_hash)
+            self.assertEqual(report.get("termuxpkgsSha256"), expected_hash)
             pkg = data["packages"]["hello"]
             self.assertEqual(pkg["outPath"], HELLO_OUT)
             self.assertEqual(pkg["publishedDrvPath"], HELLO_DRV)
@@ -167,6 +186,22 @@ class GenFlakeTests(unittest.TestCase):
     def test_nombre_con_punto_se_sanea(self):
         self.assertEqual(self.mod.attr_name_for("aspnetcore-runtime-10.0"),
                          "aspnetcore-runtime-10_0")
+
+    def test_bundle_sha256_estable_y_manifiesto(self):
+        repo_tp = ROOT / "nix" / "termuxpkgs"
+        digest = self.mod.bundle_sha256(repo_tp)
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        self.assertEqual(digest, self.mod.bundle_sha256(repo_tp))
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            out = tmp / "flake"
+            self.mod.generate(pj, "x86_64", None, out, None)
+            self.assertEqual(
+                (out / "termuxpkgs.sha256").read_text().strip(), digest)
+            self.assertEqual(
+                self.mod.bundle_sha256(out / "termuxpkgs"), digest)
 
     def test_sin_catalogo_expone_todo(self):
         with tempfile.TemporaryDirectory() as tmp:
