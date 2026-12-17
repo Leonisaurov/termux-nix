@@ -227,6 +227,11 @@ bench_op "pkg_install_git_deps_cold" 1200 \
 verify_out "git ejecuta" "git version" 60 git --version
 
 bench_op "pkg_upgrade_noop" 600 "no-op: pkg upgrade sin cambios" pkg upgrade
+bench_op "pkg_upgrade_noop_warm" 600 \
+    "no-op caliente: pkg upgrade sin cambios (2ª medición)" pkg upgrade
+bench_op "resolve_flake_hello" 600 \
+    "resolución caliente del flake termux#hello (sin descarga)" \
+    nix build --no-link --print-out-paths termux#hello
 
 bench_op "pkg_reinstall_hello" 900 "reinstall: pkg reinstall hello" pkg reinstall hello
 verify_out "hello ejecuta tras reinstall" "Hello, world!" 60 hello
@@ -259,6 +264,9 @@ verify_cmd "ripgrep ejecuta tras nix profile add" 60 rg --version
 if command -v termux-nix >/dev/null 2>&1; then
     bench_op "activation_activate" 600 \
         "activación de la generación actual (motor termux-nix-activate)" \
+        termux-nix activate --on-collision keep
+    bench_op "activation_noop" 600 \
+        "activación sin cambios 2ª vez (fast-path no-op con prefijo intacto)" \
         termux-nix activate --on-collision keep
 else
     echo "SKIP: termux-nix no está en PATH; no se mide activation_activate"

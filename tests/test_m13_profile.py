@@ -776,6 +776,15 @@ class HookTests(ModernBase):
         self.assertEqual(self.state.joinpath("activation.current").read_text().strip(),
                          str(self.gen1))
 
+    def test_mismo_target_llama_al_motor_para_verificar_enlaces(self):
+        # Sin cambio de generación el hook ya no sale en silencio: pasa por el
+        # motor para que el fast path verifique/repaire enlaces del prefijo.
+        (self.state / "activation.current").write_text(str(self.gen2) + "\n")
+        self.run_hook("remove")
+        args = self.engine_log.read_text()
+        self.assertIn(f"--generation {self.gen2}", args)
+        self.assertIn(f"--upgrade-from {self.gen2}", args)
+
     def test_fallo_sin_activation_current_restaura_generation_anterior(self):
         (self.state / "activation.current").unlink()
         (self.state / "activation.tsv").unlink()

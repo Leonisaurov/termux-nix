@@ -293,9 +293,9 @@ fi
 new_target=$(resolve_link "$profile_arg" 2>/dev/null || true)
 [ -d "$new_target" ] || exit 0
 
-if [ "$new_target" = "$prev" ]; then
-    exit 0
-fi
+# Aunque el target sea el mismo que prev, se llama al motor: su fast path
+# verifica el inventario/enlaces/conffiles y repara enlaces alterados. Antes
+# se salía sin activar y un enlace borrado/cambiado quedaba roto en $PREFIX.
 
 engine=$NIX_ROOT/bin/termux-nix-activate
 if [ ! -x "$engine" ]; then

@@ -103,11 +103,14 @@ install_self() {
     fi
 }
 
-nix_tool_path() {
+NIX_TOOL_CAND=''
+nix_tool_path_set() { # tool -> NIX_TOOL_CAND (sin subshell)
     local tool=$1 cand
     cand="$PROFILE/bin/$tool"
     [ -x "$cand" ] || cand="$PREFIX/bin/$tool"
-    [ -x "$cand" ] || cand=$(command -v "$tool" 2>/dev/null || true)
+    if [ ! -x "$cand" ]; then
+        cand=$(command -v "$tool" 2>/dev/null || true)
+    fi
     if [ ! -x "$cand" ]; then
         # El perfil puede no incluir nix (p.ej. tras activar un cierre de
         # sistema del catálogo de Termux): se usa el nix del store.
@@ -117,36 +120,54 @@ nix_tool_path() {
             | head -1 || true)
         [ -x "$cand" ] || cand=''
     fi
-    printf '%s\n' "$cand"
+    NIX_TOOL_CAND=$cand
+}
+
+nix_tool_path() {
+    nix_tool_path_set "$1"
+    printf '%s\n' "$NIX_TOOL_CAND"
 }
 
 nix_tool() {
-    local tool=$1 cand
+    local tool=$1
     shift
-    cand=$(nix_tool_path "$tool")
-    [ -n "$cand" ] || die "no se encuentra $tool"
-    NIX_CONF_DIR="$CONF_DIR" "$cand" "$@"
+    nix_tool_path_set "$tool"
+    [ -n "$NIX_TOOL_CAND" ] || die "no se encuentra $tool"
+    NIX_CONF_DIR="$CONF_DIR" "$NIX_TOOL_CAND" "$@"
 }
 
 # Catálogo en memoria una sola vez por proceso: antes cada lookup/version/
 # package_name_of lanzaba un awk que recorría catalog.tsv (3068+ líneas) y
 # en el teléfono se pagaba por cada path instalado.
 _CATALOG_LOADED=''
+_CATALOG_KEY=''
 _CATALOG_NAMES=()
 declare -A _CATALOG_PATH=() _CATALOG_VERSION=() _CATALOG_NAME_BY_PATH=()
 
 catalog_invalidate() {
     _CATALOG_LOADED=''
+    _CATALOG_KEY=''
     _CATALOG_NAMES=()
     _CATALOG_PATH=()
     _CATALOG_VERSION=()
     _CATALOG_NAME_BY_PATH=()
 }
 
+_catalog_file_key() {
+    stat -L -c '%d:%i:%s:%y' -- "$CATALOG" 2>/dev/null || printf '?'
+}
+
 catalog_load_once() {
     [ -f "$CATALOG" ] || return 1
-    [ -z "$_CATALOG_LOADED" ] || return 0
-    local name version path _rest
+    local name version path _rest key
+    # Identidad por inodo/tamaño/mtime: un catálogo reemplazado (pkg update o
+    # copia externa) invalida la caché en memoria aunque no se llame a
+    # catalog_invalidate.
+    key=$(_catalog_file_key)
+    if [ -n "$_CATALOG_LOADED" ] && [ "$_CATALOG_KEY" = "$key" ]; then
+        return 0
+    fi
+    catalog_invalidate
     # `|| [ -n "$name" ]`: también procesa la última línea sin salto final,
     # como hacía awk.
     while IFS=$'\t' read -r name version path _rest || [ -n "$name" ]; do
@@ -162,12 +183,19 @@ catalog_load_once() {
         fi
     done < "$CATALOG"
     _CATALOG_LOADED=1
+    _CATALOG_KEY=$key
+}
+
+catalog_lookup_set() { # name -> CATALOG_VALUE
+    CATALOG_VALUE=''
+    catalog_load_once || return 1
+    [ -n "${_CATALOG_PATH[$1]+x}" ] || return 1
+    CATALOG_VALUE=${_CATALOG_PATH[$1]}
 }
 
 catalog_lookup() {
-    catalog_load_once || return 1
-    [ -n "${_CATALOG_PATH[$1]+x}" ] || return 1
-    printf '%s\n' "${_CATALOG_PATH[$1]}"
+    catalog_lookup_set "$1" || return 1
+    printf '%s\n' "$CATALOG_VALUE"
 }
 
 catalog_version() {
@@ -203,14 +231,24 @@ http_get() { # url destino
 # (prefijos sin binario nix o fixtures de test antiguos).
 _PROFILE_BACKEND=''
 _PROFILE_PATHS_CACHE=''
+_PROFILE_KEY=''
 _PROFILE_PATHS=()
 _PROFILE_ENTRIES=()
 PROFILE_SEP=$'\x1f'
 
 profile_paths_invalidate() {
     _PROFILE_PATHS_CACHE=''
+    _PROFILE_KEY=''
     _PROFILE_PATHS=()
     _PROFILE_ENTRIES=()
+}
+
+# Identidad de la generación activa del perfil: si el enlace cambia (otra
+# generación, rollback nativo, hook), la caché en memoria se descarta.
+_profile_identity_key() {
+    if [ -L "$PROFILE" ]; then
+        profile_current_path "$PROFILE" 2>/dev/null || true
+    fi
 }
 
 profile_modern() {
@@ -233,12 +271,23 @@ profile_modern() {
 
 # Carga una vez por transacción. Entradas: elemento<US>attr<US>origen<US>path.
 profile_load() {
+    local pkey
     if [ "$_PROFILE_PATHS_CACHE" = 1 ]; then
-        return 0
+        pkey=$(_profile_identity_key)
+        if [ "$pkey" = "$_PROFILE_KEY" ]; then
+            return 0
+        fi
+        profile_paths_invalidate
     fi
-    local line elem attr orig path nix_bin
+    local line elem attr orig path nix_bin trimmed
     local -a entries=() paths=()
-    if profile_modern && nix_bin=$(nix_tool_path nix 2>/dev/null || true) && [ -n "$nix_bin" ]; then
+    if profile_modern; then
+        nix_tool_path_set nix
+        nix_bin=$NIX_TOOL_CAND
+    else
+        nix_bin=''
+    fi
+    if [ -n "$nix_bin" ]; then
         local json=''
         if ! json=$(NIX_CONF_DIR="$CONF_DIR" "$nix_bin" profile list \
                 --profile "$PROFILE" --json 2>/dev/null); then
@@ -266,19 +315,23 @@ for name, el in items:
 ')
         _PROFILE_ENTRIES=("${entries[@]}")
         _PROFILE_PATHS=("${paths[@]}")
+        _PROFILE_KEY=$(profile_current_path 2>/dev/null || true)
         _PROFILE_PATHS_CACHE=1
         return 0
     fi
     # Legado nix-env
+    local out=''
+    out=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null || true)
     while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        path=${line##* }
+        trimmed=${line#"${line%%[![:space:]]*}"}
+        [ -n "$trimmed" ] || continue
+        path=${trimmed##* }
         entries+=("${PROFILE_SEP}${PROFILE_SEP}${PROFILE_SEP}${path}")
         paths+=("$path")
-    done < <(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null \
-        | awk 'NF { print $NF }')
+    done <<< "$out"
     _PROFILE_ENTRIES=("${entries[@]}")
     _PROFILE_PATHS=("${paths[@]}")
+    _PROFILE_KEY=$(profile_current_path 2>/dev/null || true)
     _PROFILE_PATHS_CACHE=1
     return 0
 }
@@ -286,6 +339,21 @@ for name, el in items:
 profile_entries() { # elemento<US>attr<US>origen<US>path
     profile_load || return 1
     [ ${#_PROFILE_ENTRIES[@]} -eq 0 ] || printf '%s\n' "${_PROFILE_ENTRIES[@]}"
+}
+
+# Descompone una entrada de _PROFILE_ENTRIES en globals (sin forks ni pipes).
+_PE_ELEM=''
+_PE_ATTR=''
+_PE_ORIG=''
+_PE_PATH=''
+split_profile_entry() {
+    local rest=$1
+    _PE_ELEM=${rest%%"$PROFILE_SEP"*}
+    rest=${rest#*"$PROFILE_SEP"}
+    _PE_ATTR=${rest%%"$PROFILE_SEP"*}
+    rest=${rest#*"$PROFILE_SEP"}
+    _PE_ORIG=${rest%%"$PROFILE_SEP"*}
+    _PE_PATH=${rest#*"$PROFILE_SEP"}
 }
 
 profile_installed_paths() {
@@ -326,12 +394,14 @@ profile_generation_links() { # nombres de enlaces de generación del perfil
     dir=$(dirname "$PROFILE")
     base=$(basename "$PROFILE")
     for f in "$dir/$base"-*-link; do
-        [ -L "$f" ] && basename "$f"
+        [ -L "$f" ] || continue
+        printf '%s\n' "${f##*/}"
     done
 }
 
 # Índice del flake local (packages.tsv: aptName<TAB>attr<TAB>outPath).
 _FLAKE_INDEX_LOADED=''
+_FLAKE_INDEX_KEY=''
 declare -A _FLAKE_ATTR_BY_APT=() _FLAKE_OUT_BY_APT=()
 
 flake_dir() {
@@ -350,71 +420,119 @@ flake_dir() {
 
 flake_index_invalidate() {
     _FLAKE_INDEX_LOADED=''
+    _FLAKE_INDEX_KEY=''
     _FLAKE_ATTR_BY_APT=()
     _FLAKE_OUT_BY_APT=()
 }
 
 flake_index_load() {
-    [ -n "$_FLAKE_INDEX_LOADED" ] && return 0
-    local dir apt attr out
+    local dir key apt attr out
     dir=$(flake_dir 2>/dev/null || true)
-    [ -n "$dir" ] || return 1
+    [ -n "$dir" ] || { _FLAKE_INDEX_LOADED=''; _FLAKE_INDEX_KEY=''; return 1; }
     [ -f "$dir/packages.tsv" ] || return 1
-    _FLAKE_ATTR_BY_APT=()
-    _FLAKE_OUT_BY_APT=()
+    key="$dir:$(stat -L -c '%d:%i:%s:%y' -- "$dir/packages.tsv" 2>/dev/null || printf '?')"
+    if [ -n "$_FLAKE_INDEX_LOADED" ] && [ "$_FLAKE_INDEX_KEY" = "$key" ]; then
+        return 0
+    fi
+    flake_index_invalidate
     while IFS=$'\t' read -r apt attr out; do
         [ -n "$apt" ] && [ -n "$attr" ] || continue
         _FLAKE_ATTR_BY_APT[$apt]=$attr
         _FLAKE_OUT_BY_APT[$apt]=$out
     done < "$dir/packages.tsv"
     _FLAKE_INDEX_LOADED=1
+    _FLAKE_INDEX_KEY=$key
 }
 
-# attr del flake para un paquete del catálogo si lo expone con el path dado.
-flake_attr_for() { # pkgname path
+FLAKE_ATTR=''
+flake_attr_set() { # pkgname path -> FLAKE_ATTR
     local apt=$1 path=${2-} out
+    FLAKE_ATTR=''
     flake_index_load || return 1
     out=${_FLAKE_OUT_BY_APT[$apt]:-}
     [ -n "$out" ] || return 1
     if [ -n "$path" ] && [ "$out" != "$path" ]; then
         return 1
     fi
-    printf '%s\n' "${_FLAKE_ATTR_BY_APT[$apt]}"
+    FLAKE_ATTR=${_FLAKE_ATTR_BY_APT[$apt]:-}
+    [ -n "$FLAKE_ATTR" ] || return 1
+}
+
+# attr del flake para un paquete del catálogo si lo expone con el path dado.
+flake_attr_for() { # pkgname path
+    flake_attr_set "$1" "${2-}" || return 1
+    printf '%s\n' "$FLAKE_ATTR"
+}
+
+# Lectura de nix-support/termux-meta con builtins (sin sed|head por paquete).
+# Deja _META_PKG/_META_VERSION/_META_ARCH con la primera aparición de cada
+# clave, igual que el sed|head anterior.
+_META_PKG=''
+_META_VERSION=''
+_META_ARCH=''
+package_meta_load() { # path
+    _META_PKG=''
+    _META_VERSION=''
+    _META_ARCH=''
+    local meta=$1/nix-support/termux-meta line
+    local -a lines=()
+    [ -f "$meta" ] || return 1
+    mapfile -t lines < "$meta" 2>/dev/null || return 1
+    for line in "${lines[@]}"; do
+        case "$line" in
+            pkg=*) [ -n "$_META_PKG" ] || _META_PKG=${line#pkg=} ;;
+            version=*) [ -n "$_META_VERSION" ] || _META_VERSION=${line#version=} ;;
+            arch=*) [ -n "$_META_ARCH" ] || _META_ARCH=${line#arch=} ;;
+        esac
+    done
+    return 0
 }
 
 # Nombre de paquete de un output: termux-meta (pkg=), el catálogo por path o,
 # si el catálogo ya reemplazó esa versión, por el nombre del store path
 # (termux-<name>-..., eligiendo el nombre de paquete más largo que encaje).
-package_name_of() {
-    local path=$1 meta name base best=''
-    meta=$path/nix-support/termux-meta
-    if [ -f "$meta" ]; then
-        name=$(sed -n 's/^pkg=//p' "$meta" | head -1)
-        [ -n "$name" ] && { printf '%s\n' "$name"; return 0; }
+# Sin forks: las llamadas calientes usan resolve_package_name y leen
+# PACKAGE_NAME; package_name_of conserva la interfaz de salida para tests.
+PACKAGE_NAME=''
+resolve_package_name() { # path -> PACKAGE_NAME
+    local path=$1 base best='' rest
+    PACKAGE_NAME=''
+    package_meta_load "$path"
+    if [ -n "$_META_PKG" ]; then
+        PACKAGE_NAME=$_META_PKG
+        return 0
     fi
-    if catalog_load_once; then
-        if [ -n "${_CATALOG_NAME_BY_PATH[$path]+x}" ]; then
-            printf '%s\n' "${_CATALOG_NAME_BY_PATH[$path]}"
-            return 0
+    catalog_load_once || return 1
+    if [ -n "${_CATALOG_NAME_BY_PATH[$path]+x}" ]; then
+        PACKAGE_NAME=${_CATALOG_NAME_BY_PATH[$path]}
+        return 0
+    fi
+    base=${path##*/}
+    base=${base#*-}
+    base=${base#termux-}
+    # Prefijos candidatos por guiones (longest-first) en vez de recorrer los
+    # ~3000 nombres del catálogo: equivalente a name-* eligiendo el más largo.
+    rest=$base
+    while [[ "$rest" == *-* ]]; do
+        rest=${rest%-*}
+        [ -n "$rest" ] || continue
+        if [ -n "${_CATALOG_PATH[$rest]+x}" ]; then
+            best=$rest
+            break
         fi
-        base=${path##*/}
-        base=${base#*-}
-        base=${base#termux-}
-        for name in "${_CATALOG_NAMES[@]}"; do
-            [ -n "$name" ] || continue
-            case "$base" in
-                "$name"-*) [ ${#name} -gt ${#best} ] && best=$name ;;
-            esac
-        done
-        [ -n "$best" ] && { printf '%s\n' "$best"; return 0; }
-    fi
-    return 1
+    done
+    [ -n "$best" ] || return 1
+    PACKAGE_NAME=$best
+}
+
+package_name_of() {
+    resolve_package_name "$1" || return 1
+    printf '%s\n' "$PACKAGE_NAME"
 }
 
 package_version_of() {
-    local path=$1 meta=$1/nix-support/termux-meta
-    [ -f "$meta" ] || return 0
-    sed -n 's/^version=//p' "$meta" | head -1
+    package_meta_load "$1" || return 0
+    printf '%s\n' "$_META_VERSION"
 }
 
 # Clave pública de metadatos del catálogo (keys/catalog-metadata.pub.pem):
@@ -511,7 +629,8 @@ TX_NIX_ENV=''
 LOCK_MODE=''
 
 tx_capture_tools() {
-    TX_NIX_ENV=$(nix_tool_path nix-env || true)
+    nix_tool_path_set nix-env
+    TX_NIX_ENV=$NIX_TOOL_CAND
 }
 
 nix_env_rollback() {
@@ -732,11 +851,15 @@ activation_engine() {
 sync_own_tools() {
     local p f tmp name
     catalog_load_once || true
-    for p in $(profile_installed_paths); do
-        # Mapa path→name ya cargado; package_name_of (termux-meta) solo para
-        # paths que no están en el catálogo.
+    profile_load || return 0
+    for p in "${_PROFILE_PATHS[@]}"; do
+        # Mapa path→name ya cargado; termux-meta solo para paths que no
+        # están en el catálogo (sin subshell).
         name=${_CATALOG_NAME_BY_PATH[$p]:-}
-        [ -n "$name" ] || name=$(package_name_of "$p" || true)
+        if [ -z "$name" ]; then
+            resolve_package_name "$p" || continue
+            name=$PACKAGE_NAME
+        fi
         [ "$name" = termux-nix ] || continue
         [ -d "$p/nix/bin" ] || return 0
         mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
@@ -813,8 +936,10 @@ after_profile_change() { # previous generation [cleanup_new=0]
     local failed_link='' failed_path='' failed_target=''
     new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
     [ "$new" != "$prev" ] || return 0
-    # La generación cambió: el conjunto de paths instalados ya no es el cacheado.
-    profile_paths_invalidate
+    # La caché del perfil se invalida por identidad (profile_load compara el
+    # destino del enlace) y los llamadores ya invalidan tras mutar el perfil:
+    # no se tira aquí la caché recién cargada tras la mutación (evita un
+    # `nix profile list --json` extra en sync_own_tools).
     engine_sha_before=$(sha256_file "$(activation_engine || true)" 2>/dev/null || true)
     if [ "$TIMING" -eq 1 ]; then t0=$SECONDS; fi
     if ! activate_generation "$new" "$prev" keep; then
@@ -1251,13 +1376,18 @@ rollback_profile_to() { # generation (store path)
 }
 
 # Escribe nombre<TAB>versión<TAB>path de los paths dados a un fichero.
+# Sin subshells ni forks por path: meta con builtins y catálogo en memoria.
 installed_snapshot() { # outfile path...
     local out=$1; shift
     : > "$out"
     local p n v
+    catalog_load_once || true
     for p in "$@"; do
-        n=$(package_name_of "$p" || true); [ -n "$n" ] || continue
-        v=$(package_version_of "$p"); [ -n "$v" ] || v=$(catalog_version "$n" || true)
+        resolve_package_name "$p" || continue
+        n=$PACKAGE_NAME
+        [ -n "$n" ] || continue
+        v=$_META_VERSION
+        [ -n "$v" ] || v=${_CATALOG_VERSION[$n]:-}
         printf '%s\t%s\t%s\n' "$n" "${v:-0}" "$p" >> "$out"
     done
 }
@@ -1269,7 +1399,11 @@ install_missing_closure() { # spec-path...
     store_tool=$(nix_tool_path nix-store || true)
     [ -n "$store_tool" ] || { note "aviso: sin nix-store no se completa el cierre"; return 0; }
     local -A in_profile=()
-    while IFS= read -r p; do [ -n "$p" ] && in_profile[$p]=1; done < <(profile_installed_paths)
+    if profile_load; then
+        for p in "${_PROFILE_PATHS[@]}"; do
+            [ -n "$p" ] && in_profile[$p]=1
+        done
+    fi
     for spec in "$@"; do
         while IFS= read -r p; do
             case "$p" in
@@ -1295,8 +1429,8 @@ pkg_install_legacy() {
             -* ) opts+=("$arg") ;;
             /* ) [ -e "$arg" ] || die "no existe: $arg"; specs+=("$arg") ;;
             * )
-                if path=$(catalog_lookup "$arg"); then
-                    specs+=("$path")
+                if catalog_lookup_set "$arg"; then
+                    specs+=("$CATALOG_VALUE")
                 elif [ "${arg#*/}" != "$arg" ] || [ "${arg#*#}" != "$arg" ]; then
                     # store path o expresión nix (p.ej. nixpkgs#hola)
                     specs+=("$arg")
@@ -1316,7 +1450,8 @@ pkg_install_legacy() {
     prev=$(profile_current_path || true)
     local prev_snap=$STATE_DIR/.prev-installed.$$
     local -a _prev_paths=()
-    mapfile -t _prev_paths < <(profile_installed_paths)
+    profile_load || true
+    _prev_paths=("${_PROFILE_PATHS[@]}")
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
     nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
         --option stalled-download-timeout 60 --option connect-timeout 10 \
@@ -1336,7 +1471,8 @@ pkg_install_legacy() {
     # Breaks de lo nuevo contra el universo final) ya con todo realizado
     # y antes de activar nada.
     local -a new_paths=()
-    while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
+    profile_load || true
+    new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
@@ -1376,21 +1512,24 @@ pkg_remove_legacy() {
     # (package_name_of), no por el patrón del usuario: un glob como
     # 'bas?' no debe colar un essential. Lista en $CONF_DIR/essential.txt.
     if [ "$force" -ne 1 ] && [ -f "$CONF_DIR/essential.txt" ]; then
-        local ipath iname
-        while IFS= read -r ipath; do
-            iname=$(package_name_of "$ipath" || true)
-            [ -n "$iname" ] || continue
-            # ¿Está entre los resueltos a quitar? (por nombre de perfil)
-            local hit=0 n2
-            for n2 in "${names[@]}"; do
-                case "$n2" in
-                    "$iname"|"$iname"-*) hit=1 ;;
-                esac
+        local ipath iname hit n2
+        if profile_load; then
+            for ipath in "${_PROFILE_PATHS[@]}"; do
+                resolve_package_name "$ipath" || continue
+                iname=$PACKAGE_NAME
+                [ -n "$iname" ] || continue
+                # ¿Está entre los resueltos a quitar? (por nombre de perfil)
+                hit=0
+                for n2 in "${names[@]}"; do
+                    case "$n2" in
+                        "$iname"|"$iname"-*) hit=1 ;;
+                    esac
+                done
+                if [ "$hit" -eq 1 ] && grep -qxF "$iname" "$CONF_DIR/essential.txt"; then
+                    die "paquete Essential, no se elimina: $iname (usa --force si sabes lo que haces)"
+                fi
             done
-            if [ "$hit" -eq 1 ] && grep -qxF "$iname" "$CONF_DIR/essential.txt"; then
-                die "paquete Essential, no se elimina: $iname (usa --force si sabes lo que haces)"
-            fi
-        done < <(profile_installed_paths)
+        fi
     fi
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
@@ -1735,20 +1874,23 @@ pkg_upgrade_legacy() {
     timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
-    mapfile -t installed < <(profile_installed_paths)
+    profile_load || true
+    installed=("${_PROFILE_PATHS[@]}")
     if [ ${#installed[@]} -eq 0 ]; then
         note "no hay paquetes instalados en el perfil"
         lock_release
         timing_since total "$t_total"
         return 0
     fi
+    catalog_load_once || true
     for path in "${installed[@]}"; do
-        name=$(package_name_of "$path" || true)
+        name=''
+        if resolve_package_name "$path"; then name=$PACKAGE_NAME; fi
+        have=$_META_VERSION
         want=''
-        [ -z "$name" ] || want=$(catalog_lookup "$name" || true)
+        [ -z "$name" ] || want=${_CATALOG_PATH[$name]:-}
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
-            have=$(package_version_of "$path")
-            cand=$(catalog_version "$name" || true)
+            cand=${_CATALOG_VERSION[$name]:-}
             # Solo se sube si la candidata es estrictamente más nueva: una
             # reconstrucción del catálogo con la misma versión no dispara un
             # upgrade masivo (ni conflictos de ficheros en el perfil).
@@ -1777,7 +1919,8 @@ pkg_upgrade_legacy() {
     local prev_snap=$STATE_DIR/.prev-installed.$$
     installed_snapshot "$prev_snap" "${installed[@]}"
     local -a new_paths=()
-    while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
+    profile_load || true
+    new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
@@ -1804,12 +1947,17 @@ pkg_reinstall_legacy() {
     timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
-    mapfile -t installed < <(profile_installed_paths)
+    profile_load || true
+    installed=("${_PROFILE_PATHS[@]}")
     for name in "$@"; do
-        path=$(catalog_lookup "$name") || die "no está en el catálogo: $name (pkg update)"
+        catalog_lookup_set "$name" || die "no está en el catálogo: $name (pkg update)"
+        path=$CATALOG_VALUE
         desired=()
+        local pn
         for p in "${installed[@]}"; do
-            [ "$(package_name_of "$p" || true)" = "$name" ] || desired+=("$p")
+            pn=''
+            if resolve_package_name "$p"; then pn=$PACKAGE_NAME; fi
+            [ "$pn" = "$name" ] || desired+=("$p")
         done
         desired+=("$path")
         local prev_snap=$STATE_DIR/.prev-installed.$$
@@ -1817,7 +1965,8 @@ pkg_reinstall_legacy() {
         set_profile_paths "${desired[@]}"
         timing_mark set_profile
         local -a new_paths=()
-        while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths)
+        profile_load || true
+        new_paths=("${_PROFILE_PATHS[@]}")
         if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
             note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
             rollback_profile_to "$prev" || true
@@ -1858,17 +2007,20 @@ pkg_rollback_legacy() {
 # M13: pkg sobre `nix profile` nativo (perfil compartido, manifest.json v3)
 # ---------------------------------------------------------------------------
 
+NIX_PROFILE_DL_OPTS=(--option narinfo-cache-negative-ttl 0
+    --option stalled-download-timeout 60
+    --option connect-timeout 10
+    --option filetransfer-retry-attempts 3)
+
 nix_profile_dl_opts() {
-    printf '%s\n' --option narinfo-cache-negative-ttl 0 \
-        --option stalled-download-timeout 60 \
-        --option connect-timeout 10 \
-        --option filetransfer-retry-attempts 3
+    printf '%s\n' "${NIX_PROFILE_DL_OPTS[@]}"
 }
 
 pkg_install_modern() {
-    local arg path attr out p t_total=0
+    local arg path out p t_total=0 spec
     local -a build_opts=() profile_opts=() positional=()
-    local -a installables=() resolved=() missing=() realized=()
+    local -a installables=() resolve_specs=() resolved=() missing=() realized=()
+    local -a need_build=()
     while [ $# -gt 0 ]; do
         arg=$1
         case "$arg" in
@@ -1908,17 +2060,28 @@ pkg_install_modern() {
             /* )
                 [ -e "$arg" ] || die "no existe: $arg"
                 installables+=("$arg")
+                resolve_specs+=("$arg")
                 ;;
             * )
-                if path=$(catalog_lookup "$arg"); then
-                    if attr=$(flake_attr_for "$arg" "$path" 2>/dev/null); then
-                        installables+=("termux#$attr")
+                if catalog_lookup_set "$arg"; then
+                    path=$CATALOG_VALUE
+                    if flake_attr_set "$arg" "$path" 2>/dev/null; then
+                        installables+=("termux#$FLAKE_ATTR")
+                        # Con el output ya presente en el store no hace falta
+                        # evaluar el flake (`nix build`) para resolverlo.
+                        if [ -e "$path" ]; then
+                            resolve_specs+=("$path")
+                        else
+                            resolve_specs+=("termux#$FLAKE_ATTR")
+                        fi
                     else
                         installables+=("$path")
+                        resolve_specs+=("$path")
                     fi
                 elif [ "${arg#*/}" != "$arg" ] || [ "${arg#*#}" != "$arg" ]; then
                     # store path o expresión/flake nix (p.ej. nixpkgs#hola)
                     installables+=("$arg")
+                    resolve_specs+=("$arg")
                 else
                     die "no está en el catálogo: $arg (pkg update)"
                 fi
@@ -1934,21 +2097,42 @@ pkg_install_modern() {
     prev=$(profile_current_path || true)
     local prev_snap=$STATE_DIR/.prev-installed.$$
     local -a _prev_paths=()
-    mapfile -t _prev_paths < <(profile_installed_paths || true)
+    profile_load || true
+    _prev_paths=("${_PROFILE_PATHS[@]}")
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
-    local -a dl_opts=()
-    mapfile -t dl_opts < <(nix_profile_dl_opts)
+    local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
 
     # 1) Resolver/realizar las salidas explícitas (respeta substituters y
     #    require-sigs de nix.conf). El flake aporta procedencia (originalUrl/
     #    attrPath) cuando el paquete está expuesto; si no, store path directo.
-    if ! out=$(nix_tool nix build --no-link --print-out-paths \
-            "${dl_opts[@]}" "${build_opts[@]}" "${installables[@]}" 2>/dev/null); then
-        rm -f "$prev_snap"
-        die "no se pudo resolver/descargar: ${installables[*]}"
+    #    Si todas las salidas ya están materializadas en el store, se omite
+    #    la evaluación del flake en `nix build` (caliente).
+    resolved=()
+    need_build=()
+    for spec in "${resolve_specs[@]}"; do
+        case "$spec" in
+            /*)
+                if [ -e "$spec" ]; then
+                    resolved+=("$spec")
+                else
+                    need_build+=("$spec")
+                fi
+                ;;
+            *) need_build+=("$spec") ;;
+        esac
+    done
+    if [ ${#need_build[@]} -gt 0 ]; then
+        out=''
+        if ! out=$(nix_tool nix build --no-link --print-out-paths \
+                "${dl_opts[@]}" "${build_opts[@]}" "${need_build[@]}" 2>/dev/null); then
+            rm -f "$prev_snap"
+            die "no se pudo resolver/descargar: ${installables[*]}"
+        fi
+        while IFS= read -r p; do
+            [ -n "$p" ] && resolved+=("$p")
+        done <<< "$out"
     fi
     timing_mark resolve
-    mapfile -t resolved <<< "$out"
     for p in "${resolved[@]}"; do
         [ -n "$p" ] && realized+=("$p")
     done
@@ -1990,7 +2174,8 @@ pkg_install_modern() {
     timing_mark install
 
     local -a new_paths=()
-    while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths || true)
+    profile_load || true
+    new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
@@ -2017,15 +2202,20 @@ pkg_remove_modern() {
     [ ${#args[@]} -gt 0 ] || die "uso: pkg remove PAQUETE..."
     require_python3
     local -A matched=() seen=()
-    while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+    local _entry target
+    profile_load || true
+    for _entry in "${_PROFILE_ENTRIES[@]}"; do
+        split_profile_entry "$_entry"
+        elem=$_PE_ELEM
+        path=$_PE_PATH
         [ -n "$path" ] || continue
-        pname=$(package_name_of "$path" || true)
+        if resolve_package_name "$path"; then pname=$PACKAGE_NAME; else pname=''; fi
         hit=0
         for arg in "${args[@]}"; do
             if [ -n "$elem" ] && [ "$elem" = "$arg" ]; then
                 hit=1; matched[$arg]=1
             fi
-            local target=${pname:-$elem}
+            target=${pname:-$elem}
             case "$target" in
                 "$arg"|"$arg"-*|*"-${arg}-"*) hit=1; matched[$arg]=1 ;;
             esac
@@ -2039,7 +2229,7 @@ pkg_remove_modern() {
             seen[$elem]=1
             remove_elems+=("$elem")
         fi
-    done < <(profile_entries)
+    done
     for arg in "${args[@]}"; do
         [ -n "${matched[$arg]:-}" ] || die "no instalado: $arg"
     done
@@ -2079,27 +2269,31 @@ tx_cleanup_intermediate() { # fichero con enlaces de generación previos
 }
 
 pkg_upgrade_modern() {
-    local path name want have cand changed=0 prev p elem attr orig t_total=0
-    local -a remove_elems=() add_installables=() new_paths=()
+    local path name want have cand changed=0 prev p elem t_total=0
+    local -a remove_elems=() add_installables=() new_paths=() old_paths=()
+    local _entry
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     require_python3
     lock_acquire
     timing_mark lock
     prev=$(profile_current_path || true)
-    local prev_snap=$STATE_DIR/.prev-installed.$$
-    local -a old_paths=()
-    mapfile -t old_paths < <(profile_installed_paths || true)
-    installed_snapshot "$prev_snap" "${old_paths[@]}"
+    profile_load || true
+    old_paths=("${_PROFILE_PATHS[@]}")
+    catalog_load_once || true
     local -A removed=()
-    while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+    for _entry in "${_PROFILE_ENTRIES[@]}"; do
+        split_profile_entry "$_entry"
+        elem=$_PE_ELEM
+        path=$_PE_PATH
         [ -n "$path" ] || continue
-        name=$(package_name_of "$path" || true)
+        name=''
+        if resolve_package_name "$path"; then name=$PACKAGE_NAME; fi
+        have=$_META_VERSION
         want=''
-        [ -z "$name" ] || want=$(catalog_lookup "$name" || true)
+        [ -z "$name" ] || want=${_CATALOG_PATH[$name]:-}
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
-            have=$(package_version_of "$path")
-            cand=$(catalog_version "$name" || true)
+            cand=${_CATALOG_VERSION[$name]:-}
             # Solo se sube si la candidata es estrictamente más nueva: una
             # reconstrucción del catálogo con la misma versión no dispara un
             # upgrade masivo (ni conflictos de ficheros en el perfil).
@@ -2111,26 +2305,26 @@ pkg_upgrade_modern() {
                     removed[$elem]=1
                     remove_elems+=("$elem")
                 fi
-                if attr=$(flake_attr_for "$name" "$want" 2>/dev/null); then
-                    add_installables+=("termux#$attr")
+                if flake_attr_set "$name" "$want" 2>/dev/null; then
+                    add_installables+=("termux#$FLAKE_ATTR")
                 else
                     add_installables+=("$want")
                 fi
             fi
         fi
-    done < <(profile_entries)
+    done
     timing_mark plan
     if [ "$changed" -eq 0 ]; then
         note "todo está ya en la versión del catálogo"
-        rm -f "$prev_snap"
         lock_release
         timing_since total "$t_total"
         return 0
     fi
+    local prev_snap=$STATE_DIR/.prev-installed.$$
+    installed_snapshot "$prev_snap" "${old_paths[@]}"
     local links_before=$STATE_DIR/.upgrade-links.$$
     profile_generation_links > "$links_before"
-    local -a dl_opts=()
-    mapfile -t dl_opts < <(nix_profile_dl_opts)
+    local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
     TX_OLD_TARGET=$prev
     if [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
@@ -2150,7 +2344,9 @@ pkg_upgrade_modern() {
     fi
     # Cierre de los elementos activos (una invocación más si falta algo).
     local -a active=() missing=()
-    mapfile -t active < <(profile_installed_paths || true)
+    profile_paths_invalidate
+    profile_load || true
+    active=("${_PROFILE_PATHS[@]}")
     local -A seen_paths=()
     for p in "${active[@]}"; do [ -n "$p" ] && seen_paths[$p]=1; done
     local closure=''
@@ -2173,7 +2369,8 @@ pkg_upgrade_modern() {
     tx_cleanup_intermediate "$links_before"
     profile_paths_invalidate
     timing_mark install
-    mapfile -t new_paths < <(profile_installed_paths || true)
+    profile_load || true
+    new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
@@ -2189,7 +2386,9 @@ pkg_upgrade_modern() {
 }
 
 pkg_reinstall_modern() {
-    local name path want attr prev p elem orig t_total=0
+    local name path want prev p elem t_total=0
+    local -a old_paths=() remove_elems=() active=() missing=() new_paths=()
+    local _entry pname
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
     require_python3
     timing_start
@@ -2198,23 +2397,28 @@ pkg_reinstall_modern() {
     timing_mark lock
     prev=$(profile_current_path || true)
     local prev_orig=$prev
-    local -a old_paths=()
-    mapfile -t old_paths < <(profile_installed_paths || true)
+    profile_load || true
+    old_paths=("${_PROFILE_PATHS[@]}")
     local prev_snap=$STATE_DIR/.prev-installed.$$
     installed_snapshot "$prev_snap" "${old_paths[@]}"
-    local -a dl_opts=()
-    mapfile -t dl_opts < <(nix_profile_dl_opts)
+    local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
     local links_before=$STATE_DIR/.reinstall-links.$$
     profile_generation_links > "$links_before"
     TX_OLD_TARGET=$prev
     for name in "$@"; do
-        path=$(catalog_lookup "$name") || { rm -f "$prev_snap" "$links_before"; die "no está en el catálogo: $name (pkg update)"; }
-        local -a remove_elems=()
-        while IFS="$PROFILE_SEP" read -r elem _attr orig p; do
+        catalog_lookup_set "$name" || { rm -f "$prev_snap" "$links_before"; die "no está en el catálogo: $name (pkg update)"; }
+        path=$CATALOG_VALUE
+        remove_elems=()
+        for _entry in "${_PROFILE_ENTRIES[@]}"; do
+            split_profile_entry "$_entry"
+            elem=$_PE_ELEM
+            p=$_PE_PATH
             [ -n "$p" ] || continue
-            [ "$(package_name_of "$p" || true)" = "$name" ] || continue
+            pname=''
+            if resolve_package_name "$p"; then pname=$PACKAGE_NAME; fi
+            [ "$pname" = "$name" ] || continue
             [ -n "$elem" ] && remove_elems+=("$elem")
-        done < <(profile_entries)
+        done
         if [ ${#remove_elems[@]} -gt 0 ]; then
             if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
                 rollback_profile_to "$prev_orig" || true
@@ -2223,8 +2427,8 @@ pkg_reinstall_modern() {
                 die "falló nix profile remove en reinstall"
             fi
         fi
-        if attr=$(flake_attr_for "$name" "$path" 2>/dev/null); then
-            want="termux#$attr"
+        if flake_attr_set "$name" "$path" 2>/dev/null; then
+            want="termux#$FLAKE_ATTR"
         else
             want=$path
         fi
@@ -2235,8 +2439,10 @@ pkg_reinstall_modern() {
             die "falló nix profile add en reinstall; perfil revertido"
         fi
         # cierre de lo activo
-        local -a active=() missing=()
-        mapfile -t active < <(profile_installed_paths || true)
+        profile_paths_invalidate
+        profile_load || true
+        active=("${_PROFILE_PATHS[@]}")
+        missing=()
         local -A seen_paths=()
         for p in "${active[@]}"; do [ -n "$p" ] && seen_paths[$p]=1; done
         local closure=''
@@ -2255,9 +2461,10 @@ pkg_reinstall_modern() {
         note "reinstalado $name"
     done
     tx_cleanup_intermediate "$links_before"
+    profile_paths_invalidate
     timing_mark install
-    local -a new_paths=()
-    mapfile -t new_paths < <(profile_installed_paths || true)
+    profile_load || true
+    new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev_orig" || true
@@ -2289,18 +2496,22 @@ pkg_rollback_modern() {
 }
 
 pkg_list_installed_modern() {
-    local elem attr orig path name
+    local path name _entry
     local -A seen=()
-    while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+    profile_load || true
+    for _entry in "${_PROFILE_ENTRIES[@]}"; do
+        split_profile_entry "$_entry"
+        path=$_PE_PATH
         [ -n "$path" ] || continue
-        name=$(package_name_of "$path" || true)
+        name=''
+        if resolve_package_name "$path"; then name=$PACKAGE_NAME; fi
         if [ -n "$name" ]; then
             [ -n "${seen[$name]:-}" ] || { seen[$name]=1; printf '%s\n' "$name"; }
-        elif [ -n "$elem" ] && [ -z "${seen[$elem]:-}" ]; then
-            seen[$elem]=1
-            printf '%s\n' "$elem"
+        elif [ -n "$_PE_ELEM" ] && [ -z "${seen[$_PE_ELEM]:-}" ]; then
+            seen[$_PE_ELEM]=1
+            printf '%s\n' "$_PE_ELEM"
         fi
-    done < <(profile_entries)
+    done
 }
 
 pkg_install() {
@@ -2335,8 +2546,10 @@ pkg_info() {
         nix_tool nix path-info "$name"
         return
     fi
-    for p in $(profile_installed_paths); do
-        if [ "$(package_name_of "$p" || true)" = "$name" ]; then have=$p; break; fi
+    profile_load || true
+    for p in "${_PROFILE_PATHS[@]}"; do
+        [ -n "$p" ] || continue
+        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$name" ]; then have=$p; break; fi
     done
     printf 'nombre:    %s\n' "$name"
     printf 'versión:   %s\n' "$(catalog_version "$name" || true)"
@@ -2350,8 +2563,10 @@ pkg_info() {
 pkg_files() {
     local name=${1-} path='' p
     [ -n "$name" ] || die "uso: pkg files PAQUETE"
-    for p in $(profile_installed_paths); do
-        if [ "$(package_name_of "$p" || true)" = "$name" ]; then path=$p; break; fi
+    profile_load || true
+    for p in "${_PROFILE_PATHS[@]}"; do
+        [ -n "$p" ] || continue
+        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$name" ]; then path=$p; break; fi
     done
     [ -n "$path" ] || path=$(catalog_lookup "$name" || true)
     [ -n "$path" ] || die "no encontrado: $name"

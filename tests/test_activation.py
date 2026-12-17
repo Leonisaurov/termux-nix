@@ -321,6 +321,165 @@ class ActivationTests(ActivationBase):
         self.assertIn("debe estar en", result.stderr)
 
 
+class NoopFastPathTests(ActivationBase):
+    """Activación sin cambios: atajo seguro (fast path) y casos adversarios."""
+
+    def timed(self, **extra):
+        return {**self.env, "TERMUX_NIX_TIMING": "1", **extra}
+
+    def test_noop_intacto_usa_fast_path_sin_delta_scan(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        before = self.journal.read_text()
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertNotIn("timing: delta_scan", r.stderr)
+        self.assertIn("upgrade registrado", r.stderr)
+        self.assertEqual(self.journal.read_text(), before)
+        self.assertIn("timing: total", r.stderr)
+
+    def test_noop_fallback_bash_sin_python_sigue_funcionando(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            env=self.timed(TERMUX_NIX_ACTIVATE_PYTHON="0"))
+        self.assertNotIn("timing: noop_check", r.stderr)
+        self.assertIn("timing: delta_scan", r.stderr)
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+
+    def test_enlace_borrado_se_repara_y_es_reversible(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        target = self.prefix / "bin/tool"
+        target.unlink()
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            env=self.timed())
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(os.readlink(target), str(gen / "bin/tool"))
+        self.assertIn("enlace reparado", r.stderr)
+        self.assertIn("noop_check", r.stderr)
+        self.assertIn("symlink", self.journal.read_text())
+        # El rollback del record symlink devuelve el estado previo (ausente).
+        self.run_engine(rollback=True)
+        self.assertFalse(target.exists() or target.is_symlink())
+
+    def test_enlace_cambiado_se_repara(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        target = self.prefix / "bin/tool"
+        target.unlink()
+        target.symlink_to("/otro/sitio")
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            env=self.timed())
+        self.assertEqual(os.readlink(target), str(gen / "bin/tool"))
+        self.assertIn("enlace reparado", r.stderr)
+        self.assertIn("relink", self.journal.read_text())
+
+    def test_journal_corrupto_no_toma_el_atajo(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        with self.journal.open("a") as f:
+            f.write("linea corrupta\n")
+        target = self.prefix / "bin/tool"
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            env=self.timed())
+        self.assertNotIn("timing: noop_check", r.stderr)
+        self.assertIn("timing: delta_scan", r.stderr)
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(os.readlink(target), str(gen / "bin/tool"))
+
+    def test_upgrade_from_distinto_no_toma_el_atajo(self):
+        a = self.generation("abc-a", {"bin/a": "a"})
+        b = self.generation("def-b", {"bin/b": "b"})
+        self.run_engine(a)
+        r = self.run_engine(b, "--upgrade-from", str(a), env=self.timed())
+        self.assertNotIn("timing: noop_check", r.stderr)
+        self.assertIn("timing: delta_scan", r.stderr)
+
+    def test_dry_run_con_enlace_alterado_no_muta(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        target = self.prefix / "bin/tool"
+        target.unlink()
+        before = self.journal.read_text()
+        r = self.run_engine(gen, "--upgrade-from", str(gen), "--dry-run",
+                            env=self.timed())
+        self.assertFalse(target.exists() or target.is_symlink())
+        self.assertEqual(self.journal.read_text(), before)
+        self.assertNotIn("timing: noop_check", r.stderr)
+        self.assertIn("timing: delta_scan", r.stderr)
+
+    def test_fichero_colision_no_se_pisa(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        target = self.prefix / "bin/tool"
+        target.unlink()
+        target.write_text("USER\n")
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            "--on-collision", "keep", env=self.timed())
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(target.read_text(), "USER\n")
+        # El atajo detecta la colisión (fichero regular donde iba el enlace),
+        # no la pisa y cae al camino completo.
+        self.assertNotIn("timing: noop_check", r.stderr)
+        self.assertIn("timing: delta_scan", r.stderr)
+
+    def test_noop_con_ruta_protegida_sigue_siendo_rapido(self):
+        shim = self.prefix / "bin/pkg"
+        shim.write_text("SHIM")
+        gen = self.generation("abc-pkg", {"bin/pkg": "nix-pkg",
+                                          "bin/tool": "x"})
+        self.run_engine(gen, "--on-collision", "replace",
+                        "--protect", str(shim))
+        self.assertEqual(shim.read_text(), "SHIM")
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            "--protect", str(shim), env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertEqual(shim.read_text(), "SHIM")
+        self.assertIn("collision", self.journal.read_text())
+
+    def test_noop_tras_delta_con_cabecera_repetida(self):
+        a = self.generation("abc-a", {"bin/a": "a"})
+        b = self.generation("def-b", {"bin/b": "b"})
+        self.run_engine(a)
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertGreaterEqual(self.journal.read_text().count(
+            "kind\tpath\tsource\tsha256\tbackup"), 2)
+        r = self.run_engine(b, "--upgrade-from", str(b), env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertNotIn("timing: delta_scan", r.stderr)
+
+    def test_conffile_intacto_fast_path_y_borrado_se_repara(self):
+        gen = self.generation("abc-conf",
+                              {"bin/tool": "x", "etc/foo.conf": "v1"},
+                              conffiles=["etc/foo.conf"])
+        (gen / "etc/foo.conf").chmod(0o444)
+        self.run_engine(gen)
+        target = self.prefix / "etc/foo.conf"
+        self.assertTrue(target.is_file())
+        self.assertTrue(target.stat().st_mode & 0o200)
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        # Borrado: el fast path no omite la reparación (fallback -> conffile).
+        target.unlink()
+        r2 = self.run_engine(gen, "--upgrade-from", str(gen),
+                             env=self.timed())
+        self.assertNotIn("timing: noop_check", r2.stderr)
+        self.assertEqual(target.read_text(), "v1")
+        self.assertTrue(target.stat().st_mode & 0o200)
+        self.assertIn("conffile-new", self.journal.read_text())
+        # Modificado por el usuario: no se pisa ni se duplica; con la misma
+        # generación el diff tampoco haría nada, así que puede ser fast path.
+        target.write_text("usuario\n")
+        r3 = self.run_engine(gen, "--upgrade-from", str(gen),
+                             env=self.timed())
+        self.assertEqual(target.read_text(), "usuario\n")
+        self.assertFalse((self.prefix / "etc/foo.conf.dpkg-new").exists())
+        self.assertIn("timing: noop_check", r3.stderr)
+
+
 class FailureTests(ActivationBase):
     def test_failure_rolls_back_partial_activation(self):
         gen = self.generation("abc-pkg", {"bin/aaa-new": "n",
@@ -1835,6 +1994,47 @@ class FastPathTests(unittest.TestCase):
         self.assertEqual(results["fast"], results["slow"])
         # El postinst real (del paquete ppp) corre exactamente una vez.
         self.assertEqual(results["fast"][1].count("ran"), 1)
+
+    def test_snapshot_post_reutiliza_copias_y_no_forquea_por_fichero(self):
+        import shutil
+        if not shutil.which("python3"):
+            self.skipTest("sin python3")
+        real_cp = shutil.which("cp")
+        wrap = self.base / "wrap-cp"
+        wrap.mkdir()
+        script = wrap / "cp"
+        script.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$0\" >> \"$COUNT_LOG\"\n"
+            f"exec '{real_cp}' \"$@\"\n")
+        script.chmod(0o755)
+        counts = {}
+        linked = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            log = self.base / f"cp-{tag}.count"
+            log.write_text("")
+            env = {**env, **extra, "COUNT_LOG": str(log),
+                   "PATH": f"{wrap}:{os.environ['PATH']}"}
+            for i in range(40):
+                d = prefix / "data"
+                d.mkdir(parents=True, exist_ok=True)
+                (d / f"f{i:02d}").write_text(f"contenido {i}\n")
+            pkg = self.make_package(
+                prefix, store, "pkg-maint",
+                {"bin/tool": "x"}, meta={"pkg": "pkg1", "version": "1.0"},
+                scripts={"postinst": "#!/bin/sh\nexit 0\n"})
+            gen = self.make_generation(prefix, store, "gen-m", [pkg])
+            self.run_tagged(env, journal, gen, tag=tag)
+            counts[tag] = len(log.read_text().splitlines())
+            post = list((self.base / tag).glob(
+                "activation.backup/maint-fresh-post.*/pre/data/f00"))
+            linked[tag] = bool(post) and post[0].is_symlink()
+            self.assertTrue(post)
+        self.assertLess(counts["fast"], counts["slow"])
+        self.assertLess(counts["fast"], 60)
+        self.assertTrue(linked["fast"], "el snapshot post debe reutilizar copias")
+        self.assertFalse(linked["slow"])
 
     def test_fast_path_avoids_per_file_tool_forks(self):
         import shutil

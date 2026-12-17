@@ -187,10 +187,12 @@ setup_tools() {
     write_alternatives_shim
     if [ -n "$PYTHON3" ]; then
         cat > "$TOOL_DIR/_nix_activate.py" <<'PYHELPER'
+import base64
 import errno
 import hashlib
 import os
 import shutil
+import subprocess
 import sys
 
 
@@ -984,6 +986,266 @@ def mode_unlink_delta(argv):
         ctx.close()
 
 
+# --- Mantenimiento: manifiesto/snapshot/diff en Python --------------------
+# Formato idéntico al fallback bash (rel<TAB>tipo<TAB>valor, base64 para
+# nombres/destinos con tab/newline/backslash). Un solo find (mismo orden que
+# bash) y hash+copia en una pasada, sin forks por fichero.
+
+FIND_ARGS = [b'find', b'.', b'(', b'-path', b'./nix/store', b'-o', b'-path',
+             b'./nix/var', b'-o', b'-path', b'./var/lib/termux-nix',
+             b'-o', b'-path', b'./tmp', b')', b'-prune', b'-o', b'(',
+             b'-type', b'f', b'-o', b'-type', b'l', b')', b'-printf',
+             b'%y\\0%p\\0%l\\0']
+
+
+def _is_special(data):
+    return b'\t' in data or b'\n' in data or b'\\' in data
+
+
+def _b64e(data):
+    return base64.b64encode(data)
+
+
+def _iter_find(prefix):
+    proc = subprocess.Popen(FIND_ARGS, cwd=prefix,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    out = proc.stdout.read()
+    proc.stdout.close()
+    proc.wait()
+    parts = out.split(b'\0')
+    if parts and parts[-1] == b'':
+        parts.pop()
+    for i in range(0, len(parts) - 2, 3):
+        yield parts[i], parts[i + 1], parts[i + 2]
+
+
+def _hash_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().encode('ascii')
+
+
+def _makedirs_for(path):
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+
+
+def _copy_hash(src, dst):
+    _makedirs_for(dst)
+    if os.path.lexists(dst):
+        os.unlink(dst)
+    h = hashlib.sha256()
+    with open(src, 'rb') as fi, open(dst, 'wb') as fo:
+        while True:
+            chunk = fi.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+            fo.write(chunk)
+    shutil.copystat(src, dst)
+    return h.hexdigest().encode('ascii')
+
+
+def _copy_only(src, dst):
+    _makedirs_for(dst)
+    if os.path.lexists(dst):
+        os.unlink(dst)
+    shutil.copy2(src, dst)
+
+
+def _load_manifest_map(path):
+    res = {}
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return res
+    for line in data.split(b'\n'):
+        if not line:
+            continue
+        parts = line.split(b'\t')
+        if len(parts) < 3:
+            continue
+        relf, typ, val = parts[0], parts[1], parts[2]
+        if typ.endswith(b'1'):
+            try:
+                rel = base64.b64decode(relf)
+            except Exception:
+                continue
+            if typ[:1] == b'l':
+                try:
+                    val = base64.b64decode(val)
+                except Exception:
+                    pass
+        else:
+            rel = relf
+        res[rel] = (typ[:1], val)
+    return res
+
+
+def _display_hash(full, hexdigest):
+    # GNU sha256sum antepone '\' al hash cuando el nombre contiene newline o
+    # backslash; el fallback bash usa `sha256sum | cut -d' ' -f1` y por eso
+    # el manifiesto debe conservar ese prefijo para paridad y rollback.
+    if b'\n' in full or b'\\' in full:
+        return b'\\' + hexdigest
+    return hexdigest
+
+
+def _snap_regular(src, rel, snap_pre, reuse, reuse_pre):
+    if reuse is None:
+        return _copy_hash(src, snap_pre + b'/' + rel)
+    h = _hash_file(src)
+    old = reuse.get(rel)
+    oldcopy = (reuse_pre + b'/' + rel) if reuse_pre else None
+    dest = snap_pre + b'/' + rel
+    disp = _display_hash(src, h)
+    if old is not None and old[0] == b'f' and old[1] == disp \
+            and oldcopy and os.path.isfile(oldcopy):
+        # Mismo contenido que el snapshot previo: se referencia la copia ya
+        # hecha en vez de duplicar todo el prefijo otra vez.
+        _makedirs_for(dest)
+        if os.path.lexists(dest):
+            os.unlink(dest)
+        os.symlink(os.path.abspath(oldcopy), dest)
+        return h
+    _copy_only(src, dest)
+    return h
+
+
+def _manifest_build(prefix, out_path, snap_pre=None, reuse_manifest=None,
+                    reuse_pre=None):
+    reuse = None
+    if snap_pre is not None and reuse_manifest and os.path.isfile(reuse_manifest):
+        reuse = _load_manifest_map(reuse_manifest)
+        if reuse_pre and not os.path.isdir(reuse_pre):
+            reuse = None
+    inline = []
+    f0 = []
+    for typ, p, target in _iter_find(prefix):
+        if not p:
+            continue
+        rel = p[2:] if p.startswith(b'./') else p
+        if not rel:
+            continue
+        if typ == b'l':
+            rel_special = _is_special(rel)
+            coded = rel_special or _is_special(target)
+            if coded:
+                inline.append(_b64e(rel) + b'\tl1\t' + _b64e(target))
+            else:
+                inline.append(rel + b'\tl0\t' + target)
+        elif typ == b'f':
+            full = prefix + b'/' + rel
+            if snap_pre is not None:
+                hv = _snap_regular(full, rel, snap_pre, reuse, reuse_pre)
+            else:
+                hv = _hash_file(full)
+            hv = _display_hash(full, hv)
+            if _is_special(rel):
+                inline.append(_b64e(rel) + b'\tf1\t' + hv)
+            else:
+                f0.append(rel + b'\tf0\t' + hv)
+    with open(out_path, 'wb') as f:
+        for line in inline:
+            f.write(line + b'\n')
+        for line in f0:
+            f.write(line + b'\n')
+
+
+def mode_manifest(argv):
+    # manifest prefix out
+    _manifest_build(os.fsencode(argv[0]), os.fsencode(argv[1]))
+
+
+def mode_snapshot(argv):
+    # snapshot prefix manifest snapdir [reuse_manifest reuse_pre_dir]
+    prefix = os.fsencode(argv[0])
+    out_path = os.fsencode(argv[1])
+    snap_pre = os.fsencode(argv[2]) + b'/pre'
+    os.makedirs(snap_pre, exist_ok=True)
+    reuse_manifest = os.fsencode(argv[3]) if len(argv) > 3 else b''
+    reuse_pre = os.fsencode(argv[4]) if len(argv) > 4 else b''
+    _manifest_build(prefix, out_path, snap_pre=snap_pre,
+                    reuse_manifest=reuse_manifest, reuse_pre=reuse_pre)
+
+
+def _jpath(prefix, rel):
+    full = prefix + b'/' + rel
+    if b'\t' in full or b'\n' in full:
+        return b'b64:' + _b64e(full)
+    return full
+
+
+def _jabspath(path):
+    if b'\t' in path or b'\n' in path:
+        return b'b64:' + _b64e(path)
+    return path
+
+
+def _diff_records(prefix, pre_path, post_path, rec_path, bk_pre):
+    pre = _load_manifest_map(pre_path)
+    post = _load_manifest_map(post_path)
+    lines = []
+    for rel in sorted(post.keys()):
+        post_type, post_val = post[rel]
+        bk = bk_pre + b'/' + rel
+        has_bk = os.path.isfile(bk)
+        bk_field = _jabspath(bk if has_bk else b'-')
+        jpath = _jpath(prefix, rel)
+        if rel not in pre:
+            presha = post_val if post_type == b'f' else b'-'
+            source = post_type + b':' + _b64e(post_val)
+            lines.append(b'maint-created\t' + jpath + b'\t' + source
+                         + b'\t' + presha + b'\t-')
+        else:
+            pre_type, pre_val = pre[rel]
+            if pre_type != post_type or pre_val != post_val:
+                presha = pre_val if pre_type == b'f' else b'-'
+                source = (pre_type + b':' + _b64e(pre_val) + b'|'
+                          + post_type + b':' + _b64e(post_val))
+                lines.append(b'maint-modified\t' + jpath + b'\t' + source
+                             + b'\t' + presha + b'\t' + bk_field)
+    for rel in sorted(pre.keys()):
+        if rel in post:
+            continue
+        pre_type, pre_val = pre[rel]
+        bk = bk_pre + b'/' + rel
+        has_bk = os.path.isfile(bk)
+        bk_field = _jabspath(bk if has_bk else b'-')
+        presha = pre_val if pre_type == b'f' else b'-'
+        source = pre_type + b':' + _b64e(pre_val) + b'|X:-'
+        lines.append(b'maint-deleted\t' + _jpath(prefix, rel) + b'\t' + source
+                     + b'\t' + presha + b'\t' + bk_field)
+    with open(rec_path, 'ab') as f:
+        for line in lines:
+            f.write(line + b'\n')
+
+
+def mode_diff(argv):
+    # diff prefix pre_manifest post_manifest record_path backup_pre_dir
+    _diff_records(os.fsencode(argv[0]), os.fsencode(argv[1]),
+                  os.fsencode(argv[2]), os.fsencode(argv[3]),
+                  os.fsencode(argv[4]))
+
+
+def mode_diff_run(argv):
+    # diff-run prefix pre_manifest post_manifest record_path backup_pre_dir:
+    # genera el manifiesto post y el diff en un solo proceso Python.
+    prefix = os.fsencode(argv[0])
+    post_path = os.fsencode(argv[2])
+    _manifest_build(prefix, post_path)
+    _diff_records(prefix, os.fsencode(argv[1]), post_path,
+                  os.fsencode(argv[3]), os.fsencode(argv[4]))
+
+
 def main():
     mode = sys.argv[1]
     argv = sys.argv[2:]
@@ -1001,6 +1263,14 @@ def main():
         mode_unlink_delta(argv)
     elif mode == 'conffiles':
         mode_conffiles(argv)
+    elif mode == 'manifest':
+        mode_manifest(argv)
+    elif mode == 'snapshot':
+        mode_snapshot(argv)
+    elif mode == 'diff':
+        mode_diff(argv)
+    elif mode == 'diff-run':
+        mode_diff_run(argv)
     else:
         raise SystemExit('modo desconocido: %s' % mode)
 
@@ -1697,6 +1967,7 @@ activate() {
     listfile=$TOOL_DIR/activate.files
     specialfile=$TOOL_DIR/activate.special
     timing_start # maint_pre
+    timing_start # plan
     find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
         > "$listfile" || true
     generation_targets "$GENERATION" "$listfile" | cut -f1 | sort -u > "$ctx.new"
@@ -1712,15 +1983,22 @@ activate() {
     local has_pre=0 has_post=0
     if maint_any "$ctx.new" preinst; then has_pre=1; fi
     if maint_any "$ctx.new" postinst; then has_post=1; fi
+    timing_end plan
     # Sin scripts no hay efectos que contener: ni snapshot ni diff (cada uno
     # recorre y hashea el prefijo entero). Con algún script, el primer
     # snapshot se mantiene siempre: su record altsnap es lo que revierte los
     # efectos en vuelo si el proceso muere durante un script.
     if [ "$has_pre" -eq 1 ] || [ "$has_post" -eq 1 ]; then
+        timing_start # snapshot_pre
         maint_snapshot fresh
+        timing_end snapshot_pre
     fi
     run_maint_all "$ctx.new" preinst install 1
-    if [ "$has_pre" -eq 1 ]; then maint_diff_records; fi
+    if [ "$has_pre" -eq 1 ]; then
+        timing_start # diff
+        maint_diff_records
+        timing_end diff
+    fi
     timing_end maint_pre
 
     timing_start # link
@@ -1754,10 +2032,16 @@ activate() {
 
     timing_start # maint_post
     if [ "$has_post" -eq 1 ]; then
+        timing_start # snapshot_post
         maint_snapshot fresh-post 0
+        timing_end snapshot_post
     fi
     run_maint_all "$ctx.new" postinst configure 1
-    if [ "$has_post" -eq 1 ]; then maint_diff_records; fi
+    if [ "$has_post" -eq 1 ]; then
+        timing_start # diff
+        maint_diff_records
+        timing_end diff
+    fi
     timing_end maint_post
     rm -f "$ctx.new"
     IN_PROGRESS=0
@@ -1898,6 +2182,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$delta"
     RECORD_TO=$delta
     BACKUP_DIR=${JOURNAL%.tsv}.delta-$$-$RANDOM.backup
+    timing_start # plan
     if [ -n "$PY_HELPER" ]; then
         "$PYTHON3" -I -B "$PY_HELPER" delta-plan \
             "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx"
@@ -1963,6 +2248,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         conffiles_union_from_targets "$ctx.new" "$ctx.conffiles" \
             "$GENERATION/nix-support/control/conffiles"
     fi
+    timing_end plan
     read_conffiles "$ctx.conffiles"
     timing_end delta_scan
     timing_start # maint_pre
@@ -1978,11 +2264,17 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     # alguno, el snapshot previo al delta se mantiene para que el altsnap
     # revierta los efectos en vuelo de la fase post si el proceso muere.
     if [ "$has_pre" -eq 1 ] || [ "$has_post" -eq 1 ]; then
+        timing_start # snapshot_pre
         maint_snapshot delta
+        timing_end snapshot_pre
     fi
     run_maint_all "$ctx.prerm" prerm upgrade 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
-    if [ "$has_pre" -eq 1 ]; then maint_diff_records; fi
+    if [ "$has_pre" -eq 1 ]; then
+        timing_start # diff
+        maint_diff_records
+        timing_end diff
+    fi
     timing_end maint_pre
     if [ "$DRY_RUN" -eq 0 ]; then
         IN_PROGRESS=1
@@ -2147,14 +2439,20 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     rm -f "$delta"
     timing_start # maint_post
     if [ "$has_post" -eq 1 ]; then
+        timing_start # snapshot_post
         maint_snapshot delta-post 0
+        timing_end snapshot_post
     fi
     run_maint_all "$ctx.postinst" postinst configure 0
     # Orden dpkg en upgrade: ... postinst configure (nuevo), postrm upgrade
     # (viejo). Los retirados de verdad cierran con postrm remove.
     run_maint_all "$ctx.upgraded" postrm upgrade 0
     run_maint_all "$ctx.removed" postrm remove 0
-    if [ "$has_post" -eq 1 ]; then maint_diff_records; fi
+    if [ "$has_post" -eq 1 ]; then
+        timing_start # diff
+        maint_diff_records
+        timing_end diff
+    fi
     timing_end maint_post
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
         "$ctx.upgraded" "$ctx.removed" "$ctx.files" "$ctx.oldcf" "$ctx.conffiles"
@@ -2186,6 +2484,14 @@ maint_b64d() { printf '%s' "$1" | base64 -d 2>/dev/null || true; }
 maint_b64e() { printf '%s' "$1" | base64 | tr -d '\n'; }
 
 maint_manifest() { # outfile
+    local out=$1
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" manifest "$PREFIX" "$out" && return 0
+    fi
+    maint_manifest_bash "$out"
+}
+
+maint_manifest_bash() { # outfile
     # Formato por línea: rel<TAB>tipo<TAB>valor. tipo = l0/l1/f0/f1:
     # el sufijo 1 indica rel (y el destino en el caso l) codificados en
     # base64 sin wrap (solo cuando hay tab/newline/backslash; el caso
@@ -2283,6 +2589,34 @@ maint_decode_entry() { # relfield tipo valor
 maint_snapshot() { # etiqueta [con-altsnap=1]
     [ "$DRY_RUN" -eq 1 ] && return 0
     [ "$SKIP_MAINT" -eq 1 ] && return 0
+    local snap=$BACKUP_DIR/maint-$1.$$ f reuse_manifest='' reuse_pre=''
+    if [ -n "$PY_HELPER" ]; then
+        mkdir -p "$snap/pre" "$snap/altsnap"
+        if [ "${2:-1}" = 0 ] && [ -n "$MAINT_PRE_MANIFEST" ] \
+                && [ -f "$MAINT_PRE_MANIFEST" ] && [ -n "$MAINT_PRE_DIR" ] \
+                && [ -d "$MAINT_PRE_DIR/pre" ]; then
+            reuse_manifest=$MAINT_PRE_MANIFEST
+            reuse_pre=$MAINT_PRE_DIR/pre
+        fi
+        if "$PYTHON3" -I -B "$PY_HELPER" snapshot "$PREFIX" \
+                "$snap/pre.manifest" "$snap" "$reuse_manifest" "$reuse_pre"; then
+            MAINT_PRE_MANIFEST=$snap/pre.manifest
+            MAINT_PRE_DIR=$snap
+            for f in alternatives.tsv alternatives.current; do
+                [ -f "$ALTS_DIR/$f" ] && cp -p "$ALTS_DIR/$f" "$snap/altsnap/$f"
+            done
+            if [ "${2:-1}" = 1 ]; then
+                record altsnap "$ALTS_DIR/alternatives.tsv" "$MAINT_PRE_MANIFEST" - "$snap"
+            fi
+            return 0
+        fi
+    fi
+    maint_snapshot_bash "$1" "${2:-1}"
+}
+
+maint_snapshot_bash() { # etiqueta [con-altsnap=1]
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    [ "$SKIP_MAINT" -eq 1 ] && return 0
     local snap=$BACKUP_DIR/maint-$1.$$ rel type val f
     mkdir -p "$snap/pre" "$snap/altsnap"
     maint_manifest "$snap/pre.manifest"
@@ -2324,6 +2658,22 @@ maint_journal_abspath() { # ruta absoluta
 }
 
 maint_diff_records() {
+    [ -n "$MAINT_PRE_MANIFEST" ] || return 0
+    [ "$DRY_RUN" -eq 1 ] && return 0
+    [ -f "$MAINT_PRE_MANIFEST" ] || return 0
+    if [ -n "$PY_HELPER" ]; then
+        local post=$MAINT_PRE_DIR/post.$$.manifest rec=${RECORD_TO:-$WRITE_JOURNAL}
+        if "$PYTHON3" -I -B "$PY_HELPER" diff-run "$PREFIX" \
+                "$MAINT_PRE_MANIFEST" "$post" "$rec" "$MAINT_PRE_DIR/pre"; then
+            rm -f "$post"
+            return 0
+        fi
+        rm -f "$post"
+    fi
+    maint_diff_records_bash
+}
+
+maint_diff_records_bash() {
     [ -n "$MAINT_PRE_MANIFEST" ] || return 0
     [ "$DRY_RUN" -eq 1 ] && return 0
     [ -f "$MAINT_PRE_MANIFEST" ] || return 0
@@ -2712,11 +3062,404 @@ abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
     exit "$rc"
 }
 
+# Atajo de activación sin cambios: cuando el motor recibe la MISMA generación
+# que ya estaba activa (--upgrade-from == --generation, journal activo) y el
+# prefijo está intacto, evita delta_scan/link/unlink (segundos en el AVD).
+# Invariante (fail-closed -> camino normal): journal TSV íntegro, inventario
+# completo enlazado a la generación, conffiles sin cambios, sin entradas
+# accionables fuera de la generación. Si un enlace gestionado falta o apunta
+# a otro sitio se REPARA (con record write-ahead en el journal); si hay un
+# fichero regular en su lugar (colisión) o un conffile alterado se vuelve al
+# camino completo.
+early_noop_attempt() {
+    [ "$ROLLBACK" -eq 0 ] || return 1
+    [ "$DRY_RUN" -eq 0 ] || return 1
+    [ -n "$UPGRADE_FROM" ] || return 1
+    [ -f "$JOURNAL" ] || return 1
+    [ "${TERMUX_NIX_ACTIVATE_PYTHON:-1}" != 0 ] || return 1
+    [ "$UPGRADE_FROM" -ef "$GENERATION" ] || return 1
+    local cand py=''
+    cand=$(command -v python3 2>/dev/null || true)
+    [ -n "$cand" ] || return 1
+    cand=$(readlink -f "$cand" 2>/dev/null || printf '%s\n' "$cand")
+    if [ "${TERMUX_NIX_ACTIVATE_HOST_TOOLS:-0}" = 1 ]; then
+        LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}
+    else
+        LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    fi
+    export LD_LIBRARY_PATH
+    if ! "$cand" -c 'import os; os.path.realpath("/", strict=True)' >/dev/null 2>&1; then
+        return 1
+    fi
+    py=$cand
+    local store=${STORE:-$PREFIX/nix/store}
+    local rc=0 t0=0 ms
+    if [ "$TIMING" = 1 ]; then _timing_mark; t0=$_TIMING_NOW; fi
+    if "$py" -I -B - "$PREFIX" "$GENERATION" "$JOURNAL" "$store" \
+            "$ON_COLLISION" "${PROTECTED[@]}" <<'PYNOOP'
+import base64
+import hashlib
+import os
+import sys
+
+
+def b64e(data):
+    return base64.b64encode(data)
+
+
+def realpath_f(path):
+    try:
+        ap = os.path.abspath(path)
+        try:
+            return os.path.realpath(ap, strict=True)
+        except FileNotFoundError:
+            res = os.path.realpath(ap, strict=False)
+            if not os.path.isdir(os.path.dirname(res)):
+                return None
+            return res
+    except (OSError, RuntimeError):
+        return None
+
+
+def hash_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().encode('ascii')
+
+
+def iter_gen(gendir):
+    try:
+        if os.path.islink(gendir):
+            return [gendir]
+        if not os.path.isdir(gendir):
+            return []
+    except OSError:
+        return []
+    res = []
+    stack = [gendir]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for e in it:
+                    try:
+                        if e.is_symlink():
+                            res.append(e.path)
+                        elif e.is_dir(follow_symlinks=False):
+                            stack.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            res.append(e.path)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return res
+
+
+def replace_symlink(source, target):
+    d = os.path.dirname(target)
+    pid = os.getpid()
+    tmp = None
+    for i in range(1000):
+        cand = os.path.join(d, b'.termux-nix-activate.%d.%d' % (pid, i))
+        try:
+            os.symlink(source, cand)
+            tmp = cand
+            break
+        except FileExistsError:
+            continue
+    if tmp is None:
+        raise OSError('no se pudo crear symlink temporal')
+    try:
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def parents_are_dirs(prefix, parent):
+    if parent == prefix:
+        return True
+    pre = prefix + b'/'
+    if not parent.startswith(pre):
+        return False
+    cur = prefix
+    for part in parent[len(pre):].split(b'/'):
+        if not part:
+            continue
+        cur = cur + b'/' + part
+        if os.path.islink(cur) or not os.path.isdir(cur):
+            return False
+    return True
+
+
+HEADER = b'kind\tpath\tsource\tsha256\tbackup'
+KINDS = {b'kind', b'dir', b'collision', b'present', b'relink', b'symlink',
+         b'replaced', b'unlink', b'restore', b'conffile-new',
+         b'conffile-replaced', b'conffile-removed', b'dpkg-new',
+         b'materialized', b'materialized-diverted', b'maint-created',
+         b'maint-modified', b'maint-deleted', b'altsnap'}
+STATE_KINDS = {b'symlink', b'relink', b'present', b'replaced', b'unlink',
+               b'restore', b'materialized', b'materialized-diverted'}
+
+try:
+    prefix = os.fsencode(sys.argv[1])
+    gen = os.fsencode(sys.argv[2])
+    journal = os.fsencode(sys.argv[3])
+    store = os.fsencode(sys.argv[4])
+    protected = [os.fsencode(x) for x in sys.argv[5:]]
+    if not os.path.isdir(gen):
+        sys.exit(1)
+
+    try:
+        with open(journal, 'rb') as f:
+            jdata = f.read()
+    except OSError:
+        sys.exit(1)
+    jlines = jdata.split(b'\n')
+    if jlines and jlines[-1] == b'':
+        jlines.pop()
+    if not jlines or jlines[0] != HEADER:
+        sys.exit(1)
+    pre = prefix + b'/'
+    state = {}
+    srcs = {}
+    bks = {}
+    for line in jlines[1:]:
+        if line == HEADER:
+            continue
+        if not line:
+            sys.exit(1)
+        fields = line.split(b'\t')
+        if len(fields) != 5:
+            sys.exit(1)
+        kind, path, src, _sha, backup = fields
+        if kind not in KINDS:
+            sys.exit(1)
+        if kind in STATE_KINDS:
+            if not path.startswith(pre):
+                sys.exit(1)
+            rel = path[len(pre):]
+            if not rel:
+                sys.exit(1)
+            if kind in (b'symlink', b'relink', b'present'):
+                state[rel] = b'link'
+                srcs[rel] = src
+            elif kind == b'replaced':
+                state[rel] = b'link'
+                srcs[rel] = src
+                bks[rel] = backup
+            elif kind == b'unlink':
+                state[rel] = b'absent'
+            elif kind == b'restore':
+                state[rel] = b'file'
+            elif kind == b'materialized':
+                state[rel] = b'materialized'
+                srcs[rel] = src
+            elif kind == b'materialized-diverted':
+                state[rel] = b'diverted'
+                srcs[rel] = src
+                bks[rel] = backup
+
+    store_real = realpath_f(store) or store
+
+    def is_protected(target):
+        for p in protected:
+            if target == p or target.startswith(p + b'/'):
+                return True
+        return False
+
+    def pkg_dir_of(real):
+        for base in (store, store_real):
+            basepre = base + b'/'
+            if real.startswith(basepre):
+                rest = real[len(basepre):]
+                i = rest.find(b'/')
+                if i >= 0:
+                    return store + b'/' + rest[:i]
+        return gen
+
+    files = []
+    for source in iter_gen(gen):
+        if source.startswith(gen + b'/'):
+            rel = source[len(gen) + 1:]
+        else:
+            rel = source
+        if rel.startswith(b'nix-support/control/'):
+            continue
+        files.append((source, rel))
+    files_set = set(rel for _s, rel in files)
+
+    # Conffiles: unión de los paquetes con ficheros en la generación + top.
+    pkg_dirs = set()
+    for source, rel in files:
+        if rel.startswith(b'nix-support/'):
+            continue
+        real = None
+        try:
+            link = os.readlink(source)
+        except OSError:
+            link = None
+        if link is not None and os.path.exists(source) and link.startswith(b'/') \
+                and (link.startswith(store + b'/')
+                     or link.startswith(store_real + b'/')):
+            real = link
+        elif link is None:
+            real = source
+        else:
+            real = realpath_f(source)
+        if real is None:
+            continue
+        pkg_dirs.add(pkg_dir_of(real))
+
+    conf = set()
+
+    def add_conffiles(path):
+        if not path or not os.path.isfile(path):
+            return
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+        except OSError:
+            return
+        for raw in data.split(b'\n'):
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith(pre):
+                conf.add(line[len(pre):])
+
+    for pd in sorted(pkg_dirs):
+        add_conffiles(pd + b'/nix-support/control/conffiles')
+    add_conffiles(gen + b'/nix-support/control/conffiles')
+
+    # Validación completa antes de tocar nada; se acumulan reparaciones.
+    repairs = []
+    for source, rel in files:
+        target = prefix + b'/' + rel
+        if is_protected(target):
+            continue
+        if rel in conf:
+            # Con la misma generación (old_hash == new_hash), handle_conffile
+            # solo actúa si el destino falta (lo repone); si existe, sea del
+            # usuario o modificado, no toca nada.
+            if not os.path.lexists(target) or (
+                    os.path.isdir(target) and not os.path.islink(target)):
+                sys.exit(1)
+            continue
+        if state.get(rel) != b'link' or srcs.get(rel) != source:
+            sys.exit(1)
+        if os.path.islink(target):
+            try:
+                cur = os.readlink(target)
+            except OSError:
+                sys.exit(1)
+            if cur == source:
+                continue
+            if bks.get(rel):
+                sys.exit(1)
+            if b'\t' in target or b'\n' in target:
+                sys.exit(1)
+            repairs.append((b'relink', target, source, cur))
+        elif os.path.lexists(target):
+            # Fichero/directorio en el sitio del enlace: colisión, no se toca
+            # aquí; el camino completo aplica --on-collision y conserva.
+            sys.exit(1)
+        else:
+            if bks.get(rel):
+                sys.exit(1)
+            if b'\t' in target or b'\n' in target:
+                sys.exit(1)
+            if not parents_are_dirs(prefix, os.path.dirname(target)):
+                sys.exit(1)
+            repairs.append((b'symlink', target, source, b'-'))
+
+    for rel, st in state.items():
+        if rel in files_set:
+            continue
+        if st in (b'link', b'materialized'):
+            sys.exit(1)
+
+    if not repairs:
+        sys.exit(0)
+
+    orig_size = os.path.getsize(journal)
+    applied = []
+    try:
+        with open(journal, 'ab') as jf:
+            for kind, target, source, old in repairs:
+                if kind == b'relink':
+                    line = (b'relink\t' + target + b'\t' + source
+                            + b'\t-\t' + old + b'\n')
+                else:
+                    line = (b'symlink\t' + target + b'\t' + source
+                            + b'\t-\t-\n')
+                jf.write(line)
+                jf.flush()
+                if kind == b'relink':
+                    replace_symlink(source, target)
+                else:
+                    os.symlink(source, target)
+                applied.append((kind, target, old))
+                sys.stderr.buffer.write(
+                    b'termux-nix-activate: enlace reparado: ' + target + b'\n')
+    except OSError:
+        for kind, target, old in reversed(applied):
+            try:
+                if kind == b'relink':
+                    replace_symlink(old, target)
+                elif os.path.islink(target):
+                    os.unlink(target)
+            except OSError:
+                pass
+        try:
+            os.truncate(journal, orig_size)
+        except OSError:
+            pass
+        sys.exit(1)
+    sys.exit(10)
+except SystemExit:
+    raise
+except Exception:
+    sys.exit(1)
+PYNOOP
+    then
+        rc=0
+    else
+        rc=$?
+    fi
+    case "$rc" in
+        0|10)
+            if [ "$TIMING" = 1 ]; then
+                _timing_mark
+                ms=$((_TIMING_NOW - t0))
+                printf 'timing: noop_check %d.%03d\n' $((ms / 1000)) $((ms % 1000)) >&2
+                printf 'timing: total %d.%03d\n' $((ms / 1000)) $((ms % 1000)) >&2
+            fi
+            note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+            return 0
+            ;;
+    esac
+    return 1
+}
+
 trap abort_activation EXIT
 # TERM/INT deben disparar el rollback del trap EXIT (si no, el proceso
 # muere sin revertir lo aplicado).
 trap 'exit 143' TERM
 trap 'exit 130' INT
+
+if early_noop_attempt; then
+    exit 0
+fi
 
 setup_tools
 

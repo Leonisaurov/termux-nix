@@ -370,6 +370,83 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertTrue(reg["flakes"][0]["to"]["path"].endswith("/nix/etc/termux-flake"))
         self.assertTrue((self.prefix / "nix" / "etc" / "nix.conf.termux-nix.bak").is_file())
 
+    def test_catalogo_reemplazado_invalida_cache_en_memoria(self):
+        proc = self.run_sourced(
+            "catalog_lookup foo\n"
+            "printf 'foo\\t3.0\\t/nuevo/foo\\n' > \"$PREFIX/nix/etc/catalog.tsv\"\n"
+            "catalog_lookup foo\n"
+            "catalog_version foo\n")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(),
+                         [str(self.foo), "/nuevo/foo", "3.0"])
+
+    def test_flake_index_reemplazado_invalida_cache(self):
+        flake = self.prefix / "nix" / "etc" / "termux-flake"
+        flake.mkdir(parents=True)
+        (flake / "flake.nix").write_text("{}\n")
+        (flake / "packages.tsv").write_text(f"foo\tfoo1\t{self.foo}\n")
+        proc = self.run_sourced(
+            "flake_attr_for foo\n"
+            f"printf 'foo\\tfoo2\\t/otro/foo\\n' > '{flake}/packages.tsv'\n"
+            "flake_attr_for foo /otro/foo\n")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(),
+                         [f"foo1", "foo2"])
+
+    def test_cambio_de_generacion_del_perfil_invalida_cache(self):
+        root = self.prefix.parent
+        pa, pb = root / "prof-a", root / "prof-b"
+        for name, pdir in (("a", pa), ("b", pb)):
+            (pdir / "bin").mkdir(parents=True)
+            fake = pdir / "bin" / "nix-env"
+            fake.write_text(f"#!/bin/sh\necho /store/{name}\n")
+            fake.chmod(0o755)
+        link = root / "prof-link"
+        link.symlink_to(pa)
+        proc = self.run_sourced(
+            "profile_installed_paths\n"
+            f"ln -sfn '{pb}' '{link}'\n"
+            "profile_installed_paths\n",
+            env={"TERMUX_NIX_PROFILE": str(link)})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), ["/store/a", "/store/b"])
+
+    def test_meta_y_snapshot_sin_sed_ni_head(self):
+        stub = self.prefix / "stub-meta"
+        stub.mkdir()
+        log = self.prefix / "meta-tools.log"
+        for tool in ("sed", "head", "awk"):
+            p = stub / tool
+            p.write_text(f"#!/bin/sh\necho {tool} >> '{log}'\nexit 99\n")
+            p.chmod(0o755)
+        baz = self.store / ("c" * 32 + "-termux-baz-3.0-x86_64")
+        (baz / "nix-support").mkdir(parents=True)
+        (baz / "nix-support" / "termux-meta").write_text(
+            "pkg=baz\nversion=3.0\n")
+        proc = self.run_sourced(
+            f'package_name_of "{baz}"\n'
+            f'package_version_of "{baz}"\n'
+            f'installed_snapshot "$PREFIX/snap" "{baz}"\n'
+            f'cat "$PREFIX/snap"\n',
+            path_prepend=stub)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(),
+                         ["baz", "3.0", f"baz\t3.0\t{baz}"])
+        self.assertFalse(log.exists(), "no debe lanzar sed/head/awk por entrada")
+
+    def test_installed_snapshot_meta_y_catalogo_coinciden(self):
+        # Sin meta: cae al catálogo (versión y nombre por path).
+        bar = self.store / ("b" * 32 + "-termux-bar-2.0-x86_64")
+        bar.mkdir(parents=True)
+        proc = self.run_sourced(
+            f'installed_snapshot "$PREFIX/snap" "{self.foo}" "{bar}"\n'
+            f'cat "$PREFIX/snap"\n')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), [
+            f"foo\t1.2\t{self.foo}",
+            f"bar\t2.0\t{bar}",
+        ])
+
     def test_timing_solo_con_TERMUX_NIX_TIMING(self):
         off = self.run_pkg("upgrade")
         on = subprocess.run(
