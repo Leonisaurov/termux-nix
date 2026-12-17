@@ -277,8 +277,11 @@ SNAP
 
 snapshot_verified=0
 snapshot_file=$WORK/snapshot.json
-if curl -fsSL --retry 3 -o "$snapshot_file" "$CACHE_URL/snapshot.json" \
-    && curl -fsSL --retry 3 -o "$snapshot_file.sig" "$CACHE_URL/snapshot.json.sig"; then
+if curl -fsSL --retry 3 -o "$snapshot_file" "$CACHE_URL/snapshot.json"; then
+  # Si snapshot.json existe, su firma es obligatoria: un .sig ausente o
+  # inválido no degrada al modo legacy (fail-closed).
+  curl -fsSL --retry 3 -o "$snapshot_file.sig" "$CACHE_URL/snapshot.json.sig" \
+    || die "snapshot.json publicado sin firma (.sig)"
   openssl pkeyutl -verify -pubin -inkey "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
     -rawin -in "$snapshot_file" -sigfile "$snapshot_file.sig" >/dev/null \
     || die "la firma de snapshot.json no es válida"

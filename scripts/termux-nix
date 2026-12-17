@@ -2051,7 +2051,7 @@ pkg_remove_modern() {
     fi
     profile_paths_invalidate
     timing_mark remove
-    after_profile_change "$prev"
+    after_profile_change "$prev" 1
     lock_release
     timing_since total "$t_total"
 }

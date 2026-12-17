@@ -160,9 +160,11 @@ else
 fi
 
 dfile="$HOME/android-m15-devshell.log"
-if timeout 900 nix develop "path:$proj" --command bash -c 'test -n "$PATH"' \
-        > "$dfile" 2>&1; then
-    ok "nix develop (mkShell) ejecuta"
+if timeout 900 nix develop "path:$proj" --command bash -c \
+        'command -v mkdir >/dev/null && printf "M15_SHELL_HOOK=%s\n" "$shellHook"' \
+        > "$dfile" 2>&1 \
+        && grep -q 'M15_SHELL_HOOK=echo termux-mkShell-ok' "$dfile"; then
+    ok "nix develop (mkShell: bash/coreutils en PATH y shellHook)"
 else
     bad "nix develop (mkShell)"
     tail -n 20 "$dfile"

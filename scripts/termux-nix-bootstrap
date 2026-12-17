@@ -285,9 +285,19 @@ PY
             exit 0
         fi
     fi
-    "$NEW/bin/mv" "$NEW" "$NEW.rescue.$$"
-    "$OLD/bin/mv" "$OLD" "$NEW"
-    "$NEW/bin/mv" "$NEW.rescue.$$" "$OLD"
+    SYS_MV=
+    for c in /system/bin/mv /system/xbin/mv; do
+        [ -x "$c" ] && { SYS_MV=$c; break; }
+    done
+    if [ -n "$SYS_MV" ]; then
+        "$SYS_MV" "$NEW" "$NEW.rescue.$$"
+        "$SYS_MV" "$OLD" "$NEW"
+        "$SYS_MV" "$NEW.rescue.$$" "$OLD"
+    else
+        "$NEW/bin/mv" "$NEW" "$NEW.rescue.$$"
+        "$OLD/bin/mv" "$OLD" "$NEW"
+        "$NEW/bin/mv" "$NEW.rescue.$$" "$OLD"
+    fi
     echo "rescue: intercambio deshecho (mv)"
 ' bash "$NEW" "$OLD"
 EOF

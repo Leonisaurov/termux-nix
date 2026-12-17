@@ -144,7 +144,7 @@ phase_a_install() {
     prepare_base_termux || return 1
 
     local repo=${RELEASE_REPO:-${GITHUB_REPOSITORY:-Leonisaurov/termux-nix}}
-    local tag=${RELEASE_TAG:-m12}
+    local tag=${RELEASE_TAG:-m13}
     local base="https://github.com/$repo/releases/download/$tag"
     local arch
     arch=$(uname -m)
@@ -707,7 +707,7 @@ PY
 {
   description = "termux-nix trivial flake check";
   outputs = { self }: {
-    checks = {
+    checks."$sys" = {
       trivial = builtins.derivation {
         name = "termux-nix-trivial-check";
         system = "$sys";

@@ -604,6 +604,24 @@ class PkgModernTests(ModernBase):
         self.assertIn("hello", listed)
         self.assertNotIn("second", listed)
 
+    def test_fallo_remove_limpia_generation(self):
+        hello, dep = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        before_target = os.readlink(self.profile)
+        before_links = sorted(p.name for p in self.profiles.glob("default-*-link"))
+        engine_body = self.engine.read_text()
+        self.engine.write_text("#!/bin/sh\nexit 1\n")
+        self.engine.chmod(0o755)
+        r = self.run_pkg("remove", "hello", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), before_target)
+        self.assertEqual(sorted(p.name for p in self.profiles.glob("default-*-link")),
+                         before_links)
+        self.engine.write_text(engine_body)
+        self.engine.chmod(0o755)
+        self.run_pkg("remove", "hello")
+        self.assertNotIn("hello", self.run_pkg("list-installed").stdout.split())
+
     def test_lock_reintenta_si_nix_desnlaza_el_lock(self):
         # Simula a Nix tomando default.lock, desenlazándolo y creando otro
         # nuevo retenido: el pkg debe reintentar y esperar el lock vigente.
@@ -740,6 +758,16 @@ class HookTests(ModernBase):
         self.assertFalse((self.profiles / "default-2-link").exists())
         self.assertEqual(self.state.joinpath("activation.current").read_text().strip(),
                          str(self.gen1))
+
+    def test_fallo_sin_activation_current_restaura_generation_anterior(self):
+        (self.state / "activation.current").unlink()
+        (self.state / "activation.tsv").unlink()
+        (self.fake_root / "fail").write_text("1")
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertTrue((self.profiles / "default-1-link").exists())
+        self.assertFalse((self.profiles / "default-2-link").exists())
 
     def test_add_completa_cierre_y_retira_generacion_intermedia(self):
         hello, dep = self.hello, self.dep

@@ -4,22 +4,31 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-16 (M12 en curso: CI focalizada, flake
-`termux` perezoso y optimizaciones de frontend/activación).
+Última actualización: 2026-12-17 (M13 implementado y validado en AVD; M14/M15/M16
+en progreso).
 
-## Estado en una frase (M12)
+## Estado en una frase (M13)
 
-Sobre lo validado en M11 (teléfono aarch64 real, `Bad system call` = seccomp
-de app sobre `openat2`/`fchmodat2`, parche 0007 rev.2, bootstrap `m11.2`
-FAILS=0), M12 añade: CI focalizada por paquete/arquitectura con cache por
-receta y `scripts/impact.py`; flake `termux` que reutiliza los store paths
-firmados sin descargar `.deb` ni reconstruir (`nix search`/`show` 0-1 s,
-`build termux#hello` mismo outPath; verificado en CI x86_64 y aarch64);
-registro local `termux` en el bootstrap y sincronización firmada del flake
-en `pkg update`; `pkg` con catálogo en memoria/caché de perfil/`version_newer`
-en bash y motor de activación con ~4x menos forks. `publish` auto-cura NAR
-corruptos (B19) y poda narinfos históricos colgantes. Detalle y evidencia:
-`PROGRESS.md` (sesión M12), `docs/FLAKE-DESIGN.md`, `docs/CI-PIPELINE.md`.
+Sobre M12, M13 unifica `pkg` con `nix profile` sobre el perfil compartido
+(`$HOME/.nix-profile` → `$PREFIX/nix/var/nix/profiles/default`): backend
+moderno con procedencia de flake (`termux#attr`), cierre S1 en una generación
+visible, parche 0008 con lock de perfil y hook `termux-nix-profile-hook`
+(activación inmediata tras `nix profile add/remove/upgrade/rollback`),
+`pkg update` transaccional mediante `snapshot.json` firmado (catálogo+flake
++manifiesto atados por sha256/id, `snapshots/<id>` + enlace `current`,
+migración M12 reversible, retención actual+2 anteriores, históricos en Release
+`catalog-snapshots`). CI: `ci-plan.py` decide paquetes/arquitecturas/targets
+por impacto, termux-packages/imagen builder fijados por commit/digest y cache
+por receta con identidad de toolchain; `build` focalizado de `nix` rev.3 OK
+(ambas arquit.), `flake-eval` con `termuxpkgs` OK. M14: clasificador S2
+(`scripts/classify-autonomy.py`). M15: biblioteca `nix/termuxpkgs`
+(stdenv/mkDerivation/mkShell/overlays/fetchers) empaquetada en el flake con
+`apps`, `devShells.default`, `templates.default` y `lib.termuxpkgs`; toolchain
+completo expuesto tras sincronizar canarios. M16: `docs/COMPATIBILITY.md`
+(85 filas), `docs/TESTING-MATRIX.md` y validación Android nivel 2
+(`ci/android-full.sh`, `ci/android-bench.sh`). Evidencia y run IDs:
+`PROGRESS.md` (sesión M13–M16), `docs/PROFILE-MIGRATION.md`,
+`docs/FLAKE-DESIGN.md`, `docs/TERMUXPKGS.md`, `docs/S2-AUTONOMY.md`.
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
 
@@ -66,21 +75,26 @@ corruptos (B19) y poda narinfos históricos colgantes. Detalle y evidencia:
 
 ## Pendiente (siguiente hito sugerido)
 
-1. **Cierre M12**: confirmar `publish` x86_64 con `prune-index.py`, relanzar
-   `bootstrap` x86_64/aarch64 `m12` con los fixes finales y el smoke del AVD
-   (`ci/android-smoke.sh` ya prueba `nix search`/`build`/`run` del flake).
-2. **Sincronizar canarios** con `catalog.yml` (`packages`: ripgrep, neovim,
-   python, git, fish, curl…): x86_64 tiene ~1206 pendientes por deriva del
-   índice APT y el flake omite los no publicados.
-3. **M13 — unificación `pkg` ↔ `nix profile`** (`docs/PROFILE-MIGRATION.md`):
-   perfil por defecto compartido (`$PREFIX/nix/var/nix/profiles/default`),
-   migración legacy `manifest.nix` → `manifest.json`, escribir con
-   `nix profile add/remove/rollback`, activación tras cambios directos,
-   PATH/shells. Medir tiempos reales con `TERMUX_NIX_TIMING=1` en AVD y
-   teléfono.
-4. **M14/M15**: estrategia S2 (paquetes autónomos desde el store, sin cierre
-   en el perfil), `stdenv`/`mkShell`/toolchain `termuxpkgs`, overlays,
-   plantillas y `apps`/`devShells`/`templates` completos del flake.
+1. **Cierre M13**: confirmar el run `full` de `android-emulator` con el
+   bootstrap `m13` (matriz pkg↔nix profile, GC, flake check, interrupción) y
+   anotar FAILS=0; ejecutar `mode=bench` para tiempos reales por fase
+   (`TERMUX_NIX_TIMING=1`). La primera pasada ya validó en AVD: swap normal,
+   Phase B, `pkg update`, `pkg install/remove/rollback`, `nix profile
+   add/remove/rollback`, ejecución inmediata de ripgrep, `pkg list-installed`
+   cruzado y `hello`; las transacciones tardaron ~2 min cada una en el AVD
+   (optimización de activación pendiente, ahora medida).
+2. **M14 S2**: integrar `meta.autonomy` en el catálogo/flake y conversión de
+   canarios (path-adaptable/wrapper), pruebas P1 de versiones múltiples y
+   entornos aislados; `docs/S2-AUTONOMY.md` es el diseño.
+3. **M15 `termuxpkgs`**: build real en AVD de una derivación nativa
+   (`mkDerivation`/`mkShell`) usando el toolchain ya expuesto en el flake
+   (canarios `bash coreutils grep tar pkg-config` sincronizados; verificar
+   libs S1/clang o activar toolchain), `nix develop`/apps/templates; docs
+   `docs/TERMUXPKGS.md`.
+4. **M16/M14–M16**: cerrar brechas de `docs/COMPATIBILITY.md` y
+   `docs/TESTING-MATRIX.md` (flakes remotos/lockfiles/CLI amplia, snapshots
+   multiarch); mantener canarios y catálogo (~1200 pendientes x86_64) por
+   lotes.
 5. Mantenimiento: B13/B14 (límites de API/hosting de NARs), staging de
    scripts de mantenimiento (B5 v1), revalidación periódica en dispositivo.
 
@@ -137,6 +151,8 @@ real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` �
 `docs/CI-PIPELINE.md` · `docs/DROIDLOOM-DIFFERENCES.md` ·
 `docs/PATCHES.md` (0007) · `docs/PROOT-SANDBOX.md` ·
 `docs/TERMUX-RUNTIME-FINDINGS.md` · `docs/TERMUX-PACKAGES-NOTES.md` ·
+`docs/PROFILE-MIGRATION.md` · `docs/TERMUXPKGS.md` · `docs/S2-AUTONOMY.md` ·
+`docs/COMPATIBILITY.md` · `docs/TESTING-MATRIX.md` · `docs/ANDROID-VALIDATION.md` ·
 guía web: `site/index.html`
 (https://leonisaurov.github.io/termux-nix/).
 

@@ -104,6 +104,34 @@ restore_profile_to_target() { # profile target_resuelto
     restore_profile_symlink "$profile" "$(basename "$best")"
 }
 
+restore_previous_generation() { # profile -> restaura generation anterior y devuelve target
+    local profile=$1 dir base cur bn n f pn target best='' bestn=-1
+    dir=$(dirname "$profile")
+    base=$(basename "$profile")
+    cur=$(readlink "$profile" 2>/dev/null || true)
+    bn=$(basename "$cur")
+    n=${bn#"$base"-}
+    n=${n%-link}
+    case "$n" in ''|*[!0-9]*) return 1 ;; esac
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        pn=$(basename "$f")
+        pn=${pn#"$base"-}
+        pn=${pn%-link}
+        case "$pn" in ''|*[!0-9]*) continue ;; esac
+        [ "$pn" -lt "$n" ] || continue
+        target=$(resolve_link "$f" 2>/dev/null || true)
+        [ -d "$target" ] || continue
+        if [ "$pn" -gt "$bestn" ]; then
+            bestn=$pn
+            best=$(basename "$f")
+        fi
+    done
+    [ -n "$best" ] || return 1
+    restore_profile_symlink "$profile" "$best" || return 1
+    resolve_link "$profile" 2>/dev/null
+}
+
 new_target=$(resolve_link "$profile_arg" 2>/dev/null || true)
 [ -d "$new_target" ] || exit 0
 
@@ -200,9 +228,10 @@ complete_closure() {
         elif [ -n "$old_link" ]; then
             restore_profile_symlink "$profile" "$old_link" || true
         fi
-        # Retirar la generación intermedia del padre (si era nueva) para no
-        # dejar un generation huérfano que envenene el próximo rollback.
-        if [ -n "$old_link" ]; then
+        # Retirar la generación intermedia del padre (si era nueva) solo si
+        # hay una generación previa registrada a la que volver; con prev vacío
+        # se conserva old_link porque es el perfil restaurado.
+        if [ -n "$prev" ] && [ -n "$old_link" ]; then
             case "$old_link" in
                 /*) old_path=$old_link ;;
                 *) old_path=$before_dir/$old_link ;;
@@ -285,21 +314,33 @@ if ! "$engine" "${args[@]}"; then
     failed_link=$(readlink "$profile_arg" 2>/dev/null || true)
     failed_path=''
     failed_target=''
+    restored_target=''
     if [ -n "$prev" ]; then
-        restore_profile_to_target "$profile_arg" "$prev" \
-            || note "AVISO: no se encontró el generation de $prev para revertir"
+        if restore_profile_to_target "$profile_arg" "$prev"; then
+            restored_target=$prev
+        else
+            note "AVISO: no se encontró el generation de $prev para revertir"
+        fi
+    else
+        # Bootstrap sin activation.current (primer cambio): volver a la
+        # generación anterior existente en lugar de dejar un perfil colgante.
+        if restored_target=$(restore_previous_generation "$profile_arg"); then
+            note "restaurada la generación anterior ($restored_target)"
+        fi
     fi
     # En rollback el enlace recién activado apunta a una generación previa que
-    # debe conservarse; en add/remove/upgrade es una generación nueva de esta
-    # transacción y se retira para no dejar huérfanos que rompan el rollback.
-    if [ "$cmd" != rollback ] && [ -n "$failed_link" ]; then
+    # debe conservarse; en add/remove/upgrade es una generación nueva y se
+    # retira solo si se restauró otra generación válida.
+    if [ "$cmd" != rollback ] && [ -n "$failed_link" ] \
+            && [ -n "$restored_target" ]; then
         case "$failed_link" in
             /*) failed_path=$failed_link ;;
             *) failed_path=$(dirname "$profile_arg")/$failed_link ;;
         esac
         if [ -L "$failed_path" ]; then
             failed_target=$(resolve_link "$failed_path" 2>/dev/null || true)
-            if [ "$failed_target" != "$prev" ]; then
+            if [ "$failed_target" != "$restored_target" ] \
+                    && [ "$failed_target" != "$prev" ]; then
                 rm -f "$failed_path"
             fi
         fi
