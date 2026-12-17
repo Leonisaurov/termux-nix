@@ -691,10 +691,11 @@ PY
     expect_out "vim ejecuta tras nix store gc" "VIM" 60 vim --version
 
     local fdir="$HOME/android-full-flake"
-    local bash_real
+    local bash_real sys
     mkdir -p "$fdir"
     bash_real=$(readlink -f "$PREFIX/bin/bash" 2>/dev/null || true)
     [ -n "$bash_real" ] || bash_real="$PREFIX/bin/bash"
+    sys="$(uname -m)-android"
     cat > "$fdir/flake.nix" <<EOF
 {
   description = "termux-nix trivial flake check";
@@ -702,7 +703,7 @@ PY
     checks = {
       trivial = builtins.derivation {
         name = "termux-nix-trivial-check";
-        system = builtins.currentSystem;
+        system = "$sys";
         builder = "$bash_real";
         args = [ "-c" "echo ok > \$out" ];
       };
@@ -748,10 +749,10 @@ EOF
     if ! command -v git >/dev/null 2>&1; then
         run_expect "pkg install git (reintento tras interrupción)" 1500 pkg install git
     fi
-    if timeout 300 nix store verify --no-contents >/dev/null 2>&1; then
-        ok "nix store verify --no-contents tras interrupción"
+    if timeout 300 nix-store --verify --check-contents >/dev/null 2>&1; then
+        ok "nix-store --verify --check-contents tras interrupción"
     else
-        bad "nix store verify --no-contents tras interrupción"
+        bad "nix-store --verify --check-contents tras interrupción"
     fi
     if timeout 120 pkg list-installed > "$HOME/android-full-after-interrupt.txt" 2>&1; then
         ok "pkg list-installed legible tras interrupción (estado no roto)"

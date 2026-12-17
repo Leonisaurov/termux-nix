@@ -149,7 +149,12 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   generación visible (retira enlaces intermedios), activa con
   `termux-nix-activate` (journal/conffiles/rollback) y revierte el enlace del
   perfil si la activación falla. Si el hook falla, la orden `nix` devuelve
-  error.
+  error. En `rollback`, `switchGeneration` libera su lock antes de volver al
+  llamador; el hook toma entonces el mismo `flock` `<profile>.lock` (con
+  verificación de inodo) y lo mantiene durante la activación y la eventual
+  reversión, de modo que no compite con un `nix profile` concurrente. Los
+  fallos retiran las generaciones nuevas de la transacción para que no
+  envenenen el siguiente `rollback`.
 - Por qué es correcto: preserva la semántica de `nix profile` (manifest.json,
   generaciones, rollback) y añade las garantías que el modelo S1 de Termux
   necesita; el hook solo existe en el port (script instalado por el bootstrap
