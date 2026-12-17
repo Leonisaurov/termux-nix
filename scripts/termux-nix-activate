@@ -2075,7 +2075,14 @@ compact_journal() {
     mapfile -t content < "$JOURNAL" || return 0
     lines=${#content[@]}
     [ "$lines" -gt 5000 ] || return 0
-    for ((i = 0; i < lines; i++)); do
+    local header=$'kind\tpath\tsource\tsha256\tbackup'
+    # La cabecera SIEMPRE es la primera línea: si se trata como una entrada
+    # más, las cabeceras repetidas de cada delta hacen que last["path"]
+    # apunte a la última y la compactación deje una entrada de datos al
+    # principio (rompiendo el fast path y el formato del journal).
+    [ "${content[0]}" = "$header" ] || return 0
+    for ((i = 1; i < lines; i++)); do
+        [ "${content[$i]}" = "$header" ] && continue
         path=${content[$i]#*$'\t'}
         paths[i]=${path%%$'\t'*}
         last[${paths[$i]}]=$i
@@ -2087,13 +2094,14 @@ compact_journal() {
     # teléfono (11.932 líneas con ~6.000 paths) y el journal no se compactaba.
     [ "$uniq" -gt 0 ] && [ "$lines" -gt $((uniq + 1000)) ] || return 0
     tmp=$JOURNAL.compact.$$
-    : > "$tmp" || return 0
-    for ((i = 0; i < lines; i++)); do
+    printf '%s\n' "$header" > "$tmp" || return 0
+    for ((i = 1; i < lines; i++)); do
+        [ "${content[$i]}" = "$header" ] && continue
         [ "${last[${paths[$i]}]}" = "$i" ] && printf '%s\n' "${content[$i]}" >> "$tmp"
     done
     [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
     mv "$tmp" "$JOURNAL"
-    note "journal compactado: $lines -> ${uniq} líneas"
+    note "journal compactado: $lines -> ${uniq} entradas"
 }
 
 # Procesa un fichero de B en el link del delta; lo comparten el bucle bash

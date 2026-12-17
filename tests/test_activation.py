@@ -339,6 +339,29 @@ class NoopFastPathTests(ActivationBase):
         self.assertEqual(self.journal.read_text(), before)
         self.assertIn("timing: total", r.stderr)
 
+    def test_compact_journal_preserva_cabecera_con_headers_repetidos(self):
+        # Regresión real (AVD): cada delta añade su cabecera; al compactar,
+        # tratar la cabecera como una entrada más dejaba una línea de datos
+        # al principio y rompía el fast path/parseo del journal.
+        header = "kind\tpath\tsource\tsha256\tbackup"
+        gen_a = self.generation("aaa-a", {"bin/tool": "#!/bin/sh\necho a\n"})
+        self.run_engine(gen_a)
+        lines = []
+        for _ in range(3000):
+            lines.append(header)
+            lines.append(f"present\t{self.prefix}/bin/tool\t{gen_a}/bin/tool\t-\t-")
+        with self.journal.open("a", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        gen_b = self.generation("bbb-b", {"bin/tool": "#!/bin/sh\necho b\n"})
+        self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        data = self.journal.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(data[0], header)
+        self.assertLess(len(data), 20, "el journal debió compactarse")
+        r = self.run_engine(gen_b, "--upgrade-from", str(gen_b),
+                            env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertNotIn("timing: delta_scan", r.stderr)
+
     def test_noop_fallback_bash_sin_python_sigue_funcionando(self):
         gen = self.generation("abc-pkg", {"bin/tool": "x"})
         self.run_engine(gen)

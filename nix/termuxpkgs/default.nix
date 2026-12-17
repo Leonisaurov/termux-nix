@@ -280,6 +280,17 @@ let
     chmod 0755 "$out/bin/clang" "$out/bin/clang++"
     ln -s clang "$out/bin/cc"
     ln -s clang++ "$out/bin/c++"
+    # Termux empaqueta binutils con prefijo 'g' (gar/granlib/gnm/...); los
+    # Makefiles/configure clásicos invocan 'ar'/'ranlib'/'nm'. Se exponen
+    # alias en el wrapper para que el toolchain sea usable sin parches.
+    for pair in ar:gar ranlib:granlib nm:gnm objcopy:gobjcopy \
+                strip:gstrip ld:ld.bfd; do
+      name=${pair%%:*}
+      target=${pair#*:}
+      if [ -x "${binutilsBin}/$target" ]; then
+        ln -s "${binutilsBin}/$target" "$out/bin/$name"
+      fi
+    done
   '';
 
   ccWrapperBin = "${outPathOf toolchainCcWrapper}/bin";

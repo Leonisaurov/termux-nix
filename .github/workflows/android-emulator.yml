@@ -223,11 +223,20 @@ jobs:
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
           timeout 300 adb install -r "$RUNNER_TEMP/termux.apk"
           timeout 60 adb shell am start -n com.termux/.app.TermuxActivity || true
-          for i in $(seq 1 150); do
-            if adb shell run-as com.termux test -x files/usr/bin/bash 2>/dev/null; then break; fi
+          # Esperar a que el bootstrap de Termux termine de extraerse de
+          # verdad: files/usr/bin/bash aparece antes que libandroid-support.so
+          # y ejecutar demasiado pronto falla con "CANNOT LINK EXECUTABLE".
+          ready=0
+          for i in $(seq 1 180); do
+            if adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok' 2>/dev/null | grep -q termux-ok; then
+              ready=1
+              break
+            fi
             sleep 2
           done
+          [ "$ready" -eq 1 ] || { echo "FAIL: bootstrap de Termux no quedó ejecutable a tiempo" >&2; exit 1; }
           adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok; uname -m; id'
+          adb shell run-as com.termux test -x files/usr/bin/env
 
       - name: Download and verify bootstrap
         # Solo smoke/seccomp extraen un bootstrap previo; full/bench/m15/s2
