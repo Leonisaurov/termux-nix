@@ -175,8 +175,8 @@ mapfile -t tool_names < "$tool_names_file"
 tool_installables=()
 for n in "${tool_names[@]}"; do tool_installables+=("termux#$n"); done
 printf '== cierre toolchain (%s): %s\n' "${#tool_names[@]}" "${tool_names[*]}" > "$tool_log"
-if timeout 1800 nix build --no-link --print-out-paths "${tool_installables[@]}" \
-        >> "$tool_log" 2>&1; then
+if timeout -k 15 1200 nix build --no-link --print-out-paths \
+        "${tool_installables[@]}" >> "$tool_log" 2>&1; then
     n_tool_paths=$(grep -Ec '^/.*/nix/store/[0-9a-z]{32}-' "$tool_log" || true)
     if [ "$n_tool_paths" -ge "${#tool_names[@]}" ]; then
         ok "nix build cierre toolchain (${#tool_names[@]} paquetes, $n_tool_paths salidas)"
@@ -186,7 +186,10 @@ if timeout 1800 nix build --no-link --print-out-paths "${tool_installables[@]}" 
     fi
 else
     bad "nix build termux#<cierre toolchain>"
-    tail -n 30 "$tool_log"
+    echo "--- ultimas lineas de $tool_log ---"
+    tail -n 40 "$tool_log" || true
+    echo "--- paquetes pedidos (${#tool_names[@]}): ${tool_names[*]}"
+    ls "$PREFIX/nix/store" 2>/dev/null | wc -l || true
     finish
 fi
 
