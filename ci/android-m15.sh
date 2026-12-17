@@ -154,6 +154,38 @@ else
 fi
 [ -n "$flake_src" ] || { echo "== resumen M15: FAILS=$FAIL"; finish; }
 
+# nix flake metadata devuelve el path lógico pero no materializa el árbol en
+# el store (evaluación perezosa); nix flake archive lo copia/realiza. Sin esto
+# el path del snapshot no existe como directorio todavía.
+archive_json="$HOME/android-m15-flake-archive.json"
+archive_log="$HOME/android-m15-flake-archive.log"
+if timeout -k 10 240 nix flake archive --json "$FLAKE_URL" \
+        > "$archive_json" 2> "$archive_log"; then
+    if python3 - "$archive_json" "$flake_src" <<'PY'
+import json, os, sys
+data = json.load(open(sys.argv[1]))
+path = data.get("path")
+if not isinstance(path, str) or not path.strip():
+    raise SystemExit("archive sin path")
+if path != sys.argv[2]:
+    raise SystemExit(f"archive path difiere del metadata: {path} != {sys.argv[2]}")
+if not os.path.isdir(path):
+    raise SystemExit(f"archive no materializó el directorio: {path}")
+print(path)
+PY
+    then
+        ok "flake publicado materializado en el store (nix flake archive)"
+    else
+        bad "nix flake archive no materializó el snapshot publicado"
+        tail -n 10 "$archive_log" 2>/dev/null || true
+        finish
+    fi
+else
+    bad "nix flake archive $FLAKE_URL falló/timeout"
+    tail -n 20 "$archive_log" 2>/dev/null || true
+    finish
+fi
+
 # Verifica que el snapshot publicado trae el árbol termuxpkgs COMPLETO y que
 # su hash corresponde al commit bajo prueba (fail-closed: nada de PASS con una
 # biblioteca vieja o incompleta).

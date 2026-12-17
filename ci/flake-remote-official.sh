@@ -314,11 +314,15 @@ PY
         head -n 10 "$tmp/legacy.err" >&2
     fi
 
-    if nix_cmd "$cmd_timeout" flake check --no-build --all-systems \
+    # Con build real: --no-build activa readOnlyMode en Nix y las fachadas
+    # perezosas (builtins.toFile de .drv) no se materializan; los checks son
+    # canarios de la cache firmada, así que se construyen/sustituyen sin
+    # compilar nada y validan el grafo real.
+    if nix_cmd "$cmd_timeout" flake check --all-systems \
             "path:$agg_dir" > "$tmp/check.out" 2> "$tmp/check.err"; then
-        pass "nix flake check --no-build --all-systems (checks reales evaluados en ambos sistemas)"
+        pass "nix flake check --all-systems (checks reales construidos en ambos sistemas)"
     else
-        fail "nix flake check --no-build --all-systems"
+        fail "nix flake check --all-systems"
         tail -n 40 "$tmp/check.err" >&2
     fi
 
