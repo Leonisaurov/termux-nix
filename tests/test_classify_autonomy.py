@@ -309,6 +309,65 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(res2["class"], "path-adaptable", res2["reasons"])
         self.assertIn("text-prefix", self.types(res2))
 
+    def test_symlink_absolute_to_prefix_is_path_adaptable(self):
+        (self.root / "lib").mkdir()
+        os.symlink(f"{PREFIX}/lib/libfoo.so", self.root / "lib/libfoo.so")
+        res = self.classify()
+        self.assertEqual(res["class"], "path-adaptable", res["reasons"])
+        self.assertIn("symlink-prefix", self.types(res))
+
+    def test_symlink_absolute_to_store_and_system_autonomous(self):
+        (self.root / "lib").mkdir()
+        os.symlink(f"{PREFIX}/nix/store/abc-foo/lib/libfoo.so",
+                   self.root / "lib/libfoo.so")
+        res = self.classify()
+        self.assertEqual(res["class"], "autonomous", res["reasons"])
+        self.assertIn("symlink-store", self.types(res))
+
+        root2 = self.tmp / "root-syslink"
+        root2.mkdir()
+        os.symlink("/system/bin/sh", root2 / "sh")
+        res2 = mod.classify_root(root2)
+        self.assertEqual(res2["class"], "autonomous", res2["reasons"])
+        self.assertIn("symlink-system", self.types(res2))
+
+    def test_symlink_absolute_external_is_rebuild_required(self):
+        (self.root / "lib").mkdir()
+        os.symlink("/usr/lib/libfoo.so", self.root / "lib/libfoo.so")
+        res = self.classify()
+        self.assertEqual(res["class"], "rebuild-required", res["reasons"])
+        self.assertIn("symlink-external", self.types(res))
+
+    def test_symlink_relative_internal_benign(self):
+        write_file(self.root, "lib/libfoo.so.1", b"fake", 0o644)
+        (self.root / "bin").mkdir()
+        os.symlink("../lib/libfoo.so.1", self.root / "bin/tool")
+        res = self.classify()
+        self.assertEqual(res["class"], "autonomous", res["reasons"])
+        self.assertNotIn("symlink-dangling", self.types(res))
+
+    def test_symlink_relative_escape_is_rebuild_required(self):
+        (self.root / "bin").mkdir()
+        os.symlink("../../../usr/lib/libfoo.so", self.root / "bin/tool")
+        res = self.classify()
+        self.assertEqual(res["class"], "rebuild-required", res["reasons"])
+        self.assertIn("symlink-escapes-root", self.types(res))
+
+    def test_symlink_dangling_is_rebuild_required(self):
+        (self.root / "bin").mkdir()
+        os.symlink("../lib/missing.so", self.root / "bin/tool")
+        res = self.classify()
+        self.assertEqual(res["class"], "rebuild-required", res["reasons"])
+        self.assertIn("symlink-dangling", self.types(res))
+
+    def test_symlink_cycle_is_rebuild_required(self):
+        (self.root / "loop").mkdir()
+        os.symlink("b", self.root / "loop/a")
+        os.symlink("a", self.root / "loop/b")
+        res = self.classify()
+        self.assertEqual(res["class"], "rebuild-required", res["reasons"])
+        self.assertIn("symlink-cycle", self.types(res))
+
     def test_wrapper_shebang_env(self):
         write_file(self.root, "bin/tool", "#!/usr/bin/env python3\nprint(1)\n")
         res = self.classify()

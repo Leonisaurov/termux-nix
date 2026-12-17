@@ -1,11 +1,16 @@
 # S2-AUTONOMY.md — paquetes autónomos desde el store
 
-Estado: **diseño + clasificador estático + `meta.autonomy` en el flake**
+Estado: **diseño + clasificador estático + `meta.autonomy` en el flake +
+adaptador y canarios de evidencia implementados (sin ejecución real todavía)**
 (`scripts/classify-autonomy.py`, `scripts/gen-flake.py`, `ci/s2-classify.sh`,
-`tests/test_classify_autonomy.py`, `tests/test_gen_flake.py`). No se ha
-convertido ningún paquete del catálogo a S2 todavía y no hay ningún
-`verified-s2`; este documento define cómo decidir cuáles pueden serlo, cómo
-adaptarlos y cómo verificarlo sin prometer de más.
+`scripts/s2-adapt.py`, `ci/s2-canaries.sh`, `ci/android-s2.sh`,
+`tests/test_classify_autonomy.py`, `tests/test_s2_adapt.py`,
+`tests/test_gen_flake.py`). No se ha convertido ningún paquete del catálogo a
+S2 todavía y no hay ningún `verified-s2`; este documento define cómo decidir
+cuáles pueden serlo, cómo adaptarlos y cómo verificarlo sin prometer de más.
+La ejecución real de `ci/s2-canaries.sh` (runner con Nix) y `ci/android-s2.sh`
+(AVD) está **pendiente de lanzarse**: no hay resultados inventados; ver
+marcadores `PENDIENTE-CI` / `PENDIENTE-AVD` en la sección de implementación.
 
 ## Objetivo
 
@@ -81,11 +86,23 @@ estático: **no ejecuta nada dentro del payload** y no invoca `readelf`,
   texto bajo `etc/` con `$PREFIX` ⇒ `wrapper` (`config-prefix`); otro texto
   con `$PREFIX` ⇒ `path-adaptable`. Comandos privilegiados ⇒ `special`.
 - **Binario no-ELF con `$PREFIX`** ⇒ `rebuild-required` (`binary-prefix`).
+- **Symlinks** (fail-closed, sin ejecutar ni seguir bucles): relativo interno
+  válido (destino existente dentro de la raíz) es normal y no produce
+  hallazgo; relativo que escapa de la raíz ⇒ `rebuild-required`
+  (`symlink-escapes-root`), relativo colgante ⇒ `rebuild-required`
+  (`symlink-dangling`) y ciclo ⇒ `rebuild-required` (`symlink-cycle`);
+  absoluto a `$PREFIX/nix/store/...` o `/nix/store/...` y a `/system/...` ⇒
+  permitido (`autonomous`, `symlink-store`/`symlink-system`); absoluto al
+  prefijo mutable ⇒ `path-adaptable` (`symlink-prefix`, reescribible a store
+  o cierre); absoluto fuera de store/prefijo/sistema ⇒ `rebuild-required`
+  (`symlink-external`).
 - **Metadatos**: `nix-support/termux-meta` aporta `pname` (si no se pasa
   `--pname`); `nix-support/termux-deps` se reporta en `meta.declared_deps` y
-  sus store paths no se tratan como fuga de prefijo. `nix-support/control/`
-  (scripts dpkg) se ignora para runtime S2: pertenece a la capa de activación
-  S1.
+  sus store paths no se tratan como fuga de prefijo; `nix-support/termux-s2`
+  (metadatos deterministas del adaptador: origen/clase/transformaciones) no
+  es payload ejecutable y se ignora al clasificar (no cuenta como fuga de
+  `$PREFIX`). `nix-support/control/` (scripts dpkg) se ignora para runtime S2:
+  pertenece a la capa de activación S1.
 - **Especiales**: bits setuid/setgid, daemons, `bin/su`/`bin/sudo`,
   `su`/`sudo`/`run-as` en texto/script, `DT_NEEDED` de framework Android y
   `PT_INTERP` de sistema no estándar.
@@ -266,10 +283,108 @@ store path. S2 separa:
    El flake no debe presentar `static:autonomous` como garantía de runtime:
    `nix search` puede mostrarlo informativo, pero la promesa de aislamiento
    es `verified-s2`. Si el clasificador falla o hay duda, se queda
-   `unclassified`/`rebuild-required` (fail-closed). Pendiente todavía:
-   recolección real del store extraído en AVD para generar el
-   `--autonomy-json` del catálogo completo, adaptación real de
-   `path-adaptable`/`wrapper` y ejecución P1.
+   `unclassified`/`rebuild-required` (fail-closed). `verified-s2` solo tiene
+   sentido para clases adaptables/autónomas (`autonomous`, `path-adaptable`,
+   `wrapper`) y con evidencia real de ejecución P1 (run/fecha/logs); nunca se
+   deriva de `rebuild-required`/`special` ni de la clasificación estática
+   sola. La declaración efectiva es decisión posterior con evidencia y
+   revisión del crítico.
+
+## Implementación M14: adaptador, canarios CI y AVD
+
+Archivos nuevos (sin tocar workflows):
+
+- `scripts/s2-adapt.py`: transformación determinista S1 → **nuevo** store
+  path S2 sin modificar el origen. Solo Python stdlib (+ `patchelf` externo
+  opcional para ELF). Copia el árbol a un staging temporal preservando
+  permisos/symlinks; valida la clase estática del origen y rechaza
+  `rebuild-required`/`special` (fail-closed); reescribe `RUNPATH`/`RPATH`
+  con `$PREFIX` hacia `--closure-lib DIR` (lib/ del cierre) y/o
+  `$ORIGIN/../lib` vía `--patchelf PATH`, fallando limpio con la clase
+  estática si falta patchelf; reescribe shebangs `#!$PREFIX/bin/...` con
+  `--map OLD=NEW` o `--interpreter NAME=STORE_PATH`; genera wrappers
+  deterministas `#!/system/bin/sh` + `exec` con `LD_LIBRARY_PATH` de las
+  `--closure-lib` (`--wrap REL`, sin timestamps); reescribe texto solo bajo
+  `share/`, `lib/pkgconfig/`, `lib/cmake/` con `--text-map OLD=NEW`; conserva
+  `nix-support/termux-meta` y añade `nix-support/termux-s2`; con
+  `--store-dir` registra con `nix-store --add` (`NIX_STORE_DIR`) e imprime el
+  nuevo path; valida por manifiesto SHA-256 que el origen no cambia.
+  Comandos exactos:
+
+  ```bash
+  python3 scripts/s2-adapt.py --root "$STORE_ROOT" --prefix "$PREFIX" \
+      [--closure-lib "<dep-store>/lib" ...] [--rpath-mode auto|origin|closure] \
+      [--patchelf "$PATCHELF"] [--map "$PREFIX=<store>" ...] \
+      [--interpreter "bash=<store>/bin/bash" ...] \
+      [--text-map "$PREFIX=<store>" ...] [--wrap bin/tool ...] \
+      [--store-dir "$NIX_STORE_DIR"] [--nix-store "$NIX_STORE_BIN"] \
+      [--stage-parent DIR] [--keep-stage] [--out FILE] [--json]
+  ```
+
+- `ci/s2-canaries.sh`: runner Linux/CI con `nix`, `python3` y `curl`.
+  Descarga `catalog.tsv` y `public.key` de la URL de Pages, configura
+  `substituters` + `trusted-public-keys` + `require-sigs = true` con
+  `NIX_STORE_DIR` configurable, materializa solo los canarios
+  `hello ripgrep jq nano curl git neovim python libiconv zlib openssl coreutils bash`
+  presentes en el catálogo (con `nix copy --from` y fallback
+  `nix-store --realise`; los ausentes/fallidos se anotan en `omitted`, nunca
+  se inventan), y ejecuta `scripts/classify-autonomy.py --catalog-tsv ...
+  --store-dir ... --arch ...`. No ejecuta payload. Emite JSON determinista con
+  resumen por clase y evidencia (`arch`, `cacheUrl`, `storeDir`, `run`/`date`
+  opcionales); exit≠0 si no se clasificó ningún canario. Invocación:
+
+  ```bash
+  ci/s2-canaries.sh --arch x86_64 --store-dir "$RUNNER_TEMP/termux-store" \
+      --out "$RUNNER_TEMP/s2-canaries.json" [--run "$GITHUB_RUN_ID"] \
+      [--date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"]
+  ci/s2-canaries.sh --arch x86_64 --dry-list
+  ```
+
+  El workflow debe crear `--store-dir` (y un `NIX_STATE_DIR` temporal lo crea
+  el propio script) y pasar el `nix` del runner; la key se descarga de
+  `$catalog-url/public.key` o se aporta con `--public-key FILE`.
+
+- `ci/android-s2.sh`: script para AVD Android dentro de Termux (como
+  `ci/android-m15.sh`): instala el bootstrap normal con
+  `android-full.sh --install-only` si falta y re-entra en login shell;
+  ejecuta `pkg update` (600 s), `nix build termux#hello termux#jq
+  termux#patchelf` (600 s por atributo; se pueden añadir con
+  `ANDROID_S2_EXTRA_ATTRS`), clasifica el store real con
+  `classify-autonomy.py --catalog-tsv "$PREFIX/nix/etc/catalog.tsv"
+  --store-dir "$PREFIX/nix/store" --arch x86_64 --out
+  $HOME/android-s2-classify.json` (900 s), intenta P1 parcial adaptando un
+  canario ejecutable con `s2-adapt.py` y `patchelf`/cierre del store (600 s),
+  verifica manifiesto del origen y `RUNPATH`/shebangs sin `$PREFIX`, ejecuta el
+  adaptado con `env -i HOME=tmp TMPDIR=tmp` (60 s), compara snapshot de
+  `$PREFIX` antes/después y comprueba GC con root temporal (`nix-store
+  --add-root`; `nix store gc` 900 s). Presupuesto de timeouts por defecto:
+  5700 s (≤7200 s). Evidencia en `$HOME/android-s2-classify.json`,
+  `$HOME/android-s2-adapt.json`, `$HOME/android-s2-adapted-classify.json` y
+  logs; **no** declara `verified-s2`. El workflow debe copiar
+  `scripts/classify-autonomy.py`, `scripts/s2-adapt.py` y el script (p.ej. a
+  `$HOME/android-s2/` o `$HOME/android-s2-repo/scripts/`) o pasar
+  `S2_CLASSIFY`/`S2_ADAPT`. Invocación:
+
+  ```bash
+  # dentro de Termux/run-as en el AVD, con HOME/PREFIX de Termux:
+  bash "$HOME/android-s2/ci/android-s2.sh"
+  ```
+
+Estado honesto de esta entrega:
+
+- **Validado localmente (unitario, sin Nix ni builds)**: `bash -n
+  ci/s2-canaries.sh ci/android-s2.sh`, `python3 -m py_compile
+  scripts/s2-adapt.py`, `python3 -m unittest tests.test_s2_adapt -v` y
+  `python3 -m unittest tests.test_classify_autonomy -v` (árboles falsos, ELF
+  sintético, stub de `patchelf`/`nix-store`, symlinks adversariales).
+- **`PENDIENTE-CI`**: ejecución real de `ci/s2-canaries.sh` en runner con
+  `nix` sobre la cache firmada publicada; aún no hay JSON de run.
+- **`PENDIENTE-AVD`**: ejecución real de `ci/android-s2.sh` en AVD Android
+  (clasificación real del store, adaptación con patchelf real, P1 parcial,
+  GC); aún no hay evidencia de run.
+- La reescritura ELF con `patchelf` real y la ejecución aislada en dispositivo
+  **no** se han probado localmente; solo la lógica de planificación/verificación
+  con ELF sintético y stub. Ningún paquete es `verified-s2`.
 
 ## Pruebas de aceptación P1
 
@@ -352,8 +467,10 @@ No se declaran autónomos S2 y permanecen en S1/activación:
 - **No prometer de más**: `autonomy` en catálogo/flake debe distinguir
   clasificación estática de verificación runtime; no convertir en masa ni
   marcar `verified-s2` sin logs P1 en CI/dispositivo.
-- **Pendiente fuera de esta entrega**: recolección real del store extraído
-  en AVD y emisión del `--autonomy-json` del catálogo completo; adaptación
-  real con patchelf/wrappers en derivaciones (`path-adaptable`/`wrapper`);
-  ejecución P1 en AVD/teléfono de canarios y cualquier `verified-s2`;
+- **Pendiente fuera de esta entrega**: ejecución real de `ci/s2-canaries.sh`
+  (runner CI) y `ci/android-s2.sh` (AVD) para emitir evidencia; recolección
+  real del store extraído en AVD y emisión del `--autonomy-json` del catálogo
+  completo; validación con `patchelf` real en dispositivo de la adaptación y
+  P1; cualquier `verified-s2` (solo posible en clases `autonomous`,
+  `path-adaptable`, `wrapper` con evidencia real y decisión posterior);
   workflows y `scripts/termux-nix` (no tocados).

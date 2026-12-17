@@ -3,7 +3,8 @@
 
 Analizador estático puro Python (stdlib, offline): NO ejecuta binarios del
 payload y no llama a readelf/ldd/patchelf. Lee ELF (32/64, little/big endian),
-scripts, texto/configuración y metadatos `nix-support/termux-{meta,deps}`.
+scripts, texto/configuración, symlinks (fail-closed sin seguirlos) y metadatos
+`nix-support/termux-{meta,deps}` (ignora `termux-s2` y `control/`).
 
 Clases (de menor a mayor dependencia funcional):
   autonomous        ya funciona aislado del $PREFIX global.
@@ -42,8 +43,10 @@ humano en stderr (se omite con --json). Códigos: 0 ok, 2 error de uso/IO.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
+import posixpath
 import re
 import stat
 import struct
@@ -755,8 +758,90 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
 # Recorrido de una raíz y documento
 # ---------------------------------------------------------------------------
 
+def _analyze_symlink(rel: str, path: Path, root: Path, prefix: str,
+                     findings: list) -> None:
+    """Clasifica un symlink sin seguirlo (fail-closed).
+
+    - relativo interno válido (destino existe dentro de la raíz): normal.
+    - relativo que escapa de la raíz, colgante o en ciclo: rebuild-required.
+    - absoluto al store Nix o /system: permitido (autonomous).
+    - absoluto al prefijo mutable: path-adaptable.
+    - absoluto fuera de store/prefijo/sistema: rebuild-required.
+    """
+    try:
+        target = os.readlink(path)
+    except OSError as exc:
+        findings.append(finding(
+            "rebuild-required", rel, "symlink-unreadable",
+            f"no se pudo leer symlink: {exc}",
+        ))
+        return
+    if not target:
+        findings.append(finding(
+            "rebuild-required", rel, "symlink-invalid",
+            "symlink con destino vacío",
+        ))
+        return
+    prefix_norm = prefix.rstrip("/") or "/"
+
+    if not os.path.isabs(target):
+        parent_rel = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        joined = posixpath.join(parent_rel, target) if parent_rel else target
+        cand = posixpath.normpath(joined)
+        if cand == ".." or cand.startswith("../"):
+            findings.append(finding(
+                "rebuild-required", rel, "symlink-escapes-root",
+                f"symlink relativo escapa de la raíz: {target}",
+            ))
+            return
+        target_path = root / cand
+        try:
+            os.stat(target_path)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                findings.append(finding(
+                    "rebuild-required", rel, "symlink-cycle",
+                    f"ciclo de symlinks: {target}",
+                ))
+            elif exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                findings.append(finding(
+                    "rebuild-required", rel, "symlink-dangling",
+                    f"symlink colgante: {target}",
+                ))
+            else:
+                findings.append(finding(
+                    "rebuild-required", rel, "symlink-unreadable",
+                    f"no se pudo resolver symlink {target}: {exc}",
+                ))
+            return
+        return
+
+    target_norm = posixpath.normpath(target)
+    if target_norm.startswith("/nix/store/") or target_norm.startswith(
+            prefix_norm + "/nix/store/"):
+        findings.append(finding(
+            "autonomous", rel, "symlink-store",
+            f"symlink a store Nix: {target_norm}",
+        ))
+    elif target_norm == prefix_norm or target_norm.startswith(prefix_norm + "/"):
+        findings.append(finding(
+            "path-adaptable", rel, "symlink-prefix",
+            f"symlink a prefijo mutable: {target_norm}",
+        ))
+    elif target_norm.startswith("/system/"):
+        findings.append(finding(
+            "autonomous", rel, "symlink-system",
+            f"symlink a ruta del sistema Android: {target_norm}",
+        ))
+    else:
+        findings.append(finding(
+            "rebuild-required", rel, "symlink-external",
+            f"symlink absoluto fuera de store/prefijo permitido: {target_norm}",
+        ))
+
+
 def _walk_files(root: Path):
-    """Recorre determinísticamente sin seguir symlinks."""
+    """Recorre determinísticamente sin seguir symlinks (los reporta)."""
     stack: list[tuple[Path, str]] = [(root, "")]
     while stack:
         dirpath, relbase = stack.pop()
@@ -770,8 +855,8 @@ def _walk_files(root: Path):
             rel = f"{relbase}/{entry.name}" if relbase else entry.name
             try:
                 if entry.is_symlink():
-                    continue
-                if entry.is_dir(follow_symlinks=False):
+                    yield rel, Path(entry.path), None
+                elif entry.is_dir(follow_symlinks=False):
                     subdirs.append((Path(entry.path), rel))
                 elif entry.is_file(follow_symlinks=False):
                     yield rel, Path(entry.path), None
@@ -820,6 +905,10 @@ def classify_root(
                 "rebuild-required", rel, "unreadable",
                 f"no se pudo stat: {exc}",
             ))
+            continue
+
+        if stat.S_ISLNK(mode):
+            _analyze_symlink(rel, path, root, prefix, findings)
             continue
 
         if mode & (stat.S_ISUID | stat.S_ISGID):
@@ -885,6 +974,11 @@ def classify_root(
         if rel.startswith(CONTROL_PREFIX):
             # Metadata de mantenimiento dpkg (postinst/prerm/conffiles):
             # no es payload de runtime S2; se conserva para la capa S1.
+            continue
+        if rel == "nix-support/termux-s2":
+            # Metadatos deterministas del adaptador S2 (origen/clase/
+            # transformaciones): no son payload ejecutable y no deben contar
+            # como fuga de prefijo al reclasificar un path adaptado.
             continue
 
         try:
