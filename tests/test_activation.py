@@ -1224,6 +1224,512 @@ class FastPathTests(unittest.TestCase):
                     out[rel] = os.readlink(p)
         return out
 
+    def make_package(self, prefix, store, name, files, meta=None, scripts=None,
+                     conffiles=()):
+        pkg = store / name
+        for rel, content in files.items():
+            path = pkg / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        support = pkg / "nix-support"
+        control = support / "control"
+        control.mkdir(parents=True, exist_ok=True)
+        if meta:
+            lines = [f"pkg={meta['pkg']}",
+                     f"version={meta.get('version', '1.0')}",
+                     f"arch={meta.get('arch', 'x86_64')}"]
+            if meta.get("depends"):
+                lines.append(f"depends={meta['depends']}")
+            (support / "termux-meta").write_text("\n".join(lines) + "\n")
+        for script, body in (scripts or {}).items():
+            (control / script).write_text(body)
+        if conffiles:
+            (control / "conffiles").write_text(
+                "".join(f"{prefix}/{rel}\n" for rel in conffiles))
+        return pkg
+
+    def make_generation(self, prefix, store, name, packages, conffiles=()):
+        gen = store / name
+        gen.mkdir(parents=True, exist_ok=True)
+        for pkg in packages:
+            for path in pkg.rglob("*"):
+                if not path.is_file():
+                    continue
+                relp = path.relative_to(pkg)
+                if "nix-support" in relp.parts:
+                    continue
+                target = gen / relp
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(path)
+        if conffiles:
+            control = gen / "nix-support" / "control"
+            control.mkdir(parents=True, exist_ok=True)
+            (control / "conffiles").write_text(
+                "".join(f"{prefix}/{rel}\n" for rel in conffiles))
+        return gen
+
+    def normalize(self, text, tag, prefix):
+        import re
+        prefix = str(prefix)
+        root = str(self.base / tag)
+        text = text.replace(prefix, "<PREFIX>").replace(root, "<RUN>")
+        text = re.sub(r"\.delta-\d+-\d+\.backup",
+                      ".delta.<X>.backup", text)
+        text = re.sub(r"maint-(delta-post|delta|fresh-post|fresh)\.\d+",
+                      r"maint-\1.<PID>", text)
+        return text
+
+    def snapshot(self, prefix, tag):
+        root = str(self.base / tag)
+        out = {}
+        for dirpath, dirnames, filenames in os.walk(prefix):
+            relp = Path(dirpath).relative_to(prefix)
+            if relp.parts and relp.parts[0] == "nix":
+                dirnames[:] = []
+                continue
+            keep = []
+            for d in sorted(dirnames):
+                p = Path(dirpath) / d
+                rel = str(p.relative_to(prefix))
+                if p.is_symlink():
+                    out[rel] = ("L", os.readlink(p).replace(root, "<RUN>"))
+                else:
+                    keep.append(d)
+                    out[rel] = ("D",)
+            dirnames[:] = keep
+            for f in sorted(filenames):
+                p = Path(dirpath) / f
+                rel = str(p.relative_to(prefix))
+                if p.is_symlink():
+                    out[rel] = ("L", os.readlink(p).replace(root, "<RUN>"))
+                elif p.is_file():
+                    out[rel] = ("F", p.read_bytes())
+                else:
+                    out[rel] = ("O",)
+        return out
+
+    def test_delta_plan_unlink_fast_equals_fallback(self):
+        self.maxDiff = None
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            maint_log = self.base / f"maint-plan-{tag}.log"
+
+            def script(kind, name):
+                return (f'#!/bin/sh\necho "{kind} {name} $1 $2" '
+                        f'>> {maint_log}\n')
+
+            p1_old = self.make_package(
+                prefix, store, "p1-v1",
+                {"bin/p1": "p1-old\n", "bin/con espacio": "espacio\n",
+                 "bin/back\\slash": "slash\n", "bin/user-changed": "old-user\n",
+                 "etc/old.conf": "old\n"},
+                meta={"pkg": "p1", "version": "1.0",
+                      "depends": "libfoo, libbar"},
+                scripts={"prerm": script("prerm", "p1-old"),
+                         "postrm": script("postrm", "p1-old")},
+                conffiles=["etc/old.conf"])
+            p2_old = self.make_package(
+                prefix, store, "p2-v1",
+                {"bin/p2": "p2\n", "etc/old-mod.conf": "oldmod\n"},
+                meta={"pkg": "p2", "version": "1.0"},
+                scripts={"prerm": script("prerm", "p2-old"),
+                         "postrm": script("postrm", "p2-old")},
+                conffiles=["etc/old-mod.conf"])
+            p3_old = self.make_package(
+                prefix, store, "p3-only",
+                {"bin/p3": "p3\n", "bin/protected": "prot\n"},
+                meta={"pkg": "p3", "version": "1.0", "depends": "p1"},
+                scripts={"prerm": script("prerm", "p3-old"),
+                         "postrm": script("postrm", "p3-old")})
+            p1_new = self.make_package(
+                prefix, store, "p1-v2",
+                {"bin/p1": "p1-new\n", "bin/con espacio": "espacio2\n",
+                 "bin/back\\slash": "slash2\n"},
+                meta={"pkg": "p1", "version": "2.0"},
+                scripts={"postinst": script("postinst", "p1-new"),
+                         "postrm": script("postrm", "p1-new")})
+            p4_new = self.make_package(
+                prefix, store, "p4-new",
+                {"bin/new": "new\n", "bin/keepcol": "nix-keep\n"},
+                meta={"pkg": "p4", "version": "1.0", "depends": "p1"},
+                scripts={"preinst": script("preinst", "p4-new"),
+                         "postinst": script("postinst", "p4-new")})
+            gen_b = self.make_generation(
+                prefix, store, "bbb-gen", [p1_new, p4_new])
+
+            # Colisiones de A (replace con backups archivo/dir/symlink) y
+            # colisión keep de B.
+            (prefix / "bin/filecol").write_text("APT-FILE\n")
+            (prefix / "etc/dircol/sub").mkdir(parents=True)
+            (prefix / "etc/dircol/sub/keep").write_text("keep\n")
+            (prefix / "real-dir").mkdir()
+            (prefix / "real-dir/dest").write_text("dest\n")
+            (prefix / "etc/linkcol").symlink_to(prefix / "real-dir")
+            (prefix / "bin/keepcol").write_text("APT-KEEP\n")
+            # A incluye los tres paths de colisión.
+            extra_conf = self.make_package(
+                prefix, store, "p5-coll",
+                {"bin/filecol": "nix-file\n",
+                 "etc/dircol": "nix-dir\n",
+                 "etc/linkcol": "nix-link\n"},
+                meta={"pkg": "p5", "version": "1.0"})
+            gen_a = self.make_generation(
+                prefix, store, "aaa-gen",
+                [p1_old, p2_old, p3_old, extra_conf],
+                conffiles=["etc/old.conf", "etc/old-mod.conf"])
+            self.run_tagged(env, journal, gen_a, "--on-collision", "replace",
+                            tag=tag)
+            # Cambios del usuario tras A.
+            target = prefix / "bin/user-changed"
+            target.unlink()
+            target.write_text("USER\n")
+            (prefix / "etc/old-mod.conf").write_text("usuario\n")
+            dry_before_snap = self.snapshot(prefix, tag)
+            dry_before_journal = journal.read_text()
+            dry_before_log = (maint_log.read_text() if maint_log.exists()
+                              else "")
+            dry = self.run_tagged(
+                env, journal, gen_b, "--upgrade-from", str(gen_a),
+                "--on-collision", "keep",
+                "--protect", str(prefix / "bin/protected"),
+                "--dry-run", tag=tag)
+            self.assertEqual(journal.read_text(), dry_before_journal)
+            self.assertEqual(self.snapshot(prefix, tag), dry_before_snap)
+            self.assertEqual(
+                maint_log.read_text() if maint_log.exists() else "",
+                dry_before_log)
+
+            res_b = self.run_tagged(
+                env, journal, gen_b, "--upgrade-from", str(gen_a),
+                "--on-collision", "keep",
+                "--protect", str(prefix / "bin/protected"), tag=tag)
+            # Efectos esperados de unlink/1b/replace/keep.
+            self.assertEqual((prefix / "bin/filecol").read_text(),
+                             "APT-FILE\n")
+            self.assertFalse((prefix / "bin/filecol").is_symlink())
+            self.assertEqual((prefix / "etc/dircol/sub/keep").read_text(),
+                             "keep\n")
+            self.assertEqual(
+                os.readlink(prefix / "etc/linkcol"), str(prefix / "real-dir"))
+            self.assertTrue((prefix / "bin/protected").is_symlink())
+            self.assertEqual((prefix / "bin/user-changed").read_text(),
+                             "USER\n")
+            self.assertFalse((prefix / "etc/old.conf").exists())
+            self.assertEqual((prefix / "etc/old-mod.conf").read_text(),
+                             "usuario\n")
+            self.assertEqual((prefix / "bin/keepcol").read_text(),
+                             "APT-KEEP\n")
+            self.assertTrue((prefix / "bin/new").is_symlink())
+            self.assertIn("protegido, no se retira",
+                          self.normalize(res_b.stderr, tag, prefix))
+            self.assertIn("se conserva (cambi", res_b.stderr)
+            self.assertIn("conffile obsoleto modificado, se conserva",
+                          res_b.stderr)
+            journal_b = self.normalize(journal.read_text(), tag, prefix)
+            snap_b = self.snapshot(prefix, tag)
+            log_b = maint_log.read_text() if maint_log.exists() else ""
+            stderr_b = self.normalize(res_b.stderr, tag, prefix)
+            dry_out = self.normalize(dry.stdout, tag, prefix)
+            dry_err = self.normalize(dry.stderr, tag, prefix)
+            self.run_tagged(env, journal, rollback=True, tag=tag)
+            snap_rollback = self.snapshot(prefix, tag)
+            self.assertFalse(journal.exists())
+            results[tag] = (dry_out, dry_err, stderr_b, journal_b, snap_b,
+                            log_b, snap_rollback)
+        self.assertEqual(results["fast"], results["slow"])
+        log = results["fast"][5]
+        self.assertIn("prerm p1-old upgrade", log)
+        self.assertIn("prerm p2-old upgrade", log)
+        self.assertIn("postrm p1-old upgrade", log)
+        self.assertIn("postrm p2-old remove", log)
+        self.assertIn("postinst p1-new configure 2.0", log)
+        self.assertIn("preinst p4-new upgrade", log)
+
+    def test_delta_materialized_diverted_fast_equals_fallback(self):
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            payload = store / "payload-mat"
+            mirrors = payload / "etc/termux/mirrors/asia"
+            mirrors.mkdir(parents=True)
+            (mirrors / "keep").write_text("keep\n")
+            control = payload / "nix-support/control"
+            control.mkdir(parents=True)
+            (control / "conffiles").write_text(
+                f"{prefix}/etc/termux/mirrors/asia/keep\n")
+            gen_a = store / "aaa-mat"
+            (gen_a / "etc/termux").mkdir(parents=True)
+            (gen_a / "etc/termux/mirrors").symlink_to(
+                payload / "etc/termux/mirrors")
+            payload2 = store / "payload-mat2"
+            (payload2 / "etc/termux/mirrors/asia").mkdir(parents=True)
+            (payload2 / "etc/termux/mirrors/asia/other").write_text("o\n")
+            gen_b = self.generation(store, "bbb-mat", {"bin/b": "b"})
+            (gen_b / "etc/termux").mkdir(parents=True)
+            (gen_b / "etc/termux/mirrors").symlink_to(
+                payload2 / "etc/termux/mirrors")
+            gen_c = self.generation(store, "ccc-mat", {"bin/c": "c"})
+            gen_d = self.generation(store, "ddd-mat", {"bin/d": "d"})
+            gen_e = self.generation(store, "eee-mat", {"bin/e": "e"})
+            self.run_tagged(env, journal, gen_a, tag=tag)
+            # Delta que materializa el dir symlink via conffile obsoleto.
+            self.run_tagged(env, journal, gen_b, "--upgrade-from", str(gen_a),
+                            tag=tag)
+            mirrors_path = prefix / "etc/termux/mirrors"
+            self.assertTrue(mirrors_path.is_dir()
+                            and not mirrors_path.is_symlink())
+            user_file = mirrors_path / "user.txt"
+            user_file.write_text("usuario\n")
+            # C: materialized protegido no se retira ni se rm -rf.
+            res_c = self.run_tagged(
+                env, journal, gen_c, "--upgrade-from", str(gen_b),
+                "--protect", str(mirrors_path), tag=tag)
+            self.assertTrue(mirrors_path.is_dir())
+            self.assertEqual((mirrors_path / "user.txt").read_text(),
+                             "usuario\n")
+            self.assertIn("protegido, no se retira", res_c.stderr)
+            # D: materialized se desvia (sin rm -rf) y conserva al usuario.
+            res_d = self.run_tagged(
+                env, journal, gen_d, "--upgrade-from", str(gen_c), tag=tag)
+            self.assertFalse(mirrors_path.exists()
+                             or mirrors_path.is_symlink())
+            jd = journal.read_text()
+            diverted = [line.split("\t")[4] for line in jd.splitlines()
+                        if line.startswith("materialized-diverted")]
+            self.assertTrue(diverted)
+            self.assertTrue(
+                any((Path(b) / "user.txt").read_text() == "usuario\n"
+                    for b in diverted if (Path(b) / "user.txt").exists()))
+            # E: estado diverted en unlink se omite (sin nuevos efectos).
+            before_e = journal.read_text()
+            res_e = self.run_tagged(
+                env, journal, gen_e, "--upgrade-from", str(gen_d), tag=tag)
+            after_e = journal.read_text()
+            self.assertEqual(
+                sum(1 for l in after_e.splitlines()
+                    if l.startswith("materialized-diverted")),
+                sum(1 for l in before_e.splitlines()
+                    if l.startswith("materialized-diverted")))
+            self.assertNotIn("se conserva", res_e.stderr)
+            self.run_tagged(env, journal, rollback=True, tag=tag)
+            self.assertFalse(journal.exists())
+            # El contenido del usuario no se pile en ningun momento.
+            users = [p for p in self.base.joinpath(tag).rglob("user.txt")]
+            self.assertTrue(any(p.read_text() == "usuario\n" for p in users),
+                            f"user.txt perdido: {users}")
+            snap = self.snapshot(prefix, tag)
+            stdout = self.normalize(res_c.stdout + res_d.stdout + res_e.stdout,
+                                    tag, prefix)
+            stderr = self.normalize(res_c.stderr + res_d.stderr + res_e.stderr,
+                                    tag, prefix)
+            results[tag] = (stdout, stderr,
+                            self.normalize(journal.read_text()
+                                           if journal.exists() else "",
+                                           tag, prefix),
+                            snap)
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_delta_unlink_io_failure_rolls_back_fast_equals_fallback(self):
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            if os.geteuid() == 0:
+                self.skipTest("root ignora permisos de directorio")
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            gen_a = self.generation(store, "aaa-ro",
+                                    {"bin/ro/tool": "x", "bin/other": "o"})
+            gen_b = self.generation(store, "bbb-ro", {"bin/keep": "k"})
+            self.run_tagged(env, journal, gen_a, tag=tag)
+            ro_dir = prefix / "bin/ro"
+            ro_dir.chmod(0o555)
+            try:
+                before_journal = journal.read_text()
+                before_snap = self.snapshot(prefix, tag)
+                log = self.base / f"py-{tag}-io.log"
+                env2 = {**env, "TERMUX_NIX_ACTIVATE_PYTHON_LOG": str(log)}
+                cmd = ["bash", str(ENGINE), "--prefix", str(prefix),
+                       "--journal", str(journal), "--generation", str(gen_b),
+                       "--upgrade-from", str(gen_a)]
+                proc = subprocess.run(cmd, env=env2, capture_output=True,
+                                      text=True, check=False)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("se revierte", proc.stderr)
+                if tag == "fast":
+                    self.assertTrue(log.exists() and log.read_text().strip())
+                self.assertEqual(journal.read_text(), before_journal)
+                self.assertEqual(self.snapshot(prefix, tag), before_snap)
+                results[tag] = self.snapshot(prefix, tag)
+            finally:
+                ro_dir.chmod(0o755)
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_package_conffiles_without_generation_nix_support(self):
+        """Generación real buildEnv: sin nix-support/ en la raíz; los
+        conffiles salen de los paquetes del store."""
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            outside = self.base / f"fuera-{tag}.conf"
+            outside.write_text("ajeno\n")
+            pkg1 = self.make_package(
+                prefix, store, "conf-pkg1-v1",
+                {"bin/tool": "tool1\n", "etc/foo.conf": "v1\n"},
+                meta={"pkg": "conf1", "version": "1.0"},
+                conffiles=["etc/foo.conf"])
+            pkg2 = self.make_package(
+                prefix, store, "conf-pkg2",
+                {"bin/old-tool": "old\n", "etc/obsolete.conf": "obs\n"},
+                meta={"pkg": "conf2", "version": "1.0"},
+                conffiles=["etc/obsolete.conf"])
+            # Fichero conffiles con una ruta fuera del prefijo: se ignora.
+            with (pkg2 / "nix-support/control/conffiles").open("a") as f:
+                f.write(f"{outside}\n")
+            gen_a = self.make_generation(
+                prefix, store, "aaa-conf", [pkg1, pkg2])
+            self.assertFalse((gen_a / "nix-support").exists())
+            self.run_tagged(env, journal, gen_a, tag=tag)
+            foo = prefix / "etc/foo.conf"
+            self.assertTrue(foo.is_file() and not foo.is_symlink())
+            self.assertEqual(foo.read_text(), "v1\n")
+            self.assertEqual((prefix / "etc/obsolete.conf").read_text(),
+                             "obs\n")
+            (prefix / "etc/ajeno-usuario.conf").write_text("mio\n")
+            foo.write_text("usuario\n")
+
+            pkg1b = self.make_package(
+                prefix, store, "conf-pkg1-v2",
+                {"bin/tool": "tool2\n", "etc/foo.conf": "v2\n"},
+                meta={"pkg": "conf1", "version": "2.0"},
+                conffiles=["etc/foo.conf"])
+            gen_b = self.make_generation(
+                prefix, store, "bbb-conf", [pkg1b])
+            res_b = self.run_tagged(
+                env, journal, gen_b, "--upgrade-from", str(gen_a), tag=tag)
+            self.assertTrue(foo.is_file() and not foo.is_symlink())
+            self.assertEqual(foo.read_text(), "usuario\n")
+            self.assertEqual((prefix / "etc/foo.conf.dpkg-new").read_text(),
+                             "v2\n")
+            self.assertFalse((prefix / "etc/obsolete.conf").exists())
+            self.assertIn("conffile-removed", journal.read_text())
+            self.assertEqual((prefix / "etc/ajeno-usuario.conf").read_text(),
+                             "mio\n")
+            self.assertEqual(outside.read_text(), "ajeno\n")
+            journal_b = self.normalize(journal.read_text(), tag, prefix)
+            snap_b = self.snapshot(prefix, tag)
+            stderr_b = self.normalize(res_b.stderr, tag, prefix)
+            self.run_tagged(env, journal, rollback=True, tag=tag)
+            self.assertFalse(journal.exists())
+            self.assertEqual(foo.read_text(), "usuario\n")
+            self.assertFalse((prefix / "etc/foo.conf.dpkg-new").exists())
+            # Rollback completo hasta antes de A: el conffile obsoleto
+            # restaurado por la capa B lo retira luego el conffile-new de A.
+            self.assertFalse((prefix / "etc/obsolete.conf").exists())
+            self.assertEqual((prefix / "etc/ajeno-usuario.conf").read_text(),
+                             "mio\n")
+            self.assertEqual(outside.read_text(), "ajeno\n")
+            snap_rollback = self.snapshot(prefix, tag)
+            # Fresco con --upgrade-from (sin journal): 3-way como dpkg sobre
+            # fichero de APT sin modificar -> reemplaza y rollback restaura.
+            foo.write_text("v1\n")
+            res_fresh = self.run_tagged(
+                env, journal, gen_b, "--upgrade-from", str(gen_a), tag=tag)
+            self.assertTrue(foo.is_file() and not foo.is_symlink())
+            self.assertEqual(foo.read_text(), "v2\n")
+            journal_fresh = self.normalize(journal.read_text(), tag, prefix)
+            snap_fresh = self.snapshot(prefix, tag)
+            stderr_fresh = self.normalize(res_fresh.stderr, tag, prefix)
+            self.run_tagged(env, journal, rollback=True, tag=tag)
+            self.assertFalse(journal.exists())
+            self.assertEqual(foo.read_text(), "v1\n")
+            snap_fresh_rollback = self.snapshot(prefix, tag)
+            self.assertEqual(outside.read_text(), "ajeno\n")
+            results[tag] = (journal_b, snap_b, stderr_b, snap_rollback,
+                            journal_fresh, snap_fresh, stderr_fresh,
+                            snap_fresh_rollback)
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_delta_sigkill_during_postinst_manual_rollback(self):
+        import signal as signal_mod
+        import time
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            gen_a = self.generation(store, "aaa-kill", {"bin/old": "o"})
+            pkg = store / "pkg-loop"
+            (pkg / "bin").mkdir(parents=True)
+            (pkg / "bin/new").write_text("n")
+            ctl = pkg / "nix-support/control"
+            ctl.mkdir(parents=True)
+            (ctl / "postinst").write_text(
+                "#!/bin/sh\n"
+                f": > {prefix}/.delta-started\n"
+                f"while [ ! -e {prefix}/.delta-stop ]; do :; done\n")
+            gen_b = store / "bbb-kill"
+            (gen_b / "bin").mkdir(parents=True)
+            (gen_b / "bin/new").symlink_to(pkg / "bin/new")
+            self.run_tagged(env, journal, gen_a, tag=tag)
+            proc = subprocess.Popen(
+                ["bash", str(ENGINE), "--prefix", str(prefix),
+                 "--journal", str(journal), "--generation", str(gen_b),
+                 "--upgrade-from", str(gen_a)],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, start_new_session=True)
+            marker = prefix / ".delta-started"
+            deadline = time.time() + 60
+            while not marker.exists():
+                if proc.poll() is not None:
+                    self.fail(f"motor murió antes del marker: {proc.stderr.read()}")
+                if time.time() > deadline:
+                    os.killpg(proc.pid, signal_mod.SIGKILL)
+                    self.fail("postinst no llegó al bucle")
+                time.sleep(0.05)
+
+            def descendants(pid):
+                out = subprocess.run(["pgrep", "-P", str(pid)],
+                                     capture_output=True, text=True).stdout
+                kids = []
+                for tok in out.split():
+                    kids.append(int(tok))
+                    kids.extend(descendants(int(tok)))
+                return kids
+
+            tree = descendants(proc.pid)
+            for pid in reversed(tree):
+                try:
+                    os.kill(pid, signal_mod.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            try:
+                os.kill(proc.pid, signal_mod.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=60)
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
+            # El journal quedó con la capa B aplicada hasta el postinst; el
+            # rollback manual debe ser coherente y deshacer también A.
+            self.assertTrue(journal.exists())
+            self.run_tagged(env, journal, rollback=True, tag=tag)
+            self.assertFalse(journal.exists())
+            self.assertFalse((prefix / "bin/old").exists()
+                             or (prefix / "bin/old").is_symlink())
+            self.assertFalse((prefix / "bin/new").exists()
+                             or (prefix / "bin/new").is_symlink())
+            self.assertFalse((prefix / ".delta-started").exists())
+            results[tag] = self.snapshot(prefix, tag)
+        self.assertEqual(results["fast"], results["slow"])
+
     def test_fresh_delta_remove_rollback_fast_equals_fallback(self):
         a_files = {
             "bin/a": "a",

@@ -177,7 +177,10 @@ setup_tools() {
     write_alternatives_shim
     if [ -n "$PYTHON3" ]; then
         cat > "$TOOL_DIR/_nix_activate.py" <<'PYHELPER'
+import errno
+import hashlib
 import os
+import shutil
 import sys
 
 
@@ -306,8 +309,11 @@ class Ctx(object):
             pass
 
     def rec(self, kind, path, source, backup=b'-'):
+        self.rec_sha(kind, path, source, b'-', backup)
+
+    def rec_sha(self, kind, path, source, sha, backup=b'-'):
         self.rf.write(b(kind) + b'\t' + b(path) + b'\t' + b(source)
-                      + b'\t-\t' + b(backup) + b'\n')
+                      + b'\t' + b(sha) + b'\t' + b(backup) + b'\n')
 
     def is_protected(self, target):
         for p in self.prot:
@@ -514,12 +520,13 @@ def parse_journal_state(journal, prefix):
 
 def mode_link_delta(argv):
     # link-delta prefix generation store journal recfile dry protected
-    #            conffiles files_list special_out
+    #            conffiles files_list special_out backup_dir
     prefix, generation, store, journal = argv[0], argv[1], argv[2], argv[3]
     recfile = argv[4]
     dry = argv[5] == '1'
     protected_file, conffiles_path = argv[6], argv[7]
     files_list, special_out = argv[8], argv[9]
+    backup_dir = argv[10] if len(argv) > 10 else ''
     conffiles = read_conffiles(conffiles_path, prefix)
     state, srcs, bks = parse_journal_state(journal, prefix)
     ctx = Ctx(prefix, store, recfile, dry, protected_file)
@@ -559,14 +566,412 @@ def mode_link_delta(argv):
                         + b(target) + b'\n'
                     sys.stderr.buffer.write(msg)
                 continue
-            if st in ('materialized', 'diverted'):
-                special.append(rel)
+            if st == 'diverted':
+                # Ya desviado en una tx anterior: solo falta el symlink de B
+                # si el path esta ausente; si ya enlaza, seguir.
+                target = prefix + '/' + rel
+                if not os.path.islink(target) and not os.path.exists(target):
+                    if not dry:
+                        os.symlink(source, target)
+                    ctx.rec('relink', target, source, srcs.get(rel, ''))
+                continue
+            if st == 'materialized':
+                target = prefix + '/' + rel
+                old_src = srcs.get(rel, '')
+                divert = backup_dir + '/materialized-diverted/' + rel
+                d = os.path.dirname(divert)
+                if d:
+                    os.makedirs(d, exist_ok=True)
+                ctx.rec('materialized-diverted', target, old_src,
+                        backup=divert)
+                if not dry:
+                    move_plain(target, divert)
+                    os.symlink(source, target)
+                ctx.rec('relink', target, source, old_src)
                 continue
             if not common_link_file(ctx, source, rel):
                 special.append(rel)
     finally:
         ctx.close()
     write_special(special_out, special)
+
+
+def iter_gen_files(dir_):
+    """Equivalente a `find DIR \\( -type f -o -type l \\)`: no sigue symlinks."""
+    if not dir_:
+        return []
+    try:
+        if os.path.islink(dir_):
+            return [dir_]
+        if not os.path.isdir(dir_):
+            return []
+    except OSError:
+        return []
+    res = []
+    stack = [dir_]
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for e in it:
+                    try:
+                        if e.is_symlink():
+                            res.append(e.path)
+                        elif e.is_dir(follow_symlinks=False):
+                            stack.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            res.append(e.path)
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    res.sort(key=os.fsencode)
+    return res
+
+
+def rel_from_gen(source, dir_):
+    pre = dir_ + '/'
+    return source[len(pre):] if source.startswith(pre) else source
+
+
+def gen_target_lines(dir_, store, cstore, sources):
+    out = []
+    for source in sources:
+        rel = rel_from_gen(source, dir_)
+        if rel.startswith('nix-support/'):
+            continue
+        real = realpath_f(source)
+        if real is None:
+            continue
+        pkg = pkg_dir(real, dir_, store, cstore)
+        out.append(os.fsencode(pkg) + b'\t' + os.fsencode(real))
+    return out
+
+
+def write_lines(path, lines):
+    with open(path, 'wb') as f:
+        for line in lines:
+            f.write(line)
+            if not line.endswith(b'\n'):
+                f.write(b'\n')
+
+
+def pkg_name(pdir):
+    meta = pdir + '/nix-support/termux-meta'
+    if not os.path.isfile(meta):
+        return ''
+    try:
+        with open(meta, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return ''
+    for line in data.split(b'\n'):
+        if line.startswith(b'pkg='):
+            return os.fsdecode(line[4:])
+    return ''
+
+
+def readonly_conffiles_raw(path, prefix):
+    """Equivalente al bucle bash de 1b: sin trim, solo lineas terminadas."""
+    res = set()
+    if not path or not os.path.isfile(path):
+        return res
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return res
+    pre = b(prefix) + b'/'
+    for line in data.split(b'\n')[:-1]:
+        if line.startswith(pre):
+            res.add(os.fsdecode(line[len(pre):]))
+    return res
+
+
+def _append_conffile_lines(out, path):
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return
+    lines = data.split(b'\n')
+    if lines and lines[-1] == b'':
+        lines = lines[:-1]
+    for line in lines:
+        out.write(line + b'\n')
+
+
+def conffiles_pkg_files(lines, extra_top):
+    """Ficheros de conffiles de paquetes únicos (pkg_dir de los targets) + el
+    top-level de la generación si existe (compatibilidad sintética)."""
+    seen = set()
+    files = []
+    if extra_top and os.path.isfile(extra_top):
+        files.append(extra_top)
+    for line in lines:
+        pb = line.split(b'\t', 1)[0]
+        if pb in seen:
+            continue
+        seen.add(pb)
+        cf = os.fsdecode(pb) + '/nix-support/control/conffiles'
+        if os.path.isfile(cf):
+            files.append(cf)
+    return files
+
+
+def union_conffiles_rels(prefix, lines, extra_top):
+    res = set()
+    for path in conffiles_pkg_files(lines, extra_top):
+        res |= read_conffiles(path, prefix)
+    return res
+
+
+def write_conffiles_union(prefix, lines, extra_top, out_path):
+    files = conffiles_pkg_files(lines, extra_top)
+    with open(out_path, 'wb') as out:
+        for path in files:
+            _append_conffile_lines(out, path)
+
+
+def mode_conffiles(argv):
+    # conffiles prefix targets_list extra_top out
+    prefix, targets_file, extra_top, out_path = argv[0:4]
+    with open(targets_file, 'rb') as f:
+        data = f.read()
+    lines = [x for x in data.split(b'\n') if x]
+    write_conffiles_union(prefix, lines, extra_top, out_path)
+
+
+def mode_delta_plan(argv):
+    # delta-plan prefix generation upgrade_from store ctx
+    prefix, generation, upgrade_from, store, ctx = argv[0:5]
+    cstore = cstore_of(store)
+    files = []
+    for source in iter_gen_files(generation):
+        rel = rel_from_gen(source, generation)
+        if rel.startswith('nix-support/control/'):
+            continue
+        files.append(source)
+    b_set = set(rel_from_gen(source, generation) for source in files)
+    with open(ctx + '.files', 'wb') as f:
+        for source in files:
+            f.write(os.fsencode(source) + b'\0')
+    old_lines = sorted(set(gen_target_lines(
+        upgrade_from, store, cstore, iter_gen_files(upgrade_from))))
+    new_lines = sorted(set(gen_target_lines(
+        generation, store, cstore, files)))
+    write_lines(ctx + '.old', [l + b'\n' for l in old_lines])
+    write_lines(ctx + '.new', [l + b'\n' for l in new_lines])
+    old_set = set(old_lines)
+    new_set = set(new_lines)
+    prerm = sorted(set(l.split(b'\t', 1)[0] for l in old_set - new_set))
+    postinst = sorted(set(l.split(b'\t', 1)[0] for l in new_set - old_set))
+    write_lines(ctx + '.prerm', [p + b'\n' for p in prerm])
+    write_lines(ctx + '.postinst', [p + b'\n' for p in postinst])
+    b_names = set()
+    for line in new_lines:
+        pn = pkg_name(os.fsdecode(line.split(b'\t', 1)[0]))
+        if pn:
+            b_names.add(pn)
+    upgraded = []
+    removed = []
+    for pb in prerm:
+        pn = pkg_name(os.fsdecode(pb))
+        if pn and pn in b_names:
+            upgraded.append(pb)
+        else:
+            removed.append(pb)
+    write_lines(ctx + '.upgraded', [p + b'\n' for p in upgraded])
+    write_lines(ctx + '.removed', [p + b'\n' for p in removed])
+    # Unión de conffiles de B (paquetes presentes + top-level compat).
+    write_conffiles_union(
+        prefix, new_lines, generation + '/nix-support/control/conffiles',
+        ctx + '.conffiles')
+    # Candidatos de conffiles obsoletos (1b) filtrados como el bucle bash:
+    # no presentes en los conffiles de B ni como fichero de B.
+    b_conf = union_conffiles_rels(
+        prefix, new_lines, generation + '/nix-support/control/conffiles')
+    oldcf = set()
+    seen = set()
+    for line in old_lines:
+        pb = line.split(b'\t', 1)[0]
+        if pb in seen:
+            continue
+        seen.add(pb)
+        oldcf |= readonly_conffiles_raw(
+            os.fsdecode(pb) + '/nix-support/control/conffiles', prefix)
+    oldcf |= readonly_conffiles_raw(
+        upgrade_from + '/nix-support/control/conffiles', prefix)
+    cands = sorted(
+        [r for r in oldcf if r not in b_conf and r not in b_set],
+        key=os.fsencode)
+    with open(ctx + '.oldcf', 'wb') as f:
+        for rel in cands:
+            f.write(os.fsencode(rel) + b'\0')
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _tmp_name(dst):
+    d = os.path.dirname(dst) or '.'
+    pid = os.getpid()
+    for i in range(1000):
+        cand = os.path.join(d, '.termux-nix-activate.%d.%d.mv' % (pid, i))
+        if not os.path.lexists(cand):
+            return cand
+    raise OSError('no se pudo crear temporal en %s' % d)
+
+
+def move_replace(src, dst):
+    """mv -fT: renombra src sobre dst (falla si dst es un directorio y src
+    no lo es). Fallback entre dispositivos."""
+    try:
+        os.replace(src, dst)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    if os.path.islink(src):
+        link = os.readlink(src)
+        tmp = _tmp_name(dst)
+        try:
+            os.symlink(link, tmp)
+            os.replace(tmp, dst)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        os.unlink(src)
+    elif os.path.isdir(src):
+        shutil.copytree(src, dst, symlinks=True)
+        shutil.rmtree(src)
+    else:
+        tmp = _tmp_name(dst)
+        try:
+            shutil.copy2(src, tmp)
+            os.replace(tmp, dst)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        os.unlink(src)
+
+
+def move_plain(src, dst):
+    try:
+        os.rename(src, dst)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    shutil.move(src, dst)
+
+
+def remove_target(target):
+    if not os.path.lexists(target):
+        return
+    if os.path.islink(target) or not os.path.isdir(target):
+        try:
+            os.unlink(target)
+        except FileNotFoundError:
+            pass
+    else:
+        shutil.rmtree(target)
+
+
+def note_s(text):
+    sys.stderr.buffer.write(
+        b'termux-nix-activate: ' + os.fsencode(text) + b'\n')
+
+
+def readlink_safe(path):
+    try:
+        return os.readlink(path)
+    except OSError:
+        return None
+
+
+def mode_unlink_delta(argv):
+    # unlink-delta prefix generation store journal recfile backup_dir dry
+    #               protected files_list
+    prefix, generation, store, journal = argv[0:4]
+    recfile = argv[4]
+    backup_dir = argv[5]
+    dry = argv[6] == '1'
+    protected_file = argv[7]
+    files_list = argv[8]
+    state, srcs, bks = parse_journal_state(journal, prefix)
+    b_files = set()
+    for source in read_files_list(files_list):
+        b_files.add(rel_from_gen(source, generation))
+    ctx = Ctx(prefix, store, recfile, dry, protected_file)
+    try:
+        for rel in sorted(state.keys(), key=os.fsencode):
+            if rel in b_files:
+                continue
+            st = state.get(rel)
+            target = prefix + '/' + rel
+            if st == 'diverted':
+                continue
+            if st == 'materialized':
+                if ctx.is_protected(target):
+                    note_s('protegido, no se retira: ' + target)
+                    continue
+                divert = backup_dir + '/materialized-diverted/' + rel
+                d = os.path.dirname(divert)
+                if d:
+                    os.makedirs(d, exist_ok=True)
+                ctx.rec('materialized-diverted', target,
+                        srcs.get(rel, ''), backup=divert)
+                if not dry:
+                    move_plain(target, divert)
+                continue
+            if st != 'link':
+                continue
+            if ctx.is_protected(target):
+                note_s('protegido, no se retira: ' + target)
+                continue
+            old = srcs.get(rel, '')
+            backup = bks.get(rel, '')
+            if backup and (os.path.exists(backup) or os.path.islink(backup)):
+                if os.path.islink(backup):
+                    sha = 'link:' + os.readlink(backup)
+                    ctx.rec_sha('restore', target, old, sha, backup)
+                    if not dry:
+                        move_replace(backup, target)
+                elif os.path.isdir(backup):
+                    ctx.rec_sha('restore', target, old, 'directory', backup)
+                    if not dry:
+                        remove_target(target)
+                        move_replace(backup, target)
+                else:
+                    sha = sha256_file(backup)
+                    ctx.rec_sha('restore', target, old, sha, backup)
+                    if not dry:
+                        move_replace(backup, target)
+            else:
+                cur = readlink_safe(target)
+                if cur is not None and cur == old:
+                    ctx.rec('unlink', target, old)
+                    if not dry:
+                        os.unlink(target)
+                else:
+                    note_s('se conserva (cambió): ' + target)
+    finally:
+        ctx.close()
 
 
 def main():
@@ -580,6 +985,12 @@ def main():
         mode_link_fresh(argv)
     elif mode == 'link-delta':
         mode_link_delta(argv)
+    elif mode == 'delta-plan':
+        mode_delta_plan(argv)
+    elif mode == 'unlink-delta':
+        mode_unlink_delta(argv)
+    elif mode == 'conffiles':
+        mode_conffiles(argv)
     else:
         raise SystemExit('modo desconocido: %s' % mode)
 
@@ -858,6 +1269,33 @@ read_conffiles() {
             *) note "conffile fuera del prefijo Termux, se ignora: $line" ;;
         esac
     done < "$file"
+}
+
+# Unión de conffiles de una generación: ficheros conffiles de los paquetes
+# únicos de una lista de targets (paquete<TAB>real) + el top-level de la
+# generación si existe (compatibilidad con generaciones sintéticas/tests).
+# Escribe las líneas al fichero $2 para que read_conffiles lo cargue; evita
+# forks por paquete.
+conffiles_union_from_targets() { # targets-file out extra-top
+    local list=$1 out=$2 extra=${3:-}
+    : > "$out"
+    local -A seen=()
+    local pdir _t line cf
+    if [ -n "$extra" ] && [ -f "$extra" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line" >> "$out"
+        done < "$extra"
+    fi
+    while IFS=$'\t' read -r pdir _t; do
+        [ -n "$pdir" ] || continue
+        [ -z "${seen[$pdir]+x}" ] || continue
+        seen[$pdir]=1
+        cf=$pdir/nix-support/control/conffiles
+        [ -f "$cf" ] || continue
+        while IFS= read -r line || [ -n "$line" ]; do
+            printf '%s\n' "$line" >> "$out"
+        done < "$cf"
+    done < "$list"
 }
 
 handle_conffile() { # source target rel
@@ -1141,6 +1579,55 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
     record symlink "$target" "$source" - -
 }
 
+# Espejo bash de common_link_file(): devuelve 0 si el fast path lo diferiría
+# a la lista especial (protegido, padre inválido, colisión o enlace no
+# obsoleto). Lo usa el fallback para procesar en el mismo orden que el fast
+# path (normales primero, especiales después) y mantener paridad exacta del
+# journal.
+link_common_deferred() { # source rel -> 0 diferido, 1 normal
+    local source=$1 rel=$2 target=$PREFIX/$2 old rt rs store cstore
+    local d part cur
+    local -a parts=()
+    if is_protected "$target"; then
+        return 0
+    fi
+    d=$(dirname "$rel")
+    if [ "$d" != "." ] && [ "$d" != "/" ]; then
+        cur=$PREFIX
+        IFS=/ read -r -a parts <<< "$d"
+        for part in "${parts[@]}"; do
+            cur=$cur/$part
+            if [ -L "$cur" ]; then
+                return 0
+            fi
+            if [ -e "$cur" ] && [ ! -d "$cur" ]; then
+                return 0
+            fi
+        done
+    fi
+    if [ -L "$target" ]; then
+        old=$(readlink "$target" 2>/dev/null) || return 0
+        if [ "$old" = "$source" ]; then
+            return 1
+        fi
+        rt=$(readlink -f "$target" 2>/dev/null || true)
+        rs=$(readlink -f "$source" 2>/dev/null || true)
+        if [ -n "$rt" ] && [ -n "$rs" ] && [ "$rt" = "$rs" ]; then
+            return 1
+        fi
+        store=$(store_dir)
+        cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+        case "$old" in
+            "$store"/*|"$cstore"/*) return 1 ;;
+        esac
+        return 0
+    fi
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        return 0
+    fi
+    return 1
+}
+
 # Procesa un fichero de la generación en la activación fresca; lo comparten
 # el bucle bash (fallback) y la lista de casos especiales del fast path.
 activate_link_one() { # source rel
@@ -1154,7 +1641,7 @@ activate_link_one() { # source rel
 }
 
 activate() {
-    local source rel ctx listfile specialfile
+    local source rel ctx listfile specialfile conffile_file
     local -a files=()
     local store=${STORE:-$PREFIX/nix/store}
     [ -d "$GENERATION" ] || die "no existe la generación: $GENERATION"
@@ -1174,8 +1661,6 @@ activate() {
     elif [ -f "$JOURNAL" ] && [ -z "$UPGRADE_FROM" ]; then
         die "hay una activación activa en $JOURNAL; usa --upgrade-from o --revert"
     fi
-    read_conffiles "$GENERATION/nix-support/control/conffiles"
-
     mkdir -p "$(dirname "$JOURNAL")"
     if [ -f "$JOURNAL" ]; then
         apply_delta
@@ -1194,6 +1679,15 @@ activate() {
     find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
         > "$listfile" || true
     generation_targets "$GENERATION" "$listfile" | cut -f1 | sort -u > "$ctx.new"
+    conffile_file=$TOOL_DIR/conffiles.activate
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" conffiles "$PREFIX" "$ctx.new" \
+            "$GENERATION/nix-support/control/conffiles" "$conffile_file"
+    else
+        conffiles_union_from_targets "$ctx.new" "$conffile_file" \
+            "$GENERATION/nix-support/control/conffiles"
+    fi
+    read_conffiles "$conffile_file"
     local has_pre=0 has_post=0
     if maint_any "$ctx.new" preinst; then has_pre=1; fi
     if maint_any "$ctx.new" postinst; then has_post=1; fi
@@ -1213,17 +1707,27 @@ activate() {
         "$PYTHON3" -I -B "$PY_HELPER" link-fresh \
             "$PREFIX" "$GENERATION" "$(store_dir)" "${RECORD_TO:-$WRITE_JOURNAL}" \
             "$DRY_RUN" "$TOOL_DIR/protected" \
-            "$GENERATION/nix-support/control/conffiles" \
+            "$conffile_file" \
             "$listfile" "$specialfile"
         while IFS= read -r -d '' rel; do
             activate_link_one "$GENERATION/$rel" "$rel"
         done < "$specialfile"
     else
+        : > "$specialfile"
         mapfile -d '' files < "$listfile"
         for source in "${files[@]}"; do
             rel=${source#"$GENERATION"/}
-            activate_link_one "$source" "$rel"
+            case "$rel" in nix-support/control/*) continue ;; esac
+            if [ -n "${CONFFILES[$rel]+x}" ] \
+                    || link_common_deferred "$source" "$rel"; then
+                printf '%s\0' "$rel" >> "$specialfile"
+            else
+                activate_link_one "$source" "$rel"
+            fi
         done
+        while IFS= read -r -d '' rel; do
+            activate_link_one "$GENERATION/$rel" "$rel"
+        done < "$specialfile"
     fi
     timing_end link
 
@@ -1339,6 +1843,21 @@ delta_link_one() { # source rel
     link_file "$source" "$rel"
 }
 
+delta_remove_obsolete_conffile() { # rel (paso 1b compartido fast/fallback)
+    local rel=$1 target old backup
+    target=$PREFIX/$rel
+    [ -f "$target" ] || return 0
+    old=$UPGRADE_FROM/$rel
+    [ -f "$old" ] || return 0
+    if [ "$(sha256_of "$target")" = "$(sha256_of "$old")" ]; then
+        backup=$(backup_target "$target")
+        record conffile-removed "$target" "$old" "$(sha256_of "$old")" "$backup"
+        [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
+    else
+        note "conffile obsoleto modificado, se conserva: $target"
+    fi
+}
+
 apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal A
     local source rel target backup old sha ctx
     local -a files=() keys=()
@@ -1354,69 +1873,76 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     fi
 
     timing_start # delta_scan
-    # El journal consolidado guarda el histórico: el estado de cada path es
-    # su última operación. link = enlace de Nix; absent = retirado;
-    # file = original de APT restaurado.
-    while IFS=$TAB read -r kind path source sha backup; do
-        rel=${path#"$PREFIX"/}
-        case "$kind" in
-            symlink|relink|present) a_state[$rel]='link'; a_source[$rel]=$source ;;
-            replaced)
-                a_state[$rel]='link'
-                a_source[$rel]=$source
-                a_backup[$rel]=$backup
-                ;;
-            unlink) a_state[$rel]='absent' ;;
-            restore) a_state[$rel]='file' ;;
-            materialized) a_state[$rel]='materialized'; a_source[$rel]=$source ;;
-            materialized-diverted) a_state[$rel]='diverted'; a_source[$rel]=$source; a_backup[$rel]=$backup ;;
-        esac
-    done < "$JOURNAL"
-
     ctx=$delta.packages
-    # Una sola pasada sobre B: la lista NUL ya calculada sirve para b_files y
-    # para generation_targets (que si no repetiría find+sort sobre la misma
-    # generación). Con pipefail, un find parcial no debe abortar el motor:
-    # el comportamiento previo (process substitution) tampoco lo hacía.
-    find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
-        > "$ctx.files" || true
-    mapfile -d '' files < "$ctx.files"
-    for source in "${files[@]}"; do
-        rel=${source#"$GENERATION"/}
-        case "$rel" in nix-support/control/*) continue ;; esac
-        b_files["$rel"]=1
-    done
-
     printf 'kind\tpath\tsource\tsha256\tbackup\n' > "$delta"
     RECORD_TO=$delta
     BACKUP_DIR=${JOURNAL%.tsv}.delta-$$-$RANDOM.backup
-    generation_targets "$UPGRADE_FROM" | sort -u > "$ctx.old"
-    generation_targets "$GENERATION" "$ctx.files" | sort -u > "$ctx.new"
-    comm -23 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.prerm"
-    comm -13 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.postinst"
-    # Actualizados = mismo nombre de paquete en A y B con distinto path
-    # (termux-meta pkg=). Su cierre es postrm upgrade, no postrm remove.
-    : > "$ctx.upgraded"; : > "$ctx.removed"
-    if [ -s "$ctx.prerm" ]; then
-        local -A b_names=()
-        local pdir pname
-        while IFS=$'\t' read -r pdir _t; do
-            pname=''
-            [ -f "$pdir/nix-support/termux-meta" ] \
-                && pname=$(sed -n 's/^pkg=//p' "$pdir/nix-support/termux-meta" | head -1)
-            [ -n "$pname" ] && b_names[$pname]=1
-        done < "$ctx.new"
-        while IFS= read -r pdir; do
-            pname=''
-            [ -f "$pdir/nix-support/termux-meta" ] \
-                && pname=$(sed -n 's/^pkg=//p' "$pdir/nix-support/termux-meta" | head -1)
-            if [ -n "$pname" ] && [ -n "${b_names[$pname]:-}" ]; then
-                echo "$pdir" >> "$ctx.upgraded"
-            else
-                echo "$pdir" >> "$ctx.removed"
-            fi
-        done < "$ctx.prerm"
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" delta-plan \
+            "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx"
+    else
+        # El journal consolidado guarda el histórico: el estado de cada path es
+        # su última operación. link = enlace de Nix; absent = retirado;
+        # file = original de APT restaurado.
+        while IFS=$TAB read -r kind path source sha backup; do
+            rel=${path#"$PREFIX"/}
+            case "$kind" in
+                symlink|relink|present) a_state[$rel]='link'; a_source[$rel]=$source ;;
+                replaced)
+                    a_state[$rel]='link'
+                    a_source[$rel]=$source
+                    a_backup[$rel]=$backup
+                    ;;
+                unlink) a_state[$rel]='absent' ;;
+                restore) a_state[$rel]='file' ;;
+                materialized) a_state[$rel]='materialized'; a_source[$rel]=$source ;;
+                materialized-diverted) a_state[$rel]='diverted'; a_source[$rel]=$source; a_backup[$rel]=$backup ;;
+            esac
+        done < "$JOURNAL"
+
+        # Una sola pasada sobre B: la lista NUL ya calculada sirve para b_files y
+        # para generation_targets (que si no repetiría find+sort sobre la misma
+        # generación). Con pipefail, un find parcial no debe abortar el motor:
+        # el comportamiento previo (process substitution) tampoco lo hacía.
+        find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
+            > "$ctx.files" || true
+        mapfile -d '' files < "$ctx.files"
+        for source in "${files[@]}"; do
+            rel=${source#"$GENERATION"/}
+            case "$rel" in nix-support/control/*) continue ;; esac
+            b_files["$rel"]=1
+        done
+        generation_targets "$UPGRADE_FROM" | sort -u > "$ctx.old"
+        generation_targets "$GENERATION" "$ctx.files" | sort -u > "$ctx.new"
+        comm -23 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.prerm"
+        comm -13 "$ctx.old" "$ctx.new" | cut -f1 | sort -u > "$ctx.postinst"
+        # Actualizados = mismo nombre de paquete en A y B con distinto path
+        # (termux-meta pkg=). Su cierre es postrm upgrade, no postrm remove.
+        : > "$ctx.upgraded"; : > "$ctx.removed"
+        if [ -s "$ctx.prerm" ]; then
+            local -A b_names=()
+            local pdir pname
+            while IFS=$'\t' read -r pdir _t; do
+                pname=''
+                [ -f "$pdir/nix-support/termux-meta" ] \
+                    && pname=$(sed -n 's/^pkg=//p' "$pdir/nix-support/termux-meta" | head -1)
+                [ -n "$pname" ] && b_names[$pname]=1
+            done < "$ctx.new"
+            while IFS= read -r pdir; do
+                pname=''
+                [ -f "$pdir/nix-support/termux-meta" ] \
+                    && pname=$(sed -n 's/^pkg=//p' "$pdir/nix-support/termux-meta" | head -1)
+                if [ -n "$pname" ] && [ -n "${b_names[$pname]:-}" ]; then
+                    echo "$pdir" >> "$ctx.upgraded"
+                else
+                    echo "$pdir" >> "$ctx.removed"
+                fi
+            done < "$ctx.prerm"
+        fi
+        conffiles_union_from_targets "$ctx.new" "$ctx.conffiles" \
+            "$GENERATION/nix-support/control/conffiles"
     fi
+    read_conffiles "$ctx.conffiles"
     timing_end delta_scan
     timing_start # maint_pre
     local has_pre=0 has_post=0
@@ -1445,8 +1971,12 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
 
     # 1. Deshacer lo que A puso y B ya no trae.
     timing_start # unlink
-    if [ ${#a_state[@]} -gt 0 ]; then
-        keys=("${!a_state[@]}")
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" unlink-delta \
+            "$PREFIX" "$GENERATION" "$(store_dir)" "$JOURNAL" "$delta" \
+            "$BACKUP_DIR" "$DRY_RUN" "$TOOL_DIR/protected" "$ctx.files"
+    elif [ ${#a_state[@]} -gt 0 ]; then
+        mapfile -d '' keys < <(printf '%s\0' "${!a_state[@]}" | LC_ALL=C sort -z)
         for rel in "${keys[@]}"; do
             [ -z "${b_files[$rel]+x}" ] || continue
             target=$PREFIX/$rel
@@ -1509,52 +2039,80 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     # como archivo). Sin modificar -> se retira (con backup, reversible);
     # modificado por el usuario -> se conserva, igual que en dpkg.
     {
-        local -A old_conffiles=()
-        local cf_line cf_pkg
-        while IFS=$'\t' read -r cf_pkg _t; do
-            [ -f "$cf_pkg/nix-support/control/conffiles" ] || continue
-            while IFS= read -r cf_line; do
-                case "$cf_line" in
-                    "$PREFIX"/*) old_conffiles[${cf_line#"$PREFIX"/}]=1 ;;
-                esac
-            done < "$cf_pkg/nix-support/control/conffiles"
-        done < "$ctx.old"
-        for rel in "${!old_conffiles[@]}"; do
-            [ -z "${CONFFILES[$rel]+x}" ] || continue
-            [ -z "${b_files[$rel]+x}" ] || continue
-            target=$PREFIX/$rel
-            [ -f "$target" ] || continue
-            old=$UPGRADE_FROM/$rel
-            [ -f "$old" ] || continue
-            if [ "$(sha256_of "$target")" = "$(sha256_of "$old")" ]; then
-                backup=$(backup_target "$target")
-                record conffile-removed "$target" "$old" "$(sha256_of "$old")" "$backup"
-                [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
-            else
-                note "conffile obsoleto modificado, se conserva: $target"
+        if [ -n "$PY_HELPER" ]; then
+            if [ -f "$ctx.oldcf" ]; then
+                while IFS= read -r -d '' rel; do
+                    delta_remove_obsolete_conffile "$rel"
+                done < "$ctx.oldcf"
             fi
-        done
+        else
+            local -A old_conffiles=()
+            local cf_line cf_pkg
+            while IFS=$'\t' read -r cf_pkg _t; do
+                [ -f "$cf_pkg/nix-support/control/conffiles" ] || continue
+                while IFS= read -r cf_line; do
+                    case "$cf_line" in
+                        "$PREFIX"/*) old_conffiles[${cf_line#"$PREFIX"/}]=1 ;;
+                    esac
+                done < "$cf_pkg/nix-support/control/conffiles"
+            done < "$ctx.old"
+            if [ -f "$UPGRADE_FROM/nix-support/control/conffiles" ]; then
+                while IFS= read -r cf_line; do
+                    case "$cf_line" in
+                        "$PREFIX"/*) old_conffiles[${cf_line#"$PREFIX"/}]=1 ;;
+                    esac
+                done < "$UPGRADE_FROM/nix-support/control/conffiles"
+            fi
+            if [ ${#old_conffiles[@]} -gt 0 ]; then
+                mapfile -d '' keys < <(printf '%s\0' "${!old_conffiles[@]}" | LC_ALL=C sort -z)
+                for rel in "${keys[@]}"; do
+                    [ -z "${CONFFILES[$rel]+x}" ] || continue
+                    [ -z "${b_files[$rel]+x}" ] || continue
+                    delta_remove_obsolete_conffile "$rel"
+                done
+            fi
+        fi
     }
     timing_end unlink
 
     # 2. Aplicar lo nuevo o cambiado de B.
     timing_start # link
+    local specialfile=$TOOL_DIR/delta.special
     if [ -n "$PY_HELPER" ]; then
-        local specialfile=$TOOL_DIR/delta.special
         "$PYTHON3" -I -B "$PY_HELPER" link-delta \
             "$PREFIX" "$GENERATION" "$(store_dir)" "$JOURNAL" "$delta" \
             "$DRY_RUN" "$TOOL_DIR/protected" \
-            "$GENERATION/nix-support/control/conffiles" \
-            "$ctx.files" "$specialfile"
-        while IFS= read -r -d '' rel; do
-            delta_link_one "$GENERATION/$rel" "$rel"
-        done < "$specialfile"
+            "$ctx.conffiles" \
+            "$ctx.files" "$specialfile" "$BACKUP_DIR"
     else
+        : > "$specialfile"
         for source in "${files[@]}"; do
             rel=${source#"$GENERATION"/}
-            delta_link_one "$source" "$rel"
+            case "$rel" in nix-support/control/*) continue ;; esac
+            if [ -n "${CONFFILES[$rel]+x}" ]; then
+                printf '%s\0' "$rel" >> "$specialfile"
+                continue
+            fi
+            case "${a_state[$rel]:-}" in
+                diverted|materialized)
+                    printf '%s\0' "$rel" >> "$specialfile"
+                    continue
+                    ;;
+                link)
+                    delta_link_one "$source" "$rel"
+                    continue
+                    ;;
+            esac
+            if link_common_deferred "$source" "$rel"; then
+                printf '%s\0' "$rel" >> "$specialfile"
+            else
+                delta_link_one "$source" "$rel"
+            fi
         done
     fi
+    while IFS= read -r -d '' rel; do
+        delta_link_one "$GENERATION/$rel" "$rel"
+    done < "$specialfile"
     timing_end link
 
     IN_PROGRESS=0
@@ -1578,7 +2136,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     if [ "$has_post" -eq 1 ]; then maint_diff_records; fi
     timing_end maint_post
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
-        "$ctx.upgraded" "$ctx.removed" "$ctx.files"
+        "$ctx.upgraded" "$ctx.removed" "$ctx.files" "$ctx.oldcf" "$ctx.conffiles"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     timing_start # compact
     compact_journal
