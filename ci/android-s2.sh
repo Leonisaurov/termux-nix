@@ -807,11 +807,11 @@ if [ -n "$ZLIB_NEW" ]; then
     cat_ver=$(awk -F'\t' '$1=="zlib" {print $2; exit}' "$catalog_tsv" 2>/dev/null || true)
     case "$cat_ver" in
         1.3.1*) zver="1.2.13"
-            zurl="https://zlib.net/fossils/zlib-1.2.13.tar.gz"
-            zsha="b3a24de97a8fdbc835b983316990e7050a690432d603f8fc975a5f7c7d1cf3b" ;;
+            zurl="https://github.com/madler/zlib/releases/download/v1.2.13/zlib-1.2.13.tar.gz"
+            zsha="b3a24de97a8fdbc835b9833169501030b8977031bcb54b3b3ac13740f846ab30" ;;
         *)
             zver="1.3.1"
-            zurl="https://zlib.net/fossils/zlib-1.3.1.tar.gz"
+            zurl="https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz"
             zsha="9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23" ;;
     esac
     zlib_src_ok=0

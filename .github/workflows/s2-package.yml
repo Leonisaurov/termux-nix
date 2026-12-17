@@ -315,12 +315,11 @@ jobs:
           key=$RUNNER_TEMP/cache-secret.key
           printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
           chmod 600 "$key"
-          meta_args=()
+          meta_key=''
           if [ -n "${METADATA_SECRET_KEY:-}" ]; then
             meta_key=$RUNNER_TEMP/catalog-metadata.key.pem
             printf '%s\n' "$METADATA_SECRET_KEY" > "$meta_key"
             chmod 600 "$meta_key"
-            meta_args=(METADATA_KEY_FILE="$meta_key")
           fi
           cache_dir=$RUNNER_TEMP/s2-cache-$ARCH
           rm -rf "$cache_dir" && mkdir -p "$cache_dir"
@@ -373,7 +372,7 @@ jobs:
             NAR_TAG_PREFIX="nar-s2-$ARCH" \
             S2_TAG=s2-cache \
             S2_PACKAGES_JSON="$RUNNER_TEMP/termux-flake-$ARCH/s2-packages.json" \
-            "${meta_args[@]}" \
+            METADATA_KEY_FILE="$meta_key" \
             GH_TOKEN="$GH_TOKEN" \
             bash scripts/publish-s2.sh
 

@@ -193,9 +193,18 @@ required = [
 ]
 missing = [p for p in required if not (flake_src / p).is_file()]
 if missing:
+    detail = "inexistente"
+    try:
+        if flake_src.is_dir():
+            entries = sorted(x.name for x in flake_src.iterdir())
+            detail = "dir con " + str(len(entries)) + " entradas: " + ", ".join(entries[:12])
+        elif flake_src.exists():
+            detail = "existe pero no es directorio"
+    except OSError as exc:
+        detail = "error listando: " + str(exc)
     raise SystemExit(
         "flake publicado incompleto (snapshot anterior a este commit?): falta "
-        + ", ".join(missing))
+        + ", ".join(missing) + " [" + detail + "]")
 if not (flake_src / "termuxpkgs" / "examples" / "hello-flake" / "hello.c").is_file():
     raise SystemExit("flake publicado sin fuentes completas del ejemplo")
 if not (flake_src / "templates" / "default" / "hello.c").is_file():
