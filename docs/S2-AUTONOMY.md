@@ -72,34 +72,47 @@ estático: **no ejecuta nada dentro del payload** y no invoca `readelf`,
 - **Bionic permitido** (`DT_NEEDED` sonames): `libc.so`, `libm.so`,
   `libdl.so`, `liblog.so`, `libandroid.so`. Cualquier otro soname es
   dependencia de paquete.
-- **`RUNPATH`/`RPATH`**: entradas `$ORIGIN/...` o store paths permitidas;
-  `$PREFIX/...` es `path-adaptable`; cualquier ruta externa es
-  `rebuild-required`.
+- **Store lógico validado**: la única raíz de store aceptada por defecto es
+  `$PREFIX/nix/store` (o la indicada explícitamente con `--store-dir`);
+  `/nix/store/...` **no** es el store de Termux y se trata como colgante
+  (`rebuild-required`) salvo que el store configurado sea realmente
+  `/nix/store` (`--store-dir /nix/store`). Aplica a `RUNPATH`/`RPATH`,
+  shebangs, `PT_INTERP`, symlinks, texto/scripts y cadenas embebidas ELF.
+- **`RUNPATH`/`RPATH`**: entradas `$ORIGIN/...` o store paths configurados
+  permitidas; `$PREFIX/...` mutable es `path-adaptable`; `/nix/store/...`
+  no configurado o cualquier otra ruta externa es `rebuild-required`.
 - **Prefijo embebido en ELF**: las apariciones de `$PREFIX` dentro de las
   cadenas de `DT_RPATH`/`DT_RUNPATH` no se cuentan como embebidas (ya se
   clasifican como RUNPATH). Las referencias `$PREFIX/nix/store/...` son
-  referencias Nix válidas. El resto de apariciones de `$PREFIX` en el
-  binario ⇒ `rebuild-required` (`elf-embedded-prefix`).
+  referencias Nix válidas; `/nix/store/...` colgante embebido ⇒
+  `rebuild-required` (`elf-dangling-store`). El resto de apariciones de
+  `$PREFIX` en el binario ⇒ `rebuild-required` (`elf-embedded-prefix`).
 - **Shebangs**: `#!/usr/bin/env` ⇒ `wrapper`; `#!$PREFIX/...` o
   `#!/bin/...`/`#!/usr/...` (no existen en Android) ⇒ `path-adaptable` para
   prefijo y `wrapper` para absolutos de sistema; `#!/system/bin/...` o store
-  path ⇒ `autonomous`.
+  path configurado ⇒ `autonomous`; `#!/nix/store/...` no configurado ⇒
+  `rebuild-required` (`shebang-dangling-store`).
 - **Scripts y texto**: se leen como texto si no contienen NUL. Una variable
   de entorno de resolución (`PATH`, `LD_LIBRARY_PATH`, `LIBRARY_PATH`,
   `PERL5LIB`, `PYTHONPATH`, `RUBYLIB`, `CLASSPATH`, `PKG_CONFIG_PATH`, ...)
   con `$PREFIX` ⇒ `wrapper`; script con `$PREFIX` literal ⇒ `path-adaptable`;
   texto bajo `etc/` con `$PREFIX` ⇒ `wrapper` (`config-prefix`); otro texto
-  con `$PREFIX` ⇒ `path-adaptable`. Comandos privilegiados ⇒ `special`.
+  con `$PREFIX` ⇒ `path-adaptable`. Texto/script con `/nix/store/...` no
+  configurado ⇒ `rebuild-required` (`text|script|config-dangling-store`).
+  Comandos privilegiados ⇒ `special`.
 - **Binario no-ELF con `$PREFIX`** ⇒ `rebuild-required` (`binary-prefix`).
 - **Symlinks** (fail-closed, sin ejecutar ni seguir bucles): relativo interno
   válido (destino existente dentro de la raíz) es normal y no produce
   hallazgo; relativo que escapa de la raíz ⇒ `rebuild-required`
   (`symlink-escapes-root`), relativo colgante ⇒ `rebuild-required`
   (`symlink-dangling`) y ciclo ⇒ `rebuild-required` (`symlink-cycle`);
-  absoluto a `$PREFIX/nix/store/...` o `/nix/store/...` y a `/system/...` ⇒
-  permitido (`autonomous`, `symlink-store`/`symlink-system`); absoluto al
-  prefijo mutable ⇒ `path-adaptable` (`symlink-prefix`, reescribible a store
-  o cierre); absoluto fuera de store/prefijo/sistema ⇒ `rebuild-required`
+  absoluto a `$PREFIX/nix/store/...` (o store configurado) existente y a
+  `/system/...` ⇒ permitido (`autonomous`,
+  `symlink-store`/`symlink-system`); absoluto a `/nix/store/...` no
+  configurado ⇒ `rebuild-required` (`symlink-dangling`, fail-closed sin
+  depender de si el host tiene `/nix/store`); absoluto al prefijo mutable ⇒
+  `path-adaptable` (`symlink-prefix`, reescribible a store o cierre);
+  absoluto fuera de store/prefijo/sistema ⇒ `rebuild-required`
   (`symlink-external`).
 - **Metadatos**: `nix-support/termux-meta` aporta `pname` (si no se pasa
   `--pname`); `nix-support/termux-deps` se reporta en `meta.declared_deps` y
@@ -116,8 +129,9 @@ CLI:
 
 ```bash
 scripts/classify-autonomy.py --root STORE_PATH [--prefix PREFIX] \
-    [--pname NOMBRE] [--out FILE] [--json]
-scripts/classify-autonomy.py --scan-dir STORE [--out FILE]
+    [--store-dir STORE_DIR] [--pname NOMBRE] [--out FILE] [--json]
+scripts/classify-autonomy.py --scan-dir STORE [--store-dir STORE_DIR] \
+    [--out FILE]
 scripts/classify-autonomy.py --catalog-tsv catalog.tsv \
     --store-dir STORE_DIR [--arch x86_64|aarch64] [--prefix PREFIX] \
     [--out FILE] [--json]
@@ -311,10 +325,20 @@ Archivos nuevos (sin tocar workflows):
   deterministas `#!/system/bin/sh` + `exec` con `LD_LIBRARY_PATH` de las
   `--closure-lib` (`--wrap REL`, sin timestamps); reescribe texto solo bajo
   `share/`, `lib/pkgconfig/`, `lib/cmake/` con `--text-map OLD=NEW`; conserva
-  `nix-support/termux-meta` y añade `nix-support/termux-s2`; con
-  `--store-dir` registra con `nix-store --add` (`NIX_STORE_DIR`) e imprime el
-  nuevo path; valida por manifiesto SHA-256 que el origen no cambia.
-  Comandos exactos:
+  `nix-support/termux-meta` y añade `nix-support/termux-s2` con
+  `reference=<store-path>`; usa la misma validación de store lógico que el
+  clasificador (`$PREFIX/nix/store` por defecto; `/nix/store` solo con
+  `--store-dir /nix/store`) y rechaza fail-closed si el adaptado sigue
+  clasificando `rebuild-required`/`special` (incluido `/nix/store` colgante
+  introducido por `--map`/`--interpreter`/`--text-map`). Con `--store-dir`
+  añade con `nix-store --add` (`NIX_STORE_DIR`) y **registra las referencias
+  del grafo** (cierre usado en RUNPATH, intérpretes y mapas, más
+  `--reference`): Nix 2.36 `--add` deja `references=∅`, así que se llama a
+  `nix-store --register-validity --reregister` con el formato de
+  `decodeValidPathInfo` (path, deriver vacío, nº de referencias y refs) y se
+  verifica con `nix-store -q --references` antes de devolver el path; si
+  falta una referencia falla sin devolver resultado. Valida por manifiesto
+  SHA-256 que el origen no cambia. Comandos exactos:
 
   ```bash
   python3 scripts/s2-adapt.py --root "$STORE_ROOT" --prefix "$PREFIX" \
@@ -322,6 +346,7 @@ Archivos nuevos (sin tocar workflows):
       [--patchelf "$PATCHELF"] [--map "$PREFIX=<store>" ...] \
       [--interpreter "bash=<store>/bin/bash" ...] \
       [--text-map "$PREFIX=<store>" ...] [--wrap bin/tool ...] \
+      [--reference "<store-path>" ...] \
       [--store-dir "$NIX_STORE_DIR"] [--nix-store "$NIX_STORE_BIN"] \
       [--stage-parent DIR] [--keep-stage] [--out FILE] [--json]
   ```
@@ -352,23 +377,36 @@ Archivos nuevos (sin tocar workflows):
 - `ci/android-s2.sh`: script para AVD Android dentro de Termux (como
   `ci/android-m15.sh`): instala el bootstrap normal con
   `android-full.sh --install-only` si falta y re-entra en login shell;
-  ejecuta `pkg update` (600 s), `nix build termux#hello termux#jq
-  termux#patchelf` (600 s por atributo; se pueden añadir con
+  ejecuta `pkg update`, `nix build termux#hello termux#jq termux#patchelf
+  termux#ripgrep termux#zlib` (se pueden añadir con
   `ANDROID_S2_EXTRA_ATTRS`), clasifica el store real con
-  `classify-autonomy.py --catalog-tsv "$PREFIX/nix/etc/catalog.tsv"
-  --store-dir "$PREFIX/nix/store" --arch x86_64 --out
-  $HOME/android-s2-classify.json` (900 s), intenta P1 parcial adaptando un
-  canario ejecutable con `s2-adapt.py` y `patchelf`/cierre del store (600 s),
-  verifica manifiesto del origen y `RUNPATH`/shebangs sin `$PREFIX`, ejecuta el
-  adaptado con `env -i HOME=tmp TMPDIR=tmp` (60 s), compara snapshot de
-  `$PREFIX` antes/después y comprueba GC con root temporal (`nix-store
-  --add-root`; `nix store gc` 900 s). Presupuesto de timeouts por defecto:
-  5700 s (≤7200 s). Evidencia en `$HOME/android-s2-classify.json`,
-  `$HOME/android-s2-adapt.json`, `$HOME/android-s2-adapted-classify.json` y
-  logs; **no** declara `verified-s2`. El workflow debe copiar
-  `scripts/classify-autonomy.py`, `scripts/s2-adapt.py` y el script (p.ej. a
-  `$HOME/android-s2/` o `$HOME/android-s2-repo/scripts/`) o pasar
-  `S2_CLASSIFY`/`S2_ADAPT`. Invocación:
+  `classify-autonomy.py --catalog-tsv ... --store-dir "$PREFIX/nix/store"
+  --arch x86_64` (valida que `/nix/store` colgante sea `rebuild-required`),
+  adapta los canarios reales `ripgrep` y `zlib` con `s2-adapt.py`
+  (`patchelf` + cierre del store), valida en cada uno: manifiesto SHA-256 del
+  origen sin cambios, `RUNPATH`/shebang/texto sin `$PREFIX` mutable ni
+  `/nix/store` colgante, clasificación del adaptado, y **referencias del
+  grafo** (`nix-store -q --references` y `nix path-info -R` contienen el
+  cierre usado en RUNPATH). Después ejecuta P1:
+  - funcional `rg` sobre fixture con `env -i HOME/TMPDIR` temporales y
+    `PATH=/system/bin`;
+  - zlib: test C (`compress`/`uncompress`, `zlibVersion`) enlazado a la libz
+    adaptada y coexistencia con una segunda versión real fijada (zlib 1.3.1
+    o 1.2.13, sha256 fijado) construida en el AVD con `termuxpkgs`;
+  - perfiles alternos (`nix profile add --profile <alt>`), list separado,
+    ejecución, rollback y retirada de una de las dos versiones;
+  - `nix shell <adaptado> --command ...` y `nix run path:<app flake>`;
+  - GC adversarial: root temporal conserva el adaptado y su cierre
+    referenciado; un path sin root se recolecta; el adaptado sigue ejecutando
+    tras GC;
+  - snapshot y manifiesto de `$PREFIX` sin cambios antes/después.
+  Presupuesto de timeouts por defecto: ~6810 s (< 7200 s). Evidencia en
+  `$HOME/android-s2-classify.json`, `$HOME/android-s2-adapt-<canario>.json`,
+  `$HOME/android-s2-adapt.json` (ripgrep), `$HOME/android-s2-adapted-classify-
+  <canario>.json`, `$HOME/android-s2-adapted-classify.json` y logs; **no**
+  declara `verified-s2`. El workflow copia `scripts/classify-autonomy.py`,
+  `scripts/s2-adapt.py` y el script (o se pasa `S2_CLASSIFY`/`S2_ADAPT`).
+  Invocación:
 
   ```bash
   # dentro de Termux/run-as en el AVD, con HOME/PREFIX de Termux:
@@ -379,21 +417,29 @@ Estado honesto de esta entrega:
 
 - **Validado localmente (unitario, sin Nix ni builds)**: `bash -n
   ci/s2-canaries.sh ci/android-s2.sh`, `python3 -m py_compile
-  scripts/s2-adapt.py`, `python3 -m unittest tests.test_s2_adapt -v` y
-  `python3 -m unittest tests.test_classify_autonomy -v` (árboles falsos, ELF
-  sintético, stub de `patchelf`/`nix-store`, symlinks adversariales).
+  scripts/classify-autonomy.py scripts/s2-adapt.py`,
+  `tests.test_s2_adapt` (15 tests) y `tests.test_classify_autonomy` (51
+  tests): validación de `/nix/store` colgante en RUNPATH/shebang/symlink/
+  texto/ELF/PT_INTERP, paridad `is_store_path`/`is_prefix_path`, registro de
+  referencias con stub de `nix-store` (`--register-validity --reregister` y
+  `-q --references`) y fallo fail-closed si faltan. Suite completa
+  `python3 -m unittest discover -s tests` en verde.
 - **CI (verificado)**: `flake-eval` run `50139759319` (x86_64 y aarch64)
   ejecutó `ci/s2-canaries.sh` sobre la cache firmada: 13/13 canarios
   clasificados; resumen `autonomous=0, path-adaptable=2, rebuild-required=6,
   special=5, wrapper=0` en ambas arquitecturas; JSON artifact
   `s2-canaries-<arch>.json`. El clasificador fail-closed de symlinks quedó
-  cubierto en `tests/test_classify_autonomy.py` (47 tests).
-- **AVD (verificado)**: `mode=s2` run `50154588355` (x86_64, commit
-  `abb08f7`, `FAILS=0`): clasificación real del store AVD, `ripgrep`
-  (`path-adaptable`) adaptado con `patchelf` real a un nuevo store path,
-  clasificación del adaptado `autonomous`, ejecución `env -i` con salida
-  correcta, `$PREFIX` sin cambios antes/después y `nix store gc` conservando
-  el adaptado con root Nix temporal. Sin `verified-s2` (falta P1 completo).
+  cubierto en `tests/test_classify_autonomy.py`.
+- **AVD (verificado antes de este cambio)**: `mode=s2` run `50154588355`
+  (x86_64, commit `abb08f7`, `FAILS=0`): clasificación real del store AVD,
+  `ripgrep` (`path-adaptable`) adaptado con `patchelf` real a un nuevo store
+  path, clasificación del adaptado `autonomous`, ejecución `env -i` con
+  salida correcta, `$PREFIX` sin cambios antes/después y `nix store gc`
+  conservando el adaptado con root Nix temporal. Esa corrida usó el
+  `nix-store --add` antiguo (sin referencias de grafo); **P1 completo con
+  referencias registradas, dos versiones zlib y rollback está implementado
+  pero pendiente de ejecutar en AVD** (no se declara validado ni
+  `verified-s2` hasta tener log/artefacto de la nueva corrida).
 - La reescritura ELF con `patchelf` real y la ejecución aislada en dispositivo
   **no** se han probado localmente; solo la lógica de planificación/verificación
   con ELF sintético y stub. Ningún paquete es `verified-s2`.

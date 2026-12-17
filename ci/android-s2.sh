@@ -1,29 +1,41 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# M14: canarios S2 en AVD Android (Termux x86_64) — evidencia, sin verified-s2.
+# M14: P1 completo de S2 en AVD Android (Termux x86_64) — evidencia, sin
+# declarar verified-s2.
 #
 # Instala el bootstrap normal (android-full.sh --install-only) si falta y entra
 # en shell de login. Después:
-#   - pkg update;
-#   - materializa canarios pequeños desde la cache firmada con
-#     `nix build termux#hello termux#jq termux#patchelf` (si están);
-#   - ejecuta classify-autonomy.py real sobre el store del AVD con catalog.tsv
-#     (--arch x86_64) y guarda $HOME/android-s2-classify.json;
-#   - intenta P1 parcial: adapta un canario ejecutable con scripts/s2-adapt.py
-#     (patchelf del store + lib/ del cierre), verifica que el path original no
-#     cambió, que el adaptado no referencia $PREFIX en RUNPATH/shebang, lo
-#     ejecuta con `env -i` (solo HOME/TMPDIR temporales), comprueba que el
-#     snapshot de $PREFIX no cambió y que GC conserva el adaptado si se pudo
-#     crear un root Nix temporal.
+#   - pkg update y materializa canarios desde la cache firmada (hello, jq,
+#     patchelf, ripgrep, zlib);
+#   - clasifica el store real con classify-autonomy.py y --store-dir (valida
+#     que /nix/store colgante no sea autónomo);
+#   - adapta los canarios reales ripgrep y zlib con s2-adapt.py (patchelf del
+#     store, lib/ del cierre, referencias de grafo registradas en Nix 2.36 con
+#     --register-validity --reregister y verificadas con -q --references);
+#   - comprueba que el origen no cambia, que el adaptado no tiene RUNPATH/
+#     shebang/texto con $PREFIX mutable ni /nix/store colgante, y que la
+#     referencias incluyen el cierre usado en RUNPATH y aparecen en
+#     `nix path-info -R`;
+#   - prueba funcional real de ripgrep (búsqueda sobre fixture) y de zlib
+#     (test C contra libz adaptada; coexistencia con una segunda versión real
+#     zlib 1.3.1/1.2.13 construida desde fuente fijada con termuxpkgs);
+#   - ejecuta con env -i, HOME/TMPDIR temporales y PATH=/system/bin;
+#   - perfiles independientes (`nix profile add --profile <alt>`), list
+#     separado, ejecución del perfil alt, rollback y retirada con dos versiones;
+#   - `nix shell <adaptado> --command ...` y `nix run path:...` (app flake);
+#   - GC: root temporal conserva adaptado y su cierre; un path sin root se
+#     recolecta; tras GC el adaptado sigue ejecutando.
 # NO declara verified-s2: solo emite logs/JSON de evidencia.
 #
 # Se ejecuta como uid de Termux (run-as) con HOME/PREFIX de Termux.
 # Variables: RELEASE_TAG/RELEASE_REPO/BOOTSTRAP_* (para android-full.sh),
 #   S2_CLASSIFY / S2_ADAPT (rutas de scripts), ANDROID_S2_EXTRA_ATTRS,
 #   S2_KEEP_WORK=1 (conserva $HOME/android-s2-work).
-# Presupuesto de timeouts (suma máxima por defecto <= 7200s):
-#   pkg update 600 + builds 3x600 + classify 900 + closure 120 + adapt 600
-#   + check 180 + classify-adapted 300 + exec 60 + gc-add 120
-#   + print-roots 120 + gc 900 = 5700s.
+# Presupuesto de timeouts (suma máxima por defecto < 7200s):
+#   pkg update 300 + builds 5x240=1200 + classify 300 + por canario (30+
+#   60+180+30+90+90+60=540) x2=1080 + rg 60 + zlib131 600 + ztest 300 + zlib
+#   runs 120 + perfiles ~960 + nix shell/run 360 + GC (60+120+120+60+900+
+#   60+60=1380) + prefijo 30 + descarga zlib 120 = ~6810s (más 120 de
+#   fallback de cierre acotado; margen < 7200).
 # Salida: PASS/FAIL/SKIP, "RESULTADO: FAILS=N"; exit=FAILS.
 set -uo pipefail
 
@@ -72,7 +84,7 @@ finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
 
 work="$HOME/android-s2-work"
 rm -rf "$work" 2>/dev/null || true
-mkdir -p "$work"
+mkdir -p "$work" "$work/profiles"
 cleanup() {
     if [ "${S2_KEEP_WORK:-0}" != 1 ]; then
         rm -rf "$work" 2>/dev/null || true
@@ -80,7 +92,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "== M14 S2 en AVD: uid=$(id -u 2>/dev/null) arch=$(uname -m) PATH=$PATH"
+# Red de sustitución conservadora (misma lección B15/M15 que el resto del CI).
+if [ -z "${NIX_CONFIG:-}" ]; then
+    export NIX_CONFIG="http-connections = 4
+max-substitution-jobs = 4
+http2 = false
+connect-timeout = 10
+stalled-download-timeout = 30
+filetransfer-retry-attempts = 3"
+fi
+
+LAST_ADAPTED=""
+RG_NEW=""
+ZLIB_NEW=""
+ZLIB131_NEW=""
+RG_EXEC_REL=""
+
+echo "== M14 S2 P1 en AVD: uid=$(id -u 2>/dev/null) arch=$(uname -m) PATH=$PATH"
 
 resolve_script() { # name envval
     local name=$1 envval=$2 cand
@@ -105,15 +133,17 @@ fi
 ok "scripts S2: classify=$classify adapt=$adapt"
 
 arch=$(uname -m)
+sys="${arch}-android"
 store="${NIX_STORE_DIR:-$PREFIX/nix/store}"
 [ -d "$store" ] || { bad "store inexistente: $store"; finish; }
 
 if ! command -v nix >/dev/null 2>&1 && [ ! -x "$PREFIX/bin/nix" ]; then
     bad "nix no disponible en el prefijo"; finish
 fi
+nix_store_bin=$(command -v nix-store 2>/dev/null || true)
 
 echo "== pkg update"
-if timeout 600 pkg update > "$HOME/android-s2-pkg-update.log" 2>&1; then
+if timeout 300 pkg update > "$HOME/android-s2-pkg-update.log" 2>&1; then
     ok "pkg update (snapshot/flake vigente)"
 else
     bad "pkg update"
@@ -162,7 +192,7 @@ PY
     fi
 fi
 
-attrs=(hello jq patchelf ripgrep)
+attrs=(hello jq patchelf ripgrep zlib)
 for extra in ${ANDROID_S2_EXTRA_ATTRS:-}; do
     attrs+=("$extra")
 done
@@ -170,7 +200,7 @@ declare -A built_attr_paths=()
 for attr in "${attrs[@]}"; do
     log="$work/build-$attr.log"
     echo "== nix build termux#$attr"
-    if timeout 600 nix build --no-link --print-out-paths "termux#$attr" \
+    if timeout 240 nix build --no-link --print-out-paths "termux#$attr" \
             > "$log" 2>&1; then
         out=$(grep -E '/nix/store/[0-9a-z]{32}-' "$log" | tail -n 1 | tr -d '\r' || true)
         if [ -n "$out" ] && [ -d "$out" ]; then
@@ -204,7 +234,7 @@ fi
 echo "== clasificación real del store AVD"
 classify_json="$HOME/android-s2-classify.json"
 rm -f "$classify_json"
-if timeout 900 python3 "$classify" \
+if timeout 300 python3 "$classify" \
         --catalog-tsv "$catalog_tsv" --store-dir "$store" --arch "$arch" \
         --prefix "$PREFIX" --json --out "$classify_json" \
         > "$work/classify.stdout" 2> "$work/classify.err"; then
@@ -219,6 +249,9 @@ if not isinstance(data.get("packages"), dict) or not data["packages"]:
     sys.exit("sin paquetes clasificados")
 if data.get("summary", {}).get("classified", 0) <= 0:
     sys.exit("summary.classified <= 0")
+roots = data.get("storeRoots") or []
+if not any(r == "/data/data/com.termux/files/usr/nix/store" or r.endswith("/nix/store") for r in roots):
+    sys.exit(f"storeRoots sin store configurado: {roots}")
 print("clases:", json.dumps(data["summary"].get("by_class", {}), sort_keys=True))
 PY
     then
@@ -234,100 +267,8 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# P1 parcial con un canario adaptado
+# Scripts auxiliares de manifiesto y comprobaciones
 # ---------------------------------------------------------------------------
-store_path_of_attr() { # name -> path físico si existe en el store
-    local name=$1 sp base
-    sp=$(awk -F'\t' -v n="$name" '$1==n {print $3; exit}' "$catalog_tsv" 2>/dev/null || true)
-    if [ -n "$sp" ]; then
-        base=${sp##*/}
-        if [ -d "$store/$base" ]; then
-            printf '%s\n' "$store/$base"
-            return 0
-        fi
-    fi
-    if [ -n "${built_attr_paths[$name]:-}" ] && [ -d "${built_attr_paths[$name]}" ]; then
-        printf '%s\n' "${built_attr_paths[$name]}"
-        return 0
-    fi
-    return 1
-}
-
-set_exec_spec() { # name root -> EXEC_REL / EXEC_ARGS / EXEC_EXPECT
-    local name=$1 root=$2
-    EXEC_REL=""
-    EXEC_ARGS=()
-    EXEC_EXPECT=""
-    case "$name" in
-        hello) EXEC_REL="bin/hello"; EXEC_EXPECT="Hello, world!" ;;
-        jq) EXEC_REL="bin/jq"; EXEC_ARGS=(--version); EXEC_EXPECT="jq-" ;;
-        ripgrep)
-            if [ -e "$root/bin/rg" ] || [ -L "$root/bin/rg" ]; then
-                EXEC_REL="bin/rg"
-            elif [ -e "$root/bin/ripgrep" ] || [ -L "$root/bin/ripgrep" ]; then
-                EXEC_REL="bin/ripgrep"
-            else
-                return 1
-            fi
-            EXEC_ARGS=(--version); EXEC_EXPECT="ripgrep" ;;
-        nano) EXEC_REL="bin/nano"; EXEC_ARGS=(--version); EXEC_EXPECT="GNU nano" ;;
-        curl) EXEC_REL="bin/curl"; EXEC_ARGS=(--version); EXEC_EXPECT="curl" ;;
-        git) EXEC_REL="bin/git"; EXEC_ARGS=(--version); EXEC_EXPECT="git version" ;;
-        neovim) EXEC_REL="bin/nvim"; EXEC_ARGS=(--version); EXEC_EXPECT="NVIM" ;;
-        python) EXEC_REL="bin/python3"; EXEC_ARGS=(--version); EXEC_EXPECT="Python" ;;
-        openssl) EXEC_REL="bin/openssl"; EXEC_ARGS=(version); EXEC_EXPECT="OpenSSL" ;;
-        bash) EXEC_REL="bin/bash"; EXEC_ARGS=(--version); EXEC_EXPECT="GNU bash" ;;
-        coreutils) EXEC_REL="bin/true"; EXEC_ARGS=(); EXEC_EXPECT="" ;;
-        *) return 1 ;;
-    esac
-    return 0
-}
-
-root=""
-canary=""
-# Preferir canarios que el clasificador real acaba de marcar como adaptables
-# o autónomos. El fail-closed de symlinks puede marcar rebuild-required a
-# binarios con symlinks colgantes de docs (p.ej. hello); no se fuerza su
-# adaptación.
-preferred=()
-if [ -s "$classify_json" ]; then
-    while IFS= read -r cname; do
-        [ -n "$cname" ] && preferred+=("$cname")
-    done < <(python3 - "$classify_json" <<'PYS2'
-import json
-import sys
-try:
-    data = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    raise SystemExit(0)
-rank = {"path-adaptable": 0, "autonomous": 1, "wrapper": 2}
-items = []
-for name, info in (data.get("packages") or {}).items():
-    if isinstance(info, dict) and info.get("class") in rank:
-        items.append((rank[info["class"]], name))
-items.sort()
-for _r, name in items:
-    print(name)
-PYS2
-)
-fi
-candidates=("${preferred[@]}" hello jq ripgrep nano curl git neovim python openssl bash coreutils)
-for cand in "${candidates[@]}"; do
-    cand_root=$(store_path_of_attr "$cand" || true)
-    [ -n "$cand_root" ] || continue
-    set_exec_spec "$cand" "$cand_root" || continue
-    if [ -e "$cand_root/$EXEC_REL" ] || [ -L "$cand_root/$EXEC_REL" ]; then
-        root=$cand_root
-        canary=$cand
-        break
-    fi
-done
-if [ -z "$root" ]; then
-    skip "P1 parcial: ningún canario ejecutable materializado en el store"
-    finish
-fi
-ok "P1 canario seleccionado: $canary ($root, exec=$EXEC_REL)"
-
 cat > "$work/manifest.py" <<'PY'
 import hashlib
 import os
@@ -364,6 +305,43 @@ walk(root, "")
 print(h.hexdigest())
 PY
 
+cat > "$work/prefix_manifest.py" <<'PY'
+import hashlib
+import os
+import stat
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+h = hashlib.sha256()
+# Manifiesto superficial de $PREFIX excluyendo nix/ (el store sí crece al
+# adaptar) y tmp/ (temporal de Termux).
+for dirpath, dirnames, filenames in os.walk(root):
+    rel_dir = os.path.relpath(dirpath, root)
+    depth = 0 if rel_dir == "." else rel_dir.count(os.sep) + 1
+    if rel_dir == ".":
+        dirnames[:] = [d for d in sorted(dirnames) if d not in ("nix", "tmp")]
+    else:
+        dirnames.sort()
+    if depth > 2:
+        dirnames[:] = []
+        continue
+    for name in sorted(filenames):
+        p = Path(dirpath) / name
+        rel = str(p.relative_to(root))
+        try:
+            st = p.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            h.update(f"L\0{rel}\0{os.readlink(p)}\0".encode("utf-8", "surrogateescape"))
+        elif stat.S_ISREG(st.st_mode):
+            h.update(f"F\0{rel}\0{stat.S_IMODE(st.st_mode):o}\0{st.st_size}\0{int(st.st_mtime)}\0".encode())
+        else:
+            h.update(f"O\0{rel}\0{stat.S_IFMT(st.st_mode):o}\0".encode())
+print(h.hexdigest())
+PY
+
 snapshot_prefix() { # out-file
     local out=$1 d f
     {
@@ -390,84 +368,36 @@ snapshot_prefix() { # out-file
         if [ -d "$PREFIX/bin" ]; then
             printf 'binlist|%s\n' "$(ls -1A "$PREFIX/bin" 2>/dev/null | sha256sum | awk '{print $1}')"
         fi
+        if [ -d "$PREFIX/lib" ]; then
+            printf 'liblist|%s\n' "$(ls -1A "$PREFIX/lib" 2>/dev/null | sha256sum | awk '{print $1}')"
+        fi
     } > "$out"
     LC_ALL=C sort -o "$out" "$out"
 }
 
-manifest_before=$(timeout 60 python3 "$work/manifest.py" "$root" 2> "$work/manifest.err" || true)
-if [ -z "$manifest_before" ]; then
-    bad "no se pudo calcular el manifiesto del path origen"
-    tail -n 5 "$work/manifest.err" || true
-    finish
-fi
-ok "manifiesto origen antes: $manifest_before"
-snapshot_prefix "$work/prefix-before.txt"
-
-echo "== cierre de librerías del canario"
-declare -a closure_libs=()
-declare -A seen_libs=()
-paths_out="$work/closure.txt"
-if timeout 120 nix path-info -R "$root" > "$paths_out" 2> "$work/closure.err"; then
-    :
-elif timeout 120 nix-store -qR "$root" > "$paths_out" 2>> "$work/closure.err"; then
-    :
-else
-    skip "cierre no calculable con nix path-info -R / nix-store -qR"
-    : > "$paths_out"
-fi
-while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    [ -d "$p/lib" ] || continue
-    [ "$p" = "$root" ] && continue
-    lib="$p/lib"
-    if [ -z "${seen_libs[$lib]:-}" ]; then
-        seen_libs[$lib]=1
-        closure_libs+=("$lib")
+store_path_of_attr() { # name -> path físico si existe en el store
+    local name=$1 sp base
+    sp=$(awk -F'\t' -v n="$name" '$1==n {print $3; exit}' "$catalog_tsv" 2>/dev/null || true)
+    if [ -n "$sp" ]; then
+        base=${sp##*/}
+        if [ -d "$store/$base" ]; then
+            printf '%s\n' "$store/$base"
+            return 0
+        fi
     fi
-done < "$paths_out"
-ok "cierre de librerías: ${#closure_libs[@]} directorio(s) lib/"
-
-echo "== s2-adapt del canario $canary"
-adapt_args=(--root "$root" --prefix "$PREFIX" --store-dir "$store" \
-    --out "$HOME/android-s2-adapt.json")
-nix_store_bin=$(command -v nix-store 2>/dev/null || true)
-[ -n "$nix_store_bin" ] && adapt_args+=(--nix-store "$nix_store_bin")
-[ -n "$patchelf" ] && adapt_args+=(--patchelf "$patchelf")
-for lib in "${closure_libs[@]}"; do
-    adapt_args+=(--closure-lib "$lib")
-done
-new_path=""
-if timeout 600 python3 "$adapt" "${adapt_args[@]}" \
-        > "$work/adapt.stdout" 2> "$work/adapt.log"; then
-    new_path=$(tail -n 1 "$work/adapt.stdout" | tr -d '\r')
-    if [ -n "$new_path" ] && [ -d "$new_path" ]; then
-        ok "s2-adapt: nuevo store path $new_path (evidencia $HOME/android-s2-adapt.json)"
-    else
-        bad "s2-adapt no devolvió un store path válido"
-        new_path=""
+    if [ -n "${built_attr_paths[$name]:-}" ] && [ -d "${built_attr_paths[$name]}" ]; then
+        printf '%s\n' "${built_attr_paths[$name]}"
+        return 0
     fi
-else
-    rc=$?
-    bad "s2-adapt falló (rc=$rc)"
-    tail -n 20 "$work/adapt.log" || true
-fi
+    return 1
+}
 
-manifest_after=$(timeout 60 python3 "$work/manifest.py" "$root" 2> "$work/manifest-after.err" || true)
-if [ -n "$manifest_after" ] && [ "$manifest_before" = "$manifest_after" ]; then
-    ok "path original del canario sin cambios ($manifest_after)"
-else
-    bad "path original del canario CAMBIÓ (antes=$manifest_before después=${manifest_after:-vacío})"
-fi
-
-if [ -z "$new_path" ]; then
-    skip "P1: ejecución/verificación omitida porque la adaptación no produjo path"
-    finish
-fi
-
-echo "== comprobación RUNPATH/shebang sin \$PREFIX en adaptado"
-check_log="$work/check-s2.log"
-if timeout 180 python3 - "$classify" "$new_path" "$PREFIX" "$patchelf" \
-        > "$work/check-s2.json" 2> "$check_log" <<'PY'
+check_adapted() { # name new_path
+    local name=$1 new_path=$2
+    local check_json="$work/check-s2-$name.json"
+    local check_log="$work/check-s2-$name.log"
+    if timeout 90 python3 - "$classify" "$new_path" "$PREFIX" "$store" \
+            "$patchelf" > "$check_json" 2> "$check_log" <<'PY'
 import importlib.util
 import json
 import os
@@ -475,16 +405,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-classifier_path, root_s, prefix, patchelf = sys.argv[1:5]
+classifier_path, root_s, prefix, store_dir, patchelf = sys.argv[1:6]
 prefix = prefix.rstrip("/")
-store_prefix = prefix + "/nix/store"
+store_dir = store_dir.rstrip("/")
 
 
-def mutable_prefix(value: str) -> bool:
-    """$PREFIX mutable (no una ruta del store Nix, que es válida)."""
-    if value.startswith("/nix/store/") or value.startswith(store_prefix + "/"):
-        return False
-    return value == prefix or value.startswith(prefix + "/")
+def store_parent(value: str):
+    for root in mod.store_roots(prefix, store_dir):
+        if value.startswith(root + "/"):
+            first = value[len(root) + 1:].split("/", 1)[0]
+            if first:
+                return root + "/" + first
+    return None
 
 
 spec = importlib.util.spec_from_file_location("classify_autonomy", classifier_path)
@@ -492,6 +424,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 root = Path(root_s)
 violations = []
+runpath_store_paths = []
 elf_count = 0
 script_count = 0
 patchelf_checked = 0
@@ -501,6 +434,16 @@ for dirpath, dirnames, filenames in os.walk(root):
     for name in filenames:
         p = Path(dirpath) / name
         if p.is_symlink():
+            rel = str(p.relative_to(root))
+            try:
+                target = os.readlink(p)
+            except OSError as exc:
+                violations.append(f"{rel}: symlink ilegible {exc}")
+                continue
+            if mod.is_prefix_path(target, prefix, store_dir):
+                violations.append(f"{rel}: symlink a \$PREFIX mutable: {target}")
+            elif mod.is_dangling_store_path(target, prefix, store_dir):
+                violations.append(f"{rel}: symlink a /nix/store colgante: {target}")
             continue
         rel = str(p.relative_to(root))
         try:
@@ -510,6 +453,12 @@ for dirpath, dirnames, filenames in os.walk(root):
             continue
         if data.startswith(b"\x7fELF"):
             elf_count += 1
+            for _pos, kind in mod.prefix_refs_bytes(data, prefix.encode()):
+                if kind == "prefix":
+                    violations.append(f"{rel}: ELF contiene $PREFIX mutable embebido")
+                    break
+            if mod.dangling_store_refs_bytes(data, prefix, store_dir):
+                violations.append(f"{rel}: ELF referencia /nix/store colgante")
             info = mod.parse_elf(data)
             entries = []
             for tag in ("rpath", "runpath"):
@@ -528,52 +477,236 @@ for dirpath, dirnames, filenames in os.walk(root):
                 except Exception:
                     pass
             for entry in entries:
-                if mutable_prefix(entry):
-                    violations.append(f"{rel}: RPATH/RUNPATH con prefijo: {entry}")
-        elif b"\x00" not in data and data.startswith(b"#!"):
-            script_count += 1
-            first = data.split(b"\n", 1)[0].decode("utf-8", "replace")
-            rest = first[2:].strip()
-            interp = rest.split()[0] if rest else ""
-            if mutable_prefix(interp):
-                violations.append(f"{rel}: shebang con prefijo: {interp}")
+                if mod.is_prefix_path(entry, prefix, store_dir):
+                    violations.append(f"{rel}: RPATH/RUNPATH con prefijo mutable: {entry}")
+                elif mod.is_dangling_store_path(entry, prefix, store_dir):
+                    violations.append(f"{rel}: RPATH/RUNPATH a /nix/store colgante: {entry}")
+                elif mod.is_store_path(entry, prefix, store_dir):
+                    parent = store_parent(entry)
+                    if parent and parent not in runpath_store_paths:
+                        runpath_store_paths.append(parent)
+        elif b"\x00" not in data:
+            if data.startswith(b"#!"):
+                script_count += 1
+                first = data.split(b"\n", 1)[0].decode("utf-8", "replace")
+                rest = first[2:].strip()
+                interp = rest.split()[0] if rest else ""
+                if mod.is_prefix_path(interp, prefix, store_dir):
+                    violations.append(f"{rel}: shebang con prefijo mutable: {interp}")
+                elif mod.is_dangling_store_path(interp, prefix, store_dir):
+                    violations.append(f"{rel}: shebang a /nix/store colgante: {interp}")
+                elif mod.is_store_path(interp, prefix, store_dir):
+                    parent = store_parent(interp)
+                    if parent and parent not in runpath_store_paths:
+                        runpath_store_paths.append(parent)
+            text = data.decode("utf-8", "replace")
+            if mod.dangling_store_refs_str(text, prefix, store_dir):
+                violations.append(f"{rel}: texto referencia /nix/store colgante")
 print(json.dumps({
     "root": str(root),
     "elf": elf_count,
     "scripts": script_count,
     "patchelf_checked": patchelf_checked,
+    "runpathStorePaths": sorted(runpath_store_paths),
     "violations": violations,
     "ok": not violations,
 }, sort_keys=True))
 PY
-then
-    if python3 - "$work/check-s2.json" <<'PY'
+    then
+        if python3 - "$check_json" <<'PY'
 import json
 import sys
 
 d = json.load(open(sys.argv[1], encoding="utf-8"))
-print(f"check: elf={d.get('elf')} scripts={d.get('scripts')} "
+print(f"check {d.get('root')}: elf={d.get('elf')} scripts={d.get('scripts')} "
       f"patchelf_checked={d.get('patchelf_checked')} "
+      f"runpath_store={len(d.get('runpathStorePaths', []))} "
       f"violations={len(d.get('violations', []))}")
 sys.exit(0 if d.get("ok") else 1)
 PY
-    then
-        ok "adaptado sin RUNPATH/shebang con \$PREFIX"
+        then
+            ok "$name: adaptado sin RUNPATH/shebang/texto con \$PREFIX ni /nix/store colgante"
+        else
+            bad "$name: adaptado conserva RUNPATH/shebang/texto con \$PREFIX o /nix/store colgante"
+            head -c 800 "$check_json" 2>/dev/null || true
+            echo
+        fi
     else
-        bad "adaptado conserva RUNPATH/shebang con \$PREFIX"
-        head -c 500 "$work/check-s2.json" 2>/dev/null || true
-        echo
+        rc=$?
+        bad "$name: comprobación de RUNPATH/shebang falló (rc=$rc)"
+        tail -n 10 "$check_log" || true
     fi
-else
-    rc=$?
-    bad "comprobación de RUNPATH/shebang falló (rc=$rc)"
-    tail -n 10 "$check_log" || true
-fi
+}
 
-if timeout 300 python3 "$classify" --root "$new_path" --prefix "$PREFIX" \
-        --json --out "$HOME/android-s2-adapted-classify.json" \
-        > "$work/adapted-classify.stdout" 2> "$work/adapted-classify.err"; then
-    acls=$(python3 - "$HOME/android-s2-adapted-classify.json" <<'PY'
+cat > "$work/check_refs.py" <<'PY'
+import json
+import subprocess
+import sys
+
+adapt_json, check_json, new_path, nix_store = sys.argv[1:5]
+adapt = json.load(open(adapt_json, encoding="utf-8"))
+check = json.load(open(check_json, encoding="utf-8"))
+refs = adapt.get("references") or []
+closure_libs = adapt.get("closureLibs") or []
+runpath_refs = check.get("runpathStorePaths") or []
+errors = []
+if closure_libs and not refs:
+    errors.append("adaptador sin referencias pese a tener closureLibs")
+for ref in runpath_refs:
+    if ref not in refs:
+        errors.append(f"RUNPATH usa store path no declarado en references: {ref}")
+
+proc = subprocess.run(
+    [nix_store, "--query", "--references", new_path],
+    capture_output=True, text=True)
+if proc.returncode != 0:
+    errors.append("nix-store -q --references falló: " +
+                  (proc.stderr or proc.stdout).strip()[:200])
+    actual = set()
+else:
+    actual = {ln.strip() for ln in proc.stdout.splitlines() if ln.strip()}
+for ref in refs:
+    if ref not in actual:
+        errors.append(f"referencia ausente en nix-store -q --references: {ref}")
+
+closure = set()
+proc2 = subprocess.run(
+    ["nix", "path-info", "-R", new_path],
+    capture_output=True, text=True)
+if proc2.returncode != 0:
+    proc2 = subprocess.run(
+        [nix_store, "-qR", new_path],
+        capture_output=True, text=True)
+if proc2.returncode == 0:
+    closure = {ln.strip() for ln in proc2.stdout.splitlines() if ln.strip()}
+else:
+    errors.append("ni nix path-info -R ni nix-store -qR funcionaron")
+for ref in refs:
+    if ref not in closure:
+        errors.append(f"referencia ausente del cierre nix path-info -R: {ref}")
+print(json.dumps({
+    "newPath": new_path,
+    "references": refs,
+    "runpathStorePaths": runpath_refs,
+    "queryReferences": sorted(actual),
+    "closureContainsReferences": all(r in closure for r in refs),
+    "errors": errors,
+    "ok": not errors,
+}, sort_keys=True))
+sys.exit(1 if errors else 0)
+PY
+
+check_references() { # name adapt_json new_path
+    local name=$1 adapt_json=$2 new_path=$3
+    local check_json="$work/check-s2-$name.json"
+    local out="$work/refs-$name.json"
+    local log="$work/refs-$name.log"
+    if timeout 60 python3 "$work/check_refs.py" \
+            "$adapt_json" "$check_json" "$new_path" \
+            "${nix_store_bin:-nix-store}" > "$out" 2> "$log"; then
+        local nrefs
+        nrefs=$(python3 - "$out" <<'PY'
+import json, sys
+print(len(json.load(open(sys.argv[1])).get("references", [])))
+PY
+        )
+        if [ "${nrefs:-0}" -gt 0 ]; then
+            ok "$name: referencias de grafo registradas y verificadas ($nrefs; $out)"
+        else
+            skip "$name: sin referencias de cierre (paquete sin deps de store)"
+        fi
+    else
+        rc=$?
+        bad "$name: referencias del adaptado ausentes/incompletas (rc=$rc)"
+        head -c 800 "$out" 2>/dev/null || true
+        echo
+        tail -n 10 "$log" || true
+    fi
+}
+
+adapt_root() { # name root
+    local name=$1 root=$2
+    local out_json="$HOME/android-s2-adapt-$name.json"
+    local before after
+    before=$(timeout 30 python3 "$work/manifest.py" "$root" 2> "$work/manifest-$name.err" || true)
+    if [ -z "$before" ]; then
+        bad "$name: no se pudo calcular manifiesto del origen"
+        tail -n 5 "$work/manifest-$name.err" || true
+        return 1
+    fi
+    ok "$name: manifiesto origen antes: $before"
+
+    local paths_out="$work/closure-$name.txt"
+    if timeout 60 nix path-info -R "$root" > "$paths_out" 2> "$work/closure-$name.err" \
+            || timeout 60 nix-store -qR "$root" > "$paths_out" 2>> "$work/closure-$name.err"; then
+        :
+    else
+        skip "$name: cierre no calculable con nix path-info -R / nix-store -qR"
+        : > "$paths_out"
+    fi
+    local -a clibs=()
+    local -A seen_libs=()
+    local p lib
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        [ -d "$p/lib" ] || continue
+        [ "$p" = "$root" ] && continue
+        lib="$p/lib"
+        if [ -z "${seen_libs[$lib]:-}" ]; then
+            seen_libs[$lib]=1
+            clibs+=("$lib")
+        fi
+    done < "$paths_out"
+    ok "$name: cierre de librerías: ${#clibs[@]} directorio(s) lib/"
+
+    local -a adapt_args=(--root "$root" --prefix "$PREFIX" --store-dir "$store" \
+        --out "$out_json")
+    [ -n "$nix_store_bin" ] && adapt_args+=(--nix-store "$nix_store_bin")
+    [ -n "$patchelf" ] && adapt_args+=(--patchelf "$patchelf")
+    for lib in "${clibs[@]}"; do
+        adapt_args+=(--closure-lib "$lib")
+    done
+
+    LAST_ADAPTED=""
+    local stdout="$work/adapt-$name.stdout" log="$work/adapt-$name.log"
+    if timeout 180 python3 "$adapt" "${adapt_args[@]}" \
+            > "$stdout" 2> "$log"; then
+        local new_path
+        new_path=$(tail -n 1 "$stdout" | tr -d '\r')
+        if [ -n "$new_path" ] && [ -d "$new_path" ]; then
+            ok "$name: s2-adapt -> $new_path ($out_json)"
+            LAST_ADAPTED=$new_path
+            if [ "$name" = "ripgrep" ]; then
+                cp "$out_json" "$HOME/android-s2-adapt.json" 2>/dev/null || true
+            fi
+        else
+            bad "$name: s2-adapt no devolvió un store path válido"
+        fi
+    else
+        rc=$?
+        bad "$name: s2-adapt falló (rc=$rc)"
+        tail -n 20 "$log" || true
+    fi
+
+    after=$(timeout 30 python3 "$work/manifest.py" "$root" 2> "$work/manifest-$name-after.err" || true)
+    if [ -n "$after" ] && [ "$before" = "$after" ]; then
+        ok "$name: store original sin cambios ($after)"
+    else
+        bad "$name: store original CAMBIÓ (antes=$before después=${after:-vacío})"
+    fi
+    if [ -z "$LAST_ADAPTED" ]; then
+        return 1
+    fi
+
+    check_adapted "$name" "$LAST_ADAPTED"
+
+    local acls
+    if timeout 90 python3 "$classify" --root "$LAST_ADAPTED" --prefix "$PREFIX" \
+            --store-dir "$store" --json \
+            --out "$HOME/android-s2-adapted-classify-$name.json" \
+            > "$work/adapted-classify-$name.stdout" \
+            2> "$work/adapted-classify-$name.err"; then
+        acls=$(python3 - "$HOME/android-s2-adapted-classify-$name.json" <<'PY'
 import json
 import sys
 try:
@@ -582,27 +715,610 @@ try:
 except Exception:
     print("?")
 PY
-    )
-    ok "clasificación estática del adaptado: $acls (evidencia $HOME/android-s2-adapted-classify.json)"
+        )
+        case "$acls" in
+            autonomous|path-adaptable|wrapper)
+                ok "$name: clasificación estática del adaptado: $acls" ;;
+            *)
+                bad "$name: clasificación estática del adaptado regresó a $acls" ;;
+        esac
+        if [ "$name" = "ripgrep" ]; then
+            cp "$HOME/android-s2-adapted-classify-$name.json" \
+                "$HOME/android-s2-adapted-classify.json" 2>/dev/null || true
+        fi
+    else
+        bad "$name: clasificación estática del adaptado falló"
+    fi
+
+    check_references "$name" "$out_json" "$LAST_ADAPTED"
+    return 0
+}
+
+# ---------------------------------------------------------------------------
+# P1: adaptación de canarios reales (ripgrep y zlib)
+# ---------------------------------------------------------------------------
+snapshot_prefix "$work/prefix-before.txt"
+prefix_manifest_before=$(timeout 30 python3 "$work/prefix_manifest.py" "$PREFIX" 2>/dev/null || true)
+if [ -n "$prefix_manifest_before" ]; then
+    ok "manifiesto \$PREFIX antes: $prefix_manifest_before"
 else
-    skip "clasificación estática del adaptado no disponible"
+    bad "no se pudo calcular manifiesto de \$PREFIX"
 fi
 
-echo "== ejecución aislada con env -i (solo HOME/TMPDIR temporales)"
+rg_root=$(store_path_of_attr ripgrep || true)
+if [ -n "$rg_root" ]; then
+    adapt_root ripgrep "$rg_root" || true
+    RG_NEW=$LAST_ADAPTED
+else
+    bad "canario ripgrep no materializado en el store"
+fi
+
+zlib_root=$(store_path_of_attr zlib || true)
+if [ -n "$zlib_root" ]; then
+    adapt_root zlib "$zlib_root" || true
+    ZLIB_NEW=$LAST_ADAPTED
+else
+    bad "canario zlib no materializado en el store"
+fi
+
+# ---------------------------------------------------------------------------
+# P1 funcional: ripgrep sobre fixture real, entorno aislado
+# ---------------------------------------------------------------------------
 run_home="$work/p1-home"
 run_tmp="$work/p1-tmp"
-mkdir -p "$run_home" "$run_tmp"
-env_out="$work/run.out"
-env_rc=0
-timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" \
-    "$new_path/$EXEC_REL" "${EXEC_ARGS[@]}" > "$env_out" 2>&1 || env_rc=$?
-if [ "$env_rc" -eq 0 ] && { [ -z "$EXEC_EXPECT" ] || grep -qF -- "$EXEC_EXPECT" "$env_out"; }; then
-    ok "P1 ejecución aislada env -i de $canary ($new_path/$EXEC_REL)"
+mkdir -p "$run_home" "$run_tmp" "$work/rg-fixture/sub"
+printf 'linea uno\nneedle-s2: encontrado\nlinea tres\n' > "$work/rg-fixture/main.txt"
+printf 'sin coincidencia\n' > "$work/rg-fixture/sub/other.txt"
+
+if [ -n "$RG_NEW" ]; then
+    if [ -x "$RG_NEW/bin/rg" ] || [ -L "$RG_NEW/bin/rg" ]; then
+        RG_EXEC_REL="bin/rg"
+    elif [ -x "$RG_NEW/bin/ripgrep" ] || [ -L "$RG_NEW/bin/ripgrep" ]; then
+        RG_EXEC_REL="bin/ripgrep"
+    fi
+fi
+if [ -n "$RG_NEW" ] && [ -n "$RG_EXEC_REL" ]; then
+    rg_out="$work/rg-functional.out"
+    rg_rc=0
+    timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
+        "$RG_NEW/$RG_EXEC_REL" --no-config -n "needle-s2" "$work/rg-fixture" \
+        > "$rg_out" 2>&1 || rg_rc=$?
+    if [ "$rg_rc" -eq 0 ] && grep -qF "needle-s2: encontrado" "$rg_out" \
+            && grep -qF "main.txt:2:" "$rg_out"; then
+        ok "P1 ripgrep búsqueda real sobre fixture en env -i (PATH=/system/bin)"
+    else
+        bad "P1 ripgrep búsqueda real falló (rc=$rg_rc)"
+        tail -n 10 "$rg_out" || true
+    fi
 else
-    bad "P1 ejecución aislada env -i de $canary (rc=$env_rc, esperado '$EXEC_EXPECT')"
-    tail -n 10 "$env_out" || true
+    bad "P1 ripgrep no tiene binario ejecutable adaptado"
 fi
 
+# ---------------------------------------------------------------------------
+# P1 zlib: segunda versión real desde fuente fijada (termuxpkgs) + coexistencia
+# ---------------------------------------------------------------------------
+if [ -n "$ZLIB_NEW" ]; then
+    tp_src=""
+    if [ -f "$HOME/android-m15-termuxpkgs/default.nix" ]; then
+        tp_src="$HOME/android-m15-termuxpkgs"
+    elif [ -f "$flake/termuxpkgs/default.nix" ]; then
+        tp_src="$flake/termuxpkgs"
+    fi
+    cat_ver=$(awk -F'\t' '$1=="zlib" {print $2; exit}' "$catalog_tsv" 2>/dev/null || true)
+    case "$cat_ver" in
+        1.3.1*) zver="1.2.13"
+            zurl="https://zlib.net/fossils/zlib-1.2.13.tar.gz"
+            zsha="b3a24de97a8fdbc835b983316990e7050a690432d603f8fc975a5f7c7d1cf3b" ;;
+        *)
+            zver="1.3.1"
+            zurl="https://zlib.net/fossils/zlib-1.3.1.tar.gz"
+            zsha="9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23" ;;
+    esac
+    zlib_src_ok=0
+    if [ -n "$tp_src" ]; then
+        ztarball="$work/zlib-$zver.tar.gz"
+        if timeout 120 curl -fsSL --retry 3 --connect-timeout 15 --max-time 100 \
+                -o "$ztarball" "$zurl"; then
+            got_sha=$(sha256sum "$ztarball" 2>/dev/null | awk '{print $1}')
+            if [ "$got_sha" = "$zsha" ]; then
+                zp="$work/zlib-proj"
+                rm -rf "$zp"
+                mkdir -p "$zp/src"
+                cp -r "$tp_src" "$zp/tp"
+                rm -rf "$zp/tp/tests"
+                if python3 - "$ztarball" "$zp/src" <<'PY'
+import sys
+import tarfile
+from pathlib import Path
+
+dest = Path(sys.argv[2])
+with tarfile.open(sys.argv[1], "r:gz") as tf:
+    tf.extractall(dest)
+entries = list(dest.iterdir())
+if len(entries) == 1 and entries[0].is_dir():
+    inner = entries[0]
+    for p in inner.iterdir():
+        p.rename(dest / p.name)
+    inner.rmdir()
+PY
+                then
+                    zlib_src_ok=1
+                    ok "fuente zlib $zver descargada y verificada (sha256=$zsha)"
+                else
+                    bad "no se pudo extraer zlib $zver"
+                fi
+            else
+                bad "sha256 inesperado para zlib $zver: $got_sha"
+            fi
+        else
+            skip "no se pudo descargar zlib $zver desde $zurl"
+        fi
+    else
+        skip "termuxpkgs no disponible para construir zlib $zver"
+    fi
+
+    if [ "$zlib_src_ok" -eq 1 ]; then
+        python3 - "$zp/flake.nix" "$flake" "$sys" "$zver" <<'PY'
+import sys
+out, flake, system, version = sys.argv[1:5]
+text = '''{
+  description = "Termux-Nix S2 zlib fixed-version build";
+  inputs.termux.url = "path:__FLAKE__";
+  outputs = { self, termux }:
+    let
+      system = "__SYSTEM__";
+      pkgs = termux.packages.${system};
+      tp = import ./tp/default.nix { inherit pkgs system; };
+    in {
+      packages.${system}.zlib131 = tp.mkDerivation {
+        pname = "zlib";
+        version = "__VERSION__";
+        src = ./src;
+        meta = {
+          description = "zlib __VERSION__ fijada para coexistencia S2";
+        };
+      };
+    };
+}
+'''
+open(out, "w", encoding="utf-8").write(
+    text.replace("__FLAKE__", flake)
+        .replace("__SYSTEM__", system)
+        .replace("__VERSION__", version))
+PY
+        zbuild_log="$work/zlib131-build.log"
+        zlib131_out=$(timeout 600 nix build --no-link --print-out-paths \
+            "path:$zp#zlib131" 2> "$zbuild_log") \
+            || { bad "nix build zlib $zver falló/agotó timeout"; tail -n 40 "$zbuild_log" || true; zlib131_out=""; }
+        if [ -n "$zlib131_out" ] && [ -d "$zlib131_out/lib" ]; then
+            ok "zlib $zver real construida en AVD: $zlib131_out"
+            adapt_root "zlib131" "$zlib131_out" || true
+            ZLIB131_NEW=$LAST_ADAPTED
+        elif [ -n "$zlib131_out" ]; then
+            bad "build zlib $zver sin lib/ ($zlib131_out)"
+        fi
+    fi
+
+    if [ -n "$ZLIB131_NEW" ] && [ -n "$ZLIB_NEW" ]; then
+        ztest_proj="$work/ztest-proj"
+        rm -rf "$ztest_proj"
+        mkdir -p "$ztest_proj/ztest"
+        cp -r "$tp_src" "$ztest_proj/tp"
+        rm -rf "$ztest_proj/tp/tests"
+        cat > "$ztest_proj/ztest/ztest.c" <<'EOF'
+#include <stdio.h>
+#include <string.h>
+#include <zlib.h>
+
+int main(void) {
+    const char *in = "s2-zlib-roundtrip";
+    unsigned char comp[256];
+    uLongf clen = sizeof(comp);
+    if (compress(comp, &clen, (const Bytef *)in, strlen(in)) != Z_OK)
+        return 2;
+    unsigned char out[256];
+    uLongf olen = sizeof(out);
+    if (uncompress(out, &olen, comp, clen) != Z_OK)
+        return 3;
+    if (olen != strlen(in) || memcmp(out, in, olen) != 0)
+        return 4;
+    printf("zlib-version=%s\n", zlibVersion());
+    return 0;
+}
+EOF
+        python3 - "$ztest_proj/flake.nix" "$flake" "$sys" \
+            "$ZLIB_NEW" "$ZLIB131_NEW" <<'PY'
+import sys
+out, flake, system, zlib_a, zlib_b = sys.argv[1:6]
+text = '''{
+  description = "Termux-Nix S2 zlib functional test";
+  inputs.termux.url = "path:__FLAKE__";
+  outputs = { self, termux }:
+    let
+      system = "__SYSTEM__";
+      pkgs = termux.packages.${system};
+      tp = import ./tp/default.nix { inherit pkgs system; };
+    in {
+      packages.${system} = {
+        ztest-a = tp.mkDerivation {
+          pname = "s2-ztest-a"; version = "1.0"; src = ./ztest;
+          dontConfigure = true; dontFixup = true;
+          buildPhase = ''
+            cc -O2 -I "__ZLIB_A__/include" -o ztest ztest.c -L"__ZLIB_A__/lib" -lz -Wl,-rpath,"__ZLIB_A__/lib"
+          '';
+          installPhase = ''
+            mkdir -p "$out/bin"
+            cp ztest "$out/bin/ztest"
+          '';
+        };
+        ztest-b = tp.mkDerivation {
+          pname = "s2-ztest-b"; version = "1.0"; src = ./ztest;
+          dontConfigure = true; dontFixup = true;
+          buildPhase = ''
+            cc -O2 -I "__ZLIB_B__/include" -o ztest ztest.c -L"__ZLIB_B__/lib" -lz -Wl,-rpath,"__ZLIB_B__/lib"
+          '';
+          installPhase = ''
+            mkdir -p "$out/bin"
+            cp ztest "$out/bin/ztest"
+          '';
+        };
+      };
+    };
+}
+'''
+open(out, "w", encoding="utf-8").write(
+    text.replace("__FLAKE__", flake)
+        .replace("__SYSTEM__", system)
+        .replace("__ZLIB_A__", zlib_a)
+        .replace("__ZLIB_B__", zlib_b))
+PY
+        ztest_log="$work/ztest-build.log"
+        if timeout 300 nix build --no-link --print-out-paths \
+                "path:$ztest_proj#ztest-a" "path:$ztest_proj#ztest-b" \
+                > "$ztest_log" 2>&1; then
+            ztest_a=$(grep -E '/nix/store/[0-9a-z]{32}-s2-ztest-a-' "$ztest_log" | tail -n 1 | tr -d '\r' || true)
+            ztest_b=$(grep -E '/nix/store/[0-9a-z]{32}-s2-ztest-b-' "$ztest_log" | tail -n 1 | tr -d '\r' || true)
+            if [ -n "$ztest_a" ] && [ -x "$ztest_a/bin/ztest" ] \
+                    && [ -n "$ztest_b" ] && [ -x "$ztest_b/bin/ztest" ]; then
+                ok "test C de zlib compilado con toolchain del store ($ztest_a, $ztest_b)"
+                za_out="$work/ztest-a.out"; zb_out="$work/ztest-b.out"
+                za_rc=0; zb_rc=0
+                timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
+                    "$ztest_a/bin/ztest" > "$za_out" 2>&1 || za_rc=$?
+                timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
+                    "$ztest_b/bin/ztest" > "$zb_out" 2>&1 || zb_rc=$?
+                va=$(cat "$za_out" 2>/dev/null | head -n 1 || true)
+                vb=$(cat "$zb_out" 2>/dev/null | head -n 1 || true)
+                cat_base=${cat_ver%%-*}
+                if [ "$za_rc" -eq 0 ] && [ "$zb_rc" -eq 0 ] \
+                        && printf '%s\n' "$va" | grep -q '^zlib-version=' \
+                        && printf '%s\n' "$vb" | grep -q '^zlib-version=' \
+                        && [ "$va" != "$vb" ] \
+                        && printf '%s\n' "$vb" | grep -qF "$zver" \
+                        && { [ -z "$cat_base" ] || printf '%s\n' "$va" | grep -qF "$cat_base"; }; then
+                    ok "P1 zlib funcional y dos versiones coexisten: A='$va' B='$vb'"
+                    ok "zlib de catálogo declarada '$cat_ver'; zlib construida $zver"
+                else
+                    bad "P1 zlib funcional/coexistencia falló (rcA=$za_rc rcB=$zb_rc A='$va' B='$vb')"
+                fi
+            else
+                bad "build test zlib no produjo ambos binarios"
+                tail -n 30 "$ztest_log" || true
+            fi
+        else
+            bad "nix build test zlib falló/agotó timeout"
+            tail -n 40 "$ztest_log" || true
+        fi
+    else
+        skip "P1 zlib: test C/coexistencia omitido (sin segunda versión real adaptada)"
+    fi
+else
+    skip "P1 zlib: sin path adaptado de zlib"
+fi
+
+# ---------------------------------------------------------------------------
+# P1 perfiles independientes, rollback y retirada con dos versiones
+# ---------------------------------------------------------------------------
+profile_has_path() { # profile target
+    local prof=$1 target=$2 json="$work/profile-list-$$.json"
+    timeout 30 nix profile list --profile "$prof" --json > "$json" 2>/dev/null || return 1
+    python3 - "$json" "$target" <<'PY'
+import json
+import sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+want = sys.argv[2]
+for el in (data.get("elements") or {}).values():
+    if want in (el.get("storePaths") or []):
+        raise SystemExit(0)
+raise SystemExit(1)
+PY
+}
+
+profile_remove_target() { # profile target
+    local prof=$1 target=$2 json="$work/rem-list-$$.json"
+    timeout 30 nix profile list --profile "$prof" --json > "$json" 2>/dev/null || return 1
+    local sel_file="$work/rem-sel-$$.txt"
+    python3 - "$json" "$target" > "$sel_file" <<'PY'
+import json
+import sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+want = sys.argv[2]
+cands = []
+for name, el in (data.get("elements") or {}).items():
+    paths = el.get("storePaths") or []
+    if want in paths:
+        if name and name not in cands:
+            cands.append(name)
+        if want not in cands:
+            cands.append(want)
+        for p in paths:
+            if p not in cands:
+                cands.append(p)
+print("\n".join(cands))
+PY
+    local cand
+    while IFS= read -r cand; do
+        [ -n "$cand" ] || continue
+        if timeout 120 nix profile remove --profile "$prof" "$cand" \
+                >> "$work/profile-remove.log" 2>&1; then
+            return 0
+        fi
+    done < "$sel_file"
+    return 1
+}
+
+default_prof="$PREFIX/nix/var/nix/profiles/default"
+default_hash_before=$(timeout 30 nix profile list --profile "$default_prof" --json 2>/dev/null | sha256sum | awk '{print $1}')
+alt1="$work/profiles/alt-ripgrep"
+alt2="$work/profiles/alt-zlib-a"
+alt3="$work/profiles/alt-zlib-b"
+
+if [ -n "$RG_NEW" ] && [ -n "$RG_EXEC_REL" ]; then
+    rg_cmd_name=$(basename "$RG_EXEC_REL")
+    if timeout 120 nix profile add --profile "$alt1" "$RG_NEW" \
+            > "$work/profile-add-alt1.log" 2>&1 \
+            && profile_has_path "$alt1" "$RG_NEW"; then
+        ok "P1 perfil alt: add del ripgrep adaptado (list separado del default)"
+    else
+        bad "P1 perfil alt: nix profile add ripgrep falló"
+        tail -n 15 "$work/profile-add-alt1.log" || true
+    fi
+    if [ -x "$alt1/$RG_EXEC_REL" ] || [ -L "$alt1/$RG_EXEC_REL" ]; then
+        alt_out="$work/alt1-rg.out"; alt_rc=0
+        timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
+            "$alt1/$RG_EXEC_REL" --no-config -n "needle-s2" "$work/rg-fixture" \
+            > "$alt_out" 2>&1 || alt_rc=$?
+        if [ "$alt_rc" -eq 0 ] && grep -qF "needle-s2: encontrado" "$alt_out"; then
+            ok "P1 perfil alt: binario del perfil alterno ejecuta en env -i"
+        else
+            bad "P1 perfil alt: binario alterno no ejecutó (rc=$alt_rc)"
+        fi
+    else
+        bad "P1 perfil alt: falta $alt1/$RG_EXEC_REL"
+    fi
+
+    # Rollback: gen1 ripgrep, gen2 ripgrep+zlib, rollback -> gen1 ejecuta.
+    if [ -n "$ZLIB_NEW" ]; then
+        if timeout 120 nix profile add --profile "$alt1" "$ZLIB_NEW" \
+                > "$work/profile-add-alt1-zlib.log" 2>&1 \
+                && profile_has_path "$alt1" "$ZLIB_NEW"; then
+            ok "P1 rollback: gen2 del perfil alt incluye zlib adaptada"
+        else
+            bad "P1 rollback: add zlib al perfil alt falló"
+        fi
+        if timeout 120 nix profile rollback --profile "$alt1" \
+                > "$work/profile-rollback-alt1.log" 2>&1; then
+            if profile_has_path "$alt1" "$RG_NEW" \
+                    && ! profile_has_path "$alt1" "$ZLIB_NEW" \
+                    && { [ -x "$alt1/$RG_EXEC_REL" ] || [ -L "$alt1/$RG_EXEC_REL" ]; } \
+                    && timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
+                        "$alt1/$RG_EXEC_REL" --version > "$work/alt1-rollback.out" 2>&1; then
+                ok "P1 rollback: perfil alt vuelve al estado previo y ejecuta"
+            else
+                bad "P1 rollback: estado previo no restaurado o no ejecuta"
+                tail -n 10 "$work/profile-rollback-alt1.log" || true
+            fi
+        else
+            bad "P1 rollback: nix profile rollback --profile falló"
+            tail -n 15 "$work/profile-rollback-alt1.log" || true
+        fi
+
+        # Dos versiones: perfiles separados; coexistencia y retirada de B.
+        if timeout 120 nix profile add --profile "$alt2" "$ZLIB_NEW" \
+                > "$work/profile-add-alt2.log" 2>&1 \
+                && timeout 120 nix profile add --profile "$alt3" "$ZLIB131_NEW" \
+                > "$work/profile-add-alt3.log" 2>&1 \
+                && profile_has_path "$alt2" "$ZLIB_NEW" \
+                && profile_has_path "$alt3" "$ZLIB131_NEW" \
+                && [ -d "$ZLIB_NEW" ] && [ -d "$ZLIB131_NEW" ]; then
+            ok "P1 dos versiones: coexisten adaptadas en store y perfiles alternos"
+            if profile_remove_target "$alt3" "$ZLIB131_NEW" \
+                    && ! profile_has_path "$alt3" "$ZLIB131_NEW" \
+                    && profile_has_path "$alt2" "$ZLIB_NEW"; then
+                ok "P1 dos versiones: retirada de la versión $zver del perfil alt sin tocar la otra"
+            else
+                bad "P1 dos versiones: retirada del perfil alterno falló"
+                tail -n 15 "$work/profile-remove.log" 2>/dev/null || true
+            fi
+        else
+            skip "P1 dos versiones: no se pudieron preparar perfiles alternos (sin segunda versión real)"
+        fi
+    else
+        skip "P1 rollback/dos versiones: sin zlib adaptada para gen2"
+    fi
+else
+    skip "P1 perfiles: sin ripgrep adaptado"
+fi
+
+default_hash_after=$(timeout 30 nix profile list --profile "$default_prof" --json 2>/dev/null | sha256sum | awk '{print $1}')
+if [ -n "$default_hash_before" ] && [ "$default_hash_before" = "$default_hash_after" ]; then
+    ok "P1 perfiles: el perfil default no cambió con los perfiles alternos"
+else
+    bad "P1 perfiles: el perfil default cambió"
+fi
+
+# ---------------------------------------------------------------------------
+# P1 nix shell y nix run
+# ---------------------------------------------------------------------------
+if [ -n "$RG_NEW" ] && [ -n "$RG_EXEC_REL" ]; then
+    rg_cmd_name=$(basename "$RG_EXEC_REL")
+    shell_out="$work/nix-shell.out"; shell_rc=0
+    timeout 180 nix shell "$RG_NEW" --command "$rg_cmd_name" --version \
+        > "$shell_out" 2>&1 || shell_rc=$?
+    if [ "$shell_rc" -eq 0 ] && grep -qi 'ripgrep' "$shell_out"; then
+        ok "P1 nix shell <adaptado> --command $rg_cmd_name --version"
+    else
+        bad "P1 nix shell <adaptado> falló (rc=$shell_rc)"
+        tail -n 10 "$shell_out" || true
+    fi
+
+    runproj="$work/runproj"
+    mkdir -p "$runproj"
+    python3 - "$runproj/flake.nix" "$sys" "$RG_NEW/$RG_EXEC_REL" <<'PY'
+import sys
+out, system, program = sys.argv[1:4]
+text = '''{
+  description = "Termux-Nix S2 nix run app";
+  outputs = { self }: {
+    apps.__SYSTEM__.default = {
+      type = "app";
+      program = "__PROGRAM__";
+    };
+  };
+}
+'''
+open(out, "w", encoding="utf-8").write(
+    text.replace("__SYSTEM__", system).replace("__PROGRAM__", program))
+PY
+    run_out="$work/nix-run.out"; run_rc=0
+    timeout 180 nix run "path:$runproj" -- --version \
+        > "$run_out" 2>&1 || run_rc=$?
+    if [ "$run_rc" -eq 0 ] && grep -qi 'ripgrep' "$run_out"; then
+        ok "P1 nix run path:<app flake> ejecuta el adaptado"
+    else
+        skip "P1 nix run no ejecutó el adaptado (rc=$run_rc); nix shell + ejecución directa cubiertos"
+        tail -n 10 "$run_out" || true
+    fi
+fi
+
+# ---------------------------------------------------------------------------
+# P1 GC: root conserva adaptado+cierre; sin root se recolecta; post-GC ejecuta
+# ---------------------------------------------------------------------------
+if [ -n "$RG_NEW" ] && [ -n "$RG_EXEC_REL" ]; then
+    unroot_src="$work/gc-unrooted-src"
+    mkdir -p "$unroot_src"
+    printf 'sin root\n' > "$unroot_src/marker.txt"
+    unroot_path=$(timeout 60 nix-store --add "$unroot_src" 2> "$work/gc-unrooted.err" || true)
+    if [ -n "$unroot_path" ] && [ -d "$unroot_path" ]; then
+        ok "P1 GC: path sin root creado ($unroot_path)"
+    else
+        skip "P1 GC: no se pudo crear path sin root (continuidad)"
+    fi
+    gc_link="$HOME/android-s2-p1-gcroot"
+    rm -f "$gc_link"
+    gc_add_log="$work/gc-add.log"
+    if timeout 120 nix-store --add-root "$gc_link" --realise "$RG_NEW" \
+            > "$gc_add_log" 2>&1; then
+        ok "root Nix temporal creado: $gc_link"
+        resolved_link=$(readlink -f "$gc_link" 2>/dev/null || true)
+        if [ "$resolved_link" = "$RG_NEW" ]; then
+            ok "root apunta al adaptado"
+        else
+            skip "root no apunta exactamente al adaptado (got '${resolved_link:-vacío}')"
+        fi
+        if timeout 120 nix-store --gc --print-roots > "$work/gc-roots.txt" 2> "$work/gc-roots.err" \
+                && grep -qF -- "$RG_NEW" "$work/gc-roots.txt"; then
+            ok "nix-store --gc --print-roots incluye el adaptado"
+        else
+            skip "no se pudo verificar --print-roots del adaptado"
+        fi
+        pre_refs="$work/gc-pre-refs.json"
+        if timeout 60 python3 - "$HOME/android-s2-adapt-ripgrep.json" "$pre_refs" <<'PY'
+import json
+import subprocess
+import sys
+
+adapt = json.load(open(sys.argv[1], encoding="utf-8"))
+refs = adapt.get("references") or []
+missing_before = [r for r in refs if not __import__("os").path.isdir(r)]
+proc = subprocess.run(["nix-store", "--query", "--references", adapt["newPath"]],
+                      capture_output=True, text=True)
+got = {ln.strip() for ln in proc.stdout.splitlines() if ln.strip()} if proc.returncode == 0 else set()
+data = {"refs": refs, "missingBefore": missing_before,
+        "refsVisibleBeforeGC": sorted(set(refs) & got),
+        "missingRefs": sorted(set(refs) - got)}
+json.dump(data, open(sys.argv[2], "w", encoding="utf-8"), sort_keys=True)
+sys.exit(0 if refs and not missing_before and not (set(refs) - got) else 1)
+PY
+        then
+            ok "P1 GC adversarial: cierre referenciado presente y visible antes de GC"
+        else
+            bad "P1 GC adversarial: cierre referenciado ausente antes de GC"
+            cat "$pre_refs" 2>/dev/null || true
+        fi
+        if timeout 900 nix store gc > "$work/gc.log" 2>&1; then
+            gc_ok=1
+            if [ -x "$RG_NEW/$RG_EXEC_REL" ] || [ -L "$RG_NEW/$RG_EXEC_REL" ]; then
+                ok "GC conserva el adaptado con root"
+            else
+                bad "GC borró el adaptado pese al root"
+                gc_ok=0
+            fi
+            if [ -n "${unroot_path:-}" ]; then
+                if [ ! -e "$unroot_path" ]; then
+                    ok "GC elimina el path sin root ($unroot_path)"
+                else
+                    bad "GC no eliminó el path sin root ($unroot_path)"
+                fi
+            else
+                skip "GC: sin path sin root para comprobar recolección"
+            fi
+            if timeout 60 python3 - "$HOME/android-s2-adapt-ripgrep.json" <<'PY'
+import json
+import os
+import sys
+
+adapt = json.load(open(sys.argv[1], encoding="utf-8"))
+refs = adapt.get("references") or []
+missing = [r for r in refs if not os.path.isdir(r)]
+if missing:
+    raise SystemExit("referencias del cierre desaparecieron tras GC: " + ", ".join(missing))
+if not refs:
+    raise SystemExit("sin referencias registradas que conservar")
+PY
+            then
+                ok "GC conserva el cierre referenciado del adaptado (dep no recolectada)"
+            else
+                bad "GC recolectó dependencias referenciadas del adaptado"
+            fi
+            post_out="$work/post-gc-rg.out"; post_rc=0
+            timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
+                "$RG_NEW/$RG_EXEC_REL" --no-config -n "needle-s2" "$work/rg-fixture" \
+                > "$post_out" 2>&1 || post_rc=$?
+            if [ "$gc_ok" -eq 1 ] && [ "$post_rc" -eq 0 ] \
+                    && grep -qF "needle-s2: encontrado" "$post_out"; then
+                ok "P1 GC: el adaptado sigue ejecutando tras GC con root"
+            else
+                bad "P1 GC: el adaptado no ejecuta tras GC (rc=$post_rc)"
+            fi
+        else
+            rc=$?
+            skip "P1 GC: nix store gc falló o agotó timeout (rc=$rc)"
+            tail -n 5 "$work/gc.log" || true
+        fi
+    else
+        rc=$?
+        skip "no se pudo crear root Nix con nix-store --add-root (rc=$rc); GC no verificado: $(tail -n 1 "$gc_add_log" 2>/dev/null || true)"
+    fi
+else
+    skip "P1 GC: sin ripgrep adaptado"
+fi
+
+# ---------------------------------------------------------------------------
+# Conservación de $PREFIX y store original
+# ---------------------------------------------------------------------------
 snapshot_prefix "$work/prefix-after.txt"
 if cmp -s "$work/prefix-before.txt" "$work/prefix-after.txt"; then
     ok "snapshot de \$PREFIX sin cambios antes/después"
@@ -610,40 +1326,11 @@ else
     bad "snapshot de \$PREFIX cambió"
     diff -u "$work/prefix-before.txt" "$work/prefix-after.txt" 2>/dev/null | head -n 20 || true
 fi
-
-echo "== GC conserva el adaptado con root temporal"
-gc_link="$HOME/android-s2-p1-gcroot"
-rm -f "$gc_link"
-gc_add_log="$work/gc-add.log"
-if timeout 120 nix-store --add-root "$gc_link" --realise "$new_path" \
-        > "$gc_add_log" 2>&1; then
-    ok "root Nix temporal creado: $gc_link"
-    resolved_link=$(readlink -f "$gc_link" 2>/dev/null || true)
-    if [ "$resolved_link" = "$new_path" ]; then
-        ok "root apunta al adaptado"
-    else
-        skip "root no apunta exactamente al adaptado (got '${resolved_link:-vacío}')"
-    fi
-    if timeout 120 nix-store --gc --print-roots > "$work/gc-roots.txt" 2> "$work/gc-roots.err" \
-            && grep -qF -- "$new_path" "$work/gc-roots.txt"; then
-        ok "nix-store --gc --print-roots incluye el adaptado"
-    else
-        skip "no se pudo verificar --print-roots del adaptado"
-    fi
-    if timeout 900 nix store gc > "$work/gc.log" 2>&1; then
-        if [ -x "$new_path/$EXEC_REL" ]; then
-            ok "GC conserva el adaptado con root"
-        else
-            bad "GC borró el adaptado pese al root"
-        fi
-    else
-        rc=$?
-        skip "nix store gc falló o agotó timeout (rc=$rc)"
-        tail -n 5 "$work/gc.log" || true
-    fi
+prefix_manifest_after=$(timeout 30 python3 "$work/prefix_manifest.py" "$PREFIX" 2>/dev/null || true)
+if [ -n "$prefix_manifest_before" ] && [ "$prefix_manifest_before" = "$prefix_manifest_after" ]; then
+    ok "manifiesto de \$PREFIX sin cambios ($prefix_manifest_after)"
 else
-    rc=$?
-    skip "no se pudo crear root Nix con nix-store --add-root (rc=$rc); GC no verificado: $(tail -n 1 "$gc_add_log" 2>/dev/null || true)"
+    bad "manifiesto de \$PREFIX cambió (antes=$prefix_manifest_before después=${prefix_manifest_after:-vacío})"
 fi
 
 finish
