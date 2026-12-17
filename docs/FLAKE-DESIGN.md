@@ -147,3 +147,221 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
 - Queda pendiente un flake remoto único que combine `x86_64-android` y
   `aarch64-android` bajo referencias `github:`/tarball, y lockfiles de
   proyecto contra snapshots concretos (base ya disponible: ids de snapshot).
+  El diseño oficial está en las secciones siguientes; la ejecución en CI de
+  `ci/flake-commands.sh` y `ci/flake-remote.sh` es el siguiente paso
+  (workflow G) y aún no tiene log en este repositorio.
+
+## Subcomandos de flake: cobertura y decisiones para Nix 2.36
+
+`ci/flake-commands.sh FLAKE_DIR` complementa a `ci/flake-eval.sh` (que no se
+modifica) y cubre, sin construir paquetes del catálogo ni descargar `.deb`, con
+store lógico de Termux y Nix 2.36 oficial:
+
+1. `nix flake metadata --json "path:$FLAKE_DIR"` y `nix flake metadata` con la
+   entrada indirecta `termux` del registro local (JSON y salida humana). Se
+   validan `url`, `description`, `resolved`, `locked`, `path` y `locks`.
+   **Nota de Nix 2.36** (`src/nix/flake.cc:219-235`): el JSON de `metadata`
+   expone `locks` (contenido de `flake.lock`, con `root`/`nodes`) y **no** un
+   campo top-level `inputs`; `Inputs` solo aparece en la salida humana
+   (`src/nix/flake.cc:252-275`). El script comprueba la estructura real y no
+   inventa un campo `inputs` en JSON.
+2. `nix flake check --no-build "path:$FLAKE_DIR"`: `--no-build` existe en
+   Nix 2.36 (`src/nix/flake.cc:327-330`, `build = false`) y evalúa `checks`,
+   `packages`, `apps`, `devShells` y `templates` sin lanzar builds. Se mide el
+   tiempo y el delta de paths del store: en el catálogo, `checkDerivation`
+   fuerza `drvPath` de cada paquete (`src/nix/flake.cc:414-431`), lo que
+   materializa los `.drv` perezosos (`builtins.toFile`) pero **no** sustituye
+   ni construye salidas y no debe descargar `.deb`; el script acota el delta y
+   falla si aparece un `.deb`. Además crea un flake trivial local con
+   `checks.<system>.trivial` (como `ci/android-full.sh:713-725`) y verifica
+   `--no-build` y el build real del check trivial con `--print-out-paths`.
+3. Fixture de proyecto con inputs `path:`, `git+file://` (repo git local con
+   commits) y `tarball+file://` (`.tar.gz` local con `flake.nix`): `nix flake
+   lock` crea `flake.lock`, se comprueba `narHash` (`sha256-…`), `rev` de 40
+   hex y URLs `file://`; un segundo `lock` y un `eval --offline` no cambian el
+   lock. Se prueba `nix flake update <input>`, `nix flake lock
+   --update-input <input>` (alias deprecado que en 2.36 avisa pero funciona,
+   `src/libcmd/installables.cc:105-127`) y `nix flake update` de todos al
+   cambiar path/git/tarball; el lock y la evaluación (`value` y `textPath`
+   con `builtins.toFile`) cambian solo tras actualizar.
+4. Pin por `rev`/`narHash`: con el lock existente y `--offline` (flag global
+   de Nix 2.36, `src/nix/main.cc:133-140`), avanzar el repo git del input no
+   altera la evaluación: el `outPath` de `textPath` se reproduce sin red.
+   También se ejecuta `nix flake metadata --json --offline` sobre el fixture
+   con `flake.lock` y se validan `locks.nodes`: `narHash` de los tres inputs y
+   la `rev` vigente de `gitdep`.
+5. `nix flake archive --json --to file://$tmp/store` sobre el fixture (espera
+   `path` raíz e `inputs.<nombre>.path` y narinfos en el destino, delta acotado
+   de store, sin `.deb`) y sobre el flake del catálogo (sin inputs solo copia
+   la fuente del flake: un path de store; el script verifica `inputs` vacío si
+   no hay `flake.lock` y acota el delta).
+6. `nix flake init -t "path:$FLAKE_DIR#default"` en un directorio temporal y
+   `nix flake new -t "path:$FLAKE_DIR#default" DIR`: ambos copian todos los
+   ficheros de `templates/default` byte a byte (en particular `flake.nix`). La plantilla publicada no se
+   modifica; el script comprueba estáticamente que no contiene rutas del host
+   (`/home`, `/root`, `/tmp`, `/Users`, `$TMPDIR`/`$RUNNER_TEMP`, ruta del
+   repo), `glibc` ni `.deb`. Para evaluar el proyecto generado sin red en CI,
+   se fijan los inputs locales con
+   `--override-input termux "path:$FLAKE_DIR"` y
+   `--override-input termuxpkgs "path:$FLAKE_DIR/termuxpkgs"` (el template
+   apunta a la ruta de dispositivo `/data/data/com.termux/...` y a
+   `path:../..`); `--override-input` implica no escribir `flake.lock`. Se
+   valida `nix eval --offline --apply builtins.attrNames` sobre
+   `packages.x86_64-android` y `nix flake show --offline --all-systems
+   --no-write-lock-file`.
+7. Flake del catálogo sin inputs: si no hay `flake.lock`, el script copia
+   `flake.nix` a un temporal y ejecuta `nix flake update --offline`. En Nix
+   2.36 no hay entradas que actualizar, así que el comando debe terminar 0;
+   si creara un `flake.lock`, el script exige que su nodo raíz tenga `inputs`
+   vacío. El comportamiento observado se registra en el log de CI (no se
+   afirma sin ejecución).
+
+`ci/flake-remote.sh` prueba el flujo remoto/multiarch con un flake fixture
+que combina dos inputs locales en un solo flake:
+
+- `x86dep` (`git+file://` con commit local) expone
+  `packages."x86_64-android".fixture` y `armdep` (`tarball+file://` local con
+  `flake.nix`) expone `packages."aarch64-android".fixture`; el flake combinado
+  reexporta ambos bajo `packages.<system>` y se evalúa en un runner x86_64
+  con `system = <arch>-android`, sin `builtins.currentSystem`, sin construir
+  ni sustituir paquetes y sin depender de paquetes GNU/Linux del host.
+- Se ejecutan `nix flake lock`, `nix flake show --all-systems --json`,
+  `nix flake metadata --json`, `nix eval --offline` de ambos sistemas,
+  `nix flake update <input>`/`nix flake update` y la reproducción del
+  `outPath` pinneado por `rev`/`narHash` tras avanzar el repo git (y el
+  tarball antes de actualizar su lock).
+- Input `github:` opcional (por defecto `github:NixOS/templates`, sobrescribible
+  con `FLAKE_REMOTE_GITHUB_REPO`): si `nix flake lock` resuelve, se exige
+  `rev`/`narHash` en el lock; si falla por red o timeout se emite `SKIP`
+  honesto con motivo, nunca `FAIL` falso. Si falla por otro error de Nix, es
+  `FAIL`. No publica releases ni usa secretos.
+
+Ambos scripts se validan localmente con `bash -n` y tests estáticos en
+`tests/test_flake_commands.py`; su ejecución real con Nix 2.36 queda pendiente
+del job CI (ver "Estado" al final).
+
+## Flake remoto multiarch oficial
+
+El flake publicado por arquitectura (`cache/<arch>/termux-flake.tar.gz`)
+expone un solo `system` (`<arch>-android`). Para consumir ambas arquitecturas
+desde una referencia remota (`github:`, `git+https:`, tarball HTTP o snapshot)
+sin duplicar store paths, la forma oficial es un flake **agregador** pequeño
+que solo reexporta las salidas de los flakes por arquitectura:
+
+```nix
+{
+  description = "Nix for Termux: catálogo multiarch (x86_64-android + aarch64-android)";
+  inputs = {
+    # Referencias inmutables: snapshot firmado por id (tarball+https con
+    # narHash en flake.lock) o git/github pinneado por rev+narHash.
+    x86_64.url = "tarball+https://.../cache/x86_64/flake-<sid>x86.tar.gz";
+    aarch64.url = "tarball+https://.../cache/aarch64/flake-<sid>arm.tar.gz";
+  };
+  outputs = { self, x86_64, aarch64 }: {
+    packages = {
+      "x86_64-android" = x86_64.packages."x86_64-android";
+      "aarch64-android" = aarch64.packages."aarch64-android";
+    };
+    legacyPackages = {
+      "x86_64-android" = x86_64.legacyPackages."x86_64-android";
+      "aarch64-android" = aarch64.legacyPackages."aarch64-android";
+    };
+    apps = {
+      "x86_64-android" = x86_64.apps."x86_64-android";
+      "aarch64-android" = aarch64.apps."aarch64-android";
+    };
+    checks = {
+      "x86_64-android" = x86_64.checks."x86_64-android";
+      "aarch64-android" = aarch64.checks."aarch64-android";
+    };
+    templates = x86_64.templates.default;
+    lib = { termuxpkgs = x86_64.lib.termuxpkgs; };
+  };
+}
+```
+
+Reglas de diseño:
+
+- Los nombres de sistema son explícitos (`x86_64-android`, `aarch64-android`);
+  nunca `builtins.currentSystem` (en el runner sería un `*-linux` del host) ni
+  `nixpkgs`/glibc.
+- El agregador no construye ni evalúa derivaciones al despachar: cada
+  `packages.<system>` es el attrset del flake de su arquitectura, con el mismo
+  `outPath`/`drvPath` publicado y firmado en su cache. En un runner x86_64 se
+  puede evaluar y mostrar `--all-systems` sin tener toolchain aarch64; solo se
+  sustituye desde la cache de la arquitectura objetivo cuando se construye en
+  el dispositivo/CI correspondiente.
+- Un `flake.lock` de proyecto contra el agregador fija cada input por `rev`
+  (git/github) y/o `narHash` (tarball/path); el propio agregador debe
+  publicarse con su `flake.lock` o generarse con URLs de snapshot inmutables
+  para que un `nix flake lock` sea reproducible. `nix flake metadata --json`
+  (que expone `locks`) y `nix flake archive` son la base para inspeccionar y
+  transportar el cierre de fuentes sin red.
+- La plantilla (`templates/default`) puede compartirse del flake x86_64 (es
+  independiente de la arquitectura), pero sus instrucciones deben usar
+  inputs fijables por `flake.lock`/snapshot y documentar el override local de
+  CI; no debe incrustar rutas del host ni `glibc`.
+
+## Snapshots inmutables, reproducción y retención
+
+Requisitos para que un lockfile de proyecto sea reproducible:
+
+1. **Inmutabilidad**: el tarball del flake de cada arquitectura se publica con
+   nombre direccionado por snapshot (`flake-<arch>-<sid>.tar.gz` y su `.sig`,
+   ya archivados en `catalog-snapshots` por `scripts/publish-cache.sh:648-658`)
+   y nunca se sobrescribe con contenido distinto. El `snapshot.json` firmado
+   ata `catalog.tsv`, `manifest.json` y `termux-flake.tar.gz` por sha256 y
+   tamaño (`scripts/publish-cache.sh:520-560`); el `flake.lock` de un proyecto
+   añade `narHash`/`rev` del input, de modo que si el artefacto cambia Nix
+   falla con `NAR hash mismatch` en lugar de evaluar otra cosa.
+2. **Artefactos retenidos**: un lockfile fija el `outPath` (evaluación
+   reproducible mientras exista el flake), pero **realizar** ese `outPath` en
+   un dispositivo nuevo requiere que sigan disponibles los `narinfo` (en
+   Pages/índice) y los NAR referenciados (assets de Releases), además de las
+   firmas/`trusted-public-keys`. Un snapshot solo es reproducible si sus
+   artefactos referenciados (metadatos, flake, narinfos y NAR de los store
+   paths que promete) siguen disponibles.
+3. **Retención declarada, no infinita**: `publish-cache.sh` mantiene los
+   últimos 20 snapshots por arquitectura en el índice histórico
+   `snapshots-<arch>.json` y borra los assets de los retirados
+   (`scripts/publish-cache.sh:666-697`); los NAR se comparten por store path
+   (no se duplican ni se borran por snapshot). No se debe prometer
+   conservación indefinida sin capacidad: la política es una ventana finita
+   (20 snapshots de metadatos/flake por arquitectura) más la retención de los
+   assets de NAR del Release, que debe auditarse/declararse aparte. Si un
+   snapshot sale de la ventana o se poda un NAR, su lockfile seguirá
+   evaluando el mismo `outPath` pero la sustitución puede fallar; el cliente
+   debe tratar ese fallo como artefacto no retenido, no como corrupción.
+4. **Falta coordinar con el frente de publicación** (sin tocar
+   `scripts/publish-cache.sh` en este frente):
+   - publicar un manifiesto/flake agregador multiarch por snapshot (o por
+     commit reproducible) con los ids de snapshot de ambas arquitecturas y su
+     `sha256`/`narHash` de flake, firmado y archivado junto a los snapshots;
+   - exponer URLs inmutables por snapshot para el flake de cada arquitectura
+     (los assets `flake-<arch>-<sid>.tar.gz` ya existen en el Release; falta
+     un índice/URL estable que el flake remoto pueda referenciar sin
+     depender del `current` mutable de Pages);
+   - registrar en `snapshot.json` (o manifiesto asociado) el `narHash` del
+     flake ya extraído si se quiere que el lockfile se pueda construir sin
+     descargar/recalcular, y declarar la retención explícita de NAR/narinfos
+     junto a la ventana de 20 snapshots;
+   - documentar la política de poda de assets de NAR para que "snapshot
+     retenido" implique un conjunto verificable de store paths disponibles.
+
+## Estado
+
+- `docs/COMPATIBILITY.md` §C mantiene los subcomandos `metadata`, `check`,
+  `update`, `lock`, `archive`, `init`, `new`, inputs git/github y pin por
+  `narHash` como **implementados sin evidencia de ejecución** hasta que el
+  workflow G ejecute `ci/flake-commands.sh` y `ci/flake-remote.sh` en CI con
+  Nix 2.36 y se publiquen los logs/artefactos del run. No se marca nada como
+  validado en este documento.
+- Dependencias para G (workflow): reutilizar el entorno de `flake-eval.yml`
+  (Nix 2.36 oficial, `NIX_STORE_DIR` lógico de Termux, `NIX_CONF_DIR` con
+  `system = $ARCH-android`, cache firmada) y, tras generar el flake, ejecutar
+  `bash ci/flake-commands.sh "$RUNNER_TEMP/termux-flake"` y
+  `bash ci/flake-remote.sh` (este último puede correr en un job Linux sin
+  catálogo; requiere `git`, `tar`, `python3`, `timeout` y red solo para el
+  check opcional `github:`). La validación en AVD/teléfono de locks contra
+  snapshots y del flake remoto multiarch sigue pendiente; en CI se cubre la
+  evaluación, no el build/ejecución en Android.
