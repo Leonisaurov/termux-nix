@@ -107,6 +107,11 @@ class SnapshotUpdateTests(unittest.TestCase):
             p = d / name
             comps[name] = {"sha256": sha256_file(p),
                            "size": p.stat().st_size}
+        # Componente opcional como en la publicación real (pkg_update no lo
+        # descarga; la firma del snapshot lo ata pero no lo exige local).
+        (d / "manifest.json").write_text('{"arch": "x86_64"}\n')
+        comps["manifest.json"] = {"sha256": sha256_file(d / "manifest.json"),
+                                  "size": (d / "manifest.json").stat().st_size}
         canonical = {
             "arch": arch,
             "components": {k: {"sha256": v["sha256"], "size": v["size"]}

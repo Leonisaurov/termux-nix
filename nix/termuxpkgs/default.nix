@@ -17,8 +17,8 @@
 , overlays ? [ ]
 }:
 let
-  libBase = import ./lib.nix;
-  overlaysLib = import ./overlays.nix;
+  libBase = import ./lib.nix { };
+  overlaysLib = import ./overlays.nix { };
 
   effectivePkgs = overlaysLib.applyOverlays (pkgs // overrides) overlays;
 

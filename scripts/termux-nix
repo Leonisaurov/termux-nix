@@ -1457,7 +1457,14 @@ for name, meta in comps.items():
         sys.exit(f"componente inválido en snapshot: {name!r}")
     if not isinstance(meta, dict) or not isinstance(meta.get("sha256"), str):
         sys.exit(f"componente sin sha256: {name}")
+    if "size" in meta and not isinstance(meta["size"], int):
+        sys.exit(f"componente con size inválido: {name}")
     path = os.path.join(root, name)
+    # Los componentes obligatorios deben estar presentes; los opcionales
+    # (p. ej. manifest.json/nix-cache-info) se verifican si el consumidor los
+    # descargó, sin exigir que pkg_update los baje.
+    if name not in required and not os.path.isfile(path):
+        continue
     if not os.path.isfile(path):
         sys.exit(f"falta componente del snapshot: {name}")
     h = hashlib.sha256()
@@ -1471,7 +1478,7 @@ for name, meta in comps.items():
             size += len(chunk)
     if h.hexdigest() != meta["sha256"]:
         sys.exit(f"sha256 no coincide para {name}")
-    if "size" in meta and int(meta["size"]) != size:
+    if "size" in meta and meta["size"] != size:
         sys.exit(f"tamaño no coincide para {name}")
 
 canonical = {
@@ -2108,7 +2115,7 @@ pkg_upgrade_modern() {
 }
 
 pkg_reinstall_modern() {
-    local name path want attr prev p elem attr2 orig t_total=0
+    local name path want attr prev p elem orig t_total=0
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
     require_python3
     timing_start
