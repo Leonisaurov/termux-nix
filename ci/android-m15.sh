@@ -176,6 +176,9 @@ tool_installables=()
 for n in "${tool_names[@]}"; do tool_installables+=("termux#$n"); done
 printf '== cierre toolchain (%s): %s\n' "${#tool_names[@]}" "${tool_names[*]}" > "$tool_log"
 if timeout -k 15 1200 nix build --no-link --print-out-paths \
+        --option http-connections 4 --option max-substitution-jobs 2 \
+        --option stalled-download-timeout 30 --option connect-timeout 10 \
+        --option filetransfer-retry-attempts 2 --option fallback false \
         "${tool_installables[@]}" >> "$tool_log" 2>&1; then
     n_tool_paths=$(grep -Ec '^/.*/nix/store/[0-9a-z]{32}-' "$tool_log" || true)
     if [ "$n_tool_paths" -ge "${#tool_names[@]}" ]; then
