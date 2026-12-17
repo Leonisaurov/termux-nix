@@ -1315,7 +1315,12 @@ handle_conffile() { # source target rel
 
     if [ ! -e "$target" ] && [ ! -L "$target" ]; then
         ensure_dir "$(dirname "$target")"
-        [ "$DRY_RUN" -eq 1 ] || cp -p "$source" "$target"
+        if [ "$DRY_RUN" -eq 0 ]; then
+            cp -p "$source" "$target"
+            # El store es inmutable (0444): un conffile instalado debe poder
+            # editarlo el usuario como en dpkg.
+            chmod u+w "$target"
+        fi
         record conffile-new "$target" "$source" "$new_hash" -
         return 0
     fi
@@ -1326,7 +1331,10 @@ handle_conffile() { # source target rel
         old_hash=$(sha256_of "$old_source")
         if [ "$user_hash" = "$old_hash" ] && [ "$new_hash" != "$old_hash" ]; then
             backup=$(backup_target "$target")
-            [ "$DRY_RUN" -eq 1 ] || cp -p "$source" "$target"
+            if [ "$DRY_RUN" -eq 0 ]; then
+                cp -p "$source" "$target"
+                chmod u+w "$target"
+            fi
             record conffile-replaced "$target" "$source" "$new_hash" "$backup"
             return 0
         fi
@@ -1336,7 +1344,10 @@ handle_conffile() { # source target rel
     if [ "$user_hash" != "$new_hash" ]; then
         dist=$target.dpkg-new
         if [ ! -e "$dist" ]; then
-            [ "$DRY_RUN" -eq 1 ] || cp -p "$source" "$dist"
+            if [ "$DRY_RUN" -eq 0 ]; then
+                cp -p "$source" "$dist"
+                chmod u+w "$dist"
+            fi
             record dpkg-new "$dist" "$source" "$new_hash" -
         fi
     fi

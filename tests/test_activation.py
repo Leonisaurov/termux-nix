@@ -1584,6 +1584,9 @@ class FastPathTests(unittest.TestCase):
                 {"bin/tool": "tool1\n", "etc/foo.conf": "v1\n"},
                 meta={"pkg": "conf1", "version": "1.0"},
                 conffiles=["etc/foo.conf"])
+            # En un store Nix real los ficheros son 0444: el conffile
+            # instalado debe quedar escribible para el usuario.
+            os.chmod(pkg1 / "etc/foo.conf", 0o444)
             pkg2 = self.make_package(
                 prefix, store, "conf-pkg2",
                 {"bin/old-tool": "old\n", "etc/obsolete.conf": "obs\n"},
@@ -1609,6 +1612,7 @@ class FastPathTests(unittest.TestCase):
                 {"bin/tool": "tool2\n", "etc/foo.conf": "v2\n"},
                 meta={"pkg": "conf1", "version": "2.0"},
                 conffiles=["etc/foo.conf"])
+            os.chmod(pkg1b / "etc/foo.conf", 0o444)
             gen_b = self.make_generation(
                 prefix, store, "bbb-conf", [pkg1b])
             res_b = self.run_tagged(

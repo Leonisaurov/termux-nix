@@ -162,7 +162,7 @@ PY
     fi
 fi
 
-attrs=(hello jq patchelf)
+attrs=(hello jq patchelf ripgrep)
 for extra in ${ANDROID_S2_EXTRA_ATTRS:-}; do
     attrs+=("$extra")
 done
@@ -285,7 +285,33 @@ set_exec_spec() { # name root -> EXEC_REL / EXEC_ARGS / EXEC_EXPECT
 
 root=""
 canary=""
-candidates=(hello jq ripgrep nano curl git neovim python openssl bash coreutils)
+# Preferir canarios que el clasificador real acaba de marcar como adaptables
+# o autónomos. El fail-closed de symlinks puede marcar rebuild-required a
+# binarios con symlinks colgantes de docs (p.ej. hello); no se fuerza su
+# adaptación.
+preferred=()
+if [ -s "$classify_json" ]; then
+    while IFS= read -r cname; do
+        [ -n "$cname" ] && preferred+=("$cname")
+    done < <(python3 - "$classify_json" <<'PYS2'
+import json
+import sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    raise SystemExit(0)
+rank = {"path-adaptable": 0, "autonomous": 1, "wrapper": 2}
+items = []
+for name, info in (data.get("packages") or {}).items():
+    if isinstance(info, dict) and info.get("class") in rank:
+        items.append((rank[info["class"]], name))
+items.sort()
+for _r, name in items:
+    print(name)
+PYS2
+)
+fi
+candidates=("${preferred[@]}" hello jq ripgrep nano curl git neovim python openssl bash coreutils)
 for cand in "${candidates[@]}"; do
     cand_root=$(store_path_of_attr "$cand" || true)
     [ -n "$cand_root" ] || continue
