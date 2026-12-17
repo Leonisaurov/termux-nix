@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Builder determinista de una derivación S2 a partir de un store path S1.
+
+Se ejecuta dentro del builder de la derivación S2 (en un runner Linux con el
+prefijo Termux falso) con ``python3`` del host. NO ejecuta binarios Termux:
+copia el store path origen, invoca el adaptador versionado ``s2-adapt.py``
+(con ``classify-autonomy.py`` materializados como input sources de la
+derivación) usando ``patchelf`` del host si se pasa, y copia el resultado a
+``--out`` con normalización determinista:
+
+- permisos: directorios 0555; ficheros 0444 o 0555 si eran ejecutables;
+- mtimes fijos (1 s tras epoch, sin timestamps en metadatos);
+- orden de recorrido ordenado por nombre;
+- añade a ``nix-support/termux-s2`` las líneas de procedencia del builder
+  (``builder``, ``recipe_attr``, ``recipe_origin``, ``result_class``).
+
+No modifica el origen: ``s2-adapt.py`` valida el manifiesto SHA-256 antes y
+después de adaptar. En ``--text-map``/``--map``/``--interpreter`` el token
+``@OUT@`` se sustituye por el store path de salida (``--out``), de modo que una
+receta declarativa puede reescribir ``$PREFIX`` a su propio output sin conocer
+el hash de antemano.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+BUILDER_ID = "s2-package-v1"
+
+
+class BuildError(Exception):
+    """Error de construcción (se reporta limpio, sin traceback)."""
+
+
+def _replace_out(values: list[str], out_path: str) -> list[str]:
+    return [value.replace("@OUT@", out_path) for value in values]
+
+
+def _copy_normalized(src: Path, dst: Path, metadata_extra: list[str]) -> None:
+    if dst.exists():
+        raise BuildError(f"el destino ya existe: {dst}")
+    if not src.is_dir():
+        raise BuildError(f"el árbol adaptado no es un directorio: {src}")
+    dst.mkdir(parents=True, mode=0o755)
+    dirs: list[Path] = []
+
+    def walk(sdir: Path, ddir: Path) -> None:
+        dirs.append(ddir)
+        try:
+            entries = sorted(os.scandir(sdir), key=lambda e: e.name)
+        except OSError as exc:
+            raise BuildError(f"no se pudo leer {sdir}: {exc}") from exc
+        for entry in entries:
+            try:
+                st = entry.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise BuildError(f"no se pudo inspeccionar {entry.path}: {exc}") from exc
+            target = ddir / entry.name
+            if stat.S_ISLNK(st.st_mode):
+                link_target = os.readlink(entry.path)
+                os.symlink(link_target, target)
+            elif stat.S_ISDIR(st.st_mode):
+                target.mkdir(mode=0o755)
+                walk(Path(entry.path), target)
+            elif stat.S_ISREG(st.st_mode):
+                try:
+                    shutil.copyfile(entry.path, target)
+                except OSError as exc:
+                    raise BuildError(f"no se pudo copiar {entry.path}: {exc}") from exc
+                mode = 0o555 if (stat.S_IMODE(st.st_mode) & 0o111) else 0o444
+                os.chmod(target, mode)
+            else:
+                raise BuildError(
+                    f"tipo de fichero no soportado en el payload: {entry.path}")
+
+    walk(src, dst)
+
+    meta_path = dst / "nix-support" / "termux-s2"
+    if not meta_path.is_file():
+        raise BuildError("el árbol adaptado no contiene nix-support/termux-s2")
+    base_lines = meta_path.read_text(encoding="utf-8").splitlines()
+    managed = ("builder=", "recipe_attr=", "recipe_origin=", "result_class=")
+    base_lines = [line for line in base_lines if not line.startswith(managed)]
+    os.chmod(meta_path, 0o644)
+    meta_path.write_text("\n".join(base_lines + metadata_extra) + "\n",
+                         encoding="utf-8")
+
+    epoch_ns = 1_000_000_000
+    # Ficheros y symlinks primero; directorios en orden inverso para que sus
+    # mtimes no cambien al escribir hijos.
+    for dirpath, _dirnames, filenames in os.walk(dst, topdown=True,
+                                                 followlinks=False):
+        parent = Path(dirpath)
+        for name in sorted(filenames):
+            fp = parent / name
+            try:
+                st = os.lstat(fp)
+            except OSError as exc:
+                raise BuildError(f"no se pudo normalizar {fp}: {exc}") from exc
+            if stat.S_ISLNK(st.st_mode):
+                try:
+                    os.utime(fp, ns=(epoch_ns, epoch_ns), follow_symlinks=False)
+                except OSError:
+                    pass
+                continue
+            mode = 0o555 if (stat.S_IMODE(st.st_mode) & 0o111) else 0o444
+            os.chmod(fp, mode)
+            os.utime(fp, ns=(epoch_ns, epoch_ns))
+    for d in sorted(dirs, key=lambda p: len(p.parts), reverse=True):
+        os.chmod(d, 0o555)
+        try:
+            os.utime(d, ns=(epoch_ns, epoch_ns))
+        except OSError as exc:
+            raise BuildError(f"no se pudo normalizar el directorio {d}: {exc}") from exc
+
+
+def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
+              classify_script: Path, patchelf: str | None,
+              closure_libs: list[str], rpath_mode: str, maps: list[str],
+              interpreters: dict[str, str], text_maps: list[str],
+              wraps: list[str], shebang_max: int, recipe_attr: str,
+              recipe_origin: str, builder_id: str) -> dict:
+    if not origin.is_dir():
+        raise BuildError(f"--origin inexistente o no es directorio: {origin}")
+    if not adapt_script.is_file():
+        raise BuildError(f"--adapt-script inexistente: {adapt_script}")
+    if not classify_script.is_file():
+        raise BuildError(f"--classify-script inexistente: {classify_script}")
+    if patchelf is not None:
+        if patchelf == "auto":
+            found = shutil.which("patchelf")
+            if found is None:
+                patchelf = None
+            else:
+                patchelf = found
+        elif not (Path(patchelf).is_file() and os.access(patchelf, os.X_OK)):
+            raise BuildError(f"--patchelf no ejecutable: {patchelf}")
+
+    out_abs = str(out)
+    maps = _replace_out(maps, out_abs)
+    text_maps = _replace_out(text_maps, out_abs)
+    interpreters = {k: v.replace("@OUT@", out_abs)
+                    for k, v in interpreters.items()}
+
+    out_existed_before = out.exists()
+    try:
+        with tempfile.TemporaryDirectory(prefix="s2-build-") as tmp_str:
+            tmp = Path(tmp_str)
+            scripts = tmp / "scripts"
+            scripts.mkdir()
+            adapt_copy = scripts / "s2-adapt.py"
+            classify_copy = scripts / "classify-autonomy.py"
+            shutil.copyfile(adapt_script, adapt_copy)
+            shutil.copyfile(classify_script, classify_copy)
+            stage_parent = tmp / "stage"
+            stage_parent.mkdir()
+            result_json = tmp / "adapt-result.json"
+
+            cmd = [sys.executable, str(adapt_copy),
+                   "--root", str(origin),
+                   "--prefix", prefix,
+                   "--stage-parent", str(stage_parent),
+                   "--out", str(result_json),
+                   "--json",
+                   "--rpath-mode", rpath_mode,
+                   "--shebang-max", str(shebang_max)]
+            for lib in closure_libs:
+                cmd += ["--closure-lib", lib]
+            if patchelf:
+                cmd += ["--patchelf", patchelf]
+            for entry in maps:
+                cmd += ["--map", entry]
+            for name in sorted(interpreters):
+                cmd += ["--interpreter", f"{name}={interpreters[name]}"]
+            for entry in text_maps:
+                cmd += ["--text-map", entry]
+            for rel in wraps:
+                cmd += ["--wrap", rel]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True,
+                                      timeout=1800)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise BuildError(f"no se pudo ejecutar s2-adapt.py: {exc}") from exc
+            if proc.returncode != 0:
+                detail = (proc.stderr or proc.stdout or "").strip()
+                raise BuildError(
+                    f"s2-adapt.py falló (rc={proc.returncode}): "
+                    f"{detail.splitlines()[-1] if detail else 'sin detalle'}")
+            try:
+                doc = json.loads(result_json.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise BuildError(f"resultado de s2-adapt.py ilegible: {exc}") from exc
+            adapted = Path(doc.get("newPath", ""))
+            if not adapted.is_dir():
+                raise BuildError(
+                    f"s2-adapt.py no devolvió un staging válido: {adapted}")
+            try:
+                adapted.resolve().relative_to(stage_parent.resolve())
+            except ValueError as exc:
+                raise BuildError(
+                    f"el staging adaptado escapa de --stage-parent: {adapted}") from exc
+
+            extra_meta = [
+                f"builder={builder_id}",
+                f"recipe_attr={recipe_attr}",
+                f"recipe_origin={recipe_origin}",
+                f"result_class={doc.get('resultClass', '')}",
+            ]
+            _copy_normalized(adapted, out, extra_meta)
+            return doc
+    except Exception:
+        if not out_existed_before and out.exists():
+            shutil.rmtree(out, ignore_errors=True)
+        raise
+
+
+def build_arg_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description="Construye una salida S2 determinista desde un store S1")
+    ap.add_argument("--origin", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--prefix", default="/data/data/com.termux/files/usr")
+    ap.add_argument("--adapt-script", type=Path, required=True)
+    ap.add_argument("--classify-script", type=Path, required=True)
+    ap.add_argument("--patchelf", default=None,
+                    help="ruta a patchelf del host o 'auto'")
+    ap.add_argument("--closure-lib", dest="closure_libs", action="append",
+                    default=[])
+    ap.add_argument("--rpath-mode", choices=("auto", "origin", "closure"),
+                    default="auto")
+    ap.add_argument("--map", dest="maps", action="append", default=[])
+    ap.add_argument("--interpreter", dest="interpreters", action="append",
+                    default=[], metavar="NAME=STORE")
+    ap.add_argument("--text-map", dest="text_maps", action="append", default=[])
+    ap.add_argument("--wrap", dest="wraps", action="append", default=[])
+    ap.add_argument("--shebang-max", type=int, default=255)
+    ap.add_argument("--recipe-attr", default="")
+    ap.add_argument("--recipe-origin", default="")
+    ap.add_argument("--builder-id", default=BUILDER_ID)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_arg_parser().parse_args(argv)
+    try:
+        interpreters: dict[str, str] = {}
+        for item in args.interpreters:
+            if "=" not in item:
+                raise BuildError(
+                    f"--interpreter espera NAME=STORE, recibido: {item!r}")
+            name, store_path = item.split("=", 1)
+            if not name or not store_path or name in interpreters:
+                raise BuildError(f"--interpreter inválido o duplicado: {item!r}")
+            interpreters[name] = store_path
+        doc = run_adapt(
+            origin=Path(os.path.abspath(str(args.origin))),
+            out=Path(os.path.abspath(str(args.out))),
+            prefix=args.prefix,
+            adapt_script=Path(args.adapt_script),
+            classify_script=Path(args.classify_script),
+            patchelf=args.patchelf,
+            closure_libs=list(args.closure_libs),
+            rpath_mode=args.rpath_mode,
+            maps=list(args.maps),
+            interpreters=interpreters,
+            text_maps=list(args.text_maps),
+            wraps=list(args.wraps),
+            shebang_max=args.shebang_max,
+            recipe_attr=args.recipe_attr,
+            recipe_origin=args.recipe_origin,
+            builder_id=args.builder_id,
+        )
+        print(json.dumps({
+            "schema": 1,
+            "node": "s2-build",
+            "builder": args.builder_id,
+            "origin": doc.get("origin"),
+            "originClass": doc.get("originClass"),
+            "resultClass": doc.get("resultClass"),
+            "transforms": len(doc.get("transforms", [])),
+        }, sort_keys=True), file=sys.stderr)
+        return 0
+    except BuildError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

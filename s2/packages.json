@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "packages": {
+    "ripgrep": {
+      "attr": "s2-ripgrep",
+      "origin": "ripgrep",
+      "closureDeps": ["pcre2"],
+      "tools": ["patchelf"],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": ["/data/data/com.termux/files/usr=@OUT@"],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": ""
+    },
+    "zlib": {
+      "attr": "s2-zlib",
+      "origin": "zlib",
+      "closureDeps": [],
+      "tools": ["patchelf"],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": ["/data/data/com.termux/files/usr=@OUT@"],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": ""
+    }
+  }
+}

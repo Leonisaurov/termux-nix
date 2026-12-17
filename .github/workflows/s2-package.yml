@@ -1,0 +1,381 @@
+name: s2-package
+
+# Construye derivaciones S2 reproducibles (s2/packages.json) en runner Linux
+# con Nix 2.36 oficial, store lógico de Termux, prefijo falso y la cache
+# publicada firmada (sustituye origen/cierre sin compilar paquetes Termux),
+# verifica las referencias con `nix-store -q --references` y publica los
+# outputs firmados en la cache HTTP plana (índice + NAR + manifiesto S2).
+# No declara `verified-s2`: eso exige evidencia P1 y revisión en la receta.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura a construir'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      packages:
+        description: 'Atributos S2 separados por espacios (vacío = todos los de la receta)'
+        default: ''
+        required: false
+      publish:
+        description: 'Firmar y publicar los outputs en la cache/release'
+        type: boolean
+        default: true
+  push:
+    paths:
+      - 's2/**'
+      - 'scripts/s2-package.py'
+      - 'scripts/s2-build.py'
+      - 'scripts/s2-verify.py'
+      - 'scripts/publish-s2.sh'
+      - 'scripts/gen-flake.py'
+      - 'scripts/s2-adapt.py'
+      - 'scripts/classify-autonomy.py'
+      - 'tests/test_s2_packages.py'
+      - 'tests/test_gen_flake.py'
+      - '.github/workflows/s2-package.yml'
+
+concurrency:
+  group: s2-package-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis, tests y YAML
+        run: |
+          set -euo pipefail
+          bash -n scripts/publish-s2.sh
+          python3 -m py_compile scripts/s2-package.py scripts/s2-build.py \
+            scripts/s2-verify.py scripts/gen-flake.py
+          python3 -m unittest tests.test_s2_packages tests.test_gen_flake -v
+          python3 - <<'PY'
+          try:
+              import yaml
+          except ImportError:
+              print("PyYAML no disponible; validación YAML omitida")
+          else:
+              with open(".github/workflows/s2-package.yml", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print("YAML OK")
+          PY
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch == 'x86_64' && '["x86_64"]' || inputs.arch == 'aarch64' && '["aarch64"]' || '["x86_64","aarch64"]') }}
+    concurrency:
+      group: publish-${{ matrix.arch }}
+      cancel-in-progress: false
+    env:
+      ARCH: ${{ matrix.arch }}
+    outputs:
+      published: ${{ steps.publish-result.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso y herramientas del host (python3/patchelf)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq patchelf
+          sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh python3 patchelf mkdir cp rm mv find head printf \
+                      cat sed grep tar xz gzip env ls chmod touch mktemp \
+                      sha256sum readlink dirname basename sort comm awk stat date; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          "$PREFIX/bin/bash" --version | head -1
+          "$PREFIX/bin/python3" --version
+          "$PREFIX/bin/patchelf" --version
+
+      - name: Store lógico de Termux y nix.conf con cache publicada firmada
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          mkdir -p "$RUNNER_TEMP/nix-state" "$RUNNER_TEMP/nix-log" \
+            "$RUNNER_TEMP/nix-conf"
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          cat > "$RUNNER_TEMP/nix-conf/nix.conf" <<EOF
+          experimental-features = nix-command flakes
+          build-users-group =
+          sandbox = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          system = ${ARCH}-android
+          substituters = ${PAGES_URL}/cache/${ARCH}
+          trusted-public-keys = $(cat keys/cache-public.key)
+          require-sigs = true
+          http-connections = 4
+          max-substitution-jobs = 4
+          connect-timeout = 10
+          stalled-download-timeout = 60
+          filetransfer-retry-attempts = 3
+          ssl-cert-file = /etc/ssl/certs/ca-certificates.crt
+          EOF
+          {
+            echo "NIX_STORE_DIR=$PREFIX/nix/store"
+            echo "NIX_STATE_DIR=$RUNNER_TEMP/nix-state"
+            echo "NIX_LOG_DIR=$RUNNER_TEMP/nix-log"
+            echo "NIX_CONF_DIR=$RUNNER_TEMP/nix-conf"
+          } >> "$GITHUB_ENV"
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$RUNNER_TEMP/nix-state"
+          export NIX_LOG_DIR="$RUNNER_TEMP/nix-log"
+          export NIX_CONF_DIR="$RUNNER_TEMP/nix-conf"
+          nix-store --init
+
+      - name: Generar flake del catálogo publicado con receta S2
+        run: |
+          set -euo pipefail
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-$ARCH" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages-$ARCH" \
+            "$RUNNER_TEMP/verify-index-$ARCH" >/dev/null
+          mkdir -p "$RUNNER_TEMP/catalog-meta-$ARCH"
+          python3 scripts/termux-apt-to-nix.py \
+            --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
+            --out-dir "$RUNNER_TEMP/catalog-meta-$ARCH" >/dev/null
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            "$PAGES_URL/cache/$ARCH/catalog.tsv"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog-$ARCH.tsv.sig" \
+            "$PAGES_URL/cache/$ARCH/catalog.tsv.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            -sigfile "$RUNNER_TEMP/catalog-$ARCH.tsv.sig" >/dev/null
+          python3 scripts/gen-flake.py \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --catalog-tsv "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            --arch "$ARCH" \
+            --out-dir "$RUNNER_TEMP/termux-flake-$ARCH" \
+            --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --report "$RUNNER_TEMP/s2-flake-report-$ARCH.json" \
+            --s2-packages s2/packages.json
+          test -s "$RUNNER_TEMP/termux-flake-$ARCH/s2-packages.json"
+          python3 - "$RUNNER_TEMP/termux-flake-$ARCH/s2-packages.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkgs = data.get("packages") or {}
+          if not pkgs:
+              raise SystemExit("el flake no expuso ningún paquete S2")
+          for attr in sorted(pkgs):
+              p = pkgs[attr]
+              print(f"S2 {attr}: out={p['outPath']} autonomy={p['meta']['autonomy']}")
+          PY
+
+      - name: Construir derivaciones S2 y verificar referencias
+        env:
+          S2_PACKAGES_INPUT: ${{ inputs.packages || '' }}
+        run: |
+          set -euo pipefail
+          flake="$RUNNER_TEMP/termux-flake-$ARCH"
+          mapfile -t attrs < <(python3 - "$flake/s2-packages.json" \
+              "${S2_PACKAGES_INPUT:-}" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkgs = data.get("packages") or {}
+          requested = sys.argv[2].split()
+          if not pkgs:
+              raise SystemExit("s2-packages.json sin paquetes S2")
+          if requested:
+              chosen = []
+              for token in requested:
+                  hits = [a for a, p in sorted(pkgs.items())
+                          if token in (a, p.get("origin"), p.get("recipe"))]
+                  if not hits:
+                      raise SystemExit(f"paquete S2 desconocido: {token}")
+                  for h in hits:
+                      if h not in chosen:
+                          chosen.append(h)
+              attrs = chosen
+          else:
+              attrs = sorted(pkgs)
+          print("\n".join(attrs))
+          PY
+          )
+          [ "${#attrs[@]}" -gt 0 ] || { echo "sin atributos S2 que construir" >&2; exit 1; }
+          reports="$RUNNER_TEMP/s2-verify-$ARCH"
+          rm -rf "$reports" && mkdir -p "$reports"
+          for attr in "${attrs[@]}"; do
+            echo "== construir $attr"
+            out=$(timeout 1800 nix build --no-link --print-out-paths \
+              "path:$flake#$attr")
+            drv=$(timeout 300 nix eval --raw \
+              "path:$flake#packages.$ARCH-android.$attr.drvPath")
+            echo "== verificar referencias $attr"
+            python3 scripts/s2-verify.py \
+              --s2-packages-json "$flake/s2-packages.json" \
+              --attr "$attr" \
+              --out-path "$out" \
+              --drv-path "$drv" \
+              --prefix "$PREFIX" \
+              --classify-script scripts/classify-autonomy.py \
+              --require-class autonomous \
+              --report-out "$reports/$attr.json"
+          done
+          python3 - "$RUNNER_TEMP/s2-build-report-$ARCH.json" "$reports" \
+            "$ARCH" "$flake/s2-packages.json" "$GITHUB_RUN_ID" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git rev-parse HEAD)" \
+            "$(patchelf --version 2>&1 | head -1)" "$(nix --version)" <<'PY'
+          import json, sys
+          from pathlib import Path
+          (out_path, reports_dir, arch, s2_json, run_id, date_s, commit,
+           patchelf_v, nix_v) = sys.argv[1:10]
+          s2 = json.load(open(s2_json))
+          packages = []
+          for report_path in sorted(Path(reports_dir).glob("*.json")):
+              rep = json.load(open(report_path))
+              pkg = (s2.get("packages") or {}).get(rep["attr"], {})
+              packages.append({
+                  "attr": rep["attr"],
+                  "origin": rep.get("origin", ""),
+                  "outPath": rep["outPath"],
+                  "drvPath": rep["drvPath"],
+                  "references": rep["references"],
+                  "drvReferences": rep["drvReferences"],
+                  "class": rep["class"],
+                  "autonomy": (pkg.get("meta") or {}).get("autonomy", ""),
+                  "evidence": pkg.get("evidence", ""),
+                  "run": pkg.get("run", ""),
+              })
+          doc = {
+              "schema": 1,
+              "mode": "s2-build",
+              "arch": arch,
+              "run": run_id,
+              "date": date_s,
+              "commit": commit,
+              "nix": nix_v,
+              "patchelf": patchelf_v,
+              "packages": packages,
+          }
+          Path(out_path).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+          print(json.dumps({"arch": arch, "built": len(packages)}, sort_keys=True))
+          PY
+
+      - name: Subir evidencia de build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s2-build-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/s2-build-report-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-verify-${{ matrix.arch }}
+            ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/s2-packages.json
+            ${{ runner.temp }}/s2-flake-report-${{ matrix.arch }}.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Firmar y publicar cache S2
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${CACHE_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CACHE_SECRET_KEY" >&2; exit 1; }
+          key=$RUNNER_TEMP/cache-secret.key
+          printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          meta_args=()
+          if [ -n "${METADATA_SECRET_KEY:-}" ]; then
+            meta_key=$RUNNER_TEMP/catalog-metadata.key.pem
+            printf '%s\n' "$METADATA_SECRET_KEY" > "$meta_key"
+            chmod 600 "$meta_key"
+            meta_args=(METADATA_KEY_FILE="$meta_key")
+          fi
+          cache_dir=$RUNNER_TEMP/s2-cache-$ARCH
+          rm -rf "$cache_dir" && mkdir -p "$cache_dir"
+          mapfile -t outs < <(python3 - "$RUNNER_TEMP/s2-build-report-$ARCH.json" <<'PY'
+          import json, sys
+          for p in json.load(open(sys.argv[1]))["packages"]:
+              print(p["outPath"])
+          PY
+          )
+          [ "${#outs[@]}" -gt 0 ] || { echo "sin outputs que publicar" >&2; exit 1; }
+          nix store sign --key-file "$key" "${outs[@]}"
+          nix copy --no-recursive --to "file://$cache_dir" "${outs[@]}"
+          WORK="$RUNNER_TEMP/publish-s2-$ARCH" \
+            CACHE_DIR="$cache_dir" \
+            KEY_FILE="$key" \
+            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+            ARCH="$ARCH" \
+            REPO="$GITHUB_REPOSITORY" \
+            RUN_ID="$GITHUB_RUN_ID" \
+            SOURCE_TAG=catalog-cache \
+            NAR_TAG_PREFIX="nar-s2-$ARCH" \
+            S2_TAG=s2-cache \
+            S2_PACKAGES_JSON="$RUNNER_TEMP/termux-flake-$ARCH/s2-packages.json" \
+            "${meta_args[@]}" \
+            GH_TOKEN="$GH_TOKEN" \
+            bash scripts/publish-s2.sh
+
+      - name: Marcar publicación
+        id: publish-result
+        if: ${{ github.event_name == 'push' || inputs.publish }}
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
+  pages:
+    needs: build
+    if: ${{ needs.build.outputs.published == 'true' }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Árbol de Pages (sitio + índices actualizados)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/build-pages-tree.sh "$RUNNER_TEMP/pages" "$GITHUB_REPOSITORY"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages
+      - id: deployment
+        uses: actions/deploy-pages@v4

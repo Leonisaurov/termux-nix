@@ -50,15 +50,26 @@ se acepta el mapa de paquetes en la raíz sin la clave ``packages``). Reglas:
   clase desconocida en una entrada ⇒ esa entrada se ignora ⇒ ``unclassified``
   y se anota en el informe (``autonomy.ignored``).
 
+Paquetes S2 (``--s2-packages RECIPE``): opcional. ``scripts/s2-package.py``
+calcula derivaciones input-addressed reproducibles con ``inputDrvs`` del
+origen/dependencias/herramientas y ``inputSrcs`` con los scripts versionados.
+Se exponen en el flake con su attr declarado (por defecto ``s2-<origen>``)
+sin tocar los atributos S1 (``ripgrep``, ``zlib``, ...) ni ``catalog.tsv``.
+``meta.autonomy`` es ``verified-s2`` solo con ``verified: true`` +
+``evidence``/``run`` + ``review`` y clase autónoma; sin evidencia queda
+``static:<clase>`` o ``unclassified`` (fail-closed).
+
 Uso:
     scripts/gen-flake.py --packages-json packages.json --arch x86_64 \
         --catalog-tsv catalog.tsv --out-dir build/termux-flake \
-        [--generated TIMESTAMP] [--report FILE] [--autonomy-json FILE]
+        [--generated TIMESTAMP] [--report FILE] [--autonomy-json FILE] \
+        [--s2-packages s2/packages.json]
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import shutil
 import sys
@@ -488,6 +499,18 @@ def load_catalog(path: Path) -> dict[str, tuple[str, str]]:
     return catalog
 
 
+def _load_s2_package_module():
+    path = Path(__file__).resolve().parent / "s2-package.py"
+    if not path.is_file():
+        raise SystemExit(f"gen-flake: falta el generador S2: {path}")
+    spec = importlib.util.spec_from_file_location("s2_package", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"gen-flake: no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 FLAKE_NIX = '''{
   description = "Nix for Termux: catálogo nativo Bionic/Android (termux-nix)";
 
@@ -500,6 +523,10 @@ FLAKE_NIX = '''{
     let
       data = builtins.fromJSON (builtins.readFile ./catalog.json);
       system = data.system;
+      # Paquetes S2 (opcional): datos de derivaciones reproducibles generados
+      # por scripts/s2-package.py. Si no hay receta, packages está vacío y el
+      # flake es idéntico al del catálogo S1.
+      s2Data = builtins.fromJSON (builtins.readFile ./s2-packages.json);
 
       # Recursivo: antes de añadir el .drv de un paquete deben existir los
       # .drv de sus dependencias (checkInvariants los lee del store). Nada
@@ -539,7 +566,44 @@ FLAKE_NIX = '''{
           };
         };
 
-      packages = builtins.mapAttrs (_: mkPkg) data.packages;
+      s1Packages = builtins.mapAttrs (_: mkPkg) data.packages;
+
+      # S2: los scripts versionados (s2-build.py, s2-adapt.py,
+      # classify-autonomy.py) se materializan con builtins.toFile; su store
+      # path de texto coincide con el embebido en el .drv de s2-packages.json.
+      # Los inputDrvs del .drv (origen S1, dependencias del cierre y
+      # herramientas) se fuerzan antes de toFile para que checkInvariants
+      # pueda leer sus .drv materializados.
+      s2Scripts = builtins.mapAttrs (name: s: builtins.toFile name s.content)
+        (s2Data.scripts or {});
+      mkS2Pkg = p:
+        let
+          inputDrvPaths = map (a: s1Packages.${a}.drvPath) p.inputDrvAttrs;
+          scriptPaths = map (n: s2Scripts.${n}) p.scriptNames;
+          drvPathForced = builtins.seq (builtins.deepSeq inputDrvPaths true)
+            (builtins.seq (builtins.deepSeq scriptPaths true)
+              (builtins.toFile (p.name + ".drv") p.drvContent));
+          outPathWithContext = builtins.seq drvPathForced
+            (builtins.appendContext p.outPath {
+              ${p.drvPath} = { outputs = [ "out" ]; };
+            });
+        in {
+          type = "derivation";
+          name = p.name;
+          pname = p.pname;
+          version = p.version;
+          system = p.system;
+          outputs = [ "out" ];
+          outputName = "out";
+          outPath = outPathWithContext;
+          drvPath = drvPathForced;
+          meta = p.meta // {
+            platforms = p.meta.platforms or [ system ];
+            autonomy = p.meta.autonomy or "unclassified";
+          };
+        };
+      s2Packages = builtins.mapAttrs (_: mkS2Pkg) (s2Data.packages or {});
+      packages = s1Packages // s2Packages;
 
       canaries = builtins.listToAttrs (map
         (n: { name = n; value = packages.${n}; })
@@ -632,7 +696,7 @@ def _coerce_autonomy(autonomy) -> tuple[dict[str, dict], dict[str, str]]:
 
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              out_dir: Path, generated: str | None,
-             autonomy=None) -> dict:
+             autonomy=None, s2_packages: Path | None = None) -> dict:
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
@@ -719,6 +783,39 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     autonomy_ignored = {k: autonomy_ignored[k]
                         for k in sorted(autonomy_ignored)}
 
+    s2_data = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "scripts": {},
+        "packages": {},
+    }
+    s2_report = {
+        "packages": 0,
+        "skipped": 0,
+        "skippedDetail": {},
+        "autonomy": {
+            "verified": 0,
+            "static": 0,
+            "unclassified": 0,
+            "ignored": {},
+        },
+    }
+    if s2_packages is not None:
+        s2_mod = _load_s2_package_module()
+        recipe = s2_mod.load_recipe(Path(s2_packages))
+        s2_data, s2_report = s2_mod.build_s2_packages(
+            packages=packages,
+            drvs=drvs,
+            exposed_s1=exposed,
+            recipe=recipe,
+            arch=arch,
+            system=system,
+            scripts_dir=Path(__file__).resolve().parent,
+            main_programs=MAIN_PROGRAMS,
+        )
+
     report = {
         "schema": 1,
         "arch": arch,
@@ -733,6 +830,12 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "static": autonomy_counts["static"],
             "unclassified": autonomy_counts["unclassified"],
             "ignored": autonomy_ignored,
+        },
+        "s2": {
+            "packages": s2_report["packages"],
+            "skipped": s2_report["skipped"],
+            "skipped_detail": s2_report["skippedDetail"],
+            "autonomy": s2_report["autonomy"],
         },
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -754,6 +857,15 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         for attr in sorted(exposed):
             e = exposed[attr]
             fh.write(f"{e['aptName']}\t{e['attr']}\t{e['outPath']}\n")
+    # Datos S2 (aunque estén vacíos el flake los lee): las derivaciones viven
+    # en s2-packages.json; packages.tsv sigue siendo solo el índice S1 para
+    # `pkg` (un attr S2 no sustituye ni pisa al paquete S1 del catálogo).
+    (out_dir / "s2-packages.json").write_text(
+        json.dumps(s2_data, sort_keys=True, separators=(",", ":")) + "\n")
+    with (out_dir / "s2-packages.tsv").open("w", encoding="utf-8") as fh:
+        for attr in sorted(s2_data["packages"]):
+            e = s2_data["packages"][attr]
+            fh.write(f"{attr}\t{e['origin']}\t{e['outPath']}\n")
     # Biblioteca termuxpkgs + plantillas + ejemplos completos dentro del
     # flake publicado, y manifiesto de hash del árbol empaquetado.
     repo_tp = Path(__file__).resolve().parent.parent / "nix" / "termuxpkgs"
@@ -790,13 +902,16 @@ def main() -> int:
     ap.add_argument("--report", type=Path, default=None)
     ap.add_argument("--autonomy-json", type=Path, default=None,
                     help="JSON de clasificación estática S2 (opcional)")
+    ap.add_argument("--s2-packages", type=Path, default=None,
+                    help="receta declarativa de paquetes S2 (p.ej. s2/packages.json)")
     args = ap.parse_args()
 
     autonomy = None
     if args.autonomy_json is not None:
         autonomy = load_autonomy_file(args.autonomy_json)
     report = generate(args.packages_json, args.arch, args.catalog_tsv,
-                      args.out_dir, args.generated, autonomy=autonomy)
+                      args.out_dir, args.generated, autonomy=autonomy,
+                      s2_packages=args.s2_packages)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

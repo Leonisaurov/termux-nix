@@ -25,6 +25,8 @@
 #                     (si está definida, la firma es obligatoria)
 #   PACKAGES_JSON     packages.json del conversor: si existe se genera y
 #                     publica el flake perezoso (termux-flake.tar.gz firmado)
+#   S2_PACKAGES       receta S2 (default: s2/packages.json del repo si existe)
+#                     que gen-flake.py incorpora al flake; no altera catalog.tsv
 set -euo pipefail
 export LC_ALL=C
 # nix store sign/verify son comandos de nix-command.
@@ -771,13 +773,23 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
       flake_generated=$prev_generated
     fi
   fi
+  s2_args=()
+  s2_recipe=${S2_PACKAGES:-}
+  if [ -z "$s2_recipe" ] && [ -f "$SCRIPT_DIR/../s2/packages.json" ]; then
+    s2_recipe=$SCRIPT_DIR/../s2/packages.json
+  fi
+  if [ -n "$s2_recipe" ]; then
+    [ -f "$s2_recipe" ] || die "falta la receta S2: $s2_recipe"
+    s2_args=(--s2-packages "$s2_recipe")
+  fi
   python3 "$SCRIPT_DIR/gen-flake.py" \
     --packages-json "$PACKAGES_JSON" \
     --catalog-tsv "$INDEX/catalog.tsv" \
     --arch "$ARCH" \
     --out-dir "$flake_dir" \
     --generated "$flake_generated" \
-    --report "$WORK/flake-report-$ARCH.json"
+    --report "$WORK/flake-report-$ARCH.json" \
+    "${s2_args[@]}"
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
     -czf "$INDEX/termux-flake.tar.gz" -C "$flake_dir" .
   rm -rf "$flake_dir"
