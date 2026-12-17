@@ -52,6 +52,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             "fetchzip", "fetchTarball", "callPackage", "callPackages",
             "overlays", "packagesFromDirectory", "mkPackages", "templates",
             "termuxpkgs", "system", "runCommand", "writeShellScriptBin",
+            "toolchain",
         ):
             self.assertIn(symbol, text)
         # La derivación debe ser nativa y usar el bash del catálogo.
@@ -60,6 +61,43 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("dontUnpack", text)
         self.assertIn("passthru", text)
         self.assertIn("fakeHash", (TP / "lib.nix").read_text())
+
+    def test_toolchain_declarativo_y_contexto(self):
+        text = (TP / "default.nix").read_text()
+        # Derivaciones reales del toolchain: sysroot fusionado, resource-dir y
+        # wrappers de clang. Sin preparar directorios en $HOME ni consultar el
+        # store al evaluar.
+        for token in (
+            "mkToolchainDerivation",
+            "toolchainSysroot",
+            "toolchainResource",
+            "toolchainCcWrapper",
+            "toolchainFlagsList",
+            "--sysroot=",
+            "-resource-dir=",
+            "-fuse-ld=lld",
+            "-fno-termux-rpath",
+            "TERMUXPKGS_SYSROOT",
+            "TERMUXPKGS_RESOURCE_DIR",
+            "outPathOf toolchainSysroot",
+            "outPathOf toolchainResource",
+            "PATH = coreutilsBin;",
+            "exec \"${clangOut}/bin/clang\"",
+            "exec \"${clangOut}/bin/clang++\"",
+        ):
+            self.assertIn(token, text, f"default.nix no contiene {token!r}")
+        # Propagación de contexto: outPathOf devuelve p.outPath (con contexto),
+        # no se descarta con unsafeDiscardStringContext ni se usa toString de
+        # attrsets; las rutas de path se interpolan (copia al store + contexto).
+        self.assertNotIn("unsafeDiscardStringContext", text)
+        self.assertNotIn("unsafeDiscardOutputDependency", text)
+        self.assertIn("then p.outPath", text)
+        self.assertIn('else if builtins.isPath v then "${v}"', text)
+        self.assertNotIn("builtins.isPath v then builtins.toString v", text)
+        self.assertIn("outPath = outPathWithContext", (ROOT / "scripts" / "gen-flake.py").read_text())
+        # El cierre del toolchain queda como inputDrv vía LD_LIBRARY_PATH y env.
+        self.assertIn("LD_LIBRARY_PATH = ldLibraryPath;", text)
+        self.assertIn("toolchain = {", text)
 
     def test_setup_sh_define_fases(self):
         text = (TP / "setup.sh").read_text()
@@ -71,6 +109,29 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertIn(fn, text)
         self.assertIn("--noprofile", (TP / "default.nix").read_text())
         self.assertIn("pipefail", (TP / "default.nix").read_text())
+        # configurePhase detecta configure, CMake y Meson; build/install usan
+        # cmake --build/--install, ninja/meson compile/install; sin /bin/sh.
+        for token in (
+            "cmake -S . -B",
+            "cmake --build",
+            "cmake --install",
+            "meson setup",
+            "meson compile",
+            "meson install",
+            "ninja -C",
+            "CMakeLists.txt",
+            "meson.build",
+        ):
+            self.assertIn(token, text, f"setup.sh no contiene {token!r}")
+        self.assertNotIn('SHELL="${make_shell:-/bin/sh}"', text)
+
+    def test_patch_shebangs_resuelve_env_generico(self):
+        text = (TP / "setup.sh").read_text()
+        self.assertIn("/usr/bin/env|/bin/env", text)
+        self.assertIn('command -v "$name"', text)
+        self.assertIn('case "$name" in', text)
+        self.assertIn("sin intérprete resoluble", text)
+        self.assertIn("patchShebangs()", text)
 
     def test_eval_smoke_referenciado_en_flake_eval(self):
         text = FLAKE_EVAL.read_text()
@@ -81,7 +142,18 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("drvPath", smoke)
         self.assertIn("fetchurl", smoke)
         self.assertIn("falla", smoke)
-        self.assertIn("FLAKE_DIR", smoke)
+        for token in (
+            "builtins.hasContext",
+            "builtins.getContext",
+            "probeContext",
+            "probeMetaNoContext",
+            "depDrvPath",
+            "nix derivation show",
+            "inputs.drvs",
+            "nix build hello reutiliza el outPath publicado",
+            "sin .deb",
+        ):
+            self.assertIn(token, smoke, f"eval-smoke.sh no contiene {token!r}")
 
     def test_bundle_copia_la_biblioteca(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,24 +198,40 @@ class TermuxpkgsStaticTests(unittest.TestCase):
     def test_android_m15_cierre_toolchain_y_build_c(self):
         text = CI_M15.read_text()
         self.assertIn("RESULTADO: FAILS=%s", text)
-        # Cierre transitivo desde catalog.json con fallback medido.
         self.assertIn("catalog.json", text)
         for root in ("clang", "binutils", "make", "pkg-config", "patchelf"):
             self.assertIn(f'"{root}"', text)
         for pkg in ("ndk-sysroot", "libcompiler-rt", "libc++", "lld", "llvm"):
             self.assertIn(f'"{pkg}"', text)
-        self.assertIn("get(\"deps\"", text)
         self.assertIn("nix build --no-link --print-out-paths", text)
-        # Proyecto C real y descubrimiento de sysroot/resource-dir.
+        # Proyecto C real con biblioteca dinámica, C++, configure y CMake/Meson
+        # condicionales; el toolchain lo resuelve Nix (sin flags manuales).
         self.assertIn("src/hello.c", text)
         self.assertIn("termuxpkgs-c-ok", text)
         self.assertIn("Makefile", text)
-        self.assertIn("--sysroot", text)
-        self.assertIn("-resource-dir", text)
-        self.assertIn("-fno-termux-rpath", text)
+        for attr in ("#native", "#c-smoke", "#cxx-smoke",
+                     "#configure-smoke", "#cmake-smoke", "#meson-smoke"):
+            self.assertIn(attr, text, f"CI M15 no construye {attr}")
+        self.assertIn("termuxpkgs-cxx-ok", text)
+        self.assertIn("termuxpkgs-configure-ok", text)
+        self.assertIn("termuxpkgs-cmake-ok", text)
+        self.assertIn("termuxpkgs-meson-ok", text)
+        self.assertIn("libtpmsg.so", text)
+        self.assertIn("require-sigs", text)
         self.assertIn("path:$proj#native", text)
         self.assertIn("env -u LD_LIBRARY_PATH", text)
         self.assertIn('magic" = "7f454c46"', text)
+        self.assertIn("store inicial sin toolchain", text)
+        self.assertIn("TERMUXPKGS_SYSROOT", text)
+        # Sin prefetch/curl manual ni sysroot/resource flags/preparación en $HOME.
+        self.assertNotIn("curl ", text)
+        self.assertNotIn("local_cache", text)
+        self.assertNotIn("file://", text)
+        self.assertNotIn("--sysroot", text)
+        self.assertNotIn("-resource-dir", text)
+        self.assertNotIn("-fno-termux-rpath", text)
+        self.assertNotIn("android-m15-sysroot", text)
+        self.assertNotIn("android-m15-resource", text)
 
     def test_bash_syntax(self):
         for script in (TP / "setup.sh", SMOKE, BUNDLE, FLAKE_EVAL, CI_M15):
@@ -180,8 +268,8 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         text = CI_M15.read_text()
         self.assertIn('DT_RPATH, DT_RUNPATH', text)
         self.assertIn('RUNPATH/RPATH no permitido', text)
-        self.assertIn('catalog.json sin campo deps', text)
         self.assertIn('termuxpkgs del repositorio', text)
+        self.assertNotIn('catalog.json sin campo deps', text)
         import re
         timeouts = [int(x) for x in re.findall(
             r'(?<![\w-])timeout (?:-k \d+ )?(\d+)\b', text)]

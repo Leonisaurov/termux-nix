@@ -10,12 +10,16 @@ contenido ATerm exacto de cada derivación original a partir de
 ``packages.json`` y emite un ``catalog.json`` con ese contenido.
 
 El ``flake.nix`` expone cada paquete como un attrset de derivación cuyos
-campos pesados (``drvPath``) son perezosos: ``builtins.toFile`` escribe el
-.drv reconstruido en el store. Nix valida sus invariantes (nombre y output
+campos pesados (``drvPath`` y el contexto de ``outPath``) son perezosos:
+``builtins.toFile`` escribe el .drv reconstruido en el store y
+``builtins.appendContext`` añade a ``outPath`` el contexto
+``{ "<p.drvPath>" = { outputs = [ "out" ]; }; }`` para que al usarlo en otra
+derivación Nix declare el ``inputDrv`` correcto y materialice/sustituya su
+cierre desde la cache firmada. Nix valida sus invariantes (nombre y output
 paths) y lo usa para realizar la salida; como el store path de salida es el
 mismo que el de la cache publicada, se sustituye sin compilar ni descargar
 el .deb. ``nix search`` y ``nix flake show`` solo leen type/name/meta y no
-fuerzan drvPath.
+fuerzan ``outPath``/``drvPath`` (ni materializan el catálogo).
 
 Validación: con ``--catalog-tsv`` solo se exponen los paquetes cuya salida
 reconstruida coincide exactamente con el store path publicado en
@@ -346,15 +350,16 @@ def _normalize_autonomy_class(value) -> str | None:
     return name if name in AUTONOMY_CLASSES else None
 
 
+# Clases para las que se acepta la promesa verified-s2. Allowlist explícita
+# y fail-closed: el resto solo puede quedar como static:<clase>.
+VERIFIABLE_AUTONOMY_CLASSES = ("autonomous",)
+
+
 def _has_evidence(entry: dict) -> bool:
-    """Evidencia no vacía: cadena no vacía o entero > 0; nunca bool."""
+    """Evidencia razonable: cadena no vacía tras strip; nunca bool/número."""
     for key in ("evidence", "run"):
         value = entry.get(key)
-        if isinstance(value, bool):
-            continue
         if isinstance(value, str) and value.strip():
-            return True
-        if isinstance(value, int) and value > 0:
             return True
     return False
 
@@ -439,6 +444,10 @@ def resolve_autonomy(entry: dict | None, out_path: str) -> tuple[str, str | None
             f"storePath no coincide con el outPath del paquete "
             f"({store_path} != {out_path})")
     if entry.get("verified"):
+        if cls not in VERIFIABLE_AUTONOMY_CLASSES:
+            return f"static:{cls}", (
+                f"clase {cls} no verificable para verified-s2; "
+                f"se usa static:{cls}")
         if entry.get("evidence"):
             return "verified-s2", None
         return f"static:{cls}", (
@@ -470,10 +479,26 @@ FLAKE_NIX = '''{
 
       # Recursivo: antes de añadir el .drv de un paquete deben existir los
       # .drv de sus dependencias (checkInvariants los lee del store). Nada
-      # de esto se fuerza en nix search / nix flake show: drvPath es perezoso.
+      # de esto se fuerza en nix search / nix flake show: outPath/drvPath
+      # son perezosos y solo se materializa el cierre de .drv al forzar un
+      # paquete concreto.
+      #
+      # Contexto de derivación: builtins.appendContext añade a la cadena
+      # outPath el contexto { "<p.drvPath>" = { outputs = [ "out" ]; }; }.
+      # La clave sale de catalog.json (cadena sin contexto) y el .drv está
+      # ya materializado por builtins.toFile (seq lo fuerza antes de
+      # appendContext, que llama a ensurePath sobre la clave). Así, al pasar
+      # outPath a un mkDerivation nuevo, Nix añade el .drv de la fachada a
+      # inputDrvs y sustituye/materializa su cierre desde la cache firmada.
       mkPkg = p:
         let
           depDrvs = map (d: packages.${d}.drvPath) p.deps;
+          drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
+            (builtins.toFile (p.name + ".drv") p.drvContent);
+          outPathWithContext = builtins.seq drvPathForced
+            (builtins.appendContext p.outPath {
+              ${p.drvPath} = { outputs = [ "out" ]; };
+            });
         in {
           type = "derivation";
           name = p.name;
@@ -482,9 +507,8 @@ FLAKE_NIX = '''{
           system = p.system;
           outputs = [ "out" ];
           outputName = "out";
-          outPath = p.outPath;
-          drvPath = builtins.seq (builtins.deepSeq depDrvs true)
-            (builtins.toFile (p.name + ".drv") p.drvContent);
+          outPath = outPathWithContext;
+          drvPath = drvPathForced;
           meta = p.meta // {
             platforms = p.meta.platforms or [ system ];
             autonomy = p.meta.autonomy or "unclassified";

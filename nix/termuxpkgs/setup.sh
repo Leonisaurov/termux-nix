@@ -55,7 +55,11 @@ termuxpkgs_have_makefile() {
 
 termuxpkgs_make() {
     local make_shell jobs="${NIX_BUILD_CORES:-1}"
-    make_shell="$(command -v bash)"
+    make_shell="$(command -v bash || true)"
+    [ -n "$make_shell" ] || {
+        echo "termuxpkgs: bash no está en PATH para SHELL de make" >&2
+        return 1
+    }
     case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
     [ "$jobs" -ge 1 ] || jobs=1
     # GNU make >=4.4 crea un FIFO jobserver en el directorio de build; en
@@ -63,13 +67,13 @@ termuxpkgs_make() {
     # (si existe) se usa pipe; si no, se serializa. NUNCA se pasa -j1.
     if [ "$jobs" -gt 1 ]; then
         if make --help 2>/dev/null | grep -q -- '--jobserver-style'; then
-            make SHELL="${make_shell:-/bin/sh}" -j"$jobs" \
+            make SHELL="$make_shell" -j"$jobs" \
                 --jobserver-style=pipe ${makeFlags:-} "$@"
         else
-            make SHELL="${make_shell:-/bin/sh}" ${makeFlags:-} "$@"
+            make SHELL="$make_shell" ${makeFlags:-} "$@"
         fi
     else
-        make SHELL="${make_shell:-/bin/sh}" ${makeFlags:-} "$@"
+        make SHELL="$make_shell" ${makeFlags:-} "$@"
     fi
 }
 
@@ -82,7 +86,7 @@ is_elf() {
 patchShebangs() {
     local root="$1"
     local bash_path
-    bash_path="$(command -v bash)"
+    bash_path="$(command -v bash || true)"
     [ -n "$bash_path" ] || return 0
     [ -d "$root" ] || return 0
     find "$root" -type f -perm -u+x -print0 |
@@ -90,10 +94,46 @@ patchShebangs() {
         local first=""
         IFS= read -r first < "$f" || continue
         case "$first" in
-            '#!'*'/bin/sh'*|'#!'*'/bin/bash'*|'#!'*'/usr/bin/env sh'*|'#!'*'/usr/bin/env bash'*|'#! /bin/sh'*|'#! /bin/bash'*|'#! /usr/bin/env sh'*|'#! /usr/bin/env bash'*)
-                sed -i "1s|^#!.*|#!${bash_path}|" "$f"
+            '#!'*) ;;
+            *) continue ;;
+        esac
+        local rest="${first#\#!}"
+        rest="${rest#"${rest%%[![:space:]]*}"}"
+        local interp="${rest%%[[:space:]]*}"
+        local args=""
+        if [ "$interp" != "$rest" ]; then
+            args="${rest#"$interp"}"
+        fi
+        local newline=""
+        case "$interp" in
+            /usr/bin/env|/bin/env)
+                local envrest="${args#"${args%%[![:space:]]*}"}"
+                local name="${envrest%%[[:space:]]*}"
+                local envargs=""
+                if [ "$name" != "$envrest" ]; then
+                    envargs="${envrest#"$name"}"
+                fi
+                [ -n "$name" ] || continue
+                local target=""
+                case "$name" in
+                    sh|bash) target="$bash_path" ;;
+                    *) target="$(command -v "$name" 2>/dev/null || true)" ;;
+                esac
+                if [ -n "$target" ] && [ -x "$target" ]; then
+                    newline="#!${target}${envargs}"
+                else
+                    echo "termuxpkgs: aviso: shebang '$first' sin intérprete resoluble en $f" >&2
+                    continue
+                fi
+                ;;
+            /bin/sh|/usr/bin/sh|/bin/bash|/usr/bin/bash)
+                newline="#!${bash_path}"
+                ;;
+            *)
+                continue
                 ;;
         esac
+        sed -i "1s|^#!.*|${newline}|" "$f"
     done
 }
 
@@ -189,15 +229,38 @@ configurePhase() {
         runHook postConfigure
         return
     fi
+    termuxpkgs_build_system="make"
+    termuxpkgs_build_dir="."
     if [ "${dontConfigure:-}" != "1" ]; then
         if [ -f ./configure ]; then
             # Se invoca con bash del store: el shebang #!/bin/sh no existe en
             # Android y termux-exec no está garantizado en builds Nix.
             bash ./configure --prefix="${out:?termuxpkgs: falta \$out}" ${configureFlags:-}
         elif [ -f CMakeLists.txt ]; then
-            echo "termuxpkgs: CMakeLists.txt detectado; configurePhase mínimo no invoca cmake (define configurePhase/buildPhase)" >&2
+            termuxpkgs_build_system="cmake"
+            termuxpkgs_build_dir="build"
+            if ! command -v cmake >/dev/null 2>&1; then
+                echo "termuxpkgs: CMakeLists.txt detectado pero 'cmake' no está en PATH; añade cmake a nativeBuildInputs" >&2
+                return 1
+            fi
+            if command -v ninja >/dev/null 2>&1; then
+                cmake -S . -B "$termuxpkgs_build_dir" -G Ninja \
+                    -DCMAKE_INSTALL_PREFIX="${out:?termuxpkgs: falta \$out}" ${cmakeFlags:-}
+            else
+                cmake -S . -B "$termuxpkgs_build_dir" \
+                    -DCMAKE_INSTALL_PREFIX="${out:?termuxpkgs: falta \$out}" ${cmakeFlags:-}
+            fi
+        elif [ -f meson.build ]; then
+            termuxpkgs_build_system="meson"
+            termuxpkgs_build_dir="build"
+            if ! command -v meson >/dev/null 2>&1; then
+                echo "termuxpkgs: meson.build detectado pero 'meson' no está en PATH; añade meson a nativeBuildInputs" >&2
+                return 1
+            fi
+            meson setup "$termuxpkgs_build_dir" \
+                --prefix="${out:?termuxpkgs: falta \$out}" --libdir=lib ${mesonFlags:-}
         else
-            echo "termuxpkgs: sin ./configure; configurePhase omitido" >&2
+            echo "termuxpkgs: sin ./configure/CMakeLists.txt/meson.build; configurePhase omitido" >&2
         fi
     fi
     runHook postConfigure
@@ -211,11 +274,36 @@ buildPhase() {
         return
     fi
     if [ "${dontBuild:-}" != "1" ]; then
-        if termuxpkgs_have_makefile; then
-            termuxpkgs_make
-        else
-            echo "termuxpkgs: sin Makefile; buildPhase omitido (define buildPhase si aplica)" >&2
-        fi
+        local jobs="${NIX_BUILD_CORES:-1}"
+        case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
+        [ "$jobs" -ge 1 ] || jobs=1
+        case "${termuxpkgs_build_system:-make}" in
+            cmake)
+                if command -v cmake >/dev/null 2>&1; then
+                    cmake --build "${termuxpkgs_build_dir:-build}" --parallel "$jobs"
+                else
+                    echo "termuxpkgs: buildPhase cmake sin 'cmake' en PATH" >&2
+                    return 1
+                fi
+                ;;
+            meson)
+                if command -v ninja >/dev/null 2>&1; then
+                    ninja -C "${termuxpkgs_build_dir:-build}"
+                elif command -v meson >/dev/null 2>&1; then
+                    meson compile -C "${termuxpkgs_build_dir:-build}"
+                else
+                    echo "termuxpkgs: buildPhase meson sin ninja/meson en PATH" >&2
+                    return 1
+                fi
+                ;;
+            *)
+                if termuxpkgs_have_makefile; then
+                    termuxpkgs_make
+                else
+                    echo "termuxpkgs: sin Makefile; buildPhase omitido (define buildPhase si aplica)" >&2
+                fi
+                ;;
+        esac
     fi
     runHook postBuild
 }
@@ -230,13 +318,39 @@ installPhase() {
     fi
     if [ "${dontInstall:-}" != "1" ]; then
         termuxpkgs_make_output_dirs
-        if termuxpkgs_have_makefile; then
-            local make_shell
-            make_shell="$(command -v bash)"
-            make SHELL="${make_shell:-/bin/sh}" install ${installFlags:-}
-        else
-            mkdir -p "${out:?termuxpkgs: falta \$out}"
-        fi
+        case "${termuxpkgs_build_system:-make}" in
+            cmake)
+                if command -v cmake >/dev/null 2>&1; then
+                    cmake --install "${termuxpkgs_build_dir:-build}"
+                else
+                    echo "termuxpkgs: installPhase cmake sin 'cmake' en PATH" >&2
+                    return 1
+                fi
+                ;;
+            meson)
+                if command -v ninja >/dev/null 2>&1; then
+                    ninja -C "${termuxpkgs_build_dir:-build}" install
+                elif command -v meson >/dev/null 2>&1; then
+                    meson install -C "${termuxpkgs_build_dir:-build}"
+                else
+                    echo "termuxpkgs: installPhase meson sin ninja/meson en PATH" >&2
+                    return 1
+                fi
+                ;;
+            *)
+                if termuxpkgs_have_makefile; then
+                    local make_shell
+                    make_shell="$(command -v bash || true)"
+                    [ -n "$make_shell" ] || {
+                        echo "termuxpkgs: bash no está en PATH para SHELL de make install" >&2
+                        return 1
+                    }
+                    make SHELL="$make_shell" install ${installFlags:-}
+                else
+                    mkdir -p "${out:?termuxpkgs: falta \$out}"
+                fi
+                ;;
+        esac
     fi
     runHook postInstall
 }

@@ -8,9 +8,14 @@
 #   - No se asume sandbox de Nix: en Android `sandbox = false`; las garantías
 #     reales están documentadas en nix/termuxpkgs/README.md y docs/TERMUXPKGS.md.
 #   - `pkgs` son fachadas de derivación del catálogo (con `outPath` y `drvPath`
-#     perezoso). Sus rutas se pasan al entorno como store paths conocidos; al
-#     no llevar contexto de string de Nix no generan `inputDrvs` en el .drv
-#     nuevo. Se documenta como limitación y se apoya en el store compartido.
+#     perezoso). Su `outPath` lleva contexto de string Nix (appendContext al
+#     .drv de la fachada con outputs = [ "out" ]), así que al pasarlo al
+#     entorno de una derivación nueva Nix añade el `inputDrv` correspondiente
+#     y materializa/sustituye el cierre desde la cache firmada.
+#   - El toolchain (sysroot fusionado, resource-dir y wrappers de clang con
+#     --sysroot/-resource-dir/-fuse-ld=lld/-fno-termux-rpath) son derivaciones
+#     reales e inputs de cada mkDerivation; no se preparan directorios a mano
+#     en $HOME ni se consulta el store al evaluar.
 { pkgs
 , system ? "x86_64-android"
 , overrides ? { }
@@ -77,9 +82,11 @@ let
   # publicado x86_64 para clang/binutils/make/pkg-config/patchelf). Los
   # paquetes S1 conservan RUNPATH=$PREFIX/lib; en store-only no hay symlinks en
   # $PREFIX/lib, así que el builder exporta LD_LIBRARY_PATH con <outPath>/lib
-  # de este cierre (y de las herramientas requeridas y buildInputs). Los
-  # ausentes en el catálogo/overrides se omiten: son opcionales; los 17
-  # `requiredTools` siguen siendo obligatorios y se comprueban arriba.
+  # de este cierre (y de las herramientas requeridas y buildInputs). Las
+  # rutas salen de outPath con contexto Nix: los paquetes presentes quedan
+  # declarados como inputDrvs reales de la derivación. Los ausentes en el
+  # catálogo/overrides se omiten: son opcionales; los 17 `requiredTools`
+  # siguen siendo obligatorios y se comprueban arriba.
   toolchainRuntimePackages = [
     "libc++"
     "libllvm"
@@ -128,13 +135,153 @@ let
 
   toolOut = name: outPathOf (builtins.getAttr name tools);
   bashPath = "${toolOut "bash"}/bin/bash";
-  clangBin = "${toolOut "clang"}/bin";
+  clangOut = toolOut "clang";
   binutilsBin = "${toolOut "binutils"}/bin";
   pkgConfigBin = "${toolOut "pkg-config"}/bin";
   patchelfBin = "${toolOut "patchelf"}/bin";
 
   basePath = builtins.concatStringsSep ":"
     (map (name: binPathOf (builtins.getAttr name tools)) requiredTools);
+  coreutilsBin = "${toolOut "coreutils"}/bin";
+
+  hasNdkSysroot = builtins.hasAttr "ndk-sysroot" effectivePkgs;
+  hasCompilerRt = builtins.hasAttr "libcompiler-rt" effectivePkgs;
+  hasLld = builtins.hasAttr "lld" effectivePkgs;
+  hasLibcxx = builtins.hasAttr "libc++" effectivePkgs;
+
+  ndkOut =
+    if hasNdkSysroot
+    then outPathOf (builtins.getAttr "ndk-sysroot" effectivePkgs)
+    else "";
+  crtOut =
+    if hasCompilerRt
+    then outPathOf (builtins.getAttr "libcompiler-rt" effectivePkgs)
+    else "";
+  lldOut =
+    if hasLld
+    then outPathOf (builtins.getAttr "lld" effectivePkgs)
+    else "";
+  libcxxOut =
+    if hasLibcxx
+    then outPathOf (builtins.getAttr "libc++" effectivePkgs)
+    else "";
+
+  # Derivación interna mínima para el propio toolchain (sin pasar por
+  # mkDerivation, que ya depende de estas derivaciones). Builder = bash del
+  # catálogo y PATH solo coreutils; las herramientas pesadas no son necesarias
+  # para crear symlinks/wrappers.
+  mkToolchainDerivation = name: script:
+    derivation {
+      inherit name system;
+      builder = bashPath;
+      args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" script ];
+      PATH = coreutilsBin;
+      LD_LIBRARY_PATH = runtimeLibPath;
+    };
+
+  # Sysroot fusionado: <out>/usr/{include,lib} -> ndk-sysroot. Clang recibe
+  # --sysroot=<out> (el layout validado es root con usr/include y usr/lib).
+  toolchainSysroot =
+    if hasNdkSysroot
+    then mkToolchainDerivation "termuxpkgs-sysroot" ''
+      mkdir -p "$out/usr"
+      if [ ! -d "${ndkOut}/include" ] || [ ! -d "${ndkOut}/lib" ]; then
+        echo "termuxpkgs: ndk-sysroot sin include/ o lib/: ${ndkOut}" >&2
+        exit 1
+      fi
+      ln -s "${ndkOut}/include" "$out/usr/include"
+      ln -s "${ndkOut}/lib" "$out/usr/lib"
+    ''
+    else null;
+
+  # Resource-dir fusionado: include de clang + lib/linux de libcompiler-rt.
+  toolchainResource =
+    if hasCompilerRt
+    then mkToolchainDerivation "termuxpkgs-resource-dir" ''
+      inc=""
+      for d in "${clangOut}"/lib/clang/*/include; do
+        if [ -f "$d/stddef.h" ]; then inc="$d"; break; fi
+      done
+      if [ -z "$inc" ]; then
+        echo "termuxpkgs: clang sin lib/clang/*/include/stddef.h en ${clangOut}" >&2
+        exit 1
+      fi
+      reslib=""
+      for d in "${crtOut}"/lib/clang/*/lib; do
+        if [ -d "$d/linux" ] && ls "$d"/linux/libclang_rt.builtins-*.a >/dev/null 2>&1; then
+          reslib="$d"; break
+        fi
+      done
+      if [ -z "$reslib" ]; then
+        echo "termuxpkgs: libcompiler-rt sin lib/clang/*/lib/linux/libclang_rt.builtins-*.a en ${crtOut}" >&2
+        exit 1
+      fi
+      mkdir -p "$out"
+      ln -s "$inc" "$out/include"
+      ln -s "$reslib" "$out/lib"
+    ''
+    else null;
+
+  toolchainFlagsList =
+    (if hasNdkSysroot then [ "--sysroot=${outPathOf toolchainSysroot}" ] else [ ])
+    ++ (if hasCompilerRt then [ "-resource-dir=${outPathOf toolchainResource}" ] else [ ])
+    ++ (if hasLld then [ "-fuse-ld=lld" ] else [ ])
+    ++ [ "-fno-termux-rpath" ];
+  toolchainFlags = builtins.concatStringsSep " " toolchainFlagsList;
+  toolchainCxxFlags =
+    toolchainFlags + (if hasLibcxx then " -stdlib=libc++" else "");
+  lldPathPrefix = if hasLld then "${lldOut}/bin:" else "";
+
+  ccWrapperScript = ''
+    #!${bashPath}
+    export PATH=${lldPathPrefix}$PATH
+    exec "${clangOut}/bin/clang" ${toolchainFlags} "$@"
+  '';
+
+  cxxLibFlagsSnippet =
+    if hasLibcxx
+    then ''
+      if [ -d "${libcxxOut}/include/c++/v1" ]; then
+        cxxflags="$cxxflags -isystem ${libcxxOut}/include/c++/v1"
+      fi
+      if [ -d "${libcxxOut}/lib" ]; then
+        cxxflags="$cxxflags -L${libcxxOut}/lib"
+      fi
+      if [ -f "${libcxxOut}/lib/libc++.a" ]; then
+        cxxflags="$cxxflags -static-libstdc++"
+      fi
+    ''
+    else "";
+
+  cxxWrapperScript = ''
+    #!${bashPath}
+    export PATH=${lldPathPrefix}$PATH
+    cxxflags="${toolchainCxxFlags}"
+    ${cxxLibFlagsSnippet}
+    exec "${clangOut}/bin/clang++" $cxxflags "$@"
+  '';
+
+  # Wrappers cc/c++/clang/clang++: el proyecto/Makefile/configure/CMake/Meson
+  # compila sin flags manuales; los flags viven en la derivación y las rutas
+  # del toolchain son sus inputDrvs.
+  toolchainCcWrapper = mkToolchainDerivation "termuxpkgs-cc-wrapper" ''
+    mkdir -p "$out/bin"
+    cat > "$out/bin/clang" <<'TERMUXPKGS_CC_EOF'
+    ${ccWrapperScript}
+    TERMUXPKGS_CC_EOF
+    cat > "$out/bin/clang++" <<'TERMUXPKGS_CXX_EOF'
+    ${cxxWrapperScript}
+    TERMUXPKGS_CXX_EOF
+    chmod 0755 "$out/bin/clang" "$out/bin/clang++"
+    ln -s clang "$out/bin/cc"
+    ln -s clang++ "$out/bin/c++"
+  '';
+
+  ccWrapperBin = "${outPathOf toolchainCcWrapper}/bin";
+  sysrootEnvPath =
+    if hasNdkSysroot then outPathOf toolchainSysroot else "";
+  resourceEnvPath =
+    if hasCompilerRt then outPathOf toolchainResource else "";
 
   # `"${./setup.sh}"` añade setup.sh como input source del store al evaluar
   # la derivación; el builder recibe su path y lo ejecuta con bash.
@@ -146,7 +293,7 @@ let
     else if builtins.isInt v then builtins.toString v
     else if builtins.isList v then
       builtins.concatStringsSep " " (map coerceEnvValue v)
-    else if builtins.isPath v then builtins.toString v
+    else if builtins.isPath v then "${v}"
     else if builtins.isAttrs v then
       (if builtins.hasAttr "outPath" v
        then v.outPath
@@ -187,7 +334,7 @@ let
       propagatedBuildInputs = args.propagatedBuildInputs or [ ];
       inputPkgs = buildInputs ++ nativeBuildInputs ++ propagatedBuildInputs;
 
-      pathValue = basePath + (
+      pathValue = ccWrapperBin + ":" + basePath + (
         if inputPkgs == [ ] then ""
         else ":" + builtins.concatStringsSep ":" (map binPathOf inputPkgs)
       );
@@ -277,6 +424,8 @@ let
       configureFlagsArg = args.configureFlags or [ ];
       makeFlagsArg = args.makeFlags or [ ];
       installFlagsArg = args.installFlags or [ ];
+      cmakeFlagsArg = args.cmakeFlags or [ ];
+      mesonFlagsArg = args.mesonFlags or [ ];
 
       baseEnv = {
         inherit pname version;
@@ -293,11 +442,16 @@ let
         configureFlags = coerceEnvValue configureFlagsArg;
         makeFlags = coerceEnvValue makeFlagsArg;
         installFlags = coerceEnvValue installFlagsArg;
-        CC = "${clangBin}/clang";
-        CXX = "${clangBin}/clang++";
+        cmakeFlags = coerceEnvValue cmakeFlagsArg;
+        mesonFlags = coerceEnvValue mesonFlagsArg;
+        CC = "${ccWrapperBin}/cc";
+        CXX = "${ccWrapperBin}/c++";
         AR = "${binutilsBin}/ar";
         RANLIB = "${binutilsBin}/ranlib";
-        LD = "${binutilsBin}/ld";
+        LD =
+          if hasLld
+          then "${lldOut}/bin/ld.lld"
+          else "${binutilsBin}/ld";
         STRIP = "${binutilsBin}/strip";
         OBJCOPY = "${binutilsBin}/objcopy";
         OBJDUMP = "${binutilsBin}/objdump";
@@ -307,6 +461,8 @@ let
         PATCHELF = "${patchelfBin}/patchelf";
         TERMUXPKGS_SYSTEM = system;
         TERMUXPKGS_SHELL = bashPath;
+        TERMUXPKGS_SYSROOT = sysrootEnvPath;
+        TERMUXPKGS_RESOURCE_DIR = resourceEnvPath;
       };
 
       userEnv = builtins.mapAttrs (_: coerceEnvValue) (args.env or { });
@@ -497,18 +653,32 @@ let
     overrideAttrs = drv: f: drv.overrideAttrs f;
   };
 
+  toolchain = {
+    sysroot = if hasNdkSysroot then toolchainSysroot else null;
+    resourceDir = if hasCompilerRt then toolchainResource else null;
+    wrapper = toolchainCcWrapper;
+    lld = if hasLld then builtins.getAttr "lld" effectivePkgs else null;
+    sysrootPath = sysrootEnvPath;
+    resourceDirPath = resourceEnvPath;
+    ccBin = ccWrapperBin;
+    bin = ccWrapperBin;
+    flags = toolchainFlags;
+  };
+
   scope = effectivePkgs // {
     inherit system callPackage callPackageWith callPackages;
     inherit stdenv mkDerivation mkShell fetchurl fetchzip fetchTarball;
+    inherit toolchain;
     lib = libFinal;
     pkgs = effectivePkgs;
   };
 
   stdenv = {
-    inherit system mkDerivation mkShell;
+    inherit system mkDerivation mkShell toolchain;
     inherit (tools) bash clang binutils make patch git;
     tools = tools;
     cc = tools.clang;
+    ccWrapper = ccWrapperBin;
     shell = bashPath;
     initialPath = basePath;
     setup = ./setup.sh;
@@ -599,6 +769,7 @@ in {
   inherit system;
   lib = libFinal;
   stdenv = stdenv;
+  inherit toolchain;
   mkDerivation = mkDerivation;
   mkShell = mkShell;
   fetchurl = fetchurl;

@@ -112,6 +112,19 @@ class GenFlakeTests(unittest.TestCase):
             self.assertIn('outputName = "out"', flake)
             self.assertIn('pname = p.pname', flake)
             self.assertIn("builtins.deepSeq", flake)
+            # Contexto de derivación de las fachadas (M15): outPath lleva el
+            # .drv de la propia fachada con outputs = [ "out" ]; la clave es
+            # la cadena de catalog.json y el .drv se materializa con seq/toFile
+            # antes de appendContext. Nada de unsafeDiscardStringContext.
+            self.assertIn("builtins.appendContext", flake)
+            self.assertIn('outputs = [ "out" ];', flake)
+            self.assertIn("${p.drvPath} = { outputs = [ \"out\" ]; };", flake)
+            self.assertIn("drvPathForced = builtins.seq", flake)
+            self.assertIn("outPathWithContext = builtins.seq drvPathForced", flake)
+            self.assertIn("outPath = outPathWithContext;", flake)
+            self.assertIn("drvPath = drvPathForced;", flake)
+            self.assertNotIn("unsafeDiscardStringContext", flake)
+            self.assertNotIn("unsafeDiscardOutputDependency", flake)
             self.assertIn("builtins.listToAttrs", flake)
             self.assertIn("builtins.hasAttr", flake)
             self.assertNotIn("intersectAttrs", flake)
@@ -227,7 +240,7 @@ class GenFlakeTests(unittest.TestCase):
                 "evidence": "run 49965058332",
             },
             "libiconv": {
-                "class": "wrapper",
+                "class": "autonomous",
                 "storePath": LIBICONV_OUT,
                 "verified": True,
             },
@@ -237,7 +250,7 @@ class GenFlakeTests(unittest.TestCase):
                          "verified-s2")
         # verified=true sin evidence/run degrada a static:<clase>.
         self.assertEqual(data["packages"]["libiconv"]["meta"]["autonomy"],
-                         "static:wrapper")
+                         "static:autonomous")
         self.assertEqual(report["autonomy"]["verified"], 1)
         self.assertIn("libiconv", report["autonomy"]["ignored"])
         self.assertIn("evidence", report["autonomy"]["ignored"]["libiconv"])
@@ -250,8 +263,42 @@ class GenFlakeTests(unittest.TestCase):
         self.assertEqual(data2["packages"]["hello"]["meta"]["autonomy"],
                          "static:autonomous")
 
+    def test_verified_s2_allowlist_fail_closed_por_clase(self):
+        # Solo autonomous es verificable. Clases no admitidas degradan a
+        # static:<clase> y se anotan en ignored con motivo.
+        for cls in ("special", "rebuild-required", "wrapper", "path-adaptable"):
+            autonomy = {"packages": {
+                "hello": {
+                    "class": cls,
+                    "storePath": HELLO_OUT,
+                    "verified": True,
+                    "evidence": "run 123",
+                },
+            }}
+            report, data, _flake = self._gen_with_autonomy(autonomy)
+            self.assertEqual(
+                data["packages"]["hello"]["meta"]["autonomy"],
+                f"static:{cls}", f"{cls} no puede ser verified-s2")
+            self.assertEqual(report["autonomy"]["verified"], 0)
+            self.assertIn("hello", report["autonomy"]["ignored"])
+            self.assertIn("no verificable",
+                          report["autonomy"]["ignored"]["hello"])
+            self.assertNotIn("evidence",
+                             report["autonomy"]["ignored"]["hello"])
+        # autonomous con evidencia no vacía sí mantiene la promesa.
+        _report, data, _flake = self._gen_with_autonomy({"packages": {
+            "hello": {
+                "class": "autonomous",
+                "storePath": HELLO_OUT,
+                "verified": True,
+                "evidence": "run 123",
+            },
+        }})
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "verified-s2")
+
     def test_evidencia_booleana_o_cero_no_concede_verified_s2(self):
-        for bad in (False, 0, True, "", "   ", [], {}):
+        for bad in (False, 0, 1, True, "", "   ", [], {}):
             autonomy = {"packages": {
                 "hello": {"class": "autonomous", "storePath": HELLO_OUT,
                           "verified": True, "evidence": bad},

@@ -50,6 +50,13 @@ in {
 - `stdenv`: herramientas del catálogo, `shell` (bash del store), `setup`
   (`setup.sh` con las fases) y `mkDerivation`/`mkShell`. `isAndroid = true`,
   `isLinux = false`.
+- `toolchain`: derivaciones reales del toolchain en el store (`sysroot`,
+  `resourceDir`, `wrapper` de clang/clang++ con `--sysroot`,
+  `-resource-dir`, `-fuse-ld=lld` y `-fno-termux-rpath`), sin preparar
+  directorios en `$HOME` ni consultar el store al evaluar. `mkDerivation`
+  exporta `CC`/`CXX` a los wrappers y `LD_LIBRARY_PATH` con el cierre de
+  runtime como `inputDrvs` reales (las fachadas del catálogo llevan contexto
+  de string Nix en `outPath`).
 - `mkDerivation`: derivación Nix real (`derivation` nativo) con `pname`,
   `version`, `name`, `src`, `srcs`, `patches`, `buildInputs`,
   `nativeBuildInputs`, `propagatedBuildInputs`, `configureFlags`, `makeFlags`,
@@ -79,32 +86,39 @@ in {
 binutils clang pkg-config patchelf git` (del catálogo o `overrides`).
 
 Fases: `unpackPhase`, `patchPhase`, `configurePhase` (`./configure` con bash
-del store), `buildPhase` (`make` con `SHELL` = bash del store), `installPhase`
-(`make install` o `$out`), `fixupPhase` (poda de shebangs rotos `/bin/sh`,
-`strip` de ELF, rpath/interpreter con `patchelf` si se pide). Funciones
-`runHook`, `patchShebangs`, `genericBuild`; hooks de entorno y personalización
-de fases por argumentos de `mkDerivation`.
+del store, CMake con `cmake -S . -B build` y Meson con `meson setup build`),
+`buildPhase` (`make` con `SHELL` = bash del store, `cmake --build`,
+`ninja -C build`), `installPhase` (`make install`, `cmake --install`,
+`ninja -C build install` o `$out`), `fixupPhase` (reescritura de shebangs
+`/bin/sh`/`/bin/bash` y `#!/usr/bin/env <interp>` resuelto con el PATH del
+store, `strip` de ELF, rpath/interpreter con `patchelf` si se pide).
+Funciones `runHook`, `patchShebangs`, `genericBuild`; hooks de entorno y
+personalización de fases por argumentos de `mkDerivation`. `cmake`/`meson`/
+`ninja` deben estar en `nativeBuildInputs` si el proyecto los usa.
 
 ## Limitaciones conocidas
 
 - **Sin sandbox de Nix**: en Android se ejecuta con `sandbox = false`
   (ver `docs/adr/0005-sandbox.md`). El aislamiento entre builds no existe;
   el `PATH` acotado y las herramientas declaradas son la garantía mínima.
-- **Dependencias del catálogo sin `inputDrvs`**: las fachadas de `termux` no
-  tienen contexto de string Nix; sus `outPath` se pasan como rutas de store
-  en el entorno. El `.drv` nuevo no declara sus `.drv` como `inputDrvs`. Con
-  `sandbox = false` el builder ve el store si esas salidas ya están
-  materializadas/sustituidas; no se reconstruyen solas.
+- **Dependencias del catálogo con `inputDrvs`**: las fachadas del flake
+  `termux` llevan contexto Nix en `outPath` (apuntando al `.drv` de la propia
+  fachada con `outputs = [ "out" ]`), así que `mkDerivation` declara sus
+  dependencias del catálogo en `inputDrvs` y Nix las materializa/sustituye
+  desde la cache firmada. El contexto no aparece en `name`/`meta`.
 - **Sin glibc**: el toolchain son los paquetes Bionic/Termux del catálogo
   (`clang`, `binutils`, `libc++`, ...); no se usa compilador ni sysroot de
-  GNU/Linux.
-- `configurePhase` mínimo no ejecuta `cmake`/`meson`/`ninja`: se define una
-  fase personalizada o un paquete/overlay.
+  GNU/Linux. El sysroot fusionado (`ndk-sysroot`) y el `resource-dir`
+  (`clang` + `libcompiler-rt`) son derivaciones declarativas en el store.
+- **CMake/Meson/Ninja**: `setup.sh` soporta detectar y construir con esos
+  sistemas si sus paquetes están en el catálogo y en `nativeBuildInputs`; la
+  validación real en CI depende de que `cmake`/`meson` estén publicados en la
+  cache firmada (si faltan se reporta SKIP/FAIL honesto, no PASS).
 - `fetchurl`/`fetchzip` no descargan en evaluación si no se fuerza el
   resultado; con hash incorrecto el error de Nix es el habitual.
 - `writeText` usa `builtins.toFile` (texto puro materializado al evaluar),
   no una derivación como en nixpkgs; `writeShellScriptBin`/`runCommand` sí
   generan derivaciones reales.
-- Construir en dispositivo/AVD y validar `nix develop`, toolchain y `fixup`
-  está **pendiente** (M15): esta biblioteca aún no se valida como "construida"
-  hasta que `ci/flake-eval.sh` y el AVD lo ejecuten.
+- La validación en AVD de la nueva resolución declarativa (sin prefetch ni
+  sysroot en `$HOME`) y de C++/CMake/Meson queda pendiente de ejecutar en CI
+  por el mantenedor; no se declara validada en dispositivo ni en aarch64.
