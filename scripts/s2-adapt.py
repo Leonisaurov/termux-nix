@@ -733,6 +733,25 @@ def main(argv: list[str] | None = None) -> int:
             shutil.copytree(root, staging, symlinks=True)
         except (OSError, shutil.Error) as exc:
             raise AdaptError(f"no se pudo copiar el árbol al staging: {exc}") from exc
+        # El store origen es inmutable (directorios 0555, ficheros 0444).
+        # El staging es una copia mutable: dar permiso de escritura al dueño
+        # (conservando bits de ejecución) antes de que patchelf, los wrappers
+        # o los metadatos modifiquen la copia. El origen no se toca.
+        for dirpath, _dirnames, filenames in os.walk(staging):
+            try:
+                os.chmod(dirpath, os.lstat(dirpath).st_mode | 0o200)
+            except OSError as exc:
+                raise AdaptError(
+                    f"no se pudo hacer escribible el staging {dirpath}: {exc}") from exc
+            for fn in filenames:
+                fp = os.path.join(dirpath, fn)
+                try:
+                    if os.path.islink(fp):
+                        continue
+                    os.chmod(fp, os.lstat(fp).st_mode | 0o200)
+                except OSError as exc:
+                    raise AdaptError(
+                        f"no se pudo hacer escribible el staging {fp}: {exc}") from exc
 
         adapter.adapt(staging)
 

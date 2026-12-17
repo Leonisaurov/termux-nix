@@ -423,6 +423,29 @@ class S2AdaptTests(unittest.TestCase):
         self.assertIn("rebuild-required", proc.stderr)
         self.assertEqual(adapt_mod.tree_manifest(self.root), before)
 
+    def test_store_readonly_source_is_copied_writable_to_staging(self):
+        # Un store Nix real tiene directorios 0555 y ficheros 0444: la
+        # adaptación debe hacer escribible la COPIA, nunca el origen.
+        write_file(self.root, "bin/tool", "#!/system/bin/sh\necho ok\n", 0o555)
+        write_file(self.root, "share/data.txt", "dato\n", 0o444)
+        os.chmod(self.root, 0o555)
+        before = adapt_mod.tree_manifest(self.root)
+        stub = self.tmp / "nix-store"
+        stub.write_text(STUB_NIX_STORE, encoding="utf-8")
+        os.chmod(stub, 0o755)
+        fake_store = self.tmp / "store"
+        fake_store.mkdir()
+        proc = self.run_adapt(
+            "--root", str(self.root), "--store-dir", str(fake_store),
+            "--nix-store", str(stub),
+            "--stage-parent", str(self.tmpdir), check=True)
+        out = Path(proc.stdout.strip())
+        self.assertTrue((out / "bin/tool").is_file())
+        self.assertEqual(adapt_mod.tree_manifest(self.root), before)
+        self.assertEqual(os.stat(self.root / "share/data.txt").st_mode & 0o222, 0)
+        # El staging se limpia; el resultado (copia del stub) existe.
+        self.assertEqual(list(self.tmpdir.iterdir()), [])
+
     def test_store_add_stub_returns_new_path_and_preserves_origin(self):
         write_file(self.root, "bin/tool", "#!/system/bin/sh\necho ok\n", 0o755)
         write_file(self.root, "nix-support/termux-meta", "pkg=demo\n")
