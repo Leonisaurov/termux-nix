@@ -286,11 +286,26 @@ inputs = node.get("inputs") or {}
 drvs = inputs.get("drvs")
 if drvs is None:
     drvs = node.get("inputDrvs") or {}
-if probe_drv not in drvs:
-    raise SystemExit(f"falta {probe_drv} en inputs.drvs: {list(drvs)}")
-outs = (drvs[probe_drv] or {}).get("outputs")
+# Nix 2.36 serializa las claves de inputs.drvs como nombre de store path
+# (sin store dir); acepta también la ruta completa por compatibilidad.
+probe_key = probe_drv.rsplit("/", 1)[-1]
+entry = drvs.get(probe_drv)
+if entry is None:
+    entry = drvs.get(probe_key)
+if entry is None and isinstance(drvs, list):
+    if probe_drv in drvs or probe_key in drvs:
+        entry = {}
+if entry is None:
+    matched = [k for k in drvs
+               if isinstance(k, str) and k.rsplit("/", 1)[-1] == probe_key]
+    if matched:
+        entry = drvs[matched[0]]
+if entry is None:
+    raise SystemExit(
+        f"falta {probe_key} ({probe_drv}) en inputs.drvs: {list(drvs)}")
+outs = entry.get("outputs") if isinstance(entry, dict) else None
 if isinstance(outs, list) and "out" not in outs:
-    raise SystemExit(f"inputDrv {probe_drv} sin output 'out': {outs}")
+    raise SystemExit(f"inputDrv {probe_key} sin output 'out': {outs}")
 PY
             then
                 pass "mkDerivation con buildInputs propaga el drvPath de la fachada a inputDrvs"
