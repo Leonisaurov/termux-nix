@@ -154,6 +154,9 @@ class GenFlakeTests(unittest.TestCase):
             for tpl in ("default", "cxx", "autotools", "cmake", "meson"):
                 self.assertIn(f"path = ./templates/{tpl};", flake)
             self.assertIn("termuxpkgsBundle = builtins.trim", flake)
+            # Un único attr de salida (definirlo y heredarlo duplica la clave
+            # en el attrset de outputs y Nix falla al evaluar).
+            self.assertEqual(flake.count("termuxpkgsBundle"), 1)
             # Hash manifiesto del árbol empaquetado (coincide con el repo).
             repo_tp = ROOT / "nix" / "termuxpkgs"
             expected_hash = self.mod.bundle_sha256(repo_tp)
