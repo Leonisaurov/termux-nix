@@ -672,7 +672,7 @@ FLAKE_NIX = '''{
       };
       # Hash determinista del árbol termuxpkgs empaquetado (se calcula en
       # scripts/gen-flake.py y lo verifica el runner M15 contra el commit).
-      termuxpkgsBundle = builtins.trim (builtins.readFile ./termuxpkgs.sha256);
+      termuxpkgsBundle = builtins.substring 0 64 (builtins.readFile ./termuxpkgs.sha256);
       lib.termuxpkgs = termuxpkgs;
     };
 }
