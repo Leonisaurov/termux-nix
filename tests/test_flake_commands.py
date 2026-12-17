@@ -253,7 +253,7 @@ class ShellScriptStaticTests(unittest.TestCase):
             '--override-input termuxpkgs "path:$flake_dir/termuxpkgs"',
             self.commands_flat)
         self.assertIn("--apply 'builtins.attrNames'", self.commands_flat)
-        self.assertIn("path:$new_dir#packages.x86_64-android", self.commands)
+        self.assertIn("path:$new_dir#packages.$system", self.commands)
         self.assertIn("override-input no escribe flake.lock", self.commands)
         # Guard estático de la plantilla: host/glibc/.deb y estructura.
         self.assertIn('("glibc", re.compile(r"glibc", re.I))', self.commands)

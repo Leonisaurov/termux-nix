@@ -780,7 +780,7 @@ if tmpl_pkgs=$(nix_cmd "$cmd_timeout" eval --offline --json \
         --apply 'builtins.attrNames' \
         --override-input termux "path:$flake_dir" \
         --override-input termuxpkgs "path:$flake_dir/termuxpkgs" \
-        "path:$new_dir#packages.x86_64-android" 2> "$tmp/tmpl-eval.err"); then
+        "path:$new_dir#packages.$system" 2> "$tmp/tmpl-eval.err"); then
     if python3 - "$tmpl_pkgs" <<'PY'
 import json, sys
 names = json.loads(sys.argv[1])

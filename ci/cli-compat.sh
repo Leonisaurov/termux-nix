@@ -545,6 +545,7 @@ EOF
         pass "derivación trivial dep construida ($dep_out)"
     else
         fail "derivación trivial dep no se construyó" "$(last_diag)"
+        sed -n '1,12p' "$ERR" | sed 's/^/      /' >&2
         dep_out=""
     fi
 
@@ -560,6 +561,7 @@ EOF
         have_trivial=1
     else
         fail "derivación trivial main no se construyó" "$(last_diag)"
+        sed -n '1,12p' "$ERR" | sed 's/^/      /' >&2
         main_out=""
     fi
 
@@ -574,6 +576,7 @@ EOF
         pass "derivación trivial repair construida ($repair_out)"
     else
         fail "derivación trivial repair no se construyó" "$(last_diag)"
+        sed -n '1,12p' "$ERR" | sed 's/^/      /' >&2
         repair_out=""
     fi
 
@@ -908,6 +911,7 @@ PY
         fi
     else
         fail "nix profile add del flake git (rc=$RC)" "$(last_diag)"
+        sed -n '1,12p' "$ERR" | sed 's/^/      /' >&2
     fi
 
     if run 60 nix profile history --profile "$iprof"; then
