@@ -2533,8 +2533,40 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
     `d452fbf8…`, aarch64 run `49976518306` sha256 `4827d26e…`; ambos
     success con `bootstrap: snapshot publicado verificado`.
   - **`mode=full` run `49978104769`** (commit `d183eba`, bootstrap m13
-    reconstruido): en ejecución al escribir esto; resultado en la línea de
-    cierre.
+    reconstruido): **FAILS=2**, ambos en el bloque final de interrupción:
+    tras el SIGKILL de `pkg install git` (3 s), el reintento
+    `pkg install git` agotó 1500 s (rc=124) sin output visible y `git` quedó
+    con `Permission denied` (sin binario completo). Todo el resto de la
+    matriz pasó (fase A/B, `pkg update`, `pkg install/remove/rollback`,
+    `nix profile add/remove/rollback`, `nano`, `pkg upgrade` no-op,
+    `pkg reinstall`, perfil adicional, `nix shell/run/search/eval/repl`,
+    GC, `nix flake check`, `nix-store --verify`). Se añade diagnóstico del
+    reintento (log `$HOME/android-full-git-retry.log` + tail) y se relanza.
+  - **M14** `meta.autonomy` en `gen-flake.py --autonomy-json` (unclassified
+    por defecto, `static:<clase>`, `verified-s2` solo con `verified:true` y
+    `evidence`/`run` no vacío — bool/0 rechazados), informe `autonomy`, modo
+    `classify-autonomy.py --catalog-tsv --store-dir --arch` y wrapper
+    `ci/s2-classify.sh` con esas opciones; `docs/S2-AUTONOMY.md` actualizado;
+    tests 55 en los dos módulos (322 suite local). Crítico M14: 2 rondas;
+    hallazgos `evidence:false/0` y wrapper corregidos en `949eb12` y
+    `33c008d`; APROBADO. Pendiente real: correr el clasificador sobre store
+    extraído en AVD y adaptar canarios path-adaptable/wrapper.
+  - **M15 C real** commit `949eb12` + fixes `396fc62`: `termuxpkgs` exporta
+    `LD_LIBRARY_PATH` con el cierre del toolchain (`toolchainRuntimePackages`
+    + requiredTools + buildInputs); `ci/android-m15.sh` materializa el cierre
+    desde `deps` de `catalog.json` (fallback filtrado), prepara sysroot y
+    resource-dir fusionados en `$HOME`, compila `hello.c` con clang+make,
+    enlaza con lld y verifica ELF, ejecución sin `LD_LIBRARY_PATH` y ausencia
+    de `$PREFIX/lib`/sysroot y de `DT_RPATH`/`DT_RUNPATH` ajenos a `$ORIGIN`
+    (parser ELF64). El criticó M15 rechazó la primera versión (AVD importaba
+    la copia del flake publicado, fallback no se disparaba sin `deps`, check
+    clang-21 incoherente, check RUNPATH incompleto, timeouts sumaban >7200);
+    corregido en `396fc62`: workflow empuja `nix/termuxpkgs` del commit a
+    `$HOME/android-m15-termuxpkgs`, el script exige esa copia, concurrency
+    del workflow por `mode`, y diagnóstico de reintento git en full.
+  - Runs AVD lanzados con `396fc62`: `m15` `49985344874`, `full`
+    `49985348325`, `bench` `49985351993` (en curso; resultados en la línea
+    de cierre).
   - `mode=bench`: script y modo existentes; ejecución pendiente (los
     timestamps del run `49957396505` ya dan medición real de AVD: pkg update
     4 s; pkg install/remove/rollback y nix profile add/remove/rollback
