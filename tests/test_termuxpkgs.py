@@ -161,6 +161,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("TMPDIR", text)
         self.assertIn("Permission denied", text)
         self.assertIn('TMPDIR="${NIX_BUILD_TOP:-$PWD}/.termuxpkgs-tmp"', text)
+        # cp -a de un src directorio del store (0555) no debe dejar el cwd RO.
+        self.assertIn("chmod -R u+w .", text)
+        self.assertIn("--jobserver-style=pipe", text)
 
     def test_ci_m15_importa_termuxpkgs_del_repositorio(self):
         text = CI_M15.read_text()

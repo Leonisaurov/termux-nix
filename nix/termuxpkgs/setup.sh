@@ -101,6 +101,10 @@ unpack_one() {
     local archive="$1"
     if [ -d "$archive" ]; then
         cp -a "$archive"/. .
+        # Los directorios del store Nix son 0555: cp -a sobre "." aplicaría
+        # ese modo al directorio de build (y dejaría el cwd sin escritura,
+        # rompiendo make/clang/TMPDIR). Se restaura escritura del usuario.
+        chmod -R u+w .
         sourceRoot="."
         return 0
     fi
@@ -111,6 +115,8 @@ unpack_one() {
             ;;
         *)
             tar -xf "$archive"
+            # por si el archivo trae modos de solo lectura (store Nix)
+            chmod -R u+w .
             ;;
     esac
     local -a entries

@@ -487,12 +487,6 @@ text = '''{
           CFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -O2";
           LDFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -fuse-ld=lld -fno-termux-rpath";
         };
-        preBuild = ''
-          echo "DBG uid=$(id -u) pwd=$PWD TMPDIR=$TMPDIR HOME=$HOME NIX_BUILD_TOP=$NIX_BUILD_TOP"
-          ls -ld "$PWD" "$TMPDIR" 2>&1 || true
-          ( touch "$TMPDIR/.probe" && echo "DBG touch ok" ) 2>&1 || true
-          ( mkfifo "$TMPDIR/.probe-fifo" && echo "DBG mkfifo ok" ) 2>&1 || true
-        '';
         meta = {
           description = "Build C real (Bionic) con el toolchain del catálogo";
           mainProgram = "tp-c";
