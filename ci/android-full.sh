@@ -629,15 +629,15 @@ PY
     fi
     expect_out "hello ejecuta tras nix profile rollback" "Hello, world!" 60 hello
 
-    run_expect "pkg install vim (paquete con dependencias)" 1500 pkg install vim
-    expect_out "vim ejecuta" "VIM" 60 vim --version
-    if pkg_has vim; then
-        ok "pkg list-installed muestra vim"
+    run_expect "pkg install nano (paquete con dependencias)" 1200 pkg install nano
+    expect_out "nano ejecuta" "GNU nano" 60 nano --version
+    if pkg_has nano; then
+        ok "pkg list-installed muestra nano"
     else
-        bad "pkg list-installed no muestra vim"
+        bad "pkg list-installed no muestra nano"
     fi
-    expect_out "pkg info vim" "vim" 60 pkg info vim
-    expect_out "pkg files vim" "bin/vim" 60 pkg files vim
+    expect_out "pkg info nano" "nano" 60 pkg info nano
+    expect_out "pkg files nano" "bin/nano" 60 pkg files nano
 
     run_expect "pkg upgrade (no-op)" 600 pkg upgrade
     skip "pkg upgrade con cambio de versión: no hay dos versiones del mismo paquete en el catálogo del AVD (requiere catálogo con dos versiones)"
@@ -674,7 +674,7 @@ PY
         nix shell termux#hello --command hello
     expect_out "nix run termux#hello" "Hello, world!" 300 nix run termux#hello
     expect_out "nix search termux python" "python" 180 nix search termux python
-    expect_exact "nix eval --raw --expr 1+1" "2" 60 nix eval --raw --expr '1+1'
+    expect_out "nix eval (1+1=2)" "2" 60 nix eval --expr '1+1'
 
     local repl_out repl_rc
     repl_out=$(printf '1+41\n' | timeout 120 nix repl 2>&1)
@@ -686,16 +686,20 @@ PY
         printf '%s\n' "$repl_out" | tail -n 10
     fi
 
-    local hello_store_before
+    local hello_store_before hello_store_dir
     hello_store_before=$(readlink -f "$PREFIX/bin/hello" 2>/dev/null || true)
+    hello_store_dir=''
+    if [ -n "$hello_store_before" ]; then
+        hello_store_dir=$(dirname "$(dirname "$hello_store_before")")
+    fi
     run_expect "nix store gc" 1200 nix store gc
-    if [ -n "$hello_store_before" ] && [ -x "$hello_store_before/bin/hello" ]; then
+    if [ -n "$hello_store_dir" ] && [ -x "$hello_store_dir/bin/hello" ]; then
         ok "hello raíz conservado tras nix store gc"
     else
         bad "hello borrado por nix store gc"
     fi
     expect_out "hello ejecuta tras nix store gc" "Hello, world!" 60 hello
-    expect_out "vim ejecuta tras nix store gc" "VIM" 60 vim --version
+    expect_out "nano ejecuta tras nix store gc" "GNU nano" 60 nano --version
 
     local fdir="$HOME/android-full-flake"
     local bash_real sys

@@ -652,6 +652,22 @@ class PkgModernTests(ModernBase):
         self.assertGreaterEqual(elapsed, 0.8,
                                 "pkg aceptó el flock sobre un inodo desenlazado")
 
+    def test_upgrade_no_sube_misma_version_si_cambia_el_path(self):
+        hello, dep = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        hello_rebuild = self.add_pkg(
+            "hello", "2.12.3-1", "f" * 32 + "-termux-hello-2.12.3-1-x86_64",
+            files={"hello": "#!/bin/sh\necho rebuilt\n"})
+        self.set_catalog([("hello", "2.12.3-1", hello_rebuild)])
+        self.set_flake_map([("hello", "2.12.3-1", hello_rebuild)])
+        self.set_closure({str(hello): [str(dep)], str(dep): [],
+                          str(hello_rebuild): []})
+        out = self.run_pkg("upgrade")
+        self.assertIn("todo está ya en la versión del catálogo", out.stderr)
+        manifest = self.profile_json()
+        self.assertEqual(manifest["elements"]["hello"]["storePaths"],
+                         [str(hello)])
+
     def test_upgrade_deja_una_sola_generacion_visible_y_conserva_procedencia(self):
         hello, dep1 = self.install_base_hello()
         self.run_pkg("install", "hello")

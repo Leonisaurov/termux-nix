@@ -1749,8 +1749,11 @@ pkg_upgrade_legacy() {
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
             have=$(package_version_of "$path")
             cand=$(catalog_version "$name" || true)
-            # Solo se sube de versión; un catálogo viejo no degrada lo instalado.
-            if [ -z "$have" ] || [ -z "$cand" ] || ! version_newer "$have" "$cand"; then
+            # Solo se sube si la candidata es estrictamente más nueva: una
+            # reconstrucción del catálogo con la misma versión no dispara un
+            # upgrade masivo (ni conflictos de ficheros en el perfil).
+            if [ -z "$have" ] || [ -z "$cand" ] \
+                    || version_newer "$cand" "$have"; then
                 printf 'actualiza %s: %s -> %s\n' "$name" "${have:-?}" "${cand:-?}"
                 desired+=("$want")
                 changed=1
@@ -2097,8 +2100,11 @@ pkg_upgrade_modern() {
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
             have=$(package_version_of "$path")
             cand=$(catalog_version "$name" || true)
-            # Solo se sube de versión; un catálogo viejo no degrada lo instalado.
-            if [ -z "$have" ] || [ -z "$cand" ] || ! version_newer "$have" "$cand"; then
+            # Solo se sube si la candidata es estrictamente más nueva: una
+            # reconstrucción del catálogo con la misma versión no dispara un
+            # upgrade masivo (ni conflictos de ficheros en el perfil).
+            if [ -z "$have" ] || [ -z "$cand" ] \
+                    || version_newer "$cand" "$have"; then
                 printf 'actualiza %s: %s -> %s\n' "$name" "${have:-?}" "${cand:-?}"
                 changed=1
                 if [ -n "$elem" ] && [ -z "${removed[$elem]:-}" ]; then
