@@ -170,7 +170,7 @@ for label in ("drvPath", "shellPath"):
     if not re.search(r"/[0-9a-z]{32}-[^/]+\.drv$", value):
         raise SystemExit(f"{label} no parece store path de derivación: {value!r}")
 
-if data["shellHook"] != "echo smoke-shell":
+if data["shellHook"].strip() != "echo smoke-shell":
     raise SystemExit(f"shellHook inesperado: {data['shellHook']!r}")
 if data["callSum"] != 3:
     raise SystemExit(f"callPackage devolvió {data['callSum']!r}, esperado 3")
