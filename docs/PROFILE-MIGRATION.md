@@ -242,3 +242,92 @@ Estado de evidencia: **implementado** en `ci/android-full.sh` y
 run). Riesgo de tiempo: dos builds triviales de `foo` (sin compilador) y
 operaciones de perfil pequeñas con timeouts de 900–1200 s; el total añadido
 esperado es de minutos, no de horas.
+
+## Fase E — perfil compartido por defecto con `nix profile upgrade --all`
+
+`ci/android-full.sh` añade la fase E tras la D (misma sesión de login),
+reutilizando los fixtures `foo` v1/v2 y sus `foo_v1`/`foo_v2`/`dep` ya
+construidos en D, sin reconstruirlos:
+
+- **Fixture y catálogo base**: `foo` v1 y v2 comparten la dependencia real
+  `foo-dep` 1.0 (referenciada en `$foo_vN/etc/foo.dep`, por lo que
+  `nix-store --query --requisites` la incluye y GC la conserva). El
+  `flake.nix` de cada snapshot envuelve el flake original del snapshot base
+  como input `path:` (`inputs.orig.url`) y expone `packages.<system> =
+  orig.packages.<system> // { foo; foo-dep; }`, de modo que el upgrade
+  nativo reevalúa también `hello`/`nano`/`git`/`ripgrep` sin fallar por un
+  atributo ausente. Los snapshots añaden además las filas `foo`/`foo-dep` a
+  `catalog.tsv` y `packages.tsv`; `current` se conmuta atómicamente igual que
+  en D.
+- **Preflight obligatorio**: antes de mutar nada se exige que
+  `$HOME/.nix-profile` sea un enlace que resuelva exactamente al mismo
+  target de generación que `$PREFIX/nix/var/nix/profiles/default`, que
+  `nix profile list --json` (sin `--profile`) coincida con
+  `--profile <default>`, que el hook del port esté presente y que no haya
+  `TERMUX_NIX_ACTIVATED_PROFILE`/`TERMUX_NIX_NO_ACTIVATE`/
+  `TERMUX_NIX_PROFILE_LOCKED` que desvíen la activación o el lock. Falla con
+  mensaje explícito si no se cumple.
+- **Estado inicial/final (restauración en trap)**: la fase parte del perfil
+  default que dejó D (`foo` v1 instalado con `pkg install foo`, conffile y
+  `activation.current`/journal coherentes) y guarda en `$HOME` una copia del
+  enlace `default`, target de generación, lista de enlaces `default-*-link`,
+  `activation.current`, `activation.tsv`, `$PREFIX/etc/foo.conf` y su
+  `.dpkg-new`, y el enlace `current` del catálogo. Al terminar —o ante salida
+  por `trap phase_e_restore EXIT`— restaura el enlace `current`, el perfil
+  default a su generación inicial, reactiva `$PREFIX` a esa generación con
+  `termux-nix-activate --upgrade-from` si estaba en otra, repone
+  `activation.current`/journal/conffiles, retira las generaciones creadas
+  durante la fase y verifica que `foo` v1 y `foo-dep` vuelven a ejecutar y
+  que los enlaces de generación coinciden con los iniciales.
+- **Qué verifica** (todo en la misma sesión de login):
+  1. `nix profile upgrade --all` **sin `--profile`** sobre el perfil default
+     compartido (snapshot v2 en `current`): `foo` imprime `foo-2`
+     inmediatamente sin reiniciar shell, `command -v foo` y
+     `$PREFIX/bin/foo` enlazan al store v2 y `PATH` sigue empezando por
+     `$PREFIX/bin`.
+  2. Visibilidad en `pkg`: `pkg list-installed` muestra `foo` una sola vez,
+     `pkg info foo` refleja el path v2 y el manifiesto JSON tiene una única
+     entrada `foo` v2 con procedencia `flake:termux`.
+  3. Una sola generación nueva visible del perfil default
+     (`check_single_new_generation`: exactamente 1 nueva, 0 retiradas), con
+     `current` apuntando a ella; `pkg upgrade`/rollback también pasan por la
+     comprobación.
+  4. Conffile del usuario: `foo.conf` se instala regular en v1, se marca
+     `usuario-fase-e`; tras `nix profile upgrade --all` sobrevive con el
+     contenido del usuario y el merge de 3 vías crea `foo.conf.dpkg-new` con
+     el default v2; sobrevive también a ambos rollbacks cruzados.
+  5. Rollback cruzado: `pkg rollback` tras `nix profile upgrade --all` vuelve
+     a v1 (perfil, `pkg list-installed/info`, enlace de `foo` y dependencia);
+     tras limpiar la generación v2 aislada del escenario 1, `pkg upgrade`
+     seguido de `nix profile rollback` (sin `--profile`) vuelve a la
+     generación v1 conservando el enlace v2 y verificando las tres vistas.
+  6. Cierre y dependencias: tras upgrade/rollback `foo_v1`/`foo_v2`
+     referencian `foo-dep`, `nix-store --query --requisites` la incluye,
+     `$PREFIX/bin/foo-dep` ejecuta, y un `nix store gc` posterior conserva
+     `foo` v1 activo, `foo-dep`, el cierre completo del perfil activo y los
+     paths v2 históricos referenciados.
+  7. Interrupción: patrón de la fase C (`setsid` + `SIGKILL` tras
+     `INTERRUPT_DELAY`, grupo de procesos con `kill -9 -- -$pid`, log en
+     disco) durante `nix profile upgrade --all`; se comprueba que no quedan
+     locks huérfanos (`locks_free` sobre `<perfil>.lock` y
+     `lock.flock`), que `nix profile list --json` no se bloquea y es legible,
+     que la generación activa y `foo`/conffile quedan coherentes, y que el
+     reintento converge a una única generación v2 íntegra con perfil, pkg,
+     conffile y cierre coherentes. Si el comando termina antes del kill, se
+     registra `SKIP` honesto con el motivo (igual que en la fase C).
+- **Regresiones permanentes**: las aserciones de migración legacy (fase C),
+  el fixture v1/v2, conffiles, GC y concurrencia de la fase D se conservan
+  intactas; `tests/test_m13_profile.py` añade aserciones estáticas de la fase
+  E (preflight del perfil default, invocación sin `--profile`, dependencia
+  `foo-dep`, wrapper con catálogo base, rollback cruzado, comprobación de
+  generación única, interrupción y `trap` de restauración).
+- **No se editan** `scripts/termux-nix` ni `scripts/termux-nix-activate` en
+  este frente (los modifica el frente de rendimiento); si la ejecución AVD
+  expone un defecto en esos scripts o en el hook, se reporta con evidencia y
+  limitación. Riesgo de tiempo: la fase añade ~5 transacciones pequeñas
+  (`nix profile upgrade --all`, `pkg rollback`, `pkg upgrade`,
+  `nix profile rollback`, reintento de interrupción), un `nix store gc`, una
+  activación de restauración y reevaluaciones de flake con el catálogo base
+  envuelto; timeouts explícitos de 900–1200 s por operación y presupuesto
+  total esperado muy por debajo de 7200 s. Estado: **implementado; run AVD
+  pendiente**.

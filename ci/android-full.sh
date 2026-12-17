@@ -22,6 +22,10 @@
 #   C. Matriz pkg <-> nix profile (tabla de aceptación M13).
 #   D. Consolidación M13: fixture v1/v2, procedencia flake, conffiles del
 #      usuario, GC de generaciones y concurrencia pkg + nix profile.
+#   E. Perfil compartido por defecto: `nix profile upgrade --all` real (sin
+#      --profile) reutilizando los fixtures v1/v2 de D, rollback cruzado,
+#      conffiles (3 vías), dependencias, GC e interrupción SIGKILL con
+#      recuperación; restaura perfil/$PREFIX/activation/journal/conffiles.
 #
 # Uso: android-full.sh [--install-only] [--post-swap] [--phase-c]
 #   --install-only  solo fase A + verificación mínima (lo usa android-bench.sh)
@@ -437,6 +441,32 @@ for name, el in sorted(data.get("elements", {}).items()):
             print(name)
             sys.exit(0)
 sys.exit(1)
+' "$pat"
+}
+
+profile_element_count() { # nombre [profile] -> nº de elementos (nombre/attrPath) para ese paquete
+    local pat=$1 prof=${2:-} json
+    if [ -n "$prof" ]; then
+        json=$(timeout 60 nix profile list --profile "$prof" --json 2>/dev/null) || return 1
+    else
+        json=$(timeout 60 nix profile list --json 2>/dev/null) || return 1
+    fi
+    printf '%s' "$json" | python3 -c '
+import json, sys
+pat = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+count = 0
+for name, el in data.get("elements", {}).items():
+    if not isinstance(el, dict):
+        continue
+    attr = str(el.get("attrPath", "") or "")
+    if (name == pat or name.endswith("." + pat)
+            or attr == pat or attr.endswith("." + pat)):
+        count += 1
+print(count)
 ' "$pat"
 }
 
@@ -1028,20 +1058,71 @@ EOF
     expect_out "git ejecuta tras la recuperación" "git version" 60 git --version
 }
 
-fx_write_flake() { # flake_dir system version build_bash coreutils_bin
-    local flake=$1 sys=$2 ver=$3 build_bash=$4 core_bin=$5
+# Fixture v1/v2 compartido entre fases D (consolidación) y E (perfil default
+# compartido). Los paths construidos en D se reutilizan en E sin reconstruir.
+FX_ROOT=''
+FX_SNAP1=''
+FX_SNAP2=''
+FX_ORIG_CURRENT=''
+FX_ORIG_SNAPSHOT=''
+FX_FOO_V1=''
+FX_FOO_V2=''
+FX_DEP_V1=''
+FX_DEP_V2=''
+
+fx_write_flake() { # flake_dir system version build_bash coreutils_bin [orig_flake]
+    local flake=$1 sys=$2 ver=$3 build_bash=$4 core_bin=$5 orig_flake=${6:-}
     mkdir -p "$flake"
-    python3 - "$flake/flake.nix" "$sys" "$ver" "$PREFIX" "$build_bash" "$core_bin" <<'PY'
+    python3 - "$flake/flake.nix" "$sys" "$ver" "$PREFIX" "$build_bash" "$core_bin" "$orig_flake" <<'PY'
 import sys
-out, system, version, prefix, bash, corebin = sys.argv[1:7]
+out, system, version, prefix, bash, corebin, orig = sys.argv[1:8]
 arch = system.split("-", 1)[0]
-text = """{
+if orig:
+    header = '''{
+  description = "termux-nix fixture foo v__VERSION__ (con catálogo base)";
+  inputs.orig.url = "path:__ORIG__";
+  outputs = { self, orig }:
+    let'''
+    footer = '''      base = orig.packages.${system} or {};
+    in {
+      packages.${system} = base // { foo = foo; "foo-dep" = dep; };
+      legacyPackages.${system} = base // { foo = foo; "foo-dep" = dep; };
+    };
+}
+'''
+else:
+    header = '''{
   description = "termux-nix fixture foo v__VERSION__";
   outputs = { self }:
-    let
+    let'''
+    footer = '''    in {
+      packages.${system} = { foo = foo; "foo-dep" = dep; };
+      legacyPackages.${system} = { foo = foo; "foo-dep" = dep; };
+    };
+}
+'''
+text = header + """
       system = "__SYSTEM__";
       version = "__VERSION__";
       prefix = "__PREFIX__";
+      depScript = builtins.toFile "build-foo-dep-1.0.sh" ''
+        set -eu
+        mkdir -p "$out/bin" "$out/lib" "$out/nix-support"
+        echo '#!${prefix}/bin/bash' > "$out/bin/foo-dep"
+        echo 'echo foo-dep-1.0' >> "$out/bin/foo-dep"
+        chmod 755 "$out/bin/foo-dep"
+        echo 'foo-dep-1.0' > "$out/lib/libfoo.txt"
+        echo 'pkg=foo-dep' > "$out/nix-support/termux-meta"
+        echo 'version=1.0' >> "$out/nix-support/termux-meta"
+        echo 'arch=__ARCH__' >> "$out/nix-support/termux-meta"
+      '';
+      dep = builtins.derivation {
+        name = "termux-foo-dep-1.0";
+        system = system;
+        builder = "__BASH__";
+        args = [ depScript ];
+        PATH = "__COREUTILS__";
+      };
       buildScript = builtins.toFile "build-foo-${version}.sh" ''
         set -eu
         mkdir -p "$out/bin" "$out/etc" "$out/nix-support/control"
@@ -1049,6 +1130,7 @@ text = """{
         echo 'echo foo-${builtins.head (builtins.splitVersion version)}' >> "$out/bin/foo"
         chmod 755 "$out/bin/foo"
         echo 'foo-conf-${version}' > "$out/etc/foo.conf"
+        printf '%s\\n' "$1" > "$out/etc/foo.dep"
         echo '${prefix}/etc/foo.conf' > "$out/nix-support/control/conffiles"
         echo 'pkg=foo' > "$out/nix-support/termux-meta"
         echo 'version=${version}' >> "$out/nix-support/termux-meta"
@@ -1058,41 +1140,46 @@ text = """{
         name = "termux-foo-${version}";
         system = system;
         builder = "__BASH__";
-        args = [ buildScript ];
+        args = [ buildScript "${dep}" ];
         PATH = "__COREUTILS__";
       };
-    in {
-      packages.${system} = { foo = foo; };
-      legacyPackages.${system} = { foo = foo; };
-    };
-}
-"""
+""" + footer
 text = (text.replace("__SYSTEM__", system)
         .replace("__VERSION__", version)
         .replace("__PREFIX__", prefix)
         .replace("__BASH__", bash)
         .replace("__COREUTILS__", corebin)
-        .replace("__ARCH__", arch))
+        .replace("__ARCH__", arch)
+        .replace("__ORIG__", orig))
 with open(out, "w") as fh:
     fh.write(text)
 PY
 }
 
-fx_write_snapshot() { # snap_dir catalog_src name version out_path
+fx_write_snapshot() { # snap_dir catalog_src name version out_path [dep_name dep_version dep_out_path]
     local snap=$1 cat_src=$2 name=$3 ver=$4 out_path=$5
+    local dep_name=${6:-} dep_ver=${7:-} dep_path=${8:-}
     mkdir -p "$snap/termux-flake"
-    python3 - "$cat_src" "$snap" "$name" "$ver" "$out_path" <<'PY'
+    python3 - "$cat_src" "$snap" "$name" "$ver" "$out_path" \
+        "$dep_name" "$dep_ver" "$dep_path" <<'PY'
 import os, sys
-src, snap, name, ver, path = sys.argv[1:6]
+src, snap, name, ver, path, dep_name, dep_ver, dep_path = sys.argv[1:9]
 lines = []
 if src and os.path.isfile(src):
     lines = open(src, encoding="utf-8", errors="replace").read().splitlines()
-lines = [l for l in lines if l.strip() and l.split("\t", 1)[0] != name]
-lines.append(f"{name}\t{ver}\t{path}")
+names = {name}
+rows = [(name, ver, path)]
+pkg_rows = [(name, name, path)]
+if dep_name:
+    names.add(dep_name)
+    rows.append((dep_name, dep_ver, dep_path))
+    pkg_rows.append((dep_name, dep_name, dep_path))
+lines = [l for l in lines if l.strip() and l.split("\t", 1)[0] not in names]
+lines.extend(f"{n}\t{v}\t{p}" for n, v, p in rows)
 with open(os.path.join(snap, "catalog.tsv"), "w", encoding="utf-8") as fh:
     fh.write("\n".join(lines) + "\n")
 with open(os.path.join(snap, "termux-flake", "packages.tsv"), "w", encoding="utf-8") as fh:
-    fh.write(f"{name}\t{name}\t{path}\n")
+    fh.write("\n".join(f"{n}\t{a}\t{p}" for n, a, p in pkg_rows) + "\n")
 PY
 }
 
@@ -1163,15 +1250,20 @@ phase_d_checks() {
     fi
     ok "fixture foo: builder del store listo ($build_bash; PATH=$coreutils_bin)"
 
-    local fx snap1 snap2 foo_v1='' foo_v2=''
+    local fx snap1 snap2 foo_v1='' foo_v2='' dep_v1='' dep_v2=''
     fx=$(mktemp -d "$HOME/android-full-fixture.XXXXXX") || {
         bad "fixture foo: no se pudo crear directorio temporal en \$HOME"
         return 1
     }
     snap1="$fx/snap1"
     snap2="$fx/snap2"
-    fx_write_flake "$snap1/termux-flake" "$sys" "1.0" "$build_bash" "$coreutils_bin"
-    fx_write_flake "$snap2/termux-flake" "$sys" "2.0" "$build_bash" "$coreutils_bin"
+    # El snapshot expone foo/foo-dep y además el catálogo base (input orig)
+    # para que la fase E pueda ejecutar `nix profile upgrade --all` sobre el
+    # perfil compartido por defecto sin fallar al reevaluar hello/nano/git.
+    fx_write_flake "$snap1/termux-flake" "$sys" "1.0" "$build_bash" "$coreutils_bin" \
+        "$orig_snapshot/termux-flake"
+    fx_write_flake "$snap2/termux-flake" "$sys" "2.0" "$build_bash" "$coreutils_bin" \
+        "$orig_snapshot/termux-flake"
     if ! foo_v1=$(timeout 900 nix build --no-link --print-out-paths \
             "path:$snap1/termux-flake#foo" 2>"$fx/build-v1.err"); then
         bad "fixture foo: build v1 desde flake local"
@@ -1193,8 +1285,28 @@ phase_d_checks() {
         bad "fixture foo: derivaciones v1/v2 no ejecutan como se espera"
         return 1
     fi
-    fx_write_snapshot "$snap1" "$catalog_src" "foo" "1.0" "$foo_v1"
-    fx_write_snapshot "$snap2" "$catalog_src" "foo" "2.0" "$foo_v2"
+    dep_v1=$(head -n 1 "$foo_v1/etc/foo.dep" 2>/dev/null || true)
+    dep_v2=$(head -n 1 "$foo_v2/etc/foo.dep" 2>/dev/null || true)
+    if [ -x "$dep_v1/bin/foo-dep" ] && [ "$("$dep_v1/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ] \
+            && [ "$dep_v1" = "$dep_v2" ]; then
+        ok "fixture foo: dependencia foo-dep real y referenciada por v1/v2 ($dep_v1)"
+    else
+        bad "fixture foo: dependencia foo-dep no ejecuta o v1/v2 no comparten el cierre"
+        return 1
+    fi
+    fx_write_snapshot "$snap1" "$catalog_src" "foo" "1.0" "$foo_v1" \
+        "foo-dep" "1.0" "$dep_v1"
+    fx_write_snapshot "$snap2" "$catalog_src" "foo" "2.0" "$foo_v2" \
+        "foo-dep" "1.0" "$dep_v2"
+    FX_ROOT=$fx
+    FX_SNAP1=$snap1
+    FX_SNAP2=$snap2
+    FX_ORIG_CURRENT=$orig_current
+    FX_ORIG_SNAPSHOT=$orig_snapshot
+    FX_FOO_V1=$foo_v1
+    FX_FOO_V2=$foo_v2
+    FX_DEP_V1=$dep_v1
+    FX_DEP_V2=$dep_v2
 
     local foo_conf="$PREFIX/etc/foo.conf" foo_conf_user=0
     local links_v1="$HOME/android-full-foo-links-v1.txt"
@@ -1548,9 +1660,594 @@ PY
     fi
 }
 
+# ---------------------------------------------------------------------------
+# Fase E: actualización REAL del perfil compartido por defecto con
+# `nix profile upgrade --all` (sin --profile), reutilizando los fixtures v1/v2
+# de la fase D y restaurando estado (perfil, $PREFIX, activation.current,
+# journal, conffiles y current del catálogo) al terminar.
+# ---------------------------------------------------------------------------
+PE_ACTIVE=0
+PE_ROOT=''
+PE_PROFILE=''
+PE_PROFILE_LINK=''
+PE_SAVED_GEN=''
+PE_SAVED_ACTIVE=''
+PE_ORIG_CURRENT=''
+PE_STATE_DIR=''
+PE_CURRENT_LINK=''
+
+phase_e_restore() { # [report]
+    local report=${1:-}
+    [ "${PE_ACTIVE:-0}" -eq 1 ] || return 0
+    PE_ACTIVE=0
+    local profile=$PE_PROFILE state_dir=$PE_STATE_DIR current_link=$PE_CURRENT_LINK
+    local prof_dir tmp cur_active='' f
+    prof_dir=$(dirname "$profile")
+    if [ -n "$PE_ORIG_CURRENT" ]; then
+        fx_set_current "$PE_ORIG_CURRENT" >/dev/null 2>&1 || true
+    fi
+    if [ -n "$PE_PROFILE_LINK" ]; then
+        tmp=$profile.pe-restore.$$
+        if ln -sfn "$PE_PROFILE_LINK" "$tmp" && mv -Tf "$tmp" "$profile"; then
+            :
+        else
+            rm -f "$tmp"
+        fi
+    fi
+    cur_active=$(cat "$state_dir/activation.current" 2>/dev/null || true)
+    local engine_rc=0
+    if [ -n "$PE_SAVED_GEN" ] && [ -d "$PE_SAVED_GEN" ] \
+            && [ "$cur_active" != "$PE_SAVED_GEN" ] \
+            && [ -n "$cur_active" ] && [ -d "$cur_active" ] \
+            && [ -f "$state_dir/activation.tsv" ] \
+            && [ -x "$PREFIX/nix/bin/termux-nix-activate" ]; then
+        if ! "$PREFIX/nix/bin/termux-nix-activate" --prefix "$PREFIX" \
+                --generation "$PE_SAVED_GEN" --journal "$state_dir/activation.tsv" \
+                --upgrade-from "$cur_active" --on-collision keep \
+                --protect "$PREFIX/bin/pkg" --protect "$PREFIX/var" \
+                --protect "$PREFIX/nix" >"$HOME/android-full-phase-e-restore.log" 2>&1; then
+            engine_rc=1
+        fi
+    fi
+    if [ -n "$PE_SAVED_ACTIVE" ]; then
+        printf '%s\n' "$PE_SAVED_ACTIVE" > "$state_dir/activation.current"
+    fi
+    if [ -f "$PE_ROOT/activation.tsv" ]; then
+        cp -p "$PE_ROOT/activation.tsv" "$state_dir/activation.tsv"
+    elif [ -f "$PE_ROOT/activation.tsv.absent" ]; then
+        rm -f "$state_dir/activation.tsv"
+    fi
+    if [ -f "$PE_ROOT/foo.conf" ]; then
+        cp -p "$PE_ROOT/foo.conf" "$PREFIX/etc/foo.conf"
+    fi
+    if [ -f "$PE_ROOT/foo.conf.dpkg-new" ]; then
+        cp -p "$PE_ROOT/foo.conf.dpkg-new" "$PREFIX/etc/foo.conf.dpkg-new"
+    else
+        rm -f "$PREFIX/etc/foo.conf.dpkg-new"
+    fi
+    if [ -f "$PE_ROOT/links-before.txt" ]; then
+        while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            grep -qxF "$f" "$PE_ROOT/links-before.txt" 2>/dev/null && continue
+            [ -L "$prof_dir/$f" ] && rm -f "$prof_dir/$f"
+        done < <(profile_generation_links "$profile")
+    fi
+    if [ "$report" = report ]; then
+        ok "Fase E: enlace current del catálogo restaurado"
+        if [ "$(readlink "$current_link" 2>/dev/null || true)" = "$PE_ORIG_CURRENT" ]; then
+            ok "Fase E: current -> $PE_ORIG_CURRENT"
+        else
+            bad "Fase E: current no restaurado ('$(readlink "$current_link" 2>/dev/null || true)')"
+        fi
+        if [ "$(profile_target "$profile" 2>/dev/null || true)" = "$PE_SAVED_GEN" ]; then
+            ok "Fase E: perfil default restaurado a su generación inicial"
+        else
+            bad "Fase E: perfil default no restaurado ('$(profile_target "$profile" 2>/dev/null || true)')"
+        fi
+        if [ "$(cat "$state_dir/activation.current" 2>/dev/null || true)" = "$PE_SAVED_ACTIVE" ]; then
+            ok "Fase E: activation.current restaurado"
+        else
+            bad "Fase E: activation.current no restaurado"
+        fi
+        if [ "$engine_rc" -eq 0 ]; then
+            ok "Fase E: \$PREFIX reactivado a la generación inicial"
+        else
+            bad "Fase E: falló la reactivación de \$PREFIX al restaurar (ver \$HOME/android-full-phase-e-restore.log)"
+        fi
+        if profile_generation_links "$profile" > "$PE_ROOT/links-after.txt" \
+                && cmp -s "$PE_ROOT/links-before.txt" "$PE_ROOT/links-after.txt"; then
+            ok "Fase E: enlaces de generación del perfil sin residuos"
+        else
+            bad "Fase E: enlaces de generación del perfil difieren del estado inicial"
+        fi
+        if [ -f "$PE_ROOT/foo.conf" ] && ! [ -L "$PREFIX/etc/foo.conf" ] \
+                && cmp -s "$PE_ROOT/foo.conf" "$PREFIX/etc/foo.conf"; then
+            ok "Fase E: conffile foo restaurado a su contenido inicial"
+        else
+            bad "Fase E: conffile foo no restaurado"
+        fi
+        if [ -n "$FX_FOO_V1" ] && [ "$("$PREFIX/bin/foo" 2>/dev/null)" = "foo-1" ] \
+                && [ "$(readlink -f "$PREFIX/bin/foo" 2>/dev/null || true)" = "$FX_FOO_V1/bin/foo" ]; then
+            ok "Fase E: foo v1 ejecutable y enlazado tras restaurar"
+        else
+            bad "Fase E: foo no vuelve a v1 enlazado tras restaurar"
+        fi
+        if [ -n "$FX_DEP_V1" ] && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ]; then
+            ok "Fase E: foo-dep restaurado tras el cierre de la fase"
+        else
+            bad "Fase E: foo-dep no restaurado tras el cierre de la fase"
+        fi
+    fi
+    if [ -n "$PE_ROOT" ] && [ -d "$PE_ROOT" ]; then
+        rm -f "$PE_ROOT"/activation.tsv "$PE_ROOT"/activation.tsv.absent \
+            "$PE_ROOT"/foo.conf "$PE_ROOT"/foo.conf.dpkg-new \
+            "$PE_ROOT"/foo.conf.dpkg-new.absent "$PE_ROOT"/links-before.txt \
+            "$PE_ROOT"/links-after.txt 2>/dev/null || true
+        rmdir "$PE_ROOT" 2>/dev/null || true
+    fi
+}
+
+phase_e_run() {
+    local prof_dir="$PREFIX/nix/var/nix/profiles"
+    local profile=$PE_PROFILE
+    local conf_dir="$PREFIX/nix/etc"
+    local state_dir=$PE_STATE_DIR
+    local state_lock="$state_dir/lock.flock"
+    local foo_conf="$PREFIX/etc/foo.conf"
+    local links_up="$HOME/android-full-phase-e-links-before-upgrade.txt"
+    local links_after="$HOME/android-full-phase-e-links-after-upgrade.txt"
+    local new_up_link='' new_pkg_link='' gen_v1_e='' gen_v2_e=''
+    local foo_real='' foo_which='' cnt='' dep_from=''
+
+    # Reutiliza el estado de la fase D: foo v1 se instaló en el perfil
+    # compartido por defecto con `pkg install foo` (flujo real pkg ↔ nix
+    # profile); si no estuviera, se instala aquí con el snapshot v1.
+    if ! fx_set_current "$FX_SNAP1"; then
+        bad "Fase E: no se pudo activar snapshot v1 en current"
+        return 1
+    fi
+    if ! profile_json_has_path "$FX_FOO_V1"; then
+        run_expect "pkg install foo (Fase E: fixture v1 en perfil compartido)" 900 pkg install foo
+    fi
+    if profile_json_has_path "$FX_FOO_V1" && ! profile_json_has_path "$FX_FOO_V2" \
+            && profile_json_provenance_ok "$FX_FOO_V1" "termux" "foo"; then
+        ok "Fase E: foo v1 en el perfil por defecto compartido con procedencia flake"
+    else
+        bad "Fase E: foo v1 no está (o no tiene procedencia flake) en el perfil por defecto"
+        return 1
+    fi
+    expect_exact "Fase E: foo v1 ejecuta antes del upgrade" "foo-1" 60 foo
+    if [ -L "$foo_conf" ] || [ ! -f "$foo_conf" ] \
+            || ! grep -q 'foo-conf-1' "$foo_conf" 2>/dev/null; then
+        bad "Fase E: conffile foo v1 ausente, enlazado o con contenido inesperado"
+    else
+        ok "Fase E: conffile foo v1 regular presente"
+    fi
+    if ! grep -q 'usuario-fase-e' "$foo_conf" 2>/dev/null; then
+        if printf 'usuario-fase-e\n' >> "$foo_conf" 2>/dev/null \
+                && grep -q 'usuario-fase-e' "$foo_conf"; then
+            ok "Fase E: modificación del usuario de este escenario aplicada al conffile"
+        else
+            bad "Fase E: no se pudo modificar el conffile de foo"
+        fi
+    else
+        ok "Fase E: modificación del usuario de este escenario ya presente en el conffile"
+    fi
+    # Quitar un .dpkg-new heredado de la fase D para comprobar la creación
+    # limpia del merge de 3 vías durante el upgrade nativo.
+    rm -f "$PREFIX/etc/foo.conf.dpkg-new"
+    foo_real=$(readlink -f "$PREFIX/bin/foo" 2>/dev/null || true)
+    case "$foo_real" in
+        "$FX_FOO_V1"/*) ok "Fase E: \$PREFIX/bin/foo enlaza al path v1" ;;
+        *) bad "Fase E: \$PREFIX/bin/foo no enlaza al path v1 ('${foo_real:-?}')" ;;
+    esac
+    if [ -x "$FX_DEP_V1/bin/foo-dep" ] \
+            && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ] \
+            && timeout 120 nix-store --query --requisites "$FX_FOO_V1" 2>/dev/null \
+                | grep -qxF "$FX_DEP_V1"; then
+        ok "Fase E: cierre y dependencia foo-dep presentes antes del upgrade"
+    else
+        bad "Fase E: cierre/dependencia foo-dep incompletos antes del upgrade"
+    fi
+    cnt=$(profile_element_count foo 2>/dev/null || true)
+    if [ "$cnt" = "1" ] && [ "$(timeout 60 pkg list-installed 2>/dev/null | grep -cx 'foo' || true)" = "1" ] \
+            && timeout 60 pkg info foo 2>/dev/null | grep -qF "instalado: $FX_FOO_V1"; then
+        ok "Fase E: pkg list-installed/info ven una sola entrada foo v1"
+    else
+        bad "Fase E: pkg list-installed/info incoherentes antes del upgrade (elementos=${cnt:-?})"
+    fi
+
+    profile_generation_links "$profile" > "$links_up"
+    gen_v1_e=$(profile_target "$profile" 2>/dev/null || true)
+
+    # Upgrade real del perfil compartido por defecto SIN --profile:
+    # `nix profile upgrade --all` (el preflight garantiza que ~/.nix-profile
+    # resuelve exactamente a $PREFIX/nix/var/nix/profiles/default y que el
+    # hook activa ese perfil).
+    if ! fx_set_current "$FX_SNAP2"; then
+        bad "Fase E: no se pudo activar snapshot v2 en current"
+        return 1
+    fi
+    run_expect "nix profile upgrade --all (perfil default compartido v1->v2)" 1200 \
+        nix profile upgrade --all
+    expect_exact "Fase E: foo v2 ejecuta inmediatamente en la misma sesión sin reiniciar" \
+        "foo-2" 60 foo
+    foo_which=$(command -v foo 2>/dev/null || true)
+    foo_real=$(readlink -f "$PREFIX/bin/foo" 2>/dev/null || true)
+    if [ "$foo_which" = "$PREFIX/bin/foo" ] && [ "${PATH%%:*}" = "$PREFIX/bin" ] \
+            && [ -x "$PREFIX/bin/foo" ]; then
+        ok "Fase E: PATH/enlace de la sesión resuelven foo a \$PREFIX/bin/foo"
+    else
+        bad "Fase E: PATH/enlace de foo incorrectos (which='${foo_which:-?}', PATH='${PATH%%:*}', real='${foo_real:-?}')"
+    fi
+    case "$foo_real" in
+        "$FX_FOO_V2"/*) ok "Fase E: \$PREFIX/bin/foo enlaza al store path v2" ;;
+        *) bad "Fase E: \$PREFIX/bin/foo no enlaza al store path v2 ('${foo_real:-?}')" ;;
+    esac
+    cnt=$(profile_element_count foo 2>/dev/null || true)
+    if profile_json_has_path "$FX_FOO_V2" && ! profile_json_has_path "$FX_FOO_V1" \
+            && profile_json_provenance_ok "$FX_FOO_V2" "termux" "foo" \
+            && [ "$cnt" = "1" ]; then
+        ok "Fase E: perfil JSON contiene una sola entrada foo v2 con procedencia flake"
+    else
+        bad "Fase E: perfil JSON tras nix profile upgrade --all no refleja foo v2 única (elementos=${cnt:-?})"
+    fi
+    cnt=$(timeout 60 pkg list-installed 2>/dev/null | grep -cx 'foo' || true)
+    if [ "$cnt" = "1" ] && timeout 60 pkg info foo 2>/dev/null | grep -qF "instalado: $FX_FOO_V2"; then
+        ok "Fase E: pkg list-installed/info reflejan foo v2 y una sola entrada"
+    else
+        bad "Fase E: pkg list-installed/info no reflejan foo v2 única (entradas=${cnt:-?})"
+    fi
+    profile_generation_links "$profile" > "$links_after"
+    if check_single_new_generation "$links_up" "$links_after" "$profile"; then
+        ok "Fase E: nix profile upgrade --all deja exactamente una generación nueva y sin intermedias"
+    else
+        bad "Fase E: nix profile upgrade --all dejó generaciones inesperadas (esperado 1 nueva, 0 retiradas)"
+    fi
+    new_up_link=$(awk 'NR==FNR{seen[$0]=1;next} !($0 in seen){print; exit}' \
+        "$links_up" "$links_after")
+    gen_v2_e=$(profile_target "$profile" 2>/dev/null || true)
+    if [ -n "$gen_v2_e" ] && [ "$gen_v2_e" != "$gen_v1_e" ]; then
+        ok "Fase E: la generación activa cambió a un path v2 distinto"
+    else
+        bad "Fase E: la generación activa no cambió con nix profile upgrade --all"
+    fi
+    if [ ! -L "$foo_conf" ] && [ -f "$foo_conf" ] \
+            && grep -q 'usuario-fase-e' "$foo_conf" \
+            && grep -q 'foo-conf-1' "$foo_conf"; then
+        ok "Fase E: conffile modificado por el usuario sobrevive a nix profile upgrade --all"
+    else
+        bad "Fase E: conffile del usuario perdido o corrupto tras nix profile upgrade --all"
+    fi
+    if [ ! -L "$PREFIX/etc/foo.conf.dpkg-new" ] \
+            && [ -f "$PREFIX/etc/foo.conf.dpkg-new" ] \
+            && grep -q 'foo-conf-2' "$PREFIX/etc/foo.conf.dpkg-new"; then
+        ok "Fase E: merge de 3 vías escribió foo.conf.dpkg-new con el default v2"
+    else
+        bad "Fase E: falta foo.conf.dpkg-new con el default v2 (semántica 3 vías)"
+    fi
+    dep_from=$(head -n 1 "$FX_FOO_V2/etc/foo.dep" 2>/dev/null || true)
+    if [ "$dep_from" = "$FX_DEP_V1" ] \
+            && timeout 120 nix-store --query --requisites "$FX_FOO_V2" 2>/dev/null \
+                | grep -qxF "$FX_DEP_V1" \
+            && profile_json_has_path "$FX_DEP_V1" \
+            && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ]; then
+        ok "Fase E: foo v2 conserva el cierre y la dependencia foo-dep tras upgrade"
+    else
+        bad "Fase E: cierre/dependencia foo-dep incoherentes tras nix profile upgrade --all"
+    fi
+
+    # Rollback cruzado 1: tras `nix profile upgrade`, `pkg rollback` vuelve a v1.
+    run_expect "pkg rollback (Fase E: tras nix profile upgrade, v2->v1)" 900 pkg rollback
+    expect_exact "Fase E: foo v1 vuelve tras pkg rollback" "foo-1" 60 foo
+    cnt=$(profile_element_count foo 2>/dev/null || true)
+    if profile_json_has_path "$FX_FOO_V1" && ! profile_json_has_path "$FX_FOO_V2" \
+            && profile_json_provenance_ok "$FX_FOO_V1" "termux" "foo" \
+            && [ "$cnt" = "1" ] \
+            && [ "$(profile_target "$profile" 2>/dev/null || true)" = "$gen_v1_e" ] \
+            && [ -n "$new_up_link" ] && [ -L "$prof_dir/$new_up_link" ]; then
+        ok "Fase E: pkg rollback restaura el perfil/generación v1 y conserva la v2"
+    else
+        bad "Fase E: pkg rollback cruzado no restaura v1/generación"
+    fi
+    if [ "$(timeout 60 pkg list-installed 2>/dev/null | grep -cx 'foo' || true)" = "1" ] \
+            && timeout 60 pkg info foo 2>/dev/null | grep -qF "instalado: $FX_FOO_V1" \
+            && [ ! -L "$foo_conf" ] && grep -q 'usuario-fase-e' "$foo_conf" \
+            && grep -q 'foo-conf-1' "$foo_conf" \
+            && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ]; then
+        ok "Fase E: pkg list-installed/info, conffile y dependencia coherentes tras pkg rollback"
+    else
+        bad "Fase E: estado pkg/conffile/dependencia incoherente tras pkg rollback"
+    fi
+    # Dejar el escenario siguiente con el historial justo en v1 (retirar solo
+    # la generación v2 aislada creada por esta prueba; no toca las previas).
+    if [ -n "$new_up_link" ] && [ -L "$prof_dir/$new_up_link" ] \
+            && [ "$(readlink "$profile" 2>/dev/null || true)" != "$new_up_link" ]; then
+        rm -f "$prof_dir/$new_up_link"
+    fi
+    profile_generation_links "$profile" > "$links_after"
+    if cmp -s "$links_up" "$links_after"; then
+        ok "Fase E: historial de generaciones de vuelta al estado v1 previo al escenario 2"
+    else
+        bad "Fase E: historial con residuos tras limpiar la generación v2 del escenario 1"
+    fi
+
+    # Rollback cruzado 2: `pkg upgrade` y después `nix profile rollback` (sin
+    # --profile) vuelve correctamente a la generación v1.
+    run_expect "pkg upgrade (Fase E: fixture v1->v2, perfil compartido)" 900 pkg upgrade
+    expect_exact "Fase E: foo v2 ejecuta tras pkg upgrade" "foo-2" 60 foo
+    profile_generation_links "$profile" > "$links_after"
+    if check_single_new_generation "$links_up" "$links_after" "$profile"; then
+        ok "Fase E: pkg upgrade deja una sola generación nueva visible"
+    else
+        bad "Fase E: pkg upgrade dejó generaciones inesperadas en Fase E"
+    fi
+    new_pkg_link=$(awk 'NR==FNR{seen[$0]=1;next} !($0 in seen){print; exit}' \
+        "$links_up" "$links_after")
+    if profile_json_has_path "$FX_FOO_V2" && ! profile_json_has_path "$FX_FOO_V1" \
+            && timeout 60 pkg info foo 2>/dev/null | grep -qF "instalado: $FX_FOO_V2" \
+            && [ ! -L "$foo_conf" ] && grep -q 'usuario-fase-e' "$foo_conf"; then
+        ok "Fase E: pkg upgrade ve foo v2 y preserva el conffile del usuario"
+    else
+        bad "Fase E: pkg upgrade no deja foo v2/conffile esperados"
+    fi
+    run_expect "nix profile rollback (Fase E: tras pkg upgrade, v2->v1)" 900 \
+        nix profile rollback
+    expect_exact "Fase E: foo v1 vuelve tras nix profile rollback" "foo-1" 60 foo
+    cnt=$(profile_element_count foo 2>/dev/null || true)
+    if profile_json_has_path "$FX_FOO_V1" && ! profile_json_has_path "$FX_FOO_V2" \
+            && [ "$cnt" = "1" ] \
+            && [ "$(profile_target "$profile" 2>/dev/null || true)" = "$gen_v1_e" ] \
+            && [ -n "$new_pkg_link" ] && [ -L "$prof_dir/$new_pkg_link" ]; then
+        ok "Fase E: nix profile rollback restaura el perfil/generación v1 tras pkg upgrade"
+    else
+        bad "Fase E: nix profile rollback cruzado no restaura v1/generación"
+    fi
+    if [ "$(timeout 60 pkg list-installed 2>/dev/null | grep -cx 'foo' || true)" = "1" ] \
+            && timeout 60 pkg info foo 2>/dev/null | grep -qF "instalado: $FX_FOO_V1" \
+            && [ ! -L "$foo_conf" ] && grep -q 'usuario-fase-e' "$foo_conf" \
+            && grep -q 'foo-conf-1' "$foo_conf" \
+            && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ]; then
+        ok "Fase E: pkg list-installed/info, conffile y dependencia coherentes tras nix profile rollback"
+    else
+        bad "Fase E: estado pkg/conffile/dependencia incoherente tras nix profile rollback"
+    fi
+    if [ -n "$new_pkg_link" ] && [ -L "$prof_dir/$new_pkg_link" ] \
+            && [ "$(readlink "$profile" 2>/dev/null || true)" != "$new_pkg_link" ]; then
+        rm -f "$prof_dir/$new_pkg_link"
+    fi
+
+    # Cierre y dependencias tras GC: el perfil v1 activo conserva el cierre
+    # completo y dep; los paths v2 históricos referenciados siguen enteros.
+    run_expect "nix store gc (Fase E: cierre y dependencias)" 1200 nix store gc
+    expect_exact "Fase E: foo v1 ejecuta tras nix store gc" "foo-1" 60 foo
+    if [ "$(readlink -f "$PREFIX/bin/foo" 2>/dev/null || true)" = "$FX_FOO_V1/bin/foo" ] \
+            && [ -x "$FX_DEP_V1/bin/foo-dep" ] \
+            && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ] \
+            && timeout 120 nix-store --query --requisites "$FX_FOO_V1" 2>/dev/null \
+                | grep -qxF "$FX_DEP_V1"; then
+        ok "Fase E: foo v1 y foo-dep completos tras nix store gc"
+    else
+        bad "Fase E: foo v1/foo-dep incompletos tras nix store gc"
+    fi
+    local -a pe_active_paths=()
+    mapfile -t pe_active_paths < <(profile_json_paths 2>/dev/null || true)
+    local pe_missing=0 pe_path
+    if [ ${#pe_active_paths[@]} -gt 0 ]; then
+        while IFS= read -r pe_path; do
+            [ -n "$pe_path" ] || continue
+            [ -e "$pe_path" ] || { pe_missing=1; echo "Fase E: path activo ausente tras GC: $pe_path"; }
+        done < <(timeout 120 nix-store --query --requisites "${pe_active_paths[@]}" 2>/dev/null || true)
+    else
+        pe_missing=1
+    fi
+    if [ "$pe_missing" -eq 0 ]; then
+        ok "Fase E: cierre completo del perfil activo tras nix store gc"
+    else
+        bad "Fase E: cierre incompleto del perfil activo tras nix store gc"
+    fi
+    if [ -x "$FX_FOO_V2/bin/foo" ] && [ "$("$FX_FOO_V2/bin/foo" 2>/dev/null)" = "foo-2" ] \
+            && [ -x "$FX_DEP_V1/bin/foo-dep" ]; then
+        ok "Fase E: generación v2 histórica y su dependencia conservadas por GC"
+    else
+        bad "Fase E: generación v2 histórica o dependencia no sobrevive a GC"
+    fi
+
+    # Recuperación ante interrupción: SIGKILL durante `nix profile upgrade --all`
+    # sobre el perfil compartido, sin lock huérfano y con reintento que converge.
+    local ilog="$HOME/android-full-phase-e-interrupt.log"
+    local links_int_before="$HOME/android-full-phase-e-links-before-interrupt.txt"
+    local links_int_after="$HOME/android-full-phase-e-links-after-interrupt.txt"
+    local delay=${INTERRUPT_DELAY:-3}
+    local pid interrupted=0 use_setsid=0 int_gen='' int_foo='' cnt_int=''
+    : > "$ilog"
+    profile_generation_links "$profile" > "$links_int_before"
+    gen_v1_e=$(profile_target "$profile" 2>/dev/null || true)
+    echo "== Fase E: interrupción nix profile upgrade --all con SIGKILL tras ${delay}s"
+    if command -v setsid >/dev/null 2>&1; then
+        use_setsid=1
+        setsid nix profile upgrade --all > "$ilog" 2>&1 &
+    else
+        nix profile upgrade --all > "$ilog" 2>&1 &
+    fi
+    pid=$!
+    sleep "$delay"
+    if kill -0 "$pid" 2>/dev/null; then
+        if [ "$use_setsid" -eq 1 ]; then
+            kill -9 -- -"$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true
+        else
+            kill -9 "$pid" 2>/dev/null || true
+        fi
+        interrupted=1
+    fi
+    wait "$pid" 2>/dev/null || true
+    if [ "$interrupted" -eq 1 ]; then
+        ok "Fase E: nix profile upgrade --all interrumpido con SIGKILL"
+    else
+        if [ "$("$PREFIX/bin/foo" 2>/dev/null)" = "foo-2" ]; then
+            skip "Fase E: nix profile upgrade --all terminó antes del SIGKILL (foo v2); interrupción no reproducible en este AVD"
+        else
+            bad "Fase E: nix profile upgrade --all terminó antes del SIGKILL con estado inesperado"
+            tail -n 10 "$ilog" 2>/dev/null || true
+        fi
+    fi
+    if locks_free "$profile.lock" "$state_lock"; then
+        ok "Fase E: sin locks huérfanos (perfil/estado) tras la interrupción"
+    else
+        bad "Fase E: queda un lock huérfano tras la interrupción"
+    fi
+    if timeout 60 nix profile list --json > "$HOME/android-full-phase-e-after-int.json" 2>/dev/null; then
+        ok "Fase E: perfil legible tras la interrupción y sin bloqueo de lock"
+    else
+        bad "Fase E: nix profile list --json bloqueado o ilegible tras la interrupción"
+    fi
+    int_gen=$(profile_target "$profile" 2>/dev/null || true)
+    if [ -n "$int_gen" ] && [ -d "$int_gen" ] && [ -f "$int_gen/manifest.json" ]; then
+        ok "Fase E: generación activa íntegra tras la interrupción"
+    else
+        bad "Fase E: generación activa a medias o ausente tras la interrupción"
+    fi
+    int_foo=$("$PREFIX/bin/foo" 2>/dev/null || true)
+    case "$int_foo" in
+        foo-1|foo-2) ok "Fase E: foo ejecutable coherente tras la interrupción ($int_foo)" ;;
+        *) bad "Fase E: foo no ejecuta coherentemente tras la interrupción ('${int_foo:-?}')" ;;
+    esac
+    if [ ! -L "$foo_conf" ] && [ -f "$foo_conf" ] \
+            && grep -q 'usuario-fase-e' "$foo_conf"; then
+        ok "Fase E: conffile regular con modificación del usuario tras la interrupción"
+    else
+        bad "Fase E: conffile del usuario incoherente tras la interrupción"
+    fi
+    run_expect "nix profile upgrade --all (Fase E: reintento tras interrupción)" 1200 \
+        nix profile upgrade --all
+    expect_exact "Fase E: foo v2 ejecuta tras el reintento de recuperación" "foo-2" 60 foo
+    profile_generation_links "$profile" > "$links_int_after"
+    if check_single_new_generation "$links_int_before" "$links_int_after" "$profile"; then
+        ok "Fase E: recuperación converge a una sola generación v2 íntegra"
+    else
+        bad "Fase E: recuperación deja generaciones residuales o no converge"
+    fi
+    cnt_int=$(profile_element_count foo 2>/dev/null || true)
+    if profile_json_has_path "$FX_FOO_V2" && ! profile_json_has_path "$FX_FOO_V1" \
+            && [ "$cnt_int" = "1" ] \
+            && [ "$(timeout 60 pkg list-installed 2>/dev/null | grep -cx 'foo' || true)" = "1" ] \
+            && timeout 60 pkg info foo 2>/dev/null | grep -qF "instalado: $FX_FOO_V2" \
+            && [ ! -L "$foo_conf" ] && grep -q 'usuario-fase-e' "$foo_conf" \
+            && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ] \
+            && timeout 120 nix-store --query --requisites "$FX_FOO_V2" 2>/dev/null \
+                | grep -qxF "$FX_DEP_V1"; then
+        ok "Fase E: perfil, pkg, enlaces, conffile y cierre coherentes tras recuperación"
+    else
+        bad "Fase E: estado incoherente tras recuperación de la interrupción"
+    fi
+    if locks_free "$profile.lock" "$state_lock"; then
+        ok "Fase E: sin locks retenidos tras el reintento"
+    else
+        bad "Fase E: queda un lock retenido tras el reintento"
+    fi
+}
+
+phase_e_checks() {
+    echo "== Fase E: perfil compartido por defecto con nix profile upgrade --all"
+    local profile="$PREFIX/nix/var/nix/profiles/default"
+    local home_profile="$HOME/.nix-profile"
+    local conf_dir="$PREFIX/nix/etc"
+    local current_link="$conf_dir/current"
+    local state_dir="$PREFIX/nix/var/lib/termux-nix"
+    local state_lock="$state_dir/lock.flock"
+    local prof_target='' home_target='' json1='' json2=''
+
+    if [ -z "$FX_ROOT" ] || [ -z "$FX_SNAP1" ] || [ -z "$FX_SNAP2" ] \
+            || [ -z "$FX_FOO_V1" ] || [ -z "$FX_FOO_V2" ] || [ -z "$FX_DEP_V1" ]; then
+        bad "Fase E: fixtures v1/v2 de la fase D no disponibles"
+        return 1
+    fi
+    # Preflight del perfil por defecto compartido: `nix profile` sin --profile
+    # resuelve ~/.nix-profile; debe apuntar exactamente al mismo perfil que
+    # $PREFIX/nix/var/nix/profiles/default y el hook debe activar ese perfil.
+    prof_target=$(profile_target "$profile" 2>/dev/null || true)
+    home_target=$(readlink -f "$home_profile" 2>/dev/null || true)
+    if [ -L "$home_profile" ] && [ -n "$prof_target" ] && [ -n "$home_target" ] \
+            && [ "$home_target" = "$prof_target" ]; then
+        ok "Fase E preflight: \$HOME/.nix-profile resuelve al perfil default compartido ($prof_target)"
+    else
+        bad "Fase E preflight: \$HOME/.nix-profile (${home_target:-?}) no coincide con $profile (${prof_target:-?})"
+        return 1
+    fi
+    if timeout 60 nix profile list --json > "$HOME/android-full-phase-e-preflight-home.json" 2>/dev/null \
+            && timeout 60 nix profile list --profile "$profile" --json \
+                > "$HOME/android-full-phase-e-preflight-default.json" 2>/dev/null; then
+        json1=$(sha256sum "$HOME/android-full-phase-e-preflight-home.json" | awk '{print $1}')
+        json2=$(sha256sum "$HOME/android-full-phase-e-preflight-default.json" | awk '{print $1}')
+        if [ -n "$json1" ] && [ "$json1" = "$json2" ]; then
+            ok "Fase E preflight: nix profile list sin --profile coincide con --profile default"
+        else
+            bad "Fase E preflight: nix profile list sin --profile difiere de --profile default"
+            return 1
+        fi
+    else
+        bad "Fase E preflight: no se pudo listar el perfil default con/sin --profile"
+        return 1
+    fi
+    if [ -x "$PREFIX/nix/bin/termux-nix-profile-hook" ] \
+            && [ -z "${TERMUX_NIX_ACTIVATED_PROFILE:-}" ] \
+            && [ -z "${TERMUX_NIX_NO_ACTIVATE:-}" ] \
+            && [ -z "${TERMUX_NIX_PROFILE_LOCKED:-}" ]; then
+        ok "Fase E preflight: hook del port presente y sin overrides que desvíen la activación"
+    else
+        bad "Fase E preflight: hook ausente o variables TERMUX_NIX_* que desvían el perfil/activación"
+        return 1
+    fi
+    if [ -n "$prof_target" ] && [ -d "$prof_target" ] && [ -f "$prof_target/manifest.json" ] \
+            && [ -n "$(cat "$state_dir/activation.current" 2>/dev/null || true)" ] \
+            && [ "$(cat "$state_dir/activation.current" 2>/dev/null || true)" = "$prof_target" ] \
+            && [ -f "$state_dir/activation.tsv" ] \
+            && [ ! -L "$PREFIX/etc/foo.conf" ] && [ -f "$PREFIX/etc/foo.conf" ]; then
+        ok "Fase E preflight: estado inicial coherente (perfil/activation/conffile)"
+    else
+        bad "Fase E preflight: estado inicial incoherente (perfil='$prof_target', activation='$(cat "$state_dir/activation.current" 2>/dev/null || true)')"
+        return 1
+    fi
+
+    PE_ROOT=$(mktemp -d "$HOME/android-full-phase-e.XXXXXX") || {
+        bad "Fase E: no se pudo crear directorio de respaldo en \$HOME"
+        return 1
+    }
+    PE_PROFILE=$profile
+    PE_CURRENT_LINK=$current_link
+    PE_STATE_DIR=$state_dir
+    PE_PROFILE_LINK=$(readlink "$profile" 2>/dev/null || true)
+    PE_SAVED_GEN=$(profile_target "$profile" 2>/dev/null || true)
+    PE_SAVED_ACTIVE=$(cat "$state_dir/activation.current" 2>/dev/null || true)
+    PE_ORIG_CURRENT=$(readlink "$current_link" 2>/dev/null || true)
+    profile_generation_links "$profile" > "$PE_ROOT/links-before.txt"
+    if [ -f "$state_dir/activation.tsv" ]; then
+        cp -p "$state_dir/activation.tsv" "$PE_ROOT/activation.tsv"
+    else
+        : > "$PE_ROOT/activation.tsv.absent"
+    fi
+    cp -p "$PREFIX/etc/foo.conf" "$PE_ROOT/foo.conf"
+    if [ -e "$PREFIX/etc/foo.conf.dpkg-new" ]; then
+        cp -p "$PREFIX/etc/foo.conf.dpkg-new" "$PE_ROOT/foo.conf.dpkg-new"
+    else
+        : > "$PE_ROOT/foo.conf.dpkg-new.absent"
+    fi
+    if [ -z "$PE_PROFILE_LINK" ] || [ -z "$PE_SAVED_GEN" ] || [ -z "$PE_SAVED_ACTIVE" ] \
+            || [ -z "$PE_ORIG_CURRENT" ]; then
+        bad "Fase E: no se pudo respaldar el estado inicial (perfil/current/activation)"
+        return 1
+    fi
+    PE_ACTIVE=1
+    trap phase_e_restore EXIT
+    phase_e_run
+    phase_e_restore report
+    trap - EXIT
+}
+
 if [ "$PHASE_C" -eq 1 ]; then
     phase_c_checks
     phase_d_checks
+    phase_e_checks
     finish
 fi
 

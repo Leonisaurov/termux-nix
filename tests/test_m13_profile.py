@@ -923,8 +923,67 @@ class AndroidFullMatrixTests(unittest.TestCase):
             "phase_d_checks",
         ):
             self.assertIn(needle, self.text)
-        # Fase D se ejecuta en la sesión de login tras la fase C.
-        self.assertIn("    phase_c_checks\n    phase_d_checks\n    finish", self.text)
+        # Fases C, D y E se ejecutan en la sesión de login tras el swap.
+        self.assertIn(
+            "    phase_c_checks\n    phase_d_checks\n    phase_e_checks\n    finish",
+            self.text)
+
+    def test_fixture_foo_dependencia_y_wrapper_catalogo_base(self):
+        for needle in (
+            "termux-foo-dep-1.0",
+            "foo-dep-1.0",
+            "foo.dep",
+            'args = [ buildScript "${dep}" ];',
+            'inputs.orig.url = "path:__ORIG__";',
+            "base = orig.packages.${system} or {};",
+            '"foo-dep" = dep;',
+            "FX_FOO_V1=$foo_v1",
+            "FX_DEP_V1=$dep_v1",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_fase_e_perfil_default_compartido_upgrade_real(self):
+        for needle in (
+            "phase_e_checks",
+            "Fase E preflight:",
+            "$HOME/.nix-profile",
+            'nix profile list --profile "$profile" --json',
+            "termux-nix-profile-hook",
+            "nix profile upgrade --all (perfil default compartido v1->v2)",
+            "nix profile upgrade --all (Fase E: reintento tras interrupción)",
+            "pkg rollback (Fase E: tras nix profile upgrade",
+            "nix profile rollback (Fase E: tras pkg upgrade",
+            "foo-dep",
+            "foo-conf-2",
+            "nix-store --query --requisites",
+            "nix store gc (Fase E: cierre y dependencias)",
+            "check_single_new_generation",
+            "profile_element_count",
+            "INTERRUPT_DELAY",
+            "setsid nix profile upgrade --all",
+            "locks_free",
+            "Fase E: sin locks huérfanos",
+            "trap phase_e_restore EXIT",
+            "phase_e_restore report",
+            "activation.current restaurado",
+            "Fase E: enlaces de generación del perfil sin residuos",
+            "Fase E: conffile foo restaurado a su contenido inicial",
+        ):
+            self.assertIn(needle, self.text)
+        # El upgrade del perfil compartido por defecto va SIN --profile.
+        self.assertIn(
+            'run_expect "nix profile upgrade --all (perfil default compartido v1->v2)" 1200 \\\n'
+            '        nix profile upgrade --all',
+            self.text)
+        self.assertNotIn("nix profile upgrade --all --profile", self.text)
+        # La interrupción se reutiliza el patrón de la fase C (setsid/kill -9).
+        self.assertIn('kill -9 -- -"$pid"', self.text)
+        self.assertIn("Fase E: foo v2 ejecuta inmediatamente en la misma sesión sin reiniciar",
+                      self.text)
+        self.assertIn("Fase E: pkg list-installed/info reflejan foo v2 y una sola entrada",
+                      self.text)
+        self.assertIn("Fase E: foo v2 ejecuta tras el reintento de recuperación",
+                      self.text)
 
     def test_check_single_new_generation_logica(self):
         m = re.search(
