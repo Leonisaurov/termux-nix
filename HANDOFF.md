@@ -13,7 +13,7 @@ y publicación de snapshots `b2f77fbf…`/`2e9553ba…`).
 
 ## Estado en una frase (M13–M16)
 
-Sobre `main` en `a52e715`: `pkg` y `nix profile` comparten perfil/generación
+Sobre `main` en `a9ec998` (último commit de código `a52e715`): `pkg` y `nix profile` comparten perfil/generación
 (M13 validado en AVD x86_64 `mode=full` runs `49985348325`, `50008970975` y
 `50153305530` con `FAILS=0`, incluida fase D de fixture v1→v2, conffiles,
 migración legacy, GC y concurrencia); la activación tiene fast path Python y

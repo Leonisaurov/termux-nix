@@ -410,14 +410,12 @@ class TemplateAndDesignTests(unittest.TestCase):
         self.assertIn("--override-input termux \"path:$FLAKE_DIR\"",
                       self.design_flat)
         self.assertIn("#default", self.design)
-        # Estado honesto: sin evidencia de ejecución CI todavía y dependencias G.
-        self.assertIn("aún no tiene log en este repositorio", self.design_flat)
-        self.assertIn("pendiente del job CI", self.design_flat)
-        self.assertIn("No se marca nada como validado en este documento.",
-                      self.design_flat)
-        self.assertIn("Dependencias para G (workflow)", self.design_flat)
-        self.assertIn("NIX_STORE_DIR", self.design)
-        self.assertIn("system = $ARCH-android", self.design_flat)
+        # Estado tras ejecución CI (runs 50139759319/50154723369) y pendientes.
+        self.assertIn("Ejecutado en CI", self.design)
+        self.assertIn("50139759319", self.design)
+        self.assertIn("50154723369", self.design)
+        self.assertIn("`SKIP`", self.design)
+        self.assertIn("Pendiente", self.design_flat)
         self.assertIn("AVD/teléfono", self.design_flat)
 
 
