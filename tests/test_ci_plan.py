@@ -190,8 +190,10 @@ class CiPlanTests(unittest.TestCase):
                 self.assertTrue(out["lint"])
 
     def test_harness_avd_s2_y_device_sin_flake_ni_build(self):
-        for path in ("ci/android-s2.sh", "ci/s2-classify.sh",
-                     "dev/device-validate-m13.sh"):
+        for path in ("ci/android-s2.sh", "ci/android-full.sh",
+                     "ci/android-bench.sh", "ci/android-m15.sh",
+                     "ci/android-pagesize.sh",
+                     "ci/s2-classify.sh", "dev/device-validate-m13.sh"):
             with self.subTest(path=path):
                 out = self.plan(path)
                 self.assertFalse(out["build"]["enabled"])
@@ -202,6 +204,26 @@ class CiPlanTests(unittest.TestCase):
                 self.assertTrue(out["lint"])
                 self.assertEqual(out["rebuild"], [])
                 self.assertEqual(out["affected_packages"], [])
+
+    def test_flake_y_s2_nuevos_disparan_flake_eval_sin_build(self):
+        for path in ("scripts/gen-remote-flake.py",
+                     "scripts/catalog-flake-gap.py",
+                     "scripts/s2-package.py",
+                     "scripts/s2-extra.py",
+                     "ci/flake-remote-official.sh",
+                     "s2/eval.nix"):
+            with self.subTest(path=path):
+                out = self.plan(path)
+                self.assertFalse(out["build"]["enabled"])
+                self.assertTrue(out["flake_eval"]["enabled"])
+                arches = {e["arch"] for e in out["flake_eval"]["matrix"]["include"]}
+                self.assertEqual(arches, {"x86_64", "aarch64"})
+                self.assertEqual(out["catalog"]["action"], "none")
+                self.assertFalse(out["catalog"]["allow_build"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertEqual(out["affected_packages"], [])
+                self.assertFalse(out["cache"]["auto"])
+                self.assertTrue(out["lint"])
 
     # inputs manuales de build.yml siguen funcionando
     def test_manual_dispatch_respeta_arch_y_paquetes(self):
@@ -359,12 +381,34 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("inputs.mode == 'smoke' || inputs.mode == 'seccomp'", text)
         self.assertNotIn("inputs.mode != 'full'", text)
 
+    def test_android_emulator_page_size_16k_fail_closed(self):
+        text = self.read("android-emulator.yml")
+        self.assertIn("page_size:", text)
+        self.assertIn("options: [4k, 16k]", text)
+        self.assertIn("google_apis_ps16k", text)
+        self.assertIn("page_size=16k requiere api_level >= 35", text)
+        self.assertIn("PAGE_SIZE_BYTES=16384", text)
+        self.assertIn("PAGE_SIZE_BYTES=4096", text)
+        self.assertIn("Verify AVD page size (fail-closed)", text)
+        self.assertIn("getconf PAGE_SIZE", text)
+        self.assertIn("android-pagesize.sh", text)
+        self.assertIn("EXPECTED_PAGE_SIZE=${PAGE_SIZE_BYTES}", text)
+        self.assertIn("pagesize.log", text)
+        # La imagen elige la variante 16 KB; no se fuerza un flag inventado.
+        self.assertNotIn("-page-size", text)
+        # El input por defecto sigue siendo 4k/API 33 y no cambia el AVD base.
+        self.assertIn("default: '33'", text)
+        self.assertIn("default: 4k", text)
+
     def test_lint_sintaxis_ci_y_scripts_nuevos(self):
         text = self.read("lint.yml")
         self.assertIn("for script in ci/*.sh", text)
+        self.assertIn("for script in s2/*.sh", text)
         self.assertIn("dev/device-validate-m13.sh", text)
-        self.assertIn("scripts/classify-autonomy.py", text)
-        self.assertIn("scripts/s2-adapt.py", text)
+        self.assertIn("python3 -m py_compile scripts/*.py", text)
+        self.assertIn("for script in dev/*.py", text)
+        self.assertIn("python3 -m py_compile tests/*.py", text)
+        self.assertIn("for script in s2/*.py", text)
 
 
 if __name__ == "__main__":

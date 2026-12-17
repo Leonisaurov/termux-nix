@@ -231,11 +231,15 @@ def build_plan(files: list[str], root: Path = ROOT) -> dict:
         f for f in files
         if f.replace("\\", "/") in {
             "scripts/gen-flake.py", "ci/flake-eval.sh",
+            "scripts/gen-remote-flake.py", "scripts/catalog-flake-gap.py",
             "scripts/termux-apt-to-nix.py",
             "ci/flake-commands.sh", "ci/flake-remote.sh",
+            "ci/flake-remote-official.sh",
             "ci/s2-canaries.sh", "ci/cli-compat.sh",
             "scripts/classify-autonomy.py", "scripts/s2-adapt.py",
-        } or f.startswith("flake") or f.endswith(".nix")
+            "scripts/s2-package.py",
+        } or re.match(r"^(s2/|scripts/s2-)", f.replace("\\", "/"))
+        or f.startswith("flake") or f.endswith(".nix")
     ]
     flake_enabled = bool(
         "flake" in components or "flake-eval" in targets

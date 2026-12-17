@@ -14,14 +14,28 @@ name: android-emulator
 #   m15     -> mkDerivation/mkShell nativos con termuxpkgs del commit
 #   s2      -> autonomía S2: clasificación real y adaptación de canarios
 #              (ci/android-s2.sh instala el bootstrap normal si falta)
+#
+# page_size:
+#   4k -> imagen google_apis x86_64 clásica (4 KiB).
+#   16k -> imagen oficial experimental 16 KB (google_apis_ps16k, API >= 35).
+#          x86_64 no tiene páginas de 16 KiB nativas: la imagen ps16k emula el
+#          kernel 6.6 GKI con page_size_emulation (page_shift=14). El job
+#          comprueba getconf PAGE_SIZE=16384 dentro del AVD y dentro de Termux,
+#          y falla en cerrado si no coincide; si la imagen no está disponible
+#          o el AVD no arranca con 16 KiB, el run FAIL (sin PASS falso).
 
 on:
   workflow_dispatch:
     inputs:
       api_level:
-        description: 'API level del sistema (33 = Android 13, como el teléfono)'
+        description: 'API level del sistema (33 = Android 13; 35 = Android 15)'
         default: '33'
         required: false
+      page_size:
+        description: 'Página del kernel del AVD: 4k | 16k (requiere api_level >= 35)'
+        type: choice
+        options: [4k, 16k]
+        default: 4k
       mode:
         description: 'smoke | seccomp | full | bench | m15 | s2'
         type: choice
@@ -44,11 +58,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-emulator-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.api_level }}
+  group: android-emulator-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.api_level }}-${{ inputs.page_size }}
   cancel-in-progress: false
 
 env:
   ANDROID_API: ${{ inputs.api_level || '33' }}
+  PAGE_SIZE: ${{ inputs.page_size || '4k' }}
   TERMUX_APK_VERSION: v0.118.3
 
 jobs:
@@ -73,6 +88,41 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Validate API/page_size and resolve system image
+        run: |
+          set -euo pipefail
+          API="$ANDROID_API"
+          case "$API" in
+            ''|*[!0-9]*) echo "api_level inválido: '$API'" >&2; exit 2 ;;
+          esac
+          case "$PAGE_SIZE" in
+            4k)
+              IMAGE_TAG="google_apis"
+              PAGE_SIZE_BYTES=4096
+              ;;
+            16k)
+              # Las imágenes 16 KB del emulador son la variante ps16k de
+              # Android 15 (API 35) o superior. x86_64 no soporta 16 KiB de
+              # forma nativa: la imagen emula el kernel con page_size_emulation.
+              if [ "$API" -lt 35 ]; then
+                echo "page_size=16k requiere api_level >= 35 (imagen google_apis_ps16k de Android 15+); recibido api_level=$API" >&2
+                exit 1
+              fi
+              IMAGE_TAG="google_apis_ps16k"
+              PAGE_SIZE_BYTES=16384
+              ;;
+            *)
+              echo "page_size inválido: '$PAGE_SIZE' (usar 4k o 16k)" >&2
+              exit 2
+              ;;
+          esac
+          {
+            echo "IMAGE_TAG=$IMAGE_TAG"
+            echo "PAGE_SIZE_BYTES=$PAGE_SIZE_BYTES"
+            echo "AVD_IMAGE=system-images;android-${API};${IMAGE_TAG};x86_64"
+          } >> "$GITHUB_ENV"
+          echo "api_level=$API page_size=$PAGE_SIZE (${PAGE_SIZE_BYTES} B) image=system-images;android-${API};${IMAGE_TAG};x86_64"
+
       - name: Cache system image
         uses: actions/cache@v4
         with:
@@ -80,7 +130,7 @@ jobs:
             /usr/local/lib/android/sdk/system-images
             /usr/local/lib/android/sdk/emulator
             ~/.android/avd
-          key: avd-${{ env.ANDROID_API }}-x86_64-${{ runner.os }}
+          key: avd-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
 
       - name: Install emulator runtime libraries
         run: |
@@ -95,9 +145,9 @@ jobs:
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          echo "sistema a instalar: $AVD_IMAGE"
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --install \
-            "platform-tools" "emulator" \
-            "system-images;android-$ANDROID_API;google_apis;x86_64"
+            "platform-tools" "emulator" "$AVD_IMAGE"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/emulator" >> "$GITHUB_PATH"
           "$SDK/emulator/emulator" -version | head -2
@@ -110,7 +160,7 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
           echo "no" | timeout 180 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
-            -n nix -k "system-images;android-$ANDROID_API;google_apis;x86_64" \
+            -n nix -k "$AVD_IMAGE" \
             -d pixel_5 --force -p "$ANDROID_AVD_HOME/nix.avd"
           echo "--- avdmanager list avd"
           timeout 60 "$SDK/cmdline-tools/latest/bin/avdmanager" list avd || true
@@ -145,6 +195,24 @@ jobs:
           timeout 30 adb shell getprop ro.build.version.sdk || true
           timeout 30 adb shell getenforce || true
           tail -n 30 "$RUNNER_TEMP/emulator.log" || true
+
+      - name: Verify AVD page size (fail-closed)
+        run: |
+          set -uo pipefail
+          ACTUAL=$(timeout 30 adb shell 'getconf PAGE_SIZE 2>/dev/null || echo unknown' \
+            | tr -d '\r\n[:space:]' || true)
+          {
+            echo "== AVD host shell: $(date -u +%FT%TZ 2>/dev/null || true)"
+            echo "PAGE_SIZE=$ACTUAL (esperado=$PAGE_SIZE_BYTES, solicitado=$PAGE_SIZE)"
+            echo "arch=$(timeout 30 adb shell uname -m 2>/dev/null | tr -d '\r\n' || true)"
+            echo "sdk=$(timeout 30 adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || true)"
+            echo "release=$(timeout 30 adb shell getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
+          } | tee -a "$RUNNER_TEMP/pagesize.log"
+          if [ "$ACTUAL" != "$PAGE_SIZE_BYTES" ]; then
+            echo "FAIL: page_size=$PAGE_SIZE solicita PAGE_SIZE=$PAGE_SIZE_BYTES pero el AVD devolvió '$ACTUAL'; imagen/emulador no entrega 16 KiB (sin PASS falso)" >&2
+            exit 1
+          fi
+          echo "PASS: PAGE_SIZE=$ACTUAL en el AVD"
 
       - name: Install Termux (debug APK, run-as allowed)
         run: |
@@ -356,6 +424,17 @@ jobs:
             files/home/nix-1 files/home/nix-2 files/home/nixboot/usr files/home/ssl4 \
             | tee "$RUNNER_TEMP/seccomp.log"
 
+      - name: Verify page size and bootstrap Nix binaries inside Termux
+        if: always() && !cancelled()
+        run: |
+          set -uo pipefail
+          timeout 300 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "EXPECTED_PAGE_SIZE=${PAGE_SIZE_BYTES}" \
+            files/usr/bin/bash files/home/android-pagesize.sh \
+            | tee -a "$RUNNER_TEMP/pagesize.log"
+
       - name: Collect evidence
         if: always()
         run: |
@@ -380,6 +459,7 @@ jobs:
             ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/prepare.log
+            ${{ runner.temp }}/pagesize.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/getprop.txt
             ${{ runner.temp }}/termux-package.txt

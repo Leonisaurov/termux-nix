@@ -29,6 +29,10 @@ jobs:
             [ -f "$script" ] || continue
             bash -n "$script"
           done
+          for script in s2/*.sh; do
+            [ -f "$script" ] || continue
+            bash -n "$script"
+          done
           if [ -f dev/device-validate-m13.sh ]; then
             bash -n dev/device-validate-m13.sh
           fi
@@ -42,13 +46,18 @@ jobs:
           sh -n legacy/glibc-attempt/share/apt-shim
           sh -n legacy/glibc-attempt/share/apt-env.sh
           sh -n legacy/glibc-attempt/share/profile.d-termux-nix.sh
+          # py_compile general: scripts/, s2/, dev/ y tests/ (los módulos y
+          # tests nuevos entran sin lista explícita).
           python3 -m py_compile scripts/*.py
-          python3 -m py_compile scripts/impact.py
-          for script in scripts/classify-autonomy.py scripts/s2-adapt.py; do
+          for script in s2/*.py; do
             [ -f "$script" ] || continue
             python3 -m py_compile "$script"
           done
-          python3 -m py_compile dev/device-syscall-probe.py
+          for script in dev/*.py; do
+            [ -f "$script" ] || continue
+            python3 -m py_compile "$script"
+          done
+          python3 -m py_compile tests/*.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
       - name: ShellCheck

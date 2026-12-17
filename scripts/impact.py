@@ -126,19 +126,27 @@ def classify(path: str) -> Impact:
         imp.add(components={"frontend"}, levels={"estatico", "integracion"},
                 targets={"cache"})
 
-    elif p in {"scripts/gen-flake.py", "ci/flake-eval.sh"}:
+    elif p in {"scripts/gen-flake.py", "ci/flake-eval.sh",
+               "scripts/gen-remote-flake.py", "scripts/catalog-flake-gap.py"}:
         imp.add(components={"flake"}, levels={"estatico", "eval"},
                 targets={"flake-eval"})
+        if p == "scripts/gen-remote-flake.py":
+            imp.reevaluate = True
 
     elif p in {"ci/flake-commands.sh", "ci/flake-remote.sh",
+               "ci/flake-remote-official.sh",
                "ci/s2-canaries.sh", "ci/cli-compat.sh",
-               "scripts/classify-autonomy.py", "scripts/s2-adapt.py"}:
+               "scripts/classify-autonomy.py", "scripts/s2-adapt.py",
+               "scripts/s2-package.py"} \
+            or p.startswith("scripts/s2-") or p.startswith("s2/"):
         # Evaluación ampliada del flake y del CLI: subcomandos, flake remoto,
-        # compatibilidad CLI y canarios/clasificación S2. Reevaluar, sin
-        # construir paquetes ni reconstruir el catálogo.
+        # compatibilidad CLI, canarios/clasificación/empaquetado S2 y
+        # expresiones del frente S2. Reevaluar, sin construir paquetes ni
+        # reconstruir el catálogo.
         comps = {"flake"}
-        if p in {"ci/s2-canaries.sh", "scripts/classify-autonomy.py",
-                 "scripts/s2-adapt.py"}:
+        if (p.startswith("s2/") or p.startswith("scripts/s2-")
+                or p in {"ci/s2-canaries.sh", "scripts/classify-autonomy.py",
+                         "scripts/s2-adapt.py", "scripts/s2-package.py"}):
             comps.add("s2")
         if p == "ci/cli-compat.sh":
             comps.add("compat")

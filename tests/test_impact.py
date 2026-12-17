@@ -133,8 +133,10 @@ class ImpactTests(unittest.TestCase):
                 self.assertIn("lint", out["targets"])
 
     def test_harness_avd_s2_y_device_solo_estatico(self):
-        for f in ("ci/android-s2.sh", "ci/s2-classify.sh",
-                  "dev/device-validate-m13.sh"):
+        for f in ("ci/android-s2.sh", "ci/android-full.sh",
+                  "ci/android-bench.sh", "ci/android-m15.sh",
+                  "ci/android-pagesize.sh",
+                  "ci/s2-classify.sh", "dev/device-validate-m13.sh"):
             with self.subTest(f=f):
                 out = self.impact(f)
                 self.assertEqual(out["levels"], ["estatico"])
@@ -142,6 +144,28 @@ class ImpactTests(unittest.TestCase):
                 self.assertEqual(out["rebuild"], [])
                 self.assertNotIn("flake-eval", out["targets"])
                 self.assertNotIn("catalog", out["targets"])
+
+    def test_flake_y_s2_nuevos_evaluan_sin_build(self):
+        casos = {
+            "scripts/gen-remote-flake.py": {"flake"},
+            "scripts/catalog-flake-gap.py": {"flake"},
+            "scripts/s2-package.py": {"flake", "s2"},
+            "scripts/s2-extra.py": {"flake", "s2"},
+            "ci/flake-remote-official.sh": {"flake"},
+            "s2/eval.nix": {"flake", "s2"},
+        }
+        for f, comps in casos.items():
+            with self.subTest(f=f):
+                out = self.impact(f)
+                self.assertIn("flake-eval", out["targets"])
+                self.assertIn("eval", out["levels"])
+                self.assertIn("estatico", out["levels"])
+                self.assertTrue(comps.issubset(set(out["components"])))
+                self.assertEqual(out["rebuild"], [])
+                self.assertNotIn("build_focalizado", out["levels"])
+                self.assertNotIn("global", out["levels"])
+                self.assertNotIn("catalog", out["targets"])
+                self.assertIn("lint", out["targets"])
 
     def test_ruta_desconocida_solo_estatica(self):
         out = self.impact("NOTAS.txt")
