@@ -1159,5 +1159,150 @@ class MaintenanceTests(ActivationBase):
         self.assertIn("postinst pkg1 configure", log.read_text())
 
 
+class FastPathTests(unittest.TestCase):
+    """Equivalencia fast path (python3) vs fallback bash puro."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def setup_run(self, tag):
+        root = self.base / tag
+        prefix = root / "prefix"
+        (prefix / "bin").mkdir(parents=True)
+        store = prefix / "nix" / "store"
+        store.mkdir(parents=True)
+        journal = root / "activation.tsv"
+        env = {**os.environ, "PREFIX": str(prefix)}
+        return prefix, store, journal, env
+
+    def generation(self, store, name, files):
+        gen = store / name
+        for rel, content in files.items():
+            path = gen / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        return gen
+
+    def run_engine(self, env, journal, gen=None, *args, rollback=False):
+        cmd = ["bash", str(ENGINE), "--prefix", env["PREFIX"],
+               "--journal", str(journal)]
+        if rollback:
+            cmd.append("--rollback")
+        else:
+            cmd += ["--generation", str(gen), *args]
+        result = subprocess.run(cmd, env=env, capture_output=True,
+                                text=True, check=False)
+        if result.returncode != 0:
+            self.fail(f"motor falló ({result.returncode}):\n"
+                      f"{result.stdout}\n{result.stderr}")
+        return result
+
+    def links_of(self, prefix):
+        out = {}
+        for root, dirs, files in os.walk(prefix):
+            dirs[:] = [d for d in dirs if d not in ("nix",)]
+            for name in files + dirs:
+                p = Path(root) / name
+                if p.is_symlink():
+                    rel = str(p.relative_to(prefix))
+                    out[rel] = os.readlink(p)
+        return out
+
+    def test_fresh_delta_remove_rollback_fast_equals_fallback(self):
+        a_files = {
+            "bin/a": "a",
+            "bin/b": "b1",
+            "share/doc/c": "c",
+            "lib/deep/d": "d1",
+            "etc/only-a": "oa",
+        }
+        b_files = {
+            "bin/a": "a",
+            "bin/b": "b2",
+            "bin/new": "n",
+            "lib/deep/d": "d1",
+        }
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            ga = self.generation(store, "aaa-old", a_files)
+            gb = self.generation(store, "bbb-new", b_files)
+            self.run_engine(env, journal, ga)
+            self.run_engine(env, journal, gb, "--upgrade-from", str(ga))
+            journal_text = journal.read_text().replace(str(prefix), "<PREFIX>")
+            links = self.links_of(prefix)
+            self.assertTrue((prefix / "bin/new").is_symlink())
+            self.assertFalse((prefix / "etc/only-a").exists()
+                             or (prefix / "etc/only-a").is_symlink())
+            self.assertEqual(links.get("bin/b"), str(gb / "bin/b"))
+            self.run_engine(env, journal, rollback=True)
+            after_rollback = self.links_of(prefix)
+            self.assertFalse(journal.exists())
+            links = {k: v.replace(str(prefix), "<PREFIX>")
+                     for k, v in links.items()}
+            results[tag] = (journal_text, links, after_rollback)
+        self.assertEqual(results["fast"][0], results["slow"][0])
+        self.assertEqual(results["fast"][1], results["slow"][1])
+        self.assertEqual(results["fast"][2], results["slow"][2])
+        self.assertFalse(results["fast"][2])
+
+    def test_paths_with_spaces_backslash_and_tab(self):
+        files = {
+            "bin/con espacio": "x",
+            "bin/back\\slash": "x",
+            "bin/tab\tname": "x",
+            "dir con espacio/sub/tool": "x",
+        }
+        seen = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            gen = self.generation(store, "abc-pkg", files)
+            self.run_engine(env, journal, gen)
+            links = self.links_of(prefix)
+            for rel in files:
+                self.assertEqual(links.get(rel), str(gen / rel))
+            seen[tag] = sorted((k, v.replace(str(prefix), "<PREFIX>"))
+                               for k, v in links.items())
+        self.assertEqual(seen["fast"], seen["slow"])
+
+    def test_fast_path_avoids_per_file_tool_forks(self):
+        import shutil
+        if not shutil.which("python3"):
+            self.skipTest("sin python3")
+        real_ln = shutil.which("ln")
+        real_readlink = shutil.which("readlink")
+        wrap = self.base / "wrap"
+        wrap.mkdir()
+        for name, real in (("ln", real_ln), ("readlink", real_readlink)):
+            script = wrap / name
+            script.write_text(
+                "#!/bin/sh\nprintf '%s\\n' \"$0\" >> \"$COUNT_LOG\"\n"
+                f"exec '{real}' \"$@\"\n")
+            script.chmod(0o755)
+        count = 300
+        files = {f"bin/f{i:03d}": "x" for i in range(count)}
+        counts = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            log = self.base / f"{tag}.count"
+            log.write_text("")
+            env = {**env, **extra, "COUNT_LOG": str(log),
+                   "PATH": f"{wrap}:{os.environ['PATH']}"}
+            gen = self.generation(store, "abc-many", files)
+            self.run_engine(env, journal, gen)
+            counts[tag] = len(log.read_text().splitlines())
+        self.assertLess(counts["fast"], 20)
+        self.assertGreaterEqual(counts["slow"], count)
+
+
 if __name__ == "__main__":
     unittest.main()

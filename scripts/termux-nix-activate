@@ -51,6 +51,8 @@ IN_PROGRESS=0
 IN_PROGRESS_FILE=''
 WRITE_JOURNAL=''
 TOOL_DIR=''
+PYTHON3=''
+PY_HELPER=''
 PROTECTED=()
 TIMING=${TERMUX_NIX_TIMING:-0}
 TIMING_STACK=()
@@ -147,6 +149,22 @@ setup_tools() {
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
+    # Fast path opcional con python3: se localiza ANTES de mutar el prefijo
+    # (la generación puede sustituir $PREFIX/bin/python3 a mitad) y se puede
+    # desactivar con TERMUX_NIX_ACTIVATE_PYTHON=0 o un PATH sin python3.
+    if [ "${TERMUX_NIX_ACTIVATE_PYTHON:-1}" = 0 ]; then
+        PYTHON3=''
+    else
+        PYTHON3=$(command -v python3 2>/dev/null || true)
+        if [ -n "$PYTHON3" ]; then
+            # Ruta real (store): si el unlink/relink del delta retira el
+            # symlink $PREFIX/bin/python3, el intérprete sigue disponible.
+            PYTHON3=$(readlink -f "$PYTHON3" 2>/dev/null || printf '%s\n' "$PYTHON3")
+        fi
+        if [ -n "$PYTHON3" ] && ! "$PYTHON3" -c 'import os, sys' >/dev/null 2>&1; then
+            PYTHON3=''
+        fi
+    fi
     PATH=$TOOL_DIR:$PATH
     # Los binarios de Termux se enlazan con RUNPATH=$ORIGIN/../lib; al copiarlos
     # fuera de $PREFIX/bin esa ruta ya no resuelve. $PREFIX/lib siempre existe
@@ -154,6 +172,415 @@ setup_tools() {
     LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
     export PATH LD_LIBRARY_PATH
     write_alternatives_shim
+    if [ -n "$PYTHON3" ]; then
+        cat > "$TOOL_DIR/_nix_activate.py" <<'PYHELPER'
+import os
+import sys
+
+
+def realpath_f(path):
+    """readlink -f: todos los componentes salvo el último deben existir."""
+    if not path:
+        return None
+    try:
+        ap = os.path.abspath(path)
+        if not os.path.isdir(os.path.dirname(ap)):
+            return None
+        return os.path.realpath(ap)
+    except OSError:
+        return None
+
+
+def cstore_of(store):
+    return realpath_f(store) or store
+
+
+def pkg_dir(real, fallback, store, cstore):
+    for base in (store, cstore):
+        pre = base + '/'
+        if real.startswith(pre):
+            rest = real[len(pre):]
+            i = rest.find('/')
+            if i >= 0:
+                return store + '/' + rest[:i]
+    return fallback
+
+
+def write_out(chunks):
+    sys.stdout.buffer.write(b''.join(chunks))
+
+
+def mode_targets(argv):
+    # targets <dir> <store> <fallback> <list|-> [stdin si -]
+    dir_ = argv[0]
+    store = argv[1]
+    fallback = argv[2]
+    list_path = argv[3] if len(argv) > 3 else '-'
+    cstore = cstore_of(store)
+    if list_path == '-':
+        data = sys.stdin.buffer.read()
+    else:
+        with open(list_path, 'rb') as f:
+            data = f.read()
+    pre = dir_ + '/'
+    out = []
+    for raw in data.split(b'\0'):
+        if not raw:
+            continue
+        source = os.fsdecode(raw)
+        rel = source[len(pre):] if source.startswith(pre) else source
+        if rel.startswith('nix-support/'):
+            continue
+        real = realpath_f(source)
+        if real is None:
+            continue
+        pkg = pkg_dir(real, fallback, store, cstore)
+        out.append(os.fsencode(pkg) + b'\t' + os.fsencode(real) + b'\n')
+    write_out(out)
+
+
+def mode_journal(argv):
+    # journal <prefix> <store> <journal>
+    prefix = argv[0]
+    store = argv[1]
+    journal = argv[2]
+    cstore = cstore_of(store)
+    with open(journal, 'rb') as f:
+        data = f.read()
+    out = []
+    kinds = (b'symlink', b'relink', b'replaced', b'conffile-new')
+    for line in data.split(b'\n'):
+        if not line:
+            continue
+        fields = line.split(b'\t')
+        kind = fields[0]
+        if kind not in kinds:
+            continue
+        if len(fields) < 3:
+            continue
+        source = os.fsdecode(fields[2])
+        real = realpath_f(source)
+        if real is None:
+            continue
+        pkg = pkg_dir(real, prefix, store, cstore)
+        out.append(os.fsencode(pkg) + b'\t' + os.fsencode(real) + b'\n')
+    write_out(out)
+
+
+def b(x):
+    if isinstance(x, bytes):
+        return x
+    return os.fsencode(x)
+
+
+class Ctx(object):
+    def __init__(self, prefix, store, recfile, dry, protected_file):
+        self.prefix = prefix
+        self.store = store
+        self.cstore = cstore_of(store)
+        self.dry = dry
+        self.rf = open(recfile, 'ab', buffering=0)
+        self.prot = []
+        if protected_file and os.path.isfile(protected_file):
+            with open(protected_file, 'rb') as f:
+                raw = f.read()
+            for item in raw.split(b'\0'):
+                if item:
+                    self.prot.append(os.fsdecode(item))
+        self.parent_cache = {}
+
+    def close(self):
+        try:
+            self.rf.close()
+        except OSError:
+            pass
+
+    def rec(self, kind, path, source, backup=b'-'):
+        self.rf.write(b(kind) + b'\t' + b(path) + b'\t' + b(source)
+                      + b'\t-\t' + b(backup) + b'\n')
+
+    def is_protected(self, target):
+        for p in self.prot:
+            if target == p or target.startswith(p + '/'):
+                return True
+        return False
+
+    def check_parent(self, parent_rel):
+        if not parent_rel or parent_rel in ('.', '/'):
+            return True
+        if parent_rel in self.parent_cache:
+            return self.parent_cache[parent_rel]
+        base = os.path.dirname(parent_rel)
+        ok = self.check_parent(base) if base and base != '.' else True
+        if ok:
+            p = self.prefix + '/' + parent_rel
+            try:
+                if os.path.islink(p):
+                    ok = False
+                elif os.path.lexists(p) and not os.path.isdir(p):
+                    ok = False
+            except OSError:
+                ok = False
+        self.parent_cache[parent_rel] = ok
+        return ok
+
+    def ensure_dirs(self, parent_abs):
+        missing = []
+        d = parent_abs
+        while not os.path.isdir(d):
+            missing.append(d)
+            nd = os.path.dirname(d)
+            if nd == d:
+                break
+            d = nd
+        missing.reverse()
+        for d in missing:
+            if not self.dry:
+                os.mkdir(d)
+            self.rec('dir', d, b'-')
+
+
+def replace_symlink(source, target):
+    d = os.path.dirname(target)
+    pid = os.getpid()
+    tmp = None
+    for i in range(1000):
+        cand = os.path.join(d, '.termux-nix-activate.%d.%d' % (pid, i))
+        try:
+            os.symlink(source, cand)
+            tmp = cand
+            break
+        except FileExistsError:
+            continue
+    if tmp is None:
+        raise OSError('no se pudo crear symlink temporal en %s' % d)
+    try:
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def read_conffiles(path, prefix):
+    res = set()
+    if not path or not os.path.isfile(path):
+        return res
+    with open(path, 'rb') as f:
+        data = f.read()
+    pre = b(prefix) + b'/'
+    for raw in data.split(b'\n'):
+        line = raw.rstrip(b'\r').strip()
+        if not line:
+            continue
+        if line.startswith(pre):
+            res.add(os.fsdecode(line[len(pre):]))
+    return res
+
+
+def common_link_file(ctx, source, rel):
+    target = ctx.prefix + '/' + rel
+    if ctx.is_protected(target):
+        return False
+    parent_rel = os.path.dirname(rel)
+    if not ctx.check_parent(parent_rel):
+        return False
+    try:
+        islink = os.path.islink(target)
+    except OSError:
+        return False
+    if islink:
+        try:
+            old = os.readlink(target)
+        except OSError:
+            return False
+        if old == source:
+            ctx.rec('present', target, source)
+            return True
+        rt = realpath_f(target)
+        rs = realpath_f(source)
+        stale = False
+        if rt and rs and rt == rs:
+            stale = True
+        elif old.startswith(ctx.store + '/') or old.startswith(ctx.cstore + '/'):
+            stale = True
+        if stale:
+            if not ctx.dry:
+                replace_symlink(source, target)
+            ctx.rec('relink', target, source, old)
+            return True
+        return False
+    if os.path.lexists(target):
+        return False
+    ctx.ensure_dirs(os.path.dirname(target))
+    if not ctx.dry:
+        os.symlink(source, target)
+    ctx.rec('symlink', target, source)
+    return True
+
+
+def read_files_list(path):
+    with open(path, 'rb') as f:
+        data = f.read()
+    return [os.fsdecode(x) for x in data.split(b'\0') if x]
+
+
+def write_special(path, special):
+    with open(path, 'wb') as f:
+        for rel in special:
+            f.write(b(rel) + b'\0')
+
+
+def mode_link_fresh(argv):
+    # link-fresh prefix generation store recfile dry protected conffiles list out
+    prefix, generation, store, recfile = argv[0], argv[1], argv[2], argv[3]
+    dry = argv[4] == '1'
+    protected_file, conffiles_path = argv[5], argv[6]
+    files_list, special_out = argv[7], argv[8]
+    conffiles = read_conffiles(conffiles_path, prefix)
+    ctx = Ctx(prefix, store, recfile, dry, protected_file)
+    special = []
+    try:
+        pre = generation + '/'
+        for source in read_files_list(files_list):
+            rel = source[len(pre):] if source.startswith(pre) else source
+            if rel.startswith('nix-support/control/'):
+                continue
+            if rel in conffiles:
+                special.append(rel)
+                continue
+            if not common_link_file(ctx, source, rel):
+                special.append(rel)
+    finally:
+        ctx.close()
+    write_special(special_out, special)
+
+
+def parse_journal_state(journal, prefix):
+    state = {}
+    srcs = {}
+    bks = {}
+    with open(journal, 'rb') as f:
+        data = f.read()
+    pre = b(prefix) + b'/'
+    for line in data.split(b'\n'):
+        if not line:
+            continue
+        fields = line.split(b'\t')
+        kind = fields[0]
+        if kind not in (b'symlink', b'relink', b'present', b'replaced',
+                        b'unlink', b'restore', b'materialized',
+                        b'materialized-diverted'):
+            continue
+        if len(fields) < 2:
+            continue
+        path = fields[1]
+        src = os.fsdecode(fields[2]) if len(fields) > 2 else ''
+        bk = os.fsdecode(fields[4]) if len(fields) > 4 else ''
+        rel = os.fsdecode(path[len(pre):]) if path.startswith(pre) \
+            else os.fsdecode(path)
+        if kind in (b'symlink', b'relink', b'present'):
+            state[rel] = 'link'
+            srcs[rel] = src
+        elif kind == b'replaced':
+            state[rel] = 'link'
+            srcs[rel] = src
+            bks[rel] = bk
+        elif kind == b'unlink':
+            state[rel] = 'absent'
+        elif kind == b'restore':
+            state[rel] = 'file'
+        elif kind == b'materialized':
+            state[rel] = 'materialized'
+            srcs[rel] = src
+        elif kind == b'materialized-diverted':
+            state[rel] = 'diverted'
+            srcs[rel] = src
+            bks[rel] = bk
+    return state, srcs, bks
+
+
+def mode_link_delta(argv):
+    # link-delta prefix generation store journal recfile dry protected
+    #            conffiles files_list special_out
+    prefix, generation, store, journal = argv[0], argv[1], argv[2], argv[3]
+    recfile = argv[4]
+    dry = argv[5] == '1'
+    protected_file, conffiles_path = argv[6], argv[7]
+    files_list, special_out = argv[8], argv[9]
+    conffiles = read_conffiles(conffiles_path, prefix)
+    state, srcs, bks = parse_journal_state(journal, prefix)
+    ctx = Ctx(prefix, store, recfile, dry, protected_file)
+    special = []
+    try:
+        pre = generation + '/'
+        for source in read_files_list(files_list):
+            rel = source[len(pre):] if source.startswith(pre) else source
+            if rel.startswith('nix-support/control/'):
+                continue
+            if rel in conffiles:
+                special.append(rel)
+                continue
+            st = state.get(rel)
+            if st == 'link':
+                old = srcs.get(rel, '')
+                backup = bks.get(rel, '')
+                if old == source and not backup:
+                    continue
+                target = prefix + '/' + rel
+                cur = None
+                try:
+                    if os.path.islink(target):
+                        cur = os.readlink(target)
+                except OSError:
+                    cur = None
+                if cur == source:
+                    continue
+                if ctx.is_protected(target):
+                    continue
+                if cur is not None and cur == old:
+                    if not dry:
+                        replace_symlink(source, target)
+                    ctx.rec('relink', target, source, old)
+                else:
+                    msg = b'termux-nix-activate: se conserva (cambi\xc3\xb3): ' \
+                        + b(target) + b'\n'
+                    sys.stderr.buffer.write(msg)
+                continue
+            if st in ('materialized', 'diverted'):
+                special.append(rel)
+                continue
+            if not common_link_file(ctx, source, rel):
+                special.append(rel)
+    finally:
+        ctx.close()
+    write_special(special_out, special)
+
+
+def main():
+    mode = sys.argv[1]
+    argv = sys.argv[2:]
+    if mode == 'targets':
+        mode_targets(argv)
+    elif mode == 'journal':
+        mode_journal(argv)
+    elif mode == 'link-fresh':
+        mode_link_fresh(argv)
+    elif mode == 'link-delta':
+        mode_link_delta(argv)
+    else:
+        raise SystemExit('modo desconocido: %s' % mode)
+
+
+main()
+PYHELPER
+        PY_HELPER=$TOOL_DIR/_nix_activate.py
+        : > "$TOOL_DIR/protected"
+        local p
+        for p in "${PROTECTED[@]}"; do printf '%s\0' "$p" >> "$TOOL_DIR/protected"; done
+    fi
 }
 
 write_alternatives_shim() {
@@ -499,6 +926,15 @@ generation_targets_loop() { # dir (lista NUL de ficheros por stdin)
 
 generation_targets() { # dir [lista NUL ya calculada]: "paquete<TAB>target real"
     local dir=$1 list=${2:-}
+    if [ -n "$PY_HELPER" ]; then
+        if [ -n "$list" ]; then
+            "$PYTHON3" -I -B "$PY_HELPER" targets "$dir" "$(store_dir)" "$dir" "$list"
+        else
+            "$PYTHON3" -I -B "$PY_HELPER" targets "$dir" "$(store_dir)" "$dir" - \
+                < <(find "$dir" \( -type f -o -type l \) -print0 | sort -z)
+        fi
+        return 0
+    fi
     if [ -n "$list" ]; then
         generation_targets_loop "$dir" < "$list"
     else
@@ -509,6 +945,10 @@ generation_targets() { # dir [lista NUL ya calculada]: "paquete<TAB>target real"
 
 journal_targets() { # file: "paquete<TAB>target real" de los enlaces del journal
     local file=$1 kind path source sha backup real store cstore
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" journal "$PREFIX" "$(store_dir)" "$file"
+        return 0
+    fi
     store=$(store_dir)
     cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
     while IFS=$TAB read -r kind path source sha backup; do
@@ -688,8 +1128,20 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
     record symlink "$target" "$source" - -
 }
 
+# Procesa un fichero de la generación en la activación fresca; lo comparten
+# el bucle bash (fallback) y la lista de casos especiales del fast path.
+activate_link_one() { # source rel
+    local source=$1 rel=$2
+    case "$rel" in nix-support/control/*) return 0 ;; esac
+    if [ -n "${CONFFILES[$rel]+x}" ]; then
+        handle_conffile "$source" "$PREFIX/$rel" "$rel"
+        return 0
+    fi
+    link_file "$source" "$rel"
+}
+
 activate() {
-    local source rel ctx
+    local source rel ctx listfile specialfile
     local -a files=()
     local store=${STORE:-$PREFIX/nix/store}
     [ -d "$GENERATION" ] || die "no existe la generación: $GENERATION"
@@ -723,8 +1175,12 @@ activate() {
         IN_PROGRESS_FILE=$JOURNAL
     fi
     ctx=$JOURNAL.packages.$$
+    listfile=$TOOL_DIR/activate.files
+    specialfile=$TOOL_DIR/activate.special
     timing_start # maint_pre
-    generation_targets "$GENERATION" | cut -f1 | sort -u > "$ctx.new"
+    find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z \
+        > "$listfile" || true
+    generation_targets "$GENERATION" "$listfile" | cut -f1 | sort -u > "$ctx.new"
     local has_pre=0 has_post=0
     if maint_any "$ctx.new" preinst; then has_pre=1; fi
     if maint_any "$ctx.new" postinst; then has_post=1; fi
@@ -740,16 +1196,22 @@ activate() {
     timing_end maint_pre
 
     timing_start # link
-    mapfile -d '' files < <(find "$GENERATION" \( -type f -o -type l \) -print0 | sort -z)
-    for source in "${files[@]}"; do
-        rel=${source#"$GENERATION"/}
-        case "$rel" in nix-support/control/*) continue ;; esac
-        if [ -n "${CONFFILES[$rel]+x}" ]; then
-            handle_conffile "$source" "$PREFIX/$rel" "$rel"
-            continue
-        fi
-        link_file "$source" "$rel"
-    done
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" link-fresh \
+            "$PREFIX" "$GENERATION" "$(store_dir)" "${RECORD_TO:-$WRITE_JOURNAL}" \
+            "$DRY_RUN" "$TOOL_DIR/protected" \
+            "$GENERATION/nix-support/control/conffiles" \
+            "$listfile" "$specialfile"
+        while IFS= read -r -d '' rel; do
+            activate_link_one "$GENERATION/$rel" "$rel"
+        done < "$specialfile"
+    else
+        mapfile -d '' files < "$listfile"
+        for source in "${files[@]}"; do
+            rel=${source#"$GENERATION"/}
+            activate_link_one "$source" "$rel"
+        done
+    fi
     timing_end link
 
     timing_start # maint_post
@@ -810,6 +1272,58 @@ compact_journal() {
     [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
     mv "$tmp" "$JOURNAL"
     note "journal compactado: $lines -> ${uniq} líneas"
+}
+
+# Procesa un fichero de B en el link del delta; lo comparten el bucle bash
+# (fallback) y la lista de casos especiales del fast path.
+delta_link_one() { # source rel
+    local source=$1 rel=$2 target=$PREFIX/$2 old backup divert
+    case "$rel" in nix-support/control/*) return 0 ;; esac
+    if [ -n "${CONFFILES[$rel]+x}" ]; then
+        handle_conffile "$source" "$target" "$rel"
+        return 0
+    fi
+    if [ "${a_state[$rel]:-}" = diverted ]; then
+        # Ya desviado en una tx anterior: solo falta el symlink de B
+        # si el path esta ausente (caso paso-1); si ya enlaza, seguir.
+        if [ ! -L "$target" ] && [ ! -e "$target" ]; then
+            [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
+            record relink "$target" "$source" - "${a_source[$rel]}"
+        fi
+        return 0
+    fi
+    if [ "${a_state[$rel]:-}" = materialized ]; then
+        divert=$BACKUP_DIR/materialized-diverted/$rel
+        mkdir -p "$(dirname "$divert")"
+        record materialized-diverted "$target" "${a_source[$rel]}" - "$divert"
+        [ "$DRY_RUN" -eq 1 ] || { mv "$target" "$divert"; ln -s "$source" "$target"; }
+        record relink "$target" "$source" - "${a_source[$rel]}"
+        return 0
+    fi
+    if [ "${a_state[$rel]:-}" = link ]; then
+        old=${a_source[$rel]}
+        # Atajo sin forks: si el journal A ya dice que este path es un
+        # enlace a $source y no hay conffile ni backup pendientes, no hay
+        # nada que hacer. Si el usuario cambió o borró el enlace, la rama
+        # de abajo tampoco lo repara: solo avisa "se conserva (cambió)" y
+        # sigue, así que el resultado del prefijo es el mismo sin readlink.
+        if [ "$old" = "$source" ] && [ -z "${CONFFILES[$rel]+x}" ] \
+                && [ -z "${a_backup[$rel]:-}" ]; then
+            return 0
+        fi
+        [ "$(readlink "$target" 2>/dev/null)" = "$source" ] && return 0
+        if is_protected "$target"; then
+            return 0
+        fi
+        if [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
+            [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
+            record relink "$target" "$source" - "$old"
+        else
+            note "se conserva (cambió): $target"
+        fi
+        return 0
+    fi
+    link_file "$source" "$rel"
 }
 
 apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal A
@@ -1012,56 +1526,22 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
 
     # 2. Aplicar lo nuevo o cambiado de B.
     timing_start # link
-    for source in "${files[@]}"; do
-        rel=${source#"$GENERATION"/}
-        case "$rel" in nix-support/control/*) continue ;; esac
-        target=$PREFIX/$rel
-        if [ -n "${CONFFILES[$rel]+x}" ]; then
-            handle_conffile "$source" "$target" "$rel"
-            continue
-        fi
-        if [ "${a_state[$rel]:-}" = diverted ]; then
-            # Ya desviado en una tx anterior: solo falta el symlink de B
-            # si el path esta ausente (caso paso-1); si ya enlaza, seguir.
-            if [ ! -L "$target" ] && [ ! -e "$target" ]; then
-                [ "$DRY_RUN" -eq 1 ] || ln -s "$source" "$target"
-                record relink "$target" "$source" - "${a_source[$rel]}"
-            fi
-            continue
-        fi
-        if [ "${a_state[$rel]:-}" = materialized ]; then
-            local divert=$BACKUP_DIR/materialized-diverted/$rel
-            mkdir -p "$(dirname "$divert")"
-            record materialized-diverted "$target" "${a_source[$rel]}" - "$divert"
-            [ "$DRY_RUN" -eq 1 ] || { mv "$target" "$divert"; ln -s "$source" "$target"; }
-            record relink "$target" "$source" - "${a_source[$rel]}"
-            continue
-        fi
-        if [ "${a_state[$rel]:-}" = link ]; then
-            old=${a_source[$rel]}
-            # Atajo sin forks: si el journal A ya dice que este path es un
-            # enlace a $source y no hay conffile ni backup pendientes, no hay
-            # nada que hacer. Si el usuario cambió o borró el enlace, la rama
-            # de abajo tampoco lo repara: solo avisa "se conserva (cambió)" y
-            # sigue, así que el resultado del prefijo es el mismo sin readlink.
-            if [ "$old" = "$source" ] && [ -z "${CONFFILES[$rel]+x}" ] \
-                    && [ -z "${a_backup[$rel]:-}" ]; then
-                continue
-            fi
-            [ "$(readlink "$target" 2>/dev/null)" = "$source" ] && continue
-            if is_protected "$target"; then
-                continue
-            fi
-            if [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
-                [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
-                record relink "$target" "$source" - "$old"
-            else
-                note "se conserva (cambió): $target"
-            fi
-            continue
-        fi
-        link_file "$source" "$rel"
-    done
+    if [ -n "$PY_HELPER" ]; then
+        local specialfile=$TOOL_DIR/delta.special
+        "$PYTHON3" -I -B "$PY_HELPER" link-delta \
+            "$PREFIX" "$GENERATION" "$(store_dir)" "$JOURNAL" "$delta" \
+            "$DRY_RUN" "$TOOL_DIR/protected" \
+            "$GENERATION/nix-support/control/conffiles" \
+            "$ctx.files" "$specialfile"
+        while IFS= read -r -d '' rel; do
+            delta_link_one "$GENERATION/$rel" "$rel"
+        done < "$specialfile"
+    else
+        for source in "${files[@]}"; do
+            rel=${source#"$GENERATION"/}
+            delta_link_one "$source" "$rel"
+        done
+    fi
     timing_end link
 
     IN_PROGRESS=0
