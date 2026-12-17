@@ -361,8 +361,10 @@ let
       fargs = builtins.functionArgs f;
       provided = autoArgs // suppliedArgs;
       selected = builtins.intersectAttrs fargs provided;
+      # Nix 2.36: functionArgs devuelve true si el argumento TIENE valor por
+      # defecto; los requeridos son los que valen false.
       missing = builtins.filter
-        (name: fargs.${name} && !(builtins.hasAttr name selected))
+        (name: !fargs.${name} && !(builtins.hasAttr name selected))
         (builtins.attrNames fargs);
       result =
         if missing != [ ]
