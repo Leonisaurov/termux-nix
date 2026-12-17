@@ -122,11 +122,13 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
 
 ## Limitaciones y trabajo pendiente
 
-- `apps`, `devShells`, `templates` y `checks` completos dependen del
-  ecosistema `termuxpkgs` (M15: `stdenv`/`mkShell`/toolchain nativos). En M12
-  el flake expone `checks` con los canarios ya empaquetados; `nix run
-  termux#<pkg>` funciona por el fallback de `packages` con
-  `meta.mainProgram`.
+- M13/M15: el flake incluye `packages.tsv` (aptName, attr, outPath) para que
+  `pkg` sepa qué paquetes tienen procedencia de flake, la biblioteca
+  `termuxpkgs/` (copiada por `gen-flake.py`), `templates.default`, `apps`
+  para paquetes con `meta.mainProgram`, `devShells.default` cuando el catálogo
+  expone el toolchain completo, y `lib.termuxpkgs`. El stdenv/mkDerivation
+  nativo se valida por evaluación en `flake-eval`; el build real en AVD y la
+  exposición de apps/devShells completos siguen en progreso (M15).
 - El flake está pensado para **sustituir** desde la binary cache firmada
   (`require-sigs`): si se desactiva la sustitución, el builder del `.drv`
   fachada necesitaría el `.deb` como input source (no está en la cache y el
@@ -134,9 +136,14 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
   cero no es un caso soportado en el dispositivo; se hace en CI.
 - Los paquetes propios del overlay (`nix`, `libblake3`, `termux-nix`) no se
   derivan de `packages.json` y aún no están en el flake.
-- No se puede fijar una revisión histórica de "todo el catálogo" con un SHA
-  de git todavía: el tarball publicado es la revisión vigente y los paquetes
-  llevan el hash de su store path. Un pin por `narHash` del tarball queda
-  para el registro remoto.
-- El flake de cada arquitectura se genera por separado; un flake combinado
-  para `github:` queda pendiente.
+- Publicación transaccional (M13): cada publicación completa genera un
+  `snapshot.json` firmado que ata `catalog.tsv(.sig)`, `termux-flake.tar.gz(.sig)`,
+  `manifest.json(.sig)` y `nix-cache-info` mediante sha256 y un id
+  content-addressed; `pkg update` verifica firma, hashes, arquitectura y
+  pertenencia al mismo snapshot antes de activar el enlace `current`. Los
+  snapshots históricos (catálogo, flake y firmas direccionados por id) se
+  archivan en el Release `catalog-snapshots` con retención de metadatos de 20
+  entradas; los NAR se comparten por store path y no se duplican.
+- Queda pendiente un flake remoto único que combine `x86_64-android` y
+  `aarch64-android` bajo referencias `github:`/tarball, y lockfiles de
+  proyecto contra snapshots concretos (base ya disponible: ids de snapshot).

@@ -50,8 +50,28 @@ estable `m10.1`). Lo verificado:
   `pkg update`.
 - CI focalizada: `build.yml` (arch/packages/eval_only, caches por receta),
   `catalog.yml` (arch/packages canario con `build-catalog.sh --package`),
-  `flake-eval.yml` y `scripts/impact.py`; el teléfono y el AVD validan la
-  matriz funcional cuando corresponde (`docs/CI-PIPELINE.md`).
+  `flake-eval.yml`, `scripts/impact.py` + `scripts/ci-plan.py` y toolchain
+  fijado por revisión/digest (`ci/termux-packages.rev`, `ci/toolchain.conf`);
+  el teléfono y el AVD validan la matriz funcional cuando corresponde
+  (`docs/CI-PIPELINE.md`).
+- M13 (implementado; validación AVD en curso): `pkg` y `nix profile` comparten
+  el perfil por defecto (`$HOME/.nix-profile` → `$PREFIX/nix/var/nix/profiles/default`);
+  `pkg install/remove/upgrade/rollback` usan la CLI nativa `nix profile`
+  conservando procedencia del flake (`termux#...`), el parche 0008 serializa
+  con `<profile>.lock` y el hook `termux-nix-profile-hook` activa en `$PREFIX`
+  tras un `nix profile` directo. `pkg update` es transaccional: verifica un
+  `snapshot.json` firmado que ata catálogo + flake + manifiesto y activa el
+  snapshot con un único cambio atómico (`current`), con snapshots históricos
+  archivados en el Release `catalog-snapshots` (`docs/PROFILE-MIGRATION.md`,
+  `docs/PATCHES.md`).
+- M14/M15/M16 (en progreso): clasificador estático de autonomía S2
+  (`scripts/classify-autonomy.py`, `docs/S2-AUTONOMY.md`), biblioteca
+  `termuxpkgs` (`stdenv`/`mkDerivation`/`mkShell`/overlays/fetchers) empaquetada
+  en el flake con `apps`, `devShells.default` condicional y `templates.default`
+  (`docs/TERMUXPKGS.md`), matriz de compatibilidad de 83 funcionalidades y
+  matriz de pruebas P0/P1/P2 (`docs/COMPATIBILITY.md`,
+  `docs/TESTING-MATRIX.md`), y validación Android nivel 2 + benchmarks reales
+  (`ci/android-full.sh`, `ci/android-bench.sh`, `docs/ANDROID-VALIDATION.md`).
 
 Fuera de alcance por ahora: teléfono físico y aarch64 en dispositivo (decisión
 del usuario, 2026-12-08). Detalle y pendientes exactos: `HANDOFF.md` y
@@ -75,6 +95,13 @@ local solo se hacen pruebas rápidas.
 | [`TESTING.md`](TESTING.md) | matriz de pruebas por niveles de evidencia |
 | [`PROGRESS.md`](PROGRESS.md) | bitácora verificable de sesiones |
 | [`docs/PATCHES.md`](docs/PATCHES.md) | parches de port y causa raíz |
+| [`docs/PROFILE-MIGRATION.md`](docs/PROFILE-MIGRATION.md) | M13: perfil compartido `pkg` ↔ `nix profile`, hook y migración |
+| [`docs/FLAKE-DESIGN.md`](docs/FLAKE-DESIGN.md) | flake perezoso, snapshots firmados y `termuxpkgs` |
+| [`docs/TERMUXPKGS.md`](docs/TERMUXPKGS.md) | M15: `stdenv`, `mkDerivation`, `mkShell`, overlays y toolchain |
+| [`docs/S2-AUTONOMY.md`](docs/S2-AUTONOMY.md) | M14: clasificación y estrategia de paquetes autónomos |
+| [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) | M16: auditoría de compatibilidad con Nix 2.36 |
+| [`docs/TESTING-MATRIX.md`](docs/TESTING-MATRIX.md) | matriz de pruebas P0/P1/P2 y selección por impacto |
+| [`docs/ANDROID-VALIDATION.md`](docs/ANDROID-VALIDATION.md) | validación nivel 2 y benchmarks en AVD |
 | [`docs/adr/`](docs/adr/) | decisiones arquitectónicas |
 
 ## Restricciones

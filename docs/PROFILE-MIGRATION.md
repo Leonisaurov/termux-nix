@@ -1,6 +1,6 @@
 # Unificación de `pkg` con `nix profile` (M13) — diseño
 
-Estado: diseño y auditoría; implementación pendiente.
+Estado: **implementado** en M13 (backend moderno en `scripts/termux-nix`, hook + parche 0008, migración y snapshot transaccional); matriz funcional en AVD en `ci/android-full.sh`.
 
 ## Estado actual (auditado)
 
@@ -103,3 +103,53 @@ Sin wrappers que sustituyan la CLI de Nix: se usan los comandos nativos de
   ambas interfaces, perfiles adicionales (`--profile`), `nix shell`,
   interrupción SIGKILL y recuperación, y comprobación de que el usuario
   puede seguir usando `nix profile` sin perder paquetes.
+
+## Implementación M13 (estado real)
+
+- **Perfil único**: `pkg` usa `nix profile list/add/remove/upgrade/rollback`
+  sobre `$PREFIX/nix/var/nix/profiles/default` cuando existe el binario `nix`
+  (backend moderno). Si no existe (fixtures/legado extremo), conserva el
+  backend `nix-env` como fallback. El bootstrap crea `$HOME/.nix-profile`
+  como enlace a ese perfil, de modo que `nix profile ...` sin `--profile`
+  resuelve el **mismo** perfil.
+- **Lectura**: `pkg list-installed/info/files/upgrade` leen
+  `nix profile list --json` (formato v3); la caché por transacción evita
+  invocar Nix repetidamente. `pkg` mapea path→paquete por `termux-meta`,
+  catálogo e índice `packages.tsv` del flake.
+- **Escritura**: `pkg install` resuelve el flake local (`termux#<attr>`) si el
+  paquete está expuesto con el mismo store path que el catálogo (conserva
+  `originalUrl`/`attrPath` para `nix profile upgrade`/listado); si no, usa el
+  store path firmado. Prepara/realiza las salidas con `nix build --no-link`,
+  calcula el cierre con `nix-store -qR` y hace **una sola** invocación de
+  `nix profile add` con los paquetes + el cierre faltante. `pkg remove` mapea
+  nombres/rutas a elementos y usa `nix profile remove`; `pkg upgrade` y
+  `pkg reinstall` reemplazan elementos con `remove`+`add` y retiran los
+  enlaces de generaciones intermedias para dejar una única generación visible
+  (rollback vuelve a la transacción anterior, no a un estado intermedio).
+- **Procedencia**: los elementos instalados vía flake conservan `attrPath`,
+  `originalUrl`, `url` y `storePaths` en `manifest.json`; `nix profile upgrade
+  --all` y `nix profile list` los reconocen. Los paquetes no expuestos en el
+  flake (o cadenas de dependencias S1) usan store paths y se actualizan con
+  `pkg upgrade`; se documenta como limitación de S1 (S2 eliminará el cierre en
+  el perfil).
+- **Activación inmediata**: parche 0008 + hook `termux-nix-profile-hook`.
+  Tras `nix profile add/remove/upgrade/rollback` sobre el perfil por defecto,
+  el hook completa el cierre (S1), activa la generación en `$PREFIX` con el
+  motor (journal/delta/conffiles/rollback), actualiza
+  `$PREFIX/nix/var/lib/termux-nix/activation.current` y revierte el enlace si
+  la activación falla. `pkg` exporta `TERMUX_NIX_NO_ACTIVATE=1` para dirigir su
+  propia transacción (lock, verificación, activación, rollback). Perfiles
+  adicionales (`nix profile --profile ...`) no se activan en `$PREFIX`.
+- **Concurrencia**: `pkg` adquiere `flock($PROFILE.lock)` y después
+  `flock($STATE_DIR/lock.flock)` (orden fijo perfil→estado) con verificación
+  de inodo para el borrado del lock por Nix; el parche 0008 hace que
+  `nix profile` adquiera el mismo lock y el hook el de estado. Un SIGKILL
+  libera ambos `flock`; no quedan locks de directorio huérfanos.
+- **Migración legacy**: la primera escritura de `nix profile` convierte
+  `manifest.nix` a `manifest.json` conservando los store paths; las
+  generaciones antiguas permanecen. El hook/pkg permiten `rollback` a la
+  generación legacy. En CI AVD se prueba instalación nueva y perfil legacy.
+- **Pruebas**: `tests/test_m13_profile.py` (backend moderno simulado, hook,
+  generación única, procedencia, remove/rollback cruzados, essential,
+  fallback store path), `tests/test_snapshot_update.py` (actualización
+  transaccional), `ci/android-full.sh` (matriz real en AVD, pendiente de run).

@@ -1612,7 +1612,9 @@ pkg_update() {
         fi
         ltmp=$CONF_DIR/current.tmp.$$
         rm -f "$ltmp"
-        ln -s "snapshots/$legacy_name" "$ltmp" && mv -Tf "$ltmp" "$CONF_DIR/current" \
+        ln -s "snapshots/$legacy_name" "$ltmp" \
+            || update_fail "no se pudo crear el enlace current"
+        mv -Tf "$ltmp" "$CONF_DIR/current" \
             || update_fail "no se pudo crear el enlace current"
         prev_snapshot_dir=$legacy_dir
     else
@@ -1622,13 +1624,17 @@ pkg_update() {
     if [ ! -L "$CATALOG" ] && [ -f "$prev_snapshot_dir/catalog.tsv" ]; then
         ctmp=$CONF_DIR/catalog.tsv.new.$$
         rm -f "$ctmp"
-        ln -s "current/catalog.tsv" "$ctmp" && mv -f "$ctmp" "$CATALOG" \
+        ln -s "current/catalog.tsv" "$ctmp" \
+            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
+        mv -f "$ctmp" "$CATALOG" \
             || update_fail "no se pudo enlazar catalog.tsv al snapshot"
     fi
     if [ ! -L "$CATALOG.sig" ] && [ -f "$prev_snapshot_dir/catalog.tsv.sig" ]; then
         ctmp=$CONF_DIR/catalog.tsv.sig.new.$$
         rm -f "$ctmp"
-        ln -s "current/catalog.tsv.sig" "$ctmp" && mv -f "$ctmp" "$CATALOG.sig" \
+        ln -s "current/catalog.tsv.sig" "$ctmp" \
+            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
+        mv -f "$ctmp" "$CATALOG.sig" \
             || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
     fi
     registry_path=$CONF_DIR/current/termux-flake
@@ -1640,19 +1646,25 @@ pkg_update() {
     # Un solo cambio atómico (`current`) activa catálogo y flake juntos.
     ctmp=$CONF_DIR/current.tmp.$$
     rm -f "$ctmp"
-    ln -s "snapshots/$snap_id" "$ctmp" && mv -Tf "$ctmp" "$CONF_DIR/current" \
+    ln -s "snapshots/$snap_id" "$ctmp" \
+        || update_fail "no se pudo activar el snapshot $snap_id"
+    mv -Tf "$ctmp" "$CONF_DIR/current" \
         || update_fail "no se pudo activar el snapshot $snap_id"
 
     if [ ! -L "$CATALOG" ]; then
         ctmp=$CONF_DIR/catalog.tsv.new.$$
         rm -f "$ctmp"
-        ln -s "current/catalog.tsv" "$ctmp" && mv -f "$ctmp" "$CATALOG" \
+        ln -s "current/catalog.tsv" "$ctmp" \
+            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
+        mv -f "$ctmp" "$CATALOG" \
             || update_fail "no se pudo enlazar catalog.tsv al snapshot"
     fi
     if [ ! -L "$CATALOG.sig" ] && [ -f "$CONF_DIR/current/catalog.tsv.sig" ]; then
         ctmp=$CONF_DIR/catalog.tsv.sig.new.$$
         rm -f "$ctmp"
-        ln -s "current/catalog.tsv.sig" "$ctmp" && mv -f "$ctmp" "$CATALOG.sig" \
+        ln -s "current/catalog.tsv.sig" "$ctmp" \
+            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
+        mv -f "$ctmp" "$CATALOG.sig" \
             || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
     fi
     write_flake_registry "$registry_path" \
@@ -1875,9 +1887,9 @@ pkg_install_modern() {
 
     # 2) Cierre de dependencias que falta en el perfil y se añade en la MISMA
     #    invocación de `nix profile add` (una sola generación).
-    local -A have=()
+    local -A seen_paths=()
     for p in "${_prev_paths[@]}" "${realized[@]}"; do
-        [ -n "$p" ] && have[$p]=1
+        [ -n "$p" ] && seen_paths[$p]=1
     done
     if [ ${#realized[@]} -gt 0 ]; then
         local closure=''
@@ -1885,8 +1897,8 @@ pkg_install_modern() {
             "${realized[@]}" 2>/dev/null || true)
         while IFS= read -r p; do
             [ -n "$p" ] || continue
-            [ -n "${have[$p]:-}" ] && continue
-            have[$p]=1
+            [ -n "${seen_paths[$p]:-}" ] && continue
+            seen_paths[$p]=1
             missing+=("$p")
         done <<< "$closure"
     fi
@@ -2059,15 +2071,15 @@ pkg_upgrade_modern() {
     # Cierre de los elementos activos (una invocación más si falta algo).
     local -a active=() missing=()
     mapfile -t active < <(profile_installed_paths || true)
-    local -A have=()
-    for p in "${active[@]}"; do [ -n "$p" ] && have[$p]=1; done
+    local -A seen_paths=()
+    for p in "${active[@]}"; do [ -n "$p" ] && seen_paths[$p]=1; done
     local closure=''
     closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
         "${active[@]}" 2>/dev/null || true)
     while IFS= read -r p; do
         [ -n "$p" ] || continue
-        [ -n "${have[$p]:-}" ] && continue
-        have[$p]=1
+        [ -n "${seen_paths[$p]:-}" ] && continue
+        seen_paths[$p]=1
         missing+=("$p")
     done <<< "$closure"
     if [ ${#missing[@]} -gt 0 ]; then
@@ -2114,7 +2126,7 @@ pkg_reinstall_modern() {
     for name in "$@"; do
         path=$(catalog_lookup "$name") || { rm -f "$prev_snap"; die "no está en el catálogo: $name (pkg update)"; }
         local -a remove_elems=()
-        while IFS="$PROFILE_SEP" read -r elem attr2 orig p; do
+        while IFS="$PROFILE_SEP" read -r elem _attr orig p; do
             [ -n "$p" ] || continue
             [ "$(package_name_of "$p" || true)" = "$name" ] || continue
             [ -n "$elem" ] && remove_elems+=("$elem")
@@ -2141,15 +2153,15 @@ pkg_reinstall_modern() {
         # cierre de lo activo
         local -a active=() missing=()
         mapfile -t active < <(profile_installed_paths || true)
-        local -A have=()
-        for p in "${active[@]}"; do [ -n "$p" ] && have[$p]=1; done
+        local -A seen_paths=()
+        for p in "${active[@]}"; do [ -n "$p" ] && seen_paths[$p]=1; done
         local closure=''
         closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
             "${active[@]}" 2>/dev/null || true)
         while IFS= read -r p; do
             [ -n "$p" ] || continue
-            [ -n "${have[$p]:-}" ] && continue
-            have[$p]=1; missing+=("$p")
+            [ -n "${seen_paths[$p]:-}" ] && continue
+            seen_paths[$p]=1; missing+=("$p")
         done <<< "$closure"
         if [ ${#missing[@]} -gt 0 ]; then
             nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}" \
@@ -2214,7 +2226,7 @@ pkg_remove() {
     if profile_modern; then pkg_remove_modern "$@"; else pkg_remove_legacy "$@"; fi
 }
 pkg_upgrade() {
-    if profile_modern; then pkg_upgrade_modern "$@"; else pkg_upgrade_legacy "$@"; fi
+    if profile_modern; then pkg_upgrade_modern; else pkg_upgrade_legacy; fi
 }
 pkg_reinstall() {
     if profile_modern; then pkg_reinstall_modern "$@"; else pkg_reinstall_legacy "$@"; fi

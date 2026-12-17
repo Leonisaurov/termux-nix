@@ -127,6 +127,39 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   2.36.0 (sha256 fijado en la receta); revalidación en CI y en el
   teléfono físico pendiente al crear el parche (M11).
 
+## 0008 — Integración de `nix profile` con el prefijo Termux (M13)
+
+- Archivos: `src/nix/profile.cc`, `src/libstore/profiles.cc`
+  (`packages/nix/0008-termux-profile-hook.patch`).
+- Problema 1 (concurrencia): en Nix 2.36 `nix profile add/remove/upgrade` no
+  adquieren el lock del perfil (solo `rollback`/`createGeneration` usaban
+  `PathLocks`), por lo que dos procesos o `pkg` + `nix profile` podían perder
+  actualizaciones. Parche: `termuxLockProfile` toma el mismo `flock` de
+  `<profile>.lock` (vía `lockProfile`) al inicio de add/remove/upgrade. Si el
+  llamador ya lo tiene (`TERMUX_NIX_PROFILE_LOCKED=1`, p. ej. `pkg`), se omite
+  para no interbloquear; `lockProfile` de `profiles.cc` respeta la misma
+  variable para que `nix profile rollback` lanzado por `pkg` no se bloquee.
+- Problema 2 (activación S1): un `nix profile add` directo cambia la
+  generación pero no materializa `$PREFIX`, de modo que el programa no era
+  ejecutable sin ejecutar `pkg` ni reiniciar sesión. Parche: tras mutar el
+  perfil, `nix` invoca `$PREFIX/nix/bin/termux-nix-profile-hook` (configurable
+  con `TERMUX_NIX_PROFILE_HOOK`; omitible con `TERMUX_NIX_NO_ACTIVATE=1`). El
+  hook es un script del port, no reemplaza la CLI de Nix: solo actúa sobre el
+  perfil predeterminado activado, completa el cierre S1 en una única
+  generación visible (retira enlaces intermedios), activa con
+  `termux-nix-activate` (journal/conffiles/rollback) y revierte el enlace del
+  perfil si la activación falla. Si el hook falla, la orden `nix` devuelve
+  error.
+- Por qué es correcto: preserva la semántica de `nix profile` (manifest.json,
+  generaciones, rollback) y añade las garantías que el modelo S1 de Termux
+  necesita; el hook solo existe en el port (script instalado por el bootstrap
+  y por el paquete `termux-nix`), y puede desactivarse por completo con
+  `TERMUX_NIX_NO_ACTIVATE=1`. Con S2 los paquetes autónomos dejarán de
+  necesitar esta activación.
+- Verificación: compilación focalizada en CI (`build.yml`) y matriz AVD (la
+  ejecución en AVD se registra en `PROGRESS.md`); tests unitarios del hook y
+  del backend moderno en `tests/test_m13_profile.py`.
+
 ## Sin parche: opciones upstream
 
 - `-Dlibcmd:readline-flavor=readline` evita `editline.pc` (Termux no lo
