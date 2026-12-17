@@ -4,8 +4,8 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-17 (M13 implementado y validado en AVD; M14/M15/M16
-en progreso).
+Última actualización: 2026-12-17 (M13 implementado, núcleo validado en AVD y
+matriz full en ejecución; M15 nativo validado en AVD; M14/M16 en progreso).
 
 ## Estado en una frase (M13)
 

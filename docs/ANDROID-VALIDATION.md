@@ -1,9 +1,11 @@
 # Validación en AVD: nivel 2 y benchmarks (M13)
 
-Estado de ejecución real: **PENDIENTE**. Este documento describe el
-procedimiento, las entradas y lo que verifica; no contiene resultados
-inventados. Los resultados deben registrarse en `docs/TESTING-RESULTS.md`
-cuando se ejecute el workflow en un AVD.
+Estado de ejecución real (2026-12-17): `mode=m15` run `49965058332`
+**FAILS=0** (instalación normal + `mkDerivation`/`mkShell` nativos en AVD);
+`mode=full` run `49966061421` en curso y `mode=bench` pendiente. Este
+documento describe el procedimiento, las entradas y lo que verifica; no
+contiene resultados inventados. Los resultados se registran también en
+`docs/TESTING-RESULTS.md` / `PROGRESS.md`.
 
 Entorno: `.github/workflows/android-emulator.yml` levanta un AVD x86_64 con KVM
 y la APK debug de Termux (`run-as`, uid de app). Es el nivel 2 de validación;
@@ -13,20 +15,24 @@ no sustituye al teléfono físico (SELinux/seccomp, `docs/DROIDLOOM-DIFFERENCES.
 
 Entradas `workflow_dispatch`:
 
-- `mode`: `smoke` | `seccomp` | `full` | `bench` (default `smoke`).
+- `mode`: `smoke` | `seccomp` | `full` | `bench` | `m15` (default `smoke`).
   - `smoke` y `seccomp`: se mantienen como en M11b (bootstrap extraído en
     `~/nixboot/usr`, sin swap).
   - `full`: instalación normal del bootstrap y matriz funcional de aceptación.
   - `bench`: benchmarks con `TERMUX_NIX_TIMING=1`; si el prefijo todavía no
     tiene el bootstrap, ejecuta antes `android-full.sh --install-only`.
-- `release_tag`: release del bootstrap para `full`/`bench` (default `m12`).
+  - `m15`: instalación normal si hace falta + build nativo de una derivación
+    `termuxpkgs` (`mkDerivation`/`mkShell`/`nix develop`) con el toolchain del
+    flake.
+- `release_tag`: release del bootstrap para `full`/`bench`/`m15` (default
+  `m13`).
   Se descargan del Release `termux-nix-bootstrap`,
   `bootstrap-<arch>.tar.gz`, `.sha256`, `.json` y `.json.sig`.
 - `bootstrap_url` / `bootstrap_sha256`: override opcional del artefacto y su
   hash (como en `smoke`/`seccomp`).
 - `api_level`: API del sistema (default 33).
 
-Los logs quedan como artefactos del run: `full.log`, `bench.log`,
+Los logs quedan como artefactos del run: `full.log`, `bench.log`, `m15.log`,
 `prepare.log` (smoke/seccomp), `emulator.log`, `logcat.txt`, etc.
 
 ## `ci/android-full.sh` (modo `full`)
@@ -37,10 +43,12 @@ FAILS.
 
 ### Fase A — instalación normal (Termux base antes del swap)
 
-1. Fija el mirror oficial de Termux (`packages-cf.termux.dev`), ejecuta
-   `pkg update` (con reintentos) e instala `curl`/`openssl`/`libsqlite3` si
-   faltan con `DEBIAN_FRONTEND=noninteractive`, `--force-confold` y stdin
-   cerrado.
+1. Fija el mirror oficial de Termux (`packages-cf.termux.dev`) con
+   `TERMUX_PKG_NO_MIRROR_SELECT=1` (evita que `termux-tools` elija mirrors
+   rotos), ejecuta `pkg update` (con reintentos) e instala `curl`,
+   `openssl-tool`+`openssl` (la CLI `openssl` está separada de la librería) y
+   `libsqlite3` si faltan con `DEBIAN_FRONTEND=noninteractive`,
+   `--force-confold` y stdin cerrado.
 2. Descarga del Release el script `termux-nix-bootstrap`, el tar del
    bootstrap, `.sha256`, el manifiesto `.json` y su firma `.json.sig`; verifica
    el sha256.
@@ -50,7 +58,7 @@ FAILS.
    que declara) e `install --swap --yes`, sin `--dest` ni ajustes de test.
 4. Tras el swap re-entra con el bash del prefijo nuevo para las fases B y C.
 
-Variables: `RELEASE_TAG` (default `m12`), `RELEASE_REPO` (default
+Variables: `RELEASE_TAG` (default `m13`), `RELEASE_REPO` (default
 `Leonisaurov/termux-nix`), `BOOTSTRAP_URL`, `BOOTSTRAP_MANIFEST`,
 `BOOTSTRAP_SHA256`, `BOOTSTRAP_SCRIPT`, `INTERRUPT_DELAY` (default 3 s).
 
@@ -100,8 +108,10 @@ misma sesión" sea real):
   trivial local.
 - Interrupción: `pkg install git` en segundo plano, `SIGKILL` tras
   `INTERRUPT_DELAY` segundos, reintento y comprobación de que termina;
-  `nix store verify --no-contents` y `pkg list-installed` legibles. Si el
-  comando acaba antes del kill, se registra `SKIP` honesto con el motivo.
+  `nix-store --verify --check-contents` y `pkg list-installed` legibles. Si
+  el comando acaba antes del kill, se registra `SKIP` honesto con el motivo.
+- Nota: la comprobación de flake trivial usa `checks.<system>.trivial` (Nix
+  2.36 exige el nivel de sistema en `checks`).
 
 ## `ci/android-bench.sh` (modo `bench`)
 
@@ -156,3 +166,27 @@ Notas de interpretación:
   destruirlo; el timing relevante está en las notas del TSV y en `bench.log`).
 - Ambos scripts usan `timeout` en las operaciones que pueden colgarse para que
   el job no quede bloqueado indefinidamente.
+
+## `ci/android-m15.sh` (modo `m15`)
+
+Valida en Android una derivación nativa de `termuxpkgs` sobre el flake
+publicado con el toolchain sincronizado (`bash`, `coreutils`, `grep`, `tar`,
+`pkg-config`, etc.):
+
+1. Instala el bootstrap normal (`android-full.sh --install-only`) si el
+   prefijo no lo tiene y entra en sesión de login de Termux.
+2. `pkg update` sincroniza el snapshot/flake vigente; verifica el flake local.
+3. `nix build --no-link termux#bash termux#coreutils` materializa las rutas
+   reales del catálogo usadas como builder.
+4. Crea un flake de proyecto con `termux` como input `path:` local y
+   `tp.mkDerivation` (derivación nativa real, no fachada) + `tp.mkShell`;
+   ejecuta `nix build path:<proyecto>` y comprueba que el binario generado
+   ejecuta (`termuxpkgs-native-ok`).
+5. `nix develop path:<proyecto> --command bash -c ...` comprueba que
+   `mkdir` de coreutils está en PATH y que `shellHook` del `mkShell` está
+   presente.
+
+Evidencia: run `49965058332` (bootstrap m13, x86_64) → **FAILS=0**:
+`nix build termuxpkgs/mkDerivation ejecuta` y `nix develop (mkShell:
+bash/coreutils en PATH y shellHook)`. No se compila C con clang todavía
+(M15 completo pendiente de validar toolchain clang/binutils en AVD).

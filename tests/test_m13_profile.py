@@ -769,6 +769,43 @@ class HookTests(ModernBase):
         self.assertTrue((self.profiles / "default-1-link").exists())
         self.assertFalse((self.profiles / "default-2-link").exists())
 
+    def _make_closure_fail_nix(self):
+        real = self.fake_root / "nix.real"
+        shutil.copy2(self.nix, real)
+        self.nix.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = profile ] && [ "$2" = add ]; then echo fail >&2; exit 1; fi\n'
+            f'exec "{real}" "$@"\n')
+        self.nix.chmod(0o755)
+
+    def test_fallo_cierre_sin_prev_restaura_generation_anterior(self):
+        self._make_closure_fail_nix()
+        hello, dep = self.hello, self.dep
+        (self.state / "activation.current").unlink()
+        (self.state / "activation.tsv").unlink()
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello}\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        r = self.run_hook("add", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertTrue((self.profiles / "default-1-link").exists())
+        self.assertFalse((self.profiles / "default-2-link").exists())
+
+    def test_fallo_cierre_con_prev_stale_no_deja_perfil_colgante(self):
+        self._make_closure_fail_nix()
+        hello, dep = self.hello, self.dep
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello}\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        r = self.run_hook("add", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertTrue((self.profiles / "default-1-link").exists())
+        self.assertFalse((self.profiles / "default-2-link").exists())
+
     def test_add_completa_cierre_y_retira_generacion_intermedia(self):
         hello, dep = self.hello, self.dep
         # El padre Nix (add de hello) ya creó gen2 (sin dep); el hook debe

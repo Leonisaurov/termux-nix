@@ -223,20 +223,24 @@ complete_closure() {
             --option filetransfer-retry-attempts 3 \
             "${missing[@]}"; then
         note "falló completar el cierre; se revierte el perfil"
-        if [ -n "$prev" ]; then
-            restore_profile_to_target "$profile" "$prev" || true
-        elif [ -n "$old_link" ]; then
-            restore_profile_symlink "$profile" "$old_link" || true
+        local restored_target=''
+        if [ -n "$prev" ] && restore_profile_to_target "$profile" "$prev"; then
+            restored_target=$prev
         fi
-        # Retirar la generación intermedia del padre (si era nueva) solo si
-        # hay una generación previa registrada a la que volver; con prev vacío
-        # se conserva old_link porque es el perfil restaurado.
-        if [ -n "$prev" ] && [ -n "$old_link" ]; then
+        if [ -z "$restored_target" ]; then
+            # prev vacío o generación previa no encontrada/stale: volver a la
+            # generación anterior existente; si no hay ninguna, no borrar el
+            # enlace actual (evita dejar $PROFILE colgante).
+            restored_target=$(restore_previous_generation "$profile" || true)
+        fi
+        # Retirar la generación intermedia del padre solo si se restauró otra
+        # generación válida y distinta.
+        if [ -n "$restored_target" ] && [ -n "$old_link" ]; then
             case "$old_link" in
                 /*) old_path=$old_link ;;
                 *) old_path=$before_dir/$old_link ;;
             esac
-            if [ -L "$old_path" ] && [ "$old_abs" != "$prev" ]; then
+            if [ -L "$old_path" ] && [ "$old_abs" != "$restored_target" ]; then
                 rm -f "$old_path"
             fi
         fi

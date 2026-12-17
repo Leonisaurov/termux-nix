@@ -266,25 +266,26 @@ sandbox, verificadas con Nix 2.36 real.
 
 | P1 | Criterio de aceptación | Estado en este cambio |
 | --- | --- | --- |
-| Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android` | **Implementado**; evaluación smoke en CI (`eval-smoke.sh`), build real pendiente AVD |
-| `mkDerivation` | `pname/version/src/patches/inputs/flags/outputs/meta/passthru/dont*` y `overrideAttrs` evaluables | **Implementado**; smoke evalúa `.drvPath` (sin `nix build` local) |
-| `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Implementado**; eval en smoke; `nix develop` real pendiente AVD |
-| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y `validate-deb`/ELF pasa | **Pendiente** de build en AVD; no declarado validado |
-| Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Pendiente** de ejecución `nix develop` en AVD |
-| Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Pendiente** de CI/AVD; `eval-smoke` solo evalúa |
-| Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: no se modifican fachadas ni `gen-flake.py`; smoke no descarga `.deb` |
+| Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android` | **Validado en AVD** (run `49965058332`, `mode=m15`, bootstrap m13): `nix build` de `termuxpkgs-native-smoke` ejecuta (`termuxpkgs-native-ok`); eval en CI (`eval-smoke`) PASS también |
+| `mkDerivation` | `pname/version/src/patches/inputs/flags/outputs/meta/passthru/dont*` y `overrideAttrs` evaluables | **Validado** en AVD run `49965058332` y CI run `49947196039` |
+| `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Validado** en AVD run `49965058332`: `nix develop ... --command bash -c` con coreutils en PATH y `shellHook` del mkShell |
+| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y `validate-deb`/ELF pasa | **Parcial**: flake publica el toolchain completo (`bash coreutils findutils gawk grep sed tar gzip bzip2 xz-utils patch make binutils clang pkg-config patchelf git`; x86_64 2138/aarch64 2508 paquetes tras canarios); compilación C real con clang en AVD **pendiente** |
+| Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`mkShell`/`nix develop`); C/make/Makefile reales pendientes |
+| Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Parcial**: `nix build` nativo de derivación trivial en AVD; build de paquete con fuentes/Makefile pendiente |
+| Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: fachadas y `gen-flake.py` mantienen el mismo outPath firmado; añaden `packages.tsv`, `termuxpkgs/`, `templates/`, `apps`, `devShells` y `lib.termuxpkgs` sin `.deb` en evaluación |
 
 ## Limitaciones honestas
 
-- **No hay build real verificado aún** en este trabajo: no se ejecutó Nix
-  localmente (no hay `nix` en el entorno), solo análisis estático, tests
-  Python y `bash -n`. `eval-smoke.sh` está preparado para ejecutarse en
-  `ci/flake-eval.sh` con Nix 2.36 real; su resultado es el pendiente
-  inmediato de CI.
-- **No se ha probado en AVD/teléfono**: relocalización de clang/binutils en
-  store, sysroot/headers Bionic, rpath/interpreter (`/system/bin/linker64`),
-  alineación de 16 KiB, `nix develop`, `strip`/`patchelf` y builds con
-  Makefile/configure reales requieren ejecución en Android.
+- **Validación actual**: `eval-smoke` PASS en CI (`49947196039`), builds
+  nativos triviales (`mkDerivation`) y `mkShell`/`nix develop` PASS en AVD
+  x86_64 (`49965058332`, bootstrap m13). Queda pendiente: compilación C real
+  con `clang`/`binutils`/`pkg-config` en AVD (activación de libs S1 o S2),
+  Makefile/configure reales, `nix flake check` del flake del catálogo y
+  aarch64 en dispositivo.
+- **Relocalización del toolchain**: las rutas del catálogo son S1
+  (`RUNPATH=$PREFIX/lib`); para ejecutar `clang` desde el flake en AVD hay
+  que materializar/activar su cierre o esperar S2 (M14). `bash`/`coreutils`
+  funcionan porque sus libs ya están en el prefijo del bootstrap.
 - **`inputDrvs` incompletos** para dependencias del catálogo (fachadas sin
   contexto de string): `mkDerivation` no garantiza que Nix materialice o
   sustituya los `buildInputs` del catálogo antes de construir; el usuario
@@ -302,7 +303,6 @@ sandbox, verificadas con Nix 2.36 real.
   perezosos y no descargan salvo que se fuerce el resultado; los hashes
   SRI/hex se pasan tal cual a `sha256` del primop (si Nix 2.36 rechaza
   alguna forma, usar hex/base32; validar en CI).
-- **Integración en `gen-flake.py` y workflows** no aplicada (por alcance):
-  el bundle existe y está probado en tests estáticos, pero el flake
-  publicado aún no incluye `termuxpkgs/` ni `templates`/`devShells`/`apps`
-  completos.
+- **Integración en `gen-flake.py`**: aplicada (copia `termuxpkgs/` y
+  `templates/default`, expone `apps`, `devShells.default` condicional,
+  `templates.default` y `lib.termuxpkgs`; `packages.tsv` para `pkg`).

@@ -2373,3 +2373,145 @@ Verificación en el teléfono:
 - M14/M15: paquetes autónomos S2, `stdenv`/`mkShell`/toolchain
   `termuxpkgs`, `apps`/`devShells`/`templates` completos del flake.
 
+
+## Sesión M13–M16: `pkg` ↔ `nix profile`, snapshot transaccional, CI de impacto, termuxpkgs y matrices (2026-12-16/17)
+
+### Objetivo
+Unificar `pkg` con `nix profile` sobre un perfil compartido; hacer
+transaccional la actualización catálogo+flake; integrar el análisis de impacto
+en CI con toolchain fijado; iniciar M14 (clasificación S2), M15 (`termuxpkgs`)
+y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
+
+### Implementado
+- **M13 perfil nativo** (`scripts/termux-nix`, `scripts/termux-nix-profile-hook`,
+  `packages/nix/0008-termux-profile-hook.patch`, bootstrap):
+  - backend moderno `nix profile list --json` (manifest v3) y
+    `add/remove/upgrade/rollback` nativos con procedencia de flake
+    (`termux#<attr>` vía `packages.tsv`), fallback a store path, cierre S1 en
+    una sola invocación de `profile add`; `pkg upgrade`/`reinstall` reemplazan
+    elementos y retiran enlaces de generaciones intermedias; `pkg` conserva el
+    fallback `nix-env` solo si no hay binario `nix` (fixtures/legado).
+  - lock `$PROFILE.lock` -> `$STATE_DIR/lock.flock` con reintento si Nix
+    desenlaza el `.lock` (inodo); fallo cerrado si falta `flock` en backend
+    moderno; `--priority` separado de las opciones de `nix build`; limpieza de
+    generations huérfanas en fallos de verificación/activación.
+  - parche 0008: `nix profile add/remove/upgrade/rollback` serializan con
+    `<profile>.lock` (respetando `TERMUX_NIX_PROFILE_LOCKED=1`) e invocan el
+    hook `termux-nix-profile-hook` tras mutar el perfil; el hook (script del
+    port) actúa solo sobre el perfil por defecto, completa el cierre S1 en una
+    generación visible, activa con `termux-nix-activate` (journal/delta/
+    rollback), toma el lock del perfil en `rollback`, revierte y limpia en
+    fallos. No sustituye la CLI de Nix.
+  - bootstrap instala el hook, crea `$HOME/.nix-profile` -> `profiles/default`
+    y `build-bootstrap.sh` verifica `snapshot.json` firmado y hashes de
+    catálogo/flake si el espejo lo sirve.
+- **Actualización transaccional** (`pkg_update`, `snapshot_check`,
+  `publish-cache.sh`): `snapshot.json` firmado ata catalog+flake+manifest/
+  nix-cache-info por sha256/tamaño/id content-addressed y arquitectura; cliente
+  descarga/verifica fail-closed en staging, migra el layout M12 a
+  `snapshots/<id>` + enlace `current` (cambio atómico de catálogo+flake),
+  sanea temporales y retiene actual+2 anteriores; publisher archiva snapshots
+  históricos direccionados por id en Release `catalog-snapshots` (retención 20,
+  NAR compartidos).
+- **CI de impacto y toolchain** (`scripts/ci-plan.py`, `impact.py`,
+  `ci/termux-packages.rev`, `ci/toolchain.conf`, `scripts/toolchain-id.sh`,
+  workflows `build/catalog/cache/flake-eval/lint`): plan por paquete/
+  arquitectura/targets en push/PR (`ci-plan`), termux-packages fijado por
+  commit (`8ea4558a…`), imagen builder por digest (`ghcr.io/termux/package-builder@sha256:670ab362…`),
+  NDK 30/LLVM 21 verificados en checkout, caches por receta con identidad de
+  toolchain y sin `packages/**` global; `cache.yml` solo manual; cambios de
+  `nix/termuxpkgs/**` disparan `flake-eval` sin build.
+- **M14** `scripts/classify-autonomy.py` (parser ELF puro Python, shebangs,
+  rutas embebidas, `termux-meta` real `pkg=`) + `ci/s2-classify.sh` +
+  `docs/S2-AUTONOMY.md` + 35 tests.
+- **M15** `nix/termuxpkgs/` (`lib`, `stdenv`, `mkDerivation`, `mkShell`,
+  `fetchurl/fetchzip/fetchTarball`, `callPackage` con `functionArgs` de Nix
+  2.36, `overlays`, plantilla), `scripts/termuxpkgs-bundle.sh`,
+  `gen-flake.py` emite `packages.tsv`, copia `termuxpkgs/`+`templates/default`,
+  expone `apps`, `devShells.default` condicional, `templates.default` y
+  `lib.termuxpkgs`; `ci/flake-eval.sh` ejecuta `eval-smoke.sh`; docs
+  `docs/TERMUXPKGS.md`.
+- **M16 y validación Android** `docs/COMPATIBILITY.md` (85 filas),
+  `docs/TESTING-MATRIX.md`, `docs/ANDROID-VALIDATION.md`,
+  `ci/android-full.sh` (instalación normal prepare/install --swap + matriz
+  pkg↔nix profile), `ci/android-bench.sh`, `android-emulator.yml` modos
+  `full`/`bench`.
+
+### Pruebas locales
+- `python3 -m unittest discover -s tests` → **305 tests OK (1 skip)**;
+  incluye `test_m13_profile` (13), `test_snapshot_update` (6),
+  `test_classify_autonomy` (35), `test_ci_plan` (nuevos), `test_termuxpkgs` (9).
+- `lint` (run `49952947560`, commit `420b3ec`): success (shellcheck, bash -n,
+  py_compile, tests).
+
+### Evidencia CI (2026-12-17)
+- `build` run `49947252780` (commit `d9c3e7f`, receta `nix` rev.3 + parche
+  0008): success **x86_64 y aarch64** en 10m41s (plan focalizado: solo nix
+  con deps del overlay; toolchain fijado); `.deb` `nix_2.36.0-3` publicado
+  en Release `nix-debs` con `SHA256SUMS` firmado.
+- `flake-eval` run `49947196039` (commit `366f0c0`, x86_64 y aarch64):
+  `nix flake show`/`search` 0s/`build termux#hello` 1s mismo outPath/
+  `profile add-remove-rollback` PASS; `nix eval: import, mkDerivation .drvPath,
+  mkShell, callPackage, overlays` PASS; `termuxpkgs eval-smoke: FAILS=0` en
+  ambas arquitecturas.
+- `catalog` validate run `49946069965`: success.
+- `publish` (snapshot firmado + histórico + Pages + verify):
+  - x86_64 `49952261447` y aarch64 `49952266735`: success;
+    Pages sirve `snapshot.json` y `termux-flake.tar.gz` con `packages.tsv`,
+    `termuxpkgs/` y `templates/default`; Release `catalog-snapshots` con
+    `snapshot-<arch>-<id>.json(.sig)`, catálogo y flake históricos.
+  - segunda publicación tras bootstrap final: x86_64 `49953545239`,
+    aarch64 `49953550196`: success (procesa `own-cache-*` pendientes).
+- `bootstrap` m13 (commit `c258393`, snapshot publicado verificado):
+  - pre (antes de snapshot/flake nuevos): x86_64 `49951603481`, aarch64
+    `49951608478`: success.
+  - final: x86_64 `49952878455` sha256 `5f8a5e29…`, aarch64 `49952883440`
+    sha256 `6c5c7d6b…`: success; log `snapshot publicado verificado`.
+- **Revisión crítica adversarial** (sesión `critico`, dos rondas):
+  - Ronda 1 (6 CONFIRMADO): lock de `pkg` sobre inodo desenlazado; hook de
+    rollback sin lock; generations huérfanas en fallos; `pname` del
+    clasificador; retención local (actual+2); `--priority` pasado a
+    `nix build`. Corregidos en `c258393` con tests
+    (`test_m13_profile` 16 tests, `test_snapshot_update` 6).
+  - Ronda 2 (3 bloqueantes): `pkg_remove_modern` sin `cleanup_new=1`; hook
+    con `activation.current` vacío (bootstrap) dejaba perfil colgante al
+    fallar; `nix flake check` trivial con schema inválido (`checks` sin
+    nivel de sistema); además snapshot bootstrap fail-open si `.sig`
+    faltaba, `rescue-swap` sin `/system/bin/mv`, defaults `m12`, y evidencia
+    documental incompleta. Corregidos en `1a96662` con tests de fallo de
+    remove y hook sin `activation.current`; `lint` `49965058896` success.
+- AVD `android-emulator` (AVD Android 13 x86_64, Termux debug APK, `run-as`):
+  - **`mode=m15` run `49965058332`** (bootstrap m13, commit `1a96662`):
+    **success, `RESULTADO: FAILS=0`**. Instalación normal prepare/install
+    --swap (con fallback `/system/bin/mv`), `pkg update`, flake local con
+    snapshot nuevo, `nix build termux#bash termux#coreutils` (2 salidas),
+    `nix build path:<proyecto>` de una derivación `termuxpkgs.mkDerivation`
+    nativa real (`termuxpkgs-native-smoke-1.0` ejecuta
+    `termuxpkgs-native-ok`) y `nix develop` de `mkShell` (coreutils en PATH
+    y `shellHook`). Evidencia de M15 nativo en Android.
+  - **`mode=full` intentos previos y causa raíz** (corregidos):
+    - `49954112494`: falló en preparación de Termux base (`openssl` sin
+      binario: Termux separa `openssl-tool`); corregido en `b69de7f`.
+    - `49955372940`: `pkg update` base eligió mirror aleatorio roto
+      (`termux.librehat.com` 404 en Packages); corregido con
+      `TERMUX_PKG_NO_MIRROR_SELECT=1` en `8fe4b73` (también
+      `ci/termux-prepare.sh`).
+    - `49957396505`: swap fallback sin python3 falló al mover el prefijo
+      (`coreutils mv` con RUNPATH absoluto a `$PREFIX/lib`); corregido en
+      `c3e4723` usando `/system/bin/mv` (toybox) fuera del prefijo.
+    - `49961630282`: cancelado tras detectar schema inválido de
+      `nix flake check` (corregido en `1a96662`); la pasada `49957396505`
+      había validado en AVD fase B completa y, en fase C, `pkg update` (4 s),
+      `pkg install hello`, `nix profile list` (sin `--profile` y JSON),
+      `pkg remove hello`+rollback, `nix profile add termux#ripgrep` con
+      ejecución inmediata de `rg`, `pkg list-installed`, `pkg remove
+      ripgrep`, `nix profile remove hello`, `nix profile rollback` y
+      ejecución de `hello`; transacciones ~2 min cada una en el AVD.
+    - `mode=full` final con bootstrap m13 y commit `1a96662`: run
+      `49966061421` (en ejecución al cierre de esta sección; resultado para
+      la línea de cierre).
+  - `mode=bench`: script y modo existentes; ejecución pendiente (los
+    timestamps del run `49957396505` ya dan medición real de AVD: pkg update
+    4 s; pkg install/remove/rollback y nix profile add/remove/rollback
+    ~1m53-2m37 cada uno, dominados por la activación en bash; `pkg install
+    vim` superó 9 min antes de cancelar el run).
