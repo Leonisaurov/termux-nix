@@ -95,6 +95,17 @@ class ImpactTests(unittest.TestCase):
         self.assertTrue(out["reevaluate"])
         self.assertEqual(out["rebuild"], [])
 
+    def test_termuxpkgs_dispara_flake_eval_sin_build(self):
+        for f in ("nix/termuxpkgs/tests/eval-smoke.sh",
+                  "nix/termuxpkgs/default.nix",
+                  "scripts/termuxpkgs-bundle.sh"):
+            out = self.impact(f)
+            self.assertIn("flake-eval", out["targets"], f)
+            self.assertIn("eval", out["levels"], f)
+            self.assertTrue(out["reevaluate"], f)
+            self.assertEqual(out["rebuild"], [], f)
+            self.assertNotIn("build_focalizado", out["levels"], f)
+
     def test_varias_rutas_agregan(self):
         out = self.impact("docs/CI-PIPELINE.md",
                           "packages/libblake3/build.sh",

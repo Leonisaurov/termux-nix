@@ -171,6 +171,13 @@ def classify(path: str) -> Impact:
         imp.add(components={"publish"}, levels={"estatico", "global"},
                 targets={"publish:validate"})
 
+    elif p.startswith("nix/termuxpkgs/") \
+            or p in {"scripts/termuxpkgs-bundle.sh"}:
+        # Biblioteca termuxpkgs y su bundle/smoke: evaluar, no construir.
+        imp.add(components={"flake", "termuxpkgs"},
+                levels={"estatico", "eval"}, targets={"flake-eval"})
+        imp.reevaluate = True
+
     elif p.startswith("flake") or p.endswith(".nix"):
         # Expresiones Nix (flake generado, overlays): evaluar, no construir.
         imp.add(components={"flake"}, levels={"estatico", "eval"},

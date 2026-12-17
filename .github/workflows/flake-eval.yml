@@ -18,7 +18,11 @@ on:
       - 'scripts/termux-apt-to-nix.py'
       - 'ci/flake-eval.sh'
       - 'nix/termuxpkgs/**'
+      - 'scripts/impact.py'
+      - 'scripts/ci-plan.py'
       - 'tests/test_gen_flake.py'
+      - 'tests/test_impact.py'
+      - 'tests/test_ci_plan.py'
       - 'tests/test_termuxpkgs.py'
       - '.github/workflows/flake-eval.yml'
 
