@@ -55,6 +55,93 @@ from pathlib import Path
 
 DEFAULT_PREFIX = "/data/data/com.termux/files/usr"
 
+# Rutas absolutas a /nix/store que no estén precedidas por otro carácter de
+# ruta (evita confundir $PREFIX/nix/store, que es el store lógico de Termux).
+STORE_REF_BYTES_RE = re.compile(
+    rb"(?<![A-Za-z0-9._+/-])/nix/store(?:/[A-Za-z0-9+._?=-]+)*")
+STORE_REF_STR_RE = re.compile(
+    r"(?<![A-Za-z0-9._+/-])/nix/store(?:/[A-Za-z0-9+._?=-]+)*")
+
+
+def _norm_path(value: str) -> str:
+    value = value.rstrip("/")
+    return value or "/"
+
+
+def store_roots(prefix: str = DEFAULT_PREFIX,
+                store_dir: str | Path | None = None) -> tuple[str, ...]:
+    """Raíces de store lógicas aceptadas.
+
+    En Termux el store lógico por defecto es ``$PREFIX/nix/store``. La raíz
+    ``/nix/store`` solo se acepta si se configura explícitamente
+    (``--store-dir /nix/store`` o una raíz de store real bajo ``/nix/store``).
+    """
+    pref = _norm_path(prefix)
+    roots: list[str] = []
+    if pref != "/":
+        roots.append(pref + "/nix/store")
+    if store_dir is not None and str(store_dir) != "":
+        sd = _norm_path(str(store_dir))
+        if sd not in roots:
+            roots.append(sd)
+    return tuple(roots)
+
+
+def is_store_path(value: str, prefix: str = DEFAULT_PREFIX,
+                  store_dir: str | Path | None = None) -> bool:
+    """True si ``value`` está dentro de una raíz de store configurada."""
+    if not value:
+        return False
+    for root in store_roots(prefix, store_dir):
+        if value == root or value.startswith(root + "/"):
+            return True
+    return False
+
+
+def is_dangling_store_path(value: str, prefix: str = DEFAULT_PREFIX,
+                           store_dir: str | Path | None = None) -> bool:
+    """True si es una ruta ``/nix/store/...`` que NO es el store configurado.
+
+    En Termux ``/nix/store`` cuelga (el store real es ``$PREFIX/nix/store``):
+    fail-closed, nunca se trata como autónoma salvo configuración explícita.
+    """
+    if not value or is_store_path(value, prefix, store_dir):
+        return False
+    return value == "/nix/store" or value.startswith("/nix/store/")
+
+
+def is_prefix_path(value: str, prefix: str = DEFAULT_PREFIX,
+                   store_dir: str | Path | None = None) -> bool:
+    """Ruta mutable del prefijo (NO store): RUNPATH/shebang a reescribir."""
+    if is_store_path(value, prefix, store_dir):
+        return False
+    pref = _norm_path(prefix)
+    return value == pref or value.startswith(pref + "/")
+
+
+def dangling_store_refs_bytes(data: bytes, prefix: str = DEFAULT_PREFIX,
+                              store_dir: str | Path | None = None) -> list[tuple[int, str]]:
+    if is_store_path("/nix/store", prefix, store_dir):
+        return []
+    refs: list[tuple[int, str]] = []
+    for match in STORE_REF_BYTES_RE.finditer(data):
+        value = match.group(0).decode("utf-8", "replace")
+        if not is_store_path(value, prefix, store_dir):
+            refs.append((match.start(), value))
+    return refs
+
+
+def dangling_store_refs_str(text: str, prefix: str = DEFAULT_PREFIX,
+                            store_dir: str | Path | None = None) -> list[tuple[int, str]]:
+    if is_store_path("/nix/store", prefix, store_dir):
+        return []
+    refs: list[tuple[int, str]] = []
+    for match in STORE_REF_STR_RE.finditer(text):
+        value = match.group(0)
+        if not is_store_path(value, prefix, store_dir):
+            refs.append((match.start(), value))
+    return refs
+
 # Orden de precedencia: primero el más restrictivo.
 CLASSES = (
     "autonomous",
@@ -464,7 +551,8 @@ def _snippet_bytes(data: bytes, pos: int, prefix_len: int) -> str:
 # Análisis de archivos
 # ---------------------------------------------------------------------------
 
-def _analyze_shebang(rel: str, line: str, prefix: str, findings: list) -> None:
+def _analyze_shebang(rel: str, line: str, prefix: str, findings: list,
+                     store_dir: str | Path | None = None) -> None:
     rest = line[2:].strip()
     if not rest:
         findings.append(finding(
@@ -478,10 +566,15 @@ def _analyze_shebang(rel: str, line: str, prefix: str, findings: list) -> None:
             "wrapper", rel, "shebang-env",
             f"shebang {line!r} usa /usr/bin/env (no existe en Android)",
         ))
-    elif interp.startswith(prefix + "/nix/store/") or interp.startswith("/nix/store/"):
+    elif is_store_path(interp, prefix, store_dir):
         findings.append(finding(
             "autonomous", rel, "shebang-store",
             f"intérprete en store path: {interp}",
+        ))
+    elif is_dangling_store_path(interp, prefix, store_dir):
+        findings.append(finding(
+            "rebuild-required", rel, "shebang-dangling-store",
+            f"intérprete /nix/store colgante/no configurado: {interp}",
         ))
     elif interp == prefix or interp.startswith(prefix + "/"):
         findings.append(finding(
@@ -510,12 +603,13 @@ def _analyze_shebang(rel: str, line: str, prefix: str, findings: list) -> None:
         ))
 
 
-def _analyze_text(rel: str, data: bytes, prefix: str, findings: list) -> None:
+def _analyze_text(rel: str, data: bytes, prefix: str, findings: list,
+                  store_dir: str | Path | None = None) -> None:
     text = data.decode("utf-8", "replace")
     lines = text.splitlines()
     is_script = text.startswith("#!")
     if is_script and lines:
-        _analyze_shebang(rel, lines[0], prefix, findings)
+        _analyze_shebang(rel, lines[0], prefix, findings, store_dir)
 
     # Comandos privilegiados / Android-específicos.
     for lineno, line in enumerate(lines, 1):
@@ -527,13 +621,31 @@ def _analyze_text(rel: str, data: bytes, prefix: str, findings: list) -> None:
             ))
             break
 
+    dangling_lines: list[tuple[int, str, str]] = []
     bad_lines: list[tuple[int, str]] = []
     for lineno, line in enumerate(lines, 1):
         if is_script and lineno == 1:
             continue
+        drefs = dangling_store_refs_str(line, prefix, store_dir)
+        if drefs:
+            dangling_lines.append((lineno, line, drefs[0][1]))
         refs = prefix_refs_str(line, prefix)
         if any(kind == "prefix" for _, kind in refs):
             bad_lines.append((lineno, line))
+
+    if dangling_lines:
+        first_lineno, first_line, first_ref = dangling_lines[0]
+        if is_script:
+            dtype = "script-dangling-store"
+        elif rel.startswith("etc/"):
+            dtype = "config-dangling-store"
+        else:
+            dtype = "text-dangling-store"
+        findings.append(finding(
+            "rebuild-required", rel, dtype,
+            f"/nix/store colgante/no configurado ({first_ref}); "
+            f"línea {first_lineno}: {first_line.strip()[:120]}",
+        ))
 
     if not bad_lines:
         if is_script and not any(
@@ -570,7 +682,8 @@ def _analyze_text(rel: str, data: bytes, prefix: str, findings: list) -> None:
         ))
 
 
-def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
+def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list,
+                 store_dir: str | Path | None = None) -> dict:
     info = parse_elf(data)
     if not info["ok"]:
         if info.get("truncated"):
@@ -618,6 +731,11 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
         if pos in accounted:
             continue
         embedded.append(pos)
+    dangling_embedded: list[tuple[int, str]] = []
+    for pos, ref in dangling_store_refs_bytes(data, prefix, store_dir):
+        if pos in accounted:
+            continue
+        dangling_embedded.append((pos, ref))
 
     needed_system = []
     needed_non_system = []
@@ -652,6 +770,12 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
                 f"{len(embedded)} ruta(s) de prefijo embebida(s); "
                 f"ej.: {_snippet_bytes(data, embedded[0], len(prefix_b))}",
             ))
+        if dangling_embedded:
+            findings.append(finding(
+                "rebuild-required", rel, "elf-dangling-store",
+                f"{len(dangling_embedded)} referencia(s) a /nix/store "
+                f"colgante/no configurado; ej.: {dangling_embedded[0][1]}",
+            ))
         if len(findings) == before:
             findings.append(finding(
                 "autonomous", rel, "elf-static",
@@ -663,10 +787,15 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
     if interp is not None:
         if interp in ("/system/bin/linker64", "/system/bin/linker"):
             pass
-        elif interp.startswith("/nix/store/") or interp.startswith(prefix + "/nix/store/"):
+        elif is_store_path(interp, prefix, store_dir):
             findings.append(finding(
                 "autonomous", rel, "elf-interp-store",
                 f"intérprete ELF en store path: {interp}",
+            ))
+        elif is_dangling_store_path(interp, prefix, store_dir):
+            findings.append(finding(
+                "rebuild-required", rel, "elf-interp-dangling-store",
+                f"PT_INTERP a /nix/store colgante/no configurado: {interp}",
             ))
         elif interp == prefix or interp.startswith(prefix + "/"):
             findings.append(finding(
@@ -716,7 +845,13 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
             or entry.startswith("${ORIGIN}/")
         ):
             continue
-        if entry.startswith(prefix + "/nix/store/") or entry.startswith("/nix/store/"):
+        if is_store_path(entry, prefix, store_dir):
+            continue
+        if is_dangling_store_path(entry, prefix, store_dir):
+            findings.append(finding(
+                "rebuild-required", rel, "elf-runpath-dangling-store",
+                f"{tag_name} apunta a /nix/store colgante/no configurado: {entry}",
+            ))
             continue
         if entry == prefix or entry.startswith(prefix + "/"):
             findings.append(finding(
@@ -742,6 +877,12 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
             f"{len(embedded)} ruta(s) de prefijo embebida(s); "
             f"ej.: {_snippet_bytes(data, embedded[0], len(prefix_b))}",
         ))
+    if dangling_embedded:
+        findings.append(finding(
+            "rebuild-required", rel, "elf-dangling-store",
+            f"{len(dangling_embedded)} referencia(s) a /nix/store "
+            f"colgante/no configurado; ej.: {dangling_embedded[0][1]}",
+        ))
 
     if len(findings) == before:
         if needed_non_system:
@@ -759,12 +900,13 @@ def _analyze_elf(rel: str, data: bytes, prefix: str, findings: list) -> dict:
 # ---------------------------------------------------------------------------
 
 def _analyze_symlink(rel: str, path: Path, root: Path, prefix: str,
-                     findings: list) -> None:
+                     findings: list, store_dir: str | Path | None = None) -> None:
     """Clasifica un symlink sin seguirlo (fail-closed).
 
     - relativo interno válido (destino existe dentro de la raíz): normal.
     - relativo que escapa de la raíz, colgante o en ciclo: rebuild-required.
-    - absoluto al store Nix o /system: permitido (autonomous).
+    - absoluto al store configurado existente o /system: permitido (autonomous).
+    - absoluto a /nix/store no configurado/colgante: rebuild-required.
     - absoluto al prefijo mutable: path-adaptable.
     - absoluto fuera de store/prefijo/sistema: rebuild-required.
     """
@@ -817,11 +959,22 @@ def _analyze_symlink(rel: str, path: Path, root: Path, prefix: str,
         return
 
     target_norm = posixpath.normpath(target)
-    if target_norm.startswith("/nix/store/") or target_norm.startswith(
-            prefix_norm + "/nix/store/"):
-        # Fail-closed: un symlink a un store Nix debe resolverse a un path
-        # existente; si está colgante (p.ej. /nix/store/... en Termux, donde
-        # el store lógico es $PREFIX/nix/store) no se marca autónomo.
+    store_like = (
+        is_store_path(target_norm, prefix, store_dir)
+        or is_dangling_store_path(target_norm, prefix, store_dir)
+    )
+    if store_like:
+        if not is_store_path(target_norm, prefix, store_dir):
+            # Fail-closed: /nix/store no es el store lógico de Termux salvo
+            # configuración explícita; aunque el host lo tenga, no es válido
+            # para el dispositivo.
+            findings.append(finding(
+                "rebuild-required", rel, "symlink-dangling",
+                f"symlink a store /nix/store colgante/no configurado: {target_norm}",
+            ))
+            return
+        # Un symlink a un store configurado debe resolverse a un path
+        # existente; si está colgante no se marca autónomo.
         try:
             os.stat(target_norm)
         except OSError as exc:
@@ -903,6 +1056,7 @@ def classify_root(
     root: Path | str,
     prefix: str = DEFAULT_PREFIX,
     pname: str | None = None,
+    store_dir: str | Path | None = None,
 ) -> dict:
     root = Path(root)
     findings: list[dict] = []
@@ -930,7 +1084,7 @@ def classify_root(
             continue
 
         if stat.S_ISLNK(mode):
-            _analyze_symlink(rel, path, root, prefix, findings)
+            _analyze_symlink(rel, path, root, prefix, findings, store_dir)
             continue
 
         if mode & (stat.S_ISUID | stat.S_ISGID):
@@ -1013,11 +1167,11 @@ def classify_root(
             continue
 
         if data.startswith(ELF_MAGIC):
-            info = _analyze_elf(rel, data, prefix, findings)
+            info = _analyze_elf(rel, data, prefix, findings, store_dir)
             if info.get("machine_name"):
                 architectures.append(info["machine_name"])
         elif b"\x00" not in data:
-            _analyze_text(rel, data, prefix, findings)
+            _analyze_text(rel, data, prefix, findings, store_dir)
         else:
             prefix_b = prefix.encode("utf-8", "replace")
             refs = [pos for pos, kind in prefix_refs_bytes(data, prefix_b)
@@ -1027,6 +1181,13 @@ def classify_root(
                     "rebuild-required", rel, "binary-prefix",
                     f"binario no-ELF con prefijo embebido; "
                     f"ej.: {_snippet_bytes(data, refs[0], len(prefix_b))}",
+                ))
+            dangling = dangling_store_refs_bytes(data, prefix, store_dir)
+            if dangling:
+                findings.append(finding(
+                    "rebuild-required", rel, "binary-dangling-store",
+                    f"binario no-ELF con /nix/store colgante/no configurado; "
+                    f"ej.: {dangling[0][1]}",
                 ))
 
     # Orden final estable por archivo/tipo para el JSON, independiente de la
@@ -1069,16 +1230,18 @@ def classify_roots(
     roots: list[Path | str],
     prefix: str = DEFAULT_PREFIX,
     pname: str | None = None,
+    store_dir: str | Path | None = None,
 ) -> dict:
     results = []
     counts = {c: 0 for c in CLASSES}
     for root in roots:
-        res = classify_root(root, prefix=prefix, pname=pname)
+        res = classify_root(root, prefix=prefix, pname=pname, store_dir=store_dir)
         results.append(res)
         counts[res["class"]] = counts.get(res["class"], 0) + 1
     return {
         "schema": 1,
         "prefix": prefix,
+        "storeRoots": list(store_roots(prefix, store_dir)),
         "classes": list(CLASSES),
         "precedence": list(PRECEDENCE),
         "results": results,
@@ -1215,7 +1378,8 @@ def generate_catalog_autonomy(
             omitted[name] = "store path ausente en --store-dir"
             continue
         try:
-            result = classify_root(root, prefix=prefix, pname=name)
+            result = classify_root(
+                root, prefix=prefix, pname=name, store_dir=store_dir)
         except Exception as exc:  # fail-closed: jamás autonomous por excepción
             omitted[name] = f"clasificador falló: {type(exc).__name__}: {exc}"
             continue
@@ -1230,6 +1394,7 @@ def generate_catalog_autonomy(
         "mode": "catalog",
         "arch": arch or "",
         "prefix": prefix,
+        "storeRoots": list(store_roots(prefix, store_dir)),
         "classes": list(CLASSES),
         "packages": packages,
         "omitted": {k: omitted[k] for k in sorted(omitted)},
@@ -1281,7 +1446,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--catalog-tsv", type=Path, default=None,
                     help="catalog.tsv (nombre, versión, store path) para modo catálogo")
     ap.add_argument("--store-dir", type=Path, default=None,
-                    help="directorio store extraído para --catalog-tsv")
+                    help="directorio store extraído para --catalog-tsv; "
+                         "también se acepta como raíz de store lógica "
+                         "(default lógica: $PREFIX/nix/store; /nix/store solo "
+                         "si se configura --store-dir /nix/store)")
     ap.add_argument("--arch", default=None,
                     help="filtra por arquitectura en modo --catalog-tsv")
     ap.add_argument("--prefix", default=DEFAULT_PREFIX,
@@ -1331,7 +1499,8 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --pname requiere exactamente una raíz", file=sys.stderr)
         return 2
 
-    doc = classify_roots(roots, prefix=args.prefix, pname=args.pname)
+    doc = classify_roots(roots, prefix=args.prefix, pname=args.pname,
+                         store_dir=args.store_dir)
     text = json_document(doc)
 
     if args.out and not _write_json_out(args.out, text):

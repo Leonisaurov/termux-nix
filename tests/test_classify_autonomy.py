@@ -240,8 +240,9 @@ class ClassifyTests(unittest.TestCase):
         self.root = self.tmp / "root"
         self.root.mkdir()
 
-    def classify(self, prefix=PREFIX, pname=None):
-        return mod.classify_root(self.root, prefix=prefix, pname=pname)
+    def classify(self, prefix=PREFIX, pname=None, store_dir=None):
+        return mod.classify_root(
+            self.root, prefix=prefix, pname=pname, store_dir=store_dir)
 
     def types(self, result):
         return {f["type"] for f in result["findings"]}
@@ -352,6 +353,90 @@ class ClassifyTests(unittest.TestCase):
         res2 = mod.classify_root(root2)
         self.assertEqual(res2["class"], "rebuild-required", res2["reasons"])
         self.assertIn("symlink-dangling", self.types(res2))
+
+    def test_dangling_nix_store_runpath_shebang_text_elf(self):
+        # /nix/store no es el store lógico de Termux: fail-closed en todas
+        # las rutas salvo configuración explícita --store-dir /nix/store.
+        write_file(self.root, "bin/tool", build_elf(
+            interp="/system/bin/linker64",
+            needed=("libc.so", "libfoo.so.1"),
+            runpath="/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-libfoo/lib",
+        ))
+        res = self.classify()
+        self.assertEqual(res["class"], "rebuild-required", res["reasons"])
+        self.assertIn("elf-runpath-dangling-store", self.types(res))
+        # Con el store configurado realmente en /nix/store sí es autónomo.
+        res_ok = self.classify(store_dir="/nix/store")
+        self.assertEqual(res_ok["class"], "autonomous", res_ok["reasons"])
+        self.assertNotIn("elf-runpath-dangling-store", self.types(res_ok))
+
+        root2 = self.tmp / "dangling-shebang"
+        root2.mkdir()
+        write_file(root2, "bin/tool",
+                   "#!/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bash/bin/bash\necho x\n")
+        res2 = mod.classify_root(root2)
+        self.assertEqual(res2["class"], "rebuild-required", res2["reasons"])
+        self.assertIn("shebang-dangling-store", self.types(res2))
+        res2_ok = mod.classify_root(root2, store_dir="/nix/store")
+        self.assertEqual(res2_ok["class"], "autonomous", res2_ok["reasons"])
+
+        root3 = self.tmp / "dangling-text"
+        root3.mkdir()
+        write_file(root3, "share/app/config.txt",
+                   "lib=/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-lib/lib\n")
+        res3 = mod.classify_root(root3)
+        self.assertEqual(res3["class"], "rebuild-required", res3["reasons"])
+        self.assertIn("text-dangling-store", self.types(res3))
+        res3_ok = mod.classify_root(root3, store_dir="/nix/store")
+        self.assertEqual(res3_ok["class"], "autonomous", res3_ok["reasons"])
+
+        root4 = self.tmp / "dangling-elf-embedded"
+        root4.mkdir()
+        write_file(root4, "bin/tool", build_elf(
+            e_type=mod.ET_EXEC, static=True,
+            extra_strings=("/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-lib/lib",),
+        ))
+        res4 = mod.classify_root(root4)
+        self.assertEqual(res4["class"], "rebuild-required", res4["reasons"])
+        self.assertIn("elf-dangling-store", self.types(res4))
+        res4_ok = mod.classify_root(root4, store_dir="/nix/store")
+        self.assertEqual(res4_ok["class"], "autonomous", res4_ok["reasons"])
+
+        root5 = self.tmp / "dangling-interp"
+        root5.mkdir()
+        write_file(root5, "bin/tool", build_elf(
+            interp="/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-glibc/lib/ld-linux.so",
+            needed=("libc.so",),
+        ))
+        res5 = mod.classify_root(root5)
+        self.assertEqual(res5["class"], "rebuild-required", res5["reasons"])
+        self.assertIn("elf-interp-dangling-store", self.types(res5))
+        res5_ok = mod.classify_root(root5, store_dir="/nix/store")
+        self.assertEqual(res5_ok["class"], "autonomous", res5_ok["reasons"])
+
+    def test_store_path_helpers_parity(self):
+        self.assertTrue(mod.is_store_path(f"{PREFIX}/nix/store/abc-x/lib"))
+        self.assertFalse(mod.is_store_path("/nix/store/abc-x/lib"))
+        self.assertTrue(mod.is_store_path("/nix/store/abc-x/lib",
+                                          store_dir="/nix/store"))
+        self.assertTrue(mod.is_dangling_store_path("/nix/store/abc-x/lib"))
+        self.assertFalse(mod.is_dangling_store_path(
+            "/nix/store/abc-x/lib", store_dir="/nix/store"))
+        self.assertFalse(mod.is_dangling_store_path(f"{PREFIX}/nix/store/x"))
+        self.assertTrue(mod.is_prefix_path(f"{PREFIX}/lib"))
+        self.assertFalse(mod.is_prefix_path(f"{PREFIX}/nix/store/x"))
+        # Un store alternativo configurado explícitamente es válido.
+        custom = self.tmp / "alt-store"
+        target = custom / ("a" * 32 + "-foo/lib/libfoo.so")
+        target.parent.mkdir(parents=True)
+        target.write_text("x", encoding="utf-8")
+        root = self.tmp / "root-alt-store"
+        root.mkdir()
+        os.symlink(str(target), root / "libfoo.so")
+        self.assertTrue(mod.is_store_path(str(target), store_dir=str(custom)))
+        res = mod.classify_root(root, store_dir=str(custom))
+        self.assertEqual(res["class"], "autonomous", res["reasons"])
+        self.assertIn("symlink-store", self.types(res))
 
     def test_symlink_absolute_external_is_rebuild_required(self):
         (self.root / "lib").mkdir()
@@ -655,6 +740,25 @@ class CliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["results"][0]["pname"], "custom")
 
+    def test_cli_store_dir_controls_dangling_nix_store(self):
+        root = self.tmp / "cli-store"
+        root.mkdir()
+        write_file(root, "bin/tool", build_elf(
+            interp="/system/bin/linker64",
+            needed=("libc.so", "libfoo.so.1"),
+            runpath="/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-libfoo/lib",
+        ))
+        proc = self.run_cli("--json", "--root", str(root))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        self.assertEqual(doc["results"][0]["class"], "rebuild-required")
+        proc2 = self.run_cli("--json", "--root", str(root),
+                             "--store-dir", "/nix/store")
+        self.assertEqual(proc2.returncode, 0, proc2.stderr)
+        doc2 = json.loads(proc2.stdout)
+        self.assertEqual(doc2["results"][0]["class"], "autonomous")
+        self.assertIn("/nix/store", doc2["storeRoots"])
+
     def test_custom_prefix(self):
         custom = "/custom/prefix"
         root = self.tmp / "custom-root"
@@ -785,10 +889,11 @@ class CatalogModeTests(unittest.TestCase):
     def test_fallo_del_clasificador_omite_fail_closed(self):
         original = mod.classify_root
 
-        def boom(root, prefix=mod.DEFAULT_PREFIX, pname=None):
+        def boom(root, prefix=mod.DEFAULT_PREFIX, pname=None, store_dir=None):
             if pname == "tool":
                 raise RuntimeError("fallo simulado")
-            return original(root, prefix=prefix, pname=pname)
+            return original(root, prefix=prefix, pname=pname,
+                            store_dir=store_dir)
 
         mod.classify_root = boom
         try:

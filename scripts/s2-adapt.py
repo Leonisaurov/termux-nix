@@ -197,17 +197,69 @@ def resolve_interpreter(interp: str, args: list[str],
     return None, args
 
 
-def is_store_path(value: str, prefix: str) -> bool:
-    """Rutas del store Nix lógico (bajo $PREFIX/nix/store o /nix/store)."""
-    base = prefix.rstrip("/")
-    return value.startswith("/nix/store/") or value.startswith(base + "/nix/store/")
+def _norm_path(value: str) -> str:
+    value = value.rstrip("/")
+    return value or "/"
 
 
-def is_prefix_path(value: str, prefix: str) -> bool:
-    """Ruta mutable del prefijo (NO store): RUNPATH/shebang a reescribir."""
-    if is_store_path(value, prefix):
+def store_roots(prefix: str = DEFAULT_PREFIX,
+                store_dir: str | Path | None = None) -> tuple[str, ...]:
+    """Raíces de store lógicas aceptadas (paridad con classify-autonomy)."""
+    pref = _norm_path(prefix)
+    roots: list[str] = []
+    if pref != "/":
+        roots.append(pref + "/nix/store")
+    if store_dir is not None and str(store_dir) != "":
+        sd = _norm_path(str(store_dir))
+        if sd not in roots:
+            roots.append(sd)
+    return tuple(roots)
+
+
+def is_store_path(value: str, prefix: str = DEFAULT_PREFIX,
+                  store_dir: str | Path | None = None) -> bool:
+    """True si ``value`` está dentro de una raíz de store configurada.
+
+    Por defecto solo ``$PREFIX/nix/store``; ``/nix/store`` se rechaza salvo
+    que ``store_dir`` sea realmente ``/nix/store`` (fail-closed en Termux).
+    """
+    if not value:
         return False
-    return value == prefix or value.startswith(prefix + "/")
+    for root in store_roots(prefix, store_dir):
+        if value == root or value.startswith(root + "/"):
+            return True
+    return False
+
+
+def is_dangling_store_path(value: str, prefix: str = DEFAULT_PREFIX,
+                           store_dir: str | Path | None = None) -> bool:
+    if not value or is_store_path(value, prefix, store_dir):
+        return False
+    return value == "/nix/store" or value.startswith("/nix/store/")
+
+
+def is_prefix_path(value: str, prefix: str = DEFAULT_PREFIX,
+                   store_dir: str | Path | None = None) -> bool:
+    """Ruta mutable del prefijo (NO store): RUNPATH/shebang a reescribir."""
+    if is_store_path(value, prefix, store_dir):
+        return False
+    pref = _norm_path(prefix)
+    return value == pref or value.startswith(pref + "/")
+
+
+def store_path_parent(value: str, prefix: str = DEFAULT_PREFIX,
+                      store_dir: str | Path | None = None) -> str | None:
+    """Dado ``<store>/<name>/...`` devuelve ``<store>/<name>`` si es válido."""
+    if not value:
+        return None
+    for root in store_roots(prefix, store_dir):
+        if value == root or not value.startswith(root + "/"):
+            continue
+        rest = value[len(root) + 1:]
+        first = rest.split("/", 1)[0]
+        if first:
+            return root + "/" + first
+    return None
 
 
 def split_rpath(values: list[str]) -> list[str]:
@@ -230,7 +282,7 @@ class Adapter:
                  rpath_mode: str, shebang_maps: list[tuple[str, str]],
                  interpreters: dict[str, str],
                  text_maps: list[tuple[str, str]], wraps: set[str],
-                 shebang_max: int):
+                 shebang_max: int, store_dir: str | Path | None = None):
         self.root = root
         self.prefix = prefix
         self.classifier = classifier
@@ -242,6 +294,7 @@ class Adapter:
         self.text_maps = text_maps
         self.wraps = wraps
         self.shebang_max = shebang_max
+        self.store_dir = store_dir
         self.transforms: list[dict] = []
         self.origin_class = "autonomous"
 
@@ -251,7 +304,8 @@ class Adapter:
         self.transforms.append(item)
 
     def classify_origin(self) -> None:
-        res = self.classifier.classify_root(self.root, prefix=self.prefix)
+        res = self.classifier.classify_root(
+            self.root, prefix=self.prefix, store_dir=self.store_dir)
         cls = res.get("class", "rebuild-required")
         self.origin_class = cls
         if cls in ("rebuild-required", "special"):
@@ -279,7 +333,7 @@ class Adapter:
         out: list[str] = []
         changed = False
         for entry in entries:
-            if is_prefix_path(entry, self.prefix):
+            if is_prefix_path(entry, self.prefix, self.store_dir):
                 changed = True
                 for r in repl:
                     if r not in out:
@@ -297,8 +351,10 @@ class Adapter:
                 f"{info.get('error') or 'sin detalle'}")
         runpath_old = split_rpath(info.get("runpath") or [])
         rpath_old = split_rpath(info.get("rpath") or [])
-        run_changed = any(is_prefix_path(e, self.prefix) for e in runpath_old)
-        rp_changed = any(is_prefix_path(e, self.prefix) for e in rpath_old)
+        run_changed = any(
+            is_prefix_path(e, self.prefix, self.store_dir) for e in runpath_old)
+        rp_changed = any(
+            is_prefix_path(e, self.prefix, self.store_dir) for e in rpath_old)
         if not run_changed and not rp_changed:
             return
         if run_changed and rp_changed:
@@ -310,7 +366,8 @@ class Adapter:
             raise AdaptError(
                 f"{rel}: PT_INTERP no Bionic ({interp!r}); no adaptable")
         if not self.patchelf:
-            res = self.classifier.classify_root(self.root, prefix=self.prefix)
+            res = self.classifier.classify_root(
+                self.root, prefix=self.prefix, store_dir=self.store_dir)
             cls = res.get("class", "desconocida")
             detail = (res.get("reasons") or ["sin detalle"])[0]
             entries = runpath_old if run_changed else rpath_old
@@ -349,11 +406,18 @@ class Adapter:
             raise AdaptError(f"ELF inválido tras patchelf en {rel}")
         for tag in ("runpath", "rpath"):
             remaining = split_rpath(new_info.get(tag) or [])
-            bad = [e for e in remaining if is_prefix_path(e, self.prefix)]
+            bad = [e for e in remaining
+                   if is_prefix_path(e, self.prefix, self.store_dir)]
+            dangling = [e for e in remaining
+                        if is_dangling_store_path(e, self.prefix, self.store_dir)]
             if bad:
                 raise AdaptError(
                     f"{rel}: {tag.upper()} con prefijo persiste tras patchelf: "
                     + ":".join(bad))
+            if dangling:
+                raise AdaptError(
+                    f"{rel}: {tag.upper()} con /nix/store colgante/no "
+                    "configurado tras patchelf: " + ":".join(dangling))
         tag_name = "RPATH" if use_rpath else "RUNPATH"
         self.add_transform(
             "elf-rpath", rel, tag=tag_name, old=old_value,
@@ -456,7 +520,8 @@ class Adapter:
             else:
                 resolved, resolved_args = resolve_interpreter(
                     interp, args, self.interpreters, self.shebang_maps)
-                if resolved is None and is_prefix_path(interp, self.prefix):
+                if resolved is None and is_prefix_path(
+                        interp, self.prefix, self.store_dir):
                     raise AdaptError(
                         f"wrapper de {rel}: shebang {interp!r} sin mapeo; "
                         "usa --interpreter o --map")
@@ -465,7 +530,7 @@ class Adapter:
             return
         if shebang is not None:
             interp, args = shebang
-            if interp and is_prefix_path(interp, self.prefix):
+            if interp and is_prefix_path(interp, self.prefix, self.store_dir):
                 resolved, resolved_args = resolve_interpreter(
                     interp, args, self.interpreters, self.shebang_maps)
                 if resolved is None:
@@ -575,7 +640,95 @@ class Adapter:
 # Registro en store y main
 # ---------------------------------------------------------------------------
 
-def add_to_store(staging: Path, store_dir: Path, nix_store: str) -> str:
+def collect_references(store_dir: Path | None, prefix: str,
+                       closure_libs: list[str],
+                       interpreters: dict[str, str],
+                       maps: list[tuple[str, str]],
+                       text_maps: list[tuple[str, str]],
+                       explicit: list[str] | None = None) -> list[str]:
+    """Referencias del grafo Nix que el path adaptado usa de verdad.
+
+    Se derivan del cierre en RUNPATH (``--closure-lib``), intérpretes de
+    shebang y mapeos de texto/ruta. Solo se incluyen store paths existentes
+    (directorios) para no registrar referencias inválidas.
+    """
+    candidates: list[str] = []
+
+    def add_value(value: str) -> None:
+        ref = store_path_parent(value, prefix, store_dir)
+        if ref and ref not in candidates:
+            candidates.append(ref)
+
+    for lib in closure_libs:
+        add_value(lib)
+    for value in interpreters.values():
+        add_value(value)
+    for _old, new in maps:
+        add_value(new)
+    for _old, new in text_maps:
+        add_value(new)
+    for value in explicit or []:
+        if not is_store_path(value, prefix, store_dir):
+            raise AdaptError(
+                f"--reference no es un store path configurado: {value!r} "
+                f"(raíces: {', '.join(store_roots(prefix, store_dir))})")
+        ref = store_path_parent(value, prefix, store_dir)
+        if not ref:
+            raise AdaptError(f"--reference inválido: {value!r}")
+        if ref not in candidates:
+            candidates.append(ref)
+    return [ref for ref in candidates if Path(ref).is_dir()]
+
+
+def register_references(exe: Path, store_dir: Path, new_path: str,
+                        references: list[str]) -> None:
+    """Registra referencias del grafo en Nix 2.36.
+
+    ``nix-store --add`` registra el path con ``references`` vacío
+    (``store-api.cc``/``local-store.cc`` en 2.36); para que GC conserve el
+    cierre se re-registra la validez con ``--register-validity --reregister``
+    (formato de ``decodeValidPathInfo`` sin hashes: path, deriver vacío,
+    número de referencias y cada referencia) y se verifica con
+    ``nix-store --query --references``.
+    """
+    env = os.environ.copy()
+    env["NIX_STORE_DIR"] = str(store_dir)
+    validity = f"{new_path}\n\n{len(references)}\n"
+    validity += "".join(f"{ref}\n" for ref in references)
+    try:
+        proc = subprocess.run(
+            [str(exe), "--register-validity", "--reregister"],
+            input=validity, capture_output=True, text=True,
+            timeout=300, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AdaptError(f"nix-store --register-validity falló: {exc}") from exc
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip().splitlines()
+        msg = err[-1] if err else f"rc={proc.returncode}"
+        raise AdaptError(
+            f"nix-store --register-validity falló (rc={proc.returncode}): {msg}")
+    try:
+        verify = subprocess.run(
+            [str(exe), "--query", "--references", new_path],
+            capture_output=True, text=True, timeout=120, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AdaptError(
+            f"nix-store --query --references falló: {exc}") from exc
+    if verify.returncode != 0:
+        err = (verify.stderr or verify.stdout or "").strip().splitlines()
+        msg = err[-1] if err else f"rc={verify.returncode}"
+        raise AdaptError(
+            f"nix-store --query --references falló (rc={verify.returncode}): {msg}")
+    got = {ln.strip() for ln in verify.stdout.splitlines() if ln.strip()}
+    missing = [ref for ref in references if ref not in got]
+    if missing:
+        raise AdaptError(
+            "referencias no registradas en Nix para el adaptado: "
+            + ", ".join(missing))
+
+
+def add_to_store(staging: Path, store_dir: Path, nix_store: str,
+                 references: list[str] | None = None) -> str:
     exe = Path(nix_store)
     if not (exe.is_file() and os.access(str(exe), os.X_OK)):
         raise AdaptError(f"nix-store no ejecutable: {nix_store}")
@@ -602,6 +755,9 @@ def add_to_store(staging: Path, store_dir: Path, nix_store: str) -> str:
     if not Path(new_path).is_dir():
         raise AdaptError(
             f"nix-store --add devolvió un path inexistente: {new_path}")
+    refs = [ref for ref in (references or []) if ref != new_path]
+    if refs:
+        register_references(exe, store_dir, new_path, refs)
     return new_path
 
 
@@ -634,8 +790,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="crea wrapper reproducible en REL (repetible)")
     ap.add_argument("--shebang-max", type=int, default=255,
                     help="longitud máxima del shebang reescrito (default: 255)")
+    ap.add_argument("--reference", dest="references", action="append",
+                    default=[], metavar="STORE_PATH",
+                    help="referencia de grafo Nix a registrar explícitamente "
+                         "(además de las derivadas de --closure-lib/mapas)")
     ap.add_argument("--store-dir", type=Path, default=None,
-                    help="NIX_STORE_DIR donde registrar con nix-store --add")
+                    help="NIX_STORE_DIR donde registrar con nix-store --add; "
+                         "también raíz de store lógica aceptada (/nix/store "
+                         "solo si se configura --store-dir /nix/store)")
     ap.add_argument("--nix-store", default=None,
                     help="binario nix-store (default: nix-store en PATH)")
     ap.add_argument("--stage-parent", type=Path, default=None,
@@ -715,6 +877,14 @@ def main(argv: list[str] | None = None) -> int:
                 raise AdaptError(
                     "no se encontró nix-store en PATH; pasa --nix-store PATH")
 
+        for ref in args.references:
+            if not is_store_path(ref, prefix, store_dir):
+                raise AdaptError(
+                    f"--reference no es un store path configurado: {ref!r} "
+                    f"(raíces: {', '.join(store_roots(prefix, store_dir))})")
+            if not Path(ref).is_dir():
+                raise AdaptError(f"--reference inexistente: {ref}")
+
         if args.stage_parent is not None:
             parent_base = Path(os.path.abspath(str(args.stage_parent)))
             if not parent_base.is_dir():
@@ -733,7 +903,7 @@ def main(argv: list[str] | None = None) -> int:
             patchelf=args.patchelf, closure_libs=closure_libs,
             rpath_mode=args.rpath_mode, shebang_maps=shebang_maps,
             interpreters=interpreters, text_maps=text_maps, wraps=wraps,
-            shebang_max=args.shebang_max)
+            shebang_max=args.shebang_max, store_dir=store_dir)
 
         parent = Path(tempfile.mkdtemp(prefix="s2-adapt-", dir=str(parent_base)))
         created_parent = True
@@ -764,11 +934,31 @@ def main(argv: list[str] | None = None) -> int:
 
         adapter.adapt(staging)
 
-        result_class = classifier.classify_root(
-            staging, prefix=prefix).get("class", "rebuild-required")
+        result = classifier.classify_root(
+            staging, prefix=prefix, store_dir=store_dir)
+        result_class = result.get("class", "rebuild-required")
+        if result_class in ("rebuild-required", "special"):
+            reason = (result.get("reasons") or ["sin detalle"])[0]
+            raise AdaptError(
+                f"el path adaptado sigue clasificando como {result_class} "
+                f"(fail-closed, no se registra): {reason}")
+
+        references = collect_references(
+            store_dir, prefix, closure_libs, interpreters, shebang_maps,
+            text_maps, explicit=args.references)
+
+        # Metadatos deterministas: registrar las referencias de grafo.
+        s2_meta = staging / "nix-support" / "termux-s2"
+        if references and s2_meta.is_file():
+            with open(s2_meta, "a", encoding="utf-8") as fh:
+                for ref in references:
+                    fh.write(f"reference={ref}\n")
+            os.chmod(s2_meta, 0o644)
 
         if store_dir is not None:
-            new_path = add_to_store(staging, store_dir, nix_store or "nix-store")
+            new_path = add_to_store(
+                staging, store_dir, nix_store or "nix-store",
+                references=references)
             added = True
         else:
             new_path = str(staging)
@@ -793,6 +983,9 @@ def main(argv: list[str] | None = None) -> int:
             "prefix": prefix,
             "rpathMode": args.rpath_mode,
             "closureLibs": closure_libs,
+            "references": [r for r in references if r != new_path],
+            "referencesRegistered": bool(
+                store_dir is not None and [r for r in references if r != new_path]),
             "transforms": adapter.transforms,
             "resultClass": result_class,
             "termuxS2": "nix-support/termux-s2",
