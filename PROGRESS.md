@@ -2677,3 +2677,169 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
 - Reintento x86_64 run `49978100855`: **success** (validate, publish, pages,
   verify). Snapshot publicado x86_64 `e6c4c7ca…` (Pages y release root
   `snapshot-x86_64.json` coinciden).
+
+## Sesión 2026-12-17 (2ª) — activación incremental, S2 real, M15 declarativo, M16 y consolidación M13
+
+Objetivo: segunda pasada de rendimiento del motor de activación, M14 real
+(clasificación/adaptación/P1), corregir la representación de derivaciones de
+M15 (contexto de string y toolchain declarativo), M16 (comandos de flake,
+lockfiles, publicación robusta/idempotente), fixtures M13 v1→v2/concurrencia/
+conffiles y validación AVD/CI.
+
+### Cambios integrados (commits `5488c45`..`a52e715`)
+
+- **Activación (A)**: `scripts/termux-nix-activate` mueve `delta_plan`
+  (journal, find de generación, targets old/new, prerm/postinst/upgraded/
+  removed, oldcf) y `unlink` al fast path Python (`unlink-delta`), `link-delta`
+  cubre `materialized`/`diverted`, orden determinista fast/fallback.
+  Conffiles reales: unión desde `nix-support/control/conffiles` de los
+  paquetes de la generación (buildEnv omite `nix-support/` en la raíz) en
+  activación fresca, delta, obsoletos y `link-fresh`/`link-delta`. Fix de
+  permisos: los conffiles copiados del store (0444) se instalan escribibles
+  (`chmod u+w`), incluye `.dpkg-new`. Fallback bash intacto;
+  `tests/test_activation.py` 69 OK en fast y fallback (paridad journal/
+  efectos, fallo I/O, SIGKILL, dry-run, rollback, conffiles por paquete,
+  origen 0444/0555).
+- **Bootstrap**: `TERMUX_NIX_ACTIVATE_HOST_TOOLS=1` evita exportar
+  `LD_LIBRARY_PATH=$PREFIX/lib` al ensamblar en runner Linux no-Android (las
+  herramientas del host colisionaban con `libcrypto.so.3` x86_64 de Termux y
+  fallaban con `libdl.so`); en dispositivo/AVD se mantiene el export.
+- **M14/S2 (B)**: clasificador fail-closed de symlinks (interno/escape/
+  colgante/ciclo/externo/prefijo/store; store colgante ⇒ `rebuild-required`),
+  ignora `nix-support/termux-s2`. `scripts/s2-adapt.py`: copia determinista a
+  nuevo store path (`nix-store --add`), staging escribible preservando
+  ejecución, RUNPATH shebang/wrappers/textos acotados, metadata
+  `termux-s2`; `scripts/gen-flake.py --autonomy-json` restringe
+  `verified-s2` a `autonomous` con evidencia válida. `ci/s2-canaries.sh`
+  (clasificación real desde la cache firmada) y `ci/android-s2.sh` (modo AVD
+  `s2`: clasificación real + adaptación/P1 parcial con `env -i`, snapshot de
+  `$PREFIX`, root Nix y GC).
+- **M15 (C)**: `gen-flake.py` añade contexto de derivación a `outPath` de
+  cada fachada (`builtins.appendContext` con `{ p.drvPath = { outputs = ["out"]; }; }`
+  y `seq drvPathForced`), `meta`/`name` sin contexto; `nix/termuxpkgs`
+  modela toolchain declarativo (`sysroot`, `resource-dir`, wrapper `CC`/`CXX`
+  con `--sysroot`, `-resource-dir`, `-fuse-ld=lld`, `-fno-termux-rpath`;
+  RUNPATH de libc++ al store; `setup.sh` con fases configure/CMake/Meson y
+  `patchShebangs` genérico). `ci/android-m15.sh` sin prefetch manual ni
+  sysroot/resource en `$HOME`; `NIX_CONFIG` conservador (`http2=false`,
+  `http-connections=4`, `max-substitution-jobs=4`, timeouts/reintentos) y
+  `timeout -k`; compara `.deb` nuevos contra la lista inicial del bootstrap
+  (las semillas ya traen `.deb` como inputSrcs históricos).
+- **M16 (D)**: `ci/flake-commands.sh` (metadata/check --no-build/lock/update/
+  archive/init/new/pin), `ci/flake-remote.sh` (fixture multiarch
+  git+file/tarball+file y `github:` opcional con SKIP honesto si la red o el
+  rate limit lo impiden) y `docs/FLAKE-DESIGN.md` (diseño del flake agregador
+  multiarch, inmutabilidad/retención).
+- **M13 (E)**: `ci/android-full.sh` fase D con fixture real `foo` v1/v2
+  (builder bash/coreutils del store), `pkg install/upgrade/rollback`,
+  `nix profile upgrade --all/rollback`, conffile de usuario, GC de
+  generaciones/cierres y concurrencia `pkg`+`nix profile` con `flock`.
+- **CLI/teléfono (F)**: `ci/cli-compat.sh` (54 PASS/2 SKIP en CI),
+  `dev/device-validate-m13.sh` (reanudable, setsid/log, sin root/builds;
+  no ejecutado aún en teléfono: no había dispositivo conectado por `tx`).
+- **CI/publicación (G)**: `scripts/publish-cache.sh` descargas/subidas con
+  reintentos/backoff y verificación de tamaño/sha256/digest/tar, `rc=75` solo
+  para fallo transitorio, reintento único del step `publish`; snapshot
+  idempotente (conserva `generated`, mismo id y firma si no hay cambios);
+  archivo histórico por sid con manifest/nix-cache-info/narinfo-index
+  verificados; `impact.py`/`ci-plan.py`/workflows cableados para los scripts
+  nuevos; `docs/REMOTE-CACHE.md` con política de retención honesta.
+- **Docs/auditoría**: crítico modo A (`cb0335a`) y modo B (`cb0335a..1daeecd`)
+  con hallazgos confirmados corregidos (fail-open symlink, `verified-s2`
+  desde clases no verificables, reintento publish, snapshot no idempotente,
+  aserción `.deb` trivial, estado Nix compartido en s2-canaries, symlink
+  colgante, docs obsoletos).
+
+### Ejecuciones CI/AVD verdes de esta ronda
+
+| Run | Workflow/modo | Head | Resultado |
+| --- | --- | --- | --- |
+| `50139759319` | `flake-eval` x86_64+aarch64 | `6b5b992` | success: eval-smoke FAILS=0, flake-commands FAILS=0, flake-remote FAILS=0 SKIPS=0, cli-compat PASS=54 SKIP=2 FAIL=0, s2-canaries 13/13 |
+| `50154723369` | `flake-eval` x86_64+aarch64 | `a52e715` | success (github input PASS; rate limit 403 tratado como SKIP en `a52e715`) |
+| `50142857003` | `publish` x86_64 | `68112f9` | success, snapshot `b2f77fbf…`, `VERIFY-REMOTE-OK` |
+| `50145382778` | `publish` aarch64 | `68112f9` | success, snapshot `2e9553ba…` unchanged/idempotente, `VERIFY-REMOTE-OK` |
+| `50141910958` / `50141918414` | `bootstrap` x86_64/aarch64 (`m13`) | `494474f` | success (`77f7f708…` / `81c1deed…`) |
+| `50152464626` / `50152471076` | `bootstrap` x86_64/aarch64 (`m13`) | `6a0318d` | success (`ce16af8f…` / `635adb06…`); incluye conffiles escribibles |
+| `50147135411` | `android-emulator mode=bench` | `7d4a437` | success, `BENCH OK` |
+| `50153305530` | `android-emulator mode=full` | `e2c9e5b` | success, `FAILS=0` (único SKIP: upgrade no-op base sin dos versiones; v1→v2 en fase D) |
+| `50154403273` | `android-emulator mode=m15` | `1b075c1` | success, `FAILS=0` (CMake/Meson SKIP honestos: paquetes ausentes del catálogo publicado) |
+| `50154588355` | `android-emulator mode=s2` | `abb08f7` | success, `FAILS=0`: clasificación real, adaptación/P1 parcial de ripgrep (env -i, snapshot `$PREFIX`, root/GC); sin `verified-s2` |
+
+Runs de diagnóstico/fallo corregidos (no citar como verdes): `50137560762`
+(aserción eval-smoke comparaba `inputs.drvs` con store dir; Nix 2.36 serializa
+por nombre), `50138115036` (plantilla hardcodeaba x86_64; PATH de derivaciones
+trivial en cli-compat), `50138879708` (`sh: mkdir not found` en derivaciones
+triviales sin PATH), `50140110547` (bootstrap x86_64: LD_LIBRARY_PATH de
+Termux secuestraba `libcrypto.so.3` en `sha256sum`), `50147120601`
+(`nix build` colgado en red HTTP/2; corregido `http2=false` + `timeout -k`),
+`50147127853` y `50150453960` (conffile 0444 no modificable; requiere bootstrap
+con `fcb79b5`), `50147142150`/`50150461571`/`50151696335`/`50153312044`
+(canario hello rebuild-required; staging 0444 para patchelf; RUNPATH store
+confundido con prefijo mutable), y `50142864507` (solo deploy Pages falló de
+forma transitoria; reintento `50145382778` verde). `50033366166` (publish
+x86_64 cb0335a) fue `connection reset by peer` al bajar un tar, antes de los
+reintentos actuales.
+
+### Rendimiento de activación medido en AVD x86_64 (`mode=bench`)
+
+| Operación | baseline `49985351993` | post fast-path `49997853197` | nueva `50147135411` |
+| --- | ---: | ---: | ---: |
+| `activation_activate` | 42.2 s | 5.86 s | **2.39 s** |
+| `delta_scan` (transacción) | — | 21.9–25 s | **1.17–1.33 s** |
+| `unlink` | — | 3.8 s | **0.21–0.23 s** |
+| `link` | 53–106 s | 0.51–1.68 s | 0.89–1.95 s |
+| `pkg_install_hello_cold` | 140.2 s | 26.8 s | 24.9 s (maint scripts 8.2+8.5 s) |
+| `pkg_install_ripgrep_cold` | 113.2 s | 33.6 s | **8.27 s** |
+| `pkg_install_git_deps_cold` | 121.3 s | 32.2 s | **9.76 s** |
+| `pkg_remove_ripgrep` | 115.0 s | 32.2 s | **5.84 s** |
+| `pkg_install_ripgrep_warm` | 111.9 s | 30.4 s | **7.05 s** |
+| `pkg_remove_hello` | 112.5 s | 31.8 s | **5.41 s** |
+| `pkg_rollback` | 117.1 s | 27.8 s | **4.07 s** |
+| `nix_profile_add_ripgrep` | 110.3 s | 26.4 s | **3.98 s** |
+| `pkg_update` | 2.16 s | 4.23 s | 4.11 s |
+| `nix_store_gc` | 0.09 s | 0.11 s | — |
+
+Times del AVD x86_64; no equivalen al teléfono real. Cuello restante:
+`pkg_install_hello_cold` tiene `maint_pre`/`maint_post` ~8.2+8.5 s por
+snapshot/diff de mantenimiento de scripts de paquetes del cierre (no es
+`delta_scan`), y `pkg_upgrade_noop` ~22 s en plan de resolución. `hello` cold
+incluye descarga/sustitución; `ripgrep`/`git` warm/cold rondan 7–10 s.
+
+### Clasificación real S2 (run `50139759319`, ambas arquitecturas)
+
+13/13 canarios presentes en cache firmada: `autonomous=0`,
+`path-adaptable=2` (`ripgrep`, `zlib`), `rebuild-required=6`, `special=5`,
+`wrapper=0`. Cambios respecto a clasificación previa: hello pasa a
+`rebuild-required` por symlink colgante de docs (`share/doc/... -> LICENSES`)
+fail-closed; `ripgrep`/`zlib` son adaptables. Sin `verified-s2`.
+
+### M15 declarativo validado en AVD (`50154403273`, `1b075c1`)
+
+`termuxpkgs` del commit, store inicial sin raíces del toolchain (solo
+`libc++` como semilla runtime), `NIX_CONFIG` con `http2=false` y subset
+conservador; `nix build path:$proj#native`, C real con biblioteca dinámica
+(`tp-c` ejecuta sin `LD_LIBRARY_PATH`, RUNPATH solo `$ORIGIN`/store), C++ con
+`libc++` (`tp-cxx` ejecuta sin `LD_LIBRARY_PATH`, RUNPATH al store), configure/
+Makefile, `nix develop`; toolchain materializado automáticamente desde cache
+firmada sin `.deb` nuevos (los 106 `.deb` previos son seeds del bootstrap).
+CMake y Meson/Ninja omitidos honestamente: `cmake`/`meson` no están expuestos
+en el flake publicado (catálogo sin sincronizar). aarch64 real/teléfono/16 KiB
+siguientes.
+
+### Limitaciones y deuda restante
+
+- Teléfono físico aarch64 no conectado (`tx status`: sin dispositivo): falta
+  ejecutar `dev/device-validate-m13.sh` y validar seccomp/SELinux reales con
+  bootstrap `m13`; aarch64 real sigue pendiente.
+- CMake/Meson/Ninja reales y `apps`/`templates` en AVD pendientes; `nix flake
+  check` del catálogo se verificó `--no-build`; build de checks canarios no se
+  ejecutó en AVD.
+- Flake agregador remoto multiarch con `narHash` de snapshot y lockfiles
+  contra snapshots publicados: diseño/pruebas de comandos en CI, publicación
+  del agregador pendiente.
+- `pkg_upgrade_noop` (~22 s) y `maint` de `pkg_install_hello_cold`
+  (~16.7 s) son siguientes candidatos de rendimiento; no se tocó el frontend.
+- `nix copy --sigs`, `nix-copy-closure`, `builders`/ssh sin entorno de dos
+  máquinas; `store repair` validado solo en CI Linux con deriver trivial.
+- Catálogo x86_64 incompleto (B16, ~1200 paquetes pendientes por deriva del
+  índice APT); `octomap-static` no instalable; Android 15+ 16 KiB sin entorno.

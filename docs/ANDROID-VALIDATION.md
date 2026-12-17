@@ -1,21 +1,45 @@
 # Validación en AVD: nivel 2 y benchmarks (M13)
 
-Estado de ejecución real (2026-12-17): `mode=full` run `49985348325` (commit
-`396fc62`, bootstrap m13) **FAILS=0**; `mode=bench` run `49985351993`
-(baseline) y `49997853197` (post fast path Python3 de activación, bootstrap
-`49997165808`) **RESULTADO: BENCH OK** con TSV real: `pkg_update` 4.23 s,
-`pkg_install_hello_cold` 26.8 s, `pkg_install_ripgrep_cold` 33.6 s,
-`activation_activate` 5.86 s (delta_scan 1.57 s), `link` de transacción
-0.5–1.7 s; `mode=m15` run `49965058332` **FAILS=0** (instalación normal +
-`mkDerivation`/`mkShell` nativos en AVD) y run `50007064564` (commit
-`6d8cba1`, bootstrap m13) **FAILS=0** para la ampliación de build C real:
-`termuxpkgs` del repositorio, cierre toolchain 35/35 (prefetch local `file://`
-firmado), sysroot/resource-dir, `mkDerivation` trivial, compilación C con
-`clang`/`binutils`/`make`/`lld` (ELF ejecuta sin `LD_LIBRARY_PATH`:
-`termuxpkgs-c-ok`; sin `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`) y
-`nix develop`. Este documento describe el procedimiento, las entradas y lo
-que verifica; no contiene resultados inventados. Los resultados se registran
-también en `docs/TESTING-RESULTS.md` / `PROGRESS.md`.
+Estado de ejecución real (2026-12-17, 2ª sesión; bootstrap m13 reconstruido
+x86_64 `ce16af8f…` / aarch64 `635adb06…`):
+
+- `mode=full` runs `49985348325`, `50008970975` y **`50153305530`** (commit
+  `e2c9e5b`, bootstrap `ce16af8f…`): **FAILS=0** (único SKIP: `pkg upgrade`
+  no-op de catálogo base sin dos versiones; el v1→v2 real se prueba en la
+  fase D). La fase D nueva valida fixture `foo` v1/v2, `pkg install/upgrade/
+  rollback`, `nix profile upgrade --all/rollback`, conffile de usuario
+  preservado, GC de generaciones/cierres y concurrencia `pkg`+`nix profile`
+  con `flock`.
+- `mode=bench`: `49985351993` (baseline), `49997853197` (post fast path
+  Python3, bootstrap `49997165808`) y **`50147135411`** (commit `7d4a437`,
+  segunda optimización): **`RESULTADO: BENCH OK`**. Última medición:
+  `pkg_update` 4.11 s; `pkg_install_hello_cold` 24.87 s (`maint_pre` 8.17 +
+  `maint_post` 8.50 s; `link` 1.95 s); `pkg_install_ripgrep_cold` 8.27 s
+  (`delta_scan` 1.17 s, `unlink` 0.21 s, `link` 0.90 s); `git_deps_cold`
+  9.76 s; `pkg_remove_ripgrep` 5.84 s; warm ripgrep 7.05 s; `pkg_remove_hello`
+  5.41 s; `pkg_rollback` 4.07 s; `nix_profile_add_ripgrep` 3.98 s;
+  `activation_activate` 2.39 s (`delta_scan` 1.32 s, `unlink` 0.21 s,
+  `link` 0.47 s); `pkg_upgrade_noop` 22.34 s (`plan` 22 s).
+- `mode=m15`: `49965058332`, `50007064564` (mecanismo previo con prefetch/
+  sysroot manual) y **`50154403273`** (commit `1b075c1`, bootstrap
+  `ce16af8f…`): **FAILS=0**. `termuxpkgs` del repositorio; store inicial sin
+  raíces del toolchain (solo `libc++` como semilla); `NIX_CONFIG` con
+  `http2=false`, `http-connections=4`, `max-substitution-jobs=4`, timeouts y
+  reintentos; `nix build path:$proj#native` resuelve el toolchain
+  automáticamente desde la cache firmada sin `.deb` nuevos; C con biblioteca
+  dinámica (`tp-c` ejecuta sin `LD_LIBRARY_PATH`, RUNPATH solo `$ORIGIN`/
+  store), C++ con libc++ (`tp-cxx` ejecuta sin `LD_LIBRARY_PATH`, RUNPATH al
+  store), configure/Makefile y `nix develop` PASS. CMake y Meson/Ninja quedan
+  `SKIP` honestos (paquetes ausentes del catálogo publicado).
+- `mode=s2` **`50154588355`** (commit `abb08f7`, bootstrap `ce16af8f…`):
+  clasificación real del store AVD, adaptación de `ripgrep` (canario
+  `path-adaptable`) a nuevo store path con `patchelf`, clasificación del
+  adaptado (`autonomous`), ejecución aislada `env -i`, snapshot de `$PREFIX`
+  sin cambios, root Nix y GC conservando el adaptado; sin `verified-s2`.
+
+Este documento describe el procedimiento, las entradas y lo que verifica; no
+contiene resultados inventados. Los resultados se registran también en
+`docs/TESTING-RESULTS.md` / `PROGRESS.md`.
 
 Entorno: `.github/workflows/android-emulator.yml` levanta un AVD x86_64 con KVM
 y la APK debug de Termux (`run-as`, uid de app). Es el nivel 2 de validación;
@@ -209,23 +233,27 @@ flake publicado:
    prohibidos (`$PREFIX/lib`, sysroot, resource). `nix develop` de `mkShell`
    verifica PATH/coreutils y `shellHook`.
 
-Evidencia: run `49965058332` (derivación trivial + `mkShell`/`nix develop`,
-`FAILS=0`) y run `50007064564` (commit `6d8cba1`, bootstrap m13, x86_64):
-**`FAILS=0`** con prefetch local (11 NARs), cierre 35/35, build C real, ELF
-ejecutado sin `LD_LIBRARY_PATH` y sin RUNPATH no-`$ORIGIN`, y `nix develop`.
-Runs intermedios fallidos/diagnóstico: `49985344874`, `49987384513`,
-`49993119778`, `49997171148`, `50001979347`, `50003302910`, `50004368057`,
-`50005482660` (sintaxis Nix, descarga colgada, `TMPDIR`/cwd 0555 por `cp -a`
-de dir store; corregidos en `8d5b5b3`, `7f...`/`7aadf8f`, `1fc8155`,
-`6d8cba1`). Pendiente: aarch64 real/teléfono, Android 15 16 KiB,
-`configure`/CMake/Meson, `nix flake check` del flake del catálogo y
-`nix flake init/new`.
+Evidencia: `49965058332`/`50007064564` (mecanismo previo con prefetch manual,
+`FAILS=0`) y **`50154403273`** (commit `1b075c1`, bootstrap `ce16af8f…`,
+`FAILS=0`) con toolchain declarativo sin prefetch/sysroot manual: C, C++,
+biblioteca dinámica, configure/Makefile, `nix develop`; CMake/Meson SKIP
+honestos (paquetes ausentes del catálogo). Runs de diagnóstico corregidos:
+`50147120601` (`nix build` colgado en HTTP/2 sin `http2=false`; `timeout -k`),
+`50152772961` (`.deb` de semillas contados como nuevos; C++ sin RUNPATH a
+libc++). El bloque `Preparar sysroot/resource` descrito arriba se conserva
+como referencia histórica del diseño anterior; el script actual ya no prepara
+nada en `$HOME` fuera del flake de proyecto. Pendiente: aarch64 real/
+teléfono, Android 15 16 KiB, CMake/Meson/Ninja reales (cuando se publiquen),
+`nix flake init/new` en AVD y build de checks del catálogo.
 
 ## Estado de plataformas / API y de los scripts nuevos
 
 - **Android 13 x86_64 (AVD CI)**: es el entorno con ejecución real
-  registrada arriba (`mode=full`, `bench`, `m15`); no sustituye al teléfono
-  físico (SELinux/seccomp reales).
+  registrada arriba (`mode=full`, `bench`, `m15`), más la matriz nueva de
+  `ci/android-full.sh` fase D (fixture v1/v2, migración, conffiles,
+  concurrencia, GC), `mode=m15` con toolchain declarativo y `mode=s2`
+  (clasificación real y P1 parcial) en ejecución en esta ronda; no sustituye
+  al teléfono físico (SELinux/seccomp reales).
 - **Android 15+ / páginas de 16 KiB**: **pendiente** de entorno de prueba y
   **sin ejecución**. El workflow usa por defecto un AVD x86_64 API 33; no hay
   todavía AVD API 35 con páginas de 16 KiB ni bootstrap/ELF validados en ese
@@ -236,9 +264,10 @@ de dir store; corregidos en `8d5b5b3`, `7f...`/`7aadf8f`, `1fc8155`,
   `dev/device-validate-m13.sh` existe y sustituye la base M11, pero **no se
   ha ejecutado todavía** en el teléfono (sin log/evidencia). Requiere que el
   usuario lo lance cuando el dispositivo esté disponible (es reanudable).
-- **Matriz CLI en runner Linux (`ci/cli-compat.sh`)**: **sin ejecución
-  registrada todavía** en CI (falta cablearlo al workflow); valida Nix 2.36
-  oficial con store lógico Termux, no Bionic/SELinux/seccomp.
+- **Matriz CLI en runner Linux (`ci/cli-compat.sh`)**: **ejecutada en CI**
+  (`flake-eval` run `50139759319`, x86_64 y aarch64): `PASS=54 SKIP=2
+  FAIL=0` en ambas; valida Nix 2.36 oficial con store lógico Termux, no
+  Bionic/SELinux/seccomp. SKIP honestos: `copy-sigs` y `nix-copy-closure`.
 
 ## `ci/cli-compat.sh` (matriz CLI en runner Linux)
 

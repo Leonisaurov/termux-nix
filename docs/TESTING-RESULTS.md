@@ -143,10 +143,50 @@ Procedimiento, entradas y qué verifica cada modo:
   **FAILS=0**): cierre toolchain 35/35 con prefetch local firmado, build C
   real con clang/binutils/make/lld, ELF ejecuta sin `LD_LIBRARY_PATH` y sin
   `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`, `nix develop`.
-- M14: `meta.autonomy` en flake/catalog.json y modo catálogo del clasificador
-  validados por 55 tests locales y crítico (sin conversión S2 real en AVD
-  todavía); `tests/test_m13_profile`, `test_classify_autonomy`,
-  `test_gen_flake`, `test_termuxpkgs`, `test_activation` pasan en local
-  (suite 322+ OK, 1 skip por `nix-instantiate` ausente).
+- **2ª sesión (2026-12-17, commits `5488c45`..`a52e715`, bootstrap m13
+  reconstruido `ce16af8f…` x86_64 / `635adb06…` aarch64):**
+  - `mode=full` run `50153305530` (commit `e2c9e5b`, bootstrap `ce16af8f…`):
+    **success, `RESULTADO: FAILS=0`**, único SKIP upgrade no-op base. Incluye
+    fase D nueva: migración legacy explícita (`manifest.nix` 109 paths →
+    `manifest.json` v3, generación previa enlazada), fixture real `foo` v1/v2
+    (`pkg install/upgrade/rollback`, `nix profile upgrade --all/rollback`,
+    perfil adicional, procedencia flake), conffile de usuario escribible y
+    preservado en upgrade/rollback, GC de generaciones/cierres y concurrencia
+    `pkg`+`nix profile` con solapamiento=1 y sin locks retenidos.
+  - `mode=bench` run `50147135411` (commit `7d4a437`): **`BENCH OK`**;
+    `activation_activate` 2.39 s, `delta_scan` 1.17–1.33 s, `unlink`
+    0.21–0.23 s, `link` 0.89–1.95 s, `pkg_install_ripgrep_cold` 8.27 s,
+    `git_deps_cold` 9.76 s, `pkg_remove_ripgrep` 5.84 s, `pkg_rollback`
+    4.07 s, `nix_profile_add_ripgrep` 3.98 s, `pkg_install_hello_cold`
+    24.87 s (`maint_pre`/`maint_post` 16.7 s), `pkg_upgrade_noop` 22.34 s.
+  - `mode=m15` run `50154403273` (commit `1b075c1`, bootstrap `ce16af8f…`):
+    **success, `RESULTADO: FAILS=0`** con toolchain declarativo sin prefetch
+    manual ni sysroot/resource en `$HOME`; store inicial sin raíces del
+    toolchain, `NIX_CONFIG` `http2=false` + límites de conexión, `nix build`
+    resuelve el toolchain desde cache firmada sin `.deb` nuevos; C con
+    biblioteca dinámica, C++ con libc++ (RUNPATH al store), configure/Makefile
+    y `nix develop` PASS; CMake/Meson SKIP honestos (paquetes ausentes del
+    catálogo publicado).
+  - `mode=s2` run `50154588355` (commit `abb08f7`, bootstrap `ce16af8f…`):
+    **success, `RESULTADO: FAILS=0`**: clasificación real del store AVD,
+    adaptación de `ripgrep` (`path-adaptable`) con `patchelf` a nuevo store
+    path, clasificación del adaptado `autonomous`, ejecución aislada `env -i`,
+    `$PREFIX` sin cambios y GC conservando el adaptado con root Nix. Sin
+    `verified-s2`.
+  - CI `flake-eval` runs `50139759319` (`6b5b992`) y `50154723369` (`a52e715`)
+    **success** x86_64+aarch64: `eval-smoke FAILS=0` (`appendContext`/
+    `inputDrvs`), `flake-commands FAILS=0`, `flake-remote` fixture multiarch
+    PASS y `github:` PASS (rate limit 403 se degrada a SKIP honesto desde
+    `a52e715`), `cli-compat PASS=54 SKIP=2 FAIL=0`, `s2-canaries` 13/13
+    canarios (0 autonomous, 2 path-adaptable ripgrep/zlib, 6 rebuild-required,
+    5 special, 0 wrapper).
+  - `publish`: x86_64 `50142857003` success (snapshot `b2f77fbf…`),
+    aarch64 `50145382778` success idempotente (`2e9553ba…` unchanged), ambos
+    `VERIFY-REMOTE-OK`; archivo histórico por sid con manifest/nix-cache-info/
+    narinfo-index verificados.
+- M14 local: `tests/test_classify_autonomy` (47), `tests/test_s2_adapt` (11),
+  `tests/test_gen_flake`, `tests/test_termuxpkgs`, `tests/test_m13_profile`
+  (26), `tests/test_activation` (69 fast y fallback) y suite completa 416+
+  OK (1 skip por `nix-instantiate` ausente).
 - Nota: los tiempos son del AVD x86_64, no del teléfono físico; no usar como
   si fueran del teléfono.

@@ -4,33 +4,37 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-17 (M13 cerrado en AVD x86_64: full
-`49985348325` FAILS=0 y bench `49997853197`; fast path de activación
-aprobado; M14 `meta.autonomy` integrado/aprobado; M15 build C real validado
-en AVD x86_64 `50007064564` FAILS=0; M16 parcial).
+Última actualización: 2026-12-17 (2ª sesión: activación incremental
+`delta_scan`/`unlink` en Python, conffiles por paquete y escribibles, S2
+clasificación real + adaptador/P1 en AVD, M15 con `appendContext`/`inputDrvs`
+y toolchain declarativo validado en AVD, M16 comandos de flake/lockfiles +
+publish robusto/idempotente, fixtures M13 v1→v2/concurrencia/GC, cli-compat
+y publicación de snapshots `b2f77fbf…`/`2e9553ba…`).
 
-## Estado en una frase (M13)
+## Estado en una frase (M13–M16)
 
-Sobre M12, M13 unifica `pkg` con `nix profile` sobre el perfil compartido
-(`$HOME/.nix-profile` → `$PREFIX/nix/var/nix/profiles/default`): backend
-moderno con procedencia de flake (`termux#attr`), cierre S1 en una generación
-visible, parche 0008 con lock de perfil y hook `termux-nix-profile-hook`
-(activación inmediata tras `nix profile add/remove/upgrade/rollback`),
-`pkg update` transaccional mediante `snapshot.json` firmado (catálogo+flake
-+manifiesto atados por sha256/id, `snapshots/<id>` + enlace `current`,
-migración M12 reversible, retención actual+2 anteriores, históricos en Release
-`catalog-snapshots`). CI: `ci-plan.py` decide paquetes/arquitecturas/targets
-por impacto, termux-packages/imagen builder fijados por commit/digest y cache
-por receta con identidad de toolchain; `build` focalizado de `nix` rev.3 OK
-(ambas arquit.), `flake-eval` con `termuxpkgs` OK. M14: clasificador S2
-(`scripts/classify-autonomy.py`). M15: biblioteca `nix/termuxpkgs`
-(stdenv/mkDerivation/mkShell/overlays/fetchers) empaquetada en el flake con
-`apps`, `devShells.default`, `templates.default` y `lib.termuxpkgs`; toolchain
-completo expuesto tras sincronizar canarios. M16: `docs/COMPATIBILITY.md`
-(85 filas), `docs/TESTING-MATRIX.md` y validación Android nivel 2
-(`ci/android-full.sh`, `ci/android-bench.sh`). Evidencia y run IDs:
-`PROGRESS.md` (sesión M13–M16), `docs/PROFILE-MIGRATION.md`,
-`docs/FLAKE-DESIGN.md`, `docs/TERMUXPKGS.md`, `docs/S2-AUTONOMY.md`.
+Sobre `main` en `a52e715`: `pkg` y `nix profile` comparten perfil/generación
+(M13 validado en AVD x86_64 `mode=full` runs `49985348325`, `50008970975` y
+`50153305530` con `FAILS=0`, incluida fase D de fixture v1→v2, conffiles,
+migración legacy, GC y concurrencia); la activación tiene fast path Python y
+`mode=bench` `50147135411` mide `activation_activate` 2.39 s, `delta_scan`
+1.17–1.33 s, `unlink` 0.21–0.23 s, `pkg_install_ripgrep_cold` 8.27 s,
+`pkg_rollback` 4.07 s, `nix_profile_add_ripgrep` 3.98 s. M14 tiene
+clasificador fail-closed de symlinks, adaptador determinista S2, clasificación
+real de 13 canarios en CI (`50139759319`; 0 autonomous, 2 path-adaptable
+ripgrep/zlib, 6 rebuild-required, 5 special) y P1 parcial en AVD con ripgrep
+adaptado, `env -i`, snapshot de `$PREFIX` y GC (run `50154588355`); sin
+`verified-s2`. M15: `gen-flake.py` emite contexto `appendContext`
+(`inputDrvs` reales, run `50154723369` eval-smoke) y `termuxpkgs` resuelve
+toolchain/sysroot/resource/libc++ declarativamente sin prefetch manual en AVD
+(`mode=m15` run `50154403273`, `FAILS=0`: C, C++, biblioteca dinámica,
+configure/Makefile, `nix develop`; CMake/Meson SKIP por paquetes ausentes del
+catálogo publicado). M16: `flake-commands`/`flake-remote`/`cli-compat` verdes
+en CI (`50139759319`, `50154723369`; 54 PASS/2 SKIP CLI), publish con
+reintentos/rc=75 y snapshot idempotente (`50142857003`, `50145382778`), docs
+de retención; falta el flake agregador remoto multiarch. `publish-cache.sh`
+y los workflows están cableados; bootstrap `m13` reconstruido con
+`ce16af8f…` (x86_64) y `635adb06…` (aarch64).
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
 
@@ -74,40 +78,43 @@ completo expuesto tras sincronizar canarios. M16: `docs/COMPATIBILITY.md`
 - No asumir hardlinks en Termux (EACCES medido en el teléfono).
 - No asumir que `openat2`/`fchmodat2` devuelven ENOSYS en Android: matan.
 - No reabrir `store-dir` (ADR-0003) ni la versión de Nix (ADR-0002).
+- No ejecutar `nix build` en AVD con HTTP/2 hacia los assets grandes de
+  GitHub: se cuelga sin progreso; usar `http2=false` más límites de conexión
+  (`http-connections=4`, `max-substitution-jobs=4`) y `timeout -k`. El
+  fallo de red de `publish` (`connection reset by peer`) es transitorio: el
+  script ya reintenta y devuelve 75; no reconstruir el catálogo por eso.
+- No confundir rutas del store bajo `$PREFIX/nix/store/...` con fugas del
+  prefijo mutable en RUNPATH/shebangs (adaptador/validador S2).
+- No asumir que los ficheros del store son escribibles: los conffiles se
+  copian con `chmod u+w`; el staging de S2 se hace escribible antes de
+  `patchelf`; el bootstrap en runner Linux usa
+  `TERMUX_NIX_ACTIVATE_HOST_TOOLS=1` para no contaminar herramientas del host
+  con `LD_LIBRARY_PATH=$PREFIX/lib`.
+- Las aserciones de "sin .deb" deben comparar contra los `.deb` iniciales del
+  bootstrap (las semillas ya los traen como inputSrcs históricos).
 
 ## Pendiente (siguiente hito sugerido)
 
-1. **M13 cerrado en AVD x86_64**: `mode=full` run `49985348325` (commit
-   `396fc62`, bootstrap m13) **FAILS=0**; `mode=bench` baseline `49985351993`
-   y post-optimización `49997853197` **BENCH OK** (ver `PROGRESS.md`).
-   Fast path Python3 de `termux-nix-activate` aprobado por crítico (commits
-   `9d3182a`/`a938195`/`4109379`): `pkg_install_ripgrep_cold` 113→33.6 s,
-   `pkg_remove/rollback/nix_profile_add` ~110–117→26–32 s,
-   `activation_activate` 42→5.9 s; cuello restante `delta_scan` 22–25 s
-   (bucles bash journal/b_files + realpath) y `unlink` 3.8 s. Revalidar
-   matriz full con el bootstrap reconstruido (`50008970975`, lanzado).
-2. **M15 C real validado en AVD x86_64** (`50007064564`, commit `6d8cba1`,
-   `FAILS=0`): `termuxpkgs` del repo, prefetch local `file://` firmado del
-   cierre toolchain 35/35, sysroot/resource fusionados, `hello.c`+Makefile
-   con clang/binutils/make/lld, ELF sin `LD_LIBRARY_PATH` y sin
-   `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`, `nix develop`. Pendiente:
-   aarch64 real/teléfono, Android 15 16 KiB, builds configure/CMake/Meson,
-   `nix flake check` del flake del catálogo y `apps`/`templates` (`nix flake
-   init/new`) en AVD.
-3. **M14 S2**: `meta.autonomy` en `gen-flake.py --autonomy-json` y modo
-   catálogo de `classify-autonomy.py`/`ci/s2-classify.sh` integrados y
-   aprobados (tests 55; `unclassified` por defecto; `verified-s2` solo con
-   `verified+evidence/run`; `static:<clase>` informativo). Pendiente:
-   recolectar clasificación real del store en AVD, adaptar canarios
-   `path-adaptable`/`wrapper` y ejecutar P1 (dos versiones, entorno aislado,
-   rollback/GC) antes de declarar cualquier `verified-s2`.
-4. **M16**: cerrar brechas de `docs/COMPATIBILITY.md` y
-   `docs/TESTING-MATRIX.md` (flakes remotos/lockfiles/CLI amplia, snapshots
-   multiarch, P0-12 teléfono); mantener canarios y catálogo (~1200 pendientes
-   x86_64) por lotes.
-5. Mantenimiento/optimización: B13/B14 (límites de API/hosting de NARs),
-   staging de scripts de mantenimiento (B5 v1), segunda pasada de activación
-   si se busca instalación <10 s, revalidación periódica en dispositivo.
+1. **Teléfono físico aarch64**: ejecutar `dev/device-validate-m13.sh`
+   (reanudable, `setsid`, log en disco; no había dispositivo conectado por
+   `tx` en esta sesión) con bootstrap `m13` y validar SELinux/seccomp reales,
+   instalación/upgrade/rollback/GC y `dev/device-syscall-probe.py`.
+2. **M15 siguiente**: CMake/Meson/Ninja reales cuando el catálogo publique
+   esos paquetes; `nix flake check` con build de checks del catálogo;
+   aarch64 real (bootstrap `635adb06…`) y Android 15+ 16 KiB.
+3. **M14/S2**: extender P1 a dos versiones reales en entorno aislado,
+   adaptar/verificar más canarios `path-adaptable`/`wrapper` y declarar
+   `verified-s2` solo con evidencia P1 y revisión.
+4. **M16**: flake agregador remoto multiarch con snapshots inmutables y
+   `narHash`; lockfiles de proyecto contra snapshots publicados; auditar
+   retención real de NAR (B14).
+5. **Rendimiento**: atacar `pkg_upgrade_noop` (~22 s de plan) y
+   `maint_pre`/`maint_post` de `pkg_install_hello_cold` (~16.7 s) si se
+   busca instalación <10 s uniforme; `delta_scan`/`unlink` ya están ~1.3 s.
+6. **Catálogo/CI**: sincronizar x86_64 pendiente (B16, ~1200 paquetes) por
+   lotes focalizados; B18 verificado en código/run aarch64 `50033360224` y
+   own-cache nuevos `50141910958`/`50152464626` (actualizar `BLOCKERS.md`);
+   B13/B14 (límites API/hosting) siguen abiertos.
 
 ## Validación en CI (M11b, decisión del usuario 2026-12-14)
 

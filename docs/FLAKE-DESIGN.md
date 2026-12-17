@@ -122,13 +122,13 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
 
 ## Limitaciones y trabajo pendiente
 
-- M13/M15: el flake incluye `packages.tsv` (aptName, attr, outPath) para que
-  `pkg` sepa qué paquetes tienen procedencia de flake, la biblioteca
-  `termuxpkgs/` (copiada por `gen-flake.py`), `templates.default`, `apps`
-  para paquetes con `meta.mainProgram`, `devShells.default` cuando el catálogo
-  expone el toolchain completo, y `lib.termuxpkgs`. El stdenv/mkDerivation
-  nativo se valida por evaluación en `flake-eval`; el build real en AVD y la
-  exposición de apps/devShells completos siguen en progreso (M15).
+- M13/M15: el flake incluye `packages.tsv` (aptName, attr, outPath),
+  `termuxpkgs/` (contexto `appendContext`/`inputDrvs` y toolchain
+  declarativo), `templates.default` (multiarch), `apps`, `devShells.default`
+  condicional y `lib.termuxpkgs`. La evaluación se valida en CI (`50139759319`,
+  `50154723369`) y el build C/C++/configure/`nix develop` real en AVD
+  (`mode=m15` `50154403273`, `FAILS=0`); CMake/Meson y aarch64/teléfono siguen
+  pendientes.
 - El flake está pensado para **sustituir** desde la binary cache firmada
   (`require-sigs`): si se desactiva la sustitución, el builder del `.drv`
   fachada necesitaría el `.deb` como input source (no está en la cache y el
@@ -350,18 +350,20 @@ Requisitos para que un lockfile de proyecto sea reproducible:
 
 ## Estado
 
-- `docs/COMPATIBILITY.md` §C mantiene los subcomandos `metadata`, `check`,
-  `update`, `lock`, `archive`, `init`, `new`, inputs git/github y pin por
-  `narHash` como **implementados sin evidencia de ejecución** hasta que el
-  workflow G ejecute `ci/flake-commands.sh` y `ci/flake-remote.sh` en CI con
-  Nix 2.36 y se publiquen los logs/artefactos del run. No se marca nada como
-  validado en este documento.
-- Dependencias para G (workflow): reutilizar el entorno de `flake-eval.yml`
-  (Nix 2.36 oficial, `NIX_STORE_DIR` lógico de Termux, `NIX_CONF_DIR` con
-  `system = $ARCH-android`, cache firmada) y, tras generar el flake, ejecutar
-  `bash ci/flake-commands.sh "$RUNNER_TEMP/termux-flake"` y
-  `bash ci/flake-remote.sh` (este último puede correr en un job Linux sin
-  catálogo; requiere `git`, `tar`, `python3`, `timeout` y red solo para el
-  check opcional `github:`). La validación en AVD/teléfono de locks contra
-  snapshots y del flake remoto multiarch sigue pendiente; en CI se cubre la
-  evaluación, no el build/ejecución en Android.
+- **Ejecutado en CI** (`flake-eval` runs `50139759319` y `50154723369`,
+  x86_64 y aarch64, `FAILS=0`): `ci/flake-commands.sh` (metadata, check
+  `--no-build` del catálogo + check trivial con build, lock/update con
+  `path:`/`git+file://`/`tarball+file://`, pin por rev/`narHash`, archive
+  `--to file://`, init/new y evaluación offline de la plantilla, update sin
+  inputs) y `ci/flake-remote.sh` (fixture multiarch x86_64-android/
+  aarch64-android, show `--all-systems`, lock/eval/update/pin, input
+  `github:NixOS/templates`).
+- El check `github:` es opcional y honesto: un fallo de red o `HTTP error
+  403`/`API rate limit exceeded` se reporta como `SKIP` (no `FAIL`); desde
+  `a52e715` está cubierto por test. En `50154723369` resolvió con `rev` y
+  `narHash` en ambas arquitecturas.
+- **Pendiente**: publicar el flake agregador remoto multiarch con `narHash`
+  del snapshot (diseño en la sección anterior), lockfiles de proyecto contra
+  snapshots publicados, validación de locks contra snapshots en AVD/teléfono
+  y `git+https://` explícito. La evaluación en runner Linux no es ejecución
+  Android (Bionic/SELinux/seccomp).

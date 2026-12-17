@@ -1,16 +1,21 @@
 # S2-AUTONOMY.md — paquetes autónomos desde el store
 
 Estado: **diseño + clasificador estático + `meta.autonomy` en el flake +
-adaptador y canarios de evidencia implementados (sin ejecución real todavía)**
-(`scripts/classify-autonomy.py`, `scripts/gen-flake.py`, `ci/s2-classify.sh`,
-`scripts/s2-adapt.py`, `ci/s2-canaries.sh`, `ci/android-s2.sh`,
+adaptador + canarios con ejecución real en CI** (`scripts/classify-autonomy.py`,
+`scripts/gen-flake.py`, `ci/s2-classify.sh`, `scripts/s2-adapt.py`,
+`ci/s2-canaries.sh`, `ci/android-s2.sh`,
 `tests/test_classify_autonomy.py`, `tests/test_s2_adapt.py`,
 `tests/test_gen_flake.py`). No se ha convertido ningún paquete del catálogo a
 S2 todavía y no hay ningún `verified-s2`; este documento define cómo decidir
 cuáles pueden serlo, cómo adaptarlos y cómo verificarlo sin prometer de más.
-La ejecución real de `ci/s2-canaries.sh` (runner con Nix) y `ci/android-s2.sh`
-(AVD) está **pendiente de lanzarse**: no hay resultados inventados; ver
-marcadores `PENDIENTE-CI` / `PENDIENTE-AVD` en la sección de implementación.
+`ci/s2-canaries.sh` se ejecutó en CI (`flake-eval` run `50139759319`, x86_64
+y aarch64) sobre 13 canarios reales desde la cache firmada: 0 `autonomous`,
+2 `path-adaptable` (`ripgrep`, `zlib`), 6 `rebuild-required`, 5 `special`,
+0 `wrapper`; sin `verified-s2`. `ci/android-s2.sh` se ejecutó en AVD x86_64
+(`mode=s2` run `50154588355`, commit `abb08f7`, `FAILS=0`): clasificación
+real del store, adaptación de `ripgrep` con `patchelf` a nuevo store path,
+clasificación del adaptado (`autonomous`), ejecución aislada `env -i`,
+snapshot de `$PREFIX` sin cambios, root Nix y GC conservando el adaptado.
 
 ## Objetivo
 
@@ -377,11 +382,18 @@ Estado honesto de esta entrega:
   scripts/s2-adapt.py`, `python3 -m unittest tests.test_s2_adapt -v` y
   `python3 -m unittest tests.test_classify_autonomy -v` (árboles falsos, ELF
   sintético, stub de `patchelf`/`nix-store`, symlinks adversariales).
-- **`PENDIENTE-CI`**: ejecución real de `ci/s2-canaries.sh` en runner con
-  `nix` sobre la cache firmada publicada; aún no hay JSON de run.
-- **`PENDIENTE-AVD`**: ejecución real de `ci/android-s2.sh` en AVD Android
-  (clasificación real del store, adaptación con patchelf real, P1 parcial,
-  GC); aún no hay evidencia de run.
+- **CI (verificado)**: `flake-eval` run `50139759319` (x86_64 y aarch64)
+  ejecutó `ci/s2-canaries.sh` sobre la cache firmada: 13/13 canarios
+  clasificados; resumen `autonomous=0, path-adaptable=2, rebuild-required=6,
+  special=5, wrapper=0` en ambas arquitecturas; JSON artifact
+  `s2-canaries-<arch>.json`. El clasificador fail-closed de symlinks quedó
+  cubierto en `tests/test_classify_autonomy.py` (47 tests).
+- **AVD (verificado)**: `mode=s2` run `50154588355` (x86_64, commit
+  `abb08f7`, `FAILS=0`): clasificación real del store AVD, `ripgrep`
+  (`path-adaptable`) adaptado con `patchelf` real a un nuevo store path,
+  clasificación del adaptado `autonomous`, ejecución `env -i` con salida
+  correcta, `$PREFIX` sin cambios antes/después y `nix store gc` conservando
+  el adaptado con root Nix temporal. Sin `verified-s2` (falta P1 completo).
 - La reescritura ELF con `patchelf` real y la ejecución aislada en dispositivo
   **no** se han probado localmente; solo la lógica de planificación/verificación
   con ELF sintético y stub. Ningún paquete es `verified-s2`.
@@ -467,10 +479,8 @@ No se declaran autónomos S2 y permanecen en S1/activación:
 - **No prometer de más**: `autonomy` en catálogo/flake debe distinguir
   clasificación estática de verificación runtime; no convertir en masa ni
   marcar `verified-s2` sin logs P1 en CI/dispositivo.
-- **Pendiente fuera de esta entrega**: ejecución real de `ci/s2-canaries.sh`
-  (runner CI) y `ci/android-s2.sh` (AVD) para emitir evidencia; recolección
-  real del store extraído en AVD y emisión del `--autonomy-json` del catálogo
-  completo; validación con `patchelf` real en dispositivo de la adaptación y
-  P1; cualquier `verified-s2` (solo posible en clases `autonomous`,
-  `path-adaptable`, `wrapper` con evidencia real y decisión posterior);
-  workflows y `scripts/termux-nix` (no tocados).
+- **Pendiente fuera de esta entrega**: P1 completo (dos versiones reales en
+  entorno aislado, rollback/GC), teléfono/aarch64, recolección del
+  `--autonomy-json` del catálogo completo y cualquier `verified-s2` (solo
+  posible en clases `autonomous`, `path-adaptable`, `wrapper` con evidencia
+  real y decisión posterior).
