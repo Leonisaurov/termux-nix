@@ -283,14 +283,14 @@ let
     # Termux empaqueta binutils con prefijo 'g' (gar/granlib/gnm/...); los
     # Makefiles/configure clásicos invocan 'ar'/'ranlib'/'nm'. Se exponen
     # alias en el wrapper para que el toolchain sea usable sin parches.
-    for pair in ar:gar ranlib:granlib nm:gnm objcopy:gobjcopy \
-                strip:gstrip ld:ld.bfd; do
-      name=${pair%%:*}
-      target=${pair#*:}
-      if [ -x "${binutilsBin}/$target" ]; then
-        ln -s "${binutilsBin}/$target" "$out/bin/$name"
-      fi
-    done
+    ${builtins.concatStringsSep "\n" (map (pair:
+      let parts = builtins.split ":" pair;
+          name = builtins.elemAt parts 0;
+          target = builtins.elemAt parts 2;
+      in
+        "if [ -x \"${binutilsBin}/${target}\" ]; then ln -s \"${binutilsBin}/${target}\" \"$out/bin/${name}\"; fi")
+      [ "ar:gar" "ranlib:granlib" "nm:gnm" "objcopy:gobjcopy"
+        "strip:gstrip" "ld:ld.bfd" ])}
   '';
 
   ccWrapperBin = "${outPathOf toolchainCcWrapper}/bin";
