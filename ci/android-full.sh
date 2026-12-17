@@ -516,6 +516,21 @@ PY
         bad "nix profile list --json no incluye hello"
     fi
 
+    # Rollback pkg en transacción limpia (antes de mezclar rollbacks nativos).
+    run_expect "pkg remove hello (preparación de pkg rollback)" 600 pkg remove hello
+    if pkg_has hello; then
+        bad "hello sigue tras pkg remove"
+    else
+        ok "hello ausente tras pkg remove"
+    fi
+    run_expect "pkg rollback" 900 pkg rollback
+    if profile_has '-hello-' && pkg_has hello; then
+        ok "hello vuelve al perfil tras pkg rollback"
+    else
+        bad "hello no vuelve al perfil tras pkg rollback"
+    fi
+    expect_out "hello ejecuta tras pkg rollback" "Hello, world!" 60 hello
+
     run_expect "nix profile add termux#ripgrep" 1200 nix profile add termux#ripgrep
     local rgcmd=''
     if command -v ripgrep >/dev/null 2>&1; then
@@ -606,20 +621,6 @@ PY
         bad "hello no vuelve al perfil tras nix profile rollback"
     fi
     expect_out "hello ejecuta tras nix profile rollback" "Hello, world!" 60 hello
-
-    run_expect "pkg remove hello (preparación de pkg rollback)" 600 pkg remove hello
-    if pkg_has hello; then
-        bad "hello sigue tras pkg remove"
-    else
-        ok "hello ausente tras pkg remove"
-    fi
-    run_expect "pkg rollback" 900 pkg rollback
-    if profile_has '-hello-'; then
-        ok "hello vuelve al perfil tras pkg rollback"
-    else
-        bad "hello no vuelve al perfil tras pkg rollback"
-    fi
-    expect_out "hello ejecuta tras pkg rollback" "Hello, world!" 60 hello
 
     run_expect "pkg install vim (paquete con dependencias)" 1500 pkg install vim
     expect_out "vim ejecuta" "VIM" 60 vim --version
