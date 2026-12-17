@@ -13,6 +13,8 @@
 set -euo pipefail
 
 flake_dir=${1:?uso: flake-eval.sh FLAKE_DIR}
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd "$script_dir/.." && pwd)
 catalog_json=$flake_dir/catalog.json
 [ -f "$flake_dir/flake.nix" ] || { echo "falta $flake_dir/flake.nix" >&2; exit 1; }
 [ -f "$catalog_json" ] || { echo "falta $catalog_json" >&2; exit 1; }
@@ -220,6 +222,19 @@ else
 fi
 [ "$(deb_count)" -eq 0 ] \
     && pass "sin .deb en todo el recorrido" || fail "aparecieron .deb en el store"
+
+# 7. Smoke de evaluación de termuxpkgs (sin construir nada). Si el flake
+# generado aún no incluye el bundle, eval-smoke usa $repo_root/nix/termuxpkgs.
+smoke_script="$repo_root/nix/termuxpkgs/tests/eval-smoke.sh"
+if [ -f "$smoke_script" ]; then
+    if bash "$smoke_script" "$flake_dir" "$system"; then
+        pass "termuxpkgs eval-smoke"
+    else
+        fail "termuxpkgs eval-smoke"
+    fi
+else
+    fail "falta $smoke_script"
+fi
 
 echo "RESULTADO: FAILS=$fails"
 [ "$fails" -eq 0 ]
