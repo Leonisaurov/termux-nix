@@ -273,22 +273,19 @@ if [ -f "$agg_dir/flake.nix" ]; then
 import json, sys
 d = json.load(open(sys.argv[1]))
 pkgs = d.get("packages") or {}
-legacy = d.get("legacyPackages") or {}
 apps = d.get("apps") or {}
 checks = d.get("checks") or {}
 for system in ("x86_64-android", "aarch64-android"):
     h = (pkgs.get(system) or {}).get("hello")
     if not isinstance(h, dict) or h.get("type") != "derivation":
         raise SystemExit(f"show sin packages.{system}.hello derivación")
-    if "hello" not in (legacy.get(system) or {}):
-        raise SystemExit(f"show sin legacyPackages.{system}.hello")
     if "hello" not in (apps.get(system) or {}):
         raise SystemExit(f"show sin apps.{system}.hello")
     if "hello" not in (checks.get(system) or {}):
         raise SystemExit(f"show sin checks.{system}.hello")
 PY
         then
-            pass "nix flake show --all-systems: packages/legacyPackages/apps/checks en ambos sistemas"
+            pass "nix flake show --all-systems: packages/apps/checks en ambos sistemas"
         else
             fail "nix flake show --all-systems sin los outputs esperados en ambos sistemas"
         fi
@@ -297,12 +294,32 @@ PY
         head -n 30 "$tmp/show.err" >&2
     fi
 
+    if legacy=$(nix_cmd "$cmd_timeout" eval --json "path:$agg_dir#legacyPackages" \
+            --apply 'a: builtins.mapAttrs (_: v: builtins.hasAttr "hello" v) a' \
+            2> "$tmp/legacy.err"); then
+        if python3 - "$legacy" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+for system in ("x86_64-android", "aarch64-android"):
+    if not d.get(system):
+        raise SystemExit(f"legacyPackages.{system} sin hello")
+PY
+        then
+            pass "legacyPackages.hello presente en ambos sistemas"
+        else
+            fail "legacyPackages sin hello en algún sistema: $legacy"
+        fi
+    else
+        fail "nix eval legacyPackages del agregador"
+        head -n 10 "$tmp/legacy.err" >&2
+    fi
+
     if nix_cmd "$cmd_timeout" flake check --no-build --all-systems \
             "path:$agg_dir" > "$tmp/check.out" 2> "$tmp/check.err"; then
         pass "nix flake check --no-build --all-systems (checks reales evaluados en ambos sistemas)"
     else
         fail "nix flake check --no-build --all-systems"
-        head -n 30 "$tmp/check.err" >&2
+        tail -n 40 "$tmp/check.err" >&2
     fi
 
     if devshells=$(nix_cmd "$cmd_timeout" eval --json \
@@ -340,8 +357,8 @@ PY
 
     if templates=$(nix_cmd 120 eval --json "path:$agg_dir#templates" \
             --apply 'builtins.attrNames' 2> "$tmp/templates.err"); then
-        if [ "$templates" = '["default"]' ]; then
-            pass "templates expone #default"
+        if printf '%s' "$templates" | python3 -c 'import json,sys; d=set(json.load(sys.stdin)); sys.exit(0 if {"default","cxx","autotools","cmake","meson"} <= d else 1)'; then
+            pass "templates expone default/cxx/autotools/cmake/meson"
         else
             fail "templates inesperado: $templates"
         fi
