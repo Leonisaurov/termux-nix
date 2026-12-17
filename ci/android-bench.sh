@@ -264,10 +264,10 @@ verify_cmd "ripgrep ejecuta tras nix profile add" 60 rg --version
 if command -v termux-nix >/dev/null 2>&1; then
     bench_op "activation_activate" 600 \
         "activación de la generación actual (motor termux-nix-activate)" \
-        termux-nix activate --on-collision keep
+        env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
     bench_op "activation_noop" 600 \
         "activación sin cambios 2ª vez (fast-path no-op con prefijo intacto)" \
-        termux-nix activate --on-collision keep
+        env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
 else
     echo "SKIP: termux-nix no está en PATH; no se mide activation_activate"
 fi

@@ -3102,6 +3102,13 @@ import hashlib
 import os
 import sys
 
+def fail():
+    line = sys._getframe(1).f_lineno
+    if os.environ.get('TERMUX_NIX_NOOP_DEBUG'):
+        sys.stderr.write('timing: noop_skip_line_%d\n' % line)
+    sys.exit(1)
+
+
 
 def b64e(data):
     return base64.b64encode(data)
@@ -3217,18 +3224,18 @@ try:
     store = os.fsencode(sys.argv[4])
     protected = [os.fsencode(x) for x in sys.argv[5:]]
     if not os.path.isdir(gen):
-        sys.exit(1)
+        fail()
 
     try:
         with open(journal, 'rb') as f:
             jdata = f.read()
     except OSError:
-        sys.exit(1)
+        fail()
     jlines = jdata.split(b'\n')
     if jlines and jlines[-1] == b'':
         jlines.pop()
     if not jlines or jlines[0] != HEADER:
-        sys.exit(1)
+        fail()
     pre = prefix + b'/'
     state = {}
     srcs = {}
@@ -3237,19 +3244,19 @@ try:
         if line == HEADER:
             continue
         if not line:
-            sys.exit(1)
+            fail()
         fields = line.split(b'\t')
         if len(fields) != 5:
-            sys.exit(1)
+            fail()
         kind, path, src, _sha, backup = fields
         if kind not in KINDS:
-            sys.exit(1)
+            fail()
         if kind in STATE_KINDS:
             if not path.startswith(pre):
-                sys.exit(1)
+                fail()
             rel = path[len(pre):]
             if not rel:
-                sys.exit(1)
+                fail()
             if kind in (b'symlink', b'relink', b'present'):
                 state[rel] = b'link'
                 srcs[rel] = src
@@ -3353,40 +3360,40 @@ try:
             # usuario o modificado, no toca nada.
             if not os.path.lexists(target) or (
                     os.path.isdir(target) and not os.path.islink(target)):
-                sys.exit(1)
+                fail()
             continue
         if state.get(rel) != b'link' or srcs.get(rel) != source:
-            sys.exit(1)
+            fail()
         if os.path.islink(target):
             try:
                 cur = os.readlink(target)
             except OSError:
-                sys.exit(1)
+                fail()
             if cur == source:
                 continue
             if bks.get(rel):
-                sys.exit(1)
+                fail()
             if b'\t' in target or b'\n' in target:
-                sys.exit(1)
+                fail()
             repairs.append((b'relink', target, source, cur))
         elif os.path.lexists(target):
             # Fichero/directorio en el sitio del enlace: colisión, no se toca
             # aquí; el camino completo aplica --on-collision y conserva.
-            sys.exit(1)
+            fail()
         else:
             if bks.get(rel):
-                sys.exit(1)
+                fail()
             if b'\t' in target or b'\n' in target:
-                sys.exit(1)
+                fail()
             if not parents_are_dirs(prefix, os.path.dirname(target)):
-                sys.exit(1)
+                fail()
             repairs.append((b'symlink', target, source, b'-'))
 
     for rel, st in state.items():
         if rel in files_set:
             continue
         if st in (b'link', b'materialized'):
-            sys.exit(1)
+            fail()
 
     if not repairs:
         sys.exit(0)
@@ -3424,12 +3431,12 @@ try:
             os.truncate(journal, orig_size)
         except OSError:
             pass
-        sys.exit(1)
+        fail()
     sys.exit(10)
 except SystemExit:
     raise
 except Exception:
-    sys.exit(1)
+    fail()
 PYNOOP
     then
         rc=0

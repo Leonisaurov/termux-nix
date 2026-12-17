@@ -1696,8 +1696,10 @@ phase_e_restore() { # [report]
     fi
     cur_active=$(cat "$state_dir/activation.current" 2>/dev/null || true)
     local engine_rc=0
+    # Se llama siempre al motor (aunque activation.current ya coincida): un
+    # hook o una interrupción puede dejar enlaces de $PREFIX apuntando a otra
+    # generación; el motor verifica/repara o aplica el delta hasta PE_SAVED_GEN.
     if [ -n "$PE_SAVED_GEN" ] && [ -d "$PE_SAVED_GEN" ] \
-            && [ "$cur_active" != "$PE_SAVED_GEN" ] \
             && [ -n "$cur_active" ] && [ -d "$cur_active" ] \
             && [ -f "$state_dir/activation.tsv" ] \
             && [ -x "$PREFIX/nix/bin/termux-nix-activate" ]; then
@@ -1766,11 +1768,13 @@ phase_e_restore() { # [report]
         else
             bad "Fase E: conffile foo no restaurado"
         fi
-        if [ -n "$FX_FOO_V1" ] && [ "$("$PREFIX/bin/foo" 2>/dev/null)" = "foo-1" ] \
-                && [ "$(readlink -f "$PREFIX/bin/foo" 2>/dev/null || true)" = "$FX_FOO_V1/bin/foo" ]; then
+        foo_restored=$("$PREFIX/bin/foo" 2>/dev/null || true)
+        foo_restored_real=$(readlink -f "$PREFIX/bin/foo" 2>/dev/null || true)
+        if [ -n "$FX_FOO_V1" ] && [ "$foo_restored" = "foo-1" ] \
+                && [ "$foo_restored_real" = "$FX_FOO_V1/bin/foo" ]; then
             ok "Fase E: foo v1 ejecutable y enlazado tras restaurar"
         else
-            bad "Fase E: foo no vuelve a v1 enlazado tras restaurar"
+            bad "Fase E: foo no vuelve a v1 enlazado tras restaurar (salida='${foo_restored:-?}', enlace='${foo_restored_real:-?}', esperado='$FX_FOO_V1/bin/foo')"
         fi
         if [ -n "$FX_DEP_V1" ] && [ "$("$PREFIX/bin/foo-dep" 2>/dev/null)" = "foo-dep-1.0" ]; then
             ok "Fase E: foo-dep restaurado tras el cierre de la fase"
