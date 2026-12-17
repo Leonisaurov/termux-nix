@@ -1,6 +1,9 @@
 name: cache
 
 on:
+  # Solo manual: editar scripts/build-cache.sh es validación estática y de
+  # integración (ver scripts/impact.py); no debe disparar un build caro de la
+  # cache por un push. Se lanza a mano con seeds/profile explícitos.
   workflow_dispatch:
     inputs:
       seeds:
@@ -15,9 +18,6 @@ on:
         description: 'Tag de Release donde publicar el artefacto (vacío: no publicar)'
         default: ''
         required: false
-  push:
-    paths:
-      - 'scripts/build-cache.sh'
 
 concurrency:
   group: cache-${{ github.ref }}

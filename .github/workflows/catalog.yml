@@ -9,6 +9,22 @@ name: catalog
 # cambió, el checkpoint por huella decide qué paquetes (y sus dependientes)
 # hay que reconstruir.
 on:
+  # Los pushes solo validan/reevalúan (tests, sintaxis y comparación de
+  # checkpoint); el plan de impacto impide lanzar builds masivos desde un
+  # push. Un push de docs/frontend/recetas ni siquiera entra aquí.
+  push:
+    paths:
+      - 'scripts/termux-apt-to-nix.py'
+      - 'scripts/catalog-checkpoint.py'
+      - 'scripts/build-catalog.sh'
+      - 'scripts/verify-termux-index.sh'
+      - 'scripts/impact.py'
+      - 'scripts/ci-plan.py'
+      - 'tests/test_build_catalog.py'
+      - 'tests/test_catalog_checkpoint.py'
+      - 'tests/test_impact.py'
+      - 'tests/test_ci_plan.py'
+      - '.github/workflows/catalog.yml'
   workflow_dispatch:
     inputs:
       arch:
@@ -65,13 +81,47 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-24.04
+    outputs:
+      allow_catalog_build: ${{ steps.plan.outputs.allow_catalog_build }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Necesario para el diff en push.
+          fetch-depth: 0
       - name: Sintaxis y tests
         run: |
           set -euo pipefail
           bash -n scripts/build-catalog.sh
-          python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint tests.test_impact -v
+          python3 -m py_compile scripts/impact.py scripts/ci-plan.py
+          python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint \
+            tests.test_impact tests.test_ci_plan -v
+      - name: Plan de impacto (decide si se puede construir el catálogo)
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = push ]; then
+            base="$PUSH_BEFORE"
+            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
+                || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+                base=$(git rev-parse HEAD~1)
+              else
+                base=HEAD
+              fi
+            fi
+            python3 scripts/ci-plan.py --git-range "$base..HEAD" --format github \
+              >> "$GITHUB_OUTPUT"
+            python3 scripts/ci-plan.py --git-range "$base..HEAD" --format summary
+          else
+            # schedule y workflow_dispatch conservan la decisión original.
+            echo "allow_catalog_build=true" >> "$GITHUB_OUTPUT"
+            echo "catalog_action=build" >> "$GITHUB_OUTPUT"
+            echo "catalog_recheck=true" >> "$GITHUB_OUTPUT"
+            echo "catalog_validate=true" >> "$GITHUB_OUTPUT"
+          fi
 
   check:
     # Decide si hay algo nuevo comparando el estado publicado con el índice
@@ -143,7 +193,7 @@ jobs:
 
   catalog:
     needs: [validate, check]
-    if: needs.check.outputs.changed == 'true'
+    if: ${{ needs.check.outputs.changed == 'true' && needs.validate.outputs.allow_catalog_build == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:

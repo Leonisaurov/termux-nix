@@ -18,11 +18,19 @@ jobs:
           bash -n scripts/publish-cache.sh
           bash -n scripts/build-pages-tree.sh
           bash -n scripts/build-bootstrap.sh
+          bash -n scripts/toolchain-id.sh
           bash -n dev/bootstrap-e2e.sh
           bash -n scripts/nix-bootstrap-init
           bash -n scripts/termux-nix-bootstrap
           bash -n scripts/termux-nix
           bash -n scripts/termux-nix-activate
+          bash -n scripts/termux-nix-profile-hook
+          bash -n ci/android-full.sh
+          bash -n ci/android-bench.sh
+          bash -n ci/s2-classify.sh
+          bash -n scripts/termuxpkgs-bundle.sh
+          bash -n nix/termuxpkgs/setup.sh
+          bash -n nix/termuxpkgs/tests/eval-smoke.sh
           for recipe in packages/*/build.sh; do bash -n "$recipe"; done
           bash -n legacy/glibc-attempt/install.sh
           sh -n legacy/glibc-attempt/bin/termux-nix

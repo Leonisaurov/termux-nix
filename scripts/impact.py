@@ -156,6 +156,16 @@ def classify(path: str) -> Impact:
     elif p.startswith(".github/workflows/"):
         imp.add(components={"workflows"}, levels={"estatico"})
 
+    elif p in {"ci/termux-packages.rev", "ci/toolchain.conf",
+               "scripts/toolchain-id.sh"}:
+        # Identidad de toolchain: invalida las caches de build y justifica
+        # reconstruir todo el overlay en ambas arquitecturas.
+        imp.add(components={"toolchain"},
+                levels={"estatico", "build_focalizado"},
+                targets={"build:all"})
+        imp.notes.append(
+            "identidad de toolchain: recompilar todo el overlay del catálogo")
+
     elif p.startswith("keys/"):
         # Claves: afectan a todo lo publicado; verificación global.
         imp.add(components={"publish"}, levels={"estatico", "global"},

@@ -29,12 +29,57 @@ permissions:
 
 env:
   PREFIX: /data/data/com.termux/files/usr
-  ARCH: ${{ inputs.arch || 'x86_64' }}
 
 jobs:
+  plan:
+    # En push decide por impacto (flake/generador/flake-eval/conversor) las
+    # arquitecturas justificadas, sin construir paquetes; en dispatch usa el
+    # input arch.
+    runs-on: ubuntu-24.04
+    outputs:
+      has_flake_eval: ${{ steps.plan.outputs.has_flake_eval }}
+      matrix: ${{ steps.plan.outputs.flake_eval_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Calcular plan de eval del flake
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          INPUT_ARCH: ${{ inputs.arch || 'x86_64' }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            echo "has_flake_eval=true" >> "$GITHUB_OUTPUT"
+            echo "flake_eval_matrix={\"include\":[{\"arch\":\"$INPUT_ARCH\"}]}" \
+              >> "$GITHUB_OUTPUT"
+          else
+            base="$PUSH_BEFORE"
+            if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
+                || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+              if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+                base=$(git rev-parse HEAD~1)
+              else
+                base=HEAD
+              fi
+            fi
+            python3 scripts/ci-plan.py --git-range "$base..HEAD" --format github \
+              >> "$GITHUB_OUTPUT"
+            python3 scripts/ci-plan.py --git-range "$base..HEAD" --format summary
+          fi
+
   flake-eval:
+    needs: plan
+    if: needs.plan.outputs.has_flake_eval == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
 
@@ -162,7 +207,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flake-eval-${{ github.run_id }}
+          name: flake-eval-${{ matrix.arch }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/flake-report.json
             ${{ runner.temp }}/termux-flake/flake.nix
