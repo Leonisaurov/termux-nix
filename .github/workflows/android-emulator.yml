@@ -20,9 +20,9 @@ on:
         default: '33'
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench'
+        description: 'smoke | seccomp | full | bench | m15'
         type: choice
-        options: [smoke, seccomp, full, bench]
+        options: [smoke, seccomp, full, bench, m15]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench (default m12)'
@@ -200,7 +200,7 @@ jobs:
         run: |
           set -euo pipefail
           for f in ci/android-smoke.sh ci/android-seccomp.sh \
-                   ci/android-full.sh ci/android-bench.sh; do
+                   ci/android-full.sh ci/android-bench.sh ci/android-m15.sh; do
             [ -f "$f" ] || continue
             adb push "$f" "/data/local/tmp/$(basename "$f")"
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
@@ -246,6 +246,25 @@ jobs:
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             files/usr/bin/bash files/home/android-bench.sh \
             | tee "$RUNNER_TEMP/bench.log"
+
+      - name: Run M15 native termuxpkgs build inside Termux
+        if: inputs.mode == 'm15'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          # android-m15.sh instala el bootstrap normal si hace falta y valida
+          # mkDerivation/mkShell nativos con las rutas reales del flake.
+          timeout 7200 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-m15.sh \
+            | tee "$RUNNER_TEMP/m15.log"
 
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
@@ -308,6 +327,7 @@ jobs:
             ${{ runner.temp }}/seccomp.log
             ${{ runner.temp }}/full.log
             ${{ runner.temp }}/bench.log
+            ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/getprop.txt

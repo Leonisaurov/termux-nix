@@ -27,6 +27,7 @@ jobs:
           bash -n scripts/termux-nix-profile-hook
           bash -n ci/android-full.sh
           bash -n ci/android-bench.sh
+          bash -n ci/android-m15.sh
           bash -n ci/s2-classify.sh
           bash -n scripts/termuxpkgs-bundle.sh
           bash -n nix/termuxpkgs/setup.sh
