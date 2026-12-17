@@ -246,6 +246,9 @@ let
       fi
       if [ -d "${libcxxOut}/lib" ]; then
         cxxflags="$cxxflags -L${libcxxOut}/lib"
+        # libc++_shared.so vive en el store; RUNPATH al store evita depender
+        # de $PREFIX/lib y de LD_LIBRARY_PATH en tiempo de ejecución.
+        cxxflags="$cxxflags -Wl,-rpath,${libcxxOut}/lib"
       fi
       if [ -f "${libcxxOut}/lib/libc++.a" ]; then
         cxxflags="$cxxflags -static-libstdc++"

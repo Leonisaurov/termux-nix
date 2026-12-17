@@ -128,12 +128,18 @@ PY
 # Criterio fundamental: el store inicial NO debe traer el toolchain. Si ya
 # estuviera, la prueba de resolución automática sería vacía (fail-closed).
 store_check_log="$HOME/android-m15-store-check.log"
-if python3 - "$flake/catalog.json" "$PREFIX/nix/store" > "$store_check_log" 2>&1 <<'PY'
+if python3 - "$flake/catalog.json" "$PREFIX/nix/store" \
+        "$HOME/android-m15-debs-before.txt" > "$store_check_log" 2>&1 <<'PY'
 import json
 import os
 import sys
 
-catalog, store = sys.argv[1], sys.argv[2]
+catalog, store, deb_before = sys.argv[1], sys.argv[2], sys.argv[3]
+# El bootstrap trae .deb de sus semillas como inputSrcs históricos: se
+# registran para comprobar DESPUÉS que el build no materializa .deb nuevos.
+debs = sorted(n for n in os.listdir(store) if n.endswith(".deb"))
+with open(deb_before, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(debs) + ("\n" if debs else ""))
 # libc++ viene como semilla del bootstrap (runtime), no es una raíz del
 # toolchain de compilación que deba faltar en el store inicial.
 roots = [
@@ -156,7 +162,7 @@ if found:
     raise SystemExit("toolchain ya presente en el store inicial: "
                      + ", ".join(found))
 print("store inicial sin toolchain (raíces comprobadas: "
-      + ", ".join(roots) + ")")
+      + ", ".join(roots) + "; .deb previos: " + str(len(debs)) + ")")
 PY
 then
     ok "$(cat "$store_check_log")"
@@ -453,6 +459,7 @@ check_elf() {
     local forbidden=("$PREFIX/lib")
     local bins=("$@")
     if python3 - "${forbidden[@]}" -- "${bins[@]}" <<'PY'
+import os
 import struct
 import sys
 
@@ -517,14 +524,17 @@ for path in paths:
                         if end < 0:
                             end = len(data)
                         rpaths.append(data[start:end].decode(errors="replace"))
+    prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr").rstrip("/")
+    allowed_store = (prefix + "/nix/store/", "/nix/store/")
     for rp in rpaths:
         for e in [x for x in rp.split(":") if x]:
-            if not e.startswith("$ORIGIN"):
-                raise SystemExit(f"RUNPATH/RPATH no permitido en {path}: {rp}")
+            if e.startswith("$ORIGIN") or e.startswith(allowed_store):
+                continue
+            raise SystemExit(f"RUNPATH/RPATH no permitido en {path}: {rp}")
     print(f"{path}: RUNPATH=" + (":".join(rpaths) if rpaths else "(ninguno)"))
 PY
     then
-        ok "$label sin RUNPATH/rpath ajeno a \$ORIGIN (ELF dynamic verificado)"
+        ok "$label sin RUNPATH/rpath ajeno a \$ORIGIN o al store (ELF dynamic verificado)"
     else
         bad "$label con rpath/runpath o referencia prohibida (ver mensaje)"
     fi
@@ -602,12 +612,13 @@ fi
 # El build anterior debió materializar el toolchain desde la cache firmada
 # automáticamente y sin .deb en el store.
 auto_resolve_log="$HOME/android-m15-autoresolve.log"
-if python3 - "$flake/catalog.json" "$PREFIX/nix/store" > "$auto_resolve_log" 2>&1 <<'PY'
+if python3 - "$flake/catalog.json" "$PREFIX/nix/store" \
+        "$HOME/android-m15-debs-before.txt" > "$auto_resolve_log" 2>&1 <<'PY'
 import json
 import os
 import sys
 
-catalog, store = sys.argv[1], sys.argv[2]
+catalog, store, deb_before_path = sys.argv[1], sys.argv[2], sys.argv[3]
 roots = ["clang", "binutils", "make", "pkg-config", "patchelf", "lld",
          "llvm", "libcompiler-rt", "ndk-sysroot"]
 pkgs = (json.load(open(catalog)).get("packages") or {})
@@ -621,10 +632,15 @@ for name in roots:
         missing.append(name)
 if missing:
     raise SystemExit("faltan en el store tras nix build: " + ", ".join(missing))
-debs = [n for n in os.listdir(store) if n.endswith(".deb")]
-if debs:
-    raise SystemExit("hay .deb materializados en el store: " + ", ".join(debs[:5]))
-print("toolchain materializado por Nix desde la cache firmada (sin .deb)")
+before = set()
+if os.path.isfile(deb_before_path):
+    before = {l for l in open(deb_before_path, encoding="utf-8").read().splitlines() if l}
+new_debs = sorted(n for n in os.listdir(store)
+                  if n.endswith(".deb") and n not in before)
+if new_debs:
+    raise SystemExit("el build materializó .deb nuevos en el store: "
+                     + ", ".join(new_debs[:5]))
+print("toolchain materializado por Nix desde la cache firmada (sin .deb nuevos)")
 PY
 then
     ok "$(cat "$auto_resolve_log")"
