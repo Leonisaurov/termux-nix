@@ -1201,6 +1201,18 @@ class FastPathTests(unittest.TestCase):
                       f"{result.stdout}\n{result.stderr}")
         return result
 
+    def run_tagged(self, env, journal, gen=None, *args, tag="fast",
+                   rollback=False):
+        # Marca el arranque del fast path (PY_HELPER) y verifica que el test
+        # de fast realmente lo usó (no fallback en silencio).
+        log = self.base / f"py-{tag}.log"
+        env2 = {**env, "TERMUX_NIX_ACTIVATE_PYTHON_LOG": str(log)}
+        result = self.run_engine(env2, journal, gen, *args, rollback=rollback)
+        if tag == "fast":
+            self.assertTrue(log.exists() and log.read_text().strip(),
+                            "el test fast no activó el PY_HELPER")
+        return result
+
     def links_of(self, prefix):
         out = {}
         for root, dirs, files in os.walk(prefix):
@@ -1233,15 +1245,16 @@ class FastPathTests(unittest.TestCase):
             env = {**env, **extra}
             ga = self.generation(store, "aaa-old", a_files)
             gb = self.generation(store, "bbb-new", b_files)
-            self.run_engine(env, journal, ga)
-            self.run_engine(env, journal, gb, "--upgrade-from", str(ga))
+            self.run_tagged(env, journal, ga, tag=tag)
+            self.run_tagged(env, journal, gb, "--upgrade-from", str(ga),
+                            tag=tag)
             journal_text = journal.read_text().replace(str(prefix), "<PREFIX>")
             links = self.links_of(prefix)
             self.assertTrue((prefix / "bin/new").is_symlink())
             self.assertFalse((prefix / "etc/only-a").exists()
                              or (prefix / "etc/only-a").is_symlink())
             self.assertEqual(links.get("bin/b"), str(gb / "bin/b"))
-            self.run_engine(env, journal, rollback=True)
+            self.run_tagged(env, journal, rollback=True, tag=tag)
             after_rollback = self.links_of(prefix)
             self.assertFalse(journal.exists())
             links = {k: v.replace(str(prefix), "<PREFIX>")
@@ -1265,13 +1278,53 @@ class FastPathTests(unittest.TestCase):
             prefix, store, journal, env = self.setup_run(tag)
             env = {**env, **extra}
             gen = self.generation(store, "abc-pkg", files)
-            self.run_engine(env, journal, gen)
+            self.run_tagged(env, journal, gen, tag=tag)
             links = self.links_of(prefix)
             for rel in files:
                 self.assertEqual(links.get(rel), str(gen / rel))
             seen[tag] = sorted((k, v.replace(str(prefix), "<PREFIX>"))
                                for k, v in links.items())
         self.assertEqual(seen["fast"], seen["slow"])
+
+    def test_symlink_colgante_no_duplica_mantenimiento(self):
+        # Un symlink colgante a un directorio inexistente: readlink -f falla y
+        # generation_targets debe omitirlo (no atribuir la generación como
+        # paquete ni ejecutar dos veces un postinst).
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            maint_log = self.base / f"maint-{tag}.log"
+            env["MAINT_LOG"] = str(maint_log)
+            gen = store / f"ddd-{tag}"
+            pkg = store / f"ppp-{tag}"
+            (pkg / "bin").mkdir(parents=True)
+            (pkg / "bin/ok").write_text("x")
+            (pkg / "nix-support" / "control").mkdir(parents=True)
+            (pkg / "nix-support/termux-meta").write_text(f"pkg=foo-{tag}\n")
+            post = pkg / "nix-support/control/postinst"
+            post.write_text("#!/bin/sh\necho ran >> \"$MAINT_LOG\"\n")
+            post.chmod(0o755)
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/ok").symlink_to(pkg / "bin/ok")
+            (gen / "bin/dang").symlink_to("/no/such/dir/file")
+            (gen / "bin/dang2").symlink_to("../missing/file")
+            (gen / "nix-support/control").mkdir(parents=True)
+            (gen / "nix-support/control/postinst").symlink_to(post)
+            self.run_tagged(env, journal, gen, tag=tag)
+            import re
+            raw = journal.read_text().replace(str(gen), "<GEN>")
+            raw = raw.replace(str(prefix), "<PREFIX>")
+            raw = raw.replace(str(self.base / tag), "<RUN>")
+            raw = re.sub(r"maint-(fresh|delta|fresh-post|delta-post)\.\d+",
+                         r"maint-\1.<PID>", raw)
+            ran = maint_log.read_text() if maint_log.exists() else ""
+            results[tag] = (raw, ran)
+            self.assertIn("bin/ok", raw)
+        self.assertEqual(results["fast"], results["slow"])
+        # El postinst real (del paquete ppp) corre exactamente una vez.
+        self.assertEqual(results["fast"][1].count("ran"), 1)
 
     def test_fast_path_avoids_per_file_tool_forks(self):
         import shutil
@@ -1298,7 +1351,7 @@ class FastPathTests(unittest.TestCase):
             env = {**env, **extra, "COUNT_LOG": str(log),
                    "PATH": f"{wrap}:{os.environ['PATH']}"}
             gen = self.generation(store, "abc-many", files)
-            self.run_engine(env, journal, gen)
+            self.run_tagged(env, journal, gen, tag=tag)
             counts[tag] = len(log.read_text().splitlines())
         self.assertLess(counts["fast"], 20)
         self.assertGreaterEqual(counts["slow"], count)

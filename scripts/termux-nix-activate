@@ -149,9 +149,17 @@ setup_tools() {
         src=$(command -v "$t" 2>/dev/null) || continue
         cp -p "$src" "$TOOL_DIR/$t" 2>/dev/null || true
     done
+    PATH=$TOOL_DIR:$PATH
+    # Los binarios de Termux se enlazan con RUNPATH=$ORIGIN/../lib; al copiarlos
+    # fuera de $PREFIX/bin esa ruta ya no resuelve. $PREFIX/lib siempre existe
+    # (APT o Nix, misma ABI) durante toda la activación.
+    LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    export PATH LD_LIBRARY_PATH
     # Fast path opcional con python3: se localiza ANTES de mutar el prefijo
-    # (la generación puede sustituir $PREFIX/bin/python3 a mitad) y se puede
-    # desactivar con TERMUX_NIX_ACTIVATE_PYTHON=0 o un PATH sin python3.
+    # (la generación puede sustituir $PREFIX/bin/python3 a mitad) y el probe
+    # corre ya con PATH/LD_LIBRARY_PATH exportados (el python del store puede
+    # depender de libs de $PREFIX/lib). Se desactiva con
+    # TERMUX_NIX_ACTIVATE_PYTHON=0 o un PATH sin python3.
     if [ "${TERMUX_NIX_ACTIVATE_PYTHON:-1}" = 0 ]; then
         PYTHON3=''
     else
@@ -165,12 +173,6 @@ setup_tools() {
             PYTHON3=''
         fi
     fi
-    PATH=$TOOL_DIR:$PATH
-    # Los binarios de Termux se enlazan con RUNPATH=$ORIGIN/../lib; al copiarlos
-    # fuera de $PREFIX/bin esa ruta ya no resuelve. $PREFIX/lib siempre existe
-    # (APT o Nix, misma ABI) durante toda la activación.
-    LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
-    export PATH LD_LIBRARY_PATH
     write_alternatives_shim
     if [ -n "$PYTHON3" ]; then
         cat > "$TOOL_DIR/_nix_activate.py" <<'PYHELPER'
@@ -179,15 +181,22 @@ import sys
 
 
 def realpath_f(path):
-    """readlink -f: todos los componentes salvo el último deben existir."""
+    """readlink -f: resuelve symlinks; todos los componentes salvo el último
+    deben existir (un colgante con padre inexistente o un bucle -> None)."""
     if not path:
         return None
     try:
         ap = os.path.abspath(path)
-        if not os.path.isdir(os.path.dirname(ap)):
-            return None
-        return os.path.realpath(ap)
-    except OSError:
+        try:
+            return os.path.realpath(ap, strict=True)
+        except FileNotFoundError:
+            # El último componente puede no existir (readlink -f lo imprime),
+            # pero su directorio resuelto sí debe existir.
+            res = os.path.realpath(ap, strict=False)
+            if not os.path.isdir(os.path.dirname(res)):
+                return None
+            return res
+    except (OSError, RuntimeError):
         return None
 
 
@@ -577,6 +586,9 @@ def main():
 main()
 PYHELPER
         PY_HELPER=$TOOL_DIR/_nix_activate.py
+        if [ -n "${TERMUX_NIX_ACTIVATE_PYTHON_LOG:-}" ]; then
+            printf '%s\n' "$PYTHON3" >> "$TERMUX_NIX_ACTIVATE_PYTHON_LOG" 2>/dev/null || true
+        fi
         : > "$TOOL_DIR/protected"
         local p
         for p in "${PROTECTED[@]}"; do printf '%s\0' "$p" >> "$TOOL_DIR/protected"; done
