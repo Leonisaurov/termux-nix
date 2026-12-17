@@ -232,7 +232,7 @@ done
 echo "== activación del cierre en el prefijo"
 STATE_DIR=$PREFIX/nix/var/lib/termux-nix
 mkdir -p "$STATE_DIR"
-bash "$PREFIX/nix/bin/termux-nix-activate" \
+TERMUX_NIX_ACTIVATE_HOST_TOOLS=1 bash "$PREFIX/nix/bin/termux-nix-activate" \
   --prefix "$PREFIX" --generation "$generation" \
   --journal "$STATE_DIR/activation.tsv" --on-collision replace \
   --skip-maint \

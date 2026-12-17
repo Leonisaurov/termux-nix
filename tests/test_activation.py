@@ -1865,3 +1865,19 @@ class FastPathTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HostToolsFlagTests(unittest.TestCase):
+    """TERMUX_NIX_ACTIVATE_HOST_TOOLS=1 no exporta LD_LIBRARY_PATH de Termux."""
+
+    def test_flag_y_build_bootstrap(self):
+        root = Path(__file__).resolve().parents[1]
+        activate = (root / "scripts" / "termux-nix-activate").read_text()
+        bootstrap = (root / "scripts" / "build-bootstrap.sh").read_text()
+        self.assertIn("TERMUX_NIX_ACTIVATE_HOST_TOOLS:-0", activate)
+        self.assertIn("LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}", activate)
+        self.assertIn(
+            "TERMUX_NIX_ACTIVATE_HOST_TOOLS=1 bash \"$PREFIX/nix/bin/termux-nix-activate\"",
+            bootstrap,
+        )
+        self.assertIn("LD_LIBRARY_PATH=$PREFIX/lib", activate)
+

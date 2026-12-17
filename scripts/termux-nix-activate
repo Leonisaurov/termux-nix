@@ -153,7 +153,17 @@ setup_tools() {
     # Los binarios de Termux se enlazan con RUNPATH=$ORIGIN/../lib; al copiarlos
     # fuera de $PREFIX/bin esa ruta ya no resuelve. $PREFIX/lib siempre existe
     # (APT o Nix, misma ABI) durante toda la activación.
-    LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    # Excepción: ensamblado del bootstrap en un runner Linux no-Android
+    # (build-bootstrap.sh exporta TERMUX_NIX_ACTIVATE_HOST_TOOLS=1): las
+    # copias de TOOL_DIR son binarios del host (glibc) y un LD_LIBRARY_PATH
+    # hacia $PREFIX/lib puede secuestrar sonames compatibles con las libs
+    # Termux x86_64 (visto: sha256sum cargaba libcrypto.so.3 de Termux y
+    # fallaba con "libdl.so: cannot open shared object file").
+    if [ "${TERMUX_NIX_ACTIVATE_HOST_TOOLS:-0}" = 1 ]; then
+        LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}
+    else
+        LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+    fi
     export PATH LD_LIBRARY_PATH
     # Fast path opcional con python3: se localiza ANTES de mutar el prefijo
     # (la generación puede sustituir $PREFIX/bin/python3 a mitad) y el probe
