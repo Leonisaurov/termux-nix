@@ -2507,9 +2507,27 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
       ejecución inmediata de `rg`, `pkg list-installed`, `pkg remove
       ripgrep`, `nix profile remove hello`, `nix profile rollback` y
       ejecución de `hello`; transacciones ~2 min cada una en el AVD.
-    - `mode=full` final con bootstrap m13 y commit `1a96662`: run
-      `49966061421` (en ejecución al cierre de esta sección; resultado para
-      la línea de cierre).
+    - `mode=full` run `49966061421` (commit `1a96662`, bootstrap m13):
+      **FAILS=8**, todos derivados de dos defectos del test/código: `pkg
+      install vim` superó 25 min (timeout; activación S1 de vim/ncurses muy
+      lenta en el AVD) y el timeout dejó estado parcial que hizo fallar los
+      checks dependientes; además `nix eval --raw --expr 1+1` no coacciona
+      entero a string y la comprobación de GC usaba el fichero en vez del
+      store path. Sí pasaron fase B, perfil compartido, `pkg update/install
+      hello`, rollback cruzado, `nix profile add ripgrep`+ejecución
+      inmediata, `remove` cruzado, `pkg install nano` (sustituye a vim en la
+      matriz), perfil adicional, `nix shell/run/search`, `nix repl`, GC,
+      `nix flake check` trivial, interrupción SIGKILL de `pkg install git` +
+      reintento/verificación/recuperación. Corregido en `9c6adf3`: `pkg
+      upgrade` solo actualiza si la candidata es estrictamente más nueva,
+      `nano` en vez de vim, `nix eval --expr`, chequeo GC.
+    - `mode=full` run `49972923181` (commit `9c6adf3`, bootstrap m13):
+      **FAILS=1**, solo `pkg upgrade (no-op)`; causa: el bootstrap `m13`
+      había sido ensamblado en `c258393` y su copia de `termux-nix`/hook no
+      incluía los arreglos posteriores (el `pkg upgrade` estricto no estaba
+      en el prefijo); se reconstruye bootstrap m13 con el commit actual y se
+      relanza la matriz. Resto de checks PASS (incluida `pkg install nano`,
+      GC, flake check e interrupción git).
   - `mode=bench`: script y modo existentes; ejecución pendiente (los
     timestamps del run `49957396505` ya dan medición real de AVD: pkg update
     4 s; pkg install/remove/rollback y nix profile add/remove/rollback
