@@ -719,6 +719,28 @@ class CatalogModeTests(unittest.TestCase):
         self.assertIn("clasificador falló", doc["omitted"]["tool"])
         self.assertEqual(doc["summary"]["by_class"]["autonomous"], 2)
 
+    def test_wrapper_ci_s2_classify_modo_catalogo(self):
+        wrapper = ROOT / "ci" / "s2-classify.sh"
+        proc = subprocess.run(
+            ["bash", str(wrapper), "--catalog-tsv", str(self.catalog),
+             "--store-dir", str(self.store), "--arch", "x86_64", "--json"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        self.assertEqual(sorted(doc["packages"]),
+                         ["hello", "libfoo", "tool"])
+        self.assertEqual(doc["packages"]["hello"]["class"], "autonomous")
+        # --catalog-tsv sin --store-dir y --arch sin catálogo son uso inválido.
+        proc = subprocess.run(
+            ["bash", str(wrapper), "--catalog-tsv", str(self.catalog)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+        proc = subprocess.run(
+            ["bash", str(wrapper), "--arch", "x86_64", str(self.store)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
+
     def test_errores_de_uso_catalogo(self):
         proc = self.run_cli(
             "--json", "--catalog-tsv", str(self.catalog))

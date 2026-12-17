@@ -9,6 +9,8 @@
 #   ci/s2-classify.sh STORE_PATH [STORE_PATH...]
 #   ci/s2-classify.sh [--prefix PREFIX] [--out FILE] [--human] STORE_DIR
 #   ci/s2-classify.sh --root ROOT --pname NOMBRE
+#   ci/s2-classify.sh --catalog-tsv CATALOG.tsv --store-dir STORE \
+#       [--arch ARCH] [--out FILE] [--json]
 #
 # Un argumento posicional se trata como directorio store (--scan-dir) si se
 # llama `store` o contiene hijos con nombre <32>-<resto>; si no, como raíz
@@ -20,12 +22,15 @@ classifier="$script_dir/../scripts/classify-autonomy.py"
 prefix=${TERMUX_PREFIX:-/data/data/com.termux/files/usr}
 out=""
 pname=""
+catalog_tsv=""
+store_dir=""
+arch=""
 json_only=1
 extra=()
 roots=()
 
 usage() {
-    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 is_store_dir() {
@@ -63,6 +68,21 @@ while [ $# -gt 0 ]; do
         --root)
             [ $# -ge 2 ] || { echo "falta valor para --root" >&2; exit 2; }
             roots+=(--root "$2")
+            shift 2
+            ;;
+        --catalog-tsv)
+            [ $# -ge 2 ] || { echo "falta valor para --catalog-tsv" >&2; exit 2; }
+            catalog_tsv=$2
+            shift 2
+            ;;
+        --store-dir)
+            [ $# -ge 2 ] || { echo "falta valor para --store-dir" >&2; exit 2; }
+            store_dir=$2
+            shift 2
+            ;;
+        --arch)
+            [ $# -ge 2 ] || { echo "falta valor para --arch" >&2; exit 2; }
+            arch=$2
             shift 2
             ;;
         --scan-dir)
@@ -104,7 +124,18 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ ${#roots[@]} -eq 0 ]; then
+if [ -n "$catalog_tsv" ]; then
+    if [ -z "$store_dir" ]; then
+        echo "error: --catalog-tsv requiere --store-dir" >&2
+        usage >&2
+        exit 2
+    fi
+    if [ ${#roots[@]} -gt 0 ] || [ -n "$pname" ]; then
+        echo "error: --catalog-tsv no admite raíces ni --pname" >&2
+        usage >&2
+        exit 2
+    fi
+elif [ ${#roots[@]} -eq 0 ]; then
     echo "error: no hay store paths ni directorio store" >&2
     usage >&2
     exit 2
@@ -121,6 +152,16 @@ if [ -n "$out" ]; then
 fi
 if [ -n "$pname" ]; then
     args+=(--pname "$pname")
+fi
+if [ -n "$catalog_tsv" ]; then
+    args+=(--catalog-tsv "$catalog_tsv" --store-dir "$store_dir")
+    if [ -n "$arch" ]; then
+        args+=(--arch "$arch")
+    fi
+elif [ -n "$arch" ]; then
+    echo "error: --arch solo aplica con --catalog-tsv" >&2
+    usage >&2
+    exit 2
 fi
 if [ "$json_only" -eq 1 ]; then
     args+=(--json)

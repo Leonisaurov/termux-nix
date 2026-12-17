@@ -347,9 +347,14 @@ def _normalize_autonomy_class(value) -> str | None:
 
 
 def _has_evidence(entry: dict) -> bool:
+    """Evidencia no vacía: cadena no vacía o entero > 0; nunca bool."""
     for key in ("evidence", "run"):
         value = entry.get(key)
-        if isinstance(value, (str, int)) and str(value).strip():
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, str) and value.strip():
+            return True
+        if isinstance(value, int) and value > 0:
             return True
     return False
 

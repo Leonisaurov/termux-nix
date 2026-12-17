@@ -1049,6 +1049,12 @@ def _store_basename(store_path: str) -> str | None:
 
 
 def _arch_matches(store_path: str, arch: str | None) -> bool:
+    """Filtra paths de otra arquitectura cuando se conoce el sufijo.
+
+    Los nombres sin sufijo de arquitectura reconocido (p. ej. paquetes
+    propios del catálogo) se aceptan: `catalog.tsv` ya es por arquitectura,
+    así que un path inexistente en el store se omite más adelante.
+    """
     if not arch:
         return True
     base = _store_basename(store_path) or ""

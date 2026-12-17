@@ -250,6 +250,29 @@ class GenFlakeTests(unittest.TestCase):
         self.assertEqual(data2["packages"]["hello"]["meta"]["autonomy"],
                          "static:autonomous")
 
+    def test_evidencia_booleana_o_cero_no_concede_verified_s2(self):
+        for bad in (False, 0, True, "", "   ", [], {}):
+            autonomy = {"packages": {
+                "hello": {"class": "autonomous", "storePath": HELLO_OUT,
+                          "verified": True, "evidence": bad},
+            }}
+            report, data, _flake = self._gen_with_autonomy(autonomy)
+            self.assertNotEqual(
+                data["packages"]["hello"]["meta"]["autonomy"], "verified-s2",
+                f"evidence={bad!r} no debe dar verified-s2")
+            self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                             "static:autonomous")
+            self.assertEqual(report["autonomy"]["verified"], 0)
+            # run con el mismo valor inválido tampoco concede la promesa.
+            autonomy_run = {"packages": {
+                "hello": {"class": "autonomous", "storePath": HELLO_OUT,
+                          "verified": True, "run": bad},
+            }}
+            _r2, data2, _f2 = self._gen_with_autonomy(autonomy_run)
+            self.assertNotEqual(
+                data2["packages"]["hello"]["meta"]["autonomy"], "verified-s2",
+                f"run={bad!r} no debe dar verified-s2")
+
     def test_storepath_mismatch_no_aplica(self):
         autonomy = {"packages": {
             "hello": {
