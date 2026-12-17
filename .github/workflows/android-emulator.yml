@@ -226,9 +226,11 @@ jobs:
           # Esperar a que el bootstrap de Termux termine de extraerse de
           # verdad: files/usr/bin/bash aparece antes que libandroid-support.so
           # y ejecutar demasiado pronto falla con "CANNOT LINK EXECUTABLE".
+          # `adb shell` concatena argumentos sin conservar comillas locales:
+          # usar `-c true` (sin comillas) y comprobar el código de salida.
           ready=0
           for i in $(seq 1 180); do
-            if adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok' 2>/dev/null | grep -q termux-ok; then
+            if adb shell run-as com.termux files/usr/bin/bash -c true 2>/dev/null; then
               ready=1
               break
             fi
