@@ -2528,8 +2528,31 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
       en el prefijo); se reconstruye bootstrap m13 con el commit actual y se
       relanza la matriz. Resto de checks PASS (incluida `pkg install nano`,
       GC, flake check e interrupción git).
+  - **Bootstrap `m13` reconstruido** con commit `1582be1` (incluye
+    `pkg upgrade` estricto): x86_64 run `49976513544` sha256
+    `d452fbf8…`, aarch64 run `49976518306` sha256 `4827d26e…`; ambos
+    success con `bootstrap: snapshot publicado verificado`.
+  - **`mode=full` run `49978104769`** (commit `d183eba`, bootstrap m13
+    reconstruido): en ejecución al escribir esto; resultado en la línea de
+    cierre.
   - `mode=bench`: script y modo existentes; ejecución pendiente (los
     timestamps del run `49957396505` ya dan medición real de AVD: pkg update
     4 s; pkg install/remove/rollback y nix profile add/remove/rollback
     ~1m53-2m37 cada uno, dominados por la activación en bash; `pkg install
     vim` superó 9 min antes de cancelar el run).
+
+### Publicación concurrente x86_64/aarch64: colisión de assets (corregida)
+
+- `publish` aarch64 run `49977161166` (post-bootstrap) success con snapshot
+  `88a74861…`. `publish` x86_64 run `49977156836` falló al subir el índice:
+  ambos cargaban con el mismo nombre `catalog.tsv`, `snapshot.json` y firmas
+  al Release compartido `catalog-cache`; `gh release upload --clobber`
+  concurrente devolvió HTTP 404/422 (`ReleaseAsset.name already exists`).
+- Corregido en `d183eba`: los assets de metadatos raíz se suben como
+  `catalog-<arch>.tsv(.sig)` y `snapshot-<arch>.json(.sig)`; el índice
+  funcional `narinfo-index-<arch>.tar.gz` (consumido por Pages) y el
+  histórico `catalog-snapshots` no cambian. Test estático en
+  `tests/test_snapshot_update.py`.
+- Reintento x86_64 run `49978100855`: **success** (validate, publish, pages,
+  verify). Snapshot publicado x86_64 `e6c4c7ca…` (Pages y release root
+  `snapshot-x86_64.json` coinciden).
