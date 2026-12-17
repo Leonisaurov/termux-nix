@@ -20,10 +20,13 @@ class BootstrapBase(unittest.TestCase):
         self.prefix = self.base / "usr"
         self.dest = self.base / "usr-n"
         self.prefix.mkdir()
+        self.home = self.base / "home"
+        self.home.mkdir()
         (self.prefix / "bin").mkdir()
         (self.prefix / "bin" / "marca-vieja").write_text("viejo\n")
         (self.prefix / "bin" / "mv").symlink_to(shutil.which("mv"))
-        self.env = {**os.environ, "PREFIX": str(self.prefix)}
+        self.env = {**os.environ, "PREFIX": str(self.prefix),
+                    "HOME": str(self.home)}
 
     def tearDown(self):
         self._tmp.cleanup()

@@ -1,0 +1,149 @@
+diff --git a/src/nix/profile.cc b/src/nix/profile.cc
+--- a/src/nix/profile.cc
++++ b/src/nix/profile.cc
+@@ -20,6 +20,10 @@
+ #include <iomanip>
+ 
+ #include "nix/util/strings.hh"
++#include "nix/util/environment-variables.hh"
++#include "nix/util/processes.hh"
++
++#include <memory>
+ 
+ namespace nix {
+ 
+@@ -335,6 +339,45 @@
+     return res;
+ }
+ 
++/* Termux-Nix (port Bionic/Android): integración con el gestor nativo.
++ *
++ * 1. Serialización: `nix profile add/remove/upgrade` de Nix 2.36 no toma el
++ *    lock del perfil (solo rollback/createGeneration lo hacían); se adquiere
++ *    aquí el mismo flock `<profile>.lock` que usa `termux-nix`, salvo que el
++ *    llamador ya lo tenga (TERMUX_NIX_PROFILE_LOCKED=1, p. ej. pkg).
++ * 2. Activación: tras mutar el perfil por defecto, se invoca el hook del
++ *    port (`termux-nix-profile-hook`) para materializar la generación en
++ *    $PREFIX (S1) y completar el cierre. TERMUX_NIX_NO_ACTIVATE=1 lo omite
++ *    (pkg dirige su propia transacción).
++ */
++static void termuxLockProfile(std::unique_ptr<PathLocks> & lock, const std::filesystem::path & profile)
++{
++    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1")
++        return;
++    lock = std::make_unique<PathLocks>();
++    lockProfile(*lock, profile);
++}
++
++static void termuxActivateProfile(const std::filesystem::path & profile, const char * command)
++{
++    if (getEnv("TERMUX_NIX_NO_ACTIVATE").value_or("") == "1")
++        return;
++    auto hook = getEnv("TERMUX_NIX_PROFILE_HOOK").value_or(
++        "/data/data/com.termux/files/usr/nix/bin/termux-nix-profile-hook");
++    if (!std::filesystem::exists(hook))
++        return;
++    runProgram2(
++        RunOptions{
++            .spawnOptions =
++                {
++                    .program = hook,
++                    .lookupPath = false,
++                    .args = OsStrings{OS_STR(profile.string()), OS_STR(command)},
++                },
++            .isInteractive = false,
++        });
++}
++
+ struct CmdProfileAdd : InstallablesCommand, MixDefaultProfile
+ {
+     std::optional<int64_t> priority;
+@@ -363,6 +406,9 @@
+ 
+     void run(ref<Store> store, Installables && installables) override
+     {
++        std::unique_ptr<PathLocks> profileLock;
++        termuxLockProfile(profileLock, *profile);
++
+         ProfileManifest manifest(*getEvalState(), *profile);
+ 
+         auto builtPaths = builtPathsPerInstallable(
+@@ -472,6 +518,8 @@
+                 conflictError.priority - 1,
+                 conflictError.priority + 1);
+         }
++
++        termuxActivateProfile(*profile, "add");
+     }
+ };
+ 
+@@ -667,6 +715,9 @@
+ 
+     void run(ref<Store> store) override
+     {
++        std::unique_ptr<PathLocks> profileLock;
++        termuxLockProfile(profileLock, *profile);
++
+         ProfileManifest oldManifest(*getEvalState(), *profile);
+ 
+         ProfileManifest newManifest = oldManifest;
+@@ -688,6 +739,8 @@
+         printInfo("removed %d packages, kept %d packages", removedCount, newManifest.elements.size());
+ 
+         updateProfile(*store, newManifest.build(store));
++
++        termuxActivateProfile(*profile, "remove");
+     }
+ };
+ 
+@@ -707,6 +760,9 @@
+ 
+     void run(ref<Store> store) override
+     {
++        std::unique_ptr<PathLocks> profileLock;
++        termuxLockProfile(profileLock, *profile);
++
+         fetchSettings.tarballTtl = 0;
+         ProfileManifest manifest(*getEvalState(), *profile);
+ 
+@@ -800,6 +856,8 @@
+         }
+ 
+         updateProfile(*store, manifest.build(store));
++
++        termuxActivateProfile(*profile, "upgrade");
+     }
+ };
+ 
+@@ -955,6 +1013,8 @@
+     void run(ref<Store> store) override
+     {
+         switchGeneration(*profile, version, dryRun);
++        if (!dryRun)
++            termuxActivateProfile(*profile, "rollback");
+     }
+ };
+ 
+diff --git a/src/libstore/profiles.cc b/src/libstore/profiles.cc
+--- a/src/libstore/profiles.cc
++++ b/src/libstore/profiles.cc
+@@ -3,6 +3,7 @@
+ #include "nix/store/globals.hh"
+ #include "nix/store/local-fs-store.hh"
+ #include "nix/util/users.hh"
++#include "nix/util/environment-variables.hh"
+ 
+ #include <sys/types.h>
+ #include <sys/stat.h>
+@@ -278,6 +279,11 @@
+ 
+ void lockProfile(PathLocks & lock, const std::filesystem::path & profile)
+ {
++    /* Termux-Nix: `pkg` sujeta el mismo lock `<profile>.lock` (flock) durante
++       toda su transacción y llama a nix con TERMUX_NIX_PROFILE_LOCKED=1 para
++       no bloquearse contra sí mismo (p. ej. nix profile rollback). */
++    if (getEnv("TERMUX_NIX_PROFILE_LOCKED").value_or("") == "1")
++        return;
+     lock.lockPaths({profile}, fmt("waiting for lock on profile %1%", PathFmt(profile)));
+     lock.setDeletion(true);
+ }

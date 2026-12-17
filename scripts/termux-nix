@@ -198,29 +198,188 @@ http_get() { # url destino
     fi
 }
 
-# Caché del perfil por transacción: `nix-env -q --out-path` se lanzaba varias
-# veces por operación (instalados previos, cierre, verificación, sync). Se
-# invalida en cada mutación del perfil (nix-env -i/-e/--set/--rollback).
+# Caché del perfil por transacción. Backend moderno (M13): `nix profile
+# list --json` (formato v3 de Nix 2.36). Legado: nix-env -q --out-path
+# (prefijos sin binario nix o fixtures de test antiguos).
+_PROFILE_BACKEND=''
 _PROFILE_PATHS_CACHE=''
 _PROFILE_PATHS=()
+_PROFILE_ENTRIES=()
+PROFILE_SEP=$'\x1f'
 
 profile_paths_invalidate() {
     _PROFILE_PATHS_CACHE=''
     _PROFILE_PATHS=()
+    _PROFILE_ENTRIES=()
+}
+
+profile_modern() {
+    if [ -z "$_PROFILE_BACKEND" ]; then
+        local cand
+        for cand in "$PROFILE/bin/nix" "$PREFIX/bin/nix"; do
+            if [ -x "$cand" ]; then
+                _PROFILE_BACKEND=modern
+                break
+            fi
+        done
+        if [ -z "$_PROFILE_BACKEND" ] \
+                && ls -d "$PREFIX"/nix/store/*-nix-*/bin/nix >/dev/null 2>&1; then
+            _PROFILE_BACKEND=modern
+        fi
+        [ -n "$_PROFILE_BACKEND" ] || _PROFILE_BACKEND=legacy
+    fi
+    [ "$_PROFILE_BACKEND" = modern ]
+}
+
+# Carga una vez por transacción. Entradas: elemento<US>attr<US>origen<US>path.
+profile_load() {
+    if [ "$_PROFILE_PATHS_CACHE" = 1 ]; then
+        return 0
+    fi
+    local line elem attr orig path nix_bin
+    local -a entries=() paths=()
+    if profile_modern && nix_bin=$(nix_tool_path nix 2>/dev/null || true) && [ -n "$nix_bin" ]; then
+        local json=''
+        if ! json=$(NIX_CONF_DIR="$CONF_DIR" "$nix_bin" profile list \
+                --profile "$PROFILE" --json 2>/dev/null); then
+            return 1
+        fi
+        while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+            [ -n "$path" ] || continue
+            entries+=("${elem}${PROFILE_SEP}${attr}${PROFILE_SEP}${orig}${PROFILE_SEP}${path}")
+            paths+=("$path")
+        done < <(printf '%s' "$json" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = {}
+els = data.get("elements", {})
+items = els.items() if isinstance(els, dict) else []
+for name, el in items:
+    if not isinstance(el, dict) or not el.get("active", True):
+        continue
+    attr = str(el.get("attrPath", "") or "")
+    orig = str(el.get("originalUrl", "") or "")
+    for path in el.get("storePaths", []) or []:
+        print(f"{name}\x1f{attr}\x1f{orig}\x1f{path}")
+')
+        _PROFILE_ENTRIES=("${entries[@]}")
+        _PROFILE_PATHS=("${paths[@]}")
+        _PROFILE_PATHS_CACHE=1
+        return 0
+    fi
+    # Legado nix-env
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        path=${line##* }
+        entries+=("${PROFILE_SEP}${PROFILE_SEP}${PROFILE_SEP}${path}")
+        paths+=("$path")
+    done < <(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null \
+        | awk 'NF { print $NF }')
+    _PROFILE_ENTRIES=("${entries[@]}")
+    _PROFILE_PATHS=("${paths[@]}")
+    _PROFILE_PATHS_CACHE=1
+    return 0
+}
+
+profile_entries() { # elemento<US>attr<US>origen<US>path
+    profile_load || return 1
+    [ ${#_PROFILE_ENTRIES[@]} -eq 0 ] || printf '%s\n' "${_PROFILE_ENTRIES[@]}"
 }
 
 profile_installed_paths() {
-    if [ "$_PROFILE_PATHS_CACHE" = 1 ]; then
-        [ ${#_PROFILE_PATHS[@]} -eq 0 ] \
-            || printf '%s\n' "${_PROFILE_PATHS[@]}"
+    profile_load || return 1
+    [ ${#_PROFILE_PATHS[@]} -eq 0 ] || printf '%s\n' "${_PROFILE_PATHS[@]}"
+}
+
+# Restaura el enlace del perfil a la generación cuyo destino es target.
+profile_restore_target() { # target store path
+    local target=$1 dir base f bn n best='' bestn=-1 tmp
+    [ -n "$target" ] || return 1
+    dir=$(dirname "$PROFILE")
+    base=$(basename "$PROFILE")
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        [ "$(profile_current_path "$f" 2>/dev/null || true)" = "$target" ] || continue
+        bn=$(basename "$f")
+        n=${bn#"$base"-}
+        n=${n%-link}
+        case "$n" in ''|*[!0-9]*) continue ;; esac
+        if [ "$n" -gt "$bestn" ]; then
+            bestn=$n
+            best=$bn
+        fi
+    done
+    [ -n "$best" ] || { note "no se encontró generation para $target"; return 1; }
+    tmp=$PROFILE.termux-nix.tmp.$$
+    if ln -sfn "$best" "$tmp" && mv -Tf "$tmp" "$PROFILE"; then
+        profile_paths_invalidate
         return 0
     fi
-    local -a paths=()
-    mapfile -t paths < <(nix_tool nix-env -p "$PROFILE" -q --out-path 2>/dev/null \
-        | awk 'NF { print $NF }')
-    _PROFILE_PATHS=("${paths[@]}")
-    _PROFILE_PATHS_CACHE=1
-    [ ${#paths[@]} -eq 0 ] || printf '%s\n' "${paths[@]}"
+    rm -f "$tmp"
+    return 1
+}
+
+profile_generation_links() { # nombres de enlaces de generación del perfil
+    local dir base f
+    dir=$(dirname "$PROFILE")
+    base=$(basename "$PROFILE")
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] && basename "$f"
+    done
+}
+
+# Índice del flake local (packages.tsv: aptName<TAB>attr<TAB>outPath).
+_FLAKE_INDEX_LOADED=''
+declare -A _FLAKE_ATTR_BY_APT=() _FLAKE_OUT_BY_APT=()
+
+flake_dir() {
+    local cand=$CONF_DIR/current/termux-flake
+    if [ -f "$cand/flake.nix" ] || [ -f "$cand/packages.tsv" ]; then
+        printf '%s\n' "$cand"
+        return 0
+    fi
+    cand=$CONF_DIR/termux-flake
+    if [ -f "$cand/flake.nix" ] || [ -f "$cand/packages.tsv" ]; then
+        printf '%s\n' "$cand"
+        return 0
+    fi
+    return 1
+}
+
+flake_index_invalidate() {
+    _FLAKE_INDEX_LOADED=''
+    _FLAKE_ATTR_BY_APT=()
+    _FLAKE_OUT_BY_APT=()
+}
+
+flake_index_load() {
+    [ -n "$_FLAKE_INDEX_LOADED" ] && return 0
+    local dir apt attr out
+    dir=$(flake_dir 2>/dev/null || true)
+    [ -n "$dir" ] || return 1
+    [ -f "$dir/packages.tsv" ] || return 1
+    _FLAKE_ATTR_BY_APT=()
+    _FLAKE_OUT_BY_APT=()
+    while IFS=$'\t' read -r apt attr out; do
+        [ -n "$apt" ] && [ -n "$attr" ] || continue
+        _FLAKE_ATTR_BY_APT[$apt]=$attr
+        _FLAKE_OUT_BY_APT[$apt]=$out
+    done < "$dir/packages.tsv"
+    _FLAKE_INDEX_LOADED=1
+}
+
+# attr del flake para un paquete del catálogo si lo expone con el path dado.
+flake_attr_for() { # pkgname path
+    local apt=$1 path=${2-} out
+    flake_index_load || return 1
+    out=${_FLAKE_OUT_BY_APT[$apt]:-}
+    [ -n "$out" ] || return 1
+    if [ -n "$path" ] && [ "$out" != "$path" ]; then
+        return 1
+    fi
+    printf '%s\n' "${_FLAKE_ATTR_BY_APT[$apt]}"
 }
 
 # Nombre de paquete de un output: termux-meta (pkg=), el catálogo por path o,
@@ -367,26 +526,43 @@ nix_env_rollback() {
 
 lock_acquire() {
     local dir=$STATE_DIR/lock waited=0 pid=''
-    mkdir -p "$STATE_DIR"
-    # flock se libera solo cuando el proceso muere (incluido SIGKILL), que es
-    # justo el caso que dejaba el gestor bloqueado: un pkg interrumpido
-    # dejaba el directorio-lock y el siguiente esperaba 120 s y fallaba
-    # (reproducido en el teléfono, M11). El fallback por PID cubre prefijos
-    # sin flock (util-linux): si el dueño ya no existe, el lock es obsoleto.
+    mkdir -p "$STATE_DIR" "$(dirname "$PROFILE")"
+    # flock se libera solo cuando el proceso muere (incluido SIGKILL).
+    # Se toma en orden fijo perfil -> estado: `nix profile` (parche 0008)
+    # toma $PROFILE.lock y luego el hook toma el lock de estado, así que el
+    # orden evita interbloqueos entre pkg y la CLI nativa.
     if [ "${TERMUX_NIX_LOCK_MODE:-}" != dir ] && command -v flock >/dev/null 2>&1; then
+        while :; do
+            exec 8>>"$PROFILE.lock"
+            if ! flock -w 600 8; then
+                exec 8>&-
+                die "otro proceso lleva más de 600s operando sobre el perfil ($PROFILE.lock)"
+            fi
+            # Nix borra su .lock al soltar; si el inodo quedó desenlazado,
+            # se reintenta con el fichero vigente.
+            if [ -e /proc/self/fd/8 ] && [ -e "$PROFILE.lock" ] \
+                    && [ ! /proc/self/fd/8 -ef "$PROFILE.lock" ]; then
+                exec 8>&-
+                continue
+            fi
+            break
+        done
         exec 9>>"$STATE_DIR/lock.flock"
         if ! flock -w 600 9; then
-            exec 9>&-
+            exec 9>&-; exec 8>&-
             die "otro pkg lleva más de 600s operando ($STATE_DIR/lock.flock)"
         fi
         LOCK_MODE=flock
+        export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
+    # Fallback sin flock (o tests): directorio-lock con PID en estado.
     while :; do
         if mkdir "$dir" 2>/dev/null; then
             printf '%s\n' "$$" > "$dir/pid"
             LOCK_MODE=dir
             trap 'rm -f "$STATE_DIR/lock/pid"; rmdir "$STATE_DIR/lock" 2>/dev/null || true' EXIT
+            export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
             return 0
         fi
         if [ -f "$dir/pid" ]; then
@@ -405,9 +581,13 @@ lock_acquire() {
 
 lock_release() {
     case "${LOCK_MODE:-}" in
-        flock) exec 9>&- ;;
+        flock)
+            exec 9>&-
+            exec 8>&-
+            ;;
         dir) rm -f "$STATE_DIR/lock/pid"; rmdir "$STATE_DIR/lock" 2>/dev/null || true ;;
     esac
+    unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''
     trap - EXIT
 }
@@ -630,9 +810,7 @@ after_profile_change() { # previous generation: activa o revierte el perfil
     if [ "$TIMING" -eq 1 ]; then t0=$SECONDS; fi
     if ! activate_generation "$new" "$prev" keep; then
         note "la activación falló; se revierte el perfil a la generación anterior"
-        # Con el nix-env capturado al inicio de la transacción (el viejo):
-        # tras un auto-upgrade de nix, nix_tool resolvería el nuevo.
-        nix_env_rollback \
+        rollback_profile_to "$prev" \
             || note "AVISO: no se pudo revertir el perfil; revisa con termux-nix status"
         die "cambio de pkg revertido"
     fi
@@ -1024,10 +1202,17 @@ sys.exit(1 if errors else 0)
 PYEOF
 }
 
-# Revierte el perfil hasta la generación indicada (con el nix-env viejo).
-rollback_profile_to() { # generation
+# Revierte el perfil a la generación cuyo destino es target.
+rollback_profile_to() { # generation (store path)
     local target=$1 cur i=0
     [ -n "$target" ] || { note "rollback_profile_to sin generación destino; no se toca el perfil"; return 1; }
+    if profile_modern; then
+        if profile_restore_target "$target"; then
+            return 0
+        fi
+        note "AVISO: el perfil no volvió a la generación destino; revisa con termux-nix status"
+        return 1
+    fi
     while [ "$i" -lt 4 ]; do
         cur=$(profile_current_path || true)
         [ "$cur" = "$target" ] && return 0
@@ -1079,7 +1264,7 @@ install_missing_closure() { # spec-path...
     profile_paths_invalidate
 }
 
-pkg_install() {
+pkg_install_legacy() {
     local arg path specs=() opts=() prev p t_total=0
     for arg in "$@"; do
         case "$arg" in
@@ -1142,7 +1327,7 @@ pkg_install() {
     timing_since total "$t_total"
 }
 
-pkg_remove() {
+pkg_remove_legacy() {
     local arg installed name matches prev force=0 t_total=0
     local -a args=()
     for arg in "$@"; do
@@ -1233,6 +1418,81 @@ verify_catalog_signature() { # tsv sig
     return 1
 }
 
+# Verifica un snapshot publicado (snapshot.json + componentes) y devuelve
+# su id content-addressed. Fail-closed: firma aparte, hashes, tamaño y
+# arquitectura; cualquier discrepancia aborta.
+snapshot_check() { # dir arch
+    python3 - "$1" "$2" <<'PY'
+import hashlib
+import json
+import os
+import sys
+
+root, arch = sys.argv[1], sys.argv[2]
+snap_path = os.path.join(root, "snapshot.json")
+try:
+    with open(snap_path, "r", encoding="utf-8") as fh:
+        snap = json.load(fh)
+except Exception as exc:  # noqa: BLE001
+    sys.exit(f"snapshot.json ilegible: {exc}")
+
+if not isinstance(snap, dict):
+    sys.exit("snapshot.json no es un objeto")
+if snap.get("schema") != 1:
+    sys.exit(f"snapshot schema no soportado: {snap.get('schema')!r}")
+if snap.get("arch") != arch:
+    sys.exit(f"snapshot de arquitectura {snap.get('arch')!r} != {arch!r}")
+comps = snap.get("components")
+if not isinstance(comps, dict):
+    sys.exit("snapshot sin components")
+required = ["catalog.tsv", "catalog.tsv.sig",
+            "termux-flake.tar.gz", "termux-flake.tar.gz.sig"]
+for name in required:
+    if name not in comps:
+        sys.exit(f"snapshot sin componente obligatorio: {name}")
+
+for name, meta in comps.items():
+    if not isinstance(name, str) or os.path.basename(name) != name \
+            or name in ("", ".", ".."):
+        sys.exit(f"componente inválido en snapshot: {name!r}")
+    if not isinstance(meta, dict) or not isinstance(meta.get("sha256"), str):
+        sys.exit(f"componente sin sha256: {name}")
+    path = os.path.join(root, name)
+    if not os.path.isfile(path):
+        sys.exit(f"falta componente del snapshot: {name}")
+    h = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+            size += len(chunk)
+    if h.hexdigest() != meta["sha256"]:
+        sys.exit(f"sha256 no coincide para {name}")
+    if "size" in meta and int(meta["size"]) != size:
+        sys.exit(f"tamaño no coincide para {name}")
+
+canonical = {
+    "arch": snap["arch"],
+    "components": {
+        key: {
+            "sha256": value.get("sha256"),
+            "size": value.get("size"),
+        }
+        for key, value in sorted(comps.items())
+    },
+}
+digest = hashlib.sha256(
+    json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+).hexdigest()
+if snap.get("snapshot") != digest:
+    sys.exit(f"id de snapshot no coincide: {snap.get('snapshot')!r} != {digest!r}")
+print(digest)
+PY
+}
+
 write_flake_registry() { # dir
     local dir=$1 tmp=$CONF_DIR/flake-registry.json.tmp.$$
     printf '{\n  "version": 2,\n  "flakes": [\n    {"from": {"type": "indirect", "id": "termux"}, "to": {"type": "path", "path": "%s"}}\n  ]\n}\n' \
@@ -1268,75 +1528,162 @@ ensure_flake_conf() {
 }
 
 pkg_update() {
-    local cache tmp sig lines
-    local flake_tgz=$CONF_DIR/.termux-flake.tar.gz.$$ flake_sig=$CONF_DIR/.termux-flake.tar.gz.sig.$$
-    local flake_new=$CONF_DIR/termux-flake.new.$$
+    local cache stage snap_id final snap_root arch registry_path lines t_total=0
+    local c ctmp d count=0 current_name prev_snapshot_dir
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
     mkdir -p "$CONF_DIR"
-    tmp=$CATALOG.new.$$
-    sig=$CATALOG.sig.$$
-    # Flake del catálogo (termux-flake.tar.gz firmado): se prepara y verifica
-    # antes de tocar el catálogo; si el mirror aún no lo publica (404/caída)
-    # se conserva el flake actual con aviso.
-    local have_flake=0
-    rm -rf "$flake_new"
-    if http_get "$cache/termux-flake.tar.gz" "$flake_tgz"; then
-        http_get "$cache/termux-flake.tar.gz.sig" "$flake_sig" \
-            || { rm -f "$flake_tgz" "$flake_sig"; die "falta la firma de termux-flake.tar.gz; catálogo no actualizado"; }
-        verify_catalog_signature "$flake_tgz" "$flake_sig" \
-            || { rm -f "$flake_tgz" "$flake_sig"; die "la firma de termux-flake.tar.gz NO es válida; catálogo no actualizado"; }
-        mkdir -p "$flake_new"
-        tar -xzf "$flake_tgz" -C "$flake_new" 2>/dev/null \
-            || { rm -rf "$flake_new"; rm -f "$flake_tgz" "$flake_sig"; die "termux-flake.tar.gz ilegible"; }
-        [ -f "$flake_new/flake.nix" ] \
-            || { rm -rf "$flake_new"; rm -f "$flake_tgz" "$flake_sig"; die "termux-flake.tar.gz sin flake.nix"; }
-        have_flake=1
-        rm -f "$flake_tgz" "$flake_sig"
-    else
-        note "aviso: la cache no publica termux-flake.tar.gz (se conserva el flake actual)"
-        rm -f "$flake_tgz" "$flake_sig"
+    lock_acquire
+    timing_mark lock
+    rm -rf "$CONF_DIR"/.update.* 2>/dev/null || true
+    stage=$CONF_DIR/.update.$$
+    rm -rf "$stage"
+    mkdir -p "$stage"
+
+    update_fail() {
+        local msg=$1
+        rm -rf "$stage"
+        lock_release
+        die "$msg"
+    }
+
+    note "catálogo: $cache/catalog.tsv (snapshot firmado)"
+    http_get "$cache/snapshot.json" "$stage/snapshot.json" \
+        || update_fail "no se pudo descargar snapshot.json; catálogo no actualizado"
+    http_get "$cache/snapshot.json.sig" "$stage/snapshot.json.sig" \
+        || update_fail "falta snapshot.json.sig (firma obligatoria); catálogo no actualizado"
+    verify_catalog_signature "$stage/snapshot.json" "$stage/snapshot.json.sig" \
+        || update_fail "la firma de snapshot.json NO es válida; catálogo no actualizado"
+
+    for c in catalog.tsv catalog.tsv.sig termux-flake.tar.gz termux-flake.tar.gz.sig; do
+        http_get "$cache/$c" "$stage/$c" \
+            || update_fail "no se pudo descargar $c del snapshot; catálogo no actualizado"
+    done
+    verify_catalog_signature "$stage/catalog.tsv" "$stage/catalog.tsv.sig" \
+        || update_fail "la firma de catalog.tsv NO es válida; catálogo no actualizado"
+    verify_catalog_signature "$stage/termux-flake.tar.gz" "$stage/termux-flake.tar.gz.sig" \
+        || update_fail "la firma de termux-flake.tar.gz NO es válida; catálogo no actualizado"
+
+    arch=${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || echo unknown)}
+    if ! snap_id=$(snapshot_check "$stage" "$arch"); then
+        update_fail "snapshot.json incoherente con los archivos o la arquitectura; catálogo no actualizado"
     fi
-    note "catálogo: $cache/catalog.tsv"
-    http_get "$cache/catalog.tsv" "$tmp" || { rm -f "$tmp" "$sig"; rm -rf "$flake_new"; die "no se pudo descargar el catálogo remoto"; }
-    # M10.1: sin excepción. La firma es obligatoria en producción: si no
-    # se puede descargar o no verifica, el catálogo se rechaza siempre
-    # (un 404 tampoco es aceptable: equivaldría a aceptar una respuesta
-    # sin firmar de un espejo o un atacante).
-    http_get "$cache/catalog.tsv.sig" "$sig" \
-        || { rm -f "$tmp" "$sig"; rm -rf "$flake_new"; die "no se pudo descargar catalog.tsv.sig (firma obligatoria); catálogo no actualizado"; }
-    verify_catalog_signature "$tmp" "$sig" \
-        || { rm -f "$tmp" "$sig"; rm -rf "$flake_new"; die "la firma de catalog.tsv NO es válida; catálogo no actualizado"; }
-    cp "$sig" "$CATALOG.sig"
     awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' \
-        "$tmp" || { rm -f "$tmp"; rm -rf "$flake_new"; die "el catálogo remoto no tiene el formato esperado"; }
-    lines=$(wc -l < "$tmp")
-    [ ! -f "$CATALOG" ] || cp -p "$CATALOG" "$CATALOG.bak"
-    mv "$tmp" "$CATALOG"
-    catalog_invalidate
-    if [ "$have_flake" -eq 1 ]; then
-        local flake_old=$CONF_DIR/termux-flake.old.$$
-        rm -rf "$flake_old"
-        if [ -e "$CONF_DIR/termux-flake" ]; then
-            mv "$CONF_DIR/termux-flake" "$flake_old"
-        fi
-        if mv "$flake_new" "$CONF_DIR/termux-flake"; then
-            rm -rf "$flake_old"
-        else
-            if [ -e "$flake_old" ]; then
-                mv "$flake_old" "$CONF_DIR/termux-flake"
-            fi
-            rm -rf "$flake_new"
-            die "no se pudo instalar el flake nuevo; se conserva el anterior"
-        fi
-        write_flake_registry "$CONF_DIR/termux-flake"
-        ensure_flake_conf
-        note "flake del catálogo actualizado ($CONF_DIR/termux-flake)"
+        "$stage/catalog.tsv" \
+        || update_fail "el catálogo del snapshot no tiene el formato esperado"
+    lines=$(wc -l < "$stage/catalog.tsv")
+
+    mkdir -p "$stage/termux-flake"
+    tar -xzf "$stage/termux-flake.tar.gz" -C "$stage/termux-flake" 2>/dev/null \
+        || update_fail "termux-flake.tar.gz ilegible"
+    [ -f "$stage/termux-flake/flake.nix" ] \
+        || update_fail "termux-flake.tar.gz sin flake.nix"
+    timing_mark verify
+
+    snap_root=$CONF_DIR/snapshots
+    mkdir -p "$snap_root"
+    final=$snap_root/$snap_id
+    if [ -d "$final" ] && snapshot_check "$final" "$arch" >/dev/null 2>&1; then
+        rm -rf "$stage"
+    else
+        rm -rf "$final"
+        mv "$stage" "$final" || update_fail "no se pudo publicar el snapshot en $final"
     fi
-    note "catálogo actualizado: $lines paquetes ($CATALOG)"
+
+    # Migración del layout antiguo (catalog.tsv/termux-flake sueltos) a
+    # snapshots/<id> + enlace `current`; todo queda detrás de `current`.
+    if [ ! -L "$CONF_DIR/current" ] \
+            || [ ! -d "$CONF_DIR/$(readlink "$CONF_DIR/current")" ]; then
+        local legacy_name legacy_dir ltmp
+        legacy_name=legacy-$(date -u +%Y%m%dT%H%M%SZ)-$$
+        legacy_dir=$snap_root/$legacy_name
+        mkdir -p "$legacy_dir"
+        if [ -f "$CATALOG" ] && [ ! -L "$CATALOG" ]; then
+            cp -p "$CATALOG" "$legacy_dir/catalog.tsv" \
+                || update_fail "no se pudo conservar el catálogo anterior"
+        fi
+        if [ -f "$CATALOG.sig" ] && [ ! -L "$CATALOG.sig" ]; then
+            cp -p "$CATALOG.sig" "$legacy_dir/catalog.tsv.sig" || true
+        fi
+        if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ]; then
+            cp -a "$CONF_DIR/termux-flake" "$legacy_dir/termux-flake" \
+                || update_fail "no se pudo conservar el flake anterior"
+        fi
+        ltmp=$CONF_DIR/current.tmp.$$
+        rm -f "$ltmp"
+        ln -s "snapshots/$legacy_name" "$ltmp" && mv -Tf "$ltmp" "$CONF_DIR/current" \
+            || update_fail "no se pudo crear el enlace current"
+        prev_snapshot_dir=$legacy_dir
+    else
+        prev_snapshot_dir=$CONF_DIR/$(readlink "$CONF_DIR/current")
+    fi
+
+    if [ ! -L "$CATALOG" ] && [ -f "$prev_snapshot_dir/catalog.tsv" ]; then
+        ctmp=$CONF_DIR/catalog.tsv.new.$$
+        rm -f "$ctmp"
+        ln -s "current/catalog.tsv" "$ctmp" && mv -f "$ctmp" "$CATALOG" \
+            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
+    fi
+    if [ ! -L "$CATALOG.sig" ] && [ -f "$prev_snapshot_dir/catalog.tsv.sig" ]; then
+        ctmp=$CONF_DIR/catalog.tsv.sig.new.$$
+        rm -f "$ctmp"
+        ln -s "current/catalog.tsv.sig" "$ctmp" && mv -f "$ctmp" "$CATALOG.sig" \
+            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
+    fi
+    registry_path=$CONF_DIR/current/termux-flake
+    if [ -f "$prev_snapshot_dir/termux-flake/flake.nix" ]; then
+        write_flake_registry "$registry_path" \
+            || update_fail "no se pudo escribir el registro del flake"
+    fi
+
+    # Un solo cambio atómico (`current`) activa catálogo y flake juntos.
+    ctmp=$CONF_DIR/current.tmp.$$
+    rm -f "$ctmp"
+    ln -s "snapshots/$snap_id" "$ctmp" && mv -Tf "$ctmp" "$CONF_DIR/current" \
+        || update_fail "no se pudo activar el snapshot $snap_id"
+
+    if [ ! -L "$CATALOG" ]; then
+        ctmp=$CONF_DIR/catalog.tsv.new.$$
+        rm -f "$ctmp"
+        ln -s "current/catalog.tsv" "$ctmp" && mv -f "$ctmp" "$CATALOG" \
+            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
+    fi
+    if [ ! -L "$CATALOG.sig" ] && [ -f "$CONF_DIR/current/catalog.tsv.sig" ]; then
+        ctmp=$CONF_DIR/catalog.tsv.sig.new.$$
+        rm -f "$ctmp"
+        ln -s "current/catalog.tsv.sig" "$ctmp" && mv -f "$ctmp" "$CATALOG.sig" \
+            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
+    fi
+    write_flake_registry "$registry_path" \
+        || update_fail "no se pudo escribir el registro del flake"
+    ensure_flake_conf
+    if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ]; then
+        rm -rf "$CONF_DIR/termux-flake"
+    fi
+
+    # Retención de snapshots locales: actual + 2 anteriores (los store paths
+    # y NAR no se tocan aquí).
+    current_name=$(basename "$(readlink "$CONF_DIR/current")")
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        [ "$(basename "$d")" = "$current_name" ] && continue
+        count=$((count + 1))
+        if [ "$count" -ge 2 ]; then
+            rm -rf "$d"
+        fi
+    done < <(ls -1dt "$snap_root"/* 2>/dev/null || true)
+
+    catalog_invalidate
+    flake_index_invalidate
+    timing_mark switch
+    note "catálogo actualizado: $lines paquetes (snapshot ${snap_id:0:12}…)"
+    lock_release
+    timing_since total "$t_total"
 }
 
 # pkg upgrade: sustituye cada paquete instalado por su versión del catálogo.
-pkg_upgrade() {
+pkg_upgrade_legacy() {
     local path name want have cand prev changed=0 t_total=0
     local -a installed=() desired=()
     timing_start
@@ -1400,7 +1747,7 @@ pkg_upgrade() {
 }
 
 # pkg reinstall: regenera el entorno con el paquete del catálogo y reactiva.
-pkg_reinstall() {
+pkg_reinstall_legacy() {
     local name path prev p t_total=0
     local -a installed=() desired=()
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
@@ -1444,7 +1791,7 @@ pkg_reinstall() {
 }
 
 # pkg rollback: vuelve a la generación anterior del perfil y la activa.
-pkg_rollback() {
+pkg_rollback_legacy() {
     local prev t_total=0
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
@@ -1458,6 +1805,422 @@ pkg_rollback() {
     after_profile_change "$prev"
     lock_release
     timing_since total "$t_total"
+}
+
+
+# ---------------------------------------------------------------------------
+# M13: pkg sobre `nix profile` nativo (perfil compartido, manifest.json v3)
+# ---------------------------------------------------------------------------
+
+nix_profile_dl_opts() {
+    printf '%s\n' --option narinfo-cache-negative-ttl 0 \
+        --option stalled-download-timeout 60 \
+        --option connect-timeout 10 \
+        --option filetransfer-retry-attempts 3
+}
+
+pkg_install_modern() {
+    local arg path attr out p t_total=0
+    local -a user_opts=() installables=() resolved=() missing=() realized=()
+    for arg in "$@"; do
+        case "$arg" in
+            -* ) user_opts+=("$arg") ;;
+            /* )
+                [ -e "$arg" ] || die "no existe: $arg"
+                installables+=("$arg")
+                ;;
+            * )
+                if path=$(catalog_lookup "$arg"); then
+                    if attr=$(flake_attr_for "$arg" "$path" 2>/dev/null); then
+                        installables+=("termux#$attr")
+                    else
+                        installables+=("$path")
+                    fi
+                elif [ "${arg#*/}" != "$arg" ] || [ "${arg#*#}" != "$arg" ]; then
+                    # store path o expresión/flake nix (p.ej. nixpkgs#hola)
+                    installables+=("$arg")
+                else
+                    die "no está en el catálogo: $arg (pkg update)"
+                fi
+                ;;
+        esac
+    done
+    [ ${#installables[@]} -gt 0 ] || die "nada que instalar"
+    require_python3
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
+    lock_acquire
+    timing_mark lock
+    prev=$(profile_current_path || true)
+    local prev_snap=$STATE_DIR/.prev-installed.$$
+    local -a _prev_paths=()
+    mapfile -t _prev_paths < <(profile_installed_paths || true)
+    installed_snapshot "$prev_snap" "${_prev_paths[@]}"
+    local -a dl_opts=()
+    mapfile -t dl_opts < <(nix_profile_dl_opts)
+
+    # 1) Resolver/realizar las salidas explícitas (respeta substituters y
+    #    require-sigs de nix.conf). El flake aporta procedencia (originalUrl/
+    #    attrPath) cuando el paquete está expuesto; si no, store path directo.
+    if ! out=$(nix_tool nix build --no-link --print-out-paths \
+            "${dl_opts[@]}" "${user_opts[@]}" "${installables[@]}" 2>/dev/null); then
+        rm -f "$prev_snap"
+        die "no se pudo resolver/descargar: ${installables[*]}"
+    fi
+    timing_mark resolve
+    mapfile -t resolved <<< "$out"
+    for p in "${resolved[@]}"; do
+        [ -n "$p" ] && realized+=("$p")
+    done
+
+    # 2) Cierre de dependencias que falta en el perfil y se añade en la MISMA
+    #    invocación de `nix profile add` (una sola generación).
+    local -A have=()
+    for p in "${_prev_paths[@]}" "${realized[@]}"; do
+        [ -n "$p" ] && have[$p]=1
+    done
+    if [ ${#realized[@]} -gt 0 ]; then
+        local closure=''
+        closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
+            "${realized[@]}" 2>/dev/null || true)
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            [ -n "${have[$p]:-}" ] && continue
+            have[$p]=1
+            missing+=("$p")
+        done <<< "$closure"
+    fi
+    timing_mark closure
+
+    # 3) Escritura nativa sobre el perfil compartido. El hook del parche 0008
+    #    se omite (TERMUX_NIX_NO_ACTIVATE=1): pkg dirige lock, verify, y
+    #    activación en una transacción con rollback.
+    if ! nix_tool nix profile add --profile "$PROFILE" \
+            "${dl_opts[@]}" "${user_opts[@]}" \
+            "${installables[@]}" "${missing[@]}"; then
+        rm -f "$prev_snap"
+        die "falló nix profile add; el perfil no se modificó"
+    fi
+    profile_paths_invalidate
+    timing_mark install
+
+    local -a new_paths=()
+    while IFS= read -r p; do [ -n "$p" ] && new_paths+=("$p"); done < <(profile_installed_paths || true)
+    if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
+        note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
+        rollback_profile_to "$prev" || true
+        rm -f "$prev_snap"
+        die "instalación rechazada (Conflicts/dependencias)"
+    fi
+    timing_mark verify
+    rm -f "$prev_snap"
+    after_profile_change "$prev"
+    lock_release
+    timing_since total "$t_total"
+}
+
+pkg_remove_modern() {
+    local arg prev force=0 t_total=0 elem attr orig path pname hit
+    local -a args=() remove_elems=()
+    for arg in "$@"; do
+        case "$arg" in
+            --force) force=1 ;;
+            *) args+=("$arg") ;;
+        esac
+    done
+    [ ${#args[@]} -gt 0 ] || die "uso: pkg remove PAQUETE..."
+    require_python3
+    local -A matched=() seen=()
+    while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+        [ -n "$path" ] || continue
+        pname=$(package_name_of "$path" || true)
+        hit=0
+        for arg in "${args[@]}"; do
+            if [ -n "$elem" ] && [ "$elem" = "$arg" ]; then
+                hit=1; matched[$arg]=1
+            fi
+            local target=${pname:-$elem}
+            case "$target" in
+                "$arg"|"$arg"-*|*"-${arg}-"*) hit=1; matched[$arg]=1 ;;
+            esac
+        done
+        [ "$hit" -eq 1 ] || continue
+        if [ "$force" -ne 1 ] && [ -n "$pname" ] && [ -f "$CONF_DIR/essential.txt" ] \
+                && grep -qxF "$pname" "$CONF_DIR/essential.txt"; then
+            die "paquete Essential, no se elimina: $pname (usa --force si sabes lo que haces)"
+        fi
+        if [ -n "$elem" ] && [ -z "${seen[$elem]:-}" ]; then
+            seen[$elem]=1
+            remove_elems+=("$elem")
+        fi
+    done < <(profile_entries)
+    for arg in "${args[@]}"; do
+        [ -n "${matched[$arg]:-}" ] || die "no instalado: $arg"
+    done
+    [ ${#remove_elems[@]} -gt 0 ] || die "no instalado"
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
+    lock_acquire
+    timing_mark lock
+    prev=$(profile_current_path || true)
+    if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+        die "falló nix profile remove"
+    fi
+    profile_paths_invalidate
+    timing_mark remove
+    after_profile_change "$prev"
+    lock_release
+    timing_since total "$t_total"
+}
+
+# Sustituye elementos del perfil (remove+add) en una transacción visible:
+# todos los generation intermedios creados se retiran; queda uno solo y el
+# rollback vuelve a la transacción anterior.
+tx_cleanup_intermediate() { # fichero con enlaces de generación previos
+    local list_before=$1 cur f bn target dir base
+    dir=$(dirname "$PROFILE")
+    base=$(basename "$PROFILE")
+    cur=$(readlink "$PROFILE" 2>/dev/null || true)
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        bn=$(basename "$f")
+        grep -qxF "$bn" "$list_before" 2>/dev/null && continue
+        [ "$bn" = "$(basename "$cur")" ] && continue
+        target=$(profile_current_path "$f" 2>/dev/null || true)
+        [ "$target" = "${TX_OLD_TARGET:-}" ] && continue
+        rm -f "$f"
+    done
+}
+
+pkg_upgrade_modern() {
+    local path name want have cand changed=0 prev p elem attr orig t_total=0
+    local -a remove_elems=() add_installables=() new_paths=()
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
+    require_python3
+    lock_acquire
+    timing_mark lock
+    prev=$(profile_current_path || true)
+    local prev_snap=$STATE_DIR/.prev-installed.$$
+    local -a old_paths=()
+    mapfile -t old_paths < <(profile_installed_paths || true)
+    installed_snapshot "$prev_snap" "${old_paths[@]}"
+    local -A removed=()
+    while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+        [ -n "$path" ] || continue
+        name=$(package_name_of "$path" || true)
+        want=''
+        [ -z "$name" ] || want=$(catalog_lookup "$name" || true)
+        if [ -n "$want" ] && [ "$want" != "$path" ]; then
+            have=$(package_version_of "$path")
+            cand=$(catalog_version "$name" || true)
+            # Solo se sube de versión; un catálogo viejo no degrada lo instalado.
+            if [ -z "$have" ] || [ -z "$cand" ] || ! version_newer "$have" "$cand"; then
+                printf 'actualiza %s: %s -> %s\n' "$name" "${have:-?}" "${cand:-?}"
+                changed=1
+                if [ -n "$elem" ] && [ -z "${removed[$elem]:-}" ]; then
+                    removed[$elem]=1
+                    remove_elems+=("$elem")
+                fi
+                if attr=$(flake_attr_for "$name" "$want" 2>/dev/null); then
+                    add_installables+=("termux#$attr")
+                else
+                    add_installables+=("$want")
+                fi
+            fi
+        fi
+    done < <(profile_entries)
+    timing_mark plan
+    if [ "$changed" -eq 0 ]; then
+        note "todo está ya en la versión del catálogo"
+        rm -f "$prev_snap"
+        lock_release
+        timing_since total "$t_total"
+        return 0
+    fi
+    local links_before=$STATE_DIR/.upgrade-links.$$
+    profile_generation_links > "$links_before"
+    local -a dl_opts=()
+    mapfile -t dl_opts < <(nix_profile_dl_opts)
+    TX_OLD_TARGET=$prev
+    if [ ${#remove_elems[@]} -gt 0 ]; then
+        if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+            rm -f "$prev_snap" "$links_before"
+            die "falló nix profile remove en upgrade"
+        fi
+    fi
+    if [ ${#add_installables[@]} -gt 0 ]; then
+        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
+            rollback_profile_to "$prev" || true
+            rm -f "$prev_snap" "$links_before"
+            die "falló nix profile add en upgrade; perfil revertido"
+        fi
+    fi
+    # Cierre de los elementos activos (una invocación más si falta algo).
+    local -a active=() missing=()
+    mapfile -t active < <(profile_installed_paths || true)
+    local -A have=()
+    for p in "${active[@]}"; do [ -n "$p" ] && have[$p]=1; done
+    local closure=''
+    closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
+        "${active[@]}" 2>/dev/null || true)
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        [ -n "${have[$p]:-}" ] && continue
+        have[$p]=1
+        missing+=("$p")
+    done <<< "$closure"
+    if [ ${#missing[@]} -gt 0 ]; then
+        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}"; then
+            rollback_profile_to "$prev" || true
+            rm -f "$prev_snap" "$links_before"
+            die "falló completar el cierre en upgrade; perfil revertido"
+        fi
+    fi
+    tx_cleanup_intermediate "$links_before"
+    rm -f "$links_before"
+    profile_paths_invalidate
+    timing_mark install
+    mapfile -t new_paths < <(profile_installed_paths || true)
+    if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
+        note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
+        rollback_profile_to "$prev" || true
+        rm -f "$prev_snap"
+        die "upgrade rechazado (Conflicts/dependencias)"
+    fi
+    timing_mark verify
+    rm -f "$prev_snap"
+    after_profile_change "$prev"
+    lock_release
+    timing_since total "$t_total"
+}
+
+pkg_reinstall_modern() {
+    local name path want attr prev p elem attr2 orig t_total=0
+    [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
+    require_python3
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
+    lock_acquire
+    timing_mark lock
+    prev=$(profile_current_path || true)
+    local prev_orig=$prev
+    local -a old_paths=()
+    mapfile -t old_paths < <(profile_installed_paths || true)
+    local prev_snap=$STATE_DIR/.prev-installed.$$
+    installed_snapshot "$prev_snap" "${old_paths[@]}"
+    local -a dl_opts=()
+    mapfile -t dl_opts < <(nix_profile_dl_opts)
+    for name in "$@"; do
+        path=$(catalog_lookup "$name") || { rm -f "$prev_snap"; die "no está en el catálogo: $name (pkg update)"; }
+        local -a remove_elems=()
+        while IFS="$PROFILE_SEP" read -r elem attr2 orig p; do
+            [ -n "$p" ] || continue
+            [ "$(package_name_of "$p" || true)" = "$name" ] || continue
+            [ -n "$elem" ] && remove_elems+=("$elem")
+        done < <(profile_entries)
+        local links_before=$STATE_DIR/.reinstall-links.$$
+        profile_generation_links > "$links_before"
+        TX_OLD_TARGET=$prev
+        if [ ${#remove_elems[@]} -gt 0 ]; then
+            if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+                rm -f "$prev_snap" "$links_before"
+                die "falló nix profile remove en reinstall"
+            fi
+        fi
+        if attr=$(flake_attr_for "$name" "$path" 2>/dev/null); then
+            want="termux#$attr"
+        else
+            want=$path
+        fi
+        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
+            rollback_profile_to "$prev_orig" || true
+            rm -f "$prev_snap" "$links_before"
+            die "falló nix profile add en reinstall; perfil revertido"
+        fi
+        # cierre de lo activo
+        local -a active=() missing=()
+        mapfile -t active < <(profile_installed_paths || true)
+        local -A have=()
+        for p in "${active[@]}"; do [ -n "$p" ] && have[$p]=1; done
+        local closure=''
+        closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
+            "${active[@]}" 2>/dev/null || true)
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            [ -n "${have[$p]:-}" ] && continue
+            have[$p]=1; missing+=("$p")
+        done <<< "$closure"
+        if [ ${#missing[@]} -gt 0 ]; then
+            nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}" \
+                || { rollback_profile_to "$prev_orig" || true; rm -f "$prev_snap" "$links_before"; die "falló cierre en reinstall"; }
+        fi
+        tx_cleanup_intermediate "$links_before"
+        rm -f "$links_before"
+        profile_paths_invalidate
+        note "reinstalado $name"
+    done
+    timing_mark install
+    local -a new_paths=()
+    mapfile -t new_paths < <(profile_installed_paths || true)
+    if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
+        note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
+        rollback_profile_to "$prev_orig" || true
+        rm -f "$prev_snap"
+        die "reinstall rechazado (Conflicts/dependencias)"
+    fi
+    timing_mark verify
+    rm -f "$prev_snap"
+    after_profile_change "$prev_orig"
+    lock_release
+    timing_since total "$t_total"
+}
+
+pkg_rollback_modern() {
+    local prev t_total=0
+    timing_start
+    if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
+    lock_acquire
+    timing_mark lock
+    prev=$(profile_current_path || true)
+    NIX_CONF_DIR="$CONF_DIR" nix_tool nix profile rollback --profile "$PROFILE" \
+        || { lock_release; die "no hay generación anterior"; }
+    profile_paths_invalidate
+    timing_mark rollback
+    after_profile_change "$prev"
+    lock_release
+    timing_since total "$t_total"
+}
+
+pkg_list_installed_modern() {
+    local elem attr orig path name
+    local -A seen=()
+    while IFS="$PROFILE_SEP" read -r elem attr orig path; do
+        [ -n "$path" ] || continue
+        name=$(package_name_of "$path" || true)
+        if [ -n "$name" ]; then
+            [ -n "${seen[$name]:-}" ] || { seen[$name]=1; printf '%s\n' "$name"; }
+        elif [ -n "$elem" ] && [ -z "${seen[$elem]:-}" ]; then
+            seen[$elem]=1
+            printf '%s\n' "$elem"
+        fi
+    done < <(profile_entries)
+}
+
+pkg_install() {
+    if profile_modern; then pkg_install_modern "$@"; else pkg_install_legacy "$@"; fi
+}
+pkg_remove() {
+    if profile_modern; then pkg_remove_modern "$@"; else pkg_remove_legacy "$@"; fi
+}
+pkg_upgrade() {
+    if profile_modern; then pkg_upgrade_modern "$@"; else pkg_upgrade_legacy "$@"; fi
+}
+pkg_reinstall() {
+    if profile_modern; then pkg_reinstall_modern "$@"; else pkg_reinstall_legacy "$@"; fi
+}
+pkg_rollback() {
+    if profile_modern; then pkg_rollback_modern; else pkg_rollback_legacy; fi
 }
 
 pkg_search() {
@@ -1540,7 +2303,13 @@ cmd_pkg() {
         upgrade) pkg_upgrade ;;
         reinstall) pkg_reinstall "$@" ;;
         rollback) pkg_rollback ;;
-        list-installed|list) nix_tool nix-env -p "$PROFILE" -q --installed ;;
+        list-installed|list)
+            if profile_modern; then
+                pkg_list_installed_modern
+            else
+                nix_tool nix-env -p "$PROFILE" -q --installed
+            fi
+            ;;
         search) pkg_search "$@" ;;
         info|show) pkg_info "$@" ;;
         files) pkg_files "$@" ;;

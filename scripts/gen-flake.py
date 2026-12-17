@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -352,13 +353,54 @@ FLAKE_NIX = '''{
         (n: { name = n; value = packages.${n}; })
         (builtins.filter (n: builtins.hasAttr n packages)
           [ "hello" "ripgrep" "git" "python" "vim" "neovim" ]));
+
+      # termuxpkgs (M15): biblioteca empaquetada junto al flake. Se importa
+      # perezosamente; si faltan herramientas del toolchain en el catálogo,
+      # mkDerivation falla con mensaje claro al forzarse.
+      termuxpkgs = import ./termuxpkgs/default.nix {
+        pkgs = packages;
+        inherit system;
+      };
+      requiredTools = [
+        "bash" "coreutils" "findutils" "gawk" "grep" "sed" "tar" "gzip"
+        "bzip2" "xz-utils" "patch" "make" "binutils" "clang" "pkg-config"
+        "patchelf" "git"
+      ];
+      hasToolchain = builtins.all (n: builtins.hasAttr n packages) requiredTools;
+
+      appNames = builtins.filter (n:
+        builtins.hasAttr n packages
+        && builtins.hasAttr "mainProgram" packages.${n}.meta)
+        [ "hello" "ripgrep" "vim" "neovim" "python" "git" "fish" "nano"
+          "curl" "7zip" "bash" "coreutils" "openssl" ];
+      apps = builtins.listToAttrs (map (n: {
+        name = n;
+        value = {
+          type = "app";
+          program = "${packages.${n}}/bin/${packages.${n}.meta.mainProgram}";
+        };
+      }) appNames);
     in {
       packages.${system} = packages;
       legacyPackages.${system} = packages;
       checks.${system} = canaries;
+      apps.${system} = apps;
+      devShells.${system} = if hasToolchain then {
+        default = termuxpkgs.mkShell {
+          name = "termux-dev-shell";
+          packages = with packages; [ bash coreutils findutils grep sed git ];
+          shellHook = "echo termuxpkgs devShell";
+        };
+      } else { };
+      templates.default = {
+        path = ./templates/default;
+        description = "Proyecto mínimo con termux + termuxpkgs (Android/Bionic)";
+      };
+      lib.termuxpkgs = termuxpkgs;
     };
 }
 '''
+
 
 
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
@@ -453,6 +495,24 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     }
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
+    # Índice ligero para que pkg sepa qué paquetes del catálogo están expuestos
+    # por el flake con el mismo store path (procedencia para nix profile).
+    with (out_dir / "packages.tsv").open("w", encoding="utf-8") as fh:
+        for attr in sorted(exposed):
+            e = exposed[attr]
+            fh.write(f"{e['aptName']}\t{e['attr']}\t{e['outPath']}\n")
+    # Biblioteca termuxpkgs + plantilla mínima dentro del flake publicado.
+    repo_tp = Path(__file__).resolve().parent.parent / "nix" / "termuxpkgs"
+    if repo_tp.is_dir():
+        dest_tp = out_dir / "termuxpkgs"
+        if dest_tp.exists():
+            shutil.rmtree(dest_tp)
+        shutil.copytree(repo_tp, dest_tp)
+        tpl = out_dir / "templates" / "default"
+        tpl.mkdir(parents=True, exist_ok=True)
+        example = repo_tp / "examples" / "hello-flake" / "flake.nix"
+        if example.is_file():
+            shutil.copy2(example, tpl / "flake.nix")
     return report
 
 

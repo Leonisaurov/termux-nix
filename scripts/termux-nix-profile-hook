@@ -1,0 +1,267 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# termux-nix-profile-hook: hook del port Bionic invocado por `nix` tras
+# mutar un perfil (parche 0008: nix profile add/remove/upgrade/rollback).
+#
+# Mantiene la coherencia S1 entre el perfil nativo de Nix y el prefijo:
+#   - solo actúa sobre el perfil predeterminado activado
+#     ($PREFIX/nix/var/nix/profiles/default);
+#   - completa el cierre en el PERFIL en la MISMA transacción visible
+#     (un único generation final: se retiran los enlaces intermedios de la
+#     generación, de modo que `nix profile rollback` vuelve a la transacción
+#     anterior y no a un estado intermedio);
+#   - activa la generación en $PREFIX con termux-nix-activate (journal,
+#     conffiles y rollback), y revierte el enlace del perfil si la
+#     activación falla;
+#   - si otro proceso mantiene el lock del perfil, el llamador de Nix ya lo
+#     sujeta (parche 0008) o pkg lo sujeta y exporta
+#     TERMUX_NIX_PROFILE_LOCKED=1; aquí solo se toma el lock de estado.
+#
+# Uso interno: termux-nix-profile-hook PROFILE [add|remove|upgrade|rollback]
+# No forma parte de la CLI del usuario. Salida 0 si no hay nada que hacer.
+set -uo pipefail
+
+profile_arg=${1-}
+cmd=${2:-change}
+[ -n "$profile_arg" ] || exit 0
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+NIX_ROOT=${NIX_ROOT:-$PREFIX/nix}
+STATE_DIR=$NIX_ROOT/var/lib/termux-nix
+CONF_DIR=$NIX_ROOT/etc
+TARGET_PROFILE=${TERMUX_NIX_ACTIVATED_PROFILE:-$NIX_ROOT/var/nix/profiles/default}
+export NIX_CONF_DIR="$CONF_DIR"
+
+note() { printf 'termux-nix-profile-hook: %s\n' "$*" >&2; }
+die() { note "$*"; exit 1; }
+
+resolve_link() { # ruta -> destino final tras cadena de symlinks
+    local link=$1 target
+    while [ -L "$link" ]; do
+        target=$(readlink "$link") || return 1
+        case "$target" in
+            /*) link=$target ;;
+            *) link=$(dirname "$link")/$target ;;
+        esac
+    done
+    printf '%s\n' "$link"
+}
+
+# Solo el perfil que se materializa en $PREFIX.
+if [ "$profile_arg" != "$TARGET_PROFILE" ]; then
+    pa=$(resolve_link "$profile_arg" 2>/dev/null || printf '%s\n' "$profile_arg")
+    ta=$(resolve_link "$TARGET_PROFILE" 2>/dev/null || printf '%s\n' "$TARGET_PROFILE")
+    [ "$pa" = "$ta" ] || exit 0
+fi
+[ -f "$CONF_DIR/nix.conf" ] || exit 0
+[ -d "$NIX_ROOT" ] || exit 0
+
+find_tool() { # nombre -> binario del perfil/prefix/store de Nix
+    local tool=$1 cand
+    for cand in "$TARGET_PROFILE/bin/$tool" "$PREFIX/bin/$tool"; do
+        [ -x "$cand" ] && { printf '%s\n' "$cand"; return 0; }
+    done
+    cand=$(ls -d "$NIX_ROOT"/store/*-nix-*/bin/"$tool" 2>/dev/null | head -1 || true)
+    [ -n "$cand" ] && [ -x "$cand" ] && { printf '%s\n' "$cand"; return 0; }
+    return 1
+}
+
+find_python() {
+    local cand
+    for cand in "$PREFIX/bin/python3" "$TARGET_PROFILE/bin/python3"; do
+        [ -x "$cand" ] && { printf '%s\n' "$cand"; return 0; }
+    done
+    command -v python3 2>/dev/null || true
+}
+
+restore_profile_symlink() { # profile destino (basename o ruta)
+    local profile=$1 target=$2 tmp
+    tmp=$profile.hook.tmp.$$
+    if ln -sfn "$target" "$tmp" && mv -Tf "$tmp" "$profile"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+restore_profile_to_target() { # profile target_resuelto
+    local profile=$1 target=$2 dir base f bn n best='' bestn=-1
+    [ -n "$target" ] || return 1
+    dir=$(dirname "$profile")
+    base=$(basename "$profile")
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        [ "$(resolve_link "$f" 2>/dev/null || true)" = "$target" ] || continue
+        bn=${f##*/}
+        n=${bn#"$base"-}
+        n=${n%-link}
+        case "$n" in ''|*[!0-9]*) continue ;; esac
+        if [ "$n" -gt "$bestn" ]; then
+            bestn=$n
+            best=$f
+        fi
+    done
+    [ -n "$best" ] || return 1
+    restore_profile_symlink "$profile" "$(basename "$best")"
+}
+
+new_target=$(resolve_link "$profile_arg" 2>/dev/null || true)
+[ -d "$new_target" ] || exit 0
+
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+LOCK_CMD=''
+for cand in "$(command -v flock 2>/dev/null || true)" "$PREFIX/bin/flock"; do
+    [ -n "$cand" ] && [ -x "$cand" ] && { LOCK_CMD=$cand; break; }
+done
+if [ -n "$LOCK_CMD" ]; then
+    exec 8>>"$STATE_DIR/lock.flock" || die "no se pudo abrir el lock de estado"
+    "$LOCK_CMD" -w 600 8 || die "tiempo agotado esperando el lock de estado"
+fi
+
+prev=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
+nix_bin=$(find_tool nix || true)
+nix_store=$(find_tool nix-store || true)
+py=$(find_python || true)
+
+profile_dir=$(dirname "$profile_arg")
+profile_base=$(basename "$profile_arg")
+
+list_profile_paths() { # profile -> una ruta de store por línea
+    "$nix_bin" profile list --profile "$1" --json 2>/dev/null | "$py" -c '
+import json, sys
+data = json.load(sys.stdin)
+seen = set()
+for element in data.get("elements", {}).values():
+    if not element.get("active", True):
+        continue
+    for path in element.get("storePaths", []):
+        if path not in seen:
+            seen.add(path)
+            print(path)
+' 2>/dev/null
+}
+
+# Completa el cierre del perfil (S1) en una sola transacción visible.
+complete_closure() {
+    local nix_bin=$1 nix_store=$2 py=$3 profile=$4
+    [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ] || return 0
+    local paths closure p
+    local -a path_arr=() missing=()
+    mapfile -t path_arr < <(list_profile_paths "$profile")
+    [ ${#path_arr[@]} -gt 0 ] || return 0
+    closure=$("$nix_store" --query --requisites "${path_arr[@]}" 2>/dev/null) || return 0
+    local -A have=()
+    for p in "${path_arr[@]}"; do have[$p]=1; done
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        [ -n "${have[$p]:-}" ] && continue
+        have[$p]=1
+        missing+=("$p")
+    done <<< "$closure"
+    [ ${#missing[@]} -gt 0 ] || return 0
+
+    local old_link old_abs before_dir before_base f bn target
+    old_link=$(readlink "$profile" 2>/dev/null || true)
+    old_abs=$(resolve_link "$profile" 2>/dev/null || true)
+    before_dir=$(dirname "$profile")
+    before_base=$(basename "$profile")
+    local -A before_links=()
+    for f in "$before_dir/$before_base"-*-link; do
+        [ -L "$f" ] && before_links[${f##*/}]=1
+    done
+
+    note "completando el cierre: ${#missing[@]} dependencias"
+    if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+            NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+            NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+            "$nix_bin" profile add --profile "$profile" \
+            --option narinfo-cache-negative-ttl 0 \
+            --option stalled-download-timeout 60 \
+            --option connect-timeout 10 \
+            --option filetransfer-retry-attempts 3 \
+            "${missing[@]}"; then
+        note "falló completar el cierre; se revierte el perfil"
+        if [ -n "$prev" ]; then
+            restore_profile_to_target "$profile" "$prev" || true
+        elif [ -n "$old_link" ]; then
+            restore_profile_symlink "$profile" "$old_link" || true
+        fi
+        return 1
+    fi
+
+    # Un único generation visible: quitar enlaces intermedios creados por
+    # esta transacción (el de la orden Nix padre y los del hijo), nunca los
+    # generations previos ni el generation final actual.
+    local final_link final_abs
+    final_link=$(readlink "$profile" 2>/dev/null || true)
+    final_abs=$(resolve_link "$profile" 2>/dev/null || true)
+    local old_path
+    for f in "$before_dir/$before_base"-*-link; do
+        [ -L "$f" ] || continue
+        bn=${f##*/}
+        [ "$bn" = "$(basename "$final_link")" ] && continue
+        # Los generations preexistentes se conservan (histórico/rollback).
+        [ -n "${before_links[$bn]:-}" ] && continue
+        target=$(resolve_link "$f" 2>/dev/null || true)
+        [ "$target" = "$final_abs" ] && continue
+        if [ -n "$prev" ] && [ "$target" = "$prev" ]; then
+            continue
+        fi
+        rm -f "$f"
+    done
+    # El enlace que era current antes del hijo (generation intermedia del
+    # padre) ya existía en before_links; se retira explícitamente si no es
+    # el prev ni el final, para que rollback vuelva a la transacción previa.
+    if [ -n "$old_link" ] && [ "$old_link" != "$final_link" ]; then
+        case "$old_link" in
+            /*) old_path=$old_link ;;
+            *) old_path=$before_dir/$old_link ;;
+        esac
+        if [ -L "$old_path" ]; then
+            target=$(resolve_link "$old_path" 2>/dev/null || true)
+            if [ "$target" != "$final_abs" ] && [ "$target" != "$prev" ]; then
+                rm -f "$old_path"
+            fi
+        fi
+    fi
+    return 0
+}
+
+if [ "$cmd" = add ] || [ "$cmd" = upgrade ]; then
+    if ! complete_closure "$nix_bin" "$nix_store" "$py" "$profile_arg"; then
+        exit 1
+    fi
+fi
+
+new_target=$(resolve_link "$profile_arg" 2>/dev/null || true)
+[ -d "$new_target" ] || exit 0
+
+if [ "$new_target" = "$prev" ]; then
+    exit 0
+fi
+
+engine=$NIX_ROOT/bin/termux-nix-activate
+if [ ! -x "$engine" ]; then
+    note "aviso: falta $engine; el perfil cambió pero \$PREFIX no se activa"
+    exit 0
+fi
+
+journal=$STATE_DIR/activation.tsv
+args=(--prefix "$PREFIX" --generation "$new_target" --journal "$journal" \
+      --on-collision keep \
+      --protect "$PREFIX/bin/pkg" --protect "$PREFIX/var" --protect "$NIX_ROOT")
+if [ -n "$prev" ] && [ -d "$prev" ] && [ -f "$journal" ]; then
+    args+=(--upgrade-from "$prev")
+elif [ -f "$journal" ] && [ -z "$prev" ]; then
+    die "hay una activación previa sin generación anterior registrada; ejecuta pkg status"
+fi
+
+if ! "$engine" "${args[@]}"; then
+    note "la activación falló; se revierte el perfil a la generación anterior"
+    if [ -n "$prev" ]; then
+        restore_profile_to_target "$profile_arg" "$prev" \
+            || note "AVISO: no se encontró el generation de $prev para revertir"
+    fi
+    exit 1
+fi
+printf '%s\n' "$new_target" > "$STATE_DIR/activation.current"
+exit 0

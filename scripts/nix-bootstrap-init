@@ -193,7 +193,7 @@ install_termux_nix() {
         dir=$(dirname "$0")
     fi
     mkdir -p "$NIX_ROOT/bin"
-    for name in termux-nix termux-nix-activate termux-nix-bootstrap; do
+    for name in termux-nix termux-nix-activate termux-nix-bootstrap termux-nix-profile-hook; do
         src=$dir/$name
         if [ ! -f "$src" ]; then
             [ "$name" = termux-nix ] && die "no existe --termux-nix: $src"
@@ -224,6 +224,23 @@ import_catalog() {
     fi
     cp "$src" "$CONF_DIR/catalog.tsv"
     note "catálogo importado: $CONF_DIR/catalog.tsv"
+}
+
+link_default_profile() {
+    local home=${HOME:-} link target
+    [ -n "$home" ] && [ -d "$home" ] || return 0
+    link=$home/.nix-profile
+    target=$PREFIX/nix/var/nix/profiles/default
+    { [ -e "$target" ] || [ -L "$target" ]; } || return 0
+    if [ -L "$link" ] || [ ! -e "$link" ]; then
+        if ln -sfn "$target" "$link"; then
+            note "perfil por defecto de Nix: $link -> $target"
+        else
+            note "AVISO: no se pudo crear el enlace $link"
+        fi
+    else
+        note "AVISO: $link existe y no es un enlace simbólico; no se modifica"
+    fi
 }
 
 main() {
@@ -353,6 +370,7 @@ main() {
         fi
     fi
 
+    link_default_profile
     install_termux_nix
     import_catalog
 

@@ -118,6 +118,16 @@ class GenFlakeTests(unittest.TestCase):
             data = json.loads((out / "catalog.json").read_text())
             self.assertEqual(data["system"], "x86_64-android")
             self.assertEqual(set(data["packages"]), {"hello", "libiconv"})
+            index = (out / "packages.tsv").read_text().splitlines()
+            self.assertEqual(sorted(index),
+                             sorted([f"hello\thello\t{HELLO_OUT}",
+                                     f"libiconv\tlibiconv\t{LIBICONV_OUT}"]))
+            self.assertTrue((out / "termuxpkgs" / "default.nix").is_file())
+            self.assertTrue((out / "templates" / "default" / "flake.nix").is_file())
+            self.assertIn("termuxpkgs", flake)
+            self.assertIn("apps.${system}", flake)
+            self.assertIn("devShells.${system}", flake)
+            self.assertIn("templates.default", flake)
             pkg = data["packages"]["hello"]
             self.assertEqual(pkg["outPath"], HELLO_OUT)
             self.assertEqual(pkg["publishedDrvPath"], HELLO_DRV)

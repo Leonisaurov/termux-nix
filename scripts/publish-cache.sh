@@ -437,10 +437,11 @@ fi
 if [ "$all_processed" -eq 1 ]; then
   cp "$CATALOG_OUT" "$INDEX/catalog.tsv"
 else
-  # Índice parcial: no publicar catálogo/flake que prometan paths sin
+  # Índice parcial: no publicar catálogo/flake/snapshot que prometan paths sin
   # narinfo todavía; se regeneran cuando el índice esté completo.
   rm -f "$INDEX/catalog.tsv" "$INDEX/catalog.tsv.sig" \
-        "$INDEX/termux-flake.tar.gz" "$INDEX/termux-flake.tar.gz.sig"
+        "$INDEX/termux-flake.tar.gz" "$INDEX/termux-flake.tar.gz.sig" \
+        "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"
 fi
 # Fusionar paquetes propios en el catálogo (sustituyen su fila si existía).
 if [ "$all_processed" -eq 1 ] && [ -s "$INDEX/own-catalog.tsv" ]; then
@@ -503,6 +504,7 @@ print(json.dumps(manifest, indent=2, sort_keys=True))
 PY
 # Firma de metadatos: el cliente verifica catalog.tsv/manifest.json contra
 # la clave pública embarcada (keys/catalog-metadata.pub.pem) antes de usarlos.
+SNAPSHOT_ID=''
 if [ -n "${METADATA_KEY_FILE:-}" ] && [ "$all_processed" -eq 1 ]; then
   [ -f "$METADATA_KEY_FILE" ] || die "falta METADATA_KEY_FILE: $METADATA_KEY_FILE"
   meta_files=("$INDEX/catalog.tsv" "$INDEX/manifest.json" "$MANIFEST_OUT")
@@ -512,9 +514,58 @@ if [ -n "${METADATA_KEY_FILE:-}" ] && [ "$all_processed" -eq 1 ]; then
   bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "${meta_files[@]}"
   cp "$INDEX/catalog.tsv.sig" "$CATALOG_OUT.sig"
   cp "$INDEX/manifest.json.sig" "$MANIFEST_OUT.sig"
-  note "metadatos firmados: catalog.tsv, manifest.json${meta_files[3]:+, termux-flake.tar.gz}"
+  # Snapshot firmado: ata catálogo, flake y manifiesto de esta publicación
+  # (una firma por archivo no garantiza que pertenezcan al mismo snapshot).
+  rm -f "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"
+  python3 - "$INDEX" "$ARCH" "$WORK/snapshot-$ARCH.id" <<'PY'
+import hashlib, json, sys, time
+from pathlib import Path
+index, arch, sid_out = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+names = ["catalog.tsv", "catalog.tsv.sig", "termux-flake.tar.gz",
+         "termux-flake.tar.gz.sig", "manifest.json", "manifest.json.sig",
+         "nix-cache-info"]
+comps = {}
+for name in names:
+    path = index / name
+    if not path.is_file():
+        continue
+    h = hashlib.sha256()
+    size = 0
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+            size += len(chunk)
+    comps[name] = {"sha256": h.hexdigest(), "size": size}
+required = ["catalog.tsv", "catalog.tsv.sig", "termux-flake.tar.gz",
+            "termux-flake.tar.gz.sig"]
+missing = [n for n in required if n not in comps]
+if missing:
+    raise SystemExit(f"snapshot incompleto: faltan {missing}")
+canonical = {
+    "arch": arch,
+    "components": {k: {"sha256": v["sha256"], "size": v["size"]}
+                   for k, v in sorted(comps.items())},
+}
+sid = hashlib.sha256(
+    json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+).hexdigest()
+snap = {
+    "schema": 1,
+    "arch": arch,
+    "snapshot": sid,
+    "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "components": comps,
+}
+(index / "snapshot.json").write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n")
+sid_out.write_text(sid + "\n")
+PY
+  SNAPSHOT_ID=$(cat "$WORK/snapshot-$ARCH.id")
+  bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$INDEX/snapshot.json"
+  note "snapshot firmado: $SNAPSHOT_ID (catalog.tsv + termux-flake.tar.gz + manifest.json)"
+  note "metadatos firmados: catalog.tsv, manifest.json${meta_files[3]:+, termux-flake.tar.gz}, snapshot.json"
 elif [ "$all_processed" -eq 1 ]; then
-  note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json quedan sin firmar (solo desarrollo)"
+  note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json/snapshot quedan sin firmar (solo desarrollo)"
+  rm -f "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"
 else
   note "índice parcial: sin firma de metadatos hasta completar los tars"
 fi
@@ -532,6 +583,9 @@ else
     for sig in "$CATALOG_OUT.sig" "$MANIFEST_OUT.sig"; do
       if [ -f "$sig" ]; then upload_files+=("$sig"); fi
     done
+    for snapfile in "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"; do
+      if [ -f "$snapfile" ]; then upload_files+=("$snapfile"); fi
+    done
   fi
   ok=0
   for attempt in 1 2 3; do
@@ -544,6 +598,90 @@ else
     sleep 20
   done
   [ "$ok" -eq 1 ] || die "no se pudo subir el índice acumulado"
+fi
+
+# Histórico reproducible: se guarda una copia direccionada por id del
+# snapshot (catálogo + flake + firma) en el Release `catalog-snapshots`.
+# Retención explícita: índice de los últimos 20 snapshots; los NAR son
+# inmutables/compartidos y no se duplican ni se borran aquí.
+if [ "$all_processed" -eq 1 ] && [ -n "$SNAPSHOT_ID" ] && [ -f "$INDEX/snapshot.json" ]; then
+  if [ -n "${GH_TOKEN:-}" ]; then
+    hist_tag=catalog-snapshots
+    if ! gh release view "$hist_tag" --repo "$REPO" >/dev/null 2>&1; then
+      gh release create "$hist_tag" --repo "$REPO" --title "$hist_tag" \
+        --notes "Snapshots históricos del catálogo termux-nix (catálogo, flake perezoso y firmas direccionados por id; los NAR se comparten por store path)." \
+        || note "aviso: no se pudo crear el Release $hist_tag"
+    fi
+    hist_idx=$WORK/snapshots-$ARCH.json
+    rm -f "$hist_idx"
+    gh release download "$hist_tag" --repo "$REPO" --dir "$WORK" \
+      --pattern "snapshots-$ARCH.json" --clobber 2>/dev/null || true
+    if python3 - "$hist_idx" "$SNAPSHOT_ID" "$ARCH" "$INDEX/snapshot.json" <<'PY'
+import json, sys
+from pathlib import Path
+idx_path, sid, arch, snap_path = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
+snap = json.loads(snap_path.read_text())
+entries = []
+if idx_path.is_file():
+    try:
+        data = json.loads(idx_path.read_text())
+        entries = data.get("snapshots", []) if isinstance(data, dict) else []
+    except Exception:
+        entries = []
+if any(e.get("snapshot") == sid for e in entries if isinstance(e, dict)):
+    raise SystemExit(3)
+assets = {
+    "snapshot.json": f"snapshot-{arch}-{sid}.json",
+    "snapshot.json.sig": f"snapshot-{arch}-{sid}.json.sig",
+    "catalog.tsv": f"catalog-{arch}-{sid}.tsv",
+    "catalog.tsv.sig": f"catalog-{arch}-{sid}.tsv.sig",
+    "termux-flake.tar.gz": f"flake-{arch}-{sid}.tar.gz",
+    "termux-flake.tar.gz.sig": f"flake-{arch}-{sid}.tar.gz.sig",
+}
+entry = {
+    "snapshot": sid,
+    "arch": arch,
+    "generated": snap.get("generated", ""),
+    "components": snap.get("components", {}),
+    "assets": assets,
+}
+entries.append(entry)
+# Retención de metadatos: últimos 20; los assets de los retirados se borran.
+entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
+removed = entries[:-20]
+entries = entries[-20:]
+pruned = [name for e in removed for name in (e.get("assets") or {}).values()]
+out = {"schema": 1, "arch": arch, "retention": 20,
+       "note": "NARs compartidos por store path; no se duplican por snapshot.",
+       "snapshots": entries}
+idx_path.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
+Path(str(idx_path) + ".removed").write_text("\n".join(pruned))
+PY
+    then
+      mkdir -p "$WORK/snapshot-assets"
+      cp "$INDEX/snapshot.json" "$WORK/snapshot-assets/snapshot-$ARCH-$SNAPSHOT_ID.json"
+      cp "$INDEX/snapshot.json.sig" "$WORK/snapshot-assets/snapshot-$ARCH-$SNAPSHOT_ID.json.sig"
+      cp "$INDEX/catalog.tsv" "$WORK/snapshot-assets/catalog-$ARCH-$SNAPSHOT_ID.tsv"
+      cp "$INDEX/catalog.tsv.sig" "$WORK/snapshot-assets/catalog-$ARCH-$SNAPSHOT_ID.tsv.sig"
+      cp "$INDEX/termux-flake.tar.gz" "$WORK/snapshot-assets/flake-$ARCH-$SNAPSHOT_ID.tar.gz"
+      cp "$INDEX/termux-flake.tar.gz.sig" "$WORK/snapshot-assets/flake-$ARCH-$SNAPSHOT_ID.tar.gz.sig"
+      gh release upload "$hist_tag" "$WORK"/snapshot-assets/* --repo "$REPO" --clobber \
+        || note "aviso: falló subir assets del snapshot histórico"
+      gh release upload "$hist_tag" "$hist_idx" --repo "$REPO" --clobber \
+        || note "aviso: falló actualizar snapshots-$ARCH.json"
+      if [ -f "$hist_idx.removed" ]; then
+        while IFS= read -r old_asset; do
+          [ -n "$old_asset" ] || continue
+          gh release delete-asset "$hist_tag" "$old_asset" --repo "$REPO" --yes >/dev/null 2>&1 || true
+        done < "$hist_idx.removed"
+      fi
+      note "snapshot histórico publicado: $hist_tag/$SNAPSHOT_ID"
+    else
+      note "snapshot $SNAPSHOT_ID ya estaba en el histórico de $ARCH"
+    fi
+  else
+    note "aviso: sin GH_TOKEN; snapshot histórico no archivado"
+  fi
 fi
 
 note "publicación terminada: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos, shard_next=$shard_next"

@@ -1,0 +1,708 @@
+#!/usr/bin/env python3
+"""Tests M13: pkg sobre `nix profile` (backend moderno con Nix simulado).
+
+No requieren Nix real: un fake `nix` implementa `profile list/add/remove/
+rollback/upgrade` con manifest.json v3, generaciones y procedencia, y un
+fake `nix-store --query --requisites` devuelve cierres declarados.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "termux-nix"
+HOOK = ROOT / "scripts" / "termux-nix-profile-hook"
+
+FAKE_NIX = r'''#!/usr/bin/env python3
+import json, os, re, shutil, sys
+from pathlib import Path
+
+root = Path(os.environ.get("FAKE_NIX_ROOT", "/tmp/fake-nix"))
+store = Path(os.environ["FAKE_STORE"])
+profile_dir = Path(os.environ["FAKE_PROFILE_DIR"])
+default_profile = profile_dir / "default"
+system = os.environ.get("FAKE_SYSTEM", "x86_64-android")
+log_path = root / "log.jsonl"
+args = sys.argv[1:]
+
+
+def run_port_hook(sub):
+    if os.environ.get("TERMUX_NIX_NO_ACTIVATE") == "1":
+        return
+    hook = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr")) / "nix/bin/termux-nix-profile-hook"
+    if not hook.is_file():
+        return
+    import subprocess
+    env = dict(os.environ)
+    for key in ("TERMUX_NIX_PROFILE_LOCKED", "TERMUX_NIX_NO_ACTIVATE"):
+        env.pop(key, None)
+    r = subprocess.run(["bash", str(hook), str(default_profile), sub], env=env)
+    if r.returncode != 0:
+        sys.exit(r.returncode)
+
+def log(entry):
+    entry.update({"argv": args})
+    with log_path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+
+def flake_map():
+    path = root / "flake-map.tsv"
+    out = {}
+    if path.is_file():
+        for line in path.read_text().splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3:
+                out[parts[1]] = parts[2]
+                out[parts[0]] = parts[2]
+    return out
+
+def resolve_installable(spec):
+    fmap = flake_map()
+    if spec.startswith("termux#"):
+        attr = spec.split("#", 1)[1]
+        if attr not in fmap:
+            sys.exit(f"fake nix: atributo desconocido {spec}")
+        path = fmap[attr]
+        if not Path(path).is_dir():
+            sys.exit(f"fake nix: output inexistente {path}")
+        return ("flake", attr, path)
+    if spec.startswith("/"):
+        if not Path(spec).is_dir():
+            sys.exit(f"fake nix: store path inexistente {spec}")
+        return ("path", None, spec)
+    sys.exit(f"fake nix: installable no soportado {spec}")
+
+def resolve_profile(explicit=None):
+    prof = Path(explicit) if explicit else default_profile
+    link = prof
+    seen = 0
+    while link.is_symlink() and seen < 20:
+        link = Path(os.path.normpath(str(link.parent / os.readlink(link))))
+        seen += 1
+    return prof, link
+
+def load_manifest(profile):
+    _prof, current = resolve_profile(profile)
+    mf = current / "manifest.json"
+    if mf.is_file():
+        return json.loads(mf.read_text())
+    return {"version": 3, "elements": {}}
+
+def generation_links():
+    out = []
+    for p in profile_dir.glob("default-*-link"):
+        m = re.match(r"default-(\d+)-link$", p.name)
+        if m and p.is_symlink():
+            out.append((int(m.group(1)), p))
+    out.sort()
+    return out
+
+def next_generation_number():
+    nums = [n for n, _p in generation_links()]
+    return (nums[-1] + 1) if nums else 1
+
+def build_generation(manifest):
+    num = next_generation_number()
+    gen = store / f"fakegen-{num}"
+    if gen.exists():
+        shutil.rmtree(gen)
+    gen.mkdir(parents=True)
+    for el in manifest.get("elements", {}).values():
+        if not el.get("active", True):
+            continue
+        for sp in el.get("storePaths", []):
+            src = Path(sp)
+            if not src.is_dir():
+                continue
+            for f in sorted(src.rglob("*")):
+                rel = f.relative_to(src)
+                if rel.parts and rel.parts[0] == "nix-support":
+                    continue
+                dst = gen / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if f.is_dir():
+                    dst.mkdir(parents=True, exist_ok=True)
+                elif f.is_symlink() or f.is_file():
+                    if dst.exists() or dst.is_symlink():
+                        dst.unlink()
+                    os.symlink(str(f), str(dst))
+    (gen / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    link = profile_dir / f"default-{num}-link"
+    if link.exists() or link.is_symlink():
+        link.unlink()
+    os.symlink(str(gen), str(link))
+    tmp = profile_dir / f".default.tmp.{os.getpid()}"
+    if tmp.exists() or tmp.is_symlink():
+        tmp.unlink()
+    os.symlink(link.name, str(tmp))
+    os.replace(str(tmp), str(default_profile))
+    return gen
+
+def element_name_for_path(path):
+    base = Path(path).name
+    parts = base.split("-", 1)
+    name = parts[1] if len(parts) == 2 else base
+    m = re.match(r"(.+?)(-\d.*)?$", name)
+    return (m.group(1) if m else name) or base
+
+cmd = args[0] if args else ""
+if cmd == "build":
+    specs = []
+    i = 1
+    while i < len(args):
+        a = args[i]
+        if a == "--option":
+            i += 3
+        elif a.startswith("-"):
+            i += 1
+        else:
+            specs.append(a); i += 1
+    outs = []
+    for spec in specs:
+        _kind, _attr, path = resolve_installable(spec)
+        outs.append(path)
+    log({"cmd": "build", "installables": specs})
+    print("\n".join(outs))
+    sys.exit(0)
+
+if cmd == "profile" and len(args) >= 2:
+    sub = args[1]
+    profile = None
+    rest = []
+    i = 2
+    while i < len(args):
+        a = args[i]
+        if a == "--profile":
+            profile = args[i + 1]; i += 2
+        elif a == "--option":
+            i += 3
+        elif a.startswith("-"):
+            rest.append(a); i += 1
+        else:
+            rest.append(a); i += 1
+    profile = profile or str(default_profile)
+    if sub == "list":
+        manifest = load_manifest(profile)
+        log({"cmd": "profile list", "profile": profile})
+        if "--json" in rest:
+            print(json.dumps(manifest, sort_keys=True))
+        else:
+            for name, el in sorted(manifest.get("elements", {}).items()):
+                print(name, " ".join(el.get("storePaths", [])))
+        sys.exit(0)
+    if sub == "add":
+        manifest = load_manifest(profile)
+        elems = manifest.setdefault("elements", {})
+        for spec in rest:
+            kind, attr, path = resolve_installable(spec)
+            el = {"storePaths": [path], "active": True, "priority": 5}
+            if kind == "flake":
+                name = attr
+                el["attrPath"] = f"packages.{system}.{attr}"
+                el["originalUrl"] = "flake:termux"
+                el["url"] = "path:" + str(root / "flake-dir")
+            else:
+                name = element_name_for_path(path)
+                existing = None
+                for k, v in elems.items():
+                    if v.get("storePaths") == [path]:
+                        existing = k
+                if existing:
+                    continue
+            old = elems.get(name)
+            if old and old.get("originalUrl") == el.get("originalUrl") \
+                    and old.get("attrPath") == el.get("attrPath") \
+                    and old.get("storePaths") == el.get("storePaths"):
+                continue
+            if old and old.get("storePaths") != el.get("storePaths") \
+                    and old.get("attrPath") == el.get("attrPath") \
+                    and old.get("originalUrl") == el.get("originalUrl"):
+                # Nix real avisa "already added" y no actualiza.
+                continue
+            elems[name] = el
+        log({"cmd": "profile add", "profile": profile, "installables": rest})
+        build_generation(manifest)
+        run_port_hook("add")
+        sys.exit(0)
+    if sub == "remove":
+        manifest = load_manifest(profile)
+        elems = manifest.setdefault("elements", {})
+        matched = []
+        for name in list(elems):
+            el = elems[name]
+            for spec in rest:
+                if spec == name or spec in el.get("storePaths", []):
+                    matched.append(name)
+                    break
+        for name in set(matched):
+            del elems[name]
+        log({"cmd": "profile remove", "profile": profile,
+             "elements": rest, "removed": sorted(set(matched))})
+        build_generation(manifest)
+        run_port_hook("remove")
+        sys.exit(0)
+    if sub == "rollback":
+        current = None
+        if default_profile.is_symlink():
+            target = Path(os.readlink(default_profile))
+            m = re.match(r"default-(\d+)-link$", target.name)
+            if m:
+                current = int(m.group(1))
+        candidates = [n for n, _p in generation_links() if current is None or n < current]
+        if not candidates:
+            sys.exit("fake nix: no hay generación anterior")
+        dst = f"default-{max(candidates)}-link"
+        tmp = profile_dir / f".default.tmp.{os.getpid()}"
+        if tmp.exists() or tmp.is_symlink():
+            tmp.unlink()
+        os.symlink(dst, str(tmp))
+        os.replace(str(tmp), str(default_profile))
+        log({"cmd": "profile rollback", "profile": profile, "to": dst})
+        run_port_hook("rollback")
+        sys.exit(0)
+    if sub == "upgrade":
+        manifest = load_manifest(profile)
+        elems = manifest.setdefault("elements", {})
+        fmap = flake_map()
+        changed = False
+        for name, el in elems.items():
+            if "attrPath" not in el:
+                continue
+            if "--all" not in rest and name not in rest:
+                continue
+            attr = el["attrPath"].split(".")[-1]
+            if attr not in fmap:
+                continue
+            new_path = fmap[attr]
+            if el.get("storePaths") != [new_path]:
+                el["storePaths"] = [new_path]
+                changed = True
+        log({"cmd": "profile upgrade", "profile": profile, "elements": rest})
+        if changed:
+            build_generation(manifest)
+            run_port_hook("upgrade")
+        sys.exit(0)
+sys.exit(f"fake nix: orden no soportada {args}")
+'''
+
+FAKE_NIX_STORE = r'''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+root = Path(os.environ.get("FAKE_NIX_ROOT", "/tmp/fake-nix"))
+closure_path = root / "closure.json"
+closure = json.loads(closure_path.read_text()) if closure_path.is_file() else {}
+args = sys.argv[1:]
+if "--query" in args and "--requisites" in args:
+    paths = [a for a in args if a.startswith("/")]
+    out = []
+    seen = set()
+    def visit(p):
+        if p in seen:
+            return
+        seen.add(p)
+        out.append(p)
+        for dep in closure.get(p, []):
+            visit(dep)
+    for p in paths:
+        visit(p)
+    for p in out:
+        print(p)
+    sys.exit(0)
+sys.exit(f"fake nix-store: orden no soportada {args}")
+'''
+
+
+class ModernBase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.prefix = self.base / "usr"
+        self.nix_root = self.prefix / "nix"
+        self.store = self.nix_root / "store"
+        self.conf = self.nix_root / "etc"
+        self.state = self.nix_root / "var" / "lib" / "termux-nix"
+        self.profiles = self.nix_root / "var" / "nix" / "profiles"
+        for d in (self.store, self.conf, self.state, self.profiles,
+                  self.prefix / "bin", self.nix_root / "bin"):
+            d.mkdir(parents=True, exist_ok=True)
+        self.fake_root = self.base / "fake"
+        self.fake_root.mkdir()
+        self.flake_dir = self.conf / "current" / "termux-flake"
+        self.flake_dir.mkdir(parents=True)
+        (self.flake_dir / "flake.nix").write_text("{}\n")
+        (self.nix_root / "etc" / "nix.conf").write_text(
+            "experimental-features = nix-command flakes\n"
+            "substituters = https://example.invalid/cache\n"
+            f"system = x86_64-android\n")
+        # Fake nix / nix-store estables en $PREFIX/bin (fuera de generaciones).
+        self.nix = self.prefix / "bin" / "nix"
+        self.nix.write_text(FAKE_NIX)
+        self.nix.chmod(0o755)
+        ns = self.prefix / "bin" / "nix-store"
+        ns.write_text(FAKE_NIX_STORE)
+        ns.chmod(0o755)
+        # Motor de activación real.
+        engine = self.nix_root / "bin" / "termux-nix-activate"
+        source = (ROOT / "scripts" / "termux-nix-activate").read_text()
+        engine.write_text(source.replace(
+            "#!/data/data/com.termux/files/usr/bin/bash",
+            "#!/usr/bin/env bash", 1))
+        engine.chmod(0o755)
+        self.engine = engine
+        shutil.copy2(HOOK, self.nix_root / "bin" / "termux-nix-profile-hook")
+        (self.nix_root / "bin" / "termux-nix-profile-hook").chmod(0o755)
+        # Generación inicial vacía (como el perfil del bootstrap).
+        self.gen1 = self.store / "fakegen-1"
+        self.gen1.mkdir()
+        (self.gen1 / "manifest.json").write_text(
+            json.dumps({"version": 3, "elements": {}}))
+        (self.profiles / "default-1-link").symlink_to(self.gen1)
+        (self.profiles / "default").symlink_to("default-1-link")
+        self.profile = self.profiles / "default"
+        self.env = {
+            **os.environ,
+            "PREFIX": str(self.prefix),
+            "HOME": str(self.base / "home"),
+            "PATH": f"{self.prefix / 'bin'}:{os.environ['PATH']}",
+            "FAKE_NIX_ROOT": str(self.fake_root),
+            "FAKE_STORE": str(self.store),
+            "FAKE_PROFILE_DIR": str(self.profiles),
+            "FAKE_SYSTEM": "x86_64-android",
+            "TERMUX_NIX_TIMING": "1",
+        }
+        (self.base / "home").mkdir()
+
+    def add_pkg(self, name, version, dirname, files=None, control=None,
+                meta_pkg=None):
+        p = self.store / dirname
+        (p / "bin").mkdir(parents=True)
+        for fname, body in (files or {name: f"#!/bin/sh\necho {name}\n"}).items():
+            (p / "bin" / fname).write_text(body)
+            (p / "bin" / fname).chmod(0o755)
+        (p / "nix-support").mkdir()
+        (p / "nix-support" / "termux-meta").write_text(
+            f"pkg={meta_pkg or name}\nversion={version}\narch=x86_64\n")
+        for kind, body in (control or {}).items():
+            (p / "nix-support" / "control").mkdir(exist_ok=True)
+            (p / "nix-support" / "control" / kind).write_text(body)
+        return p
+
+    def set_catalog(self, rows):
+        (self.conf / "catalog.tsv").write_text(
+            "".join(f"{n}\t{v}\t{p}\n" for n, v, p in rows))
+
+    def set_flake_map(self, rows):
+        (self.fake_root / "flake-map.tsv").write_text(
+            "".join(f"{n}\t{n}\t{p}\n" for n, _v, p in rows))
+        (self.flake_dir / "packages.tsv").write_text(
+            "".join(f"{n}\t{n}\t{p}\n" for n, _v, p in rows))
+
+    def set_closure(self, mapping):
+        (self.fake_root / "closure.json").write_text(json.dumps(mapping))
+
+    def log_entries(self):
+        path = self.fake_root / "log.jsonl"
+        if not path.is_file():
+            return []
+        return [json.loads(l) for l in path.read_text().splitlines() if l]
+
+    def clear_log(self):
+        path = self.fake_root / "log.jsonl"
+        if path.exists():
+            path.unlink()
+
+    def run_pkg(self, *args, check=True):
+        r = subprocess.run(["bash", str(SCRIPT), "pkg", *args],
+                           capture_output=True, text=True, env=self.env)
+        if check and r.returncode != 0:
+            self.fail(f"pkg {' '.join(args)} falló ({r.returncode}):\n"
+                      f"{r.stdout}\n{r.stderr}")
+        return r
+
+    def run_raw(self, *args, check=True):
+        r = subprocess.run(["bash", str(SCRIPT), *args],
+                           capture_output=True, text=True, env=self.env)
+        if check and r.returncode != 0:
+            self.fail(f"termux-nix {' '.join(args)} falló:\n{r.stdout}\n{r.stderr}")
+        return r
+
+    def profile_json(self):
+        r = subprocess.run([str(self.nix), "profile", "list", "--profile",
+                            str(self.profile), "--json"],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def link_text(self, name="default"):
+        return os.readlink(self.profiles / name)
+
+    def install_base_hello(self):
+        hello = self.add_pkg("hello", "2.12.3-1",
+                             "a" * 32 + "-termux-hello-2.12.3-1-x86_64")
+        dep = self.add_pkg("libfoo", "1.0",
+                           "b" * 32 + "-termux-libfoo-1.0-x86_64",
+                           files={"libfoo.so": "fake"})
+        self.set_catalog([("hello", "2.12.3-1", hello)])
+        self.set_flake_map([("hello", "2.12.3-1", hello)])
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        return hello, dep
+
+
+class PkgModernTests(ModernBase):
+    def test_pkg_install_usa_nix_profile_y_una_sola_generacion(self):
+        hello, dep = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertEqual(len(adds), 1, adds)
+        installables = adds[0]["installables"]
+        self.assertIn("termux#hello", installables)
+        self.assertIn(str(dep), installables)
+        self.assertNotIn(str(hello), installables)
+        manifest = self.profile_json()
+        hello_el = manifest["elements"]["hello"]
+        self.assertEqual(hello_el["attrPath"], "packages.x86_64-android.hello")
+        self.assertEqual(hello_el["originalUrl"], "flake:termux")
+        self.assertEqual(hello_el["storePaths"], [str(hello)])
+        # Cierre añadido como elemento store-path; activación materializó el prefijo.
+        all_paths = [p for el in manifest["elements"].values()
+                     for p in el["storePaths"]]
+        self.assertEqual(sorted(all_paths), sorted([str(hello), str(dep)]))
+        self.assertTrue((self.prefix / "bin" / "hello").is_symlink())
+        out = subprocess.run([str(self.prefix / "bin" / "hello")],
+                             capture_output=True, text=True)
+        self.assertIn("hello", out.stdout)
+        # pkg list-installed lee el mismo perfil
+        listed = self.run_pkg("list-installed").stdout.split()
+        self.assertIn("hello", listed)
+        self.assertIn("libfoo", listed)
+
+    def test_nix_profile_add_visible_desde_pkg_sin_reiniciar(self):
+        hello, _dep = self.install_base_hello()
+        r = subprocess.run([str(self.nix), "profile", "add", "--profile",
+                            str(self.profile), "termux#hello"],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        listed = self.run_pkg("list-installed").stdout.split()
+        self.assertIn("hello", listed)
+        self.assertEqual(self.profile_json()["elements"]["hello"]["storePaths"],
+                         [str(hello)])
+
+    def test_remove_cruzado_y_essential(self):
+        hello, _dep = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        # Eliminar con la CLI nativa y comprobar pkg list-installed.
+        r = subprocess.run([str(self.nix), "profile", "remove", "--profile",
+                            str(self.profile), "hello"],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("hello", self.run_pkg("list-installed").stdout.split())
+        # Reinstalar y eliminar remotamente con pkg remove.
+        self.run_pkg("install", "hello")
+        self.run_pkg("remove", "hello")
+        self.assertNotIn("hello", self.profile_json()["elements"])
+        removes = [e for e in self.log_entries()
+                   if e.get("cmd") == "profile remove"]
+        self.assertTrue(removes)
+        self.assertIn("hello", removes[-1]["elements"])
+        # Essential no se elimina sin --force.
+        self.run_pkg("install", "hello")
+        (self.conf / "essential.txt").write_text("hello\n")
+        r = self.run_pkg("remove", "hello", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Essential", r.stderr)
+        self.run_pkg("remove", "hello", "--force")
+        self.assertNotIn("hello", self.profile_json()["elements"])
+
+    def test_rollback_nativo_y_activacion(self):
+        hello, dep = self.install_base_hello()
+        second = self.add_pkg("second", "5.3", "c" * 32 + "-termux-second-5.3-x86_64",
+                              files={"second": "#!/bin/sh\necho second\n"})
+        self.set_catalog([("hello", "2.12.3-1", hello),
+                          ("second", "5.3", second)])
+        self.set_flake_map([("hello", "2.12.3-1", hello),
+                            ("second", "5.3", second)])
+        self.set_closure({str(hello): [str(dep)], str(dep): [],
+                          str(second): []})
+        self.run_pkg("install", "hello")
+        self.run_pkg("install", "second")
+        self.assertTrue((self.prefix / "bin" / "second").is_symlink())
+        self.run_pkg("rollback")
+        self.assertTrue(any(e.get("cmd") == "profile rollback"
+                            for e in self.log_entries()))
+        listed = self.run_pkg("list-installed").stdout.split()
+        self.assertIn("hello", listed)
+        self.assertNotIn("second", listed)
+        self.assertFalse((self.prefix / "bin" / "second").exists()
+                         or (self.prefix / "bin" / "second").is_symlink())
+        # Rollback nativo directo también es visible para pkg.
+        r = subprocess.run([str(self.nix), "profile", "rollback", "--profile",
+                            str(self.profile)],
+                           capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.run_pkg("list-installed").stdout.strip(), "")
+
+    def test_sin_flake_entry_usa_store_path(self):
+        hello, dep = self.install_base_hello()
+        self.set_flake_map([])  # catálogo con paquete no expuesto en el flake
+        (self.flake_dir / "packages.tsv").write_text("")
+        self.run_pkg("install", "hello")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertEqual(len(adds), 1)
+        self.assertIn(str(hello), adds[0]["installables"])
+        self.assertIn(str(dep), adds[0]["installables"])
+        self.assertNotIn("termux#hello", adds[0]["installables"])
+        self.assertIn(str(hello),
+                      [p for el in self.profile_json()["elements"].values()
+                       for p in el["storePaths"]])
+
+    def test_upgrade_deja_una_sola_generacion_visible_y_conserva_procedencia(self):
+        hello, dep1 = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        links_after_install = sorted(p.name for p in self.profiles.glob("default-*-link"))
+        self.assertEqual(links_after_install,
+                         ["default-1-link", "default-2-link"])
+        hello2 = self.add_pkg("hello", "2.13.0",
+                              "d" * 32 + "-termux-hello-2.13.0-1-x86_64",
+                              files={"hello": "#!/bin/sh\necho hello2\n"})
+        dep2 = self.add_pkg("libfoo", "2.0",
+                            "e" * 32 + "-termux-libfoo-2.0-x86_64",
+                            files={"libfoo.so": "fake2"})
+        self.set_catalog([("hello", "2.13.0", hello2),
+                          ("libfoo", "2.0", dep2)])
+        self.set_flake_map([("hello", "2.13.0", hello2)])
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello2}\n")
+        self.set_closure({str(hello2): [str(dep2)], str(dep2): []})
+        self.clear_log()
+        out = self.run_pkg("upgrade")
+        self.assertIn("actualiza hello", out.stdout)
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertTrue(adds)
+        # Una sola generación nueva visible; sin intermedios.
+        links = sorted(p.name for p in self.profiles.glob("default-*-link"))
+        self.assertEqual(len(links), 3, links)
+        self.assertIn("default-1-link", links)
+        self.assertIn("default-2-link", links)
+        self.assertIn(os.readlink(self.profile), links)
+        manifest = self.profile_json()
+        paths = sorted(p for el in manifest["elements"].values()
+                       for p in el["storePaths"])
+        self.assertEqual(paths, sorted([str(hello2), str(dep2)]))
+        self.assertEqual(manifest["elements"]["hello"]["attrPath"],
+                         "packages.x86_64-android.hello")
+        # rollback vuelve a la generación previa (v1) y se activa.
+        self.run_pkg("rollback")
+        manifest = self.profile_json()
+        paths = sorted(p for el in manifest["elements"].values()
+                       for p in el["storePaths"])
+        self.assertEqual(paths, sorted([str(hello), str(dep1)]))
+        self.assertTrue((self.prefix / "bin" / "hello").is_symlink())
+
+
+class HookTests(ModernBase):
+    def setUp(self):
+        super().setUp()
+        # Perfil con activación previa: gen1 activo, gen2 nuevo.
+        self.gen2 = self.store / "fakegen-2"
+        (self.gen2 / "bin").mkdir(parents=True)
+        self.hello, self.dep = self.install_base_hello()
+        (self.gen2 / "bin" / "hello").symlink_to(
+            self.hello / "bin" / "hello")
+        (self.gen2 / "manifest.json").write_text(json.dumps({
+            "version": 3,
+            "elements": {"hello": {
+                "storePaths": [str(self.hello)], "active": True, "priority": 5,
+                "attrPath": "packages.x86_64-android.hello",
+                "originalUrl": "flake:termux"}}}))
+        (self.profiles / "default-2-link").symlink_to(self.gen2)
+        (self.profiles / "default").unlink()
+        (self.profiles / "default").symlink_to("default-2-link")
+        (self.state / "activation.current").write_text(str(self.gen1) + "\n")
+        (self.state / "activation.tsv").write_text(
+            "kind\tpath\tsource\tsha256\tbackup\n")
+        self.engine.write_text(
+            "#!/usr/bin/env bash\n"
+            "printf '%s\\n' \"$*\" >> \"$FAKE_ENGINE_LOG\"\n"
+            "if [ -f \"$FAKE_ENGINE_FAIL\" ]; then exit 1; fi\n"
+            "exit 0\n")
+        self.engine.chmod(0o755)
+        self.engine_log = self.fake_root / "engine.log"
+        self.env.update({"FAKE_ENGINE_LOG": str(self.engine_log),
+                         "FAKE_ENGINE_FAIL": str(self.fake_root / "fail")})
+
+    def run_hook(self, *args, profile=None, check=True):
+        r = subprocess.run(["bash", str(HOOK), profile or str(self.profile),
+                            *args],
+                           capture_output=True, text=True, env=self.env)
+        if check and r.returncode != 0:
+            self.fail(f"hook falló: {r.stderr}")
+        return r
+
+    def test_solo_actua_sobre_perfil_por_defecto(self):
+        r = self.run_hook("add", profile=str(self.base / "otro-perfil"))
+        self.assertEqual(r.returncode, 0)
+        self.assertFalse(self.engine_log.exists())
+
+    def test_remove_activa_delta_y_actualiza_current(self):
+        before = os.readlink(self.profile)
+        self.run_hook("remove")
+        self.assertEqual(self.state.joinpath("activation.current").read_text().strip(),
+                         str(self.gen2))
+        args = self.engine_log.read_text()
+        self.assertIn(f"--generation {self.gen2}", args)
+        self.assertIn(f"--upgrade-from {self.gen1}", args)
+        self.assertEqual(os.readlink(self.profile), before)
+
+    def test_fallo_de_activacion_revierte_perfil(self):
+        (self.fake_root / "fail").write_text("1")
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertEqual(self.state.joinpath("activation.current").read_text().strip(),
+                         str(self.gen1))
+
+    def test_add_completa_cierre_y_retira_generacion_intermedia(self):
+        hello, dep = self.hello, self.dep
+        # El padre Nix (add de hello) ya creó gen2 (sin dep); el hook debe
+        # añadir dep en una llamada y dejar una única generación nueva.
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello}\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        # Fake nix-store en PREFIX/bin ya existe (ModernBase).
+        self.run_hook("add")
+        links = sorted(p.name for p in self.profiles.glob("default-*-link"))
+        self.assertIn("default-1-link", links)   # generación previa preservada
+        self.assertEqual(len(links), 2, links)   # gen1 + gen final (sin intermedios)
+        final = [l for l in links if l != "default-1-link"][0]
+        self.assertEqual(os.readlink(self.profile), final)
+        manifest = self.profile_json()
+        paths = [p for el in manifest["elements"].values()
+                 for p in el["storePaths"]]
+        self.assertIn(str(dep), paths)
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertTrue(adds)
+        self.assertIn(str(dep), adds[-1]["installables"])
+        engine_args = self.engine_log.read_text()
+        self.assertIn(f"--upgrade-from {self.gen1}", engine_args)
+
+
+class BootstrapWiringTests(unittest.TestCase):
+    def test_bootstrap_instala_hook_y_enlaza_perfil_por_defecto(self):
+        bb = (ROOT / "scripts" / "build-bootstrap.sh").read_text()
+        init = (ROOT / "scripts" / "nix-bootstrap-init").read_text()
+        boot = (ROOT / "scripts" / "termux-nix-bootstrap").read_text()
+        self.assertIn("termux-nix-profile-hook", bb)
+        self.assertIn("termux-nix-profile-hook", init)
+        for text in (init, boot):
+            self.assertIn(".nix-profile", text)
+            self.assertIn("profiles/default", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

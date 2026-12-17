@@ -205,6 +205,23 @@ cmd_prepare() {
     note "bootstrap preparado en $DEST (sha256 $actual)"
 }
 
+link_default_profile() {
+    local home=${HOME:-} link target
+    [ -n "$home" ] && [ -d "$home" ] || return 0
+    link=$home/.nix-profile
+    target=$PREFIX/nix/var/nix/profiles/default
+    { [ -e "$target" ] || [ -L "$target" ]; } || return 0
+    if [ -L "$link" ] || [ ! -e "$link" ]; then
+        if ln -sfn "$target" "$link"; then
+            note "perfil por defecto de Nix: $link -> $target"
+        else
+            note "AVISO: no se pudo crear el enlace $link"
+        fi
+    else
+        note "AVISO: $link existe y no es un enlace simbólico; no se modifica"
+    fi
+}
+
 cmd_install() {
     local dest=$DEST journal rescue stage bak
     [ -n "$dest" ] || dest=$PREFIX-n
@@ -313,6 +330,7 @@ EOF
     fi
     journal_set phase done
     journal_set swapped_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    link_default_profile
     note "bootstrap instalado: $PREFIX usa el prefijo nuevo"
     note "el anterior está en $dest; para volver: termux-nix-bootstrap rollback"
 }
