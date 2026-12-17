@@ -1,9 +1,11 @@
 # S2-AUTONOMY.md — paquetes autónomos desde el store
 
-Estado: **diseño + clasificador estático** (`scripts/classify-autonomy.py`,
-`ci/s2-classify.sh`, `tests/test_classify_autonomy.py`). No se ha convertido
-ningún paquete del catálogo a S2 todavía; este documento define cómo decidir
-cuáles pueden serlo, cómo adaptarlos y cómo verificarlo sin prometer de más.
+Estado: **diseño + clasificador estático + `meta.autonomy` en el flake**
+(`scripts/classify-autonomy.py`, `scripts/gen-flake.py`, `ci/s2-classify.sh`,
+`tests/test_classify_autonomy.py`, `tests/test_gen_flake.py`). No se ha
+convertido ningún paquete del catálogo a S2 todavía y no hay ningún
+`verified-s2`; este documento define cómo decidir cuáles pueden serlo, cómo
+adaptarlos y cómo verificarlo sin prometer de más.
 
 ## Objetivo
 
@@ -94,14 +96,43 @@ CLI:
 scripts/classify-autonomy.py --root STORE_PATH [--prefix PREFIX] \
     [--pname NOMBRE] [--out FILE] [--json]
 scripts/classify-autonomy.py --scan-dir STORE [--out FILE]
+scripts/classify-autonomy.py --catalog-tsv catalog.tsv \
+    --store-dir STORE_DIR [--arch x86_64|aarch64] [--prefix PREFIX] \
+    [--out FILE] [--json]
 ```
 
 - Salida: JSON determinista en stdout y archivo `--out` si se indica; resumen
   humano en stderr (se omite con `--json`).
 - Códigos: `0` correcto; `2` error de uso/IO (raíz inexistente, `--pname`
   con varias raíces, sin raíces, `--out` no escribible).
+- **Modo catálogo** (`--catalog-tsv` + `--store-dir`, insumo para AVD/CI):
+  lee `catalog.tsv` de 3 columnas (nombre, versión, store path lógico) y busca
+  cada path como `STORE_DIR/<basename>` en un store ya extraído (sin ejecutar
+  el payload). Clasifica cada raíz con la misma lógica y prefijo (`--prefix`,
+  por defecto el de Termux), filtra por sufijo de arquitectura si se pasa
+  `--arch` (`-x86_64`/`-aarch64`; `-all` siempre pasa), y escribe un JSON
+  determinista compatible con `gen-flake.py --autonomy-json`:
+
+  ```json
+  {
+    "schema": 1,
+    "mode": "catalog",
+    "arch": "x86_64",
+    "prefix": "/data/data/com.termux/files/usr",
+    "packages": {
+      "hello": {"class": "autonomous", "storePath": "/.../<hash>-termux-hello-..."}
+    },
+    "omitted": {"pkg": "store path ausente en --store-dir"},
+    "summary": {"catalog": 1, "classified": 1, "omitted": 0, "by_class": {}}
+  }
+  ```
+
+  Lo ausente en el store, de otra arquitectura, inválido o cuyo clasificador
+  lance excepción se **omite** y anota en `omitted` con el motivo (fail-closed:
+  nunca se marca `autonomous` por error). Claves ordenadas por nombre.
 - Importable como módulo: `parse_elf`, `classify_root`, `classify_roots`,
-  helpers de prefijo, constantes de clases y precedencia.
+  `load_catalog_tsv`, `generate_catalog_autonomy`, helpers de prefijo,
+  constantes de clases y precedencia.
 
 ## Técnicas por clase
 
@@ -195,17 +226,50 @@ store path. S2 separa:
    Android (`ci/android-smoke.sh` o job futuro) y se guardan logs/artefactos.
    Un paquete que falle vuelve a `rebuild-required` o S1; no se lo declara
    autónomo por clasificación estática sola.
-4. **Fase 3 — declaración honesta del estado.** El catálogo/flake podrá
-   exponer `meta.autonomy` (cambio futuro en `gen-flake.py`/`packages.json`,
-   fuera de esta entrega) con estados diferenciados:
-   - `unclassified` (por defecto; no promete nada);
+4. **Fase 3 — declaración honesta del estado (`meta.autonomy`).**
+   Implementado en `scripts/gen-flake.py`: cada paquete expuesto en
+   `catalog.json` lleva `meta.autonomy` (y el `flake.nix` lo conserva con
+   fallback explícito `p.meta.autonomy or "unclassified"`) con estados
+   diferenciados:
+   - `unclassified` (por defecto; no promete nada; es lo que sale cuando se
+     invoca `gen-flake.py` sin `--autonomy-json`, como hace
+     `scripts/publish-cache.sh`);
    - `static:<clase>` (resultado del clasificador offline, sin ejecución);
    - `verified-s2` (solo tras pasar P1 en CI/dispositivo, con run y fecha de
-     evidencia).
+     evidencia; `gen-flake.py` solo lo acepta si `verified` es `true` **y**
+     trae `evidence`/`run` no vacío).
+   Esquema de `--autonomy-json FILE` (el que emite el modo catálogo del
+   clasificador):
+
+   ```json
+   {"packages": {
+     "hello": {"class": "autonomous", "storePath": "/.../nix/store/...",
+               "verified": false}
+   }}
+   ```
+
+   o forma abreviada `{"packages": {"hello": "static:autonomous"}}` (también
+   se admite el mapa de paquetes en la raíz sin la clave `packages`).
+   Reglas fail-closed del generador:
+   - JSON inválido o estructura incorrecta ⇒ error claro y código ≠ 0;
+   - clase desconocida en una entrada ⇒ se ignora ⇒ `unclassified` y se anota
+     en `report["autonomy"]["ignored"]`;
+   - `storePath` presente distinto del `outPath` reconstruido del paquete ⇒
+     no se aplica ⇒ `unclassified` y se anota en `ignored`;
+   - `verified: true` sin `evidence`/`run` ⇒ degrada a `static:<clase>` y se
+     anota en `ignored`; nunca se deduce `verified-s2` de la clase estática.
+
+   El informe (`--report`, y el resumen por stdout) añade la clave
+   `autonomy` (`verified`, `static`, `unclassified`, `ignored`) sin alterar
+   las claves existentes ni el formato de `catalog.tsv`/`packages.tsv`.
+
    El flake no debe presentar `static:autonomous` como garantía de runtime:
    `nix search` puede mostrarlo informativo, pero la promesa de aislamiento
    es `verified-s2`. Si el clasificador falla o hay duda, se queda
-   `unclassified`/`rebuild-required` (fail-closed).
+   `unclassified`/`rebuild-required` (fail-closed). Pendiente todavía:
+   recolección real del store extraído en AVD para generar el
+   `--autonomy-json` del catálogo completo, adaptación real de
+   `path-adaptable`/`wrapper` y ejecución P1.
 
 ## Pruebas de aceptación P1
 
@@ -288,7 +352,8 @@ No se declaran autónomos S2 y permanecen en S1/activación:
 - **No prometer de más**: `autonomy` en catálogo/flake debe distinguir
   clasificación estática de verificación runtime; no convertir en masa ni
   marcar `verified-s2` sin logs P1 en CI/dispositivo.
-- **Fuera de esta entrega**: cambios en `gen-flake.py`, workflows,
-  `scripts/termux-nix` y el catálogo para emitir `meta.autonomy`; la
-  adaptación real con patchelf/wrappers en derivaciones; validación en
-  teléfono físico/AVD de los canarios.
+- **Pendiente fuera de esta entrega**: recolección real del store extraído
+  en AVD y emisión del `--autonomy-json` del catálogo completo; adaptación
+  real con patchelf/wrappers en derivaciones (`path-adaptable`/`wrapper`);
+  ejecución P1 en AVD/teléfono de canarios y cualquier `verified-s2`;
+  workflows y `scripts/termux-nix` (no tocados).

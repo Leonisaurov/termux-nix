@@ -165,6 +165,129 @@ class GenFlakeTests(unittest.TestCase):
             self.assertEqual(report["packages"], 2)
             self.assertEqual(report["skipped"], 0)
 
+    def _gen_with_autonomy(self, autonomy):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        tmp = Path(tmp.name)
+        pj = tmp / "packages.json"
+        pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+        out = tmp / "flake"
+        report = self.mod.generate(pj, "x86_64", None, out, None,
+                                   autonomy=autonomy)
+        data = json.loads((out / "catalog.json").read_text())
+        return report, data, (out / "flake.nix").read_text()
+
+    def test_autonomy_default_es_unclassified(self):
+        report, data, flake = self._gen_with_autonomy(None)
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "unclassified")
+        self.assertEqual(data["packages"]["libiconv"]["meta"]["autonomy"],
+                         "unclassified")
+        self.assertEqual(report["autonomy"]["unclassified"], 2)
+        self.assertEqual(report["autonomy"]["static"], 0)
+        self.assertEqual(report["autonomy"]["verified"], 0)
+        # El flake expone el campo (p.meta ya lo trae y hay fallback explícito).
+        self.assertIn("autonomy = p.meta.autonomy or \"unclassified\"", flake)
+        self.assertEqual(report["packages"], 2)
+
+    def test_autonomy_static_clase_y_storepath_coincide(self):
+        autonomy = {
+            "packages": {
+                "hello": "static:autonomous",
+                "libiconv": {
+                    "class": "path-adaptable",
+                    "storePath": LIBICONV_OUT,
+                    "verified": False,
+                },
+            }
+        }
+        report, data, _flake = self._gen_with_autonomy(autonomy)
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "static:autonomous")
+        self.assertEqual(data["packages"]["libiconv"]["meta"]["autonomy"],
+                         "static:path-adaptable")
+        self.assertEqual(report["autonomy"]["static"], 2)
+        self.assertEqual(report["autonomy"]["ignored"], {})
+
+    def test_autonomy_final_explicito_launch(self):
+        # Forma abreviada en la raíz (sin clave "packages") y clase bare.
+        report, data, _flake = self._gen_with_autonomy(
+            {"hello": "wrapper", "libiconv": "static:special"})
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "static:wrapper")
+        self.assertEqual(data["packages"]["libiconv"]["meta"]["autonomy"],
+                         "static:special")
+
+    def test_verified_s2_solo_con_verified_true_y_evidencia(self):
+        autonomy = {"packages": {
+            "hello": {
+                "class": "autonomous",
+                "storePath": HELLO_OUT,
+                "verified": True,
+                "evidence": "run 49965058332",
+            },
+            "libiconv": {
+                "class": "wrapper",
+                "storePath": LIBICONV_OUT,
+                "verified": True,
+            },
+        }}
+        report, data, _flake = self._gen_with_autonomy(autonomy)
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "verified-s2")
+        # verified=true sin evidence/run degrada a static:<clase>.
+        self.assertEqual(data["packages"]["libiconv"]["meta"]["autonomy"],
+                         "static:wrapper")
+        self.assertEqual(report["autonomy"]["verified"], 1)
+        self.assertIn("libiconv", report["autonomy"]["ignored"])
+        self.assertIn("evidence", report["autonomy"]["ignored"]["libiconv"])
+
+        # verified no booleano (p.ej. "true" cadena) no cuenta.
+        _report, data2, _flake2 = self._gen_with_autonomy({"packages": {
+            "hello": {"class": "autonomous", "verified": "true",
+                      "evidence": "run 1"},
+        }})
+        self.assertEqual(data2["packages"]["hello"]["meta"]["autonomy"],
+                         "static:autonomous")
+
+    def test_storepath_mismatch_no_aplica(self):
+        autonomy = {"packages": {
+            "hello": {
+                "class": "autonomous",
+                "storePath": "/data/data/com.termux/files/usr/nix/store/"
+                             + "z" * 32 + "-termux-hello-otro",
+            },
+        }}
+        report, data, _flake = self._gen_with_autonomy(autonomy)
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "unclassified")
+        self.assertEqual(data["packages"]["libiconv"]["meta"]["autonomy"],
+                         "unclassified")
+        self.assertIn("hello", report["autonomy"]["ignored"])
+        self.assertIn("storePath", report["autonomy"]["ignored"]["hello"])
+        self.assertEqual(report["autonomy"]["unclassified"], 2)
+
+    def test_clase_desconocida_fail_closed(self):
+        autonomy = {"packages": {"hello": "static:magic"}}
+        report, data, _flake = self._gen_with_autonomy(autonomy)
+        self.assertEqual(data["packages"]["hello"]["meta"]["autonomy"],
+                         "unclassified")
+        self.assertIn("hello", report["autonomy"]["ignored"])
+        self.assertIn("clase desconocida",
+                      report["autonomy"]["ignored"]["hello"])
+
+    def test_json_invalido_y_estructura_rota_son_error_claro(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("{no-es-json")
+            with self.assertRaises(SystemExit) as ctx:
+                self.mod.load_autonomy_file(bad)
+            self.assertIn("inválido", str(ctx.exception))
+            with self.assertRaises(SystemExit):
+                self.mod.parse_autonomy_document([1, 2])
+            with self.assertRaises(SystemExit):
+                self.mod.parse_autonomy_document({"packages": []})
+
 
 if __name__ == "__main__":
     unittest.main()

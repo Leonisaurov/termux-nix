@@ -24,6 +24,17 @@ Uso:
   classify-autonomy.py --root STORE_PATH [--prefix PREFIX] [--pname NAME]
   classify-autonomy.py --scan-dir STORE [--prefix PREFIX] [--out FILE]
   classify-autonomy.py --json ROOT1 ROOT2 ...
+  classify-autonomy.py --catalog-tsv catalog.tsv --store-dir STORE_DIR \
+      [--arch ARCH] [--prefix PREFIX] [--out FILE] [--json]
+
+Modo catálogo (``--catalog-tsv``): lee ``catalog.tsv`` de 3 columnas
+(nombre, versión, store path lógico), busca cada store path como
+``STORE_DIR/<basename>`` (store ya extraído, sin ejecutar payload) y emite
+un JSON determinista compatible con ``gen-flake.py --autonomy-json``:
+``{"packages": {"<apt_name>": {"class": "<clase>", "storePath": "<store>"}}}``.
+Lo ausente en el store, de otra arquitectura (sufijo ``-x86_64``/``-aarch64``
+con ``--arch``), inválido o que haga fallar al clasificador se omite y se
+anota en ``omitted`` (fail-closed: nunca se marca ``autonomous`` por error).
 
 Salida: JSON determinista en stdout (y en --out si se indica) + resumen
 humano en stderr (se omite con --json). Códigos: 0 ok, 2 error de uso/IO.
@@ -1010,6 +1021,131 @@ def collect_roots(
     return roots, None
 
 
+def load_catalog_tsv(path: Path) -> dict[str, dict]:
+    """Lee catalog.tsv de 3 columnas (nombre, versión, store path)."""
+    rows: dict[str, dict] = {}
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        raise
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        name, version, store_path = parts[0].strip(), parts[1], parts[2].strip()
+        if not name or not store_path:
+            continue
+        rows[name] = {"version": version, "storePath": store_path}
+    return rows
+
+
+def _store_basename(store_path: str) -> str | None:
+    base = store_path.rstrip("/").rsplit("/", 1)[-1]
+    if base in ("", ".", "..") or "/" in base:
+        return None
+    return base
+
+
+def _arch_matches(store_path: str, arch: str | None) -> bool:
+    if not arch:
+        return True
+    base = _store_basename(store_path) or ""
+    for candidate in ("x86_64", "aarch64", "all"):
+        if base.endswith("-" + candidate):
+            return candidate == arch or candidate == "all"
+    return True
+
+
+def generate_catalog_autonomy(
+    catalog_tsv: Path,
+    store_dir: Path,
+    arch: str | None = None,
+    prefix: str = DEFAULT_PREFIX,
+) -> dict:
+    """Clasifica un store extraído según catalog.tsv (sin ejecutar payload).
+
+    Emite un documento determinista compatible con gen-flake.py
+    --autonomy-json. Cualquier fallo individual (store ausente, arquitectura
+    distinta, clasificador que lanza, clase inesperada) se omite y anota en
+    ``omitted``: fail-closed, nunca se inventa ``autonomous``.
+    """
+    rows = load_catalog_tsv(Path(catalog_tsv))
+    store_dir = Path(store_dir)
+    if not store_dir.is_dir():
+        raise NotADirectoryError(f"store-dir inexistente o no es directorio: {store_dir}")
+    packages: dict[str, dict] = {}
+    omitted: dict[str, str] = {}
+    counts = {c: 0 for c in CLASSES}
+    for name in sorted(rows):
+        row = rows[name]
+        store_path = row["storePath"]
+        if not _arch_matches(store_path, arch):
+            omitted[name] = f"arquitectura distinta de {arch}"
+            continue
+        base = _store_basename(store_path)
+        if base is None:
+            omitted[name] = f"store path inválido: {store_path}"
+            continue
+        root = store_dir / base
+        if not root.is_dir():
+            omitted[name] = "store path ausente en --store-dir"
+            continue
+        try:
+            result = classify_root(root, prefix=prefix, pname=name)
+        except Exception as exc:  # fail-closed: jamás autonomous por excepción
+            omitted[name] = f"clasificador falló: {type(exc).__name__}: {exc}"
+            continue
+        cls = result.get("class")
+        if cls not in CLASSES:
+            omitted[name] = f"clase inesperada: {cls!r}"
+            continue
+        packages[name] = {"class": cls, "storePath": store_path}
+        counts[cls] = counts.get(cls, 0) + 1
+    return {
+        "schema": 1,
+        "mode": "catalog",
+        "arch": arch or "",
+        "prefix": prefix,
+        "classes": list(CLASSES),
+        "packages": packages,
+        "omitted": {k: omitted[k] for k in sorted(omitted)},
+        "summary": {
+            "catalog": len(rows),
+            "classified": len(packages),
+            "omitted": len(omitted),
+            "by_class": {c: counts[c] for c in CLASSES},
+        },
+    }
+
+
+def format_catalog_summary(doc: dict) -> str:
+    lines = [
+        f"prefix: {doc['prefix']}",
+        f"arch: {doc.get('arch') or '(sin filtro)'}",
+        f"catalog: {doc['summary']['catalog']}",
+        f"classified: {doc['summary']['classified']}",
+        f"omitted: {doc['summary']['omitted']}",
+    ]
+    for cls in CLASSES:
+        lines.append(f"  {cls}: {doc['summary']['by_class'].get(cls, 0)}")
+    for name in sorted(doc["omitted"]):
+        lines.append(f"omitted\t{name}\t{doc['omitted'][name]}")
+    return "\n".join(lines) + "\n"
+
+
+def _write_json_out(path: Path, text: str) -> bool:
+    try:
+        if str(path.parent) not in ("", "."):
+            path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        print(f"error: no se pudo escribir {path}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Clasificador estático de autonomía S2 para store paths Termux-Nix",
@@ -1020,6 +1156,12 @@ def main(argv: list[str] | None = None) -> int:
                     type=Path, help="store path o raíz extraída (repetible)")
     ap.add_argument("--scan-dir", dest="scan_dirs", action="append", default=[],
                     type=Path, help="directorio store: clasifica sus subdirectorios")
+    ap.add_argument("--catalog-tsv", type=Path, default=None,
+                    help="catalog.tsv (nombre, versión, store path) para modo catálogo")
+    ap.add_argument("--store-dir", type=Path, default=None,
+                    help="directorio store extraído para --catalog-tsv")
+    ap.add_argument("--arch", default=None,
+                    help="filtra por arquitectura en modo --catalog-tsv")
     ap.add_argument("--prefix", default=DEFAULT_PREFIX,
                     help=f"prefijo lógico de Termux (default: {DEFAULT_PREFIX})")
     ap.add_argument("--pname", help="nombre del paquete (solo con una raíz)")
@@ -1027,6 +1169,37 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true",
                     help="stdout solo JSON (omite el resumen humano en stderr)")
     args = ap.parse_args(argv)
+
+    if args.catalog_tsv is not None:
+        if args.store_dir is None:
+            print("error: --catalog-tsv requiere --store-dir", file=sys.stderr)
+            return 2
+        if args.roots or args.opt_roots or args.scan_dirs or args.pname:
+            print("error: --catalog-tsv no admite raíces ni --pname",
+                  file=sys.stderr)
+            return 2
+        if not args.catalog_tsv.is_file():
+            print(f"error: catalog.tsv inexistente: {args.catalog_tsv}",
+                  file=sys.stderr)
+            return 2
+        if not args.store_dir.is_dir():
+            print(f"error: --store-dir inexistente o no es directorio: "
+                  f"{args.store_dir}", file=sys.stderr)
+            return 2
+        try:
+            doc = generate_catalog_autonomy(
+                args.catalog_tsv, args.store_dir,
+                arch=args.arch, prefix=args.prefix)
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        text = json_document(doc)
+        if args.out and not _write_json_out(args.out, text):
+            return 2
+        sys.stdout.write(text)
+        if not args.json:
+            sys.stderr.write(format_catalog_summary(doc))
+        return 0
 
     roots, error = collect_roots(args.roots, args.opt_roots, args.scan_dirs)
     if error:
@@ -1039,14 +1212,8 @@ def main(argv: list[str] | None = None) -> int:
     doc = classify_roots(roots, prefix=args.prefix, pname=args.pname)
     text = json_document(doc)
 
-    if args.out:
-        try:
-            if str(args.out.parent) not in ("", "."):
-                args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(text, encoding="utf-8")
-        except OSError as exc:
-            print(f"error: no se pudo escribir {args.out}: {exc}", file=sys.stderr)
-            return 2
+    if args.out and not _write_json_out(args.out, text):
+        return 2
 
     sys.stdout.write(text)
     if not args.json:

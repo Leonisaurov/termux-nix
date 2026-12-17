@@ -599,5 +599,143 @@ class CliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
 
 
+class CatalogModeTests(unittest.TestCase):
+    """Modo --catalog-tsv --store-dir sobre un store extraído pequeño."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.store = self.tmp / "store"
+        self.store.mkdir()
+        self.hello_store = (f"{PREFIX}/nix/store/"
+                            + "a" * 32 + "-termux-hello-2.12.3-1-x86_64")
+        self.tool_store = (f"{PREFIX}/nix/store/"
+                           + "b" * 32 + "-termux-tool-1.0-x86_64")
+        self.lib_store = (f"{PREFIX}/nix/store/"
+                          + "c" * 32 + "-termux-libfoo-1.0-x86_64")
+        self.arm_store = (f"{PREFIX}/nix/store/"
+                          + "d" * 32 + "-termux-armpkg-1.0-aarch64")
+        hello = self.store / self.hello_store.rsplit("/", 1)[-1]
+        write_file(hello, "bin/hello", "#!/system/bin/sh\necho hola\n")
+        tool = self.store / self.tool_store.rsplit("/", 1)[-1]
+        write_file(tool, "bin/tool", "#!/usr/bin/env python3\nprint(1)\n")
+        lib = self.store / self.lib_store.rsplit("/", 1)[-1]
+        write_file(lib, "lib/libfoo.so", build_elf(
+            e_type=mod.ET_DYN, interp=None,
+            needed=("libc.so",), soname="libfoo.so",
+            runpath="$ORIGIN",
+        ))
+        # aarch64 no se materializa: se filtra antes de buscar por --arch.
+        self.catalog = self.tmp / "catalog.tsv"
+        self.catalog.write_text(
+            f"hello\t2.12.3-1\t{self.hello_store}\n"
+            f"tool\t1.0\t{self.tool_store}\n"
+            f"libfoo\t1.0\t{self.lib_store}\n"
+            f"missing\t1.0\t{PREFIX}/nix/store/"
+            + "e" * 32 + "-termux-missing-1.0-x86_64\n"
+            f"armpkg\t1.0\t{self.arm_store}\n"
+        )
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            capture_output=True, text=True,
+        )
+
+    def test_genera_json_compatible_y_determinista(self):
+        out = self.tmp / "out" / "autonomy.json"
+        p1 = self.run_cli(
+            "--json", "--catalog-tsv", str(self.catalog),
+            "--store-dir", str(self.store), "--arch", "x86_64",
+            "--out", str(out),
+        )
+        self.assertEqual(p1.returncode, 0, p1.stderr)
+        p2 = self.run_cli(
+            "--json", "--catalog-tsv", str(self.catalog),
+            "--store-dir", str(self.store), "--arch", "x86_64",
+        )
+        self.assertEqual(p1.stdout, p2.stdout)
+        self.assertEqual(out.read_text(encoding="utf-8"), p1.stdout)
+        doc = json.loads(p1.stdout)
+        self.assertEqual(doc["schema"], 1)
+        self.assertEqual(doc["mode"], "catalog")
+        self.assertEqual(doc["arch"], "x86_64")
+        # Claves ordenadas por nombre y solo presentes en el store/arch.
+        self.assertEqual(sorted(doc["packages"]),
+                         ["hello", "libfoo", "tool"])
+        self.assertEqual(list(doc["packages"]), sorted(doc["packages"]))
+        self.assertEqual(doc["packages"]["hello"],
+                         {"class": "autonomous",
+                          "storePath": self.hello_store})
+        self.assertEqual(doc["packages"]["tool"]["class"], "wrapper")
+        self.assertEqual(doc["packages"]["libfoo"]["class"], "autonomous")
+        self.assertIn("missing", doc["omitted"])
+        self.assertIn("armpkg", doc["omitted"])
+        self.assertEqual(doc["summary"]["catalog"], 5)
+        self.assertEqual(doc["summary"]["classified"], 3)
+        self.assertEqual(doc["summary"]["omitted"], 2)
+        self.assertEqual(doc["summary"]["by_class"]["autonomous"], 2)
+        self.assertEqual(doc["summary"]["by_class"]["wrapper"], 1)
+
+        # Compatible con gen-flake.py --autonomy-json (lo come tal cual).
+        gen_spec = importlib.util.spec_from_file_location(
+            "gen_flake_cat", ROOT / "scripts" / "gen-flake.py")
+        gen_mod = importlib.util.module_from_spec(gen_spec)
+        gen_spec.loader.exec_module(gen_mod)
+        entries, problems = gen_mod.parse_autonomy_document(doc)
+        self.assertEqual(problems, {})
+        self.assertEqual(entries["hello"]["class"], "autonomous")
+        self.assertEqual(entries["hello"]["storePath"], self.hello_store)
+        self.assertEqual(entries["tool"]["class"], "wrapper")
+
+    def test_sin_arch_no_filtra_por_arquitectura(self):
+        proc = self.run_cli(
+            "--json", "--catalog-tsv", str(self.catalog),
+            "--store-dir", str(self.store),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        self.assertEqual(doc["arch"], "")
+        # armpkg está en catalog.tsv pero no en el store: se omite igual.
+        self.assertNotIn("armpkg", doc["packages"])
+        self.assertIn("store path ausente", doc["omitted"]["armpkg"])
+
+    def test_fallo_del_clasificador_omite_fail_closed(self):
+        original = mod.classify_root
+
+        def boom(root, prefix=mod.DEFAULT_PREFIX, pname=None):
+            if pname == "tool":
+                raise RuntimeError("fallo simulado")
+            return original(root, prefix=prefix, pname=pname)
+
+        mod.classify_root = boom
+        try:
+            doc = mod.generate_catalog_autonomy(
+                self.catalog, self.store, arch="x86_64")
+        finally:
+            mod.classify_root = original
+        self.assertNotIn("tool", doc["packages"])
+        self.assertIn("clasificador falló", doc["omitted"]["tool"])
+        self.assertEqual(doc["summary"]["by_class"]["autonomous"], 2)
+
+    def test_errores_de_uso_catalogo(self):
+        proc = self.run_cli(
+            "--json", "--catalog-tsv", str(self.catalog))
+        self.assertEqual(proc.returncode, 2)
+        proc = self.run_cli(
+            "--json", "--catalog-tsv", str(self.tmp / "no.tsv"),
+            "--store-dir", str(self.store))
+        self.assertEqual(proc.returncode, 2)
+        proc = self.run_cli(
+            "--json", "--catalog-tsv", str(self.catalog),
+            "--store-dir", str(self.tmp / "no-store"))
+        self.assertEqual(proc.returncode, 2)
+        proc = self.run_cli(
+            "--json", "--catalog-tsv", str(self.catalog),
+            "--store-dir", str(self.store), str(self.tmp))
+        self.assertEqual(proc.returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

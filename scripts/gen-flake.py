@@ -24,10 +24,32 @@ sincronización o pendiente de construir). El `.drv` reconstruido se valida
 contra el Deriver publicado de hello en tests y en el workflow
 `flake-eval` (y `nix build` materializa el mismo outPath desde la cache).
 
+Autonomía S2 (``meta.autonomy``): opcional con ``--autonomy-json FILE``.
+Sin archivo (p. ej. ``publish-cache.sh``) todos los paquetes quedan
+``"unclassified"``. Formato aceptado del JSON:
+
+    {"packages": {"hello": {"class": "autonomous",
+                            "storePath": "/.../nix/store/<hash>-termux-hello-...",
+                            "verified": false, "evidence": "run 123"}}}
+
+o forma abreviada ``{"packages": {"hello": "static:autonomous"}}`` (también
+se acepta el mapa de paquetes en la raíz sin la clave ``packages``). Reglas:
+
+- clase estática válida (``autonomous``, ``path-adaptable``, ``wrapper``,
+  ``rebuild-required``, ``special``) ⇒ ``meta.autonomy = "static:<clase>"``;
+- ``"verified-s2"`` solo si ``"verified": true`` y trae evidencia
+  (``evidence`` o ``run`` no vacío); si falta evidencia se queda en
+  ``static:<clase>``;
+- ``storePath`` presente debe coincidir exactamente con el ``outPath``
+  reconstruido del paquete; si no coincide ⇒ ``"unclassified"`` (fail-closed);
+- JSON inválido o estructura incorrecta ⇒ error claro (código de salida no 0);
+  clase desconocida en una entrada ⇒ esa entrada se ignora ⇒ ``unclassified``
+  y se anota en el informe (``autonomy.ignored``).
+
 Uso:
     scripts/gen-flake.py --packages-json packages.json --arch x86_64 \
         --catalog-tsv catalog.tsv --out-dir build/termux-flake \
-        [--generated TIMESTAMP] [--report FILE]
+        [--generated TIMESTAMP] [--report FILE] [--autonomy-json FILE]
 """
 from __future__ import annotations
 
@@ -42,6 +64,16 @@ PREFIX = "/data/data/com.termux/files/usr"
 STORE_DIR = PREFIX + "/nix/store"
 NIX32 = "0123456789abcdfghijklmnpqrsvwxyz"
 SUPPORTED_ARCHES = ("x86_64", "aarch64")
+# Clases estáticas de S2 (docs/S2-AUTONOMY.md); la precedencia la decide el
+# clasificador offline, aquí solo se valida el nombre.
+AUTONOMY_CLASSES = (
+    "autonomous",
+    "path-adaptable",
+    "wrapper",
+    "rebuild-required",
+    "special",
+)
+AUTONOMY_DEFAULT = "unclassified"
 
 # Binarios verificados de los paquetes canario (para meta.mainProgram y
 # futuras apps). Solo se aplican si el paquete existe en el catálogo.
@@ -289,18 +321,124 @@ def attr_name_for(name: str) -> str:
     return name.replace(".", "_")
 
 
-def package_meta(pkg: dict, system: str) -> dict:
+def package_meta(pkg: dict, system: str,
+                 autonomy: str = AUTONOMY_DEFAULT) -> dict:
     meta = {
         "pname": pkg["pname"],
         "version": pkg["version"],
         "description": pkg.get("description", "") or "",
         "homepage": pkg.get("homepage", "") or "",
         "platforms": [system],
+        "autonomy": autonomy or AUTONOMY_DEFAULT,
     }
     main = MAIN_PROGRAMS.get(pkg["pname"])
     if main:
         meta["mainProgram"] = main
     return meta
+
+
+def _normalize_autonomy_class(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    name = value.strip()
+    if name.startswith("static:"):
+        name = name[len("static:"):]
+    return name if name in AUTONOMY_CLASSES else None
+
+
+def _has_evidence(entry: dict) -> bool:
+    for key in ("evidence", "run"):
+        value = entry.get(key)
+        if isinstance(value, (str, int)) and str(value).strip():
+            return True
+    return False
+
+
+def parse_autonomy_document(doc) -> tuple[dict[str, dict], dict[str, str]]:
+    """Valida el documento de autonomía a formato interno por paquete.
+
+    Devuelve ``(entries, problems)``: ``entries`` solo con clases conocidas;
+    ``problems`` anota cada entrada rechazada (se quedará ``unclassified``).
+    Un JSON mal formado a nivel estructural es error fatal (SystemExit).
+    """
+    if not isinstance(doc, dict):
+        raise SystemExit(
+            "gen-flake: --autonomy-json debe ser un objeto JSON en la raíz")
+    if "packages" in doc:
+        packages = doc["packages"]
+        if not isinstance(packages, dict):
+            raise SystemExit(
+                "gen-flake: --autonomy-json: 'packages' debe ser un objeto")
+    else:
+        packages = doc
+    entries: dict[str, dict] = {}
+    problems: dict[str, str] = {}
+    for name in sorted(packages):
+        raw = packages[name]
+        if not isinstance(name, str) or not name:
+            problems[str(name)] = "nombre de paquete inválido"
+            continue
+        if isinstance(raw, str):
+            cls = _normalize_autonomy_class(raw)
+            if cls is None:
+                problems[name] = f"clase desconocida: {raw!r}"
+                continue
+            entries[name] = {
+                "class": cls,
+                "storePath": None,
+                "verified": False,
+                "evidence": False,
+            }
+            continue
+        if isinstance(raw, dict):
+            raw_class = raw.get("class")
+            cls = _normalize_autonomy_class(raw_class)
+            if cls is None:
+                problems[name] = f"clase desconocida: {raw_class!r}"
+                continue
+            store_path = raw.get("storePath")
+            if store_path is not None and not isinstance(store_path, str):
+                problems[name] = "storePath no es una cadena"
+                continue
+            entries[name] = {
+                "class": cls,
+                "storePath": store_path,
+                "verified": raw.get("verified") is True,
+                "evidence": _has_evidence(raw),
+            }
+            continue
+        problems[name] = f"entrada no válida: {type(raw).__name__}"
+    return entries, problems
+
+
+def load_autonomy_file(path: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise SystemExit(f"gen-flake: no se pudo leer --autonomy-json {path}: {exc}")
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"gen-flake: --autonomy-json inválido ({path}): {exc}")
+    return parse_autonomy_document(doc)
+
+
+def resolve_autonomy(entry: dict | None, out_path: str) -> tuple[str, str | None]:
+    """Devuelve (valor meta.autonomy, aviso si hubo degradación fail-closed)."""
+    if entry is None:
+        return AUTONOMY_DEFAULT, None
+    cls = entry["class"]
+    store_path = entry.get("storePath")
+    if store_path is not None and store_path != out_path:
+        return AUTONOMY_DEFAULT, (
+            f"storePath no coincide con el outPath del paquete "
+            f"({store_path} != {out_path})")
+    if entry.get("verified"):
+        if entry.get("evidence"):
+            return "verified-s2", None
+        return f"static:{cls}", (
+            "verified=true sin evidence/run; se usa static:" + cls)
+    return f"static:{cls}", None
 
 
 def load_catalog(path: Path) -> dict[str, tuple[str, str]]:
@@ -344,6 +482,7 @@ FLAKE_NIX = '''{
             (builtins.toFile (p.name + ".drv") p.drvContent);
           meta = p.meta // {
             platforms = p.meta.platforms or [ system ];
+            autonomy = p.meta.autonomy or "unclassified";
           };
         };
 
@@ -403,12 +542,29 @@ FLAKE_NIX = '''{
 
 
 
+def _coerce_autonomy(autonomy) -> tuple[dict[str, dict], dict[str, str]]:
+    if autonomy is None:
+        return {}, {}
+    if isinstance(autonomy, (str, Path)):
+        return load_autonomy_file(Path(autonomy))
+    if isinstance(autonomy, dict):
+        return parse_autonomy_document(autonomy)
+    if isinstance(autonomy, tuple) and len(autonomy) == 2:
+        return autonomy[0], autonomy[1]
+    raise SystemExit(
+        "gen-flake: autonomy debe ser ruta a JSON o diccionario")
+
+
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
-             out_dir: Path, generated: str | None) -> dict:
+             out_dir: Path, generated: str | None,
+             autonomy=None) -> dict:
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
     catalog = load_catalog(catalog_tsv) if catalog_tsv else None
+    autonomy_entries, autonomy_problems = _coerce_autonomy(autonomy)
+    autonomy_ignored: dict[str, str] = dict(autonomy_problems)
+    autonomy_counts = {"verified": 0, "static": 0, "unclassified": 0}
 
     candidates: dict[str, dict] = {}
     skipped: dict[str, str] = {}
@@ -456,6 +612,16 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         c = candidates[apt_name]
         attr, info, pkg = c["attr"], c["info"], c["pkg"]
         deps = [attr_name_for(d) for d in pkg.get("depends", []) if d != apt_name]
+        autonomy_value, autonomy_note = resolve_autonomy(
+            autonomy_entries.get(apt_name), info["out_path"])
+        if autonomy_note:
+            autonomy_ignored[apt_name] = autonomy_note
+        if autonomy_value == "verified-s2":
+            autonomy_counts["verified"] += 1
+        elif autonomy_value.startswith("static:"):
+            autonomy_counts["static"] += 1
+        else:
+            autonomy_counts["unclassified"] += 1
         exposed[attr] = {
             "attr": attr,
             "aptName": apt_name,
@@ -469,8 +635,14 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "publishedDrvPath": info["published_drv_path"],
             "drvContent": info["drv_content"],
             "deps": deps,
-            "meta": package_meta(pkg, system),
+            "meta": package_meta(pkg, system, autonomy=autonomy_value),
         }
+    for name in sorted(autonomy_entries):
+        if name not in packages:
+            autonomy_ignored.setdefault(
+                name, "paquete ausente de packages.json")
+    autonomy_ignored = {k: autonomy_ignored[k]
+                        for k in sorted(autonomy_ignored)}
 
     report = {
         "schema": 1,
@@ -481,6 +653,12 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "packages": len(exposed),
         "skipped": len(skipped),
         "skipped_detail": skipped,
+        "autonomy": {
+            "verified": autonomy_counts["verified"],
+            "static": autonomy_counts["static"],
+            "unclassified": autonomy_counts["unclassified"],
+            "ignored": autonomy_ignored,
+        },
     }
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "flake.nix").write_text(FLAKE_NIX)
@@ -524,10 +702,15 @@ def main() -> int:
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--generated", default=None)
     ap.add_argument("--report", type=Path, default=None)
+    ap.add_argument("--autonomy-json", type=Path, default=None,
+                    help="JSON de clasificación estática S2 (opcional)")
     args = ap.parse_args()
 
+    autonomy = None
+    if args.autonomy_json is not None:
+        autonomy = load_autonomy_file(args.autonomy_json)
     report = generate(args.packages_json, args.arch, args.catalog_tsv,
-                      args.out_dir, args.generated)
+                      args.out_dir, args.generated, autonomy=autonomy)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:
