@@ -16,7 +16,14 @@ on:
     paths:
       - 'scripts/gen-flake.py'
       - 'scripts/termux-apt-to-nix.py'
+      - 'scripts/classify-autonomy.py'
+      - 'scripts/s2-adapt.py'
       - 'ci/flake-eval.sh'
+      - 'ci/flake-commands.sh'
+      - 'ci/flake-remote.sh'
+      - 'ci/s2-canaries.sh'
+      - 'ci/cli-compat.sh'
+      - 'ci/s2-*.sh'
       - 'nix/termuxpkgs/**'
       - 'scripts/impact.py'
       - 'scripts/ci-plan.py'
@@ -24,6 +31,10 @@ on:
       - 'tests/test_impact.py'
       - 'tests/test_ci_plan.py'
       - 'tests/test_termuxpkgs.py'
+      - 'tests/test_classify_autonomy.py'
+      - 'tests/test_s2_adapt.py'
+      - 'tests/test_flake_commands.py'
+      - 'tests/test_cli_compat.py'
       - '.github/workflows/flake-eval.yml'
 
 concurrency:
@@ -80,7 +91,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.has_flake_eval == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # flake-eval + subcomandos/remoto/CLI/canarios S2 comparten el job; margen
+    # para las descargas firmadas pequeñas sin acercarse al límite de 30 min.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -92,9 +105,25 @@ jobs:
       - name: Validación estática
         run: |
           set -euo pipefail
-          bash -n ci/flake-eval.sh
-          python3 -m py_compile scripts/gen-flake.py scripts/termux-apt-to-nix.py
-          python3 -m unittest tests.test_gen_flake tests.test_converter -v
+          for script in ci/flake-eval.sh ci/flake-commands.sh ci/flake-remote.sh \
+                        ci/s2-canaries.sh ci/cli-compat.sh ci/s2-*.sh; do
+            [ -f "$script" ] || continue
+            bash -n "$script"
+          done
+          for script in scripts/gen-flake.py scripts/termux-apt-to-nix.py \
+                        scripts/classify-autonomy.py scripts/s2-adapt.py; do
+            [ -f "$script" ] || continue
+            python3 -m py_compile "$script"
+          done
+          modules=(tests.test_gen_flake tests.test_converter)
+          for module in tests.test_classify_autonomy tests.test_s2_adapt \
+                        tests.test_flake_commands tests.test_cli_compat; do
+            file="tests/${module#tests.}.py"
+            if [ -f "$file" ]; then
+              modules+=("$module")
+            fi
+          done
+          python3 -m unittest "${modules[@]}" -v
 
       - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
         run: |
@@ -209,6 +238,58 @@ jobs:
       - name: Probar flake con Nix (sin construir paquetes)
         run: bash ci/flake-eval.sh "$RUNNER_TEMP/termux-flake"
 
+      # Los pasos siguientes reutilizan el store lógico y la configuración Nix
+      # ya preparados en este job (misma arquitectura $ARCH). Los scripts
+      # nuevos pueden no existir aún en el árbol: se omiten con aviso explícito
+      # hasta su integración. Todos usan `set -e` (sin `|| true`).
+      - name: Validar subcomandos de flake (ci/flake-commands.sh)
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/flake-commands.sh ]; then
+            echo "omitido: ci/flake-commands.sh no existe en el árbol"
+            exit 0
+          fi
+          bash ci/flake-commands.sh "$RUNNER_TEMP/termux-flake" 2>&1 \
+            | tee "$RUNNER_TEMP/flake-commands.log"
+
+      - name: Flake remoto y lockfiles (ci/flake-remote.sh)
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/flake-remote.sh ]; then
+            echo "omitido: ci/flake-remote.sh no existe en el árbol"
+            exit 0
+          fi
+          bash ci/flake-remote.sh 2>&1 | tee "$RUNNER_TEMP/flake-remote.log"
+
+      - name: Compatibilidad CLI (ci/cli-compat.sh)
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/cli-compat.sh ]; then
+            echo "omitido: ci/cli-compat.sh no existe en el árbol"
+            exit 0
+          fi
+          bash ci/cli-compat.sh 2>&1 | tee "$RUNNER_TEMP/cli-compat.log"
+
+      - name: Canarios S2 y clasificación (ci/s2-canaries.sh)
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/s2-canaries.sh ]; then
+            echo "omitido: ci/s2-canaries.sh no existe en el árbol"
+            exit 0
+          fi
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          # Comparte el store lógico del job (tras flake-eval); no construye
+          # paquetes: solo sustituye canarios firmados y los clasifica.
+          bash ci/s2-canaries.sh \
+            --arch "$ARCH" \
+            --out "$RUNNER_TEMP/s2-canaries-$ARCH.json" \
+            --store-dir "$NIX_STORE_DIR" \
+            --catalog-url "$PAGES_URL/cache/$ARCH" \
+            --public-key keys/cache-public.key \
+            --prefix "$PREFIX" \
+            --run "${GITHUB_RUN_ID:-}" \
+            2>&1 | tee "$RUNNER_TEMP/s2-canaries.log"
+
       - name: Evidencia
         if: always()
         uses: actions/upload-artifact@v4
@@ -217,5 +298,10 @@ jobs:
           path: |
             ${{ runner.temp }}/flake-report.json
             ${{ runner.temp }}/termux-flake/flake.nix
+            ${{ runner.temp }}/flake-commands.log
+            ${{ runner.temp }}/flake-remote.log
+            ${{ runner.temp }}/cli-compat.log
+            ${{ runner.temp }}/s2-canaries.log
+            ${{ runner.temp }}/s2-canaries-${{ matrix.arch }}.json
           if-no-files-found: warn
           retention-days: 14

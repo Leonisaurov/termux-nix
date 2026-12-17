@@ -118,6 +118,31 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(out["levels"],
                          ["estatico", "build_focalizado"])
 
+    def test_nuevos_scripts_flake_cli_s2_evaluan_sin_build(self):
+        for f in ("ci/flake-commands.sh", "ci/flake-remote.sh",
+                  "ci/s2-canaries.sh", "ci/cli-compat.sh",
+                  "scripts/classify-autonomy.py", "scripts/s2-adapt.py"):
+            with self.subTest(f=f):
+                out = self.impact(f)
+                self.assertIn("flake-eval", out["targets"])
+                self.assertIn("eval", out["levels"])
+                self.assertNotIn("build_focalizado", out["levels"])
+                self.assertNotIn("global", out["levels"])
+                self.assertNotIn("catalog", out["targets"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertIn("lint", out["targets"])
+
+    def test_harness_avd_s2_y_device_solo_estatico(self):
+        for f in ("ci/android-s2.sh", "ci/s2-classify.sh",
+                  "dev/device-validate-m13.sh"):
+            with self.subTest(f=f):
+                out = self.impact(f)
+                self.assertEqual(out["levels"], ["estatico"])
+                self.assertEqual(out["targets"], ["lint"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertNotIn("flake-eval", out["targets"])
+                self.assertNotIn("catalog", out["targets"])
+
     def test_ruta_desconocida_solo_estatica(self):
         out = self.impact("NOTAS.txt")
         self.assertEqual(out["levels"], ["estatico"])

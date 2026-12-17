@@ -130,6 +130,38 @@ def classify(path: str) -> Impact:
         imp.add(components={"flake"}, levels={"estatico", "eval"},
                 targets={"flake-eval"})
 
+    elif p in {"ci/flake-commands.sh", "ci/flake-remote.sh",
+               "ci/s2-canaries.sh", "ci/cli-compat.sh",
+               "scripts/classify-autonomy.py", "scripts/s2-adapt.py"}:
+        # Evaluación ampliada del flake y del CLI: subcomandos, flake remoto,
+        # compatibilidad CLI y canarios/clasificación S2. Reevaluar, sin
+        # construir paquetes ni reconstruir el catálogo.
+        comps = {"flake"}
+        if p in {"ci/s2-canaries.sh", "scripts/classify-autonomy.py",
+                 "scripts/s2-adapt.py"}:
+            comps.add("s2")
+        if p == "ci/cli-compat.sh":
+            comps.add("compat")
+        imp.add(components=comps, levels={"estatico", "eval"},
+                targets={"flake-eval"})
+        imp.notes.append(
+            f"{p}: evalúa flake/CLI/S2 sin construir paquetes")
+
+    elif p.startswith("ci/android-") or p.startswith("ci/s2-") \
+            or p == "ci/termux-prepare.sh":
+        # Harness de AVD (Android Emulator): validación estática; los modos
+        # se lanzan a mano, no disparan builds ni catálogo desde un push.
+        comps = {"avd"}
+        if "s2" in p:
+            comps.add("s2")
+        imp.add(components=comps, levels={"estatico"})
+        imp.notes.append(f"{p}: harness AVD; validación estática (sin build)")
+
+    elif p == "dev/device-validate-m13.sh":
+        # Validación en teléfono físico: solo estática, sin build.
+        imp.add(components={"device"}, levels={"estatico"})
+        imp.notes.append(f"{p}: validación de dispositivo; sin build")
+
     elif p == "scripts/cache-validate.py":
         imp.add(components={"publish", "cache"},
                 levels={"estatico", "integracion"},

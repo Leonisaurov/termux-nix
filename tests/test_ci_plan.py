@@ -171,6 +171,38 @@ class CiPlanTests(unittest.TestCase):
         include = out["build"]["matrix"]["include"]
         self.assertEqual({e["arch"] for e in include}, {"x86_64", "aarch64"})
 
+    # (i) scripts nuevos de flake/CLI/S2: evalúan sin build ni catálogo
+    def test_flake_commands_remote_cli_s2_evaluan_sin_build(self):
+        for path in ("ci/flake-commands.sh", "ci/flake-remote.sh",
+                     "ci/s2-canaries.sh", "ci/cli-compat.sh",
+                     "scripts/classify-autonomy.py", "scripts/s2-adapt.py"):
+            with self.subTest(path=path):
+                out = self.plan(path)
+                self.assertFalse(out["build"]["enabled"])
+                self.assertTrue(out["flake_eval"]["enabled"])
+                arches = {e["arch"] for e in out["flake_eval"]["matrix"]["include"]}
+                self.assertEqual(arches, {"x86_64", "aarch64"})
+                self.assertEqual(out["catalog"]["action"], "none")
+                self.assertFalse(out["catalog"]["allow_build"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertEqual(out["affected_packages"], [])
+                self.assertFalse(out["cache"]["auto"])
+                self.assertTrue(out["lint"])
+
+    def test_harness_avd_s2_y_device_sin_flake_ni_build(self):
+        for path in ("ci/android-s2.sh", "ci/s2-classify.sh",
+                     "dev/device-validate-m13.sh"):
+            with self.subTest(path=path):
+                out = self.plan(path)
+                self.assertFalse(out["build"]["enabled"])
+                self.assertFalse(out["flake_eval"]["enabled"])
+                self.assertEqual(out["catalog"]["action"], "none")
+                self.assertFalse(out["catalog"]["allow_build"])
+                self.assertFalse(out["cache"]["auto"])
+                self.assertTrue(out["lint"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertEqual(out["affected_packages"], [])
+
     # inputs manuales de build.yml siguen funcionando
     def test_manual_dispatch_respeta_arch_y_paquetes(self):
         proc = run_plan("--manual", "--arch", "x86_64",
@@ -299,6 +331,40 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("scripts/ci-plan.py", text)
         self.assertIn("fromJSON(needs.plan.outputs.matrix)", text)
         self.assertIn("matrix.arch", text)
+
+    def test_flake_eval_cablea_scripts_nuevos_condicionados(self):
+        text = self.read("flake-eval.yml")
+        for script in ("ci/flake-commands.sh", "ci/flake-remote.sh",
+                       "ci/s2-canaries.sh", "ci/cli-compat.sh"):
+            self.assertIn(script, text)
+            self.assertIn(f"[ ! -f {script} ]", text)
+        self.assertIn('bash ci/flake-commands.sh "$RUNNER_TEMP/termux-flake"',
+                      text)
+        self.assertIn('--out "$RUNNER_TEMP/s2-canaries-$ARCH.json"', text)
+        self.assertIn("--arch \"$ARCH\"", text)
+        self.assertIn("--catalog-url \"$PAGES_URL/cache/$ARCH\"", text)
+        self.assertIn("tests.test_cli_compat", text)
+        self.assertIn("tests.test_classify_autonomy", text)
+
+    def test_android_emulator_modo_s2_y_push_scripts(self):
+        text = self.read("android-emulator.yml")
+        self.assertIn("options: [smoke, seccomp, full, bench, m15, s2]", text)
+        self.assertIn('inputs.mode == \'s2\'', text)
+        self.assertIn("ci/android-s2.sh", text)
+        self.assertIn("for f in ci/android-*.sh ci/s2-*.sh", text)
+        self.assertIn("files/home/scripts", text)
+        self.assertIn("scripts/classify-autonomy.py scripts/s2-adapt.py", text)
+        self.assertIn("s2.log", text)
+        # El bootstrap previo solo para smoke/seccomp (no para full/bench/m15/s2).
+        self.assertIn("inputs.mode == 'smoke' || inputs.mode == 'seccomp'", text)
+        self.assertNotIn("inputs.mode != 'full'", text)
+
+    def test_lint_sintaxis_ci_y_scripts_nuevos(self):
+        text = self.read("lint.yml")
+        self.assertIn("for script in ci/*.sh", text)
+        self.assertIn("dev/device-validate-m13.sh", text)
+        self.assertIn("scripts/classify-autonomy.py", text)
+        self.assertIn("scripts/s2-adapt.py", text)
 
 
 if __name__ == "__main__":

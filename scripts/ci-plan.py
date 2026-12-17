@@ -232,6 +232,9 @@ def build_plan(files: list[str], root: Path = ROOT) -> dict:
         if f.replace("\\", "/") in {
             "scripts/gen-flake.py", "ci/flake-eval.sh",
             "scripts/termux-apt-to-nix.py",
+            "ci/flake-commands.sh", "ci/flake-remote.sh",
+            "ci/s2-canaries.sh", "ci/cli-compat.sh",
+            "scripts/classify-autonomy.py", "scripts/s2-adapt.py",
         } or f.startswith("flake") or f.endswith(".nix")
     ]
     flake_enabled = bool(

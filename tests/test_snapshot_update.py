@@ -4,8 +4,10 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -298,6 +300,149 @@ class PublishSharedAssetTests(unittest.TestCase):
                       script)
         self.assertNotIn('upload_files+=("$CATALOG_OUT")', script)
         self.assertNotIn('upload_files+=("$INDEX/snapshot.json")', script)
+
+
+class PublishRobustnessTests(unittest.TestCase):
+    """Reintentos con verificación y archivado histórico reproducible."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script = (Path(__file__).resolve().parent.parent
+                      / "scripts" / "publish-cache.sh").read_text()
+        cls.publish_wf = (Path(__file__).resolve().parent.parent
+                          / ".github" / "workflows" / "publish.yml").read_text()
+
+    def test_descarga_robusta_y_verificacion(self):
+        s = self.script
+        self.assertIn("die_net() {", s)
+        self.assertIn("exit 75", s)
+        self.assertIn("download_release_asset()", s)
+        self.assertIn("verify_local_asset()", s)
+        self.assertIn("upload_release_assets()", s)
+        self.assertIn("verify_uploaded_assets()", s)
+        # Verifica tamaño y sha256 del asset del Release antes de moverlo.
+        self.assertIn('actual_size=$(wc -c < "$path" | tr -d \' \')', s)
+        self.assertIn('sha256sum "$path"', s)
+        self.assertIn("digest", s)
+        # Reintentos con backoff y descarga a temporal (nunca parcial al destino).
+        self.assertIn('tmpdir=$(mktemp -d "$WORK/dl.XXXXXX")', s)
+        self.assertIn('sleep $((attempt * 5))', s)
+        self.assertIn('sleep $((attempt * 10))', s)
+        # El tar troceado se descarga con el helper y se valida completo.
+        self.assertIn('download_release_asset "$part" "$parts_dir/$part"', s)
+        self.assertIn('tar -tzf "$out" >/dev/null 2>&1', s)
+        self.assertNotIn(
+            'gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$parts_dir"',
+            s)
+        # El estado se sube/verifica después del índice (transacción idempotente).
+        self.assertIn('verify_uploaded_assets "$SOURCE_TAG" "$NARINFO_INDEX_TAR"', s)
+        self.assertGreaterEqual(
+            s.count('verify_uploaded_assets "$SOURCE_TAG" "$STATE_FILE"'), 2)
+
+    def test_archivo_historico_incluye_metadatos_e_indice_narinfo(self):
+        s = self.script
+        self.assertIn('f"manifest-{arch}-{sid}.json"', s)
+        self.assertIn('f"nix-cache-info-{arch}-{sid}.txt"', s)
+        self.assertIn('f"narinfo-index-{arch}-{sid}.tar.gz"', s)
+        self.assertIn('f"flake-{arch}-{sid}.tar.gz"', s)
+        self.assertIn('"retention": 20', s)
+        self.assertIn("entries[-20:]", s)
+        # Los assets se verifican antes de publicar el índice que los declara.
+        pos_assets = s.index(
+            'verify_uploaded_assets "$hist_tag" "$snapshot_assets_dir"/*')
+        pos_idx = s.index('upload_release_assets "$hist_tag" "$hist_idx"')
+        pos_done = s.index("snapshot histórico publicado:")
+        self.assertLess(pos_assets, pos_idx)
+        self.assertLess(pos_idx, pos_done)
+        # Un índice histórico ilegible no se sobrescribe como nuevo.
+        self.assertIn("snapshots-$ARCH.json ilegible o inconsistente", s)
+
+    def test_workflow_publish_reintenta_solo_transitorio(self):
+        wf = self.publish_wf
+        self.assertIn("rc=75", wf)
+        self.assertIn('if [ "$rc" -eq 75 ] && [ "$attempt" -lt 2 ]', wf)
+        self.assertIn("sin reintento de lógica/integridad", wf)
+        self.assertIn("tests.test_snapshot_update", wf)
+
+    def test_sin_cambios_no_cambia_manifest_snapshot_ni_id(self):
+        """Ejecuta los bloques reales de manifest/snapshot de publish-cache.sh
+        dos veces sin cambios: mismo manifest, mismo snapshot.json, mismo id y
+        acción `unchanged` (sin re-firmar ni churn histórico)."""
+        blocks = re.findall(r"<<'PY'\n(.*?)\nPY\n", self.script, re.S)
+        manifest_block = next(b for b in blocks
+                              if 'prev_path = index / "manifest.json"' in b)
+        snapshot_block = next(b for b in blocks if "action_out.write_text" in b)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        index = base / "index"
+        index.mkdir()
+        (index / "catalog.tsv").write_text(
+            "hello\t1.0\t/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-hello\n")
+        (index / "catalog.tsv.sig").write_bytes(b"catalog-sig")
+        (index / "termux-flake.tar.gz").write_bytes(b"flake-bytes")
+        (index / "termux-flake.tar.gz.sig").write_bytes(b"flake-sig")
+        (index / "nix-cache-info").write_text("StoreDir: /nix/store\n")
+        pub = base / "public.key"
+        pub.write_text("termux-catalog: pub\n")
+        out = base / "publish-manifest-x86_64.json"
+        sid_out = base / "snapshot.id"
+        action_out = base / "snapshot.action"
+
+        def run_block(code, *args):
+            proc = subprocess.run(
+                [sys.executable, "-", *args], input=code,
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return proc
+
+        def run_manifest():
+            run_block(manifest_block, str(out), "x86_64", str(index),
+                      str(index / "catalog.tsv"), "nar-x86_64", str(pub))
+
+        def run_snapshot():
+            run_block(snapshot_block, str(index), "x86_64",
+                      str(sid_out), str(action_out))
+            return sid_out.read_text().strip(), action_out.read_text().strip()
+
+        run_manifest()
+        (index / "manifest.json.sig").write_bytes(b"manifest-sig")
+        manifest1 = (index / "manifest.json").read_bytes()
+        sid1, action1 = run_snapshot()
+        snap1 = (index / "snapshot.json").read_bytes()
+        self.assertEqual(action1, "new")
+        # El id coincide con la fórmula canónica que verifica el cliente
+        # snapshot_check (hash de arch + components sha256/size).
+        snap = json.loads(snap1)
+        canonical = {"arch": "x86_64", "components": {
+            k: {"sha256": v["sha256"], "size": v["size"]}
+            for k, v in sorted(snap["components"].items())}}
+        expected = hashlib.sha256(json.dumps(
+            canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        self.assertEqual(sid1, expected)
+
+        # Segunda pasada sin cambios: mismos bytes y acción unchanged.
+        run_manifest()
+        self.assertEqual((index / "manifest.json").read_bytes(), manifest1)
+        self.assertEqual(out.read_bytes(), manifest1)
+        sid2, action2 = run_snapshot()
+        self.assertEqual(sid2, sid1)
+        self.assertEqual(action2, "unchanged")
+        self.assertEqual((index / "snapshot.json").read_bytes(), snap1)
+
+        # Un cambio real de contenido sí produce snapshot nuevo.
+        (index / "catalog.tsv").write_text(
+            "hello\t2.0\t/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-hello\n")
+        run_manifest()
+        sid3, action3 = run_snapshot()
+        self.assertEqual(action3, "new")
+        self.assertNotEqual(sid3, sid1)
+
+    def test_genera_flake_reutiliza_generated_previo(self):
+        s = self.script
+        self.assertIn("prev_generated", s)
+        self.assertIn("--generated \"$flake_generated\"", s)
+        self.assertIn("flake_generated=$(date -u", s)
 
 
 if __name__ == "__main__":

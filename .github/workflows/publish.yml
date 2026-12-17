@@ -53,7 +53,7 @@ jobs:
           set -euo pipefail
           bash -n scripts/publish-cache.sh
           bash -n scripts/build-pages-tree.sh
-          python3 -m unittest tests.test_cache_index -v
+          python3 -m unittest tests.test_cache_index tests.test_snapshot_update -v
 
   publish:
     needs: validate
@@ -130,10 +130,30 @@ jobs:
           chmod 600 "$meta_key"
           WORK=$RUNNER_TEMP/work
           mkdir -p "$WORK"
-          WORK="$WORK" KEY_FILE="$key" METADATA_KEY_FILE="$meta_key" \
-            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
-            NAR_TAG_PREFIX="nar-$ARCH" \
-            bash scripts/publish-cache.sh
+          # El script distingue fallo transitorio de red/API tras reintentos
+          # (rc=75) de errores de lógica/integridad (rc=1 u otro). Solo el
+          # primero se reintenta una vez aquí; el estado del Release hace el
+          # reintento idempotente (no se enmascara ningún error real).
+          attempt=1
+          rc=0
+          while [ "$attempt" -le 2 ]; do
+            rc=0
+            WORK="$WORK" KEY_FILE="$key" METADATA_KEY_FILE="$meta_key" \
+              PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+              NAR_TAG_PREFIX="nar-$ARCH" \
+              bash scripts/publish-cache.sh || rc=$?
+            if [ "$rc" -eq 0 ]; then
+              break
+            fi
+            if [ "$rc" -eq 75 ] && [ "$attempt" -lt 2 ]; then
+              echo "publish-cache: fallo transitorio de red/API (rc=75); reintento controlado del paso desde el estado" >&2
+              attempt=$((attempt + 1))
+              sleep 30
+              continue
+            fi
+            echo "publish-cache falló con rc=$rc (sin reintento de lógica/integridad)" >&2
+            exit "$rc"
+          done
 
       - name: Guardar índice del run
         uses: actions/upload-artifact@v4

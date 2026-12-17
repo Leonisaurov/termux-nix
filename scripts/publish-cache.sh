@@ -45,7 +45,189 @@ NAR_URL_TEMPLATE=${NAR_URL_TEMPLATE:-https://github.com/$REPO/releases/download/
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 die() { echo "publish-cache: $*" >&2; exit 1; }
+# Fallo de transporte/API tras agotar reintentos: el workflow puede reintentar
+# el paso de forma controlada solo con este código (75), nunca enmascarando
+# errores de lógica/integridad (que salen con 1).
+die_net() { echo "publish-cache: error transitorio de red/API tras reintentos: $*" >&2; exit 75; }
 note() { echo "publish-cache: $*" >&2; }
+
+# --- Descarga/subida robusta ------------------------------------------------
+# Cada asset se descarga a un temporal y solo se mueve a su destino si su
+# tamaño (y sha256 si la API lo publica en `digest`) coincide con los
+# metadatos del Release. Un reset de conexión, timeout o fichero truncado se
+# reintenta con backoff; nunca se procesa ni se marca estado con un parcial.
+RELEASE_META_DIR=""
+fetch_release_assets_json() { # tag outfile
+  local tag=$1 out=$2 attempt tmp="$2.tmp.$$"
+  for attempt in 1 2 3; do
+    if gh release view "$tag" --repo "$REPO" --json assets > "$tmp" 2>/dev/null \
+        && mv -f "$tmp" "$out"; then
+      return 0
+    fi
+    rm -f "$tmp"
+    note "no se pudo leer el Release $tag (intento $attempt); reintentando"
+    sleep $((attempt * 5))
+  done
+  return 1
+}
+
+refresh_release_meta() { # tag
+  local tag=$1 json
+  json="$RELEASE_META_DIR/${tag//\//_}.json"
+  rm -f "$json"
+  fetch_release_assets_json "$tag" "$json"
+}
+
+asset_meta_for() { # tag name -> "size<TAB>digest" (rc 0) | rc 1 ausente | rc 2 sin meta
+  local tag=$1 name=$2 json
+  json="$RELEASE_META_DIR/${tag//\//_}.json"
+  if [ ! -f "$json" ]; then
+    fetch_release_assets_json "$tag" "$json" || return 2
+  fi
+  python3 - "$json" "$name" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(2)
+asset = next((a for a in data.get("assets", [])
+              if isinstance(a, dict) and a.get("name") == sys.argv[2]), None)
+if asset is None:
+    sys.exit(1)
+print(f"{asset.get('size', 0)}\t{asset.get('digest') or ''}")
+PY
+}
+
+release_asset_names() { # tag outfile
+  local tag=$1 out=$2 json
+  json="$RELEASE_META_DIR/${tag//\//_}.json"
+  refresh_release_meta "$tag" || return 1
+  python3 - "$json" <<'PY' > "$out"
+import json, sys
+data = json.load(open(sys.argv[1]))
+for asset in data.get("assets", []):
+    if isinstance(asset, dict) and asset.get("name"):
+        print(asset["name"])
+PY
+}
+
+verify_local_asset() { # path name tag
+  local path=$1 name=$2 tag=$3 meta size digest actual_size actual_hash
+  [ -f "$path" ] || return 1
+  meta=$(asset_meta_for "$tag" "$name") || return 1
+  size=${meta%%$'\t'*}
+  digest=${meta#*$'\t'}
+  actual_size=$(wc -c < "$path" | tr -d ' ')
+  if [ -n "$size" ] && [ "$size" != 0 ] && [ "$actual_size" != "$size" ]; then
+    note "tamaño de $name no coincide: $actual_size != $size"
+    return 1
+  fi
+  case "${digest:-}" in
+    sha256:*)
+      actual_hash="sha256:$(sha256sum "$path" | awk '{print $1}')"
+      if [ "$actual_hash" != "$digest" ]; then
+        note "sha256 de $name no coincide con el del Release"
+        return 1
+      fi
+      ;;
+  esac
+  return 0
+}
+
+download_release_asset() { # name dest [attempts] [tag]
+  local name=$1 dest=$2 attempts=${3:-4} tag=${4:-$SOURCE_TAG} attempt tmpdir tmpfile
+  tmpdir=$(mktemp -d "$WORK/dl.XXXXXX")
+  for attempt in $(seq 1 "$attempts"); do
+    tmpfile=$tmpdir/$(basename "$name")
+    rm -f "$tmpfile"
+    if gh release download "$tag" --repo "$REPO" --dir "$tmpdir" \
+        --pattern "$name" --clobber 2>/dev/null; then
+      if ! verify_local_asset "$tmpfile" "$name" "$tag"; then
+        # Metadatos posiblemente obsoletos (asset nuevo de otro run): refresca.
+        refresh_release_meta "$tag" || true
+      fi
+      if verify_local_asset "$tmpfile" "$name" "$tag"; then
+        mkdir -p "$(dirname "$dest")"
+        mv -f "$tmpfile" "$dest"
+        rm -rf "$tmpdir"
+        return 0
+      fi
+      note "descarga incompleta o corrupta de $name (intento $attempt); reintentando"
+    else
+      note "fallo de red al descargar $name (intento $attempt); reintentando"
+    fi
+    sleep $((attempt * 5))
+  done
+  rm -rf "$tmpdir"
+  return 1
+}
+
+upload_release_assets() { # tag file...
+  local tag=$1 attempt
+  shift
+  [ $# -gt 0 ] || return 0
+  for attempt in 1 2 3 4; do
+    if gh release upload "$tag" "$@" --repo "$REPO" --clobber; then
+      rm -f "$RELEASE_META_DIR/${tag//\//_}.json"
+      return 0
+    fi
+    note "reintento de subida a $tag ($attempt)"
+    sleep $((attempt * 10))
+  done
+  return 1
+}
+
+verify_uploaded_assets() { # tag file...
+  local tag=$1 attempt file ok
+  shift
+  for attempt in 1 2 3; do
+    refresh_release_meta "$tag" || { sleep $((attempt * 5)); continue; }
+    ok=1
+    for file in "$@"; do
+      if ! verify_local_asset "$file" "$(basename "$file")" "$tag"; then
+        ok=0
+        break
+      fi
+    done
+    [ "$ok" -eq 1 ] && return 0
+    note "assets de $tag aún no verificables (intento $attempt); reintentando"
+    sleep $((attempt * 5))
+  done
+  return 1
+}
+
+ensure_release() { # tag title notes
+  local tag=$1 title=$2 notes=$3 attempt
+  for attempt in 1 2 3 4 5; do
+    if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+      return 0
+    fi
+    if gh release create "$tag" --repo "$REPO" --title "$title" \
+        --notes "$notes" >/dev/null 2>&1; then
+      return 0
+    fi
+    # Otro run (otra arquitectura) pudo crearlo en paralelo.
+    if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+      return 0
+    fi
+    note "no se pudo crear el Release $tag (intento $attempt); reintentando"
+    sleep $((attempt * 5))
+  done
+  return 1
+}
+
+release_id_for() { # tag
+  local tag=$1 attempt id
+  for attempt in 1 2 3 4 5; do
+    if id=$(gh release view "$tag" --repo "$REPO" --json databaseId \
+        --jq .databaseId 2>/dev/null) && [ -n "$id" ]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+    sleep $((attempt * 5))
+  done
+  return 1
+}
 
 # El GITHUB_TOKEN de Actions tiene un límite por hora; si quedan pocas
 # peticiones, se espera al reset en vez de fallar a mitad de subida.
@@ -68,7 +250,20 @@ wait_for_rate_limit() {
 
 CACHE_ROOT=$WORK/cache-root
 INDEX=$WORK/narinfo-index
-mkdir -p "$WORK" "$INDEX" "$CACHE_ROOT"
+mkdir -p "$WORK"
+# Un reintento del paso en el mismo runner reutiliza $WORK: se parte siempre
+# del estado publicado en el Release, nunca de restos de un intento fallido
+# (un índice local a medias con narinfos sin NAR subido corrompería el lote).
+rm -rf "$CACHE_ROOT" "$INDEX" "$WORK/parts" "$WORK/root-assets-$ARCH" \
+  "$WORK/snapshot-assets" "$WORK/termux-flake"
+rm -f "$NARINFO_INDEX_TAR" "$NARINFO_INDEX_TAR.tmp" "$STATE_FILE" \
+  "$DONE_FILE" "$CATALOG_OUT" "$CATALOG_OUT.sig" \
+  "$MANIFEST_OUT" "$MANIFEST_OUT.sig" "$WORK/checkpoint-changed" \
+  "$WORK/catalog-done-$ARCH.tsv" "$WORK/catalog-state-$ARCH.json" \
+  "$WORK/trusted-public-keys.txt"
+mkdir -p "$INDEX" "$CACHE_ROOT" "$WORK/release-meta"
+RELEASE_META_DIR=$WORK/release-meta
+rm -f "$RELEASE_META_DIR"/*.json 2>/dev/null || true
 
 # El store lógico de los narinfos es el de Termux: sin esto, `nix store
 # sign/verify --store file://...` rechaza los StorePath del catálogo.
@@ -78,41 +273,71 @@ mkdir -p "$NIX_CONF_DIR"
 printf '%s\n' 'experimental-features = nix-command flakes' \
   > "$NIX_CONF_DIR/nix.conf"
 
+# Descarga un asset con reintentos y verificación: 0 si se descargó o si el
+# Release no lo tiene todavía (primera ejecución); 1 si el Release lo lista
+# pero no se pudo bajar íntegro.
+fetch_asset() {
+  local name=$1 attempt meta_rc
+  for attempt in 1 2 3; do
+    if refresh_release_meta "$SOURCE_TAG"; then
+      meta_rc=0
+      asset_meta_for "$SOURCE_TAG" "$name" >/dev/null 2>&1 || meta_rc=$?
+      if [ "$meta_rc" -eq 0 ]; then
+        if download_release_asset "$name" "$WORK/$name" 3; then
+          return 0
+        fi
+        note "asset $name aún no descargable íntegro (intento $attempt); reintentando"
+      elif [ "$meta_rc" -eq 1 ]; then
+        # El Release no lo tiene todavía: primera ejecución.
+        return 0
+      else
+        note "metadatos del Release ilegibles para $name (intento $attempt); reintentando"
+      fi
+    fi
+    sleep $((attempt * 10))
+  done
+  return 1
+}
+
 # Estado, checkpoint e índice previos. Si no existen es la primera ejecución.
 # El Release se reescribe con --clobber mientras otro run publica: se reintenta
 # hasta tener el checkpoint.
 for attempt in $(seq 1 15); do
-  for pattern in "catalog-done-$ARCH.tsv" "catalog-state-$ARCH.json" \
-                 "trusted-public-keys.txt"; do
-    gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" --clobber \
-      --pattern "$pattern" || true
+  for name in "catalog-done-$ARCH.tsv" "catalog-state-$ARCH.json" \
+              "trusted-public-keys.txt"; do
+    [ -f "$WORK/$name" ] || fetch_asset "$name" || true
   done
   [ -f "$DONE_FILE" ] && break
   note "checkpoint aún no disponible (intento $attempt); reintentando"
   sleep 20
 done
-# Descarga un asset con reintentos: 0 si se descargó o si el Release no lo
-# tiene todavía (primera ejecución); 1 si el Release lo lista pero no baja.
-fetch_asset() {
-  local name=$1 attempt assets
-  for attempt in $(seq 1 10); do
-    if gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$WORK" \
-        --clobber --pattern "$name" 2>/dev/null; then
-      return 0
-    fi
-    assets=$(gh release view "$SOURCE_TAG" --repo "$REPO" --json assets \
-      --jq '.assets[].name' 2>/dev/null) || { sleep 15; continue; }
-    printf '%s\n' "$assets" | grep -qxF "$name" || return 0
-    note "asset $name aún no descargable (intento $attempt); reintentando"
-    sleep 15
-  done
-  return 1
-}
 fetch_asset "$(basename "$NARINFO_INDEX_TAR")" \
-  || die "no se pudo descargar el índice acumulado"
-fetch_asset "$(basename "$STATE_FILE")" || die "no se pudo descargar el estado"
+  || die_net "no se pudo descargar el índice acumulado tras reintentos"
+fetch_asset "$(basename "$STATE_FILE")" \
+  || die_net "no se pudo descargar el estado tras reintentos"
 [ -f "$DONE_FILE" ] || die "falta el checkpoint $DONE_FILE"
+if [ -f "$STATE_FILE" ]; then
+  if ! python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d, dict)' \
+      "$STATE_FILE" 2>/dev/null; then
+    note "estado descargado ilegible; reintentando descarga"
+    rm -f "$STATE_FILE"
+    refresh_release_meta "$SOURCE_TAG" || true
+    fetch_asset "$(basename "$STATE_FILE")" \
+      || die_net "no se pudo redescargar el estado"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d, dict)' \
+      "$STATE_FILE" 2>/dev/null || die "estado de publicación ilegible: $STATE_FILE"
+  fi
+fi
 if [ -f "$NARINFO_INDEX_TAR" ]; then
+  if ! tar -tzf "$NARINFO_INDEX_TAR" >/dev/null 2>&1; then
+    note "índice acumulado ilegible tras descarga; reintentando"
+    rm -f "$NARINFO_INDEX_TAR"
+    refresh_release_meta "$SOURCE_TAG" || true
+    fetch_asset "$(basename "$NARINFO_INDEX_TAR")" \
+      || die_net "no se pudo redescargar el índice acumulado"
+    tar -tzf "$NARINFO_INDEX_TAR" >/dev/null 2>&1 \
+      || die "índice acumulado corrupto: $NARINFO_INDEX_TAR"
+  fi
   tar -xzf "$NARINFO_INDEX_TAR" -C "$INDEX"
   note "índice previo: $(find "$INDEX" -name '*.narinfo' | wc -l) narinfos"
   # En un run sin tars nuevos, el catálogo reutilizable es el del índice
@@ -131,15 +356,17 @@ fi
 note "estado: shard_next=$shard_next tars procesados=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$processed_json")"
 
 assets_text=''
-for attempt in 1 2 3 4 5; do
-  if assets_text=$(gh release view "$SOURCE_TAG" --repo "$REPO" --json assets \
-      --jq '.assets[].name' 2>/dev/null); then
-    break
-  fi
-  note "no se pudo leer el Release (intento $attempt); reintentando"
-  sleep 15
-done
-[ -n "$assets_text" ] || die "no se pudo leer el Release $SOURCE_TAG tras 5 intentos"
+if refresh_release_meta "$SOURCE_TAG"; then
+  assets_text=$(python3 - "$RELEASE_META_DIR/${SOURCE_TAG//\//_}.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+for asset in data.get("assets", []):
+    if isinstance(asset, dict) and asset.get("name"):
+        print(asset["name"])
+PY
+)
+fi
+[ -n "$assets_text" ] || die_net "no se pudo leer el Release $SOURCE_TAG tras reintentos"
 mapfile -t all_tars < <(printf '%s\n' "$assets_text" \
   | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$|^own-cache-$ARCH-[0-9]+\.tar\.gz$" | sort -V || true)
 if [ ${#all_tars[@]} -eq 0 ]; then
@@ -172,14 +399,33 @@ for base in "${assets_ordered[@]}"; do
   rm -rf "$CACHE_ROOT" && mkdir -p "$CACHE_ROOT"
   mapfile -t tar_parts < <(printf '%s\n' "${all_tars[@]}" | grep -E "^${base//./\\.}(\.part-[0-9]+)?$" | sort -V)
   out=$WORK/$base
-  : > "$out"
   parts_dir=$WORK/parts
-  rm -rf "$parts_dir" && mkdir -p "$parts_dir"
-  for part in "${tar_parts[@]}"; do
-    gh release download "$SOURCE_TAG" --repo "$REPO" --dir "$parts_dir" --pattern "$part" --clobber
-    cat "$parts_dir/$part" >> "$out"
-    rm -f "$parts_dir/$part"
+  downloaded=0
+  # Cada parte se verifica contra su asset (tamaño/digest); el tar completo se
+  # valida con gzip/tar antes de extraerlo. Ante corrupción se reintenta la
+  # descarga completa; nunca se procesa un tar a medias.
+  for attempt in 1 2 3; do
+    rm -rf "$parts_dir" && mkdir -p "$parts_dir"
+    : > "$out"
+    ok_parts=1
+    for part in "${tar_parts[@]}"; do
+      if ! download_release_asset "$part" "$parts_dir/$part"; then
+        note "no se pudo descargar $part íntegro (intento $attempt de $base)"
+        ok_parts=0
+        break
+      fi
+      cat "$parts_dir/$part" >> "$out"
+      rm -f "$parts_dir/$part"
+    done
+    if [ "$ok_parts" -eq 1 ] && tar -tzf "$out" >/dev/null 2>&1; then
+      downloaded=1
+      break
+    fi
+    note "$base incompleto o corrupto (intento $attempt); se reintenta la descarga completa"
+    sleep $((attempt * 10))
   done
+  rm -rf "$parts_dir"
+  [ "$downloaded" -eq 1 ] || die_net "no se pudo descargar el tar $base íntegro tras reintentos"
   tar -xzf "$out" -C "$CACHE_ROOT"
   rm -f "$out"
   CACHE_DIR=$CACHE_ROOT/cache
@@ -188,6 +434,17 @@ for base in "${assets_ordered[@]}"; do
     note "$base no trae cache; se marca procesado"
     processed_json=$(python3 -c 'import json,sys; l=json.loads(sys.argv[1]); l.append(sys.argv[2]); print(json.dumps(sorted(set(l))))' "$processed_json" "$base")
     processed_count=$((processed_count + 1))
+    python3 - "$STATE_FILE" "$shard_next" "$processed_json" "$ARCH" <<'PY'
+import json, sys, time
+path, shard, processed, arch = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3]), sys.argv[4]
+json.dump({"arch": arch, "shard_next": shard, "processed_tars": processed,
+           "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+          open(path, "w"), indent=2, sort_keys=True)
+PY
+    # Solo se confirma el estado tras subirlo y verificarlo en el Release.
+    upload_release_assets "$SOURCE_TAG" "$STATE_FILE" \
+      && verify_uploaded_assets "$SOURCE_TAG" "$STATE_FILE" \
+      || die_net "no se pudo confirmar el estado tras procesar $base"
     continue
   fi
 
@@ -202,8 +459,9 @@ for base in "${assets_ordered[@]}"; do
   if [ -f "$WORK/checkpoint-changed" ]; then
     # El checkpoint publicado debe dejar de declarar hechos los paths roto:
     # el próximo run de catalog los verá pendientes y los reconstruirá.
-    gh release upload "$SOURCE_TAG" "$DONE_FILE" --repo "$REPO" --clobber \
-      || die "no se pudo subir el checkpoint corregido"
+    upload_release_assets "$SOURCE_TAG" "$DONE_FILE" \
+      && verify_uploaded_assets "$SOURCE_TAG" "$DONE_FILE" \
+      || die_net "no se pudo subir/verificar el checkpoint corregido"
     rm -f "$WORK/checkpoint-changed"
   fi
   if ls "$CACHE_DIR"/*.narinfo >/dev/null 2>&1; then
@@ -242,35 +500,43 @@ for base in "${assets_ordered[@]}"; do
   if [ -s "$shards_out" ]; then
     while read -r shard; do
       tag=$NAR_TAG_PREFIX-$shard
-      if ! gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
-        gh release create "$tag" --repo "$REPO" --title "$tag" \
-          --notes "NAR de la binary cache termux-nix ($ARCH). Assets individuales: Nix descarga solo los NAR necesarios."
-      fi
+      ensure_release "$tag" "$tag" \
+        "NAR de la binary cache termux-nix ($ARCH). Assets individuales: Nix descarga solo los NAR necesarios." \
+        || die_net "no se pudo crear ni leer el Release $tag"
       mapfile -t shard_files < <(awk -F'\t' -v s="$shard" '$1 == s { print $3 }' "$shards_out")
       # Lo ya subido en un intento anterior no se repite (el run puede haberse
       # cortado por límite de API): el estado real es el del Release.
       uploaded=$WORK/uploaded-$tag.txt
-      gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' \
-        > "$uploaded" 2>/dev/null || : > "$uploaded"
+      release_asset_names "$tag" "$uploaded" \
+        || die_net "no se pudo listar los assets de $tag"
       mapfile -t todo < <(for f in "${shard_files[@]}"; do
         grep -qxF "$(basename "$f")" "$uploaded" || printf '%s\n' "$f"
       done)
       if [ ${#todo[@]} -gt 0 ]; then
-        release_id=$(gh release view "$tag" --repo "$REPO" --json databaseId --jq .databaseId)
-        export GH_TOKEN REPO release_id UPLOADED=$uploaded
+        release_id=$(release_id_for "$tag") \
+          || die_net "no se pudo leer el id del Release $tag"
+        export GH_TOKEN REPO TAG=$tag release_id UPLOADED=$uploaded
         # Subidas en paralelo con la API de assets (curl directo al endpoint de
-        # uploads): es el cuello de botella del catálogo completo. Un fallo se
-        # reintenta; si persiste, el run muere y el siguiente reanuda porque el
-        # estado real es la lista de assets del Release.
+        # uploads): es el cuello de botella del catálogo completo. Cada fallo
+        # se reintenta con backoff y, si la conexión se cortó tras subir el
+        # asset, se comprueba su presencia antes de reintentar. Si persiste,
+        # el run muere y el siguiente reanuda porque el estado real es la
+        # lista de assets del Release.
         if printf '%s\0' "${todo[@]}" | xargs -0 -r -n1 -P4 bash -c '
             f=$1; name=$(basename "$f")
-            for a in 1 2 3; do
-              if curl -fsS --retry 2 -X POST \
+            for a in 1 2 3 4 5; do
+              if curl -fsS --connect-timeout 20 --max-time 1800 \
+                   --retry 2 --retry-delay 5 --retry-all-errors -X POST \
                    -H "Authorization: token $GH_TOKEN" \
                    -H "Content-Type: application/octet-stream" \
                    --data-binary @"$f" \
                    "https://uploads.github.com/repos/$REPO/releases/$release_id/assets?name=$name" \
                    >/dev/null; then
+                printf "%s\n" "$name" >> "$UPLOADED"
+                exit 0
+              fi
+              if gh release view "$TAG" --repo "$REPO" --json assets \
+                   --jq ".assets[].name" 2>/dev/null | grep -qxF "$name"; then
                 printf "%s\n" "$name" >> "$UPLOADED"
                 exit 0
               fi
@@ -280,7 +546,7 @@ for base in "${assets_ordered[@]}"; do
             exit 1' _; then
           note "NAR subidos a $tag: ${#todo[@]}"
         else
-          die "no se pudieron subir todos los NAR a $tag"
+          die_net "no se pudieron subir todos los NAR a $tag"
         fi
       fi
       note "shard $tag: ${#shard_files[@]} NAR"
@@ -290,8 +556,8 @@ for base in "${assets_ordered[@]}"; do
     while read -r shard; do
       tag=$NAR_TAG_PREFIX-$shard
       assets_file=$WORK/assets-$tag.txt
-      gh release view "$tag" --repo "$REPO" --json assets \
-        --jq '.assets[].name' > "$assets_file"
+      release_asset_names "$tag" "$assets_file" \
+        || die_net "no se pudo listar los assets de $tag para verificarlos"
       missing_assets=$(awk -F'\t' -v s="$shard" '$1 == s { print $3 }' "$shards_out" \
         | while read -r f; do
             b=$(basename "$f")
@@ -322,8 +588,14 @@ json.dump({"arch": arch, "shard_next": shard, "processed_tars": processed,
 PY
   tar -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .
   mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
-  gh release upload "$SOURCE_TAG" --repo "$REPO" --clobber \
-    "$NARINFO_INDEX_TAR" "$STATE_FILE"
+  # Orden transaccional: primero el índice y solo cuando está verificado en el
+  # Release se confirma el estado que marca el tar como procesado.
+  upload_release_assets "$SOURCE_TAG" "$NARINFO_INDEX_TAR" \
+    && verify_uploaded_assets "$SOURCE_TAG" "$NARINFO_INDEX_TAR" \
+    || die_net "no se pudo subir/verificar el índice acumulado"
+  upload_release_assets "$SOURCE_TAG" "$STATE_FILE" \
+    && verify_uploaded_assets "$SOURCE_TAG" "$STATE_FILE" \
+    || die_net "no se pudo confirmar el estado tras procesar $base"
   rm -rf "$CACHE_ROOT" && mkdir -p "$CACHE_ROOT"
 done
 
@@ -384,12 +656,26 @@ print(f"índice completo: {covered} paquetes del checkpoint, {len(infos)} paths,
 PY
   if [ "${VERIFY_ASSETS:-1}" = 1 ]; then
     note "auditando los NAR publicados de todos los shards"
-    gh release list --repo "$REPO" --limit 500 --json tagName --jq '.[].tagName' \
-      | grep -E "^$NAR_TAG_PREFIX(-[0-9]+)+$" | sort -V > "$WORK/nar-tags.txt" || true
+    tags_ok=0
+    for attempt in 1 2 3 4 5; do
+      if gh release list --repo "$REPO" --limit 500 --json tagName \
+          --jq '.[].tagName' > "$WORK/all-release-tags.txt" 2>/dev/null; then
+        grep -E "^$NAR_TAG_PREFIX(-[0-9]+)+$" "$WORK/all-release-tags.txt" \
+          | sort -V > "$WORK/nar-tags.txt" || true
+        tags_ok=1
+        break
+      fi
+      note "no se pudo listar los Releases de NAR (intento $attempt); reintentando"
+      sleep $((attempt * 5))
+    done
+    [ "$tags_ok" -eq 1 ] || die_net "no se pudieron listar los Releases de NAR"
     : > "$WORK/published-assets.txt"
     while read -r tag; do
-      gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' \
-        | sed "s|^|$tag/|" >> "$WORK/published-assets.txt"
+      [ -n "$tag" ] || continue
+      assets_file=$WORK/audit-$tag.txt
+      release_asset_names "$tag" "$assets_file" \
+        || die_net "no se pudieron listar los assets de $tag en la auditoría"
+      sed "s|^|$tag/|" "$assets_file" >> "$WORK/published-assets.txt"
     done < "$WORK/nar-tags.txt"
     sort -u -o "$WORK/published-assets.txt" "$WORK/published-assets.txt"
     python3 - "$INDEX" "$WORK/published-assets.txt" <<'PY'
@@ -469,12 +755,28 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     && [ -f "$PACKAGES_JSON" ]; then
   flake_dir=$WORK/termux-flake
   rm -rf "$flake_dir"
+  # Reutiliza el `generated` del flake previo (si lo hay) para que un re-run
+  # sin cambios produzca un termux-flake.tar.gz idéntico y no cambie el id
+  # del snapshot; si el contenido funcional cambió, el hash cambia igual.
+  flake_generated=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  if [ -f "$INDEX/termux-flake.tar.gz" ]; then
+    prev_generated=$(tar -xOzf "$INDEX/termux-flake.tar.gz" ./catalog.json 2>/dev/null \
+      | python3 -c 'import json,sys; print(json.load(sys.stdin).get("generated",""))' 2>/dev/null || true)
+    if [ -z "$prev_generated" ] && tar -tzf "$INDEX/termux-flake.tar.gz" 2>/dev/null \
+        | grep -qx 'catalog.json'; then
+      prev_generated=$(tar -xOzf "$INDEX/termux-flake.tar.gz" catalog.json 2>/dev/null \
+        | python3 -c 'import json,sys; print(json.load(sys.stdin).get("generated",""))' 2>/dev/null || true)
+    fi
+    if [ -n "$prev_generated" ]; then
+      flake_generated=$prev_generated
+    fi
+  fi
   python3 "$SCRIPT_DIR/gen-flake.py" \
     --packages-json "$PACKAGES_JSON" \
     --catalog-tsv "$INDEX/catalog.tsv" \
     --arch "$ARCH" \
     --out-dir "$flake_dir" \
-    --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --generated "$flake_generated" \
     --report "$WORK/flake-report-$ARCH.json"
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
     -czf "$INDEX/termux-flake.tar.gz" -C "$flake_dir" .
@@ -498,8 +800,25 @@ manifest = {
     "nar_release_prefix": nar_prefix,
     "public_key": Path(pub).read_text().strip(),
 }
-Path(out).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-Path(index, "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+# Idempotencia: si el contenido funcional no cambió, se conserva el
+# `generated` del manifest previo (ya en el índice descargado) para que sus
+# bytes sean idénticos. Así el id del snapshot (que hashea los componentes)
+# no cambia por un simple re-run sin cambios.
+prev_path = index / "manifest.json"
+prev = None
+if prev_path.is_file():
+    try:
+        prev = json.loads(prev_path.read_text())
+    except Exception:
+        prev = None
+if (isinstance(prev, dict) and set(prev) == set(manifest)
+        and isinstance(prev.get("generated"), str)
+        and all(prev.get(k) == manifest[k] for k in manifest
+                if k != "generated")):
+    manifest["generated"] = prev["generated"]
+text = json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+Path(out).write_text(text)
+prev_path.write_text(text)
 print(json.dumps(manifest, indent=2, sort_keys=True))
 PY
 # Firma de metadatos: el cliente verifica catalog.tsv/manifest.json contra
@@ -516,11 +835,14 @@ if [ -n "${METADATA_KEY_FILE:-}" ] && [ "$all_processed" -eq 1 ]; then
   cp "$INDEX/manifest.json.sig" "$MANIFEST_OUT.sig"
   # Snapshot firmado: ata catálogo, flake y manifiesto de esta publicación
   # (una firma por archivo no garantiza que pertenezcan al mismo snapshot).
-  rm -f "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"
-  python3 - "$INDEX" "$ARCH" "$WORK/snapshot-$ARCH.id" <<'PY'
+  # Si el snapshot existente del índice tiene exactamente el mismo id y
+  # componentes (re-run sin cambios), se conserva su snapshot.json y firma:
+  # no se re-firma ni se cambia el id por un timestamp.
+  python3 - "$INDEX" "$ARCH" "$WORK/snapshot-$ARCH.id" "$WORK/snapshot-$ARCH.action" <<'PY'
 import hashlib, json, sys, time
 from pathlib import Path
-index, arch, sid_out = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+index = Path(sys.argv[1])
+arch, sid_out, action_out = sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
 names = ["catalog.tsv", "catalog.tsv.sig", "termux-flake.tar.gz",
          "termux-flake.tar.gz.sig", "manifest.json", "manifest.json.sig",
          "nix-cache-info"]
@@ -549,19 +871,52 @@ canonical = {
 sid = hashlib.sha256(
     json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
 ).hexdigest()
-snap = {
-    "schema": 1,
-    "arch": arch,
-    "snapshot": sid,
-    "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    "components": comps,
-}
-(index / "snapshot.json").write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n")
+snapshot_path = index / "snapshot.json"
+reuse = False
+if snapshot_path.is_file():
+    try:
+        existing = json.loads(snapshot_path.read_text())
+    except Exception:
+        existing = None
+    if (isinstance(existing, dict) and existing.get("schema") == 1
+            and existing.get("arch") == arch
+            and existing.get("snapshot") == sid
+            and existing.get("components") == comps):
+        reuse = True
+if reuse:
+    action = "unchanged"
+else:
+    snap = {
+        "schema": 1,
+        "arch": arch,
+        "snapshot": sid,
+        "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "components": comps,
+    }
+    snapshot_path.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n")
+    action = "new"
 sid_out.write_text(sid + "\n")
+action_out.write_text(action + "\n")
 PY
   SNAPSHOT_ID=$(cat "$WORK/snapshot-$ARCH.id")
-  bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$INDEX/snapshot.json"
-  note "snapshot firmado: $SNAPSHOT_ID (catalog.tsv + termux-flake.tar.gz + manifest.json)"
+  snapshot_action=$(cat "$WORK/snapshot-$ARCH.action")
+  snapshot_sig_ok=0
+  meta_pub=${CATALOG_METADATA_PUB_FILE:-$SCRIPT_DIR/../keys/catalog-metadata.pub.pem}
+  if [ "$snapshot_action" = unchanged ] && [ -f "$INDEX/snapshot.json.sig" ] \
+      && [ -f "$meta_pub" ] \
+      && openssl pkeyutl -verify -pubin -inkey "$meta_pub" -rawin \
+           -in "$INDEX/snapshot.json" -sigfile "$INDEX/snapshot.json.sig" \
+           >/dev/null 2>&1; then
+    snapshot_sig_ok=1
+  fi
+  if [ "$snapshot_action" = new ] || [ "$snapshot_sig_ok" -ne 1 ]; then
+    bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$INDEX/snapshot.json"
+  fi
+  if [ "$snapshot_action" = unchanged ] && [ "$snapshot_sig_ok" -eq 1 ]; then
+    note "snapshot sin cambios funcionales: $SNAPSHOT_ID (se conserva snapshot.json y su firma)"
+  else
+    note "snapshot firmado: $SNAPSHOT_ID (catalog.tsv + termux-flake.tar.gz + manifest.json)"
+  fi
   note "metadatos firmados: catalog.tsv, manifest.json${meta_files[3]:+, termux-flake.tar.gz}, snapshot.json"
 elif [ "$all_processed" -eq 1 ]; then
   note "AVISO: sin METADATA_KEY_FILE; catalog.tsv/manifest.json/snapshot quedan sin firmar (solo desarrollo)"
@@ -606,34 +961,43 @@ else
   fi
   ok=0
   for attempt in 1 2 3; do
-    if gh release upload "$SOURCE_TAG" "${upload_files[@]}" \
-        --repo "$REPO" --clobber; then
+    if upload_release_assets "$SOURCE_TAG" "${upload_files[@]}" \
+        && verify_uploaded_assets "$SOURCE_TAG" "${upload_files[@]}"; then
       ok=1
       break
     fi
-    note "reintento de subida del índice ($attempt)"
-    sleep 20
+    note "reintento de subida/verificación del índice ($attempt)"
+    sleep $((attempt * 10))
   done
-  [ "$ok" -eq 1 ] || die "no se pudo subir el índice acumulado"
+  [ "$ok" -eq 1 ] || die_net "no se pudo subir/verificar el índice acumulado"
 fi
 
 # Histórico reproducible: se guarda una copia direccionada por id del
-# snapshot (catálogo + flake + firma) en el Release `catalog-snapshots`.
-# Retención explícita: índice de los últimos 20 snapshots; los NAR son
-# inmutables/compartidos y no se duplican ni se borran aquí.
+# snapshot en el Release `catalog-snapshots` (snapshot + firmas, catálogo,
+# flake, manifest, nix-cache-info y el índice de narinfos de ese momento).
+# Retención explícita: índice de los últimos 20 snapshots por arquitectura;
+# los assets de los retirados se borran de este Release. Los NAR son
+# inmutables/compartidos por store path y no se duplican ni se borran aquí.
 if [ "$all_processed" -eq 1 ] && [ -n "$SNAPSHOT_ID" ] && [ -f "$INDEX/snapshot.json" ]; then
   if [ -n "${GH_TOKEN:-}" ]; then
     hist_tag=catalog-snapshots
-    if ! gh release view "$hist_tag" --repo "$REPO" >/dev/null 2>&1; then
-      gh release create "$hist_tag" --repo "$REPO" --title "$hist_tag" \
-        --notes "Snapshots históricos del catálogo termux-nix (catálogo, flake perezoso y firmas direccionados por id; los NAR se comparten por store path)." \
-        || note "aviso: no se pudo crear el Release $hist_tag"
-    fi
+    ensure_release "$hist_tag" "$hist_tag" \
+      "Snapshots históricos del catálogo termux-nix (snapshot, catálogo, flake perezoso, manifest, índice de narinfos y firmas direccionados por id; los NAR se comparten por store path)." \
+      || die_net "no se pudo crear ni leer el Release $hist_tag"
     hist_idx=$WORK/snapshots-$ARCH.json
-    rm -f "$hist_idx"
-    gh release download "$hist_tag" --repo "$REPO" --dir "$WORK" \
-      --pattern "snapshots-$ARCH.json" --clobber 2>/dev/null || true
-    if python3 - "$hist_idx" "$SNAPSHOT_ID" "$ARCH" "$INDEX/snapshot.json" <<'PY'
+    rm -f "$hist_idx" "$hist_idx.removed"
+    # Si el índice existe pero no baja íntegro, se falla: sobrescribirlo como
+    # nuevo perdería el índice y la retención de snapshots previos.
+    meta_rc=0
+    asset_meta_for "$hist_tag" "snapshots-$ARCH.json" >/dev/null 2>&1 || meta_rc=$?
+    if [ "$meta_rc" -eq 0 ]; then
+      download_release_asset "snapshots-$ARCH.json" "$hist_idx" 4 "$hist_tag" \
+        || die_net "no se pudo descargar snapshots-$ARCH.json del histórico"
+    elif [ "$meta_rc" -ne 1 ]; then
+      die_net "no se pudieron leer los assets de $hist_tag"
+    fi
+    rc=0
+    python3 - "$hist_idx" "$SNAPSHOT_ID" "$ARCH" "$INDEX/snapshot.json" <<'PY' || rc=$?
 import json, sys
 from pathlib import Path
 idx_path, sid, arch, snap_path = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
@@ -642,9 +1006,13 @@ entries = []
 if idx_path.is_file():
     try:
         data = json.loads(idx_path.read_text())
-        entries = data.get("snapshots", []) if isinstance(data, dict) else []
-    except Exception:
-        entries = []
+    except Exception as exc:
+        print(f"ERROR: snapshots-{arch}.json ilegible: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    if not isinstance(data, dict) or not isinstance(data.get("snapshots", []), list):
+        print(f"ERROR: snapshots-{arch}.json con formato inválido", file=sys.stderr)
+        raise SystemExit(2)
+    entries = data.get("snapshots", [])
 if any(e.get("snapshot") == sid for e in entries if isinstance(e, dict)):
     raise SystemExit(3)
 assets = {
@@ -654,6 +1022,10 @@ assets = {
     "catalog.tsv.sig": f"catalog-{arch}-{sid}.tsv.sig",
     "termux-flake.tar.gz": f"flake-{arch}-{sid}.tar.gz",
     "termux-flake.tar.gz.sig": f"flake-{arch}-{sid}.tar.gz.sig",
+    "manifest.json": f"manifest-{arch}-{sid}.json",
+    "manifest.json.sig": f"manifest-{arch}-{sid}.json.sig",
+    "nix-cache-info": f"nix-cache-info-{arch}-{sid}.txt",
+    "narinfo-index.tar.gz": f"narinfo-index-{arch}-{sid}.tar.gz",
 }
 entry = {
     "snapshot": sid,
@@ -663,7 +1035,8 @@ entry = {
     "assets": assets,
 }
 entries.append(entry)
-# Retención de metadatos: últimos 20; los assets de los retirados se borran.
+# Retención de metadatos: últimos 20 por arquitectura; los assets de los
+# retirados se borran de catalog-snapshots (nunca los NAR compartidos).
 entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
 removed = entries[:-20]
 entries = entries[-20:]
@@ -674,28 +1047,53 @@ out = {"schema": 1, "arch": arch, "retention": 20,
 idx_path.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
 Path(str(idx_path) + ".removed").write_text("\n".join(pruned))
 PY
-    then
-      mkdir -p "$WORK/snapshot-assets"
-      cp "$INDEX/snapshot.json" "$WORK/snapshot-assets/snapshot-$ARCH-$SNAPSHOT_ID.json"
-      cp "$INDEX/snapshot.json.sig" "$WORK/snapshot-assets/snapshot-$ARCH-$SNAPSHOT_ID.json.sig"
-      cp "$INDEX/catalog.tsv" "$WORK/snapshot-assets/catalog-$ARCH-$SNAPSHOT_ID.tsv"
-      cp "$INDEX/catalog.tsv.sig" "$WORK/snapshot-assets/catalog-$ARCH-$SNAPSHOT_ID.tsv.sig"
-      cp "$INDEX/termux-flake.tar.gz" "$WORK/snapshot-assets/flake-$ARCH-$SNAPSHOT_ID.tar.gz"
-      cp "$INDEX/termux-flake.tar.gz.sig" "$WORK/snapshot-assets/flake-$ARCH-$SNAPSHOT_ID.tar.gz.sig"
-      gh release upload "$hist_tag" "$WORK"/snapshot-assets/* --repo "$REPO" --clobber \
-        || note "aviso: falló subir assets del snapshot histórico"
-      gh release upload "$hist_tag" "$hist_idx" --repo "$REPO" --clobber \
-        || note "aviso: falló actualizar snapshots-$ARCH.json"
-      if [ -f "$hist_idx.removed" ]; then
-        while IFS= read -r old_asset; do
-          [ -n "$old_asset" ] || continue
-          gh release delete-asset "$hist_tag" "$old_asset" --repo "$REPO" --yes >/dev/null 2>&1 || true
-        done < "$hist_idx.removed"
-      fi
-      note "snapshot histórico publicado: $hist_tag/$SNAPSHOT_ID"
-    else
-      note "snapshot $SNAPSHOT_ID ya estaba en el histórico de $ARCH"
-    fi
+    case "$rc" in
+      0)
+        snapshot_assets_dir=$WORK/snapshot-assets
+        rm -rf "$snapshot_assets_dir" && mkdir -p "$snapshot_assets_dir"
+        cp "$INDEX/snapshot.json" "$snapshot_assets_dir/snapshot-$ARCH-$SNAPSHOT_ID.json"
+        cp "$INDEX/snapshot.json.sig" "$snapshot_assets_dir/snapshot-$ARCH-$SNAPSHOT_ID.json.sig"
+        cp "$INDEX/catalog.tsv" "$snapshot_assets_dir/catalog-$ARCH-$SNAPSHOT_ID.tsv"
+        cp "$INDEX/catalog.tsv.sig" "$snapshot_assets_dir/catalog-$ARCH-$SNAPSHOT_ID.tsv.sig"
+        cp "$INDEX/termux-flake.tar.gz" "$snapshot_assets_dir/flake-$ARCH-$SNAPSHOT_ID.tar.gz"
+        cp "$INDEX/termux-flake.tar.gz.sig" "$snapshot_assets_dir/flake-$ARCH-$SNAPSHOT_ID.tar.gz.sig"
+        cp "$INDEX/manifest.json" "$snapshot_assets_dir/manifest-$ARCH-$SNAPSHOT_ID.json"
+        cp "$INDEX/manifest.json.sig" "$snapshot_assets_dir/manifest-$ARCH-$SNAPSHOT_ID.json.sig"
+        cp "$INDEX/nix-cache-info" "$snapshot_assets_dir/nix-cache-info-$ARCH-$SNAPSHOT_ID.txt"
+        cp "$NARINFO_INDEX_TAR" "$snapshot_assets_dir/narinfo-index-$ARCH-$SNAPSHOT_ID.tar.gz"
+        # Primero todos los assets del snapshot; solo cuando están verificados
+        # en el Release se publica el índice que los declara.
+        upload_release_assets "$hist_tag" "$snapshot_assets_dir"/* \
+          && verify_uploaded_assets "$hist_tag" "$snapshot_assets_dir"/* \
+          || die_net "no se pudieron archivar/verificar los assets del snapshot $SNAPSHOT_ID"
+        upload_release_assets "$hist_tag" "$hist_idx" \
+          && verify_uploaded_assets "$hist_tag" "$hist_idx" \
+          || die_net "no se pudo actualizar/verificar snapshots-$ARCH.json"
+        if [ -f "$hist_idx.removed" ]; then
+          while IFS= read -r old_asset; do
+            [ -n "$old_asset" ] || continue
+            deleted=0
+            for attempt in 1 2 3; do
+              if gh release delete-asset "$hist_tag" "$old_asset" --repo "$REPO" --yes \
+                  >/dev/null 2>&1; then
+                deleted=1
+                break
+              fi
+              sleep $((attempt * 5))
+            done
+            [ "$deleted" -eq 1 ] \
+              || note "aviso: no se pudo borrar el asset retirado $old_asset de $hist_tag"
+          done < "$hist_idx.removed"
+        fi
+        note "snapshot histórico publicado: $hist_tag/$SNAPSHOT_ID"
+        ;;
+      3)
+        note "snapshot $SNAPSHOT_ID ya estaba en el histórico de $ARCH; sin cambios"
+        ;;
+      *)
+        die "snapshots-$ARCH.json ilegible o inconsistente; no se actualiza el histórico (rc=$rc)"
+        ;;
+    esac
   else
     note "aviso: sin GH_TOKEN; snapshot histórico no archivado"
   fi

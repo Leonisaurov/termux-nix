@@ -75,3 +75,61 @@ aún es parcial.
 - La subida de NAR va en paralelo por la API de uploads; antes de confirmar el
   índice se comprueba que cada asset prometido existe de verdad en su Release.
 
+## Retención y reproducibilidad (honesto)
+
+`scripts/publish-cache.sh` publica el snapshot firmado (`snapshot.json` +
+`snapshot.json.sig`) y lo archiva direccionado por su id en el Release
+`catalog-snapshots`. Política real de conservación:
+
+- **Assets de la raíz de `catalog-cache` (mutables).** `catalog-<arch>.tsv(.sig)`,
+  `snapshot-<arch>.json(.sig)`, `manifest.json`/`publish-manifest-<arch>.json`
+  y `narinfo-index-<arch>.tar.gz` se sobrescriben con `--clobber` en cada
+  publicación. Son la vista vigente, no un pin estable; `snapshot.json` ata
+  los componentes por `sha256`/tamaño y su id, pero no apunta por sí solo a
+  URLs inmutables.
+- **Histórico `catalog-snapshots` (direccionado por id).** Por cada snapshot
+  y arquitectura se archivan, con el id `sid` en el nombre:
+  `snapshot-<arch>-<sid>.json(.sig)`, `catalog-<arch>-<sid>.tsv(.sig)`,
+  `flake-<arch>-<sid>.tar.gz(.sig)` (el flake perezoso **sí** se archiva por
+  id), `manifest-<arch>-<sid>.json(.sig)`, `nix-cache-info-<arch>-<sid>.txt`
+  y `narinfo-index-<arch>-<sid>.tar.gz`. El índice `snapshots-<arch>.json`
+  lista los snapshots (los assets se verifican antes de publicar el índice
+  que los declara).
+- **Retención del histórico: últimos 20 snapshots por arquitectura.** Se
+  ordena por `generated`/id y, al superar 20, los assets de los snapshots
+  retirados se borran de `catalog-snapshots` (el índice deja de listarlos).
+  No hay promesa de conservación indefinida: un pin con `sid` fuera de esa
+  ventana no se puede recuperar del Release (si es permanente, hay que
+  exportar los ficheros fuera de GitHub Releases).
+- **Sin churn en no-op.** El id del snapshot hashea `arch` + `sha256`/tamaño
+  de sus componentes (la fórmula que verifica `snapshot_check` en
+  `scripts/termux-nix`); `generated` no entra en el id. El publicador
+  reutiliza el `generated` del `manifest.json` y del flake previos cuando el
+  contenido funcional no cambia, y conserva `snapshot.json`/firma existentes
+  si el id y los componentes son idénticos. Un re-run sin cambios no crea un
+  snapshot nuevo ni consume retención; un cambio real sí genera id nuevo.
+- **NAR compartidos (no por snapshot).** Los NAR se publican una vez como
+  assets individuales en Releases `nar-<arch>-<run>-<shard>` (una URL por
+  `FileHash`); no se duplican por snapshot y **la rotación de 20 snapshots no
+  borra NAR ni releases de NAR**. Tampoco existe un GC automático de NAR: un
+  NAR sigue referenciado por el `URL:` de narinfos históricos mientras el
+  índice de Pages los conserve (`prune-index.py` solo retira narinfos
+  históricos con referencias colgantes, no borra assets).
+- **Reproducibilidad con un lock/pin contra un snapshot.** Mientras el
+  snapshot esté dentro de la retención de 20 por arquitectura, un pin a su
+  `sid` puede recuperar del histórico su flake, catálogo, manifest, firmas y
+  el índice de narinfos de ese momento aunque el flake/catálogo vigente en la
+  raíz cambie. Para sustituir los store paths necesita además los NAR: están
+  en los Releases `nar-<arch>-<run>-<shard>` referenciados por esos
+  narinfos, que no se borran al rotar snapshots, pero su permanencia depende
+  de que el propietario/repositorio conserve esos Releases (GitHub Releases
+  no es almacenamiento de archivo garantizado: borrar un release, un asset o
+  la cuenta, o límites/cuotas de GitHub, rompen el pin). El índice de Pages
+  vigente es mutable y puede podar narinfos históricos; el índice archivado
+  por `sid` permite servir el estado de ese snapshot.
+- **Integridad**: la retención y la idempotencia no debilitan la verificación:
+  `snapshot.json` y cada componente siguen firmados/atados por sha256 y el
+  cliente rechaza firmas, hashes o mezclas incoherentes antes de activar
+  `current`. La descarga de assets en el publicador verifica tamaño (y
+  sha256 si la API lo expone) y la validez del tar antes de procesar.
+

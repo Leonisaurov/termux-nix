@@ -11,6 +11,9 @@ name: android-emulator
 #   seccomp -> rev.1 (sin parche) debe morir por SIGSYS; rev.2 debe funcionar
 #   full    -> instalación normal (prepare/install --swap) + matriz funcional
 #   bench   -> instalación normal si hace falta + benchmarks TERMUX_NIX_TIMING=1
+#   m15     -> mkDerivation/mkShell nativos con termuxpkgs del commit
+#   s2      -> autonomía S2: clasificación real y adaptación de canarios
+#              (ci/android-s2.sh instala el bootstrap normal si falta)
 
 on:
   workflow_dispatch:
@@ -20,9 +23,9 @@ on:
         default: '33'
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench | m15'
+        description: 'smoke | seccomp | full | bench | m15 | s2'
         type: choice
-        options: [smoke, seccomp, full, bench, m15]
+        options: [smoke, seccomp, full, bench, m15, s2]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -157,7 +160,9 @@ jobs:
           adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok; uname -m; id'
 
       - name: Download and verify bootstrap
-        if: inputs.mode != 'full' && inputs.mode != 'bench' && inputs.mode != 'm15'
+        # Solo smoke/seccomp extraen un bootstrap previo; full/bench/m15/s2
+        # instalan el bootstrap normal dentro de su propio script.
+        if: inputs.mode == 'smoke' || inputs.mode == 'seccomp'
         id: boot
         env:
           BOOT_URL: ${{ inputs.bootstrap_url }}
@@ -177,7 +182,7 @@ jobs:
           ls -lh "$RUNNER_TEMP/bootstrap.tar.gz"
 
       - name: Push bootstrap into Termux and extract
-        if: inputs.mode != 'full' && inputs.mode != 'bench' && inputs.mode != 'm15'
+        if: inputs.mode == 'smoke' || inputs.mode == 'seccomp'
         run: |
           set -euo pipefail
           adb push "$RUNNER_TEMP/bootstrap.tar.gz" /data/local/tmp/bootstrap.tar.gz
@@ -190,7 +195,7 @@ jobs:
           adb shell run-as com.termux chmod 755 files/home/termux-prepare.sh
 
       - name: Install Termux packages the bootstrap needs
-        if: inputs.mode != 'full' && inputs.mode != 'bench' && inputs.mode != 'm15'
+        if: inputs.mode == 'smoke' || inputs.mode == 'seccomp'
         run: |
           set -euo pipefail
           timeout 900 adb shell run-as com.termux files/usr/bin/bash \
@@ -199,12 +204,24 @@ jobs:
       - name: Push CI scripts
         run: |
           set -euo pipefail
-          for f in ci/android-smoke.sh ci/android-seccomp.sh \
-                   ci/android-full.sh ci/android-bench.sh ci/android-m15.sh; do
+          # Todos los scripts android-*.sh y s2-*.sh del árbol (glob: los
+          # scripts nuevos se incluyen sin lista explícita).
+          for f in ci/android-*.sh ci/s2-*.sh; do
             [ -f "$f" ] || continue
             adb push "$f" "/data/local/tmp/$(basename "$f")"
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
             adb shell run-as com.termux chmod 755 "files/home/$(basename "$f")"
+          done
+          # Clasificador/adaptador S2 para android-s2.sh ($HOME/scripts).
+          adb shell run-as com.termux mkdir -p files/home/scripts
+          for s in scripts/classify-autonomy.py scripts/s2-adapt.py; do
+            if [ ! -f "$s" ]; then
+              echo "aviso: $s no existe en el árbol (modo s2 fallará si se pide)" >&2
+              continue
+            fi
+            adb push "$s" "/data/local/tmp/$(basename "$s")"
+            adb shell run-as com.termux cp "/data/local/tmp/$(basename "$s")" "files/home/scripts/$(basename "$s")"
+            adb shell run-as com.termux chmod 755 "files/home/scripts/$(basename "$s")"
           done
           # nix/termuxpkgs del commit bajo prueba: el flake publicado en el
           # snapshot puede ser anterior; M15 debe validar esta copia.
@@ -273,6 +290,32 @@ jobs:
             files/usr/bin/bash files/home/android-m15.sh \
             | tee "$RUNNER_TEMP/m15.log"
 
+      - name: Run S2 classification/adaptation inside Termux
+        if: inputs.mode == 's2'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/android-s2.sh ]; then
+            echo "modo s2: falta ci/android-s2.sh en el árbol" >&2
+            exit 1
+          fi
+          # android-s2.sh instala el bootstrap normal por sí mismo
+          # (android-full.sh --install-only) si el prefijo aún no lo tiene;
+          # busca classify-autonomy.py/s2-adapt.py en $HOME/scripts.
+          timeout 7200 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-s2.sh \
+            | tee "$RUNNER_TEMP/s2.log"
+
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
         run: |
@@ -335,6 +378,7 @@ jobs:
             ${{ runner.temp }}/full.log
             ${{ runner.temp }}/bench.log
             ${{ runner.temp }}/m15.log
+            ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/getprop.txt

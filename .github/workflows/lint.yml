@@ -25,10 +25,13 @@ jobs:
           bash -n scripts/termux-nix
           bash -n scripts/termux-nix-activate
           bash -n scripts/termux-nix-profile-hook
-          bash -n ci/android-full.sh
-          bash -n ci/android-bench.sh
-          bash -n ci/android-m15.sh
-          bash -n ci/s2-classify.sh
+          for script in ci/*.sh; do
+            [ -f "$script" ] || continue
+            bash -n "$script"
+          done
+          if [ -f dev/device-validate-m13.sh ]; then
+            bash -n dev/device-validate-m13.sh
+          fi
           bash -n scripts/termuxpkgs-bundle.sh
           bash -n nix/termuxpkgs/setup.sh
           bash -n nix/termuxpkgs/tests/eval-smoke.sh
@@ -41,6 +44,10 @@ jobs:
           sh -n legacy/glibc-attempt/share/profile.d-termux-nix.sh
           python3 -m py_compile scripts/*.py
           python3 -m py_compile scripts/impact.py
+          for script in scripts/classify-autonomy.py scripts/s2-adapt.py; do
+            [ -f "$script" ] || continue
+            python3 -m py_compile "$script"
+          done
           python3 -m py_compile dev/device-syscall-probe.py
       - name: Unit tests
         run: python3 -m unittest discover -s tests -v
