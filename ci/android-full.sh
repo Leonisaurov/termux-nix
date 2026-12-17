@@ -1046,7 +1046,7 @@ text = """{
         set -eu
         mkdir -p "$out/bin" "$out/etc" "$out/nix-support/control"
         echo '#!${prefix}/bin/bash' > "$out/bin/foo"
-        echo 'echo foo-${version}' >> "$out/bin/foo"
+        echo 'echo foo-${builtins.head (builtins.splitVersion version)}' >> "$out/bin/foo"
         chmod 755 "$out/bin/foo"
         echo 'foo-conf-${version}' > "$out/etc/foo.conf"
         echo '${prefix}/etc/foo.conf' > "$out/nix-support/control/conffiles"
