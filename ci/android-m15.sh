@@ -110,6 +110,7 @@ fi
 # require-sigs desde la cache firmada y sin descargas manuales.
 export NIX_CONFIG="http-connections = 4
 max-substitution-jobs = 4
+http2 = false
 connect-timeout = 10
 stalled-download-timeout = 30
 filetransfer-retry-attempts = 3"
@@ -540,9 +541,25 @@ run_elf_output() {
     fi
 }
 
+# Comprobar que las opciones de red conservadoras se aplican de verdad y que
+# la evaluación del flake (drvPath) termina antes de lanzar el build.
+if timeout -k 10 60 nix config show http2 2>/dev/null | grep -Eqi '(^|[[:space:]])false([[:space:]]|$)'; then
+    ok "Nix: http2=false (red conservadora aplicada)"
+else
+    bad "Nix: http2 no es false (NIX_CONFIG no aplicado)"
+fi
+eval_log="$HOME/android-m15-eval.log"
+if timeout -k 10 180 nix eval --raw "path:$proj#packages.$sys.native.drvPath" \
+        > "$eval_log" 2>&1; then
+    ok "evaluación del flake y .drv nativo ($(head -c 120 "$eval_log"))"
+else
+    bad "evaluación del flake nativo falló/timeout"
+    tail -n 20 "$eval_log" 2>/dev/null || true
+fi
+
 # ---------------------------------------------------------------- native ----
 native_log="$HOME/android-m15-build-native.log"
-native_out=$(timeout 600 nix build --no-link --print-out-paths \
+native_out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
     "path:$proj#native" 2> "$native_log") \
     || { bad "nix build path:$proj#native (mkDerivation nativa)"; tail -n 30 "$native_log"; native_out=""; }
 if [ -n "$native_out" ] && [ -x "$native_out/bin/tp-smoke" ]; then
@@ -557,7 +574,7 @@ fi
 
 # --------------------------------------------------------------------- C ----
 c_log="$HOME/android-m15-c-build.log"
-c_out=$(timeout 900 nix build --no-link --print-out-paths \
+c_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
     "path:$proj#c-smoke" 2> "$c_log") \
     || { bad "nix build path:$proj#c-smoke (C + lib dynamic + toolchain declarativo)"; tail -n 80 "$c_log"; c_out=""; }
 if [ -n "$c_out" ] && [ -x "$c_out/bin/tp-c" ]; then
@@ -618,7 +635,7 @@ fi
 # ------------------------------------------------------------------- C++ ----
 if catalog_has "libc++"; then
     cxx_log="$HOME/android-m15-cxx-build.log"
-    cxx_out=$(timeout 900 nix build --no-link --print-out-paths \
+    cxx_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
         "path:$proj#cxx-smoke" 2> "$cxx_log") \
         || { bad "nix build path:$proj#cxx-smoke (C++ con libc++)"; tail -n 80 "$cxx_log"; cxx_out=""; }
     if [ -n "$cxx_out" ] && [ -x "$cxx_out/bin/tp-cxx" ]; then
@@ -633,7 +650,7 @@ fi
 
 # ------------------------------------------------------------- configure ----
 conf_log="$HOME/android-m15-configure-build.log"
-conf_out=$(timeout 600 nix build --no-link --print-out-paths \
+conf_out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
     "path:$proj#configure-smoke" 2> "$conf_log") \
     || { bad "nix build path:$proj#configure-smoke (fases configure/Makefile)"; tail -n 80 "$conf_log"; conf_out=""; }
 if [ -n "$conf_out" ] && [ -x "$conf_out/bin/tp-configure" ]; then
@@ -646,7 +663,7 @@ fi
 # ------------------------------------------------------------------ CMake ----
 if catalog_has "cmake"; then
     cmake_log="$HOME/android-m15-cmake-build.log"
-    cmake_out=$(timeout 900 nix build --no-link --print-out-paths \
+    cmake_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
         "path:$proj#cmake-smoke" 2> "$cmake_log") \
         || { bad "nix build path:$proj#cmake-smoke (CMake)"; tail -n 80 "$cmake_log"; cmake_out=""; }
     if [ -n "$cmake_out" ] && [ -x "$cmake_out/bin/tp-cmake" ]; then
@@ -662,7 +679,7 @@ fi
 # ------------------------------------------------------------ Meson/Ninja ----
 if catalog_has "meson" && catalog_has "ninja"; then
     meson_log="$HOME/android-m15-meson-build.log"
-    meson_out=$(timeout 900 nix build --no-link --print-out-paths \
+    meson_out=$(timeout -k 15 900 nix build --no-link --print-out-paths \
         "path:$proj#meson-smoke" 2> "$meson_log") \
         || { bad "nix build path:$proj#meson-smoke (Meson/Ninja)"; tail -n 80 "$meson_log"; meson_out=""; }
     if [ -n "$meson_out" ] && [ -x "$meson_out/bin/tp-meson" ]; then
@@ -679,7 +696,7 @@ fi
 
 # --------------------------------------------------------------- devShell ----
 dfile="$HOME/android-m15-devshell.log"
-if timeout 600 nix develop "path:$proj" --command bash -c \
+if timeout -k 15 600 nix develop "path:$proj" --command bash -c \
         'command -v mkdir >/dev/null && printf "M15_SHELL_HOOK=%s\n" "$shellHook"' \
         > "$dfile" 2>&1 \
         && grep -q 'M15_SHELL_HOOK=echo termux-mkShell-ok' "$dfile"; then
