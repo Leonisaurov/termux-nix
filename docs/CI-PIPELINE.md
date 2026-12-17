@@ -173,12 +173,18 @@ propio catálogo (`termux-apt-to-nix.py`, `catalog-checkpoint.py`,
 tests y el workflow). Documentación, frontend y recetas `packages/**` no
 entran. `workflow_dispatch` acepta `arch`
 (`both`|`x86_64`|`aarch64`, matriz dinámica), `packages` (vacío = lote normal;
-si no, canarios concretos), `batch_size`, `max_batches`, `offset`,
-`download_cache`, `dry_run`, `force` y `release_tag`.
+si no, canarios concretos), `packages_file` (lista separada por espacios o
+líneas, alternativa a `packages`), `verify_outputs` (booleano, default
+`false`: reconstruye la salida en el checkpoint y marca desajustes legacy),
+`batch_size`, `max_batches`, `offset`, `download_cache`, `dry_run`, `force` y
+`release_tag`. La brecha catálogo→flake y los lotes focalizados de B16 se
+calculan con `scripts/catalog-flake-gap.py` (ver `docs/CATALOG-SYNC.md`); su
+TSV de lotes es `ci/catalog-batches-x86_64.tsv`.
 
 1. `validate`: sintaxis de `build-catalog.sh`, `py_compile` de
-   `impact.py`/`ci-plan.py` y tests (`test_build_catalog`,
-   `test_catalog_checkpoint`, `test_impact`, `test_ci_plan`). Además calcula
+   `impact.py`/`ci-plan.py`/`catalog-flake-gap.py` y tests (`test_build_catalog`,
+   `test_catalog_checkpoint`, `test_catalog_flake_gap`, `test_impact`,
+   `test_ci_plan`). Además calcula
    el plan de impacto en push y publica `allow_catalog_build`: en push es
    `false` para conversor/checkpoint/scripts (solo reevaluar/validar, sin
    reconstruir paquetes); en schedule/manual es `true`. El job `catalog`
@@ -187,9 +193,11 @@ si no, canarios concretos), `batch_size`, `max_batches`, `offset`,
 2. `check`: convierte el índice APT de cada arquitectura y ejecuta la misma
    selección por huella que el build (`catalog-checkpoint.py select`). Si no
    hay pendientes, ni el índice ni el conversor cambiaron, los jobs de
-   construcción se saltan (`changed=false`). Con `packages` no se compara:
-   se fuerza el build focalizado. Correr `check` en push de conversor/checkpoint
-   permite ver la reevaluación sin construir.
+   construcción se saltan (`changed=false`). Con `packages`/`packages_file` no
+   se compara: se fuerza el build focalizado. Con `verify_outputs=true` añade
+   `--verify-outputs` y los desajustes de salida reconstruida (incluidas
+   entradas legacy) cuentan como pendientes. Correr `check` en push de
+   conversor/checkpoint permite ver la reevaluación sin construir.
    Un cambio de receta `packages/**` **no** dispara el catálogo: el catálogo
    convierte el índice APT oficial de Termux en derivaciones Nix; las recetas
    del overlay son otro producto (`.deb` de `nix-debs`/`libblake3`/`libgc`,

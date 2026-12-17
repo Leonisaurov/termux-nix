@@ -1,0 +1,125 @@
+# CATALOG-SYNC.md — brecha catálogo→flake y lotes focalizados (B16)
+
+Estado 2026-12-17: `scripts/catalog-flake-gap.py` implementado (Python puro,
+sin Nix ni red) y probado contra el snapshot x86_64 publicado. El catálogo
+publicado tiene 3064 paquetes APT (3067 filas en `catalog.tsv` con 3 propios),
+el flake expone 2410 y faltan **654** (647 con salida reconstruida distinta de
+`catalog.tsv` y 7 con dependencia no expuesta). El checkpoint tenía 1964
+entradas legacy de 3 columnas; por eso `select` clásico solo veía 107
+pendientes y el desajuste quedaba invisible (B16 a medias).
+
+## Algoritmo (`scripts/catalog-flake-gap.py`)
+
+Entrada: `--packages-json`, `--catalog-tsv`, opcional `--report` (informe JSON
+de `gen-flake.py`, evita reconstruir) y `--done-file` (anota entradas
+legacy/faltantes). Sin `--report` replica el filtrado de `gen-flake.py` con su
+`reconstruct`, así que el resultado es determinista e idéntico al del flake.
+
+1. **Categorías de gap**: `mismatch` (la salida reconstruida no coincide con
+   `catalog.tsv`), `dep` (dependencia no expuesta, propagada en punto fijo),
+   `absent` (sin fila publicada) y `collision` (colisión de atributo).
+2. **Cierre de dependencias**: para cada gap calcula el cierre transitivo
+   (`depends` de `packages.json`) y lo desglosa en `gap_deps` (también gaps),
+   `published_deps` (ya expuestas) y `unknown_deps`.
+3. **Lotes focalizados** (`--max-batch`, 40 por defecto): semilla por
+   prioridad, añade su cierre pendiente en orden topológico (dependencias
+   antes que dependientes) y rellena con otros paquetes cuyo cierre compartido
+   quepa, reutilizando el cierre ya incluido. Si un cierre supera el lote, el
+   lote se llena con su prefijo topológico y la semilla espera al siguiente.
+   Orden por defecto: popularidad (número de dependientes directos) y nombre.
+   Con `--priority`: `cmake`, `ninja`, `neovim`, compiladores/intérpretes
+   (`clang`, `rust`, `python`, `nodejs`, `openjdk-21`, `openjdk-17`), `git` y
+   utilidades populares (`ripgrep`, `jq`, `tmux`, `vim`, `emacs`, `nano`,
+   `curl`, `wget`, `openssh`, `make`, `pkg-config`, `tar`, `gzip`, `xz-utils`,
+   `unzip`, `zip`, `tree`, `htop`, `fzf`, `fd`, `lsof`, `strace`, `less`,
+   `man`, `bash`, `coreutils`, `findutils`, `sed`, `grep`, `gawk`, `openssl`),
+   luego el resto por dependientes/nombre.
+4. **Verificación explícita (`probes`)**: estado de `cmake`, `ninja` y
+   `neovim` (`exposed`/`mismatch`/`dep`/`absent`) y de `meson`, `cargo` y `go`.
+   Estos tres últimos no existen como paquetes sueltos en termux-main APT
+   (`no-apt`), se listan en `unavailable` y nunca entran en un lote.
+
+Salidas: resumen humano; `--out-json FILE` (gaps_detail, closures, batches,
+probes); `--out-tsv FILE` (una fila por gap con lote, orden, categoría y
+tamaños de cierre); `--print-batches` (una línea
+`gh workflow run catalog.yml -f arch=x86_64 -f packages="..."` por lote);
+`--batch N` (imprime solo los paquetes del lote N).
+
+```bash
+python3 scripts/catalog-flake-gap.py \
+  --packages-json packages.json --arch x86_64 \
+  --catalog-tsv catalog.tsv --done-file catalog-done-x86_64.tsv \
+  --priority --max-batch 40 \
+  --out-json gap.json --out-tsv ci/catalog-batches-x86_64.tsv
+python3 scripts/catalog-flake-gap.py ... --print-batches
+python3 scripts/catalog-flake-gap.py ... --batch 1
+```
+
+## `catalog-checkpoint.py --verify-outputs`
+
+Sin la opción, `select` conserva la semántica por huella/versión (las pruebas
+existentes no cambian). Con `--verify-outputs` reconstruye el `outPath` esperado
+con `gen-flake.py` y marca pendientes con motivo `output-mismatch` los paquetes
+cuyo store path registrado difiere del actual, incluidas las entradas legacy
+de 3 columnas que antes se aceptaban por versión. Sobre el snapshot x86_64
+`--verify-outputs` convierte los 107 pendientes en 654 (exactamente la brecha
+del flake). Requiere `packages.json` del catálogo encendido; es opcional y no
+se activa por defecto.
+
+```bash
+python3 scripts/catalog-checkpoint.py select --packages-json packages.json \
+  --done-file catalog-done-x86_64.tsv --arch x86_64 --state-file state.json \
+  --converter-rev apt-semantics-2 \
+  --store-dir /data/data/com.termux/files/usr/nix/store \
+  --max-packages 40 --verify-outputs \
+  --pending-out pending.txt --batch-out batch.txt --reasons-out reasons.tsv
+```
+
+`scripts/build-catalog.sh --verify-outputs` pasa la opción a `select`. En
+`.github/workflows/catalog.yml` el input booleano `verify_outputs` (default
+`false`) la activa tanto en `check` como en `catalog`; el comportamiento por
+defecto y el schedule no cambian.
+
+## Workflow `catalog.yml`: `packages_file`
+
+Nuevo input opcional `packages_file`: lista de paquetes separada por espacios,
+líneas, tabs o comas (alternativa a `packages`). Se normaliza reemplazando
+separadores por espacios; si `packages` no está vacío, manda `packages`. En
+`check` cualquiera de los dos fuerza el build focalizado sin comparar el
+catálogo global; en `catalog` se pasa como `--package` a `build-catalog.sh`
+(un solo lote explícito, reutilizando la cache remota). `validate` compila
+`scripts/catalog-flake-gap.py` y ejecuta `tests.test_catalog_flake_gap`.
+
+## Plan de lotes x86_64 y ejecución
+
+`ci/catalog-batches-x86_64.tsv` contiene los 17 lotes (≤40) calculados con
+`--priority` sobre el snapshot publicado (654 gaps). El primer lote es:
+
+```
+cmake emacs nano libjpeg-turbo openjdk-21 openjdk-17 libtiff libwebp \
+python-numpy libslirp libusbredir qemu-common gdk-pixbuf librsvg libheif \
+gst-plugins-base libspice-server libjxl leptonica libjasper proj ghostscript \
+graphicsmagick libmicrohttpd poppler libavif libgd graphviz libgsf \
+libraptor2 opengl djvulibre imlib2 libcaca libraw imagemagick tesseract \
+mupdf libv4l ffmpeg
+```
+
+`cmake` (y `cmake-curses-gui`, en el lote 3) ya se construyó y publicó en el
+run `50164235930` (`--package "cmake cmake-curses-gui"`: drv
+`89gp2gp0…-termux-cmake-4.5.1-x86_64.drv` → out
+`ldi561mz…-termux-cmake-4.5.1-x86_64`, que coincide con la reconstrucción
+actual). El checkpoint nuevo los registra con huella, así que al refrescar el
+snapshot desaparecen de la brecha; el lote 1 pendiente real es el mismo sin
+`cmake` (39 paquetes). Comando para el orquestador:
+
+```bash
+gh workflow run catalog.yml -f arch=x86_64 -f packages="emacs nano libjpeg-turbo openjdk-21 openjdk-17 libtiff libwebp python-numpy libslirp libusbredir qemu-common gdk-pixbuf librsvg libheif gst-plugins-base libspice-server libjxl leptonica libjasper proj ghostscript graphicsmagick libmicrohttpd poppler libavif libgd graphviz libgsf libraptor2 opengl djvulibre imlib2 libcaca libraw imagemagick tesseract mupdf libv4l ffmpeg"
+```
+
+Para el resto de lotes (2..17), regenerar `--print-batches` con el snapshot
+actualizado tras cada publicación (los paquetes ya hechos salen solos) o pasar
+la línea correspondiente de `ci/catalog-batches-x86_64.tsv` al input
+`packages`/`packages_file`. Los 7 paquetes de categoría `dep` dependen de
+paquetes que caen en lotes tempranos (`libtatsu`, `libmicrohttpd`,
+`python-pycryptodomex`, `python-brotli`, `python-numpy` en el lote 2); tras
+publicar esos lotes se reevalúa y quedan expuestos.

@@ -36,6 +36,14 @@ on:
         description: 'Paquetes concretos separados por espacios (vacío = lote normal)'
         default: ''
         required: false
+      packages_file:
+        description: 'Lista de paquetes separada por espacios o líneas (alternativa a packages)'
+        default: ''
+        required: false
+      verify_outputs:
+        description: 'Verificar salida reconstruida en el checkpoint (marca desajustes legacy)'
+        type: boolean
+        default: false
       batch_size:
         description: 'Paquetes por lote'
         default: '150'
@@ -92,9 +100,10 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/build-catalog.sh
-          python3 -m py_compile scripts/impact.py scripts/ci-plan.py
+          python3 -m py_compile scripts/impact.py scripts/ci-plan.py \
+            scripts/catalog-flake-gap.py
           python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint \
-            tests.test_impact tests.test_ci_plan -v
+            tests.test_catalog_flake_gap tests.test_impact tests.test_ci_plan -v
       - name: Plan de impacto (decide si se puede construir el catálogo)
         id: plan
         env:
@@ -139,11 +148,18 @@ jobs:
           TAG: ${{ inputs.release_tag || 'catalog-cache' }}
           FORCE: ${{ inputs.force || 'false' }}
           PACKAGES: ${{ inputs.packages || '' }}
+          PACKAGES_FILE: ${{ inputs.packages_file || '' }}
+          VERIFY_OUTPUTS: ${{ inputs.verify_outputs || 'false' }}
         run: |
           set -euo pipefail
-          if [ -n "$PACKAGES" ]; then
+          PKGS="$PACKAGES"
+          if [ -z "$PKGS" ] && [ -n "$PACKAGES_FILE" ]; then
+            PKGS=$(printf '%s' "$PACKAGES_FILE" | tr '\n\r\t,' '    ' \
+              | xargs -r echo)
+          fi
+          if [ -n "$PKGS" ]; then
             # Build focalizado (canarios): no se compara el catálogo global.
-            echo "packages=$PACKAGES: build focalizado, se omite la comparación global"
+            echo "packages=$PKGS: build focalizado, se omite la comparación global"
             echo "changed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -175,6 +191,10 @@ jobs:
               bash scripts/verify-termux-index.sh "$arch" "$work/Packages-$arch" "$work/verify-$arch" >/dev/null
               python3 scripts/termux-apt-to-nix.py --index "$work/Packages-$arch" \
                 --arch "$arch" --all --out-dir "$work/catalog-$arch" >/dev/null
+              verify_args=()
+              if [ "$VERIFY_OUTPUTS" = true ]; then
+                verify_args=(--verify-outputs)
+              fi
               python3 scripts/catalog-checkpoint.py select \
                 --packages-json "$work/catalog-$arch/packages.json" \
                 --done-file "$done" --arch "$arch" --state-file "$state" \
@@ -184,7 +204,8 @@ jobs:
                 --failed-file "$work/catalog-failed-$arch.tsv" \
                 --retry-failed \
                 --pending-out "$work/pending-$arch.txt" \
-                --batch-out "$work/batch-$arch.txt" | sed "s/^/$arch: /"
+                --batch-out "$work/batch-$arch.txt" \
+                "${verify_args[@]}" | sed "s/^/$arch: /"
               pending=$(wc -l < "$work/pending-$arch.txt")
               [ "$pending" -eq 0 ] || changed=true
             done
@@ -316,9 +337,20 @@ jobs:
           MAX_BATCHES: ${{ inputs.max_batches || '2' }}
           DRY_RUN: ${{ inputs.dry_run || 'false' }}
           PACKAGES: ${{ inputs.packages || '' }}
+          PACKAGES_FILE: ${{ inputs.packages_file || '' }}
+          VERIFY_OUTPUTS: ${{ inputs.verify_outputs || 'false' }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/catalog-$ARCH"
+          PKGS="$PACKAGES"
+          if [ -z "$PKGS" ] && [ -n "$PACKAGES_FILE" ]; then
+            PKGS=$(printf '%s' "$PACKAGES_FILE" | tr '\n\r\t,' '    ' \
+              | xargs -r echo)
+          fi
+          verify_args=()
+          if [ "$VERIFY_OUTPUTS" = true ]; then
+            verify_args=(--verify-outputs)
+          fi
           key_args=()
           if [ -n "${CACHE_SECRET_KEY:-}" ]; then
             key_file="$RUNNER_TEMP/cache-secret.key"
@@ -329,10 +361,10 @@ jobs:
           dry_args=()
           if [ "$DRY_RUN" = true ]; then dry_args=(--dry-run); fi
           pkg_args=()
-          if [ -n "$PACKAGES" ]; then
+          if [ -n "$PKGS" ]; then
             # Canarios: build-catalog.sh construye explícitamente esta lista
             # (aunque el checkpoint los marque hechos) y nada más.
-            pkg_args=(--package "$PACKAGES")
+            pkg_args=(--package "$PKGS")
           fi
           for _ in $(seq 1 "$MAX_BATCHES"); do
             cache_args=()
@@ -362,6 +394,7 @@ jobs:
                   --max-packages "$BATCH_SIZE" \
                   --offset "${{ inputs.offset || '0' }}" \
                   --retry-failed \
+                  "${verify_args[@]}" \
                   "${key_args[@]}" "${cache_args[@]}" "${dry_args[@]}" "${pkg_args[@]}"; then
                 ok=1
                 break
@@ -373,7 +406,7 @@ jobs:
             [ "$DRY_RUN" = true ] && break
             # Focalizado: un solo lote con los paquetes pedidos; el resto del
             # catálogo no se toca.
-            [ -z "$PACKAGES" ] || break
+            [ -z "$PKGS" ] || break
             size=$(sed -n 's/^BATCH_SIZE=//p' "$OUT/batch.env")
             [ "${size:-0}" -gt 0 ] || break
           done

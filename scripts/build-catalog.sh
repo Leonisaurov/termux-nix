@@ -53,6 +53,7 @@ state_file=
 retry_failed=0
 reset_done=0
 strict_legacy=0
+verify_outputs=0
 max_packages=100
 max_jobs=2
 offset=0
@@ -81,6 +82,9 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --reset-done       ignora el checkpoint existente (empieza de cero)
   --strict-legacy    marca pendientes las entradas antiguas sin huella (en vez
                      de aceptarlas por versión y rellenarlas al reconstruir)
+  --verify-outputs   reconstruye la salida esperada y marca pendientes los
+                     paquetes (incluidas entradas legacy) cuyo store path
+                     registrado no coincide con el catálogo actual
   --max-packages N   paquetes por lote (default 100)
   --offset N         salta los primeros N pendientes (muestreo de un lote
                      representativo en cualquier punto del catálogo)
@@ -109,6 +113,7 @@ while [ $# -gt 0 ]; do
     --retry-failed) retry_failed=1; shift ;;
     --reset-done) reset_done=1; shift ;;
     --strict-legacy) strict_legacy=1; shift ;;
+    --verify-outputs) verify_outputs=1; shift ;;
     --max-packages) max_packages=${2-}; shift 2 ;;
     --offset) offset=${2-}; shift 2 ;;
     --max-jobs) max_jobs=${2-}; shift 2 ;;
@@ -220,6 +225,7 @@ select_args=()
 [ "$retry_failed" -eq 0 ] || select_args+=(--retry-failed)
 [ "$reset_done" -eq 0 ] || select_args+=(--reset-done)
 [ "$strict_legacy" -eq 0 ] || select_args+=(--strict-legacy)
+[ "$verify_outputs" -eq 0 ] || select_args+=(--verify-outputs)
 if [ ${#package_names[@]} -gt 0 ]; then
   # Selección explícita (canarios): se construyen aunque el checkpoint los
   # marque hechos. No se toca el resto del catálogo.

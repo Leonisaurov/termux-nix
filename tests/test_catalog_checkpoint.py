@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests de la huella del checkpoint de catálogo (catalog-checkpoint.py)."""
+import importlib.util
 import json
 import subprocess
 import tempfile
@@ -125,6 +126,49 @@ class CheckpointTests(unittest.TestCase):
             "zzz-lib": {"version": "2", "sha256": "zz", "depends": []},
         }))
         self.assertEqual(self.select(), ["zzz-lib", "aaa-live"])
+
+    def _single_package_spec(self):
+        spec = {
+            "alpha": {
+                "pname": "alpha", "version": "1.0", "arch": "x86_64",
+                "system": "x86_64-android",
+                "url": "https://example.invalid/alpha.deb",
+                "sha256": "a" * 64, "depends": [],
+                "description": "", "homepage": "",
+            }
+        }
+        self.spec.write_text(json.dumps(spec))
+        return spec
+
+    def _expected_output(self, spec):
+        mod_spec = importlib.util.spec_from_file_location(
+            "gen_flake_for_checkpoint", ROOT / "scripts" / "gen-flake.py")
+        mod = importlib.util.module_from_spec(mod_spec)
+        mod_spec.loader.exec_module(mod)
+        return mod.reconstruct(spec, "x86_64-android")["alpha"]["out_path"]
+
+    def test_verify_outputs_marca_legacy_con_salida_distinta(self):
+        # Regresión B16: una entrada legacy con store path de la misma
+        # versión pero hash antiguo pasaba como hecha. --verify-outputs la
+        # incorpora a pendientes con motivo output-mismatch; sin la opción
+        # la semántica por defecto no cambia.
+        spec = self._single_package_spec()
+        good = self._expected_output(spec)
+        wrong = store("alpha", "1.0", tag="bbbb")
+        self.assertNotEqual(good, wrong)
+        self.done.write_text(f"alpha\t{wrong}\tx86_64\n")
+        self.assertEqual(self.select(), [])
+        reasons = self.dir / "reasons.tsv"
+        self.assertEqual(self.select("--verify-outputs",
+                                     "--reasons-out", str(reasons)), ["alpha"])
+        self.assertIn("alpha\toutput-mismatch",
+                      reasons.read_text().splitlines())
+
+    def test_verify_outputs_acepta_legacy_con_salida_correcta(self):
+        spec = self._single_package_spec()
+        good = self._expected_output(spec)
+        self.done.write_text(f"alpha\t{good}\tx86_64\n")
+        self.assertEqual(self.select("--verify-outputs"), [])
 
     def test_catalog_tsv(self):
         self.write_v2(

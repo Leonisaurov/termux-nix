@@ -24,12 +24,18 @@ extraída del nombre del store path y se rellenan con la huella actual (el
 catálogo se reconstruyó con el conversor actual, así que es correcto hasta
 el próximo cambio). ``--strict-legacy`` las marca pendientes en su lugar.
 
+``--verify-outputs`` reconstruye la salida esperada con ``gen-flake.py`` y
+marca pendientes (motivo ``output-mismatch``) los paquetes cuyo store path
+registrado difiere del que produce el catálogo actual; así un desajuste de
+salida en entradas legacy no queda invisible en el checkpoint. Está desactivado
+por defecto (sin él la selección es solo por huella/versión).
+
 Uso:
     catalog-checkpoint.py select --packages-json FILE --done-file FILE \
         --arch ARCH --state-file FILE --converter-rev REV --store-dir DIR \
         --max-packages N [--offset N] [--failed-file FILE] [--retry-failed] \
-        [--reset-done] [--strict-legacy] --pending-out FILE --batch-out FILE \
-        [--reasons-out FILE]
+        [--reset-done] [--strict-legacy] [--verify-outputs] \
+        --pending-out FILE --batch-out FILE [--reasons-out FILE]
     catalog-checkpoint.py record --packages-json FILE --done-file FILE \
         --arch ARCH --converter-rev REV --realised FILE
     catalog-checkpoint.py catalog --done-file FILE --packages-json FILE \
@@ -100,6 +106,31 @@ def legacy_matches(output: str, name: str, version: str, arch: str) -> bool:
     return False
 
 
+def load_gen_flake():
+    """Carga gen-flake.py (nombre con guiones) para reconstruir outPaths."""
+    import importlib.util
+    script = Path(__file__).resolve().with_name("gen-flake.py")
+    spec = importlib.util.spec_from_file_location("gen_flake", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def mismatched_outputs(spec: dict, entries: dict, arch: str) -> set[str]:
+    """Nombres cuyo store path registrado difiere del reconstruido actual."""
+    gen = load_gen_flake()
+    drvs = gen.reconstruct(spec, f"{arch}-android")
+    bad: set[str] = set()
+    for name in sorted(spec):
+        entry = entries.get((name, arch))
+        if entry is None:
+            continue
+        info = drvs.get(name)
+        if info is not None and info["out_path"] != entry["output"]:
+            bad.add(name)
+    return bad
+
+
 def load_state(path: Path) -> dict:
     if not path.exists():
         return {}
@@ -129,6 +160,12 @@ def cmd_select(args: argparse.Namespace) -> int:
                 if len(parts) >= 3 and parts[2] == args.arch:
                     failed.add(parts[0])
 
+    # Verificación opcional de salida reconstruida (B16): detecta también
+    # entradas legacy cuyo outPath ya no coincide con el catálogo actual.
+    mismatched: set[str] = set()
+    if args.verify_outputs:
+        mismatched = mismatched_outputs(spec, entries, args.arch)
+
     # Huella actual de cada paquete y motivo de reconstrucción.
     reasons: dict[str, str] = {}
     current_output: dict[str, str] = {}
@@ -141,6 +178,9 @@ def cmd_select(args: argparse.Namespace) -> int:
         current_output[name] = entry["output"]
         if global_stale:
             reasons[name] = global_stale
+            continue
+        if name in mismatched:
+            reasons[name] = "output-mismatch"
             continue
         if entry["legacy"]:
             if args.strict_legacy:
@@ -302,6 +342,9 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--retry-failed", action="store_true")
     sel.add_argument("--reset-done", action="store_true")
     sel.add_argument("--strict-legacy", action="store_true")
+    sel.add_argument("--verify-outputs", action="store_true",
+                     help="reconstruye outPath y marca pendientes los "
+                          "desajustes (incluidas entradas legacy)")
     sel.add_argument("--pending-out", required=True)
     sel.add_argument("--batch-out", required=True)
     sel.add_argument("--reasons-out")

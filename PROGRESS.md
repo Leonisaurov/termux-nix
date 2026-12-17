@@ -2843,3 +2843,47 @@ siguientes.
   máquinas; `store repair` validado solo en CI Linux con deriver trivial.
 - Catálogo x86_64 incompleto (B16, ~1200 paquetes pendientes por deriva del
   índice APT); `octomap-static` no instalable; Android 15+ 16 KiB sin entorno.
+
+## 2026-12-17 — Worktree wt/catalog: B16 brecha catálogo→flake y lotes
+
+### Objetivo
+
+Hacer visible y planificable la brecha x86_64 entre `catalog.tsv` y el flake
+(647 mismatch + 7 dependencia no expuesta en el snapshot; 1964 entradas legacy
+en checkpoint) sin compilar en local.
+
+### Hecho
+
+- `scripts/catalog-flake-gap.py`: categorías de gap, cierre de dependencias
+  desglosado (gap/publicadas), lotes focalizados ≤40 con dependencias primero y
+  cierres compartidos, `--priority` (cmake/ninja/neovim, compiladores, git y
+  utilidades), `--print-batches`/`--batch`, `--out-json`/`--out-tsv`, probes
+  `cmake`/`ninja`/`neovim` y `no-apt` para `meson`/`cargo`/`go`.
+- Snapshot x86_64 analizado: 3064 paquetes, 2410 expuestos, 654 gaps
+  (mismatch=647, dep=7); 17 lotes; `cmake` mismatch (lote 1), `ninja`/`neovim`
+  expuestos, `meson`/`cargo`/`go` no existen como paquete suelto en APT.
+- `scripts/catalog-checkpoint.py --verify-outputs` (opt-in): reconstruye
+  `outPath` con `gen-flake.py` y marca `output-mismatch` incluidas legacy;
+  sobre el snapshot pasa de 107 a 654 pendientes. Default sin cambios.
+- `scripts/build-catalog.sh --verify-outputs`; `catalog.yml` acepta
+  `packages_file` (lista por espacios/líneas/comas), `verify_outputs` y
+  valida `catalog-flake-gap.py` + `tests.test_catalog_flake_gap`.
+- Artefacto `ci/catalog-batches-x86_64.tsv` (17 lotes) y `docs/CATALOG-SYNC.md`.
+- Run `50164235930` (consultado solo lectura) completó `catalog (x86_64)` con
+  `--package "cmake cmake-curses-gui"`: construyó `cmake` drv
+  `89gp2gp0…` → out `ldi561mz…` (coincide con la reconstrucción actual) y
+  `cmake-curses-gui` out `bp96fkjp…`; release success, así que tras publicar
+  el checkpoint nuevo ambos dejan de ser gap.
+
+### Comandos y salida
+
+- `python3 -m unittest discover -s tests` → `Ran 424 tests ... OK (skipped=1)`.
+- `bash -n scripts/build-catalog.sh` → OK.
+
+### Siguiente paso
+
+Lanzar el lote priorizado 1 (sin `cmake`/`cmake-curses-gui`, ya construidos)
+con `gh workflow run catalog.yml -f arch=x86_64 -f packages="..."` (ver
+`docs/CATALOG-SYNC.md`); tras publicar, regenerar con
+`scripts/catalog-flake-gap.py --priority --print-batches` sobre el snapshot
+actualizado y seguir con los lotes 2..17.
