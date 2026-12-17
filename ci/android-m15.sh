@@ -174,10 +174,79 @@ fi
 mapfile -t tool_names < "$tool_names_file"
 tool_installables=()
 for n in "${tool_names[@]}"; do tool_installables+=("termux#$n"); done
+
+# Prefetch explícito con curl en una cache local file://: en el AVD la
+# sustitución directa del cierre grande (clang/libllvm/lld, ~91 MiB) se ha
+# quedado colgada sin progreso; curl desde el mismo dispositivo sí completa.
+# Se descargan narinfo+NAR firmados de la cache publicada y Nix los importa
+# localmente (file://) verificando firmas/hashes como cualquier cache.
+cache_url=$(sed -n 's/^substituters *= *//p' \
+    "$PREFIX/etc/nix/nix.conf" "$PREFIX/nix/etc/nix.conf" 2>/dev/null \
+    | tr ' ' '\n' | grep -E '^https?://' | head -1 || true)
+if [ -z "$cache_url" ]; then
+    bad "no se encontró substituter en nix.conf para prefetch"
+    finish
+fi
+local_cache="$HOME/android-m15-localcache"
+rm -rf "$local_cache"
+mkdir -p "$local_cache/nar"
+prefetch_log="$HOME/android-m15-prefetch.log"
+: > "$prefetch_log"
+if ! curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+        "$cache_url/nix-cache-info" -o "$local_cache/nix-cache-info" \
+        >> "$prefetch_log" 2>&1; then
+    bad "no se pudo descargar nix-cache-info de $cache_url"
+    tail -n 10 "$prefetch_log"; finish
+fi
+if ! python3 - "$flake/catalog.json" "$tool_names_file" "$PREFIX/nix/store" \
+        > "$HOME/android-m15-prefetch.tsv" <<'PY'
+import json, os, sys
+data = json.load(open(sys.argv[1]))
+pkgs = data.get("packages") or {}
+names = [l.strip() for l in open(sys.argv[2]) if l.strip()]
+store = sys.argv[3]
+for name in names:
+    info = pkgs.get(name)
+    if not isinstance(info, dict) or not info.get("outPath"):
+        continue
+    sp = info["outPath"]
+    base = sp.rstrip("/").rsplit("/", 1)[-1]
+    if not os.path.exists(os.path.join(store, base)):
+        print(f"{name}\t{sp}")
+PY
+then
+    bad "no se pudo calcular la lista de prefetch"
+    finish
+fi
+mapfile -t prefetch_rows < "$HOME/android-m15-prefetch.tsv"
+n_prefetched=0
+for row in "${prefetch_rows[@]}"; do
+    [ -n "$row" ] || continue
+    sp=${row#*$'\t'}
+    base=${sp##*/}
+    h=${base%%-*}
+    ni="$local_cache/$h.narinfo"
+    if ! curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+            "$cache_url/$h.narinfo" -o "$ni" >> "$prefetch_log" 2>&1; then
+        bad "prefetch narinfo falló: $base"
+        tail -n 10 "$prefetch_log"; finish
+    fi
+    url=$(sed -n 's/^URL: //p' "$ni" | head -1)
+    nar=${url##*/}
+    [ -n "$nar" ] || { bad "narinfo sin URL: $base"; finish; }
+    if ! curl -fsSL --retry 3 --connect-timeout 10 --max-time 600 \
+            "$url" -o "$local_cache/nar/$nar" >> "$prefetch_log" 2>&1; then
+        bad "prefetch NAR falló: $base"
+        tail -n 10 "$prefetch_log"; finish
+    fi
+    sed -i "s|^URL: .*|URL: nar/$nar|" "$ni"
+    n_prefetched=$((n_prefetched + 1))
+done
+ok "prefetch local de cierre toolchain ($n_prefetched NARs; cache $cache_url)"
 printf '== cierre toolchain (%s): %s\n' "${#tool_names[@]}" "${tool_names[*]}" > "$tool_log"
-if timeout -k 15 1200 nix build --no-link --print-out-paths \
-        --option http-connections 4 --option max-substitution-jobs 2 \
-        --option stalled-download-timeout 30 --option connect-timeout 10 \
+if timeout -k 15 600 nix build --no-link --print-out-paths \
+        --option substituters "file://$local_cache" \
+        --option connect-timeout 10 --option stalled-download-timeout 30 \
         --option filetransfer-retry-attempts 2 --option fallback false \
         "${tool_installables[@]}" >> "$tool_log" 2>&1; then
     n_tool_paths=$(grep -Ec '^/.*/nix/store/[0-9a-z]{32}-' "$tool_log" || true)
