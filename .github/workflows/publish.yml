@@ -53,7 +53,11 @@ jobs:
           set -euo pipefail
           bash -n scripts/publish-cache.sh
           bash -n scripts/build-pages-tree.sh
-          python3 -m unittest tests.test_cache_index tests.test_snapshot_update -v
+          python3 -m py_compile scripts/remote_flake_lib.py \
+            scripts/gen-remote-flake.py scripts/prune-snapshots.py \
+            scripts/verify-pins.py
+          python3 -m unittest tests.test_cache_index tests.test_snapshot_update \
+            tests.test_remote_flake -v
 
   publish:
     needs: validate

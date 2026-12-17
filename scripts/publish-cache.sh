@@ -257,7 +257,7 @@ mkdir -p "$WORK"
 # del estado publicado en el Release, nunca de restos de un intento fallido
 # (un índice local a medias con narinfos sin NAR subido corrompería el lote).
 rm -rf "$CACHE_ROOT" "$INDEX" "$WORK/parts" "$WORK/root-assets-$ARCH" \
-  "$WORK/snapshot-assets" "$WORK/termux-flake"
+  "$WORK/snapshot-assets" "$WORK/termux-flake" "$WORK/remote-flake" "$WORK/pins"
 rm -f "$NARINFO_INDEX_TAR" "$NARINFO_INDEX_TAR.tmp" "$STATE_FILE" \
   "$DONE_FILE" "$CATALOG_OUT" "$CATALOG_OUT.sig" \
   "$MANIFEST_OUT" "$MANIFEST_OUT.sig" "$WORK/checkpoint-changed" \
@@ -1008,57 +1008,40 @@ if [ "$all_processed" -eq 1 ] && [ -n "$SNAPSHOT_ID" ] && [ -f "$INDEX/snapshot.
     elif [ "$meta_rc" -ne 1 ]; then
       die_net "no se pudieron leer los assets de $hist_tag"
     fi
-    rc=0
-    python3 - "$hist_idx" "$SNAPSHOT_ID" "$ARCH" "$INDEX/snapshot.json" <<'PY' || rc=$?
+    # Pins: protegen snapshots de la poda. Se combinan los pins versionados
+    # del repo (pins/*.json o PINS_DIR) con los assets `pin-*.json` del
+    # Release histórico. La poda (ventana de 20 + pins vigentes) y la
+    # verificación de referencias viven en scripts/prune-snapshots.py.
+    pins_dir=$WORK/pins
+    rm -rf "$pins_dir" && mkdir -p "$pins_dir"
+    pins_src=${PINS_DIR:-$SCRIPT_DIR/../pins}
+    if [ -d "$pins_src" ]; then
+      for pin_file in "$pins_src"/*.json; do
+        [ -f "$pin_file" ] || continue
+        cp "$pin_file" "$pins_dir/$(basename "$pin_file")"
+      done
+    fi
+    if refresh_release_meta "$hist_tag"; then
+      while IFS= read -r pin_asset; do
+        [ -n "$pin_asset" ] || continue
+        pin_dest=$pins_dir/${pin_asset#pin-}
+        [ -f "$pin_dest" ] || download_release_asset "$pin_asset" "$pin_dest" 3 "$hist_tag" \
+          || die_net "no se pudo descargar el pin $pin_asset"
+      done < <(python3 - "$RELEASE_META_DIR/${hist_tag//\//_}.json" <<'PY'
 import json, sys
-from pathlib import Path
-idx_path, sid, arch, snap_path = Path(sys.argv[1]), sys.argv[2], sys.argv[3], Path(sys.argv[4])
-snap = json.loads(snap_path.read_text())
-entries = []
-if idx_path.is_file():
-    try:
-        data = json.loads(idx_path.read_text())
-    except Exception as exc:
-        print(f"ERROR: snapshots-{arch}.json ilegible: {exc}", file=sys.stderr)
-        raise SystemExit(2)
-    if not isinstance(data, dict) or not isinstance(data.get("snapshots", []), list):
-        print(f"ERROR: snapshots-{arch}.json con formato inválido", file=sys.stderr)
-        raise SystemExit(2)
-    entries = data.get("snapshots", [])
-if any(e.get("snapshot") == sid for e in entries if isinstance(e, dict)):
-    raise SystemExit(3)
-assets = {
-    "snapshot.json": f"snapshot-{arch}-{sid}.json",
-    "snapshot.json.sig": f"snapshot-{arch}-{sid}.json.sig",
-    "catalog.tsv": f"catalog-{arch}-{sid}.tsv",
-    "catalog.tsv.sig": f"catalog-{arch}-{sid}.tsv.sig",
-    "termux-flake.tar.gz": f"flake-{arch}-{sid}.tar.gz",
-    "termux-flake.tar.gz.sig": f"flake-{arch}-{sid}.tar.gz.sig",
-    "manifest.json": f"manifest-{arch}-{sid}.json",
-    "manifest.json.sig": f"manifest-{arch}-{sid}.json.sig",
-    "nix-cache-info": f"nix-cache-info-{arch}-{sid}.txt",
-    "narinfo-index.tar.gz": f"narinfo-index-{arch}-{sid}.tar.gz",
-}
-entry = {
-    "snapshot": sid,
-    "arch": arch,
-    "generated": snap.get("generated", ""),
-    "components": snap.get("components", {}),
-    "assets": assets,
-}
-entries.append(entry)
-# Retención de metadatos: últimos 20 por arquitectura; los assets de los
-# retirados se borran de catalog-snapshots (nunca los NAR compartidos).
-entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
-removed = entries[:-20]
-entries = entries[-20:]
-pruned = [name for e in removed for name in (e.get("assets") or {}).values()]
-out = {"schema": 1, "arch": arch, "retention": 20,
-       "note": "NARs compartidos por store path; no se duplican por snapshot.",
-       "snapshots": entries}
-idx_path.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
-Path(str(idx_path) + ".removed").write_text("\n".join(pruned))
+data = json.load(open(sys.argv[1]))
+for a in data.get("assets", []):
+    name = a.get("name", "") if isinstance(a, dict) else ""
+    if name.startswith("pin-") and name.endswith(".json"):
+        print(name)
 PY
+)
+    fi
+    rc=0
+    python3 "$SCRIPT_DIR/prune-snapshots.py" \
+      --index "$hist_idx" --arch "$ARCH" --retention 20 \
+      --snapshot-json "$INDEX/snapshot.json" --sid "$SNAPSHOT_ID" \
+      --pins-dir "$pins_dir" --removed-out "$hist_idx.removed" || rc=$?
     case "$rc" in
       0)
         snapshot_assets_dir=$WORK/snapshot-assets
@@ -1102,12 +1085,100 @@ PY
       3)
         note "snapshot $SNAPSHOT_ID ya estaba en el histórico de $ARCH; sin cambios"
         ;;
+      4)
+        die "pin vigente inválido o referenciando un snapshot ausente en snapshots-$ARCH.json; no se actualiza el histórico"
+        ;;
+      5)
+        die "NAR de un snapshot pinneado no disponible; no se actualiza el histórico"
+        ;;
       *)
         die "snapshots-$ARCH.json ilegible o inconsistente; no se actualiza el histórico (rc=$rc)"
         ;;
     esac
   else
     note "aviso: sin GH_TOKEN; snapshot histórico no archivado"
+  fi
+fi
+
+# Flake agregador remoto multiarch (`termux-multiarch`): cada publicación
+# registra su estado por arquitectura (remote-state-<arch>.json: sid, sha256,
+# narHash y URL inmutable flake-<arch>-<sid>.tar.gz). Cuando están los dos
+# estados se regenera de forma determinista el flake agregador con flake.nix
+# (inputs x86_64/aarch64) y flake.lock (narHash por input), se firma con la
+# clave de metadatos y se publica `termux-multiarch-<id>.tar.gz` (inmutable) y
+# `termux-multiarch-latest.json` en el Release catalog-snapshots. Pages copia
+# el vigente en cache/termux-multiarch/.
+if [ "$all_processed" -eq 1 ] && [ -f "$INDEX/snapshot.json" ] \
+    && [ -f "$INDEX/termux-flake.tar.gz" ] && [ -n "${SNAPSHOT_ID:-}" ]; then
+  if [ -n "${GH_TOKEN:-}" ]; then
+    hist_tag=catalog-snapshots
+    remote_state=$WORK/remote-state-$ARCH.json
+    rm -f "$remote_state"
+    state_args=()
+    if [ -n "${REMOTE_FLAKE_URL_TEMPLATE:-}" ]; then
+      state_args+=(--flake-url-template "$REMOTE_FLAKE_URL_TEMPLATE")
+    fi
+    python3 "$SCRIPT_DIR/gen-remote-flake.py" state \
+      --arch "$ARCH" --snapshot-json "$INDEX/snapshot.json" \
+      --flake-tar "$INDEX/termux-flake.tar.gz" --repo "$REPO" \
+      "${state_args[@]}" --out "$remote_state" >/dev/null
+    ensure_release "$hist_tag" "$hist_tag" \
+      "Snapshots históricos del catálogo termux-nix (snapshot, catálogo, flake perezoso, manifest, índice de narinfos y firmas direccionados por id; los NAR se comparten por store path)." \
+      || die_net "no se pudo crear ni leer el Release $hist_tag"
+    upload_release_assets "$hist_tag" "$remote_state" \
+      && verify_uploaded_assets "$hist_tag" "$remote_state" \
+      || die_net "no se pudo publicar remote-state-$ARCH.json"
+    have_all=1
+    for ra in x86_64 aarch64; do
+      st=$WORK/remote-state-$ra.json
+      rm -f "$st"
+      meta_rc=0
+      asset_meta_for "$hist_tag" "remote-state-$ra.json" >/dev/null 2>&1 || meta_rc=$?
+      if [ "$meta_rc" -eq 0 ]; then
+        download_release_asset "remote-state-$ra.json" "$st" 4 "$hist_tag" \
+          || die_net "no se pudo descargar remote-state-$ra.json"
+      elif [ "$meta_rc" -eq 1 ]; then
+        have_all=0
+      else
+        die_net "no se pudieron leer los assets de $hist_tag"
+      fi
+    done
+    if [ "$have_all" -eq 1 ]; then
+      agg_dir=$WORK/remote-flake
+      rm -rf "$agg_dir"
+      python3 "$SCRIPT_DIR/gen-remote-flake.py" generate \
+        --x86-state "$WORK/remote-state-x86_64.json" \
+        --aarch-state "$WORK/remote-state-aarch64.json" \
+        --out-dir "$agg_dir" > "$WORK/remote-flake-report.json"
+      agg_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$agg_dir/remote-flake.json")
+      agg_tar=$WORK/termux-multiarch-$agg_id.tar.gz
+      rm -f "$agg_tar" "$agg_tar.sig"
+      tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+        -czf "$agg_tar" -C "$agg_dir" .
+      latest_json=$WORK/termux-multiarch-latest.json
+      rm -f "$latest_json" "$latest_json.sig"
+      latest_args=(--dir "$agg_dir" --tar "$agg_tar" --repo "$REPO" --out "$latest_json")
+      if [ -n "${REMOTE_FLAKE_ASSET_URL_TEMPLATE:-}" ]; then
+        latest_args+=(--aggregator-url-template "$REMOTE_FLAKE_ASSET_URL_TEMPLATE")
+      fi
+      agg_generated=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("generated",""))' "$INDEX/snapshot.json")
+      python3 "$SCRIPT_DIR/gen-remote-flake.py" latest \
+        "${latest_args[@]}" --generated "$agg_generated" >/dev/null
+      agg_upload=("$agg_tar" "$latest_json")
+      if [ -n "${METADATA_KEY_FILE:-}" ]; then
+        bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" \
+          "$agg_tar" "$latest_json"
+        agg_upload+=("$agg_tar.sig" "$latest_json.sig")
+      fi
+      upload_release_assets "$hist_tag" "${agg_upload[@]}" \
+        && verify_uploaded_assets "$hist_tag" "${agg_upload[@]}" \
+        || die_net "no se pudieron publicar los assets del flake agregador remoto"
+      note "flake agregador remoto publicado: $hist_tag/termux-multiarch-$agg_id.tar.gz"
+    else
+      note "aviso: falta remote-state de alguna arquitectura; agregador remoto no regenerado todavía"
+    fi
+  else
+    note "aviso: sin GH_TOKEN; flake agregador remoto no publicado"
   fi
 fi
 

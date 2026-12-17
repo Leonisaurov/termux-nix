@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Actualiza el índice histórico de snapshots y poda respetando pins.
+
+Mantiene la ventana de retención (20 entradas por arquitectura por defecto)
+pero conserva además cualquier snapshot referenciado por un pin vigente
+(`pins/<nombre>.json` del repo o asset `pin-*.json` del Release). Un pin
+caducado (`expires` en el pasado) deja de proteger. Fail-closed: si un pin
+vigente referencia un snapshot ausente del índice (ya podado o erróneo) se
+aborta (rc=4) para no ignorar en silencio una protección perdida.
+
+Opcionalmente (`--verify-nars`) verifica que los NAR referenciados por el
+índice de narinfos de cada snapshot pinneado conservado siguen existiendo como
+assets publicados (`--assets-file`, líneas `tag/name`), con los tarballs
+`narinfo-index-<arch>-<sid>.tar.gz` en `--narinfo-index-dir`.
+
+Códigos de salida:
+  0  snapshot nuevo añadido y índice escrito (o actualizado)
+  2  índice existente ilegible/formato inválido (no se sobrescribe)
+  3  el snapshot ya estaba en el índice (sin cambios; no se escribe)
+  4  pin inválido o pin vigente que referencia un snapshot ausente
+  5  NAR referenciados por un snapshot pinneado no están disponibles
+
+Uso:
+  prune-snapshots.py --index snapshots-x86_64.json --arch x86_64 \\
+      --snapshot-json snapshot.json --sid SID --removed-out removed.txt \\
+      [--retention 20] [--pins-dir DIR] [--pin-file FILE]... \\
+      [--verify-nars --narinfo-index-dir DIR --assets-file FILE] \\
+      [--today YYYY-MM-DD]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+import remote_flake_lib as rfl  # noqa: E402
+
+NOTE = "NARs compartidos por store path; no se duplican por snapshot."
+
+
+def snapshot_assets(arch: str, sid: str) -> dict:
+    return {
+        "snapshot.json": f"snapshot-{arch}-{sid}.json",
+        "snapshot.json.sig": f"snapshot-{arch}-{sid}.json.sig",
+        "catalog.tsv": f"catalog-{arch}-{sid}.tsv",
+        "catalog.tsv.sig": f"catalog-{arch}-{sid}.tsv.sig",
+        "termux-flake.tar.gz": f"flake-{arch}-{sid}.tar.gz",
+        "termux-flake.tar.gz.sig": f"flake-{arch}-{sid}.tar.gz.sig",
+        "manifest.json": f"manifest-{arch}-{sid}.json",
+        "manifest.json.sig": f"manifest-{arch}-{sid}.json.sig",
+        "nix-cache-info": f"nix-cache-info-{arch}-{sid}.txt",
+        "narinfo-index.tar.gz": f"narinfo-index-{arch}-{sid}.tar.gz",
+    }
+
+
+def build_entry(arch: str, sid: str, snap: dict) -> dict:
+    return {
+        "snapshot": sid,
+        "arch": arch,
+        "generated": snap.get("generated", ""),
+        "components": snap.get("components", {}),
+        "assets": snapshot_assets(arch, sid),
+    }
+
+
+def collect_pin_paths(pins_dirs: list[Path], pin_files: list[Path]) -> list[Path]:
+    paths: list[Path] = []
+    for d in pins_dirs:
+        if d and Path(d).is_dir():
+            paths.extend(sorted(Path(d).glob("*.json")))
+    paths.extend(sorted(pin_files or []))
+    # Deduplicar por ruta resuelta conservando orden.
+    seen = set()
+    out = []
+    for p in paths:
+        rp = Path(p).resolve()
+        if rp in seen:
+            continue
+        seen.add(rp)
+        out.append(Path(p))
+    return out
+
+
+def load_assets_file(path: Path) -> set[str]:
+    return {ln.strip() for ln in Path(path).read_text().splitlines()
+            if ln.strip()}
+
+
+def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
+          pin_docs: list[tuple[Path, dict]], today: str | None = None,
+          verify_nars: bool = False, narinfo_index_dir: Path | None = None,
+          assets: set[str] | None = None) -> tuple[int, dict, list[str]]:
+    entries: list[dict] = []
+    if index_path.is_file():
+        try:
+            data = json.loads(index_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise ValueError(f"snapshots-{arch}.json ilegible: {exc}")
+        if (not isinstance(data, dict)
+                or not isinstance(data.get("snapshots", []), list)):
+            raise ValueError(f"snapshots-{arch}.json con formato inválido")
+        entries = data.get("snapshots", [])
+
+    if any(isinstance(e, dict) and e.get("snapshot") == sid for e in entries):
+        return 3, {}, []
+
+    entries.append(build_entry(arch, sid, snap))
+    pins_by_sid = rfl.active_pin_sids(pin_docs, arch, today=today)
+    # Validación fail-closed de pins vigentes de esta arquitectura.
+    present_sids = {e.get("snapshot") for e in entries if isinstance(e, dict)}
+    missing_pins = {s: names for s, names in pins_by_sid.items()
+                    if s not in present_sids}
+    if missing_pins:
+        detail = ", ".join(
+            f"{sid_}({','.join(names)})" for sid_, names in
+            sorted(missing_pins.items()))
+        raise PermissionError(
+            f"pin vigente referencia snapshot ausente de snapshots-{arch}.json: "
+            f"{detail}")
+
+    entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
+    keep_pinned = [e for e in entries if e.get("snapshot") in pins_by_sid]
+    keep_pinned_ids = {e.get("snapshot") for e in keep_pinned}
+    # Ventana de retención sobre el resto (los pins no consumen la ventana).
+    unpinned = [e for e in entries if e.get("snapshot") not in keep_pinned_ids]
+    keep_unpinned = unpinned[-retention:] if retention > 0 else []
+    removed = unpinned[:-retention] if retention > 0 else unpinned
+    kept = sorted(keep_pinned + keep_unpinned,
+                  key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
+    pruned_assets = [name for e in removed
+                     for name in (e.get("assets") or {}).values()]
+
+    if verify_nars:
+        if narinfo_index_dir is None or assets is None:
+            raise ValueError(
+                "--verify-nars requiere --narinfo-index-dir y --assets-file")
+        pinned_docs = [
+            (p, d) for p, d in pin_docs
+            if not rfl.pin_is_expired(d, today)
+            and (d.get("snapshots") or {}).get(arch, {}).get("snapshot")
+            in pins_by_sid
+        ]
+        # Solo los snapshots pinneados que siguen en este índice.
+        pinned_docs = [
+            (p, d) for p, d in pinned_docs
+            if (d["snapshots"][arch]["snapshot"] in present_sids)
+        ]
+        report = rfl.check_pins_nars(
+            pinned_docs, narinfo_index_dir, assets, arch_filter=arch,
+            today=today)
+        if report["errors"] or report["missing"]:
+            raise FileNotFoundError(json.dumps(report, sort_keys=True))
+
+    out = {
+        "schema": 1,
+        "arch": arch,
+        "retention": retention,
+        "note": NOTE,
+        "pins": sorted({name for names in pins_by_sid.values()
+                        for name in names}),
+        "snapshots": kept,
+    }
+    index_path.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n",
+                          encoding="utf-8")
+    summary = {
+        "kept": [e.get("snapshot") for e in kept],
+        "pinned": sorted(pins_by_sid),
+        "removed": [e.get("snapshot") for e in removed],
+        "removed_assets": pruned_assets,
+    }
+    return 0, summary, pruned_assets
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--index", required=True, type=Path)
+    ap.add_argument("--arch", required=True, choices=rfl.SUPPORTED_ARCHES)
+    ap.add_argument("--retention", type=int, default=20)
+    ap.add_argument("--snapshot-json", required=True, type=Path)
+    ap.add_argument("--sid", required=True)
+    ap.add_argument("--removed-out", required=True, type=Path)
+    ap.add_argument("--pins-dir", action="append", type=Path, default=[])
+    ap.add_argument("--pin-file", action="append", type=Path, default=[])
+    ap.add_argument("--verify-nars", action="store_true")
+    ap.add_argument("--narinfo-index-dir", type=Path, default=None)
+    ap.add_argument("--assets-file", type=Path, default=None)
+    ap.add_argument("--today", default=None)
+    args = ap.parse_args()
+
+    try:
+        snap = json.loads(args.snapshot_json.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"prune-snapshots: snapshot.json ilegible: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        pin_paths = collect_pin_paths(args.pins_dir, args.pin_file)
+        pin_docs = rfl.load_pins(pin_paths)
+    except rfl.FlakeError as exc:
+        print(f"prune-snapshots: pin inválido: {exc}", file=sys.stderr)
+        return 4
+
+    assets = None
+    if args.verify_nars:
+        if args.assets_file is None:
+            print("prune-snapshots: falta --assets-file con --verify-nars",
+                  file=sys.stderr)
+            return 5
+        assets = load_assets_file(args.assets_file)
+
+    try:
+        rc, summary, pruned_assets = prune(
+            args.index, args.arch, args.retention, snap, args.sid,
+            pin_docs, today=args.today, verify_nars=args.verify_nars,
+            narinfo_index_dir=args.narinfo_index_dir, assets=assets)
+    except PermissionError as exc:
+        print(f"prune-snapshots: {exc}", file=sys.stderr)
+        return 4
+    except FileNotFoundError as exc:
+        print(f"prune-snapshots: NAR de pin no disponible: {exc}",
+              file=sys.stderr)
+        return 5
+    except ValueError as exc:
+        print(f"prune-snapshots: {exc}", file=sys.stderr)
+        return 2
+
+    if rc == 3:
+        args.removed_out.write_text("", encoding="utf-8")
+        print(json.dumps({"action": "unchanged", "snapshot": args.sid},
+                         sort_keys=True))
+        return 3
+    args.removed_out.write_text(
+        "".join(name + "\n" for name in pruned_assets), encoding="utf-8")
+    print(json.dumps({"action": "updated", **summary}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

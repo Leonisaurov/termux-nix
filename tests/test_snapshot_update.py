@@ -341,12 +341,18 @@ class PublishRobustnessTests(unittest.TestCase):
 
     def test_archivo_historico_incluye_metadatos_e_indice_narinfo(self):
         s = self.script
-        self.assertIn('f"manifest-{arch}-{sid}.json"', s)
-        self.assertIn('f"nix-cache-info-{arch}-{sid}.txt"', s)
-        self.assertIn('f"narinfo-index-{arch}-{sid}.tar.gz"', s)
-        self.assertIn('f"flake-{arch}-{sid}.tar.gz"', s)
-        self.assertIn('"retention": 20', s)
-        self.assertIn("entries[-20:]", s)
+        prune = (Path(__file__).resolve().parent.parent
+                 / "scripts" / "prune-snapshots.py").read_text()
+        self.assertIn('f"manifest-{arch}-{sid}.json"', prune)
+        self.assertIn('f"nix-cache-info-{arch}-{sid}.txt"', prune)
+        self.assertIn('f"narinfo-index-{arch}-{sid}.tar.gz"', prune)
+        self.assertIn('f"flake-{arch}-{sid}.tar.gz"', prune)
+        self.assertIn("--retention 20", s)
+        self.assertIn('"retention": retention', prune)
+        # La poda conserva pins vigentes y verifica NAR referenciados.
+        self.assertIn("pins_by_sid", prune)
+        self.assertIn("--verify-nars", prune)
+        self.assertIn("prune-snapshots.py", s)
         # Los assets se verifican antes de publicar el índice que los declara.
         pos_assets = s.index(
             'verify_uploaded_assets "$hist_tag" "$snapshot_assets_dir"/*')

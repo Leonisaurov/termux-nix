@@ -1,0 +1,105 @@
+name: remote-flake
+
+# Validación real del flake remoto oficial multiarch (`termux-multiarch`)
+# contra los artefactos YA publicados (Release catalog-snapshots + cache
+# firmada en Pages). Dispatch manual tras publicar un snapshot/agregador.
+# No publica ni modifica nada.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: remote-flake-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis y tests
+        run: |
+          set -euo pipefail
+          for script in scripts/publish-cache.sh scripts/build-pages-tree.sh \
+                        ci/flake-remote-official.sh; do
+            bash -n "$script"
+          done
+          python3 -m py_compile scripts/remote_flake_lib.py \
+            scripts/gen-remote-flake.py scripts/prune-snapshots.py \
+            scripts/verify-pins.py
+          python3 -m unittest tests.test_remote_flake tests.test_snapshot_update -v
+
+      - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Preparar store lógico de Termux y configuración sin registro termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/nix/store"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          mkdir -p "$RUNNER_TEMP/nix-state" "$RUNNER_TEMP/nix-log" "$RUNNER_TEMP/nix-conf"
+          printf '%s\n' '{"version": 2, "flakes": []}' \
+            > "$RUNNER_TEMP/nix-conf/empty-registry.json"
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          cat > "$RUNNER_TEMP/nix-conf/nix.conf" <<EOF
+          experimental-features = nix-command flakes
+          build-users-group =
+          sandbox = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          system = x86_64-android
+          flake-registry = $RUNNER_TEMP/nix-conf/empty-registry.json
+          substituters = $pages/cache/x86_64
+          trusted-public-keys = $(cat keys/cache-public.key)
+          require-sigs = true
+          http-connections = 4
+          max-substitution-jobs = 4
+          connect-timeout = 10
+          stalled-download-timeout = 60
+          filetransfer-retry-attempts = 3
+          ssl-cert-file = /etc/ssl/certs/ca-certificates.crt
+          EOF
+          {
+            echo "NIX_STORE_DIR=$PREFIX/nix/store"
+            echo "NIX_STATE_DIR=$RUNNER_TEMP/nix-state"
+            echo "NIX_LOG_DIR=$RUNNER_TEMP/nix-log"
+            echo "NIX_CONF_DIR=$RUNNER_TEMP/nix-conf"
+          } >> "$GITHUB_ENV"
+          export NIX_STORE_DIR=$PREFIX/nix/store
+          export NIX_STATE_DIR=$RUNNER_TEMP/nix-state
+          export NIX_LOG_DIR=$RUNNER_TEMP/nix-log
+          export NIX_CONF_DIR=$RUNNER_TEMP/nix-conf
+          nix-store --init
+
+      - name: Validar flake remoto oficial multiarch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FLAKE_REMOTE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          bash ci/flake-remote-official.sh 2>&1 \
+            | tee "$RUNNER_TEMP/remote-flake-official.log"
+
+      - name: Evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: remote-flake-${{ github.run_id }}
+          path: ${{ runner.temp }}/remote-flake-official.log
+          if-no-files-found: warn
+          retention-days: 14

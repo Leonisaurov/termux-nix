@@ -28,3 +28,39 @@ for arch in x86_64 aarch64; do
     echo "pages: sin índice para $arch todavía" >&2
   fi
 done
+
+# Flake agregador remoto multiarch vigente (si ya está publicado en
+# catalog-snapshots): se sirve en cache/termux-multiarch/ con su flake.nix,
+# flake.lock, latest.json firmado y tarball `termux-multiarch.tar.gz`.
+mkdir -p "$dest/cache/termux-multiarch"
+hist_tag=catalog-snapshots
+if gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
+    --pattern "termux-multiarch-latest.json" 2>/dev/null; then
+  cp "$tmp/termux-multiarch-latest.json" "$dest/cache/termux-multiarch/latest.json"
+  rm -f "$tmp/termux-multiarch-latest.json"
+  gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
+    --pattern "termux-multiarch-latest.json.sig" 2>/dev/null \
+    && cp "$tmp/termux-multiarch-latest.json.sig" \
+      "$dest/cache/termux-multiarch/latest.json.sig" || true
+  agg_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' \
+    "$dest/cache/termux-multiarch/latest.json" 2>/dev/null || true)
+  if [ -n "$agg_id" ] && gh release download "$hist_tag" --repo "$repo" \
+      --dir "$tmp" --clobber --pattern "termux-multiarch-$agg_id.tar.gz" \
+      2>/dev/null; then
+    cp "$tmp/termux-multiarch-$agg_id.tar.gz" \
+      "$dest/cache/termux-multiarch/termux-multiarch.tar.gz"
+    rm -f "$tmp/termux-multiarch-$agg_id.tar.gz"
+    gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
+      --pattern "termux-multiarch-$agg_id.tar.gz.sig" 2>/dev/null \
+      && cp "$tmp/termux-multiarch-$agg_id.tar.gz.sig" \
+        "$dest/cache/termux-multiarch/termux-multiarch.tar.gz.sig" || true
+    mkdir -p "$dest/cache/termux-multiarch/flake"
+    tar -xzf "$dest/cache/termux-multiarch/termux-multiarch.tar.gz" \
+      -C "$dest/cache/termux-multiarch/flake"
+    echo "pages: cache/termux-multiarch con flake agregador $agg_id" >&2
+  else
+    echo "pages: latest.json sin tarball del agregador" >&2
+  fi
+else
+  echo "pages: sin flake agregador remoto todavía" >&2
+fi
