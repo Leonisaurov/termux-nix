@@ -297,20 +297,37 @@ EOF
     note "intercambiando $PREFIX <-> $dest"
     if ! exchange_paths "$PREFIX" "$dest"; then
         # Fallback sin python3 o sin renameat2: doble mv con reversión.
-        # Las herramientas no pueden resolverse por PATH: al mover el prefijo
-        # desaparecen y bash conservaría la ruta cacheada. Se usan rutas
-        # absolutas del prefijo que toca en cada paso (cada binario encuentra
-        # sus libs por RUNPATH relativo a su propia ubicación).
+        # En Android se usa /system/bin/mv (toybox, fuera del prefijo y con
+        # libs del sistema): mover $PREFIX invalida las herramientas del
+        # prefijo si su RUNPATH es absoluto a $PREFIX/lib (medido en AVD:
+        # coreutils mv no arranca desde usr-n.old). Solo si no existe
+        # /system/bin/mv (laboratorio Linux) se usan los mv del prefijo.
         bak=$dest.old.$$
-        [ -x "$PREFIX/bin/mv" ] || die "no hay mv en $PREFIX para el swap"
-        "$PREFIX/bin/mv" "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
-        if ! "$bak/bin/mv" "$dest" "$PREFIX"; then
-            "$bak/bin/mv" "$bak" "$PREFIX" || true
-            die "swap fallido; prefijo original restaurado"
-        fi
-        if ! "$PREFIX/bin/mv" "$bak" "$dest"; then
-            note "AVISO: el prefijo anterior quedó en $bak; muévelo a $dest a mano"
-            journal_set old_prefix "$bak"
+        sys_mv=''
+        for cand in /system/bin/mv /system/xbin/mv; do
+            if [ -x "$cand" ]; then sys_mv=$cand; break; fi
+        done
+        if [ -n "$sys_mv" ]; then
+            "$sys_mv" "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
+            if ! "$sys_mv" "$dest" "$PREFIX"; then
+                "$sys_mv" "$bak" "$PREFIX" || true
+                die "swap fallido; prefijo original restaurado"
+            fi
+            if ! "$sys_mv" "$bak" "$dest"; then
+                note "AVISO: el prefijo anterior quedó en $bak; muévelo a $dest a mano"
+                journal_set old_prefix "$bak"
+            fi
+        else
+            [ -x "$PREFIX/bin/mv" ] || die "no hay mv en $PREFIX para el swap"
+            "$PREFIX/bin/mv" "$PREFIX" "$bak" || die "no se pudo mover $PREFIX"
+            if ! "$bak/bin/mv" "$dest" "$PREFIX"; then
+                "$bak/bin/mv" "$bak" "$PREFIX" || true
+                die "swap fallido; prefijo original restaurado"
+            fi
+            if ! "$PREFIX/bin/mv" "$bak" "$dest"; then
+                note "AVISO: el prefijo anterior quedó en $bak; muévelo a $dest a mano"
+                journal_set old_prefix "$bak"
+            fi
         fi
     fi
     # Tras el intercambio el journal vive en el prefijo nuevo ($PREFIX).
