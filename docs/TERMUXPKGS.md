@@ -1,9 +1,12 @@
 # termuxpkgs (M15): biblioteca Nix propia sobre el catálogo Termux
 
-Estado: **implementado en evaluación estática y smoke de evaluación**;
-**pendiente** de build real en CI/AVD y de integración en `gen-flake.py`.
-No se declara validado en dispositivo hasta ejecutar la matriz P1 en un AVD
-Android y en el teléfono.
+Estado: **implementado e integrado en el flake**; evaluación smoke PASS en
+CI (`49947196039`) y builds reales validados en AVD Android x86_64:
+derivación nativa trivial, `mkShell`/`nix develop` (`50007064564` y
+`49965058332`) y **build C real** con `clang`/`binutils`/`make`/`lld` del
+catálogo (`50007064564`, `FAILS=0`). aarch64 real, teléfono físico, builds
+con `configure`/CMake/Meson y `apps`/`templates` en AVD siguen pendientes;
+no se declara validado en dispositivo hasta la matriz P1 en teléfono.
 
 ## Objetivo y alcance
 
@@ -110,17 +113,22 @@ y `hostPlatform`/`buildPlatform` mínimos.
   `propagatedBuildInputs` del usuario. Las entradas a directorios `lib/`
   inexistentes se ignoran en el enlazador dinámico; no se consulta el store
   al evaluar.
-- **Fases** en `setup.sh`:
+- **Fases** en `setup.sh`: al inicio asegura `TMPDIR`/`HOME` escribibles
+  (el builder Nix usa el directorio de build; Android no tiene `/tmp`).
   - `unpackPhase`: `src` directorio o tarball (`tar -xf` con gzip/bzip2/xz
     del catálogo); `srcs` múltiples; detecta un único directorio raíz;
-    `.zip` no soportado en el mínimo (usar fase personalizada).
+    `.zip` no soportado en el mínimo (usar fase personalizada). Tras copiar
+    un `src` directorio del store (modo 0555) hace `chmod -R u+w .` para que
+    el cwd/build siga siendo escribible (sin esto `clang` y `make` fallaban
+    con `Permission denied` en `TMPDIR`/FIFO jobserver).
   - `patchPhase`: `patch -p1 < parche` para `patches`.
   - `configurePhase`: ejecuta `bash ./configure --prefix=$out
     $configureFlags` (bash del store evita el shebang `#!/bin/sh`); no invoca
     `cmake`/`meson`/`ninja` (se define `configurePhase`/`buildPhase`).
-  - `buildPhase`: `make SHELL=$(command -v bash) -j${NIX_BUILD_CORES:-1}
-    $makeFlags` (paralelismo moderado por PhantomProcessKiller de Android
-    12+); si no hay Makefile, omite.
+  - `buildPhase`: `make SHELL=$(command -v bash)` con `-j`
+    (`NIX_BUILD_CORES`) y `--jobserver-style=pipe` si make lo soporta
+    (evita el FIFO jobserver en app data); sin `>1` ejecuta serial (nunca
+    `-j1`). Si no hay Makefile, omite.
   - `installPhase`: `make SHELL=... install $installFlags` o `mkdir -p $out`.
     Crea todos los directorios de `outputs`.
   - `fixupPhase`: `patchShebangs` (reescribe shebangs `#!/bin/sh`,
@@ -159,10 +167,11 @@ y `hostPlatform`/`buildPlatform` mínimos.
   fuera de `$ORIGIN`. El workflow empuja `nix/termuxpkgs` del commit bajo
   prueba a `$HOME/android-m15-termuxpkgs` y el script exige esa copia (no la
   del flake publicado en el snapshot, que puede ser anterior) y comprueba que
-  contiene el export `LD_LIBRARY_PATH = ldLibraryPath`. La relocalización real
-  del toolchain en AVD (alineación de 16 KiB en Android 15+,
-  `/system/bin/linker64`, headers Bionic) está **implementada en el script
-  pero pendiente de ejecutar en AVD**; ver limitaciones.
+  contiene el export `LD_LIBRARY_PATH = ldLibraryPath`. Validado en AVD
+  x86_64 (run `50007064564`): `clang`/`binutils`/`make`/`lld` compilan
+  `hello.c` con Makefile y el ELF ejecuta en Android. La alineación de
+  16 KiB en Android 15+ y aarch64/teléfono real siguen pendientes; ver
+  limitaciones.
 - **Shebangs y nombres**: un shebang hacia el store de Termux puede superar
   el límite clásico de 255 bytes del kernel Android; se recomienda nombres
   cortos y wrappers (ver `docs/ANDROID-CONSTRAINTS.md`). `setup.sh` reescribe
@@ -194,8 +203,8 @@ dontFixup/dontStrip/dontPatchELF/dontPatchShebang` y `env` extra. Sanitiza
 Derivación real (no llama a `stdenv.mkDerivation`, evitando el ciclo) con
 cierre de `packages`/`buildInputs`/`nativeBuildInputs`/`inputsFrom`,
 instalación trivial de marcador `$out/termuxpkgs-shell`, `shellHook` en
-`env` y en `passthru`. Pensada para `nix develop`; la ejecución real de
-`nix develop` en Nix 2.36 sobre Android está pendiente de validación en AVD.
+`env` y en `passthru`. Validada en AVD x86_64 con `nix develop
+--command bash -c` (bash/coreutils en PATH y `shellHook`).
 
 ### `fetchurl` / `fetchzip` / `fetchTarball`
 
@@ -254,41 +263,25 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
 4. **`overrides`** permite inyectar herramientas ausentes o sustitutos sin
    tocar el catálogo; **overlays** agregan paquetes y entornos propios.
 
-## Integración planificada en `gen-flake.py` (pendiente)
+## Integración en `gen-flake.py` (aplicada)
 
-No se ha modificado `gen-flake.py` en este cambio. Pasos previstos:
+`scripts/gen-flake.py` copia `nix/termuxpkgs/` y `templates/default` al flake
+publicado, y expone:
 
-1. **Bundle**: llamar a `scripts/termuxpkgs-bundle.sh "$out_dir"` tras
-   generar `flake.nix`/`catalog.json` para copiar la biblioteca a
-   `$out_dir/termuxpkgs/`. El script es idempotente y no toca `flake.nix`;
-   puede usarse también en `publish-cache.sh` antes de empaquetar
-   `termux-flake.tar.gz` (fuera del alcance de este cambio).
-2. **`lib`**: exponer en el flake `lib = import ./termuxpkgs/default.nix;`
-   (o un wrapper que reciba `pkgs`/`system`), para que consumidores usen
-   `termux.lib.termuxpkgs`.
-3. **`packages.<system>` / `legacyPackages.<system>`**: mantener las
-   fachadas publicadas y, opcionalmente, fusionar paquetes propios
-   construidos con `mkDerivation` mediante un overlay/`maybe pkgs` (sin
-   sustituir los `outPath` publicados si coinciden).
-4. **`templates`**: exponer `templates.default = { description; path =
-   ./termuxpkgs/examples/hello-flake; }` (el bundle incluye `examples/`).
-5. **`devShells.<system>`**: añadir un shell de desarrollo del catálogo
-   (`termuxpkgs.mkShell { packages = [ ... ]; shellHook = ...; }`) cuando el
-   `mkShell` esté validado con `nix develop` en AVD.
-6. **`apps.<system>`**: generar apps a partir de `meta.mainProgram`/
-   `passthru` (o `getExe`) para los paquetes propios y, si se decide, para
-   canarios del catálogo; `nix run termux#<pkg>` ya funciona por fallback de
-   `packages` con `meta.mainProgram`.
-7. **`checks.<system>`**: mantener los canarios y añadir un check de
-   evaluación de `termuxpkgs` (equivalente a `eval-smoke.sh`).
-8. **Workflow**: añadir `nix/termuxpkgs/**`, `docs/TERMUXPKGS.md`,
-   `scripts/termuxpkgs-bundle.sh` y `tests/test_termuxpkgs.py` a los `paths`
-   de `flake-eval.yml` y al `validate` de `lint.yml` cuando se apruebe el
-   cambio de workflows (no tocado ahora por alcance).
+1. `lib.termuxpkgs` (import `./termuxpkgs/default.nix`);
+2. `packages.<system>`/`legacyPackages.<system>` con las fachadas publicadas
+   (mismos `outPath` firmados) más `packages.tsv` para `pkg`;
+3. `apps.<system>` con `meta.mainProgram` (`hello`, `ripgrep`, `vim`, `python`,
+   `git`, `nano`, etc.);
+4. `devShells.<system>.default` condicional a que el catálogo tenga el
+   toolchain completo (validado con `nix develop` en AVD);
+5. `templates.default` → `templates/default` (flujo `termuxpkgs` de proyecto);
+6. `checks.<system>` con canarios;
+7. `nix/termuxpkgs/**` dispara `flake-eval` sin build (`ci-plan.py`/workflows).
 
-`ci/flake-eval.sh` ya invoca `nix/termuxpkgs/tests/eval-smoke.sh` después de
-las pruebas del flake; si `$FLAKE_DIR/termuxpkgs/default.nix` no existe,
-`eval-smoke.sh` usa `$REPO_ROOT/nix/termuxpkgs` como fallback.
+`ci/flake-eval.sh` invoca `nix/termuxpkgs/tests/eval-smoke.sh`. La plantilla
+`nix/termuxpkgs/examples/hello-flake/` sigue como ejemplo adicional; `nix flake
+init/new` y `apps`/`templates` en AVD quedan pendientes de validación.
 
 ## Pruebas P1 (estado y criterios)
 

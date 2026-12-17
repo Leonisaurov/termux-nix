@@ -139,6 +139,9 @@ try:
                    for v in packages.values())
     if not has_deps:
         raise ValueError("catalog.json sin campo deps")
+    if not any(isinstance(packages.get(r), dict) and packages[r].get("deps")
+               for r in roots):
+        raise ValueError("deps vacíos en las raíces del toolchain")
     missing_roots = [r for r in roots if r not in packages]
     if missing_roots:
         raise ValueError("raíces ausentes del catálogo: "
@@ -188,6 +191,7 @@ if [ -z "$cache_url" ]; then
     finish
 fi
 local_cache="$HOME/android-m15-localcache"
+trap 'rm -rf "$local_cache"' EXIT
 rm -rf "$local_cache"
 mkdir -p "$local_cache/nar"
 prefetch_log="$HOME/android-m15-prefetch.log"

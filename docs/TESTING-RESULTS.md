@@ -117,18 +117,35 @@ del port:
 
 Los 21 SKIP son del propio harness (sandbox/daemon/ssh/overlays).
 
-## Validación nivel 2 / benchmarks (M13) — PENDIENTE de ejecución real
+## Validación nivel 2 / benchmarks (M13/M15) — ejecutada en AVD x86_64
 
 Procedimiento, entradas y qué verifica cada modo:
 [`docs/ANDROID-VALIDATION.md`](ANDROID-VALIDATION.md).
 
-- `.github/workflows/android-emulator.yml` `mode=full`
-  (`ci/android-full.sh`): instalación normal (`prepare --artifact URL
-  --manifest URL` + `install --swap --yes`) en un AVD desechable y matriz
-  `pkg` ↔ `nix profile`; salida `PASS/FAIL/SKIP` + `RESULTADO: FAILS=N`
-  (artefacto `full.log`). **Sin ejecutar todavía.**
-- `mode=bench` (`ci/android-bench.sh`): benchmarks con
-  `TERMUX_NIX_TIMING=1`, TSV `operation/seconds/notes` y resumen; artefacto
-  `bench.log`. **Sin ejecutar todavía.**
-- No hay resultados que registrar aquí hasta que corra el workflow en un AVD;
-  no usar tiempos del AVD como si fueran del teléfono.
+- `mode=full` (`ci/android-full.sh`): run `49985348325` (commit `396fc62`,
+  bootstrap m13, AVD Android 13 x86_64) **success, `RESULTADO: FAILS=0`**:
+  fase A normal (`prepare`+`install --swap`), fase B login/PATH/perfil
+  compartido, fase C `pkg`↔`nix profile` (install/remove/reinstall/upgrade
+  no-op/rollback, perfil adicional, nix shell/run/search/eval/repl, GC, flake
+  check trivial, SIGKILL de `pkg install git` con reintento y verificación).
+  `pkg upgrade` v1→v2 queda `SKIP` honesto (catálogo sin dos versiones).
+  `mode=full` run `50008970975` se lanzó con el bootstrap con activación
+  optimizada para revalidar la matriz.
+- `mode=bench` (`ci/android-bench.sh`): `49985351993` (baseline) y
+  `49997853197` (post fast path Python3 de activación, bootstrap
+  `49997165808`) **`RESULTADO: BENCH OK`**; timings en
+  `docs/ANDROID-VALIDATION.md` y `PROGRESS.md` (p. ej. `pkg_install_hello_cold`
+  140.2→26.8 s, `pkg_install_ripgrep_cold` 113.2→33.6 s, `activation_activate`
+  42.2→5.86 s; `delta_scan` 22–25 s restante).
+- `mode=m15` (`ci/android-m15.sh`): `49965058332` (derivación trivial +
+  `mkShell`, FAILS=0) y `50007064564` (commit `6d8cba1`, bootstrap m13,
+  **FAILS=0**): cierre toolchain 35/35 con prefetch local firmado, build C
+  real con clang/binutils/make/lld, ELF ejecuta sin `LD_LIBRARY_PATH` y sin
+  `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`, `nix develop`.
+- M14: `meta.autonomy` en flake/catalog.json y modo catálogo del clasificador
+  validados por 55 tests locales y crítico (sin conversión S2 real en AVD
+  todavía); `tests/test_m13_profile`, `test_classify_autonomy`,
+  `test_gen_flake`, `test_termuxpkgs`, `test_activation` pasan en local
+  (suite 322+ OK, 1 skip por `nix-instantiate` ausente).
+- Nota: los tiempos son del AVD x86_64, no del teléfono físico; no usar como
+  si fueran del teléfono.

@@ -182,24 +182,41 @@ Notas de interpretación:
 
 ## `ci/android-m15.sh` (modo `m15`)
 
-Valida en Android una derivación nativa de `termuxpkgs` sobre el flake
-publicado con el toolchain sincronizado (`bash`, `coreutils`, `grep`, `tar`,
-`pkg-config`, etc.):
+Valida en Android derivaciones nativas de `termuxpkgs` y el toolchain del
+catálogo, usando la copia de `nix/termuxpkgs` del **commit bajo prueba**
+(empujada por el workflow a `$HOME/android-m15-termuxpkgs`; el script exige
+esa copia y comprueba `LD_LIBRARY_PATH = ldLibraryPath`), no la copia del
+flake publicado:
 
 1. Instala el bootstrap normal (`android-full.sh --install-only`) si el
    prefijo no lo tiene y entra en sesión de login de Termux.
-2. `pkg update` sincroniza el snapshot/flake vigente; verifica el flake local.
-3. `nix build --no-link termux#bash termux#coreutils` materializa las rutas
-   reales del catálogo usadas como builder.
-4. Crea un flake de proyecto con `termux` como input `path:` local y
-   `tp.mkDerivation` (derivación nativa real, no fachada) + `tp.mkShell`;
-   ejecuta `nix build path:<proyecto>` y comprueba que el binario generado
-   ejecuta (`termuxpkgs-native-ok`).
-5. `nix develop path:<proyecto> --command bash -c ...` comprueba que
-   `mkdir` de coreutils está en PATH y que `shellHook` del `mkShell` está
-   presente.
+2. `pkg update` sincroniza snapshot/flake; verifica el flake local y la copia
+   de `nix/termuxpkgs` del repositorio.
+3. `nix build termux#bash termux#coreutils` materializa el builder.
+4. Calcula el cierre transitivo de `clang binutils make pkg-config patchelf`
+   desde `deps` de `catalog.json` (fallback medido si faltan `deps`/raíces),
+   lo prefetcha con `curl` a una cache local `file://` (narinfo+NAR firmados
+   de la cache publicada; Nix sigue con `require-sigs`/`trusted-public-keys`,
+   `fallback=false`) y hace `nix build` de las 35 salidas.
+5. Prepara en `$HOME` sysroot (`ndk-sysroot`) y resource-dir (`clang` +
+   `libcompiler-rt`) fusionados con symlinks; crea un flake de proyecto con
+   `termux` como input `path:` local y `tp.mkDerivation`/`tp.mkShell`:
+   derivación trivial (`#native`), proyecto C real `hello.c`+`Makefile`
+   compilado con `clang`/`binutils`/`make`/`lld`, y `apps.default`.
+6. `nix build` del C debe producir ELF y ejecutarlo sin `LD_LIBRARY_PATH`
+   extra (`termuxpkgs-c-ok`); un parser ELF64 de la sección dinámica verifica
+   que no hay `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN` y se escanean bytes
+   prohibidos (`$PREFIX/lib`, sysroot, resource). `nix develop` de `mkShell`
+   verifica PATH/coreutils y `shellHook`.
 
-Evidencia: run `49965058332` (bootstrap m13, x86_64) → **FAILS=0**:
-`nix build termuxpkgs/mkDerivation ejecuta` y `nix develop (mkShell:
-bash/coreutils en PATH y shellHook)`. No se compila C con clang todavía
-(M15 completo pendiente de validar toolchain clang/binutils en AVD).
+Evidencia: run `49965058332` (derivación trivial + `mkShell`/`nix develop`,
+`FAILS=0`) y run `50007064564` (commit `6d8cba1`, bootstrap m13, x86_64):
+**`FAILS=0`** con prefetch local (11 NARs), cierre 35/35, build C real, ELF
+ejecutado sin `LD_LIBRARY_PATH` y sin RUNPATH no-`$ORIGIN`, y `nix develop`.
+Runs intermedios fallidos/diagnóstico: `49985344874`, `49987384513`,
+`49993119778`, `49997171148`, `50001979347`, `50003302910`, `50004368057`,
+`50005482660` (sintaxis Nix, descarga colgada, `TMPDIR`/cwd 0555 por `cp -a`
+de dir store; corregidos en `8d5b5b3`, `7f...`/`7aadf8f`, `1fc8155`,
+`6d8cba1`). Pendiente: aarch64 real/teléfono, Android 15 16 KiB,
+`configure`/CMake/Meson, `nix flake check` del flake del catálogo y
+`nix flake init/new`.

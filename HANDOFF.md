@@ -4,8 +4,10 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-17 (M13 implementado, núcleo validado en AVD y
-matriz full en ejecución; M15 nativo validado en AVD; M14/M16 en progreso).
+Última actualización: 2026-12-17 (M13 cerrado en AVD x86_64: full
+`49985348325` FAILS=0 y bench `49997853197`; fast path de activación
+aprobado; M14 `meta.autonomy` integrado/aprobado; M15 build C real validado
+en AVD x86_64 `50007064564` FAILS=0; M16 parcial).
 
 ## Estado en una frase (M13)
 
@@ -75,28 +77,37 @@ completo expuesto tras sincronizar canarios. M16: `docs/COMPATIBILITY.md`
 
 ## Pendiente (siguiente hito sugerido)
 
-1. **Cierre M13**: confirmar el run `full` de `android-emulator` con el
-   bootstrap `m13` (matriz pkg↔nix profile, GC, flake check, interrupción) y
-   anotar FAILS=0; ejecutar `mode=bench` para tiempos reales por fase
-   (`TERMUX_NIX_TIMING=1`). La primera pasada ya validó en AVD: swap normal,
-   Phase B, `pkg update`, `pkg install/remove/rollback`, `nix profile
-   add/remove/rollback`, ejecución inmediata de ripgrep, `pkg list-installed`
-   cruzado y `hello`; las transacciones tardaron ~2 min cada una en el AVD
-   (optimización de activación pendiente, ahora medida).
-2. **M14 S2**: integrar `meta.autonomy` en el catálogo/flake y conversión de
-   canarios (path-adaptable/wrapper), pruebas P1 de versiones múltiples y
-   entornos aislados; `docs/S2-AUTONOMY.md` es el diseño.
-3. **M15 `termuxpkgs`**: build real en AVD de una derivación nativa
-   (`mkDerivation`/`mkShell`) usando el toolchain ya expuesto en el flake
-   (canarios `bash coreutils grep tar pkg-config` sincronizados; verificar
-   libs S1/clang o activar toolchain), `nix develop`/apps/templates; docs
-   `docs/TERMUXPKGS.md`.
-4. **M16/M14–M16**: cerrar brechas de `docs/COMPATIBILITY.md` y
+1. **M13 cerrado en AVD x86_64**: `mode=full` run `49985348325` (commit
+   `396fc62`, bootstrap m13) **FAILS=0**; `mode=bench` baseline `49985351993`
+   y post-optimización `49997853197` **BENCH OK** (ver `PROGRESS.md`).
+   Fast path Python3 de `termux-nix-activate` aprobado por crítico (commits
+   `9d3182a`/`a938195`/`4109379`): `pkg_install_ripgrep_cold` 113→33.6 s,
+   `pkg_remove/rollback/nix_profile_add` ~110–117→26–32 s,
+   `activation_activate` 42→5.9 s; cuello restante `delta_scan` 22–25 s
+   (bucles bash journal/b_files + realpath) y `unlink` 3.8 s. Revalidar
+   matriz full con el bootstrap reconstruido (`50008970975`, lanzado).
+2. **M15 C real validado en AVD x86_64** (`50007064564`, commit `6d8cba1`,
+   `FAILS=0`): `termuxpkgs` del repo, prefetch local `file://` firmado del
+   cierre toolchain 35/35, sysroot/resource fusionados, `hello.c`+Makefile
+   con clang/binutils/make/lld, ELF sin `LD_LIBRARY_PATH` y sin
+   `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`, `nix develop`. Pendiente:
+   aarch64 real/teléfono, Android 15 16 KiB, builds configure/CMake/Meson,
+   `nix flake check` del flake del catálogo y `apps`/`templates` (`nix flake
+   init/new`) en AVD.
+3. **M14 S2**: `meta.autonomy` en `gen-flake.py --autonomy-json` y modo
+   catálogo de `classify-autonomy.py`/`ci/s2-classify.sh` integrados y
+   aprobados (tests 55; `unclassified` por defecto; `verified-s2` solo con
+   `verified+evidence/run`; `static:<clase>` informativo). Pendiente:
+   recolectar clasificación real del store en AVD, adaptar canarios
+   `path-adaptable`/`wrapper` y ejecutar P1 (dos versiones, entorno aislado,
+   rollback/GC) antes de declarar cualquier `verified-s2`.
+4. **M16**: cerrar brechas de `docs/COMPATIBILITY.md` y
    `docs/TESTING-MATRIX.md` (flakes remotos/lockfiles/CLI amplia, snapshots
-   multiarch); mantener canarios y catálogo (~1200 pendientes x86_64) por
-   lotes.
-5. Mantenimiento: B13/B14 (límites de API/hosting de NARs), staging de
-   scripts de mantenimiento (B5 v1), revalidación periódica en dispositivo.
+   multiarch, P0-12 teléfono); mantener canarios y catálogo (~1200 pendientes
+   x86_64) por lotes.
+5. Mantenimiento/optimización: B13/B14 (límites de API/hosting de NARs),
+   staging de scripts de mantenimiento (B5 v1), segunda pasada de activación
+   si se busca instalación <10 s, revalidación periódica en dispositivo.
 
 ## Validación en CI (M11b, decisión del usuario 2026-12-14)
 

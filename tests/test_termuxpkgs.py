@@ -183,8 +183,13 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn('catalog.json sin campo deps', text)
         self.assertIn('termuxpkgs del repositorio', text)
         import re
-        timeouts = [int(x) for x in re.findall(r'timeout (\d+) ', text)]
+        timeouts = [int(x) for x in re.findall(
+            r'(?<![\w-])timeout (?:-k \d+ )?(\d+)\b', text)]
+        self.assertTrue(timeouts, "no se encontraron timeouts en el script")
         self.assertLessEqual(sum(timeouts), 7200, timeouts)
+        # incluye los timeouts con -k y no confunde --connect-timeout/--max-time
+        self.assertIn(600, timeouts)
+        self.assertLessEqual(max(timeouts), 1200)
 
     def test_example_flake_consume_termux_y_termuxpkgs(self):
         text = (TP / "examples" / "hello-flake" / "flake.nix").read_text()
