@@ -2598,7 +2598,32 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
     `49985344874` el mismo paso había tardado 15 s; causa no determinada,
     posible descarga colgada); se baja el timeout a 1200 s con `-k 15` y se
     añade diagnóstico (`tail` del log, lista de paquetes, nº de paths del
-    store) en `7aadf8f`; relanzado como `49993119778`.
+    store) en `7aadf8f`; relanzado como `49993119778`, que volvió a colgar
+    `nix build` en la sustitución directa (log: 11 paths/91.5 MiB desde la
+    cache, sin progreso). Arreglo operativo en `1fc8155`: `ci/android-m15.sh`
+    descarga narinfo+NAR con `curl` a una cache local `file://` y Nix importa
+    de ahí (conserva `require-sigs`/firmas; 11 NARs en ~23 s; `nix build`
+    35/35 en 5 s). Run `50001979347` siguió fallando en el build C real:
+    `clang: unable to make temporary file: Permission denied` y
+    `make: jobserver mkfifo ... Permission denied`; diagnóstico con
+    `preBuild` (`50004368057`/`50005482660`): el directorio de build quedaba
+    `dr-xr-xr-x` (0555) porque `unpack_one` hacía `cp -a src/. .` de un `src`
+    directorio del store Nix (0555). Corregido en `6d8cba1`: `chmod -R u+w .`
+    tras unpack y `TMPDIR`/`HOME` escribibles en `setup.sh`; `make` usa
+    `--jobserver-style=pipe` (o sin `-j1`) para no crear FIFO jobserver.
+    **Run `50007064564` (commit `6d8cba1`, bootstrap m13): success,
+    `RESULTADO: FAILS=0`** — toolchain C (35 paquetes) materializado,
+    sysroot/resource fusionados, `nix build` C real con `clang`/`binutils`/
+    `make`/`lld`, ELF ejecuta sin `LD_LIBRARY_PATH` (`termuxpkgs-c-ok`) y sin
+    `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`, más derivación trivial y
+    `nix develop`. M15 C real validado en AVD x86_64; aarch64/teléfono
+    pendientes.
+  - Bootstrap m13 aarch64 reconstruido en run `50002005955` (commit
+    `1fc8155`, `snapshot publicado verificado`, sha256 `e7a79a38…`, incluye
+    fast path de activación y fixes del probe). Cronología de runs M15:
+    ver arriba; `49985344874`/`49987384513`/`49993119778`/`49997171148`/
+    `50001979347`/`50003302910`/`50004368057`/`50005482660` fallidos o con
+    diagnóstico (causas documentadas y corregidas).
   - **Optimización de activación** (commits `9d3182a`, `a938195`, `4109379`;
     crítico APROBÓ tras corregir 3 hallazgos): `termux-nix-activate` añade
     fast path Python3 (`_nix_activate.py` encapsulado) para

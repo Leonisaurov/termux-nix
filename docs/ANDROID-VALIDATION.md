@@ -7,9 +7,14 @@ Estado de ejecución real (2026-12-17): `mode=full` run `49985348325` (commit
 `pkg_install_hello_cold` 26.8 s, `pkg_install_ripgrep_cold` 33.6 s,
 `activation_activate` 5.86 s (delta_scan 1.57 s), `link` de transacción
 0.5–1.7 s; `mode=m15` run `49965058332` **FAILS=0** (instalación normal +
-`mkDerivation`/`mkShell` nativos en AVD) y la ampliación de build C real tiene
-run propio. Este documento describe el procedimiento, las entradas y lo que
-verifica; no contiene resultados inventados. Los resultados se registran
+`mkDerivation`/`mkShell` nativos en AVD) y run `50007064564` (commit
+`6d8cba1`, bootstrap m13) **FAILS=0** para la ampliación de build C real:
+`termuxpkgs` del repositorio, cierre toolchain 35/35 (prefetch local `file://`
+firmado), sysroot/resource-dir, `mkDerivation` trivial, compilación C con
+`clang`/`binutils`/`make`/`lld` (ELF ejecuta sin `LD_LIBRARY_PATH`:
+`termuxpkgs-c-ok`; sin `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`) y
+`nix develop`. Este documento describe el procedimiento, las entradas y lo
+que verifica; no contiene resultados inventados. Los resultados se registran
 también en `docs/TESTING-RESULTS.md` / `PROGRESS.md`.
 
 Entorno: `.github/workflows/android-emulator.yml` levanta un AVD x86_64 con KVM
@@ -27,8 +32,10 @@ Entradas `workflow_dispatch`:
   - `bench`: benchmarks con `TERMUX_NIX_TIMING=1`; si el prefijo todavía no
     tiene el bootstrap, ejecuta antes `android-full.sh --install-only`.
   - `m15`: instalación normal si hace falta + build nativo de una derivación
-    `termuxpkgs` (`mkDerivation`/`mkShell`/`nix develop`) con el toolchain del
-    flake.
+    `termuxpkgs` (`mkDerivation` trivial, build C real con Makefile y
+    clang/binutils/make/lld del catálogo, `mkShell`/`nix develop`); usa la
+    copia de `nix/termuxpkgs` del commit empujada por el workflow, no la del
+    flake publicado.
 - `release_tag`: release del bootstrap para `full`/`bench`/`m15` (default
   `m13`).
   Se descargan del Release `termux-nix-bootstrap`,

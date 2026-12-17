@@ -300,34 +300,37 @@ sandbox, verificadas con Nix 2.36 real.
 | Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android` | **Validado en AVD** (run `49965058332`, `mode=m15`, bootstrap m13): `nix build` de `termuxpkgs-native-smoke` ejecuta (`termuxpkgs-native-ok`); eval en CI (`eval-smoke`) PASS también |
 | `mkDerivation` | `pname/version/src/patches/inputs/flags/outputs/meta/passthru/dont*` y `overrideAttrs` evaluables | **Validado** en AVD run `49965058332` y CI run `49947196039` |
 | `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Validado** en AVD run `49965058332`: `nix develop ... --command bash -c` con coreutils en PATH y `shellHook` del mkShell |
-| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y `validate-deb`/ELF pasa | **Implementado en `ci/android-m15.sh`; pendiente de AVD**: cierre de runtime materializado, sysroot/resource-dir fusionados, build C con Makefile y ejecución sin `LD_LIBRARY_PATH` extra; sin salida de AVD aún (no se declara validado) |
-| Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`mkShell`/`nix develop`); C/make/Makefile reales pendientes |
-| Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Parcial**: `nix build` nativo de derivación trivial en AVD; build de paquete con fuentes/Makefile pendiente |
+| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y `validate-deb`/ELF pasa | **Validado en AVD x86_64** (run `50007064564`, `mode=m15`, commit `6d8cba1`, `FAILS=0`): cierre de 35 paquetes materializado (prefetch local `file://` firmado), sysroot/resource fusionados, `hello.c` con Makefile compilado por clang/binutils/make/lld, ELF ejecuta sin `LD_LIBRARY_PATH` (`termuxpkgs-c-ok`) y sin `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN`; aarch64/teléfono real pendientes |
+| Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`49965058332` y `50007064564`): `nix develop` de `mkShell` con bash/coreutils en PATH y `shellHook`; C/make/Makefile reales validados en el mismo run |
+| Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Validado parcialmente en AVD x86_64** (`50007064564`): build C real desde fuentes/Makefile con el toolchain del catálogo sin recompilar el catálogo; derivación trivial y `mkShell` también; aarch64/teléfono y paquetes del catálogo siguen S1 |
 | Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: fachadas y `gen-flake.py` mantienen el mismo outPath firmado; añaden `packages.tsv`, `termuxpkgs/`, `templates/`, `apps`, `devShells` y `lib.termuxpkgs` sin `.deb` en evaluación |
 
 ## Limitaciones honestas
 
 - **Validación actual**: `eval-smoke` PASS en CI (`49947196039`), builds
-  nativos triviales (`mkDerivation`) y `mkShell`/`nix develop` PASS en AVD
-  x86_64 (`49965058332`, bootstrap m13). Queda pendiente: compilación C real
-  con `clang`/`binutils`/`pkg-config` en AVD (activación de libs S1 o S2),
-  Makefile/configure reales, `nix flake check` del flake del catálogo y
-  aarch64 en dispositivo.
-- **Relocalización del toolchain**: las rutas del catálogo son S1
-  (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta `LD_LIBRARY_PATH` con el
-  cierre en store y `ci/android-m15.sh` materializa ese cierre
-  (`nix build termux#<cierre>`), pero la ejecución real de `clang`/`binutils`/
-  `make`/`pkg-config`/`patchelf` desde el store en AVD **sigue pendiente de
-  validar**: no hay resultado de run que lo confirme. Asunciones del script
-  que pueden fallar en AVD (se registran con log, nunca PASS falso): layout de
-  `ndk-sysroot` (`include/` + `lib/` en la raíz del store path),
+  nativos triviales (`mkDerivation`), `mkShell`/`nix develop` y **build C
+  real** (Makefile + clang/binutils/make/lld del catálogo) PASS en AVD
+  x86_64 (`50007064564`, bootstrap m13, `FAILS=0`); antes `49965058332`.
+  Queda pendiente: aarch64 en AVD/teléfono real, paquetes con
+  `configure`/CMake/Meson reales, `nix flake check` del flake del catálogo,
+  y `apps`/`templates` (`nix run`/`nix flake init`) en AVD.
+- **Relocalización del toolchain (validada en AVD x86_64)**: las rutas del
+  catálogo son S1 (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta
+  `LD_LIBRARY_PATH` con el cierre en store y `ci/android-m15.sh` lo
+  materializa (35 paquetes; prefetch `curl` a cache local `file://` firmada
+  para evitar descargas colgadas de Nix en el AVD), prepara un sysroot y
+  resource-dir fusionados en `$HOME` y compila `hello.c` con `--sysroot`,
+  `-resource-dir`, `-fuse-ld=lld`, `-fno-termux-rpath`. En `setup.sh` el
+  builder define `TMPDIR`/`HOME` escribibles y hace `chmod -R u+w .` tras
+  unpack (un `src` directorio del store es 0555 y `cp -a` dejaba el cwd sin
+  escritura, rompiendo `make`/`clang`); `make` evita el FIFO jobserver con
+  `--jobserver-style=pipe` (o serial). El binario final se comprueba sin
+  `LD_LIBRARY_PATH`, sin `$PREFIX/lib` ni rutas del sysroot incrustadas y sin
+  `DT_RPATH`/`DT_RUNPATH` ajenos a `$ORIGIN` (parser ELF64 dinámico); layouts
+  asumidos y validados en x86_64: `ndk-sysroot` (`include/` + `lib/`),
   `libcompiler-rt` (`lib/clang/*/lib/linux/libclang_rt.builtins-*.a`),
-  `clang` (`lib/clang/*/include/stddef.h` y `bin/clang`), `lld/bin/ld.lld`,
-  y que `/system/lib64` (vía patch de Termux) resuelva `libc.so` al enlazar.
-  El binario final se comprueba sin `LD_LIBRARY_PATH`, sin `$PREFIX/lib` ni
-  rutas del sysroot incrustadas y sin `DT_RPATH`/`DT_RUNPATH` ajenos a
-  `$ORIGIN` (parser ELF64 dinámico); cualquier fallo de descubrimiento o de
-  link corta con error y log (`$HOME/android-m15-*.log`).
+  `clang` (`lib/clang/*/include/stddef.h` y `bin/clang`), `lld/bin/ld.lld`.
+  aarch64/teléfono real y otros layouts de paquetes quedan pendientes.
 - **`inputDrvs` incompletos** para dependencias del catálogo (fachadas sin
   contexto de string): `mkDerivation` no garantiza que Nix materialice o
   sustituya los `buildInputs` del catálogo antes de construir; el usuario
