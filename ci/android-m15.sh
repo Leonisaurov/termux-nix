@@ -103,6 +103,17 @@ else
     tail -n 10 "$HOME/android-m15-conf.log" 2>/dev/null || true
 fi
 
+# Red de sustitución conservadora (misma lección que B15 en el catálogo y que
+# flake-eval): menos conexiones concurrentes contra Pages/Releases evitan
+# narinfos truncados y descargas colgadas en el AVD al resolver el toolchain.
+# No sustituye la resolución declarativa: Nix sigue sustituyendo inputDrvs con
+# require-sigs desde la cache firmada y sin descargas manuales.
+export NIX_CONFIG="http-connections = 4
+max-substitution-jobs = 4
+connect-timeout = 10
+stalled-download-timeout = 30
+filetransfer-retry-attempts = 3"
+
 rm -rf "$HOME/android-m15-flake"
 
 catalog_has() {
