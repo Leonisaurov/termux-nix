@@ -54,9 +54,23 @@ termuxpkgs_have_makefile() {
 }
 
 termuxpkgs_make() {
-    local make_shell
+    local make_shell jobs="${NIX_BUILD_CORES:-1}"
     make_shell="$(command -v bash)"
-    make SHELL="${make_shell:-/bin/sh}" -j"${NIX_BUILD_CORES:-1}" ${makeFlags:-} "$@"
+    case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
+    [ "$jobs" -ge 1 ] || jobs=1
+    # GNU make >=4.4 crea un FIFO jobserver en el directorio de build; en
+    # Android app data mkfifo puede ser denegado. Con --jobserver-style=pipe
+    # (si existe) se usa pipe; si no, se serializa. NUNCA se pasa -j1.
+    if [ "$jobs" -gt 1 ]; then
+        if make --help 2>/dev/null | grep -q -- '--jobserver-style'; then
+            make SHELL="${make_shell:-/bin/sh}" -j"$jobs" \
+                --jobserver-style=pipe ${makeFlags:-} "$@"
+        else
+            make SHELL="${make_shell:-/bin/sh}" ${makeFlags:-} "$@"
+        fi
+    else
+        make SHELL="${make_shell:-/bin/sh}" ${makeFlags:-} "$@"
+    fi
 }
 
 is_elf() {

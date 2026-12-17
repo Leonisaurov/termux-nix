@@ -487,6 +487,12 @@ text = '''{
           CFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -O2";
           LDFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -fuse-ld=lld -fno-termux-rpath";
         };
+        preBuild = ''
+          echo "DBG uid=$(id -u) pwd=$PWD TMPDIR=${TMPDIR:-unset} HOME=${HOME:-unset} NIX_BUILD_TOP=${NIX_BUILD_TOP:-unset}"
+          ls -ld "$PWD" "${TMPDIR:-/nonexistent}" 2>&1 || true
+          ( touch "${TMPDIR:-/nonexistent}/.probe" && echo "DBG touch ok" ) 2>&1 || true
+          ( mkfifo "${TMPDIR:-/nonexistent}/.probe-fifo" && echo "DBG mkfifo ok" ) 2>&1 || true
+        '';
         meta = {
           description = "Build C real (Bionic) con el toolchain del catálogo";
           mainProgram = "tp-c";
@@ -546,7 +552,7 @@ fi
 # sin LD_LIBRARY_PATH extra y sin RUNPATH hacia $PREFIX/lib.
 c_log="$HOME/android-m15-c-build.log"
 c_out=$(timeout 900 nix build --no-link --print-out-paths "path:$proj" 2> "$c_log") \
-    || { bad "nix build path:$proj (C con toolchain del catálogo)"; tail -n 40 "$c_log"; c_out=""; }
+    || { bad "nix build path:$proj (C con toolchain del catálogo)"; tail -n 80 "$c_log"; c_out=""; }
 if [ -n "$c_out" ] && [ -x "$c_out/bin/tp-c" ]; then
     c_bin="$c_out/bin/tp-c"
     magic=$(od -An -tx1 -N4 "$c_bin" | tr -d ' \n')
