@@ -169,7 +169,8 @@ setup_tools() {
             # symlink $PREFIX/bin/python3, el intérprete sigue disponible.
             PYTHON3=$(readlink -f "$PYTHON3" 2>/dev/null || printf '%s\n' "$PYTHON3")
         fi
-        if [ -n "$PYTHON3" ] && ! "$PYTHON3" -c 'import os, sys' >/dev/null 2>&1; then
+        if [ -n "$PYTHON3" ] && ! "$PYTHON3" -c \
+                'import os, sys; os.path.realpath("/", strict=True)' >/dev/null 2>&1; then
             PYTHON3=''
         fi
     fi
