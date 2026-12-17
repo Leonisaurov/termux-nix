@@ -106,7 +106,11 @@ prepare_base_termux() {
 
     local missing=()
     command -v curl >/dev/null 2>&1 || missing+=(curl)
-    command -v openssl >/dev/null 2>&1 || missing+=(openssl)
+    if ! command -v openssl >/dev/null 2>&1; then
+        # Termux separa la librería (openssl) de la CLI (openssl-tool): el
+        # bootstrap usa `openssl pkeyutl` para verificar el manifiesto firmado.
+        missing+=(openssl-tool openssl)
+    fi
     [ -e "$PREFIX/lib/libsqlite3.so" ] || missing+=(libsqlite)
     if [ "${#missing[@]}" -gt 0 ]; then
         echo "-- base Termux: apt-get install ${missing[*]}"
