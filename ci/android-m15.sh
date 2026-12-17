@@ -426,13 +426,21 @@ text = '''{
         '';
       };
     in {
-      packages.${system}.default = cHello;
-      packages.${system}.c-smoke = cHello;
-      packages.${system}.native = native;
-      devShells.${system}.default = shell;
-      apps.${system}.default = {
-        type = "app";
-        program = "${cHello}/bin/tp-c";
+      # Un solo attrset por clave dinámica: Nix rechaza repetir
+      # `packages.${system}` como atributo dinámico anidado.
+      packages.${system} = {
+        default = cHello;
+        c-smoke = cHello;
+        native = native;
+      };
+      devShells.${system} = {
+        default = shell;
+      };
+      apps.${system} = {
+        default = {
+          type = "app";
+          program = "${cHello}/bin/tp-c";
+        };
       };
       checks.${system} = { native = native; c-smoke = cHello; };
     };
