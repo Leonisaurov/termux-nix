@@ -9,6 +9,20 @@
 
 set -eo pipefail
 
+# Android no tiene /tmp escribible y el entorno del builder Nix no define
+# TMPDIR/HOME: clang y otras herramientas fallan con "unable to make
+# temporary file: Permission denied". Se usa el directorio de build de Nix
+# (cwd) o $TMPDIR si ya es writable.
+if [ -z "${TMPDIR:-}" ] || [ ! -d "$TMPDIR" ] || [ ! -w "$TMPDIR" ]; then
+    TMPDIR="${NIX_BUILD_TOP:-$PWD}/.termuxpkgs-tmp"
+    mkdir -p "$TMPDIR"
+    export TMPDIR
+fi
+if [ -z "${HOME:-}" ] || [ ! -w "$HOME" ]; then
+    HOME="${NIX_BUILD_TOP:-$PWD}"
+    export HOME
+fi
+
 : "${termuxpkgs_phases:=unpackPhase patchPhase configurePhase buildPhase installPhase fixupPhase}"
 
 runHook() {

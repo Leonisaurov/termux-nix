@@ -156,6 +156,12 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                 f"bash -n falló en {script.relative_to(ROOT)}:\n{result.stderr}",
             )
 
+    def test_setup_define_tmpdir_writable_en_android(self):
+        text = (TP / "setup.sh").read_text()
+        self.assertIn("TMPDIR", text)
+        self.assertIn("unable to make temporary file", text)
+        self.assertIn('TMPDIR="${NIX_BUILD_TOP:-$PWD}/.termuxpkgs-tmp"', text)
+
     def test_ci_m15_importa_termuxpkgs_del_repositorio(self):
         text = CI_M15.read_text()
         self.assertIn('tp_src="$HOME/android-m15-termuxpkgs"', text)
