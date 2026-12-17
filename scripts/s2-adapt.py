@@ -197,7 +197,16 @@ def resolve_interpreter(interp: str, args: list[str],
     return None, args
 
 
+def is_store_path(value: str, prefix: str) -> bool:
+    """Rutas del store Nix lógico (bajo $PREFIX/nix/store o /nix/store)."""
+    base = prefix.rstrip("/")
+    return value.startswith("/nix/store/") or value.startswith(base + "/nix/store/")
+
+
 def is_prefix_path(value: str, prefix: str) -> bool:
+    """Ruta mutable del prefijo (NO store): RUNPATH/shebang a reescribir."""
+    if is_store_path(value, prefix):
+        return False
     return value == prefix or value.startswith(prefix + "/")
 
 

@@ -446,6 +446,31 @@ class S2AdaptTests(unittest.TestCase):
         # El staging se limpia; el resultado (copia del stub) existe.
         self.assertEqual(list(self.tmpdir.iterdir()), [])
 
+    def test_store_paths_under_prefix_are_not_mutable_prefix(self):
+        # Un RUNPATH a $PREFIX/nix/store/<hash>-pcre2/lib es una referencia
+        # al store (permitida), no una fuga del prefijo mutable.
+        pfx = "/data/data/com.termux/files/usr"
+        store_lib = f"{pfx}/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64/lib"
+        self.assertTrue(adapt_mod.is_store_path(store_lib, pfx))
+        self.assertTrue(adapt_mod.is_store_path("/nix/store/abc-foo/lib", pfx))
+        self.assertFalse(adapt_mod.is_prefix_path(store_lib, pfx))
+        self.assertFalse(adapt_mod.is_prefix_path("/nix/store/abc-foo/lib", pfx))
+        self.assertTrue(adapt_mod.is_prefix_path(f"{pfx}/lib", pfx))
+        self.assertTrue(adapt_mod.is_prefix_path(pfx, pfx))
+        # rewrite_rpath_entries reescribe $PREFIX/lib y conserva store paths.
+        adapter = adapt_mod.Adapter(
+            root=self.root, prefix=pfx,
+            classifier=None,
+            patchelf=None, closure_libs=[store_lib], rpath_mode="auto",
+            shebang_maps=[], interpreters={}, text_maps=[], wraps=set(),
+            shebang_max=255)
+        entries, changed = adapter.rewrite_rpath_entries([f"{pfx}/lib"])
+        self.assertTrue(changed)
+        self.assertEqual(entries, [store_lib, "$ORIGIN/../lib"])
+        entries2, changed2 = adapter.rewrite_rpath_entries([store_lib, "$ORIGIN/../lib"])
+        self.assertFalse(changed2)
+        self.assertEqual(entries2, [store_lib, "$ORIGIN/../lib"])
+
     def test_store_add_stub_returns_new_path_and_preserves_origin(self):
         write_file(self.root, "bin/tool", "#!/system/bin/sh\necho ok\n", 0o755)
         write_file(self.root, "nix-support/termux-meta", "pkg=demo\n")
