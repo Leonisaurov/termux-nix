@@ -256,11 +256,14 @@ class SnapshotUpdateTests(unittest.TestCase):
             ids.append(self.make_snapshot(tag, cat, f'{{ outputs = _: "{tag}"; }}\n'))
             self.run_update()
         self.assertEqual(self.current_snapshot_dir().name, ids[-1])
-        snaps = [p for p in (self.conf / "snapshots").iterdir()
-                 if p.is_dir()]
-        # Actual + 2 anteriores (más el legacy inicial ya podado).
-        self.assertLessEqual(len(snaps), 3, [p.name for p in snaps])
-        self.assertTrue(any(p.name == ids[-1] for p in snaps))
+        snaps = sorted(p.name for p in (self.conf / "snapshots").iterdir()
+                       if p.is_dir())
+        # Actual + 2 anteriores exactos (el legacy y A se podaron).
+        self.assertEqual(len(snaps), 3, snaps)
+        self.assertIn(ids[-1], snaps)
+        self.assertIn(ids[-2], snaps)
+        self.assertIn(ids[-3], snaps)
+        self.assertNotIn(ids[0], snaps)
         # Reaplicar el mismo snapshot (ya existente) es idempotente y
         # mantiene catálogo/flake coherentes.
         self.make_snapshot("D", f"hello\tD\t/nix/store/D\n",

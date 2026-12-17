@@ -456,6 +456,19 @@ class ClassifyTests(unittest.TestCase):
             [f"{PREFIX}/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-libiconv-1.19"],
         )
 
+    def test_metadata_formato_real_pkg_igual(self):
+        write_file(
+            self.root, "nix-support/termux-meta",
+            "pkg=hello\nversion=2.12.3\narch=aarch64\n"
+            "url=https://example.invalid/hello.deb\nsha256=abc\n",
+        )
+        write_file(self.root, "bin/tool", build_elf(
+            interp="/system/bin/linker64", needed=("libc.so",),
+        ))
+        res = self.classify()
+        self.assertEqual(res["pname"], "hello")
+        self.assertEqual(res["meta"]["termux_meta"].splitlines()[0], "pkg=hello")
+
     def test_store_path_refs_not_flagged(self):
         write_file(
             self.root, "bin/tool",

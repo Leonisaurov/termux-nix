@@ -842,8 +842,19 @@ def classify_root(
                 ))
                 continue
             meta["termux_meta"] = text
-            if text:
-                pname_from_meta = text.split()[0]
+            pname_from_meta = None
+            for line in text.splitlines():
+                if line.startswith("pkg="):
+                    value = line.split("=", 1)[1].strip()
+                    if value:
+                        pname_from_meta = value
+                    break
+            if pname_from_meta is None and text:
+                # Formato antiguo del fixture: "nombre versión ..."
+                first = text.splitlines()[0].strip()
+                if first:
+                    pname_from_meta = first.split()[0]
+            if pname_from_meta:
                 meta["pname"] = pname_from_meta
             continue
         if rel == "nix-support/termux-deps":

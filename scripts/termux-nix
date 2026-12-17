@@ -538,10 +538,13 @@ lock_acquire() {
                 exec 8>&-
                 die "otro proceso lleva más de 600s operando sobre el perfil ($PROFILE.lock)"
             fi
-            # Nix borra su .lock al soltar; si el inodo quedó desenlazado,
-            # se reintenta con el fichero vigente.
-            if [ -e /proc/self/fd/8 ] && [ -e "$PROFILE.lock" ] \
-                    && [ ! /proc/self/fd/8 -ef "$PROFILE.lock" ]; then
+            # Nix desenlaza su .lock al soltar (PathLocks setDeletion): si el
+            # fichero desapareció o el fd apunta a un inodo ya no enlazado,
+            # se reintenta con el lock vigente (fail-closed, no se asume
+            # exclusión sobre un inodo borrado).
+            if [ -e /proc/self/fd/8 ] \
+                    && { [ ! -e "$PROFILE.lock" ] \
+                         || [ ! /proc/self/fd/8 -ef "$PROFILE.lock" ]; }; then
                 exec 8>&-
                 continue
             fi
@@ -556,7 +559,12 @@ lock_acquire() {
         export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
-    # Fallback sin flock (o tests): directorio-lock con PID en estado.
+    # En el backend moderno no hay fallback sin flock: coordinarse con
+    # `nix profile` exige el mismo flock que usa Nix.
+    if profile_modern; then
+        die "falta flock (util-linux) para coordinar $PROFILE.lock; no se opera el perfil"
+    fi
+    # Fallback sin flock (solo backend legado/tests): directorio-lock.
     while :; do
         if mkdir "$dir" 2>/dev/null; then
             printf '%s\n' "$$" > "$dir/pid"
@@ -800,8 +808,9 @@ stale_store_links_exist() { # generation
     return 1
 }
 
-after_profile_change() { # previous generation: activa o revierte el perfil
-    local prev=$1 new engine_sha_before engine_sha_after t0=0
+after_profile_change() { # previous generation [cleanup_new=0]
+    local prev=$1 new engine_sha_before engine_sha_after t0=0 cleanup_new=${2:-0}
+    local failed_link='' failed_path='' failed_target=''
     new=$(profile_current_path) || die "no hay generación activa en $PROFILE"
     [ "$new" != "$prev" ] || return 0
     # La generación cambió: el conjunto de paths instalados ya no es el cacheado.
@@ -810,8 +819,23 @@ after_profile_change() { # previous generation: activa o revierte el perfil
     if [ "$TIMING" -eq 1 ]; then t0=$SECONDS; fi
     if ! activate_generation "$new" "$prev" keep; then
         note "la activación falló; se revierte el perfil a la generación anterior"
+        if [ "$cleanup_new" -eq 1 ]; then
+            failed_link=$(readlink "$PROFILE" 2>/dev/null || true)
+        fi
         rollback_profile_to "$prev" \
             || note "AVISO: no se pudo revertir el perfil; revisa con termux-nix status"
+        if [ "$cleanup_new" -eq 1 ] && [ -n "$failed_link" ]; then
+            case "$failed_link" in
+                /*) failed_path=$failed_link ;;
+                *) failed_path=$(dirname "$PROFILE")/$failed_link ;;
+            esac
+            if [ -L "$failed_path" ]; then
+                failed_target=$(profile_current_path "$failed_path" 2>/dev/null || true)
+                if [ "$failed_target" != "$prev" ]; then
+                    rm -f "$failed_path"
+                fi
+            fi
+        fi
         die "cambio de pkg revertido"
     fi
     timing_since activate "$t0"
@@ -1377,7 +1401,7 @@ pkg_remove_legacy() {
     nix_tool nix-env -p "$PROFILE" -e "${names[@]}"
     profile_paths_invalidate
     timing_mark remove
-    after_profile_change "$prev"
+    after_profile_change "$prev" 1
     lock_release
     timing_since total "$t_total"
 }
@@ -1688,7 +1712,7 @@ pkg_update() {
         [ -n "$d" ] || continue
         [ "$(basename "$d")" = "$current_name" ] && continue
         count=$((count + 1))
-        if [ "$count" -ge 2 ]; then
+        if [ "$count" -gt 2 ]; then
             rm -rf "$d"
         fi
     done < <(ls -1dt "$snap_root"/* 2>/dev/null || true)
@@ -1840,10 +1864,44 @@ nix_profile_dl_opts() {
 
 pkg_install_modern() {
     local arg path attr out p t_total=0
-    local -a user_opts=() installables=() resolved=() missing=() realized=()
-    for arg in "$@"; do
+    local -a build_opts=() profile_opts=() positional=()
+    local -a installables=() resolved=() missing=() realized=()
+    while [ $# -gt 0 ]; do
+        arg=$1
         case "$arg" in
-            -* ) user_opts+=("$arg") ;;
+            --priority)
+                [ $# -ge 2 ] || die "falta valor para --priority"
+                profile_opts+=(--priority "$2")
+                shift 2
+                ;;
+            --priority=*)
+                profile_opts+=(--priority "${arg#*=}")
+                shift
+                ;;
+            --option)
+                [ $# -ge 3 ] || die "falta nombre y valor para --option"
+                build_opts+=(--option "$2" "$3")
+                profile_opts+=(--option "$2" "$3")
+                shift 3
+                ;;
+            --)
+                shift
+                while [ $# -gt 0 ]; do positional+=("$1"); shift; done
+                ;;
+            -*)
+                # Opciones globales de Nix (p. ej. --offline): válidas en ambos.
+                build_opts+=("$arg")
+                profile_opts+=("$arg")
+                shift
+                ;;
+            *)
+                positional+=("$arg")
+                shift
+                ;;
+        esac
+    done
+    for arg in "${positional[@]}"; do
+        case "$arg" in
             /* )
                 [ -e "$arg" ] || die "no existe: $arg"
                 installables+=("$arg")
@@ -1882,7 +1940,7 @@ pkg_install_modern() {
     #    require-sigs de nix.conf). El flake aporta procedencia (originalUrl/
     #    attrPath) cuando el paquete está expuesto; si no, store path directo.
     if ! out=$(nix_tool nix build --no-link --print-out-paths \
-            "${dl_opts[@]}" "${user_opts[@]}" "${installables[@]}" 2>/dev/null); then
+            "${dl_opts[@]}" "${build_opts[@]}" "${installables[@]}" 2>/dev/null); then
         rm -f "$prev_snap"
         die "no se pudo resolver/descargar: ${installables[*]}"
     fi
@@ -1914,10 +1972,15 @@ pkg_install_modern() {
     # 3) Escritura nativa sobre el perfil compartido. El hook del parche 0008
     #    se omite (TERMUX_NIX_NO_ACTIVATE=1): pkg dirige lock, verify, y
     #    activación en una transacción con rollback.
+    local links_before=$STATE_DIR/.install-links.$$
+    profile_generation_links > "$links_before"
+    TX_OLD_TARGET=$prev
     if ! nix_tool nix profile add --profile "$PROFILE" \
-            "${dl_opts[@]}" "${user_opts[@]}" \
+            "${dl_opts[@]}" "${profile_opts[@]}" \
             "${installables[@]}" "${missing[@]}"; then
-        rm -f "$prev_snap"
+        rollback_profile_to "$prev" || true
+        tx_cleanup_intermediate "$links_before" || true
+        rm -f "$prev_snap" "$links_before"
         die "falló nix profile add; el perfil no se modificó"
     fi
     profile_paths_invalidate
@@ -1928,12 +1991,13 @@ pkg_install_modern() {
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
-        rm -f "$prev_snap"
+        tx_cleanup_intermediate "$links_before" || true
+        rm -f "$prev_snap" "$links_before"
         die "instalación rechazada (Conflicts/dependencias)"
     fi
     timing_mark verify
-    rm -f "$prev_snap"
-    after_profile_change "$prev"
+    rm -f "$prev_snap" "$links_before"
+    after_profile_change "$prev" 1
     lock_release
     timing_since total "$t_total"
 }
@@ -2064,6 +2128,8 @@ pkg_upgrade_modern() {
     TX_OLD_TARGET=$prev
     if [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+            rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
             rm -f "$prev_snap" "$links_before"
             die "falló nix profile remove en upgrade"
         fi
@@ -2071,6 +2137,7 @@ pkg_upgrade_modern() {
     if [ ${#add_installables[@]} -gt 0 ]; then
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
             rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
             rm -f "$prev_snap" "$links_before"
             die "falló nix profile add en upgrade; perfil revertido"
         fi
@@ -2092,24 +2159,25 @@ pkg_upgrade_modern() {
     if [ ${#missing[@]} -gt 0 ]; then
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}"; then
             rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
             rm -f "$prev_snap" "$links_before"
             die "falló completar el cierre en upgrade; perfil revertido"
         fi
     fi
     tx_cleanup_intermediate "$links_before"
-    rm -f "$links_before"
     profile_paths_invalidate
     timing_mark install
     mapfile -t new_paths < <(profile_installed_paths || true)
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
-        rm -f "$prev_snap"
+        tx_cleanup_intermediate "$links_before" || true
+        rm -f "$prev_snap" "$links_before"
         die "upgrade rechazado (Conflicts/dependencias)"
     fi
     timing_mark verify
-    rm -f "$prev_snap"
-    after_profile_change "$prev"
+    rm -f "$prev_snap" "$links_before"
+    after_profile_change "$prev" 1
     lock_release
     timing_since total "$t_total"
 }
@@ -2130,19 +2198,21 @@ pkg_reinstall_modern() {
     installed_snapshot "$prev_snap" "${old_paths[@]}"
     local -a dl_opts=()
     mapfile -t dl_opts < <(nix_profile_dl_opts)
+    local links_before=$STATE_DIR/.reinstall-links.$$
+    profile_generation_links > "$links_before"
+    TX_OLD_TARGET=$prev
     for name in "$@"; do
-        path=$(catalog_lookup "$name") || { rm -f "$prev_snap"; die "no está en el catálogo: $name (pkg update)"; }
+        path=$(catalog_lookup "$name") || { rm -f "$prev_snap" "$links_before"; die "no está en el catálogo: $name (pkg update)"; }
         local -a remove_elems=()
         while IFS="$PROFILE_SEP" read -r elem _attr orig p; do
             [ -n "$p" ] || continue
             [ "$(package_name_of "$p" || true)" = "$name" ] || continue
             [ -n "$elem" ] && remove_elems+=("$elem")
         done < <(profile_entries)
-        local links_before=$STATE_DIR/.reinstall-links.$$
-        profile_generation_links > "$links_before"
-        TX_OLD_TARGET=$prev
         if [ ${#remove_elems[@]} -gt 0 ]; then
             if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+                rollback_profile_to "$prev_orig" || true
+                tx_cleanup_intermediate "$links_before" || true
                 rm -f "$prev_snap" "$links_before"
                 die "falló nix profile remove en reinstall"
             fi
@@ -2154,6 +2224,7 @@ pkg_reinstall_modern() {
         fi
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
             rollback_profile_to "$prev_orig" || true
+            tx_cleanup_intermediate "$links_before" || true
             rm -f "$prev_snap" "$links_before"
             die "falló nix profile add en reinstall; perfil revertido"
         fi
@@ -2172,25 +2243,25 @@ pkg_reinstall_modern() {
         done <<< "$closure"
         if [ ${#missing[@]} -gt 0 ]; then
             nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}" \
-                || { rollback_profile_to "$prev_orig" || true; rm -f "$prev_snap" "$links_before"; die "falló cierre en reinstall"; }
+                || { rollback_profile_to "$prev_orig" || true; tx_cleanup_intermediate "$links_before" || true; rm -f "$prev_snap" "$links_before"; die "falló cierre en reinstall"; }
         fi
-        tx_cleanup_intermediate "$links_before"
-        rm -f "$links_before"
         profile_paths_invalidate
         note "reinstalado $name"
     done
+    tx_cleanup_intermediate "$links_before"
     timing_mark install
     local -a new_paths=()
     mapfile -t new_paths < <(profile_installed_paths || true)
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev_orig" || true
-        rm -f "$prev_snap"
+        tx_cleanup_intermediate "$links_before" || true
+        rm -f "$prev_snap" "$links_before"
         die "reinstall rechazado (Conflicts/dependencias)"
     fi
     timing_mark verify
-    rm -f "$prev_snap"
-    after_profile_change "$prev_orig"
+    rm -f "$prev_snap" "$links_before"
+    after_profile_change "$prev_orig" 1
     lock_release
     timing_since total "$t_total"
 }

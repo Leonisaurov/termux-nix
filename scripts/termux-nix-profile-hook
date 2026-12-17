@@ -112,10 +112,25 @@ LOCK_CMD=''
 for cand in "$(command -v flock 2>/dev/null || true)" "$PREFIX/bin/flock"; do
     [ -n "$cand" ] && [ -x "$cand" ] && { LOCK_CMD=$cand; break; }
 done
-if [ -n "$LOCK_CMD" ]; then
-    exec 8>>"$STATE_DIR/lock.flock" || die "no se pudo abrir el lock de estado"
-    "$LOCK_CMD" -w 600 8 || die "tiempo agotado esperando el lock de estado"
+[ -n "$LOCK_CMD" ] || die "falta flock (util-linux); no se puede serializar el perfil/estado"
+# rollback: el switchGeneration de Nix ya soltó el lock del perfil antes de
+# invocar el hook; se toma aquí (mismo fichero <profile>.lock) y se mantiene
+# durante la activación/reversión. add/remove/upgrade ya lo sujetan en Nix.
+if [ "$cmd" = rollback ]; then
+    while :; do
+        exec 7>>"$profile_arg.lock" || die "no se pudo abrir el lock del perfil"
+        "$LOCK_CMD" -w 600 7 || die "tiempo agotado esperando el lock del perfil"
+        if [ -e /proc/self/fd/7 ] \
+                && { [ ! -e "$profile_arg.lock" ] \
+                     || [ ! /proc/self/fd/7 -ef "$profile_arg.lock" ]; }; then
+            exec 7>&-
+            continue
+        fi
+        break
+    done
 fi
+exec 8>>"$STATE_DIR/lock.flock" || die "no se pudo abrir el lock de estado"
+"$LOCK_CMD" -w 600 8 || die "tiempo agotado esperando el lock de estado"
 
 prev=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
 nix_bin=$(find_tool nix || true)
@@ -159,7 +174,7 @@ complete_closure() {
     done <<< "$closure"
     [ ${#missing[@]} -gt 0 ] || return 0
 
-    local old_link old_abs before_dir before_base f bn target
+    local old_link old_abs before_dir before_base f bn target old_path
     old_link=$(readlink "$profile" 2>/dev/null || true)
     old_abs=$(resolve_link "$profile" 2>/dev/null || true)
     before_dir=$(dirname "$profile")
@@ -185,6 +200,17 @@ complete_closure() {
         elif [ -n "$old_link" ]; then
             restore_profile_symlink "$profile" "$old_link" || true
         fi
+        # Retirar la generación intermedia del padre (si era nueva) para no
+        # dejar un generation huérfano que envenene el próximo rollback.
+        if [ -n "$old_link" ]; then
+            case "$old_link" in
+                /*) old_path=$old_link ;;
+                *) old_path=$before_dir/$old_link ;;
+            esac
+            if [ -L "$old_path" ] && [ "$old_abs" != "$prev" ]; then
+                rm -f "$old_path"
+            fi
+        fi
         return 1
     fi
 
@@ -194,7 +220,6 @@ complete_closure() {
     local final_link final_abs
     final_link=$(readlink "$profile" 2>/dev/null || true)
     final_abs=$(resolve_link "$profile" 2>/dev/null || true)
-    local old_path
     for f in "$before_dir/$before_base"-*-link; do
         [ -L "$f" ] || continue
         bn=${f##*/}
@@ -257,9 +282,27 @@ fi
 
 if ! "$engine" "${args[@]}"; then
     note "la activación falló; se revierte el perfil a la generación anterior"
+    failed_link=$(readlink "$profile_arg" 2>/dev/null || true)
+    failed_path=''
+    failed_target=''
     if [ -n "$prev" ]; then
         restore_profile_to_target "$profile_arg" "$prev" \
             || note "AVISO: no se encontró el generation de $prev para revertir"
+    fi
+    # En rollback el enlace recién activado apunta a una generación previa que
+    # debe conservarse; en add/remove/upgrade es una generación nueva de esta
+    # transacción y se retira para no dejar huérfanos que rompan el rollback.
+    if [ "$cmd" != rollback ] && [ -n "$failed_link" ]; then
+        case "$failed_link" in
+            /*) failed_path=$failed_link ;;
+            *) failed_path=$(dirname "$profile_arg")/$failed_link ;;
+        esac
+        if [ -L "$failed_path" ]; then
+            failed_target=$(resolve_link "$failed_path" 2>/dev/null || true)
+            if [ "$failed_target" != "$prev" ]; then
+                rm -f "$failed_path"
+            fi
+        fi
     fi
     exit 1
 fi

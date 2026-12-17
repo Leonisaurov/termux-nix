@@ -244,6 +244,58 @@ echo "== configuración final"
 ls -ld "$PREFIX/etc" "$PREFIX/etc/nix" "$PREFIX/etc/nix/nix.conf" 2>/dev/null || true
 mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
 
+# Verifica un componente contra snapshot.json (sha256+tamaño) si el
+# publicador lo sirve; fail-closed ante discrepancia.
+snapshot_check_file() { # snapshot.json archivo nombre_componente
+  python3 - "$1" "$2" "$3" <<'SNAP'
+import hashlib, json, os, sys
+snap_path, path, name = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    snap = json.load(open(snap_path))
+except Exception as exc:
+    sys.exit(f"snapshot.json ilegible: {exc}")
+meta = (snap.get("components") or {}).get(name)
+if not isinstance(meta, dict):
+    sys.exit(f"snapshot sin componente {name}")
+if not os.path.isfile(path):
+    sys.exit(f"falta {path}")
+h = hashlib.sha256()
+size = 0
+with open(path, "rb") as fh:
+    while True:
+        b = fh.read(1 << 20)
+        if not b:
+            break
+        h.update(b)
+        size += len(b)
+if h.hexdigest() != meta.get("sha256"):
+    sys.exit(f"sha256 no coincide con snapshot para {name}")
+if "size" in meta and int(meta["size"]) != size:
+    sys.exit(f"tamaño no coincide con snapshot para {name}")
+SNAP
+}
+
+snapshot_verified=0
+snapshot_file=$WORK/snapshot.json
+if curl -fsSL --retry 3 -o "$snapshot_file" "$CACHE_URL/snapshot.json" \
+    && curl -fsSL --retry 3 -o "$snapshot_file.sig" "$CACHE_URL/snapshot.json.sig"; then
+  openssl pkeyutl -verify -pubin -inkey "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
+    -rawin -in "$snapshot_file" -sigfile "$snapshot_file.sig" >/dev/null \
+    || die "la firma de snapshot.json no es válida"
+  python3 - "$snapshot_file" "$ARCH" <<'SNAP' \
+    || die "snapshot.json no corresponde a la arquitectura $ARCH"
+import json, sys
+snap = json.load(open(sys.argv[1]))
+if snap.get("schema") != 1 or snap.get("arch") != sys.argv[2]:
+    sys.exit("snapshot arch/schema inesperado")
+SNAP
+  snapshot_verified=1
+  note "snapshot publicado verificado (arch=$ARCH)"
+else
+  rm -f "$snapshot_file" "$snapshot_file.sig"
+  note "AVISO: la cache no publica snapshot.json; bootstrap sin atado de snapshot"
+fi
+
 # Flake del catálogo (registro local `termux`): tarball firmado con la clave
 # de metadatos. Si la cache aún no lo publica se omite con aviso (no rompe el
 # bootstrap); si existe, la firma es obligatoria.
@@ -257,6 +309,11 @@ if curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz" \
     -rawin -in "$WORK/termux-flake.tar.gz" \
     -sigfile "$WORK/termux-flake.tar.gz.sig" >/dev/null \
     || die "la firma de termux-flake.tar.gz no es válida"
+  if [ "$snapshot_verified" -eq 1 ]; then
+    snapshot_check_file "$snapshot_file" "$WORK/termux-flake.tar.gz" \
+      "termux-flake.tar.gz" \
+      || die "termux-flake.tar.gz no pertenece al snapshot publicado"
+  fi
   rm -rf "$PREFIX/nix/etc/termux-flake"
   mkdir -p "$PREFIX/nix/etc/termux-flake"
   tar -xzf "$WORK/termux-flake.tar.gz" -C "$PREFIX/nix/etc/termux-flake"
@@ -275,6 +332,8 @@ PY
   flake_registry_line="flake-registry = $PREFIX/nix/etc/flake-registry.json"
   note "flake del catálogo instalado en $PREFIX/nix/etc/termux-flake (registro termux)"
 else
+  [ "$snapshot_verified" -ne 1 ] \
+    || die "snapshot publicado sin termux-flake.tar.gz"
   note "AVISO: la cache no publica termux-flake.tar.gz; bootstrap sin flake local"
 fi
 
@@ -316,7 +375,15 @@ install -m 644 "$REPO_ROOT/scripts/essential.txt" \
   "$PREFIX/nix/etc/essential.txt"
 
 # Catálogo pkg del bootstrap: el completo publicado para la arquitectura.
-if ! curl -fsSL --retry 3 -o "$PREFIX/nix/etc/catalog.tsv" "$CACHE_URL/catalog.tsv"; then
+if curl -fsSL --retry 3 -o "$WORK/catalog.tsv" "$CACHE_URL/catalog.tsv"; then
+  if [ "$snapshot_verified" -eq 1 ]; then
+    snapshot_check_file "$snapshot_file" "$WORK/catalog.tsv" "catalog.tsv" \
+      || die "catalog.tsv no pertenece al snapshot publicado"
+  fi
+  cp "$WORK/catalog.tsv" "$PREFIX/nix/etc/catalog.tsv"
+elif [ "$snapshot_verified" -eq 1 ]; then
+  die "snapshot publicado sin catalog.tsv"
+else
   note "aviso: no se pudo descargar catalog.tsv; se usa solo el de semillas"
   python3 - "$WORK/catalog/packages.json" "$WORK/seed-outputs.tsv" \
       "$PREFIX/nix/etc/catalog.tsv" <<'PY'

@@ -158,6 +158,8 @@ if cmd == "build":
         a = args[i]
         if a == "--option":
             i += 3
+        elif a == "--priority":
+            sys.exit("fake nix build: --priority no es una opción de build")
         elif a.startswith("-"):
             i += 1
         else:
@@ -181,6 +183,8 @@ if cmd == "profile" and len(args) >= 2:
             profile = args[i + 1]; i += 2
         elif a == "--option":
             i += 3
+        elif a == "--priority":
+            i += 2
         elif a.startswith("-"):
             rest.append(a); i += 1
         else:
@@ -561,6 +565,75 @@ class PkgModernTests(ModernBase):
                       [p for el in self.profile_json()["elements"].values()
                        for p in el["storePaths"]])
 
+    def test_install_prioridad_no_la_pasa_a_build(self):
+        hello, dep = self.install_base_hello()
+        self.run_pkg("install", "--priority", "1", "hello")
+        manifest = self.profile_json()
+        self.assertEqual(manifest["elements"]["hello"]["storePaths"],
+                         [str(hello)])
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertEqual(adds[-1]["installables"][0], "termux#hello")
+
+    def test_fallo_activacion_limpia_generation_nueva(self):
+        hello, dep = self.install_base_hello()
+        second = self.add_pkg("second", "5.3",
+                              "c" * 32 + "-termux-second-5.3-x86_64",
+                              files={"second": "#!/bin/sh\necho second\n"})
+        self.set_catalog([("hello", "2.12.3-1", hello),
+                          ("second", "5.3", second)])
+        self.set_flake_map([("hello", "2.12.3-1", hello),
+                            ("second", "5.3", second)])
+        self.set_closure({str(hello): [str(dep)], str(dep): [],
+                          str(second): []})
+        self.run_pkg("install", "hello")
+        before_target = os.readlink(self.profile)
+        before_links = sorted(p.name for p in self.profiles.glob("default-*-link"))
+        engine_body = self.engine.read_text()
+        self.engine.write_text("#!/bin/sh\nexit 1\n")
+        r = self.run_pkg("install", "second", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), before_target)
+        self.assertEqual(sorted(p.name for p in self.profiles.glob("default-*-link")),
+                         before_links)
+        # El siguiente alta y rollback no ven generations huérfanas.
+        self.engine.write_text(engine_body)
+        self.engine.chmod(0o755)
+        self.run_pkg("install", "second")
+        self.run_pkg("rollback")
+        listed = self.run_pkg("list-installed").stdout.split()
+        self.assertIn("hello", listed)
+        self.assertNotIn("second", listed)
+
+    def test_lock_reintenta_si_nix_desnlaza_el_lock(self):
+        # Simula a Nix tomando default.lock, desenlazándolo y creando otro
+        # nuevo retenido: el pkg debe reintentar y esperar el lock vigente.
+        import fcntl
+        import time
+        lock_path = self.profiles / "default.lock"
+        lib = self.base / "lib.sh"
+        src = SCRIPT.read_text().replace('\nmain "$@"\n', "\n")
+        lib.write_text(src)
+        old_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+        fcntl.flock(old_fd, fcntl.LOCK_EX)
+        child = subprocess.Popen(
+            ["bash", "-c",
+             f'source "{lib}"; lock_acquire; date +%s%N; lock_release'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env=self.env)
+        time.sleep(0.3)
+        lock_path.unlink()
+        new_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+        fcntl.flock(new_fd, fcntl.LOCK_EX)
+        os.close(old_fd)  # el inodo viejo queda libre pero desenlazado
+        t0 = time.monotonic()
+        time.sleep(1.0)
+        os.close(new_fd)
+        out, err = child.communicate(timeout=10)
+        elapsed = time.monotonic() - t0
+        self.assertEqual(child.returncode, 0, err)
+        self.assertGreaterEqual(elapsed, 0.8,
+                                "pkg aceptó el flock sobre un inodo desenlazado")
+
     def test_upgrade_deja_una_sola_generacion_visible_y_conserva_procedencia(self):
         hello, dep1 = self.install_base_hello()
         self.run_pkg("install", "hello")
@@ -664,6 +737,7 @@ class HookTests(ModernBase):
         r = self.run_hook("remove", check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse((self.profiles / "default-2-link").exists())
         self.assertEqual(self.state.joinpath("activation.current").read_text().strip(),
                          str(self.gen1))
 
