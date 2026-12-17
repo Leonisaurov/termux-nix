@@ -220,3 +220,148 @@ de dir store; corregidos en `8d5b5b3`, `7f...`/`7aadf8f`, `1fc8155`,
 `6d8cba1`). Pendiente: aarch64 real/teléfono, Android 15 16 KiB,
 `configure`/CMake/Meson, `nix flake check` del flake del catálogo y
 `nix flake init/new`.
+
+## Estado de plataformas / API y de los scripts nuevos
+
+- **Android 13 x86_64 (AVD CI)**: es el entorno con ejecución real
+  registrada arriba (`mode=full`, `bench`, `m15`); no sustituye al teléfono
+  físico (SELinux/seccomp reales).
+- **Android 15+ / páginas de 16 KiB**: **pendiente** de entorno de prueba y
+  **sin ejecución**. El workflow usa por defecto un AVD x86_64 API 33; no hay
+  todavía AVD API 35 con páginas de 16 KiB ni bootstrap/ELF validados en ese
+  entorno. Hay que añadir/activar una imagen de sistema API 35 con 16 KiB y
+  ejecutar allí la matriz (`full`/`m15`) antes de afirmar compatibilidad; no
+  se rellena con resultados supuestos.
+- **aarch64 físico (SM-G781U, Android 13)**: **pendiente**; el script nuevo
+  `dev/device-validate-m13.sh` existe y sustituye la base M11, pero **no se
+  ha ejecutado todavía** en el teléfono (sin log/evidencia). Requiere que el
+  usuario lo lance cuando el dispositivo esté disponible (es reanudable).
+- **Matriz CLI en runner Linux (`ci/cli-compat.sh`)**: **sin ejecución
+  registrada todavía** en CI (falta cablearlo al workflow); valida Nix 2.36
+  oficial con store lógico Termux, no Bionic/SELinux/seccomp.
+
+## `ci/cli-compat.sh` (matriz CLI en runner Linux)
+
+Objetivo: ejecutar de forma real los comandos de `docs/COMPATIBILITY.md`
+§A/B/D/E que figuraban como "implementada sin evidencia suficiente", en un
+runner Ubuntu con **Nix 2.36.0 oficial** y el **store lógico de Termux**
+(`NIX_STORE_DIR=$PREFIX/nix/store`, `NIX_STATE_DIR`, `NIX_CONF_DIR`,
+`NIX_LOG_DIR`). No duplica los flakes (`ci/flake-commands.sh`/`flake-eval.sh`)
+ni lanza builds de paquetes del catálogo: usa archivos temporales y
+derivaciones triviales con `/bin/sh` del runner (`sandbox = false`).
+
+Invocación en CI (mismas variables que `flake-eval.yml`):
+
+```bash
+bash ci/cli-compat.sh
+```
+
+Requisitos de entorno:
+
+- `NIX_STORE_DIR`, `NIX_STATE_DIR`, `NIX_CONF_DIR` del store lógico Termux;
+  `nix.conf` con `experimental-features = nix-command flakes`,
+  `sandbox = false` y `system = <arch>-android` (o el del host).
+- `NIX_LOG_DIR` para `nix log`/`copy-log` (si falta, el script usa uno
+  temporal); `python3`, `curl`, `timeout` (coreutils), `/bin/sh`; `git`
+  opcional (si falta, el `nix profile upgrade` real es SKIP honesto).
+- Aísla el registro de usuario y la caché de fetchers en `$tmp`
+  (`NIX_CONFIG_HOME`, `NIX_CACHE_HOME`); no toca el registro real del runner.
+
+Salida: una línea `PASS: ...`/`FAIL: ...`/`SKIP: ...` por caso con motivo y
+`RESULTADO: FAILS=N`; exit code = FAILS. PASS exige comportamiento esperado
+con salida/efecto real (no rc=0 con salida vacía).
+
+Casos cubiertos y expectativa:
+
+- **Perfiles** (perfiles temporales): `nix profile history`,
+  `diff-closures`, `wipe-history` sobre paths triviales añadidos con
+  `nix store add-file`/`profile add` (formato real 2.36: `Version N`,
+  `Version 1 -> 2:`, `∅ -> ...`); `nix profile upgrade --all` sobre paths
+  no-flake (aviso documentado, rc 0) y upgrade real con fixture git local
+  `git+file://` que cambia `1.0 -> 2.0` (path nuevo verificado en el perfil).
+- **Registro**: `nix registry add/list/pin/resolve/remove` con
+  `flake-registry`/`--registry` temporal (`$tmp`), sin red.
+- **Config**: `nix config show`, `show --json`, `show <setting>`,
+  `nix doctor` (alias deprecated de `config check`) y `nix config check`
+  con checks `[PASS]`.
+- **Hash/NAR**: `nix hash file` (SRI/base16 contrastado con sha256 real),
+  `to-sri`/`to-base32`/`convert`/`path` (contrastado con sha256 del NAR),
+  `nix nar pack/ls/cat/dump-path` (NAR real y contenido extraído).
+- **Derivación trivial**: `nix derivation show` (JSON 2.36), `nix log`,
+  `nix store copy-log --to file://...` + `nix log --store file://...`,
+  `nix why-depends` entre derivación trivial y su input/referencia,
+  `nix store build-trace info --json` (con `--extra-experimental-features
+  ca-derivations`), `nix store repair` (corrompe el path trivial y lo
+  repara desde su deriver; si el entorno exige root/daemon/sustituto se
+  clasifica SKIP honesto con motivo).
+- **Store**: `nix store add/add-file/add-path` (coincidencia con
+  `nix-store --add`/`--add-fixed`), `cat`, `ls --json`,
+  `path-from-hash-part`, `delete` (path sin roots), `dump-path`,
+  `make-content-addressed --json`; `nix-store --dump`/`--restore` (incluido
+  pipe directo `nix store dump-path | nix-store --restore`) y
+  `nix-store --export/--import` (delete + import en el mismo store).
+- **SKIP honestos**: `nix store copy-sigs` (no hay binary cache con firmas
+  en el runner) y `nix-copy-closure` (requiere ssh/segundo host; no se
+  ejecuta ssh falso).
+- **Limitación Android vs no aplicable**: este runner valida la lógica CLI y
+  el formato de Nix oficial con store lógico Termux, pero **no** Bionic,
+  SELinux, seccomp ni el binario del port; no es build de catálogo ni
+  payload Android. Las derivaciones triviales usan `/bin/sh` del host y
+  `sandbox = false`. La validación Android sigue siendo `mode=full/m15` en
+  AVD y `dev/device-validate-m13.sh` en teléfono.
+
+## `dev/device-validate-m13.sh` (teléfono físico aarch64)
+
+Script nuevo (no ejecutado todavía en el SM-G781U; **pendiente** de log real)
+basado en `dev/device-validate-m11.sh`, para M13: una transacción agrupada,
+reanudable y con log en disco, segura para uid de app sin root. **No** usa
+`pm clear`, no desinstala Termux, no toca root/SELinux/seccomp, no ejecuta
+builds ni rutas del host, y solo hace `rm -f` de su pid temporal.
+
+Lanzamiento dentro de Termux (copiar el script al teléfono y ejecutarlo con
+el bash del prefijo):
+
+```bash
+bash dev/device-validate-m13.sh                 # sin test destructivo
+bash dev/device-validate-m13.sh --with-interrupt # incluye SIGKILL a pkg install git
+# re-ejecución tras desconexión: mismo comando; continúa por estado
+```
+
+- El script se re-ejecuta con **`setsid`** y redirige salida a
+  `$HOME/m13-validate/validate.log` (`>>`); el pid queda en
+  `$STATE_DIR/pid`.
+- Variables: `TERMUX_HOME` (default `$HOME`/`/data/data/com.termux/files/home`),
+  `PREFIX` (default `/data/data/com.termux/files/usr`), `VALIDATE_LOG`
+  (default `$HOME/m13-validate/validate.log`), `VALIDATE_STATE` (default
+  `$HOME/m13-validate/state`), `INTERRUPT_DELAY` (default 3 s). Opciones:
+  `--with-interrupt`, `--force`, `--log FILE`, `--state-dir DIR`.
+- Reanudable: cada paso completado deja marcador en `$STATE_DIR/done`; al
+  relanzar se registra `SKIP` por reanudación y se detecta el estado real
+  (perfil/PATH/`pkg`) antes de mutar, con timeouts en toda operación
+  `pkg`/`nix`.
+- Contexto/invariantes: `uid` de app (no 0), arquitectura `aarch64`,
+  `getenforce` = `Enforcing` (o `SKIP` si no hay herramienta), `Seccomp: 2`
+  en `/proc/self/status`, `nix --version`, `manager=nix` (vía
+  `termux-nix status`/archivo `manager` si existe), `pkg` resolviendo al
+  shim `$PREFIX/bin/pkg`.
+- Matriz: `pkg update`; `pkg install hello` + ejecución; `nix profile list`
+  y `--json` compartidos con el perfil por defecto; `pkg remove hello` +
+  `pkg rollback`; `nix profile add termux#ripgrep` con ejecución inmediata;
+  `nix profile remove`/`rollback` de ripgrep; `pkg remove`/`pkg rollback`
+  cruzados; `pkg upgrade`; perfil adicional
+  `nix profile add --profile $HOME/alt-profile termux#hello` aislado;
+  `nix store gc` conservando hello/ripgrep.
+- Interrupción: **solo** con `--with-interrupt`; sin la opción se registra
+  `SKIP` con motivo. Con la opción: retira `git` si estaba, lanza
+  `pkg install git` bajo `setsid`, mata el grupo con `SIGKILL` tras
+  `INTERRUPT_DELAY`, verifica `nix-store --verify --check-contents`,
+  `pkg list-installed` y `nix profile list --json`, reintenta la instalación
+  y ejecuta `git --version`.
+- Snapshots `$STATE_DIR/snapshot-before.txt` y `snapshot-after.txt` (uid,
+  arch, SELinux, Seccomp, versión de Nix, manager, hash/censo del perfil,
+  tamaño del store, `pkg list-installed`) y comprobación de que
+  uid/arch/SELinux/Seccomp no cambian.
+- Salida: `PASS`/`FAIL`/`SKIP` y `RESULTADO: FAILS=N` (exit code = FAILS).
+  Resultado esperado según P0-12: `FAILS=0` en el log del teléfono con
+  `uid` de app, SELinux `Enforcing` y `Seccomp: 2`. **Estado actual: no
+  ejecutado; pendiente de lanzarlo y adjuntar el log.**
