@@ -12,6 +12,7 @@ TP = ROOT / "nix" / "termuxpkgs"
 SMOKE = TP / "tests" / "eval-smoke.sh"
 BUNDLE = ROOT / "scripts" / "termuxpkgs-bundle.sh"
 FLAKE_EVAL = ROOT / "ci" / "flake-eval.sh"
+CI_M15 = ROOT / "ci" / "android-m15.sh"
 DOC = ROOT / "docs" / "TERMUXPKGS.md"
 
 
@@ -103,8 +104,49 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                 (TP / "default.nix").read_text(),
             )
 
+    def test_ld_library_path_del_toolchain(self):
+        text = (TP / "default.nix").read_text()
+        self.assertIn("toolchainRuntimePackages", text)
+        self.assertIn("LD_LIBRARY_PATH", text)
+        self.assertIn("ldLibraryPath", text)
+        self.assertIn("libPathOf", text)
+        self.assertIn("runtimeLibPath", text)
+        # El cierre de runtime se exporta en el entorno controlado del builder.
+        self.assertIn("LD_LIBRARY_PATH = ldLibraryPath;", text)
+        for pkg in (
+            "libc++", "libllvm", "lld", "llvm", "ndk-sysroot",
+            "libcompiler-rt", "libandroid-glob", "libandroid-support",
+            "ncurses-ui-libs", "resolv-conf",
+        ):
+            self.assertIn(f'"{pkg}"', text, f"falta {pkg} en el cierre de runtime")
+        self.assertIn("builtins.hasAttr name effectivePkgs", text)
+        # Los paquetes del cierre son opcionales; requiredTools sigue aparte.
+        self.assertIn("requiredTools", text)
+
+    def test_android_m15_cierre_toolchain_y_build_c(self):
+        text = CI_M15.read_text()
+        self.assertIn("RESULTADO: FAILS=%s", text)
+        # Cierre transitivo desde catalog.json con fallback medido.
+        self.assertIn("catalog.json", text)
+        for root in ("clang", "binutils", "make", "pkg-config", "patchelf"):
+            self.assertIn(f'"{root}"', text)
+        for pkg in ("ndk-sysroot", "libcompiler-rt", "libc++", "lld", "llvm"):
+            self.assertIn(f'"{pkg}"', text)
+        self.assertIn("get(\"deps\"", text)
+        self.assertIn("nix build --no-link --print-out-paths", text)
+        # Proyecto C real y descubrimiento de sysroot/resource-dir.
+        self.assertIn("src/hello.c", text)
+        self.assertIn("termuxpkgs-c-ok", text)
+        self.assertIn("Makefile", text)
+        self.assertIn("--sysroot", text)
+        self.assertIn("-resource-dir", text)
+        self.assertIn("-fno-termux-rpath", text)
+        self.assertIn("path:$proj#native", text)
+        self.assertIn("env -u LD_LIBRARY_PATH", text)
+        self.assertIn('magic" = "7f454c46"', text)
+
     def test_bash_syntax(self):
-        for script in (TP / "setup.sh", SMOKE, BUNDLE, FLAKE_EVAL):
+        for script in (TP / "setup.sh", SMOKE, BUNDLE, FLAKE_EVAL, CI_M15):
             result = subprocess.run(
                 ["bash", "-n", str(script)],
                 capture_output=True, text=True, check=False,

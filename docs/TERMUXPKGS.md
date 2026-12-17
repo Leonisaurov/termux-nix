@@ -96,6 +96,20 @@ y `hostPlatform`/`buildPlatform` mínimos.
   herramientas anteriores más los `buildInputs`/`nativeBuildInputs`/
   `propagatedBuildInputs` declarados. No se añaden rutas del host. Android
   no tiene glibc ni `/bin`; no se asume sandbox de Nix.
+- **LD_LIBRARY_PATH reproducible**: los paquetes S1 del catálogo conservan
+  `RUNPATH=$PREFIX/lib`; en store-only no hay symlinks en `$PREFIX/lib`. El
+  builder exporta `LD_LIBRARY_PATH` (no sobrescribible por `env`) con
+  `<outPath>/lib` del cierre de runtime del toolchain
+  (`toolchainRuntimePackages`: `libc++ libllvm lld llvm ndk-sysroot
+  libcompiler-rt zlib zstd libffi ncurses ncurses-ui-libs libxml2
+  libandroid-glob libiconv liblzma libandroid-support
+  libandroid-posix-semaphore glib pcre2 libcrypt openssl openssl3
+  ca-certificates readline libsqlite libexpat libbz2 gdbm python
+  resolv-conf`, filtrado por presencia en el catálogo/overrides), de las 17
+  `requiredTools` y de los `buildInputs`/`nativeBuildInputs`/
+  `propagatedBuildInputs` del usuario. Las entradas a directorios `lib/`
+  inexistentes se ignoran en el enlazador dinámico; no se consulta el store
+  al evaluar.
 - **Fases** en `setup.sh`:
   - `unpackPhase`: `src` directorio o tarball (`tar -xf` con gzip/bzip2/xz
     del catálogo); `srcs` múltiples; detecta un único directorio raíz;
@@ -129,9 +143,20 @@ y `hostPlatform`/`buildPlatform` mínimos.
   `AR`/`RANLIB`/`LD`/`STRIP`/... a `binutils` del catálogo,
   `PKG_CONFIG` a `pkg-config` y `PATCHELF` a `patchelf`. Son binarios
   Bionic/Termux; no se usa glibc, sysroot GNU/Linux ni compilador del host.
-  La relocalización real del toolchain dentro del store (sysroot/headers,
-  alineación de 16 KiB en Android 15+, rpath Bionic, `/system/bin/linker64`)
-  **no está verificada aún** en build real; ver limitaciones.
+  `clang` usa `lld` como enlazador por defecto: el proyecto debe declarar
+  `lld` en `nativeBuildInputs` (o `overrides`) para tener `ld.lld` en `PATH`.
+  `ci/android-m15.sh` materializa el cierre transitivo de
+  `clang/binutils/make/pkg-config/patchelf` desde `deps` de `catalog.json`
+  (con lista medida de fallback), prepara en `$HOME` un sysroot fusionado
+  (`usr/include` y `usr/lib` -> `ndk-sysroot`) y un `resource-dir` fusionado
+  (`include` de `clang` + `lib/linux` de `libcompiler-rt`), y compila un
+  `hello.c` real con `--sysroot`, `-resource-dir`, `-fuse-ld=lld` y
+  `-fno-termux-rpath` (evita incrustar el sysroot transitorio como RUNPATH).
+  El binario resultante se ejecuta sin `LD_LIBRARY_PATH` extra y debe ser ELF
+  sin referencias a `$PREFIX/lib`. La relocalización real del toolchain en
+  AVD (alineación de 16 KiB en Android 15+, `/system/bin/linker64`, headers
+  Bionic) está **implementada en el script pero pendiente de ejecutar en
+  AVD**; ver limitaciones.
 - **Shebangs y nombres**: un shebang hacia el store de Termux puede superar
   el límite clásico de 255 bytes del kernel Android; se recomienda nombres
   cortos y wrappers (ver `docs/ANDROID-CONSTRAINTS.md`). `setup.sh` reescribe
@@ -269,7 +294,7 @@ sandbox, verificadas con Nix 2.36 real.
 | Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android` | **Validado en AVD** (run `49965058332`, `mode=m15`, bootstrap m13): `nix build` de `termuxpkgs-native-smoke` ejecuta (`termuxpkgs-native-ok`); eval en CI (`eval-smoke`) PASS también |
 | `mkDerivation` | `pname/version/src/patches/inputs/flags/outputs/meta/passthru/dont*` y `overrideAttrs` evaluables | **Validado** en AVD run `49965058332` y CI run `49947196039` |
 | `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Validado** en AVD run `49965058332`: `nix develop ... --command bash -c` con coreutils en PATH y `shellHook` del mkShell |
-| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y `validate-deb`/ELF pasa | **Parcial**: flake publica el toolchain completo (`bash coreutils findutils gawk grep sed tar gzip bzip2 xz-utils patch make binutils clang pkg-config patchelf git`; x86_64 2138/aarch64 2508 paquetes tras canarios); compilación C real con clang en AVD **pendiente** |
+| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y `validate-deb`/ELF pasa | **Implementado en `ci/android-m15.sh`; pendiente de AVD**: cierre de runtime materializado, sysroot/resource-dir fusionados, build C con Makefile y ejecución sin `LD_LIBRARY_PATH` extra; sin salida de AVD aún (no se declara validado) |
 | Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`mkShell`/`nix develop`); C/make/Makefile reales pendientes |
 | Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Parcial**: `nix build` nativo de derivación trivial en AVD; build de paquete con fuentes/Makefile pendiente |
 | Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: fachadas y `gen-flake.py` mantienen el mismo outPath firmado; añaden `packages.tsv`, `termuxpkgs/`, `templates/`, `apps`, `devShells` y `lib.termuxpkgs` sin `.deb` en evaluación |
@@ -283,9 +308,19 @@ sandbox, verificadas con Nix 2.36 real.
   Makefile/configure reales, `nix flake check` del flake del catálogo y
   aarch64 en dispositivo.
 - **Relocalización del toolchain**: las rutas del catálogo son S1
-  (`RUNPATH=$PREFIX/lib`); para ejecutar `clang` desde el flake en AVD hay
-  que materializar/activar su cierre o esperar S2 (M14). `bash`/`coreutils`
-  funcionan porque sus libs ya están en el prefijo del bootstrap.
+  (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta `LD_LIBRARY_PATH` con el
+  cierre en store y `ci/android-m15.sh` materializa ese cierre
+  (`nix build termux#<cierre>`), pero la ejecución real de `clang`/`binutils`/
+  `make`/`pkg-config`/`patchelf` desde el store en AVD **sigue pendiente de
+  validar**: no hay resultado de run que lo confirme. Asunciones del script
+  que pueden fallar en AVD (se registran con log, nunca PASS falso): layout de
+  `ndk-sysroot` (`include/` + `lib/` en la raíz del store path),
+  `libcompiler-rt` (`lib/clang/*/lib/linux/libclang_rt.builtins-*.a`),
+  `clang` (`lib/clang/*/include/stddef.h` y `bin/clang`), `lld/bin/ld.lld`,
+  y que `/system/lib64` (vía patch de Termux) resuelva `libc.so` al enlazar.
+  El binario final se comprueba sin `LD_LIBRARY_PATH` y sin `$PREFIX/lib`
+  incrustado; cualquier fallo de descubrimiento o de link corta con error y
+  log (`$HOME/android-m15-*.log`).
 - **`inputDrvs` incompletos** para dependencias del catálogo (fachadas sin
   contexto de string): `mkDerivation` no garantiza que Nix materialice o
   sustituya los `buildInputs` del catálogo antes de construir; el usuario

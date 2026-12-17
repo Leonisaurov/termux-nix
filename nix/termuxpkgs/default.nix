@@ -71,6 +71,60 @@ let
     else builtins.toString p;
 
   binPathOf = p: "${outPathOf p}/bin";
+  libPathOf = p: "${outPathOf p}/lib";
+
+  # Paquetes de runtime del toolchain (cierre transitivo medido del catálogo
+  # publicado x86_64 para clang/binutils/make/pkg-config/patchelf). Los
+  # paquetes S1 conservan RUNPATH=$PREFIX/lib; en store-only no hay symlinks en
+  # $PREFIX/lib, así que el builder exporta LD_LIBRARY_PATH con <outPath>/lib
+  # de este cierre (y de las herramientas requeridas y buildInputs). Los
+  # ausentes en el catálogo/overrides se omiten: son opcionales; los 17
+  # `requiredTools` siguen siendo obligatorios y se comprueban arriba.
+  toolchainRuntimePackages = [
+    "libc++"
+    "libllvm"
+    "lld"
+    "llvm"
+    "ndk-sysroot"
+    "libcompiler-rt"
+    "zlib"
+    "zstd"
+    "libffi"
+    "ncurses"
+    "ncurses-ui-libs"
+    "libxml2"
+    "libandroid-glob"
+    "libiconv"
+    "liblzma"
+    "libandroid-support"
+    "libandroid-posix-semaphore"
+    "glib"
+    "pcre2"
+    "libcrypt"
+    "openssl"
+    "openssl3"
+    "ca-certificates"
+    "readline"
+    "libsqlite"
+    "libexpat"
+    "libbz2"
+    "gdbm"
+    "python"
+    "resolv-conf"
+  ];
+
+  runtimePresent = builtins.filter
+    (name: builtins.hasAttr name effectivePkgs)
+    toolchainRuntimePackages;
+  runtimePkgs = map
+    (name: builtins.getAttr name effectivePkgs)
+    runtimePresent;
+  # Los propios paquetes de requiredTools pueden aportar libs (p.ej. clang,
+  # pkg-config/glib); se incluyen también sus <outPath>/lib.
+  runtimeLibPkgs = runtimePkgs
+    ++ map (name: builtins.getAttr name tools) requiredTools;
+  runtimeLibPath = builtins.concatStringsSep ":"
+    (map libPathOf runtimeLibPkgs);
 
   toolOut = name: outPathOf (builtins.getAttr name tools);
   bashPath = "${toolOut "bash"}/bin/bash";
@@ -137,6 +191,12 @@ let
         if inputPkgs == [ ] then ""
         else ":" + builtins.concatStringsSep ":" (map binPathOf inputPkgs)
       );
+
+      inputLibPath = builtins.concatStringsSep ":" (map libPathOf inputPkgs);
+      ldLibraryPath =
+        if inputLibPath == ""
+        then runtimeLibPath
+        else runtimeLibPath + ":" + inputLibPath;
 
       metaArg = args.meta or { };
       finalMeta = metaArg // {
@@ -223,6 +283,7 @@ let
         termuxpkgs_outputs = builtins.concatStringsSep " " outputsList;
         termuxpkgs_phases = builtins.concatStringsSep " " phases;
         PATH = pathValue;
+        LD_LIBRARY_PATH = ldLibraryPath;
         src = if srcArg == null then "" else coerceEnvValue srcArg;
         srcs = coerceEnvValue srcsArg;
         patches = coerceEnvValue patchesArg;
@@ -252,6 +313,7 @@ let
       controlledEnv = {
         inherit pname version;
         PATH = pathValue;
+        LD_LIBRARY_PATH = ldLibraryPath;
         termuxpkgs_outputs = builtins.concatStringsSep " " outputsList;
         termuxpkgs_phases = builtins.concatStringsSep " " phases;
       };
@@ -551,6 +613,9 @@ in {
   catalog = pkgs;
   tools = tools;
   requiredTools = requiredTools;
+  inherit toolchainRuntimePackages;
+  toolchainRuntime = runtimePresent;
+  toolchainLibPath = runtimeLibPath;
   termuxpkgs = termuxpkgsSelf;
   packagesFromDirectory = packagesFromDirectory;
   mkPackages = packagesFromDirectory;

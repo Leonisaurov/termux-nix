@@ -1,11 +1,15 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# M15: validación en Android de una derivación nativa de termuxpkgs.
+# M15: validación en Android de derivaciones nativas de termuxpkgs y build C
+# real con el toolchain del catálogo.
 #
 # Instala el bootstrap normal si hace falta (android-full.sh --install-only),
-# actualiza el snapshot/flake (pkg update), obtiene del catálogo el bash y
-# coreutils usados como builder (rutas del flake) y construye con
-# `mkDerivation` una derivación nativa real; comprueba la salida y `mkShell`/
-# `nix develop`.
+# actualiza el snapshot/flake (pkg update), materializa del catálogo bash,
+# coreutils y el cierre de runtime del toolchain (clang, binutils, make,
+# pkg-config, patchelf + deps), y construye con `mkDerivation`:
+#   - una derivación nativa trivial (`#native`);
+#   - un proyecto C real con Makefile (`default`/`#c-smoke`) que imprime
+#     `termuxpkgs-c-ok` y se ejecuta sin LD_LIBRARY_PATH extra;
+#   - `mkShell`/`nix develop`.
 #
 # Se ejecuta como uid de Termux (run-as) con HOME/PREFIX de Termux.
 # Variables: RELEASE_TAG/RELEASE_REPO/BOOTSTRAP_URL/BOOTSTRAP_MANIFEST/
@@ -88,13 +92,247 @@ else
     finish
 fi
 
+# Cierre de runtime del toolchain. Los paquetes S1 conservan RUNPATH hacia
+# $PREFIX/lib; en store-only hay que tener el cierre en el store (termuxpkgs
+# exporta LD_LIBRARY_PATH con sus <outPath>/lib). Se calcula transitivamente
+# desde `deps` de catalog.json (nombres de atributo del flake) y se cae a la
+# lista medida del catálogo x86_64 si catalog.json no expone `deps`.
+tool_names_file="$HOME/android-m15-toolchain-names.txt"
+tool_log="$HOME/android-m15-toolchain.log"
+tool_names_err="$HOME/android-m15-toolchain-names.err"
+python3 - "$flake/catalog.json" > "$tool_names_file" 2> "$tool_names_err" <<'PY'
+import json
+import sys
+
+catalog_path = sys.argv[1]
+roots = ["clang", "binutils", "make", "pkg-config", "patchelf"]
+fallback = [
+    "clang", "binutils", "make", "pkg-config", "patchelf", "libc++",
+    "libllvm", "lld", "llvm", "ndk-sysroot", "libcompiler-rt", "zlib",
+    "zstd", "libffi", "ncurses", "ncurses-ui-libs", "libxml2",
+    "libandroid-glob", "libiconv", "liblzma", "libandroid-support",
+    "libandroid-posix-semaphore", "glib", "pcre2", "libcrypt",
+    "openssl", "openssl3", "ca-certificates", "readline", "libsqlite",
+    "libexpat", "libbz2", "gdbm", "python", "resolv-conf",
+]
+try:
+    data = json.load(open(catalog_path))
+    packages = data.get("packages") or {}
+    if not isinstance(packages, dict) or not packages:
+        raise ValueError("catalog.json sin paquetes")
+    missing_roots = [r for r in roots if r not in packages]
+    if missing_roots:
+        print("aviso: raíces ausentes del catálogo: " + ", ".join(missing_roots),
+              file=sys.stderr)
+    seen = set()
+    stack = [r for r in roots if r in packages]
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for dep in packages.get(name, {}).get("deps", []) or []:
+            if dep in packages and dep not in seen:
+                stack.append(dep)
+    if not seen:
+        raise ValueError("cierre vacío desde las raíces")
+    names = sorted(seen)
+except Exception as exc:  # sin catalog.json/deps: fallback medido
+    print(f"aviso: usando cierre de fallback ({exc})", file=sys.stderr)
+    names = sorted(set(fallback))
+for name in names:
+    print(name)
+PY
+if [ ! -s "$tool_names_file" ]; then
+    bad "no se pudo calcular el cierre del toolchain"
+    tail -n 10 "$tool_names_err" 2>/dev/null || true
+    finish
+fi
+mapfile -t tool_names < "$tool_names_file"
+tool_installables=()
+for n in "${tool_names[@]}"; do tool_installables+=("termux#$n"); done
+printf '== cierre toolchain (%s): %s\n' "${#tool_names[@]}" "${tool_names[*]}" > "$tool_log"
+if timeout 2400 nix build --no-link --print-out-paths "${tool_installables[@]}" \
+        >> "$tool_log" 2>&1; then
+    n_tool_paths=$(grep -Ec '^/.*/nix/store/[0-9a-z]{32}-' "$tool_log" || true)
+    if [ "$n_tool_paths" -ge "${#tool_names[@]}" ]; then
+        ok "nix build cierre toolchain (${#tool_names[@]} paquetes, $n_tool_paths salidas)"
+    else
+        bad "salidas inesperadas del cierre toolchain ($n_tool_paths < ${#tool_names[@]}); ver $tool_log"
+        finish
+    fi
+else
+    bad "nix build termux#<cierre toolchain>"
+    tail -n 30 "$tool_log"
+    finish
+fi
+
+# Clang de Termux asume su sysroot relativo al binario (DEFAULT_SYSROOT) y el
+# resource dir en <clang>/lib/clang/<ver>. En store-only el sysroot apunta al
+# store y libcompiler-rt (builtins) vive en otro store path. Se preparan en
+# $HOME dos directorios fusionados (symlinks a store, sin escribir en el
+# store): sysroot/usr/{include,lib} -> ndk-sysroot y resource/{include,lib} ->
+# clang/libcompiler-rt. Se pasan con --sysroot y -resource-dir; el driver lleva
+# -rpath=$sysroot/usr/lib por defecto, así que el build usa -fno-termux-rpath
+# para que el binario final no dependa de esta ruta transitoria.
+cenv="$HOME/android-m15-c-env.json"
+cenv_err="$HOME/android-m15-c-env.err"
+if python3 - "$flake/catalog.json" "$tool_log" "$HOME/android-m15-sysroot" \
+        "$HOME/android-m15-resource" "$cenv" > "$cenv_err" 2>&1 <<'PY'
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+
+catalog_path, log_path, sysroot_s, resource_s, out_json = sys.argv[1:6]
+data = json.load(open(catalog_path))
+pkgs = data.get("packages") or {}
+
+materialized = []
+for line in open(log_path):
+    line = line.strip()
+    if line.startswith("/") and "/nix/store/" in line:
+        materialized.append(line)
+
+
+def out_of(attr):
+    info = pkgs.get(attr)
+    if not info or not info.get("outPath"):
+        raise SystemExit(f"falta {attr} con outPath en catalog.json")
+    return Path(info["outPath"])
+
+
+ndk = out_of("ndk-sysroot")
+clang = out_of("clang")
+crt = out_of("libcompiler-rt")
+lld = out_of("lld")
+if not ndk.is_dir():
+    raise SystemExit(f"ndk-sysroot no materializado en el store: {ndk}")
+inc = ndk / "include"
+lib = ndk / "lib"
+if not (inc / "stdio.h").is_file():
+    raise SystemExit(f"ndk-sysroot sin include/stdio.h: {ndk}")
+if not lib.is_dir():
+    raise SystemExit(f"ndk-sysroot sin lib/: {ndk}")
+if not (clang / "bin" / "clang").exists() and not (clang / "bin" / "clang-21").exists():
+    raise SystemExit(f"clang sin bin/clang en {clang}")
+if not (lld / "bin" / "ld.lld").exists():
+    # lld puede exponer lbin/ld.lld; buscar como diagnóstico
+    found = list(lld.glob("bin/*lld*"))
+    raise SystemExit(f"lld sin bin/ld.lld en {lld}; encontrados: {found}")
+
+sysroot = Path(sysroot_s)
+if sysroot.exists():
+    shutil.rmtree(sysroot)
+usr = sysroot / "usr"
+usr.mkdir(parents=True)
+(usr / "include").symlink_to(inc)
+(usr / "lib").symlink_to(lib)
+
+
+def find_resource_include(root):
+    base = root / "lib" / "clang"
+    if base.is_dir():
+        for cand in sorted(base.glob("*/include")):
+            if (cand / "stddef.h").is_file():
+                return cand
+    return None
+
+
+def find_compiler_rt_lib(root):
+    base = root / "lib" / "clang"
+    if base.is_dir():
+        for cand in sorted(base.glob("*/lib")):
+            linux = cand / "linux"
+            if linux.is_dir() and any(linux.glob("libclang_rt.builtins-*.a")):
+                return cand
+    return None
+
+
+inc_dir = find_resource_include(clang)
+lib_dir = find_compiler_rt_lib(crt)
+if inc_dir is None:
+    for p in materialized:
+        inc_dir = find_resource_include(Path(p))
+        if inc_dir is not None:
+            break
+if lib_dir is None:
+    for p in materialized:
+        lib_dir = find_compiler_rt_lib(Path(p))
+        if lib_dir is not None:
+            break
+if inc_dir is None:
+    raise SystemExit(f"no se encontró lib/clang/*/include con stddef.h en {clang}")
+if lib_dir is None:
+    raise SystemExit(
+        f"no se encontró lib/clang/*/lib/linux/libclang_rt.builtins-*.a en {crt}")
+
+resource = Path(resource_s)
+if resource.exists():
+    shutil.rmtree(resource)
+resource.mkdir(parents=True)
+(resource / "include").symlink_to(inc_dir)
+(resource / "lib").symlink_to(lib_dir)
+
+json.dump({
+    "sysroot": str(sysroot),
+    "resource_dir": str(resource),
+    "ndk_sysroot": str(ndk),
+    "clang_resource_include": str(inc_dir),
+    "compiler_rt_lib": str(lib_dir),
+    "lld_bin": str(lld / "bin" / "ld.lld"),
+}, open(out_json, "w"), indent=2, sort_keys=True)
+print(f"sysroot={sysroot} resource={resource} ndk={ndk}")
+PY
+then
+    ok "sysroot/resource C preparados ($(cat "$cenv_err"))"
+else
+    bad "no se pudo preparar sysroot/resource C (ver $cenv_err)"
+    tail -n 10 "$cenv_err" 2>/dev/null || true
+    finish
+fi
+
 proj="$HOME/android-m15-flake"
 sys="$(uname -m)-android"
 rm -rf "$proj"
-mkdir -p "$proj"
-python3 - "$proj/flake.nix" "$flake" "$sys" <<'PY'
+mkdir -p "$proj/src"
+
+cat > "$proj/src/hello.c" <<'EOF'
+#include <stdio.h>
+
+int main(void) {
+    puts("termuxpkgs-c-ok");
+    return 0;
+}
+EOF
+
+cat > "$proj/src/Makefile" <<'EOF'
+CC ?= cc
+CFLAGS ?= -O2
+PREFIX ?= /data/data/com.termux/files/usr
+
+all: tp-c
+
+tp-c: hello.c
+	$(CC) $(CFLAGS) -o $@ hello.c $(LDFLAGS)
+
+install: tp-c
+	mkdir -p $(PREFIX)/bin
+	install -m 0755 tp-c $(PREFIX)/bin/tp-c
+
+clean:
+	rm -f tp-c
+
+.PHONY: all install clean
+EOF
+
+python3 - "$proj/flake.nix" "$flake" "$sys" "$cenv" <<'PY'
+import json
 import sys
-out, flake, system = sys.argv[1:4]
+
+out, flake, system, cenv_path = sys.argv[1:5]
+cenv = json.load(open(cenv_path))
 text = '''{
   description = "Termux-Nix M15 native smoke (termuxpkgs)";
 
@@ -127,6 +365,33 @@ text = '''{
         };
       };
 
+      # Paquetes del cierre que aportan binarios (lld para el enlazador por
+      # defecto de clang) o libs al builder. Se filtran por si faltan.
+      runtimeNames = builtins.filter (n: builtins.hasAttr n pkgs) [
+        "lld" "llvm" "ndk-sysroot" "libcompiler-rt" "libc++"
+      ];
+      runtimePkgs = map (n: pkgs.${n}) runtimeNames;
+
+      sysroot = "__SYSROOT__";
+      resourceDir = "__RESOURCE__";
+
+      cHello = tp.mkDerivation {
+        pname = "termuxpkgs-c-smoke";
+        version = "1.0";
+        src = ./src;
+        dontConfigure = true;
+        nativeBuildInputs = runtimePkgs;
+        installFlags = "PREFIX=${placeholder "out"}";
+        env = {
+          CFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -O2";
+          LDFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -fuse-ld=lld -fno-termux-rpath";
+        };
+        meta = {
+          description = "Build C real (Bionic) con el toolchain del catálogo";
+          mainProgram = "tp-c";
+        };
+      };
+
       shell = tp.mkShell {
         name = "termux-native-shell";
         packages = [ pkgs.bash pkgs.coreutils ];
@@ -135,20 +400,29 @@ text = '''{
         '';
       };
     in {
-      packages.${system}.default = native;
+      packages.${system}.default = cHello;
+      packages.${system}.c-smoke = cHello;
+      packages.${system}.native = native;
       devShells.${system}.default = shell;
-      checks.${system} = { native = native; };
+      apps.${system}.default = {
+        type = "app";
+        program = "${cHello}/bin/tp-c";
+      };
+      checks.${system} = { native = native; c-smoke = cHello; };
     };
 }
 '''
-text = text.replace("__FLAKE__", flake).replace("__SYSTEM__", system)
+text = (text.replace("__FLAKE__", flake)
+            .replace("__SYSTEM__", system)
+            .replace("__SYSROOT__", cenv["sysroot"])
+            .replace("__RESOURCE__", cenv["resource_dir"]))
 open(out, "w").write(text)
 PY
 if [ -f "$proj/flake.nix" ]; then ok "proyecto flake creado ($sys)"; else bad "no se creó $proj/flake.nix"; finish; fi
 
 build_log="$HOME/android-m15-build.log"
-out=$(timeout 1200 nix build --no-link --print-out-paths "path:$proj" 2> "$build_log") \
-    || { bad "nix build path:$proj (mkDerivation nativa)"; tail -n 30 "$build_log"; out=""; }
+out=$(timeout 1200 nix build --no-link --print-out-paths "path:$proj#native" 2> "$build_log") \
+    || { bad "nix build path:$proj#native (mkDerivation nativa)"; tail -n 30 "$build_log"; out=""; }
 if [ -n "$out" ] && [ -x "$out/bin/tp-smoke" ]; then
     if "$out/bin/tp-smoke" | grep -q 'termuxpkgs-native-ok'; then
         ok "nix build termuxpkgs/mkDerivation ejecuta ($out)"
@@ -157,6 +431,47 @@ if [ -n "$out" ] && [ -x "$out/bin/tp-smoke" ]; then
     fi
 else
     [ -n "$out" ] && bad "nix build no produjo $out/bin/tp-smoke"
+fi
+
+# Build C real: Makefile + clang/binutils del catálogo, ELF Bionic ejecutable
+# sin LD_LIBRARY_PATH extra y sin RUNPATH hacia $PREFIX/lib.
+c_log="$HOME/android-m15-c-build.log"
+c_out=$(timeout 1800 nix build --no-link --print-out-paths "path:$proj" 2> "$c_log") \
+    || { bad "nix build path:$proj (C con toolchain del catálogo)"; tail -n 40 "$c_log"; c_out=""; }
+if [ -n "$c_out" ] && [ -x "$c_out/bin/tp-c" ]; then
+    c_bin="$c_out/bin/tp-c"
+    magic=$(od -An -tx1 -N4 "$c_bin" | tr -d ' \n')
+    if [ "$magic" = "7f454c46" ]; then
+        ok "build C produce ELF ejecutable ($c_bin)"
+    else
+        bad "tp-c no es ELF (magic=$magic)"
+    fi
+    if c_run=$(env -u LD_LIBRARY_PATH "$c_bin" 2>&1) \
+            && printf '%s\n' "$c_run" | grep -q 'termuxpkgs-c-ok'; then
+        ok "tp-c ejecuta sin LD_LIBRARY_PATH extra: $c_run"
+    else
+        bad "tp-c no ejecuta o salida inesperada: $c_run"
+    fi
+    if python3 - "$c_bin" "$PREFIX/lib" <<'PY'
+import sys
+
+data = open(sys.argv[1], "rb").read()
+needle = sys.argv[2].encode()
+if needle in data:
+    raise SystemExit(f"referencia a prefijo prohibida en el binario: {sys.argv[2]}")
+PY
+    then
+        ok "tp-c sin RUNPATH/rpath hacia $PREFIX/lib"
+    else
+        bad "tp-c referencia $PREFIX/lib (rpath/runpath no relocalizado)"
+    fi
+else
+    if [ -n "$c_out" ]; then
+        bad "nix build no produjo $c_out/bin/tp-c"
+    else
+        bad "sin salida del build C (ver $c_log)"
+        tail -n 40 "$c_log" 2>/dev/null || true
+    fi
 fi
 
 dfile="$HOME/android-m15-devshell.log"
