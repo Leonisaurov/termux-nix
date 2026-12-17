@@ -151,5 +151,99 @@ Sin wrappers que sustituyan la CLI de Nix: se usan los comandos nativos de
   generación legacy. En CI AVD se prueba instalación nueva y perfil legacy.
 - **Pruebas**: `tests/test_m13_profile.py` (backend moderno simulado, hook,
   generación única, procedencia, remove/rollback cruzados, essential,
-  fallback store path), `tests/test_snapshot_update.py` (actualización
-  transaccional), `ci/android-full.sh` (matriz real en AVD, pendiente de run).
+  fallback store path, aserciones estáticas de la fase D y lógica de
+  generación única), `tests/test_snapshot_update.py` (actualización
+  transaccional), `ci/android-full.sh` (matriz real en AVD; fase C con
+  aserciones legacy y fase D de consolidación; evidencia de run pendiente).
+
+## Consolidación M13 — matriz AVD (fase D, implementado; run pendiente)
+
+`ci/android-full.sh` añade en la fase C (antes de la primera escritura de
+`nix profile`) y en una fase D tras la matriz existente:
+
+- **Migración legacy explícita (P0-01)**: antes de `pkg install hello` se
+  captura la generación previa del bootstrap (`manifest.nix` de `nix-env`),
+  sus enlaces `default-*-link` y sus store paths (`nix profile list --json`,
+  con fallback a `nix-env`). Tras `pkg install hello` se exige
+  `manifest.json` v3, que todos los store paths previos sigan en el
+  manifiesto, que la generación anterior siga enlazada y con su
+  `manifest.nix`, y que exista una generación nueva. Si el bootstrap cambiase
+  a `manifest.json`, el paso falla con motivo explícito (no hay PASS falso).
+- **Fixture real de dos versiones (P0-05)**: en la fase D se crea un flake
+  local mínimo con `builtins.derivation` (`builder` = bash del store,
+  `PATH` = coreutils del store; sin `/bin/sh` del host) que expone `foo`
+  1.0 (`foo-1`) y un segundo snapshot con `foo` 2.0 (`foo-2`); cada snapshot
+  incluye su `catalog.tsv` (copia del catálogo del AVD + fila `foo`) y
+  `termux-flake/packages.tsv` (procedencia `termux#foo`). Se conmuta
+  atómicamente el enlace `$PREFIX/nix/etc/current` entre snapshots y se
+  restaura siempre al final. `pkg update` no puede ingerir un catálogo local
+  sin firma (`verify_catalog_signature`, `scripts/termux-nix:1594-1597`), por
+  lo que el fixture no inventa un override en el frontend: sustituye el
+  snapshot activo solo como preparación de test. Si se quiere probar `pkg
+  update` con un mirror local firmado haría falta publicar un snapshot con la
+  clave de metadatos del CI (no existe clave privada en el repo).
+  - `pkg install foo` (v1) → `pkg upgrade` (v1→v2) por `pkg_upgrade_modern`
+    (`scripts/termux-nix:2081`): `foo` imprime `foo-2`; `nix profile list
+    --json` y `pkg list-installed`/`pkg info` coinciden con el path v2;
+    exactamente un `default-*-link` nuevo y ninguna generación previa
+    retirada; `pkg rollback` vuelve a `foo-1` y restaura la generación v1.
+  - `nix profile upgrade --all` sobre un perfil adicional con historial
+    limpio v1→v2 (procedencia `flake:termux`): imprime `foo-2`, una sola
+    generación nueva visible, no altera `$PREFIX`; `nix profile rollback
+    --profile …` vuelve a `foo-1`.
+- **Procedencia y `nix profile upgrade` (Nix 2.36)**: `CmdProfileUpgrade`
+  (`src/nix/profile.cc` 761-860) exige `element.source` (instalado desde
+  flake) y que `originalRef.input.isLocked()` sea falso (`src/nix/profile.cc`
+  790). `flake:termux` (registro indirecto a `current/termux-flake`) es
+  unlocked; al re-evaluar el `path:` apunta al snapshot activo y su
+  `lockedRef` cambia de `narHash` cuando cambia el flake (`src/libfetchers/
+  path.cc:127`), por lo que `upgrade` lo detecta y actualiza. Un flake
+  fijado con `narHash`/`rev` (o `path:…?narHash=…`) no se puede actualizar
+  con `nix profile upgrade`; para eso está `pkg upgrade`. `fetchSettings.
+  tarballTtl = 0` fuerza re-evaluación del flake.
+- **Concurrencia (flock perfil/estado)**: en paralelo `pkg install ripgrep`
+  (default) + `nix profile remove nano` (default) y, después, `pkg install
+  nano` (default) + `nix profile add --profile <alt> termux#ripgrep`
+  (perfil adicional). Ambos terminan (timeouts explícitos de 900 s), el
+  manifiesto JSON y `pkg list-installed` son legibles/coherentes, el perfil
+  adicional no corrompe el principal y `flock -n` sobre `<perfil>.lock` y
+  `$STATE_DIR/lock.flock` confirma que no quedan locks retenidos. El
+  solapamiento observado se registra en el PASS.
+- **GC de generaciones y cierres**: tras el fixture y con `current` ya
+  restaurado, `nix store gc` (no `nix-collect-garbage -d`, que borraría
+  generaciones) debe conservar: `foo` v1 activo y ejecutable; el path de la
+  generación antigua v2 enlazada (`default-*-link`) y ejecutable; el cierre
+  completo de los paths activos del perfil; `hello`/`nano`/`git`; el perfil
+  adicional de la fase C (`$HOME/alt-profile`) y las generaciones del perfil
+  adicional `foo` (v1 activa y v2 histórica). Límite documentado: las
+  generaciones de perfiles adicionales son roots si están registradas por
+  `createGeneration`/`addPermRoot` (en Nix, enlaces en `gcroots/auto`); los
+  paths fuera de todo root (p. ej. borrando enlaces con
+  `nix-collect-garbage -d` o `nix profile wipe-history`) sí son recolectables.
+- **Datos del usuario / conffile**: el fixture `foo` incluye
+  `nix-support/control/conffiles` con `$PREFIX/etc/foo.conf`. El script
+  exige que quede como fichero regular (falla si es un enlace al store),
+  aplica una modificación del usuario y comprueba que sobrevive a `pkg
+  upgrade` v1→v2 y a `pkg rollback` v2→v1. **Riesgo detectado por análisis
+  (pendiente de run)**: `nix profile` construye la generación con
+  `buildenv.cc` (`src/libstore/builtins/buildenv.cc:70`), que omite
+  `nix-support/`; por tanto `termux-nix-activate` no ve
+  `$GENERATION/nix-support/control/conffiles` (solo lee ese fichero en
+  `read_conffiles` y en las llamadas de `activate`/`apply_delta`). Si el run
+  confirma que `$PREFIX/etc/foo.conf` es un enlace, el paso FAIL será
+  evidencia real del defecto. Parche sugerido (fuera de este cambio; no se
+  toca `scripts/termux-nix*`): en `termux-nix-activate`, tras
+  `generation_targets`, agregar los conffiles de cada
+  `$pkgdir/nix-support/control/conffiles` de los paquetes de la generación
+  (además del fichero de generación si existe) y usar esa unión en
+  `read_conffiles`/fast-path.
+- **Tests locales**: `tests/test_m13_profile.py` verifica `bash -n`, la
+  presencia de todas las aserciones anteriores y ejecuta con casos simulados
+  el bloque Python de `check_single_new_generation` (1 nueva/0 retiradas,
+  >1 nueva, retirada, current fuera de las nuevas).
+
+Estado de evidencia: **implementado** en `ci/android-full.sh` y
+`tests/test_m13_profile.py`; **pendiente de run AVD** (no se inventan IDs de
+run). Riesgo de tiempo: dos builds triviales de `foo` (sin compilador) y
+operaciones de perfil pequeñas con timeouts de 900–1200 s; el total añadido
+esperado es de minutos, no de horas.

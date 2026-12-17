@@ -7,6 +7,7 @@ fake `nix-store --query --requisites` devuelve cierres declarados.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -857,6 +858,127 @@ class BootstrapWiringTests(unittest.TestCase):
         for text in (init, boot):
             self.assertIn(".nix-profile", text)
             self.assertIn("profiles/default", text)
+
+
+class AndroidFullMatrixTests(unittest.TestCase):
+    """Aserciones estáticas de la matriz AVD M13 (ci/android-full.sh)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script_path = ROOT / "ci" / "android-full.sh"
+        cls.text = cls.script_path.read_text()
+
+    def test_sintaxis_bash(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash no disponible")
+        r = subprocess.run([bash, "-n", str(self.script_path)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_migracion_legacy_aserciones_en_fase_c(self):
+        for needle in (
+            "legacy_links_before=$(profile_generation_links",
+            "legacy_target=$(profile_target",
+            "manifest.nix",
+            "manifest.json",
+            "legacy_paths_file",
+            "perfil legacy: el bootstrap ya usa manifest.json",
+            "migración legacy: manifest.json v3 conserva los store paths previos",
+            "generación previa enlazada y recuperable",
+            "migración legacy: nueva generación visible tras la primera escritura",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_fixture_dos_versiones_y_procedencia(self):
+        for needle in (
+            "fx_write_flake",
+            "fx_write_snapshot",
+            "termux-foo-",
+            "foo-1",
+            "foo-2",
+            "builtins.derivation",
+            "termux#bash",
+            "termux#coreutils",
+            "packages.tsv",
+            "catalog.tsv",
+            "pkg install foo (fixture v1)",
+            "pkg upgrade (fixture foo v1->v2)",
+            "nix profile add --profile foo termux#foo (fixture v1)",
+            "nix profile upgrade --all (fixture flake v1->v2)",
+            "nix profile rollback --profile foo (fixture flake v2->v1)",
+            "check_single_new_generation",
+            "profile_json_provenance_ok",
+            'fx_set_current "$orig_current"',
+            "current/termux-flake",
+            "phase_d_checks",
+        ):
+            self.assertIn(needle, self.text)
+        # Fase D se ejecuta en la sesión de login tras la fase C.
+        self.assertIn("    phase_c_checks\n    phase_d_checks\n    finish", self.text)
+
+    def test_check_single_new_generation_logica(self):
+        m = re.search(
+            r'check_single_new_generation\(\).*?'
+            r'python3 - "\$before" "\$after" "\$cur" <<\'PY\'\n(.*?)\nPY\n',
+            self.text, re.S)
+        self.assertIsNotNone(
+            m, "no se encontró el bloque Python de check_single_new_generation")
+        code = m.group(1)
+        cases = [
+            (["default-1-link"],
+             ["default-1-link", "default-2-link"], "default-2-link", 0),
+            (["default-1-link"],
+             ["default-1-link", "default-2-link", "default-3-link"],
+             "default-3-link", 1),
+            (["default-1-link"], ["default-2-link"], "default-2-link", 1),
+            (["default-1-link"],
+             ["default-1-link", "default-2-link"], "default-1-link", 1),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            for i, (before, after, cur, want) in enumerate(cases):
+                bf = Path(td) / f"before-{i}.txt"
+                af = Path(td) / f"after-{i}.txt"
+                bf.write_text("\n".join(before) + "\n")
+                af.write_text("\n".join(after) + "\n")
+                r = subprocess.run(
+                    [sys.executable, "-c", code, str(bf), str(af), cur],
+                    capture_output=True, text=True)
+                self.assertEqual(
+                    r.returncode, want,
+                    f"caso {i}: stderr={r.stderr} stdout={r.stdout}")
+
+    def test_conffile_usuario_en_fixture(self):
+        for needle in (
+            "nix-support/control/conffiles",
+            "etc/foo.conf",
+            "conffile foo: $foo_conf es enlace al store",
+            "usuario-m13",
+            "modificación del usuario sobrevive a pkg upgrade",
+            "modificación del usuario sobrevive a pkg rollback",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_gc_generaciones_y_perfiles_adicionales(self):
+        for needle in (
+            "nix store gc (fixture v1/v2 y perfiles)",
+            "generación antigua v2 enlazada conserva su path tras GC",
+            "cierre del perfil completo tras nix store gc",
+            "hello de alt-profile conservado tras GC",
+            "foo v1 vuelve tras nix profile rollback del perfil adicional",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_concurrencia_pkg_y_nix_profile_con_locks(self):
+        for needle in (
+            'timeout 900 pkg install ripgrep > "$log_p1" 2>&1 &',
+            'nix profile remove "$nano_elem"',
+            'nix profile add --profile "$alt2" termux#ripgrep',
+            "locks_free",
+            "sin locks retenidos",
+            "solapamiento",
+        ):
+            self.assertIn(needle, self.text)
 
 
 if __name__ == "__main__":

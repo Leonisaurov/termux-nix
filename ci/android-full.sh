@@ -20,6 +20,8 @@
 #      defecto compartido, PATH de login y profile.d/zz-termux-nix.sh, registro
 #      termux.
 #   C. Matriz pkg <-> nix profile (tabla de aceptación M13).
+#   D. Consolidación M13: fixture v1/v2, procedencia flake, conffiles del
+#      usuario, GC de generaciones y concurrencia pkg + nix profile.
 #
 # Uso: android-full.sh [--install-only] [--post-swap] [--phase-c]
 #   --install-only  solo fase A + verificación mínima (lo usa android-bench.sh)
@@ -41,7 +43,7 @@ INSTALL_ONLY=0
 POST_SWAP=0
 PHASE_C=0
 usage() {
-    sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
 }
 for arg in "$@"; do
     case "$arg" in
@@ -313,6 +315,162 @@ sys.exit(1)
 ' "$pat"
 }
 
+profile_target() { # profile -> directorio de generación resuelto
+    local link=$1 target
+    while [ -L "$link" ]; do
+        target=$(readlink "$link") || return 1
+        case "$target" in
+            /*) link=$target ;;
+            *) link=$(dirname "$link")/$target ;;
+        esac
+    done
+    printf '%s\n' "$link"
+}
+
+profile_generation_links() { # [profile] -> basenames de enlaces de generación
+    local prof=${1:-$PREFIX/nix/var/nix/profiles/default}
+    local dir base f
+    dir=$(dirname "$prof")
+    base=$(basename "$prof")
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] && basename "$f"
+    done | sort
+}
+
+profile_json_paths() { # [profile] -> storePaths activos (uno por línea)
+    local prof=${1:-} json
+    if [ -n "$prof" ]; then
+        json=$(timeout 60 nix profile list --profile "$prof" --json 2>/dev/null) || return 1
+    else
+        json=$(timeout 60 nix profile list --json 2>/dev/null) || return 1
+    fi
+    printf '%s' "$json" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+out = set()
+for el in data.get("elements", {}).values():
+    if not isinstance(el, dict) or not el.get("active", True):
+        continue
+    for p in el.get("storePaths", []) or []:
+        out.add(p)
+for p in sorted(out):
+    print(p)
+'
+}
+
+profile_json_has_path() { # path [profile]
+    local want=$1 prof=${2:-} json
+    if [ -n "$prof" ]; then
+        json=$(timeout 60 nix profile list --profile "$prof" --json 2>/dev/null) || return 1
+    else
+        json=$(timeout 60 nix profile list --json 2>/dev/null) || return 1
+    fi
+    printf '%s' "$json" | python3 -c '
+import json, sys
+want = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+for el in data.get("elements", {}).values():
+    if not isinstance(el, dict) or not el.get("active", True):
+        continue
+    if want in (el.get("storePaths", []) or []):
+        sys.exit(0)
+sys.exit(1)
+' "$want"
+}
+
+profile_json_provenance_ok() { # path url_substr attr_substr [profile]
+    local want=$1 url_pat=$2 attr_pat=$3 prof=${4:-} json
+    if [ -n "$prof" ]; then
+        json=$(timeout 60 nix profile list --profile "$prof" --json 2>/dev/null) || return 1
+    else
+        json=$(timeout 60 nix profile list --json 2>/dev/null) || return 1
+    fi
+    printf '%s' "$json" | python3 -c '
+import json, sys
+want, url_pat, attr_pat = sys.argv[1:4]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+for el in data.get("elements", {}).values():
+    if not isinstance(el, dict):
+        continue
+    if want in (el.get("storePaths", []) or []):
+        url = str(el.get("originalUrl", "") or "")
+        attr = str(el.get("attrPath", "") or "")
+        if url_pat in url and attr_pat in attr:
+            sys.exit(0)
+        sys.stderr.write("procedencia inesperada: url=%r attr=%r\n" % (url, attr))
+        sys.exit(1)
+sys.exit(1)
+' "$want" "$url_pat" "$attr_pat"
+}
+
+profile_element_for() { # nombre/patrón [profile] -> nombre de elemento
+    local pat=$1 prof=${2:-} json
+    if [ -n "$prof" ]; then
+        json=$(timeout 60 nix profile list --profile "$prof" --json 2>/dev/null) || return 1
+    else
+        json=$(timeout 60 nix profile list --json 2>/dev/null) || return 1
+    fi
+    printf '%s' "$json" | python3 -c '
+import json, os, sys
+pat = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+for name, el in sorted(data.get("elements", {}).items()):
+    if not isinstance(el, dict):
+        continue
+    if name == pat or name.endswith("." + pat):
+        print(name)
+        sys.exit(0)
+    for p in el.get("storePaths", []) or []:
+        if ("-" + pat + "-") in os.path.basename(p):
+            print(name)
+            sys.exit(0)
+sys.exit(1)
+' "$pat"
+}
+
+check_single_new_generation() { # before_file after_file profile
+    local before=$1 after=$2 prof=$3 cur
+    cur=$(readlink "$prof" 2>/dev/null || true)
+    python3 - "$before" "$after" "$cur" <<'PY'
+import sys
+before = set(open(sys.argv[1]).read().split())
+after = set(open(sys.argv[2]).read().split())
+cur = sys.argv[3]
+new = sorted(after - before)
+removed = sorted(before - after)
+if len(new) == 1 and not removed and cur in new:
+    sys.exit(0)
+sys.stderr.write("before=%s after=%s new=%s removed=%s current=%s\n"
+                 % (sorted(before), sorted(after), new, removed, cur))
+sys.exit(1)
+PY
+}
+
+locks_free() { # fichero-lock...: falla si alguno sigue retenido
+    local f
+    for f in "$@"; do
+        [ -e "$f" ] || continue
+        if command -v flock >/dev/null 2>&1; then
+            if ! timeout 10 flock -n "$f" true >/dev/null 2>&1; then
+                return 1
+            fi
+        fi
+    done
+    return 0
+}
+
 phase_b_checks() {
     echo "== Fase B: prefijo nuevo y sesión normal (uid=$(id -u 2>/dev/null) arch=$(uname -m))"
 
@@ -491,8 +649,88 @@ phase_c_checks() {
 
     run_expect "pkg update" 600 pkg update
 
+    # Perfil legacy del bootstrap (nix-env) antes de la primera escritura de
+    # nix profile: generación previa, manifest.nix y store paths previos.
+    local prof_dir="$PREFIX/nix/var/nix/profiles"
+    local profile="$prof_dir/default"
+    local legacy_target legacy_links_before legacy_paths_file legacy_prev_link=''
+    legacy_links_before=$(profile_generation_links "$profile")
+    legacy_target=$(profile_target "$profile" 2>/dev/null || true)
+    legacy_paths_file="$HOME/android-full-legacy-paths-before.txt"
+    if [ -n "$legacy_target" ] && [ -f "$legacy_target/manifest.nix" ]; then
+        ok "perfil legacy: generación previa con manifest.nix ($legacy_target)"
+    elif [ -n "$legacy_target" ] && [ -f "$legacy_target/manifest.json" ]; then
+        bad "perfil legacy: el bootstrap ya usa manifest.json; actualizar la aserción de migración"
+    else
+        bad "perfil legacy: falta manifest.nix/manifest.json en '${legacy_target:-vacío}'"
+    fi
+    if profile_json_paths "$profile" > "$legacy_paths_file" 2>/dev/null \
+            && [ -s "$legacy_paths_file" ]; then
+        ok "perfil legacy: store paths previos capturados ($(wc -l < "$legacy_paths_file" | tr -d ' '))"
+    elif timeout 60 nix-env -p "$profile" -q --out-path 2>/dev/null \
+            | awk 'NF { print $NF }' | sort -u > "$legacy_paths_file" \
+            && [ -s "$legacy_paths_file" ]; then
+        ok "perfil legacy: store paths previos capturados con nix-env"
+    else
+        bad "perfil legacy: no se pudieron capturar los store paths previos"
+        : > "$legacy_paths_file"
+    fi
+    if [ -n "$legacy_target" ]; then
+        local _leg_link
+        for _leg_link in $legacy_links_before; do
+            if [ "$(profile_target "$prof_dir/$_leg_link" 2>/dev/null || true)" = "$legacy_target" ]; then
+                legacy_prev_link=$_leg_link
+                break
+            fi
+        done
+    fi
+
     run_expect "pkg install hello" 1200 pkg install hello
     expect_out "hello ejecuta" "Hello, world!" 60 hello
+
+    local new_target
+    new_target=$(profile_target "$profile" 2>/dev/null || true)
+    if [ -n "$new_target" ] && [ -f "$new_target/manifest.json" ] \
+            && python3 - "$new_target/manifest.json" "$legacy_paths_file" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception as exc:
+    sys.stderr.write("manifest.json ilegible: %s\n" % exc)
+    sys.exit(2)
+if data.get("version") != 3 or not isinstance(data.get("elements"), dict):
+    sys.stderr.write("manifest.json no es v3 con elements\n")
+    sys.exit(2)
+paths = set()
+for el in data["elements"].values():
+    if isinstance(el, dict):
+        paths.update(el.get("storePaths", []) or [])
+prev = [l.strip() for l in open(sys.argv[2]) if l.strip()]
+missing = [p for p in prev if p not in paths]
+if missing:
+    sys.stderr.write("faltan store paths previos: %s\n" % ", ".join(missing[:5]))
+    sys.exit(1)
+PY
+    then
+        ok "migración legacy: manifest.json v3 conserva los store paths previos"
+    else
+        bad "migración legacy: manifest.json ausente o sin los store paths previos"
+    fi
+    if [ -n "$legacy_target" ] && [ -n "$legacy_prev_link" ] \
+            && [ -L "$prof_dir/$legacy_prev_link" ] \
+            && [ "$(profile_target "$prof_dir/$legacy_prev_link" 2>/dev/null || true)" = "$legacy_target" ] \
+            && [ -f "$legacy_target/manifest.nix" ] \
+            && [ -n "$new_target" ] && [ "$new_target" != "$legacy_target" ]; then
+        ok "migración legacy: generación previa enlazada y recuperable ($legacy_prev_link -> $legacy_target)"
+    else
+        bad "migración legacy: generación previa no enlazada/recuperable (link='${legacy_prev_link:-?}' target='${legacy_target:-?}')"
+    fi
+    if [ -n "$legacy_target" ] && [ -n "$new_target" ] \
+            && [ "$new_target" != "$legacy_target" ] && [ -d "$new_target" ]; then
+        ok "migración legacy: nueva generación visible tras la primera escritura"
+    else
+        bad "migración legacy: no se creó una generación nueva"
+    fi
 
     if timeout 60 nix profile list > "$HOME/android-full-profile-list.txt" 2>&1; then
         if grep -qi 'hello' "$HOME/android-full-profile-list.txt"; then
@@ -783,8 +1021,529 @@ EOF
     expect_out "git ejecuta tras la recuperación" "git version" 60 git --version
 }
 
+fx_write_flake() { # flake_dir system version build_bash coreutils_bin
+    local flake=$1 sys=$2 ver=$3 build_bash=$4 core_bin=$5
+    mkdir -p "$flake"
+    python3 - "$flake/flake.nix" "$sys" "$ver" "$PREFIX" "$build_bash" "$core_bin" <<'PY'
+import sys
+out, system, version, prefix, bash, corebin = sys.argv[1:7]
+arch = system.split("-", 1)[0]
+text = """{
+  description = "termux-nix fixture foo v__VERSION__";
+  outputs = { self }:
+    let
+      system = "__SYSTEM__";
+      version = "__VERSION__";
+      prefix = "__PREFIX__";
+      buildScript = builtins.toFile "build-foo-${version}.sh" ''
+        set -eu
+        mkdir -p "$out/bin" "$out/etc" "$out/nix-support/control"
+        echo '#!${prefix}/bin/bash' > "$out/bin/foo"
+        echo 'echo foo-${version}' >> "$out/bin/foo"
+        chmod 755 "$out/bin/foo"
+        echo 'foo-conf-${version}' > "$out/etc/foo.conf"
+        echo '${prefix}/etc/foo.conf' > "$out/nix-support/control/conffiles"
+        echo 'pkg=foo' > "$out/nix-support/termux-meta"
+        echo 'version=${version}' >> "$out/nix-support/termux-meta"
+        echo 'arch=__ARCH__' >> "$out/nix-support/termux-meta"
+      '';
+      foo = builtins.derivation {
+        name = "termux-foo-${version}";
+        system = system;
+        builder = "__BASH__";
+        args = [ buildScript ];
+        PATH = "__COREUTILS__";
+      };
+    in {
+      packages.${system} = { foo = foo; };
+      legacyPackages.${system} = { foo = foo; };
+    };
+}
+"""
+text = (text.replace("__SYSTEM__", system)
+        .replace("__VERSION__", version)
+        .replace("__PREFIX__", prefix)
+        .replace("__BASH__", bash)
+        .replace("__COREUTILS__", corebin)
+        .replace("__ARCH__", arch))
+with open(out, "w") as fh:
+    fh.write(text)
+PY
+}
+
+fx_write_snapshot() { # snap_dir catalog_src name version out_path
+    local snap=$1 cat_src=$2 name=$3 ver=$4 out_path=$5
+    mkdir -p "$snap/termux-flake"
+    python3 - "$cat_src" "$snap" "$name" "$ver" "$out_path" <<'PY'
+import os, sys
+src, snap, name, ver, path = sys.argv[1:6]
+lines = []
+if src and os.path.isfile(src):
+    lines = open(src, encoding="utf-8", errors="replace").read().splitlines()
+lines = [l for l in lines if l.strip() and l.split("\t", 1)[0] != name]
+lines.append(f"{name}\t{ver}\t{path}")
+with open(os.path.join(snap, "catalog.tsv"), "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines) + "\n")
+with open(os.path.join(snap, "termux-flake", "packages.tsv"), "w", encoding="utf-8") as fh:
+    fh.write(f"{name}\t{name}\t{path}\n")
+PY
+}
+
+fx_set_current() { # target (relativo a $PREFIX/nix/etc o absoluto)
+    local target=$1 link="$PREFIX/nix/etc/current" tmp="$PREFIX/nix/etc/.current.fx.$$"
+    ln -s "$target" "$tmp" || return 1
+    mv -Tf "$tmp" "$link"
+}
+
+phase_d_checks() {
+    echo "== Fase D: consolidación M13 (fixture v1/v2, conffiles, GC y concurrencia)"
+    local prof_dir="$PREFIX/nix/var/nix/profiles"
+    local profile="$prof_dir/default"
+    local conf_dir="$PREFIX/nix/etc"
+    local current_link="$conf_dir/current"
+    local orig_current='' orig_snapshot='' catalog_src=''
+    local state_lock="$PREFIX/nix/var/lib/termux-nix/lock.flock"
+
+    orig_current=$(readlink "$current_link" 2>/dev/null || true)
+    orig_snapshot=$(readlink -f "$current_link" 2>/dev/null || true)
+    if [ -z "$orig_current" ] || [ -z "$orig_snapshot" ] \
+            || [ ! -f "$orig_snapshot/catalog.tsv" ] \
+            || [ ! -f "$orig_snapshot/termux-flake/flake.nix" ]; then
+        bad "fixture foo: snapshot current original ausente ('${orig_current:-?}')"
+        return 1
+    fi
+    catalog_src="$orig_snapshot/catalog.tsv"
+    if [ -f "$conf_dir/flake-registry.json" ] \
+            && grep -qF "$conf_dir/current/termux-flake" "$conf_dir/flake-registry.json"; then
+        ok "fixture foo: registro termux apunta a current/termux-flake"
+    else
+        bad "fixture foo: registro termux no apunta a current/termux-flake"
+        return 1
+    fi
+
+    local sys build_bash coreutils_bin
+    sys="$(uname -m)-android"
+    build_bash=$(readlink -f "$PREFIX/bin/bash" 2>/dev/null || true)
+    coreutils_bin=$(dirname "$(readlink -f "$PREFIX/bin/mkdir" 2>/dev/null || true)")
+    case "$build_bash" in
+        */nix/store/*/bin/bash) ;;
+        *)
+            build_bash=''
+            ;;
+    esac
+    case "$coreutils_bin" in
+        */nix/store/*/bin) ;;
+        *)
+            coreutils_bin=''
+            ;;
+    esac
+    if [ -z "$build_bash" ] || [ -z "$coreutils_bin" ]; then
+        local build_out='' bp=''
+        if build_out=$(timeout 900 nix build --no-link --print-out-paths \
+                termux#bash termux#coreutils 2>/dev/null); then
+            while IFS= read -r bp; do
+                [ -n "$bp" ] || continue
+                case "${bp##*/}" in
+                    *-bash-*) build_bash="$bp/bin/bash" ;;
+                    *-coreutils-*) coreutils_bin="$bp/bin" ;;
+                esac
+            done <<< "$build_out"
+        fi
+    fi
+    if [ ! -x "$build_bash" ] || [ ! -x "$coreutils_bin/mkdir" ]; then
+        bad "fixture foo: sin builder bash/coreutils del store ('$build_bash', '$coreutils_bin')"
+        return 1
+    fi
+    ok "fixture foo: builder del store listo ($build_bash; PATH=$coreutils_bin)"
+
+    local fx snap1 snap2 foo_v1='' foo_v2=''
+    fx=$(mktemp -d "$HOME/android-full-fixture.XXXXXX") || {
+        bad "fixture foo: no se pudo crear directorio temporal en \$HOME"
+        return 1
+    }
+    snap1="$fx/snap1"
+    snap2="$fx/snap2"
+    fx_write_flake "$snap1/termux-flake" "$sys" "1.0" "$build_bash" "$coreutils_bin"
+    fx_write_flake "$snap2/termux-flake" "$sys" "2.0" "$build_bash" "$coreutils_bin"
+    if ! foo_v1=$(timeout 900 nix build --no-link --print-out-paths \
+            "path:$snap1/termux-flake#foo" 2>"$fx/build-v1.err"); then
+        bad "fixture foo: build v1 desde flake local"
+        tail -n 5 "$fx/build-v1.err" || true
+        return 1
+    fi
+    foo_v1=$(printf '%s\n' "$foo_v1" | tail -n 1)
+    if ! foo_v2=$(timeout 900 nix build --no-link --print-out-paths \
+            "path:$snap2/termux-flake#foo" 2>"$fx/build-v2.err"); then
+        bad "fixture foo: build v2 desde flake local"
+        tail -n 5 "$fx/build-v2.err" || true
+        return 1
+    fi
+    foo_v2=$(printf '%s\n' "$foo_v2" | tail -n 1)
+    if [ -x "$foo_v1/bin/foo" ] && [ "$("$foo_v1/bin/foo" 2>/dev/null)" = "foo-1" ] \
+            && [ -x "$foo_v2/bin/foo" ] && [ "$("$foo_v2/bin/foo" 2>/dev/null)" = "foo-2" ]; then
+        ok "fixture foo: derivaciones v1/v2 reales y ejecutables ($foo_v1, $foo_v2)"
+    else
+        bad "fixture foo: derivaciones v1/v2 no ejecutan como se espera"
+        return 1
+    fi
+    fx_write_snapshot "$snap1" "$catalog_src" "foo" "1.0" "$foo_v1"
+    fx_write_snapshot "$snap2" "$catalog_src" "foo" "2.0" "$foo_v2"
+
+    local foo_conf="$PREFIX/etc/foo.conf" foo_conf_user=0
+    local links_v1="$HOME/android-full-foo-links-v1.txt"
+    local links_up="$HOME/android-full-foo-links-upgrade.txt"
+    local gen_v1='' gen_v2='' link_v2=''
+
+    if ! fx_set_current "$snap1"; then
+        bad "fixture foo: no se pudo activar snapshot v1 en current"
+        fx_set_current "$orig_current" || true
+        return 1
+    fi
+    run_expect "pkg install foo (fixture v1)" 900 pkg install foo
+    expect_exact "foo v1 ejecuta tras pkg install" "foo-1" 60 foo
+    if profile_json_has_path "$foo_v1"; then
+        ok "pkg install foo: perfil JSON contiene el path v1"
+    else
+        bad "pkg install foo: perfil JSON sin el path v1"
+    fi
+    if pkg_has foo; then
+        ok "pkg list-installed muestra foo (fixture v1)"
+    else
+        bad "pkg list-installed no muestra foo (fixture v1)"
+    fi
+    if profile_json_provenance_ok "$foo_v1" "termux" "foo"; then
+        ok "pkg install foo: procedencia flake conservada (originalUrl/attrPath)"
+    else
+        bad "pkg install foo: sin procedencia flake en manifest.json"
+    fi
+    profile_generation_links "$profile" > "$links_v1"
+    cp "$links_v1" "$links_up"
+    gen_v1=$(profile_target "$profile" 2>/dev/null || true)
+
+    if [ -L "$foo_conf" ]; then
+        bad "conffile foo: $foo_conf es enlace al store (nix-support/control/conffiles no llegó a la generación)"
+    elif [ -f "$foo_conf" ] && grep -q 'foo-conf-1' "$foo_conf" 2>/dev/null; then
+        ok "conffile foo: instalado como fichero regular (v1)"
+        if printf 'usuario-m13\n' >> "$foo_conf" 2>/dev/null && grep -q 'usuario-m13' "$foo_conf"; then
+            foo_conf_user=1
+            ok "conffile foo: modificación del usuario aplicada"
+        else
+            bad "conffile foo: no se pudo modificar el conffile"
+        fi
+    else
+        bad "conffile foo: ausente o contenido inesperado en $foo_conf"
+    fi
+
+    if ! fx_set_current "$snap2"; then
+        bad "fixture foo: no se pudo activar snapshot v2 en current"
+    fi
+    run_expect "pkg upgrade (fixture foo v1->v2)" 900 pkg upgrade
+    expect_exact "foo v2 ejecuta tras pkg upgrade" "foo-2" 60 foo
+    if profile_json_has_path "$foo_v2" && ! profile_json_has_path "$foo_v1"; then
+        ok "pkg upgrade foo: nix profile list --json contiene v2 y no v1"
+    else
+        bad "pkg upgrade foo: nix profile list --json no refleja v2"
+    fi
+    if pkg_has foo; then
+        ok "pkg list-installed muestra foo tras pkg upgrade"
+    else
+        bad "pkg list-installed no muestra foo tras pkg upgrade"
+    fi
+    if profile_json_provenance_ok "$foo_v2" "termux" "foo"; then
+        ok "pkg upgrade foo: procedencia flake conservada tras v1->v2"
+    else
+        bad "pkg upgrade foo: procedencia flake perdida tras v1->v2"
+    fi
+    expect_out "pkg info foo refleja el path v2" "$foo_v2" 60 pkg info foo
+    profile_generation_links "$profile" > "$links_up.foo"
+    if check_single_new_generation "$links_up" "$links_up.foo" "$profile"; then
+        ok "pkg upgrade foo: una sola generación nueva visible y previas conservadas"
+    else
+        bad "pkg upgrade foo: generaciones inesperadas (esperado 1 nueva, 0 retiradas)"
+    fi
+    gen_v2=$(profile_target "$profile" 2>/dev/null || true)
+    link_v2=$(basename "$(readlink "$profile" 2>/dev/null || true)")
+    if [ -n "$gen_v2" ] && [ "$gen_v2" != "$gen_v1" ]; then
+        ok "pkg upgrade foo: generación v2 distinta de la v1"
+    else
+        bad "pkg upgrade foo: la generación no cambió"
+    fi
+    if [ "$foo_conf_user" -eq 1 ]; then
+        if [ ! -L "$foo_conf" ] && [ -f "$foo_conf" ] && grep -q 'usuario-m13' "$foo_conf"; then
+            ok "conffile foo: modificación del usuario sobrevive a pkg upgrade"
+        else
+            bad "conffile foo: modificación del usuario perdida en pkg upgrade"
+        fi
+    else
+        skip "conffile foo: supervivencia en pkg upgrade no comprobable (fallo previo)"
+    fi
+
+    run_expect "pkg rollback (fixture foo v2->v1)" 900 pkg rollback
+    expect_exact "foo v1 vuelve tras pkg rollback" "foo-1" 60 foo
+    if profile_json_has_path "$foo_v1" && ! profile_json_has_path "$foo_v2"; then
+        ok "pkg rollback foo: nix profile list --json vuelve a v1"
+    else
+        bad "pkg rollback foo: nix profile list --json no vuelve a v1"
+    fi
+    if [ -n "$gen_v1" ] && [ "$(profile_target "$profile" 2>/dev/null || true)" = "$gen_v1" ] \
+            && [ -n "$link_v2" ] && [ -L "$prof_dir/$link_v2" ]; then
+        ok "pkg rollback foo: perfil vuelve a la generación v1 y conserva la v2"
+    else
+        bad "pkg rollback foo: generación v1 no restaurada o enlace v2 perdido"
+    fi
+    if [ "$foo_conf_user" -eq 1 ]; then
+        if [ ! -L "$foo_conf" ] && [ -f "$foo_conf" ] && grep -q 'usuario-m13' "$foo_conf"; then
+            ok "conffile foo: modificación del usuario sobrevive a pkg rollback"
+        else
+            bad "conffile foo: modificación del usuario perdida en pkg rollback"
+        fi
+    else
+        skip "conffile foo: supervivencia en pkg rollback no comprobable (fallo previo)"
+    fi
+
+    # nix profile upgrade --all / rollback sobre procedencia flake en un perfil
+    # adicional (historial limpio: v1 es la única generación anterior a v2).
+    local foo_prof="$HOME/android-full-foo-profile-$$"
+    local links_f1="$HOME/android-full-foo-prof-links-v1.txt"
+    local links_f2="$HOME/android-full-foo-prof-links-upgrade.txt"
+    local gen_f1='' gen_f2='' link_f2=''
+    if ! fx_set_current "$snap1"; then
+        bad "fixture foo: no se pudo volver a snapshot v1 para perfil adicional"
+    fi
+    run_expect "nix profile add --profile foo termux#foo (fixture v1)" 900 \
+        nix profile add --profile "$foo_prof" termux#foo
+    expect_exact "foo v1 del perfil adicional ejecuta" "foo-1" 60 "$foo_prof/bin/foo"
+    profile_generation_links "$foo_prof" > "$links_f1"
+    gen_f1=$(profile_target "$foo_prof" 2>/dev/null || true)
+    if profile_json_has_path "$foo_v1" "$foo_prof"; then
+        ok "nix profile add foo: perfil adicional contiene v1"
+    else
+        bad "nix profile add foo: perfil adicional sin v1"
+    fi
+    if ! fx_set_current "$snap2"; then
+        bad "fixture foo: no se pudo activar snapshot v2 para perfil adicional"
+    fi
+    run_expect "nix profile upgrade --all (fixture flake v1->v2)" 900 \
+        nix profile upgrade --profile "$foo_prof" --all
+    expect_exact "foo v2 del perfil adicional ejecuta" "foo-2" 60 "$foo_prof/bin/foo"
+    profile_generation_links "$foo_prof" > "$links_f2"
+    if check_single_new_generation "$links_f1" "$links_f2" "$foo_prof"; then
+        ok "nix profile upgrade --all: una sola generación nueva visible y previa conservada"
+    else
+        bad "nix profile upgrade --all: generaciones inesperadas en perfil adicional"
+    fi
+    if profile_json_has_path "$foo_v2" "$foo_prof"; then
+        ok "nix profile upgrade --all: perfil adicional contiene v2"
+    else
+        bad "nix profile upgrade --all: perfil adicional sin v2"
+    fi
+    if profile_json_provenance_ok "$foo_v2" "termux" "foo" "$foo_prof"; then
+        ok "nix profile upgrade --all: procedencia flake conservada (originalUrl/attrPath)"
+    else
+        bad "nix profile upgrade --all: procedencia flake perdida"
+    fi
+    if [ "$("$PREFIX/bin/foo" 2>/dev/null)" = "foo-1" ]; then
+        ok "perfil adicional: upgrade no altera \$PREFIX (foo del principal sigue v1)"
+    else
+        bad "perfil adicional: nix profile upgrade alteró \$PREFIX"
+    fi
+    gen_f2=$(profile_target "$foo_prof" 2>/dev/null || true)
+    link_f2=$(basename "$(readlink "$foo_prof" 2>/dev/null || true)")
+    run_expect "nix profile rollback --profile foo (fixture flake v2->v1)" 900 \
+        nix profile rollback --profile "$foo_prof"
+    expect_exact "foo v1 vuelve tras nix profile rollback del perfil adicional" "foo-1" 60 "$foo_prof/bin/foo"
+    if profile_json_has_path "$foo_v1" "$foo_prof" \
+            && [ -n "$gen_f1" ] \
+            && [ "$(profile_target "$foo_prof" 2>/dev/null || true)" = "$gen_f1" ]; then
+        ok "nix profile rollback foo: perfil adicional vuelve a la generación v1"
+    else
+        bad "nix profile rollback foo: perfil adicional no vuelve a v1"
+    fi
+
+    if fx_set_current "$orig_current" \
+            && [ "$(readlink "$current_link" 2>/dev/null || true)" = "$orig_current" ]; then
+        ok "fixture foo: enlace current restaurado ($orig_current)"
+    else
+        bad "fixture foo: no se pudo restaurar el enlace current"
+    fi
+
+    echo "== Fase D: GC de generaciones y cierres"
+    local v2_manifest_ok=0
+    if [ -n "$gen_v2" ] && [ -f "$gen_v2/manifest.json" ] \
+            && python3 - "$gen_v2/manifest.json" "$foo_v2" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+want = sys.argv[2]
+for el in data.get("elements", {}).values():
+    if want in (el.get("storePaths", []) or []):
+        sys.exit(0)
+sys.exit(1)
+PY
+    then
+        v2_manifest_ok=1
+    fi
+    run_expect "nix store gc (fixture v1/v2 y perfiles)" 1200 nix store gc
+    if [ -x "$foo_v1/bin/foo" ] && [ "$("$foo_v1/bin/foo" 2>/dev/null)" = "foo-1" ]; then
+        ok "foo v1 sigue presente y ejecutable tras nix store gc"
+    else
+        bad "foo v1 no sobrevive a nix store gc"
+    fi
+    if [ "$("$PREFIX/bin/foo" 2>/dev/null)" = "foo-1" ]; then
+        ok "foo activo en \$PREFIX ejecuta tras nix store gc"
+    else
+        bad "foo activo en \$PREFIX roto tras nix store gc"
+    fi
+    if [ "$v2_manifest_ok" -eq 1 ] && [ -n "$link_v2" ] \
+            && [ -L "$prof_dir/$link_v2" ] \
+            && [ -x "$foo_v2/bin/foo" ] && [ "$("$foo_v2/bin/foo" 2>/dev/null)" = "foo-2" ]; then
+        ok "generación antigua v2 enlazada conserva su path tras GC ($link_v2)"
+    else
+        bad "generación antigua v2 o su path no sobrevive a GC"
+    fi
+    local -a active_paths=()
+    mapfile -t active_paths < <(profile_json_paths 2>/dev/null || true)
+    local closure_missing=0 cpath
+    if [ ${#active_paths[@]} -gt 0 ]; then
+        while IFS= read -r cpath; do
+            [ -n "$cpath" ] || continue
+            if [ ! -e "$cpath" ]; then
+                closure_missing=1
+                echo "cerrado ausente tras GC: $cpath"
+            fi
+        done < <(timeout 120 nix-store --query --requisites "${active_paths[@]}" 2>/dev/null || true)
+    else
+        closure_missing=1
+    fi
+    if [ "$closure_missing" -eq 0 ]; then
+        ok "cierre del perfil completo tras nix store gc"
+    else
+        bad "cierre del perfil incompleto tras nix store gc"
+    fi
+    expect_exact "hello ejecuta tras GC (fase D)" "Hello, world!" 60 hello
+    expect_out "nano ejecuta tras GC (fase D)" "GNU nano" 60 nano --version
+    expect_out "git ejecuta tras GC (fase D)" "git version" 60 git --version
+    if [ -x "$HOME/alt-profile/bin/hello" ]; then
+        expect_exact "hello de alt-profile conservado tras GC" "Hello, world!" 60 "$HOME/alt-profile/bin/hello"
+    else
+        bad "hello de alt-profile ausente tras GC"
+    fi
+    if [ -x "$foo_prof/bin/foo" ] \
+            && [ "$("$foo_prof/bin/foo" 2>/dev/null)" = "foo-1" ]; then
+        ok "perfil adicional foo conserva v1 ejecutable tras GC"
+    else
+        bad "perfil adicional foo roto tras GC"
+    fi
+    if [ -n "$gen_f2" ] && [ -n "$link_f2" ] \
+            && [ -L "$(dirname "$foo_prof")/$link_f2" ] && [ -d "$gen_f2" ]; then
+        ok "perfil adicional foo conserva su generación v2 tras GC"
+    else
+        bad "perfil adicional foo perdió su generación v2 tras GC"
+    fi
+
+    echo "== Fase D: concurrencia pkg + nix profile (flock perfil/estado)"
+    local nano_elem
+    nano_elem=$(profile_element_for nano 2>/dev/null || true)
+    [ -n "$nano_elem" ] || nano_elem=nano
+    local log_p1="$HOME/android-full-conc-pkg-ripgrep.log"
+    local log_p2="$HOME/android-full-conc-nix-remove-nano.log"
+    local log_p3="$HOME/android-full-conc-pkg-nano.log"
+    local log_p4="$HOME/android-full-conc-alt-add.log"
+    : > "$log_p1"; : > "$log_p2"; : > "$log_p3"; : > "$log_p4"
+    timeout 900 pkg install ripgrep > "$log_p1" 2>&1 &
+    local pid1=$!
+    sleep 0.3
+    local overlap1=0
+    kill -0 "$pid1" 2>/dev/null && overlap1=1
+    timeout 900 nix profile remove "$nano_elem" > "$log_p2" 2>&1 &
+    local pid2=$!
+    local rc1=0 rc2=0
+    wait "$pid1"; rc1=$?
+    wait "$pid2"; rc2=$?
+    if [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ]; then
+        ok "concurrencia perfil por defecto: pkg install ripgrep + nix profile remove $nano_elem (solapamiento=$overlap1)"
+    else
+        bad "concurrencia perfil por defecto falló (pkg rc=$rc1, nix rc=$rc2, solapamiento=$overlap1)"
+        tail -n 10 "$log_p1" "$log_p2" || true
+    fi
+    if timeout 60 nix profile list --json > "$HOME/android-full-conc-profile.json" 2>/dev/null \
+            && python3 - "$HOME/android-full-conc-profile.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+if not isinstance(data.get("elements"), dict):
+    sys.exit(1)
+PY
+    then
+        ok "concurrencia: nix profile list --json legible tras operaciones simultáneas"
+    else
+        bad "concurrencia: nix profile list --json ilegible"
+    fi
+    if timeout 60 pkg list-installed > "$HOME/android-full-conc-pkg-list.txt" 2>&1 \
+            && pkg_has ripgrep && ! pkg_has nano; then
+        ok "concurrencia: pkg list-installed coherente (ripgrep presente, nano ausente)"
+    else
+        bad "concurrencia: pkg list-installed incoherente"
+        tail -n 10 "$HOME/android-full-conc-pkg-list.txt" 2>/dev/null || true
+    fi
+    if profile_has '-ripgrep-' && ! profile_has '-nano-' && profile_has '-hello-'; then
+        ok "concurrencia: nix profile list coherente (ripgrep presente, nano ausente, hello intacto)"
+    else
+        bad "concurrencia: nix profile list incoherente"
+    fi
+    if locks_free "$profile.lock" "$state_lock"; then
+        ok "concurrencia: sin locks retenidos en perfil/estado tras el solapamiento"
+    else
+        bad "concurrencia: queda un lock retenido en perfil/estado"
+    fi
+
+    local alt2="$HOME/android-full-alt-profile2-$$"
+    timeout 900 pkg install nano > "$log_p3" 2>&1 &
+    pid1=$!
+    sleep 0.3
+    local overlap2=0
+    kill -0 "$pid1" 2>/dev/null && overlap2=1
+    timeout 900 nix profile add --profile "$alt2" termux#ripgrep > "$log_p4" 2>&1 &
+    pid2=$!
+    rc1=0; rc2=0
+    wait "$pid1"; rc1=$?
+    wait "$pid2"; rc2=$?
+    if [ "$rc1" -eq 0 ] && [ "$rc2" -eq 0 ]; then
+        ok "concurrencia perfil adicional: pkg install nano + nix profile add --profile (solapamiento=$overlap2)"
+    else
+        bad "concurrencia perfil adicional falló (pkg rc=$rc1, nix rc=$rc2, solapamiento=$overlap2)"
+        tail -n 10 "$log_p3" "$log_p4" || true
+    fi
+    if timeout 60 nix profile list --profile "$alt2" --json > "$HOME/android-full-alt2.json" 2>/dev/null \
+            && profile_has '-ripgrep-' "$alt2" && profile_json_has_path "$foo_v1"; then
+        ok "concurrencia: perfil adicional JSON válido y perfil principal legible"
+    else
+        bad "concurrencia: perfil adicional o principal ilegible"
+    fi
+    local alt2_rg=''
+    if [ -x "$alt2/bin/rg" ]; then
+        alt2_rg="$alt2/bin/rg"
+    elif [ -x "$alt2/bin/ripgrep" ]; then
+        alt2_rg="$alt2/bin/ripgrep"
+    fi
+    if [ -n "$alt2_rg" ]; then
+        expect_out "ripgrep del perfil adicional concurrente ejecuta" "ripgrep" 60 "$alt2_rg" --version
+    else
+        bad "ripgrep ausente en perfil adicional concurrente"
+    fi
+    if pkg_has nano && pkg_has ripgrep; then
+        ok "concurrencia: paquete principal actualizado (nano y ripgrep presentes)"
+    else
+        bad "concurrencia: estado principal incompleto tras pkg install nano"
+    fi
+    if locks_free "$profile.lock" "$state_lock" "$alt2.lock"; then
+        ok "concurrencia: sin locks retenidos tras perfil adicional"
+    else
+        bad "concurrencia: queda un lock retenido tras perfil adicional"
+    fi
+}
+
 if [ "$PHASE_C" -eq 1 ]; then
     phase_c_checks
+    phase_d_checks
     finish
 fi
 
