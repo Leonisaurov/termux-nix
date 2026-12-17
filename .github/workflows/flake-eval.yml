@@ -17,7 +17,9 @@ on:
       - 'scripts/gen-flake.py'
       - 'scripts/termux-apt-to-nix.py'
       - 'ci/flake-eval.sh'
+      - 'nix/termuxpkgs/**'
       - 'tests/test_gen_flake.py'
+      - 'tests/test_termuxpkgs.py'
       - '.github/workflows/flake-eval.yml'
 
 concurrency:

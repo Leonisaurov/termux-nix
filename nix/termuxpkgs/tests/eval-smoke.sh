@@ -82,7 +82,7 @@ let
     "patchelf" "git"
   ];
   missing = builtins.filter (n: !(builtins.hasAttr n pkgs)) required;
-  mock = n: { outPath = "/nix/store/00000000000000000000000000000000-termux-${n}"; };
+  mock = n: { outPath = "/nix/store/00000000000000000000000000000000-termux-\${n}"; };
   overrides = builtins.listToAttrs
     (map (n: { name = n; value = mock n; }) missing);
   tp = import (builtins.toPath "$lib_dir/default.nix") {
