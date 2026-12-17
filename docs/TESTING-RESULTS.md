@@ -116,3 +116,19 @@ del port:
 | `user-envs` (B10) | precondición del harness, no del port | reproducido el error exacto de `test.lock` sin crear `$profiles`; con la precondición del harness upstream, 18 PASS / 0 FAIL y 7 generaciones (`dev/user-envs-repro.sh`, Termux Runtime). Con `--profile android` el builder no abre `/dev/ptmx` (restricción del runtime, no de Nix en Android) |
 
 Los 21 SKIP son del propio harness (sandbox/daemon/ssh/overlays).
+
+## Validación nivel 2 / benchmarks (M13) — PENDIENTE de ejecución real
+
+Procedimiento, entradas y qué verifica cada modo:
+[`docs/ANDROID-VALIDATION.md`](ANDROID-VALIDATION.md).
+
+- `.github/workflows/android-emulator.yml` `mode=full`
+  (`ci/android-full.sh`): instalación normal (`prepare --artifact URL
+  --manifest URL` + `install --swap --yes`) en un AVD desechable y matriz
+  `pkg` ↔ `nix profile`; salida `PASS/FAIL/SKIP` + `RESULTADO: FAILS=N`
+  (artefacto `full.log`). **Sin ejecutar todavía.**
+- `mode=bench` (`ci/android-bench.sh`): benchmarks con
+  `TERMUX_NIX_TIMING=1`, TSV `operation/seconds/notes` y resumen; artefacto
+  `bench.log`. **Sin ejecutar todavía.**
+- No hay resultados que registrar aquí hasta que corra el workflow en un AVD;
+  no usar tiempos del AVD como si fueran del teléfono.

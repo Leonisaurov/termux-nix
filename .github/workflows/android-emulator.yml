@@ -9,6 +9,8 @@ name: android-emulator
 #
 #   smoke   -> nix --version, prefetch local, copy de hello desde la cache
 #   seccomp -> rev.1 (sin parche) debe morir por SIGSYS; rev.2 debe funcionar
+#   full    -> instalación normal (prepare/install --swap) + matriz funcional
+#   bench   -> instalación normal si hace falta + benchmarks TERMUX_NIX_TIMING=1
 
 on:
   workflow_dispatch:
@@ -18,10 +20,14 @@ on:
         default: '33'
         required: false
       mode:
-        description: 'smoke | seccomp'
+        description: 'smoke | seccomp | full | bench'
         type: choice
-        options: [smoke, seccomp]
+        options: [smoke, seccomp, full, bench]
         default: smoke
+      release_tag:
+        description: 'Release del bootstrap para full/bench (default m12)'
+        default: 'm12'
+        required: false
       bootstrap_url:
         description: 'Bootstrap x86_64 tar.gz (vacío: Release bootstrap)'
         default: ''
@@ -45,7 +51,9 @@ env:
 jobs:
   emulator:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # full/bench ejecutan la matriz funcional y los benchmarks en el AVD además
+    # del arranque del emulador; se deja margen sobre los 120 min históricos.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
 
@@ -149,6 +157,7 @@ jobs:
           adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok; uname -m; id'
 
       - name: Download and verify bootstrap
+        if: inputs.mode != 'full' && inputs.mode != 'bench'
         id: boot
         env:
           BOOT_URL: ${{ inputs.bootstrap_url }}
@@ -168,6 +177,7 @@ jobs:
           ls -lh "$RUNNER_TEMP/bootstrap.tar.gz"
 
       - name: Push bootstrap into Termux and extract
+        if: inputs.mode != 'full' && inputs.mode != 'bench'
         run: |
           set -euo pipefail
           adb push "$RUNNER_TEMP/bootstrap.tar.gz" /data/local/tmp/bootstrap.tar.gz
@@ -180,6 +190,7 @@ jobs:
           adb shell run-as com.termux chmod 755 files/home/termux-prepare.sh
 
       - name: Install Termux packages the bootstrap needs
+        if: inputs.mode != 'full' && inputs.mode != 'bench'
         run: |
           set -euo pipefail
           timeout 900 adb shell run-as com.termux files/usr/bin/bash \
@@ -188,11 +199,53 @@ jobs:
       - name: Push CI scripts
         run: |
           set -euo pipefail
-          for f in ci/android-smoke.sh ci/android-seccomp.sh; do
+          for f in ci/android-smoke.sh ci/android-seccomp.sh \
+                   ci/android-full.sh ci/android-bench.sh; do
+            [ -f "$f" ] || continue
             adb push "$f" "/data/local/tmp/$(basename "$f")"
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
             adb shell run-as com.termux chmod 755 "files/home/$(basename "$f")"
           done
+
+      - name: Run full integration inside Termux (normal install + matrix)
+        if: inputs.mode == 'full'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          # Fase A la hace el propio script como un usuario normal: descarga del
+          # Release (release_tag/URL), prepare con manifiesto firmado e install
+          # --swap --yes. Termux base se prepara dentro (mirror oficial/pkg).
+          timeout 7200 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-full.sh \
+            | tee "$RUNNER_TEMP/full.log"
+
+      - name: Run benchmarks inside Termux (installs bootstrap if needed)
+        if: inputs.mode == 'bench'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          # En modo bench android-bench.sh instala el bootstrap normal con
+          # android-full.sh --install-only si el prefijo aún no lo tiene y
+          # luego mide con TERMUX_NIX_TIMING=1 en una sesión de login.
+          timeout 7200 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-bench.sh \
+            | tee "$RUNNER_TEMP/bench.log"
 
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
@@ -253,6 +306,8 @@ jobs:
             ${{ runner.temp }}/devices.txt
             ${{ runner.temp }}/smoke.log
             ${{ runner.temp }}/seccomp.log
+            ${{ runner.temp }}/full.log
+            ${{ runner.temp }}/bench.log
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/getprop.txt
