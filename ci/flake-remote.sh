@@ -353,7 +353,7 @@ PY
 else
     gh_reason=$(head -n 3 "$tmp/github.err" | tr '\n' ' ' | cut -c1-200)
     if [ "$gh_rc" -eq 124 ] || grep -qiE \
-            'could not resolve host|failed to connect|connection timed out|network is unreachable|unable to access|tls|ssl|proxy|http [0-9]{3}|failed to download|connection reset|timed out|no route to host' \
+            'could not resolve host|failed to connect|connection timed out|network is unreachable|unable to access|tls|ssl|proxy|http error [0-9]{3}|api rate limit exceeded|rate limit|failed to download|connection reset|timed out|no route to host' \
             "$tmp/github.err"; then
         skip "input github ($github_repo) omitido por red/tiempo (rc=$gh_rc): $gh_reason"
     else
