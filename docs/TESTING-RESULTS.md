@@ -186,7 +186,7 @@ Procedimiento, entradas y qué verifica cada modo:
     narinfo-index verificados.
 - M14 local: `tests/test_classify_autonomy` (47), `tests/test_s2_adapt` (11),
   `tests/test_gen_flake`, `tests/test_termuxpkgs`, `tests/test_m13_profile`
-  (26), `tests/test_activation` (69 fast y fallback) y suite completa 416+
-  OK (419 tests, 1 skip por `nix-instantiate` ausente).
+  (26), `tests/test_activation` (69 fast y fallback) y suite completa
+  **419 OK** (1 skip por `nix-instantiate` ausente).
 - Nota: los tiempos son del AVD x86_64, no del teléfono físico; no usar como
   si fueran del teléfono.
