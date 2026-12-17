@@ -488,10 +488,10 @@ text = '''{
           LDFLAGS = "--sysroot=${sysroot} -resource-dir=${resourceDir} -fuse-ld=lld -fno-termux-rpath";
         };
         preBuild = ''
-          echo "DBG uid=$(id -u) pwd=$PWD TMPDIR=${TMPDIR:-unset} HOME=${HOME:-unset} NIX_BUILD_TOP=${NIX_BUILD_TOP:-unset}"
-          ls -ld "$PWD" "${TMPDIR:-/nonexistent}" 2>&1 || true
-          ( touch "${TMPDIR:-/nonexistent}/.probe" && echo "DBG touch ok" ) 2>&1 || true
-          ( mkfifo "${TMPDIR:-/nonexistent}/.probe-fifo" && echo "DBG mkfifo ok" ) 2>&1 || true
+          echo "DBG uid=$(id -u) pwd=$PWD TMPDIR=$TMPDIR HOME=$HOME NIX_BUILD_TOP=$NIX_BUILD_TOP"
+          ls -ld "$PWD" "$TMPDIR" 2>&1 || true
+          ( touch "$TMPDIR/.probe" && echo "DBG touch ok" ) 2>&1 || true
+          ( mkfifo "$TMPDIR/.probe-fifo" && echo "DBG mkfifo ok" ) 2>&1 || true
         '';
         meta = {
           description = "Build C real (Bionic) con el toolchain del catálogo";
