@@ -193,9 +193,28 @@ fi
 key=$(awk 'NF { printf "%s ", $0 }' "$work_dir/public.key" | sed 's/ *$//')
 [ -n "$key" ] || die "public.key sin clave utilizable"
 
-mkdir -p "$work_dir/nix-conf" "$work_dir/nix-state" "$work_dir/nix-log"
 mkdir -p "$store_dir"
-cat > "$work_dir/nix-conf/nix.conf" <<EOF
+# Si el llamador (p.ej. flake-eval.yml) ya preparó el store lógico y su
+# estado/config Nix, reutilizalos: NO se crea una DB nueva sobre un store ya
+# poblado ni se sobrescribe su nix.conf. En ejecución aislada se crea un
+# work_dir propio con store/estado/config nuevos.
+reuse_state=0
+if [ -n "${NIX_STATE_DIR:-}" ] && [ -n "${NIX_CONF_DIR:-}" ] \
+        && [ -f "$NIX_CONF_DIR/nix.conf" ] && [ -d "$NIX_STATE_DIR" ] \
+        && [ -n "${NIX_STORE_DIR:-}" ] \
+        && [ "$(cd "$NIX_STORE_DIR" 2>/dev/null && pwd -P)" = "$(cd "$store_dir" && pwd -P)" ]; then
+    reuse_state=1
+fi
+if [ "$reuse_state" -eq 1 ]; then
+    export NIX_STORE_DIR="$store_dir"
+    export NIX_STATE_DIR="${NIX_STATE_DIR}"
+    export NIX_LOG_DIR="${NIX_LOG_DIR:-$work_dir/nix-log}"
+    export NIX_CONF_DIR="${NIX_CONF_DIR}"
+    mkdir -p "$NIX_LOG_DIR"
+    echo "s2-canaries: reutiliza NIX_STATE_DIR/NIX_CONF_DIR heredados (store compartido)" >&2
+else
+    mkdir -p "$work_dir/nix-conf" "$work_dir/nix-state" "$work_dir/nix-log"
+    cat > "$work_dir/nix-conf/nix.conf" <<EOF
 experimental-features = nix-command flakes
 build-users-group =
 sandbox = false
@@ -210,15 +229,14 @@ connect-timeout = 10
 stalled-download-timeout = 60
 filetransfer-retry-attempts = 3
 EOF
-
-export NIX_STORE_DIR="$store_dir"
-export NIX_STATE_DIR="$work_dir/nix-state"
-export NIX_LOG_DIR="$work_dir/nix-log"
-export NIX_CONF_DIR="$work_dir/nix-conf"
-
-if ! timeout 120 "$nix_store_bin" --init > "$work_dir/init.log" 2>&1; then
-    cat "$work_dir/init.log" >&2 || true
-    die "nix-store --init falló"
+    export NIX_STORE_DIR="$store_dir"
+    export NIX_STATE_DIR="$work_dir/nix-state"
+    export NIX_LOG_DIR="$work_dir/nix-log"
+    export NIX_CONF_DIR="$work_dir/nix-conf"
+    if ! timeout 120 "$nix_store_bin" --init > "$work_dir/init.log" 2>&1; then
+        cat "$work_dir/init.log" >&2 || true
+        die "nix-store --init falló"
+    fi
 fi
 
 status_file="$work_dir/status.tsv"

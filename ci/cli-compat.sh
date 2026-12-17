@@ -507,6 +507,7 @@ builtins.derivation {
   name = "cli-compat-dep";
   system = "$system";
   builder = "/bin/sh";
+  PATH = "/usr/bin:/bin";
   args = [ "-c" "mkdir -p \$out; echo dep-ok > \$out/dep.txt" ];
 }
 EOF
@@ -518,6 +519,7 @@ builtins.derivation {
   name = "cli-compat-main";
   system = "$system";
   builder = "/bin/sh";
+  PATH = "/usr/bin:/bin";
   args = [
     "-c"
     "echo cli-compat-log-marker; mkdir -p \$out; echo \${dep} > \$out/ref.txt; echo main-ok > \$out/main.txt"
@@ -529,6 +531,7 @@ builtins.derivation {
   name = "cli-compat-repair";
   system = "$system";
   builder = "/bin/sh";
+  PATH = "/usr/bin:/bin";
   args = [ "-c" "mkdir -p \$out; echo repair-ok > \$out/repair.txt" ];
 }
 EOF
@@ -842,6 +845,7 @@ if command -v git > /dev/null 2>&1; then
       name = "cli-compat-prof-$ver";
       system = "$system";
       builder = "/bin/sh";
+      PATH = "/usr/bin:/bin";
       args = [ "-c" "mkdir -p \$out; echo $ver > \$out/version" ];
     };
   };

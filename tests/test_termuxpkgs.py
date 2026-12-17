@@ -151,7 +151,8 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             "nix derivation show",
             "inputs.drvs",
             "nix build hello reutiliza el outPath publicado",
-            "sin .deb",
+            "sin ningún .deb en el store",
+            "-name '*.deb'",
         ):
             self.assertIn(token, smoke, f"eval-smoke.sh no contiene {token!r}")
 

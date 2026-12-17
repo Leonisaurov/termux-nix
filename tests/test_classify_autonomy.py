@@ -317,10 +317,14 @@ class ClassifyTests(unittest.TestCase):
         self.assertIn("symlink-prefix", self.types(res))
 
     def test_symlink_absolute_to_store_and_system_autonomous(self):
+        # Symlink a store existente (bajo el prefijo indicado) es autónomo.
+        pfx = self.tmp / "prefix-store"
+        target = pfx / "nix/store/abc-foo/lib/libfoo.so"
+        target.parent.mkdir(parents=True)
+        target.write_text("lib", encoding="utf-8")
         (self.root / "lib").mkdir()
-        os.symlink(f"{PREFIX}/nix/store/abc-foo/lib/libfoo.so",
-                   self.root / "lib/libfoo.so")
-        res = self.classify()
+        os.symlink(str(target), self.root / "lib/libfoo.so")
+        res = mod.classify_root(self.root, prefix=str(pfx))
         self.assertEqual(res["class"], "autonomous", res["reasons"])
         self.assertIn("symlink-store", self.types(res))
 
@@ -330,6 +334,24 @@ class ClassifyTests(unittest.TestCase):
         res2 = mod.classify_root(root2)
         self.assertEqual(res2["class"], "autonomous", res2["reasons"])
         self.assertIn("symlink-system", self.types(res2))
+
+    def test_symlink_absolute_store_dangling_is_rebuild_required(self):
+        # /nix/store/foo colgante no puede ser autonomous (fail-closed): en
+        # Termux el store lógico es $PREFIX/nix/store y el symlink está roto.
+        (self.root / "lib").mkdir()
+        os.symlink("/nix/store/abcdefghijklmnopqrstuvwxyz012345-foo/lib/libfoo.so",
+                   self.root / "lib/libfoo.so")
+        res = self.classify()
+        self.assertEqual(res["class"], "rebuild-required", res["reasons"])
+        self.assertIn("symlink-dangling", self.types(res))
+        # También un symlink al store del prefijo cuyo destino no existe.
+        root2 = self.tmp / "root-dangling-prefix"
+        root2.mkdir()
+        os.symlink(f"{PREFIX}/nix/store/abc-missing/lib/libx.so",
+                   root2 / "libx.so")
+        res2 = mod.classify_root(root2)
+        self.assertEqual(res2["class"], "rebuild-required", res2["reasons"])
+        self.assertIn("symlink-dangling", self.types(res2))
 
     def test_symlink_absolute_external_is_rebuild_required(self):
         (self.root / "lib").mkdir()

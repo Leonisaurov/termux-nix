@@ -338,10 +338,14 @@ if [ -n "$hello_out" ]; then
             fail "nix build hello devolvió '$built' (esperado $hello_out)"
         fi
         store_dir=$(dirname "$hello_out")
-        if find "$store_dir" -maxdepth 1 -name '*-termux-hello-*.deb' -print -quit 2>/dev/null | grep -q .; then
-            fail "build de hello descargó el .deb"
+        # Cualquier .deb (el inputSrc de la derivación fachada es
+        # <hash>-termux-hello-...deb) en el store indica que se descargó el
+        # paquete en vez de sustituir el outPath firmado. Se comprueba todo el
+        # store lógico, no solo un nombre concreto.
+        if find "$store_dir" -maxdepth 1 \( -name '*.deb' -o -name '*-termux-*.deb' \) -print -quit 2>/dev/null | grep -q .; then
+            fail "build de hello descargó un .deb en el store"
         else
-            pass "build de hello sin .deb en el store"
+            pass "build de hello sin ningún .deb en el store"
         fi
     else
         fail "nix build hello desde la cache firmada"

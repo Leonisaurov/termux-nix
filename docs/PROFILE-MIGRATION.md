@@ -224,19 +224,14 @@ Sin wrappers que sustituyan la CLI de Nix: se usan los comandos nativos de
   `nix-support/control/conffiles` con `$PREFIX/etc/foo.conf`. El script
   exige que quede como fichero regular (falla si es un enlace al store),
   aplica una modificación del usuario y comprueba que sobrevive a `pkg
-  upgrade` v1→v2 y a `pkg rollback` v2→v1. **Riesgo detectado por análisis
-  (pendiente de run)**: `nix profile` construye la generación con
-  `buildenv.cc` (`src/libstore/builtins/buildenv.cc:70`), que omite
-  `nix-support/`; por tanto `termux-nix-activate` no ve
-  `$GENERATION/nix-support/control/conffiles` (solo lee ese fichero en
-  `read_conffiles` y en las llamadas de `activate`/`apply_delta`). Si el run
-  confirma que `$PREFIX/etc/foo.conf` es un enlace, el paso FAIL será
-  evidencia real del defecto. Parche sugerido (fuera de este cambio; no se
-  toca `scripts/termux-nix*`): en `termux-nix-activate`, tras
-  `generation_targets`, agregar los conffiles de cada
-  `$pkgdir/nix-support/control/conffiles` de los paquetes de la generación
-  (además del fichero de generación si existe) y usar esa unión en
-  `read_conffiles`/fast-path.
+  upgrade` v1→v2 y a `pkg rollback` v2→v1. `nix profile` construye la
+  generación con `buildEnv` (`src/libstore/builtins/buildenv.cc:70`), que
+  omite `nix-support/`; `scripts/termux-nix-activate` ya calcula la unión de
+  conffiles desde los paquetes de la generación (además del fichero
+  `$GENERATION/nix-support/control/conffiles` si existe) en activación
+  fresca/delta y en `link-fresh`/`link-delta` (commit `5488c45`, tests en
+  `tests/test_activation.py::test_package_conffiles_without_generation_nix_support`
+  con fast y fallback).
 - **Tests locales**: `tests/test_m13_profile.py` verifica `bash -n`, la
   presencia de todas las aserciones anteriores y ejecuta con casos simulados
   el bloque Python de `check_single_new_generation` (1 nueva/0 retiradas,

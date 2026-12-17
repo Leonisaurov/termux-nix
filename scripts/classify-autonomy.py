@@ -819,6 +819,28 @@ def _analyze_symlink(rel: str, path: Path, root: Path, prefix: str,
     target_norm = posixpath.normpath(target)
     if target_norm.startswith("/nix/store/") or target_norm.startswith(
             prefix_norm + "/nix/store/"):
+        # Fail-closed: un symlink a un store Nix debe resolverse a un path
+        # existente; si está colgante (p.ej. /nix/store/... en Termux, donde
+        # el store lógico es $PREFIX/nix/store) no se marca autónomo.
+        try:
+            os.stat(target_norm)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                findings.append(finding(
+                    "rebuild-required", rel, "symlink-cycle",
+                    f"ciclo de symlinks al store: {target_norm}",
+                ))
+            elif exc.errno in (errno.ENOENT, errno.ENOTDIR):
+                findings.append(finding(
+                    "rebuild-required", rel, "symlink-dangling",
+                    f"symlink a store colgante: {target_norm}",
+                ))
+            else:
+                findings.append(finding(
+                    "rebuild-required", rel, "symlink-unreadable",
+                    f"no se pudo resolver symlink al store {target_norm}: {exc}",
+                ))
+            return
         findings.append(finding(
             "autonomous", rel, "symlink-store",
             f"symlink a store Nix: {target_norm}",
