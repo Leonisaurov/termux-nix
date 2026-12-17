@@ -77,11 +77,26 @@ if [ -z "$flake" ]; then
 fi
 ok "flake local: $flake"
 
+# La biblioteca termuxpkgs que se valida debe ser la del commit bajo prueba,
+# no la copia de un snapshot publicado anterior (que podría no tener los
+# cambios). El workflow empuja nix/termuxpkgs del repo a esta ruta.
+tp_src="$HOME/android-m15-termuxpkgs"
+if [ ! -f "$tp_src/default.nix" ]; then
+    bad "falta $tp_src/default.nix (copia de nix/termuxpkgs del repo); no se valida la del flake publicado"
+    finish
+fi
+if ! grep -q 'LD_LIBRARY_PATH = ldLibraryPath;' "$tp_src/default.nix"; then
+    bad "termuxpkgs del repo no contiene el export LD_LIBRARY_PATH esperado ($tp_src)"
+    finish
+fi
+ok "termuxpkgs del repositorio: $tp_src"
+rm -rf "$HOME/android-m15-flake"
+
 # Herramientas del catálogo: se materializan desde la cache firmada. El
 # builder y coreutils bastan para la derivación de humo (las rutas del
 # derivación son las outPath reales del flake, no fachadas inventadas).
 tools_log="$HOME/android-m15-tools.log"
-if timeout 900 nix build --no-link --print-out-paths \
+if timeout 600 nix build --no-link --print-out-paths \
         termux#bash termux#coreutils > "$tools_log" 2>&1; then
     n_tools=$(grep -c '^/data/data/com.termux/files/usr/nix/store/' "$tools_log" || true)
     [ "$n_tools" -ge 2 ] && ok "nix build termux#bash termux#coreutils ($n_tools salidas)" \
@@ -120,10 +135,14 @@ try:
     packages = data.get("packages") or {}
     if not isinstance(packages, dict) or not packages:
         raise ValueError("catalog.json sin paquetes")
+    has_deps = any(isinstance(v, dict) and "deps" in v
+                   for v in packages.values())
+    if not has_deps:
+        raise ValueError("catalog.json sin campo deps")
     missing_roots = [r for r in roots if r not in packages]
     if missing_roots:
-        print("aviso: raíces ausentes del catálogo: " + ", ".join(missing_roots),
-              file=sys.stderr)
+        raise ValueError("raíces ausentes del catálogo: "
+                         + ", ".join(missing_roots))
     seen = set()
     stack = [r for r in roots if r in packages]
     while stack:
@@ -139,7 +158,11 @@ try:
     names = sorted(seen)
 except Exception as exc:  # sin catalog.json/deps: fallback medido
     print(f"aviso: usando cierre de fallback ({exc})", file=sys.stderr)
-    names = sorted(set(fallback))
+    try:
+        cat_pkgs = json.load(open(catalog_path)).get("packages") or {}
+    except Exception:
+        cat_pkgs = {}
+    names = sorted(n for n in set(fallback) if n in cat_pkgs)
 for name in names:
     print(name)
 PY
@@ -152,7 +175,7 @@ mapfile -t tool_names < "$tool_names_file"
 tool_installables=()
 for n in "${tool_names[@]}"; do tool_installables+=("termux#$n"); done
 printf '== cierre toolchain (%s): %s\n' "${#tool_names[@]}" "${tool_names[*]}" > "$tool_log"
-if timeout 2400 nix build --no-link --print-out-paths "${tool_installables[@]}" \
+if timeout 1800 nix build --no-link --print-out-paths "${tool_installables[@]}" \
         >> "$tool_log" 2>&1; then
     n_tool_paths=$(grep -Ec '^/.*/nix/store/[0-9a-z]{32}-' "$tool_log" || true)
     if [ "$n_tool_paths" -ge "${#tool_names[@]}" ]; then
@@ -215,8 +238,9 @@ if not (inc / "stdio.h").is_file():
     raise SystemExit(f"ndk-sysroot sin include/stdio.h: {ndk}")
 if not lib.is_dir():
     raise SystemExit(f"ndk-sysroot sin lib/: {ndk}")
-if not (clang / "bin" / "clang").exists() and not (clang / "bin" / "clang-21").exists():
-    raise SystemExit(f"clang sin bin/clang en {clang}")
+if not (clang / "bin" / "clang").exists():
+    found = list((clang / "bin").glob("clang*")) if (clang / "bin").is_dir() else []
+    raise SystemExit(f"clang sin bin/clang en {clang}; encontrados: {found}")
 if not (lld / "bin" / "ld.lld").exists():
     # lld puede exponer lbin/ld.lld; buscar como diagnóstico
     found = list(lld.glob("bin/*lld*"))
@@ -297,6 +321,8 @@ proj="$HOME/android-m15-flake"
 sys="$(uname -m)-android"
 rm -rf "$proj"
 mkdir -p "$proj/src"
+cp -r "$tp_src" "$proj/tp"
+rm -rf "$proj/tp/tests"
 
 cat > "$proj/src/hello.c" <<'EOF'
 #include <stdio.h>
@@ -342,7 +368,7 @@ text = '''{
     let
       system = "__SYSTEM__";
       pkgs = termux.packages.${system};
-      tp = import "${termux}/termuxpkgs/default.nix" {
+      tp = import ./tp/default.nix {
         inherit pkgs system;
       };
 
@@ -421,7 +447,7 @@ PY
 if [ -f "$proj/flake.nix" ]; then ok "proyecto flake creado ($sys)"; else bad "no se creó $proj/flake.nix"; finish; fi
 
 build_log="$HOME/android-m15-build.log"
-out=$(timeout 1200 nix build --no-link --print-out-paths "path:$proj#native" 2> "$build_log") \
+out=$(timeout 600 nix build --no-link --print-out-paths "path:$proj#native" 2> "$build_log") \
     || { bad "nix build path:$proj#native (mkDerivation nativa)"; tail -n 30 "$build_log"; out=""; }
 if [ -n "$out" ] && [ -x "$out/bin/tp-smoke" ]; then
     if "$out/bin/tp-smoke" | grep -q 'termuxpkgs-native-ok'; then
@@ -436,7 +462,7 @@ fi
 # Build C real: Makefile + clang/binutils del catálogo, ELF Bionic ejecutable
 # sin LD_LIBRARY_PATH extra y sin RUNPATH hacia $PREFIX/lib.
 c_log="$HOME/android-m15-c-build.log"
-c_out=$(timeout 1800 nix build --no-link --print-out-paths "path:$proj" 2> "$c_log") \
+c_out=$(timeout 900 nix build --no-link --print-out-paths "path:$proj" 2> "$c_log") \
     || { bad "nix build path:$proj (C con toolchain del catálogo)"; tail -n 40 "$c_log"; c_out=""; }
 if [ -n "$c_out" ] && [ -x "$c_out/bin/tp-c" ]; then
     c_bin="$c_out/bin/tp-c"
@@ -452,18 +478,88 @@ if [ -n "$c_out" ] && [ -x "$c_out/bin/tp-c" ]; then
     else
         bad "tp-c no ejecuta o salida inesperada: $c_run"
     fi
-    if python3 - "$c_bin" "$PREFIX/lib" <<'PY'
+    if python3 - "$c_bin" "$PREFIX/lib" "${cenv}" "$HOME/android-m15-sysroot" \
+            "$HOME/android-m15-resource" <<'PY'
+import json
+import struct
 import sys
 
-data = open(sys.argv[1], "rb").read()
-needle = sys.argv[2].encode()
-if needle in data:
-    raise SystemExit(f"referencia a prefijo prohibida en el binario: {sys.argv[2]}")
+path, prefix_lib, cenv_path = sys.argv[1], sys.argv[2], sys.argv[3]
+forbidden = [prefix_lib.encode()]
+try:
+    cenv = json.load(open(cenv_path))
+    for key in ("sysroot", "resource_dir"):
+        if cenv.get(key):
+            forbidden.append(str(cenv[key]).encode())
+except Exception:
+    pass
+for extra in sys.argv[4:]:
+    if extra:
+        forbidden.append(extra.encode())
+data = open(path, "rb").read()
+for needle in forbidden:
+    if needle and needle in data:
+        raise SystemExit(
+            f"referencia prohibida en el binario: {needle.decode(errors='replace')}")
+if data[:4] != b"\x7fELF":
+    raise SystemExit("no es ELF")
+if data[4] != 2 or data[5] != 1:
+    raise SystemExit(f"ELF no soportado (class={data[4]} data={data[5]})")
+e_phoff = struct.unpack_from("<Q", data, 32)[0]
+e_phentsize = struct.unpack_from("<H", data, 54)[0]
+e_phnum = struct.unpack_from("<H", data, 56)[0]
+loads = []
+dyn = None
+for i in range(e_phnum):
+    off = e_phoff + i * e_phentsize
+    p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = \
+        struct.unpack_from("<IIQQQQQQ", data, off)
+    if p_type == 1:
+        loads.append((p_vaddr, p_offset, p_filesz))
+    elif p_type == 2:
+        dyn = (p_offset, p_filesz)
+
+def v2o(addr):
+    for v, o, sz in loads:
+        if v <= addr < v + sz:
+            return o + (addr - v)
+    return None
+
+rpaths = []
+if dyn is not None:
+    doff, dsz = dyn
+    strtab = None
+    entries = []
+    for pos in range(doff, doff + dsz, 16):
+        if pos + 16 > len(data):
+            break
+        tag, val = struct.unpack_from("<QQ", data, pos)
+        if tag == 0:
+            break
+        entries.append((tag, val))
+    for tag, val in entries:
+        if tag == 5:
+            strtab = val
+    if strtab is not None:
+        soff = v2o(strtab)
+        if soff is not None:
+            for tag, val in entries:
+                if tag in (15, 29):  # DT_RPATH, DT_RUNPATH
+                    start = soff + val
+                    end = data.find(b"\0", start)
+                    if end < 0:
+                        end = len(data)
+                    rpaths.append(data[start:end].decode(errors="replace"))
+for rp in rpaths:
+    for e in [x for x in rp.split(":") if x]:
+        if not e.startswith("$ORIGIN"):
+            raise SystemExit(f"RUNPATH/RPATH no permitido en el binario: {rp}")
+print("RUNPATH=" + (":".join(rpaths) if rpaths else "(ninguno)"))
 PY
     then
-        ok "tp-c sin RUNPATH/rpath hacia $PREFIX/lib"
+        ok "tp-c sin RUNPATH/rpath hacia $PREFIX/lib/sysroot (ELF dynamic verificado)"
     else
-        bad "tp-c referencia $PREFIX/lib (rpath/runpath no relocalizado)"
+        bad "tp-c con rpath/runpath o referencia prohibida (ver mensaje)"
     fi
 else
     if [ -n "$c_out" ]; then
@@ -475,7 +571,7 @@ else
 fi
 
 dfile="$HOME/android-m15-devshell.log"
-if timeout 900 nix develop "path:$proj" --command bash -c \
+if timeout 600 nix develop "path:$proj" --command bash -c \
         'command -v mkdir >/dev/null && printf "M15_SHELL_HOOK=%s\n" "$shellHook"' \
         > "$dfile" 2>&1 \
         && grep -q 'M15_SHELL_HOOK=echo termux-mkShell-ok' "$dfile"; then

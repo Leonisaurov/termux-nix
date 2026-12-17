@@ -156,6 +156,27 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                 f"bash -n falló en {script.relative_to(ROOT)}:\n{result.stderr}",
             )
 
+    def test_ci_m15_importa_termuxpkgs_del_repositorio(self):
+        text = CI_M15.read_text()
+        self.assertIn('tp_src="$HOME/android-m15-termuxpkgs"', text)
+        self.assertIn('LD_LIBRARY_PATH = ldLibraryPath;', text)
+        self.assertIn('cp -r "$tp_src" "$proj/tp"', text)
+        self.assertIn('import ./tp/default.nix', text)
+        self.assertNotIn('import "${termux}/termuxpkgs/default.nix"', text)
+        wf = (ROOT / ".github" / "workflows" / "android-emulator.yml").read_text()
+        self.assertIn('adb push nix/termuxpkgs', wf)
+        self.assertIn('files/home/android-m15-termuxpkgs', wf)
+
+    def test_ci_m15_verifica_runpath_dinamico_y_fallback(self):
+        text = CI_M15.read_text()
+        self.assertIn('DT_RPATH, DT_RUNPATH', text)
+        self.assertIn('RUNPATH/RPATH no permitido', text)
+        self.assertIn('catalog.json sin campo deps', text)
+        self.assertIn('termuxpkgs del repositorio', text)
+        import re
+        timeouts = [int(x) for x in re.findall(r'timeout (\d+) ', text)]
+        self.assertLessEqual(sum(timeouts), 7200, timeouts)
+
     def test_example_flake_consume_termux_y_termuxpkgs(self):
         text = (TP / "examples" / "hello-flake" / "flake.nix").read_text()
         self.assertIn("termux", text)

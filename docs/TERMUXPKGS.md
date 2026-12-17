@@ -147,16 +147,22 @@ y `hostPlatform`/`buildPlatform` mínimos.
   `lld` en `nativeBuildInputs` (o `overrides`) para tener `ld.lld` en `PATH`.
   `ci/android-m15.sh` materializa el cierre transitivo de
   `clang/binutils/make/pkg-config/patchelf` desde `deps` de `catalog.json`
-  (con lista medida de fallback), prepara en `$HOME` un sysroot fusionado
-  (`usr/include` y `usr/lib` -> `ndk-sysroot`) y un `resource-dir` fusionado
+  (con lista medida de fallback filtrada por el catálogo si faltan `deps` o
+  raíces), prepara en `$HOME` un sysroot fusionado (`usr/include` y
+  `usr/lib` -> `ndk-sysroot`) y un `resource-dir` fusionado
   (`include` de `clang` + `lib/linux` de `libcompiler-rt`), y compila un
   `hello.c` real con `--sysroot`, `-resource-dir`, `-fuse-ld=lld` y
   `-fno-termux-rpath` (evita incrustar el sysroot transitorio como RUNPATH).
-  El binario resultante se ejecuta sin `LD_LIBRARY_PATH` extra y debe ser ELF
-  sin referencias a `$PREFIX/lib`. La relocalización real del toolchain en
-  AVD (alineación de 16 KiB en Android 15+, `/system/bin/linker64`, headers
-  Bionic) está **implementada en el script pero pendiente de ejecutar en
-  AVD**; ver limitaciones.
+  El binario resultante se ejecuta sin `LD_LIBRARY_PATH` extra; el test
+  verifica ELF, ausencia de bytes de `$PREFIX/lib`/sysroot/resource y, con un
+  parser ELF64 de la sección dinámica, que no hay `DT_RPATH`/`DT_RUNPATH`
+  fuera de `$ORIGIN`. El workflow empuja `nix/termuxpkgs` del commit bajo
+  prueba a `$HOME/android-m15-termuxpkgs` y el script exige esa copia (no la
+  del flake publicado en el snapshot, que puede ser anterior) y comprueba que
+  contiene el export `LD_LIBRARY_PATH = ldLibraryPath`. La relocalización real
+  del toolchain en AVD (alineación de 16 KiB en Android 15+,
+  `/system/bin/linker64`, headers Bionic) está **implementada en el script
+  pero pendiente de ejecutar en AVD**; ver limitaciones.
 - **Shebangs y nombres**: un shebang hacia el store de Termux puede superar
   el límite clásico de 255 bytes del kernel Android; se recomienda nombres
   cortos y wrappers (ver `docs/ANDROID-CONSTRAINTS.md`). `setup.sh` reescribe
@@ -318,9 +324,10 @@ sandbox, verificadas con Nix 2.36 real.
   `libcompiler-rt` (`lib/clang/*/lib/linux/libclang_rt.builtins-*.a`),
   `clang` (`lib/clang/*/include/stddef.h` y `bin/clang`), `lld/bin/ld.lld`,
   y que `/system/lib64` (vía patch de Termux) resuelva `libc.so` al enlazar.
-  El binario final se comprueba sin `LD_LIBRARY_PATH` y sin `$PREFIX/lib`
-  incrustado; cualquier fallo de descubrimiento o de link corta con error y
-  log (`$HOME/android-m15-*.log`).
+  El binario final se comprueba sin `LD_LIBRARY_PATH`, sin `$PREFIX/lib` ni
+  rutas del sysroot incrustadas y sin `DT_RPATH`/`DT_RUNPATH` ajenos a
+  `$ORIGIN` (parser ELF64 dinámico); cualquier fallo de descubrimiento o de
+  link corta con error y log (`$HOME/android-m15-*.log`).
 - **`inputDrvs` incompletos** para dependencias del catálogo (fachadas sin
   contexto de string): `mkDerivation` no garantiza que Nix materialice o
   sustituya los `buildInputs` del catálogo antes de construir; el usuario

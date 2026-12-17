@@ -758,7 +758,16 @@ EOF
         fi
     fi
     if ! command -v git >/dev/null 2>&1; then
-        run_expect "pkg install git (reintento tras interrupción)" 1500 pkg install git
+        local git_log="$HOME/android-full-git-retry.log"
+        echo "== pkg install git (reintento tras interrupción)"
+        if timeout 1500 pkg install git > "$git_log" 2>&1; then
+            ok "pkg install git (reintento tras interrupción)"
+        else
+            local git_rc=$?
+            bad "pkg install git (reintento tras interrupción) (rc=$git_rc)"
+            tail -n 30 "$git_log" || true
+            ls -l "$PREFIX/bin/git" 2>&1 || true
+        fi
     fi
     if timeout 300 nix-store --verify --check-contents >/dev/null 2>&1; then
         ok "nix-store --verify --check-contents tras interrupción"
