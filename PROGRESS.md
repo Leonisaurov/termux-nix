@@ -2593,7 +2593,24 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
   - M15 C real: primer run `49985344874` **FAILS=4** por error de sintaxis
     Nix (`dynamic attribute 'x86_64-android' already defined` por repetir
     `packages.${system}.*`); corregido en `8d5b5b3` (un attrset por clave
-    dinámica). Run `49987384513` relanzado; resultado en la línea de cierre.
+    dinámica). Run `49987384513` **FAILS=1**: el `nix build` del cierre del
+    toolchain (35 paquetes) agotó los 1800 s sin salida (en
+    `49985344874` el mismo paso había tardado 15 s; causa no determinada,
+    posible descarga colgada); se baja el timeout a 1200 s con `-k 15` y se
+    añade diagnóstico (`tail` del log, lista de paquetes, nº de paths del
+    store) en `7aadf8f`; relanzado como `49993119778`.
+  - **Optimización de activación** (commit `9d3182a`, pendiente de medir en
+    AVD): `termux-nix-activate` añade fast path Python3 (`_nix_activate.py`
+    encapsulado) para `generation_targets`/`journal_targets` y
+    `link-fresh`/`link-delta` en lote (symlinks atómicos, dirs, records
+    equivalentes del journal; casos especiales y fallback bash intactos;
+    `TERMUX_NIX_ACTIVATE_PYTHON=0` o PATH sin python3 fuerza fallback).
+    Tests `FastPathTests` (equivalencia fast/fallback de journal, enlaces y
+    rollback; rutas con espacio/backslash/tab; conteo de forks por fichero):
+    `python3 -m unittest tests.test_activation tests.test_m13_profile
+    tests.test_bootstrap_switch` → 116 OK; fallback `test_activation` 62 OK.
+    Crítico en curso; siguiente: reconstruir bootstrap m13 con el motor nuevo
+    y `mode=bench` para medir tiempos reales.
   - `mode=bench`: script y modo existentes; ejecución pendiente (los
     timestamps del run `49957396505` ya dan medición real de AVD: pkg update
     4 s; pkg install/remove/rollback y nix profile add/remove/rollback
