@@ -86,6 +86,9 @@ prepare_base_termux() {
     mkdir -p "$PREFIX/etc/apt" 2>/dev/null || true
     printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
         > "$PREFIX/etc/apt/sources.list" 2>/dev/null || true
+    # termux-tools puede re-seleccionar un mirror aleatorio (algunos devuelven
+    # 404 en Packages): con NO_MIRROR_SELECT se respeta el mirror oficial.
+    export TERMUX_PKG_NO_MIRROR_SELECT=1
 
     local attempt=1 updated=0
     while [ "$attempt" -le 3 ]; do

@@ -9,6 +9,7 @@ set -u
 # "Mirror sync in progress?" y el pkg install falla). Se fija el oficial.
 printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
   > /data/data/com.termux/files/usr/etc/apt/sources.list
+export TERMUX_PKG_NO_MIRROR_SELECT=1
 for intento in 1 2 3; do
   yes | pkg update && break
   echo "pkg update falló (intento $intento); reintentando"
