@@ -577,15 +577,32 @@ else
   mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
   upload_files=("$NARINFO_INDEX_TAR" "$STATE_FILE")
   if [ "$all_processed" -eq 1 ]; then
+    # Los assets del Release son compartidos por las dos arquitecturas:
+    # catálogo y snapshot deben llevar $ARCH en el nombre o una publicación
+    # concurrente de x86_64 y aarch64 se pisa y falla (HTTP 404/422).
     upload_files+=("$MANIFEST_OUT")
-    # Un catalog.tsv vacío rompe la subida (HTTP 400): solo con contenido.
-    if [ -s "$CATALOG_OUT" ]; then upload_files+=("$CATALOG_OUT"); fi
-    for sig in "$CATALOG_OUT.sig" "$MANIFEST_OUT.sig"; do
-      if [ -f "$sig" ]; then upload_files+=("$sig"); fi
-    done
-    for snapfile in "$INDEX/snapshot.json" "$INDEX/snapshot.json.sig"; do
-      if [ -f "$snapfile" ]; then upload_files+=("$snapfile"); fi
-    done
+    assets_dir=$WORK/root-assets-$ARCH
+    rm -rf "$assets_dir" && mkdir -p "$assets_dir"
+    if [ -s "$CATALOG_OUT" ]; then
+      # Un catalog.tsv vacío rompe la subida (HTTP 400): solo con contenido.
+      cp "$CATALOG_OUT" "$assets_dir/catalog-$ARCH.tsv"
+      upload_files+=("$assets_dir/catalog-$ARCH.tsv")
+      if [ -f "$CATALOG_OUT.sig" ]; then
+        cp "$CATALOG_OUT.sig" "$assets_dir/catalog-$ARCH.tsv.sig"
+        upload_files+=("$assets_dir/catalog-$ARCH.tsv.sig")
+      fi
+    fi
+    if [ -f "$MANIFEST_OUT.sig" ]; then
+      upload_files+=("$MANIFEST_OUT.sig")
+    fi
+    if [ -f "$INDEX/snapshot.json" ]; then
+      cp "$INDEX/snapshot.json" "$assets_dir/snapshot-$ARCH.json"
+      upload_files+=("$assets_dir/snapshot-$ARCH.json")
+      if [ -f "$INDEX/snapshot.json.sig" ]; then
+        cp "$INDEX/snapshot.json.sig" "$assets_dir/snapshot-$ARCH.json.sig"
+        upload_files+=("$assets_dir/snapshot-$ARCH.json.sig")
+      fi
+    fi
   fi
   ok=0
   for attempt in 1 2 3; do

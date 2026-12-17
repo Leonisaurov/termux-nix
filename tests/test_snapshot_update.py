@@ -284,5 +284,21 @@ class SnapshotUpdateTests(unittest.TestCase):
         self.assertEqual(self.current_snapshot_dir().name, sid)
 
 
+class PublishSharedAssetTests(unittest.TestCase):
+    """El Release catalog-cache es compartido por x86_64 y aarch64: los
+    metadatos que se suben a su raíz deben llevar la arquitectura en el
+    nombre o las dos publicaciones concurrentes se pisan."""
+
+    def test_assets_de_metadatos_llevan_arch(self):
+        script = (Path(__file__).resolve().parent.parent
+                  / "scripts" / "publish-cache.sh").read_text()
+        self.assertIn('catalog-$ARCH.tsv', script)
+        self.assertIn('snapshot-$ARCH.json', script)
+        self.assertIn('cp "$INDEX/snapshot.json" "$assets_dir/snapshot-$ARCH.json"',
+                      script)
+        self.assertNotIn('upload_files+=("$CATALOG_OUT")', script)
+        self.assertNotIn('upload_files+=("$INDEX/snapshot.json")', script)
+
+
 if __name__ == "__main__":
     unittest.main()
