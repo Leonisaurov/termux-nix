@@ -2599,18 +2599,33 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
     posible descarga colgada); se baja el timeout a 1200 s con `-k 15` y se
     añade diagnóstico (`tail` del log, lista de paquetes, nº de paths del
     store) en `7aadf8f`; relanzado como `49993119778`.
-  - **Optimización de activación** (commit `9d3182a`, pendiente de medir en
-    AVD): `termux-nix-activate` añade fast path Python3 (`_nix_activate.py`
-    encapsulado) para `generation_targets`/`journal_targets` y
-    `link-fresh`/`link-delta` en lote (symlinks atómicos, dirs, records
-    equivalentes del journal; casos especiales y fallback bash intactos;
-    `TERMUX_NIX_ACTIVATE_PYTHON=0` o PATH sin python3 fuerza fallback).
-    Tests `FastPathTests` (equivalencia fast/fallback de journal, enlaces y
-    rollback; rutas con espacio/backslash/tab; conteo de forks por fichero):
-    `python3 -m unittest tests.test_activation tests.test_m13_profile
-    tests.test_bootstrap_switch` → 116 OK; fallback `test_activation` 62 OK.
-    Crítico en curso; siguiente: reconstruir bootstrap m13 con el motor nuevo
-    y `mode=bench` para medir tiempos reales.
+  - **Optimización de activación** (commits `9d3182a`, `a938195`, `4109379`;
+    crítico APROBÓ tras corregir 3 hallazgos): `termux-nix-activate` añade
+    fast path Python3 (`_nix_activate.py` encapsulado) para
+    `generation_targets`/`journal_targets` y `link-fresh`/`link-delta` en
+    lote (symlinks atómicos, dirs, records equivalentes del journal; casos
+    especiales y fallback bash intactos; `TERMUX_NIX_ACTIVATE_PYTHON=0` o
+    PATH sin python3 fuerza fallback; `TERMUX_NIX_ACTIVATE_PYTHON_LOG`
+    permite a los tests afirmar que fast se usó). Correcciones del crítico:
+    `realpath_f` fiel a `readlink -f` (colgante con padre inexistente/bucle
+    -> None; test con postinst sin doble mantenimiento), `LD_LIBRARY_PATH`
+    exportado antes del probe python, probe exige `os.path.realpath(strict=)`
+    (Python ≥3.10). Tests: `test_activation` 63 OK (fast y fallback), más
+    m13/bootstrap 116 OK. Bootstrap x86_64 m13 reconstruido en run
+    `49997165808` (sha256 `79e88527…`, snapshot publicado verificado).
+  - **Benchmarks reales post-optimización** (run `49997853197`, commit
+    `4109379`, bootstrap m13 `79e88527…`, `RESULTADO: BENCH OK`):
+    `pkg_update` 4.23 s; `pkg_install_hello_cold` **26.8 s** (antes 140.2;
+    `link` 106→1.68 s); `pkg_install_ripgrep_cold` **33.6 s** (antes 113.2;
+    `delta_scan` 50.9→21.9 s, `link` 53.1→0.51 s); `pkg_install_git_deps_cold`
+    32.2 s (antes 121.3); `pkg_upgrade_noop` 23.8 s; `pkg_reinstall_hello`
+    5.7 s; `pkg_remove_ripgrep` 32.2 s (antes 115.0); warm ripgrep 30.4 s
+    (antes 111.9); `pkg_remove_hello` 31.8 s (antes 112.5); `pkg_rollback`
+    27.8 s (antes 117.1); `nix_profile_add_ripgrep` 26.4 s (antes 110.3);
+    `activation_activate` **5.86 s** (antes 42.2; `delta_scan` 39→1.57 s);
+    `nix_store_gc` 0.11 s. Cuello restante: `delta_scan` 22–25 s (bucles bash
+    sobre journal/b_files y realpath) y `unlink` 3.8 s; siguiente candidato
+    si se busca instalación en <10 s.
   - `mode=bench`: script y modo existentes; ejecución pendiente (los
     timestamps del run `49957396505` ya dan medición real de AVD: pkg update
     4 s; pkg install/remove/rollback y nix profile add/remove/rollback

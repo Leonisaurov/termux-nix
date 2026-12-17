@@ -2,13 +2,15 @@
 
 Estado de ejecución real (2026-12-17): `mode=full` run `49985348325` (commit
 `396fc62`, bootstrap m13) **FAILS=0**; `mode=bench` run `49985351993`
-**RESULTADO: BENCH OK** con TSV real (p. ej. `pkg_update` 2.16 s,
-`pkg_install_hello_cold` 140.2 s, `activation_activate` 42.2 s); `mode=m15`
-run `49965058332` **FAILS=0** (instalación normal + `mkDerivation`/`mkShell`
-nativos en AVD) y la ampliación de build C real tiene run propio. Este
-documento describe el procedimiento, las entradas y lo que verifica; no
-contiene resultados inventados. Los resultados se registran también en
-`docs/TESTING-RESULTS.md` / `PROGRESS.md`.
+(baseline) y `49997853197` (post fast path Python3 de activación, bootstrap
+`49997165808`) **RESULTADO: BENCH OK** con TSV real: `pkg_update` 4.23 s,
+`pkg_install_hello_cold` 26.8 s, `pkg_install_ripgrep_cold` 33.6 s,
+`activation_activate` 5.86 s (delta_scan 1.57 s), `link` de transacción
+0.5–1.7 s; `mode=m15` run `49965058332` **FAILS=0** (instalación normal +
+`mkDerivation`/`mkShell` nativos en AVD) y la ampliación de build C real tiene
+run propio. Este documento describe el procedimiento, las entradas y lo que
+verifica; no contiene resultados inventados. Los resultados se registran
+también en `docs/TESTING-RESULTS.md` / `PROGRESS.md`.
 
 Entorno: `.github/workflows/android-emulator.yml` levanta un AVD x86_64 con KVM
 y la APK debug de Termux (`run-as`, uid de app). Es el nivel 2 de validación;
