@@ -1,8 +1,11 @@
 # Validación en AVD: nivel 2 y benchmarks (M13)
 
-Estado de ejecución real (2026-12-17): `mode=m15` run `49965058332`
-**FAILS=0** (instalación normal + `mkDerivation`/`mkShell` nativos en AVD);
-`mode=full` run `49966061421` en curso y `mode=bench` pendiente. Este
+Estado de ejecución real (2026-12-17): `mode=full` run `49985348325` (commit
+`396fc62`, bootstrap m13) **FAILS=0**; `mode=bench` run `49985351993`
+**RESULTADO: BENCH OK** con TSV real (p. ej. `pkg_update` 2.16 s,
+`pkg_install_hello_cold` 140.2 s, `activation_activate` 42.2 s); `mode=m15`
+run `49965058332` **FAILS=0** (instalación normal + `mkDerivation`/`mkShell`
+nativos en AVD) y la ampliación de build C real tiene run propio. Este
 documento describe el procedimiento, las entradas y lo que verifica; no
 contiene resultados inventados. Los resultados se registran también en
 `docs/TESTING-RESULTS.md` / `PROGRESS.md`.
@@ -94,8 +97,9 @@ misma sesión" sea real):
 - `nix profile remove` de hello: desaparece de `pkg list-installed`.
 - `nix profile rollback` restaura hello y ejecuta; tras `pkg remove hello`,
   `pkg rollback` restaura hello y ejecuta.
-- `pkg install vim` (paquete con dependencias); `vim --version`,
-  `pkg list-installed`, `pkg info vim`, `pkg files vim`.
+- `pkg install nano` (paquete con dependencias; sustituye a `vim`, cuya
+  activación superaba el timeout en AVD); `nano --version`,
+  `pkg list-installed`, `pkg info nano`, `pkg files nano`.
 - `pkg upgrade` no-op. El upgrade con cambio de versión se marca `SKIP`
   honesto si el catálogo del AVD no tiene dos versiones del mismo paquete.
 - `pkg reinstall hello` y ejecución.

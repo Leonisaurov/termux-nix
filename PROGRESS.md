@@ -2548,7 +2548,7 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
     `classify-autonomy.py --catalog-tsv --store-dir --arch` y wrapper
     `ci/s2-classify.sh` con esas opciones; `docs/S2-AUTONOMY.md` actualizado;
     tests 55 en los dos módulos (322 suite local). Crítico M14: 2 rondas;
-    hallazgos `evidence:false/0` y wrapper corregidos en `949eb12` y
+    hallazgos `evidence:false/0` y wrapper corregidos en `aa429d3` y
     `33c008d`; APROBADO. Pendiente real: correr el clasificador sobre store
     extraído en AVD y adaptar canarios path-adaptable/wrapper.
   - **M15 C real** commit `949eb12` + fixes `396fc62`: `termuxpkgs` exporta
@@ -2564,9 +2564,36 @@ y M16 (matriz de compatibilidad y pruebas) sin compilaciones locales.
     corregido en `396fc62`: workflow empuja `nix/termuxpkgs` del commit a
     `$HOME/android-m15-termuxpkgs`, el script exige esa copia, concurrency
     del workflow por `mode`, y diagnóstico de reintento git en full.
-  - Runs AVD lanzados con `396fc62`: `m15` `49985344874`, `full`
-    `49985348325`, `bench` `49985351993` (en curso; resultados en la línea
-    de cierre).
+  - **Cierre M13 en AVD (run `49985348325`, commit `396fc62`, bootstrap m13)**:
+    **`RESULTADO: FAILS=0`**. Pasaron fase A normal (swap), fase B (login
+    shell, PATH, shim `pkg`, perfil compartido, registro `termux`) y fase C:
+    `pkg update`, `pkg install hello`+ejecución, `nix profile list`/`--json`,
+    `pkg remove hello`+`pkg rollback`, `nix profile add termux#ripgrep` con
+    `rg` inmediato, `pkg list-installed`, `pkg remove ripgrep`,
+    `nix profile remove hello`, `nix profile rollback`+hello, `pkg install
+    nano`+ejecución+`pkg info/files`, `pkg upgrade` no-op, `pkg reinstall`,
+    perfil adicional `alt-profile`, `nix shell/run/search/eval/repl`, `nix
+    store gc`, `nix flake check` trivial, SIGKILL de `pkg install git` con
+    reintento (2m07) + `nix-store --verify --check-contents` + `git version`.
+    `pkg upgrade` con cambio de versión: SKIP honesto (catálogo sin dos
+    versiones).
+  - **Benchmarks reales en AVD (run `49985351993`, commit `396fc62`)**:
+    **`RESULTADO: BENCH OK`** (TSV en `docs/ANDROID-VALIDATION.md`/artefacto).
+    Tiempos: `pkg_update` 2.16 s; `pkg_install_hello_cold` 140.2 s
+    (`maint_pre` 22.3 s + `link` 106 s); `pkg_install_ripgrep_cold` 113.2 s
+    (`delta_scan` 50.9 s + `link` 53.1 s); `pkg_install_git_deps_cold`
+    121.3 s (`delta_scan` 57.1 s + `link` 56.8 s); `pkg_upgrade_noop` 20.6 s;
+    `pkg_reinstall_hello` 4.5 s; `pkg_remove_ripgrep` 115.0 s;
+    `pkg_install_ripgrep_warm` 111.9 s; `pkg_remove_hello` 112.5 s;
+    `pkg_rollback` 117.1 s; `nix_profile_add_ripgrep` 110.3 s;
+    `activation_activate` 42.2 s (`delta_scan` 39.0 s); `nix_store_gc`
+    0.09 s. Cuello de botella medido: `delta_scan` + `link` de
+    `termux-nix-activate` en bash (~50–110 s por transacción); siguiente
+    optimización atacar el motor de activación.
+  - M15 C real: primer run `49985344874` **FAILS=4** por error de sintaxis
+    Nix (`dynamic attribute 'x86_64-android' already defined` por repetir
+    `packages.${system}.*`); corregido en `8d5b5b3` (un attrset por clave
+    dinámica). Run `49987384513` relanzado; resultado en la línea de cierre.
   - `mode=bench`: script y modo existentes; ejecución pendiente (los
     timestamps del run `49957396505` ya dan medición real de AVD: pkg update
     4 s; pkg install/remove/rollback y nix profile add/remove/rollback
