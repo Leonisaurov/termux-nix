@@ -133,9 +133,11 @@ import os
 import sys
 
 catalog, store = sys.argv[1], sys.argv[2]
+# libc++ viene como semilla del bootstrap (runtime), no es una raíz del
+# toolchain de compilación que deba faltar en el store inicial.
 roots = [
     "clang", "binutils", "make", "pkg-config", "patchelf", "lld",
-    "llvm", "libcompiler-rt", "ndk-sysroot", "libc++",
+    "llvm", "libcompiler-rt", "ndk-sysroot",
 ]
 try:
     pkgs = json.load(open(catalog)).get("packages") or {}
@@ -590,7 +592,7 @@ import sys
 
 catalog, store = sys.argv[1], sys.argv[2]
 roots = ["clang", "binutils", "make", "pkg-config", "patchelf", "lld",
-         "llvm", "libcompiler-rt", "ndk-sysroot", "libc++"]
+         "llvm", "libcompiler-rt", "ndk-sysroot"]
 pkgs = (json.load(open(catalog)).get("packages") or {})
 missing = []
 for name in roots:

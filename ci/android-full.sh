@@ -867,6 +867,13 @@ PY
     fi
     expect_out "hello ejecuta tras nix profile rollback" "Hello, world!" 60 hello
 
+    # nano viene como semilla del bootstrap (puede ser una versión más nueva
+    # que la fila del catálogo publicado en este momento). Retirarlo primero
+    # permite probar la instalación real desde el catálogo sin una colisión
+    # de ficheros entre la semilla y la versión del catálogo.
+    if pkg_has nano; then
+        run_expect "pkg remove nano (preparación de pkg install)" 900 pkg remove nano
+    fi
     run_expect "pkg install nano (paquete con dependencias)" 1200 pkg install nano
     expect_out "nano ejecuta" "GNU nano" 60 nano --version
     if pkg_has nano; then
