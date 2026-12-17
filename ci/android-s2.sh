@@ -476,6 +476,17 @@ import sys
 from pathlib import Path
 
 classifier_path, root_s, prefix, patchelf = sys.argv[1:5]
+prefix = prefix.rstrip("/")
+store_prefix = prefix + "/nix/store"
+
+
+def mutable_prefix(value: str) -> bool:
+    """$PREFIX mutable (no una ruta del store Nix, que es válida)."""
+    if value.startswith("/nix/store/") or value.startswith(store_prefix + "/"):
+        return False
+    return value == prefix or value.startswith(prefix + "/")
+
+
 spec = importlib.util.spec_from_file_location("classify_autonomy", classifier_path)
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
@@ -517,14 +528,14 @@ for dirpath, dirnames, filenames in os.walk(root):
                 except Exception:
                     pass
             for entry in entries:
-                if entry == prefix or entry.startswith(prefix + "/"):
+                if mutable_prefix(entry):
                     violations.append(f"{rel}: RPATH/RUNPATH con prefijo: {entry}")
         elif b"\x00" not in data and data.startswith(b"#!"):
             script_count += 1
             first = data.split(b"\n", 1)[0].decode("utf-8", "replace")
             rest = first[2:].strip()
             interp = rest.split()[0] if rest else ""
-            if interp == prefix or interp.startswith(prefix + "/"):
+            if mutable_prefix(interp):
                 violations.append(f"{rel}: shebang con prefijo: {interp}")
 print(json.dumps({
     "root": str(root),
