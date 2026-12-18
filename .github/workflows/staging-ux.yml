@@ -13,6 +13,14 @@ on:
         type: choice
         options: [x86_64, aarch64]
         default: x86_64
+  # workflow_dispatch solo se acepta para workflows presentes en la rama por
+  # defecto; mientras el workflow sea temporal en la rama UX, se dispara por
+  # push controlado de este fichero o del marcador .staging-trigger.
+  push:
+    branches: [fix/m20-native-nix-ux]
+    paths:
+      - '.github/workflows/staging-ux.yml'
+      - '.staging-trigger'
 
 permissions:
   contents: write

@@ -46,9 +46,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | s2 | remote'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | remote'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, s2, remote]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, remote]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -63,7 +63,7 @@ on:
         default: ''
         required: false
       m15_pages_url:
-        description: 'URL base de staging para M15 (vacío: Pages oficial; p. ej. assets de una release prerelease)'
+        description: 'URL base de staging para M15/uxmigration (vacío: Pages oficial; p. ej. assets de una release prerelease)'
         default: ''
         required: false
       termux_apk_source:
@@ -752,6 +752,41 @@ jobs:
             adb shell run-as com.termux chmod 755 "files/home/scripts/$(basename "$s")"
           done
 
+      - name: Push branch scripts for UX migration
+        if: inputs.mode == 'uxmigration'
+        run: |
+          set -euo pipefail
+          tar -czf "$RUNNER_TEMP/branch-scripts.tar.gz" \
+            scripts/termux-nix scripts/termux-nix-activate \
+            scripts/termux-nix-bootstrap scripts/nix-bootstrap-init \
+            scripts/termux-nix-profile-hook scripts/termux-nix-reconcile.py \
+            scripts/audit-symlinks.py
+          adb push "$RUNNER_TEMP/branch-scripts.tar.gz" /data/local/tmp/branch-scripts.tar.gz
+          adb shell run-as com.termux mkdir -p files/home/branch-scripts
+          adb shell run-as com.termux files/usr/bin/tar -xzf \
+            /data/local/tmp/branch-scripts.tar.gz -C files/home/branch-scripts
+
+      - name: Run UX migration from m19 inside Termux
+        if: inputs.mode == 'uxmigration'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+          UX_STAGING_URL: ${{ inputs.m15_pages_url }}
+        run: |
+          set -euo pipefail
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG:-m19}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "UX_STAGING_URL=${UX_STAGING_URL}" \
+            files/usr/bin/bash files/home/android-ux-migration.sh \
+            | tee "$RUNNER_TEMP/uxmigration.log"
+
       - name: Run full integration inside Termux (normal install + matrix)
         if: inputs.mode == 'full'
         env:
@@ -999,6 +1034,7 @@ jobs:
             ${{ runner.temp }}/full.log
             ${{ runner.temp }}/bench.log
             ${{ runner.temp }}/m15.log
+            ${{ runner.temp }}/uxmigration.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/prepare.log

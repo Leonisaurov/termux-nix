@@ -1081,6 +1081,7 @@ builtins.derivation {
   name = "cli-compat-legacy-build";
   inherit system;
   builder = "/bin/sh";
+  PATH = "/usr/bin:/bin";
   args = [ "-c" "mkdir -p \$out; echo legacy-build-ok > \$out/out.txt" ];
 }
 EOF
@@ -1100,14 +1101,17 @@ if run 120 nix-build --no-out-link --option sandbox false \
 else
     fail "nix-build default.nix (rc=$RC)" "$(last_diag)"
 fi
-cp "$legacy_dir/default.nix" "$legacy_dir/shell.nix"
 cat > "$legacy_dir/shell.nix" <<EOF
 { system ? "$system" }:
-builtins.derivation {
-  name = "cli-compat-legacy-shell";
-  inherit system;
-  builder = "/bin/sh";
-  args = [ "-c" "mkdir -p \$out" ];
+let
+  env = builtins.derivation {
+    name = "cli-compat-legacy-shell";
+    inherit system;
+    builder = "/bin/sh";
+    PATH = "/usr/bin:/bin";
+    args = [ "-c" "mkdir -p \$out" ];
+  };
+in env // {
   shellHook = "export LEGACY_SHELL_HOOK=nix-shell-ok";
 }
 EOF
@@ -1134,13 +1138,15 @@ else
     fail "NIX_PATH import <legacy> (rc=$RC)" "$(last_diag)"
 fi
 legacy_profile="$tmp/legacy-profile"
-if [ -n "$add_dir_path" ] \
-        && run 120 nix-env -p "$legacy_profile" --set "$add_dir_path" \
+legacy_target=${main_out:-${add_dir_path:-}}
+if [ -n "$legacy_target" ] \
+        && run 120 nix-env -p "$legacy_profile" --set "$legacy_target" \
         && run 60 nix-env -p "$legacy_profile" -q --out-path \
-        && grep -q "$add_dir_path" "$OUT"; then
+        && grep -qF "$legacy_target" "$OUT"; then
     pass "nix-env --set/-q sobre perfil legacy"
 else
     fail "nix-env perfil legacy (rc=$RC)" "$(last_diag)"
+    sed -n '1,5p' "$ERR" "$OUT" | sed 's/^/      /' >&2
 fi
 printf '1+41\n:q\n' | NIX_STORE_DIR="$NIX_STORE_DIR" \
     NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
