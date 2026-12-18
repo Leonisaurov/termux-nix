@@ -31,7 +31,10 @@
           export GOCACHE="$TMPDIR/go-cache"
           export GOPATH="$TMPDIR/go-path"
           export GOTOOLCHAIN=local
-          export CGO_ENABLED=0
+          # En Android Go exige enlazado externo (cgo): con CGO_ENABLED=0
+          # falla con "android/amd64 requires external (cgo) linking".
+          # El CC/cc wrapper del termuxpkgs (clang + sysroot + lld) enlaza.
+          export CGO_ENABLED=1
           export GOPROXY=off
           export GOSUMDB=off
           mkdir -p "$GOTMPDIR" "$GOCACHE" "$GOPATH"

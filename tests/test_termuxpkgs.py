@@ -53,7 +53,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             TP / "templates" / "node" / "package-lock.json",
             TP / "templates" / "node" / "index.js",
             TP / "templates" / "node" / "verify.js",
-            TP / "templates" / "node" / "vendor" / "ms-2.1.3.tgz",
+            TP / "templates" / "node" / "vendor" / "ms-2.1.3.tgz.b64",
             TP / "templates" / "java" / "flake.nix",
             TP / "templates" / "java" / "src" / "Main.java",
             TP / "examples" / "hello-flake" / "flake.nix",
@@ -225,7 +225,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertTrue((copied / "templates" / "go" / "vendor" / "modules.txt").is_file())
             self.assertTrue((copied / "templates" / "node" / "flake.nix").is_file())
             self.assertTrue((copied / "templates" / "node" / "package-lock.json").is_file())
-            self.assertTrue((copied / "templates" / "node" / "vendor" / "ms-2.1.3.tgz").is_file())
+            self.assertTrue((copied / "templates" / "node" / "vendor" / "ms-2.1.3.tgz.b64").is_file())
             self.assertTrue((copied / "templates" / "java" / "flake.nix").is_file())
             self.assertTrue((copied / "templates" / "java" / "src" / "Main.java").is_file())
             self.assertTrue((copied / "examples" / "hello-flake" / "flake.nix").is_file())
@@ -370,6 +370,28 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("chmod -R u+w .", text)
         self.assertIn("--jobserver-style=pipe", text)
 
+    def test_ci_m15_build_template_diagnostico_sin_log(self):
+        text = CI_M15.read_text()
+        for token in (
+            'out_file="$HOME/android-m15-build-$tpl.out"',
+            "timeout -k 15 600 nix build --no-link --print-out-paths",
+            "rc=$?",
+            'echo "diagnostico nix build $tpl attr=$attr rc=$rc',
+            'wc -c < "$log"',
+            'wc -c < "$out_file"',
+            '--- stderr ($log) ---',
+            'cat "$log" 2>&1 || true',
+            '--- stdout ($out_file) ---',
+            'cat "$out_file" 2>&1 || true',
+            "139=SIGSEGV",
+            "137=SIGKILL",
+        ):
+            self.assertIn(token, text, f"build_template sin diagnóstico: {token!r}")
+        # El stdout de nix build ya no se captura en una sustitución que lo
+        # descarte al fallar; se guarda en archivo y se imprime siempre.
+        self.assertNotIn('if out=$(timeout -k 15 600 nix build', text)
+        self.assertIn('> "$out_file" 2> "$log"', text)
+
     def test_ci_m15_verifica_runpath_dinamico_y_fallback(self):
         text = CI_M15.read_text()
         self.assertIn('DT_RPATH, DT_RUNPATH', text)
@@ -452,12 +474,17 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                       "--sysroot", "rust-std-", "cfg-if", "libc++"):
             self.assertIn(token, rust)
         go = (TP / "templates" / "go" / "flake.nix").read_text()
-        for token in ("go build -trimpath -mod=vendor", "GOTOOLCHAIN=local",
-                      "GOPROXY=off", "CGO_ENABLED=0", "catalog"):
+        for token in ("go build -trimpath -mod=vendor -o tp-go .",
+                      "GOTOOLCHAIN=local", "GOPROXY=off",
+                      "CGO_ENABLED=1", "catalog"):
             self.assertIn(token, go)
+        self.assertNotIn("export CGO_ENABLED=0", go)
+        self.assertIn("export CGO_ENABLED=1", go)
+        self.assertIn("CC/cc wrapper", go)
         node = (TP / "templates" / "node" / "flake.nix").read_text()
         for token in ("catalog.nodejs", "node verify.js", "node index.js",
-                      "package-lock.json", "NODE_PATH", "LD_LIBRARY_PATH"):
+                      "package-lock.json", "NODE_PATH", "LD_LIBRARY_PATH",
+                      "c-ares", "libicu", "openssl3", "nodejs.outPath"):
             self.assertIn(token, node)
         java = (TP / "templates" / "java" / "flake.nix").read_text()
         for token in ("openjdk-21", "openjdk-17", "javac", "--create",
@@ -529,10 +556,15 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertEqual(entry["version"], "2.1.3")
         self.assertEqual(entry["resolved"],
                          "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz")
-        tgz = (node / "vendor" / "ms-2.1.3.tgz").read_bytes()
+        tgz = base64.b64decode(
+            (node / "vendor" / "ms-2.1.3.tgz.b64").read_text(encoding="utf-8"))
+        self.assertFalse((node / "vendor" / "ms-2.1.3.tgz").exists(),
+                         "la plantilla no debe incluir el tarball binario")
         integrity = "sha512-" + base64.b64encode(
             hashlib.sha512(tgz).digest()).decode("ascii")
         self.assertEqual(entry["integrity"], integrity)
+        self.assertIn("base64 -d vendor/ms-2.1.3.tgz.b64",
+                      (node / "flake.nix").read_text())
         self.assertIn("termuxpkgs-node-ok", (node / "index.js").read_text())
         self.assertIn("package-lock.json", (node / "verify.js").read_text())
 

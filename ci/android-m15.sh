@@ -236,7 +236,7 @@ required = [
     "termuxpkgs/templates/node/package-lock.json",
     "termuxpkgs/templates/node/index.js",
     "termuxpkgs/templates/node/verify.js",
-    "termuxpkgs/templates/node/vendor/ms-2.1.3.tgz",
+    "termuxpkgs/templates/node/vendor/ms-2.1.3.tgz.b64",
     "termuxpkgs/templates/java/flake.nix",
     "termuxpkgs/templates/java/src/Main.java",
     "termuxpkgs/examples/hello-flake/flake.nix",
@@ -268,7 +268,7 @@ required = [
     "templates/node/package-lock.json",
     "templates/node/index.js",
     "templates/node/verify.js",
-    "templates/node/vendor/ms-2.1.3.tgz",
+    "templates/node/vendor/ms-2.1.3.tgz.b64",
     "templates/java/flake.nix",
     "templates/java/src/Main.java",
 ]
@@ -658,11 +658,19 @@ build_template() {
     local attr="${7:-default}"
     prep_template "$tpl" "$dir" || return 1
     local log="$HOME/android-m15-build-$tpl.log"
-    [ "$attr" = "default" ] || log="$HOME/android-m15-build-$tpl-$attr.log"
-    local out='' attempt
+    local out_file="$HOME/android-m15-build-$tpl.out"
+    [ "$attr" = "default" ] || {
+        log="$HOME/android-m15-build-$tpl-$attr.log"
+        out_file="$HOME/android-m15-build-$tpl-$attr.out"
+    }
+    local out='' attempt rc=0
     for attempt in 1 2; do
-        if out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
-                "path:$dir#${attr}" 2> "$log"); then
+        : > "$out_file"
+        timeout -k 15 600 nix build --no-link --print-out-paths \
+            "path:$dir#${attr}" > "$out_file" 2> "$log"
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+            out=$(cat "$out_file")
             break
         fi
         out=''
@@ -674,7 +682,16 @@ build_template() {
     done
     if [ -z "$out" ]; then
         bad "nix build plantilla $tpl ($label)"
-        tail -n 60 "$log" 2>/dev/null || true
+        echo "diagnostico nix build $tpl attr=$attr rc=$rc (stderr=$(wc -c < "$log" 2>/dev/null || echo 0) bytes, stdout=$(wc -c < "$out_file" 2>/dev/null || echo 0) bytes)" >&2
+        if [ "$rc" -ge 128 ]; then
+            echo "diagnostico: exit $rc equivale a senal $((rc - 128)) (139=SIGSEGV, 137=SIGKILL)" >&2
+        fi
+        echo "--- stderr ($log) ---" >&2
+        cat "$log" 2>&1 || true
+        echo "--- fin stderr ---" >&2
+        echo "--- stdout ($out_file) ---" >&2
+        cat "$out_file" 2>&1 || true
+        echo "--- fin stdout ---" >&2
         return 1
     fi
     if [ -z "$out" ] || [ ! -x "$out/$bin_rel" ]; then

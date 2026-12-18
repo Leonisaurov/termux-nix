@@ -9,11 +9,13 @@
       system = tp.system;
       catalog = termux.packages.${system};
 
-      node = catalog.nodejs;
+      nodejs = catalog.nodejs;
+      # nodejs y sus dependencias directas/transitivas de runtime (las que ya
+      # no cubre el cierre de runtime de termuxpkgs para las libs del wrapper).
       nodeDeps = map (n: builtins.getAttr n catalog)
         (builtins.filter (n: builtins.hasAttr n catalog) [
-          "nodejs" "libc++" "openssl" "c-ares" "libicu" "libsqlite"
-          "zlib" "libffi"
+          "nodejs" "libc++" "openssl" "openssl3" "ca-certificates"
+          "c-ares" "libicu" "libsqlite" "zlib" "libffi" "resolv-conf"
         ]);
       nodeLibPath = builtins.concatStringsSep ":"
         (map (p: "${p.outPath}/lib") nodeDeps);
@@ -27,11 +29,14 @@
         dontBuild = false;
         buildPhase = ''
           # Dependencia npm real vendorizada (mismo tarball que fija
-          # package-lock.json); sin red y sin npm en el build.
+          # package-lock.json); sin red y sin npm en el build. El tarball se
+          # guarda en base64 (texto) para no meter binarios en la plantilla;
+          # verify.js comprueba su integridad sha512 contra el lockfile.
+          base64 -d vendor/ms-2.1.3.tgz.b64 > vendor/ms-2.1.3.tgz
+          node verify.js
           mkdir -p node_modules
           tar -xzf vendor/ms-2.1.3.tgz
           mv package node_modules/ms
-          node verify.js
           node index.js > build-output.txt
           grep -q 'termuxpkgs-node-ok' build-output.txt
         '';
@@ -57,7 +62,7 @@ bin_dir="''${script%/*}"
 out_dir="''${bin_dir%/*}"
 export NODE_PATH="$out_dir/lib/tp-node/node_modules"
 export LD_LIBRARY_PATH="${nodeLibPath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "${node.outPath}/bin/node" "$out_dir/lib/tp-node/index.js" "$@"
+exec "${nodejs.outPath}/bin/node" "$out_dir/lib/tp-node/index.js" "$@"
 TERMUXPKGS_NODE_EOF
           chmod 0755 "$out/bin/tp-node"
         '';

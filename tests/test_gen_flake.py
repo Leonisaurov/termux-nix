@@ -155,7 +155,7 @@ class GenFlakeTests(unittest.TestCase):
             self.assertTrue((out / "templates" / "go" / "vendor" / "modules.txt").is_file())
             self.assertTrue((out / "templates" / "node" / "flake.nix").is_file())
             self.assertTrue((out / "templates" / "node" / "package-lock.json").is_file())
-            self.assertTrue((out / "templates" / "node" / "vendor" / "ms-2.1.3.tgz").is_file())
+            self.assertTrue((out / "templates" / "node" / "vendor" / "ms-2.1.3.tgz.b64").is_file())
             self.assertTrue((out / "templates" / "java" / "flake.nix").is_file())
             self.assertTrue((out / "templates" / "java" / "src" / "Main.java").is_file())
             self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "flake.nix").is_file())

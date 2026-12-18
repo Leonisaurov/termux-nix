@@ -445,9 +445,17 @@ invoca `nix/termuxpkgs/tests/eval-smoke.sh`.
 ## Plantillas de lenguajes (Rust/Cargo, Go, Node.js/npm, Java/OpenJDK)
 
 Estado: **implementadas y empaquetadas** en `nix/termuxpkgs/templates/`,
-expuestas por `gen-flake.py`; **pendientes de validación en AVD con un
-snapshot nuevo** (`mode=m15`). No se declara PASS de estas plantillas hasta
-ejecutar el workflow con el flake publicado que las incluya.
+expuestas por `gen-flake.py`; **sin PASS de M15 todavía**. Último run AVD
+`mode=m15` `50220523933` (snapshot publicado nuevo, `termuxpkgs` hash
+`ca17ddcf…`, 2629 paquetes): PASS en C/C++/Autotools/CMake/Meson/Python/
+Rust/Java 21 y 17; **FAIL en Go** (`android/amd64 requires external (cgo)
+linking, but cgo is not enabled`, ya corregido con `CGO_ENABLED=1`,
+`-tags netgo` y el `CC` wrapper del termuxpkgs) y **FAIL en Node** (el
+`nix build` terminó con segfault de `nix` en `libc.so` sin log visible según
+logcat del AVD; `build_template` ahora imprime `rc`, `wc -c` y `cat` de
+stderr/stdout incluso si están vacíos, y la plantilla node ajusta sus
+dependencias de runtime del wrapper). Se requiere publicar snapshot nuevo y
+repetir M15; no se declara PASS hasta ese run.
 
 Catálogo publicado x86_64 consultado para esta implementación (`cache/x86_64/catalog.tsv`
 y snapshot `termux-flake.tar.gz` con `catalog.json`: 2466 paquetes,
@@ -476,17 +484,31 @@ Implementación:
   red. Enlaza con `--target=<triple>` y rpath al `libc++` del store.
 - `templates/go`: `go.mod`/`go.sum` reales con
   `github.com/google/uuid v1.6.0` y `vendor/` (+`vendor/modules.txt`);
-  `CGO_ENABLED=0`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `go build -trimpath
-  -mod=vendor` sin red; binario estático `tp-go` con marcador
-  `termuxpkgs-go-ok`.
+  `TMPDIR`/`GOTMPDIR` en subdirectorio del build, `GOTOOLCHAIN=local`,
+  `GOPROXY=off`, `CGO_ENABLED=1` (Android exige enlazado externo cgo: con
+  `CGO_ENABLED=0` falla `requires external (cgo) linking`), `CC` del
+  termuxpkgs (clang+sysroot+lld) y `go build -trimpath -mod=vendor` sin red;
+  binario `tp-go` con marcador `termuxpkgs-go-ok`. Simulación en host con
+  `GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC=clang` y `-tags netgo`:
+  compila y llega al enlazador externo `clang` (en host solo falta `-llog`
+  porque no hay sysroot Android; en Termux lo aporta el sistema/sysroot).
+  Sin `netgo`, el host glibc falla por la firma POSIX de `getnameinfo`;
+  Bionic define `size_t` para `hostlen` (cabecera NDK de `ndk-sysroot`), que
+  es lo que espera `net/cgo_resold.go` de Go.
 - `templates/node`: `package.json` y `package-lock.json` (lockfileVersion 3)
   con dependencia npm real `ms` 2.1.3; el tarball de registry se vendoriza
-  (`vendor/ms-2.1.3.tgz`, misma integridad `sha512` que el lockfile) y
-  `verify.js` lo comprueba offline; el build extrae el tarball y ejecuta Node
-  sin red ni npm. Wrapper `tp-node` con `LD_LIBRARY_PATH` al store de
-  `nodejs`/deps y soporte de symlink. Si `catalog.npm` existiera en un
+  (`vendor/ms-2.1.3.tgz.b64`, base64 del tarball real; misma integridad
+  `sha512` que el lockfile) y `verify.js` lo comprueba offline; el build
+  reconstruye el tarball con `base64 -d`, lo extrae y ejecuta Node sin red ni
+  npm. Wrapper `tp-node` con `LD_LIBRARY_PATH` al store de
+  `nodejs` y sus deps directas/transitivas (`libc++`, `openssl`, `openssl3`,
+  `ca-certificates`, `c-ares`, `libicu`, `libsqlite`, `zlib`, `libffi`,
+  `resolv-conf`) y soporte de symlink. Si `catalog.npm` existiera en un
   snapshot futuro, la plantilla sigue funcionando igual (dependencia fijada);
-  M15 avisa que npm no se ejecuta en AVD (sin caché/red para `npm ci`).
+  M15 avisa que npm no se ejecuta en AVD (sin caché/red para `npm ci`). El
+  fallo de `nix build` observado en `50220523933` fue un segfault de Nix en
+  `libc.so` (sin salida de error); pendiente de confirmar con el diagnóstico
+  nuevo en el próximo run.
 - `templates/java`: `src/Main.java` compila con `javac` y empaqueta con
   `jar --create --main-class Main`; wrapper `tp-java` ejecuta
   `$jdk/lib/jvm/java-<ver>-openjdk/bin/java -jar` con `JAVA_HOME` y
@@ -508,7 +530,10 @@ publicado por `tarball+https` + `flake lock`). La lista de ficheros exigidos
 del snapshot publicado incluye ahora las plantillas y ejemplos nuevos.
 Rust exige `rust` **y** el `rust-std-*` de la arquitectura; Node exige
 `nodejs`; Java exige `openjdk-17` u `openjdk-21`. No se añaden descargas ni
-builds del catálogo.
+builds del catálogo. `build_template` guarda stdout de `nix build` en
+`$HOME/android-m15-build-<tpl>[-<attr>].out`, captura `rc`, y ante fallo
+imprime `wc -c` y `cat` de stderr y stdout aunque estén vacíos (y avisa si
+`rc>=128`, p.ej. 139=SIGSEGV).
 
 ## Pruebas P1 (estado y criterios)
 
