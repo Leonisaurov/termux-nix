@@ -398,6 +398,52 @@ class ReconcileTests(unittest.TestCase):
             self.assertEqual(
                 [i for i in report2["items"] if i["status"] == "fixed"], [])
 
+    def test_doctor_no_marca_error_por_alternativa_aun_no_registrada(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix, nix, etc, home, sid = self.make_legacy_install(base)
+            env = dict(os.environ, PREFIX=str(prefix), HOME=str(home),
+                       TERMUX_NIX_PROFILE=str(
+                           prefix / "nix/var/nix/profiles/default"))
+            r = subprocess.run(
+                ["bash", str(TERMUX_NIX), "reconcile", "--json"],
+                capture_output=True, text=True, env=env, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # Generación con un paquete cuyo postinst registra alternatives
+            # pero aún no se han ejecutado (bootstrap --skip-maint).
+            pkg = prefix / "nix/store" / (
+                "a" * 32 + "-termux-fake-alt-1.0-x86_64")
+            (pkg / "nix-support/control").mkdir(parents=True)
+            (pkg / "nix-support/termux-meta").write_text(
+                "pkg=fake-alt\nversion=1.0\narch=x86_64\n")
+            (pkg / "nix-support/control/postinst").write_text(
+                "#!/bin/sh\n"
+                "# Automatically added by termux_step_create_alternatives\n"
+                "if [ \"$1\" = 'configure' ]; then\n"
+                "  update-alternatives --install \"$PREFIX/bin/editor\" "
+                "editor \"$PREFIX/bin/fake\" 50\n"
+                "fi\n"
+                "# End automatically added section\n")
+            profdir = prefix / "nix/var/nix/profiles"
+            gen = base / "gen-alt"
+            gen.mkdir()
+            (gen / "manifest.json").write_text(json.dumps({
+                "version": 3, "elements": {
+                    "fake-alt": {"active": True, "storePaths": [str(pkg)]}}}))
+            old = profdir / "default"
+            if old.exists() or old.is_symlink():
+                old.unlink()
+            link1 = profdir / "default-1-link"
+            link1.symlink_to(gen)
+            old.symlink_to(link1.name)
+            r = self.run_doctor(prefix, home, "--json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            report = json.loads(r.stdout)
+            self.assertTrue(report["ok"])
+            codes = {(i["code"], i["status"]) for i in report["items"]}
+            self.assertIn(("alternatives-sin-registrar", "issue"), codes)
+            self.assertNotIn(("executable-sin-enlace", "error"), codes)
+
     def test_doctor_no_sobrescribe_registro_corrupto(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
