@@ -665,8 +665,10 @@ expect_exact() { # desc expected timeout command...
 }
 
 pkg_has() { # name
-    timeout 60 pkg list-installed 2>/dev/null \
-        | grep -Eq "(^|[[:space:]])$1(-|$)"
+    # Evita SIGPIPE de pkg al cerrar grep -q pronto bajo pipefail.
+    local out
+    out=$(timeout 60 pkg list-installed 2>/dev/null) || return 1
+    grep -Eq "(^|[[:space:]])$1(-|$)" <<< "$out"
 }
 
 path_present() { # path

@@ -182,8 +182,11 @@ sys.exit(1)
 }
 
 pkg_has() { # name
-    timeout 60 pkg list-installed 2>/dev/null \
-        | grep -Eq "(^|[[:space:]])$1(-|$)"
+    # Captura la salida antes de grep: con pipefail, grep -q cierra el pipe
+    # al primer match y pkg recibe SIGPIPE (rc=1) si aún le quedan líneas.
+    local out
+    out=$(timeout 60 pkg list-installed 2>/dev/null) || return 1
+    grep -Eq "(^|[[:space:]])$1(-|$)" <<< "$out"
 }
 
 path_present() { [ -e "$1" ] || [ -L "$1" ]; }

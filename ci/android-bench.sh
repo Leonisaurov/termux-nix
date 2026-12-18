@@ -187,8 +187,9 @@ verify_absent() { # desc bin
 }
 
 pkg_has() { # name
-    timeout 60 pkg list-installed 2>/dev/null \
-        | grep -Eq "(^|[[:space:]])$1(-|$)"
+    local out
+    out=$(timeout 60 pkg list-installed 2>/dev/null) || return 1
+    grep -Eq "(^|[[:space:]])$1(-|$)" <<< "$out"
 }
 
 echo "== benchmark Termux-Nix: uid=$(id -u 2>/dev/null) arch=$(uname -m) PATH=$PATH"
