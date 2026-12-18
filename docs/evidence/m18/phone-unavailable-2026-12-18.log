@@ -1,0 +1,12 @@
+== comprobación de disponibilidad del teléfono físico (2026-12-18)
+fecha_utc: 2026-12-18T06:27:11Z
+comando: adb devices -l
+List of devices attached
+
+rc=0
+comando: tx status
+tx: no hay dispositivo adb online
+rc=1
+comando pendiente cuando el teléfono esté conectado:
+  adb push scripts/device-validate.sh /data/local/tmp/device-validate.sh && adb shell run-as com.termux cp /data/local/tmp/device-validate.sh files/home/device-validate.sh && adb shell run-as com.termux chmod 755 files/home/device-validate.sh && adb shell run-as com.termux files/usr/bin/bash files/home/device-validate.sh --out files/home/b6-device-validate.txt
+  y para el benchmark del bootstrap nuevo: ci/android-bench.sh vía tx/adb con log en $HOME/m19-validate/bench.log

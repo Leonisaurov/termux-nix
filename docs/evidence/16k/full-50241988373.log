@@ -1,0 +1,180 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 4s (151 kB/s)
+Reading package lists...
+Building dependency tree...
+63 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 62 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 12.5 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 0s (14.4 MB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4630 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.6.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4793 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.6.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4797 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m18/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m18)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (397a462417c9884f0ce00871613eb71830c6fb059d29bbb7146b164bea367004)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== Fase B: prefijo nuevo y sesión normal (uid=10207 arch=x86_64)
+PASS: bin/bash ejecuta en shell de login
+PASS: nix --version en login shell (nix (Nix) 2.36.0)
+PASS: login shell resuelve pkg al shim de /data/data/com.termux/files/usr/bin/pkg
+PASS: pkg help
+PASS: perfil por defecto compartido ($HOME/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default)
+PASS: PATH de login shell empieza con /data/data/com.termux/files/usr/bin
+PASS: PATH de login shell sin directorios del perfil de Nix
+PASS: profile.d/zz-termux-nix.sh deja $PREFIX/bin delante
+PASS: registro termux resuelve (nix search termux hello)
+== Fase C: se entra en una sesión de login normal de Termux
+== Fase C: matriz pkg <-> nix profile en sesión normal
+contexto: uid=10207 arch=x86_64 PATH=/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin
+== pkg update
+Signature Verified Successfully
+Signature Verified Successfully
+Signature Verified Successfully
+PASS: pkg update
+PASS: perfil legacy: generación previa con manifest.nix (/data/data/com.termux/files/usr/nix/store/n62yax3x7b1ghqpzszk94rnyr0l6bgzx-user-environment)
+PASS: perfil legacy: store paths previos capturados (109)
+== pkg install hello
+
+== Note: pip is now separate from python ==
+To install, enter the following command:
+   pkg install python-pip
+
+termux-exec.postinst: Start
+termux-exec.postinst: Setting primary Termux '$LD_PRELOAD' library
+termux-exec.postinst: android_build_version_sdk: '35'
+termux-exec: Setting primary Termux '$LD_PRELOAD' library in 'libtermux-exec-ld-preload.so' to '/data/data/com.termux/files/usr/lib/libtermux-exec-direct-ld-preload.so'
+termux-exec.postinst: End
+PASS: pkg install hello
+PASS: hello ejecuta
+Hello, world!
+PASS: migración legacy: manifest.json v3 conserva los store paths previos
+PASS: migración legacy: generación previa enlazada y recuperable (default-1-link -> /data/data/com.termux/files/usr/nix/store/n62yax3x7b1ghqpzszk94rnyr0l6bgzx-user-environment)
+PASS: migración legacy: nueva generación visible tras la primera escritura
+PASS: nix profile list (sin --profile) muestra hello
+PASS: nix profile list --json válido
+PASS: nix profile list --json incluye hello
+== pkg remove hello (preparación de pkg rollback)
+PASS: pkg remove hello (preparación de pkg rollback)
+PASS: hello ausente tras pkg remove
+== pkg rollback
+PASS: pkg rollback
+PASS: hello vuelve al perfil tras pkg rollback
+PASS: hello ejecuta tras pkg rollback
+Hello, world!
+== nix profile add termux#ripgrep
+PASS: nix profile add termux#ripgrep
+PASS: ripgrep ejecuta inmediatamente en la misma sesión (rg)
+ripgrep 16.0.0
+
+PASS: pkg list-installed muestra ripgrep
+== pkg remove ripgrep
+PASS: pkg remove ripgrep
+PASS: ripgrep ausente de nix profile list tras pkg remove
+PASS: rg ausente de PATH tras pkg remove
+nix profile remove: selector usado 'hello'
+PASS: nix profile remove hello
+PASS: pkg list-installed sin hello tras nix profile remove
+== nix profile rollback
+PASS: nix profile rollback
+PASS: hello vuelve al perfil tras nix profile rollback
+PASS: hello ejecuta tras nix profile rollback
+Hello, world!
+== pkg remove nano (preparación de pkg install)
+PASS: pkg remove nano (preparación de pkg install)
+== pkg install nano (paquete con dependencias)
+PASS: pkg install nano (paquete con dependencias)
+PASS: nano ejecuta
+ GNU nano, version 9.4
+ (C) 2026 the Free Software Foundation and various contributors
+PASS: pkg list-installed muestra nano
+PASS: pkg info nano
+nombre:    nano
+versión:   9.4
+PASS: pkg files nano
+bin
+bin/nano
+== pkg upgrade (no-op)
+PASS: pkg upgrade (no-op)
+SKIP: pkg upgrade con cambio de versión: no hay dos versiones del mismo paquete en el catálogo del AVD (requiere catálogo con dos versiones)
+== pkg reinstall hello
+PASS: pkg reinstall hello
+PASS: hello ejecuta tras pkg reinstall
+Hello, world!
+== nix profile add --profile $HOME/alt-profile termux#hello
+PASS: nix profile add --profile $HOME/alt-profile termux#hello
+PASS: perfil adicional contiene hello
+PASS: hello del perfil adicional ejecuta
+Hello, world!
+PASS: perfil adicional no altera el perfil principal ni $PREFIX
+PASS: nix shell termux#hello --command hello
+Hello, world!
+PASS: nix run termux#hello
+Hello, world!
+PASS: nix search termux python
+* packages.x86_64-android.codon (0.20.9-x86_64)
+  A high-performance, zero-overhead, extensible Python compiler using LLVM
+PASS: nix eval (1+1=2)
+2
+PASS: nix repl no interactivo (1+41 -> 42)
+== nix store gc
+12 store paths deleted, 18.2 MiB freed
+PASS: nix store gc
+PASS: hello raíz conservado tras nix store gc
+PASS: hello ejecuta tras nix store gc
+Hello, world!
+PASS: nano ejecuta tras nix store gc
+ GNU nano, version 9.4
+ (C) 2026 the Free Software Foundation and various contributors
+== nix flake check local trivial

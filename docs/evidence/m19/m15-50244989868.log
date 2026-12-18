@@ -1,0 +1,143 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 3s (219 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (5939 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m19)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M15 flujo publicado en Android: uid=10174 arch=x86_64 PATH=/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin
+PASS: pkg update (bootstrap/flake/registro oficiales)
+PASS: Nix: http2=false (red conservadora aplicada)
+PASS: require-sigs activo en nix.conf
+== flake publicado: tarball+https://leonisaurov.github.io/termux-nix/cache/x86_64/termux-flake.tar.gz (system=x86_64-android)
+PASS: flake publicado resuelto por tarball+https: /data/data/com.termux/files/usr/nix/store/84ahwbq6mh9k584a0nvm4mvql4d1z16m-source
+/data/data/com.termux/files/usr/nix/store/84ahwbq6mh9k584a0nvm4mvql4d1z16m-source
+PASS: flake publicado materializado en el store (nix flake archive)
+PASS: termuxpkgs publicado verificado: sha256=06b47de16e6049c5c3cad32818544abdf33e075013556de033ffa31425b60a9c generated=2026-12-17T04:46:34Z packages=3064
+PASS: lib.termuxpkgsBundle del flake publicado coincide con el commit (06b47de16e6049c5c3cad32818544abdf33e075013556de033ffa31425b60a9c)
+PASS: store inicial sin toolchain (raíces comprobadas: clang, binutils, make, pkg-config, patchelf, lld, llvm, libcompiler-rt, ndk-sysroot; .deb previos: 106)
+PASS: nix flake show --all-systems del flake publicado (packages/apps/devShells/checks/templates)
+PASS: nix flake check del flake publicado (checks reales del sistema actual)
+PASS: nix run flake publicado #hello ejecuta: this path will be fetched (30.9 KiB download, 93.8 KiB unpacked):
+PASS: plantilla default: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-project)
+PASS: C/Bionic (plantilla default) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-c-ok
+/data/data/com.termux/files/usr/nix/store/anbsd6z0kyi8fw6c52awfjyyny3gkh1d-termuxpkgs-c-smoke-1.0/bin/tp-c: RUNPATH=$ORIGIN/../lib
+PASS: C/Bionic (plantilla default) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+/data/data/com.termux/files/usr/nix/store/anbsd6z0kyi8fw6c52awfjyyny3gkh1d-termuxpkgs-c-smoke-1.0/bin/tp-c: RUNPATH=$ORIGIN/../lib
+/data/data/com.termux/files/usr/nix/store/anbsd6z0kyi8fw6c52awfjyyny3gkh1d-termuxpkgs-c-smoke-1.0/lib/libtpmsg.so: RUNPATH=(ninguno)
+PASS: tp-c/libtpmsg.so sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+PASS: toolchain materializado por Nix desde la cache firmada (sin .deb nuevos)
+PASS: nix develop no interactivo (mkShell: bash/coreutils, CC y sysroot del store, shellHook)
+PASS: print-dev-env --json válido: variables del entorno con rutas del store (68 variables, 0 funciones)
+PASS: reutilización del store: mismo outPath (/data/data/com.termux/files/usr/nix/store/anbsd6z0kyi8fw6c52awfjyyny3gkh1d-termuxpkgs-c-smoke-1.0), store sin paths nuevos y sin descargas
+PASS: tp-c (reutilizado) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-c-ok
+PASS: plantilla cxx: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-cxx)
+PASS: C++/libc++ (plantilla cxx) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-cxx-ok
+/data/data/com.termux/files/usr/nix/store/9abwynkgmvklwhs733kmc69vaz3bmplb-termuxpkgs-cxx-smoke-1.0/bin/tp-cxx: RUNPATH=/data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64/lib
+PASS: C++/libc++ (plantilla cxx) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+PASS: plantilla autotools: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-autotools)
+PASS: Autoconf/Automake (autoreconf -fi + ./configure + make install) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-configure-ok
+/data/data/com.termux/files/usr/nix/store/qxi2sh72xzn0gl702d2x80irhali6nfc-termuxpkgs-autotools-hello-1.0/bin/tp-autotools: RUNPATH=(ninguno)
+PASS: Autoconf/Automake (autoreconf -fi + ./configure + make install) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+PASS: plantilla cmake: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-cmake)
+PASS: CMake (plantilla cmake) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-cmake-ok
+/data/data/com.termux/files/usr/nix/store/1apmj4hwhvihp2l97hnrql36whv9r2bz-termuxpkgs-cmake-smoke-1.0/bin/tp-cmake: RUNPATH=(ninguno)
+PASS: CMake (plantilla cmake) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+SKIP: Meson/Ninja: paquete meson ausente del flake publicado (no está en termux-main APT); se valida la receta reproducible termuxpkgs.recipes.meson (sdist PyPI 1.12.1, sha256 fijado, python del catálogo)
+PASS: plantilla meson: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-meson)
+PASS: Meson/Ninja (receta termuxpkgs recipes.meson 1.12.1, pin sha256; no paquete del catálogo APT) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-meson-ok
+/data/data/com.termux/files/usr/nix/store/72ibyhpmv9kbmz7rfykclxv2v4w0hla4-termuxpkgs-meson-smoke-1.0/bin/tp-meson: RUNPATH=(ninguno)
+PASS: Meson/Ninja (receta termuxpkgs recipes.meson 1.12.1, pin sha256; no paquete del catálogo APT) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+PASS: plantilla python: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-python)
+PASS: Python (plantilla python, buildPythonApplication) wrapper con rutas del store y sin $PREFIX/lib
+PASS: Python (plantilla python, buildPythonApplication) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-python-ok
+PASS: Python (wrapper por symlink) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-python-ok
+PASS: plantilla rust: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-rust)
+PASS: Rust/Cargo (plantilla rust, crate cfg-if 1.0.5 vendorizada, sysroot rust+rust-std-x86-64-linux-android) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-rust-ok (tp-rust android/bionic)
+/data/data/com.termux/files/usr/nix/store/7dx31xsv8zxyf912v5xi4vsw16xih1fi-termuxpkgs-rust-smoke-1.0/bin/tp-rust: RUNPATH=/data/data/com.termux/files/usr/nix/store/ajchgq8h207c643wkpai4mpkxdkhn2v5-termux-rust-1.100.1-1-x86_64/lib:/data/data/com.termux/files/usr/nix/store/30vqs49xapmbmmgll37pdb3xcsl9dy24-termux-clang-21.1.8-3-x86_64/lib:/data/data/com.termux/files/usr/nix/store/rs0h1gpav9c5wf8bz2yyggbyxah57007-termux-libandroid-execinfo-0.1-3-x86_64/lib:/data/data/com.termux/files/usr/nix/store/mgb6pp15jkh46b67yj4i67zvkmpa2xpw-termux-libc++-30-x86_64/lib:/data/data/com.termux/files/usr/nix/store/5al7f8143x0mrnj141yk7njrsq2cv8lc-termux-libllvm-21.1.8-3-x86_64/lib:/data/data/com.termux/files/usr/nix/store/4mls7m47zp49919q2693d5psizjy8adc-termux-lld-21.1.8-3-x86_64/lib:/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64/lib:/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64/lib:/data/data/com.termux/files/usr/nix/store/bg2chm0wkmr3708046pd3a7f2n02483v-termux-llvm-21.1.8-3-x86_64/lib:/data/data/com.termux/files/usr/nix/store/kwar498q2dmirz0vg74acmna5s9x55rw-termux-rust-std-x86-64-linux-android-1.100.1-1-x86_64/lib
+PASS: Rust/Cargo (plantilla rust, crate cfg-if 1.0.5 vendorizada, sysroot rust+rust-std-x86-64-linux-android) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+PASS: plantilla go: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-go)
+PASS: Go (plantilla go, módulo github.com/google/uuid v1.6.0 vendorizado) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-go-ok uuid=7f56ae50-e3eb-48a5-ae49-7d81611eaa60
+/data/data/com.termux/files/usr/nix/store/889daldxf90xdl4a7krldss38g26npiz-termuxpkgs-go-smoke-1.0/bin/tp-go: RUNPATH=(ninguno)
+PASS: Go (plantilla go, módulo github.com/google/uuid v1.6.0 vendorizado) sin RUNPATH/rpath ajeno a $ORIGIN o al store (ELF dynamic verificado)
+PASS: plantilla node: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-node)
+PASS: Node.js (plantilla node, dependencia npm ms 2.1.3 vendorizada y package-lock fijado) wrapper con rutas del store y sin $PREFIX/lib
+PASS: Node.js (plantilla node, dependencia npm ms 2.1.3 vendorizada y package-lock fijado) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-node-ok ms=1m
+PASS: nix build flake publicado #npm -> /data/data/com.termux/files/usr/nix/store/64rdlcssjkkwppfrgb0y3li126f5wd7h-termux-npm-12.2.3-all
+PASS: nix build flake publicado #nodejs -> /data/data/com.termux/files/usr/nix/store/wxzllrvn7xgx5p7mlg5ahcdnxh9hq7vb-termux-nodejs-26.15.0-1-x86_64
+PASS: npm del flake publicado ejecuta --version: 12.2.3
+PASS: npm del flake publicado instaló ms 2.1.3 offline y ejecutó con node (npm-ms-ok)
+PASS: plantilla java: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-java)
+PASS: Java/OpenJDK (plantilla java, javac+jar+java) wrapper con rutas del store y sin $PREFIX/lib
+PASS: Java/OpenJDK (plantilla java, javac+jar+java) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-java-ok java=21.0.13.1
+PASS: plantilla java: nix flake init + lock contra flake publicado (/data/data/com.termux/files/home/android-m15-java17)
+PASS: Java/OpenJDK 17 (variante openjdk17 de la plantilla java) wrapper con rutas del store y sin $PREFIX/lib
+PASS: Java/OpenJDK 17 (variante openjdk17 de la plantilla java) ejecuta sin LD_LIBRARY_PATH extra: termuxpkgs-java-ok java=17.0.21.1
+PASS: sin .deb nuevos en el store durante el flujo publicado
+== resumen M15: FAILS=0
+RESULTADO: FAILS=0

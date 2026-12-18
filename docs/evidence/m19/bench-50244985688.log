@@ -1,0 +1,218 @@
+== instalación normal previa: android-full.sh --install-only
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 2s (301 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (5484 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m19)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== benchmark Termux-Nix: uid=10174 arch=x86_64 PATH=/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin
+nix: nix (Nix) 2.36.0
+tsv: /data/data/com.termux/files/home/android-bench.tsv
+== bench: pkg_update: pkg update
+  timing: lock 0; timing: verify 4; timing: switch 0; timing: total 4
+  rc=0 3.847s
+== bench: pkg_install_hello_cold: pkg install hello
+  timing: lock 0; timing: resolve 2; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.648; timing: snapshot_pre 0.385; timing: diff 0.368; timing: maint_pre 1.454; timing: link 1.227; timing: snapshot_post 0.346; timing: diff 0.341; timing: maint_post 1.371; timing: compact 0.218; timing: total 4.273; timing: activate 5; timing: sync_tools 0; timing: total 8
+  rc=0 7.857s
+PASS: hello ejecuta
+== bench: pkg_install_ripgrep_cold: pkg install ripgrep
+  timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.505; timing: delta_scan 0.509; timing: maint_pre 0.001; timing: unlink 0.218; timing: link 0.737; timing: maint_post 0.000; timing: compact 0.228; timing: total 1.709; timing: activate 2; timing: sync_tools 0; timing: total 4
+  rc=0 4.117s
+PASS: ripgrep ejecuta
+== bench: pkg_install_git_deps_cold: pkg install git
+  timing: lock 0; timing: resolve 2; timing: closure 1; timing: install 0; timing: verify 0; timing: plan 0.514; timing: delta_scan 0.518; timing: maint_pre 0.001; timing: unlink 0.226; timing: link 0.721; timing: maint_post 0.000; timing: compact 0.217; timing: total 1.700; timing: activate 2; timing: sync_tools 1; timing: total 6
+  rc=0 5.480s
+PASS: git ejecuta
+== bench: pkg_upgrade_noop: pkg upgrade
+  timing: lock 0; timing: plan 0; timing: total 0
+  rc=0 0.347s
+== bench: pkg_upgrade_noop_warm: pkg upgrade
+  timing: lock 0; timing: plan 0; timing: total 0
+  rc=0 0.341s
+== bench: resolve_flake_hello: nix build --no-link --print-out-paths termux#hello
+  rc=0 0.068s
+== bench: pkg_reinstall_hello: pkg reinstall hello
+  timing: lock 0; timing: install 2; timing: verify 0; timing: total 2
+  rc=0 1.806s
+PASS: hello ejecuta tras reinstall
+== bench: pkg_remove_ripgrep: pkg remove ripgrep
+  timing: lock 0; timing: remove 1; timing: plan 0.504; timing: delta_scan 0.508; timing: maint_pre 0.001; timing: unlink 0.217; timing: link 0.745; timing: maint_post 0.001; timing: compact 0.215; timing: total 1.702; timing: activate 2; timing: sync_tools 0; timing: total 3
+  rc=0 3.025s
+PASS: rg ausente tras pkg remove
+== bench: pkg_install_ripgrep_warm: pkg install ripgrep
+  timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 0; timing: verify 0; timing: plan 0.512; timing: delta_scan 0.517; timing: maint_pre 0.001; timing: unlink 0.232; timing: link 0.703; timing: maint_post 0.001; timing: compact 0.225; timing: total 1.695; timing: activate 2; timing: sync_tools 0; timing: total 3
+  rc=0 3.095s
+PASS: ripgrep ejecuta tras reinstall warm
+== bench: pkg_remove_hello: pkg remove hello
+  timing: lock 0; timing: remove 0; timing: plan 0.509; timing: delta_scan 0.513; timing: maint_pre 0.000; timing: unlink 0.219; timing: link 0.742; timing: maint_post 0.000; timing: compact 0.218; timing: total 1.711; timing: activate 2; timing: sync_tools 0; timing: total 2
+  rc=0 2.682s
+PASS: hello ausente tras pkg remove
+== bench: pkg_rollback: pkg rollback
+  timing: lock 0; timing: rollback 0; timing: plan 0.523; timing: delta_scan 0.528; timing: maint_pre 0.001; timing: unlink 0.220; timing: link 0.764; timing: maint_post 0.001; timing: compact 0.220; timing: total 1.750; timing: activate 2; timing: sync_tools 0; timing: total 2
+  rc=0 2.322s
+PASS: hello ejecuta tras pkg rollback
+== preparación de nix profile add: retirando ripgrep del perfil
+== bench: nix_profile_add_ripgrep: nix profile add termux#ripgrep
+  timing: plan 0.507; timing: delta_scan 0.512; timing: maint_pre 0.001; timing: unlink 0.217; timing: link 0.765; timing: maint_post 0.000; timing: compact 0.217; timing: total 1.729
+  rc=0 2.447s
+PASS: ripgrep ejecuta tras nix profile add
+== bench: activation_activate: env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
+  timing: noop_check 0.137; timing: total 0.137
+  rc=0 0.220s
+== bench: activation_noop: env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
+  timing: noop_check 0.119; timing: total 0.119
+  rc=0 0.201s
+== preparación perfil grande: pkg install jq tree zip which (no medida)
+== bench: pkg_upgrade_noop_large_profile: pkg upgrade
+  timing: lock 0; timing: plan 0; timing: total 0
+  rc=0 0.343s
+== bench: pkg_install_neovim_large_profile: pkg install neovim
+  timing: lock 0; timing: resolve 3; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.526; timing: delta_scan 0.530; timing: snapshot_pre 0.385; timing: maint_pre 0.390; timing: unlink 0.239; timing: link 0.728; timing: snapshot_post 0.389; timing: diff 0.364; timing: maint_post 0.821; timing: compact 0.217; timing: total 2.944; timing: activate 3; timing: sync_tools 0; timing: total 7
+  rc=0 7.579s
+PASS: neovim ejecuta
+== bench: pkg_remove_neovim_large_profile: pkg remove neovim
+  timing: lock 0; timing: remove 0; timing: plan 0.518; timing: delta_scan 0.522; timing: snapshot_pre 0.365; timing: diff 0.383; timing: maint_pre 0.809; timing: unlink 0.227; timing: link 0.769; timing: maint_post 0.000; timing: compact 0.232; timing: total 2.576; timing: activate 3; timing: sync_tools 0; timing: total 3
+  rc=0 3.934s
+== bench: pkg_rollback_large_profile: pkg rollback
+  timing: lock 0; timing: rollback 0; timing: plan 0.511; timing: delta_scan 0.515; timing: snapshot_pre 0.375; timing: maint_pre 0.376; timing: unlink 0.262; timing: link 0.796; timing: snapshot_post 0.392; timing: diff 0.353; timing: maint_post 0.775; timing: compact 0.237; timing: total 2.978; timing: activate 4; timing: sync_tools 0; timing: total 4
+  rc=0 3.597s
+PASS: neovim ejecuta tras rollback (perfil grande)
+== bench: activation_large_profile: env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
+  timing: noop_check 0.118; timing: total 0.118
+  rc=0 0.200s
+== bench: s2_ripgrep_build_run: bash /data/data/com.termux/files/home/android-bench-work/s2-quick.sh /data/data/com.termux/files/home/android-bench-work/s2-ripgrep-bin
+  rc=0 2.091s
+PASS: s2-ripgrep autónomo ejecuta
+== preparación fixture: pkg install foo (v1, no medida)
+== bench: pkg_upgrade_real_fixture: pkg upgrade
+  timing: lock 0; timing: plan 1; timing: install 1; timing: verify 1; timing: plan 0.517; timing: delta_scan 0.522; timing: maint_pre 0.002; timing: unlink 0.233; timing: link 0.745; timing: maint_post 0.001; timing: compact 0.240; timing: total 1.759; timing: activate 2; timing: sync_tools 0; timing: total 5
+  rc=0 4.396s
+PASS: foo v2 ejecuta tras upgrade real
+== bench: pkg_rollback_fixture: pkg rollback
+  timing: lock 0; timing: rollback 0; timing: plan 0.520; timing: delta_scan 0.524; timing: maint_pre 0.001; timing: unlink 0.237; timing: link 0.806; timing: maint_post 0.001; timing: compact 0.247; timing: total 1.832; timing: activate 2; timing: sync_tools 0; timing: total 2
+  rc=0 2.416s
+PASS: foo v1 ejecuta tras rollback real
+== limpieza fixture: pkg remove foo (no medida)
+== bench: nix_store_gc: nix store gc
+  rc=0 0.162s
+PASS: hello sigue ejecutando tras GC
+PASS: nix sigue ejecutando tras GC
+== TSV (operation<TAB>seconds<TAB>notes)
+pkg_update	3.847	pkg update (firma/descarga catálogo); timing: lock 0; timing: verify 4; timing: switch 0; timing: total 4
+pkg_install_hello_cold	7.857	cold: primera instalación de hello en el AVD; timing: lock 0; timing: resolve 2; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.648; timing: snapshot_pre 0.385; timing: diff 0.368; timing: maint_pre 1.454; timing: link 1.227; timing: snapshot_post 0.346; timing: diff 0.341; timing: maint_post 1.371; timing: compact 0.218; timing: total 4.273; timing: activate 5; timing: sync_tools 0; timing: total 8
+pkg_install_ripgrep_cold	4.117	cold: primera instalación de ripgrep en el AVD; timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.505; timing: delta_scan 0.509; timing: maint_pre 0.001; timing: unlink 0.218; timing: link 0.737; timing: maint_post 0.000; timing: compact 0.228; timing: total 1.709; timing: activate 2; timing: sync_tools 0; timing: total 4
+pkg_install_git_deps_cold	5.480	cold: git (paquete con dependencias); timing: lock 0; timing: resolve 2; timing: closure 1; timing: install 0; timing: verify 0; timing: plan 0.514; timing: delta_scan 0.518; timing: maint_pre 0.001; timing: unlink 0.226; timing: link 0.721; timing: maint_post 0.000; timing: compact 0.217; timing: total 1.700; timing: activate 2; timing: sync_tools 1; timing: total 6
+pkg_upgrade_noop	0.347	no-op: pkg upgrade sin cambios; timing: lock 0; timing: plan 0; timing: total 0
+pkg_upgrade_noop_warm	0.341	no-op caliente: pkg upgrade sin cambios (2ª medición); timing: lock 0; timing: plan 0; timing: total 0
+resolve_flake_hello	0.068	resolución caliente del flake termux#hello (sin descarga)
+pkg_reinstall_hello	1.806	reinstall: pkg reinstall hello; timing: lock 0; timing: install 2; timing: verify 0; timing: total 2
+pkg_remove_ripgrep	3.025	remove: pkg remove ripgrep; timing: lock 0; timing: remove 1; timing: plan 0.504; timing: delta_scan 0.508; timing: maint_pre 0.001; timing: unlink 0.217; timing: link 0.745; timing: maint_post 0.001; timing: compact 0.215; timing: total 1.702; timing: activate 2; timing: sync_tools 0; timing: total 3
+pkg_install_ripgrep_warm	3.095	warm: reinstalación de ripgrep tras remove (mismo store/narinfo); timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 0; timing: verify 0; timing: plan 0.512; timing: delta_scan 0.517; timing: maint_pre 0.001; timing: unlink 0.232; timing: link 0.703; timing: maint_post 0.001; timing: compact 0.225; timing: total 1.695; timing: activate 2; timing: sync_tools 0; timing: total 3
+pkg_remove_hello	2.682	remove: pkg remove hello; timing: lock 0; timing: remove 0; timing: plan 0.509; timing: delta_scan 0.513; timing: maint_pre 0.000; timing: unlink 0.219; timing: link 0.742; timing: maint_post 0.000; timing: compact 0.218; timing: total 1.711; timing: activate 2; timing: sync_tools 0; timing: total 2
+pkg_rollback	2.322	rollback/activación de generación existente: pkg rollback restaura hello; timing: lock 0; timing: rollback 0; timing: plan 0.523; timing: delta_scan 0.528; timing: maint_pre 0.001; timing: unlink 0.220; timing: link 0.764; timing: maint_post 0.001; timing: compact 0.220; timing: total 1.750; timing: activate 2; timing: sync_tools 0; timing: total 2
+nix_profile_add_ripgrep	2.447	instalación directa equivalente: nix profile add termux#ripgrep + activación; timing: plan 0.507; timing: delta_scan 0.512; timing: maint_pre 0.001; timing: unlink 0.217; timing: link 0.765; timing: maint_post 0.000; timing: compact 0.217; timing: total 1.729
+activation_activate	0.220	activación de la generación actual (motor termux-nix-activate); timing: noop_check 0.137; timing: total 0.137
+activation_noop	0.201	activación sin cambios 2ª vez (fast-path no-op con prefijo intacto); timing: noop_check 0.119; timing: total 0.119
+pkg_upgrade_noop_large_profile	0.343	no-op con perfil grande (117 paquetes); timing: lock 0; timing: plan 0; timing: total 0
+pkg_install_neovim_large_profile	7.579	cold: neovim (muchos ficheros) con perfil grande (117 paquetes); timing: lock 0; timing: resolve 3; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.526; timing: delta_scan 0.530; timing: snapshot_pre 0.385; timing: maint_pre 0.390; timing: unlink 0.239; timing: link 0.728; timing: snapshot_post 0.389; timing: diff 0.364; timing: maint_post 0.821; timing: compact 0.217; timing: total 2.944; timing: activate 3; timing: sync_tools 0; timing: total 7
+pkg_remove_neovim_large_profile	3.934	remove: neovim (muchos ficheros) con perfil grande; timing: lock 0; timing: remove 0; timing: plan 0.518; timing: delta_scan 0.522; timing: snapshot_pre 0.365; timing: diff 0.383; timing: maint_pre 0.809; timing: unlink 0.227; timing: link 0.769; timing: maint_post 0.000; timing: compact 0.232; timing: total 2.576; timing: activate 3; timing: sync_tools 0; timing: total 3
+pkg_rollback_large_profile	3.597	rollback: restaura neovim (generación grande existente); timing: lock 0; timing: rollback 0; timing: plan 0.511; timing: delta_scan 0.515; timing: snapshot_pre 0.375; timing: maint_pre 0.376; timing: unlink 0.262; timing: link 0.796; timing: snapshot_post 0.392; timing: diff 0.353; timing: maint_post 0.775; timing: compact 0.237; timing: total 2.978; timing: activate 4; timing: sync_tools 0; timing: total 4
+activation_large_profile	0.200	activación sin cambios con perfil grande (fast-path no-op); timing: noop_check 0.118; timing: total 0.118
+s2_ripgrep_build_run	2.091	S2 rápido: resolver termux#s2-ripgrep y ejecutar autónomo (env -i PATH=/system/bin)
+pkg_upgrade_real_fixture	4.396	upgrade real v1->v2 (fixture local foo + conffile); timing: lock 0; timing: plan 1; timing: install 1; timing: verify 1; timing: plan 0.517; timing: delta_scan 0.522; timing: maint_pre 0.002; timing: unlink 0.233; timing: link 0.745; timing: maint_post 0.001; timing: compact 0.240; timing: total 1.759; timing: activate 2; timing: sync_tools 0; timing: total 5
+pkg_rollback_fixture	2.416	rollback real v2->v1 (fixture local foo); timing: lock 0; timing: rollback 0; timing: plan 0.520; timing: delta_scan 0.524; timing: maint_pre 0.001; timing: unlink 0.237; timing: link 0.806; timing: maint_post 0.001; timing: compact 0.247; timing: total 1.832; timing: activate 2; timing: sync_tools 0; timing: total 2
+nix_store_gc	0.162	nix store gc conservando raíces
+== resumen
+operation                       seconds  notes
+pkg_update                        3.847  pkg update (firma/descarga catálogo); timing: lock 0; timing: verify 4; timing: switch 0; timing: total 4
+pkg_install_hello_cold            7.857  cold: primera instalación de hello en el AVD; timing: lock 0; timing: resolve 2; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.648; timing: snapshot_pre 0.385; timing: diff 0.368; timing: maint_pre 1.454; timing: link 1.227; timing: snapshot_post 0.346; timing: diff 0.341; timing: maint_post 1.371; timing: compact 0.218; timing: total 4.273; timing: activate 5; timing: sync_tools 0; timing: total 8
+pkg_install_ripgrep_cold          4.117  cold: primera instalación de ripgrep en el AVD; timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.505; timing: delta_scan 0.509; timing: maint_pre 0.001; timing: unlink 0.218; timing: link 0.737; timing: maint_post 0.000; timing: compact 0.228; timing: total 1.709; timing: activate 2; timing: sync_tools 0; timing: total 4
+pkg_install_git_deps_cold         5.480  cold: git (paquete con dependencias); timing: lock 0; timing: resolve 2; timing: closure 1; timing: install 0; timing: verify 0; timing: plan 0.514; timing: delta_scan 0.518; timing: maint_pre 0.001; timing: unlink 0.226; timing: link 0.721; timing: maint_post 0.000; timing: compact 0.217; timing: total 1.700; timing: activate 2; timing: sync_tools 1; timing: total 6
+pkg_upgrade_noop                  0.347  no-op: pkg upgrade sin cambios; timing: lock 0; timing: plan 0; timing: total 0
+pkg_upgrade_noop_warm             0.341  no-op caliente: pkg upgrade sin cambios (2ª medición); timing: lock 0; timing: plan 0; timing: total 0
+resolve_flake_hello               0.068  resolución caliente del flake termux#hello (sin descarga)
+pkg_reinstall_hello               1.806  reinstall: pkg reinstall hello; timing: lock 0; timing: install 2; timing: verify 0; timing: total 2
+pkg_remove_ripgrep                3.025  remove: pkg remove ripgrep; timing: lock 0; timing: remove 1; timing: plan 0.504; timing: delta_scan 0.508; timing: maint_pre 0.001; timing: unlink 0.217; timing: link 0.745; timing: maint_post 0.001; timing: compact 0.215; timing: total 1.702; timing: activate 2; timing: sync_tools 0; timing: total 3
+pkg_install_ripgrep_warm          3.095  warm: reinstalación de ripgrep tras remove (mismo store/narinfo); timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 0; timing: verify 0; timing: plan 0.512; timing: delta_scan 0.517; timing: maint_pre 0.001; timing: unlink 0.232; timing: link 0.703; timing: maint_post 0.001; timing: compact 0.225; timing: total 1.695; timing: activate 2; timing: sync_tools 0; timing: total 3
+pkg_remove_hello                  2.682  remove: pkg remove hello; timing: lock 0; timing: remove 0; timing: plan 0.509; timing: delta_scan 0.513; timing: maint_pre 0.000; timing: unlink 0.219; timing: link 0.742; timing: maint_post 0.000; timing: compact 0.218; timing: total 1.711; timing: activate 2; timing: sync_tools 0; timing: total 2
+pkg_rollback                      2.322  rollback/activación de generación existente: pkg rollback restaura hello; timing: lock 0; timing: rollback 0; timing: plan 0.523; timing: delta_scan 0.528; timing: maint_pre 0.001; timing: unlink 0.220; timing: link 0.764; timing: maint_post 0.001; timing: compact 0.220; timing: total 1.750; timing: activate 2; timing: sync_tools 0; timing: total 2
+nix_profile_add_ripgrep           2.447  instalación directa equivalente: nix profile add termux#ripgrep + activación; timing: plan 0.507; timing: delta_scan 0.512; timing: maint_pre 0.001; timing: unlink 0.217; timing: link 0.765; timing: maint_post 0.000; timing: compact 0.217; timing: total 1.729
+activation_activate               0.220  activación de la generación actual (motor termux-nix-activate); timing: noop_check 0.137; timing: total 0.137
+activation_noop                   0.201  activación sin cambios 2ª vez (fast-path no-op con prefijo intacto); timing: noop_check 0.119; timing: total 0.119
+pkg_upgrade_noop_large_profile      0.343  no-op con perfil grande (117 paquetes); timing: lock 0; timing: plan 0; timing: total 0
+pkg_install_neovim_large_profile      7.579  cold: neovim (muchos ficheros) con perfil grande (117 paquetes); timing: lock 0; timing: resolve 3; timing: closure 0; timing: install 1; timing: verify 0; timing: plan 0.526; timing: delta_scan 0.530; timing: snapshot_pre 0.385; timing: maint_pre 0.390; timing: unlink 0.239; timing: link 0.728; timing: snapshot_post 0.389; timing: diff 0.364; timing: maint_post 0.821; timing: compact 0.217; timing: total 2.944; timing: activate 3; timing: sync_tools 0; timing: total 7
+pkg_remove_neovim_large_profile      3.934  remove: neovim (muchos ficheros) con perfil grande; timing: lock 0; timing: remove 0; timing: plan 0.518; timing: delta_scan 0.522; timing: snapshot_pre 0.365; timing: diff 0.383; timing: maint_pre 0.809; timing: unlink 0.227; timing: link 0.769; timing: maint_post 0.000; timing: compact 0.232; timing: total 2.576; timing: activate 3; timing: sync_tools 0; timing: total 3
+pkg_rollback_large_profile        3.597  rollback: restaura neovim (generación grande existente); timing: lock 0; timing: rollback 0; timing: plan 0.511; timing: delta_scan 0.515; timing: snapshot_pre 0.375; timing: maint_pre 0.376; timing: unlink 0.262; timing: link 0.796; timing: snapshot_post 0.392; timing: diff 0.353; timing: maint_post 0.775; timing: compact 0.237; timing: total 2.978; timing: activate 4; timing: sync_tools 0; timing: total 4
+activation_large_profile          0.200  activación sin cambios con perfil grande (fast-path no-op); timing: noop_check 0.118; timing: total 0.118
+s2_ripgrep_build_run              2.091  S2 rápido: resolver termux#s2-ripgrep y ejecutar autónomo (env -i PATH=/system/bin)
+pkg_upgrade_real_fixture          4.396  upgrade real v1->v2 (fixture local foo + conffile); timing: lock 0; timing: plan 1; timing: install 1; timing: verify 1; timing: plan 0.517; timing: delta_scan 0.522; timing: maint_pre 0.002; timing: unlink 0.233; timing: link 0.745; timing: maint_post 0.001; timing: compact 0.240; timing: total 1.759; timing: activate 2; timing: sync_tools 0; timing: total 5
+pkg_rollback_fixture              2.416  rollback real v2->v1 (fixture local foo); timing: lock 0; timing: rollback 0; timing: plan 0.520; timing: delta_scan 0.524; timing: maint_pre 0.001; timing: unlink 0.237; timing: link 0.806; timing: maint_post 0.001; timing: compact 0.247; timing: total 1.832; timing: activate 2; timing: sync_tools 0; timing: total 2
+nix_store_gc                      0.162  nix store gc conservando raíces
+tsv: /data/data/com.termux/files/home/android-bench.tsv
+RESULTADO: BENCH OK

@@ -1,0 +1,5 @@
+== AVD host shell: 2026-12-18T06:45:40Z
+PAGE_SIZE=16384 (esperado=16384, solicitado=16k)
+arch=x86_64
+sdk=35
+release=15

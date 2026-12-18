@@ -1,0 +1,143 @@
+
+## inicio M13 2026-12-18T03:06:29Z pid=18867 uid=10780 arch=aarch64
+PASS: uid de app (uid=10780)
+PASS: arquitectura aarch64
+SKIP: SELinux
+      motivo: getenforce y /sys/fs/selinux/enforce no disponibles
+PASS: Seccomp: 2
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: prefijo Nix activo (manager=nix)
+PASS: pkg resuelve al shim /data/data/com.termux/files/usr/bin/pkg
+PASS: snapshot antes: /data/data/com.termux/files/home/m18-validate/state-clean/snapshot-before.txt
+PASS: bootstrap m18: artifact_sha256=2d9bb67ea29fcc5d23a2048b787dde27f5d6f432544f128062ab3e5749921094
+PASS: ~/.nix-profile apunta al perfil compartido (/data/data/com.termux/files/usr/nix/var/nix/profiles/default)
+PASS: clave pública de metadatos presente en el prefijo
+termux-nix: catálogo: https://leonisaurov.github.io/termux-nix/cache/aarch64/catalog.tsv (snapshot firmado)
+Signature Verified Successfully
+termux-nix: firma del catálogo verificada
+Signature Verified Successfully
+termux-nix: firma del catálogo verificada
+Signature Verified Successfully
+termux-nix: firma del catálogo verificada
+termux-nix: catálogo actualizado: 3072 paquetes (snapshot 79f753bfeb9f…)
+yes: standard output: Broken pipe
+PASS: pkg update (rc=0)
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 6)
+termux-nix-activate: journal compactado: 7807 -> 4016 entradas
+PASS: pkg install hello
+PASS: hello ejecuta (Hello, world!)
+PASS: nix profile list (sin --profile) muestra hello
+PASS: nix profile list --json válido e incluye hello
+PASS: nix profile --profile /data/data/com.termux/files/usr/nix/var/nix/profiles/default contiene hello (perfil compartido)
+removing 'flake:termux#packages.aarch64-android.hello'
+removed 1 packages, kept 109 packages
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 6)
+termux-nix-activate: journal compactado: 7807 -> 4016 entradas
+PASS: pkg remove hello
+PASS: hello ausente del perfil, pkg y PATH tras pkg remove
+switching profile from version 10 to 9
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 6)
+termux-nix-activate: journal compactado: 7807 -> 4016 entradas
+PASS: pkg rollback
+PASS: hello vuelve al perfil y a pkg list-installed
+PASS: hello ejecuta tras pkg rollback
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 7813 -> 4016 entradas
+PASS: nix profile add termux#ripgrep
+PASS: ripgrep ejecuta inmediatamente en la misma sesión
+PASS: pkg list-installed muestra ripgrep tras nix profile add
+removing 'flake:termux#packages.aarch64-android.ripgrep'
+removed 1 packages, kept 110 packages
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 6)
+termux-nix-activate: journal compactado: 7814 -> 4016 entradas
+PASS: nix profile remove ripgrep
+PASS: ripgrep ausente del perfil, pkg y PATH tras nix profile remove
+switching profile from version 12 to 11
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 7813 -> 4016 entradas
+PASS: nix profile rollback
+PASS: ripgrep vuelve al perfil y ejecuta tras nix profile rollback
+removing 'flake:termux#packages.aarch64-android.ripgrep'
+removed 1 packages, kept 110 packages
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 6)
+termux-nix-activate: journal compactado: 7814 -> 4016 entradas
+PASS: pkg remove ripgrep
+PASS: ripgrep ausente del perfil, pkg y PATH tras pkg remove
+switching profile from version 12 to 11
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 7813 -> 4016 entradas
+PASS: pkg rollback (ripgrep)
+PASS: ripgrep vuelve al perfil, pkg y ejecuta tras pkg rollback
+termux-nix: todo está ya en la versión del catálogo
+PASS: pkg upgrade (rc=0)
+PASS: hello sigue ejecutando tras pkg upgrade
+PASS: perfil adicional ya contiene hello (reanudación)
+PASS: perfil adicional contiene hello
+PASS: hello del perfil adicional ejecuta
+PASS: perfil adicional no altera el perfil principal ni $PREFIX
+finding garbage collector roots...
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/16753"
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/16936"
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/17108"
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/17504"
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/17663"
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/19170"
+removing stale temporary roots file "/data/data/com.termux/files/usr/nix/var/nix/temproots/20459"
+deleting garbage...
+deleting '/data/data/com.termux/files/usr/nix/store/tmp-17108-4131434013'
+deleting '/data/data/com.termux/files/usr/nix/store/8bsxxsmcn7350pm4g7jg1sxk5xq1y0hf-source'
+deleting '/data/data/com.termux/files/usr/nix/store/gahhsgpz7bsis67cdfh4lbmk15z52sqv-termux-libiconv-1.19.1-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/h26gylbj4a9nc9as65fir3jc6z0qxfj5-termux-jq-1.8.2-aarch64'
+deleting '/data/data/com.termux/files/usr/nix/store/2y7qnjmgdw21zls06qivw75y2rn0y6yz-termux-zlib-1.4-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/m6lrijg6b21w6lvwnjar3w6zwn9kf0p4-termux-openssl3-3.6.5-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/02lyq68by5w319d78p69l9dgcfqp9yk4-termux-libnghttp3-1.19.0-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/78d9sxnkg2lx3ln1zzkh78k8w0s86d86-termux-libcurl-8.24.0-1-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/870qvz7953m475p8yfil8v39bzzfkm6k-termux-libssh2-1.11.1-3-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/wbkxgz5d5gvp7vx5fin68vz342japjpn-termux-libexpat-2.11.0-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/mx86v8h6ixcb6yig9a3r14asl2kxndxh-termux-oniguruma-6.9.10-1-aarch64'
+deleting '/data/data/com.termux/files/usr/nix/store/cj2hy51hhcws0dgnmvqlgaijl5dbc052-termux-ca-certificates-1_2026.12.03-all.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/4x5ym4rcqapgkmjdsivjsn4fc5zsyigc-termux-openssl-1_4.1.1-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/cjbcyy4zs76j6ksnc8fypdwg1ndjmj1h-termux-libnghttp2-1.71.0-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/j77a6sah46nkcy8bpiv96czri9xccbnm-termux-ripgrep-16.0.0-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/4q8zjawrlcyzhgjz7c5icz3wj2m1zyqh-termux-oniguruma-6.9.10-1-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/2pr882mdq47d2dip0mc0lclh6k6xpwam-termux-ncurses-6.6.20260307+really6.5.20250830-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/c1zrvb1ixsl841dqf97n7m56y956r5k3-termux-hello-2.12.3-1-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/5pwbj1c71nm0i647mdhav52w3c18mx3a-termux-jq-1.8.2-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/axwa7vd7dxh3hhwh9l17wf928cgxhcgk-termux-libngtcp2-1.26.0-1-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/8phfdn5fym09lr2hslz6z8l0av01j9a1-termux-pcre2-10.50-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/mhrdr4a04qkw2p8z4mg8w1fr99s334dx-termux-less-710-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/4n5pxrl82dsvzj4pqy2bz9jhwg9b02ql-termux-zstd-1.6.0-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/wwpxd2m7hzd28gnc8wdd507vni8mwk6n-termux-git-2.56.1-2-aarch64.drv'
+deleting '/data/data/com.termux/files/usr/nix/store/mnyfdmla19f6rvrbprq5lp4wy9r59mlx-termux-liblzma-5.8.5-aarch64.drv'
+deleting unused links...
+note: hard linking is currently saving -3.5 KiB
+25 store paths deleted, 32.8 MiB freed
+PASS: nix store gc
+PASS: hello raíz conservado tras nix store gc
+PASS: hello ejecuta tras nix store gc
+PASS: ripgrep ejecuta tras nix store gc
+PASS: nix profile upgrade --all sobre el perfil compartido por defecto (rc=0)
+PASS: nix profile upgrade --all: salida sin error (actualizadas o al día)
+PASS: nix profile list --json válido tras nix profile upgrade --all
+PASS: hello ejecuta tras nix profile upgrade --all
+PASS: ripgrep ejecuta tras nix profile upgrade --all
+PASS: generación del perfil compartido legible tras upgrade (w4n6gi8fl583j9q3s4di9f2bc2y76jv6-profile -> w4n6gi8fl583j9q3s4di9f2bc2y76jv6-profile)
+PASS: firma de caché verificada para hello (/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64)
+PASS: firma de caché verificada para ripgrep (/data/data/com.termux/files/usr/nix/store/6agdrwxq1jdaram65n2g4izf0y4sb870-termux-ripgrep-16.0.0-aarch64)
+PASS: require-sigs activo en nix.conf
+PASS: flake remoto resuelto por tarball+https con narHash (tarball+https://leonisaurov.github.io/termux-nix/cache/aarch64/termux-flake.tar.gz)
+PASS: jq materializado desde flake remoto y caché firmada (/data/data/com.termux/files/usr/nix/store/h26gylbj4a9nc9as65fir3jc6z0qxfj5-termux-jq-1.8.2-aarch64)
+PASS: firma de caché verificada para jq del flake remoto
+PASS: pkg install git interrumpido con SIGKILL (pid=23163, 3s)
+PASS: nix-store --verify --check-contents tras interrupción
+PASS: pkg list-installed legible tras interrupción
+PASS: nix profile list --json válido tras interrupción
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 8032 -> 4016 entradas
+PASS: pkg install git (reintento tras interrupción)
+PASS: git ejecuta tras la recuperación (git version 2.56.1)
+PASS: snapshot después: /data/data/com.termux/files/home/m18-validate/state-clean/snapshot-after.txt
+PASS: contexto uid/arch/SELinux/Seccomp coherente antes/después
+PASS: tiempos en /data/data/com.termux/files/home/m18-validate/state-clean/timings.tsv
+== fin M13/M18 2026-12-18T03:10:58Z log=/data/data/com.termux/files/home/m18-validate/validate-clean.log
+RESULTADO: FAILS=0

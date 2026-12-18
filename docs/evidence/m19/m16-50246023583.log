@@ -1,0 +1,96 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 3s (242 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (4126 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m19)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M16 flake remoto en Android: uid=10174 arch=x86_64 system=x86_64-android agg=tarball+https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/termux-multiarch.tar.gz
+== descargar latest.json y tarball del agregador
+PASS: descargado latest.json del agregador (https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/latest.json)
+PASS: descargado termux-multiarch.tar.gz (1268 bytes)
+latest id=50b7fa7e92f2cd609cff8652e47b566a33e2c550b65261239d44c9244bcf12fb sha256=0b22d628a00a8fe2c1e3b224ae88c764ffef948ec36765dc2a4f6c4c6d80bd02 inputs=aarch64,x86_64
+PASS: latest.json coherente y sha256 del tarball verificado
+== nix flake metadata/show del agregador remoto (sin registro local)
+metadata path=/data/data/com.termux/files/usr/nix/store/92p4wry6y46ifhx1l0mmas576lldzgzk-source locks_ok=si
+PASS: nix flake metadata del agregador remoto (locks inmutables)
+archive path=/data/data/com.termux/files/usr/nix/store/92p4wry6y46ifhx1l0mmas576lldzgzk-source
+PASS: nix flake archive materializó el agregador remoto en store
+x86_64-android + aarch64-android presentes (packages/apps/devShells/checks/templates)
+PASS: nix flake show --all-systems del agregador remoto (ambas arquitecturas)
+== eval/build/ejecución de hello x86_64 desde el agregador
+PASS: nix eval outPath del agregador: /data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64
+PASS: nix build del agregador -> /data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64
+PASS: hello del agregador ejecuta en env -i: Hello, world!
+PASS: firma de cache del hello del agregador verificada (--sigs-needed 1)
+== proyecto externo con el agregador remoto y flake.lock
+nodes con narHash=3
+PASS: nix flake lock del proyecto externo fija agregador y snapshots por narHash
+PASS: eval del proyecto externo coincide con el outPath del agregador (/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64)
+== resumen M16: FAILS=0
+RESULTADO: FAILS=0

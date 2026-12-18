@@ -1,0 +1,101 @@
+== benchmark Termux-Nix: uid=10780 arch=aarch64 PATH=/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin
+nix: nix (Nix) 2.36.0
+tsv: /data/data/com.termux/files/home/m18-validate/bench.tsv
+== precondición: retirando hello de una ejecución anterior
+== precondición: retirando ripgrep de una ejecución anterior
+== precondición: retirando git de una ejecución anterior
+== bench: pkg_update: pkg update
+  timing: lock 0; timing: verify 4; timing: switch 1; timing: total 5
+  rc=0 5.119s
+== bench: pkg_install_hello_cold: pkg install hello
+  timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 1; timing: verify 3; timing: plan 8.276; timing: delta_scan 8.307; timing: maint_pre 0.006; timing: unlink 1.592; timing: link 4.744; timing: maint_post 0.003; timing: compact 3.562; timing: total 18.331; timing: activate 20; timing: sync_tools 0; timing: total 26
+  rc=0 27.446s
+PASS: hello ejecuta
+== bench: pkg_install_ripgrep_cold: pkg install ripgrep
+  timing: lock 0; timing: resolve 2; timing: closure 0; timing: install 1; timing: verify 3; timing: plan 7.189; timing: delta_scan 7.220; timing: maint_pre 0.007; timing: unlink 1.556; timing: link 4.031; timing: maint_post 0.005; timing: compact 3.530; timing: total 16.462; timing: activate 18; timing: sync_tools 0; timing: total 24
+  rc=0 25.740s
+PASS: ripgrep ejecuta
+== bench: pkg_install_git_deps_cold: pkg install git
+  timing: lock 0; timing: resolve 1; timing: closure 1; timing: install 1; timing: verify 2; timing: plan 7.389; timing: delta_scan 7.421; timing: maint_pre 0.005; timing: unlink 1.557; timing: link 4.121; timing: maint_post 0.004; timing: compact 3.614; timing: total 16.835; timing: activate 18; timing: sync_tools 1; timing: total 25
+  rc=0 26.050s
+PASS: git ejecuta
+== bench: pkg_upgrade_noop: pkg upgrade
+  timing: lock 0; timing: plan 2; timing: total 2
+  rc=0 2.459s
+== bench: pkg_upgrade_noop_warm: pkg upgrade
+  timing: lock 0; timing: plan 3; timing: total 3
+  rc=0 2.434s
+== bench: resolve_flake_hello: nix build --no-link --print-out-paths termux#hello
+  rc=0 0.231s
+== bench: pkg_reinstall_hello: pkg reinstall hello
+  timing: lock 0; timing: install 8; timing: verify 3; timing: total 11
+  rc=0 10.930s
+PASS: hello ejecuta tras reinstall
+== bench: pkg_remove_ripgrep: pkg remove ripgrep
+  timing: lock 0; timing: remove 3; timing: plan 7.004; timing: delta_scan 7.036; timing: maint_pre 0.006; timing: unlink 1.552; timing: link 4.129; timing: maint_post 0.005; timing: compact 3.634; timing: total 16.481; timing: activate 18; timing: sync_tools 2; timing: total 23
+  rc=0 25.130s
+PASS: rg ausente tras pkg remove
+== bench: pkg_install_ripgrep_warm: pkg install ripgrep
+  timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 2; timing: verify 2; timing: plan 7.008; timing: delta_scan 7.040; timing: maint_pre 0.007; timing: unlink 1.556; timing: link 4.119; timing: maint_post 0.005; timing: compact 3.612; timing: total 16.451; timing: activate 18; timing: sync_tools 1; timing: total 24
+  rc=0 25.684s
+PASS: ripgrep ejecuta tras reinstall warm
+== bench: pkg_remove_hello: pkg remove hello
+  timing: lock 1; timing: remove 1; timing: plan 7.529; timing: delta_scan 7.560; timing: maint_pre 0.006; timing: unlink 1.576; timing: link 4.109; timing: maint_post 0.003; timing: compact 3.797; timing: total 17.162; timing: activate 19; timing: sync_tools 2; timing: total 23
+  rc=0 24.319s
+PASS: hello ausente tras pkg remove
+== bench: pkg_rollback: pkg rollback
+  timing: lock 0; timing: rollback 0; timing: plan 7.165; timing: delta_scan 7.196; timing: maint_pre 0.005; timing: unlink 1.563; timing: link 4.090; timing: maint_post 0.004; timing: compact 3.646; timing: total 16.623; timing: activate 18; timing: sync_tools 3; timing: total 21
+  rc=0 21.135s
+PASS: hello ejecuta tras pkg rollback
+== preparación de nix profile add: retirando ripgrep del perfil
+== bench: nix_profile_add_ripgrep: nix profile add termux#ripgrep
+  timing: plan 7.006; timing: delta_scan 7.037; timing: maint_pre 0.007; timing: unlink 1.567; timing: link 4.119; timing: maint_post 0.005; timing: compact 3.613; timing: total 16.458
+  rc=0 20.657s
+PASS: ripgrep ejecuta tras nix profile add
+== bench: activation_activate: env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
+  timing: noop_check 1.001; timing: total 1.001
+  rc=0 1.540s
+== bench: activation_noop: env TERMUX_NIX_NOOP_DEBUG=1 termux-nix activate --on-collision keep
+  timing: noop_check 0.998; timing: total 0.998
+  rc=0 1.539s
+== bench: nix_store_gc: nix store gc
+  rc=0 0.596s
+PASS: hello sigue ejecutando tras GC
+PASS: nix sigue ejecutando tras GC
+== TSV (operation<TAB>seconds<TAB>notes)
+pkg_update	5.119	pkg update (firma/descarga catálogo); timing: lock 0; timing: verify 4; timing: switch 1; timing: total 5
+pkg_install_hello_cold	27.446	cold: primera instalación de hello en el AVD; timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 1; timing: verify 3; timing: plan 8.276; timing: delta_scan 8.307; timing: maint_pre 0.006; timing: unlink 1.592; timing: link 4.744; timing: maint_post 0.003; timing: compact 3.562; timing: total 18.331; timing: activate 20; timing: sync_tools 0; timing: total 26
+pkg_install_ripgrep_cold	25.740	cold: primera instalación de ripgrep en el AVD; timing: lock 0; timing: resolve 2; timing: closure 0; timing: install 1; timing: verify 3; timing: plan 7.189; timing: delta_scan 7.220; timing: maint_pre 0.007; timing: unlink 1.556; timing: link 4.031; timing: maint_post 0.005; timing: compact 3.530; timing: total 16.462; timing: activate 18; timing: sync_tools 0; timing: total 24
+pkg_install_git_deps_cold	26.050	cold: git (paquete con dependencias); timing: lock 0; timing: resolve 1; timing: closure 1; timing: install 1; timing: verify 2; timing: plan 7.389; timing: delta_scan 7.421; timing: maint_pre 0.005; timing: unlink 1.557; timing: link 4.121; timing: maint_post 0.004; timing: compact 3.614; timing: total 16.835; timing: activate 18; timing: sync_tools 1; timing: total 25
+pkg_upgrade_noop	2.459	no-op: pkg upgrade sin cambios; timing: lock 0; timing: plan 2; timing: total 2
+pkg_upgrade_noop_warm	2.434	no-op caliente: pkg upgrade sin cambios (2ª medición); timing: lock 0; timing: plan 3; timing: total 3
+resolve_flake_hello	0.231	resolución caliente del flake termux#hello (sin descarga)
+pkg_reinstall_hello	10.930	reinstall: pkg reinstall hello; timing: lock 0; timing: install 8; timing: verify 3; timing: total 11
+pkg_remove_ripgrep	25.130	remove: pkg remove ripgrep; timing: lock 0; timing: remove 3; timing: plan 7.004; timing: delta_scan 7.036; timing: maint_pre 0.006; timing: unlink 1.552; timing: link 4.129; timing: maint_post 0.005; timing: compact 3.634; timing: total 16.481; timing: activate 18; timing: sync_tools 2; timing: total 23
+pkg_install_ripgrep_warm	25.684	warm: reinstalación de ripgrep tras remove (mismo store/narinfo); timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 2; timing: verify 2; timing: plan 7.008; timing: delta_scan 7.040; timing: maint_pre 0.007; timing: unlink 1.556; timing: link 4.119; timing: maint_post 0.005; timing: compact 3.612; timing: total 16.451; timing: activate 18; timing: sync_tools 1; timing: total 24
+pkg_remove_hello	24.319	remove: pkg remove hello; timing: lock 1; timing: remove 1; timing: plan 7.529; timing: delta_scan 7.560; timing: maint_pre 0.006; timing: unlink 1.576; timing: link 4.109; timing: maint_post 0.003; timing: compact 3.797; timing: total 17.162; timing: activate 19; timing: sync_tools 2; timing: total 23
+pkg_rollback	21.135	rollback/activación de generación existente: pkg rollback restaura hello; timing: lock 0; timing: rollback 0; timing: plan 7.165; timing: delta_scan 7.196; timing: maint_pre 0.005; timing: unlink 1.563; timing: link 4.090; timing: maint_post 0.004; timing: compact 3.646; timing: total 16.623; timing: activate 18; timing: sync_tools 3; timing: total 21
+nix_profile_add_ripgrep	20.657	instalación directa equivalente: nix profile add termux#ripgrep + activación; timing: plan 7.006; timing: delta_scan 7.037; timing: maint_pre 0.007; timing: unlink 1.567; timing: link 4.119; timing: maint_post 0.005; timing: compact 3.613; timing: total 16.458
+activation_activate	1.540	activación de la generación actual (motor termux-nix-activate); timing: noop_check 1.001; timing: total 1.001
+activation_noop	1.539	activación sin cambios 2ª vez (fast-path no-op con prefijo intacto); timing: noop_check 0.998; timing: total 0.998
+nix_store_gc	0.596	nix store gc conservando raíces
+== resumen
+operation                       seconds  notes
+pkg_update                        5.119  pkg update (firma/descarga catálogo); timing: lock 0; timing: verify 4; timing: switch 1; timing: total 5
+pkg_install_hello_cold           27.446  cold: primera instalación de hello en el AVD; timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 1; timing: verify 3; timing: plan 8.276; timing: delta_scan 8.307; timing: maint_pre 0.006; timing: unlink 1.592; timing: link 4.744; timing: maint_post 0.003; timing: compact 3.562; timing: total 18.331; timing: activate 20; timing: sync_tools 0; timing: total 26
+pkg_install_ripgrep_cold         25.740  cold: primera instalación de ripgrep en el AVD; timing: lock 0; timing: resolve 2; timing: closure 0; timing: install 1; timing: verify 3; timing: plan 7.189; timing: delta_scan 7.220; timing: maint_pre 0.007; timing: unlink 1.556; timing: link 4.031; timing: maint_post 0.005; timing: compact 3.530; timing: total 16.462; timing: activate 18; timing: sync_tools 0; timing: total 24
+pkg_install_git_deps_cold        26.050  cold: git (paquete con dependencias); timing: lock 0; timing: resolve 1; timing: closure 1; timing: install 1; timing: verify 2; timing: plan 7.389; timing: delta_scan 7.421; timing: maint_pre 0.005; timing: unlink 1.557; timing: link 4.121; timing: maint_post 0.004; timing: compact 3.614; timing: total 16.835; timing: activate 18; timing: sync_tools 1; timing: total 25
+pkg_upgrade_noop                  2.459  no-op: pkg upgrade sin cambios; timing: lock 0; timing: plan 2; timing: total 2
+pkg_upgrade_noop_warm             2.434  no-op caliente: pkg upgrade sin cambios (2ª medición); timing: lock 0; timing: plan 3; timing: total 3
+resolve_flake_hello               0.231  resolución caliente del flake termux#hello (sin descarga)
+pkg_reinstall_hello              10.930  reinstall: pkg reinstall hello; timing: lock 0; timing: install 8; timing: verify 3; timing: total 11
+pkg_remove_ripgrep               25.130  remove: pkg remove ripgrep; timing: lock 0; timing: remove 3; timing: plan 7.004; timing: delta_scan 7.036; timing: maint_pre 0.006; timing: unlink 1.552; timing: link 4.129; timing: maint_post 0.005; timing: compact 3.634; timing: total 16.481; timing: activate 18; timing: sync_tools 2; timing: total 23
+pkg_install_ripgrep_warm         25.684  warm: reinstalación de ripgrep tras remove (mismo store/narinfo); timing: lock 0; timing: resolve 1; timing: closure 0; timing: install 2; timing: verify 2; timing: plan 7.008; timing: delta_scan 7.040; timing: maint_pre 0.007; timing: unlink 1.556; timing: link 4.119; timing: maint_post 0.005; timing: compact 3.612; timing: total 16.451; timing: activate 18; timing: sync_tools 1; timing: total 24
+pkg_remove_hello                 24.319  remove: pkg remove hello; timing: lock 1; timing: remove 1; timing: plan 7.529; timing: delta_scan 7.560; timing: maint_pre 0.006; timing: unlink 1.576; timing: link 4.109; timing: maint_post 0.003; timing: compact 3.797; timing: total 17.162; timing: activate 19; timing: sync_tools 2; timing: total 23
+pkg_rollback                     21.135  rollback/activación de generación existente: pkg rollback restaura hello; timing: lock 0; timing: rollback 0; timing: plan 7.165; timing: delta_scan 7.196; timing: maint_pre 0.005; timing: unlink 1.563; timing: link 4.090; timing: maint_post 0.004; timing: compact 3.646; timing: total 16.623; timing: activate 18; timing: sync_tools 3; timing: total 21
+nix_profile_add_ripgrep          20.657  instalación directa equivalente: nix profile add termux#ripgrep + activación; timing: plan 7.006; timing: delta_scan 7.037; timing: maint_pre 0.007; timing: unlink 1.567; timing: link 4.119; timing: maint_post 0.005; timing: compact 3.613; timing: total 16.458
+activation_activate               1.540  activación de la generación actual (motor termux-nix-activate); timing: noop_check 1.001; timing: total 1.001
+activation_noop                   1.539  activación sin cambios 2ª vez (fast-path no-op con prefijo intacto); timing: noop_check 0.998; timing: total 0.998
+nix_store_gc                      0.596  nix store gc conservando raíces
+tsv: /data/data/com.termux/files/home/m18-validate/bench.tsv
+RESULTADO: BENCH OK

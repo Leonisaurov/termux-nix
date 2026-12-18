@@ -1,0 +1,180 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 2s (262 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (5413 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m18/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m18)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (397a462417c9884f0ce00871613eb71830c6fb059d29bbb7146b164bea367004)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m18/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M14 S2 P1 en AVD: uid=10174 arch=x86_64 PATH=/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin
+PASS: scripts S2: classify=/data/data/com.termux/files/home/scripts/classify-autonomy.py adapt=/data/data/com.termux/files/home/scripts/s2-adapt.py
+== pkg update
+PASS: pkg update (snapshot/flake vigente)
+PASS: flake local: /data/data/com.termux/files/usr/nix/etc/current/termux-flake
+PASS: catalog.tsv del bootstrap: /data/data/com.termux/files/usr/nix/etc/catalog.tsv
+== nix build termux#hello
+PASS: nix build termux#hello (/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64)
+== nix build termux#jq
+PASS: nix build termux#jq (/data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64)
+== nix build termux#patchelf
+PASS: nix build termux#patchelf (/data/data/com.termux/files/usr/nix/store/ivwlk7lmbych6kc7la2g25jlg4mbr0gm-termux-patchelf-0.19.3-x86_64)
+== nix build termux#ripgrep
+PASS: nix build termux#ripgrep (/data/data/com.termux/files/usr/nix/store/h4dnmnk8hfhbh2pkfma4vcp1i30gsjli-termux-ripgrep-16.0.0-x86_64)
+== nix build termux#zlib
+PASS: nix build termux#zlib (/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64)
+PASS: patchelf disponible: /data/data/com.termux/files/usr/nix/store/ivwlk7lmbych6kc7la2g25jlg4mbr0gm-termux-patchelf-0.19.3-x86_64/bin/patchelf
+== clasificación real del store AVD
+clases: {"autonomous": 1, "path-adaptable": 27, "rebuild-required": 75, "special": 11, "wrapper": 0}
+PASS: clasificación real del store AVD (evidencia /data/data/com.termux/files/home/android-s2-classify.json)
+PASS: manifiesto $PREFIX antes: 227bf456b6b9898c83c5852ca2e320ca7d2cf5ae0adfb0ee6cfeac0676306011
+PASS: ripgrep: manifiesto origen antes: 901208ad0e57e063d828095cfc6619ab15bc61dba9de1a7a6f8b011e9a91d9d5
+PASS: ripgrep: cierre de librerías: 1 directorio(s) lib/
+PASS: ripgrep: s2-adapt -> /data/data/com.termux/files/usr/nix/store/n6xw1n8cqg2isfmvlvy0xlqzlzzrd9k5-h4dnmnk8hfhbh2pkfma4vcp1i30gsjli-termux-ripgrep-16.0.0-x86_64-s2 (/data/data/com.termux/files/home/android-s2-adapt-ripgrep.json)
+PASS: ripgrep: store original sin cambios (901208ad0e57e063d828095cfc6619ab15bc61dba9de1a7a6f8b011e9a91d9d5)
+check /data/data/com.termux/files/usr/nix/store/n6xw1n8cqg2isfmvlvy0xlqzlzzrd9k5-h4dnmnk8hfhbh2pkfma4vcp1i30gsjli-termux-ripgrep-16.0.0-x86_64-s2: elf=1 scripts=0 patchelf_checked=1 runpath_store=1 violations=0
+PASS: ripgrep: adaptado sin RUNPATH/shebang/texto con $PREFIX ni /nix/store colgante
+PASS: ripgrep: clasificación estática del adaptado: autonomous
+PASS: ripgrep: referencias de grafo registradas y verificadas (1; /data/data/com.termux/files/home/android-s2-work/refs-ripgrep.json)
+PASS: zlib: manifiesto origen antes: 742f0cae02c07adf586468030236d33f2d041194a6ecb45978092b5de9c88369
+PASS: zlib: cierre de librerías: 0 directorio(s) lib/
+PASS: zlib: s2-adapt -> /data/data/com.termux/files/usr/nix/store/vwyypsj1sqsprygpnkb5ayhh65hsiyg4-n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64-s2 (/data/data/com.termux/files/home/android-s2-adapt-zlib.json)
+PASS: zlib: store original sin cambios (742f0cae02c07adf586468030236d33f2d041194a6ecb45978092b5de9c88369)
+check /data/data/com.termux/files/usr/nix/store/vwyypsj1sqsprygpnkb5ayhh65hsiyg4-n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64-s2: elf=1 scripts=0 patchelf_checked=1 runpath_store=0 violations=0
+PASS: zlib: adaptado sin RUNPATH/shebang/texto con $PREFIX ni /nix/store colgante
+PASS: zlib: clasificación estática del adaptado: path-adaptable
+SKIP: zlib: sin referencias de cierre (paquete sin deps de store)
+PASS: P1 ripgrep búsqueda real sobre fixture en env -i (PATH=/system/bin)
+PASS: fuente zlib 1.3.1 descargada y verificada (sha256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23)
+PASS: zlib 1.3.1 real construida en AVD: /data/data/com.termux/files/usr/nix/store/ah2kj2892502hi36g0ahd9cx9ghaspg3-zlib-1.3.1
+PASS: zlib131: manifiesto origen antes: e3a2f545f1434ef95b656a82abb6f2cef440d70519f68c7be20f48cdfb6ac1f3
+PASS: zlib131: cierre de librerías: 0 directorio(s) lib/
+PASS: zlib131: s2-adapt -> /data/data/com.termux/files/usr/nix/store/lnp057zhkggjrcvjczsnpvqafr0m0mxg-ah2kj2892502hi36g0ahd9cx9ghaspg3-zlib-1.3.1-s2 (/data/data/com.termux/files/home/android-s2-adapt-zlib131.json)
+PASS: zlib131: store original sin cambios (e3a2f545f1434ef95b656a82abb6f2cef440d70519f68c7be20f48cdfb6ac1f3)
+check /data/data/com.termux/files/usr/nix/store/lnp057zhkggjrcvjczsnpvqafr0m0mxg-ah2kj2892502hi36g0ahd9cx9ghaspg3-zlib-1.3.1-s2: elf=0 scripts=0 patchelf_checked=0 runpath_store=0 violations=0
+PASS: zlib131: adaptado sin RUNPATH/shebang/texto con $PREFIX ni /nix/store colgante
+PASS: zlib131: clasificación estática del adaptado: autonomous
+SKIP: zlib131: sin referencias de cierre (paquete sin deps de store)
+PASS: test C de zlib compilado con toolchain del store (/data/data/com.termux/files/usr/nix/store/px0vl33578vdlnk01jy7llyy1rp3swmm-s2-ztest-a-1.0, /data/data/com.termux/files/usr/nix/store/3kv0hrrv3s802f9gis3ibdqf8yls8shp-s2-ztest-b-1.0)
+PASS: P1 zlib funcional y dos versiones coexisten: A='zlib-version=1.4' B='zlib-version=1.3.1'
+PASS: zlib de catálogo declarada '1.4'; zlib construida 1.3.1
+PASS: P1 perfil alt: add del ripgrep adaptado (list separado del default)
+PASS: P1 perfil alt: binario del perfil alterno ejecuta en env -i
+PASS: P1 rollback: gen2 del perfil alt incluye zlib adaptada
+PASS: P1 rollback: perfil alt vuelve al estado previo y ejecuta
+PASS: P1 dos versiones: coexisten adaptadas en store y perfiles alternos
+PASS: P1 dos versiones: retirada de la versión 1.3.1 del perfil alt sin tocar la otra
+PASS: P1 perfiles: el perfil default no cambió con los perfiles alternos
+PASS: P1 nix shell <adaptado> --command rg --version
+PASS: P1 nix run path:<app flake> ejecuta el adaptado
+== P1 publicado: termux#s2-ripgrep (outPath esperado: /data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64)
+PASS: P1 publicado: nix eval outPath coincide con s2-packages.json (/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64)
+PASS: P1 publicado: nix build termux#s2-ripgrep -> /data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64 (en store)
+PASS: P1 publicado: binario publicado ejecuta búsqueda real en env -i (PATH=/system/bin)
+check /data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64: elf=1 scripts=0 patchelf_checked=1 runpath_store=1 violations=0
+PASS: published-ripgrep: adaptado sin RUNPATH/shebang/texto con $PREFIX ni /nix/store colgante
+PASS: P1 publicado: referencias/cierre incluyen el cierre usado y sin .deb (/data/data/com.termux/files/home/android-s2-work/published-refs.json)
+PASS: P1 publicado: firma de caché verificada (nix store verify --sigs-needed 1)
+PASS: P1 publicado perfil alt: nix profile add --profile <alt> termux#s2-ripgrep
+PASS: P1 publicado perfil alt: binario del perfil ejecuta en env -i
+PASS: P1 publicado rollback: gen2 del perfil alt incluye termux#s2-zlib
+PASS: P1 publicado rollback: perfil alt vuelve a termux#s2-ripgrep y ejecuta
+PASS: P1 publicado remove: termux#s2-ripgrep retirado del perfil alt
+PASS: P1 publicado GC: root temporal creado (/data/data/com.termux/files/home/android-s2-published-p1-gcroot)
+PASS: P1 publicado GC: --print-roots incluye el output publicado
+== P1 publicado zlib: termux#s2-zlib (outPath esperado: /data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64)
+PASS: P1 publicado zlib: nix eval outPath coincide con s2-packages.json (/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64)
+PASS: P1 publicado zlib: nix build termux#s2-zlib -> /data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64 (en store)
+PASS: P1 publicado zlib: output contiene lib/libz.so.1.4
+check /data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64: elf=1 scripts=0 patchelf_checked=1 runpath_store=0 violations=0
+PASS: published-zlib: adaptado sin RUNPATH/shebang/texto con $PREFIX ni /nix/store colgante
+PASS: P1 publicado zlib: referencias/cierre incluyen el origen S1 y sin .deb (/data/data/com.termux/files/home/android-s2-work/published-zlib-refs.json)
+PASS: P1 publicado zlib: firma de caché verificada (nix store verify --sigs-needed 1)
+PASS: P1 publicado zlib: test C compilado contra el output publicado (/data/data/com.termux/files/usr/nix/store/zh88m3ikqbzikj1phy601vxnmhnnb9wa-s2-ztest-pub-1.0)
+PASS: P1 publicado zlib: roundtrip compress/uncompress real en env -i (zlib-version=1.4)
+PASS: P1 publicado zlib perfil alt: nix profile add --profile <alt> termux#s2-zlib
+PASS: P1 publicado zlib rollback: gen2 del perfil alt incluye termux#s2-ripgrep
+PASS: P1 publicado zlib rollback: perfil alt vuelve a termux#s2-zlib
+PASS: P1 publicado zlib remove: termux#s2-zlib retirado del perfil alt
+PASS: P1 publicado zlib GC: root temporal creado (/data/data/com.termux/files/home/android-s2-published-zlib-gcroot)
+PASS: P1 publicado zlib GC: --print-roots incluye el output publicado
+PASS: P1 publicado zlib GC: root temporal del test C creado
+PASS: P1 GC: path sin root creado (/data/data/com.termux/files/usr/nix/store/8632sapl4yadbp4jkggq5hd7hilrbpzs-gc-unrooted-src)
+PASS: root Nix temporal creado: /data/data/com.termux/files/home/android-s2-p1-gcroot
+PASS: root apunta al adaptado
+PASS: nix-store --gc --print-roots incluye el adaptado
+PASS: P1 GC adversarial: cierre referenciado presente y visible antes de GC
+PASS: GC conserva el adaptado con root
+PASS: GC elimina el path sin root (/data/data/com.termux/files/usr/nix/store/8632sapl4yadbp4jkggq5hd7hilrbpzs-gc-unrooted-src)
+PASS: GC conserva el cierre referenciado del adaptado (dep no recolectada)
+PASS: P1 GC: el adaptado sigue ejecutando tras GC con root
+PASS: P1 GC publicado: conserva termux#s2-ripgrep con root tras GC
+PASS: P1 GC publicado: el output publicado sigue ejecutando tras GC con root
+PASS: P1 GC publicado zlib: conserva termux#s2-zlib con root tras GC
+PASS: P1 GC publicado zlib: test C contra el output publicado sigue ejecutando tras GC (zlib-version=1.4)
+PASS: snapshot de $PREFIX sin cambios antes/después
+PASS: manifiesto de $PREFIX sin cambios (227bf456b6b9898c83c5852ca2e320ca7d2cf5ae0adfb0ee6cfeac0676306011)
+RESULTADO: FAILS=0

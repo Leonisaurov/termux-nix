@@ -1,0 +1,338 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 3s (242 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (9652 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m19)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== Fase B: prefijo nuevo y sesión normal (uid=10174 arch=x86_64)
+PASS: bin/bash ejecuta en shell de login
+PASS: nix --version en login shell (nix (Nix) 2.36.0)
+PASS: login shell resuelve pkg al shim de /data/data/com.termux/files/usr/bin/pkg
+PASS: pkg help
+PASS: perfil por defecto compartido ($HOME/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default)
+PASS: PATH de login shell empieza con /data/data/com.termux/files/usr/bin
+PASS: PATH de login shell sin directorios del perfil de Nix
+PASS: profile.d/zz-termux-nix.sh deja $PREFIX/bin delante
+PASS: registro termux resuelve (nix search termux hello)
+== Fase C: se entra en una sesión de login normal de Termux
+== Fase C: matriz pkg <-> nix profile en sesión normal
+contexto: uid=10174 arch=x86_64 PATH=/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin
+== pkg update
+Signature Verified Successfully
+Signature Verified Successfully
+Signature Verified Successfully
+PASS: pkg update
+PASS: perfil legacy: generación previa con manifest.nix (/data/data/com.termux/files/usr/nix/store/hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment)
+PASS: perfil legacy: store paths previos capturados (109)
+== pkg install hello
+
+== Note: pip is now separate from python ==
+To install, enter the following command:
+   pkg install python-pip
+
+termux-exec.postinst: Start
+termux-exec.postinst: Setting primary Termux '$LD_PRELOAD' library
+termux-exec.postinst: android_build_version_sdk: '33'
+termux-exec: Setting primary Termux '$LD_PRELOAD' library in 'libtermux-exec-ld-preload.so' to '/data/data/com.termux/files/usr/lib/libtermux-exec-direct-ld-preload.so'
+termux-exec.postinst: End
+PASS: pkg install hello
+PASS: hello ejecuta
+Hello, world!
+PASS: migración legacy: manifest.json v3 conserva los store paths previos
+PASS: migración legacy: generación previa enlazada y recuperable (default-1-link -> /data/data/com.termux/files/usr/nix/store/hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment)
+PASS: migración legacy: nueva generación visible tras la primera escritura
+PASS: nix profile list (sin --profile) muestra hello
+PASS: nix profile list --json válido
+PASS: nix profile list --json incluye hello
+== pkg remove hello (preparación de pkg rollback)
+PASS: pkg remove hello (preparación de pkg rollback)
+PASS: hello ausente tras pkg remove
+== pkg rollback
+PASS: pkg rollback
+PASS: hello vuelve al perfil tras pkg rollback
+PASS: hello ejecuta tras pkg rollback
+Hello, world!
+== nix profile add termux#ripgrep
+PASS: nix profile add termux#ripgrep
+PASS: ripgrep ejecuta inmediatamente en la misma sesión (rg)
+ripgrep 16.0.0
+
+PASS: pkg list-installed muestra ripgrep
+== pkg remove ripgrep
+PASS: pkg remove ripgrep
+PASS: ripgrep ausente de nix profile list tras pkg remove
+PASS: rg ausente de PATH tras pkg remove
+nix profile remove: selector usado 'hello'
+PASS: nix profile remove hello
+PASS: pkg list-installed sin hello tras nix profile remove
+== nix profile rollback
+PASS: nix profile rollback
+PASS: hello vuelve al perfil tras nix profile rollback
+PASS: hello ejecuta tras nix profile rollback
+Hello, world!
+== pkg remove nano (preparación de pkg install)
+PASS: pkg remove nano (preparación de pkg install)
+== pkg install nano (paquete con dependencias)
+PASS: pkg install nano (paquete con dependencias)
+PASS: nano ejecuta
+ GNU nano, version 9.4
+ (C) 2026 the Free Software Foundation and various contributors
+PASS: pkg list-installed muestra nano
+PASS: pkg info nano
+nombre:    nano
+versión:   9.4
+PASS: pkg files nano
+bin
+bin/nano
+== pkg upgrade (no-op)
+PASS: pkg upgrade (no-op)
+SKIP: pkg upgrade con cambio de versión: no hay dos versiones del mismo paquete en el catálogo del AVD (requiere catálogo con dos versiones)
+== pkg reinstall hello
+PASS: pkg reinstall hello
+PASS: hello ejecuta tras pkg reinstall
+Hello, world!
+== nix profile add --profile $HOME/alt-profile termux#hello
+PASS: nix profile add --profile $HOME/alt-profile termux#hello
+PASS: perfil adicional contiene hello
+PASS: hello del perfil adicional ejecuta
+Hello, world!
+PASS: perfil adicional no altera el perfil principal ni $PREFIX
+PASS: nix shell termux#hello --command hello
+Hello, world!
+PASS: nix run termux#hello
+Hello, world!
+PASS: nix search termux python
+* packages.x86_64-android.codon (0.20.9-x86_64)
+  A high-performance, zero-overhead, extensible Python compiler using LLVM
+PASS: nix eval (1+1=2)
+2
+PASS: nix repl no interactivo (1+41 -> 42)
+== nix store gc
+11 store paths deleted, 10.7 MiB freed
+PASS: nix store gc
+PASS: hello raíz conservado tras nix store gc
+PASS: hello ejecuta tras nix store gc
+Hello, world!
+PASS: nano ejecuta tras nix store gc
+ GNU nano, version 9.4
+ (C) 2026 the Free Software Foundation and various contributors
+== nix flake check local trivial
+PASS: nix flake check local trivial
+== interrupción: pkg install git con SIGKILL tras 3s
+PASS: pkg install git interrumpido con SIGKILL
+== pkg install git (reintento tras interrupción)
+PASS: pkg install git (reintento tras interrupción)
+PASS: nix-store --verify --check-contents tras interrupción
+PASS: pkg list-installed legible tras interrupción (estado no roto)
+PASS: git ejecuta tras la recuperación
+git version 2.56.1
+== Fase D: consolidación M13 (fixture v1/v2, conffiles, GC y concurrencia)
+PASS: fixture foo: registro termux apunta a current/termux-flake
+PASS: fixture foo: builder del store listo (/data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64/bin/bash; PATH=/data/data/com.termux/files/usr/nix/store/qjji8081m5czyw5zmdg4x8lnr3zy9x7l-termux-coreutils-9.12-1-x86_64/bin)
+PASS: fixture foo: derivaciones v1/v2 reales y ejecutables (/data/data/com.termux/files/usr/nix/store/k6ml0pvn9h96c7aykx38hg3lf5f775c7-termux-foo-1.0, /data/data/com.termux/files/usr/nix/store/id1vm3wgylwlq69w0mkjkcxmi43722m7-termux-foo-2.0)
+PASS: fixture foo: dependencia foo-dep real y referenciada por v1/v2 (/data/data/com.termux/files/usr/nix/store/xhk69p4g8cg0k448w9hxd0psjyhqfj13-termux-foo-dep-1.0)
+== pkg install foo (fixture v1)
+PASS: pkg install foo (fixture v1)
+PASS: foo v1 ejecuta tras pkg install
+PASS: pkg install foo: perfil JSON contiene el path v1
+PASS: pkg list-installed muestra foo (fixture v1)
+PASS: pkg install foo: procedencia flake conservada (originalUrl/attrPath)
+PASS: conffile foo: instalado como fichero regular (v1)
+PASS: conffile foo: modificación del usuario aplicada
+== pkg upgrade (fixture foo v1->v2)
+actualiza foo: 1.0 -> 2.0
+PASS: pkg upgrade (fixture foo v1->v2)
+PASS: foo v2 ejecuta tras pkg upgrade
+PASS: pkg upgrade foo: nix profile list --json contiene v2 y no v1
+PASS: pkg list-installed muestra foo tras pkg upgrade
+PASS: pkg upgrade foo: procedencia flake conservada tras v1->v2
+PASS: pkg info foo refleja el path v2
+nombre:    foo
+versión:   2.0
+PASS: pkg upgrade foo: una sola generación nueva visible y previas conservadas
+PASS: pkg upgrade foo: generación v2 distinta de la v1
+PASS: conffile foo: modificación del usuario sobrevive a pkg upgrade
+== pkg rollback (fixture foo v2->v1)
+PASS: pkg rollback (fixture foo v2->v1)
+PASS: foo v1 vuelve tras pkg rollback
+PASS: pkg rollback foo: nix profile list --json vuelve a v1
+PASS: pkg rollback foo: perfil vuelve a la generación v1 y conserva la v2
+PASS: conffile foo: modificación del usuario sobrevive a pkg rollback
+== nix profile add --profile foo termux#foo (fixture v1)
+PASS: nix profile add --profile foo termux#foo (fixture v1)
+PASS: foo v1 del perfil adicional ejecuta
+PASS: nix profile add foo: perfil adicional contiene v1
+== nix profile upgrade --all (fixture flake v1->v2)
+PASS: nix profile upgrade --all (fixture flake v1->v2)
+PASS: foo v2 del perfil adicional ejecuta
+PASS: nix profile upgrade --all: una sola generación nueva visible y previa conservada
+PASS: nix profile upgrade --all: perfil adicional contiene v2
+PASS: nix profile upgrade --all: procedencia flake conservada (originalUrl/attrPath)
+PASS: perfil adicional: upgrade no altera $PREFIX (foo del principal sigue v1)
+== nix profile rollback --profile foo (fixture flake v2->v1)
+PASS: nix profile rollback --profile foo (fixture flake v2->v1)
+PASS: foo v1 vuelve tras nix profile rollback del perfil adicional
+PASS: nix profile rollback foo: perfil adicional vuelve a la generación v1
+PASS: fixture foo: enlace current restaurado (snapshots/9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73)
+== Fase D: GC de generaciones y cierres
+== nix store gc (fixture v1/v2 y perfiles)
+27 store paths deleted, 32.7 MiB freed
+PASS: nix store gc (fixture v1/v2 y perfiles)
+PASS: foo v1 sigue presente y ejecutable tras nix store gc
+PASS: foo activo en $PREFIX ejecuta tras nix store gc
+PASS: generación antigua v2 enlazada conserva su path tras GC (default-14-link)
+PASS: cierre del perfil completo tras nix store gc
+PASS: hello ejecuta tras GC (fase D)
+PASS: nano ejecuta tras GC (fase D)
+ GNU nano, version 9.4
+ (C) 2026 the Free Software Foundation and various contributors
+PASS: git ejecuta tras GC (fase D)
+git version 2.56.1
+PASS: hello de alt-profile conservado tras GC
+PASS: perfil adicional foo conserva v1 ejecutable tras GC
+PASS: perfil adicional foo conserva su generación v2 tras GC
+== Fase D: concurrencia pkg + nix profile (flock perfil/estado)
+PASS: concurrencia perfil por defecto: pkg install ripgrep + nix profile remove nano (solapamiento=1)
+PASS: concurrencia: nix profile list --json legible tras operaciones simultáneas
+PASS: concurrencia: pkg list-installed coherente (ripgrep presente, nano ausente)
+PASS: concurrencia: nix profile list coherente (ripgrep presente, nano ausente, hello intacto)
+PASS: concurrencia: sin locks retenidos en perfil/estado tras el solapamiento
+PASS: concurrencia perfil adicional: pkg install nano + nix profile add --profile (solapamiento=1)
+PASS: concurrencia: perfil adicional JSON válido y perfil principal legible
+PASS: ripgrep del perfil adicional concurrente ejecuta
+ripgrep 16.0.0
+
+PASS: concurrencia: paquete principal actualizado (nano y ripgrep presentes)
+PASS: concurrencia: sin locks retenidos tras perfil adicional
+== Fase E: perfil compartido por defecto con nix profile upgrade --all
+PASS: Fase E preflight: $HOME/.nix-profile resuelve al perfil default compartido (/data/data/com.termux/files/usr/nix/store/5c18lr5sjf8p913hq7l9ikxlp6w2jm4n-profile)
+PASS: Fase E preflight: nix profile list sin --profile coincide con --profile default
+PASS: Fase E preflight: hook del port presente y sin overrides que desvíen la activación
+PASS: Fase E preflight: estado inicial coherente (perfil/activation/conffile)
+PASS: Fase E: foo v1 en el perfil por defecto compartido con procedencia flake
+PASS: Fase E: foo v1 ejecuta antes del upgrade
+PASS: Fase E: conffile foo v1 regular presente
+PASS: Fase E: modificación del usuario de este escenario aplicada al conffile
+PASS: Fase E: $PREFIX/bin/foo enlaza al path v1
+PASS: Fase E: cierre y dependencia foo-dep presentes antes del upgrade
+PASS: Fase E: pkg list-installed/info ven una sola entrada foo v1
+== nix profile upgrade --all (perfil default compartido v1->v2)
+PASS: nix profile upgrade --all (perfil default compartido v1->v2)
+PASS: Fase E: foo v2 ejecuta inmediatamente en la misma sesión sin reiniciar
+PASS: Fase E: PATH/enlace de la sesión resuelven foo a $PREFIX/bin/foo
+PASS: Fase E: $PREFIX/bin/foo enlaza al store path v2
+PASS: Fase E: perfil JSON contiene una sola entrada foo v2 con procedencia flake
+PASS: Fase E: pkg list-installed/info reflejan foo v2 y una sola entrada
+PASS: Fase E: nix profile upgrade --all deja exactamente una generación nueva y sin intermedias
+PASS: Fase E: la generación activa cambió a un path v2 distinto
+PASS: Fase E: conffile modificado por el usuario sobrevive a nix profile upgrade --all
+PASS: Fase E: merge de 3 vías escribió foo.conf.dpkg-new con el default v2
+PASS: Fase E: foo v2 conserva el cierre y la dependencia foo-dep tras upgrade
+== pkg rollback (Fase E: tras nix profile upgrade, v2->v1)
+PASS: pkg rollback (Fase E: tras nix profile upgrade, v2->v1)
+PASS: Fase E: foo v1 vuelve tras pkg rollback
+PASS: Fase E: pkg rollback restaura el perfil/generación v1 y conserva la v2
+PASS: Fase E: pkg list-installed/info, conffile y dependencia coherentes tras pkg rollback
+PASS: Fase E: historial de generaciones de vuelta al estado v1 previo al escenario 2
+== pkg upgrade (Fase E: fixture v1->v2, perfil compartido)
+actualiza foo: 1.0 -> 2.0
+PASS: pkg upgrade (Fase E: fixture v1->v2, perfil compartido)
+PASS: Fase E: foo v2 ejecuta tras pkg upgrade
+PASS: Fase E: pkg upgrade deja una sola generación nueva visible
+PASS: Fase E: pkg upgrade ve foo v2 y preserva el conffile del usuario
+== nix profile rollback (Fase E: tras pkg upgrade, v2->v1)
+PASS: nix profile rollback (Fase E: tras pkg upgrade, v2->v1)
+PASS: Fase E: foo v1 vuelve tras nix profile rollback
+PASS: Fase E: nix profile rollback restaura el perfil/generación v1 tras pkg upgrade
+PASS: Fase E: pkg list-installed/info, conffile y dependencia coherentes tras nix profile rollback
+== nix store gc (Fase E: cierre y dependencias)
+27 store paths deleted, 11.9 MiB freed
+PASS: nix store gc (Fase E: cierre y dependencias)
+PASS: Fase E: foo v1 ejecuta tras nix store gc
+PASS: Fase E: foo v1 y foo-dep completos tras nix store gc
+PASS: Fase E: cierre completo del perfil activo tras nix store gc
+PASS: Fase E: generación v2 histórica y su dependencia conservadas por GC
+== Fase E: interrupción nix profile upgrade --all con SIGKILL tras 3s
+SKIP: Fase E: nix profile upgrade --all terminó antes del SIGKILL (foo v2); interrupción no reproducible en este AVD
+PASS: Fase E: sin locks huérfanos (perfil/estado) tras la interrupción
+PASS: Fase E: perfil legible tras la interrupción y sin bloqueo de lock
+PASS: Fase E: generación activa íntegra tras la interrupción
+PASS: Fase E: foo ejecutable coherente tras la interrupción (foo-2)
+PASS: Fase E: conffile regular con modificación del usuario tras la interrupción
+== nix profile upgrade --all (Fase E: reintento tras interrupción)
+PASS: nix profile upgrade --all (Fase E: reintento tras interrupción)
+PASS: Fase E: foo v2 ejecuta tras el reintento de recuperación
+PASS: Fase E: recuperación converge a una sola generación v2 íntegra
+PASS: Fase E: perfil, pkg, enlaces, conffile y cierre coherentes tras recuperación
+PASS: Fase E: sin locks retenidos tras el reintento
+PASS: Fase E: enlace current del catálogo restaurado
+PASS: Fase E: current -> snapshots/9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73
+PASS: Fase E: perfil default restaurado a su generación inicial
+PASS: Fase E: activation.current restaurado
+PASS: Fase E: $PREFIX reactivado a la generación inicial
+PASS: Fase E: enlaces de generación del perfil sin residuos
+PASS: Fase E: conffile foo restaurado a su contenido inicial
+PASS: Fase E: foo v1 ejecutable y enlazado tras restaurar
+PASS: Fase E: foo-dep restaurado tras el cierre de la fase
+RESULTADO: FAILS=0
