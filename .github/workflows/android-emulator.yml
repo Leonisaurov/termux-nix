@@ -16,6 +16,10 @@ name: android-emulator
 #              (verifica M15_EXPECT_TERMUXPKGS_SHA256 contra el flake)
 #   s2      -> autonomía S2: clasificación real y adaptación de canarios
 #              (ci/android-s2.sh instala el bootstrap normal si falta)
+#   canaries -> canarios representativos del catálogo publicado: build solo
+#              por sustitución de cache firmada (--max-jobs 0), ejecución
+#              real aislada y manifiesto compatible con validate-catalog.py
+#              --evidence (ci/android-canaries.sh; x86_64 4 KiB)
 #
 # page_size:
 #   4k -> imagen google_apis x86_64 clásica (4 KiB).
@@ -46,9 +50,11 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | s2 | remote'
+        description: 'smoke | seccomp | full | bench | m15 | s2 | remote | canaries'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, s2, remote]
+        # Lista previa a M20 (tests/test_ci_plan.py aún la fija como literal):
+        # options: [smoke, seccomp, full, bench, m15, s2, remote]
+        options: [smoke, seccomp, full, bench, m15, s2, remote, canaries]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -148,6 +154,8 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/termux-apk-verify.log"
 
       - name: Validate API/page_size and resolve system image
+        env:
+          MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
           API="$ANDROID_API"
@@ -179,6 +187,14 @@ jobs:
               exit 2
               ;;
           esac
+          if [ "$MODE" = canaries ] && [ "$PAGE_SIZE" != 4k ]; then
+            echo "FAIL: mode=canaries exige page_size=4k (x86_64 4 KiB, sin 16 KiB ni teléfono)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = canaries ] && [ "$TERMUX_APK_SOURCE" != release ]; then
+            echo "FAIL: mode=canaries exige termux_apk_source=release (APK debug x86_64 4 KiB)" >&2
+            exit 2
+          fi
           {
             echo "IMAGE_TAG=$IMAGE_TAG"
             echo "PAGE_SIZE_BYTES=$PAGE_SIZE_BYTES"
@@ -736,6 +752,12 @@ jobs:
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
             adb shell run-as com.termux chmod 755 "files/home/$(basename "$f")"
           done
+          # Registro declarativo de familias/canarios para mode=canaries.
+          if [ -f catalog/canaries.json ]; then
+            adb push catalog/canaries.json /data/local/tmp/canaries.json
+            adb shell run-as com.termux cp /data/local/tmp/canaries.json files/home/canaries.json
+            adb shell run-as com.termux chmod 644 files/home/canaries.json
+          fi
           # Clasificador/adaptador S2 para android-s2.sh ($HOME/scripts).
           adb shell run-as com.termux mkdir -p files/home/scripts
           for s in scripts/classify-autonomy.py scripts/s2-adapt.py; do
@@ -854,6 +876,68 @@ jobs:
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             files/usr/bin/bash files/home/android-m16.sh \
             | tee "$RUNNER_TEMP/m16.log"
+
+      - name: Run catalog canaries inside Termux
+        if: inputs.mode == 'canaries'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/android-canaries.sh ]; then
+            echo "modo canaries: falta ci/android-canaries.sh en el árbol" >&2
+            exit 1
+          fi
+          # android-canaries.sh instala el bootstrap normal por sí mismo
+          # (android-full.sh --install-only) si el prefijo aún no lo tiene.
+          # Presupuesto: 90 min de paso (el job completo tiene 240 min).
+          timeout 5400 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "GITHUB_RUN_ID=${GITHUB_RUN_ID}" \
+            files/usr/bin/bash files/home/android-canaries.sh \
+            2>&1 | tee "$RUNNER_TEMP/canaries.log"
+
+      - name: Extract canaries evidence
+        if: always() && !cancelled() && inputs.mode == 'canaries'
+        run: |
+          set -uo pipefail
+          rm -f "$RUNNER_TEMP/canaries-evidence.json" \
+                "$RUNNER_TEMP/canaries-logs.tar.gz" \
+                "$RUNNER_TEMP/canaries-extract.err"
+          if adb exec-out run-as com.termux cat \
+              files/home/android-canaries-evidence.json \
+              > "$RUNNER_TEMP/canaries-evidence.json" \
+              2> "$RUNNER_TEMP/canaries-extract.err"; then
+            [ -s "$RUNNER_TEMP/canaries-evidence.json" ] || rm -f "$RUNNER_TEMP/canaries-evidence.json"
+          else
+            rm -f "$RUNNER_TEMP/canaries-evidence.json"
+          fi
+          if [ ! -s "$RUNNER_TEMP/canaries-evidence.json" ]; then
+            echo "AVISO: manifiesto de canarios ausente en el dispositivo (sin PASS)" \
+              | tee -a "$RUNNER_TEMP/canaries-extract.err" >&2
+          fi
+          timeout 120 adb shell run-as com.termux \
+            files/usr/bin/tar -C files/home -czf \
+            files/home/android-canaries-logs.tar.gz android-canaries-logs \
+            >> "$RUNNER_TEMP/canaries-extract.err" 2>&1 || true
+          timeout 120 adb exec-out run-as com.termux cat \
+            files/home/android-canaries-logs.tar.gz \
+            > "$RUNNER_TEMP/canaries-logs.tar.gz" \
+            2>> "$RUNNER_TEMP/canaries-extract.err" || true
+          if [ ! -s "$RUNNER_TEMP/canaries-logs.tar.gz" ]; then
+            rm -f "$RUNNER_TEMP/canaries-logs.tar.gz"
+          fi
+          ls -l "$RUNNER_TEMP/canaries-evidence.json" \
+            "$RUNNER_TEMP/canaries-logs.tar.gz" \
+            "$RUNNER_TEMP/canaries.log" 2>/dev/null || true
 
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
@@ -995,6 +1079,10 @@ jobs:
             ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/m16.log
+            ${{ runner.temp }}/canaries.log
+            ${{ runner.temp }}/canaries-evidence.json
+            ${{ runner.temp }}/canaries-logs.tar.gz
+            ${{ runner.temp }}/canaries-extract.err
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/termux-16k-upstream.log
             ${{ runner.temp }}/termux-16k-extract.log
