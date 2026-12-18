@@ -645,21 +645,21 @@ FLAKE_NIX = '''{
       # `nix shell` no vería vim; este envoltorio crea un árbol de enlaces al
       # paquete original con el ejecutable principal en bin/ y elimina solo
       # enlaces que siguen colgando (sin tocar el store ni el NAR original).
+      libClosureFor = name: builtins.genericClosure {
+        startSet = [ { key = name; } ];
+        operator = item:
+          map (d: { key = d; }) (builtins.filter
+            (d: builtins.hasAttr d basePackages)
+            (if builtins.hasAttr item.key data.packages
+             then data.packages.${item.key}.deps or [ ]
+             else [ ]));
+      };
+      libDrvsFor = name:
+        map (item: basePackages.${item.key}.drvPath) (libClosureFor name);
       libDirsFor = name:
-        let
-          closure = builtins.genericClosure {
-            startSet = [ { key = name; } ];
-            operator = item:
-              map (d: { key = d; }) (builtins.filter
-                (d: builtins.hasAttr d basePackages)
-                (if builtins.hasAttr item.key data.packages
-                 then data.packages.${item.key}.deps or [ ]
-                 else [ ]));
-          };
-          drvPaths = map (item: basePackages.${item.key}.drvPath) closure;
-          dirs = map (item: "${basePackages.${item.key}.outPath}/lib") closure;
-        in builtins.deepSeq drvPaths
-             (builtins.concatStringsSep ":" dirs);
+        builtins.concatStringsSep ":" (map
+          (item: "${basePackages.${item.key}.outPath}/lib")
+          (libClosureFor name));
       mkRepairWrapperScript = runtime_lib_path: orig: ''
         #!${basePackages.bash.outPath}/bin/bash
         export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -722,18 +722,24 @@ FLAKE_NIX = '''{
       mkRepairWrapper = name: orig:
         let
           runtime_lib_path = libDirsFor name;
+          # La coerción de los valores de entorno al construir el .drv fuerza
+          # a materializar los .drv de fachada (builtins.toFile) que el
+          # contexto de outPath referencia como inputDrvs.
+          drv_hints = builtins.concatStringsSep " " (
+            [ orig.drvPath basePackages.bash.drvPath
+              basePackages.coreutils.drvPath ]
+            ++ libDrvsFor name);
           drv = derivation {
             name = orig.name + "-termux-repair";
             system = orig.system;
-            builder = builtins.deepSeq basePackages.bash.drvPath
-              "${basePackages.bash.outPath}/bin/bash";
+            builder = "${basePackages.bash.outPath}/bin/bash";
             args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" repairScript ];
-            PATH = builtins.deepSeq basePackages.coreutils.drvPath
-              "${basePackages.coreutils.outPath}/bin";
-            orig = builtins.deepSeq orig.drvPath "${orig.outPath}";
+            PATH = "${basePackages.coreutils.outPath}/bin";
+            orig = "${orig.outPath}";
             main_rel = orig.meta.mainProgramPath;
             main_name = orig.meta.mainProgram;
             wrapper_script = mkRepairWrapperScript runtime_lib_path orig;
+            termux_nix_drv_hints = drv_hints;
           };
         in {
           type = "derivation";
