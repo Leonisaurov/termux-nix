@@ -12,11 +12,12 @@
         "wraps": []
       },
       "originClass": "path-adaptable",
-      "class": "",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": ""
+      "class": "autonomous",
+      "verified": true,
+      "verifiedArches": ["x86_64"],
+      "evidence": "AVD mode=s2 run 50197791076 (2026-12-18) x86_64 4KiB, bootstrap m18 397a4624, snapshot 120231f7: P1 completo (búsqueda real ripgrep en env -i PATH=/system/bin, referencias de grafo registradas, perfiles alternos, nix shell/run, GC con root conserva y ejecuta, rollback, $PREFIX y store original intactos); sin validar aarch64/16KiB",
+      "run": "50197791076",
+      "review": "critico adversarial modo B (APROBAR CON CONDICIONES): solo ripgrep verified-s2 en x86_64; zlib no; patchelf host 0.18.0 vs inputDrv 0.19.3 documentado como limite de reproducibilidad bit a bit"
     },
     "zlib": {
       "attr": "s2-zlib",

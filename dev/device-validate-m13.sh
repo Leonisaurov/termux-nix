@@ -121,8 +121,8 @@ finish() {
     exit "$FAIL"
 }
 
-printf '\n## inicio M13 $(date -u +%FT%TZ 2>/dev/null) pid=%s uid=%s arch=%s\n' \
-    "$$" "$(id -u 2>/dev/null)" "$(uname -m 2>/dev/null)"
+printf '\n## inicio M13 %s pid=%s uid=%s arch=%s\n' \
+    "$(date -u +%FT%TZ 2>/dev/null)" "$$" "$(id -u 2>/dev/null)" "$(uname -m 2>/dev/null)"
 printf '%s\n' "$$" > "$PID_FILE" 2>/dev/null || true
 
 touch "$DONE_FILE" 2>/dev/null || true

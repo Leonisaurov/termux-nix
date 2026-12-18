@@ -89,18 +89,27 @@ def tree_manifest(root: Path) -> str:
 
 
 class RecipeTests(unittest.TestCase):
-    def test_receta_versionada_incial_sin_verified_s2(self):
+    def test_receta_versionada_ripgrep_verified_x86_y_zlib_sin_verificar(self):
         recipe = s2_mod.load_recipe(RECIPE)
         self.assertEqual(set(recipe["packages"]), {"ripgrep", "zlib"})
         for name in ("ripgrep", "zlib"):
             spec = recipe["packages"][name]
             self.assertEqual(spec["attr"], f"s2-{name}")
             self.assertEqual(spec["origin"], name)
-            self.assertFalse(spec["verified"])
-            self.assertEqual(spec["class"], "")
             self.assertIn("patchelf", spec["tools"])
-        self.assertEqual(recipe["packages"]["ripgrep"]["closureDeps"], ["pcre2"])
-        self.assertEqual(recipe["packages"]["zlib"]["closureDeps"], [])
+        rg = recipe["packages"]["ripgrep"]
+        self.assertTrue(rg["verified"])
+        self.assertEqual(rg["class"], "autonomous")
+        self.assertEqual(rg["verifiedArches"], ["x86_64"])
+        self.assertIn("50197791076", rg["run"])
+        self.assertIn("x86_64", rg["evidence"])
+        self.assertIn("4KiB", rg["evidence"])
+        self.assertTrue(rg["review"].strip())
+        zl = recipe["packages"]["zlib"]
+        self.assertFalse(zl["verified"])
+        self.assertEqual(zl["class"], "")
+        self.assertEqual(rg["closureDeps"], ["pcre2"])
+        self.assertEqual(zl["closureDeps"], [])
 
     def test_receta_rechaza_tipos_invalidos_y_claves_desconocidas(self):
         with self.assertRaises(SystemExit):
@@ -221,14 +230,18 @@ class DerivationTests(unittest.TestCase):
         self.assertEqual(set(data["packages"]), {"s2-ripgrep", "s2-zlib"})
         self.assertEqual(report["packages"], 2)
         self.assertEqual(report["skipped"], 0)
-        self.assertEqual(report["autonomy"]["unclassified"], 2)
+        self.assertEqual(report["autonomy"]["verified"], 1)
+        self.assertEqual(report["autonomy"]["static"], 0)
+        self.assertEqual(report["autonomy"]["unclassified"], 1)
         self.assertEqual(set(data["scripts"]),
                          {"s2-build.py", "s2-adapt.py", "classify-autonomy.py"})
         for attr, entry in data["packages"].items():
             self.assertTrue(entry["outPath"].startswith(PREFIX + "/nix/store/"))
             self.assertIn("-termux-s2-", entry["outPath"])
             self.assertTrue(entry["drvPath"].endswith(entry["name"] + ".drv"))
-            self.assertEqual(entry["meta"]["autonomy"], "unclassified")
+            expected_autonomy = ("verified-s2" if attr == "s2-ripgrep"
+                                 else "unclassified")
+            self.assertEqual(entry["meta"]["autonomy"], expected_autonomy)
             self.assertTrue(entry["meta"]["s2"])
             # El .drv declara origen, cierre, herramientas y scripts.
             for path in entry["inputDrvPaths"].values():
@@ -285,8 +298,8 @@ class DerivationTests(unittest.TestCase):
         recipe = s2_mod.load_recipe(RECIPE)
         recipe["packages"]["ripgrep"].update({
             "class": "autonomous", "verified": True,
-            "evidence": "run 999", "review": "critico modo B",
-            "verifiedArches": ["x86_64"],
+            "evidence": "run 999", "run": "run 999",
+            "review": "critico modo B", "verifiedArches": ["x86_64"],
         })
         data, report = self.build(recipe=recipe)
         self.assertEqual(
@@ -348,7 +361,8 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.assertEqual(report["packages"], 5)
         self.assertEqual(report["s2"]["packages"], 2)
         self.assertEqual(report["s2"]["skipped"], 0)
-        self.assertEqual(report["s2"]["autonomy"]["unclassified"], 2)
+        self.assertEqual(report["s2"]["autonomy"]["verified"], 1)
+        self.assertEqual(report["s2"]["autonomy"]["unclassified"], 1)
         catalog = json.loads((out / "catalog.json").read_text())
         self.assertNotIn("s2-ripgrep", catalog["packages"])
         self.assertIn("ripgrep", catalog["packages"])
@@ -359,7 +373,9 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.assertEqual(s2["system"], "x86_64-android")
         self.assertIn("scripts", s2)
         self.assertEqual(
-            s2["packages"]["s2-ripgrep"]["meta"]["autonomy"], "unclassified")
+            s2["packages"]["s2-ripgrep"]["meta"]["autonomy"], "verified-s2")
+        self.assertEqual(
+            s2["packages"]["s2-zlib"]["meta"]["autonomy"], "unclassified")
         # packages.tsv (índice S1 de pkg) no incluye attrs S2.
         index = (out / "packages.tsv").read_text()
         self.assertIn("ripgrep\tripgrep\t", index)
