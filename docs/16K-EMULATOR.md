@@ -163,7 +163,9 @@ Corrección aplicada al workflow:
 - `avd-config.log` (subido como artefacto) registra la revisión de
   cmdline-tools usada (`CMDLINE_TOOLS_REVISION`), el `AVDMANAGER` elegido, el
   `AVD_TARGET` y el `AVD_IMAGESYSDIR` (`image.sysdir.1`/`sysdir`) del
-  `config.ini`. La validación prefiere `image.sysdir.1` apuntando a
+  `config.ini` (parser tolera espacios opcionales alrededor de `=`, formato
+  real `image.sysdir.1 = system-images/...`). La validación prefiere
+  `image.sysdir.1` apuntando a
   `system-images/android-${API}/google_apis_ps16k/x86_64` (el esperado de
   `AVD_IMAGE`): `avdmanager` nuevo puede no escribir línea `target=`, así que
   su ausencia con `image.sysdir.1` correcto **no** invalida el AVD y se

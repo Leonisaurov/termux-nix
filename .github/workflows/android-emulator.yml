@@ -324,9 +324,16 @@ jobs:
             exit 1
           fi
           echo "dataPartition: $(grep -E '^disk\.dataPartition\.size=' "$CONFIG_INI")"
-          TARGET_LINE=$(grep -E '^target=' "$CONFIG_INI" | head -n1 || true)
-          IMAGESYSDIR_LINE=$(grep -E '^[[:space:]]*(image\.sysdir\.1|sysdir\.1|sysdir)=' "$CONFIG_INI" | head -n1 || true)
-          AVD_IMAGESYSDIR=$(printf '%s\n' "$IMAGESYSDIR_LINE" | sed -E 's/^[^=]*=//' | tr -d '\r')
+          # El formato real de avdmanager es "key = valor" (espacios
+          # opcionales alrededor de '='); recortar clave, espacios y CR.
+          TARGET_RAW=$(grep -E '^[[:space:]]*target[[:space:]]*=' "$CONFIG_INI" | head -n1 || true)
+          TARGET_VALUE=$(printf '%s\n' "$TARGET_RAW" | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//' | tr -d '\r')
+          TARGET_LINE=""
+          if [ -n "$TARGET_VALUE" ]; then
+            TARGET_LINE="target=${TARGET_VALUE}"
+          fi
+          IMAGESYSDIR_LINE=$(grep -E '^[[:space:]]*(image\.sysdir\.1|sysdir\.1|sysdir)[[:space:]]*=' "$CONFIG_INI" | head -n1 || true)
+          AVD_IMAGESYSDIR=$(printf '%s\n' "$IMAGESYSDIR_LINE" | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*$//' | tr -d '\r')
           {
             echo "CMDLINE_TOOLS_REVISION=${CMDU_REVISION:-unknown}"
             echo "AVDMANAGER=$AVDMANAGER"
