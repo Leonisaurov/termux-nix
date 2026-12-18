@@ -222,9 +222,19 @@ class DeviceValidateM13Tests(unittest.TestCase):
     def test_sin_root_ni_destructivos_ni_host(self):
         code = "\n".join(self.lines)
         for pat in ("rm -rf", "pm clear", "pm uninstall", "sudo", "setenforce",
-                    "run-as", "adb ", "chmod ", "nix build", "nix-shell",
+                    "run-as", "adb ", "chmod ", "nix-shell",
                     "nix-instantiate"):
             self.assertNotIn(pat, code, f"patrón prohibido en código: {pat}")
+        # Los únicos nix build/flake permitidos son el flake remoto publicado
+        # (tarball+https) y metadata; no construyen desde el repo local.
+        for i, line in enumerate(self.lines):
+            stripped = line.strip()
+            if stripped.startswith(("ok ", "bad ", "skip ", "printf ", "echo ")):
+                continue
+            if "nix build" in line or "nix flake" in line:
+                window = line + "\n" + (self.lines[i + 1] if i + 1 < len(self.lines) else "")
+                self.assertIn("remote_url", window,
+                              f"build/flake no remoto: {line}")
         self.assertNotIn("/tmp/", code)
         self.assertNotIn("/home/", code)
         self.assertNotIn("~/Develop", code)
@@ -292,10 +302,19 @@ class DeviceValidateM13Tests(unittest.TestCase):
         self.assertLess(pos_skip, pos_kill)
 
     def test_no_compila_ni_ejecuta_comandos_de_host(self):
-        for token in ("nix build", "nix develop", "nix flake", "curl ",
-                      "openssl ", "wget "):
-            self.assertNotIn(token, "\n".join(self.lines),
+        code = "\n".join(self.lines)
+        # M18 permite solo el flake remoto publicado (tarball+https) y
+        # comandos de solo lectura/verificación; nunca builds locales ni
+        # desarrollos ni descargas de herramientas del host.
+        for token in ("nix develop", "nix-shell", "nix-instantiate",
+                      "nix build termux", "curl ", "openssl ", "wget "):
+            self.assertNotIn(token, code,
                              f"el teléfono no debe ejecutar '{token}'")
+        self.assertIn("nix flake metadata", code)
+        self.assertIn("nix build --no-link --print-out-paths", code)
+        self.assertIn("tarball+", code)
+        self.assertIn("nix store verify --sigs-needed 1", code)
+        self.assertIn("nix profile upgrade --all", code)
         self.assertIn("usage()", self.text)
         self.assertIn("--state-dir", self.text)
         self.assertIn("--log", self.text)

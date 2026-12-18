@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Validación agrupada y reanudable de M13 en teléfono físico aarch64
-# (Termux oficial + bootstrap m13; base: dev/device-validate-m11.sh).
+# Validación agrupada y reanudable de M13/M18 en teléfono físico aarch64
+# (Termux oficial + bootstrap m18; incluye M13 pkg/nix profile, upgrade del
+# perfil compartido, flake remoto firmado, caché firmada y tiempos).
 #
 # Se ejecuta DENTRO del dispositivo como uid de la app, sin root, sin
 # `pm clear`, sin desinstalar Termux y sin tocar SELinux/seccomp:
@@ -121,12 +122,22 @@ finish() {
     exit "$FAIL"
 }
 
+now_ms() {
+    python3 -c 'import time; print(int(time.time() * 1000))'
+}
+record_timing() { # operation ms notes
+    printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$STATE_DIR/timings.tsv"
+}
+
 printf '\n## inicio M13 %s pid=%s uid=%s arch=%s\n' \
     "$(date -u +%FT%TZ 2>/dev/null)" "$$" "$(id -u 2>/dev/null)" "$(uname -m 2>/dev/null)"
 printf '%s\n' "$$" > "$PID_FILE" 2>/dev/null || true
 
 touch "$DONE_FILE" 2>/dev/null || true
 if [ "$FORCE" -eq 1 ]; then : > "$DONE_FILE"; fi
+if [ ! -s "$STATE_DIR/timings.tsv" ] || [ "$FORCE" -eq 1 ]; then
+    printf 'operation\tms\tnotes\n' > "$STATE_DIR/timings.tsv"
+fi
 step_done() { grep -qxF "$1" "$DONE_FILE" 2>/dev/null; }
 mark_done() { printf '%s\n' "$1" >> "$DONE_FILE"; }
 skip_done() { skip "$1 (reanudación: paso ya completado en ejecución previa)"; }
@@ -316,13 +327,44 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Identidad del bootstrap m18 y enlace ~/.nix-profile -> perfil compartido
+# ---------------------------------------------------------------------------
+if step_done "m18-bootstrap"; then
+    skip_done "bootstrap m18 (sha256 del artefacto y ~/.nix-profile)"
+else
+    f0=$FAIL
+    swap_journal="$PREFIX/nix/var/lib/termux-nix/bootstrap-swap.tsv"
+    artifact_sha=$(sed -n 's/^artifact_sha256=//p' "$swap_journal" 2>/dev/null | tail -n 1)
+    want_sha=${M18_EXPECT_SHA256:-2d9bb67ea29fcc5d23a2048b787dde27f5d6f432544f128062ab3e5749921094}
+    if [ "$artifact_sha" = "$want_sha" ]; then
+        ok "bootstrap m18: artifact_sha256=$artifact_sha"
+    else
+        bad "bootstrap artifact_sha256='${artifact_sha:-?}' (se espera m18 $want_sha)"
+    fi
+    link_target=$(readlink "$HOME/.nix-profile" 2>/dev/null || true)
+    if [ "$link_target" = "$PROFILE" ]; then
+        ok "~/.nix-profile apunta al perfil compartido ($PROFILE)"
+    else
+        bad "~/.nix-profile='${link_target:-?}' (se espera $PROFILE)"
+    fi
+    if [ -s "$PREFIX/nix/etc/catalog-metadata.pub.pem" ]; then
+        ok "clave pública de metadatos presente en el prefijo"
+    else
+        bad "falta $PREFIX/nix/etc/catalog-metadata.pub.pem"
+    fi
+    [ "$FAIL" -eq "$f0" ] && mark_done "m18-bootstrap"
+fi
+
+# ---------------------------------------------------------------------------
 # pkg update / pkg install hello / perfil compartido
 # ---------------------------------------------------------------------------
 if step_done "pkg-update"; then
     skip_done "pkg update"
 else
+    t0=$(now_ms)
     yes | timeout 900 pkg update
     rc=${PIPESTATUS[1]}
+    record_timing pkg_update "$(( $(now_ms) - t0 ))" "rc=$rc"
     if [ "$rc" -eq 0 ]; then
         ok "pkg update (rc=0)"
         mark_done "pkg-update"
@@ -335,8 +377,10 @@ if step_done "pkg-install-hello"; then
     skip_done "pkg install hello + ejecución"
 else
     f0=$FAIL
+    t0=$(now_ms)
     timeout 1800 pkg install hello
     rc=$?
+    record_timing pkg_install_hello_cold "$(( $(now_ms) - t0 ))" "rc=$rc"
     if [ "$rc" -ne 0 ]; then
         bad "pkg install hello (rc=$rc)"
     else
@@ -460,8 +504,10 @@ else
             bad "ripgrep está en el perfil pero no ejecuta en PATH"
         fi
     else
+        t0=$(now_ms)
         timeout 1800 nix profile add termux#ripgrep
         rc=$?
+        record_timing nix_profile_add_ripgrep "$(( $(now_ms) - t0 ))" "rc=$rc"
         if [ "$rc" -ne 0 ]; then
             bad "nix profile add termux#ripgrep (rc=$rc)"
         else
@@ -621,8 +667,10 @@ if step_done "pkg-upgrade"; then
     skip_done "pkg upgrade"
 else
     f0=$FAIL
+    t0=$(now_ms)
     timeout 900 pkg upgrade
     rc=$?
+    record_timing pkg_upgrade_noop "$(( $(now_ms) - t0 ))" "rc=$rc"
     if [ "$rc" -ne 0 ]; then
         bad "pkg upgrade (rc=$rc)"
     else
@@ -694,8 +742,10 @@ else
     if [ -n "$hello_store_dir" ]; then
         hello_store_dir=$(dirname "$(dirname "$hello_store_dir")")
     fi
+    t0=$(now_ms)
     timeout 1200 nix store gc
     rc=$?
+    record_timing nix_store_gc "$(( $(now_ms) - t0 ))" "rc=$rc"
     if [ "$rc" -ne 0 ]; then
         bad "nix store gc (rc=$rc)"
     else
@@ -718,6 +768,166 @@ else
         bad "ripgrep no ejecuta tras nix store gc"
     fi
     [ "$FAIL" -eq "$f0" ] && mark_done "store-gc"
+fi
+
+# ---------------------------------------------------------------------------
+# M18: nix profile upgrade sobre el perfil compartido por defecto
+# ---------------------------------------------------------------------------
+if step_done "nix-profile-upgrade"; then
+    skip_done "nix profile upgrade --all en perfil compartido por defecto"
+else
+    f0=$FAIL
+    gen_before=$(readlink -f "$PROFILE" 2>/dev/null || true)
+    t0=$(now_ms)
+    out=$(timeout 900 nix profile upgrade --all 2>&1)
+    rc=$?
+    record_timing nix_profile_upgrade_shared "$(( $(now_ms) - t0 ))" "rc=$rc"
+    if [ "$rc" -eq 0 ]; then
+        ok "nix profile upgrade --all sobre el perfil compartido por defecto (rc=0)"
+        if printf '%s\n' "$out" | grep -q 'No packages to upgrade'; then
+            ok "nix profile upgrade --all: sin actualizaciones pendientes (no-op coherente)"
+        else
+            ok "nix profile upgrade --all: salida sin error (actualizadas o al día)"
+        fi
+    else
+        bad "nix profile upgrade --all sobre el perfil compartido (rc=$rc)"
+        printf '%s\n' "$out" | tail -n 8
+    fi
+    if timeout 60 nix profile list --json > "$STATE_DIR/profile-upgrade.json" 2>>"$LOG" \
+            && python3 - "$STATE_DIR/profile-upgrade.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+els = data.get("elements", {})
+if not isinstance(els, dict) or not els:
+    raise SystemExit("elements vacío o inválido")
+PY
+    then
+        ok "nix profile list --json válido tras nix profile upgrade --all"
+    else
+        bad "nix profile list --json inválido tras nix profile upgrade --all"
+    fi
+    if hello_ok; then
+        ok "hello ejecuta tras nix profile upgrade --all"
+    else
+        bad "hello no ejecuta tras nix profile upgrade --all"
+    fi
+    if ripgrep_ok; then
+        ok "ripgrep ejecuta tras nix profile upgrade --all"
+    else
+        bad "ripgrep no ejecuta tras nix profile upgrade --all"
+    fi
+    gen_after=$(readlink -f "$PROFILE" 2>/dev/null || true)
+    if [ -n "$gen_before" ] && [ -n "$gen_after" ]; then
+        ok "generación del perfil compartido legible tras upgrade ($(basename "$gen_before") -> $(basename "$gen_after"))"
+    else
+        bad "no se pudo resolver la generación del perfil compartido"
+    fi
+    [ "$FAIL" -eq "$f0" ] && mark_done "nix-profile-upgrade"
+fi
+
+# ---------------------------------------------------------------------------
+# M18: caché firmada (require-sigs + verificación de firma de paquetes)
+# ---------------------------------------------------------------------------
+if step_done "signed-cache"; then
+    skip_done "caché firmada de hello/ripgrep"
+else
+    f0=$FAIL
+    hello_link=$(readlink -f "$PREFIX/bin/hello" 2>/dev/null || true)
+    hello_pkg=${hello_link%/bin/*}
+    if [ -n "$hello_link" ] && [ -d "$hello_pkg" ]; then
+        if out=$(timeout 120 nix store verify --sigs-needed 1 "$hello_pkg" 2>&1); then
+            ok "firma de caché verificada para hello ($hello_pkg)"
+        else
+            bad "firma de caché inválida para hello ($hello_pkg)"
+            printf '%s\n' "$out" | tail -n 5
+        fi
+    else
+        bad "no se encontró el store path de hello para verificar firma"
+    fi
+    rg_link=$(readlink -f "$PREFIX/bin/rg" 2>/dev/null || true)
+    if [ -z "$rg_link" ]; then
+        rg_link=$(readlink -f "$PREFIX/bin/ripgrep" 2>/dev/null || true)
+    fi
+    rg_pkg=${rg_link%/bin/*}
+    if [ -n "$rg_link" ] && [ -d "$rg_pkg" ]; then
+        if out=$(timeout 120 nix store verify --sigs-needed 1 "$rg_pkg" 2>&1); then
+            ok "firma de caché verificada para ripgrep ($rg_pkg)"
+        else
+            bad "firma de caché inválida para ripgrep ($rg_pkg)"
+            printf '%s\n' "$out" | tail -n 5
+        fi
+    else
+        bad "no se encontró el store path de ripgrep para verificar firma"
+    fi
+    if timeout 30 nix config show require-sigs 2>/dev/null \
+            | grep -Eq '(^|[[:space:]])(true|1)([[:space:]]|$)'; then
+        ok "require-sigs activo en nix.conf"
+    else
+        bad "require-sigs no está activo en nix.conf"
+    fi
+    [ "$FAIL" -eq "$f0" ] && mark_done "signed-cache"
+fi
+
+# ---------------------------------------------------------------------------
+# M18: flake remoto publicado (tarball+https) y sustitución desde caché firmada
+# ---------------------------------------------------------------------------
+if step_done "remote-flake"; then
+    skip_done "flake remoto publicado + caché firmada"
+else
+    f0=$FAIL
+    arch_name=$(uname -m)
+    pages_base=${M18_PAGES_BASE:-https://leonisaurov.github.io/termux-nix/cache}
+    remote_url="tarball+${pages_base}/${arch_name}/termux-flake.tar.gz"
+    meta_json="$STATE_DIR/remote-flake-meta.json"
+    t0=$(now_ms)
+    if timeout 300 nix flake metadata --json "$remote_url" \
+            > "$meta_json" 2> "$STATE_DIR/remote-flake-meta.err"; then
+        if python3 - "$meta_json" "$PREFIX/nix/store" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+path = data.get("path", "")
+if not isinstance(path, str) or not path.startswith(sys.argv[2].rstrip("/") + "/"):
+    raise SystemExit(f"path del flake fuera del store: {path!r}")
+locked = data.get("locked") or {}
+if locked.get("type") != "tarball" or not str(locked.get("url", "")).startswith("https://"):
+    raise SystemExit(f"lock remoto no es tarball+https: {locked!r}")
+if not str(locked.get("narHash", "")).startswith("sha256-"):
+    raise SystemExit("falta narHash en el lock remoto")
+PY
+        then
+            ok "flake remoto resuelto por tarball+https con narHash ($remote_url)"
+        else
+            bad "metadatos del flake remoto inválidos"
+            tail -n 5 "$STATE_DIR/remote-flake-meta.err"
+        fi
+    else
+        bad "nix flake metadata del flake remoto falló ($remote_url)"
+        tail -n 8 "$STATE_DIR/remote-flake-meta.err"
+    fi
+    record_timing remote_flake_metadata "$(( $(now_ms) - t0 ))" "url=$remote_url"
+    jq_out=''
+    t0=$(now_ms)
+    if jq_out=$(timeout 900 nix build --no-link --print-out-paths \
+            "$remote_url#packages.${arch_name}-android.jq" \
+            2> "$STATE_DIR/remote-flake-build.err"); then
+        jq_out=$(printf '%s\n' "$jq_out" | tail -n 1)
+        if [ -n "$jq_out" ] && [ -d "$jq_out" ]; then
+            ok "jq materializado desde flake remoto y caché firmada ($jq_out)"
+            if out=$(timeout 120 nix store verify --sigs-needed 1 "$jq_out" 2>&1); then
+                ok "firma de caché verificada para jq del flake remoto"
+            else
+                bad "firma de caché inválida para jq del flake remoto"
+                printf '%s\n' "$out" | tail -n 5
+            fi
+        else
+            bad "salida inesperada al materializar jq remoto: '${jq_out:-vacío}'"
+        fi
+    else
+        bad "nix build del flake remoto (jq) falló"
+        tail -n 10 "$STATE_DIR/remote-flake-build.err"
+    fi
+    record_timing remote_flake_jq "$(( $(now_ms) - t0 ))" "rc=${?}"
+    [ "$FAIL" -eq "$f0" ] && mark_done "remote-flake"
 fi
 
 # ---------------------------------------------------------------------------
@@ -839,5 +1049,11 @@ else
     bad "faltan snapshots antes/después"
 fi
 
-echo "== fin M13 $(date -u +%FT%TZ 2>/dev/null) log=$LOG"
+if [ -s "$STATE_DIR/timings.tsv" ]; then
+    ok "tiempos en $STATE_DIR/timings.tsv"
+else
+    bad "no se registraron tiempos en $STATE_DIR/timings.tsv"
+fi
+
+echo "== fin M13/M18 $(date -u +%FT%TZ 2>/dev/null) log=$LOG"
 finish
