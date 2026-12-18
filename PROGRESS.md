@@ -3073,3 +3073,140 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
 - Carrera de rendimiento: `nix profile add` 4.7 s y `pkg install` cold
   6.5–8.2 s aún por encima del objetivo 1–3/1–5 s; siguiente candidato:
   `plan`/`delta_scan` (~1 s cada uno) y `link` (~0.8–1.5 s).
+
+## Sesión 2026-12-18 (4ª): teléfono m18, S2 verificado, M15 lenguajes, B13/B14, 16 KiB master, B16 y release
+
+### Objetivo
+
+Consolidar Termux Nix como producto estable: validar el bootstrap m18 en
+teléfono físico aarch64, resolver S2 reproducible/`verified-s2`, ampliar
+termuxpkgs (Rust/Go/Node/Java), cerrar B13/B14, atacar 16 KiB con APK
+Termux master en CI, recuperar B16 por lotes, optimizar activación y publicar
+release estable con evidencia real.
+
+### Hecho y evidencia
+
+- **Teléfono físico aarch64 SM-G781U** (Android 13 SDK 33, aarch64,
+  SELinux Enforcing verificado por `adb shell`, Seccomp 2, PAGE_SIZE 4096):
+  instalado bootstrap m18 `2d9bb67e…1094` por swap firmado (prefijo anterior
+  en `usr-n`, home conservado). `dev/device-validate-m13.sh --with-interrupt`
+  (ampliado con `m18-bootstrap`, upgrade compartido, firmas, flake remoto y
+  tiempos) pasada limpia **`RESULTADO: FAILS=0`** (63 PASS, 1 SKIP SELinux por
+  permisos de app) en `$HOME/m18-validate/validate-clean.log`: `pkg
+  update/install/remove/rollback`, `nix profile add/remove/rollback`,
+  `pkg rollback`, `nix profile upgrade --all` sobre perfil compartido (rc=0),
+  firmas de caché `--sigs-needed 1` (hello/ripgrep/jq), flake remoto
+  `tarball+https` con `narHash` y `jq` desde cache firmada, SIGKILL a
+  `pkg install git` + recuperación, `nix-store --verify --check-contents`;
+  sonda syscall con letales confirmadas. Corregido bug de helper
+  `pkg_has` (SIGPIPE con `pipefail`) en `dev/device-validate-m13.sh`,
+  `ci/android-full.sh` y `ci/android-bench.sh` (`95998f5`). Benchmark físico
+  m18 **`RESULTADO: BENCH OK`**: `pkg_update` 5.119 s, hello cold 27.446 s
+  (`plan` 8.276/delta_scan 8.307/link 4.744/compact 3.562), ripgrep cold
+  25.740 s, git deps cold 26.050 s, `pkg_upgrade_noop` 2.459/2.434 s,
+  `pkg_rollback` 21.135 s, `nix_profile_add_ripgrep` 20.657 s,
+  `activation_noop` 1.539 s, GC 0.596 s (scripts del bootstrap m18; las
+  optimizaciones de `5731c56` aún no están en ese binario).
+- **Rendimiento** (`5731c56`/`2e08b70`): caché de `pkg_name`/`realpath_f`,
+  `lstat` único, `known_dirs`, compact de journal en Python, unlink subset,
+  `maint_any` dedupe, `sync_own_tools` sin catálogo forzado,
+  `verify_transaction` cache, upgrade sin recarga de perfil; bench ampliado
+  (perfil grande, neovim, rollback fixture, S2 rápido); revisión crítica
+  aprobada; medición AVD pendiente.
+- **S2 reproducible** (`1b34ddd`/`3d47a44`/`49ee00f`/`d1e68d6`/`7d1884c`):
+  patchelf 0.19.3 estático fijado por `artifactSha256=38861b17…` y
+  `binarySha256=3acab15a…` en receta, pin inputSrc, `.drv`, metadata y
+  binding; doble build con `--option substitute false` y store/estado nuevos
+  (`50218401752` success, `s2BuilderExecutedInBothBuilds=true`); `s2-ripgrep`
+  re-declarado **`verified-s2` x86_64 4 KiB** (`7d1884c`) con P1 sobre el
+  paquete publicado `50220527508` (`FAILS=0`, eval/build publicado, `rg` en
+  `env -i`, refs/cierre sin `.deb`, firma, perfil alt/rollback/remove, GC) y
+  revalidación `s2-package` `50222568419` (`S2 s2-ripgrep autonomy=verified-s2`,
+  `bindingMatches=true`, `bindingMismatches=[]`). `s2-zlib` corregida a
+  `autonomous` (`verified:false`, sin binding; P1 publicado funcional
+  pendiente). `ci/android-s2.sh` añade fase P1-publicado; `termux-nix s2`
+  y `s2Aliases` en flake.
+- **termuxpkgs lenguajes** (`7e14176`/`72fa827`/`5dd8741`/`2fd56c4`/`482c483`):
+  plantillas/ejemplos Rust/Cargo, Go, Node.js y Java/OpenJDK con lockfiles y
+  vendor reales; `mode=m15` `50229981149` **success `FAILS=0`** sobre snapshot
+  `01aca19b…` (`termuxpkgsSha256=06b47de1…`): C/C++/Autotools/CMake/Meson
+  (receta 1.12.1)/Python/Rust/Go/Node/Java 21 y 17 ejecutan y verifican
+  ELF/RUNPATH/wrapper; `npm` SKIP honesto (no expuesto). Fixes reales: Go
+  TMPDIR/GOTMPDIR, `CGO_ENABLED=1`, escape Nix `''${CGO_CFLAGS:-}`, Node
+  tarball base64/wrapper deps; diagnóstico de fallo `nix build` añadido.
+- **B13/B14 remoto** (`44d7689`/`6dc34b8`/`cc6e6f9`/`0aca11a`/`5316e81`):
+  auditoría fail-closed de retención (`audit-retention.py`, `prune-index`
+  protegido atómico, pins con agregador), 404 esperado ≠ red en CI,
+  snapshot firmado gateado; `remote-flake` `50219656058` **success
+  `FAILS=0 SKIPS=0`**: agregador `4ffa70a3…` con snapshots `88fec2b9…`/
+  `79f753bf…`, coherencia 4/4, lock con `narHash`, checks reales multiarch,
+  par histórico expuesto `ruff 0.17.7` (`b2f77fbf…`) vs `0.17.8` vigente con
+  lock bloqueado y materialización exacta desde store limpio, `git+https://`
+  y actualización independiente aarch64; job de auditoría de retención
+  ejecutado. Límites B13/B14 de hosting NAR siguen abiertos.
+- **16 KiB / Android 15**: APK Termux master pineada `e2b18af…` compilada y
+  verificada en CI (ELF LOAD >=16 KiB, bootstrap 2026.02.12-r1, zipalign);
+  `ci/build-termux-16k-apk.sh`/`ci/verify-apk-16k.sh` y workflow inputs
+  `termux_apk_source=release|master`; smoke con master `50217694942`
+  **success `FAILS=0`** (`PAGE_SIZE=16384`, `manual=0`, arranque normal,
+  Nix 2.36, prefetch, copy firmado hello, ejecución). `mode=full` con master
+  (`50218435443`/`50225103074`): 69 PASS en Fases A/B/C (bootstrap normal,
+  `pkg`/`nix profile`, rollback, nano, reinstall, upgrade no-op, perfil alt,
+  `nix shell/run/search/eval/repl`, GC) y luego **kernel panic/reboot del AVD
+  ps16k** en `nix flake check local trivial` (límite de emulación, no FAIL de
+  aserción); `50219448508` falló por 429 de Maven Central (externo). Fallback
+  `run-as` `50205220141` sigue verde; APK oficial v0.118.3 pendiente upstream.
+- **AUDIT/16 KiB workflow fixes**: `31f5e6a` omite apt en smoke si el
+  bootstrap master trae curl/libsqlite3 y valida índice apt.
+- **B16 catálogo**: publicados lotes 1–10 (cada uno 40/40, 0 fallidos, 40
+  paths nuevos): snapshots x86_64 `97b47953` (2509), `5faa98d4` (2549),
+  `88fec2b9` (2589), `3d749964` (2629), `b0a13160` (2669), `f03a687d` (2709),
+  `50288166` (2749), `79af581e` (2789), `709453f2` (2829), `748474fd`
+  (`779edd7`; 2869 expuestos, **195 gaps mismatch, 0 dep, 5 lotes**; lote 10
+  `50231006292`, publish `50232311147`). Snapshot aarch64 actualizado
+  `1773173c…` (`50230012487`) con nuevas plantillas/S2. Resto de lotes
+  encolados en runner local (`b16-queue.sh`) y lote 10+ en curso; regenerar
+  `ci/catalog-batches-x86_64.tsv` al cerrar.
+- **Documentación y release**: auditoría transversal (`165e4f0`, `cd46ba5`,
+  `4a8fecb`, `eb5eb9b`, `1a5462d`, `769942b`) separando histórico/vigente y
+  actualizando matrices; pin `pins/termux-nix-v0.2.0-m18.json` (`0b2edc3`);
+  release estable **`v0.2.0-m18`** publicada con 11 assets de m18
+  (bootstraps x86_64/aarch64, manifiestos firmados, `.sha256`, script y
+  claves).
+
+### Comandos y salida
+
+- `python3 -m unittest tests.test_s2_packages tests.test_s2_adapt
+  tests.test_gen_flake` → 57 OK (antes de 7d1884c), luego 40 OK tras binding;
+  `tests.test_termuxpkgs tests.test_gen_flake` → 38 OK (1 skip).
+- `python3 -m unittest tests.test_remote_flake tests.test_retention_audit
+  tests.test_snapshot_update tests.test_prune_index tests.test_ci_plan` → 78
+  OK; `tests.test_activation tests.test_pkg_frontend tests.test_m13_profile
+  tests.test_termux_link` → 151 OK (perf).
+- `python3 -m unittest tests.test_s2_packages tests.test_remote_flake
+  tests.test_flake_commands tests.test_termuxpkgs tests.test_cli_compat
+  tests.test_catalog_flake_gap tests.test_termux_16k
+  tests.test_retention_audit` → 137 OK (1 skip).
+- CI: `s2-package` `50222568419` success; `mode=s2` `50220527508` success
+  `FAILS=0`; `mode=m15` `50229981149` success `FAILS=0`; `remote-flake`
+  `50219656058` success `FAILS=0 SKIPS=0`; `mode=smoke` 16 KiB master
+  `50217694942` success `FAILS=0`; `catalog` `50231006292` 40/40 success;
+  `publish` `50232311147` success; `mode=full` 16 KiB master
+  `50225103074` 69 PASS + reboot del AVD al final.
+- `python3 scripts/termuxpkgs-hash.py nix/termuxpkgs` → `06b47de1…` (snapshot
+  `01aca19b…` coincide).
+- `gh release view v0.2.0-m18` → 11 assets publicados.
+
+### Limitaciones y siguiente paso
+
+- `s2-zlib` sigue `verified:false` (P1 funcional específico sobre publicado
+  pendiente); `verified-s2` solo `s2-ripgrep` x86_64 4 KiB, sin aarch64/16 KiB.
+- 16 KiB: smoke master verde; `mode=full` completo bloqueado por kernel panic
+  del AVD ps16k x86_64 en `nix flake check trivial`; aarch64 real/16 KiB y
+  APK oficial Termux v0.118.3 (B22) pendientes.
+- B16: los 195 gaps restantes (5 lotes) están encolados/ejecutándose; tras el
+  último lote regenerar `ci/catalog-batches-x86_64.tsv` y actualizar conteos.
+- Optimizaciones de rendimiento (`5731c56`) pendientes de medir en AVD/telefono
+  y de entrar en un bootstrap nuevo; teléfono m18 validado.
+- `s2-package` aarch64 aún degrada `s2-ripgrep` a `static:autonomous` (binding
+  x86_64), coherente con la evidencia; ampliar S2 y P1 a aarch64/16 KiB.
