@@ -5,8 +5,9 @@ Se ejecuta dentro del builder de la derivación S2 (en un runner Linux con el
 prefijo Termux falso) con ``python3`` del host. NO ejecuta binarios Termux:
 copia el store path origen, invoca el adaptador versionado ``s2-adapt.py``
 (con ``classify-autonomy.py`` materializados como input sources de la
-derivación) usando ``patchelf`` del host si se pasa, y copia el resultado a
-``--out`` con normalización determinista:
+derivación) usando el ``patchelf`` fijado por ``--patchelf`` y
+``--host-tool-pin`` (ruta absoluta y versión verificadas; nunca ``auto`` ni
+``PATH``), y copia el resultado a ``--out`` con normalización determinista:
 
 - permisos: directorios 0555; ficheros 0444 o 0555 si eran ejecutables;
 - mtimes fijos (1 s tras epoch, sin timestamps en metadatos);
@@ -23,6 +24,7 @@ el hash de antemano.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -33,6 +35,7 @@ import tempfile
 from pathlib import Path
 
 BUILDER_ID = "s2-package-v1"
+HOST_TOOL_PIN_REQUIRED = ("name", "version", "sourceUrl", "sourceSha256", "path")
 
 
 class BuildError(Exception):
@@ -86,7 +89,8 @@ def _copy_normalized(src: Path, dst: Path, metadata_extra: list[str]) -> None:
     if not meta_path.is_file():
         raise BuildError("el árbol adaptado no contiene nix-support/termux-s2")
     base_lines = meta_path.read_text(encoding="utf-8").splitlines()
-    managed = ("builder=", "recipe_attr=", "recipe_origin=", "result_class=")
+    managed = ("builder=", "recipe_attr=", "recipe_origin=", "result_class=",
+               "host_tool.")
     base_lines = [line for line in base_lines if not line.startswith(managed)]
     os.chmod(meta_path, 0o644)
     meta_path.write_text("\n".join(base_lines + metadata_extra) + "\n",
@@ -121,27 +125,116 @@ def _copy_normalized(src: Path, dst: Path, metadata_extra: list[str]) -> None:
             raise BuildError(f"no se pudo normalizar el directorio {d}: {exc}") from exc
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_host_tool_pins(paths: list[Path]) -> dict[str, dict]:
+    pins: dict[str, dict] = {}
+    for raw_path in paths:
+        path = Path(raw_path)
+        if not path.is_file():
+            raise BuildError(f"--host-tool-pin inexistente: {path}")
+        raw = path.read_bytes()
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise BuildError(f"pin de hostTool no UTF-8 ({path}): {exc}") from exc
+        fields: dict[str, str] = {}
+        for line in text.splitlines():
+            if not line:
+                continue
+            if "=" not in line:
+                raise BuildError(f"pin de hostTool inválido en {path}: {line!r}")
+            key, value = line.split("=", 1)
+            if key in fields:
+                raise BuildError(f"pin de hostTool con clave duplicada {key!r}")
+            fields[key] = value
+        if fields.get("schema") != "1":
+            raise BuildError(f"pin de hostTool schema no soportado en {path}")
+        for key in HOST_TOOL_PIN_REQUIRED:
+            if not fields.get(key):
+                raise BuildError(f"pin de hostTool sin {key}= en {path}")
+        name = fields["name"]
+        if name in pins:
+            raise BuildError(f"pin de hostTool duplicado: {name!r}")
+        fields["pinPath"] = str(path)
+        fields["pinSha256"] = hashlib.sha256(raw).hexdigest()
+        pins[name] = fields
+    return pins
+
+
 def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
               classify_script: Path, patchelf: str | None,
               closure_libs: list[str], rpath_mode: str, maps: list[str],
               interpreters: dict[str, str], text_maps: list[str],
               wraps: list[str], shebang_max: int, recipe_attr: str,
-              recipe_origin: str, builder_id: str) -> dict:
+              recipe_origin: str, builder_id: str,
+              host_tool_pins: list[Path] | None = None,
+              patchelf_version: str | None = None,
+              patchelf_source_sha256: str | None = None
+              ) -> tuple[dict, dict[str, dict]]:
     if not origin.is_dir():
         raise BuildError(f"--origin inexistente o no es directorio: {origin}")
     if not adapt_script.is_file():
         raise BuildError(f"--adapt-script inexistente: {adapt_script}")
     if not classify_script.is_file():
         raise BuildError(f"--classify-script inexistente: {classify_script}")
+    pins = _load_host_tool_pins(list(host_tool_pins or []))
+    if patchelf == "auto":
+        raise BuildError(
+            "--patchelf no admite 'auto': la herramienta debe ir fijada por "
+            "ruta absoluta y --host-tool-pin")
+    if patchelf is not None and not patchelf.startswith("/"):
+        raise BuildError(
+            f"--patchelf debe ser ruta absoluta fijada: {patchelf!r}")
+    if "patchelf" in pins:
+        pin = pins["patchelf"]
+        if patchelf_version is not None and patchelf_version != pin["version"]:
+            raise BuildError(
+                f"--patchelf-version {patchelf_version!r} != pin "
+                f"{pin['version']!r}")
+        if patchelf_source_sha256 is not None \
+                and patchelf_source_sha256 != pin["sourceSha256"]:
+            raise BuildError(
+                "--patchelf-source-sha256 no coincide con el pin")
+        if not pin["path"].startswith("/"):
+            raise BuildError(
+                f"hostTool patchelf.path debe ser absoluto: {pin['path']!r}")
+        if patchelf is not None and patchelf != pin["path"]:
+            raise BuildError(
+                f"--patchelf {patchelf!r} != path fijado en pin "
+                f"{pin['path']!r}")
+        patchelf = pin["path"]
     if patchelf is not None:
-        if patchelf == "auto":
-            found = shutil.which("patchelf")
-            if found is None:
-                patchelf = None
-            else:
-                patchelf = found
-        elif not (Path(patchelf).is_file() and os.access(patchelf, os.X_OK)):
+        if not (Path(patchelf).is_file() and os.access(patchelf, os.X_OK)):
             raise BuildError(f"--patchelf no ejecutable: {patchelf}")
+        if "patchelf" not in pins:
+            raise BuildError(
+                "--patchelf requiere --host-tool-pin con la identidad fijada")
+        pin = pins["patchelf"]
+        try:
+            proc = subprocess.run([patchelf, "--version"], capture_output=True,
+                                  text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise BuildError(f"no se pudo ejecutar {patchelf} --version: {exc}") from exc
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "").strip()
+            raise BuildError(
+                f"{patchelf} --version falló (rc={proc.returncode}): "
+                f"{detail.splitlines()[-1] if detail else 'sin detalle'}")
+        version_lines = (proc.stdout or proc.stderr or "").strip().splitlines()
+        got = version_lines[0].strip() if version_lines else ""
+        expected = f"patchelf {pin['version']}"
+        if got != expected:
+            raise BuildError(
+                f"patchelf {patchelf} reporta {got!r}; la receta fija "
+                f"{expected!r}")
+        pin["binarySha256"] = _sha256_file(Path(patchelf))
 
     out_abs = str(out)
     maps = _replace_out(maps, out_abs)
@@ -213,8 +306,17 @@ def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
                 f"recipe_origin={recipe_origin}",
                 f"result_class={doc.get('resultClass', '')}",
             ]
+            for name in sorted(pins):
+                pin = pins[name]
+                extra_meta += [
+                    f"host_tool.{name}.version={pin['version']}",
+                    f"host_tool.{name}.source_url={pin['sourceUrl']}",
+                    f"host_tool.{name}.source_sha256={pin['sourceSha256']}",
+                    f"host_tool.{name}.path={pin['path']}",
+                    f"host_tool.{name}.pin_sha256={pin['pinSha256']}",
+                ]
             _copy_normalized(adapted, out, extra_meta)
-            return doc
+            return doc, pins
     except Exception:
         if not out_existed_before and out.exists():
             shutil.rmtree(out, ignore_errors=True)
@@ -230,7 +332,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--adapt-script", type=Path, required=True)
     ap.add_argument("--classify-script", type=Path, required=True)
     ap.add_argument("--patchelf", default=None,
-                    help="ruta a patchelf del host o 'auto'")
+                    help="ruta absoluta a patchelf fijado (requiere --host-tool-pin)")
+    ap.add_argument("--host-tool-pin", dest="host_tool_pins", action="append",
+                    default=[], metavar="PATH",
+                    help="pin de hostTool materializado como inputSrc (repetible)")
+    ap.add_argument("--patchelf-version", default=None,
+                    help="versión exacta de patchelf declarada en el .drv")
+    ap.add_argument("--patchelf-source-sha256", default=None,
+                    help="sha256 de la fuente de patchelf declarada en el .drv")
     ap.add_argument("--closure-lib", dest="closure_libs", action="append",
                     default=[])
     ap.add_argument("--rpath-mode", choices=("auto", "origin", "closure"),
@@ -259,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
             if not name or not store_path or name in interpreters:
                 raise BuildError(f"--interpreter inválido o duplicado: {item!r}")
             interpreters[name] = store_path
-        doc = run_adapt(
+        doc, pins = run_adapt(
             origin=Path(os.path.abspath(str(args.origin))),
             out=Path(os.path.abspath(str(args.out))),
             prefix=args.prefix,
@@ -276,6 +385,9 @@ def main(argv: list[str] | None = None) -> int:
             recipe_attr=args.recipe_attr,
             recipe_origin=args.recipe_origin,
             builder_id=args.builder_id,
+            host_tool_pins=[Path(p) for p in args.host_tool_pins],
+            patchelf_version=args.patchelf_version,
+            patchelf_source_sha256=args.patchelf_source_sha256,
         )
         print(json.dumps({
             "schema": 1,
@@ -285,6 +397,17 @@ def main(argv: list[str] | None = None) -> int:
             "originClass": doc.get("originClass"),
             "resultClass": doc.get("resultClass"),
             "transforms": len(doc.get("transforms", [])),
+            "hostTools": [
+                {
+                    "name": name,
+                    "version": pins[name]["version"],
+                    "sourceSha256": pins[name]["sourceSha256"],
+                    "path": pins[name]["path"],
+                    "pinSha256": pins[name]["pinSha256"],
+                    "binarySha256": pins[name].get("binarySha256", ""),
+                }
+                for name in sorted(pins)
+            ],
         }, sort_keys=True), file=sys.stderr)
         return 0
     except BuildError as exc:

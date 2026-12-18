@@ -576,13 +576,19 @@ FLAKE_NIX = '''{
       # pueda leer sus .drv materializados.
       s2Scripts = builtins.mapAttrs (name: s: builtins.toFile name s.content)
         (s2Data.scripts or {});
+      # Pins de herramientas host fijadas (p.ej. patchelf 0.19.3 con sha256
+      # de fuente): se materializan como inputSrcs y el .drv los declara.
+      s2HostTools = builtins.mapAttrs (_: t: builtins.toFile t.file t.content)
+        (s2Data.hostTools or {});
       mkS2Pkg = p:
         let
           inputDrvPaths = map (a: s1Packages.${a}.drvPath) p.inputDrvAttrs;
           scriptPaths = map (n: s2Scripts.${n}) p.scriptNames;
+          hostToolPaths = map (n: s2HostTools.${n}) (p.hostToolNames or []);
           drvPathForced = builtins.seq (builtins.deepSeq inputDrvPaths true)
             (builtins.seq (builtins.deepSeq scriptPaths true)
-              (builtins.toFile (p.name + ".drv") p.drvContent));
+              (builtins.seq (builtins.deepSeq hostToolPaths true)
+                (builtins.toFile (p.name + ".drv") p.drvContent)));
           outPathWithContext = builtins.seq drvPathForced
             (builtins.appendContext p.outPath {
               ${p.drvPath} = { outputs = [ "out" ]; };
@@ -604,6 +610,16 @@ FLAKE_NIX = '''{
         };
       s2Packages = builtins.mapAttrs (_: mkS2Pkg) (s2Data.packages or {});
       packages = s1Packages // s2Packages;
+
+      # Alias opt-in de S2 por nombre habitual (p.ej. s2Aliases.ripgrep ->
+      # s2Packages.s2-ripgrep). No pisa packages.<nombre> S1: es un namespace
+      # separado para consumir S2 sin fragmentar el catálogo.
+      s2Aliases = builtins.listToAttrs (map
+        (attr: {
+          name = (s2Data.packages.${attr}.origin or attr);
+          value = s2Packages.${attr};
+        })
+        (builtins.attrNames (s2Data.packages or {})));
 
       canaries = builtins.listToAttrs (map
         (n: { name = n; value = packages.${n}; })
@@ -639,6 +655,8 @@ FLAKE_NIX = '''{
     in {
       packages.${system} = packages;
       legacyPackages.${system} = packages;
+      s2Packages.${system} = s2Packages;
+      s2Aliases.${system} = s2Aliases;
       checks.${system} = canaries;
       apps.${system} = apps;
       devShells.${system} = if hasToolchain then {
@@ -809,6 +827,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "system": system,
         "storeDir": STORE_DIR,
         "scripts": {},
+        "hostTools": {},
         "packages": {},
     }
     s2_report = {

@@ -17,12 +17,17 @@ Escribe un JSON determinista con la evidencia (referencias, clase, paths).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
 from pathlib import Path
 
 DEFAULT_PREFIX = "/data/data/com.termux/files/usr"
+BINDING_REQUIRED_FIELDS = (
+    "outPath", "arch", "version", "recipeHash", "transformHash", "scripts",
+    "tools",
+)
 
 
 class VerifyError(Exception):
@@ -46,6 +51,10 @@ def _run(cmd: list[str], *, timeout: int = 300) -> str:
 def _refs(nix_store: str, path: str) -> list[str]:
     out = _run([nix_store, "-q", "--references", path])
     return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def _hash(nix_store: str, path: str) -> str:
+    return _run([nix_store, "-q", "--hash", path]).strip()
 
 
 def _read_metadata(out: Path) -> dict:
@@ -102,6 +111,11 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
         if script_path not in drv_text:
             raise VerifyError(
                 f"script inputSrc {script_name} ({script_path}) ausente del .drv")
+    for tool_name, tool_path in sorted(
+            entry.get("hostToolStorePaths", {}).items()):
+        if tool_path not in drv_text:
+            raise VerifyError(
+                f"hostTool pin {tool_name} ({tool_path}) ausente del .drv")
 
     out = Path(out_path)
     if not out.is_dir():
@@ -127,6 +141,33 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
             f"recipe_attr={metadata.get('recipe_attr')!r} != {attr!r}")
     if "result_class" not in metadata:
         raise VerifyError("nix-support/termux-s2 sin result_class=")
+    host_tools_doc = doc.get("hostTools") or {}
+    host_tool_binary: dict[str, str] = {}
+    for tool_name, identity in sorted(
+            (entry.get("hostTools") or {}).items()):
+        prefix_tool = f"host_tool.{tool_name}."
+        for meta_key, identity_key in (
+                ("version", "version"), ("source_sha256", "sourceSha256"),
+                ("path", "path")):
+            got = metadata.get(prefix_tool + meta_key)
+            if got != identity.get(identity_key):
+                raise VerifyError(
+                    f"{prefix_tool}{meta_key}={got!r} != "
+                    f"{identity.get(identity_key)!r}")
+        if not metadata.get(prefix_tool + "pin_sha256"):
+            raise VerifyError(f"nix-support/termux-s2 sin {prefix_tool}pin_sha256=")
+        doc_tool = host_tools_doc.get(tool_name)
+        if isinstance(doc_tool, dict) and doc_tool.get("sha256"):
+            if metadata.get(prefix_tool + "pin_sha256") != doc_tool["sha256"]:
+                raise VerifyError(
+                    f"pin_sha256 de {tool_name} no coincide con s2-packages.json")
+        tool_path = Path(str(identity.get("path", "")))
+        if tool_path.is_file():
+            h = hashlib.sha256()
+            with tool_path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    h.update(chunk)
+            host_tool_binary[tool_name] = h.hexdigest()
 
     classifier_out = _run([
         sys.executable, str(classify_script), "--root", str(out),
@@ -156,6 +197,38 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
             f"result_class metadato {metadata['result_class']!r} != "
             f"clasificación final {result_class!r}")
 
+    nar_hash = _hash(nix_store, out_path)
+    actual_artifact = {
+        "outPath": out_path,
+        "narHash": nar_hash,
+        "arch": doc.get("arch", entry.get("arch", "")),
+        "version": entry.get("version", ""),
+        "recipeHash": entry.get("recipeHash", ""),
+        "transformHash": entry.get("transformHash", ""),
+        "scripts": entry.get("scriptSha256", {}),
+        "tools": entry.get("hostTools", {}),
+    }
+    binding = entry.get("binding") or {}
+    mismatches: list[str] = []
+    if not isinstance(binding, dict) or not binding:
+        mismatches.append("sin binding")
+    else:
+        for field in BINDING_REQUIRED_FIELDS:
+            if field not in binding:
+                mismatches.append(f"binding sin {field}")
+            elif binding[field] != actual_artifact.get(field):
+                mismatches.append(f"binding.{field} no coincide")
+        if not binding.get("narHash"):
+            mismatches.append("binding sin narHash")
+        elif binding["narHash"] != nar_hash:
+            mismatches.append("binding.narHash no coincide")
+    binding_matches = not mismatches
+    autonomy = (entry.get("meta") or {}).get("autonomy", "")
+    if autonomy == "verified-s2" and not binding_matches:
+        raise VerifyError(
+            "verified-s2 sin binding válido del artefacto exacto: "
+            + "; ".join(mismatches[:5]))
+
     return {
         "schema": 1,
         "mode": "verify-s2",
@@ -164,10 +237,22 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
         "attr": attr,
         "recipe": entry.get("recipe", ""),
         "origin": entry.get("origin", ""),
+        "version": entry.get("version", ""),
         "outPath": out_path,
         "drvPath": drv_path,
+        "narHash": nar_hash,
+        "recipeHash": entry.get("recipeHash", ""),
+        "transformHash": entry.get("transformHash", ""),
+        "scriptSha256": entry.get("scriptSha256", {}),
         "inputDrvAttrs": entry.get("inputDrvAttrs", []),
         "inputDrvPaths": entry.get("inputDrvPaths", {}),
+        "scriptStorePaths": entry.get("scriptStorePaths", {}),
+        "hostTools": entry.get("hostTools", {}),
+        "hostToolStorePaths": entry.get("hostToolStorePaths", {}),
+        "hostToolBinarySha256": host_tool_binary,
+        "binding": binding,
+        "bindingMatches": binding_matches,
+        "bindingMismatches": mismatches,
         "closureDeps": entry.get("closureDeps", []),
         "tools": entry.get("tools", []),
         "references": sorted(refs),

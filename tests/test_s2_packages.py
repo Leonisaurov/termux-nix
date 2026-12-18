@@ -9,6 +9,7 @@ Cubren:
   árboles falsos/stub de nix-store;
 - receta versionada s2/packages.json, publish-s2.sh y workflow estáticos.
 """
+import copy
 import hashlib
 import importlib.util
 import json
@@ -30,6 +31,8 @@ WORKFLOW = ROOT / ".github" / "workflows" / "s2-package.yml"
 RECIPE = ROOT / "s2" / "packages.json"
 DOCS = ROOT / "docs" / "S2-PACKAGES.md"
 PREFIX = "/data/data/com.termux/files/usr"
+RECIPE_SOURCE_SHA = (
+    "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612")
 
 
 def load_module(name, path):
@@ -89,14 +92,24 @@ def tree_manifest(root: Path) -> str:
 
 
 class RecipeTests(unittest.TestCase):
-    def test_receta_versionada_ripgrep_verified_x86_y_zlib_sin_verificar(self):
+    def test_receta_versionada_patchelf_fijado_y_evidencia_ligada(self):
         recipe = s2_mod.load_recipe(RECIPE)
         self.assertEqual(set(recipe["packages"]), {"ripgrep", "zlib"})
+        pin = recipe["hostTools"]["patchelf"]
+        self.assertEqual(pin["version"], "0.19.3")
+        self.assertEqual(
+            pin["sourceSha256"],
+            "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612")
+        self.assertTrue(pin["sourceUrl"].endswith(
+            "/0.19.3/patchelf-0.19.3.tar.gz"))
+        self.assertTrue(pin["path"].endswith(
+            "/host-tools/patchelf-0.19.3/bin/patchelf"))
         for name in ("ripgrep", "zlib"):
             spec = recipe["packages"][name]
             self.assertEqual(spec["attr"], f"s2-{name}")
             self.assertEqual(spec["origin"], name)
-            self.assertIn("patchelf", spec["tools"])
+            self.assertNotIn("patchelf", spec["tools"])
+            self.assertIn("patchelf", spec["hostTools"])
         rg = recipe["packages"]["ripgrep"]
         self.assertTrue(rg["verified"])
         self.assertEqual(rg["class"], "autonomous")
@@ -104,10 +117,20 @@ class RecipeTests(unittest.TestCase):
         self.assertIn("50197791076", rg["run"])
         self.assertIn("x86_64", rg["evidence"])
         self.assertIn("4KiB", rg["evidence"])
+        self.assertIn("HISTORICO", rg["evidence"])
         self.assertTrue(rg["review"].strip())
+        # Binding histórico parcial (artefacto publicado del run 50202187561):
+        # no coincide con la receta/herramienta nueva, así que degrada.
+        self.assertTrue(rg["binding"]["outPath"].endswith(
+            "-termux-s2-ripgrep-16.0.0-x86_64"))
+        self.assertEqual(
+            rg["binding"]["narHash"],
+            "sha256:05np6ppln1ip1m6bgbyxwd1542mycmxg2azd3i75nnk3k1p37wfa")
+        self.assertTrue(rg["pending"].strip())
         zl = recipe["packages"]["zlib"]
         self.assertFalse(zl["verified"])
-        self.assertEqual(zl["class"], "")
+        self.assertEqual(zl["class"], "path-adaptable")
+        self.assertTrue(zl["pending"].strip())
         self.assertEqual(rg["closureDeps"], ["pcre2"])
         self.assertEqual(zl["closureDeps"], [])
 
@@ -124,16 +147,55 @@ class RecipeTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             s2_mod.validate_recipe({"schema": 1, "packages": {
                 "x": {"origin": "x", "evidence": 1}}})
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({"schema": 1, "packages": {
+                "x": {"origin": "x", "tools": ["patchelf"]}}})
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({"schema": 1, "packages": {
+                "x": {"origin": "x", "hostTools": ["patchelf"]}}})
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({
+                "schema": 1,
+                "hostTools": {"patchelf": {
+                    "version": "0.19.3",
+                    "sourceUrl": "https://example.invalid/p.tar.gz",
+                    "sourceSha256": "not-hex",
+                    "path": "/opt/patchelf"}},
+                "packages": {}})
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({"schema": 1, "packages": {
+                "x": {"origin": "x", "binding": {"raro": 1}}}})
 
 
 class AutonomyTests(unittest.TestCase):
-    def resolve(self, **spec):
+    @staticmethod
+    def artifact_binding():
+        artifact = {
+            "outPath": PREFIX + "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-s2-x-1.0-x86_64",
+            "arch": "x86_64",
+            "version": "1.0",
+            "recipeHash": "a" * 64,
+            "transformHash": "b" * 64,
+            "scripts": {"s2-build.py": "c" * 64},
+            "tools": {"patchelf": {
+                "version": "0.19.3",
+                "sourceUrl": "https://example.invalid/patchelf.tar.gz",
+                "sourceSha256": "d" * 64,
+                "path": "/opt/patchelf"}},
+        }
+        binding = dict(artifact)
+        binding["narHash"] = "sha256:" + "0" * 52
+        return artifact, binding
+
+    def resolve(self, artifact=None, actual_nar_hash=None, **spec):
         base = {
             "class": "", "verified": False, "evidence": "", "run": "",
-            "review": "", "verifiedArches": None,
+            "review": "", "verifiedArches": None, "binding": {},
         }
+        arch = spec.pop("arch", "x86_64")
         base.update(spec)
-        return s2_mod.resolve_s2_autonomy(base, spec.pop("arch", "x86_64"))
+        return s2_mod.resolve_s2_autonomy(
+            base, arch, artifact=artifact, actual_nar_hash=actual_nar_hash)
 
     def test_sin_evidencia_es_unclassified_o_static(self):
         self.assertEqual(self.resolve(), ("unclassified", None))
@@ -142,50 +204,96 @@ class AutonomyTests(unittest.TestCase):
         self.assertEqual(self.resolve(**{"class": "autonomous"}),
                          ("static:autonomous", None))
 
-    def test_verified_s2_exige_evidencia_run_y_review(self):
+    def test_verified_s2_exige_evidencia_run_review_y_binding(self):
+        artifact, binding = self.artifact_binding()
         ok = dict(**{"class": "autonomous", "verified": True,
-                     "evidence": "run 123", "review": "critico B"})
-        self.assertEqual(self.resolve(**ok), ("verified-s2", None))
-        # Basta run en lugar de evidence.
+                     "evidence": "run 123", "review": "critico B",
+                     "binding": binding})
+        self.assertEqual(self.resolve(artifact=artifact, **ok),
+                         ("verified-s2", None))
         self.assertEqual(
-            self.resolve(**{"class": "autonomous", "verified": True,
-                            "run": "run 456", "review": "ok"}),
+            self.resolve(artifact=artifact, **{
+                "class": "autonomous", "verified": True,
+                "run": "run 456", "review": "ok", "binding": binding}),
             ("verified-s2", None))
         for kwargs, needle in (
-            ({"class": "autonomous", "verified": True, "review": "ok"},
-             "evidence"),
-            ({"class": "autonomous", "verified": True, "evidence": "run 1"},
-             "review"),
+            ({"class": "autonomous", "verified": True, "review": "ok",
+              "binding": binding}, "evidence"),
+            ({"class": "autonomous", "verified": True, "evidence": "run 1",
+              "binding": binding}, "review"),
             ({"class": "autonomous", "verified": True, "evidence": "  ",
-              "review": "ok"}, "evidence"),
+              "review": "ok", "binding": binding}, "evidence"),
+            ({"class": "autonomous", "verified": True,
+              "evidence": "run 1", "review": "ok"}, "binding"),
         ):
-            value, note = self.resolve(**kwargs)
+            value, note = self.resolve(artifact=artifact, **kwargs)
             self.assertEqual(value, "static:autonomous")
             self.assertIn(needle, note)
 
+    def test_binding_invalida_por_artefacto_receta_o_narhash(self):
+        artifact, binding = self.artifact_binding()
+        base = {
+            "class": "autonomous", "verified": True,
+            "evidence": "run 1", "review": "ok", "binding": binding,
+        }
+        # NarHash real distinto al fijado en la evidencia.
+        value, note = self.resolve(
+            artifact=artifact, actual_nar_hash="sha256:" + "1" * 52, **base)
+        self.assertEqual(value, "static:autonomous")
+        self.assertIn("narHash", note)
+        # Cambia cualquier campo del artefacto (outPath/receta/scripts/tool).
+        for field, new_value in (
+            ("outPath", PREFIX + "/nix/store/bbbb-termux-s2-x-1.0-x86_64"),
+            ("version", "1.1"),
+            ("arch", "aarch64"),
+            ("recipeHash", "e" * 64),
+            ("transformHash", "f" * 64),
+            ("scripts", {"s2-build.py": "1" * 64}),
+            ("tools", {"patchelf": {
+                "version": "0.18.0",
+                "sourceUrl": "https://example.invalid/patchelf.tar.gz",
+                "sourceSha256": "2" * 64,
+                "path": "/opt/patchelf"}}),
+        ):
+            changed = dict(artifact)
+            changed[field] = new_value
+            value, note = self.resolve(artifact=changed, **base)
+            self.assertEqual(value, "static:autonomous", field)
+            self.assertIn(field, note)
+        # Binding sin narHash también degrada.
+        partial = dict(binding)
+        del partial["narHash"]
+        value, note = self.resolve(
+            artifact=artifact, **dict(base, binding=partial))
+        self.assertEqual(value, "static:autonomous")
+        self.assertIn("narHash", note)
+
     def test_clases_no_verificables_y_arco(self):
-        value, note = self.resolve(**{
+        artifact, binding = self.artifact_binding()
+        value, note = self.resolve(artifact=artifact, **{
             "class": "path-adaptable", "verified": True,
-            "evidence": "run 1", "review": "ok"})
+            "evidence": "run 1", "review": "ok", "binding": binding})
         self.assertEqual(value, "static:path-adaptable")
         self.assertIn("no verificable", note)
-        value, note = self.resolve(**{
+        value, note = self.resolve(artifact=artifact, **{
             "class": "autonomous", "verified": True,
             "evidence": "run 1", "review": "ok",
-            "verifiedArches": ["aarch64"]})
+            "verifiedArches": ["aarch64"], "binding": binding})
         self.assertEqual(value, "static:autonomous")
         self.assertIn("verifiedArches", note)
-        value, _ = self.resolve(**{
+        value, _ = self.resolve(artifact=artifact, **{
             "class": "autonomous", "verified": True,
             "evidence": "run 1", "review": "ok",
-            "verifiedArches": ["x86_64"]})
+            "verifiedArches": ["x86_64"], "binding": binding})
         self.assertEqual(value, "verified-s2")
-        value, note = self.resolve(**{"class": "autonomous", "verified": True,
-                                      "evidence": "run 1", "review": "ok",
-                                      "verifiedArches": []})
+        value, note = self.resolve(artifact=artifact, **{
+            "class": "autonomous", "verified": True,
+            "evidence": "run 1", "review": "ok", "binding": binding,
+            "verifiedArches": []})
         self.assertEqual(value, "static:autonomous")
-        value, note = self.resolve(**{"class": "magic", "verified": True,
-                                      "evidence": "run 1", "review": "ok"})
+        value, note = self.resolve(artifact=artifact, **{
+            "class": "magic", "verified": True,
+            "evidence": "run 1", "review": "ok", "binding": binding})
         self.assertEqual(value, "unclassified")
         self.assertIn("clase", note)
 
@@ -225,30 +333,84 @@ class DerivationTests(unittest.TestCase):
             scripts_dir=ROOT / "scripts",
             main_programs=gen_mod.MAIN_PROGRAMS)
 
+    def with_matching_binding(self, recipe, arch="x86_64",
+                              nar_hash="sha256:" + "0" * 52):
+        """Fija el binding al artefacto que produce `recipe` (evidencia ligada)."""
+        recipe = copy.deepcopy(recipe)
+        data0, _ = self.build(recipe=recipe, arch=arch)
+        entry = data0["packages"]["s2-ripgrep"]
+        binding = {
+            "outPath": entry["outPath"],
+            "narHash": nar_hash,
+            "arch": arch,
+            "version": entry["version"],
+            "recipeHash": entry["recipeHash"],
+            "transformHash": entry["transformHash"],
+            "scripts": entry["scriptSha256"],
+            "tools": entry["hostTools"],
+        }
+        recipe["packages"]["ripgrep"]["binding"] = binding
+        return recipe
+
     def test_genera_ripgrep_y_zlib_reproducibles(self):
         data, report = self.build()
         self.assertEqual(set(data["packages"]), {"s2-ripgrep", "s2-zlib"})
         self.assertEqual(report["packages"], 2)
         self.assertEqual(report["skipped"], 0)
-        self.assertEqual(report["autonomy"]["verified"], 1)
-        self.assertEqual(report["autonomy"]["static"], 0)
-        self.assertEqual(report["autonomy"]["unclassified"], 1)
+        self.assertEqual(report["autonomy"]["verified"], 0)
+        self.assertEqual(report["autonomy"]["static"], 2)
+        self.assertEqual(report["autonomy"]["unclassified"], 0)
+        self.assertIn("s2-ripgrep", report["autonomy"]["ignored"])
+        self.assertIn("invalidado por binding",
+                      report["autonomy"]["ignored"]["s2-ripgrep"])
         self.assertEqual(set(data["scripts"]),
                          {"s2-build.py", "s2-adapt.py", "classify-autonomy.py"})
+        self.assertIn("patchelf", data["hostTools"])
+        pin = data["hostTools"]["patchelf"]
+        self.assertIn("version=0.19.3", pin["content"])
+        self.assertIn("sourceSha256=" + RECIPE_SOURCE_SHA, pin["content"])
         for attr, entry in data["packages"].items():
             self.assertTrue(entry["outPath"].startswith(PREFIX + "/nix/store/"))
             self.assertIn("-termux-s2-", entry["outPath"])
             self.assertTrue(entry["drvPath"].endswith(entry["name"] + ".drv"))
-            expected_autonomy = ("verified-s2" if attr == "s2-ripgrep"
-                                 else "unclassified")
+            expected_autonomy = ("static:autonomous"
+                                 if attr == "s2-ripgrep"
+                                 else "static:path-adaptable")
             self.assertEqual(entry["meta"]["autonomy"], expected_autonomy)
             self.assertTrue(entry["meta"]["s2"])
-            # El .drv declara origen, cierre, herramientas y scripts.
+            self.assertIn("patchelf", entry["hostToolNames"])
+            self.assertEqual(entry["hostTools"]["patchelf"]["version"], "0.19.3")
+            self.assertEqual(entry["hostTools"]["patchelf"]["sourceSha256"],
+                             RECIPE_SOURCE_SHA)
+            self.assertIn("--patchelf",
+                          entry["drvContent"])
+            self.assertNotIn("--patchelf auto", entry["drvContent"])
+            self.assertIn(entry["hostTools"]["patchelf"]["path"],
+                          entry["drvContent"])
+            self.assertIn("--patchelf-version", entry["drvContent"])
+            self.assertIn("--patchelf-source-sha256", entry["drvContent"])
+            self.assertIn(RECIPE_SOURCE_SHA, entry["drvContent"])
+            self.assertTrue(entry["recipeHash"])
+            self.assertTrue(entry["transformHash"])
+            self.assertEqual(set(entry["scriptSha256"]),
+                             {"s2-build.py", "s2-adapt.py", "classify-autonomy.py"})
+            # El .drv declara origen, cierre, pins host y scripts.
             for path in entry["inputDrvPaths"].values():
                 self.assertIn(path, entry["drvContent"])
             for path in entry["scriptStorePaths"].values():
                 self.assertIn(path, entry["drvContent"])
+            for path in entry["hostToolStorePaths"].values():
+                self.assertIn(path, entry["drvContent"])
             self.assertIn(entry["originDrvPath"], entry["inputDrvPaths"].values())
+            # El pin hostTool es un inputSrc de texto determinista.
+            for name in entry["hostToolNames"]:
+                h = data["hostTools"][name]
+                expected = s2_mod.make_store_path(
+                    "text", "sha256:" + hashlib.sha256(
+                        h["content"].encode()).hexdigest(), h["file"])
+                self.assertEqual(h["storePath"], expected)
+                self.assertEqual(entry["hostToolStorePaths"][name],
+                                 h["storePath"])
             # El .drv de fachada se deriva del texto exacto de drvContent.
             expected_drv = s2_mod.make_store_path(
                 "text", "sha256:" + hashlib.sha256(
@@ -264,12 +426,15 @@ class DerivationTests(unittest.TestCase):
         rg = data["packages"]["s2-ripgrep"]
         self.assertIn("s2-ripgrep", rg["attr"])
         self.assertIn("pcre2", rg["inputDrvAttrs"])
-        self.assertIn("patchelf", rg["inputDrvAttrs"])
+        self.assertNotIn("patchelf", rg["inputDrvAttrs"])
+        self.assertEqual(rg["tools"], [])
         self.assertIn("ripgrep", rg["inputDrvAttrs"])
         self.assertEqual(rg["closureLibs"],
                          [self.drvs["pcre2"]["out_path"] + "/lib"])
         self.assertEqual(rg["meta"]["mainProgram"], "rg")
         self.assertEqual(data["packages"]["s2-zlib"]["closureLibs"], [])
+        self.assertEqual(data["packages"]["s2-zlib"]["meta"]["autonomy"],
+                         "static:path-adaptable")
         # Determinismo entre generaciones.
         data2, _ = self.build()
         self.assertEqual(json.dumps(data, sort_keys=True),
@@ -301,13 +466,14 @@ class DerivationTests(unittest.TestCase):
             "evidence": "run 999", "run": "run 999",
             "review": "critico modo B", "verifiedArches": ["x86_64"],
         })
+        recipe = self.with_matching_binding(recipe)
         data, report = self.build(recipe=recipe)
         self.assertEqual(
             data["packages"]["s2-ripgrep"]["meta"]["autonomy"], "verified-s2")
         self.assertEqual(
             data["packages"]["s2-ripgrep"]["meta"]["s2Run"], "run 999")
         self.assertEqual(data["packages"]["s2-zlib"]["meta"]["autonomy"],
-                         "unclassified")
+                         "static:path-adaptable")
         self.assertEqual(report["autonomy"]["verified"], 1)
         # La misma receta en aarch64 sin evidencia de esa arch no promete.
         data_arm, report_arm = self.build(recipe=recipe, arch="aarch64")
@@ -315,6 +481,66 @@ class DerivationTests(unittest.TestCase):
             data_arm["packages"]["s2-ripgrep"]["meta"]["autonomy"],
             "static:autonomous")
         self.assertIn("s2-ripgrep", report_arm["autonomy"]["ignored"])
+
+    def test_cambios_en_herramienta_version_o_scripts_invalidan_verified_s2(self):
+        base_recipe = s2_mod.load_recipe(RECIPE)
+        base_recipe["packages"]["ripgrep"].update({
+            "class": "autonomous", "verified": True,
+            "evidence": "run 999", "run": "run 999",
+            "review": "critico modo B", "verifiedArches": ["x86_64"],
+        })
+        base_recipe = self.with_matching_binding(base_recipe)
+        data, _ = self.build(recipe=base_recipe)
+        self.assertEqual(data["packages"]["s2-ripgrep"]["meta"]["autonomy"],
+                         "verified-s2")
+        base_entry = data["packages"]["s2-ripgrep"]
+        # Cambia la herramienta fijada: cambia pin/outPath y degrada.
+        recipe_tool = copy.deepcopy(base_recipe)
+        recipe_tool["hostTools"]["patchelf"]["sourceSha256"] = "1" * 64
+        data_tool, report_tool = self.build(recipe=recipe_tool)
+        self.assertEqual(data_tool["packages"]["s2-ripgrep"]["meta"]["autonomy"],
+                         "static:autonomous")
+        self.assertNotEqual(data_tool["packages"]["s2-ripgrep"]["outPath"],
+                            base_entry["outPath"])
+        self.assertIn("s2-ripgrep", report_tool["autonomy"]["ignored"])
+        # Cambia la versión del origen (fixture): degrada por binding.version.
+        packages = fixture_packages()
+        packages["ripgrep"]["version"] = "16.0.1"
+        drvs = gen_mod.reconstruct(packages, "x86_64-android")
+        exposed = {
+            s2_mod.sanitize_attr(name): {
+                "attr": s2_mod.sanitize_attr(name),
+                "aptName": name,
+                "outPath": info["out_path"],
+                "drvPath": info["drv_path"],
+            }
+            for name, info in drvs.items()
+        }
+        data_ver, report_ver = s2_mod.build_s2_packages(
+            packages=packages, drvs=drvs, exposed_s1=exposed,
+            recipe=base_recipe, arch="x86_64", system="x86_64-android",
+            scripts_dir=ROOT / "scripts",
+            main_programs=gen_mod.MAIN_PROGRAMS)
+        self.assertEqual(data_ver["packages"]["s2-ripgrep"]["meta"]["autonomy"],
+                         "static:autonomous")
+        self.assertIn("s2-ripgrep", report_ver["autonomy"]["ignored"])
+        # Cambia un script versionado: cambia outPath/scriptSha y degrada.
+        with tempfile.TemporaryDirectory() as tmp:
+            scripts_dir = Path(tmp)
+            for name in s2_mod.S2_SCRIPTS:
+                content = (ROOT / "scripts" / name).read_text(encoding="utf-8")
+                if name == "s2-build.py":
+                    content += "# cambio de prueba\n"
+                (scripts_dir / name).write_text(content, encoding="utf-8")
+            data_script, report_script = s2_mod.build_s2_packages(
+                packages=fixture_packages(), drvs=self.drvs,
+                exposed_s1=self.exposed, recipe=base_recipe, arch="x86_64",
+                system="x86_64-android", scripts_dir=scripts_dir,
+                main_programs=gen_mod.MAIN_PROGRAMS)
+        self.assertEqual(
+            data_script["packages"]["s2-ripgrep"]["meta"]["autonomy"],
+            "static:autonomous")
+        self.assertIn("s2-ripgrep", report_script["autonomy"]["ignored"])
 
     def test_cli_standalone_emite_outpath(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -361,8 +587,9 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.assertEqual(report["packages"], 5)
         self.assertEqual(report["s2"]["packages"], 2)
         self.assertEqual(report["s2"]["skipped"], 0)
-        self.assertEqual(report["s2"]["autonomy"]["verified"], 1)
-        self.assertEqual(report["s2"]["autonomy"]["unclassified"], 1)
+        self.assertEqual(report["s2"]["autonomy"]["verified"], 0)
+        self.assertEqual(report["s2"]["autonomy"]["static"], 2)
+        self.assertEqual(report["s2"]["autonomy"]["unclassified"], 0)
         catalog = json.loads((out / "catalog.json").read_text())
         self.assertNotIn("s2-ripgrep", catalog["packages"])
         self.assertIn("ripgrep", catalog["packages"])
@@ -372,10 +599,13 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.assertEqual(set(s2["packages"]), {"s2-ripgrep", "s2-zlib"})
         self.assertEqual(s2["system"], "x86_64-android")
         self.assertIn("scripts", s2)
+        self.assertIn("hostTools", s2)
         self.assertEqual(
-            s2["packages"]["s2-ripgrep"]["meta"]["autonomy"], "verified-s2")
+            s2["packages"]["s2-ripgrep"]["meta"]["autonomy"],
+            "static:autonomous")
         self.assertEqual(
-            s2["packages"]["s2-zlib"]["meta"]["autonomy"], "unclassified")
+            s2["packages"]["s2-zlib"]["meta"]["autonomy"],
+            "static:path-adaptable")
         # packages.tsv (índice S1 de pkg) no incluye attrs S2.
         index = (out / "packages.tsv").read_text()
         self.assertIn("ripgrep\tripgrep\t", index)
@@ -384,8 +614,8 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.assertIn("s2-ripgrep\tripgrep\t", s2_index)
         self.assertIn("s2-zlib\tzlib\t", s2_index)
         flake = (out / "flake.nix").read_text()
-        for needle in ("s2Data", "s2Scripts", "mkS2Pkg",
-                       "packages = s1Packages // s2Packages;",
+        for needle in ("s2Data", "s2Scripts", "s2HostTools", "mkS2Pkg",
+                       "s2Aliases", "packages = s1Packages // s2Packages;",
                        "builtins.appendContext", "builtins.deepSeq"):
             self.assertIn(needle, flake)
         # El attr S2 esperado coincide con el calculado offline.
@@ -420,17 +650,42 @@ class GenFlakeS2Tests(unittest.TestCase):
             "class": "autonomous", "verified": True,
             "evidence": "run 123", "run": "run 123",
             "review": "critico modo B", "verifiedArches": ["x86_64"]})
+        # Primer cálculo para ligar el binding al artefacto exacto.
+        data0, _ = s2_mod.build_s2_packages(
+            packages=self.packages, drvs=self.drvs,
+            exposed_s1={
+                s2_mod.sanitize_attr(n): {
+                    "attr": s2_mod.sanitize_attr(n), "aptName": n,
+                    "outPath": self.drvs[n]["out_path"],
+                    "drvPath": self.drvs[n]["drv_path"]}
+                for n in self.packages},
+            recipe=s2_mod.load_recipe(RECIPE), arch="x86_64",
+            system="x86_64-android", scripts_dir=ROOT / "scripts",
+            main_programs=gen_mod.MAIN_PROGRAMS)
+        entry = data0["packages"]["s2-ripgrep"]
+        recipe["packages"]["ripgrep"]["binding"] = {
+            "outPath": entry["outPath"],
+            "narHash": "sha256:" + "0" * 52,
+            "arch": "x86_64",
+            "version": entry["version"],
+            "recipeHash": entry["recipeHash"],
+            "transformHash": entry["transformHash"],
+            "scripts": entry["scriptSha256"],
+            "tools": entry["hostTools"],
+        }
         recipe_path = self.dir / "recipe-verified.json"
         recipe_path.write_text(json.dumps(recipe))
         out = self.dir / "flake-verified"
-        gen_mod.generate(self.pj, "x86_64", self.cat, out,
-                         "2026-01-01T00:00:00Z",
-                         s2_packages=recipe_path)
+        report = gen_mod.generate(self.pj, "x86_64", self.cat, out,
+                                  "2026-01-01T00:00:00Z",
+                                  s2_packages=recipe_path)
+        self.assertEqual(report["s2"]["autonomy"]["verified"], 1)
         s2 = json.loads((out / "s2-packages.json").read_text())
         self.assertEqual(
             s2["packages"]["s2-ripgrep"]["meta"]["autonomy"], "verified-s2")
         self.assertEqual(
-            s2["packages"]["s2-zlib"]["meta"]["autonomy"], "unclassified")
+            s2["packages"]["s2-zlib"]["meta"]["autonomy"],
+            "static:path-adaptable")
 
 
 class BuilderTests(unittest.TestCase):
@@ -450,7 +705,7 @@ class BuilderTests(unittest.TestCase):
         os.chmod(tool, 0o755)
         os.symlink("readme.txt", root / "share" / "link.txt")
 
-    def run_build(self, origin: Path, out: Path):
+    def run_build(self, origin: Path, out: Path, extra_args=()):
         cmd = [
             sys.executable, str(S2_BUILD),
             "--origin", str(origin), "--out", str(out),
@@ -461,6 +716,7 @@ class BuilderTests(unittest.TestCase):
             "--text-map", f"{PREFIX}=@OUT@",
             "--recipe-attr", "s2-demo",
             "--recipe-origin", "demo",
+            *extra_args,
         ]
         return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT)
 
@@ -519,6 +775,60 @@ class BuilderTests(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0)
             self.assertIn("ya existe", proc.stderr)
 
+    def test_build_patchelf_fijado_por_pin_y_sin_auto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            origin = tmp / "origin"
+            origin.mkdir()
+            self.make_origin(origin)
+            stub = tmp / "patchelf"
+            stub.write_text(
+                "#!/bin/sh\n"
+                "if [ \"${1:-}\" = --version ]; then echo 'patchelf 0.19.3'; exit 0; fi\n"
+                "exit 2\n", encoding="utf-8")
+            os.chmod(stub, 0o755)
+            pin = tmp / "host-tool-patchelf.pin"
+            pin.write_text(
+                "schema=1\n"
+                "name=patchelf\n"
+                "version=0.19.3\n"
+                "sourceUrl=https://example.invalid/patchelf.tar.gz\n"
+                f"sourceSha256={'a' * 64}\n"
+                f"path={stub}\n", encoding="utf-8")
+            out = tmp / "out"
+            proc = self.run_build(origin, out, [
+                "--patchelf", str(stub), "--host-tool-pin", str(pin),
+                "--patchelf-version", "0.19.3",
+                "--patchelf-source-sha256", "a" * 64])
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            meta = (out / "nix-support" / "termux-s2").read_text()
+            for line in (
+                    "host_tool.patchelf.version=0.19.3",
+                    f"host_tool.patchelf.source_sha256={'a' * 64}",
+                    f"host_tool.patchelf.path={stub}",
+                    f"host_tool.patchelf.pin_sha256="):
+                self.assertIn(line, meta)
+            self.assertIn('"binarySha256"', proc.stderr)
+            self.assertIn('"0.19.3"', proc.stderr)
+            # `auto`/PATH está prohibido siempre.
+            proc_auto = self.run_build(origin, tmp / "out-auto", [
+                "--patchelf", "auto", "--host-tool-pin", str(pin)])
+            self.assertNotEqual(proc_auto.returncode, 0)
+            self.assertIn("auto", proc_auto.stderr)
+            # Sin pin de identidad fijada también falla.
+            proc_nopin = self.run_build(origin, tmp / "out-nopin", [
+                "--patchelf", str(stub)])
+            self.assertNotEqual(proc_nopin.returncode, 0)
+            self.assertIn("--host-tool-pin", proc_nopin.stderr)
+            # Versión distinta a la fijada falla.
+            pin_bad = tmp / "host-tool-patchelf-bad.pin"
+            pin_bad.write_text(pin.read_text().replace(
+                "version=0.19.3", "version=0.18.0"), encoding="utf-8")
+            proc_ver = self.run_build(origin, tmp / "out-ver", [
+                "--patchelf", str(stub), "--host-tool-pin", str(pin_bad)])
+            self.assertNotEqual(proc_ver.returncode, 0)
+            self.assertIn("reporta", proc_ver.stderr)
+
 
 class VerifyTests(unittest.TestCase):
     def test_verify_con_stub_nix_store(self):
@@ -538,26 +848,33 @@ class VerifyTests(unittest.TestCase):
             drv_content = "Derive([])"
             drv.write_text(drv_content, encoding="utf-8")
             s2_json = tmp / "s2-packages.json"
+            entry = {
+                "attr": "s2-demo", "recipe": "demo",
+                "origin": "demo", "arch": "x86_64", "version": "1.0",
+                "system": "x86_64-android",
+                "outPath": str(out), "drvPath": str(drv),
+                "drvContent": drv_content,
+                "inputDrvAttrs": [], "inputDrvPaths": {},
+                "scriptStorePaths": {}, "scriptSha256": {},
+                "hostTools": {}, "hostToolStorePaths": {},
+                "recipeHash": "a" * 64, "transformHash": "b" * 64,
+                "binding": {},
+                "closureDeps": [], "tools": [],
+                "meta": {"autonomy": "unclassified"},
+            }
             s2_json.write_text(json.dumps({
                 "schema": 1, "arch": "x86_64", "system": "x86_64-android",
                 "storeDir": str(store),
-                "packages": {
-                    "s2-demo": {
-                        "attr": "s2-demo", "recipe": "demo",
-                        "origin": "demo", "arch": "x86_64",
-                        "system": "x86_64-android",
-                        "outPath": str(out), "drvPath": str(drv),
-                        "drvContent": drv_content,
-                        "inputDrvAttrs": [], "inputDrvPaths": {},
-                        "scriptStorePaths": {}, "closureDeps": [], "tools": [],
-                        "meta": {"autonomy": "unclassified"},
-                    }
-                }}))
+                "packages": {"s2-demo": entry}}))
             fake_nix_store = tmp / "fake-nix-store"
             fake_nix_store.write_text(
                 "#!/usr/bin/env python3\n"
                 "import sys\n"
-                f"print({str(store)!r} + '/cccccccccccccccccccccccccccccccc-dep')\n")
+                "args = sys.argv[1:]\n"
+                "if '--hash' in args:\n"
+                "    print('sha256:' + '0' * 52)\n"
+                "else:\n"
+                f"    print({str(store)!r} + '/cccccccccccccccccccccccccccccccc-dep')\n")
             fake_nix_store.chmod(0o755)
             report = tmp / "report.json"
             cmd = [
@@ -574,7 +891,10 @@ class VerifyTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             doc = json.loads(report.read_text())
             self.assertEqual(doc["class"], "autonomous")
+            self.assertEqual(doc["narHash"], "sha256:" + "0" * 52)
             self.assertTrue(doc["references"])
+            self.assertEqual(doc["recipeHash"], "a" * 64)
+            self.assertFalse(doc["bindingMatches"])
             # Si el outPath no coincide falla.
             cmd_bad = list(cmd)
             cmd_bad[cmd_bad.index("--out-path") + 1] = str(store / "otro")
@@ -582,6 +902,23 @@ class VerifyTests(unittest.TestCase):
                                       cwd=ROOT)
             self.assertNotEqual(proc_bad.returncode, 0)
             self.assertIn("outPath", proc_bad.stderr)
+            # verified-s2 con binding incorrecto falla la verificación.
+            verified = copy.deepcopy(entry)
+            verified["meta"]["autonomy"] = "verified-s2"
+            verified["binding"] = {
+                "outPath": str(out), "narHash": "sha256:" + "1" * 52,
+                "arch": "x86_64", "version": "1.0",
+                "recipeHash": "a" * 64, "transformHash": "b" * 64,
+                "scripts": {}, "tools": {},
+            }
+            s2_json.write_text(json.dumps({
+                "schema": 1, "arch": "x86_64", "system": "x86_64-android",
+                "storeDir": str(store),
+                "packages": {"s2-demo": verified}}))
+            proc_bind = subprocess.run(cmd, capture_output=True, text=True,
+                                       cwd=ROOT)
+            self.assertNotEqual(proc_bind.returncode, 0)
+            self.assertIn("binding", proc_bind.stderr)
 
 
 class PublishAndWorkflowTests(unittest.TestCase):
@@ -632,8 +969,17 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "nix copy --to", "s2 cache filtrada", "publish-${{ matrix.arch }}",
             "build-pages-tree.sh", "actions/deploy-pages",
             "contents: write", "pages: write",
+            "PATCHELF_VERSION=0.19.3",
+            "PATCHELF_SOURCE_SHA256=fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612",
+            "hostTools.patchelf.path", "patchelf-src-",
+            "s2-reproducibility", "s2-verify-repro", "freshStoreAndState",
+            "narHash", "hostToolStorePaths",
+            "--require-class \"$expected_class\"",
+            "tests.test_s2_adapt",
         ):
             self.assertIn(needle, text)
+        self.assertNotIn("apt-get install -y -qq patchelf", text)
+        self.assertNotIn("$PREFIX/bin/patchelf", text)
         self.assertNotIn("git push", text)
         self.assertNotIn("android-emulator", text)
 
@@ -648,6 +994,22 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "s2-packages.json", "s2-packages.tsv", "fail-closed",
         ):
             self.assertIn(needle, text)
+
+    def test_termux_nix_s2_subcomando_y_alias_flake(self):
+        script = ROOT / "scripts" / "termux-nix"
+        proc = subprocess.run(["bash", "-n", str(script)],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = script.read_text(encoding="utf-8")
+        for needle in ("cmd_s2()", "s2) cmd_s2", "profiles/s2",
+                       "nix profile add --profile", "s2 help"):
+            self.assertIn(needle, text)
+        # El flake expone alias opt-in separado sin tocar packages S1.
+        gen = (ROOT / "scripts" / "gen-flake.py").read_text(encoding="utf-8")
+        for needle in ("s2Aliases", "s2Packages.${system} = s2Packages;",
+                       "s2Aliases.${system} = s2Aliases;",
+                       "packages = s1Packages // s2Packages;"):
+            self.assertIn(needle, gen)
 
 
 if __name__ == "__main__":

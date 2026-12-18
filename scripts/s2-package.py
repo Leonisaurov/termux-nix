@@ -6,11 +6,12 @@ declarativa versionada ``s2/packages.json`` construye, para cada paquete S2:
 
 - una derivación Nix input-addressed cuyo builder copia el store path origen
   (fachada S1) y aplica la adaptación determinista con ``scripts/s2-build.py``;
-- ``inputDrvs`` con el paquete origen, las dependencias del cierre declaradas,
-  las herramientas de catálogo (p. ej. ``patchelf``) y ``inputSrcs`` con los
-  scripts versionados (``s2-build.py``, ``s2-adapt.py``,
-  ``classify-autonomy.py``), de modo que todas las referencias queden en el
-  grafo Nix;
+- ``inputDrvs`` con el paquete origen, las dependencias del cierre declaradas
+  y las herramientas de catálogo (``tools``), e ``inputSrcs`` con los scripts
+  versionados (``s2-build.py``, ``s2-adapt.py``, ``classify-autonomy.py``) y
+  los pins de herramientas host fijadas (``hostTools``, p.ej. patchelf 0.19.3
+  con sha256 de fuente y ruta exacta), de modo que todas las referencias
+  queden en el grafo Nix;
 - el ``outPath`` esperado y el contenido ATerm del ``.drv``, calculados con
   las mismas reglas de Nix 2.36 que ``scripts/gen-flake.py``.
 
@@ -21,11 +22,13 @@ sustituye el cierre S1 desde la cache firmada y nunca compila paquetes Termux.
 
 Autonomía (fail-closed): ``meta.autonomy`` vale ``verified-s2`` solo si la
 receta tiene ``verified: true``, ``evidence`` o ``run`` no vacío, ``review``
-no vacío y la clase esperada del output adaptado es ``autonomous`` (y la
-arquitectura está en ``verifiedArches`` si se declara). Sin esto queda
-``static:<clase>`` si la receta declara una clase estática válida o
-``unclassified`` si no; nunca se deduce ``verified-s2`` de una receta sin
-evidencia P1.
+no vacío, la clase esperada del output adaptado es ``autonomous`` (y la
+arquitectura está en ``verifiedArches`` si se declara) y el ``binding`` de
+evidencia coincide con el artefacto exacto (outPath, NarHash, arch, versión,
+hashes de receta/transform/scripts e identidad de herramientas host). Sin
+esto queda ``static:<clase>`` si la receta declara una clase estática válida
+o ``unclassified`` si no; nunca se deduce ``verified-s2`` de una receta sin
+evidencia P1 ligada al artefacto.
 
 Uso CLI:
     s2-package.py --packages-json packages.json --recipe s2/packages.json \
@@ -61,6 +64,13 @@ AUTONOMY_DEFAULT = "unclassified"
 VERIFIABLE_S2_CLASSES = ("autonomous",)
 
 S2_SCRIPTS = ("s2-build.py", "s2-adapt.py", "classify-autonomy.py")
+HOST_TOOL_KEYS = ("version", "sourceUrl", "sourceSha256", "path")
+BINDING_TOOL_KEYS = HOST_TOOL_KEYS
+BINDING_REQUIRED_FIELDS = (
+    "outPath", "arch", "version", "recipeHash", "transformHash", "scripts",
+    "tools",
+)
+BINDING_KEYS = ("narHash",) + BINDING_REQUIRED_FIELDS
 
 DEFAULT_MAIN_PROGRAMS = {
     "hello": "hello",
@@ -185,6 +195,147 @@ def _require_str(value, field: str) -> str:
     return value.strip()
 
 
+def _canonical_json(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False)
+
+
+def _validate_host_tool_def(name, raw) -> dict:
+    if not isinstance(name, str) or not name or "/" in name:
+        raise SystemExit(
+            f"s2-package: receta: hostTools con nombre inválido: {name!r}")
+    if not isinstance(raw, dict):
+        raise SystemExit(
+            f"s2-package: receta: hostTools.{name} debe ser un objeto")
+    unknown = sorted(set(raw) - set(HOST_TOOL_KEYS))
+    if unknown:
+        raise SystemExit(
+            f"s2-package: receta: hostTools.{name} con claves desconocidas: "
+            f"{unknown}")
+    version = _require_str(raw.get("version"), f"hostTools.{name}.version")
+    source_url = _require_str(raw.get("sourceUrl"),
+                              f"hostTools.{name}.sourceUrl")
+    if not source_url.startswith("https://"):
+        raise SystemExit(
+            f"s2-package: receta: hostTools.{name}.sourceUrl debe ser https://")
+    source_sha = _require_str(raw.get("sourceSha256"),
+                              f"hostTools.{name}.sourceSha256")
+    if len(source_sha) != 64 or any(
+            c not in "0123456789abcdef" for c in source_sha):
+        raise SystemExit(
+            f"s2-package: receta: hostTools.{name}.sourceSha256 debe ser "
+            "sha256 hex de 64 minúsculas")
+    path = _require_str(raw.get("path"), f"hostTools.{name}.path")
+    if not path.startswith("/"):
+        raise SystemExit(
+            f"s2-package: receta: hostTools.{name}.path debe ser absoluto")
+    return {
+        "version": version,
+        "sourceUrl": source_url,
+        "sourceSha256": source_sha,
+        "path": path,
+    }
+
+
+def _validate_host_tools(raw) -> dict:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise SystemExit("s2-package: receta: hostTools debe ser un objeto")
+    return {
+        name: _validate_host_tool_def(name, raw[name])
+        for name in sorted(raw)
+    }
+
+
+def _validate_nar_hash(value, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise SystemExit(
+            f"s2-package: receta: {field} debe ser un NarHash no vacío")
+    value = value.strip()
+    ok_prefix = value.startswith("sha256:") or value.startswith("sha256-")
+    if not ok_prefix or len(value) < 20:
+        raise SystemExit(
+            f"s2-package: receta: {field} debe ser sha256:<nix32> o sha256-<sri>")
+    return value
+
+
+def _validate_binding(raw, key: str) -> dict:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise SystemExit(
+            f"s2-package: receta: {key}.binding debe ser un objeto")
+    unknown = sorted(set(raw) - set(BINDING_KEYS))
+    if unknown:
+        raise SystemExit(
+            f"s2-package: receta: {key}.binding con claves desconocidas: "
+            f"{unknown}")
+    out: dict = {}
+    if "outPath" in raw:
+        value = _require_str(raw["outPath"], f"{key}.binding.outPath")
+        if not value.startswith("/"):
+            raise SystemExit(
+                f"s2-package: receta: {key}.binding.outPath debe ser absoluto")
+        out["outPath"] = value
+    if "narHash" in raw:
+        out["narHash"] = _validate_nar_hash(raw["narHash"],
+                                            f"{key}.binding.narHash")
+    if "arch" in raw:
+        value = raw["arch"]
+        if value not in SUPPORTED_ARCHES:
+            raise SystemExit(
+                f"s2-package: receta: {key}.binding.arch inválida: {value!r}")
+        out["arch"] = value
+    if "version" in raw:
+        out["version"] = _require_str(raw["version"],
+                                      f"{key}.binding.version")
+    for field in ("recipeHash", "transformHash"):
+        if field in raw:
+            value = _require_str(raw[field], f"{key}.binding.{field}")
+            if len(value) != 64 or any(
+                    c not in "0123456789abcdef" for c in value):
+                raise SystemExit(
+                    f"s2-package: receta: {key}.binding.{field} debe ser "
+                    "sha256 hex de 64 minúsculas")
+            out[field] = value
+    if "scripts" in raw:
+        scripts = raw["scripts"]
+        if not isinstance(scripts, dict) or any(
+                not isinstance(k, str) or not k or not isinstance(v, str)
+                or len(v) != 64
+                or any(c not in "0123456789abcdef" for c in v)
+                for k, v in scripts.items()):
+            raise SystemExit(
+                f"s2-package: receta: {key}.binding.scripts debe ser objeto "
+                "nombre->sha256 hex")
+        out["scripts"] = dict(scripts)
+    if "tools" in raw:
+        tools = raw["tools"]
+        if not isinstance(tools, dict):
+            raise SystemExit(
+                f"s2-package: receta: {key}.binding.tools debe ser un objeto")
+        clean_tools: dict = {}
+        for name in sorted(tools):
+            info = tools[name]
+            if not isinstance(info, dict):
+                raise SystemExit(
+                    f"s2-package: receta: {key}.binding.tools.{name} debe ser "
+                    "un objeto")
+            unknown_tool = sorted(set(info) - set(BINDING_TOOL_KEYS))
+            if unknown_tool:
+                raise SystemExit(
+                    f"s2-package: receta: {key}.binding.tools.{name} con "
+                    f"claves desconocidas: {unknown_tool}")
+            clean_tools[name] = {
+                field: _require_str(info.get(field),
+                                    f"{key}.binding.tools.{name}.{field}")
+                for field in BINDING_TOOL_KEYS
+            }
+        out["tools"] = clean_tools
+    return out
+
+
 def _validate_pairs(values, field: str, *, absolute_new: bool) -> list[str]:
     if values is None:
         return []
@@ -279,6 +430,7 @@ def validate_recipe(doc) -> dict:
     raw_packages = doc.get("packages")
     if not isinstance(raw_packages, dict):
         raise SystemExit("s2-package: receta: 'packages' debe ser un objeto")
+    host_tools = _validate_host_tools(doc.get("hostTools"))
     packages: dict[str, dict] = {}
     seen_attrs: dict[str, str] = {}
     for key in sorted(raw_packages):
@@ -298,13 +450,26 @@ def validate_recipe(doc) -> dict:
         seen_attrs[attr] = key
         closure_deps = raw.get("closureDeps", [])
         tools = raw.get("tools", [])
-        for field, values in (("closureDeps", closure_deps), ("tools", tools)):
+        pkg_host_tools = raw.get("hostTools", [])
+        for field, values in (("closureDeps", closure_deps), ("tools", tools),
+                              ("hostTools", pkg_host_tools)):
             if not isinstance(values, list) or any(
                     not isinstance(v, str) or not v or "/" in v for v in values):
                 raise SystemExit(
                     f"s2-package: receta: {key}.{field} debe ser lista de nombres")
         closure_deps = list(dict.fromkeys(closure_deps))
         tools = list(dict.fromkeys(tools))
+        if "patchelf" in tools:
+            raise SystemExit(
+                f"s2-package: receta: {key}.tools no debe declarar el "
+                "patchelf del catálogo (no se ejecuta); usar hostTools con "
+                "el binario fijado por sha256")
+        pkg_host_tools = list(dict.fromkeys(pkg_host_tools))
+        for name in pkg_host_tools:
+            if name not in host_tools:
+                raise SystemExit(
+                    f"s2-package: receta: {key}.hostTools referencia {name!r} "
+                    "no definido en hostTools")
         transform = _validate_transform(raw.get("transform"))
         if transform["rpathMode"] == "closure" and not closure_deps:
             raise SystemExit(
@@ -325,8 +490,9 @@ def validate_recipe(doc) -> dict:
         evidence = raw.get("evidence", "")
         run = raw.get("run", "")
         review = raw.get("review", "")
+        pending = raw.get("pending", "")
         for field, value in (("evidence", evidence), ("run", run),
-                             ("review", review)):
+                             ("review", review), ("pending", pending)):
             if not isinstance(value, str):
                 raise SystemExit(
                     f"s2-package: receta: {key}.{field} debe ser texto")
@@ -338,12 +504,14 @@ def validate_recipe(doc) -> dict:
                     f"s2-package: receta: {key}.verifiedArches inválido: "
                     f"{verified_arches!r}")
             verified_arches = list(dict.fromkeys(verified_arches))
+        binding = _validate_binding(raw.get("binding"), key)
         packages[key] = {
             "key": key,
             "origin": origin,
             "attr": attr,
             "closureDeps": closure_deps,
             "tools": tools,
+            "hostTools": pkg_host_tools,
             "transform": transform,
             "originClass": origin_class,
             "class": cls,
@@ -351,9 +519,12 @@ def validate_recipe(doc) -> dict:
             "evidence": evidence,
             "run": run,
             "review": review,
+            "pending": pending,
             "verifiedArches": verified_arches,
+            "binding": binding,
         }
-    return {"schema": RECIPE_SCHEMA, "packages": packages}
+    return {"schema": RECIPE_SCHEMA, "hostTools": host_tools,
+            "packages": packages}
 
 
 def load_recipe(path: Path) -> dict:
@@ -386,8 +557,40 @@ def _nonempty_str(value) -> bool:
     return isinstance(value, str) and value.strip() != ""
 
 
-def resolve_s2_autonomy(spec: dict, arch: str) -> tuple[str, str | None]:
-    """Devuelve (meta.autonomy, motivo de degradación o None)."""
+def _binding_mismatches(binding, artifact: dict | None,
+                        actual_nar_hash: str | None) -> list[str]:
+    if not isinstance(binding, dict) or not binding:
+        return ["verified=true sin binding de artefacto"]
+    if not isinstance(artifact, dict):
+        return ["verified=true sin artefacto calculado para validar binding"]
+    reasons: list[str] = []
+    for field in BINDING_REQUIRED_FIELDS:
+        if field not in binding:
+            reasons.append(f"binding sin {field}")
+        elif binding[field] != artifact.get(field):
+            reasons.append(f"binding.{field} no coincide con el artefacto")
+    nar_hash = binding.get("narHash")
+    if not _nonempty_str(nar_hash):
+        reasons.append("binding sin narHash")
+    elif not (nar_hash.startswith("sha256:")
+              or nar_hash.startswith("sha256-")):
+        reasons.append("binding.narHash con formato inválido")
+    elif actual_nar_hash is not None and nar_hash != actual_nar_hash:
+        reasons.append("binding.narHash no coincide con el NarHash real")
+    return reasons
+
+
+def resolve_s2_autonomy(spec: dict, arch: str,
+                        artifact: dict | None = None,
+                        actual_nar_hash: str | None = None
+                        ) -> tuple[str, str | None]:
+    """Devuelve (meta.autonomy, motivo de degradación o None).
+
+    Para ``verified-s2`` la evidencia debe estar ligada al artefacto exacto:
+    ``binding`` con outPath, NarHash, arch, versión, hashes de receta,
+    transform y scripts, e identidad de herramientas. Cualquier cambio en esos
+    campos degrada a ``static:<clase>`` o ``unclassified``.
+    """
     cls = _normalize_class(spec.get("class", ""))
     if not spec.get("verified"):
         if cls is None:
@@ -410,6 +613,11 @@ def resolve_s2_autonomy(spec: dict, arch: str) -> tuple[str, str | None]:
     if not _nonempty_str(spec.get("review")):
         return f"static:{cls}", (
             "verified=true sin review; se usa static:" + cls)
+    mismatches = _binding_mismatches(spec.get("binding"), artifact,
+                                     actual_nar_hash)
+    if mismatches:
+        return f"static:{cls}", (
+            "verified-s2 invalidado por binding: " + "; ".join(mismatches[:4]))
     return "verified-s2", None
 
 
@@ -434,7 +642,8 @@ def _read_script(scripts_dir: Path, name: str) -> dict:
 def _builder_command(*, build_py: str, adapt_py: str, classify_py: str,
                      origin_out: str, prefix: str, attr: str, origin_apt: str,
                      builder_id: str, transform: dict, closure_libs: list[str],
-                     use_patchelf: bool) -> str:
+                     use_patchelf: bool, host_tools: dict,
+                     host_tool_store_paths: dict) -> str:
     parts = [
         "exec python3", shlex.quote(build_py),
         "--origin", shlex.quote(origin_out),
@@ -449,7 +658,21 @@ def _builder_command(*, build_py: str, adapt_py: str, classify_py: str,
         "--shebang-max", str(transform["shebangMax"]),
     ]
     if use_patchelf:
-        parts += ["--patchelf", "auto"]
+        if "patchelf" not in host_tools:
+            raise SystemExit(
+                "s2-package: use_patchelf sin hostTools.patchelf fijado")
+        pin = host_tools["patchelf"]
+        parts += [
+            "--patchelf", shlex.quote(pin["path"]),
+            "--patchelf-version", shlex.quote(pin["version"]),
+            "--patchelf-source-sha256", shlex.quote(pin["sourceSha256"]),
+        ]
+    for name in sorted(host_tools):
+        pin_path = host_tool_store_paths.get(name)
+        if not pin_path:
+            raise SystemExit(
+                f"s2-package: falta store path del pin de hostTool {name!r}")
+        parts += ["--host-tool-pin", shlex.quote(pin_path)]
     for lib in closure_libs:
         parts += ["--closure-lib", shlex.quote(lib)]
     for entry in transform["maps"]:
@@ -474,6 +697,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         "system": system,
         "storeDir": STORE_DIR,
         "scripts": {},
+        "hostTools": {},
         "packages": {},
     }
     report = {
@@ -489,11 +713,39 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
     }
     main_programs = main_programs or DEFAULT_MAIN_PROGRAMS
     scripts: dict[str, dict] = {}
+    host_tools_data: dict[str, dict] = {}
+    recipe_host_tools = recipe.get("hostTools", {})
 
     def script(name: str) -> dict:
         if name not in scripts:
             scripts[name] = _read_script(scripts_dir, name)
         return scripts[name]
+
+    def host_tool(name: str) -> dict | None:
+        if name in host_tools_data:
+            return host_tools_data[name]
+        info = recipe_host_tools.get(name)
+        if info is None:
+            return None
+        file_name = f"host-tool-{name}.pin"
+        content = "\n".join([
+            "schema=1",
+            f"name={name}",
+            f"version={info['version']}",
+            f"sourceUrl={info['sourceUrl']}",
+            f"sourceSha256={info['sourceSha256']}",
+            f"path={info['path']}",
+        ]) + "\n"
+        entry = {
+            "name": name,
+            "file": file_name,
+            "content": content,
+            "sha256": sha256_hex(content.encode("utf-8")),
+            "storePath": text_store_path(file_name, content),
+            **{field: info[field] for field in HOST_TOOL_KEYS},
+        }
+        host_tools_data[name] = entry
+        return entry
 
     for key in sorted(recipe["packages"]):
         spec = recipe["packages"][key]
@@ -542,7 +794,29 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
         closure_libs = [
             drvs[dep]["out_path"] + "/lib" for dep in spec["closureDeps"]
         ]
-        use_patchelf = "patchelf" in spec["tools"]
+        pkg_host_tools = list(spec.get("hostTools", []))
+        host_tool_entries: dict[str, dict] = {}
+        for name in pkg_host_tools:
+            entry = host_tool(name)
+            if entry is None:
+                problems.append(
+                    f"hostTool {name!r} ausente de hostTools de la receta")
+            else:
+                host_tool_entries[name] = entry
+        if problems:
+            report["skipped"] += 1
+            report["skippedDetail"][key] = "; ".join(sorted(problems))
+            continue
+        host_tool_defs = {
+            name: {field: host_tool_entries[name][field]
+                   for field in HOST_TOOL_KEYS}
+            for name in sorted(pkg_host_tools)
+        }
+        host_tool_store_paths = {
+            name: host_tool_entries[name]["storePath"]
+            for name in sorted(pkg_host_tools)
+        }
+        use_patchelf = "patchelf" in pkg_host_tools
         build_script = _builder_command(
             build_py=script("s2-build.py")["storePath"],
             adapt_py=script("s2-adapt.py")["storePath"],
@@ -555,9 +829,13 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             transform=transform,
             closure_libs=closure_libs,
             use_patchelf=use_patchelf,
+            host_tools=host_tool_defs,
+            host_tool_store_paths=host_tool_store_paths,
         )
         args = ["-c", build_script]
-        script_paths = sorted({script(name)["storePath"] for name in S2_SCRIPTS})
+        input_src_paths = sorted(
+            {script(name)["storePath"] for name in S2_SCRIPTS}
+            | set(host_tool_store_paths.values()))
 
         input_apts = list(dict.fromkeys(input_apts))
         input_infos = [(apt, drvs[apt]) for apt in input_apts]
@@ -571,22 +849,47 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             f"{safe_version(origin_pkg['version'])}-{origin_pkg['arch']}")
         masked = aterm_drv(
             drv_name=drv_name, system=system, out_path="", out_env="",
-            input_drvs=masked_inputs, input_srcs=script_paths, args=args)
+            input_drvs=masked_inputs, input_srcs=input_src_paths, args=args)
         drv_hash = sha256_hex(masked.encode())
         out_path = make_output_path(drv_hash, drv_name)
         preserved = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
             out_env=out_path, input_drvs=masked_inputs,
-            input_srcs=script_paths, args=args)
+            input_srcs=input_src_paths, args=args)
         hash_input = sha256_hex(preserved.encode())
         full = aterm_drv(
             drv_name=drv_name, system=system, out_path=out_path,
             out_env=out_path, input_drvs=facade_inputs,
-            input_srcs=script_paths, args=args)
+            input_srcs=input_src_paths, args=args)
         facade_drv_path = make_store_path(
             "text", "sha256:" + sha256_hex(full.encode()), drv_name + ".drv")
 
-        autonomy_value, autonomy_note = resolve_s2_autonomy(spec, arch)
+        scripts_hashes = {
+            name: script(name)["sha256"] for name in S2_SCRIPTS
+        }
+        transform_hash = sha256_hex(_canonical_json(transform).encode())
+        recipe_core = {
+            "schema": RECIPE_SCHEMA,
+            "key": key,
+            "attr": attr,
+            "origin": origin_apt,
+            "closureDeps": list(spec["closureDeps"]),
+            "tools": list(spec["tools"]),
+            "hostTools": host_tool_defs,
+            "transform": transform,
+        }
+        recipe_hash = sha256_hex(_canonical_json(recipe_core).encode())
+        artifact = {
+            "outPath": out_path,
+            "arch": arch,
+            "version": origin_pkg["version"],
+            "recipeHash": recipe_hash,
+            "transformHash": transform_hash,
+            "scripts": scripts_hashes,
+            "tools": host_tool_defs,
+        }
+        autonomy_value, autonomy_note = resolve_s2_autonomy(
+            spec, arch, artifact=artifact)
         if autonomy_note:
             report["autonomy"]["ignored"][attr] = autonomy_note
         if autonomy_value == "verified-s2":
@@ -639,6 +942,14 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "scriptStorePaths": {
                 name: script(name)["storePath"] for name in S2_SCRIPTS
             },
+            "scriptSha256": scripts_hashes,
+            "recipeHash": recipe_hash,
+            "transformHash": transform_hash,
+            "hostToolNames": sorted(pkg_host_tools),
+            "hostTools": host_tool_defs,
+            "hostToolStorePaths": host_tool_store_paths,
+            "binding": spec.get("binding", {}),
+            "pending": spec.get("pending", ""),
             "originAttr": sanitize_attr(origin_apt),
             "originOutPath": origin_out,
             "originDrvPath": drvs[origin_apt]["drv_path"],
@@ -657,6 +968,8 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
     if data["packages"]:
         for name in sorted(S2_SCRIPTS):
             data["scripts"][name] = script(name)
+        for name in sorted(host_tools_data):
+            data["hostTools"][name] = host_tools_data[name]
     return data, report
 
 

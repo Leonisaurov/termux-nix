@@ -33,6 +33,7 @@ on:
       - 'scripts/s2-adapt.py'
       - 'scripts/classify-autonomy.py'
       - 'tests/test_s2_packages.py'
+      - 'tests/test_s2_adapt.py'
       - 'tests/test_gen_flake.py'
       - '.github/workflows/s2-package.yml'
 
@@ -57,7 +58,8 @@ jobs:
           bash -n scripts/publish-s2.sh
           python3 -m py_compile scripts/s2-package.py scripts/s2-build.py \
             scripts/s2-verify.py scripts/gen-flake.py
-          python3 -m unittest tests.test_s2_packages tests.test_gen_flake -v
+          python3 -m unittest tests.test_s2_packages tests.test_s2_adapt \
+            tests.test_gen_flake -v
           python3 - <<'PY'
           try:
               import yaml
@@ -107,22 +109,46 @@ jobs:
           echo "$NIX_BIN" >> "$GITHUB_PATH"
           "$NIX_BIN/nix" --version
 
-      - name: Prefijo Termux falso y herramientas del host (python3/patchelf)
+      - name: Prefijo Termux falso y patchelf 0.19.3 fijado desde fuente
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq patchelf
-          sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store"
+          sudo apt-get install -y -qq g++ make
+          sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store" "$PREFIX/host-tools"
           sudo chown -R "$(id -u):$(id -g)" /data/data
-          for tool in bash sh python3 patchelf mkdir cp rm mv find head printf \
+          for tool in bash sh python3 mkdir cp rm mv find head printf \
                       cat sed grep tar xz gzip env ls chmod touch mktemp \
                       sha256sum readlink dirname basename sort comm awk stat date; do
             src=$(type -P "$tool" || true)
             [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
           done
+          # Herramienta host fijada por fuente sha256 (no apt, no PATH):
+          # coincide con s2/packages.json hostTools.patchelf.
+          PATCHELF_VERSION=0.19.3
+          PATCHELF_SOURCE_SHA256=fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612
+          PATCHELF_PREFIX="$PREFIX/host-tools/patchelf-$PATCHELF_VERSION"
+          PATCHELF_TARBALL="$RUNNER_TEMP/patchelf-$PATCHELF_VERSION.tar.gz"
+          curl -fsSL --retry 3 -o "$PATCHELF_TARBALL" \
+            "https://github.com/NixOS/patchelf/releases/download/$PATCHELF_VERSION/patchelf-$PATCHELF_VERSION.tar.gz"
+          echo "$PATCHELF_SOURCE_SHA256  $PATCHELF_TARBALL" | sha256sum -c -
+          PATCHELF_SRC="$RUNNER_TEMP/patchelf-src-$PATCHELF_VERSION"
+          rm -rf "$PATCHELF_SRC" "$PATCHELF_PREFIX"
+          mkdir -p "$PATCHELF_SRC"
+          tar -xzf "$PATCHELF_TARBALL" -C "$PATCHELF_SRC" --strip-components=1
+          (
+            cd "$PATCHELF_SRC"
+            ./configure --prefix="$PATCHELF_PREFIX" >/dev/null
+            make -j2 >/dev/null
+            make install >/dev/null
+          )
+          PATCHELF_HOST="$PATCHELF_PREFIX/bin/patchelf"
+          test "$("$PATCHELF_HOST" --version)" = "patchelf $PATCHELF_VERSION"
+          echo "PATCHELF_HOST=$PATCHELF_HOST" >> "$GITHUB_ENV"
+          echo "PATCHELF_SOURCE_SHA256=$PATCHELF_SOURCE_SHA256" >> "$GITHUB_ENV"
           "$PREFIX/bin/bash" --version | head -1
           "$PREFIX/bin/python3" --version
-          "$PREFIX/bin/patchelf" --version
+          "$PATCHELF_HOST" --version
+          sha256sum "$PATCHELF_HOST"
 
       - name: Store lógico de Termux y nix.conf con cache publicada firmada
         run: |
@@ -199,12 +225,30 @@ jobs:
               print(f"S2 {attr}: out={p['outPath']} autonomy={p['meta']['autonomy']}")
           PY
 
-      - name: Construir derivaciones S2 y verificar referencias
+      - name: Construir derivaciones S2, verificar referencias y reproducibilidad
         env:
           S2_PACKAGES_INPUT: ${{ inputs.packages || '' }}
         run: |
           set -euo pipefail
           flake="$RUNNER_TEMP/termux-flake-$ARCH"
+          python3 - "$flake/s2-packages.json" "$PATCHELF_HOST" \
+            "$PATCHELF_SOURCE_SHA256" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          host, sha = sys.argv[2], sys.argv[3]
+          pins = data.get("hostTools") or {}
+          pin = pins.get("patchelf") or {}
+          if pin.get("path") != host:
+              raise SystemExit(
+                  f"hostTools.patchelf.path {pin.get('path')!r} != {host!r}")
+          if pin.get("sourceSha256") != sha:
+              raise SystemExit(
+                  "hostTools.patchelf.sourceSha256 no coincide con la fuente "
+                  "descargada/verificada en el runner")
+          if pin.get("version") != "0.19.3":
+              raise SystemExit(f"patchelf fijado inesperado: {pin.get('version')!r}")
+          print(f"hostTool patchelf fijado: {pin['version']} sha256={sha} path={host}")
+          PY
           mapfile -t attrs < <(python3 - "$flake/s2-packages.json" \
               "${S2_PACKAGES_INPUT:-}" <<'PY'
           import json, sys
@@ -230,15 +274,24 @@ jobs:
           PY
           )
           [ "${#attrs[@]}" -gt 0 ] || { echo "sin atributos S2 que construir" >&2; exit 1; }
+          expected_class_for() {
+            python3 - "$flake/s2-packages.json" "$1" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkg = (data.get("packages") or {})[sys.argv[2]]
+          print(pkg.get("expectedClass") or "autonomous")
+          PY
+          }
           reports="$RUNNER_TEMP/s2-verify-$ARCH"
           rm -rf "$reports" && mkdir -p "$reports"
           for attr in "${attrs[@]}"; do
-            echo "== construir $attr"
+            echo "== construir $attr (build 1)"
             out=$(timeout 1800 nix build --no-link --print-out-paths \
               "path:$flake#$attr")
             drv=$(timeout 300 nix eval --raw \
               "path:$flake#packages.$ARCH-android.$attr.drvPath")
             echo "== verificar referencias $attr"
+            expected_class=$(expected_class_for "$attr")
             python3 scripts/s2-verify.py \
               --s2-packages-json "$flake/s2-packages.json" \
               --attr "$attr" \
@@ -246,18 +299,106 @@ jobs:
               --drv-path "$drv" \
               --prefix "$PREFIX" \
               --classify-script scripts/classify-autonomy.py \
-              --require-class autonomous \
+              --require-class "$expected_class" \
               --report-out "$reports/$attr.json"
           done
-          python3 - "$RUNNER_TEMP/s2-build-report-$ARCH.json" "$reports" \
-            "$ARCH" "$flake/s2-packages.json" "$GITHUB_RUN_ID" \
-            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git rev-parse HEAD)" \
-            "$(patchelf --version 2>&1 | head -1)" "$(nix --version)" <<'PY'
+          # Reproducibilidad: segunda construcción independiente en store
+          # lógico limpio y estado Nix nuevo (sin outputs ni .drv del build 1).
+          reports_repro="$RUNNER_TEMP/s2-verify-repro-$ARCH"
+          rm -rf "$reports_repro" && mkdir -p "$reports_repro"
+          store_first="$PREFIX/nix/store-run1"
+          rm -rf "$store_first"
+          mv "$PREFIX/nix/store" "$store_first"
+          mkdir -p "$PREFIX/nix/store" "$RUNNER_TEMP/nix-state-repro" \
+            "$RUNNER_TEMP/nix-log-repro"
+          NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+            NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" nix-store --init
+          for attr in "${attrs[@]}"; do
+            echo "== construir $attr (build 2 limpio)"
+            out2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+              NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+              timeout 1800 nix build --no-link --print-out-paths \
+              "path:$flake#$attr")
+            drv2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+              NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+              timeout 300 nix eval --raw \
+              "path:$flake#packages.$ARCH-android.$attr.drvPath")
+            expected_class=$(expected_class_for "$attr")
+            NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+              NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+              python3 scripts/s2-verify.py \
+                --s2-packages-json "$flake/s2-packages.json" \
+                --attr "$attr" \
+                --out-path "$out2" \
+                --drv-path "$drv2" \
+                --prefix "$PREFIX" \
+                --classify-script scripts/classify-autonomy.py \
+                --require-class "$expected_class" \
+                --report-out "$reports_repro/$attr.json"
+          done
+          python3 - "$reports" "$reports_repro" \
+            "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" "$ARCH" <<'PY'
           import json, sys
           from pathlib import Path
-          (out_path, reports_dir, arch, s2_json, run_id, date_s, commit,
-           patchelf_v, nix_v) = sys.argv[1:10]
+          (first_dir, second_dir, out_file, arch) = sys.argv[1:5]
+          first = {p.stem: json.loads(p.read_text())
+                   for p in sorted(Path(first_dir).glob("*.json"))}
+          second = {p.stem: json.loads(p.read_text())
+                    for p in sorted(Path(second_dir).glob("*.json"))}
+          if sorted(first) != sorted(second):
+              raise SystemExit(
+                  f"builds reproducibles con attrs distintos: {sorted(first)} vs {sorted(second)}")
+          fields = ("outPath", "drvPath", "narHash", "class", "references",
+                    "recipeHash", "transformHash", "scriptSha256", "hostTools")
+          packages = []
+          for attr in sorted(first):
+              diffs = []
+              for field in fields:
+                  if first[attr].get(field) != second[attr].get(field):
+                      diffs.append(field)
+              if diffs:
+                  raise SystemExit(
+                      f"reproducibilidad falló en {attr}: difieren {diffs} "
+                      f"(build1 outPath={first[attr].get('outPath')} "
+                      f"narHash={first[attr].get('narHash')}; "
+                      f"build2 outPath={second[attr].get('outPath')} "
+                      f"narHash={second[attr].get('narHash')})")
+              packages.append({
+                  "attr": attr,
+                  "outPath": first[attr]["outPath"],
+                  "narHash": first[attr]["narHash"],
+                  "class": first[attr]["class"],
+              })
+          doc = {
+              "schema": 1,
+              "mode": "s2-reproducibility",
+              "arch": arch,
+              "builds": 2,
+              "independent": True,
+              "freshStoreAndState": True,
+              "ok": True,
+              "packages": packages,
+          }
+          Path(out_file).write_text(
+              json.dumps(doc, indent=2, sort_keys=True) + "\n")
+          print(json.dumps({"reproducible": True, "arch": arch,
+                            "packages": len(packages)}, sort_keys=True))
+          PY
+          python3 - "$RUNNER_TEMP/s2-build-report-$ARCH.json" "$reports" \
+            "$reports_repro" "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" \
+            "$ARCH" "$flake/s2-packages.json" "$GITHUB_RUN_ID" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git rev-parse HEAD)" \
+            "${PATCHELF_HOST}" "${PATCHELF_SOURCE_SHA256}" \
+            "$(sha256sum "${PATCHELF_HOST}" | awk '{print $1}')" \
+            "$("${PATCHELF_HOST}" --version 2>&1 | head -1)" \
+            "$(nix --version)" <<'PY'
+          import json, sys
+          from pathlib import Path
+          (out_path, reports_dir, _repro_dir, repro_path, arch, s2_json,
+           run_id, date_s, commit, patchelf_path, patchelf_source_sha,
+           patchelf_binary_sha, patchelf_v, nix_v) = sys.argv[1:15]
           s2 = json.load(open(s2_json))
+          repro = json.load(open(repro_path))
           packages = []
           for report_path in sorted(Path(reports_dir).glob("*.json")):
               rep = json.load(open(report_path))
@@ -265,8 +406,20 @@ jobs:
               packages.append({
                   "attr": rep["attr"],
                   "origin": rep.get("origin", ""),
+                  "version": rep.get("version", ""),
+                  "arch": rep.get("arch", arch),
                   "outPath": rep["outPath"],
                   "drvPath": rep["drvPath"],
+                  "narHash": rep.get("narHash", ""),
+                  "recipeHash": rep.get("recipeHash", ""),
+                  "transformHash": rep.get("transformHash", ""),
+                  "scriptSha256": rep.get("scriptSha256", {}),
+                  "hostTools": rep.get("hostTools", {}),
+                  "hostToolStorePaths": rep.get("hostToolStorePaths", {}),
+                  "hostToolBinarySha256": rep.get("hostToolBinarySha256", {}),
+                  "binding": rep.get("binding", {}),
+                  "bindingMatches": rep.get("bindingMatches", False),
+                  "bindingMismatches": rep.get("bindingMismatches", []),
                   "references": rep["references"],
                   "drvReferences": rep["drvReferences"],
                   "class": rep["class"],
@@ -283,10 +436,22 @@ jobs:
               "commit": commit,
               "nix": nix_v,
               "patchelf": patchelf_v,
+              "hostTool": {
+                  "patchelf": {
+                      "version": patchelf_v.replace("patchelf ", "", 1).strip(),
+                      "versionOutput": patchelf_v,
+                      "path": patchelf_path,
+                      "sourceSha256": patchelf_source_sha,
+                      "binarySha256": patchelf_binary_sha,
+                  }
+              },
+              "reproducibility": repro,
               "packages": packages,
           }
           Path(out_path).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-          print(json.dumps({"arch": arch, "built": len(packages)}, sort_keys=True))
+          print(json.dumps({"arch": arch, "built": len(packages),
+                            "reproducible": repro.get("ok", False)},
+                           sort_keys=True))
           PY
 
       - name: Subir evidencia de build
@@ -296,7 +461,9 @@ jobs:
           name: s2-build-${{ matrix.arch }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/s2-build-report-${{ matrix.arch }}.json
+            ${{ runner.temp }}/s2-reproducibility-${{ matrix.arch }}.json
             ${{ runner.temp }}/s2-verify-${{ matrix.arch }}
+            ${{ runner.temp }}/s2-verify-repro-${{ matrix.arch }}
             ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/s2-packages.json
             ${{ runner.temp }}/s2-flake-report-${{ matrix.arch }}.json
           if-no-files-found: warn

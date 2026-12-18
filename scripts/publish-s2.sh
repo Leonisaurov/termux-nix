@@ -273,7 +273,16 @@ if s2_json and Path(s2_json).is_file():
             by_path[pkg["outPath"]] = {
                 "attr": attr,
                 "origin": pkg.get("origin", ""),
+                "version": pkg.get("version", ""),
+                "arch": pkg.get("arch", ""),
                 "autonomy": (pkg.get("meta") or {}).get("autonomy", ""),
+                "recipeHash": pkg.get("recipeHash", ""),
+                "transformHash": pkg.get("transformHash", ""),
+                "scriptSha256": pkg.get("scriptSha256", {}),
+                "hostTools": pkg.get("hostTools", {}),
+                "binding": pkg.get("binding", {}),
+                "evidence": pkg.get("evidence", ""),
+                "run": pkg.get("run", ""),
             }
 paths = []
 index = Path(index_dir)
@@ -292,13 +301,31 @@ for info_path in sorted(Path(cache_dir).glob("*.narinfo")):
         for line in indexed.read_text(errors="replace").splitlines():
             if line.startswith("URL: "):
                 url = line[len("URL: "):].strip()
+    nar_hash = fields.get("NarHash", "")
+    if extra.get("autonomy") == "verified-s2":
+        binding = extra.get("binding") or {}
+        if (binding.get("outPath") != store_path
+                or binding.get("narHash") != nar_hash):
+            raise SystemExit(
+                f"verified-s2 sin binding exacto para {store_path}: "
+                f"binding={binding.get('outPath')}/{binding.get('narHash')} "
+                f"real={store_path}/{nar_hash}")
     paths.append({
         "storePath": store_path,
         "attr": extra.get("attr", ""),
         "origin": extra.get("origin", ""),
+        "version": extra.get("version", ""),
+        "arch": extra.get("arch", ""),
         "autonomy": extra.get("autonomy", ""),
+        "recipeHash": extra.get("recipeHash", ""),
+        "transformHash": extra.get("transformHash", ""),
+        "scriptSha256": extra.get("scriptSha256", {}),
+        "hostTools": extra.get("hostTools", {}),
+        "binding": extra.get("binding", {}),
+        "evidence": extra.get("evidence", ""),
+        "run": extra.get("run", ""),
         "references": fields.get("References", "").split(),
-        "narHash": fields.get("NarHash", ""),
+        "narHash": nar_hash,
         "fileHash": fields.get("FileHash", ""),
         "url": url,
     })

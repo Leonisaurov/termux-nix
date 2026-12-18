@@ -11,6 +11,7 @@
 #   termux-nix deactivate
 #   termux-nix rescue                restaura el failsafe de archivos críticos
 #   termux-nix pkg <comando> [args...]
+#   termux-nix s2 <run|install|remove|list|build> <nombre|attr> [args...]
 #   termux-nix bootstrap <prepare|install|rollback|status> [args...]
 #
 # Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
@@ -2604,6 +2605,93 @@ Volver a APT: termux-nix switch --to apt
 EOF
 }
 
+cmd_s2() {
+    local cmd=${1:-help}
+    [ $# -gt 0 ] && shift
+    local s2_profile_dir="$NIX_ROOT/var/nix/profiles/s2"
+    case "$cmd" in
+        run|install|add|remove|rm|build|shell)
+            [ $# -ge 1 ] || die "uso: termux-nix s2 $cmd NOMBRE [args...]"
+            ;;
+    esac
+    s2_attr_name() { # nombre o attr -> attr S2 validado
+        local name=$1
+        case "$name" in
+            ''|*[!A-Za-z0-9+._-]*) die "nombre S2 inválido: $name" ;;
+            s2-*) printf '%s\n' "$name" ;;
+            *) printf 's2-%s\n' "$name" ;;
+        esac
+    }
+    case "$cmd" in
+        run)
+            local name=$1; shift
+            local attr; attr=$(s2_attr_name "$name") || return 1
+            nix_tool nix run "termux#$attr" -- "$@"
+            ;;
+        build|path)
+            local name=$1; shift
+            [ $# -eq 0 ] || die "uso: termux-nix s2 build NOMBRE"
+            local attr; attr=$(s2_attr_name "$name") || return 1
+            nix_tool nix build --no-link --print-out-paths "termux#$attr"
+            ;;
+        install|add)
+            local name=$1; shift
+            [ $# -eq 0 ] || die "uso: termux-nix s2 install NOMBRE"
+            local attr profile; attr=$(s2_attr_name "$name") || return 1
+            profile="$s2_profile_dir/$name"
+            mkdir -p "$s2_profile_dir"
+            # Perfil alterno (no es el perfil default activado en \$PREFIX):
+            # el hook S1 no lo activa, así que no fusiona nada en el prefijo.
+            nix_tool nix profile add --profile "$profile" "termux#$attr"
+            note "S2 $name en perfil alterno $profile (sin activación global)"
+            ;;
+        remove|rm)
+            local name=$1; shift
+            [ $# -eq 0 ] || die "uso: termux-nix s2 remove NOMBRE"
+            local attr profile; attr=$(s2_attr_name "$name") || return 1
+            profile="$s2_profile_dir/$name"
+            [ -e "$profile" ] || [ -L "$profile" ] \
+                || die "no hay perfil S2 para: $name"
+            nix_tool nix profile remove --profile "$profile" "$attr" \
+                || nix_tool nix profile remove --profile "$profile" \
+                    "termux#$attr"
+            ;;
+        shell)
+            local name attr
+            local -a attrs=()
+            for name in "$@"; do
+                attr=$(s2_attr_name "$name") || return 1
+                attrs+=("termux#$attr")
+            done
+            [ ${#attrs[@]} -gt 0 ] || die "uso: termux-nix s2 shell NOMBRE..."
+            local nix_bin; nix_bin=$(nix_tool_path nix)
+            [ -n "$nix_bin" ] || die "no se encuentra nix"
+            NIX_CONF_DIR="$CONF_DIR" exec "$nix_bin" shell "${attrs[@]}"
+            ;;
+        list|ls)
+            if [ -d "$s2_profile_dir" ]; then
+                local p
+                for p in "$s2_profile_dir"/*; do
+                    [ -e "$p" ] || [ -L "$p" ] || continue
+                    printf '%s\t%s\n' "$(basename "$p")" \
+                        "$(readlink "$p" 2>/dev/null || true)"
+                done
+            fi
+            ;;
+        help|-h|--help)
+            cat <<'EOF'
+termux-nix s2 run NOMBRE [-- args...]   ejecuta termux#s2-NOMBRE (nix run)
+termux-nix s2 build NOMBRE              imprime el outPath S2
+termux-nix s2 shell NOMBRE...           entorno temporal (nix shell)
+termux-nix s2 install NOMBRE            perfil alterno s2/NOMBRE sin activar $PREFIX
+termux-nix s2 remove NOMBRE             retira el perfil alterno S2
+termux-nix s2 list                      lista perfiles alternos S2
+EOF
+            ;;
+        *) die "comando s2 desconocido: $cmd (s2 help)" ;;
+    esac
+}
+
 cmd_pkg() {
     local cmd=${1:-help}
     [ $# -gt 0 ] && shift
@@ -2643,6 +2731,7 @@ main() {
         rescue) cmd_rescue ;;
         failsafe) create_failsafe ;;
         pkg) cmd_pkg "$@" ;;
+        s2) cmd_s2 "$@" ;;
         bootstrap)
             local engine=$NIX_ROOT/bin/termux-nix-bootstrap
             [ -x "$engine" ] || die "falta $engine (reinstala el bootstrap)"

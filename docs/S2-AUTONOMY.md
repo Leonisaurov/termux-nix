@@ -1,21 +1,29 @@
 # S2-AUTONOMY.md — paquetes autónomos desde el store
 
-Estado: **diseño + clasificador estático + `meta.autonomy` en el flake +
-adaptador + canarios con ejecución real en CI** (`scripts/classify-autonomy.py`,
-`scripts/gen-flake.py`, `ci/s2-classify.sh`, `scripts/s2-adapt.py`,
-`ci/s2-canaries.sh`, `ci/android-s2.sh`,
+Estado vigente (2026-12-17): **diseño + clasificador estático + `meta.autonomy`
+en el flake + adaptador + canarios con ejecución real en CI**
+(`scripts/classify-autonomy.py`, `scripts/gen-flake.py`, `ci/s2-classify.sh`,
+`scripts/s2-adapt.py`, `ci/s2-canaries.sh`, `ci/android-s2.sh`,
 `tests/test_classify_autonomy.py`, `tests/test_s2_adapt.py`,
-`tests/test_gen_flake.py`). No se ha convertido ningún paquete del catálogo a
-S2 todavía y no hay ningún `verified-s2`; este documento define cómo decidir
-cuáles pueden serlo, cómo adaptarlos y cómo verificarlo sin prometer de más.
-`ci/s2-canaries.sh` se ejecutó en CI (`flake-eval` run `50139759319`, x86_64
-y aarch64) sobre 13 canarios reales desde la cache firmada: 0 `autonomous`,
-2 `path-adaptable` (`ripgrep`, `zlib`), 6 `rebuild-required`, 5 `special`,
-0 `wrapper`; sin `verified-s2`. `ci/android-s2.sh` se ejecutó en AVD x86_64
-(`mode=s2` run `50154588355`, commit `abb08f7`, `FAILS=0`): clasificación
-real del store, adaptación de `ripgrep` con `patchelf` a nuevo store path,
-clasificación del adaptado (`autonomous`), ejecución aislada `env -i`,
-snapshot de `$PREFIX` sin cambios, root Nix y GC conservando el adaptado.
+`tests/test_gen_flake.py`) y **derivaciones S2 reproducibles con tool host
+fijado** (`scripts/s2-package.py`, `scripts/s2-build.py`,
+`scripts/s2-verify.py`, `.github/workflows/s2-package.yml`,
+`s2/packages.json`). Ningún paquete es `verified-s2` **vigente**: el
+`verified-s2` histórico de `s2-ripgrep` (run P1 `50197791076`, artefacto
+publicado por `50202187561`) corresponde a un artefacto construido antes de
+fijar patchelf y su binding queda invalidado automáticamente al cambiar
+receta/scripts/herramienta; `s2-zlib` fue `path-adaptable` y no está en la
+allowlist de `verified-s2`. Ver `docs/S2-PACKAGES.md` §3/§7 para el estado y
+la invalidación.
+
+Histórico de canarios: `ci/s2-canaries.sh` se ejecutó en CI (`flake-eval` run
+`50139759319`, x86_64 y aarch64) sobre 13 canarios reales desde la cache
+firmada: 0 `autonomous`, 2 `path-adaptable` (`ripgrep`, `zlib`), 6
+`rebuild-required`, 5 `special`, 0 `wrapper`; sin `verified-s2`.
+`ci/android-s2.sh` se ejecutó en AVD x86_64 (`mode=s2` run `50154588355`,
+commit `abb08f7`, `FAILS=0`) y después en `mode=s2` run `50197791076`
+(x86_64 4 KiB, `FAILS=0`) con P1 completo; ambos son evidencia histórica y
+no se trasladan a artefactos nuevos sin repetir build+P1.
 
 ## Objetivo
 
@@ -302,12 +310,19 @@ store path. S2 separa:
    El flake no debe presentar `static:autonomous` como garantía de runtime:
    `nix search` puede mostrarlo informativo, pero la promesa de aislamiento
    es `verified-s2`. Si el clasificador falla o hay duda, se queda
-   `unclassified`/`rebuild-required` (fail-closed). `verified-s2` solo tiene
-   sentido para clases adaptables/autónomas (`autonomous`, `path-adaptable`,
-   `wrapper`) y con evidencia real de ejecución P1 (run/fecha/logs); nunca se
-   deriva de `rebuild-required`/`special` ni de la clasificación estática
-   sola. La declaración efectiva es decisión posterior con evidencia y
-   revisión del crítico.
+   `unclassified`/`rebuild-required` (fail-closed). Para el catálogo S2
+   (`scripts/s2-package.py`) la allowlist vigente de `verified-s2` es solo
+   `autonomous`; `path-adaptable`/`wrapper` quedan como `static:<clase>`
+   hasta decisión explícita. No se deriva de `rebuild-required`/`special` ni
+   de la clasificación estática sola. Declaración efectiva implementada: la
+   receta exige `binding` al artefacto exacto (outPath, NarHash, arch,
+   versión, recipeHash, transformHash, scripts y tools) además de
+   evidencia/run/review; cualquier cambio en esos campos o en la herramienta
+   host fijada (patchelf 0.19.3 por fuente sha256 en `hostTools`) degrada a
+   `static:<clase>`. El workflow verifica dos builds limpios con el mismo
+   `outPath`/`NarHash`. `verified-s2` vigente requiere repetir P1 sobre el
+   artefacto publicado exacto; ver `docs/S2-PACKAGES.md` §3/§5/§7. `s2-zlib`
+   es `path-adaptable` y no puede ser `verified-s2` con la allowlist actual.
 
 ## Implementación M14: adaptador, canarios CI y AVD
 
@@ -525,8 +540,12 @@ No se declaran autónomos S2 y permanecen en S1/activación:
 - **No prometer de más**: `autonomy` en catálogo/flake debe distinguir
   clasificación estática de verificación runtime; no convertir en masa ni
   marcar `verified-s2` sin logs P1 en CI/dispositivo.
-- **Pendiente fuera de esta entrega**: P1 completo (dos versiones reales en
-  entorno aislado, rollback/GC), teléfono/aarch64, recolección del
-  `--autonomy-json` del catálogo completo y cualquier `verified-s2` (solo
-  posible en clases `autonomous`, `path-adaptable`, `wrapper` con evidencia
-  real y decisión posterior).
+- **Pendiente fuera de esta entrega**: P1 completo sobre el nuevo artefacto
+  S2 con patchelf 0.19.3 fijado (dos versiones reales en entorno aislado,
+  rollback/GC), teléfono/aarch64, recolección del `--autonomy-json` del
+  catálogo completo y cualquier `verified-s2` vigente (solo posible en clases
+  `autonomous`, `path-adaptable`, `wrapper` con evidencia real ligada por
+  `binding` y decisión posterior). La vía rápida S2 implementada
+  (`termux-nix s2 ...` con perfiles alternos y `s2Aliases` del flake) no
+  activa `$PREFIX`; la omisión de S2 en la activación S1 del perfil default
+  sigue pendiente de integrar sin romper S1.

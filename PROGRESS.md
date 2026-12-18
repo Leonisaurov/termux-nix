@@ -2890,6 +2890,36 @@ actualizado y seguir con los lotes 2..17.
 
 ## Sesión 2026-12-18 — 3ª optimización, S2 verificado, M15 publicado, M16 remoto y 16 KiB
 
+### S2 reproducibilidad y binding (frente `s2-repro`)
+
+- Builder S2 con **patchelf 0.19.3 fijado** en `s2/packages.json`
+  `hostTools` (fuente sha256 `fac76a3c…b612`, ruta absoluta en el prefijo
+  falso); `.drv` declara pin `inputSrc` (`host-tool-patchelf.pin`), ruta,
+  versión y sha256 de fuente; `s2-build.py` rechaza `auto`/PATH y verifica
+  versión/pin.
+- Workflow `s2-package` compila patchelf 0.19.3 desde la fuente fijada,
+  valida el pin del flake, ejecuta **dos builds limpios** (store lógico y
+  estado Nix nuevos) y compara `outPath`/`NarHash`/clase; emite JSON con
+  `narHash`, `recipeHash`, `transformHash`, `scriptSha256`, `hostTools`,
+  `binding` y `reproducibility`.
+- `verified-s2` ligado por `binding` al artefacto exacto con invalidación
+  automática (outPath/NarHash/arch/versión/receta/transform/scripts/tools);
+  `s2-verify.py` y `publish-s2.sh` rechazan `verified-s2` sin binding
+  coincidente. Histórico `s2-ripgrep` run `50197791076` (publicado
+  `50202187561`) queda **degradado a `static:autonomous`** por el cambio de
+  receta/herramienta; `s2-zlib` queda `static:path-adaptable` (allowlist
+  `verified-s2` solo `autonomous`), sin evidencia inventada.
+- Vía rápida S2: `termux-nix s2 run/build/shell/install/remove/list` (perfil
+  alterno `profiles/s2/<nombre>`, sin activar `$PREFIX`) y flake
+  `s2Aliases.${system}` opt-in; S1 (`packages.${system}`, `catalog.tsv`,
+  activación default) intacto.
+- Tests locales: `tests.test_s2_packages`, `tests.test_s2_adapt`,
+  `tests.test_gen_flake` (55 OK), `tests.test_pkg_frontend`,
+  `tests.test_m13_profile` (53 OK), `py_compile`, `bash -n`, YAML OK.
+- Pendiente: lanzar `s2-package` para nuevos outPaths reproducibles y P1 AVD
+  x86_64 sobre el artefacto exacto antes de volver a declarar `verified-s2`;
+  `s2-zlib` sigue sin ser `autonomous`; aarch64/16 KiB sin validar.
+
 ### Objetivo
 
 Consolidar el bootstrap definitivo `m18`: medir la 3ª optimización de

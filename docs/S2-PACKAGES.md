@@ -1,14 +1,40 @@
 # S2-PACKAGES.md — derivaciones S2 reproducibles en catálogo y flake
 
-Estado: **implementado en código y validado con tests locales de generación,
-builder y estática** (`scripts/s2-package.py`, `scripts/s2-build.py`,
-`scripts/s2-verify.py`, `scripts/publish-s2.sh`, `s2/packages.json`,
-`scripts/gen-flake.py --s2-packages`, `.github/workflows/s2-package.yml`,
-`tests/test_s2_packages.py`). La ejecución real en CI del workflow
-`s2-package` (Nix 2.36 + cache firmada) queda pendiente de lanzarse; **no hay
-ningún `verified-s2`** todavía. Las recetas iniciales de `ripgrep` y `zlib`
-tienen `verified: false`, `evidence`/`run`/`review` vacíos y `class` vacía:
-el flake les asigna `meta.autonomy = "unclassified"` (fail-closed).
+Estado vigente (2026-12-17): **implementado en código y validado con tests
+locales de generación, builder, binding y estática** (`scripts/s2-package.py`,
+`scripts/s2-build.py`, `scripts/s2-verify.py`, `scripts/publish-s2.sh`,
+`s2/packages.json`, `scripts/gen-flake.py --s2-packages`,
+`.github/workflows/s2-package.yml`, `tests/test_s2_packages.py`).
+
+- El builder S2 usa **patchelf 0.19.3 fijado por fuente sha256** en
+  `hostTools` (`s2/packages.json`), materializado en el `.drv` como
+  `inputSrc` (`host-tool-patchelf.pin`) y ejecutado por ruta absoluta
+  `/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf`.
+  Ya no existe `--patchelf auto` ni resolución por `PATH`; el builder valida la
+  versión y registra la identidad en metadata/report.
+- El workflow `s2-package` ejecuta **dos builds independientes** (store lógico
+  limpio + estado Nix nuevo) y falla si difieren `outPath`/`NarHash`/clase; el
+  JSON de build emite `narHash`, hashes de receta/transform/scripts,
+  identidad de herramientas y el bloque `reproducibility`.
+- **`verified-s2` está ligado al artefacto exacto** (`binding` con outPath,
+  NarHash, arch, versión, recipeHash, transformHash, scripts y tools): si
+  cambia cualquiera, `meta.autonomy` degrada automáticamente a
+  `static:<clase>`/`unclassified` y `s2-verify.py`/`publish-s2.sh` rechazan
+  publicar un `verified-s2` cuyo binding no coincida con el NarHash real.
+- **No hay ningún `verified-s2` vigente**: el `verified-s2` histórico de
+  `s2-ripgrep` (run `50197791076`, artefacto publicado por
+  `50202187561`) se construyó con receta/herramienta anteriores (sin patchelf
+  fijado) y su binding histórico queda invalidado al cambiar receta/scripts/
+  herramientas; `s2-ripgrep` queda `static:autonomous` pendiente de nuevo
+  build+P1. `s2-zlib` era `path-adaptable` en P1 (`50197791076`) y **no está
+  en la allowlist de `verified-s2`** (solo `autonomous`): queda
+  `static:path-adaptable`, sin `verified: true`.
+
+Histórico: el workflow `s2-package` se ejecutó (`50199845957`,
+`50202187561`) y `s2-ripgrep` fue `verified-s2` en el snapshot `04bc74fc…`
+con la evidencia P1 `50197791076` y revisión crítica modo B; esa declaración
+aplica solo al artefacto publicado entonces y no se traslada al nuevo
+artefacto sin repetir build reproducible + P1.
 
 ## 1. Objetivo y alcance
 
@@ -16,11 +42,12 @@ Convertir paquetes S2 seleccionados del catálogo en **derivaciones Nix
 input-addressed reproducibles**, construibles desde el flake publicado en un
 runner Linux sin compilar paquetes Termux:
 
-- el cierre S1 (paquete origen, dependencias del cierre y herramientas) se
-  **sustituye** desde la cache binaria firmada (`require-sigs = true`);
+- el cierre S1 (paquete origen, dependencias del cierre y herramientas del
+  catálogo) se **sustituye** desde la cache binaria firmada
+  (`require-sigs = true`);
 - el builder ejecuta la adaptación determinista S1 → S2 con el prefijo Termux
-  falso y herramientas del host (`python3`, `patchelf`), **sin ejecutar
-  binarios Termux**;
+  falso, `python3` del host y **patchelf 0.19.3 fijado** (`hostTools`, ruta
+  exacta, pin como `inputSrc`), **sin ejecutar binarios Termux**;
 - la salida tiene un `outPath` calculable offline y un `.drv` cuyo grafo
   declara todas las entradas (`inputDrvs` + `inputSrcs`);
 - los paquetes S2 conviven con S1: el catálogo `pkg`/`catalog.tsv` y los
@@ -51,15 +78,19 @@ serialización de Nix 2.36 que `scripts/gen-flake.py` (`Derive(...)`,
   - los `.drv` de las **dependencias del cierre** (`closureDeps` de la
     receta, p.ej. `pcre2` para `ripgrep`), cuyos `lib/` se pasan como
     `--closure-lib`;
-  - los `.drv` de las **herramientas** declaradas (`tools`, p.ej.
-    `patchelf`), de modo que la versión de la herramienta queda en el grafo
-    y en la cache; en el runner Linux la adaptación usa el `patchelf` del
-    host (el binario Termux de patchelf no se ejecuta).
+  - los `.drv` de las **herramientas de catálogo** declaradas en `tools`
+    (no es el caso de `patchelf`, que ya no se declara ahí).
 - **`inputSrcs`**: los scripts versionados materializados como texto
   (`builtins.toFile` con su SHA-256 y store path de texto calculado offline):
   `scripts/s2-build.py`, `scripts/s2-adapt.py` y
-  `scripts/classify-autonomy.py`. El `.drv` embebe sus store paths, así que
-  las referencias al script/herramientas quedan en el grafo Nix.
+  `scripts/classify-autonomy.py`, **más un pin de texto por cada hostTool**
+  (`host-tool-patchelf.pin`) con `version=0.19.3`, `sourceUrl`,
+  `sourceSha256=fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612`
+  y `path` absoluto. El `.drv` embebe los store paths de scripts y pins, de
+  modo que cambiar la herramienta/versión/fuente cambia el `.drv` y el
+  `outPath`; el builder recibe `--patchelf <ruta exacta>`,
+  `--patchelf-version 0.19.3`, `--patchelf-source-sha256 <sha>` y
+  `--host-tool-pin <store-path>` (nunca `auto` ni `PATH`).
 - **`outPath`**: `makeOutputPath(hash(fully masked drv), drv_name)`, igual que
   el catálogo S1; el `.drv` de la fachada es
   `make_store_path("text", sha256(full_drv), drv_name + ".drv")` y se
@@ -70,6 +101,12 @@ El builder `scripts/s2-build.py`:
 1. copia el origen a un staging temporal y ejecuta el adaptador versionado
    (`s2-adapt.py` con `classify-autonomy.py` copiados a un directorio
    temporal con el layout que espera; `--stage-parent` dentro del temporal);
+   si usa `patchelf`, exige `--host-tool-pin`, verifica que el binario
+   existe/es ejecutable, que `patchelf --version` coincide exactamente con
+   `patchelf <version>` del pin y que la ruta pedida es la del pin; rechaza
+   `--patchelf auto` y rutas relativas; calcula el sha256 del binario para el
+   informe/log (no se escribe en el payload para no acoplar el output al
+   toolchain del host);
 2. en `--text-map`/`--map`/`--interpreter`, el token `@OUT@` se sustituye por
    el store path de salida (`$out`), permitiendo que una receta reescriba
    `$PREFIX` a su propio output sin conocer el hash;
@@ -79,7 +116,8 @@ El builder `scripts/s2-build.py`:
    sin timestamps en metadatos;
 4. conserva `nix-support/termux-meta` y `nix-support/termux-s2` (añade
    `builder=s2-package-v1`, `recipe_attr=...`, `recipe_origin=...`,
-   `result_class=...` a las líneas deterministas del adaptador);
+   `result_class=...` y `host_tool.<name>.{version,source_url,source_sha256,path,pin_sha256}`
+   a las líneas deterministas del adaptador);
 5. el origen no se modifica: `s2-adapt.py` verifica el manifiesto SHA-256
    antes/después y falla si cambia.
 
@@ -92,25 +130,50 @@ Python puro.
 ```json
 {
   "schema": 1,
+  "hostTools": {
+    "patchelf": {
+      "version": "0.19.3",
+      "sourceUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3.tar.gz",
+      "sourceSha256": "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612",
+      "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf"
+    }
+  },
   "packages": {
     "ripgrep": {
       "attr": "s2-ripgrep",
       "origin": "ripgrep",
       "closureDeps": ["pcre2"],
-      "tools": ["patchelf"],
+      "tools": [],
+      "hostTools": ["patchelf"],
       "transform": {
         "rpathMode": "auto",
         "textMaps": ["/data/data/com.termux/files/usr=@OUT@"],
         "wraps": []
       },
       "originClass": "path-adaptable",
-      "class": "",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": ""
+      "class": "autonomous",
+      "verified": true,
+      "verifiedArches": ["x86_64"],
+      "evidence": "...",
+      "run": "50197791076",
+      "review": "...",
+      "binding": {
+        "outPath": "...", "narHash": "sha256:...", "arch": "x86_64",
+        "version": "16.0.0", "recipeHash": "...", "transformHash": "...",
+        "scripts": {"s2-build.py": "...", "s2-adapt.py": "...", "classify-autonomy.py": "..."},
+        "tools": {"patchelf": {"version": "0.19.3", "sourceUrl": "...", "sourceSha256": "...", "path": "..."}}
+      },
+      "pending": "..."
     },
-    "zlib": { "...": "misma forma; closureDeps vacío" }
+    "zlib": {
+      "attr": "s2-zlib", "origin": "zlib",
+      "closureDeps": [], "tools": [], "hostTools": ["patchelf"],
+      "transform": {"rpathMode": "auto",
+        "textMaps": ["/data/data/com.termux/files/usr=@OUT@"], "wraps": []},
+      "originClass": "path-adaptable", "class": "path-adaptable",
+      "verified": false, "evidence": "", "run": "", "review": "",
+      "pending": "..."
+    }
   }
 }
 ```
@@ -123,9 +186,17 @@ Campos por paquete:
   estar expuesto por el flake S1 (mismo `outPath` que `catalog.tsv`).
 - `closureDeps`: nombres APT de dependencias cuyo `<outPath>/lib` se pasa al
   adaptador como `--closure-lib` y cuyos `.drv` entran en `inputDrvs`.
-- `tools`: nombres APT de herramientas que entran en `inputDrvs` (hoy
-  `patchelf`; su presencia activa `--patchelf auto` en el builder, que
-  resuelve el `patchelf` del host en PATH).
+- `tools`: nombres APT de herramientas del catálogo que entran en
+  `inputDrvs`; **no** se ejecutan en el builder. `patchelf` queda prohibido
+  aquí para eliminar la ambigüedad anterior: se declara en `hostTools`.
+- `hostTools`: lista de nombres referenciados al objeto raíz `hostTools`
+  (`version`, `sourceUrl`, `sourceSha256`, `path` absoluto). El pin se mete
+  como `inputSrc` en el `.drv`; el builder exige la ruta exacta y verifica la
+  versión al ejecutar. El workflow `s2-package` compila patchelf 0.19.3 desde
+  la tarball con sha256 verificado y lo instala en `path` (nunca `apt` ni
+  `PATH`); ver `docs/S2-PACKAGES.md` §5. La identidad exacta (versión, URL,
+  sha256 de fuente, ruta) queda en el `.drv` y en el JSON/reporte de build
+  (junto al sha256 del binario usado como evidencia de CI).
 - `transform`: `prefix` (default prefijo Termux), `rpathMode`
   (`auto|origin|closure`), `maps` (`OLD=NEW`, NEW absoluto o `@OUT@`),
   `interpreters` (`NAME=STORE`), `textMaps` (`OLD=NEW`, NEW puede ser
@@ -140,6 +211,14 @@ Campos por paquete:
   log/artefacto). `review`: texto no vacío de la revisión (p.ej. crítico
   modo B). `verifiedArches` (opcional): lista de arquitecturas cubiertas por
   la evidencia; si se declara y la arquitectura no está, degrada.
+- `binding` (obligatorio para `verified-s2`): liga la evidencia al artefacto
+  exacto con `outPath`, `narHash`, `arch`, `version`, `recipeHash`,
+  `transformHash`, `scripts` (sha256 por script) y `tools` (identidad de cada
+  hostTool). Cualquier cambio en receta, transform, scripts, herramienta,
+  versión, arch o outPath invalida el binding; `s2-package.py` degrada a
+  `static:<clase>` y anota el motivo en `report.autonomy.ignored`.
+- `pending`: texto opcional con lo que falta para (re)verificar; no concede
+  autonomía.
 
 `meta.autonomy` fail-closed (`resolve_s2_autonomy`):
 
@@ -148,16 +227,32 @@ Campos por paquete:
 | `verified != true` y `class` válida | `static:<class>` |
 | `verified != true` y `class` vacía/inválida | `unclassified` |
 | `verified == true`, falta `class`/`evidence`-`run`/`review`/`verifiedArches` o clase no verificable | degrada a `static:<class>` o `unclassified` y anota motivo en `s2.autonomy.ignored` |
-| `verified == true`, `class == autonomous`, `evidence` o `run` no vacío, `review` no vacío (y `verifiedArches` incluye la arquitectura si existe) | `verified-s2` |
+| `verified == true`, `class == autonomous`, evidencia/revisión y `binding` completo que coincide con outPath/recipeHash/transformHash/scripts/tools/arch/version (y `narHash` con formato/real) | `verified-s2` |
+| cualquier campo del `binding` ausente o distinto (outPath, NarHash, arch, versión, receta, transform, scripts, herramienta) | degrada a `static:autonomous` y anota `verified-s2 invalidado por binding: ...` |
 
 Solo `autonomous` está en la allowlist de `verified-s2` (misma política que
 `gen-flake.py --autonomy-json`). Nunca se deduce `verified-s2` de la clase
-estática ni se aceptan booleanos/números como evidencia.
+estática ni se aceptan booleanos/números como evidencia. El `narHash` no se
+puede recalcular offline: `s2-package.py` exige que el binding lo declare y
+`s2-verify.py`/`publish-s2.sh` comparan el `NarHash` real (`nix-store -q
+--hash` / narinfo) con el binding y fallan si difiere.
 
-`ripgrep` y `zlib` quedan en `unclassified` hasta que exista P1 real del
-frente `s2p1` y se actualice la receta con evidencia/run/revisión; no se
-inventan runs. La evidencia P1 de `ci/android-s2.sh` (artefacto/log del run
-AVD) es la fuente esperada.
+Estado vigente de recetas:
+
+- `s2-ripgrep`: `class: autonomous`, `verified: true` histórico con run
+  `50197791076` y binding del artefacto publicado anterior
+  (`b3azjls8…-termux-s2-ripgrep-16.0.0-x86_64`,
+  `sha256:05np6ppl…`). Al fijar `hostTools.patchelf` cambian receta/scripts/
+  herramienta y el `outPath`; el binding no coincide ⇒ **`static:autonomous`**
+  (motivo en `report.autonomy.ignored`). No inventar evidencia: hay que
+  re-ejecutar `s2-package` + P1 AVD y actualizar binding/review.
+- `s2-zlib`: `class: path-adaptable` (clasificación adaptada observada en P1
+  `50197791076`), `verified: false`, evidencia vacía. `path-adaptable` no
+  está en la allowlist de `verified-s2`; queda `static:path-adaptable` y la
+  evidencia pendiente queda documentada en `pending` y §7.
+
+La evidencia P1 de `ci/android-s2.sh` (artefacto/log del run AVD) es la
+fuente esperada; no se inventan runs.
 
 ## 4. Flake y catálogo: convivencia S1/S2
 
@@ -170,14 +265,19 @@ AVD) es la fuente esperada.
   esperados e `inputDrvPaths`) y `s2-packages.tsv` (`attr<TAB>origen<TAB>outPath`);
   sin receta se escriben vacíos y el flake evalúa igual;
 - `flake.nix` carga `./s2-packages.json`, materializa los scripts con
-  `builtins.toFile`, y define `mkS2Pkg` perezoso: fuerza los `.drv` de los
-  `inputDrvAttrs` S1 y los scripts antes de `builtins.toFile` del `.drv` S2,
-  y añade el contexto `{ "<drvPath>" = { outputs = [ "out" ]; }; }` al
-  `outPath` para que usarlo en otra derivación declare el `inputDrv` correcto;
+  `builtins.toFile` y los pins de `hostTools` (`s2HostTools`), y define
+  `mkS2Pkg` perezoso: fuerza los `.drv` de los `inputDrvAttrs` S1, los
+  scripts y los pins host antes de `builtins.toFile` del `.drv` S2, y añade
+  el contexto `{ "<drvPath>" = { outputs = [ "out" ]; }; }` al `outPath` para
+  que usarlo en otra derivación declare el `inputDrv` correcto;
 - `packages.${system}` es `s1Packages // s2Packages`; los S2 se acceden como
   `termux#s2-ripgrep` / `termux#s2-zlib`, sin pisar `termux#ripgrep` ni
-  `termux#zlib`. `packages.tsv` sigue siendo el índice S1 para `pkg` (un
-  `aptName` S1 no se duplica con S2; para S2 está `s2-packages.tsv`).
+  `termux#zlib`. Se añaden salidas opt-in separadas `s2Packages.${system}`
+  (solo S2) y `s2Aliases.${system}` (alias por nombre habitual, p.ej.
+  `s2Aliases.x86_64-android.ripgrep -> s2Packages.s2-ripgrep`) para usar S2
+  sin fragmentar ni pisar el catálogo S1. `packages.tsv` sigue siendo el
+  índice S1 para `pkg` (un `aptName` S1 no se duplica con S2; para S2 está
+  `s2-packages.tsv`).
 - Si el origen, una dependencia de cierre o una herramienta no está expuesta
   por el flake S1 (catálogo desincronizado), el paquete S2 se **omite** y se
   registra en `report["s2"]["skipped_detail"]`; nunca se emite un attr S2 que
@@ -200,31 +300,51 @@ AVD) es la fuente esperada.
   `scripts/s2-verify.py`, `scripts/publish-s2.sh`, `scripts/gen-flake.py`,
   tests y el propio workflow.
 - job `validate`: `bash -n scripts/publish-s2.sh`, `py_compile` y
-  `unittest tests.test_s2_packages tests.test_gen_flake`; valida YAML si
-  PyYAML está disponible.
+  `unittest tests.test_s2_packages tests.test_s2_adapt tests.test_gen_flake`;
+  valida YAML si PyYAML está disponible.
 - job `build` (matriz por arquitectura, concurrencia `publish-<arch>`):
-  1. instala Nix 2.36.0 oficial y crea el prefijo Termux falso con enlaces a
-     herramientas del host: `bash`, `python3`, `patchelf`, coreutils, etc.;
+  1. instala Nix 2.36.0 oficial; crea el prefijo Termux falso con enlaces a
+     herramientas del host (bash/python3/coreutils, **sin patchelf**) y
+     compila **patchelf 0.19.3** desde `patchelf-0.19.3.tar.gz` verificando
+     su sha256 (`fac76a3c…b612`) en
+     `$PREFIX/host-tools/patchelf-0.19.3/bin/patchelf`; comprueba
+     `patchelf --version` exacto y lo usa por ruta absoluta (no `apt`, no
+     `PATH`);
   2. store lógico `$PREFIX/nix/store`, `nix.conf` con `substituters` de Pages,
      `trusted-public-keys` de `keys/cache-public.key`, `require-sigs = true`,
      `system = <arch>-android`, `sandbox = false`;
   3. verifica el índice APT de Termux y la firma de `catalog.tsv` publicado,
      genera `packages.json` y el flake con
-     `gen-flake.py --s2-packages s2/packages.json`;
+     `gen-flake.py --s2-packages s2/packages.json`; valida que
+     `hostTools.patchelf.path`/`sourceSha256` del flake coinciden con el
+     binario/fuente fijados por el workflow;
   4. construye cada attr S2 con `nix build --no-link --print-out-paths`:
-     Nix sustituye origen/cierre/herramientas desde la cache firmada y solo
-     ejecuta el builder S2 (adaptación) en el runner; nunca compila Termux;
+     Nix sustituye origen/cierre desde la cache firmada y solo ejecuta el
+     builder S2 (adaptación) en el runner; nunca compila Termux;
   5. verifica con `scripts/s2-verify.py`: `outPath`/`drvPath` esperados,
-     `.drv` byte a byte igual a `drvContent`, `inputDrvPaths` y scripts en el
-     `.drv`, referencias reales con `nix-store -q --references` (salida y
-     `.drv`) dentro del store lógico y sin `.deb`, `nix-support/termux-s2`
-     (`builder`, `recipe_attr`, `result_class`) y clasificación estática del
-     resultado (`--require-class autonomous`);
-  6. publica el artefacto `s2-build-<arch>-<run>` (informe con run, fecha,
-     commit, versiones de Nix/patchelf, outPath, referencias y clase) siempre;
-  7. si corresponde (`push` o `publish=true`): firma los outputs con
+     `.drv` byte a byte igual a `drvContent`, `inputDrvPaths`, scripts y
+     `hostToolStorePaths` en el `.drv`, referencias reales con
+     `nix-store -q --references` (salida y `.drv`) dentro del store lógico y
+     sin `.deb`, `nix-support/termux-s2` (`builder`, `recipe_attr`,
+     `result_class` y `host_tool.*` con pin/versión/fuente), clasificación
+     estática del resultado (`--require-class` = `expectedClass` de la
+     receta, `autonomous` por defecto), `NarHash` real
+     (`nix-store -q --hash`) y binding de `verified-s2` si aplica;
+  6. **reproducibilidad**: mueve el store del primer build a
+     `$PREFIX/nix/store-run1`, crea un store lógico vacío y un
+     `NIX_STATE_DIR`/`NIX_LOG_DIR` nuevos, repite build+verify para cada
+     attr y compara `outPath`, `drvPath`, `NarHash`, clase, referencias,
+     hashes de receta/transform/scripts y hostTools; si difieren el job
+     falla; publica `s2-reproducibility-<arch>.json`;
+  7. publica el artefacto `s2-build-<arch>-<run>` (informe con run, fecha,
+     commit, versiones de Nix, bloque `hostTool.patchelf` con versión/ruta/
+     sha256 de fuente y de binario, `reproducibility`, y por paquete outPath,
+     NarHash, arch, versión, recipeHash, transformHash, scriptSha256,
+     hostTools, binding, referencias y clase) siempre;
+  8. si corresponde (`push` o `publish=true`): firma los outputs con
      `TERMUX_CACHE_SECRET_KEY`, los copia con `nix copy --no-recursive --to
-     file://...` y ejecuta `scripts/publish-s2.sh`.
+     file://...`, filtra la cache local a los outputs S2 y ejecuta
+     `scripts/publish-s2.sh`.
 - job `pages`: tras publicar, construye el árbol de Pages con
   `scripts/build-pages-tree.sh` (extrae el índice actualizado de
   `catalog-cache`) y despliega con `actions/deploy-pages`, en el mismo grupo
@@ -246,9 +366,13 @@ AVD) es la fuente esperada.
    presencia; no toca `catalog.tsv`, `manifest.json` ni `snapshot.json`
    (el flujo de `publish-cache.sh` los regenera en la siguiente publicación);
 5. genera `s2-manifest-<arch>.json` con store paths, referencias, URL del
-   narinfo, attr/origen/autonomía (desde `s2-packages.json`), lo firma con
-   `sign-metadata.sh` si hay `METADATA_KEY_FILE` y lo publica en el Release
-   `s2-cache`; `LOCAL_ONLY=1` permite validar sin `gh`.
+   narinfo, attr/origen/versión/autonomía, `recipeHash`, `transformHash`,
+   `scriptSha256`, `hostTools`, `binding`, `evidence`/`run` (desde
+   `s2-packages.json`); rechaza publicar un `verified-s2` cuyo
+   `binding.outPath`/`binding.narHash` no coincida con el store path y
+   NarHash reales del narinfo; lo firma con `sign-metadata.sh` si hay
+   `METADATA_KEY_FILE` y lo publica en el Release `s2-cache`; `LOCAL_ONLY=1`
+   permite validar sin `gh`.
 
 Integración necesaria al fusionar: ejecutar el workflow `s2-package` con
 `arch=both` (o una arquitectura) tras actualizar la receta; el siguiente run
@@ -278,7 +402,26 @@ fusionaría sus ficheros en `$PREFIX`, perdiendo coexistencia de versiones y
 aislamiento. El metadato `nix-support/termux-s2` ya lo identifica (el
 clasificador lo ignora y es un fichero pequeño de texto).
 
-**Propuesta concreta para el orquestador (no aplicada aquí; conserva S1
+**Vía rápida implementada (sin activación global):**
+
+- `scripts/termux-nix s2 <run|build|shell|install|remove|list>` (en
+  `scripts/termux-nix`, `cmd_s2`) consume `termux#s2-<nombre>` directamente:
+  `run` usa `nix run`; `shell` usa `nix shell`; `build` imprime el outPath;
+  `install` añade el paquete a un **perfil alterno**
+  `$PREFIX/nix/var/nix/profiles/s2/<nombre>` con
+  `nix profile add --profile <alt> termux#s2-<nombre>`. El hook
+  `termux-nix-profile-hook` sale antes de activar para perfiles distintos del
+  default, así que no toca `$PREFIX` ni completa el cierre en el perfil
+  compartido; `remove`/`list` gestionan esos perfiles alternos. Es un perfil
+  Nix normal (rollback/GC disponibles) y no sustituye al flujo `pkg` S1.
+- En el flake, `s2Aliases.${system}` es un namespace opt-in que mapea el
+  nombre habitual al attr S2 (`ripgrep -> s2Packages.s2-ripgrep`), sin
+  modificar `packages.<nombre>` S1 ni `catalog.tsv`/`packages.tsv`. Uso:
+  `nix build termux#s2Aliases.x86_64-android.ripgrep` o
+  `nix run termux#s2-ripgrep -- --version`; `packages.${system}` conserva
+  `s1Packages // s2Packages` y los atributos S1 intactos.
+
+**Propuesta pendiente para el default profile (no aplicada aquí; conserva S1
 intacto):**
 
 1. **Predicado común** `is_s2_package(pdir)` = existe
@@ -316,48 +459,69 @@ o volver a una generación S1 no cambia el comportamiento S1).
 
 ## 7. Evidencia y honestidad
 
-- No se declara `verified-s2` en esta entrega. `s2-verify.py` valida el build
-  y la clasificación estática en runner Linux, pero **no sustituye** la
-  prueba P1 en dispositivo/AVD (dos versiones, entorno aislado, `env -i`,
-  dependencias propias, `$PREFIX` sin cambios, GC con roots, rollback).
-- Cuando `ci/android-s2.sh` (frente `s2p1`) aporte evidencia P1 real (run y
-  logs/artefacto), se actualiza la receta de ese paquete con
-  `"verified": true`, `"class": "autonomous"`, `"evidence"`/`"run"`,
-  `"review"` y, si aplica, `"verifiedArches": ["x86_64"]`; solo entonces
-  `gen-flake.py --s2-packages` emitirá `verified-s2`. Los tests cubren la
-  degradación fail-closed si falta cualquiera de esos campos.
+- **Estado vigente: ningún paquete es `verified-s2`.** `s2-verify.py` valida
+  el build, el binding y la clasificación estática en runner Linux, y el
+  workflow comprueba reproducibilidad bit a bit/NAR entre dos builds limpios,
+  pero **no sustituye** la prueba P1 en dispositivo/AVD (dos versiones,
+  entorno aislado, `env -i`, dependencias propias, `$PREFIX` sin cambios, GC
+  con roots, rollback).
+- **Histórico**: `s2-ripgrep` fue `verified-s2` sobre el artefacto
+  `b3azjls8…-termux-s2-ripgrep-16.0.0-x86_64` (`NarHash
+  sha256:05np6ppl…`, run P1 `50197791076`, publicado por `50202187561`) con
+  revisión crítica modo B. Ese artefacto se construyó antes de fijar
+  `hostTools.patchelf` (host 0.18.0 por `PATH` vs `inputDrv` 0.19.3). Al
+  cambiar la receta/scripts/herramienta, su `outPath` cambia y el binding
+  histórico queda invalidado: la receta conserva `verified: true`, `run`,
+  `evidence`/`review` y el `binding` publicado como histórico, pero
+  `s2-package.py` emite `static:autonomous` con motivo en
+  `report.autonomy.ignored` (`verified-s2 invalidado por binding`). Para
+  volver a `verified-s2` hay que re-ejecutar `s2-package` (dos builds
+  reproducibles + NarHash) y P1 AVD x86_64 sobre el nuevo outPath, actualizar
+  el `binding` completo y revisar.
+- **`s2-zlib`**: en P1 `50197791076` el adaptado clasificó `path-adaptable`
+  (test C con zlib 1.3.1 coexistente). La receta queda con
+  `class: path-adaptable`, `verified: false`, `evidence`/`run`/`review`
+  vacíos y `pending` con lo que falta. Como la allowlist de `verified-s2` solo
+  admite `autonomous`, zlib **no debe marcarse `verified-s2`** aunque exista
+  P1; una futura ampliación de allowlist exige decisión/revisión explícita.
 - El workflow `s2-package` publica artefactos de build/prueba del runner
-  (no de dispositivo); no se presentan como P1.
+  (no de dispositivo) y el JSON de build incluye `reproducibility`,
+  `hostTool.patchelf` y por paquete `outPath`/`NarHash`/hashes/binding; no se
+  presentan como P1. Los runs nuevos no se inventan: quedan pendientes de
+  lanzar en CI (y P1 en AVD) tras este cambio.
 
 ## 8. Riesgos y límites
 
-- **Reproducibilidad de patchelf**: el builder usa `patchelf` del host porque
-  el binario Termux no se puede ejecutar en Linux; el workflow fija la
-  instalación en Ubuntu 24.04 y registra la versión en el informe, pero un
-  cambio de versión de patchelf puede cambiar bytes del ELF y provocar
-  `input-addressed` con contenido distinto en otra cache. Mitigación: fijar
-  la versión de patchelf en CI (o empaquetar un patchelf host versionado) y
-  verificar el byte a byte del output en dos builds antes de confiar en una
-  cache reproducible.
-- **Cobertura de la adaptación**: `--require-class autonomous` en el workflow
-  falla si `ripgrep`/`zlib` aún conservan `$PREFIX` tras la receta (p.ej. una
-  ruta `dlopen`, un texto fuera de `share/`/`lib/pkgconfig`/`lib/cmake`); en
-  ese caso se ajusta la receta o se declara `rebuild-required`/S1, no se
-  fuerza `verified-s2`.
-- **Dependencia de la cache publicada**: el build S2 necesita que el origen,
-  el cierre y las herramientas estén en la cache firmada del catálogo (el
-  flake no ejecuta `fetchurl`); si falta un narinfo, el build falla en vez de
-  compilar Termux, que es el comportamiento deseado.
+- **Reproducibilidad de patchelf**: el builder ya no usa `auto`/`PATH`; usa
+  patchelf 0.19.3 compilado en el workflow desde la tarball fijada por
+  `sourceSha256` (`s2/packages.json` `hostTools`), en ruta absoluta fijada y
+  con pin materializado como `inputSrc` del `.drv`; verifica versión al
+  ejecutar y registra el sha256 del binario en el informe. El workflow
+  recompila en dos stores/estados limpios y compara `outPath`/`NarHash`; aun
+  así, un compilador/entorno distinto podría producir un binario de patchelf
+  distinto (el hash del binario no se embebe en el output, pero si su
+  comportamiento difiere el NAR cambia y la comprobación falla). El build
+  debe ejecutarse siempre con el pin de la receta y la fuente verificada.
+- **Cobertura de la adaptación**: `--require-class` usa `expectedClass` de la
+  receta; en `ripgrep` exige `autonomous` y en `zlib` `path-adaptable`. Si el
+  resultado difiere de la clase esperada, el workflow falla y se ajusta la
+  receta/clase o se declara `rebuild-required`/S1, no se fuerza `verified-s2`.
+- **Dependencia de la cache publicada**: el build S2 necesita que el origen y
+  el cierre estén en la cache firmada del catálogo (el flake no ejecuta
+  `fetchurl`); si falta un narinfo, el build falla en vez de compilar Termux,
+  que es el comportamiento deseado.
 - **Publicación concurrente**: `publish-s2.sh` actualiza
   `narinfo-index-<arch>.tar.gz` en el Release compartido; el workflow usa el
   grupo de concurrencia `publish-<arch>` y el despliegue Pages comparte el
   grupo `pages`. No modifica snapshot/manifest de catálogo; si se necesita
   consistencia de snapshot inmediata, ejecutar `publish` después de
   `s2-package` (o extender publish-cache con los mismos pasos).
-- **Activar S2 sin el cambio de activación**: mientras no se integre la
-  propuesta de §6, un S2 añadido al perfil por defecto se fusionaría en
-  `$PREFIX` vía hook S1. Hasta entonces, consumir S2 con `<out>/bin/...`,
-  `nix shell`/perfil alternativo no activado o `build`/`nix run` aislado.
+- **Activar S2 en el default profile**: la vía rápida implementada usa
+  perfiles alternos/`nix run`/`nix shell` y no activa nada en `$PREFIX`;
+  mientras no se integre la propuesta de §6 (`is_s2_package` en
+  `termux-nix-activate`/`termux-nix-profile-hook`), añadir un S2 al perfil
+  compartido `default` lo fusionaría vía hook S1. No se modifica esa
+  activación aquí para no romper S1.
 - **Límite de shebang y Bionic**: se mantiene `PT_INTERP`
   `/system/bin/linker64`; se prefieren wrappers cortos (`shebangMax` 255) y
   se valida en dispositivo antes de ampliar S2.
