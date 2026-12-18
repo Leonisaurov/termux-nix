@@ -1,41 +1,54 @@
 # Validación en AVD: nivel 2 y benchmarks (M13)
 
-Estado de ejecución real (2026-12-17, 2ª sesión; bootstrap m13 reconstruido
-x86_64 `ce16af8f…` / aarch64 `635adb06…`):
+Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
+`397a4624…b004` / aarch64 `2d9bb67e…1094`):
 
-- `mode=full` runs `49985348325`, `50008970975` y **`50153305530`** (commit
-  `e2c9e5b`, bootstrap `ce16af8f…`): **FAILS=0** (único SKIP: `pkg upgrade`
-  no-op de catálogo base sin dos versiones; el v1→v2 real se prueba en la
-  fase D). La fase D nueva valida fixture `foo` v1/v2, `pkg install/upgrade/
-  rollback`, `nix profile upgrade --all/rollback`, conffile de usuario
-  preservado, GC de generaciones/cierres y concurrencia `pkg`+`nix profile`
-  con `flock`.
+- `mode=full` runs `49985348325`, `50008970975`, `50153305530` y
+  `50175027554`: **FAILS=0** (único SKIP histórico: `pkg upgrade` no-op de
+  catálogo base sin dos versiones; el v1→v2 real se prueba en la fase D). La
+  fase D valida fixture `foo` v1/v2, `pkg install/upgrade/rollback`, `nix
+  profile upgrade --all/rollback`, conffile de usuario preservado, GC de
+  generaciones/cierres, interrupción SIGKILL y recuperación, y concurrencia
+  `pkg`+`nix profile` con `flock`.
 - `mode=bench`: `49985351993` (baseline), `49997853197` (post fast path
-  Python3, bootstrap `49997165808`) y **`50147135411`** (commit `7d4a437`,
-  segunda optimización): **`RESULTADO: BENCH OK`**. Última medición:
-  `pkg_update` 4.11 s; `pkg_install_hello_cold` 24.87 s (`maint_pre` 8.17 +
-  `maint_post` 8.50 s; `link` 1.95 s); `pkg_install_ripgrep_cold` 8.27 s
-  (`delta_scan` 1.17 s, `unlink` 0.21 s, `link` 0.90 s); `git_deps_cold`
-  9.76 s; `pkg_remove_ripgrep` 5.84 s; warm ripgrep 7.05 s; `pkg_remove_hello`
-  5.41 s; `pkg_rollback` 4.07 s; `nix_profile_add_ripgrep` 3.98 s;
-  `activation_activate` 2.39 s (`delta_scan` 1.32 s, `unlink` 0.21 s,
-  `link` 0.47 s); `pkg_upgrade_noop` 22.34 s (`plan` 22 s).
-- `mode=m15`: `49965058332`, `50007064564` (mecanismo previo con prefetch/
-  sysroot manual) y **`50154403273`** (commit `1b075c1`, bootstrap
-  `ce16af8f…`): **FAILS=0**. `termuxpkgs` del repositorio; store inicial sin
-  raíces del toolchain (solo `libc++` como semilla); `NIX_CONFIG` con
-  `http2=false`, `http-connections=4`, `max-substitution-jobs=4`, timeouts y
-  reintentos; `nix build path:$proj#native` resuelve el toolchain
-  automáticamente desde la cache firmada sin `.deb` nuevos; C con biblioteca
-  dinámica (`tp-c` ejecuta sin `LD_LIBRARY_PATH`, RUNPATH solo `$ORIGIN`/
-  store), C++ con libc++ (`tp-cxx` ejecuta sin `LD_LIBRARY_PATH`, RUNPATH al
-  store), configure/Makefile y `nix develop` PASS. CMake y Meson/Ninja quedan
-  `SKIP` honestos (paquetes ausentes del catálogo publicado).
-- `mode=s2` **`50154588355`** (commit `abb08f7`, bootstrap `ce16af8f…`):
-  clasificación real del store AVD, adaptación de `ripgrep` (canario
-  `path-adaptable`) a nuevo store path con `patchelf`, clasificación del
-  adaptado (`autonomous`), ejecución aislada `env -i`, snapshot de `$PREFIX`
-  sin cambios, root Nix y GC conservando el adaptado; sin `verified-s2`.
+  Python3), `50147135411` (segunda optimización) y **`50194438466`**
+  (bootstrap `m18`, tercera optimización): **`RESULTADO: BENCH OK`**. Última
+  medición: `pkg_update` 4.335 s; `pkg_install_hello_cold` **8.202 s**
+  (`maint_pre` 1.523 + `maint_post` 1.431 s); `pkg_install_ripgrep_cold`
+  **6.565 s** (`delta_scan` 1.010 s, `unlink` 0.237 s, `link` 0.785 s);
+  `git_deps_cold` 7.519 s; `pkg_remove_ripgrep` 4.268 s; warm ripgrep
+  4.284 s; `pkg_remove_hello` 4.205 s; `pkg_rollback` 5.235 s;
+  `nix_profile_add_ripgrep` 4.697 s; `activation_activate` 0.359 s;
+  `activation_noop` **0.328 s** (`noop_check` 0.169 s); `pkg_upgrade_noop`
+  **0.370 s** frío / **0.386 s** caliente (antes 22.34 s); `nix_store_gc`
+  0.094 s.
+- `mode=m15`: `49965058332`, `50007064564`, `50154403273`, `50197783216` y
+  **`50198793747`** (commit `f5ac066`, bootstrap `m18`, **FAILS=0**): flujo
+  exclusivamente desde el flake publicado (`tarball+https`), `flake archive`,
+  hash de `lib.termuxpkgsBundle` contra el commit, store inicial sin
+  toolchain, `flake show/check` (check con build real de canarios), `nix run
+  #hello`, plantillas `default` (C/Bionic), `cxx` (libc++), `autotools`
+  (`autoreconf -fi`+`./configure`+`make install`), `cmake`, `meson`
+  (`recipes.meson` 1.12.1 pin sha256) y `python` (publicada en `6489b06`,
+  validación en curso); `nix develop`, `print-dev-env --json` (68 variables),
+  reutilización de store y sin `.deb` nuevos.
+- `mode=s2` `50154588355` (P1 parcial) y **`50197791076`** (commit `118bd11`,
+  bootstrap `m18`, **FAILS=0**, P1 completo): `ripgrep` adaptado
+  `autonomous` con referencias de grafo registradas/verificadas, `rg` real en
+  `env -i PATH=/system/bin`, `zlib` 1.4 adaptada y `zlib` 1.3.1 construida
+  coexistiendo con test C, perfiles alternos/rollback, GC adversarial,
+  `$PREFIX`/store original intactos y `/nix/store` colgante rechazado. Tras
+  revisión crítica (modo B) solo `s2-ripgrep` queda `verified-s2` (`x86_64`,
+  evidencia `50197791076`, snapshot `04bc74fc…`); `s2-zlib` sin verificar.
+- **Android 15 / 16 KiB**: `mode=smoke` API 35 `google_apis_ps16k` run
+  `50199932278` confirmó `PAGE_SIZE=16384` en el host AVD, pero la APK
+  oficial de Termux v0.118.3 falla al cargar su `libtermux-bootstrap.so`
+  (ELF alineado a 4 KiB): `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH`
+  (upstream, B22). Run `50201934411` usó fallback bajo `run-as` con
+  `/system/bin/tar`, pero el tar de toybox no pudo crear hijos dentro de
+  directorios 0555 del store; corregido en `1496327` relajando modos de
+  directorio en un tar de dispositivo y restaurando 0555 tras extraer; run
+  `50202656572` en curso.
 
 Este documento describe el procedimiento, las entradas y lo que verifica; no
 contiene resultados inventados. Los resultados se registran también en
@@ -49,17 +62,19 @@ no sustituye al teléfono físico (SELinux/seccomp, `docs/DROIDLOOM-DIFFERENCES.
 
 Entradas `workflow_dispatch`:
 
-- `mode`: `smoke` | `seccomp` | `full` | `bench` | `m15` (default `smoke`).
-  - `smoke` y `seccomp`: se mantienen como en M11b (bootstrap extraído en
-    `~/nixboot/usr`, sin swap).
+- `mode`: `smoke` | `seccomp` | `full` | `bench` | `m15` | `s2` (default
+  `smoke`).
+  - `smoke` y `seccomp`: bootstrap extraído en `~/nixboot/usr`, sin swap
+    (en AVD 16 KiB con la APK oficial incompatible se extrae el prefijo bajo
+    `run-as` con un tar de dispositivo y se salta la preparación con `pkg`).
   - `full`: instalación normal del bootstrap y matriz funcional de aceptación.
   - `bench`: benchmarks con `TERMUX_NIX_TIMING=1`; si el prefijo todavía no
     tiene el bootstrap, ejecuta antes `android-full.sh --install-only`.
-  - `m15`: instalación normal si hace falta + build nativo de una derivación
-    `termuxpkgs` (`mkDerivation` trivial, build C real con Makefile y
-    clang/binutils/make/lld del catálogo, `mkShell`/`nix develop`); usa la
-    copia de `nix/termuxpkgs` del commit empujada por el workflow, no la del
-    flake publicado.
+  - `m15`: instalación normal si hace falta + flujo exclusivamente desde el
+    flake publicado (`tarball+https`): `flake show/check/run`, plantillas
+    `default`/`cxx`/`autotools`/`cmake`/`meson`/`python`, `nix build`,
+    `develop`, `print-dev-env` y reutilización del store.
+  - `s2`: clasificación/adaptación S2 y P1 en AVD (`ci/android-s2.sh`).
 - `release_tag`: release del bootstrap para `full`/`bench`/`m15` (default
   `m13`).
   Se descargan del Release `termux-nix-bootstrap`,

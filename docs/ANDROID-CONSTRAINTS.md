@@ -75,6 +75,14 @@ Hechos sobre Android real que condicionan el port, con fuente. Se marcan como
   las apps nativas de 64 bits estén alineadas a 16 KiB. Termux ha reconstruido
   sus paquetes para ello (termux-packages#21688 cerrado).
   Fuente: termux/termux-packages#21688, termux/termux-app#4185.
+- **La APK oficial de Termux v0.118.3 (y v0.119.0-beta.3) todavía no carga en
+  16 KiB**: sus `libtermux.so`/`libtermux-bootstrap.so` tienen LOAD alineados a
+  4 KiB y en el AVD API 35 `google_apis_ps16k` el linker falla con
+  `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH` (medido en
+  `50199932278`; seguimiento upstream termux/termux-app#5156). Es un límite
+  de la APK, no de los binarios Nix del bootstrap (alineados a 16 KiB): la
+  validación 16 KiB del bootstrap se hace bajo `run-as` con el fallback de CI
+  (B22), sin presentar el flujo normal de Termux como validado en 16 KiB.
 - Medido: `libblake3` y `libgc` construidos con el toolchain de termux-packages
   tienen `LOAD ... Align 0x4000` (16 KiB). `scripts/validate-deb.sh` ahora
   falla si un ELF64 tiene algún LOAD con alineación menor.
