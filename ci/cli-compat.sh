@@ -1152,13 +1152,12 @@ cat > "$work/env-pkg.nix" <<EOF
 EOF
 legacy_q_profile="$tmp/legacy-q-profile"
 if run 180 nix-env -p "$legacy_q_profile" --option sandbox false \
-        --option substituters '' -f "$work/env-pkg.nix" -i envpkg \
+        --option substituters '' -f "$work/env-pkg.nix" -i \
         && run 60 nix-env -p "$legacy_q_profile" -q --out-path \
         && grep -q 'cli-compat-env-pkg' "$OUT"; then
     pass "nix-env -q --out-path lista el paquete del perfil legacy"
 else
     fail "nix-env -q perfil legacy (rc=$RC)" "$(last_diag)"
-    echo "DEBUG nix-env-q out=$(tr '\n' '|' < "$OUT" 2>/dev/null | head -c 600) err=$(tr '\n' '|' < "$ERR" 2>/dev/null | head -c 1200)" >&2
 fi
 printf '1+41\n:q\n' | NIX_STORE_DIR="$NIX_STORE_DIR" \
     NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
