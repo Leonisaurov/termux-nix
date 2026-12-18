@@ -406,10 +406,15 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("termux-16k-upstream.log", text)
         self.assertIn("bootstrap-device.tar.gz", text)
         self.assertIn("find \"$RUNNER_TEMP/bootfix\" -type d -exec chmod u+rwx", text)
+        self.assertIn("SMOKE_LOCAL_ONLY=1", text)
+        self.assertIn("TERMUX_MANUAL", text)
         script = (ROOT / "ci" / "termux-16k-extract.sh").read_text()
         self.assertIn("/system/bin/tar -xzf", script)
         self.assertIn("bootstrap-device.tar.gz", script)
         self.assertIn("test -x usr/bin/bash", script)
+        smoke = (ROOT / "ci" / "android-smoke.sh").read_text()
+        self.assertIn("SMOKE_LOCAL_ONLY", smoke)
+        self.assertIn("nix eval local", smoke)
 
     def test_lint_sintaxis_ci_y_scripts_nuevos(self):
         text = self.read("lint.yml")

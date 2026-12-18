@@ -12,6 +12,7 @@ set -u
 FAIL=0
 ok()  { echo "PASS: $1"; }
 bad() { echo "FAIL: $1"; FAIL=$((FAIL+1)); }
+skip() { echo "SKIP: $1"; }
 
 TERMUX_HOME=${TERMUX_HOME:-/data/data/com.termux/files/home}
 # Bajo `run-as` no hay PATH ni TMPDIR de Termux: sin esto nix busca /tmp y
@@ -63,16 +64,36 @@ echo "== prefetch local (añade al store; aquí moría el SIGSYS)"
 printf 'hola desde el AVD\n' > "$TERMUX_HOME/fichero.txt"
 if "$NIX" store prefetch-file "file://$TERMUX_HOME/fichero.txt"; then ok "prefetch local"; else bad "prefetch local"; fi
 
-echo "== copy de hello desde la cache publicada"
-P=$(curl -fsSL https://leonisaurov.github.io/termux-nix/cache/x86_64/catalog.tsv \
-    | awk -F'\t' '$1=="hello"{print $3; exit}')
-echo "hello: ${P:-no encontrado}"
-if [ -n "${P:-}" ] && "$NIX" copy --from https://leonisaurov.github.io/termux-nix/cache/x86_64 "$P"; then
-    ok "copy desde cache"
-    H="$STORE/$(basename "$P")/bin/hello"
-    if [ -x "$H" ] && "$H" | grep -q 'Hello, world!'; then ok "hello ejecuta"; else bad "hello ejecuta"; fi
+P=""
+if [ "${SMOKE_LOCAL_ONLY:-0}" = 1 ]; then
+    skip "copy de hello desde cache (SMOKE_LOCAL_ONLY=1: uid de app sin red en AVD 16 KiB)"
+    skip "flake build/run termux#hello (SMOKE_LOCAL_ONLY=1)"
+    echo "== eval local (sin red)"
+    if [ "$("$NIX" eval --expr '1 + 1' 2>"$TERMUX_HOME/smoke/eval.err")" = "2" ]; then
+        ok "nix eval local (1 + 1 = 2)"
+    else
+        bad "nix eval local"
+        cat "$TERMUX_HOME/smoke/eval.err"
+    fi
+    if "$NIX" eval --raw --expr 'builtins.currentSystem' 2>"$TERMUX_HOME/smoke/system.err" \
+            | grep -qx 'x86_64-android'; then
+        ok "nix eval currentSystem=x86_64-android"
+    else
+        bad "nix eval currentSystem"
+        cat "$TERMUX_HOME/smoke/system.err"
+    fi
 else
-    bad "copy desde cache"
+    echo "== copy de hello desde la cache publicada"
+    P=$(curl -fsSL https://leonisaurov.github.io/termux-nix/cache/x86_64/catalog.tsv \
+        | awk -F'\t' '$1=="hello"{print $3; exit}')
+    echo "hello: ${P:-no encontrado}"
+    if [ -n "${P:-}" ] && "$NIX" copy --from https://leonisaurov.github.io/termux-nix/cache/x86_64 "$P"; then
+        ok "copy desde cache"
+        H="$STORE/$(basename "$P")/bin/hello"
+        if [ -x "$H" ] && "$H" | grep -q 'Hello, world!'; then ok "hello ejecuta"; else bad "hello ejecuta"; fi
+    else
+        bad "copy desde cache"
+    fi
 fi
 
 # Flake del catálogo (si el bootstrap lo incluye): registro local `termux`,
@@ -102,13 +123,15 @@ if [ -f "$FLAKE/flake.nix" ]; then
             cat "$TERMUX_HOME/smoke/flakebuild.err"
         fi
     fi
-    if "$NIX" run --option flake-registry "$REG" termux#hello \
-            > "$TERMUX_HOME/smoke/flakerun.out" 2>"$TERMUX_HOME/smoke/flakerun.err" \
-            && grep -q 'Hello, world!' "$TERMUX_HOME/smoke/flakerun.out"; then
-        ok "flake run termux#hello"
-    else
-        bad "flake run termux#hello"
-        cat "$TERMUX_HOME/smoke/flakerun.err"
+    if [ "${SMOKE_LOCAL_ONLY:-0}" != 1 ]; then
+        if "$NIX" run --option flake-registry "$REG" termux#hello \
+                > "$TERMUX_HOME/smoke/flakerun.out" 2>"$TERMUX_HOME/smoke/flakerun.err" \
+                && grep -q 'Hello, world!' "$TERMUX_HOME/smoke/flakerun.out"; then
+            ok "flake run termux#hello"
+        else
+            bad "flake run termux#hello"
+            cat "$TERMUX_HOME/smoke/flakerun.err"
+        fi
     fi
 else
     echo "SKIP: el bootstrap no incluye termux-flake (bootstrap anterior a M12)"

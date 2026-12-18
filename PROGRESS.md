@@ -2887,3 +2887,96 @@ con `gh workflow run catalog.yml -f arch=x86_64 -f packages="..."` (ver
 `docs/CATALOG-SYNC.md`); tras publicar, regenerar con
 `scripts/catalog-flake-gap.py --priority --print-batches` sobre el snapshot
 actualizado y seguir con los lotes 2..17.
+
+## Sesión 2026-12-18 — 3ª optimización, S2 verificado, M15 publicado, M16 remoto y 16 KiB
+
+### Objetivo
+
+Consolidar el bootstrap definitivo `m18`: medir la 3ª optimización de
+rendimiento, cerrar P1/`verified-s2` según revisión crítica, validar M15
+exclusivamente desde el flake publicado (Autotools/CMake/Meson + plantilla
+Python), revalidar el flake remoto multiarch tras publicar y atacar Android
+15+ con páginas de 16 KiB.
+
+### Hecho y evidencia
+
+- **Bootstrap m18**: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
+  (`bootstrap` `50199905451` aarch64 y previo x86_64; firma y `.sha256`).
+- **Rendimiento (`mode=bench` `50194438466`, m18, `BENCH OK`, `FAILS=0`)**:
+  `pkg_upgrade_noop` 0.370 s frío / 0.386 s caliente (antes 22.34 s);
+  `pkg_install_hello_cold` 8.202 s (`maint_pre` 1.523 s + `maint_post`
+  1.431 s; antes 24.87 s y 8.2+8.5 s); `activation_noop` 0.328 s
+  (`noop_check` 0.169 s; antes 1.865 s); `pkg_install_ripgrep_cold` 6.565 s,
+  warm 4.284 s, remove 4.268 s, `git_deps_cold` 7.519 s, rollback 5.235 s,
+  `nix_profile_add_ripgrep` 4.697 s, `pkg_update` 4.335 s, GC 0.094 s.
+- **S2 P1 completo (`mode=s2` `50197791076`, m18, x86_64 4 KiB,
+  `FAILS=0`)**: `ripgrep` adaptado `autonomous` con referencias de grafo
+  registradas/verificadas (`nix-store --register-validity --reregister` +
+  `-q --references`), `rg` real en `env -i PATH=/system/bin`, `zlib` 1.4
+  adaptada (`path-adaptable`) y `zlib` 1.3.1 construida en AVD
+  coexistiendo con test C, perfiles alternos/rollback, GC adversarial,
+  `$PREFIX`/store original intactos y `/nix/store` colgante rechazado.
+- **`verified-s2` según crítico modo B**: solo `s2-ripgrep` queda
+  `autonomous`/`verified=true` con evidencia `50197791076`,
+  `verifiedArches=["x86_64"]` y `review`; `s2-zlib` sin verificar. Límite
+  documentado: `patchelf` host 0.18.0 vs `inputDrv` 0.19.3 (sin
+  reproducibilidad bit a bit prometida) y AVD x86_64 4 KiB. Snapshot x86_64
+  `04bc74fc…` (`publish` `50199849778`) expone `s2-ripgrep` `verified-s2`;
+  `s2-package` `50199845957` y `50202187561` success.
+- **M15 (`mode=m15` `50198793747`, commit `f5ac066`, m18, `FAILS=0`)**:
+  flake publicado `tarball+https`, `flake archive` + hash
+  `lib.termuxpkgsBundle`, store inicial sin toolchain, `flake show
+  --all-systems`, `flake check` con build real de checks canario, `nix run
+  #hello`, plantillas C/Bionic, C++/libc++, Autoconf/Automake real, CMake
+  real y Meson/Ninja real (receta `recipes.meson` 1.12.1 pin sha256 con
+  python/ninja del catálogo), `nix develop`, `print-dev-env --json` (68
+  variables), reutilización de store sin descargas/paths nuevos y sin `.deb`
+  nuevos. `flake-eval` `50197160372` success.
+- **Plantilla Python** (`6489b06`): `nix/termuxpkgs/templates/python/`
+  con `buildPythonApplication`, entrada en `default.nix`/`gen-flake.py`,
+  validación en `android-m15.sh` (wrapper sin `$PREFIX/lib` ni
+  `/usr/bin/env`, ejecución con `termuxpkgs-python-ok`). Snapshot x86_64
+  `a4601d25…` (`publish` `50202187637`, verify OK) incluye el árbol;
+  `mode=m15` `50202722848` en curso.
+- **M16 remoto**: agregador `c0c21666…` con snapshots inmutables
+  `a4601d25…`/`79f753bf…`; `remote-flake` `50202849360`
+  **`FAILS=0 SKIPS=0`** (firma, lock remoto con `narHash`, outPaths
+  multiarch, tarball inmutable, `flake check --all-systems` real,
+  legacyPackages/devShells/plantillas, recuperación histórica `04bc74fc…`,
+  build x86_64 y actualización independiente aarch64). `ci/flake-remote-official.sh`
+  pasa a exigir también `templates.python`; re-run pendiente.
+- **Android 15 / 16 KiB (B22)**: AVD API 35 `google_apis_ps16k`
+  (`50199932278`) dio `PAGE_SIZE=16384`, pero Termux APK v0.118.3 crashea
+  al cargar su `libtermux-bootstrap.so` 4 KiB (`dlopen failed:
+  empty/missing DT_HASH/DT_GNU_HASH`, upstream termux-app#5156). Fallback
+  `ci/termux-16k-extract.sh` + tar de dispositivo: `50201934411` falló al
+  chocar con directorios 0555 del store en toybox tar; corregido en
+  `1496327` (relaja modos de directorio en runner, restaura 0555 en paths
+  de primer nivel del store) y re-ejecutado en `50202656572`; resultado en
+  `docs/TESTING-RESULTS.md`/`BLOCKERS.md` B22.
+- **Catálogo B16**: lote priorizado 1 (39 paquetes, sin `cmake` ya
+  construido) lanzado en `catalog` `50201995056`; en curso.
+
+### Comandos y salida
+
+- `python3 -m unittest tests.test_termuxpkgs tests.test_gen_flake
+  tests.test_remote_flake tests.test_s2_packages` → 72 tests OK (1 skip).
+- `python3 -m unittest tests.test_ci_plan` → 31 tests OK.
+- `bash -n ci/android-m15.sh ci/termux-16k-extract.sh` → OK.
+- `python3 scripts/termuxpkgs-hash.py nix/termuxpkgs` →
+  `dd762fd4c48eb8038093fee39717306f43310d608e44c2cd51d8226ff7c9826a`
+  (coincide con `termuxpkgs.sha256` del snapshot `a4601d25…`).
+
+### Limitaciones y siguiente paso
+
+- 16 KiB: falta ver el resultado de `50202656572` y documentar B22; el flujo
+  normal de la APK oficial de Termux en 16 KiB sigue bloqueado upstream.
+- M15 Python: resultado de `50202722848`; Node/Rust/Go/Java pendientes.
+- Teléfono físico desconectado (`tx`: sin dispositivo): `pkg update` OK y
+  quedó en `pkg install hello` en la ejecución previa; relanzar
+  `dev/device-validate-m13.sh` (reanudable) al reconectar.
+- B16: seguir con lotes priorizados tras publicar el lote 1; regenerar gaps
+  con `scripts/catalog-flake-gap.py --priority` desde el snapshot nuevo.
+- Carrera de rendimiento: `nix profile add` 4.7 s y `pkg install` cold
+  6.5–8.2 s aún por encima del objetivo 1–3/1–5 s; siguiente candidato:
+  `plan`/`delta_scan` (~1 s cada uno) y `link` (~0.8–1.5 s).

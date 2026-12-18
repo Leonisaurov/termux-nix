@@ -434,10 +434,24 @@ jobs:
 
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
+        env:
+          TERMUX_MANUAL: ${{ steps.termux_install.outputs.manual }}
         run: |
           set -euo pipefail
-          adb shell run-as com.termux files/usr/bin/bash files/home/android-smoke.sh \
-            | tee "$RUNNER_TEMP/smoke.log"
+          if [ "$TERMUX_MANUAL" = "1" ]; then
+            # Fallback 16 KiB: el uid de la app Termux no tiene red tras el
+            # crash de la APK oficial; se validan ejecución/ELF/eval local y
+            # se marcan SKIP honestos los pasos que dependen de la cache.
+            adb shell run-as com.termux files/usr/bin/env \
+              HOME=/data/data/com.termux/files/home \
+              PREFIX=/data/data/com.termux/files/usr \
+              SMOKE_LOCAL_ONLY=1 \
+              files/usr/bin/bash files/home/android-smoke.sh \
+              | tee "$RUNNER_TEMP/smoke.log"
+          else
+            adb shell run-as com.termux files/usr/bin/bash files/home/android-smoke.sh \
+              | tee "$RUNNER_TEMP/smoke.log"
+          fi
 
       - name: Run seccomp regression (rev.1 must die, rev.2 must work)
         if: inputs.mode == 'seccomp'
