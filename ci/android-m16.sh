@@ -151,29 +151,50 @@ if run_nix 300 flake metadata --json --no-write-lock-file "$AGG_URL" \
         > "$meta_json" 2> "$work/meta.err"; then
     if python3 - "$meta_json" <<'PY'
 import json
-import os
 import sys
 
 data = json.load(open(sys.argv[1], encoding="utf-8"))
-path = data.get("path")
-if not isinstance(path, str) or not path or not os.path.isdir(path):
-    raise SystemExit(f"metadata sin path materializado: {path!r}")
-if not os.path.isfile(os.path.join(path, "flake.nix")):
-    raise SystemExit(f"path sin flake.nix: {path}")
+if not data.get("path"):
+    raise SystemExit("metadata sin campo path")
 urls = json.dumps(data)
 for needle in ("flake-x86_64-", "flake-aarch64-", "catalog-snapshots"):
     if needle not in urls:
         raise SystemExit(f"metadata/locks no fija URL inmutable esperada: {needle}")
-print(f"path={path} locks_ok=si")
+print(f"metadata path={data.get('path')} locks_ok=si")
 PY
     then
-        ok "nix flake metadata del agregador remoto (path materializado y locks inmutables)"
+        ok "nix flake metadata del agregador remoto (locks inmutables)"
     else
         bad "nix flake metadata del agregador sin path/locks esperados"
     fi
 else
     bad "nix flake metadata $AGG_URL falló/timeout"
     tail -n 20 "$work/meta.err" 2>/dev/null || true
+fi
+archive_json="$work/archive.json"
+if run_nix 300 flake archive --json "$AGG_URL" \
+        > "$archive_json" 2> "$work/archive.err"; then
+    if python3 - "$archive_json" <<'PY'
+import json
+import os
+import sys
+
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+path = data.get("path")
+if not isinstance(path, str) or not path or not os.path.isdir(path):
+    raise SystemExit(f"archive sin path materializado: {path!r}")
+if not os.path.isfile(os.path.join(path, "flake.nix")):
+    raise SystemExit(f"path sin flake.nix: {path}")
+print(f"archive path={path}")
+PY
+    then
+        ok "nix flake archive materializó el agregador remoto en store"
+    else
+        bad "nix flake archive del agregador sin path materializado"
+    fi
+else
+    bad "nix flake archive $AGG_URL falló/timeout"
+    tail -n 20 "$work/archive.err" 2>/dev/null || true
 fi
 
 show_json="$work/show.json"
