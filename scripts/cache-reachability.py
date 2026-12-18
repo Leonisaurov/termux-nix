@@ -21,8 +21,12 @@ Raíces protegidas (fail-closed si una raíz no se puede resolver):
                            que aparecen en sus nodos.
   --release-manifest FILE  JSON de release (schema 1: `storePaths`, `assets`,
                            `snapshots`); protege esas raíces.
-  --aggregator FILE        `termux-multiarch-latest.json` / `remote-flake.json`;
-                           protege los snapshots de sus inputs.
+  --aggregator FILE        `termux-multiarch-latest.json` o
+                           `remote-flake.json` (schema 1, inputs x86_64/aarch64
+                           con `flake.url`, `tarball.url` opcional y `assets`
+                           opcionales); protege los snapshots de sus inputs y
+                           los assets de `tarball.url` (si existe),
+                           `inputs.<arch>.flake.url` y `assets` declarados.
   --root STORE_PATH        store path concreto (repetible).
 
 Entradas:
@@ -124,8 +128,9 @@ LOCKFILE_KEYS = {"nodes", "root", "version"}
 RELEASE_KEYS = {"schema", "release", "arch", "generated", "storePaths",
                 "assets", "snapshots"}
 AGG_KEYS = {"schema", "name", "id", "generated", "tarball", "inputs",
-            "lock_version"}
-AGG_STATE_KEYS = {"schema", "arch", "snapshot", "generated", "flake"}
+            "lock_version", "assets"}
+AGG_STATE_KEYS = {"schema", "arch", "snapshot", "generated", "flake",
+                  "assets"}
 AGG_FLAKE_KEYS = {"sha256", "size", "narHash", "url"}
 AGG_TARBALL_KEYS = {"url", "name", "sha256", "size", "narHash"}
 
@@ -448,6 +453,18 @@ def _normalize_asset_entry(entry: str) -> str:
     if not entry:
         raise ReachabilityError("asset vacío en el inventario")
     return _asset_key_from_url(entry)
+
+
+def _validated_asset_url(url, label: str) -> str:
+    if not isinstance(url, str) or not url.strip():
+        raise ReachabilityError(f"{label}: URL ausente o vacía")
+    value = url.strip()
+    if not value.startswith(("https://", "http://", "file://")):
+        raise ReachabilityError(f"{label}: URL inválida: {value!r}")
+    key = _asset_key_from_url(value)
+    if not key:
+        raise ReachabilityError(f"{label}: URL sin asset: {value!r}")
+    return key
 
 
 def _declared_assets(value, label: str,
@@ -914,7 +931,20 @@ def _release_roots(path: Path, label: str) -> dict:
     return result
 
 
-def _aggregator_sids(path: Path, label: str) -> list[tuple[str, str]]:
+def _aggregator_roots(path: Path, label: str,
+                      inventory: set[str] | None = None) -> dict:
+    """Devuelve {sids, assets} de un agregador latest/remote-flake.
+
+    - `sids`: [(snapshot, arch)] de inputs x86_64/aarch64 (protegen el
+      cierre de cada snapshot en los índices narinfo asociados).
+    - `assets`: claves normalizadas de `tarball.url` (si el documento
+      incluye `tarball`), `inputs.<arch>.flake.url` y `assets` declarados
+      (top-level o por input). `tarball.url` y `flake.url` son obligatorios
+      cuando el objeto/estado correspondiente existe; `tarball` es opcional
+      para permitir `remote-flake.json` (`['id','inputs','lock_version',
+      'schema']`). Fail-closed si `tarball` está presente pero es inválido o
+      si falta `flake.url`.
+    """
     doc = _require_dict(_load_json_file(path, label), label)
     _check_keys(doc, AGG_KEYS, label)
     if doc.get("schema") != 1:
@@ -924,10 +954,15 @@ def _aggregator_sids(path: Path, label: str) -> list[tuple[str, str]]:
     if set(inputs) != set(ARCHES):
         raise ReachabilityError(
             f"{label}: inputs debe contener exactamente {ARCHES}")
+    assets: set[str] = set()
     tarball = doc.get("tarball")
     if tarball is not None:
         tarball = _require_dict(tarball, f"{label}.tarball")
         _check_keys(tarball, AGG_TARBALL_KEYS, f"{label}.tarball")
+        assets.add(_validated_asset_url(
+            tarball.get("url"), f"{label}.tarball.url"))
+    assets.update(_declared_assets(
+        doc.get("assets"), f"{label}.assets", inventory))
     out = []
     for arch in ARCHES:
         state = _require_dict(inputs.get(arch), f"{label}.inputs.{arch}")
@@ -938,8 +973,12 @@ def _aggregator_sids(path: Path, label: str) -> list[tuple[str, str]]:
             rfl.validate_state(state, arch)
         except rfl.FlakeError as exc:
             raise ReachabilityError(f"{label}.inputs.{arch}: {exc}")
+        assets.add(_validated_asset_url(
+            flake.get("url"), f"{label}.inputs.{arch}.flake.url"))
+        assets.update(_declared_assets(
+            state.get("assets"), f"{label}.inputs.{arch}.assets", inventory))
         out.append((state["snapshot"], arch))
-    return out
+    return {"sids": out, "assets": assets}
 
 
 def _canonical_json(value) -> str:
@@ -1174,9 +1213,12 @@ def analyze(args) -> dict:
     for raw in args.aggregator:
         path = Path(raw)
         label = str(raw)
-        sids = _aggregator_sids(path, label)
-        resolve_snapshot_sids(sids, f"aggregator:{label}", "aggregator",
-                              label)
+        agg = _aggregator_roots(path, label, inventory)
+        rid = f"aggregator:{label}"
+        if agg["sids"]:
+            resolve_snapshot_sids(agg["sids"], rid, "aggregator", label)
+        if agg["assets"]:
+            add_root(rid, "aggregator", label, assets=set(agg["assets"]))
 
     # Store paths directos
     for raw in args.root:
@@ -1390,7 +1432,8 @@ def main() -> int:
     ap.add_argument("--release-manifest", action="append", type=Path, default=[],
                     help="manifiesto de release JSON; repetible")
     ap.add_argument("--aggregator", action="append", type=Path, default=[],
-                    help="termux-multiarch-latest.json/remote-flake.json")
+                    help="termux-multiarch-latest.json (protege snapshots, "
+                         "tarball.url, flake.url y assets declarados)")
     ap.add_argument("--root", action="append", default=[],
                     help="store path raíz; repetible")
     ap.add_argument("--dry-run", action="store_true", default=True,

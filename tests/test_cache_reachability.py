@@ -550,16 +550,20 @@ class CacheReachabilityTests(unittest.TestCase):
             self.base, f"narinfo-index-aarch64-{sa}", [
                 ("e" * 32, "termux-a-1-aarch64", []),
             ])
-        agg = self.base / "termux-multiarch-latest.json"
-        agg.write_text(json.dumps({
+        agg_id = "f" * 64
+        tarball_asset = (
+            f"catalog-snapshots/termux-multiarch-{agg_id}.tar.gz")
+        flake_x_asset = f"catalog-snapshots/flake-x86_64-{sx}.tar.gz"
+        flake_a_asset = f"catalog-snapshots/flake-aarch64-{sa}.tar.gz"
+        agg_doc = {
             "schema": 1,
             "name": "termux-multiarch",
-            "id": "f" * 64,
+            "id": agg_id,
             "generated": "",
             "tarball": {
                 "url": ("https://github.com/o/r/releases/download/"
-                        f"catalog-snapshots/termux-multiarch-{'f' * 64}.tar.gz"),
-                "name": f"termux-multiarch-{'f' * 64}.tar.gz",
+                        f"{tarball_asset}"),
+                "name": f"termux-multiarch-{agg_id}.tar.gz",
                 "sha256": "1" * 64,
                 "size": 10,
                 "narHash": "sha256-" + "D" * 43 + "=",
@@ -569,9 +573,12 @@ class CacheReachabilityTests(unittest.TestCase):
                 "aarch64": make_agg_state("aarch64", sa),
             },
             "lock_version": 7,
-        }), encoding="utf-8")
+        }
+        agg = self.base / "termux-multiarch-latest.json"
+        agg.write_text(json.dumps(agg_doc), encoding="utf-8")
         inv = write_assets(self.base / "assets.txt", [
             asset_key("d" * 32), asset_key("e" * 32),
+            tarball_asset, flake_x_asset, flake_a_asset,
         ])
         proc = self.run_cli(
             "--index", idx_x, "--index", idx_a,
@@ -583,7 +590,94 @@ class CacheReachabilityTests(unittest.TestCase):
         self.assertEqual(
             data["store_paths"][store_path("e" * 32, "termux-a-1-aarch64")]["status"],
             "protected")
+        for asset in (tarball_asset, flake_x_asset, flake_a_asset):
+            self.assertEqual(data["nars"][asset]["status"], "protected", msg=asset)
+            self.assertEqual(
+                data["nars"][asset]["protected_by"],
+                [f"aggregator:{agg}"], msg=asset)
         self.assertEqual(data["candidates"], [])
+
+        # Falta un asset protegido por el agregador ⇒ fail-closed.
+        inv_missing = write_assets(self.base / "assets-missing.txt", [
+            asset_key("d" * 32), asset_key("e" * 32),
+            tarball_asset, flake_x_asset,
+        ])
+        report = self.base / "report-agg.json"
+        proc = self.run_cli(
+            "--index", idx_x, "--index", idx_a,
+            "--aggregator", agg, "--assets", inv_missing, "--report", report)
+        self.assert_fail_closed(proc, report, "assets ausentes")
+
+        # `assets` declarados en el agregador también se protegen.
+        with_assets = dict(agg_doc)
+        with_assets["assets"] = ["catalog-snapshots/agg-extra.json"]
+        agg2 = self.base / "latest-with-assets.json"
+        agg2.write_text(json.dumps(with_assets), encoding="utf-8")
+        inv_extra = write_assets(self.base / "assets-extra.txt", [
+            asset_key("d" * 32), asset_key("e" * 32),
+            tarball_asset, flake_x_asset, flake_a_asset,
+            "catalog-snapshots/agg-extra.json",
+        ])
+        data = self.parse(self.run_cli(
+            "--index", idx_x, "--index", idx_a,
+            "--aggregator", agg2, "--assets", inv_extra))
+        self.assertEqual(
+            data["nars"]["catalog-snapshots/agg-extra.json"]["status"],
+            "protected")
+        self.assertEqual(
+            data["nars"]["catalog-snapshots/agg-extra.json"]["protected_by"],
+            [f"aggregator:{agg2}"])
+        self.assertEqual(data["candidates"], [])
+
+        # Formato real `remote-flake.json` (claves exactas de
+        # remote_flake_lib.write_aggregator): sin tarball, sigue siendo
+        # válido y protege los flakes de los inputs.
+        remote_doc = {
+            "schema": 1,
+            "id": agg_id,
+            "inputs": {
+                "x86_64": make_agg_state("x86_64", sx),
+                "aarch64": make_agg_state("aarch64", sa),
+            },
+            "lock_version": 7,
+        }
+        self.assertEqual(
+            sorted(remote_doc), ["id", "inputs", "lock_version", "schema"])
+        remote = self.base / "remote-flake.json"
+        remote.write_text(json.dumps(remote_doc), encoding="utf-8")
+        inv_flakes = write_assets(self.base / "assets-flakes.txt", [
+            asset_key("d" * 32), asset_key("e" * 32),
+            flake_x_asset, flake_a_asset,
+        ])
+        data = self.parse(self.run_cli(
+            "--index", idx_x, "--index", idx_a,
+            "--aggregator", remote, "--assets", inv_flakes))
+        self.assertEqual(data["candidates"], [])
+        for asset in (flake_x_asset, flake_a_asset):
+            self.assertEqual(data["nars"][asset]["status"], "protected", msg=asset)
+            self.assertEqual(
+                data["nars"][asset]["protected_by"],
+                [f"aggregator:{remote}"], msg=asset)
+
+        # `tarball` presente pero inválido ⇒ fail-closed.
+        bad_tarball = json.loads(json.dumps(agg_doc))
+        bad_tarball["tarball"] = {"name": "sin-url.tar.gz"}
+        bad1 = self.base / "agg-bad-tarball.json"
+        bad1.write_text(json.dumps(bad_tarball), encoding="utf-8")
+        proc = self.run_cli(
+            "--index", idx_x, "--index", idx_a,
+            "--aggregator", bad1, "--assets", inv, "--report", report)
+        self.assert_fail_closed(proc, report, "tarball")
+
+        # Falta `flake.url` ⇒ fail-closed.
+        no_flake_url = json.loads(json.dumps(agg_doc))
+        del no_flake_url["inputs"]["aarch64"]["flake"]["url"]
+        bad2 = self.base / "agg-no-flake-url.json"
+        bad2.write_text(json.dumps(no_flake_url), encoding="utf-8")
+        proc = self.run_cli(
+            "--index", idx_x, "--index", idx_a,
+            "--aggregator", bad2, "--assets", inv, "--report", report)
+        self.assert_fail_closed(proc, report, "url")
 
     def test_directorio_y_tar_ignoran_own_catalog_y_soportan_json(self):
         sid = sid_for("own-cat")
