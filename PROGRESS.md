@@ -2937,14 +2937,20 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   validación en `android-m15.sh` (wrapper sin `$PREFIX/lib` ni
   `/usr/bin/env`, ejecución con `termuxpkgs-python-ok`). Snapshot x86_64
   `a4601d25…` (`publish` `50202187637`, verify OK) incluye el árbol;
-  `mode=m15` `50202722848` en curso.
-- **M16 remoto**: agregador `c0c21666…` con snapshots inmutables
-  `a4601d25…`/`79f753bf…`; `remote-flake` `50202849360`
-  **`FAILS=0 SKIPS=0`** (firma, lock remoto con `narHash`, outPaths
-  multiarch, tarball inmutable, `flake check --all-systems` real,
-  legacyPackages/devShells/plantillas, recuperación histórica `04bc74fc…`,
-  build x86_64 y actualización independiente aarch64). `ci/flake-remote-official.sh`
-  pasa a exigir también `templates.python`; re-run pendiente.
+  `mode=m15` `50202722848` **success `FAILS=0`**: flake check real,
+  C/C++/Autoconf/CMake, Meson/Ninja con receta `recipes.meson` (SKIP honesto
+  del paquete meson ausente en APT), `print-dev-env` 68 variables,
+  reutilización y plantilla Python (init+lock, wrapper sin `$PREFIX/lib` ni
+  `/usr/bin/env`, ejecución `termuxpkgs-python-ok`).
+- **M16 remoto**: `remote-flake` `50202849360` **`FAILS=0 SKIPS=0`** con
+  agregador `c0c21666…` y snapshots `a4601d25…`/`79f753bf…` (firma, lock
+  remoto con `narHash`, outPaths multiarch, tarball inmutable, `flake check
+  --all-systems` real, legacyPackages/devShells/plantillas, recuperación
+  histórica `04bc74fc…`, build x86_64 y actualización independiente aarch64).
+  `ci/flake-remote-official.sh` exige también `templates.python`; re-run
+  `50204027113` **`FAILS=0 SKIPS=0`** con agregador `edc856d7…` y snapshots
+  `1c80bd8e…`/`79f753bf…` (histórico `a4601d25…`), plantillas
+  `default/cxx/autotools/cmake/meson/python` PASS.
 - **Android 15 / 16 KiB (B22)**: AVD API 35 `google_apis_ps16k`
   (`50199932278`) dio `PAGE_SIZE=16384`, pero Termux APK v0.118.3 crashea
   al cargar su `libtermux-bootstrap.so` 4 KiB (`dlopen failed:
@@ -2952,16 +2958,29 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   `ci/termux-16k-extract.sh` + tar de dispositivo: `50201934411` falló al
   chocar con directorios 0555 del store en toybox tar; corregido en
   `1496327` (relaja modos de directorio en runner, restaura 0555 en paths
-  de primer nivel del store) y re-ejecutado en `50202656572`; resultado en
-  `docs/TESTING-RESULTS.md`/`BLOCKERS.md` B22.
+  de primer nivel del store). Run `50202656572`: `PAGE_SIZE=16384`, 1502
+  segmentos LOAD >=16 KiB, `nix --version`, `nix-store --version`,
+  `nix store prefetch-file` local y `flake search` PASS; `smoke` falló solo
+  en red (`curl`/cache) porque Android 15 bloquea red al uid de com.termux
+  tras el crash de su APK (`network access blocked` en logcat). Añadido
+  `SMOKE_LOCAL_ONLY=1` en el fallback (eval local `1+1=2` y
+  `currentSystem=x86_64-android`, SKIP honestos de cache/flake remoto);
+  re-ejecución `50203978377` en curso.
 - **Catálogo B16**: lote priorizado 1 (39 paquetes, sin `cmake` ya
-  construido) lanzado en `catalog` `50201995056`; en curso.
+  construido) **success** en `catalog` `50201995056`: `construidos 39/39
+  (fallidos 0)`, 37 paths nuevos, tar `catalog-cache-x86_64-133.tar.gz`
+  (373.550.458 B); `publish` `50203067239` success, snapshot x86_64
+  `1c80bd8e…` y flake publicado con **2453 paquetes expuestos** (antes
+  2412; incluye emacs/nano/ffmpeg/openjdk-17/21/libjpeg-turbo/python-numpy).
 
 ### Comandos y salida
 
 - `python3 -m unittest tests.test_termuxpkgs tests.test_gen_flake
   tests.test_remote_flake tests.test_s2_packages` → 72 tests OK (1 skip).
 - `python3 -m unittest tests.test_ci_plan` → 31 tests OK.
+- `mode=m15` `50202722848` → `RESULTADO: FAILS=0` (incluye plantilla Python).
+- `mode=smoke` 16 KiB `50203978377` en curso; evidencia parcial en
+  `50202656572` (`pagesize.log` `FAILS=0`, 1502 segmentos ELF64 >=16 KiB).
 - `bash -n ci/android-m15.sh ci/termux-16k-extract.sh` → OK.
 - `python3 scripts/termuxpkgs-hash.py nix/termuxpkgs` →
   `dd762fd4c48eb8038093fee39717306f43310d608e44c2cd51d8226ff7c9826a`
@@ -2969,14 +2988,16 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
 
 ### Limitaciones y siguiente paso
 
-- 16 KiB: falta ver el resultado de `50202656572` y documentar B22; el flujo
-  normal de la APK oficial de Termux en 16 KiB sigue bloqueado upstream.
-- M15 Python: resultado de `50202722848`; Node/Rust/Go/Java pendientes.
+- 16 KiB: falta ver el resultado de `50203978377` y cerrar B22 en docs; el
+  flujo normal de la APK oficial de Termux en 16 KiB sigue bloqueado upstream.
+- M15 Python validado (`50202722848`); Node/Rust/Go/Java pendientes.
 - Teléfono físico desconectado (`tx`: sin dispositivo): `pkg update` OK y
   quedó en `pkg install hello` en la ejecución previa; relanzar
   `dev/device-validate-m13.sh` (reanudable) al reconectar.
-- B16: seguir con lotes priorizados tras publicar el lote 1; regenerar gaps
-  con `scripts/catalog-flake-gap.py --priority` desde el snapshot nuevo.
+- B16: lote 1 publicado (`50201995056`, snapshot `1c80bd8e…`, 2453
+  expuestos); seguir con lotes priorizados regenerados con
+  `scripts/catalog-flake-gap.py --priority` desde el índice APT y el snapshot
+  nuevo.
 - Carrera de rendimiento: `nix profile add` 4.7 s y `pkg install` cold
   6.5–8.2 s aún por encima del objetivo 1–3/1–5 s; siguiente candidato:
   `plan`/`delta_scan` (~1 s cada uno) y `link` (~0.8–1.5 s).

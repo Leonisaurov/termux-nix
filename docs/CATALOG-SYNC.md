@@ -123,3 +123,28 @@ la línea correspondiente de `ci/catalog-batches-x86_64.tsv` al input
 paquetes que caen en lotes tempranos (`libtatsu`, `libmicrohttpd`,
 `python-pycryptodomex`, `python-brotli`, `python-numpy` en el lote 2); tras
 publicar esos lotes se reevalúa y quedan expuestos.
+
+### Resultado del lote 1 (2026-12-18)
+
+`catalog` `50201995056` (x86_64, 39 paquetes sin `cmake`/`cmake-curses-gui`
+ya construidos) **success**: `== construir lote (39 paquetes, max-jobs 2)`,
+`construidos 39/39 (fallidos 0)`, `lote listo: 39 paquetes, 37 paths nuevos`;
+tar `catalog-cache-x86_64-133.tar.gz` (373.550.458 B) subido al Release
+`catalog-cache` y `publish` `50203067239` success (snapshot x86_64
+`1c80bd8e…`). El flake publicado pasa de 2412 a **2453 paquetes expuestos**
+y ya incluye `emacs`, `nano`, `ffmpeg`, `openjdk-17`, `openjdk-21`,
+`libjpeg-turbo`, `python-numpy`, etc. El lote 2 y los siguientes se regeneran
+con el índice APT actual y el snapshot `1c80bd8e…` usando el mismo comando
+`catalog-flake-gap.py --priority --max-batch 40` (el TSV versionado se
+actualiza tras cada publicación).
+
+Regeneración tras el lote 1 (índice APT x86_64 verificado + snapshot
+`1c80bd8e…`, 2026-12-18): `catalogo=3064 expuestos=2453 gaps=611
+(mismatch=606 dep=5)`, **16 lotes** (≤40). El nuevo lote 1 es:
+`python-pillow python-torch cups flex librasqal libsixel mpv python-psutil
+valac chafa e2fsprogs gpac libapt-pkg-perl libgee librttopo libspatialite
+gdal libsecret libtatsu libimobiledevice libvips libwv mono mpd notcurses
+oathtool openjdk-21-x panda3d pcaudiolib espeak python-bcrypt python-brotli
+python-greenlet python-pycryptodomex python-pynacl harfbuzz-icu texlive-bin
+libdebuginfod elfutils libdwarf` (ya actualizado en
+`ci/catalog-batches-x86_64.tsv`).

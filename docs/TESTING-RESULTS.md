@@ -264,9 +264,13 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   actualización independiente aarch64. Revalidación tras publicar la
   plantilla Python: `remote-flake` `50202849360` (`FAILS=0 SKIPS=0`) con
   agregador `c0c21666…` y snapshots inmutables `a4601d25…`/`79f753bf…`
-  (histórico conservado `04bc74fc…`); `publish` `50202187637`,
-  `flake-eval` `50202187634`, `s2-package` `50202187561` y `lint`
-  `50202187846` success.
+  (histórico conservado `04bc74fc…`); con la comprobación explícita de
+  `templates.python` añadida, `remote-flake` `50204027113` (`FAILS=0
+  SKIPS=0`) valida agregador `edc856d7…` y snapshots inmutables
+  `1c80bd8e…`/`79f753bf…` (histórico conservado `a4601d25…`), plantillas
+  `default/cxx/autotools/cmake/meson/python` incluidas. `publish`
+  `50202187637`/`50203067239`, `flake-eval` `50202187634`/`50203978189`,
+  `s2-package` `50202187561` y `lint` `50202187846`/`50203079433` success.
 - **Android 15 / 16 KiB**: AVD API 35 `google_apis_ps16k` (`50199932278`)
   confirmó `PAGE_SIZE=16384` en el kernel, pero la APK oficial de Termux
   v0.118.3 no carga su `libtermux-bootstrap.so` (ELF alineado a 4 KiB):
