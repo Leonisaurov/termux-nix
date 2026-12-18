@@ -25,6 +25,13 @@ name: android-emulator
 #          comprueba getconf PAGE_SIZE=16384 dentro del AVD y dentro de Termux,
 #          y falla en cerrado si no coincide; si la imagen no está disponible
 #          o el AVD no arranca con 16 KiB, el run FAIL (sin PASS falso).
+#
+# termux_apk_source:
+#   release -> APK oficial v0.118.3 (4 KiB) y fallback B22 bajo run-as en 16 KiB.
+#   master  -> construye en CI termux/termux-app en el commit pineado
+#              termux_app_commit (NDK 29) y verifica ELF >= 16 KiB, zipalign
+#              -P 16 y bootstrap 2026.02.12-r1 antes de instalar. Para master
+#              no se usa el fallback: si la APK no arranca, FAIL con logcat.
 
 on:
   workflow_dispatch:
@@ -55,18 +62,29 @@ on:
         description: 'sha256 esperado (vacío: se lee del .sha256 del Release)'
         default: ''
         required: false
+      termux_apk_source:
+        description: 'APK de Termux: release (v0.118.3 4 KiB) | master (commit pineado 16 KiB)'
+        type: choice
+        options: [release, master]
+        default: release
+      termux_app_commit:
+        description: 'Commit SHA40 de termux/termux-app para source=master (default pineado)'
+        default: 'e2b18af452cd4a67e349e85a2de74b226613717b'
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-emulator-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.api_level }}-${{ inputs.page_size }}
+  group: android-emulator-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.api_level }}-${{ inputs.page_size }}-${{ inputs.termux_apk_source }}
   cancel-in-progress: false
 
 env:
   ANDROID_API: ${{ inputs.api_level || '33' }}
   PAGE_SIZE: ${{ inputs.page_size || '4k' }}
   TERMUX_APK_VERSION: v0.118.3
+  TERMUX_APK_SOURCE: ${{ inputs.termux_apk_source || 'release' }}
+  TERMUX_APP_COMMIT: ${{ inputs.termux_app_commit || 'e2b18af452cd4a67e349e85a2de74b226613717b' }}
 
 jobs:
   emulator:
@@ -76,6 +94,24 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+
+      - name: Validate Termux APK source and pinned commit (fail-closed)
+        run: |
+          set -euo pipefail
+          case "$TERMUX_APK_SOURCE" in
+            release|master) ;;
+            *)
+              echo "termux_apk_source inválido: '$TERMUX_APK_SOURCE' (usar release o master)" >&2
+              exit 2
+              ;;
+          esac
+          if [ "$TERMUX_APK_SOURCE" = master ]; then
+            if ! printf '%s' "$TERMUX_APP_COMMIT" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "termux_app_commit debe ser un SHA completo de 40 hex minúsculas; recibido '$TERMUX_APP_COMMIT'" >&2
+              exit 2
+            fi
+          fi
+          echo "termux_apk_source=$TERMUX_APK_SOURCE termux_app_commit=$TERMUX_APP_COMMIT"
 
       - name: Enable KVM
         run: |
@@ -89,6 +125,27 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+
+      - name: Build Termux master APK (pinned commit, 16 KiB)
+        if: inputs.termux_apk_source == 'master'
+        env:
+          TERMUX_APP_COMMIT: ${{ inputs.termux_app_commit || 'e2b18af452cd4a67e349e85a2de74b226613717b' }}
+          OUT_APK: ${{ runner.temp }}/termux-master.apk
+        run: |
+          set -euo pipefail
+          timeout 3300 bash ci/build-termux-16k-apk.sh "$OUT_APK" \
+            2>&1 | tee "$RUNNER_TEMP/termux-master-build.log"
+          ls -lh "$OUT_APK"
+          sha256sum "$OUT_APK"
+
+      - name: Verify Termux 16 KiB APK (ELF LOAD >= 16 KiB, zipalign, bootstrap)
+        if: inputs.termux_apk_source == 'master'
+        env:
+          REQUIRE_ZIPALIGN: '1'
+        run: |
+          set -euo pipefail
+          bash ci/verify-apk-16k.sh "$RUNNER_TEMP/termux-master.apk" \
+            2>&1 | tee "$RUNNER_TEMP/termux-apk-verify.log"
 
       - name: Validate API/page_size and resolve system image
         run: |
@@ -244,10 +301,20 @@ jobs:
         id: termux_install
         env:
           MODE: ${{ inputs.mode }}
+          TERMUX_APK_SOURCE: ${{ inputs.termux_apk_source || 'release' }}
         run: |
           set -euo pipefail
-          URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
+          if [ "$TERMUX_APK_SOURCE" = master ]; then
+            [ -f "$RUNNER_TEMP/termux-master.apk" ] || {
+              echo "FAIL: falta la APK master construida/verificada en $RUNNER_TEMP/termux-master.apk" >&2
+              exit 1
+            }
+            cp "$RUNNER_TEMP/termux-master.apk" "$RUNNER_TEMP/termux.apk"
+            echo "usando APK Termux master pineada en commit $TERMUX_APP_COMMIT"
+          else
+            URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
+          fi
           timeout 300 adb install -r "$RUNNER_TEMP/termux.apk"
           timeout 60 adb shell am start -n com.termux/.app.TermuxActivity || true
           # Esperar a que el bootstrap de Termux termine de extraerse de
@@ -267,10 +334,15 @@ jobs:
           done
           manual=0
           if [ "$ready" -ne 1 ]; then
+            timeout 30 adb logcat -d 2>/dev/null \
+              | grep -E 'libtermux-bootstrap|TermuxInstaller|dlopen failed|AndroidRuntime|FATAL EXCEPTION' \
+              | tail -n 80 > "$RUNNER_TEMP/termux-16k-upstream.log" || true
+            if [ "$TERMUX_APK_SOURCE" = master ]; then
+              cat "$RUNNER_TEMP/termux-16k-upstream.log" >&2 || true
+              echo "FAIL: la APK Termux master ($TERMUX_APP_COMMIT) no arrancó o su bootstrap no quedó ejecutable bajo run-as; source=master no usa el fallback 16k (diagnóstico en termux-16k-upstream.log)" >&2
+              exit 1
+            fi
             if [ "$PAGE_SIZE" = 16k ] && { [ "$MODE" = smoke ] || [ "$MODE" = seccomp ]; }; then
-              timeout 30 adb logcat -d 2>/dev/null \
-                | grep -E 'libtermux-bootstrap|TermuxInstaller|dlopen failed' \
-                | tail -n 40 > "$RUNNER_TEMP/termux-16k-upstream.log" || true
               echo "AVISO: la APK oficial de Termux $TERMUX_APK_VERSION no carga libtermux-bootstrap en 16 KiB (upstream, B22); se valida el bootstrap Nix bajo run-as con prefijo extraido por /system/bin/tar"
               adb push ci/termux-16k-extract.sh /data/local/tmp/termux-16k-extract.sh
               # files/home puede no existir si la APK crashea antes de crear
@@ -526,6 +598,8 @@ jobs:
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/termux-16k-upstream.log
             ${{ runner.temp }}/termux-16k-extract.log
+            ${{ runner.temp }}/termux-master-build.log
+            ${{ runner.temp }}/termux-apk-verify.log
             ${{ runner.temp }}/pagesize.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/getprop.txt

@@ -81,6 +81,15 @@ Entradas `workflow_dispatch`:
   `bootstrap-<arch>.tar.gz`, `.sha256`, `.json` y `.json.sig`.
 - `bootstrap_url` / `bootstrap_sha256`: override opcional del artefacto y su
   hash (como en `smoke`/`seccomp`).
+- `termux_apk_source`: `release` (default, APK oficial `v0.118.3` y fallback
+  B22 en 16 KiB) | `master` (construye en CI `termux/termux-app` en
+  `termux_app_commit` con NDK 29 y verifica alineación ELF >= 16 KiB,
+  `zipalign -c -P 16 4` y bootstrap `2026.02.12-r1` antes de instalar). Con
+  `master`, si la APK no arranca se falla con logcat (`termux-16k-upstream.log`)
+  y **no** se usa `ci/termux-16k-extract.sh`.
+- `termux_app_commit`: SHA40 de `termux/termux-app` para `source=master`
+  (default pineado `e2b18af452cd4a67e349e85a2de74b226613717b`; no se usa
+  `master` dinámico).
 - `api_level`: API del sistema (default 33).
 
 Los logs quedan como artefactos del run: `full.log`, `bench.log`, `m15.log`,
@@ -288,6 +297,18 @@ snapshot. Pendiente: aarch64 real/teléfono, resto de lenguajes
   `mode=full`/`m15` en 16 KiB con Termux normal siguen pendientes de una APK
   upstream compatible; el AVD x86_64 emula páginas de 16 KiB, no es aarch64
   real.
+  **Implementado para CI (pendiente de ejecución, sin PASS declarado)**:
+  `ci/build-termux-16k-apk.sh` construye en Actions `termux/termux-app` en el
+  commit pineado `e2b18af452cd4a67e349e85a2de74b226613717b` (NDK
+  `29.0.14206865`, `compileSdk 36`, tarball del commit, solo `CI=true`) y
+  `ci/verify-apk-16k.sh APK` comprueba que cada `lib/**/*.so` (x86_64 y
+  arm64-v8a si existen) tiene `PT_LOAD` con `p_align >= 0x4000`, que el zip
+  bootstrap embebido en `libtermux-bootstrap.so` es `2026.02.12-r1` (sha256
+  por ABI) y `zipalign -c -P 16 4` (fail-closed con `REQUIRE_ZIPALIGN=1`). El
+  workflow expone `termux_apk_source=master` y `termux_app_commit` (default el
+  SHA pineado); con `master` instala esa APK verificada y no usa el fallback
+  `ci/termux-16k-extract.sh`, que queda solo para `source=release`. Este
+  camino aún no se ha ejecutado en CI: no hay run ni resultado que declarar.
 - **aarch64 físico (SM-G781U, Android 13)**: **pendiente**; el script nuevo
   `dev/device-validate-m13.sh` existe y sustituye la base M11, pero **no se
   ha ejecutado todavía** en el teléfono (sin log/evidencia). Requiere que el
