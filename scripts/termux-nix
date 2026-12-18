@@ -1776,7 +1776,7 @@ nix_conf_key_present() { # key files...
     shift
     for f in "$@"; do
         [ -f "$f" ] && [ -r "$f" ] || continue
-        grep -q "^[[:space:]]*$key[[:space:]]*=" "$f" && return 0
+        grep -q "^[[:space:]]*${key}[[:space:]]*=" "$f" && return 0
     done
     return 1
 }
@@ -1786,8 +1786,8 @@ nix_conf_value() { # key files... -> primer valor encontrado
     shift
     for f in "$@"; do
         [ -f "$f" ] && [ -r "$f" ] || continue
-        val=$(grep -m1 "^[[:space:]]*$key[[:space:]]*=" "$f" 2>/dev/null \
-            | sed -E "s/^[[:space:]]*$key[[:space:]]*=[[:space:]]*//; s/[[:space:]]*#.*$//; s/[[:space:]]+$//") || true
+        val=$(grep -m1 "^[[:space:]]*${key}[[:space:]]*=" "$f" 2>/dev/null \
+            | sed -E "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//; s/[[:space:]]*#.*$//; s/[[:space:]]+$//") || true
         if [ -n "$val" ]; then
             printf '%s\n' "$val"
             return 0

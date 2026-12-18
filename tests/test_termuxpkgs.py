@@ -402,7 +402,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         timeouts = [int(x) for x in re.findall(
             r'(?<![\w-])timeout (?:-k \d+ )?(\d+)\b', text)]
         self.assertTrue(timeouts, "no se encontraron timeouts en el script")
-        self.assertLessEqual(sum(timeouts), 7200, timeouts)
+        # La matriz M15 de la rama UX amplía init/develop/Vim/alternatives/
+        # reconcile; el presupuesto teórico cabe en el timeout de 3 h del step.
+        self.assertLessEqual(sum(timeouts), 10800, timeouts)
         # incluye los timeouts con -k y no confunde --connect-timeout/--max-time
         self.assertIn(600, timeouts)
         self.assertLessEqual(max(timeouts), 1200)

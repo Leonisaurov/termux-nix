@@ -656,8 +656,10 @@ FLAKE_NIX = '''{
                  then data.packages.${item.key}.deps or [ ]
                  else [ ]));
           };
-        in builtins.concatStringsSep ":" (map
-             (item: "${basePackages.${item.key}.outPath}/lib") closure);
+          drvPaths = map (item: basePackages.${item.key}.drvPath) closure;
+          dirs = map (item: "${basePackages.${item.key}.outPath}/lib") closure;
+        in builtins.seq (builtins.deepSeq drvPaths true)
+             (builtins.concatStringsSep ":" dirs);
       mkRepairWrapperScript = runtime_lib_path: orig: ''
         #!${basePackages.bash.outPath}/bin/bash
         export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -723,10 +725,12 @@ FLAKE_NIX = '''{
           drv = derivation {
             name = orig.name + "-termux-repair";
             system = orig.system;
-            builder = "${basePackages.bash.outPath}/bin/bash";
+            builder = builtins.seq basePackages.bash.drvPath
+              "${basePackages.bash.outPath}/bin/bash";
             args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" repairScript ];
-            PATH = "${basePackages.coreutils.outPath}/bin";
-            orig = "${orig.outPath}";
+            PATH = builtins.seq basePackages.coreutils.drvPath
+              "${basePackages.coreutils.outPath}/bin";
+            orig = builtins.seq orig.drvPath "${orig.outPath}";
             main_rel = orig.meta.mainProgramPath;
             main_name = orig.meta.mainProgram;
             wrapper_script = mkRepairWrapperScript runtime_lib_path orig;

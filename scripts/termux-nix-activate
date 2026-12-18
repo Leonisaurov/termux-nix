@@ -1954,10 +1954,14 @@ SHIM
             fi
             note "update-alternatives previo conservado en $pub.pre-termux-nix"
         fi
-        cp "$TOOL_DIR/update-alternatives" "$tmp" 2>/dev/null \
-            && chmod 755 "$tmp" \
-            && mv -Tf "$tmp" "$pub" 2>/dev/null \
-            || { rm -f "$tmp" 2>/dev/null || true; note "aviso: no se pudo instalar $pub"; }
+        if cp "$TOOL_DIR/update-alternatives" "$tmp" 2>/dev/null \
+                && chmod 755 "$tmp" \
+                && mv -Tf "$tmp" "$pub" 2>/dev/null; then
+            :
+        else
+            rm -f "$tmp" 2>/dev/null || true
+            note "aviso: no se pudo instalar $pub"
+        fi
     fi
 }
 
@@ -3329,11 +3333,11 @@ maint_undo_diff() { # premanifest snapdir journal
 # fuera los nombres que solo existan en el registro actual, dentro los
 # del snapshot, y refresh de enlaces con el shim.
 maint_restore_alternatives() { # snapdir
-    local snap=$1 f1 f2 f3 f4 f5 f6 etc_link found
+    local snap=$1 f1 f2 f4 f5 etc_link
     mkdir -p "$ALTS_DIR"
     local -A snap_master=() snap_slave=()
     if [ -f "$snap/altsnap/alternatives.tsv" ]; then
-        while IFS=$'\t' read -r f1 f2 f3 f4 f5 f6; do
+        while IFS=$'\t' read -r f1 _ _ f4 _; do
             if [ "$f1" = "@slave" ]; then
                 [ -n "$f4" ] && snap_slave[$f4]=1
             elif [ -n "$f1" ]; then
@@ -3345,7 +3349,7 @@ maint_restore_alternatives() { # snapdir
     # transaccion (el diff del manifiesto cubre el resto; esto limpia tambien
     # esclavos y maestros si el script murio a mitad).
     if [ -f "$ALTS_DIR/alternatives.tsv" ]; then
-        while IFS=$'\t' read -r f1 f2 f3 f4 f5 f6; do
+        while IFS=$'\t' read -r f1 f2 _ f4 f5 _; do
             if [ "$f1" = "@slave" ]; then
                 [ -n "$f4" ] || continue
                 [ -z "${snap_slave[$f4]:-}" ] || continue

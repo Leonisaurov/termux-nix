@@ -62,6 +62,10 @@ on:
         description: 'sha256 esperado (vacío: se lee del .sha256 del Release)'
         default: ''
         required: false
+      m15_pages_url:
+        description: 'URL base de staging para M15 (vacío: Pages oficial; p. ej. assets de una release prerelease)'
+        default: ''
+        required: false
       termux_apk_source:
         description: 'APK de Termux: release (v0.118.3 4 KiB) | master (commit pineado 16 KiB)'
         type: choice
@@ -794,6 +798,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
           BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+          M15_PAGES_URL: ${{ inputs.m15_pages_url }}
         run: |
           set -euo pipefail
           # android-m15.sh instala el bootstrap normal si hace falta y valida
@@ -802,13 +807,14 @@ jobs:
           # con el publicado: si el snapshot es anterior, el script falla claro.
           TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)
           echo "termuxpkgs esperado del commit: $TP_SHA"
-          timeout 7200 adb shell run-as com.termux files/usr/bin/env \
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
             "RELEASE_TAG=${RELEASE_TAG}" \
             "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             "M15_EXPECT_TERMUXPKGS_SHA256=${TP_SHA}" \
+            "M15_PAGES_URL=${M15_PAGES_URL}" \
             files/usr/bin/bash files/home/android-m15.sh \
             | tee "$RUNNER_TEMP/m15.log"
 

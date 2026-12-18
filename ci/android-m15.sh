@@ -84,21 +84,31 @@ else
     bad "pkg update"; tail -n 10 "$HOME/android-m15-update.log"; finish
 fi
 
-# Red de sustitución conservadora (misma lección que B15/flake-eval): menos
-# conexiones concurrentes contra Pages/Releases evitan narinfos truncados y
-# descargas colgadas en el AVD. Nix sigue sustituyendo por require-sigs.
-export NIX_CONFIG="http-connections = 2
-max-substitution-jobs = 1
-max-jobs = 1
-http2 = false
-connect-timeout = 10
-stalled-download-timeout = 30
-filetransfer-retry-attempts = 3"
+# La red conservadora debe venir de la configuracion distribuida (nix.conf),
+# no de un NIX_CONFIG de prueba que oculte si el bootstrap la aplico. Aqui
+# solo se limitan jobs concurrentes para el AVD.
+export NIX_CONFIG="max-substitution-jobs = 1
+max-jobs = 1"
 
-if timeout -k 10 60 nix config show http2 2>/dev/null | grep -Eqi '(^|[[:space:]])false([[:space:]]|$)'; then
-    ok "Nix: http2=false (red conservadora aplicada)"
+nix_conf_val() { # key -> valor de nix config show (ultima linea, tras '=')
+    timeout -k 10 60 nix config show "$1" 2>/dev/null | tr -d '\r' \
+        | tail -n 1 | sed -E 's/^[^=]*=[[:space:]]*//; s/^[[:space:]]+//; s/[[:space:]]+$//'
+}
+http2_val=$(nix_conf_val http2)
+conn_val=$(nix_conf_val http-connections)
+if [ "$http2_val" = "false" ] && [ "$conn_val" = "2" ]; then
+    ok "config distribuida: http2=false y http-connections=2 desde nix.conf"
 else
-    bad "Nix: http2 no es false (NIX_CONFIG no aplicado)"
+    bad "config distribuida: http2='$http2_val' http-connections='$conn_val' (esperado false/2)"
+fi
+connect_timeout=$(nix_conf_val connect-timeout)
+stalled_timeout=$(nix_conf_val stalled-download-timeout)
+retry_val=$(nix_conf_val filetransfer-retry-attempts)
+if [ "$connect_timeout" = "10" ] && [ "$stalled_timeout" = "60" ] \
+        && [ "$retry_val" = "3" ]; then
+    ok "config distribuida: timeouts connect=10 stalled=60 retry=3 desde nix.conf"
+else
+    bad "config distribuida: timeouts inesperados connect='$connect_timeout' stalled='$stalled_timeout' retry='$retry_val'"
 fi
 
 if timeout -k 10 60 nix config show require-sigs \
@@ -502,6 +512,18 @@ if timeout -k 10 60 nix flake new -t termux#default "$new_default" \
 else
     bad "nix flake new -t termux#default"
     tail -n 20 "$HOME/android-m15-new-default.log" 2>/dev/null || true
+fi
+init_default_t="$HOME/android-m15-init-default-t"
+rm -rf "$init_default_t"; mkdir -p "$init_default_t"
+if (cd "$init_default_t" && timeout -k 10 60 nix flake init -t termux#default \
+        > "$HOME/android-m15-init-default-t.log" 2>&1) \
+        && [ -f "$init_default_t/flake.nix" ] \
+        && [ -f "$local_tpl_src/default/flake.nix" ] \
+        && cmp -s "$init_default_t/flake.nix" "$local_tpl_src/default/flake.nix"; then
+    ok "nix flake init -t termux#default usa la plantilla local del registro"
+else
+    bad "nix flake init -t termux#default"
+    tail -n 20 "$HOME/android-m15-init-default-t.log" 2>/dev/null || true
 fi
 init_cxx="$HOME/android-m15-init-cxx"
 rm -rf "$init_cxx"; mkdir -p "$init_cxx"
@@ -988,6 +1010,102 @@ else
     skip "reutilización del store: no hubo outPath del build principal"
 fi
 
+# ------------------- conservación de proyectos + migración legacy ----------
+legacy_proj="$HOME/android-m15-legacy-project"
+rm -rf "$legacy_proj"; mkdir -p "$legacy_proj"
+cat > "$legacy_proj/flake.nix" <<'EOF'
+{
+  inputs.termux.url = "path:/data/data/com.termux/files/usr/nix/etc/termux-flake";
+  outputs = { self, termux }:
+    let
+      system = termux.packages.x86_64-android;
+    in {
+      packages.${system}.default = system.hello;
+    };
+}
+EOF
+cat > "$legacy_proj/flake.lock" <<'EOF'
+{"nodes":{"root":{"inputs":{"termux":"termux"}},"termux":{"locked":{"path":"/data/data/com.termux/files/usr/nix/etc/termux-flake","type":"path"}}},"root":"root","version":7}
+EOF
+proj_manifest_before="$HOME/android-m15-proj-before.sha256"
+{
+    [ -f "$proj/flake.nix" ] && sha256sum "$proj/flake.nix"
+    [ -f "$proj/flake.lock" ] && sha256sum "$proj/flake.lock"
+    sha256sum "$legacy_proj/flake.nix" "$legacy_proj/flake.lock"
+} > "$proj_manifest_before"
+legacy_lock_before=$(sha256sum "$legacy_proj/flake.lock" | awk '{print $1}')
+if timeout -k 15 600 pkg update > "$HOME/android-m15-update2.log" 2>&1; then
+    ok "segundo pkg update completa (idempotente)"
+else
+    bad "segundo pkg update falló/timeout"
+    tail -n 20 "$HOME/android-m15-update2.log" 2>/dev/null || true
+fi
+if sha256sum -c "$proj_manifest_before" >/dev/null 2>&1; then
+    ok "pkg update conserva flake.nix y flake.lock de proyectos existentes"
+else
+    bad "pkg update modificó proyectos/locks existentes"
+    sha256sum -c "$proj_manifest_before" 2>&1 | tail -n 10 >&2 || true
+fi
+post_out=$(timeout -k 15 300 nix build --no-link --print-out-paths \
+    "path:$proj#default" 2> "$HOME/android-m15-postsync-build.log" || true)
+if [ -n "$post_out" ] && [ "$post_out" = "${c_out:-}" ] \
+        && ! grep -Eqi 'downloading|copying path' "$HOME/android-m15-postsync-build.log"; then
+    ok "proyecto local sigue construyendo tras pkg update (mismo outPath, sin descargas)"
+else
+    bad "proyecto local no reutiliza/reconstruye igual tras pkg update"
+    tail -n 20 "$HOME/android-m15-postsync-build.log" 2>/dev/null || true
+fi
+# Doctor/reconcile reales sobre un proyecto legado en $HOME.
+if timeout -k 15 120 termux-nix doctor --json \
+        > "$HOME/android-m15-doctor-home.json" 2> "$HOME/android-m15-doctor-home.log"; then
+    if python3 - "$HOME/android-m15-doctor-home.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+codes = [i.get("code") for i in data.get("items", [])]
+for need in ("plantilla-obsoleta", "flake-lock-ruta-local"):
+    if need not in codes:
+        raise SystemExit(f"doctor sin {need}: {codes}")
+PY
+    then
+        ok "termux-nix doctor detecta proyecto legado y lock con ruta local"
+    else
+        bad "termux-nix doctor no detectó el proyecto legado"
+    fi
+else
+    bad "termux-nix doctor (scan HOME) falló"
+    tail -n 20 "$HOME/android-m15-doctor-home.log" 2>/dev/null || true
+fi
+if timeout -k 15 120 termux-nix reconcile --json \
+        > "$HOME/android-m15-reconcile-home.json" 2> "$HOME/android-m15-reconcile-home.log"; then
+    if python3 - "$HOME/android-m15-reconcile-home.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+if not data.get("ok"):
+    raise SystemExit("reconcile no ok")
+fixed = [i.get("code") for i in data.get("items", []) if i.get("status") == "fixed"]
+if "plantilla-obsoleta" not in fixed:
+    raise SystemExit(f"reconcile no migró la plantilla legada: {fixed}")
+PY
+    then
+        ok "termux-nix reconcile migra proyecto legado"
+    else
+        bad "termux-nix reconcile no migró el proyecto legado"
+    fi
+else
+    bad "termux-nix reconcile --fix (HOME) falló"
+    tail -n 20 "$HOME/android-m15-reconcile-home.log" 2>/dev/null || true
+fi
+if grep -q 'inputs.termux.url = "flake:termux";' "$legacy_proj/flake.nix" \
+        && grep -q 'inputs.nixpkgs.follows = "termux";' "$legacy_proj/flake.nix" \
+        && grep -q 'outputs = { self, termux, nixpkgs }:' "$legacy_proj/flake.nix" \
+        && [ -f "$legacy_proj/flake.nix.termux-nix.bak" ] \
+        && [ "$(sha256sum "$legacy_proj/flake.lock" | awk '{print $1}')" = "$legacy_lock_before" ]; then
+    ok "reconcile conserva lock histórico y backup, y actualiza flake.nix legado"
+else
+    bad "reconcile no dejó el proyecto legado en el estado esperado"
+    sed -n '1,20p' "$legacy_proj/flake.nix" 2>/dev/null >&2 || true
+fi
+
 # Proyecto remoto con lock inmutable, plantilla sin editar (override-input).
 remote_proj="$HOME/android-m15-project-remote"
 if prep_template default "$remote_proj" remote \
@@ -1227,54 +1345,211 @@ else
 fi
 
 # ------------------------------------------ Vim + alternatives + nix shell ----
+vim_alt_clean() { # enlaces de vim ausentes tras remove/rollback
+    local b bad=0
+    for b in vim ex view vimdiff vimtutor; do
+        if [ -e "$PREFIX/bin/$b" ] || [ -L "$PREFIX/bin/$b" ]; then
+            echo "queda $PREFIX/bin/$b tras retirar vim" >&2
+            bad=1
+        fi
+    done
+    if [ -e "$PREFIX/etc/alternatives/vim" ] || [ -L "$PREFIX/etc/alternatives/vim" ]; then
+        echo "queda $PREFIX/etc/alternatives/vim tras retirar vim" >&2
+        bad=1
+    fi
+    return "$bad"
+}
 if catalog_has "vim"; then
     vim_log="$HOME/android-m15-vim.log"
     vim_ok=1
     if timeout -k 15 300 pkg install vim > "$vim_log" 2>&1; then
         if command -v vim >/dev/null 2>&1 \
-                && timeout 60 vim --version > "$HOME/android-m15-vim-version.log" 2>&1; then
+                && timeout 120 vim --version > "$HOME/android-m15-vim-version.log" 2>&1 \
+                && grep -qi '^VIM' "$HOME/android-m15-vim-version.log"; then
             ok "pkg install vim: vim --version responde ($(head -n 1 "$HOME/android-m15-vim-version.log"))"
         else
             bad "pkg install vim no dejó vim ejecutable"
             vim_ok=0
         fi
         if [ "$vim_ok" = 1 ]; then
+            vim_missing=""
+            for b in vim ex view vimdiff vimtutor; do
+                if [ ! -L "$PREFIX/bin/$b" ] || [ ! -x "$PREFIX/bin/$b" ]; then
+                    vim_missing="$vim_missing $b"
+                fi
+            done
+            if [ -z "$vim_missing" ]; then
+                ok "alternatives: maestros principales/secundarios enlazados (vim/ex/view/vimdiff/vimtutor)"
+            else
+                bad "alternatives: faltan enlaces$vim_missing"
+            fi
+            if timeout 60 ex --version > "$HOME/android-m15-ex-version.log" 2>&1 \
+                    && grep -qi '^VIM' "$HOME/android-m15-ex-version.log"; then
+                ok "alternatives: ejecutable secundario ex --version responde"
+            else
+                bad "alternatives: ex no disponible tras pkg install vim"
+            fi
+            alt_missing=""
+            for m in vim ex view vimdiff vimtutor editor vi; do
+                if ! timeout 60 update-alternatives --query "$m" \
+                        > "$HOME/android-m15-alt-$m.log" 2>&1; then
+                    alt_missing="$alt_missing $m"
+                fi
+            done
+            if [ -z "$alt_missing" ] \
+                    && grep -q '^Name: vim$' "$HOME/android-m15-alt-vim.log" \
+                    && grep -q '^Name: ex$' "$HOME/android-m15-alt-ex.log"; then
+                ok "alternatives: --query responde para vim/ex/view/vimdiff/vimtutor/editor/vi"
+            else
+                bad "alternatives: --query falló para:$alt_missing"
+            fi
+            if grep -q 'vi\.1\.gz' "$HOME/android-m15-alt-vi.log" \
+                    && grep -q 'editor\.1\.gz' "$HOME/android-m15-alt-editor.log" \
+                    && [ -e "$PREFIX/share/man/man1/vi.1.gz" ] \
+                    && [ -e "$PREFIX/share/man/man1/editor.1.gz" ]; then
+                ok "alternatives: esclavos de man (vi.1.gz/editor.1.gz) registrados y resolubles"
+            else
+                bad "alternatives: esclavos de man ausentes o sin resolver"
+            fi
             vim_test="$HOME/android-m15-vim-edit.txt"
             rm -f "$vim_test"
-            if timeout 60 vim -Nu NONE -Es \
+            if timeout 120 vim -Nu NONE -Es \
                     -c 'call setline(1, "hola-nix")' -c 'wq' "$vim_test" \
                     >/dev/null 2>&1 && grep -q 'hola-nix' "$vim_test"; then
                 ok "vim edita un archivo real (hola-nix)"
             else
                 bad "vim no pudo editar un archivo real"
             fi
-            # Ejecutable secundario creado por alternatives (ex -> libexec/vim/ex).
-            if command -v ex >/dev/null 2>&1 \
-                    && timeout 60 ex --version >/dev/null 2>&1; then
-                ok "alternatives: ejecutable secundario ex disponible"
+            # Reconciliación real: romper enlaces gestionados y repararlos.
+            rm -f "$PREFIX/bin/view" "$PREFIX/etc/alternatives/ex"
+            hash -r
+            if timeout -k 10 60 termux-nix doctor --no-scan-home --json \
+                    > "$HOME/android-m15-doctor-broken.json" 2> "$HOME/android-m15-doctor-broken.log"; then
+                if python3 - "$HOME/android-m15-doctor-broken.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+codes = [i.get("code") for i in data.get("items", [])]
+if "alternatives-enlaces" not in codes:
+    raise SystemExit(f"doctor no detectó alternatives-enlaces: {codes}")
+PY
+                then
+                    ok "termux-nix doctor detecta enlaces de alternatives rotos"
+                else
+                    bad "termux-nix doctor no reportó alternatives-enlaces"
+                fi
             else
-                bad "alternatives: ex no disponible tras pkg install vim"
+                bad "termux-nix doctor falló con enlaces alternatives rotos"
+                tail -n 20 "$HOME/android-m15-doctor-broken.log" 2>/dev/null || true
+            fi
+            if timeout -k 10 60 termux-nix reconcile --json \
+                    > "$HOME/android-m15-reconcile.json" 2> "$HOME/android-m15-reconcile.log"; then
+                if python3 - "$HOME/android-m15-reconcile.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+if not data.get("ok"):
+    raise SystemExit("reconcile no ok")
+fixed = [i.get("code") for i in data.get("items", []) if i.get("status") == "fixed"]
+if "alternatives-enlaces" not in fixed:
+    raise SystemExit(f"reconcile no reparó alternatives-enlaces: {fixed}")
+PY
+                then
+                    ok "termux-nix reconcile repara enlaces de alternatives"
+                else
+                    bad "termux-nix reconcile no reparó alternatives-enlaces"
+                fi
+            else
+                bad "termux-nix reconcile falló"
+                tail -n 20 "$HOME/android-m15-reconcile.log" 2>/dev/null || true
+            fi
+            if [ -L "$PREFIX/bin/view" ] && [ -L "$PREFIX/etc/alternatives/ex" ] \
+                    && timeout 60 ex --version >/dev/null 2>&1; then
+                ok "reconcile restaura view/ex y ex vuelve a ejecutar"
+            else
+                bad "reconcile no restauró los enlaces view/ex"
+            fi
+            if timeout -k 10 60 termux-nix reconcile --json \
+                    > "$HOME/android-m15-reconcile2.json" 2> "$HOME/android-m15-reconcile2.log" \
+                    && python3 - "$HOME/android-m15-reconcile2.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+fixed = [i for i in data.get("items", []) if i.get("status") == "fixed"]
+if fixed:
+    raise SystemExit(f"segunda reconciliación no idempotente: {fixed[:3]}")
+PY
+            then
+                ok "termux-nix reconcile es idempotente tras reparar"
+            else
+                bad "segunda pasada de termux-nix reconcile no idempotente"
+                tail -n 20 "$HOME/android-m15-reconcile2.log" 2>/dev/null || true
             fi
         fi
-        timeout -k 15 180 pkg remove vim >> "$vim_log" 2>&1 || true
     else
         bad "pkg install vim falló/timeout"
         tail -n 20 "$vim_log" 2>/dev/null || true
+        vim_ok=0
     fi
-    # nix profile add termux#vim (envoltorio sin enlaces colgantes) + edición.
+    if [ "$vim_ok" = 1 ]; then
+        # Rollback de la instalación: debe retirar vim y limpiar alternatives.
+        if timeout -k 15 300 pkg rollback \
+                > "$HOME/android-m15-vim-rollback.log" 2>&1; then
+            hash -r
+            if ! command -v vim >/dev/null 2>&1 && vim_alt_clean; then
+                ok "pkg rollback retira vim y limpia enlaces/alternatives"
+            else
+                bad "pkg rollback dejó vim o enlaces en alternatives"
+                command -v vim 2>/dev/null || true
+                tail -n 20 "$HOME/android-m15-vim-rollback.log" 2>/dev/null || true
+            fi
+        else
+            bad "pkg rollback tras instalar vim falló/timeout"
+            tail -n 20 "$HOME/android-m15-vim-rollback.log" 2>/dev/null || true
+        fi
+        # Reinstalar y eliminar: comprobar que la limpieza de alternatives funciona.
+        if timeout -k 15 300 pkg install vim \
+                > "$HOME/android-m15-vim-reinstall.log" 2>&1 \
+                && timeout 120 vim --version >/dev/null 2>&1; then
+            ok "pkg install vim tras rollback restaura vim ejecutable"
+            if timeout -k 15 300 pkg remove vim \
+                    > "$HOME/android-m15-vim-remove.log" 2>&1; then
+                hash -r
+                if vim_alt_clean; then
+                    ok "pkg remove vim limpia enlaces y alternatives"
+                else
+                    bad "pkg remove vim dejó enlaces o alternatives"
+                    tail -n 20 "$HOME/android-m15-vim-remove.log" 2>/dev/null || true
+                fi
+            else
+                bad "pkg remove vim falló/timeout"
+                tail -n 20 "$HOME/android-m15-vim-remove.log" 2>/dev/null || true
+            fi
+        else
+            bad "pkg install vim tras rollback no restauró vim"
+            tail -n 20 "$HOME/android-m15-vim-reinstall.log" 2>/dev/null || true
+        fi
+    else
+        timeout -k 15 180 pkg remove vim >> "$vim_log" 2>&1 || true
+    fi
+    # nix profile add termux#vim (envoltorio sin enlaces colgantes).
+    # El log se conserva completo para verificar si los avisos de buildenv
+    # desaparecen o solo se permite ejecutar vim pese a ellos.
     vim_prof_log="$HOME/android-m15-vim-profile.log"
     if timeout -k 15 300 nix profile add termux#vim > "$vim_prof_log" 2>&1; then
         if command -v vim >/dev/null 2>&1 \
-                && ! grep -q 'skipping dangling symlink' "$vim_prof_log"; then
+                && timeout 120 vim --version >/dev/null 2>&1 \
+                && ! grep -Eqi 'dangling symlink' "$vim_prof_log"; then
             ok "nix profile add termux#vim activa vim sin avisos de enlace colgante"
         else
-            bad "nix profile add termux#vim dejó vim ausente o avisos de enlaces colgantes"
-            tail -n 20 "$vim_prof_log" 2>/dev/null || true
+            if grep -Eqi 'dangling symlink' "$vim_prof_log"; then
+                bad "nix profile add termux#vim aún muestra avisos de enlace colgante (ver $vim_prof_log)"
+            else
+                bad "nix profile add termux#vim dejó vim ausente o no ejecutable"
+            fi
+            tail -n 30 "$vim_prof_log" 2>/dev/null || true
         fi
         if timeout -k 15 180 nix profile remove vim >> "$vim_prof_log" 2>&1 || true; then :; fi
     else
         bad "nix profile add termux#vim falló/timeout"
-        tail -n 20 "$vim_prof_log" 2>/dev/null || true
+        tail -n 30 "$vim_prof_log" 2>/dev/null || true
     fi
     # Standalone: nix run y nix shell no dependen del perfil activado.
     if timeout -k 15 240 nix run termux#vim -- --version \
