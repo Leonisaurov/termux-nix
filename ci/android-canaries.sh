@@ -79,10 +79,10 @@ CANARY_SPECS=(
   "shells|zsh|zsh|binary"
 )
 
-render_manifest() { # records out run date arch
-    local records=$1 out=$2 run_id=$3 run_date=$4 arch=$5
+render_manifest() { # records out run date arch [store]
+    local records=$1 out=$2 run_id=$3 run_date=$4 arch=$5 store=${6:-}
     local py="${PYBIN:-python3}"
-    "$py" - "$records" "$out" "$run_id" "$run_date" "$arch" <<'PY'
+    "$py" - "$records" "$out" "$run_id" "$run_date" "$arch" "$store" <<'PY'
 import json
 import os
 import sys
@@ -93,7 +93,7 @@ def die(msg):
     raise SystemExit(f"android-canaries: manifiesto fail-closed: {msg}")
 
 
-records, out_path, run_id, run_date, arch = sys.argv[1:6]
+records, out_path, run_id, run_date, arch, store = sys.argv[1:7]
 run_id = run_id.strip()
 run_date = run_date.strip()
 arch = arch.strip()
@@ -103,6 +103,12 @@ if not run_date:
     die("date vacío")
 if arch not in ("x86_64", "aarch64"):
     die(f"arch inválida: {arch!r}")
+store = (store.strip() or os.environ.get("CANARIES_STORE", "").strip()
+         or "/data/data/com.termux/files/usr/nix/store")
+store = store.rstrip("/")
+if not store.startswith("/") or store == "/":
+    die(f"store configurado inválido: {store!r}")
+store_prefix = store + "/"
 
 allowed_status = {"pass", "fail", "skip"}
 allowed_kinds = {"executable", "functional"}
@@ -144,17 +150,27 @@ for lineno, raw in enumerate(
     }
     if status == "pass":
         missing = [f for f in ("run", "date", "arch", "evidence",
-                               "outPath", "operation", "log")
-                   if not entry[f]]
+                               "outPath", "expectedOutPath", "operation",
+                               "log") if not entry[f]]
         if missing:
             die(f"{pkg}.{kind} pass sin campos obligatorios: "
                 + ",".join(missing))
         if rc != "0":
             die(f"{pkg}.{kind} pass con rc={rc!r}")
-        if expected and out != expected:
+        if out != expected:
             die(f"{pkg}.{kind} pass con outPath != expectedOutPath")
-        if not out.startswith("/"):
-            die(f"{pkg}.{kind} pass con outPath inválido: {out!r}")
+        if not out.startswith(store_prefix):
+            die(f"{pkg}.{kind} pass con outPath fuera del store "
+                f"{store}: {out!r}")
+    else:
+        if out and not out.startswith(store_prefix):
+            die(f"{pkg}.{kind} con outPath fuera del store "
+                f"{store}: {out!r}")
+        if expected and not expected.startswith(store_prefix):
+            die(f"{pkg}.{kind} con expectedOutPath fuera del store "
+                f"{store}: {expected!r}")
+        if out and expected and out != expected:
+            die(f"{pkg}.{kind} con outPath != expectedOutPath")
     entries.setdefault(pkg, {})[kind] = entry
 
 if not entries:
@@ -163,6 +179,11 @@ for pkg, kinds in sorted(entries.items()):
     for kind in sorted(allowed_kinds):
         if kind not in kinds:
             die(f"{pkg}: falta entrada {kind}")
+    exec_entry = kinds["executable"]
+    func_entry = kinds["functional"]
+    if func_entry["status"] == "pass" and exec_entry["status"] != "pass":
+        die(f"{pkg}: functional PASS contradictorio con executable "
+            f"{exec_entry['status']}")
 
 doc = {
     "schema": 1,
@@ -179,6 +200,201 @@ os.replace(tmp, out_path)
 PY
 }
 
+write_lib_probe() { # dest
+    cat > "$1" <<'PY'
+import ctypes
+import hashlib
+import os
+import sys
+from pathlib import Path
+
+mode, kind, out = sys.argv[1:4]
+extra_libs = [Path(x) for x in sys.argv[4:]]
+libdir = Path(out) / "lib"
+RTLD_FLAGS = (getattr(os, "RTLD_NOW", 2)
+              | getattr(os, "RTLD_GLOBAL", 256))
+
+
+def fail(msg):
+    sys.stderr.write(f"lib_probe: {msg}\n")
+    raise SystemExit(1)
+
+
+def find_one(prefix):
+    cands = [p for p in sorted(libdir.glob(prefix + ".so*"))
+             if p.exists()]
+    if not cands:
+        fail(f"no existe {prefix}.so* en {libdir}")
+    cands.sort(key=lambda p: (len(p.name), p.name))
+    return cands[0]
+
+
+def load_libs(paths):
+    loaded = []
+    for p in paths:
+        real = str(p.resolve())
+        try:
+            lib = ctypes.CDLL(str(p), mode=RTLD_FLAGS)
+        except OSError as exc:
+            fail(f"dlopen {p}: {exc}")
+        loaded.append((p, lib, real))
+    maps = Path("/proc/self/maps").read_text(errors="replace")
+    for p, _lib, real in loaded:
+        if real not in maps:
+            fail(f"{p} no aparece en /proc/self/maps (real={real})")
+        print(f"loaded={p} real={real} maps=ok")
+    return loaded
+
+
+try:
+    if extra_libs:
+        for p in extra_libs:
+            if not p.exists():
+                fail(f"biblioteca inexistente: {p}")
+        paths = extra_libs
+    elif kind == "zlib":
+        paths = [find_one("libz")]
+    elif kind == "openssl":
+        paths = [find_one("libcrypto"), find_one("libssl")]
+    elif kind == "libiconv":
+        paths = [find_one("libiconv")]
+    else:
+        fail(f"tipo de biblioteca desconocido: {kind}")
+    loaded = load_libs(paths)
+    lib = loaded[0][1]
+
+    if kind == "zlib":
+        lib.zlibVersion.restype = ctypes.c_char_p
+        version = lib.zlibVersion().decode("utf-8", "replace")
+        if mode == "exec":
+            print(f"exec-ok zlib version={version}")
+        else:
+            data = b"canary-zlib-roundtrip"
+            lib.compress.argtypes = [ctypes.c_void_p,
+                                     ctypes.POINTER(ctypes.c_ulong),
+                                     ctypes.c_void_p, ctypes.c_ulong]
+            lib.compress.restype = ctypes.c_int
+            lib.uncompress.argtypes = [ctypes.c_void_p,
+                                       ctypes.POINTER(ctypes.c_ulong),
+                                       ctypes.c_void_p, ctypes.c_ulong]
+            lib.uncompress.restype = ctypes.c_int
+            cbuf = ctypes.create_string_buffer(1024)
+            clen = ctypes.c_ulong(1024)
+            src = ctypes.create_string_buffer(data, len(data))
+            rc = lib.compress(cbuf, ctypes.byref(clen),
+                              ctypes.cast(src, ctypes.c_void_p),
+                              ctypes.c_ulong(len(data)))
+            if rc != 0:
+                fail(f"compress rc={rc}")
+            ubuf = ctypes.create_string_buffer(1024)
+            ulen = ctypes.c_ulong(1024)
+            rc = lib.uncompress(ubuf, ctypes.byref(ulen),
+                                ctypes.cast(cbuf, ctypes.c_void_p), clen)
+            if rc != 0:
+                fail(f"uncompress rc={rc}")
+            got = ubuf.raw[:ulen.value]
+            if got != data:
+                fail(f"roundtrip distinto: {got!r}")
+            print(f"functional-ok zlib version={version} roundtrip=ok")
+
+    elif kind == "openssl":
+        crypto = loaded[0][1]
+        crypto.OpenSSL_version_num.restype = ctypes.c_ulong
+        crypto.OpenSSL_version.argtypes = [ctypes.c_int]
+        crypto.OpenSSL_version.restype = ctypes.c_char_p
+        num = crypto.OpenSSL_version_num()
+        version = crypto.OpenSSL_version(0).decode("utf-8", "replace")
+        if mode == "exec":
+            print(f"exec-ok openssl version_num={num} version={version} "
+                  f"loaded={len(loaded)} maps=ok")
+        else:
+            crypto.EVP_MD_CTX_new.restype = ctypes.c_void_p
+            crypto.EVP_sha256.restype = ctypes.c_void_p
+            crypto.EVP_DigestInit_ex.argtypes = [ctypes.c_void_p,
+                                                 ctypes.c_void_p,
+                                                 ctypes.c_void_p]
+            crypto.EVP_DigestInit_ex.restype = ctypes.c_int
+            crypto.EVP_DigestUpdate.argtypes = [ctypes.c_void_p,
+                                                ctypes.c_void_p,
+                                                ctypes.c_size_t]
+            crypto.EVP_DigestUpdate.restype = ctypes.c_int
+            crypto.EVP_DigestFinal_ex.argtypes = [
+                ctypes.c_void_p, ctypes.c_char_p,
+                ctypes.POINTER(ctypes.c_uint)]
+            crypto.EVP_DigestFinal_ex.restype = ctypes.c_int
+            crypto.EVP_MD_CTX_free.argtypes = [ctypes.c_void_p]
+            data = b"canary-openssl-functional"
+            ctx = crypto.EVP_MD_CTX_new()
+            if not ctx:
+                fail("EVP_MD_CTX_new devolvió NULL")
+            try:
+                md = crypto.EVP_sha256()
+                if not md:
+                    fail("EVP_sha256 devolvió NULL")
+                if crypto.EVP_DigestInit_ex(ctx, md, None) != 1:
+                    fail("EVP_DigestInit_ex falló")
+                buf = ctypes.create_string_buffer(data, len(data))
+                if crypto.EVP_DigestUpdate(
+                        ctx, ctypes.cast(buf, ctypes.c_void_p),
+                        ctypes.c_size_t(len(data))) != 1:
+                    fail("EVP_DigestUpdate falló")
+                outbuf = ctypes.create_string_buffer(64)
+                outlen = ctypes.c_uint(0)
+                if crypto.EVP_DigestFinal_ex(
+                        ctx, outbuf, ctypes.byref(outlen)) != 1:
+                    fail("EVP_DigestFinal_ex falló")
+                digest = outbuf.raw[:outlen.value]
+            finally:
+                crypto.EVP_MD_CTX_free(ctx)
+            if digest.hex() != hashlib.sha256(data).hexdigest():
+                fail("SHA256 no coincide con hashlib")
+            print(f"functional-ok openssl version={version} sha256=ok")
+
+    elif kind == "libiconv":
+        lib.iconv_open.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+        lib.iconv_open.restype = ctypes.c_void_p
+        lib.iconv_close.argtypes = [ctypes.c_void_p]
+        lib.iconv_close.restype = ctypes.c_int
+        cd = lib.iconv_open(b"UTF-8", b"ISO-8859-1")
+        invalid = (1 << (ctypes.sizeof(ctypes.c_void_p) * 8)) - 1
+        if not cd or cd == invalid:
+            fail("iconv_open UTF-8/ISO-8859-1 falló")
+        if mode == "exec":
+            rc = lib.iconv_close(cd)
+            if rc != 0:
+                fail(f"iconv_close rc={rc}")
+            print("exec-ok libiconv open/close=ok")
+        else:
+            lib.iconv.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_char_p),
+                ctypes.POINTER(ctypes.c_size_t),
+                ctypes.POINTER(ctypes.c_char_p),
+                ctypes.POINTER(ctypes.c_size_t)]
+            lib.iconv.restype = ctypes.c_size_t
+            data = b"caf\xe9"
+            inbuf = ctypes.create_string_buffer(data, len(data))
+            inptr = ctypes.cast(inbuf, ctypes.c_char_p)
+            inleft = ctypes.c_size_t(len(data))
+            outbuf = ctypes.create_string_buffer(128)
+            outptr = ctypes.cast(outbuf, ctypes.c_char_p)
+            outleft = ctypes.c_size_t(128)
+            rc = lib.iconv(cd, ctypes.byref(inptr), ctypes.byref(inleft),
+                           ctypes.byref(outptr), ctypes.byref(outleft))
+            lib.iconv_close(cd)
+            if rc == ctypes.c_size_t(-1).value:
+                fail("iconv devolvió (size_t)-1")
+            got = outbuf.raw[:128 - outleft.value]
+            if got != "café".encode("utf-8"):
+                fail(f"conversión inesperada: {got!r}")
+            print("functional-ok libiconv iso8859-1->utf8=ok")
+except SystemExit:
+    raise
+except Exception as exc:
+    fail(f"excepción: {exc!r}")
+PY
+}
+
 case "${1:-}" in
     --help|-h)
         sed -n '2,58p' "$0" | sed 's/^# \{0,1\}//'
@@ -192,12 +408,85 @@ case "${1:-}" in
         exit 0
         ;;
     --render-manifest)
-        [ $# -eq 6 ] || {
-            echo "uso: $0 --render-manifest RECORDS OUT RUN DATE ARCH" >&2
+        if [ $# -ne 6 ] && [ $# -ne 7 ]; then
+            echo "uso: $0 --render-manifest RECORDS OUT RUN DATE ARCH [STORE]" >&2
+            exit 2
+        fi
+        render_manifest "$2" "$3" "$4" "$5" "$6" "${7:-}"
+        exit $?
+        ;;
+    --probe-lib)
+        [ $# -ge 2 ] || {
+            echo "uso: $0 --probe-lib LIB [--out FILE]" >&2
             exit 2
         }
-        render_manifest "$2" "$3" "$4" "$5" "$6"
-        exit $?
+        probe_lib=$2
+        shift 2
+        probe_out=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --out)
+                    [ $# -ge 2 ] && [ -n "$2" ] || {
+                        echo "falta valor para --out" >&2
+                        exit 2
+                    }
+                    probe_out=$2
+                    shift 2
+                    ;;
+                *)
+                    echo "argumento desconocido para --probe-lib: $1" >&2
+                    exit 2
+                    ;;
+            esac
+        done
+        [ -e "$probe_lib" ] || {
+            echo "biblioteca inexistente: $probe_lib" >&2
+            exit 1
+        }
+        probe_base=$(basename -- "$probe_lib")
+        case "$probe_base" in
+            libz.so*) probe_kind=zlib ;;
+            libcrypto.so*|libssl.so*) probe_kind=openssl ;;
+            libiconv.so*) probe_kind=libiconv ;;
+            *)
+                echo "tipo de biblioteca no reconocido: $probe_base" >&2
+                exit 2
+                ;;
+        esac
+        probe_tmp=$(mktemp -d "${TMPDIR:-/tmp}/canaries-probe.XXXXXX") || exit 1
+        trap 'rm -rf "$probe_tmp"' EXIT
+        write_lib_probe "$probe_tmp/lib_probe.py"
+        probe_py="${PYTHON:-python3}"
+        probe_log="$probe_tmp/result.log"
+        {
+            echo "probe-lib=$probe_lib kind=$probe_kind ld_debug=libs"
+        } > "$probe_log"
+        probe_rc1=0
+        probe_rc2=0
+        LD_DEBUG=libs "$probe_py" "$probe_tmp/lib_probe.py" \
+            exec "$probe_kind" "$probe_tmp" "$probe_lib" \
+            >> "$probe_log" 2>&1 || probe_rc1=$?
+        "$probe_py" "$probe_tmp/lib_probe.py" \
+            functional "$probe_kind" "$probe_tmp" "$probe_lib" \
+            >> "$probe_log" 2>&1 || probe_rc2=$?
+        {
+            echo "exec_rc=$probe_rc1 functional_rc=$probe_rc2"
+        } >> "$probe_log"
+        if [ -n "$probe_out" ]; then
+            mkdir -p -- "$(dirname -- "$probe_out")" 2>/dev/null || true
+            cp -- "$probe_log" "$probe_out" || {
+                echo "no se pudo escribir --out $probe_out" >&2
+                exit 1
+            }
+        fi
+        cat -- "$probe_log"
+        if [ "$probe_rc1" -eq 0 ] && [ "$probe_rc2" -eq 0 ] \
+                && grep -q 'exec-ok' "$probe_log" \
+                && grep -q 'functional-ok' "$probe_log" \
+                && grep -q 'maps=ok' "$probe_log"; then
+            exit 0
+        fi
+        exit 1
         ;;
 esac
 
@@ -316,7 +605,8 @@ fail_all_global() { # reason
         printf 'SKIP: %s functional — omitido por fallo global\n' "$name"
         FAIL=$((FAIL + 1))
     done
-    if render_manifest "$records" "$manifest" "$run_id" "$run_date" "$arch"; then
+    if render_manifest "$records" "$manifest" "$run_id" "$run_date" \
+            "$arch" "${store:-}"; then
         :
     else
         bad "no se pudo escribir el manifiesto fail-closed"
@@ -444,6 +734,51 @@ http2 = false
 connect-timeout = 10
 stalled-download-timeout = 30
 filetransfer-retry-attempts = 3"
+fi
+
+# Preflight de confianza (sin red): la cache publicada debe sustituirse solo
+# con firmas verificadas. Si falta require-sigs, la clave pública o un
+# substituter de la cache, se falla cerrado antes de materializar nada.
+preflight_trust() {
+    local log="$work/preflight-trust.log"
+    local rs="$work/preflight-require-sigs.out"
+    local tpk="$work/preflight-trusted-public-keys.out"
+    local subs="$work/preflight-substituters.out"
+    local failed=0
+    : > "$log"
+    if timeout -k 10 60 nix config show require-sigs > "$rs" 2>> "$log" \
+            && grep -Eq '(^|[[:space:]])(true|1)([[:space:]]|$)' "$rs"; then
+        echo "preflight: require-sigs=true" >> "$log"
+    else
+        echo "preflight: require-sigs no está activo (fail-closed)" >> "$log"
+        failed=1
+    fi
+    if timeout -k 10 60 nix config show trusted-public-keys > "$tpk" \
+            2>> "$log" \
+            && grep -Eq '[A-Za-z0-9._-]+:[A-Za-z0-9+/=]{16,}' "$tpk"; then
+        echo "preflight: trusted-public-keys con clave pública" >> "$log"
+    else
+        echo "preflight: trusted-public-keys ausente o sin clave pública (fail-closed)" >> "$log"
+        failed=1
+    fi
+    if timeout -k 10 60 nix config show substituters > "$subs" 2>> "$log" \
+            && grep -Eq '(^|[[:space:]])(https?|file)://[^[:space:]]+' "$subs"; then
+        echo "preflight: substituters apunta a cache firmada" >> "$log"
+    else
+        echo "preflight: substituters ausente o inválido (fail-closed)" >> "$log"
+        failed=1
+    fi
+    if [ "$failed" -ne 0 ]; then
+        echo "== preflight de confianza Nix FALLÓ (ver $log)" >&2
+        cat "$log" >&2 || true
+        return 1
+    fi
+    echo "== preflight de confianza Nix OK (require-sigs, trusted-public-keys, substituters)"
+    return 0
+}
+
+if ! preflight_trust; then
+    fail_all_global "preflight de confianza Nix falló (require-sigs/trusted-public-keys/substituters; fail-closed)"
 fi
 
 # ------------------------------------------------------------ utilidades ------
@@ -615,190 +950,7 @@ stop_http_server() {
 }
 
 # ------------------------------------------------------ probe bibliotecas ----
-cat > "$work/lib_probe.py" <<'PY'
-import ctypes
-import hashlib
-import sys
-from pathlib import Path
-
-mode, kind, out = sys.argv[1:4]
-libdir = Path(out) / "lib"
-
-
-def fail(msg):
-    sys.stderr.write(f"lib_probe: {msg}\n")
-    raise SystemExit(1)
-
-
-def find_one(prefix):
-    cands = [p for p in sorted(libdir.glob(prefix + ".so*"))
-             if p.exists()]
-    if not cands:
-        fail(f"no existe {prefix}.so* en {libdir}")
-    cands.sort(key=lambda p: (len(p.name), p.name))
-    return cands[0]
-
-
-def load_libs(paths):
-    loaded = []
-    for p in paths:
-        real = str(p.resolve())
-        try:
-            lib = ctypes.CDLL(str(p),
-                              mode=ctypes.RTLD_GLOBAL | ctypes.RTLD_NOW)
-        except OSError as exc:
-            fail(f"dlopen {p}: {exc}")
-        loaded.append((p, lib, real))
-    maps = Path("/proc/self/maps").read_text(errors="replace")
-    for p, _lib, real in loaded:
-        if real not in maps:
-            fail(f"{p} no aparece en /proc/self/maps (real={real})")
-        print(f"loaded={p} real={real} maps=ok")
-    return loaded
-
-
-try:
-    if kind == "zlib":
-        paths = [find_one("libz")]
-    elif kind == "openssl":
-        paths = [find_one("libcrypto"), find_one("libssl")]
-    elif kind == "libiconv":
-        paths = [find_one("libiconv")]
-    else:
-        fail(f"tipo de biblioteca desconocido: {kind}")
-    loaded = load_libs(paths)
-    lib = loaded[0][1]
-
-    if kind == "zlib":
-        lib.zlibVersion.restype = ctypes.c_char_p
-        version = lib.zlibVersion().decode("utf-8", "replace")
-        if mode == "exec":
-            print(f"exec-ok zlib version={version}")
-        else:
-            data = b"canary-zlib-roundtrip"
-            lib.compress.argtypes = [ctypes.c_void_p,
-                                     ctypes.POINTER(ctypes.c_ulong),
-                                     ctypes.c_void_p, ctypes.c_ulong]
-            lib.compress.restype = ctypes.c_int
-            lib.uncompress.argtypes = [ctypes.c_void_p,
-                                       ctypes.POINTER(ctypes.c_ulong),
-                                       ctypes.c_void_p, ctypes.c_ulong]
-            lib.uncompress.restype = ctypes.c_int
-            cbuf = ctypes.create_string_buffer(1024)
-            clen = ctypes.c_ulong(1024)
-            src = ctypes.create_string_buffer(data, len(data))
-            rc = lib.compress(cbuf, ctypes.byref(clen),
-                              ctypes.cast(src, ctypes.c_void_p),
-                              ctypes.c_ulong(len(data)))
-            if rc != 0:
-                fail(f"compress rc={rc}")
-            ubuf = ctypes.create_string_buffer(1024)
-            ulen = ctypes.c_ulong(1024)
-            rc = lib.uncompress(ubuf, ctypes.byref(ulen),
-                                ctypes.cast(cbuf, ctypes.c_void_p), clen)
-            if rc != 0:
-                fail(f"uncompress rc={rc}")
-            got = ubuf.raw[:ulen.value]
-            if got != data:
-                fail(f"roundtrip distinto: {got!r}")
-            print(f"functional-ok zlib version={version} roundtrip=ok")
-
-    elif kind == "openssl":
-        crypto = loaded[0][1]
-        crypto.OpenSSL_version_num.restype = ctypes.c_ulong
-        crypto.OpenSSL_version.argtypes = [ctypes.c_int]
-        crypto.OpenSSL_version.restype = ctypes.c_char_p
-        num = crypto.OpenSSL_version_num()
-        version = crypto.OpenSSL_version(0).decode("utf-8", "replace")
-        if mode == "exec":
-            print(f"exec-ok openssl version_num={num} version={version} "
-                  f"libssl=maps_ok")
-        else:
-            crypto.EVP_MD_CTX_new.restype = ctypes.c_void_p
-            crypto.EVP_sha256.restype = ctypes.c_void_p
-            crypto.EVP_DigestInit_ex.argtypes = [ctypes.c_void_p,
-                                                 ctypes.c_void_p,
-                                                 ctypes.c_void_p]
-            crypto.EVP_DigestInit_ex.restype = ctypes.c_int
-            crypto.EVP_DigestUpdate.argtypes = [ctypes.c_void_p,
-                                                ctypes.c_void_p,
-                                                ctypes.c_size_t]
-            crypto.EVP_DigestUpdate.restype = ctypes.c_int
-            crypto.EVP_DigestFinal_ex.argtypes = [
-                ctypes.c_void_p, ctypes.c_char_p,
-                ctypes.POINTER(ctypes.c_uint)]
-            crypto.EVP_DigestFinal_ex.restype = ctypes.c_int
-            crypto.EVP_MD_CTX_free.argtypes = [ctypes.c_void_p]
-            data = b"canary-openssl-functional"
-            ctx = crypto.EVP_MD_CTX_new()
-            if not ctx:
-                fail("EVP_MD_CTX_new devolvió NULL")
-            try:
-                md = crypto.EVP_sha256()
-                if not md:
-                    fail("EVP_sha256 devolvió NULL")
-                if crypto.EVP_DigestInit_ex(ctx, md, None) != 1:
-                    fail("EVP_DigestInit_ex falló")
-                buf = ctypes.create_string_buffer(data, len(data))
-                if crypto.EVP_DigestUpdate(
-                        ctx, ctypes.cast(buf, ctypes.c_void_p),
-                        ctypes.c_size_t(len(data))) != 1:
-                    fail("EVP_DigestUpdate falló")
-                outbuf = ctypes.create_string_buffer(64)
-                outlen = ctypes.c_uint(0)
-                if crypto.EVP_DigestFinal_ex(
-                        ctx, outbuf, ctypes.byref(outlen)) != 1:
-                    fail("EVP_DigestFinal_ex falló")
-                digest = outbuf.raw[:outlen.value]
-            finally:
-                crypto.EVP_MD_CTX_free(ctx)
-            if digest.hex() != hashlib.sha256(data).hexdigest():
-                fail("SHA256 no coincide con hashlib")
-            print(f"functional-ok openssl version={version} sha256=ok")
-
-    elif kind == "libiconv":
-        lib.iconv_open.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-        lib.iconv_open.restype = ctypes.c_void_p
-        lib.iconv_close.argtypes = [ctypes.c_void_p]
-        lib.iconv_close.restype = ctypes.c_int
-        cd = lib.iconv_open(b"UTF-8", b"ISO-8859-1")
-        invalid = (1 << (ctypes.sizeof(ctypes.c_void_p) * 8)) - 1
-        if not cd or cd == invalid:
-            fail("iconv_open UTF-8/ISO-8859-1 falló")
-        if mode == "exec":
-            rc = lib.iconv_close(cd)
-            if rc != 0:
-                fail(f"iconv_close rc={rc}")
-            print("exec-ok libiconv open/close=ok")
-        else:
-            lib.iconv.argtypes = [
-                ctypes.c_void_p,
-                ctypes.POINTER(ctypes.c_char_p),
-                ctypes.POINTER(ctypes.c_size_t),
-                ctypes.POINTER(ctypes.c_char_p),
-                ctypes.POINTER(ctypes.c_size_t)]
-            lib.iconv.restype = ctypes.c_size_t
-            data = b"caf\xe9"
-            inbuf = ctypes.create_string_buffer(data, len(data))
-            inptr = ctypes.cast(inbuf, ctypes.c_char_p)
-            inleft = ctypes.c_size_t(len(data))
-            outbuf = ctypes.create_string_buffer(128)
-            outptr = ctypes.cast(outbuf, ctypes.c_char_p)
-            outleft = ctypes.c_size_t(128)
-            rc = lib.iconv(cd, ctypes.byref(inptr), ctypes.byref(inleft),
-                           ctypes.byref(outptr), ctypes.byref(outleft))
-            lib.iconv_close(cd)
-            if rc == ctypes.c_size_t(-1).value:
-                fail("iconv devolvió (size_t)-1")
-            got = outbuf.raw[:128 - outleft.value]
-            if got != "café".encode("utf-8"):
-                fail(f"conversión inesperada: {got!r}")
-            print("functional-ok libiconv iso8859-1->utf8=ok")
-except SystemExit:
-    raise
-except Exception as exc:
-    fail(f"excepción: {exc!r}")
-PY
+write_lib_probe "$work/lib_probe.py"
 
 # --------------------------------------------------------- checks por canario -
 run_canary_checks() { # name out expected
@@ -1654,7 +1806,8 @@ for spec in "${CANARY_SPECS[@]}"; do
         "$ex_expected" "$FU_OP" "$FU_NOTE" "android-canaries-logs/$name.log"
 done
 
-if render_manifest "$records" "$manifest" "$run_id" "$run_date" "$arch"; then
+if render_manifest "$records" "$manifest" "$run_id" "$run_date" \
+        "$arch" "$store"; then
     echo "== manifiesto de evidencia: $manifest"
 else
     bad "no se pudo escribir el manifiesto fail-closed"

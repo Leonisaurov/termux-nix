@@ -7,8 +7,10 @@ ci/android-canaries.sh --render-manifest (incluido fail-closed) y su
 compatibilidad con scripts/validate-catalog.py --evidence usando fixtures
 locales deterministas.
 """
+import ctypes.util
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -116,6 +118,77 @@ class ScriptStaticTests(unittest.TestCase):
         self.assertIn("if [ -z \"$run_id\" ]", text)
         self.assertIn("if [ -z \"$run_date\" ]", text)
         self.assertIn('if [ "$arch" != "x86_64" ]', text)
+        # La sonda usa os.RTLD_* (ctypes no expone RTLD_NOW en CPython 3.14).
+        self.assertIn("import os", text)
+        self.assertIn('getattr(os, "RTLD_NOW"', text)
+        self.assertIn('getattr(os, "RTLD_GLOBAL"', text)
+        self.assertNotIn("ctypes.RTLD_NOW", text)
+        self.assertNotIn("ctypes.RTLD_GLOBAL", text)
+
+    def test_preflight_confianza_antes_de_builds(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("preflight_trust()", text)
+        self.assertIn("nix config show require-sigs", text)
+        self.assertIn("nix config show trusted-public-keys", text)
+        self.assertIn("nix config show substituters", text)
+        self.assertIn("require-sigs=true", text)
+        self.assertIn("trusted-public-keys con clave pública", text)
+        self.assertIn("substituters apunta a cache firmada", text)
+        self.assertIn("if ! preflight_trust; then", text)
+        self.assertIn("fail_all_global \"preflight de confianza Nix falló", text)
+        self.assertLess(text.index("if ! preflight_trust; then"),
+                        text.index("# --------------------------------------------------- fase 1: materialización --"))
+
+
+class ProbeLibTests(unittest.TestCase):
+    def host_libz(self):
+        name = ctypes.util.find_library("z")
+        if not name:
+            return None
+        if "/" in name and Path(name).exists():
+            return Path(name)
+        for d in ("/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
+                  "/lib64", "/usr/lib64", "/lib", "/usr/lib"):
+            cand = Path(d) / name
+            if cand.exists():
+                return cand
+        proc = run(["ldconfig", "-p"])
+        for line in proc.stdout.splitlines():
+            if name in line and "=>" in line:
+                cand = Path(line.split("=>", 1)[1].strip())
+                if cand.exists():
+                    return cand
+        return None
+
+    def test_probe_lib_host_misma_sonda_maps_y_funcional(self):
+        lib = self.host_libz()
+        if lib is None:
+            self.skipTest("libz del host no disponible (ctypes.util.find_library)")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out_log = Path(tmp.name) / "probe.log"
+        proc = run(["bash", str(SCRIPT), "--probe-lib", str(lib),
+                    "--out", str(out_log)])
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        self.assertTrue(out_log.exists())
+        text = out_log.read_text(encoding="utf-8")
+        self.assertIn("probe-lib=", text)
+        self.assertIn("ld_debug=libs", text)
+        self.assertIn("exec-ok zlib", text)
+        self.assertIn("functional-ok zlib", text)
+        self.assertIn("maps=ok", text)
+        self.assertIn("exec_rc=0 functional_rc=0", text)
+
+    def test_probe_lib_fail_closed_ausente_o_no_so(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        proc = run(["bash", str(SCRIPT), "--probe-lib",
+                    str(Path(tmp.name) / "no-existe-libz.so.1")])
+        self.assertNotEqual(proc.returncode, 0)
+        fake = Path(tmp.name) / "libz.so.9"
+        fake.write_text("no es una biblioteca ELF\n", encoding="utf-8")
+        proc2 = run(["bash", str(SCRIPT), "--probe-lib", str(fake)])
+        self.assertNotEqual(proc2.returncode, 0)
 
 
 class WorkflowTests(unittest.TestCase):
@@ -158,14 +231,41 @@ class WorkflowTests(unittest.TestCase):
         ext_text = extract["run"]
         for token in ("adb exec-out", "android-canaries-evidence.json",
                       "android-canaries-logs.tar.gz",
+                      "android-canaries-pkg-update.log",
                       "$RUNNER_TEMP/canaries-evidence.json",
-                      "$RUNNER_TEMP/canaries-logs.tar.gz"):
+                      "$RUNNER_TEMP/canaries-logs.tar.gz",
+                      "$RUNNER_TEMP/canaries-pkg-update.log",
+                      "extract_fail=1", "exit 1"):
             self.assertIn(token, ext_text)
+        self.assertNotIn("|| true", ext_text)
+        self.assertIn("FAIL: evidencia de canarios incompleta", ext_text)
 
         upload = self.step_named("Upload evidence")["with"]["path"]
         for name in ("canaries.log", "canaries-evidence.json",
-                     "canaries-logs.tar.gz"):
+                     "canaries-logs.tar.gz", "canaries-pkg-update.log"):
             self.assertIn("${{ runner.temp }}/" + name, upload)
+
+    def test_extract_canaries_falla_si_adb_falla(self):
+        extract = self.step_named("Extract canaries evidence")["run"]
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        bindir = base / "bin"
+        runner = base / "runner"
+        bindir.mkdir()
+        runner.mkdir()
+        (runner / "canaries.log").write_text("salida\n", encoding="utf-8")
+        fake_adb = bindir / "adb"
+        fake_adb.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        fake_adb.chmod(0o755)
+        env = dict(os.environ)
+        env["PATH"] = f"{bindir}:{env.get('PATH', '')}"
+        env["RUNNER_TEMP"] = str(runner)
+        proc = run(["bash", "-c", extract], env=env)
+        self.assertNotEqual(proc.returncode, 0,
+                            msg="extract debe fallar si adb falla")
+        self.assertFalse((runner / "canaries-evidence.json").exists())
+        self.assertFalse((runner / "canaries-logs.tar.gz").exists())
 
         validate = self.step_named(
             "Validate API/page_size and resolve system image")
@@ -196,14 +296,17 @@ class ManifestTests(unittest.TestCase):
                 f"{digest[:32]}-termux-{name}-{version}-x86_64")
 
     def render(self, records, run_id="9001", date="2026-12-18",
-               arch=ARCH, out=None):
+               arch=ARCH, out=None, store=None):
         out = out or (self.tmp / "evidence.json")
         if out.exists():
             out.unlink()
-        proc = run([
+        cmd = [
             "bash", str(SCRIPT), "--render-manifest", str(records),
             str(out), run_id, date, arch,
-        ])
+        ]
+        if store is not None:
+            cmd.append(store)
+        proc = run(cmd)
         return proc, out
 
     def write_records(self, rows, name="records.tsv"):
@@ -328,6 +431,25 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(report["summary"]["by_state"]["executable"], 1)
         self.assertEqual(report["summary"]["by_state"]["installable"], 1)
 
+    def test_render_manifest_store_configurado(self):
+        custom = "/opt/canary-store"
+        sp = custom + "/" + "b" * 32 + "-termux-hello-1.0-x86_64"
+        rows = [
+            ["hello", "executable", "pass", "0", sp, sp, "hello --version",
+             "", "android-canaries-logs/hello.log"],
+            ["hello", "functional", "pass", "0", sp, sp, "hello",
+             "", "android-canaries-logs/hello.log"],
+        ]
+        records = self.write_records(rows)
+        proc, out = self.render(records, store=custom,
+                                out=self.tmp / "custom-ok.json")
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        self.assertTrue(out.exists())
+        # El mismo outPath fuera del store por defecto debe rechazarse.
+        proc2, out2 = self.render(records, out=self.tmp / "custom-bad.json")
+        self.assertNotEqual(proc2.returncode, 0)
+        self.assertFalse(out2.exists())
+
     def test_render_manifest_fail_closed(self):
         sp = self.store_path("hello", "1.0")
         base_rows = [
@@ -345,6 +467,8 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         self.assertTrue(out.exists())
 
+        sp2 = self.store_path("hello", "2.0")
+        other_store = "/nix/store/" + "a" * 32 + "-termux-hello-1.0-x86_64"
         cases = {
             "status_vacio": (lambda r: r[0].__setitem__(2, ""), "9001",
                              "2026-12-18", ARCH),
@@ -356,10 +480,30 @@ class ManifestTests(unittest.TestCase):
                                "2026-12-18", ARCH),
             "pass_out_distinto": (lambda r: r[0].__setitem__(4, sp + "-x"),
                                   "9001", "2026-12-18", ARCH),
+            "pass_out_otro_store": (
+                lambda r: (r[0].__setitem__(4, other_store),
+                           r[0].__setitem__(5, other_store)),
+                "9001", "2026-12-18", ARCH),
+            "pass_expected_distinto": (lambda r: r[0].__setitem__(5, sp2),
+                                       "9001", "2026-12-18", ARCH),
+            "pass_expected_vacio": (lambda r: r[0].__setitem__(5, ""),
+                                    "9001", "2026-12-18", ARCH),
             "pass_rc_no_cero": (lambda r: r[0].__setitem__(3, "1"), "9001",
                                 "2026-12-18", ARCH),
             "pass_sin_operacion": (lambda r: r[0].__setitem__(6, ""), "9001",
                                    "2026-12-18", ARCH),
+            "func_pass_exec_fail": (
+                lambda r: (r[0].__setitem__(2, "fail"),
+                           r[0].__setitem__(3, "1")),
+                "9001", "2026-12-18", ARCH),
+            "func_pass_exec_skip": (
+                lambda r: (r[0].__setitem__(2, "skip"),
+                           r[0].__setitem__(3, "0")),
+                "9001", "2026-12-18", ARCH),
+            "fail_out_fuera_store": (
+                lambda r: (r[0].__setitem__(2, "fail"),
+                           r[0].__setitem__(4, "/tmp/falso")),
+                "9001", "2026-12-18", ARCH),
             "falta_functional": (lambda r: r.pop(1), "9001",
                                  "2026-12-18", ARCH),
             "run_vacio": (lambda r: None, "", "2026-12-18", ARCH),

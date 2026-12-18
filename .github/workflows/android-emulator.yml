@@ -907,35 +907,72 @@ jobs:
         if: always() && !cancelled() && inputs.mode == 'canaries'
         run: |
           set -uo pipefail
+          extract_fail=0
           rm -f "$RUNNER_TEMP/canaries-evidence.json" \
                 "$RUNNER_TEMP/canaries-logs.tar.gz" \
+                "$RUNNER_TEMP/canaries-pkg-update.log" \
                 "$RUNNER_TEMP/canaries-extract.err"
-          if adb exec-out run-as com.termux cat \
+          : > "$RUNNER_TEMP/canaries-extract.err"
+          if ! timeout 60 adb exec-out run-as com.termux cat \
               files/home/android-canaries-evidence.json \
               > "$RUNNER_TEMP/canaries-evidence.json" \
-              2> "$RUNNER_TEMP/canaries-extract.err"; then
-            [ -s "$RUNNER_TEMP/canaries-evidence.json" ] || rm -f "$RUNNER_TEMP/canaries-evidence.json"
-          else
+              2>> "$RUNNER_TEMP/canaries-extract.err"; then
+            echo "FAIL: no se pudo extraer android-canaries-evidence.json vía adb" >&2
             rm -f "$RUNNER_TEMP/canaries-evidence.json"
+            extract_fail=1
           fi
           if [ ! -s "$RUNNER_TEMP/canaries-evidence.json" ]; then
-            echo "AVISO: manifiesto de canarios ausente en el dispositivo (sin PASS)" \
-              | tee -a "$RUNNER_TEMP/canaries-extract.err" >&2
+            echo "FAIL: manifiesto de canarios ausente o vacío (sin PASS)" >&2
+            rm -f "$RUNNER_TEMP/canaries-evidence.json"
+            extract_fail=1
           fi
-          timeout 120 adb shell run-as com.termux \
-            files/usr/bin/tar -C files/home -czf \
-            files/home/android-canaries-logs.tar.gz android-canaries-logs \
-            >> "$RUNNER_TEMP/canaries-extract.err" 2>&1 || true
-          timeout 120 adb exec-out run-as com.termux cat \
-            files/home/android-canaries-logs.tar.gz \
-            > "$RUNNER_TEMP/canaries-logs.tar.gz" \
-            2>> "$RUNNER_TEMP/canaries-extract.err" || true
-          if [ ! -s "$RUNNER_TEMP/canaries-logs.tar.gz" ]; then
+          if ! timeout 120 adb shell run-as com.termux \
+              files/usr/bin/tar -C files/home -czf \
+              files/home/android-canaries-logs.tar.gz android-canaries-logs \
+              >> "$RUNNER_TEMP/canaries-extract.err" 2>&1; then
+            echo "FAIL: no se pudieron empaquetar android-canaries-logs en el dispositivo" >&2
+            extract_fail=1
+          fi
+          if ! timeout 120 adb exec-out run-as com.termux cat \
+              files/home/android-canaries-logs.tar.gz \
+              > "$RUNNER_TEMP/canaries-logs.tar.gz" \
+              2>> "$RUNNER_TEMP/canaries-extract.err"; then
+            echo "FAIL: no se pudo extraer android-canaries-logs.tar.gz vía adb" >&2
             rm -f "$RUNNER_TEMP/canaries-logs.tar.gz"
+            extract_fail=1
           fi
-          ls -l "$RUNNER_TEMP/canaries-evidence.json" \
-            "$RUNNER_TEMP/canaries-logs.tar.gz" \
-            "$RUNNER_TEMP/canaries.log" 2>/dev/null || true
+          if [ ! -s "$RUNNER_TEMP/canaries-logs.tar.gz" ]; then
+            echo "FAIL: tarball de logs de canarios ausente o vacío" >&2
+            rm -f "$RUNNER_TEMP/canaries-logs.tar.gz"
+            extract_fail=1
+          fi
+          # Log opcional de pkg update, si el script llegó a generarlo.
+          if timeout 30 adb shell run-as com.termux test -f \
+              files/home/android-canaries-pkg-update.log >/dev/null 2>&1; then
+            if ! timeout 60 adb exec-out run-as com.termux cat \
+                files/home/android-canaries-pkg-update.log \
+                > "$RUNNER_TEMP/canaries-pkg-update.log" \
+                2>> "$RUNNER_TEMP/canaries-extract.err"; then
+              echo "AVISO: no se pudo extraer android-canaries-pkg-update.log" >&2
+              rm -f "$RUNNER_TEMP/canaries-pkg-update.log"
+            elif [ ! -s "$RUNNER_TEMP/canaries-pkg-update.log" ]; then
+              rm -f "$RUNNER_TEMP/canaries-pkg-update.log"
+            fi
+          fi
+          if [ ! -s "$RUNNER_TEMP/canaries.log" ]; then
+            echo "FAIL: canaries.log ausente o vacío (adb/script sin salida)" >&2
+            extract_fail=1
+          fi
+          if [ "$extract_fail" -ne 0 ]; then
+            echo "FAIL: evidencia de canarios incompleta; el run no puede quedar verde" >&2
+            exit 1
+          fi
+          for f in "$RUNNER_TEMP/canaries-evidence.json" \
+              "$RUNNER_TEMP/canaries-logs.tar.gz" \
+              "$RUNNER_TEMP/canaries.log" \
+              "$RUNNER_TEMP/canaries-pkg-update.log"; do
+            if [ -e "$f" ]; then ls -l "$f"; fi
+          done
 
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
@@ -1080,6 +1117,7 @@ jobs:
             ${{ runner.temp }}/canaries.log
             ${{ runner.temp }}/canaries-evidence.json
             ${{ runner.temp }}/canaries-logs.tar.gz
+            ${{ runner.temp }}/canaries-pkg-update.log
             ${{ runner.temp }}/canaries-extract.err
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/termux-16k-upstream.log
