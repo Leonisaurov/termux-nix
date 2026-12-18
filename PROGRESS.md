@@ -3583,3 +3583,81 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   (recovery integrado) pendiente de lanzar lint/CI al integrar recovery. B6
   sigue bloqueado hasta medición real en teléfono (`tx status` offline).
   `verified-s2` sin cambios; no se borran ni automatizan NAR.
+
+## Sesión M20-final (2026-12-18): canarios AVD reales, lote S2 estático y CI final
+
+**Objetivo**: cerrar la evidencia M20 con canarios AVD reales (`mode=canaries`),
+el lote S2 estático y el estado CI final sobre `main` `3028358`; mantener
+honestidad sobre B6 (bloqueado), B22/16 KiB (sin PASS), `verified-s2` sin
+cambios y no declarar release consolidada ni Native UX (pendientes de
+integrar).
+
+### Hechos / comandos verificados
+
+- **Canarios AVD `mode=canaries` run `50404236566`** sobre main `3028358`,
+  bootstrap **m19**, APK release v0.118.3, AVD x86_64 API33 4 KiB,
+  `release_tag=m19`: **success**. `canaries-x86_64-50404236566.log`:
+  **57 PASS, 0 FAIL, 1 SKIP** (`RESULTADO: FAILS=0`); `canaries-evidence.json`
+  id `canaries-x86_64-50404236566`, 22 canarios (8 familias), **22/22
+  executable PASS**, **21/21 functional PASS**, `nano` functional **SKIP**
+  honesto (sin edición headless). Incluye carga real de bibliotecas
+  ctypes/`/proc/self/maps`/`LD_DEBUG` (libiconv/openssl/zlib) y operaciones
+  reales (hello, jq, git, clang con sysroot, cmake+Ninja con
+  `ndk-sysroot`+PREFIX, ninja, vim/neovim headless, python zlib, node sha256,
+  openjdk-21 javac+java, ffmpeg lavfi, mpv WAV null, curl/wget HTTP loopback,
+  openssh keygen/ssh -G, bash, zsh). Preflight de confianza OK y `nix build
+  --max-jobs 0` materializó outPaths publicados; `pkg update` snapshot
+  `9ae1aa95…` 3067 paquetes. Evidencia en `docs/evidence/m20/`:
+  `canaries-x86_64-50404236566.log` (14,513 B), `canaries-evidence.json`
+  (28,683 B), `canaries-logs.tar.gz` (8,971 B) y
+  `validate-canaries-x86_64.json` (16,086 B).
+- **Validación local** con checkpoint recuperado x86
+  (`catalog-done-x86_64.recovered.tsv`), `catalog.tsv`, índice x86 y
+  `--evidence canaries-evidence.json`: `rc=0`, `ok=true`, `errors=0`,
+  `contradictions=0`; `functional=20`, `executable=1` (nano),
+  `autonomous-verified=2` (`ripgrep`, `zlib`; `zlib` con evidencia funcional y
+  estado S2 verificado), `installable=3040`, `incompatible=1`
+  (`octomap-static`), `published=0`, `invalid=0`, `partial=0`, total 3064.
+  El informe original `validate-x86_64.json` (4,656,331 B) no se versiona.
+- **Run previo `50401482262`**: 18 PASS / 4 FAIL reales (`libiconv` símbolo
+  equivocado, `cmake` sin PREFIX, `vim` ruta `libexec/vim/vim`, `neovim`
+  wrapper S1), corregidos en `1268064`/main `3028358`; se conserva como
+  histórico, no como evidencia PASS.
+- **Lote S2 estático** (`flake-eval` `50401753095` success, x86_64 y
+  aarch64): `ci/s2-canaries.sh` default ampliado a 19 canarios (13 base +
+  `zstd`, `liblzma`, `xz-utils`, `pcre2`, `gzip`, `bzip2`); clasificación
+  **19/19 en ambas arquitecturas**: 0 `autonomous`, 6 `path-adaptable`
+  (`ripgrep`, `zlib`, `liblzma`, `xz-utils`, `pcre2`, `bzip2`), 8
+  `rebuild-required` (`hello`, `libiconv`, `openssl`, `python`, `zstd`,
+  `gzip`, `coreutils`, `curl`), 5 `special` (`bash`, `git`, `jq`, `nano`,
+  `neovim`); `verified-s2` existentes intactos, sin recetas/verificaciones
+  nuevas; aarch64 runtime y 16 KiB pendientes. JSON copiados:
+  `docs/evidence/m20/s2-canaries-x86_64-50401753095.json` (4,304 B) y
+  `s2-canaries-aarch64-50401753095.json` (4,325 B).
+- **Recovery evidence**: `docs/evidence/m20/report-x86_64.json` (29,813 B) y
+  `report-aarch64-summary.json` (5,128 B; original 84,784 B no versionado);
+  cifras/hashes ya documentados en la Sesión M20 y `docs/CATALOG-SYNC.md`:
+  x86_64 0 errores/3061 installable/1 incompatible/2 autonomous-verified/0
+  published; aarch64 0 errores/3067 installable/1 incompatible/1 published
+  (`gitea` 28.5.0 vs 28.4.0).
+- **CI final**: `lint` `50404227483` success sobre `3028358`; `lint`
+  `50398577443` success `b431e14`; `lint` `50401476137` success `6451d7a`;
+  `lint` `50401753200` success `3def2d1`; `flake-eval` `50401753095` success;
+  `catalog` `50401475899` success sin builds (catalog skipped);
+  `android-emulator` canaries `50404236566` success. Histórico previo:
+  `50364392000` success tras failure RSS de `50363543873`; `50365987903`,
+  `50368287729`, `50373726438` success; `50371138721` sin resultado final
+  informado.
+
+### Limitaciones y siguiente paso
+
+- B6 sigue **BLOQUEADO** (`tx status` offline; sin medición en teléfono).
+- B22/16 KiB emulado sigue **sin PASS** (emulación x86_64 defectuosa en
+  kernel: BUG/panic 6.6.50 API35; WARNING `maple_tree.h:748` + timeout 6.12.38
+  API36.1 en `50373734861` 69 PASS/0 FAIL); no bloquea release 4 KiB; aarch64
+  físico 16 KiB y APK oficial v0.118.3 pendientes upstream.
+- `verified-s2` sin cambios (solo `s2-ripgrep` y `s2-zlib` x86_64 4 KiB);
+  no se borran ni automatizan NAR; sin publicar nada.
+- **Release consolidada y Native UX quedan pendientes de integrar**; no se
+  declaran en este cierre. Evidencia y hashes en
+  `docs/evidence/m20/README.md` y `docs/M20-ECOSYSTEM.md`.

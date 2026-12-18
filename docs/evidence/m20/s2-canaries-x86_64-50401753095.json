@@ -1,0 +1,129 @@
+{
+  "arch": "x86_64",
+  "cacheUrl": "https://leonisaurov.github.io/termux-nix/cache/x86_64",
+  "canaries": [
+    "hello",
+    "ripgrep",
+    "jq",
+    "nano",
+    "curl",
+    "git",
+    "neovim",
+    "python",
+    "libiconv",
+    "zlib",
+    "openssl",
+    "coreutils",
+    "bash",
+    "zstd",
+    "liblzma",
+    "xz-utils",
+    "pcre2",
+    "gzip",
+    "bzip2"
+  ],
+  "classes": [
+    "autonomous",
+    "path-adaptable",
+    "wrapper",
+    "rebuild-required",
+    "special"
+  ],
+  "mode": "canaries",
+  "omitted": {},
+  "packages": {
+    "bash": {
+      "class": "special",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64"
+    },
+    "bzip2": {
+      "class": "path-adaptable",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/97pniw14hhfi8fhzk840p4nzhv2p3zip-termux-bzip2-1.0.8-8-x86_64"
+    },
+    "coreutils": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/qjji8081m5czyw5zmdg4x8lnr3zy9x7l-termux-coreutils-9.12-1-x86_64"
+    },
+    "curl": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/c3zizhxqhxkxba3whzjiwsg3pbn0jsj5-termux-curl-8.24.0-1-x86_64"
+    },
+    "git": {
+      "class": "special",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/7ialjklh5aks1ya34s1pmz7wxyaw1ybz-termux-git-2.56.1-2-x86_64"
+    },
+    "gzip": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/77nbnlp0nl7jd0806b6y07y1n41z817g-termux-gzip-1.15-x86_64"
+    },
+    "hello": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64"
+    },
+    "jq": {
+      "class": "special",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64"
+    },
+    "libiconv": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64"
+    },
+    "liblzma": {
+      "class": "path-adaptable",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/k52iighj0rnkgdb30pgkpk0gx01k3n5p-termux-liblzma-5.8.5-x86_64"
+    },
+    "nano": {
+      "class": "special",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/wck95gkgx2a9v727fl47d7lv2xn9dr6n-termux-nano-9.4-x86_64"
+    },
+    "neovim": {
+      "class": "special",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/9r1pv84drzhn70i06s143c1rjvkhcsjw-termux-neovim-0.13.0-1-x86_64"
+    },
+    "openssl": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64"
+    },
+    "pcre2": {
+      "class": "path-adaptable",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/a9lndig88kv7nlrf9rihwbpg3kshjs6b-termux-pcre2-10.50-x86_64"
+    },
+    "python": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/svrflfp04w3y5bi9x3vnvx8w1yyq6b4k-termux-python-3.14.10-3-x86_64"
+    },
+    "ripgrep": {
+      "class": "path-adaptable",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/h4dnmnk8hfhbh2pkfma4vcp1i30gsjli-termux-ripgrep-16.0.0-x86_64"
+    },
+    "xz-utils": {
+      "class": "path-adaptable",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/kgwbiqyw1pgmqxzz383i3pidyi2na12h-termux-xz-utils-5.8.5-x86_64"
+    },
+    "zlib": {
+      "class": "path-adaptable",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64"
+    },
+    "zstd": {
+      "class": "rebuild-required",
+      "storePath": "/data/data/com.termux/files/usr/nix/store/xwvh7xpfjlq8hd8jxi10z5d9z5n0ydhn-termux-zstd-1.6.0-x86_64"
+    }
+  },
+  "prefix": "/data/data/com.termux/files/usr",
+  "run": "50401753095",
+  "schema": 1,
+  "storeDir": "/data/data/com.termux/files/usr/nix/store",
+  "summary": {
+    "by_class": {
+      "autonomous": 0,
+      "path-adaptable": 6,
+      "rebuild-required": 8,
+      "special": 5,
+      "wrapper": 0
+    },
+    "catalog": 19,
+    "classified": 19,
+    "omitted": 0,
+    "requested": 19
+  }
+}

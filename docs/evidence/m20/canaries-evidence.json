@@ -1,0 +1,625 @@
+{
+  "arch": "x86_64",
+  "date": "2026-12-18",
+  "entries": {
+    "bash": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#bash.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64",
+        "log": "android-canaries-logs/bash.log",
+        "note": "",
+        "operation": "bash --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#bash.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64",
+        "log": "android-canaries-logs/bash.log",
+        "note": "",
+        "operation": "bash -c operación con variable/printf",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "clang": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#clang.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/30vqs49xapmbmmgll37pdb3xcsl9dy24-termux-clang-21.1.8-3-x86_64",
+        "log": "android-canaries-logs/clang.log",
+        "note": "",
+        "operation": "clang --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/30vqs49xapmbmmgll37pdb3xcsl9dy24-termux-clang-21.1.8-3-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#clang.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/30vqs49xapmbmmgll37pdb3xcsl9dy24-termux-clang-21.1.8-3-x86_64",
+        "log": "android-canaries-logs/clang.log",
+        "note": "",
+        "operation": "clang compila y ejecuta fixture C con sysroot/toolchain del catálogo",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/30vqs49xapmbmmgll37pdb3xcsl9dy24-termux-clang-21.1.8-3-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "cmake": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#cmake.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/ldi561mz5i19ymix4wjwh9r1b67x9xz0-termux-cmake-4.5.1-x86_64",
+        "log": "android-canaries-logs/cmake.log",
+        "note": "",
+        "operation": "cmake --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/ldi561mz5i19ymix4wjwh9r1b67x9xz0-termux-cmake-4.5.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#cmake.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/ldi561mz5i19ymix4wjwh9r1b67x9xz0-termux-cmake-4.5.1-x86_64",
+        "log": "android-canaries-logs/cmake.log",
+        "note": "",
+        "operation": "cmake -G Ninja configure + cmake --build target trivial (PREFIX=ndk-sysroot)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/ldi561mz5i19ymix4wjwh9r1b67x9xz0-termux-cmake-4.5.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "curl": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#curl.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/c3zizhxqhxkxba3whzjiwsg3pbn0jsj5-termux-curl-8.24.0-1-x86_64",
+        "log": "android-canaries-logs/curl.log",
+        "note": "",
+        "operation": "curl --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/c3zizhxqhxkxba3whzjiwsg3pbn0jsj5-termux-curl-8.24.0-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#curl.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/c3zizhxqhxkxba3whzjiwsg3pbn0jsj5-termux-curl-8.24.0-1-x86_64",
+        "log": "android-canaries-logs/curl.log",
+        "note": "",
+        "operation": "curl GET http loopback 127.0.0.1 offline",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/c3zizhxqhxkxba3whzjiwsg3pbn0jsj5-termux-curl-8.24.0-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "ffmpeg": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#ffmpeg.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/00sap1j0z1wkjwny8p0dkzisld96ygjd-termux-ffmpeg-9.1-5-x86_64",
+        "log": "android-canaries-logs/ffmpeg.log",
+        "note": "",
+        "operation": "ffmpeg -version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/00sap1j0z1wkjwny8p0dkzisld96ygjd-termux-ffmpeg-9.1-5-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#ffmpeg.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/00sap1j0z1wkjwny8p0dkzisld96ygjd-termux-ffmpeg-9.1-5-x86_64",
+        "log": "android-canaries-logs/ffmpeg.log",
+        "note": "",
+        "operation": "ffmpeg lavfi sine -> null",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/00sap1j0z1wkjwny8p0dkzisld96ygjd-termux-ffmpeg-9.1-5-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "git": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#git.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/7ialjklh5aks1ya34s1pmz7wxyaw1ybz-termux-git-2.56.1-2-x86_64",
+        "log": "android-canaries-logs/git.log",
+        "note": "",
+        "operation": "git --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/7ialjklh5aks1ya34s1pmz7wxyaw1ybz-termux-git-2.56.1-2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#git.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/7ialjklh5aks1ya34s1pmz7wxyaw1ybz-termux-git-2.56.1-2-x86_64",
+        "log": "android-canaries-logs/git.log",
+        "note": "",
+        "operation": "git init/add/commit y rev-parse HEAD",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/7ialjklh5aks1ya34s1pmz7wxyaw1ybz-termux-git-2.56.1-2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "hello": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#hello.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64",
+        "log": "android-canaries-logs/hello.log",
+        "note": "",
+        "operation": "hello --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#hello.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64",
+        "log": "android-canaries-logs/hello.log",
+        "note": "",
+        "operation": "hello (salida Hello, world!)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "jq": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#jq.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64",
+        "log": "android-canaries-logs/jq.log",
+        "note": "",
+        "operation": "jq --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#jq.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64",
+        "log": "android-canaries-logs/jq.log",
+        "note": "",
+        "operation": "jq -cn --arg name canaria '{msg:$name,sum:(2+3)}'",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "libiconv": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#libiconv.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64",
+        "log": "android-canaries-logs/libiconv.log",
+        "note": "",
+        "operation": "libiconv: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#libiconv.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64",
+        "log": "android-canaries-logs/libiconv.log",
+        "note": "",
+        "operation": "libiconv: operación real sobre la biblioteca del output",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "mpv": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#mpv.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/pjk7ail42craa31czayr8hxgbfc8pv19-termux-mpv-0.42.0-x86_64",
+        "log": "android-canaries-logs/mpv.log",
+        "note": "",
+        "operation": "mpv --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/pjk7ail42craa31czayr8hxgbfc8pv19-termux-mpv-0.42.0-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#mpv.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/pjk7ail42craa31czayr8hxgbfc8pv19-termux-mpv-0.42.0-x86_64",
+        "log": "android-canaries-logs/mpv.log",
+        "note": "",
+        "operation": "mpv --no-config --vo=null --ao=null WAV 0.1s",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/pjk7ail42craa31czayr8hxgbfc8pv19-termux-mpv-0.42.0-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "nano": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#nano.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/wck95gkgx2a9v727fl47d7lv2xn9dr6n-termux-nano-9.4-x86_64",
+        "log": "android-canaries-logs/nano.log",
+        "note": "",
+        "operation": "nano --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/wck95gkgx2a9v727fl47d7lv2xn9dr6n-termux-nano-9.4-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#nano.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/wck95gkgx2a9v727fl47d7lv2xn9dr6n-termux-nano-9.4-x86_64",
+        "log": "android-canaries-logs/nano.log",
+        "note": "sin operación funcional headless aplicable",
+        "operation": "nano no tiene edición headless; solo --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/wck95gkgx2a9v727fl47d7lv2xn9dr6n-termux-nano-9.4-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "skip"
+      }
+    },
+    "neovim": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#neovim.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/9r1pv84drzhn70i06s143c1rjvkhcsjw-termux-neovim-0.13.0-1-x86_64",
+        "log": "android-canaries-logs/neovim.log",
+        "note": "",
+        "operation": "libexec/nvim/nvim --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/9r1pv84drzhn70i06s143c1rjvkhcsjw-termux-neovim-0.13.0-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#neovim.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/9r1pv84drzhn70i06s143c1rjvkhcsjw-termux-neovim-0.13.0-1-x86_64",
+        "log": "android-canaries-logs/neovim.log",
+        "note": "",
+        "operation": "libexec/nvim/nvim --headless edición (sustitución + wq)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/9r1pv84drzhn70i06s143c1rjvkhcsjw-termux-neovim-0.13.0-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "ninja": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#ninja.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/klcc12dgzghb8v3s5da72rvcqyvn5iq8-termux-ninja-1.13.2-x86_64",
+        "log": "android-canaries-logs/ninja.log",
+        "note": "",
+        "operation": "ninja --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/klcc12dgzghb8v3s5da72rvcqyvn5iq8-termux-ninja-1.13.2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#ninja.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/klcc12dgzghb8v3s5da72rvcqyvn5iq8-termux-ninja-1.13.2-x86_64",
+        "log": "android-canaries-logs/ninja.log",
+        "note": "",
+        "operation": "ninja builds build.ninja trivial",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/klcc12dgzghb8v3s5da72rvcqyvn5iq8-termux-ninja-1.13.2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "nodejs": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#nodejs.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/wxzllrvn7xgx5p7mlg5ahcdnxh9hq7vb-termux-nodejs-26.15.0-1-x86_64",
+        "log": "android-canaries-logs/nodejs.log",
+        "note": "",
+        "operation": "node --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/wxzllrvn7xgx5p7mlg5ahcdnxh9hq7vb-termux-nodejs-26.15.0-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#nodejs.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/wxzllrvn7xgx5p7mlg5ahcdnxh9hq7vb-termux-nodejs-26.15.0-1-x86_64",
+        "log": "android-canaries-logs/nodejs.log",
+        "note": "",
+        "operation": "node -e sha256 con crypto",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/wxzllrvn7xgx5p7mlg5ahcdnxh9hq7vb-termux-nodejs-26.15.0-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "openjdk-21": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#openjdk-21.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/dipv0m3a9yyalbnj97fss6iydxqynxrk-termux-openjdk-21-21.0.13.1-x86_64",
+        "log": "android-canaries-logs/openjdk-21.log",
+        "note": "",
+        "operation": "java -version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/dipv0m3a9yyalbnj97fss6iydxqynxrk-termux-openjdk-21-21.0.13.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#openjdk-21.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/dipv0m3a9yyalbnj97fss6iydxqynxrk-termux-openjdk-21-21.0.13.1-x86_64",
+        "log": "android-canaries-logs/openjdk-21.log",
+        "note": "",
+        "operation": "javac + java Hello offline",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/dipv0m3a9yyalbnj97fss6iydxqynxrk-termux-openjdk-21-21.0.13.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "openssh": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#openssh.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/jvd773w36jgdg2dq14lvnc74idf5m11h-termux-openssh-10.6p2-1-x86_64",
+        "log": "android-canaries-logs/openssh.log",
+        "note": "",
+        "operation": "ssh -V",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/jvd773w36jgdg2dq14lvnc74idf5m11h-termux-openssh-10.6p2-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#openssh.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/jvd773w36jgdg2dq14lvnc74idf5m11h-termux-openssh-10.6p2-1-x86_64",
+        "log": "android-canaries-logs/openssh.log",
+        "note": "",
+        "operation": "ssh-keygen ed25519 + ssh-keygen -y + ssh -G offline",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/jvd773w36jgdg2dq14lvnc74idf5m11h-termux-openssh-10.6p2-1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "openssl": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#openssl.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64",
+        "log": "android-canaries-logs/openssl.log",
+        "note": "",
+        "operation": "openssl: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#openssl.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64",
+        "log": "android-canaries-logs/openssl.log",
+        "note": "",
+        "operation": "openssl: operación real sobre la biblioteca del output",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "python": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#python.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/svrflfp04w3y5bi9x3vnvx8w1yyq6b4k-termux-python-3.14.10-3-x86_64",
+        "log": "android-canaries-logs/python.log",
+        "note": "",
+        "operation": "python3 --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/svrflfp04w3y5bi9x3vnvx8w1yyq6b4k-termux-python-3.14.10-3-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#python.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/svrflfp04w3y5bi9x3vnvx8w1yyq6b4k-termux-python-3.14.10-3-x86_64",
+        "log": "android-canaries-logs/python.log",
+        "note": "",
+        "operation": "python3 -c zlib roundtrip + sys.version_info",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/svrflfp04w3y5bi9x3vnvx8w1yyq6b4k-termux-python-3.14.10-3-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "vim": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#vim.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/hddiz184d318dmpj3akldj31rfl3v6d3-termux-vim-9.2.1509-x86_64",
+        "log": "android-canaries-logs/vim.log",
+        "note": "",
+        "operation": "libexec/vim/vim --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/hddiz184d318dmpj3akldj31rfl3v6d3-termux-vim-9.2.1509-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#vim.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/hddiz184d318dmpj3akldj31rfl3v6d3-termux-vim-9.2.1509-x86_64",
+        "log": "android-canaries-logs/vim.log",
+        "note": "",
+        "operation": "libexec/vim/vim -es edición headless (sustitución + wq)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/hddiz184d318dmpj3akldj31rfl3v6d3-termux-vim-9.2.1509-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "wget": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#wget.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/qpcrfjy0025smqdnrg4i2f4mxdrbgyp5-termux-wget-1.25.0-2-x86_64",
+        "log": "android-canaries-logs/wget.log",
+        "note": "",
+        "operation": "wget --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/qpcrfjy0025smqdnrg4i2f4mxdrbgyp5-termux-wget-1.25.0-2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#wget.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/qpcrfjy0025smqdnrg4i2f4mxdrbgyp5-termux-wget-1.25.0-2-x86_64",
+        "log": "android-canaries-logs/wget.log",
+        "note": "",
+        "operation": "wget descarga http loopback 127.0.0.1 offline",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/qpcrfjy0025smqdnrg4i2f4mxdrbgyp5-termux-wget-1.25.0-2-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "zlib": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#zlib.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64",
+        "log": "android-canaries-logs/zlib.log",
+        "note": "",
+        "operation": "zlib: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#zlib.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64",
+        "log": "android-canaries-logs/zlib.log",
+        "note": "",
+        "operation": "zlib: operación real sobre la biblioteca del output",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    },
+    "zsh": {
+      "executable": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#zsh.executable",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/01hvm07dpcdri5lncqhbgckr81b0wrh5-termux-zsh-5.9.2-3-x86_64",
+        "log": "android-canaries-logs/zsh.log",
+        "note": "",
+        "operation": "zsh --version",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/01hvm07dpcdri5lncqhbgckr81b0wrh5-termux-zsh-5.9.2-3-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      },
+      "functional": {
+        "arch": "x86_64",
+        "date": "2026-12-18",
+        "evidence": "docs/evidence/m20/canaries-x86_64-50404236566.log#zsh.functional",
+        "expectedOutPath": "/data/data/com.termux/files/usr/nix/store/01hvm07dpcdri5lncqhbgckr81b0wrh5-termux-zsh-5.9.2-3-x86_64",
+        "log": "android-canaries-logs/zsh.log",
+        "note": "",
+        "operation": "zsh -f -c print",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/01hvm07dpcdri5lncqhbgckr81b0wrh5-termux-zsh-5.9.2-3-x86_64",
+        "rc": "0",
+        "run": "50404236566",
+        "status": "pass"
+      }
+    }
+  },
+  "id": "canaries-x86_64-50404236566",
+  "run": "50404236566",
+  "schema": 1
+}

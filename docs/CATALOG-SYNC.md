@@ -305,7 +305,7 @@ catálogo publicado**.
   `python-ctranslate2`), 1760 sin cambios, 0 no recuperables. Salida
   `catalog-done-x86_64.recovered.tsv` (1292549 B, sha256
   `ec1e974a38d43ab36cd088e5ecf9d7581a62f755a20909b8987c9b560d8e17da`);
-  report `report-x86_64.json` (29813 B, sha256
+  report `docs/evidence/m20/report-x86_64.json` (29813 B, sha256
   `f3a5ee5a5497f7becd7ef481a6d9d2afc603a0fc7d978a47905010fa700442d6`) y
   validación `validate-x86_64.json` (4648591 B, sha256
   `b6003e7ef1c68384bd95cd38cbf3651fa147bfb939e7389e949eb19cbfc48388`):
@@ -322,7 +322,10 @@ catálogo publicado**.
   `gitea`. Salida `catalog-done-aarch64.recovered.tsv` (1347179 B, sha256
   `f43922706659c3cc613b03266d54ff1526753bf584373666190252f130adadba`);
   report `report-aarch64.json` (84784 B, sha256
-  `238da472d91542f41fa9edcf0e32fa426a0c10316321fbf35d625a2488848f8f`) y
+  `238da472d91542f41fa9edcf0e32fa426a0c10316321fbf35d625a2488848f8f`);
+  resumen versionado en `docs/evidence/m20/report-aarch64-summary.json`
+  (5128 B, sha256
+  `2466cd99f23f1126fd237937d7847d6215d558a8557a724a0d2808d2c83544a1`) y
   validación `validate-aarch64.json` (4662969 B, sha256
   `497c8b1f316238d68f6a6839f038b251bb7bc5825068b021490b9cdfd298397c`):
   **0 errores, 3067 installable, 1 incompatible (`octomap-static`),
@@ -331,3 +334,39 @@ catálogo publicado**.
 - **Sin publicación**: solo se generan checkpoint recuperado/report validados
   offline en `~/Develop/.tmp/m20-catalog-recovery/`; no se sube ni reemplaza
   nada en Releases/Pages.
+
+## M20 cierre: canarios AVD `mode=canaries` y validación local con evidencia
+
+Run AVD **`50404236566`** sobre `main` `3028358` (bootstrap m19, APK release
+v0.118.3, AVD x86_64 API33 4 KiB, `release_tag=m19`): **success**.
+`canaries-x86_64-50404236566.log`: **57 PASS, 0 FAIL, 1 SKIP**
+(`RESULTADO: FAILS=0`); `canaries-evidence.json` id
+`canaries-x86_64-50404236566`, 22 canarios (8 familias), **22/22 executable
+PASS**, **21/21 functional PASS**, `nano` functional **SKIP** honesto (sin
+edición headless). Incluye carga real de bibliotecas con
+ctypes/`/proc/self/maps`/`LD_DEBUG` (libiconv/openssl/zlib) y operaciones
+reales por canario (hello, jq, git, clang con sysroot, cmake+Ninja con
+`ndk-sysroot`+PREFIX, ninja, vim/neovim headless, python zlib, node sha256,
+openjdk-21, ffmpeg lavfi, mpv WAV null, curl/wget HTTP loopback, openssh,
+bash, zsh); preflight de confianza (`require-sigs`, `trusted-public-keys`
+exacta, `substituters` cache publicada) OK y `nix build --max-jobs 0`
+materializó outPaths publicados; `pkg update` snapshot `9ae1aa95…` 3067
+paquetes.
+
+Validación local con checkpoint recuperado x86
+(`catalog-done-x86_64.recovered.tsv`), `catalog.tsv`, índice x86 y
+`--evidence canaries-evidence.json`: `rc=0`, `ok=true`, `errors=0`,
+`contradictions=0`; `by_state`: `functional=20`, `executable=1` (nano),
+`autonomous-verified=2` (`ripgrep`, `zlib`; `zlib` con evidencia funcional y
+estado S2 verificado), `installable=3040`, `incompatible=1`
+(`octomap-static`), `published=0`, `invalid=0`, `partial=0`, total 3064.
+Resumen compacto versionado en
+`docs/evidence/m20/validate-canaries-x86_64.json` (16086 B, sha256
+`9cbcf3a0014d4d16a5a93c8b8a260d7b37b6a792de6259f31d6e2404dc7c88c2`; el
+informe original `validate-x86_64.json` de 4,656,331 B no se versiona).
+Evidencia del run en `docs/evidence/m20/`: `canaries-x86_64-50404236566.log`
+(14513 B, sha256 `aac84ed3…57c2c1b`), `canaries-evidence.json` (28683 B,
+sha256 `f4506262…ddbe2dd`) y `canaries-logs.tar.gz` (8971 B, sha256
+`397ea1e2…994ef4a`). Run previo `50401482262`: 18 PASS / 4 FAIL reales
+(`libiconv`, `cmake`, `vim`, `neovim`) corregidos en `1268064`/`3028358`;
+histórico, no PASS.

@@ -1,10 +1,11 @@
 # M20-ECOSYSTEM.md — estado M20 al corte 2026-12-18
 
-Documento de síntesis del corte **M20** rebasado sobre `main` `b431e14`
+Documento de síntesis del corte **M20** rebasado sobre `main` `3028358`
 (commits M20 de producto/documentación en `789c24c`; `main` añade `6ac84b9`,
-`69f8dca`, `f20c3e2`, `488e68c` con `264d6b5`+`c0676f5`, `60ddd35`,
-`69d2f9b`, `df8bf28`, `a16b065` y `b431e14` con recovery de deps legacy; sin
-tocar código/workflows/site/pins/recetas en este cierre documental). Cada
+`69f8dca`, `f20c3e2`, `488e68c`, `60ddd35`, `69d2f9b`, `df8bf28`, `a16b065`,
+`b431e14` con recovery de deps legacy y `5192c97`/`2296255`/`86bc1ad`/
+`6451d7a`/`3def2d1`/`1268064`/`3028358` con canarios AVD reales y lote S2;
+sin tocar código/workflows/site/pins/recetas en este cierre documental). Cada
 sección separa **verificado local/CI con
 log** de **diseño/pendiente**. No se declara `verified-s2` nuevo, ni B6
 cerrado, ni PASS del `mode=full` 16 KiB, ni compatibilidad verificada de
@@ -43,6 +44,17 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   aarch64/16 KiB sin evidencia P1; el planificador no mide autonomía real
   (`--autonomy-json` sale de `classify-autonomy.py`; sin él la clase es
   `unknown`).
+- **Lote S2 estático M20** (`flake-eval` `50401753095` success, x86_64 y
+  aarch64): `ci/s2-canaries.sh` default ampliado a **19 canarios** (13 base +
+  `zstd`, `liblzma`, `xz-utils`, `pcre2`, `gzip`, `bzip2`), clasificados
+  **19/19 en ambas arquitecturas**: 0 `autonomous`, 6 `path-adaptable`
+  (`ripgrep`, `zlib`, `liblzma`, `xz-utils`, `pcre2`, `bzip2`), 8
+  `rebuild-required` (`hello`, `libiconv`, `openssl`, `python`, `zstd`,
+  `gzip`, `coreutils`, `curl`), 5 `special` (`bash`, `git`, `jq`, `nano`,
+  `neovim`); `verified-s2` existentes intactos, sin recetas/verificaciones
+  nuevas; aarch64 runtime y 16 KiB pendientes. JSON en
+  `docs/evidence/m20/s2-canaries-x86_64-50401753095.json` y
+  `s2-canaries-aarch64-50401753095.json`.
 
 ## 2. Validación incremental del catálogo publicado
 
@@ -121,6 +133,32 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   sin `--base-url` no hay red. Tras `recover-catalog-deps` los 17 errores
   legacy quedan resueltos en la validación offline (x86/aarch64); la
   validación de ejecución funcional sigue siendo la matriz P1/AVD.
+- **Canarios AVD `mode=canaries` (`50404236566`, success)**: run sobre
+  `main` `3028358`, bootstrap m19, APK release v0.118.3, AVD x86_64 API33
+  4 KiB, `release_tag=m19`. `canaries-x86_64-50404236566.log`: **57 PASS,
+  0 FAIL, 1 SKIP** (`RESULTADO: FAILS=0`); `canaries-evidence.json` id
+  `canaries-x86_64-50404236566`, 22 canarios (8 familias), **22/22 executable
+  PASS**, **21/21 functional PASS**, `nano` functional **SKIP** honesto (sin
+  edición headless). Carga real de bibliotecas con
+  ctypes/`/proc/self/maps`/`LD_DEBUG` (libiconv/openssl/zlib) y operaciones
+  reales por canario (hello, jq, git, clang con sysroot, cmake+Ninja con
+  `ndk-sysroot`+PREFIX, ninja, vim/neovim headless, python zlib, node sha256,
+  openjdk-21, ffmpeg, mpv, curl/wget loopback, openssh, bash, zsh); preflight
+  de confianza OK y `nix build --max-jobs 0` de outPaths publicados;
+  `pkg update` snapshot `9ae1aa95…` 3067 paquetes.
+  - Validación local con checkpoint recuperado x86, `catalog.tsv`, índice x86
+    y `--evidence canaries-evidence.json`: `rc=0`, `ok=true`, `errors=0`,
+    `contradictions=0`; `functional=20`, `executable=1` (nano),
+    `autonomous-verified=2` (`ripgrep`, `zlib`), `installable=3040`,
+    `incompatible=1` (`octomap-static`), `published=0`, total 3064. Resumen
+    `docs/evidence/m20/validate-canaries-x86_64.json`; evidencia individual
+    `canaries-x86_64-50404236566.log`, `canaries-evidence.json` y
+    `canaries-logs.tar.gz`.
+  - Run previo `50401482262`: 18 PASS / 4 FAIL reales (`libiconv` símbolo
+    equivocado, `cmake` sin PREFIX, `vim` ruta `libexec/vim/vim`, `neovim`
+    wrapper S1), corregidos en `1268064`/`3028358`; histórico, no PASS.
+  - Recovery machine-readable en `docs/evidence/m20/report-x86_64.json` y
+    `report-aarch64-summary.json`.
 
 ## 3. Auditoría de compatibilidad externa (`compat-audit.py`)
 
@@ -308,53 +346,50 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   - `python3 -m unittest tests.test_s2_packages tests.test_s2_adapt
     tests.test_gen_flake tests.test_s2_plan tests.test_s2_align` →
     `Ran 77 tests in 12.352s / OK`.
+  - `python3 -m unittest tests.test_recover_catalog_deps` → 30 tests OK.
   - Sesión M20: 139 tests de módulos nuevos + `FaultInjectionTests` OK en
     57.7s (ver §5); crítico modo B APROBAR en los slices correspondientes.
 - **CI al corte**:
-  - `lint` `50363543873` sobre `789c24c`: **failure solo por el umbral RSS**
-    del test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs
-    `65536KB`), sin fallo funcional; corregido en `6ac84b9` con cota anti-DoS
-    de `160 MiB` (mismo parche que `54cfd4e`; baseline de Python del runner
-    60–70 MiB) y reejecutado `lint` **`50364392000` success** sobre `6ac84b9`.
-  - `lint` **`50365987903` success** sobre `69f8dca`; `lint`
-    **`50368287729` success** sobre `f20c3e2`; `lint` **`50373726438`
-    success** sobre `69d2f9b`. `50371138721` sobre `488e68c` queda histórico
-    sin resultado final informado en este corte; `main` `b431e14` (recovery
-    integrado) pendiente de lanzar lint/CI.
-    `flake-eval`/`s2-package`/`pages` ya verdes sobre `013f9b6`
-    (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
-    relanzarse en pushes posteriores y del estado anterior. Canarios AVD
-    `mode=canaries` en worktree pendiente de crítica/integración; no se
-    declara.
+  - `lint` **`50404227483` success** sobre `3028358`; `lint`
+    **`50398577443` success** sobre `b431e14`; `lint` **`50401476137`
+    success** sobre `6451d7a`; `lint` **`50401753200` success** sobre
+    `3def2d1`; `flake-eval` **`50401753095` success** (x86_64 y aarch64,
+    incluye lote S2 de 19 canarios); `catalog` `50401475899` success sin
+    builds (catalog skipped); `android-emulator` canaries **`50404236566`
+    success**.
+  - Histórico: `lint` `50363543873` failure solo RSS (`66992KB` vs `65536KB`)
+    corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`; `50364392000`
+    success); `50365987903` success `69f8dca`; `50368287729` success
+    `f20c3e2`; `50373726438` success `69d2f9b`; `50371138721` sin resultado
+    final informado; runs `013f9b6` success sin relanzar.
 - **Evidencia de resultados**: `docs/evidence/m20/README.md` (tabla de
-  ficheros, hashes y estado), incluidos
-  `pagesize-16k-50363603389.log`, `interim-16k-50363603389.txt`,
-  `pagesize-16k-50365998007.log`, `interim-16k-50365998007.txt`,
-  `pagesize-16k-50368296283.log`, `avd-config-50368296283.log`,
-  `interim-16k-50368296283.txt`, `full-50373734861.log`,
-  `pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
-  `termux-install-50373734861.log` e `interim-16k-50373734861.txt`.
+  ficheros, hashes); nuevos artefactos `canaries-x86_64-50404236566.log`,
+  `canaries-evidence.json`, `canaries-logs.tar.gz`,
+  `validate-canaries-x86_64.json`, `s2-canaries-x86_64-50401753095.json`,
+  `s2-canaries-aarch64-50401753095.json`, `report-x86_64.json` y
+  `report-aarch64-summary.json`, además de la evidencia 16 KiB previa.
 
 ## 9. Límites, bloqueados y siguientes pasos
 
 - **No cerrado / bloqueado**: B6 (hardware no disponible; sin medición en
   teléfono; `tx status` offline; comando TX en `BLOCKERS.md:13`); B22/16 KiB
-  (`50363603389`, `50365998007`, `50368296283`, `50371149105` y
-  `50373734861` failure de entorno/emulador sin kernel BUG/panic; emulación
-  x86_64 16 KiB defectuosa en el kernel —BUG/panic en 6.6.50 API35 y WARNING
-  `maple_tree.h:748` + timeout en 6.12.38 API36.1—; no bloquea release 4 KiB;
-  APK oficial v0.118.3 y aarch64 físico 16 KiB pendientes upstream; no PASS
-  del full completo); B13/B14 (límites de API GitHub/hosting de NAR, sin GC
-  automático); B19 mitigado por lote pero sin identificación del tar
-  histórico. Catálogo M20: 17 errores legacy resueltos con
-  `recover-catalog-deps` (`b431e14`), sin publicar.
-- **Sin cambios de alcance**: no se añaden `verified-s2`, no se declara
-  compatibilidad nixpkgs verificada, no se tocan `site/`, `.github/`,
-  `scripts/`, `tests/`, `pins/`, `s2/`, `nix/`, `catalog/` en este commit
-  documental. La release estable `v0.2.1-m19` y `pins/termux-nix-v0.2.1-m19.json`
-  permanecen intactos; no se borran ni automatizan NAR.
-- **Siguiente paso**: follow-up final con canarios AVD `mode=canaries`,
-  release y Native UX; `main` `b431e14` (recovery integrado) pendiente de
-  lanzar lint/CI al integrar recovery; si se confirma medición B6 en
-  teléfono, archivar en `docs/evidence/b6/` con README/hash. No declarar PASS
-  16 KiB ni estado de canarios sin logs/crítica.
+  (emulación x86_64 16 KiB defectuosa en kernel: BUG/panic 6.6.50 API35;
+  WARNING `maple_tree.h:748` + timeout 6.12.38 API36.1; no bloquea release
+  4 KiB; APK oficial v0.118.3 y aarch64 físico 16 KiB pendientes upstream; no
+  PASS del full 16 KiB; último run `50373734861` 69 PASS/0 FAIL y timeout
+  124); B13/B14 (límites de API GitHub/hosting de NAR, sin GC automático);
+  B19 mitigado por lote sin identificación del tar histórico. Catálogo:
+  recovery de 17 errores legacy resuelto (`b431e14`), sin publicar; canarios
+  AVD `50404236566` success y validación local 0 errores; lote S2 estático
+  19/19 clasificado.
+- **Sin cambios de alcance**: no se añaden `verified-s2` ni recetas nuevas,
+  no se declara compatibilidad nixpkgs verificada, no se tocan `site/`,
+  `.github/`, `scripts/`, `tests/`, `pins/`, `s2/`, `nix/`, `catalog/` en
+  este commit documental; el flujo de canarios/lote S2 es código ya integrado
+  en `main` `3028358`. Release estable `v0.2.1-m19` y
+  `pins/termux-nix-v0.2.1-m19.json` intactos; no se borran ni automatizan NAR.
+- **Siguiente paso**: follow-up para release consolidada y Native UX
+  (pendientes de integrar; no declarar); B6 sigue bloqueado hasta medición
+  real en teléfono (`tx status` offline); si `mode=full` 16 KiB se retoma,
+  revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log`; aarch64 runtime y
+  16 KiB pendientes.

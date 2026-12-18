@@ -557,8 +557,7 @@ y hashes: `docs/evidence/m20/README.md`.
   sobre `69f8dca`; `50368287729` success sobre `f20c3e2`; **`50373726438`
   success** sobre `69d2f9b`; `50371138721` sobre `488e68c` histórico sin
   resultado final informado. `main` `b431e14` (recovery integrado) pendiente
-  de lanzar lint/CI. Canarios AVD `mode=canaries` pendientes de
-  crítica/integración; no se declara. 16 KiB: `50363603389` failure de
+  de lanzar lint/CI. Canarios AVD `mode=canaries` validados en `50404236566` (ver sección final). 16 KiB: `50363603389` failure de
   entorno (`/data` ~800 MB; logcat 4 líneas `hasReadColorBufferDma`);
   `50365998007` failure assert `hasReadColorBufferDma`/`Broken pipe (32)`;
   `50368296283` flags overridden disabled/`AVD_TARGET=unknown`/assert
@@ -585,3 +584,64 @@ y hashes: `docs/evidence/m20/README.md`.
   offline); script TX/`execve`/control negativo listo en
   `scripts/device-validate.sh` y `dev/device-next-steps.md:161-224`, pero B6
   **BLOQUEADO**.
+
+## 2026-12-18 (cierre M20 final) — canarios AVD, lote S2 y CI sobre `3028358`
+
+Corte documental final M20 sobre `main` `3028358` (incluye `b431e14` y los
+commits de canarios/S2). Evidencia y hashes: `docs/evidence/m20/README.md`.
+No se declara release consolidada ni Native UX (pendientes de integrar); B6
+sigue bloqueado (`tx status` offline); B22 16 KiB emulado sin PASS;
+`verified-s2` sin cambios; no se borran ni automatizan NAR.
+
+- **Canarios AVD `mode=canaries` `50404236566`** (main `3028358`, bootstrap
+  m19, APK release v0.118.3, AVD x86_64 API33 4 KiB, `release_tag=m19`):
+  **success**. `canaries-x86_64-50404236566.log`: **57 PASS, 0 FAIL, 1 SKIP**
+  (`RESULTADO: FAILS=0`); `canaries-evidence.json` id
+  `canaries-x86_64-50404236566`, 22 canarios (8 familias), **22/22 executable
+  PASS**, **21/21 functional PASS**, `nano` functional **SKIP** honesto (sin
+  edición headless). Carga real de bibliotecas con
+  ctypes/`/proc/self/maps`/`LD_DEBUG` (libiconv/openssl/zlib) y operaciones
+  reales por canario (hello, jq, git, clang con sysroot, cmake+Ninja con
+  `ndk-sysroot`+PREFIX, ninja, vim/neovim headless, python zlib, node sha256,
+  openjdk-21, ffmpeg lavfi, mpv WAV null, curl/wget loopback, openssh, bash,
+  zsh). Preflight de confianza OK (`require-sigs`, claves exactas,
+  substituters cache publicada) y `nix build --max-jobs 0` de outPaths
+  publicados; `pkg update` snapshot `9ae1aa95…` 3067 paquetes.
+  - Validación local (`validate-catalog.py` con checkpoint recuperado x86,
+    `catalog.tsv`, índice x86 y `--evidence canaries-evidence.json`): `rc=0`,
+    `ok=true`, `errors=0`, `contradictions=0`; `by_state` `functional=20`,
+    `executable=1` (nano), `autonomous-verified=2` (`ripgrep`, `zlib`),
+    `installable=3040`, `incompatible=1` (`octomap-static`), `published=0`,
+    `invalid=0`, `partial=0`, total 3064. Resumen pequeño en
+    `docs/evidence/m20/validate-canaries-x86_64.json` (informe original
+    4,656,331 B no versionado); evidencia individual en
+    `canaries-x86_64-50404236566.log`, `canaries-evidence.json` y
+    `canaries-logs.tar.gz`.
+  - Run previo `50401482262`: 18 PASS / 4 FAIL reales (`libiconv` símbolo
+    equivocado, `cmake` sin PREFIX, `vim` ruta `libexec/vim/vim`, `neovim`
+    wrapper S1) corregidos en `1268064`/`3028358`; histórico, no evidencia PASS.
+- **Lote S2 estático** (`flake-eval` `50401753095` success, x86_64 y aarch64):
+  `ci/s2-canaries.sh` default ampliado a **19 canarios** (13 base + `zstd`,
+  `liblzma`, `xz-utils`, `pcre2`, `gzip`, `bzip2`), clasificación **19/19 en
+  ambas arquitecturas**: 0 `autonomous`, 6 `path-adaptable` (`ripgrep`,
+  `zlib`, `liblzma`, `xz-utils`, `pcre2`, `bzip2`), 8 `rebuild-required`
+  (`hello`, `libiconv`, `openssl`, `python`, `zstd`, `gzip`, `coreutils`,
+  `curl`), 5 `special` (`bash`, `git`, `jq`, `nano`, `neovim`);
+  `verified-s2` existentes intactos, sin recetas/verificaciones nuevas;
+  aarch64 runtime y 16 KiB pendientes. JSON en
+  `docs/evidence/m20/s2-canaries-x86_64-50401753095.json` y
+  `s2-canaries-aarch64-50401753095.json`.
+- **Recovery deps legacy**: machine-readable en
+  `docs/evidence/m20/report-x86_64.json` (29,813 B) y
+  `report-aarch64-summary.json` (5,128 B; original 84,784 B no versionado);
+  cifras y método en `docs/CATALOG-SYNC.md` (x86_64 0 errores/3061
+  installable/1 incompatible/2 autonomous-verified/0 published; aarch64
+  0 errores/3067 installable/1 incompatible/1 published `gitea`).
+- **CI final**: `lint` `50404227483` success sobre `3028358`; `lint`
+  `50398577443` success `b431e14`; `lint` `50401476137` success `6451d7a`;
+  `lint` `50401753200` success `3def2d1`; `flake-eval` `50401753095` success;
+  `catalog` `50401475899` success sin builds (catalog skipped);
+  `android-emulator` canaries `50404236566` success. Histórico previo:
+  `lint` `50364392000` success tras failure RSS de `50363543873`;
+  `50365987903`, `50368287729`, `50373726438` success; `50371138721` sin
+  resultado final informado.

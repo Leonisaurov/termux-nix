@@ -47,58 +47,65 @@ Estado vigente (2026-12-18 cierre de sesión, bootstrap m19):
   `bindingMismatches=[]`) son `verified-s2` vigentes solo x86_64 4 KiB;
   aarch64 `static:autonomous`; snapshot final `9ae1aa95…` expone ambos.
 
-Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `b431e14`;
+Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `3028358`;
 commits M20 en `789c24c`):
 
-- **Catálogo/recovery**: canarios x86_64 `rc=0` (27 installable + 2
-  autonomous-verified) y aarch64 `rc=0` (27 installable + 2 published, 0
-  autonomous-verified); completa x86_64 previa a recovery `rc=1` con
-  `errors=17` legacy y `contradictions=0`. `scripts/recover-catalog-deps.py`
-  (30 tests OK, crítico APROBAR, `b431e14`): x86_64 1301 legacy + 3 stale ⇒
-  **0 errores, 3061 installable, 1 incompatible (`octomap-static`), 2
-  autonomous-verified, 0 published**; aarch64 con `--fallback-flake-tar` x86 y
-  `--skip-fallback-conflicts` 152 (144 legacy+8 completos) ⇒ **0 errores,
-  3067 installable, 1 incompatible, 1 published (`gitea` conflicto real
-  28.5.0 vs 28.4.0)**. Método sin rebuild con `catalog.json` de
-  `termux-flake.tar.gz` publicado; sin publicar; hashes en
-  `docs/CATALOG-SYNC.md`.
+- **Canarios AVD `mode=canaries` `50404236566`** (main `3028358`, bootstrap
+  m19, APK release v0.118.3, AVD x86_64 API33 4 KiB, `release_tag=m19`):
+  **success**; `canaries-x86_64-50404236566.log` **57 PASS, 0 FAIL, 1 SKIP**
+  (`RESULTADO: FAILS=0`); 22 canarios/8 familias, 22/22 executable PASS, 21/21
+  functional PASS (`nano` functional SKIP honesto). Validación local
+  `--evidence canaries-evidence.json`: `rc=0`, `ok=true`, `errors=0`,
+  `contradictions=0`; `functional=20`, `executable=1`, `autonomous-verified=2`
+  (`ripgrep`, `zlib`), `installable=3040`, `incompatible=1`
+  (`octomap-static`), `published=0`, total 3064. Run previo `50401482262`
+  18 PASS/4 FAIL (`libiconv`, `cmake`, `vim`, `neovim`) corregido en
+  `1268064`/`3028358` (histórico). Evidencia `canaries-x86_64-50404236566.log`,
+  `canaries-evidence.json`, `canaries-logs.tar.gz`,
+  `validate-canaries-x86_64.json`.
+- **Lote S2 estático** (`flake-eval` `50401753095` success, x86_64 y aarch64):
+  default `ci/s2-canaries.sh` 19 canarios (13 base + `zstd`, `liblzma`,
+  `xz-utils`, `pcre2`, `gzip`, `bzip2`), clasificación **19/19** en ambas
+  arquitecturas: 0 `autonomous`, 6 `path-adaptable` (`ripgrep`, `zlib`,
+  `liblzma`, `xz-utils`, `pcre2`, `bzip2`), 8 `rebuild-required` (`hello`,
+  `libiconv`, `openssl`, `python`, `zstd`, `gzip`, `coreutils`, `curl`), 5
+  `special` (`bash`, `git`, `jq`, `nano`, `neovim`); `verified-s2`
+  existentes intactos, sin recetas nuevas; aarch64 runtime/16 KiB pendientes.
+  JSON `s2-canaries-x86_64-50401753095.json`/`s2-canaries-aarch64-50401753095.json`.
+- **Catálogo/recovery**: canarios publicados x86_64/aarch64 rc=0; completa
+  x86_64 previa a recovery rc=1 con `errors=17` legacy; `recover-catalog-deps.py`
+  (30 tests OK, `b431e14`) x86_64 0 errores/3061 installable/1 incompatible/2
+  autonomous-verified/0 published, aarch64 0 errores/3067 installable/1
+  incompatible/1 published (`gitea` conflicto real 28.5.0 vs 28.4.0); reports
+  `report-x86_64.json` y `report-aarch64-summary.json`.
 - **Compat externa**: `scripts/compat-audit.py` 23 tests locales, sin Nix
   real/AVD (`docs/EXTERNAL-COMPATIBILITY.md`); no verifica nixpkgs.
 - **Alcanzabilidad dry-run**: `scripts/cache-reachability.py` 18 tests;
   corrida real 3 índices/9971 assets → 9966 paths protegidos, 0 huérfanos,
-  0 candidatos, `delete_capable=false` (`docs/evidence/m20/cache-reachability-dry-run.json`).
-- **Transacción**: `TERMUX_NIX_FAULT_AT` 13 puntos SIGKILL y tests
-  Python+Bash; 8 fallos Bash preexistentes de `NoopFastPathTests` comparados
-  contra baseline `73afef8` (no ocultos).
+  0 candidatos, `delete_capable=false`.
+- **Transacción**: `TERMUX_NIX_FAULT_AT` 13 puntos SIGKILL y tests Python+Bash;
+  8 fallos Bash preexistentes de `NoopFastPathTests` comparados contra
+  baseline `73afef8` (no ocultos).
 - **Tests locales M20**: `Ran 93 tests in 24.935s / OK`, `Ran 77 tests in
   12.352s / OK`, `tests/test_recover_catalog_deps.py` 30 tests OK.
-- **CI y 16 KiB**: `lint` `50373726438` success sobre `69d2f9b`;
-  `50365987903` success sobre `69f8dca`; `50368287729` success sobre
-  `f20c3e2`; `50364392000` success sobre `6ac84b9` (tras failure RSS de
-  `50363543873`); `50371138721` sobre `488e68c` histórico sin resultado final
-  informado; `main` `b431e14` pendiente de lint/CI al integrar recovery; runs
-  `013f9b6` success sin relanzar; canarios AVD `mode=canaries` pendientes de
-  crítica/integración (no se declara). 16 KiB: `50363603389` failure de
-  entorno (`/data` ~800 MB, logcat 4 assert `hasReadColorBufferDma`);
-  `50365998007` failure assert `mapper.ranchu`/`hasReadColorBufferDma` y
-  `Broken pipe (32)`; `50368296283` flags overridden disabled,
-  `AVD_TARGET=unknown`, assert persistente; `50371149105` cmdline-tools 24/
-  target OK, `/data` 5.8G/4.8G, assert y crash-loop `system_server`
-  (mitigación SystemUI/esperas/cache v4 en `69d2f9b`); **`50373734861`** sobre
-  `69d2f9b`: `PAGE_SIZE=16384`, kernel `6.12.38`, `CMDLINE_TOOLS_REVISION=24.0`,
-  target `android-36.1`/sysdir OK, `/data` 5.8G/4.7G libres,
-  `SYSTEMUI_DISABLED=1`/`SYSTEM_STABLE=1`, install intento 1 Success,
-  **69 PASS, 0 FAIL** y cuelgue en `nix flake check local trivial` por
-  WARNING kernel `maple_tree.h:748` (`commit_merge`/`vma_shrink`/
-  `expand_downwards`, `execve` bash PID 28010), **timeout 124, NO PASS**;
-  logcat 1 assert temprano (scan rc=1); sin kernel BUG/panic; no es fallo de
-  Nix/Termux Nix. **Cierre B22**: emulación x86_64 16 KiB defectuosa en kernel
-  (BUG/panic 6.6.50 API35; WARNING `maple_tree.h:748` + timeout 6.12.38),
-  no bloquea release 4 KiB; APK oficial v0.118.3 y aarch64 físico pendientes
-  upstream. B6 bloqueado (`tx status` offline). Evidencia:
-  `docs/evidence/m20/` (`full-50373734861.log`,
-  `pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
-  `termux-install-50373734861.log`, `interim-16k-50373734861.txt`).
+- **CI y 16 KiB**: `lint` `50404227483` success sobre `3028358`; `lint`
+  `50398577443` success `b431e14`; `lint` `50401476137` success `6451d7a`;
+  `lint` `50401753200` success `3def2d1`; `flake-eval` `50401753095` success;
+  `catalog` `50401475899` success sin builds; `android-emulator` canaries
+  `50404236566` success. Histórico: `50364392000` success tras failure RSS de
+  `50363543873`; `50365987903`, `50368287729`, `50373726438` success;
+  `50371138721` sin resultado final informado; runs `013f9b6` success sin
+  relanzar. 16 KiB sin PASS: `50363603389` failure entorno (`/data` ~800 MB),
+  `50365998007` failure assert `hasReadColorBufferDma`, `50368296283` flags
+  overridden disabled/`AVD_TARGET=unknown`, `50371149105` cmdline-tools 24/
+  target OK pero assert/crash-loop `system_server`, `50373734861` 69 PASS/0
+  FAIL y cuelgue en `nix flake check local trivial` por WARNING kernel
+  `maple_tree.h:748`, timeout 124; ninguno con kernel BUG/panic. **Cierre
+  B22**: emulación x86_64 16 KiB defectuosa en kernel; no bloquea release
+  4 KiB; APK oficial v0.118.3 y aarch64 físico pendientes upstream. B6
+  bloqueado (`tx status` offline); `verified-s2` sin cambios; release
+  consolidada/Native UX pendientes de integrar (no declarar); no se borran ni
+  automatizan NAR.
 
 Estado histórico (2026-12-18, segunda tanda; bootstrap m18):
 

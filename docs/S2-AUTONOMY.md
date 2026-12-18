@@ -405,9 +405,9 @@ Archivos nuevos (sin tocar workflows):
   Descarga `catalog.tsv` y `public.key` de la URL de Pages, configura
   `substituters` + `trusted-public-keys` + `require-sigs = true` con
   `NIX_STORE_DIR` configurable, materializa solo los canarios
-  `hello ripgrep jq nano curl git neovim python libiconv zlib openssl coreutils bash`
-  presentes en el catálogo (con `nix copy --from` y fallback
-  `nix-store --realise`; los ausentes/fallidos se anotan en `omitted`, nunca
+  `hello ripgrep jq nano curl git neovim python libiconv zlib openssl coreutils bash zstd liblzma xz-utils pcre2 gzip bzip2`
+  (19 canarios desde el lote M20) presentes en el catálogo (con `nix copy --from` y
+  fallback `nix-store --realise`; los ausentes/fallidos se anotan en `omitted`, nunca
   se inventan), y ejecuta `scripts/classify-autonomy.py --catalog-tsv ...
   --store-dir ... --arch ...`. No ejecuta payload. Emite JSON determinista con
   resumen por clase y evidencia (`arch`, `cacheUrl`, `storeDir`, `run`/`date`
@@ -419,6 +419,18 @@ Archivos nuevos (sin tocar workflows):
       [--date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"]
   ci/s2-canaries.sh --arch x86_64 --dry-list
   ```
+
+  **Default vigente (M20): 19 canarios** (`hello ripgrep jq nano curl git neovim
+  python libiconv zlib openssl coreutils bash` + lote M20 `zstd liblzma
+  xz-utils pcre2 gzip bzip2`). `flake-eval` `50401753095` success (x86_64 y
+  aarch64): clasificación **19/19 en ambas arquitecturas** — 0 `autonomous`,
+  6 `path-adaptable` (`ripgrep`, `zlib`, `liblzma`, `xz-utils`, `pcre2`,
+  `bzip2`), 8 `rebuild-required` (`hello`, `libiconv`, `openssl`, `python`,
+  `zstd`, `gzip`, `coreutils`, `curl`), 5 `special` (`bash`, `git`, `jq`,
+  `nano`, `neovim`); `verified-s2` existentes intactos, sin recetas ni
+  verificaciones nuevas; aarch64 runtime y 16 KiB pendientes. JSON en
+  `docs/evidence/m20/s2-canaries-x86_64-50401753095.json` y
+  `s2-canaries-aarch64-50401753095.json`.
 
   El workflow debe crear `--store-dir` (y un `NIX_STATE_DIR` temporal lo crea
   el propio script) y pasar el `nix` del runner; la key se descarga de
@@ -641,3 +653,13 @@ Sin cambios en `verified-s2`: `s2-ripgrep` y `s2-zlib` siguen siendo los
 
 Pendiente: más canarios `path-adaptable`/`wrapper`, conversión masiva y P1
 reales solo con binding; no se declara ningún paquete nuevo `verified-s2`.
+
+- **Lote S2 estático M20 (2026-12-18)**: `ci/s2-canaries.sh` default ampliado a
+  19 canarios; `flake-eval` `50401753095` success (x86_64 y aarch64) con
+  19/19 clasificados en ambas: 0 `autonomous`, 6 `path-adaptable` (`ripgrep`,
+  `zlib`, `liblzma`, `xz-utils`, `pcre2`, `bzip2`), 8 `rebuild-required`
+  (`hello`, `libiconv`, `openssl`, `python`, `zstd`, `gzip`, `coreutils`,
+  `curl`), 5 `special` (`bash`, `git`, `jq`, `nano`, `neovim`). No se añaden
+  recetas ni `verified-s2`: los vigentes siguen siendo `s2-ripgrep` y
+  `s2-zlib` x86_64 4 KiB; aarch64 runtime y 16 KiB pendientes. JSON en
+  `docs/evidence/m20/s2-canaries-*-50401753095.json`.

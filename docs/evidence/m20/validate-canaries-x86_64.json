@@ -1,0 +1,583 @@
+{
+  "arch": "x86_64",
+  "canaries": {
+    "bash": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/bash.log",
+          "operation": "bash --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/bash.log",
+          "operation": "bash -c operación con variable/printf",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "clang": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/clang.log",
+          "operation": "clang --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/clang.log",
+          "operation": "clang compila y ejecuta fixture C con sysroot/toolchain del catálogo",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "cmake": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/cmake.log",
+          "operation": "cmake --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/cmake.log",
+          "operation": "cmake -G Ninja configure + cmake --build target trivial (PREFIX=ndk-sysroot)",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "curl": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/curl.log",
+          "operation": "curl --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/curl.log",
+          "operation": "curl GET http loopback 127.0.0.1 offline",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "ffmpeg": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/ffmpeg.log",
+          "operation": "ffmpeg -version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/ffmpeg.log",
+          "operation": "ffmpeg lavfi sine -> null",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "git": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/git.log",
+          "operation": "git --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/git.log",
+          "operation": "git init/add/commit y rev-parse HEAD",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "hello": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/hello.log",
+          "operation": "hello --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/hello.log",
+          "operation": "hello (salida Hello, world!)",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "jq": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/jq.log",
+          "operation": "jq --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/jq.log",
+          "operation": "jq -cn --arg name canaria '{msg:$name,sum:(2+3)}'",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "libiconv": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/libiconv.log",
+          "operation": "libiconv: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/libiconv.log",
+          "operation": "libiconv: operación real sobre la biblioteca del output",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "mpv": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/mpv.log",
+          "operation": "mpv --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/mpv.log",
+          "operation": "mpv --no-config --vo=null --ao=null WAV 0.1s",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "nano": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/nano.log",
+          "operation": "nano --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/nano.log",
+          "operation": "nano no tiene edición headless; solo --version",
+          "run": "50404236566",
+          "status": "skip"
+        }
+      },
+      "state": "executable"
+    },
+    "neovim": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/neovim.log",
+          "operation": "libexec/nvim/nvim --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/neovim.log",
+          "operation": "libexec/nvim/nvim --headless edición (sustitución + wq)",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "ninja": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/ninja.log",
+          "operation": "ninja --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/ninja.log",
+          "operation": "ninja builds build.ninja trivial",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "nodejs": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/nodejs.log",
+          "operation": "node --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/nodejs.log",
+          "operation": "node -e sha256 con crypto",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "openjdk-21": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/openjdk-21.log",
+          "operation": "java -version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/openjdk-21.log",
+          "operation": "javac + java Hello offline",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "openssh": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/openssh.log",
+          "operation": "ssh -V",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/openssh.log",
+          "operation": "ssh-keygen ed25519 + ssh-keygen -y + ssh -G offline",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "openssl": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/openssl.log",
+          "operation": "openssl: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/openssl.log",
+          "operation": "openssl: operación real sobre la biblioteca del output",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "python": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/python.log",
+          "operation": "python3 --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/python.log",
+          "operation": "python3 -c zlib roundtrip + sys.version_info",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "vim": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/vim.log",
+          "operation": "libexec/vim/vim --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/vim.log",
+          "operation": "libexec/vim/vim -es edición headless (sustitución + wq)",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "wget": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/wget.log",
+          "operation": "wget --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/wget.log",
+          "operation": "wget descarga http loopback 127.0.0.1 offline",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    },
+    "zlib": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/zlib.log",
+          "operation": "zlib: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/zlib.log",
+          "operation": "zlib: operación real sobre la biblioteca del output",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "autonomous-verified"
+    },
+    "zsh": {
+      "evidence": {
+        "executable": {
+          "log": "android-canaries-logs/zsh.log",
+          "operation": "zsh --version",
+          "run": "50404236566",
+          "status": "pass"
+        },
+        "functional": {
+          "log": "android-canaries-logs/zsh.log",
+          "operation": "zsh -f -c print",
+          "run": "50404236566",
+          "status": "pass"
+        }
+      },
+      "state": "functional"
+    }
+  },
+  "canaries_evidence": {
+    "arch": "x86_64",
+    "count": 22,
+    "date": "2026-12-18",
+    "id": "canaries-x86_64-50404236566",
+    "run": "50404236566"
+  },
+  "filters": {
+    "changed_from": null,
+    "families": [],
+    "only": []
+  },
+  "inputs": {
+    "assets": null,
+    "catalog_tsv_entries": 3067,
+    "checkpoint_entries": 3064,
+    "evidence_manifests": 1,
+    "families": 8,
+    "known_issues": 1,
+    "narinfos": 4963,
+    "s2_packages": 2
+  },
+  "non_canary_exceptional": [
+    {
+      "errors": [],
+      "known_issue": {
+        "affects": [
+          "installable"
+        ],
+        "applied": true,
+        "evidence": "BLOCKERS.md B16; docs/CATALOG-SYNC.md; PROGRESS.md:1815; scripts/termux-apt-to-nix.py:311",
+        "kind": "incompatible",
+        "reason": "dependencia octomap (= 1.10.1) insatisfecha: el índice publica octomap 2.0.1 (convertido pero no instalable aparte; no es gap del flake)"
+      },
+      "name": "octomap-static",
+      "state": "incompatible"
+    },
+    {
+      "errors": [],
+      "known_issue": null,
+      "name": "ripgrep",
+      "state": "autonomous-verified"
+    }
+  ],
+  "schema": 1,
+  "source": {
+    "report": "validate-x86_64.json (4,656,331 B, no versionado)",
+    "source_sha256": "b951100d299791550a58c9ebe943e367b9c023f55ddcf7322a964e7d0f15444e"
+  },
+  "summary": {
+    "by_family": {
+      "bibliotecas": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 1,
+          "executable": 0,
+          "functional": 2,
+          "incompatible": 0,
+          "installable": 0,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 3
+      },
+      "cli": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 1,
+          "executable": 0,
+          "functional": 3,
+          "incompatible": 0,
+          "installable": 1,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "compiladores": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 3,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "editores": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 1,
+          "functional": 2,
+          "incompatible": 0,
+          "installable": 1,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 4
+      },
+      "lenguajes": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 3,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "multimedia": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 2,
+          "incompatible": 0,
+          "installable": 0,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 2
+      },
+      "red": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 3,
+          "incompatible": 0,
+          "installable": 0,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 3
+      },
+      "shells": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 2,
+          "incompatible": 0,
+          "installable": 0,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 2
+      }
+    },
+    "by_state": {
+      "absent": 0,
+      "autonomous-verified": 2,
+      "executable": 1,
+      "functional": 20,
+      "incompatible": 1,
+      "installable": 3040,
+      "invalid": 0,
+      "partial": 0,
+      "published": 0
+    },
+    "contradictions": 0,
+    "errors": 0,
+    "ok": true,
+    "selected": 3064,
+    "total": 3064
+  },
+  "validation_limits": [
+    "recipeHash y transformHash no se recalculan offline: requieren reconstruir la derivación/adaptación",
+    "binding.scripts se recomputa contra --scripts-dir solo si se pasa; si se omite solo se valida su formato sha256",
+    "binding.tools se contrasta con hostTools de la receta; no se ejecuta la herramienta",
+    "sin --base-url no se hace ninguna petición de red",
+    "catalog-tsv solo resuelve versiones (y contraste de conflictos); las dependencias/cierre salen del checkpoint"
+  ]
+}

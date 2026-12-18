@@ -1,0 +1,182 @@
+== instalación normal previa: android-full.sh --install-only
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+
+WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
+
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [597 kB]
+Fetched 611 kB in 2s (329 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (3956 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m19)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json
+termux-nix-bootstrap: AVISO: sin --sha256; hash del artefacto: eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f
+termux-nix-bootstrap: firma del manifiesto verificada
+termux-nix-bootstrap: sha256 del manifiesto verificado: eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f
+termux-nix-bootstrap: bootstrap preparado en /data/data/com.termux/files/usr-n (sha256 eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+termux-nix-bootstrap: intercambiando /data/data/com.termux/files/usr <-> /data/data/com.termux/files/usr-n
+bash-ok
+nix (Nix) 2.36.0
+termux-nix-bootstrap: perfil por defecto de Nix: /data/data/com.termux/files/home/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+termux-nix-bootstrap: bootstrap instalado: /data/data/com.termux/files/usr usa el prefijo nuevo
+termux-nix-bootstrap: el anterior está en /data/data/com.termux/files/usr-n; para volver: termux-nix-bootstrap rollback
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M20 canarios en AVD: uid=10174 arch=x86_64 run=50404236566 date=2026-12-18
+== store=/data/data/com.termux/files/usr/nix/store registry=/data/data/com.termux/files/home/canaries.json
+registro validado: /data/data/com.termux/files/home/canaries.json (22 canarios seleccionados)
+== cache esperada=https://leonisaurov.github.io/termux-nix/cache/x86_64 clave pública esperada=/data/data/com.termux/files/home/cache-public.key
+/data/user/0/com.termux/files/home/android-canaries.sh: line 877: /data/data/com.termux/files/usr/etc/apt/sources.list: Permission denied
+== pkg update (snapshot/flake publicados vigentes)
+== flake publicado para termux#:*: /data/data/com.termux/files/usr/nix/etc/current/termux-flake
+== preflight de confianza Nix OK (require-sigs, trusted-public-keys exacta, substituters cache https://leonisaurov.github.io/termux-nix/cache/x86_64)
+== materializando libiconv (termux#libiconv, familia bibliotecas, library)
+== materializado libiconv: /data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64
+== materializando openssl (termux#openssl, familia bibliotecas, library)
+== materializado openssl: /data/data/com.termux/files/usr/nix/store/jpyk8s2plw2sxz0jqcsvbjq0c5rvw534-termux-openssl-1_4.1.1-x86_64
+== materializando zlib (termux#zlib, familia bibliotecas, library)
+== materializado zlib: /data/data/com.termux/files/usr/nix/store/n4hl8fzcwf363lzc1vgcwynazcmca3jj-termux-zlib-1.4-x86_64
+== materializando hello (termux#hello, familia cli, binary)
+== materializado hello: /data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64
+== materializando jq (termux#jq, familia cli, binary)
+== materializado jq: /data/data/com.termux/files/usr/nix/store/mpvxjiadc61gbrb8kppwpcpp6bhcv1iz-termux-jq-1.8.2-x86_64
+== materializando git (termux#git, familia cli, binary)
+== materializado git: /data/data/com.termux/files/usr/nix/store/7ialjklh5aks1ya34s1pmz7wxyaw1ybz-termux-git-2.56.1-2-x86_64
+== materializando clang (termux#clang, familia compiladores, binary)
+== materializado clang: /data/data/com.termux/files/usr/nix/store/30vqs49xapmbmmgll37pdb3xcsl9dy24-termux-clang-21.1.8-3-x86_64
+== materializando cmake (termux#cmake, familia compiladores, binary)
+== materializado cmake: /data/data/com.termux/files/usr/nix/store/ldi561mz5i19ymix4wjwh9r1b67x9xz0-termux-cmake-4.5.1-x86_64
+== materializando ninja (termux#ninja, familia compiladores, binary)
+== materializado ninja: /data/data/com.termux/files/usr/nix/store/klcc12dgzghb8v3s5da72rvcqyvn5iq8-termux-ninja-1.13.2-x86_64
+== materializando nano (termux#nano, familia editores, binary)
+== materializado nano: /data/data/com.termux/files/usr/nix/store/wck95gkgx2a9v727fl47d7lv2xn9dr6n-termux-nano-9.4-x86_64
+== materializando vim (termux#vim, familia editores, binary)
+== materializado vim: /data/data/com.termux/files/usr/nix/store/hddiz184d318dmpj3akldj31rfl3v6d3-termux-vim-9.2.1509-x86_64
+== materializando neovim (termux#neovim, familia editores, binary)
+== materializado neovim: /data/data/com.termux/files/usr/nix/store/9r1pv84drzhn70i06s143c1rjvkhcsjw-termux-neovim-0.13.0-1-x86_64
+== materializando python (termux#python, familia lenguajes, binary)
+== materializado python: /data/data/com.termux/files/usr/nix/store/svrflfp04w3y5bi9x3vnvx8w1yyq6b4k-termux-python-3.14.10-3-x86_64
+== materializando nodejs (termux#nodejs, familia lenguajes, binary)
+== materializado nodejs: /data/data/com.termux/files/usr/nix/store/wxzllrvn7xgx5p7mlg5ahcdnxh9hq7vb-termux-nodejs-26.15.0-1-x86_64
+== materializando openjdk-21 (termux#openjdk-21, familia lenguajes, binary)
+== materializado openjdk-21: /data/data/com.termux/files/usr/nix/store/dipv0m3a9yyalbnj97fss6iydxqynxrk-termux-openjdk-21-21.0.13.1-x86_64
+== materializando ffmpeg (termux#ffmpeg, familia multimedia, binary)
+== materializado ffmpeg: /data/data/com.termux/files/usr/nix/store/00sap1j0z1wkjwny8p0dkzisld96ygjd-termux-ffmpeg-9.1-5-x86_64
+== materializando mpv (termux#mpv, familia multimedia, binary)
+== materializado mpv: /data/data/com.termux/files/usr/nix/store/pjk7ail42craa31czayr8hxgbfc8pv19-termux-mpv-0.42.0-x86_64
+== materializando curl (termux#curl, familia red, binary)
+== materializado curl: /data/data/com.termux/files/usr/nix/store/c3zizhxqhxkxba3whzjiwsg3pbn0jsj5-termux-curl-8.24.0-1-x86_64
+== materializando wget (termux#wget, familia red, binary)
+== materializado wget: /data/data/com.termux/files/usr/nix/store/qpcrfjy0025smqdnrg4i2f4mxdrbgyp5-termux-wget-1.25.0-2-x86_64
+== materializando openssh (termux#openssh, familia red, binary)
+== materializado openssh: /data/data/com.termux/files/usr/nix/store/jvd773w36jgdg2dq14lvnc74idf5m11h-termux-openssh-10.6p2-1-x86_64
+== materializando bash (termux#bash, familia shells, binary)
+== materializado bash: /data/data/com.termux/files/usr/nix/store/9nvaqvz0786g081zzbavjw68gc9q0q91-termux-bash-5.3.20-x86_64
+== materializando zsh (termux#zsh, familia shells, binary)
+== materializado zsh: /data/data/com.termux/files/usr/nix/store/01hvm07dpcdri5lncqhbgckr81b0wrh5-termux-zsh-5.9.2-3-x86_64
+PASS: libiconv executable — libiconv: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)
+PASS: libiconv functional — libiconv: operación real sobre la biblioteca del output
+PASS: openssl executable — openssl: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)
+PASS: openssl functional — openssl: operación real sobre la biblioteca del output
+PASS: zlib executable — zlib: cargar .so del output con ctypes + /proc/self/maps (LD_DEBUG=libs)
+PASS: zlib functional — zlib: operación real sobre la biblioteca del output
+PASS: hello executable — hello --version
+PASS: hello functional — hello (salida Hello, world!)
+PASS: jq executable — jq --version
+PASS: jq functional — jq -cn --arg name canaria '{msg:$name,sum:(2+3)}'
+PASS: git executable — git --version
+PASS: git functional — git init/add/commit y rev-parse HEAD
+PASS: clang executable — clang --version
+PASS: clang functional — clang compila y ejecuta fixture C con sysroot/toolchain del catálogo
+PASS: cmake executable — cmake --version
+PASS: cmake functional — cmake -G Ninja configure + cmake --build target trivial (PREFIX=ndk-sysroot)
+PASS: ninja executable — ninja --version
+PASS: ninja functional — ninja builds build.ninja trivial
+PASS: nano executable — nano --version
+SKIP: nano functional — nano no tiene edición headless; solo --version
+PASS: vim executable — libexec/vim/vim --version
+PASS: vim functional — libexec/vim/vim -es edición headless (sustitución + wq)
+PASS: neovim executable — libexec/nvim/nvim --version
+PASS: neovim functional — libexec/nvim/nvim --headless edición (sustitución + wq)
+PASS: python executable — python3 --version
+PASS: python functional — python3 -c zlib roundtrip + sys.version_info
+PASS: nodejs executable — node --version
+PASS: nodejs functional — node -e sha256 con crypto
+PASS: openjdk-21 executable — java -version
+PASS: openjdk-21 functional — javac + java Hello offline
+PASS: ffmpeg executable — ffmpeg -version
+PASS: ffmpeg functional — ffmpeg lavfi sine -> null
+PASS: mpv executable — mpv --version
+PASS: mpv functional — mpv --no-config --vo=null --ao=null WAV 0.1s
+PASS: curl executable — curl --version
+PASS: curl functional — curl GET http loopback 127.0.0.1 offline
+PASS: wget executable — wget --version
+PASS: wget functional — wget descarga http loopback 127.0.0.1 offline
+PASS: openssh executable — ssh -V
+PASS: openssh functional — ssh-keygen ed25519 + ssh-keygen -y + ssh -G offline
+PASS: bash executable — bash --version
+PASS: bash functional — bash -c operación con variable/printf
+PASS: zsh executable — zsh --version
+PASS: zsh functional — zsh -f -c print
+== manifiesto de evidencia: /data/data/com.termux/files/home/android-canaries-evidence.json
+RESULTADO: FAILS=0

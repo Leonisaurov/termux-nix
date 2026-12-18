@@ -704,3 +704,12 @@ Se añaden:
 Límites: el planificador no mide autonomía real ni genera derivaciones; la
 alineación 16 KiB es estática y no ejecuta el payload; no hay conversión
 masiva S1→S2 ni evidencia aarch64/16 KiB para `verified-s2`.
+- **Lote S2 estático M20** (`flake-eval` `50401753095` success, x86_64 y
+  aarch64): `ci/s2-canaries.sh` default ampliado a 19 canarios (13 base +
+  `zstd`, `liblzma`, `xz-utils`, `pcre2`, `gzip`, `bzip2`), clasificación
+  19/19 en ambas arquitecturas: 0 `autonomous`, 6 `path-adaptable` (`ripgrep`,
+  `zlib`, `liblzma`, `xz-utils`, `pcre2`, `bzip2`), 8 `rebuild-required`
+  (`hello`, `libiconv`, `openssl`, `python`, `zstd`, `gzip`, `coreutils`,
+  `curl`), 5 `special` (`bash`, `git`, `jq`, `nano`, `neovim`); `verified-s2`
+  sin cambios, sin recetas/verificaciones nuevas; aarch64 runtime y 16 KiB
+  pendientes. JSON en `docs/evidence/m20/s2-canaries-*-50401753095.json`.
