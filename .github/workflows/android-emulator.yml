@@ -46,9 +46,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | s2'
+        description: 'smoke | seccomp | full | bench | m15 | s2 | remote'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, s2]
+        options: [smoke, seccomp, full, bench, m15, s2, remote]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -531,6 +531,23 @@ jobs:
             files/usr/bin/bash files/home/android-s2.sh \
             | tee "$RUNNER_TEMP/s2.log"
 
+      - name: Run M16 remote aggregator flow inside Termux
+        if: inputs.mode == 'remote'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          timeout 3600 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-m16.sh \
+            | tee "$RUNNER_TEMP/m16.log"
+
       - name: Run smoke inside Termux
         if: inputs.mode == 'smoke'
         env:
@@ -620,6 +637,7 @@ jobs:
             ${{ runner.temp }}/bench.log
             ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/s2.log
+            ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/prepare.log
             ${{ runner.temp }}/termux-16k-upstream.log
             ${{ runner.temp }}/termux-16k-extract.log

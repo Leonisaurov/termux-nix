@@ -135,6 +135,7 @@ class ImpactTests(unittest.TestCase):
     def test_harness_avd_s2_y_device_solo_estatico(self):
         for f in ("ci/android-s2.sh", "ci/android-full.sh",
                   "ci/android-bench.sh", "ci/android-m15.sh",
+                  "ci/android-m16.sh",
                   "ci/android-pagesize.sh",
                   "ci/s2-classify.sh", "dev/device-validate-m13.sh"):
             with self.subTest(f=f):

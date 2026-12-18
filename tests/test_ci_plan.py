@@ -192,6 +192,7 @@ class CiPlanTests(unittest.TestCase):
     def test_harness_avd_s2_y_device_sin_flake_ni_build(self):
         for path in ("ci/android-s2.sh", "ci/android-full.sh",
                      "ci/android-bench.sh", "ci/android-m15.sh",
+                     "ci/android-m16.sh",
                      "ci/android-pagesize.sh",
                      "ci/s2-classify.sh", "dev/device-validate-m13.sh"):
             with self.subTest(path=path):
@@ -370,7 +371,10 @@ class WorkflowIntegrationTests(unittest.TestCase):
 
     def test_android_emulator_modo_s2_y_push_scripts(self):
         text = self.read("android-emulator.yml")
-        self.assertIn("options: [smoke, seccomp, full, bench, m15, s2]", text)
+        self.assertIn("options: [smoke, seccomp, full, bench, m15, s2, remote]", text)
+        self.assertIn("inputs.mode == 'remote'", text)
+        self.assertIn("files/home/android-m16.sh", text)
+        self.assertIn("m16.log", text)
         self.assertIn('inputs.mode == \'s2\'', text)
         self.assertIn("ci/android-s2.sh", text)
         self.assertIn("for f in ci/android-*.sh ci/s2-*.sh", text)
