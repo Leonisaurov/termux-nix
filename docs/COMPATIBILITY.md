@@ -151,13 +151,26 @@ físico y conservado como histórico):
   `interim-16k-50365998007.txt`). Workaround en `f20c3e2`: `-feature
   -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k; no
   API33/4k), `avd-config.log` con `target=` y scan fail-closed ampliado para
-  el assert (rc=1 sobre logs reales de ambos runs, rc=0 en limpio); reintento
-  `50368296283` **en curso al corte** (sin PASS; `docs/16K-EMULATOR.md`); no
-  PASS del full completo en 16 KiB emulado. `lint` `50363543873` sobre
-  `789c24c` falló solo por umbral RSS (`66992KB` vs `65536KB`), corregido en
-  `6ac84b9` (cota 160 MiB, parche `54cfd4e`; `lint` `50364392000` success);
-  `lint` `50365987903` success sobre `69f8dca`; push `f20c3e2`: `lint`
-  `50368287729` en curso al corte.
+  el assert (rc=1 sobre logs reales de ambos runs, rc=0 en limpio). Run
+  `50368296283` (main `f20c3e2`, flags de features): **failure de
+  entorno/emulador, no PASS**; flags overridden disabled (`emulator.log:6-7`),
+  persiste el assert en `logcat.txt` (4 líneas `hasReadColorBufferDma`; 2 de
+  `mapper.ranchu`; detectado por scan fail-closed), `avd-config.log` con
+  `AVD_TARGET=unknown`, `/data` 3.8G/2.9G libres, kernel `6.12.38`,
+  `PAGE_SIZE=16384`, sin kernel BUG/panic; causa probable `cmdline-tools`
+  antiguo rev 12.0 con API decimal
+  (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
+  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24, cache
+  `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/`AVD_IMAGESYSDIR`/
+  `AVD_TARGET`, validación sysdir/target; mantiene flags/partición 4096/
+  `-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas.
+  Reintento `50371149105` **en curso al corte** (sin PASS;
+  `docs/16K-EMULATOR.md`); no PASS del full completo en 16 KiB emulado. `lint`
+  `50363543873` sobre `789c24c` falló solo por umbral RSS (`66992KB` vs
+  `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`; `lint`
+  `50364392000` success); `lint` `50368287729` success sobre `f20c3e2`; push
+  `488e68c`: `lint` `50371138721` en curso al corte.
 
 ## Distinciones obligatorias (no mezclar niveles)
 

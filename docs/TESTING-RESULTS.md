@@ -495,8 +495,8 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
 
 ## 2026-12-18 (corte M20) — validador real, compat estática, dry-run y estados en curso
 
-Corte documental M20 (base `789c24c`, rebasado sobre `main` `f20c3e2`) con
-fixes `6ac84b9`/`69f8dca`/`f20c3e2`. No se declara PASS de 16 KiB ni
+Corte documental M20 (base `789c24c`, rebasado sobre `main` `488e68c`) con
+fixes `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`. No se declara PASS de 16 KiB ni
 `verified-s2` nuevos; B6 sigue bloqueado por hardware no disponible
 (`tx status` offline). Evidencia y hashes: `docs/evidence/m20/README.md`.
 
@@ -539,8 +539,9 @@ fixes `6ac84b9`/`69f8dca`/`f20c3e2`. No se declara PASS de 16 KiB ni
   por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
   (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, mismo parche
   que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. `lint`
-  `50365987903` **success** sobre `69f8dca`. Push `f20c3e2`: `lint`
-  **`50368287729` en curso al corte**. Runs previos `013f9b6`
+  `50365987903` **success** sobre `69f8dca`; `lint` **`50368287729` success**
+  sobre `f20c3e2`. Push `488e68c`: `lint` **`50371138721` en curso al
+  corte**. Runs previos `013f9b6`
   (`lint` `50358528481`, `flake-eval` `50358528527`, `s2-package`
   `50358528528`, `pages` `50358528686`) success del estado anterior y sin
   relanzarse en pushes posteriores. Experimento `android-emulator`
@@ -567,9 +568,21 @@ fixes `6ac84b9`/`69f8dca`/`f20c3e2`. No se declara PASS de 16 KiB ni
   `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`
   (API>=36/16k; no API33/4k), `avd-config.log` con `target=` y scan
   fail-closed ampliado para el assert (rc=1 sobre logs reales de ambos runs,
-  rc=0 en limpio). Reintento `50368296283` **en curso al corte**, sin PASS
-  hasta logs; `50363572856` (dispatch accidental, `release_tag=m20exp`)
-  cancelado.
+  rc=0 en limpio). Run `50368296283` (main `f20c3e2`, flags de features):
+  **failure de entorno/emulador, NO PASS**; flags overridden disabled
+  (`emulator.log:6-7`), persiste el assert en `logcat.txt` (4 líneas de
+  `hasReadColorBufferDma`; 2 de `mapper.ranchu`; detectado por scan
+  fail-closed), `avd-config.log` con `AVD_TARGET=unknown`, `/data` 3.8G/2.9G
+  libres, kernel `6.12.38`, `PAGE_SIZE=16384`, sin kernel BUG/panic; causa
+  probable `cmdline-tools` antiguo rev 12.0 con API decimal
+  (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
+  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para API
+  decimal, cache `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/
+  `AVD_IMAGESYSDIR`/`AVD_TARGET`, validación sysdir/target; mantiene flags/
+  partición 4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin
+  descargas. Reintento `50371149105` **en curso al corte**, sin PASS hasta
+  logs; `50363572856` (dispatch accidental, `release_tag=m20exp`) cancelado.
 - **B6**: sin medición nueva en teléfono (hardware no disponible; `tx status`
   offline); script TX/`execve`/control negativo listo en
   `scripts/device-validate.sh` y `dev/device-next-steps.md:161-224`, pero B6

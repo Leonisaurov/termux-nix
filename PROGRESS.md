@@ -3347,11 +3347,11 @@ del kernel panic 16 KiB.
 ## Sesión M20 (2026-12-18, cierre documental): ecosistema S2 Fase A, catálogo, compat externa, transacción, 16 KiB y dry-run
 
 **Objetivo**: documentar el corte M20 (base `main` `789c24c`, rebasado sobre
-`main` `f20c3e2`) con evidencia verificable y honesta, sin tocar
+`main` `488e68c`) con evidencia verificable y honesta, sin tocar
 código/workflows/site/pins/recetas y sin declarar PASS/verificaciones que no
 tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
 
-### Commits del corte M20 (base `73afef8`; rebase documental sobre `main` `f20c3e2`)
+### Commits del corte M20 (base `73afef8`; rebase documental sobre `main` `488e68c`)
 
 - `36759b1` feat(activate): fallos deterministas por fase y recuperación
   Python/Bash (`TERMUX_NIX_FAULT_AT`, 13 puntos SIGKILL; `tests/test_activation.py`).
@@ -3382,6 +3382,16 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   API>=36/16k), `avd-config.log` con `target=`, scan fail-closed ampliado para
   `mapper.ranchu: Assertion failed`/`hasReadColorBufferDma`; doc con
   `50365998007` y URLs Google Issue Tracker 546200928/557246813.
+- `264d6b5` + `c0676f5` + `488e68c` ci(16k): para API decimal `Create AVD`
+  resuelve `avdmanager` de `cmdline-tools` >=23/24 (busca existente,
+  `sdkmanager --install "cmdline-tools;24.0"` o fallback zip oficial
+  `commandlinetools-linux-17093898_latest.zip` con `chmod +x` tras extracción
+  Python), cache `avd-v3`, registra `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/
+  `AVD_IMAGESYSDIR`/`AVD_TARGET` en `avd-config.log` y valida sysdir/target
+  (AVISO solo `target=android-0` o sysdir ausente/incorrecto); mantiene flags
+  de features/partición 4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`;
+  API33/4k sin descargas; doc con run `50368296283`; crítico modo B aprobó
+  condiciones.
 
 ### Comandos y salida real
 
@@ -3435,9 +3445,11 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   `cache-reachability-dry-run.json` sha256
   `a6438ca53705dcff1c81c7fce14bc21ae3a08c341cb5ea0455e5fbe27840263c`.
 - Documentación creada/actualizada: `docs/M20-ECOSYSTEM.md`,
-  `docs/evidence/m20/README.md` + 8 ficheros de evidencia (incluidos
+  `docs/evidence/m20/README.md` + 11 ficheros de evidencia (incluidos
   `pagesize-16k-50363603389.log`, `interim-16k-50363603389.txt`,
-  `pagesize-16k-50365998007.log` e `interim-16k-50365998007.txt`),
+  `pagesize-16k-50365998007.log`, `interim-16k-50365998007.txt`,
+  `pagesize-16k-50368296283.log`, `avd-config-50368296283.log` e
+  `interim-16k-50368296283.txt`),
   `README.md`, `HANDOFF.md`, `PROGRESS.md`, `BLOCKERS.md`,
   `docs/EXTERNAL-COMPATIBILITY.md`, `docs/CATALOG-SYNC.md`,
   `docs/REMOTE-CACHE.md`, `docs/S2-PACKAGES.md`, `docs/S2-AUTONOMY.md`,
@@ -3445,7 +3457,7 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   `docs/TESTING-MATRIX.md`, `docs/TESTING-RESULTS.md`,
   `docs/ANDROID-VALIDATION.md`, `docs/16K-EMULATOR.md`.
 
-### CI y estados al corte (rebase sobre `main` `f20c3e2`)
+### CI y estados al corte (rebase sobre `main` `488e68c`)
 
 - `lint` `50363543873` sobre `789c24c`: **failure solo por umbral RSS** del
   test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
@@ -3453,8 +3465,9 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   anti-amplificación a `160 MiB` (mismo parche que `54cfd4e`, baseline de
   Python del runner 60–70 MiB) y reejecutado `lint` **`50364392000` success**
   sobre `6ac84b9`.
-- `lint` **`50365987903` success** sobre `69f8dca`. Push `f20c3e2`: `lint`
-  **`50368287729` en curso al corte** (resultado pendiente).
+- `lint` **`50365987903` success** sobre `69f8dca`; `lint`
+  **`50368287729` success** sobre `f20c3e2`. Push `488e68c`: `lint`
+  **`50371138721` en curso al corte** (resultado pendiente).
   `s2-package`/`flake-eval`/`pages` ya verdes sobre `013f9b6`
   (`50358528528`/`50358528527`/`50358528686`; `lint` `50358528481`), sin
   relanzarse en pushes posteriores y del estado anterior.
@@ -3497,9 +3510,29 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   -HasSharedSlotsHostMemoryAllocator` para API>=36/16k (no API33/4k),
   `avd-config.log` con `target=` (aviso si `target=android-0`), scan
   fail-closed ampliado para `mapper.ranchu: Assertion failed`/
-  `hasReadColorBufferDma` (verificado rc=1 sobre logs reales de ambos runs,
-  rc=0 en limpio). Reintento **`50368296283`** (mismos inputs, main
-  `f20c3e2`) **en curso al corte**; sin resultado ni PASS hasta logs.
+  `hasReadColorBufferDma` (verificado rc=1 sobre logs reales de los runs,
+  rc=0 en limpio). Run **`50368296283`** (mismos inputs, main `f20c3e2`,
+  cache v2): **failure de entorno/emulador, NO PASS**. Booteó
+  `PAGE_SIZE=16384`, kernel `6.12.38`, `/data` 3.8G/2.9G libres
+  (`docs/evidence/m20/pagesize-16k-50368296283.log`, 389 B, sha256
+  `fa8f492458c4f5d7eb76c5c55ae5568630f7f64599e50c02d67e528bb8024b56`), pero los
+  flags de features aparecen overridden disabled (`emulator.log:6-7`) y
+  persiste `mapper.ranchu: Assertion failed:
+  !rcEnc->featureInfo()->hasReadColorBufferDma` en `logcat.txt` (4 líneas de
+  `hasReadColorBufferDma`; 2 de `mapper.ranchu`), detectado por el scan
+  fail-closed (FAIL); `avd-config.log` muestra `AVD_TARGET=unknown`
+  (`docs/evidence/m20/avd-config-50368296283.log`, 299 B, sha256
+  `3fd3a1d3dd97aa228dc49ffbe61029e2b5e0b96ee8c2eec8679595ae6a6c9ea5`); sin
+  kernel BUG/panic (`emulator.log`/`logcat.txt`/`dmesg.txt` conteo 0). Causa
+  probable: `cmdline-tools` antiguo rev 12.0 del runner con API decimal
+  (`docs/evidence/m20/interim-16k-50368296283.txt`). Fix `488e68c`
+  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para API
+  decimal, cache `avd-v3`, `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/
+  `AVD_IMAGESYSDIR`/`AVD_TARGET` en `avd-config.log`, validación
+  sysdir/target; mantiene flags/partición 4096/`-wipe-data`/gpu/`-show-kernel`/
+  memoria/`-accel`; API33/4k sin descargas; crítico aprobó condiciones.
+  Reintento **`50371149105`** (mismos inputs, main `488e68c`, cache v3) **en
+  curso al corte**; sin resultado ni PASS hasta logs.
 - Dispatch accidental `50363572856` con `release_tag` erróneo (`m20exp`)
   cancelado.
 
@@ -3528,8 +3561,22 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   `docs/evidence/m20/pagesize-16k-50365998007.log` e
   `interim-16k-50365998007.txt`). Workaround `-feature -GLDirectMem -feature
   -HasSharedSlotsHostMemoryAllocator` en `f20c3e2` (API>=36/16k; `avd-config.log`
-  con `target=`; scan ampliado rc=1 sobre logs reales/rc=0 limpio); reintento
-  `50368296283` en curso al corte, sin PASS hasta logs. El extracto archivado
+  con `target=`; scan ampliado rc=1 sobre logs reales/rc=0 limpio).
+  `50368296283` (main `f20c3e2`, flags de features) fue **failure de
+  entorno/emulador, no PASS**: flags overridden disabled (`emulator.log:6-7`),
+  persiste assert en `logcat.txt` (4 líneas de `hasReadColorBufferDma`; 2 de
+  `mapper.ranchu`; detectado por scan fail-closed), `avd-config.log` con
+  `AVD_TARGET=unknown`, `/data` 3.8G/2.9G libres, kernel `6.12.38`,
+  `PAGE_SIZE=16384`, sin kernel BUG/panic; causa probable `cmdline-tools`
+  antiguo rev 12.0 con API decimal
+  (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
+  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24, cache
+  `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/`AVD_IMAGESYSDIR`/
+  `AVD_TARGET`, validación sysdir/target; mantiene flags/partición 4096/
+  `-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas;
+  reintento `50371149105` en curso al corte, sin PASS hasta logs. El extracto
+  archivado
   `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
   no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
   `docs/16K-EMULATOR.md:21-57`). Criterios PASS/FAIL en
@@ -3545,8 +3592,8 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
 
 ### Siguiente paso
 
-- Añadir en follow-up los resultados finales de `lint` `50368287729` (sobre
-  `f20c3e2`) y del reintento 16 KiB `50368296283`, archivando logs y
+- Añadir en follow-up los resultados finales de `lint` `50371138721` (sobre
+  `488e68c`) y del reintento 16 KiB `50371149105`, archivando logs y
   actualizando `docs/evidence/m20/README.md`, `docs/TESTING-RESULTS.md`,
   `docs/ANDROID-VALIDATION.md`, `HANDOFF.md` y `BLOCKERS.md`. No declarar
   PASS sin revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log`; B6

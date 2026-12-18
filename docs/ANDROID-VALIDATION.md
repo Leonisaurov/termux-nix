@@ -23,7 +23,7 @@ validado en teléfono físico):
   (`old == source`/`cur == source`) que no sanaban el journal; corregido en
   `scripts/termux-nix-activate` (Python y bash) con tests de regresión y la
   restauración del guion usa la generación real del perfil.
-- **M20 (corte documental 2026-12-18, rebasado sobre `main` `f20c3e2`;
+- **M20 (corte documental 2026-12-18, rebasado sobre `main` `488e68c`;
   commits M20 en `789c24c`)**:
   - **B6/teléfono**: `scripts/device-validate.sh` queda listo para TX sin
     `run-as` (sonda `execve` directo con control negativo, `SHEBANG_LIMIT`,
@@ -58,9 +58,21 @@ validado en teléfono físico):
     `f20c3e2`: `-feature -GLDirectMem -feature
     -HasSharedSlotsHostMemoryAllocator` (API>=36/16k; no API33/4k),
     `avd-config.log` con `target=` y scan fail-closed ampliado para el assert
-    (rc=1 sobre logs reales de ambos runs, rc=0 en limpio; reintento
-    `50368296283` **en curso al corte**, sin PASS hasta logs); dispatch
-    accidental `50363572856` cancelado. El extracto archivado
+    (rc=1 sobre logs reales de ambos runs, rc=0 en limpio). Run `50368296283`
+    (main `f20c3e2`, flags de features): **failure de entorno/emulador, NO
+    PASS**; flags overridden disabled (`emulator.log:6-7`), persiste el assert
+    en `logcat.txt` (4 líneas `hasReadColorBufferDma`; detectado por scan
+    fail-closed), `avd-config.log` con `AVD_TARGET=unknown`, `/data` 3.8G/2.9G
+    libres, kernel `6.12.38`, `PAGE_SIZE=16384`, sin kernel BUG/panic; causa
+    probable `cmdline-tools` antiguo rev 12.0 con API decimal
+    (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+    `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix
+    `488e68c` (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24,
+    cache `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/
+    `AVD_IMAGESYSDIR`/`AVD_TARGET`, validación sysdir/target; mantiene
+    flags/partición 4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`;
+    API33/4k sin descargas; reintento `50371149105` **en curso al corte**, sin
+    PASS hasta logs; dispatch accidental `50363572856` cancelado. El extracto archivado
     `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
     no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
     `docs/16K-EMULATOR.md:21-57`).
@@ -70,8 +82,9 @@ validado en teléfono físico):
     `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
     corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) y reejecutado
     `lint` **`50364392000` success** sobre `6ac84b9`; `lint` `50365987903`
-    **success** sobre `69f8dca`; push `f20c3e2`: `lint` **`50368287729` en
-    curso al corte**; runs previos `013f9b6` success
+    **success** sobre `69f8dca`; `lint` **`50368287729` success** sobre
+    `f20c3e2`; push `488e68c`: `lint` **`50371138721` en curso al corte**;
+    runs previos `013f9b6` success
     (`50358528481`/`50358528527`/`50358528528`/`50358528686`, estado anterior)
     sin relanzarse en pushes posteriores. No hay `verified-s2` nuevos ni
     compatibilidad nixpkgs verificada.

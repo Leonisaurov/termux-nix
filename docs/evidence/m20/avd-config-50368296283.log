@@ -1,0 +1,4 @@
+AVD_TARGET=unknown
+AVD_IMAGE=system-images;android-36.1;google_apis_ps16k;x86_64
+requested_api=36.1
+AVISO: config.ini con 'sin target' para API decimal 36.1; cmdline-tools antiguo (p. ej. rev 12.0) puede escribir target=android-0 (bug conocido; se continúa con el workaround de features gráficas)

@@ -47,7 +47,7 @@ Estado vigente (2026-12-18 cierre de sesión, bootstrap m19):
   `bindingMismatches=[]`) son `verified-s2` vigentes solo x86_64 4 KiB;
   aarch64 `static:autonomous`; snapshot final `9ae1aa95…` expone ambos.
 
-Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `f20c3e2`;
+Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `488e68c`;
 commits M20 en `789c24c`):
 
 - **Validador de catálogo**: canarios reales x86_64 `rc=0` (27 installable +
@@ -72,7 +72,8 @@ commits M20 en `789c24c`):
   corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) y reejecutado
   `lint` `50364392000` success sobre `6ac84b9`; `lint` `50365987903` success
   sobre `69f8dca`.
-- **CI y 16 KiB**: push `f20c3e2`: `lint` **`50368287729` en curso al corte**;
+- **CI y 16 KiB**: `lint` `50368287729` **success** sobre `f20c3e2`; push
+  `488e68c`: `lint` **`50371138721` en curso al corte**;
   runs previos `013f9b6` success (`50358528481`/`50358528527`/`50358528528`/
   `50358528686`), sin relanzarse en pushes posteriores. Experimento 16 KiB
   `50363603389` (API 36.1/6.12.38, master `e2b18af…`, release `m19`):
@@ -92,9 +93,21 @@ commits M20 en `789c24c`):
   `interim-16k-50365998007.txt`). Workaround en `f20c3e2`: `-feature
   -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k),
   `avd-config.log` con `target=` y scan ampliado para el assert (rc=1 logs
-  reales de ambos runs, rc=0 limpio); reintento `50368296283` **en curso al
-  corte**, sin PASS hasta logs. B6 sigue bloqueado por hardware (`tx status`
-  offline).
+  reales de ambos runs, rc=0 limpio). Run `50368296283` (main `f20c3e2`,
+  flags de features): **failure de entorno/emulador, no PASS**; flags
+  overridden disabled (`emulator.log:6-7`), persiste el assert en `logcat.txt`
+  (4 líneas de `hasReadColorBufferDma`; detectado por scan fail-closed),
+  `avd-config.log` con `AVD_TARGET=unknown`, `/data` 3.8G/2.9G libres, kernel
+  `6.12.38`, `PAGE_SIZE=16384`, sin kernel BUG/panic; causa probable
+  `cmdline-tools` antiguo rev 12.0 con API decimal
+  (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
+  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24, cache
+  `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/`AVD_IMAGESYSDIR`/
+  `AVD_TARGET`, validación sysdir/target; mantiene flags/partición 4096/
+  `-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas.
+  Reintento `50371149105` **en curso al corte**, sin PASS hasta logs. B6
+  sigue bloqueado por hardware (`tx status` offline).
 
 Estado histórico (2026-12-18, segunda tanda; bootstrap m18):
 

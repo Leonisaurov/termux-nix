@@ -28,9 +28,9 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
-**Actualización M20 (corte 2026-12-18, rebasada sobre `main` `f20c3e2`;
-commits M20 en `789c24c`; `main` añade `6ac84b9`, `69f8dca` y `f20c3e2`)**: la
-Release estable **`v0.2.1-m19`**, su pin `pins/termux-nix-v0.2.1-m19.json` y
+**Actualización M20 (corte 2026-12-18, rebasada sobre `main` `488e68c`;
+commits M20 en `789c24c`; `main` añade `6ac84b9`, `69f8dca`, `f20c3e2` y `488e68c`)**:
+la Release estable **`v0.2.1-m19`**, su pin `pins/termux-nix-v0.2.1-m19.json` y
 los bootstraps m19 permanecen **intactos**. M20 añade (y documenta en
 `docs/M20-ECOSYSTEM.md` + evidencia en `docs/evidence/m20/README.md`):
 planificador S2 Fase A (`scripts/s2-plan.py`, `scripts/s2-align.py`,
@@ -66,7 +66,22 @@ kernel 6.12 ni producto; sin kernel BUG/panic en ninguno de los dos runs
 -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k; no
 API33/4k), `avd-config.log` con `target=` y scan fail-closed ampliado para el
 assert (rc=1 sobre logs reales de ambos runs, rc=0 en limpio); reintento
-**`50368296283` en curso al corte**, sin PASS hasta logs; dispatch accidental
+`50368296283` (main `f20c3e2`) fue **failure de entorno/emulador, no PASS**:
+flags de features overridden disabled (`emulator.log:6-7`), persistió el
+assert `mapper.ranchu`/`hasReadColorBufferDma` en `logcat.txt` (4 líneas;
+detectado por el scan fail-closed), `avd-config.log` con
+`AVD_TARGET=unknown`, `/data` 3.8G/2.9G libres, kernel `6.12.38`,
+`PAGE_SIZE=16384`, sin kernel BUG/panic; causa probable `cmdline-tools`
+antiguo rev 12.0 con API decimal (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+`avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
+(`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para API
+decimal (instala o usa zip oficial `commandlinetools-linux-17093898_latest.zip`
+con `chmod +x`), cache `avd-v3`, registra `CMDLINE_TOOLS_REVISION`/
+`AVDMANAGER`/`AVD_IMAGESYSDIR`/`AVD_TARGET` y valida sysdir/target (AVISO solo
+`target=android-0` o sysdir ausente/incorrecto); mantiene flags/partición
+4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas.
+Reintento `50371149105` (mismos inputs, main `488e68c`, cache v3) **en curso al
+corte**, sin PASS hasta logs; dispatch accidental
 `50363572856` cancelado. Alcanzabilidad
 dry-run `scripts/cache-reachability.py` (3 índices/9971 assets: 9966 store
 paths protegidos, 0 NAR huérfanos, 0 candidatos; `delete_capable=false`).
@@ -74,8 +89,9 @@ CI al corte: `lint` `50363543873` sobre `789c24c` fue **failure solo por
 umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
 (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche
 `54cfd4e`); `lint` **`50364392000` success** sobre `6ac84b9`; `lint`
-**`50365987903` success** sobre `69f8dca`. Push `f20c3e2`: `lint`
-**`50368287729` en curso al corte**. Runs previos sobre `013f9b6`
+**`50365987903` success** sobre `69f8dca`; `lint` **`50368287729` success**
+sobre `f20c3e2`. Push `488e68c`: `lint` **`50371138721` en curso al corte**.
+Runs previos sobre `013f9b6`
 (`50358528481` lint, `50358528527` flake-eval, `50358528528` s2-package,
 `50358528686` pages) success, sin relanzarse en pushes posteriores. Los run
 IDs finales del reintento se incorporan con logs. Detalle y límites exactos
@@ -118,7 +134,7 @@ documentos enlazados; logs archivados en `docs/evidence/m19/` y
 | Android 15 / 16 KiB | Fallback y smoke master verdes; full 69 PASS + kernel BUG de emulación; APK oficial pendiente upstream (B22) | fallback `50205220141` `FAILS=0`; APK master `e2b18af…` build/verify `50216747519`, smoke **`50217694942` `FAILS=0`**; `mode=full` master **`50241988373`** (6144 MB + asentamiento + `-show-kernel`) **69 PASS** A/B/C y **kernel BUG** `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ← `load_elf_binary` ← `execve` de `bash` en `nix flake check local trivial` (kernel emulado 6.6.50-android15 `page_shift=14`; evidencia `docs/evidence/16k/`); `50241136261` con 3072 MB murió por `lmkd`; `50219448508` HTTP 429 Maven; no PASS del full completo ni APK oficial | `BLOCKERS.md` B22, `docs/ANDROID-VALIDATION.md` |
 | Catálogo/CI B16 | **Completo: 3064/3064 expuestos, 0 gaps, 0 lotes** | snapshot final x86_64 `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73` (`publish` `50243360464` success, `generated 2026-12-18T06:54:37Z`); aarch64 `1773173c…` (`publish` `50230012487`); `ci/catalog-batches-x86_64.tsv` regenerado `dfc55c9` (solo cabecera); cola final `50232435481`, `50234397855`, `50236453407`, `50239021113`, `50240633849`, `50241902982` (`487da0d0…`: 3063/1), `50242999370` (`atuin` 18.29.0; publish `50243360464`); histórico lotes 1..10 (`748474fd…`: 2869/195/5), 2549/515/13, 2589/475/12, 2466/598/15 y 2410/654/17 | `docs/CATALOG-SYNC.md`, `BLOCKERS.md` B16 |
 | Teléfono físico aarch64 (SM-G781U) | **Validado m18; evidencia archivada**; B6/M15/16 KiB/bench m19 BLOQUEADOS por hardware no disponible | Android 13 SDK 33, aarch64, SELinux Enforcing, Seccomp 2, PAGE_SIZE 4096; bootstrap m18 aarch64 `2d9bb67e…1094` swap firmado; `dev/device-validate-m13.sh --with-interrupt` `FAILS=0` (63 PASS, 1 SKIP; log, bench y sonda en `docs/evidence/m18/`); benchmark físico `BENCH OK`; `adb devices -l` vacío y `tx: no hay dispositivo adb online` a las 06:27Z (`docs/evidence/m18/phone-unavailable-2026-12-18.log`); comando exacto B6 en `BLOCKERS.md` | `docs/ANDROID-VALIDATION.md`, `docs/TESTING-RESULTS.md`, `docs/TESTING-MATRIX.md` P0-12 |
-| M20 ecosistema (corte documental; rebasado sobre `main` `f20c3e2`, commits M20 en `789c24c`) | **Implementado/probado en local y con evidencia real de catálogo/cache; CI parcial (`lint` 50364392000 y 50365987903 success; `lint` 50368287729 y reintento 16 KiB 50368296283 en curso); sin `verified-s2` nuevos** | `docs/evidence/m20/README.md`: canarios x86_64 `27 installable + 2 autonomous-verified` rc=0 (sha256 `301d2a86…`), aarch64 `27 installable + 2 published` rc=0/0 autonomous-verified (sha256 `b7ff4d4b…`), full x86_64 rc=1 fail-closed `errors=17` legacy/`contradictions=0`; `cache-reachability-dry-run.json` 3 índices/9971 assets/9966 paths protegidos/0 huérfanos/0 candidatos (`delete_capable=false`); tests locales `93 OK (24.935s)` + `77 OK (12.352s)` (S2), sesión M20 139 tests/FaultInjection OK; `compat-audit.py` solo 23 tests locales sin Nix/AVD; `lint` `50363543873` sobre `789c24c` failure solo por umbral RSS (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) → `lint` `50364392000` success; `lint` `50365987903` success sobre `69f8dca`; push `f20c3e2`: `lint` `50368287729` en curso; experimento 16 KiB `50363603389` failure de entorno (boot 16 KiB/6.12.38, `/data` ~800 MB, logcat con 4 líneas de `hasReadColorBufferDma`; sin kernel BUG/panic) y `50365998007` failure de entorno/emulador (userdata 4 GiB/2.9G libres; assert `mapper.ranchu` `hasReadColorBufferDma` en surfaceflinger/RegionSampling y `Broken pipe (32)`; sin kernel BUG/panic; no es espacio/kernel/producto; Google Issue Tracker 546200928/557246813); fix `7b57129` en `69f8dca`, workaround `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` en `f20c3e2` (API>=36/16k; `avd-config.log` con `target=`; scan ampliado rc=1 logs reales/rc=0 limpio) y reintento `50368296283` en curso, sin PASS; B6 bloqueado (`tx status` offline). Evidencia: `pagesize-16k-50363603389.log`, `pagesize-16k-50365998007.log`, `interim-16k-*.txt`. M19 intacta | `docs/M20-ECOSYSTEM.md`, `docs/evidence/m20/README.md`, `docs/16K-EMULATOR.md`, `docs/EXTERNAL-COMPATIBILITY.md`, `BLOCKERS.md` |
+| M20 ecosistema (corte documental; rebasado sobre `main` `488e68c`, commits M20 en `789c24c`) | **Implementado/probado en local y con evidencia real de catálogo/cache; CI parcial (`lint` 50364392000, 50365987903 y 50368287729 success; `lint` 50371138721 y reintento 16 KiB 50371149105 en curso); sin `verified-s2` nuevos** | `docs/evidence/m20/README.md`: canarios x86_64 `27 installable + 2 autonomous-verified` rc=0 (sha256 `301d2a86…`), aarch64 `27 installable + 2 published` rc=0/0 autonomous-verified (sha256 `b7ff4d4b…`), full x86_64 rc=1 fail-closed `errors=17` legacy/`contradictions=0`; `cache-reachability-dry-run.json` 3 índices/9971 assets/9966 paths protegidos/0 huérfanos/0 candidatos (`delete_capable=false`); tests locales `93 OK (24.935s)` + `77 OK (12.352s)` (S2), sesión M20 139 tests/FaultInjection OK; `compat-audit.py` solo 23 tests locales sin Nix/AVD; `lint` `50363543873` sobre `789c24c` failure solo por umbral RSS (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) → `lint` `50364392000` success; `lint` `50365987903` success sobre `69f8dca`; push `f20c3e2`: `lint` `50368287729` en curso; experimento 16 KiB `50363603389` failure de entorno (boot 16 KiB/6.12.38, `/data` ~800 MB, logcat con 4 líneas de `hasReadColorBufferDma`; sin kernel BUG/panic) y `50365998007` failure de entorno/emulador (userdata 4 GiB/2.9G libres; assert `mapper.ranchu` `hasReadColorBufferDma` en surfaceflinger/RegionSampling y `Broken pipe (32)`; sin kernel BUG/panic; no es espacio/kernel/producto; Google Issue Tracker 546200928/557246813); fix `7b57129` en `69f8dca`, workaround `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` en `f20c3e2` (API>=36/16k; `avd-config.log` con `target=`; scan ampliado rc=1 logs reales/rc=0 limpio); `50368296283` (main `f20c3e2`, flags de features): **failure de entorno/emulador, no PASS** (flags overridden disabled `emulator.log:6-7`; persiste assert `mapper.ranchu`/`hasReadColorBufferDma` en logcat 4 líneas, detectado por scan fail-closed; `avd-config.log` `AVD_TARGET=unknown`; `/data` 3.8G/2.9G libres; kernel `6.12.38`; sin kernel BUG/panic; causa probable `cmdline-tools` rev 12.0 con API decimal; `docs/evidence/m20/pagesize-16k-50368296283.log`, `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c` (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para API decimal (instala o zip oficial `commandlinetools-linux-17093898_latest.zip` con `chmod +x`), cache `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/`AVD_IMAGESYSDIR`/`AVD_TARGET`, validación sysdir/target; mantiene flags/partición 4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas; reintento `50371149105` en curso al corte, sin PASS; B6 bloqueado (`tx status` offline). Evidencia: `pagesize-16k-50363603389.log`, `pagesize-16k-50365998007.log`, `pagesize-16k-50368296283.log`, `avd-config-50368296283.log`, `interim-16k-*.txt`. M19 intacta | `docs/M20-ECOSYSTEM.md`, `docs/evidence/m20/README.md`, `docs/16K-EMULATOR.md`, `docs/EXTERNAL-COMPATIBILITY.md`, `BLOCKERS.md` |
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
 
@@ -222,18 +238,20 @@ documentos enlazados; logs archivados en `docs/evidence/m19/` y
    comando exacto de reanudación en `BLOCKERS.md` B6. Límite: la
    actualización real v1→v2 sobre perfil compartido se verificó en AVD x86_64
    (fase E); en teléfono se repitió `nix profile upgrade --all` no-op.
-7. **M20 (corte documental 2026-12-18, rebasado sobre `main` `f20c3e2`)**:
+7. **M20 (corte documental 2026-12-18, rebasado sobre `main` `488e68c`)**:
    evidencia local/real archivada en `docs/evidence/m20/` (canarios
    x86_64/aarch64 rc=0, full x86_64 rc=1 fail-closed con 17 errores legacy y
    0 contradicciones, dry-run de cache con 0 huérfanos/0 candidatos, 93+77
    tests locales OK; `pagesize-16k-50363603389.log` e
    `interim-16k-50363603389.txt`, `pagesize-16k-50365998007.log` e
-   `interim-16k-50365998007.txt`). CI al corte: `lint` `50363543873` sobre
-   `789c24c` falló **solo por umbral RSS** (`66992KB` vs `65536KB`),
-   corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`); `lint`
-   `50364392000` success sobre `6ac84b9`; `lint` **`50365987903` success**
-   sobre `69f8dca`; push `f20c3e2`: `lint` **`50368287729` en curso al
-   corte**. `s2-package`/`flake-eval`/`pages` ya success sobre `013f9b6`
+   `interim-16k-50365998007.txt`, `pagesize-16k-50368296283.log`,
+   `avd-config-50368296283.log` e `interim-16k-50368296283.txt`). CI al
+   corte: `lint` `50363543873` sobre `789c24c` falló **solo por umbral RSS**
+   (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche
+   `54cfd4e`); `lint` `50364392000` success sobre `6ac84b9`; `lint`
+   `50365987903` success sobre `69f8dca`; `lint` `50368287729` success sobre
+   `f20c3e2`; push `488e68c`: `lint` **`50371138721` en curso al corte**.
+   `s2-package`/`flake-eval`/`pages` ya success sobre `013f9b6`
    (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
    relanzarse en pushes posteriores. Experimento 16 KiB `50363603389`:
    **failure de entorno, no PASS** (`/data` ~800 MB; logcat con 4 líneas de
@@ -242,13 +260,23 @@ documentos enlazados; logs archivados en `docs/evidence/m19/` y
    libres): **failure de entorno/emulador, no PASS** por
    `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
    en `surfaceflinger`/`RegionSampling` y `Broken pipe (32)` al instalar; no
-   es espacio/kernel 6.12/producto; sin kernel BUG/panic. Workaround en
-   `f20c3e2` (`-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`,
-   API>=36/16k; `avd-config.log` con `target=`; scan ampliado rc=1 logs
-   reales/rc=0 limpio; Google Issue Tracker
+   es espacio/kernel 6.12/producto; sin kernel BUG/panic. Run `50368296283`
+   (main `f20c3e2`, flags de features): **failure de entorno/emulador, no
+   PASS**; flags overridden disabled (`emulator.log:6-7`), persiste el assert
+   en `logcat.txt` (4 líneas; detectado por scan fail-closed), `avd-config.log`
+   con `AVD_TARGET=unknown`, `/data` 3.8G/2.9G libres, kernel `6.12.38`,
+   `PAGE_SIZE=16384`, sin kernel BUG/panic; causa probable `cmdline-tools`
+   antiguo rev 12.0 con API decimal. Workaround `f20c3e2` (`-feature
+   -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`, API>=36/16k;
+   Google Issue Tracker
    https://issuetracker.google.com/issues/546200928 y
-   https://issuetracker.google.com/issues/557246813); reintento
-   **`50368296283` en curso al corte**, sin PASS hasta logs. Añadir aquí los
+   https://issuetracker.google.com/issues/557246813). Fix `488e68c`
+   (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para API
+   decimal, cache `avd-v3`, `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/
+   `AVD_IMAGESYSDIR`/`AVD_TARGET` en `avd-config.log`, validación
+   sysdir/target; mantiene flags/partición 4096/`-wipe-data`/gpu/`-show-kernel`/
+   memoria/`-accel`; API33/4k sin descargas; reintento
+   **`50371149105` en curso al corte**, sin PASS hasta logs. Añadir aquí los
    run IDs/resultados finales del reintento; no declarar PASS 16 KiB sin
    revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log`. B6 sigue
    **BLOQUEADO** por hardware (`tx status` offline; TX listo en

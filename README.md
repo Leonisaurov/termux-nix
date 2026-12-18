@@ -213,7 +213,8 @@ bootstrap m19 mide la mejora en AVD; el teléfono conserva evidencia m18).
 ## M20 (corte 2026-12-18; evidencia parcial, sin sobreprometer)
 
 Trabajo M20 integrado en `main` `789c24c`, rebasado documentalmente sobre
-`main` `f20c3e2` (incluye `6ac84b9`, `69f8dca` y `f20c3e2`) y documentado en
+`main` `488e68c` (incluye `6ac84b9`, `69f8dca`, `f20c3e2` y `488e68c`) y
+documentado en
 [`docs/M20-ECOSYSTEM.md`](docs/M20-ECOSYSTEM.md) y
 [`docs/evidence/m20/README.md`](docs/evidence/m20/README.md). Lo verificado y
 lo pendiente se separan explícitamente:
@@ -268,8 +269,25 @@ lo pendiente se separan explícitamente:
   `interim-16k-50365998007.txt`). Workaround en `f20c3e2`: `-feature
   -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k,
   no API33/4k), `avd-config.log` con `target=` y scan fail-closed ampliado
-  para el assert (rc=1 en logs reales de ambos runs, rc=0 en limpio). Reintento
-  `50368296283` **en curso al corte**, sin PASS hasta logs. Dispatch accidental
+  para el assert (rc=1 en logs reales de ambos runs, rc=0 en limpio). Run
+  `50368296283` (main `f20c3e2`, flags de features): **failure de
+  entorno/emulador, no PASS**; flags overridden disabled (`emulator.log:6-7`),
+  persiste el assert `mapper.ranchu: Assertion failed:
+  !rcEnc->featureInfo()->hasReadColorBufferDma` en `logcat.txt` (4 líneas
+  `hasReadColorBufferDma`), `avd-config.log` con `AVD_TARGET=unknown`, scan
+  fail-closed detectó FAIL, `/data` 3.8G/2.9G libres, kernel `6.12.38`,
+  `PAGE_SIZE=16384`; sin kernel BUG/panic; causa probable `cmdline-tools`
+  antigua rev 12.0 con API decimal (`docs/evidence/m20/pagesize-16k-50368296283.log`,
+  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
+  (commits `264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para
+  API decimal (instala o usa zip oficial
+  `commandlinetools-linux-17093898_latest.zip` con `chmod +x`), cache
+  `avd-v3`, registra `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/`AVD_IMAGESYSDIR`/
+  `AVD_TARGET` en `avd-config.log` y valida sysdir/target (AVISO solo
+  `target=android-0` o sysdir ausente/incorrecto); mantiene flags/
+  partición 4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k
+  sin descargas. Reintento `50371149105` **en curso al corte**, sin PASS hasta
+  logs. Dispatch accidental
   `50363572856` cancelado.
 - **Alcanzabilidad dry-run**: `scripts/cache-reachability.py` (sin borrado:
   `dry_run=true`, `delete_capable=false`, tar anti-DoS, agregador/pins
@@ -280,8 +298,9 @@ lo pendiente se separan explícitamente:
   por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
   (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, mismo parche
   que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. `lint`
-  `50365987903` **success** sobre `69f8dca`. Push `f20c3e2`: `lint`
-  **`50368287729` en curso al corte**. `flake-eval`/`s2-package`/`pages` (y
+  `50365987903` **success** sobre `69f8dca`; `lint` **`50368287729` success**
+  sobre `f20c3e2`; push `488e68c`: `lint`
+  **`50371138721` en curso al corte**. `flake-eval`/`s2-package`/`pages` (y
   `lint` previo) ya verdes sobre `013f9b6`
   (`50358528481`/`50358528527`/`50358528528`/`50358528686`), sin relanzarse
   en pushes posteriores. Los run IDs finales y el reintento 16 KiB se añadirán
