@@ -248,6 +248,20 @@ jobs:
             exit 1
           fi
           echo "dataPartition: $(grep -E '^disk\.dataPartition\.size=' "$CONFIG_INI")"
+          TARGET_LINE=$(grep -E '^target=' "$CONFIG_INI" | head -n1 || true)
+          {
+            echo "AVD_TARGET=${TARGET_LINE:-unknown}"
+            echo "AVD_IMAGE=$AVD_IMAGE"
+            echo "requested_api=$ANDROID_API"
+          } | tee "$RUNNER_TEMP/avd-config.log"
+          case "$ANDROID_API" in
+            *.*)
+              if [ "$TARGET_LINE" = "target=android-0" ] || [ -z "$TARGET_LINE" ]; then
+                echo "AVISO: config.ini con '${TARGET_LINE:-sin target}' para API decimal $ANDROID_API; cmdline-tools antiguo (p. ej. rev 12.0) puede escribir target=android-0 (bug conocido; se continúa con el workaround de features gráficas)" \
+                  | tee -a "$RUNNER_TEMP/avd-config.log" >&2
+              fi
+              ;;
+          esac
           echo "--- avdmanager list avd"
           timeout 60 "$SDK/cmdline-tools/latest/bin/avdmanager" list avd || true
           echo "--- AVD home"
@@ -265,6 +279,15 @@ jobs:
             # captura el panic del kernel GKI en emulator.log si el AVD se
             # reinicia bajo carga (diagnóstico B22).
             extra_flags+=(-show-kernel)
+          fi
+          if [ "$PAGE_SIZE" = 16k ] || [ "${ANDROID_API%%.*}" -ge 36 ]; then
+            # API 36+ con render software (SwiftShader/cpuvulkan headless)
+            # crashea en SurfaceFlinger/RegionSampling:
+            # "Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma"
+            # (Google Issue Tracker 546200928/557246813, run 50365998007).
+            # El host no anuncia ReadColorBufferDma con estas features y el
+            # guest evita el assert; no altera kernel ni SELinux.
+            extra_flags+=(-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator)
           fi
           emu_memory=3072
           if [ "$PAGE_SIZE" = 16k ]; then
@@ -706,11 +729,20 @@ jobs:
               grep -Ein "$lmk_re|$oom_re" "$log" | tail -n 20 >&2 || true
               fail=1
             fi
+            # Crash del emulador/gralloc de API 36+ con render software
+            # (SwiftShader/cpuvulkan headless): el guest aborta en
+            # mapper.ranchu/SurfaceFlinger por hasReadColorBufferDma. Debe
+            # hacer FAIL aunque la instalación/matriz no llegue a caer.
+            if grep -Eiq 'mapper\.ranchu: Assertion failed|hasReadColorBufferDma|!rcEnc->featureInfo\(\)->hasReadColorBufferDma' "$log"; then
+              echo "FAIL: $log contiene crash del emulador/gralloc (mapper.ranchu/hasReadColorBufferDma, API 36+ software; no es PASS)" >&2
+              grep -Ein 'mapper\.ranchu: Assertion failed|hasReadColorBufferDma|!rcEnc->featureInfo\(\)->hasReadColorBufferDma' "$log" | tail -n 20 >&2 || true
+              fail=1
+            fi
           done
           if [ "$fail" -ne 0 ]; then
             exit 1
           fi
-          echo "PASS: emulator.log/logcat.txt/dmesg.txt sin kernel BUG/panic ni kill de com.termux"
+          echo "PASS: emulator.log/logcat.txt/dmesg.txt sin kernel BUG/panic, kill de com.termux ni crash mapper.ranchu/hasReadColorBufferDma"
 
       - name: Upload evidence
         if: always()
@@ -733,6 +765,7 @@ jobs:
             ${{ runner.temp }}/termux-master-build.log
             ${{ runner.temp }}/termux-apk-verify.log
             ${{ runner.temp }}/pagesize.log
+            ${{ runner.temp }}/avd-config.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/dmesg.txt
             ${{ runner.temp }}/getprop.txt

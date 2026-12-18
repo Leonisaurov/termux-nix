@@ -17,7 +17,8 @@ Evidencia archivada en `docs/evidence/16k/`:
 | `50217694942` | `mode=smoke`, 16 KiB, APK Termux master `e2b18af4…` | **success `FAILS=0`** (`manual=0`; `PAGE_SIZE=16384`, Nix 2.36) |
 | `50241136261` | `mode=full`, 16 KiB, `-memory 3072` | failure antes de la matriz: `lowmemorykiller: Kill 'com.termux'` (RSS 119 MB) al arrancar |
 | `50241988373` | `mode=full`, 16 KiB, `-memory 6144`, 30 s de asentamiento y `-show-kernel` | **failure**: 69 PASS en Fases A/B/C y **kernel BUG** al ejecutar `nix flake check local trivial` |
-| `50363603389` | `mode=full`, API 36.1 `google_apis_ps16k`, APK master, `-memory 6144` | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`); **failure** al instalar la APK: userdata de solo ~800 MB (`Requested internal only, but not enough space`), no es BUG de kernel ni fallo del producto; reintento pendiente |
+| `50363603389` | `mode=full`, API 36.1 `google_apis_ps16k`, APK master, `-memory 6144` | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`); **failure** al instalar la APK: userdata de solo ~800 MB (`Requested internal only, but not enough space`), no es BUG de kernel ni fallo del producto |
+| `50365998007` | `mode=full`, API 36.1, userdata 4 GiB, APK master | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`, `df /data` 3.8G/2.9G libres); **failure** por assert `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/`RegionSampling` (API 36+ con render software), no por espacio ni BUG de kernel ni de Nix; siguiente reintento pendiente con workaround de features |
 
 Datos del run `50241988373` (`docs/evidence/16k/pagesize-50241988373.log`,
 `full-50241988373.log`, `panic-50241988373.txt`):
@@ -91,9 +92,48 @@ Corrección aplicada al workflow para el reintento:
 - `pagesize.log` incluye `df -h /data` para diagnóstico del espacio de datos;
   no se falla por capacidad, solo si `df` falla de verdad.
 
-El reintento con los mismos inputs queda **pendiente**; no se declara PASS de
-`mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la APK
-instalada y la matriz completa.
+## Reintento API 36.1 (`50365998007`): userdata 4 GiB OK, fallo por `hasReadColorBufferDma` (API 36+ software)
+
+El run `50365998007` (`mode=full`, `api_level=36.1`, `page_size=16k`,
+`termux_apk_source=master`) booteó el AVD con `PAGE_SIZE=16384`, kernel
+`6.12.38-android16-5-gbb9513914902-ab13996879` y userdata de 4 GiB correcto
+(`df /data`: 3.8G de capacidad, 2.9G libres), pero **falló**:
+
+- En `logcat.txt` aparece repetido
+  `F mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+  en `surfaceflinger`/`RegionSampling` (SIGABRT); `system_server` muere y
+  `adb install` falla con
+  `Failure calling service package: Broken pipe (32)`.
+- **No** es fallo de espacio (userdata 4 GiB correcto), ni BUG del kernel
+  6.12, ni fallo de Nix/producto.
+- Es un bug conocido del emulador/gralloc de API 36+ con render software
+  headless (SwiftShader/cpuvulkan), reportado en Google Issue Tracker
+  **546200928** y **557246813**.
+- Workaround del host aplicado en `Boot AVD`:
+  `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`. Hace
+  que el host no anuncie `ReadColorBufferDma`, de modo que
+  `featureInfo()->hasReadColorBufferDma` queda false en el guest y se evita el
+  assert en SurfaceFlinger y system_server/TaskSnapshotPersister. Se aplica
+  solo a `PAGE_SIZE=16k` o API ≥ 36 (no cambia API 33/4k), no altera
+  kernel/SELinux, y se conservan `-gpu swiftshader_indirect`, `-show-kernel`,
+  `-memory 6144`, `-partition-size 4096`, `-wipe-data` y `-accel on`.
+- `cmdline-tools` antiguo (rev 12.0) con API decimal puede escribir
+  `target=android-0` en `config.ini` y agravar/causar el crash. El workflow
+  ahora registra `target=` en `avd-config.log` (subido como artefacto) y emite
+  un AVISO si `target=android-0` con API decimal; no bloquea aún porque el
+  workaround de features puede funcionar y el AVD arrancó con la imagen
+  correcta.
+- El step fail-closed revisa también `mapper.ranchu: Assertion failed` /
+  `hasReadColorBufferDma`: un crash de gralloc/SurfaceFlinger aunque no tumbe la
+  instalación/matriz es FAIL explícito, no PASS. Verificado sobre los
+  artefactos reales: `50365998007` tiene el assert en `logcat.txt` (rc=1); el
+  `logcat.txt` archivado de `50363603389` también contiene 4 líneas del assert
+  (rc=1 con el scan actualizado; su fallo reportado original fue el espacio de
+  datos).
+
+El siguiente reintento con los mismos inputs queda **pendiente**; no se declara
+PASS de `mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la
+APK instalada y la matriz completa.
 
 ## Análisis de kernels por imagen de API
 
@@ -160,11 +200,13 @@ cualquiera de ellos y también si falta o está vacío `emulator.log` o
 
 ## Experimento CI exacto a ejecutar
 
-El primer intento con estos inputs (`50363603389`) ya verificó el arranque
-API 36.1/kernel 6.12; el reintento pendiente debe usar los mismos inputs tras
-la corrección de `disk.dataPartition.size=4096M` / cache v2 / `-wipe-data`. No
-se lanza `workflow_dispatch` ni push desde la sesión que preparó este cambio.
-Los inputs son:
+El primer intento con estos inputs (`50363603389`) verificó el arranque
+API 36.1/kernel 6.12 y el reintento `50365998007` confirmó userdata 4 GiB
+correcto y el fallo por assert `hasReadColorBufferDma` de API 36+ software; el
+siguiente reintento pendiente debe usar los mismos inputs con el workaround
+`-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`. No se
+lanza `workflow_dispatch` ni push desde la sesión que preparó este cambio. Los
+inputs son:
 
 - `mode=full`
 - `api_level=36.1`
@@ -190,7 +232,8 @@ PASS solo si se cumplen **todos**:
    6.12 en PASS automático; esa comprobación es criterio manual del run.
 2. `emulator.log`, `logcat.txt` y `dmesg.txt` (si existe) existen y el step
    fail-closed confirma que no contienen `kernel BUG at`, `Kernel panic`,
-   `mm/internal.h`, `lowmemorykiller`/`lmkd` ni kills de `com.termux`.
+   `mm/internal.h`, `lowmemorykiller`/`lmkd`, kills de `com.termux` ni
+   `mapper.ranchu: Assertion failed`/`hasReadColorBufferDma`.
 3. El modo `full` termina con `FAILS=0` y la matriz completa incluye
    `nix flake check local trivial` ejecutado sin crash (no vale quedarse en los
    69 PASS previos al check).
@@ -211,6 +254,10 @@ Es FAIL si:
   En particular, `Requested internal only, but not enough space` al instalar la
   APK (userdata insuficiente, run `50363603389`) es FAIL de entorno: no es PASS
   ni se atribuye al kernel; se reintenta con la partición de datos ≥4 GiB.
+  El assert `mapper.ranchu: ... hasReadColorBufferDma` en
+  `surfaceflinger`/`RegionSampling` (run `50365998007`, API 36+ render
+  software) también es FAIL de entorno/emulador, no de Nix ni del kernel; se
+  reintenta con el workaround de features.
 - `nix flake check local trivial` no llega a ejecutarse/completarse.
 
 Un PASS del experimento será válido **para esa imagen x86_64 emulando 16 KiB
