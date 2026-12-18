@@ -68,7 +68,9 @@ binding y estática** (`scripts/s2-package.py`, `scripts/s2-build.py`,
   referencias/cierre incluyen el origen S1 y sin `.deb`, firma de caché
   `nix store verify --sigs-needed 1`, perfil alterno add/rollback/remove y
   GC con root conserva el output y el test C sigue ejecutando tras GC;
-  `$PREFIX`/store intactos. Histórico: se adaptó como `path-adaptable` en el
+  `$PREFIX`/store intactos. Re-ejecución `s2-package` **`50242401836`
+  success** (`autonomy=verified-s2`, `bindingMatches=true`,
+  `bindingMismatches=[]` en x86_64; aarch64 `static:autonomous`). Histórico: se adaptó como `path-adaptable` en el
   P1 `50197791076` (sin patchelf fijado); con patchelf 0.19.3 fijado el
   adaptado actual clasifica `autonomous` (`lib/libz.so.1.4:
   elf-dynamic-bionic`) y el run CI `s2-package` `50217416621` falló solo
@@ -596,8 +598,10 @@ o volver a una generación S1 no cambia el comportamiento S1).
   reproducible `50222568419` y P1 funcional publicado `50240735426`
   (`FAILS=0`: eval/build `termux#s2-zlib`, test C roundtrip en `env -i`,
   refs/cierre con origen S1 y sin `.deb`, firma `--sigs-needed 1`, perfil
-  alt/rollback/remove, GC con root y re-ejecución). Ambos con scripts y
-  patchelf `38861b17…`/`3acab15a…`, y snapshot x86_64 que los expone con
+  alt/rollback/remove, GC con root y re-ejecución), más `s2-package`
+  `50242401836` success (`bindingMatches=true`, `bindingMismatches=[]`,
+  `autonomy=verified-s2` en x86_64 y `static:autonomous` en aarch64). Ambos
+  con scripts y patchelf `38861b17…`/`3acab15a…`, y snapshot x86_64 que los expone con
   `verified-s2`; `s2-verify.py` valida build, binding y clasificación
   estática en runner Linux, pero **no sustituye** la prueba P1 en
   dispositivo/AVD. Histórico: `s2-zlib` quedó `verified:false`

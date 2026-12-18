@@ -26,7 +26,10 @@ funcional publicado **`50240735426` success `FAILS=0`** (eval/build de
 `termux#s2-zlib`, test C roundtrip real en `env -i` contra el output
 publicado, refs/cierre con origen S1 y sin `.deb`, firma `nix store verify
 --sigs-needed 1`, perfil alt/rollback/remove, GC con root y re-ejecución;
-log en `docs/evidence/m19/s2-p1-zlib-50240735426.log`). Histórico: en el P1
+log en `docs/evidence/m19/s2-p1-zlib-50240735426.log`), y re-ejecución
+`s2-package` `50242401836` success (`autonomy=verified-s2`,
+`bindingMatches=true`, `bindingMismatches=[]` en x86_64; aarch64
+`static:autonomous`). Histórico: en el P1
 `50197791076` (sin patchelf fijado) clasificó `path-adaptable` y el run
 `s2-package` `50217416621` falló solo por exigir `path-adaptable` cuando el
 adaptado actual clasifica `autonomous` (`lib/libz.so.1.4: elf-dynamic-bionic`);
@@ -515,7 +518,9 @@ sección «Pendiente vigente» y §3/§7 de `S2-PACKAGES.md`):
   `50220527508`/`50222568419`, snapshot `01aca19b…`, ver arriba). `s2-zlib`
   recuperó `verified-s2` x86_64 4 KiB con binding verificado y P1 funcional
   publicado `50240735426` (`FAILS=0`; log en
-  `docs/evidence/m19/s2-p1-zlib-50240735426.log`); el run `50217416621`
+  `docs/evidence/m19/s2-p1-zlib-50240735426.log`) y `s2-package`
+  `50242401836` success (`bindingMatches=true`, `bindingMismatches=[]`); el
+  run `50217416621`
   falló solo porque la receta exigía `path-adaptable` y CI lo promueve a
   `autonomous` (corregido). aarch64/16 KiB en AVD y M15/16 KiB en teléfono
   pendientes (la matriz base M13/m18 del teléfono sí se validó).

@@ -1,12 +1,23 @@
 # CATALOG-SYNC.md — brecha catálogo→flake y lotes focalizados (B16)
 
-Estado vigente (2026-12-18, corte final `2f57f1c`): `scripts/catalog-flake-gap.py`
+Estado vigente (2026-12-18, cierre de sesión `dfc55c9`): `scripts/catalog-flake-gap.py`
 implementado (Python puro, sin Nix ni red) y probado contra el snapshot x86_64
 publicado. El catálogo publicado tiene 3064 paquetes APT (3067 filas en
-`catalog.tsv` con 3 propios); tras los **lotes 1..10 publicados** el flake
-expone **2869** y faltan **195** gaps (**todos mismatch, 0 dep**) en **5
-lotes** (`ci/catalog-batches-x86_64.tsv` commit `2f57f1c`, snapshot
-`748474fd…`). **Lote 10 `50231006292` publicado** (`publish` `50232311147`, snapshot `748474fd…`, 40/40 y 40 paths nuevos): **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes**; lotes restantes en cola (sin resultado declarado).
+`catalog.tsv` con 3 propios); tras completar la **cola de lotes focalizados**
+(último lote `50242999370` `atuin`, `publish` `50243360464` success,
+snapshot x86_64 `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73`,
+`generated 2026-12-18T06:54:37Z`) el flake x86_64 expone **3064/3064** y
+faltan **0 gaps** (**0 lotes**; `ci/catalog-batches-x86_64.tsv` regenerado en
+`dfc55c9`, solo cabecera). Snapshot aarch64
+`1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a`
+(`publish` `50230012487`). `octomap-static` sigue convertido pero no
+instalable aparte por la restricción de versión de `octomap` (no es gap del
+flake). Histórico: lote 10 `50231006292`/`publish` `50232311147`/`748474fd…`
+dejó 2869 expuestos y 195 gaps/5 lotes; cortes previos 2549/515/13,
+2589/475/12, 2466/598/15 y 2410/654/17. Los lotes focalizados posteriores
+fueron `50232435481`, `50234397855`, `50236453407`, `50239021113`
+(`947088fe…`), `50240633849`, `50241902982` (`487da0d0…`) y `50242999370`
+(`9ae1aa95…`).
 
 
 Histórico (no confundir con lo vigente):
@@ -77,8 +88,8 @@ cuyo store path registrado difiere del actual, incluidas las entradas legacy
 de 3 columnas que antes se aceptaban por versión. En la auditoría inicial
 (2026-12-17, snapshot x86_64 de entonces), `--verify-outputs` convertía los
 107 pendientes en 654 (la brecha de aquel snapshot); la brecha vigente es la
-de la sección de estado (**195 gaps** tras el lote 10 `748474fd`; cortes
-previos 475, 515 y 598 son históricos). Requiere
+de la sección de estado (**0 gaps** tras el cierre `9ae1aa95`/`dfc55c9`;
+los cortes 195, 475, 515 y 598 son históricos). Requiere
 `packages.json` del catálogo encendido; es opcional y no se activa por
 defecto.
 

@@ -414,15 +414,26 @@ m18 (ver arriba), no así M15/S2-zlib P1/16 KiB.
   success `FAILS=0`** valida la APK (ELF ≥16 KiB, bootstrap
   `2026.02.12-r1`, `zipalign OK`), AVD API 35 `ps16k` `PAGE_SIZE=16384`,
   `manual=0`, Nix 2.36, prefetch local, copy firmado de hello desde cache y
-  ejecución y flake search. `mode=full` con APK master (`50218435443` y
-  `50225103074`): **69 PASS** en Fases A/B/C (bootstrap normal, pkg/nix
+  ejecución y flake search. `mode=full` con APK master (`50218435443`, `50225103074` y
+  **`50241988373`**): **69 PASS** en Fases A/B/C (bootstrap normal, pkg/nix
   profile/rollback/upgrade no-op, nano, reinstall, perfil alterno, nix
-  shell/run/search/eval/repl, GC), seguido de **kernel panic/reboot del AVD
-  ps16k** justo en `nix flake check local trivial` (limitación de la
-  emulación 16 KiB x86_64, no aserción FAIL); `50219448508` falló por HTTP 429
-  de Maven Central al bajar Gradle (externo). No se declara PASS del `mode=full`
+  shell/run/search/eval/repl, GC), seguido de **kernel BUG** `mm/internal.h:1340`
+  en `vma_expand` ← `setup_arg_pages` ← `load_elf_binary` ← `execve` de
+  `bash` justo en `nix flake check local trivial`, sobre kernel
+  `6.6.50-android15-8-g8adecb593e9b-ab12525588` con `page_shift=14` (BUG de la
+  emulación 16 KiB x86_64, no aserción FAIL). Diagnóstico 2026-12-18:
+  `50241136261` con `-memory 3072` falló antes de la matriz porque
+  `lowmemorykiller` mató `com.termux` (RSS 119 MB) al arrancar; el workflow
+  pasó a `-memory 6144` + 30 s de asentamiento y `-show-kernel` en AVD
+  16 KiB; `dmesg` dentro de `run-as` está denegado por SELinux
+  (`klogctl: Permission denied`), por eso la traza se captura con
+  `-show-kernel` en `emulator.log` (evidencia archivada en
+  `docs/evidence/16k/`: `panic-50241988373.txt`,
+  `full-50241988373.log`, `pagesize-50241988373.log`). No hay workaround de
+  usuario para el BUG del kernel emulado; `50219448508` falló por HTTP 429 de
+  Maven Central al bajar Gradle (externo). No se declara PASS del `mode=full`
   completo en 16 KiB ni del flujo con APK oficial v0.118.3, que sigue rota
-  upstream (B22).
+  upstream (B22); aarch64 real 16 KiB sigue pendiente.
 - **aarch64 físico (SM-G781U, Android 13 SDK 33, aarch64)**: **validado m18
   (2026-12-18)**. `dev/device-validate-m13.sh --with-interrupt` con bootstrap
   `m18` aarch64 `2d9bb67e…1094` instalado por swap firmado (prefijo anterior
