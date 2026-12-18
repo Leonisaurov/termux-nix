@@ -20,6 +20,7 @@ Evidencia archivada en `docs/evidence/16k/`:
 | `50363603389` | `mode=full`, API 36.1 `google_apis_ps16k`, APK master, `-memory 6144` | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`); **failure** al instalar la APK: userdata de solo ~800 MB (`Requested internal only, but not enough space`), no es BUG de kernel ni fallo del producto |
 | `50365998007` | `mode=full`, API 36.1, userdata 4 GiB, APK master | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`, `df /data` 3.8G/2.9G libres); **failure** por assert `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/`RegionSampling` (API 36+ con render software), no por espacio ni BUG de kernel ni de Nix; siguiente reintento pendiente con workaround de features |
 | `50368296283` | `mode=full`, API 36.1, userdata 4 GiB, flags `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`, APK master | **failure**: los flags de features se aceptan pero quedan overridden disabled (`emulator.log:6-7`) y persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` en `logcat.txt` (el scan fail-closed lo detecta); `avd-config.log` muestra `AVD_TARGET=unknown`, causa probable `cmdline-tools` antiguo rev 12.0 con API decimal; fix a cmdline-tools >=23/24 y cache v3, reintento pendiente |
+| `50371149105` | `mode=full`, API 36.1, cmdline-tools 24.0, target=android-36.1/sysdir OK, `/data` 5.8G/4.8G libres, flags features, APK master | **failure**: booteó (`PAGE_SIZE=16384`, kernel `6.12.38`), pero persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` en SurfaceFlinger/RegionSampling pese a los flags; crash-loop de `system_server`, `Install Termux` falla y scan fail-closed rc=1; mitigación SystemUI deshabilitada + esperas y cache v4, siguiente reintento pendiente |
 
 Datos del run `50241988373` (`docs/evidence/16k/pagesize-50241988373.log`,
 `full-50241988373.log`, `panic-50241988373.txt`):
@@ -185,6 +186,59 @@ PASS de `mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la
 APK instalada, `AVD_TARGET=target=android-36.1` (o esperado) y la matriz
 completa.
 
+## Reintento API 36.1 (`50371149105`): cmdline-tools 24/target OK, assert de gralloc persiste; mitigación SystemUI
+
+El run `50371149105` (`mode=full`, API 36.1, APK master) arrancó con
+`cmdline-tools` 24.0, `target=android-36.1`, `sysdir` correcto, `/data` con
+5.8G de capacidad y 4.8G libres, kernel `6.12.38-android16-5-gbb9513914902-ab13996879`
+y `PAGE_SIZE=16384`. La APK llegó a instalarse parcialmente, pero el run
+**falló**:
+
+- Persiste el assert
+  `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+  en `surfaceflinger`/`RegionSampling` pese a
+  `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`
+  (overridden disabled en `emulator.log`).
+- El crash-loop reinicia `system_server`; `adb install`/la espera de
+  `run-as bash` falla (`Install Termux` failure) y el step fail-closed marca
+  rc=1 (detecta el assert). **No es PASS** ni fallo del kernel 6.12/Nix: es el
+  bug conocido del emulador/gralloc de API 36+ con render software (Google
+  Issue Tracker 546200928/557246813).
+- El listener `RegionSamplingThread` que dispara el assert lo registra
+  SystemUI. Como es un AVD headless sin UI, se aplica una mitigación de entorno
+  (sin tocar kernel/SELinux): deshabilitar SystemUI.
+
+Mitigación aplicada al workflow:
+
+- En `Boot AVD`, para `PAGE_SIZE=16k` o API >= 36, tras `sys.boot_completed=1`:
+  `adb shell pm disable-user --user 0 com.android.systemui` reintentando hasta
+  30 veces con `sleep 2`; si no se logra, falla cerrado con mensaje claro.
+- Espera fail-closed de sistema estable: `adb shell service check package`
+  debe contener `found` y el PID de `surfaceflinger` debe existir y mantenerse
+  constante ~12 s (6 muestras × 2 s, deadline 180 s); si no se logra, falla
+  cerrado.
+- `sys.user.0.ce_available` best-effort: se registra; si la propiedad existe y
+  no es `true`/`1`, se espera hasta 60 s; si no existe, no se falla.
+- `pagesize.log` registra `SYSTEMUI_DISABLED`, `SYSTEM_STABLE`
+  (PID/ticks) y `SYSCE_AVAILABLE`.
+- En `Install Termux`, antes de `adb install -r` se espera a que
+  `service check package` devuelva `found` (hasta 60 × 2 s); `adb install -r`
+  se reintenta hasta 3 veces solo si el error es
+  `Broken pipe`/`Can't find service`/`Failure calling service package`,
+  registrando cada intento en `termux-install.log` y fallando si persiste. No
+  se oculta ningún fallo: el scan fail-closed permanece.
+- Cache del AVD a `avd-v4-...` para evitar el AVD v3 contaminado por el
+  crash-loop; se conservan flags de features, `cmdline-tools >=23/24`,
+  `-partition-size 4096`, `-wipe-data`, `-show-kernel`, `-memory 6144` y
+  `-accel on`.
+
+Límite de la mitigación: deshabilitar SystemUI no valida la UI/SystemUI de
+API 36; sí valida shell/Nix/kernel/páginas de 16 KiB en headless. El teléfono
+físico real sigue siendo la referencia para SELinux/seccomp y UI/gestor real.
+El siguiente reintento con estos cambios queda **pendiente**; no se declara
+PASS de `mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la
+APK instalada, el scan fail-closed en verde y la matriz completa.
+
 ## Análisis de kernels por imagen de API
 
 Datos de imagen/kernel verificados hasta el corte (no sustituyen a la
@@ -252,12 +306,13 @@ cualquiera de ellos y también si falta o está vacío `emulator.log` o
 
 El primer intento con estos inputs (`50363603389`) verificó el arranque
 API 36.1/kernel 6.12; `50365998007` confirmó userdata 4 GiB correcto y el
-assert `hasReadColorBufferDma`; `50368296283` mantuvo el assert con los flags
-de features y mostró `AVD_TARGET=unknown` por cmdline-tools rev 12.0. El
-siguiente reintento pendiente debe usar los mismos inputs con `cmdline-tools`
->= 23/24 (fix del workflow) y el workaround de features conservado. No se
-lanza `workflow_dispatch` ni push desde la sesión que preparó este cambio. Los
-inputs son:
+assert `hasReadColorBufferDma`; `50368296283` mantuvo el assert y mostró
+`AVD_TARGET=unknown` por cmdline-tools rev 12.0; `50371149105` confirmó
+cmdline-tools 24.0/target=android-36.1/sysdir OK y que el assert persiste
+incluso con los flags de features (mitigación SystemUI + esperas aplicada,
+cache v4). El siguiente reintento pendiente debe usar los mismos inputs con la
+mitigación SystemUI. No se lanza `workflow_dispatch` ni push desde la sesión
+que preparó este cambio. Los inputs son:
 
 - `mode=full`
 - `api_level=36.1`
@@ -291,7 +346,10 @@ PASS solo si se cumplen **todos**:
 4. La APK master se construyó/verificó en el run (ELF LOAD ≥16 KiB, bootstrap
    `2026.02.12-r1`, `zipalign -P 16`) y `termux_apk_source=master` no usó el
    fallback `run-as`.
-5. En revisión manual de `avd-config.log` del run con API decimal,
+5. En `pagesize.log` de API ≥ 36 o `16k`, `SYSTEMUI_DISABLED=1` y
+   `SYSTEM_STABLE=1` (sistema estable tras deshabilitar SystemUI); falla
+   cerrado si SystemUI no se puede deshabilitar o el sistema queda inestable.
+6. En revisión manual de `avd-config.log` del run con API decimal,
    `CMDLINE_TOOLS_REVISION` es >= 23 y `AVD_IMAGESYSDIR`
    (`image.sysdir.1`/`sysdir`) apunta a `system-images/android-36.1/google_apis_ps16k/x86_64`
    (o al esperado de `AVD_IMAGE`). No se exige línea `target=` si
@@ -322,6 +380,9 @@ Es FAIL si:
   `surfaceflinger`/`RegionSampling` (run `50365998007`, API 36+ render
   software) también es FAIL de entorno/emulador, no de Nix ni del kernel; se
   reintenta con el workaround de features.
+- `Install Termux` falla y `adb install -r` no completa tras los reintentos
+  permitidos (`termux-install.log`), o `SYSTEMUI_DISABLED=1`/`SYSTEM_STABLE=1`
+  no aparecen en `pagesize.log` para API ≥ 36/16k (fail-closed).
 - `nix flake check local trivial` no llega a ejecutarse/completarse.
 
 Un PASS del experimento será válido **para esa imagen x86_64 emulando 16 KiB

@@ -193,10 +193,10 @@ jobs:
             /usr/local/lib/android/sdk/system-images
             /usr/local/lib/android/sdk/emulator
             ~/.android/avd
-          # v3: cmdline-tools >=23 (24.0) para API decimal (run 50368296283
-          # mostró AVD_TARGET=unknown con cmdline-tools rev 12.0) y userdata
-          # de 4 GiB; no reutilizar AVD de keys anteriores.
-          key: avd-v3-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
+          # v4: mitigación SystemUI/crash-loop de API 36+ (run 50371149105)
+          # además de cmdline-tools >=23 y userdata 4 GiB; no reutilizar AVD
+          # de keys anteriores.
+          key: avd-v4-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
 
       - name: Install emulator runtime libraries
         run: |
@@ -423,6 +423,89 @@ jobs:
             fi
             sleep 5
           done
+          if [ "$PAGE_SIZE" = 16k ] || [ "${ANDROID_API%%.*}" -ge 36 ]; then
+            # Mitigación de entorno AVD headless para el assert de gralloc de
+            # API 36+ software (SurfaceFlinger/RegionSampling,
+            # hasReadColorBufferDma; Google issues 546200928/557246813, run
+            # 50371149105): SystemUI registra RegionSamplingThread. Deshabilitar
+            # SystemUI sin tocar kernel/SELinux. Reintentar hasta que package
+            # responda; si no se logra, fallar cerrado.
+            systemui_disabled=0
+            for i in $(seq 1 30); do
+              sysui_out=$(timeout 30 adb shell pm disable-user --user 0 com.android.systemui 2>&1 | tr -d '\r' || true)
+              echo "SystemUI disable intento $i/30: $sysui_out"
+              if printf '%s' "$sysui_out" | grep -Eiq 'new state: disabled|disabled-user|already disabled'; then
+                systemui_disabled=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$systemui_disabled" -ne 1 ]; then
+              echo "SYSTEMUI_DISABLED=0" | tee -a "$RUNNER_TEMP/pagesize.log"
+              echo "FAIL: no se pudo deshabilitar com.android.systemui en AVD headless (último: '${sysui_out:-sin salida}'); sin PASS" >&2
+              exit 1
+            fi
+
+            # Espera fail-closed de sistema estable: package service 'found' y
+            # PID de surfaceflinger constante ~12 s (6 muestras × 2 s).
+            stable=0
+            last_sf_pid=""
+            stable_ticks=0
+            need_stable_ticks=6
+            stable_deadline=$(( $(date +%s) + 180 ))
+            stable_iter=0
+            while [ "$(date +%s)" -lt "$stable_deadline" ]; do
+              stable_iter=$((stable_iter + 1))
+              pkg_check=$(timeout 10 adb shell service check package 2>&1 | tr -d '\r' || true)
+              sf_pid=$(timeout 10 adb shell pidof surfaceflinger 2>/dev/null | tr -d '\r\n ' || true)
+              if printf '%s' "$pkg_check" | grep -Eq 'Service package:[[:space:]]*found([[:space:]]|$)' && [ -n "$sf_pid" ]; then
+                if [ "$sf_pid" = "$last_sf_pid" ]; then
+                  stable_ticks=$((stable_ticks + 1))
+                else
+                  last_sf_pid="$sf_pid"
+                  stable_ticks=0
+                fi
+                echo "estabilidad intento $stable_iter: package=found surfaceflinger=$sf_pid ticks=$stable_ticks/$need_stable_ticks"
+                if [ "$stable_ticks" -ge "$need_stable_ticks" ]; then
+                  stable=1
+                  break
+                fi
+              else
+                echo "estabilidad intento $stable_iter: package='${pkg_check}' surfaceflinger='${sf_pid}' (esperando)"
+                last_sf_pid=""
+                stable_ticks=0
+              fi
+              sleep 2
+            done
+            if [ "$stable" -ne 1 ]; then
+              {
+                echo "SYSTEMUI_DISABLED=1"
+                echo "SYSTEM_STABLE=0 surfaceflinger_pid=${last_sf_pid:-unknown} ticks=${stable_ticks}/${need_stable_ticks}"
+              } | tee -a "$RUNNER_TEMP/pagesize.log"
+              echo "FAIL: AVD sin sistema estable tras deshabilitar SystemUI (package service/surfaceflinger PID inestable); sin PASS" >&2
+              exit 1
+            fi
+
+            # sys.user.0.ce_available: best-effort; si existe y no es true,
+            # esperar hasta 60 s; si la propiedad no existe, no fallar.
+            ce_available=$(timeout 15 adb shell getprop sys.user.0.ce_available 2>/dev/null | tr -d '\r\n' || true)
+            echo "sys.user.0.ce_available=$ce_available"
+            if [ -n "$ce_available" ] && [ "$ce_available" != "true" ] && [ "$ce_available" != "1" ]; then
+              for i in $(seq 1 30); do
+                sleep 2
+                ce_available=$(timeout 15 adb shell getprop sys.user.0.ce_available 2>/dev/null | tr -d '\r\n' || true)
+                echo "sys.user.0.ce_available espera $i/30: $ce_available"
+                case "$ce_available" in
+                  true|1) break ;;
+                esac
+              done
+            fi
+            {
+              echo "SYSTEMUI_DISABLED=1"
+              echo "SYSTEM_STABLE=1 surfaceflinger_pid=${last_sf_pid:-unknown} ticks=${stable_ticks}/${need_stable_ticks}"
+              echo "SYSCE_AVAILABLE=${ce_available:-absent}"
+            } | tee -a "$RUNNER_TEMP/pagesize.log"
+          fi
           timeout 30 adb shell settings put global window_animation_scale 0 || true
           timeout 30 adb shell input keyevent 82 || true
           timeout 30 adb shell getprop ro.build.version.sdk || true
@@ -503,7 +586,50 @@ jobs:
             URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
             curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
           fi
-          timeout 300 adb install -r "$RUNNER_TEMP/termux.apk"
+          # Esperar a que el servicio package responda (crash-loop de
+          # system_server en API36+ software, run 50371149105).
+          pkg_ready=0
+          pkg_check=""
+          for i in $(seq 1 60); do
+            pkg_check=$(timeout 15 adb shell service check package 2>&1 | tr -d '\r' || true)
+            if printf '%s' "$pkg_check" | grep -Eq 'Service package:[[:space:]]*found([[:space:]]|$)'; then
+              echo "servicio package disponible tras $((i*2))s"
+              pkg_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$pkg_ready" -ne 1 ]; then
+            echo "FAIL: servicio package no disponible antes de instalar Termux (${pkg_check:-sin respuesta}); sin PASS" >&2
+            exit 1
+          fi
+          install_ok=0
+          install_attempts=0
+          install_log="$RUNNER_TEMP/termux-install.log"
+          : > "$install_log"
+          for attempt in 1 2 3; do
+            install_attempts=$attempt
+            echo "== adb install -r intento $attempt/3" | tee -a "$install_log"
+            set +e
+            install_out=$(timeout 300 adb install -r "$RUNNER_TEMP/termux.apk" 2>&1)
+            install_rc=$?
+            set -e
+            printf '%s\n' "$install_out" | tee -a "$install_log"
+            if [ "$install_rc" -eq 0 ] && printf '%s' "$install_out" | grep -q 'Success'; then
+              install_ok=1
+              break
+            fi
+            if [ "$attempt" -lt 3 ] && printf '%s' "$install_out" | grep -Eiq "Broken pipe|Can't find service|Failure calling service package"; then
+              echo "AVISO: adb install falló por servicio package transitorio (intento $attempt/3); reintentando en 5s" >&2
+              sleep 5
+              continue
+            fi
+            break
+          done
+          if [ "$install_ok" -ne 1 ]; then
+            echo "FAIL: adb install -r de Termux falló tras $install_attempts intento(s) (ver $install_log); sin PASS" >&2
+            exit 1
+          fi
           timeout 60 adb shell am start -n com.termux/.app.TermuxActivity || true
           # Esperar a que el bootstrap de Termux termine de extraerse de
           # verdad: files/usr/bin/bash aparece antes que libandroid-support.so
@@ -874,6 +1000,7 @@ jobs:
             ${{ runner.temp }}/termux-16k-extract.log
             ${{ runner.temp }}/termux-master-build.log
             ${{ runner.temp }}/termux-apk-verify.log
+            ${{ runner.temp }}/termux-install.log
             ${{ runner.temp }}/pagesize.log
             ${{ runner.temp }}/avd-config.log
             ${{ runner.temp }}/logcat.txt
