@@ -416,6 +416,21 @@ class ReconcileTests(unittest.TestCase):
             self.assertTrue(any(i["code"] == "flake-registry-corrupto"
                                 for i in report["items"]))
             self.assertEqual(reg.read_text(), corrupt)
+            corrupt2 = json.dumps({
+                "version": 2,
+                "flakes": [
+                    {"from": {"type": "indirect", "id": "termux"},
+                     "to": {"type": "path", "path": "/viejo"}},
+                    "no-es-objeto",
+                ],
+            })
+            reg.write_text(corrupt2)
+            r2 = self.run_doctor(prefix, home, "--fix", "--json")
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            report2 = json.loads(r2.stdout)
+            self.assertTrue(any(i["code"] == "flake-registry-corrupto"
+                                for i in report2["items"]))
+            self.assertEqual(reg.read_text(), corrupt2)
 
     def test_doctor_falla_sin_snapshot_ni_flake(self):
         with tempfile.TemporaryDirectory() as tmp:

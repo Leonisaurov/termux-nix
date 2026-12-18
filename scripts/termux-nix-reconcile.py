@@ -340,7 +340,7 @@ if os.path.isfile(registry_path):
         parsed_kept = []
         for entry in data["flakes"]:
             if not isinstance(entry, dict):
-                continue
+                raise ValueError("entrada de registro no es objeto")
             origin = entry.get("from")
             if not isinstance(origin, dict):
                 origin = {}
@@ -418,7 +418,7 @@ def conf_key_present(key):
     return bool(conf_values(key))
 
 
-for key in ("flake-registry", "http2", "http-connections"):
+for key in ("flake-registry", "system", "http2", "http-connections"):
     vals = conf_values(key)
     if len({v for _c, v in vals}) > 1:
         add("warning", "nix-conf-conflicto",

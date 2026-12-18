@@ -267,6 +267,20 @@ class SwitchTests(ScriptTest):
         self.assertEqual(os.readlink(pub), str(real))
         self.assertFalse(bak.exists() or bak.is_symlink())
 
+    def test_switch_to_apt_con_update_alternatives_ajeno_conserva_backup(self):
+        pub = self.prefix / "bin" / "update-alternatives"
+        bak = self.prefix / "bin" / "update-alternatives.pre-termux-nix"
+        bak.write_text("viejo\n")
+        pub.write_text("#!/bin/sh\necho externo\n")
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.run_script(TERMUX_NIX, "switch", "--to", "apt")
+        self.assertEqual(pub.read_text(), "#!/bin/sh\necho externo\n")
+        stale = list((self.prefix / "bin").glob(
+            "update-alternatives.pre-termux-nix.stale.*"))
+        self.assertEqual(len(stale), 1)
+        self.assertEqual(stale[0].read_text(), "viejo\n")
+        self.assertFalse(bak.exists())
+
     def test_switch_back_refuses_when_pkg_changed(self):
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
         with self.pkg.open("a") as fh:

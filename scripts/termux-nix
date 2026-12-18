@@ -16,9 +16,10 @@
 #   termux-nix doctor [--fix] [--json]   diagnostico/reparacion no destructiva
 #   termux-nix reconcile [--json]        alias de doctor --fix
 #
-# Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
-# $PREFIX/bin/pkg (y lo que active S1), y se revierte con `switch --to apt`,
-# `--rollback` o `deactivate`.
+# Todo el estado vive en $PREFIX/nix. Fuera de el solo estan los shims de
+# $PREFIX/bin/pkg (revierte con `switch --to apt`, `--rollback` o `deactivate`)
+# y $PREFIX/bin/update-alternatives (lo restaura o retira `switch_to_apt` y
+# `--rollback`), ademas de lo que active S1.
 set -euo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
@@ -781,7 +782,7 @@ switch_to_nix() {
 }
 
 restore_alternatives_shim() {
-    local pub=$PREFIX/bin/update-alternatives bak=$PREFIX/bin/update-alternatives.pre-termux-nix
+    local pub=$PREFIX/bin/update-alternatives bak=$PREFIX/bin/update-alternatives.pre-termux-nix stale
     if [ -f "$pub" ] && grep -q 'termux-nix update-alternatives' "$pub" 2>/dev/null; then
         if [ -e "$bak" ] || [ -L "$bak" ]; then
             mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
@@ -790,9 +791,17 @@ restore_alternatives_shim() {
             rm -f "$pub"
             note "shim update-alternatives retirado"
         fi
-    elif { [ -e "$bak" ] || [ -L "$bak" ]; } && [ ! -e "$pub" ] && [ ! -L "$pub" ]; then
-        mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
-        note "update-alternatives previo restaurado"
+    elif [ -e "$bak" ] || [ -L "$bak" ]; then
+        if [ ! -e "$pub" ] && [ ! -L "$pub" ]; then
+            mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+            note "update-alternatives previo restaurado"
+        else
+            # Hay un update-alternatives ajeno: no se toca; el backup previo
+            # se aparta para no bloquear futuros respaldos.
+            stale="$bak.stale.$$"
+            mv -Tf "$bak" "$stale" || true
+            note "aviso: update-alternatives actual no es el shim; backup previo conservado en $stale"
+        fi
     fi
 }
 
@@ -1801,7 +1810,7 @@ ensure_flake_conf() {
         fi
     done
     [ "${#confs[@]}" -gt 0 ] || return 0
-    for key in flake-registry http2 http-connections; do
+    for key in flake-registry system http2 http-connections; do
         val=''
         for conf in "${confs[@]}"; do
             f=$(nix_conf_value "$key" "$conf" 2>/dev/null || true)

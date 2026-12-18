@@ -3440,7 +3440,12 @@ remoto (`result/bin/hello`) funcionan.
   el registro si la ruta sigue inválida; (M5) `atomic_symlink` del shim usa
   `mv -Tf` para reemplazar enlaces públicos que apuntan a directorios; (B1)
   un registro corrupto no se sobrescribe parcialmente; (B3) el refresco de
-  esclavos respeta nombres compartidos con otro maestro. Docs de
+  esclavos respeta nombres compartidos con otro maestro. La re-revisión
+  (`APTO CON OBSERVACIONES`, sin hallazgos medios/altos) señaló tres detalles
+  bajos que también se corrigieron: backup obsoleto de `update-alternatives`
+  apartado si el binario actual es ajeno, entradas no-dict del registro
+  tratadas como corrupción y conflicto de `system` entre los dos `nix.conf`.
+  Docs de
   compatibilidad ajustadas para distinguir corridas previas de la validación
   pendiente de esta rama (I3). Pruebas nuevas en `test_native_ux`,
   `test_pkg_frontend`, `test_bootstrap_switch`, `test_activation` y
