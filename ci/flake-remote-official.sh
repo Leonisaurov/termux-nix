@@ -112,7 +112,11 @@ fetch_expected_asset() { # name dest label [tag]; rc 0 ok, 1 fallo, 2 skip
 }
 verify_signed_snapshot_flake() { # arch sid flake_path label -> 0 ok |1 fail |2 skip
     local arch=$1 sid=$2 flake=$3 label=$4
-    local snap=$tmp/snap-$arch-$sid.json sig=$snap.sig rc=0 src=0 sha size
+    # Asignar snap antes de usar $snap en sig: en un mismo `local a=x b=$a`,
+    # bash con set -u puede expandir $a antes de asignarlo (run 50218875758).
+    local snap sig rc=0 src=0 sha size
+    snap=$tmp/snap-$arch-$sid.json
+    sig=$snap.sig
     fetch_asset_probe "snapshot-$arch-$sid.json" "$snap" || rc=$?
     if [ "$rc" -eq 1 ]; then
         fail "$label: snapshot-$arch-$sid.json ausente (HTTP 404/410)"
