@@ -506,6 +506,10 @@ let
         inherit pname version;
         PATH = pathValue;
         LD_LIBRARY_PATH = ldLibraryPath;
+        # Shell determinista del entorno: sin SHELL el bash del builder
+        # inicializa la variable desde passwd (<PREFIX>/bin/login) y `nix
+        # develop --command` la hereda en lugar del bash del catálogo.
+        SHELL = bashPath;
         termuxpkgs_outputs = builtins.concatStringsSep " " outputsList;
         termuxpkgs_phases = builtins.concatStringsSep " " phases;
       };

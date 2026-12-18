@@ -881,6 +881,187 @@ class MaintenanceTests(ActivationBase):
         # sin enlaces de alternativas creados por el postinst fallido.
         self.assertFalse((self.prefix / "etc/alternatives/tool").is_symlink())
 
+    def test_update_alternatives_guard_upstream_instala_en_prefix_bin(self):
+        # El postinst generado por termux-packages solo registra si existe
+        # exactamente $PREFIX/bin/update-alternatives; antes el shim vivía
+        # solo en $TOOL_DIR y vim se instalaba sin enlaces públicos.
+        guard = (
+            "#!/bin/sh\n"
+            "if [ \"$1\" = 'configure' ]; then\n"
+            "  if [ -x \"$PREFIX/bin/update-alternatives\" ]; then\n"
+            "    update-alternatives --install \"$PREFIX/bin/vim\" vim "
+            "\"$PREFIX/libexec/vim/vim\" 50 \\\n"
+            "      --slave \"$PREFIX/share/man/man1/vim.1.gz\" vim.1.gz "
+            "\"$PREFIX/share/man/man1/vim.1.gz\"\n"
+            "  fi\n"
+            "fi\n")
+        pkg = self.package("pkg1", {
+            "libexec/vim/vim": "#!/bin/sh\necho vim-ok\n",
+            "share/man/man1/vim.1.gz": "man\n",
+        }, {"postinst": guard})
+        gen = self.generation_of("gen-a", [pkg])
+        (pkg / "libexec/vim/vim").chmod(0o755)
+        self.run_engine(gen)
+        pub = self.prefix / "bin/update-alternatives"
+        self.assertTrue(pub.is_file())
+        self.assertTrue(os.access(pub, os.X_OK))
+        vim = self.prefix / "bin/vim"
+        self.assertTrue(vim.is_symlink())
+        self.assertEqual(os.readlink(vim),
+                         str(self.prefix / "etc/alternatives/vim"))
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/vim"),
+                         str(self.prefix / "libexec/vim/vim"))
+        man = self.prefix / "share/man/man1/vim.1.gz"
+        self.assertTrue(man.is_symlink())
+        self.assertEqual(os.readlink(man),
+                         str(self.prefix / "etc/alternatives/vim.1.gz"))
+        out = subprocess.run([str(vim)], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("vim-ok", out.stdout)
+
+    def test_preinstala_shim_alternatives_conserva_symlink_previo(self):
+        real = self.prefix / "bin" / "dpkg-alt-real"
+        real.write_text("#!/bin/sh\nexit 0\n")
+        pub = self.prefix / "bin" / "update-alternatives"
+        pub.symlink_to(real)
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        bak = self.prefix / "bin" / "update-alternatives.pre-termux-nix"
+        self.assertTrue(bak.is_symlink())
+        self.assertEqual(os.readlink(bak), str(real))
+        self.assertTrue(pub.is_file() and not pub.is_symlink())
+
+    def test_update_alternatives_public_link_reemplaza_symlink_a_directorio(self):
+        pkg = self.package("pkg1", {"bin/a": "a"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install \"$PREFIX/bin/linkdir\" "
+                         "linkdir \"$PREFIX/bin/a\" 10\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        realdir = self.prefix / "realdir"
+        realdir.mkdir()
+        link = self.prefix / "bin" / "linkdir"
+        link.symlink_to(realdir)
+        self.run_engine(gen)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link),
+                         str(self.prefix / "etc/alternatives/linkdir"))
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/linkdir"),
+                         str(self.prefix / "bin/a"))
+        self.assertEqual(list(realdir.iterdir()), [])
+
+    def test_update_alternatives_esclavo_compartido_no_se_borra(self):
+        pkg = self.package("pkg1", {
+            "bin/a": "a", "bin/b": "b", "bin/c": "c",
+            "share/man/man1/a.1.gz": "man-a",
+            "share/man/man1/b.1.gz": "man-b",
+        }, {
+            "postinst": (
+                "#!/bin/sh\n"
+                "ua() { update-alternatives \"$@\"; }\n"
+                "ua --install \"$PREFIX/bin/one\" one \"$PREFIX/bin/a\" 10 "
+                "--slave \"$PREFIX/share/man/man1/shared.1.gz\" shared.1.gz "
+                "\"$PREFIX/share/man/man1/a.1.gz\"\n"
+                "ua --install \"$PREFIX/bin/two\" two \"$PREFIX/bin/b\" 20 "
+                "--slave \"$PREFIX/share/man/man1/shared.1.gz\" shared.1.gz "
+                "\"$PREFIX/share/man/man1/b.1.gz\"\n"
+                "ua --install \"$PREFIX/bin/one\" one \"$PREFIX/bin/c\" 30\n"),
+        })
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        shared = self.prefix / "share/man/man1/shared.1.gz"
+        self.assertTrue(shared.is_symlink())
+        self.assertEqual(os.readlink(shared),
+                         str(self.prefix / "etc/alternatives/shared.1.gz"))
+        self.assertEqual(
+            os.readlink(self.prefix / "etc/alternatives/shared.1.gz"),
+            str(self.prefix / "share/man/man1/b.1.gz"))
+
+    def test_update_alternatives_slaves_prioridad_manual_auto_y_remove(self):
+        pkg = self.package("pkg1", {
+            "bin/a": "a", "bin/b": "b",
+            "share/man/man1/a.1.gz": "a", "share/man/man1/b.1.gz": "b",
+        }, {
+            "postinst": (
+                "#!/bin/sh\n"
+                "ua() { update-alternatives \"$@\"; }\n"
+                "ua --install \"$PREFIX/bin/editor\" editor \"$PREFIX/bin/a\" 10 "
+                "--slave \"$PREFIX/share/man/man1/editor.1.gz\" editor.1.gz "
+                "\"$PREFIX/share/man/man1/a.1.gz\"\n"
+                "ua --install \"$PREFIX/bin/editor\" editor \"$PREFIX/bin/b\" 20 "
+                "--slave \"$PREFIX/share/man/man1/editor.1.gz\" editor.1.gz "
+                "\"$PREFIX/share/man/man1/b.1.gz\"\n"),
+        })
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        pub = self.prefix / "bin/update-alternatives"
+        env = dict(self.env, PREFIX=str(self.prefix))
+        # Auto elige la prioridad mayor y actualiza el esclavo.
+        self.assertEqual(os.readlink(self.prefix / "bin/editor"),
+                         str(self.prefix / "etc/alternatives/editor"))
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/editor"),
+                         str(self.prefix / "bin/b"))
+        self.assertEqual(
+            os.readlink(self.prefix / "etc/alternatives/editor.1.gz"),
+            str(self.prefix / "share/man/man1/b.1.gz"))
+        # Selección manual respetada al registrar otra prioridad mayor.
+        subprocess.run([str(pub), "--set", "editor", str(self.prefix / "bin/a")],
+                       env=env, check=True, capture_output=True)
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/editor"),
+                         str(self.prefix / "bin/a"))
+        self.assertEqual(
+            os.readlink(self.prefix / "etc/alternatives/editor.1.gz"),
+            str(self.prefix / "share/man/man1/a.1.gz"))
+        # --auto vuelve a la prioridad mayor.
+        subprocess.run([str(pub), "--auto", "editor"], env=env, check=True,
+                       capture_output=True)
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/editor"),
+                         str(self.prefix / "bin/b"))
+        # consulta y listado no fallan y muestran el esclavo.
+        q = subprocess.run([str(pub), "--query", "editor"], env=env,
+                           capture_output=True, text=True, check=True)
+        self.assertIn("editor.1.gz", q.stdout)
+        ls = subprocess.run([str(pub), "--list", "editor"], env=env,
+                            capture_output=True, text=True, check=True)
+        self.assertIn(str(self.prefix / "bin/a"), ls.stdout)
+        # Retirar el candidato seleccionado cae al otro y retira el esclavo
+        # si ya no pertenece a ningún candidato restante.
+        subprocess.run([str(pub), "--remove", "editor", str(self.prefix / "bin/b")],
+                       env=env, check=True, capture_output=True)
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/editor"),
+                         str(self.prefix / "bin/a"))
+        self.assertEqual(
+            os.readlink(self.prefix / "etc/alternatives/editor.1.gz"),
+            str(self.prefix / "share/man/man1/a.1.gz"))
+        subprocess.run([str(pub), "--remove", "editor", str(self.prefix / "bin/a")],
+                       env=env, check=True, capture_output=True)
+        self.assertFalse((self.prefix / "etc/alternatives/editor").is_symlink())
+        self.assertFalse((self.prefix / "bin/editor").is_symlink())
+        self.assertFalse((self.prefix / "etc/alternatives/editor.1.gz").is_symlink())
+        self.assertFalse((self.prefix / "share/man/man1/editor.1.gz").is_symlink())
+
+    def test_update_alternatives_rollback_restaura_esclavos(self):
+        pkg = self.package("pkg1", {
+            "bin/nano": "nano-prev", "bin/tool": "tool",
+            "share/man/man1/nano.1.gz": "man",
+        }, {
+            "postinst": (
+                "#!/bin/sh\n"
+                "update-alternatives --install \"$PREFIX/bin/editor\" editor "
+                "\"$PREFIX/bin/tool\" 50 "
+                "--slave \"$PREFIX/share/man/man1/editor.1.gz\" editor.1.gz "
+                "\"$PREFIX/share/man/man1/nano.1.gz\"\n"),
+        })
+        (self.prefix / "bin/nano").write_text("nano-previo\n")
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen, "--on-collision", "keep")
+        self.assertTrue((self.prefix / "bin/editor").is_symlink())
+        self.assertTrue((self.prefix / "share/man/man1/editor.1.gz").is_symlink())
+        self.run_engine(rollback=True)
+        self.assertFalse((self.prefix / "bin/editor").is_symlink())
+        self.assertFalse((self.prefix / "etc/alternatives/editor").is_symlink())
+        self.assertFalse((self.prefix / "share/man/man1/editor.1.gz").is_symlink())
+        self.assertFalse((self.prefix / "etc/alternatives/editor.1.gz").is_symlink())
+
     # --- M10.1: transacciones de mantenimiento ---
 
     def maint_package(self, loop=False):
@@ -1378,8 +1559,8 @@ class MaintenanceTests(ActivationBase):
         log.write_text("")
         self.run_engine(b, "--upgrade-from", str(a))
         self.assertEqual(log.read_text().splitlines(), [
-            "prerm p2 upgrade",
-            "prerm p3 upgrade",
+            "prerm p2 remove",
+            "prerm p3 remove",
             "postinst p2b configure",
             "postrm p3 remove",
         ])
@@ -1718,7 +1899,7 @@ class FastPathTests(unittest.TestCase):
         self.assertEqual(results["fast"], results["slow"])
         log = results["fast"][5]
         self.assertIn("prerm p1-old upgrade", log)
-        self.assertIn("prerm p2-old upgrade", log)
+        self.assertIn("prerm p2-old remove", log)
         self.assertIn("postrm p1-old upgrade", log)
         self.assertIn("postrm p2-old remove", log)
         self.assertIn("postinst p1-new configure 2.0", log)

@@ -1,9 +1,15 @@
 {
   description = "Proyecto Java/OpenJDK real sobre termux + termuxpkgs (Android/Bionic)";
 
-  inputs.termux.url = "path:/data/data/com.termux/files/usr/nix/etc/termux-flake";
+  # Registro local de Termux Nix (cómodo y sin red). Para un flake.lock
+  # portable entre dispositivos, fija el input a un snapshot remoto inmutable:
+  #   nix flake lock --override-input termux tarball+https://<url-del-snapshot>
+  inputs.termux.url = "flake:termux";
+  # `nix develop` busca bashInteractive en su input nixpkgs; en este
+  # proyecto lo sigue al catálogo Termux (sin alias global nixpkgs).
+  inputs.nixpkgs.follows = "termux";
 
-  outputs = { self, termux }:
+  outputs = { self, termux, nixpkgs }:
     let
       tp = termux.lib.termuxpkgs;
       system = tp.system;

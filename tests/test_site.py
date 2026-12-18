@@ -206,12 +206,21 @@ class SiteHtmlTests(unittest.TestCase):
             self.assertIn(f"<code>{tpl}</code>", self.html)
         for text in (
             "nix flake init -t termux#default",
+            "nix flake init -t termux#cxx",
+            "nix flake new",
+            "nix flake init",
+            "flake:termux",
+            "inputs.nixpkgs.follows",
             "nix develop",
             "nix build",
             "termuxpkgs",
             "nixpkgs",
             "remote_flake.url",
             "Referencias inmutables",
+            "termux-nix doctor",
+            "termux-nix reconcile",
+            "http2 = false",
+            "http-connections = 2",
         ):
             self.assertIn(text, self.html)
         self.assertIn(

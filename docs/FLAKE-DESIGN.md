@@ -86,15 +86,44 @@ firmó.
   `cache/<arch>/` de Pages (dentro del índice acumulado). El workflow
   `publish` prepara `packages.json` desde el índice APT verificado.
 - `build-bootstrap.sh` descarga y verifica la firma del tarball, lo extrae en
-  `$PREFIX/nix/etc/termux-flake` y escribe
-  `$PREFIX/nix/etc/flake-registry.json` con la entrada `termux` →
-  `path:$PREFIX/nix/etc/termux-flake`; `nix.conf` usa ese registro
-  (`flake-registry`) y fija `system = <arch>-android`.
+  la ruta estable `$PREFIX/nix/etc/termux-flake` (directorio real) y escribe
+  `$PREFIX/nix/etc/flake-registry.json` con las entradas `termux` y
+  `templates` → `path:$PREFIX/nix/etc/termux-flake` (`templates` hace que
+  `nix flake init` sin `-t` use `templates.default`, el proyecto C
+  Android/Bionic). Nix 2.36 rechaza un `path:` cuyo componente final es un
+  symlink (`path.cc` hace `canonPath` sin resolver el symlink raíz y falla con
+  `is a symlink`), por eso la ruta estable es un directorio real, no un
+  enlace. `nix.conf` usa ese registro (`flake-registry`), fija
+  `system = <arch>-android` y aplica la red conservadora `http2 = false`,
+  `http-connections = 2`, timeouts y reintentos.
 - `pkg update` descarga y verifica la firma de `termux-flake.tar.gz` junto al
-  catálogo, sustituye el flake local, escribe el registro y añade
-  `flake-registry`/`system` a `nix.conf` (con backup `.termux-nix.bak`) si
-  faltan en prefijos antiguos.
-- El registro local funciona sin red y se actualiza con el catálogo.
+  catálogo, publica el snapshot, conmuta `current` de forma atómica y
+  sincroniza `$PREFIX/nix/etc/termux-flake` como **directorio real** con una
+  copia del snapshot (swap por rename con recuperación); `current` sigue
+  siendo el enlace atómico a `snapshots/<id>`. Los proyectos antiguos con
+  `path:` absoluto siguen funcionando mientras el contenido no cambie o tras
+  `nix flake update`. El registro se reescribe conservando entradas
+  personalizadas del usuario; `ensure_flake_conf` añade `flake-registry`,
+  `system`, `http2=false` y `http-connections=2` solo si faltan, con backup
+  `.termux-nix.bak`, y nunca pisa un `flake-registry` o `http2` propio.
+- Las plantillas nuevas usan `inputs.termux.url = "flake:termux"` (sin ruta
+  absoluta) e `inputs.nixpkgs.follows = "termux"`. El flake expone
+  `legacyPackages.<system>.bashInteractive = bash` del catálogo para que
+  `nix develop` resuelva el shell interactivo Bionic sin registrar `nixpkgs`
+  globalmente ni ignorar un input `nixpkgs` explícito del proyecto. El lock
+  local con el registro es cómodo y offline; para portabilidad se usa un
+  snapshot remoto inmutable con
+  `nix flake lock --override-input termux tarball+<url-inmutable>` sin editar
+  la plantilla (el `locked` queda con URL remota y narHash, sin rutas del
+  dispositivo).
+- `termux-nix doctor` / `termux-nix reconcile` diagnostican y reparan de forma
+  idempotente y transaccional registro, enlace estable, snapshot `current`,
+  `nix.conf`, plantillas antiguas en `$HOME`, `update-alternatives` y enlaces
+  de activación; preservan backup de lo modificado, store, perfil y
+  generaciones.
+- El registro local funciona sin red y se actualiza con el catálogo. Las
+  entradas ajenas (`flake-registry` del usuario/sistema) tienen prioridad de
+  Nix; el registro global generado no pisa esas capas.
 
 ## Verificación en CI (run `49922571997`)
 

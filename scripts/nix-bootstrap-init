@@ -167,6 +167,9 @@ write_config() {
         printf 'connect-timeout = 10\n'
         printf 'stalled-download-timeout = 60\n'
         printf 'filetransfer-retry-attempts = 3\n'
+        printf '# Red conservadora para assets grandes en Android.\n'
+        printf 'http2 = false\n'
+        printf 'http-connections = 2\n'
     } > "$want"
 
     if [ -f "$CONF_DIR/nix.conf" ]; then
@@ -193,7 +196,7 @@ install_termux_nix() {
         dir=$(dirname "$0")
     fi
     mkdir -p "$NIX_ROOT/bin"
-    for name in termux-nix termux-nix-activate termux-nix-bootstrap termux-nix-profile-hook; do
+    for name in termux-nix termux-nix-activate termux-nix-bootstrap termux-nix-profile-hook termux-nix-reconcile.py; do
         src=$dir/$name
         if [ ! -f "$src" ]; then
             [ "$name" = termux-nix ] && die "no existe --termux-nix: $src"

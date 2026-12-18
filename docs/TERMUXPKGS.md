@@ -35,7 +35,18 @@ El store inicial no trae raíces del toolchain: `nix build` resuelve
 toolchain/sysroot/resource/libc++ automáticamente desde la cache firmada
 (`require-sigs`, sin prefetch manual ni sysroot en `$HOME`, sin `.deb` nuevos),
 y los binarios C/C++/Autotools/CMake/Meson/Rust/Go/Node/Java ejecutan sin
-`LD_LIBRARY_PATH` extra y sin RUNPATH ajeno a `$ORIGIN`/store. La plantilla
+`LD_LIBRARY_PATH` extra y sin RUNPATH ajeno a `$ORIGIN`/store. La
+configuración distribuida del bootstrap incluye la red conservadora validada
+en teléfono físico (`http2 = false`, `http-connections = 2`, timeouts y
+reintentos); `pkg update`/`reconcile` la añaden si falta sin pisar claves
+personalizadas. Las plantillas usan `inputs.termux.url = "flake:termux"`
+(registro local, sin ruta absoluta) e `inputs.nixpkgs.follows = "termux"`;
+el flake expone `legacyPackages.<system>.bashInteractive = bash` del catálogo
+para que `nix develop` no intente resolver `nixpkgs#bashInteractive` por la
+red ni muestre el aviso `cannot find flake 'flake:nixpkgs'`, respetando a la
+vez un input `nixpkgs` explícito del proyecto. Para un lock portable se usa
+`nix flake lock --override-input termux tarball+<snapshot-inmutable>` sin
+editar la plantilla. La plantilla
 Python (`buildPythonApplication`) está publicada desde el commit `6489b06` y
 validada en AVD por `mode=m15` runs `50202722848` y `50209211898`
 (`FAILS=0`: wrapper con `readlink` para symlinks, ejecución directa y por
@@ -563,6 +574,30 @@ sandbox, verificadas con Nix 2.36 real.
 
 ## Limitaciones honestas
 
+- **UX nativa (2026-12-18, rama `fix/m20-native-nix-ux`)**: registro local
+  con `termux` y `templates`, ruta estable compatible
+  `$PREFIX/nix/etc/termux-flake` como directorio real sincronizado con el
+  snapshot (`current` sigue siendo el enlace atómico), plantillas sin
+  rutas absolutas (`flake:termux` + `inputs.nixpkgs.follows = "termux"`),
+  alias `bashInteractive`, `http2=false`/`http-connections=2` distribuidos,
+  `update-alternatives` completo (maestro/esclavos, prioridades, manual/auto,
+  lock, rollback) instalado en `$PREFIX/bin`, `termux-nix doctor/reconcile` y
+  auditoría incremental `scripts/audit-symlinks.py`. `nix profile` usa
+  `mainProgramPath` real para apps y, para paquetes cuyo ejecutable principal
+  sale de `bin/` (caso `vim`: `libexec/vim/vim`), construye una derivación
+  derivada autocontenida (`-termux-repair`) que copia el artefacto S1 sin
+  tocar el store original y añade `bin/<main>` (`bin/vim`): al no usar
+  symlinks absolutos al paquete base, el cierre del perfil S1 no lo duplica ni
+  choca con él en `buildEnv`; los enlaces relativos (`bin/rview -> vim`,
+  `rvim`, `libexec/vim/ex...`) quedan válidos y los colgantes ajenos
+  (licencia) se omiten, de modo que `nix profile add`/`nix shell`/`nix run
+  termux#vim` no muestran `skipping dangling symlink` y exponen `bin/vim`,
+  `bin/rview` y `rvim` (antes el envoltorio enlazaba al paquete base: el
+  cierre lo añadía al perfil, chocaba en `buildEnv` y los avisos seguían
+  apareciendo). La auditoría incremental `scripts/audit-symlinks.py` sigue
+  inventariando los enlaces del NAR S1 sin modificar el store ni NAR
+  históricos; la derivación derivada conserva `orig` y el `.drv` del paquete
+  base en su entrada para trazabilidad.
 - **Validación actual**: `eval-smoke` CI (`50139759319`, `50154723369`)
   verifica `appendContext`/`inputDrvs`, `meta` sin contexto y build de hello
   sin `.deb`; el AVD `mode=m15` `50198793747` (commit `f5ac066`, bootstrap

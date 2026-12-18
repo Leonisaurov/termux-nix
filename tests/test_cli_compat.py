@@ -131,6 +131,11 @@ class CliCompatTests(unittest.TestCase):
             "nix-store --export",
             "nix-store --import",
             "nix-copy-closure",
+            "nix-build",
+            "nix-shell",
+            "nix-env",
+            "nix repl",
+            "NIX_PATH",
         ]
         for cmd in esperados:
             self.assertIn(cmd, self.text, f"falta caso para '{cmd}'")

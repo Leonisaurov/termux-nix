@@ -4,6 +4,7 @@
 Se ejecuta `bash scripts/termux-nix pkg ...` con PREFIX apuntando a un prefijo
 temporal y un nix-env falso que simula un perfil vacío.
 """
+import json
 import os
 import subprocess
 import tempfile
@@ -365,10 +366,77 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertTrue((self.prefix / "nix" / "etc" / "flake-registry.json").is_file())
         import json
         reg = json.loads((self.prefix / "nix" / "etc" / "flake-registry.json").read_text())
-        self.assertEqual(reg["flakes"][0]["from"], {"type": "indirect", "id": "termux"})
-        self.assertEqual(reg["flakes"][0]["to"]["type"], "path")
-        self.assertTrue(reg["flakes"][0]["to"]["path"].endswith("/nix/etc/termux-flake"))
+        entries = {e["from"]["id"]: e for e in reg["flakes"]}
+        self.assertEqual(entries["termux"]["from"],
+                         {"type": "indirect", "id": "termux"})
+        self.assertEqual(entries["templates"]["from"],
+                         {"type": "indirect", "id": "templates"})
+        for fid in ("termux", "templates"):
+            self.assertEqual(entries[fid]["to"]["type"], "path")
+            self.assertEqual(entries[fid]["to"]["path"],
+                             str(self.prefix / "nix" / "etc" / "termux-flake"))
+        text = conf.read_text()
+        self.assertIn("http2 = false", text)
+        self.assertIn("http-connections = 2", text)
+        self.assertEqual(text.count("http2 = "), 1)
+        self.assertEqual(text.count("http-connections = "), 1)
         self.assertTrue((self.prefix / "nix" / "etc" / "nix.conf.termux-nix.bak").is_file())
+
+    def test_registro_flakes_conserva_entradas_personalizadas(self):
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        reg = self.prefix / "nix" / "etc" / "flake-registry.json"
+        reg.write_text(
+            '{"version":2,"flakes":['
+            '{"from":{"type":"indirect","id":"mi-flake"},"to":{"type":"path","path":"/tmp/mi-flake"}},'
+            '{"from":{"type":"indirect","id":"termux"},"to":{"type":"path","path":"/viejo"}}]}')
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = subprocess.run(
+            ["bash", "-c", src + '\nwrite_flake_registry "$CONF_DIR/termux-flake"'],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(reg.read_text())
+        ids = [e["from"]["id"] for e in data["flakes"]]
+        self.assertEqual(ids, ["termux", "templates", "mi-flake"])
+        self.assertEqual(data["flakes"][2]["to"]["path"], "/tmp/mi-flake")
+
+    def test_ensure_flake_conf_respeta_http2_personalizado(self):
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        conf = self.prefix / "nix" / "etc" / "nix.conf"
+        conf.write_text("sandbox = false\nhttp2 = true\nhttp-connections = 8\n")
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = subprocess.run(
+            ["bash", "-c", src + '\nensure_flake_conf'],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = conf.read_text()
+        self.assertIn("http2 = true", text)
+        self.assertIn("http-connections = 8", text)
+        self.assertEqual(text.count("http2 = "), 1)
+        self.assertEqual(text.count("http-connections = "), 1)
+
+    def test_ensure_flake_conf_considera_ambos_ficheros(self):
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        conf = self.prefix / "nix" / "etc" / "nix.conf"
+        conf.write_text("sandbox = false\nhttp2 = false\n")
+        other = self.prefix / "etc" / "nix" / "nix.conf"
+        other.parent.mkdir(parents=True)
+        original_other = (
+            "sandbox = false\nhttp2 = true\nhttp-connections = 8\n"
+            "flake-registry = /mi/registro.json\nsystem = x86_64-android\n")
+        other.write_text(original_other)
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = subprocess.run(
+            ["bash", "-c", src + '\nensure_flake_conf'],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("http2", proc.stderr)
+        self.assertIn("difiere entre ficheros", proc.stderr)
+        text = conf.read_text()
+        self.assertEqual(text, "sandbox = false\nhttp2 = false\n")
+        self.assertNotIn("flake-registry", text)
+        self.assertNotIn("http-connections", text)
+        self.assertNotIn("system", text)
+        self.assertEqual(other.read_text(), original_other)
 
     def test_catalogo_reemplazado_invalida_cache_en_memoria(self):
         proc = self.run_sourced(

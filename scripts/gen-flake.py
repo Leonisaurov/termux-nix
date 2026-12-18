@@ -108,6 +108,26 @@ MAIN_PROGRAMS = {
     "openssl": "openssl",
 }
 
+# Ruta real del ejecutable dentro del output del paquete. No se asume `bin/`:
+# los paquetes originales de Termux usan alternatives (vim mueve el binario a
+# libexec/vim/vim y el postinst crea $PREFIX/bin/vim). `nix run` debe apuntar
+# al ejecutable real del store, no a un enlace que nace en la activación.
+MAIN_PROGRAM_PATHS = {
+    "hello": "bin/hello",
+    "python": "bin/python3",
+    "git": "bin/git",
+    "vim": "libexec/vim/vim",
+    "neovim": "bin/nvim",
+    "ripgrep": "bin/rg",
+    "fish": "bin/fish",
+    "nano": "bin/nano",
+    "curl": "bin/curl",
+    "7zip": "bin/7z",
+    "bash": "bin/bash",
+    "coreutils": "bin/ls",
+    "openssl": "bin/openssl",
+}
+
 
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -373,6 +393,14 @@ def package_meta(pkg: dict, system: str,
     main = MAIN_PROGRAMS.get(pkg["pname"])
     if main:
         meta["mainProgram"] = main
+        main_path = MAIN_PROGRAM_PATHS.get(pkg["pname"], "bin/" + main)
+        meta["mainProgramPath"] = main_path
+        # Paquetes cuyo ejecutable principal no está en bin/ (p.ej. vim lo
+        # mueve a libexec/vim/vim y depende de alternatives): el flake genera
+        # una derivación envoltorio con enlaces reparados para que Nix
+        # buildenv no omita enlaces colgantes ni falte bin/<main>.
+        if not main_path.startswith("bin/"):
+            meta["symlinkRepair"] = True
     return meta
 
 
@@ -609,7 +637,103 @@ FLAKE_NIX = '''{
           };
         };
       s2Packages = builtins.mapAttrs (_: mkS2Pkg) (s2Data.packages or {});
-      packages = s1Packages // s2Packages;
+      basePackages = s1Packages // s2Packages;
+      # Envoltorio genérico para paquetes con enlaces colgantes internos
+      # esperados por alternatives (caso vim: bin/rview->vim y bin/vim no
+      # existe en el NAR S1; libexec/vim/vim es el binario real). Nix
+      # buildenv omite enlaces colgantes (`skipping dangling symlink`) y
+      # `nix shell` no vería vim; este envoltorio crea un árbol de enlaces al
+      # paquete original con el ejecutable principal en bin/ y elimina solo
+      # enlaces que siguen colgando (sin tocar el store ni el NAR original).
+      libClosureFor = name: builtins.genericClosure {
+        startSet = [ { key = name; } ];
+        operator = item:
+          map (d: { key = d; }) (builtins.filter
+            (d: builtins.hasAttr d basePackages)
+            (if builtins.hasAttr item.key data.packages
+             then data.packages.${item.key}.deps or [ ]
+             else [ ]));
+      };
+      libDrvsFor = name:
+        map (item: basePackages.${item.key}.drvPath) (libClosureFor name);
+      libDirsFor = name:
+        builtins.concatStringsSep ":" (map
+          (item: "${basePackages.${item.key}.outPath}/lib")
+          (builtins.filter (item: item.key != name) (libClosureFor name)));
+      mkRepairWrapperScript = runtime_lib_path: orig: ''
+        #!${basePackages.bash.outPath}/bin/bash
+        export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${orig.meta.mainProgramPath}" "$@"
+      '';
+      # Artefacto derivado autocontenido (copia real, sin symlinks al paquete
+      # base): así el perfil S1 no choca con el paquete original y buildenv no
+      # omite enlaces colgantes; se añade bin/<main> y se limpian los colgantes.
+      repairScript = ''
+        mkdir -p "$out"
+        cp -R "$orig/." "$out/"
+        chmod -R u+w "$out"
+        mkdir -p "$out/bin"
+        rm -f "$out/bin/$main_name"
+        wrapper_script=''${wrapper_script//__TERMUX_REPAIR_OUT__/$out}
+        printf '%s' "$wrapper_script" > "$out/bin/$main_name"
+        chmod 0755 "$out/bin/$main_name"
+        shopt -s globstar nullglob dotglob
+        for link in "$out"/**; do
+          [ -L "$link" ] || continue
+          [ -e "$link" ] || rm -f "$link"
+        done
+      '';
+      repairNames = builtins.filter (n:
+        builtins.hasAttr "bash" basePackages
+        && builtins.hasAttr "coreutils" basePackages
+        && (basePackages.${n}.meta.symlinkRepair or false))
+        (builtins.attrNames basePackages);
+      mkRepairWrapper = name: orig:
+        let
+          runtime_lib_path = libDirsFor name;
+          # La coerción de los valores de entorno al construir el .drv fuerza
+          # a materializar los .drv de fachada (builtins.toFile) que el
+          # contexto de outPath referencia como inputDrvs.
+          drv_hints = builtins.concatStringsSep " " (
+            [ orig.drvPath basePackages.bash.drvPath
+              basePackages.coreutils.drvPath ]
+            ++ libDrvsFor name);
+          drv = derivation {
+            name = orig.name + "-termux-repair";
+            system = orig.system;
+            builder = "${basePackages.bash.outPath}/bin/bash";
+            args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" repairScript ];
+            PATH = "${basePackages.coreutils.outPath}/bin";
+            orig = "${orig.outPath}";
+            main_rel = orig.meta.mainProgramPath;
+            main_name = orig.meta.mainProgram;
+            wrapper_script = mkRepairWrapperScript runtime_lib_path orig;
+            termux_nix_drv_hints = drv_hints;
+          };
+        in {
+          type = "derivation";
+          name = drv.name;
+          pname = orig.pname;
+          version = orig.version;
+          system = orig.system;
+          outputs = [ "out" ];
+          outputName = "out";
+          outPath = drv.outPath;
+          drvPath = drv.drvPath;
+          meta = orig.meta // {
+            mainProgramPath = "bin/" + orig.meta.mainProgram;
+            symlinkRepair = true;
+          };
+        };
+      repairPackages = builtins.listToAttrs (map
+        (n: { name = n; value = mkRepairWrapper n basePackages.${n}; })
+        repairNames);
+      packagesWithRepair = basePackages // repairPackages;
+      # Alias compatible para `nix develop`: Nix 2.36 busca
+      # `legacyPackages.<system>.bashInteractive` en su input nixpkgs; las
+      # plantillas lo siguen a este flake. No se registra nixpkgs global.
+      packages = packagesWithRepair // (if builtins.hasAttr "bash" packagesWithRepair
+        then { bashInteractive = packagesWithRepair.bash; } else { });
 
       # Alias opt-in de S2 por nombre habitual (p.ej. s2Aliases.ripgrep ->
       # s2Packages.s2-ripgrep). No pisa packages.<nombre> S1: es un namespace
@@ -621,9 +745,12 @@ FLAKE_NIX = '''{
         })
         (builtins.attrNames (s2Data.packages or {})));
 
+      # Los checks canario usan la fachada original (cache firmada), no el
+      # envoltorio de reparación: `nix flake check` los construye también en
+      # CI Linux, donde un builder Bionic no se ejecuta.
       canaries = builtins.listToAttrs (map
-        (n: { name = n; value = packages.${n}; })
-        (builtins.filter (n: builtins.hasAttr n packages)
+        (n: { name = n; value = basePackages.${n}; })
+        (builtins.filter (n: builtins.hasAttr n basePackages)
           [ "hello" "ripgrep" "git" "python" "vim" "neovim" ]));
 
       # termuxpkgs (M15): biblioteca empaquetada junto al flake. Se importa
@@ -649,7 +776,7 @@ FLAKE_NIX = '''{
         name = n;
         value = {
           type = "app";
-          program = "${packages.${n}}/bin/${packages.${n}.meta.mainProgram}";
+          program = "${packages.${n}}/${packages.${n}.meta.mainProgramPath}";
         };
       }) appNames);
     in {

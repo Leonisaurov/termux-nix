@@ -402,7 +402,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         timeouts = [int(x) for x in re.findall(
             r'(?<![\w-])timeout (?:-k \d+ )?(\d+)\b', text)]
         self.assertTrue(timeouts, "no se encontraron timeouts en el script")
-        self.assertLessEqual(sum(timeouts), 7200, timeouts)
+        # La matriz M15 de la rama UX amplía init/develop/Vim/alternatives/
+        # reconcile; el presupuesto teórico cabe en el timeout de 3 h del step.
+        self.assertLessEqual(sum(timeouts), 10800, timeouts)
         # incluye los timeouts con -k y no confunde --connect-timeout/--max-time
         self.assertIn(600, timeouts)
         self.assertLessEqual(max(timeouts), 1200)
@@ -453,16 +455,21 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                      "rust", "go", "node", "java"):
             text = (TP / "templates" / name / "flake.nix").read_text()
             self.assertIn("termux.lib.termuxpkgs", text, name)
-            self.assertIn('inputs.termux.url = "path:', text, name)
-            self.assertIn("/data/data/com.termux/files/usr/nix/etc/termux-flake", text, name)
+            self.assertIn('inputs.termux.url = "flake:termux";', text, name)
+            self.assertIn('inputs.nixpkgs.follows = "termux";', text, name)
+            self.assertNotIn("/data/data/com.termux/files/usr/nix/etc/termux-flake",
+                             text, name)
             self.assertNotIn("termuxpkgs = {", text, name)
             self.assertNotIn("glibc", text.lower(), name)
-            self.assertNotIn("nixpkgs", text, name)
+            self.assertNotIn("import <nixpkgs>", text, name)
+            self.assertNotRegex(text, r'inputs\.nixpkgs\.url\s*=')
             self.assertNotIn(".deb", text, name)
-        self.assertIn("autoreconf -fi",
-                      (TP / "templates" / "autotools" / "flake.nix").read_text())
-        self.assertIn("libandroid-utimes",
-                      (TP / "templates" / "autotools" / "flake.nix").read_text())
+            self.assertIn("outputs = { self, termux, nixpkgs }:", text, name)
+        autotools = (TP / "templates" / "autotools" / "flake.nix").read_text()
+        self.assertIn("autoreconf -fi", autotools)
+        self.assertIn("libandroid-utimes", autotools)
+        self.assertIn('builtins.match "/data/.*"', autotools)
+        self.assertIn("throw", autotools)
         self.assertIn("catalog.cmake",
                       (TP / "templates" / "cmake" / "flake.nix").read_text())
         self.assertIn("tp.recipes.meson",

@@ -1,0 +1,327 @@
+name: staging-ux
+
+# WORKFLOW TEMPORAL DE VALIDACIÓN (se retira antes de fusionar).
+# Construye un flake/bootstap de staging con los scripts y plantillas del
+# commit de la rama, reutilizando el catálogo publicado y los NAR firmados.
+# Publica los artefactos en un Release prerelease `staging-ux-<run_id>`, nunca
+# en catálogo/Pages/release estable ni en `catalog-cache`.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura (x86_64|aarch64)'
+        type: choice
+        options: [x86_64, aarch64]
+        default: x86_64
+  # workflow_dispatch solo se acepta para workflows presentes en la rama por
+  # defecto; mientras el workflow sea temporal en la rama UX, se dispara por
+  # push controlado de este fichero o del marcador .staging-trigger.
+  push:
+    branches: [fix/m20-native-nix-ux]
+    paths:
+      - '.github/workflows/staging-ux.yml'
+      - '.staging-trigger'
+
+permissions:
+  contents: write
+
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ARCH: ${{ inputs.arch || 'x86_64' }}
+      PREFIX: /data/data/com.termux/files/usr
+      TAG: staging-ux-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Preparar prefijo lógico de Termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+
+      - name: Índice APT de Termux
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages" \
+            "$RUNNER_TEMP/verify-index" >/dev/null
+
+      - name: .deb de Nix y libblake3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/debs"
+          gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP/debs" --clobber \
+            --pattern "SHA256SUMS-$ARCH" \
+            --pattern "SHA256SUMS-$ARCH.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
+            -sigfile "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH.sig" >/dev/null \
+            || { echo "firma de SHA256SUMS-$ARCH no válida" >&2; exit 1; }
+          mapfile -t debs < <(awk '$2 ~ /\.deb$/ { print $2 }' "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH")
+          [ ${#debs[@]} -gt 0 ] || { echo "SHA256SUMS-$ARCH no lista .deb" >&2; exit 1; }
+          for name in "${debs[@]}"; do
+            gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/debs" --clobber --pattern "$name"
+          done
+          (cd "$RUNNER_TEMP/debs" && sha256sum -c "SHA256SUMS-$ARCH")
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^nix_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS-$ARCH debe listar exactamente un nix_*.deb" >&2; exit 1; }
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^libblake3_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS-$ARCH debe listar exactamente un libblake3_*.deb" >&2; exit 1; }
+          awk '$2 ~ /\.deb$/ { print $2 }' "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
+            > "$RUNNER_TEMP/debs/verified-debs.txt"
+
+      - name: Generar flake staging del commit
+        env:
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${METADATA_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY" >&2; exit 1;
+          }
+          key=$RUNNER_TEMP/catalog-metadata.key.pem
+          printf '%s\n' "$METADATA_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          meta=$RUNNER_TEMP/staging-meta
+          rm -rf "$meta"
+          mkdir -p "$meta" "$RUNNER_TEMP/catalog-meta"
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          curl -fsSL --retry 3 -o "$meta/catalog.tsv" "$pages/cache/$ARCH/catalog.tsv"
+          curl -fsSL --retry 3 -o "$meta/catalog.tsv.sig" "$pages/cache/$ARCH/catalog.tsv.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$meta/catalog.tsv" -sigfile "$meta/catalog.tsv.sig" >/dev/null
+          curl -fsSL --retry 3 -o "$meta/nix-cache-info" "$pages/cache/$ARCH/nix-cache-info" \
+            || printf 'StoreDir: /data/data/com.termux/files/usr/nix/store\nWantMassQuery: 1\nPriority: 40\n' > "$meta/nix-cache-info"
+          flake_tgz=$RUNNER_TEMP/stable-termux-flake.tar.gz
+          curl -fsSL --retry 3 -o "$flake_tgz" "$pages/cache/$ARCH/termux-flake.tar.gz"
+          curl -fsSL --retry 3 -o "$flake_tgz.sig" "$pages/cache/$ARCH/termux-flake.tar.gz.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$flake_tgz" -sigfile "$flake_tgz.sig" >/dev/null
+          rm -rf "$RUNNER_TEMP/termux-flake"
+          mkdir -p "$RUNNER_TEMP/termux-flake"
+          tar -xzf "$flake_tgz" -C "$RUNNER_TEMP/termux-flake"
+          python3 - "$RUNNER_TEMP/termux-flake" "$GITHUB_WORKSPACE" <<'PY'
+          import importlib.util
+          import json
+          import shutil
+          import sys
+          from pathlib import Path
+          flake = Path(sys.argv[1])
+          repo = Path(sys.argv[2])
+          spec = importlib.util.spec_from_file_location("gen_flake_staging",
+                                                         repo / "scripts" / "gen-flake.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          for name, src in (("termuxpkgs", repo / "nix" / "termuxpkgs"),
+                            ("templates", repo / "nix" / "termuxpkgs" / "templates")):
+              dst = flake / name
+              if dst.exists():
+                  shutil.rmtree(dst)
+              shutil.copytree(src, dst)
+          (flake / "flake.nix").write_text(mod.FLAKE_NIX)
+          (flake / "termuxpkgs.sha256").write_text(
+              mod.bundle_sha256(flake / "termuxpkgs") + "\n")
+          data = json.loads((flake / "catalog.json").read_text())
+          pkgs = data.get("packages") or {}
+          for entry in pkgs.values():
+              meta = entry.get("meta")
+              if not isinstance(meta, dict):
+                  continue
+              pname = meta.get("pname") or entry.get("pname")
+              if pname in mod.MAIN_PROGRAMS:
+                  main = mod.MAIN_PROGRAMS[pname]
+                  path = mod.MAIN_PROGRAM_PATHS.get(pname, "bin/" + main)
+                  meta["mainProgram"] = main
+                  meta["mainProgramPath"] = path
+                  if not path.startswith("bin/"):
+                      meta["symlinkRepair"] = True
+          (flake / "catalog.json").write_text(
+              json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n")
+          missing = [n for n in ("hello", "vim", "bash", "coreutils", "clang",
+                                 "pkg-config", "nano", "python", "nodejs")
+                     if n not in pkgs]
+          if missing:
+              raise SystemExit(f"flake staging sin paquetes requeridos: {missing}")
+          print("paquetes expuestos:", len(pkgs),
+                "termuxpkgs:", (flake / "termuxpkgs.sha256").read_text().strip())
+          PY
+          python3 - "$RUNNER_TEMP/termux-flake/termuxpkgs.sha256" <<'PY' >&2
+          import sys
+          print("termuxpkgs hash staging:", open(sys.argv[1]).read().strip())
+          PY
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -czf "$meta/termux-flake.tar.gz" -C "$RUNNER_TEMP/termux-flake" .
+          bash scripts/sign-metadata.sh "$key" "$meta/termux-flake.tar.gz"
+          python3 - "$meta" "$ARCH" <<'PY'
+          import hashlib, json, os, sys, time
+          from pathlib import Path
+          meta = Path(sys.argv[1])
+          arch = sys.argv[2]
+          names = ["catalog.tsv", "catalog.tsv.sig", "termux-flake.tar.gz",
+                   "termux-flake.tar.gz.sig", "nix-cache-info"]
+          comps = {}
+          for name in names:
+              path = meta / name
+              h = hashlib.sha256()
+              size = 0
+              with path.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1 << 20), b""):
+                      h.update(chunk)
+                      size += len(chunk)
+              comps[name] = {"sha256": h.hexdigest(), "size": size}
+          canonical = {"arch": arch,
+                       "components": {k: {"sha256": v["sha256"], "size": v["size"]}
+                                      for k, v in sorted(comps.items())}}
+          sid = hashlib.sha256(
+              json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+          ).hexdigest()
+          snap = {"schema": 1, "arch": arch, "snapshot": sid,
+                  "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "components": comps}
+          (meta / "snapshot.json").write_text(
+              json.dumps(snap, indent=2, sort_keys=True) + "\n")
+          print("staging snapshot:", sid)
+          PY
+          bash scripts/sign-metadata.sh "$key" "$meta/snapshot.json"
+          ls -lh "$meta"
+
+      - name: Construir bootstrap staging con scripts del commit
+        env:
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          key=$RUNNER_TEMP/catalog-metadata.key.pem
+          [ -f "$key" ] || {
+            printf '%s\n' "${METADATA_SECRET_KEY:-}" > "$key"
+            chmod 600 "$key"
+          }
+          export METADATA_KEY_FILE="$key"
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          WORK=$RUNNER_TEMP/work
+          mkdir -p "$WORK"
+          ARCH=$ARCH WORK=$WORK \
+            OUT="$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" \
+            CACHE_URL="$pages/cache/$ARCH" \
+            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+            PACKAGES_INDEX="$RUNNER_TEMP/Packages" \
+            NIX_DEB="$RUNNER_TEMP/debs/$(awk '$0 ~ /^nix_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")" \
+            LIBBLAKE3_DEB="$RUNNER_TEMP/debs/$(awk '$0 ~ /^libblake3_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")" \
+            bash scripts/build-bootstrap.sh
+
+      - name: Inyectar flake staging y URL de staging en el bootstrap
+        run: |
+          set -euo pipefail
+          key=$RUNNER_TEMP/catalog-metadata.key.pem
+          meta=$RUNNER_TEMP/staging-meta
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH"
+          staging="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          work=$RUNNER_TEMP/patch
+          rm -rf "$work"
+          mkdir -p "$work"
+          tar -xzf "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" -C "$work"
+          [ -d "$work/usr/nix/etc" ] || {
+            echo "bootstrap sin usr/nix/etc" >&2
+            find "$work" -maxdepth 3 -type d >&2
+            exit 1
+          }
+          rm -rf "$work/usr/nix/etc/termux-flake"
+          mkdir -p "$work/usr/nix/etc/termux-flake"
+          tar -xzf "$meta/termux-flake.tar.gz" -C "$work/usr/nix/etc/termux-flake"
+          python3 - "$work/usr" "$staging $pages" <<'PY'
+          import os, sys
+          root, subst = sys.argv[1], sys.argv[2]
+          for rel in ("nix/etc/nix.conf", "etc/nix/nix.conf"):
+              path = os.path.join(root, rel)
+              if not os.path.isfile(path):
+                  continue
+              lines = open(path, encoding="utf-8").read().splitlines()
+              found = False
+              out = []
+              for line in lines:
+                  if line.lstrip().startswith("substituters") and "=" in line:
+                      out.append(f"substituters = {subst}")
+                      found = True
+                  else:
+                      out.append(line)
+              if not found:
+                  out.append(f"substituters = {subst}")
+              with open(path, "w", encoding="utf-8") as fh:
+                  fh.write("\n".join(out) + "\n")
+          PY
+          tar --hard-dereference -czf "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.new" \
+            -C "$work" usr
+          mv -f "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.new" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz"
+          sha=$(sha256sum "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" | cut -d' ' -f1)
+          printf '%s\n' "$sha" > "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256"
+          python3 - "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" "$sha" "$staging $pages" <<'PY'
+          import json, os, sys
+          path, artifact, sha, subst = sys.argv[1:5]
+          data = json.load(open(path, encoding="utf-8"))
+          data["sha256"] = sha
+          data["size"] = os.path.getsize(artifact)
+          data["substituter"] = subst
+          with open(path, "w", encoding="utf-8") as fh:
+              json.dump(data, fh, indent=2, sort_keys=True)
+              fh.write("\n")
+          PY
+          bash scripts/sign-metadata.sh "$key" "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json"
+          ls -lh "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz"* "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256"
+
+      - name: Crear release staging y subir artefactos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          meta=$RUNNER_TEMP/staging-meta
+          echo "TAG=$TAG"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "staging UX $GITHUB_SHA" \
+              --notes "Staging temporal de validacion UX del commit $GITHUB_SHA. NO estable; no usar como release de usuario."
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$meta/snapshot.json" "$meta/snapshot.json.sig" \
+            "$meta/catalog.tsv" "$meta/catalog.tsv.sig" \
+            "$meta/termux-flake.tar.gz" "$meta/termux-flake.tar.gz.sig" \
+            "$meta/nix-cache-info" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig" \
+            scripts/termux-nix-bootstrap \
+            keys/cache-public.key keys/catalog-metadata.pub.pem
+          {
+            echo "STAGING_TAG=$TAG"
+            echo "STAGING_BASE=https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+            echo "STAGING_ARCH=$ARCH"
+            echo "STAGING_COMMIT=$GITHUB_SHA"
+          } | tee -a "$GITHUB_STEP_SUMMARY"

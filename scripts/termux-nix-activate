@@ -54,6 +54,7 @@ TOOL_DIR=''
 PYTHON3=''
 PY_HELPER=''
 PROTECTED=()
+INSTALL_TOOLS=0
 TIMING=${TERMUX_NIX_TIMING:-0}
 TIMING_STACK=()
 _TIMING_NOW=0
@@ -127,6 +128,7 @@ while [ $# -gt 0 ]; do
         --upgrade-from) UPGRADE_FROM=${2-}; shift 2 ;;
         --journal) JOURNAL=${2-}; shift 2 ;;
         --protect) PROTECTED+=("${2-}"); shift 2 ;;
+        --install-tools) INSTALL_TOOLS=1; shift ;;
         --on-collision) ON_COLLISION=${2-}; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --skip-maint) SKIP_MAINT=1; shift ;;
@@ -211,6 +213,16 @@ setup_tools() {
             PYTHON3=''
         fi
     fi
+    # El postinst de los paquetes con alternatives (generado por
+    # termux-packages) comprueba explicitamente `[ -x $PREFIX/bin/update-
+    # alternatives ]`; ademas el propio usuario puede invocarlo. Se instala
+    # el shim en la ruta publica y se protege de la activacion (no debe ser
+    # reemplazado por un fichero de generacion). TOOL_DIR conserva la copia
+    # privada para los scripts de mantenimiento.
+    case " ${PROTECTED[*]} " in
+        *" $PREFIX/bin/update-alternatives "*) ;;
+        *) PROTECTED+=("$PREFIX/bin/update-alternatives") ;;
+    esac
     write_alternatives_shim
     if [ -n "$PYTHON3" ]; then
         cat > "$TOOL_DIR/_nix_activate.py" <<'PYHELPER'
@@ -1423,151 +1435,504 @@ PYHELPER
 }
 
 write_alternatives_shim() {
-    # update-alternatives declarativo: los postinst de Termux lo invocan para
-    # registrar enlaces gestionados (p. ej. /bin/sh -> dash/bash). Sin APT no
-    # hay dpkg, así que el motor embarca este shim suficiente
-    # (--install/--set/--remove/--remove-all/--query). Estado persistente en
-    # $PREFIX/var/lib/termux-nix/ (protegido de la activación); los enlaces
-    # creados pasan por $PREFIX/etc/alternatives/<nombre>, igual que en dpkg.
-    # Limitación v1: el registro no se revierte con el journal de activación
-    # (los efectos de los scripts no están contenidos); --remove-all es la
-    # vía manual. Ver BLOCKERS B5.
+    # update-alternatives sin dpkg: los postinst de Termux lo invocan para
+    # registrar enlaces gestionados, incluidos grupos maestros/esclavos
+    # (--slave, p.ej. vim/editor/vi y sus paginas de manual). Estado
+    # persistente en $PREFIX/var/lib/termux-nix/ (protegido de la activacion);
+    # los enlaces creados pasan por $PREFIX/etc/alternatives/<nombre>, igual
+    # que en dpkg. Se instala en $PREFIX/bin/update-alternatives porque los
+    # postinst upstream exigen esa ruta exacta, ademas de la copia privada
+    # $TOOL_DIR/update-alternatives para el PATH de mantenimiento.
+    # El snapshot altsnap del mantenimiento guarda registro y seleccion
+    # manual; un fallo restaura ambos y refresca enlaces (ver B5).
     cat > "$TOOL_DIR/update-alternatives" <<'SHIM'
 #!/bin/sh
-# Shim de update-alternatives para el prefijo sin dpkg (ver termux-nix-activate).
-# Shell puro a proposito: en el PATH de los scripts de mantenimiento solo
-# estan garantizadas las herramientas copiadas por el motor (sin awk/sed).
+# termux-nix update-alternatives (prefijo sin dpkg).
+# Estado en $PREFIX/var/lib/termux-nix/alternatives.{tsv,current}; enlaces
+# publicos -> $PREFIX/etc/alternatives/<nombre> -> candidato, como dpkg.
+# Soporta grupos maestros, esclavos (--slave), prioridades, seleccion
+# automatica/manual (--set/--auto), --remove/--remove-all, --query/--display,
+# --list, --refresh-all y transacciones por lock + ficheros atomicos.
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 STATE=$PREFIX/var/lib/termux-nix/alternatives
 REG=$STATE.tsv
 CUR=$STATE.current
+ETC=$PREFIX/etc/alternatives
+LOCK=$STATE.lock
 TAB=$(printf '\t')
 
-die() { echo "update-alternatives: $*" >&2; exit 1; }
-ensure_state() {
-    mkdir -p "$PREFIX/var/lib/termux-nix" "$PREFIX/etc/alternatives"
-    [ -f "$REG" ] || : > "$REG"
-    [ -f "$CUR" ] || : > "$CUR"
-}
-# Fila actual de un nombre: variables reg_link/reg_path/reg_prio (primera).
-reg_first() {
-    local n link path prio
-    reg_link=''; reg_path=''; reg_prio=''
-    while IFS="$TAB" read -r n link path prio; do
-        if [ "$n" = "$1" ]; then reg_link=$link; reg_path=$path; reg_prio=$prio; return 0; fi
-    done < "$REG"
-    return 1
-}
-manual_of() {
-    local n path
-    manual=''
-    while IFS="$TAB" read -r n path; do
-        if [ "$n" = "$1" ]; then manual=$path; return 0; fi
-    done < "$CUR"
-    return 1
-}
-refresh() { # name
-    reg_first "$1" || return 0
-    local master=$reg_link best='' best_prio=-999999999 manual='' n link path prio
-    manual_of "$1" || true
-    while IFS="$TAB" read -r n link path prio; do
-        [ "$n" = "$1" ] || continue
-        if [ "$path" = "$manual" ]; then best=$path; fi
-        if [ -z "$manual" ] && [ -e "$path" ]; then
-            case $prio in ''|*[!0-9-]*) prio=0 ;; esac
-            if [ "$prio" -gt "$best_prio" ]; then best=$path; best_prio=$prio; fi
-        fi
-    done < "$REG"
-    if [ -n "$best" ] && { [ -e "$best" ] || [ -n "$manual" ]; }; then
-        ln -sfn "$best" "$PREFIX/etc/alternatives/$1"
-        case $master in */*) mkdir -p "${master%/*}" ;; esac
-        ln -sfn "$PREFIX/etc/alternatives/$1" "$master"
-    else
-        rm -f "$PREFIX/etc/alternatives/$1" "$master"
+LOCK_HELD=0
+release_lock() {
+    if [ "$LOCK_HELD" = 1 ]; then
+        rm -rf "$LOCK" 2>/dev/null || true
+        LOCK_HELD=0
     fi
 }
-# Borra filas de REG ($2 = ruta a borrar; vacio = todas las del nombre).
-reg_delete() {
-    local tmp=$REG.tmp.$$ n link path prio
-    : > "$tmp"
-    while IFS="$TAB" read -r n link path prio; do
-        if [ "$n" = "$1" ] && { [ -z "$2" ] || [ "$path" = "$2" ]; }; then continue; fi
-        printf '%s\t%s\t%s\t%s\n' "$n" "$link" "$path" "$prio" >> "$tmp"
-    done < "$REG"
-    mv "$tmp" "$REG"
-}
-cur_delete() {
-    local tmp=$CUR.tmp.$$ n path
-    : > "$tmp"
-    while IFS="$TAB" read -r n path; do
-        if [ "$n" = "$1" ] && { [ -z "$2" ] || [ "$path" = "$2" ]; }; then continue; fi
-        printf '%s\t%s\n' "$n" "$path" >> "$tmp"
-    done < "$CUR"
-    mv "$tmp" "$CUR"
+acquire_lock() {
+    [ "$LOCK_HELD" = 1 ] && return 0
+    mkdir -p "$PREFIX/var/lib/termux-nix" "$ETC" || die "no se pudo crear el directorio de estado"
+    tries=0
+    while ! mkdir "$LOCK" 2>/dev/null; do
+        tries=$((tries + 1))
+        if [ -f "$LOCK/pid" ]; then
+            lpid=$(cat "$LOCK/pid" 2>/dev/null || true)
+            if [ -n "$lpid" ] && ! kill -0 "$lpid" 2>/dev/null; then
+                rm -rf "$LOCK" 2>/dev/null || true
+                continue
+            fi
+        elif [ "$tries" -ge 20 ]; then
+            rm -rf "$LOCK" 2>/dev/null || true
+            continue
+        fi
+        [ "$tries" -lt 400 ] || die "tiempo agotado esperando el lock $LOCK"
+        sleep 0.05 2>/dev/null || sleep 1
+    done
+    printf '%s\n' "$$" > "$LOCK/pid" 2>/dev/null || true
+    LOCK_HELD=1
+    trap 'release_lock' 0
+    trap 'release_lock; exit 129' 1
+    trap 'release_lock; exit 130' 2
+    trap 'release_lock; exit 143' 15
 }
 
-cmd=${1:-display}; shift 2>/dev/null || true
+die() { printf 'update-alternatives: %s\n' "$*" >&2; exit 1; }
+note() { printf 'update-alternatives: %s\n' "$*" >&2; }
+
+ensure_state() {
+    mkdir -p "$PREFIX/var/lib/termux-nix" "$ETC" || die "no se pudo crear el directorio de estado"
+    [ -f "$REG" ] || : > "$REG" || die "no se pudo crear $REG"
+    [ -f "$CUR" ] || : > "$CUR" || die "no se pudo crear $CUR"
+}
+
+master_exists() {
+    local f1
+    while IFS="$TAB" read -r f1 _rest; do
+        [ "$f1" = "@slave" ] && continue
+        [ "$f1" = "$1" ] && return 0
+    done < "$REG"
+    return 1
+}
+
+master_link_of() {
+    local f1 f2 f3 f4 f5 f6
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] && continue
+        if [ "$f1" = "$1" ]; then
+            printf '%s\n' "$f2"
+            return 0
+        fi
+    done < "$REG"
+    return 1
+}
+
+manual_of() {
+    local f1 f2 rest
+    manual=''
+    while IFS="$TAB" read -r f1 f2 rest; do
+        if [ "$f1" = "$1" ]; then
+            manual=$f2
+            return 0
+        fi
+    done < "$CUR"
+    return 1
+}
+
+cur_remove() { # name [path]
+    local tmp=$CUR.tmp.$$ f1 f2
+    : > "$tmp" || die "no se pudo escribir $tmp"
+    while IFS="$TAB" read -r f1 f2; do
+        [ -n "$f1" ] || continue
+        if [ "$f1" = "$1" ] && { [ -z "${2-}" ] || [ "$f2" = "${2-}" ]; }; then
+            continue
+        fi
+        printf '%s\t%s\n' "$f1" "$f2" >> "$tmp"
+    done < "$CUR"
+    mv -f "$tmp" "$CUR" || die "no se pudo actualizar $CUR"
+}
+
+cur_set() { # name path
+    cur_remove "$1" ''
+    printf '%s\t%s\n' "$1" "$2" >> "$CUR" || die "no se pudo actualizar $CUR"
+}
+
+is_registered() { # name path
+    local f1 f2 f3 f4 f5 f6
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] && continue
+        if [ "$f1" = "$1" ] && [ "$f3" = "$2" ]; then
+            return 0
+        fi
+    done < "$REG"
+    return 1
+}
+
+atomic_symlink() { # target link
+    local target=$1 link=$2 d tmp i
+    d=${link%/*}
+    [ "$d" = "$link" ] && d=.
+    mkdir -p "$d" 2>/dev/null || return 1
+    i=0
+    while :; do
+        tmp=$d/.termux-nix-alt.$$.$i
+        if ln -s "$target" "$tmp" 2>/dev/null; then
+            break
+        fi
+        i=$((i + 1))
+        [ "$i" -lt 1000 ] || return 1
+    done
+    if mv -Tf "$tmp" "$link" 2>/dev/null; then
+        return 0
+    fi
+    rm -f "$tmp" 2>/dev/null || true
+    return 1
+}
+
+remove_managed() { # etc_name [public_link]
+    local etc_link=$ETC/$1 link=${2:-}
+    if [ -L "$etc_link" ]; then
+        rm -f "$etc_link" 2>/dev/null || true
+    fi
+    if [ -n "$link" ] && [ -L "$link" ]; then
+        if [ "$(readlink "$link" 2>/dev/null || true)" = "$etc_link" ]; then
+            rm -f "$link" 2>/dev/null || true
+        fi
+    fi
+}
+
+capture_slaves() { # outfile name [candidate_path]
+    local out=$1 name=$2 path=${3-} f1 f2 f3 f4 f5 f6
+    : > "$out" || die "no se pudo escribir $out"
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] || continue
+        [ "$f2" = "$name" ] || continue
+        if [ -z "$path" ] || [ "$f3" = "$path" ]; then
+            printf '%s\t%s\t%s\n' "$f4" "$f5" "$f6" >> "$out"
+        fi
+    done < "$REG"
+}
+
+cleanup_orphan_slaves() { # file
+    local file=$1 sname slink spath found f1 f2 f3 f4 f5 f6
+    [ -f "$file" ] || return 0
+    while IFS="$TAB" read -r sname slink spath; do
+        [ -n "$sname" ] || continue
+        found=0
+        while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+            if [ "$f1" = "@slave" ] && [ "$f4" = "$sname" ]; then
+                found=1
+                break
+            fi
+        done < "$REG"
+        if [ "$found" -eq 0 ]; then
+            remove_managed "$sname" "$slink"
+        fi
+    done < "$file"
+    rm -f "$file" 2>/dev/null || true
+}
+
+slave_name_used_by_other_master() { # master sname
+    local f1 f2 f3 f4 f5 f6
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] || continue
+        if [ "$f2" != "$1" ] && [ "$f4" = "$2" ]; then
+            return 0
+        fi
+    done < "$REG"
+    return 1
+}
+
+# Calcula BEST/BEST_LINK/BEST_MODE/BEST_PRIO sin mutar nada.
+compute_best() { # name
+    local name=$1 f1 f2 f3 f4 f5 f6 path prio manual manual_valid=0
+    BEST=''
+    BEST_LINK=$(master_link_of "$name" 2>/dev/null || true)
+    BEST_MODE=auto
+    BEST_PRIO=''
+    manual_of "$name" || true
+    if [ -n "$manual" ]; then
+        while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+            [ "$f1" = "@slave" ] && continue
+            if [ "$f1" = "$name" ] && [ "$f3" = "$manual" ]; then
+                if [ -e "$manual" ] || [ -L "$manual" ]; then
+                    manual_valid=1
+                    prio=$f4
+                    case "$prio" in ''|*[!0-9-]*) prio=0 ;; esac
+                    BEST=$manual
+                    BEST_PRIO=$prio
+                    BEST_MODE=manual
+                fi
+                break
+            fi
+        done < "$REG"
+    fi
+    if [ "$manual_valid" -eq 0 ]; then
+        while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+            [ "$f1" = "@slave" ] && continue
+            [ "$f1" = "$name" ] || continue
+            path=$f3
+            prio=$f4
+            case "$prio" in ''|*[!0-9-]*) prio=0 ;; esac
+            if [ -e "$path" ] || [ -L "$path" ]; then
+                if [ -z "$BEST" ] || [ "$prio" -gt "$BEST_PRIO" ]; then
+                    BEST=$path
+                    BEST_PRIO=$prio
+                fi
+            fi
+        done < "$REG"
+    fi
+}
+
+refresh() { # name
+    local name=$1 link best best_mode manual oldmanual f1 f2 f3 f4 f5 f6 has
+    compute_best "$name"
+    link=$BEST_LINK
+    [ -n "$link" ] || return 0
+    best=$BEST
+    manual_of "$name" || true
+    oldmanual=$manual
+    if [ -n "$oldmanual" ] && [ "$BEST_MODE" != manual ]; then
+        # El candidato elegido a mano ya no esta registrado/existe: volver a auto.
+        cur_remove "$name" "$oldmanual"
+    fi
+    if [ -n "$best" ]; then
+        atomic_symlink "$best" "$ETC/$name" || die "no se pudo enlazar $ETC/$name -> $best"
+        atomic_symlink "$ETC/$name" "$link" || die "no se pudo enlazar $link -> $ETC/$name"
+    else
+        remove_managed "$name" "$link"
+    fi
+    # Enlaces esclavos del candidato activo.
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] || continue
+        [ "$f2" = "$name" ] || continue
+        if [ -n "$best" ] && [ "$f3" = "$best" ]; then
+            atomic_symlink "$f6" "$ETC/$f4" || die "no se pudo enlazar $ETC/$f4 -> $f6"
+            atomic_symlink "$ETC/$f4" "$f5" || die "no se pudo enlazar $f5 -> $ETC/$f4"
+        fi
+    done < "$REG"
+    # Retirar esclavos de otros candidatos que no existen en el activo.
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] || continue
+        [ "$f2" = "$name" ] || continue
+        if [ -n "$best" ] && [ "$f3" = "$best" ]; then
+            continue
+        fi
+        has=0
+        if [ -n "$best" ]; then
+            while IFS="$TAB" read -r f1a f2a f3a f4a f5a f6a; do
+                if [ "$f1a" = "@slave" ] && [ "$f2a" = "$name" ] \
+                        && [ "$f3a" = "$best" ] && [ "$f4a" = "$f4" ]; then
+                    has=1
+                    break
+                fi
+            done < "$REG"
+        fi
+        if [ "$has" -eq 0 ] && ! slave_name_used_by_other_master "$name" "$f4"; then
+            remove_managed "$f4" "$f5"
+        fi
+    done < "$REG"
+}
+
+validate_slaves() {
+    local n=$#
+    [ $((n % 4)) -eq 0 ] || die "argumentos --slave incompletos"
+    while [ $# -gt 0 ]; do
+        [ "$1" = "--slave" ] || die "se esperaba --slave, no '$1'"
+        [ -n "${2-}" ] && [ -n "${3-}" ] && [ -n "${4-}" ] \
+            || die "--slave requiere <link> <name> <path>"
+        shift 4
+    done
+}
+
+cmd_install() {
+    local link=$1 name=$2 path=$3 prio=$4
+    shift 4
+    [ -n "$link" ] && [ -n "$name" ] && [ -n "$path" ] || die "uso: --install <link> <name> <path> <priority> [--slave <link> <name> <path>]..."
+    case "$prio" in ''|--*|*-|*[!0-9-]*) die "prioridad invalida: $prio" ;; esac
+    validate_slaves "$@"
+    acquire_lock
+    ensure_state
+    local oldslaves=$STATE.oldslaves.$$ tmp=$REG.tmp.$$ f1 f2 f3 f4 f5 f6
+    capture_slaves "$oldslaves" "$name" "$path"
+    : > "$tmp" || die "no se pudo escribir $tmp"
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ -n "$f1" ] || continue
+        if [ "$f1" = "@slave" ]; then
+            if [ "$f2" = "$name" ] && [ "$f3" = "$path" ]; then continue; fi
+            printf '@slave\t%s\t%s\t%s\t%s\t%s\n' "$f2" "$f3" "$f4" "$f5" "$f6" >> "$tmp"
+        else
+            if [ "$f1" = "$name" ] && [ "$f3" = "$path" ]; then continue; fi
+            printf '%s\t%s\t%s\t%s\n' "$f1" "$f2" "$f3" "$f4" >> "$tmp"
+        fi
+    done < "$REG"
+    printf '%s\t%s\t%s\t%s\n' "$name" "$link" "$path" "$prio" >> "$tmp"
+    while [ $# -gt 0 ]; do
+        printf '@slave\t%s\t%s\t%s\t%s\t%s\n' "$name" "$path" "$3" "$2" "$4" >> "$tmp"
+        shift 4
+    done
+    mv -f "$tmp" "$REG" || die "no se pudo actualizar $REG"
+    refresh "$name"
+    cleanup_orphan_slaves "$oldslaves"
+}
+
+cmd_set() {
+    [ $# -ge 2 ] || die "uso: --set <name> <path>"
+    acquire_lock
+    ensure_state
+    is_registered "$1" "$2" || die "no hay alternativa registrada: $1 -> $2"
+    cur_set "$1" "$2"
+    refresh "$1"
+}
+
+cmd_auto() {
+    [ $# -ge 1 ] || die "uso: --auto <name>"
+    acquire_lock
+    ensure_state
+    master_exists "$1" || die "no hay alternativas para $1"
+    cur_remove "$1" ''
+    refresh "$1"
+}
+
+cmd_remove() {
+    local name=$1 path=${2-} master oldslaves tmp f1 f2 f3 f4 f5 f6
+    acquire_lock
+    ensure_state
+    if ! master_exists "$name"; then
+        return 0
+    fi
+    master=$(master_link_of "$name" 2>/dev/null || true)
+    oldslaves=$STATE.oldslaves.$$
+    capture_slaves "$oldslaves" "$name" "$path"
+    tmp=$REG.tmp.$$
+    : > "$tmp" || die "no se pudo escribir $tmp"
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ -n "$f1" ] || continue
+        if [ "$f1" = "@slave" ]; then
+            if [ "$f2" = "$name" ] && { [ -z "$path" ] || [ "$f3" = "$path" ]; }; then
+                continue
+            fi
+            printf '@slave\t%s\t%s\t%s\t%s\t%s\n' "$f2" "$f3" "$f4" "$f5" "$f6" >> "$tmp"
+        else
+            if [ "$f1" = "$name" ] && { [ -z "$path" ] || [ "$f3" = "$path" ]; }; then
+                continue
+            fi
+            printf '%s\t%s\t%s\t%s\n' "$f1" "$f2" "$f3" "$f4" >> "$tmp"
+        fi
+    done < "$REG"
+    mv -f "$tmp" "$REG" || die "no se pudo actualizar $REG"
+    cur_remove "$name" "$path"
+    if master_exists "$name"; then
+        refresh "$name"
+    else
+        remove_managed "$name" "$master"
+    fi
+    cleanup_orphan_slaves "$oldslaves"
+}
+
+cmd_query() {
+    local name=$1 f1 f2 f3 f4 f5 f6 manual
+    [ -n "$name" ] || die "uso: --query <name>"
+    ensure_state
+    master_exists "$name" || die "no hay alternativas para $name"
+    compute_best "$name"
+    manual_of "$name" || true
+    printf 'Name: %s\n' "$name"
+    printf 'Link: %s\n' "$BEST_LINK"
+    printf 'Slaves:\n'
+    if [ -n "$BEST" ]; then
+        while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+            [ "$f1" = "@slave" ] || continue
+            [ "$f2" = "$name" ] || continue
+            [ "$f3" = "$BEST" ] || continue
+            printf ' %s %s %s\n' "$f4" "$f5" "$f6"
+        done < "$REG"
+    fi
+    printf 'Status: %s\n' "$BEST_MODE"
+    printf 'Best: %s\n' "$BEST"
+    printf 'Value: %s\n' "$BEST"
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] && continue
+        [ "$f1" = "$name" ] || continue
+        printf '\nAlternative: %s\nPriority: %s\n' "$f3" "$f4"
+        if [ -n "$BEST" ] && [ "$f3" = "$BEST" ]; then
+            printf 'Slaves:\n'
+            while IFS="$TAB" read -r g1 g2 g3 g4 g5 g6; do
+                [ "$g1" = "@slave" ] || continue
+                [ "$g2" = "$name" ] || continue
+                [ "$g3" = "$f3" ] || continue
+                printf ' %s %s %s\n' "$g4" "$g5" "$g6"
+            done < "$REG"
+        fi
+    done < "$REG"
+}
+
+cmd_list() {
+    local name=$1 f1 f2 f3 f4 f5 f6 found=0
+    [ -n "$name" ] || die "uso: --list <name>"
+    ensure_state
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] && continue
+        if [ "$f1" = "$name" ]; then
+            printf '%s\n' "$f3"
+            found=1
+        fi
+    done < "$REG"
+    [ "$found" -eq 1 ] || die "no hay alternativas para $name"
+}
+
+cmd_refresh_all() {
+    local seen='' f1 f2 f3 f4 f5 f6
+    acquire_lock
+    ensure_state
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ -n "$f1" ] || continue
+        [ "$f1" = "@slave" ] && continue
+        case "|$seen|" in *"|$f1|"*) continue ;; esac
+        seen="$seen|$f1"
+        refresh "$f1"
+    done < "$REG"
+}
+
+cmd=${1:-}
+[ $# -gt 0 ] && shift || true
 case "$cmd" in
     --install)
-        [ $# -ge 4 ] || die "uso: --install <link> <name> <path> <priority>"
-        ensure_state
-        reg_delete "$2" "$3"
-        printf '%s\t%s\t%s\t%s\n' "$2" "$1" "$3" "$4" >> "$REG"
-        refresh "$2"
+        [ $# -ge 4 ] || die "uso: --install <link> <name> <path> <priority> [--slave <link> <name> <path>]..."
+        cmd_install "$@"
         ;;
     --set)
         [ $# -ge 2 ] || die "uso: --set <name> <path>"
-        ensure_state
-        # Como dpkg: la ruta debe estar registrada para ese nombre.
-        registered=0
-        while IFS="$TAB" read -r n link path prio; do
-            if [ "$n" = "$1" ] && [ "$path" = "$2" ]; then registered=1; fi
-        done < "$REG"
-        [ "$registered" -eq 1 ] || die "no hay alternativa registrada: $1 -> $2"
-        cur_delete "$1" ''
-        printf '%s\t%s\n' "$1" "$2" >> "$CUR"
-        refresh "$1"
+        cmd_set "$@"
+        ;;
+    --auto)
+        [ $# -ge 1 ] || die "uso: --auto <name>"
+        cmd_auto "$@"
         ;;
     --remove|--remove-all)
-        name=$1; path=${2:-}
-        ensure_state
-        reg_first "$name" || die "no hay alternativas para $name"
-        master=$reg_link
-        reg_delete "$name" "$path"
-        cur_delete "$name" "$path"
-        if reg_first "$name"; then
-            refresh "$name"
-        else
-            rm -f "$master" "$PREFIX/etc/alternatives/$name"
-        fi
+        [ $# -ge 1 ] || die "uso: $cmd <name> [path]"
+        cmd_remove "$@"
         ;;
     --query|--display)
-        name=$1
-        ensure_state
-        found=0
-        while IFS="$TAB" read -r n link path prio; do
-            [ "$n" = "$name" ] || continue
-            found=1
-            printf '%s\t%s\t%s\t%s\n' "$name" "$link" "$path" "$prio"
-        done < "$REG"
-        [ "$found" -eq 1 ] || die "no hay alternativas para $name"
-        if manual_of "$name"; then printf 'manual\t%s\n' "$manual"; fi
-        true
+        [ $# -ge 1 ] || die "uso: $cmd <name>"
+        cmd_query "$@"
         ;;
-    --refresh-all)
-        ensure_state
-        seen=''
-        while IFS="$TAB" read -r n link path prio; do
-            [ -n "$n" ] || continue
-            case " $seen " in *" $n "*) continue ;; esac
-            seen="$seen $n"
-            refresh "$n"
-        done < "$REG"
+    --list)
+        cmd_list "$@"
+        ;;
+    --refresh-all|--repair)
+        cmd_refresh_all
         ;;
     --config)
-        die "--config no interactivo; usa --set <nombre> <ruta>"
+        [ $# -ge 1 ] || die "uso: --config <name>"
+        die "--config no interactivo; usa --set <nombre> <ruta> o --auto <nombre>"
         ;;
-    *) die "opción no soportada: $cmd (--install/--set/--remove/--remove-all/--query)" ;;
+    -h|--help|'')
+        printf 'uso: update-alternatives --install <link> <name> <path> <prio> [--slave <link> <name> <path>]...\n' >&2
+        printf '       update-alternatives --set|--auto|--remove|--remove-all|--query|--display|--list|--refresh-all ...\n' >&2
+        [ "$cmd" = "" ] && exit 2
+        ;;
+    *)
+        die "opcion no soportada: $cmd"
+        ;;
 esac
 SHIM
     # Shebang del prefijo (semántica Termux/libtermux-exec) en vez de /bin/sh,
@@ -1576,6 +1941,28 @@ SHIM
         sed -i "1s|^#!.*|#!$PREFIX/bin/sh|" "$TOOL_DIR/update-alternatives" 2>/dev/null || true
     fi
     chmod 755 "$TOOL_DIR/update-alternatives"
+    if [ "$DRY_RUN" -eq 0 ]; then
+        local pub=$PREFIX/bin/update-alternatives tmp=$PREFIX/bin/.update-alternatives.$$
+        mkdir -p "$PREFIX/bin" 2>/dev/null || true
+        if { [ -e "$pub" ] || [ -L "$pub" ]; } \
+                && ! grep -q 'termux-nix update-alternatives' "$pub" 2>/dev/null \
+                && [ ! -e "$pub.pre-termux-nix" ] && [ ! -L "$pub.pre-termux-nix" ]; then
+            if [ -L "$pub" ]; then
+                ln -s "$(readlink "$pub")" "$pub.pre-termux-nix" 2>/dev/null || true
+            else
+                cp -p "$pub" "$pub.pre-termux-nix" 2>/dev/null || true
+            fi
+            note "update-alternatives previo conservado en $pub.pre-termux-nix"
+        fi
+        if cp "$TOOL_DIR/update-alternatives" "$tmp" 2>/dev/null \
+                && chmod 755 "$tmp" \
+                && mv -Tf "$tmp" "$pub" 2>/dev/null; then
+            :
+        else
+            rm -f "$tmp" 2>/dev/null || true
+            note "aviso: no se pudo instalar $pub"
+        fi
+    fi
 }
 
 is_protected() { # path: nunca se toca (p.ej. el shim bin/pkg de termux-nix)
@@ -2436,7 +2823,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         maint_snapshot delta
         timing_end snapshot_pre
     fi
-    run_maint_all "$ctx.prerm" prerm upgrade 0
+    # prerm con la acción dpkg correcta: los paquetes actualizados reciben
+    # `upgrade` y los retirados `remove` (vim/alternatives solo limpia con
+    # `remove`; antes se pasaba `upgrade` a todos y quedaban enlaces).
+    run_maint_all "$ctx.upgraded" prerm upgrade 0
+    run_maint_all "$ctx.removed" prerm remove 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
     if [ "$has_pre" -eq 1 ]; then
         timing_start # diff
@@ -2946,17 +3337,38 @@ maint_undo_diff() { # premanifest snapdir journal
 # fuera los nombres que solo existan en el registro actual, dentro los
 # del snapshot, y refresh de enlaces con el shim.
 maint_restore_alternatives() { # snapdir
-    local snap=$1 n link path
+    local snap=$1 f1 f2 f4 f5 etc_link
     mkdir -p "$ALTS_DIR"
-    local -A snap_names=()
+    local -A snap_master=() snap_slave=()
     if [ -f "$snap/altsnap/alternatives.tsv" ]; then
-        while IFS=$'\t' read -r n link path _prio; do
-            [ -n "$n" ] && snap_names[$n]=$link
+        while IFS=$'\t' read -r f1 _ _ f4 _; do
+            if [ "$f1" = "@slave" ]; then
+                [ -n "$f4" ] && snap_slave[$f4]=1
+            elif [ -n "$f1" ]; then
+                snap_master[$f1]=1
+            fi
         done < "$snap/altsnap/alternatives.tsv"
     fi
+    # Retira enlaces gestionados de grupos que no existian antes de la
+    # transaccion (el diff del manifiesto cubre el resto; esto limpia tambien
+    # esclavos y maestros si el script murio a mitad).
     if [ -f "$ALTS_DIR/alternatives.tsv" ]; then
-        while IFS=$'\t' read -r n link path _prio; do
-            [ -n "$n" ] && [ -z "${snap_names[$n]:-}" ] && rm -f "$link" "$PREFIX/etc/alternatives/$n"
+        while IFS=$'\t' read -r f1 f2 _ f4 f5 _; do
+            if [ "$f1" = "@slave" ]; then
+                [ -n "$f4" ] || continue
+                [ -z "${snap_slave[$f4]:-}" ] || continue
+                etc_link=$PREFIX/etc/alternatives/$f4
+                if [ -L "$etc_link" ]; then rm -f "$etc_link"; fi
+                if [ -L "$f5" ] && [ "$(readlink "$f5" 2>/dev/null || true)" = "$etc_link" ]; then
+                    rm -f "$f5"
+                fi
+            elif [ -n "$f1" ] && [ -z "${snap_master[$f1]:-}" ]; then
+                etc_link=$PREFIX/etc/alternatives/$f1
+                if [ -L "$etc_link" ]; then rm -f "$etc_link"; fi
+                if [ -L "$f2" ] && [ "$(readlink "$f2" 2>/dev/null || true)" = "$etc_link" ]; then
+                    rm -f "$f2"
+                fi
+            fi
         done < "$ALTS_DIR/alternatives.tsv"
     fi
     if [ -f "$snap/altsnap/alternatives.tsv" ]; then
@@ -3659,6 +4071,13 @@ trap abort_activation EXIT
 # muere sin revertir lo aplicado).
 trap 'exit 143' TERM
 trap 'exit 130' INT
+
+# Instalacion/reparacion solo de herramientas del motor (shim de
+# update-alternatives en $PREFIX/bin): usado por `termux-nix reconcile`.
+if [ "$INSTALL_TOOLS" -eq 1 ]; then
+    setup_tools
+    exit 0
+fi
 
 if early_noop_attempt; then
     exit 0
