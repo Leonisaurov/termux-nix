@@ -1,0 +1,268 @@
+{
+  "arch": "x86_64",
+  "errors_by_package": [
+    {
+      "error": "cierre-no-verificable:abduco:/data/data/com.termux/files/usr/nix/store/pgsywr41lvj2pv6kv6xhzyzs88adc9nj-termux-dvtm-0.15-4-x86_64",
+      "package": "abduco",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:aidl:/data/data/com.termux/files/usr/nix/store/plkadyggxf4yc75xypas4kzpsbxw7xwv-termux-googletest-1.18.0-x86_64",
+      "package": "aidl",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:asciidoc:/data/data/com.termux/files/usr/nix/store/q4bx1hhq8cmc92iwrj5i3sns94gk1p7p-termux-docbook-xsl-1.79.2-4-all",
+      "package": "asciidoc",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:i2pd:/data/data/com.termux/files/usr/nix/store/z6xbzi8m8m2i6cqmf6h8vcmpscbdqm7q-termux-miniupnpc-2.3.5-x86_64",
+      "package": "i2pd",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:i2pd-static:/data/data/com.termux/files/usr/nix/store/z6xbzi8m8m2i6cqmf6h8vcmpscbdqm7q-termux-miniupnpc-2.3.5-x86_64",
+      "package": "i2pd-static",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:libcdr:/data/data/com.termux/files/usr/nix/store/y39jmnzwk4nygc6nc6610cyjlfaa5vwx-termux-librevenge-0.0.7-x86_64",
+      "package": "libcdr",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:libcdr-static:/data/data/com.termux/files/usr/nix/store/y39jmnzwk4nygc6nc6610cyjlfaa5vwx-termux-librevenge-0.0.7-x86_64",
+      "package": "libcdr-static",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:libzmf:/data/data/com.termux/files/usr/nix/store/y39jmnzwk4nygc6nc6610cyjlfaa5vwx-termux-librevenge-0.0.7-x86_64",
+      "package": "libzmf",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:libzmf-static:/data/data/com.termux/files/usr/nix/store/y39jmnzwk4nygc6nc6610cyjlfaa5vwx-termux-librevenge-0.0.7-x86_64",
+      "package": "libzmf-static",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:mesa-opencl-icd-rusticl:/data/data/com.termux/files/usr/nix/store/w43mhhn2gjdr956dn2w0mjhlaqjcy0iz-termux-libclc-21.1.3-1-all",
+      "package": "mesa-opencl-icd-rusticl",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:mycli:/data/data/com.termux/files/usr/nix/store/zqwgvbpk6mgdiz70sb6kzn26iglh28g6-termux-python-pycryptodomex-3.24.2-x86_64",
+      "package": "mycli",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:python-ctranslate2:/data/data/com.termux/files/usr/nix/store/raqk3pj17kiydbk4027sw4jqy6lzi8ff-termux-python-numpy-2.5.5-x86_64",
+      "package": "python-ctranslate2",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:ravencoin:/data/data/com.termux/files/usr/nix/store/z6xbzi8m8m2i6cqmf6h8vcmpscbdqm7q-termux-miniupnpc-2.3.5-x86_64",
+      "package": "ravencoin",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:ravencoin-static:/data/data/com.termux/files/usr/nix/store/z6xbzi8m8m2i6cqmf6h8vcmpscbdqm7q-termux-miniupnpc-2.3.5-x86_64",
+      "package": "ravencoin-static",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:transmission:/data/data/com.termux/files/usr/nix/store/475xhqjk6phqnj2mybbyyn4v8yz24ad6-termux-natpmpc-20230423-2-x86_64,/data/data/com.termux/files/usr/nix/store/z6xbzi8m8m2i6cqmf6h8vcmpscbdqm7q-termux-miniupnpc-2.3.5-x86_64",
+      "package": "transmission",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:tvheadend:/data/data/com.termux/files/usr/nix/store/nbbr9nyd9fzbkd556yav8jckq9akmq6a-termux-libdvbcsa-1.1.0-4-x86_64",
+      "package": "tvheadend",
+      "state": "published"
+    },
+    {
+      "error": "cierre-no-verificable:websocketpp:/data/data/com.termux/files/usr/nix/store/4cg22256q5542g06sy30mcf6l2mjnd5c-termux-libasio-1.38.2-all",
+      "package": "websocketpp",
+      "state": "published"
+    }
+  ],
+  "evidence_source": {
+    "note": "Resumen compacto; el informe completo con el detalle por paquete no se versiona. La corrida completa sale rc=1 de forma fail-closed por errors=17 de cierres legacy no verificables; contradictions=0.",
+    "source_report": "report-real-x86_64.json (no versionado: 4,602,782 B)",
+    "source_sha256": "03fb330478bedec5c4583bd11d3d69d613337c1ceb2524936a3aeab38f9c44a5"
+  },
+  "filters": {
+    "changed_from": null,
+    "families": [],
+    "only": []
+  },
+  "global_errors": [],
+  "inputs": {
+    "assets": null,
+    "catalog_tsv_entries": 3067,
+    "checkpoint_entries": 3064,
+    "evidence_manifests": 0,
+    "families": 8,
+    "known_issues": 1,
+    "narinfos": 4963,
+    "s2_packages": 2
+  },
+  "kind": "validate-catalog-full-summary",
+  "schema": 1,
+  "summary": {
+    "by_family": {
+      "bibliotecas": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 1,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 3
+      },
+      "cli": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 1,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 4,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "compiladores": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 5,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "editores": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 4,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 4
+      },
+      "lenguajes": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 5,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "multimedia": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 2
+      },
+      "red": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 3,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 3
+      },
+      "shells": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 2
+      }
+    },
+    "by_state": {
+      "absent": 0,
+      "autonomous-verified": 2,
+      "executable": 0,
+      "functional": 0,
+      "incompatible": 1,
+      "installable": 1744,
+      "invalid": 0,
+      "partial": 0,
+      "published": 1317
+    },
+    "contradictions": 0,
+    "errors": 17,
+    "ok": false,
+    "selected": 3064,
+    "total": 3064
+  },
+  "validation_limits": [
+    "recipeHash y transformHash no se recalculan offline: requieren reconstruir la derivación/adaptación",
+    "binding.scripts se recomputa contra --scripts-dir solo si se pasa; si se omite solo se valida su formato sha256",
+    "binding.tools se contrasta con hostTools de la receta; no se ejecuta la herramienta",
+    "sin --base-url no se hace ninguna petición de red",
+    "catalog-tsv solo resuelve versiones (y contraste de conflictos); las dependencias/cierre salen del checkpoint"
+  ]
+}

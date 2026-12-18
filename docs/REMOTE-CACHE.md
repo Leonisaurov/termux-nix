@@ -143,3 +143,40 @@ aún es parcial.
   `current`. La descarga de assets en el publicador verifica tamaño (y
   sha256 si la API lo expone) y la validez del tar antes de procesar.
 
+## Alcanzabilidad de la cache: análisis dry-run (M20)
+
+`scripts/cache-reachability.py` (docstring 1-63) calcula el cierre transitivo
+de `References:`/`References` desde raíces protegidas explícitas y clasifica
+store paths y NAR del inventario de assets. **Solo hace dry-run**:
+`dry_run=true`, `delete_capable=false`, sin APIs de borrado ni flags de
+eliminación (`scripts/cache-reachability.py:1382-1383`); cualquier raíz
+protegida ausente del inventario o índice es fail-closed.
+
+- **Protección**: `--pin`, `--snapshot`, `--lockfile`, `--release-manifest`,
+  `--aggregator` y `--root`; un agregador protege `tarball.url`,
+  `inputs.<arch>.flake.url` y sus assets, y acepta `latest.json` /
+  `remote-flake.json` sin tarball (`scripts/cache-reachability.py` docstring
+  1-63; commit `789c24c`). El inventario `--assets` debe incluir metadata
+  (`catalog-snapshots/...`) y no solo NARs.
+- **Anti-DoS en tar**: límites de miembros/tamaño y validación de cabeceras
+  PAX/GNU antes de leer (`MAX_MEMBER_BYTES` 16 MiB, `MAX_TOTAL_BYTES`/
+  `MAX_DECOMPRESSED_BYTES` 512 MiB, cabecera especial ≤64 KiB, records PAX
+  ≤512 con clave ≤128 B y valor ≤16 KiB, sparse GNU `S`/`GNU.sparse.*`
+  rechazados; `scripts/cache-reachability.py:139-148,299-406,698-728`).
+- **Evidencia real** (`docs/evidence/m20/cache-reachability-dry-run.json`):
+  3 índices narinfo (`x86_64` `9ae1aa95…`, `aarch64` actual `25065588…`,
+  `aarch64` histórico del pin m19 `1773173c…`), inventario de 9971 assets,
+  pin `pins/termux-nix-v0.2.1-m19.json`, agregador `latest.json` y snapshots
+  actuales: `rc=0`, `ok=true`, `store_paths_total=9966`,
+  `store_paths_protected=9966`, `store_paths_unreachable=0`,
+  `nars_total=9971`, `nars_reachable=9966`, `nars_protected=5`,
+  `nars_unreachable=0`, `nars_candidate_orphans=0`, `candidates_total=0`.
+  Hashes: `candidates_sha256=4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`,
+  campo `report_sha256=c29497a88a50e3a50117d0bfe089ae5e85f8ec8493176a53f3e1fee008d68ae5`
+  (sha256 del fichero original `report.json`: `5e30ad57…71b62`; el original
+  de 22.9 MB no se versiona).
+- **Límite**: no borra nada ni sustituye la retención/GC; los huérfanos
+  dependen del inventario completo y no hay GC físico automático de NAR
+  (B13/B14 abiertos). Tests: `tests/test_cache_reachability.py` (18 tests,
+  incluidos en `Ran 93 tests in 24.935s / OK` del corte).
+

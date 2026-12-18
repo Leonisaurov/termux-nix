@@ -676,3 +676,31 @@ o volver a una generación S1 no cambia el comportamiento S1).
 - **Límite de shebang y Bionic**: se mantiene `PT_INTERP`
   `/system/bin/linker64`; se prefieren wrappers cortos (`shebangMax` 255) y
   se valida en dispositivo antes de ampliar S2.
+
+## M20 Fase A (corte 2026-12-18): planificador por lotes y alineación 16 KiB
+
+Sin cambios en los `verified-s2` vigentes (`s2-ripgrep` y `s2-zlib`, solo
+x86_64 4 KiB): los bindings y `s2/packages.json` no se tocan en este slice.
+Se añaden:
+
+- `scripts/s2-plan.py`: planificador determinista por lotes sobre
+  `catalog.tsv` + `packages.json`, con cierre de dependencias real,
+  `unresolvedDeps` explícito, `--candidates`/`--candidates-csv`,
+  `--max-batch`, `--recipe`, `--autonomy-json` y salida JSON/TSV. No inventa
+  `verified-s2`: la clase sale de `--autonomy-json` o es `unknown`; el
+  fragmento de receta no incluye `verified`/`evidence`/`binding`
+  (`scripts/s2-plan.py:1-37,752-774`).
+- `scripts/s2-align.py`: comprobación opt-in de alineación `PT_LOAD` para
+  16 KiB (o 4 KiB) (`--page-size`, default 16384; `scripts/s2-align.py:1-22,37-38`).
+- `s2/candidates.json` (21 candidatos iniciales) y opciones nuevas de
+  `ci/s2-canaries.sh` (`--candidates`, `--candidates-csv`; `:14,21,78-89`).
+- Tests: `tests/test_s2_plan.py` y `tests/test_s2_align.py`. Corrida local
+  del worktree: `python3 -m unittest tests.test_s2_packages
+  tests.test_s2_adapt tests.test_gen_flake tests.test_s2_plan
+  tests.test_s2_align` → `Ran 77 tests in 12.352s / OK` (`Ran 93 tests in
+  24.935s / OK` incluyendo otros módulos M20); la sesión M20 registra 111
+  tests S2 en el worktree y crítica modo B APROBAR.
+
+Límites: el planificador no mide autonomía real ni genera derivaciones; la
+alineación 16 KiB es estática y no ejecuta el payload; no hay conversión
+masiva S1→S2 ni evidencia aarch64/16 KiB para `verified-s2`.

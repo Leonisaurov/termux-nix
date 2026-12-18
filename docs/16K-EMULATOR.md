@@ -7,6 +7,10 @@ con punto (`36.1`, `37.0`, …) deben probarse y cómo el workflow
 fail-closed. **No se declara ningún resultado de un run que todavía no se ha
 ejecutado**: los resultados nuevos se anotarán en `PROGRESS.md` /
 `docs/TESTING-RESULTS.md` / `docs/ANDROID-VALIDATION.md` cuando existan logs.
+Al corte 2026-12-18 el experimento `android-emulator` `50363603389`
+(`mode=full`, `api_level=36.1`, `page_size=16k`, APK master `e2b18af…`,
+`release_tag=m19`) está **en curso**; no hay resultado/log final todavía y no
+se declara PASS.
 
 ## Estado actual (API 35, imagen `google_apis_ps16k`)
 

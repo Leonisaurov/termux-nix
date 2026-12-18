@@ -617,3 +617,27 @@ No se declaran autónomos S2 y permanecen en S1/activación:
   con perfiles alternos y `s2Aliases` del flake) no activa `$PREFIX`; la
   omisión de S2 en la activación S1 del perfil default sigue pendiente de
   integrar sin romper S1.
+
+## M20 Fase A (corte 2026-12-18): planificador, alineación 16 KiB y candidatos
+
+Sin cambios en `verified-s2`: `s2-ripgrep` y `s2-zlib` siguen siendo los
+únicos `verified-s2` vigentes, solo x86_64 4 KiB; aarch64/
+`static:autonomous` y 16 KiB sin evidencia. Se añaden:
+
+- `scripts/s2-plan.py`: planificador determinista por lotes/familias/prioridad,
+  cierre transitivo de dependencias, `unresolvedDeps` explícito, sin inventar
+  clases ni marcas de verificación (`scripts/s2-plan.py:1-37`).
+- `scripts/s2-align.py`: auditoría opt-in de alineación `PT_LOAD` para
+  16 KiB/4 KiB, fail-closed en ELF ejecutable sin `PT_LOAD` o ilegible
+  (`scripts/s2-align.py:1-22,37-38`).
+- `s2/candidates.json` (21 candidatos iniciales: p. ej. `pcre2`, `libiconv`,
+  `openssl`, `zstd`, `liblzma`, `xz-utils`, `gzip`, `bzip2`, `tar`, `bash`,
+  `coreutils`, `sed`, `grep`, `findutils`, `jq`, `curl`, `git`, `nano`,
+  `vim`, `python`, `perl`); `ci/s2-canaries.sh` acepta `--candidates`/
+  `--candidates-csv` (`ci/s2-canaries.sh:14,21,78-89,130-165`).
+- Tests `tests/test_s2_plan.py`/`tests/test_s2_align.py`; corrida local
+  `Ran 77 tests in 12.352s / OK` (ver `docs/M20-ECOSYSTEM.md` y
+  `docs/evidence/m20/README.md`).
+
+Pendiente: más canarios `path-adaptable`/`wrapper`, conversión masiva y P1
+reales solo con binding; no se declara ningún paquete nuevo `verified-s2`.

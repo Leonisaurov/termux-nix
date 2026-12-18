@@ -126,9 +126,13 @@ físico y conservado como histórico):
   BUG** `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ←
   `load_elf_binary` ← `execve` de `bash` en `nix flake check local trivial`
   (kernel emulado 6.6.50-android15 `page_shift=14`; evidencia
-  `docs/evidence/16k/`); antes `50241136261` con 3072 MB murió por `lmkd`.
-  APK oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream; no PASS
-  del full completo.
+  `docs/evidence/16k/`; el extracto archivado contiene `vma_expand` y
+  `Kernel panic`, la línea `mm/internal.h:1340` es diagnóstico reportado
+  según `docs/16K-EMULATOR.md:21-57`); antes `50241136261` con 3072 MB murió
+  por `lmkd`. APK oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream;
+  experimento `mode=full` con `api_level=36.1` **`50363603389` en curso al
+  corte** (no PASS; `docs/16K-EMULATOR.md:122-173`); no PASS del full
+  completo en 16 KiB emulado.
 
 ## Distinciones obligatorias (no mezclar niveles)
 
@@ -301,7 +305,8 @@ nueva se anota cuando termine el run.
 | `nixbld` / usuarios de build | **no aplicable** | `docs/adr/0004-single-user-no-daemon.md`; `scripts/build-bootstrap.sh:295` (`build-users-group =`); `RESEARCH.md:257-258`; `PROGRESS.md:121-124`; sin evidencia de ejecución | Ninguno | Builds con el uid de la app Termux; sin usuarios del sistema. |
 | NixOS (`nixosConfigurations`, modules, systemd) | **no aplicable** | No hay `nixosConfigurations`/módulos en el flake generado (`scripts/gen-flake.py:383-400`); `docs/CI-PIPELINE.md:73-74` (`test_*` no NixOS); `docs/ACTIVATION-DESIGN.md:1-110` usa capa propia de activación, no systemd; `docs/FLAKE-DESIGN.md:1-149`; sin evidencia de ejecución | Ninguno | **No se promete NixOS**: Android no tiene systemd/NixOS; la activación es por generaciones/journal/rollback propia. |
 | Seccomp de app (`openat2`, `fchmodat2`, etc.) en Nix | **limitada por Android** | `docs/ANDROID-CONSTRAINTS.md:178-201`; `PROGRESS.md:1917-1968`; `docs/PATCHES.md:79-126`; `BLOCKERS.md:24` (B17); `ci/android-seccomp.sh:34-54`; `BLOCKERS.md:27` (B20) | Teléfono físico aarch64 (verificado prefetch/copy tras parche 0007); AVD x86_64 no reproduce (SKIP honesto) | El filtro mata con SIGSYS; Nix parcheado fallback iterativo; cualquier binario del catálogo (Rust/Go) que sondee letales podría morir igual; la matriz ejecuta operaciones reales y `dev/device-syscall-probe.py` es la regresión. |
-| Longitud de store paths / shebang / `MaxNameLen=211` | **pendiente** | `BLOCKERS.md:13` (B6); `docs/ANDROID-CONSTRAINTS.md:93-109`; `scripts/device-validate.sh:99-112` (sonda); `PROGRESS.md:122-125` (solo ejecutada en Termux Runtime; Android real pendiente); sin evidencia de ejecución en dispositivo | Ninguno en dispositivo (riesgo) | Store dir 41 chars vs `/nix/store` (+31); shebang hacia `$PREFIX` (~60 chars) o store largo; falta medición real en teléfono. |
+| Longitud de store paths / shebang / `MaxNameLen=211` | **pendiente (B6 BLOQUEADO por hardware no disponible)** | `BLOCKERS.md:13` (B6); `docs/ANDROID-CONSTRAINTS.md:93-109`; `scripts/device-validate.sh:125-167,281-311,328-376,395-413` (sonda `execve` directo con control negativo, `SHEBANG_LIMIT` y `SHEBANG_STORE`; verificado solo en local/script, sin medición en dispositivo); `dev/device-next-steps.md:161-224` (TX sin `run-as`); `PROGRESS.md:122-125` (histórico Termux Runtime; Android real pendiente); sin evidencia de ejecución en dispositivo | Ninguno en dispositivo (riesgo) | Store dir 41 chars vs `/nix/store` (+31); shebang hacia `$PREFIX` (~60 chars) o store largo; falta medición real en teléfono (desconectado al cierre). |
+| Auditoría estática de compatibilidad externa (`compat-audit.py`) | **implementada y probada en local; compatibilidad externa NO verificada** | `scripts/compat-audit.py:1-75`; `tests/test_compat_audit.py` (23 tests); `docs/EXTERNAL-COMPATIBILITY.md`; `docs/evidence/m20/README.md` (corrida local de tests) | Solo tests locales Python stdlib (sin Nix, sin build, sin AVD/teléfono) | Fail-closed sobre JSON de derivaciones Nix 2.36 (`inputs.drvs`/`inputs.srcs`) y store paths (Bionic/glibc/arquitectura/store ajeno/traversal); sin ejecutar payload; Nix real/AVD pendiente de CI; límite de tokens pegados a bandera (`-I/bin/sh`). |
 
 ## Diferencias por Android/Bionic (resumen operativo)
 

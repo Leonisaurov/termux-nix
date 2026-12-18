@@ -231,3 +231,37 @@ python-pynacl vamp-plugin-sdk android-tools aubio bc bdsup2sub bitcoin dar
 dcmtk docbook-xsl dpkg-perl harfbuzz-icu texlive-bin libdebuginfod elfutils
 libdwarf libtool check` (histórico; sustituido por el TSV vigente de 6
 lotes tras el lote 9).
+
+## M20: validador incremental del catálogo publicado (corte 2026-12-18)
+
+`scripts/validate-catalog.py` (docstring 1-89) valida el catálogo ya
+publicado sin reconstruirlo, por capas fail-closed (`published`/
+`installable`/`executable`/`functional`/`autonomous-verified`/`incompatible`/
+`partial`), con cierre transitivo, binding S2 contrastado con
+narinfo/checkpoint/scripts/hostTools, `--catalog-tsv` (resuelve versiones
+legacy y `openssh`), `--only`/`--family`/`--changed-from`, y known-issues
+verificables. Registros: `catalog/canaries.json` (8 familias, 29 canarios
+únicos) y `catalog/known-issues.json` (`octomap-static`). Tests:
+`tests/test_validate_catalog.py` (32 tests).
+
+Evidencia real con el catálogo publicado x86_64/aarch64 (`catalog-done-*.tsv`,
+`narinfo-index-*.tar.gz` de la release `catalog-cache` y `catalog.tsv`):
+
+| Corrida | rc / ok | selected | errors | contradictions | by_state | Informe |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| Canarios x86_64 (`--only` 29) | 0 / true | 29 | 0 | 0 | 27 `installable` + 2 `autonomous-verified` (`ripgrep`, `zlib`) | `docs/evidence/m20/validate-catalog-canaries-x86_64.json` (sha256 `301d2a86…6a00f`) |
+| Canarios aarch64 (`--only` 29) | 0 / true | 29 | 0 | 0 | 27 `installable` + 2 `published` (`golang`, `jq`); 0 `autonomous-verified` | `docs/evidence/m20/validate-catalog-canaries-aarch64.json` (sha256 `b7ff4d4b…1e810`) |
+| Completa x86_64 | 1 / false (fail-closed) | 3064 | 17 | 0 | `installable=1744`, `published=1317`, `autonomous-verified=2`, `incompatible=1` (`octomap-static`) | `docs/evidence/m20/validate-catalog-full-x86_64-summary.json` (informe original 4.6 MB no versionado) |
+
+La corrida completa falla cerrada por 17 errores `cierre-no-verificable` de
+dependencias de entradas legacy de 3 columnas sin metadatos (p. ej. `abduco`
+→ `dvtm-0.15-4-x86_64`; `aidl` → `googletest`; `transmission` →
+`natpmpc`/`miniupnpc`), no por contradicciones (0) ni por gaps nuevos del
+flake. Límites declarados por el propio validador (`validation_limits`):
+`recipeHash`/`transformHash` no se recalculan offline; `binding.scripts`
+solo con `--scripts-dir`; `binding.tools` no se ejecuta; sin `--base-url` no
+hay red; `catalog-tsv` solo resuelve versiones/conflictos, no aporta
+dependencias. No se declara `executable`/`functional` para 29 canarios (solo
+`installable`/`published`/`autonomous-verified` según evidencia) ni se
+inventa ningún `verified-s2` nuevo. Resultados completos y hashes en
+`docs/evidence/m20/README.md`.

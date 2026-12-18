@@ -47,6 +47,32 @@ Estado vigente (2026-12-18 cierre de sesión, bootstrap m19):
   `bindingMismatches=[]`) son `verified-s2` vigentes solo x86_64 4 KiB;
   aarch64 `static:autonomous`; snapshot final `9ae1aa95…` expone ambos.
 
+Estado M20 (corte documental 2026-12-18, `main` `789c24c`):
+
+- **Validador de catálogo**: canarios reales x86_64 `rc=0` (27 installable +
+  2 autonomous-verified: `ripgrep`, `zlib`) y aarch64 `rc=0` (27 installable
+  + 2 published: `golang`, `jq`, 0 autonomous-verified), 29 canarios/8
+  familias, `errors=0`, `contradictions=0`; completa x86_64 `rc=1`
+  fail-closed con `errors=17` legacy (`cierre-no-verificable`) y
+  `contradictions=0`, `installable=1744`/`published=1317`/
+  `autonomous-verified=2`/`incompatible=1` (`octomap-static`). Evidencia
+  `docs/evidence/m20/`.
+- **Compat externa**: `scripts/compat-audit.py` 23 tests locales, sin Nix
+  real/AVD (`docs/EXTERNAL-COMPATIBILITY.md`); no verifica nixpkgs.
+- **Alcanzabilidad dry-run**: `scripts/cache-reachability.py` 18 tests;
+  corrida real 3 índices/9971 assets → 9966 paths protegidos, 0 huérfanos,
+  0 candidatos, `delete_capable=false` (`docs/evidence/m20/cache-reachability-dry-run.json`).
+- **Transacción**: `TERMUX_NIX_FAULT_AT` 13 puntos SIGKILL y tests
+  Python+Bash; 8 fallos Bash preexistentes de `NoopFastPathTests` comparados
+  contra baseline `73afef8` (no ocultos).
+- **Tests locales M20**: `Ran 93 tests in 24.935s / OK` y `Ran 77 tests in
+  12.352s / OK` (ver `PROGRESS.md` sesión M20).
+- **CI y 16 KiB**: `lint` `50363543873` (`789c24c`) y experimento 16 KiB
+  `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`, master
+  `e2b18af…`, `release_tag=m19`) **en curso al corte**; runs previos
+  `013f9b6` success (`50358528481`/`50358528527`/`50358528528`/`50358528686`)
+  son del estado anterior. No PASS 16 KiB; B6 sigue bloqueado por hardware.
+
 Estado histórico (2026-12-18, segunda tanda; bootstrap m18):
 
 - `flake-eval` `50202187634`/`50203978189` y `lint` `50202187846`/`50203079433`

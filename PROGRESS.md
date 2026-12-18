@@ -3343,3 +3343,133 @@ del kernel panic 16 KiB.
   kernel BUG de `vma_expand` bajo `page_shift=14` es de la emulación x86_64
   16 KiB (no del producto).
 - **Teléfono**: desconectado a propósito; no se inventan mediciones.
+
+## Sesión M20 (2026-12-18, cierre documental): ecosistema S2 Fase A, catálogo, compat externa, transacción, 16 KiB y dry-run
+
+**Objetivo**: documentar el corte M20 integrado en `main` `789c24c` con
+evidencia verificable y honesta, sin tocar código/workflows/site/pins/recetas
+y sin declarar PASS/verificaciones que no tengan log. La Release estable
+`v0.2.1-m19` y su pin permanecen intactos.
+
+### Commits en el rango `73afef8..789c24c` (sin cambios en este cierre documental)
+
+- `36759b1` feat(activate): fallos deterministas por fase y recuperación
+  Python/Bash (`TERMUX_NIX_FAULT_AT`, 13 puntos SIGKILL; `tests/test_activation.py`).
+- `18df88e` feat(s2): `scripts/s2-plan.py`, `scripts/s2-align.py`,
+  `s2/candidates.json`, `ci/s2-canaries.sh` con `--candidates/--candidates-csv`.
+- `4e4747b` docs(b6): validación por TX sin `run-as` y sonda shebang `execve`
+  directa (`scripts/device-validate.sh`, `dev/device-next-steps.md`).
+- `91fd57e` ci(android-emulator): `api_level` decimal, `kernel=`/`fingerprint=`
+  y fail-closed kernel/lmkd 16 KiB (`docs/16K-EMULATOR.md`).
+- `013f9b6` docs(site): rediseño integral de la documentación oficial.
+- `4cb7c65` feat(compat): `scripts/compat-audit.py` + tests +
+  `docs/EXTERNAL-COMPATIBILITY.md`.
+- `0ae7c9e` feat(catalog): `scripts/validate-catalog.py`, `catalog/canaries.json`,
+  `catalog/known-issues.json`, `tests/test_validate_catalog.py`.
+- `e5fb2f9` fix(catalog): `catalog-tsv` real para versiones legacy, `openssh` y
+  `storePath`.
+- `210f249` feat(cache): `scripts/cache-reachability.py` dry-run y candidatos
+  huérfanos.
+- `789c24c` fix(cache): agregador protege `tarball.url`/`flake.url` y acepta
+  `remote-flake.json` sin tarball.
+
+### Comandos y salida real
+
+- En el worktree de documentación:
+  `python3 -m unittest tests.test_validate_catalog tests.test_compat_audit tests.test_s2_plan tests.test_s2_align tests.test_cache_reachability`
+  → `Ran 93 tests in 24.935s` / `OK` (32+23+9+11+18).
+- `python3 -m unittest tests.test_s2_packages tests.test_s2_adapt tests.test_gen_flake tests.test_s2_plan tests.test_s2_align`
+  → `Ran 77 tests in 12.352s` / `OK`.
+- Sesión M20 registrada: 139 tests de módulos nuevos + `FaultInjectionTests`
+  OK en 57.7s; `tests/test_activation.py` 126 tests con 8 fallos Bash
+  preexistentes de `NoopFastPathTests` comparados contra baseline `73afef8`
+  (no se ocultan ni se presentan como PASS).
+- Catálogo real publicado (`catalog-done-*.tsv` + `narinfo-index-*.tar.gz` de
+  la release `catalog-cache` + `catalog.tsv`):
+  - `--only` 29 canarios x86_64: `rc=0`, `ok=true`, `errors=0`,
+    `contradictions=0`, `27 installable + 2 autonomous-verified` (`ripgrep`,
+    `zlib`); informe `docs/evidence/m20/validate-catalog-canaries-x86_64.json`
+    (sha256 `301d2a8699b7b711fe3a722fbf47b0d23b017fa596e8121aba6a6dfcede6a00f`).
+  - `--only` 29 canarios aarch64: `rc=0`, `ok=true`, `errors=0`,
+    `contradictions=0`, `27 installable + 2 published` (`golang`, `jq`),
+    `0 autonomous-verified`; informe
+    `docs/evidence/m20/validate-catalog-canaries-aarch64.json` (sha256
+    `b7ff4d4bb52d34cc7b1e2a2798dc3fac92c697dea170e42db194b54c8841e810`).
+  - completa x86_64: `rc=1`, `ok=false` fail-closed, `selected=3064`,
+    `by_state`: `installable=1744`, `published=1317`, `autonomous-verified=2`,
+    `incompatible=1` (`octomap-static`), `errors=17`
+    (`cierre-no-verificable` por dependencias legacy de 3 columnas sin
+    metadatos, p. ej. `abduco`→`dvtm`), `contradictions=0`; resumen
+    `docs/evidence/m20/validate-catalog-full-x86_64-summary.json` (informe
+    original 4,602,782 B sha256
+    `03fb330478bedec5c4583bd11d3d69d613337c1ceb2524936a3aeab38f9c44a5`, no
+    versionado).
+- Alcanzabilidad real dry-run (`scripts/cache-reachability.py`): 3 índices
+  narinfo (`x86_64` `9ae1aa95…`, `aarch64` actual `25065588…`, `aarch64`
+  histórico pin m19 `1773173c…`), inventario 9971 assets, pin
+  `pins/termux-nix-v0.2.1-m19.json`, agregador `latest.json`, snapshots
+  actuales: `rc=0`, `ok=true`, `dry_run=true`, `delete_capable=false`,
+  `store_paths_total=9966`, `store_paths_protected=9966`,
+  `store_paths_unreachable=0`, `nars_total=9971`, `nars_reachable=9966`,
+  `nars_protected=5`, `nars_unreachable=0`, `nars_candidate_orphans=0`,
+  `candidates_total=0`, `hashes.candidates_sha256=4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945`,
+  `hashes.report_sha256=c29497a88a50e3a50117d0bfe089ae5e85f8ec8493176a53f3e1fee008d68ae5`
+  (sha256 del fichero original `report.json` de 22,950,720 B:
+  `5e30ad57fed0ecda8b44465df54a39f870727e2cc588a6b316ae41df99971b62`);
+  resumen compacto `docs/evidence/m20/cache-reachability-dry-run.json`.
+- `sha256sum docs/evidence/m20/validate-catalog-canaries-x86_64.json
+  docs/evidence/m20/validate-catalog-canaries-aarch64.json` → hashes arriba
+  (`301d2a86…`, `b7ff4d4b…`); resúmenes nuevos
+  `validate-catalog-full-x86_64-summary.json` sha256
+  `a913b2a12975f9a3e0ef05ba987b84d5c1b4ec77a455b24ffb1bb34c856e6e12` y
+  `cache-reachability-dry-run.json` sha256
+  `a6438ca53705dcff1c81c7fce14bc21ae3a08c341cb5ea0455e5fbe27840263c`.
+- Documentación creada/actualizada: `docs/M20-ECOSYSTEM.md`,
+  `docs/evidence/m20/README.md` + 4 ficheros de evidencia, `README.md`,
+  `HANDOFF.md`, `PROGRESS.md`, `BLOCKERS.md`, `docs/EXTERNAL-COMPATIBILITY.md`,
+  `docs/CATALOG-SYNC.md`, `docs/REMOTE-CACHE.md`, `docs/S2-PACKAGES.md`,
+  `docs/S2-AUTONOMY.md`, `docs/COMPATIBILITY.md` (cita B6 corregida y filas
+  M20), `docs/TESTING-MATRIX.md`, `docs/TESTING-RESULTS.md`,
+  `docs/ANDROID-VALIDATION.md`.
+
+### CI y estados en curso al corte
+
+- `lint` `50363543873` sobre `789c24c`: **en curso al corte** (pendiente de
+  resultado).
+- Runs previos sobre `013f9b6`: `lint` `50358528481`, `flake-eval`
+  `50358528527`, `s2-package` `50358528528`, `pages` `50358528686`: todos
+  success (estado anterior; no sustituyen la validación de los commits M20).
+- Experimento 16 KiB `50363603389`: `mode=full`, `api_level=36.1`,
+  `page_size=16k`, `termux_apk_source=master`, commit app `e2b18af…`,
+  `release_tag=m19`: **en curso al corte**; no se declara PASS. Un dispatch
+  accidental `50363572856` con `release_tag` erróneo (`m20exp`) fue cancelado.
+
+### Fallos, causa raíz y limitaciones
+
+- El validador completo x86_64 sale `rc=1` de forma fail-closed por 17
+  dependencias de entradas legacy de 3 columnas sin metadatos; no se cierran
+  ni se convierten en `installable`/`executable`/`functional` sin evidencia.
+- `compat-audit.py`: solo tests locales Python; no hay `nix` en este host, no
+  se ejecutó `nix derivation show`/build real/AVD; límite de rutas pegadas a
+  bandera (`-I/bin/sh`) documentado en `docs/EXTERNAL-COMPATIBILITY.md`.
+- B6 sigue **BLOQUEADO** por hardware no disponible (sin medición nueva en
+  teléfono; `adb devices -l` vacío / `tx: no hay dispositivo adb online`).
+- 16 KiB: no hay PASS del `mode=full` completo; el extracto archivado
+  `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
+  no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
+  `docs/16K-EMULATOR.md:21-57`). El experimento `api_level=36.1` queda en
+  curso; los criterios PASS/FAIL están en `docs/16K-EMULATOR.md`.
+- `s2-plan.py`/`s2-align.py` no generan derivaciones ni verifican runtime;
+  no hay `verified-s2` nuevos ni conversión masiva.
+- `cache-reachability.py` es solo dry-run sin borrado; no sustituye la
+  retención/GC ni cierra B13/B14.
+
+### Siguiente paso
+
+- Añadir en follow-up los run IDs/resultados finales de `lint`
+  `50363543873` (y demás CI M20) y del experimento 16 KiB `50363603389`,
+  archivando logs y actualizando `docs/evidence/m20/README.md`,
+  `docs/TESTING-RESULTS.md`, `docs/ANDROID-VALIDATION.md`, `HANDOFF.md` y
+  `BLOCKERS.md`. No declarar PASS sin revisar `pagesize.log`
+  (`kernel=6.12.x`) y `emulator.log`; B6 sigue bloqueado hasta medición real
+  en teléfono.

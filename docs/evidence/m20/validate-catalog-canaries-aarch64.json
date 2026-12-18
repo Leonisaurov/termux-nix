@@ -1,0 +1,1567 @@
+{
+  "arch": "aarch64",
+  "filters": {
+    "changed_from": null,
+    "families": [],
+    "only": [
+      "bash",
+      "clang",
+      "cmake",
+      "coreutils",
+      "curl",
+      "emacs",
+      "ffmpeg",
+      "git",
+      "golang",
+      "hello",
+      "jq",
+      "libiconv",
+      "mpv",
+      "nano",
+      "neovim",
+      "ninja",
+      "nodejs",
+      "npm",
+      "openjdk-17",
+      "openjdk-21",
+      "openssh",
+      "openssl",
+      "python",
+      "ripgrep",
+      "rust",
+      "vim",
+      "wget",
+      "zlib",
+      "zsh"
+    ]
+  },
+  "global_errors": [],
+  "inputs": {
+    "assets": null,
+    "catalog_tsv_entries": 3072,
+    "checkpoint_entries": 3069,
+    "evidence_manifests": 0,
+    "families": 8,
+    "known_issues": 1,
+    "narinfos": 5003,
+    "s2_packages": 2
+  },
+  "packages": {
+    "bash": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "shells"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:49"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (49 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/x013iiccz7y5vpkz17p3kf8hra17bdff-termux-bash-5.3.20-aarch64",
+            "narHash:sha256:17pzkh3v7wi45nklsvkq1838aacmgy1s46kkvslg1xphhlpgpqlf",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/x013iiccz7y5vpkz17p3kf8hra17bdff-termux-bash-5.3.20-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/x013iiccz7y5vpkz17p3kf8hra17bdff-termux-bash-5.3.20-aarch64",
+      "version": "5.3.20"
+    },
+    "clang": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "compiladores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:14"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (14 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/rfj2yy2dw1z784qj6kp59h4jr501svx2-termux-clang-21.1.8-3-aarch64",
+            "narHash:sha256:1rri86dfd64sq4j3qmv46y76m53l8bpbqqasj3hjh60brjnnjiz3",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/rfj2yy2dw1z784qj6kp59h4jr501svx2-termux-clang-21.1.8-3-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/rfj2yy2dw1z784qj6kp59h4jr501svx2-termux-clang-21.1.8-3-aarch64",
+      "version": "21.1.8-3"
+    },
+    "cmake": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "compiladores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:22"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (22 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/1ybxbv635w30fvyiplp3b8bx7phsqj9f-termux-cmake-4.5.1-aarch64",
+            "narHash:sha256:1vs3vx8ncr2zqj3c3gwcm9iwcrnyk41njgcc4swi9yyr5f0j3704",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/1ybxbv635w30fvyiplp3b8bx7phsqj9f-termux-cmake-4.5.1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/1ybxbv635w30fvyiplp3b8bx7phsqj9f-termux-cmake-4.5.1-aarch64",
+      "version": "4.5.1"
+    },
+    "coreutils": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "cli"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:10"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (10 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64",
+            "narHash:sha256:1d0746qjpwsnjplfa3gj3gnph5qvzfqq6wbfd7dyxy5rxzvds3p8",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64",
+      "version": "9.12-1"
+    },
+    "curl": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "red"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:11"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (11 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/0q1fd11gqdi35l2wmyifc3wd0iic5psn-termux-curl-8.24.0-1-aarch64",
+            "narHash:sha256:1c24slvdypiwkvg60lpvg4vrzrz01n6wbpgrp7xj03pg59b0ggry",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/0q1fd11gqdi35l2wmyifc3wd0iic5psn-termux-curl-8.24.0-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/0q1fd11gqdi35l2wmyifc3wd0iic5psn-termux-curl-8.24.0-1-aarch64",
+      "version": "8.24.0-1"
+    },
+    "emacs": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "editores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:27"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (27 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/izx0vnawwamyr1wnpwf8njafvk343lfv-termux-emacs-31.1-3-aarch64",
+            "narHash:sha256:034qhfnwvgbl459s33xa1l8yjffwz3hprdz2b7s0z9ab5rnrqnsl",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/izx0vnawwamyr1wnpwf8njafvk343lfv-termux-emacs-31.1-3-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/izx0vnawwamyr1wnpwf8njafvk343lfv-termux-emacs-31.1-3-aarch64",
+      "version": "31.1-3"
+    },
+    "ffmpeg": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "multimedia"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:103"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (103 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/7qlhsy80cnq4mnllnyrr3hmz5i35xb6b-termux-ffmpeg-9.1-5-aarch64",
+            "narHash:sha256:080srs84bnl9lnkhf5ln06spcnd0g0y45q3l2b8hxqpcgkslvqp4",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/7qlhsy80cnq4mnllnyrr3hmz5i35xb6b-termux-ffmpeg-9.1-5-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/7qlhsy80cnq4mnllnyrr3hmz5i35xb6b-termux-ffmpeg-9.1-5-aarch64",
+      "version": "9.1-5"
+    },
+    "git": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "cli"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:16"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (16 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/4cz3r9a3idvgp0ic4lmir7giy9qjywqf-termux-git-2.56.1-2-aarch64",
+            "narHash:sha256:1rm3sw3r98k3rc33k670290nckxwgy0kji4i4ksprl22gkxp1pxv",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/4cz3r9a3idvgp0ic4lmir7giy9qjywqf-termux-git-2.56.1-2-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/4cz3r9a3idvgp0ic4lmir7giy9qjywqf-termux-git-2.56.1-2-aarch64",
+      "version": "2.56.1-2"
+    },
+    "golang": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "compiladores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "checkpoint legacy (3 columnas) sin dependencias: cierre no verificable"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/ps4f7swirsrgh37l9g2yb3nm52nlbmnz-termux-golang-3_1.27.5-aarch64",
+            "narHash:sha256:1ws51pwa4dbh7f7ydnlg5rk2942g7mps2xi93x9gl4jsk6y7zgcd",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/ps4f7swirsrgh37l9g2yb3nm52nlbmnz-termux-golang-3_1.27.5-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": true,
+      "s2_canary": false,
+      "state": "published",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/ps4f7swirsrgh37l9g2yb3nm52nlbmnz-termux-golang-3_1.27.5-aarch64",
+      "version": "3:1.27.5"
+    },
+    "hello": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "cli"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:1"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (1 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64",
+            "narHash:sha256:0ldgh0sjzpvixxib925a0mi4nfg8rzd8sjfap18nj256wrrzxvqy",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64",
+      "version": "2.12.3-1"
+    },
+    "jq": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "cli"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "checkpoint legacy (3 columnas) sin dependencias: cierre no verificable"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/h26gylbj4a9nc9as65fir3jc6z0qxfj5-termux-jq-1.8.2-aarch64",
+            "narHash:sha256:1npsqv866jivspj52j7ffgdnfcgag4aa4qhqr33w2rrwzm7sgk7h",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/h26gylbj4a9nc9as65fir3jc6z0qxfj5-termux-jq-1.8.2-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": true,
+      "s2_canary": true,
+      "state": "published",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/h26gylbj4a9nc9as65fir3jc6z0qxfj5-termux-jq-1.8.2-aarch64",
+      "version": "1.8.2"
+    },
+    "libiconv": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "bibliotecas"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:0"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (0 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/k5v7x38brmk22awqxqm9381g5x0ajvp8-termux-libiconv-1.19.1-aarch64",
+            "narHash:sha256:1sfip88rjfm89gjylgc9j6qmc5xz3mc4ic7phaljllbap3qqs512",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/k5v7x38brmk22awqxqm9381g5x0ajvp8-termux-libiconv-1.19.1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/k5v7x38brmk22awqxqm9381g5x0ajvp8-termux-libiconv-1.19.1-aarch64",
+      "version": "1.19.1"
+    },
+    "mpv": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "multimedia"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:137"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (137 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/zypsn4fs5gkg8bwgjfarvhpcmcyyywcz-termux-mpv-0.42.0-aarch64",
+            "narHash:sha256:0n0b0pd9skzfhlh0nb8gxspnv00h33kyjzzz9xhyzjxbgf741djv",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/zypsn4fs5gkg8bwgjfarvhpcmcyyywcz-termux-mpv-0.42.0-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/zypsn4fs5gkg8bwgjfarvhpcmcyyywcz-termux-mpv-0.42.0-aarch64",
+      "version": "0.42.0"
+    },
+    "nano": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "editores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:4"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (4 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/xshpy9zb2kgk9r62vyvr4h0ycmaj5rrs-termux-nano-9.4-aarch64",
+            "narHash:sha256:1zdbzzsqfzaiqph70ijdj0q1msjl2n7ixpwhgpfv9y3fnks10fiv",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/xshpy9zb2kgk9r62vyvr4h0ycmaj5rrs-termux-nano-9.4-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/xshpy9zb2kgk9r62vyvr4h0ycmaj5rrs-termux-nano-9.4-aarch64",
+      "version": "9.4"
+    },
+    "neovim": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "editores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:21"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (21 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64",
+            "narHash:sha256:0cilyi43svygkw6rf2pwxqvvhw1xrjb8l7c8qx9ib88abf3ix4wm",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64",
+      "version": "0.13.0-1"
+    },
+    "ninja": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "compiladores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:2"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (2 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/izq48mf6nfv353xsi5m2ndyf5rns01bl-termux-ninja-1.13.2-aarch64",
+            "narHash:sha256:1q70azn3nvhk8ycywllwnxlb7chx51qq1bx6snh6dh7prhs0kx0m",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/izq48mf6nfv353xsi5m2ndyf5rns01bl-termux-ninja-1.13.2-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/izq48mf6nfv353xsi5m2ndyf5rns01bl-termux-ninja-1.13.2-aarch64",
+      "version": "1.13.2"
+    },
+    "nodejs": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "lenguajes"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:10"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (10 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/m1270bib1b4w08kvh1xxmfdp3zp3d1j8-termux-nodejs-26.15.0-1-aarch64",
+            "narHash:sha256:1pg17w4cyvmwvy1jsajfl0v8w3yv82s9zl66nffar5455v8vj6xh",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/m1270bib1b4w08kvh1xxmfdp3zp3d1j8-termux-nodejs-26.15.0-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/m1270bib1b4w08kvh1xxmfdp3zp3d1j8-termux-nodejs-26.15.0-1-aarch64",
+      "version": "26.15.0-1"
+    },
+    "npm": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "lenguajes"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:11"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (11 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/hli4wwhx9gffvp9cqrm7cx4iz22145wn-termux-npm-12.2.3-all",
+            "narHash:sha256:0w5rqirx7yi6n7vf4i6vh95qbmmx5jn6k2r8163wcfarg0y9vcd7",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/hli4wwhx9gffvp9cqrm7cx4iz22145wn-termux-npm-12.2.3-all"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/hli4wwhx9gffvp9cqrm7cx4iz22145wn-termux-npm-12.2.3-all",
+      "version": "12.2.3"
+    },
+    "openjdk-17": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "lenguajes"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:37"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (37 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/21c2waa82bnga4h9nn5ri2jirqf7da9x-termux-openjdk-17-17.0.21.1-aarch64",
+            "narHash:sha256:1k35wpgk1y6driv9k7qc0f7xcddbkrrmds81dgdyzyicfx1s0kg9",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/21c2waa82bnga4h9nn5ri2jirqf7da9x-termux-openjdk-17-17.0.21.1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/21c2waa82bnga4h9nn5ri2jirqf7da9x-termux-openjdk-17-17.0.21.1-aarch64",
+      "version": "17.0.21.1"
+    },
+    "openjdk-21": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "lenguajes"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:37"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (37 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/rmx42l860m9shm7wjwyhd77la3ck0da6-termux-openjdk-21-21.0.13.1-aarch64",
+            "narHash:sha256:1g8z9063qrpvjkmhwzraqns07b5p1vy8wlv2vyzwp6pnfd749p3i",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/rmx42l860m9shm7wjwyhd77la3ck0da6-termux-openjdk-21-21.0.13.1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/rmx42l860m9shm7wjwyhd77la3ck0da6-termux-openjdk-21-21.0.13.1-aarch64",
+      "version": "21.0.13.1"
+    },
+    "openssh": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "red"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:17"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (17 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/p2hzq7m4hp5b7ph1h7v99cgcw2sdfsr5-termux-openssh-10.6p2-1-aarch64",
+            "narHash:sha256:1vy9jjx8gm56xshh5fcai2j4b5cq2lpr6jr13cg36ilfsw1ca8ny",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/p2hzq7m4hp5b7ph1h7v99cgcw2sdfsr5-termux-openssh-10.6p2-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/p2hzq7m4hp5b7ph1h7v99cgcw2sdfsr5-termux-openssh-10.6p2-1-aarch64",
+      "version": "10.6p2-1"
+    },
+    "openssl": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "bibliotecas"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:3"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (3 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/vl0g5d8pa2x82fq7a9g3mzkammfg8jba-termux-openssl-1_4.1.1-aarch64",
+            "narHash:sha256:03azffv7h4q0xli4nypw49dn3zbjspp4zrvrzij5axz80b0nrsi5",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/vl0g5d8pa2x82fq7a9g3mzkammfg8jba-termux-openssl-1_4.1.1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/vl0g5d8pa2x82fq7a9g3mzkammfg8jba-termux-openssl-1_4.1.1-aarch64",
+      "version": "1:4.1.1"
+    },
+    "python": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "lenguajes"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:17"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (17 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/dalq8gmhlfbcmjmhy9zf9varfjrk0hi7-termux-python-3.14.10-3-aarch64",
+            "narHash:sha256:0ks8r0l68ccq7gm1sfl53cbjy9jkvc7l7pa60ww3h56blkwvcfs2",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/dalq8gmhlfbcmjmhy9zf9varfjrk0hi7-termux-python-3.14.10-3-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/dalq8gmhlfbcmjmhy9zf9varfjrk0hi7-termux-python-3.14.10-3-aarch64",
+      "version": "3.14.10-3"
+    },
+    "ripgrep": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "cli"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "verified-s2 solo en x86_64"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:1"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (1 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/6agdrwxq1jdaram65n2g4izf0y4sb870-termux-ripgrep-16.0.0-aarch64",
+            "narHash:sha256:0likh8x6hrcjb8l5q8ccqxi81qkvy79knbn132z9adlvjbxs7d43",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/6agdrwxq1jdaram65n2g4izf0y4sb870-termux-ripgrep-16.0.0-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/6agdrwxq1jdaram65n2g4izf0y4sb870-termux-ripgrep-16.0.0-aarch64",
+      "version": "16.0.0"
+    },
+    "rust": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "compiladores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:20"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (20 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/r7kyybcyzi685ggb25lvmvc4z8bia85i-termux-rust-1.100.1-1-aarch64",
+            "narHash:sha256:1gfrn7yrj78yap8y85fvmsgp1mn308vscvivgsa1vdyb779c0iyr",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/r7kyybcyzi685ggb25lvmvc4z8bia85i-termux-rust-1.100.1-1-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/r7kyybcyzi685ggb25lvmvc4z8bia85i-termux-rust-1.100.1-1-aarch64",
+      "version": "1.100.1-1"
+    },
+    "vim": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "editores"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:6"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (6 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/p2nc93l6y68czn0177982pa0dskvfmp3-termux-vim-9.2.1509-aarch64",
+            "narHash:sha256:0dlfgi8zbxmc79jk5qayng08lqvm3invx9ccb7cb78s9gcp0q6na",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/p2nc93l6y68czn0177982pa0dskvfmp3-termux-vim-9.2.1509-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/p2nc93l6y68czn0177982pa0dskvfmp3-termux-vim-9.2.1509-aarch64",
+      "version": "9.2.1509"
+    },
+    "wget": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "red"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:11"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (11 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/b1ad6fs0xkmqx44vvi6br9abh28yyx72-termux-wget-1.25.0-2-aarch64",
+            "narHash:sha256:1siwykqijmsbja13cpd0pan5a5gilj51rasgmxpiacww8103zbcd",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/b1ad6fs0xkmqx44vvi6br9abh28yyx72-termux-wget-1.25.0-2-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/b1ad6fs0xkmqx44vvi6br9abh28yyx72-termux-wget-1.25.0-2-aarch64",
+      "version": "1.25.0-2"
+    },
+    "zlib": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "bibliotecas"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "verified-s2 solo en x86_64"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:0"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (0 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64",
+            "narHash:sha256:0yycwx2axnwx2zw5qq5drbgvnsrsxajvamcpzzx8qrhnhvxzis1q",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": true,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/p9j5zdy43hasnkndhlf8c3wy9s7w6qbn-termux-zlib-1.4-aarch64",
+      "version": "1.4"
+    },
+    "zsh": {
+      "canary": true,
+      "contradictions": [],
+      "errors": [],
+      "families": [
+        "shells"
+      ],
+      "known_issue": null,
+      "layers": {
+        "autonomous_verified": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin receta S2"
+        },
+        "executable": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia ejecutable"
+        },
+        "functional": {
+          "evidence": [],
+          "ok": false,
+          "reason": "sin evidencia funcional"
+        },
+        "installable": {
+          "evidence": [
+            "closure:50"
+          ],
+          "ok": true,
+          "reason": "published + cierre transitivo completo (50 dependencia(s) transitiva(s))"
+        },
+        "published": {
+          "evidence": [
+            "checkpoint:/data/data/com.termux/files/usr/nix/store/s63g6qll2prcr3k0bz82mazszkj2y8nv-termux-zsh-5.9.2-3-aarch64",
+            "narHash:sha256:0hv0gxqkn9k24msq3zyb4fl717bmy4dmvp8dk4999lbv92iafdag",
+            "narinfo:/data/data/com.termux/files/usr/nix/store/s63g6qll2prcr3k0bz82mazszkj2y8nv-termux-zsh-5.9.2-3-aarch64"
+          ],
+          "ok": true,
+          "reason": "checkpoint + narinfo publicado"
+        }
+      },
+      "legacy_checkpoint": false,
+      "s2_canary": false,
+      "state": "installable",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/s63g6qll2prcr3k0bz82mazszkj2y8nv-termux-zsh-5.9.2-3-aarch64",
+      "version": "5.9.2-3"
+    }
+  },
+  "schema": 1,
+  "summary": {
+    "by_family": {
+      "bibliotecas": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 3,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 3
+      },
+      "cli": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 4,
+          "invalid": 0,
+          "partial": 0,
+          "published": 1
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "compiladores": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 4,
+          "invalid": 0,
+          "partial": 0,
+          "published": 1
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "editores": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 4,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 4
+      },
+      "lenguajes": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 5,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 5
+      },
+      "multimedia": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 2
+      },
+      "red": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 3,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 3
+      },
+      "shells": {
+        "by_state": {
+          "absent": 0,
+          "autonomous-verified": 0,
+          "executable": 0,
+          "functional": 0,
+          "incompatible": 0,
+          "installable": 2,
+          "invalid": 0,
+          "partial": 0,
+          "published": 0
+        },
+        "contradictions": 0,
+        "errors": 0,
+        "selected": 2
+      }
+    },
+    "by_state": {
+      "absent": 0,
+      "autonomous-verified": 0,
+      "executable": 0,
+      "functional": 0,
+      "incompatible": 0,
+      "installable": 27,
+      "invalid": 0,
+      "partial": 0,
+      "published": 2
+    },
+    "contradictions": 0,
+    "errors": 0,
+    "ok": true,
+    "selected": 29,
+    "total": 3069
+  },
+  "validation_limits": [
+    "recipeHash y transformHash no se recalculan offline: requieren reconstruir la derivación/adaptación",
+    "binding.scripts se recomputa contra --scripts-dir solo si se pasa; si se omite solo se valida su formato sha256",
+    "binding.tools se contrasta con hostTools de la receta; no se ejecuta la herramienta",
+    "sin --base-url no se hace ninguna petición de red",
+    "catalog-tsv solo resuelve versiones (y contraste de conflictos); las dependencias/cierre salen del checkpoint"
+  ],
+  "validator": "validate-catalog"
+}

@@ -1,0 +1,118 @@
+{
+  "dry_run": true,
+  "evidence_source": {
+    "note": "Resumen compacto del informe dry-run; hashes.report_sha256 es el campo emitido por cache-reachability.py; source_sha256 es el sha256 del fichero report.json original.",
+    "source_report": "report.json (no versionado: 22,950,720 B)",
+    "source_sha256": "5e30ad57fed0ecda8b44465df54a39f870727e2cc588a6b316ae41df99971b62"
+  },
+  "hashes": {
+    "candidates_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "report_sha256": "c29497a88a50e3a50117d0bfe089ae5e85f8ec8493176a53f3e1fee008d68ae5"
+  },
+  "ignored_entries": [
+    "/home/leonisauro/Develop/.tmp/m20-real-catalog/narinfo-index-aarch64-1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a.tar.gz:own-catalog.tsv",
+    "/home/leonisauro/Develop/.tmp/m20-real-catalog/narinfo-index-aarch64-25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed.tar.gz:own-catalog.tsv",
+    "/home/leonisauro/Develop/.tmp/m20-real-catalog/narinfo-index-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tar.gz:own-catalog.tsv"
+  ],
+  "kind": "cache-reachability-dry-run-summary",
+  "ok": true,
+  "roots": [
+    {
+      "assets": [
+        "catalog-snapshots/flake-aarch64-25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed.tar.gz",
+        "catalog-snapshots/flake-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tar.gz",
+        "catalog-snapshots/termux-multiarch-1cd0e29bc3a46d467b89c55309d0f3aadf8d99c70069ca4bac5b278f731b5a6d.tar.gz"
+      ],
+      "id": "aggregator:/home/leonisauro/Develop/.tmp/m20-real-cache/latest.json",
+      "kind": "aggregator",
+      "seed_store_paths": 0,
+      "snapshots": [],
+      "sources": [
+        "/home/leonisauro/Develop/.tmp/m20-real-cache/latest.json"
+      ]
+    },
+    {
+      "assets": [],
+      "id": "aggregator:/home/leonisauro/Develop/.tmp/m20-real-cache/latest.json:sid:25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed",
+      "kind": "aggregator",
+      "seed_store_paths": 5003,
+      "snapshots": [
+        "25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed"
+      ],
+      "sources": [
+        "/home/leonisauro/Develop/.tmp/m20-real-cache/latest.json"
+      ]
+    },
+    {
+      "assets": [],
+      "id": "aggregator:/home/leonisauro/Develop/.tmp/m20-real-cache/latest.json:sid:9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73",
+      "kind": "aggregator",
+      "seed_store_paths": 4963,
+      "snapshots": [
+        "9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73"
+      ],
+      "sources": [
+        "/home/leonisauro/Develop/.tmp/m20-real-cache/latest.json"
+      ]
+    },
+    {
+      "assets": [
+        "catalog-snapshots/flake-aarch64-1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a.tar.gz",
+        "catalog-snapshots/flake-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tar.gz",
+        "catalog-snapshots/termux-multiarch-50b7fa7e92f2cd609cff8652e47b566a33e2c550b65261239d44c9244bcf12fb.tar.gz"
+      ],
+      "id": "pin:termux-nix-v0.2.1-m19",
+      "kind": "pin",
+      "seed_store_paths": 9738,
+      "snapshots": [
+        "1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a",
+        "9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73"
+      ],
+      "sources": [
+        "pins/termux-nix-v0.2.1-m19.json"
+      ]
+    },
+    {
+      "assets": [],
+      "id": "snapshot:25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed",
+      "kind": "snapshot",
+      "seed_store_paths": 5003,
+      "snapshots": [
+        "25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed"
+      ],
+      "sources": [
+        "/home/leonisauro/Develop/.tmp/m20-real-cache/snapshot-aarch64.json"
+      ]
+    },
+    {
+      "assets": [],
+      "id": "snapshot:9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73",
+      "kind": "snapshot",
+      "seed_store_paths": 4963,
+      "snapshots": [
+        "9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73"
+      ],
+      "sources": [
+        "/home/leonisauro/Develop/.tmp/m20-real-cache/snapshot-x86_64.json"
+      ]
+    }
+  ],
+  "schema": 1,
+  "summary": {
+    "candidates_total": 0,
+    "delete_capable": false,
+    "dry_run": true,
+    "indexes": 3,
+    "inventory_provided": true,
+    "nars_candidate_orphans": 0,
+    "nars_protected": 5,
+    "nars_reachable": 9966,
+    "nars_total": 9971,
+    "nars_unreachable": 0,
+    "roots_total": 6,
+    "store_paths_protected": 9966,
+    "store_paths_reachable": 0,
+    "store_paths_total": 9966,
+    "store_paths_unreachable": 0
+  }
+}

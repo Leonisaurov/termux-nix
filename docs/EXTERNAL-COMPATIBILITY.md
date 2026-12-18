@@ -275,7 +275,12 @@ Implementa (`scripts/compat-audit.py`, Python stdlib, offline, sin red):
   bytes; no ejecutan el payload, no siguen symlinks y no demuestran
   comportamiento. Un binario glibc estático sin marcas ELF reconocibles o un
   script que invoque herramientas glibc por nombre relativo pueden requerir
-  revisión humana/validación real.
+  revisión humana/validación real. Además, una ruta absoluta pegada a una
+  bandera sin separador (p. ej. `-I/bin/sh`, `-L/usr/lib`) no forma un token
+  de ruta absoluto para el lookbehind del analizador
+  (`scripts/compat-audit.py:65-66`), por lo que ese caso queda fuera de la
+  detección automática y exige revisión humana; la validación con Nix real y
+  AVD sigue pendiente de CI (no se declara compatibilidad verificada).
 - **`--store-dir /nix/store`**: es una configuración lógica explícita para
   auditar ese store; no implica compatibilidad Termux/Android.
 

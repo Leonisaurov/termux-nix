@@ -28,6 +28,35 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
+**Actualización M20 (corte 2026-12-18, `main` `789c24c`)**: la Release
+estable **`v0.2.1-m19`**, su pin `pins/termux-nix-v0.2.1-m19.json` y los
+bootstraps m19 permanecen **intactos**. M20 añade (y documenta en
+`docs/M20-ECOSYSTEM.md` + evidencia en `docs/evidence/m20/README.md`):
+planificador S2 Fase A (`scripts/s2-plan.py`, `scripts/s2-align.py`,
+`s2/candidates.json`, opciones `--candidates` en `ci/s2-canaries.sh`; binding
+scripts S2 intactos, **sin `verified-s2` nuevos**: solo `s2-ripgrep` y
+`s2-zlib` x86_64 4 KiB); validador incremental de catálogo
+(`scripts/validate-catalog.py`, 8 familias/29 canarios; reales: focalizada
+x86_64 rc=0 27 installable+2 autonomous-verified, aarch64 rc=0 27
+installable+2 published/0 autonomous-verified, completa x86_64 rc=1
+fail-closed con `errors=17` legacy de 3 columnas y `contradictions=0`);
+auditoría estática `scripts/compat-audit.py` (solo tests locales Python, sin
+Nix real ni AVD; no declara compatibilidad nixpkgs); B6 con
+`scripts/device-validate.sh` TX/`execve` directo+control negativo/
+`SHEBANG_LIMIT`/`SHEBANG_STORE` listo pero **sigue BLOQUEADO por hardware no
+disponible**; transacción con `TERMUX_NIX_FAULT_AT` (13 puntos SIGKILL,
+tests Python+Bash; 8 fallos Bash preexistentes comparados contra baseline
+`73afef8`); 16 KiB con `api_level` decimal (1–99), `kernel=`/`fingerprint=` y
+fail-closed kernel/lmkd, experimento `mode=full api_level=36.1 page_size=16k
+APK master release_tag=m19` **`50363603389` en curso al corte** (dispatch
+accidental `50363572856` cancelado; **no PASS 16 KiB**); alcanzabilidad
+dry-run `scripts/cache-reachability.py` (3 índices/9971 assets: 9966 store
+paths protegidos, 0 NAR huérfanos, 0 candidatos; `delete_capable=false`).
+CI al corte: `lint` `50363543873` sobre `789c24c` **en curso**; runs previos
+del estado anterior `013f9b6` (`50358528481` lint, `50358528527` flake-eval,
+`50358528528` s2-package, `50358528686` pages) success; los run IDs finales
+se incorporan con logs. Detalle y límites exactos en `docs/M20-ECOSYSTEM.md`.
+
 ## Estado en una frase (M13–M16, 2026-12-18)
 
 Sobre `main` con bootstrap **m19** (Release `v0.2.1-m19`; `m18` conservado
@@ -65,6 +94,7 @@ documentos enlazados; logs archivados en `docs/evidence/m19/` y
 | Android 15 / 16 KiB | Fallback y smoke master verdes; full 69 PASS + kernel BUG de emulación; APK oficial pendiente upstream (B22) | fallback `50205220141` `FAILS=0`; APK master `e2b18af…` build/verify `50216747519`, smoke **`50217694942` `FAILS=0`**; `mode=full` master **`50241988373`** (6144 MB + asentamiento + `-show-kernel`) **69 PASS** A/B/C y **kernel BUG** `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ← `load_elf_binary` ← `execve` de `bash` en `nix flake check local trivial` (kernel emulado 6.6.50-android15 `page_shift=14`; evidencia `docs/evidence/16k/`); `50241136261` con 3072 MB murió por `lmkd`; `50219448508` HTTP 429 Maven; no PASS del full completo ni APK oficial | `BLOCKERS.md` B22, `docs/ANDROID-VALIDATION.md` |
 | Catálogo/CI B16 | **Completo: 3064/3064 expuestos, 0 gaps, 0 lotes** | snapshot final x86_64 `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73` (`publish` `50243360464` success, `generated 2026-12-18T06:54:37Z`); aarch64 `1773173c…` (`publish` `50230012487`); `ci/catalog-batches-x86_64.tsv` regenerado `dfc55c9` (solo cabecera); cola final `50232435481`, `50234397855`, `50236453407`, `50239021113`, `50240633849`, `50241902982` (`487da0d0…`: 3063/1), `50242999370` (`atuin` 18.29.0; publish `50243360464`); histórico lotes 1..10 (`748474fd…`: 2869/195/5), 2549/515/13, 2589/475/12, 2466/598/15 y 2410/654/17 | `docs/CATALOG-SYNC.md`, `BLOCKERS.md` B16 |
 | Teléfono físico aarch64 (SM-G781U) | **Validado m18; evidencia archivada**; B6/M15/16 KiB/bench m19 BLOQUEADOS por hardware no disponible | Android 13 SDK 33, aarch64, SELinux Enforcing, Seccomp 2, PAGE_SIZE 4096; bootstrap m18 aarch64 `2d9bb67e…1094` swap firmado; `dev/device-validate-m13.sh --with-interrupt` `FAILS=0` (63 PASS, 1 SKIP; log, bench y sonda en `docs/evidence/m18/`); benchmark físico `BENCH OK`; `adb devices -l` vacío y `tx: no hay dispositivo adb online` a las 06:27Z (`docs/evidence/m18/phone-unavailable-2026-12-18.log`); comando exacto B6 en `BLOCKERS.md` | `docs/ANDROID-VALIDATION.md`, `docs/TESTING-RESULTS.md`, `docs/TESTING-MATRIX.md` P0-12 |
+| M20 ecosistema (corte documental; `main` `789c24c`) | **Implementado/probado en local y con evidencia real de catálogo/cache; CI y 16 KiB en curso al corte; sin `verified-s2` nuevos** | `docs/evidence/m20/README.md`: canarios x86_64 `27 installable + 2 autonomous-verified` rc=0 (sha256 `301d2a86…`), aarch64 `27 installable + 2 published` rc=0/0 autonomous-verified (sha256 `b7ff4d4b…`), full x86_64 rc=1 fail-closed `errors=17` legacy/`contradictions=0`; `cache-reachability-dry-run.json` 3 índices/9971 assets/9966 paths protegidos/0 huérfanos/0 candidatos (`delete_capable=false`); tests locales `93 OK (24.935s)` + `77 OK (12.352s)` (S2), sesión M20 139 tests/FaultInjection OK; `compat-audit.py` solo 23 tests locales sin Nix/AVD; `lint` `50363543873` en curso; 16 KiB `50363603389` en curso; B6 sigue bloqueado por hardware. M19 intacta | `docs/M20-ECOSYSTEM.md`, `docs/evidence/m20/README.md`, `docs/EXTERNAL-COMPATIBILITY.md`, `BLOCKERS.md` |
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
 
@@ -168,6 +198,19 @@ documentos enlazados; logs archivados en `docs/evidence/m19/` y
    comando exacto de reanudación en `BLOCKERS.md` B6. Límite: la
    actualización real v1→v2 sobre perfil compartido se verificó en AVD x86_64
    (fase E); en teléfono se repitió `nix profile upgrade --all` no-op.
+7. **M20 (corte documental 2026-12-18; resultados finales pendientes)**:
+   evidencia local/real ya archivada en `docs/evidence/m20/` (canarios
+   x86_64/aarch64 rc=0, full x86_64 rc=1 fail-closed con 17 errores legacy y
+   0 contradicciones, dry-run de cache con 0 huérfanos/0 candidatos, 93+77
+   tests locales OK); `lint` `50363543873` sobre `789c24c` **en curso al
+   corte** y experimento 16 KiB `50363603389` (`mode=full`, `api_level=36.1`,
+   `page_size=16k`, APK master `e2b18af…`, `release_tag=m19`) **en curso al
+   corte** (dispatch accidental `50363572856` cancelado). Añadir aquí los run
+   IDs/resultados finales con sus logs; no declarar PASS 16 KiB sin revisar
+   `pagesize.log` (`kernel=6.12.x`) y `emulator.log`. B6 sigue bloqueado por
+   hardware (TX listo en `dev/device-next-steps.md:161-224`); no hay
+   `verified-s2` nuevos ni compatibilidad nixpkgs verificada. Detalle:
+   `docs/M20-ECOSYSTEM.md`.
 
 ## Validación en CI (M11b, decisión del usuario 2026-12-14)
 
@@ -226,6 +269,7 @@ real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` �
 `docs/S2-PACKAGES.md` · `docs/REMOTE-FLAKE.md` · `docs/CATALOG-SYNC.md` ·
 `docs/FLAKE-DESIGN.md` · `docs/COMPATIBILITY.md` ·
 `docs/TESTING-MATRIX.md` · `docs/ANDROID-VALIDATION.md` · `docs/ACTIVATION-DESIGN.md` ·
+`docs/M20-ECOSYSTEM.md` + `docs/evidence/m20/README.md` ·
 guía web: `site/index.html`
 (https://leonisaurov.github.io/termux-nix/).
 
@@ -495,5 +539,6 @@ real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` �
 `docs/TERMUX-PACKAGES-NOTES.md` · `docs/S2-AUTONOMY.md` · `docs/S2-PACKAGES.md` ·
 `docs/REMOTE-FLAKE.md` · `docs/CATALOG-SYNC.md` · `docs/TERMUXPKGS.md` ·
 `docs/COMPATIBILITY.md` · `docs/TESTING-MATRIX.md` · `docs/ANDROID-VALIDATION.md` ·
+`docs/M20-ECOSYSTEM.md` · `docs/evidence/m20/README.md` ·
 guía web: `site/index.html`
 (https://leonisaurov.github.io/termux-nix/).

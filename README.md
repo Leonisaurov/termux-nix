@@ -210,6 +210,59 @@ aarch64 en AVD y M15/16 KiB en teléfono pendientes; rendimiento de `pkg
 install` cold y `nix profile add` (benchmark físico m18 más lento que AVD;
 bootstrap m19 mide la mejora en AVD; el teléfono conserva evidencia m18).
 
+## M20 (corte 2026-12-18; evidencia parcial, sin sobreprometer)
+
+Trabajo M20 integrado en `main` `789c24c` y documentado en
+[`docs/M20-ECOSYSTEM.md`](docs/M20-ECOSYSTEM.md) y
+[`docs/evidence/m20/README.md`](docs/evidence/m20/README.md). Lo verificado y
+lo pendiente se separan explícitamente:
+
+- **S2 Fase A**: `scripts/s2-plan.py` (planificador determinista por lotes con
+  `unresolvedDeps`, sin inventar `verified-s2` ni escribir la receta),
+  `scripts/s2-align.py` (alineación `PT_LOAD` 16 KiB opt-in), `s2/candidates.json`
+  (21 candidatos) y opciones `--candidates`/`--candidates-csv` en
+  `ci/s2-canaries.sh`; `classify-autonomy.py`, `s2-adapt.py` y `s2-build.py`
+  siguen intactos y **no hay `verified-s2` nuevos** (solo `s2-ripgrep` y
+  `s2-zlib` x86_64 4 KiB).
+- **Validador de catálogo**: `scripts/validate-catalog.py` con capas
+  `published`/`installable`/`executable`/`functional`/`autonomous-verified`/
+  `incompatible`/`partial`, `catalog/canaries.json` (8 familias, 29 canarios)
+  y `catalog/known-issues.json` (`octomap-static`). Corrida focalizada real
+  x86_64 (`27 installable + 2 autonomous-verified`, rc=0) y aarch64
+  (`27 installable + 2 published`, rc=0, 0 autonomous-verified); corrida
+  completa x86_64 rc=1 fail-closed con `errors=17` de cierres legacy de 3
+  columnas sin metadatos (`contradictions=0`); informes en
+  `docs/evidence/m20/`.
+- **Compatibilidad externa**: `scripts/compat-audit.py` (auditoría estática
+  fail-closed de derivaciones JSON Nix 2.36 y store paths) probado solo con
+  tests locales Python (sin Nix real ni build/AVD); no se declara
+  compatibilidad verificada de nixpkgs externo. Ver
+  `docs/EXTERNAL-COMPATIBILITY.md` (incluye el límite de rutas pegadas a
+  bandera como `-I/bin/sh`).
+- **B6 / teléfono**: `scripts/device-validate.sh` con sonda `execve` directo
+  desde `python3` + control negativo, `SHEBANG_LIMIT`, `SHEBANG_STORE` real o
+  simulado y procedimiento TX sin `run-as` (`dev/device-next-steps.md`); **B6
+  sigue BLOQUEADO por hardware no disponible**, sin medición nueva en teléfono.
+- **Transacción**: `TERMUX_NIX_FAULT_AT` con 13 puntos de fallo determinista en
+  `scripts/termux-nix-activate` y tests Python+Bash (`FaultInjectionTests`);
+  8 fallos Bash preexistentes de `NoopFastPathTests` se reportan comparados
+  contra baseline `73afef8`, no se ocultan.
+- **16 KiB**: workflow con `api_level` decimal 1–99 (p. ej. `36.1`),
+  `kernel=`/`fingerprint=` en `pagesize.log`, `Collect evidence` y step
+  fail-closed de kernel BUG/panic/lmkd; experimento `50363603389` (`mode=full`,
+  `api_level=36.1`, `page_size=16k`, APK master `e2b18af…`, `release_tag=m19`)
+  **en curso al corte** y sin PASS declarado; dispatch accidental
+  `50363572856` cancelado.
+- **Alcanzabilidad dry-run**: `scripts/cache-reachability.py` (sin borrado:
+  `dry_run=true`, `delete_capable=false`, tar anti-DoS, agregador/pins
+  protegidos). Corrida real con 3 índices y 9971 assets: 9966 store paths
+  protegidos, 0 NAR huérfanos, 0 candidatos; resumen en
+  `docs/evidence/m20/cache-reachability-dry-run.json`.
+- **CI al corte**: `lint` `50363543873` sobre `789c24c` en curso; runs previos
+  sobre `013f9b6` (`lint` `50358528481`, `flake-eval` `50358528527`,
+  `s2-package` `50358528528`, `pages` `50358528686`) success pero del estado
+  previo. Los run IDs finales y el resultado 16 KiB se añadirán con logs.
+
 Los builds lentos (Nix completo, aarch64) corren en **GitHub Actions**
 (`.github/workflows/build.yml`, contenedor oficial de termux-packages); en
 local solo se hacen pruebas rápidas.
@@ -238,6 +291,8 @@ local solo se hacen pruebas rápidas.
 | [`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md) | M16: auditoría de compatibilidad con Nix 2.36 |
 | [`docs/TESTING-MATRIX.md`](docs/TESTING-MATRIX.md) | matriz de pruebas P0/P1/P2 y selección por impacto |
 | [`docs/ANDROID-VALIDATION.md`](docs/ANDROID-VALIDATION.md) | validación nivel 2 y benchmarks en AVD |
+| [`docs/M20-ECOSYSTEM.md`](docs/M20-ECOSYSTEM.md) | M20: S2 Fase A, validador de catálogo, compat externa, B6 TX, transacción, 16 KiB y dry-run de cache |
+| [`docs/evidence/m20/README.md`](docs/evidence/m20/README.md) | evidencia M20: informes de canarios x86_64/aarch64, resumen full y dry-run, estado CI |
 | [`docs/adr/`](docs/adr/) | decisiones arquitectónicas |
 
 ## Restricciones
