@@ -24,7 +24,7 @@ VERIFY_SCRIPT = ROOT / "ci" / "verify-apk-16k.sh"
 PINNED_COMMIT = "e2b18af452cd4a67e349e85a2de74b226613717b"
 
 
-def make_elf(align, extra=b"", machine=62):
+def make_elf(align, extra=b"", machine=62, offset=0, vaddr=0):
     """ELF64 little-endian mínimo con un PT_LOAD de p_align=align."""
     total = 64 + 56 + len(extra)
     e_ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + b"\x00" * 8
@@ -34,7 +34,7 @@ def make_elf(align, extra=b"", machine=62):
         64, 56, 1, 0, 0, 0,
     )
     phdr = struct.pack(
-        "<IIQQQQQQ", 1, 5, 0, 0, 0, total, total, align)
+        "<IIQQQQQQ", 1, 5, offset, vaddr, 0, total, total, align)
     return header + phdr + extra
 
 
@@ -93,9 +93,12 @@ class Termux16kStaticTests(unittest.TestCase):
         for needed in ("libtermux-bootstrap.so", "2026.02.12-r1",
                        "0x4000", "PT_LOAD", "zipalign", '"-c", "-P", "16", "4"',
                        "REQUIRE_ZIPALIGN", "RESULTADO: FAILS=",
+                       "BOOTSTRAP_CHECKSUMS_BY_VERSION", "is_power_of_two",
+                       "no congruentes módulo",
                        "b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a",
                        "ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3"):
             self.assertIn(needed, self.verify)
+        self.assertNotIn("VERIFY_APK_EXPECTED_BOOTSTRAP_VERSION", self.verify)
         self.assertNotIn("def make_elf", self.verify)
 
     def test_bash_n_scripts(self):
@@ -159,7 +162,6 @@ class VerifyApk16kFixtureTests(unittest.TestCase):
     def run_verify(self, apk, **extra):
         env = os.environ.copy()
         for key in ("VERIFY_APK_BOOTSTRAP_CHECKSUMS",
-                    "VERIFY_APK_EXPECTED_BOOTSTRAP_VERSION",
                     "VERIFY_APK_ZIPALIGN", "ZIPALIGN", "REQUIRE_ZIPALIGN"):
             env.pop(key, None)
         env["PATH"] = "/usr/bin:/bin"
@@ -172,15 +174,19 @@ class VerifyApk16kFixtureTests(unittest.TestCase):
         )
 
     def aligned_fixture(self, tmp, abi="x86_64", align=0x4000,
-                        include_bootstrap=True, bootstrap_align=0x4000):
+                        include_bootstrap=True, bootstrap_align=0x4000,
+                        lib_offset=0, lib_vaddr=0):
         zip_blob = make_zip_blob()
-        entries = {f"lib/{abi}/libfoo.so": make_elf(align)}
+        entries = {
+            f"lib/{abi}/libfoo.so": make_elf(
+                align, offset=lib_offset, vaddr=lib_vaddr)
+        }
         sha = None
         if include_bootstrap:
             entries[f"lib/{abi}/libtermux-bootstrap.so"] = make_elf(
                 bootstrap_align, extra=zip_blob)
             sha = hashlib.sha256(zip_blob).hexdigest()
-        apk = Path(tmp) / f"fixture-{abi}-{align:x}.apk"
+        apk = Path(tmp) / f"fixture-{abi}-{align:x}-{lib_vaddr:x}.apk"
         make_apk(apk, entries)
         return apk, sha
 
@@ -196,6 +202,28 @@ class VerifyApk16kFixtureTests(unittest.TestCase):
             self.assertIn("p_align=0x1000", proc.stdout)
             self.assertIn("PASS: bootstrap embebido x86_64 = 2026.02.12-r1",
                           proc.stdout)
+
+    def test_rechaza_align_0x5000_no_potencia_de_dos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk, sha = self.aligned_fixture(tmp, align=0x5000)
+            proc = self.run_verify(
+                apk, VERIFY_APK_BOOTSTRAP_CHECKSUMS=f"x86_64:{sha}")
+            self.assertNotEqual(proc.returncode, 0, msg=proc.stdout)
+            self.assertIn("FAIL: lib/x86_64/libfoo.so", proc.stdout)
+            self.assertIn("p_align=0x5000", proc.stdout)
+            self.assertIn("no es potencia de 2", proc.stdout)
+            self.assertNotIn("PASS: ELF LOAD", proc.stdout)
+
+    def test_rechaza_congruencia_pvaddr_offset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk, sha = self.aligned_fixture(
+                tmp, align=0x4000, lib_offset=0, lib_vaddr=0x100)
+            proc = self.run_verify(
+                apk, VERIFY_APK_BOOTSTRAP_CHECKSUMS=f"x86_64:{sha}")
+            self.assertNotEqual(proc.returncode, 0, msg=proc.stdout)
+            self.assertIn("FAIL: lib/x86_64/libfoo.so", proc.stdout)
+            self.assertIn("no congruentes módulo p_align=0x4000", proc.stdout)
+            self.assertNotIn("PASS: ELF LOAD", proc.stdout)
 
     def test_acepta_load_16k_bootstrap_y_skip_zipalign(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -254,6 +282,33 @@ class VerifyApk16kFixtureTests(unittest.TestCase):
                 apk,
                 VERIFY_APK_BOOTSTRAP_CHECKSUMS=f"x86_64:{sha}",
                 VERIFY_APK_ZIPALIGN=str(fake),
+                ZIPALIGN_LOG=str(log),
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            self.assertIn("PASS: zipalign -c -P 16 4", proc.stdout)
+            self.assertEqual(
+                log.read_text(encoding="utf-8").strip(),
+                f"-c -P 16 4 {apk}",
+            )
+
+    def test_zipalign_en_path_se_usa(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk, sha = self.aligned_fixture(tmp)
+            bindir = Path(tmp) / "bin"
+            bindir.mkdir()
+            fake = bindir / "zipalign"
+            log = Path(tmp) / "zipalign-path.args"
+            fake.write_text(
+                "#!/bin/sh\n"
+                'printf "%s\\n" "$*" > "$ZIPALIGN_LOG"\n'
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake.chmod(0o755)
+            proc = self.run_verify(
+                apk,
+                VERIFY_APK_BOOTSTRAP_CHECKSUMS=f"x86_64:{sha}",
+                PATH=f"{bindir}:/usr/bin:/bin",
                 ZIPALIGN_LOG=str(log),
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)

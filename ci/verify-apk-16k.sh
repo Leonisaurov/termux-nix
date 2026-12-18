@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Verifica que una APK de Termux sea compatible con páginas de 16 KiB:
-#   - cada lib/**/*.so tiene todos sus segmentos PT_LOAD con p_align >= 0x4000
-#     (16 KiB), incluidas x86_64 y arm64-v8a si existen;
+#   - cada lib/**/*.so tiene todos sus segmentos PT_LOAD con p_align potencia
+#     de 2, múltiplo de 0x4000 (16 KiB) y congruente con p_vaddr/p_offset,
+#     incluidas x86_64 y arm64-v8a si existen;
 #   - el bootstrap embebido en libtermux-bootstrap.so corresponde a
-#     2026.02.12-r1 (sha256 del zip embebido, por ABI);
+#     2026.02.12-r1 (sha256 del zip embebido, por ABI; versión fijada);
 #   - zipalign -c -P 16 4 si zipalign está disponible (con
 #     REQUIRE_ZIPALIGN=1 ausente es FAIL; sin él es SKIP honesto, no PASS).
 #
 # Uso: ci/verify-apk-16k.sh APK
 # Variables:
-#   VERIFY_APK_EXPECTED_BOOTSTRAP_VERSION  default 2026.02.12-r1
 #   VERIFY_APK_BOOTSTRAP_CHECKSUMS         override de pruebas: abi:sha,abi:sha
 #   VERIFY_APK_ZIPALIGN / ZIPALIGN         ruta explícita de zipalign
 #   REQUIRE_ZIPALIGN=1                     falla si zipalign no está disponible
@@ -45,20 +45,26 @@ import zipfile
 from pathlib import Path
 
 apk_path = sys.argv[1]
-expected_version = os.environ.get(
-    "VERIFY_APK_EXPECTED_BOOTSTRAP_VERSION", "2026.02.12-r1")
+EXPECTED_BOOTSTRAP_VERSION = "2026.02.12-r1"
 
 # sha256 del zip bootstrap embebido en libtermux-bootstrap.so por ABI
 # (termux-app commit e2b18af452cd4a67e349e85a2de74b226613717b, paquete
-# apt-android-7, bootstrap 2026.02.12-r1).
-DEFAULT_CHECKSUMS = {
-    "x86_64": "b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a",
-    "arm64-v8a": "ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3",
-    "x86": "f5bc0b025b9f3b420b5fcaeefc064f888f5f22a0d6fd7090f4aac0c33eb3555b",
-    "armeabi-v7a": "a38f4d3b2f735f83be2bf54eff463e86dc32a3e2f9f861c1557c4378d249c018",
+# apt-android-7), atados al nombre de versión. Si se cambiara la versión
+# esperada sin actualizar esta tabla, no existe PASS posible (fail-closed).
+BOOTSTRAP_CHECKSUMS_BY_VERSION = {
+    EXPECTED_BOOTSTRAP_VERSION: {
+        "x86_64": "b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a",
+        "arm64-v8a": "ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3",
+        "x86": "f5bc0b025b9f3b420b5fcaeefc064f888f5f22a0d6fd7090f4aac0c33eb3555b",
+        "armeabi-v7a": "a38f4d3b2f735f83be2bf54eff463e86dc32a3e2f9f861c1557c4378d249c018",
+    },
 }
+if EXPECTED_BOOTSTRAP_VERSION not in BOOTSTRAP_CHECKSUMS_BY_VERSION:
+    print(f"FAIL: sin checksums para bootstrap {EXPECTED_BOOTSTRAP_VERSION} (fail-closed)")
+    print("RESULTADO: FAILS=1")
+    sys.exit(1)
+checksums = dict(BOOTSTRAP_CHECKSUMS_BY_VERSION[EXPECTED_BOOTSTRAP_VERSION])
 
-checksums = dict(DEFAULT_CHECKSUMS)
 override = os.environ.get("VERIFY_APK_BOOTSTRAP_CHECKSUMS", "").strip()
 if override:
     checksums = {}
@@ -88,7 +94,8 @@ def bad(msg):
 MIN_LOAD_ALIGN = 0x4000  # 16 KiB
 
 
-def elf_load_aligns(data):
+def elf_load_segments(data):
+    """Devuelve [(p_align, p_offset, p_vaddr)] de cada PT_LOAD."""
     if len(data) < 52 or data[:4] != b"\x7fELF":
         raise ValueError("no es un ELF (magic inválido)")
     ei_class = data[4]
@@ -106,29 +113,51 @@ def elf_load_aligns(data):
         e_phnum = struct.unpack_from(endian + "H", data, 56)[0]
         ph_fmt = endian + "IIQQQQQQ"
         ph_size = 56
+        offset_idx, vaddr_idx = 2, 3
     else:
         e_phoff = struct.unpack_from(endian + "I", data, 28)[0]
         e_phentsize = struct.unpack_from(endian + "H", data, 42)[0]
         e_phnum = struct.unpack_from(endian + "H", data, 44)[0]
         ph_fmt = endian + "IIIIIIII"
         ph_size = 32
+        offset_idx, vaddr_idx = 1, 2
     if e_phnum == 0:
         raise ValueError("ELF sin program headers")
     if e_phentsize < ph_size:
         raise ValueError(f"e_phentsize inválido: {e_phentsize}")
-    aligns = []
+    loads = []
     for i in range(e_phnum):
         off = e_phoff + i * e_phentsize
         if off + ph_size > len(data):
             raise ValueError(f"program header {i} fuera del fichero")
         fields = struct.unpack_from(ph_fmt, data, off)
-        p_type = fields[0]
-        p_align = fields[7]
-        if p_type == 1:  # PT_LOAD
-            aligns.append(p_align)
-    if not aligns:
+        if fields[0] == 1:  # PT_LOAD
+            loads.append((fields[7], fields[offset_idx], fields[vaddr_idx]))
+    if not loads:
         raise ValueError("ELF sin segmentos PT_LOAD")
-    return aligns
+    return loads
+
+
+def is_power_of_two(value):
+    return value > 0 and (value & (value - 1)) == 0
+
+
+def validate_loads_16k(loads):
+    """Valida p_align (potencia de 2, múltiplo de 0x4000) y congruencia."""
+    problems = []
+    for align, offset, vaddr in loads:
+        if align < MIN_LOAD_ALIGN:
+            problems.append(
+                f"PT_LOAD con p_align={align:#x} < 0x4000 (16 KiB)")
+        elif not is_power_of_two(align) or align % MIN_LOAD_ALIGN != 0:
+            problems.append(
+                f"PT_LOAD con p_align={align:#x} no es potencia de 2 "
+                f"múltiplo de 0x4000 (16 KiB)")
+        elif vaddr % align != offset % align:
+            problems.append(
+                f"PT_LOAD con p_vaddr={vaddr:#x} y p_offset={offset:#x} "
+                f"no congruentes módulo p_align={align:#x}")
+    return problems
 
 
 def find_embedded_zip(data):
@@ -171,7 +200,7 @@ def find_zipalign():
         return None, f"ruta explícita de zipalign no ejecutable: {explicit}"
     found = shutil.which("zipalign")
     if found:
-        return found, None, None
+        return found, None
     sdk = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME") \
         or "/usr/local/lib/android/sdk"
     candidates = sorted(Path(sdk).glob("build-tools/*/zipalign"), key=version_key)
@@ -219,18 +248,20 @@ for abi in sorted(by_abi):
             abi_failed = True
             continue
         try:
-            aligns = elf_load_aligns(data)
+            loads = elf_load_segments(data)
         except Exception as exc:
             bad(f"{name}: ELF inválido: {exc}")
             abi_failed = True
             continue
-        low = [a for a in aligns if a < MIN_LOAD_ALIGN]
-        if low:
-            bad(f"{name}: PT_LOAD con p_align={min(low):#x} < 0x4000 (16 KiB); "
-                f"todos los aligns={[hex(a) for a in aligns]}")
+        problems = validate_loads_16k(loads)
+        if problems:
+            all_aligns = [align for align, _, _ in loads]
+            bad(f"{name}: " + "; ".join(problems) +
+                f"; todos los aligns={[hex(a) for a in all_aligns]}")
             abi_failed = True
-        if min_align is None or min(aligns) < min_align:
-            min_align = min(aligns)
+        abi_min = min(align for align, _, _ in loads)
+        if min_align is None or abi_min < min_align:
+            min_align = abi_min
     if not abi_failed:
         ok(f"ELF LOAD >= 16 KiB en lib/{abi} ({len(entries)} .so, "
            f"align mínimo {min_align:#x})")
@@ -239,13 +270,13 @@ for abi in sorted(by_abi):
 for abi in sorted(by_abi):
     boot_name = f"lib/{abi}/libtermux-bootstrap.so"
     if boot_name not in names:
-        bad(f"falta {boot_name}: no se puede verificar el bootstrap {expected_version}")
+        bad(f"falta {boot_name}: no se puede verificar el bootstrap {EXPECTED_BOOTSTRAP_VERSION}")
         continue
     data = zf.read(boot_name)
     blob = find_embedded_zip(data)
     if blob is None or not blob:
         bad(f"{boot_name}: no se pudo detectar el zip bootstrap embebido "
-            f"(sin PASS para bootstrap {expected_version})")
+            f"(sin PASS para bootstrap {EXPECTED_BOOTSTRAP_VERSION})")
         continue
     digest = hashlib.sha256(blob).hexdigest()
     expected = checksums.get(abi)
@@ -253,10 +284,10 @@ for abi in sorted(by_abi):
         bad(f"{boot_name}: sin checksum esperado para ABI {abi}; no se declara PASS")
         continue
     if digest != expected:
-        bad(f"{boot_name}: bootstrap embebido no coincide con {expected_version} "
+        bad(f"{boot_name}: bootstrap embebido no coincide con {EXPECTED_BOOTSTRAP_VERSION} "
             f"(esperado={expected} real={digest})")
     else:
-        ok(f"bootstrap embebido {abi} = {expected_version} (sha256 {digest})")
+        ok(f"bootstrap embebido {abi} = {EXPECTED_BOOTSTRAP_VERSION} (sha256 {digest})")
 
 zipalign, zerr = find_zipalign()
 if zerr:
