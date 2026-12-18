@@ -185,15 +185,22 @@ PASS de runs no lanzados):
   (`id` determinista, `flake.nix`/`flake.lock`/`remote-flake.json` y narHash
   por input coherentes). Una referencia ausente o incoherente es `FAIL`; no
   poder descargar metadatos es `SKIP` honesto.
-- **Histórico de versión distinta**: busca en los catálogos retenidos
-  (`catalog-x86_64-<sid>.tsv`) un paquete cuya versión en el snapshot vigente
-  difiera de un snapshot anterior (`old_ver != new_ver`, store paths
-  distintos). Bloquea el snapshot antiguo en un `flake.lock` (URL inmutable +
-  `narHash=NAR`), comprueba que su índice narinfo archivado contiene el path
-  histórico y evalúa/realiza las packages exactas desde store limpio con la
-  cache firmada, verificando que la versión nueva no sustituye a la antigua.
-  Si no existe par con versiones distintas o falta el NAR/narinfo se reporta
-  `SKIP` honesto (no PASS falso).
+- **Histórico de versión distinta**: descarga el flake vigente
+  (`flake-x86_64-<sid_x86>.tar.gz`) y recorre **todos** los snapshots
+  retenidos (sin tope de 12, reutilizando el flake ya bajado en la sección 4
+  cuando coincide) comparando solo los paquetes **expuestos** en el
+  `catalog.json` de ambos flakes (`packages` del tarball raíz, no el
+  `catalog-x86_64-<sid>.tsv` APT que incluye paquetes mismatch no expuestos).
+  Elige un paquete expuesto en ambos con versión y store path distintos y path
+  antiguo ausente del store. Bloquea el snapshot antiguo en un `flake.lock`
+  (URL inmutable + `narHash=NAR`), verifica el snapshot firmado y que el índice
+  narinfo archivado contiene el path histórico, y evalúa/realiza las packages
+  exactas desde store limpio con la cache firmada, comprobando que la versión
+  nueva no sustituye a la antigua. Si no existe par expuesto con versiones
+  distintas, o falta el NAR/narinfo, se reporta `SKIP` honesto (no PASS falso).
+  Corrige el falso candidato `acr` del run `50219024986` (no expuesto en el
+  flake antiguo; el par real es `ruff 0.17.7` del snapshot retenido más
+  antiguo `b2f77fbf7d4d` frente a `ruff 0.17.8` vigente).
 - **Input `git+https://` explícito**: proyecto externo con input
   `git+https://github.com/NixOS/templates` (sobrescribible con
   `FLAKE_REMOTE_GIT_HTTPS_REPO`); `nix flake lock` debe fijar `type=git`,

@@ -690,11 +690,12 @@ fi
 # ---------------------------------------------------------------------------
 diff_found=""
 diff_sid=""
+diff_flake_tar=""
 if [ -f "$tmp/snapshots-x86.json" ]; then
-    cur_catalog=$tmp/catalog-x86-current.tsv
-    cur_cat_rc=0
-    fetch_asset_probe "catalog-x86_64-$sid_x86.tsv" "$cur_catalog" || cur_cat_rc=$?
-    if [ "$cur_cat_rc" -eq 0 ]; then
+    cur_flake=$tmp/current-flake-x86.tar.gz
+    cur_flake_rc=0
+    fetch_asset_probe "flake-x86_64-$sid_x86.tar.gz" "$cur_flake" || cur_flake_rc=$?
+    if [ "$cur_flake_rc" -eq 0 ]; then
         mapfile -t old_sids < <(python3 - "$tmp/snapshots-x86.json" "$sid_x86" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -706,58 +707,95 @@ for e in entries:
     print(e["snapshot"])
 PY
 )
+        # Recorre TODOS los snapshots retenidos (sin tope de 12): comparar solo
+        # paquetes EXPUESTOS en catalog.json de ambos flakes evita elegir
+        # paquetes mismatch del catálogo APT ausentes del flake histórico.
         tried=0
         diff_cat_bad=0
         diff_cat_net=0
         for candidate in "${old_sids[@]}"; do
             tried=$((tried + 1))
-            [ "$tried" -le 12 ] || break
-            cand_cat=$tmp/catalog-x86-old-$candidate.tsv
-            cand_rc=0
-            fetch_asset_probe "catalog-x86_64-$candidate.tsv" "$cand_cat" || cand_rc=$?
-            if [ "$cand_rc" -eq 1 ]; then
-                fail "catalog retenido ausente (HTTP 404/410): catalog-x86_64-$candidate.tsv"
-                diff_cat_bad=1
-                continue
-            elif [ "$cand_rc" -eq 2 ]; then
-                skip "catalog retenido omitido por red/rate limit: catalog-x86_64-$candidate.tsv"
-                diff_cat_net=1
-                break
+            cand_flake=$tmp/candidate-flake-x86-$candidate.tar.gz
+            if [ "$candidate" = "${old_x86:-}" ] && [ -f "$tmp/old-flake.tar.gz" ]; then
+               # Reutiliza el flake ya descargado por la sección 4.
+                cand_flake=$tmp/old-flake.tar.gz
+            elif [ ! -f "$cand_flake" ]; then
+                cand_rc=0
+                fetch_asset_probe "flake-x86_64-$candidate.tar.gz" \
+                    "$cand_flake" || cand_rc=$?
+                if [ "$cand_rc" -eq 1 ]; then
+                    fail "flake retenido ausente (HTTP 404/410): flake-x86_64-$candidate.tar.gz"
+                    diff_cat_bad=1
+                    continue
+                elif [ "$cand_rc" -eq 2 ]; then
+                    skip "flake retenido omitido por red/rate limit: flake-x86_64-$candidate.tar.gz"
+                    diff_cat_net=1
+                    break
+                fi
             fi
-            diff_line=$(python3 - "$cur_catalog" "$cand_cat" "$store_dir" <<'PY'
-import os, re, sys
-def load(path):
+            diff_line=$(python3 - "$cur_flake" "$cand_flake" "$store_dir" <<'PY'
+import json, os, re, sys, tarfile
+def load_exposed(path):
+    """Solo paquetes expuestos en el flake: catalog.json del tarball raíz."""
+    member = None
+    with tarfile.open(path, "r:*") as tf:
+        for m in tf.getmembers():
+            if m.isfile() and (m.name == "catalog.json"
+                               or m.name.endswith("/catalog.json")):
+                member = m
+                break
+        if member is None:
+            raise SystemExit(f"catalog.json ausente en {path}")
+        fh = tf.extractfile(member)
+        if fh is None:
+            raise SystemExit(f"no se pudo leer catalog.json de {path}")
+        data = json.load(fh)
     out = {}
-    for line in open(path, errors="replace"):
-        parts = line.rstrip("\n").split("\t")
-        if len(parts) >= 3:
-            out[parts[0]] = (parts[1], parts[2])
-    return out
-cur = load(sys.argv[1]); old = load(sys.argv[2]); store_dir = sys.argv[3]
-diffs = []
-for name, (ov, op) in old.items():
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        continue
-    cv, cp = cur.get(name, (None, None))
-    if cv is not None and ov != cv and op != cp:
-        if os.path.exists(op):
+    for attr, pkg in (data.get("packages") or {}).items():
+        if not isinstance(pkg, dict):
             continue
-        diffs.append((0 if name == "hello" else 1, name, ov, cv, op, cp))
+        pname = pkg.get("aptName") or attr
+        out[pname] = {
+            "attr": str(pkg.get("attr") or attr),
+            "version": str(pkg.get("version", "")),
+            "outPath": str(pkg.get("outPath", "")),
+        }
+    return out
+cur = load_exposed(sys.argv[1])
+old = load_exposed(sys.argv[2])
+store_dir = sys.argv[3]
+diffs = []
+for name, op in old.items():
+    cp = cur.get(name)
+    if not cp:
+        continue
+    attr = op["attr"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", attr):
+        continue
+    if not op["version"] or not cp["version"] or op["version"] == cp["version"]:
+        continue
+    if not op["outPath"] or op["outPath"] == cp["outPath"]:
+        continue
+    if os.path.exists(op["outPath"]):
+        continue
+    diffs.append((0 if name == "hello" else 1, name, op["version"],
+                  cp["version"], op["outPath"], cp["outPath"], attr))
 if diffs:
     diffs.sort()
-    _, n, ov, cv, op, cp = diffs[0]
-    print("\t".join((n, ov, cv, op, cp)))
+    _, n, ov, cv, op_, cp_, attr = diffs[0]
+    print("\t".join((n, ov, cv, op_, cp_, attr)))
 PY
 )
             if [ -n "$diff_line" ]; then
                 diff_found="$diff_line"
                 diff_sid=$candidate
+                diff_flake_tar=$cand_flake
                 break
             fi
         done
         if [ -n "$diff_found" ]; then
-            IFS=$'\t' read -r diff_pkg old_ver new_ver old_path new_path <<< "$diff_found"
-            pass "par histórico con versión distinta: $diff_pkg $old_ver (snapshot ${diff_sid:0:12}) vs $new_ver vigente (${sid_x86:0:12})"
+            IFS=$'\t' read -r diff_pkg old_ver new_ver old_path new_path diff_attr <<< "$diff_found"
+            pass "par histórico con versión distinta y expuesto en ambos flakes: $diff_pkg $old_ver (snapshot ${diff_sid:0:12}) vs $new_ver vigente (${sid_x86:0:12})"
             if [ "$old_path" = "$new_path" ]; then
                 fail "la versión antigua y la vigente comparten store path ($old_path)"
             else
@@ -796,20 +834,17 @@ PY
                     skip "descarga de narinfo-index-x86_64-$diff_sid.tar.gz omitida por red/rate limit"
                 fi
             fi
-            flake_rc=0
-            fetch_asset_probe "flake-x86_64-$diff_sid.tar.gz" \
-                "$tmp/diff-flake.tar.gz" || flake_rc=$?
-            if [ "$flake_rc" -eq 0 ]; then
-                diff_flake_sha=$(sha256sum "$tmp/diff-flake.tar.gz" | awk '{print $1}')
-                diff_flake_size=$(wc -c < "$tmp/diff-flake.tar.gz" | tr -d ' ')
-                diff_expected_nar=$(python3 "$root/scripts/gen-remote-flake.py" nar-hash "$tmp/diff-flake.tar.gz")
+            if [ -n "$diff_flake_tar" ] && [ -f "$diff_flake_tar" ]; then
+                diff_flake_sha=$(sha256sum "$diff_flake_tar" | awk '{print $1}')
+                diff_flake_size=$(wc -c < "$diff_flake_tar" | tr -d ' ')
+                diff_expected_nar=$(python3 "$root/scripts/gen-remote-flake.py" nar-hash "$diff_flake_tar")
                 # El flake antiguo debe estar atado por el snapshot firmado:
                 # snapshot-x86_64-<sid>.json(.sig) fija arch/sid y sha256/tamaño
                 # del flake; el NAR calculado del tarball y el narHash del
                 # flake.lock deben coincidir con ese contenido firmado.
                 ssv_rc=0
                 verify_signed_snapshot_flake x86_64 "$diff_sid" \
-                    "$tmp/diff-flake.tar.gz" "snapshot histórico $diff_sid" || ssv_rc=$?
+                    "$diff_flake_tar" "snapshot histórico $diff_sid" || ssv_rc=$?
                 if [ "$ssv_rc" -eq 0 ]; then
                     pass "snapshot histórico $diff_sid firmado coincide con flake antiguo (sha256/tamaño); narHash=NAR de ese contenido"
                 elif [ "$ssv_rc" -eq 2 ]; then
@@ -818,7 +853,6 @@ PY
                 if [ "$ssv_rc" -eq 0 ]; then
                 histdiff=$tmp/histdiff
                 mkdir -p "$histdiff"
-                diff_attr=${diff_pkg//./_}
                 cat > "$histdiff/flake.nix" <<EOF
 {
   description = "termux-nix recuperación histórica exacta (versión distinta)";
@@ -903,24 +937,20 @@ PY
                 fi
                 fi
             else
-                if [ "$flake_rc" -eq 1 ]; then
-                    fail "flake-x86_64-$diff_sid.tar.gz del snapshot retenido ausente (HTTP 404/410)"
-                else
-                    skip "descarga de flake-x86_64-$diff_sid.tar.gz omitida por red/rate limit"
-                fi
+                fail "no se pudo reutilizar el flake del snapshot histórico $diff_sid tras seleccionarlo"
             fi
         else
             if [ "$diff_cat_net" -eq 1 ]; then
                 skip "búsqueda de versión histórica distinta omitida por red/rate limit"
             elif [ "$diff_cat_bad" -eq 0 ]; then
-                skip "sin paquete con versión distinta y path antiguo ausente del store entre snapshot vigente y retenidos (probados $tried catálogos)"
+                skip "sin paquete expuesto en ambos flakes con versión distinta y path antiguo ausente del store (probados $tried snapshots retenidos)"
             fi
         fi
     else
-        if [ "$cur_cat_rc" -eq 1 ]; then
-            fail "catalog del snapshot vigente x86_64/$sid_x86 ausente (HTTP 404/410)"
+        if [ "$cur_flake_rc" -eq 1 ]; then
+            fail "flake del snapshot vigente x86_64/$sid_x86 ausente (HTTP 404/410)"
         else
-            skip "descarga del catálogo x86_64 del snapshot vigente $sid_x86 omitida por red/rate limit"
+            skip "descarga del flake vigente x86_64/$sid_x86 omitida por red/rate limit"
         fi
     fi
 else

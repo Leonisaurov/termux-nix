@@ -486,6 +486,60 @@ class RetentionAuditTests(unittest.TestCase):
         self.assertIn("referencias sin narinfo", r2.stderr)
 
 
+class HistoricalSelectorTests(unittest.TestCase):
+    def test_selector_solo_paquetes_expuestos_y_omite_path_materializado(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        ci = (ROOT / "ci" / "flake-remote-official.sh").read_text()
+        marker = 'diff_line=$(python3 - "$cur_flake" "$cand_flake" "$store_dir" <<\'PY\'\n'
+        start = ci.index(marker) + len(marker)
+        code = ci[start:ci.index("\nPY\n)", start)]
+
+        def catalog_tar(name, packages):
+            d = base / name
+            d.mkdir()
+            (d / "catalog.json").write_text(json.dumps({"packages": packages}))
+            tar_path = base / f"{name}.tar.gz"
+            with tarfile.open(tar_path, "w:gz") as tf:
+                tf.add(d / "catalog.json", arcname="./catalog.json")
+            return tar_path
+
+        old_ruff = str(base / "store" / "old-ruff")
+        new_ruff = str(base / "store" / "new-ruff")
+        old_path = str(base / "store" / "old-acr")
+        new_path = str(base / "store" / "new-acr")
+        cur = catalog_tar("cur", {
+            "ruff": {"attr": "ruff", "aptName": "ruff",
+                     "version": "0.17.8", "outPath": new_ruff},
+            "acr": {"attr": "acr", "aptName": "acr",
+                    "version": "2.3.0", "outPath": new_path},
+        })
+        # El flake antiguo expande ruff 0.17.7; acr no está expuesto.
+        old = catalog_tar("old", {
+            "ruff": {"attr": "ruff", "aptName": "ruff",
+                     "version": "0.17.7", "outPath": old_ruff},
+        })
+        r = subprocess.run(
+            [sys.executable, "-", str(cur), str(old), str(base / "store")],
+            input=code, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        fields = r.stdout.strip().split("\t")
+        self.assertEqual(fields[0], "ruff")
+        self.assertEqual(fields[1:5], ["0.17.7", "0.17.8", old_ruff, new_ruff])
+        self.assertEqual(fields[5], "ruff")
+        # Un paquete no expuesto en el flake antiguo (acr) nunca se elige.
+        self.assertNotIn("acr", r.stdout)
+        # Si el path antiguo ya está materializado, no es candidato limpio.
+        (base / "store").mkdir(exist_ok=True)
+        Path(old_ruff).mkdir(parents=True)
+        r2 = subprocess.run(
+            [sys.executable, "-", str(cur), str(old), str(base / "store")],
+            input=code, capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(r2.stdout.strip(), "")
+
+
 class AggregatorCoherenceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -548,7 +602,7 @@ class StaticRetentionTests(unittest.TestCase):
                 "recuperación histórica exacta",
                 "snapshot antiguo",
                 "no sustituibles entre sí",
-                "catalog-x86_64-$sid_x86.tsv",
+                "flake-x86_64-$sid_x86.tar.gz",
                 "narinfo-index-x86_64-$diff_sid.tar.gz",
                 "flake-x86_64-$diff_sid.tar.gz",
                 "git+https:// explícito",
@@ -561,6 +615,23 @@ class StaticRetentionTests(unittest.TestCase):
                 "tarball agregador sin firma",
                 "RESULTADO: FAILS=$fails SKIPS=$skips"):
             self.assertIn(needle, c)
+        # La selección compara solo paquetes EXPUESTOS (catalog.json) en ambos
+        # flakes y recorre TODOS los snapshots retenidos (sin tope de 12).
+        self.assertIn("Recorre TODOS los snapshots retenidos", c)
+        self.assertNotIn("-le 12", c)
+        self.assertNotIn("catalog-x86_64-$sid_x86.tsv", c)
+        self.assertNotIn("catalog-x86_64-$candidate.tsv", c)
+        self.assertIn('for candidate in "${old_sids[@]}"; do', c)
+        self.assertIn("def load_exposed(path):", c)
+        self.assertIn('data.get("packages")', c)
+        self.assertIn("catalog.json", c)
+        self.assertIn("expuesto en ambos flakes", c)
+        self.assertIn("$tmp/old-flake.tar.gz", c)
+        self.assertIn("candidate-flake-x86-$candidate.tar.gz", c)
+        self.assertIn("diff_flake_tar=$cand_flake", c)
+        # Fix 5316e81: no expandir $snap dentro del mismo `local`.
+        self.assertIn("local snap sig rc=0 src=0 sha size", c)
+        self.assertIn("snap=$tmp/snap-$arch-$sid.json", c)
         # El lock histórico del par de versiones exige narHash=NAR y el
         # flake antiguo queda atado al snapshot firmado.
         self.assertIn('diff_expected_nar=$(python3', c)
