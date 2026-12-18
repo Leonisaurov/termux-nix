@@ -1684,6 +1684,7 @@ phase_e_restore() { # [report]
     PE_ACTIVE=0
     local profile=$PE_PROFILE state_dir=$PE_STATE_DIR current_link=$PE_CURRENT_LINK
     local prof_dir tmp cur_active='' f
+    local restore_ran=0 restore_skip=''
     prof_dir=$(dirname "$profile")
     if [ -n "$PE_ORIG_CURRENT" ]; then
         fx_set_current "$PE_ORIG_CURRENT" >/dev/null 2>&1 || true
@@ -1705,6 +1706,7 @@ phase_e_restore() { # [report]
             && [ -n "$cur_active" ] && [ -d "$cur_active" ] \
             && [ -f "$state_dir/activation.tsv" ] \
             && [ -x "$PREFIX/nix/bin/termux-nix-activate" ]; then
+        restore_ran=1
         if ! "$PREFIX/nix/bin/termux-nix-activate" --prefix "$PREFIX" \
                 --generation "$PE_SAVED_GEN" --journal "$state_dir/activation.tsv" \
                 --upgrade-from "$cur_active" --on-collision keep \
@@ -1712,6 +1714,8 @@ phase_e_restore() { # [report]
                 --protect "$PREFIX/nix" >"$HOME/android-full-phase-e-restore.log" 2>&1; then
             engine_rc=1
         fi
+    else
+        restore_skip="PE_SAVED_GEN='${PE_SAVED_GEN:-}' [ -d:$([ -d "${PE_SAVED_GEN:-/nonexistent}" ] && echo si || echo no)] cur_active='${cur_active:-}' [ -d:$([ -d "${cur_active:-/nonexistent}" ] && echo si || echo no)] journal=$([ -f "$state_dir/activation.tsv" ] && echo si || echo no) engine=$([ -x "$PREFIX/nix/bin/termux-nix-activate" ] && echo si || echo no)"
     fi
     if [ -n "$PE_SAVED_ACTIVE" ]; then
         printf '%s\n' "$PE_SAVED_ACTIVE" > "$state_dir/activation.current"
@@ -1753,10 +1757,15 @@ phase_e_restore() { # [report]
         else
             bad "Fase E: activation.current no restaurado"
         fi
-        if [ "$engine_rc" -eq 0 ]; then
+        if [ "$restore_ran" -eq 1 ] && [ "$engine_rc" -eq 0 ]; then
             ok "Fase E: \$PREFIX reactivado a la generación inicial"
         else
-            bad "Fase E: falló la reactivación de \$PREFIX al restaurar (ver \$HOME/android-full-phase-e-restore.log)"
+            bad "Fase E: falló la reactivación de \$PREFIX al restaurar (ran=$restore_ran rc=$engine_rc skip='$restore_skip'; ver \$HOME/android-full-phase-e-restore.log)"
+            echo "--- restore log ---"
+            tail -n 60 "$HOME/android-full-phase-e-restore.log" 2>/dev/null || true
+            echo "--- journal bin/foo (ultimas 5) ---"
+            grep -E $'\tbin/foo\t' "$state_dir/activation.tsv" 2>/dev/null | tail -n 5 || true
+            echo "--- enlaces: profile=$(readlink "$profile" 2>/dev/null || true) target=$(profile_target "$profile" 2>/dev/null || true) foo=$(readlink "$PREFIX/bin/foo" 2>/dev/null || true) ---"
         fi
         if profile_generation_links "$profile" > "$PE_ROOT/links-after.txt" \
                 && cmp -s "$PE_ROOT/links-before.txt" "$PE_ROOT/links-after.txt"; then
