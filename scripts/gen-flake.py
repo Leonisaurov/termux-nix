@@ -659,7 +659,7 @@ FLAKE_NIX = '''{
       libDirsFor = name:
         builtins.concatStringsSep ":" (map
           (item: "${basePackages.${item.key}.outPath}/lib")
-          (libClosureFor name));
+          (builtins.filter (item: item.key != name) (libClosureFor name)));
       mkRepairWrapperScript = runtime_lib_path: orig: ''
         #!${basePackages.bash.outPath}/bin/bash
         export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

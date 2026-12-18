@@ -67,6 +67,15 @@ class BashInteractiveAndAppsTests(unittest.TestCase):
             self.assertIn("bashInteractive = packagesWithRepair.bash", flake)
             self.assertIn("repairScript", flake)
             self.assertIn("mainProgramPath", flake)
+            # La reparación derivada copia el paquete base (autocontenida) en
+            # vez de enlazarlo: evita colisión en el perfil S1 y colgantes.
+            self.assertIn('cp -R "$orig/." "$out/"', flake)
+            self.assertIn("__TERMUX_REPAIR_OUT__", flake)
+            self.assertNotIn('ln -s "$src"', flake)
+            # El wrapper no incluye el lib/ del propio paquete base: si lo
+            # hiciera, la salida referenciaría el S1 y su cierre lo metería
+            # en el perfil (colisión en buildenv y avisos de colgantes).
+            self.assertIn("builtins.filter (item: item.key != name)", flake)
             data = json.loads((out / "catalog.json").read_text())
             self.assertEqual(data["packages"]["vim"]["meta"]["mainProgram"], "vim")
             self.assertEqual(

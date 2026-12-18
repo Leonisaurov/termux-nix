@@ -583,15 +583,21 @@ sandbox, verificadas con Nix 2.36 real.
   `update-alternatives` completo (maestro/esclavos, prioridades, manual/auto,
   lock, rollback) instalado en `$PREFIX/bin`, `termux-nix doctor/reconcile` y
   auditoría incremental `scripts/audit-symlinks.py`. `nix profile` usa
-  `mainProgramPath` real para apps y genera un envoltorio de enlaces reparados
-  para paquetes cuyo ejecutable principal sale de `bin/` (caso `vim`:
-  `libexec/vim/vim`): el NAR S1 original queda intacto y el envoltorio elimina
-  los enlaces que seguirían colgando (`vim/bin/rview -> vim`,
-  `rvim`, licencia), de modo que `nix profile add`/`nix shell`/`nix run
+  `mainProgramPath` real para apps y, para paquetes cuyo ejecutable principal
+  sale de `bin/` (caso `vim`: `libexec/vim/vim`), construye una derivación
+  derivada autocontenida (`-termux-repair`) que copia el artefacto S1 sin
+  tocar el store original y añade `bin/<main>` (`bin/vim`): al no usar
+  symlinks absolutos al paquete base, el cierre del perfil S1 no lo duplica ni
+  choca con él en `buildEnv`; los enlaces relativos (`bin/rview -> vim`,
+  `rvim`, `libexec/vim/ex...`) quedan válidos y los colgantes ajenos
+  (licencia) se omiten, de modo que `nix profile add`/`nix shell`/`nix run
   termux#vim` no muestran `skipping dangling symlink` y exponen `bin/vim`,
-  `bin/rview` y `rvim`. La auditoría incremental
-  `scripts/audit-symlinks.py` sigue inventariando los enlaces del NAR S1 para
-  cualquier otro paquete afectado sin tocar el store ni NAR históricos.
+  `bin/rview` y `rvim` (antes el envoltorio enlazaba al paquete base: el
+  cierre lo añadía al perfil, chocaba en `buildEnv` y los avisos seguían
+  apareciendo). La auditoría incremental `scripts/audit-symlinks.py` sigue
+  inventariando los enlaces del NAR S1 sin modificar el store ni NAR
+  históricos; la derivación derivada conserva `orig` y el `.drv` del paquete
+  base en su entrada para trazabilidad.
 - **Validación actual**: `eval-smoke` CI (`50139759319`, `50154723369`)
   verifica `appendContext`/`inputDrvs`, `meta` sin contexto y build de hello
   sin `.deb`; el AVD `mode=m15` `50198793747` (commit `f5ac066`, bootstrap
