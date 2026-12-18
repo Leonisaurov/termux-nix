@@ -1,0 +1,139 @@
+{
+  "arch": "aarch64",
+  "lethal": [
+    "openat2",
+    "fchmodat2",
+    "clone3",
+    "open_tree",
+    "move_mount",
+    "landlock_create_ruleset",
+    "landlock_add_rule",
+    "landlock_restrict_self",
+    "epoll_pwait2",
+    "io_uring_setup",
+    "rseq",
+    "futex_waitv"
+  ],
+  "results": [
+    {
+      "detail": "",
+      "number": 437,
+      "result": "killed_by_sigsys",
+      "syscall": "openat2"
+    },
+    {
+      "detail": "",
+      "number": 452,
+      "result": "killed_by_sigsys",
+      "syscall": "fchmodat2"
+    },
+    {
+      "detail": "",
+      "number": 435,
+      "result": "killed_by_sigsys",
+      "syscall": "clone3"
+    },
+    {
+      "detail": "graceful -1 38",
+      "number": 436,
+      "result": "graceful",
+      "syscall": "close_range"
+    },
+    {
+      "detail": "",
+      "number": 428,
+      "result": "killed_by_sigsys",
+      "syscall": "open_tree"
+    },
+    {
+      "detail": "",
+      "number": 429,
+      "result": "killed_by_sigsys",
+      "syscall": "move_mount"
+    },
+    {
+      "detail": "",
+      "number": 444,
+      "result": "killed_by_sigsys",
+      "syscall": "landlock_create_ruleset"
+    },
+    {
+      "detail": "",
+      "number": 445,
+      "result": "killed_by_sigsys",
+      "syscall": "landlock_add_rule"
+    },
+    {
+      "detail": "",
+      "number": 446,
+      "result": "killed_by_sigsys",
+      "syscall": "landlock_restrict_self"
+    },
+    {
+      "detail": "",
+      "number": 441,
+      "result": "killed_by_sigsys",
+      "syscall": "epoll_pwait2"
+    },
+    {
+      "detail": "",
+      "number": 425,
+      "result": "killed_by_sigsys",
+      "syscall": "io_uring_setup"
+    },
+    {
+      "detail": "",
+      "number": 293,
+      "result": "killed_by_sigsys",
+      "syscall": "rseq"
+    },
+    {
+      "detail": "",
+      "number": 449,
+      "result": "killed_by_sigsys",
+      "syscall": "futex_waitv"
+    },
+    {
+      "detail": "graceful 0 0",
+      "number": 291,
+      "result": "graceful",
+      "syscall": "statx"
+    },
+    {
+      "detail": "graceful 4 0",
+      "number": 279,
+      "result": "graceful",
+      "syscall": "memfd_create"
+    },
+    {
+      "detail": "graceful -1 9",
+      "number": 285,
+      "result": "graceful",
+      "syscall": "copy_file_range"
+    },
+    {
+      "detail": "graceful 127 0",
+      "number": 283,
+      "result": "graceful",
+      "syscall": "membarrier"
+    },
+    {
+      "detail": "graceful -1 22",
+      "number": 126,
+      "result": "graceful",
+      "syscall": "capget"
+    },
+    {
+      "detail": "graceful -1 30",
+      "number": 276,
+      "result": "graceful",
+      "syscall": "renameat2"
+    },
+    {
+      "detail": "graceful 4 0",
+      "number": 434,
+      "result": "graceful",
+      "syscall": "pidfd_open"
+    }
+  ]
+}

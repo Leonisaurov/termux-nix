@@ -232,9 +232,16 @@ jobs:
           set -uxo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
+          extra_flags=()
+          if [ "$PAGE_SIZE" = 16k ]; then
+            # 16 KiB en x86_64 es emulado (page_shift=14); -show-kernel
+            # captura el panic del kernel GKI en emulator.log si el AVD se
+            # reinicia bajo carga (diagnóstico B22).
+            extra_flags+=(-show-kernel)
+          fi
           nohup "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -accel on -memory 3072 \
-            > "$RUNNER_TEMP/emulator.log" 2>&1 &
+            "${extra_flags[@]}" > "$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "emulator lanzado; esperando al dispositivo"
           for i in $(seq 1 120); do
             if timeout 10 adb devices | grep -q "emulator.*device"; then
@@ -595,6 +602,7 @@ jobs:
           set -uo pipefail
           timeout 20 adb devices -l > "$RUNNER_TEMP/devices.txt" 2>&1 || true
           timeout 30 adb logcat -d > "$RUNNER_TEMP/logcat.txt" || true
+          timeout 20 adb shell dmesg > "$RUNNER_TEMP/dmesg.txt" 2>&1 || true
           timeout 20 adb shell getprop > "$RUNNER_TEMP/getprop.txt" || true
           timeout 30 adb shell dumpsys package com.termux > "$RUNNER_TEMP/termux-package.txt" || true
 
@@ -619,6 +627,7 @@ jobs:
             ${{ runner.temp }}/termux-apk-verify.log
             ${{ runner.temp }}/pagesize.log
             ${{ runner.temp }}/logcat.txt
+            ${{ runner.temp }}/dmesg.txt
             ${{ runner.temp }}/getprop.txt
             ${{ runner.temp }}/termux-package.txt
           if-no-files-found: warn

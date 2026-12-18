@@ -1570,6 +1570,373 @@ PY
 fi
 
 # ---------------------------------------------------------------------------
+# P1-publicado zlib: build/eval del artefacto publicado, test C real contra
+# la libz adaptada, referencias/cierre sin .deb, firma, perfil alt y root GC.
+# ---------------------------------------------------------------------------
+pub_zlib_attr="s2-zlib"
+PUB_ZLIB_OUT=""
+PUB_ZLIB_EVAL=""
+PUB_ZLIB_ZTEST=""
+pub_zlib_gc_root_ok=0
+pub_zlib_ztest_root_ok=0
+pub_zlib_info=""
+pub_zlib_expected=""
+pub_zlib_version=""
+if [ -f "$flake/s2-packages.json" ] || [ -f "$flake/s2-packages.tsv" ]; then
+    pub_zlib_info=$(python3 - "$flake/s2-packages.json" \
+        "$flake/s2-packages.tsv" "$pub_zlib_attr" <<'PY'
+import json
+import os
+import sys
+
+json_path, tsv_path, attr = sys.argv[1:4]
+found = False
+out = ""
+version = ""
+if os.path.isfile(json_path):
+    try:
+        data = json.load(open(json_path, encoding="utf-8"))
+    except Exception:
+        data = {}
+    pkg = (data.get("packages") or {}).get(attr)
+    if isinstance(pkg, dict) and pkg.get("outPath"):
+        found = True
+        out = pkg["outPath"]
+        version = str(pkg.get("version") or "")
+if not found and os.path.isfile(tsv_path):
+    with open(tsv_path, encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) >= 3 and parts[0] == attr:
+                found = True
+                out = parts[2]
+                break
+if not found:
+    raise SystemExit(1)
+print(out + "\t" + version)
+PY
+    ) || pub_zlib_info=""
+fi
+if [ -z "$pub_zlib_info" ]; then
+    skip "P1 publicado zlib: el flake publicado no expone termux#$pub_zlib_attr (s2-packages.json/tsv ausente o sin attr); snapshot antiguo o s2-package no publicado"
+else
+    PUB_ZLIB_OUT=${pub_zlib_info%%$'\t'*}
+    pub_zlib_version=${pub_zlib_info#*$'\t'}
+    if [ -z "$pub_zlib_version" ]; then
+        pub_zlib_version=$(printf '%s\n' "$PUB_ZLIB_OUT" | sed -n 's/.*-termux-s2-zlib-\([^-]*\)-.*/\1/p')
+    fi
+    echo "== P1 publicado zlib: termux#$pub_zlib_attr (outPath esperado: ${PUB_ZLIB_OUT:-?})"
+    pub_zlib_eval_log="$work/published-zlib-eval.log"
+    if timeout 30 nix eval --raw "termux#$pub_zlib_attr.outPath" \
+            > "$work/published-zlib-eval.out" 2> "$pub_zlib_eval_log"; then
+        PUB_ZLIB_EVAL=$(tr -d '\r\n' < "$work/published-zlib-eval.out")
+        if [ -n "$PUB_ZLIB_OUT" ] && [ "$PUB_ZLIB_EVAL" = "$PUB_ZLIB_OUT" ]; then
+            ok "P1 publicado zlib: nix eval outPath coincide con s2-packages.json ($PUB_ZLIB_EVAL)"
+        else
+            bad "P1 publicado zlib: outPath eval '${PUB_ZLIB_EVAL:-vacío}' != esperado '${PUB_ZLIB_OUT:-vacío}'"
+        fi
+    else
+        rc=$?
+        bad "P1 publicado zlib: nix eval --raw termux#$pub_zlib_attr.outPath falló (rc=$rc)"
+        tail -n 10 "$pub_zlib_eval_log" || true
+    fi
+
+    if [ -n "$PUB_ZLIB_EVAL" ]; then
+        pub_zlib_build_log="$work/published-zlib-build.log"
+        if timeout 180 nix build --no-link --print-out-paths \
+                "termux#$pub_zlib_attr" > "$work/published-zlib-build.out" \
+                2> "$pub_zlib_build_log"; then
+            pub_zlib_build_out=$(grep -E '/nix/store/[0-9a-z]{32}-' \
+                "$work/published-zlib-build.out" | tail -n 1 | tr -d '\r' || true)
+            case "$PUB_ZLIB_OUT" in
+                "$store"/*) pub_zlib_in_store=1 ;;
+                *) pub_zlib_in_store=0 ;;
+            esac
+            if [ -n "$pub_zlib_build_out" ] && [ "$pub_zlib_build_out" = "$PUB_ZLIB_OUT" ] \
+                    && [ -d "$PUB_ZLIB_OUT" ] && [ "$pub_zlib_in_store" -eq 1 ]; then
+                ok "P1 publicado zlib: nix build termux#$pub_zlib_attr -> $PUB_ZLIB_OUT (en store)"
+            else
+                bad "P1 publicado zlib: outPath construido '${pub_zlib_build_out:-vacío}' != esperado '$PUB_ZLIB_OUT' o ausente del store"
+                tail -n 10 "$pub_zlib_build_log" || true
+            fi
+        else
+            rc=$?
+            bad "P1 publicado zlib: nix build termux#$pub_zlib_attr falló (rc=$rc)"
+            tail -n 10 "$pub_zlib_build_log" || true
+        fi
+    fi
+
+    if [ -d "$PUB_ZLIB_OUT" ]; then
+        pub_zlib_lib=""
+        for cand in lib/libz.so.1.4 lib/libz.so.1 lib/libz.so; do
+            if [ -e "$PUB_ZLIB_OUT/$cand" ]; then
+                pub_zlib_lib=$cand
+                break
+            fi
+        done
+        if [ -n "$pub_zlib_lib" ]; then
+            ok "P1 publicado zlib: output contiene $pub_zlib_lib"
+        else
+            bad "P1 publicado zlib: output sin libz.so utilizable en $PUB_ZLIB_OUT/lib"
+            ls -l "$PUB_ZLIB_OUT/lib" 2>/dev/null | head -10 || true
+        fi
+        check_adapted "published-zlib" "$PUB_ZLIB_OUT"
+
+        pub_zlib_origin=$(timeout 30 nix eval --raw termux#zlib.outPath \
+            2>/dev/null || true)
+        pub_zlib_refs_json="$work/published-zlib-refs.json"
+        if timeout 60 python3 - "$PUB_ZLIB_OUT" "$PUB_ZLIB_ZTEST" \
+                "$pub_zlib_origin" "$pub_zlib_refs_json" \
+                "${nix_store_bin:-nix-store}" > /dev/null 2> "$work/published-zlib-refs.err" <<'PY'
+import json
+import os
+import subprocess
+import sys
+
+out, _ztest, origin, out_json, nix_store = sys.argv[1:6]
+
+
+def run(args):
+    proc = subprocess.run(args, capture_output=True, text=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+rc, refs_out, refs_err = run([nix_store, "-q", "--references", out])
+refs = sorted({ln.strip() for ln in refs_out.splitlines() if ln.strip()}) \
+    if rc == 0 else []
+rc2, closure_out, closure_err = run(["nix", "path-info", "-R", out])
+if rc2 != 0:
+    rc2, closure_out, closure_err = run([nix_store, "-qR", out])
+closure = sorted({ln.strip() for ln in closure_out.splitlines() if ln.strip()}) \
+    if rc2 == 0 else []
+errors = []
+if rc != 0:
+    errors.append("nix-store -q --references falló: " +
+                  (refs_err or refs_out).strip()[:160])
+elif origin and origin not in refs:
+    errors.append("origen S1 ausente de referencias directas: " + origin)
+if rc2 != 0:
+    errors.append("ni nix path-info -R ni nix-store -qR funcionaron: " +
+                  (closure_err or closure_out).strip()[:160])
+else:
+    if not closure:
+        errors.append("cierre vacío")
+    if origin and origin not in closure:
+        errors.append("origen S1 ausente de nix path-info -R: " + origin)
+deb = sorted(p for p in set(refs + closure) if p.endswith(".deb"))
+if deb:
+    errors.append("referencias .deb inesperadas: " + ", ".join(deb[:3]))
+doc = {
+    "outPath": out,
+    "origin": origin,
+    "references": refs,
+    "closureCount": len(closure),
+    "originInReferences": bool(origin and origin in refs),
+    "originInClosure": bool(origin and origin in closure),
+    "errors": errors,
+    "ok": not errors,
+}
+json.dump(doc, open(out_json, "w", encoding="utf-8"), sort_keys=True)
+sys.exit(1 if errors else 0)
+PY
+        then
+            ok "P1 publicado zlib: referencias/cierre incluyen el origen S1 y sin .deb ($pub_zlib_refs_json)"
+        else
+            rc=$?
+            bad "P1 publicado zlib: referencias/cierre del output publicado incompletos (rc=$rc)"
+            cat "$pub_zlib_refs_json" 2>/dev/null || true
+            tail -n 10 "$work/published-zlib-refs.err" || true
+        fi
+
+        if timeout 30 nix store verify --help > "$work/published-zlib-verify-help.log" 2>&1; then
+            pub_zlib_sig_rc=0
+            timeout 60 nix store verify --sigs-needed 1 "$PUB_ZLIB_OUT" \
+                > "$work/published-zlib-verify.log" 2>&1 || pub_zlib_sig_rc=$?
+            if [ "$pub_zlib_sig_rc" -eq 0 ]; then
+                ok "P1 publicado zlib: firma de caché verificada (nix store verify --sigs-needed 1)"
+            else
+                bad "P1 publicado zlib: nix store verify --sigs-needed 1 falló (rc=$pub_zlib_sig_rc)"
+                tail -n 10 "$work/published-zlib-verify.log" || true
+            fi
+        else
+            skip "P1 publicado zlib: comando nix store verify no disponible en este Nix/AVD; firma de caché no verificada"
+        fi
+
+        # Prueba funcional real: compila ztest C contra include/lib del
+        # output publicado con el toolchain del store y ejecuta en env -i.
+        zpub_proj="$work/zpub-proj"
+        rm -rf "$zpub_proj"
+        mkdir -p "$zpub_proj/ztest"
+        if [ -f "$flake/termuxpkgs/default.nix" ]; then
+            cp -r "$flake/termuxpkgs" "$zpub_proj/tp"
+            rm -rf "$zpub_proj/tp/tests"
+            cat > "$zpub_proj/ztest/ztest.c" <<'EOF'
+#include <stdio.h>
+#include <string.h>
+#include <zlib.h>
+
+int main(void) {
+    const char *in = "s2-zlib-published-roundtrip";
+    unsigned char comp[256];
+    uLongf clen = sizeof(comp);
+    if (compress(comp, &clen, (const Bytef *)in, strlen(in)) != Z_OK)
+        return 2;
+    unsigned char out[256];
+    uLongf olen = sizeof(out);
+    if (uncompress(out, &olen, comp, clen) != Z_OK)
+        return 3;
+    if (olen != strlen(in) || memcmp(out, in, olen) != 0)
+        return 4;
+    printf("zlib-version=%s\n", zlibVersion());
+    return 0;
+}
+EOF
+            python3 - "$zpub_proj/flake.nix" "$flake" "$sys" \
+                "$PUB_ZLIB_OUT" <<'PY'
+import sys
+
+out, flake, system, zlib_out = sys.argv[1:5]
+text = '''{
+  description = "Termux-Nix S2 zlib published functional test";
+  inputs.termux.url = "path:__FLAKE__";
+  outputs = { self, termux }:
+    let
+      system = "__SYSTEM__";
+      pkgs = termux.packages.${system};
+      tp = import ./tp/default.nix { inherit pkgs system; };
+    in {
+      packages.${system}.ztest-pub = tp.mkDerivation {
+        pname = "s2-ztest-pub"; version = "1.0"; src = ./ztest;
+        dontConfigure = true; dontFixup = true;
+        buildPhase = ''
+          cc -O2 -I "__ZLIB_OUT__/include" -o ztest ztest.c -L"__ZLIB_OUT__/lib" -lz -Wl,-rpath,"__ZLIB_OUT__/lib"
+        '';
+        installPhase = ''
+          mkdir -p "$out/bin"
+          cp ztest "$out/bin/ztest"
+        '';
+      };
+    };
+}
+'''
+open(out, "w", encoding="utf-8").write(
+    text.replace("__FLAKE__", flake)
+        .replace("__SYSTEM__", system)
+        .replace("__ZLIB_OUT__", zlib_out))
+PY
+            zpub_build_log="$work/zpub-ztest-build.log"
+            if timeout 300 nix build --no-link --print-out-paths \
+                    "path:$zpub_proj#ztest-pub" > "$work/zpub-ztest-build.out" \
+                    2> "$zpub_build_log"; then
+                PUB_ZLIB_ZTEST=$(grep -E '/nix/store/[0-9a-z]{32}-s2-ztest-pub-' \
+                    "$work/zpub-ztest-build.out" | tail -n 1 | tr -d '\r' || true)
+                if [ -n "$PUB_ZLIB_ZTEST" ] && [ -x "$PUB_ZLIB_ZTEST/bin/ztest" ]; then
+                    ok "P1 publicado zlib: test C compilado contra el output publicado ($PUB_ZLIB_ZTEST)"
+                    zpub_out="$work/zpub-ztest.out"
+                    zpub_rc=0
+                    timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" \
+                        PATH=/system/bin "$PUB_ZLIB_ZTEST/bin/ztest" \
+                        > "$zpub_out" 2>&1 || zpub_rc=$?
+                    zpub_ver=$(head -n 1 "$zpub_out" 2>/dev/null || true)
+                    if [ "$zpub_rc" -eq 0 ] \
+                            && printf '%s\n' "$zpub_ver" | grep -q '^zlib-version=' \
+                            && { [ -z "$pub_zlib_version" ] \
+                                || printf '%s\n' "$zpub_ver" | grep -qF "$pub_zlib_version"; }; then
+                        ok "P1 publicado zlib: roundtrip compress/uncompress real en env -i ($zpub_ver)"
+                    else
+                        bad "P1 publicado zlib: test funcional falló (rc=$zpub_rc salida='$zpub_ver' esperado='$pub_zlib_version')"
+                        tail -n 10 "$zpub_out" || true
+                    fi
+                else
+                    bad "P1 publicado zlib: build del test C sin bin/ztest"
+                    tail -n 20 "$zpub_build_log" || true
+                fi
+            else
+                rc=$?
+                bad "P1 publicado zlib: nix build del test C falló (rc=$rc)"
+                tail -n 30 "$zpub_build_log" || true
+            fi
+        else
+            skip "P1 publicado zlib: flake local sin termuxpkgs; test C no compilado"
+        fi
+
+        # Perfil alterno: add, gen2 con ripgrep, rollback a zlib, remove.
+        pub_zlib_alt="$work/profiles/published-zlib"
+        if timeout 120 nix profile add --profile "$pub_zlib_alt" \
+                "termux#$pub_zlib_attr" > "$work/published-zlib-profile-add.log" 2>&1 \
+                && profile_has_path "$pub_zlib_alt" "$PUB_ZLIB_OUT"; then
+            ok "P1 publicado zlib perfil alt: nix profile add --profile <alt> termux#$pub_zlib_attr"
+            if [ -n "${PUB_RG_OUT:-}" ] && [ -d "$PUB_RG_OUT" ] \
+                    && timeout 120 nix profile add --profile "$pub_zlib_alt" \
+                        "termux#$pub_attr" > "$work/published-zlib-profile-add2.log" 2>&1 \
+                    && profile_has_path "$pub_zlib_alt" "$PUB_RG_OUT"; then
+                ok "P1 publicado zlib rollback: gen2 del perfil alt incluye termux#$pub_attr"
+                if timeout 60 nix profile rollback --profile "$pub_zlib_alt" \
+                        > "$work/published-zlib-profile-rollback.log" 2>&1 \
+                        && profile_has_path "$pub_zlib_alt" "$PUB_ZLIB_OUT" \
+                        && ! profile_has_path "$pub_zlib_alt" "$PUB_RG_OUT"; then
+                    ok "P1 publicado zlib rollback: perfil alt vuelve a termux#$pub_zlib_attr"
+                else
+                    bad "P1 publicado zlib rollback: perfil alt no volvió a termux#$pub_zlib_attr"
+                    tail -n 10 "$work/published-zlib-profile-rollback.log" || true
+                fi
+            else
+                skip "P1 publicado zlib rollback: no se pudo preparar gen2 con termux#$pub_attr"
+            fi
+            if profile_remove_target "$pub_zlib_alt" "$PUB_ZLIB_OUT" \
+                    && ! profile_has_path "$pub_zlib_alt" "$PUB_ZLIB_OUT"; then
+                ok "P1 publicado zlib remove: termux#$pub_zlib_attr retirado del perfil alt"
+            elif timeout 60 nix profile remove --profile "$pub_zlib_alt" \
+                    "termux#$pub_zlib_attr" > "$work/published-zlib-profile-remove.log" 2>&1 \
+                    && ! profile_has_path "$pub_zlib_alt" "$PUB_ZLIB_OUT"; then
+                ok "P1 publicado zlib remove: termux#$pub_zlib_attr retirado del perfil alt"
+            else
+                bad "P1 publicado zlib remove: no se pudo retirar termux#$pub_zlib_attr del perfil alt"
+                tail -n 15 "$work/published-zlib-profile-remove.log" 2>/dev/null || true
+            fi
+        else
+            rc=$?
+            bad "P1 publicado zlib perfil alt: nix profile add termux#$pub_zlib_attr falló (rc=$rc)"
+            tail -n 15 "$work/published-zlib-profile-add.log" || true
+        fi
+
+        pub_zlib_gc_link="$HOME/android-s2-published-zlib-gcroot"
+        rm -f "$pub_zlib_gc_link"
+        if timeout 60 nix-store --add-root "$pub_zlib_gc_link" \
+                --realise "$PUB_ZLIB_OUT" > "$work/published-zlib-gc-add.log" 2>&1; then
+            if [ "$(readlink -f "$pub_zlib_gc_link" 2>/dev/null || true)" = "$PUB_ZLIB_OUT" ]; then
+                pub_zlib_gc_root_ok=1
+                ok "P1 publicado zlib GC: root temporal creado ($pub_zlib_gc_link)"
+            else
+                skip "P1 publicado zlib GC: root no apunta exactamente al output"
+            fi
+            if timeout 30 nix-store --gc --print-roots \
+                    > "$work/published-zlib-gc-roots.txt" 2> "$work/published-zlib-gc-roots.err" \
+                    && grep -qF -- "$PUB_ZLIB_OUT" "$work/published-zlib-gc-roots.txt"; then
+                ok "P1 publicado zlib GC: --print-roots incluye el output publicado"
+            else
+                skip "P1 publicado zlib GC: no se pudo verificar --print-roots"
+            fi
+        else
+            rc=$?
+            skip "P1 publicado zlib GC: no se pudo crear root Nix (rc=$rc)"
+        fi
+        if [ -n "$PUB_ZLIB_ZTEST" ] && [ -x "$PUB_ZLIB_ZTEST/bin/ztest" ]; then
+            pub_zlib_ztest_link="$HOME/android-s2-published-zlib-ztest-gcroot"
+            rm -f "$pub_zlib_ztest_link"
+            if timeout 60 nix-store --add-root "$pub_zlib_ztest_link" \
+                    --realise "$PUB_ZLIB_ZTEST" > "$work/published-zlib-ztest-gc-add.log" 2>&1 \
+                    && [ "$(readlink -f "$pub_zlib_ztest_link" 2>/dev/null || true)" = "$PUB_ZLIB_ZTEST" ]; then
+                pub_zlib_ztest_root_ok=1
+                ok "P1 publicado zlib GC: root temporal del test C creado"
+            else
+                skip "P1 publicado zlib GC: no se pudo crear root del test C"
+            fi
+        fi
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # P1 GC: root conserva adaptado+cierre; sin root se recolecta; post-GC ejecuta
 # ---------------------------------------------------------------------------
 GC_RAN=0
@@ -1693,6 +2060,34 @@ PY
                 fi
             else
                 skip "P1 GC publicado: sin root/output publicado que comprobar"
+            fi
+            if [ -n "${PUB_ZLIB_OUT:-}" ] && [ "${pub_zlib_gc_root_ok:-0}" -eq 1 ]; then
+                if [ -d "$PUB_ZLIB_OUT" ] \
+                        && find "$PUB_ZLIB_OUT/lib" -maxdepth 1 -name 'libz.so*' 2>/dev/null | grep -q .; then
+                    ok "P1 GC publicado zlib: conserva termux#s2-zlib con root tras GC"
+                else
+                    bad "P1 GC publicado zlib: GC borró el output publicado pese al root"
+                fi
+                if [ -n "${PUB_ZLIB_ZTEST:-}" ] \
+                        && [ "${pub_zlib_ztest_root_ok:-0}" -eq 1 ] \
+                        && [ -x "$PUB_ZLIB_ZTEST/bin/ztest" ]; then
+                    post_zpub_out="$work/post-gc-published-zlib.out"
+                    post_zpub_rc=0
+                    timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" \
+                        PATH=/system/bin "$PUB_ZLIB_ZTEST/bin/ztest" \
+                        > "$post_zpub_out" 2>&1 || post_zpub_rc=$?
+                    post_zpub_ver=$(head -n 1 "$post_zpub_out" 2>/dev/null || true)
+                    if [ "$gc_ok" -eq 1 ] && [ "$post_zpub_rc" -eq 0 ] \
+                            && printf '%s\n' "$post_zpub_ver" | grep -q '^zlib-version=' \
+                            && { [ -z "${pub_zlib_version:-}" ] \
+                                || printf '%s\n' "$post_zpub_ver" | grep -qF "$pub_zlib_version"; }; then
+                        ok "P1 GC publicado zlib: test C contra el output publicado sigue ejecutando tras GC ($post_zpub_ver)"
+                    else
+                        bad "P1 GC publicado zlib: test C no ejecutó tras GC (rc=$post_zpub_rc salida='$post_zpub_ver')"
+                    fi
+                fi
+            else
+                skip "P1 GC publicado zlib: sin root/output publicado que comprobar"
             fi
         else
             rc=$?

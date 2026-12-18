@@ -988,7 +988,93 @@ else
     skip "Node.js: paquete nodejs ausente del catálogo publicado; no validado"
 fi
 if catalog_has "npm"; then
-    skip "Node.js/npm: npm expuesto en el snapshot pero la plantilla usa la dependencia vendorizada offline (npm ci requeriría red/cache); npm no ejecutado en AVD"
+    npm_log="$HOME/android-m15-npm-build.log"
+    npm_out=""
+    if npm_out=$(timeout -k 15 300 nix build --no-link --no-write-lock-file \
+            --print-out-paths "$FLAKE_URL#npm" > "$HOME/android-m15-npm-build.out" \
+            2> "$npm_log"); then
+        ok "nix build flake publicado #npm -> $npm_out"
+    else
+        bad "nix build flake publicado #npm"
+        tail -n 20 "$npm_log" 2>/dev/null || true
+        npm_out=""
+    fi
+    npm_node_log="$HOME/android-m15-npm-node-build.log"
+    npm_node_out=""
+    if [ -n "$npm_out" ] && npm_node_out=$(timeout -k 15 300 nix build --no-link \
+            --no-write-lock-file --print-out-paths "$FLAKE_URL#nodejs" \
+            > "$HOME/android-m15-npm-node-build.out" 2> "$npm_node_log"); then
+        ok "nix build flake publicado #nodejs -> $npm_node_out"
+    else
+        [ -n "$npm_out" ] || npm_node_out=""
+        [ -z "$npm_node_out" ] && {
+            bad "nix build flake publicado #nodejs (dependencia de npm)"
+            tail -n 20 "$npm_node_log" 2>/dev/null || true
+        }
+        npm_node_out=""
+    fi
+    if [ -n "$npm_out" ] && [ -n "$npm_node_out" ] \
+            && { [ -x "$npm_out/bin/npm" ] || [ -L "$npm_out/bin/npm" ]; } \
+            && { [ -x "$npm_node_out/bin/node" ] || [ -L "$npm_node_out/bin/node" ]; }; then
+        npm_home="$HOME/android-m15-npm-home"
+        npm_tmp="$npm_home/tmp"
+        mkdir -p "$npm_home/proj" "$npm_tmp"
+        npm_ver_out="$HOME/android-m15-npm-version.out"
+        npm_ver_rc=0
+        timeout 120 env -i HOME="$npm_home" TMPDIR="$npm_tmp" \
+            PATH="$npm_node_out/bin:$npm_out/bin:/system/bin" \
+            "$npm_out/bin/npm" --version > "$npm_ver_out" 2>&1 || npm_ver_rc=$?
+        if [ "$npm_ver_rc" -eq 0 ] \
+                && grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' "$npm_ver_out"; then
+            ok "npm del flake publicado ejecuta --version: $(head -n 1 "$npm_ver_out")"
+        else
+            bad "npm del flake publicado no ejecutó --version (rc=$npm_ver_rc)"
+            tail -n 10 "$npm_ver_out" 2>/dev/null || true
+        fi
+        # Instalación offline real con el tarball vendorizado del flake
+        # publicado (sin red): resuelve la dependencia ms 2.1.3 y la ejecuta
+        # con node del catálogo.
+        ms_tgz="$npm_home/ms-2.1.3.tgz"
+        if python3 - "$flake_src/templates/node/vendor/ms-2.1.3.tgz.b64" "$ms_tgz" <<'PY'
+import base64, pathlib, sys
+src = pathlib.Path(sys.argv[1])
+dst = pathlib.Path(sys.argv[2])
+dst.write_bytes(base64.b64decode(src.read_text(encoding="ascii").strip()))
+PY
+        then
+            cat > "$npm_home/proj/package.json" <<'JSON'
+{ "name": "m15-npm-offline", "version": "1.0.0", "private": true }
+JSON
+            cat > "$npm_home/proj/check.js" <<'JS'
+const ms = require("ms");
+if (ms("2h") !== 7200000) { console.error("ms inesperado"); process.exit(1); }
+console.log("npm-ms-ok");
+JS
+            npm_install_rc=0
+            (cd "$npm_home/proj" && timeout 180 env -i HOME="$npm_home" \
+                TMPDIR="$npm_tmp" \
+                PATH="$npm_node_out/bin:$npm_out/bin:/system/bin" \
+                "$npm_out/bin/npm" install --offline --no-audit --no-fund \
+                --cache "$npm_home/npm-cache" "$ms_tgz" \
+                > "$HOME/android-m15-npm-install.log" 2>&1) || npm_install_rc=$?
+            if [ "$npm_install_rc" -eq 0 ] \
+                    && (cd "$npm_home/proj" && timeout 60 env -i HOME="$npm_home" \
+                        TMPDIR="$npm_tmp" \
+                        PATH="$npm_node_out/bin:$npm_out/bin:/system/bin" \
+                        "$npm_node_out/bin/node" check.js \
+                        > "$HOME/android-m15-npm-check.log" 2>&1) \
+                    && grep -q '^npm-ms-ok$' "$HOME/android-m15-npm-check.log"; then
+                ok "npm del flake publicado instaló ms 2.1.3 offline y ejecutó con node (npm-ms-ok)"
+            else
+                bad "npm del flake publicado no completó la instalación offline de ms 2.1.3 (rc=${npm_install_rc})"
+                tail -n 20 "$HOME/android-m15-npm-install.log" 2>/dev/null || true
+            fi
+        else
+            bad "no se pudo decodificar el tarball vendorizado ms-2.1.3.tgz.b64 del flake publicado"
+        fi
+    else
+        [ -n "$npm_out" ] && skip "npm del flake publicado: falta bin/npm o dependencia nodejs no construida"
+    fi
 else
     skip "Node.js/npm: paquete npm ausente del flake publicado (mismatch en catalog.tsv; nodejs>=25.3 no bundlea npm); validado node con package.json/package-lock.json y ms 2.1.3 vendorizado"
 fi
