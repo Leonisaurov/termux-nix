@@ -308,6 +308,12 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         for lang in ("rust", "go", "node", "java"):
             self.assertIn(f"termuxpkgs/templates/{lang}/flake.nix", text)
             self.assertIn(f"templates/{lang}/flake.nix", text)
+        for required in (
+            "templates/rust/.cargo/config.toml",
+            "templates/go/vendor/github.com/google/uuid/uuid.go",
+        ):
+            self.assertIn(f'"{required}"', text,
+                          f"M15 no exige {required} en el snapshot publicado")
         self.assertIn("termuxpkgs-rust-ok", text)
         self.assertIn("termuxpkgs-go-ok", text)
         self.assertIn("termuxpkgs-node-ok", text)
