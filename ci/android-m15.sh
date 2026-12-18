@@ -1025,7 +1025,9 @@ if catalog_has "npm"; then
         # libc++, etc.): hay que darle el cierre en LD_LIBRARY_PATH, igual que
         # hace el wrapper tp-node de la plantilla.
         npm_ld_path=""
-        for p in $(timeout 60 nix path-info -R "$npm_node_out" 2>/dev/null || true); do
+        npm_node_paths=$(timeout 60 nix path-info -R "$npm_node_out" 2>/dev/null \
+            || timeout 60 nix-store -qR "$npm_node_out" 2>/dev/null || true)
+        for p in $npm_node_paths; do
             if [ -d "$p/lib" ]; then
                 npm_ld_path="${npm_ld_path:+$npm_ld_path:}$p/lib"
             fi
