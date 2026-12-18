@@ -575,18 +575,33 @@ def mode_link_delta(argv):
             if st == 'link':
                 old = srcs.get(rel, '')
                 backup = bks.get(rel, '')
-                if old == source and not backup:
-                    continue
                 target = prefix + '/' + rel
                 cur = None
+                exists = False
                 try:
                     if os.path.islink(target):
                         cur = os.readlink(target)
+                        exists = True
+                    elif os.path.lexists(target):
+                        exists = True
                 except OSError:
-                    cur = None
-                if cur == source:
-                    continue
+                    exists = False
                 if ctx.is_protected(target):
+                    continue
+                if cur == source:
+                    # El enlace real ya apunta a B (p. ej. una interrupción
+                    # dejó el delta a medias antes de anexarlo al journal):
+                    # sanar el journal para que un upgrade posterior no lo
+                    # confunda con un enlace de otra generación.
+                    if old != source or backup:
+                        ctx.rec('relink', target, source, old)
+                    continue
+                if old == source and not backup and cur is not None:
+                    # Journal ya decía B pero el enlace apunta a otra
+                    # generación: reparar (no asumir que el journal es verdad).
+                    if not dry:
+                        replace_symlink(source, target)
+                    ctx.rec('relink', target, source, old)
                     continue
                 if cur is not None and cur == old:
                     if not dry:
@@ -2234,20 +2249,25 @@ delta_link_one() { # source rel
     fi
     if [ "${a_state[$rel]:-}" = link ]; then
         old=${a_source[$rel]}
-        # Atajo sin forks: si el journal A ya dice que este path es un
-        # enlace a $source y no hay conffile ni backup pendientes, no hay
-        # nada que hacer. Si el usuario cambió o borró el enlace, la rama
-        # de abajo tampoco lo repara: solo avisa "se conserva (cambió)" y
-        # sigue, así que el resultado del prefijo es el mismo sin readlink.
-        if [ "$old" = "$source" ] && [ -z "${CONFFILES[$rel]+x}" ] \
-                && [ -z "${a_backup[$rel]:-}" ]; then
-            return 0
+        local backup=${a_backup[$rel]:-} cur=''
+        if [ -L "$target" ]; then
+            cur=$(readlink "$target" 2>/dev/null || true)
         fi
-        [ "$(readlink "$target" 2>/dev/null)" = "$source" ] && return 0
         if is_protected "$target"; then
             return 0
         fi
-        if [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
+        if [ "$cur" = "$source" ]; then
+            # Enlace ya en B: sanar journal si old seguía en A (delta
+            # interrumpido antes de anexarlo).
+            if [ "$old" != "$source" ] || [ -n "$backup" ]; then
+                record relink "$target" "$source" - "$old"
+            fi
+            return 0
+        fi
+        if [ -L "$target" ] && [ "$cur" = "$old" ]; then
+            [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
+            record relink "$target" "$source" - "$old"
+        elif [ "$old" = "$source" ] && [ -z "$backup" ] && [ -L "$target" ]; then
             [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
             record relink "$target" "$source" - "$old"
         else

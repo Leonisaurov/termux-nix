@@ -1683,9 +1683,12 @@ phase_e_restore() { # [report]
     [ "${PE_ACTIVE:-0}" -eq 1 ] || return 0
     PE_ACTIVE=0
     local profile=$PE_PROFILE state_dir=$PE_STATE_DIR current_link=$PE_CURRENT_LINK
-    local prof_dir tmp cur_active='' f
+    local prof_dir tmp cur_active='' restore_from='' f
     local restore_ran=0 restore_skip=''
     prof_dir=$(dirname "$profile")
+    # Generación activa real antes de tocar el enlace (no confiar solo en
+    # activation.current: un SIGKILL en un hook puede dejarlo obsoleto).
+    restore_from=$(profile_target "$profile" 2>/dev/null || true)
     if [ -n "$PE_ORIG_CURRENT" ]; then
         fx_set_current "$PE_ORIG_CURRENT" >/dev/null 2>&1 || true
     fi
@@ -1702,20 +1705,22 @@ phase_e_restore() { # [report]
     # Se llama siempre al motor (aunque activation.current ya coincida): un
     # hook o una interrupción puede dejar enlaces de $PREFIX apuntando a otra
     # generación; el motor verifica/repara o aplica el delta hasta PE_SAVED_GEN.
+    [ -n "$restore_from" ] && [ -d "$restore_from" ] || restore_from=$cur_active
+    [ -n "$restore_from" ] && [ -d "$restore_from" ] || restore_from=$PE_SAVED_GEN
     if [ -n "$PE_SAVED_GEN" ] && [ -d "$PE_SAVED_GEN" ] \
-            && [ -n "$cur_active" ] && [ -d "$cur_active" ] \
+            && [ -n "$restore_from" ] && [ -d "$restore_from" ] \
             && [ -f "$state_dir/activation.tsv" ] \
             && [ -x "$PREFIX/nix/bin/termux-nix-activate" ]; then
         restore_ran=1
         if ! "$PREFIX/nix/bin/termux-nix-activate" --prefix "$PREFIX" \
                 --generation "$PE_SAVED_GEN" --journal "$state_dir/activation.tsv" \
-                --upgrade-from "$cur_active" --on-collision keep \
+                --upgrade-from "$restore_from" --on-collision keep \
                 --protect "$PREFIX/bin/pkg" --protect "$PREFIX/var" \
                 --protect "$PREFIX/nix" >"$HOME/android-full-phase-e-restore.log" 2>&1; then
             engine_rc=1
         fi
     else
-        restore_skip="PE_SAVED_GEN='${PE_SAVED_GEN:-}' [ -d:$([ -d "${PE_SAVED_GEN:-/nonexistent}" ] && echo si || echo no)] cur_active='${cur_active:-}' [ -d:$([ -d "${cur_active:-/nonexistent}" ] && echo si || echo no)] journal=$([ -f "$state_dir/activation.tsv" ] && echo si || echo no) engine=$([ -x "$PREFIX/nix/bin/termux-nix-activate" ] && echo si || echo no)"
+        restore_skip="PE_SAVED_GEN='${PE_SAVED_GEN:-}' [ -d:$([ -d "${PE_SAVED_GEN:-/nonexistent}" ] && echo si || echo no)] restore_from='${restore_from:-}' [ -d:$([ -d "${restore_from:-/nonexistent}" ] && echo si || echo no)] cur_active='${cur_active:-}' journal=$([ -f "$state_dir/activation.tsv" ] && echo si || echo no) engine=$([ -x "$PREFIX/nix/bin/termux-nix-activate" ] && echo si || echo no)"
     fi
     if [ -n "$PE_SAVED_ACTIVE" ]; then
         printf '%s\n' "$PE_SAVED_ACTIVE" > "$state_dir/activation.current"

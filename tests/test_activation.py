@@ -703,6 +703,37 @@ class DeltaTests(ActivationBase):
                              or (self.prefix / rel).is_symlink())
 
 
+    def test_delta_sana_journal_tras_interrupcion_con_enlace_ya_en_b(self):
+        # Simula SIGKILL tras reemplazar el enlace pero antes de anexar el
+        # delta al journal: el journal sigue en A y el enlace ya está en B.
+        a = self.generation("aaa-old", {"bin/change": "c1"})
+        b = self.generation("bbb-new", {"bin/change": "c2"})
+        c = self.generation("ccc-new", {"bin/change": "c3"})
+        self.run_engine(a)
+        link = self.prefix / "bin/change"
+        link.unlink()
+        link.symlink_to(b / "bin/change")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual(os.readlink(link), str(b / "bin/change"))
+        # Con el journal sanado, un upgrade posterior a C relinka de verdad
+        # (sin la corrección se conservaba B por "cambió").
+        self.run_engine(c, "--upgrade-from", str(b))
+        self.assertEqual(os.readlink(link), str(c / "bin/change"))
+
+    def test_delta_repara_enlace_divergente_aunque_journal_diga_b(self):
+        # Journal dice B pero el enlace físico apunta a A: el motor no debe
+        # fiarse del atajo old == source.
+        a = self.generation("aaa-old", {"bin/change": "c1"})
+        b = self.generation("bbb-new", {"bin/change": "c2"})
+        self.run_engine(a)
+        self.run_engine(b, "--upgrade-from", str(a))
+        link = self.prefix / "bin/change"
+        link.unlink()
+        link.symlink_to(a / "bin/change")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual(os.readlink(link), str(b / "bin/change"))
+
+
 class MaintenanceTests(ActivationBase):
     """Scripts preinst/postinst/prerm/postrm por paquete."""
 
