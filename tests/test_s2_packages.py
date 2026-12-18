@@ -141,12 +141,32 @@ class RecipeTests(unittest.TestCase):
             RECIPE_BINARY_SHA)
         self.assertEqual(rg["pending"], "")
         zl = recipe["packages"]["zlib"]
-        self.assertFalse(zl["verified"])
+        self.assertTrue(zl["verified"])
+        self.assertEqual(zl["verifiedArches"], ["x86_64"])
         self.assertEqual(zl["originClass"], "path-adaptable")
         self.assertEqual(zl["class"], "autonomous")
-        self.assertTrue(zl["pending"].strip())
-        self.assertIn("50197791076", zl["pending"])
-        self.assertIn("autonomous", zl["pending"])
+        self.assertEqual(zl["run"], "50240735426")
+        self.assertIn("50240735426", zl["evidence"])
+        self.assertIn("50222568419", zl["evidence"])
+        self.assertIn("50197791076", zl["evidence"])
+        self.assertIn("autonomous", zl["evidence"])
+        self.assertTrue(zl["review"].strip())
+        self.assertEqual(zl["pending"], "")
+        self.assertTrue(zl["binding"]["outPath"].endswith(
+            "-termux-s2-zlib-1.4-x86_64"))
+        self.assertEqual(
+            zl["binding"]["narHash"],
+            "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2")
+        self.assertEqual(
+            zl["binding"]["recipeHash"],
+            "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c")
+        self.assertEqual(
+            zl["binding"]["transformHash"],
+            "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde")
+        self.assertEqual(zl["binding"]["arch"], "x86_64")
+        self.assertEqual(zl["binding"]["version"], "1.4")
+        self.assertEqual(zl["binding"]["scripts"], rg["binding"]["scripts"])
+        self.assertEqual(zl["binding"]["tools"], rg["binding"]["tools"])
         self.assertEqual(rg["closureDeps"], ["pcre2"])
         self.assertEqual(zl["closureDeps"], [])
 

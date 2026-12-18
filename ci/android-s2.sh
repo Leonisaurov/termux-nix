@@ -1713,7 +1713,9 @@ errors = []
 if rc != 0:
     errors.append("nix-store -q --references falló: " +
                   (refs_err or refs_out).strip()[:160])
-elif origin and origin not in refs:
+elif not origin:
+    errors.append("origen S1 no resuelto (termux#zlib.outPath vacío)")
+elif origin not in refs:
     errors.append("origen S1 ausente de referencias directas: " + origin)
 if rc2 != 0:
     errors.append("ni nix path-info -R ni nix-store -qR funcionaron: " +
@@ -1908,18 +1910,18 @@ PY
                 pub_zlib_gc_root_ok=1
                 ok "P1 publicado zlib GC: root temporal creado ($pub_zlib_gc_link)"
             else
-                skip "P1 publicado zlib GC: root no apunta exactamente al output"
+                bad "P1 publicado zlib GC: root no apunta exactamente al output"
             fi
             if timeout 30 nix-store --gc --print-roots \
                     > "$work/published-zlib-gc-roots.txt" 2> "$work/published-zlib-gc-roots.err" \
                     && grep -qF -- "$PUB_ZLIB_OUT" "$work/published-zlib-gc-roots.txt"; then
                 ok "P1 publicado zlib GC: --print-roots incluye el output publicado"
             else
-                skip "P1 publicado zlib GC: no se pudo verificar --print-roots"
+                bad "P1 publicado zlib GC: no se pudo verificar --print-roots"
             fi
         else
             rc=$?
-            skip "P1 publicado zlib GC: no se pudo crear root Nix (rc=$rc)"
+            bad "P1 publicado zlib GC: no se pudo crear root Nix (rc=$rc)"
         fi
         if [ -n "$PUB_ZLIB_ZTEST" ] && [ -x "$PUB_ZLIB_ZTEST/bin/ztest" ]; then
             pub_zlib_ztest_link="$HOME/android-s2-published-zlib-ztest-gcroot"
@@ -1930,7 +1932,7 @@ PY
                 pub_zlib_ztest_root_ok=1
                 ok "P1 publicado zlib GC: root temporal del test C creado"
             else
-                skip "P1 publicado zlib GC: no se pudo crear root del test C"
+                bad "P1 publicado zlib GC: no se pudo crear root del test C"
             fi
         fi
     fi

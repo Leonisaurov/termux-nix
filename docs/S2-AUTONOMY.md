@@ -17,11 +17,21 @@ perfil alterno gen2), y re-ejecución `s2-package` `50222568419` success
 publicado en cache S2: x86_64 4509 narinfos, aarch64 4775). Snapshot x86_64
 `01aca19b…` ya expone `verified-s2`. Revisión crítica modo B: APROBAR CON
 CONDICIONES; `tests/test_s2_packages.py` actualizado.
-`s2-zlib` sigue `verified: false` (`static:autonomous`): el P1 funcional
-específico de zlib publicado está pendiente; en el P1 histórico
+`s2-zlib` es también `verified-s2` vigente solo en x86_64 4 KiB desde el
+2026-12-18: binding `outPath i1wq6hq6…-termux-s2-zlib-1.4-x86_64`, `narHash
+sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2`, `recipeHash
+83c85d74…`, `transformHash 23f1f0de…`, scripts y patchelf 0.19.3
+(`38861b17…`/`3acab15a…`); evidencia: build reproducible `50222568419` y P1
+funcional publicado **`50240735426` success `FAILS=0`** (eval/build de
+`termux#s2-zlib`, test C roundtrip real en `env -i` contra el output
+publicado, refs/cierre con origen S1 y sin `.deb`, firma `nix store verify
+--sigs-needed 1`, perfil alt/rollback/remove, GC con root y re-ejecución;
+log en `docs/evidence/m19/s2-p1-zlib-50240735426.log`). Histórico: en el P1
 `50197791076` (sin patchelf fijado) clasificó `path-adaptable` y el run
 `s2-package` `50217416621` falló solo por exigir `path-adaptable` cuando el
-adaptado actual clasifica `autonomous` (`lib/libz.so.1.4: elf-dynamic-bionic`).
+adaptado actual clasifica `autonomous` (`lib/libz.so.1.4: elf-dynamic-bionic`);
+antes de `50240735426` estaba `verified: false`/`static:autonomous`. Sin
+validar en aarch64 ni 16 KiB.
 Código y tests: `scripts/classify-autonomy.py`, `scripts/gen-flake.py`,
 `ci/s2-classify.sh`, `scripts/s2-adapt.py`, `ci/s2-canaries.sh`,
 `ci/android-s2.sh`, `scripts/s2-package.py`, `scripts/s2-build.py`,
@@ -341,7 +351,10 @@ store path. S2 separa:
    mismo `outPath`/`NarHash` y `--option substitute false` para que el builder
    S2 se ejecute de verdad. `verified-s2` vigente requiere repetir P1 sobre
    el artefacto publicado exacto; ver `docs/S2-PACKAGES.md` §3/§5/§7. `s2-zlib`
-   adaptado actual clasifica `autonomous`, pero sigue `verified:false` y `static:autonomous` por falta de P1/binding completo; no se declara `verified-s2`.
+   adaptado actual clasifica `autonomous` y es `verified-s2` x86_64 4 KiB con
+   binding verificado y P1 funcional publicado `50240735426` (`FAILS=0`); en
+   aarch64/16 KiB queda `static:autonomous` (sin evidencia). No se declara
+   `verified-s2` fuera de x86_64 4 KiB.
 
 ## Implementación M14: adaptador, canarios CI y AVD
 
@@ -500,11 +513,12 @@ sección «Pendiente vigente» y §3/§7 de `S2-PACKAGES.md`):
   la receta emitía `static:autonomous`; estado actual: `s2-ripgrep` recuperó
   `verified-s2` con el artefacto/binding nuevos (runs `50218401752`/
   `50220527508`/`50222568419`, snapshot `01aca19b…`, ver arriba). `s2-zlib`
-  está clasificado `autonomous` pendiente de P1 funcional publicado: el run
-  `50217416621` falló solo porque la receta exigía `path-adaptable` y CI lo
-  promueve a `autonomous`; corregido. aarch64/16 KiB en AVD y M15/S2
-  P1-zlib/16 KiB en teléfono pendientes (la matriz base M13/m18 del teléfono
-  sí se validó).
+  recuperó `verified-s2` x86_64 4 KiB con binding verificado y P1 funcional
+  publicado `50240735426` (`FAILS=0`; log en
+  `docs/evidence/m19/s2-p1-zlib-50240735426.log`); el run `50217416621`
+  falló solo porque la receta exigía `path-adaptable` y CI lo promueve a
+  `autonomous` (corregido). aarch64/16 KiB en AVD y M15/16 KiB en teléfono
+  pendientes (la matriz base M13/m18 del teléfono sí se validó).
 
 ## Pruebas de aceptación P1
 
@@ -587,15 +601,14 @@ No se declaran autónomos S2 y permanecen en S1/activación:
 - **No prometer de más**: `autonomy` en catálogo/flake debe distinguir
   clasificación estática de verificación runtime; no convertir en masa ni
   marcar `verified-s2` sin logs P1 en CI/dispositivo.
-- **Pendiente vigente (2026-12-18, corte final)**: `s2-ripgrep` ya es
-  `verified-s2` vigente en x86_64 4 KiB (binding verificado; runs
-  `50218401752`/`50220527508`/`50222568419`); `s2-zlib` sigue `verified:false`
-  (`static:autonomous`) pendiente de P1 funcional específico publicado y
-  binding/review; más canarios `path-adaptable`/`wrapper` y conversión masiva
-  pendientes (declarar solo con evidencia P1 real ligada por `binding`);
-  recolección del `--autonomy-json` del catálogo completo; aarch64/16 KiB en
-  AVD y M15/S2-zlib P1/16 KiB en teléfono pendientes (la matriz base M13/m18 del
-  teléfono sí se validó). La vía rápida S2 implementada (`termux-nix s2 ...`
+- **Pendiente vigente (2026-12-18, cierre de sesión)**: `s2-ripgrep` y
+  `s2-zlib` son `verified-s2` vigentes en x86_64 4 KiB con binding verificado
+  (runs `50218401752`/`50220527508`/`50222568419` para ripgrep;
+  `50222568419`/`50240735426` para zlib); más canarios
+  `path-adaptable`/`wrapper` y conversión masiva pendientes (declarar solo con
+  evidencia P1 real ligada por `binding`); recolección del `--autonomy-json`
+  del catálogo completo; aarch64/16 KiB en AVD y M15/16 KiB en teléfono
+  pendientes (la matriz base M13/m18 del teléfono sí se validó). La vía rápida S2 implementada (`termux-nix s2 ...`
   con perfiles alternos y `s2Aliases` del flake) no activa `$PREFIX`; la
   omisión de S2 en la activación S1 del perfil default sigue pendiente de
   integrar sin romper S1.

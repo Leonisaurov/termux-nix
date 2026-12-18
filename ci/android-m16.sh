@@ -133,8 +133,9 @@ for want in ("x86_64", "aarch64"):
     entry = inputs.get(want) or {}
     if entry.get("arch") != want or not entry.get("snapshot"):
         raise SystemExit(f"input {want} ausente o incompleto en latest.json")
-if system not in inputs:
-    raise SystemExit(f"latest.json no incluye la arquitectura {system}")
+arch = system[:-len("-android")] if system.endswith("-android") else system
+if arch not in inputs:
+    raise SystemExit(f"latest.json no incluye la arquitectura {arch}")
 print(f"latest id={doc.get('id','')} sha256={actual} inputs="
       + ",".join(sorted(inputs)))
 PY

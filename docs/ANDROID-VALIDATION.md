@@ -134,8 +134,8 @@ no sustituye al teléfono físico (SELinux/seccomp, `docs/DROIDLOOM-DIFFERENCES.
 
 Entradas `workflow_dispatch`:
 
-- `mode`: `smoke` | `seccomp` | `full` | `bench` | `m15` | `s2` (default
-  `smoke`).
+- `mode`: `smoke` | `seccomp` | `full` | `bench` | `m15` | `s2` | `remote`
+  (default `smoke`).
   - `smoke` y `seccomp`: bootstrap extraído en `~/nixboot/usr`, sin swap
     (en AVD 16 KiB con la APK oficial incompatible se extrae el prefijo bajo
     `run-as` con un tar de dispositivo y se salta la preparación con `pkg`).
@@ -146,7 +146,16 @@ Entradas `workflow_dispatch`:
     flake publicado (`tarball+https`): `flake show/check/run`, plantillas
     `default`/`cxx`/`autotools`/`cmake`/`meson`/`python`, `nix build`,
     `develop`, `print-dev-env` y reutilización del store.
-  - `s2`: clasificación/adaptación S2 y P1 en AVD (`ci/android-s2.sh`).
+  - `s2`: clasificación/adaptación S2 y P1 en AVD (`ci/android-s2.sh`),
+    incluidas las fases P1-publicado de `termux#s2-ripgrep` y
+    `termux#s2-zlib` (eval/build, ejecución real, refs/cierre sin `.deb`,
+    firma, perfil alterno y GC con root).
+  - `remote`: flujo M16 en Android (`ci/android-m16.sh`): descarga
+    `cache/termux-multiarch/latest.json` y `termux-multiarch.tar.gz` de Pages
+    con `sha256` verificado, `nix flake metadata`/`show --all-systems` con
+    registro de flakes vacío, eval/build/ejecución de
+    `packages.x86_64-android.hello` desde el agregador remoto y proyecto
+    externo con `flake.lock` que fija agregador y snapshots por `narHash`.
 - `release_tag`: release del bootstrap para `full`/`bench`/`m15` (default
   `m13`).
   Se descargan del Release `termux-nix-bootstrap`,
@@ -165,7 +174,9 @@ Entradas `workflow_dispatch`:
 - `api_level`: API del sistema (default 33).
 
 Los logs quedan como artefactos del run: `full.log`, `bench.log`, `m15.log`,
-`prepare.log` (smoke/seccomp), `emulator.log`, `logcat.txt`, etc.
+`s2.log`, `m16.log`, `prepare.log` (smoke/seccomp), `emulator.log`,
+`logcat.txt`, `dmesg.txt`, etc. `emulator.log` incluye salida de kernel con
+`-show-kernel` en AVD 16 KiB (diagnóstico de reinicios).
 
 ## `ci/android-full.sh` (modo `full`)
 

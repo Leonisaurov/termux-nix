@@ -13,18 +13,26 @@
     "ripgrep": {
       "attr": "s2-ripgrep",
       "origin": "ripgrep",
-      "closureDeps": ["pcre2"],
+      "closureDeps": [
+        "pcre2"
+      ],
       "tools": [],
-      "hostTools": ["patchelf"],
+      "hostTools": [
+        "patchelf"
+      ],
       "transform": {
         "rpathMode": "auto",
-        "textMaps": ["/data/data/com.termux/files/usr=@OUT@"],
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
         "wraps": []
       },
       "originClass": "path-adaptable",
       "class": "autonomous",
       "verified": true,
-      "verifiedArches": ["x86_64"],
+      "verifiedArches": [
+        "x86_64"
+      ],
       "evidence": "AVD x86_64 4KiB mode=s2 run 50220527508 (bootstrap m18 397a4624): P1 completo sobre termux#s2-ripgrep publicado del build reproducible 50218401752 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion, s2SubstituteDisabled; outPath 5l6kwj5i..., narHash 0hkknm54...): nix eval/build coincide con s2-packages.json, rg real en env -i PATH=/system/bin, referencias/cierre sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove, GC con root conserva y ejecuta, $PREFIX y store original sin cambios; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: el P1 previo 50197791076 y el verificd-s2 del snapshot 04bc74fc quedaron invalidados al fijar patchelf 0.19.3",
       "run": "50220527508",
       "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-verify x86_64 y receta/scripts/patchelf actuales; verified-s2 solo s2-ripgrep x86_64 4KiB (P1 publicado run 50220527508, build reproducible 50218401752); s2-zlib sigue verified:false; sin aarch64 ni 16KiB",
@@ -57,19 +65,48 @@
       "origin": "zlib",
       "closureDeps": [],
       "tools": [],
-      "hostTools": ["patchelf"],
+      "hostTools": [
+        "patchelf"
+      ],
       "transform": {
         "rpathMode": "auto",
-        "textMaps": ["/data/data/com.termux/files/usr=@OUT@"],
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
         "wraps": []
       },
       "originClass": "path-adaptable",
       "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "El artefacto previo del run 50197791076 se adaptó sin patchelf fijado (host 0.18.0 vs 0.19.3) y clasificó path-adaptable; con patchelf 0.19.3 fijado el adaptado actual clasifica autonomous (lib/libz.so.1.4: elf-dynamic-bionic; el run CI s2-package 50217416621 falló por exigir path-adaptable). Sigue verified:false: falta ejecutar P1 AVD x86_64 sobre el output publicado nuevo (build reproducible + cache firmada + P1-publicado) y registrar run/evidence/review/binding reales antes de declarar verified-s2."
+      "verified": true,
+      "evidence": "AVD x86_64 4KiB mode=s2 run 50240735426 (bootstrap m18 397a4624): P1 funcional especifico de zlib sobre termux#s2-zlib publicado del build reproducible 50222568419 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion; outPath i1wq6hq6..., narHash 0fgf8m0g...): nix eval/build coincide con s2-packages.json, lib/libz.so.1.4 presente, test C compress/uncompress real contra el output publicado en env -i PATH=/system/bin, referencias/cierre incluyen el origen S1 y sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove y GC con root conserva el output y el test C sigue ejecutando tras GC; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: P1 50197791076 (sin patchelf fijado) clasifico path-adaptable y s2-package 50217416621 fallo solo por exigir path-adaptable (corregido a autonomous)",
+      "run": "50240735426",
+      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-package x86_64 y con outPath/narHash/recipeHash/transformHash/scripts/patchelf del reporte reproducible 50222568419 (el campo binding del reporte esta vacio por diseno: se genera tras el build); P1 publicado run 50240735426 success con FAILS=0 y log copiado identico (sha256 59c8d010): eval/build, libz.so.1.4, roundtrip C env -i, refs con origen S1 sin .deb, firma --sigs-needed 1, perfil alt rollback/remove, GC root y re-ejecucion tras GC; ripgrep sin cambios; verified-s2 solo s2-zlib x86_64 4KiB, sin aarch64 ni 16KiB. Condiciones aplicadas: el check de refs falla si el origen S1 queda vacio, $sys en m16 corregido (ambas arquitecturas) y el root GC falla con bad",
+      "pending": "",
+      "verifiedArches": [
+        "x86_64"
+      ],
+      "binding": {
+        "outPath": "/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64",
+        "narHash": "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2",
+        "arch": "x86_64",
+        "version": "1.4",
+        "recipeHash": "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c",
+        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+        "scripts": {
+          "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+          "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+          "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+        },
+        "tools": {
+          "patchelf": {
+            "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+            "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+            "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+            "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+            "version": "0.19.3"
+          }
+        }
+      }
     }
   }
 }

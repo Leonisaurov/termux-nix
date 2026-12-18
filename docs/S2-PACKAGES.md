@@ -50,14 +50,31 @@ binding y estática** (`scripts/s2-package.py`, `scripts/s2-build.py`,
   x86_64 4509 narinfos, aarch64 4775). El snapshot x86_64 `01aca19b…` ya
   incluye `verified-s2`; revisión crítica modo B (APROBAR CON CONDICIONES) y
   tests actualizados.
-- **`s2-zlib` sigue `verified: false` (`static:autonomous`)**: se adaptó como
-  `path-adaptable` en el P1 histórico `50197791076` (sin patchelf fijado),
-  pero con patchelf 0.19.3 fijado el adaptado actual clasifica `autonomous`
-  (`lib/libz.so.1.4: elf-dynamic-bionic`); el run CI `s2-package`
-  `50217416621` falló precisamente porque la receta esperaba
-  `path-adaptable`. La receta queda con `class: autonomous`, `verified:
-  false`, evidencia vacía y `pending`: falta P1 funcional específico de zlib
-  publicado y binding/review reales antes de declarar `verified-s2`.
+- **`s2-zlib` es `verified-s2` vigente solo en x86_64 4 KiB** desde
+  2026-12-18: binding completo verificado contra el artefacto publicado:
+  `outPath /data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64`,
+  `narHash sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2`,
+  `recipeHash 83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c`,
+  `transformHash 23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde`,
+  hashes de scripts y `hostTools.patchelf` 0.19.3 (`artifactSha256
+  38861b17…1667`, `binarySha256 3acab15a…ed56`). Evidencia: build
+  reproducible `50222568419` (dos builds independientes con sustitución
+  deshabilitada, que incluye `s2-zlib` y `s2-ripgrep`) y P1 funcional
+  publicado **`50240735426` success `FAILS=0`** (bootstrap m18, AVD x86_64
+  4 KiB; log archivado en `docs/evidence/m19/s2-p1-zlib-50240735426.log`):
+  `nix eval`/`nix build` de `termux#s2-zlib` coincide con
+  `s2-packages.json`, `lib/libz.so.1.4`, test C `compress`/`uncompress` real
+  contra el output publicado en `env -i PATH=/system/bin` (`zlib-version=1.4`),
+  referencias/cierre incluyen el origen S1 y sin `.deb`, firma de caché
+  `nix store verify --sigs-needed 1`, perfil alterno add/rollback/remove y
+  GC con root conserva el output y el test C sigue ejecutando tras GC;
+  `$PREFIX`/store intactos. Histórico: se adaptó como `path-adaptable` en el
+  P1 `50197791076` (sin patchelf fijado); con patchelf 0.19.3 fijado el
+  adaptado actual clasifica `autonomous` (`lib/libz.so.1.4:
+  elf-dynamic-bionic`) y el run CI `s2-package` `50217416621` falló solo
+  porque la receta esperaba `path-adaptable` (corregido). Antes de esta
+  evidencia quedaba `verified: false`/`static:autonomous`. Solo x86_64
+  4 KiB; no validado en aarch64 ni 16 KiB.
 
 Histórico: el workflow `s2-package` se ejecutó (`50199845957`,
 `50202187561`) y `s2-ripgrep` fue `verified-s2` en el snapshot `04bc74fc…`
@@ -301,11 +318,19 @@ Estado vigente de recetas (2026-12-18, corte final):
   traslada.
 - `s2-zlib`: `originClass: path-adaptable`, `class: autonomous` (adaptado
   observado con patchelf 0.19.3 fijado; el run CI `50217416621` falló solo
-  porque la receta exigía `path-adaptable`), `verified: false`, evidencia
-  vacía. Sigue `static:autonomous` hasta P1 funcional específico de zlib
-  publicado y binding/review reales; el P1 histórico `50197791076` se adaptó
-  sin patchelf fijado como `path-adaptable`. P1 de zlib pendiente; no se
-  inventan runs.
+  porque la receta exigía `path-adaptable`), **`verified: true`** solo
+  x86_64 4 KiB con `verifiedArches: ["x86_64"]`, `run: 50240735426`, binding
+  completo al artefacto `i1wq6hq6…-termux-s2-zlib-1.4-x86_64`
+  (`narHash sha256:0fgf8m0g…`, `recipeHash 83c85d74…`, `transformHash
+  23f1f0de…`, scripts y `hostTools.patchelf`), evidence y review; `pending`
+  vacío. Evidencia: build reproducible `50222568419` y P1 funcional
+  publicado `50240735426` (`FAILS=0`: eval/build, test C roundtrip en
+  `env -i`, refs/cierre sin `.deb`, firma `--sigs-needed 1`, perfil
+  alterno/rollback/remove, GC con root y re-ejecución). El P1 histórico
+  `50197791076` se adaptó sin patchelf fijado como `path-adaptable`; antes
+  de este run el estado era `verified: false`/`static:autonomous`. No
+  validado en aarch64 ni 16 KiB (en esas arquitecturas degrada a
+  `static:autonomous`).
 - La evidencia P1 de `ci/android-s2.sh` (artefacto/log del run AVD) fue la
   fuente para `50220527508`; la fase **P1-publicado** ejecutó el
   `termux#s2-ripgrep` del flake publicado/cache firmada (eval/build, `env
@@ -557,27 +582,29 @@ o volver a una generación S1 no cambia el comportamiento S1).
 
 ## 7. Evidencia y honestidad
 
-- **Estado vigente (2026-12-18, corte final): `s2-ripgrep` es `verified-s2`
-  solo en x86_64 4 KiB**, con binding completo verificado
-  (`5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
+- **Estado vigente (2026-12-18, cierre de sesión): `s2-ripgrep` y
+  `s2-zlib` son `verified-s2` solo en x86_64 4 KiB**, con binding completo
+  verificado. `s2-ripgrep`: `5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
   `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
-  `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, scripts y
-  patchelf `38861b17…`/`3acab15a…`). Evidencia real: build reproducible
-  `50218401752` (dos builds independientes con sustitución deshabilitada), P1
-  publicado `50220527508` (`FAILS=0`: `termux#s2-ripgrep`, eval/build, `rg`
-  en `env -i`, refs/cierre sin `.deb`, `nix store verify --sigs-needed 1`,
-  perfil alt/rollback/remove, GC con root, `$PREFIX`/store intactos; además
-  `termux#s2-zlib` instalado en perfil alterno gen2) y `s2-package`
-  `50222568419` success (`autonomy=verified-s2`, `bindingMatches=true`,
-  `bindingMismatches=[]`, cache S2 x86_64 4509 narinfos / aarch64 4775);
-  snapshot x86_64 `01aca19b…` incluye `verified-s2`; revisión crítica modo B
-  (APROBAR CON CONDICIONES) y tests actualizados. `s2-verify.py` valida build,
-  binding y clasificación estática en runner Linux, pero **no sustituye** la
-  prueba P1 en dispositivo/AVD. **`s2-zlib` sigue `verified:false`**
-  (`static:autonomous`): sin P1 funcional específico publicado ni binding/
-  review; su adaptado actual con patchelf 0.19.3 clasifica `autonomous` y el
-  run `50217416621` falló solo porque la receta exigía `path-adaptable`
-  (corregido). `s2-ripgrep` no está verificado en aarch64 ni 16 KiB.
+  `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`; evidencia:
+  build reproducible `50218401752`, P1 publicado `50220527508` (`FAILS=0`)
+  y `s2-package` `50222568419` success (`autonomy=verified-s2`,
+  `bindingMatches=true`, `bindingMismatches=[]`). `s2-zlib`:
+  `i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64`,
+  `narHash sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2`,
+  `recipeHash 83c85d74…`, `transformHash 23f1f0de…`; evidencia: build
+  reproducible `50222568419` y P1 funcional publicado `50240735426`
+  (`FAILS=0`: eval/build `termux#s2-zlib`, test C roundtrip en `env -i`,
+  refs/cierre con origen S1 y sin `.deb`, firma `--sigs-needed 1`, perfil
+  alt/rollback/remove, GC con root y re-ejecución). Ambos con scripts y
+  patchelf `38861b17…`/`3acab15a…`, y snapshot x86_64 que los expone con
+  `verified-s2`; `s2-verify.py` valida build, binding y clasificación
+  estática en runner Linux, pero **no sustituye** la prueba P1 en
+  dispositivo/AVD. Histórico: `s2-zlib` quedó `verified:false`
+  (`static:autonomous`) hasta este run; su P1 `50197791076` (sin patchelf
+  fijado) clasificó `path-adaptable` y `50217416621` falló solo porque la
+  receta exigía `path-adaptable` (corregido). Ninguno de los dos está
+  verificado en aarch64 ni 16 KiB.
 - **Histórico**: `s2-ripgrep` fue `verified-s2` sobre el artefacto
   `b3azjls8…-termux-s2-ripgrep-16.0.0-x86_64` (`NarHash
   sha256:05np6ppl…`, run P1 `50197791076`, publicado por `50202187561`) con
