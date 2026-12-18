@@ -193,9 +193,10 @@ jobs:
             /usr/local/lib/android/sdk/system-images
             /usr/local/lib/android/sdk/emulator
             ~/.android/avd
-          # v2: userdata de 800 MB (run 50363603389) no alcanza para la APK
-          # master (~38 MB) + bootstrap; no reutilizar AVD de la key v1.
-          key: avd-v2-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
+          # v3: cmdline-tools >=23 (24.0) para API decimal (run 50368296283
+          # mostró AVD_TARGET=unknown con cmdline-tools rev 12.0) y userdata
+          # de 4 GiB; no reutilizar AVD de keys anteriores.
+          key: avd-v3-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
 
       - name: Install emulator runtime libraries
         run: |
@@ -221,10 +222,85 @@ jobs:
         run: |
           set -euxo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$SDK"
+          export ANDROID_HOME="$SDK"
           "$SDK/emulator/emulator" -accel-check || true
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo "no" | timeout 180 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+
+          revision_major() {
+            local src="$1/source.properties" rev
+            if [ ! -f "$src" ]; then
+              echo 0
+              return 0
+            fi
+            rev=$(sed -n 's/^Pkg\.Revision=//p' "$src" | head -n1 | tr -d '\r')
+            echo "${rev%%.*}"
+          }
+
+          find_recent_avdmanager() {
+            local base dir major best="" best_major=0
+            for base in "$SDK/cmdline-tools" "$RUNNER_TEMP/cmdline-tools-24/cmdline-tools"; do
+              [ -d "$base" ] || continue
+              for dir in "$base" "$base"/*; do
+                [ -x "$dir/bin/avdmanager" ] || continue
+                major=$(revision_major "$dir")
+                case "$major" in
+                  ''|*[!0-9]*) continue ;;
+                esac
+                if [ "$major" -ge 23 ] && [ "$major" -gt "$best_major" ]; then
+                  best="$dir/bin/avdmanager"
+                  best_major="$major"
+                fi
+              done
+            done
+            if [ -n "$best" ]; then
+              printf '%s\n' "$best"
+            fi
+          }
+
+          AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+          case "$ANDROID_API" in
+            *.*)
+              # cmdline-tools antiguo (rev 12.0 del runner ubuntu-24.04) con
+              # API decimal deja config.ini sin target/target=android-0 y
+              # agrava el crash gfxstream/mapper (run 50368296283,
+              # Google issue 546200928). Usar cmdline-tools >= 23 (24.0).
+              RECENT_AVDMANAGER=$(find_recent_avdmanager)
+              if [ -z "$RECENT_AVDMANAGER" ]; then
+                echo "instalando cmdline-tools;24.0 con sdkmanager existente"
+                "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+                  --install "cmdline-tools;24.0" || true
+                RECENT_AVDMANAGER=$(find_recent_avdmanager)
+              fi
+              if [ -z "$RECENT_AVDMANAGER" ]; then
+                echo "fallback: descargando cmdline-tools 24.0 desde dl.google.com"
+                rm -rf "$RUNNER_TEMP/cmdline-tools-24"
+                mkdir -p "$RUNNER_TEMP/cmdline-tools-24"
+                curl -fL --retry 3 -o "$RUNNER_TEMP/cmdline-tools-24.zip" \
+                  "https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip"
+                if command -v unzip >/dev/null 2>&1; then
+                  unzip -q "$RUNNER_TEMP/cmdline-tools-24.zip" -d "$RUNNER_TEMP/cmdline-tools-24"
+                else
+                  python3 -m zipfile -e "$RUNNER_TEMP/cmdline-tools-24.zip" "$RUNNER_TEMP/cmdline-tools-24"
+                  # zipfile no preserva el bit +x; find_recent_avdmanager
+                  # exige [ -x bin/avdmanager ].
+                  chmod +x "$RUNNER_TEMP/cmdline-tools-24/cmdline-tools/bin/"*
+                fi
+                RECENT_AVDMANAGER=$(find_recent_avdmanager)
+              fi
+              if [ -z "$RECENT_AVDMANAGER" ]; then
+                echo "FAIL: no se encontró avdmanager de cmdline-tools >= 23 (24.0) para API decimal $ANDROID_API" >&2
+                exit 1
+              fi
+              AVDMANAGER="$RECENT_AVDMANAGER"
+              ;;
+          esac
+          AVDMANAGER_TOOLS_DIR=$(dirname "$(dirname "$AVDMANAGER")")
+          CMDU_REVISION=$(sed -n 's/^Pkg\.Revision=//p' "$AVDMANAGER_TOOLS_DIR/source.properties" 2>/dev/null | head -n1 | tr -d '\r' || true)
+          echo "avdmanager=$AVDMANAGER cmdline-tools_revision=${CMDU_REVISION:-unknown}"
+
+          echo "no" | timeout 180 "$AVDMANAGER" create avd \
             -n nix -k "$AVD_IMAGE" \
             -d pixel_5 --force -p "$ANDROID_AVD_HOME/nix.avd"
           # La imagen por defecto crea userdata ~800 MB (run 50363603389:
@@ -249,21 +325,48 @@ jobs:
           fi
           echo "dataPartition: $(grep -E '^disk\.dataPartition\.size=' "$CONFIG_INI")"
           TARGET_LINE=$(grep -E '^target=' "$CONFIG_INI" | head -n1 || true)
+          IMAGESYSDIR_LINE=$(grep -E '^[[:space:]]*(image\.sysdir\.1|sysdir\.1|sysdir)=' "$CONFIG_INI" | head -n1 || true)
+          AVD_IMAGESYSDIR=$(printf '%s\n' "$IMAGESYSDIR_LINE" | sed -E 's/^[^=]*=//' | tr -d '\r')
           {
+            echo "CMDLINE_TOOLS_REVISION=${CMDU_REVISION:-unknown}"
+            echo "AVDMANAGER=$AVDMANAGER"
             echo "AVD_TARGET=${TARGET_LINE:-unknown}"
+            echo "AVD_IMAGESYSDIR=${AVD_IMAGESYSDIR:-unknown}"
             echo "AVD_IMAGE=$AVD_IMAGE"
             echo "requested_api=$ANDROID_API"
           } | tee "$RUNNER_TEMP/avd-config.log"
           case "$ANDROID_API" in
             *.*)
-              if [ "$TARGET_LINE" = "target=android-0" ] || [ -z "$TARGET_LINE" ]; then
-                echo "AVISO: config.ini con '${TARGET_LINE:-sin target}' para API decimal $ANDROID_API; cmdline-tools antiguo (p. ej. rev 12.0) puede escribir target=android-0 (bug conocido; se continúa con el workaround de features gráficas)" \
+              # avdmanager nuevo puede omitir target= en config.ini. La fuente
+              # fiable es image.sysdir.1/sysdir apuntando a la imagen pedida;
+              # solo target=android-0 o sysdir ausente/incorrecto invalidan.
+              EXPECTED_SYSDIR=$(printf '%s' "$AVD_IMAGE" | tr ';' '/')
+              SYSDIR_NORM="${AVD_IMAGESYSDIR%/}"
+              SYSDIR_OK=0
+              case "$SYSDIR_NORM" in
+                "$EXPECTED_SYSDIR"|*/"$EXPECTED_SYSDIR") SYSDIR_OK=1 ;;
+              esac
+              EXPECTED_TARGET="target=android-${ANDROID_API}"
+              if [ "$TARGET_LINE" = "target=android-0" ]; then
+                echo "AVISO: config.ini con target=android-0 para API decimal $ANDROID_API pese a cmdline-tools ${CMDU_REVISION:-unknown} (revisar cmdline-tools >= 23; Google issue 546200928; sin PASS)" \
                   | tee -a "$RUNNER_TEMP/avd-config.log" >&2
+              elif [ "$SYSDIR_OK" -ne 1 ]; then
+                echo "AVISO: config.ini sin image.sysdir.1/sysdir válido ('${AVD_IMAGESYSDIR:-ausente}', esperado '$EXPECTED_SYSDIR') para API decimal $ANDROID_API con cmdline-tools ${CMDU_REVISION:-unknown} (sin PASS)" \
+                  | tee -a "$RUNNER_TEMP/avd-config.log" >&2
+              elif [ "$TARGET_LINE" = "$EXPECTED_TARGET" ]; then
+                echo "OK: config.ini target esperado $TARGET_LINE e image.sysdir.1=$AVD_IMAGESYSDIR (cmdline-tools ${CMDU_REVISION:-unknown})" \
+                  | tee -a "$RUNNER_TEMP/avd-config.log"
+              elif [ -z "$TARGET_LINE" ]; then
+                echo "OK: config.ini sin línea target= (normal en avdmanager nuevo); image.sysdir.1=$AVD_IMAGESYSDIR válido y cmdline-tools ${CMDU_REVISION:-unknown}" \
+                  | tee -a "$RUNNER_TEMP/avd-config.log"
+              else
+                echo "OK: config.ini image.sysdir.1=$AVD_IMAGESYSDIR válido (target='$TARGET_LINE' distinto de '$EXPECTED_TARGET'; no invalida si sysdir coincide; cmdline-tools ${CMDU_REVISION:-unknown})" \
+                  | tee -a "$RUNNER_TEMP/avd-config.log"
               fi
               ;;
           esac
           echo "--- avdmanager list avd"
-          timeout 60 "$SDK/cmdline-tools/latest/bin/avdmanager" list avd || true
+          timeout 60 "$AVDMANAGER" list avd || true
           echo "--- AVD home"
           ls -la "$ANDROID_AVD_HOME" || true
           find "$HOME" -maxdepth 4 -name 'nix.avd' 2>/dev/null || true

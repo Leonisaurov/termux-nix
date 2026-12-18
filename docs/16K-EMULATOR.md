@@ -19,6 +19,7 @@ Evidencia archivada en `docs/evidence/16k/`:
 | `50241988373` | `mode=full`, 16 KiB, `-memory 6144`, 30 s de asentamiento y `-show-kernel` | **failure**: 69 PASS en Fases A/B/C y **kernel BUG** al ejecutar `nix flake check local trivial` |
 | `50363603389` | `mode=full`, API 36.1 `google_apis_ps16k`, APK master, `-memory 6144` | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`); **failure** al instalar la APK: userdata de solo ~800 MB (`Requested internal only, but not enough space`), no es BUG de kernel ni fallo del producto |
 | `50365998007` | `mode=full`, API 36.1, userdata 4 GiB, APK master | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`, `df /data` 3.8G/2.9G libres); **failure** por assert `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/`RegionSampling` (API 36+ con render software), no por espacio ni BUG de kernel ni de Nix; siguiente reintento pendiente con workaround de features |
+| `50368296283` | `mode=full`, API 36.1, userdata 4 GiB, flags `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`, APK master | **failure**: los flags de features se aceptan pero quedan overridden disabled (`emulator.log:6-7`) y persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` en `logcat.txt` (el scan fail-closed lo detecta); `avd-config.log` muestra `AVD_TARGET=unknown`, causa probable `cmdline-tools` antiguo rev 12.0 con API decimal; fix a cmdline-tools >=23/24 y cache v3, reintento pendiente |
 
 Datos del run `50241988373` (`docs/evidence/16k/pagesize-50241988373.log`,
 `full-50241988373.log`, `panic-50241988373.txt`):
@@ -131,9 +132,56 @@ El run `50365998007` (`mode=full`, `api_level=36.1`, `page_size=16k`,
   (rc=1 con el scan actualizado; su fallo reportado original fue el espacio de
   datos).
 
+## Reintento API 36.1 (`50368296283`): flags de features insuficientes, `AVD_TARGET=unknown` por cmdline-tools antiguo
+
+El run `50368296283` (`mode=full`, API 36.1, userdata 4 GiB, APK master)
+incluyó `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`:
+los flags se aceptaron pero `emulator.log:6-7` los muestra overridden
+disabled, y **persiste** el mismo assert
+`mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+en `logcat.txt` (el step fail-closed lo detectó correctamente y marcó FAIL; no
+es PASS ni BUG de kernel 6.12/Nix).
+
+Dato clave del artefacto `avd-config.log`: `AVD_TARGET=unknown` (`config.ini`
+sin `target=`). Documentación/búsqueda verificada indica que `cmdline-tools`
+antiguo (el runner ubuntu-24.04 trae rev 12.0) **no soporta API con punto**
+(`36.1`): configura mal el AVD (target ausente/`android-0`) y causa el crash
+gfxstream/mapper. Referencias: limitación de `cmdline-tools` 12.0 con API
+decimal y Google Issue Tracker 546200928.
+
+Corrección aplicada al workflow:
+
+- En `Create AVD`, para API decimal (`*.*`) se selecciona un `avdmanager` de
+  `cmdline-tools` **>= 23**: primero se intenta instalar `cmdline-tools;24.0`
+  con el `sdkmanager` existente (`--sdk_root="$SDK"`) y se busca
+  `bin/avdmanager` bajo `$SDK/cmdline-tools/*` cuyo `Pkg.Revision` tenga
+  major >= 23; si no aparece, se descarga y extrae el zip oficial
+  `commandlinetools-linux-17093898_latest.zip` (172 MB,
+  `https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip`,
+  contiene `cmdline-tools/`) en `$RUNNER_TEMP/cmdline-tools-24` y se usa su
+  `bin/avdmanager` con `ANDROID_SDK_ROOT=$SDK`.
+- `avd-config.log` (subido como artefacto) registra la revisión de
+  cmdline-tools usada (`CMDLINE_TOOLS_REVISION`), el `AVDMANAGER` elegido, el
+  `AVD_TARGET` y el `AVD_IMAGESYSDIR` (`image.sysdir.1`/`sysdir`) del
+  `config.ini`. La validación prefiere `image.sysdir.1` apuntando a
+  `system-images/android-${API}/google_apis_ps16k/x86_64` (el esperado de
+  `AVD_IMAGE`): `avdmanager` nuevo puede no escribir línea `target=`, así que
+  su ausencia con `image.sysdir.1` correcto **no** invalida el AVD y se
+  registra como OK; solo `target=android-0` o `image.sysdir.1` ausente/no
+  coincidente emiten AVISO claro (sin PASS). Si `target=android-36.1` aparece,
+  se registra OK junto al sysdir.
+- El fallback por `python3 -m zipfile -e` hace `chmod +x` sobre
+  `.../cmdline-tools/bin/*` tras extraer (zipfile no preserva el bit +x) para
+  que `find_recent_avdmanager` encuentre `avdmanager` ejecutable.
+- Se mantienen los flags de features actuales (no hicieron daño; pueden
+  seguir), `-partition-size 4096`, `-wipe-data`, `-gpu swiftshader_indirect`,
+  `-show-kernel`, `-memory 6144` y `-accel on`; la cache del AVD pasa a
+  `avd-v3-...` para no reutilizar el AVD v2 con target malo.
+
 El siguiente reintento con los mismos inputs queda **pendiente**; no se declara
 PASS de `mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la
-APK instalada y la matriz completa.
+APK instalada, `AVD_TARGET=target=android-36.1` (o esperado) y la matriz
+completa.
 
 ## Análisis de kernels por imagen de API
 
@@ -201,10 +249,11 @@ cualquiera de ellos y también si falta o está vacío `emulator.log` o
 ## Experimento CI exacto a ejecutar
 
 El primer intento con estos inputs (`50363603389`) verificó el arranque
-API 36.1/kernel 6.12 y el reintento `50365998007` confirmó userdata 4 GiB
-correcto y el fallo por assert `hasReadColorBufferDma` de API 36+ software; el
-siguiente reintento pendiente debe usar los mismos inputs con el workaround
-`-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`. No se
+API 36.1/kernel 6.12; `50365998007` confirmó userdata 4 GiB correcto y el
+assert `hasReadColorBufferDma`; `50368296283` mantuvo el assert con los flags
+de features y mostró `AVD_TARGET=unknown` por cmdline-tools rev 12.0. El
+siguiente reintento pendiente debe usar los mismos inputs con `cmdline-tools`
+>= 23/24 (fix del workflow) y el workaround de features conservado. No se
 lanza `workflow_dispatch` ni push desde la sesión que preparó este cambio. Los
 inputs son:
 
@@ -240,6 +289,14 @@ PASS solo si se cumplen **todos**:
 4. La APK master se construyó/verificó en el run (ELF LOAD ≥16 KiB, bootstrap
    `2026.02.12-r1`, `zipalign -P 16`) y `termux_apk_source=master` no usó el
    fallback `run-as`.
+5. En revisión manual de `avd-config.log` del run con API decimal,
+   `CMDLINE_TOOLS_REVISION` es >= 23 y `AVD_IMAGESYSDIR`
+   (`image.sysdir.1`/`sysdir`) apunta a `system-images/android-36.1/google_apis_ps16k/x86_64`
+   (o al esperado de `AVD_IMAGE`). No se exige línea `target=` si
+   `image.sysdir.1` es correcto (avdmanager nuevo puede omitirla); si
+   `AVD_TARGET=target=android-36.1` aparece, se registra OK, pero
+   `target=android-0` o sysdir ausente/no coincidente no es PASS aunque el
+   resto pase.
 
 Es FAIL si:
 
@@ -249,6 +306,11 @@ Es FAIL si:
   `com.termux` (en `emulator.log`, `logcat.txt` o `dmesg.txt`).
 - Falta o está vacío `emulator.log`/`logcat.txt`, o falta `PAGE_SIZE=16384`
   (fail-closed, sin PASS falso).
+- En API decimal, `avd-config.log` muestra `CMDLINE_TOOLS_REVISION` < 23,
+  `AVD_TARGET=target=android-0` o `AVD_IMAGESYSDIR` ausente/no coincide con la
+  imagen pedida: configuración de AVD inválida por cmdline-tools antiguo (run
+  `50368296283`), FAIL de entorno y no PASS. La ausencia de línea `target=` no
+  es FAIL por sí sola si `image.sysdir.1` es correcto.
 - El job falla por una aserción de la matriz, un paso de red/build/APK o
   infraestructura; se reporta como FAIL con su causa, no se confunde con PASS.
   En particular, `Requested internal only, but not enough space` al instalar la
