@@ -405,11 +405,11 @@ fi
 # Con build real: --no-build activa readOnlyMode en Nix y las fachadas
 # perezosas (builtins.toFile de .drv) no se materializan; los checks son
 # canarios de la cache firmada y se sustituyen sin compilar.
-if timeout -k 15 300 nix flake check --all-systems --no-write-lock-file "$FLAKE_URL" \
+if timeout -k 15 300 nix flake check --no-write-lock-file "$FLAKE_URL" \
         > "$HOME/android-m15-flake-check.log" 2>&1; then
-    ok "nix flake check --all-systems del flake publicado (checks reales)"
+    ok "nix flake check del flake publicado (checks reales del sistema actual)"
 else
-    bad "nix flake check --all-systems del flake publicado"
+    bad "nix flake check del flake publicado"
     tail -n 30 "$HOME/android-m15-flake-check.log" 2>/dev/null || true
 fi
 

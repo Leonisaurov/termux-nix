@@ -28,6 +28,11 @@
           grep -Il '/data/data/com.termux/files/usr' -r "$out" | while IFS= read -r f; do
             sed -i "s|/data/data/com.termux/files/usr|$out|g" "$f"
           done
+          # Los .m4f congelados llevan longitudes de registro internas: si se
+          # reescribe el prefijo dentro, m4 los rechaza ("expecting line
+          # feed"). Se retiran y autom4te los regenera desde los .m4 ya
+          # reubicados (documentado: si falta FILE.m4f usa FILE.m4).
+          find "$out" -name '*.m4f' -delete
           ln -sf ${catalog.perl.outPath}/bin/perl "$out/bin/perl"
           ln -sf ${catalog.m4.outPath}/bin/m4 "$out/bin/m4"
           ln -sf ${catalog.bash.outPath}/bin/bash "$out/bin/sh"

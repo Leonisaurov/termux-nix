@@ -64,7 +64,7 @@ jobs:
           auto-optimise-store = false
           system = x86_64-android
           flake-registry = $RUNNER_TEMP/nix-conf/empty-registry.json
-          substituters = $pages/cache/x86_64
+          substituters = $pages/cache/x86_64 $pages/cache/aarch64
           trusted-public-keys = $(cat keys/cache-public.key)
           require-sigs = true
           http-connections = 4

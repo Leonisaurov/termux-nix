@@ -301,7 +301,8 @@ let
       in
         "if [ -x \"${binutilsBin}/${target}\" ]; then ln -s \"${binutilsBin}/${target}\" \"$out/bin/${name}\"; fi")
       [ "ar:gar" "ranlib:granlib" "nm:gnm" "objcopy:gobjcopy"
-        "strip:gstrip" "ld:ld.bfd" ])}
+        "objdump:gobjdump" "readelf:greadelf" "strip:gstrip"
+        "ld:ld.bfd" ])}
   '';
 
   ccWrapperBin = "${outPathOf toolchainCcWrapper}/bin";
@@ -473,17 +474,25 @@ let
         mesonFlags = coerceEnvValue mesonFlagsArg;
         CC = "${ccWrapperBin}/cc";
         CXX = "${ccWrapperBin}/c++";
-        AR = "${binutilsBin}/ar";
-        RANLIB = "${binutilsBin}/ranlib";
+        # binutils de Termux trae gar/granlib/...; los alias viven en el
+        # wrapper del toolchain, no en binutils/bin.
+        AR = "${ccWrapperBin}/ar";
+        RANLIB = "${ccWrapperBin}/ranlib";
         LD =
           if hasLld
           then "${lldOut}/bin/ld.lld"
-          else "${binutilsBin}/ld";
-        STRIP = "${binutilsBin}/strip";
-        OBJCOPY = "${binutilsBin}/objcopy";
-        OBJDUMP = "${binutilsBin}/objdump";
-        NM = "${binutilsBin}/nm";
-        READELF = "${binutilsBin}/readelf";
+          else "${ccWrapperBin}/ld";
+        STRIP = "${ccWrapperBin}/strip";
+        OBJCOPY = "${ccWrapperBin}/objcopy";
+        OBJDUMP = "${ccWrapperBin}/objdump";
+        NM = "${ccWrapperBin}/nm";
+        READELF = "${ccWrapperBin}/readelf";
+        # CMake de Termux lee $PREFIX/include/android/api-level.h para
+        # determinar Android; en store-only el prefijo es el sysroot.
+        PREFIX =
+          if hasNdkSysroot
+          then "${outPathOf toolchainSysroot}/usr"
+          else "";
         PKG_CONFIG = "${pkgConfigBin}/pkg-config";
         PATCHELF = "${patchelfBin}/patchelf";
         TERMUXPKGS_SYSTEM = system;
