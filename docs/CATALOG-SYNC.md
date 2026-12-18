@@ -1,12 +1,15 @@
 # CATALOG-SYNC.md — brecha catálogo→flake y lotes focalizados (B16)
 
-Estado 2026-12-17: `scripts/catalog-flake-gap.py` implementado (Python puro,
+Estado 2026-12-18: `scripts/catalog-flake-gap.py` implementado (Python puro,
 sin Nix ni red) y probado contra el snapshot x86_64 publicado. El catálogo
-publicado tiene 3064 paquetes APT (3067 filas en `catalog.tsv` con 3 propios),
-el flake expone 2410 y faltan **654** (647 con salida reconstruida distinta de
-`catalog.tsv` y 7 con dependencia no expuesta). El checkpoint tenía 1964
-entradas legacy de 3 columnas; por eso `select` clásico solo veía 107
-pendientes y el desajuste quedaba invisible (B16 a medias).
+publicado tiene 3064 paquetes APT (3067 filas en `catalog.tsv` con 3 propios);
+tras los lotes 1 y parcial 2 el flake expone **2466** y faltan **598** gaps
+(**595 mismatch + 3 dep**) en **15 lotes** (`ci/catalog-batches-x86_64.tsv`,
+snapshot `aa5b28c3…`). Auditoría inicial (2026-12-17, histórico): 2410
+expuestos y 654 gaps (647 mismatch + 7 dep; 17 lotes); el checkpoint tenía
+1964 entradas legacy de 3 columnas y por eso `select` clásico solo veía 107
+pendientes (B16 a medias). Las cifras vigentes se regeneran tras cada
+publicación.
 
 ## Algoritmo (`scripts/catalog-flake-gap.py`)
 
@@ -92,8 +95,9 @@ catálogo global; en `catalog` se pasa como `--package` a `build-catalog.sh`
 
 ## Plan de lotes x86_64 y ejecución
 
-`ci/catalog-batches-x86_64.tsv` contiene los 17 lotes (≤40) calculados con
-`--priority` sobre el snapshot publicado (654 gaps). El primer lote es:
+**Histórico (auditoría inicial 2026-12-17)**: `ci/catalog-batches-x86_64.tsv`
+contenía 17 lotes (≤40) sobre 654 gaps (2410 expuestos). El primer lote
+histórico era:
 
 ```
 cmake emacs nano libjpeg-turbo openjdk-21 openjdk-17 libtiff libwebp \
@@ -104,13 +108,13 @@ libraptor2 opengl djvulibre imlib2 libcaca libraw imagemagick tesseract \
 mupdf libv4l ffmpeg
 ```
 
-`cmake` (y `cmake-curses-gui`, en el lote 3) ya se construyó y publicó en el
-run `50164235930` (`--package "cmake cmake-curses-gui"`: drv
-`89gp2gp0…-termux-cmake-4.5.1-x86_64.drv` → out
-`ldi561mz…-termux-cmake-4.5.1-x86_64`, que coincide con la reconstrucción
-actual). El checkpoint nuevo los registra con huella, así que al refrescar el
-snapshot desaparecen de la brecha; el lote 1 pendiente real es el mismo sin
-`cmake` (39 paquetes). Comando para el orquestador:
+`cmake` (y `cmake-curses-gui`) se construyó antes en `50164235930`
+(`--package "cmake cmake-curses-gui"`: drv `89gp2gp0…` → out `ldi561mz…`,
+coincide con la reconstrucción actual), y el resto del lote histórico se
+construyó en `50201995056` (39 paquetes, 37 paths nuevos). El estado vigente
+y los lotes regenerados están en las secciones «Resultado del lote 1
+(2026-12-18)» y «Regeneración tras el lote parcial 2». Comando histórico para
+el orquestador:
 
 ```bash
 gh workflow run catalog.yml -f arch=x86_64 -f packages="emacs nano libjpeg-turbo openjdk-21 openjdk-17 libtiff libwebp python-numpy libslirp libusbredir qemu-common gdk-pixbuf librsvg libheif gst-plugins-base libspice-server libjxl leptonica libjasper proj ghostscript graphicsmagick libmicrohttpd poppler libavif libgd graphviz libgsf libraptor2 opengl djvulibre imlib2 libcaca libraw imagemagick tesseract mupdf libv4l ffmpeg"
