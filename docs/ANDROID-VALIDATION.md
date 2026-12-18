@@ -104,7 +104,8 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   `tarball+https` con `narHash` y jq desde caché firmada, interrupción
   SIGKILL de `pkg install git` + recuperación y
   `nix-store --verify --check-contents`. Sonda syscall con letales
-  `openat2`/`fchmodat2`/`clone3`/... en `$HOME/m18-syscall-probe.json`.
+  `openat2`/`fchmodat2`/`clone3`/... en `$HOME/m18-syscall-probe.json`
+  (archivada en `docs/evidence/m18/syscall-probe.json`).
   Límite honesto: la actualización real v1→v2 sobre perfil compartido está
   verificada en AVD x86_64 (fase E `50153305530`); en el teléfono se repitió
   `nix profile upgrade --all` no-op.
