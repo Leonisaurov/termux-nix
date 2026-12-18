@@ -132,12 +132,69 @@ class ScriptStaticTests(unittest.TestCase):
         self.assertIn("nix config show trusted-public-keys", text)
         self.assertIn("nix config show substituters", text)
         self.assertIn("require-sigs=true", text)
-        self.assertIn("trusted-public-keys con clave pública", text)
-        self.assertIn("substituters apunta a cache firmada", text)
+        self.assertIn("check_preflight_binding", text)
+        self.assertIn("keys/cache-public.key", text)
+        self.assertIn("CANARIES_CACHE_URL", text)
+        self.assertIn("https://leonisaurov.github.io/termux-nix/cache/$arch", text)
+        self.assertIn("trusted-public-keys no coincide exactamente", text)
+        self.assertIn("substituters no incluye la cache esperada", text)
+        self.assertIn("parse_tokens", text)
+        self.assertIn("comillas/escape sin cerrar", text)
         self.assertIn("if ! preflight_trust; then", text)
         self.assertIn("fail_all_global \"preflight de confianza Nix falló", text)
         self.assertLess(text.index("if ! preflight_trust; then"),
                         text.index("# --------------------------------------------------- fase 1: materialización --"))
+
+
+class PreflightBindingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def write(self, name, text):
+        p = self.tmp / name
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def check(self, tpk_text, subs_text, key_text="termux-catalog:AbC+dEf/123=",
+              url="https://leonisaurov.github.io/termux-nix/cache/x86_64"):
+        tpk = self.write("tpk.out", tpk_text)
+        subs = self.write("subs.out", subs_text)
+        key = self.write("cache-public.key", key_text + "\n")
+        return run(["bash", str(SCRIPT), "--check-preflight-config",
+                    str(tpk), str(subs), str(key), url])
+
+    def test_binding_acepta_comillas_y_url_cache(self):
+        p = self.check(
+            'trusted-public-keys = "termux-catalog:AbC+dEf/123="\n',
+            'substituters = "https://leonisaurov.github.io/termux-nix/cache/x86_64"\n')
+        self.assertEqual(p.returncode, 0, msg=p.stdout + p.stderr)
+        self.assertIn("trusted-public-keys coincide", p.stdout)
+        self.assertIn("substituters incluye", p.stdout)
+        # Varias líneas / espacios y slash final normalizado.
+        p2 = self.check(
+            'trusted-public-keys = termux-catalog:AbC+dEf/123=\n',
+            "substituters = https://leonisaurov.github.io/termux-nix/cache/x86_64/\n")
+        self.assertEqual(p2.returncode, 0, msg=p2.stdout + p2.stderr)
+
+    def test_binding_rechaza_clave_o_cache_distinta(self):
+        base_subs = 'substituters = "https://leonisaurov.github.io/termux-nix/cache/x86_64"\n'
+        base_keys = 'trusted-public-keys = "termux-catalog:AbC+dEf/123="\n'
+        p = self.check('trusted-public-keys = "otra:AbC+dEf/123="\n', base_subs)
+        self.assertNotEqual(p.returncode, 0)
+        p2 = self.check(base_keys, 'substituters = "https://evil.invalid/cache/x86_64"\n')
+        self.assertNotEqual(p2.returncode, 0)
+        p3 = self.check(base_keys + 'trusted-public-keys = "extra:xyz1234567890"\n',
+                        base_subs)
+        self.assertNotEqual(p3.returncode, 0)
+        p4 = self.check(base_keys, base_subs,
+                        url="https://leonisaurov.github.io/termux-nix/cache/aarch64/")
+        self.assertNotEqual(p4.returncode, 0)
+        p5 = self.check('trusted-public-keys = "termux-catalog:AbC+dEf/123="\n',
+                        'substituters = "https://leonisaurov.github.io/termux-nix/cache/x86_64"\n',
+                        key_text="termux-catalog:AbC+dEf/123=\nlinea-rara")
+        self.assertNotEqual(p5.returncode, 0)
 
 
 class ProbeLibTests(unittest.TestCase):
@@ -224,6 +281,8 @@ class WorkflowTests(unittest.TestCase):
         push = self.step_named("Push CI scripts")["run"]
         self.assertIn("catalog/canaries.json", push)
         self.assertIn("files/home/canaries.json", push)
+        self.assertIn("keys/cache-public.key", push)
+        self.assertIn("files/home/cache-public.key", push)
         self.assertIn("ci/android-*.sh", push)
 
         extract = self.step_named("Extract canaries evidence")
@@ -235,15 +294,18 @@ class WorkflowTests(unittest.TestCase):
                       "$RUNNER_TEMP/canaries-evidence.json",
                       "$RUNNER_TEMP/canaries-logs.tar.gz",
                       "$RUNNER_TEMP/canaries-pkg-update.log",
-                      "extract_fail=1", "exit 1"):
+                      "canaries-x86_64-${GITHUB_RUN_ID}.log",
+                      "docs/evidence/m20/", "extract_fail=1", "exit 1"):
             self.assertIn(token, ext_text)
         self.assertNotIn("|| true", ext_text)
         self.assertIn("FAIL: evidencia de canarios incompleta", ext_text)
 
         upload = self.step_named("Upload evidence")["with"]["path"]
         for name in ("canaries.log", "canaries-evidence.json",
-                     "canaries-logs.tar.gz", "canaries-pkg-update.log"):
-            self.assertIn("${{ runner.temp }}/" + name, upload)
+                     "canaries-logs.tar.gz", "canaries-pkg-update.log",
+                     "${{ runner.temp }}/canaries-x86_64-${{ github.run_id }}.log"):
+            self.assertIn(name if name.startswith("${{") else
+                          "${{ runner.temp }}/" + name, upload)
 
     def test_extract_canaries_falla_si_adb_falla(self):
         extract = self.step_named("Extract canaries evidence")["run"]
@@ -469,6 +531,8 @@ class ManifestTests(unittest.TestCase):
 
         sp2 = self.store_path("hello", "2.0")
         other_store = "/nix/store/" + "a" * 32 + "-termux-hello-1.0-x86_64"
+        store = "/data/data/com.termux/files/usr/nix/store"
+        tail = sp.rsplit("/", 1)[-1]
         cases = {
             "status_vacio": (lambda r: r[0].__setitem__(2, ""), "9001",
                              "2026-12-18", ARCH),
@@ -483,6 +547,27 @@ class ManifestTests(unittest.TestCase):
             "pass_out_otro_store": (
                 lambda r: (r[0].__setitem__(4, other_store),
                            r[0].__setitem__(5, other_store)),
+                "9001", "2026-12-18", ARCH),
+            "pass_out_parent_escape": (
+                lambda r: (r[0].__setitem__(4, store + "/../../evil"),
+                           r[0].__setitem__(5, store + "/../../evil")),
+                "9001", "2026-12-18", ARCH),
+            "pass_expected_parent_escape": (
+                lambda r: r[0].__setitem__(5, store + "/../../evil"),
+                "9001", "2026-12-18", ARCH),
+            "pass_out_dot_component": (
+                lambda r: (r[0].__setitem__(4, store + "/./" + tail),
+                           r[0].__setitem__(5, store + "/./" + tail)),
+                "9001", "2026-12-18", ARCH),
+            "pass_out_double_slash": (
+                lambda r: (r[0].__setitem__(4, store + "//" + tail),
+                           r[0].__setitem__(5, store + "//" + tail)),
+                "9001", "2026-12-18", ARCH),
+            "pass_out_hash_invalido": (
+                lambda r: (r[0].__setitem__(
+                    4, store + "/" + "z" * 31 + "-termux-hello"),
+                    r[0].__setitem__(
+                        5, store + "/" + "z" * 31 + "-termux-hello")),
                 "9001", "2026-12-18", ARCH),
             "pass_expected_distinto": (lambda r: r[0].__setitem__(5, sp2),
                                        "9001", "2026-12-18", ARCH),

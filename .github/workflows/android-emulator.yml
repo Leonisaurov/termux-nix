@@ -750,11 +750,17 @@ jobs:
             adb shell run-as com.termux cp "/data/local/tmp/$(basename "$f")" "files/home/$(basename "$f")"
             adb shell run-as com.termux chmod 755 "files/home/$(basename "$f")"
           done
-          # Registro declarativo de familias/canarios para mode=canaries.
+          # Registro declarativo de familias/canarios y clave pública de la
+          # cache firmada para mode=canaries.
           if [ -f catalog/canaries.json ]; then
             adb push catalog/canaries.json /data/local/tmp/canaries.json
             adb shell run-as com.termux cp /data/local/tmp/canaries.json files/home/canaries.json
             adb shell run-as com.termux chmod 644 files/home/canaries.json
+          fi
+          if [ -f keys/cache-public.key ]; then
+            adb push keys/cache-public.key /data/local/tmp/cache-public.key
+            adb shell run-as com.termux cp /data/local/tmp/cache-public.key files/home/cache-public.key
+            adb shell run-as com.termux chmod 644 files/home/cache-public.key
           fi
           # Clasificador/adaptador S2 para android-s2.sh ($HOME/scripts).
           adb shell run-as com.termux mkdir -p files/home/scripts
@@ -905,14 +911,27 @@ jobs:
 
       - name: Extract canaries evidence
         if: always() && !cancelled() && inputs.mode == 'canaries'
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
         run: |
           set -uo pipefail
           extract_fail=0
+          evidence_log="$RUNNER_TEMP/canaries-x86_64-${GITHUB_RUN_ID}.log"
           rm -f "$RUNNER_TEMP/canaries-evidence.json" \
                 "$RUNNER_TEMP/canaries-logs.tar.gz" \
                 "$RUNNER_TEMP/canaries-pkg-update.log" \
-                "$RUNNER_TEMP/canaries-extract.err"
+                "$RUNNER_TEMP/canaries-extract.err" \
+                "$evidence_log"
           : > "$RUNNER_TEMP/canaries-extract.err"
+          # Curado: el log subido debe coincidir con el basename de
+          # evidence (`docs/evidence/m20/canaries-x86_64-<run>.log#...`);
+          # para versionarlo, copiar este fichero a docs/evidence/m20/.
+          if [ -s "$RUNNER_TEMP/canaries.log" ]; then
+            cp "$RUNNER_TEMP/canaries.log" "$evidence_log"
+          else
+            echo "FAIL: canaries.log ausente o vacío (adb/script sin salida)" >&2
+            extract_fail=1
+          fi
           if ! timeout 60 adb exec-out run-as com.termux cat \
               files/home/android-canaries-evidence.json \
               > "$RUNNER_TEMP/canaries-evidence.json" \
@@ -959,8 +978,8 @@ jobs:
               rm -f "$RUNNER_TEMP/canaries-pkg-update.log"
             fi
           fi
-          if [ ! -s "$RUNNER_TEMP/canaries.log" ]; then
-            echo "FAIL: canaries.log ausente o vacío (adb/script sin salida)" >&2
+          if [ ! -s "$evidence_log" ]; then
+            echo "FAIL: log curado canaries-x86_64-${GITHUB_RUN_ID}.log ausente o vacío" >&2
             extract_fail=1
           fi
           if [ "$extract_fail" -ne 0 ]; then
@@ -970,6 +989,7 @@ jobs:
           for f in "$RUNNER_TEMP/canaries-evidence.json" \
               "$RUNNER_TEMP/canaries-logs.tar.gz" \
               "$RUNNER_TEMP/canaries.log" \
+              "$evidence_log" \
               "$RUNNER_TEMP/canaries-pkg-update.log"; do
             if [ -e "$f" ]; then ls -l "$f"; fi
           done
@@ -1115,6 +1135,7 @@ jobs:
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/canaries.log
+            ${{ runner.temp }}/canaries-x86_64-${{ github.run_id }}.log
             ${{ runner.temp }}/canaries-evidence.json
             ${{ runner.temp }}/canaries-logs.tar.gz
             ${{ runner.temp }}/canaries-pkg-update.log

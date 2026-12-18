@@ -85,6 +85,8 @@ render_manifest() { # records out run date arch [store]
     "$py" - "$records" "$out" "$run_id" "$run_date" "$arch" "$store" <<'PY'
 import json
 import os
+import posixpath
+import re
 import sys
 from pathlib import Path
 
@@ -109,6 +111,21 @@ store = store.rstrip("/")
 if not store.startswith("/") or store == "/":
     die(f"store configurado inválido: {store!r}")
 store_prefix = store + "/"
+STORE_PATH_RE = re.compile(r"^[0-9a-z]{32}-[^/]+$")
+
+
+def valid_store_path(value):
+    if not isinstance(value, str) or not value:
+        return False
+    if value != posixpath.normpath(value):
+        return False
+    if not value.startswith(store_prefix):
+        return False
+    tail = value[len(store_prefix):]
+    if "/" in tail:
+        return False
+    return bool(STORE_PATH_RE.fullmatch(tail))
+
 
 allowed_status = {"pass", "fail", "skip"}
 allowed_kinds = {"executable", "functional"}
@@ -159,15 +176,18 @@ for lineno, raw in enumerate(
             die(f"{pkg}.{kind} pass con rc={rc!r}")
         if out != expected:
             die(f"{pkg}.{kind} pass con outPath != expectedOutPath")
-        if not out.startswith(store_prefix):
-            die(f"{pkg}.{kind} pass con outPath fuera del store "
+        if not valid_store_path(out):
+            die(f"{pkg}.{kind} pass con outPath inválido/fuera del store "
                 f"{store}: {out!r}")
+        if not valid_store_path(expected):
+            die(f"{pkg}.{kind} pass con expectedOutPath inválido/fuera del "
+                f"store {store}: {expected!r}")
     else:
-        if out and not out.startswith(store_prefix):
-            die(f"{pkg}.{kind} con outPath fuera del store "
+        if out and not valid_store_path(out):
+            die(f"{pkg}.{kind} con outPath inválido/fuera del store "
                 f"{store}: {out!r}")
-        if expected and not expected.startswith(store_prefix):
-            die(f"{pkg}.{kind} con expectedOutPath fuera del store "
+        if expected and not valid_store_path(expected):
+            die(f"{pkg}.{kind} con expectedOutPath inválido/fuera del store "
                 f"{store}: {expected!r}")
         if out and expected and out != expected:
             die(f"{pkg}.{kind} con outPath != expectedOutPath")
@@ -197,6 +217,89 @@ text = json.dumps(doc, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 tmp = Path(str(out_path) + ".tmp")
 tmp.write_text(text, encoding="utf-8")
 os.replace(tmp, out_path)
+PY
+}
+
+check_preflight_binding() { # tpk_file subs_file expected_key_file expected_url
+    local tpk=$1 subs=$2 key_file=$3 expected_url=$4
+    local py="${PYBIN:-python3}"
+    "$py" - "$tpk" "$subs" "$key_file" "$expected_url" <<'PY'
+import sys
+from pathlib import Path
+
+tpk_path, subs_path, key_path, expected_url = sys.argv[1:5]
+
+
+def parse_tokens(text, setting):
+    lines = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if "=" in s:
+            lhs, rhs = s.split("=", 1)
+            if lhs.strip() in ("trusted-public-keys", "substituters"):
+                s = rhs.strip()
+        lines.append(s)
+    raw = " ".join(lines)
+    tokens = []
+    cur = []
+    quote = None
+    esc = False
+    for ch in raw:
+        if esc:
+            cur.append(ch)
+            esc = False
+            continue
+        if ch == "\\":
+            esc = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = None
+            else:
+                cur.append(ch)
+        else:
+            if ch in ('"', "'"):
+                quote = ch
+            elif ch.isspace():
+                if cur:
+                    tokens.append("".join(cur))
+                    cur = []
+            else:
+                cur.append(ch)
+    if esc or quote:
+        raise ValueError(f"{setting}: comillas/escape sin cerrar en config Nix")
+    if cur:
+        tokens.append("".join(cur))
+    return tokens
+
+
+try:
+    key_text = Path(key_path).read_text(encoding="utf-8")
+    expected_keys = parse_tokens(key_text, "expected-key")
+    if not expected_keys:
+        raise ValueError(f"clave pública esperada vacía: {key_path}")
+    got_keys = parse_tokens(Path(tpk_path).read_text(encoding="utf-8"),
+                            "trusted-public-keys")
+    if sorted(set(got_keys)) != sorted(set(expected_keys)):
+        raise ValueError(
+            "trusted-public-keys no coincide exactamente con "
+            f"{key_path}: got={got_keys} expected={expected_keys}")
+    expected = expected_url.strip().rstrip("/")
+    if not expected:
+        raise ValueError("URL de cache esperada vacía")
+    got_subs = [t.rstrip("/") for t in parse_tokens(
+        Path(subs_path).read_text(encoding="utf-8"), "substituters")]
+    if expected not in got_subs:
+        raise ValueError(
+            f"substituters no incluye la cache esperada {expected}: "
+            f"got={got_subs}")
+except Exception as exc:
+    print(f"preflight: binding cache/clave falló: {exc}")
+    raise SystemExit(1)
+print(f"preflight: trusted-public-keys coincide con {key_path}")
+print(f"preflight: substituters incluye {expected}")
 PY
 }
 
@@ -413,6 +516,14 @@ case "${1:-}" in
             exit 2
         fi
         render_manifest "$2" "$3" "$4" "$5" "$6" "${7:-}"
+        exit $?
+        ;;
+    --check-preflight-config)
+        [ $# -eq 5 ] || {
+            echo "uso: $0 --check-preflight-config TPK_FILE SUBS_FILE KEY_FILE CACHE_URL" >&2
+            exit 2
+        }
+        check_preflight_binding "$2" "$3" "$4" "$5"
         exit $?
         ;;
     --probe-lib)
@@ -705,6 +816,25 @@ then
     fail_all_global "la selección de canarios no coincide con catalog/canaries.json"
 fi
 
+# Clave pública publicada y cache esperada (default Pages canónico; override
+# por env si el run usa otro arch/mirror).
+cache_url="${CANARIES_CACHE_URL:-https://leonisaurov.github.io/termux-nix/cache/$arch}"
+cache_url="${cache_url%/}"
+public_key_file=""
+for cand in "${CANARIES_PUBLIC_KEY:-}" "$HOME/cache-public.key" \
+            "$SELF_DIR/../keys/cache-public.key" \
+            "$(dirname -- "$SELF")/../keys/cache-public.key"; do
+    [ -n "$cand" ] || continue
+    if [ -f "$cand" ]; then public_key_file=$cand; break; fi
+done
+if [ -z "$public_key_file" ]; then
+    fail_all_global "falta keys/cache-public.key (copiado como \$HOME/cache-public.key)"
+fi
+if [ ! -s "$public_key_file" ]; then
+    fail_all_global "clave pública vacía: $public_key_file"
+fi
+echo "== cache esperada=$cache_url clave pública esperada=$public_key_file"
+
 # Mirror oficial fijo y pkg update para traer snapshot/flake publicados.
 mkdir -p "$PREFIX/etc/apt" 2>/dev/null || true
 printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
@@ -754,26 +884,30 @@ preflight_trust() {
         failed=1
     fi
     if timeout -k 10 60 nix config show trusted-public-keys > "$tpk" \
-            2>> "$log" \
-            && grep -Eq '[A-Za-z0-9._-]+:[A-Za-z0-9+/=]{16,}' "$tpk"; then
-        echo "preflight: trusted-public-keys con clave pública" >> "$log"
+            2>> "$log"; then
+        :
     else
-        echo "preflight: trusted-public-keys ausente o sin clave pública (fail-closed)" >> "$log"
+        echo "preflight: nix config show trusted-public-keys falló (fail-closed)" >> "$log"
         failed=1
     fi
-    if timeout -k 10 60 nix config show substituters > "$subs" 2>> "$log" \
-            && grep -Eq '(^|[[:space:]])(https?|file)://[^[:space:]]+' "$subs"; then
-        echo "preflight: substituters apunta a cache firmada" >> "$log"
+    if timeout -k 10 60 nix config show substituters > "$subs" 2>> "$log"; then
+        :
     else
-        echo "preflight: substituters ausente o inválido (fail-closed)" >> "$log"
+        echo "preflight: nix config show substituters falló (fail-closed)" >> "$log"
         failed=1
+    fi
+    if [ "$failed" -eq 0 ]; then
+        if ! check_preflight_binding "$tpk" "$subs" "$public_key_file" \
+                "$cache_url" >> "$log" 2>&1; then
+            failed=1
+        fi
     fi
     if [ "$failed" -ne 0 ]; then
         echo "== preflight de confianza Nix FALLÓ (ver $log)" >&2
         cat "$log" >&2 || true
         return 1
     fi
-    echo "== preflight de confianza Nix OK (require-sigs, trusted-public-keys, substituters)"
+    echo "== preflight de confianza Nix OK (require-sigs, trusted-public-keys exacta, substituters cache $cache_url)"
     return 0
 }
 
