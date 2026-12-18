@@ -421,6 +421,26 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("SMOKE_LOCAL_ONLY", smoke)
         self.assertIn("nix eval local", smoke)
 
+    def test_android_m16_remote_script_estatico(self):
+        script = (ROOT / "ci" / "android-m16.sh").read_text()
+        for needle in (
+            "termux-multiarch",
+            "latest.json",
+            "termux-multiarch.tar.gz",
+            "tarball+${AGG_BASE}/termux-multiarch.tar.gz",
+            "nix flake metadata",
+            "nix flake show --all-systems",
+            "nix flake lock",
+            "flake-x86_64-",
+            "flake-aarch64-",
+            "Hello, world!",
+            "nix store verify --sigs-needed 1",
+        ):
+            self.assertIn(needle, script)
+        proc = subprocess.run(["bash", "-n", str(ROOT / "ci" / "android-m16.sh")],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
     def test_lint_sintaxis_ci_y_scripts_nuevos(self):
         text = self.read("lint.yml")
         self.assertIn("for script in ci/*.sh", text)

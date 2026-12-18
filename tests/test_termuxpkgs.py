@@ -576,6 +576,24 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("termuxpkgs-java-ok",
                       (java / "src" / "Main.java").read_text())
 
+    def test_m15_npm_publicado_offline(self):
+        text = CI_M15.read_text()
+        for needle in (
+            'if catalog_has "npm"; then',
+            '"$FLAKE_URL#npm"',
+            '"$FLAKE_URL#nodejs"',
+            '"$npm_out/bin/npm" --version',
+            'templates/node/vendor/ms-2.1.3.tgz.b64',
+            'install --offline --no-audit --no-fund',
+            'npm-ms-ok',
+            'ms-2.1.3.tgz',
+        ):
+            self.assertIn(needle, text)
+        self.assertNotIn(
+            "npm expuesto en el snapshot pero la plantilla usa la dependencia",
+            text,
+        )
+
     def test_hash_termuxpkgs_reproducible(self):
         result = subprocess.run(
             ["python3", str(ROOT / "scripts" / "termuxpkgs-hash.py"),

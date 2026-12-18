@@ -1127,6 +1127,10 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "published-profile-remove.log", "published-refs.json",
             "env -i HOME=\"$run_home\" TMPDIR=\"$run_tmp\"",
             "PATH=/system/bin", ".deb",
+            'pub_zlib_attr="s2-zlib"', "P1 publicado zlib",
+            "P1 GC publicado zlib", "s2-ztest-pub",
+            "published-zlib-refs.json",
+            "termux#$pub_zlib_attr.outPath",
         ):
             self.assertIn(needle, text)
         # SKIP honesto cuando el flake publicado no expone el attr, y FAIL si

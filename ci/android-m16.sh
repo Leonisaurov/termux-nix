@@ -159,10 +159,10 @@ if not isinstance(path, str) or not path or not os.path.isdir(path):
     raise SystemExit(f"metadata sin path materializado: {path!r}")
 if not os.path.isfile(os.path.join(path, "flake.nix")):
     raise SystemExit(f"path sin flake.nix: {path}")
-urls = json.dumps(data.get("locks", {}))
+urls = json.dumps(data)
 for needle in ("flake-x86_64-", "flake-aarch64-", "catalog-snapshots"):
     if needle not in urls:
-        raise SystemExit(f"locks no fija URL inmutable esperada: {needle}")
+        raise SystemExit(f"metadata/locks no fija URL inmutable esperada: {needle}")
 print(f"path={path} locks_ok=si")
 PY
     then
