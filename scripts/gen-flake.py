@@ -663,52 +663,21 @@ FLAKE_NIX = '''{
       mkRepairWrapperScript = runtime_lib_path: orig: ''
         #!${basePackages.bash.outPath}/bin/bash
         export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        exec -a "''${0##*/}" "${orig.outPath}/${orig.meta.mainProgramPath}" "$@"
+        exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${orig.meta.mainProgramPath}" "$@"
       '';
+      # Artefacto derivado autocontenido (copia real, sin symlinks al paquete
+      # base): así el perfil S1 no choca con el paquete original y buildenv no
+      # omite enlaces colgantes; se añade bin/<main> y se limpian los colgantes.
       repairScript = ''
         mkdir -p "$out"
+        cp -R "$orig/." "$out/"
+        chmod -R u+w "$out"
+        mkdir -p "$out/bin"
+        rm -f "$out/bin/$main_name"
+        wrapper_script=''${wrapper_script//__TERMUX_REPAIR_OUT__/$out}
+        printf '%s' "$wrapper_script" > "$out/bin/$main_name"
+        chmod 0755 "$out/bin/$main_name"
         shopt -s globstar nullglob dotglob
-        for src in "$orig"/**; do
-          [ "$src" = "$orig" ] && continue
-          rel=''${src#"$orig"/}
-          parent=''${rel%/*}
-          [ "$parent" = "$rel" ] && parent=.
-          if [ -L "$src" ]; then
-            if [ -e "$src" ]; then
-              mkdir -p "$out/$parent"
-              ln -s "$src" "$out/$rel"
-            else
-              target=$(readlink "$src")
-              case "$target" in
-                /*) ;;
-                *)
-                  mkdir -p "$out/$parent"
-                  ln -s "$target" "$out/$rel"
-                  ;;
-              esac
-            fi
-          elif [ -d "$src" ]; then
-            mkdir -p "$out/$rel"
-          elif [ -f "$src" ]; then
-            mkdir -p "$out/$parent"
-            ln -s "$src" "$out/$rel"
-          fi
-        done
-        if [ -n "$main_rel" ] && [ -n "$main_name" ]; then
-          parent=''${main_rel%/*}
-          [ "$parent" = "$main_rel" ] && parent=.
-          if [ ! -e "$out/$main_rel" ] && [ ! -L "$out/$main_rel" ]; then
-            mkdir -p "$out/$parent"
-            ln -s "$orig/$main_rel" "$out/$main_rel"
-          fi
-          mkdir -p "$out/bin"
-          if [ -n "$wrapper_script" ]; then
-            printf '%s' "$wrapper_script" > "$out/bin/$main_name"
-            chmod 0755 "$out/bin/$main_name"
-          else
-            ln -sfn "../$main_rel" "$out/bin/$main_name"
-          fi
-        fi
         for link in "$out"/**; do
           [ -L "$link" ] || continue
           [ -e "$link" ] || rm -f "$link"
