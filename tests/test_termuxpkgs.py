@@ -256,6 +256,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python"):
             self.assertIn(f"build_template {tpl} ", text, f"CI M15 no valida {tpl}")
         self.assertIn("autoreconf -fi", text)
+        self.assertIn("wrapper por symlink", text)
+        self.assertIn("readlink --", (TP / "default.nix").read_text())
+        self.assertIn("templates/python/flake.nix", text)
         self.assertIn("termuxpkgs-c-ok", text)
         self.assertIn("termuxpkgs-cxx-ok", text)
         self.assertIn("termuxpkgs-configure-ok", text)

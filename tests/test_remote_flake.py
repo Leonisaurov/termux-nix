@@ -631,6 +631,8 @@ class StaticIntegrationTests(unittest.TestCase):
         self.assertNotIn("flake check --no-build --all-systems", c)
         self.assertIn("devShells", c)
         self.assertIn("templates", c)
+        self.assertIn('{"default","cxx","autotools","cmake","meson","python"}', c)
+        self.assertIn("default/cxx/autotools/cmake/meson/python", c)
         self.assertIn("flake init -t", c)
         self.assertIn("narHash", c)
         self.assertIn("gen-remote-flake.py\" update", c)

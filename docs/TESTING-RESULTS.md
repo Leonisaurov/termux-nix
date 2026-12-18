@@ -282,10 +282,6 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   `default/cxx/autotools/cmake/meson/python` incluidas. `publish`
   `50202187637`/`50203067239`, `flake-eval` `50202187634`/`50203978189`,
   `s2-package` `50202187561` y `lint` `50202187846`/`50203079433` success.
-- **Android 15 / 16 KiB**: AVD API 35 `google_apis_ps16k` (`50199932278`)
-  confirmó `PAGE_SIZE=16384` en el kernel, pero la APK oficial de Termux
-  v0.118.3 no carga su `libtermux-bootstrap.so` (ELF alineado a 4 KiB):
-  `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH` (upstream, B22). Se
-  añadió fallback fail-closed `ci/termux-16k-extract.sh` que extrae el
-  bootstrap m18 bajo `run-as` con `/system/bin/tar` y valida Nix en el AVD
-  16 KiB; resultado de la ejecución en `PROGRESS.md`/`BLOCKERS.md`.
+- **Android 15 / 16 KiB**: ver el bloque detallado de arriba (run
+  `50205220141`, `FAILS=0`, B22); `50199932278` fue el diagnóstico inicial
+  del fallo upstream de la APK de Termux.

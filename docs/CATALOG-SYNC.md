@@ -116,13 +116,14 @@ snapshot desaparecen de la brecha; el lote 1 pendiente real es el mismo sin
 gh workflow run catalog.yml -f arch=x86_64 -f packages="emacs nano libjpeg-turbo openjdk-21 openjdk-17 libtiff libwebp python-numpy libslirp libusbredir qemu-common gdk-pixbuf librsvg libheif gst-plugins-base libspice-server libjxl leptonica libjasper proj ghostscript graphicsmagick libmicrohttpd poppler libavif libgd graphviz libgsf libraptor2 opengl djvulibre imlib2 libcaca libraw imagemagick tesseract mupdf libv4l ffmpeg"
 ```
 
-Para el resto de lotes (2..17), regenerar `--print-batches` con el snapshot
+Para el resto de lotes, regenerar `--print-batches` con el snapshot
 actualizado tras cada publicación (los paquetes ya hechos salen solos) o pasar
 la línea correspondiente de `ci/catalog-batches-x86_64.tsv` al input
-`packages`/`packages_file`. Los 7 paquetes de categoría `dep` dependen de
-paquetes que caen en lotes tempranos (`libtatsu`, `libmicrohttpd`,
-`python-pycryptodomex`, `python-brotli`, `python-numpy` en el lote 2); tras
-publicar esos lotes se reevalúa y quedan expuestos.
+`packages`/`packages_file`. Tras el lote 1 y el parcial 2 quedan **598 gaps
+(595 mismatch + 3 dep) en 15 lotes**; los 3 `dep` vigentes son `asciidoc`
+(lote 3), `mycli` (lote 9) y `python-yt-dlp` (lote 3). `python-numpy` se
+publicó en el lote 1 y `libtatsu` en el parcial 2, así que ya no son gap.
+Regenerar el TSV y la lista de `dep` tras cada publicación.
 
 ### Resultado del lote 1 (2026-12-18)
 

@@ -217,12 +217,16 @@ required = [
     "termuxpkgs/templates/autotools/flake.nix",
     "termuxpkgs/templates/cmake/flake.nix",
     "termuxpkgs/templates/meson/flake.nix",
+    "termuxpkgs/templates/python/flake.nix",
+    "termuxpkgs/templates/python/tp_python.py",
     "termuxpkgs/examples/hello-flake/flake.nix",
     "templates/default/flake.nix",
     "templates/cxx/flake.nix",
     "templates/autotools/flake.nix",
     "templates/cmake/flake.nix",
     "templates/meson/flake.nix",
+    "templates/python/flake.nix",
+    "templates/python/tp_python.py",
 ]
 missing = [p for p in required if not (flake_src / p).is_file()]
 if missing:
@@ -383,7 +387,7 @@ templates = data.get("templates")
 if not isinstance(templates, dict):
     problems.append("templates")
 else:
-    for name in ("default", "cxx", "autotools", "cmake", "meson"):
+    for name in ("default", "cxx", "autotools", "cmake", "meson", "python"):
         if name not in templates:
             problems.append(f"templates.{name}")
 show = get("packages", sysname) or {}
@@ -870,10 +874,14 @@ fi
 
 # ---------------------------------------------------------------- Python -----
 if catalog_has "python"; then
-    build_template python "$HOME/android-m15-python" \
-        "bin/tp-python" "termuxpkgs-python-ok" \
-        "Python (plantilla python, buildPythonApplication)" script \
-        || true
+    if build_template python "$HOME/android-m15-python" \
+            "bin/tp-python" "termuxpkgs-python-ok" \
+            "Python (plantilla python, buildPythonApplication)" script; then
+        py_out=$(cat "$HOME/android-m15-python.outpath")
+        ln -sf "$py_out/bin/tp-python" "$HOME/android-m15-python-link"
+        run_elf_output "Python (wrapper por symlink)" \
+            "$HOME/android-m15-python-link" "termuxpkgs-python-ok"
+    fi
 else
     skip "Python: python ausente del catálogo publicado; no validado"
 fi
