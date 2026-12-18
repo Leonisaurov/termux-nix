@@ -287,8 +287,11 @@ class ReconcileTests(unittest.TestCase):
             report = json.loads(r.stdout)
             self.assertTrue(report["ok"])
             self.assertEqual(os.readlink(etc / "current"), f"snapshots/{sid}")
-            self.assertEqual(os.readlink(etc / "termux-flake"),
-                             "current/termux-flake")
+            self.assertTrue((etc / "termux-flake").is_dir())
+            self.assertFalse((etc / "termux-flake").is_symlink())
+            self.assertEqual(
+                (etc / "termux-flake" / "flake.nix").read_text(),
+                '{ outputs = _: {}; }\n')
             reg = json.loads((etc / "flake-registry.json").read_text())
             ids = [e["from"]["id"] for e in reg["flakes"]]
             self.assertEqual(ids[:2], ["termux", "templates"])
@@ -377,10 +380,12 @@ class ReconcileTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             report = json.loads(r.stdout)
             self.assertTrue(report["ok"])
-            self.assertEqual(os.readlink(stable), "current/termux-flake")
-            self.assertTrue((stable / "flake.nix").is_file())
+            self.assertTrue(stable.is_dir())
+            self.assertFalse(stable.is_symlink())
+            self.assertEqual((stable / "flake.nix").read_text(),
+                             '{ outputs = _: {}; }\n')
             backups = list(
-                (etc / "snapshots").glob("legacy-stable-*/termux-flake"))
+                etc.glob("legacy-stable-*/termux-flake"))
             self.assertTrue(backups, "no se conservó el symlink anterior")
             self.assertTrue(any(p.is_symlink() and os.readlink(p) == str(wrong)
                                 for p in backups))

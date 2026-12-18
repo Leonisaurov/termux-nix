@@ -1211,12 +1211,15 @@ phase_d_checks() {
     catalog_src="$orig_snapshot/catalog.tsv"
     if [ -f "$conf_dir/flake-registry.json" ] \
             && grep -qF "$conf_dir/termux-flake" "$conf_dir/flake-registry.json" \
-            && [ -L "$conf_dir/termux-flake" ] \
-            && [ "$(readlink "$conf_dir/termux-flake")" = "current/termux-flake" ] \
+            && [ -d "$conf_dir/termux-flake" ] \
+            && [ ! -L "$conf_dir/termux-flake" ] \
+            && [ -f "$conf_dir/termux-flake/flake.nix" ] \
+            && cmp -s "$conf_dir/termux-flake/flake.nix" \
+                "$conf_dir/current/termux-flake/flake.nix" \
             && grep -q '"templates"' "$conf_dir/flake-registry.json"; then
-        ok "fixture foo: registro termux/templates apunta a ruta estable -> current/termux-flake"
+        ok "fixture foo: registro termux/templates apunta a ruta estable (directorio real sincronizado con current/termux-flake)"
     else
-        bad "fixture foo: registro termux/templates no apunta a ruta estable -> current/termux-flake"
+        bad "fixture foo: registro termux/templates no apunta a ruta estable (directorio real sincronizado con current/termux-flake)"
         return 1
     fi
 

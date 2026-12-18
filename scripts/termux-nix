@@ -1746,28 +1746,38 @@ PY
 }
 
 # Ruta estable de compatibilidad del flake local:
-#   $PREFIX/nix/etc/termux-flake -> current/termux-flake
-# Los proyectos antiguos usan esa ruta absoluta; los nuevos usan
-# inputs.termux.url = "flake:termux" (registro local). El enlace sigue a
-# `current`, que se conmuta atomicamente en pkg_update.
-ensure_stable_flake_link() { # snap_root
-    local snap_root=$1 stable=$CONF_DIR/termux-flake target=current/termux-flake
-    local tmp old_backup
-    if [ -L "$stable" ] && [ "$(readlink "$stable")" = "$target" ]; then
-        return 0
-    fi
+#   $PREFIX/nix/etc/termux-flake (directorio real, copia del snapshot)
+# Nix 2.36 rechaza un `path:` cuyo componente final es un symlink
+# (path.cc canonPath/dumpPath no resuelve el symlink raíz: "file '...-source'
+# is a symlink"). Por eso la ruta estable es un directorio real que se
+# sincroniza en cada pkg_update; `current` sigue siendo el symlink al snapshot.
+sync_stable_flake_dir() { # snap_root new_flake_dir
+    local snap_root=$1 src=$2 stable=$CONF_DIR/termux-flake new old backup
+    [ -f "$src/flake.nix" ] || return 1
+    mkdir -p "$CONF_DIR"
+    new=$CONF_DIR/.termux-flake.new.$$
+    old=$CONF_DIR/.termux-flake.old.$$
+    rm -rf "$new" "$old"
+    cp -a "$src" "$new" || { rm -rf "$new"; return 1; }
     if [ -e "$stable" ] || [ -L "$stable" ]; then
-        old_backup=$snap_root/legacy-stable-$(date -u +%Y%m%dT%H%M%SZ)-$$
-        mkdir -p "$old_backup" || return 1
-        mv "$stable" "$old_backup/termux-flake" || return 1
-        note "flake local anterior conservado en $old_backup/termux-flake"
+        if [ ! -L "$stable" ] && [ -f "$stable/flake.nix" ] \
+                && ! cmp -s "$src/flake.nix" "$stable/flake.nix"; then
+            backup=${snap_root%/snapshots}/legacy-stable-$(date -u +%Y%m%dT%H%M%SZ)-$$
+            mkdir -p "$backup" || { rm -rf "$new"; return 1; }
+            cp -a "$stable" "$backup/termux-flake" \
+                || { rm -rf "$new"; return 1; }
+            note "flake local anterior conservado en $backup/termux-flake"
+        fi
+        mv "$stable" "$old" || { rm -rf "$new"; return 1; }
     fi
-    tmp=$stable.tmp.$$
-    rm -f "$tmp"
-    if ! ln -s "$target" "$tmp" || ! mv -Tf "$tmp" "$stable"; then
-        rm -f "$tmp"
+    if ! mv "$new" "$stable"; then
+        if [ -e "$old" ] || [ -L "$old" ]; then
+            mv "$old" "$stable" || true
+        fi
+        rm -rf "$new"
         return 1
     fi
+    rm -rf "$old"
     return 0
 }
 
@@ -1953,7 +1963,7 @@ pkg_update() {
             cp -a "$CONF_DIR/termux-flake" "$legacy_dir/termux-flake" \
                 || update_fail "no se pudo conservar el flake anterior"
             # La copia queda en el snapshot legacy; la ruta estable se
-            # convertirá en enlace a current/termux-flake (compatibilidad).
+            # sincronizará como directorio real del snapshot nuevo.
             rm -rf "$CONF_DIR/termux-flake"
         fi
         ltmp=$CONF_DIR/current.tmp.$$
@@ -1984,14 +1994,12 @@ pkg_update() {
             || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
     fi
     registry_path=$CONF_DIR/termux-flake
-    if [ -f "$prev_snapshot_dir/termux-flake/flake.nix" ]; then
-        # El registro apunta siempre a la ruta estable; el enlace sigue a
-        # `current` y por tanto se actualiza solo con el conmutador atomico.
-        ensure_stable_flake_link "$snap_root" \
-            || update_fail "no se pudo crear el enlace estable del flake"
-        write_flake_registry "$registry_path" \
-            || update_fail "no se pudo escribir el registro del flake"
-    fi
+    # Nix 2.36 no acepta un path de flake cuyo componente final sea symlink;
+    # la ruta estable es un directorio real sincronizado desde el snapshot.
+    sync_stable_flake_dir "$snap_root" "$final/termux-flake" \
+        || update_fail "no se pudo sincronizar la ruta estable del flake"
+    write_flake_registry "$registry_path" \
+        || update_fail "no se pudo escribir el registro del flake"
 
     # Un solo cambio atómico (`current`) activa catálogo y flake juntos.
     ctmp=$CONF_DIR/current.tmp.$$
@@ -2017,12 +2025,8 @@ pkg_update() {
         mv -f "$ctmp" "$CATALOG.sig" \
             || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
     fi
-    # Instalaciones que no tenían flake previo: la ruta estable se crea ahora
-    # que `current` ya apunta al snapshot nuevo.
-    ensure_stable_flake_link "$snap_root" \
-        || update_fail "no se pudo crear el enlace estable del flake"
-    write_flake_registry "$registry_path" \
-        || update_fail "no se pudo escribir el registro del flake"
+    # Instalaciones que no tenían flake previo: la ruta estable ya quedó
+    # sincronizada antes del conmutador `current`; nada más que hacer.
     ensure_flake_conf
 
     # Retención de snapshots locales: actual + 2 anteriores (los store paths

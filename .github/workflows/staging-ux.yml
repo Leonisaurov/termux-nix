@@ -119,27 +119,58 @@ jobs:
             -in "$meta/catalog.tsv" -sigfile "$meta/catalog.tsv.sig" >/dev/null
           curl -fsSL --retry 3 -o "$meta/nix-cache-info" "$pages/cache/$ARCH/nix-cache-info" \
             || printf 'StoreDir: /data/data/com.termux/files/usr/nix/store\nWantMassQuery: 1\nPriority: 40\n' > "$meta/nix-cache-info"
-          python3 scripts/termux-apt-to-nix.py \
-            --index "$RUNNER_TEMP/Packages" --arch "$ARCH" --all \
-            --out-dir "$RUNNER_TEMP/catalog-meta" >/dev/null
-          test -s "$RUNNER_TEMP/catalog-meta/packages.json"
-          python3 scripts/gen-flake.py \
-            --packages-json "$RUNNER_TEMP/catalog-meta/packages.json" \
-            --catalog-tsv "$meta/catalog.tsv" \
-            --arch "$ARCH" \
-            --out-dir "$RUNNER_TEMP/termux-flake" \
-            --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --report "$RUNNER_TEMP/staging-flake-report.json"
-          python3 - "$RUNNER_TEMP/termux-flake/catalog.json" <<'PY'
-          import json, sys
-          data = json.load(open(sys.argv[1]))
+          flake_tgz=$RUNNER_TEMP/stable-termux-flake.tar.gz
+          curl -fsSL --retry 3 -o "$flake_tgz" "$pages/cache/$ARCH/termux-flake.tar.gz"
+          curl -fsSL --retry 3 -o "$flake_tgz.sig" "$pages/cache/$ARCH/termux-flake.tar.gz.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$flake_tgz" -sigfile "$flake_tgz.sig" >/dev/null
+          rm -rf "$RUNNER_TEMP/termux-flake"
+          mkdir -p "$RUNNER_TEMP/termux-flake"
+          tar -xzf "$flake_tgz" -C "$RUNNER_TEMP/termux-flake"
+          python3 - "$RUNNER_TEMP/termux-flake" "$GITHUB_WORKSPACE" <<'PY'
+          import importlib.util
+          import json
+          import shutil
+          import sys
+          from pathlib import Path
+          flake = Path(sys.argv[1])
+          repo = Path(sys.argv[2])
+          spec = importlib.util.spec_from_file_location("gen_flake_staging",
+                                                         repo / "scripts" / "gen-flake.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+          for name, src in (("termuxpkgs", repo / "nix" / "termuxpkgs"),
+                            ("templates", repo / "nix" / "termuxpkgs" / "templates")):
+              dst = flake / name
+              if dst.exists():
+                  shutil.rmtree(dst)
+              shutil.copytree(src, dst)
+          (flake / "flake.nix").write_text(mod.FLAKE_NIX)
+          (flake / "termuxpkgs.sha256").write_text(
+              mod.bundle_sha256(flake / "termuxpkgs") + "\n")
+          data = json.loads((flake / "catalog.json").read_text())
           pkgs = data.get("packages") or {}
-          missing = [n for n in ("hello", "vim", "bash", "coreutils", "clang", "nano")
+          for entry in pkgs.values():
+              meta = entry.get("meta")
+              if not isinstance(meta, dict):
+                  continue
+              pname = meta.get("pname") or entry.get("pname")
+              if pname in mod.MAIN_PROGRAMS:
+                  main = mod.MAIN_PROGRAMS[pname]
+                  path = mod.MAIN_PROGRAM_PATHS.get(pname, "bin/" + main)
+                  meta["mainProgram"] = main
+                  meta["mainProgramPath"] = path
+                  if not path.startswith("bin/"):
+                      meta["symlinkRepair"] = True
+          (flake / "catalog.json").write_text(
+              json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n")
+          missing = [n for n in ("hello", "vim", "bash", "coreutils", "clang",
+                                 "pkg-config", "nano", "python", "nodejs")
                      if n not in pkgs]
           if missing:
               raise SystemExit(f"flake staging sin paquetes requeridos: {missing}")
-          print("paquetes expuestos:", len(pkgs))
-          print("termuxpkgs sha256:", open(sys.argv[1].replace("catalog.json", "termuxpkgs.sha256")).read().strip())
+          print("paquetes expuestos:", len(pkgs),
+                "termuxpkgs:", (flake / "termuxpkgs.sha256").read_text().strip())
           PY
           python3 - "$RUNNER_TEMP/termux-flake/termuxpkgs.sha256" <<'PY' >&2
           import sys

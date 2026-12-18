@@ -576,7 +576,8 @@ sandbox, verificadas con Nix 2.36 real.
 
 - **UX nativa (2026-12-18, rama `fix/m20-native-nix-ux`)**: registro local
   con `termux` y `templates`, ruta estable compatible
-  `$PREFIX/nix/etc/termux-flake -> current/termux-flake`, plantillas sin
+  `$PREFIX/nix/etc/termux-flake` como directorio real sincronizado con el
+  snapshot (`current` sigue siendo el enlace atómico), plantillas sin
   rutas absolutas (`flake:termux` + `inputs.nixpkgs.follows = "termux"`),
   alias `bashInteractive`, `http2=false`/`http-connections=2` distribuidos,
   `update-alternatives` completo (maestro/esclavos, prioridades, manual/auto,

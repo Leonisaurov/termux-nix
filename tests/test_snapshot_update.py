@@ -182,8 +182,10 @@ class SnapshotUpdateTests(unittest.TestCase):
                          "current/catalog.tsv")
         self.assertEqual((self.conf / "catalog.tsv").read_text(), new_cat)
         self.assertTrue((self.conf / "catalog.tsv.sig").is_symlink())
-        self.assertTrue(self.flake_old.is_symlink())
-        self.assertEqual(os.readlink(self.flake_old), "current/termux-flake")
+        # Nix 2.36 rechaza path de flake con symlink final; la ruta estable es
+        # un directorio real con copia del snapshot actual.
+        self.assertTrue(self.flake_old.is_dir())
+        self.assertFalse(self.flake_old.is_symlink())
         self.assertEqual((self.flake_old / "flake.nix").read_text(),
                          '{ outputs = _: { packages = "A"; }; }\n')
         reg = json.loads((self.conf / "flake-registry.json").read_text())

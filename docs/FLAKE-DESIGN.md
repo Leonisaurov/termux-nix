@@ -86,18 +86,23 @@ firmó.
   `cache/<arch>/` de Pages (dentro del índice acumulado). El workflow
   `publish` prepara `packages.json` desde el índice APT verificado.
 - `build-bootstrap.sh` descarga y verifica la firma del tarball, lo extrae en
-  la ruta estable `$PREFIX/nix/etc/termux-flake` y escribe
+  la ruta estable `$PREFIX/nix/etc/termux-flake` (directorio real) y escribe
   `$PREFIX/nix/etc/flake-registry.json` con las entradas `termux` y
-  `templates` → `path:$PREFIX/nix/etc/termux-flake` (la ruta estable resuelve
-  a `current/termux-flake`; `templates` hace que `nix flake init` sin `-t`
-  use `templates.default`, el proyecto C Android/Bionic). `nix.conf` usa ese
-  registro (`flake-registry`), fija `system = <arch>-android` y aplica la red
-  conservadora `http2 = false`, `http-connections = 2`, timeouts y reintentos.
+  `templates` → `path:$PREFIX/nix/etc/termux-flake` (`templates` hace que
+  `nix flake init` sin `-t` use `templates.default`, el proyecto C
+  Android/Bionic). Nix 2.36 rechaza un `path:` cuyo componente final es un
+  symlink (`path.cc` hace `canonPath` sin resolver el symlink raíz y falla con
+  `is a symlink`), por eso la ruta estable es un directorio real, no un
+  enlace. `nix.conf` usa ese registro (`flake-registry`), fija
+  `system = <arch>-android` y aplica la red conservadora `http2 = false`,
+  `http-connections = 2`, timeouts y reintentos.
 - `pkg update` descarga y verifica la firma de `termux-flake.tar.gz` junto al
-  catálogo, publica el snapshot, conmuta `current` de forma atómica y mantiene
-  `$PREFIX/nix/etc/termux-flake` como enlace de compatibilidad a
-  `current/termux-flake` (los proyectos antiguos con `path:` absoluto siguen
-  funcionando sin reinstalar). El registro se reescribe conservando entradas
+  catálogo, publica el snapshot, conmuta `current` de forma atómica y
+  sincroniza `$PREFIX/nix/etc/termux-flake` como **directorio real** con una
+  copia del snapshot (swap por rename con recuperación); `current` sigue
+  siendo el enlace atómico a `snapshots/<id>`. Los proyectos antiguos con
+  `path:` absoluto siguen funcionando mientras el contenido no cambie o tras
+  `nix flake update`. El registro se reescribe conservando entradas
   personalizadas del usuario; `ensure_flake_conf` añade `flake-registry`,
   `system`, `http2=false` y `http-connections=2` solo si faltan, con backup
   `.termux-nix.bak`, y nunca pisa un `flake-registry` o `http2` propio.

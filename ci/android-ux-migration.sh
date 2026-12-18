@@ -113,9 +113,14 @@ cat > "$old_proj/flake.nix" <<EOF
     };
 }
 EOF
-cat > "$old_proj/flake.lock" <<'EOF'
-{"nodes":{"root":{"inputs":{"termux":"termux"}},"termux":{"locked":{"path":"/data/data/com.termux/files/usr/nix/etc/termux-flake","type":"path"}}},"root":"root","version":7}
-EOF
+if (cd "$old_proj" && timeout -k 10 240 nix flake lock --offline \
+        > "$HOME/ux-mig-old-lock.log" 2>&1) \
+        && [ -f "$old_proj/flake.lock" ]; then
+    ok "proyecto legado m19 con flake.lock real"
+else
+    bad "no se pudo crear el flake.lock real del proyecto legado m19"
+    tail -n 20 "$HOME/ux-mig-old-lock.log" 2>/dev/null || true
+fi
 echo "contenido-usuario" > "$old_proj/README.txt"
 old_flake_before=$(sha256sum "$old_proj/flake.nix" | awk '{print $1}')
 old_lock_before=$(sha256sum "$old_proj/flake.lock" | awk '{print $1}')
@@ -203,12 +208,13 @@ if [ -L "$CONF_DIR/current" ] && [ -d "$CONF_DIR/current" ] \
 else
     bad "snapshot current ausente/roto tras pkg update"
 fi
-if [ -L "$CONF_DIR/termux-flake" ] \
-        && [ "$(readlink "$CONF_DIR/termux-flake")" = "current/termux-flake" ] \
-        && [ -f "$CONF_DIR/termux-flake/flake.nix" ]; then
-    ok "ruta estable termux-flake -> current/termux-flake"
+if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ] \
+        && [ -f "$CONF_DIR/termux-flake/flake.nix" ] \
+        && cmp -s "$CONF_DIR/termux-flake/flake.nix" \
+            "$CONF_DIR/current/termux-flake/flake.nix"; then
+    ok "ruta estable termux-flake es directorio real sincronizado con current/termux-flake"
 else
-    bad "ruta estable termux-flake no quedó como enlace a current/termux-flake"
+    bad "ruta estable termux-flake no es copia real de current/termux-flake"
 fi
 if python3 - "$CONF_DIR/flake-registry.json" "$CONF_DIR/termux-flake" <<'PY'
 import json, sys
@@ -334,12 +340,19 @@ import json, sys
 data = json.load(open(sys.argv[1]))
 fixed = [i for i in data.get("items", []) if i.get("status") == "fixed"]
 if fixed:
-    raise SystemExit(f"segunda reconciliación no idempotente: {fixed[:3]}")
+    raise SystemExit(f"segunda reconciliación no idempotente: {fixed[:5]}")
 PY
 then
     ok "reconcile es idempotente en la instalación migrada"
 else
     bad "segunda pasada de reconcile no idempotente"
+    python3 - "$HOME/ux-mig-reconcile2.json" >&2 <<'PY' || true
+import json, sys
+data = json.load(open(sys.argv[1]))
+for it in data.get("items", []):
+    if it.get("status") in ("fixed", "error", "issue"):
+        print("reconcile2:", it.get("status"), it.get("code"), it.get("detail"))
+PY
     tail -n 20 "$HOME/ux-mig-reconcile2.log" 2>/dev/null || true
 fi
 if timeout -k 15 120 termux-nix doctor --json \

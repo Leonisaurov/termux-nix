@@ -41,7 +41,8 @@ Con el input `termux` de la plantilla apuntando a la ruta local activa
 ## Correcciones declarativas asociadas (rama)
 
 - `inputs.termux.url = "flake:termux"` + registro local con `termux` y
-  `templates` + ruta estable `$PREFIX/nix/etc/termux-flake -> current/termux-flake`.
+  `templates` + ruta estable `$PREFIX/nix/etc/termux-flake` como directorio
+  real sincronizado desde el snapshot (`current` es el enlace atómico).
 - `inputs.nixpkgs.follows = "termux"` y alias
   `legacyPackages.<system>.bashInteractive = bash` en el flake, sin registrar
   `nixpkgs` globalmente; los `nixpkgs` explícitos se respetan.

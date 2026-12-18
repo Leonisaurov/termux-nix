@@ -281,22 +281,70 @@ if current_valid and current_dir:
             atomic_symlink(target, lp)
             add("fixed", f"{link_name}-enlace", f"{lp} -> {target}")
 
+def stable_tree_digest(root):
+    h = hashlib.sha256()
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        filenames.sort()
+        rel_dir = os.path.relpath(dirpath, root)
+        if rel_dir != ".":
+            st = os.lstat(dirpath)
+            h.update(b"D\0" + rel_dir.encode() + b"\0"
+                     + oct(st.st_mode & 0o7777).encode() + b"\0")
+        for name in filenames:
+            p = os.path.join(dirpath, name)
+            rel = os.path.relpath(p, root)
+            st = os.lstat(p)
+            if os.path.islink(p):
+                h.update(b"L\0" + rel.encode() + b"\0"
+                         + os.readlink(p).encode() + b"\0")
+            else:
+                h.update(b"F\0" + rel.encode() + b"\0"
+                         + oct(st.st_mode & 0o7777).encode() + b"\0")
+                with open(p, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(chunk)
+                h.update(b"\0")
+    return h.hexdigest()
+
+
+def stable_matches_current():
+    if not (os.path.isdir(stable_path) and not os.path.islink(stable_path)
+            and os.path.isfile(os.path.join(stable_path, "flake.nix"))):
+        return False
+    if not (current_valid and current_dir and os.path.isfile(
+            os.path.join(current_dir, "termux-flake", "flake.nix"))):
+        return False
+    try:
+        return (stable_tree_digest(stable_path)
+                == stable_tree_digest(os.path.join(current_dir, "termux-flake")))
+    except OSError:
+        return False
+
+
 stable_real_dir = (os.path.isfile(os.path.join(stable_path, "flake.nix"))
                    and not os.path.islink(stable_path))
-stable_link_ok = (os.path.islink(stable_path)
-                  and os.readlink(stable_path) == "current/termux-flake"
-                  and os.path.isfile(os.path.join(stable_path, "flake.nix")))
-if not stable_link_ok:
+stable_ok = stable_matches_current()
+if not stable_ok:
     if current_valid and current_dir and os.path.isfile(
             os.path.join(current_dir, "termux-flake", "flake.nix")):
-        add("issue", "flake-estable", f"{stable_path} no enlaza a current/termux-flake")
+        add("issue", "flake-estable",
+            f"{stable_path} no es una copia actualizada de current/termux-flake")
         if FIX:
-            if os.path.lexists(stable_path):
-                legacy = os.path.join(
-                    snap_root,
-                    "legacy-stable-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-                    + "-%d" % os.getpid())
-                try:
+            src = os.path.join(current_dir, "termux-flake")
+            tmp = stable_path + ".reconcile-new.%d" % os.getpid()
+            old_moved = None
+            try:
+                if os.path.isdir(tmp) and not os.path.islink(tmp):
+                    shutil.rmtree(tmp)
+                elif os.path.lexists(tmp):
+                    os.unlink(tmp)
+                shutil.copytree(src, tmp, symlinks=True)
+                if os.path.lexists(stable_path):
+                    legacy = os.path.join(
+                        os.path.dirname(snap_root),
+                        "legacy-stable-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+                        + "-%d" % os.getpid())
                     os.makedirs(legacy, exist_ok=True)
                     dest = os.path.join(legacy, "termux-flake")
                     if os.path.islink(stable_path):
@@ -304,20 +352,31 @@ if not stable_link_ok:
                         os.unlink(stable_path)
                     else:
                         shutil.move(stable_path, dest)
-                    add("fixed", "flake-estable", f"contenido previo conservado en {dest}")
-                except OSError as exc:
-                    add("error", "flake-estable",
-                        f"no se pudo conservar {stable_path}: {exc}")
-            if not os.path.lexists(stable_path):
-                try:
-                    atomic_symlink("current/termux-flake", stable_path)
+                    old_moved = dest
                     add("fixed", "flake-estable",
-                        f"{stable_path} -> current/termux-flake")
-                except OSError as exc:
-                    add("error", "flake-estable", f"no se pudo crear el enlace: {exc}")
-            stable_link_ok = (os.path.islink(stable_path)
-                              and os.readlink(stable_path) == "current/termux-flake"
-                              and os.path.isfile(os.path.join(stable_path, "flake.nix")))
+                        f"contenido previo conservado en {dest}")
+                os.rename(tmp, stable_path)
+                add("fixed", "flake-estable",
+                    f"{stable_path} sincronizado con current/termux-flake")
+            except OSError as exc:
+                if os.path.isdir(tmp) and not os.path.islink(tmp):
+                    shutil.rmtree(tmp, ignore_errors=True)
+                if old_moved and not os.path.lexists(stable_path):
+                    try:
+                        if os.path.islink(old_moved):
+                            os.symlink(os.readlink(old_moved), stable_path)
+                        else:
+                            shutil.move(old_moved, stable_path)
+                    except OSError:
+                        pass
+                add("error", "flake-estable",
+                    f"no se pudo sincronizar {stable_path}: {exc}")
+            stable_ok = stable_matches_current()
+        if not stable_ok and not any(
+                i["code"] == "flake-estable" and i["status"] == "error"
+                for i in items):
+            add("error", "flake-estable",
+                f"{stable_path} no quedó como copia de current/termux-flake")
     elif stable_real_dir:
         add("warning", "flake-legacy",
             f"{stable_path} es un directorio legacy válido; se conserva")
@@ -366,7 +425,7 @@ else:
     add("issue", "flake-registry-ausente", f"falta {registry_path}")
 
 if not registry_ok:
-    if FIX and not registry_corrupt and (stable_link_ok or stable_real_dir) \
+    if FIX and not registry_corrupt and (stable_ok or stable_real_dir) \
             and os.path.isfile(os.path.join(stable_path, "flake.nix")):
         flakes = [
             {"from": {"type": "indirect", "id": fid},
@@ -386,7 +445,7 @@ if not registry_ok:
             "registro corrupto: no se sobrescribe automáticamente; revísalo y repite el diagnóstico")
     elif not registry_ok:
         add("warning", "flake-registry-pendiente",
-            "se corregirá cuando la ruta estable apunte a current/termux-flake o exista un flake legacy")
+            "se corregirá cuando la ruta estable sea copia actual de current/termux-flake o exista un flake legacy")
 
 # ---------------------------------------------------------------------------
 # 3. nix.conf: no pisar claves personalizadas
@@ -710,6 +769,7 @@ if alt_bad:
 gen = profile_generation()
 pkg_paths = sorted(profile_store_paths(gen))
 expected_links = []  # (pkg, version, link, name, path)
+unregistered_pairs = set()
 
 install_re = re.compile(
     r'--install\s+"?([^"\s]+)"?\s+"?([^"\s]+)"?\s+"?([^"\s]+)"?')
@@ -743,6 +803,8 @@ for pdir in pkg_paths:
     missing = [(link, name, path) for link, name, path in found
                if (name, path) not in reg_names]
     if missing:
+        for _link, name, path in missing:
+            unregistered_pairs.add((name, path))
         add("issue", "alternatives-sin-registrar",
             f"{pkg_name}: " + ", ".join(n for _l, n, _p in missing))
         if FIX and os.path.isfile(shim) and os.access(shim, os.X_OK):
@@ -784,7 +846,13 @@ if FIX and any(i["code"] == "alternatives-sin-registrar" and i["status"] == "fix
     if alt_bad:
         add("error", "alternatives-enlaces", "; ".join(alt_bad[:8]))
 
+registered_after = {(n, p) for n, _l, p, _pr in masters}
 for pkg_name, link, name, path in expected_links:
+    if (name, path) in unregistered_pairs \
+            and (name, path) not in registered_after:
+        # Ya reportado como alternatives-sin-registrar; en doctor sin -fix
+        # no es un error adicional que el enlace aún no exista.
+        continue
     if not os.path.lexists(link):
         add("error", "executable-sin-enlace",
             f"{pkg_name}: {link} (alternativa {name}) no existe tras reconciliar")
