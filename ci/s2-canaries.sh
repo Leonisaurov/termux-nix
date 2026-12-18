@@ -9,13 +9,17 @@
 #
 # Uso:
 #   ci/s2-canaries.sh [--out FILE] [--arch ARCH] [--store-dir STORE_DIR]
-#       [--catalog-url URL] [--public-key FILE] [--prefix PREFIX]
-#       [--work-dir DIR] [--run ID] [--date ISO8601] [--dry-list]
+#       [--catalog-url URL] [--catalog-tsv FILE] [--public-key FILE]
+#       [--prefix PREFIX] [--work-dir DIR] [--run ID] [--date ISO8601]
+#       [--candidates FILE | --candidates-csv LISTA] [--dry-list]
 #       [--keep-work] [--nix PATH] [--nix-store PATH]
 #
 # Defaults: --arch x86_64; --store-dir ${PREFIX:-/data/data/com.termux/files/usr}/nix/store;
 # --catalog-url https://leonisaurov.github.io/termux-nix/cache/<arch>;
 # --run ${GITHUB_RUN_ID:-} (opcional); --date vacío (opcional).
+# --catalog-tsv FILE usa un catalog.tsv local en vez de descargarlo.
+# --candidates FILE (JSON/TSV/lista) o --candidates-csv LISTA sustituyen la
+# lista de canarios por defecto; sin ellos el comportamiento no cambia.
 #
 # Salida: JSON determinista en stdout (y en --out si se indica); resumen y logs
 # van a stderr. --dry-list lista presencia en catalog.tsv sin materializar.
@@ -29,6 +33,12 @@ prefix=${TERMUX_PREFIX:-/data/data/com.termux/files/usr}
 arch=x86_64
 store_dir=""
 catalog_url=""
+catalog_tsv=""
+catalog_tsv_set=0
+candidates_file=""
+candidates_file_set=0
+candidates_csv=""
+candidates_csv_set=0
 public_key=""
 out=""
 work_dir=""
@@ -40,7 +50,8 @@ nix_bin=nix
 nix_store_bin=nix-store
 
 usage() {
-    sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' \
+        "${BASH_SOURCE[0]}"
 }
 
 while [ $# -gt 0 ]; do
@@ -58,6 +69,24 @@ while [ $# -gt 0 ]; do
         --catalog-url)
             [ $# -ge 2 ] || { echo "falta valor para --catalog-url" >&2; exit 2; }
             catalog_url=$2; shift 2 ;;
+        --catalog-tsv)
+            [ $# -ge 2 ] && [ -n "$2" ] || {
+                echo "falta valor no vacío para --catalog-tsv" >&2
+                exit 2
+            }
+            catalog_tsv=$2; catalog_tsv_set=1; shift 2 ;;
+        --candidates)
+            [ $# -ge 2 ] && [ -n "$2" ] || {
+                echo "falta valor no vacío para --candidates" >&2
+                exit 2
+            }
+            candidates_file=$2; candidates_file_set=1; shift 2 ;;
+        --candidates-csv)
+            [ $# -ge 2 ] && [ -n "$2" ] || {
+                echo "falta valor no vacío para --candidates-csv" >&2
+                exit 2
+            }
+            candidates_csv=$2; candidates_csv_set=1; shift 2 ;;
         --public-key)
             [ $# -ge 2 ] || { echo "falta valor para --public-key" >&2; exit 2; }
             public_key=$2; shift 2 ;;
@@ -92,8 +121,168 @@ catalog_url=${catalog_url%/}
 die() { printf 's2-canaries: error: %s\n' "$1" >&2; exit 1; }
 
 command -v python3 >/dev/null 2>&1 || die "python3 no disponible"
-command -v curl >/dev/null 2>&1 || die "curl no disponible"
 [ -f "$classifier" ] || die "clasificador inexistente: $classifier"
+
+if [ "$candidates_file_set" -eq 1 ] && [ "$candidates_csv_set" -eq 1 ]; then
+    echo "s2-canaries: --candidates y --candidates-csv son excluyentes" >&2
+    exit 2
+fi
+if [ "$candidates_file_set" -eq 1 ]; then
+    [ -f "$candidates_file" ] || {
+        echo "s2-canaries: error: candidates inexistente: $candidates_file" >&2
+        exit 2
+    }
+    if ! candidates_out=$(python3 - "$candidates_file" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+
+def valid_name(value):
+    if not isinstance(value, str):
+        return None
+    name = value.strip()
+    if not name or any(ch.isspace() or ch in ",;" for ch in name):
+        return None
+    return name
+
+
+def from_json(doc):
+    if isinstance(doc, list):
+        items = doc
+    elif isinstance(doc, dict) and "candidates" in doc:
+        items = doc["candidates"]
+    elif isinstance(doc, dict):
+        items = [{"name": key} for key in doc]
+    else:
+        raise ValueError("JSON de candidatos debe ser lista u objeto")
+    if isinstance(items, dict):
+        items = [
+            {"name": key, **(value if isinstance(value, dict) else {})}
+            for key, value in items.items()
+        ]
+    if not isinstance(items, list):
+        raise ValueError("'candidates' debe ser una lista")
+    names = []
+    for item in items:
+        if isinstance(item, str):
+            raw = item
+        elif isinstance(item, dict):
+            raw = item.get("name") or item.get("package") or item.get("pkg")
+        else:
+            raise ValueError("candidato inválido en JSON")
+        name = valid_name(raw)
+        if name is None:
+            raise ValueError(f"candidato inválido en JSON: {raw!r}")
+        names.append(name)
+    return names
+
+
+path = Path(sys.argv[1])
+try:
+    text = path.read_text(encoding="utf-8")
+except OSError as exc:
+    print(f"s2-canaries: no se pudo leer {path}: {exc}", file=sys.stderr)
+    sys.exit(2)
+suffix = path.suffix.lower()
+stripped = text.lstrip()
+if suffix == ".json" or (
+    suffix not in (".tsv", ".txt", ".list")
+    and stripped.startswith(("{", "["))
+):
+    try:
+        doc = json.loads(text)
+    except json.JSONDecodeError as exc:
+        print(f"s2-canaries: candidatos JSON inválido: {exc}", file=sys.stderr)
+        sys.exit(2)
+    try:
+        names = from_json(doc)
+    except ValueError as exc:
+        print(f"s2-canaries: {exc}", file=sys.stderr)
+        sys.exit(2)
+else:
+    lines = [
+        (lineno, line)
+        for lineno, line in enumerate(text.splitlines(), 1)
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if lines and lines[0][1].split("\t")[0].strip().lower() in (
+        "name", "package", "pkg"
+    ):
+        lines = lines[1:]
+    names = []
+    for lineno, line in lines:
+        raw = line.split("\t")[0]
+        name = valid_name(raw)
+        if name is None:
+            print(
+                f"s2-canaries: candidato inválido en línea {lineno}: {raw!r}",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        names.append(name)
+seen = set()
+for name in names:
+    if name in seen:
+        print(f"s2-canaries: candidato duplicado: {name}", file=sys.stderr)
+        sys.exit(2)
+    seen.add(name)
+if not names:
+    print("s2-canaries: lista de candidatos vacía", file=sys.stderr)
+    sys.exit(2)
+print("\n".join(names))
+PY
+    ); then
+        exit 2
+    fi
+    [ -n "$candidates_out" ] || {
+        echo "s2-canaries: lista de candidatos vacía" >&2
+        exit 2
+    }
+    mapfile -t CANARIES <<< "$candidates_out"
+fi
+if [ "$candidates_csv_set" -eq 1 ]; then
+    if ! candidates_out=$(python3 - "$candidates_csv" <<'PY'
+import sys
+
+raw = sys.argv[1]
+if not raw.strip():
+    print("s2-canaries: --candidates-csv vacío", file=sys.stderr)
+    sys.exit(2)
+if "," in raw:
+    tokens = [token.strip() for token in raw.split(",")]
+    if any(not token for token in tokens):
+        print("s2-canaries: --candidates-csv con elemento vacío",
+              file=sys.stderr)
+        sys.exit(2)
+else:
+    tokens = raw.split()
+names = []
+for token in tokens:
+    if not token or any(ch.isspace() for ch in token) or "," in token:
+        print(f"s2-canaries: candidato inválido: {token!r}", file=sys.stderr)
+        sys.exit(2)
+    names.append(token)
+seen = set()
+for name in names:
+    if name in seen:
+        print(f"s2-canaries: candidato duplicado: {name}", file=sys.stderr)
+        sys.exit(2)
+    seen.add(name)
+if not names:
+    print("s2-canaries: lista de candidatos vacía", file=sys.stderr)
+    sys.exit(2)
+print("\n".join(names))
+PY
+    ); then
+        exit 2
+    fi
+    [ -n "$candidates_out" ] || {
+        echo "s2-canaries: lista de candidatos vacía" >&2
+        exit 2
+    }
+    mapfile -t CANARIES <<< "$candidates_out"
+fi
 
 created_work=0
 if [ -z "$work_dir" ]; then
@@ -113,9 +302,21 @@ trap cleanup EXIT
 
 echo "== s2-canaries: arch=$arch store=$store_dir cache=$catalog_url" >&2
 
-if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
-        -o "$work_dir/catalog.tsv" "$catalog_url/catalog.tsv"; then
-    die "no se pudo descargar $catalog_url/catalog.tsv"
+if [ "$catalog_tsv_set" -eq 1 ]; then
+    if [ ! -f "$catalog_tsv" ] || [ ! -s "$catalog_tsv" ]; then
+        echo "s2-canaries: error: --catalog-tsv inexistente o vacío: $catalog_tsv" >&2
+        exit 2
+    fi
+    if ! cp "$catalog_tsv" "$work_dir/catalog.tsv"; then
+        echo "s2-canaries: error: no se pudo leer --catalog-tsv: $catalog_tsv" >&2
+        exit 2
+    fi
+else
+    command -v curl >/dev/null 2>&1 || die "curl no disponible"
+    if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
+            -o "$work_dir/catalog.tsv" "$catalog_url/catalog.tsv"; then
+        die "no se pudo descargar $catalog_url/catalog.tsv"
+    fi
 fi
 
 python3 - "$work_dir/catalog.tsv" "$work_dir/canaries.tsv" \
@@ -184,6 +385,7 @@ if [ -n "$public_key" ]; then
     [ -s "$public_key" ] || die "public key inexistente o vacío: $public_key"
     cp "$public_key" "$work_dir/public.key"
 else
+    command -v curl >/dev/null 2>&1 || die "curl no disponible"
     if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 \
             -o "$work_dir/public.key" "$catalog_url/public.key"; then
         die "no se pudo descargar $catalog_url/public.key"

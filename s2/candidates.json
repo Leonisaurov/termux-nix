@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "candidates": [
+    {"name": "pcre2", "family": "library", "priority": 0},
+    {"name": "libiconv", "family": "library", "priority": 0},
+    {"name": "openssl", "family": "library", "priority": 0},
+    {"name": "zstd", "family": "compression", "priority": 10},
+    {"name": "liblzma", "family": "compression", "priority": 10},
+    {"name": "xz-utils", "family": "compression", "priority": 10},
+    {"name": "gzip", "family": "compression", "priority": 10},
+    {"name": "bzip2", "family": "compression", "priority": 10},
+    {"name": "tar", "family": "core", "priority": 20},
+    {"name": "bash", "family": "core", "priority": 20},
+    {"name": "coreutils", "family": "core", "priority": 20},
+    {"name": "sed", "family": "core", "priority": 20},
+    {"name": "grep", "family": "core", "priority": 20},
+    {"name": "findutils", "family": "core", "priority": 20},
+    {"name": "jq", "family": "tool", "priority": 30},
+    {"name": "curl", "family": "network", "priority": 30},
+    {"name": "git", "family": "vcs", "priority": 30},
+    {"name": "nano", "family": "editor", "priority": 30},
+    {"name": "vim", "family": "editor", "priority": 30},
+    {"name": "python", "family": "scripting", "priority": 30},
+    {"name": "perl", "family": "scripting", "priority": 30}
+  ]
+}
