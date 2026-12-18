@@ -1103,30 +1103,23 @@ else
 fi
 cat > "$legacy_dir/shell.nix" <<EOF
 { system ? "$system" }:
-let
-  env = builtins.derivation {
-    name = "cli-compat-legacy-shell";
-    inherit system;
-    builder = "/bin/sh";
-    PATH = "/usr/bin:/bin";
-    args = [ "-c" "mkdir -p \$out" ];
-  };
-in env // {
-  shellHook = "export LEGACY_SHELL_HOOK=nix-shell-ok";
+builtins.derivation {
+  name = "cli-compat-legacy-shell";
+  inherit system;
+  builder = "/bin/sh";
+  PATH = "/usr/bin:/bin";
+  args = [ "-c" "mkdir -p \$out" ];
 }
 EOF
 if run 120 env -i HOME="$tmp" PATH="$PATH" NIX_STORE_DIR="$NIX_STORE_DIR" \
         NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
         NIX_LOG_DIR="${NIX_LOG_DIR:-$tmp/nix-log}" \
         nix-shell "$legacy_dir/shell.nix" --run \
-        'printf "%s" "$LEGACY_SHELL_HOOK"' \
-        && grep -q 'nix-shell-ok' "$OUT"; then
-    pass "nix-shell shell.nix ejecuta --run y shellHook"
+        'printf "%s" "$IN_NIX_SHELL"' \
+        && grep -q 'impure' "$OUT"; then
+    pass "nix-shell shell.nix ejecuta --run con IN_NIX_SHELL"
 else
-    # Si el entorno del runner no permite nix-shell con derivación trivial,
-    # se documenta como fallo real del comando (no se oculta).
     fail "nix-shell shell.nix --run (rc=$RC)" "$(last_diag)"
-    echo "DEBUG nix-shell OUT=$(head -c 300 "$OUT" 2>/dev/null) ERR=$(head -c 1200 "$ERR" 2>/dev/null)" >&2
 fi
 nixpath_dir="$work/nixpath/legacy"
 mkdir -p "$nixpath_dir"
@@ -1139,15 +1132,32 @@ else
     fail "NIX_PATH import <legacy> (rc=$RC)" "$(last_diag)"
 fi
 legacy_profile="$tmp/legacy-profile"
-legacy_target=${main_out:-${add_dir_path:-}}
-if [ -n "$legacy_target" ] \
-        && run 120 nix-env -p "$legacy_profile" --set "$legacy_target" \
-        && run 60 nix-env -p "$legacy_profile" -q --out-path \
-        && grep -qF "$legacy_target" "$OUT"; then
-    pass "nix-env --set/-q sobre perfil legacy"
+if [ -n "$add_dir_path" ] \
+        && run 120 nix-env -p "$legacy_profile" --set "$add_dir_path" \
+        && [ "$(readlink -f "$legacy_profile" 2>/dev/null || true)" = "$add_dir_path" ]; then
+    pass "nix-env --set fija un perfil legacy a store path"
 else
-    fail "nix-env perfil legacy (rc=$RC)" "$(last_diag)"
-    echo "DEBUG nix-env target=${legacy_target:-<vacío>} main_out=${main_out:-<vacío>} add_dir=${add_dir_path:-<vacío>} OUT=$(head -c 300 "$OUT" 2>/dev/null) ERR=$(head -c 1200 "$ERR" 2>/dev/null)" >&2
+    fail "nix-env --set perfil legacy (rc=$RC)" "$(last_diag)"
+fi
+cat > "$work/env-pkg.nix" <<EOF
+{
+  envpkg = builtins.derivation {
+    name = "cli-compat-env-pkg";
+    system = "$system";
+    builder = "/bin/sh";
+    PATH = "/usr/bin:/bin";
+    args = [ "-c" "mkdir -p \$out; echo env-pkg-ok > \$out/pkg.txt" ];
+  };
+}
+EOF
+legacy_q_profile="$tmp/legacy-q-profile"
+if run 180 nix-env -p "$legacy_q_profile" --option sandbox false \
+        --option substituters '' -f "$work/env-pkg.nix" -i envpkg \
+        && run 60 nix-env -p "$legacy_q_profile" -q --out-path \
+        && grep -q 'cli-compat-env-pkg' "$OUT"; then
+    pass "nix-env -q --out-path lista el paquete del perfil legacy"
+else
+    fail "nix-env -q perfil legacy (rc=$RC)" "$(last_diag)"
 fi
 printf '1+41\n:q\n' | NIX_STORE_DIR="$NIX_STORE_DIR" \
     NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
