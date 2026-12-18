@@ -236,24 +236,31 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   store (mismo outPath, sin descargas, sin paths nuevos) y sin `.deb` nuevos.
   `nix build` del flake publicado materializó el toolchain desde cache
   firmada; `flake-eval` `50197160372` success.
-- **M15 plantilla Python, AVD `mode=m15` `50202722848`** (`FAILS=0`, commit
-  `1496327`, bootstrap `m18`, snapshot `a4601d25…`): flake publicado
-  `tarball+https`, `flake check` real, C/C++/Autoconf/CMake, Meson/Ninja con
-  receta `recipes.meson` 1.12.1 (`SKIP` honesto del paquete meson ausente en
-  APT), `print-dev-env --json` (68 variables), reutilización de store y
-  **plantilla `python`**: `flake init + lock`, wrapper de
-  `buildPythonApplication` con rutas del store y sin `$PREFIX/lib`/shebang
-  `/usr/bin/env`, ejecución `termuxpkgs-python-ok` sin `LD_LIBRARY_PATH`.
+- **M15 plantilla Python, AVD `mode=m15` `50202722848` y `50209211898`**
+  (`FAILS=0`, commit `1496327`/`a045b57`, bootstrap `m18`, snapshots
+  `a4601d25…`/`54c13c4d…`): flake publicado `tarball+https`, `flake check`
+  real, C/C++/Autoconf/CMake, Meson/Ninja con receta `recipes.meson` 1.12.1
+  (`SKIP` honesto del paquete meson ausente en APT), `print-dev-env --json`
+  (68 variables), reutilización de store y **plantilla `python`**: `flake
+  init + lock`, wrapper de `buildPythonApplication` con rutas del store y sin
+  `$PREFIX/lib`/shebang `/usr/bin/env`, ejecución `termuxpkgs-python-ok` sin
+  `LD_LIBRARY_PATH` y **ejecución a través de symlink** (`wrapper por
+  symlink`, resuelve con `readlink`). `50207852502` falló antes (FAILS=12)
+  por `${script%/*}` sin escapar en el string Nix; corregido a `''${...}` en
+  `a045b57` y validado en `50209211898`. Límite: el helper Python sigue
+  siendo un wrapper mínimo sin pip/rueda; solo se valida el flujo publicado.
 - **Android 15 / 16 KiB (Nix bootstrap, B22)**: run **`50205220141`**
   (`mode=smoke`, API 35 `google_apis_ps16k`, bootstrap `m18` extraído bajo
   `run-as` con tar de dispositivo) **success, `RESULTADO: FAILS=0`**:
   `PAGE_SIZE=16384`, **1502 segmentos ELF64 LOAD alineados >=16 KiB**,
   `nix --version (Nix) 2.36.0` y `nix-store --version (Nix) 2.36.0`,
   `nix store prefetch-file` local, `nix eval 1 + 1 = 2`, `builtins.storeDir`
-  = `$PREFIX/nix/store` y `flake search termux hello` PASS; `copy desde
-  cache` y `flake build/run termux#hello` quedan SKIP honestos
-  (`SMOKE_LOCAL_ONLY=1`) porque Android 15 bloquea la red al uid de com.termux
-  tras el crash de su APK. Diagnósticos corregidos en el camino:
+  = `$PREFIX/nix/store` y `flake search termux hello` (sobre el flake local
+  del bootstrap, no el publicado) PASS; `copy desde cache` y `flake
+  build/run termux#hello` quedan SKIP honestos (`SMOKE_LOCAL_ONLY=1`) porque
+  Android 15 bloquea la red al uid de com.termux tras el crash de su APK.
+  El fallback deja directorios internos del store posiblemente 0755: es una
+  validación de ejecución, no un store inmutable para GC/instalación. Diagnósticos corregidos en el camino:
   `50199932278` (crash upstream `libtermux-bootstrap.so` 4 KiB),
   `50201934411` (tar de toybox no podía crear hijos en dirs 0555),
   `50202656572` (red bloqueada al uid app), `50203978377`

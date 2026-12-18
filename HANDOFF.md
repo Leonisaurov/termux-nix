@@ -14,7 +14,7 @@ en AVD API 35 16 KiB bajo `run-as`).
 
 ## Estado en una frase (M13–M16, 2026-12-18)
 
-Sobre `main` (último código `6561926`, docs `e2edece`; bootstrap **m18**):
+Sobre `main` (HEAD de la sesión, ver `git log -1`; bootstrap **m18**):
 M13 sigue verificado en AVD (`mode=full`, incluida fase D) y la 3ª
 optimización (`mode=bench` `50194438466`, `BENCH OK`) da `pkg_upgrade_noop`
 0.370 s frío/0.386 s caliente, `activation_noop` 0.328 s y
@@ -28,7 +28,8 @@ crítico modo B solo `s2-ripgrep` queda `verified-s2` (x86_64 4 KiB, evidencia
 **exclusivamente el flake publicado** (`mode=m15` `50198793747` y
 `50202722848`, `FAILS=0`): store inicial sin toolchain, materialización desde
 cache firmada sin `.deb` nuevos, plantillas default/C, cxx, autotools, cmake,
-meson (receta PyPI fijada) y python (`buildPythonApplication`), `flake
+meson (receta PyPI fijada) y python (`buildPythonApplication`, incluida
+ejecución por symlink en `50209211898`, snapshot `54c13c4d…`), `flake
 check` con build real de canarios, `nix run #hello`, `nix develop`,
 `print-dev-env --json` y reutilización de store. M16 publica el agregador
 multiarch (`latest.json` firmado, snapshots inmutables) y `remote-flake`

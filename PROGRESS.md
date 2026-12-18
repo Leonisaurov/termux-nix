@@ -2942,6 +2942,17 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   del paquete meson ausente en APT), `print-dev-env` 68 variables,
   reutilización y plantilla Python (init+lock, wrapper sin `$PREFIX/lib` ni
   `/usr/bin/env`, ejecución `termuxpkgs-python-ok`).
+- **Crítico modo B y wrapper Python**: hallazgos CONFIRMADOS corregidos:
+  (1) el wrapper resolvía `$0`/`dirname` y fallaba por symlink; ahora usa
+  `readlink` en bucle, se valida por symlink en `ci/android-m15.sh` y en
+  `50209211898` **success `FAILS=0`** (snapshot `54c13c4d…`, hash
+  `ce793313…`); `50207852502` falló por `${script%/*}` sin escapar en Nix
+  (`a045b57` lo corrige con `''${...}`, test estático); (2) docs B16
+  corregidos (15 lotes, 3 dep); (3) HANDOFF/ESTADO actualizados; (4) B22
+  documenta que el fallback deja dirs internos del store posiblemente 0755
+  (solo validación de ejecución, no store inmutable/GC); `flake search` del
+  smoke 16 KiB usa el flake local del bootstrap; (5) `ci/flake-remote-official.sh`
+  exige `templates.python` y está cubierto en tests estáticos.
 - **M16 remoto**: `remote-flake` `50202849360` **`FAILS=0 SKIPS=0`** con
   agregador `c0c21666…` y snapshots `a4601d25…`/`79f753bf…` (firma, lock
   remoto con `narHash`, outPaths multiarch, tarball inmutable, `flake check
@@ -2965,9 +2976,11 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   `files/home` sin crear. Run **`50205220141` success `FAILS=0`**:
   `PAGE_SIZE=16384`, 1502 segmentos ELF64 LOAD >=16 KiB, `nix`/`nix-store`
   2.36.0, prefetch local, `nix eval 1+1=2`, `builtins.storeDir` y flake
-  search PASS, con SKIP honestos de cache/flake remoto bajo
-  `SMOKE_LOCAL_ONLY=1`. El flujo normal de Termux en 16 KiB sigue pendiente
-  upstream; AVD x86_64 emulado, no aarch64 real.
+  search (flake local del bootstrap) PASS, con SKIP honestos de cache/flake
+  remoto bajo `SMOKE_LOCAL_ONLY=1`. El fallback deja directorios internos
+  del store posiblemente 0755 (validación de ejecución, no store inmutable).
+  El flujo normal de Termux en 16 KiB sigue pendiente upstream; AVD x86_64
+  emulado, no aarch64 real.
 - **Catálogo B16**: lote priorizado 1 (39 paquetes, sin `cmake` ya
   construido) **success** en `catalog` `50201995056`: `construidos 39/39
   (fallidos 0)`, 37 paths nuevos, tar `catalog-cache-x86_64-133.tar.gz`
@@ -2991,6 +3004,8 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   ELF64 >=16 KiB, `nix-store` 2.36.0).
 - `remote-flake` `50204027113` → `RESULTADO: FAILS=0 SKIPS=0`; `catalog`
   `50201995056` → 39/39 construidos; `50204757651` → 11/11 construidos.
+- `mode=m15` `50209211898` → **success `FAILS=0`** (wrapper Python por
+  symlink PASS, snapshot `54c13c4d…`); `publish` `50208554143` success.
 - `bash -n ci/android-m15.sh ci/termux-16k-extract.sh` → OK.
 - `python3 scripts/termuxpkgs-hash.py nix/termuxpkgs` →
   `dd762fd4c48eb8038093fee39717306f43310d608e44c2cd51d8226ff7c9826a`
@@ -3001,7 +3016,8 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
 - 16 KiB: bootstrap Nix validado en AVD API 35 (`50205220141`, `FAILS=0`;
   páginas/ELF/Nix/eval local, sin red); el flujo normal de la APK oficial de
   Termux en 16 KiB sigue bloqueado upstream (termux-app#5156).
-- M15 Python validado (`50202722848`); Node/Rust/Go/Java pendientes.
+- M15 Python validado (`50202722848` y `50209211898`, también por symlink);
+  Node/Rust/Go/Java pendientes.
 - Teléfono físico desconectado (`tx`: sin dispositivo): `pkg update` OK y
   quedó en `pkg install hello` en la ejecución previa; relanzar
   `dev/device-validate-m13.sh` (reanudable) al reconectar.

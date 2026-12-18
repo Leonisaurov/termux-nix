@@ -282,9 +282,12 @@ snapshot. Pendiente: aarch64 real/teléfono, resto de lenguajes
   y validación local `nix eval`). Run **`50205220141` success `FAILS=0`**:
   `PAGE_SIZE=16384`, 1502 segmentos ELF64 LOAD >=16 KiB, `nix`/`nix-store`
   2.36.0, prefetch local, `nix eval 1+1=2`, `builtins.storeDir` y flake
-  search; SKIP de cache/flake build-run. `mode=full`/`m15` en 16 KiB con
-  Termux normal siguen pendientes de una APK upstream compatible; el AVD
-  x86_64 emula páginas de 16 KiB, no es aarch64 real.
+  search (flake local del bootstrap, no el publicado); SKIP de cache/flake
+  build-run. El fallback deja directorios internos del store posiblemente
+  0755 (solo validación de ejecución, no store inmutable para GC/instalación).
+  `mode=full`/`m15` en 16 KiB con Termux normal siguen pendientes de una APK
+  upstream compatible; el AVD x86_64 emula páginas de 16 KiB, no es aarch64
+  real.
 - **aarch64 físico (SM-G781U, Android 13)**: **pendiente**; el script nuevo
   `dev/device-validate-m13.sh` existe y sustituye la base M11, pero **no se
   ha ejecutado todavía** en el teléfono (sin log/evidencia). Requiere que el
