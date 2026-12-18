@@ -193,6 +193,24 @@ if nix_cmd "$catalog_check_timeout" flake check --no-build --offline "path:$flak
 else
     fail "nix flake check --no-build del catálogo"
     tail -40 "$tmp/check.err" >&2
+    # Diagnóstico temporal: ¿los .drv de fachada se materializan al forzar
+    # drvPath/outPath o el fallo es de contexto del envoltorio?
+    for pkg in vim libsodium bash coreutils; do
+        if nix_cmd 60 eval --raw --offline \
+                "path:$flake_dir#packages.$system.$pkg.drvPath" \
+                > "$tmp/dbg-$pkg.drv" 2> "$tmp/dbg-$pkg.err"; then
+            drv=$(cat "$tmp/dbg-$pkg.drv")
+            echo "DIAG $pkg drvPath=$drv exists=$([ -e "$drv" ] && echo yes || echo no)" >&2
+        else
+            echo "DIAG $pkg eval drvPath FAIL: $(tail -n 3 "$tmp/dbg-$pkg.err")" >&2
+        fi
+        if nix_cmd 60 eval --raw --offline \
+                "path:$flake_dir#packages.$system.$pkg.outPath" \
+                > "$tmp/dbg-$pkg.out" 2> "$tmp/dbg-$pkg.err"; then
+            out=$(cat "$tmp/dbg-$pkg.out")
+            echo "DIAG $pkg outPath=$out exists=$([ -e "$out" ] && echo yes || echo no)" >&2
+        fi
+    done
 fi
 t1=$(date +%s)
 echo "timing: flake-check-catalog $((t1 - t0))s"
