@@ -25,7 +25,7 @@ pero no un teléfono. Este documento fija qué no se puede concluir de él.
 | Espacio / OOM killer | Disco y RAM del host | Límites reales de la app, killer del sistema, almacenamiento compartido |
 | Binder / `getprop` | Emulador | Vendor y HAL propios; algunas propiedades faltan o difieren |
 | Captura / UI | Display virtual obligatorio (el display 0 es FLAG_SECURE) | Igual en concepto, distinta latencia |
-| Arquitectura | Solo x86_64 | aarch64 es la mayoría real (fuera de alcance hoy) |
+| Arquitectura | Solo x86_64 | aarch64 es la mayoría real: la matriz base M13/m18 se validó en teléfono físico aarch64 SM-G781U (2026-12-18, `FAILS=0`, log `$HOME/m18-validate/validate-clean.log`); M15/S2 P1/16 KiB en teléfono siguen pendientes. DroidLoom no emula aarch64. |
 
 ## Regla
 

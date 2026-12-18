@@ -417,6 +417,10 @@ class TemplateAndDesignTests(unittest.TestCase):
         self.assertIn("`SKIP`", self.design)
         self.assertIn("Pendiente", self.design_flat)
         self.assertIn("AVD/teléfono", self.design_flat)
+        self.assertIn("50210051238", self.design)
+        self.assertIn("e16c22a3", self.design)
+        self.assertIn("7e14176", self.design)
+        self.assertIn("pendientes de M15 con snapshot nuevo", self.design_flat)
 
 
 if __name__ == "__main__":

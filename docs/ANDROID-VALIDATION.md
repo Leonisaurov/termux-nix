@@ -3,15 +3,16 @@
 Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
 `397a4624…b004` / aarch64 `2d9bb67e…1094`):
 
-- `mode=full` runs `49985348325`, `50008970975`, `50153305530` y
-  `50175027554`: **FAILS=0** (único SKIP histórico: `pkg upgrade` no-op de
-  catálogo base sin dos versiones; el v1→v2 real se prueba en la fase D). La
-  fase D valida fixture `foo` v1/v2, `pkg install/upgrade/rollback`, `nix
-  profile upgrade --all/rollback`, conffile de usuario preservado, GC de
+- `mode=full` runs `49985348325`, `50008970975` y `50153305530` (más
+  `50175027554`, citado en la sesión previa sin log adjunto en el repo):
+  **FAILS=0** (único SKIP histórico: `pkg upgrade` no-op de catálogo base sin
+  dos versiones; el v1→v2 real se prueba en la fase D). La fase D valida
+  fixture `foo` v1/v2, `pkg install/upgrade/rollback`,
+  `nix profile upgrade --all/rollback`, conffile de usuario preservado, GC de
   generaciones/cierres, interrupción SIGKILL y recuperación, y concurrencia
   `pkg`+`nix profile` con `flock`.
 - `mode=bench`: `49985351993` (baseline), `49997853197` (post fast path
-  Python3), `50147135411` (segunda optimización) y **`50194438466`**
+  Python3) y `50147135411` (segunda optimización) históricos, y **`50194438466`**
   (bootstrap `m18`, tercera optimización): **`RESULTADO: BENCH OK`**. Última
   medición: `pkg_update` 4.335 s; `pkg_install_hello_cold` **8.202 s**
   (`maint_pre` 1.523 + `maint_post` 1.431 s); `pkg_install_ripgrep_cold`
@@ -22,33 +23,86 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   `activation_noop` **0.328 s** (`noop_check` 0.169 s); `pkg_upgrade_noop`
   **0.370 s** frío / **0.386 s** caliente (antes 22.34 s); `nix_store_gc`
   0.094 s.
-- `mode=m15`: `49965058332`, `50007064564`, `50154403273`, `50197783216` y
-  **`50198793747`** (commit `f5ac066`, bootstrap `m18`, **FAILS=0**): flujo
-  exclusivamente desde el flake publicado (`tarball+https`), `flake archive`,
-  hash de `lib.termuxpkgsBundle` contra el commit, store inicial sin
-  toolchain, `flake show/check` (check con build real de canarios), `nix run
-  #hello`, plantillas `default` (C/Bionic), `cxx` (libc++), `autotools`
-  (`autoreconf -fi`+`./configure`+`make install`), `cmake`, `meson`
-  (`recipes.meson` 1.12.1 pin sha256) y `python` (publicada en `6489b06`,
-  validación en curso); `nix develop`, `print-dev-env --json` (68 variables),
-  reutilización de store y sin `.deb` nuevos.
-- `mode=s2` `50154588355` (P1 parcial) y **`50197791076`** (commit `118bd11`,
-  bootstrap `m18`, **FAILS=0**, P1 completo): `ripgrep` adaptado
-  `autonomous` con referencias de grafo registradas/verificadas, `rg` real en
-  `env -i PATH=/system/bin`, `zlib` 1.4 adaptada y `zlib` 1.3.1 construida
-  coexistiendo con test C, perfiles alternos/rollback, GC adversarial,
-  `$PREFIX`/store original intactos y `/nix/store` colgante rechazado. Tras
-  revisión crítica (modo B) solo `s2-ripgrep` queda `verified-s2` (`x86_64`,
-  evidencia `50197791076`, snapshot `04bc74fc…`); `s2-zlib` sin verificar.
-- **Android 15 / 16 KiB**: `mode=smoke` API 35 `google_apis_ps16k` run
-  `50199932278` confirmó `PAGE_SIZE=16384` en el host AVD, pero la APK
-  oficial de Termux v0.118.3 falla al cargar su `libtermux-bootstrap.so`
-  (ELF alineado a 4 KiB): `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH`
-  (upstream, B22). Run `50201934411` usó fallback bajo `run-as` con
-  `/system/bin/tar`, pero el tar de toybox no pudo crear hijos dentro de
-  directorios 0555 del store; corregido en `1496327` relajando modos de
-  directorio en un tar de dispositivo y restaurando 0555 tras extraer; run
-  `50202656572` en curso.
+- `mode=m15` (flake publicado; ver más abajo): `49965058332`, `50007064564` y
+  `50154403273` (mecanismo previo/declarativo, históricos), `50197783216`
+  (citado sin detalle en `PROGRESS.md`), **`50198793747`** (commit `f5ac066`,
+  bootstrap `m18`, **FAILS=0**: flujo exclusivamente desde el flake publicado
+  `tarball+https`, `flake archive`, hash de `lib.termuxpkgsBundle`,
+  `flake show/check` con build real de checks canario, `nix run #hello`,
+  plantillas `default` C/Bionic, `cxx` libc++, `autotools`, `cmake` y `meson`
+  con `recipes.meson` 1.12.1 pin sha256; `nix develop`, `print-dev-env
+  --json` 68 variables, reutilización de store y sin `.deb` nuevos),
+  **`50202722848`** (commit `1496327`, **FAILS=0**, añade plantilla `python`
+  con `buildPythonApplication`) y **`50209211898`** (commit `a045b57`,
+  **FAILS=0**, wrapper Python por symlink con `readlink`, snapshot
+  `54c13c4d…`). Plantillas Rust/Go/Node/Java implementadas en
+  `nix/termuxpkgs/templates/` (`7e14176`/`72fa827`), **pendientes de validar
+  en M15 con snapshot nuevo** (no se declara PASS).
+- `mode=s2` (estado actual 2026-12-18): **ningún `verified-s2` vigente**.
+  Históricos: `50154588355` (commit `abb08f7`, P1 parcial inicial) y
+  **`50197791076`** (commit `118bd11`, bootstrap `m18`, x86_64 4 KiB,
+  **FAILS=0**, P1 completo): `ripgrep` adaptado `autonomous` con referencias
+  de grafo registradas/verificadas, `rg` real en `env -i PATH=/system/bin`,
+  `zlib` 1.4 adaptada y `zlib` 1.3.1 construida coexistiendo con test C,
+  perfiles alternos/rollback, GC adversarial, `$PREFIX`/store original
+  intactos y `/nix/store` colgante rechazado. Tras revisión crítica (modo B)
+  `s2-ripgrep` fue `verified-s2` sobre el artefacto previo, pero al fijar
+  patchelf 0.19.3 (hashes `38861b17…`/`3acab15a…`) el binding se invalida y
+  queda `static:autonomous` hasta nuevo P1. `s2-zlib` está clasificando
+  `autonomous` pendiente de P1; el run `50217416621` falló solo porque la
+  receta exigía `path-adaptable` y CI lo promueve a `autonomous`; corregido,
+  pendiente de nuevo run (sin PASS nuevo). No se declara `verified-s2`.
+- **Android 15 / 16 KiB**: el flujo normal con la APK oficial v0.118.3 sigue
+  **pendiente upstream** (B22). Histórico: run `50199932278` (AVD API 35
+  `google_apis_ps16k`) confirmó `PAGE_SIZE=16384` en el host, pero la APK
+  oficial de Termux v0.118.3 falla al cargar su `libtermux-bootstrap.so` (ELF
+  alineado a 4 KiB): `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH`
+  (upstream, B22). El fallback `ci/termux-16k-extract.sh` bajo `run-as` pasó
+  por diagnóstico en `50201934411` (tar de toybox y dirs 0555), `50202656572`
+  (red bloqueada al uid app), `50203978377` (`builtins.currentSystem`
+  inexistente en 2.36) y `50204613660` (carrera `files/home`); el run
+  **`50205220141` success `FAILS=0`** validó `PAGE_SIZE=16384`, 1502 segmentos
+  ELF64 LOAD ≥16 KiB, `nix`/`nix-store` 2.36.0, prefetch local, `nix eval
+  1+1=2`, `builtins.storeDir` y flake search local (SKIP honestos de red con
+  `SMOKE_LOCAL_ONLY=1`); el fallback deja directorios internos del store
+  posiblemente 0755 (solo validación de ejecución, no store inmutable/GC) y
+  el AVD x86_64 emula 16 KiB (no es aarch64 real). **APK master**:
+  `ci/build-termux-16k-apk.sh` + `ci/verify-apk-16k.sh` (commit pineado
+  `e2b18af452cd4a67e349e85a2de74b226613717b`) compiló/verificó la APK en el
+  run `50216747519` (ELF ≥16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`),
+  pero el smoke falló por DNS/apt de `termux-prepare.sh` (no por la APK);
+  corregido en `31f5e6a` y rerun `50217694942` **en curso** (no se declara
+  PASS del flujo master hasta `FAILS=0`).
+- **Teléfono físico aarch64 (SM-G781U, Android 13 SDK 33, aarch64, SELinux
+  Enforcing verificado por adb shell, Seccomp 2, PAGE_SIZE 4096) —
+  validado m18**: bootstrap `m18` aarch64 `2d9bb67e…1094` instalado por swap
+  firmado (prefijo anterior en `usr-n`, home conservado);
+  `dev/device-validate-m13.sh --with-interrupt` pasada limpia
+  **`RESULTADO: FAILS=0`** (63 PASS, 1 SKIP SELinux por permisos de app; log
+  `$HOME/m18-validate/validate-clean.log`): `pkg update/install hello/remove/
+  rollback`, `nix profile add/remove/rollback`, `pkg rollback` ripgrep,
+  upgrade no-op, perfil adicional, GC, `nix profile upgrade --all` sobre
+  perfil compartido (rc=0, sin actualizaciones pendientes), firmas de caché
+  (`nix store verify --sigs-needed 1` hello/ripgrep/jq), flake remoto
+  `tarball+https` con `narHash` y jq desde caché firmada, interrupción
+  SIGKILL de `pkg install git` + recuperación y
+  `nix-store --verify --check-contents`. Sonda syscall con letales
+  `openat2`/`fchmodat2`/`clone3`/... en `$HOME/m18-syscall-probe.json`.
+  Límite honesto: la actualización real v1→v2 sobre perfil compartido está
+  verificada en AVD x86_64 (fase E `50153305530`); en el teléfono se repitió
+  `nix profile upgrade --all` no-op.
+- **Benchmark físico m18** (`ci/android-bench.sh`, **`RESULTADO: BENCH OK`**):
+  `pkg_update` 5.119 s, `pkg_install_hello_cold` 27.446 s (plan 8.276 /
+  delta_scan 8.307 / link 4.744 / compact 3.562), `pkg_install_ripgrep_cold`
+  25.740 s, `git_deps_cold` 26.050 s, `pkg_upgrade_noop` 2.459 s / warm
+  2.434 s, `resolve_flake_hello` 0.231 s, `pkg_reinstall_hello` 10.930 s,
+  `pkg_remove_ripgrep` 25.130 s, `pkg_install_ripgrep_warm` 25.684 s,
+  `pkg_remove_hello` 24.319 s, `pkg_rollback` 21.135 s,
+  `nix_profile_add_ripgrep` 20.657 s, `activation_activate` 1.540 s /
+  `activation_noop` 1.539 s (`noop_check` 1.001/0.998 s) y `nix_store_gc`
+  0.596 s. El teléfono ejecuta scripts del bootstrap `m18` (las optimizaciones
+  de `5731c56` aún no están en ese binario) y es más lento que el AVD x86_64;
+  no usar tiempos AVD como si fueran del teléfono.
 
 Este documento describe el procedimiento, las entradas y lo que verifica; no
 contiene resultados inventados. Los resultados se registran también en
@@ -239,46 +293,53 @@ Notas de interpretación:
 ## `ci/android-m15.sh` (modo `m15`)
 
 Valida en Android derivaciones nativas de `termuxpkgs` y el toolchain del
-catálogo, usando la copia de `nix/termuxpkgs` del **commit bajo prueba**
-(empujada por el workflow a `$HOME/android-m15-termuxpkgs`; el script exige
-esa copia y comprueba `LD_LIBRARY_PATH = ldLibraryPath`), no la copia del
-flake publicado:
+catálogo **exclusivamente desde el flake publicado** por
+`tarball+https://.../termux-flake.tar.gz` (desde `50198793747`), sin copia de
+`nix/termuxpkgs` del checkout de CI:
 
 1. Instala el bootstrap normal (`android-full.sh --install-only`) si el
    prefijo no lo tiene y entra en sesión de login de Termux.
-2. `pkg update` sincroniza snapshot/flake; verifica el flake local y la copia
-   de `nix/termuxpkgs` del repositorio.
-3. `nix build termux#bash termux#coreutils` materializa el builder.
-4. Calcula el cierre transitivo de `clang binutils make pkg-config patchelf`
-   desde `deps` de `catalog.json` (fallback medido si faltan `deps`/raíces),
-   lo prefetcha con `curl` a una cache local `file://` (narinfo+NAR firmados
-   de la cache publicada; Nix sigue con `require-sigs`/`trusted-public-keys`,
-   `fallback=false`) y hace `nix build` de las 35 salidas.
-5. Prepara en `$HOME` sysroot (`ndk-sysroot`) y resource-dir (`clang` +
-   `libcompiler-rt`) fusionados con symlinks; crea un flake de proyecto con
-   `termux` como input `path:` local y `tp.mkDerivation`/`tp.mkShell`:
-   derivación trivial (`#native`), proyecto C real `hello.c`+`Makefile`
-   compilado con `clang`/`binutils`/`make`/`lld`, y `apps.default`.
-6. `nix build` del C debe producir ELF y ejecutarlo sin `LD_LIBRARY_PATH`
-   extra (`termuxpkgs-c-ok`); un parser ELF64 de la sección dinámica verifica
-   que no hay `DT_RPATH`/`DT_RUNPATH` ajeno a `$ORIGIN` y se escanean bytes
-   prohibidos (`$PREFIX/lib`, sysroot, resource). `nix develop` de `mkShell`
-   verifica PATH/coreutils y `shellHook`.
+2. `pkg update` sincroniza snapshot/flake. El workflow pasa
+   `M15_EXPECT_TERMUXPKGS_SHA256` (calculado con `scripts/termuxpkgs-hash.py`)
+   y el script verifica `termuxpkgs.sha256`/`lib.termuxpkgsBundle` contra ese
+   hash; si el snapshot es anterior al commit o no coincide, falla claro.
+3. `nix flake metadata`/`flake show --all-systems`/`flake check` del flake
+   publicado (`flake check` con build real de checks canario), `nix run
+   #hello`, y verifica que el store inicial no trae el toolchain con
+   `require-sigs = true`.
+4. Por cada plantilla (`default`, `cxx`, `autotools`, `cmake`, `meson`,
+   `python`): `flake init -t <publicado>#<plantilla>`, `flake lock` con el
+   input reescrito a `tarball+https` (sin registro local, `narHash`),
+   `nix build` y ejecución real. Cubre C/Bionic, C++/libc++, Autoconf/
+   Automake (`autoreconf -fi`+`./configure`+`make install`), CMake real,
+   Meson/Ninja con `recipes.meson` 1.12.1 pin sha256 y Python
+   (`buildPythonApplication`, ejecución directa y por symlink con
+   `readlink`).
+5. Comprueba materialización automática del toolchain desde la cache firmada
+   sin `.deb` nuevos, ausencia de `$PREFIX/lib`/RUNPATH ajeno, ejecución con
+   `env -u LD_LIBRARY_PATH`, `nix develop` no interactivo y
+   `print-dev-env --json` (68 variables), y repite el build comparando
+   `outPath`, manifiesto del store idéntico y log sin `downloading`/`copying
+   path`. `NIX_CONFIG` del runner usa `http2=false`, `http-connections=4`,
+   `max-substitution-jobs=4`, `connect-timeout=10`,
+   `stalled-download-timeout=30` y `filetransfer-retry-attempts=3`, con
+   `timeout -k`.
 
-Evidencia: `49965058332`/`50007064564`/`50154403273` (mecanismo previo y
-declarativo, `FAILS=0`) y, ya **exclusivamente desde el flake publicado**,
-`50198793747` (`f5ac066`) y `50202722848` (`1496327`) con bootstrap `m18`
-(`FAILS=0`): `flake archive` + hash de `lib.termuxpkgsBundle`, store inicial
-sin toolchain, `flake show/check` (checks reales), `nix run #hello`,
-plantillas default/C, cxx, autotools, cmake, meson (receta `recipes.meson`
-1.12.1 pin sha256) y python (`buildPythonApplication`), `nix develop`,
-`print-dev-env --json` (68 variables), reutilización de store y sin `.deb`
-nuevos. El bloque histórico `Preparar sysroot/resource` descrito arriba ya
-no se ejecuta: el script actual usa exclusivamente `tarball+https` del flake
-publicado y exige que `M15_EXPECT_TERMUXPKGS_SHA256` coincida con el
-snapshot. Pendiente: aarch64 real/teléfono, resto de lenguajes
-(Node/Rust/Go/Java), build de checks del catálogo completo y Android 15
-16 KiB con flujo normal de Termux.
+Evidencia vigente: `50198793747` (commit `f5ac066`, bootstrap `m18`,
+`FAILS=0`: flake publicado, C/C++/Autoconf/CMake/Meson, `nix run`, `flake
+check` real, `nix develop`, `print-dev-env --json`, reutilización de store),
+`50202722848` (commit `1496327`, `FAILS=0`, añade plantilla Python) y
+`50209211898` (commit `a045b57`, `FAILS=0`, wrapper Python por symlink,
+snapshot `54c13c4d…`). Mecanismo anterior (copia de `nix/termuxpkgs` del
+checkout, prefetch local manual y sysroot/resource en `$HOME`) quedó validado
+en `49965058332`/`50007064564`/`50154403273` (`FAILS=0`) y es **histórico**:
+el script actual no lo ejecuta. **Estado vigente (2026-12-18)**: las
+plantillas Rust/Go/Node/Java están implementadas y expuestas en el flake
+(`7e14176`/`72fa827`) pero **pendientes de validar en M15 con un snapshot
+nuevo** (no se declara PASS); aarch64 en AVD/teléfono para M15, build de
+checks del catálogo completo y Android 15 16 KiB con flujo normal de Termux
+(B22) siguen pendientes. El teléfono físico aarch64 sí validó la matriz base
+m18 (ver arriba), no así M15/S2 P1/16 KiB.
 
 ## Estado de plataformas / API y de los scripts nuevos
 
@@ -305,7 +366,7 @@ snapshot. Pendiente: aarch64 real/teléfono, resto de lenguajes
   `mode=full`/`m15` en 16 KiB con Termux normal siguen pendientes de una APK
   upstream compatible; el AVD x86_64 emula páginas de 16 KiB, no es aarch64
   real.
-  **Implementado para CI (pendiente de ejecución, sin PASS declarado)**:
+  **Implementado y parcialmente verificado (2026-12-18)**:
   `ci/build-termux-16k-apk.sh` construye en Actions `termux/termux-app` en el
   commit pineado `e2b18af452cd4a67e349e85a2de74b226613717b` (NDK
   `29.0.14206865`, `compileSdk 36`, tarball del commit, solo `CI=true`) y
@@ -315,12 +376,32 @@ snapshot. Pendiente: aarch64 real/teléfono, resto de lenguajes
   por ABI) y `zipalign -c -P 16 4` (fail-closed con `REQUIRE_ZIPALIGN=1`). El
   workflow expone `termux_apk_source=master` y `termux_app_commit` (default el
   SHA pineado); con `master` instala esa APK verificada y no usa el fallback
-  `ci/termux-16k-extract.sh`, que queda solo para `source=release`. Este
-  camino aún no se ha ejecutado en CI: no hay run ni resultado que declarar.
-- **aarch64 físico (SM-G781U, Android 13)**: **pendiente**; el script nuevo
-  `dev/device-validate-m13.sh` existe y sustituye la base M11, pero **no se
-  ha ejecutado todavía** en el teléfono (sin log/evidencia). Requiere que el
-  usuario lo lance cuando el dispositivo esté disponible (es reanudable).
+  `ci/termux-16k-extract.sh`, que queda solo para `source=release`. La APK
+  master se compiló/verificó en el run `50216747519` (ELF ≥16 KiB, bootstrap
+  `2026.02.12-r1`, `zipalign OK`), pero el smoke falló por DNS/apt de
+  `termux-prepare.sh` (no por la APK); corregido en `31f5e6a` y rerun
+  `50217694942` **en curso**. No se declara PASS del flujo master hasta que
+  haya `FAILS=0`.
+- **aarch64 físico (SM-G781U, Android 13 SDK 33, aarch64)**: **validado m18
+  (2026-12-18)**. `dev/device-validate-m13.sh --with-interrupt` con bootstrap
+  `m18` aarch64 `2d9bb67e…1094` instalado por swap firmado (prefijo anterior
+  en `usr-n`, home conservado; SELinux `Enforcing` verificado por adb shell,
+  `Seccomp: 2`, `PAGE_SIZE 4096`) dio **`RESULTADO: FAILS=0`** (63 PASS,
+  1 SKIP por permisos de app para consultar SELinux; log
+  `$HOME/m18-validate/validate-clean.log`): `pkg update/install hello/remove/
+  rollback`, `nix profile add/remove/rollback`, `pkg rollback` ripgrep,
+  upgrade no-op, perfil adicional, GC, `nix profile upgrade --all` sobre el
+  perfil compartido (rc=0, sin actualizaciones pendientes), firmas de caché
+  (`nix store verify --sigs-needed 1` hello/ripgrep/jq), flake remoto
+  `tarball+https` con `narHash` y jq desde cache firmada, interrupción SIGKILL
+  de `pkg install git` + recuperación y `nix-store --verify --check-contents`.
+  Sonda syscall con letales `openat2`/`fchmodat2`/`clone3`/... en
+  `$HOME/m18-syscall-probe.json`. Límite: la actualización real v1→v2 sobre
+  perfil compartido está verificada en AVD x86_64 (fase E `50153305530`); en
+  el teléfono se repitió `nix profile upgrade --all` no-op. M15/S2 P1/16 KiB
+  en teléfono siguen pendientes. El teléfono ejecuta scripts del bootstrap
+  `m18` (las optimizaciones de `5731c56` aún no están en ese binario) y su
+  benchmark es más lento que el AVD x86_64 (ver arriba).
 - **Matriz CLI en runner Linux (`ci/cli-compat.sh`)**: **ejecutada en CI**
   (`flake-eval` run `50139759319`, x86_64 y aarch64): `PASS=54 SKIP=2
   FAIL=0` en ambas; valida Nix 2.36 oficial con store lógico Termux, no
@@ -398,8 +479,10 @@ Casos cubiertos y expectativa:
 
 ## `dev/device-validate-m13.sh` (teléfono físico aarch64)
 
-Script nuevo (no ejecutado todavía en el SM-G781U; **pendiente** de log real)
-basado en `dev/device-validate-m11.sh`, para M13: una transacción agrupada,
+Script reanudable (actualizado en `dcdccc1`; **ejecutado en el SM-G781U el
+2026-12-18 con bootstrap m18**; log `$HOME/m18-validate/validate-clean.log`,
+`RESULTADO: FAILS=0`, 63 PASS, 1 SKIP por permisos de app), basado en
+`dev/device-validate-m11.sh`, para M13: una transacción agrupada,
 reanudable y con log en disco, segura para uid de app sin root. **No** usa
 `pm clear`, no desinstala Termux, no toca root/SELinux/seccomp, no ejecuta
 builds ni rutas del host, y solo hace `rm -f` de su pid temporal.
@@ -448,6 +531,9 @@ bash dev/device-validate-m13.sh --with-interrupt # incluye SIGKILL a pkg install
   tamaño del store, `pkg list-installed`) y comprobación de que
   uid/arch/SELinux/Seccomp no cambian.
 - Salida: `PASS`/`FAIL`/`SKIP` y `RESULTADO: FAILS=N` (exit code = FAILS).
-  Resultado esperado según P0-12: `FAILS=0` en el log del teléfono con
-  `uid` de app, SELinux `Enforcing` y `Seccomp: 2`. **Estado actual: no
-  ejecutado; pendiente de lanzarlo y adjuntar el log.**
+  Resultado vigente (2026-12-18, bootstrap m18 aarch64 `2d9bb67e…1094`):
+  **`RESULTADO: FAILS=0`**, 63 PASS y 1 SKIP honesto de SELinux por permisos
+  de app; log `$HOME/m18-validate/validate-clean.log`; sonda syscall en
+  `$HOME/m18-syscall-probe.json`. Límite: la actualización real v1→v2 sobre
+  perfil compartido no se repitió en teléfono (solo `nix profile upgrade
+  --all` no-op); sigue verificada en AVD x86_64 (`50153305530`).

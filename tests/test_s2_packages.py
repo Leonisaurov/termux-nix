@@ -1143,8 +1143,10 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "termux-nix-activate", "termux-nix-profile-hook",
             "is_s2_package", "complete_closure", "conviven",
             "s2-packages.json", "s2-packages.tsv", "fail-closed",
+            "50197791076", "s2-ripgrep", "s2-zlib", "x86_64 4 KiB",
             "binarySha256", "substitute false", "nix copy --to",
-            "artifactSha256", "P1-publicado", "termux#s2-ripgrep",
+            "artifactSha256", "50217416621", "static:autonomous",
+            "P1-publicado", "termux#s2-ripgrep",
             "nix store verify --sigs-needed 1",
         ):
             self.assertIn(needle, text)

@@ -339,6 +339,13 @@ class DocsValidacionAndroidTests(unittest.TestCase):
         self.assertIn("Android 15", self.text)
         self.assertIn("16 KiB", self.text)
         self.assertIn("aarch64", self.text)
+        self.assertIn("50205220141", self.text)
+        self.assertIn("50197791076", self.text)
+        self.assertIn("50194438466", self.text)
+        self.assertIn("63 PASS", self.text)
+        self.assertIn("m18-validate/validate-clean.log", self.text)
+        self.assertIn("50216747519", self.text)
+        self.assertIn("50217694942", self.text)
         self.assertRegex(self.text, r"Android 15[\s\S]{0,800}pendiente")
         self.assertRegex(
             self.text,

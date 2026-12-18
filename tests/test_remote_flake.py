@@ -655,7 +655,10 @@ class StaticIntegrationTests(unittest.TestCase):
         for needle in ("termux-multiarch", "flake-<arch>-<sid>.tar.gz",
                        "narHash", "pins/", "prune-snapshots.py",
                        "verify-pins.py", "B13", "B14", "R2", "B2", "S3",
-                       "no promete", "GitHub Releases", "20"):
+                       "no promete", "GitHub Releases", "20",
+                       "50210051238", "e16c22a3", "54c13c4d",
+                       "79f753bf", "64c31ff3", "audit-retention",
+                       "pendiente"):
             self.assertIn(needle, doc)
         pins_readme = (ROOT / "pins" / "README.md").read_text()
         self.assertIn("pins/*.json", pins_readme)

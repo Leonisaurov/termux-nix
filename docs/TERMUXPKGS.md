@@ -29,9 +29,11 @@ extra y sin RUNPATH ajeno a `$ORIGIN`/store. La plantilla Python
 (`buildPythonApplication`) está publicada desde el commit `6489b06` y
 validada en AVD por `mode=m15` runs `50202722848` y `50209211898`
 (`FAILS=0`: wrapper con `readlink` para symlinks, ejecución directa y por
-symlink `termuxpkgs-python-ok` sin `LD_LIBRARY_PATH`). aarch64 real, teléfono
-físico y alineación 16 KiB siguen pendientes; no se declara validado en
-dispositivo hasta la matriz P1 en teléfono.
+symlink `termuxpkgs-python-ok` sin `LD_LIBRARY_PATH`). El teléfono físico
+aarch64 validó la matriz base M13/m18 (`dev/device-validate-m13.sh
+--with-interrupt`, `FAILS=0`, 63 PASS, 1 SKIP; log
+`$HOME/m18-validate/validate-clean.log`), pero **M15 y 16 KiB en teléfono y
+aarch64 en AVD siguen pendientes**; no se declara validado M15 en dispositivo.
 
 ## Objetivo y alcance
 
@@ -241,29 +243,37 @@ mínimos. `toolchain` contiene las derivaciones `sysroot`, `resourceDir`,
   de enlace estático). Las derivaciones del toolchain son `inputDrvs` reales de
   cada `mkDerivation` (vía `CC`/`CXX`, `PATH`, `LD_LIBRARY_PATH` y
   `TERMUXPKGS_SYSROOT`/`TERMUXPKGS_RESOURCE_DIR`).
-  `ci/android-m15.sh` ya **no** hace prefetch manual con `curl` ni prepara
-  sysroot/resource en `$HOME`: comprueba que el store inicial no trae el
+  `ci/android-m15.sh` (flujo vigente desde `50198793747`) **no** usa prefetch
+  manual con `curl`, no prepara sysroot/resource en `$HOME` ni copia
+  `nix/termuxpkgs` del checkout: entra por
+  `nix flake metadata tarball+https://.../termux-flake.tar.gz`, y el workflow
+  pasa `M15_EXPECT_TERMUXPKGS_SHA256` (calculado con
+  `scripts/termuxpkgs-hash.py`); el script verifica `termuxpkgs.sha256` y
+  `lib.termuxpkgsBundle` contra ese hash y falla claro si el snapshot es
+  anterior al commit o no coincide. Comprueba que el store inicial no trae el
   toolchain, verifica `require-sigs = true` y lanza un `nix build` del
   proyecto para que Nix resuelva y sustituya el cierre desde la cache firmada.
   El test C real (con biblioteca dinámica y `$ORIGIN`) se ejecuta sin
   `LD_LIBRARY_PATH` extra; el parser ELF64 dinámico comprueba que no hay
   `DT_RPATH`/`DT_RUNPATH` fuera de `$ORIGIN` o del store Nix (`$PREFIX/nix/
   store/` o `/nix/store/`). El runner incluye C++ y proyectos `configure`/
-  CMake/Meson (estos dos últimos solo si `cmake`/`meson` están en el catálogo
+  CMake/Meson (los dos últimos solo si `cmake`/`meson` están en el catálogo
   publicado; si faltan se reporta SKIP honesto, y si fallan al construir,
-  FAIL). `NIX_CONFIG` del runner usa `http2=false`, `http-connections=4`,
-  `max-substitution-jobs=4`, `connect-timeout=10`,
-  `stalled-download-timeout=30` y `filetransfer-retry-attempts=3`, con
-  `timeout -k` en los `nix build`/`nix develop` para que un SIGTERM atrapado
-  no bloquee el job. El workflow empuja `nix/termuxpkgs` del commit bajo prueba
-  a `$HOME/android-m15-termuxpkgs` y el script exige esa copia (no la del
-  flake publicado en el snapshot, que puede ser anterior), comprobando que
-  contiene el export `LD_LIBRARY_PATH = ldLibraryPath` y el toolchain
-  declarativo (`TERMUXPKGS_SYSROOT`). La validación del diseño nuevo está en
-  `50154403273` (AVD x86_64, `FAILS=0`) y CI `50154723369`; los runs
-  `50007064564`/`49965058332` corresponden al mecanismo anterior con prefetch
-  manual. La alineación de 16 KiB en Android 15+ y aarch64/teléfono real
-  siguen pendientes; ver limitaciones.
+  FAIL), además de la plantilla Python (`buildPythonApplication`) y su
+  ejecución directa y por symlink con `readlink`. `NIX_CONFIG` del runner usa
+  `http2=false`, `http-connections=4`, `max-substitution-jobs=4`,
+  `connect-timeout=10`, `stalled-download-timeout=30` y
+  `filetransfer-retry-attempts=3`, con `timeout -k` en los `nix build`/`nix
+  develop` para que un SIGTERM atrapado no bloquee el job. Validación vigente
+  en AVD x86_64 (`FAILS=0`): `50198793747` (commit `f5ac066`, bootstrap `m18`:
+  plantillas default/cxx/autotools/cmake/meson), `50202722848` (commit
+  `1496327`, añade plantilla Python) y `50209211898` (commit `a045b57`,
+  wrapper Python por symlink, snapshot `54c13c4d…`). Mecanismo anterior
+  (prefetch manual/copia del checkout) validado en `50154403273` (AVD, C/C++/
+  `nix develop`/`print-dev-env`) y runs `49965058332`/`50007064564`, hoy
+  histórico. La alineación de 16 KiB en Android 15+ y **M15** en
+  aarch64/teléfono siguen pendientes (la base M13/m18 del teléfono sí está
+  validada); ver limitaciones.
 - **Shebangs y nombres**: un shebang hacia el store de Termux puede superar
   el límite clásico de 255 bytes del kernel Android; se recomienda nombres
   cortos y wrappers (ver `docs/ANDROID-CONSTRAINTS.md`). `setup.sh` reescribe
@@ -425,11 +435,12 @@ Mantiene `NIX_CONFIG` conservador (`http2=false`, `http-connections=4`,
 
 El presupuesto de `timeout` literales del script suma **3300 s** (<7200 s;
 máximo 600 s por comando). La validación en AVD `mode=m15` de este flujo
-requiere un **snapshot publicado nuevo** (con `termuxpkgs.sha256` y las
-plantillas nuevas) antes de lanzar el workflow; sin él el script falla de
-forma explícita en la verificación de hash en lugar de dar un PASS falso con
-una biblioteca anterior. `ci/flake-eval.sh` invoca
-`nix/termuxpkgs/tests/eval-smoke.sh`.
+requiere un **snapshot publicado con `termuxpkgs.sha256` y las plantillas
+esperadas** cuyo hash coincida con `M15_EXPECT_TERMUXPKGS_SHA256`; si falta o
+es anterior al commit, el script falla de forma explícita en la verificación
+de hash en lugar de dar un PASS falso con una biblioteca anterior. Validado
+así en `50198793747`, `50202722848` y `50209211898`; `ci/flake-eval.sh`
+invoca `nix/termuxpkgs/tests/eval-smoke.sh`.
 
 ## Plantillas de lenguajes (Rust/Cargo, Go, Node.js/npm, Java/OpenJDK)
 
@@ -438,9 +449,10 @@ expuestas por `gen-flake.py`; **pendientes de validación en AVD con un
 snapshot nuevo** (`mode=m15`). No se declara PASS de estas plantillas hasta
 ejecutar el workflow con el flake publicado que las incluya.
 
-Catálogo publicado x86_64 consultado (`cache/x86_64/catalog.tsv` y snapshot
-`termux-flake.tar.gz` con `catalog.json`: 2466 paquetes,
-`generated=2026-12-17T04:46:34Z`):
+Catálogo publicado x86_64 consultado para esta implementación (`cache/x86_64/catalog.tsv`
+y snapshot `termux-flake.tar.gz` con `catalog.json`: 2466 paquetes,
+`generated=2026-12-17T04:46:34Z`; consulta histórica previa a la segunda
+tanda B16, cuyo snapshot vigente expone 2549 paquetes/515 gaps):
 
 | Herramienta | En flake publicado | Detalle |
 | --- | --- | --- |
@@ -503,15 +515,15 @@ builds del catálogo.
 Objetivo P1: derivaciones nativas reales sobre el catálogo, sin glibc ni
 sandbox, verificadas con Nix 2.36 real.
 
-| P1 | Criterio de aceptación | Estado en este cambio |
+| P1 | Criterio de aceptación | Estado vigente (2026-12-18; histórico por runs) |
 | --- | --- | --- |
-| Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android`, con `inputDrvs` reales del catálogo | **Validado en AVD** (`49965058332` y `50154403273`, `mode=m15`, `FAILS=0`); CI `eval-smoke` (`50139759319`/`50154723369`) comprueba contexto `appendContext`, `inputDrvs` de hello y `meta` sin contexto |
+| Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android`, con `inputDrvs` reales del catálogo | **Validado en AVD** (`49965058332` y `50154403273` históricos; flujo publicado `50198793747`/`50202722848`/`50209211898`, `mode=m15`, `FAILS=0`); CI `eval-smoke` (`50139759319`/`50154723369`/`50202187634`/`50203978189`) comprueba contexto `appendContext`, `inputDrvs` de hello y `meta` sin contexto |
 | `mkDerivation` | `pname/version/src/patches/inputs/flags/outputs/meta/passthru/dont*` y `overrideAttrs` evaluables | **Validado** en AVD run `49965058332` y CI run `49947196039` |
-| `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Validado** en AVD run `49965058332`: `nix develop ... --command bash -c` con coreutils en PATH y `shellHook` del mkShell |
-| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y ELF ejecuta sin `LD_LIBRARY_PATH` ni RUNPATH mutable | **Validado en AVD x86_64** (`mode=m15` run `50154403273`, commit `1b075c1`, `FAILS=0`): store inicial sin raíces del toolchain, materialización automática desde cache firmada sin `.deb` nuevos, C real con biblioteca dinámica (`tp-c`), C++ con libc++ (`tp-cxx`), configure/Makefile, `nix develop`, RUNPATH solo `$ORIGIN`/store. Validación previa con prefetch manual en `50007064564`. CMake/Meson/Ninja SKIP honestos (paquetes ausentes del catálogo); aarch64/teléfono/16 KiB pendientes |
-| Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`49965058332` y `50007064564`): `nix develop` de `mkShell` con bash/coreutils en PATH y `shellHook`; C/make/Makefile reales validados en el mismo run |
-| Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Validado parcialmente en AVD x86_64** (`50007064564`): build C real desde fuentes/Makefile con el toolchain del catálogo sin recompilar el catálogo; derivación trivial y `mkShell` también; aarch64/teléfono y paquetes del catálogo siguen S1 |
-| Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: fachadas y `gen-flake.py` mantienen el mismo outPath firmado; añaden `packages.tsv`, `termuxpkgs/`, `templates/`, `apps`, `devShells` y `lib.termuxpkgs` sin `.deb` en evaluación |
+| `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Validado** en AVD run `49965058332` y en `mode=m15` `50198793747`/`50202722848` (`nix develop` y `print-dev-env --json` con 68 variables): coreutils en PATH y `shellHook` |
+| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y ELF ejecuta sin `LD_LIBRARY_PATH` ni RUNPATH mutable | **Validado en AVD x86_64**: `50154403273` (mecanismo declarativo previo) y flujo exclusivamente publicado `50198793747` (`f5ac066`, m18, `FAILS=0`): store inicial sin raíces del toolchain, materialización automática desde cache firmada sin `.deb` nuevos, C real con biblioteca dinámica (`tp-c`), C++ con libc++ (`tp-cxx`), Autoconf/Automake (`autoreconf -fi`+`./configure`+`make install`), CMake real, Meson/Ninja con `recipes.meson` 1.12.1 pin sha256 y Python (`50202722848`/`50209211898`); RUNPATH solo `$ORIGIN`/store. Mecanismo previo con prefetch manual en `50007064564` (histórico). M15 en aarch64/teléfono y 16 KiB pendientes (base M13/m18 del teléfono validada) |
+| Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`49965058332`, `50007064564` históricos; `50198793747`/`50202722848` flujo publicado): `nix develop` de `mkShell` con bash/coreutils en PATH y `shellHook`; `print-dev-env --json` (68 variables); C/make/Makefile reales validados |
+| Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Validado en AVD x86_64** (`50007064564` y flujo publicado `50198793747`/`50202722848`/`50209211898`): build C/C++/Autotools/CMake/Meson/Python desde fuentes con el toolchain del catálogo sin recompilar el catálogo; derivación trivial y `mkShell` también; aarch64/teléfono y paquetes del catálogo siguen S1 |
+| Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: fachadas y `gen-flake.py` mantienen el mismo outPath firmado; añaden `packages.tsv`, `termuxpkgs/`, `templates/`, `apps`, `devShells` y `lib.termuxpkgs` sin `.deb` en evaluación; reutilización de store verificada en `50198793747` (mismo outPath, sin descargas) |
 
 ## Limitaciones honestas
 
@@ -522,8 +534,9 @@ sandbox, verificadas con Nix 2.36 real.
   Automake, CMake, Meson/Ninja, `nix develop`, `print-dev-env --json`,
   `nix run #hello`, `flake check` con build real de checks canario y
   reutilización de store; plantilla Python validada en `50202722848` y
-  `50209211898` (también por symlink). Quedan pendientes: aarch64 en
-  AVD/teléfono real, alineación 16 KiB y validación M15 de las plantillas
+  `50209211898` (también por symlink). Quedan pendientes: aarch64 en AVD,
+  M15/16 KiB en teléfono (la matriz base M13/m18 del teléfono se validó el
+  2026-12-18 con `FAILS=0`) y validación M15 de las plantillas
   Rust/Go/Node/Java (implementadas y con snapshot nuevo pendiente; el
   snapshot publicado actual ya expone `rust`/`rust-std-*`, `golang`,
   `nodejs`/`nodejs-lts`, `openjdk-17` y `openjdk-21`, pero no `npm`) y build
@@ -550,7 +563,8 @@ sandbox, verificadas con Nix 2.36 real.
   dinámico); layouts validados en x86_64: `ndk-sysroot` (`include/`+`lib/`),
   `libcompiler-rt` (`lib/clang/*/lib/linux/libclang_rt.builtins-*.a`),
   `clang` (`lib/clang/*/include/stddef.h` y `bin/clang`), `lld/bin/ld.lld`.
-  aarch64/teléfono real, 16 KiB y otros layouts quedan pendientes.
+  aarch64/teléfono real para M15 y 16 KiB, y otros layouts quedan pendientes
+  (la base M13/m18 del teléfono ya se validó).
 - **Contexto de derivación materializado en evaluación**: forzar
   `outPath`/`drvPath` de un paquete ejecuta `seq`/`deepSeq` y `builtins.toFile`
   para su cierre de `.drv` (archivos de texto, no outputs ni `.deb`). `nix

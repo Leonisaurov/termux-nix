@@ -1,11 +1,23 @@
 # Flake remoto oficial multiarch (`termux-multiarch`)
 
-Estado: implementado en el repo (M16) — generación offline testeada, publicación
-cableada en `publish-cache.sh`/Pages, validación real en
-`ci/flake-remote-official.sh` y workflow dispatch `remote-flake.yml`. La
-ejecución real en CI contra el agregador publicado queda pendiente de lanzar
-`remote-flake.yml` tras fusionar; todo lo que sigue distingue lo implementado
-de lo que solo se puede afirmar tras ese run.
+Estado vigente (2026-12-18, tras merge de ampliaciones B13/B14): **implementado
+en el repo y con último run verde de CI Linux x86_64 del estado previo**
+(`remote-flake` `50210051238`, `RESULTADO: FAILS=0 SKIPS=0`, agregador
+`e16c22a3…`, snapshots inmutables `54c13c4d…`/`79f753bf…`, histórico
+`64c31ff3…`; previos verdes `50198801351`, `50202849360` y `50204027113`).
+Además están implementados y cubiertos por tests offline, pero **sin run
+nuevo de `remote-flake` tras el merge** (se declara pendiente; no se afirma
+PASS nuevo): `scripts/audit-retention.py`, retención cableada en
+`publish-cache.sh`, snapshot firmado gateado, `git+https` explícito y par de
+versiones históricas (más coherencia del agregador y 404 vs red). Límites:
+runner Linux x86_64 (no Bionic/SELinux/seccomp Android); auditoría de
+retención real de NAR (B14) implementada pero la retención física sigue
+dependiendo de GitHub/exportación; validación del agregador en AVD/teléfono
+pendiente. Texto inicial de M16 (histórico, antes de ejecutar el workflow):
+«la ejecución real en CI contra el agregador publicado queda pendiente de
+lanzar `remote-flake.yml` tras fusionar»; ese primer run histórico existe
+(`50210051238`), pero las ampliaciones posteriores siguen pendientes de su
+run.
 
 ## Forma del flake agregador
 
@@ -139,7 +151,10 @@ ver `docs/FLAKE-DESIGN.md`.
    tests offline en `tests/test_remote_flake.py`.
 4. Validación real: `ci/flake-remote-official.sh`, lanzada por el workflow
    dispatch `.github/workflows/remote-flake.yml` (`gh workflow run
-   remote-flake.yml`; sin inputs; usa `github.repository` y `github.token`).
+   remote-flake.yml`; sin inputs; usa `github.repository` y `github.token`),
+   **ejecutada en CI** (runs `50198801351`, `50202849360`, `50204027113` y
+   `50210051238`; último `RESULTADO: FAILS=0 SKIPS=0`, agregador
+   `e16c22a3…`, snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`).
    Comprueba, con Nix 2.36 oficial y store lógico de Termux en runner
    Linux x86_64:
    - que un `flake-registry` vacío no resuelve `termux` (sin registro local);
@@ -342,8 +357,9 @@ Política aplicada por scripts y publicación:
 
 ## B13 — Límite de la API de GitHub (`GITHUB_TOKEN`)
 
-Estado actual: abierto como límite de infraestructura. `GITHUB_TOKEN` de
-Actions tiene una cuota por hora (observado `403 API rate limit exceeded` con
+Estado actual (2026-12-18): abierto como límite de infraestructura, con
+auditoría de retención implementada. `GITHUB_TOKEN` de Actions tiene una
+cuota por hora (observado `403 API rate limit exceeded` con
 varios runs concurrentes al subir assets, `BLOCKERS.md` B13). Mitigaciones ya
 implementadas en el publicador: `concurrency` por arquitectura (serializa
 publicaciones de la misma arch), `wait_for_rate_limit()` espera al reset,
@@ -351,7 +367,10 @@ estado reanudable en el Release, tarballs troceados en shards de 900 assets,
 subida directa con `curl` al endpoint de uploads con reintentos y rc=75
 transitorio que el workflow reintenta una vez. El agregador añade pocas
 llamadas (estado por arch + 2–4 assets por publicación) y reutiliza el mismo
-patrón de subida/verificación.
+patrón de subida/verificación. `audit-retention.py` y la retención cableada
+en `publish-cache.sh` (con snapshot firmado gateado y 404 vs red) están
+implementados en el repo y cubiertos por tests offline; su ejecución en CI
+tras el merge queda pendiente de un run nuevo de `remote-flake`.
 
 Alternativas evaluadas (costos aproximados de referencia; verificar precios
 vigentes, no se ha contratado ni implementado infraestructura nueva):
@@ -372,12 +391,17 @@ límite de API desaparezca.
 
 ## B14 — Hosting de NAR individuales
 
-Estado actual: abierto como límite de infraestructura. Pages (1 GB de sitio)
+Estado actual (2026-12-18): abierto como límite de infraestructura, con
+auditoría/retención implementada. Pages (1 GB de sitio)
 no puede alojar el store completo: los narinfos (~14 MB de texto) y metadatos
 van en Pages; los NAR son assets individuales de Releases (`nar-<arch>-<run>-<shard>`),
 con URLs absolutas en el campo `URL:` de cada narinfo. El flake agregador no
 cambia esto: sus inputs son tarballs de flake pequeños también en
-`catalog-snapshots`.
+`catalog-snapshots`. `audit-retention.py`, `prune-snapshots.py`,
+`prune-index.py` y la retención cableada en `publish-cache.sh` auditan y
+protegen referencias/NAR retenidos (con `--orphans-out` solo desde auditoría
+completa), pero no añaden almacenamiento nuevo; el mirror propio sigue sin
+contratarse.
 
 Alternativas concretas:
 
@@ -423,9 +447,10 @@ Alternativas concretas:
   solo se evalúa su metadata y se construye x86_64 desde la cache.
 - `narHash` se calcula en Python puro; el script de CI lo contrasta contra el
   `narHash` que produce Nix 2.36 al bloquear/conocer los tarballs publicados.
-  Último run registrado antes de estas ampliaciones (`remote-flake`
-  `50210051238`, `FAILS=0 SKIPS=0`); las pruebas nuevas de versión histórica
-  distinta, `git+https` explícito y coherencia/auditoría de agregador están
-  implementadas y cubiertas por tests offline, pero **su ejecución real en CI
-  queda pendiente** de lanzar `gh workflow run remote-flake.yml` tras
-  fusionar.
+  El último run verde registrado (`remote-flake` `50210051238`, `FAILS=0
+  SKIPS=0`) corresponde al estado previo a las ampliaciones de
+  retención/B13-B14, `git+https` y par de versiones históricas; esas
+  ampliaciones están implementadas y cubiertas por tests offline, pero **su
+  ejecución real en CI queda pendiente** de lanzar `gh workflow run
+  remote-flake.yml` tras fusionar (no se declara PASS de ese run nuevo).
+  Sigue siendo validación de runner Linux x86_64, no Android real.
