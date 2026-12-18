@@ -1,0 +1,7 @@
+CMDLINE_TOOLS_REVISION=24.0
+AVDMANAGER=/usr/local/lib/android/sdk/cmdline-tools/24.0/bin/avdmanager
+AVD_TARGET=target=android-36.1
+AVD_IMAGESYSDIR=system-images/android-36.1/google_apis_ps16k/x86_64/
+AVD_IMAGE=system-images;android-36.1;google_apis_ps16k;x86_64
+requested_api=36.1
+OK: config.ini target esperado target=android-36.1 e image.sysdir.1=system-images/android-36.1/google_apis_ps16k/x86_64/ (cmdline-tools 24.0)

@@ -129,48 +129,37 @@ físico y conservado como histórico):
   `docs/evidence/16k/`; el extracto archivado contiene `vma_expand` y
   `Kernel panic`, la línea `mm/internal.h:1340` es diagnóstico reportado
   según `docs/16K-EMULATOR.md:21-57`); antes `50241136261` con 3072 MB murió
-  por `lmkd`. APK oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream.
-  Run `mode=full` con `api_level=36.1` **`50363603389`**: **failure de
-  entorno, no PASS** (arrancó 16 KiB/kernel 6.12.38/sdk 36, pero `/data` ~800 MB
-  hizo fallar `adb install` con `Requested internal only, but not enough
-  space`; el `logcat.txt` archivado ya tenía 4 líneas de
-  `hasReadColorBufferDma`; scan fail-closed sin kernel BUG/panic; evidencia
-  `docs/evidence/m20/pagesize-16k-50363603389.log` e
-  `interim-16k-50363603389.txt`); fix `7b57129` en `69f8dca` (userdata 4096M/
-  cache v2/`-wipe-data`/`df /data`). Reintento **`50365998007`**: **failure de
-  entorno/emulador, no PASS** (userdata 4 GiB, `/data` 3.8G con 2.9G libres;
-  assert `mapper.ranchu: Assertion failed:
-  !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/
-  `RegionSampling`, `system_server` murió y `adb install ... Failure calling
-  service package: Broken pipe (32)`; bug del emulador/gralloc API 36+ con
-  render software, Google Issue Tracker
-  https://issuetracker.google.com/issues/546200928 y
-  https://issuetracker.google.com/issues/557246813; no es espacio,
-  kernel 6.12 ni producto; sin kernel BUG/panic; evidencia
-  `docs/evidence/m20/pagesize-16k-50365998007.log` e
-  `interim-16k-50365998007.txt`). Workaround en `f20c3e2`: `-feature
-  -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k; no
-  API33/4k), `avd-config.log` con `target=` y scan fail-closed ampliado para
-  el assert (rc=1 sobre logs reales de ambos runs, rc=0 en limpio). Run
-  `50368296283` (main `f20c3e2`, flags de features): **failure de
-  entorno/emulador, no PASS**; flags overridden disabled (`emulator.log:6-7`),
-  persiste el assert en `logcat.txt` (4 líneas `hasReadColorBufferDma`; 2 de
-  `mapper.ranchu`; detectado por scan fail-closed), `avd-config.log` con
-  `AVD_TARGET=unknown`, `/data` 3.8G/2.9G libres, kernel `6.12.38`,
-  `PAGE_SIZE=16384`, sin kernel BUG/panic; causa probable `cmdline-tools`
-  antiguo rev 12.0 con API decimal
-  (`docs/evidence/m20/pagesize-16k-50368296283.log`,
-  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
-  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24, cache
-  `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/`AVD_IMAGESYSDIR`/
-  `AVD_TARGET`, validación sysdir/target; mantiene flags/partición 4096/
-  `-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas.
-  Reintento `50371149105` **en curso al corte** (sin PASS;
-  `docs/16K-EMULATOR.md`); no PASS del full completo en 16 KiB emulado. `lint`
-  `50363543873` sobre `789c24c` falló solo por umbral RSS (`66992KB` vs
-  `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`; `lint`
-  `50364392000` success); `lint` `50368287729` success sobre `f20c3e2`; push
-  `488e68c`: `lint` `50371138721` en curso al corte.
+  por `lmkd`. API oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream.
+  `50363603389` (API 36.1): failure de entorno por `/data` ~800 MB, logcat 4
+  líneas `hasReadColorBufferDma`; `50365998007`: failure assert
+  `mapper.ranchu`/`hasReadColorBufferDma` y `Broken pipe (32)` (userdata 4
+  GiB, Google Issue Tracker 546200928/557246813); `50368296283`: flags
+  overridden disabled, assert persiste y `AVD_TARGET=unknown` (fix `488e68c`
+  cmdline-tools >=23/24/cache v3); `50371149105`: cmdline-tools 24/target OK,
+  `/data` 5.8G/4.8G libres, pero assert y crash-loop `system_server`
+  (mitigación SystemUI/esperas/cache v4 en `69d2f9b`); **`50373734861`**:
+  `PAGE_SIZE=16384`, kernel `6.12.38`, `CMDLINE_TOOLS_REVISION=24.0`,
+  `AVD_TARGET=target=android-36.1`/sysdir OK, `/data` 5.8G/4.7G libres,
+  `SYSTEMUI_DISABLED=1`, `SYSTEM_STABLE=1`, install intento 1 Success,
+  **69 PASS, 0 FAIL** y cuelgue en `nix flake check local trivial` por
+  WARNING kernel `maple_tree.h:748` (`commit_merge`/`vma_shrink`/
+  `expand_downwards`, `execve` bash PID 28010), **timeout 124, NO PASS**;
+  logcat 1 assert `mapper.ranchu`/`hasReadColorBufferDma` temprano (scan
+  rc=1); sin kernel BUG/panic; no es fallo de Nix/Termux Nix. **Cierre B22**:
+  emulación x86_64 16 KiB defectuosa en kernel (BUG/panic 6.6.50 API35;
+  WARNING `maple_tree.h:748` + timeout 6.12.38 API36.1); **no bloquea release
+  4 KiB**; APK oficial v0.118.3 y aarch64 físico 16 KiB pendientes upstream.
+  Evidencia en `docs/evidence/m20/` (`full-50373734861.log`,
+  `pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
+  `termux-install-50373734861.log`, `interim-16k-50373734861.txt` y runs
+  previos). CI: `lint` `50373726438` success sobre `69d2f9b`; `50365987903`
+  success; `50368287729` success; `50364392000` success (tras failure RSS de
+  `50363543873`); `50371138721` histórico sin resultado final; `main`
+  `b431e14` (recovery integrado) pendiente de lint/CI. Catálogo M20:
+  `scripts/recover-catalog-deps.py` recupera deps legacy (x86_64 0
+  errores/3061 installable; aarch64 0 errores/3067 installable/1 published
+  `gitea`), sin publicar (`docs/CATALOG-SYNC.md`). B6 bloqueado (`tx status`
+  offline); `verified-s2` sin cambios; no se borran NAR.
 
 ## Distinciones obligatorias (no mezclar niveles)
 

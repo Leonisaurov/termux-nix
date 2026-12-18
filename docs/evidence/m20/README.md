@@ -1,59 +1,69 @@
-# Evidencia M20 — corte 2026-12-18 (rebase documental sobre `main` `488e68c`)
+# Evidencia M20 — corte 2026-12-18 (rebase documental sobre `main` `b431e14`)
 
-Corte de trabajo M20 rebasado sobre `main` `488e68c` (incluye `6ac84b9`,
-`69f8dca`, `f20c3e2` y `488e68c` con `264d6b5`+`c0676f5`; los commits M20 de
+Corte de trabajo M20 rebasado sobre `main` `b431e14` (incluye `6ac84b9`,
+`69f8dca`, `f20c3e2`, `488e68c`, `60ddd35`, `69d2f9b`, `df8bf28`, `a16b065` y
+`b431e14` con recovery de deps legacy; los commits M20 de
 producto/documentación parten de `789c24c`). Esta carpeta guarda evidencia
 verificable de validación estática/catálogo/alcanzabilidad y resultados de CI
 disponibles **al corte**. Estados resumidos al corte:
 
-- `lint` `50363543873` sobre `789c24c`: **failure solo por umbral RSS del
-  test** `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs
-  `65536KB`), corregido con cota 160 MiB en `6ac84b9` (mismo parche que
-  `54cfd4e`); `lint` **`50364392000` success** sobre `6ac84b9`.
-- `lint` **`50365987903` success** sobre `69f8dca`; `lint`
-  **`50368287729` success** sobre `f20c3e2`. Push `488e68c`: `lint`
-  **`50371138721` en curso al corte** (resultado pendiente).
-  `flake-eval`/`s2-package`/`pages` ya success sobre `013f9b6`
+- **CI**: `lint` `50363543873` sobre `789c24c` fue failure solo por umbral RSS
+  (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, parche
+  `54cfd4e`) y `lint` `50364392000` success; `lint` **`50365987903` success**
+  sobre `69f8dca`; `lint` **`50368287729` success** sobre `f20c3e2`; `lint`
+  **`50373726438` success** sobre `69d2f9b`. `50371138721` sobre `488e68c`
+  queda histórico sin resultado final en este corte. `main` `b431e14` integra
+  recovery y su siguiente lint/CI se lanzará al integrar recovery (pendiente al
+  corte). `flake-eval`/`s2-package`/`pages` ya success sobre `013f9b6`
   (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
-  relanzarse en pushes posteriores.
-- Experimento 16 KiB `50363603389`: **failure de entorno, no PASS** (booteó
-  16 KiB/6.12.38; `/data` ~800 MB hizo fallar `adb install`; el `logcat.txt`
-  archivado ya tenía 4 líneas del assert `hasReadColorBufferDma`; sin kernel
-  BUG/panic).
-- Reintento 16 KiB `50365998007` (userdata 4 GiB, `/data` 3.8G/2.9G libres):
-  **failure de entorno/emulador, no PASS** por `mapper.ranchu: Assertion
-  failed: !rcEnc->featureInfo()->hasReadColorBufferDma` (API 36+ render
-  software; `surfaceflinger`/`RegionSampling`; `system_server` murió;
-  `adb install ... Failure calling service package: Broken pipe (32)`), no por
-  espacio ni kernel 6.12 ni producto (bug del emulador/gralloc API 36+ con
-  render software: https://issuetracker.google.com/issues/546200928 y
-  https://issuetracker.google.com/issues/557246813); sin kernel BUG/panic.
-  Workaround en `f20c3e2`: `-feature -GLDirectMem -feature
-  -HasSharedSlotsHostMemoryAllocator` (API>=36/16k; no API33/4k),
-  `avd-config.log` con `target=` y scan fail-closed ampliado para el assert
-  (rc=1 sobre logs reales de ambos runs, rc=0 en limpio).
-- Run `50368296283` (main `f20c3e2`, flags de features): **failure de
-  entorno/emulador, no PASS**. Los flags aparecen aceptados pero overridden
-  disabled (`emulator.log:6-7`), persiste el assert
-  `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
-  en `logcat.txt` (4 líneas `hasReadColorBufferDma`; 2 `mapper.ranchu:
-  Assertion failed`); `avd-config.log` muestra `AVD_TARGET=unknown`;
-  `/data` 3.8G/2.9G libres; kernel `6.12.38`; `PAGE_SIZE=16384`; el scan
-  fail-closed detectó el assert (FAIL); sin kernel BUG/panic. Causa probable:
-  `cmdline-tools` antiguo rev 12.0 del runner con API decimal.
-- Fix `488e68c` (commits `264d6b5`+`c0676f5`): `Create AVD` resuelve
-  `avdmanager` de `cmdline-tools` >=23/24 para API decimal (busca existente,
-  `sdkmanager --install "cmdline-tools;24.0"` o fallback zip oficial
-  `commandlinetools-linux-17093898_latest.zip` con `chmod +x` tras extracción
-  Python), cache `avd-v3`, registra `CMDLINE_TOOLS_REVISION`, `AVDMANAGER`,
-  `AVD_IMAGESYSDIR` (`image.sysdir.1`/`sysdir`) y `AVD_TARGET` en
-  `avd-config.log`; valida sysdir/target (AVISO solo `target=android-0` o
-  sysdir ausente/incorrecto; `target=` ausente con sysdir correcto es válido);
-  mantiene flags de features, partición 4096, `-wipe-data`, gpu, `-show-kernel`,
-  memoria y `-accel`; API33/4k sin descargas. Reintento **`50371149105`**
-  (mismos inputs, main `488e68c`, cache v3) **en curso al corte**; sin PASS
-  hasta logs.
-- B6 sigue bloqueado (sin teléfono; `tx status` offline).
+  relanzarse en pushes posteriores. Canarios AVD `mode=canaries` en worktree
+  pendiente de crítica/integración; no se declara.
+- **16 KiB emulado**:
+  - `50363603389`: failure de entorno (`/data` ~800 MB); logcat con 4 líneas
+    de `hasReadColorBufferDma`; no PASS.
+  - `50365998007`: failure de entorno/emulador por assert
+    `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+    (userdata 4 GiB; `Broken pipe (32)` al instalar); workaround de features
+    en `f20c3e2` sin evitar el assert después.
+  - `50368296283` (flags de features): flags overridden disabled
+    (`emulator.log:6-7`), persiste el assert en `logcat.txt` (4 líneas),
+    `AVD_TARGET=unknown`; causa probable `cmdline-tools` rev 12.0 con API
+    decimal; fix `488e68c` (cmdline-tools >=23/24, cache `avd-v3`).
+  - `50371149105` (cmdline-tools 24.0/target OK, `/data` 5.8G/4.8G libres):
+    persiste el assert y crash-loop de `system_server`; `Install Termux` falla
+    y scan fail-closed rc=1; mitigación SystemUI deshabilitada + esperas +
+    cache v4 (`69d2f9b`).
+  - **`50373734861`** (sobre `69d2f9b`, SystemUI deshabilitado, esperas
+    estables, retry install, cmdline-tools 24, `/data` 5.8G/4.7G): **failure
+    final por timeout 124, NO PASS**. Arranque correcto con `PAGE_SIZE=16384`,
+    kernel `6.12.38-android16-5-gbb9513914902-ab13996879`, sdk=36/release=16,
+    `CMDLINE_TOOLS_REVISION=24.0`, `AVD_TARGET=target=android-36.1`, sysdir
+    correcto, `SYSTEMUI_DISABLED=1`, `SYSTEM_STABLE=1`, `SYSCE_AVAILABLE=true`,
+    `adb install` intento 1/3 `Success`, `pagesize`/Nix 2.36/ELF LOAD >=16 KiB
+    PASS; `full.log` **69 PASS, 0 FAIL** hasta `nix store gc`/nano/hello y
+    cuelgue en `nix flake check local trivial`; `emulator.log` registra
+    WARNING del kernel `maple_tree.h:748` en
+    `commit_merge`/`vma_shrink`/`expand_downwards` durante `execve` de `bash`
+    (PID 28010, familia del BUG de emulación `page_shift=14`); `logcat.txt`
+    con 1 assert `mapper.ranchu`/`hasReadColorBufferDma` temprano (scan
+    fail-closed rc=1); sin kernel BUG/panic. No es fallo de Nix/Termux Nix;
+    **no hay PASS 16 KiB** y aarch64 físico sigue sin evidencia.
+- **Cierre B22**: la emulación x86_64 16 KiB sigue defectuosa en el kernel
+  (BUG/panic en 6.6.50 API35; WARNING `maple_tree.h:748` + cuelgue/timeout en
+  6.12.38 API36.1); no bloquea la release 4 KiB; APK oficial v0.118.3 y aarch64
+  físico 16 KiB siguen pendientes upstream.
+- **Recovery deps legacy** (`b431e14`, `scripts/recover-catalog-deps.py` +
+  30 tests OK, crítico APROBAR): x86_64 recupera 1301 legacy y 3 stale
+  (`asciidoc`/`mycli`/`python-ctranslate2`) ⇒ validación completa **0 errores,
+  3061 installable, 1 incompatible (`octomap-static`), 2 autonomous-verified,
+  0 published**; aarch64 con `--fallback-flake-tar` x86 y
+  `--skip-fallback-conflicts` recupera 152 (144 legacy + 8 completos) ⇒
+  **0 errores, 3067 installable, 1 incompatible, 1 published (`gitea` por
+  conflicto real catalog-tsv 28.5.0 vs fallback/checkpoint 28.4.0)**. Método
+  sin rebuild con `catalog.json` de `termux-flake.tar.gz` publicado; no se
+  publica nada.
+- B6 sigue bloqueado (sin teléfono; `tx status` offline); `verified-s2` sin
+  cambios; no se borran ni automatizan NAR.
 
 ## Ficheros de evidencia
 
@@ -69,7 +79,12 @@ disponibles **al corte**. Estados resumidos al corte:
 | `interim-16k-50365998007.txt` | 2233 | `a4a1e06a1eee61e8ad0b412cc0f69383b3dbe46df4a6d667bf31d7c3c010ee38` | Resumen intermedio del run `50365998007`: failure de entorno/emulador por assert `hasReadColorBufferDma` (5 líneas en logcat), `Broken pipe (32)` al instalar, sin kernel BUG/panic; workaround en `f20c3e2` y reintento `50368296283` en curso |
 | `pagesize-16k-50368296283.log` | 389 | `fa8f492458c4f5d7eb76c5c55ae5568630f7f64599e50c02d67e528bb8024b56` | Copia exacta de `pagesize.log` del run `50368296283`: `PAGE_SIZE=16384`, kernel `6.12.38`, `sdk=36`, `release=16`, `df -h /data` 3.8G/2.9G libres |
 | `avd-config-50368296283.log` | 299 | `3fd3a1d3dd97aa228dc49ffbe61029e2b5e0b96ee8c2eec8679595ae6a6c9ea5` | Copia exacta de `avd-config.log` del run `50368296283`: `AVD_TARGET=unknown`, `AVD_IMAGE=system-images;android-36.1;google_apis_ps16k;x86_64`, `requested_api=36.1`, aviso de `cmdline-tools` antiguo |
-| `interim-16k-50368296283.txt` | 2611 | `3c35e5dd08804569e621a8fc35bced32d023e89963940c45aa19ed1062c79f88` | Resumen intermedio del run `50368296283`: flags de features overridden disabled (`emulator.log:6-7`), assert `hasReadColorBufferDma` persistente (4 líneas en logcat), `AVD_TARGET=unknown`, scan fail-closed detectó FAIL, sin kernel BUG/panic; fix `488e68c` y reintento `50371149105` en curso |
+| `interim-16k-50368296283.txt` | 2611 | `3c35e5dd08804569e621a8fc35bced32d023e89963940c45aa19ed1062c79f88` | Resumen intermedio del run `50368296283`: flags de features overridden disabled (`emulator.log:6-7`), assert `hasReadColorBufferDma` persistente (4 líneas en logcat), `AVD_TARGET=unknown`, scan fail-closed detectó FAIL, sin kernel BUG/panic; fix `488e68c` |
+| `full-50373734861.log` | 10104 | `d2cca26efa06dcca398139b81e393294417e620b512688903be9ce8e34421c52` | `full.log` del run `50373734861`: **69 PASS, 0 FAIL** hasta `nix store gc`/nano/hello y termina en `== nix flake check local trivial` |
+| `pagesize-16k-50373734861.log` | 1091 | `c789efc17b4e3556d694710a64b70136456222e7bb6b17c073defdacba92ad84` | `pagesize.log` del run `50373734861`: `PAGE_SIZE=16384`, kernel `6.12.38`, sdk=36/release=16, `/data` 5.8G/4.7G libres, `SYSTEMUI_DISABLED=1`, `SYSTEM_STABLE=1`, `SYSCE_AVAILABLE=true`, Nix 2.36/ELF PASS |
+| `avd-config-50373734861.log` | 423 | `278196c1a7d5cbbf462fa0b94a7ca61e98bb713093237ab5f46a068bc14eef6a` | `avd-config.log` del run `50373734861`: `CMDLINE_TOOLS_REVISION=24.0`, `AVD_TARGET=target=android-36.1`, `AVD_IMAGESYSDIR=system-images/android-36.1/google_apis_ps16k/x86_64/` |
+| `termux-install-50373734861.log` | 66 | `e415db2dbeba8346e0d2eab179038f5e0a7531b6705e5d43a6045ae8d770e0f5` | `termux-install.log` del run `50373734861`: `adb install -r` intento 1/3 `Success` |
+| `interim-16k-50373734861.txt` | 2181 | `aac807fb2691e3180b58fb18bc74d8c92903f3106a7a4ef929d4c2108a4a118a` | Resumen intermedio del run `50373734861`: kernel/WARN `maple_tree.h:748`, 69 PASS, cuelgue en `nix flake check local trivial`, timeout 124, 1 assert `mapper.ranchu`/`hasReadColorBufferDma` (scan rc=1), sin kernel BUG/panic; NO PASS |
 
 ## 1. Validador incremental de catálogo (`scripts/validate-catalog.py`)
 
@@ -146,9 +161,11 @@ que el inventario de assets sea completo (fail-closed).
 
 ## 3. Tests locales ejecutados al corte
 
-- En este worktree (`789c24c` rebasado a `main` `488e68c`), comando literal:
+- En este worktree (`789c24c` rebasado a `main` `b431e14`), comando literal:
   `python3 -m unittest tests.test_validate_catalog tests.test_compat_audit tests.test_s2_plan tests.test_s2_align tests.test_cache_reachability`
-  → `Ran 93 tests in 24.935s` / `OK` (32+23+9+11+18).
+  → `Ran 93 tests in 24.935s` / `OK` (32+23+9+11+18). Además
+  `tests/test_recover_catalog_deps.py` = 30 tests OK (crítico APROBAR; método
+  de recuperación de deps legacy documentado en `docs/CATALOG-SYNC.md`).
 - Registrado en la sesión M20: 139 tests de los módulos nuevos +
   `FaultInjectionTests` OK en 57.7s; `tests/test_activation.py` 126 tests
   (incluye 8 fallos Bash preexistentes de `NoopFastPathTests` comparados con
@@ -163,8 +180,10 @@ que el inventario de assets sea completo (fail-closed).
   `6ac84b9` subiendo la cota anti-amplificación a `160 MiB` (mismo parche que
   `54cfd4e`, baseline de Python del runner 60–70 MiB) y reejecutado `lint`
   **`50364392000` success** sobre `6ac84b9`. Después `lint` **`50365987903`
-  success** sobre `69f8dca`, y `lint` **`50368287729` success** sobre
-  `f20c3e2`; push `488e68c`: `lint` **`50371138721` en curso al corte**.
+  success** sobre `69f8dca`, `lint` **`50368287729` success** sobre
+  `f20c3e2` y `lint` **`50373726438` success** sobre `69d2f9b`;
+  `50371138721` sobre `488e68c` queda histórico sin resultado final en este
+  corte; `main` `b431e14` (recovery) pendiente de lanzar lint/CI.
 
 ## 4. Estado de CI al corte (no cerrar sin logs)
 
@@ -174,7 +193,8 @@ que el inventario de assets sea completo (fail-closed).
 | `lint` `50364392000` | `6ac84b9` | **success** |
 | `lint` `50365987903` | `69f8dca` | **success** |
 | `lint` `50368287729` | `f20c3e2` | **success** |
-| `lint` `50371138721` | `488e68c` | **en curso al corte**; resultado pendiente |
+| `lint` `50373726438` | `69d2f9b` | **success** |
+| `lint` `50371138721` | `488e68c` | histórico; sin resultado final informado en este corte |
 | `lint` `50358528481` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
 | `flake-eval` `50358528527` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
 | `s2-package` `50358528528` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
@@ -182,7 +202,8 @@ que el inventario de assets sea completo (fail-closed).
 | `android-emulator` `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`, `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`) | experimento 16 KiB | **failure de entorno, no PASS**: booteó 16 KiB con kernel `6.12.38`/`sdk=36`/`release=16`; `adb install` falló `Requested internal only, but not enough space` por `/data` ~800 MB (`204800 blocks`); el `logcat.txt` archivado ya tenía 4 líneas de `hasReadColorBufferDma`; scan fail-closed sin kernel BUG/panic; fix `7b57129` integrado en `69f8dca` |
 | `android-emulator` `50365998007` (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`, userdata 4 GiB/cache v2/`-wipe-data`) | reintento 16 KiB | **failure de entorno/emulador, no PASS**: booteó `PAGE_SIZE=16384`/kernel `6.12.38`, `/data` 3.8G con 2.9G libres; abortó por `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/`RegionSampling` (5 líneas en logcat); `system_server` murió y `adb install` dio `Failure calling service package: Broken pipe (32)`; sin kernel BUG/panic; no es espacio ni kernel 6.12 ni producto |
 | `android-emulator` `50368296283` (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`, main `f20c3e2` con workaround `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`, cache v2) | reintento 16 KiB | **failure de entorno/emulador, no PASS**: `PAGE_SIZE=16384`, kernel `6.12.38`, `/data` 3.8G/2.9G libres; flags overridden disabled (`emulator.log:6-7`); persiste assert `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `logcat.txt` (4 líneas `hasReadColorBufferDma`, 2 `mapper.ranchu`), detectado por scan fail-closed; `avd-config.log` con `AVD_TARGET=unknown`; causa probable `cmdline-tools` rev 12.0 con API decimal; sin kernel BUG/panic |
-| `android-emulator` `50371149105` (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`, main `488e68c` con `avdmanager` `cmdline-tools` >=23/24 y cache `avd-v3`) | reintento 16 KiB | **en curso al corte**; sin resultado/PASS hasta logs |
+| `android-emulator` `50371149105` (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`, main `488e68c` con `avdmanager` `cmdline-tools` >=23/24 y cache `avd-v3`) | reintento 16 KiB | **failure de entorno/emulador, no PASS**: cmdline-tools 24.0/target=android-36.1/sysdir OK, `/data` 5.8G/4.8G libres; persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` y crash-loop de `system_server`; `Install Termux` falla y scan fail-closed rc=1; mitigación SystemUI deshabilitada + esperas + cache v4 (`69d2f9b`) |
+| `android-emulator` `50373734861` (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`, `69d2f9b`, SystemUI deshabilitado, esperas estables, retry install, cmdline-tools 24, `/data` 5.8G) | experimento 16 KiB | **failure final por timeout 124, NO PASS**: arrancó con `PAGE_SIZE=16384`, kernel `6.12.38`, `sdk=36/release=16`, `CMDLINE_TOOLS_REVISION=24.0`, `AVD_TARGET=target=android-36.1`, sysdir OK, `/data` 5.8G/4.7G libres, `SYSTEMUI_DISABLED=1`, `SYSTEM_STABLE=1`, `SYSCE_AVAILABLE=true`, `adb install` intento 1 `Success`, pagesize/Nix 2.36/ELF>=16 KiB PASS; `full.log` **69 PASS, 0 FAIL** y cuelgue en `nix flake check local trivial`; `emulator.log` con WARNING kernel `maple_tree.h:748` (`commit_merge`/`vma_shrink`/`expand_downwards`, `execve` de `bash`, PID 28010); `logcat.txt` con 1 assert `mapper.ranchu`/`hasReadColorBufferDma` temprano (scan fail-closed rc=1); sin kernel BUG/panic; no es fallo de Nix/Termux Nix |
 | `android-emulator` `50363572856` | dispatch accidental con `release_tag` erróneo (`m20exp`) | cancelado; no cuenta como evidencia |
 
 Evidencia archivable de los runs 16 KiB fallidos:
@@ -202,7 +223,22 @@ Evidencia archivable de los runs 16 KiB fallidos:
   `cmdline-tools` >=23/24, cache `avd-v3`, `CMDLINE_TOOLS_REVISION`/
   `AVDMANAGER`/`AVD_IMAGESYSDIR`/`AVD_TARGET` en `avd-config.log`, validación
   sysdir/target; mantiene flags/partición/wipe-data/gpu/show-kernel/memoria/
-  accel; API33/4k sin descargas. Reintento `50371149105` en curso al corte.
+  accel; API33/4k sin descargas. Run `50371149105` fue failure de
+  entorno/emulador (cmdline-tools 24/target OK, `/data` 5.8G/4.8G libres,
+  persiste assert y crash-loop `system_server`; mitigación SystemUI/esperas/
+  cache v4 en `69d2f9b`).
+- `50373734861`: `full-50373734861.log` (10104 B), `pagesize-16k-50373734861.log`
+  (1091 B), `avd-config-50373734861.log` (423 B),
+  `termux-install-50373734861.log` (66 B) e `interim-16k-50373734861.txt`;
+  `emulator.log` (756,753 B) y `logcat.txt` (25,271,016 B) no se versionan por
+  tamaño. `full.log` tiene 69 PASS y 0 FAIL; cuelgue en `nix flake check local
+  trivial` por WARNING de kernel `maple_tree.h:748` en
+  `commit_merge`/`vma_shrink`/`expand_downwards` durante `execve` de `bash`
+  (PID 28010; familia de `vma_expand`, emulación x86_64 `page_shift=14`) y
+  timeout 124. `logcat.txt` con 1 assert `mapper.ranchu`/`hasReadColorBufferDma`
+  temprano; `termux-install.log` intento 1/3 Success. No PASS 16 KiB; cierre
+  B22: emulación x86_64 defectuosa en kernel, no bloquea release 4 KiB,
+  aarch64 físico pendiente.
 El scan fail-closed no reportó kernel BUG/panic en ninguno de los runs
 (`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'` = 0 en
 `emulator.log`/`logcat.txt`/`dmesg.txt`; `dmesg` = `klogctl: Permission
@@ -210,13 +246,15 @@ denied`). El assert `hasReadColorBufferDma` es bug conocido del emulador/gralloc
 API 36+ con render software (Google Issue Tracker 546200928 y 557246813);
 workaround en `f20c3e2` verificado rc=1 sobre logs reales de los runs
 `50365998007`/`50368296283` y rc=0 en limpio, pero no evitó el assert en
-`50368296283` por la configuración de AVD con `cmdline-tools` antiguo. No se
-declara PASS del `mode=full` 16 KiB.
+`50368296283`/`50373734861` (1 línea temprana) por configuración de AVD con
+`cmdline-tools` antiguo y/o bug de gralloc. No se declara PASS del
+`mode=full` 16 KiB.
 
 Los runs de `013f9b6` son del estado previo al corte y no sustituyen la
 validación de los commits M20 (`36759b1`, `18df88e`, `4e4747b`, `91fd57e`,
 `4cb7c65`, `0ae7c9e`, `e5fb2f9`, `210f249`, `789c24c`) ni del rediseño de
-sitio (`013f9b6`) ni de `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`. El `mode=full` 16 KiB con
-`api_level=36.1` sigue criterios de aceptación en `docs/16K-EMULATOR.md`;
-`mm/internal.h:1340` en la emulación 6.6 no se considera PASS. Ver
+sitio (`013f9b6`) ni de `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`/`69d2f9b`/
+`b431e14`. El `mode=full` 16 KiB con `api_level=36.1` sigue criterios de
+aceptación en `docs/16K-EMULATOR.md`; `mm/internal.h:1340` en la emulación 6.6
+no se considera PASS y el WARNING `maple_tree.h:748` en 6.12.38 tampoco. Ver
 `docs/M20-ECOSYSTEM.md` y `BLOCKERS.md` B22 para límites.

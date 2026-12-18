@@ -1,0 +1,35 @@
+Run android-emulator 50373734861 (corte 2026-12-18, sobre main 69d2f9b)
+Inputs: mode=full, api_level=36.1, page_size=16k, bootstrap m19,
+termux_apk_source=master, termux_app_commit=e2b18af452cd4a67e349e85a2de74b226613717b.
+
+Arranque correcto (pagesize-16k-50373734861.log, 1091 B, sha256
+c789efc17b4e3556d694710a64b70136456222e7bb6b17c073defdacba92ad84):
+- PAGE_SIZE=16384 (esperado=16384, solicitado=16k), arch=x86_64
+- kernel=6.12.38-android16-5-gbb9513914902-ab13996879, sdk=36, release=16
+- df -h /data: /dev/block/dm-55 Size 5.8G Used 887M Avail 4.7G /data/user/0
+- SYSTEMUI_DISABLED=1, SYSTEM_STABLE=1 surfaceflinger_pid=2323 ticks=6/6,
+  SYSCE_AVAILABLE=true
+- Nix 2.36.0 y ELF64 LOAD >=16 KiB PASS (56 segmentos; RESULTADO: FAILS=0)
+avd-config-50373734861.log (423 B, sha256
+278196c1a7d5cbbf462fa0b94a7ca61e98bb713093237ab5f46a068bc14eef6a):
+- CMDLINE_TOOLS_REVISION=24.0, AVD_TARGET=target=android-36.1,
+  AVD_IMAGESYSDIR=system-images/android-36.1/google_apis_ps16k/x86_64/,
+  AVDMANAGER=/usr/local/lib/android/sdk/cmdline-tools/24.0/bin/avdmanager
+termux-install-50373734861.log (66 B, sha256
+e415db2dbeba8346e0d2eab179038f5e0a7531b6705e5d43a6045ae8d770e0f5):
+- adb install -r intento 1/3: Performing Streamed Install / Success.
+
+Resultado: FAILURE final por timeout 124, NO PASS.
+- full-50373734861.log (10104 B, sha256
+  d2cca26efa06dcca398139b81e393294417e620b512688903be9ce8e34421c52):
+  69 PASS, 0 FAIL hasta `nix store gc`/nano/hello (fases A/B/C) y termina en
+  `== nix flake check local trivial`.
+- `nix flake check local trivial` se cuelga; emulator.log registra WARNING del
+  kernel `maple_tree.h:748` en commit_merge/vma_shrink/expand_downwards durante
+  execve de bash (PID 28010; vma_expand -> relocate_vma_down -> setup_arg_pages
+  -> load_elf_binary), típico de la emulación x86_64 con page_shift=14
+  (familia del BUG anterior, ahora WARN en kernel 6.12.38); el proceso queda
+  colgado hasta timeout (exit 124). No es fallo de Nix/Termux Nix.
+- logcat.txt contiene además 1 assert `mapper.ranchu`/`hasReadColorBufferDma`
+  alrededor del arranque (19:44:39) pese a los flags features; el scan
+  fail-closed lo detecta (rc=1). No hubo kernel BUG/panic.

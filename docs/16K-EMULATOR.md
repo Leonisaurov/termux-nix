@@ -7,10 +7,24 @@ con punto (`36.1`, `37.0`, …) deben probarse y cómo el workflow
 fail-closed. **No se declara ningún resultado de un run que todavía no se ha
 ejecutado**: los resultados nuevos se anotarán en `PROGRESS.md` /
 `docs/TESTING-RESULTS.md` / `docs/ANDROID-VALIDATION.md` cuando existan logs.
-Al corte 2026-12-18 el experimento `android-emulator` `50363603389`
-(`mode=full`, `api_level=36.1`, `page_size=16k`, APK master `e2b18af…`,
-`release_tag=m19`) está **en curso**; no hay resultado/log final todavía y no
-se declara PASS.
+Al corte 2026-12-18 el experimento 16 KiB emulado cerró sin PASS:
+`50363603389` falló por `/data` ~800 MB; `50365998007` por assert
+`mapper.ranchu`/`hasReadColorBufferDma`; `50368296283` mantuvo el assert con
+`AVD_TARGET=unknown` (cmdline-tools rev 12.0); `50371149105` confirmó
+cmdline-tools 24/target OK pero el assert persistió; **`50373734861`** (sobre
+`69d2f9b`, SystemUI deshabilitado, esperas estables, retry install,
+cmdline-tools 24, `/data` 5.8G) logró **69 PASS, 0 FAIL** y luego se colgó en
+`nix flake check local trivial` por un **WARNING del kernel**
+`maple_tree.h:748` (`commit_merge`/`vma_shrink`/`expand_downwards` durante
+`execve` de `bash`, PID 28010) y terminó por **timeout 124**: **NO PASS** por
+defecto de la emulación x86_64 `page_shift=14`, no por Nix/Termux Nix. El
+`logcat.txt` tiene 1 assert `mapper.ranchu`/`hasReadColorBufferDma` temprano
+(detectado por el scan fail-closed, rc=1; no hubo kernel BUG/panic). B22 queda
+documentado como limitación de la emulación 16 KiB x86_64 que **no bloquea la
+release 4 KiB**; aarch64 físico 16 KiB y APK oficial v0.118.3 siguen pendientes
+upstream. Evidencia de este run: `docs/evidence/m20/full-50373734861.log`,
+`pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
+`termux-install-50373734861.log` e `interim-16k-50373734861.txt`.
 
 ## Estado actual (API 35, imagen `google_apis_ps16k`)
 
@@ -22,9 +36,10 @@ Evidencia archivada en `docs/evidence/16k/`:
 | `50241136261` | `mode=full`, 16 KiB, `-memory 3072` | failure antes de la matriz: `lowmemorykiller: Kill 'com.termux'` (RSS 119 MB) al arrancar |
 | `50241988373` | `mode=full`, 16 KiB, `-memory 6144`, 30 s de asentamiento y `-show-kernel` | **failure**: 69 PASS en Fases A/B/C y **kernel BUG** al ejecutar `nix flake check local trivial` |
 | `50363603389` | `mode=full`, API 36.1 `google_apis_ps16k`, APK master, `-memory 6144` | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`); **failure** al instalar la APK: userdata de solo ~800 MB (`Requested internal only, but not enough space`), no es BUG de kernel ni fallo del producto |
-| `50365998007` | `mode=full`, API 36.1, userdata 4 GiB, APK master | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`, `df /data` 3.8G/2.9G libres); **failure** por assert `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/`RegionSampling` (API 36+ con render software), no por espacio ni BUG de kernel ni de Nix; siguiente reintento pendiente con workaround de features |
-| `50368296283` | `mode=full`, API 36.1, userdata 4 GiB, flags `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`, APK master | **failure**: los flags de features se aceptan pero quedan overridden disabled (`emulator.log:6-7`) y persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` en `logcat.txt` (el scan fail-closed lo detecta); `avd-config.log` muestra `AVD_TARGET=unknown`, causa probable `cmdline-tools` antiguo rev 12.0 con API decimal; fix a cmdline-tools >=23/24 y cache v3, reintento pendiente |
-| `50371149105` | `mode=full`, API 36.1, cmdline-tools 24.0, target=android-36.1/sysdir OK, `/data` 5.8G/4.8G libres, flags features, APK master | **failure**: booteó (`PAGE_SIZE=16384`, kernel `6.12.38`), pero persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` en SurfaceFlinger/RegionSampling pese a los flags; crash-loop de `system_server`, `Install Termux` falla y scan fail-closed rc=1; mitigación SystemUI deshabilitada + esperas y cache v4, siguiente reintento pendiente |
+| `50365998007` | `mode=full`, API 36.1, userdata 4 GiB, APK master | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`, `df /data` 3.8G/2.9G libres); **failure** por assert `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/`RegionSampling` (API 36+ con render software), no por espacio ni BUG de kernel ni de Nix; el workaround de features se probó en `50368296283` sin evitar el assert |
+| `50368296283` | `mode=full`, API 36.1, userdata 4 GiB, flags `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`, APK master | **failure**: flags overridden disabled (`emulator.log:6-7`), persiste assert `mapper.ranchu`/`hasReadColorBufferDma` en `logcat.txt` (4 líneas; detectado por scan fail-closed), `avd-config.log` con `AVD_TARGET=unknown`; sin kernel BUG/panic; causa probable `cmdline-tools` rev 12.0 con API decimal; fix `488e68c` (cmdline-tools >=23/24, cache v3) |
+| `50371149105` | `mode=full`, API 36.1, cmdline-tools 24.0, target=android-36.1/sysdir OK, `/data` 5.8G/4.8G libres, flags features, APK master | **failure**: booteó (`PAGE_SIZE=16384`, kernel `6.12.38`), persiste el assert `mapper.ranchu`/`hasReadColorBufferDma` y crash-loop de `system_server`; mitigación SystemUI deshabilitada + esperas + cache v4 aplicada para el siguiente intento |
+| `50373734861` | `mode=full`, API 36.1, `69d2f9b`, SystemUI deshabilitado, esperas estables, retry install, cmdline-tools 24, `/data` 5.8G/4.7G libres, APK master | **failure final por timeout 124, NO PASS**: `PAGE_SIZE=16384`, kernel `6.12.38`, `sdk=36/release=16`, `CMDLINE_TOOLS_REVISION=24.0`, `AVD_TARGET=target=android-36.1`, sysdir OK, `SYSTEMUI_DISABLED=1`, `SYSTEM_STABLE=1`, `adb install` intento 1 Success; **69 PASS, 0 FAIL** (fases A/B/C hasta `nix store gc`/nano/hello) y cuelgue en `nix flake check local trivial`; `emulator.log` con WARNING `maple_tree.h:748` (`commit_merge`/`vma_shrink`/`expand_downwards`, `execve` de `bash`, PID 28010), familia del BUG de emulación `page_shift=14`; `logcat.txt` con 1 assert `mapper.ranchu`/`hasReadColorBufferDma` alrededor del arranque (scan fail-closed rc=1); sin kernel BUG/panic |
 
 Datos del run `50241988373` (`docs/evidence/16k/pagesize-50241988373.log`,
 `full-50241988373.log`, `panic-50241988373.txt`):
@@ -185,10 +200,10 @@ Corrección aplicada al workflow:
   `-show-kernel`, `-memory 6144` y `-accel on`; la cache del AVD pasa a
   `avd-v3-...` para no reutilizar el AVD v2 con target malo.
 
-El siguiente reintento con los mismos inputs queda **pendiente**; no se declara
-PASS de `mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la
-APK instalada, `AVD_TARGET=target=android-36.1` (o esperado) y la matriz
-completa.
+El siguiente intento con estos mismos inputs fue `50371149105` (cache v3,
+cmdline-tools 24): ver sección siguiente. No se declara PASS de `mode=full`
+16 KiB hasta que exista un run que termine `FAILS=0` con la APK instalada,
+`AVD_TARGET=target=android-36.1` (o esperado) y la matriz completa.
 
 ## Reintento API 36.1 (`50371149105`): cmdline-tools 24/target OK, assert de gralloc persiste; mitigación SystemUI
 
@@ -239,9 +254,61 @@ Mitigación aplicada al workflow:
 Límite de la mitigación: deshabilitar SystemUI no valida la UI/SystemUI de
 API 36; sí valida shell/Nix/kernel/páginas de 16 KiB en headless. El teléfono
 físico real sigue siendo la referencia para SELinux/seccomp y UI/gestor real.
-El siguiente reintento con estos cambios queda **pendiente**; no se declara
-PASS de `mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la
-APK instalada, el scan fail-closed en verde y la matriz completa.
+El siguiente reintento con estos cambios fue `50373734861` (sobre `69d2f9b`,
+cache v4): ver sección siguiente. No se declara PASS de `mode=full` 16 KiB
+hasta que exista un run que termine `FAILS=0` con la APK instalada, el scan
+fail-closed en verde y la matriz completa.
+
+## Cierre 16 KiB emulado x86_64 (`50373734861`): 69 PASS, WARN de kernel y timeout 124
+
+El run `50373734861` (`mode=full`, API 36.1, `page_size=16k`, bootstrap m19,
+APK master `e2b18af…`, `release_tag=m19`, sobre `69d2f9b`) arrancó y validó el
+entorno:
+
+- `PAGE_SIZE=16384`, kernel `6.12.38-android16-5-gbb9513914902-ab13996879`,
+  `sdk=36/release=16`; `pagesize.log` con `SYSTEMUI_DISABLED=1`,
+  `SYSTEM_STABLE=1`, `SYSCE_AVAILABLE=true` y `df -h /data` 5.8G con 4.7G
+  libres.
+- `avd-config.log` con `CMDLINE_TOOLS_REVISION=24.0`,
+  `AVD_TARGET=target=android-36.1`, `AVDMANAGER` y
+  `AVD_IMAGESYSDIR=system-images/android-36.1/google_apis_ps16k/x86_64/`.
+- `termux-install.log`: `adb install -r` intento 1/3 `Success`.
+- `pagesize.log`: Nix 2.36.0 y ELF64 LOAD >=16 KiB PASS (56 segmentos;
+  `RESULTADO: FAILS=0`).
+
+Resultado final: **failure por timeout 124, NO PASS**.
+
+- `full-50373734861.log`: **69 PASS, 0 FAIL** (fases A/B/C hasta `nix store
+  gc`/nano/hello) y termina en `== nix flake check local trivial`; el check se
+  cuelga.
+- `emulator.log` registra **WARNING del kernel** `maple_tree.h:748` en
+  `commit_merge`/`vma_shrink`/`expand_downwards` durante `execve` de `bash`
+  (PID 28010; `vma_expand` -> `relocate_vma_down` -> `setup_arg_pages` ->
+  `load_elf_binary`), típico de la emulación x86_64 con `page_shift=14`
+  (familia del BUG anterior, ahora WARN en kernel 6.12.38); el proceso queda
+  colgado hasta `timeout` (exit 124). **No es fallo de Nix/Termux Nix.**
+- `logcat.txt` contiene además 1 assert `mapper.ranchu`/`hasReadColorBufferDma`
+  alrededor del arranque (19:44:39) pese a los flags de features; el scan
+  fail-closed lo detecta (rc=1). **No hubo kernel BUG/panic.**
+
+Evidencia archivada: `docs/evidence/m20/full-50373734861.log` (10104 B, sha256
+`d2cca26e…21c52`), `pagesize-16k-50373734861.log` (1091 B, sha256
+`c789efc1…92ad84`), `avd-config-50373734861.log` (423 B, sha256
+`278196c1…4eef6a`), `termux-install-50373734861.log` (66 B, sha256
+`e415db2d…70e0f5`) e `interim-16k-50373734861.txt` (2181 B, sha256
+`aac807fb…a4a118a`).
+
+### Cierre honesto de B22
+
+La emulación x86_64 de páginas de 16 KiB sigue **defectuosa en el kernel**:
+en API 35/6.6.50 se observó kernel BUG/panic en `vma_expand` durante
+`nix flake check local trivial` (`50241988373`); en API 36.1/6.12.38 la misma
+familia se manifiesta como WARNING `maple_tree.h:748` y cuelgue hasta timeout
+(`50373734861`), además de un assert `mapper.ranchu` en `logcat.txt` temprano.
+No hay PASS de `mode=full` 16 KiB emulado y no se atribuye a Nix ni al producto.
+Esta limitación de la emulación **no bloquea la release 4 KiB** (validada junto
+al resto de la matriz); la validación en **aarch64 físico 16 KiB** y con la APK
+oficial v0.118.3 sigue **pendiente upstream** (B22).
 
 ## Análisis de kernels por imagen de API
 
@@ -252,7 +319,7 @@ ejecución del experimento):
 | --- | --- | --- | --- |
 | `android-35` | `6.6.50-android15` (confirmado en `50241988373`: `panic-50241988373.txt` con `Linux version` y `Command line: ... page_shift=14`; `pagesize-50241988373.log` no trae `kernel=`) | Conserva la aserción: kernel panic en `mode=full` | — |
 | `android-36` | `6.6.66` (esperado; confirmar con `uname -r`) | Conserva `MAS_BUG_ON`: mismo riesgo de BUG, no es la vía esperada | — |
-| `android-36.1` | `6.12.38-android16-5-gbb9513914902-ab13996879` (confirmado en `50363603389`; arrancó el AVD, sin PASS de `mode=full`) | En 6.12 `vma_iter_config` ya no tiene la aserción (sin BUG de kernel en el arranque; matriz pendiente por reintento de espacio) | emulador `>= 35.4.9` |
+| `android-36.1` | `6.12.38-android16-5-gbb9513914902-ab13996879` (confirmado en `50363603389`; arrancó el AVD, sin PASS de `mode=full`; `50373734861` llegó a 69 PASS y se colgó por WARNING `maple_tree.h:748`, timeout 124) | En 6.12 `vma_iter_config` ya no tiene la aserción, pero la emulación x86_64 16 KiB sigue defectuosa en el kernel (WARNING `maple_tree.h:748`/cuelgue en `execve` de `bash`) | emulador `>= 35.4.9` |
 | `android-37.0` | `6.12.x` (esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador `>= 37.2.11` |
 | `android-37.2` | `6.12.x` (esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador último estable |
 
@@ -313,10 +380,12 @@ API 36.1/kernel 6.12; `50365998007` confirmó userdata 4 GiB correcto y el
 assert `hasReadColorBufferDma`; `50368296283` mantuvo el assert y mostró
 `AVD_TARGET=unknown` por cmdline-tools rev 12.0; `50371149105` confirmó
 cmdline-tools 24.0/target=android-36.1/sysdir OK y que el assert persiste
-incluso con los flags de features (mitigación SystemUI + esperas aplicada,
-cache v4). El siguiente reintento pendiente debe usar los mismos inputs con la
-mitigación SystemUI. No se lanza `workflow_dispatch` ni push desde la sesión
-que preparó este cambio. Los inputs son:
+incluso con los flags de features. El run **`50373734861`** (`69d2f9b`, cache
+v4, SystemUI deshabilitado + esperas estables + retry install) obtuvo **69
+PASS, 0 FAIL**, pero se colgó en `nix flake check local trivial` por WARNING
+`maple_tree.h:748` de la emulación x86_64 16 KiB y terminó por **timeout 124,
+sin PASS**; ver "Cierre honesto de B22". No se lanza `workflow_dispatch` ni
+push desde la sesión que preparó este cambio. Los inputs son:
 
 - `mode=full`
 - `api_level=36.1`
@@ -415,8 +484,17 @@ dispositivo aarch64 real, ni el flujo con la APK oficial v0.118.3 (B22).
 - Evidencia local del corte: `docs/evidence/16k/README.md`,
   `docs/evidence/16k/full-50241988373.log`,
   `docs/evidence/16k/pagesize-50241988373.log`,
-  `docs/evidence/16k/panic-50241988373.txt`; estado en `docs/ANDROID-VALIDATION.md`
-  y `BLOCKERS.md` (B22).
+  `docs/evidence/16k/panic-50241988373.txt`, y en `docs/evidence/m20/`:
+  `pagesize-16k-50363603389.log`, `interim-16k-50363603389.txt`,
+  `pagesize-16k-50365998007.log`, `interim-16k-50365998007.txt`,
+  `pagesize-16k-50368296283.log`, `avd-config-50368296283.log`,
+  `interim-16k-50368296283.txt`, `full-50373734861.log`,
+  `pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
+  `termux-install-50373734861.log`, `interim-16k-50373734861.txt`; estado en
+  `docs/ANDROID-VALIDATION.md` y `BLOCKERS.md` (B22).
+- Google Issue Tracker del assert `hasReadColorBufferDma` en emulador API 36+
+  con render software: https://issuetracker.google.com/issues/546200928 y
+  https://issuetracker.google.com/issues/557246813 (verificados 2026-12-18).
 - Workflow y pasos citados: `.github/workflows/android-emulator.yml`.
 - Documentación Android de páginas de 16 KiB (verificada 2026-12-18):
   https://developer.android.com/guide/practices/page-sizes

@@ -1,9 +1,11 @@
 # M20-ECOSYSTEM.md — estado M20 al corte 2026-12-18
 
-Documento de síntesis del corte **M20** rebasado sobre `main` `488e68c`
+Documento de síntesis del corte **M20** rebasado sobre `main` `b431e14`
 (commits M20 de producto/documentación en `789c24c`; `main` añade `6ac84b9`,
-`69f8dca`, `f20c3e2` y `488e68c` con `264d6b5`+`c0676f5`; sin tocar
-código/workflows/site/pins/recetas en este cierre documental). Cada sección separa **verificado local/CI con
+`69f8dca`, `f20c3e2`, `488e68c` con `264d6b5`+`c0676f5`, `60ddd35`,
+`69d2f9b`, `df8bf28`, `a16b065` y `b431e14` con recovery de deps legacy; sin
+tocar código/workflows/site/pins/recetas en este cierre documental). Cada
+sección separa **verificado local/CI con
 log** de **diseño/pendiente**. No se declara `verified-s2` nuevo, ni B6
 cerrado, ni PASS del `mode=full` 16 KiB, ni compatibilidad verificada de
 nixpkgs externo.
@@ -63,17 +65,62 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
     `jq`), `0 autonomous-verified` (coherente con S2 solo x86_64), informe
     `docs/evidence/m20/validate-catalog-canaries-aarch64.json` (sha256
     `b7ff4d4b…1e810`).
-  - Completa x86_64: `rc=1`, `ok=false` fail-closed, `by_state`
-    `installable=1744`, `published=1317`, `autonomous-verified=2`,
-    `incompatible=1` (`octomap-static` verificado), `errors=17`
-    (`cierre-no-verificable` por dependencias legacy de 3 columnas sin
-    metadatos, p. ej. `abduco`→`dvtm-0.15-4-x86_64`), `contradictions=0`;
+  - Completa x86_64 (antes de recovery): `rc=1`, `ok=false` fail-closed,
+    `by_state` `installable=1744`, `published=1317`,
+    `autonomous-verified=2`, `incompatible=1` (`octomap-static` verificado),
+    `errors=17` (`cierre-no-verificable` por dependencias legacy de 3 columnas
+    sin metadatos, p. ej. `abduco`→`dvtm-0.15-4-x86_64`), `contradictions=0`;
     resumen `docs/evidence/m20/validate-catalog-full-x86_64-summary.json`
     (informe original de 4.6 MB no versionado).
+- **Recovery de deps legacy (integrante de `main` `b431e14`)**:
+  `scripts/recover-catalog-deps.py` + `tests/test_recover_catalog_deps.py`
+  (30 tests OK, crítico APROBAR; commits `df8bf28`, `a16b065`, `b431e14`).
+  Método **sin rebuild ni publicación**: toma el checkpoint
+  `catalog-done-<arch>.tsv` y el `catalog.json` ya publicado dentro de
+  `termux-flake.tar.gz` (o suelto), valida checkpoint/catalog.json, resuelve
+  `deps` a store paths del checkpoint y escribe TSV de 7 columnas (legacy
+  recuperada con `conv=deps-recovered-catalog-json`, `version` existente o de
+  catalog.json/`--catalog-tsv`, `sha256` vacío), repara deps stale si el store
+  path difiere, y falla cerrado ante ambigüedad/versión/outPath/conflicto.
+  `--fallback-flake-tar`/`--fallback-catalog-json` permiten nombres/deps/
+  versiones de otra arquitectura (nunca sus outPaths; la versión debe
+  coincidir); `--skip-fallback-conflicts` deja explícitamente el paquete sin
+  recuperar y lo lista. `--report` no puede coincidir con una entrada (rc 2) y
+  falla cerrado si el catálogo primario no declara arch.
+  - **x86_64**: recupera 1301 legacy y 3 stale (`asciidoc`/`mycli`/
+    `python-ctranslate2`) ⇒ validación completa **0 errores, 3061 installable,
+    1 incompatible (`octomap-static`), 2 autonomous-verified, 0 published**
+    (ok=true, selected 3064). Informe
+    `/home/leonisauro/Develop/.tmp/m20-catalog-recovery/report-x86_64.json`
+    (29813 B, sha256 `f3a5ee5a…0442d6`), TSV recuperado (1292549 B, sha256
+    `ec1e974a…d8e17da`) y validación (4648591 B, sha256 `b6003e7e…bfc48388`).
+  - **aarch64** con `--fallback-flake-tar` x86 y `--skip-fallback-conflicts`:
+    recupera 152 mediante fallback (144 legacy + 8 completos) ⇒ validación
+    **0 errores, 3067 installable, 1 incompatible, 1 published** (`gitea` por
+    conflicto real catalog-tsv `28.5.0` vs fallback/checkpoint `28.4.0`,
+    reportado en `fallback_conflicts`); además 565 legacy recuperadas en total,
+    `legacy_unrecoverable=['gitea']`, ok=true, selected 3069. TSV recuperado
+    1347179 B sha256 `f4392270…0adadba`; validación 4662969 B sha256
+    `497c8b1f…a8b251bb7bc582`; informe 84784 B sha256
+    `238da472…8848f8f`; `termux-flake-aarch64.tar.gz` 1410665 B sha256
+    `cfab3c78…fb5c32d`. El fallback x86 usado tiene sha256
+    `88a37fef…89d39fd` (member `catalog.json` `17d83d6a…c132991ac`).
+  - **Causa exacta de los 17 errores**: 14 paquetes dependían de 11 entradas
+    legacy sin deps (`googletest`, `dvtm`, `docbook-xsl`, `miniupnpc`,
+    `librevenge`, `libclc`, `python-pycryptodomex`, `python-numpy`, `natpmpc`,
+    `libdvbcsa`, `libasio`) y 3 tenían deps stale (`asciidoc`→`docbook-xsl`,
+    `mycli`→`python-pycryptodomex`, `python-ctranslate2`→`python-numpy`).
+    `affected_roots` x86_64 = 17 (abduco, aidl, asciidoc, i2pd, i2pd-static,
+    libcdr, libcdr-static, libzmf, libzmf-static, mesa-opencl-icd-rusticl,
+    mycli, python-ctranslate2, ravencoin, ravencoin-static, transmission,
+    tvheadend, websocketpp).
+  - No se publica nada ni se inventan metadatos; `sha256` de la entrada legacy
+    queda vacío y `conv` marca el origen.
 - **Límites**: `recipeHash`/`transformHash` no se recalculan offline;
   `binding.scripts` solo con `--scripts-dir`; `binding.tools` no se ejecuta;
-  sin `--base-url` no hay red; los 17 errores legacy no se cierran sin
-  metadatos (no se inventan `executable`/`functional`).
+  sin `--base-url` no hay red. Tras `recover-catalog-deps` los 17 errores
+  legacy quedan resueltos en la validación offline (x86/aarch64); la
+  validación de ejecución funcional sigue siendo la matriz P1/AVD.
 
 ## 3. Auditoría de compatibilidad externa (`compat-audit.py`)
 
@@ -199,11 +246,36 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   (AVISO solo `target=android-0` o sysdir ausente/incorrecto; `target=`
   ausente con sysdir correcto es válido); mantiene flags/partición 4096/
   `-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin descargas.
-  Reintento **`50371149105`** (mismos inputs, main `488e68c`, cache v3)
-  **en curso al corte**; sin resultado ni PASS hasta logs. Un dispatch
-  accidental `50363572856` con `release_tag` erróneo (`m20exp`) fue cancelado.
-  Los criterios PASS/FAIL están en `docs/16K-EMULATOR.md`; el kernel 6.12
-  esperado se verifica en `pagesize.log`, no es PASS automático del workflow.
+  Reintento **`50371149105`** (mismos inputs, main `488e68c`, cache v3):
+  **failure de entorno/emulador, no PASS**; cmdline-tools 24.0 y target/sysdir
+  OK, `/data` 5.8G/4.8G libres, pero persiste el assert y crash-loop de
+  `system_server` (`Install Termux` falla; scan fail-closed rc=1); mitigación
+  SystemUI deshabilitada + esperas estables + cache v4 en `69d2f9b`.
+- **Run `50373734861` (sobre `69d2f9b`) — failure final timeout 124, NO PASS**:
+  arrancó con `PAGE_SIZE=16384`, kernel `6.12.38-android16-5-gbb9513914902-ab13996879`,
+  sdk36/release16, `CMDLINE_TOOLS_REVISION=24.0`, `AVD_TARGET=target=android-36.1`,
+  sysdir correcto, `/data` 5.8G/4.7G libres, `SYSTEMUI_DISABLED=1`,
+  `SYSTEM_STABLE=1`, `SYSCE_AVAILABLE=true`, `adb install` intento 1 Success
+  y pagesize/Nix 2.36/ELF LOAD >=16 KiB PASS; `full.log` **69 PASS, 0 FAIL**
+  hasta `nix store gc`/nano/hello y cuelgue en `nix flake check local trivial`.
+  `emulator.log` registra WARNING del kernel `maple_tree.h:748` en
+  `commit_merge`/`vma_shrink`/`expand_downwards` durante `execve` de `bash`
+  (PID 28010; `vma_expand`→`relocate_vma_down`→`setup_arg_pages`→`load_elf_binary`),
+  típico de la emulación x86_64 con `page_shift=14` (familia del BUG anterior,
+  ahora WARN en 6.12.38), y el proceso queda colgado hasta timeout (exit 124);
+  `logcat.txt` con 1 assert `mapper.ranchu`/`hasReadColorBufferDma` temprano
+  (scan fail-closed rc=1); sin kernel BUG/panic. **No es fallo de Nix/Termux
+  Nix; no hay PASS 16 KiB; aarch64 físico sigue sin evidencia.** Evidencia:
+  `docs/evidence/m20/full-50373734861.log`,
+  `pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
+  `termux-install-50373734861.log` e `interim-16k-50373734861.txt`.
+- **Cierre B22**: la emulación x86_64 16 KiB sigue defectuosa en el kernel
+  (BUG/panic en 6.6.50 API35; WARNING `maple_tree.h:748` + cuelgue/timeout en
+  6.12.38 API36.1); **no bloquea la release 4 KiB**; APK oficial v0.118.3 y
+  aarch64 físico 16 KiB siguen pendientes upstream. Un dispatch accidental
+  `50363572856` con `release_tag` erróneo (`m20exp`) fue cancelado. Los
+  criterios PASS/FAIL están en `docs/16K-EMULATOR.md`; el kernel 6.12 esperado
+  se verifica en `pagesize.log`, no es PASS automático del workflow.
 
 ## 7. Infraestructura dry-run: alcanzabilidad de cache
 
@@ -245,38 +317,44 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
     de `160 MiB` (mismo parche que `54cfd4e`; baseline de Python del runner
     60–70 MiB) y reejecutado `lint` **`50364392000` success** sobre `6ac84b9`.
   - `lint` **`50365987903` success** sobre `69f8dca`; `lint`
-    **`50368287729` success** sobre `f20c3e2`. Push `488e68c`: `lint`
-    **`50371138721` en curso al corte** (resultado pendiente).
+    **`50368287729` success** sobre `f20c3e2`; `lint` **`50373726438`
+    success** sobre `69d2f9b`. `50371138721` sobre `488e68c` queda histórico
+    sin resultado final informado en este corte; `main` `b431e14` (recovery
+    integrado) pendiente de lanzar lint/CI.
     `flake-eval`/`s2-package`/`pages` ya verdes sobre `013f9b6`
     (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
-    relanzarse en pushes posteriores y del estado anterior.
+    relanzarse en pushes posteriores y del estado anterior. Canarios AVD
+    `mode=canaries` en worktree pendiente de crítica/integración; no se
+    declara.
 - **Evidencia de resultados**: `docs/evidence/m20/README.md` (tabla de
   ficheros, hashes y estado), incluidos
   `pagesize-16k-50363603389.log`, `interim-16k-50363603389.txt`,
   `pagesize-16k-50365998007.log`, `interim-16k-50365998007.txt`,
-  `pagesize-16k-50368296283.log`, `avd-config-50368296283.log` e
-  `interim-16k-50368296283.txt`; quedan pendientes los resultados de `lint`
-  `50371138721` y del reintento 16 KiB `50371149105` cuando existan logs.
+  `pagesize-16k-50368296283.log`, `avd-config-50368296283.log`,
+  `interim-16k-50368296283.txt`, `full-50373734861.log`,
+  `pagesize-16k-50373734861.log`, `avd-config-50373734861.log`,
+  `termux-install-50373734861.log` e `interim-16k-50373734861.txt`.
 
 ## 9. Límites, bloqueados y siguientes pasos
 
 - **No cerrado / bloqueado**: B6 (hardware no disponible; sin medición en
   teléfono; `tx status` offline; comando TX en `BLOCKERS.md:13`); B22/16 KiB
-  (`50363603389`, `50365998007` y `50368296283` failure de entorno/emulador
-  sin kernel BUG/panic; fix `488e68c` para `cmdline-tools` >=23/24 y cache v3;
-  reintento `50371149105` en curso; APK oficial v0.118.3 y aarch64 real 16 KiB
-  pendientes upstream; no PASS del full completo); B13/B14 (límites de API
-  GitHub/hosting de NAR, sin GC automático); B19 mitigado por lote pero sin
-  identificación del tar histórico.
+  (`50363603389`, `50365998007`, `50368296283`, `50371149105` y
+  `50373734861` failure de entorno/emulador sin kernel BUG/panic; emulación
+  x86_64 16 KiB defectuosa en el kernel —BUG/panic en 6.6.50 API35 y WARNING
+  `maple_tree.h:748` + timeout en 6.12.38 API36.1—; no bloquea release 4 KiB;
+  APK oficial v0.118.3 y aarch64 físico 16 KiB pendientes upstream; no PASS
+  del full completo); B13/B14 (límites de API GitHub/hosting de NAR, sin GC
+  automático); B19 mitigado por lote pero sin identificación del tar
+  histórico. Catálogo M20: 17 errores legacy resueltos con
+  `recover-catalog-deps` (`b431e14`), sin publicar.
 - **Sin cambios de alcance**: no se añaden `verified-s2`, no se declara
   compatibilidad nixpkgs verificada, no se tocan `site/`, `.github/`,
   `scripts/`, `tests/`, `pins/`, `s2/`, `nix/`, `catalog/` en este commit
   documental. La release estable `v0.2.1-m19` y `pins/termux-nix-v0.2.1-m19.json`
-  permanecen intactos.
-- **Siguiente paso**: incorporar al cerrar los run IDs finales de `lint`
-  `50371138721` (sobre `488e68c`) y del reintento 16 KiB `50371149105`
-  (estructura preparada en `docs/evidence/m20/README.md` y
-  `PROGRESS.md`/`HANDOFF.md`); si se confirma medición B6 en teléfono,
-  archivar en `docs/evidence/b6/` con README/hash; si `mode=full` 16 KiB
-  termina, revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log` antes
-  de declarar PASS.
+  permanecen intactos; no se borran ni automatizan NAR.
+- **Siguiente paso**: follow-up final con canarios AVD `mode=canaries`,
+  release y Native UX; `main` `b431e14` (recovery integrado) pendiente de
+  lanzar lint/CI al integrar recovery; si se confirma medición B6 en
+  teléfono, archivar en `docs/evidence/b6/` con README/hash. No declarar PASS
+  16 KiB ni estado de canarios sin logs/crítica.

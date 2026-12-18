@@ -495,10 +495,11 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
 
 ## 2026-12-18 (corte M20) — validador real, compat estática, dry-run y estados en curso
 
-Corte documental M20 (base `789c24c`, rebasado sobre `main` `488e68c`) con
-fixes `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`. No se declara PASS de 16 KiB ni
-`verified-s2` nuevos; B6 sigue bloqueado por hardware no disponible
-(`tx status` offline). Evidencia y hashes: `docs/evidence/m20/README.md`.
+Corte documental M20 (base `789c24c`, rebasado sobre `main` `b431e14`) con
+fixes `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`/`60ddd35`/`69d2f9b`/`df8bf28`/
+`a16b065`/`b431e14`. No se declara PASS de 16 KiB ni `verified-s2` nuevos;
+B6 sigue bloqueado por hardware no disponible (`tx status` offline). Evidencia
+y hashes: `docs/evidence/m20/README.md`.
 
 - **Validador de catálogo real** (`scripts/validate-catalog.py`):
   - Canarios `--only` 29 (8 familias, `catalog/canaries.json`) con catálogo
@@ -516,6 +517,21 @@ fixes `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`. No se declara PASS de 16 KiB ni
     metadatos, p. ej. `abduco`→`dvtm-0.15-4-x86_64`), `contradictions=0`.
     Resumen: `docs/evidence/m20/validate-catalog-full-x86_64-summary.json`
     (informe original 4,602,782 B sha256 `03fb3304…9c44a5`, no versionado).
+- **Recovery de deps legacy** (`scripts/recover-catalog-deps.py` + 30 tests
+  OK, crítico APROBAR, integrado en `main` `b431e14`): recupera deps desde
+  `catalog.json` de `termux-flake.tar.gz` publicado sin rebuild ni publicación.
+  x86_64: 1301 legacy + 3 stale (`asciidoc`/`mycli`/`python-ctranslate2`) ⇒
+  validación **0 errores, 3061 installable, 1 incompatible (`octomap-static`),
+  2 autonomous-verified, 0 published** (ok=true; report sha256
+  `f3a5ee5a…0442d6`, TSV `ec1e974a…d8e17da`, validate `b6003e7e…bfc48388`).
+  aarch64 con `--fallback-flake-tar` x86 y `--skip-fallback-conflicts`:
+  recupera 152 (144 legacy+8 completos; 565 legacy totales) ⇒ **0 errores,
+  3067 installable, 1 incompatible, 1 published (`gitea` por conflicto real
+  catalog-tsv `28.5.0` vs fallback/checkpoint `28.4.0`)** (ok=true; TSV sha256
+  `f4392270…0adadba`, validate `497c8b1f…a8b251bb7bc582`, report
+  `238da472…8848f8f`). Causa de los 17: 14 paquetes dependían de 11 legacy sin
+  deps y 3 tenían deps stale (`asciidoc`→`docbook-xsl`, `mycli`→
+  `python-pycryptodomex`, `python-ctranslate2`→`python-numpy`).
 - **Alcanzabilidad dry-run** (`scripts/cache-reachability.py`): 3 índices
   narinfo + inventario 9971 assets + pin m19 + agregador/snapshots actuales;
   `rc=0`, `ok=true`, `dry_run=true`, `delete_capable=false`,
@@ -536,53 +552,35 @@ fixes `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`. No se declara PASS de 16 KiB ni
   Nix instalado ni build/AVD; no se declara compatibilidad nixpkgs verificada
   (`docs/EXTERNAL-COMPATIBILITY.md`; límite de tokens `-I/bin/sh`).
 - **CI y 16 KiB**: `lint` `50363543873` sobre `789c24c` fue **failure solo
-  por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
-  (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, mismo parche
-  que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. `lint`
-  `50365987903` **success** sobre `69f8dca`; `lint` **`50368287729` success**
-  sobre `f20c3e2`. Push `488e68c`: `lint` **`50371138721` en curso al
-  corte**. Runs previos `013f9b6`
-  (`lint` `50358528481`, `flake-eval` `50358528527`, `s2-package`
-  `50358528528`, `pages` `50358528686`) success del estado anterior y sin
-  relanzarse en pushes posteriores. Experimento `android-emulator`
-  `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`,
-  `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`):
-  **failure de entorno, NO PASS**; booteó con `PAGE_SIZE=16384`, kernel
-  `6.12.38-android16-5-gbb9513914902-ab13996879`, `sdk=36`, `release=16`,
-  fingerprint `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
-  (`docs/evidence/m20/pagesize-16k-50363603389.log`), pero `adb install` falló
-  `Requested internal only, but not enough space` porque `/data` era ~800 MB
-  (`204800 blocks`); su `logcat.txt` archivado ya tenía 4 líneas de
-  `hasReadColorBufferDma`; scan fail-closed sin kernel BUG/panic. Fix
-  `7b57129` en `69f8dca` (`disk.dataPartition.size=4096M`, cache v2,
-  `-wipe-data`, `df /data`). Reintento `50365998007` (userdata 4 GiB,
-  `/data` 3.8G con 2.9G libres; `docs/evidence/m20/pagesize-16k-50365998007.log`):
-  **failure de entorno/emulador, NO PASS** por
-  `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
-  en `surfaceflinger`/`RegionSampling` (5 líneas de `hasReadColorBufferDma` en
-  logcat; `system_server` murió; `adb install ... Failure calling service
-  package: Broken pipe (32)`); no es espacio ni kernel 6.12 ni producto (Google
-  Issue Tracker https://issuetracker.google.com/issues/546200928 y
-  https://issuetracker.google.com/issues/557246813); sin kernel BUG/panic
-  (`docs/evidence/m20/interim-16k-50365998007.txt`). Workaround en `f20c3e2`:
-  `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`
-  (API>=36/16k; no API33/4k), `avd-config.log` con `target=` y scan
-  fail-closed ampliado para el assert (rc=1 sobre logs reales de ambos runs,
-  rc=0 en limpio). Run `50368296283` (main `f20c3e2`, flags de features):
-  **failure de entorno/emulador, NO PASS**; flags overridden disabled
-  (`emulator.log:6-7`), persiste el assert en `logcat.txt` (4 líneas de
-  `hasReadColorBufferDma`; 2 de `mapper.ranchu`; detectado por scan
-  fail-closed), `avd-config.log` con `AVD_TARGET=unknown`, `/data` 3.8G/2.9G
-  libres, kernel `6.12.38`, `PAGE_SIZE=16384`, sin kernel BUG/panic; causa
-  probable `cmdline-tools` antiguo rev 12.0 con API decimal
-  (`docs/evidence/m20/pagesize-16k-50368296283.log`,
-  `avd-config-50368296283.log`, `interim-16k-50368296283.txt`). Fix `488e68c`
-  (`264d6b5`+`c0676f5`): `avdmanager` de `cmdline-tools` >=23/24 para API
-  decimal, cache `avd-v3`, logs `CMDLINE_TOOLS_REVISION`/`AVDMANAGER`/
-  `AVD_IMAGESYSDIR`/`AVD_TARGET`, validación sysdir/target; mantiene flags/
-  partición 4096/`-wipe-data`/gpu/`-show-kernel`/memoria/`-accel`; API33/4k sin
-  descargas. Reintento `50371149105` **en curso al corte**, sin PASS hasta
-  logs; `50363572856` (dispatch accidental, `release_tag=m20exp`) cancelado.
+  por umbral RSS** (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota
+  160 MiB, parche `54cfd4e`; `50364392000` success); `50365987903` success
+  sobre `69f8dca`; `50368287729` success sobre `f20c3e2`; **`50373726438`
+  success** sobre `69d2f9b`; `50371138721` sobre `488e68c` histórico sin
+  resultado final informado. `main` `b431e14` (recovery integrado) pendiente
+  de lanzar lint/CI. Canarios AVD `mode=canaries` pendientes de
+  crítica/integración; no se declara. 16 KiB: `50363603389` failure de
+  entorno (`/data` ~800 MB; logcat 4 líneas `hasReadColorBufferDma`);
+  `50365998007` failure assert `hasReadColorBufferDma`/`Broken pipe (32)`;
+  `50368296283` flags overridden disabled/`AVD_TARGET=unknown`/assert
+  persistente; `50371149105` cmdline-tools 24/target OK, `/data` 5.8G/4.8G
+  pero assert y crash-loop `system_server` (mitigación SystemUI/esperas/cache
+  v4 en `69d2f9b`); **`50373734861`** (sobre `69d2f9b`, API 36.1): arrancó
+  con `PAGE_SIZE=16384`, kernel `6.12.38`, sdk=36/release=16,
+  `CMDLINE_TOOLS_REVISION=24.0`, `AVD_TARGET=target=android-36.1`, sysdir
+  correcto, `/data` 5.8G/4.7G libres, `SYSTEMUI_DISABLED=1`,
+  `SYSTEM_STABLE=1`, `SYSCE_AVAILABLE=true`, `adb install` intento 1 Success,
+  pagesize/Nix 2.36/ELF>=16 KiB PASS; `full.log` **69 PASS, 0 FAIL** hasta
+  `nix store gc`/nano/hello y cuelgue en `nix flake check local trivial` por
+  WARNING kernel `maple_tree.h:748` (`commit_merge`/`vma_shrink`/
+  `expand_downwards`, `execve` bash PID 28010), **timeout 124, NO PASS**;
+  logcat 1 assert `mapper.ranchu`/`hasReadColorBufferDma` temprano (scan
+  rc=1); sin kernel BUG/panic; no es fallo de Nix/Termux Nix. **Cierre B22**:
+  emulación x86_64 16 KiB defectuosa en kernel (BUG/panic 6.6.50 API35;
+  WARNING `maple_tree.h:748` + timeout 6.12.38 API36.1), no bloquea release
+  4 KiB; APK oficial v0.118.3 y aarch64 físico 16 KiB pendientes upstream.
+  Evidencia: `full-50373734861.log`, `pagesize-16k-50373734861.log`,
+  `avd-config-50373734861.log`, `termux-install-50373734861.log`,
+  `interim-16k-50373734861.txt` y runs previos.
 - **B6**: sin medición nueva en teléfono (hardware no disponible; `tx status`
   offline); script TX/`execve`/control negativo listo en
   `scripts/device-validate.sh` y `dev/device-next-steps.md:161-224`, pero B6

@@ -1,0 +1,22 @@
+SYSTEMUI_DISABLED=1
+SYSTEM_STABLE=1 surfaceflinger_pid=2323 ticks=6/6
+SYSCE_AVAILABLE=true
+== AVD host shell: 2026-12-18T19:45:26Z
+PAGE_SIZE=16384 (esperado=16384, solicitado=16k)
+arch=x86_64
+kernel=6.12.38-android16-5-gbb9513914902-ab13996879
+fingerprint=google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys
+sdk=36
+release=16
+== /data (df -h) ==
+Filesystem       Size Used Avail Use% Mounted on
+/dev/block/dm-55 5.8G 887M  4.7G  16% /data/user/0
+== contexto: uid=10223 arch=x86_64 sdk=36 release=16
+PAGE_SIZE=16384 (esperado=16384)
+PASS: PAGE_SIZE=16384
+binario nix: /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux/bin/nix
+ELF64 LOAD alineados >= 16 KiB: 56 segmentos bajo /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux
+PASS: alineación ELF64 LOAD >= 16 KiB bajo /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: nix-store --version (nix-store (Nix) 2.36.0)
+RESULTADO: FAILS=0

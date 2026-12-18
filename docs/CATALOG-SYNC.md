@@ -264,4 +264,70 @@ hay red; `catalog-tsv` solo resuelve versiones/conflictos, no aporta
 dependencias. No se declara `executable`/`functional` para 29 canarios (solo
 `installable`/`published`/`autonomous-verified` según evidencia) ni se
 inventa ningún `verified-s2` nuevo. Resultados completos y hashes en
-`docs/evidence/m20/README.md`.
+`docs/evidence/m20/README.md`. **Los 17 errores legacy quedaron resueltos
+después por `scripts/recover-catalog-deps.py` (integrante de `main` `b431e14`);
+ver sección siguiente.**
+
+## M20: recuperación de deps legacy (`scripts/recover-catalog-deps.py`, main `b431e14`)
+
+Herramienta nueva (commits `df8bf28`, `a16b065`, `b431e14`; crítico APROBAR;
+`tests/test_recover_catalog_deps.py` **30 tests OK**). Recupera metadatos de
+dependencias desde el `catalog.json` ya publicado dentro de
+`termux-flake.tar.gz` (o suelto), **sin reconstruir paquetes ni modificar el
+catálogo publicado**.
+
+- **Método**: valida checkpoint (3 legacy o 7 columnas) y `catalog.json`
+  (arch coincidente, emparejado por clave/aptName/name/normalización,
+  fail-closed en ambigüedad/versión/outPath); resuelve `deps` a store paths
+  del checkpoint en el orden de `catalog.json`; entradas legacy pasan a 7
+  columnas con `version` existente o de `catalog.json`/`--catalog-tsv`,
+  `sha256` vacío (no se inventa), `conv=deps-recovered-catalog-json` y `deps`
+  resueltas; entradas completas con deps obsoletas se reparan como `stale`;
+  entradas ausentes de `catalog.json` no se inventan. `--fallback-flake-tar`/
+  `--fallback-catalog-json` usan nombres/deps/versiones de otra arquitectura
+  (nunca sus outPaths; versión debe coincidir); `--skip-fallback-conflicts`
+  deja explícitamente el paquete sin recuperar y lo reporta. `--report` no
+  puede coincidir con una entrada (rc 2) y falla cerrado si el catálogo
+  primario no declara `arch`. Nunca modifica la entrada (`--out` distinto).
+- **Causa exacta de los 17 errores**: 14 paquetes dependían de 11 entradas
+  legacy sin deps (`googletest`, `dvtm`, `docbook-xsl`, `miniupnpc`,
+  `librevenge`, `libclc`, `python-pycryptodomex`, `python-numpy`, `natpmpc`,
+  `libdvbcsa`, `libasio`) y 3 tenían deps stale (`asciidoc`→`docbook-xsl`,
+  `mycli`→`python-pycryptodomex`, `python-ctranslate2`→`python-numpy`).
+  `affected_roots` x86_64 = 17: `abduco`, `aidl`, `asciidoc`, `i2pd`,
+  `i2pd-static`, `libcdr`, `libcdr-static`, `libzmf`, `libzmf-static`,
+  `mesa-opencl-icd-rusticl`, `mycli`, `python-ctranslate2`, `ravencoin`,
+  `ravencoin-static`, `transmission`, `tvheadend`, `websocketpp`.
+- **x86_64** (insumos: checkpoint `catalog-done-x86_64.tsv` 3064 entradas,
+  `termux-flake.tar.gz` sha256 `88a37fef…89d39fd` member `catalog.json`
+  `17d83d6a…c132991ac`, `catalog-tsv` sha256 `53b5b04e…0afe54`):
+  recupera **1301 legacy** y **3 stale** (`asciidoc`, `mycli`,
+  `python-ctranslate2`), 1760 sin cambios, 0 no recuperables. Salida
+  `catalog-done-x86_64.recovered.tsv` (1292549 B, sha256
+  `ec1e974a38d43ab36cd088e5ecf9d7581a62f755a20909b8987c9b560d8e17da`);
+  report `report-x86_64.json` (29813 B, sha256
+  `f3a5ee5a5497f7becd7ef481a6d9d2afc603a0fc7d978a47905010fa700442d6`) y
+  validación `validate-x86_64.json` (4648591 B, sha256
+  `b6003e7ef1c68384bd95cd38cbf3651fa147bfb939e7389e949eb19cbfc48388`):
+  **0 errores, 3061 installable, 1 incompatible (`octomap-static`),
+  2 autonomous-verified, 0 published**, ok=true, 3064 seleccionados,
+  0 contradicciones.
+- **aarch64** con `--fallback-flake-tar` x86 y `--skip-fallback-conflicts`
+  (checkpoint `catalog-done-aarch64.tsv` 3069 entradas; primario
+  `termux-flake-aarch64.tar.gz` 1410665 B sha256 `cfab3c78…fb5c32d`; fallback
+  x86 sha256 `88a37fef…89d39fd`): recupera **152 por fallback** (144 legacy +
+  8 completos; 565 legacy recuperadas en total, 2503 sin cambios),
+  `fallback_conflicts` = 1 (`gitea`, conflicto real `catalog-tsv=28.5.0` vs
+  fallback/checkpoint `28.4.0`, queda `published`), `legacy_unrecoverable`
+  `gitea`. Salida `catalog-done-aarch64.recovered.tsv` (1347179 B, sha256
+  `f43922706659c3cc613b03266d54ff1526753bf584373666190252f130adadba`);
+  report `report-aarch64.json` (84784 B, sha256
+  `238da472d91542f41fa9edcf0e32fa426a0c10316321fbf35d625a2488848f8f`) y
+  validación `validate-aarch64.json` (4662969 B, sha256
+  `497c8b1f316238d68f6a6839f038b251bb7bc5825068b021490b9cdfd298397c`):
+  **0 errores, 3067 installable, 1 incompatible (`octomap-static`),
+  1 published (`gitea`)**; ok=true, 3069 seleccionados, 0 contradicciones.
+  Base histórica sin recovery: x86 `errors=17` y aarch64 `errors=38`.
+- **Sin publicación**: solo se generan checkpoint recuperado/report validados
+  offline en `~/Develop/.tmp/m20-catalog-recovery/`; no se sube ni reemplaza
+  nada en Releases/Pages.
