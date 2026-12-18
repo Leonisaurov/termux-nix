@@ -64,10 +64,12 @@ Sin la opción, `select` conserva la semántica por huella/versión (las pruebas
 existentes no cambian). Con `--verify-outputs` reconstruye el `outPath` esperado
 con `gen-flake.py` y marca pendientes con motivo `output-mismatch` los paquetes
 cuyo store path registrado difiere del actual, incluidas las entradas legacy
-de 3 columnas que antes se aceptaban por versión. Sobre el snapshot x86_64
-`--verify-outputs` convierte los 107 pendientes en 654 (exactamente la brecha
-del flake). Requiere `packages.json` del catálogo encendido; es opcional y no
-se activa por defecto.
+de 3 columnas que antes se aceptaban por versión. En la auditoría inicial
+(2026-12-17, snapshot x86_64 de entonces), `--verify-outputs` convertía los
+107 pendientes en 654 (la brecha de aquel snapshot); la brecha vigente es la
+de la sección de estado (598 gaps tras los lotes publicados). Requiere
+`packages.json` del catálogo encendido; es opcional y no se activa por
+defecto.
 
 ```bash
 python3 scripts/catalog-checkpoint.py select --packages-json packages.json \
