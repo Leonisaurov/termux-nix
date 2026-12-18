@@ -52,8 +52,6 @@ on:
       mode:
         description: 'smoke | seccomp | full | bench | m15 | s2 | remote | canaries'
         type: choice
-        # Lista previa a M20 (tests/test_ci_plan.py aún la fija como literal):
-        # options: [smoke, seccomp, full, bench, m15, s2, remote]
         options: [smoke, seccomp, full, bench, m15, s2, remote, canaries]
         default: smoke
       release_tag:
