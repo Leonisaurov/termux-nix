@@ -175,9 +175,11 @@ documentos enlazados):
 
 1. **B16 (catálogo x86_64)**: lotes 1..10 publicados (40/40 cada uno);
    **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes**
-   (`2f57f1c`, `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` en
-   curso (sin resultado; el orquestador actualizará el TSV tras lote 10 si
-   hace falta). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
+   (`2f57f1c`, `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292`
+   publicado (`publish` `50232311147`, snapshot `748474fd…`) y lotes
+   restantes en cola (batch2 `50232435481` catalog success/publish
+   `50233745634` success; siguiente `50234397855` en curso; sin resultado
+   declarado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
    nuevas plantillas/S2. Seguir con los lotes, regenerar gaps tras cada
    publicación; vigilar B13/B14/B19; `octomap-static` no instalable aparte.
 2. **Android 15 / 16 KiB (B22)**: fallback `run-as` validado
