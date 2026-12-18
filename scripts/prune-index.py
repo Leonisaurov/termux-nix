@@ -19,9 +19,13 @@ Reglas:
 Los NAR assets ya subidos no se borran (la API no lo permite sin
 re-subir); simplemente dejan de estar referenciados por el índice.
 
+Una raíz declarada en `--protected-narinfo-index` que no exista en el índice
+actual es error (rc=2) salvo `--allow-absent-protected` explícito: perder un
+snapshot retenido no puede quedar en un aviso silencioso.
+
 Uso:
     prune-index.py --index-dir DIR --checkpoint FILE --arch ARCH \
-        [--protected-narinfo-index TAR]...
+        [--protected-narinfo-index TAR]... [--allow-absent-protected]
 """
 from __future__ import annotations
 
@@ -71,13 +75,16 @@ def hashes_from_narinfo_index(tar_path: Path) -> set[str]:
 def prune(index: Path, checkpoint: Path, arch: str,
           protected_indices: list[Path] | None = None) -> dict:
     roots: set[str] = set()
+    protected_index_roots: set[str] = set()
     if checkpoint.is_file():
         for line in checkpoint.read_text(errors="replace").splitlines():
             parts = line.split("\t")
             if len(parts) >= 3 and parts[2] == arch:
                 roots.add(hash_of_store_path(parts[1]))
     for tar_path in protected_indices or []:
-        roots |= hashes_from_narinfo_index(Path(tar_path))
+        hashes = hashes_from_narinfo_index(Path(tar_path))
+        protected_index_roots |= hashes
+        roots |= hashes
     infos: dict[str, set[str]] = {}
     files: dict[str, Path] = {}
     for info_path in sorted(index.glob("*.narinfo")):
@@ -91,6 +98,8 @@ def prune(index: Path, checkpoint: Path, arch: str,
     protected: set[str] = set()
     stack = [r for r in roots if r in infos]
     absent_roots = sorted(r for r in roots if r not in infos)
+    absent_protected_roots = sorted(
+        r for r in protected_index_roots if r not in infos)
     while stack:
         key = stack.pop()
         if key in protected:
@@ -130,6 +139,7 @@ def prune(index: Path, checkpoint: Path, arch: str,
         "pruned_count": len(pruned),
         "protected_dangling": protected_dangling,
         "protected_absent": absent_roots,
+        "protected_index_absent": absent_protected_roots,
         "protected_count": len(protected),
         "remaining": len(infos),
     }
@@ -142,9 +152,16 @@ def main() -> int:
     ap.add_argument("--arch", required=True)
     ap.add_argument("--protected-narinfo-index", action="append", type=Path,
                     default=[])
+    ap.add_argument("--allow-absent-protected", action="store_true")
     args = ap.parse_args()
     result = prune(args.index_dir, args.checkpoint, args.arch,
                    protected_indices=args.protected_narinfo_index)
+    if result["protected_index_absent"] and not args.allow_absent_protected:
+        print(f"ERROR: {len(result['protected_index_absent'])} paths de "
+              "snapshots retenidos/protegidos no están en el índice actual: "
+              + ", ".join(result["protected_index_absent"][:10]),
+              file=sys.stderr)
+        return 2
     if result["protected_absent"]:
         print(f"prune-index: aviso: {len(result['protected_absent'])} paths "
               "protegidos no están en el índice actual", file=sys.stderr)

@@ -10,8 +10,10 @@
 # Requiere el store lógico de Termux (NIX_STORE_DIR/NIX_CONF_DIR del job CI)
 # con `system = x86_64-android`, substituters a la cache publicada y
 # trusted-public-keys (o los pasa este script explícitamente al build).
-# No publica nada ni usa secretos; los fallos de red/404 del agregador se
-# reportan como SKIP honesto (nunca PASS falso).
+# No publica nada ni usa secretos. Solo el caso inicial "agregador aún no
+# publicado" (termux-multiarch-latest.json 404/red) es SKIP honesto; un
+# 404/410 de cualquier artefacto esperado de un snapshot/agregador existente
+# es FAIL; red/timeout/rate limit es SKIP honesto (nunca PASS falso).
 set -euo pipefail
 
 repo=${FLAKE_REMOTE_REPO:-${GITHUB_REPOSITORY:-Leonisaurov/termux-nix}}
@@ -75,6 +77,86 @@ fetch_asset() { # name dest [tag]
     fi
     rm -f "$dest"
     return 1
+}
+# Descarga distinguiendo ausencia esperada (HTTP 404/410 => rc 1, FAIL) de
+# error de red/tiempo/rate limit (rc 2, SKIP honesto). El 200 con cuerpo es 0.
+fetch_asset_probe() { # name dest [tag] -> 0 ok | 1 ausente (404/410) | 2 red/otro
+    local name=$1 dest=$2 tag=${3:-catalog-snapshots} code
+    mkdir -p "$(dirname "$dest")"
+    rm -f "$dest"
+    code=$(curl -sSL --retry 2 --retry-delay 5 --connect-timeout 20 \
+        --max-time 300 -o "$dest" -w '%{http_code}' \
+        "https://github.com/$repo/releases/download/$tag/$name" \
+        2>/dev/null || true)
+    if [ "$code" = "200" ] && [ -s "$dest" ]; then
+        return 0
+    fi
+    rm -f "$dest"
+    if [ "$code" = "404" ] || [ "$code" = "410" ]; then
+        return 1
+    fi
+    return 2
+}
+fetch_expected_asset() { # name dest label [tag]; rc 0 ok, 1 fallo, 2 skip
+    local name=$1 dest=$2 label=$3 tag=${4:-catalog-snapshots} rc=0
+    fetch_asset_probe "$name" "$dest" "$tag" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        return 0
+    fi
+    if [ "$rc" -eq 1 ]; then
+        fail "$label: asset esperado ausente (HTTP 404/410): $name"
+        return 1
+    fi
+    skip "$label: descarga omitida por red/tiempo/rate limit: $name"
+    return 2
+}
+verify_signed_snapshot_flake() { # arch sid flake_path label -> 0 ok |1 fail |2 skip
+    local arch=$1 sid=$2 flake=$3 label=$4
+    local snap=$tmp/snap-$arch-$sid.json sig=$snap.sig rc=0 src=0 sha size
+    fetch_asset_probe "snapshot-$arch-$sid.json" "$snap" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        fail "$label: snapshot-$arch-$sid.json ausente (HTTP 404/410)"
+        return 1
+    elif [ "$rc" -eq 2 ]; then
+        skip "$label: descarga de snapshot-$arch-$sid.json omitida por red/rate limit"
+        return 2
+    fi
+    fetch_asset_probe "snapshot-$arch-$sid.json.sig" "$sig" || src=$?
+    if [ "$src" -eq 1 ]; then
+        fail "$label: snapshot-$arch-$sid.json.sig ausente (HTTP 404/410)"
+        return 1
+    elif [ "$src" -eq 2 ]; then
+        skip "$label: descarga de firma de snapshot-$arch-$sid.json omitida por red"
+        return 2
+    fi
+    if ! command -v openssl >/dev/null 2>&1 \
+        || [ ! -f "$root/keys/catalog-metadata.pub.pem" ] \
+        || ! openssl pkeyutl -verify -pubin \
+            -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
+            -in "$snap" -sigfile "$sig" >/dev/null 2>&1; then
+        fail "$label: firma de snapshot-$arch-$sid.json no verificó"
+        return 1
+    fi
+    sha=$(sha256sum "$flake" | awk '{print $1}')
+    size=$(wc -c < "$flake" | tr -d ' ')
+    if python3 - "$snap" "$arch" "$sid" "$sha" "$size" <<'PY'
+import json, sys
+snap = json.load(open(sys.argv[1]))
+arch, sid, sha, size = sys.argv[2], sys.argv[3], sys.argv[4], int(sys.argv[5])
+if snap.get("arch") != arch or snap.get("snapshot") != sid:
+    raise SystemExit(f"snapshot firmado con arch/sid inesperados: {snap.get('arch')}/{snap.get('snapshot')}")
+comp = (snap.get("components") or {}).get("termux-flake.tar.gz") or {}
+if comp.get("sha256") != sha or int(comp.get("size", -1)) != size:
+    raise SystemExit(
+        f"flake ({sha}/{size}) no coincide con snapshot.json firmado "
+        f"({comp.get('sha256')}/{comp.get('size')})")
+PY
+    then
+        return 0
+    else
+        fail "$label: flake no coincide con snapshot-$arch-$sid.json firmado (sha256/tamaño)"
+        return 1
+    fi
 }
 deb_count() {
     [ -d "$store_dir" ] || { echo 0; return; }
@@ -166,17 +248,32 @@ fi
 
 # Coherencia del agregador vigente: cada input debe coincidir con el
 # remote-state-<arch>.json publicado y el snapshot debe estar retenido en
-# snapshots-<arch>.json (no un puntero huérfano).
+# snapshots-<arch>.json (no un puntero huérfano). Ambos archivos deben existir
+# para AMBAS arquitecturas: un 404/410 es FAIL (dato esperado ausente), un
+# error de red/tiempo/rate limit es SKIP honesto (sin PASS parcial).
+coh_bad=0
+coh_net=0
 for pair in "x86_64:x86" "aarch64:arm"; do
     arch=${pair%%:*}; short=${pair##*:}
-    fetch_asset "remote-state-$arch.json" "$tmp/remote-state-$short.json" || true
-    fetch_asset "snapshots-$arch.json" "$tmp/snapshots-$short.json" || true
+    rc=0
+    fetch_expected_asset "remote-state-$arch.json" \
+        "$tmp/remote-state-$short.json" "coherencia remote-state $arch" || rc=$?
+    if [ "$rc" -eq 1 ]; then coh_bad=1; elif [ "$rc" -eq 2 ]; then coh_net=1; fi
+    rc=0
+    fetch_expected_asset "snapshots-$arch.json" \
+        "$tmp/snapshots-$short.json" "coherencia snapshots retenidos $arch" || rc=$?
+    if [ "$rc" -eq 1 ]; then coh_bad=1; elif [ "$rc" -eq 2 ]; then coh_net=1; fi
 done
-coh_rc=0
-python3 - "$tmp/latest.json" "$tmp/remote-state-x86.json" \
-    "$tmp/remote-state-arm.json" "$tmp/snapshots-x86.json" \
-    "$tmp/snapshots-arm.json" <<'PY' || coh_rc=$?
-import json, os, sys
+if [ "$coh_bad" -eq 1 ]; then
+    :
+elif [ "$coh_net" -eq 1 ]; then
+    skip "coherencia del agregador omitida por red (sin PASS parcial)"
+else
+    coh_rc=0
+    python3 - "$tmp/latest.json" "$tmp/remote-state-x86.json" \
+        "$tmp/remote-state-arm.json" "$tmp/snapshots-x86.json" \
+        "$tmp/snapshots-arm.json" <<'PY' || coh_rc=$?
+import json, sys
 latest = json.load(open(sys.argv[1]))
 inputs = latest.get("inputs") or {}
 files = {
@@ -188,35 +285,32 @@ problems = []
 for arch, (rs_path, ss_path) in files.items():
     st = inputs.get(arch) or {}
     sid = st.get("snapshot")
-    if os.path.isfile(rs_path):
-        rs = json.load(open(rs_path))
-        if rs.get("snapshot") != sid:
-            problems.append(f"{arch}: remote-state snapshot {rs.get('snapshot')} != latest {sid}")
-        for key in ("sha256", "narHash", "size", "url"):
-            if (rs.get("flake") or {}).get(key) != (st.get("flake") or {}).get(key):
-                problems.append(f"{arch}: remote-state flake.{key} no coincide con latest")
-        checked += 1
-    if os.path.isfile(ss_path):
-        data = json.load(open(ss_path))
-        sids = [e.get("snapshot") for e in data.get("snapshots", [])
-                if isinstance(e, dict)]
-        if sid not in sids:
-            problems.append(f"{arch}: snapshot {sid} del agregador no está retenido en snapshots-{arch}.json")
-        checked += 1
+    rs = json.load(open(rs_path))
+    if rs.get("snapshot") != sid:
+        problems.append(f"{arch}: remote-state snapshot {rs.get('snapshot')} != latest {sid}")
+    for key in ("sha256", "narHash", "size", "url"):
+        if (rs.get("flake") or {}).get(key) != (st.get("flake") or {}).get(key):
+            problems.append(f"{arch}: remote-state flake.{key} no coincide con latest")
+    checked += 1
+    data = json.load(open(ss_path))
+    sids = [e.get("snapshot") for e in data.get("snapshots", [])
+            if isinstance(e, dict)]
+    if sid not in sids:
+        problems.append(f"{arch}: snapshot {sid} del agregador no está retenido en snapshots-{arch}.json")
+    checked += 1
+if checked != 4:
+    problems.append(f"coherencia incompleta: {checked}/4 comprobaciones")
 if problems:
     for p in problems:
         print(p, file=sys.stderr)
     raise SystemExit(1)
-if checked == 0:
-    raise SystemExit(3)
-print(f"coherencia verificada: {checked} referencias state/snapshot")
+print(f"coherencia verificada: {checked} referencias state/snapshot en ambas arquitecturas")
 PY
-if [ "$coh_rc" -eq 0 ]; then
-    pass "agregador vigente coherente con remote-state y snapshots retenidos por arquitectura"
-elif [ "$coh_rc" -eq 3 ]; then
-    skip "sin remote-state/snapshots descargables para auditar coherencia del agregador"
-else
-    fail "agregador vigente incoherente con remote-state/snapshots retenidos"
+    if [ "$coh_rc" -eq 0 ]; then
+        pass "agregador vigente coherente con remote-state y snapshots retenidos en ambas arquitecturas"
+    else
+        fail "agregador vigente incoherente con remote-state/snapshots retenidos"
+    fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -480,9 +574,15 @@ print(entries[-1]["snapshot"] if entries else "")
 PY
 )
     if [ -n "$old_x86" ]; then
-        if fetch_asset "flake-x86_64-$old_x86.tar.gz" "$tmp/old-flake.tar.gz"; then
+        old_flake_rc=0
+        fetch_asset_probe "flake-x86_64-$old_x86.tar.gz" \
+            "$tmp/old-flake.tar.gz" || old_flake_rc=$?
+        if [ "$old_flake_rc" -eq 0 ]; then
             expected_nar=$(python3 "$root/scripts/gen-remote-flake.py" nar-hash \
                 "$tmp/old-flake.tar.gz")
+            ssv_rc=0
+            verify_signed_snapshot_flake x86_64 "$old_x86" \
+                "$tmp/old-flake.tar.gz" "snapshot histórico $old_x86" || ssv_rc=$?
             hist=$tmp/hist
             mkdir -p "$hist"
             cat > "$hist/flake.nix" <<EOF
@@ -518,8 +618,12 @@ PY
                     hist_hash=$(basename "$hist_out" | cut -d- -f1)
                     if [ -e "$hist_out" ]; then
                         skip "hello histórico ya estaba materializado en el store; no prueba de store limpio"
-                    elif curl -fsS --max-time 60 -o /dev/null \
-                        "$pages_url/cache/x86_64/$hist_hash.narinfo"; then
+                    else
+                        hist_code=$(curl -sSL --retry 2 --connect-timeout 20 \
+                            --max-time 60 -o /dev/null -w '%{http_code}' \
+                            "$pages_url/cache/x86_64/$hist_hash.narinfo" \
+                            2>/dev/null || true)
+                        if [ "$hist_code" = "200" ]; then
                         if nix_cmd "$cmd_timeout" build --no-link \
                                 --print-out-paths --option system x86_64-android \
                                 --option substituters "$pages_url/cache/x86_64" \
@@ -538,8 +642,11 @@ PY
                             fail "build histórico de hello desde cache firmada"
                             head -n 20 "$tmp/hist-build.err" >&2
                         fi
-                    else
-                        skip "snapshot $old_x86 retenido pero su narinfo/NAR de hello no está en la cache vigente (límite de retención NAR)"
+                        elif [ "$hist_code" = "404" ] || [ "$hist_code" = "410" ]; then
+                            fail "snapshot $old_x86 retenido pero su narinfo/NAR de hello falta en la cache vigente (HTTP $hist_code)"
+                        else
+                            skip "descarga del narinfo de hello histórico omitida por red/rate limit (HTTP ${hist_code:-000})"
+                        fi
                     fi
                 else
                     fail "eval del hello histórico"
@@ -554,7 +661,11 @@ PY
                 fi
             fi
         else
-            skip "no se pudo descargar flake-x86_64-$old_x86.tar.gz (retirado del histórico)"
+            if [ "$old_flake_rc" -eq 1 ]; then
+                fail "flake-x86_64-$old_x86.tar.gz del snapshot retenido ausente (HTTP 404/410)"
+            else
+                skip "descarga de flake-x86_64-$old_x86.tar.gz omitida por red/rate limit"
+            fi
         fi
     else
         skip "sin snapshot x86_64 anterior en snapshots-x86_64.json"
@@ -572,7 +683,9 @@ diff_found=""
 diff_sid=""
 if [ -f "$tmp/snapshots-x86.json" ]; then
     cur_catalog=$tmp/catalog-x86-current.tsv
-    if fetch_asset "catalog-x86_64-$sid_x86.tsv" "$cur_catalog"; then
+    cur_cat_rc=0
+    fetch_asset_probe "catalog-x86_64-$sid_x86.tsv" "$cur_catalog" || cur_cat_rc=$?
+    if [ "$cur_cat_rc" -eq 0 ]; then
         mapfile -t old_sids < <(python3 - "$tmp/snapshots-x86.json" "$sid_x86" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -585,11 +698,23 @@ for e in entries:
 PY
 )
         tried=0
+        diff_cat_bad=0
+        diff_cat_net=0
         for candidate in "${old_sids[@]}"; do
             tried=$((tried + 1))
             [ "$tried" -le 12 ] || break
             cand_cat=$tmp/catalog-x86-old-$candidate.tsv
-            fetch_asset "catalog-x86_64-$candidate.tsv" "$cand_cat" || continue
+            cand_rc=0
+            fetch_asset_probe "catalog-x86_64-$candidate.tsv" "$cand_cat" || cand_rc=$?
+            if [ "$cand_rc" -eq 1 ]; then
+                fail "catalog retenido ausente (HTTP 404/410): catalog-x86_64-$candidate.tsv"
+                diff_cat_bad=1
+                continue
+            elif [ "$cand_rc" -eq 2 ]; then
+                skip "catalog retenido omitido por red/rate limit: catalog-x86_64-$candidate.tsv"
+                diff_cat_net=1
+                break
+            fi
             diff_line=$(python3 - "$cur_catalog" "$cand_cat" "$store_dir" <<'PY'
 import os, re, sys
 def load(path):
@@ -629,8 +754,10 @@ PY
             else
                 pass "versión antigua y nueva tienen store paths distintos (no sustituibles entre sí)"
             fi
-            if fetch_asset "narinfo-index-x86_64-$diff_sid.tar.gz" \
-                    "$tmp/diff-narinfo.tar.gz"; then
+            nar_rc=0
+            fetch_asset_probe "narinfo-index-x86_64-$diff_sid.tar.gz" \
+                "$tmp/diff-narinfo.tar.gz" || nar_rc=$?
+            if [ "$nar_rc" -eq 0 ]; then
                 old_hash=$(basename "$old_path" | cut -d- -f1)
                 if python3 - "$tmp/diff-narinfo.tar.gz" "$old_hash" <<'PY'
 import sys, tarfile
@@ -654,10 +781,29 @@ PY
                     fail "índice narinfo archivado del snapshot $diff_sid sin el path histórico de $diff_pkg"
                 fi
             else
-                skip "no se pudo descargar narinfo-index-x86_64-$diff_sid.tar.gz"
+                if [ "$nar_rc" -eq 1 ]; then
+                    fail "narinfo-index-x86_64-$diff_sid.tar.gz del snapshot retenido ausente (HTTP 404/410)"
+                else
+                    skip "descarga de narinfo-index-x86_64-$diff_sid.tar.gz omitida por red/rate limit"
+                fi
             fi
-            if fetch_asset "flake-x86_64-$diff_sid.tar.gz" "$tmp/diff-flake.tar.gz"; then
+            flake_rc=0
+            fetch_asset_probe "flake-x86_64-$diff_sid.tar.gz" \
+                "$tmp/diff-flake.tar.gz" || flake_rc=$?
+            if [ "$flake_rc" -eq 0 ]; then
+                diff_flake_sha=$(sha256sum "$tmp/diff-flake.tar.gz" | awk '{print $1}')
+                diff_flake_size=$(wc -c < "$tmp/diff-flake.tar.gz" | tr -d ' ')
                 diff_expected_nar=$(python3 "$root/scripts/gen-remote-flake.py" nar-hash "$tmp/diff-flake.tar.gz")
+                # El flake antiguo debe estar atado por el snapshot firmado:
+                # snapshot-x86_64-<sid>.json(.sig) fija arch/sid y sha256/tamaño
+                # del flake; el NAR calculado del tarball y el narHash del
+                # flake.lock deben coincidir con ese contenido firmado.
+                ssv_rc=0
+                verify_signed_snapshot_flake x86_64 "$diff_sid" \
+                    "$tmp/diff-flake.tar.gz" "snapshot histórico $diff_sid" || ssv_rc=$?
+                if [ "$ssv_rc" -eq 0 ]; then
+                    pass "snapshot histórico $diff_sid firmado coincide con flake antiguo (sha256/tamaño); narHash=NAR de ese contenido"
+                fi
                 histdiff=$tmp/histdiff
                 mkdir -p "$histdiff"
                 diff_attr=${diff_pkg//./_}
@@ -700,8 +846,11 @@ PY
                             skip "path histórico de $diff_pkg ya estaba materializado en el store; no prueba de store limpio"
                         else
                             old_hash=$(basename "$diff_out" | cut -d- -f1)
-                            if curl -fsS --max-time 60 -o /dev/null \
-                                "$pages_url/cache/x86_64/$old_hash.narinfo"; then
+                            old_code=$(curl -sSL --retry 2 --connect-timeout 20 \
+                                --max-time 60 -o /dev/null -w '%{http_code}' \
+                                "$pages_url/cache/x86_64/$old_hash.narinfo" \
+                                2>/dev/null || true)
+                            if [ "$old_code" = "200" ]; then
                                 if nix_cmd "$cmd_timeout" build --no-link \
                                         --print-out-paths --option system x86_64-android \
                                         --option substituters "$pages_url/cache/x86_64" \
@@ -722,8 +871,10 @@ PY
                                     fail "build histórico de $diff_pkg $old_ver desde cache firmada"
                                     head -n 20 "$tmp/diff-build.err" >&2
                                 fi
+                            elif [ "$old_code" = "404" ] || [ "$old_code" = "410" ]; then
+                                fail "snapshot $diff_sid retenido pero su narinfo/NAR de $diff_pkg $old_ver falta en la cache vigente (HTTP $old_code)"
                             else
-                                skip "snapshot $diff_sid conservado pero su narinfo/NAR de $diff_pkg $old_ver no está en la cache vigente (límite de retención NAR)"
+                                skip "descarga del narinfo de $diff_pkg $old_ver omitida por red/rate limit (HTTP ${old_code:-000})"
                             fi
                         fi
                     else
@@ -739,13 +890,25 @@ PY
                     fi
                 fi
             else
-                skip "no se pudo descargar flake-x86_64-$diff_sid.tar.gz para versión histórica"
+                if [ "$flake_rc" -eq 1 ]; then
+                    fail "flake-x86_64-$diff_sid.tar.gz del snapshot retenido ausente (HTTP 404/410)"
+                else
+                    skip "descarga de flake-x86_64-$diff_sid.tar.gz omitida por red/rate limit"
+                fi
             fi
         else
-            skip "sin paquete con versión distinta y path antiguo ausente del store entre snapshot vigente y retenidos (probados $tried catálogos)"
+            if [ "$diff_cat_net" -eq 1 ]; then
+                skip "búsqueda de versión histórica distinta omitida por red/rate limit"
+            elif [ "$diff_cat_bad" -eq 0 ]; then
+                skip "sin paquete con versión distinta y path antiguo ausente del store entre snapshot vigente y retenidos (probados $tried catálogos)"
+            fi
         fi
     else
-        skip "no se pudo descargar el catálogo x86_64 del snapshot vigente $sid_x86"
+        if [ "$cur_cat_rc" -eq 1 ]; then
+            fail "catalog del snapshot vigente x86_64/$sid_x86 ausente (HTTP 404/410)"
+        else
+            skip "descarga del catálogo x86_64 del snapshot vigente $sid_x86 omitida por red/rate limit"
+        fi
     fi
 else
     skip "sin snapshots-x86_64.json para buscar versión histórica distinta"
@@ -803,8 +966,13 @@ print(entries[-1]["snapshot"] if entries else "")
 PY
 )
     if [ -n "$old_arm" ] && [ -f "$agg_dir/remote-flake.json" ]; then
-        if fetch_asset "snapshot-aarch64-$old_arm.json" "$tmp/old-arm-snap.json" \
-            && fetch_asset "flake-aarch64-$old_arm.tar.gz" "$tmp/old-arm-flake.tar.gz"; then
+        arm_snap_rc=0
+        fetch_asset_probe "snapshot-aarch64-$old_arm.json" \
+            "$tmp/old-arm-snap.json" || arm_snap_rc=$?
+        arm_flake_rc=0
+        fetch_asset_probe "flake-aarch64-$old_arm.tar.gz" \
+            "$tmp/old-arm-flake.tar.gz" || arm_flake_rc=$?
+        if [ "$arm_snap_rc" -eq 0 ] && [ "$arm_flake_rc" -eq 0 ]; then
             if python3 "$root/scripts/gen-remote-flake.py" state \
                     --arch aarch64 --snapshot-json "$tmp/old-arm-snap.json" \
                     --flake-tar "$tmp/old-arm-flake.tar.gz" --repo "$repo" \
@@ -885,7 +1053,11 @@ PY
                 head -n 10 "$tmp/state.err" >&2
             fi
         else
-            skip "no se pudieron descargar assets del snapshot aarch64 $old_arm"
+            if [ "$arm_snap_rc" -eq 1 ] || [ "$arm_flake_rc" -eq 1 ]; then
+                fail "assets del snapshot aarch64 retenido $old_arm ausentes (HTTP 404/410)"
+            else
+                skip "descarga de assets del snapshot aarch64 $old_arm omitida por red/rate limit"
+            fi
         fi
     else
         skip "sin snapshot aarch64 anterior en snapshots-aarch64.json"

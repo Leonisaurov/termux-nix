@@ -163,7 +163,10 @@ ver `docs/FLAKE-DESIGN.md`.
      cambiado a un snapshot histórico, se verifica que solo cambia ese nodo
      del `flake.lock`, `nix flake metadata` lo acepta y el `outPath` de
      `x86_64-android` no cambia.
-   Fallos de red/404 del agregador se reportan como `SKIP` honesto, no `PASS`.
+   El único `SKIP` por ausencia es el estado inicial "agregador aún no
+   publicado" (`termux-multiarch-latest.json` 404/red). Cualquier 404/410 de
+   un artefacto esperado de un snapshot/agregador ya existente es `FAIL`;
+   timeout/red/rate limit es `SKIP` honesto, nunca `PASS`.
 
 Límites de esa validación: corre en runner Linux x86_64 (no es Android real:
 no ejercita Bionic/SELinux/seccomp); `aarch64-android` se evalúa en metadata y
@@ -202,6 +205,18 @@ PASS de runs no lanzados):
   idénticos e independientes del orden (update conmuta), y un `flake.lock`
   manipulado es rechazado por `validate`. La actualización real de una sola
   arquitectura sigue en la sección 6 del script.
+- **404/esperado ausente vs red (FAIL vs SKIP honesto)**: los checks clave
+  usan descarga con código HTTP: un asset esperado ausente (404/410) en
+  coherencia, snapshot/catálogo/narinfo-index/flake retenidos o cache de Pages
+  de un snapshot conservado es `FAIL`; solo timeout/red/rate limit (sin 404)
+  se reportan como `SKIP`. La coherencia del agregador exige los cuatro
+  artefactos (`remote-state` + `snapshots` de ambas arquitecturas); si falta
+  uno no hay PASS parcial.
+- **Snapshot histórico firmado**: además del NAR calculado del tarball y el
+  `narHash` del lock, la sección 4b verifica la firma de
+  `snapshot-x86_64-<sid>.json` con la clave de metadatos y exige que
+  `arch`/`snapshot` y `components['termux-flake.tar.gz']` (sha256/tamaño)
+  coincidan con el flake descargado.
 
 ## Pins y retención (B13/B14 y ventana de 20)
 
@@ -252,25 +267,45 @@ Política aplicada por scripts y publicación:
   referencias de los snapshots retenidos/pinneados que se pasen como
   `--protected-narinfo-index narinfo-index-<arch>-<sid>.tar.gz`; solo elimina
   narinfos históricos con referencias colgantes que no sean alcanzables por
-  ninguna raíz protegida, y un cierre protegido roto sigue siendo error.
+  ninguna raíz protegida. Un cierre protegido roto es error; una raíz de
+  `--protected-narinfo-index` ausente del índice actual devuelve rc=2 (solo
+  `--allow-absent-protected` explícito la degrada a aviso).
 - **`audit-retention.py`**: calcula el cierre de referencias de snapshots y
   agregadores retenidos sobre `narinfo-index-<arch>-<sid>.tar.gz`, exige
-  coherencia pin/agregador/snapshot retenido, y con `--assets-file` separa NAR
-  requeridos, compartidos entre snapshots y huérfanos no alcanzables por
-  ningún snapshot/agregador retenido (`--orphans-out` es el plan de poda que
-  una limpieza externa puede aplicar; el script no borra assets por sí solo).
+  coherencia pin/agregador/snapshot retenido (`missing_aggregator_pins`
+  incluido en `ok`) y con `--assets-file` separa NAR requeridos, compartidos
+  y huérfanos. Un índice de snapshot retenido ausente es error por defecto;
+  con `--allow-missing-indices` solo se permiten índices ausentes de
+  snapshots no pinneados/no-agregador, los de pin/agregador siguen siendo
+  error, y **nunca** se emite `--orphans-out` ni se clasifican huérfanos si
+  falta algún índice (el plan de poda exige `orphans_complete`). Si la
+  auditoría no está OK no escribe `--orphans-out` ni imprime `PASS`.
   Un NAR compartido por un snapshot pinneado nunca entra en el plan de poda.
 - **Publicación**: `publish-cache.sh` protege el agregador vigente al podar
-  snapshots; la limpieza de narinfos no rompe cierres retenidos y los NAR
-  siguen siendo inmutables por `FileHash`. La poda real de NAR huérfanos de
-  Releases no es automática en GitHub Actions (los shards se conservan); si se
-  aplica, debe hacerse solo con la lista `--orphans-out` de una auditoría
-  completa de los snapshots/agregadores retenidos y nunca sobre NAR
+  snapshots; además, antes de `prune-index.py` descarga los
+  `narinfo-index-<arch>-<sid>.tar.gz` archivados de los snapshots fijados por
+  pins vigentes y de los inputs del agregador vigente, y los pasa como
+  `--protected-narinfo-index`. Si falta el índice archivado de un snapshot
+  protegido, la publicación aborta (fail-closed). Límite explícito: no
+  descarga los índices de los 20 snapshots de la ventana no pinneados (coste
+  de red/API); esos siguen dependiendo de la retención y del `--verify-nars`
+  opcional. La poda real de NAR huérfanos de Releases no es automática en
+  GitHub Actions (los shards se conservan); si se aplica, debe hacerse solo con
+  la lista `--orphans-out` de una auditoría completa y nunca sobre NAR
   compartidos.
+- **Workflow remoto**: `.github/workflows/remote-flake.yml` invoca
+  `ci/audit-retention-download.sh` y `scripts/audit-retention.py` sobre el
+  agregador vigente, `snapshots-*.json`, pins del repo/assets `pin-*.json` y
+  los índices narinfo de pins + inputs del agregador (`--allow-missing-indices`
+  para la ventana no descargada). Si el agregador aún no está publicado o hay
+  red/rate limit el paso reporta `SKIP` honesto; un 404/410 de un artefacto
+  esperado es `FAIL`.
 - Tests offline (`tests/test_retention_audit.py`): fixtures demuestran que un
   NAR compartido por un snapshot fijado no se borra y un huérfano sí se puede
-  podar; `prune-index` conserva el cierre de un snapshot retenido y poda un
-  histórico colgante; un pin/agregador ausente es fail-closed.
+  podar; índices ausentes son fail-closed y bloquean `--orphans-out`; una raíz
+  protegida ausente en `prune-index` es error; `missing_aggregator_pins` y
+  `--aggregator-file` inexistente fallan; `prune-index` conserva el cierre de
+  un snapshot retenido y poda un histórico colgante.
 - Límites honestos: **el pin no promete reproducibilidad indefinida**. Protege
   los artefactos de metadatos/flake de la ventana de 20 snapshots, pero:
   - los NAR viven en Releases `nar-<arch>-<run>-<shard>`; no hay GC/borrado

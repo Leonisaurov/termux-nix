@@ -134,6 +134,7 @@ class RetentionAuditTests(unittest.TestCase):
         self.assertIn(shared, report["shared_assets"])
         self.assertIn(shared, report["required_assets"])
         self.assertIn(old_only, report["required_assets"])
+        self.assertTrue(report["orphans_complete"])
         self.assertEqual(report["orphan_assets"], [orphan])
         self.assertEqual(orphans_out.read_text().splitlines(), [orphan])
         self.assertNotIn(shared, orphans_out.read_text())
@@ -146,6 +147,186 @@ class RetentionAuditTests(unittest.TestCase):
         self.assertFalse(report2["ok"])
         self.assertIn(shared, report2["missing_assets"])
         self.assertIn(old_only, report2["missing_assets"])
+
+    def test_indices_ausentes_fail_closed_y_orphans_no_se_emiten(self):
+        sid = sid_for("sin-indice")
+        snap_doc = {"schema": 1, "arch": "x86_64",
+                    "snapshots": [{"snapshot": sid, "arch": "x86_64",
+                                   "generated": "1"}]}
+        snap_idx = self.base / "snapshots-x86_64.json"
+        snap_idx.write_text(json.dumps(snap_doc))
+        assets = self.base / "assets.txt"
+        assets.write_text("nar-x86_64-1-0/a.nar.xz\n")
+        report = rfl.audit_retention(
+            [snap_doc], [], [], narinfo_index_dir=self.idxdir,
+            assets={"nar-x86_64-1-0/a.nar.xz"})
+        self.assertFalse(report["ok"])
+        self.assertIn(f"x86_64/{sid}", report["missing_indices"])
+        self.assertFalse(report["orphans_complete"])
+        # Con flag explícito se permite el índice ausente, pero NUNCA se
+        # clasifica nada como huérfano podable (plan de borrado inseguro).
+        report2 = rfl.audit_retention(
+            [snap_doc], [], [], narinfo_index_dir=self.idxdir,
+            assets={"nar-x86_64-1-0/a.nar.xz"}, allow_missing_indices=True)
+        self.assertTrue(report2["ok"])
+        self.assertFalse(report2["orphans_complete"])
+        self.assertEqual(report2["orphan_assets"], [])
+        orphans_out = self.base / "orphans.txt"
+        r = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(snap_idx),
+            "--narinfo-index-dir", str(self.idxdir),
+            "--assets-file", str(assets),
+            "--orphans-out", str(orphans_out),
+            "--allow-missing-indices",
+        ], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(orphans_out.exists())
+        self.assertNotIn("PASS", r.stdout)
+        # Un snapshot pinneado sin índice es error incluso con el flag.
+        pin = rfl.make_pin("p", {"x86_64": state("x86_64", sid)},
+                           created="2026-12-17T00:00:00Z")
+        report3 = rfl.audit_retention(
+            [snap_doc], [(self.base / "p.json", pin)], [],
+            narinfo_index_dir=self.idxdir, assets=set(),
+            allow_missing_indices=True)
+        self.assertFalse(report3["ok"])
+        self.assertIn(f"x86_64/{sid}", report3["missing_required_indices"])
+        # Si la auditoría no está OK no se escribe --orphans-out ni hay PASS.
+        sid_ok = sid_for("con-indice")
+        make_narinfo_index(self.base, "x86_64", sid_ok, [
+            ("5" * 32, "nar-x86_64-1-0/needed.nar.xz", [])])
+        idxdir2 = self.base / "idxdir2"
+        idxdir2.mkdir()
+        src = self.base / f"narinfo-index-x86_64-{sid_ok}.tar.gz"
+        (idxdir2 / src.name).write_bytes(src.read_bytes())
+        snap_doc2 = {"schema": 1, "arch": "x86_64",
+                     "snapshots": [{"snapshot": sid_ok, "arch": "x86_64",
+                                    "generated": "1"}]}
+        snap_idx2 = self.base / "snapshots-x86_64-2.json"
+        snap_idx2.write_text(json.dumps(snap_doc2))
+        assets2 = self.base / "assets2.txt"
+        assets2.write_text("nar-x86_64-1-0/other.nar.xz\n")
+        out2 = self.base / "orphans2.txt"
+        r2 = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(snap_idx2),
+            "--narinfo-index-dir", str(idxdir2),
+            "--assets-file", str(assets2),
+            "--orphans-out", str(out2),
+        ], capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 1)
+        self.assertFalse(out2.exists())
+        self.assertNotIn("PASS", r2.stdout)
+
+    def test_prune_index_raiz_protegida_ausente_es_error(self):
+        index = self.base / "index-missing"
+        index.mkdir()
+        (index / f"{'a' * 32}.narinfo").write_text(
+            "StorePath: /nix/store/" + "a" * 32 + "-a\nURL: https://x/a\n")
+        protected = make_protected_index(
+            self.base, "prot-absent", ["9" * 32])
+        checkpoint = self.base / "done.tsv"
+        checkpoint.write_text("")
+        r = subprocess.run([
+            sys.executable, str(PRUNE_INDEX),
+            "--index-dir", str(index), "--checkpoint", str(checkpoint),
+            "--arch", "x86_64",
+            "--protected-narinfo-index", str(protected),
+        ], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("no están en el índice actual", r.stderr)
+        self.assertTrue((index / f"{'a' * 32}.narinfo").exists())
+        r2 = subprocess.run([
+            sys.executable, str(PRUNE_INDEX),
+            "--index-dir", str(index), "--checkpoint", str(checkpoint),
+            "--arch", "x86_64",
+            "--protected-narinfo-index", str(protected),
+            "--allow-absent-protected",
+        ], capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+
+    def test_missing_aggregator_pins_afecta_ok_y_cli(self):
+        x86 = state("x86_64", sid_for("mpix"))
+        arm = state("aarch64", sid_for("mpia"))
+        _, _, meta = rfl.build_aggregator({"x86_64": x86, "aarch64": arm})
+        aid = meta["id"]
+        agg_url = ("https://github.com/o/r/releases/download/catalog-snapshots/"
+                   f"termux-multiarch-{aid}.tar.gz")
+        latest = {
+            "schema": 1, "name": "termux-multiarch", "id": aid,
+            "tarball": {"url": agg_url, "sha256": "b" * 64, "size": 10,
+                        "narHash": "sha256-" + base64.b64encode(
+                            hashlib.sha256(b"x").digest()).decode()},
+            "inputs": meta["inputs"], "lock_version": 7,
+        }
+        latest_path = self.base / "latest.json"
+        latest_path.write_text(json.dumps(latest))
+        pin = rfl.make_pin("agg-pin", {}, aggregator=latest,
+                           created="2026-12-17T00:00:00Z")
+        pin_path = self.base / "agg-pin.json"
+        pin_path.write_text(rfl.json_out(pin))
+        snap_x = self.base / "snap-x.json"
+        snap_a = self.base / "snap-a.json"
+        for path, arch, st in ((snap_x, "x86_64", x86),
+                               (snap_a, "aarch64", arm)):
+            path.write_text(json.dumps({
+                "schema": 1, "arch": arch,
+                "snapshots": [{"snapshot": st["snapshot"], "arch": arch,
+                               "generated": "1"}]}))
+        report = rfl.audit_retention(
+            [json.loads(snap_x.read_text()), json.loads(snap_a.read_text())],
+            [(pin_path, pin)], [])
+        self.assertFalse(report["ok"])
+        self.assertIn(aid, report["missing_aggregator_pins"])
+        r = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(snap_x),
+            "--snapshots-index", str(snap_a),
+            "--pin-file", str(pin_path),
+        ], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("missing_aggregator_pins", r.stderr)
+        self.assertNotIn("PASS", r.stdout)
+        # Con el documento del agregador presente, la auditoría pasa.
+        r2 = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(snap_x),
+            "--snapshots-index", str(snap_a),
+            "--pin-file", str(pin_path),
+            "--aggregator-file", str(latest_path),
+        ], capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertIn("PASS", r2.stdout)
+
+    def test_aggregator_file_explicito_inexistente_es_error(self):
+        missing = self.base / "no-existe.json"
+        with self.assertRaises(rfl.FlakeError):
+            rfl.load_aggregator_docs([missing])
+        idx = self.base / "snapshots-x86_64.json"
+        idx.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                   "snapshots": []}))
+        r = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(idx),
+            "--aggregator-file", str(missing),
+        ], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("falta documento de agregador", r.stderr)
+        # prune-snapshots con --aggregator-file inexistente => rc=4.
+        snap = self.base / "snap.json"
+        sid = sid_for("new")
+        snap.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                    "snapshot": sid, "generated": "",
+                                    "components": {}}))
+        r2 = subprocess.run([
+            sys.executable, str(PRUNE), "--index", str(idx),
+            "--arch", "x86_64", "--snapshot-json", str(snap),
+            "--sid", sid, "--aggregator-file", str(missing),
+            "--removed-out", str(self.base / "rem.txt"),
+        ], capture_output=True, text=True)
+        self.assertEqual(r2.returncode, 4, r2.stdout + r2.stderr)
+        self.assertIn("falta documento de agregador", r2.stderr)
 
     def test_auditoria_fail_closed_pin_ausente_y_agregador_incoherente(self):
         sid_pin = sid_for("pinned-missing")
@@ -369,31 +550,54 @@ class StaticRetentionTests(unittest.TestCase):
                 "tarball agregador sin firma",
                 "RESULTADO: FAILS=$fails SKIPS=$skips"):
             self.assertIn(needle, c)
-        # El lock histórico del par de versiones exige narHash=NAR.
+        # El lock histórico del par de versiones exige narHash=NAR y el
+        # flake antiguo queda atado al snapshot firmado.
         self.assertIn('diff_expected_nar=$(python3', c)
+        self.assertIn("verify_signed_snapshot_flake", c)
+        self.assertIn("snapshot histórico $diff_sid firmado coincide con flake antiguo", c)
+        # 404/asset esperado ausente => FAIL; red/rate limit => SKIP honesto.
+        self.assertIn("fetch_asset_probe", c)
+        self.assertIn("asset esperado ausente (HTTP 404/410)", c)
+        self.assertIn("coherencia verificada: {checked} referencias state/snapshot en ambas arquitecturas", c)
+        self.assertIn("sin PASS parcial", c)
+        self.assertIn("curl -sSL --retry 2", c)
 
     def test_publicacion_protege_agregador_vigente_y_scripts_validados(self):
         for needle in (
                 "--aggregator-file",
                 "retained-aggregator-latest.json",
                 "protección de retención",
-                "prune-snapshots.py"):
+                "prune-snapshots.py",
+                "--protected-narinfo-index",
+                "prune-index-protected",
+                "protect_sids",
+                "falta $pname archivado para el snapshot retenido"):
             self.assertIn(needle, self.publish)
         for wf in (self.wf_remote, self.wf_publish):
             self.assertIn("tests.test_remote_flake", wf)
             self.assertIn("tests.test_snapshot_update", wf)
         self.assertIn("tests.test_retention_audit", self.wf_remote)
         self.assertIn("tests.test_retention_audit", self.wf_publish)
+        # audit-retention.py se invoca realmente en el workflow remoto.
+        self.assertIn("scripts/audit-retention.py", self.wf_remote)
+        self.assertIn("ci/audit-retention-download.sh", self.wf_remote)
+        self.assertIn("--allow-missing-indices", self.wf_remote)
+        dl = (ROOT / "ci" / "audit-retention-download.sh").read_text()
+        self.assertIn("narinfo-index-$arch-$sid.tar.gz", dl)
+        self.assertIn("snapshots-$arch.json", dl)
+        self.assertIn("python3", self.wf_remote)
 
     def test_scripts_nuevos_compilan_y_bash_sintaxis(self):
         for rel in ("scripts/audit-retention.py",):
             r = subprocess.run([sys.executable, "-m", "py_compile",
                                 str(ROOT / rel)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
-        r = subprocess.run(["bash", "-n", str(ROOT / "ci" /
-                                                    "flake-remote-official.sh")],
-                           capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
+        for rel in ("ci/flake-remote-official.sh",
+                    "ci/audit-retention-download.sh",
+                    "scripts/publish-cache.sh"):
+            r = subprocess.run(["bash", "-n", str(ROOT / rel)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, f"{rel}: {r.stderr}")
 
 
 if __name__ == "__main__":

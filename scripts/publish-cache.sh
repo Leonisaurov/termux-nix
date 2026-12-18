@@ -612,11 +612,106 @@ done
 [ ${#assets_ordered[@]} -gt 0 ] || all_processed=0
 if [ "$all_processed" -eq 1 ]; then
   note "todos los tars procesados: verificando checkpoint y referencias"
+  # Protección de cierres retenidos para prune-index: descarga los índices
+  # narinfo archivados de los snapshots fijados por pins vigentes (repo o
+  # assets pin-*.json) y de los inputs del agregador vigente, y los pasa a
+  # prune-index para que conserve lo alcanzable por ellos. Sin GH_TOKEN
+  # (desarrollo local) no hay Release que consultar y se omite con aviso.
+  prune_index_protect_args=()
+  if [ -n "${GH_TOKEN:-}" ]; then
+    hist_tag=catalog-snapshots
+    ensure_release "$hist_tag" "$hist_tag" \
+      "Snapshots históricos del catálogo termux-nix (snapshot, catálogo, flake perezoso, manifest, índice de narinfos y firmas direccionados por id; los NAR se comparten por store path)." \
+      || die_net "no se pudo crear ni leer el Release $hist_tag"
+    prot_dir=$WORK/prune-index-protected
+    rm -rf "$prot_dir" && mkdir -p "$prot_dir/pins"
+    pins_src=${PINS_DIR:-$SCRIPT_DIR/../pins}
+    if [ -d "$pins_src" ]; then
+      for pin_file in "$pins_src"/*.json; do
+        [ -f "$pin_file" ] || continue
+        cp "$pin_file" "$prot_dir/pins/$(basename "$pin_file")"
+      done
+    fi
+    refresh_release_meta "$hist_tag" \
+      || die_net "no se pudieron leer los assets de $hist_tag para proteger prune-index"
+    while IFS= read -r pin_asset; do
+      [ -n "$pin_asset" ] || continue
+      pin_dest=$prot_dir/pins/${pin_asset#pin-}
+      [ -f "$pin_dest" ] || download_release_asset "$pin_asset" "$pin_dest" 3 "$hist_tag" \
+        || die_net "no se pudo descargar el pin $pin_asset para proteger prune-index"
+    done < <(python3 - "$RELEASE_META_DIR/${hist_tag//\//_}.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+for a in data.get("assets", []):
+    name = a.get("name", "") if isinstance(a, dict) else ""
+    if name.startswith("pin-") and name.endswith(".json"):
+        print(name)
+PY
+)
+    prot_agg=$prot_dir/termux-multiarch-latest.json
+    agg_meta_rc=0
+    asset_meta_for "$hist_tag" "termux-multiarch-latest.json" >/dev/null 2>&1 || agg_meta_rc=$?
+    if [ "$agg_meta_rc" -eq 0 ]; then
+      download_release_asset "termux-multiarch-latest.json" "$prot_agg" 3 "$hist_tag" \
+        || die_net "no se pudo descargar termux-multiarch-latest.json para proteger prune-index"
+    elif [ "$agg_meta_rc" -ne 1 ]; then
+      die_net "no se pudieron leer los assets de $hist_tag para proteger prune-index"
+    fi
+    prot_sids_file=$prot_dir/sids.txt
+    python3 - "$prot_dir/pins" "$ARCH" "$prot_agg" "$SCRIPT_DIR" \
+        > "$prot_sids_file" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[4])
+import remote_flake_lib as rfl
+pins_dir, arch, agg_path = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
+seen = set()
+try:
+    docs = rfl.load_pins(sorted(pins_dir.glob("*.json")))
+except rfl.FlakeError as exc:
+    print(f"PIN_INVALID:{exc}", file=sys.stderr)
+    raise SystemExit(4)
+for sid in rfl.active_pin_sids(docs, arch):
+    if sid not in seen:
+        print(sid); seen.add(sid)
+if agg_path.is_file():
+    try:
+        doc = json.loads(agg_path.read_text(encoding="utf-8"))
+        sid = rfl.aggregator_sids(doc)[arch]
+        if sid not in seen:
+            print(sid); seen.add(sid)
+    except (rfl.FlakeError, ValueError) as exc:
+        print(f"AGG_INVALID:{exc}", file=sys.stderr)
+        raise SystemExit(4)
+PY
+    map_rc=$?
+    [ "$map_rc" -eq 0 ] || die "pin/agregador inválido al calcular cierres retenidos para prune-index"
+    mapfile -t protect_sids < "$prot_sids_file"
+    for psid in "${protect_sids[@]}"; do
+      [ -n "$psid" ] || continue
+      pname="narinfo-index-$ARCH-$psid.tar.gz"
+      pmeta=0
+      asset_meta_for "$hist_tag" "$pname" >/dev/null 2>&1 || pmeta=$?
+      if [ "$pmeta" -eq 0 ]; then
+        download_release_asset "$pname" "$prot_dir/$pname" 3 "$hist_tag" \
+          || die_net "no se pudo descargar $pname para proteger prune-index"
+        prune_index_protect_args+=(--protected-narinfo-index "$prot_dir/$pname")
+      elif [ "$pmeta" -eq 1 ]; then
+        die "falta $pname archivado para el snapshot retenido $ARCH/$psid; no se puede proteger el cierre en prune-index"
+      else
+        die_net "no se pudieron leer los assets de $hist_tag para $pname"
+      fi
+    done
+  else
+    note "aviso: sin GH_TOKEN; prune-index sin índices archivados de pins/agregador"
+  fi
   # Poda de narinfos históricos con referencias colgantes (restos B19);
-  # si un path del checkpoint vigente las tiene, falla para reconstruirlo.
+  # si un path del checkpoint vigente o de un snapshot pinneado/agregador
+  # retenido las tiene, falla (rc=2) para no perder cierres retenidos.
   python3 "$SCRIPT_DIR/prune-index.py" \
     --index-dir "$INDEX" --checkpoint "$DONE_FILE" --arch "$ARCH" \
-    || die "hay paquetes del checkpoint con referencias sin narinfo; reconstruir antes de publicar"
+    "${prune_index_protect_args[@]}" \
+    || die "hay paquetes del checkpoint o cierres retenidos con referencias sin narinfo; reconstruir antes de publicar"
   python3 - "$DONE_FILE" "$INDEX" "$ARCH" <<'PY'
 import sys
 from pathlib import Path

@@ -74,10 +74,48 @@ def main() -> int:
     if args.assets_file is not None:
         assets = {ln.strip() for ln in
                   args.assets_file.read_text().splitlines() if ln.strip()}
+    if args.orphans_out is not None and args.assets_file is None:
+        print("audit-retention: FAIL --orphans-out requiere --assets-file",
+              file=sys.stderr)
+        return 1
     report = rfl.audit_retention(
         snapshots_docs, pin_docs, aggregator_docs,
         narinfo_index_dir=args.narinfo_index_dir, assets=assets,
         today=args.today, allow_missing_indices=args.allow_missing_indices)
+    orphan_blocked = False
+    if args.orphans_out is not None and not report.get("orphans_complete"):
+        orphan_blocked = True
+
+    def print_failures() -> None:
+        for key, values in (
+                ("errors", report["errors"]),
+                ("missing_pin_snapshots", report["missing_pin_snapshots"]),
+                ("missing_aggregator_snapshots",
+                 report["missing_aggregator_snapshots"]),
+                ("missing_aggregator_pins",
+                 report["missing_aggregator_pins"]),
+                ("missing_required_indices",
+                 report["missing_required_indices"]),
+                ("missing_assets", report["missing_assets"])):
+            for item in values:
+                print(f"FAIL {key}: {item}", file=sys.stderr)
+        if not args.allow_missing_indices:
+            for label in report["missing_indices"]:
+                print(f"FAIL missing_indices: {label}", file=sys.stderr)
+
+    if not report["ok"] or orphan_blocked:
+        print_failures()
+        if orphan_blocked:
+            print("FAIL no se emite --orphans-out: faltan índices o hay "
+                  "errores y el plan de huérfanos sería inseguro",
+                  file=sys.stderr)
+        for arch in rfl.SUPPORTED_ARCHES:
+            sids = report["retained"].get(arch, [])
+            print(f"INFO retenidos {arch}: {len(sids)} snapshots")
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        return 1
+
     if args.orphans_out is not None:
         args.orphans_out.write_text(
             "".join(name + "\n" for name in report["orphan_assets"]),
@@ -100,17 +138,9 @@ def main() -> int:
               f"huérfanos podables: {len(report['orphan_assets'])}")
     for label in report["missing_indices"]:
         print(f"SKIP índice de narinfos no descargado: {label}")
-    for key, values in (
-            ("errors", report["errors"]),
-            ("missing_pin_snapshots", report["missing_pin_snapshots"]),
-            ("missing_aggregator_snapshots",
-             report["missing_aggregator_snapshots"]),
-            ("missing_assets", report["missing_assets"])):
-        for item in values:
-            print(f"FAIL {key}: {item}", file=sys.stderr)
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
-    return 0 if report["ok"] else 1
+    return 0
 
 
 if __name__ == "__main__":

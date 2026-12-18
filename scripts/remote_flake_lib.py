@@ -745,7 +745,7 @@ def load_aggregator_docs(paths: list[Path]) -> list[tuple[Path, dict]]:
     for path in paths:
         path = Path(path)
         if not path.is_file():
-            continue
+            raise FlakeError(f"falta documento de agregador: {path}")
         try:
             doc = json.loads(path.read_text(encoding="utf-8"))
         except Exception as exc:
@@ -909,11 +909,13 @@ def audit_retention(snapshots_docs: list[dict],
         "missing_pin_snapshots": [],
         "missing_aggregator_snapshots": [],
         "missing_aggregator_pins": [],
+        "missing_required_indices": [],
         "errors": [],
         "required_assets": [],
         "shared_assets": {},
         "missing_assets": [],
         "orphan_assets": [],
+        "orphans_complete": False,
     }
     retained: dict[str, set[str]] = {a: set() for a in SUPPORTED_ARCHES}
     for doc in snapshots_docs:
@@ -1006,16 +1008,16 @@ def audit_retention(snapshots_docs: list[dict],
                                or sid in aggregator_required[arch])
                 try:
                     res = snapshot_nar_urls(
-                        narinfo_index_dir, arch, sid,
-                        require_index=not allow_missing_indices or is_required)
-                except FlakeError as exc:
-                    if is_required:
-                        report["errors"].append(str(exc))
-                    else:
-                        report["missing_indices"].append(label)
-                    continue
-                if not res["present"]:
+                        narinfo_index_dir, arch, sid, require_index=True)
+                except FlakeError:
                     report["missing_indices"].append(label)
+                    if is_required:
+                        report["missing_required_indices"].append(label)
+                    continue
+                if not res["present"]:  # pragma: no cover - require_index=True
+                    report["missing_indices"].append(label)
+                    if is_required:
+                        report["missing_required_indices"].append(label)
                     continue
                 report["checked_snapshots"].append({
                     "arch": arch, "sid": sid, "paths": res["paths"],
@@ -1043,10 +1045,23 @@ def audit_retention(snapshots_docs: list[dict],
         if assets is not None:
             required = set(required_keys)
             report["missing_assets"] = sorted(required - assets)
-            report["orphan_assets"] = sorted(assets - required)
+            # Un plan de huérfanos solo es seguro si se auditaron TODOS los
+            # snapshots retenidos: con índices ausentes no se puede afirmar
+            # que un asset no esté referenciado, así que no se emite plan.
+            if (report["missing_indices"] or report["errors"]
+                    or report["missing_required_indices"]):
+                report["orphans_complete"] = False
+                report["orphan_assets"] = []
+            else:
+                report["orphans_complete"] = True
+                report["orphan_assets"] = sorted(assets - required)
 
-    for key in ("errors", "missing_pin_snapshots",
-                "missing_aggregator_snapshots", "missing_assets"):
+    error_keys = ["errors", "missing_pin_snapshots",
+                  "missing_aggregator_snapshots", "missing_aggregator_pins",
+                  "missing_required_indices", "missing_assets"]
+    if not allow_missing_indices:
+        error_keys.append("missing_indices")
+    for key in error_keys:
         if report[key]:
             report["ok"] = False
     return report
