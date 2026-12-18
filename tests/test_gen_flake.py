@@ -155,7 +155,7 @@ class GenFlakeTests(unittest.TestCase):
                 self.assertIn(f"path = ./templates/{tpl};", flake)
             self.assertIn("termuxpkgsBundle = builtins.substring 0 64", flake)
             self.assertNotIn("builtins.trim", flake)
-            self.assertIn("lib.termuxpkgsBundle = termuxpkgsBundle;", flake)
+            self.assertIn("lib.termuxpkgsBundle = builtins.substring 0 64", flake)
             # Sin `inherit termuxpkgsBundle;` duplicando el attr de outputs.
             self.assertNotIn("inherit termuxpkgsBundle", flake)
             # Hash manifiesto del árbol empaquetado (coincide con el repo).
