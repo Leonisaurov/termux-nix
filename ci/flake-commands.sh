@@ -186,6 +186,27 @@ fi
 # 2. nix flake check del catálogo con --no-build y flake trivial local
 # ---------------------------------------------------------------------------
 store_before_check=$(store_count)
+# DIAG temporal: comprobar si evaluar el envoltorio materializa sus .drv
+python3 - "$flake_dir/catalog.json" "$store_dir" <<'PY' > "$tmp/diag-paths.env"
+import json, os, sys
+c = json.load(open(sys.argv[1]))["packages"]
+for n in ("vim", "libsodium", "bash", "coreutils"):
+    if n in c:
+        p = c[n]["drvPath"]
+        print(f"{n.upper()}_DRV={p}")
+        print(f"{n.upper()}_BEFORE={'yes' if os.path.exists(p) else 'no'}")
+PY
+cat "$tmp/diag-paths.env" >&2
+nix_cmd 60 eval --raw --offline "path:$flake_dir#packages.$system.vim.drvPath" \
+    > "$tmp/diag-vim.drv" 2> "$tmp/diag-vim.err" || true
+{
+    . "$tmp/diag-paths.env"
+    for v in VIM_DRV LIBSODIUM_DRV BASH_DRV COREUTILS_DRV; do
+        p=${!v:-}
+        [ -n "$p" ] || continue
+        echo "DIAG AFTER $v exists=$([ -e "$p" ] && echo yes || echo no)" >&2
+    done
+} 2>/dev/null || true
 t0=$(date +%s)
 if nix_cmd "$catalog_check_timeout" flake check --no-build --offline "path:$flake_dir" \
         > "$tmp/check.out" 2> "$tmp/check.err"; then
