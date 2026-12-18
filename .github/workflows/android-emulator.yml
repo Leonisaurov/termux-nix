@@ -239,8 +239,14 @@ jobs:
             # reinicia bajo carga (diagnóstico B22).
             extra_flags+=(-show-kernel)
           fi
+          emu_memory=3072
+          if [ "$PAGE_SIZE" = 16k ]; then
+            # 16 KiB emulado con GMS de fondo: 3072 MB hizo que lmkd matara
+            # com.termux en el arranque (RSS 119 MB, run 50241136261).
+            emu_memory=6144
+          fi
           nohup "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
-            -gpu swiftshader_indirect -no-snapshot -accel on -memory 3072 \
+            -gpu swiftshader_indirect -no-snapshot -accel on -memory "$emu_memory" \
             "${extra_flags[@]}" > "$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "emulator lanzado; esperando al dispositivo"
           for i in $(seq 1 120); do
@@ -260,6 +266,12 @@ jobs:
           timeout 30 adb shell input keyevent 82 || true
           timeout 30 adb shell getprop ro.build.version.sdk || true
           timeout 30 adb shell getenforce || true
+          if [ "$PAGE_SIZE" = 16k ]; then
+            # Dejar que terminen los servicios de arranque de GMS antes de
+            # instalar/lanzar Termux (presión de memoria transitoria).
+            echo "esperando 30s de asentamiento del AVD 16 KiB"
+            sleep 30
+          fi
           tail -n 30 "$RUNNER_TEMP/emulator.log" || true
 
       - name: Verify AVD page size (fail-closed)
