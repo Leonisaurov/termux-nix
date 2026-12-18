@@ -339,6 +339,26 @@ class NoopFastPathTests(ActivationBase):
         self.assertEqual(self.journal.read_text(), before)
         self.assertIn("timing: total", r.stderr)
 
+    def test_noop_con_colision_conservada_sigue_siendo_rapido(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "#!/bin/sh\n",
+                                         "etc/nix": "archivo-de-gen"})
+        (self.prefix / "etc" / "nix").mkdir(parents=True)
+        (self.prefix / "etc" / "nix" / "nix.conf").write_text("conf\n")
+        self.run_engine(gen, "--on-collision", "keep")
+        self.assertIn("collision", self.journal.read_text())
+        self.assertTrue((self.prefix / "etc" / "nix").is_dir())
+        self.assertFalse((self.prefix / "etc" / "nix").is_symlink())
+        r = self.run_engine(gen, "--upgrade-from", str(gen),
+                            "--on-collision", "keep", env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertNotIn("timing: delta_scan", r.stderr)
+        # Si el objetivo de la colisión desaparece, el fast path no se usa.
+        import shutil
+        shutil.rmtree(self.prefix / "etc" / "nix")
+        r2 = self.run_engine(gen, "--upgrade-from", str(gen),
+                             "--on-collision", "keep", env=self.timed())
+        self.assertNotIn("timing: noop_check", r2.stderr)
+
     def test_compact_journal_preserva_cabecera_con_headers_repetidos(self):
         # Regresión real (AVD): cada delta añade su cabecera; al compactar,
         # tratar la cabecera como una entrada más dejaba una línea de datos

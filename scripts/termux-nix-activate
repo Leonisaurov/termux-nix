@@ -3223,7 +3223,8 @@ KINDS = {b'kind', b'dir', b'collision', b'present', b'relink', b'symlink',
          b'materialized', b'materialized-diverted', b'maint-created',
          b'maint-modified', b'maint-deleted', b'altsnap'}
 STATE_KINDS = {b'symlink', b'relink', b'present', b'replaced', b'unlink',
-               b'restore', b'materialized', b'materialized-diverted'}
+               b'restore', b'collision', b'materialized',
+               b'materialized-diverted'}
 
 try:
     prefix = os.fsencode(sys.argv[1])
@@ -3276,6 +3277,8 @@ try:
                 state[rel] = b'absent'
             elif kind == b'restore':
                 state[rel] = b'file'
+            elif kind == b'collision':
+                state[rel] = b'collision'
             elif kind == b'materialized':
                 state[rel] = b'materialized'
                 srcs[rel] = src
@@ -3369,6 +3372,19 @@ try:
             if not os.path.lexists(target) or (
                     os.path.isdir(target) and not os.path.islink(target)):
                 fail()
+            continue
+        if state.get(rel) == b'collision':
+            # Colisión conservada (--on-collision keep): el objetivo sigue
+            # existiendo y no es un enlace a otro sitio; es un no-op.
+            if not os.path.lexists(target):
+                fail()
+            if os.path.islink(target):
+                try:
+                    cur = os.readlink(target)
+                except OSError:
+                    fail()
+                if cur != source:
+                    fail()
             continue
         if state.get(rel) != b'link' or srcs.get(rel) != source:
             if os.environ.get('TERMUX_NIX_NOOP_DEBUG'):

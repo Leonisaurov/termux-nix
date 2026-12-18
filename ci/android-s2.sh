@@ -94,8 +94,11 @@ trap cleanup EXIT
 
 # Red de sustitución conservadora (misma lección B15/M15 que el resto del CI).
 if [ -z "${NIX_CONFIG:-}" ]; then
-    export NIX_CONFIG="http-connections = 4
-max-substitution-jobs = 4
+    # Menos descargas concurrentes: el toolchain (llvm/clang/lld) ocupa
+    # bastante y en el AVD de 2 GB se ha visto un builder muerto por SIGKILL
+    # (presión de memoria) con 4 sustituciones simultáneas.
+    export NIX_CONFIG="http-connections = 2
+max-substitution-jobs = 2
 http2 = false
 connect-timeout = 10
 stalled-download-timeout = 30
