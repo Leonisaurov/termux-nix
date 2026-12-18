@@ -461,7 +461,7 @@ por `50229981149`.
 Catálogo publicado x86_64 consultado para esta implementación (`cache/x86_64/catalog.tsv`
 y snapshot `termux-flake.tar.gz` con `catalog.json`: 2466 paquetes,
 `generated=2026-12-17T04:46:34Z`; consulta histórica previa a B16; el snapshot
-del run M15 es `01aca19b…` y el corte B16 lote 9 es `709453f2` con 2829
+del run M15 es `01aca19b…` y el corte B16 lote 10 es `748474fd` con 2869
 expuestos):
 
 | Herramienta | En flake publicado | Detalle |

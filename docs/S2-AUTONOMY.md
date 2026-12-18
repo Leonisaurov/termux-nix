@@ -341,7 +341,7 @@ store path. S2 separa:
    mismo `outPath`/`NarHash` y `--option substitute false` para que el builder
    S2 se ejecute de verdad. `verified-s2` vigente requiere repetir P1 sobre
    el artefacto publicado exacto; ver `docs/S2-PACKAGES.md` §3/§5/§7. `s2-zlib`
-   es `path-adaptable` y no puede ser `verified-s2` con la allowlist actual.
+   adaptado actual clasifica `autonomous`, pero sigue `verified:false` y `static:autonomous` por falta de P1/binding completo; no se declara `verified-s2`.
 
 ## Implementación M14: adaptador, canarios CI y AVD
 

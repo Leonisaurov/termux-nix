@@ -3,12 +3,11 @@
 Estado vigente (2026-12-18, corte final `779edd7`): `scripts/catalog-flake-gap.py`
 implementado (Python puro, sin Nix ni red) y probado contra el snapshot x86_64
 publicado. El catálogo publicado tiene 3064 paquetes APT (3067 filas en
-`catalog.tsv` con 3 propios); tras los **lotes 1..9 publicados** el flake
-expone **2829** y faltan **235** gaps (**todos mismatch, 0 dep**) en **6
+`catalog.tsv` con 3 propios); tras los **lotes 1..10 publicados** el flake
+expone **2869** y faltan **195** gaps (**todos mismatch, 0 dep**) en **6
 lotes** (`ci/catalog-batches-x86_64.tsv` commit `779edd7`, snapshot
-`709453f2…`). **Lote 10 `50231006292` está en curso** (no se declara
-resultado). Snapshot aarch64 actualizado `1773173c…` (publish `50230012487`)
-con nuevas plantillas/S2.
+`709453f2…`). **Lote 10 `50231006292` publicado** (`publish` `50232311147`, snapshot `748474fd…`, 40/40 y 40 paths nuevos): **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes**; lotes restantes en cola (sin resultado declarado).
+
 
 Histórico (no confundir con lo vigente):
 - Auditoría inicial (2026-12-17): 2410 expuestos, 654 gaps (647 mismatch +
@@ -78,7 +77,7 @@ cuyo store path registrado difiere del actual, incluidas las entradas legacy
 de 3 columnas que antes se aceptaban por versión. En la auditoría inicial
 (2026-12-17, snapshot x86_64 de entonces), `--verify-outputs` convertía los
 107 pendientes en 654 (la brecha de aquel snapshot); la brecha vigente es la
-de la sección de estado (**235 gaps** tras el lote 9 `779edd7`; cortes
+de la sección de estado (**195 gaps** tras el lote 10 `748474fd`; cortes
 previos 475, 515 y 598 son históricos). Requiere
 `packages.json` del catálogo encendido; es opcional y no se activa por
 defecto.
@@ -127,7 +126,7 @@ mupdf libv4l ffmpeg
 coincide con la reconstrucción actual), y el resto del lote histórico se
 construyó en `50201995056` (39 paquetes, 37 paths nuevos). El estado vigente
 Estado vigente y lotes regenerados: secciones «Resultados 2026-12-18
-(segunda tanda, lotes 1..9)» y «Regeneración tras cada publicación». Comando
+(segunda tanda, lotes 1..10)» y «Regeneración tras cada publicación». Comando
 histórico para el orquestador:
 
 ```bash
@@ -143,12 +142,12 @@ lotes (`python-numpy` salió en el lote 1 y `libtatsu` en el parcial 2; 3
 `dep`: `asciidoc`, `mycli`, `python-yt-dlp`). La tanda vigente se detalla
 abajo. Regenerar el TSV y la lista de `dep` tras cada publicación.
 
-### Resultados 2026-12-18 (segunda tanda, lotes 1..9)
+### Resultados 2026-12-18 (segunda tanda, lotes 1..10)
 
-Resumen: **9 lotes publicados, 40/40 cada uno (lote 1: 34 paths nuevos;
-lotes 2..9: 40 paths nuevos cada uno)**. Tras el lote 9 (`779edd7`,
-`ci/catalog-batches-x86_64.tsv`): **2829 expuestos, 235 gaps (todos
-mismatch, 0 dep), 6 lotes**; snapshot x86_64 `709453f2…`.
+Resumen: **10 lotes publicados, 40/40 cada uno (lote 1: 34 paths nuevos;
+lotes 2..10: 40 paths nuevos cada uno)**. Tras el lote 10 (`748474fd`,
+`ci/catalog-batches-x86_64.tsv` regenerado): **2869 expuestos, 195 gaps
+(todos mismatch, 0 dep), 5 lotes**.
 
 | Lote | Run `catalog` | Resultado | Snapshot x86_64 | Exposición |
 | --- | --- | --- | --- | --- |
@@ -160,13 +159,14 @@ mismatch, 0 dep), 6 lotes**; snapshot x86_64 `709453f2…`.
 | 6 | `50223496520` | 40/40, 40 paths nuevos | `f03a687d…` | 2709 |
 | 7 | `50225721953` | 40/40, 40 paths nuevos | `50288166…` | 2749 |
 | 8 | `50227349098` | 40/40, 40 paths nuevos | `79af581e…` | 2789 |
-| 9 | `50229080290` | 40/40, 40 paths nuevos | `709453f2…` | **2829** |
+| 9 | `50229080290` | 40/40, 40 paths nuevos | `709453f2…` | 2829 |
+| 10 | `50231006292` | 40/40, 40 paths nuevos; `publish` `50232311147` | `748474fd…` | **2869** |
 
-Brecha tras lote 9: **235 gaps mismatch, 0 dep, 6 lotes** (`779edd7`).
-Snapshot aarch64 actualizado `1773173c…` (`publish` `50230012487`) con
-nuevas plantillas/S2. **Lote 10 `50231006292` en curso**: sin resultado
-declarado; el TSV se actualizará tras lote 10 si hace falta (lo hará el
-orquestador). Histórico previo: corte lotes 1+2 `2e7ba02` 2549/515/13; lote
+Brecha tras lote 10 (`50231006292`, publish `50232311147`, snapshot
+`748474fd…`): **195 gaps mismatch, 0 dep, 5 lotes** (`ci/catalog-batches-x86_64.tsv`
+actualizado). Snapshot aarch64 actualizado `1773173c…` (`publish`
+`50230012487`) con nuevas plantillas/S2. Lotes restantes en cola (sin
+resultado declarado). Histórico previo: corte lotes 1+2 `2e7ba02` 2549/515/13; lote
 3 anterior en el encargo `9296662` 2589/475/12 (sin log de run adjunto).
 
 ### Histórico: primera tanda (2026-12-18) — lote 1

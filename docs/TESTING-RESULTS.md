@@ -203,7 +203,7 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   `maint_post` 1.431 s (antes 24.87 s y 8.2+8.5 s); `activation_noop`
   **0.328 s** (`noop_check` 0.169 s; antes 1.865 s); `pkg_install_ripgrep_cold`
   6.565 s, `pkg_install_ripgrep_warm` 4.284 s, `pkg_remove_ripgrep` 4.268 s,
-  `pkg_install_git_deps_cold` 7.519 s, `pkg_rollback` 5.235 s,
+  `pkg_install_git_deps_cold` 7.519 s, `pkg_rollback` 5.195 s,
   `nix_profile_add_ripgrep` 4.697 s, `pkg_update` 4.335 s, `nix_store_gc`
   0.094 s.
 - **S2 P1 completo, AVD `mode=s2` `50197791076`** (`RESULTADO: FAILS=0`,
@@ -348,7 +348,7 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   `97b47953…`, agregador `b08c04b4…`); lote 2 `catalog` `50215390219`
   (40/40, 40 paths nuevos) + `publish` `50216265744` (snapshot `5faa98d4…`,
   agregador `fc891af4…`); corte intermedio 2549/515/13 y luego 2589/475/12.
-  Estado final lotes 1..9 y 2829/235/6 en la sección siguiente.
+  Estado final lotes 1..10 y 2869/195/5 en la sección siguiente.
 - **Rendimiento en AVD x86_64 (m18, `50194438466`)**: sigue vigente el
   `BENCH OK` con `pkg_upgrade_noop` 0.370/0.386 s, `activation_noop` 0.328 s,
   `pkg_install_hello_cold` 8.202 s, `pkg_install_ripgrep_cold` 6.565 s,
@@ -356,9 +356,8 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   es más lento y usa scripts del bootstrap `m18` sin `5731c56`.
 - **Android 15 / 16 KiB (B22, corte intermedio)**: fallback `run-as` validado
   (`50205220141`, `FAILS=0`); APK master `e2b18af…` compilada/verificada en
-  `50216747519` (ELF >=16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`); en
-  este corte el smoke `50217694942` estaba en curso; resultado final en la
-  sección siguiente. La APK oficial v0.118.3 sigue rota upstream.
+  `50216747519` (ELF >=16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`); el smoke `50217694942` terminó después **success `FAILS=0`** (resultado final
+  en la sección siguiente). La APK oficial v0.118.3 sigue rota upstream.
 - **M16 flake remoto / B13-B14 (corte intermedio)**: `50210051238` era el
   último run verde del estado previo; en este corte el run nuevo con las
   ampliaciones estaba pendiente. Resultado final (`50219656058`) en la sección
@@ -426,12 +425,12 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   Maven Central al bajar Gradle (externo). Fallback B22 `50205220141` sigue
   verde; APK oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream; no
   se declara PASS del `mode=full` completo en 16 KiB.
-- **B16 catálogo (lotes 1..9 publicados)**: 9 lotes 40/40 (lote 1
-  `50213437952` 34 paths nuevos; lotes 2..9 40 paths nuevos cada uno):
+- **B16 catálogo (lotes 1..10 publicados)**: 10 lotes 40/40 (lote 1
+  `50213437952` 34 paths nuevos; lotes 2..10 40 paths nuevos cada uno):
   snapshots `97b47953…`/`5faa98d4…`/`88fec2b9…`/`3d749964…`/`b0a13160…`/
-  `f03a687d…`/`50288166…`/`79af581e…`/`709453f2…`; **2829 expuestos, 235
-  gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`,
-  `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` en curso (sin
+  `f03a687d…`/`50288166…`/`79af581e…`/`709453f2…`/`748474fd…`; **2869 expuestos, 195
+  gaps (todos mismatch, 0 dep), 5 lotes** (`779edd7`,
+  `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola (sin
   resultado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
   nuevas plantillas/S2. Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y
   2410/654/17.

@@ -115,13 +115,11 @@ Estado vigente (corte 2026-12-18 final, bootstrap `m18` x86_64 `397a4624…b004`
   `50202187634`/`50203978189`, `lint` `50202187846`/`50203079433`,
   `s2-package` `50199845957`/`50202187561`/`50222568419` y `publish`
   `50203067239`/`50205254288`/`50208554143`/`50230012487` success.
-- **Catálogo B16 (segunda tanda)**: lotes 1..9 publicados, 40/40 cada uno
+- **Catálogo B16 (segunda tanda)**: lotes 1..10 publicados, 40/40 cada uno
   (lote 1 `50213437952` 34 paths nuevos; 2..9 40 paths nuevos):
   snapshots `97b47953…`→`5faa98d4…`→`88fec2b9…`→`3d749964…`→`b0a13160…`→
-  `f03a687d…`→`50288166…`→`79af581e…`→`709453f2…`; **2829 expuestos, 235
-  gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`); lote 10 `50231006292`
-  en curso (sin resultado). Snapshot aarch64 `1773173c…` (`publish`
-  `50230012487`) con nuevas plantillas/S2. Histórico: 2549/515/13,
+  `f03a687d…`→`50288166…`→`79af581e…`→`709453f2…`→`748474fd…`; **2869 expuestos, 195
+  gaps (todos mismatch, 0 dep), 5 lotes** (`ci/catalog-batches-x86_64.tsv` regenerado tras lote 10 `50231006292`, snapshot x86_64 `748474fd…`); lotes restantes en cola (sin resultado declarado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con nuevas plantillas/S2. Histórico: 2549/515/13,
   2589/475/12, 2466/598/15 y 2410/654/17.
 
 ## Distinciones obligatorias (no mezclar niveles)
@@ -375,9 +373,9 @@ nueva se anota cuando termine el run.
    depende de PATH/flags declarados, no de aislamiento.
 5. **Hardlinks**: `store optimise`/`auto-optimise-store` no disponibles en
    teléfono (`docs/ANDROID-CONSTRAINTS.md`); bootstrap sin hardlinks.
-6. **Cobertura del catálogo**: x86_64 con segunda tanda lotes 1..9 publicados
-   (40/40 cada uno; **2829 expuestos, 235 gaps (todos mismatch, 0 dep), 6
-   lotes**, `779edd7`, snapshot `709453f2…`) y lote 10 `50231006292` en curso
+6. **Cobertura del catálogo**: x86_64 con segunda tanda lotes 1..10 publicados
+   (40/40 cada uno; **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5
+   lotes**, `779edd7`, snapshot `709453f2…`) y lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola
    (sin resultado); snapshot aarch64 `1773173c…` (`publish` `50230012487`).
    `octomap-static` no instalable; histórico: 2549/515/13, 2589/475/12,
    2466/598/15 y auditoría 2410/654/17.
@@ -453,8 +451,8 @@ nueva se anota cuando termine el run.
   auditoría de retención en job aparte; B13/B14 abiertos como infraestructura
   (sin borrado físico automático de NAR huérfanos); validación del agregador
   en AVD/teléfono pendiente.
-- Sincronización completa de x86_64 (B16): lotes 1..9 publicados, **2829
-  expuestos, 235 gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`,
-  `docs/CATALOG-SYNC.md`); lote 10 `50231006292` en curso (sin resultado);
+- Sincronización completa de x86_64 (B16): lotes 1..10 publicados, **2869
+  expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes** (`779edd7`,
+  `docs/CATALOG-SYNC.md`); lote 10 `50231006292` publicado (`publish` `50232311147`, snapshot `748474fd…`); lotes restantes en cola (sin resultado declarado);
   snapshot aarch64 `1773173c…` (`publish` `50230012487`) con plantillas/S2;
   `octomap-static` no instalable aparte.
