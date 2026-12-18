@@ -36,7 +36,31 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             TP / "templates" / "meson" / "meson.build",
             TP / "templates" / "python" / "flake.nix",
             TP / "templates" / "python" / "tp_python.py",
+            TP / "templates" / "rust" / "flake.nix",
+            TP / "templates" / "rust" / "Cargo.toml",
+            TP / "templates" / "rust" / "Cargo.lock",
+            TP / "templates" / "rust" / ".cargo" / "config.toml",
+            TP / "templates" / "rust" / "src" / "main.rs",
+            TP / "templates" / "rust" / "vendor" / "cfg-if" / ".cargo-checksum.json",
+            TP / "templates" / "go" / "flake.nix",
+            TP / "templates" / "go" / "go.mod",
+            TP / "templates" / "go" / "go.sum",
+            TP / "templates" / "go" / "main.go",
+            TP / "templates" / "go" / "vendor" / "modules.txt",
+            TP / "templates" / "go" / "vendor" / "github.com" / "google" / "uuid" / "uuid.go",
+            TP / "templates" / "node" / "flake.nix",
+            TP / "templates" / "node" / "package.json",
+            TP / "templates" / "node" / "package-lock.json",
+            TP / "templates" / "node" / "index.js",
+            TP / "templates" / "node" / "verify.js",
+            TP / "templates" / "node" / "vendor" / "ms-2.1.3.tgz",
+            TP / "templates" / "java" / "flake.nix",
+            TP / "templates" / "java" / "src" / "Main.java",
             TP / "examples" / "hello-flake" / "flake.nix",
+            TP / "examples" / "hello-rust" / "flake.nix",
+            TP / "examples" / "hello-go" / "flake.nix",
+            TP / "examples" / "hello-node" / "flake.nix",
+            TP / "examples" / "hello-java" / "flake.nix",
             SMOKE,
             BUNDLE,
             ROOT / "scripts" / "termuxpkgs-hash.py",
@@ -68,6 +92,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             "toolchain", "buildPythonApplication", "recipes",
         ):
             self.assertIn(symbol, text)
+        for template in ("rust", "go", "node", "java"):
+            self.assertIn(f'./templates/{template}', text)
+            self.assertIn(f"hello{template.capitalize()}", text)
         # La derivación debe ser nativa y usar el bash del catálogo.
         self.assertIn("derivation drvArgs", text)
         self.assertIn("overrideAttrs", text)
@@ -190,8 +217,23 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertTrue((copied / "templates" / "meson" / "meson.build").is_file())
             self.assertTrue((copied / "templates" / "python" / "flake.nix").is_file())
             self.assertTrue((copied / "templates" / "python" / "tp_python.py").is_file())
+            self.assertTrue((copied / "templates" / "rust" / "flake.nix").is_file())
+            self.assertTrue((copied / "templates" / "rust" / "Cargo.lock").is_file())
+            self.assertTrue((copied / "templates" / "rust" / "vendor" / "cfg-if" / "Cargo.toml").is_file())
+            self.assertTrue((copied / "templates" / "go" / "flake.nix").is_file())
+            self.assertTrue((copied / "templates" / "go" / "go.sum").is_file())
+            self.assertTrue((copied / "templates" / "go" / "vendor" / "modules.txt").is_file())
+            self.assertTrue((copied / "templates" / "node" / "flake.nix").is_file())
+            self.assertTrue((copied / "templates" / "node" / "package-lock.json").is_file())
+            self.assertTrue((copied / "templates" / "node" / "vendor" / "ms-2.1.3.tgz").is_file())
+            self.assertTrue((copied / "templates" / "java" / "flake.nix").is_file())
+            self.assertTrue((copied / "templates" / "java" / "src" / "Main.java").is_file())
             self.assertTrue((copied / "examples" / "hello-flake" / "flake.nix").is_file())
             self.assertTrue((copied / "examples" / "hello-flake" / "hello.c").is_file())
+            self.assertTrue((copied / "examples" / "hello-rust" / "flake.nix").is_file())
+            self.assertTrue((copied / "examples" / "hello-go" / "flake.nix").is_file())
+            self.assertTrue((copied / "examples" / "hello-node" / "flake.nix").is_file())
+            self.assertTrue((copied / "examples" / "hello-java" / "flake.nix").is_file())
             self.assertTrue((copied / "tests" / "eval-smoke.sh").is_file())
             self.assertEqual(
                 (copied / "default.nix").read_text(),
@@ -252,8 +294,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("TERMUXPKGS_SYSROOT", text)
         self.assertIn("print-dev-env", text)
         # Plantillas reales publicadas: default, cxx, autotools, cmake, meson,
-        # python.
-        for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python"):
+        # python, rust, go, node y java.
+        for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python",
+                    "rust", "go", "node", "java"):
             self.assertIn(f"build_template {tpl} ", text, f"CI M15 no valida {tpl}")
         self.assertIn("autoreconf -fi", text)
         self.assertIn("wrapper por symlink", text)
@@ -262,6 +305,16 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("''${script%/*}", default_text)
         self.assertIn("''${bin_dir%/*}", default_text)
         self.assertIn("templates/python/flake.nix", text)
+        for lang in ("rust", "go", "node", "java"):
+            self.assertIn(f"termuxpkgs/templates/{lang}/flake.nix", text)
+            self.assertIn(f"templates/{lang}/flake.nix", text)
+        self.assertIn("termuxpkgs-rust-ok", text)
+        self.assertIn("termuxpkgs-go-ok", text)
+        self.assertIn("termuxpkgs-node-ok", text)
+        self.assertIn("termuxpkgs-java-ok", text)
+        self.assertIn("openjdk17", text)
+        self.assertIn("rust-std-", text)
+        self.assertIn("ausente del flake publicado", text)
         self.assertIn("termuxpkgs-c-ok", text)
         self.assertIn("termuxpkgs-cxx-ok", text)
         self.assertIn("termuxpkgs-configure-ok", text)
@@ -368,7 +421,8 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn('entryPoint = "meson.py"', recipe)
 
     def test_templates_publicadas_consumen_flake_publicado(self):
-        for name in ("default", "cxx", "autotools", "cmake", "meson", "python"):
+        for name in ("default", "cxx", "autotools", "cmake", "meson", "python",
+                     "rust", "go", "node", "java"):
             text = (TP / "templates" / name / "flake.nix").read_text()
             self.assertIn("termux.lib.termuxpkgs", text, name)
             self.assertIn('inputs.termux.url = "path:', text, name)
@@ -387,6 +441,99 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                       (TP / "templates" / "meson" / "flake.nix").read_text())
         self.assertIn("buildPythonApplication",
                       (TP / "templates" / "python" / "flake.nix").read_text())
+        rust = (TP / "templates" / "rust" / "flake.nix").read_text()
+        for token in ("cargo build --release --offline --locked",
+                      "--sysroot", "rust-std-", "cfg-if", "libc++"):
+            self.assertIn(token, rust)
+        go = (TP / "templates" / "go" / "flake.nix").read_text()
+        for token in ("go build -trimpath -mod=vendor", "GOTOOLCHAIN=local",
+                      "GOPROXY=off", "CGO_ENABLED=0", "catalog"):
+            self.assertIn(token, go)
+        node = (TP / "templates" / "node" / "flake.nix").read_text()
+        for token in ("catalog.nodejs", "node verify.js", "node index.js",
+                      "package-lock.json", "NODE_PATH", "LD_LIBRARY_PATH"):
+            self.assertIn(token, node)
+        java = (TP / "templates" / "java" / "flake.nix").read_text()
+        for token in ("openjdk-21", "openjdk-17", "javac", "--create",
+                      "JAVA_HOME", "LD_LIBRARY_PATH", "java-${jdkVersion}-openjdk"):
+            self.assertIn(token, java)
+
+    def test_examples_lenguajes_sincronizados_con_templates(self):
+        pairs = (
+            ("hello-rust", "rust"),
+            ("hello-go", "go"),
+            ("hello-node", "node"),
+            ("hello-java", "java"),
+        )
+        for example, template in pairs:
+            ex = TP / "examples" / example
+            tpl = TP / "templates" / template
+            ex_files = sorted(p.relative_to(ex) for p in ex.rglob("*") if p.is_file())
+            tpl_files = sorted(p.relative_to(tpl) for p in tpl.rglob("*") if p.is_file())
+            self.assertEqual(ex_files, tpl_files, example)
+            for rel in tpl_files:
+                self.assertEqual((ex / rel).read_bytes(), (tpl / rel).read_bytes(),
+                                 f"{example}/{rel} difiere de templates/{template}")
+
+    def test_dependencias_reales_del_proyecto_fijadas(self):
+        import base64
+        import hashlib
+        import json as json_mod
+
+        # Rust: Cargo.lock fija cfg-if 1.0.5 con checksum y vendor con
+        # .cargo-checksum.json; config apunta a vendor; sin red (offline).
+        rust = TP / "templates" / "rust"
+        lock = (rust / "Cargo.lock").read_text()
+        self.assertIn('name = "cfg-if"', lock)
+        self.assertIn('version = "1.0.5"', lock)
+        self.assertRegex(lock, r'checksum = "[0-9a-f]{64}"')
+        cargo = (rust / "Cargo.toml").read_text()
+        self.assertIn('cfg-if = "=1.0.5"', cargo)
+        cfg_if = rust / "vendor" / "cfg-if"
+        self.assertTrue((cfg_if / "Cargo.toml").is_file())
+        self.assertTrue((cfg_if / "src" / "lib.rs").is_file())
+        checksum = json_mod.loads((cfg_if / ".cargo-checksum.json").read_text())
+        self.assertRegex(checksum["package"], r"^[0-9a-f]{64}$")
+        self.assertIn("vendored-sources", (rust / ".cargo" / "config.toml").read_text())
+        self.assertIn("termuxpkgs-rust-ok", (rust / "src" / "main.rs").read_text())
+
+        # Go: go.mod/go.sum fijan github.com/google/uuid v1.6.0 y vendor/ lo
+        # contiene con modules.txt; el binario imprime el marcador esperado.
+        go = TP / "templates" / "go"
+        self.assertIn("module example.com/termuxpkgs/tp-go",
+                      (go / "go.mod").read_text())
+        self.assertIn("github.com/google/uuid v1.6.0",
+                      (go / "go.mod").read_text())
+        gosum = (go / "go.sum").read_text()
+        self.assertIn("github.com/google/uuid v1.6.0 h1:", gosum)
+        self.assertIn("github.com/google/uuid v1.6.0/go.mod h1:", gosum)
+        self.assertIn("github.com/google/uuid",
+                      (go / "vendor" / "modules.txt").read_text())
+        self.assertTrue((go / "vendor" / "github.com" / "google" / "uuid" / "uuid.go").is_file())
+        self.assertIn("termuxpkgs-go-ok", (go / "main.go").read_text())
+
+        # Node: package.json/package-lock.json fijan ms 2.1.3 y el tarball
+        # vendorizado coincide exactamente con la integridad del lockfile.
+        node = TP / "templates" / "node"
+        pkg = json_mod.loads((node / "package.json").read_text())
+        self.assertEqual(pkg["dependencies"]["ms"], "2.1.3")
+        lockfile = json_mod.loads((node / "package-lock.json").read_text())
+        self.assertEqual(lockfile["lockfileVersion"], 3)
+        entry = lockfile["packages"]["node_modules/ms"]
+        self.assertEqual(entry["version"], "2.1.3")
+        self.assertEqual(entry["resolved"],
+                         "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz")
+        tgz = (node / "vendor" / "ms-2.1.3.tgz").read_bytes()
+        integrity = "sha512-" + base64.b64encode(
+            hashlib.sha512(tgz).digest()).decode("ascii")
+        self.assertEqual(entry["integrity"], integrity)
+        self.assertIn("termuxpkgs-node-ok", (node / "index.js").read_text())
+        self.assertIn("package-lock.json", (node / "verify.js").read_text())
+
+        # Java: fuente real con marcador esperado.
+        java = TP / "templates" / "java"
+        self.assertIn("termuxpkgs-java-ok",
+                      (java / "src" / "Main.java").read_text())
 
     def test_hash_termuxpkgs_reproducible(self):
         result = subprocess.run(

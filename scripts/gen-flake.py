@@ -673,6 +673,22 @@ FLAKE_NIX = '''{
           path = ./templates/python;
           description = "Proyecto Python mínimo con termux + termuxpkgs (Android/Bionic)";
         };
+        rust = {
+          path = ./templates/rust;
+          description = "Proyecto Rust/Cargo con crate vendorizada sobre termux + termuxpkgs";
+        };
+        go = {
+          path = ./templates/go;
+          description = "Proyecto Go con módulo vendorizado sobre termux + termuxpkgs";
+        };
+        node = {
+          path = ./templates/node;
+          description = "Proyecto Node.js con dependencia npm vendorizada sobre termux + termuxpkgs";
+        };
+        java = {
+          path = ./templates/java;
+          description = "Proyecto Java/OpenJDK (javac/jar/java) sobre termux + termuxpkgs";
+        };
       };
       # Hash determinista del árbol termuxpkgs empaquetado (se calcula en
       # scripts/gen-flake.py y lo verifica el runner M15 contra el commit).

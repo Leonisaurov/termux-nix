@@ -147,14 +147,41 @@ class GenFlakeTests(unittest.TestCase):
             self.assertTrue((out / "templates" / "meson" / "meson.build").is_file())
             self.assertTrue((out / "templates" / "python" / "flake.nix").is_file())
             self.assertTrue((out / "templates" / "python" / "tp_python.py").is_file())
+            self.assertTrue((out / "templates" / "rust" / "flake.nix").is_file())
+            self.assertTrue((out / "templates" / "rust" / "Cargo.lock").is_file())
+            self.assertTrue((out / "templates" / "rust" / "vendor" / "cfg-if" / "Cargo.toml").is_file())
+            self.assertTrue((out / "templates" / "go" / "flake.nix").is_file())
+            self.assertTrue((out / "templates" / "go" / "go.sum").is_file())
+            self.assertTrue((out / "templates" / "go" / "vendor" / "modules.txt").is_file())
+            self.assertTrue((out / "templates" / "node" / "flake.nix").is_file())
+            self.assertTrue((out / "templates" / "node" / "package-lock.json").is_file())
+            self.assertTrue((out / "templates" / "node" / "vendor" / "ms-2.1.3.tgz").is_file())
+            self.assertTrue((out / "templates" / "java" / "flake.nix").is_file())
+            self.assertTrue((out / "templates" / "java" / "src" / "Main.java").is_file())
             self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "flake.nix").is_file())
             self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "hello.c").is_file())
+            for example, source in (
+                ("hello-rust", "src/main.rs"),
+                ("hello-go", "main.go"),
+                ("hello-node", "index.js"),
+                ("hello-java", "src/Main.java"),
+            ):
+                self.assertTrue(
+                    (out / "termuxpkgs" / "examples" / example / "flake.nix").is_file(),
+                    example)
+                self.assertTrue(
+                    (out / "termuxpkgs" / "examples" / example / source).is_file(),
+                    f"{example}/{source}")
             self.assertIn("termuxpkgs", flake)
             self.assertIn("apps.${system}", flake)
             self.assertIn("devShells.${system}", flake)
             self.assertIn("templates = {", flake)
-            for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python"):
+            for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python",
+                        "rust", "go", "node", "java"):
                 self.assertIn(f"path = ./templates/{tpl};", flake)
+            self.assertEqual(
+                (out / "termuxpkgs" / "default.nix").read_text(),
+                (ROOT / "nix" / "termuxpkgs" / "default.nix").read_text())
             self.assertIn("termuxpkgsBundle = builtins.substring 0 64", flake)
             self.assertNotIn("builtins.trim", flake)
             self.assertIn("lib.termuxpkgsBundle = builtins.substring 0 64", flake)

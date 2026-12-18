@@ -12,7 +12,11 @@ con `narHash`, `nix build`/ejecución, `nix develop`, `print-dev-env --json`,
 reutilización del store, y proyectos reales C, C++, Autoconf/Automake
 (`autoreconf -fi`+`./configure`+`make install`), CMake y Meson/Ninja (receta
 `termuxpkgs.recipes.meson` con sdist fijado de PyPI por URL+sha256 y python
-del catálogo). El workflow calcula `M15_EXPECT_TERMUXPKGS_SHA256`
+del catálogo). Plantillas Rust/Cargo, Go, Node.js y Java/OpenJDK
+**implementadas** en `nix/termuxpkgs/templates/` y expuestas en el flake;
+su validación en `mode=m15` requiere publicar un snapshot nuevo (los
+requisitos del snapshot y el estado del catálogo están en la sección
+«Plantillas de lenguajes»). El workflow calcula `M15_EXPECT_TERMUXPKGS_SHA256`
 (`scripts/termuxpkgs-hash.py`) y el script compara el hash del árbol
 `termuxpkgs` publicado (`termuxpkgs.sha256` y `lib.termuxpkgsBundle`): si el
 snapshot publicado es anterior al commit, **falla claro**; por eso `mode=m15`
@@ -54,8 +58,9 @@ Archivos:
 | `nix/termuxpkgs/overlays.nix` | `composeExtension`, `composeManyExtensions`, `applyOverlays`. |
 | `nix/termuxpkgs/setup.sh` | Fases de construcción y `runHook`/`patchShebangs`. |
 | `nix/termuxpkgs/recipes/meson.nix` | Receta Meson desde sdist PyPI fijado (URL+sha256) con `buildPythonApplication` y python del catálogo. |
-| `nix/termuxpkgs/templates/{default,cxx,autotools,cmake,meson,python}/` | Plantillas publicadas por `gen-flake.py` y usadas por `nix flake init -t`. |
+| `nix/termuxpkgs/templates/{default,cxx,autotools,cmake,meson,python,rust,go,node,java}/` | Plantillas publicadas por `gen-flake.py` y usadas por `nix flake init -t`. |
 | `nix/termuxpkgs/examples/hello-flake/` | Ejemplo completo (copia sincronizada de `templates/default`). |
+| `nix/termuxpkgs/examples/hello-{rust,go,node,java}/` | Ejemplos sincronizados de las plantillas de lenguajes (mismos fuentes, lockfiles y vendor). |
 | `nix/termuxpkgs/tests/eval-smoke.sh` | Smoke de evaluación con Nix 2.36 (sin construir). |
 | `scripts/termuxpkgs-bundle.sh` | Copia `nix/termuxpkgs/` a `DEST/termuxpkgs/` del flake generado. |
 | `scripts/termuxpkgs-hash.py` | Hash determinista del árbol `termuxpkgs` (mismo algoritmo que `gen-flake.py`; lo usa el workflow M15). |
@@ -89,8 +94,9 @@ attrset con `lib`, `stdenv`, `mkDerivation`, `mkShell`, `fetchurl`,
 `fetchzip`, `fetchTarball`, `callPackage`, `callPackageWith`, `callPackages`,
 `overlays`, `packages`/`pkgs` (catálogo con overrides/overlays), `catalog`
 (el `pkgs` original), `tools`, `termuxpkgs`, `packagesFromDirectory` /
-`mkPackages`, `templates` (default/cxx/autotools/cmake/meson/python/hello-flake),
-`examples`, `buildPythonApplication`, `recipes` (`recipes.meson`),
+`mkPackages`, `templates` (default/cxx/autotools/cmake/meson/python/rust/go/
+node/java/hello-flake), `examples` (hello-flake/hello-rust/hello-go/
+hello-node/hello-java), `buildPythonApplication`, `recipes` (`recipes.meson`),
 `writeText`, `writeShellScript`/`writeShellScriptBin`,
 `runCommand`/`runCommandLocal`.
 
@@ -316,12 +322,27 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
 - `packagesFromDirectory dir scope` / `mkPackages` cargan `*.nix` de un
   directorio y los pasan por `callPackageWith`.
 - `templates.default`/`templates.cxx`/`templates.autotools`/
-  `templates.cmake`/`templates.meson`/`templates.python` y
+  `templates.cmake`/`templates.meson`/`templates.python`/
+  `templates.rust`/`templates.go`/`templates.node`/`templates.java` y
   `templates.hello-flake` publican
   proyectos completos que consumen el flake `termux` y usan
   `termux.lib.termuxpkgs` (sin input `termuxpkgs` aparte), con `apps`,
   `devShells` y fuentes en el mismo directorio. `examples/hello-flake` es
-  copia sincronizada de `templates/default`.
+  copia sincronizada de `templates/default`; `examples/hello-{rust,go,node,java}`
+  lo son de sus plantillas respectivas (verificado por tests).
+- `rust`/`go`/`node`/`java` construyen proyectos reales con lockfiles fijados
+  y dependencias vendorizadas (sin red en el build): `rust` con Cargo
+  `--offline --locked` y crate `cfg-if` 1.0.5, fusionando `rust` +
+  `rust-std-*` en un sysroot del store para `rustc --sysroot`; `go` con
+  `-mod=vendor` y `github.com/google/uuid` v1.6.0; `node` con Node.js y el
+  tarball npm `ms` 2.1.3 cuya integridad coincide con `package-lock.json`
+  (verificada offline por `verify.js`); `java` con `javac`/`jar`/`java` de
+  `openjdk-21` (o `openjdk-17` como fallback, y variantes `openjdk17`/
+  `openjdk21`) usando la ruta real `$jdk/lib/jvm/java-<ver>-openjdk` y wrapper
+  con `LD_LIBRARY_PATH` al store. `npm` no se ejecuta en el build: en el
+  snapshot publicado x86_64 (2466 paquetes, `generated=2026-12-17T04:46:34Z`)
+  `npm` es un gap `mismatch` y `nodejs` ≥25.3 ya no lo bundlea; el runner M15
+  reporta SKIP honesto para npm y valida Node con la dependencia vendorizada.
 - `autotools` reubica los scripts/datos de `autoconf`/`automake` del catálogo
   a un prefijo del store (sustituyendo el prefijo Termux incrustado) y enlaza
   `perl`/`m4`/`sh` del catálogo; el proyecto ejecuta `autoreconf -fi`,
@@ -378,8 +399,11 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
    `git`, `nano`, etc.);
 4. `devShells.<system>.default` condicional a que el catálogo tenga el
    toolchain completo (validado con `nix develop` en AVD);
-5. `templates.{default,cxx,autotools,cmake,meson,python}` con proyectos
-   completos (`src`/fuentes incluidas; `nix flake init -t <flake>#<plantilla>`);
+5. `templates.{default,cxx,autotools,cmake,meson,python,rust,go,node,java}`
+   con proyectos completos (`src`/fuentes incluidas; `nix flake init -t
+   <flake>#<plantilla>`); `termuxpkgs/examples/hello-{flake,rust,go,node,java}`
+   se copian con el árbol `termuxpkgs/` y se exponen en
+   `lib.termuxpkgs.examples`;
 6. `checks.<system>` con canarios;
 7. `nix/termuxpkgs/**` dispara `flake-eval` sin build (`ci-plan.py`/workflows).
 
@@ -407,6 +431,73 @@ forma explícita en la verificación de hash en lugar de dar un PASS falso con
 una biblioteca anterior. `ci/flake-eval.sh` invoca
 `nix/termuxpkgs/tests/eval-smoke.sh`.
 
+## Plantillas de lenguajes (Rust/Cargo, Go, Node.js/npm, Java/OpenJDK)
+
+Estado: **implementadas y empaquetadas** en `nix/termuxpkgs/templates/`,
+expuestas por `gen-flake.py`; **pendientes de validación en AVD con un
+snapshot nuevo** (`mode=m15`). No se declara PASS de estas plantillas hasta
+ejecutar el workflow con el flake publicado que las incluya.
+
+Catálogo publicado x86_64 consultado (`cache/x86_64/catalog.tsv` y snapshot
+`termux-flake.tar.gz` con `catalog.json`: 2466 paquetes,
+`generated=2026-12-17T04:46:34Z`):
+
+| Herramienta | En flake publicado | Detalle |
+| --- | --- | --- |
+| `rust` | sí (`1.100.1-1`) | Incluye `rustc` y `cargo`; sus deps (`clang`, `libllvm`, `lld`, `libc++`, `openssl`, `zlib`, `libandroid-execinfo`) están expuestas. |
+| `rust-std-x86-64-linux-android` | sí (`1.100.1-1`) | Necesario: en Termux `rust` y `rust-std-*` son paquetes separados que se solapan en `$PREFIX/lib/rustlib`. |
+| `golang` | sí (`3:1.27.5`) | Provee `go`; `go`/`cargo` no son paquetes sueltos en termux-main. |
+| `nodejs` | sí (`26.15.0-1`) | Provee `node`; desde Node ≥25.3 (Termux) ya **no** bundlea npm. `nodejs-lts` también expuesto. |
+| `npm` | **no** | Está en `catalog.tsv` (`12.2.3`) pero es gap `mismatch` en el flake; M15 reporta SKIP honesto de npm. |
+| `openjdk-17` / `openjdk-21` | sí (`17.0.21.1`, `21.0.13.1`) | Instalan `$out/lib/jvm/java-{17,21}-openjdk`; el wrapper usa `javac`/`jar`/`java` de esa ruta y `LD_LIBRARY_PATH` al store. |
+| `cmake`, `ninja` | sí | Ya validados en M15. |
+| `meson` | no | No existe como paquete APT; se usa `tp.recipes.meson`. |
+
+Implementación:
+
+- `templates/rust`: `Cargo.toml`/`Cargo.lock` reales con crate `cfg-if` 1.0.5
+  (`=1.0.5`, `checksum` en lock) y `vendor/cfg-if/` con
+  `.cargo-checksum.json`; `.cargo/config.toml` apunta `crates-io` a
+  `vendored-sources`. El flake fusiona `rust` + `rust-std-*` en
+  `termuxpkgs-rust-sysroot` (symlinks al store de `lib/rustlib`) y un wrapper
+  `rustc --sysroot <store>`; `cargo build --release --offline --locked` sin
+  red. Enlaza con `--target=<triple>` y rpath al `libc++` del store.
+- `templates/go`: `go.mod`/`go.sum` reales con
+  `github.com/google/uuid v1.6.0` y `vendor/` (+`vendor/modules.txt`);
+  `CGO_ENABLED=0`, `GOTOOLCHAIN=local`, `GOPROXY=off`, `go build -trimpath
+  -mod=vendor` sin red; binario estático `tp-go` con marcador
+  `termuxpkgs-go-ok`.
+- `templates/node`: `package.json` y `package-lock.json` (lockfileVersion 3)
+  con dependencia npm real `ms` 2.1.3; el tarball de registry se vendoriza
+  (`vendor/ms-2.1.3.tgz`, misma integridad `sha512` que el lockfile) y
+  `verify.js` lo comprueba offline; el build extrae el tarball y ejecuta Node
+  sin red ni npm. Wrapper `tp-node` con `LD_LIBRARY_PATH` al store de
+  `nodejs`/deps y soporte de symlink. Si `catalog.npm` existiera en un
+  snapshot futuro, la plantilla sigue funcionando igual (dependencia fijada);
+  M15 avisa que npm no se ejecuta en AVD (sin caché/red para `npm ci`).
+- `templates/java`: `src/Main.java` compila con `javac` y empaqueta con
+  `jar --create --main-class Main`; wrapper `tp-java` ejecuta
+  `$jdk/lib/jvm/java-<ver>-openjdk/bin/java -jar` con `JAVA_HOME` y
+  `LD_LIBRARY_PATH` a las librerías del JDK y deps del catálogo. El paquete
+  por defecto usa `openjdk-21` si está expuesto (si no `openjdk-17`), y el
+  flake expone además `packages.<system>.openjdk17` y `.openjdk21` cuando
+  existen; M15 valida el default y la variante `openjdk17` si ambos están en
+  el snapshot.
+- `examples/hello-rust`, `examples/hello-go`, `examples/hello-node`,
+  `examples/hello-java`: copias sincronizadas de las plantillas (tests
+  comparan bytes); también se copian con `termuxpkgs/` y se exponen en
+  `lib.termuxpkgs.examples`.
+
+`ci/android-m15.sh` añade bloques focalizados (después de Python, antes del
+chequeo final de `.deb`) que solo construyen cada plantilla si el paquete
+requerido está en `catalog.json` (si falta: `SKIP` honesto; si está y falla:
+`FAIL`), reutilizando el mismo `build_template`/`prep_template` (snapshot
+publicado por `tarball+https` + `flake lock`). La lista de ficheros exigidos
+del snapshot publicado incluye ahora las plantillas y ejemplos nuevos.
+Rust exige `rust` **y** el `rust-std-*` de la arquitectura; Node exige
+`nodejs`; Java exige `openjdk-17` u `openjdk-21`. No se añaden descargas ni
+builds del catálogo.
+
 ## Pruebas P1 (estado y criterios)
 
 Objetivo P1: derivaciones nativas reales sobre el catálogo, sin glibc ni
@@ -432,9 +523,12 @@ sandbox, verificadas con Nix 2.36 real.
   `nix run #hello`, `flake check` con build real de checks canario y
   reutilización de store; plantilla Python validada en `50202722848` y
   `50209211898` (también por symlink). Quedan pendientes: aarch64 en
-  AVD/teléfono real, alineación 16 KiB, resto de lenguajes (Node/Rust/Go/Java)
-  y build de checks del catálogo completo (hoy solo canarios en AVD y
-  `--no-build` en CI).
+  AVD/teléfono real, alineación 16 KiB y validación M15 de las plantillas
+  Rust/Go/Node/Java (implementadas y con snapshot nuevo pendiente; el
+  snapshot publicado actual ya expone `rust`/`rust-std-*`, `golang`,
+  `nodejs`/`nodejs-lts`, `openjdk-17` y `openjdk-21`, pero no `npm`) y build
+  de checks del catálogo completo (hoy solo canarios en AVD y `--no-build` en
+  CI).
 - **Relocalización del toolchain (validada en AVD x86_64 `50154403273`/`50198793747`)**:
   las rutas del catálogo son S1 (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta
   `LD_LIBRARY_PATH` con el cierre en store, cuyas rutas llevan contexto Nix y

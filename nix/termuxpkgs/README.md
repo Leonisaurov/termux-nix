@@ -72,7 +72,8 @@ in {
 - `callPackage`, `callPackageWith`, `callPackages`, `overlays`
   (`composeExtension`, `composeManyExtensions`, `applyOverlays`),
   `packagesFromDirectory` / `mkPackages`, `templates`
-  (`default`, `cxx`, `autotools`, `cmake`, `meson`, `hello-flake`),
+  (`default`, `cxx`, `autotools`, `cmake`, `meson`, `python`, `rust`, `go`,
+  `node`, `java`, `hello-flake`),
   `buildPythonApplication` (wrapper Python puro con python del catálogo),
   `recipes` (`recipes.meson` desde sdist PyPI fijado por URL+sha256),
   `termuxpkgs` (helpers propios: `nix`, `termuxNix`, `fromCatalog`,
@@ -113,6 +114,13 @@ personalización de fases por argumentos de `mkDerivation`. `cmake`/`meson`/
   (`clang`, `binutils`, `libc++`, ...); no se usa compilador ni sysroot de
   GNU/Linux. El sysroot fusionado (`ndk-sysroot`) y el `resource-dir`
   (`clang` + `libcompiler-rt`) son derivaciones declarativas en el store.
+- **Plantillas de lenguajes**: `rust` (Cargo offline con crate `cfg-if` 1.0.5
+  vendorizada y sysroot fusionado `rust` + `rust-std-*`), `go` (módulo con
+  `github.com/google/uuid` v1.6.0 vendorizado), `node` (Node.js con dependencia
+  npm `ms` 2.1.3 vendorizada y `package-lock.json` fijado) y `java`
+  (OpenJDK 17/21 con `javac`/`jar`/`java` y wrapper con `LD_LIBRARY_PATH` al
+  store). Los ejemplos `examples/hello-{rust,go,node,java}` son copia
+  sincronizada de esas plantillas.
 - **CMake/Meson/Ninja**: `setup.sh` soporta detectar y construir con esos
   sistemas si sus paquetes están en el catálogo y en `nativeBuildInputs`; la
   validación real en CI depende de que `cmake`/`meson` estén publicados en la

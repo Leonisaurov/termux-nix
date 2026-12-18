@@ -219,7 +219,31 @@ required = [
     "termuxpkgs/templates/meson/flake.nix",
     "termuxpkgs/templates/python/flake.nix",
     "termuxpkgs/templates/python/tp_python.py",
+    "termuxpkgs/templates/rust/flake.nix",
+    "termuxpkgs/templates/rust/Cargo.toml",
+    "termuxpkgs/templates/rust/Cargo.lock",
+    "termuxpkgs/templates/rust/.cargo/config.toml",
+    "termuxpkgs/templates/rust/src/main.rs",
+    "termuxpkgs/templates/rust/vendor/cfg-if/.cargo-checksum.json",
+    "termuxpkgs/templates/go/flake.nix",
+    "termuxpkgs/templates/go/go.mod",
+    "termuxpkgs/templates/go/go.sum",
+    "termuxpkgs/templates/go/main.go",
+    "termuxpkgs/templates/go/vendor/modules.txt",
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/uuid.go",
+    "termuxpkgs/templates/node/flake.nix",
+    "termuxpkgs/templates/node/package.json",
+    "termuxpkgs/templates/node/package-lock.json",
+    "termuxpkgs/templates/node/index.js",
+    "termuxpkgs/templates/node/verify.js",
+    "termuxpkgs/templates/node/vendor/ms-2.1.3.tgz",
+    "termuxpkgs/templates/java/flake.nix",
+    "termuxpkgs/templates/java/src/Main.java",
     "termuxpkgs/examples/hello-flake/flake.nix",
+    "termuxpkgs/examples/hello-rust/flake.nix",
+    "termuxpkgs/examples/hello-go/flake.nix",
+    "termuxpkgs/examples/hello-node/flake.nix",
+    "termuxpkgs/examples/hello-java/flake.nix",
     "templates/default/flake.nix",
     "templates/cxx/flake.nix",
     "templates/autotools/flake.nix",
@@ -227,6 +251,24 @@ required = [
     "templates/meson/flake.nix",
     "templates/python/flake.nix",
     "templates/python/tp_python.py",
+    "templates/rust/flake.nix",
+    "templates/rust/Cargo.toml",
+    "templates/rust/Cargo.lock",
+    "templates/rust/src/main.rs",
+    "templates/rust/vendor/cfg-if/.cargo-checksum.json",
+    "templates/go/flake.nix",
+    "templates/go/go.mod",
+    "templates/go/go.sum",
+    "templates/go/main.go",
+    "templates/go/vendor/modules.txt",
+    "templates/node/flake.nix",
+    "templates/node/package.json",
+    "templates/node/package-lock.json",
+    "templates/node/index.js",
+    "templates/node/verify.js",
+    "templates/node/vendor/ms-2.1.3.tgz",
+    "templates/java/flake.nix",
+    "templates/java/src/Main.java",
 ]
 missing = [p for p in required if not (flake_src / p).is_file()]
 if missing:
@@ -246,6 +288,9 @@ if not (flake_src / "termuxpkgs" / "examples" / "hello-flake" / "hello.c").is_fi
     raise SystemExit("flake publicado sin fuentes completas del ejemplo")
 if not (flake_src / "templates" / "default" / "hello.c").is_file():
     raise SystemExit("flake publicado sin fuentes completas de la plantilla default")
+for example in ("hello-rust", "hello-go", "hello-node", "hello-java"):
+    if not (flake_src / "termuxpkgs" / "examples" / example / "flake.nix").is_file():
+        raise SystemExit("flake publicado sin el ejemplo " + example)
 
 
 def bundle_sha256(root: Path) -> str:
@@ -608,12 +653,14 @@ PY
 build_template() {
     local tpl="$1" dir="$2" bin_rel="$3" expected="$4" label="$5"
     local kind="${6:-elf}"
+    local attr="${7:-default}"
     prep_template "$tpl" "$dir" || return 1
     local log="$HOME/android-m15-build-$tpl.log"
+    [ "$attr" = "default" ] || log="$HOME/android-m15-build-$tpl-$attr.log"
     local out='' attempt
     for attempt in 1 2; do
         if out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
-                "path:$dir#default" 2> "$log"); then
+                "path:$dir#${attr}" 2> "$log"); then
             break
         fi
         out=''
@@ -884,6 +931,62 @@ if catalog_has "python"; then
     fi
 else
     skip "Python: python ausente del catálogo publicado; no validado"
+fi
+
+# ------------------------------------------------------------- Rust/Cargo ---
+# rust y rust-std-* son paquetes separados en Termux; la plantilla fusiona
+# ambos en un sysroot del store y compila Cargo offline con crate vendorizada.
+std_pkg="rust-std-aarch64-linux-android"
+[ "$arch" = "x86_64" ] && std_pkg="rust-std-x86-64-linux-android"
+if catalog_has "rust" && catalog_has "$std_pkg"; then
+    build_template rust "$HOME/android-m15-rust" \
+        "bin/tp-rust" "termuxpkgs-rust-ok" \
+        "Rust/Cargo (plantilla rust, crate cfg-if 1.0.5 vendorizada, sysroot rust+$std_pkg)" \
+        elf || true
+elif ! catalog_has "rust"; then
+    skip "Rust/Cargo: paquete rust ausente del catálogo publicado; no validado"
+else
+    skip "Rust/Cargo: $std_pkg ausente del catálogo publicado; rustc sin std no validado"
+fi
+
+# ----------------------------------------------------------------- Go --------
+if catalog_has "golang"; then
+    build_template go "$HOME/android-m15-go" \
+        "bin/tp-go" "termuxpkgs-go-ok" \
+        "Go (plantilla go, módulo github.com/google/uuid v1.6.0 vendorizado)" \
+        elf || true
+else
+    skip "Go: paquete golang ausente del catálogo publicado; no validado"
+fi
+
+# ------------------------------------------------------------- Node.js -------
+if catalog_has "nodejs"; then
+    build_template node "$HOME/android-m15-node" \
+        "bin/tp-node" "termuxpkgs-node-ok" \
+        "Node.js (plantilla node, dependencia npm ms 2.1.3 vendorizada y package-lock fijado)" \
+        script || true
+else
+    skip "Node.js: paquete nodejs ausente del catálogo publicado; no validado"
+fi
+if catalog_has "npm"; then
+    skip "Node.js/npm: npm expuesto en el snapshot pero la plantilla usa la dependencia vendorizada offline (npm ci requeriría red/cache); npm no ejecutado en AVD"
+else
+    skip "Node.js/npm: paquete npm ausente del flake publicado (mismatch en catalog.tsv; nodejs>=25.3 no bundlea npm); validado node con package.json/package-lock.json y ms 2.1.3 vendorizado"
+fi
+
+# ------------------------------------------------------------- Java/OpenJDK --
+if catalog_has "openjdk-21" || catalog_has "openjdk-17"; then
+    build_template java "$HOME/android-m15-java" \
+        "bin/tp-java" "termuxpkgs-java-ok" \
+        "Java/OpenJDK (plantilla java, javac+jar+java)" script || true
+    if catalog_has "openjdk-17" && catalog_has "openjdk-21"; then
+        build_template java "$HOME/android-m15-java17" \
+            "bin/tp-java" "termuxpkgs-java-ok" \
+            "Java/OpenJDK 17 (variante openjdk17 de la plantilla java)" \
+            script openjdk17 || true
+    fi
+else
+    skip "Java/OpenJDK: openjdk-17/openjdk-21 ausentes del catálogo publicado; no validado"
 fi
 
 # ------------------------------------------------------- chequeo final .deb --

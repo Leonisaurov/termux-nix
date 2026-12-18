@@ -855,6 +855,22 @@ TERMUXPKGS_PY_APP_EOF
       description = "Proyecto Python mínimo con termux + termuxpkgs (Android/Bionic)";
       path = ./templates/python;
     };
+    rust = {
+      description = "Proyecto Rust/Cargo con crate vendorizada sobre termux + termuxpkgs";
+      path = ./templates/rust;
+    };
+    go = {
+      description = "Proyecto Go con módulo vendorizado sobre termux + termuxpkgs";
+      path = ./templates/go;
+    };
+    node = {
+      description = "Proyecto Node.js con dependencia npm vendorizada sobre termux + termuxpkgs";
+      path = ./templates/node;
+    };
+    java = {
+      description = "Proyecto Java/OpenJDK (javac/jar/java) sobre termux + termuxpkgs";
+      path = ./templates/java;
+    };
     "hello-flake" = helloFlakeTemplate;
   };
 
@@ -923,6 +939,10 @@ in {
   inherit templates;
   examples = {
     helloFlake = ./examples/hello-flake;
+    helloRust = ./examples/hello-rust;
+    helloGo = ./examples/hello-go;
+    helloNode = ./examples/hello-node;
+    helloJava = ./examples/hello-java;
   };
   writeText = writeText;
   writeShellScript = writeShellScript;

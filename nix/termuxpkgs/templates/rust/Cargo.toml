@@ -1,0 +1,9 @@
+[package]
+name = "tp-rust"
+version = "0.1.0"
+edition = "2021"
+description = "Proyecto Rust/Cargo minimo sobre termux + termuxpkgs (Android/Bionic)"
+license = "MIT"
+
+[dependencies]
+cfg-if = "=1.0.5"
