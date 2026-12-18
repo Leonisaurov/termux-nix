@@ -12,9 +12,14 @@ fijado** (`scripts/s2-package.py`, `scripts/s2-build.py`,
 `verified-s2` histórico de `s2-ripgrep` (run P1 `50197791076`, artefacto
 publicado por `50202187561`) corresponde a un artefacto construido antes de
 fijar patchelf y su binding queda invalidado automáticamente al cambiar
-receta/scripts/herramienta; `s2-zlib` fue `path-adaptable` y no está en la
-allowlist de `verified-s2`. Ver `docs/S2-PACKAGES.md` §3/§7 para el estado y
-la invalidación.
+receta/scripts/herramienta; `s2-zlib` fue `path-adaptable` en el P1 histórico
+`50197791076` (sin patchelf fijado), pero con patchelf 0.19.3 fijado el
+adaptado actual clasifica `autonomous` (`lib/libz.so.1.4: elf-dynamic-bionic`)
+por lo que la receta queda `class: autonomous`, `verified: false` hasta P1
+nuevo sobre el output publicado (`static:autonomous`). `ci/android-s2.sh`
+añade una fase P1-publicado que ejecuta el `termux#s2-ripgrep` del flake
+publicado/cache firmada (SKIP honesto si el attr no está en el snapshot) sin
+declarar `verified-s2`.
 
 Histórico de canarios: `ci/s2-canaries.sh` se ejecutó en CI (`flake-eval` run
 `50139759319`, x86_64 y aarch64) sobre 13 canarios reales desde la cache

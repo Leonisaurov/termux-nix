@@ -33,9 +33,13 @@ locales de generación, builder, binding y estática** (`scripts/s2-package.py`,
   `50202187561`) se construyó con receta/herramienta anteriores (sin patchelf
   fijado) y su binding histórico queda invalidado al cambiar receta/scripts/
   herramientas; `s2-ripgrep` queda `static:autonomous` pendiente de nuevo
-  build+P1. `s2-zlib` era `path-adaptable` en P1 (`50197791076`) y **no está
-  en la allowlist de `verified-s2`** (solo `autonomous`): queda
-  `static:path-adaptable`, sin `verified: true`.
+  build+P1. `s2-zlib` se adaptó como `path-adaptable` en el P1 histórico
+  `50197791076` (sin patchelf fijado), pero con patchelf 0.19.3 fijado el
+  adaptado actual clasifica `autonomous` (`lib/libz.so.1.4:
+  elf-dynamic-bionic`; el run CI `s2-package` `50217416621` falló precisamente
+  porque la receta esperaba `path-adaptable`); la receta queda con
+  `class: autonomous`, `verified: false` a la espera de P1 real sobre el
+  output publicado nuevo, y `meta.autonomy = static:autonomous`.
 
 Histórico: el workflow `s2-package` se ejecutó (`50199845957`,
 `50202187561`) y `s2-ripgrep` fue `verified-s2` en el snapshot `04bc74fc…`
@@ -181,7 +185,7 @@ Python puro.
       "closureDeps": [], "tools": [], "hostTools": ["patchelf"],
       "transform": {"rpathMode": "auto",
         "textMaps": ["/data/data/com.termux/files/usr=@OUT@"], "wraps": []},
-      "originClass": "path-adaptable", "class": "path-adaptable",
+      "originClass": "path-adaptable", "class": "autonomous",
       "verified": false, "evidence": "", "run": "", "review": "",
       "pending": "..."
     }
@@ -265,10 +269,12 @@ Estado vigente de recetas:
   herramienta y el `outPath`; el binding no coincide ⇒ **`static:autonomous`**
   (motivo en `report.autonomy.ignored`). No inventar evidencia: hay que
   re-ejecutar `s2-package` + P1 AVD y actualizar binding/review.
-- `s2-zlib`: `class: path-adaptable` (clasificación adaptada observada en P1
-  `50197791076`), `verified: false`, evidencia vacía. `path-adaptable` no
-  está en la allowlist de `verified-s2`; queda `static:path-adaptable` y la
-  evidencia pendiente queda documentada en `pending` y §7.
+- `s2-zlib`: `originClass: path-adaptable`, `class: autonomous` (adaptado
+  observado con patchelf 0.19.3 fijado; el run CI `50217416621` pasó el build
+  pero falló el `--require-class path-adaptable` anterior), `verified: false`,
+  evidencia vacía. Sigue `static:autonomous` hasta P1 real sobre el output
+  publicado nuevo (con `pending` documentando que el artefacto previo
+  `50197791076` se adaptó sin patchelf fijado como `path-adaptable`).
 
 La evidencia P1 de `ci/android-s2.sh` (artefacto/log del run AVD) es la
 fuente esperada; no se inventan runs.
@@ -381,6 +387,31 @@ fuente esperada; no se inventan runs.
   `scripts/build-pages-tree.sh` (extrae el índice actualizado de
   `catalog-cache`) y despliega con `actions/deploy-pages`, en el mismo grupo
   de concurrencia `pages` que `pages.yml`/`publish.yml`.
+
+**P1-publicado en `ci/android-s2.sh` (`mode=s2`):** además de la adaptación
+local de canarios, el script comprueba si el flake publicado
+(`$PREFIX/nix/etc/current/termux-flake` o `termux-flake`) expone
+`termux#s2-ripgrep` en `s2-packages.json`/`s2-packages.tsv`:
+
+- si no está expuesto (snapshot antiguo o S2 sin publicar) emite **SKIP**
+  honesto del bloque completo;
+- si está: `nix eval --raw termux#s2-ripgrep.outPath` y `nix build --no-link
+  --print-out-paths termux#s2-ripgrep` con timeout, comparando con el
+  `outPath` del flake y comprobando que está en `$PREFIX/nix/store`;
+  ejecución real de `rg`/`ripgrep` en `env -i PATH=/system/bin` sobre fixture
+  con búsqueda comprobada; `check_adapted` sobre el output publicado
+  (RUNPATH/shebang/texto sin `$PREFIX` ni `/nix/store` colgante);
+  comprobación de `nix-store -q --references` y `nix path-info -R` (incluye el
+  cierre usado de `closureLibs`, p. ej. `pcre2`, y sin `.deb`);
+  `nix store verify --sigs-needed 1 <out>` (PASS/FAIL; SKIP solo si el
+  comando no existe en ese Nix/AVD); perfil alterno
+  `nix profile add --profile <alt> termux#s2-ripgrep`, ejecución,
+  gen2+rollback si hay otro attr S2 publicado y remove; root temporal
+  `nix-store --add-root` y comprobación en la fase GC existente de que el
+  output publicado sobrevive y ejecuta tras GC. Si está expuesto y falla
+  cualquier paso, es **FAIL**. Solo es evidencia de ejecución del artefacto
+  publicado; **no** declara `verified-s2` por sí solo (sigue haciendo falta
+  P1 real y binding/review actualizados).
 
 `scripts/publish-s2.sh` (reutiliza `cache-index.py` y `sign-metadata.sh`):
 
@@ -510,12 +541,15 @@ o volver a una generación S1 no cambia el comportamiento S1).
   volver a `verified-s2` hay que re-ejecutar `s2-package` (dos builds
   reproducibles + NarHash) y P1 AVD x86_64 sobre el nuevo outPath, actualizar
   el `binding` completo y revisar.
-- **`s2-zlib`**: en P1 `50197791076` el adaptado clasificó `path-adaptable`
-  (test C con zlib 1.3.1 coexistente). La receta queda con
-  `class: path-adaptable`, `verified: false`, `evidence`/`run`/`review`
-  vacíos y `pending` con lo que falta. Como la allowlist de `verified-s2` solo
-  admite `autonomous`, zlib **no debe marcarse `verified-s2`** aunque exista
-  P1; una futura ampliación de allowlist exige decisión/revisión explícita.
+- **`s2-zlib`**: en P1 `50197791076` (sin patchelf fijado) el adaptado
+  clasificó `path-adaptable`; con patchelf 0.19.3 fijado el adaptado actual
+  clasifica `autonomous` (`lib/libz.so.1.4: elf-dynamic-bionic`, motivo por
+  el que falló el run CI `s2-package` `50217416621` al exigir
+  `path-adaptable`). La receta queda con `originClass: path-adaptable`,
+  `class: autonomous`, `verified: false`, `evidence`/`run`/`review` vacíos y
+  `pending` con lo que falta. Sigue `static:autonomous`; no marcarla
+  `verified-s2` sin P1 real sobre el output publicado nuevo y binding/review
+  actualizados.
 - El workflow `s2-package` publica artefactos de build/prueba del runner
   (no de dispositivo) y el JSON de build incluye `reproducibility`,
   `hostTool.patchelf` y por paquete `outPath`/`NarHash`/hashes/binding; no se
@@ -535,9 +569,10 @@ o volver a una generación S1 no cambia el comportamiento S1).
   `outPath` S2 no existía, de modo que la reproducibilidad no puede pasar por
   sustitución desde la cache publicada; compara `outPath`/`NarHash`.
 - **Cobertura de la adaptación**: `--require-class` usa `expectedClass` de la
-  receta; en `ripgrep` exige `autonomous` y en `zlib` `path-adaptable`. Si el
-  resultado difiere de la clase esperada, el workflow falla y se ajusta la
-  receta/clase o se declara `rebuild-required`/S1, no se fuerza `verified-s2`.
+  receta; en `ripgrep` exige `autonomous` y en `zlib` `autonomous` tras el
+  cambio con patchelf 0.19.3 fijado. Si el resultado difiere de la clase
+  esperada, el workflow falla y se ajusta la receta/clase o se declara
+  `rebuild-required`/S1, no se fuerza `verified-s2`.
 - **Dependencia de la cache publicada**: el build S2 necesita que el origen y
   el cierre estén en la cache firmada del catálogo (el flake no ejecuta
   `fetchurl`); si falta un narinfo, el build falla en vez de compilar Termux,

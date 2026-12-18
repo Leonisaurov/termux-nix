@@ -2911,8 +2911,10 @@ actualizado y seguir con los lotes 2..17.
   binario real; `publish-s2.sh` rechaza `verified-s2` sin binding
   coincidente. Histórico `s2-ripgrep` run `50197791076` (publicado
   `50202187561`) queda **degradado a `static:autonomous`** por el cambio de
-  receta/herramienta; `s2-zlib` queda `static:path-adaptable` (allowlist
-  `verified-s2` solo `autonomous`), sin evidencia inventada.
+  receta/herramienta; `s2-zlib` queda `static:autonomous` tras corregir su
+  `class` a `autonomous` (con patchelf 0.19.3 fijado; el run CI `s2-package`
+  `50217416621` falló por exigir `path-adaptable`), sin evidencia inventada
+  y pendiente de P1 nuevo.
 - Vía rápida S2: `termux-nix s2 run/build/shell/install/remove/list` (perfil
   alterno `profiles/s2/<nombre>`, sin activar `$PREFIX`, rechaza `.`/`..`) y
   flake `s2Aliases.${system}` opt-in; S1 (`packages.${system}`,
@@ -2920,9 +2922,15 @@ actualizado y seguir con los lotes 2..17.
 - Tests locales: `tests.test_s2_packages`, `tests.test_s2_adapt`,
   `tests.test_gen_flake`, `tests.test_pkg_frontend`,
   `tests.test_m13_profile`, `py_compile`, `bash -n`, YAML OK.
-- Pendiente: lanzar `s2-package` para nuevos outPaths reproducibles y P1 AVD
-  x86_64 sobre el artefacto exacto antes de volver a declarar `verified-s2`;
-  `s2-zlib` sigue sin ser `autonomous`; aarch64/16 KiB sin validar.
+- `ci/android-s2.sh`: fase **P1-publicado** añadida (eval/build de
+  `termux#s2-ripgrep` del flake publicado, fixture `env -i`, `check_adapted`,
+  referencias/cierre sin `.deb`, `nix store verify --sigs-needed 1` con
+  SKIP honesto si no aplica, perfil alterno/rollback/remove, root temporal y
+  GC existente conservando/ejecutando el output publicado; SKIP del bloque
+  si el snapshot no expone el attr). Sin ejecución AVD/CI nueva aquí.
+- Pendiente: lanzar `s2-package` para nuevos outPaths reproducibles (con
+  zlib ya `autonomous`) y P1 AVD x86_64/P1-publicado sobre el artefacto
+  exacto antes de declarar `verified-s2`; aarch64/16 KiB sin validar.
 
 ### Objetivo
 

@@ -48,12 +48,12 @@
         "wraps": []
       },
       "originClass": "path-adaptable",
-      "class": "path-adaptable",
+      "class": "autonomous",
       "verified": false,
       "evidence": "",
       "run": "",
       "review": "",
-      "pending": "P1 AVD x86_64 run 50197791076 adaptó zlib 1.4 a path-adaptable (test C zlib 1.3.1 coexistente); path-adaptable no está en la allowlist de verified-s2 (solo autonomous), así que queda static:path-adaptable y no debe marcarse verified-s2 sin cambiar la allowlist con revisión; si se ejecuta P1 sobre el nuevo outPath con patchelf 0.19.3 fijado, registrar evidencia real y mantener la clase correcta"
+      "pending": "El artefacto previo del run 50197791076 se adaptó sin patchelf fijado (host 0.18.0 vs 0.19.3) y clasificó path-adaptable; con patchelf 0.19.3 fijado el adaptado actual clasifica autonomous (lib/libz.so.1.4: elf-dynamic-bionic; el run CI s2-package 50217416621 falló por exigir path-adaptable). Sigue verified:false: falta ejecutar P1 AVD x86_64 sobre el output publicado nuevo (build reproducible + cache firmada + P1-publicado) y registrar run/evidence/review/binding reales antes de declarar verified-s2."
     }
   }
 }

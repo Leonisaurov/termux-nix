@@ -130,8 +130,11 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(rg["pending"].strip())
         zl = recipe["packages"]["zlib"]
         self.assertFalse(zl["verified"])
-        self.assertEqual(zl["class"], "path-adaptable")
+        self.assertEqual(zl["originClass"], "path-adaptable")
+        self.assertEqual(zl["class"], "autonomous")
         self.assertTrue(zl["pending"].strip())
+        self.assertIn("50197791076", zl["pending"])
+        self.assertIn("autonomous", zl["pending"])
         self.assertEqual(rg["closureDeps"], ["pcre2"])
         self.assertEqual(zl["closureDeps"], [])
 
@@ -378,9 +381,7 @@ class DerivationTests(unittest.TestCase):
             self.assertTrue(entry["outPath"].startswith(PREFIX + "/nix/store/"))
             self.assertIn("-termux-s2-", entry["outPath"])
             self.assertTrue(entry["drvPath"].endswith(entry["name"] + ".drv"))
-            expected_autonomy = ("static:autonomous"
-                                 if attr == "s2-ripgrep"
-                                 else "static:path-adaptable")
+            expected_autonomy = "static:autonomous"
             self.assertEqual(entry["meta"]["autonomy"], expected_autonomy)
             self.assertTrue(entry["meta"]["s2"])
             self.assertIn("patchelf", entry["hostToolNames"])
@@ -448,7 +449,7 @@ class DerivationTests(unittest.TestCase):
         self.assertEqual(rg["meta"]["mainProgram"], "rg")
         self.assertEqual(data["packages"]["s2-zlib"]["closureLibs"], [])
         self.assertEqual(data["packages"]["s2-zlib"]["meta"]["autonomy"],
-                         "static:path-adaptable")
+                         "static:autonomous")
         # Determinismo entre generaciones.
         data2, _ = self.build()
         self.assertEqual(json.dumps(data, sort_keys=True),
@@ -461,6 +462,20 @@ class DerivationTests(unittest.TestCase):
         data2, _ = self.build(recipe=recipe)
         self.assertNotEqual(data1["packages"]["s2-ripgrep"]["outPath"],
                             data2["packages"]["s2-ripgrep"]["outPath"])
+        self.assertEqual(data1["packages"]["s2-zlib"]["outPath"],
+                         data2["packages"]["s2-zlib"]["outPath"])
+
+    def test_cambio_zlib_no_afecta_derivacion_ripgrep(self):
+        data1, _ = self.build()
+        recipe = s2_mod.load_recipe(RECIPE)
+        recipe["packages"]["zlib"]["class"] = "autonomous"
+        recipe["packages"]["zlib"]["pending"] = "otro texto"
+        data2, _ = self.build(recipe=recipe)
+        rg1 = data1["packages"]["s2-ripgrep"]
+        rg2 = data2["packages"]["s2-ripgrep"]
+        for field in ("outPath", "drvPath", "recipeHash", "transformHash",
+                      "scriptSha256", "hostTools"):
+            self.assertEqual(rg1[field], rg2[field], field)
         self.assertEqual(data1["packages"]["s2-zlib"]["outPath"],
                          data2["packages"]["s2-zlib"]["outPath"])
 
@@ -487,7 +502,7 @@ class DerivationTests(unittest.TestCase):
         self.assertEqual(
             data["packages"]["s2-ripgrep"]["meta"]["s2Run"], "run 999")
         self.assertEqual(data["packages"]["s2-zlib"]["meta"]["autonomy"],
-                         "static:path-adaptable")
+                         "static:autonomous")
         self.assertEqual(report["autonomy"]["verified"], 1)
         # La misma receta en aarch64 sin evidencia de esa arch no promete.
         data_arm, report_arm = self.build(recipe=recipe, arch="aarch64")
@@ -619,7 +634,7 @@ class GenFlakeS2Tests(unittest.TestCase):
             "static:autonomous")
         self.assertEqual(
             s2["packages"]["s2-zlib"]["meta"]["autonomy"],
-            "static:path-adaptable")
+            "static:autonomous")
         # packages.tsv (índice S1 de pkg) no incluye attrs S2.
         index = (out / "packages.tsv").read_text()
         self.assertIn("ripgrep\tripgrep\t", index)
@@ -699,7 +714,7 @@ class GenFlakeS2Tests(unittest.TestCase):
             s2["packages"]["s2-ripgrep"]["meta"]["autonomy"], "verified-s2")
         self.assertEqual(
             s2["packages"]["s2-zlib"]["meta"]["autonomy"],
-            "static:path-adaptable")
+            "static:autonomous")
 
 
 class BuilderTests(unittest.TestCase):
@@ -1081,6 +1096,44 @@ class PublishAndWorkflowTests(unittest.TestCase):
         self.assertNotIn("git push", text)
         self.assertNotIn("android-emulator", text)
 
+    def test_android_s2_p1_publicado_estatico(self):
+        script = ROOT / "ci" / "android-s2.sh"
+        self.assertTrue(script.is_file())
+        proc = subprocess.run(["bash", "-n", str(script)],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = script.read_text(encoding="utf-8")
+        for needle in (
+            "P1-publicado", 'pub_attr="s2-ripgrep"',
+            "s2-packages.json", "s2-packages.tsv",
+            'nix eval --raw "termux#$pub_attr.outPath"',
+            'nix build --no-link --print-out-paths \\\n                "termux#$pub_attr"',
+            'check_adapted "published-ripgrep" "$PUB_RG_OUT"',
+            "nix store verify --sigs-needed 1",
+            "published-p1-gcroot", "P1 GC publicado",
+            "published-profile-add.log", "published-profile-rollback.log",
+            "published-profile-remove.log", "published-refs.json",
+            "env -i HOME=\"$run_home\" TMPDIR=\"$run_tmp\"",
+            "PATH=/system/bin", ".deb",
+        ):
+            self.assertIn(needle, text)
+        # SKIP honesto cuando el flake publicado no expone el attr, y FAIL si
+        # está expuesto y falla.
+        skip_needle = "skip \"P1 publicado: el flake publicado no expone"
+        self.assertIn(skip_needle, text)
+        self.assertIn('bad "P1 publicado:', text)
+        self.assertLess(
+            text.index(skip_needle),
+            text.index('nix eval --raw "termux#$pub_attr.outPath"'))
+        self.assertLess(
+            text.index('nix eval --raw "termux#$pub_attr.outPath"'),
+            text.index('nix build --no-link --print-out-paths \\\n                "termux#$pub_attr"'))
+        # La fase de GC existente comprueba también el output publicado.
+        self.assertIn("P1 GC publicado: conserva termux#s2-ripgrep con root tras GC",
+                      text)
+        self.assertIn("P1 GC publicado: el output publicado sigue ejecutando tras GC con root",
+                      text)
+
     def test_docs_s2_packages_cubren_diseño_y_transicion(self):
         text = DOCS.read_text(encoding="utf-8")
         for needle in (
@@ -1091,7 +1144,8 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "is_s2_package", "complete_closure", "conviven",
             "s2-packages.json", "s2-packages.tsv", "fail-closed",
             "binarySha256", "substitute false", "nix copy --to",
-            "artifactSha256",
+            "artifactSha256", "P1-publicado", "termux#s2-ripgrep",
+            "nix store verify --sigs-needed 1",
         ):
             self.assertIn(needle, text)
         self.assertNotIn("nix copy --no-recursive", text)

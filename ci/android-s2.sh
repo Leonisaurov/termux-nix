@@ -24,18 +24,25 @@
 #   - `nix shell <adaptado> --command ...` y `nix run path:...` (app flake);
 #   - GC: root temporal conserva adaptado y su cierre; un path sin root se
 #     recolecta; tras GC el adaptado sigue ejecutando.
+#   - P1-publicado (si el flake publicado expone termux#s2-ripgrep en
+#     s2-packages.json/tsv): nix eval/build del attr publicado, verificación de
+#     outPath/store, ejecución real en env -i, comprobación de RUNPATH/shebang
+#     y referencias/cierre sin .deb, firma con nix store verify (FAIL/SKIP
+#     honesto), perfil alterno+rollback/remove, y GC con root temporal que
+#     conserva y ejecuta el output publicado; si el attr no está en el flake
+#     publicado se hace SKIP del bloque completo (nunca PASS falso).
 # NO declara verified-s2: solo emite logs/JSON de evidencia.
 #
 # Se ejecuta como uid de Termux (run-as) con HOME/PREFIX de Termux.
 # Variables: RELEASE_TAG/RELEASE_REPO/BOOTSTRAP_* (para android-full.sh),
 #   S2_CLASSIFY / S2_ADAPT (rutas de scripts), ANDROID_S2_EXTRA_ATTRS,
 #   S2_KEEP_WORK=1 (conserva $HOME/android-s2-work).
-# Presupuesto de timeouts (suma máxima por defecto < 7200s):
-#   pkg update 300 + builds 5x240=1200 + classify 300 + por canario (30+
-#   60+180+30+90+90+60=540) x2=1080 + rg 60 + zlib131 600 + ztest 300 + zlib
-#   runs 120 + perfiles ~960 + nix shell/run 360 + GC (60+120+120+60+900+
-#   60+60=1380) + prefijo 30 + descarga zlib 120 = ~6810s (más 120 de
-#   fallback de cierre acotado; margen < 7200).
+# Presupuesto de timeouts (fases P1 existentes ~6810s + P1-publicado ~1110s =
+#   ~7920s máximos por defecto; el job AVD tiene timeout de 240 min): pkg
+#   update 300 + builds 5x240=1200 + classify 300 + por canario (30+60+180+
+#   30+90+90+60=540) x2=1080 + rg 60 + zlib131 600 + ztest 300 + zlib runs
+#   120 + perfiles ~960 + nix shell/run 360 + P1-publicado ~1110 + GC
+#   (60+120+120+60+900+60+60=1380) + prefijo 30 + descarga zlib 120.
 # Salida: PASS/FAIL/SKIP, "RESULTADO: FAILS=N"; exit=FAILS.
 set -uo pipefail
 
@@ -1222,8 +1229,350 @@ PY
 fi
 
 # ---------------------------------------------------------------------------
+# P1-publicado: paquete S2 realmente publicado en el flake/cache firmada
+# ---------------------------------------------------------------------------
+pub_attr="s2-ripgrep"
+pub_attr_exposed=0
+pub_expected_out=""
+PUB_RG_OUT=""
+PUB_RG_EXEC_REL=""
+pub_gc_root_ok=0
+if [ -f "$flake/s2-packages.json" ] || [ -f "$flake/s2-packages.tsv" ]; then
+    if pub_expected_out=$(python3 - "$flake/s2-packages.json" \
+            "$flake/s2-packages.tsv" "$pub_attr" <<'PY'
+import json
+import os
+import sys
+
+json_path, tsv_path, attr = sys.argv[1:4]
+found = False
+out = ""
+if os.path.isfile(json_path):
+    try:
+        data = json.load(open(json_path, encoding="utf-8"))
+    except Exception:
+        data = {}
+    pkg = (data.get("packages") or {}).get(attr)
+    if isinstance(pkg, dict) and pkg.get("outPath"):
+        found = True
+        out = pkg["outPath"]
+if not found and os.path.isfile(tsv_path):
+    with open(tsv_path, encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) >= 3 and parts[0] == attr:
+                found = True
+                out = parts[2]
+                break
+if not found:
+    raise SystemExit(1)
+print(out)
+PY
+    ); then
+        pub_attr_exposed=1
+    fi
+fi
+
+if [ "$pub_attr_exposed" -ne 1 ]; then
+    skip "P1 publicado: el flake publicado no expone termux#$pub_attr (s2-packages.json/tsv ausente o sin attr); snapshot antiguo o s2-package no publicado"
+else
+    echo "== P1 publicado: termux#$pub_attr (outPath esperado: ${pub_expected_out:-?})"
+    pub_eval_log="$work/published-eval.log"
+    if PUB_RG_OUT=$(timeout 30 nix eval --raw "termux#$pub_attr.outPath" \
+            > "$work/published-eval.out" 2> "$pub_eval_log"); then
+        PUB_RG_OUT=$(printf '%s' "$PUB_RG_OUT" | tr -d '\r\n')
+        if [ -n "$pub_expected_out" ] && [ "$PUB_RG_OUT" = "$pub_expected_out" ]; then
+            ok "P1 publicado: nix eval outPath coincide con s2-packages.json ($PUB_RG_OUT)"
+        else
+            bad "P1 publicado: outPath eval '${PUB_RG_OUT:-vacío}' != esperado '${pub_expected_out:-vacío}'"
+        fi
+    else
+        rc=$?
+        bad "P1 publicado: nix eval --raw termux#$pub_attr.outPath falló (rc=$rc)"
+        tail -n 10 "$pub_eval_log" || true
+    fi
+
+    if [ -n "$PUB_RG_OUT" ]; then
+        pub_build_log="$work/published-build.log"
+        if timeout 180 nix build --no-link --print-out-paths \
+                "termux#$pub_attr" > "$work/published-build.out" \
+                2> "$pub_build_log"; then
+            pub_build_out=$(grep -E '/nix/store/[0-9a-z]{32}-' \
+                "$work/published-build.out" | tail -n 1 | tr -d '\r' || true)
+            case "$PUB_RG_OUT" in
+                "$store"/*) pub_in_store=1 ;;
+                *) pub_in_store=0 ;;
+            esac
+            if [ -n "$pub_build_out" ] && [ "$pub_build_out" = "$PUB_RG_OUT" ] \
+                    && [ -d "$PUB_RG_OUT" ] && [ "$pub_in_store" -eq 1 ]; then
+                ok "P1 publicado: nix build termux#$pub_attr -> $PUB_RG_OUT (en store)"
+            else
+                bad "P1 publicado: outPath construido '${pub_build_out:-vacío}' != esperado '$PUB_RG_OUT' o ausente del store"
+                tail -n 10 "$pub_build_log" || true
+            fi
+        else
+            rc=$?
+            bad "P1 publicado: nix build termux#$pub_attr falló (rc=$rc)"
+            tail -n 10 "$pub_build_log" || true
+        fi
+    fi
+
+    if [ -d "$PUB_RG_OUT" ]; then
+        for rel in bin/rg bin/ripgrep; do
+            if [ -x "$PUB_RG_OUT/$rel" ] || [ -L "$PUB_RG_OUT/$rel" ]; then
+                PUB_RG_EXEC_REL=$rel
+                break
+            fi
+        done
+        if [ -n "$PUB_RG_EXEC_REL" ]; then
+            pub_rg_out="$work/published-rg-functional.out"
+            pub_rg_rc=0
+            timeout 30 env -i HOME="$run_home" TMPDIR="$run_tmp" \
+                PATH=/system/bin "$PUB_RG_OUT/$PUB_RG_EXEC_REL" \
+                --no-config -n "needle-s2" "$work/rg-fixture" \
+                > "$pub_rg_out" 2>&1 || pub_rg_rc=$?
+            if [ "$pub_rg_rc" -eq 0 ] \
+                    && grep -qF "needle-s2: encontrado" "$pub_rg_out" \
+                    && grep -qF "main.txt:2:" "$pub_rg_out"; then
+                ok "P1 publicado: binario publicado ejecuta búsqueda real en env -i (PATH=/system/bin)"
+            else
+                bad "P1 publicado: binario publicado falló búsqueda real (rc=$pub_rg_rc)"
+                tail -n 10 "$pub_rg_out" || true
+            fi
+        else
+            bad "P1 publicado: output sin bin/rg ni bin/ripgrep ejecutable"
+        fi
+
+        check_adapted "published-ripgrep" "$PUB_RG_OUT"
+
+        if timeout 60 python3 - "$flake/s2-packages.json" "$PUB_RG_OUT" \
+                "$work/check-s2-published-ripgrep.json" \
+                "${nix_store_bin:-nix-store}" \
+                > "$work/published-refs.json" 2> "$work/published-refs.err" <<'PY'
+import json
+import os
+import subprocess
+import sys
+
+s2_json, out, check_json, nix_store = sys.argv[1:5]
+data = {}
+if os.path.isfile(s2_json):
+    try:
+        data = json.load(open(s2_json, encoding="utf-8"))
+    except Exception:
+        data = {}
+pkg = (data.get("packages") or {}).get("s2-ripgrep") or {}
+closure_libs = pkg.get("closureLibs") or []
+expected = sorted({os.path.dirname(x.rstrip("/")) for x in closure_libs if x})
+check = {}
+if os.path.isfile(check_json):
+    try:
+        check = json.load(open(check_json, encoding="utf-8"))
+    except Exception:
+        check = {}
+runpath = sorted(check.get("runpathStorePaths") or [])
+
+
+def run_query(args):
+    proc = subprocess.run(args, capture_output=True, text=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+rc, refs_out, refs_err = run_query(
+    [nix_store, "--query", "--references", out])
+refs = sorted({ln.strip() for ln in refs_out.splitlines() if ln.strip()}) \
+    if rc == 0 else []
+rc2, closure_out, closure_err = run_query(["nix", "path-info", "-R", out])
+if rc2 != 0:
+    rc2, closure_out, closure_err = run_query([nix_store, "-qR", out])
+closure = sorted({ln.strip() for ln in closure_out.splitlines() if ln.strip()}) \
+    if rc2 == 0 else []
+errors = []
+if rc != 0:
+    errors.append("nix-store -q --references falló: " +
+                  (refs_err or refs_out).strip()[:160])
+else:
+    for item in expected:
+        if item not in refs:
+            errors.append("closure esperado ausente de referencias directas: " + item)
+    for item in runpath:
+        if item not in refs:
+            errors.append("RUNPATH store path ausente de referencias directas: " + item)
+if rc2 != 0:
+    errors.append("ni nix path-info -R ni nix-store -qR funcionaron: " +
+                  (closure_err or closure_out).strip()[:160])
+else:
+    if not closure:
+        errors.append("cierre vacío")
+    for item in expected:
+        if item not in closure:
+            errors.append("closure esperado ausente de nix path-info -R: " + item)
+    for item in runpath:
+        if item not in closure:
+            errors.append("RUNPATH store path ausente del cierre: " + item)
+deb = sorted(p for p in set(refs + closure)
+             if p.endswith(".deb"))
+if deb:
+    errors.append("referencias .deb inesperadas: " + ", ".join(deb[:3]))
+print(json.dumps({
+    "outPath": out,
+    "expectedClosure": expected,
+    "runpathStorePaths": runpath,
+    "references": refs,
+    "queryReferences": refs,
+    "closureCount": len(closure),
+    "expectedClosureInReferences": all(e in refs for e in expected),
+    "expectedClosureInClosure": all(e in closure for e in expected),
+    "errors": errors,
+    "ok": not errors,
+}, sort_keys=True))
+sys.exit(1 if errors else 0)
+PY
+        then
+            ok "P1 publicado: referencias/cierre incluyen el cierre usado y sin .deb ($work/published-refs.json)"
+        else
+            rc=$?
+            bad "P1 publicado: referencias/cierre del output publicado incompletos (rc=$rc)"
+            cat "$work/published-refs.json" 2>/dev/null || true
+            tail -n 10 "$work/published-refs.err" || true
+        fi
+
+        if timeout 30 nix store verify --help > "$work/published-verify-help.log" 2>&1; then
+            pub_sig_rc=0
+            timeout 60 nix store verify --sigs-needed 1 "$PUB_RG_OUT" \
+                > "$work/published-verify.log" 2>&1 || pub_sig_rc=$?
+            if [ "$pub_sig_rc" -eq 0 ]; then
+                ok "P1 publicado: firma de caché verificada (nix store verify --sigs-needed 1)"
+            else
+                bad "P1 publicado: nix store verify --sigs-needed 1 falló (rc=$pub_sig_rc)"
+                tail -n 10 "$work/published-verify.log" || true
+            fi
+        else
+            skip "P1 publicado: comando nix store verify no disponible en este Nix/AVD; firma de caché no verificada"
+        fi
+
+        if [ -n "$PUB_RG_EXEC_REL" ]; then
+            pub_alt="$work/profiles/published-ripgrep"
+            if timeout 120 nix profile add --profile "$pub_alt" \
+                    "termux#$pub_attr" > "$work/published-profile-add.log" 2>&1 \
+                    && profile_has_path "$pub_alt" "$PUB_RG_OUT"; then
+                ok "P1 publicado perfil alt: nix profile add --profile <alt> termux#$pub_attr"
+                pub_alt_out="$work/published-alt-rg.out"
+                pub_alt_rc=0
+                if [ -x "$pub_alt/$PUB_RG_EXEC_REL" ] || [ -L "$pub_alt/$PUB_RG_EXEC_REL" ]; then
+                    timeout 30 env -i HOME="$run_home" TMPDIR="$run_tmp" \
+                        PATH=/system/bin "$pub_alt/$PUB_RG_EXEC_REL" \
+                        --no-config -n "needle-s2" "$work/rg-fixture" \
+                        > "$pub_alt_out" 2>&1 || pub_alt_rc=$?
+                    if [ "$pub_alt_rc" -eq 0 ] \
+                            && grep -qF "needle-s2: encontrado" "$pub_alt_out"; then
+                        ok "P1 publicado perfil alt: binario del perfil ejecuta en env -i"
+                    else
+                        bad "P1 publicado perfil alt: binario del perfil no ejecutó (rc=$pub_alt_rc)"
+                    fi
+                else
+                    bad "P1 publicado perfil alt: falta $pub_alt/$PUB_RG_EXEC_REL"
+                fi
+            else
+                rc=$?
+                bad "P1 publicado perfil alt: nix profile add termux#$pub_attr falló (rc=$rc)"
+                tail -n 15 "$work/published-profile-add.log" || true
+            fi
+
+            pub_second_attr=$(python3 - "$flake/s2-packages.json" "$pub_attr" <<'PY'
+import json
+import os
+import sys
+
+path, current = sys.argv[1:3]
+if not os.path.isfile(path):
+    raise SystemExit(0)
+try:
+    data = json.load(open(path, encoding="utf-8"))
+except Exception:
+    data = {}
+for attr in sorted((data.get("packages") or {}).keys()):
+    if attr != current:
+        print(attr)
+        break
+PY
+            )
+            if [ -n "$pub_second_attr" ]; then
+                pub_second_out=$(timeout 30 nix eval --raw \
+                    "termux#$pub_second_attr.outPath" 2>/dev/null || true)
+                if [ -n "$pub_second_out" ] \
+                        && timeout 120 nix profile add --profile "$pub_alt" \
+                            "termux#$pub_second_attr" \
+                            > "$work/published-profile-add2.log" 2>&1 \
+                        && profile_has_path "$pub_alt" "$pub_second_out"; then
+                    ok "P1 publicado rollback: gen2 del perfil alt incluye termux#$pub_second_attr"
+                    pub_rb_rc=0
+                    if timeout 60 nix profile rollback --profile "$pub_alt" \
+                            > "$work/published-profile-rollback.log" 2>&1 \
+                            && profile_has_path "$pub_alt" "$PUB_RG_OUT" \
+                            && ! profile_has_path "$pub_alt" "$pub_second_out" \
+                            && { [ -x "$pub_alt/$PUB_RG_EXEC_REL" ] || [ -L "$pub_alt/$PUB_RG_EXEC_REL" ]; } \
+                            && timeout 30 env -i HOME="$run_home" TMPDIR="$run_tmp" \
+                                PATH=/system/bin "$pub_alt/$PUB_RG_EXEC_REL" \
+                                --version > "$work/published-rollback.out" 2>&1; then
+                        ok "P1 publicado rollback: perfil alt vuelve a termux#$pub_attr y ejecuta"
+                    else
+                        pub_rb_rc=$?
+                        bad "P1 publicado rollback: perfil alt no volvió a termux#$pub_attr o no ejecuta (rc=$pub_rb_rc)"
+                        tail -n 10 "$work/published-profile-rollback.log" || true
+                    fi
+                else
+                    skip "P1 publicado rollback: no se pudo preparar gen2 con termux#$pub_second_attr"
+                fi
+            else
+                skip "P1 publicado rollback: sin segundo attr S2 publicado para gen2"
+            fi
+
+            if profile_remove_target "$pub_alt" "$PUB_RG_OUT" \
+                    && ! profile_has_path "$pub_alt" "$PUB_RG_OUT"; then
+                ok "P1 publicado remove: termux#$pub_attr retirado del perfil alt"
+            elif timeout 60 nix profile remove --profile "$pub_alt" \
+                    "termux#$pub_attr" > "$work/published-profile-remove.log" 2>&1 \
+                    && ! profile_has_path "$pub_alt" "$PUB_RG_OUT"; then
+                ok "P1 publicado remove: termux#$pub_attr retirado del perfil alt"
+            else
+                bad "P1 publicado remove: no se pudo retirar termux#$pub_attr del perfil alt"
+                tail -n 15 "$work/published-profile-remove.log" 2>/dev/null || true
+            fi
+
+            pub_gc_link="$HOME/android-s2-published-p1-gcroot"
+            rm -f "$pub_gc_link"
+            pub_gc_add_log="$work/published-gc-add.log"
+            if timeout 60 nix-store --add-root "$pub_gc_link" \
+                    --realise "$PUB_RG_OUT" > "$pub_gc_add_log" 2>&1; then
+                resolved_pub=$(readlink -f "$pub_gc_link" 2>/dev/null || true)
+                if [ "$resolved_pub" = "$PUB_RG_OUT" ]; then
+                    pub_gc_root_ok=1
+                    ok "P1 publicado GC: root temporal creado ($pub_gc_link)"
+                else
+                    skip "P1 publicado GC: root no apunta exactamente al output (got '${resolved_pub:-vacío}')"
+                fi
+                if timeout 30 nix-store --gc --print-roots \
+                        > "$work/published-gc-roots.txt" 2> "$work/published-gc-roots.err" \
+                        && grep -qF -- "$PUB_RG_OUT" "$work/published-gc-roots.txt"; then
+                    ok "P1 publicado GC: --print-roots incluye el output publicado"
+                else
+                    skip "P1 publicado GC: no se pudo verificar --print-roots del output publicado"
+                fi
+            else
+                rc=$?
+                skip "P1 publicado GC: no se pudo crear root Nix (rc=$rc): $(tail -n 1 "$pub_gc_add_log" 2>/dev/null || true)"
+            fi
+        else
+            skip "P1 publicado perfiles/GC: sin binario ejecutable del output"
+        fi
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # P1 GC: root conserva adaptado+cierre; sin root se recolecta; post-GC ejecuta
 # ---------------------------------------------------------------------------
+GC_RAN=0
 if [ -n "$RG_NEW" ] && [ -n "$RG_EXEC_REL" ]; then
     unroot_src="$work/gc-unrooted-src"
     mkdir -p "$unroot_src"
@@ -1277,6 +1626,7 @@ PY
             cat "$pre_refs" 2>/dev/null || true
         fi
         if timeout 900 nix store gc > "$work/gc.log" 2>&1; then
+            GC_RAN=1
             gc_ok=1
             if [ -x "$RG_NEW/$RG_EXEC_REL" ] || [ -L "$RG_NEW/$RG_EXEC_REL" ]; then
                 ok "GC conserva el adaptado con root"
@@ -1321,6 +1671,29 @@ PY
             else
                 bad "P1 GC: el adaptado no ejecuta tras GC (rc=$post_rc)"
             fi
+            if [ -n "${PUB_RG_OUT:-}" ] && [ "${pub_gc_root_ok:-0}" -eq 1 ]; then
+                if [ -d "$PUB_RG_OUT" ] \
+                        && { [ -x "$PUB_RG_OUT/$PUB_RG_EXEC_REL" ] \
+                            || [ -L "$PUB_RG_OUT/$PUB_RG_EXEC_REL" ]; }; then
+                    ok "P1 GC publicado: conserva termux#s2-ripgrep con root tras GC"
+                else
+                    bad "P1 GC publicado: GC borró el output publicado pese al root"
+                fi
+                post_pub_out="$work/post-gc-published-rg.out"
+                post_pub_rc=0
+                timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" \
+                    PATH=/system/bin "$PUB_RG_OUT/$PUB_RG_EXEC_REL" \
+                    --no-config -n "needle-s2" "$work/rg-fixture" \
+                    > "$post_pub_out" 2>&1 || post_pub_rc=$?
+                if [ "$gc_ok" -eq 1 ] && [ "$post_pub_rc" -eq 0 ] \
+                        && grep -qF "needle-s2: encontrado" "$post_pub_out"; then
+                    ok "P1 GC publicado: el output publicado sigue ejecutando tras GC con root"
+                else
+                    bad "P1 GC publicado: el output publicado no ejecuta tras GC (rc=$post_pub_rc)"
+                fi
+            else
+                skip "P1 GC publicado: sin root/output publicado que comprobar"
+            fi
         else
             rc=$?
             skip "P1 GC: nix store gc falló o agotó timeout (rc=$rc)"
@@ -1332,6 +1705,10 @@ PY
     fi
 else
     skip "P1 GC: sin ripgrep adaptado"
+fi
+if [ -n "${PUB_RG_OUT:-}" ] && [ "${pub_gc_root_ok:-0}" -eq 1 ] \
+        && [ "${GC_RAN:-0}" -ne 1 ]; then
+    skip "P1 GC publicado: nix store gc no se ejecutó en esta corrida"
 fi
 
 # ---------------------------------------------------------------------------
