@@ -87,8 +87,9 @@ fi
 # Red de sustitución conservadora (misma lección que B15/flake-eval): menos
 # conexiones concurrentes contra Pages/Releases evitan narinfos truncados y
 # descargas colgadas en el AVD. Nix sigue sustituyendo por require-sigs.
-export NIX_CONFIG="http-connections = 4
-max-substitution-jobs = 4
+export NIX_CONFIG="http-connections = 2
+max-substitution-jobs = 1
+max-jobs = 1
 http2 = false
 connect-timeout = 10
 stalled-download-timeout = 30
@@ -604,10 +605,24 @@ build_template() {
     local tpl="$1" dir="$2" bin_rel="$3" expected="$4" label="$5"
     prep_template "$tpl" "$dir" || return 1
     local log="$HOME/android-m15-build-$tpl.log"
-    local out
-    out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
-        "path:$dir#default" 2> "$log") \
-        || { bad "nix build plantilla $tpl ($label)"; tail -n 60 "$log" 2>/dev/null || true; return 1; }
+    local out='' attempt
+    for attempt in 1 2; do
+        if out=$(timeout -k 15 600 nix build --no-link --print-out-paths \
+                "path:$dir#default" 2> "$log"); then
+            break
+        fi
+        out=''
+        if [ "$attempt" -eq 1 ] && grep -q 'signal 9 (Killed)' "$log" 2>/dev/null; then
+            echo "aviso: builder de plantilla $tpl matado (señal 9); reintento único" >&2
+            continue
+        fi
+        break
+    done
+    if [ -z "$out" ]; then
+        bad "nix build plantilla $tpl ($label)"
+        tail -n 60 "$log" 2>/dev/null || true
+        return 1
+    fi
     if [ -z "$out" ] || [ ! -x "$out/$bin_rel" ]; then
         bad "nix build plantilla $tpl no produjo $out/$bin_rel"
         return 1
