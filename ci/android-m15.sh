@@ -603,6 +603,7 @@ PY
 
 build_template() {
     local tpl="$1" dir="$2" bin_rel="$3" expected="$4" label="$5"
+    local kind="${6:-elf}"
     prep_template "$tpl" "$dir" || return 1
     local log="$HOME/android-m15-build-$tpl.log"
     local out='' attempt
@@ -627,15 +628,38 @@ build_template() {
         bad "nix build plantilla $tpl no produjo $out/$bin_rel"
         return 1
     fi
-    local magic magic_ok=0
-    magic=$(od -An -tx1 -N4 "$out/$bin_rel" | tr -d ' \n' 2>/dev/null || true)
-    [ "$magic" = "7f454c46" ] && magic_ok=1
-    if [ "$magic_ok" != 1 ]; then
-        bad "$label no es ELF (magic=$magic)"
-        return 1
+    if [ "$kind" = "elf" ]; then
+        local magic magic_ok=0
+        magic=$(od -An -tx1 -N4 "$out/$bin_rel" | tr -d ' \n' 2>/dev/null || true)
+        [ "$magic" = "7f454c46" ] && magic_ok=1
+        if [ "$magic_ok" != 1 ]; then
+            bad "$label no es ELF (magic=$magic)"
+            return 1
+        fi
+        run_elf_output "$label" "$out/$bin_rel" "$expected"
+        check_elf "$label" "$out/$bin_rel"
+    else
+        # Apps interpretadas (p.ej. Python): el ejecutable es un wrapper con
+        # bash/python del store, sin $PREFIX/lib ni shebang /usr/bin/env.
+        if python3 - "$out/$bin_rel" "$PREFIX/lib" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+bad = sys.argv[2].encode()
+if bad and bad in data:
+    raise SystemExit(f"wrapper con ruta mutable prohibida: {bad.decode()}")
+if b"nix/store/" not in data:
+    raise SystemExit("wrapper sin rutas del store")
+if data.startswith(b"#!/usr/bin/env"):
+    raise SystemExit("wrapper con shebang /usr/bin/env")
+PY
+        then
+            ok "$label wrapper con rutas del store y sin \$PREFIX/lib"
+        else
+            bad "$label wrapper inválido"
+            return 1
+        fi
+        run_elf_output "$label" "$out/$bin_rel" "$expected"
     fi
-    run_elf_output "$label" "$out/$bin_rel" "$expected"
-    check_elf "$label" "$out/$bin_rel"
     echo "$out" > "$dir.outpath"
     return 0
 }
@@ -842,6 +866,16 @@ else
         "bin/tp-meson" "termuxpkgs-meson-ok" \
         "Meson/Ninja (receta termuxpkgs recipes.meson 1.12.1, pin sha256; no paquete del catálogo APT)" \
         || true
+fi
+
+# ---------------------------------------------------------------- Python -----
+if catalog_has "python"; then
+    build_template python "$HOME/android-m15-python" \
+        "bin/tp-python" "termuxpkgs-python-ok" \
+        "Python (plantilla python, buildPythonApplication)" script \
+        || true
+else
+    skip "Python: python ausente del catálogo publicado; no validado"
 fi
 
 # ------------------------------------------------------- chequeo final .deb --

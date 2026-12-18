@@ -844,6 +844,10 @@ TERMUXPKGS_PY_APP_EOF
       description = "Proyecto Meson/Ninja real con termuxpkgs";
       path = ./templates/meson;
     };
+    python = {
+      description = "Proyecto Python mínimo con termux + termuxpkgs (Android/Bionic)";
+      path = ./templates/python;
+    };
     "hello-flake" = helloFlakeTemplate;
   };
 

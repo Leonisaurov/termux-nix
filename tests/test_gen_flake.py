@@ -145,13 +145,15 @@ class GenFlakeTests(unittest.TestCase):
             self.assertTrue((out / "templates" / "autotools" / "configure.ac").is_file())
             self.assertTrue((out / "templates" / "cmake" / "CMakeLists.txt").is_file())
             self.assertTrue((out / "templates" / "meson" / "meson.build").is_file())
+            self.assertTrue((out / "templates" / "python" / "flake.nix").is_file())
+            self.assertTrue((out / "templates" / "python" / "tp_python.py").is_file())
             self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "flake.nix").is_file())
             self.assertTrue((out / "termuxpkgs" / "examples" / "hello-flake" / "hello.c").is_file())
             self.assertIn("termuxpkgs", flake)
             self.assertIn("apps.${system}", flake)
             self.assertIn("devShells.${system}", flake)
             self.assertIn("templates = {", flake)
-            for tpl in ("default", "cxx", "autotools", "cmake", "meson"):
+            for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python"):
                 self.assertIn(f"path = ./templates/{tpl};", flake)
             self.assertIn("termuxpkgsBundle = builtins.substring 0 64", flake)
             self.assertNotIn("builtins.trim", flake)

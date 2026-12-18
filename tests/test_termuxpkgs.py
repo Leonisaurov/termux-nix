@@ -34,6 +34,8 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             TP / "templates" / "cmake" / "CMakeLists.txt",
             TP / "templates" / "meson" / "flake.nix",
             TP / "templates" / "meson" / "meson.build",
+            TP / "templates" / "python" / "flake.nix",
+            TP / "templates" / "python" / "tp_python.py",
             TP / "examples" / "hello-flake" / "flake.nix",
             SMOKE,
             BUNDLE,
@@ -186,6 +188,8 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertTrue((copied / "templates" / "autotools" / "configure.ac").is_file())
             self.assertTrue((copied / "templates" / "cmake" / "CMakeLists.txt").is_file())
             self.assertTrue((copied / "templates" / "meson" / "meson.build").is_file())
+            self.assertTrue((copied / "templates" / "python" / "flake.nix").is_file())
+            self.assertTrue((copied / "templates" / "python" / "tp_python.py").is_file())
             self.assertTrue((copied / "examples" / "hello-flake" / "flake.nix").is_file())
             self.assertTrue((copied / "examples" / "hello-flake" / "hello.c").is_file())
             self.assertTrue((copied / "tests" / "eval-smoke.sh").is_file())
@@ -247,8 +251,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn('magic" = "7f454c46"', text)
         self.assertIn("TERMUXPKGS_SYSROOT", text)
         self.assertIn("print-dev-env", text)
-        # Plantillas reales publicadas: default, cxx, autotools, cmake, meson.
-        for tpl in ("default", "cxx", "autotools", "cmake", "meson"):
+        # Plantillas reales publicadas: default, cxx, autotools, cmake, meson,
+        # python.
+        for tpl in ("default", "cxx", "autotools", "cmake", "meson", "python"):
             self.assertIn(f"build_template {tpl} ", text, f"CI M15 no valida {tpl}")
         self.assertIn("autoreconf -fi", text)
         self.assertIn("termuxpkgs-c-ok", text)
@@ -256,6 +261,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("termuxpkgs-configure-ok", text)
         self.assertIn("termuxpkgs-cmake-ok", text)
         self.assertIn("termuxpkgs-meson-ok", text)
+        self.assertIn("termuxpkgs-python-ok", text)
         self.assertIn("libtpmsg.so", text)
         self.assertIn("recipes.meson", text)
         self.assertIn("SKIP", text)
@@ -342,6 +348,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             "./templates/autotools",
             "./templates/cmake",
             "./templates/meson",
+            "./templates/python",
         ):
             self.assertIn(token, text, f"default.nix no contiene {token!r}")
         recipe = (TP / "recipes" / "meson.nix").read_text()
@@ -355,7 +362,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn('entryPoint = "meson.py"', recipe)
 
     def test_templates_publicadas_consumen_flake_publicado(self):
-        for name in ("default", "cxx", "autotools", "cmake", "meson"):
+        for name in ("default", "cxx", "autotools", "cmake", "meson", "python"):
             text = (TP / "templates" / name / "flake.nix").read_text()
             self.assertIn("termux.lib.termuxpkgs", text, name)
             self.assertIn('inputs.termux.url = "path:', text, name)
@@ -372,6 +379,8 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                       (TP / "templates" / "cmake" / "flake.nix").read_text())
         self.assertIn("tp.recipes.meson",
                       (TP / "templates" / "meson" / "flake.nix").read_text())
+        self.assertIn("buildPythonApplication",
+                      (TP / "templates" / "python" / "flake.nix").read_text())
 
     def test_hash_termuxpkgs_reproducible(self):
         result = subprocess.run(

@@ -669,6 +669,10 @@ FLAKE_NIX = '''{
           path = ./templates/meson;
           description = "Proyecto Meson/Ninja real con termuxpkgs";
         };
+        python = {
+          path = ./templates/python;
+          description = "Proyecto Python mínimo con termux + termuxpkgs (Android/Bionic)";
+        };
       };
       # Hash determinista del árbol termuxpkgs empaquetado (se calcula en
       # scripts/gen-flake.py y lo verifica el runner M15 contra el commit).
