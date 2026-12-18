@@ -60,7 +60,7 @@
       "description": "Clientes y utilidades de red",
       "canaries": [
         {"name": "curl", "version": "8.24.0-1"},
-        {"name": "ssh", "version": "10.6p2-1"},
+        {"name": "openssh", "version": "10.6p2-1"},
         {"name": "wget"}
       ]
     },

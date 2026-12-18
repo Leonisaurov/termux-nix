@@ -732,6 +732,8 @@ class ValidateCatalogTests(unittest.TestCase):
             "--scripts-dir", str(ROOT / "scripts"),
             expect=0)
         p = rep["packages"]
+        self.assertIn("openssh", p)
+        self.assertNotIn("ssh", p)
         for expected_family in ("cli", "editores", "multimedia", "red",
                                 "compiladores", "lenguajes", "shells",
                                 "bibliotecas"):
@@ -1155,6 +1157,175 @@ class ValidateCatalogTests(unittest.TestCase):
         self.assertEqual(rec["state"], "invalid")
         self.assertTrue(any("binding.attr" in c and "inválido" in c
                             for c in rec["contradictions"]))
+
+    def test_catalog_tsv_resuelve_legacy_y_verifica_known_issue(self):
+        fx = self.fx
+        octomap = fx.add("octomap", version="2.0.1", legacy=True)
+        octomap_static = fx.add(
+            "octomap-static", version="1.10.1", legacy=True)
+        legacy_pkg = fx.add("legacy-pkg", version="1.0", legacy=True)
+        fx.write()
+        catalog = self.dir / "catalog.tsv"
+        catalog.write_text(
+            f"octomap\t2.0.1\t{octomap}\n"
+            f"octomap-static\t1.10.1\t{octomap_static}\n"
+            f"legacy-pkg\t1.0\t{legacy_pkg}\n")
+
+        # Con --catalog-tsv: constraint verificado contra octomap 2.0.1 real.
+        rep = self.run_validator(
+            "--known-issues", KNOWN_ISSUES,
+            "--catalog-tsv", catalog, expect=0)
+        om = rep["packages"]["octomap-static"]
+        self.assertEqual(om["state"], "incompatible")
+        self.assertTrue(om["known_issue"]["applied"])
+        self.assertIn("octomap (= 1.10.1)", om["layers"]["installable"]["reason"])
+        self.assertIn("2.0.1", om["layers"]["installable"]["reason"])
+        self.assertTrue(any(
+            e == "constraint:octomap (= 1.10.1) no satisfecho por 2.0.1"
+            for e in om["layers"]["installable"]["evidence"]))
+        self.assertEqual(om["version"], "1.10.1")
+        # El cierre sigue saliendo del checkpoint: legacy no es installable
+        # aunque --catalog-tsv aporte su versión.
+        lp = rep["packages"]["legacy-pkg"]
+        self.assertEqual(lp["state"], "published")
+        self.assertEqual(lp["version"], "1.0")
+        self.assertFalse(lp["layers"]["installable"]["ok"])
+        self.assertIn("legacy", lp["layers"]["installable"]["reason"])
+        self.assertEqual(rep["inputs"]["catalog_tsv_entries"], 3)
+
+        # Sin --catalog-tsv se mantiene known-issue-unverifiable.
+        no_cat = self.run_validator(
+            "--known-issues", KNOWN_ISSUES, expect=1)
+        rec = no_cat["packages"]["octomap-static"]
+        self.assertTrue(any("known-issue-unverifiable" in e
+                            for e in rec["errors"]))
+        self.assertFalse(rec["known_issue"]["applied"])
+        self.assertNotEqual(rec["state"], "incompatible")
+
+    def test_catalog_tsv_conflicto_version_con_checkpoint_falla(self):
+        fx = self.fx
+        octomap = fx.add("octomap", version="2.0.2")
+        octomap_static = fx.add("octomap-static", version="1.10.1")
+        fx.write()
+        catalog = self.dir / "catalog-conflict.tsv"
+        catalog.write_text(
+            f"octomap\t2.0.1\t{octomap}\n"
+            f"octomap-static\t1.10.1\t{octomap_static}\n")
+
+        # Conflicto en la dependencia del known-issue, focalizado en el
+        # paquete que lo declara.
+        rep = self.run_validator(
+            "--only", "octomap-static",
+            "--known-issues", KNOWN_ISSUES,
+            "--catalog-tsv", catalog, expect=1)
+        rec = rep["packages"]["octomap-static"]
+        self.assertTrue(any(
+            "catalog-tsv-version-conflict:octomap: checkpoint=2.0.2 "
+            "catalog-tsv=2.0.1" in e for e in rec["errors"]))
+        self.assertFalse(rec["known_issue"]["applied"])
+        self.assertNotEqual(rec["state"], "incompatible")
+        self.assertFalse(any("known-issue-unverifiable" in e
+                             for e in rec["errors"]))
+        self.assertFalse(any("ausente" in e for e in rec["errors"]))
+
+        # Conflicto en la propia entrada del paquete.
+        rep2 = self.run_validator(
+            "--only", "octomap", "--catalog-tsv", catalog, expect=1)
+        rec2 = rep2["packages"]["octomap"]
+        self.assertTrue(any(
+            "catalog-tsv-version-conflict:octomap: checkpoint=2.0.2 "
+            "catalog-tsv=2.0.1" in e for e in rec2["errors"]))
+
+    def test_versiones_declaradas_de_canarios_se_validan(self):
+        fx = self.fx
+        jq_path = fx.add("jq", version="1.8.2-1")
+        fx.add("legacy", version="2.0", legacy=True)
+        fx.write()
+
+        def run_canaries(declared_jq, declared_legacy=None, *extra,
+                         expect=1):
+            canaries = fx.write_json("canaries-vers.json", {
+                "schema": 1,
+                "families": {
+                    "cli": {"canaries": [
+                        {"name": "jq", "version": declared_jq},
+                        {"name": "legacy", "version": declared_legacy},
+                    ]},
+                },
+                "s2_canaries": [],
+            })
+            return self.run_validator(
+                "--canaries", canaries, *map(str, extra), expect=expect)
+
+        # Coincide: ok.
+        rep = run_canaries("1.8.2-1", "2.0", expect=1)  # legacy sin versión
+        self.assertTrue(any("canary-version-unverifiable:legacy" in e
+                            for e in rep["packages"]["legacy"]["errors"]))
+        self.assertEqual(rep["packages"]["jq"]["errors"], [])
+
+        # Sin legacy en la familia: mismatch de versión declarada.
+        canaries_bad = fx.write_json("canaries-bad.json", {
+            "schema": 1,
+            "families": {"cli": {"canaries": [
+                {"name": "jq", "version": "9.9"}]}},
+            "s2_canaries": [],
+        })
+        rep_bad = self.run_validator(
+            "--canaries", canaries_bad, expect=1)
+        self.assertTrue(any("canary-version-mismatch:jq" in e
+                            for e in rep_bad["packages"]["jq"]["errors"]))
+
+        # Legacy con --catalog-tsv que aporta la versión: coincide y pasa.
+        catalog = self.dir / "catalog-canary.tsv"
+        catalog.write_text(
+            f"jq\t1.8.2-1\t{jq_path}\nlegacy\t2.0\t{fx.paths['legacy']}\n")
+        canaries_ok = fx.write_json("canaries-ok.json", {
+            "schema": 1,
+            "families": {"cli": {"canaries": [
+                {"name": "jq", "version": "1.8.2-1"},
+                {"name": "legacy", "version": "2.0"}]}},
+            "s2_canaries": [],
+        })
+        rep_ok = self.run_validator(
+            "--canaries", canaries_ok,
+            "--catalog-tsv", catalog, expect=0)
+        self.assertEqual(rep_ok["packages"]["jq"]["errors"], [])
+        self.assertEqual(rep_ok["packages"]["legacy"]["errors"], [])
+
+    def test_catalog_tsv_storepath_ajeno_no_aporta_version(self):
+        fx = self.fx
+        octomap = fx.add("octomap", version="2.0.1", legacy=True)
+        octomap_static = fx.add(
+            "octomap-static", version="1.10.1", legacy=True)
+        fx.write()
+        foreign = store_path("ajeno", "2.0.1")
+        catalog = self.dir / "catalog-storepath-conflict.tsv"
+        catalog.write_text(
+            f"octomap\t2.0.1\t{foreign}\n"
+            f"octomap-static\t1.10.1\t{octomap_static}\n")
+
+        # Dependencia del known-issue: misma versión pero path ajeno ⇒ rc=1,
+        # no se usa la versión de la fila conflictiva ni se declara incompatible.
+        rep = self.run_validator(
+            "--known-issues", KNOWN_ISSUES,
+            "--catalog-tsv", catalog, expect=1)
+        rec = rep["packages"]["octomap-static"]
+        self.assertTrue(any(
+            f"catalog-tsv-storepath-conflict:octomap: checkpoint={octomap} "
+            f"catalog-tsv={foreign}" == e for e in rec["errors"]))
+        self.assertFalse(any("known-issue-unverifiable" in e
+                             for e in rec["errors"]))
+        self.assertFalse(rec["known_issue"]["applied"])
+        self.assertNotEqual(rec["state"], "incompatible")
+
+        # Propia entrada con path ajeno: error y no resuelve versión legacy.
+        rep2 = self.run_validator(
+            "--only", "octomap", "--catalog-tsv", catalog, expect=1)
+        rec2 = rep2["packages"]["octomap"]
+        self.assertTrue(any(
+            f"catalog-tsv-storepath-conflict:octomap: checkpoint={octomap} "
+            f"catalog-tsv={foreign}" == e for e in rec2["errors"]))
+        self.assertIsNone(rec2["version"])
 
     # --- Determinismo ---
 

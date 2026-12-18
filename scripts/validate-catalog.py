@@ -30,6 +30,10 @@ ya no reproduce) se reporta en `errors` y también sale con código 1.
 
 Entradas (desacopladas; todas offline salvo --base-url explícito):
   --checkpoint TSV      checkpoint del catálogo (catalog-done-<arch>.tsv)
+  --catalog-tsv FILE    opcional: catálogo publicado de 3 columnas
+                        (name, version, storePath) para resolver versiones de
+                        entradas legacy y validar known-issues/canarios; no
+                        aporta dependencias ni cierre
   --index PATH          índice publicado: directorio con *.narinfo o tar.gz
   --assets FILE         inventario de assets NAR (una línea por nombre),
                         repetible; valida que el NAR de cada narinfo exista
@@ -73,7 +77,7 @@ Códigos de salida:
 
 Uso:
   validate-catalog.py --arch x86_64 --checkpoint catalog-done-x86_64.tsv \
-      --index narinfo-index-x86_64.tar.gz \
+      --catalog-tsv catalog.tsv --index narinfo-index-x86_64.tar.gz \
       --s2-recipe s2/packages.json \
       --known-issues catalog/known-issues.json \
       --canaries catalog/canaries.json [--only jq,ripgrep] [--out report.json]
@@ -238,6 +242,35 @@ def load_checkpoint(path: Path, arch: str) -> dict:
     return entries
 
 
+def load_catalog_tsv(path: Path) -> dict:
+    """Catálogo publicado (name, version, storePath) -> {name: entry}."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise InputError(f"catalog-tsv: no se pudo leer {path}: {exc}")
+    entries: dict[str, dict] = {}
+    for lineno, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3:
+            raise InputError(
+                f"catalog-tsv: línea {lineno} debe tener 3 columnas "
+                "name/version/storePath")
+        name, version, store_path = (p.strip() for p in parts)
+        if not name or not version or not store_path:
+            raise InputError(
+                f"catalog-tsv: línea {lineno} con campos vacíos")
+        prev = entries.get(name)
+        if prev is not None and (
+                compare_versions(prev["version"], version) != 0
+                or prev["store_path"] != store_path):
+            raise InputError(
+                f"catalog-tsv: entrada duplicada conflictiva para {name}")
+        entries[name] = {"version": version, "store_path": store_path}
+    return entries
+
+
 def parse_narinfo_text(text: str) -> dict:
     info: dict = {}
     for line in text.splitlines():
@@ -341,6 +374,7 @@ def load_canaries(path: Path) -> dict:
         raise InputError("canaries: falta el objeto 'families'")
     family_of: dict[str, set[str]] = {}
     family_members: dict[str, list[str]] = {}
+    declared_versions: dict[str, str] = {}
     for fam, spec in sorted(families.items()):
         if not isinstance(fam, str) or not isinstance(spec, dict):
             raise InputError(f"canaries: familia inválida {fam!r}")
@@ -360,6 +394,18 @@ def load_canaries(path: Path) -> dict:
                 raise InputError(f"canaries: canario vacío en familia {fam}")
             names.append(name)
             family_of.setdefault(name, set()).add(fam)
+            if isinstance(item, dict) and "version" in item:
+                version = item.get("version")
+                if not isinstance(version, str) or not version.strip():
+                    raise InputError(
+                        f"canaries: versión inválida para {name} en {fam}")
+                version = version.strip()
+                if name in declared_versions and compare_versions(
+                        declared_versions[name], version) != 0:
+                    raise InputError(
+                        f"canaries: versiones conflictivas para {name}: "
+                        f"{declared_versions[name]} != {version}")
+                declared_versions[name] = version
         family_members[fam] = sort_unique(names)
     s2_canaries = doc.get("s2_canaries", [])
     if not isinstance(s2_canaries, list) or any(
@@ -372,6 +418,7 @@ def load_canaries(path: Path) -> dict:
                       for name, fams in family_of.items()},
         "canaries": sort_unique(family_of),
         "s2_canaries": sort_unique(s2_canaries),
+        "versions": declared_versions,
     }
 
 
@@ -1065,6 +1112,49 @@ def evaluate_package(name: str, ctx: dict) -> dict:
     contradictions: list[str] = []
     layers: dict[str, dict] = {}
 
+    # 0) versión efectiva: checkpoint (preferente) o catalog.tsv publicado.
+    #    Conflicto entre ambos ⇒ error fail-closed. El catálogo solo resuelve
+    #    versión; las dependencias/cierre siguen saliendo del checkpoint.
+    cat_entry = ctx["catalog"].get(name)
+    checkpoint_version = (cp["version"]
+                          if cp and isinstance(cp.get("version"), str)
+                          and cp["version"] else None)
+    catalog_store_conflict = (
+        cp is not None and cat_entry is not None
+        and cat_entry["store_path"] != cp["output"])
+    if catalog_store_conflict:
+        errors.append(
+            f"catalog-tsv-storepath-conflict:{name}: checkpoint="
+            f"{cp['output']} catalog-tsv={cat_entry['store_path']}")
+    # La fila con storePath ajeno no aporta versión (fail-closed).
+    catalog_version = (cat_entry["version"]
+                       if cat_entry and not catalog_store_conflict else None)
+    version_conflict = False
+    if (cp is not None and checkpoint_version and catalog_version
+            and compare_versions(checkpoint_version, catalog_version) != 0):
+        version_conflict = True
+        errors.append(
+            f"catalog-tsv-version-conflict:{name}: checkpoint="
+            f"{checkpoint_version} catalog-tsv={catalog_version}")
+    resolved_version = checkpoint_version or catalog_version
+    declared_canary_version = ctx["canaries"].get("versions", {}).get(name)
+    if declared_canary_version and cp is not None:
+        if resolved_version is None:
+            errors.append(
+                f"canary-version-unverifiable:{name}: declarada "
+                f"{declared_canary_version} sin versión en checkpoint ni "
+                "catalog-tsv")
+        elif compare_versions(resolved_version,
+                              declared_canary_version) != 0:
+            errors.append(
+                f"canary-version-mismatch:{name}: declarada "
+                f"{declared_canary_version} != catálogo {resolved_version}")
+    cp_eff = None
+    if cp is not None:
+        cp_eff = dict(cp)
+        if effective := resolved_version:
+            cp_eff["version"] = effective
+
     # 1) published
     pub_ok = False
     pub_reason = ""
@@ -1120,13 +1210,39 @@ def evaluate_package(name: str, ctx: dict) -> dict:
             required = constraint["required"]
             declared = constraint["available"]
             dep_entry = ctx["checkpoint"].get(dep)
-            actual = (dep_entry["version"]
-                      if dep_entry and isinstance(dep_entry.get("version"), str)
-                      and dep_entry["version"] else None)
-            if actual is None:
+            dep_cp_version = (
+                dep_entry["version"]
+                if dep_entry and isinstance(dep_entry.get("version"), str)
+                and dep_entry["version"] else None)
+            dep_cat_entry = ctx["catalog"].get(dep)
+            dep_cat_version = (dep_cat_entry["version"]
+                               if dep_cat_entry else None)
+            dep_store_conflict = (
+                dep_entry is not None and dep_cat_entry is not None
+                and dep_cat_entry["store_path"] != dep_entry["output"])
+            if dep_store_conflict:
+                errors.append(
+                    f"catalog-tsv-storepath-conflict:{dep}: checkpoint="
+                    f"{dep_entry['output']} catalog-tsv="
+                    f"{dep_cat_entry['store_path']}")
+            dep_conflict = dep_store_conflict
+            if (not dep_store_conflict and dep_entry is not None
+                    and dep_cp_version and dep_cat_version
+                    and compare_versions(dep_cp_version,
+                                         dep_cat_version) != 0):
+                dep_conflict = True
+                errors.append(
+                    f"catalog-tsv-version-conflict:{dep}: checkpoint="
+                    f"{dep_cp_version} catalog-tsv={dep_cat_version}")
+            actual = (None if dep_conflict
+                      else (dep_cp_version or dep_cat_version))
+            if dep_conflict:
+                pass  # ya hay error de coherencia; no se prueba el constraint
+            elif actual is None:
                 errors.append(
                     f"known-issue-unverifiable:{name}:dependencia {dep} "
-                    "ausente del catálogo (no se usa el valor declarado)")
+                    "ausente del checkpoint/catalog-tsv (no se usa el valor "
+                    "declarado)")
             else:
                 if declared and compare_versions(declared, actual) != 0:
                     errors.append(
@@ -1252,7 +1368,7 @@ def evaluate_package(name: str, ctx: dict) -> dict:
     if s2_spec is not None:
         res = validate_s2_package(
             name, s2_spec, ctx["s2_host_tools"], arch, ctx["by_path"],
-            cp, ctx.get("scripts_dir"))
+            cp_eff, ctx.get("scripts_dir"))
         contradictions.extend(res["contradictions"])
         auto_ev.extend(res["evidence"])
         auto_reason = "; ".join(res["reasons"]) if res["reasons"] else ""
@@ -1330,7 +1446,7 @@ def evaluate_package(name: str, ctx: dict) -> dict:
         "canary": name in canary_names,
         "s2_canary": name in s2_canaries,
         "store_path": cp["output"] if cp else None,
-        "version": cp["version"] if cp else None,
+        "version": resolved_version if cp else None,
         "legacy_checkpoint": bool(cp and cp["legacy"]),
         "layers": layers,
         "known_issue": known_issue_out,
@@ -1439,6 +1555,10 @@ def main(argv: list[str] | None = None) -> int:
             "binding.tools se contrasta con hostTools (no se ejecuta); "
             "sin --base-url no hay red."))
     ap.add_argument("--checkpoint", required=True, type=Path)
+    ap.add_argument("--catalog-tsv", type=Path,
+                    help="catálogo publicado (name, version, storePath) para "
+                         "resolver versiones de entradas legacy y validar "
+                         "known-issues/canarios (no aporta deps/cierre)")
     ap.add_argument("--index", required=True, type=Path,
                     help="índice publicado: directorio *.narinfo o tar.gz")
     ap.add_argument("--arch", default="x86_64", choices=ARCHS)
@@ -1459,12 +1579,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         checkpoint = load_checkpoint(args.checkpoint, args.arch)
+        catalog_tsv = (load_catalog_tsv(args.catalog_tsv)
+                       if args.catalog_tsv else {})
         by_path, index_errors = load_index(args.index)
         assets = load_assets(args.assets)
         canaries = (load_canaries(args.canaries) if args.canaries
                     else {"families": [], "family_members": {},
                           "family_of": {}, "canaries": [],
-                          "s2_canaries": []})
+                          "s2_canaries": [], "versions": {}})
         known_issues = (load_known_issues(args.known_issues)
                         if args.known_issues else {})
         evidence_doc = (load_evidence(args.evidence, args.arch)
@@ -1520,6 +1642,7 @@ def main(argv: list[str] | None = None) -> int:
     ctx = {
         "arch": args.arch,
         "checkpoint": checkpoint,
+        "catalog": catalog_tsv,
         "by_path": by_path,
         "output_to_name": {entry["output"]: name
                            for name, entry in checkpoint.items()},
@@ -1600,6 +1723,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         "inputs": {
             "checkpoint_entries": len(checkpoint),
+            "catalog_tsv_entries": len(catalog_tsv),
             "narinfos": len(by_path),
             "assets": len(assets) if assets is not None else None,
             "evidence_manifests": len(args.evidence),
@@ -1624,6 +1748,8 @@ def main(argv: list[str] | None = None) -> int:
             "binding.tools se contrasta con hostTools de la receta; no se "
             "ejecuta la herramienta",
             "sin --base-url no se hace ninguna petición de red",
+            "catalog-tsv solo resuelve versiones (y contraste de conflictos); "
+            "las dependencias/cierre salen del checkpoint",
         ],
         "global_errors": global_errors,
         "packages": package_out,
