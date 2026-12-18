@@ -1,8 +1,9 @@
 # M20-ECOSYSTEM.md — estado M20 al corte 2026-12-18
 
-Documento de síntesis del corte **M20** sobre `main` `789c24c` (workers y
-documentación M20 integrados; sin tocar código/workflows/site/pins/recetas
-en este cierre documental). Cada sección separa **verificado local/CI con
+Documento de síntesis del corte **M20** rebasado sobre `main` `69f8dca`
+(commits M20 de producto/documentación en `789c24c`; `main` añade `6ac84b9` y
+`69f8dca`; sin tocar código/workflows/site/pins/recetas en este cierre
+documental). Cada sección separa **verificado local/CI con
 log** de **diseño/pendiente**. No se declara `verified-s2` nuevo, ni B6
 cerrado, ni PASS del `mode=full` 16 KiB, ni compatibilidad verificada de
 nixpkgs externo.
@@ -33,8 +34,9 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   tests.test_gen_flake tests.test_s2_plan tests.test_s2_align` →
   `Ran 77 tests in 12.352s / OK`; la sesión M20 registra además 111 tests S2
   en el worktree y revisión crítica modo B APROBAR. La corrida de CI
-  `s2-package` `50358528528` (sobre `013f9b6`) fue success; falta el run
-  final de los commits M20.
+  `s2-package` `50358528528` (sobre `013f9b6`) fue success y no se relanzó en
+  pushes posteriores; tras `6ac84b9` el `lint` `50364392000` fue success
+  (ver §8 y `docs/evidence/m20/README.md`).
 - **Pendiente**: no hay conversión masiva S1→S2 ni nuevos `verified-s2`;
   aarch64/16 KiB sin evidencia P1; el planificador no mide autonomía real
   (`--autonomy-json` sale de `classify-autonomy.py`; sin él la clase es
@@ -143,13 +145,28 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   mm/internal.h:1340` ni el stack: eso es diagnóstico reportado, según
   `docs/16K-EMULATOR.md:21-57` y `docs/evidence/16k/README.md:25-30`.
   Con 3072 MB (`50241136261`) `lmkd` mató `com.termux`.
-- **Experimento en curso al corte** (no PASS): `android-emulator`
-  **`50363603389`** con `mode=full`, `api_level=36.1`, `page_size=16k`,
+- **Experimento `50363603389` (failure de entorno, NO PASS)**:
+  `android-emulator` con `mode=full`, `api_level=36.1`, `page_size=16k`,
   `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`.
-  Un dispatch accidental `50363572856` con `release_tag` erróneo (`m20exp`)
-  fue cancelado. Los criterios PASS/FAIL están en `docs/16K-EMULATOR.md:140-173`;
-  el kernel 6.12 esperado se verifica en `pagesize.log`, no es PASS
-  automático del workflow.
+  Arrancó con `PAGE_SIZE=16384`, kernel
+  `6.12.38-android16-5-gbb9513914902-ab13996879`, `sdk=36`, `release=16`,
+  fingerprint
+  `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
+  (`docs/evidence/m20/pagesize-16k-50363603389.log`, 269 B, sha256
+  `382aedb2…f2f9`); `adb install` falló con `Requested internal only, but
+  not enough space` porque `/data` del AVD era ~800 MB (`204800 blocks`). El
+  scan fail-closed no reportó kernel BUG/panic (`grep -Ec ...` = 0 en
+  `emulator.log`/`logcat.txt`); `dmesg` da `klogctl: Permission denied`. No se
+  atribuye al producto ni al kernel 6.12; no es PASS
+  (`docs/evidence/m20/interim-16k-50363603389.txt`).
+- **Fix y reintento en curso**: fix `7b57129` integrado en `69f8dca`
+  (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`, `df /data` en
+  `pagesize.log`, doc con resultado). Reintento **`50365998007`** (`mode=full`,
+  `api_level=36.1`, `page_size=16k`, `release_tag=m19`) **en curso al corte**;
+  sin resultado ni PASS hasta logs. Un dispatch accidental `50363572856` con
+  `release_tag` erróneo (`m20exp`) fue cancelado. Los criterios PASS/FAIL
+  están en `docs/16K-EMULATOR.md:140-220`; el kernel 6.12 esperado se verifica
+  en `pagesize.log`, no es PASS automático del workflow.
 
 ## 7. Infraestructura dry-run: alcanzabilidad de cache
 
@@ -184,20 +201,28 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
     `Ran 77 tests in 12.352s / OK`.
   - Sesión M20: 139 tests de módulos nuevos + `FaultInjectionTests` OK en
     57.7s (ver §5); crítico modo B APROBAR en los slices correspondientes.
-- **CI al corte**: `lint` `50363543873` sobre `789c24c` **en curso al
-  corte** (no hay resultado final todavía); runs previos sobre `013f9b6`
-  (estado anterior): `lint` `50358528481`, `flake-eval` `50358528527`,
-  `s2-package` `50358528528`, `pages` `50358528686`, todos success.
-  No se presentan como validación de los commits M20 nuevos.
+- **CI al corte**:
+  - `lint` `50363543873` sobre `789c24c`: **failure solo por el umbral RSS**
+    del test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs
+    `65536KB`), sin fallo funcional; corregido en `6ac84b9` con cota anti-DoS
+    de `160 MiB` (mismo parche que `54cfd4e`; baseline de Python del runner
+    60–70 MiB) y reejecutado `lint` **`50364392000` success** sobre `6ac84b9`.
+  - Push `69f8dca`: `lint` **`50365987903` en curso al corte** (resultado
+    pendiente). `flake-eval`/`s2-package`/`pages` ya verdes sobre `013f9b6`
+    (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
+    relanzarse en pushes posteriores y del estado anterior.
 - **Evidencia de resultados**: `docs/evidence/m20/README.md` (tabla de
-  ficheros, hashes y estado); los resultados finales de CI y del experimento
-  16 KiB se añadirán cuando existan logs.
+  ficheros, hashes y estado), incluidos
+  `pagesize-16k-50363603389.log` e `interim-16k-50363603389.txt`; quedan
+  pendientes los resultados de `lint` `50365987903` y del reintento 16 KiB
+  `50365998007` cuando existan logs.
 
 ## 9. Límites, bloqueados y siguientes pasos
 
 - **No cerrado / bloqueado**: B6 (hardware no disponible; sin medición en
-  teléfono; comando TX en `BLOCKERS.md:13`); B22/16 KiB (experimento
-  `50363603389` en curso; APK oficial v0.118.3 y aarch64 real 16 KiB
+  teléfono; `tx status` offline; comando TX en `BLOCKERS.md:13`); B22/16 KiB
+  (`50363603389` failure de entorno sin kernel BUG/panic; reintento
+  `50365998007` en curso; APK oficial v0.118.3 y aarch64 real 16 KiB
   pendientes upstream; no PASS del full completo); B13/B14 (límites de API
   GitHub/hosting de NAR, sin GC automático); B19 mitigado por lote pero sin
   identificación del tar histórico.
@@ -206,9 +231,10 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   `scripts/`, `tests/`, `pins/`, `s2/`, `nix/`, `catalog/` en este commit
   documental. La release estable `v0.2.1-m19` y `pins/termux-nix-v0.2.1-m19.json`
   permanecen intactos.
-- **Siguiente paso**: incorporar al cerrar los run IDs finales de CI y del
-  experimento 16 KiB (estructura preparada en `docs/evidence/m20/README.md`
-  y `PROGRESS.md`/`HANDOFF.md`); si se confirma medición B6 en teléfono,
+- **Siguiente paso**: incorporar al cerrar los run IDs finales de `lint`
+  `50365987903` (sobre `69f8dca`) y del reintento 16 KiB `50365998007`
+  (estructura preparada en `docs/evidence/m20/README.md` y
+  `PROGRESS.md`/`HANDOFF.md`); si se confirma medición B6 en teléfono,
   archivar en `docs/evidence/b6/` con README/hash; si `mode=full` 16 KiB
   termina, revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log` antes
   de declarar PASS.

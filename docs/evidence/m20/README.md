@@ -1,10 +1,25 @@
-# Evidencia M20 — corte 2026-12-18 (resultados parciales, sin declarar PASS pendiente)
+# Evidencia M20 — corte 2026-12-18 (rebase documental sobre `main` `69f8dca`)
 
-Corte de trabajo M20 sobre `main` `789c24c`. Esta carpeta guarda evidencia
-verificable de validación estática/catálogo/alcanzabilidad y resultados de
-CI disponibles **al corte**. Los runs aún en curso (`lint` `50363543873`,
-experimento 16 KiB `50363603389`) **no se declaran PASS**: sus resultados se
-anotarán cuando existan logs; este README deja la estructura preparada.
+Corte de trabajo M20 rebasado sobre `main` `69f8dca` (incluye `6ac84b9` y
+`69f8dca`; los commits M20 de producto/documentación parten de `789c24c`).
+Esta carpeta guarda evidencia verificable de validación
+estática/catálogo/alcanzabilidad y resultados de CI disponibles **al corte**.
+Estados resumidos al corte:
+
+- `lint` `50363543873` sobre `789c24c`: **failure solo por umbral RSS del
+  test** `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs
+  `65536KB`), corregido con cota 160 MiB en `6ac84b9` (mismo parche que
+  `54cfd4e`); `lint` **`50364392000` success** sobre `6ac84b9`.
+- Push `69f8dca`: `lint` **`50365987903` en curso al corte** (resultado
+  pendiente). `flake-eval`/`s2-package`/`pages` ya success sobre `013f9b6`
+  (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
+  relanzarse en pushes posteriores.
+- Experimento 16 KiB `50363603389`: **failure de entorno, no PASS** (booteó
+  16 KiB/6.12.38; `adb install` falló por `/data` ~800 MB; scan fail-closed
+  sin kernel BUG/panic). Fix `7b57129` en `69f8dca` (userdata 4 GiB, cache v2,
+  `-wipe-data`, `df /data`). Reintento **`50365998007` en curso al corte**,
+  sin resultado ni PASS hasta logs.
+- B6 sigue bloqueado (sin teléfono; `tx status` offline).
 
 ## Ficheros de evidencia
 
@@ -14,6 +29,8 @@ anotarán cuando existan logs; este README deja la estructura preparada.
 | `validate-catalog-canaries-aarch64.json` | 48985 | `b7ff4d4bb52d34cc7b1e2a2798dc3fac92c697dea170e42db194b54c8841e810` | Informe focalizado real sobre catálogo publicado aarch64 (copia exacta de `report-canaries-aarch64.json`) |
 | `validate-catalog-full-x86_64-summary.json` | 8748 | `a913b2a12975f9a3e0ef05ba987b84d5c1b4ec77a455b24ffb1bb34c856e6e12` | Resumen compacto de la corrida completa x86_64; el informe original de 4,602,782 B (sha256 `03fb330478bedec5c4583bd11d3d69d613337c1ceb2524936a3aeab38f9c44a5`) no se versiona |
 | `cache-reachability-dry-run.json` | 4673 | `a6438ca53705dcff1c81c7fce14bc21ae3a08c341cb5ea0455e5fbe27840263c` | Resumen compacto del análisis real de alcanzabilidad dry-run; el informe original de 22,950,720 B (sha256 de fichero `5e30ad57fed0ecda8b44465df54a39f870727e2cc588a6b316ae41df99971b62`, campo interno `hashes.report_sha256` `c29497a88a50e3a50117d0bfe089ae5e85f8ec8493176a53f3e1fee008d68ae5`) no se versiona |
+| `pagesize-16k-50363603389.log` | 269 | `382aedb23edaba3f4c572e41c3c405281d970096f39534f02fcf61c3d1f9f2f9` | Copia exacta de `pagesize.log` del run `50363603389`: `PAGE_SIZE=16384`, `kernel=6.12.38-android16-5-gbb9513914902-ab13996879`, `sdk=36`, `release=16`, fingerprint de API 36.1 |
+| `interim-16k-50363603389.txt` | 1510 | `42a955320573635b363b45975b1508457800ff8ac8deef6dae064ae01758066b` | Resumen intermedio del run `50363603389`: failure de entorno por `/data` ~800 MB (`Requested internal only, but not enough space`), scan fail-closed sin kernel BUG/panic; no es PASS |
 
 ## 1. Validador incremental de catálogo (`scripts/validate-catalog.py`)
 
@@ -90,7 +107,7 @@ que el inventario de assets sea completo (fail-closed).
 
 ## 3. Tests locales ejecutados al corte
 
-- En este worktree (`789c24c`), comando literal:
+- En este worktree (`789c24c` rebasado a `main` `69f8dca`), comando literal:
   `python3 -m unittest tests.test_validate_catalog tests.test_compat_audit tests.test_s2_plan tests.test_s2_align tests.test_cache_reachability`
   → `Ran 93 tests in 24.935s` / `OK` (32+23+9+11+18).
 - Registrado en la sesión M20: 139 tests de los módulos nuevos +
@@ -101,23 +118,40 @@ que el inventario de assets sea completo (fail-closed).
   no hay `nix` instalado, no se ejecutó `nix derivation show`, ni build real,
   ni AVD/teléfono. Validación con Nix real/AVD pendiente de CI
   (`docs/EXTERNAL-COMPATIBILITY.md`).
+- **CI `lint` `50363543873` (sobre `789c24c`)**: failure **solo** por el
+  umbral RSS del test `test_tar_sparse_s_y_pax_sparse_rechazados`
+  (`66992KB` vs `65536KB`), sin fallo funcional del código; corregido en
+  `6ac84b9` subiendo la cota anti-amplificación a `160 MiB` (mismo parche que
+  `54cfd4e`, baseline de Python del runner 60–70 MiB) y reejecutado `lint`
+  **`50364392000` success** sobre `6ac84b9`.
 
 ## 4. Estado de CI al corte (no cerrar sin logs)
 
 | Workflow / run | Commit | Estado al corte |
 | --- | --- | --- |
-| `lint` `50363543873` | `789c24c` | **en curso** al corte; resultado pendiente |
-| `lint` `50358528481` | `013f9b6` (previo) | success |
-| `flake-eval` `50358528527` | `013f9b6` (previo) | success |
-| `s2-package` `50358528528` | `013f9b6` (previo) | success |
-| `pages` `50358528686` | `013f9b6` (previo) | success |
-| `android-emulator` `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`, `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`) | experimento 16 KiB | **en curso** al corte; no se declara PASS del full 16 KiB |
+| `lint` `50363543873` | `789c24c` | **failure solo por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`); sin fallo funcional; corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) |
+| `lint` `50364392000` | `6ac84b9` | **success** |
+| `lint` `50365987903` | `69f8dca` | **en curso al corte**; resultado pendiente |
+| `lint` `50358528481` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
+| `flake-eval` `50358528527` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
+| `s2-package` `50358528528` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
+| `pages` `50358528686` | `013f9b6` (previo) | success; no relanzado en pushes posteriores |
+| `android-emulator` `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`, `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`) | experimento 16 KiB | **failure de entorno, no PASS**: booteó 16 KiB con kernel `6.12.38`/`sdk=36`/`release=16`; `adb install` falló `Requested internal only, but not enough space` por `/data` ~800 MB (`204800 blocks`); scan fail-closed sin kernel BUG/panic; fix `7b57129` integrado en `69f8dca` |
+| `android-emulator` `50365998007` (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`, con userdata 4 GiB/cache v2/`-wipe-data`) | reintento 16 KiB | **en curso al corte**; sin resultado/PASS hasta logs |
 | `android-emulator` `50363572856` | dispatch accidental con `release_tag` erróneo (`m20exp`) | cancelado; no cuenta como evidencia |
+
+Evidencia archivable del run 16 KiB fallido: `pagesize-16k-50363603389.log`
+(269 B, boot correcto) e `interim-16k-50363603389.txt`; `emulator.log`
+(424,522 B) y `logcat.txt` (5,986,383 B) no se versionan por tamaño. El scan
+fail-closed no reportó kernel BUG/panic
+(`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'` sobre ambos = 0);
+`dmesg` bajo `run-as` da `klogctl: Permission denied`. No se declara PASS del
+`mode=full` 16 KiB.
 
 Los runs de `013f9b6` son del estado previo al corte y no sustituyen la
 validación de los commits M20 (`36759b1`, `18df88e`, `4e4747b`, `91fd57e`,
-`4cb7c65`, `0ae7c9e`, `e5fb2f9`, `210f249`, `789c24c`) ni del propio
-rediseño de sitio (`013f9b6`). El
-`mode=full` 16 KiB con `api_level=36.1` sigue criterios de aceptación en
-`docs/16K-EMULATOR.md`; `mm/internal.h:1340` en la emulación 6.6 no se
-considera PASS. Ver `docs/M20-ECOSYSTEM.md` y `BLOCKERS.md` B22 para límites.
+`4cb7c65`, `0ae7c9e`, `e5fb2f9`, `210f249`, `789c24c`) ni del rediseño de
+sitio (`013f9b6`) ni de `6ac84b9`/`69f8dca`. El `mode=full` 16 KiB con
+`api_level=36.1` sigue criterios de aceptación en `docs/16K-EMULATOR.md`;
+`mm/internal.h:1340` en la emulación 6.6 no se considera PASS. Ver
+`docs/M20-ECOSYSTEM.md` y `BLOCKERS.md` B22 para límites.

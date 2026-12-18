@@ -1,0 +1,27 @@
+Run android-emulator 50363603389 (corte 2026-12-18)
+Inputs: mode=full, api_level=36.1, page_size=16k, termux_apk_source=master,
+termux_app_commit=e2b18af452cd4a67e349e85a2de74b226613717b, release_tag=m19.
+
+Arranque confirmado (pagesize-16k-50363603389.log, 269 B, sha256
+382aedb23edaba3f4c572e41c3c405281d970096f39534f02fcf61c3d1f9f2f9):
+- PAGE_SIZE=16384 (esperado=16384, solicitado=16k)
+- arch=x86_64
+- kernel=6.12.38-android16-5-gbb9513914902-ab13996879
+- fingerprint=google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys
+- sdk=36, release=16
+
+Resultado: FAILURE de entorno, NO PASS. La APK master se construyó/verificó
+(APK_SIZE=38368400), pero `adb install` falló con:
+  Requested internal only, but not enough space
+porque la partición /data del AVD era de ~800 MB (204800 blocks,
+/dev/block/vdc). El scan fail-closed no reportó kernel BUG/panic
+(`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'` sobre emulator.log y
+logcat.txt = 0); `dmesg` dentro de run-as: klogctl: Permission denied.
+No se atribuye al producto ni al kernel 6.12; el arranque 16 KiB/6.12 sí se
+confirmó. No se archiva emulator.log/logcat.txt (4.2 MB/6 MB) por tamaño.
+
+Corrección y reintento: fix `7b57129` integrado en `69f8dca`
+(disk.dataPartition.size=4096M, cache v2, -wipe-data, df /data en
+pagesize.log, doc con resultado). Reintento pendiente/al corte:
+`50365998007` (mode=full, api_level=36.1, page_size=16k, release_tag=m19)
+en curso al corte; sin resultado ni PASS hasta logs.

@@ -47,7 +47,8 @@ Estado vigente (2026-12-18 cierre de sesión, bootstrap m19):
   `bindingMismatches=[]`) son `verified-s2` vigentes solo x86_64 4 KiB;
   aarch64 `static:autonomous`; snapshot final `9ae1aa95…` expone ambos.
 
-Estado M20 (corte documental 2026-12-18, `main` `789c24c`):
+Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `69f8dca`;
+commits M20 en `789c24c`):
 
 - **Validador de catálogo**: canarios reales x86_64 `rc=0` (27 installable +
   2 autonomous-verified: `ripgrep`, `zlib`) y aarch64 `rc=0` (27 installable
@@ -66,12 +67,21 @@ Estado M20 (corte documental 2026-12-18, `main` `789c24c`):
   Python+Bash; 8 fallos Bash preexistentes de `NoopFastPathTests` comparados
   contra baseline `73afef8` (no ocultos).
 - **Tests locales M20**: `Ran 93 tests in 24.935s / OK` y `Ran 77 tests in
-  12.352s / OK` (ver `PROGRESS.md` sesión M20).
-- **CI y 16 KiB**: `lint` `50363543873` (`789c24c`) y experimento 16 KiB
-  `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`, master
-  `e2b18af…`, `release_tag=m19`) **en curso al corte**; runs previos
-  `013f9b6` success (`50358528481`/`50358528527`/`50358528528`/`50358528686`)
-  son del estado anterior. No PASS 16 KiB; B6 sigue bloqueado por hardware.
+  12.352s / OK`; en CI, `lint` `50363543873` falló solo por umbral RSS del
+  test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
+  corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) y reejecutado
+  `lint` `50364392000` success sobre `6ac84b9`.
+- **CI y 16 KiB**: `lint` `50365987903` sobre `69f8dca` **en curso al corte**;
+  runs previos `013f9b6` success (`50358528481`/`50358528527`/`50358528528`/
+  `50358528686`), sin relanzarse en pushes posteriores. Experimento 16 KiB
+  `50363603389` (API 36.1/6.12.38, master `e2b18af…`, release `m19`):
+  **failure de entorno, no PASS**, por `/data` ~800 MB al instalar la APK
+  (`Requested internal only, but not enough space`), sin kernel BUG/panic en
+  el scan fail-closed (`docs/evidence/m20/pagesize-16k-50363603389.log` +
+  `interim-16k-50363603389.txt`); fix `7b57129` en `69f8dca` (userdata 4 GiB,
+  cache v2, `-wipe-data`, `df /data`). Reintento `50365998007` **en curso al
+  corte**, sin PASS hasta logs. B6 sigue bloqueado por hardware (`tx status`
+  offline).
 
 Estado histórico (2026-12-18, segunda tanda; bootstrap m18):
 

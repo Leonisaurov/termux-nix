@@ -495,9 +495,10 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
 
 ## 2026-12-18 (corte M20) — validador real, compat estática, dry-run y estados en curso
 
-Corte documental M20 sobre `main` `789c24c`. No se declara PASS de 16 KiB ni
-`verified-s2` nuevos; B6 sigue bloqueado por hardware no disponible. Evidencia
-y hashes: `docs/evidence/m20/README.md`.
+Corte documental M20 (base `789c24c`, rebasado sobre `main` `69f8dca`) con
+fixes `6ac84b9`/`69f8dca`. No se declara PASS de 16 KiB ni
+`verified-s2` nuevos; B6 sigue bloqueado por hardware no disponible
+(`tx status` offline). Evidencia y hashes: `docs/evidence/m20/README.md`.
 
 - **Validador de catálogo real** (`scripts/validate-catalog.py`):
   - Canarios `--only` 29 (8 familias, `catalog/canaries.json`) con catálogo
@@ -534,13 +535,27 @@ y hashes: `docs/evidence/m20/README.md`.
 - **Compat externa**: `scripts/compat-audit.py` (23 tests) solo local, sin
   Nix instalado ni build/AVD; no se declara compatibilidad nixpkgs verificada
   (`docs/EXTERNAL-COMPATIBILITY.md`; límite de tokens `-I/bin/sh`).
-- **CI y 16 KiB**: `lint` `50363543873` sobre `789c24c` en curso al corte;
-  runs previos `013f9b6` (`lint` `50358528481`, `flake-eval` `50358528527`,
-  `s2-package` `50358528528`, `pages` `50358528686`) success pero del estado
-  anterior. Experimento `android-emulator` `50363603389` (`mode=full`,
-  `api_level=36.1`, `page_size=16k`, `termux_apk_source=master`, commit app
-  `e2b18af…`, `release_tag=m19`) **en curso al corte**; `50363572856`
-  (dispatch accidental, `release_tag=m20exp`) cancelado. **No PASS 16 KiB**.
-- **B6**: sin medición nueva en teléfono (hardware no disponible); script
-  TX/`execve`/control negativo listo en `scripts/device-validate.sh` y
-  `dev/device-next-steps.md:161-224`, pero B6 **BLOQUEADO**.
+- **CI y 16 KiB**: `lint` `50363543873` sobre `789c24c` fue **failure solo
+  por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
+  (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, mismo parche
+  que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. Push
+  `69f8dca`: `lint` `50365987903` **en curso al corte**; runs previos `013f9b6`
+  (`lint` `50358528481`, `flake-eval` `50358528527`, `s2-package`
+  `50358528528`, `pages` `50358528686`) success del estado anterior y sin
+  relanzarse en pushes posteriores. Experimento `android-emulator`
+  `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`,
+  `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`):
+  **failure de entorno, NO PASS**; booteó con `PAGE_SIZE=16384`, kernel
+  `6.12.38-android16-5-gbb9513914902-ab13996879`, `sdk=36`, `release=16`,
+  fingerprint `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
+  (`docs/evidence/m20/pagesize-16k-50363603389.log`), pero `adb install` falló
+  `Requested internal only, but not enough space` porque `/data` era ~800 MB
+  (`204800 blocks`); scan fail-closed sin kernel BUG/panic. Fix `7b57129` en
+  `69f8dca` (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`,
+  `df /data`); reintento `50365998007` **en curso al corte**, sin PASS hasta
+  logs (`docs/evidence/m20/interim-16k-50363603389.txt`); `50363572856`
+  (dispatch accidental, `release_tag=m20exp`) cancelado.
+- **B6**: sin medición nueva en teléfono (hardware no disponible; `tx status`
+  offline); script TX/`execve`/control negativo listo en
+  `scripts/device-validate.sh` y `dev/device-next-steps.md:161-224`, pero B6
+  **BLOQUEADO**.

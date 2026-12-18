@@ -23,28 +23,42 @@ validado en teléfono físico):
   (`old == source`/`cur == source`) que no sanaban el journal; corregido en
   `scripts/termux-nix-activate` (Python y bash) con tests de regresión y la
   restauración del guion usa la generación real del perfil.
-- **M20 (corte documental 2026-12-18, `main` `789c24c`)**:
+- **M20 (corte documental 2026-12-18, rebasado sobre `main` `69f8dca`;
+  commits M20 en `789c24c`)**:
   - **B6/teléfono**: `scripts/device-validate.sh` queda listo para TX sin
     `run-as` (sonda `execve` directo con control negativo, `SHEBANG_LIMIT`,
     `SHEBANG_STORE`; `dev/device-next-steps.md:161-224`), pero **no hay
     medición nueva en teléfono** (hardware no disponible; `adb devices -l`
-    vacío / `tx: no hay dispositivo adb online`). M15/16 KiB y benchmark m19
-    en teléfono siguen **BLOQUEADOS**.
+    vacío / `tx: no hay dispositivo adb online`; **`tx status` offline**).
+    B6 sigue **BLOQUEADO** y M15/16 KiB y benchmark m19 en teléfono también.
   - **16 KiB**: `.github/workflows/android-emulator.yml` acepta `api_level`
     decimal 1–99 (`36.1`, `37.x`), registra `kernel=`/`fingerprint=` y hace
-    fail-closed de kernel BUG/panic/lmkd (`docs/16K-EMULATOR.md`). Experimento
+    fail-closed de kernel BUG/panic/lmkd (`docs/16K-EMULATOR.md`). Run
     `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`,
-    `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`)
-    **en curso al corte**; dispatch accidental `50363572856` cancelado. **No
-    se declara PASS del full 16 KiB**; el extracto archivado
-    `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
-    no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
-    `docs/16K-EMULATOR.md:21-57`).
+    `termux_apk_source=master`, commit app `e2b18af…`, `release_tag=m19`):
+    **failure de entorno, NO PASS**; arrancó con `PAGE_SIZE=16384`, kernel
+    `6.12.38-android16-5-gbb9513914902-ab13996879`, `sdk=36`, `release=16`,
+    fingerprint `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
+    (`docs/evidence/m20/pagesize-16k-50363603389.log`), pero `adb install`
+    falló `Requested internal only, but not enough space` por `/data` ~800 MB
+    (`204800 blocks`); el scan fail-closed no reportó kernel BUG/panic
+    (`docs/evidence/m20/interim-16k-50363603389.txt`). Fix `7b57129` en
+    `69f8dca` (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`,
+    `df /data`); reintento **`50365998007` en curso al corte**, sin resultado
+    ni PASS hasta logs; dispatch accidental `50363572856` cancelado. El
+    extracto archivado `docs/evidence/16k/panic-50241988373.txt` contiene
+    `vma_expand`/panic pero no la línea `mm/internal.h:1340` (diagnóstico
+    reportado, ver `docs/16K-EMULATOR.md:21-57`).
   - **Evidencia/CI**: `docs/evidence/m20/README.md` (validador de catálogo real
     x86_64/aarch64, dry-run de cache, tests locales); `lint` `50363543873`
-    sobre `789c24c` en curso al corte y runs previos `013f9b6` success
-    (`50358528481`/`50358528527`/`50358528528`/`50358528686`, estado anterior).
-    No hay `verified-s2` nuevos ni compatibilidad nixpkgs verificada.
+    sobre `789c24c` fue **failure solo por umbral RSS** del test
+    `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
+    corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) y reejecutado
+    `lint` **`50364392000` success** sobre `6ac84b9`; push `69f8dca`: `lint`
+    **`50365987903` en curso al corte**; runs previos `013f9b6` success
+    (`50358528481`/`50358528527`/`50358528528`/`50358528686`, estado anterior)
+    sin relanzarse en pushes posteriores. No hay `verified-s2` nuevos ni
+    compatibilidad nixpkgs verificada.
 - `mode=full` histórico m18: runs `49985348325`, `50008970975` y `50153305530`
   (más
   `50175027554`, citado en la sesión previa sin log adjunto en el repo):

@@ -3346,12 +3346,12 @@ del kernel panic 16 KiB.
 
 ## Sesión M20 (2026-12-18, cierre documental): ecosistema S2 Fase A, catálogo, compat externa, transacción, 16 KiB y dry-run
 
-**Objetivo**: documentar el corte M20 integrado en `main` `789c24c` con
-evidencia verificable y honesta, sin tocar código/workflows/site/pins/recetas
-y sin declarar PASS/verificaciones que no tengan log. La Release estable
-`v0.2.1-m19` y su pin permanecen intactos.
+**Objetivo**: documentar el corte M20 (base `main` `789c24c`, rebasado sobre
+`main` `69f8dca`) con evidencia verificable y honesta, sin tocar
+código/workflows/site/pins/recetas y sin declarar PASS/verificaciones que no
+tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
 
-### Commits en el rango `73afef8..789c24c` (sin cambios en este cierre documental)
+### Commits del corte M20 (base `73afef8`; rebase documental sobre `main` `69f8dca`)
 
 - `36759b1` feat(activate): fallos deterministas por fase y recuperación
   Python/Bash (`TERMUX_NIX_FAULT_AT`, 13 puntos SIGKILL; `tests/test_activation.py`).
@@ -3372,6 +3372,11 @@ y sin declarar PASS/verificaciones que no tengan log. La Release estable
   huérfanos.
 - `789c24c` fix(cache): agregador protege `tarball.url`/`flake.url` y acepta
   `remote-flake.json` sin tarball.
+- `6ac84b9` test(cache): cota RSS anti-amplificación 160 MiB compatible con
+  runners (mismo parche que `54cfd4e`; `tests/test_cache_reachability.py`).
+- `69f8dca` ci(android-emulator): userdata AVD 4 GiB (`disk.dataPartition.size=4096M`,
+  cache v2, `-wipe-data`) y log `df /data` para 16 KiB; `docs/16K-EMULATOR.md`
+  con el resultado de `50363603389` (fallo de entorno, no PASS).
 
 ### Comandos y salida real
 
@@ -3425,24 +3430,49 @@ y sin declarar PASS/verificaciones que no tengan log. La Release estable
   `cache-reachability-dry-run.json` sha256
   `a6438ca53705dcff1c81c7fce14bc21ae3a08c341cb5ea0455e5fbe27840263c`.
 - Documentación creada/actualizada: `docs/M20-ECOSYSTEM.md`,
-  `docs/evidence/m20/README.md` + 4 ficheros de evidencia, `README.md`,
-  `HANDOFF.md`, `PROGRESS.md`, `BLOCKERS.md`, `docs/EXTERNAL-COMPATIBILITY.md`,
-  `docs/CATALOG-SYNC.md`, `docs/REMOTE-CACHE.md`, `docs/S2-PACKAGES.md`,
-  `docs/S2-AUTONOMY.md`, `docs/COMPATIBILITY.md` (cita B6 corregida y filas
-  M20), `docs/TESTING-MATRIX.md`, `docs/TESTING-RESULTS.md`,
-  `docs/ANDROID-VALIDATION.md`.
+  `docs/evidence/m20/README.md` + 6 ficheros de evidencia (incluidos
+  `pagesize-16k-50363603389.log` y `interim-16k-50363603389.txt`),
+  `README.md`, `HANDOFF.md`, `PROGRESS.md`, `BLOCKERS.md`,
+  `docs/EXTERNAL-COMPATIBILITY.md`, `docs/CATALOG-SYNC.md`,
+  `docs/REMOTE-CACHE.md`, `docs/S2-PACKAGES.md`, `docs/S2-AUTONOMY.md`,
+  `docs/COMPATIBILITY.md` (cita B6 corregida y filas M20),
+  `docs/TESTING-MATRIX.md`, `docs/TESTING-RESULTS.md`,
+  `docs/ANDROID-VALIDATION.md`, `docs/16K-EMULATOR.md`.
 
-### CI y estados en curso al corte
+### CI y estados al corte (rebase sobre `main` `69f8dca`)
 
-- `lint` `50363543873` sobre `789c24c`: **en curso al corte** (pendiente de
-  resultado).
-- Runs previos sobre `013f9b6`: `lint` `50358528481`, `flake-eval`
-  `50358528527`, `s2-package` `50358528528`, `pages` `50358528686`: todos
-  success (estado anterior; no sustituyen la validación de los commits M20).
-- Experimento 16 KiB `50363603389`: `mode=full`, `api_level=36.1`,
+- `lint` `50363543873` sobre `789c24c`: **failure solo por umbral RSS** del
+  test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
+  sin fallo funcional; corregido en `6ac84b9` subiendo la cota
+  anti-amplificación a `160 MiB` (mismo parche que `54cfd4e`, baseline de
+  Python del runner 60–70 MiB) y reejecutado `lint` **`50364392000` success**
+  sobre `6ac84b9`.
+- Push `69f8dca`: `lint` **`50365987903` en curso al corte** (resultado
+  pendiente). `s2-package`/`flake-eval`/`pages` ya verdes sobre `013f9b6`
+  (`50358528528`/`50358528527`/`50358528686`; `lint` `50358528481`), sin
+  relanzarse en pushes posteriores y del estado anterior.
+- Experimento 16 KiB `50363603389` (`mode=full`, `api_level=36.1`,
   `page_size=16k`, `termux_apk_source=master`, commit app `e2b18af…`,
-  `release_tag=m19`: **en curso al corte**; no se declara PASS. Un dispatch
-  accidental `50363572856` con `release_tag` erróneo (`m20exp`) fue cancelado.
+  `release_tag=m19`): **failure de entorno, no PASS**. Arrancó con
+  `PAGE_SIZE=16384`, kernel
+  `6.12.38-android16-5-gbb9513914902-ab13996879`, `sdk=36`, `release=16`,
+  fingerprint
+  `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
+  (copia `docs/evidence/m20/pagesize-16k-50363603389.log`, 269 B, sha256
+  `382aedb23edaba3f4c572e41c3c405281d970096f39534f02fcf61c3d1f9f2f9`), pero
+  `adb install` falló `Requested internal only, but not enough space` porque
+  `/data` del AVD era ~800 MB (`204800 blocks`). El scan fail-closed no
+  reportó kernel BUG/panic (`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'`
+  sobre `emulator.log` y `logcat.txt` = 0); `dmesg` bajo `run-as` da
+  `klogctl: Permission denied`. Resumen en
+  `docs/evidence/m20/interim-16k-50363603389.txt`; `emulator.log`/`logcat.txt`
+  (4.2 MB/6 MB) no se versionan.
+- Fix `7b57129` integrado en `69f8dca` (`disk.dataPartition.size=4096M`,
+  cache v2, `-wipe-data`, `df /data` en `pagesize.log`). Reintento
+  **`50365998007`** (`mode=full`, `api_level=36.1`, `page_size=16k`,
+  `release_tag=m19`) **en curso al corte**; sin resultado ni PASS hasta logs.
+- Dispatch accidental `50363572856` con `release_tag` erróneo (`m20exp`)
+  cancelado.
 
 ### Fallos, causa raíz y limitaciones
 
@@ -3452,13 +3482,23 @@ y sin declarar PASS/verificaciones que no tengan log. La Release estable
 - `compat-audit.py`: solo tests locales Python; no hay `nix` en este host, no
   se ejecutó `nix derivation show`/build real/AVD; límite de rutas pegadas a
   bandera (`-I/bin/sh`) documentado en `docs/EXTERNAL-COMPATIBILITY.md`.
-- B6 sigue **BLOQUEADO** por hardware no disponible (sin medición nueva en
-  teléfono; `adb devices -l` vacío / `tx: no hay dispositivo adb online`).
-- 16 KiB: no hay PASS del `mode=full` completo; el extracto archivado
+- B6 sigue **BLOQUEADO** por hardware no disponible (`tx status` offline, sin
+  medición nueva en teléfono; `adb devices -l` vacío / `tx: no hay dispositivo
+  adb online` en el corte previo).
+- 16 KiB: `50363603389` fue **failure de entorno, no PASS** (`/data` ~800 MB;
+  `Requested internal only, but not enough space`), con arranque 16 KiB/kernel
+  6.12.38 correcto y scan fail-closed sin kernel BUG/panic (`emu/logcat`
+  conteo 0; `docs/evidence/m20/pagesize-16k-50363603389.log` y
+  `interim-16k-50363603389.txt`). Fix `7b57129` en `69f8dca`; reintento
+  `50365998007` en curso al corte, sin PASS hasta logs. El extracto archivado
   `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
   no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
-  `docs/16K-EMULATOR.md:21-57`). El experimento `api_level=36.1` queda en
-  curso; los criterios PASS/FAIL están en `docs/16K-EMULATOR.md`.
+  `docs/16K-EMULATOR.md:21-57`). Criterios PASS/FAIL en
+  `docs/16K-EMULATOR.md`.
+- `lint` `50363543873` falló solo por umbral RSS del test
+  `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
+  corregido con cota 160 MiB en `6ac84b9` (parche `54cfd4e`); `lint`
+  `50364392000` success sobre `6ac84b9`.
 - `s2-plan.py`/`s2-align.py` no generan derivaciones ni verifican runtime;
   no hay `verified-s2` nuevos ni conversión masiva.
 - `cache-reachability.py` es solo dry-run sin borrado; no sustituye la
@@ -3466,10 +3506,9 @@ y sin declarar PASS/verificaciones que no tengan log. La Release estable
 
 ### Siguiente paso
 
-- Añadir en follow-up los run IDs/resultados finales de `lint`
-  `50363543873` (y demás CI M20) y del experimento 16 KiB `50363603389`,
-  archivando logs y actualizando `docs/evidence/m20/README.md`,
-  `docs/TESTING-RESULTS.md`, `docs/ANDROID-VALIDATION.md`, `HANDOFF.md` y
-  `BLOCKERS.md`. No declarar PASS sin revisar `pagesize.log`
-  (`kernel=6.12.x`) y `emulator.log`; B6 sigue bloqueado hasta medición real
-  en teléfono.
+- Añadir en follow-up los resultados finales de `lint` `50365987903` (sobre
+  `69f8dca`) y del reintento 16 KiB `50365998007`, archivando logs y
+  actualizando `docs/evidence/m20/README.md`, `docs/TESTING-RESULTS.md`,
+  `docs/ANDROID-VALIDATION.md`, `HANDOFF.md` y `BLOCKERS.md`. No declarar
+  PASS sin revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log`; B6
+  sigue bloqueado hasta medición real en teléfono (`tx status` offline).
