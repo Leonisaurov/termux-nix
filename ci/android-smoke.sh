@@ -75,11 +75,11 @@ if [ "${SMOKE_LOCAL_ONLY:-0}" = 1 ]; then
         bad "nix eval local"
         cat "$TERMUX_HOME/smoke/eval.err"
     fi
-    if "$NIX" eval --raw --expr 'builtins.currentSystem' 2>"$TERMUX_HOME/smoke/system.err" \
-            | grep -qx 'x86_64-android'; then
-        ok "nix eval currentSystem=x86_64-android"
+    if "$NIX" eval --raw --expr 'builtins.storeDir' 2>"$TERMUX_HOME/smoke/system.err" \
+            | grep -qx "$STORE"; then
+        ok "nix eval builtins.storeDir=$STORE"
     else
-        bad "nix eval currentSystem"
+        bad "nix eval builtins.storeDir"
         cat "$TERMUX_HOME/smoke/system.err"
     fi
 else
