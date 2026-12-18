@@ -230,7 +230,7 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         self.assertIn("pkg update", text)
         self.assertIn("nix flake metadata", text)
         self.assertIn("nix flake show --all-systems", text)
-        self.assertIn("nix flake check --no-build", text)
+        self.assertIn("nix flake check --all-systems", text)
         self.assertIn("nix run", text)
         self.assertIn("nix flake init", text)
         self.assertIn("nix flake lock", text)

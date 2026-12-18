@@ -98,7 +98,8 @@ if [ -z "${NIX_CONFIG:-}" ]; then
     # bastante y en el AVD de 2 GB se ha visto un builder muerto por SIGKILL
     # (presión de memoria) con 4 sustituciones simultáneas.
     export NIX_CONFIG="http-connections = 2
-max-substitution-jobs = 2
+max-substitution-jobs = 1
+max-jobs = 1
 http2 = false
 connect-timeout = 10
 stalled-download-timeout = 30
@@ -890,9 +891,23 @@ open(out, "w", encoding="utf-8").write(
         .replace("__VERSION__", version))
 PY
         zbuild_log="$work/zlib131-build.log"
-        zlib131_out=$(timeout 600 nix build --no-link --print-out-paths \
-            "path:$zp#zlib131" 2> "$zbuild_log") \
-            || { bad "nix build zlib $zver falló/agotó timeout"; tail -n 40 "$zbuild_log" || true; zlib131_out=""; }
+        zlib131_out=""
+        for zattempt in 1 2; do
+            if zlib131_out=$(timeout 600 nix build --no-link --print-out-paths \
+                    "path:$zp#zlib131" 2> "$zbuild_log"); then
+                break
+            fi
+            zlib131_out=""
+            if [ "$zattempt" -eq 1 ] && grep -q 'signal 9 (Killed)' "$zbuild_log"; then
+                echo "aviso: builder de zlib $zver matado (señal 9); reintento único" >&2
+                continue
+            fi
+            break
+        done
+        if [ -z "$zlib131_out" ]; then
+            bad "nix build zlib $zver falló/agotó timeout"
+            tail -n 40 "$zbuild_log" || true
+        fi
         if [ -n "$zlib131_out" ] && [ -d "$zlib131_out/lib" ]; then
             ok "zlib $zver real construida en AVD: $zlib131_out"
             adapt_root "zlib131" "$zlib131_out" || true

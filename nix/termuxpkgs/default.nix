@@ -120,6 +120,17 @@ let
     "gdbm"
     "python"
     "resolv-conf"
+    # Cierre de cmake en el catálogo: binarios S1 con RUNPATH a $PREFIX/lib
+    # necesitan sus .so en LD_LIBRARY_PATH del builder.
+    "jsoncpp"
+    "libarchive"
+    "libcurl"
+    "libnghttp2"
+    "libnghttp3"
+    "libngtcp2"
+    "libssh2"
+    "libuv"
+    "rhash"
   ];
 
   runtimePresent = builtins.filter
@@ -640,7 +651,8 @@ TERMUXPKGS_PY_APP_EOF
     let
       f =
         if builtins.isFunction fn then fn
-        else throw "termuxpkgs.callPackage: se esperaba una función Nix";
+        else if builtins.isPath fn || builtins.isString fn then import fn
+        else throw "termuxpkgs.callPackage: se esperaba una función o ruta Nix";
       fargs = builtins.functionArgs f;
       provided = autoArgs // suppliedArgs;
       selected = builtins.intersectAttrs fargs provided;

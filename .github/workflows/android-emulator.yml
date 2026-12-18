@@ -176,7 +176,7 @@ jobs:
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           nohup "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
-            -gpu swiftshader_indirect -no-snapshot -accel on -memory 2048 \
+            -gpu swiftshader_indirect -no-snapshot -accel on -memory 3072 \
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "emulator lanzado; esperando al dispositivo"
           for i in $(seq 1 120); do

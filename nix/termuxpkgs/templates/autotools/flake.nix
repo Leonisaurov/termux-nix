@@ -22,6 +22,7 @@
         installPhase = ''
           mkdir -p "$out"
           cp -a ${catalog.autoconf.outPath}/. "$out"/
+          chmod -R u+w "$out"
           cp -a ${catalog.automake.outPath}/. "$out"/
           chmod -R u+w "$out"
           grep -Il '/data/data/com.termux/files/usr' -r "$out" | while IFS= read -r f; do
