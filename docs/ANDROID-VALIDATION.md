@@ -197,8 +197,16 @@ código de salida si falla. Operaciones medidas: `pkg_update`,
 `pkg_remove_ripgrep`, `pkg_install_ripgrep_warm`, `pkg_remove_hello`,
 `pkg_rollback` (incluye activación de generación existente),
 `nix_profile_add_ripgrep`, `activation_activate` (motor de activación sobre la
-generación actual, si `termux-nix` está en PATH) y `nix_store_gc`. Al final
-imprime el TSV y un resumen legible, y termina con
+generación actual, si `termux-nix` está en PATH) y `nix_store_gc`. Además de
+las mediciones focalizadas: `pkg_upgrade_noop_large_profile`, instalación/retiro
+y rollback de `neovim` con perfil grande (`pkg_install_neovim_large_profile`,
+`pkg_remove_neovim_large_profile`, `pkg_rollback_large_profile`,
+`activation_large_profile`), `s2_ripgrep_build_run` (resolver
+`termux#s2-ripgrep` y ejecutarlo con `env -i PATH=/system/bin` si el flake
+publicado lo expone) y `pkg_upgrade_real_fixture`/`pkg_rollback_fixture`
+(fixture local v1/v2 de `foo` con el patrón de la fase D). Las filas no
+aplicables se registran como SKIP honesto con 0.000 s y la misma estructura de
+tres columnas. Al final imprime el TSV y un resumen legible, y termina con
 `RESULTADO: BENCH OK` o `RESULTADO: BENCH FAILS=N`.
 
 Notas de interpretación:

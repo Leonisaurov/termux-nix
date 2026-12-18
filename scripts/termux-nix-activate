@@ -192,6 +192,7 @@ import errno
 import hashlib
 import os
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -313,6 +314,9 @@ class Ctx(object):
                 if item:
                     self.prot.append(os.fsdecode(item))
         self.parent_cache = {}
+        # Directorios ya confirmados por check_parent/ensure_dirs: evita un
+        # isdir por fichero en activaciones grandes con padres compartidos.
+        self.known_dirs = set()
 
     def close(self):
         try:
@@ -343,19 +347,29 @@ class Ctx(object):
         if ok:
             p = self.prefix + '/' + parent_rel
             try:
-                if os.path.islink(p):
-                    ok = False
-                elif os.path.lexists(p) and not os.path.isdir(p):
-                    ok = False
+                st = os.lstat(p)
+            except FileNotFoundError:
+                st = None
             except OSError:
+                st = False
+            if st is False:
                 ok = False
+            elif st is not None:
+                if stat.S_ISLNK(st.st_mode):
+                    ok = False
+                elif not stat.S_ISDIR(st.st_mode):
+                    ok = False
+                else:
+                    self.known_dirs.add(p)
         self.parent_cache[parent_rel] = ok
         return ok
 
     def ensure_dirs(self, parent_abs):
+        if parent_abs in self.known_dirs:
+            return
         missing = []
         d = parent_abs
-        while not os.path.isdir(d):
+        while d not in self.known_dirs and not os.path.isdir(d):
             missing.append(d)
             nd = os.path.dirname(d)
             if nd == d:
@@ -365,7 +379,10 @@ class Ctx(object):
         for d in missing:
             if not self.dry:
                 os.mkdir(d)
+                self.known_dirs.add(d)
             self.rec('dir', d, b'-')
+        if not missing and os.path.isdir(parent_abs):
+            self.known_dirs.add(parent_abs)
 
 
 def replace_symlink(source, target):
@@ -416,10 +433,12 @@ def common_link_file(ctx, source, rel):
     if not ctx.check_parent(parent_rel):
         return False
     try:
-        islink = os.path.islink(target)
+        st = os.lstat(target)
+    except FileNotFoundError:
+        st = None
     except OSError:
         return False
-    if islink:
+    if st is not None and stat.S_ISLNK(st.st_mode):
         try:
             old = os.readlink(target)
         except OSError:
@@ -440,7 +459,7 @@ def common_link_file(ctx, source, rel):
             ctx.rec('relink', target, source, old)
             return True
         return False
-    if os.path.lexists(target):
+    if st is not None:
         return False
     ctx.ensure_dirs(os.path.dirname(target))
     if not ctx.dry:
@@ -646,13 +665,29 @@ def rel_from_gen(source, dir_):
     return source[len(pre):] if source.startswith(pre) else source
 
 
-def gen_target_lines(dir_, store, cstore, sources):
+def _realpath_cached(source, cache):
+    if cache is not None:
+        try:
+            link = os.readlink(source)
+        except OSError:
+            link = None
+        if link is not None and link.startswith('/'):
+            if link in cache:
+                return cache[link]
+            real = realpath_f(source)
+            if real is not None:
+                cache[link] = real
+            return real
+    return realpath_f(source)
+
+
+def gen_target_lines(dir_, store, cstore, sources, rp_cache=None):
     out = []
     for source in sources:
         rel = rel_from_gen(source, dir_)
         if rel.startswith('nix-support/'):
             continue
-        real = realpath_f(source)
+        real = _realpath_cached(source, rp_cache)
         if real is None:
             continue
         pkg = pkg_dir(real, dir_, store, cstore)
@@ -668,19 +703,26 @@ def write_lines(path, lines):
                 f.write(b'\n')
 
 
+_PKG_NAME_CACHE = {}
+
+
 def pkg_name(pdir):
+    if pdir in _PKG_NAME_CACHE:
+        return _PKG_NAME_CACHE[pdir]
     meta = pdir + '/nix-support/termux-meta'
-    if not os.path.isfile(meta):
-        return ''
-    try:
-        with open(meta, 'rb') as f:
-            data = f.read()
-    except OSError:
-        return ''
-    for line in data.split(b'\n'):
-        if line.startswith(b'pkg='):
-            return os.fsdecode(line[4:])
-    return ''
+    name = ''
+    if os.path.isfile(meta):
+        try:
+            with open(meta, 'rb') as f:
+                data = f.read()
+        except OSError:
+            data = b''
+        for line in data.split(b'\n'):
+            if line.startswith(b'pkg='):
+                name = os.fsdecode(line[4:])
+                break
+    _PKG_NAME_CACHE[pdir] = name
+    return name
 
 
 def readonly_conffiles_raw(path, prefix):
@@ -768,10 +810,11 @@ def mode_delta_plan(argv):
     with open(ctx + '.files', 'wb') as f:
         for source in files:
             f.write(os.fsencode(source) + b'\0')
+    rp_cache = {}
     old_lines = sorted(set(gen_target_lines(
-        upgrade_from, store, cstore, iter_gen_files(upgrade_from))))
+        upgrade_from, store, cstore, iter_gen_files(upgrade_from), rp_cache)))
     new_lines = sorted(set(gen_target_lines(
-        generation, store, cstore, files)))
+        generation, store, cstore, files, rp_cache)))
     write_lines(ctx + '.old', [l + b'\n' for l in old_lines])
     write_lines(ctx + '.new', [l + b'\n' for l in new_lines])
     old_set = set(old_lines)
@@ -931,9 +974,8 @@ def mode_unlink_delta(argv):
         b_files.add(rel_from_gen(source, generation))
     ctx = Ctx(prefix, store, recfile, dry, protected_file)
     try:
-        for rel in sorted(state.keys(), key=os.fsencode):
-            if rel in b_files:
-                continue
+        for rel in sorted((r for r in state if r not in b_files),
+                          key=os.fsencode):
             st = state.get(rel)
             target = prefix + '/' + rel
             if st == 'diverted':
@@ -1246,6 +1288,55 @@ def mode_diff_run(argv):
                   os.fsencode(argv[3]), os.fsencode(argv[4]))
 
 
+def mode_compact(argv):
+    # compact journal: conserva la última aparición de cada path en su orden
+    # original (misma semántica que el bucle bash de compact_journal).
+    journal = os.fsencode(argv[0])
+    header = b'kind\tpath\tsource\tsha256\tbackup'
+    tmp = journal + (b'.compact.%d' % os.getpid())
+    try:
+        with open(journal, 'rb') as f:
+            data = f.read()
+        content = data.split(b'\n')
+        if content and content[-1] == b'':
+            content.pop()
+        lines = len(content)
+        if lines < 1 or content[0] != header or lines <= 5000:
+            return 0
+        last = {}
+        rels = {}
+        for i in range(1, lines):
+            line = content[i]
+            if line == header:
+                continue
+            idx = line.find(b'\t')
+            rest = line[idx + 1:] if idx >= 0 else line
+            idx2 = rest.find(b'\t')
+            rel = rest[:idx2] if idx2 >= 0 else rest
+            rels[i] = rel
+            last[rel] = i
+        uniq = len(last)
+        if uniq <= 0 or lines <= uniq + 1000:
+            return 0
+        with open(tmp, 'wb') as out:
+            out.write(header + b'\n')
+            for i in range(1, lines):
+                line = content[i]
+                if line == header:
+                    continue
+                if last.get(rels[i]) == i:
+                    out.write(line + b'\n')
+        os.replace(tmp, journal)
+        note_s('journal compactado: %d -> %d entradas' % (lines, uniq))
+    except OSError:
+        try:
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
+    return 0
+
+
 def main():
     mode = sys.argv[1]
     argv = sys.argv[2:]
@@ -1271,6 +1362,8 @@ def main():
         mode_diff(argv)
     elif mode == 'diff-run':
         mode_diff_run(argv)
+    elif mode == 'compact':
+        mode_compact(argv)
     else:
         raise SystemExit('modo desconocido: %s' % mode)
 
@@ -1777,11 +1870,15 @@ run_maint_all() { # package-list-file script phase required
 # ningún script que vaya a correr.
 maint_any() { # package-list-file script...
     local list=$1 script pkg
+    local -A seen=()
     shift
     [ -f "$list" ] || return 1
     for script in "$@"; do
+        seen=()
         while IFS= read -r pkg; do
             [ -n "$pkg" ] || continue
+            [ -z "${seen[$pkg]+x}" ] || continue
+            seen[$pkg]=1
             [ -f "$pkg/nix-support/control/$script" ] && return 0
         done < "$list"
     done
@@ -2070,6 +2167,11 @@ compact_journal() {
     local -A last=()
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ -f "$JOURNAL" ] || return 0
+    # Fast path en Python cuando hay PY_HELPER (mismo resultado que el bucle
+    # bash); el fallback usa solo builtins para un prefijo mínimo.
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" compact "$JOURNAL" && return 0
+    fi
     # Solo builtins: el motor debe sobrevivir a un prefijo mínimo (el test
     # test_engine_survives_replacing_its_own_tools corre sin wc/awk).
     mapfile -t content < "$JOURNAL" || return 0

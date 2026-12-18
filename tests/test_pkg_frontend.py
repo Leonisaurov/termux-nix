@@ -447,6 +447,67 @@ class PkgFrontendTests(unittest.TestCase):
             f"bar\t2.0\t{bar}",
         ])
 
+    def test_sync_own_tools_sin_cargar_catalogo_si_meta_presente(self):
+        tn = self.store / ("9" * 32 + "-termux-termux-nix-1.0-x86_64")
+        (tn / "nix" / "bin").mkdir(parents=True)
+        (tn / "nix" / "bin" / "termux-nix-activate").write_text("#!/bin/sh\n")
+        (tn / "nix-support").mkdir()
+        (tn / "nix-support" / "termux-meta").write_text(
+            "pkg=termux-nix\nversion=1.0\narch=x86_64\n")
+        state = self.prefix / "termux-nix-profile.txt"
+        state.write_text(f"{tn}\n")
+        fake = (self.prefix / "nix/var/nix/profiles/default/bin/nix-env")
+        fake.write_text(
+            "#!/bin/sh\n"
+            "case \"$*\" in\n"
+            f"  *--out-path*) cat '{state}' ;;\n"
+            "  *) exit 0 ;;\n"
+            "esac\n")
+        fake.chmod(0o755)
+        log = self.prefix / "catalog-loaded.log"
+        proc = self.run_sourced(
+            "catalog_load_once() { echo called >> \"$CATALOG_LOG\"; return 1; }\n"
+            "sync_own_tools\n"
+            f'[ -f "{self.prefix}/nix/bin/termux-nix-activate" ] && echo COPIED\n'
+            f'[ -f "{self.prefix}/nix/etc/termux-nix-activate" ] || true',
+            env={"CATALOG_LOG": str(log)})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("COPIED", proc.stdout)
+        self.assertFalse(log.exists(),
+                         "sync_own_tools no debe cargar el catálogo completo")
+
+    def test_verify_transaction_perfil_grande_conflicto_y_deps(self):
+        # Perfil previo de 24 paquetes con meta/depends compartidos: ejercita
+        # las cachés de meta/control de verify_transaction sin cambiar la
+        # semántica (una dependencia insatisfecha se sigue rechazando).
+        import subprocess as sp
+        src = SCRIPT.read_text().rsplit("\nmain ", 1)[0]
+        paths = []
+        for i in range(24):
+            name = f"pkg{i:02d}"
+            p = self.store_pkg(
+                f"{i:02d}" + "a" * 30 + f"-termux-{name}-1.0-x86_64", name,
+                "1.0", {"depends": "libbase\n"})
+            paths.append(p)
+        lib = self.store_pkg("ff" + "b" * 30 + "-termux-libbase-1.0-x86_64",
+                             "libbase", "1.0")
+        paths.append(lib)
+        prev = self.prefix / "prev.tsv"
+        prev.write_text("".join(f"pkg{i:02d}\t1.0\t{paths[i]}\n"
+                                for i in range(24))
+                        + f"libbase\t1.0\t{lib}\n")
+        catalog = self.prefix / "nix" / "etc" / "catalog.tsv"
+        catalog.write_text(catalog.read_text()
+                           + f"libbase\t1.0\t{lib}\n")
+        bad = self.store_pkg("ee" + "c" * 30 + "-termux-bad-1.0-x86_64",
+                             "bad", "1.0", {"depends": "libmissing\n"})
+        script = src + '\nverify_transaction "$1" "$2" "$3"\n'
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = sp.run(["bash", "-c", script, "bash", str(prev), str(lib),
+                       str(bad)], capture_output=True, text=True, env=env)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("dependencia: bad requiere libmissing", proc.stderr)
+
     def test_timing_solo_con_TERMUX_NIX_TIMING(self):
         off = self.run_pkg("upgrade")
         on = subprocess.run(

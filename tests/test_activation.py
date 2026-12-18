@@ -659,6 +659,49 @@ class DeltaTests(ActivationBase):
         self.assertIn("debe estar en", result.stderr)
         self.assertTrue((self.prefix / "bin/old").is_symlink())
 
+    def test_delta_muchos_ficheros_mismo_paquete_y_rollback(self):
+        # Ejercita las cachés del plan/delta: muchos targets del mismo paquete
+        # (termux-meta/realpath) y enlaces en directorios compartidos.
+        pkg = self.store / ("a" * 32 + "-termux-big-1.0-x86_64")
+        (pkg / "nix-support" / "control").mkdir(parents=True)
+        (pkg / "nix-support" / "termux-meta").write_text(
+            "pkg=big\nversion=1.0\narch=x86_64\n")
+        (pkg / "nix-support" / "control" / "conffiles").write_text(
+            f"{self.prefix}/etc/big.conf\n")
+        files = {}
+        for i in range(160):
+            rel = f"share/big/dir{i % 8}/f{i:03d}"
+            path = pkg / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"#{i}\n")
+            files[rel] = path
+        (pkg / "etc").mkdir()
+        (pkg / "etc/big.conf").write_text("conf\n")
+        files["etc/big.conf"] = pkg / "etc/big.conf"
+
+        a = self.store / "aaa-big-a"
+        b = self.store / "bbb-big-b"
+        for gen, take in ((a, 120), (b, 160)):
+            entries = list(files.items())[:take]
+            entries.append(("etc/big.conf", pkg / "etc/big.conf"))
+            for rel, target in entries:
+                dst = gen / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.symlink_to(target)
+        self.run_engine(a)
+        self.run_engine(b, "--upgrade-from", str(a))
+        for rel in list(files)[120:]:
+            if rel == "etc/big.conf":
+                continue
+            self.assertTrue((self.prefix / rel).is_symlink())
+            self.assertEqual(os.readlink(self.prefix / rel),
+                             str(b / rel))
+        self.assertEqual((self.prefix / "etc/big.conf").read_text(), "conf\n")
+        self.run_engine(rollback=True)
+        for rel in files:
+            self.assertFalse((self.prefix / rel).exists()
+                             or (self.prefix / rel).is_symlink())
+
 
 class MaintenanceTests(ActivationBase):
     """Scripts preinst/postinst/prerm/postrm por paquete."""
@@ -2108,6 +2151,34 @@ class FastPathTests(unittest.TestCase):
             counts[tag] = len(log.read_text().splitlines())
         self.assertLess(counts["fast"], 20)
         self.assertGreaterEqual(counts["slow"], count)
+
+    def test_compact_journal_python_y_fallback_equivalen(self):
+        # El fast path Python de compact_journal debe dejar exactamente el
+        # mismo journal que el fallback bash (última operación por path).
+        header = "kind\tpath\tsource\tsha256\tbackup"
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            gen_a = self.generation(store, "aaa-a", {"bin/tool": "a"})
+            self.run_engine(env, journal, gen_a)
+            lines = []
+            for _ in range(3000):
+                lines.append(header)
+                lines.append(
+                    f"present\t{prefix}/bin/tool\t{gen_a}/bin/tool\t-\t-")
+            with journal.open("a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+            gen_b = self.generation(store, "bbb-b", {"bin/tool": "b"})
+            self.run_engine(env, journal, gen_b,
+                            "--upgrade-from", str(gen_a))
+            raw = journal.read_text(encoding="utf-8")
+            self.assertTrue(raw.startswith(header + "\n"))
+            self.assertLess(len(raw.splitlines()), 50)
+            results[tag] = raw.replace(str(prefix), "<PREFIX>").replace(
+                str(self.base / tag), "<RUN>")
+        self.assertEqual(results["fast"], results["slow"])
 
 
 if __name__ == "__main__":

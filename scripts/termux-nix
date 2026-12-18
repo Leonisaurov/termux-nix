@@ -851,11 +851,11 @@ activation_engine() {
 # resincroniza (vuelve a los scripts de esa generación).
 sync_own_tools() {
     local p f tmp name
-    catalog_load_once || true
     profile_load || return 0
     for p in "${_PROFILE_PATHS[@]}"; do
-        # Mapa path→name ya cargado; termux-meta solo para paths que no
-        # están en el catálogo (sin subshell).
+        # resolve_package_name lee termux-meta (builtin) y solo cae al
+        # catálogo en memoria si el path no lo trae: no forzar la carga del
+        # catálogo completo (3067 líneas) en cada operación de perfil.
         name=${_CATALOG_NAME_BY_PATH[$p]:-}
         if [ -z "$name" ]; then
             resolve_package_name "$p" || continue
@@ -1225,19 +1225,26 @@ def satisfies(ver, op, wanted):
             '!=': c != 0, '<>': c != 0, '>=': c >= 0, '>>': c > 0, '>': c >= 0}.get(op, False)
 
 DEP = re.compile(r"([a-z0-9][a-z0-9+._-]*)(?::[a-z0-9-]+)?\s*(?:\((<<|<=|=|>=|>>|<>|<|>)\s*([^)]+)\))?")
+_field_cache = {}
+_meta_cache = {}
 def field(path, name):
+    key = (str(path), name)
+    if key in _field_cache: return _field_cache[key]
     f = Path(path) / 'nix-support' / 'control' / name
     groups = []
-    if not f.is_file(): return groups
-    for tok in f.read_text(errors='replace').split(','):
-        alts = []
-        for alt in tok.split('|'):
-            m = DEP.match(alt.strip())
-            if m: alts.append((m.group(1), m.group(2), (m.group(3) or '').strip() or None))
-        if alts: groups.append(alts)
+    if f.is_file():
+        for tok in f.read_text(errors='replace').split(','):
+            alts = []
+            for alt in tok.split('|'):
+                m = DEP.match(alt.strip())
+                if m: alts.append((m.group(1), m.group(2), (m.group(3) or '').strip() or None))
+            if alts: groups.append(alts)
+    _field_cache[key] = groups
     return groups
 
 def meta(path):
+    key = str(path)
+    if key in _meta_cache: return _meta_cache[key]
     name = Path(path).name.split('-', 1)[-1]
     ver = '0'
     f = Path(path) / 'nix-support' / 'termux-meta'
@@ -1245,6 +1252,7 @@ def meta(path):
         for line in f.read_text(errors='replace').splitlines():
             if line.startswith('pkg='): name = line[4:]
             elif line.startswith('version='): ver = line[8:]
+    _meta_cache[key] = (name, ver)
     return name, ver
 
 catalog = {}
@@ -2366,9 +2374,9 @@ pkg_upgrade_modern() {
             rm -f "$prev_snap" "$links_before"
             die "falló completar el cierre en upgrade; perfil revertido"
         fi
+        profile_paths_invalidate
     fi
     tx_cleanup_intermediate "$links_before"
-    profile_paths_invalidate
     timing_mark install
     profile_load || true
     new_paths=("${_PROFILE_PATHS[@]}")

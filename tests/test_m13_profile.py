@@ -712,6 +712,28 @@ class PkgModernTests(ModernBase):
         self.assertEqual(paths, sorted([str(hello), str(dep1)]))
         self.assertTrue((self.prefix / "bin" / "hello").is_symlink())
 
+    def test_upgrade_sin_cierre_no_repite_profile_list(self):
+        # Sin dependencias nuevas, el upgrade reutiliza la caché del perfil
+        # tras el add final: no debe lanzar un `nix profile list` extra.
+        hello, _dep = self.install_base_hello()
+        self.run_pkg("install", "hello")
+        hello2 = self.add_pkg("hello", "2.13.0",
+                              "d" * 32 + "-termux-hello-2.13.0-1-x86_64",
+                              files={"hello": "#!/bin/sh\necho hello2\n"})
+        self.set_catalog([("hello", "2.13.0", hello2)])
+        self.set_flake_map([("hello", "2.13.0", hello2)])
+        self.set_closure({str(hello2): [], str(hello): []})
+        self.clear_log()
+        out = self.run_pkg("upgrade")
+        self.assertIn("actualiza hello", out.stdout)
+        lists = [e for e in self.log_entries()
+                 if e.get("cmd") == "profile list"]
+        self.assertLessEqual(len(lists), 2,
+                             f"profile list redundante en upgrade: {lists}")
+        manifest = self.profile_json()
+        self.assertEqual(manifest["elements"]["hello"]["storePaths"],
+                         [str(hello2)])
+
 
 class HookTests(ModernBase):
     def setUp(self):
@@ -1047,6 +1069,51 @@ class AndroidFullMatrixTests(unittest.TestCase):
             "solapamiento",
         ):
             self.assertIn(needle, self.text)
+
+
+class AndroidBenchTests(unittest.TestCase):
+    """Aserciones estáticas de los benchmarks focalizados (android-bench.sh)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.script_path = ROOT / "ci" / "android-bench.sh"
+        cls.text = cls.script_path.read_text()
+
+    def test_sintaxis_bash(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash no disponible")
+        r = subprocess.run([bash, "-n", str(self.script_path)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ops_focalizadas_y_tsv_compatible(self):
+        for needle in (
+            "skip_bench()",
+            "catalog_has()",
+            "pkg_upgrade_noop_large_profile",
+            "pkg_install_neovim_large_profile",
+            "pkg_remove_neovim_large_profile",
+            "pkg_rollback_large_profile",
+            "activation_large_profile",
+            "s2_ripgrep_build_run",
+            "termux#s2-ripgrep",
+            "env -i PATH=/system/bin",
+            "pkg_upgrade_real_fixture",
+            "pkg_rollback_fixture",
+            "bench_fx_write_flake",
+            "bench_fx_write_snapshot",
+            "bench_fx_set_current",
+            "SKIP:",
+            "RESULTADO: BENCH OK",
+            "printf 'operation\\tseconds\\tnotes\\n' > \"$OUT_TSV\"",
+        ):
+            self.assertIn(needle, self.text)
+        # El TSV sigue teniendo 3 columnas tanto en ops medidas como SKIP.
+        self.assertIn("line=$(printf '%s\\t%s\\t%s' \"$name\" \"$secs\" \"$notes\")",
+                      self.text)
+        self.assertIn("line=$(printf '%s\\t%s\\t%s' \"$name\" \"0.000\" \"$notes\")",
+                      self.text)
 
 
 if __name__ == "__main__":
