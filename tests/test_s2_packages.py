@@ -115,19 +115,31 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(rg["verified"])
         self.assertEqual(rg["class"], "autonomous")
         self.assertEqual(rg["verifiedArches"], ["x86_64"])
-        self.assertIn("50197791076", rg["run"])
+        self.assertEqual(rg["run"], "50220527508")
         self.assertIn("x86_64", rg["evidence"])
         self.assertIn("4KiB", rg["evidence"])
-        self.assertIn("HISTORICO", rg["evidence"])
+        self.assertIn("50220527508", rg["evidence"])
+        self.assertIn("50218401752", rg["evidence"])
+        self.assertIn("50197791076", rg["evidence"])
         self.assertTrue(rg["review"].strip())
-        # Binding histórico parcial (artefacto publicado del run 50202187561):
-        # no coincide con la receta/herramienta nueva, así que degrada.
+        # Binding completo del artefacto publicado reproducible (run 50218401752)
+        # validado por P1 AVD x86_64 4 KiB (run 50220527508).
         self.assertTrue(rg["binding"]["outPath"].endswith(
             "-termux-s2-ripgrep-16.0.0-x86_64"))
         self.assertEqual(
             rg["binding"]["narHash"],
-            "sha256:05np6ppln1ip1m6bgbyxwd1542mycmxg2azd3i75nnk3k1p37wfa")
-        self.assertTrue(rg["pending"].strip())
+            "sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0")
+        self.assertEqual(rg["binding"]["recipeHash"],
+                         "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f")
+        self.assertEqual(
+            rg["binding"]["transformHash"],
+            "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde")
+        self.assertEqual(set(rg["binding"]["scripts"]), {
+            "classify-autonomy.py", "s2-adapt.py", "s2-build.py"})
+        self.assertEqual(
+            rg["binding"]["tools"]["patchelf"]["binarySha256"],
+            RECIPE_BINARY_SHA)
+        self.assertEqual(rg["pending"], "")
         zl = recipe["packages"]["zlib"]
         self.assertFalse(zl["verified"])
         self.assertEqual(zl["originClass"], "path-adaptable")
