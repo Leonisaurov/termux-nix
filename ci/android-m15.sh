@@ -1021,10 +1021,20 @@ if catalog_has "npm"; then
         npm_home="$HOME/android-m15-npm-home"
         npm_tmp="$npm_home/tmp"
         mkdir -p "$npm_home/proj" "$npm_tmp"
+        # node del catálogo es un binario S1 con NEEDED a sus deps (c-ares,
+        # libc++, etc.): hay que darle el cierre en LD_LIBRARY_PATH, igual que
+        # hace el wrapper tp-node de la plantilla.
+        npm_ld_path=""
+        for p in $(timeout 60 nix path-info -R "$npm_node_out" 2>/dev/null || true); do
+            if [ -d "$p/lib" ]; then
+                npm_ld_path="${npm_ld_path:+$npm_ld_path:}$p/lib"
+            fi
+        done
         npm_ver_out="$HOME/android-m15-npm-version.out"
         npm_ver_rc=0
         timeout 120 env -i HOME="$npm_home" TMPDIR="$npm_tmp" \
             PATH="$npm_node_out/bin:$npm_out/bin:/system/bin" \
+            LD_LIBRARY_PATH="$npm_ld_path" \
             "$npm_out/bin/npm" --version > "$npm_ver_out" 2>&1 || npm_ver_rc=$?
         if [ "$npm_ver_rc" -eq 0 ] \
                 && grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' "$npm_ver_out"; then
@@ -1056,6 +1066,7 @@ JS
             (cd "$npm_home/proj" && timeout 180 env -i HOME="$npm_home" \
                 TMPDIR="$npm_tmp" \
                 PATH="$npm_node_out/bin:$npm_out/bin:/system/bin" \
+                LD_LIBRARY_PATH="$npm_ld_path" \
                 "$npm_out/bin/npm" install --offline --no-audit --no-fund \
                 --cache "$npm_home/npm-cache" "$ms_tgz" \
                 > "$HOME/android-m15-npm-install.log" 2>&1) || npm_install_rc=$?
@@ -1063,6 +1074,7 @@ JS
                     && (cd "$npm_home/proj" && timeout 60 env -i HOME="$npm_home" \
                         TMPDIR="$npm_tmp" \
                         PATH="$npm_node_out/bin:$npm_out/bin:/system/bin" \
+                        LD_LIBRARY_PATH="$npm_ld_path" \
                         "$npm_node_out/bin/node" check.js \
                         > "$HOME/android-m15-npm-check.log" 2>&1) \
                     && grep -q '^npm-ms-ok$' "$HOME/android-m15-npm-check.log"; then
