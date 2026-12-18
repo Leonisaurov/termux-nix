@@ -73,7 +73,8 @@ def hashes_from_narinfo_index(tar_path: Path) -> set[str]:
 
 
 def prune(index: Path, checkpoint: Path, arch: str,
-          protected_indices: list[Path] | None = None) -> dict:
+          protected_indices: list[Path] | None = None,
+          allow_absent_protected: bool = False) -> dict:
     roots: set[str] = set()
     protected_index_roots: set[str] = set()
     if checkpoint.is_file():
@@ -93,13 +94,27 @@ def prune(index: Path, checkpoint: Path, arch: str,
         infos[key] = refs
         files[key] = info_path
 
+    absent_roots = sorted(r for r in roots if r not in infos)
+    absent_protected_roots = sorted(
+        r for r in protected_index_roots if r not in infos)
+    # Fail-closed ANTES de cualquier unlink(): si falta una raíz protegida
+    # (snapshot retenido roto) no se poda parcialmente el índice; el main
+    # devuelve rc=2 y el índice queda intacto.
+    if absent_protected_roots and not allow_absent_protected:
+        return {
+            "pruned": [],
+            "pruned_count": 0,
+            "protected_dangling": [],
+            "protected_absent": absent_roots,
+            "protected_index_absent": absent_protected_roots,
+            "protected_count": 0,
+            "remaining": len(infos),
+            "blocked": True,
+        }
     # Cierre de referencias de las raíces protegidas (checkpoint + snapshots
     # retenidos): todo lo alcanzable es intocable.
     protected: set[str] = set()
     stack = [r for r in roots if r in infos]
-    absent_roots = sorted(r for r in roots if r not in infos)
-    absent_protected_roots = sorted(
-        r for r in protected_index_roots if r not in infos)
     while stack:
         key = stack.pop()
         if key in protected:
@@ -155,7 +170,8 @@ def main() -> int:
     ap.add_argument("--allow-absent-protected", action="store_true")
     args = ap.parse_args()
     result = prune(args.index_dir, args.checkpoint, args.arch,
-                   protected_indices=args.protected_narinfo_index)
+                   protected_indices=args.protected_narinfo_index,
+                   allow_absent_protected=args.allow_absent_protected)
     if result["protected_index_absent"] and not args.allow_absent_protected:
         print(f"ERROR: {len(result['protected_index_absent'])} paths de "
               "snapshots retenidos/protegidos no están en el índice actual: "

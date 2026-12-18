@@ -224,10 +224,16 @@ class RetentionAuditTests(unittest.TestCase):
         index.mkdir()
         (index / f"{'a' * 32}.narinfo").write_text(
             "StorePath: /nix/store/" + "a" * 32 + "-a\nURL: https://x/a\n")
+        # Histórico colgante que sería podable si prune-index mutara antes de
+        # validar la raíz protegida ausente.
+        (index / f"{'c' * 32}.narinfo").write_text(
+            "StorePath: /nix/store/" + "c" * 32 + "-c\nURL: https://x/c\n"
+            "References: " + "d" * 32 + "-dep\n")
         protected = make_protected_index(
             self.base, "prot-absent", ["9" * 32])
         checkpoint = self.base / "done.tsv"
         checkpoint.write_text("")
+        before = {p.name: p.read_bytes() for p in index.glob("*.narinfo")}
         r = subprocess.run([
             sys.executable, str(PRUNE_INDEX),
             "--index-dir", str(index), "--checkpoint", str(checkpoint),
@@ -236,7 +242,11 @@ class RetentionAuditTests(unittest.TestCase):
         ], capture_output=True, text=True)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn("no están en el índice actual", r.stderr)
-        self.assertTrue((index / f"{'a' * 32}.narinfo").exists())
+        # rc=2 NO debe mutar el índice (ni siquiera podar el colgante).
+        after = {p.name: p.read_bytes() for p in index.glob("*.narinfo")}
+        self.assertEqual(before, after)
+        self.assertTrue((index / f"{'c' * 32}.narinfo").exists())
+        # Con flag explícito se permite el aviso y se poda el colgante.
         r2 = subprocess.run([
             sys.executable, str(PRUNE_INDEX),
             "--index-dir", str(index), "--checkpoint", str(checkpoint),
@@ -245,6 +255,7 @@ class RetentionAuditTests(unittest.TestCase):
             "--allow-absent-protected",
         ], capture_output=True, text=True)
         self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertFalse((index / f"{'c' * 32}.narinfo").exists())
 
     def test_missing_aggregator_pins_afecta_ok_y_cli(self):
         x86 = state("x86_64", sid_for("mpix"))
@@ -555,6 +566,10 @@ class StaticRetentionTests(unittest.TestCase):
         self.assertIn('diff_expected_nar=$(python3', c)
         self.assertIn("verify_signed_snapshot_flake", c)
         self.assertIn("snapshot histórico $diff_sid firmado coincide con flake antiguo", c)
+        # ssv_rc=2 (red) no deja continuar la sección ni emitir PASS parcial.
+        self.assertIn("if [ \"$ssv_rc\" -eq 0 ]; then", c)
+        self.assertIn("no verificable por red/rate limit (sin PASS parcial)", c)
+        self.assertIn("recuperación histórica exacta de $diff_pkg $old_ver omitida", c)
         # 404/asset esperado ausente => FAIL; red/rate limit => SKIP honesto.
         self.assertIn("fetch_asset_probe", c)
         self.assertIn("asset esperado ausente (HTTP 404/410)", c)
@@ -586,6 +601,13 @@ class StaticRetentionTests(unittest.TestCase):
         self.assertIn("narinfo-index-$arch-$sid.tar.gz", dl)
         self.assertIn("snapshots-$arch.json", dl)
         self.assertIn("python3", self.wf_remote)
+        # Fallo/rate-limit de gh api al listar pins NO se confunde con lista
+        # vacía: distingue 404 FAIL y red/rate-limit SKIP (exit 3).
+        self.assertIn("no se pudo listar assets de $tag por red/rate limit", dl)
+        self.assertIn("Release $tag inexistente al listar pins remotos", dl)
+        # prune-index valida la raíz protegida ausente antes de mutar.
+        prune_index = (ROOT / "scripts" / "prune-index.py").read_text()
+        self.assertIn("if absent_protected_roots and not allow_absent_protected:", prune_index)
 
     def test_scripts_nuevos_compilan_y_bash_sintaxis(self):
         for rel in ("scripts/audit-retention.py",):

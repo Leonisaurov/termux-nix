@@ -57,23 +57,33 @@ for arch in x86_64 aarch64; do
 done
 
 # Pins remotos (assets pin-*.json) además de pins/*.json versionados en el repo.
-if [ -n "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
-    pin_names=$(gh api "repos/$repo/releases/tags/$tag" \
-        --jq '.assets[].name' 2>/dev/null | grep -E '^pin-.*\.json$' || true)
-    for name in $pin_names; do
-        rc=0
-        download_probe "$name" "$dest/pins/${name#pin-}" || rc=$?
-        if [ "$rc" -eq 1 ]; then
-            echo "FAIL: $name listado en el Release pero ausente (HTTP 404/410)" >&2
-            exit 1
-        elif [ "$rc" -eq 2 ]; then
-            echo "SKIP: descarga de $name omitida por red/rate limit"
-            exit 3
-        fi
-    done
-else
-    echo "aviso: sin GH_TOKEN/gh; pins remotos pin-*.json no descargados" >&2
+if [ -z "${GH_TOKEN:-}" ] || ! command -v gh >/dev/null 2>&1; then
+    echo "SKIP: sin GH_TOKEN/gh; no se puede verificar si hay pins remotos pin-*.json" >&2
+    exit 3
 fi
+api_out=$dest/release-assets.txt
+api_err=$dest/gh-api.err
+if ! gh api "repos/$repo/releases/tags/$tag" --jq '.assets[].name' \
+        > "$api_out" 2> "$api_err"; then
+    if grep -qiE 'HTTP 404|Not Found' "$api_err"; then
+        echo "FAIL: Release $tag inexistente al listar pins remotos (HTTP 404)" >&2
+        exit 1
+    fi
+    echo "SKIP: no se pudo listar assets de $tag por red/rate limit: $(head -n 1 "$api_err" | cut -c1-200)"
+    exit 3
+fi
+pin_names=$(grep -E '^pin-.*\.json$' "$api_out" || true)
+for name in $pin_names; do
+    rc=0
+    download_probe "$name" "$dest/pins/${name#pin-}" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        echo "FAIL: $name listado en el Release pero ausente (HTTP 404/410)" >&2
+        exit 1
+    elif [ "$rc" -eq 2 ]; then
+        echo "SKIP: descarga de $name omitida por red/rate limit"
+        exit 3
+    fi
+done
 
 # Snapshots cuyo índice narinfo es obligatorio para la auditoría: pins
 # vigentes e inputs del agregador vigente (ambas arquitecturas).

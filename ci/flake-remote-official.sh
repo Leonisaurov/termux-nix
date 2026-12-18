@@ -583,6 +583,10 @@ PY
             ssv_rc=0
             verify_signed_snapshot_flake x86_64 "$old_x86" \
                 "$tmp/old-flake.tar.gz" "snapshot histórico $old_x86" || ssv_rc=$?
+            if [ "$ssv_rc" -eq 2 ]; then
+                skip "recuperación histórica de hello omitida: snapshot firmado $old_x86 no verificable por red/rate limit (sin PASS parcial)"
+            fi
+            if [ "$ssv_rc" -eq 0 ]; then
             hist=$tmp/hist
             mkdir -p "$hist"
             cat > "$hist/flake.nix" <<EOF
@@ -659,6 +663,7 @@ PY
                     fail "lock del snapshot histórico $old_x86"
                     head -n 20 "$tmp/hist-lock.err" >&2
                 fi
+            fi
             fi
         else
             if [ "$old_flake_rc" -eq 1 ]; then
@@ -803,7 +808,10 @@ PY
                     "$tmp/diff-flake.tar.gz" "snapshot histórico $diff_sid" || ssv_rc=$?
                 if [ "$ssv_rc" -eq 0 ]; then
                     pass "snapshot histórico $diff_sid firmado coincide con flake antiguo (sha256/tamaño); narHash=NAR de ese contenido"
+                elif [ "$ssv_rc" -eq 2 ]; then
+                    skip "recuperación histórica exacta de $diff_pkg $old_ver omitida: snapshot firmado $diff_sid no verificable por red/rate limit (sin PASS parcial)"
                 fi
+                if [ "$ssv_rc" -eq 0 ]; then
                 histdiff=$tmp/histdiff
                 mkdir -p "$histdiff"
                 diff_attr=${diff_pkg//./_}
@@ -888,6 +896,7 @@ PY
                         fail "lock del snapshot antiguo $diff_sid"
                         head -n 20 "$tmp/diff-lock.err" >&2
                     fi
+                fi
                 fi
             else
                 if [ "$flake_rc" -eq 1 ]; then

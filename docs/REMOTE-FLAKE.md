@@ -216,7 +216,10 @@ PASS de runs no lanzados):
   `narHash` del lock, la sección 4b verifica la firma de
   `snapshot-x86_64-<sid>.json` con la clave de metadatos y exige que
   `arch`/`snapshot` y `components['termux-flake.tar.gz']` (sha256/tamaño)
-  coincidan con el flake descargado.
+  coincidan con el flake descargado. Si la firma/contenido no verifican es
+  `FAIL`; si la descarga del snapshot firmado falla por red/rate limit la
+  sección 4/4b completa se reporta como `SKIP` sin emitir PASS de recuperación
+  (no hay PASS parcial sin la cota firmada).
 
 ## Pins y retención (B13/B14 y ventana de 20)
 
@@ -268,7 +271,8 @@ Política aplicada por scripts y publicación:
   `--protected-narinfo-index narinfo-index-<arch>-<sid>.tar.gz`; solo elimina
   narinfos históricos con referencias colgantes que no sean alcanzables por
   ninguna raíz protegida. Un cierre protegido roto es error; una raíz de
-  `--protected-narinfo-index` ausente del índice actual devuelve rc=2 (solo
+  `--protected-narinfo-index` ausente del índice actual devuelve rc=2 **antes
+  de cualquier unlink** (el índice queda intacto; solo
   `--allow-absent-protected` explícito la degrada a aviso).
 - **`audit-retention.py`**: calcula el cierre de referencias de snapshots y
   agregadores retenidos sobre `narinfo-index-<arch>-<sid>.tar.gz`, exige
@@ -299,7 +303,9 @@ Política aplicada por scripts y publicación:
   los índices narinfo de pins + inputs del agregador (`--allow-missing-indices`
   para la ventana no descargada). Si el agregador aún no está publicado o hay
   red/rate limit el paso reporta `SKIP` honesto; un 404/410 de un artefacto
-  esperado es `FAIL`.
+  esperado es `FAIL`. Al listar pins remotos `pin-*.json`, el script distingue
+  una lista vacía legítima de un fallo de la API: 404 = `FAIL`, red/rate limit
+  = `SKIP` honesto (nunca asume "0 pins" con rc=0).
 - Tests offline (`tests/test_retention_audit.py`): fixtures demuestran que un
   NAR compartido por un snapshot fijado no se borra y un huérfano sí se puede
   podar; índices ausentes son fail-closed y bloquean `--orphans-out`; una raíz
