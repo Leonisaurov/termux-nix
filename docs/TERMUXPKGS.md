@@ -22,10 +22,11 @@ toolchain/sysroot/resource/libc++ automáticamente desde la cache firmada
 (`require-sigs`, sin prefetch manual ni sysroot en `$HOME`, sin `.deb` nuevos),
 y los binarios C/C++/Autotools/CMake/Meson ejecutan sin `LD_LIBRARY_PATH`
 extra y sin RUNPATH ajeno a `$ORIGIN`/store. La plantilla Python
-(`buildPythonApplication`) está publicada desde el commit `6489b06`
-(validación AVD en curso). aarch64 real, teléfono físico y alineación 16 KiB
-siguen pendientes; no se declara validado en dispositivo hasta la matriz P1
-en teléfono.
+(`buildPythonApplication`) está publicada desde el commit `6489b06` y
+validada en AVD por `mode=m15` run `50202722848` (`FAILS=0`: wrapper y
+ejecución `termuxpkgs-python-ok`). aarch64 real, teléfono físico y alineación
+16 KiB siguen pendientes; no se declara validado en dispositivo hasta la
+matriz P1 en teléfono.
 
 ## Objetivo y alcance
 
@@ -428,10 +429,10 @@ sandbox, verificadas con Nix 2.36 real.
   `m18`) valida el flujo exclusivamente publicado: C, C++/libc++, Autoconf/
   Automake, CMake, Meson/Ninja, `nix develop`, `print-dev-env --json`,
   `nix run #hello`, `flake check` con build real de checks canario y
-  reutilización de store. Plantilla Python publicada en `6489b06` (validación
-  AVD en curso). Quedan pendientes: aarch64 en AVD/teléfono real, alineación
-  16 KiB, resto de lenguajes (Node/Rust/Go/Java) y build de checks del
-  catálogo completo (hoy solo canarios en AVD y `--no-build` en CI).
+  reutilización de store; plantilla Python validada en `50202722848`. Quedan
+  pendientes: aarch64 en AVD/teléfono real, alineación 16 KiB, resto de
+  lenguajes (Node/Rust/Go/Java) y build de checks del catálogo completo (hoy
+  solo canarios en AVD y `--no-build` en CI).
 - **Relocalización del toolchain (validada en AVD x86_64 `50154403273`/`50198793747`)**:
   las rutas del catálogo son S1 (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta
   `LD_LIBRARY_PATH` con el cierre en store, cuyas rutas llevan contexto Nix y

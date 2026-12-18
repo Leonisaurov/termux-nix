@@ -236,6 +236,25 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   store (mismo outPath, sin descargas, sin paths nuevos) y sin `.deb` nuevos.
   `nix build` del flake publicado materializó el toolchain desde cache
   firmada; `flake-eval` `50197160372` success.
+- **M15 plantilla Python, AVD `mode=m15` `50202722848`** (`FAILS=0`, commit
+  `1496327`, bootstrap `m18`, snapshot `a4601d25…`): flake publicado
+  `tarball+https`, `flake check` real, C/C++/Autoconf/CMake, Meson/Ninja con
+  receta `recipes.meson` 1.12.1 (`SKIP` honesto del paquete meson ausente en
+  APT), `print-dev-env --json` (68 variables), reutilización de store y
+  **plantilla `python`**: `flake init + lock`, wrapper de
+  `buildPythonApplication` con rutas del store y sin `$PREFIX/lib`/shebang
+  `/usr/bin/env`, ejecución `termuxpkgs-python-ok` sin `LD_LIBRARY_PATH`.
+- **Android 15 / 16 KiB (Nix bootstrap)**: run `50202656572` (API 35
+  `google_apis_ps16k`, bootstrap `m18` extraído bajo `run-as` con tar de
+  dispositivo): `PAGE_SIZE=16384`, **1502 segmentos ELF64 LOAD alineados
+  >=16 KiB**, `nix --version (Nix) 2.36.0`, `nix-store --version`,
+  `nix store prefetch-file` local y `flake search termux hello` PASS;
+  `smoke` solo falló en los pasos que requieren red porque Android 15 bloquea
+  la red al uid de com.termux tras el crash de su APK (`network access
+  blocked` en logcat). El fallback pasa a `SMOKE_LOCAL_ONLY=1` (eval local
+  `1+1=2` y `currentSystem=x86_64-android`, SKIP honestos de cache/flake
+  remoto); re-ejecución `50203978377` en curso. La APK oficial de Termux
+  sigue sin cargar en 16 KiB (upstream B22).
 - **M16 flake remoto oficial multiarch**: agregador
   `termux-multiarch-b0bfab77…` publicado con snapshot inmutable x86_64
   `120231f7…` y aarch64 `2be47df8…`; `remote-flake` `50198801351`
