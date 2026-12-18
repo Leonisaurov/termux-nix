@@ -991,8 +991,9 @@ if catalog_has "npm"; then
     npm_log="$HOME/android-m15-npm-build.log"
     npm_out=""
     if npm_out=$(timeout -k 15 300 nix build --no-link --no-write-lock-file \
-            --print-out-paths "$FLAKE_URL#npm" > "$HOME/android-m15-npm-build.out" \
-            2> "$npm_log"); then
+            --print-out-paths "$FLAKE_URL#npm" 2> "$npm_log"); then
+        npm_out=$(printf '%s\n' "$npm_out" | grep -E '/nix/store/[0-9a-z]{32}-' | tail -n 1 | tr -d '\r')
+        printf '%s\n' "$npm_out" > "$HOME/android-m15-npm-build.out"
         ok "nix build flake publicado #npm -> $npm_out"
     else
         bad "nix build flake publicado #npm"
@@ -1003,11 +1004,12 @@ if catalog_has "npm"; then
     npm_node_out=""
     if [ -n "$npm_out" ] && npm_node_out=$(timeout -k 15 300 nix build --no-link \
             --no-write-lock-file --print-out-paths "$FLAKE_URL#nodejs" \
-            > "$HOME/android-m15-npm-node-build.out" 2> "$npm_node_log"); then
+            2> "$npm_node_log"); then
+        npm_node_out=$(printf '%s\n' "$npm_node_out" | grep -E '/nix/store/[0-9a-z]{32}-' | tail -n 1 | tr -d '\r')
+        printf '%s\n' "$npm_node_out" > "$HOME/android-m15-npm-node-build.out"
         ok "nix build flake publicado #nodejs -> $npm_node_out"
     else
-        [ -n "$npm_out" ] || npm_node_out=""
-        [ -z "$npm_node_out" ] && {
+        [ -n "$npm_out" ] && {
             bad "nix build flake publicado #nodejs (dependencia de npm)"
             tail -n 20 "$npm_node_log" 2>/dev/null || true
         }
