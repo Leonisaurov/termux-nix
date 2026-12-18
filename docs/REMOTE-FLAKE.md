@@ -1,20 +1,34 @@
 # Flake remoto oficial multiarch (`termux-multiarch`)
 
-Estado vigente (2026-12-18, corte final): **implementado y validado en CI
-Linux x86_64 con `remote-flake` `50219656058` success `FAILS=0 SKIPS=0`**:
-agregador `4ffa70a3…` con snapshots `88fec2b9…`/`79f753bf…`; coherencia del
-agregador vigente, lock remoto con `narHash`, flake show/check, plantillas,
-hello histórico, **par histórico con versión distinta expuesto en ambos
-flakes: `ruff 0.17.7` (snapshot `b2f77fbf…`) vs `0.17.8` vigente
-(`88fec2b9…`)**, bloqueo con `flake.lock` (URL inmutable + `narHash=NAR`),
-snapshot antiguo firmado, índice narinfo archivado con el cierre, evaluación
-exacta y materialización desde store limpio con cache firmada;
-`git+https://github.com/NixOS/templates` con lock `rev`/`narHash`;
-actualización independiente aarch64; y auditoría de retención en job aparte
-(pins/agregador/índices; `allow-missing-indices` para la ventana no
-pinneada). Histórico: run `50210051238` (`FAILS=0 SKIPS=0`, agregador
+Estado vigente (2026-12-18, cierre de sesión): **implementado y validado en
+CI Linux x86_64 con `remote-flake` `50219656058` success `FAILS=0 SKIPS=0`**
+(agregador `4ffa70a3…` con snapshots `88fec2b9…`/`79f753bf…`; cobertura
+histórica `ruff 0.17.7` `b2f77fbf…` frente a `0.17.8`, `git+https`, retención)
+y **validado en Android con `mode=remote` `50246023583` success `FAILS=0`**
+(bootstrap m19; log en `docs/evidence/m19/m16-50246023583.log`): agregador
+final **`50b7fa7e92f2cd609cff8652e47b566a33e2c550b65261239d44c9244bcf12fb`**
+con snapshots x86_64 `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73`
+(catálogo B16 completo 3064/3064) y aarch64
+`1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a`;
+`latest.json`/tarball sha256 verificados, `flake metadata`/`archive`/`show
+--all-systems` con registro vacío, eval/build/ejecución de
+`packages.x86_64-android.hello` desde cache firmada (`nix store verify
+--sigs-needed 1`) y `flake.lock` de proyecto externo con 3 nodos `narHash`
+fijando agregador y snapshots. Coherencia del agregador vigente, lock remoto
+con `narHash`, flake show/check, plantillas, hello histórico, **par histórico
+con versión distinta expuesto en ambos flakes: `ruff 0.17.7` (snapshot
+`b2f77fbf…`) vs `0.17.8` vigente (`88fec2b9…`)**, bloqueo con `flake.lock`
+(URL inmutable + `narHash=NAR`), snapshot antiguo firmado, índice narinfo
+archivado con el cierre, evaluación exacta y materialización desde store
+limpio con cache firmada; `git+https://github.com/NixOS/templates` con lock
+`rev`/`narHash`; actualización independiente aarch64; y auditoría de retención
+en job aparte (pins/agregador/índices; `allow-missing-indices` para la ventana
+no pinneada). Histórico: run `50210051238` (`FAILS=0 SKIPS=0`, agregador
 `e16c22a3…`, snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`) fue
 el estado previo; previos `50198801351`, `50202849360`, `50204027113`.
+Primer `mode=remote` en AVD `50244999497` falló solo por una aserción del
+script que exigía `legacyPackages` en `nix flake show --json` (Nix no lo
+lista; el resto pasó); corregido en `ca181e0` y verde en `50246023583`.
 Límites honestos: runner Linux x86_64 (no Bionic/SELinux/seccomp Android);
 `git+https://` y auditoría de retención aplicados a `NixOS/templates` y al
 agregador/índices, no borran físicamente NAR huérfanos (sin GC automático);

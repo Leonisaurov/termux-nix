@@ -1,9 +1,30 @@
 # Validación en AVD: nivel 2 y benchmarks (M13)
 
-Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
-`397a4624…b004` / aarch64 `2d9bb67e…1094`):
+Estado de ejecución real (2026-12-18; bootstrap vigente **m19** x86_64
+`eeebbea2…825f` / aarch64 `65e1d4c9…c216`; m18 conservado como histórico y
+validado en teléfono físico):
 
-- `mode=full` runs `49985348325`, `50008970975` y `50153305530` (más
+- **m19 (cierre de sesión; commit `6f9cd41`, `termux-nix 412.6f9cd41584fb`,
+  snapshot final `9ae1aa95…`)**: `mode=bench` **`50244985688` `BENCH OK`**
+  (`pkg_install_hello_cold` 7.857 s, `pkg_install_ripgrep_cold` 4.117 s,
+  `pkg_remove_ripgrep` 3.025 s, `pkg_rollback` 2.322 s,
+  `nix_profile_add_ripgrep` 2.447 s, `activation_noop` 0.201 s,
+  `pkg_upgrade_noop` 0.347/0.341 s, `nix_store_gc` 0.162 s, perfil grande
+  117 paquetes y fixture v1/v2 medidos; log/TSV en `docs/evidence/m19/`),
+  `mode=m15` **`50244989868` success `FAILS=0`** (npm publicado:
+  `--version 12.2.3`, instalación offline `ms 2.1.3` y ejecución con node),
+  `mode=s2` **`50244994748` success `FAILS=0`** (P1/P1-publicado ripgrep y
+  zlib), `mode=remote` **`50246023583` success `FAILS=0`** (agregador
+  `50b7fa7e…`), `mode=full` **`50247576991` success `FAILS=0`** (193 PASS,
+  2 SKIP; log `docs/evidence/m19/full-50247576991.log`, sha256
+  `fab28606…faa23`). El primer intento `50244981877` terminó 1 FAIL en la
+  restauración de Fase E (`bin/foo` quedó en v2 en vez de v1): si un SIGKILL
+  deja el enlace ya en B y el journal en A, el motor tenía dos atajos
+  (`old == source`/`cur == source`) que no sanaban el journal; corregido en
+  `scripts/termux-nix-activate` (Python y bash) con tests de regresión y la
+  restauración del guion usa la generación real del perfil.
+- `mode=full` histórico m18: runs `49985348325`, `50008970975` y `50153305530`
+  (más
   `50175027554`, citado en la sesión previa sin log adjunto en el repo):
   **FAILS=0** (único SKIP histórico: `pkg upgrade` no-op de catálogo base sin
   dos versiones; el v1→v2 real se prueba en la fase D). La fase D valida
@@ -41,25 +62,29 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   Cargo (cfg-if 1.0.5), Go (uuid v1.6.0, CGO_ENABLED=1), Node.js (ms 2.1.3
   base64/wrapper) y Java/OpenJDK 21 y 17 reales; `npm` SKIP honesto;
   diagnósticos previos `50226431261`/`50228247668` históricos.
-- `mode=s2` (corte final 2026-12-18): **`s2-ripgrep` es `verified-s2` vigente
-  solo en x86_64 4 KiB** con binding completo verificado
-  (`5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
+- `mode=s2` (cierre 2026-12-18): **`s2-ripgrep` y `s2-zlib` son
+  `verified-s2` vigentes solo x86_64 4 KiB** con binding completo verificado.
+  `s2-ripgrep`: `5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
   `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
-  `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, scripts y
-  patchelf 0.19.3 `38861b17…`/`3acab15a…`). Evidencia: build reproducible
-  `50218401752`, P1 publicado `50220527508` (`FAILS=0`: `termux#s2-ripgrep`,
-  eval/build, `rg` real en `env -i`, refs/cierre sin `.deb`, firma
-  `--sigs-needed 1`, perfil alterno/rollback/remove, GC con root,
-  `$PREFIX`/store intactos; además `termux#s2-zlib` en perfil alterno gen2) y
+  `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`; build
+  reproducible `50218401752`, P1 publicado `50220527508` (`FAILS=0`),
   `s2-package` `50222568419` success (`autonomy=verified-s2`,
-  `bindingMatches=true`, `bindingMismatches=[]`; cache S2 x86_64 4509
-  narinfos / aarch64 4775); snapshot `01aca19b…` incluye `verified-s2`;
-  crítico modo B (APROBAR CON CONDICIONES). `s2-zlib` sigue `verified:false`
-  (`static:autonomous`), P1 funcional específico publicado y binding/review
-  pendientes; su run `50217416621` falló solo por exigir `path-adaptable`
-  (corregido). Histórico `50197791076` (x86_64 4 KiB, `FAILS=0`) quedó
-  invalidado al fijar patchelf 0.19.3/cambiar receta; `50154588355` fue P1
-  parcial inicial.
+  `bindingMatches=true`, `bindingMismatches=[]`). `s2-zlib`:
+  `i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64`, `narHash
+  sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2`, `recipeHash
+  83c85d74…`, `transformHash 23f1f0de…edde`; build reproducible `50222568419`,
+  P1 funcional publicado **`50240735426` `FAILS=0`** (log archivado
+  `docs/evidence/m19/s2-p1-zlib-50240735426.log`: eval/build, test C
+  roundtrip en `env -i`, refs/cierre con origen S1 y sin `.deb`, firma
+  `--sigs-needed 1`, perfil alt/rollback/remove, GC con root y re-ejecución)
+  y `s2-package` **`50242401836` success** (`autonomy=verified-s2`,
+  `bindingMatches=true`, `bindingMismatches=[]` en x86_64; aarch64
+  `static:autonomous`). Ambos con scripts y patchelf 0.19.3
+  `38861b17…`/`3acab15a…`; snapshot final `9ae1aa95…` los expone con
+  `verified-s2`; `mode=s2` con m19 `50244994748` `FAILS=0`
+  (`docs/evidence/m19/s2-50244994748.log`). Histórico `50197791076`
+  invalidado al fijar patchelf 0.19.3/cambiar receta; `50154588355` P1
+  parcial; `50217416621` falló solo por exigir `path-adaptable` (corregido).
 - **Android 15 / 16 KiB**: el flujo normal con la APK oficial v0.118.3 sigue
   **pendiente upstream** (B22). Histórico: run `50199932278` (AVD API 35
   `google_apis_ps16k`) confirmó `PAGE_SIZE=16384` en el host, pero la APK
@@ -82,21 +107,26 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   OK`). Smoke **`50217694942` success `FAILS=0`**: AVD API 35
   `google_apis_ps16k` `PAGE_SIZE=16384`, `manual=0` (la APK arranca normal),
   Nix 2.36, prefetch local, copy firmado de hello desde cache y ejecución,
-  flake search. `mode=full` con APK master en `50218435443` y `50225103074`:
-  **69 PASS** en Fases A/B/C (bootstrap normal, pkg/nix profile/rollback/
-  upgrade no-op, nano, reinstall, perfil alterno, nix shell/run/search/eval/
-  repl, GC) y luego **kernel panic/reboot del AVD ps16k** justo en `nix flake
-  check local trivial` (limitación de la emulación 16 KiB x86_64, no FAIL de
-  aserción); `50219448508` falló por HTTP 429 de Maven Central al bajar Gradle
-  (externo). No se declara PASS del `mode=full` completo en 16 KiB; la APK
-  oficial v0.118.3 y aarch64 real 16 KiB siguen pendientes upstream (B22).
+  flake search. `mode=full` con APK master en `50218435443`, `50225103074` y
+  **`50241988373`** (6144 MB + asentamiento + `-show-kernel`; `50241136261`
+  con 3072 MB murió por `lmkd` al arrancar): **69 PASS** en Fases A/B/C
+  (bootstrap normal, pkg/nix profile/rollback/upgrade no-op, nano, reinstall,
+  perfil alterno, nix shell/run/search/eval/repl, GC) y luego **kernel BUG**
+  `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ←
+  `load_elf_binary` ← `execve` de `bash` en `nix flake check local trivial`
+  sobre kernel `6.6.50-android15-8-g8adecb593e9b-ab12525588` `page_shift=14`
+  (evidencia `docs/evidence/16k/`); `50219448508` falló por HTTP 429 de Maven
+  Central al bajar Gradle (externo). No se declara PASS del `mode=full`
+  completo en 16 KiB; la APK oficial v0.118.3 y aarch64 real 16 KiB siguen
+  pendientes upstream (B22).
 - **Teléfono físico aarch64 (SM-G781U, Android 13 SDK 33, aarch64, SELinux
   Enforcing verificado por adb shell, Seccomp 2, PAGE_SIZE 4096) —
   validado m18**: bootstrap `m18` aarch64 `2d9bb67e…1094` instalado por swap
   firmado (prefijo anterior en `usr-n`, home conservado);
   `dev/device-validate-m13.sh --with-interrupt` pasada limpia
   **`RESULTADO: FAILS=0`** (63 PASS, 1 SKIP SELinux por permisos de app; log
-  `$HOME/m18-validate/validate-clean.log`): `pkg update/install hello/remove/
+  `$HOME/m18-validate/validate-clean.log`, archivado junto con `bench.log`/
+  `bench.tsv` y `syscall-probe.json` en `docs/evidence/m18/`): `pkg update/install hello/remove/
   rollback`, `nix profile add/remove/rollback`, `pkg rollback` ripgrep,
   upgrade no-op, perfil adicional, GC, `nix profile upgrade --all` sobre
   perfil compartido (rc=0, sin actualizaciones pendientes), firmas de caché
@@ -108,7 +138,12 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   (archivada en `docs/evidence/m18/syscall-probe.json`).
   Límite honesto: la actualización real v1→v2 sobre perfil compartido está
   verificada en AVD x86_64 (fase E `50153305530`); en el teléfono se repitió
-  `nix profile upgrade --all` no-op.
+  `nix profile upgrade --all` no-op. Al cierre el dispositivo está desconectado
+  a propósito (`adb devices -l` vacío / `tx: no hay dispositivo adb online` a
+  las 06:27Z; `docs/evidence/m18/phone-unavailable-2026-12-18.log`):
+  B6 (`scripts/device-validate.sh`), M15/16 KiB y benchmark m19 en teléfono
+  quedan **BLOQUEADOS por hardware no disponible** (comando exacto en
+  `BLOCKERS.md` B6).
 - **Benchmark físico m18** (`ci/android-bench.sh`, **`RESULTADO: BENCH OK`**):
   `pkg_update` 5.119 s, `pkg_install_hello_cold` 27.446 s (plan 8.276 /
   delta_scan 8.307 / link 4.744 / compact 3.562), `pkg_install_ripgrep_cold`
@@ -440,7 +475,8 @@ m18 (ver arriba), no así M15/S2-zlib P1/16 KiB.
   en `usr-n`, home conservado; SELinux `Enforcing` verificado por adb shell,
   `Seccomp: 2`, `PAGE_SIZE 4096`) dio **`RESULTADO: FAILS=0`** (63 PASS,
   1 SKIP por permisos de app para consultar SELinux; log
-  `$HOME/m18-validate/validate-clean.log`): `pkg update/install hello/remove/
+  `$HOME/m18-validate/validate-clean.log`, archivado junto con `bench.log`/
+  `bench.tsv` y `syscall-probe.json` en `docs/evidence/m18/`): `pkg update/install hello/remove/
   rollback`, `nix profile add/remove/rollback`, `pkg rollback` ripgrep,
   upgrade no-op, perfil adicional, GC, `nix profile upgrade --all` sobre el
   perfil compartido (rc=0, sin actualizaciones pendientes), firmas de caché
@@ -532,7 +568,7 @@ Casos cubiertos y expectativa:
 ## `dev/device-validate-m13.sh` (teléfono físico aarch64)
 
 Script reanudable (actualizado en `dcdccc1`; **ejecutado en el SM-G781U el
-2026-12-18 con bootstrap m18**; log `$HOME/m18-validate/validate-clean.log`,
+2026-12-18 con bootstrap m18**; log `$HOME/m18-validate/validate-clean.log` (archivado en `docs/evidence/m18/validate-clean.log`),
 `RESULTADO: FAILS=0`, 63 PASS, 1 SKIP por permisos de app), basado en
 `dev/device-validate-m11.sh`, para M13: una transacción agrupada,
 reanudable y con log en disco, segura para uid de app sin root. **No** usa
@@ -585,7 +621,7 @@ bash dev/device-validate-m13.sh --with-interrupt # incluye SIGKILL a pkg install
 - Salida: `PASS`/`FAIL`/`SKIP` y `RESULTADO: FAILS=N` (exit code = FAILS).
   Resultado vigente (2026-12-18, bootstrap m18 aarch64 `2d9bb67e…1094`):
   **`RESULTADO: FAILS=0`**, 63 PASS y 1 SKIP honesto de SELinux por permisos
-  de app; log `$HOME/m18-validate/validate-clean.log`; sonda syscall en
+  de app; log `$HOME/m18-validate/validate-clean.log` (archivado en `docs/evidence/m18/validate-clean.log`); sonda syscall en
   `$HOME/m18-syscall-probe.json`. Límite: la actualización real v1→v2 sobre
   perfil compartido no se repitió en teléfono (solo `nix profile upgrade
   --all` no-op); sigue verificada en AVD x86_64 (`50153305530`).

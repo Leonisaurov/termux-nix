@@ -173,12 +173,33 @@ lotes 2..10: 40 paths nuevos cada uno)**. Tras el lote 10 (`748474fd`,
 | 9 | `50229080290` | 40/40, 40 paths nuevos | `709453f2…` | 2829 |
 | 10 | `50231006292` | 40/40, 40 paths nuevos; `publish` `50232311147` | `748474fd…` | **2869** |
 
-Brecha tras lote 10 (`50231006292`, publish `50232311147`, snapshot
-`748474fd…`): **195 gaps mismatch, 0 dep, 5 lotes** (`ci/catalog-batches-x86_64.tsv`
-actualizado). Snapshot aarch64 actualizado `1773173c…` (`publish`
-`50230012487`) con nuevas plantillas/S2. Lotes restantes en cola (sin
-resultado declarado). Histórico previo: corte lotes 1+2 `2e7ba02` 2549/515/13; lote
-3 anterior en el encargo `9296662` 2589/475/12 (sin log de run adjunto).
+Brecha histórica tras lote 10 (`50231006292`, publish `50232311147`, snapshot
+`748474fd…`): 195 gaps mismatch, 0 dep, 5 lotes. Snapshot aarch64 actualizado
+`1773173c…` (`publish` `50230012487`) con nuevas plantillas/S2. Histórico
+previo: corte lotes 1+2 `2e7ba02` 2549/515/13; lote 3 anterior en el encargo
+`9296662` 2589/475/12 (sin log de run adjunto).
+
+### Resultados 2026-12-18 (cierre de sesión): cola final y lote `atuin`
+
+Tras lotes 1..10 la cola heredada y los lotes focalizados restantes
+completaron el catálogo x86_64:
+
+- `50232435481` (cola heredada) y `50234397855`, `50236453407`,
+  `50239021113` → snapshot `947088fe…`: 3047 expuestos, 17 gaps (todos
+  mismatch, 0 dep); `50240633849` reconstruyó 35 paquetes ya expuestos sin
+  cambiar el snapshot (publicación idempotente `50241299372`).
+- `50241902982` (17 gaps: `php-apache`, `composer`, `php-*`, `phpmyadmin`,
+  `pkgfile`) → publish `50242415340`, snapshot `487da0d0…`: 3063 expuestos,
+  1 gap.
+- `50242999370` (`atuin`, actualizado a `18.29.0` en el índice APT durante la
+  sesión; el catálogo tenía `18.28.0-1`) → publish `50243360464`, snapshot
+  final `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73`
+  (`generated 2026-12-18T06:54:37Z`): **3064 expuestos, 0 gaps (mismatch 0,
+  dep 0), 0 lotes**. `ci/catalog-batches-x86_64.tsv` regenerado en `dfc55c9`
+  (solo cabecera) con índice APT verificado y `catalog-done-x86_64.tsv`
+  publicado. `octomap-static` sigue convertido pero no instalable aparte por
+  la restricción de versión de `octomap` (no es gap del flake). Snapshot
+  aarch64 `1773173c…` (`publish` `50230012487`).
 
 ### Histórico: primera tanda (2026-12-18) — lote 1
 

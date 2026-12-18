@@ -62,65 +62,73 @@ Estado de ejecución CI citado en esta actualización (corte `7d4a437`,
   `m13` reconstruido en runs `50141910958` (x86_64, sha256 `77f7f708…`) y
   `50141918414` (aarch64, sha256 `81c1deed…`).
 
-Estado vigente (corte 2026-12-18 final, bootstrap `m18` x86_64 `397a4624…b004`
-/ aarch64 `2d9bb67e…1094`):
+Estado vigente (corte 2026-12-18 cierre, bootstrap `m19` x86_64
+`eeebbea2…825f` / aarch64 `65e1d4c9…c216`; `m18` validado en teléfono
+físico y conservado como histórico):
 
-- **AVD x86_64 Android 13**: `mode=full` `50153305530` (`FAILS=0`, fase D
-  v1→v2/conffiles/migración/GC/concurrencia); `mode=bench` `50194438466`
-  (`BENCH OK`: `pkg_upgrade_noop` 0.370/0.386 s, `activation_noop` 0.328 s,
-  `pkg_install_hello_cold` 8.202 s, `pkg_install_ripgrep_cold` 6.565 s,
-  `nix_profile_add_ripgrep` 4.697 s); `mode=m15` `50198793747`, `50202722848`,
-  `50209211898` y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`,
-  `termuxpkgsSha256=06b47de1…`): C/C++/Autotools/CMake/Meson/Python y
-  Rust/Go/Node/Java 21 y 17 reales, verificación ELF/RUNPATH/wrapper y sin
-  `.deb` nuevos (`npm` SKIP honesto); `mode=s2` **`s2-ripgrep` `verified-s2`
-  vigente x86_64 4 KiB** (binding `5l6kwj5i…`, `narHash
-  sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`, build
-  `50218401752`, P1 `50220527508` `FAILS=0`,
-  `s2-package` `50222568419` success `autonomy=verified-s2`/`bindingMatches=
-  true`; cache S2 x86_64 4509/aarch64 4775 narinfos; `s2-zlib`
-  `verified:false`/`static:autonomous` pendiente P1 específico). Histórico
-  `50197791076` (`FAILS=0`, P1 previo) invalidado por patchelf/cambio de
-  receta. `mode=smoke` 16 KiB: fallback `50205220141` (`FAILS=0`); APK master
-  `e2b18af…` build/verify `50216747519` y smoke **`50217694942` success
-  `FAILS=0`** (`PAGE_SIZE=16384`, `manual=0`, Nix 2.36, prefetch local, copy
-  firmado de hello desde cache y ejecución, flake search); `mode=full` master
-  `50218435443`/`50225103074`: **69 PASS** Fases A/B/C y kernel panic/reboot
-  AVD ps16k en `nix flake check local trivial` (emulación, no FAIL de
-  aserción); `50219448508` HTTP 429 Maven Central (externo).
+- **AVD x86_64 Android 13 (m19, commit `6f9cd41`, snapshot final
+  `9ae1aa95…`)**: `mode=bench` **`50244985688` `BENCH OK`**
+  (`pkg_install_hello_cold` 7.857 s, `pkg_install_ripgrep_cold` 4.117 s,
+  `pkg_remove_ripgrep` 3.025 s, `pkg_rollback` 2.322 s,
+  `nix_profile_add_ripgrep` 2.447 s, `activation_noop` 0.201 s,
+  `pkg_upgrade_noop` 0.347/0.341 s, `nix_store_gc` 0.162 s, perfil grande y
+  fixture v1/v2; log/TSV en `docs/evidence/m19/`); `mode=m15`
+  **`50244989868` success `FAILS=0`** (flake publicado; plantillas C/C++/
+  Autotools/CMake/Meson/Python, Rust/Go/Node/Java 21 y 17; **npm 12.2.3**
+  del flake publicado: `--version`, instalación offline `ms 2.1.3` y
+  ejecución con node); `mode=s2` **`50244994748` success `FAILS=0`**
+  (`s2-ripgrep` y `s2-zlib` `verified-s2` x86_64 4 KiB; bindings
+  `5l6kwj5i…`/`i1wq6hq6…`, builds `50218401752`/`50222568419`, P1
+  `50220527508`/`50240735426`, `s2-package` `50222568419`/`50241836`
+  success `bindingMatches=true`, `bindingMismatches=[]`; aarch64
+  `static:autonomous`); `mode=remote` **`50246023583` success `FAILS=0`**
+  (agregador `50b7fa7e…`, snapshots `9ae1aa95…`/`1773173c…`);
+  `mode=full` m19 **`50247576991` success `FAILS=0`** (193 PASS, 2 SKIP; log
+  `docs/evidence/m19/full-50247576991.log`); el intento previo `50244981877`
+  falló 1 aserción de restauración Fase E por una carrera del motor tras
+  SIGKILL (enlace en B con journal en A), corregida en
+  `scripts/termux-nix-activate` (Python y bash) con tests de regresión.
+  Históricos m18: `mode=full` `50153305530`, `mode=bench` `50194438466`,
+  `mode=m15` `50198793747`/`50202722848`/`50209211898`/`50229981149`,
+  `mode=s2` `50220527508`/`50218401752`/`50222568419`;
+  `50217694942` smoke 16 KiB.
 - **Teléfono físico aarch64 SM-G781U** (Android 13 SDK 33, aarch64, SELinux
   Enforcing verificado por adb shell, Seccomp 2, PAGE_SIZE 4096): bootstrap
   `m18` aarch64 `2d9bb67e…1094` instalado por swap firmado (prefijo anterior
   `usr-n`, home conservado); `dev/device-validate-m13.sh --with-interrupt`
-  **`FAILS=0`** (63 PASS, 1 SKIP SELinux por permisos de app; log
-  `$HOME/m18-validate/validate-clean.log`): pkg update/install/remove/
+  **`FAILS=0`** (63 PASS, 1 SKIP SELinux por permisos de app; log, benchmark
+  y sonda archivados en `docs/evidence/m18/`): pkg update/install/remove/
   rollback, nix profile add/remove/rollback, pkg rollback ripgrep, upgrade
-  no-op, perfil adicional, GC, `nix profile upgrade --all` compartido (rc=0,
-  sin actualizaciones pendientes), firmas de caché (`nix store verify
-  --sigs-needed 1` hello/ripgrep/jq), flake remoto `tarball+https` con
-  `narHash` y jq desde caché firmada, SIGKILL de `pkg install git` +
-  recuperación, `nix-store --verify --check-contents`; sonda syscall en
-  `$HOME/m18-syscall-probe.json`. Benchmark físico m18 `BENCH OK` (`pkg_update`
-  5.119 s, hello cold 27.446 s, ripgrep cold 25.740 s, rollback 21.135 s,
-  profile add 20.657 s; más lento que AVD; scripts bootstrap m18 sin
-  optimizaciones `5731c56`). Límite: actualización real v1→v2 sobre perfil
-  compartido verificada en AVD x86_64 (fase E `50153305530`); en teléfono fue
-  `nix profile upgrade --all` no-op. M15/S2-zlib P1/16 KiB en teléfono pendientes.
-- **CI Linux**: `remote-flake` **`50219656058` (`FAILS=0 SKIPS=0`)**:
-  agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`, coherencia,
-  `git+https://github.com/NixOS/templates`, par `ruff 0.17.7`/`0.17.8`,
-  snapshot firmado/índice archivado, actualización independiente aarch64 y
-  auditoría de retención en job aparte; `50210051238` es histórico previo.
-  B13/B14 siguen abiertos como infraestructura. `flake-eval`
-  `50202187634`/`50203978189`, `lint` `50202187846`/`50203079433`,
-  `s2-package` `50199845957`/`50202187561`/`50222568419` y `publish`
-  `50203067239`/`50205254288`/`50208554143`/`50230012487` success.
-- **Catálogo B16 (segunda tanda)**: lotes 1..10 publicados, 40/40 cada uno
-  (lote 1 `50213437952` 34 paths nuevos; 2..9 40 paths nuevos):
-  snapshots `97b47953…`→`5faa98d4…`→`88fec2b9…`→`3d749964…`→`b0a13160…`→
-  `f03a687d…`→`50288166…`→`79af581e…`→`709453f2…`→`748474fd…`; **2869 expuestos, 195
-  gaps (todos mismatch, 0 dep), 5 lotes** (`ci/catalog-batches-x86_64.tsv` regenerado tras lote 10 `50231006292`, snapshot x86_64 `748474fd…`); lotes restantes en cola (sin resultado declarado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con nuevas plantillas/S2. Histórico: 2549/515/13,
-  2589/475/12, 2466/598/15 y 2410/654/17.
+  no-op, perfil adicional, GC, `nix profile upgrade --all` compartido (rc=0),
+  firmas de caché, flake remoto `tarball+https` con `narHash` y jq firmado,
+  SIGKILL de `pkg install git` + recuperación y
+  `nix-store --verify --check-contents`; benchmark físico m18 `BENCH OK`.
+  Límite: actualización real v1→v2 sobre perfil compartido solo en AVD
+  (`50153305530`); en teléfono fue no-op. Al cierre el dispositivo está
+  desconectado a propósito (`docs/evidence/m18/phone-unavailable-2026-12-18.log`):
+  B6/M15/16 KiB/benchmark m19 en teléfono **BLOQUEADOS por hardware no
+  disponible** (comando en `BLOCKERS.md` B6).
+- **CI Linux**: `remote-flake` **`50219656058` (`FAILS=0 SKIPS=0`)**;
+  B13/B14 abiertos como infraestructura; `s2-package` `50242401836` success;
+  `lint` success en los commits integrados.
+- **Catálogo B16**: **completo, 3064/3064 expuestos, 0 gaps (0 lotes)**;
+  `ci/catalog-batches-x86_64.tsv` regenerado en `dfc55c9` (solo cabecera);
+  snapshot final x86_64 `9ae1aa95…` (`publish` `50243360464` success),
+  aarch64 `1773173c…` (`publish` `50230012487`). Cola final `50232435481`,
+  `50234397855`, `50236453407`, `50239021113`, `50240633849`, `50241902982`,
+  `50242999370` (`atuin` 18.29.0), todos `catalog` success. Histórico:
+  lotes 1..10 (2869/195/5), 2549/515/13, 2589/475/12, 2466/598/15 y
+  2410/654/17. `octomap-static` no instalable aparte (restricción
+  `octomap=1.10.1` vs 2.0.1; no es gap del flake).
+- **Android 15 / 16 KiB (B22)**: fallback `50205220141` `FAILS=0`; APK
+  master smoke `50217694942` `FAILS=0`; `mode=full` master `50241988373`
+  (6144 MB + asentamiento + `-show-kernel`) **69 PASS** A/B/C y **kernel
+  BUG** `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ←
+  `load_elf_binary` ← `execve` de `bash` en `nix flake check local trivial`
+  (kernel emulado 6.6.50-android15 `page_shift=14`; evidencia
+  `docs/evidence/16k/`); antes `50241136261` con 3072 MB murió por `lmkd`.
+  APK oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream; no PASS
+  del full completo.
 
 ## Distinciones obligatorias (no mezclar niveles)
 
@@ -285,10 +293,10 @@ nueva se anota cuando termine el run.
 | Construcción de derivación trivial local (bash + `$out`) | **compatible y verificada** | `PROGRESS.md:56-67,78-79`; `TESTING-RESULTS.md:20`; suite `build`/`add`/`parallel`/`check`/`repair` en `TESTING.md:41-42` y resultado global `TESTING-RESULTS.md:47` | Termux Runtime x86_64 | Trivial PoC; `repair` de la suite falla por artefacto de root/proot (`TESTING-RESULTS.md:55,67-79,111`); no build de paquete real en Android. |
 | Evaluación/construcción de cache aarch64 en runner x86_64 Linux | **compatible y verificada** | `PROGRESS.md:290-311,1537-1584`; `scripts/build-catalog.sh:347-364`; `docs/CI-PIPELINE.md:57-89`; runs `cache` `47983026154`, `catalog`/`publish`/`bootstrap` citados en `PROGRESS.md` | CI Linux (x86_64 Ubuntu, Nix oficial, `system=$arch-android`) | **No es ejecución nativa Android**: los `.deb` aarch64 se desempaquetan en el host; los store paths coinciden con los del dispositivo (`PROGRESS.md:297-311`), pero no se ejecuta ELF aarch64 ni se prueba seccomp/SELinux. |
 | Ejecución nativa de paquetes aarch64/x86_64 en dispositivo | **compatible y verificada** | Teléfono: `PROGRESS.md:2017-2070,2152-2165,2196-2202`; AVD: `ci/android-smoke.sh:66-76`; Termux Runtime familias: `dev/family-tests.sh:64-95`; Droidloom E2E `PROGRESS.md:1838-1848` | Teléfono físico aarch64, AVD x86_64, Droidloom x86_64, Termux Runtime x86_64 | Subconjunto representativo (hello, ripgrep, git, python, curl, openssl, 7zip, nano, fish; familias hello/bc/python/curl/git/openssl/7zip/coreutils/libxml2/sqlite); **no** todo el catálogo. Catálogo nativo depende de S1/activación. |
-| Construcción nativa de paquetes del catálogo en Android (compilación real) | **compatible parcialmente** | Biblioteca `nix/termuxpkgs/` (`stdenv`, `mkDerivation`, `mkShell`, overlays, `buildPythonApplication`); AVD `mode=m15` `50198793747` (`f5ac066`, `m18`, `FAILS=0`) y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`: C/C++/Autotools/CMake/Meson/Python, **Rust/Cargo, Go, Node.js y Java/OpenJDK 21 y 17** reales con ELF/RUNPATH/wrapper, sin `.deb` nuevos; `npm` SKIP honesto); CI `50154723369` eval-smoke con `inputDrvs` | AVD Android x86_64; CI Linux (evaluación) | Los paquetes publicados del catálogo siguen siendo S1 (`.deb`); Python, Rust, Go, Node y Java validados en AVD x86_64; M15/16 KiB en teléfono y aarch64 en AVD pendientes (teléfono base validado m18). |
-| Paquetes autónomos S2 (clasificación, adaptación y `meta.autonomy`) | **compatible parcialmente (`s2-ripgrep` `verified-s2` vigente x86_64 4 KiB; `s2-zlib` `static:autonomous` pendiente P1)** | `scripts/classify-autonomy.py` + `ci/s2-canaries.sh` run `50139759319` (13/13 canarios: 0 autonomous, 2 path-adaptable ripgrep/zlib, 6 rebuild-required, 5 special); **`s2-ripgrep` `verified-s2`**: binding `5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`, `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`, `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, patchelf 0.19.3 `38861b17…`/`3acab15a…`; build reproducible `50218401752`; P1 publicado `50220527508` (`FAILS=0`: eval/build, `rg` en `env -i`, refs/cierre sin `.deb`, firma `--sigs-needed 1`, perfil alt/rollback/remove, GC root, `$PREFIX`/store intactos; `s2-zlib` instalado en perfil alterno gen2); `s2-package` `50222568419` success (`autonomy=verified-s2`, `bindingMatches=true`, `bindingMismatches=[]`, cache x86_64 4509/aarch64 4775 narinfos); snapshot `01aca19b…` expone `verified-s2`; crítico modo B aprobó con condiciones. Histórico `50197791076` (`x86_64 4 KiB`) quedó invalidado por patchelf/cambio de receta; `s2-zlib` adaptado `autonomous` y run `50217416621` falló solo por exigir `path-adaptable` (corregido) | CI Linux, AVD x86_64 4 KiB, tests unitarios | `s2-zlib` sigue `verified:false` (`static:autonomous`) pendiente P1 funcional publicado/binding; aarch64/16 KiB y M15/S2-zlib P1/16 KiB en teléfono pendientes; sin conversión masiva S1→S2. |
+| Construcción nativa de paquetes del catálogo en Android (compilación real) | **compatible parcialmente** | Biblioteca `nix/termuxpkgs/` (`stdenv`, `mkDerivation`, `mkShell`, overlays, `buildPythonApplication`); AVD `mode=m15` `50198793747` (`f5ac066`, `m18`, `FAILS=0`), **`50229981149` success `FAILS=0`** y **m19 `50244989868` success `FAILS=0`** (snapshot final `9ae1aa95…`, `termuxpkgsSha256=06b47de1…`: C/C++/Autotools/CMake/Meson/Python, **Rust/Cargo, Go, Node.js y Java/OpenJDK 21 y 17** reales con ELF/RUNPATH/wrapper, sin `.deb` nuevos; **`npm` 12.2.3** del flake publicado con instalación offline `ms 2.1.3` y ejecución con node; log `docs/evidence/m19/m15-50244989868.log`); CI `50154723369` eval-smoke con `inputDrvs` | AVD Android x86_64; CI Linux (evaluación) | Los paquetes publicados del catálogo siguen siendo S1 (`.deb`); Python, Rust, Go, Node y Java/npm validados en AVD x86_64; M15/16 KiB en teléfono y aarch64 en AVD pendientes (teléfono base validado m18, desconectado al cierre). |
+| Paquetes autónomos S2 (clasificación, adaptación y `meta.autonomy`) | **compatible parcialmente (`s2-ripgrep` y `s2-zlib` `verified-s2` vigentes x86_64 4 KiB)** | `scripts/classify-autonomy.py` + `ci/s2-canaries.sh` run `50139759319` (13/13 canarios: 0 autonomous, 2 path-adaptable ripgrep/zlib, 6 rebuild-required, 5 special); **`s2-ripgrep` `verified-s2`**: binding `5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`, `narHash sha256:0hkknm54…`, `recipeHash 0d1642a1…`, `transformHash 23f1f0de…`; build `50218401752`, P1 publicado `50220527508` `FAILS=0`, `s2-package` `50222568419` success. **`s2-zlib` `verified-s2`**: binding `i1wq6hq6…-termux-s2-zlib-1.4-x86_64`, `narHash sha256:0fgf8m0g…`, `recipeHash 83c85d74…`, `transformHash 23f1f0de…`; build `50222568419`, P1 funcional publicado **`50240735426` `FAILS=0`** (log `docs/evidence/m19/s2-p1-zlib-50240735426.log`), `s2-package` **`50242401836` success** (`autonomy=verified-s2`, `bindingMatches=true`, `bindingMismatches=[]` en x86_64; aarch64 `static:autonomous`). Patchelf 0.19.3 `38861b17…`/`3acab15a…`; `mode=s2` m19 `50244994748` `FAILS=0`; snapshot final `9ae1aa95…` expone ambos; crítico modo B APROBAR (condiciones aplicadas en `12a0888`). Histórico `50197791076` invalidado por patchelf/cambio de receta | CI Linux, AVD x86_64 4 KiB, tests unitarios | `s2-zlib`/`s2-ripgrep` `verified-s2` solo x86_64 4 KiB; aarch64/16 KiB y P1 en teléfono pendientes; sin conversión masiva S1→S2. |
 | Constructores remotos (`builders`, `--builders`, `ssh://`) | **pendiente** | No hay configuración `builders` en nix.conf ni scripts; `build.yml`/`catalog.yml` usan Nix oficial en runner (`docs/CI-PIPELINE.md:31-89`); tests ssh/overlays se saltan (`TESTING-RESULTS.md:101,118`); `src/nix/copy.md:20-35` describe ssh no probado; sin evidencia de ejecución | Ninguno | CI no actúa como builder remoto de Nix: genera cache firmada y NARs (ADR-0008). No hay evidencia de `build-hook`/`build-remote`; además `docs/PROOT-SANDBOX.md:56-57` lo menciona solo como idea. |
-| `stdenv` / `mkShell` / toolchain `termuxpkgs` | **compatible y verificada (AVD x86_64)** | Biblioteca `nix/termuxpkgs/`; `docs/TERMUXPKGS.md`; `scripts/gen-flake.py` con `appendContext`/`inputDrvs`; CI `50139759319`/`50154723369`/`50202187634`/`50203978189` eval-smoke FAILS=0; AVD `mode=m15` `50198793747` (`FAILS=0`, `m18`, flake publicado `tarball+https`) y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`): toolchain declarativo, C/C++/Autotools/CMake/Meson/Python y Rust/Go/Node/Java/OpenJDK 21 y 17 reales, `nix develop`, `print-dev-env --json` (68 variables), reutilización de store y `nix run #hello` | AVD Android x86_64, CI Linux x86_64/aarch64 | Plantillas Python, Rust, Go, Node y Java validadas en AVD x86_64; M15/16 KiB en teléfono y aarch64 en AVD pendientes (teléfono base validado m18). |
+| `stdenv` / `mkShell` / toolchain `termuxpkgs` | **compatible y verificada (AVD x86_64)** | Biblioteca `nix/termuxpkgs/`; `docs/TERMUXPKGS.md`; `scripts/gen-flake.py` con `appendContext`/`inputDrvs`; CI `50139759319`/`50154723369`/`50202187634`/`50203978189` eval-smoke FAILS=0; AVD `mode=m15` `50198793747`, **`50229981149`** y **m19 `50244989868` success `FAILS=0`** (snapshot final `9ae1aa95…`, `termuxpkgsSha256=06b47de1…`): toolchain declarativo, C/C++/Autotools/CMake/Meson/Python y Rust/Go/Node/Java/OpenJDK 21 y 17 reales, `nix develop`, `print-dev-env --json` (68 variables), reutilización de store, `nix run #hello` y `npm` publicado validado | AVD Android x86_64, CI Linux x86_64/aarch64 | Plantillas Python, Rust, Go, Node y Java validadas en AVD x86_64; M15/16 KiB en teléfono y aarch64 en AVD pendientes (teléfono base validado m18, desconectado al cierre). |
 | Sandbox de builds (`sandbox=true`, namespaces/chroot) | **limitada por Android** | `docs/ANDROID-CONSTRAINTS.md:28-39,174` (teléfono `unshare` EINVAL/EPERM); `BLOCKERS.md:9` (B2 abierto); `docs/adr/0005-sandbox.md`; `scripts/build-bootstrap.sh:296` (`sandbox = false`); parches 0004/0007 (`docs/PATCHES.md:44-54,79-126`) | Teléfono físico aarch64 (restricción medida); DroidLoom x86_64 permite unshare con SELinux off | No hay aislamiento de builds en el teléfono; `sandbox = false` documentado; el modo proot queda experimental y no es sandbox de seguridad (`docs/adr/0005-sandbox.md`). |
 | `nixbld` / usuarios de build | **no aplicable** | `docs/adr/0004-single-user-no-daemon.md`; `scripts/build-bootstrap.sh:295` (`build-users-group =`); `RESEARCH.md:257-258`; `PROGRESS.md:121-124`; sin evidencia de ejecución | Ninguno | Builds con el uid de la app Termux; sin usuarios del sistema. |
 | NixOS (`nixosConfigurations`, modules, systemd) | **no aplicable** | No hay `nixosConfigurations`/módulos en el flake generado (`scripts/gen-flake.py:383-400`); `docs/CI-PIPELINE.md:73-74` (`test_*` no NixOS); `docs/ACTIVATION-DESIGN.md:1-110` usa capa propia de activación, no systemd; `docs/FLAKE-DESIGN.md:1-149`; sin evidencia de ejecución | Ninguno | **No se promete NixOS**: Android no tiene systemd/NixOS; la activación es por generaciones/journal/rollback propia. |
@@ -350,38 +358,58 @@ nueva se anota cuando termine el run.
    `termuxpkgsSha256=06b47de1…`) lo confirman con C/C++/Autotools/CMake/
    Meson/Python y **Rust/Go/Node/Java/OpenJDK 21 y 17** reales (`npm` SKIP
    honesto); M15/16 KiB en teléfono y aarch64 en AVD pendientes.
-2. **M14/S2 con `s2-ripgrep` `verified-s2` vigente x86_64 4 KiB**: binding
-   completo verificado (`5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-
-   16.0.0-x86_64`, `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
-   `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, scripts,
-   patchelf 0.19.3 `38861b17…`/`3acab15a…`); build reproducible `50218401752`,
-   P1 `50220527508` (`FAILS=0`), `s2-package` `50222568419` success
-   (`autonomy=verified-s2`, `bindingMatches=true`, `bindingMismatches=[]`,
-   cache x86_64 4509/aarch64 4775 narinfos), snapshot `01aca19b…`; crítico
-   modo B aprobó con condiciones. Histórico `50197791076` invalidado por
-   patchelf/cambio de receta y `50154588355` P1 parcial. `s2-zlib` sigue
-   `verified:false` (`static:autonomous`) pendiente P1 específico; su
-   adaptado clasifica `autonomous` (run `50217416621` falló solo por exigir
-   `path-adaptable`, corregido); sin conversión masiva.
+2. **M14/S2 con `s2-ripgrep` y `s2-zlib` `verified-s2` vigentes solo x86_64
+   4 KiB**: bindings completos verificados. `s2-ripgrep`
+   (`5l6kwj5i…-termux-s2-ripgrep-16.0.0-x86_64`, `narHash
+   sha256:0hkknm54…`, `recipeHash 0d1642a1…e161f`, `transformHash
+   23f1f0de…edde`): build reproducible `50218401752`, P1 `50220527508`
+   (`FAILS=0`), `s2-package` `50222568419` success (`autonomy=verified-s2`,
+   `bindingMatches=true`, `bindingMismatches=[]`). `s2-zlib`
+   (`i1wq6hq6…-termux-s2-zlib-1.4-x86_64`, `narHash sha256:0fgf8m0g…`,
+   `recipeHash 83c85d74…`, `transformHash 23f1f0de…edde`): build reproducible
+   `50222568419`, P1 funcional publicado `50240735426` `FAILS=0` (eval/build,
+   test C roundtrip en `env -i`, refs/cierre con origen S1 sin `.deb`, firma
+   `--sigs-needed 1`, perfil alt/rollback/remove, GC con root y re-ejecución;
+   log en `docs/evidence/m19/s2-p1-zlib-50240735426.log`) y `s2-package`
+   `50242401836` success (`autonomy=verified-s2`, `bindingMatches=true`,
+   `bindingMismatches=[]`). Ambos con scripts y patchelf 0.19.3
+   `38861b17…`/`3acab15a…`; snapshot final `9ae1aa95…` los expone con
+   `verified-s2` en x86_64 y `static:autonomous` en aarch64. Histórico
+   `50197791076` invalidado por patchelf/cambio de receta, `50154588355` P1
+   parcial y `50217416621` falló solo por exigir `path-adaptable` (corregido);
+   sin conversión masiva S1→S2.
 3. **Bloqueo de sistema del teléfono**: seccomp letal en binarios del catálogo
    (parche 0007 cubre Nix; B17/B20). Teléfono físico m18 validado
    (`dev/device-validate-m13.sh --with-interrupt`, `FAILS=0`, 63 PASS, 1 SKIP;
-   sonda syscall en `$HOME/m18-syscall-probe.json`), pero el AVD no reproduce
-   ese seccomp y M15/S2-zlib P1/16 KiB en teléfono siguen pendientes.
+   log/sonda archivados en `docs/evidence/m18/`), pero el AVD no reproduce ese
+   seccomp; al cierre el teléfono está desconectado a propósito, por lo que
+   B6/M15/16 KiB/benchmark m19 en teléfono quedan BLOQUEADOS por hardware no
+   disponible (`docs/evidence/m18/phone-unavailable-2026-12-18.log`; comando
+   exacto en `BLOCKERS.md` B6).
 4. **Sandbox ausente y builds impuros**: sin `unshare` en teléfono;
    `sandbox = false` (ADR-0005); reproducibilidad de derivaciones propias
    depende de PATH/flags declarados, no de aislamiento.
 5. **Hardlinks**: `store optimise`/`auto-optimise-store` no disponibles en
    teléfono (`docs/ANDROID-CONSTRAINTS.md`); bootstrap sin hardlinks.
-6. **Cobertura del catálogo**: x86_64 con segunda tanda lotes 1..10 publicados
-   (40/40 cada uno; **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5
-   lotes**, `2f57f1c`, snapshot `748474fd…`); lotes restantes en cola
-   (sin resultado); snapshot aarch64 `1773173c…` (`publish` `50230012487`).
-   `octomap-static` no instalable; histórico: 2549/515/13, 2589/475/12,
-   2466/598/15 y auditoría 2410/654/17.
-7. **Shebang/nombres largos (B6)** sin medición dedicada en teléfono (la
-   matriz M13/m18 del teléfono usa store real y pasa); `ci/android-m15.sh`
-   usa wrappers/flag `-fno-termux-rpath` para no incrustar rutas del sysroot.
+6. **Cobertura del catálogo**: x86_64 **completo, 3064/3064 expuestos, 0 gaps
+   (0 lotes)**, `ci/catalog-batches-x86_64.tsv` regenerado en `dfc55c9` (solo
+   cabecera), snapshot final `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73`
+   (`publish` `50243360464` success; cola final `50232435481`, `50234397855`,
+   `50236453407`, `50239021113`, `50240633849`, `50241902982`, `50242999370`
+   —este último `atuin` 18.29.0 por actualización del índice APT—); snapshot
+   aarch64 `1773173c…` (`publish` `50230012487`). `octomap-static` sigue
+   convertido pero no instalable aparte (restricción `octomap (= 1.10.1)` vs
+   2.0.1; no es gap del flake). Histórico: 2869/195/5 (lote 10
+   `50231006292`/publish `50232311147`/`748474fd…`), 2549/515/13,
+   2589/475/12, 2466/598/15 y auditoría 2410/654/17.
+7. **Shebang/nombres largos (B6) BLOQUEADO por hardware no disponible**: la
+   matriz M13/m18 del teléfono usa store real y pasa (`FAILS=0`, evidencia en
+   `docs/evidence/m18/validate-clean.log`), pero la medición dedicada
+   `scripts/device-validate.sh` no se ejecutó: `adb devices -l` vacío y
+   `tx status` → `tx: no hay dispositivo adb online`
+   (`docs/evidence/m18/phone-unavailable-2026-12-18.log`, 06:27Z). Comando
+   exacto de reanudación en `BLOCKERS.md` B6; `ci/android-m15.sh` usa
+   wrappers/flag `-fno-termux-rpath` para no incrustar rutas del sysroot.
 8. **Publicación/infraestructura**: reintentos de `publish-cache.sh` ya
    cubren cortes transitorios y snapshots idempotentes; publicaciones
    `50203067239`/`50205254288`/`50208554143`/`50230012487` success; B13 (API
@@ -420,28 +448,38 @@ nueva se anota cuando termine el run.
   `termuxpkgsSha256=06b47de1…`: Rust/Cargo, Go, Node.js y Java/OpenJDK 21 y
   17 reales, `npm` SKIP honesto); previo declarativo `50154403273` histórico.
   M15/16 KiB en teléfono y aarch64 en AVD pendientes.
-- `ci/android-s2.sh` modo `s2`: **`s2-ripgrep` `verified-s2` vigente x86_64
-  4 KiB** (binding `5l6kwj5i…`, `narHash sha256:0hkknm54…`, build
-  `50218401752`, P1 `50220527508`, `s2-package` `50222568419` success
-  `autonomy=verified-s2`/`bindingMatches=true`, snapshot `01aca19b…`). P1
-  histórico `50197791076` invalidado por patchelf/cambio de receta. `s2-zlib`
-  sigue `verified:false` (`static:autonomous`) pendiente P1 funcional
-  publicado; run `50217416621` falló por clase esperada (corregido).
+- `ci/android-s2.sh` modo `s2`: **`s2-ripgrep` y `s2-zlib` `verified-s2`
+  vigentes x86_64 4 KiB**: bindings `5l6kwj5i…`/`i1wq6hq6…`, `narHash
+  sha256:0hkknm54…`/`0fgf8m0g…`, builds reproducibles `50218401752`/
+  `50222568419`, P1 publicados `50220527508`/`50240735426`, `s2-package`
+  `50222568419`/`50242401836` success (`autonomy=verified-s2`,
+  `bindingMatches=true`, `bindingMismatches=[]` en x86_64); snapshot final
+  `9ae1aa95…`. P1 histórico `50197791076` invalidado por patchelf/cambio de
+  receta; `50217416621` falló por clase esperada (corregido).
 - Teléfono físico aarch64: `dev/device-validate-m13.sh --with-interrupt`
   **ejecutado** el 2026-12-18 con bootstrap m18 (`FAILS=0`, 63 PASS, 1 SKIP,
-  log `$HOME/m18-validate/validate-clean.log`; sonda
-  `$HOME/m18-syscall-probe.json`). Límite: upgrade real v1→v2 sobre perfil
-  compartido solo en AVD (`50153305530`); en teléfono fue no-op. Medición
-  dedicada de shebang/paths (`scripts/device-validate.sh`, B6) pendiente.
+  log `$HOME/m18-validate/validate-clean.log` y sonda
+  `$HOME/m18-syscall-probe.json`, archivados en `docs/evidence/m18/`). Límite:
+  upgrade real v1→v2 sobre perfil compartido solo en AVD (`50153305530`); en
+  teléfono fue no-op. Medición dedicada de shebang/paths
+  (`scripts/device-validate.sh`, B6) **BLOQUEADA por hardware no disponible**
+  (`adb devices -l` vacío / `tx: no hay dispositivo adb online` a las 06:27Z;
+  evidencia `docs/evidence/m18/phone-unavailable-2026-12-18.log`); teléfono
+  desconectado a propósito por el usuario.
 - Android 15+ / 16 KiB: fallback bajo `run-as` validado en AVD `50205220141`
   (`FAILS=0`, páginas 16 KiB emuladas; solo ejecución local, sin store
   inmutable/GC); APK master `e2b18af…` build/verify `50216747519` y smoke
   **`50217694942` success `FAILS=0`** (`PAGE_SIZE=16384`, `manual=0`, Nix
   2.36, prefetch local, copy firmado hello/cache y ejecución, flake search);
-  `mode=full` master `50218435443`/`50225103074`: 69 PASS A/B/C y kernel
-  panic/reboot AVD ps16k en `nix flake check local trivial` (emulación, no
-  FAIL de aserción); `50219448508` HTTP 429 Maven Central (externo); APK
-  oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream (B22).
+  `mode=full` master `50218435443`/`50225103074` y **`50241988373`** (con
+  `-memory 6144`, asentamiento y `-show-kernel`; `50241136261` con 3072 MB
+  murió por `lowmemorykiller`): **69 PASS** A/B/C y **kernel BUG**
+  `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ← `load_elf_binary`
+  ← `execve` de `bash` en `nix flake check local trivial`, sobre kernel
+  emulado `6.6.50-android15` `page_shift=14` (evidencia
+  `docs/evidence/16k/`); `50219448508` HTTP 429 Maven Central (externo). APK
+  oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream (B22); no PASS
+  del full completo.
 - `nix-copy-closure`, `nix store copy-sigs`, constructores remotos y ssh sin
   entorno de dos máquinas; aarch64/teléfono para los comandos CLI verificados
   solo en CI Linux.
@@ -451,8 +489,12 @@ nueva se anota cuando termine el run.
   auditoría de retención en job aparte; B13/B14 abiertos como infraestructura
   (sin borrado físico automático de NAR huérfanos); validación del agregador
   en AVD/teléfono pendiente.
-- Sincronización completa de x86_64 (B16): lotes 1..10 publicados, **2869
-  expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes** (`2f57f1c`,
-  `docs/CATALOG-SYNC.md`); lote 10 `50231006292` publicado (`publish` `50232311147`, snapshot `748474fd…`); lotes restantes en cola (sin resultado declarado);
-  snapshot aarch64 `1773173c…` (`publish` `50230012487`) con plantillas/S2;
-  `octomap-static` no instalable aparte.
+- Sincronización completa de x86_64 (B16): **3064 expuestos, 0 gaps (0 lotes)**
+  (`ci/catalog-batches-x86_64.tsv` regenerado en `dfc55c9`, solo cabecera;
+  snapshot final `9ae1aa95…`, `publish` `50243360464` success; snapshot
+  aarch64 `1773173c…`, `publish` `50230012487`; `docs/CATALOG-SYNC.md`).
+  Cola final de lotes focalizados `50232435481`, `50234397855`, `50236453407`,
+  `50239021113`, `50240633849`, `50241902982`, `50242999370` success.
+  `octomap-static` no instalable aparte (violación de versión de `octomap`,
+  no es gap del flake). Histórico: 2869/195/5, 2549/515/13, 2589/475/12,
+  2466/598/15 y 2410/654/17.

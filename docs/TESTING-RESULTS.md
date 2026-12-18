@@ -434,3 +434,61 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   resultado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
   nuevas plantillas/S2. Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y
   2410/654/17.
+
+## 2026-12-18 (cierre de sesión) — bootstrap m19, B16 completo, S2-zlib, M15 npm, M16 AVD y teléfono
+
+- **Bootstrap m19** (commit `6f9cd41`, `termux-nix 412.6f9cd41584fb`):
+  `bootstrap` x86_64 `50243925389` success (sha256
+  `eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f`,
+  113,939,258 B) y aarch64 `50244317067` success (sha256
+  `65e1d4c91f6d1b57a414b617c015c823699b5b9e325c9be6655a0f065ec6c216`,
+  111,909,394 B); manifiestos firmados verificados; Release estable
+  `v0.2.1-m19` y pin `pins/termux-nix-v0.2.1-m19.json` (agregador
+  `50b7fa7e…`, snapshots `9ae1aa95…`/`1773173c…`).
+- **AVD x86_64 con m19** (`docs/evidence/m19/`):
+  - `mode=full` **`50247576991` success `FAILS=0`** (193 PASS, 2 SKIP; log
+    `full-50247576991.log`); el intento previo `50244981877` falló 1 aserción
+    de restauración Fase E por una carrera del motor tras SIGKILL (enlace en
+    B, journal en A), corregida en `scripts/termux-nix-activate` (Python y
+    bash) con tests de regresión; restauración del guion usando la generación
+    real del perfil.
+  - `mode=bench` **`50244985688` `BENCH OK`**: `pkg_update` 3.847 s,
+    `hello_cold` 7.857 s (`maint_pre` 1.454 + `maint_post` 1.371),
+    `ripgrep_cold` 4.117 s (`plan` 0.505/`delta_scan` 0.509/`link` 0.737/
+    `compact` 0.228), `remove_ripgrep` 3.025 s, `rollback` 2.322 s,
+    `profile add` 2.447 s, `activation_noop` 0.201 s, `upgrade_noop`
+    0.347/0.341 s, `gc` 0.162 s; perfil grande 117 paquetes (neovim
+    7.579 s), fixture v1/v2 4.396/2.416 s. Frente a m18: `hello_cold`
+    8.202→7.857 s, `ripgrep_cold` 6.565→4.117 s, `profile add`
+    4.697→2.447 s, `rollback` 5.235→2.322 s.
+  - `mode=m15` **`50244989868` success `FAILS=0`**: flake publicado
+    (snapshot `9ae1aa95…`), C/C++/Autotools/CMake/Meson/Python,
+    Rust/Go/Node/Java 21 y 17 y **npm 12.2.3** del flake publicado validado
+    (`--version`, instalación offline `ms 2.1.3` y ejecución con node;
+    `npm-ms-ok`).
+  - `mode=s2` **`50244994748` success `FAILS=0`**: P1 y P1-publicado de
+    `s2-ripgrep` y `s2-zlib`, GC con root y perfil alterno; `s2-zlib`
+    `verified-s2` con binding `i1wq6hq6…`, build `50222568419`, P1 publicado
+    `50240735426` `FAILS=0` y `s2-package` `50242401836` success
+    (`bindingMatches=true`, `bindingMismatches=[]`; aarch64
+    `static:autonomous`).
+  - `mode=remote` **`50246023583` success `FAILS=0`**: agregador final
+    `50b7fa7e…`, latest/tarball sha256, metadata/archive/show
+    `--all-systems`, hello build/ejecución/firma y `flake.lock` de proyecto
+    externo.
+- **B16 catálogo completo**: **3064/3064 expuestos, 0 gaps, 0 lotes**; snapshot
+  final x86_64 `9ae1aa95…` (`publish` `50243360464` success,
+  `generated 2026-12-18T06:54:37Z`); aarch64 `1773173c…`;
+  `ci/catalog-batches-x86_64.tsv` regenerado en `dfc55c9` (solo cabecera);
+  cola final `50232435481`, `50234397855`, `50236453407`, `50239021113`,
+  `50240633849`, `50241902982`, `50242999370` (`atuin` 18.29.0).
+- **16 KiB (B22)**: `mode=full` master `50241988373` (6144 MB +
+  asentamiento + `-show-kernel`): **69 PASS** A/B/C y **kernel BUG**
+  `mm/internal.h:1340` en `vma_expand` ← `setup_arg_pages` ←
+  `load_elf_binary` ← `execve` de `bash` en `nix flake check local trivial`,
+  kernel `6.6.50-android15-8-g8adecb593e9b-ab12525588` `page_shift=14`
+  (`docs/evidence/16k/`); con 3072 MB `50241136261` murió por `lmkd`.
+- **Teléfono físico**: evidencia m18 archivada en `docs/evidence/m18/`;
+  comprobación de desconexión `docs/evidence/m18/phone-unavailable-2026-12-18.log`
+  (06:27Z): B6/M15/16 KiB/benchmark m19 en teléfono BLOQUEADOS por hardware no
+  disponible.

@@ -3210,3 +3210,136 @@ release estable con evidencia real.
   y de entrar en un bootstrap nuevo; teléfono m18 validado.
 - `s2-package` aarch64 aún degrada `s2-ripgrep` a `static:autonomous` (binding
   x86_64), coherente con la evidencia; ampliar S2 y P1 a aarch64/16 KiB.
+
+## Sesión 4b (2026-12-18, cierre de sesión): B16 completo, bootstrap m19, S2 zlib, M15 npm, M16 AVD, evidencia del teléfono y diagnóstico 16 KiB
+
+**Objetivo**: cerrar la cola B16 y dejar el estado vigente coherente:
+catálogo x86_64 completo, bootstrap con optimizaciones medido en AVD, S2
+zlib verificado sobre artefacto publicado, M15 npm validado, M16 remoto en
+AVD, evidencia del teléfono archivada, B6 bloqueado con comando y diagnóstico
+del kernel panic 16 KiB.
+
+### Comandos y resultados
+
+- **B16 cierre completo**: cola heredada y lotes focalizados restantes
+  (`catalog` `50232435481`, `50234397855`, `50236453407`, `50239021113`
+  → snapshot `947088fe…` 3047/17; `50240633849` idempotente 35 ya expuestos;
+  `50241902982` 17 gaps php*/composer/phpmyadmin/pkgfile → publish
+  `50242415340`, snapshot `487da0d0…` 3063/1; `50242999370` `atuin` 18.29.0
+  por actualización del índice APT → publish `50243360464`, snapshot
+  `9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73`,
+  `generated 2026-12-18T06:54:37Z`). Regeneración offline con índice APT
+  verificado + `catalog.tsv` publicado + `catalog-done-x86_64.tsv`:
+  ```
+  catalogo=3064 expuestos=3064 gaps=0 (mismatch=0 dep=0 absent=0 collision=0 other=0)
+  lotes=0 max_batch=40 modo=priority
+  ```
+  `ci/catalog-batches-x86_64.tsv` regenerado en `dfc55c9` (solo cabecera).
+  Snapshot aarch64 `1773173c…`; agregador final
+  `50b7fa7e92f2cd609cff8652e47b566a33e2c550b65261239d44c9244bcf12fb`.
+  `octomap-static` sigue convertido pero no instalable aparte por la
+  restricción `octomap (= 1.10.1)` vs 2.0.1 (no es gap del flake).
+- **S2 `s2-zlib` `verified-s2` x86_64 4 KiB**: binding verificado contra build
+  reproducible `50222568419` (`outPath i1wq6hq6…-termux-s2-zlib-1.4-x86_64`,
+  `narHash sha256:0fgf8m0g…`, `recipeHash 83c85d74…`, `transformHash
+  23f1f0de…`, scripts y patchelf 0.19.3). P1 funcional publicado en AVD
+  **`50240735426` success `FAILS=0`** (log archivado
+  `docs/evidence/m19/s2-p1-zlib-50240735426.log`): eval/build de
+  `termux#s2-zlib`, `lib/libz.so.1.4`, test C roundtrip en `env -i`,
+  referencias/cierre con origen S1 sin `.deb`, firma `--sigs-needed 1`,
+  perfil alterno add/rollback/remove, GC con root y re-ejecución tras GC.
+  Receta actualizada en `12a0888` (crítico modo B: APROBAR CON CONDICIONES,
+  aplicadas: refs falla si origen vacío, GC root con `bad`, `$sys` de m16
+  normalizado). Re-ejecución `s2-package` **`50242401836` success**:
+  x86_64 `s2-ripgrep` y `s2-zlib` `verified-s2` con
+  `bindingMatches=true`, `bindingMismatches=[]`; aarch64 `static:autonomous`.
+- **Bootstrap m19**: `bootstrap` x86_64 `50243925389` success y aarch64
+  `50244317067` success (commit `6f9cd41`; manifiestos con
+  `termux-nix 412.6f9cd41584fb`). Hashes:
+  x86_64 `eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f`
+  (113,939,258 B); aarch64
+  `65e1d4c91f6d1b57a414b617c015c823699b5b9e325c9be6655a0f065ec6c216`
+  (111,909,394 B); firmas de manifiesto verificadas con
+  `catalog-metadata.pub.pem`. Release estable `v0.2.1-m19` publicada y pin
+  `pins/termux-nix-v0.2.1-m19.json` (agregador `50b7fa7e…`, snapshots
+  `9ae1aa95…`/`1773173c…`, expira 2027-12-18); `v0.2.0-m18` intacta.
+- **AVD x86_64 con m19**:
+  - `mode=bench` **`50244985688` success `BENCH OK`** (log/TSV en
+    `docs/evidence/m19/`): `pkg_update` 3.847 s, `pkg_install_hello_cold`
+    7.857 s (`maint_pre` 1.454 + `maint_post` 1.371), `pkg_install_ripgrep_cold`
+    4.117 s (`plan` 0.505/`delta_scan` 0.509/`link` 0.737/`compact` 0.228),
+    `pkg_remove_ripgrep` 3.025 s, `pkg_rollback` 2.322 s,
+    `nix_profile_add_ripgrep` 2.447 s, `activation_noop` 0.201 s,
+    `pkg_upgrade_noop` 0.347/0.341 s, `nix_store_gc` 0.162 s, perfil grande
+    117 paquetes (neovim 7.579 s) y fixture v1/v2 (4.396/2.416 s). Mejora
+    clara frente a m18 (`hello_cold` 8.202→7.857, `ripgrep_cold` 6.565→4.117,
+    `profile_add` 4.697→2.447, `rollback` 5.235→2.322).
+  - `mode=m15` **`50244989868` success `FAILS=0`** (log en
+    `docs/evidence/m19/m15-50244989868.log`): flake publicado snapshot
+    `9ae1aa95…`, C/C++/Autotools/CMake/Meson/Python, Rust, Go, Node, Java
+    21/17; **npm del flake publicado** (`12.2.3`): `--version`, instalación
+    offline `ms 2.1.3` y ejecución con node (`npm-ms-ok`). Antes
+    `50242018101` falló solo el bloque npm (`FAILS=2`) por `LD_LIBRARY_PATH`
+    de `node` (`libcares.so`), corregido en `2a308b1`/`6f9cd41`.
+  - `mode=s2` **`50244994748` success `FAILS=0`** (P1/P1-publicado ripgrep y
+    zlib; log en `docs/evidence/m19/s2-50244994748.log`).
+  - `mode=remote` **`50246023583` success `FAILS=0`** (agregador
+    `50b7fa7e…`: latest/tarball sha256, metadata/archive/show
+    --all-systems, hello build+ejecución+firma, `flake.lock` de proyecto
+    externo con 3 `narHash`; log en `docs/evidence/m19/m16-50246023583.log`).
+    Antes `50244999497` falló solo por exigir `legacyPackages` en
+    `nix flake show --json` (Nix no los lista), corregido en `ca181e0`.
+  - `mode=full`: `50244981877` terminó 1 FAIL en restauración de Fase E
+    (`$PREFIX/bin/foo` quedó foo-2 en vez de foo-1). Causa: si un SIGKILL deja
+    el enlace en B y el journal en A, los atajos `old == source`/`cur ==
+    source` del motor (Python y bash) no sanaban el journal; corregido en
+    `scripts/termux-nix-activate` con tests de regresión y la restauración
+    del guion usa la generación real del perfil. Re-ejecución **`50247576991`
+    success `FAILS=0`** (193 PASS, 2 SKIP; log
+    `docs/evidence/m19/full-50247576991.log`, sha256 `fab28606…faa23`).
+- **Diagnóstico 16 KiB**: `mode=full` master `50241136261` con `-memory 3072`
+  falló antes de la matriz por `lowmemorykiller: Kill 'com.termux'` (rss
+  119 MB) al arrancar; workflow ajustado a `-memory 6144`, 30 s de
+  asentamiento y `-show-kernel` en AVD 16 KiB (`afae2db`). `50241988373`:
+  **69 PASS** Fases A/B/C y **kernel BUG** `mm/internal.h:1340` en
+  `vma_expand` ← `setup_arg_pages` ← `load_elf_binary` ← `execve` de `bash`
+  en `nix flake check local trivial`, kernel
+  `6.6.50-android15-8-g8adecb593e9b-ab12525588` con `page_shift=14`;
+  `dmesg` denegado por SELinux. Evidencia en `docs/evidence/16k/`
+  (`panic-50241988373.txt`, `full-50241988373.log`,
+  `pagesize-50241988373.log`). No se declara PASS del full completo en
+  16 KiB; B22 upstream sigue abierto (APK oficial v0.118.3 y aarch64 real
+  16 KiB pendientes).
+- **Teléfono físico y B6**: evidencia m18 archivada en `docs/evidence/m18/`
+  (`validate-clean.log` sha256 `05b3e70b…`, `bench.log`/`bench.tsv`,
+  `syscall-probe.json`). Comprobación de disponibilidad al cierre:
+  `adb devices -l` vacío y `tx status` → `tx: no hay dispositivo adb online`
+  (`docs/evidence/m18/phone-unavailable-2026-12-18.log`, 06:27Z). B6
+  (`scripts/device-validate.sh`), M15/16 KiB y benchmark m19 en teléfono
+  quedan **BLOQUEADOS por hardware no disponible**, con comando exacto de
+  reanudación en `BLOCKERS.md` B6.
+- **B13/B14/B18/B19/B21/B2**: B13/B14 abiertos como límites de
+  infraestructura (auditoría/retención ejecutadas en `50219656058`); B19
+  mitigado por lote (`cache-validate.py`; publicaciones
+  `50239934501`/`50241299372`/`50242415340`/`50243360464` success con
+  `verify`, sin identificar el tar histórico); B18 cerrado con riesgo
+  residual; B21 mitigado en CI AVD; B2 abierto (`sandbox=false`, ADR-0005).
+- **Tests**: `python3 -m unittest discover -s tests` → **Ran 546 tests,
+  OK (skipped=1)**; `bash -n` de scripts; `lint` success en los commits
+  integrados.
+
+### Fallos, causa raíz y limitaciones
+
+- **B16**: `atuin` apareció como gap residual al actualizarse el índice APT
+  durante la sesión (`18.28.0-1`→`18.29.0`); resuelto con lote focalizado
+  `atuin`.
+- **M15 npm**: `node` S1 del catálogo necesita su cierre en
+  `LD_LIBRARY_PATH` (`libcares.so`); el script ahora calcula `nix path-info
+  -R` y lo pasa a node/npm.
+- **M16**: `nix flake show --json` no lista `legacyPackages`; el script exige
+  packages/apps/devShells/checks/templates y valida legacyPackages vía
+  eval/lock. `nix flake archive` materializa el path (metadata no).
+- **16 KiB**: OOM/lmkd con 3072 MB se corrigió con 6144 MB + asentamiento; el
+  kernel BUG de `vma_expand` bajo `page_shift=14` es de la emulación x86_64
+  16 KiB (no del producto).
+- **Teléfono**: desconectado a propósito; no se inventan mediciones.
