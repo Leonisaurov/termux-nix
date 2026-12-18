@@ -453,12 +453,16 @@ class TermuxpkgsStaticTests(unittest.TestCase):
                      "rust", "go", "node", "java"):
             text = (TP / "templates" / name / "flake.nix").read_text()
             self.assertIn("termux.lib.termuxpkgs", text, name)
-            self.assertIn('inputs.termux.url = "path:', text, name)
-            self.assertIn("/data/data/com.termux/files/usr/nix/etc/termux-flake", text, name)
+            self.assertIn('inputs.termux.url = "flake:termux";', text, name)
+            self.assertIn('inputs.nixpkgs.follows = "termux";', text, name)
+            self.assertNotIn("/data/data/com.termux/files/usr/nix/etc/termux-flake",
+                             text, name)
             self.assertNotIn("termuxpkgs = {", text, name)
             self.assertNotIn("glibc", text.lower(), name)
-            self.assertNotIn("nixpkgs", text, name)
+            self.assertNotIn("import <nixpkgs>", text, name)
+            self.assertNotRegex(text, r'inputs\.nixpkgs\.url\s*=')
             self.assertNotIn(".deb", text, name)
+            self.assertIn("outputs = { self, termux, nixpkgs }:", text, name)
         self.assertIn("autoreconf -fi",
                       (TP / "templates" / "autotools" / "flake.nix").read_text())
         self.assertIn("libandroid-utimes",

@@ -182,10 +182,14 @@ class SnapshotUpdateTests(unittest.TestCase):
                          "current/catalog.tsv")
         self.assertEqual((self.conf / "catalog.tsv").read_text(), new_cat)
         self.assertTrue((self.conf / "catalog.tsv.sig").is_symlink())
-        self.assertFalse(self.flake_old.exists())
+        self.assertTrue(self.flake_old.is_symlink())
+        self.assertEqual(os.readlink(self.flake_old), "current/termux-flake")
+        self.assertEqual((self.flake_old / "flake.nix").read_text(),
+                         '{ outputs = _: { packages = "A"; }; }\n')
         reg = json.loads((self.conf / "flake-registry.json").read_text())
-        self.assertTrue(reg["flakes"][0]["to"]["path"].endswith(
-            "/current/termux-flake"))
+        by_id = {e["from"]["id"]: e["to"]["path"] for e in reg["flakes"]}
+        self.assertEqual(by_id["termux"], str(self.conf / "termux-flake"))
+        self.assertEqual(by_id["templates"], str(self.conf / "termux-flake"))
         self.assertEqual(
             (self.conf / "current" / "termux-flake" / "flake.nix").read_text(),
             '{ outputs = _: { packages = "A"; }; }\n')

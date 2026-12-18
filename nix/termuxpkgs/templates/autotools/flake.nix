@@ -1,13 +1,20 @@
 {
   description = "Proyecto Autoconf/Automake real sobre termux + termuxpkgs";
 
-  inputs.termux.url = "path:/data/data/com.termux/files/usr/nix/etc/termux-flake";
+  # Registro local de Termux Nix (cómodo y sin red). Para un flake.lock
+  # portable entre dispositivos, fija el input a un snapshot remoto inmutable:
+  #   nix flake lock --override-input termux tarball+https://<url-del-snapshot>
+  inputs.termux.url = "flake:termux";
+  # `nix develop` busca bashInteractive en su input nixpkgs; en este
+  # proyecto lo sigue al catálogo Termux (sin alias global nixpkgs).
+  inputs.nixpkgs.follows = "termux";
 
-  outputs = { self, termux }:
+  outputs = { self, termux, nixpkgs }:
     let
       tp = termux.lib.termuxpkgs;
       system = tp.system;
       catalog = termux.packages.${system};
+      termuxPrefix = builtins.dirOf (builtins.dirOf builtins.storeDir);
 
       # autoconf/automake del catálogo llevan el prefijo Termux incrustado en
       # sus scripts y datos; esta derivación los copia a un prefijo del store y
@@ -25,8 +32,8 @@
           chmod -R u+w "$out"
           cp -a ${catalog.automake.outPath}/. "$out"/
           chmod -R u+w "$out"
-          grep -Il '/data/data/com.termux/files/usr' -r "$out" | while IFS= read -r f; do
-            sed -i "s|/data/data/com.termux/files/usr|$out|g" "$f"
+          grep -Il '${termuxPrefix}' -r "$out" | while IFS= read -r f; do
+            sed -i "s|${termuxPrefix}|$out|g" "$f"
           done
           # Los .m4f congelados llevan longitudes de registro internas: si se
           # reescribe el prefijo dentro, m4 los rechaza ("expecting line

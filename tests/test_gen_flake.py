@@ -185,6 +185,10 @@ class GenFlakeTests(unittest.TestCase):
             self.assertIn("termuxpkgsBundle = builtins.substring 0 64", flake)
             self.assertNotIn("builtins.trim", flake)
             self.assertIn("lib.termuxpkgsBundle = builtins.substring 0 64", flake)
+            self.assertIn("bashInteractive = packagesWithRepair.bash", flake)
+            self.assertIn("mainProgramPath", flake)
+            self.assertIn("mkRepairWrapper", flake)
+            self.assertIn("symlinkRepair", flake)
             # Sin `inherit termuxpkgsBundle;` duplicando el attr de outputs.
             self.assertNotIn("inherit termuxpkgsBundle", flake)
             # Hash manifiesto del árbol empaquetado (coincide con el repo).

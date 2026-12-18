@@ -13,6 +13,8 @@
 #   termux-nix pkg <comando> [args...]
 #   termux-nix s2 <run|install|remove|list|build> <nombre|attr> [args...]
 #   termux-nix bootstrap <prepare|install|rollback|status> [args...]
+#   termux-nix doctor [--fix] [--json]   diagnostico/reparacion no destructiva
+#   termux-nix reconcile [--json]        alias de doctor --fix
 #
 # Todo el estado vive en $PREFIX/nix. El único archivo fuera es el shim de
 # $PREFIX/bin/pkg (y lo que active S1), y se revierte con `switch --to apt`,
@@ -1674,24 +1676,95 @@ PY
 
 write_flake_registry() { # dir
     local dir=$1 tmp=$CONF_DIR/flake-registry.json.tmp.$$
-    printf '{\n  "version": 2,\n  "flakes": [\n    {"from": {"type": "indirect", "id": "termux"}, "to": {"type": "path", "path": "%s"}}\n  ]\n}\n' \
-        "$dir" > "$tmp" && mv "$tmp" "$CONF_DIR/flake-registry.json"
+    python3 - "$CONF_DIR/flake-registry.json" "$tmp" "$dir" <<'PY'
+import json
+import os
+import sys
+
+src, dst, catalog_path = sys.argv[1:4]
+kept = []
+if os.path.exists(src):
+    try:
+        with open(src, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or data.get("version") != 2 \
+                or not isinstance(data.get("flakes"), list):
+            raise ValueError("se esperaba version=2 con lista 'flakes'")
+    except Exception as exc:
+        sys.stderr.write(
+            "flake-registry existente ilegible (%s): no se sobrescribe\n" % exc)
+        raise SystemExit(1)
+    for entry in data["flakes"]:
+        if not isinstance(entry, dict):
+            continue
+        origin = entry.get("from")
+        fid = origin.get("id") if isinstance(origin, dict) else None
+        # Nuestras dos entradas se regeneran; el resto del usuario se conserva.
+        if fid in ("termux", "templates"):
+            continue
+        kept.append(entry)
+flakes = [
+    {"from": {"type": "indirect", "id": fid},
+     "to": {"type": "path", "path": catalog_path}}
+    for fid in ("termux", "templates")
+] + kept
+with open(dst, "w", encoding="utf-8") as fh:
+    json.dump({"version": 2, "flakes": flakes}, fh, indent=2)
+    fh.write("\n")
+PY
+    mv -f "$tmp" "$CONF_DIR/flake-registry.json"
+}
+
+# Ruta estable de compatibilidad del flake local:
+#   $PREFIX/nix/etc/termux-flake -> current/termux-flake
+# Los proyectos antiguos usan esa ruta absoluta; los nuevos usan
+# inputs.termux.url = "flake:termux" (registro local). El enlace sigue a
+# `current`, que se conmuta atomicamente en pkg_update.
+ensure_stable_flake_link() { # snap_root
+    local snap_root=$1 stable=$CONF_DIR/termux-flake target=current/termux-flake
+    local tmp old_backup
+    if [ -L "$stable" ] && [ "$(readlink "$stable")" = "$target" ]; then
+        return 0
+    fi
+    if [ -e "$stable" ] || [ -L "$stable" ]; then
+        old_backup=$snap_root/legacy-stable-$(date -u +%Y%m%dT%H%M%SZ)-$$
+        mkdir -p "$old_backup" || return 1
+        mv "$stable" "$old_backup/termux-flake" || return 1
+        note "flake local anterior conservado en $old_backup/termux-flake"
+    fi
+    tmp=$stable.tmp.$$
+    rm -f "$tmp"
+    if ! ln -s "$target" "$tmp" || ! mv -Tf "$tmp" "$stable"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    return 0
 }
 
 ensure_flake_conf() {
-    local conf arch need_registry need_system tmp
+    local conf arch need_registry need_system need_http2 need_conn tmp
     arch=$(uname -m 2>/dev/null || true)
     for conf in "$CONF_DIR/nix.conf" "$PREFIX/etc/nix/nix.conf"; do
         [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
         need_registry=0
         need_system=0
+        need_http2=0
+        need_conn=0
         if ! grep -q '^[[:space:]]*flake-registry[[:space:]]*=' "$conf"; then
             need_registry=1
         fi
         if ! grep -q '^[[:space:]]*system[[:space:]]*=' "$conf"; then
             case "$arch" in aarch64|x86_64) need_system=1 ;; esac
         fi
-        [ "$need_registry$need_system" = 00 ] && continue
+        # Red conservadora (ver build-bootstrap.sh): se añade solo si el
+        # usuario no configuró ya la clave; nunca se pisa una elección propia.
+        if ! grep -q '^[[:space:]]*http2[[:space:]]*=' "$conf"; then
+            need_http2=1
+        fi
+        if ! grep -q '^[[:space:]]*http-connections[[:space:]]*=' "$conf"; then
+            need_conn=1
+        fi
+        [ "$need_registry$need_system$need_http2$need_conn" = 0000 ] && continue
         [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
         tmp=$conf.termux-nix.$$
         cp -p "$conf" "$tmp" || continue
@@ -1701,6 +1774,11 @@ ensure_flake_conf() {
         fi
         if [ "$need_system" -eq 1 ]; then
             printf 'system = %s-android\n' "$arch" >> "$tmp"
+        fi
+        if [ "$need_http2" -eq 1 ] || [ "$need_conn" -eq 1 ]; then
+            printf '\n# Red conservadora de termux-nix (assets grandes en Android)\n' >> "$tmp"
+            [ "$need_http2" -eq 0 ] || printf 'http2 = false\n' >> "$tmp"
+            [ "$need_conn" -eq 0 ] || printf 'http-connections = 2\n' >> "$tmp"
         fi
         mv -f "$tmp" "$conf"
     done
@@ -1788,6 +1866,9 @@ pkg_update() {
         if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ]; then
             cp -a "$CONF_DIR/termux-flake" "$legacy_dir/termux-flake" \
                 || update_fail "no se pudo conservar el flake anterior"
+            # La copia queda en el snapshot legacy; la ruta estable se
+            # convertirá en enlace a current/termux-flake (compatibilidad).
+            rm -rf "$CONF_DIR/termux-flake"
         fi
         ltmp=$CONF_DIR/current.tmp.$$
         rm -f "$ltmp"
@@ -1816,8 +1897,12 @@ pkg_update() {
         mv -f "$ctmp" "$CATALOG.sig" \
             || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
     fi
-    registry_path=$CONF_DIR/current/termux-flake
+    registry_path=$CONF_DIR/termux-flake
     if [ -f "$prev_snapshot_dir/termux-flake/flake.nix" ]; then
+        # El registro apunta siempre a la ruta estable; el enlace sigue a
+        # `current` y por tanto se actualiza solo con el conmutador atomico.
+        ensure_stable_flake_link "$snap_root" \
+            || update_fail "no se pudo crear el enlace estable del flake"
         write_flake_registry "$registry_path" \
             || update_fail "no se pudo escribir el registro del flake"
     fi
@@ -1846,12 +1931,13 @@ pkg_update() {
         mv -f "$ctmp" "$CATALOG.sig" \
             || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
     fi
+    # Instalaciones que no tenían flake previo: la ruta estable se crea ahora
+    # que `current` ya apunta al snapshot nuevo.
+    ensure_stable_flake_link "$snap_root" \
+        || update_fail "no se pudo crear el enlace estable del flake"
     write_flake_registry "$registry_path" \
         || update_fail "no se pudo escribir el registro del flake"
     ensure_flake_conf
-    if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ]; then
-        rm -rf "$CONF_DIR/termux-flake"
-    fi
 
     # Retención de snapshots locales: actual + 2 anteriores (los store paths
     # y NAR no se tocan aquí).
@@ -2728,6 +2814,38 @@ cmd_pkg() {
     esac
 }
 
+cmd_reconcile() {
+    # doctor [--fix] | reconcile -> doctor --fix ; reparacion idempotente y
+    # conservadora de registro, snapshot, alternativas, enlaces y plantillas.
+    local arg fix=0 json=0 nohome=0 pass=() script
+    for arg in "$@"; do
+        case "$arg" in
+            --fix) fix=1 ;;
+            --json) json=1 ;;
+            --no-scan-home) nohome=1 ;;
+            --dry-run) fix=0 ;;
+            -h|--help)
+                printf 'uso: termux-nix doctor [--fix] [--json] [--no-scan-home]\n'
+                return 0 ;;
+            *) die "opción desconocida de doctor: $arg" ;;
+        esac
+    done
+    [ "$fix" -eq 0 ] || pass+=(--fix)
+    [ "$json" -eq 0 ] || pass+=(--json)
+    [ "$nohome" -eq 0 ] || pass+=(--no-scan-home)
+    command -v python3 >/dev/null 2>&1 \
+        || die "falta python3 para la reconciliación"
+    script=$NIX_ROOT/bin/termux-nix-reconcile.py
+    if [ ! -f "$script" ]; then
+        script=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/termux-nix-reconcile.py
+    fi
+    [ -f "$script" ] || die "falta termux-nix-reconcile.py (reinstala el bootstrap)"
+    PREFIX="$PREFIX" NIX_ROOT="$NIX_ROOT" NIX_CONF_DIR="$CONF_DIR" \
+        TERMUX_NIX_PROFILE="$PROFILE" \
+        TERMUX_NIX_ARCH="${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || true)}" \
+        python3 "$script" "${pass[@]}"
+}
+
 main() {
     local cmd=${1:-help}
     [ $# -gt 0 ] && shift
@@ -2740,6 +2858,8 @@ main() {
         failsafe) create_failsafe ;;
         pkg) cmd_pkg "$@" ;;
         s2) cmd_s2 "$@" ;;
+        doctor) cmd_reconcile "$@" ;;
+        reconcile|repair) cmd_reconcile --fix "$@" ;;
         bootstrap)
             local engine=$NIX_ROOT/bin/termux-nix-bootstrap
             [ -x "$engine" ] || die "falta $engine (reinstala el bootstrap)"

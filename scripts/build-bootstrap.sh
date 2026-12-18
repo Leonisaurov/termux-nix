@@ -178,7 +178,7 @@ add_tools_payload() { # version
   tmp=$(mktemp -d "$WORK/tools.XXXXXX")
   name="termux-nix-$version"
   mkdir -p "$tmp/$name/nix/bin" "$tmp/$name/nix/etc" "$tmp/$name/nix-support"
-  for script in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook; do
+  for script in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py; do
     install -m 755 "$REPO_ROOT/scripts/$script" "$tmp/$name/nix/bin/$script"
   done
   install -m 644 "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
@@ -225,7 +225,7 @@ echo "== scripts de termux-nix"
 # también como paquete propio instalado: tras cada cambio de perfil,
 # `pkg` resincroniza estos archivos desde su store path (sync_own_tools).
 mkdir -p "$PREFIX/nix/bin"
-for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook; do
+for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py; do
   install -m 755 "$REPO_ROOT/scripts/$name" "$PREFIX/nix/bin/$name"
 done
 
@@ -324,16 +324,18 @@ if curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz" \
     || die "termux-flake.tar.gz sin flake.nix"
   python3 - "$PREFIX/nix/etc/flake-registry.json" "$PREFIX/nix/etc/termux-flake" <<'PY'
 import json, sys
+catalog = sys.argv[2]
 json.dump({
     "version": 2,
-    "flakes": [{
-        "from": {"type": "indirect", "id": "termux"},
-        "to": {"type": "path", "path": sys.argv[2]},
-    }],
+    "flakes": [
+        {"from": {"type": "indirect", "id": fid},
+         "to": {"type": "path", "path": catalog}}
+        for fid in ("termux", "templates")
+    ],
 }, open(sys.argv[1], "w"), indent=2)
 PY
   flake_registry_line="flake-registry = $PREFIX/nix/etc/flake-registry.json"
-  note "flake del catálogo instalado en $PREFIX/nix/etc/termux-flake (registro termux)"
+  note "flake del catálogo instalado en $PREFIX/nix/etc/termux-flake (registro termux y templates)"
 else
   [ "$snapshot_verified" -ne 1 ] \
     || die "snapshot publicado sin termux-flake.tar.gz"
@@ -367,6 +369,12 @@ require-sigs = true
 connect-timeout = 10
 stalled-download-timeout = 60
 filetransfer-retry-attempts = 3
+# Red conservadora: HTTP/2 y muchas conexiones concurrentes se cuelgan o
+# truncan contra los assets grandes de GitHub en Android (medido en AVD y
+# telefono fisico). HTTP/1.1 con 2 conexiones es mas lento en redes ideales
+# pero completa la descarga del toolchain sin reintentos manuales.
+http2 = false
+http-connections = 2
 ${flake_registry_line}
 EOF
 }
