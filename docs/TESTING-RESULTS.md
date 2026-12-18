@@ -429,7 +429,7 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   `50213437952` 34 paths nuevos; lotes 2..10 40 paths nuevos cada uno):
   snapshots `97b47953…`/`5faa98d4…`/`88fec2b9…`/`3d749964…`/`b0a13160…`/
   `f03a687d…`/`50288166…`/`79af581e…`/`709453f2…`/`748474fd…`; **2869 expuestos, 195
-  gaps (todos mismatch, 0 dep), 5 lotes** (`779edd7`,
+  gaps (todos mismatch, 0 dep), 5 lotes** (`2f57f1c`,
   `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola (sin
   resultado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
   nuevas plantillas/S2. Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y

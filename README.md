@@ -90,10 +90,10 @@ Release estable `m10.1`) y con M13–M16 verificados con límites:
   (Gradle, externo). APK oficial v0.118.3 y aarch64 real 16 KiB pendientes
   upstream (B22); el fallback no es store inmutable para GC/instalación.
 - Catálogo x86_64 (B16, segunda tanda): lotes 1..10 publicados, **40/40 cada
-  uno** (lote 1 `50213437952` 34 paths nuevos; 2..9 40 paths nuevos);
+  uno** (lote 1 `50213437952` 34 paths nuevos; 2..10 40 paths nuevos);
   snapshots `97b47953…`→`5faa98d4…`→`88fec2b9…`→`3d749964…`→`b0a13160…`→
   `f03a687d…`→`50288166…`→`79af581e…`→`709453f2…`→`748474fd…`; **2869 expuestos, 195
-  gaps (todos mismatch, 0 dep), 5 lotes** (`779edd7`,
+  gaps (todos mismatch, 0 dep), 5 lotes** (`2f57f1c`,
   `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola (sin
   resultado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
   nuevas plantillas/S2. Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y
@@ -175,9 +175,7 @@ histórica del producto:
   nivel 2 + benchmarks reales (`ci/android-full.sh`, `ci/android-bench.sh`,
   `docs/ANDROID-VALIDATION.md`).
 
-Pendiente prioritario: B16 lotes restantes en cola (lote 10 `50231006292` publicado; `748474fd…`)
-(corte lote 9 `779edd7`: 2869 expuestos, 195 gaps todos mismatch, 0 dep, 6
-lotes; histórico 2549/515/13 y 2589/475/12); Android 15/16 KiB: flujo normal
+Pendiente prioritario: B16 lotes restantes en cola (lote 10 `50231006292` publicado; corte `2f57f1c`: 2869 expuestos, 195 gaps todos mismatch, 0 dep, 5 lotes; histórico 2549/515/13 y 2589/475/12); Android 15/16 KiB: flujo normal
 con APK oficial v0.118.3 y aarch64 real pendientes upstream B22 (APK master
 smoke `50217694942` PASS y `mode=full` 69 PASS con kernel panic del AVD ps16k
 en el flake check trivial; no PASS del full completo); `s2-zlib` P1 funcional

@@ -375,7 +375,7 @@ nueva se anota cuando termine el run.
    teléfono (`docs/ANDROID-CONSTRAINTS.md`); bootstrap sin hardlinks.
 6. **Cobertura del catálogo**: x86_64 con segunda tanda lotes 1..10 publicados
    (40/40 cada uno; **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5
-   lotes**, `779edd7`, snapshot `709453f2…`) y lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola
+   lotes**, `2f57f1c`, snapshot `709453f2…`) y lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola
    (sin resultado); snapshot aarch64 `1773173c…` (`publish` `50230012487`).
    `octomap-static` no instalable; histórico: 2549/515/13, 2589/475/12,
    2466/598/15 y auditoría 2410/654/17.
@@ -452,7 +452,7 @@ nueva se anota cuando termine el run.
   (sin borrado físico automático de NAR huérfanos); validación del agregador
   en AVD/teléfono pendiente.
 - Sincronización completa de x86_64 (B16): lotes 1..10 publicados, **2869
-  expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes** (`779edd7`,
+  expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes** (`2f57f1c`,
   `docs/CATALOG-SYNC.md`); lote 10 `50231006292` publicado (`publish` `50232311147`, snapshot `748474fd…`); lotes restantes en cola (sin resultado declarado);
   snapshot aarch64 `1773173c…` (`publish` `50230012487`) con plantillas/S2;
   `octomap-static` no instalable aparte.

@@ -1,12 +1,12 @@
 # CATALOG-SYNC.md — brecha catálogo→flake y lotes focalizados (B16)
 
-Estado vigente (2026-12-18, corte final `779edd7`): `scripts/catalog-flake-gap.py`
+Estado vigente (2026-12-18, corte final `2f57f1c`): `scripts/catalog-flake-gap.py`
 implementado (Python puro, sin Nix ni red) y probado contra el snapshot x86_64
 publicado. El catálogo publicado tiene 3064 paquetes APT (3067 filas en
 `catalog.tsv` con 3 propios); tras los **lotes 1..10 publicados** el flake
-expone **2869** y faltan **195** gaps (**todos mismatch, 0 dep**) en **6
-lotes** (`ci/catalog-batches-x86_64.tsv` commit `779edd7`, snapshot
-`709453f2…`). **Lote 10 `50231006292` publicado** (`publish` `50232311147`, snapshot `748474fd…`, 40/40 y 40 paths nuevos): **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes**; lotes restantes en cola (sin resultado declarado).
+expone **2869** y faltan **195** gaps (**todos mismatch, 0 dep**) en **5
+lotes** (`ci/catalog-batches-x86_64.tsv` commit `2f57f1c`, snapshot
+`748474fd…`). **Lote 10 `50231006292` publicado** (`publish` `50232311147`, snapshot `748474fd…`, 40/40 y 40 paths nuevos): **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes**; lotes restantes en cola (sin resultado declarado).
 
 
 Histórico (no confundir con lo vigente):

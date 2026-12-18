@@ -3162,10 +3162,10 @@ release estable con evidencia real.
   paths nuevos): snapshots x86_64 `97b47953` (2509), `5faa98d4` (2549),
   `88fec2b9` (2589), `3d749964` (2629), `b0a13160` (2669), `f03a687d` (2709),
   `50288166` (2749), `79af581e` (2789), `709453f2` (2829), `748474fd`
-  (`779edd7`; 2869 expuestos, **195 gaps mismatch, 0 dep, 5 lotes**; lote 10
-  `50231006292`, publish `50232311147`). Snapshot aarch64 actualizado
+  (`2f57f1c`; 2869 expuestos, **195 gaps mismatch, 0 dep, 5 lotes**; lote 10
+  `50231006292`, publish `50232311147`, snapshot `748474fd`). Snapshot aarch64 actualizado
   `1773173c…` (`50230012487`) con nuevas plantillas/S2. Resto de lotes
-  encolados en runner local (`b16-queue.sh`) y lote 10+ en curso; regenerar
+  encolados en runner local (`b16-queue.sh`); lote 10 publicado (`748474fd`) y batch2 `50232435481` con catalog success (publish en curso); regenerar
   `ci/catalog-batches-x86_64.tsv` al cerrar.
 - **Documentación y release**: auditoría transversal (`165e4f0`, `cd46ba5`,
   `4a8fecb`, `eb5eb9b`, `1a5462d`, `769942b`) separando histórico/vigente y

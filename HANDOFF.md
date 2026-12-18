@@ -86,7 +86,7 @@ B16: segunda tanda con lotes 1..10 publicados (40/40 cada uno; lote 1
 `50213437952` 34 paths nuevos, lotes 2..10 40 paths nuevos; snapshots
 `97b47953…`→`5faa98d4…`→`88fec2b9…`→`3d749964…`→`b0a13160…`→`f03a687d…`→
 `50288166…`→`79af581e…`→`709453f2…`→`748474fd…`); **2869 expuestos, 195 gaps (todos
-mismatch, 0 dep), 5 lotes** (`779edd7`, `ci/catalog-batches-x86_64.tsv`);
+mismatch, 0 dep), 5 lotes** (`2f57f1c`, `ci/catalog-batches-x86_64.tsv`);
 lote 10 `50231006292` **publicado** (`publish` `50232311147`, snapshot `748474fd…`); lotes restantes en cola (sin resultado declarado); snapshot aarch64
 `1773173c…` (`publish` `50230012487`) con nuevas plantillas/S2. Histórico:
 2466/598/15, 2549/515/13, 2589/475/12 y 2410/654/17. Android 15 16 KiB: APK oficial v0.118.3 rota upstream (B22); fallback
@@ -111,7 +111,7 @@ documentos enlazados):
 | M15 `termuxpkgs` / flake publicado | Validado AVD x86_64 incluido Rust/Go/Node/Java; M15/16 KiB en teléfono y aarch64 en AVD pendientes | `mode=m15` `50198793747`/`50202722848`/`50209211898`/`50229981149` `FAILS=0`: C/C++/Autotools/CMake/Meson/Python y Rust/Cargo, Go (uuid v1.6.0, CGO_ENABLED=1), Node.js (ms 2.1.3 base64/wrapper) y Java/OpenJDK 21 y 17 reales; snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`; `npm` SKIP honesto; diagnósticos `50226431261`/`50228247668` históricos | `docs/TERMUXPKGS.md`, `docs/FLAKE-DESIGN.md` |
 | M16 flake remoto oficial multiarch + B13/B14 | **Verde en CI**; B13/B14 abiertos como infraestructura | `remote-flake` **`50219656058` `FAILS=0 SKIPS=0`**: agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`, coherencia, `git+https://github.com/NixOS/templates`, par `ruff 0.17.7` (`b2f77fbf…`)/`0.17.8`, snapshot firmado/índice archivado, actualización independiente aarch64 y auditoría de retención en job aparte; `50210051238` histórico previo | `docs/REMOTE-FLAKE.md`, `BLOCKERS.md` B13/B14 |
 | Android 15 / 16 KiB | Fallback AVD validado; APK master smoke verde y full 69 PASS con kernel panic de emulación; APK oficial pendiente upstream (B22) | fallback `mode=smoke` `50205220141` `FAILS=0`; APK master `e2b18af…` build/verify `50216747519`, smoke **`50217694942` success `FAILS=0`** (`PAGE_SIZE=16384`, `manual=0`, Nix 2.36, prefetch local, copy firmado hello/cache y ejecución, flake search); `mode=full` master `50218435443`/`50225103074`: 69 PASS A/B/C y kernel panic/reboot AVD ps16k en `nix flake check local trivial` (emulación, no FAIL de aserción); `50219448508` HTTP 429 Maven Central (externo); no PASS del full completo ni APK oficial | `BLOCKERS.md` B22, `docs/ANDROID-VALIDATION.md` |
-| Catálogo/CI B16 | Lotes 1..10 publicados: 2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes; lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); lotes restantes en cola | Lotes 40/40: 1 `50213437952` (34 paths)→`97b47953…`, 2 `50215390219`→`5faa98d4…`, 3 `50216959137`→`88fec2b9…`, 4 `50218871516`→`3d749964…`, 5 `50221739143`→`b0a13160…`, 6 `50223496520`→`f03a687d…`, 7 `50225721953`→`50288166…`, 8 `50227349098`→`79af581e…`, 9 `50229080290`→`709453f2…`; `779edd7`, `ci/catalog-batches-x86_64.tsv`; snapshot aarch64 `1773173c…` (`publish` `50230012487`). Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y 2410/654/17 | `docs/CATALOG-SYNC.md`, `BLOCKERS.md` B16 |
+| Catálogo/CI B16 | Lotes 1..10 publicados: 2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes; lote 10 `50231006292` publicado (`50232311147`, `748474fd…`); TSV regenerado `2f57f1c`; lotes restantes en cola | Lotes 40/40: 1 `50213437952` (34 paths)→`97b47953…`, 2 `50215390219`→`5faa98d4…`, 3 `50216959137`→`88fec2b9…`, 4 `50218871516`→`3d749964…`, 5 `50221739143`→`b0a13160…`, 6 `50223496520`→`f03a687d…`, 7 `50225721953`→`50288166…`, 8 `50227349098`→`79af581e…`, 9 `50229080290`→`709453f2…`; `2f57f1c`, `ci/catalog-batches-x86_64.tsv`; snapshot aarch64 `1773173c…` (`publish` `50230012487`). Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y 2410/654/17 | `docs/CATALOG-SYNC.md`, `BLOCKERS.md` B16 |
 | Teléfono físico aarch64 (SM-G781U) | **Validado m18**; límite real v1→v2 compartido en AVD | Android 13 SDK 33, aarch64, SELinux Enforcing (adb shell), Seccomp 2, PAGE_SIZE 4096; bootstrap m18 aarch64 `2d9bb67e…1094` swap firmado (prefijo previo `usr-n`, home conservado); `FAILS=0` (63 PASS, 1 SKIP SELinux; `$HOME/m18-validate/validate-clean.log`); sonda `$HOME/m18-syscall-probe.json`; upgrade real v1→v2 solo AVD `50153305530`, teléfono `nix profile upgrade --all` no-op | `docs/ANDROID-VALIDATION.md`, `docs/TESTING-RESULTS.md`, `docs/TESTING-MATRIX.md` P0-12 |
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
@@ -175,7 +175,7 @@ documentos enlazados):
 
 1. **B16 (catálogo x86_64)**: lotes 1..10 publicados (40/40 cada uno);
    **2869 expuestos, 195 gaps (todos mismatch, 0 dep), 5 lotes**
-   (`779edd7`, `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` en
+   (`2f57f1c`, `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` en
    curso (sin resultado; el orquestador actualizará el TSV tras lote 10 si
    hace falta). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
    nuevas plantillas/S2. Seguir con los lotes, regenerar gaps tras cada
