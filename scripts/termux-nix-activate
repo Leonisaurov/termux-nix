@@ -57,9 +57,36 @@ PROTECTED=()
 TIMING=${TERMUX_NIX_TIMING:-0}
 TIMING_STACK=()
 _TIMING_NOW=0
+FAULT_AT=${TERMUX_NIX_FAULT_AT:-}
 
 die() { printf 'termux-nix-activate: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
+
+# Inyección determinista de fallos para pruebas de transacción (M20):
+# TERMUX_NIX_FAULT_AT=<punto> mata el proceso con SIGKILL (kill -9 $$) justo
+# en ese punto, sin trap EXIT ni rollback automático; sin la variable no hace
+# nada. Los puntos se disparan en la primera vez que se alcanzan:
+#   after-journal-init          fresh: journal con cabecera, antes de plan/enlazar
+#   before-link                 antes de aplicar enlaces/conffiles (fresh y delta)
+#   after-unlink                delta: retirados los enlaces obsoletos de A
+#   after-link                  tras enlazar/conffiles (fresh: journal con records;
+#                               delta: enlaces ya en B, delta aún sin anexar)
+#   before-journal-append       delta: antes de anexar el delta al journal
+#   after-journal-append        delta: delta anexado, antes de maint_post/compact
+#   before-conffile             antes de aplicar un conffile
+#   after-conffile              tras aplicar/registrar un conffile
+#   before-maint-script         antes de ejecutar un script de mantenimiento
+#   after-maint-script          tras ejecutar un script, antes de registrar el diff
+#   before-rollback             al entrar en rollback_file, antes de restaurar
+#   rollback-mid                tras cada paso de restauración del rollback
+#   rollback-before-journal-remove  restaurado todo, antes de borrar el journal
+fault_point() { # punto
+    [ -n "$FAULT_AT" ] || return 0
+    if [ "$FAULT_AT" = "$1" ]; then
+        printf 'termux-nix-activate: FAULT_AT=%s\n' "$1" >&2
+        kill -9 $$
+    fi
+}
 
 # Instrumentación opcional (TERMUX_NIX_TIMING=1): "timing: <fase> <seg>".
 # Desactivada no imprime nada (stderr no cambia) y no lanza ningún proceso.
@@ -1687,6 +1714,12 @@ conffiles_union_from_targets() { # targets-file out extra-top
 }
 
 handle_conffile() { # source target rel
+    fault_point before-conffile
+    handle_conffile_impl "$1" "$2" "$3"
+    fault_point after-conffile
+}
+
+handle_conffile_impl() { # source target rel
     local source=$1 target=$2 rel=$3
     local new_hash user_hash old_hash='' old_source='' backup='' dist=''
     new_hash=$(sha256_of "$source")
@@ -1828,6 +1861,7 @@ run_maint() { # pkgdir script phase required
         return 0
     fi
     note "mantenimiento: $script de $(basename "$pkgdir") ($phase)"
+    fault_point before-maint-script
     shebang=$(sed -n '1s/^#!//p' "$f")
     read -r -a words <<< "$shebang"
     interp=${words[0]:-}
@@ -1869,6 +1903,7 @@ run_maint() { # pkgdir script phase required
         fi
         note "aviso: $script de $(basename "$pkgdir") falló; se continúa"
     fi
+    fault_point after-maint-script
 }
 
 run_maint_all() { # package-list-file script phase required
@@ -2075,6 +2110,7 @@ activate() {
         IN_PROGRESS=1
         IN_PROGRESS_FILE=$JOURNAL
     fi
+    fault_point after-journal-init
     ctx=$JOURNAL.packages.$$
     listfile=$TOOL_DIR/activate.files
     specialfile=$TOOL_DIR/activate.special
@@ -2113,6 +2149,7 @@ activate() {
     fi
     timing_end maint_pre
 
+    fault_point before-link
     timing_start # link
     if [ -n "$PY_HELPER" ]; then
         "$PYTHON3" -I -B "$PY_HELPER" link-fresh \
@@ -2141,6 +2178,7 @@ activate() {
         done < "$specialfile"
     fi
     timing_end link
+    fault_point after-link
 
     timing_start # maint_post
     if [ "$has_post" -eq 1 ]; then
@@ -2517,8 +2555,10 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         fi
     }
     timing_end unlink
+    fault_point after-unlink
 
     # 2. Aplicar lo nuevo o cambiado de B.
+    fault_point before-link
     timing_start # link
     local specialfile=$TOOL_DIR/delta.special
     if [ -n "$PY_HELPER" ]; then
@@ -2557,14 +2597,17 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         delta_link_one "$GENERATION/$rel" "$rel"
     done < "$specialfile"
     timing_end link
+    fault_point after-link
 
     IN_PROGRESS=0
     RECORD_TO=''
     BACKUP_DIR=$saved_backup
+    fault_point before-journal-append
     if [ "$DRY_RUN" -eq 1 ]; then
         cat "$delta"
     else
         cat "$delta" >> "$JOURNAL"
+        fault_point after-journal-append
     fi
     rm -f "$delta"
     timing_start # maint_post
@@ -2937,6 +2980,7 @@ rollback_file() { # file
     local -a lines=()
     local i kind path source sha backup
     [ -f "$file" ] || die "no existe el journal: $file"
+    fault_point before-rollback
     mapfile -t lines < "$file"
     # Paths desviados en este journal: su rollback ya restaura el dir
     # real; el record materialized anterior no debe volver a tocarlo
@@ -3137,7 +3181,9 @@ rollback_file() { # file
             present) : ;;
             collision) : ;;
         esac
+        fault_point rollback-mid
     done
+    fault_point rollback-before-journal-remove
     rm -f "$file"
 }
 

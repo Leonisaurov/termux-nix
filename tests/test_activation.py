@@ -2212,6 +2212,495 @@ class FastPathTests(unittest.TestCase):
         self.assertEqual(results["fast"], results["slow"])
 
 
+class FaultInjectionTests(unittest.TestCase):
+    """Inyección determinista de fallos TERMUX_NIX_FAULT_AT (M20 §6).
+
+    Cada escenario mata el motor con SIGKILL en un punto concreto (Python y
+    fallback Bash) y verifica que el journal/estado deja una recuperación
+    coherente (rollback o reapertura del upgrade) y que una operación
+    posterior sigue funcionando.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def setup_run(self, tag, backend):
+        root = self.base / tag
+        prefix = root / "prefix"
+        (prefix / "bin").mkdir(parents=True)
+        store = prefix / "nix" / "store"
+        store.mkdir(parents=True)
+        journal = root / "activation.tsv"
+        env = {
+            **os.environ,
+            "PREFIX": str(prefix),
+            "TERMUX_NIX_ACTIVATE_PYTHON": "1" if backend == "python" else "0",
+            # Se define en ambos backends para detectar un fallback silencioso
+            # a Python cuando se fuerza el fallback Bash.
+            "TERMUX_NIX_ACTIVATE_PYTHON_LOG": str(root / "python.log"),
+        }
+        return {"root": root, "prefix": prefix, "store": store,
+                "journal": journal, "env": env, "backend": backend}
+
+    def run_engine(self, run, gen=None, *args, rollback=False, fault=None,
+                   expect_kill=False, check=True):
+        env = dict(run["env"])
+        env.pop("TERMUX_NIX_FAULT_AT", None)
+        if fault:
+            env["TERMUX_NIX_FAULT_AT"] = fault
+        cmd = ["bash", str(ENGINE), "--prefix", str(run["prefix"]),
+               "--journal", str(run["journal"])]
+        if rollback:
+            cmd.append("--rollback")
+        else:
+            cmd += ["--generation", str(gen), *args]
+        result = subprocess.run(cmd, env=env, capture_output=True, text=True,
+                                timeout=120, check=False)
+        if expect_kill:
+            self.assertEqual(
+                result.returncode, -9,
+                f"se esperaba SIGKILL en {fault!r} ({run['backend']}), "
+                f"rc={result.returncode}\n{result.stderr}")
+        elif check and result.returncode != 0:
+            self.fail(
+                f"motor falló ({result.returncode}) {run['backend']}:\n"
+                f"{result.stdout}\n{result.stderr}")
+        log = Path(env["TERMUX_NIX_ACTIVATE_PYTHON_LOG"])
+        if run["backend"] == "python":
+            self.assertTrue(
+                log.exists() and log.read_text().strip(),
+                f"backend Python no se activó:\n{result.stderr}")
+        else:
+            self.assertFalse(
+                log.exists(),
+                f"backend Bash cayó silenciosamente a Python:\n{result.stderr}")
+        return result
+
+    def assert_journal_ok(self, path):
+        self.assertTrue(path.is_file(), f"journal ausente: {path}")
+        lines = path.read_text(encoding="utf-8").splitlines()
+        self.assertGreaterEqual(len(lines), 1)
+        self.assertEqual(lines[0], "kind\tpath\tsource\tsha256\tbackup")
+        for n, line in enumerate(lines, 1):
+            self.assertEqual(
+                len(line.split("\t")), 5,
+                f"journal mal formado en línea {n}: {line!r}")
+        return lines
+
+    def generation(self, run, name, files, conffiles=()):
+        gen = run["store"] / name
+        for rel, content in files.items():
+            path = gen / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        if conffiles:
+            control = gen / "nix-support" / "control"
+            control.mkdir(parents=True, exist_ok=True)
+            (control / "conffiles").write_text(
+                "".join(f"{run['prefix']}/{rel}\n" for rel in conffiles))
+        return gen
+
+    def package(self, run, name, files, scripts=None):
+        pkg = run["store"] / name
+        for rel, content in files.items():
+            path = pkg / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+        control = pkg / "nix-support" / "control"
+        control.mkdir(parents=True, exist_ok=True)
+        for script, body in (scripts or {}).items():
+            (control / script).write_text(body)
+        return pkg
+
+    def generation_of(self, run, name, packages):
+        gen = run["store"] / name
+        for pkg in packages:
+            for path in pkg.rglob("*"):
+                if not path.is_file() or "nix-support" in path.parts:
+                    continue
+                target = gen / path.relative_to(pkg)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.symlink_to(path)
+        return gen
+
+    def seed_alternatives(self, run):
+        prefix = run["prefix"]
+        state = prefix / "var/lib/termux-nix"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "alternatives.tsv").write_text(
+            f"tool\t{prefix}/bin/tool\t{prefix}/bin/nano\t10\n")
+        (prefix / "etc/alternatives").mkdir(parents=True, exist_ok=True)
+        (prefix / "etc/alternatives/tool").symlink_to(prefix / "bin/nano")
+        tool = prefix / "bin/tool"
+        if tool.exists() or tool.is_symlink():
+            tool.unlink()
+        tool.symlink_to(prefix / "etc/alternatives/tool")
+
+    # --- journal / activación de generación (fresh) ---
+    def test_fresh_fault_journal_and_link_phase(self):
+        for backend in ("python", "bash"):
+            for point in ("after-journal-init", "before-link", "after-link"):
+                with self.subTest(backend=backend, point=point):
+                    tag = f"fresh-{point}-{backend}"
+                    run = self.setup_run(tag, backend)
+                    prefix = run["prefix"]
+                    gen = self.generation(run, "aaa-fresh", {
+                        "bin/tool": "#!/bin/sh\necho tool\n",
+                        "share/doc/tool.txt": "doc\n"})
+                    keep = prefix / "etc/keep.txt"
+                    keep.parent.mkdir(parents=True)
+                    keep.write_text("original\n")
+                    ext = run["root"] / "external"
+                    ext.write_text("ext\n")
+                    prelink = prefix / "bin/prelink"
+                    prelink.symlink_to(ext)
+                    tool = prefix / "bin/tool"
+
+                    self.run_engine(run, gen, fault=point, expect_kill=True)
+                    self.assertEqual(keep.read_text(), "original\n")
+                    self.assertEqual(os.readlink(prelink), str(ext))
+                    lines = self.assert_journal_ok(run["journal"])
+                    text = run["journal"].read_text(encoding="utf-8")
+                    if point in ("after-journal-init", "before-link"):
+                        self.assertNotIn("bin/tool", text)
+                        self.assertFalse(os.path.lexists(tool))
+                    else:
+                        self.assertIn("bin/tool", text)
+                        self.assertTrue(tool.is_symlink())
+                        self.assertEqual(os.readlink(tool), str(gen / "bin/tool"))
+                    self.assertGreaterEqual(len(lines), 1)
+
+                    # Recuperación: rollback manual del journal huérfano.
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(run["journal"].exists())
+                    self.assertFalse(os.path.lexists(tool))
+                    self.assertFalse((prefix / "share/doc/tool.txt").exists())
+                    self.assertEqual(keep.read_text(), "original\n")
+                    self.assertEqual(os.readlink(prelink), str(ext))
+
+                    # Operación posterior normal.
+                    self.run_engine(run, gen)
+                    self.assertEqual(os.readlink(tool), str(gen / "bin/tool"))
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(os.path.lexists(tool))
+
+    # --- cambio de generación / delta: unlink, link y append al journal ---
+    def test_delta_fault_link_and_journal_append(self):
+        # Ventana after-link/before-journal-append: los enlaces ya están en B
+        # pero el journal sigue en A (delta aún sin anexar). La recuperación
+        # soportada tras SIGKILL en esta ventana es reabrir/reejecutar el
+        # upgrade (--upgrade-from A --generation B), que sanea el journal;
+        # NO un `--rollback` directo sobre el journal A (que leería los paths
+        # como si siguieran en A). Este test verifica esa vía.
+        for backend in ("python", "bash"):
+            for point in ("after-unlink", "after-link", "before-journal-append"):
+                with self.subTest(backend=backend, point=point):
+                    tag = f"delta-{point}-{backend}"
+                    run = self.setup_run(tag, backend)
+                    prefix = run["prefix"]
+                    a = self.generation(run, "aaa-old", {
+                        "bin/keep": "keep-a\n",
+                        "bin/gone": "gone-a\n",
+                        "bin/change": "change-a\n"})
+                    b = self.generation(run, "bbb-new", {
+                        "bin/keep": "keep-b\n",
+                        "bin/change": "change-b\n",
+                        "bin/new": "new-b\n"})
+                    c = self.generation(run, "ccc-new", {"bin/final": "final-c\n"})
+                    ext = run["root"] / "external"
+                    ext.write_text("ext\n")
+                    prelink = prefix / "bin/prelink"
+                    prelink.symlink_to(ext)
+                    self.run_engine(run, a)
+                    self.assertEqual(os.readlink(prefix / "bin/change"),
+                                     str(a / "bin/change"))
+
+                    self.run_engine(run, b, "--upgrade-from", str(a),
+                                    fault=point, expect_kill=True)
+                    self.assertEqual(os.readlink(prelink), str(ext))
+                    self.assert_journal_ok(run["journal"])
+                    text = run["journal"].read_text(encoding="utf-8")
+                    # El delta todavía no se anexó: el journal sigue en A.
+                    self.assertNotIn("bin/new", text)
+                    if point == "after-unlink":
+                        self.assertFalse(os.path.lexists(prefix / "bin/gone"))
+                        self.assertFalse(os.path.lexists(prefix / "bin/new"))
+                        self.assertEqual(os.readlink(prefix / "bin/change"),
+                                         str(a / "bin/change"))
+                    else:
+                        self.assertEqual(os.readlink(prefix / "bin/new"),
+                                         str(b / "bin/new"))
+                        self.assertEqual(os.readlink(prefix / "bin/change"),
+                                         str(b / "bin/change"))
+                        self.assertFalse(os.path.lexists(prefix / "bin/gone"))
+
+                    # Reapertura: repetir el upgrade sanea/aplica B.
+                    self.run_engine(run, b, "--upgrade-from", str(a))
+                    self.assert_journal_ok(run["journal"])
+                    self.assertEqual(os.readlink(prefix / "bin/keep"),
+                                     str(b / "bin/keep"))
+                    self.assertEqual(os.readlink(prefix / "bin/change"),
+                                     str(b / "bin/change"))
+                    self.assertEqual(os.readlink(prefix / "bin/new"),
+                                     str(b / "bin/new"))
+                    self.assertFalse(os.path.lexists(prefix / "bin/gone"))
+                    self.assertEqual(os.readlink(prelink), str(ext))
+
+                    # Operación posterior: upgrade a C y rollback completo.
+                    self.run_engine(run, c, "--upgrade-from", str(b))
+                    self.assertEqual(os.readlink(prefix / "bin/final"),
+                                     str(c / "bin/final"))
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(run["journal"].exists())
+                    for rel in ("bin/keep", "bin/change", "bin/gone",
+                                "bin/final"):
+                        self.assertFalse(os.path.lexists(prefix / rel), rel)
+                    # Si el primer intento ya creó bin/new antes de morir
+                    # (after-link/before-journal-append), el reintento lo ve
+                    # como enlace preexistente (`present`): el rollback no
+                    # debe perderlo. Tras after-unlink el reintento lo crea
+                    # y sí queda reclamado/retirado por el rollback.
+                    if point == "after-unlink":
+                        self.assertFalse(
+                            os.path.lexists(prefix / "bin/new"))
+                    else:
+                        self.assertEqual(os.readlink(prefix / "bin/new"),
+                                         str(b / "bin/new"))
+                    self.assertEqual(os.readlink(prelink), str(ext))
+
+    def test_delta_fault_after_journal_append_restores_conffile(self):
+        for backend in ("python", "bash"):
+            with self.subTest(backend=backend):
+                run = self.setup_run(f"delta-append-{backend}", backend)
+                prefix = run["prefix"]
+                a = self.generation(run, "aaa-old", {"etc/app.conf": "v1\n",
+                                                     "bin/old": "o\n"},
+                                    conffiles=["etc/app.conf"])
+                b = self.generation(run, "bbb-new", {"etc/app.conf": "v2\n",
+                                                     "bin/new": "n\n"},
+                                    conffiles=["etc/app.conf"])
+                user = prefix / "etc/user.conf"
+                user.parent.mkdir(parents=True)
+                user.write_text("usuario\n")
+                self.run_engine(run, a)
+                self.assertEqual((prefix / "etc/app.conf").read_text(), "v1\n")
+
+                self.run_engine(run, b, "--upgrade-from", str(a),
+                                fault="after-journal-append", expect_kill=True)
+                lines = self.assert_journal_ok(run["journal"])
+                self.assertTrue(any("conffile-replaced" in ln for ln in lines))
+                self.assertEqual((prefix / "etc/app.conf").read_text(), "v2\n")
+                self.assertEqual(os.readlink(prefix / "bin/new"),
+                                 str(b / "bin/new"))
+
+                # Recuperación: rollback restaura/elimina conffile y enlaces.
+                self.run_engine(run, rollback=True)
+                self.assertFalse(run["journal"].exists())
+                self.assertFalse(os.path.lexists(prefix / "etc/app.conf"))
+                self.assertFalse(os.path.lexists(prefix / "bin/new"))
+                self.assertFalse(os.path.lexists(prefix / "bin/old"))
+                self.assertEqual(user.read_text(), "usuario\n")
+
+                # Operación posterior normal.
+                self.run_engine(run, b)
+                self.assertEqual((prefix / "etc/app.conf").read_text(), "v2\n")
+                self.assertEqual(os.readlink(prefix / "bin/new"),
+                                 str(b / "bin/new"))
+                self.run_engine(run, rollback=True)
+                self.assertFalse(os.path.lexists(prefix / "etc/app.conf"))
+
+    # --- conffiles ---
+    def test_conffile_fault_before_and_after(self):
+        for backend in ("python", "bash"):
+            for point in ("before-conffile", "after-conffile"):
+                with self.subTest(backend=backend, point=point):
+                    run = self.setup_run(f"conf-{point}-{backend}", backend)
+                    prefix = run["prefix"]
+                    gen = self.generation(run, "aaa-conf", {
+                        "bin/tool": "t\n",
+                        "etc/new.conf": "nuevo\n",
+                        "etc/user.conf": "nuevo-para-user\n",
+                    }, conffiles=["etc/new.conf", "etc/user.conf"])
+                    user = prefix / "etc/user.conf"
+                    user.parent.mkdir(parents=True)
+                    user.write_text("usuario\n")
+                    tool = prefix / "bin/tool"
+
+                    self.run_engine(run, gen, fault=point, expect_kill=True)
+                    lines = self.assert_journal_ok(run["journal"])
+                    self.assertEqual(user.read_text(), "usuario\n")
+                    text = run["journal"].read_text(encoding="utf-8")
+                    if point == "before-conffile":
+                        self.assertNotIn("conffile-new", text)
+                        self.assertNotIn("dpkg-new", text)
+                        self.assertFalse(
+                            os.path.lexists(prefix / "etc/new.conf"))
+                        self.assertFalse(os.path.lexists(
+                            prefix / "etc/user.conf.dpkg-new"))
+                    else:
+                        # El primer conffile ya quedó aplicado/registrado.
+                        self.assertTrue(
+                            "conffile-new" in text or "dpkg-new" in text)
+                    self.assertGreaterEqual(len(lines), 1)
+                    # Recuperación: rollback de lo aplicado antes del SIGKILL.
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(run["journal"].exists())
+                    self.assertFalse(os.path.lexists(tool))
+                    self.assertEqual(user.read_text(), "usuario\n")
+                    self.assertFalse(os.path.lexists(prefix / "etc/new.conf"))
+                    self.assertFalse(os.path.lexists(
+                        prefix / "etc/user.conf.dpkg-new"))
+
+                    # Operación posterior: conffiles correctos y rollback.
+                    self.run_engine(run, gen)
+                    self.assertEqual((prefix / "etc/new.conf").read_text(),
+                                     "nuevo\n")
+                    self.assertEqual(user.read_text(), "usuario\n")
+                    self.assertEqual(
+                        (prefix / "etc/user.conf.dpkg-new").read_text(),
+                        "nuevo-para-user\n")
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(os.path.lexists(prefix / "etc/new.conf"))
+                    self.assertFalse(os.path.lexists(
+                        prefix / "etc/user.conf.dpkg-new"))
+                    self.assertEqual(user.read_text(), "usuario\n")
+
+    # --- scripts de mantenimiento / alternativas ---
+    def test_maintenance_fault_before_and_after_script(self):
+        for backend in ("python", "bash"):
+            for point in ("before-maint-script", "after-maint-script"):
+                with self.subTest(backend=backend, point=point):
+                    run = self.setup_run(f"maint-{point}-{backend}", backend)
+                    prefix = run["prefix"]
+                    (prefix / "etc").mkdir(exist_ok=True)
+                    (prefix / "etc/preexistente.conf").write_text("original\n")
+                    (prefix / "etc/borrable.conf").write_text("borrable\n")
+                    (prefix / "bin/nano").write_text("nano-previo\n")
+                    self.seed_alternatives(run)
+                    pkg = self.package(run, "pkg1",
+                                       {"bin/nano": "pkg-nano\n", "bin/tool": "t\n"},
+                                       {"postinst": (
+                                           "#!/bin/sh\n"
+                                           "mkdir -p $PREFIX/share\n"
+                                           "echo creado > $PREFIX/share/creado.txt\n"
+                                           "echo modificado > $PREFIX/etc/preexistente.conf\n"
+                                           "rm -f $PREFIX/etc/borrable.conf\n"
+                                           "update-alternatives --install "
+                                           "$PREFIX/bin/editor editor "
+                                           "$PREFIX/bin/nano 50\n")})
+                    gen = self.generation_of(run, "gen-a", [pkg])
+
+                    self.run_engine(run, gen, "--on-collision", "keep",
+                                    fault=point, expect_kill=True)
+                    lines = self.assert_journal_ok(run["journal"])
+                    self.assertTrue(any(ln.startswith("altsnap\t")
+                                        for ln in lines))
+                    if point == "before-maint-script":
+                        self.assertEqual(
+                            (prefix / "etc/preexistente.conf").read_text(),
+                            "original\n")
+                        self.assertTrue(
+                            (prefix / "etc/borrable.conf").exists())
+                        self.assertFalse((prefix / "share/creado.txt").exists())
+                        self.assertFalse(
+                            os.path.lexists(prefix / "bin/editor"))
+                    else:
+                        self.assertEqual(
+                            (prefix / "etc/preexistente.conf").read_text(),
+                            "modificado\n")
+                        self.assertFalse(
+                            (prefix / "etc/borrable.conf").exists())
+                        self.assertTrue((prefix / "share/creado.txt").exists())
+                        self.assertTrue(
+                            (prefix / "bin/editor").is_symlink())
+
+                    # Recuperación: rollback del altsnap y alternativas.
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(run["journal"].exists())
+                    self.assertEqual(
+                        (prefix / "etc/preexistente.conf").read_text(),
+                        "original\n")
+                    self.assertEqual(
+                        (prefix / "etc/borrable.conf").read_text(),
+                        "borrable\n")
+                    self.assertFalse((prefix / "share/creado.txt").exists())
+                    self.assertFalse(os.path.lexists(prefix / "bin/editor"))
+                    reg = (prefix / "var/lib/termux-nix/alternatives.tsv").read_text()
+                    self.assertIn("tool", reg)
+                    self.assertNotIn("editor", reg)
+                    self.assertEqual(
+                        os.readlink(prefix / "etc/alternatives/tool"),
+                        str(prefix / "bin/nano"))
+
+                    # Operación posterior normal.
+                    self.run_engine(run, gen, "--on-collision", "keep")
+                    self.assertEqual(
+                        (prefix / "etc/preexistente.conf").read_text(),
+                        "modificado\n")
+                    self.assertTrue((prefix / "bin/editor").is_symlink())
+                    self.run_engine(run, rollback=True)
+                    self.assertEqual(
+                        (prefix / "etc/preexistente.conf").read_text(),
+                        "original\n")
+                    self.assertFalse(os.path.lexists(prefix / "bin/editor"))
+
+    # --- rollback / restauración interrumpida ---
+    def test_rollback_fault_points_are_resumable(self):
+        for backend in ("python", "bash"):
+            for point in ("before-rollback", "rollback-mid",
+                          "rollback-before-journal-remove"):
+                with self.subTest(backend=backend, point=point):
+                    run = self.setup_run(f"rb-{point}-{backend}", backend)
+                    prefix = run["prefix"]
+                    gen = self.generation(run, "aaa-rb", {
+                        "bin/tool": "t\n",
+                        "etc/app.conf": "v1\n",
+                    }, conffiles=["etc/app.conf"])
+                    keep = prefix / "etc/keep.txt"
+                    keep.parent.mkdir(parents=True)
+                    keep.write_text("original\n")
+                    ext = run["root"] / "external"
+                    ext.write_text("ext\n")
+                    prelink = prefix / "bin/prelink"
+                    prelink.symlink_to(ext)
+                    self.run_engine(run, gen)
+                    self.assertTrue((prefix / "bin/tool").is_symlink())
+                    self.assertTrue((prefix / "etc/app.conf").is_file())
+
+                    self.run_engine(run, rollback=True, fault=point,
+                                    expect_kill=True)
+                    self.assert_journal_ok(run["journal"])
+                    self.assertEqual(keep.read_text(), "original\n")
+                    self.assertEqual(os.readlink(prelink), str(ext))
+                    if point == "before-rollback":
+                        self.assertTrue((prefix / "bin/tool").is_symlink())
+                    elif point == "rollback-before-journal-remove":
+                        self.assertFalse(
+                            os.path.lexists(prefix / "bin/tool"))
+                        self.assertFalse(
+                            os.path.lexists(prefix / "etc/app.conf"))
+
+                    # Reanudar el rollback completo desde el journal.
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(run["journal"].exists())
+                    self.assertFalse(os.path.lexists(prefix / "bin/tool"))
+                    self.assertFalse(os.path.lexists(prefix / "etc/app.conf"))
+                    self.assertEqual(keep.read_text(), "original\n")
+                    self.assertEqual(os.readlink(prelink), str(ext))
+
+                    # Operación posterior normal.
+                    self.run_engine(run, gen)
+                    self.assertTrue((prefix / "bin/tool").is_symlink())
+                    self.assertEqual((prefix / "etc/app.conf").read_text(),
+                                     "v1\n")
+                    self.run_engine(run, rollback=True)
+                    self.assertFalse(os.path.lexists(prefix / "bin/tool"))
+
+
 if __name__ == "__main__":
     unittest.main()
 
