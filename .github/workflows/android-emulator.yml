@@ -274,7 +274,18 @@ jobs:
               echo "AVISO: la APK oficial de Termux $TERMUX_APK_VERSION no carga libtermux-bootstrap en 16 KiB (upstream, B22); se valida el bootstrap Nix bajo run-as con prefijo extraido por /system/bin/tar"
               adb push ci/termux-16k-extract.sh /data/local/tmp/termux-16k-extract.sh
               adb shell run-as com.termux cp /data/local/tmp/termux-16k-extract.sh files/home/termux-16k-extract.sh
-              adb push "$RUNNER_TEMP/bootstrap.tar.gz" /data/local/tmp/bootstrap.tar.gz
+              # El tar del bootstrap conserva directorios 0555 del store; el
+              # tar de toybox como uid de app no puede escribir dentro de un
+              # directorio ya creado 0555. Se relajan solo los modos de
+              # directorio para extraer; el script restaura 0555 en cada path
+              # de primer nivel de usr/nix/store. Los ficheros no cambian.
+              rm -rf "$RUNNER_TEMP/bootfix"
+              mkdir -p "$RUNNER_TEMP/bootfix"
+              tar -xzf "$RUNNER_TEMP/bootstrap.tar.gz" -C "$RUNNER_TEMP/bootfix"
+              find "$RUNNER_TEMP/bootfix" -type d -exec chmod u+rwx {} +
+              tar -C "$RUNNER_TEMP/bootfix" -czf "$RUNNER_TEMP/bootstrap-device.tar.gz" usr
+              rm -rf "$RUNNER_TEMP/bootfix"
+              adb push "$RUNNER_TEMP/bootstrap-device.tar.gz" /data/local/tmp/bootstrap-device.tar.gz
               timeout 600 adb shell run-as com.termux /system/bin/sh \
                 files/home/termux-16k-extract.sh | tee "$RUNNER_TEMP/termux-16k-extract.log"
               adb shell run-as com.termux files/usr/bin/bash -c true

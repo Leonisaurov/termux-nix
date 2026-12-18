@@ -3,31 +3,29 @@
 Estado: **implementado, integrado en el flake y validado en AVD Android
 x86_64**. Contexto de derivación con `appendContext`/`inputDrvs` verificado en
 CI (`flake-eval` runs `50139759319`/`50154723369`, `eval-smoke FAILS=0`) y
-toolchain declarativo validado en AVD (`mode=m15` run `50154403273`, commit
-`1b075c1`, bootstrap `ce16af8f…`, **`FAILS=0`**). El runner `mode=m15` actual
-valida el flujo del usuario final **exclusivamente desde el flake publicado
-por `tarball+https`** (sin copia de `nix/termuxpkgs` del checkout): metadata,
+flujo publicado completo validado en AVD (`mode=m15` run `50198793747`, commit
+`f5ac066`, bootstrap `m18`, **`FAILS=0`**). El runner `mode=m15` valida el
+flujo del usuario final **exclusivamente desde el flake publicado por
+`tarball+https`** (sin copia de `nix/termuxpkgs` del checkout): metadata,
 `flake show/check/run`, `flake init -t <publicado>#<plantilla>`, `flake lock`
 con `narHash`, `nix build`/ejecución, `nix develop`, `print-dev-env --json`,
 reutilización del store, y proyectos reales C, C++, Autoconf/Automake
-(`autoreconf -fi`+`./configure`+`make install`), CMake y Meson/Ninja. El
-workflow calcula `M15_EXPECT_TERMUXPKGS_SHA256` (`scripts/termuxpkgs-hash.py`)
-y el script compara el hash del árbol `termuxpkgs` publicado
-(`termuxpkgs.sha256` y `lib.termuxpkgsBundle`): si el snapshot publicado es
-anterior al commit, **falla claro**; por eso `mode=m15` exige publicar un
-snapshot nuevo antes de lanzar el AVD. CMake sigue `SKIP` honesto mientras
-`cmake` no esté expuesto en el flake publicado; Meson no está en termux-main
-APT y se valida con la receta reproducible `termuxpkgs.recipes.meson` (sdist
-fijado de PyPI por URL+sha256, python del catálogo), o `SKIP` si falta
-ninja/python en el catálogo. El detalle de lo validado previamente: store inicial sin raíces
-del toolchain, `nix build` resuelve toolchain/sysroot/resource/libc++
-automáticamente desde la cache firmada (`require-sigs`, sin prefetch manual ni
-sysroot en `$HOME`, sin `.deb` nuevos), build C real con biblioteca dinámica,
-C++ con `libc++` (RUNPATH al store), configure/Makefile y `nix develop`.
-CMake y Meson/Ninja quedan `SKIP` honestos porque `cmake`/`meson` no están
-expuestos en el catálogo publicado. aarch64 real, teléfono físico, alineación
-16 KiB y `apps`/`templates`/`print-dev-env` en AVD siguen pendientes; no se
-declara validado en dispositivo hasta la matriz P1 en teléfono.
+(`autoreconf -fi`+`./configure`+`make install`), CMake y Meson/Ninja (receta
+`termuxpkgs.recipes.meson` con sdist fijado de PyPI por URL+sha256 y python
+del catálogo). El workflow calcula `M15_EXPECT_TERMUXPKGS_SHA256`
+(`scripts/termuxpkgs-hash.py`) y el script compara el hash del árbol
+`termuxpkgs` publicado (`termuxpkgs.sha256` y `lib.termuxpkgsBundle`): si el
+snapshot publicado es anterior al commit, **falla claro**; por eso `mode=m15`
+exige publicar un snapshot nuevo antes de lanzar el AVD.
+El store inicial no trae raíces del toolchain: `nix build` resuelve
+toolchain/sysroot/resource/libc++ automáticamente desde la cache firmada
+(`require-sigs`, sin prefetch manual ni sysroot en `$HOME`, sin `.deb` nuevos),
+y los binarios C/C++/Autotools/CMake/Meson ejecutan sin `LD_LIBRARY_PATH`
+extra y sin RUNPATH ajeno a `$ORIGIN`/store. La plantilla Python
+(`buildPythonApplication`) está publicada desde el commit `6489b06`
+(validación AVD en curso). aarch64 real, teléfono físico y alineación 16 KiB
+siguen pendientes; no se declara validado en dispositivo hasta la matriz P1
+en teléfono.
 
 ## Objetivo y alcance
 
@@ -54,7 +52,7 @@ Archivos:
 | `nix/termuxpkgs/overlays.nix` | `composeExtension`, `composeManyExtensions`, `applyOverlays`. |
 | `nix/termuxpkgs/setup.sh` | Fases de construcción y `runHook`/`patchShebangs`. |
 | `nix/termuxpkgs/recipes/meson.nix` | Receta Meson desde sdist PyPI fijado (URL+sha256) con `buildPythonApplication` y python del catálogo. |
-| `nix/termuxpkgs/templates/{default,cxx,autotools,cmake,meson}/` | Plantillas publicadas por `gen-flake.py` y usadas por `nix flake init -t`. |
+| `nix/termuxpkgs/templates/{default,cxx,autotools,cmake,meson,python}/` | Plantillas publicadas por `gen-flake.py` y usadas por `nix flake init -t`. |
 | `nix/termuxpkgs/examples/hello-flake/` | Ejemplo completo (copia sincronizada de `templates/default`). |
 | `nix/termuxpkgs/tests/eval-smoke.sh` | Smoke de evaluación con Nix 2.36 (sin construir). |
 | `scripts/termuxpkgs-bundle.sh` | Copia `nix/termuxpkgs/` a `DEST/termuxpkgs/` del flake generado. |
@@ -89,7 +87,7 @@ attrset con `lib`, `stdenv`, `mkDerivation`, `mkShell`, `fetchurl`,
 `fetchzip`, `fetchTarball`, `callPackage`, `callPackageWith`, `callPackages`,
 `overlays`, `packages`/`pkgs` (catálogo con overrides/overlays), `catalog`
 (el `pkgs` original), `tools`, `termuxpkgs`, `packagesFromDirectory` /
-`mkPackages`, `templates` (default/cxx/autotools/cmake/meson/hello-flake),
+`mkPackages`, `templates` (default/cxx/autotools/cmake/meson/python/hello-flake),
 `examples`, `buildPythonApplication`, `recipes` (`recipes.meson`),
 `writeText`, `writeShellScript`/`writeShellScriptBin`,
 `runCommand`/`runCommandLocal`.
@@ -316,7 +314,8 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
 - `packagesFromDirectory dir scope` / `mkPackages` cargan `*.nix` de un
   directorio y los pasan por `callPackageWith`.
 - `templates.default`/`templates.cxx`/`templates.autotools`/
-  `templates.cmake`/`templates.meson` y `templates.hello-flake` publican
+  `templates.cmake`/`templates.meson`/`templates.python` y
+  `templates.hello-flake` publican
   proyectos completos que consumen el flake `termux` y usan
   `termux.lib.termuxpkgs` (sin input `termuxpkgs` aparte), con `apps`,
   `devShells` y fuentes en el mismo directorio. `examples/hello-flake` es
@@ -377,8 +376,8 @@ el hash ...`). No descargan al evaluar si el resultado no se fuerza.
    `git`, `nano`, etc.);
 4. `devShells.<system>.default` condicional a que el catálogo tenga el
    toolchain completo (validado con `nix develop` en AVD);
-5. `templates.{default,cxx,autotools,cmake,meson}` con proyectos completos
-   (`src`/fuentes incluidas; `nix flake init -t <flake>#<plantilla>`);
+5. `templates.{default,cxx,autotools,cmake,meson,python}` con proyectos
+   completos (`src`/fuentes incluidas; `nix flake init -t <flake>#<plantilla>`);
 6. `checks.<system>` con canarios;
 7. `nix/termuxpkgs/**` dispara `flake-eval` sin build (`ci-plan.py`/workflows).
 
@@ -425,14 +424,15 @@ sandbox, verificadas con Nix 2.36 real.
 
 - **Validación actual**: `eval-smoke` CI (`50139759319`, `50154723369`)
   verifica `appendContext`/`inputDrvs`, `meta` sin contexto y build de hello
-  sin `.deb`; el AVD `mode=m15` `50154403273` (commit `1b075c1`) valida el
-  toolchain declarativo completo (C, C++, biblioteca dinámica, configure,
-  `nix develop`) sin prefetch/sysroot manual. Queda pendiente: CMake/Meson/
-  Ninja reales (paquetes ausentes del catálogo publicado; SKIP honesto),
-  aarch64 en AVD/teléfono real, alineación 16 KiB, `apps`/`templates` (`nix
-  run`/`nix flake init`) y `print-dev-env` en AVD, y build de checks del
-  catálogo en `nix flake check` (hoy `--no-build` en CI).
-- **Relocalización del toolchain (validada en AVD x86_64 `50154403273`)**:
+  sin `.deb`; el AVD `mode=m15` `50198793747` (commit `f5ac066`, bootstrap
+  `m18`) valida el flujo exclusivamente publicado: C, C++/libc++, Autoconf/
+  Automake, CMake, Meson/Ninja, `nix develop`, `print-dev-env --json`,
+  `nix run #hello`, `flake check` con build real de checks canario y
+  reutilización de store. Plantilla Python publicada en `6489b06` (validación
+  AVD en curso). Quedan pendientes: aarch64 en AVD/teléfono real, alineación
+  16 KiB, resto de lenguajes (Node/Rust/Go/Java) y build de checks del
+  catálogo completo (hoy solo canarios en AVD y `--no-build` en CI).
+- **Relocalización del toolchain (validada en AVD x86_64 `50154403273`/`50198793747`)**:
   las rutas del catálogo son S1 (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta
   `LD_LIBRARY_PATH` con el cierre en store, cuyas rutas llevan contexto Nix y
   quedan declaradas como `inputDrvs`. Las derivaciones `toolchainSysroot`
@@ -477,7 +477,8 @@ sandbox, verificadas con Nix 2.36 real.
   publicarlo como paquete del catálogo falta el frente de CI de overlay/cache
   (recipe `packages/meson` + build firmado + entrada en `packages.json`).
   C++ usa libc++ del catálogo, RUNPATH al store para `libc++_shared.so` y
-  enlaza estático si existe `libc++.a`; validado en AVD `50154403273`.
+  enlaza estático si existe `libc++.a`; C++/Autotools/CMake/Meson validados
+  en AVD `50198793747`.
 - **`writeText`** es `builtins.toFile` (no derivación), por lo que no admite
   referencias con contexto de la misma forma que nixpkgs.
 - **Evaluación de `fetchurl`**: `builtins.fetchurl`/`fetchTarball` son

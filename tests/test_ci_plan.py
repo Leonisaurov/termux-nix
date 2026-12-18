@@ -399,6 +399,17 @@ class WorkflowIntegrationTests(unittest.TestCase):
         # El input por defecto sigue siendo 4k/API 33 y no cambia el AVD base.
         self.assertIn("default: '33'", text)
         self.assertIn("default: 4k", text)
+        # Fallback 16 KiB si la APK oficial de Termux no carga en 16 KiB:
+        # extrae el bootstrap bajo run-as y salta la preparación con pkg.
+        self.assertIn("ci/termux-16k-extract.sh", text)
+        self.assertIn("termux_install.outputs.manual", text)
+        self.assertIn("termux-16k-upstream.log", text)
+        self.assertIn("bootstrap-device.tar.gz", text)
+        self.assertIn("find \"$RUNNER_TEMP/bootfix\" -type d -exec chmod u+rwx", text)
+        script = (ROOT / "ci" / "termux-16k-extract.sh").read_text()
+        self.assertIn("/system/bin/tar -xzf", script)
+        self.assertIn("bootstrap-device.tar.gz", script)
+        self.assertIn("test -x usr/bin/bash", script)
 
     def test_lint_sintaxis_ci_y_scripts_nuevos(self):
         text = self.read("lint.yml")

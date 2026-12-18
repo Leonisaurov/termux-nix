@@ -6,7 +6,12 @@
 set -eu
 cd /data/data/com.termux/files
 /system/bin/mkdir -p usr/home usr/tmp
-/system/bin/tar -xzf /data/local/tmp/bootstrap.tar.gz
+/system/bin/tar -xzf /data/local/tmp/bootstrap-device.tar.gz
 test -x usr/bin/bash
 test -x usr/bin/env
+# El tar de dispositivo relaja los directorios para poder extraer como uid
+# de app; se restaura 0555 en cada path de primer nivel del store (Nix).
+for d in usr/nix/store/*; do
+  [ -d "$d" ] && /system/bin/chmod 0555 "$d"
+done
 echo "bootstrap extraido en $(pwd)/usr"

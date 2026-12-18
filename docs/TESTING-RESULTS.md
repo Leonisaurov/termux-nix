@@ -190,3 +190,63 @@ Procedimiento, entradas y qué verifica cada modo:
   **419 OK** (1 skip por `nix-instantiate` ausente).
 - Nota: los tiempos son del AVD x86_64, no del teléfono físico; no usar como
   si fueran del teléfono.
+
+## 2026-12-18 — 3ª optimización, S2 verificado, M15 publicado y M16 remoto
+
+Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
+(Release `m18`, firma y `.sha256`).
+
+- **Rendimiento (3ª optimización), AVD `mode=bench` `50194438466`** (bootstrap
+  `m18`, `RESULTADO: BENCH OK`, `FAILS=0`): `pkg upgrade` no-op
+  **0.370 s** frío / **0.386 s** caliente (antes 22.34 s);
+  `pkg_install_hello_cold` **8.202 s** con `maint_pre` 1.523 s y
+  `maint_post` 1.431 s (antes 24.87 s y 8.2+8.5 s); `activation_noop`
+  **0.328 s** (`noop_check` 0.169 s; antes 1.865 s); `pkg_install_ripgrep_cold`
+  6.565 s, `pkg_install_ripgrep_warm` 4.284 s, `pkg_remove_ripgrep` 4.268 s,
+  `pkg_install_git_deps_cold` 7.519 s, `pkg_rollback` 5.235 s,
+  `nix_profile_add_ripgrep` 4.697 s, `pkg_update` 4.335 s, `nix_store_gc`
+  0.094 s.
+- **S2 P1 completo, AVD `mode=s2` `50197791076`** (`RESULTADO: FAILS=0`,
+  bootstrap `m18`, x86_64 4 KiB): adaptación de `ripgrep` (`path-adaptable` →
+  `autonomous`), referencias de grafo registradas y verificadas con
+  `nix-store --register-validity --reregister`/`-q --references`, `rg` real
+  con `env -i PATH=/system/bin`, `zlib` 1.4 adaptada (clasificación
+  `path-adaptable`), `zlib` 1.3.1 construida en AVD y dos versiones
+  coexistiendo con test C, perfiles alternos y rollback, GC adversarial,
+  `$PREFIX`/store original intactos y `/nix/store` colgante rechazado.
+- **`verified-s2` acotado tras revisión crítica (modo B)**: solo
+  `s2-ripgrep` queda `class=autonomous`, `verified=true` con `evidence`/`run`
+  `50197791076`, `verifiedArches=["x86_64"]` y `review`; `s2-zlib` sigue
+  `unclassified`/sin verificar (la zlib 1.4 adaptada no es `autonomous` en
+  AVD y zlib131 no evidencia al catálogo). Límite documentado: `patchelf`
+  0.18.0 del host vs `inputDrv` 0.19.3, validación AVD x86_64 4 KiB (no
+  16 KiB ni aarch64). Snapshot x86_64 `04bc74fc…` publicado por
+  `publish` `50199849778` expone `s2-ripgrep` como `verified-s2`; aarch64
+  `79f753bf…` publicado por `publish` `50200910745` (`remote-flake`
+  `50198801351` usó los snapshots previos `120231f7…`/`2be47df8…`).
+- **M15 flujo publicado, AVD `mode=m15` `50198793747`** (`RESULTADO:
+  FAILS=0`, bootstrap `m18`, commit `f5ac066`): exclusivamente
+  `tarball+https` del flake publicado; `flake archive`, verificación de
+  `lib.termuxpkgsBundle` contra el commit, store inicial sin toolchain,
+  `flake show --all-systems`, `flake check` real (checks canario), `nix run
+  #hello`, plantillas `default` (C/Bionic), `cxx` (C++/libc++), `autotools`
+  (`autoreconf -fi`+`./configure`+`make install`), `cmake` real y `meson`
+  (receta `recipes.meson` 1.12.1 pin sha256 con python/ninja del catálogo);
+  `nix develop`, `print-dev-env --json` (68 variables), reutilización de
+  store (mismo outPath, sin descargas, sin paths nuevos) y sin `.deb` nuevos.
+  `nix build` del flake publicado materializó el toolchain desde cache
+  firmada; `flake-eval` `50197160372` success.
+- **M16 flake remoto oficial multiarch**: agregador
+  `termux-multiarch-b0bfab77…` publicado con snapshot inmutable x86_64
+  `120231f7…` y aarch64 `2be47df8…`; `remote-flake` `50198801351`
+  **`RESULTADO: FAILS=0 SKIPS=0`**: firma del latest, lock remoto con
+  `narHash`, outPaths multiarch, tarball inmutable, `flake check
+  --all-systems` real, plantillas, recuperación histórica, build x86_64 y
+  actualización independiente aarch64.
+- **Android 15 / 16 KiB**: AVD API 35 `google_apis_ps16k` (`50199932278`)
+  confirmó `PAGE_SIZE=16384` en el kernel, pero la APK oficial de Termux
+  v0.118.3 no carga su `libtermux-bootstrap.so` (ELF alineado a 4 KiB):
+  `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH` (upstream, B22). Se
+  añadió fallback fail-closed `ci/termux-16k-extract.sh` que extrae el
+  bootstrap m18 bajo `run-as` con `/system/bin/tar` y valida Nix en el AVD
+  16 KiB; resultado de la ejecución en `PROGRESS.md`/`BLOCKERS.md`.
