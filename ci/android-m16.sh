@@ -207,7 +207,9 @@ import sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 problems = []
 for system in ("x86_64-android", "aarch64-android"):
-    for section in ("packages", "legacyPackages", "apps", "devShells", "checks"):
+    # nix flake show --json no lista legacyPackages (comportamiento de Nix);
+    # el agregador los expone igualmente y se validan con flake eval/lock.
+    for section in ("packages", "apps", "devShells", "checks"):
         cur = data
         for key in (section, system):
             if isinstance(cur, dict):
