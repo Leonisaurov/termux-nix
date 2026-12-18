@@ -17,6 +17,7 @@ Evidencia archivada en `docs/evidence/16k/`:
 | `50217694942` | `mode=smoke`, 16 KiB, APK Termux master `e2b18af4…` | **success `FAILS=0`** (`manual=0`; `PAGE_SIZE=16384`, Nix 2.36) |
 | `50241136261` | `mode=full`, 16 KiB, `-memory 3072` | failure antes de la matriz: `lowmemorykiller: Kill 'com.termux'` (RSS 119 MB) al arrancar |
 | `50241988373` | `mode=full`, 16 KiB, `-memory 6144`, 30 s de asentamiento y `-show-kernel` | **failure**: 69 PASS en Fases A/B/C y **kernel BUG** al ejecutar `nix flake check local trivial` |
+| `50363603389` | `mode=full`, API 36.1 `google_apis_ps16k`, APK master, `-memory 6144` | booteó (`PAGE_SIZE=16384`, kernel `6.12.38`); **failure** al instalar la APK: userdata de solo ~800 MB (`Requested internal only, but not enough space`), no es BUG de kernel ni fallo del producto; reintento pendiente |
 
 Datos del run `50241988373` (`docs/evidence/16k/pagesize-50241988373.log`,
 `full-50241988373.log`, `panic-50241988373.txt`):
@@ -56,6 +57,44 @@ Conclusión honesta: en API 35 `google_apis_ps16k`, `mode=full` 16 KiB **no
 pasa**; el `mode=full` completo en 16 KiB sigue pendiente de una imagen con un
 kernel sin esa aserción (o de aarch64 real).
 
+## Intento API 36.1 (`50363603389`): arranque 6.12 correcto, fallo de espacio de datos
+
+El run `50363603389` (`mode=full`, `api_level=36.1`, `page_size=16k`,
+`termux_apk_source=master`) **booteó correctamente** el AVD API 36.1
+`google_apis_ps16k` con:
+
+- `PAGE_SIZE=16384`.
+- Kernel `6.12.38-android16-5-gbb9513914902-ab13996879`.
+- `sdk=36`, `release=16`, `fingerprint=google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
+  (log externo en `~/Develop/.tmp/m20-16k-run/android-emulator-50363603389-full/pagesize.log`).
+- La APK master se construyó y verificó OK (`APK_SIZE=38368400`).
+
+El run **NO es PASS**: falló al instalar la APK master con:
+
+```
+adb: failed to install ... android.os.ParcelableException: java.io.IOException: Requested internal only, but not enough space
+```
+
+El log del kernel de ese run muestra `userdata` (`/dev/block/vdc`) de solo
+`204800 blocks` (~800 MB; `e2fsck: 6657/204800 blocks`). Es un límite de
+tamaño de la partición de datos del AVD, **no** un fallo del producto ni el BUG
+de kernel 6.6 de API 35; el arranque con kernel 6.12 sí se confirmó.
+
+Corrección aplicada al workflow para el reintento:
+
+- `Create AVD` fija `disk.dataPartition.size=4096M` en
+  `$ANDROID_AVD_HOME/nix.avd/config.ini` (crea o actualiza la clave y verifica
+  que quedó escrita) y falla si no puede fijarla.
+- La cache del AVD pasa a `avd-v2-...` para no restaurar el userdata de
+  800 MB de la key v1; el emulador arranca con `-partition-size 4096
+  -wipe-data` para crear una imagen de datos nueva de ≥4 GiB.
+- `pagesize.log` incluye `df -h /data` para diagnóstico del espacio de datos;
+  no se falla por capacidad, solo si `df` falla de verdad.
+
+El reintento con los mismos inputs queda **pendiente**; no se declara PASS de
+`mode=full` 16 KiB hasta que exista un run que termine `FAILS=0` con la APK
+instalada y la matriz completa.
+
 ## Análisis de kernels por imagen de API
 
 Datos de imagen/kernel verificados hasta el corte (no sustituyen a la
@@ -65,7 +104,7 @@ ejecución del experimento):
 | --- | --- | --- | --- |
 | `android-35` | `6.6.50-android15` (confirmado en `50241988373`: `panic-50241988373.txt` con `Linux version` y `Command line: ... page_shift=14`; `pagesize-50241988373.log` no trae `kernel=`) | Conserva la aserción: kernel panic en `mode=full` | — |
 | `android-36` | `6.6.66` (esperado; confirmar con `uname -r`) | Conserva `MAS_BUG_ON`: mismo riesgo de BUG, no es la vía esperada | — |
-| `android-36.1` | `6.12.x` (**probable**, esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador `>= 35.4.9` |
+| `android-36.1` | `6.12.38-android16-5-gbb9513914902-ab13996879` (confirmado en `50363603389`; arrancó el AVD, sin PASS de `mode=full`) | En 6.12 `vma_iter_config` ya no tiene la aserción (sin BUG de kernel en el arranque; matriz pendiente por reintento de espacio) | emulador `>= 35.4.9` |
 | `android-37.0` | `6.12.x` (esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador `>= 37.2.11` |
 | `android-37.2` | `6.12.x` (esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador último estable |
 
@@ -121,8 +160,11 @@ cualquiera de ellos y también si falta o está vacío `emulator.log` o
 
 ## Experimento CI exacto a ejecutar
 
-No se lanza `workflow_dispatch` ni push desde la sesión que preparó este
-cambio. Cuando se lance, los inputs deben ser exactamente:
+El primer intento con estos inputs (`50363603389`) ya verificó el arranque
+API 36.1/kernel 6.12; el reintento pendiente debe usar los mismos inputs tras
+la corrección de `disk.dataPartition.size=4096M` / cache v2 / `-wipe-data`. No
+se lanza `workflow_dispatch` ni push desde la sesión que preparó este cambio.
+Los inputs son:
 
 - `mode=full`
 - `api_level=36.1`
@@ -166,6 +208,9 @@ Es FAIL si:
   (fail-closed, sin PASS falso).
 - El job falla por una aserción de la matriz, un paso de red/build/APK o
   infraestructura; se reporta como FAIL con su causa, no se confunde con PASS.
+  En particular, `Requested internal only, but not enough space` al instalar la
+  APK (userdata insuficiente, run `50363603389`) es FAIL de entorno: no es PASS
+  ni se atribuye al kernel; se reintenta con la partición de datos ≥4 GiB.
 - `nix flake check local trivial` no llega a ejecutarse/completarse.
 
 Un PASS del experimento será válido **para esa imagen x86_64 emulando 16 KiB

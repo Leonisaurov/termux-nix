@@ -193,7 +193,9 @@ jobs:
             /usr/local/lib/android/sdk/system-images
             /usr/local/lib/android/sdk/emulator
             ~/.android/avd
-          key: avd-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
+          # v2: userdata de 800 MB (run 50363603389) no alcanza para la APK
+          # master (~38 MB) + bootstrap; no reutilizar AVD de la key v1.
+          key: avd-v2-${{ env.ANDROID_API }}-${{ env.PAGE_SIZE }}-x86_64-${{ runner.os }}
 
       - name: Install emulator runtime libraries
         run: |
@@ -225,6 +227,27 @@ jobs:
           echo "no" | timeout 180 "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
             -n nix -k "$AVD_IMAGE" \
             -d pixel_5 --force -p "$ANDROID_AVD_HOME/nix.avd"
+          # La imagen por defecto crea userdata ~800 MB (run 50363603389:
+          # "Requested internal only, but not enough space"). Fijar 4 GiB en
+          # config.ini, que es la fuente de verdad del AVD.
+          CONFIG_INI="$ANDROID_AVD_HOME/nix.avd/config.ini"
+          if [ ! -f "$CONFIG_INI" ]; then
+            echo "FAIL: no existe $CONFIG_INI tras avdmanager create avd" >&2
+            exit 1
+          fi
+          if grep -Eq '^[[:space:]]*disk\.dataPartition\.size=' "$CONFIG_INI"; then
+            sed -i -E 's/^[[:space:]]*disk\.dataPartition\.size=.*/disk.dataPartition.size=4096M/' "$CONFIG_INI"
+          else
+            if [ -s "$CONFIG_INI" ] && [ "$(tail -c 1 "$CONFIG_INI" | wc -l)" -eq 0 ]; then
+              printf '\n' >> "$CONFIG_INI"
+            fi
+            printf 'disk.dataPartition.size=4096M\n' >> "$CONFIG_INI"
+          fi
+          if ! grep -qx 'disk.dataPartition.size=4096M' "$CONFIG_INI"; then
+            echo "FAIL: no se pudo fijar disk.dataPartition.size=4096M en $CONFIG_INI" >&2
+            exit 1
+          fi
+          echo "dataPartition: $(grep -E '^disk\.dataPartition\.size=' "$CONFIG_INI")"
           echo "--- avdmanager list avd"
           timeout 60 "$SDK/cmdline-tools/latest/bin/avdmanager" list avd || true
           echo "--- AVD home"
@@ -251,6 +274,7 @@ jobs:
           fi
           nohup "$SDK/emulator/emulator" -avd nix -no-window -no-audio -no-boot-anim \
             -gpu swiftshader_indirect -no-snapshot -accel on -memory "$emu_memory" \
+            -partition-size 4096 -wipe-data \
             "${extra_flags[@]}" > "$RUNNER_TEMP/emulator.log" 2>&1 &
           echo "emulator lanzado; esperando al dispositivo"
           for i in $(seq 1 120); do
@@ -283,6 +307,10 @@ jobs:
           set -uo pipefail
           ACTUAL=$(timeout 30 adb shell 'getconf PAGE_SIZE 2>/dev/null || echo unknown' \
             | tr -d '\r\n[:space:]' || true)
+          if ! DATA_DF=$(timeout 30 adb shell df -h /data 2>&1 | tr -d '\r'); then
+            echo "FAIL: no se pudo leer df -h /data" >&2
+            exit 1
+          fi
           {
             echo "== AVD host shell: $(date -u +%FT%TZ 2>/dev/null || true)"
             echo "PAGE_SIZE=$ACTUAL (esperado=$PAGE_SIZE_BYTES, solicitado=$PAGE_SIZE)"
@@ -291,6 +319,8 @@ jobs:
             echo "fingerprint=$(timeout 30 adb shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r\n' || true)"
             echo "sdk=$(timeout 30 adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || true)"
             echo "release=$(timeout 30 adb shell getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
+            echo "== /data (df -h) =="
+            printf '%s\n' "$DATA_DF"
           } | tee -a "$RUNNER_TEMP/pagesize.log"
           if [ "$ACTUAL" != "$PAGE_SIZE_BYTES" ]; then
             echo "FAIL: page_size=$PAGE_SIZE solicita PAGE_SIZE=$PAGE_SIZE_BYTES pero el AVD devolvió '$ACTUAL'; imagen/emulador no entrega 16 KiB (sin PASS falso)" >&2
