@@ -33,9 +33,10 @@ ejecución por symlink en `50209211898`, snapshot `54c13c4d…`), `flake
 check` con build real de canarios, `nix run #hello`, `nix develop`,
 `print-dev-env --json` y reutilización de store. M16 publica el agregador
 multiarch (`latest.json` firmado, snapshots inmutables) y `remote-flake`
-`50204027113` (`FAILS=0 SKIPS=0`) valida agregador `edc856d7…`, plantillas
-incluida `python`, lock remoto con `narHash`, checks reales multiarch,
-recuperación histórica y actualización independiente aarch64. B16: lote 1
+`50210051238` (`FAILS=0 SKIPS=0`) valida agregador `e16c22a3…`, snapshots
+`54c13c4d…`/`79f753bf…`, plantillas incluida `python`, lock remoto con
+`narHash`, checks reales multiarch, recuperación histórica y actualización
+independiente aarch64. B16: lote 1
 (`catalog` `50201995056`, 39/39, 37 paths nuevos, tar 133) publicado por
 `publish` `50203067239` (snapshot `1c80bd8e…`) y lote parcial 2
 (`catalog` `50204757651`, 11/11, 9 paths nuevos) por `publish`

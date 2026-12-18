@@ -2961,7 +2961,10 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   `ci/flake-remote-official.sh` exige también `templates.python`; re-run
   `50204027113` **`FAILS=0 SKIPS=0`** con agregador `edc856d7…` y snapshots
   `1c80bd8e…`/`79f753bf…` (histórico `a4601d25…`), plantillas
-  `default/cxx/autotools/cmake/meson/python` PASS.
+  `default/cxx/autotools/cmake/meson/python` PASS; revalidación tras el fix
+  del wrapper Python: `remote-flake` `50210051238` **`FAILS=0 SKIPS=0`**,
+  agregador `e16c22a3…`, snapshots `54c13c4d…`/`79f753bf…`, histórico
+  `64c31ff3…` recuperado.
 - **Android 15 / 16 KiB (B22)**: AVD API 35 `google_apis_ps16k`
   (`50199932278`) dio `PAGE_SIZE=16384`, pero Termux APK v0.118.3 crashea
   al cargar su `libtermux-bootstrap.so` 4 KiB (`dlopen failed:

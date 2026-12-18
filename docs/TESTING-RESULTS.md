@@ -286,9 +286,13 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   `templates.python` añadida, `remote-flake` `50204027113` (`FAILS=0
   SKIPS=0`) valida agregador `edc856d7…` y snapshots inmutables
   `1c80bd8e…`/`79f753bf…` (histórico conservado `a4601d25…`), plantillas
-  `default/cxx/autotools/cmake/meson/python` incluidas. `publish`
-  `50202187637`/`50203067239`, `flake-eval` `50202187634`/`50203978189`,
-  `s2-package` `50202187561` y `lint` `50202187846`/`50203079433` success.
+  `default/cxx/autotools/cmake/meson/python` incluidas. Última revalidación
+  tras el fix del wrapper Python: `remote-flake` `50210051238` (`FAILS=0
+  SKIPS=0`), agregador `e16c22a3…` con snapshots inmutables `54c13c4d…` y
+  `79f753bf…` (histórico `64c31ff3…` recuperado), plantillas Python
+  incluidas. `publish` `50202187637`/`50203067239`/`50208554143`,
+  `flake-eval` `50202187634`/`50203978189`, `s2-package` `50202187561` y
+  `lint` `50202187846`/`50203079433` success.
 - **Android 15 / 16 KiB**: ver el bloque detallado de arriba (run
   `50205220141`, `FAILS=0`, B22); `50199932278` fue el diagnóstico inicial
   del fallo upstream de la APK de Termux.
