@@ -463,10 +463,11 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertNotRegex(text, r'inputs\.nixpkgs\.url\s*=')
             self.assertNotIn(".deb", text, name)
             self.assertIn("outputs = { self, termux, nixpkgs }:", text, name)
-        self.assertIn("autoreconf -fi",
-                      (TP / "templates" / "autotools" / "flake.nix").read_text())
-        self.assertIn("libandroid-utimes",
-                      (TP / "templates" / "autotools" / "flake.nix").read_text())
+        autotools = (TP / "templates" / "autotools" / "flake.nix").read_text()
+        self.assertIn("autoreconf -fi", autotools)
+        self.assertIn("libandroid-utimes", autotools)
+        self.assertIn('builtins.match "/data/.*"', autotools)
+        self.assertIn("throw", autotools)
         self.assertIn("catalog.cmake",
                       (TP / "templates" / "cmake" / "flake.nix").read_text())
         self.assertIn("tp.recipes.meson",

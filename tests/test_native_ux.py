@@ -341,6 +341,82 @@ class ReconcileTests(unittest.TestCase):
             self.assertIn("http-connections = 8", conf)
             self.assertNotIn("http2 = false", conf)
 
+    def test_doctor_considera_claves_de_ambos_nix_conf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix, nix, etc, home, sid = self.make_legacy_install(base)
+            (etc / "nix.conf").write_text("sandbox = false\nhttp2 = false\n")
+            other = prefix / "etc" / "nix" / "nix.conf"
+            other.parent.mkdir(parents=True)
+            original_other = (
+                "sandbox = false\nhttp2 = true\nhttp-connections = 8\n"
+                "flake-registry = /mi/registro.json\nsystem = x86_64-android\n")
+            other.write_text(original_other)
+            r = self.run_doctor(prefix, home, "--fix", "--json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            report = json.loads(r.stdout)
+            codes = {i["code"] for i in report["items"]}
+            self.assertIn("nix-conf-conflicto", codes)
+            self.assertIn("nix-conf-registry-personalizado", codes)
+            self.assertIn("nix-conf-http2-personalizado", codes)
+            self.assertEqual((etc / "nix.conf").read_text(),
+                             "sandbox = false\nhttp2 = false\n")
+            self.assertEqual(other.read_text(), original_other)
+
+    def test_doctor_repara_symlink_estable_incorrecto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix, nix, etc, home, sid = self.make_legacy_install(base)
+            stable = etc / "termux-flake"
+            shutil.rmtree(stable)
+            wrong = base / "otro-flake"
+            wrong.mkdir()
+            (wrong / "flake.nix").write_text('{ outputs = _: {}; }\n')
+            stable.symlink_to(wrong)
+            r = self.run_doctor(prefix, home, "--fix", "--json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            report = json.loads(r.stdout)
+            self.assertTrue(report["ok"])
+            self.assertEqual(os.readlink(stable), "current/termux-flake")
+            self.assertTrue((stable / "flake.nix").is_file())
+            backups = list(
+                (etc / "snapshots").glob("legacy-stable-*/termux-flake"))
+            self.assertTrue(backups, "no se conservó el symlink anterior")
+            self.assertTrue(any(p.is_symlink() and os.readlink(p) == str(wrong)
+                                for p in backups))
+            reg = json.loads((etc / "flake-registry.json").read_text())
+            for entry in reg["flakes"][:2]:
+                self.assertEqual(entry["to"]["path"], str(stable))
+            r2 = self.run_doctor(prefix, home, "--fix", "--json")
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            report2 = json.loads(r2.stdout)
+            self.assertEqual(
+                [i for i in report2["items"] if i["status"] == "fixed"], [])
+
+    def test_doctor_no_sobrescribe_registro_corrupto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix, nix, etc, home, sid = self.make_legacy_install(base)
+            reg = etc / "flake-registry.json"
+            corrupt = json.dumps({
+                "version": 2,
+                "flakes": [
+                    {"from": {"type": "indirect", "id": "termux"},
+                     "to": {"type": "path", "path": "/viejo"}},
+                    {"from": {"type": "indirect", "id": "roto"},
+                     "to": ["no-es-dict"]},
+                    {"from": {"type": "indirect", "id": "mi-flake"},
+                     "to": {"type": "path", "path": "/tmp/mi-flake"}},
+                ],
+            })
+            reg.write_text(corrupt)
+            r = self.run_doctor(prefix, home, "--fix", "--json")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            report = json.loads(r.stdout)
+            self.assertTrue(any(i["code"] == "flake-registry-corrupto"
+                                for i in report["items"]))
+            self.assertEqual(reg.read_text(), corrupt)
+
     def test_doctor_falla_sin_snapshot_ni_flake(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

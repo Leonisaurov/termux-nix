@@ -919,6 +919,63 @@ class MaintenanceTests(ActivationBase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("vim-ok", out.stdout)
 
+    def test_preinstala_shim_alternatives_conserva_symlink_previo(self):
+        real = self.prefix / "bin" / "dpkg-alt-real"
+        real.write_text("#!/bin/sh\nexit 0\n")
+        pub = self.prefix / "bin" / "update-alternatives"
+        pub.symlink_to(real)
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        bak = self.prefix / "bin" / "update-alternatives.pre-termux-nix"
+        self.assertTrue(bak.is_symlink())
+        self.assertEqual(os.readlink(bak), str(real))
+        self.assertTrue(pub.is_file() and not pub.is_symlink())
+
+    def test_update_alternatives_public_link_reemplaza_symlink_a_directorio(self):
+        pkg = self.package("pkg1", {"bin/a": "a"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "update-alternatives --install \"$PREFIX/bin/linkdir\" "
+                         "linkdir \"$PREFIX/bin/a\" 10\n")})
+        gen = self.generation_of("gen-a", [pkg])
+        realdir = self.prefix / "realdir"
+        realdir.mkdir()
+        link = self.prefix / "bin" / "linkdir"
+        link.symlink_to(realdir)
+        self.run_engine(gen)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(os.readlink(link),
+                         str(self.prefix / "etc/alternatives/linkdir"))
+        self.assertEqual(os.readlink(self.prefix / "etc/alternatives/linkdir"),
+                         str(self.prefix / "bin/a"))
+        self.assertEqual(list(realdir.iterdir()), [])
+
+    def test_update_alternatives_esclavo_compartido_no_se_borra(self):
+        pkg = self.package("pkg1", {
+            "bin/a": "a", "bin/b": "b", "bin/c": "c",
+            "share/man/man1/a.1.gz": "man-a",
+            "share/man/man1/b.1.gz": "man-b",
+        }, {
+            "postinst": (
+                "#!/bin/sh\n"
+                "ua() { update-alternatives \"$@\"; }\n"
+                "ua --install \"$PREFIX/bin/one\" one \"$PREFIX/bin/a\" 10 "
+                "--slave \"$PREFIX/share/man/man1/shared.1.gz\" shared.1.gz "
+                "\"$PREFIX/share/man/man1/a.1.gz\"\n"
+                "ua --install \"$PREFIX/bin/two\" two \"$PREFIX/bin/b\" 20 "
+                "--slave \"$PREFIX/share/man/man1/shared.1.gz\" shared.1.gz "
+                "\"$PREFIX/share/man/man1/b.1.gz\"\n"
+                "ua --install \"$PREFIX/bin/one\" one \"$PREFIX/bin/c\" 30\n"),
+        })
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        shared = self.prefix / "share/man/man1/shared.1.gz"
+        self.assertTrue(shared.is_symlink())
+        self.assertEqual(os.readlink(shared),
+                         str(self.prefix / "etc/alternatives/shared.1.gz"))
+        self.assertEqual(
+            os.readlink(self.prefix / "etc/alternatives/shared.1.gz"),
+            str(self.prefix / "share/man/man1/b.1.gz"))
+
     def test_update_alternatives_slaves_prioridad_manual_auto_y_remove(self):
         pkg = self.package("pkg1", {
             "bin/a": "a", "bin/b": "b",

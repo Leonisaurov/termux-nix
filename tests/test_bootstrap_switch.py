@@ -233,6 +233,40 @@ class SwitchTests(ScriptTest):
         self.assertIn("ya está activo", result.stderr)
         self.assertEqual(self.pkg.read_text(), first)
 
+    def test_switch_to_apt_retira_shim_update_alternatives(self):
+        pub = self.prefix / "bin" / "update-alternatives"
+        pub.write_text("#!/bin/sh\n# termux-nix update-alternatives\nexit 0\n")
+        pub.chmod(0o755)
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.run_script(TERMUX_NIX, "switch", "--to", "apt")
+        self.assertFalse(pub.exists() or pub.is_symlink())
+
+    def test_switch_rollback_restaura_update_alternatives_previo(self):
+        pub = self.prefix / "bin" / "update-alternatives"
+        bak = self.prefix / "bin" / "update-alternatives.pre-termux-nix"
+        previous = "#!/bin/sh\necho dpkg-alt\n"
+        bak.write_text(previous)
+        pub.write_text("#!/bin/sh\n# termux-nix update-alternatives\nexit 0\n")
+        pub.chmod(0o755)
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.run_script(TERMUX_NIX, "switch", "--rollback")
+        self.assertEqual(pub.read_text(), previous)
+        self.assertFalse(bak.exists())
+
+    def test_switch_rollback_restaura_symlink_update_alternatives(self):
+        real = self.prefix / "bin" / "dpkg-alt-real"
+        real.write_text("#!/bin/sh\nexit 0\n")
+        pub = self.prefix / "bin" / "update-alternatives"
+        bak = self.prefix / "bin" / "update-alternatives.pre-termux-nix"
+        bak.symlink_to(real)
+        pub.write_text("#!/bin/sh\n# termux-nix update-alternatives\nexit 0\n")
+        pub.chmod(0o755)
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.run_script(TERMUX_NIX, "switch", "--rollback")
+        self.assertTrue(pub.is_symlink())
+        self.assertEqual(os.readlink(pub), str(real))
+        self.assertFalse(bak.exists() or bak.is_symlink())
+
     def test_switch_back_refuses_when_pkg_changed(self):
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
         with self.pkg.open("a") as fh:

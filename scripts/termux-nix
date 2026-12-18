@@ -780,6 +780,22 @@ switch_to_nix() {
     note "pkg ahora despacha a Nix; APT sigue en su sitio (escape: pkg --apt ...)"
 }
 
+restore_alternatives_shim() {
+    local pub=$PREFIX/bin/update-alternatives bak=$PREFIX/bin/update-alternatives.pre-termux-nix
+    if [ -f "$pub" ] && grep -q 'termux-nix update-alternatives' "$pub" 2>/dev/null; then
+        if [ -e "$bak" ] || [ -L "$bak" ]; then
+            mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+            note "update-alternatives previo restaurado"
+        else
+            rm -f "$pub"
+            note "shim update-alternatives retirado"
+        fi
+    elif { [ -e "$bak" ] || [ -L "$bak" ]; } && [ ! -e "$pub" ] && [ ! -L "$pub" ]; then
+        mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+        note "update-alternatives previo restaurado"
+    fi
+}
+
 switch_to_apt() {
     local force=$1 target backup shim_sha current tmp
     [ -f "$JOURNAL" ] || die "no hay ningún switch que revertir"
@@ -792,6 +808,11 @@ switch_to_apt() {
     if [ "$current" != "$shim_sha" ] && [ "$force" -ne 1 ]; then
         die "pkg cambió desde el switch; revisa $target o usa --force"
     fi
+
+    # El shim de alternatives también es de termux-nix: al volver a APT se
+    # restaura el binario previo (si existía) o se retira, para no tapar al
+    # de dpkg ni dejar un archivo ajeno al gestor activo.
+    restore_alternatives_shim
 
     tmp="$target.termux-nix.restore.$$"
     cp -p "$backup" "$tmp"
@@ -1741,27 +1762,83 @@ ensure_stable_flake_link() { # snap_root
     return 0
 }
 
+nix_conf_key_present() { # key files...
+    local key=$1 f
+    shift
+    for f in "$@"; do
+        [ -f "$f" ] && [ -r "$f" ] || continue
+        grep -q "^[[:space:]]*$key[[:space:]]*=" "$f" && return 0
+    done
+    return 1
+}
+
+nix_conf_value() { # key files... -> primer valor encontrado
+    local key=$1 f val
+    shift
+    for f in "$@"; do
+        [ -f "$f" ] && [ -r "$f" ] || continue
+        val=$(grep -m1 "^[[:space:]]*$key[[:space:]]*=" "$f" 2>/dev/null \
+            | sed -E "s/^[[:space:]]*$key[[:space:]]*=[[:space:]]*//; s/[[:space:]]*#.*$//; s/[[:space:]]+$//") || true
+        if [ -n "$val" ]; then
+            printf '%s\n' "$val"
+            return 0
+        fi
+    done
+    return 1
+}
+
 ensure_flake_conf() {
     local conf arch need_registry need_system need_http2 need_conn tmp
+    local val f key
+    local -a confs=()
     arch=$(uname -m 2>/dev/null || true)
+    # Las claves se buscan en ambos ficheros antes de añadir nada: si el
+    # usuario definió http2 o flake-registry en uno, no se duplica en el otro
+    # (el de NIX_CONF_DIR tiene precedencia y anularía su elección).
     for conf in "$CONF_DIR/nix.conf" "$PREFIX/etc/nix/nix.conf"; do
+        if [ -e "$conf" ] && [ -r "$conf" ]; then
+            confs+=("$conf")
+        fi
+    done
+    [ "${#confs[@]}" -gt 0 ] || return 0
+    for key in flake-registry http2 http-connections; do
+        val=''
+        for conf in "${confs[@]}"; do
+            f=$(nix_conf_value "$key" "$conf" 2>/dev/null || true)
+            [ -n "$f" ] || continue
+            if [ -z "$val" ]; then
+                val=$f
+            elif [ "$f" != "$val" ]; then
+                note "aviso: $key difiere entre ficheros nix.conf; se respeta la precedencia de NIX_CONF_DIR"
+                break
+            fi
+        done
+    done
+    for conf in "${confs[@]}"; do
         [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
         need_registry=0
         need_system=0
         need_http2=0
         need_conn=0
-        if ! grep -q '^[[:space:]]*flake-registry[[:space:]]*=' "$conf"; then
+        if ! nix_conf_key_present flake-registry "${confs[@]}"; then
             need_registry=1
+        elif [ "$(nix_conf_value flake-registry "${confs[@]}" 2>/dev/null || true)" != "$CONF_DIR/flake-registry.json" ]; then
+            note "aviso: flake-registry personalizado en nix.conf; se respeta"
         fi
-        if ! grep -q '^[[:space:]]*system[[:space:]]*=' "$conf"; then
+        if ! nix_conf_key_present system "${confs[@]}"; then
             case "$arch" in aarch64|x86_64) need_system=1 ;; esac
         fi
         # Red conservadora (ver build-bootstrap.sh): se añade solo si el
         # usuario no configuró ya la clave; nunca se pisa una elección propia.
-        if ! grep -q '^[[:space:]]*http2[[:space:]]*=' "$conf"; then
+        if ! nix_conf_key_present http2 "${confs[@]}"; then
             need_http2=1
+        else
+            case "$(nix_conf_value http2 "${confs[@]}" 2>/dev/null || true)" in
+                false|0|no|False|FALSE|No|NO) ;;
+                *) note "aviso: http2 personalizado en nix.conf; se respeta" ;;
+            esac
         fi
-        if ! grep -q '^[[:space:]]*http-connections[[:space:]]*=' "$conf"; then
+        if ! nix_conf_key_present http-connections "${confs[@]}"; then
             need_conn=1
         fi
         [ "$need_registry$need_system$need_http2$need_conn" = 0000 ] && continue

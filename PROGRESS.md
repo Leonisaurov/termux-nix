@@ -3427,6 +3427,25 @@ remoto (`result/bin/hello`) funcionan.
   (ver salida en la sesión/commit) y resto de la suite unitaria local; CI
   real pendiente de publicar snapshot/bootstrap con los cambios de scripts
   (no se publica desde esta rama concurrente con M20).
+- **Revisión adversarial (`critico`, modo B)**: veredicto `APTO CON
+  CORRECCIONES`, sin hallazgos críticos. Se corrigieron los medios
+  confirmados: (M1) `ensure_flake_conf` y `reconcile` consultan la unión de
+  claves de `$PREFIX/nix/etc/nix.conf` y `$PREFIX/etc/nix/nix.conf` antes de
+  añadir y avisan de conflictos; (M2) `switch --to apt`/`--rollback` retiran
+  el shim `update-alternatives` de termux-nix o restauran el binario previo
+  (`*.pre-termux-nix`); (M3) la plantilla `autotools` valida que el prefijo
+  derivado de `storeDir` empiece por `/data/` y falla claro fuera de Termux;
+  (M4) `reconcile` reemplaza también symlinks de la ruta estable que no
+  apuntan a `current/termux-flake`, conservando el anterior, y no reescribe
+  el registro si la ruta sigue inválida; (M5) `atomic_symlink` del shim usa
+  `mv -Tf` para reemplazar enlaces públicos que apuntan a directorios; (B1)
+  un registro corrupto no se sobrescribe parcialmente; (B3) el refresco de
+  esclavos respeta nombres compartidos con otro maestro. Docs de
+  compatibilidad ajustadas para distinguir corridas previas de la validación
+  pendiente de esta rama (I3). Pruebas nuevas en `test_native_ux`,
+  `test_pkg_frontend`, `test_bootstrap_switch`, `test_activation` y
+  `test_termuxpkgs`. Resultado: suite enfocada **215 tests OK (skipped=1)**;
+  suite completa previa a las correcciones **678 tests OK (skipped=1)**.
 - Límite residual: el NAR S1 original de `vim` conserva `bin/rview -> vim`
   (inventariado por `scripts/audit-symlinks.py`); el flake expone un
   envoltorio derivado con enlaces reparados para que `nix profile add`,

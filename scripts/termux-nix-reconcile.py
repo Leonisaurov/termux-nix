@@ -291,24 +291,33 @@ if not stable_link_ok:
             os.path.join(current_dir, "termux-flake", "flake.nix")):
         add("issue", "flake-estable", f"{stable_path} no enlaza a current/termux-flake")
         if FIX:
-            if os.path.lexists(stable_path) and not os.path.islink(stable_path):
+            if os.path.lexists(stable_path):
                 legacy = os.path.join(
-                    snap_root, "legacy-stable-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
-                os.makedirs(legacy, exist_ok=True)
+                    snap_root,
+                    "legacy-stable-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+                    + "-%d" % os.getpid())
                 try:
-                    shutil.move(stable_path, os.path.join(legacy, "termux-flake"))
+                    os.makedirs(legacy, exist_ok=True)
+                    dest = os.path.join(legacy, "termux-flake")
+                    if os.path.islink(stable_path):
+                        os.symlink(os.readlink(stable_path), dest)
+                        os.unlink(stable_path)
+                    else:
+                        shutil.move(stable_path, dest)
+                    add("fixed", "flake-estable", f"contenido previo conservado en {dest}")
                 except OSError as exc:
-                    add("error", "flake-estable", f"no se pudo conservar {stable_path}: {exc}")
-                    legacy = None
-                if legacy:
-                    add("fixed", "flake-estable",
-                        f"conservado en {legacy}/termux-flake y enlazado a current/termux-flake")
+                    add("error", "flake-estable",
+                        f"no se pudo conservar {stable_path}: {exc}")
             if not os.path.lexists(stable_path):
                 try:
                     atomic_symlink("current/termux-flake", stable_path)
-                    add("fixed", "flake-estable", f"{stable_path} -> current/termux-flake")
+                    add("fixed", "flake-estable",
+                        f"{stable_path} -> current/termux-flake")
                 except OSError as exc:
                     add("error", "flake-estable", f"no se pudo crear el enlace: {exc}")
+            stable_link_ok = (os.path.islink(stable_path)
+                              and os.readlink(stable_path) == "current/termux-flake"
+                              and os.path.isfile(os.path.join(stable_path, "flake.nix")))
     elif stable_real_dir:
         add("warning", "flake-legacy",
             f"{stable_path} es un directorio legacy válido; se conserva")
@@ -328,34 +337,37 @@ if os.path.isfile(registry_path):
                 or not isinstance(data.get("flakes"), list):
             raise ValueError("version/flakes inválidos")
         found = {}
+        parsed_kept = []
         for entry in data["flakes"]:
             if not isinstance(entry, dict):
                 continue
-            origin = entry.get("from") or {}
-            fid = origin.get("id") if isinstance(origin, dict) else None
+            origin = entry.get("from")
+            if not isinstance(origin, dict):
+                origin = {}
+            target = entry.get("to")
+            if target is not None and not isinstance(target, dict):
+                raise ValueError("entrada con 'to' inválido")
+            fid = origin.get("id")
             if fid in ("termux", "templates"):
-                found[fid] = (entry.get("to") or {}).get("path")
+                found[fid] = (target or {}).get("path")
             else:
-                kept.append(entry)
+                parsed_kept.append(entry)
+        kept = parsed_kept
         registry_ok = all(found.get(fid) == stable_path
                           for fid in ("termux", "templates"))
         if not registry_ok:
             add("issue", "flake-registry",
                 f"termux/templates deben apuntar a {stable_path}")
     except Exception as exc:  # noqa: BLE001
+        kept = []
         registry_corrupt = True
         add("issue", "flake-registry-corrupto", str(exc))
 else:
     add("issue", "flake-registry-ausente", f"falta {registry_path}")
 
 if not registry_ok:
-    if FIX and (not stable_link_ok or stable_real_dir) and os.path.isfile(
-            os.path.join(stable_path, "flake.nix")):
-        if registry_corrupt:
-            try:
-                shutil.copy2(registry_path, registry_path + ".corrupt.bak")
-            except OSError:
-                pass
+    if FIX and not registry_corrupt and (stable_link_ok or stable_real_dir) \
+            and os.path.isfile(os.path.join(stable_path, "flake.nix")):
         flakes = [
             {"from": {"type": "indirect", "id": fid},
              "to": {"type": "path", "path": stable_path}}
@@ -369,45 +381,76 @@ if not registry_ok:
                 f"termux y templates -> {stable_path}")
         except OSError as exc:
             add("error", "flake-registry", f"no se pudo escribir: {exc}")
+    elif registry_corrupt:
+        add("warning", "flake-registry-pendiente",
+            "registro corrupto: no se sobrescribe automáticamente; revísalo y repite el diagnóstico")
     elif not registry_ok:
         add("warning", "flake-registry-pendiente",
-            "se corregirá cuando exista el flake local (ruta estable)")
+            "se corregirá cuando la ruta estable apunte a current/termux-flake o exista un flake legacy")
 
 # ---------------------------------------------------------------------------
 # 3. nix.conf: no pisar claves personalizadas
 # ---------------------------------------------------------------------------
-for conf in (os.path.join(conf_dir, "nix.conf"),
-             os.path.join(prefix, "etc", "nix", "nix.conf")):
-    if not os.path.isfile(conf) or os.path.islink(conf):
+conf_paths = [os.path.join(conf_dir, "nix.conf"),
+              os.path.join(prefix, "etc", "nix", "nix.conf")]
+conf_texts = {}
+for conf in conf_paths:
+    if not os.path.isfile(conf):
         continue
     try:
-        text = open(conf, encoding="utf-8", errors="replace").read()
+        with open(conf, encoding="utf-8", errors="replace") as fh:
+            conf_texts[conf] = fh.read()
     except OSError:
         continue
+
+
+def conf_values(key):
+    pat = re.compile(r"(?m)^\s*%s\s*=\s*(.*)$" % re.escape(key))
+    vals = []
+    for conf, text in conf_texts.items():
+        m = pat.search(text)
+        if m:
+            vals.append((conf, m.group(1).strip()))
+    return vals
+
+
+def conf_key_present(key):
+    return bool(conf_values(key))
+
+
+for key in ("flake-registry", "http2", "http-connections"):
+    vals = conf_values(key)
+    if len({v for _c, v in vals}) > 1:
+        add("warning", "nix-conf-conflicto",
+            f"{key} difiere entre ficheros nix.conf: "
+            + ", ".join(f"{c}={v}" for c, v in vals))
+
+reg_vals = conf_values("flake-registry")
+bad_reg = [(c, v) for c, v in reg_vals if v != registry_path]
+if bad_reg:
+    add("warning", "nix-conf-registry-personalizado",
+        f"{bad_reg[0][0]}: flake-registry = {bad_reg[0][1]} (se respeta)")
+http2_vals = conf_values("http2")
+bad_http2 = [(c, v) for c, v in http2_vals if v not in ("false", "0", "no")]
+if bad_http2:
+    add("warning", "nix-conf-http2-personalizado",
+        f"{bad_http2[0][0]}: http2 = {bad_http2[0][1]} (se respeta)")
+
+for conf in conf_paths:
+    if conf not in conf_texts or os.path.islink(conf):
+        continue
+    text = conf_texts[conf]
     added = []
-
-    def has_key(key):
-        return re.search(r"(?m)^\s*%s\s*=" % re.escape(key), text) is not None
-
-    def value_of(key):
-        m = re.search(r"(?m)^\s*%s\s*=\s*(.*)$" % re.escape(key), text)
-        return m.group(1).strip() if m else None
-
-    if not has_key("flake-registry"):
+    # Las claves se comprueban en el conjunto de ambos ficheros: si el
+    # usuario definió una en cualquiera, no se añade en el otro (el de
+    # NIX_CONF_DIR tiene precedencia y anularía su elección).
+    if not conf_key_present("flake-registry"):
         added.append(f"# Flake del catálogo (termux-nix)\nflake-registry = {registry_path}")
-    else:
-        val = value_of("flake-registry")
-        if val != registry_path:
-            add("warning", "nix-conf-registry-personalizado",
-                f"{conf}: flake-registry = {val} (se respeta)")
-    if not has_key("system") and arch in ("x86_64", "aarch64"):
+    if not conf_key_present("system") and arch in ("x86_64", "aarch64"):
         added.append(f"system = {arch}-android")
-    if not has_key("http2"):
+    if not conf_key_present("http2"):
         added.append("# Red conservadora de termux-nix (HTTP/2 se cuelga con assets grandes)\nhttp2 = false")
-    elif value_of("http2") not in ("false", "0", "no"):
-        add("warning", "nix-conf-http2-personalizado",
-            f"{conf}: http2 = {value_of('http2')} (se respeta)")
-    if not has_key("http-connections"):
+    if not conf_key_present("http-connections"):
         added.append("http-connections = 2")
     if added:
         add("issue", "nix-conf", f"{conf}: faltan {', '.join(a.splitlines()[0] for a in added)}")

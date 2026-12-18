@@ -414,6 +414,30 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertEqual(text.count("http2 = "), 1)
         self.assertEqual(text.count("http-connections = "), 1)
 
+    def test_ensure_flake_conf_considera_ambos_ficheros(self):
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        conf = self.prefix / "nix" / "etc" / "nix.conf"
+        conf.write_text("sandbox = false\nhttp2 = false\n")
+        other = self.prefix / "etc" / "nix" / "nix.conf"
+        other.parent.mkdir(parents=True)
+        original_other = (
+            "sandbox = false\nhttp2 = true\nhttp-connections = 8\n"
+            "flake-registry = /mi/registro.json\nsystem = x86_64-android\n")
+        other.write_text(original_other)
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = subprocess.run(
+            ["bash", "-c", src + '\nensure_flake_conf'],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("http2", proc.stderr)
+        self.assertIn("difiere entre ficheros", proc.stderr)
+        text = conf.read_text()
+        self.assertEqual(text, "sandbox = false\nhttp2 = false\n")
+        self.assertNotIn("flake-registry", text)
+        self.assertNotIn("http-connections", text)
+        self.assertNotIn("system", text)
+        self.assertEqual(other.read_text(), original_other)
+
     def test_catalogo_reemplazado_invalida_cache_en_memoria(self):
         proc = self.run_sourced(
             "catalog_lookup foo\n"

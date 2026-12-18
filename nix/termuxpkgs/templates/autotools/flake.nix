@@ -14,7 +14,11 @@
       tp = termux.lib.termuxpkgs;
       system = tp.system;
       catalog = termux.packages.${system};
-      termuxPrefix = builtins.dirOf (builtins.dirOf builtins.storeDir);
+      termuxPrefix =
+        let p = builtins.dirOf (builtins.dirOf builtins.storeDir);
+        in if builtins.match "/data/.*" p != null
+           then p
+           else throw "termuxpkgs-autotools: storeDir ${builtins.storeDir} no está bajo /data/ (prefijo Termux); no se puede reubicar el prefijo";
 
       # autoconf/automake del catálogo llevan el prefijo Termux incrustado en
       # sus scripts y datos; esta derivación los copia a un prefijo del store y

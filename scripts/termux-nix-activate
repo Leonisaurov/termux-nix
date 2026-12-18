@@ -1580,7 +1580,7 @@ atomic_symlink() { # target link
         i=$((i + 1))
         [ "$i" -lt 1000 ] || return 1
     done
-    if mv -f "$tmp" "$link" 2>/dev/null; then
+    if mv -Tf "$tmp" "$link" 2>/dev/null; then
         return 0
     fi
     rm -f "$tmp" 2>/dev/null || true
@@ -1628,6 +1628,17 @@ cleanup_orphan_slaves() { # file
         fi
     done < "$file"
     rm -f "$file" 2>/dev/null || true
+}
+
+slave_name_used_by_other_master() { # master sname
+    local f1 f2 f3 f4 f5 f6
+    while IFS="$TAB" read -r f1 f2 f3 f4 f5 f6; do
+        [ "$f1" = "@slave" ] || continue
+        if [ "$f2" != "$1" ] && [ "$f4" = "$2" ]; then
+            return 0
+        fi
+    done < "$REG"
+    return 1
 }
 
 # Calcula BEST/BEST_LINK/BEST_MODE/BEST_PRIO sin mutar nada.
@@ -1715,7 +1726,7 @@ refresh() { # name
                 fi
             done < "$REG"
         fi
-        if [ "$has" -eq 0 ]; then
+        if [ "$has" -eq 0 ] && ! slave_name_used_by_other_master "$name" "$f4"; then
             remove_managed "$f4" "$f5"
         fi
     done < "$REG"
@@ -1933,15 +1944,19 @@ SHIM
     if [ "$DRY_RUN" -eq 0 ]; then
         local pub=$PREFIX/bin/update-alternatives tmp=$PREFIX/bin/.update-alternatives.$$
         mkdir -p "$PREFIX/bin" 2>/dev/null || true
-        if [ -e "$pub" ] && [ ! -L "$pub" ] \
+        if { [ -e "$pub" ] || [ -L "$pub" ]; } \
                 && ! grep -q 'termux-nix update-alternatives' "$pub" 2>/dev/null \
-                && [ ! -e "$pub.pre-termux-nix" ]; then
-            cp -p "$pub" "$pub.pre-termux-nix" 2>/dev/null || true
+                && [ ! -e "$pub.pre-termux-nix" ] && [ ! -L "$pub.pre-termux-nix" ]; then
+            if [ -L "$pub" ]; then
+                ln -s "$(readlink "$pub")" "$pub.pre-termux-nix" 2>/dev/null || true
+            else
+                cp -p "$pub" "$pub.pre-termux-nix" 2>/dev/null || true
+            fi
             note "update-alternatives previo conservado en $pub.pre-termux-nix"
         fi
         cp "$TOOL_DIR/update-alternatives" "$tmp" 2>/dev/null \
             && chmod 755 "$tmp" \
-            && mv -f "$tmp" "$pub" 2>/dev/null \
+            && mv -Tf "$tmp" "$pub" 2>/dev/null \
             || { rm -f "$tmp" 2>/dev/null || true; note "aviso: no se pudo instalar $pub"; }
     fi
 }
