@@ -37,6 +37,17 @@ Salida: TSV en el mismo orden de paquetes que la entrada. Determinista byte a
 byte. Si hay cualquier conflicto/error sale con código 1 y NO escribe ``--out``.
 ``--out`` no puede ser ninguna de las entradas (nunca modifica la entrada).
 
+Fallback de otra arquitectura (repetible; solo nombres/deps/versiones, nunca
+sus outPaths): ``--fallback-flake-tar FILE`` / ``--fallback-catalog-json FILE``
+resuelven paquetes cuyo nombre falta en el catálogo primario. Exige que la
+versión del fallback coincida con la del checkpoint y/o ``--catalog-tsv``
+(fail-closed si difieren o faltan; si el checkpoint legacy no tiene versión y
+tampoco se pasa ``--catalog-tsv``, usa la del fallback y lo registra en
+``fallback_used``). Las deps del fallback se resuelven siempre contra outputs
+del checkpoint objetivo. Una entrada completa con deps conflictivas es
+fail-closed y se reporta; ``--skip-fallback-conflicts`` permite, de forma
+explícita, dejar el paquete sin recuperar y listarlo en ``fallback_conflicts``.
+
 Uso:
   recover-catalog-deps.py --checkpoint catalog-done-x86_64.tsv \
       --flake-tar termux-flake.tar.gz --member ./catalog.json \
@@ -148,10 +159,16 @@ def parse_catalog_doc(text: str, source: str) -> dict:
     return doc
 
 
-def load_catalog(args) -> tuple[dict, dict]:
-    """Devuelve (doc, descriptor) con sha256 del artefacto realmente leído."""
-    if args.catalog_json is not None:
-        path = args.catalog_json
+def clean_member(name: str) -> str:
+    while name.startswith("./"):
+        name = name[2:]
+    return name.lstrip("/")
+
+
+def load_catalog_source(kind: str, path: Path,
+                        member: str) -> tuple[dict, dict]:
+    """Carga un catalog.json (suelto o dentro de tar.gz) y su descriptor."""
+    if kind == "catalog-json":
         try:
             raw = path.read_bytes()
         except OSError as exc:
@@ -169,28 +186,21 @@ def load_catalog(args) -> tuple[dict, dict]:
         }
         return doc, desc
 
-    path = args.flake_tar
-    member_wanted = args.member
     try:
         tf = tarfile.open(path, "r:*")
     except (OSError, tarfile.TarError) as exc:
         raise DataError(f"flake-tar: no se pudo abrir {path}: {exc}")
-    def clean_member(name: str) -> str:
-        while name.startswith("./"):
-            name = name[2:]
-        return name.lstrip("/")
-
     with tf:
-        normalized = clean_member(member_wanted)
+        normalized = clean_member(member)
         matches = []
-        for member in tf.getmembers():
-            if not member.isfile():
+        for member_info in tf.getmembers():
+            if not member_info.isfile():
                 continue
-            if clean_member(member.name) == normalized:
-                matches.append(member)
+            if clean_member(member_info.name) == normalized:
+                matches.append(member_info)
         if len(matches) != 1:
             raise DataError(
-                f"flake-tar: '{member_wanted}' encontrado {len(matches)} "
+                f"flake-tar: '{member}' encontrado {len(matches)} "
                 f"veces en {path}")
         raw = tf.extractfile(matches[0]).read()
     try:
@@ -207,6 +217,14 @@ def load_catalog(args) -> tuple[dict, dict]:
         "member_sha256": sha256_bytes(raw),
     }
     return doc, desc
+
+
+def load_catalog(args) -> tuple[dict, dict]:
+    """Devuelve (doc, descriptor) del catálogo primario."""
+    if args.catalog_json is not None:
+        return load_catalog_source("catalog-json", args.catalog_json,
+                                   args.member)
+    return load_catalog_source("flake-tar", args.flake_tar, args.member)
 
 
 def load_catalog_tsv(path: Path) -> dict[str, dict]:
@@ -236,13 +254,17 @@ def load_catalog_tsv(path: Path) -> dict[str, dict]:
     return entries
 
 
-def build_catalog_index(doc: dict, arch: str) -> tuple[dict, dict, list[str]]:
+def build_catalog_index(doc: dict, arch: str, *,
+                        check_arch: bool = True,
+                        require_outpath: bool = True,
+                        label: str = "catalog.json"
+                        ) -> tuple[dict, dict, list[str]]:
     """Valida catalog.json y devuelve (por_clave, por_token, errores)."""
     errors: list[str] = []
     top_arch = doc.get("arch")
-    if top_arch is not None and top_arch != arch:
+    if check_arch and top_arch is not None and top_arch != arch:
         errors.append(
-            f"catalogo-arch-mismatch: catalog.json arch={top_arch!r} != "
+            f"catalogo-arch-mismatch: {label} arch={top_arch!r} != "
             f"--arch {arch!r}")
     packages = doc["packages"]
     by_key: dict[str, dict] = {}
@@ -268,9 +290,12 @@ def build_catalog_index(doc: dict, arch: str) -> tuple[dict, dict, list[str]]:
             continue
         apt_seen[apt_name] = key
         out_path = raw.get("outPath")
-        if not isinstance(out_path, str) or not out_path.startswith("/"):
-            errors.append(f"catalogo-outPath-invalido:{key}")
-            continue
+        if require_outpath:
+            if not isinstance(out_path, str) or not out_path.startswith("/"):
+                errors.append(f"catalogo-outPath-invalido:{key}")
+                continue
+        elif not isinstance(out_path, str):
+            out_path = None
         deps = raw.get("deps")
         if not isinstance(deps, list) or any(
                 not isinstance(d, str) or not d for d in deps):
@@ -324,10 +349,25 @@ def resolve_catalog_key(token_to_keys: dict[str, set[str]],
 # --- Plan de recuperación ---
 
 def build_plan(entries: list[dict], catalog_doc: dict, arch: str,
-               catalog_tsv: dict[str, dict]) -> dict:
+               catalog_tsv: dict[str, dict],
+               fallback_sources: list[tuple[dict, dict]] = (),
+               skip_fallback_conflicts: bool = False) -> dict:
     errors: list[str] = []
     by_key, token_to_keys, cat_errors = build_catalog_index(catalog_doc, arch)
     errors.extend(cat_errors)
+    fallbacks: list[dict] = []
+    for idx, (fb_doc, fb_desc) in enumerate(fallback_sources):
+        fb_by_key, fb_tokens, fb_errors = build_catalog_index(
+            fb_doc, arch, check_arch=False, require_outpath=False,
+            label=f"fallback[{idx}]")
+        errors.extend(fb_errors)
+        fallbacks.append({
+            "id": f"fallback[{idx}]",
+            "desc": fb_desc,
+            "by_key": fb_by_key,
+            "token_to_keys": fb_tokens,
+            "arch": fb_doc.get("arch"),
+        })
 
     entries_by_name = {e["name"]: e for e in entries}
     output_to_name = {e["output"]: e["name"] for e in entries}
@@ -343,6 +383,25 @@ def build_plan(entries: list[dict], catalog_doc: dict, arch: str,
         if len(candidates) == 1:
             return candidates[0]
         return None
+
+    def resolve_fallback(e: dict) -> tuple[dict | None, dict | None,
+                                           str | None]:
+        """Busca el paquete en los catálogos fallback, en orden."""
+        for fb in fallbacks:
+            key, err = resolve_catalog_key(
+                fb["token_to_keys"], fb["by_key"], e["name"],
+                f"checkpoint:{e['name']}")
+            if err is not None:
+                if "referencia sin entrada" in err:
+                    continue
+                return None, None, err
+            fb_entry = fb["by_key"][key]
+            if normalize_name(fb_entry["aptName"]) != normalize_name(e["name"]):
+                return None, None, (
+                    f"fallback-nombre-mismatch:{e['name']}: fallback "
+                    f"aptName={fb_entry['aptName']!r}")
+            return fb_entry, fb, None
+        return None, None, None
 
     # 1) Mapear paquetes del checkpoint -> entrada del catálogo.
     mapped: dict[str, dict] = {}
@@ -398,92 +457,212 @@ def build_plan(entries: list[dict], catalog_doc: dict, arch: str,
     legacy_recovered: list[str] = []
     legacy_unrecoverable: list[str] = []
     unmapped_nonlegacy: list[str] = []
+    fallback_used: dict[str, dict] = {}
+    fallback_conflicts: list[dict] = []
     final_deps_names: dict[str, list[str]] = {}
     rows: list[dict] = []
+
+    def mark_unmapped_legacy(e: dict) -> None:
+        name = e["name"]
+        legacy_unrecoverable.append(name)
+        final_deps_names[name] = []
+        rows.append({"kind": "unrecoverable-legacy", "entry": e})
+
+    def preserve_unmapped_full(e: dict) -> None:
+        name = e["name"]
+        if not e["version"]:
+            errors.append(f"version-ausente:{name}")
+        dep_names: list[str] = []
+        seen_dep: set[str] = set()
+        for dep_path in e["deps"]:
+            if dep_path in seen_dep:
+                errors.append(f"dep-duplicada:{name}:{dep_path}")
+                continue
+            seen_dep.add(dep_path)
+            target = output_to_name.get(dep_path)
+            if target is None:
+                errors.append(
+                    f"dep-no-existe-en-checkpoint:{name}:{dep_path}")
+                continue
+            dep_names.append(target)
+        final_deps_names[name] = dep_names
+        unmapped_nonlegacy.append(name)
+        rows.append({
+            "kind": "preserved",
+            "entry": e,
+            "version": e["version"] or "",
+            "sha256": e["sha256"] or "",
+            "conv": e["conv"] or "",
+            "deps": e["deps"],
+        })
 
     for e in entries:
         name = e["name"]
         entry = mapped.get(name)
+        source_label = "primary"
+        resolve_by_key = by_key
+        resolve_tokens = token_to_keys
+        fb: dict | None = None
+        fb_desc: dict | None = None
+        if entry is None:
+            # Fallback solo para paquetes ausentes del catálogo primario.
+            fb_entry, fb, fb_err = resolve_fallback(e)
+            if fb_err is not None:
+                errors.append(fb_err)
+                continue
+            if fb_entry is not None:
+                entry = fb_entry
+                source_label = "fallback"
+                resolve_by_key = fb["by_key"]
+                resolve_tokens = fb["token_to_keys"]
+                fb_desc = fb["desc"]
         if entry is None:
             if e["legacy"]:
-                legacy_unrecoverable.append(name)
-                final_deps_names[name] = []
-                rows.append({"kind": "unrecoverable-legacy", "entry": e})
-                continue
-            # Completa sin entrada en catalog.json: conservar, validando que
-            # cada store path apunte a un output conocido del checkpoint.
-            if not e["version"]:
-                errors.append(f"version-ausente:{name}")
-            dep_names: list[str] = []
-            seen_dep: set[str] = set()
-            for dep_path in e["deps"]:
-                if dep_path in seen_dep:
-                    errors.append(
-                        f"dep-duplicada:{name}:{dep_path}")
-                    continue
-                seen_dep.add(dep_path)
-                target = output_to_name.get(dep_path)
-                if target is None:
-                    errors.append(
-                        f"dep-no-existe-en-checkpoint:{name}:{dep_path}")
-                    continue
-                dep_names.append(target)
-            final_deps_names[name] = dep_names
-            unmapped_nonlegacy.append(name)
-            rows.append({
-                "kind": "preserved",
-                "entry": e,
-                "version": e["version"] or "",
-                "sha256": e["sha256"] or "",
-                "conv": e["conv"] or "",
-                "deps": e["deps"],
-            })
+                mark_unmapped_legacy(e)
+            else:
+                preserve_unmapped_full(e)
             continue
 
-        # Versión efectiva: existente > catalog.json > catalog-tsv.
-        version = e["version"]
-        catalog_version = entry["version"]
-        if catalog_version and version and catalog_version != version:
-            errors.append(
-                f"version-mismatch:{name}: checkpoint={version} "
-                f"catalog.json={catalog_version}")
-        if not version:
-            version = catalog_version
-        if not version and catalog_tsv and name in catalog_tsv:
-            version = catalog_tsv[name]["version"]
-            if catalog_version and catalog_tsv[name]["version"] != catalog_version:
+        version_from_fallback = False
+        if source_label == "fallback":
+            known_versions: list[tuple[str, str]] = []
+            if e["version"]:
+                known_versions.append(("checkpoint", e["version"]))
+            if catalog_tsv and name in catalog_tsv:
+                known_versions.append(
+                    ("catalog-tsv", catalog_tsv[name]["version"]))
+            fallback_version = entry["version"]
+            if fallback_version is None:
+                errors.append(f"fallback-version-ausente:{name}")
+                continue
+            mismatch_msgs = []
+            for source, known in known_versions:
+                if known != fallback_version:
+                    mismatch_msgs.append(
+                        f"version-mismatch-fallback:{name}: {source}={known} "
+                        f"fallback={fallback_version}")
+            if mismatch_msgs:
+                if skip_fallback_conflicts:
+                    fallback_conflicts.append({
+                        "name": name,
+                        "fallback_source": fb["id"],
+                        "reason": "version-mismatch",
+                        "details": sorted(mismatch_msgs),
+                        "fallback_version": fallback_version,
+                        "known_versions": {
+                            source: known for source, known in known_versions
+                        },
+                    })
+                    if e["legacy"]:
+                        mark_unmapped_legacy(e)
+                    else:
+                        preserve_unmapped_full(e)
+                    continue
+                errors.extend(mismatch_msgs)
+                continue
+            if known_versions:
+                version = known_versions[0][1]
+            else:
+                version = fallback_version
+                version_from_fallback = True
+        else:
+            # Versión efectiva: existente > catalog.json > catalog-tsv.
+            version = e["version"]
+            catalog_version = entry["version"]
+            if catalog_version and version and catalog_version != version:
                 errors.append(
-                    f"version-mismatch:{name}: catalog.json={catalog_version} "
-                    f"catalog-tsv={catalog_tsv[name]['version']}")
-        if not version:
-            errors.append(f"version-ausente:{name}")
-            continue
+                    f"version-mismatch:{name}: checkpoint={version} "
+                    f"catalog.json={catalog_version}")
+            if not version:
+                version = catalog_version
+            if not version and catalog_tsv and name in catalog_tsv:
+                version = catalog_tsv[name]["version"]
+                if (catalog_version
+                        and catalog_tsv[name]["version"] != catalog_version):
+                    errors.append(
+                        f"version-mismatch:{name}: catalog.json="
+                        f"{catalog_version} catalog-tsv="
+                        f"{catalog_tsv[name]['version']}")
+            if not version:
+                errors.append(f"version-ausente:{name}")
+                continue
 
         # Resolver dependencias por nombre -> store path del checkpoint.
+        # Para fallback se resuelven con el índice del fallback (nombres),
+        # pero SIEMPRE a outputs del checkpoint objetivo; nunca outPaths del
+        # fallback.
         dep_names = []
         dep_paths: list[str] = []
         seen_paths: set[str] = set()
+        dep_had_error = False
         for dep_ref in entry["deps"]:
             dep_key, dep_err = resolve_catalog_key(
-                token_to_keys, by_key, dep_ref, f"dep:{name}->{dep_ref}")
+                resolve_tokens, resolve_by_key, dep_ref,
+                f"dep:{name}->{dep_ref}")
             if dep_err is not None:
-                errors.append(f"dep-no-mapea:{name}:{dep_ref}")
+                if source_label == "fallback":
+                    errors.append(f"fallback-dep-no-mapea:{name}:{dep_ref}")
+                else:
+                    errors.append(f"dep-no-mapea:{name}:{dep_ref}")
+                dep_had_error = True
                 continue
-            dep_entry = by_key[dep_key]
+            dep_entry = resolve_by_key[dep_key]
             target = checkpoint_name_for_catalog(dep_entry)
             if target is None:
-                errors.append(
-                    f"dep-no-existe-en-checkpoint:{name}:{dep_ref}:"
-                    f"aptName={dep_entry['aptName']!r}")
+                if source_label == "fallback":
+                    errors.append(
+                        f"fallback-dep-no-existe-en-checkpoint:{name}:"
+                        f"{dep_ref}:aptName={dep_entry['aptName']!r}")
+                else:
+                    errors.append(
+                        f"dep-no-existe-en-checkpoint:{name}:{dep_ref}:"
+                        f"aptName={dep_entry['aptName']!r}")
+                dep_had_error = True
                 continue
             dep_path = entries_by_name[target]["output"]
             if dep_path in seen_paths:
                 errors.append(f"dep-duplicada:{name}:{dep_path}")
+                dep_had_error = True
                 continue
             seen_paths.add(dep_path)
             dep_names.append(target)
             dep_paths.append(dep_path)
+
+        if (source_label == "fallback" and not e["legacy"]
+                and e["deps"] != dep_paths):
+            # Entrada completa ausente del primario: el fallback no puede
+            # contradecir deps ya conocidas sin fail-closed explícito.
+            conflict = {
+                "name": name,
+                "fallback_source": fb["id"],
+                "reason": "deps-conflict",
+                "existing": e["deps"],
+                "fallback_resolved": dep_paths,
+            }
+            if skip_fallback_conflicts:
+                fallback_conflicts.append(conflict)
+                preserve_unmapped_full(e)
+                continue
+            fallback_conflicts.append(conflict)
+            errors.append(
+                f"fallback-deps-conflict:{name}: deps existentes difieren "
+                f"de las resueltas por {fb['id']}")
+            continue
+
         final_deps_names[name] = dep_names
+        if source_label == "fallback":
+            fallback_used[name] = {
+                "fallback_source": fb["id"],
+                "fallback_kind": fb_desc["kind"],
+                "fallback_path": fb_desc["path"],
+                "fallback_member": fb_desc.get("member"),
+                "fallback_arch": fb["arch"],
+                "role": ("legacy-recovered" if e["legacy"]
+                         else "full-validated"),
+                "fallback_version": entry["version"],
+                "version_from_fallback": version_from_fallback,
+                "deps_resolved_from_fallback": not dep_had_error,
+            }
 
         if e["legacy"]:
             legacy_recovered.append(name)
@@ -608,6 +787,14 @@ def build_plan(entries: list[dict], catalog_doc: dict, arch: str,
         "legacy_unrecoverable": sorted(legacy_unrecoverable),
         "stale_repaired": sorted(stale_repaired, key=lambda s: s["name"]),
         "unmapped_nonlegacy": sorted(unmapped_nonlegacy),
+        "fallback_used": {k: fallback_used[k]
+                          for k in sorted(fallback_used)},
+        "fallback_conflicts": sorted(fallback_conflicts,
+                                     key=lambda s: s["name"]),
+        "fallback_sources": [
+            {**fb["desc"], "id": fb["id"], "arch": fb["arch"]}
+            for fb in fallbacks
+        ],
         "affected": affected,
         "output_text": output_text,
         "output_sha256": sha256_bytes(output_text.encode("utf-8")),
@@ -638,6 +825,7 @@ def render_report(args, checkpoint_path: Path, checkpoint_sha: str,
                     "extra_entries": plan["tsv_extra"],
                 } if args.catalog_tsv else None
             ),
+            "fallbacks": plan["fallback_sources"],
         },
         "output": {
             "path": str(args.out) if args.out else None,
@@ -652,6 +840,18 @@ def render_report(args, checkpoint_path: Path, checkpoint_sha: str,
             "legacy_unrecoverable": len(plan["legacy_unrecoverable"]),
             "stale_repaired": len(plan["stale_repaired"]),
             "unmapped_nonlegacy_preserved": len(plan["unmapped_nonlegacy"]),
+            "fallback_sources": len(plan["fallback_sources"]),
+            "fallback_used": len(plan["fallback_used"]),
+            "fallback_used_legacy": sum(
+                1 for v in plan["fallback_used"].values()
+                if v["role"] == "legacy-recovered"),
+            "fallback_used_full": sum(
+                1 for v in plan["fallback_used"].values()
+                if v["role"] == "full-validated"),
+            "fallback_version_assumed": sum(
+                1 for v in plan["fallback_used"].values()
+                if v["version_from_fallback"]),
+            "fallback_conflicts": len(plan["fallback_conflicts"]),
             "unchanged": plan["row_kinds"].get("unchanged", 0),
             "errors": len(errors),
         },
@@ -660,6 +860,8 @@ def render_report(args, checkpoint_path: Path, checkpoint_sha: str,
         "legacy_unrecoverable": plan["legacy_unrecoverable"],
         "stale_repaired": plan["stale_repaired"],
         "unmapped_nonlegacy_preserved": plan["unmapped_nonlegacy"],
+        "fallback_used": plan["fallback_used"],
+        "fallback_conflicts": plan["fallback_conflicts"],
         "affected_roots": sorted(plan["affected"]),
         "affected": {k: plan["affected"][k]
                      for k in sorted(plan["affected"])},
@@ -695,6 +897,23 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--member", default=CATALOG_MEMBER,
                     help="miembro del tar con catalog.json (default "
                          "./catalog.json)")
+    ap.add_argument("--fallback-flake-tar", action="append", type=Path,
+                    default=[], metavar="FILE",
+                    help="termux-flake.tar.gz de respaldo (repetible) para "
+                         "paquetes ausentes del catálogo primario; solo se "
+                         "usan nombres/deps/versiones, nunca sus outPaths")
+    ap.add_argument("--fallback-catalog-json", action="append", type=Path,
+                    default=[], metavar="FILE",
+                    help="catalog.json de respaldo (repetible) para paquetes "
+                         "ausentes del catálogo primario")
+    ap.add_argument("--fallback-member", default=None,
+                    help="miembro de los --fallback-flake-tar (default = "
+                         "--member)")
+    ap.add_argument("--skip-fallback-conflicts", action="store_true",
+                    help="si un fallback tiene versión o deps de entrada "
+                         "completa conflictivas, NO falla: deja ese paquete "
+                         "sin recuperar y lo reporta en fallback_conflicts "
+                         "(por defecto es fail-closed)")
     ap.add_argument("--catalog-tsv", type=Path,
                     help="catálogo publicado de 3 columnas (name/version/"
                          "storePath) para resolver versiones legacy")
@@ -717,6 +936,8 @@ def main(argv: list[str] | None = None) -> int:
         inputs.append(args.catalog_json)
     if args.flake_tar is not None:
         inputs.append(args.flake_tar)
+    inputs.extend(args.fallback_flake_tar)
+    inputs.extend(args.fallback_catalog_json)
     if args.catalog_tsv is not None:
         inputs.append(args.catalog_tsv)
     if args.out is not None:
@@ -731,9 +952,18 @@ def main(argv: list[str] | None = None) -> int:
         checkpoint_sha = sha256_file(args.checkpoint)
         entries = load_checkpoint(args.checkpoint, args.arch)
         catalog_doc, catalog_desc = load_catalog(args)
+        fallback_member = args.fallback_member or args.member
+        fallback_sources = []
+        for fb_path in args.fallback_flake_tar:
+            fallback_sources.append(load_catalog_source(
+                "flake-tar", fb_path, fallback_member))
+        for fb_path in args.fallback_catalog_json:
+            fallback_sources.append(load_catalog_source(
+                "catalog-json", fb_path, fallback_member))
         catalog_tsv = (load_catalog_tsv(args.catalog_tsv)
                        if args.catalog_tsv else {})
-        plan = build_plan(entries, catalog_doc, args.arch, catalog_tsv)
+        plan = build_plan(entries, catalog_doc, args.arch, catalog_tsv,
+                          fallback_sources, args.skip_fallback_conflicts)
     except DataError as exc:
         sys.stderr.write(f"recover-catalog-deps: {exc}\n")
         return 1
@@ -766,6 +996,7 @@ def main(argv: list[str] | None = None) -> int:
         f"legacy_recovered={counts['legacy_recovered']} "
         f"legacy_unrecoverable={counts['legacy_unrecoverable']} "
         f"stale_repaired={counts['stale_repaired']} "
+        f"fallback_used={counts['fallback_used']} "
         f"unchanged={counts['unchanged']} errors={counts['errors']} "
         f"written={str(written).lower()}")
     for err in errors:
