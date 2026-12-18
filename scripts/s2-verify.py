@@ -28,6 +28,42 @@ BINDING_REQUIRED_FIELDS = (
     "outPath", "arch", "version", "recipeHash", "transformHash", "scripts",
     "tools",
 )
+RECIPE_SCHEMA = 1
+NIX32 = "0123456789abcdfghijklmnpqrsvwxyz"
+
+
+def _canonical_json(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False)
+
+
+def _sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _nix32_encode(data: bytes) -> str:
+    if not data:
+        return ""
+    length = (len(data) * 8 - 1) // 5 + 1
+    chars = []
+    for n in range(length - 1, -1, -1):
+        bit = n * 5
+        i, j = bit // 8, bit % 8
+        c = data[i] >> j
+        if i < len(data) - 1:
+            c |= data[i + 1] << (8 - j)
+        chars.append(NIX32[c & 0x1F])
+    return "".join(chars)
+
+
+def _text_store_path(name: str, content: str, store_dir: str) -> str:
+    digest = "sha256:" + _sha256_hex(content.encode("utf-8"))
+    s = f"text:{digest}:{store_dir}:{name}".encode()
+    h = hashlib.sha256(s).digest()
+    compressed = bytearray(20)
+    for i, byte in enumerate(h):
+        compressed[i % 20] ^= byte
+    return f"{store_dir.rstrip('/')}/{_nix32_encode(bytes(compressed))}-{name}"
 
 
 class VerifyError(Exception):
@@ -117,6 +153,60 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
             raise VerifyError(
                 f"hostTool pin {tool_name} ({tool_path}) ausente del .drv")
 
+    # Recalcular hashes de scripts y de receta/transform desde el contenido
+    # materializado en s2-packages.json (no confiar solo en los campos).
+    scripts_doc = doc.get("scripts") or {}
+    for script_name, expected_sha in sorted(
+            (entry.get("scriptSha256") or {}).items()):
+        script_meta = scripts_doc.get(script_name)
+        if not isinstance(script_meta, dict):
+            raise VerifyError(
+                f"script {script_name} ausente de s2-packages.json scripts")
+        content = script_meta.get("content")
+        if not isinstance(content, str):
+            raise VerifyError(f"script {script_name} sin content en s2-packages.json")
+        actual_sha = _sha256_hex(content.encode("utf-8"))
+        if actual_sha != expected_sha or actual_sha != script_meta.get("sha256"):
+            raise VerifyError(
+                f"hash del script {script_name} no coincide con scriptSha256")
+        script_file = script_meta.get("name") or script_name
+        expected_store = _text_store_path(script_file, content, store_dir)
+        if expected_store != script_meta.get("storePath"):
+            raise VerifyError(
+                f"storePath del script {script_name} no coincide con su contenido")
+        if entry.get("scriptStorePaths", {}).get(script_name) != expected_store:
+            raise VerifyError(
+                f"scriptStorePaths[{script_name}] no coincide con su contenido")
+        if expected_store not in drv_text:
+            raise VerifyError(
+                f"script inputSrc {script_name} ({expected_store}) ausente del .drv")
+
+    transform = entry.get("transform")
+    if not isinstance(transform, dict):
+        raise VerifyError("entrada sin transform; no se puede recalcular transformHash")
+    actual_transform_hash = _sha256_hex(
+        _canonical_json(transform).encode("utf-8"))
+    if actual_transform_hash != entry.get("transformHash"):
+        raise VerifyError(
+            f"transformHash {entry.get('transformHash')!r} no coincide con "
+            f"el transform ({actual_transform_hash})")
+    recipe_core = {
+        "schema": RECIPE_SCHEMA,
+        "key": entry.get("recipe", ""),
+        "attr": attr,
+        "origin": entry.get("origin", ""),
+        "closureDeps": entry.get("closureDeps", []),
+        "tools": entry.get("tools", []),
+        "hostTools": entry.get("hostTools", {}),
+        "transform": transform,
+    }
+    actual_recipe_hash = _sha256_hex(
+        _canonical_json(recipe_core).encode("utf-8"))
+    if actual_recipe_hash != entry.get("recipeHash"):
+        raise VerifyError(
+            f"recipeHash {entry.get('recipeHash')!r} no coincide con la receta "
+            f"declarada ({actual_recipe_hash})")
+
     out = Path(out_path)
     if not out.is_dir():
         raise VerifyError(f"no existe la salida construida: {out_path}")
@@ -147,8 +237,9 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
             (entry.get("hostTools") or {}).items()):
         prefix_tool = f"host_tool.{tool_name}."
         for meta_key, identity_key in (
-                ("version", "version"), ("source_sha256", "sourceSha256"),
-                ("path", "path")):
+                ("version", "version"), ("artifact_url", "artifactUrl"),
+                ("artifact_sha256", "artifactSha256"),
+                ("binary_sha256", "binarySha256"), ("path", "path")):
             got = metadata.get(prefix_tool + meta_key)
             if got != identity.get(identity_key):
                 raise VerifyError(
@@ -167,7 +258,12 @@ def verify(*, s2_packages_json: Path, attr: str, out_path: str, drv_path: str,
             with tool_path.open("rb") as fh:
                 for chunk in iter(lambda: fh.read(1024 * 1024), b""):
                     h.update(chunk)
-            host_tool_binary[tool_name] = h.hexdigest()
+            actual_binary_sha = h.hexdigest()
+            if actual_binary_sha != identity.get("binarySha256"):
+                raise VerifyError(
+                    f"sha256 del binario {tool_name} ({actual_binary_sha}) != "
+                    f"binarySha256 fijado {identity.get('binarySha256')!r}")
+            host_tool_binary[tool_name] = actual_binary_sha
 
     classifier_out = _run([
         sys.executable, str(classify_script), "--root", str(out),

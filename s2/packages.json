@@ -3,8 +3,9 @@
   "hostTools": {
     "patchelf": {
       "version": "0.19.3",
-      "sourceUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3.tar.gz",
-      "sourceSha256": "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612",
+      "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+      "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+      "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
       "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf"
     }
   },

@@ -64,7 +64,8 @@ AUTONOMY_DEFAULT = "unclassified"
 VERIFIABLE_S2_CLASSES = ("autonomous",)
 
 S2_SCRIPTS = ("s2-build.py", "s2-adapt.py", "classify-autonomy.py")
-HOST_TOOL_KEYS = ("version", "sourceUrl", "sourceSha256", "path")
+HOST_TOOL_KEYS = ("version", "artifactUrl", "artifactSha256", "binarySha256",
+                  "path")
 BINDING_TOOL_KEYS = HOST_TOOL_KEYS
 BINDING_REQUIRED_FIELDS = (
     "outPath", "arch", "version", "recipeHash", "transformHash", "scripts",
@@ -213,26 +214,27 @@ def _validate_host_tool_def(name, raw) -> dict:
             f"s2-package: receta: hostTools.{name} con claves desconocidas: "
             f"{unknown}")
     version = _require_str(raw.get("version"), f"hostTools.{name}.version")
-    source_url = _require_str(raw.get("sourceUrl"),
-                              f"hostTools.{name}.sourceUrl")
-    if not source_url.startswith("https://"):
+    artifact_url = _require_str(raw.get("artifactUrl"),
+                                f"hostTools.{name}.artifactUrl")
+    if not artifact_url.startswith("https://"):
         raise SystemExit(
-            f"s2-package: receta: hostTools.{name}.sourceUrl debe ser https://")
-    source_sha = _require_str(raw.get("sourceSha256"),
-                              f"hostTools.{name}.sourceSha256")
-    if len(source_sha) != 64 or any(
-            c not in "0123456789abcdef" for c in source_sha):
-        raise SystemExit(
-            f"s2-package: receta: hostTools.{name}.sourceSha256 debe ser "
-            "sha256 hex de 64 minúsculas")
+            f"s2-package: receta: hostTools.{name}.artifactUrl debe ser https://")
+    for field in ("artifactSha256", "binarySha256"):
+        value = _require_str(raw.get(field), f"hostTools.{name}.{field}")
+        if len(value) != 64 or any(
+                c not in "0123456789abcdef" for c in value):
+            raise SystemExit(
+                f"s2-package: receta: hostTools.{name}.{field} debe ser "
+                "sha256 hex de 64 minúsculas")
     path = _require_str(raw.get("path"), f"hostTools.{name}.path")
     if not path.startswith("/"):
         raise SystemExit(
             f"s2-package: receta: hostTools.{name}.path debe ser absoluto")
     return {
         "version": version,
-        "sourceUrl": source_url,
-        "sourceSha256": source_sha,
+        "artifactUrl": artifact_url,
+        "artifactSha256": raw["artifactSha256"],
+        "binarySha256": raw["binarySha256"],
         "path": path,
     }
 
@@ -665,7 +667,8 @@ def _builder_command(*, build_py: str, adapt_py: str, classify_py: str,
         parts += [
             "--patchelf", shlex.quote(pin["path"]),
             "--patchelf-version", shlex.quote(pin["version"]),
-            "--patchelf-source-sha256", shlex.quote(pin["sourceSha256"]),
+            "--patchelf-artifact-sha256", shlex.quote(pin["artifactSha256"]),
+            "--patchelf-binary-sha256", shlex.quote(pin["binarySha256"]),
         ]
     for name in sorted(host_tools):
         pin_path = host_tool_store_paths.get(name)
@@ -732,8 +735,9 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "schema=1",
             f"name={name}",
             f"version={info['version']}",
-            f"sourceUrl={info['sourceUrl']}",
-            f"sourceSha256={info['sourceSha256']}",
+            f"artifactUrl={info['artifactUrl']}",
+            f"artifactSha256={info['artifactSha256']}",
+            f"binarySha256={info['binarySha256']}",
             f"path={info['path']}",
         ]) + "\n"
         entry = {
@@ -948,6 +952,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "hostToolNames": sorted(pkg_host_tools),
             "hostTools": host_tool_defs,
             "hostToolStorePaths": host_tool_store_paths,
+            "transform": transform,
             "binding": spec.get("binding", {}),
             "pending": spec.get("pending", ""),
             "originAttr": sanitize_attr(origin_apt),

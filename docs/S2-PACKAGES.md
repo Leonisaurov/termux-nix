@@ -6,16 +6,23 @@ locales de generación, builder, binding y estática** (`scripts/s2-package.py`,
 `s2/packages.json`, `scripts/gen-flake.py --s2-packages`,
 `.github/workflows/s2-package.yml`, `tests/test_s2_packages.py`).
 
-- El builder S2 usa **patchelf 0.19.3 fijado por fuente sha256** en
-  `hostTools` (`s2/packages.json`), materializado en el `.drv` como
-  `inputSrc` (`host-tool-patchelf.pin`) y ejecutado por ruta absoluta
+- El builder S2 usa **patchelf 0.19.3 binario estático x86_64 fijado por
+  sha256** en `hostTools` (`s2/packages.json`: `artifactSha256` de la tarball
+  y `binarySha256` del binario), materializado en el `.drv` como `inputSrc`
+  (`host-tool-patchelf.pin`) y ejecutado por ruta absoluta
   `/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf`.
-  Ya no existe `--patchelf auto` ni resolución por `PATH`; el builder valida la
-  versión y registra la identidad en metadata/report.
-- El workflow `s2-package` ejecuta **dos builds independientes** (store lógico
-  limpio + estado Nix nuevo) y falla si difieren `outPath`/`NarHash`/clase; el
-  JSON de build emite `narHash`, hashes de receta/transform/scripts,
-  identidad de herramientas y el bloque `reproducibility`.
+  Ya no existe `--patchelf auto` ni resolución por `PATH`; el builder valida
+  el sha256 del binario y la versión antes de usarlo, y registra la identidad
+  en metadata/report. Si el binario no coincide con `binarySha256`, el build
+  falla.
+- El workflow `s2-package` **pre-realiza solo el cierre S1** (origen/deps/
+  herramientas) con substituters permitidos y ejecuta cada construcción S2
+  con `--option substitute false --option substituters ''` en un store/estado
+  limpio, comprobando que el `outPath` S2 no existía antes; así el builder S2
+  se ejecuta de verdad en las **dos builds independientes** y falla si
+  difieren `outPath`/`NarHash`/clase. El JSON de build emite `narHash`,
+  hashes de receta/transform/scripts, identidad de herramientas y el bloque
+  `reproducibility` con la garantía de no sustitución.
 - **`verified-s2` está ligado al artefacto exacto** (`binding` con outPath,
   NarHash, arch, versión, recipeHash, transformHash, scripts y tools): si
   cambia cualquiera, `meta.autonomy` degrada automáticamente a
@@ -84,13 +91,16 @@ serialización de Nix 2.36 que `scripts/gen-flake.py` (`Derive(...)`,
   (`builtins.toFile` con su SHA-256 y store path de texto calculado offline):
   `scripts/s2-build.py`, `scripts/s2-adapt.py` y
   `scripts/classify-autonomy.py`, **más un pin de texto por cada hostTool**
-  (`host-tool-patchelf.pin`) con `version=0.19.3`, `sourceUrl`,
-  `sourceSha256=fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612`
+  (`host-tool-patchelf.pin`) con `version=0.19.3`, `artifactUrl` de la
+  tarball binaria x86_64,
+  `artifactSha256=38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667`,
+  `binarySha256=3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56`
   y `path` absoluto. El `.drv` embebe los store paths de scripts y pins, de
-  modo que cambiar la herramienta/versión/fuente cambia el `.drv` y el
-  `outPath`; el builder recibe `--patchelf <ruta exacta>`,
-  `--patchelf-version 0.19.3`, `--patchelf-source-sha256 <sha>` y
-  `--host-tool-pin <store-path>` (nunca `auto` ni `PATH`).
+  modo que cambiar la herramienta/versión/fuente/binario cambia el `.drv` y
+  el `outPath`; el builder recibe `--patchelf <ruta exacta>`,
+  `--patchelf-version 0.19.3`, `--patchelf-artifact-sha256 <sha>`,
+  `--patchelf-binary-sha256 <sha>` y `--host-tool-pin <store-path>` (nunca
+  `auto` ni `PATH`).
 - **`outPath`**: `makeOutputPath(hash(fully masked drv), drv_name)`, igual que
   el catálogo S1; el `.drv` de la fachada es
   `make_store_path("text", sha256(full_drv), drv_name + ".drv")` y se
@@ -102,11 +112,11 @@ El builder `scripts/s2-build.py`:
    (`s2-adapt.py` con `classify-autonomy.py` copiados a un directorio
    temporal con el layout que espera; `--stage-parent` dentro del temporal);
    si usa `patchelf`, exige `--host-tool-pin`, verifica que el binario
-   existe/es ejecutable, que `patchelf --version` coincide exactamente con
-   `patchelf <version>` del pin y que la ruta pedida es la del pin; rechaza
-   `--patchelf auto` y rutas relativas; calcula el sha256 del binario para el
-   informe/log (no se escribe en el payload para no acoplar el output al
-   toolchain del host);
+   existe/es ejecutable, que su sha256 coincide con `binarySha256` del pin
+   (antes de ejecutarlo), que `patchelf --version` coincide exactamente con
+   `patchelf <version>` y que la ruta pedida es la del pin; rechaza
+   `--patchelf auto` y rutas relativas; registra el sha256 del binario en
+   metadata (`host_tool.patchelf.binary_sha256`) y en el log/report;
 2. en `--text-map`/`--map`/`--interpreter`, el token `@OUT@` se sustituye por
    el store path de salida (`$out`), permitiendo que una receta reescriba
    `$PREFIX` a su propio output sin conocer el hash;
@@ -116,7 +126,7 @@ El builder `scripts/s2-build.py`:
    sin timestamps en metadatos;
 4. conserva `nix-support/termux-meta` y `nix-support/termux-s2` (añade
    `builder=s2-package-v1`, `recipe_attr=...`, `recipe_origin=...`,
-   `result_class=...` y `host_tool.<name>.{version,source_url,source_sha256,path,pin_sha256}`
+   `result_class=...` y `host_tool.<name>.{version,artifact_url,artifact_sha256,binary_sha256,path,pin_sha256}`
    a las líneas deterministas del adaptador);
 5. el origen no se modifica: `s2-adapt.py` verifica el manifiesto SHA-256
    antes/después y falla si cambia.
@@ -133,8 +143,9 @@ Python puro.
   "hostTools": {
     "patchelf": {
       "version": "0.19.3",
-      "sourceUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3.tar.gz",
-      "sourceSha256": "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612",
+      "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+      "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+      "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
       "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf"
     }
   },
@@ -161,7 +172,7 @@ Python puro.
         "outPath": "...", "narHash": "sha256:...", "arch": "x86_64",
         "version": "16.0.0", "recipeHash": "...", "transformHash": "...",
         "scripts": {"s2-build.py": "...", "s2-adapt.py": "...", "classify-autonomy.py": "..."},
-        "tools": {"patchelf": {"version": "0.19.3", "sourceUrl": "...", "sourceSha256": "...", "path": "..."}}
+        "tools": {"patchelf": {"version": "0.19.3", "artifactUrl": "...", "artifactSha256": "...", "binarySha256": "...", "path": "..."}}
       },
       "pending": "..."
     },
@@ -190,13 +201,18 @@ Campos por paquete:
   `inputDrvs`; **no** se ejecutan en el builder. `patchelf` queda prohibido
   aquí para eliminar la ambigüedad anterior: se declara en `hostTools`.
 - `hostTools`: lista de nombres referenciados al objeto raíz `hostTools`
-  (`version`, `sourceUrl`, `sourceSha256`, `path` absoluto). El pin se mete
-  como `inputSrc` en el `.drv`; el builder exige la ruta exacta y verifica la
-  versión al ejecutar. El workflow `s2-package` compila patchelf 0.19.3 desde
-  la tarball con sha256 verificado y lo instala en `path` (nunca `apt` ni
-  `PATH`); ver `docs/S2-PACKAGES.md` §5. La identidad exacta (versión, URL,
-  sha256 de fuente, ruta) queda en el `.drv` y en el JSON/reporte de build
-  (junto al sha256 del binario usado como evidencia de CI).
+  (`version`, `artifactUrl`, `artifactSha256`, `binarySha256`, `path`
+  absoluto). El pin se mete como `inputSrc` en el `.drv`; el builder exige la
+  ruta exacta, verifica el sha256 del binario y la versión al ejecutar. El
+  workflow `s2-package` descarga la tarball binaria estática x86_64 de
+  patchelf 0.19.3, verifica `artifactSha256` y `binarySha256` y la instala en
+  `path` (nunca `apt` ni `PATH`); si el binario no coincide con
+  `binarySha256`, el paso/build falla. Cómo actualizar: cambiar versión,
+  `artifactUrl`, `artifactSha256` y `binarySha256` en `hostTools` y las
+  constantes equivalentes del workflow, re-ejecutar `s2-package` y P1, y
+  actualizar el `binding` de los `verified-s2` (cualquier cambio invalida el
+  binding y cambia `outPath`). La identidad exacta (versión, URL, sha256 de
+  artefacto y binario, ruta) queda en el `.drv` y en el JSON/reporte de build.
 - `transform`: `prefix` (default prefijo Termux), `rpathMode`
   (`auto|origin|closure`), `maps` (`OLD=NEW`, NEW absoluto o `@OUT@`),
   `interpreters` (`NAME=STORE`), `textMaps` (`OLD=NEW`, NEW puede ser
@@ -214,9 +230,12 @@ Campos por paquete:
 - `binding` (obligatorio para `verified-s2`): liga la evidencia al artefacto
   exacto con `outPath`, `narHash`, `arch`, `version`, `recipeHash`,
   `transformHash`, `scripts` (sha256 por script) y `tools` (identidad de cada
-  hostTool). Cualquier cambio en receta, transform, scripts, herramienta,
-  versión, arch o outPath invalida el binding; `s2-package.py` degrada a
-  `static:<clase>` y anota el motivo en `report.autonomy.ignored`.
+  hostTool, incluido `binarySha256`). Cualquier cambio en receta, transform,
+  scripts, herramienta (artefacto o binario), versión, arch o outPath
+  invalida el binding; `s2-package.py` degrada a `static:<clase>` y anota el
+  motivo en `report.autonomy.ignored`. `s2-verify.py` recalcula
+  `transformHash`, `recipeHash`, hashes/store paths de scripts y comprueba
+  `binarySha256` del binario real antes de aceptar el binding.
 - `pending`: texto opcional con lo que falta para (re)verificar; no concede
   autonomía.
 
@@ -305,10 +324,12 @@ fuente esperada; no se inventan runs.
 - job `build` (matriz por arquitectura, concurrencia `publish-<arch>`):
   1. instala Nix 2.36.0 oficial; crea el prefijo Termux falso con enlaces a
      herramientas del host (bash/python3/coreutils, **sin patchelf**) y
-     compila **patchelf 0.19.3** desde `patchelf-0.19.3.tar.gz` verificando
-     su sha256 (`fac76a3c…b612`) en
-     `$PREFIX/host-tools/patchelf-0.19.3/bin/patchelf`; comprueba
-     `patchelf --version` exacto y lo usa por ruta absoluta (no `apt`, no
+     descarga la tarball binaria estática x86_64
+     `patchelf-0.19.3-x86_64.tar.gz` verificando `artifactSha256`
+     (`38861b17…1667`) y `binarySha256` (`3acab15a…ed56`) de
+     `bin/patchelf`, la instala en
+     `$PREFIX/host-tools/patchelf-0.19.3/bin/patchelf` y comprueba
+     `patchelf --version` exacto; se usa por ruta absoluta (no `apt`, no
      `PATH`);
   2. store lógico `$PREFIX/nix/store`, `nix.conf` con `substituters` de Pages,
      `trusted-public-keys` de `keys/cache-public.key`, `require-sigs = true`,
@@ -316,11 +337,16 @@ fuente esperada; no se inventan runs.
   3. verifica el índice APT de Termux y la firma de `catalog.tsv` publicado,
      genera `packages.json` y el flake con
      `gen-flake.py --s2-packages s2/packages.json`; valida que
-     `hostTools.patchelf.path`/`sourceSha256` del flake coinciden con el
-     binario/fuente fijados por el workflow;
-  4. construye cada attr S2 con `nix build --no-link --print-out-paths`:
-     Nix sustituye origen/cierre desde la cache firmada y solo ejecuta el
-     builder S2 (adaptación) en el runner; nunca compila Termux;
+     `hostTools.patchelf.path`/`artifactSha256`/`binarySha256` del flake
+     coinciden con el binario/artefacto fijados por el workflow y que el
+     sha256 real del binario coincide;
+  4. pre-realiza solo el cierre S1 (`inputDrvAttrs`: origen/deps/
+     herramientas) con substituters permitidos y construye cada attr S2 con
+     `nix build --no-link --print-out-paths --option substitute false
+     --option substituters ''`: Nix no puede sustituir el output S2 desde la
+     cache publicada y debe ejecutar el builder S2 (adaptación) en el runner;
+     nunca compila Termux; comprueba que el `outPath` S2 esperado no existía
+     antes del build;
   5. verifica con `scripts/s2-verify.py`: `outPath`/`drvPath` esperados,
      `.drv` byte a byte igual a `drvContent`, `inputDrvPaths`, scripts y
      `hostToolStorePaths` en el `.drv`, referencias reales con
@@ -332,19 +358,25 @@ fuente esperada; no se inventan runs.
      (`nix-store -q --hash`) y binding de `verified-s2` si aplica;
   6. **reproducibilidad**: mueve el store del primer build a
      `$PREFIX/nix/store-run1`, crea un store lógico vacío y un
-     `NIX_STATE_DIR`/`NIX_LOG_DIR` nuevos, repite build+verify para cada
-     attr y compara `outPath`, `drvPath`, `NarHash`, clase, referencias,
+     `NIX_STATE_DIR`/`NIX_LOG_DIR` nuevos, pre-realiza de nuevo el cierre S1
+     y repite build S2 con `--option substitute false --option substituters
+     ''` (comprobando otra vez que el `outPath` no existía) + verify para
+     cada attr; compara `outPath`, `drvPath`, `NarHash`, clase, referencias,
      hashes de receta/transform/scripts y hostTools; si difieren el job
-     falla; publica `s2-reproducibility-<arch>.json`;
+     falla; publica `s2-reproducibility-<arch>.json` con
+     `s2SubstituteDisabled`, `s2BuilderExecutedInBothBuilds`,
+     `s1PreRealizedInEachCleanStore` y `preExistingOutPathChecked`;
   7. publica el artefacto `s2-build-<arch>-<run>` (informe con run, fecha,
      commit, versiones de Nix, bloque `hostTool.patchelf` con versión/ruta/
      sha256 de fuente y de binario, `reproducibility`, y por paquete outPath,
      NarHash, arch, versión, recipeHash, transformHash, scriptSha256,
      hostTools, binding, referencias y clase) siempre;
   8. si corresponde (`push` o `publish=true`): firma los outputs con
-     `TERMUX_CACHE_SECRET_KEY`, los copia con `nix copy --no-recursive --to
-     file://...`, filtra la cache local a los outputs S2 y ejecuta
-     `scripts/publish-s2.sh`.
+     `TERMUX_CACHE_SECRET_KEY`, los copia de forma recursiva con
+     `nix copy --to "file://$cache_dir" "${outs[@]}"` (el backend `file://`
+     exige que las referencias del cierre S1 tengan narinfo en destino) y
+     después poda la cache local a solo los narinfos/NAR de los outputs S2;
+     ejecuta `scripts/publish-s2.sh`.
 - job `pages`: tras publicar, construye el árbol de Pages con
   `scripts/build-pages-tree.sh` (extrae el índice actualizado de
   `catalog-cache`) y despliega con `actions/deploy-pages`, en el mismo grupo
@@ -493,15 +525,15 @@ o volver a una generación S1 no cambia el comportamiento S1).
 ## 8. Riesgos y límites
 
 - **Reproducibilidad de patchelf**: el builder ya no usa `auto`/`PATH`; usa
-  patchelf 0.19.3 compilado en el workflow desde la tarball fijada por
-  `sourceSha256` (`s2/packages.json` `hostTools`), en ruta absoluta fijada y
-  con pin materializado como `inputSrc` del `.drv`; verifica versión al
-  ejecutar y registra el sha256 del binario en el informe. El workflow
-  recompila en dos stores/estados limpios y compara `outPath`/`NarHash`; aun
-  así, un compilador/entorno distinto podría producir un binario de patchelf
-  distinto (el hash del binario no se embebe en el output, pero si su
-  comportamiento difiere el NAR cambia y la comprobación falla). El build
-  debe ejecutarse siempre con el pin de la receta y la fuente verificada.
+  patchelf 0.19.3 binario estático x86_64 fijado por `artifactSha256` y
+  `binarySha256` en `s2/packages.json` `hostTools`, en ruta absoluta fijada y
+  con pin materializado como `inputSrc` del `.drv`; verifica el sha256 del
+  binario y la versión antes de ejecutar y registra la identidad en
+  metadata/reporte. Si el binario no coincide con `binarySha256`, el build
+  falla. El workflow pre-realiza S1 y ejecuta las dos builds S2 con
+  `--option substitute false` en stores/estados limpios, comprobando que el
+  `outPath` S2 no existía, de modo que la reproducibilidad no puede pasar por
+  sustitución desde la cache publicada; compara `outPath`/`NarHash`.
 - **Cobertura de la adaptación**: `--require-class` usa `expectedClass` de la
   receta; en `ripgrep` exige `autonomous` y en `zlib` `path-adaptable`. Si el
   resultado difiere de la clase esperada, el workflow falla y se ajusta la

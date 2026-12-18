@@ -2617,7 +2617,7 @@ cmd_s2() {
     s2_attr_name() { # nombre o attr -> attr S2 validado
         local name=$1
         case "$name" in
-            ''|*[!A-Za-z0-9+._-]*) die "nombre S2 inválido: $name" ;;
+            ''|.|..|*[!A-Za-z0-9+._-]*) die "nombre S2 inválido: $name" ;;
             s2-*) printf '%s\n' "$name" ;;
             *) printf 's2-%s\n' "$name" ;;
         esac

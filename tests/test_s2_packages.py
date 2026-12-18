@@ -31,8 +31,10 @@ WORKFLOW = ROOT / ".github" / "workflows" / "s2-package.yml"
 RECIPE = ROOT / "s2" / "packages.json"
 DOCS = ROOT / "docs" / "S2-PACKAGES.md"
 PREFIX = "/data/data/com.termux/files/usr"
-RECIPE_SOURCE_SHA = (
-    "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612")
+RECIPE_ARTIFACT_SHA = (
+    "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667")
+RECIPE_BINARY_SHA = (
+    "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56")
 
 
 def load_module(name, path):
@@ -97,11 +99,10 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(set(recipe["packages"]), {"ripgrep", "zlib"})
         pin = recipe["hostTools"]["patchelf"]
         self.assertEqual(pin["version"], "0.19.3")
-        self.assertEqual(
-            pin["sourceSha256"],
-            "fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612")
-        self.assertTrue(pin["sourceUrl"].endswith(
-            "/0.19.3/patchelf-0.19.3.tar.gz"))
+        self.assertEqual(pin["artifactSha256"], RECIPE_ARTIFACT_SHA)
+        self.assertEqual(pin["binarySha256"], RECIPE_BINARY_SHA)
+        self.assertTrue(pin["artifactUrl"].endswith(
+            "/0.19.3/patchelf-0.19.3-x86_64.tar.gz"))
         self.assertTrue(pin["path"].endswith(
             "/host-tools/patchelf-0.19.3/bin/patchelf"))
         for name in ("ripgrep", "zlib"):
@@ -158,8 +159,9 @@ class RecipeTests(unittest.TestCase):
                 "schema": 1,
                 "hostTools": {"patchelf": {
                     "version": "0.19.3",
-                    "sourceUrl": "https://example.invalid/p.tar.gz",
-                    "sourceSha256": "not-hex",
+                    "artifactUrl": "https://example.invalid/p.tar.gz",
+                    "artifactSha256": "a" * 64,
+                    "binarySha256": "not-hex",
                     "path": "/opt/patchelf"}},
                 "packages": {}})
         with self.assertRaises(SystemExit):
@@ -179,8 +181,9 @@ class AutonomyTests(unittest.TestCase):
             "scripts": {"s2-build.py": "c" * 64},
             "tools": {"patchelf": {
                 "version": "0.19.3",
-                "sourceUrl": "https://example.invalid/patchelf.tar.gz",
-                "sourceSha256": "d" * 64,
+                "artifactUrl": "https://example.invalid/patchelf.tar.gz",
+                "artifactSha256": "d" * 64,
+                "binarySha256": "e" * 64,
                 "path": "/opt/patchelf"}},
         }
         binding = dict(artifact)
@@ -251,8 +254,9 @@ class AutonomyTests(unittest.TestCase):
             ("scripts", {"s2-build.py": "1" * 64}),
             ("tools", {"patchelf": {
                 "version": "0.18.0",
-                "sourceUrl": "https://example.invalid/patchelf.tar.gz",
-                "sourceSha256": "2" * 64,
+                "artifactUrl": "https://example.invalid/patchelf.tar.gz",
+                "artifactSha256": "2" * 64,
+                "binarySha256": "3" * 64,
                 "path": "/opt/patchelf"}}),
         ):
             changed = dict(artifact)
@@ -368,7 +372,8 @@ class DerivationTests(unittest.TestCase):
         self.assertIn("patchelf", data["hostTools"])
         pin = data["hostTools"]["patchelf"]
         self.assertIn("version=0.19.3", pin["content"])
-        self.assertIn("sourceSha256=" + RECIPE_SOURCE_SHA, pin["content"])
+        self.assertIn("artifactSha256=" + RECIPE_ARTIFACT_SHA, pin["content"])
+        self.assertIn("binarySha256=" + RECIPE_BINARY_SHA, pin["content"])
         for attr, entry in data["packages"].items():
             self.assertTrue(entry["outPath"].startswith(PREFIX + "/nix/store/"))
             self.assertIn("-termux-s2-", entry["outPath"])
@@ -380,16 +385,25 @@ class DerivationTests(unittest.TestCase):
             self.assertTrue(entry["meta"]["s2"])
             self.assertIn("patchelf", entry["hostToolNames"])
             self.assertEqual(entry["hostTools"]["patchelf"]["version"], "0.19.3")
-            self.assertEqual(entry["hostTools"]["patchelf"]["sourceSha256"],
-                             RECIPE_SOURCE_SHA)
+            self.assertEqual(entry["hostTools"]["patchelf"]["artifactSha256"],
+                             RECIPE_ARTIFACT_SHA)
+            self.assertEqual(entry["hostTools"]["patchelf"]["binarySha256"],
+                             RECIPE_BINARY_SHA)
             self.assertIn("--patchelf",
                           entry["drvContent"])
             self.assertNotIn("--patchelf auto", entry["drvContent"])
             self.assertIn(entry["hostTools"]["patchelf"]["path"],
                           entry["drvContent"])
             self.assertIn("--patchelf-version", entry["drvContent"])
-            self.assertIn("--patchelf-source-sha256", entry["drvContent"])
-            self.assertIn(RECIPE_SOURCE_SHA, entry["drvContent"])
+            self.assertIn("--patchelf-artifact-sha256", entry["drvContent"])
+            self.assertIn("--patchelf-binary-sha256", entry["drvContent"])
+            self.assertIn(RECIPE_ARTIFACT_SHA, entry["drvContent"])
+            self.assertIn(RECIPE_BINARY_SHA, entry["drvContent"])
+            self.assertEqual(entry["transform"],
+                             s2_mod.load_recipe(RECIPE)["packages"][
+                                 "ripgrep"]["transform"] if attr == "s2-ripgrep"
+                             else s2_mod.load_recipe(RECIPE)["packages"][
+                                 "zlib"]["transform"])
             self.assertTrue(entry["recipeHash"])
             self.assertTrue(entry["transformHash"])
             self.assertEqual(set(entry["scriptSha256"]),
@@ -494,9 +508,9 @@ class DerivationTests(unittest.TestCase):
         self.assertEqual(data["packages"]["s2-ripgrep"]["meta"]["autonomy"],
                          "verified-s2")
         base_entry = data["packages"]["s2-ripgrep"]
-        # Cambia la herramienta fijada: cambia pin/outPath y degrada.
+        # Cambia la herramienta fijada (binarySha): cambia pin/outPath y degrada.
         recipe_tool = copy.deepcopy(base_recipe)
-        recipe_tool["hostTools"]["patchelf"]["sourceSha256"] = "1" * 64
+        recipe_tool["hostTools"]["patchelf"]["binarySha256"] = "1" * 64
         data_tool, report_tool = self.build(recipe=recipe_tool)
         self.assertEqual(data_tool["packages"]["s2-ripgrep"]["meta"]["autonomy"],
                          "static:autonomous")
@@ -787,28 +801,34 @@ class BuilderTests(unittest.TestCase):
                 "if [ \"${1:-}\" = --version ]; then echo 'patchelf 0.19.3'; exit 0; fi\n"
                 "exit 2\n", encoding="utf-8")
             os.chmod(stub, 0o755)
+            stub_sha = hashlib.sha256(stub.read_bytes()).hexdigest()
+            artifact_sha = "a" * 64
             pin = tmp / "host-tool-patchelf.pin"
             pin.write_text(
                 "schema=1\n"
                 "name=patchelf\n"
                 "version=0.19.3\n"
-                "sourceUrl=https://example.invalid/patchelf.tar.gz\n"
-                f"sourceSha256={'a' * 64}\n"
+                "artifactUrl=https://example.invalid/patchelf.tar.gz\n"
+                f"artifactSha256={artifact_sha}\n"
+                f"binarySha256={stub_sha}\n"
                 f"path={stub}\n", encoding="utf-8")
             out = tmp / "out"
             proc = self.run_build(origin, out, [
                 "--patchelf", str(stub), "--host-tool-pin", str(pin),
                 "--patchelf-version", "0.19.3",
-                "--patchelf-source-sha256", "a" * 64])
+                "--patchelf-artifact-sha256", artifact_sha,
+                "--patchelf-binary-sha256", stub_sha])
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             meta = (out / "nix-support" / "termux-s2").read_text()
             for line in (
                     "host_tool.patchelf.version=0.19.3",
-                    f"host_tool.patchelf.source_sha256={'a' * 64}",
+                    f"host_tool.patchelf.artifact_sha256={artifact_sha}",
+                    f"host_tool.patchelf.binary_sha256={stub_sha}",
                     f"host_tool.patchelf.path={stub}",
                     f"host_tool.patchelf.pin_sha256="):
                 self.assertIn(line, meta)
-            self.assertIn('"binarySha256"', proc.stderr)
+            self.assertIn('"binarySha256Actual"', proc.stderr)
+            self.assertIn('"binarySha256":', proc.stderr)
             self.assertIn('"0.19.3"', proc.stderr)
             # `auto`/PATH está prohibido siempre.
             proc_auto = self.run_build(origin, tmp / "out-auto", [
@@ -820,6 +840,16 @@ class BuilderTests(unittest.TestCase):
                 "--patchelf", str(stub)])
             self.assertNotEqual(proc_nopin.returncode, 0)
             self.assertIn("--host-tool-pin", proc_nopin.stderr)
+            # Stub con `--version` correcto pero sha256 de binario distinto:
+            # el pin manda y el build falla antes de usar la herramienta.
+            pin_bad_hash = tmp / "host-tool-patchelf-hash.pin"
+            pin_bad_hash.write_text(pin.read_text().replace(
+                f"binarySha256={stub_sha}", f"binarySha256={'b' * 64}"),
+                encoding="utf-8")
+            proc_hash = self.run_build(origin, tmp / "out-hash", [
+                "--patchelf", str(stub), "--host-tool-pin", str(pin_bad_hash)])
+            self.assertNotEqual(proc_hash.returncode, 0)
+            self.assertIn("binarySha256", proc_hash.stderr)
             # Versión distinta a la fijada falla.
             pin_bad = tmp / "host-tool-patchelf-bad.pin"
             pin_bad.write_text(pin.read_text().replace(
@@ -845,7 +875,15 @@ class VerifyTests(unittest.TestCase):
                 encoding="utf-8")
             (out / "share").mkdir()
             (out / "share" / "readme.txt").write_text("ok\n", encoding="utf-8")
-            drv_content = "Derive([])"
+            transform = {}
+            transform_hash = s2_mod.sha256_hex(
+                s2_mod._canonical_json(transform).encode())
+            script_name = "s2-build.py"
+            script_content = "print('demo')\n"
+            script_sha = hashlib.sha256(script_content.encode()).hexdigest()
+            script_store = s2_mod.text_store_path(
+                script_name, script_content, store_dir=str(store))
+            drv_content = f'Derive([{script_store}])'
             drv.write_text(drv_content, encoding="utf-8")
             s2_json = tmp / "s2-packages.json"
             entry = {
@@ -855,16 +893,30 @@ class VerifyTests(unittest.TestCase):
                 "outPath": str(out), "drvPath": str(drv),
                 "drvContent": drv_content,
                 "inputDrvAttrs": [], "inputDrvPaths": {},
-                "scriptStorePaths": {}, "scriptSha256": {},
+                "scriptStorePaths": {script_name: script_store},
+                "scriptSha256": {script_name: script_sha},
                 "hostTools": {}, "hostToolStorePaths": {},
-                "recipeHash": "a" * 64, "transformHash": "b" * 64,
+                "transform": transform,
+                "transformHash": transform_hash,
+                "recipeHash": "",
                 "binding": {},
                 "closureDeps": [], "tools": [],
                 "meta": {"autonomy": "unclassified"},
             }
+            recipe_core = {
+                "schema": 1, "key": "demo", "attr": "s2-demo",
+                "origin": "demo", "closureDeps": [], "tools": [],
+                "hostTools": {}, "transform": transform,
+            }
+            recipe_hash = s2_mod.sha256_hex(
+                s2_mod._canonical_json(recipe_core).encode())
+            entry["recipeHash"] = recipe_hash
             s2_json.write_text(json.dumps({
                 "schema": 1, "arch": "x86_64", "system": "x86_64-android",
                 "storeDir": str(store),
+                "scripts": {script_name: {
+                    "name": script_name, "content": script_content,
+                    "sha256": script_sha, "storePath": script_store}},
                 "packages": {"s2-demo": entry}}))
             fake_nix_store = tmp / "fake-nix-store"
             fake_nix_store.write_text(
@@ -893,7 +945,8 @@ class VerifyTests(unittest.TestCase):
             self.assertEqual(doc["class"], "autonomous")
             self.assertEqual(doc["narHash"], "sha256:" + "0" * 52)
             self.assertTrue(doc["references"])
-            self.assertEqual(doc["recipeHash"], "a" * 64)
+            self.assertEqual(doc["recipeHash"], recipe_hash)
+            self.assertEqual(doc["transformHash"], transform_hash)
             self.assertFalse(doc["bindingMatches"])
             # Si el outPath no coincide falla.
             cmd_bad = list(cmd)
@@ -902,18 +955,50 @@ class VerifyTests(unittest.TestCase):
                                       cwd=ROOT)
             self.assertNotEqual(proc_bad.returncode, 0)
             self.assertIn("outPath", proc_bad.stderr)
+            # recipeHash/transformHash se recalculan: un valor falso falla.
+            tampered = copy.deepcopy(entry)
+            tampered["recipeHash"] = "a" * 64
+            s2_json.write_text(json.dumps({
+                "schema": 1, "arch": "x86_64", "system": "x86_64-android",
+                "storeDir": str(store),
+                "scripts": {script_name: {
+                    "name": script_name, "content": script_content,
+                    "sha256": script_sha, "storePath": script_store}},
+                "packages": {"s2-demo": tampered}}))
+            proc_recipe = subprocess.run(cmd, capture_output=True, text=True,
+                                         cwd=ROOT)
+            self.assertNotEqual(proc_recipe.returncode, 0)
+            self.assertIn("recipeHash", proc_recipe.stderr)
+            # content de script manipulado => hash/storePath no coinciden.
+            tampered_script = copy.deepcopy(entry)
+            tampered_doc = {
+                "schema": 1, "arch": "x86_64", "system": "x86_64-android",
+                "storeDir": str(store),
+                "scripts": {script_name: {
+                    "name": script_name, "content": "print('otro')\n",
+                    "sha256": script_sha, "storePath": script_store}},
+                "packages": {"s2-demo": tampered_script}}
+            s2_json.write_text(json.dumps(tampered_doc))
+            proc_script = subprocess.run(cmd, capture_output=True, text=True,
+                                         cwd=ROOT)
+            self.assertNotEqual(proc_script.returncode, 0)
+            self.assertIn("script", proc_script.stderr)
             # verified-s2 con binding incorrecto falla la verificación.
             verified = copy.deepcopy(entry)
             verified["meta"]["autonomy"] = "verified-s2"
             verified["binding"] = {
                 "outPath": str(out), "narHash": "sha256:" + "1" * 52,
                 "arch": "x86_64", "version": "1.0",
-                "recipeHash": "a" * 64, "transformHash": "b" * 64,
-                "scripts": {}, "tools": {},
+                "recipeHash": recipe_hash,
+                "transformHash": transform_hash,
+                "scripts": {script_name: script_sha}, "tools": {},
             }
             s2_json.write_text(json.dumps({
                 "schema": 1, "arch": "x86_64", "system": "x86_64-android",
                 "storeDir": str(store),
+                "scripts": {script_name: {
+                    "name": script_name, "content": script_content,
+                    "sha256": script_sha, "storePath": script_store}},
                 "packages": {"s2-demo": verified}}))
             proc_bind = subprocess.run(cmd, capture_output=True, text=True,
                                        cwd=ROOT)
@@ -970,16 +1055,29 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "build-pages-tree.sh", "actions/deploy-pages",
             "contents: write", "pages: write",
             "PATCHELF_VERSION=0.19.3",
-            "PATCHELF_SOURCE_SHA256=fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612",
-            "hostTools.patchelf.path", "patchelf-src-",
+            "PATCHELF_ARTIFACT_SHA256=38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+            "PATCHELF_BINARY_SHA256=3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+            "patchelf-$PATCHELF_VERSION-x86_64.tar.gz",
+            "hostTools.patchelf.path", "artifactSha256", "binarySha256",
             "s2-reproducibility", "s2-verify-repro", "freshStoreAndState",
             "narHash", "hostToolStorePaths",
             "--require-class \"$expected_class\"",
             "tests.test_s2_adapt",
+            "--option substitute false", "--option substituters ''",
+            "pre_realize_s1_for", "pre-realizar input S1",
+            "ya existía antes del build 1",
+            "ya existía antes del build 2",
+            "s2SubstituteDisabled", "s2BuilderExecutedInBothBuilds",
+            "s1PreRealizedInEachCleanStore", "preExistingOutPathChecked",
+            "expected_out_for",
         ):
             self.assertIn(needle, text)
         self.assertNotIn("apt-get install -y -qq patchelf", text)
         self.assertNotIn("$PREFIX/bin/patchelf", text)
+        self.assertNotIn("PATCHELF_SOURCE_SHA256", text)
+        self.assertNotIn("patchelf-0.19.3.tar.gz", text)
+        self.assertIn('nix copy --to "file://$cache_dir" "${outs[@]}"', text)
+        self.assertNotIn("nix copy --no-recursive", text)
         self.assertNotIn("git push", text)
         self.assertNotIn("android-emulator", text)
 
@@ -992,8 +1090,11 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "termux-nix-activate", "termux-nix-profile-hook",
             "is_s2_package", "complete_closure", "conviven",
             "s2-packages.json", "s2-packages.tsv", "fail-closed",
+            "binarySha256", "substitute false", "nix copy --to",
+            "artifactSha256",
         ):
             self.assertIn(needle, text)
+        self.assertNotIn("nix copy --no-recursive", text)
 
     def test_termux_nix_s2_subcomando_y_alias_flake(self):
         script = ROOT / "scripts" / "termux-nix"
@@ -1002,8 +1103,18 @@ class PublishAndWorkflowTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         text = script.read_text(encoding="utf-8")
         for needle in ("cmd_s2()", "s2) cmd_s2", "profiles/s2",
-                       "nix profile add --profile", "s2 help"):
+                       "nix profile add --profile", "s2 help",
+                       "''|.|..|*[!A-Za-z0-9+._-]*)"):
             self.assertIn(needle, text)
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["PREFIX"] = tmp
+            for bad in (".", ".."):
+                proc_bad = subprocess.run(
+                    ["bash", str(script), "s2", "install", bad],
+                    capture_output=True, text=True, env=env)
+                self.assertNotEqual(proc_bad.returncode, 0)
+                self.assertIn("inválido", proc_bad.stderr)
         # El flake expone alias opt-in separado sin tocar packages S1.
         gen = (ROOT / "scripts" / "gen-flake.py").read_text(encoding="utf-8")
         for needle in ("s2Aliases", "s2Packages.${system} = s2Packages;",

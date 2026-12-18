@@ -316,12 +316,14 @@ store path. S2 separa:
    hasta decisión explícita. No se deriva de `rebuild-required`/`special` ni
    de la clasificación estática sola. Declaración efectiva implementada: la
    receta exige `binding` al artefacto exacto (outPath, NarHash, arch,
-   versión, recipeHash, transformHash, scripts y tools) además de
-   evidencia/run/review; cualquier cambio en esos campos o en la herramienta
-   host fijada (patchelf 0.19.3 por fuente sha256 en `hostTools`) degrada a
-   `static:<clase>`. El workflow verifica dos builds limpios con el mismo
-   `outPath`/`NarHash`. `verified-s2` vigente requiere repetir P1 sobre el
-   artefacto publicado exacto; ver `docs/S2-PACKAGES.md` §3/§5/§7. `s2-zlib`
+   versión, recipeHash, transformHash, scripts y tools, incluido
+   `binarySha256`) además de evidencia/run/review; cualquier cambio en esos
+   campos o en la herramienta host fijada (patchelf 0.19.3 con artefacto y
+   binario por sha256 en `hostTools`) degrada a `static:<clase>`. El
+   workflow pre-realiza el cierre S1 y verifica dos builds limpias con el
+   mismo `outPath`/`NarHash` y `--option substitute false` para que el builder
+   S2 se ejecute de verdad. `verified-s2` vigente requiere repetir P1 sobre
+   el artefacto publicado exacto; ver `docs/S2-PACKAGES.md` §3/§5/§7. `s2-zlib`
    es `path-adaptable` y no puede ser `verified-s2` con la allowlist actual.
 
 ## Implementación M14: adaptador, canarios CI y AVD

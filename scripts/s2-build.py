@@ -35,7 +35,8 @@ import tempfile
 from pathlib import Path
 
 BUILDER_ID = "s2-package-v1"
-HOST_TOOL_PIN_REQUIRED = ("name", "version", "sourceUrl", "sourceSha256", "path")
+HOST_TOOL_PIN_REQUIRED = ("name", "version", "artifactUrl", "artifactSha256",
+                          "binarySha256", "path")
 
 
 class BuildError(Exception):
@@ -176,7 +177,8 @@ def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
               recipe_origin: str, builder_id: str,
               host_tool_pins: list[Path] | None = None,
               patchelf_version: str | None = None,
-              patchelf_source_sha256: str | None = None
+              patchelf_artifact_sha256: str | None = None,
+              patchelf_binary_sha256: str | None = None
               ) -> tuple[dict, dict[str, dict]]:
     if not origin.is_dir():
         raise BuildError(f"--origin inexistente o no es directorio: {origin}")
@@ -198,10 +200,14 @@ def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
             raise BuildError(
                 f"--patchelf-version {patchelf_version!r} != pin "
                 f"{pin['version']!r}")
-        if patchelf_source_sha256 is not None \
-                and patchelf_source_sha256 != pin["sourceSha256"]:
+        if patchelf_artifact_sha256 is not None \
+                and patchelf_artifact_sha256 != pin["artifactSha256"]:
             raise BuildError(
-                "--patchelf-source-sha256 no coincide con el pin")
+                "--patchelf-artifact-sha256 no coincide con el pin")
+        if patchelf_binary_sha256 is not None \
+                and patchelf_binary_sha256 != pin["binarySha256"]:
+            raise BuildError(
+                "--patchelf-binary-sha256 no coincide con el pin")
         if not pin["path"].startswith("/"):
             raise BuildError(
                 f"hostTool patchelf.path debe ser absoluto: {pin['path']!r}")
@@ -217,6 +223,11 @@ def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
             raise BuildError(
                 "--patchelf requiere --host-tool-pin con la identidad fijada")
         pin = pins["patchelf"]
+        actual_binary_sha = _sha256_file(Path(patchelf))
+        if actual_binary_sha != pin["binarySha256"]:
+            raise BuildError(
+                f"sha256 del binario patchelf {patchelf} = {actual_binary_sha} "
+                f"!= binarySha256 fijado {pin['binarySha256']}")
         try:
             proc = subprocess.run([patchelf, "--version"], capture_output=True,
                                   text=True, timeout=30)
@@ -234,7 +245,7 @@ def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
             raise BuildError(
                 f"patchelf {patchelf} reporta {got!r}; la receta fija "
                 f"{expected!r}")
-        pin["binarySha256"] = _sha256_file(Path(patchelf))
+        pin["binarySha256Actual"] = actual_binary_sha
 
     out_abs = str(out)
     maps = _replace_out(maps, out_abs)
@@ -310,8 +321,9 @@ def run_adapt(origin: Path, out: Path, *, prefix: str, adapt_script: Path,
                 pin = pins[name]
                 extra_meta += [
                     f"host_tool.{name}.version={pin['version']}",
-                    f"host_tool.{name}.source_url={pin['sourceUrl']}",
-                    f"host_tool.{name}.source_sha256={pin['sourceSha256']}",
+                    f"host_tool.{name}.artifact_url={pin['artifactUrl']}",
+                    f"host_tool.{name}.artifact_sha256={pin['artifactSha256']}",
+                    f"host_tool.{name}.binary_sha256={pin['binarySha256']}",
                     f"host_tool.{name}.path={pin['path']}",
                     f"host_tool.{name}.pin_sha256={pin['pinSha256']}",
                 ]
@@ -338,8 +350,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
                     help="pin de hostTool materializado como inputSrc (repetible)")
     ap.add_argument("--patchelf-version", default=None,
                     help="versión exacta de patchelf declarada en el .drv")
-    ap.add_argument("--patchelf-source-sha256", default=None,
-                    help="sha256 de la fuente de patchelf declarada en el .drv")
+    ap.add_argument("--patchelf-artifact-sha256", default=None,
+                    help="sha256 del artefacto/tarball de patchelf declarado en el .drv")
+    ap.add_argument("--patchelf-binary-sha256", default=None,
+                    help="sha256 del binario patchelf declarado en el .drv")
     ap.add_argument("--closure-lib", dest="closure_libs", action="append",
                     default=[])
     ap.add_argument("--rpath-mode", choices=("auto", "origin", "closure"),
@@ -387,7 +401,8 @@ def main(argv: list[str] | None = None) -> int:
             builder_id=args.builder_id,
             host_tool_pins=[Path(p) for p in args.host_tool_pins],
             patchelf_version=args.patchelf_version,
-            patchelf_source_sha256=args.patchelf_source_sha256,
+            patchelf_artifact_sha256=args.patchelf_artifact_sha256,
+            patchelf_binary_sha256=args.patchelf_binary_sha256,
         )
         print(json.dumps({
             "schema": 1,
@@ -401,10 +416,11 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "name": name,
                     "version": pins[name]["version"],
-                    "sourceSha256": pins[name]["sourceSha256"],
+                    "artifactSha256": pins[name]["artifactSha256"],
+                    "binarySha256": pins[name]["binarySha256"],
                     "path": pins[name]["path"],
                     "pinSha256": pins[name]["pinSha256"],
-                    "binarySha256": pins[name].get("binarySha256", ""),
+                    "binarySha256Actual": pins[name].get("binarySha256Actual", ""),
                 }
                 for name in sorted(pins)
             ],

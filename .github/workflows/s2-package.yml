@@ -109,11 +109,9 @@ jobs:
           echo "$NIX_BIN" >> "$GITHUB_PATH"
           "$NIX_BIN/nix" --version
 
-      - name: Prefijo Termux falso y patchelf 0.19.3 fijado desde fuente
+      - name: Prefijo Termux falso y patchelf 0.19.3 binario fijado por sha256
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq g++ make
           sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store" "$PREFIX/host-tools"
           sudo chown -R "$(id -u):$(id -g)" /data/data
           for tool in bash sh python3 mkdir cp rm mv find head printf \
@@ -122,29 +120,28 @@ jobs:
             src=$(type -P "$tool" || true)
             [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
           done
-          # Herramienta host fijada por fuente sha256 (no apt, no PATH):
-          # coincide con s2/packages.json hostTools.patchelf.
+          # Herramienta host fijada por sha256 del artefacto y del binario
+          # estático x86_64 (no apt, no PATH): coincide con
+          # s2/packages.json hostTools.patchelf.
           PATCHELF_VERSION=0.19.3
-          PATCHELF_SOURCE_SHA256=fac76a3c0b730e8d53ea1d10cd6015322d78c9900af91736f2cca51d5837b612
+          PATCHELF_ARTIFACT_SHA256=38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667
+          PATCHELF_BINARY_SHA256=3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56
           PATCHELF_PREFIX="$PREFIX/host-tools/patchelf-$PATCHELF_VERSION"
-          PATCHELF_TARBALL="$RUNNER_TEMP/patchelf-$PATCHELF_VERSION.tar.gz"
+          PATCHELF_TARBALL="$RUNNER_TEMP/patchelf-$PATCHELF_VERSION-x86_64.tar.gz"
           curl -fsSL --retry 3 -o "$PATCHELF_TARBALL" \
-            "https://github.com/NixOS/patchelf/releases/download/$PATCHELF_VERSION/patchelf-$PATCHELF_VERSION.tar.gz"
-          echo "$PATCHELF_SOURCE_SHA256  $PATCHELF_TARBALL" | sha256sum -c -
-          PATCHELF_SRC="$RUNNER_TEMP/patchelf-src-$PATCHELF_VERSION"
+            "https://github.com/NixOS/patchelf/releases/download/$PATCHELF_VERSION/patchelf-$PATCHELF_VERSION-x86_64.tar.gz"
+          echo "$PATCHELF_ARTIFACT_SHA256  $PATCHELF_TARBALL" | sha256sum -c -
+          PATCHELF_SRC="$RUNNER_TEMP/patchelf-bin-$PATCHELF_VERSION"
           rm -rf "$PATCHELF_SRC" "$PATCHELF_PREFIX"
-          mkdir -p "$PATCHELF_SRC"
-          tar -xzf "$PATCHELF_TARBALL" -C "$PATCHELF_SRC" --strip-components=1
-          (
-            cd "$PATCHELF_SRC"
-            ./configure --prefix="$PATCHELF_PREFIX" >/dev/null
-            make -j2 >/dev/null
-            make install >/dev/null
-          )
+          mkdir -p "$PATCHELF_SRC" "$PATCHELF_PREFIX"
+          tar -xzf "$PATCHELF_TARBALL" -C "$PATCHELF_SRC"
+          cp -a "$PATCHELF_SRC/." "$PATCHELF_PREFIX/"
           PATCHELF_HOST="$PATCHELF_PREFIX/bin/patchelf"
+          test "$(sha256sum "$PATCHELF_HOST" | awk '{print $1}')" = "$PATCHELF_BINARY_SHA256"
           test "$("$PATCHELF_HOST" --version)" = "patchelf $PATCHELF_VERSION"
           echo "PATCHELF_HOST=$PATCHELF_HOST" >> "$GITHUB_ENV"
-          echo "PATCHELF_SOURCE_SHA256=$PATCHELF_SOURCE_SHA256" >> "$GITHUB_ENV"
+          echo "PATCHELF_ARTIFACT_SHA256=$PATCHELF_ARTIFACT_SHA256" >> "$GITHUB_ENV"
+          echo "PATCHELF_BINARY_SHA256=$PATCHELF_BINARY_SHA256" >> "$GITHUB_ENV"
           "$PREFIX/bin/bash" --version | head -1
           "$PREFIX/bin/python3" --version
           "$PATCHELF_HOST" --version
@@ -232,22 +229,31 @@ jobs:
           set -euo pipefail
           flake="$RUNNER_TEMP/termux-flake-$ARCH"
           python3 - "$flake/s2-packages.json" "$PATCHELF_HOST" \
-            "$PATCHELF_SOURCE_SHA256" <<'PY'
-          import json, sys
+            "$PATCHELF_ARTIFACT_SHA256" "$PATCHELF_BINARY_SHA256" <<'PY'
+          import hashlib, json, sys
           data = json.load(open(sys.argv[1]))
-          host, sha = sys.argv[2], sys.argv[3]
+          host, artifact_sha, binary_sha = sys.argv[2], sys.argv[3], sys.argv[4]
           pins = data.get("hostTools") or {}
           pin = pins.get("patchelf") or {}
           if pin.get("path") != host:
               raise SystemExit(
                   f"hostTools.patchelf.path {pin.get('path')!r} != {host!r}")
-          if pin.get("sourceSha256") != sha:
+          if pin.get("artifactSha256") != artifact_sha:
               raise SystemExit(
-                  "hostTools.patchelf.sourceSha256 no coincide con la fuente "
-                  "descargada/verificada en el runner")
+                  "hostTools.patchelf.artifactSha256 no coincide con el "
+                  "artefacto descargado/verificado en el runner")
+          if pin.get("binarySha256") != binary_sha:
+              raise SystemExit(
+                  "hostTools.patchelf.binarySha256 no coincide con el binario "
+                  "verificado en el runner")
           if pin.get("version") != "0.19.3":
               raise SystemExit(f"patchelf fijado inesperado: {pin.get('version')!r}")
-          print(f"hostTool patchelf fijado: {pin['version']} sha256={sha} path={host}")
+          actual = hashlib.sha256(open(host, "rb").read()).hexdigest()
+          if actual != binary_sha:
+              raise SystemExit(
+                  f"sha256 del binario patchelf del runner {actual} != {binary_sha}")
+          print(f"hostTool patchelf fijado: {pin['version']} "
+                f"artifactSha256={artifact_sha} binarySha256={binary_sha} path={host}")
           PY
           mapfile -t attrs < <(python3 - "$flake/s2-packages.json" \
               "${S2_PACKAGES_INPUT:-}" <<'PY'
@@ -274,20 +280,64 @@ jobs:
           PY
           )
           [ "${#attrs[@]}" -gt 0 ] || { echo "sin atributos S2 que construir" >&2; exit 1; }
-          expected_class_for() {
+          pkg_field_for() { # attr field
+            python3 - "$flake/s2-packages.json" "$1" "$2" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkg = (data.get("packages") or {})[sys.argv[2]]
+          value = pkg.get(sys.argv[3], "")
+          print(value or "")
+          PY
+          }
+          expected_class_for() { # attr
+            local cls
+            cls=$(pkg_field_for "$1" expectedClass) || return 1
+            [ -n "$cls" ] || cls=autonomous
+            printf '%s\n' "$cls"
+          }
+          expected_out_for() { # attr
             python3 - "$flake/s2-packages.json" "$1" <<'PY'
           import json, sys
           data = json.load(open(sys.argv[1]))
           pkg = (data.get("packages") or {})[sys.argv[2]]
-          print(pkg.get("expectedClass") or "autonomous")
+          print(pkg["outPath"])
           PY
+          }
+          pre_realize_s1_for() { # attr state_dir log_dir
+            local attr=$1 state_dir=$2 log_dir=$3 s1attr
+            while IFS= read -r s1attr; do
+              [ -n "$s1attr" ] || continue
+              echo "== pre-realizar input S1 $s1attr para $attr (substituters permitidos)"
+              NIX_STATE_DIR="$state_dir" NIX_LOG_DIR="$log_dir" \
+                NIX_CONF_DIR="$NIX_CONF_DIR" \
+                timeout 1200 nix build --no-link --print-out-paths \
+                  "path:$flake#$s1attr" >/dev/null
+            done < <(python3 - "$flake/s2-packages.json" "$attr" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkg = (data.get("packages") or {})[sys.argv[2]]
+          for a in pkg.get("inputDrvAttrs") or []:
+              print(a)
+          PY
+            )
           }
           reports="$RUNNER_TEMP/s2-verify-$ARCH"
           rm -rf "$reports" && mkdir -p "$reports"
           for attr in "${attrs[@]}"; do
             echo "== construir $attr (build 1)"
+            pre_realize_s1_for "$attr" "$NIX_STATE_DIR" "$NIX_LOG_DIR"
+            expected_out=$(expected_out_for "$attr")
+            if [ -e "$expected_out" ]; then
+              echo "ERROR: outPath S2 $expected_out ya existía antes del build 1 (posible sustitución)" >&2
+              exit 1
+            fi
+            # Sustitución deshabilitada para el output S2: el builder S2 debe
+            # ejecutarse de verdad (los inputs S1 ya están materializados).
             out=$(timeout 1800 nix build --no-link --print-out-paths \
+              --option substitute false --option substituters '' \
               "path:$flake#$attr")
+            [ "$out" = "$expected_out" ] || {
+              echo "ERROR: outPath inesperado en build 1: $out != $expected_out" >&2; exit 1; }
             drv=$(timeout 300 nix eval --raw \
               "path:$flake#packages.$ARCH-android.$attr.drvPath")
             echo "== verificar referencias $attr"
@@ -315,10 +365,20 @@ jobs:
             NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" nix-store --init
           for attr in "${attrs[@]}"; do
             echo "== construir $attr (build 2 limpio)"
+            pre_realize_s1_for "$attr" "$RUNNER_TEMP/nix-state-repro" \
+              "$RUNNER_TEMP/nix-log-repro"
+            expected_out2=$(expected_out_for "$attr")
+            if [ -e "$expected_out2" ]; then
+              echo "ERROR: outPath S2 $expected_out2 ya existía antes del build 2 (posible sustitución)" >&2
+              exit 1
+            fi
             out2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
               NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
               timeout 1800 nix build --no-link --print-out-paths \
+              --option substitute false --option substituters '' \
               "path:$flake#$attr")
+            [ "$out2" = "$expected_out2" ] || {
+              echo "ERROR: outPath inesperado en build 2: $out2 != $expected_out2" >&2; exit 1; }
             drv2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
               NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
               timeout 300 nix eval --raw \
@@ -376,6 +436,10 @@ jobs:
               "builds": 2,
               "independent": True,
               "freshStoreAndState": True,
+              "s1PreRealizedInEachCleanStore": True,
+              "s2SubstituteDisabled": True,
+              "s2BuilderExecutedInBothBuilds": True,
+              "preExistingOutPathChecked": True,
               "ok": True,
               "packages": packages,
           }
@@ -388,15 +452,21 @@ jobs:
             "$reports_repro" "$RUNNER_TEMP/s2-reproducibility-$ARCH.json" \
             "$ARCH" "$flake/s2-packages.json" "$GITHUB_RUN_ID" \
             "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(git rev-parse HEAD)" \
-            "${PATCHELF_HOST}" "${PATCHELF_SOURCE_SHA256}" \
+            "${PATCHELF_HOST}" "${PATCHELF_ARTIFACT_SHA256}" \
+            "${PATCHELF_BINARY_SHA256}" \
             "$(sha256sum "${PATCHELF_HOST}" | awk '{print $1}')" \
             "$("${PATCHELF_HOST}" --version 2>&1 | head -1)" \
             "$(nix --version)" <<'PY'
           import json, sys
           from pathlib import Path
           (out_path, reports_dir, _repro_dir, repro_path, arch, s2_json,
-           run_id, date_s, commit, patchelf_path, patchelf_source_sha,
-           patchelf_binary_sha, patchelf_v, nix_v) = sys.argv[1:15]
+           run_id, date_s, commit, patchelf_path, patchelf_artifact_sha,
+           patchelf_binary_sha, patchelf_binary_actual, patchelf_v,
+           nix_v) = sys.argv[1:16]
+          if patchelf_binary_actual != patchelf_binary_sha:
+              raise SystemExit(
+                  f"sha256 real de patchelf {patchelf_binary_actual} != fijado "
+                  f"{patchelf_binary_sha}")
           s2 = json.load(open(s2_json))
           repro = json.load(open(repro_path))
           packages = []
@@ -441,8 +511,9 @@ jobs:
                       "version": patchelf_v.replace("patchelf ", "", 1).strip(),
                       "versionOutput": patchelf_v,
                       "path": patchelf_path,
-                      "sourceSha256": patchelf_source_sha,
+                      "artifactSha256": patchelf_artifact_sha,
                       "binarySha256": patchelf_binary_sha,
+                      "binarySha256Actual": patchelf_binary_actual,
                   }
               },
               "reproducibility": repro,
