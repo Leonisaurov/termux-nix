@@ -255,6 +255,23 @@ bench_fx_set_current() { # target (relativo a $PREFIX/nix/etc o absoluto)
     mv -Tf "$tmp" "$link"
 }
 
+bench_fixture_restore() {
+    # Restaura current y retira foo aunque el fixture falle o se interrumpa.
+    if [ "${fx_switched:-0}" -eq 1 ]; then
+        bench_fx_set_current "${orig_current:-}" 2>/dev/null || true
+        if timeout 60 pkg list-installed 2>/dev/null \
+                | grep -Eq '(^|[[:space:]])foo(-|$)'; then
+            echo "== limpieza fixture: pkg remove foo (no medida)"
+            timeout 900 pkg remove foo > "$WORK/fixture-remove.log" 2>&1 || true
+        fi
+        fx_switched=0
+    fi
+    if [ -n "${fx_dir:-}" ] && [ -d "$fx_dir" ]; then
+        rm -rf "$fx_dir" 2>/dev/null || true
+        fx_dir=''
+    fi
+}
+
 bench_op() { # name timeout label command...
     local name=$1 tmo=$2 label=$3
     shift 3
@@ -516,6 +533,9 @@ orig_snapshot=$(readlink -f "$PREFIX/nix/etc/current" 2>/dev/null || true)
 fixture_reason=''
 fx_dir=''
 fx_switched=0
+trap 'bench_fixture_restore' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 if [ -z "$orig_current" ] || [ -z "$orig_snapshot" ] \
         || [ ! -f "$orig_snapshot/catalog.tsv" ] \
         || [ ! -f "$orig_snapshot/termux-flake/flake.nix" ]; then
@@ -589,11 +609,11 @@ if [ -n "$fixture_reason" ]; then
     skip_bench "pkg_upgrade_real_fixture" "$fixture_reason"
     skip_bench "pkg_rollback_fixture" "$fixture_reason"
 else
-    if fx_set_current "$snap1"; then
+    if bench_fx_set_current "$snap1"; then
         fx_switched=1
         echo "== preparación fixture: pkg install foo (v1, no medida)"
         if timeout 900 pkg install foo > "$WORK/fixture-install.log" 2>&1; then
-            if fx_set_current "$snap2"; then
+            if bench_fx_set_current "$snap2"; then
                 if bench_op "pkg_upgrade_real_fixture" 900 \
                         "upgrade real v1->v2 (fixture local foo + conffile)" \
                         pkg upgrade; then
@@ -618,17 +638,7 @@ else
         skip_bench "pkg_rollback_fixture" "no se pudo activar snapshot v1"
     fi
 fi
-if [ "$fx_switched" -eq 1 ]; then
-    bench_fx_set_current "$orig_current" || true
-    if timeout 60 pkg list-installed 2>/dev/null \
-            | grep -Eq '(^|[[:space:]])foo(-|$)'; then
-        echo "== limpieza fixture: pkg remove foo (no medida)"
-        timeout 900 pkg remove foo > "$WORK/fixture-remove.log" 2>&1 || true
-    fi
-fi
-if [ -n "$fx_dir" ]; then
-    rm -rf "$fx_dir" 2>/dev/null || true
-fi
+bench_fixture_restore
 
 bench_op "nix_store_gc" 1200 "nix store gc conservando raíces" nix store gc
 verify_out "hello sigue ejecutando tras GC" "Hello, world!" 60 hello

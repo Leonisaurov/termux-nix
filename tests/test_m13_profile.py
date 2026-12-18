@@ -1104,6 +1104,8 @@ class AndroidBenchTests(unittest.TestCase):
             "bench_fx_write_flake",
             "bench_fx_write_snapshot",
             "bench_fx_set_current",
+            "bench_fixture_restore",
+            "trap 'bench_fixture_restore' EXIT",
             "SKIP:",
             "RESULTADO: BENCH OK",
             "printf 'operation\\tseconds\\tnotes\\n' > \"$OUT_TSV\"",
@@ -1114,6 +1116,36 @@ class AndroidBenchTests(unittest.TestCase):
                       self.text)
         self.assertIn("line=$(printf '%s\\t%s\\t%s' \"$name\" \"0.000\" \"$notes\")",
                       self.text)
+
+    def test_funciones_fx_llamadas_estan_definidas(self):
+        # Regresión: bash -n no detecta fx_set_current vs bench_fx_set_current;
+        # toda llamada fx_*/bench_fx_* del bench debe tener definición.
+        defs = set(re.findall(
+            r"(?m)^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{", self.text))
+        calls = set()
+        for line in self.text.splitlines():
+            code = line.split("#", 1)[0].strip()
+            if not code:
+                continue
+            if re.match(r"^[A-Za-z_][A-Za-z0-9_]*\(\)\s*\{", code):
+                continue
+            for name in re.findall(
+                    r"(?<![\w$-])(?:bench_)?fx_[A-Za-z0-9_]+(?=\s)", code):
+                calls.add(name)
+        self.assertTrue(calls, "no se encontraron llamadas fx_*/bench_fx_*")
+        self.assertEqual(calls - defs, set(),
+                         f"funciones fx_* sin definir: {sorted(calls - defs)}")
+        self.assertIn("bench_fx_set_current", calls)
+        self.assertIn("bench_fx_write_flake", calls)
+        self.assertIn("bench_fx_write_snapshot", calls)
+        # El patrón detecta el bug original (alias no definido).
+        bad = "bench_fx_set_current() {\n  :\n}\nfx_set_current x\n"
+        bad_defs = set(re.findall(
+            r"(?m)^([A-Za-z_][A-Za-z0-9_]*)\(\)\s*\{", bad))
+        bad_calls = set(re.findall(
+            r"(?<![\w$-])(?:bench_)?fx_[A-Za-z0-9_]+(?=\s)",
+            bad.splitlines()[-1]))
+        self.assertEqual(bad_calls - bad_defs, {"fx_set_current"})
 
 
 if __name__ == "__main__":
