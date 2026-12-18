@@ -349,6 +349,13 @@ def load_libs(paths):
     return loaded
 
 
+def pick_symbol(lib, names):
+    for name in names:
+        if hasattr(lib, name):
+            return getattr(lib, name), name
+    fail(f"no existe ninguno de los símbolos {names}")
+
+
 try:
     if extra_libs:
         for p in extra_libs:
@@ -454,43 +461,54 @@ try:
             print(f"functional-ok openssl version={version} sha256=ok")
 
     elif kind == "libiconv":
-        lib.iconv_open.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
-        lib.iconv_open.restype = ctypes.c_void_p
-        lib.iconv_close.argtypes = [ctypes.c_void_p]
-        lib.iconv_close.restype = ctypes.c_int
-        cd = lib.iconv_open(b"UTF-8", b"ISO-8859-1")
-        invalid = (1 << (ctypes.sizeof(ctypes.c_void_p) * 8)) - 1
-        if not cd or cd == invalid:
-            fail("iconv_open UTF-8/ISO-8859-1 falló")
+        # GNU libiconv exporta libiconv_open/libiconv/libiconv_close; glibc
+        # (y builds sin prefijo) exporta iconv_open/iconv/iconv_close.
+        open_sym, open_name = pick_symbol(
+            lib, ("libiconv_open", "iconv_open"))
+        conv_sym, conv_name = pick_symbol(
+            lib, ("libiconv", "iconv"))
+        close_sym, close_name = pick_symbol(
+            lib, ("libiconv_close", "iconv_close"))
         if mode == "exec":
-            rc = lib.iconv_close(cd)
-            if rc != 0:
-                fail(f"iconv_close rc={rc}")
-            print("exec-ok libiconv open/close=ok")
+            # La evidencia executable es carga+maps+símbolos; la operación de
+            # conversión pertenece a functional y no invalida la carga si falla.
+            print(f"exec-ok libiconv loaded={len(loaded)} "
+                  f"symbols={open_name},{conv_name},{close_name} maps=ok")
         else:
-            lib.iconv.argtypes = [
+            open_sym.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+            open_sym.restype = ctypes.c_void_p
+            close_sym.argtypes = [ctypes.c_void_p]
+            close_sym.restype = ctypes.c_int
+            conv_sym.argtypes = [
                 ctypes.c_void_p,
                 ctypes.POINTER(ctypes.c_char_p),
                 ctypes.POINTER(ctypes.c_size_t),
                 ctypes.POINTER(ctypes.c_char_p),
                 ctypes.POINTER(ctypes.c_size_t)]
-            lib.iconv.restype = ctypes.c_size_t
-            data = b"caf\xe9"
-            inbuf = ctypes.create_string_buffer(data, len(data))
-            inptr = ctypes.cast(inbuf, ctypes.c_char_p)
-            inleft = ctypes.c_size_t(len(data))
-            outbuf = ctypes.create_string_buffer(128)
-            outptr = ctypes.cast(outbuf, ctypes.c_char_p)
-            outleft = ctypes.c_size_t(128)
-            rc = lib.iconv(cd, ctypes.byref(inptr), ctypes.byref(inleft),
-                           ctypes.byref(outptr), ctypes.byref(outleft))
-            lib.iconv_close(cd)
-            if rc == ctypes.c_size_t(-1).value:
-                fail("iconv devolvió (size_t)-1")
-            got = outbuf.raw[:128 - outleft.value]
-            if got != "café".encode("utf-8"):
-                fail(f"conversión inesperada: {got!r}")
-            print("functional-ok libiconv iso8859-1->utf8=ok")
+            conv_sym.restype = ctypes.c_size_t
+            cd = open_sym(b"UTF-8", b"ISO-8859-1")
+            invalid = (1 << (ctypes.sizeof(ctypes.c_void_p) * 8)) - 1
+            if not cd or cd == invalid:
+                fail(f"{open_name}(UTF-8, ISO-8859-1) falló")
+            try:
+                data = b"caf\xe9"
+                inbuf = ctypes.create_string_buffer(data, len(data))
+                inptr = ctypes.cast(inbuf, ctypes.c_char_p)
+                inleft = ctypes.c_size_t(len(data))
+                outbuf = ctypes.create_string_buffer(128)
+                outptr = ctypes.cast(outbuf, ctypes.c_char_p)
+                outleft = ctypes.c_size_t(128)
+                rc = conv_sym(cd, ctypes.byref(inptr), ctypes.byref(inleft),
+                              ctypes.byref(outptr), ctypes.byref(outleft))
+                if rc == ctypes.c_size_t(-1).value:
+                    fail(f"{conv_name} devolvió (size_t)-1")
+                got = outbuf.raw[:128 - outleft.value]
+                if got != "café".encode("utf-8"):
+                    fail(f"conversión inesperada: {got!r}")
+            finally:
+                close_sym(cd)
+            print(f"functional-ok libiconv iso8859-1->utf8=ok "
+                  f"symbols={open_name},{conv_name},{close_name}")
 except SystemExit:
     raise
 except Exception as exc:
@@ -528,12 +546,13 @@ case "${1:-}" in
         ;;
     --probe-lib)
         [ $# -ge 2 ] || {
-            echo "uso: $0 --probe-lib LIB [--out FILE]" >&2
+            echo "uso: $0 --probe-lib LIB [--out FILE] [--kind KIND]" >&2
             exit 2
         }
         probe_lib=$2
         shift 2
         probe_out=""
+        probe_kind_override=""
         while [ $# -gt 0 ]; do
             case "$1" in
                 --out)
@@ -542,6 +561,14 @@ case "${1:-}" in
                         exit 2
                     }
                     probe_out=$2
+                    shift 2
+                    ;;
+                --kind)
+                    [ $# -ge 2 ] && [ -n "$2" ] || {
+                        echo "falta valor para --kind" >&2
+                        exit 2
+                    }
+                    probe_kind_override=$2
                     shift 2
                     ;;
                 *)
@@ -555,15 +582,25 @@ case "${1:-}" in
             exit 1
         }
         probe_base=$(basename -- "$probe_lib")
-        case "$probe_base" in
-            libz.so*) probe_kind=zlib ;;
-            libcrypto.so*|libssl.so*) probe_kind=openssl ;;
-            libiconv.so*) probe_kind=libiconv ;;
-            *)
-                echo "tipo de biblioteca no reconocido: $probe_base" >&2
-                exit 2
-                ;;
-        esac
+        if [ -n "$probe_kind_override" ]; then
+            case "$probe_kind_override" in
+                zlib|openssl|libiconv) probe_kind=$probe_kind_override ;;
+                *)
+                    echo "tipo de sonda inválido: $probe_kind_override" >&2
+                    exit 2
+                    ;;
+            esac
+        else
+            case "$probe_base" in
+                libz.so*) probe_kind=zlib ;;
+                libcrypto.so*|libssl.so*) probe_kind=openssl ;;
+                libiconv.so*) probe_kind=libiconv ;;
+                *)
+                    echo "tipo de biblioteca no reconocido: $probe_base (usar --kind zlib|openssl|libiconv)" >&2
+                    exit 2
+                    ;;
+            esac
+        fi
         probe_tmp=$(mktemp -d "${TMPDIR:-/tmp}/canaries-probe.XXXXXX") || exit 1
         trap 'rm -rf "$probe_tmp"' EXIT
         write_lib_probe "$probe_tmp/lib_probe.py"
@@ -948,6 +985,8 @@ setup_env() { # out
         "TMPDIR=$run_tmp"
         "TERM=dumb"
         "LANG=C.UTF-8"
+        "PREFIX=$PREFIX"
+        "TERMUX_PREFIX=$PREFIX"
         "PATH=$out/bin:$PREFIX/bin:/system/bin:/system/xbin"
         "LD_LIBRARY_PATH=$ld"
     )
@@ -981,6 +1020,33 @@ find_out_bin() { # out candidates...
     for cand in "$@"; do
         if [ -x "$out/bin/$cand" ]; then
             printf '%s\n' "$out/bin/$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+find_out_exec() { # out relpath...
+    local out=$1 rel
+    shift
+    for rel in "$@"; do
+        if [ -x "$out/$rel" ]; then
+            printf '%s\n' "$out/$rel"
+            return 0
+        fi
+    done
+    return 1
+}
+
+closure_lib_file() { # out relpath
+    local out=$1 rel=$2 p paths
+    paths=$(timeout 60 nix path-info -R "$out" 2>/dev/null || true)
+    if [ -z "$paths" ]; then
+        paths=$(timeout 60 nix-store -qR "$out" 2>/dev/null || true)
+    fi
+    for p in $paths "$out"; do
+        if [ -f "$p/$rel" ]; then
+            printf '%s\n' "$p/$rel"
             return 0
         fi
     done
@@ -1320,10 +1386,17 @@ CEOF
                 fi
                 if [ "$EX_STATUS" = pass ]; then
                     ninja_bin=$(find_out_bin "${OUTS[ninja]:-/nonexistent}" ninja) || ninja_bin=""
+                    local cmake_prefix=""
+                    cmake_prefix=$(helper_out ndk-sysroot 2>> "$CUR_LOG" || true)
                     if [ -z "$ninja_bin" ]; then
                         FU_OP="cmake configure+build con Ninja"
                         FU_NOTE="output de ninja no disponible para el generador"
                         FU_STATUS=skip; FU_RC=127
+                    elif [ -z "$cmake_prefix" ] \
+                            || [ ! -f "$cmake_prefix/include/android/api-level.h" ]; then
+                        FU_OP="cmake configure+build con Ninja y sysroot del catálogo"
+                        FU_STATUS=fail; FU_RC=1
+                        FU_NOTE="ndk-sysroot del catálogo sin include/android/api-level.h (PREFIX de CMake)"
                     else
                         local proj="$work/cmake-proj" bdir="$work/cmake-build"
                         rm -rf "$proj" "$bdir" 2>/dev/null || true
@@ -1335,7 +1408,17 @@ add_custom_target(canary ALL
   COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/out"
   COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/out/canary-cmake-ok")
 CMEOF
-                        FU_OP="cmake -G Ninja configure + cmake --build target trivial"
+                        # CMake de Termux lee $PREFIX/include/android/api-level.h
+                        # para determinar Android: en store-only PREFIX es el
+                        # sysroot del catálogo (patrón termuxpkgs), no $PREFIX
+                        # mutable ni vacío.
+                        EXTRA_ENV=(
+                            "PREFIX=$cmake_prefix"
+                            "TERMUX_PREFIX=$cmake_prefix"
+                            "TERMUX__PREFIX=$cmake_prefix"
+                        )
+                        printf 'cmake PREFIX=%s\n' "$cmake_prefix" >> "$CUR_LOG"
+                        FU_OP="cmake -G Ninja configure + cmake --build target trivial (PREFIX=ndk-sysroot)"
                         run_iso 120 "$o" "$bin" -S "$proj" -B "$bdir" \
                             -G Ninja -DCMAKE_MAKE_PROGRAM="$ninja_bin"
                         rc=$?
@@ -1352,6 +1435,7 @@ CMEOF
                         else
                             FU_STATUS=fail; FU_RC=$rc; FU_NOTE="cmake configure falló"
                         fi
+                        EXTRA_ENV=()
                     fi
                 fi
             fi
@@ -1410,11 +1494,22 @@ NEOF
             fi
             ;;
         vim)
-            bin=$(find_out_bin "$out" vim) || bin=""
+            # El paquete vim de Termux no trae bin/vim en el store: el binario
+            # real es libexec/vim/vim y /usr/bin/vim lo crea update-alternatives
+            # en postinst. Se ejecuta el binario real del output con su runtime.
+            bin=$(find_out_exec "$out" bin/vim bin/vim.basic bin/vi \
+                libexec/vim/vim) || bin=""
+            local vim_rt=""
+            for d in "$out"/share/vim/vim*; do
+                [ -d "$d" ] && { vim_rt=$d; break; }
+            done
             if [ -z "$bin" ]; then
-                EX_OP="bin/vim"; EX_NOTE="binario ausente en el output"
+                EX_OP="bin/vim|libexec/vim/vim"; EX_NOTE="binario ausente en el output"
             else
-                EX_OP="vim --version"
+                EXTRA_ENV=()
+                [ -n "$vim_rt" ] && EXTRA_ENV+=( "VIMRUNTIME=$vim_rt" )
+                printf 'vim bin=%s VIMRUNTIME=%s\n' "$bin" "${vim_rt:-<none>}" >> "$CUR_LOG"
+                EX_OP="$(printf '%s' "${bin#"$out"/}") --version"
                 run_iso 60 "$o" "$bin" --version
                 rc=$?
                 if [ "$rc" -eq 0 ] && grep -qi 'vim' "$o"; then
@@ -1425,7 +1520,7 @@ NEOF
                 if [ "$EX_STATUS" = pass ]; then
                     f="$work/vim-edit.txt"
                     printf 'initial\n' > "$f"
-                    FU_OP="vim -es edición headless (sustitución + wq)"
+                    FU_OP="$(printf '%s' "${bin#"$out"/}") -es edición headless (sustitución + wq)"
                     run_iso 60 "$o" "$bin" -Nu NONE -n -i NONE -es "$f" \
                         -c '%s/initial/canary-vim-ok/' -c 'wq'
                     rc=$?
@@ -1435,14 +1530,39 @@ NEOF
                         FU_STATUS=fail; FU_RC=$rc; FU_NOTE="edición headless no escribió el fixture"
                     fi
                 fi
+                EXTRA_ENV=()
             fi
             ;;
         neovim)
-            bin=$(find_out_bin "$out" nvim neovim) || bin=""
+            # bin/nvim es un wrapper S1 que apunta a $PREFIX/libexec/nvim/nvim
+            # (mutable y ausente en store-only). El binario real del output es
+            # libexec/nvim/nvim; se usa con su runtime y libluajit del cierre.
+            bin=$(find_out_exec "$out" libexec/nvim/nvim bin/nvim bin/neovim) || bin=""
             if [ -z "$bin" ]; then
-                EX_OP="bin/nvim"; EX_NOTE="binario ausente en el output"
+                EX_OP="libexec/nvim/nvim|bin/nvim"; EX_NOTE="binario ausente en el output"
             else
-                EX_OP="nvim --version"
+                local nvim_rt="" luajit_lib=""
+                for d in "$out"/share/nvim/runtime "$out"/share/nvim; do
+                    [ -d "$d" ] && { nvim_rt=$d; break; }
+                done
+                luajit_lib=$(closure_lib_file "$out" lib/libluajit.so || true)
+                EXTRA_ENV=(
+                    "XDG_CONFIG_HOME=$work/xdg-config"
+                    "XDG_DATA_HOME=$work/xdg-data"
+                    "XDG_STATE_HOME=$work/xdg-state"
+                    "XDG_CACHE_HOME=$work/xdg-cache"
+                )
+                [ -n "$nvim_rt" ] && EXTRA_ENV+=( "VIMRUNTIME=$nvim_rt" )
+                if [ -n "$luajit_lib" ]; then
+                    if [ -f "$PREFIX/lib/libtermux-exec.so" ]; then
+                        EXTRA_ENV+=( "LD_PRELOAD=$PREFIX/lib/libtermux-exec.so:$luajit_lib" )
+                    else
+                        EXTRA_ENV+=( "LD_PRELOAD=$luajit_lib" )
+                    fi
+                fi
+                printf 'neovim bin=%s VIMRUNTIME=%s luajit=%s\n' \
+                    "$bin" "${nvim_rt:-<none>}" "${luajit_lib:-<none>}" >> "$CUR_LOG"
+                EX_OP="$(printf '%s' "${bin#"$out"/}") --version"
                 run_iso 60 "$o" "$bin" --version
                 rc=$?
                 if [ "$rc" -eq 0 ] && grep -qi 'nvim' "$o"; then
@@ -1453,23 +1573,17 @@ NEOF
                 if [ "$EX_STATUS" = pass ]; then
                     f="$work/nvim-edit.txt"
                     printf 'initial\n' > "$f"
-                    EXTRA_ENV=(
-                        "XDG_CONFIG_HOME=$work/xdg-config"
-                        "XDG_DATA_HOME=$work/xdg-data"
-                        "XDG_STATE_HOME=$work/xdg-state"
-                        "XDG_CACHE_HOME=$work/xdg-cache"
-                    )
-                    FU_OP="nvim --headless edición (sustitución + wq)"
+                    FU_OP="$(printf '%s' "${bin#"$out"/}") --headless edición (sustitución + wq)"
                     run_iso 60 "$o" "$bin" --headless -u NONE -i NONE -n "$f" \
                         -c '%s/initial/canary-nvim-ok/' -c 'wq'
                     rc=$?
-                    EXTRA_ENV=()
                     if [ "$rc" -eq 0 ] && grep -qxF 'canary-nvim-ok' "$f" 2>/dev/null; then
                         FU_STATUS=pass; FU_RC=0
                     else
                         FU_STATUS=fail; FU_RC=$rc; FU_NOTE="edición headless no escribió el fixture"
                     fi
                 fi
+                EXTRA_ENV=()
             fi
             ;;
         python)

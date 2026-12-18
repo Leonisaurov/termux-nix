@@ -125,6 +125,37 @@ class ScriptStaticTests(unittest.TestCase):
         self.assertNotIn("ctypes.RTLD_NOW", text)
         self.assertNotIn("ctypes.RTLD_GLOBAL", text)
 
+    def test_rutas_corregidas_vim_neovim_cmake_libiconv_y_entorno(self):
+        text = SCRIPT.read_text(encoding="utf-8")
+        # libiconv: símbolos GNU libiconv_* con fallback iconv_*, y executable
+        # separado de la operación funcional (solo carga/maps/símbolos).
+        self.assertIn('("libiconv_open", "iconv_open")', text)
+        self.assertIn('("libiconv", "iconv")', text)
+        self.assertIn('("libiconv_close", "iconv_close")', text)
+        self.assertIn("exec-ok libiconv loaded=", text)
+        self.assertIn("functional-ok libiconv iso8859-1->utf8=ok", text)
+        # cmake: PREFIX del sysroot del catálogo para api-level.h y PREFIX real
+        # en el entorno aislado general.
+        self.assertIn('"PREFIX=$PREFIX"', text)
+        self.assertIn('"TERMUX_PREFIX=$PREFIX"', text)
+        self.assertIn("helper_out ndk-sysroot", text)
+        self.assertIn("include/android/api-level.h", text)
+        self.assertIn('"PREFIX=$cmake_prefix"', text)
+        self.assertIn('"TERMUX_PREFIX=$cmake_prefix"', text)
+        self.assertIn('"TERMUX__PREFIX=$cmake_prefix"', text)
+        # vim: binario real libexec/vim/vim (bin/vim lo crea postinst) + runtime.
+        self.assertIn("find_out_exec()", text)
+        self.assertIn("libexec/vim/vim", text)
+        self.assertIn("share/vim/vim*", text)
+        self.assertIn('"VIMRUNTIME=$vim_rt"', text)
+        self.assertNotIn('find_out_bin "$out" vim', text)
+        # neovim: binario real libexec/nvim/nvim + runtime + libluajit del cierre.
+        self.assertIn("libexec/nvim/nvim", text)
+        self.assertIn("share/nvim/runtime", text)
+        self.assertIn("lib/libluajit.so", text)
+        self.assertIn("LD_PRELOAD=$PREFIX/lib/libtermux-exec.so:$luajit_lib", text)
+        self.assertNotIn('find_out_bin "$out" nvim neovim', text)
+
     def test_preflight_confianza_antes_de_builds(self):
         text = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("preflight_trust()", text)
@@ -198,8 +229,8 @@ class PreflightBindingTests(unittest.TestCase):
 
 
 class ProbeLibTests(unittest.TestCase):
-    def host_libz(self):
-        name = ctypes.util.find_library("z")
+    def host_lib(self, soname_query):
+        name = ctypes.util.find_library(soname_query)
         if not name:
             return None
         if "/" in name and Path(name).exists():
@@ -216,6 +247,9 @@ class ProbeLibTests(unittest.TestCase):
                 if cand.exists():
                     return cand
         return None
+
+    def host_libz(self):
+        return self.host_lib("z")
 
     def test_probe_lib_host_misma_sonda_maps_y_funcional(self):
         lib = self.host_libz()
@@ -234,6 +268,29 @@ class ProbeLibTests(unittest.TestCase):
         self.assertIn("exec-ok zlib", text)
         self.assertIn("functional-ok zlib", text)
         self.assertIn("maps=ok", text)
+        self.assertIn("exec_rc=0 functional_rc=0", text)
+
+    def test_probe_lib_host_iconv_mismo_code_path(self):
+        lib = self.host_lib("iconv")
+        kind_args = []
+        if lib is None:
+            # En hosts sin libiconv se ejerce el mismo código con iconv_* de
+            # libc mediante --kind libiconv (skip explícito si tampoco hay).
+            lib = self.host_lib("c")
+            kind_args = ["--kind", "libiconv"]
+        if lib is None:
+            self.skipTest("ni libiconv ni libc del host disponibles")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        out_log = Path(tmp.name) / "probe-iconv.log"
+        proc = run(["bash", str(SCRIPT), "--probe-lib", str(lib),
+                    *kind_args, "--out", str(out_log)])
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        text = out_log.read_text(encoding="utf-8")
+        self.assertIn("exec-ok libiconv loaded=", text)
+        self.assertIn("symbols=", text)
+        self.assertIn("maps=ok", text)
+        self.assertIn("functional-ok libiconv iso8859-1->utf8=ok", text)
         self.assertIn("exec_rc=0 functional_rc=0", text)
 
     def test_probe_lib_fail_closed_ausente_o_no_so(self):
