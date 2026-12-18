@@ -568,11 +568,11 @@ while [ -L "$script" ]; do
   target=$(readlink -- "$script") || break
   case "$target" in
     /*) script="$target" ;;
-    *) script="${script%/*}/$target" ;;
+    *) script="''${script%/*}/$target" ;;
   esac
 done
-bin_dir="${script%/*}"
-out_dir="${bin_dir%/*}"
+bin_dir="''${script%/*}"
+out_dir="''${bin_dir%/*}"
 export PYTHONPATH="$out_dir/lib/${pname}"
 exec "${pythonBin}" "$out_dir/lib/${pname}/${entryPoint}" "$@"
 TERMUXPKGS_PY_APP_EOF
