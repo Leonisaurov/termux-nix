@@ -23,13 +23,18 @@
         dontConfigure = true;
         dontBuild = false;
         buildPhase = ''
+          # Go ignora go.mod si el cwd es la raíz de TMPDIR del builder Nix
+          # (medido en AVD mode=m15: "ignoring go.mod in system temp root").
+          # Fijar TMPDIR/GOTMPDIR a un subdirectorio evita esa heurística.
+          export TMPDIR="$PWD/.termuxpkgs-tmp"
+          export GOTMPDIR="$TMPDIR/go-tmp"
           export GOCACHE="$TMPDIR/go-cache"
           export GOPATH="$TMPDIR/go-path"
           export GOTOOLCHAIN=local
           export CGO_ENABLED=0
           export GOPROXY=off
           export GOSUMDB=off
-          mkdir -p "$GOCACHE" "$GOPATH"
+          mkdir -p "$GOTMPDIR" "$GOCACHE" "$GOPATH"
           go build -trimpath -mod=vendor -o tp-go .
         '';
         installPhase = ''
