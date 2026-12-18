@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "description": "Issues conocidos y verificables del catálogo publicado (M20 §3). Solo declaran incompatibilidad/parcialidad del paquete afectado; no invalidan el resto del catálogo.",
+  "issues": {
+    "octomap-static": {
+      "kind": "incompatible",
+      "reason": "dependencia octomap (= 1.10.1) insatisfecha: el índice publica octomap 2.0.1 (convertido pero no instalable aparte; no es gap del flake)",
+      "evidence": "BLOCKERS.md B16; docs/CATALOG-SYNC.md; PROGRESS.md:1815; scripts/termux-apt-to-nix.py:311",
+      "arches": ["x86_64", "aarch64"],
+      "affects": ["installable"],
+      "constraint": {
+        "dependency": "octomap",
+        "op": "=",
+        "required": "1.10.1",
+        "available": "2.0.1"
+      }
+    }
+  }
+}
