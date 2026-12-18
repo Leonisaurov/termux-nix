@@ -1,0 +1,34 @@
+{
+  "aggregator": {
+    "id": "23e19bd8e6e63cc2953b7da04b07939b61fcd8662c890665aa59c9871c7f34fb",
+    "narHash": "sha256-APk4N7hp0UGtOu8p516XMsCwkR7aK9tVKHw33a9QlNk=",
+    "sha256": "9a66fd198c68ee758186500127da921d294e2791877f5865c299e5b7e8af3462",
+    "size": 1271,
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-23e19bd8e6e63cc2953b7da04b07939b61fcd8662c890665aa59c9871c7f34fb.tar.gz"
+  },
+  "created": "2026-12-18T05:31:13Z",
+  "description": "Release estable v0.2.0-m18: bootstrap m18 validado en telefono aarch64; snapshots x86_64 748474fd/aarch64 1773173c con termuxpkgs 06b47de1 y s2-ripgrep verified-s2",
+  "expires": "2027-12-18",
+  "pin": "termux-nix-v0.2.0-m18",
+  "schema": 1,
+  "snapshots": {
+    "aarch64": {
+      "flake": {
+        "narHash": "sha256-RMMoIqCC/bHRlGYWMRfCzbSqmKN5xsSpisqRWCqmjcw=",
+        "sha256": "328894f2c674457573a9eec4002794b20d11133507fef299a32720c055dec595",
+        "size": 1266135,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-aarch64-1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a.tar.gz"
+      },
+      "snapshot": "1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a"
+    },
+    "x86_64": {
+      "flake": {
+        "narHash": "sha256-A4/3RZIYAAZ/UjzKjR8jyTTtkw59BKVgJX50EjLM5zo=",
+        "sha256": "a8e221409a7dfdc8fcd28bc2ed572e88a8331a58a44d84b435c4a72d2ed77d8a",
+        "size": 1374168,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.tar.gz"
+      },
+      "snapshot": "748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e"
+    }
+  }
+}
