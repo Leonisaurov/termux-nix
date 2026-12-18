@@ -219,10 +219,13 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   con `evidence`/`run` `50197791076`, `verifiedArches=["x86_64"]` y `review`;
   `s2-zlib` quedó sin verificar (la zlib 1.4 adaptada fue `path-adaptable` en
   ese P1). Esa declaración se invalidó al fijar patchelf 0.19.3 y su binding
-  (ver sección siguiente); estado vigente: ningún `verified-s2`, `s2-ripgrep`
-  `static:autonomous`, `s2-zlib` `autonomous` pendiente de P1 (run
-  `50217416621` falló solo por exigir `path-adaptable`; corregido, pendiente
-  de nuevo run). Snapshot x86_64 `04bc74fc…` publicado por `publish`
+  (ver sección siguiente); estado intermedio entonces: ninguno verificado,
+  `s2-ripgrep` `static:autonomous`, `s2-zlib` pendiente de P1 (run
+  `50217416621` falló solo por exigir `path-adaptable`; corregido). El estado
+  final vigente está en la sección siguiente: `s2-ripgrep` `verified-s2`
+  vigente x86_64 4 KiB (build `50218401752`, P1 `50220527508`, `s2-package`
+  `50222568419`) y `s2-zlib` `static:autonomous` pendiente de P1 específico.
+  Snapshot x86_64 `04bc74fc…` publicado por `publish`
   `50199849778` expuso `s2-ripgrep` como `verified-s2` en aquel estado
   histórico; aarch64 `79f753bf…` publicado por `publish` `50200910745`
   (`remote-flake` `50198801351` usó los snapshots previos
@@ -300,7 +303,7 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   `50205220141`, `FAILS=0`, B22); `50199932278` fue el diagnóstico inicial
   del fallo upstream de la APK de Termux.
 
-## 2026-12-18 (segunda tanda) — teléfono físico m18, benchmark físico, B16, S2 pin y 16 KiB master
+## 2026-12-18 (segunda tanda; corte intermedio, histórico — ver corte final abajo) — teléfono físico m18, benchmark físico, B16, S2 pin y 16 KiB master
 
 - **Teléfono físico aarch64 SM-G781U (Android 13 SDK 33, aarch64, SELinux
   Enforcing verificado por adb shell, Seccomp 2, PAGE_SIZE 4096), bootstrap
@@ -333,41 +336,102 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
 - **S2 reproducible (base `1b34ddd`/`3d47a44`)**: patchelf 0.19.3 estático
   fijado por `artifactSha256` `38861b17…1667` y `binarySha256`
   `3acab15a…ed56` en receta/pin/derivación; doble build con sustitución
-  deshabilitada; binding e invalidación automática. **Ningún `verified-s2`
-  vigente**: `s2-ripgrep` queda `static:autonomous` hasta nuevo P1 (su
-  `verified-s2` histórico `50197791076` quedó invalidado por cambio de
-  receta/herramienta); `s2-zlib` está clasificando `autonomous` pendiente de
-  P1 — el run `50217416621` falló solo porque la receta exigía
-  `path-adaptable` y CI lo está promoviendo a `autonomous`; corregido,
-  pendiente de nuevo run (sin PASS nuevo). P1 publicado pendiente.
-- **B16 (segunda tanda)**: lote 1 `catalog` `50213437952` (40/40, 34 paths
-  nuevos) + `publish` `50214777980` (snapshot x86_64 `97b47953…`, agregador
-  `b08c04b4…`); lote 2 `catalog` `50215390219` (40/40, 40 paths nuevos) +
-  `publish` `50216265744` (snapshot `5faa98d4…`, agregador `fc891af4…`);
-  brecha del corte lotes 1+2 **2549 expuestos, 515 gaps (todos mismatch), 13
-  lotes** (`2e7ba02`, `ci/catalog-batches-x86_64.tsv`); lote 3 `50216959137`
-  **en curso** en el encargo (sin PASS/FAIL); `origin/main` posterior
-  (`9296662`) tras lote 3 deja **2589 expuestos, 475 gaps (todos mismatch),
-  12 lotes** (sin log de run adjunto; no se declara PASS/FAIL). Histórico
-  previo: 2466 expuestos/598 gaps/15 lotes y 2410/654/17 de la auditoría
-  inicial.
+  deshabilitada; binding e invalidación automática. **En este corte intermedio
+  no había `verified-s2` vigente**; estado final en la sección siguiente:
+  `s2-ripgrep` recuperó `verified-s2` con nuevo binding (`50220527508`),
+  `s2-zlib` sigue `static:autonomous` pendiente de P1. El `verified-s2`
+  histórico `50197791076` quedó invalidado por cambio de receta/herramienta;
+  el run `50217416621` falló solo porque la receta exigía `path-adaptable`
+  (corregido).
+- **B16 (segunda tanda, corte intermedio)**: lote 1 `catalog` `50213437952`
+  (40/40, 34 paths nuevos) + `publish` `50214777980` (snapshot x86_64
+  `97b47953…`, agregador `b08c04b4…`); lote 2 `catalog` `50215390219`
+  (40/40, 40 paths nuevos) + `publish` `50216265744` (snapshot `5faa98d4…`,
+  agregador `fc891af4…`); corte intermedio 2549/515/13 y luego 2589/475/12.
+  Estado final lotes 1..9 y 2829/235/6 en la sección siguiente.
 - **Rendimiento en AVD x86_64 (m18, `50194438466`)**: sigue vigente el
   `BENCH OK` con `pkg_upgrade_noop` 0.370/0.386 s, `activation_noop` 0.328 s,
   `pkg_install_hello_cold` 8.202 s, `pkg_install_ripgrep_cold` 6.565 s,
   `nix_profile_add_ripgrep` 4.697 s. Los benchmarks son del AVD; el físico
   es más lento y usa scripts del bootstrap `m18` sin `5731c56`.
-- **Android 15 / 16 KiB (B22)**: fallback `run-as` validado (`50205220141`,
-  `FAILS=0`); APK master `e2b18af…` compilada/verificada en `50216747519`
-  (ELF >=16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`) pero el smoke
-  falló por DNS/apt de `termux-prepare.sh` (no por la APK), corregido en
-  `31f5e6a`; rerun `50217694942` **en curso**, sin PASS declarado hasta
-  `FAILS=0`. La APK oficial v0.118.3 sigue rota upstream.
-- **M16 flake remoto / B13-B14**: último run verde `50210051238` (`FAILS=0
-  SKIPS=0`) es del estado previo. Implementados en repo (tests offline):
-  `audit-retention.py`, retención cableada en `publish-cache.sh`, snapshot
-  firmado gateado, `git+https` explícito y par de versiones históricas; el
-  `remote-flake` nuevo tras el merge **está pendiente de run** (sin PASS
-  nuevo declarado).
-- **M15 / termuxpkgs**: plantillas Rust/Go/Node/Java implementadas
-  (`7e14176`/`72fa827`) y expuestas en el flake; **pendientes de validar en
-  AVD `mode=m15` con un snapshot nuevo** (sin PASS declarado).
+- **Android 15 / 16 KiB (B22, corte intermedio)**: fallback `run-as` validado
+  (`50205220141`, `FAILS=0`); APK master `e2b18af…` compilada/verificada en
+  `50216747519` (ELF >=16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`); en
+  este corte el smoke `50217694942` estaba en curso; resultado final en la
+  sección siguiente. La APK oficial v0.118.3 sigue rota upstream.
+- **M16 flake remoto / B13-B14 (corte intermedio)**: `50210051238` era el
+  último run verde del estado previo; en este corte el run nuevo con las
+  ampliaciones estaba pendiente. Resultado final (`50219656058`) en la sección
+  siguiente.
+- **M15 / termuxpkgs (corte intermedio)**: plantillas Rust/Go/Node/Java
+  implementadas (`7e14176`/`72fa827`) y expuestas en el flake; en este corte
+  estaban pendientes de validar en AVD `mode=m15` con snapshot nuevo.
+  Resultado final (`50229981149`) en la sección siguiente.
+
+## 2026-12-18 (corte final) — S2 `verified-s2`, M15 plantillas, `remote-flake` y 16 KiB master
+
+- **S2 `verified-s2` vigente (`s2-ripgrep`, x86_64 4 KiB)**: binding completo
+  verificado: `outPath
+  5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
+  `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
+  `recipeHash 0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f`,
+  `transformHash 23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde`,
+  scripts sha y `hostTools.patchelf` 0.19.3 (`38861b17…1667`/`3acab15a…ed56`).
+  Evidencia: build reproducible `50218401752` (2 builds independientes sin
+  sustitución), P1 público `50220527508` (`FAILS=0`: `termux#s2-ripgrep`
+  publicado, eval/build, `rg` en `env -i`, refs/cierre sin `.deb`, firma
+  `--sigs-needed 1`, perfil alterno/rollback/remove, GC con root,
+  `$PREFIX`/store intactos; además `termux#s2-zlib` instalado en perfil
+  alterno gen2) y `s2-package` `50222568419` success
+  (`autonomy=verified-s2`, `bindingMatches=true`, `bindingMismatches=[]`;
+  cache S2 x86_64 4509 narinfos, aarch64 4775). Snapshot x86_64 `01aca19b…`
+  incluye `verified-s2`; revisión crítica modo B (APROBAR CON CONDICIONES) y
+  tests actualizados. `s2-zlib` sigue `verified:false`
+  (`static:autonomous`): P1 funcional específico publicado y binding/review
+  pendientes; el run `50217416621` falló solo por exigir `path-adaptable`
+  (corregido). Histórico `50197791076` invalidado por patchelf/cambio de tool.
+- **M15 plantillas de lenguaje (`mode=m15` `50229981149` success `FAILS=0`)**:
+  snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`; C/C++/Autotools/CMake/
+  Meson(`recipes.meson` 1.12.1)/Python y **Rust/Cargo** (cfg-if 1.0.5
+  vendorizado, sysroot rust+rust-std), **Go** (uuid v1.6.0 vendorizado,
+  `CGO_ENABLED=1`, TMPDIR/GOTMPDIR, CGO_CFLAGS escapado), **Node.js** (ms
+  2.1.3 base64, wrapper con deps transitivas) y **Java/OpenJDK 21 y 17**
+  pasan construcción/ejecución reales y verificación ELF/RUNPATH/wrapper, sin
+  `.deb` nuevos; `npm` SKIP honesto (no está en el flake). Diagnóstico previo
+  `50226431261` (Node PASS, Go warning) y `50228247668` (Go interpolación Nix)
+  históricos.
+- **B13/B14 `remote-flake` verde (`50219656058` success `FAILS=0 SKIPS=0`)**:
+  agregador `4ffa70a3…` con snapshots `88fec2b9…`/`79f753bf…`; coherencia del
+  agregador vigente, lock remoto con `narHash`, flake show/check, plantillas,
+  hello histórico, **par histórico `ruff 0.17.7` (snapshot `b2f77fbf…`) vs
+  `0.17.8` vigente (`88fec2b9…`)**, bloqueo con `flake.lock` (URL inmutable +
+  narHash=NAR), snapshot antiguo firmado, índice narinfo archivado con cierre,
+  eval exacto y materialización desde store limpio con cache firmada;
+  `git+https://github.com/NixOS/templates` lock `rev`/`narHash`;
+  actualización independiente aarch64; auditoría de retención ejecutada en
+  job aparte (pins/agregador/índices con `allow-missing-indices` para ventana
+  no pinneada). B13/B14 siguen abiertos como infraestructura; no hay GC/
+  borrado físico automático de NAR huérfanos.
+- **16 KiB ampliado (B22)**: `mode=smoke` con APK Termux master `e2b18af…`
+  (build CI reproducible sin prometer bit a bit) run **`50217694942` success
+  `FAILS=0`**: APK verificada (ELF LOAD ≥16 KiB, bootstrap `2026.02.12-r1`,
+  zipalign), AVD API35 ps16k `PAGE_SIZE=16384`, `manual=0` (arranca la APK
+  normal), Nix 2.36, prefetch local, copy firmado de hello desde cache y
+  ejecución, flake search. `mode=full` con APK master intentos
+  `50218435443`/`50225103074`: **69 PASS** en Fases A/B/C (bootstrap normal,
+  pkg/nix profile/rollback/upgrade no-op, nano, reinstall, perfil alt, nix
+  shell/run/search/eval/repl, GC) y luego **kernel panic/reboot del AVD
+  ps16k** justo en `nix flake check local trivial` (limitación de emulación
+  16 KiB x86_64, no FAIL de aserción); `50219448508` falló por HTTP 429 de
+  Maven Central al bajar Gradle (externo). Fallback B22 `50205220141` sigue
+  verde; APK oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream; no
+  se declara PASS del `mode=full` completo en 16 KiB.
+- **B16 catálogo (lotes 1..9 publicados)**: 9 lotes 40/40 (lote 1
+  `50213437952` 34 paths nuevos; lotes 2..9 40 paths nuevos cada uno):
+  snapshots `97b47953…`/`5faa98d4…`/`88fec2b9…`/`3d749964…`/`b0a13160…`/
+  `f03a687d…`/`50288166…`/`79af581e…`/`709453f2…`; **2829 expuestos, 235
+  gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`,
+  `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` en curso (sin
+  resultado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
+  nuevas plantillas/S2. Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y
+  2410/654/17.

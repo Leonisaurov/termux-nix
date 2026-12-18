@@ -8,7 +8,7 @@ No es "ejecutar la distro Nix dentro de Termux": es adaptar Nix para que sea el
 gestor de paquetes de Termux. Sin glibc, sin PRoot/chroot, sin root, sin
 sustituir la app oficial de Termux.
 
-## Estado (corte 2026-12-18, segunda tanda tras merge; bootstrap `m18` x86_64
+## Estado (corte 2026-12-18 final; bootstrap `m18` x86_64
 `397a4624…b004` / aarch64 `2d9bb67e…1094`). Producto publicado y validado de
 punta a punta en AVD/CI y **teléfono físico aarch64** desde M10.1 (2026-12-13;
 Release estable `m10.1`) y con M13–M16 verificados con límites:
@@ -44,48 +44,63 @@ Release estable `m10.1`) y con M13–M16 verificados con límites:
   1.540/1.539 s (`noop_check` 1.001/0.998 s), `nix_store_gc` 0.596 s; el
   teléfono ejecuta scripts del bootstrap m18 (sin optimizaciones `5731c56`) y
   es más lento que AVD x86_64.
-- S2: **ningún `verified-s2` vigente**; patchelf 0.19.3 fijado por
-  `artifactSha256`/`binarySha256` (`38861b17…`/`3acab15a…`) con doble build
-  sin sustitución y binding invalidante; `s2-ripgrep` queda
-  `static:autonomous` hasta nuevo P1 (su `verified-s2` histórico `50197791076`
-  quedó invalidado al cambiar receta/tool); `s2-zlib` está clasificando
-  `autonomous` pendiente de P1 — el run `50217416621` falló solo porque la
-  receta exigía `path-adaptable` y CI lo promueve a `autonomous`; corregido,
-  pendiente de nuevo run (sin PASS nuevo); P1 publicado pendiente.
+- S2: **`s2-ripgrep` es `verified-s2` vigente solo en x86_64 4 KiB**, con
+  binding completo verificado (`5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
+  `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
+  `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, scripts y
+  patchelf 0.19.3 `38861b17…`/`3acab15a…`). Evidencia: build reproducible
+  `50218401752`, P1 publicado `50220527508` (`FAILS=0`: `termux#s2-ripgrep`,
+  eval/build, `rg` real en `env -i`, refs/cierre sin `.deb`, firma
+  `--sigs-needed 1`, perfil alt/rollback/remove, GC con root, `$PREFIX`/
+  store intactos; además `termux#s2-zlib` en perfil alterno gen2) y
+  `s2-package` `50222568419` success (`autonomy=verified-s2`,
+  `bindingMatches=true`, `bindingMismatches=[]`; cache S2 x86_64 4509
+  narinfos / aarch64 4775); snapshot x86_64 `01aca19b…` incluye
+  `verified-s2`; crítico modo B (APROBAR CON CONDICIONES) y tests
+  actualizados. `s2-zlib` sigue `verified:false` (`static:autonomous`),
+  pendiente de P1 funcional específico publicado y binding/review; su run
+  `50217416621` falló solo por exigir `path-adaptable` (corregido).
 - M15 validado en AVD x86_64 exclusivamente desde el flake publicado
-  (`tarball+https`; `mode=m15` `50198793747`, `50202722848` y `50209211898`,
-  `FAILS=0`): `termuxpkgs`, C/C++/Autotools/CMake/Meson reales, plantilla
-  Python y ejecución por symlink, `nix develop`/`print-dev-env --json` y
-  reutilización de store. Plantillas Rust/Go/Node/Java implementadas
-  (`7e14176`/`72fa827`) **pendientes de validar en M15 con snapshot nuevo**;
-  M15/16 KiB en teléfono pendientes.
-- M16 flake remoto agregador multiarch: último run verde `remote-flake`
-  `50210051238` (`FAILS=0 SKIPS=0`, agregador `e16c22a3…`, snapshots
-  `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`) es del estado previo;
-  `audit-retention.py`, retención cableada en publish, snapshot firmado
-  gateado, `git+https` y par de versiones históricas implementados con tests
-  offline, **pendientes de run nuevo tras el merge** (sin PASS nuevo). B13/B14
-  siguen abiertos como infraestructura.
-- Android 15/16 KiB: fallback `run-as` validado en AVD API 35
-  (`mode=smoke` `50205220141`, `FAILS=0`, `PAGE_SIZE=16384`, 1502 segmentos
-  ELF64 LOAD ≥16 KiB, `nix eval 1+1=2`, SKIP honestos de red). APK master
-  `e2b18af…` compilada/verificada en `50216747519` (ELF ≥16 KiB, bootstrap
-  `2026.02.12-r1`, `zipalign OK`), pero smoke falló por DNS/apt de
-  `termux-prepare.sh` (no por la APK); corregido `31f5e6a`, rerun `50217694942`
-  en curso (sin PASS hasta `FAILS=0`). APK oficial v0.118.3 sigue rota
-  upstream (B22) y el fallback no es store inmutable para GC/instalación.
-- Catálogo x86_64 (B16, segunda tanda): lote 1 `50213437952` (40/40, 34 paths
-  nuevos; publish `50214777980`, snapshot `97b47953…`, agregador `b08c04b4…`)
-  y lote 2 `50215390219` (40/40, 40 paths nuevos; publish `50216265744`,
-  snapshot `5faa98d4…`, agregador `fc891af4…`); brecha regenerada (`2e7ba02`):
-  **2549 expuestos, 515 gaps (todos mismatch), 13 lotes**; lote 3
-  `50216959137` en curso en el encargo (sin PASS/FAIL); `origin/main`
-  posterior (`9296662`) tras lote 3: **2589 expuestos, 475 gaps, 12 lotes**.
-  Histórico: primera tanda 2466/598/15; auditoría inicial 2410/654/17;
-  `octomap-static` no instalable aparte.
+  (`tarball+https`): `50198793747`, `50202722848`/`50209211898` (Python) y
+  **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`,
+  `termuxpkgsSha256=06b47de1…`): C/C++/Autotools/CMake/Meson/Python y
+  **Rust/Cargo, Go, Node.js y Java/OpenJDK 21 y 17** reales con verificación
+  ELF/RUNPATH/wrapper y sin `.deb` nuevos; `npm` SKIP honesto (no está en el
+  flake); diagnósticos previos `50226431261`/`50228247668` históricos.
+  M15/16 KiB en teléfono y aarch64 en AVD pendientes.
+- M16 flake remoto agregador multiarch: **`remote-flake` `50219656058`
+  success `FAILS=0 SKIPS=0`** (agregador `4ffa70a3…`, snapshots `88fec2b9…`/
+  `79f753bf…`): coherencia del agregador, lock remoto con `narHash`,
+  show/check, plantillas, hello histórico, par `ruff 0.17.7` (histórico
+  `b2f77fbf…`) vs `0.17.8` (vigente), snapshot firmado e índice archivado,
+  `git+https://github.com/NixOS/templates`, actualización independiente
+  aarch64 y auditoría de retención en job aparte. Histórico `50210051238`
+  (estado previo). B13/B14 siguen abiertos como infraestructura (sin GC
+  automático de NAR huérfanos).
+- Android 15/16 KiB: fallback `run-as` validado (`50205220141`, `FAILS=0`,
+  `PAGE_SIZE=16384`, 1502 segmentos ELF64 LOAD ≥16 KiB, eval local, SKIP de
+  red). APK master `e2b18af…` build/verificado `50216747519` (build CI
+  reproducible sin prometer bit a bit); smoke **`50217694942` success
+  `FAILS=0`** (APK verificada, `PAGE_SIZE=16384`, `manual=0`, Nix 2.36,
+  prefetch local, copy firmado de hello desde cache y ejecución, flake
+  search); `mode=full` master `50218435443`/`50225103074`: **69 PASS** en
+  Fases A/B/C y luego **kernel panic/reboot del AVD ps16k** justo en `nix
+  flake check local trivial` (limitación de la emulación 16 KiB x86_64, no
+  FAIL de aserción); `50219448508` falló por HTTP 429 de Maven Central
+  (Gradle, externo). APK oficial v0.118.3 y aarch64 real 16 KiB pendientes
+  upstream (B22); el fallback no es store inmutable para GC/instalación.
+- Catálogo x86_64 (B16, segunda tanda): lotes 1..9 publicados, **40/40 cada
+  uno** (lote 1 `50213437952` 34 paths nuevos; 2..9 40 paths nuevos);
+  snapshots `97b47953…`→`5faa98d4…`→`88fec2b9…`→`3d749964…`→`b0a13160…`→
+  `f03a687d…`→`50288166…`→`79af581e…`→`709453f2…`; **2829 expuestos, 235
+  gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`,
+  `ci/catalog-batches-x86_64.tsv`); lote 10 `50231006292` en curso (sin
+  resultado). Snapshot aarch64 `1773173c…` (`publish` `50230012487`) con
+  nuevas plantillas/S2. Histórico: 2549/515/13, 2589/475/12, 2466/598/15 y
+  auditoría inicial 2410/654/17; `octomap-static` no instalable aparte.
 - Teléfono físico aarch64: **validado m18** (ver M13 arriba); el usuario lo
   desconecta a propósito. Límite: upgrade real v1→v2 sobre perfil compartido
-  solo en AVD; M15/S2 P1/16 KiB en teléfono pendientes. La decisión 2026-12-08
+  solo en AVD; M15/S2-zlib P1/16 KiB en teléfono pendientes. La decisión 2026-12-08
   de dejarlo fuera de alcance quedó sustituida por la de 2026-12-13/14
   (prioritario como referencia de SELinux/seccomp, con validación por defecto
   en AVD CI).
@@ -148,34 +163,33 @@ histórica del producto:
   archivados en el Release `catalog-snapshots` (`docs/PROFILE-MIGRATION.md`,
   `docs/PATCHES.md`).
 - M14/M15/M16 (validados con los límites de arriba): clasificador estático y
-  S2 reproducible con patchelf fijado y binding (`scripts/classify-autonomy.py`,
-  `scripts/s2-adapt.py`, `s2/packages.json`, `docs/S2-AUTONOMY.md`,
-  `docs/S2-PACKAGES.md`), biblioteca `termuxpkgs`
-  (`stdenv`/`mkDerivation`/`mkShell`/overlays/fetchers) en el flake publicado
-  (`templates.default/cxx/autotools/cmake/meson/python` validadas; Rust/Go/
-  Node/Java implementadas pendientes de M15 con snapshot nuevo;
-  `docs/TERMUXPKGS.md`), flake remoto agregador multiarch
+  S2 reproducible con patchelf fijado, binding y `s2-ripgrep` `verified-s2`
+  x86_64 (`scripts/classify-autonomy.py`, `scripts/s2-adapt.py`,
+  `s2/packages.json`, `docs/S2-AUTONOMY.md`, `docs/S2-PACKAGES.md`), biblioteca
+  `termuxpkgs` (`stdenv`/`mkDerivation`/`mkShell`/overlays/fetchers) en el
+  flake publicado (`templates.default/cxx/autotools/cmake/meson/python` y
+  Rust/Go/Node/Java validadas en `mode=m15` `50229981149`; `docs/TERMUXPKGS.md`),
+  flake remoto agregador multiarch validado `50219656058`
   (`docs/REMOTE-FLAKE.md`), matriz de compatibilidad y de pruebas P0/P1/P2
   (`docs/COMPATIBILITY.md`, `docs/TESTING-MATRIX.md`), y validación Android
   nivel 2 + benchmarks reales (`ci/android-full.sh`, `ci/android-bench.sh`,
   `docs/ANDROID-VALIDATION.md`).
 
-Pendiente prioritario: B16 (corte lotes 1/2: 2549 expuestos, 515 gaps todos
-mismatch, 13 lotes; `main` posterior `9296662`: 2589/475/12; lote 3
-`50216959137` en curso en el encargo sin PASS/FAIL); Android 15/16 KiB con
-APK master en rerun `50217694942` (sin PASS hasta `FAILS=0`) o APK oficial
-upstream B22; S2 nuevo P1/binding para `s2-ripgrep` y P1 para `s2-zlib`
-(`autonomous`, run `50217416621` falló por clase esperada; corregido,
-pendiente nuevo run); M15 de plantillas Rust/Go/Node/Java con snapshot nuevo;
-`remote-flake` nuevo tras ampliaciones B13/B14 (último verde `50210051238` es
-estado previo; sin PASS nuevo); rendimiento de `pkg install` cold y
-`nix profile add` (benchmark físico m18 más lento que AVD; scripts m18 sin
-`5731c56`). Teléfono físico aarch64: **validado m18** (`FAILS=0`, 63 PASS,
-1 SKIP; log `$HOME/m18-validate/validate-clean.log`), límite upgrade real
-v1→v2 sobre perfil compartido solo en AVD; M15/S2 P1/16 KiB en teléfono
-pendientes. El dispositivo lo desconecta el usuario a propósito (prioritario
-como referencia de SELinux/seccomp, no laboratorio por defecto; ver
-`HANDOFF.md`, `PROGRESS.md`, `TESTING.md` y `docs/TESTING-MATRIX.md`).
+Pendiente prioritario: B16 lote 10 `50231006292` en curso y lotes restantes
+(corte lote 9 `779edd7`: 2829 expuestos, 235 gaps todos mismatch, 0 dep, 6
+lotes; histórico 2549/515/13 y 2589/475/12); Android 15/16 KiB: flujo normal
+con APK oficial v0.118.3 y aarch64 real pendientes upstream B22 (APK master
+smoke `50217694942` PASS y `mode=full` 69 PASS con kernel panic del AVD ps16k
+en el flake check trivial; no PASS del full completo); `s2-zlib` P1 funcional
+específico publicado pendiente (sigue `static:autonomous`); M15/16 KiB en
+teléfono y aarch64 en AVD; rendimiento de `pkg install` cold y `nix profile
+add` (benchmark físico m18 más lento que AVD; scripts m18 sin `5731c56`).
+Teléfono físico aarch64: **validado m18** (`FAILS=0`, 63 PASS, 1 SKIP; log
+`$HOME/m18-validate/validate-clean.log`), límite upgrade real v1→v2 sobre
+perfil compartido solo en AVD; M15/S2-zlib/16 KiB en teléfono pendientes. El
+dispositivo lo desconecta el usuario a propósito (prioritario como referencia
+de SELinux/seccomp, no laboratorio por defecto; ver `HANDOFF.md`,
+`PROGRESS.md`, `TESTING.md` y `docs/TESTING-MATRIX.md`).
 
 Los builds lentos (Nix completo, aarch64) corren en **GitHub Actions**
 (`.github/workflows/build.yml`, contenedor oficial de termux-packages); en

@@ -658,7 +658,8 @@ class StaticIntegrationTests(unittest.TestCase):
                        "no promete", "GitHub Releases", "20",
                        "50210051238", "e16c22a3", "54c13c4d",
                        "79f753bf", "64c31ff3", "audit-retention",
-                       "pendiente"):
+                       "50219656058", "4ffa70a3", "ruff",
+                       "git+https://github.com/NixOS/templates"):
             self.assertIn(needle, doc)
         pins_readme = (ROOT / "pins" / "README.md").read_text()
         self.assertIn("pins/*.json", pins_readme)

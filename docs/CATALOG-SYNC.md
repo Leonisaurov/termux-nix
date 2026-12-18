@@ -1,15 +1,14 @@
 # CATALOG-SYNC.md — brecha catálogo→flake y lotes focalizados (B16)
 
-Estado vigente (2026-12-18; `origin/main` `9296662`): `scripts/catalog-flake-gap.py`
+Estado vigente (2026-12-18, corte final `779edd7`): `scripts/catalog-flake-gap.py`
 implementado (Python puro, sin Nix ni red) y probado contra el snapshot x86_64
 publicado. El catálogo publicado tiene 3064 paquetes APT (3067 filas en
-`catalog.tsv` con 3 propios); la regeneración posterior al lote 3 en `main`
-deja el flake con **2589** expuestos y **475** gaps (**todos mismatch**) en
-**12 lotes** (`ci/catalog-batches-x86_64.tsv`). El lote 3 `50216959137` estaba
-**en curso** en el corte del encargo (sin resultado declarado allí);
-`origin/main` posterior (`9296662`) regenera la brecha tras «lote 3
-publicado», pero no hay log del run adjunto en el repo, así que no se declara
-PASS/FAIL explícito del run.
+`catalog.tsv` con 3 propios); tras los **lotes 1..9 publicados** el flake
+expone **2829** y faltan **235** gaps (**todos mismatch, 0 dep**) en **6
+lotes** (`ci/catalog-batches-x86_64.tsv` commit `779edd7`, snapshot
+`709453f2…`). **Lote 10 `50231006292` está en curso** (no se declara
+resultado). Snapshot aarch64 actualizado `1773173c…` (publish `50230012487`)
+con nuevas plantillas/S2.
 
 Histórico (no confundir con lo vigente):
 - Auditoría inicial (2026-12-17): 2410 expuestos, 654 gaps (647 mismatch +
@@ -18,9 +17,9 @@ Histórico (no confundir con lo vigente):
 - Primera tanda (2026-12-18): lotes `50201995056` (39/39) y `50204757651`
   (11/11) dejaron **2466 expuestos, 598 gaps (595 mismatch + 3 dep) en 15
   lotes** (snapshot `aa5b28c3…`).
-- Segunda tanda, corte de lotes 1 y 2: **2549 expuestos, 515 gaps (todos
-  mismatch), 13 lotes** (snapshot `5faa98d4…`, agregador `fc891af4…`); lote 3
-  `50216959137` en curso en ese corte.
+- Segunda tanda: corte lotes 1+2 **2549 expuestos, 515 gaps (todos mismatch),
+  13 lotes** (`5faa98d4…`/`fc891af4…`); corte lote 3 `50216959137` →
+  `2589/475/12` (`88fec2b9…`).
 Las cifras vigentes se regeneran tras cada publicación.
 
 ## Algoritmo (`scripts/catalog-flake-gap.py`)
@@ -79,8 +78,8 @@ cuyo store path registrado difiere del actual, incluidas las entradas legacy
 de 3 columnas que antes se aceptaban por versión. En la auditoría inicial
 (2026-12-17, snapshot x86_64 de entonces), `--verify-outputs` convertía los
 107 pendientes en 654 (la brecha de aquel snapshot); la brecha vigente es la
-de la sección de estado (**475 gaps** tras la regeneración de main `9296662`;
-cortes previos 515 y 598 son históricos). Requiere
+de la sección de estado (**235 gaps** tras el lote 9 `779edd7`; cortes
+previos 475, 515 y 598 son históricos). Requiere
 `packages.json` del catálogo encendido; es opcional y no se activa por
 defecto.
 
@@ -127,9 +126,9 @@ mupdf libv4l ffmpeg
 (`--package "cmake cmake-curses-gui"`: drv `89gp2gp0…` → out `ldi561mz…`,
 coincide con la reconstrucción actual), y el resto del lote histórico se
 construyó en `50201995056` (39 paquetes, 37 paths nuevos). El estado vigente
-y los lotes regenerados están en las secciones «Resultados 2026-12-18
-(segunda tanda)» y «Regeneración tras la primera tanda». Comando histórico
-para el orquestador:
+Estado vigente y lotes regenerados: secciones «Resultados 2026-12-18
+(segunda tanda, lotes 1..9)» y «Regeneración tras cada publicación». Comando
+histórico para el orquestador:
 
 ```bash
 gh workflow run catalog.yml -f arch=x86_64 -f packages="emacs nano libjpeg-turbo openjdk-21 openjdk-17 libtiff libwebp python-numpy libslirp libusbredir qemu-common gdk-pixbuf librsvg libheif gst-plugins-base libspice-server libjxl leptonica libjasper proj ghostscript graphicsmagick libmicrohttpd poppler libavif libgd graphviz libgsf libraptor2 opengl djvulibre imlib2 libcaca libraw imagemagick tesseract mupdf libv4l ffmpeg"
@@ -144,23 +143,31 @@ lotes (`python-numpy` salió en el lote 1 y `libtatsu` en el parcial 2; 3
 `dep`: `asciidoc`, `mycli`, `python-yt-dlp`). La tanda vigente se detalla
 abajo. Regenerar el TSV y la lista de `dep` tras cada publicación.
 
-### Resultados 2026-12-18 (segunda tanda)
+### Resultados 2026-12-18 (segunda tanda, lotes 1..9)
 
-- **Lote 1** (`catalog` `50213437952`): **40/40 construidos, 34 paths
-  nuevos**; `publish` `50214777980` success, snapshot x86_64 `97b47953…`,
-  agregador `b08c04b4…`.
-- **Lote 2** (`catalog` `50215390219`): **40/40 construidos, 40 paths
-  nuevos**; `publish` `50216265744` success, snapshot `5faa98d4…`, agregador
-  `fc891af4…`.
-- **Brecha del corte lotes 1+2** (`2e7ba02`): **2549 expuestos, 515 gaps
-  (todos mismatch), 13 lotes**.
-- **Lote 3** (`catalog` `50216959137`): **en curso** en el corte del encargo;
-  no se declara resultado/PASS/FAIL del run.
-- **Regeneración posterior en main (`9296662`)**: tras «lote 3 publicado»
-  (sin log del run adjunto en el repo), `ci/catalog-batches-x86_64.tsv`
-  queda con **2589 expuestos, 475 gaps (todos mismatch), 12 lotes**. El TSV
-  regenerado empieza por `openjdk-25`, `python-contourpy`,
-  `python-kiwisolver`, ...; no se declara PASS del run.
+Resumen: **9 lotes publicados, 40/40 cada uno (lote 1: 34 paths nuevos;
+lotes 2..9: 40 paths nuevos cada uno)**. Tras el lote 9 (`779edd7`,
+`ci/catalog-batches-x86_64.tsv`): **2829 expuestos, 235 gaps (todos
+mismatch, 0 dep), 6 lotes**; snapshot x86_64 `709453f2…`.
+
+| Lote | Run `catalog` | Resultado | Snapshot x86_64 | Exposición |
+| --- | --- | --- | --- | --- |
+| 1 | `50213437952` | 40/40, 34 paths nuevos; `publish` `50214777980` | `97b47953…` (agregador `b08c04b4…`) | 2509 |
+| 2 | `50215390219` | 40/40, 40 paths nuevos; `publish` `50216265744` | `5faa98d4…` (agregador `fc891af4…`) | 2549 |
+| 3 | `50216959137` | 40/40, 40 paths nuevos | `88fec2b9…` | 2589 |
+| 4 | `50218871516` | 40/40, 40 paths nuevos | `3d749964…` | 2629 |
+| 5 | `50221739143` | 40/40, 40 paths nuevos | `b0a13160…` | 2669 |
+| 6 | `50223496520` | 40/40, 40 paths nuevos | `f03a687d…` | 2709 |
+| 7 | `50225721953` | 40/40, 40 paths nuevos | `50288166…` | 2749 |
+| 8 | `50227349098` | 40/40, 40 paths nuevos | `79af581e…` | 2789 |
+| 9 | `50229080290` | 40/40, 40 paths nuevos | `709453f2…` | **2829** |
+
+Brecha tras lote 9: **235 gaps mismatch, 0 dep, 6 lotes** (`779edd7`).
+Snapshot aarch64 actualizado `1773173c…` (`publish` `50230012487`) con
+nuevas plantillas/S2. **Lote 10 `50231006292` en curso**: sin resultado
+declarado; el TSV se actualizará tras lote 10 si hace falta (lo hará el
+orquestador). Histórico previo: corte lotes 1+2 `2e7ba02` 2549/515/13; lote
+3 anterior en el encargo `9296662` 2589/475/12 (sin log de run adjunto).
 
 ### Histórico: primera tanda (2026-12-18) — lote 1
 
@@ -190,5 +197,5 @@ libvips libwv mono mpd notcurses oathtool openjdk-21-x panda3d pcaudiolib
 espeak python-bcrypt python-brotli python-greenlet python-pycryptodomex
 python-pynacl vamp-plugin-sdk android-tools aubio bc bdsup2sub bitcoin dar
 dcmtk docbook-xsl dpkg-perl harfbuzz-icu texlive-bin libdebuginfod elfutils
-libdwarf libtool check` (histórico; sustituido por el TSV vigente de 13
-lotes tras la segunda tanda).
+libdwarf libtool check` (histórico; sustituido por el TSV vigente de 6
+lotes tras el lote 9).

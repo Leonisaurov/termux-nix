@@ -4,29 +4,33 @@ Estado: **implementado, integrado en el flake y validado en AVD Android
 x86_64**. Contexto de derivación con `appendContext`/`inputDrvs` verificado en
 CI (`flake-eval` runs `50139759319`/`50154723369`, `eval-smoke FAILS=0`) y
 flujo publicado completo validado en AVD (`mode=m15` run `50198793747`, commit
-`f5ac066`, bootstrap `m18`, **`FAILS=0`**). El runner `mode=m15` valida el
-flujo del usuario final **exclusivamente desde el flake publicado por
-`tarball+https`** (sin copia de `nix/termuxpkgs` del checkout): metadata,
+`f5ac066`, bootstrap `m18`, **`FAILS=0`**). Validación final de plantillas de
+lenguajes en AVD: `mode=m15` **`50229981149` success `FAILS=0`** (snapshot
+`01aca19b…`, `termuxpkgsSha256=06b47de1…`): C/C++/Autotools/CMake/
+Meson(`recipes.meson` 1.12.1)/Python y **Rust/Cargo, Go, Node.js y
+Java/OpenJDK 21 y 17** con ejecución real, verificación ELF/RUNPATH/wrapper y
+sin `.deb` nuevos; `npm` queda `SKIP` honesto (no está en el flake publicado).
+Runs previos de diagnóstico (`50226431261` Node PASS/Go warning y
+`50228247668` Go interpolación Nix) son históricos. El runner `mode=m15`
+valida el flujo del usuario final **exclusivamente desde el flake publicado
+por `tarball+https`** (sin copia de `nix/termuxpkgs` del checkout): metadata,
 `flake show/check/run`, `flake init -t <publicado>#<plantilla>`, `flake lock`
 con `narHash`, `nix build`/ejecución, `nix develop`, `print-dev-env --json`,
 reutilización del store, y proyectos reales C, C++, Autoconf/Automake
-(`autoreconf -fi`+`./configure`+`make install`), CMake y Meson/Ninja (receta
+(`autoreconf -fi`+`./configure`+`make install`), CMake, Meson/Ninja (receta
 `termuxpkgs.recipes.meson` con sdist fijado de PyPI por URL+sha256 y python
-del catálogo). Plantillas Rust/Cargo, Go, Node.js y Java/OpenJDK
-**implementadas** en `nix/termuxpkgs/templates/` y expuestas en el flake;
-su validación en `mode=m15` requiere publicar un snapshot nuevo (los
-requisitos del snapshot y el estado del catálogo están en la sección
-«Plantillas de lenguajes»). El workflow calcula `M15_EXPECT_TERMUXPKGS_SHA256`
-(`scripts/termuxpkgs-hash.py`) y el script compara el hash del árbol
-`termuxpkgs` publicado (`termuxpkgs.sha256` y `lib.termuxpkgsBundle`): si el
-snapshot publicado es anterior al commit, **falla claro**; por eso `mode=m15`
-exige publicar un snapshot nuevo antes de lanzar el AVD.
+del catálogo), Rust, Go, Node y Java. El workflow calcula
+`M15_EXPECT_TERMUXPKGS_SHA256` (`scripts/termuxpkgs-hash.py`) y el script
+compara el hash del árbol `termuxpkgs` publicado (`termuxpkgs.sha256` y
+`lib.termuxpkgsBundle`): si el snapshot publicado es anterior al commit,
+**falla claro**; por eso `mode=m15` exige publicar un snapshot nuevo antes de
+lanzar el AVD.
 El store inicial no trae raíces del toolchain: `nix build` resuelve
 toolchain/sysroot/resource/libc++ automáticamente desde la cache firmada
 (`require-sigs`, sin prefetch manual ni sysroot en `$HOME`, sin `.deb` nuevos),
-y los binarios C/C++/Autotools/CMake/Meson ejecutan sin `LD_LIBRARY_PATH`
-extra y sin RUNPATH ajeno a `$ORIGIN`/store. La plantilla Python
-(`buildPythonApplication`) está publicada desde el commit `6489b06` y
+y los binarios C/C++/Autotools/CMake/Meson/Rust/Go/Node/Java ejecutan sin
+`LD_LIBRARY_PATH` extra y sin RUNPATH ajeno a `$ORIGIN`/store. La plantilla
+Python (`buildPythonApplication`) está publicada desde el commit `6489b06` y
 validada en AVD por `mode=m15` runs `50202722848` y `50209211898`
 (`FAILS=0`: wrapper con `readlink` para symlinks, ejecución directa y por
 symlink `termuxpkgs-python-ok` sin `LD_LIBRARY_PATH`). El teléfono físico
@@ -444,23 +448,21 @@ invoca `nix/termuxpkgs/tests/eval-smoke.sh`.
 
 ## Plantillas de lenguajes (Rust/Cargo, Go, Node.js/npm, Java/OpenJDK)
 
-Estado: **implementadas y empaquetadas** en `nix/termuxpkgs/templates/`,
-expuestas por `gen-flake.py`; **sin PASS de M15 todavía**. Último run AVD
-`mode=m15` `50220523933` (snapshot publicado nuevo, `termuxpkgs` hash
-`ca17ddcf…`, 2629 paquetes): PASS en C/C++/Autotools/CMake/Meson/Python/
-Rust/Java 21 y 17; **FAIL en Go** (`android/amd64 requires external (cgo)
-linking, but cgo is not enabled`, ya corregido con `CGO_ENABLED=1`,
-`-tags netgo` y el `CC` wrapper del termuxpkgs) y **FAIL en Node** (el
-`nix build` terminó con segfault de `nix` en `libc.so` sin log visible según
-logcat del AVD; `build_template` ahora imprime `rc`, `wc -c` y `cat` de
-stderr/stdout incluso si están vacíos, y la plantilla node ajusta sus
-dependencias de runtime del wrapper). Se requiere publicar snapshot nuevo y
-repetir M15; no se declara PASS hasta ese run.
+Estado: **implementadas, empaquetadas y validadas en AVD `mode=m15`**
+(`50229981149` **success `FAILS=0`**, snapshot `01aca19b…`,
+`termuxpkgsSha256=06b47de1…`) en `nix/termuxpkgs/templates/`, expuestas por
+`gen-flake.py`: C/C++/Autotools/CMake/Meson/Python más **Rust/Cargo, Go,
+Node.js y Java/OpenJDK 21 y 17** con construcción y ejecución reales,
+verificación ELF/RUNPATH/wrapper y sin `.deb` nuevos; `npm` `SKIP` honesto
+(no está en el flake publicado). Histórico de diagnóstico: `50226431261`
+(Node PASS, warning Go) y `50228247668` (interpolación Nix en Go), superados
+por `50229981149`.
 
 Catálogo publicado x86_64 consultado para esta implementación (`cache/x86_64/catalog.tsv`
 y snapshot `termux-flake.tar.gz` con `catalog.json`: 2466 paquetes,
-`generated=2026-12-17T04:46:34Z`; consulta histórica previa a la segunda
-tanda B16, cuyo snapshot vigente expone 2549 paquetes/515 gaps):
+`generated=2026-12-17T04:46:34Z`; consulta histórica previa a B16; el snapshot
+del run M15 es `01aca19b…` y el corte B16 lote 9 es `709453f2` con 2829
+expuestos):
 
 | Herramienta | En flake publicado | Detalle |
 | --- | --- | --- |
@@ -487,36 +489,33 @@ Implementación:
   `TMPDIR`/`GOTMPDIR` en subdirectorio del build, `GOTOOLCHAIN=local`,
   `GOPROXY=off`, `CGO_ENABLED=1` (Android exige enlazado externo cgo: con
   `CGO_ENABLED=0` falla `requires external (cgo) linking`), `CC` del
-  termuxpkgs (clang+sysroot+lld) y `go build -trimpath -mod=vendor` sin red;
-  binario `tp-go` con marcador `termuxpkgs-go-ok`. Simulación en host con
-  `GOOS=android GOARCH=amd64 CGO_ENABLED=1 CC=clang` y `-tags netgo`:
-  compila y llega al enlazador externo `clang` (en host solo falta `-llog`
-  porque no hay sysroot Android; en Termux lo aporta el sistema/sysroot).
-  Sin `netgo`, el host glibc falla por la firma POSIX de `getnameinfo`;
-  Bionic define `size_t` para `hostlen` (cabecera NDK de `ndk-sysroot`), que
-  es lo que espera `net/cgo_resold.go` de Go.
+  termuxpkgs (clang+sysroot+lld) y `CGO_CFLAGS`/`CGO_CXXFLAGS` con
+  interpolación Nix escapada (`482c483`), `go build -trimpath -mod=vendor`
+  sin red; binario `tp-go` con marcador `termuxpkgs-go-ok`. En AVD
+  `50229981149` Go pasa construcción/ejecución real con cgo y wrapper;
+  diagnóstico host previo (`GOOS=android GOARCH=amd64 CGO_ENABLED=1
+  CC=clang -tags netgo`) confirmó la firma Bionic de `getnameinfo`.
 - `templates/node`: `package.json` y `package-lock.json` (lockfileVersion 3)
-  con dependencia npm real `ms` 2.1.3; el tarball de registry se vendoriza
-  (`vendor/ms-2.1.3.tgz.b64`, base64 del tarball real; misma integridad
-  `sha512` que el lockfile) y `verify.js` lo comprueba offline; el build
-  reconstruye el tarball con `base64 -d`, lo extrae y ejecuta Node sin red ni
-  npm. Wrapper `tp-node` con `LD_LIBRARY_PATH` al store de
-  `nodejs` y sus deps directas/transitivas (`libc++`, `openssl`, `openssl3`,
-  `ca-certificates`, `c-ares`, `libicu`, `libsqlite`, `zlib`, `libffi`,
-  `resolv-conf`) y soporte de symlink. Si `catalog.npm` existiera en un
-  snapshot futuro, la plantilla sigue funcionando igual (dependencia fijada);
-  M15 avisa que npm no se ejecuta en AVD (sin caché/red para `npm ci`). El
-  fallo de `nix build` observado en `50220523933` fue un segfault de Nix en
-  `libc.so` (sin salida de error); pendiente de confirmar con el diagnóstico
-  nuevo en el próximo run.
+  con dependencia npm real `ms` 2.1.3; el tarball de registry se vendoriza en
+  base64 (`vendor/ms-2.1.3.tgz.b64`, misma integridad `sha512` que el
+  lockfile) y `verify.js` lo comprueba offline; el build reconstruye el
+  tarball con `base64 -d`, lo extrae y ejecuta Node sin red ni npm. Wrapper
+  `tp-node` con `LD_LIBRARY_PATH` al store de `nodejs` y sus deps
+  directas/transitivas (`libc++`, `openssl`, `openssl3`, `ca-certificates`,
+  `c-ares`, `libicu`, `libsqlite`, `zlib`, `libffi`, `resolv-conf`) y
+  soporte de symlink. En AVD `50229981149` Node pasa construcción y
+  ejecución real (base64/wrapper); `npm` no se ejecuta en AVD y se reporta
+  `SKIP` honesto (no está en el flake publicado; sin caché/red para `npm
+  ci`). Si `catalog.npm` existiera en un snapshot futuro, la plantilla sigue
+  funcionando igual (dependencia fijada).
 - `templates/java`: `src/Main.java` compila con `javac` y empaqueta con
   `jar --create --main-class Main`; wrapper `tp-java` ejecuta
   `$jdk/lib/jvm/java-<ver>-openjdk/bin/java -jar` con `JAVA_HOME` y
   `LD_LIBRARY_PATH` a las librerías del JDK y deps del catálogo. El paquete
   por defecto usa `openjdk-21` si está expuesto (si no `openjdk-17`), y el
   flake expone además `packages.<system>.openjdk17` y `.openjdk21` cuando
-  existen; M15 valida el default y la variante `openjdk17` si ambos están en
-  el snapshot.
+  existen; M15 `50229981149` validó **Java/OpenJDK 21 y 17** con ejecución
+  real y verificación ELF/RUNPATH/wrapper.
 - `examples/hello-rust`, `examples/hello-go`, `examples/hello-node`,
   `examples/hello-java`: copias sincronizadas de las plantillas (tests
   comparan bytes); también se copian con `termuxpkgs/` y se exponen en
@@ -545,7 +544,7 @@ sandbox, verificadas con Nix 2.36 real.
 | Derivaciones nativas reales | `mkDerivation` produce `.drv` con `derivation` nativo, builder bash del store, `system = <arch>-android`, con `inputDrvs` reales del catálogo | **Validado en AVD** (`49965058332` y `50154403273` históricos; flujo publicado `50198793747`/`50202722848`/`50209211898`, `mode=m15`, `FAILS=0`); CI `eval-smoke` (`50139759319`/`50154723369`/`50202187634`/`50203978189`) comprueba contexto `appendContext`, `inputDrvs` de hello y `meta` sin contexto |
 | `mkDerivation` | `pname/version/src/patches/inputs/flags/outputs/meta/passthru/dont*` y `overrideAttrs` evaluables | **Validado** en AVD run `49965058332` y CI run `49947196039` |
 | `mkShell` | `mkShell` evalúa como derivación con `shellHook`; `nix develop` funcional | **Validado** en AVD run `49965058332` y en `mode=m15` `50198793747`/`50202722848` (`nix develop` y `print-dev-env --json` con 68 variables): coreutils en PATH y `shellHook` |
-| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y ELF ejecuta sin `LD_LIBRARY_PATH` ni RUNPATH mutable | **Validado en AVD x86_64**: `50154403273` (mecanismo declarativo previo) y flujo exclusivamente publicado `50198793747` (`f5ac066`, m18, `FAILS=0`): store inicial sin raíces del toolchain, materialización automática desde cache firmada sin `.deb` nuevos, C real con biblioteca dinámica (`tp-c`), C++ con libc++ (`tp-cxx`), Autoconf/Automake (`autoreconf -fi`+`./configure`+`make install`), CMake real, Meson/Ninja con `recipes.meson` 1.12.1 pin sha256 y Python (`50202722848`/`50209211898`); RUNPATH solo `$ORIGIN`/store. Mecanismo previo con prefetch manual en `50007064564` (histórico). M15 en aarch64/teléfono y 16 KiB pendientes (base M13/m18 del teléfono validada) |
+| Toolchain | `clang`/`binutils`/`pkg-config`/`patchelf` del catálogo construyen un binario Bionic y ELF ejecuta sin `LD_LIBRARY_PATH` ni RUNPATH mutable | **Validado en AVD x86_64**: `50154403273` (mecanismo declarativo previo) y flujo exclusivamente publicado `50198793747` (`f5ac066`, m18, `FAILS=0`): store inicial sin raíces del toolchain, materialización automática desde cache firmada sin `.deb` nuevos, C real con biblioteca dinámica (`tp-c`), C++ con libc++ (`tp-cxx`), Autoconf/Automake (`autoreconf -fi`+`./configure`+`make install`), CMake real, Meson/Ninja con `recipes.meson` 1.12.1 pin sha256 y Python (`50202722848`/`50209211898`); RUNPATH solo `$ORIGIN`/store. Plantillas Rust/Go/Node/Java/OpenJDK 21 y 17 validadas en `mode=m15` `50229981149` (`FAILS=0`, snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`; `npm` SKIP honesto). Mecanismo previo con prefetch manual en `50007064564` (histórico). M15 en aarch64/teléfono y 16 KiB pendientes (base M13/m18 del teléfono validada) |
 | Entornos de desarrollo | `devShells` con cierre de inputs y `shellHook` | **Validado** en AVD (`49965058332`, `50007064564` históricos; `50198793747`/`50202722848` flujo publicado): `nix develop` de `mkShell` con bash/coreutils en PATH y `shellHook`; `print-dev-env --json` (68 variables); C/make/Makefile reales validados |
 | Build focalizado | construir un paquete propio concreto sin recompilar el catálogo y reutilizando la cache firmada | **Validado en AVD x86_64** (`50007064564` y flujo publicado `50198793747`/`50202722848`/`50209211898`): build C/C++/Autotools/CMake/Meson/Python desde fuentes con el toolchain del catálogo sin recompilar el catálogo; derivación trivial y `mkShell` también; aarch64/teléfono y paquetes del catálogo siguen S1 |
 | Reutilización de cachés | las fachadas siguen sustituyéndose por el mismo `outPath` firmado (`require-sigs`) | **Preservado**: fachadas y `gen-flake.py` mantienen el mismo outPath firmado; añaden `packages.tsv`, `termuxpkgs/`, `templates/`, `apps`, `devShells` y `lib.termuxpkgs` sin `.deb` en evaluación; reutilización de store verificada en `50198793747` (mismo outPath, sin descargas) |
@@ -559,14 +558,13 @@ sandbox, verificadas con Nix 2.36 real.
   Automake, CMake, Meson/Ninja, `nix develop`, `print-dev-env --json`,
   `nix run #hello`, `flake check` con build real de checks canario y
   reutilización de store; plantilla Python validada en `50202722848` y
-  `50209211898` (también por symlink). Quedan pendientes: aarch64 en AVD,
-  M15/16 KiB en teléfono (la matriz base M13/m18 del teléfono se validó el
-  2026-12-18 con `FAILS=0`) y validación M15 de las plantillas
-  Rust/Go/Node/Java (implementadas y con snapshot nuevo pendiente; el
-  snapshot publicado actual ya expone `rust`/`rust-std-*`, `golang`,
-  `nodejs`/`nodejs-lts`, `openjdk-17` y `openjdk-21`, pero no `npm`) y build
-  de checks del catálogo completo (hoy solo canarios en AVD y `--no-build` en
-  CI).
+  `50209211898` (también por symlink). Plantillas Rust/Go/Node/Java/OpenJDK
+  21+17 **validadas en AVD `mode=m15` `50229981149`** (snapshot `01aca19b…`,
+  `termuxpkgsSha256=06b47de1…`, `FAILS=0`, sin `.deb` nuevos; `npm` SKIP
+  honesto). Quedan pendientes: aarch64 en AVD, M15/16 KiB en teléfono (la
+  matriz base M13/m18 del teléfono se validó el 2026-12-18 con `FAILS=0`) y
+  build de checks del catálogo completo (hoy solo canarios en AVD y
+  `--no-build` en CI).
 - **Relocalización del toolchain (validada en AVD x86_64 `50154403273`/`50198793747`)**:
   las rutas del catálogo son S1 (`RUNPATH=$PREFIX/lib`); `termuxpkgs` exporta
   `LD_LIBRARY_PATH` con el cierre en store, cuyas rutas llevan contexto Nix y

@@ -1160,6 +1160,7 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "artifactSha256", "50217416621", "static:autonomous",
             "P1-publicado", "termux#s2-ripgrep",
             "nix store verify --sigs-needed 1",
+            "50220527508", "50218401752", "50222568419", "5l6kwj5i",
         ):
             self.assertIn(needle, text)
         self.assertNotIn("nix copy --no-recursive", text)

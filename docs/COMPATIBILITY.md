@@ -62,28 +62,32 @@ Estado de ejecución CI citado en esta actualización (corte `7d4a437`,
   `m13` reconstruido en runs `50141910958` (x86_64, sha256 `77f7f708…`) y
   `50141918414` (aarch64, sha256 `81c1deed…`).
 
-Estado vigente (corte 2026-12-18, segunda tanda, bootstrap `m18` x86_64
-`397a4624…b004` / aarch64 `2d9bb67e…1094`):
+Estado vigente (corte 2026-12-18 final, bootstrap `m18` x86_64 `397a4624…b004`
+/ aarch64 `2d9bb67e…1094`):
 
 - **AVD x86_64 Android 13**: `mode=full` `50153305530` (`FAILS=0`, fase D
   v1→v2/conffiles/migración/GC/concurrencia); `mode=bench` `50194438466`
   (`BENCH OK`: `pkg_upgrade_noop` 0.370/0.386 s, `activation_noop` 0.328 s,
   `pkg_install_hello_cold` 8.202 s, `pkg_install_ripgrep_cold` 6.565 s,
-  `nix_profile_add_ripgrep` 4.697 s); `mode=m15` `50198793747`, `50202722848`
-  y `50209211898` (`FAILS=0`, flake publicado `tarball+https`: C/C++/
-  Autotools/CMake/Meson/Python, `print-dev-env --json` 68 variables, wrapper
-  Python por symlink, snapshot `54c13c4d…`); plantillas Rust/Go/Node/Java
-  implementadas (`7e14176`/`72fa827`) pendientes de M15 con snapshot nuevo;
-  `mode=s2` `50197791076` (`FAILS=0`, P1 histórico en x86_64 4 KiB):
-  `s2-ripgrep` `verified-s2` histórico invalidado por binding al fijar
-  patchelf 0.19.3 (`38861b17…`/`3acab15a…`), queda `static:autonomous`;
-  `s2-zlib` clasificando `autonomous` pendiente de P1 (run `50217416621`
-  falló solo por exigir `path-adaptable`; corregido, pendiente de nuevo run);
-  ningún `verified-s2` vigente; `mode=smoke` 16 KiB `50205220141` (`FAILS=0`,
-  fallback `run-as`); APK master `e2b18af…` verificada en `50216747519`
-  (ELF ≥16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`), smoke falló por
-  DNS/apt `termux-prepare.sh`, corregido `31f5e6a`; rerun `50217694942` en
-  curso (sin PASS).
+  `nix_profile_add_ripgrep` 4.697 s); `mode=m15` `50198793747`, `50202722848`,
+  `50209211898` y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`,
+  `termuxpkgsSha256=06b47de1…`): C/C++/Autotools/CMake/Meson/Python y
+  Rust/Go/Node/Java 21 y 17 reales, verificación ELF/RUNPATH/wrapper y sin
+  `.deb` nuevos (`npm` SKIP honesto); `mode=s2` **`s2-ripgrep` `verified-s2`
+  vigente x86_64 4 KiB** (binding `5l6kwj5i…`, `narHash
+  sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`, build
+  `50218401752`, P1 `50220527508` `FAILS=0`,
+  `s2-package` `50222568419` success `autonomy=verified-s2`/`bindingMatches=
+  true`; cache S2 x86_64 4509/aarch64 4775 narinfos; `s2-zlib`
+  `verified:false`/`static:autonomous` pendiente P1 específico). Histórico
+  `50197791076` (`FAILS=0`, P1 previo) invalidado por patchelf/cambio de
+  receta. `mode=smoke` 16 KiB: fallback `50205220141` (`FAILS=0`); APK master
+  `e2b18af…` build/verify `50216747519` y smoke **`50217694942` success
+  `FAILS=0`** (`PAGE_SIZE=16384`, `manual=0`, Nix 2.36, prefetch local, copy
+  firmado de hello desde cache y ejecución, flake search); `mode=full` master
+  `50218435443`/`50225103074`: **69 PASS** Fases A/B/C y kernel panic/reboot
+  AVD ps16k en `nix flake check local trivial` (emulación, no FAIL de
+  aserción); `50219448508` HTTP 429 Maven Central (externo).
 - **Teléfono físico aarch64 SM-G781U** (Android 13 SDK 33, aarch64, SELinux
   Enforcing verificado por adb shell, Seccomp 2, PAGE_SIZE 4096): bootstrap
   `m18` aarch64 `2d9bb67e…1094` instalado por swap firmado (prefijo anterior
@@ -101,26 +105,24 @@ Estado vigente (corte 2026-12-18, segunda tanda, bootstrap `m18` x86_64
   profile add 20.657 s; más lento que AVD; scripts bootstrap m18 sin
   optimizaciones `5731c56`). Límite: actualización real v1→v2 sobre perfil
   compartido verificada en AVD x86_64 (fase E `50153305530`); en teléfono fue
-  `nix profile upgrade --all` no-op. M15/S2P1/16 KiB en teléfono pendientes.
-- **CI Linux**: `remote-flake` `50210051238` (`FAILS=0 SKIPS=0`, agregador
-  `e16c22a3…`, snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`) es
-  el último run verde del estado previo; `audit-retention`, retención
-  cableada en publish, snapshot firmado gateado, `git+https` y par de
-  versiones históricas implementados con tests offline, **pendientes de run
-  nuevo de `remote-flake`** (sin PASS nuevo). `flake-eval`
+  `nix profile upgrade --all` no-op. M15/S2-zlib P1/16 KiB en teléfono pendientes.
+- **CI Linux**: `remote-flake` **`50219656058` (`FAILS=0 SKIPS=0`)**:
+  agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`, coherencia,
+  `git+https://github.com/NixOS/templates`, par `ruff 0.17.7`/`0.17.8`,
+  snapshot firmado/índice archivado, actualización independiente aarch64 y
+  auditoría de retención en job aparte; `50210051238` es histórico previo.
+  B13/B14 siguen abiertos como infraestructura. `flake-eval`
   `50202187634`/`50203978189`, `lint` `50202187846`/`50203079433`,
-  `s2-package` `50199845957`/`50202187561` y `publish`
-  `50203067239`/`50205254288`/`50208554143` success.
-- **Catálogo B16 (segunda tanda)**: lote 1 `catalog` `50213437952` (40/40, 34
-  paths nuevos) + `publish` `50214777980` (snapshot `97b47953…`, agregador
-  `b08c04b4…`); lote 2 `catalog` `50215390219` (40/40, 40 paths nuevos) +
-  `publish` `50216265744` (snapshot `5faa98d4…`, agregador `fc891af4…`);
-  brecha **2549 expuestos, 515 gaps (todos mismatch), 13 lotes** en el corte
-  de lotes 1+2 (`2e7ba02`, `ci/catalog-batches-x86_64.tsv`); lote 3
-  `50216959137` en curso en el encargo (sin PASS/FAIL); `main` posterior
-  (`9296662`) tras lote 3: **2589 expuestos, 475 gaps, 12 lotes**. Histórico:
-  primera tanda 2466/598/15; auditoría inicial 2410/654/17; lote 3 sin log de
-  run adjunto en repo.
+  `s2-package` `50199845957`/`50202187561`/`50222568419` y `publish`
+  `50203067239`/`50205254288`/`50208554143`/`50230012487` success.
+- **Catálogo B16 (segunda tanda)**: lotes 1..9 publicados, 40/40 cada uno
+  (lote 1 `50213437952` 34 paths nuevos; 2..9 40 paths nuevos):
+  snapshots `97b47953…`→`5faa98d4…`→`88fec2b9…`→`3d749964…`→`b0a13160…`→
+  `f03a687d…`→`50288166…`→`79af581e…`→`709453f2…`; **2829 expuestos, 235
+  gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`); lote 10 `50231006292`
+  en curso (sin resultado). Snapshot aarch64 `1773173c…` (`publish`
+  `50230012487`) con nuevas plantillas/S2. Histórico: 2549/515/13,
+  2589/475/12, 2466/598/15 y 2410/654/17.
 
 ## Distinciones obligatorias (no mezclar niveles)
 
@@ -152,8 +154,10 @@ Estado vigente (corte 2026-12-18, segunda tanda, bootstrap `m18` x86_64
    el binario Bionic de Termux bajo `run-as`, pero **no reproduce** el seccomp
    del teléfono (`BLOCKERS.md:29`; `PROGRESS.md:2126-2140`); los modos
    `full`/`bench`/`m15`/`s2` se ejecutaron en AVD x86_64
-   (`50153305530`/`50194438466`/`50198793747`/`50197791076`) y el 16 KiB solo
-   con fallback bajo `run-as` en AVD emulado (`50205220141`).
+   (`50153305530`/`50194438466`/`50198793747`/`50229981149`, y `s2`
+   vigente `50220527508`, histórico `50197791076`) y el 16 KiB con fallback
+   bajo `run-as` (`50205220141`) y smoke de APK master `50217694942` en AVD
+   emulado.
 4. **Termux Runtime/DroidLoom ≠ teléfono.** Termux Runtime es un host Linux
    (nivel 2, `TESTING.md:8-13`); DroidLoom tiene SELinux deshabilitado y kernel
    del host (`docs/ANDROID-CONSTRAINTS.md:111-129`);
@@ -166,7 +170,7 @@ Estado vigente (corte 2026-12-18, segunda tanda, bootstrap `m18` x86_64
 | --- | --- | --- | --- | --- |
 | `nix build` (flake/cache y build local) | **compatible parcialmente** | Flake: `ci/flake-eval.sh:117-147`, run `49947196039` (x86_64/aarch64, head `366f0c0`); AVD `ci/android-smoke.sh:94-104` (`49931016196`, `49932775844`); **M15 build real en AVD desde flake publicado** `50198793747`/`50202722848`/`50209211898` (C/C++/Autotools/CMake/Meson/Python con el toolchain del catálogo; ELF ejecuta; previo con prefetch manual `50007064564`, histórico); legacy `PROGRESS.md:58-67`; `TESTING-RESULTS.md:20,47` | CI Linux (Nix oficial Ubuntu x86_64/aarch64), AVD Android x86_64, Termux Runtime x86_64 | `nix build termux#hello` sustituye el path firmado; M15 construye derivaciones propias en AVD x86_64 con el toolchain del catálogo desde la cache firmada; los paquetes publicados del catálogo siguen siendo S1 (`.deb`) y no hay build nativo de recetas del catálogo en Android ni aarch64/teléfono. |
 | `nix run` | **compatible y verificada** | `ci/android-smoke.sh:105-112`; `PROGRESS.md:2354-2359` (AVD smoke `49931016196`, final `49932775844`); `scripts/gen-flake.py:371-387` (`apps`); `ci/flake-eval.sh:51-59` + run `49947196039` (`nix flake show` PASS); AVD `mode=full` `49985348325`/`50008970975` y `mode=m15` `50198793747` (`nix run termux#hello`) | AVD Android x86_64, CI Linux (exposición de `apps`) | Verificado `nix run termux#hello` en AVD M12 y en `mode=full`/`mode=m15` con bootstrap m13/m18; teléfono/aarch64 pendientes. |
-| `nix shell` | **compatible y verificada** | `ci/flake-eval.sh:213-220`; run `49947196039` (x86_64/aarch64); AVD `mode=full` `49985348325` (`nix shell termux#hello --command hello` en fase C) y `mode=s2` `50197791076` (`nix shell <adaptado>`); `docs/ANDROID-VALIDATION.md` | CI Linux (Nix oficial Ubuntu), AVD Android x86_64 | En CI evalúa/construye el entorno y ejecuta `/bin/true`; en AVD x86_64 se ejecutó `nix shell` con hello y con el adaptado S2; teléfono/aarch64 pendientes. |
+| `nix shell` | **compatible y verificada** | `ci/flake-eval.sh:213-220`; run `49947196039` (x86_64/aarch64); AVD `mode=full` `49985348325` (`nix shell termux#hello --command hello` en fase C), `mode=s2` histórico `50197791076` y vigente `50220527508` (`nix shell <adaptado>` / `rg` en `env -i`); `docs/ANDROID-VALIDATION.md` | CI Linux (Nix oficial Ubuntu), AVD Android x86_64 | En CI evalúa/construye el entorno y ejecuta `/bin/true`; en AVD x86_64 se ejecutó `nix shell` con hello y con el adaptado S2; teléfono/aarch64 pendientes. |
 | `nix develop` | **compatible y verificada** | Comando `src/nix/develop.cc:765`; `devShells.default` condicional en `scripts/gen-flake.py`; `mkShell` en `nix/termuxpkgs`; **`nix develop (mkShell)` PASS en AVD** runs `49965058332`, `50007064564`, `50154403273`, `50198793747`, `50202722848`/`50209211898` (bash/coreutils en PATH, `shellHook`, `print-dev-env --json` con 68 variables); `docs/TERMUXPKGS.md`; CI `49947196039`/`50139759319`/`50154723369` | AVD Android x86_64, CI Linux (evaluación) | Verificado en AVD x86_64 con `mkShell` propio y en M15 desde flake publicado (C/C++/Autotools/CMake/Meson/Python, `nix develop` y `print-dev-env --json`); aarch64/teléfono pendientes. |
 | `nix repl` | **compatible y verificada** | `TESTING-RESULTS.md:36`; `PROGRESS.md:89-98` (suite y PoC) | Termux Runtime x86_64 | Verificado `nix repl` con readline y `1+1 -> 2`; sin prueba en teléfono/AVD. El test `simple` del harness tiene un grep propio fallido (`TESTING-RESULTS.md:74-76`). |
 | `nix eval` | **compatible y verificada** | `TESTING-RESULTS.md:19`; `PROGRESS.md:65,2004,2038`; `dev/device-validate-m11.sh:30`; `ci/flake-eval.sh:105-115,226-236`; run `49947196039` (`nix eval` de `termuxpkgs`: import, mkDerivation `.drvPath`, mkShell, callPackage, overlays PASS en CI) | Termux Runtime, teléfono físico (aarch64), CI Linux | Verificado `1+1 -> 2`, metadatos del flake, eval con GC pesado en el teléfono y evaluación de `termuxpkgs` en CI; la evaluación de `mkDerivation` no es un build real. |
@@ -199,7 +203,7 @@ nueva se anota cuando termine el run.
 | Funcionalidad | Clasificación | Evidencia (archivo:línea / run) | Entorno verificado | Notas / límites |
 | --- | --- | --- | --- | --- |
 | `nix profile add` | **compatible y verificada** | AVD x86_64 run `49985348325` (`FAILS=0`): `nix profile add termux#ripgrep` + `rg` inmediato, `pkg list-installed`, perfil adicional `--profile`; CI `ci/flake-eval.sh` run `49947196039`; teléfono físico m18 `nix profile add/remove/rollback` y perfil adicional (`dev/device-validate-m13.sh --with-interrupt`, `FAILS=0`, 63 PASS, 1 SKIP; log `$HOME/m18-validate/validate-clean.log`); `tests/test_m13_profile.py`; parche 0008 `scripts/termux-nix-profile-hook` | AVD Android x86_64, CI Linux (x86_64/aarch64), Termux Runtime x86_64, teléfono físico aarch64 | Verificado en perfil compartido + hook 0008 con activación inmediata y en teléfono físico m18; M15/S2 P1 en teléfono pendientes. |
-| `nix profile remove` | **compatible y verificada** | AVD x86_64 run `49985348325`: `nix profile remove hello` + `pkg list-installed` sin hello y `pkg remove ripgrep` + ausencia en `nix profile list`/PATH; teléfono físico m18: `nix profile remove/rollback`, `pkg remove`/rollback y `pkg rollback ripgrep` (`dev/device-validate-m13.sh --with-interrupt`, `FAILS=0`; log `$HOME/m18-validate/validate-clean.log`); CI `49947196039`; `tests/test_m13_profile.py` | AVD Android x86_64, CI Linux (x86_64/aarch64), teléfono físico aarch64 | Eliminación cruzada real verificada con `pkg` en AVD y teléfono físico m18; M15/S2P1/16 KiB en teléfono pendientes. |
+| `nix profile remove` | **compatible y verificada** | AVD x86_64 run `49985348325`: `nix profile remove hello` + `pkg list-installed` sin hello y `pkg remove ripgrep` + ausencia en `nix profile list`/PATH; teléfono físico m18: `nix profile remove/rollback`, `pkg remove`/rollback y `pkg rollback ripgrep` (`dev/device-validate-m13.sh --with-interrupt`, `FAILS=0`; log `$HOME/m18-validate/validate-clean.log`); CI `49947196039`; `tests/test_m13_profile.py` | AVD Android x86_64, CI Linux (x86_64/aarch64), teléfono físico aarch64 | Eliminación cruzada real verificada con `pkg` en AVD y teléfono físico m18; M15/S2-zlib P1/16 KiB en teléfono pendientes. |
 | `nix profile rollback` | **compatible y verificada** | AVD x86_64 run `49985348325`: `nix profile rollback` restaura hello y ejecuta; `pkg remove hello`+`pkg rollback` cruzan; teléfono físico m18: `nix profile rollback`/`pkg rollback` (incl. ripgrep) pasan en `dev/device-validate-m13.sh --with-interrupt` (`FAILS=0`; log `$HOME/m18-validate/validate-clean.log`); CI `ci/flake-eval.sh` run `49947196039`; `tests/test_m13_profile.py` | AVD Android x86_64, CI Linux (x86_64/aarch64), Termux Runtime x86_64, teléfono físico aarch64 | Rollback nativo sobre perfil compartido con activación inmediata en AVD y teléfono m18. |
 | `nix profile list` | **compatible y verificada** | AVD x86_64 run `49985348325`: `nix profile list` sin `--profile` y `--json` válido con hello; teléfono físico m18: perfil compartido y `nix profile list` en `dev/device-validate-m13.sh --with-interrupt` (`FAILS=0`; log `$HOME/m18-validate/validate-clean.log`); CI `49947196039`; `scripts/termux-nix`; `tests/test_m13_profile.py` | AVD Android x86_64, CI Linux (x86_64/aarch64), Termux Runtime x86_64, teléfono físico aarch64 | Incluye perfil por defecto `$HOME/.nix-profile` y migración implícita del perfil del bootstrap; verificado AVD y teléfono m18. |
 | `nix profile upgrade` | **compatible y verificada** | `src/nix/profile.cc:694-738`; `ci/cli-compat.sh` run `50139759319` (x86_64/aarch64): `nix profile upgrade --all` real con flake git local `1.0 -> 2.0` (path nuevo, `version=2.0`), `history` con 1.0/2.0 y aviso en paths no-flake; `tests/test_m13_profile.py`; AVD `50153305530` fase D valida `pkg install/upgrade/rollback`, `nix profile upgrade --all/rollback` con fixture `foo` v1/v2 y perfil adicional; teléfono físico m18: `nix profile upgrade --all` sobre perfil compartido rc=0 sin actualizaciones pendientes (log `$HOME/m18-validate/validate-clean.log`) | CI Linux (store lógico Termux); AVD x86_64; teléfono físico aarch64 (no-op) | `pkg` conserva procedencia flake; en `mode=full` `49985348325`/`50008970975` solo `pkg upgrade` no-op y `reinstall`; el fixture v1→v2 real se ejecuta en `ci/android-full.sh` fase D (`50153305530`) y también en teléfono se repitió no-op; la actualización real v1→v2 en perfil compartido no se repitió en teléfono. |
@@ -221,14 +225,14 @@ nueva se anota cuando termine el run.
 | `nix flake metadata` | **compatible y verificada (CI Linux)** | `ci/flake-commands.sh` run `50139759319` x86_64/aarch64: `metadata --json` de `path:` y del alias `termux` (`url`/`description`/`resolved`/`locked`/`locks`/`path`), salida humana y metadata con `flake.lock` | CI Linux | Nix 2.36 expone `locks` (contenido de `flake.lock`), no `inputs` top-level; sin prueba AVD/teléfono. |
 | `nix flake check` | **compatible y verificada** | `ci/flake-commands.sh` run `50139759319`: `nix flake check --no-build --offline` del catálogo (sin `.deb`, delta acotado) y flake trivial con `checks.<system>.trivial` (eval + build del check); `ci/android-full.sh` AVD runs `49985348325`/`50008970975`: `nix flake check` de flake trivial local; AVD `mode=m15` `50198793747`/`50202722848`: `nix flake check` del flake publicado con build real de checks canario | CI Linux x86_64/aarch64, AVD Android x86_64 | El del catálogo completo se evalúa con `--no-build` en CI (no reconstruye paquetes); el build real de checks canario y del check trivial se verificó en AVD/CI. |
 | `nix flake update` | **compatible y verificada (CI Linux)** | `ci/flake-commands.sh` run `50139759319`: fixture con inputs `path:`/`git+file://`/`tarball+file://`, `update <input>`, `--update-input` (alias 2.36) y update global actualizan `narHash`/`rev` y la evaluación; copia del flake del catálogo sin inputs: `flake update --offline` rc=0 | CI Linux x86_64/aarch64 | El flake del catálogo no declara inputs; el fixture prueba el flujo real. |
-| `nix flake lock` / lockfiles | **compatible y verificada** | `ci/flake-commands.sh` y `ci/flake-remote.sh` run `50139759319`: crea `flake.lock` con `narHash`/`rev`, segundo lock no lo cambia, pin por `rev`/`narHash` reproduce evaluación offline, metadata valida `locks.nodes`; inputs `path:`/`git+file://`/`tarball+file://`; M15 `50198793747`/`50209211898` valida lock de proyectos contra el flake publicado `tarball+https` con `narHash`; M16 `remote-flake` `50210051238` valida lock remoto del agregador `e16c22a3…` (snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`); teléfono físico m18: flake remoto `tarball+https` con `narHash` y jq desde caché firmada (log `$HOME/m18-validate/validate-clean.log`) | CI Linux x86_64/aarch64; AVD x86_64 M15; teléfono físico aarch64 | Consulta publicada y lock remoto validados en CI; en teléfono m18 se resolvió flake remoto `tarball+https` con `narHash`. `remote-flake` nuevo tras ampliaciones B13/B14 queda pendiente de run; lockfiles contra snapshots en AVD/teléfono pendientes. |
+| `nix flake lock` / lockfiles | **compatible y verificada** | `ci/flake-commands.sh` y `ci/flake-remote.sh` run `50139759319`: crea `flake.lock` con `narHash`/`rev`, segundo lock no lo cambia, pin por `rev`/`narHash` reproduce evaluación offline, metadata valida `locks.nodes`; inputs `path:`/`git+file://`/`tarball+file://`; M15 `50198793747`/`50209211898` valida lock de proyectos contra el flake publicado `tarball+https` con `narHash`; M16 `remote-flake` `50219656058` (`FAILS=0 SKIPS=0`) valida lock remoto del agregador `4ffa70a3…` (snapshots `88fec2b9…`/`79f753bf…`), `git+https://github.com/NixOS/templates` con `rev`/`narHash` y par histórico `ruff 0.17.7`/`0.17.8`; teléfono físico m18: flake remoto `tarball+https` con `narHash` y jq desde caché firmada (log `$HOME/m18-validate/validate-clean.log`) | CI Linux x86_64/aarch64; AVD x86_64 M15; teléfono físico aarch64 | Consulta publicada y lock remoto validados en CI (`50219656058`); en teléfono m18 se resolvió flake remoto `tarball+https` con `narHash`. Lockfiles contra snapshots en AVD/teléfono pendientes. |
 | `nix flake init` | **compatible y verificada (CI Linux)** | `ci/flake-commands.sh` run `50139759319`: `nix flake init -t path:flake#default` copia la plantilla byte a byte; evaluación offline del proyecto con `--override-input`; plantilla multiarch (`x86_64-android`/`aarch64-android`) | CI Linux x86_64/aarch64 | La plantilla usa inputs de dispositivo que en CI se fijan con `--override-input`; sin prueba AVD/teléfono. |
 | `nix flake new` | **compatible y verificada (CI Linux)** | `ci/flake-commands.sh` run `50139759319`: `nix flake new -t path:flake#default DIR` copia todos los ficheros byte a byte y `flake show` offline lista hello | CI Linux x86_64/aarch64 | Igual que `init`; en AVD/teléfono pendiente. |
 | `nix flake archive` | **compatible y verificada (CI Linux, `--to file://`)** | `ci/flake-commands.sh` run `50139759319`: `archive --json --to file://` de fixture (raíz + inputs, narinfos en destino) y del catálogo (solo fuente, sin `.deb`); `ssh://` no probado | CI Linux x86_64/aarch64 | — |
 | Inputs `path:` / flakes locales | **compatible y verificada** | `ci/flake-eval.sh:49,68,112,126` (`path:$flake_dir`); `scripts/build-bootstrap.sh:265-275`; `ci/android-smoke.sh:80-85`; `PROGRESS.md:2275-2278,2347-2351`; M15 `ci/android-m15.sh` usa el flake publicado por `tarball+https` | CI Linux (x86_64/aarch64), AVD Android x86_64 | Flake local sin inputs y registro local; en M15 el flujo de usuario entra por el flake publicado `tarball+https` con `narHash`. |
-| Inputs `git` / `git+file` / `git+https` | **compatible parcialmente (CI Linux, `git+file://`)** | `ci/flake-commands.sh` y `ci/flake-remote.sh` run `50139759319`: fixture git local con `rev`/`narHash`, lock/update/pin; `github:` probado en `flake-remote`; M15 `50198793747`/`50209211898` valida `tarball+https` del flake publicado; M16 `50210051238` lock remoto con `narHash`; `git+https://` explícito implementado en `ci/flake-remote-official.sh` con tests offline pero **pendiente de run nuevo** | CI Linux x86_64/aarch64 | `git+https://` explícito y AVD/teléfono sin ejecución nueva. |
+| Inputs `git` / `git+file` / `git+https` | **compatible y verificada (CI Linux)** | `ci/flake-commands.sh` y `ci/flake-remote.sh` run `50139759319`: fixture git local con `rev`/`narHash`, lock/update/pin; `github:` probado en `flake-remote`; M15 `50198793747`/`50209211898` valida `tarball+https` del flake publicado; M16 `50219656058` (`FAILS=0 SKIPS=0`): lock remoto con `narHash` y `git+https://github.com/NixOS/templates` con `type=git`, `rev` de 40 hex y `narHash` SRI | CI Linux x86_64/aarch64 | `git+https://` explícito validado en CI; AVD/teléfono sin prueba de `git+https`. |
 | Inputs `github:` / flakes de terceros (no nixpkgs) | **compatible y verificada (CI Linux)** | `ci/flake-remote.sh` run `50139759319`: input `github:NixOS/templates` resuelve `rev`/`narHash` (sin nixpkgs); fallo de red => SKIP honesto | CI Linux x86_64/aarch64 (red GitHub) | El registro de producción apunta solo a `termux` local; en AVD/teléfono sin probar. |
-| Flake remoto `github:` del catálogo combinado / pin por `narHash` | **compatible parcialmente (CI Linux; run verde del estado previo; ampliaciones pendientes de run)** | `docs/REMOTE-FLAKE.md`; `ci/flake-remote-official.sh` + `remote-flake` run `50210051238` (`FAILS=0 SKIPS=0`, estado previo): agregador `e16c22a3…`, snapshots inmutables `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`, firma `latest.json`, lock remoto con `narHash`, outPaths/`hello` multiarch, tarball inmutable, `flake check --all-systems` real, plantillas incl. `python`, recuperación histórica y actualización independiente aarch64; previos `50198801351`/`50202849360`/`50204027113`; implementados `audit-retention.py`, retención en publish, snapshot firmado gateado, `git+https` y par de versiones históricas (tests offline); teléfono m18 resolvió flake remoto `tarball+https` con `narHash` y jq firmado | CI Linux x86_64 (estado previo); teléfono físico aarch64 (flake remoto) | Ampliaciones nuevas de `remote-flake` **sin run nuevo tras el merge** (no se declara PASS nuevo); validación de runner Linux x86_64 no sustituye Android; B13/B14 siguen abiertos como infraestructura; validación del agregador en AVD/teléfono pendiente. |
+| Flake remoto `github:` del catálogo combinado / pin por `narHash` | **compatible y verificada (CI Linux)** | `docs/REMOTE-FLAKE.md`; `ci/flake-remote-official.sh` + `remote-flake` **`50219656058` (`FAILS=0 SKIPS=0`)**: agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`, coherencia del agregador vigente, lock remoto `narHash`, show/check, plantillas, hello histórico, par `ruff 0.17.7` (`b2f77fbf…`)/`0.17.8`, snapshot firmado + índice archivado, `git+https://github.com/NixOS/templates`, actualización independiente aarch64 y auditoría de retención en job aparte; `50210051238` (`e16c22a3…`) histórico previo; teléfono m18 resolvió flake remoto `tarball+https` con `narHash`/jq firmado | CI Linux x86_64; teléfono físico aarch64 (flake remoto) | Runner Linux no sustituye Android/AVD; B13/B14 siguen abiertos como infraestructura (sin GC automático de NAR huérfanos); validación del agregador en AVD/teléfono pendiente. |
 | Flakes de `nixpkgs` GNU/Linux | **no aplicable** | `TESTING-RESULTS.md:58,114` (`nix-channel`/nixpkgs no soporta Android nativo); `RESEARCH.md:146-158` (store dir distinto, cache.nixos.org no reutilizable; warning `PROGRESS.md:86-87`); sin evidencia de ejecución | Ninguno | El ecosistema objetivo es Termux/Bionic, no nixpkgs glibc. |
 | `apps.<system>` del flake `termux` | **compatible y verificada** | Expuesto en `scripts/gen-flake.py` (`apps.${system}` con `meta.mainProgram`); `nix flake show` CI `49947196039`; AVD runs `49985348325`/`50008970975`: `nix run termux#hello` PASS y ejecuta | AVD Android x86_64, CI Linux (x86_64/aarch64) | `apps` de canarios con `mainProgram`; sin prueba en teléfono. |
 | `devShells.<system>` / `mkShell` | **compatible y verificada** | `nix/termuxpkgs/default.nix` (`mkShell`, `stdenv`); `docs/TERMUXPKGS.md`; `scripts/gen-flake.py` (`hasToolchain`, `devShells.default` condicional); CI run `49947196039` (`eval-smoke`/`nix eval mkShell`); AVD runs `49965058332`, `50007064564` (`nix develop` real) | AVD Android x86_64, CI Linux (evaluación Nix real) | `devShells.default` condicionado al toolchain del catálogo; `mkShell` validado en AVD x86_64; build C real validado aparte con `mkDerivation` + Makefile; aarch64/teléfono pendientes. |
@@ -283,10 +287,10 @@ nueva se anota cuando termine el run.
 | Construcción de derivación trivial local (bash + `$out`) | **compatible y verificada** | `PROGRESS.md:56-67,78-79`; `TESTING-RESULTS.md:20`; suite `build`/`add`/`parallel`/`check`/`repair` en `TESTING.md:41-42` y resultado global `TESTING-RESULTS.md:47` | Termux Runtime x86_64 | Trivial PoC; `repair` de la suite falla por artefacto de root/proot (`TESTING-RESULTS.md:55,67-79,111`); no build de paquete real en Android. |
 | Evaluación/construcción de cache aarch64 en runner x86_64 Linux | **compatible y verificada** | `PROGRESS.md:290-311,1537-1584`; `scripts/build-catalog.sh:347-364`; `docs/CI-PIPELINE.md:57-89`; runs `cache` `47983026154`, `catalog`/`publish`/`bootstrap` citados en `PROGRESS.md` | CI Linux (x86_64 Ubuntu, Nix oficial, `system=$arch-android`) | **No es ejecución nativa Android**: los `.deb` aarch64 se desempaquetan en el host; los store paths coinciden con los del dispositivo (`PROGRESS.md:297-311`), pero no se ejecuta ELF aarch64 ni se prueba seccomp/SELinux. |
 | Ejecución nativa de paquetes aarch64/x86_64 en dispositivo | **compatible y verificada** | Teléfono: `PROGRESS.md:2017-2070,2152-2165,2196-2202`; AVD: `ci/android-smoke.sh:66-76`; Termux Runtime familias: `dev/family-tests.sh:64-95`; Droidloom E2E `PROGRESS.md:1838-1848` | Teléfono físico aarch64, AVD x86_64, Droidloom x86_64, Termux Runtime x86_64 | Subconjunto representativo (hello, ripgrep, git, python, curl, openssl, 7zip, nano, fish; familias hello/bc/python/curl/git/openssl/7zip/coreutils/libxml2/sqlite); **no** todo el catálogo. Catálogo nativo depende de S1/activación. |
-| Construcción nativa de paquetes del catálogo en Android (compilación real) | **compatible parcialmente** | Biblioteca `nix/termuxpkgs/` (`stdenv`, `mkDerivation`, `mkShell`, overlays, `buildPythonApplication`); AVD `mode=m15` `50198793747` (commit `f5ac066`, bootstrap `m18`, flake publicado `tarball+https`, `FAILS=0`): C/Bionic, C++/libc++, Autoconf/Automake real, CMake real, Meson/Ninja real (receta `recipes.meson` 1.12.1 pin sha256), toolchain resuelto automáticamente sin `.deb` nuevos, `print-dev-env` y reutilización de store; CI `50154723369` eval-smoke con `inputDrvs`; plantillas Rust/Go/Node/Java implementadas (`7e14176`/`72fa827`) pendientes de M15 con snapshot nuevo | AVD Android x86_64; CI Linux (evaluación) | Los paquetes publicados del catálogo siguen siendo S1 (`.deb`); plantilla Python validada en AVD (`50202722848` y `50209211898`, directa y por symlink); teléfono base validado m18 pero M15/S2P1/16 KiB en teléfono pendientes. |
-| Paquetes autónomos S2 (clasificación, adaptación y `meta.autonomy`) | **compatible parcialmente (P1 histórico en AVD; sin `verified-s2` vigente; `s2-ripgrep` `static:autonomous`; `s2-zlib` `autonomous` pendiente P1)** | `scripts/classify-autonomy.py` + `ci/s2-canaries.sh` run `50139759319` (13/13 canarios: 0 autonomous, 2 path-adaptable ripgrep/zlib, 6 rebuild-required, 5 special); histórico `ci/android-s2.sh` AVD `50197791076` (`mode=s2`, bootstrap `m18`, `FAILS=0`): `ripgrep` adaptado `autonomous` con referencias de grafo, `rg` real en `env -i PATH=/system/bin`, zlib 1.4 adaptada y zlib 1.3.1 test C, perfiles alternos/rollback, GC adversarial, `$PREFIX`/store intactos y `/nix/store` colgante rechazado; `s2-ripgrep` fue `verified-s2` histórico y quedó invalidado por binding al fijar patchelf 0.19.3 (`38861b17…`/`3acab15a…`), doble build sin sustitución; `s2-zlib` clasificando `autonomous` pendiente de P1: run `50217416621` falló solo porque la receta exigía `path-adaptable` y CI lo promueve a `autonomous`; corregido, pendiente de nuevo run (sin PASS) | CI Linux (clasificación real), AVD x86_64 4 KiB (histórico), tests unitarios y offline | Ningún `verified-s2` vigente; `s2-ripgrep` `static:autonomous` hasta nuevo P1 publicado; `s2-zlib` `autonomous` pendiente P1; sin conversión masiva S1→S2; M15/S2 P1/16 KiB en teléfono pendientes. |
+| Construcción nativa de paquetes del catálogo en Android (compilación real) | **compatible parcialmente** | Biblioteca `nix/termuxpkgs/` (`stdenv`, `mkDerivation`, `mkShell`, overlays, `buildPythonApplication`); AVD `mode=m15` `50198793747` (`f5ac066`, `m18`, `FAILS=0`) y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`: C/C++/Autotools/CMake/Meson/Python, **Rust/Cargo, Go, Node.js y Java/OpenJDK 21 y 17** reales con ELF/RUNPATH/wrapper, sin `.deb` nuevos; `npm` SKIP honesto); CI `50154723369` eval-smoke con `inputDrvs` | AVD Android x86_64; CI Linux (evaluación) | Los paquetes publicados del catálogo siguen siendo S1 (`.deb`); Python, Rust, Go, Node y Java validados en AVD x86_64; M15/16 KiB en teléfono y aarch64 en AVD pendientes (teléfono base validado m18). |
+| Paquetes autónomos S2 (clasificación, adaptación y `meta.autonomy`) | **compatible parcialmente (`s2-ripgrep` `verified-s2` vigente x86_64 4 KiB; `s2-zlib` `static:autonomous` pendiente P1)** | `scripts/classify-autonomy.py` + `ci/s2-canaries.sh` run `50139759319` (13/13 canarios: 0 autonomous, 2 path-adaptable ripgrep/zlib, 6 rebuild-required, 5 special); **`s2-ripgrep` `verified-s2`**: binding `5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`, `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`, `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, patchelf 0.19.3 `38861b17…`/`3acab15a…`; build reproducible `50218401752`; P1 publicado `50220527508` (`FAILS=0`: eval/build, `rg` en `env -i`, refs/cierre sin `.deb`, firma `--sigs-needed 1`, perfil alt/rollback/remove, GC root, `$PREFIX`/store intactos; `s2-zlib` instalado en perfil alterno gen2); `s2-package` `50222568419` success (`autonomy=verified-s2`, `bindingMatches=true`, `bindingMismatches=[]`, cache x86_64 4509/aarch64 4775 narinfos); snapshot `01aca19b…` expone `verified-s2`; crítico modo B aprobó con condiciones. Histórico `50197791076` (`x86_64 4 KiB`) quedó invalidado por patchelf/cambio de receta; `s2-zlib` adaptado `autonomous` y run `50217416621` falló solo por exigir `path-adaptable` (corregido) | CI Linux, AVD x86_64 4 KiB, tests unitarios | `s2-zlib` sigue `verified:false` (`static:autonomous`) pendiente P1 funcional publicado/binding; aarch64/16 KiB y M15/S2-zlib P1/16 KiB en teléfono pendientes; sin conversión masiva S1→S2. |
 | Constructores remotos (`builders`, `--builders`, `ssh://`) | **pendiente** | No hay configuración `builders` en nix.conf ni scripts; `build.yml`/`catalog.yml` usan Nix oficial en runner (`docs/CI-PIPELINE.md:31-89`); tests ssh/overlays se saltan (`TESTING-RESULTS.md:101,118`); `src/nix/copy.md:20-35` describe ssh no probado; sin evidencia de ejecución | Ninguno | CI no actúa como builder remoto de Nix: genera cache firmada y NARs (ADR-0008). No hay evidencia de `build-hook`/`build-remote`; además `docs/PROOT-SANDBOX.md:56-57` lo menciona solo como idea. |
-| `stdenv` / `mkShell` / toolchain `termuxpkgs` | **compatible y verificada (AVD x86_64)** | Biblioteca `nix/termuxpkgs/`; `docs/TERMUXPKGS.md`; `scripts/gen-flake.py` con `appendContext`/`inputDrvs`; CI `50139759319`/`50154723369`/`50202187634`/`50203978189` eval-smoke FAILS=0; AVD `mode=m15` `50198793747` (`FAILS=0`, bootstrap `m18`, flake publicado `tarball+https`): toolchain declarativo sin prefetch/sysroot manual, C/Bionic, C++/libc++, Autoconf/Automake real, CMake real, Meson/Ninja real (receta `recipes.meson`), `nix develop`, `print-dev-env --json` (68 variables), reutilización de store y `nix run #hello`; plantilla Python en `50202722848` y wrapper por symlink en `50209211898` (snapshot `54c13c4d…`); AVD previos `49965058332`/`50007064564`/`50154403273` históricos | AVD Android x86_64, CI Linux x86_64/aarch64 | Plantilla Python validada en AVD (`50202722848`/`50209211898`, directa y por symlink); Rust/Go/Node/Java implementadas pendientes de M15 con snapshot nuevo; M15/16 KiB en teléfono pendientes (teléfono base validado m18). |
+| `stdenv` / `mkShell` / toolchain `termuxpkgs` | **compatible y verificada (AVD x86_64)** | Biblioteca `nix/termuxpkgs/`; `docs/TERMUXPKGS.md`; `scripts/gen-flake.py` con `appendContext`/`inputDrvs`; CI `50139759319`/`50154723369`/`50202187634`/`50203978189` eval-smoke FAILS=0; AVD `mode=m15` `50198793747` (`FAILS=0`, `m18`, flake publicado `tarball+https`) y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`, `termuxpkgsSha256=06b47de1…`): toolchain declarativo, C/C++/Autotools/CMake/Meson/Python y Rust/Go/Node/Java/OpenJDK 21 y 17 reales, `nix develop`, `print-dev-env --json` (68 variables), reutilización de store y `nix run #hello` | AVD Android x86_64, CI Linux x86_64/aarch64 | Plantillas Python, Rust, Go, Node y Java validadas en AVD x86_64; M15/16 KiB en teléfono y aarch64 en AVD pendientes (teléfono base validado m18). |
 | Sandbox de builds (`sandbox=true`, namespaces/chroot) | **limitada por Android** | `docs/ANDROID-CONSTRAINTS.md:28-39,174` (teléfono `unshare` EINVAL/EPERM); `BLOCKERS.md:9` (B2 abierto); `docs/adr/0005-sandbox.md`; `scripts/build-bootstrap.sh:296` (`sandbox = false`); parches 0004/0007 (`docs/PATCHES.md:44-54,79-126`) | Teléfono físico aarch64 (restricción medida); DroidLoom x86_64 permite unshare con SELinux off | No hay aislamiento de builds en el teléfono; `sandbox = false` documentado; el modo proot queda experimental y no es sandbox de seguridad (`docs/adr/0005-sandbox.md`). |
 | `nixbld` / usuarios de build | **no aplicable** | `docs/adr/0004-single-user-no-daemon.md`; `scripts/build-bootstrap.sh:295` (`build-users-group =`); `RESEARCH.md:257-258`; `PROGRESS.md:121-124`; sin evidencia de ejecución | Ninguno | Builds con el uid de la app Termux; sin usuarios del sistema. |
 | NixOS (`nixosConfigurations`, modules, systemd) | **no aplicable** | No hay `nixosConfigurations`/módulos en el flake generado (`scripts/gen-flake.py:383-400`); `docs/CI-PIPELINE.md:73-74` (`test_*` no NixOS); `docs/ACTIVATION-DESIGN.md:1-110` usa capa propia de activación, no systemd; `docs/FLAKE-DESIGN.md:1-149`; sin evidencia de ejecución | Ninguno | **No se promete NixOS**: Android no tiene systemd/NixOS; la activación es por generaciones/journal/rollback propia. |
@@ -343,58 +347,61 @@ nueva se anota cuando termine el run.
 1. **Toolchain declarativo M15 (validado en AVD x86_64)**: `gen-flake.py`
    expone contexto `appendContext`/`inputDrvs` y `termuxpkgs` modela
    sysroot/resource/CC/CXX/libc++ como derivaciones; CI `50139759319`/
-   `50154723369` y AVD `mode=m15` `50198793747`/`50202722848`/`50209211898`
-   (**FAILS=0**) lo confirman sin prefetch/sysroot manual, con C/C++/
-   Autotools/CMake/Meson reales y plantilla Python (también por symlink);
-   plantillas Rust/Go/Node/Java implementadas (`7e14176`/`72fa827`) pendientes
-   de M15 con snapshot nuevo; M15/16 KiB en teléfono pendientes.
-2. **M14/S2 sin `verified-s2` vigente**: la clasificación estática de 13
-   canarios (`50139759319`) no dio ningún `autonomous` (0; 2 `path-adaptable`,
-   6 `rebuild-required`, 5 `special`); el AVD `mode=s2` `50197791076`
-   (**FAILS=0**, m18, x86_64 4 KiB) ejecutó P1 histórico, pero al fijar
-   patchelf 0.19.3 (`38861b17…`/`3acab15a…`) con doble build sin sustitución
-   y binding, el `verified-s2` de `s2-ripgrep` quedó invalidado y es
-   `static:autonomous` hasta nuevo P1; `s2-zlib` está clasificando `autonomous`
-   pendiente de P1 (run `50217416621` falló solo porque la receta exigía
-   `path-adaptable`; corregido, pendiente de nuevo run; sin PASS nuevo).
-   P1 publicado pendiente; sin conversión masiva.
+   `50154723369` y AVD `mode=m15` `50198793747`/`50202722848`/`50209211898`/
+   **`50229981149`** (**FAILS=0**, snapshot `01aca19b…`,
+   `termuxpkgsSha256=06b47de1…`) lo confirman con C/C++/Autotools/CMake/
+   Meson/Python y **Rust/Go/Node/Java/OpenJDK 21 y 17** reales (`npm` SKIP
+   honesto); M15/16 KiB en teléfono y aarch64 en AVD pendientes.
+2. **M14/S2 con `s2-ripgrep` `verified-s2` vigente x86_64 4 KiB**: binding
+   completo verificado (`5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-
+   16.0.0-x86_64`, `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
+   `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, scripts,
+   patchelf 0.19.3 `38861b17…`/`3acab15a…`); build reproducible `50218401752`,
+   P1 `50220527508` (`FAILS=0`), `s2-package` `50222568419` success
+   (`autonomy=verified-s2`, `bindingMatches=true`, `bindingMismatches=[]`,
+   cache x86_64 4509/aarch64 4775 narinfos), snapshot `01aca19b…`; crítico
+   modo B aprobó con condiciones. Histórico `50197791076` invalidado por
+   patchelf/cambio de receta y `50154588355` P1 parcial. `s2-zlib` sigue
+   `verified:false` (`static:autonomous`) pendiente P1 específico; su
+   adaptado clasifica `autonomous` (run `50217416621` falló solo por exigir
+   `path-adaptable`, corregido); sin conversión masiva.
 3. **Bloqueo de sistema del teléfono**: seccomp letal en binarios del catálogo
    (parche 0007 cubre Nix; B17/B20). Teléfono físico m18 validado
    (`dev/device-validate-m13.sh --with-interrupt`, `FAILS=0`, 63 PASS, 1 SKIP;
    sonda syscall en `$HOME/m18-syscall-probe.json`), pero el AVD no reproduce
-   ese seccomp y M15/S2 P1/16 KiB en teléfono siguen pendientes.
+   ese seccomp y M15/S2-zlib P1/16 KiB en teléfono siguen pendientes.
 4. **Sandbox ausente y builds impuros**: sin `unshare` en teléfono;
    `sandbox = false` (ADR-0005); reproducibilidad de derivaciones propias
    depende de PATH/flags declarados, no de aislamiento.
 5. **Hardlinks**: `store optimise`/`auto-optimise-store` no disponibles en
    teléfono (`docs/ANDROID-CONSTRAINTS.md`); bootstrap sin hardlinks.
-6. **Cobertura del catálogo**: x86_64 con segunda tanda de lotes B16 1 y 2
-   publicados (corte 2549 expuestos; 515 gaps todos mismatch; 13 lotes;
-   `ci/catalog-batches-x86_64.tsv`, snapshot `5faa98d4…`) y lote 3
-   `50216959137` en curso en el encargo; `origin/main` posterior (`9296662`)
-   regenera tras lote 3 a **2589 expuestos, 475 gaps, 12 lotes** (sin log de
-   run adjunto; no se declara PASS/FAIL). `octomap-static` no instalable;
-   histórico: primera tanda 2466/598/15 y auditoría 2410/654/17.
+6. **Cobertura del catálogo**: x86_64 con segunda tanda lotes 1..9 publicados
+   (40/40 cada uno; **2829 expuestos, 235 gaps (todos mismatch, 0 dep), 6
+   lotes**, `779edd7`, snapshot `709453f2…`) y lote 10 `50231006292` en curso
+   (sin resultado); snapshot aarch64 `1773173c…` (`publish` `50230012487`).
+   `octomap-static` no instalable; histórico: 2549/515/13, 2589/475/12,
+   2466/598/15 y auditoría 2410/654/17.
 7. **Shebang/nombres largos (B6)** sin medición dedicada en teléfono (la
    matriz M13/m18 del teléfono usa store real y pasa); `ci/android-m15.sh`
    usa wrappers/flag `-fno-termux-rpath` para no incrustar rutas del sysroot.
 8. **Publicación/infraestructura**: reintentos de `publish-cache.sh` ya
    cubren cortes transitorios y snapshots idempotentes; publicaciones
-   `50203067239`/`50205254288`/`50208554143` success; B13 (API rate limit) y
-   B14 (hosting de NAR individuales; Pages 1 GB no aloja el store) siguen
-   abiertos como infraestructura. `audit-retention.py`, retención cableada en
-   publish, snapshot firmado gateado, `git+https` y par de versiones
-   históricas implementados (tests offline); retención física finita (20
+   `50203067239`/`50205254288`/`50208554143`/`50230012487` success; B13 (API
+   rate limit) y B14 (hosting de NAR individuales; Pages 1 GB no aloja el
+   store) siguen abiertos como infraestructura. `audit-retention.py`,
+   retención cableada en publish, snapshot firmado gateado, `git+https` y par
+   de versiones históricas implementados y ejecutados en `50219656058`; no
+   hay GC/borrado físico automático de NAR huérfanos; retención finita (20
    snapshots por arquitectura, NAR compartidos por store path, sujetos a
    GitHub/exportación).
-9. **Flake remoto multiarch y lockfiles contra snapshots**: último run verde
-   `remote-flake` `50210051238` (`FAILS=0 SKIPS=0`, agregador `e16c22a3…`,
-   snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`) corresponde al
-   estado previo; las ampliaciones B13/B14 (`git+https`, retención, snapshot
-   firmado gateado) están implementadas pero **pendientes de run nuevo** tras
-   el merge (sin PASS nuevo). Teléfono m18 resolvió flake remoto
-   `tarball+https` con `narHash` y jq firmado; validación del agregador en
-   AVD/teléfono pendiente.
+9. **Flake remoto multiarch y lockfiles contra snapshots**: **`remote-flake`
+   `50219656058` (`FAILS=0 SKIPS=0`)**, agregador `4ffa70a3…`, snapshots
+   `88fec2b9…`/`79f753bf…`, coherencia, `git+https://github.com/NixOS/
+   templates`, par `ruff 0.17.7` (`b2f77fbf…`)/`0.17.8`, snapshot firmado +
+   índice archivado, actualización independiente aarch64 y auditoría de
+   retención en job aparte; `50210051238` (`e16c22a3…`) es histórico previo.
+   Teléfono m18 resolvió flake remoto `tarball+https` con `narHash`/jq
+   firmado; validación del agregador en AVD/teléfono pendiente.
 10. **Datos de configuración del usuario**: la activación ya descubre
     conffiles por paquete (sin depender de `nix-support` en la raíz de la
     generación) y conserva modificaciones del usuario en upgrade/rollback
@@ -410,16 +417,18 @@ nueva se anota cuando termine el run.
   `50147135411`/`ce16af8f…` históricas. Teléfono físico m18: benchmark
   `BENCH OK` (más lento; scripts del bootstrap m18 sin `5731c56`).
 - `ci/android-m15.sh` modo `m15`: **verificado** en `50198793747` (C/C++/
-  Autoconf/CMake/Meson reales desde flake publicado), `50202722848` (plantilla
-  Python) y `50209211898` (wrapper por symlink); previo declarativo
-  `50154403273` histórico. Rust/Go/Node/Java implementadas pendientes de M15
-  con snapshot nuevo; M15/16 KiB en teléfono pendientes.
-- `ci/android-s2.sh` modo `s2`: P1 histórico `50197791076` (`FAILS=0`,
-  `s2-ripgrep` `verified-s2` histórico invalidado por binding; `s2-zlib`
-  `path-adaptable` entonces). Vigente: ningún `verified-s2`; `s2-ripgrep`
-  `static:autonomous`; `s2-zlib` `autonomous` pendiente P1 (run `50217416621`
-  falló por clase esperada; corregido, pendiente de nuevo run); P1 publicado
-  pendiente.
+  Autoconf/CMake/Meson reales), `50202722848` (Python), `50209211898` (wrapper
+  por symlink) y **`50229981149` success `FAILS=0`** (snapshot `01aca19b…`,
+  `termuxpkgsSha256=06b47de1…`: Rust/Cargo, Go, Node.js y Java/OpenJDK 21 y
+  17 reales, `npm` SKIP honesto); previo declarativo `50154403273` histórico.
+  M15/16 KiB en teléfono y aarch64 en AVD pendientes.
+- `ci/android-s2.sh` modo `s2`: **`s2-ripgrep` `verified-s2` vigente x86_64
+  4 KiB** (binding `5l6kwj5i…`, `narHash sha256:0hkknm54…`, build
+  `50218401752`, P1 `50220527508`, `s2-package` `50222568419` success
+  `autonomy=verified-s2`/`bindingMatches=true`, snapshot `01aca19b…`). P1
+  histórico `50197791076` invalidado por patchelf/cambio de receta. `s2-zlib`
+  sigue `verified:false` (`static:autonomous`) pendiente P1 funcional
+  publicado; run `50217416621` falló por clase esperada (corregido).
 - Teléfono físico aarch64: `dev/device-validate-m13.sh --with-interrupt`
   **ejecutado** el 2026-12-18 con bootstrap m18 (`FAILS=0`, 63 PASS, 1 SKIP,
   log `$HOME/m18-validate/validate-clean.log`; sonda
@@ -428,22 +437,24 @@ nueva se anota cuando termine el run.
   dedicada de shebang/paths (`scripts/device-validate.sh`, B6) pendiente.
 - Android 15+ / 16 KiB: fallback bajo `run-as` validado en AVD `50205220141`
   (`FAILS=0`, páginas 16 KiB emuladas; solo ejecución local, sin store
-  inmutable/GC); APK master `e2b18af…` compilada/verificada en `50216747519`
-  (ELF ≥16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`), smoke falló por
-  DNS/apt de `termux-prepare.sh` (corregido `31f5e6a`), rerun `50217694942`
-  en curso (sin PASS hasta `FAILS=0`); APK oficial v0.118.3 pendiente upstream
-  (B22).
+  inmutable/GC); APK master `e2b18af…` build/verify `50216747519` y smoke
+  **`50217694942` success `FAILS=0`** (`PAGE_SIZE=16384`, `manual=0`, Nix
+  2.36, prefetch local, copy firmado hello/cache y ejecución, flake search);
+  `mode=full` master `50218435443`/`50225103074`: 69 PASS A/B/C y kernel
+  panic/reboot AVD ps16k en `nix flake check local trivial` (emulación, no
+  FAIL de aserción); `50219448508` HTTP 429 Maven Central (externo); APK
+  oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream (B22).
 - `nix-copy-closure`, `nix store copy-sigs`, constructores remotos y ssh sin
   entorno de dos máquinas; aarch64/teléfono para los comandos CLI verificados
   solo en CI Linux.
-- Flake remoto: agregador/pins/recuperación/actualización independiente
-  validados en CI para el estado previo (`50210051238`); ampliaciones
-  B13/B14 (`audit-retention`, retención en publish, snapshot firmado gateado,
-  `git+https`, par de versiones históricas) implementadas con tests offline y
-  **pendientes de run nuevo de `remote-flake`**; validación del agregador en
-  AVD/teléfono pendiente.
-- Sincronización completa de x86_64 (B16): corte lotes 1+2 **2549 expuestos,
-  515 gaps (todos mismatch), 13 lotes**; lote 3 `50216959137` en curso en el
-  encargo (sin PASS/FAIL); `origin/main` posterior (`9296662`) tras lote 3
-  deja **2589 expuestos, 475 gaps, 12 lotes** (`docs/CATALOG-SYNC.md`);
-  `octomap-static` no instalable sigue aparte.
+- Flake remoto: **`remote-flake` `50219656058` (`FAILS=0 SKIPS=0`)** con
+  agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`, par `ruff
+  0.17.7`/`0.17.8`, `git+https`, snapshot firmado/índice archivado y
+  auditoría de retención en job aparte; B13/B14 abiertos como infraestructura
+  (sin borrado físico automático de NAR huérfanos); validación del agregador
+  en AVD/teléfono pendiente.
+- Sincronización completa de x86_64 (B16): lotes 1..9 publicados, **2829
+  expuestos, 235 gaps (todos mismatch, 0 dep), 6 lotes** (`779edd7`,
+  `docs/CATALOG-SYNC.md`); lote 10 `50231006292` en curso (sin resultado);
+  snapshot aarch64 `1773173c…` (`publish` `50230012487`) con plantillas/S2;
+  `octomap-static` no instalable aparte.

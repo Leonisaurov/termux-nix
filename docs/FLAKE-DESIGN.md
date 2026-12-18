@@ -2,14 +2,16 @@
 
 Estado: implementado en M12 y validación funcional en CI (`flake-eval`); M15
 validado en AVD x86_64 desde el flake publicado (2026-12-18; plantillas
-Rust/Go/Node/Java implementadas pendientes de M15 con snapshot nuevo) y M16
-(flake remoto agregador multiarch) con último run verde `remote-flake`
-`50210051238` (`FAILS=0 SKIPS=0`, estado previo): las ampliaciones B13/B14
-(`audit-retention`, retención en publish, snapshot firmado gateado,
-`git+https`, par de versiones históricas) están implementadas con tests
-offline y **pendientes de run nuevo tras el merge** (no se declara PASS
-nuevo). Ver `docs/REMOTE-FLAKE.md`. Límites y pendientes en «Limitaciones y
-trabajo pendiente» y «Estado».
+Rust/Go/Node/Java validadas en `mode=m15` `50229981149`, `FAILS=0`, snapshot
+`01aca19b…`, `termuxpkgsSha256=06b47de1…`) y M16 (flake remoto agregador
+multiarch) con **`remote-flake` `50219656058` (`FAILS=0 SKIPS=0`)**:
+agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`, ampliaciones
+B13/B14 (`audit-retention`, retención en publish, snapshot firmado gateado,
+`git+https`, par de versiones históricas `ruff 0.17.7`/`0.17.8`) y auditoría
+de retención ejecutados; `50210051238` es histórico previo. Límites: B13/B14
+siguen abiertos como infraestructura (sin GC automático de NAR huérfanos);
+runner Linux no es Android. Ver `docs/REMOTE-FLAKE.md`. Límites y pendientes
+en «Limitaciones y trabajo pendiente» y «Estado».
 
 ## Objetivo
 
@@ -140,10 +142,12 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
   C/C++/Autoconf/CMake/Meson/Ninja reales, plantillas `default/cxx/autotools/
   cmake/meson/python`, `nix develop`/`print-dev-env --json`, reutilización de
   store y wrapper Python por symlink (`readlink`). Plantillas
-  Rust/Go/Node/Java implementadas (`7e14176`/`72fa827`) pero pendientes de
-  validar en M15 con snapshot nuevo; M15/16 KiB en teléfono y aarch64 en AVD
-  siguen pendientes (la matriz base M13/m18 del teléfono aarch64 sí se validó
-  el 2026-12-18, `FAILS=0`).
+  Rust/Go/Node/Java y Python validadas en `mode=m15` `50229981149` (snapshot
+  `01aca19b…`, `termuxpkgsSha256=06b47de1…`, `FAILS=0`; Rust/Cargo, Go,
+  Node.js/base64 y Java/OpenJDK 21 y 17 con ejecución real; `npm` SKIP
+  honesto); M15/16 KiB en teléfono y aarch64 en AVD siguen pendientes (la
+  matriz base M13/m18 del teléfono aarch64 sí se validó el 2026-12-18,
+  `FAILS=0`).
 - El flake está pensado para **sustituir** desde la binary cache firmada
   (`require-sigs`): si se desactiva la sustitución, el builder del `.drv`
   fachada necesitaría el `.deb` como input source (no está en la cache y el
@@ -159,18 +163,20 @@ del installable por puntos); el nombre APT original queda en `meta.pname` y
   snapshots históricos (catálogo, flake y firmas direccionados por id) se
   archivan en el Release `catalog-snapshots` con retención de metadatos de 20
   entradas; los NAR se comparten por store path y no se duplican.
-- **M16 (2026-12-18)**: flake remoto agregador multiarch con último run verde
-  de CI Linux x86_64 `remote-flake` `50210051238` (`FAILS=0 SKIPS=0`, estado
-  previo; agregador `e16c22a3…`, snapshots inmutables `54c13c4d…`/`79f753bf…`,
-  histórico `64c31ff3…`; runs previos `50198801351`/`50202849360`/
-  `50204027113`). Ampliaciones B13/B14 implementadas en repo con tests
-  offline (`audit-retention`, retención cableada en publish, snapshot firmado
-  gateado, `git+https` explícito, par de versiones históricas) y **pendientes
-  de run nuevo de `remote-flake`** (sin PASS nuevo). Detalle y límites en
-  `docs/REMOTE-FLAKE.md`. Pendientes: retención física real de NAR (B14),
-  validación en AVD/teléfono y lockfiles de proyecto contra snapshots en
-  dispositivo. El teléfono m18 resolvió flake remoto `tarball+https` con
-  `narHash` y jq firmado (matriz base, no M15).
+- **M16 (2026-12-18)**: flake remoto agregador multiarch validado en CI Linux
+  x86_64 con **`remote-flake` `50219656058` (`FAILS=0 SKIPS=0`)**: agregador
+  `4ffa70a3…`, snapshots inmutables `88fec2b9…`/`79f753bf…`, coherencia,
+  `git+https://github.com/NixOS/templates`, par histórico expuesto
+  `ruff 0.17.7` (histórico `b2f77fbf…`) vs `0.17.8`, snapshot firmado +
+  índice archivado, actualización independiente aarch64 y auditoría de
+  retención en job aparte. Histórico previo: `50210051238` (`e16c22a3…`,
+  snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`) junto a
+  `50198801351`/`50202849360`/`50204027113`. Detalle y límites en
+  `docs/REMOTE-FLAKE.md`. Pendientes: retención física real de NAR (B14,
+  abierto como infraestructura; sin borrado automático de huérfanos),
+  validación del agregador en AVD/teléfono y lockfiles de proyecto contra
+  snapshots en dispositivo. El teléfono m18 resolvió flake remoto
+  `tarball+https` con `narHash` y jq firmado (matriz base, no M15).
 
 ## Subcomandos de flake: cobertura y decisiones para Nix 2.36
 
@@ -384,12 +390,12 @@ Requisitos para que un lockfile de proyecto sea reproducible:
   403`/`API rate limit exceeded` se reporta como `SKIP` (no `FAIL`); desde
   `a52e715` está cubierto por test. En `50154723369` resolvió con `rev` y
   `narHash` en ambas arquitecturas.
-- **Pendiente**: `remote-flake` nuevo tras las ampliaciones B13/B14 (no se
-  declara PASS nuevo; `git+https`, retención cableada, snapshot firmado
-  gateado y par de versiones históricas implementados con tests offline),
-  retención física real de NAR (B14) y validación del agregador en
-  AVD/teléfono. El agregador remoto multiarch, los snapshots inmutables por
-  `sid`, los pins y la recuperación histórica del estado previo están
-  validados en CI Linux x86_64 (`remote-flake` `50210051238`, `FAILS=0
-  SKIPS=0`; diseño y límites en `docs/REMOTE-FLAKE.md`). La evaluación en
-  runner Linux no es ejecución Android (Bionic/SELinux/seccomp).
+- **Pendiente**: retención física real de NAR (B14, abierto como
+  infraestructura: no hay GC/borrado automático de NAR huérfanos) y
+  validación del agregador en AVD/teléfono. El agregador remoto multiarch,
+  los snapshots inmutables por `sid`, los pins, la retención/auditoría y la
+  recuperación histórica están validados en CI Linux x86_64 (`remote-flake`
+  `50219656058`, `FAILS=0 SKIPS=0`, agregador `4ffa70a3…`, snapshots
+  `88fec2b9…`/`79f753bf…`, `ruff 0.17.7`/`0.17.8`; diseño y límites en
+  `docs/REMOTE-FLAKE.md`). La evaluación en runner Linux no es ejecución
+  Android (Bionic/SELinux/seccomp).

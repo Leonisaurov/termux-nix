@@ -1,23 +1,28 @@
 # Flake remoto oficial multiarch (`termux-multiarch`)
 
-Estado vigente (2026-12-18, tras merge de ampliaciones B13/B14): **implementado
-en el repo y con último run verde de CI Linux x86_64 del estado previo**
-(`remote-flake` `50210051238`, `RESULTADO: FAILS=0 SKIPS=0`, agregador
-`e16c22a3…`, snapshots inmutables `54c13c4d…`/`79f753bf…`, histórico
-`64c31ff3…`; previos verdes `50198801351`, `50202849360` y `50204027113`).
-Además están implementados y cubiertos por tests offline, pero **sin run
-nuevo de `remote-flake` tras el merge** (se declara pendiente; no se afirma
-PASS nuevo): `scripts/audit-retention.py`, retención cableada en
-`publish-cache.sh`, snapshot firmado gateado, `git+https` explícito y par de
-versiones históricas (más coherencia del agregador y 404 vs red). Límites:
-runner Linux x86_64 (no Bionic/SELinux/seccomp Android); auditoría de
-retención real de NAR (B14) implementada pero la retención física sigue
-dependiendo de GitHub/exportación; validación del agregador en AVD/teléfono
-pendiente. Texto inicial de M16 (histórico, antes de ejecutar el workflow):
-«la ejecución real en CI contra el agregador publicado queda pendiente de
-lanzar `remote-flake.yml` tras fusionar»; ese primer run histórico existe
-(`50210051238`), pero las ampliaciones posteriores siguen pendientes de su
-run.
+Estado vigente (2026-12-18, corte final): **implementado y validado en CI
+Linux x86_64 con `remote-flake` `50219656058` success `FAILS=0 SKIPS=0`**:
+agregador `4ffa70a3…` con snapshots `88fec2b9…`/`79f753bf…`; coherencia del
+agregador vigente, lock remoto con `narHash`, flake show/check, plantillas,
+hello histórico, **par histórico con versión distinta expuesto en ambos
+flakes: `ruff 0.17.7` (snapshot `b2f77fbf…`) vs `0.17.8` vigente
+(`88fec2b9…`)**, bloqueo con `flake.lock` (URL inmutable + `narHash=NAR`),
+snapshot antiguo firmado, índice narinfo archivado con el cierre, evaluación
+exacta y materialización desde store limpio con cache firmada;
+`git+https://github.com/NixOS/templates` con lock `rev`/`narHash`;
+actualización independiente aarch64; y auditoría de retención en job aparte
+(pins/agregador/índices; `allow-missing-indices` para la ventana no
+pinneada). Histórico: run `50210051238` (`FAILS=0 SKIPS=0`, agregador
+`e16c22a3…`, snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`) fue
+el estado previo; previos `50198801351`, `50202849360`, `50204027113`.
+Límites honestos: runner Linux x86_64 (no Bionic/SELinux/seccomp Android);
+`git+https://` y auditoría de retención aplicados a `NixOS/templates` y al
+agregador/índices, no borran físicamente NAR huérfanos (sin GC automático);
+B13/B14 siguen abiertos como infraestructura; validación del agregador en
+AVD/teléfono pendiente. Texto inicial de M16 (histórico): «la ejecución real
+en CI contra el agregador publicado queda pendiente de lanzar
+`remote-flake.yml` tras fusionar»; ese run existe desde `50198801351` y el
+corte final es `50219656058`.
 
 ## Forma del flake agregador
 
@@ -152,9 +157,9 @@ ver `docs/FLAKE-DESIGN.md`.
 4. Validación real: `ci/flake-remote-official.sh`, lanzada por el workflow
    dispatch `.github/workflows/remote-flake.yml` (`gh workflow run
    remote-flake.yml`; sin inputs; usa `github.repository` y `github.token`),
-   **ejecutada en CI** (runs `50198801351`, `50202849360`, `50204027113` y
-   `50210051238`; último `RESULTADO: FAILS=0 SKIPS=0`, agregador
-   `e16c22a3…`, snapshots `54c13c4d…`/`79f753bf…`, histórico `64c31ff3…`).
+   **ejecutada en CI** (corte final `50219656058` `FAILS=0 SKIPS=0`,
+   agregador `4ffa70a3…`, snapshots `88fec2b9…`/`79f753bf…`; anteriores
+   `50198801351`, `50202849360`, `50204027113` y `50210051238`).
    Comprueba, con Nix 2.36 oficial y store lógico de Termux en runner
    Linux x86_64:
    - que un `flake-registry` vacío no resuelve `termux` (sin registro local);
@@ -188,9 +193,9 @@ no ejercita Bionic/SELinux/seccomp); `aarch64-android` se evalúa en metadata y
 solo se construye x86_64 contra el store lógico; el build depende de que la
 cache firmada esté poblada y de `trusted-public-keys`.
 
-Ampliaciones de `ci/flake-remote-official.sh` y tests estáticos (implementadas
-en el repo; **no hay todavía run de CI que las haya ejecutado**, no se afirma
-PASS de runs no lanzados):
+Ampliaciones de `ci/flake-remote-official.sh` y tests estáticos (ejecutadas y
+verdes en `remote-flake` `50219656058`, `FAILS=0 SKIPS=0`; históricas de
+diagnóstico las anteriores):
 
 - **Coherencia del agregador vigente**: compara cada input de
   `termux-multiarch-latest.json` con `remote-state-<arch>.json` (snapshot,
@@ -358,7 +363,10 @@ Política aplicada por scripts y publicación:
 ## B13 — Límite de la API de GitHub (`GITHUB_TOKEN`)
 
 Estado actual (2026-12-18): abierto como límite de infraestructura, con
-auditoría de retención implementada. `GITHUB_TOKEN` de Actions tiene una
+auditoría de retención implementada y ejecutada (job aparte de
+`remote-flake` `50219656058`) sobre pins/agregador/índices con
+`--allow-missing-indices` para la ventana no pinneada. `GITHUB_TOKEN` de
+Actions tiene una
 cuota por hora (observado `403 API rate limit exceeded` con
 varios runs concurrentes al subir assets, `BLOCKERS.md` B13). Mitigaciones ya
 implementadas en el publicador: `concurrency` por arquitectura (serializa
@@ -369,8 +377,7 @@ transitorio que el workflow reintenta una vez. El agregador añade pocas
 llamadas (estado por arch + 2–4 assets por publicación) y reutiliza el mismo
 patrón de subida/verificación. `audit-retention.py` y la retención cableada
 en `publish-cache.sh` (con snapshot firmado gateado y 404 vs red) están
-implementados en el repo y cubiertos por tests offline; su ejecución en CI
-tras el merge queda pendiente de un run nuevo de `remote-flake`.
+implementados, cubiertos por tests offline y ejecutados en `50219656058`.
 
 Alternativas evaluadas (costos aproximados de referencia; verificar precios
 vigentes, no se ha contratado ni implementado infraestructura nueva):
@@ -392,7 +399,9 @@ límite de API desaparezca.
 ## B14 — Hosting de NAR individuales
 
 Estado actual (2026-12-18): abierto como límite de infraestructura, con
-auditoría/retención implementada. Pages (1 GB de sitio)
+auditoría/retención implementada y ejecutada en `50219656058` (pins,
+agregador e índices; sin borrado físico automático de NAR huérfanos). Pages
+(1 GB de sitio)
 no puede alojar el store completo: los narinfos (~14 MB de texto) y metadatos
 van en Pages; los NAR son assets individuales de Releases (`nar-<arch>-<run>-<shard>`),
 con URLs absolutas en el campo `URL:` de cada narinfo. El flake agregador no
@@ -447,10 +456,8 @@ Alternativas concretas:
   solo se evalúa su metadata y se construye x86_64 desde la cache.
 - `narHash` se calcula en Python puro; el script de CI lo contrasta contra el
   `narHash` que produce Nix 2.36 al bloquear/conocer los tarballs publicados.
-  El último run verde registrado (`remote-flake` `50210051238`, `FAILS=0
-  SKIPS=0`) corresponde al estado previo a las ampliaciones de
-  retención/B13-B14, `git+https` y par de versiones históricas; esas
-  ampliaciones están implementadas y cubiertas por tests offline, pero **su
-  ejecución real en CI queda pendiente** de lanzar `gh workflow run
-  remote-flake.yml` tras fusionar (no se declara PASS de ese run nuevo).
-  Sigue siendo validación de runner Linux x86_64, no Android real.
+  `50210051238`, y corte final `50219656058` con agregador `4ffa70a3…`,
+  snapshots `88fec2b9…`/`79f753bf…` y `ruff 0.17.7`/`0.17.8`; `git+https://
+  github.com/NixOS/templates` y auditoría de retención ejecutados en el job
+  aparte. No borra físicamente NAR huérfanos (sin GC automático) y sigue
+  siendo validación de runner Linux x86_64, no Android real.

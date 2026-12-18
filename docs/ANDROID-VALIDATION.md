@@ -35,23 +35,31 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   **`50202722848`** (commit `1496327`, **FAILS=0**, añade plantilla `python`
   con `buildPythonApplication`) y **`50209211898`** (commit `a045b57`,
   **FAILS=0**, wrapper Python por symlink con `readlink`, snapshot
-  `54c13c4d…`). Plantillas Rust/Go/Node/Java implementadas en
-  `nix/termuxpkgs/templates/` (`7e14176`/`72fa827`), **pendientes de validar
-  en M15 con snapshot nuevo** (no se declara PASS).
-- `mode=s2` (estado actual 2026-12-18): **ningún `verified-s2` vigente**.
-  Históricos: `50154588355` (commit `abb08f7`, P1 parcial inicial) y
-  **`50197791076`** (commit `118bd11`, bootstrap `m18`, x86_64 4 KiB,
-  **FAILS=0**, P1 completo): `ripgrep` adaptado `autonomous` con referencias
-  de grafo registradas/verificadas, `rg` real en `env -i PATH=/system/bin`,
-  `zlib` 1.4 adaptada y `zlib` 1.3.1 construida coexistiendo con test C,
-  perfiles alternos/rollback, GC adversarial, `$PREFIX`/store original
-  intactos y `/nix/store` colgante rechazado. Tras revisión crítica (modo B)
-  `s2-ripgrep` fue `verified-s2` sobre el artefacto previo, pero al fijar
-  patchelf 0.19.3 (hashes `38861b17…`/`3acab15a…`) el binding se invalida y
-  queda `static:autonomous` hasta nuevo P1. `s2-zlib` está clasificando
-  `autonomous` pendiente de P1; el run `50217416621` falló solo porque la
-  receta exigía `path-adaptable` y CI lo promueve a `autonomous`; corregido,
-  pendiente de nuevo run (sin PASS nuevo). No se declara `verified-s2`.
+  `54c13c4d…`). Plantillas Rust/Go/Node/Java validadas en **`mode=m15`
+  `50229981149` success `FAILS=0`** (snapshot `01aca19b…`,
+  `termuxpkgsSha256=06b47de1…`): C/C++/Autotools/CMake/Meson/Python, Rust/
+  Cargo (cfg-if 1.0.5), Go (uuid v1.6.0, CGO_ENABLED=1), Node.js (ms 2.1.3
+  base64/wrapper) y Java/OpenJDK 21 y 17 reales; `npm` SKIP honesto;
+  diagnósticos previos `50226431261`/`50228247668` históricos.
+- `mode=s2` (corte final 2026-12-18): **`s2-ripgrep` es `verified-s2` vigente
+  solo en x86_64 4 KiB** con binding completo verificado
+  (`5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
+  `narHash sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0`,
+  `recipeHash 0d1642a1…e161f`, `transformHash 23f1f0de…edde`, scripts y
+  patchelf 0.19.3 `38861b17…`/`3acab15a…`). Evidencia: build reproducible
+  `50218401752`, P1 publicado `50220527508` (`FAILS=0`: `termux#s2-ripgrep`,
+  eval/build, `rg` real en `env -i`, refs/cierre sin `.deb`, firma
+  `--sigs-needed 1`, perfil alterno/rollback/remove, GC con root,
+  `$PREFIX`/store intactos; además `termux#s2-zlib` en perfil alterno gen2) y
+  `s2-package` `50222568419` success (`autonomy=verified-s2`,
+  `bindingMatches=true`, `bindingMismatches=[]`; cache S2 x86_64 4509
+  narinfos / aarch64 4775); snapshot `01aca19b…` incluye `verified-s2`;
+  crítico modo B (APROBAR CON CONDICIONES). `s2-zlib` sigue `verified:false`
+  (`static:autonomous`), P1 funcional específico publicado y binding/review
+  pendientes; su run `50217416621` falló solo por exigir `path-adaptable`
+  (corregido). Histórico `50197791076` (x86_64 4 KiB, `FAILS=0`) quedó
+  invalidado al fijar patchelf 0.19.3/cambiar receta; `50154588355` fue P1
+  parcial inicial.
 - **Android 15 / 16 KiB**: el flujo normal con la APK oficial v0.118.3 sigue
   **pendiente upstream** (B22). Histórico: run `50199932278` (AVD API 35
   `google_apis_ps16k`) confirmó `PAGE_SIZE=16384` en el host, pero la APK
@@ -66,13 +74,22 @@ Estado de ejecución real (2026-12-18; bootstrap definitivo **m18** x86_64
   1+1=2`, `builtins.storeDir` y flake search local (SKIP honestos de red con
   `SMOKE_LOCAL_ONLY=1`); el fallback deja directorios internos del store
   posiblemente 0755 (solo validación de ejecución, no store inmutable/GC) y
-  el AVD x86_64 emula 16 KiB (no es aarch64 real). **APK master**:
-  `ci/build-termux-16k-apk.sh` + `ci/verify-apk-16k.sh` (commit pineado
-  `e2b18af452cd4a67e349e85a2de74b226613717b`) compiló/verificó la APK en el
-  run `50216747519` (ELF ≥16 KiB, bootstrap `2026.02.12-r1`, `zipalign OK`),
-  pero el smoke falló por DNS/apt de `termux-prepare.sh` (no por la APK);
-  corregido en `31f5e6a` y rerun `50217694942` **en curso** (no se declara
-  PASS del flujo master hasta `FAILS=0`).
+  el AVD x86_64 emula 16 KiB (no es aarch64 real). **APK master ampliada
+  (2026-12-18)**: `ci/build-termux-16k-apk.sh` + `ci/verify-apk-16k.sh`
+  (commit pineado `e2b18af452cd4a67e349e85a2de74b226613717b`; build CI
+  reproducible sin prometer reproducibilidad bit a bit) compiló/verificó la
+  APK en `50216747519` (ELF ≥16 KiB, bootstrap `2026.02.12-r1`, `zipalign
+  OK`). Smoke **`50217694942` success `FAILS=0`**: AVD API 35
+  `google_apis_ps16k` `PAGE_SIZE=16384`, `manual=0` (la APK arranca normal),
+  Nix 2.36, prefetch local, copy firmado de hello desde cache y ejecución,
+  flake search. `mode=full` con APK master en `50218435443` y `50225103074`:
+  **69 PASS** en Fases A/B/C (bootstrap normal, pkg/nix profile/rollback/
+  upgrade no-op, nano, reinstall, perfil alterno, nix shell/run/search/eval/
+  repl, GC) y luego **kernel panic/reboot del AVD ps16k** justo en `nix flake
+  check local trivial` (limitación de la emulación 16 KiB x86_64, no FAIL de
+  aserción); `50219448508` falló por HTTP 429 de Maven Central al bajar Gradle
+  (externo). No se declara PASS del `mode=full` completo en 16 KiB; la APK
+  oficial v0.118.3 y aarch64 real 16 KiB siguen pendientes upstream (B22).
 - **Teléfono físico aarch64 (SM-G781U, Android 13 SDK 33, aarch64, SELinux
   Enforcing verificado por adb shell, Seccomp 2, PAGE_SIZE 4096) —
   validado m18**: bootstrap `m18` aarch64 `2d9bb67e…1094` instalado por swap
@@ -330,24 +347,28 @@ Evidencia vigente: `50198793747` (commit `f5ac066`, bootstrap `m18`,
 check` real, `nix develop`, `print-dev-env --json`, reutilización de store),
 `50202722848` (commit `1496327`, `FAILS=0`, añade plantilla Python) y
 `50209211898` (commit `a045b57`, `FAILS=0`, wrapper Python por symlink,
-snapshot `54c13c4d…`). Mecanismo anterior (copia de `nix/termuxpkgs` del
-checkout, prefetch local manual y sysroot/resource en `$HOME`) quedó validado
-en `49965058332`/`50007064564`/`50154403273` (`FAILS=0`) y es **histórico**:
-el script actual no lo ejecuta. **Estado vigente (2026-12-18)**: las
-plantillas Rust/Go/Node/Java están implementadas y expuestas en el flake
-(`7e14176`/`72fa827`) pero **pendientes de validar en M15 con un snapshot
-nuevo** (no se declara PASS); aarch64 en AVD/teléfono para M15, build de
+snapshot `54c13c4d…`) y **`50229981149` success `FAILS=0`** (snapshot
+`01aca19b…`, `termuxpkgsSha256=06b47de1…`: plantillas Rust/Cargo, Go
+(`CGO_ENABLED=1`), Node.js y Java/OpenJDK 21 y 17 reales con verificación
+ELF/RUNPATH/wrapper; `npm` SKIP honesto). Mecanismo anterior (copia de
+`nix/termuxpkgs` del checkout, prefetch local manual y sysroot/resource en
+`$HOME`) quedó validado en `49965058332`/`50007064564`/`50154403273`
+(`FAILS=0`) y es **histórico**: el script actual no lo ejecuta. **Estado
+vigente (2026-12-18)**: las plantillas Rust/Go/Node/Java están implementadas,
+expuestas en el flake (`7e14176`/`72fa827`) y **validadas en AVD x86_64**
+(`mode=m15` `50229981149`); aarch64 en AVD/teléfono para M15, build de
 checks del catálogo completo y Android 15 16 KiB con flujo normal de Termux
 (B22) siguen pendientes. El teléfono físico aarch64 sí validó la matriz base
-m18 (ver arriba), no así M15/S2 P1/16 KiB.
+m18 (ver arriba), no así M15/S2-zlib P1/16 KiB.
 
 ## Estado de plataformas / API y de los scripts nuevos
 
 - **Android 13 x86_64 (AVD CI)**: entorno con ejecución real registrada
   arriba (`mode=full`, `bench`, `m15`), más la matriz `ci/android-full.sh`
   fase D (fixture v1/v2, migración, conffiles, concurrencia, GC),
-  `mode=m15` exclusivamente publicado y `mode=s2` con P1 completo
-  (`50197791076`); no sustituye al teléfono físico (SELinux/seccomp reales).
+  `mode=m15` exclusivamente publicado y `mode=s2` con P1 publicado
+  (`50220527508`, `s2-ripgrep` `verified-s2`; histórico `50197791076`
+  invalidado); no sustituye al teléfono físico (SELinux/seccomp reales).
 - **Android 15+ / páginas de 16 KiB**: AVD API 35 `google_apis_ps16k`
   ejecutado (`50199932278`, `50202656572`, `50203978377`): `PAGE_SIZE=16384`
   confirmado, **1502 segmentos ELF64 LOAD >=16 KiB**, `nix` y `nix-store`
@@ -363,10 +384,10 @@ m18 (ver arriba), no así M15/S2 P1/16 KiB.
   search (flake local del bootstrap, no el publicado); SKIP de cache/flake
   build-run. El fallback deja directorios internos del store posiblemente
   0755 (solo validación de ejecución, no store inmutable para GC/instalación).
-  `mode=full`/`m15` en 16 KiB con Termux normal siguen pendientes de una APK
-  upstream compatible; el AVD x86_64 emula páginas de 16 KiB, no es aarch64
-  real.
-  **Implementado y parcialmente verificado (2026-12-18)**:
+  `mode=full`/`m15` en 16 KiB con Termux normal (APK oficial) siguen
+  pendientes de una APK upstream compatible; el AVD x86_64 emula páginas de
+  16 KiB, no es aarch64 real.
+  **APK master validada en smoke y parcialmente en full (2026-12-18)**:
   `ci/build-termux-16k-apk.sh` construye en Actions `termux/termux-app` en el
   commit pineado `e2b18af452cd4a67e349e85a2de74b226613717b` (NDK
   `29.0.14206865`, `compileSdk 36`, tarball del commit, solo `CI=true`) y
@@ -377,11 +398,19 @@ m18 (ver arriba), no así M15/S2 P1/16 KiB.
   workflow expone `termux_apk_source=master` y `termux_app_commit` (default el
   SHA pineado); con `master` instala esa APK verificada y no usa el fallback
   `ci/termux-16k-extract.sh`, que queda solo para `source=release`. La APK
-  master se compiló/verificó en el run `50216747519` (ELF ≥16 KiB, bootstrap
-  `2026.02.12-r1`, `zipalign OK`), pero el smoke falló por DNS/apt de
-  `termux-prepare.sh` (no por la APK); corregido en `31f5e6a` y rerun
-  `50217694942` **en curso**. No se declara PASS del flujo master hasta que
-  haya `FAILS=0`.
+  master se compiló/verificó en `50216747519`; el smoke **`50217694942`
+  success `FAILS=0`** valida la APK (ELF ≥16 KiB, bootstrap
+  `2026.02.12-r1`, `zipalign OK`), AVD API 35 `ps16k` `PAGE_SIZE=16384`,
+  `manual=0`, Nix 2.36, prefetch local, copy firmado de hello desde cache y
+  ejecución y flake search. `mode=full` con APK master (`50218435443` y
+  `50225103074`): **69 PASS** en Fases A/B/C (bootstrap normal, pkg/nix
+  profile/rollback/upgrade no-op, nano, reinstall, perfil alterno, nix
+  shell/run/search/eval/repl, GC), seguido de **kernel panic/reboot del AVD
+  ps16k** justo en `nix flake check local trivial` (limitación de la
+  emulación 16 KiB x86_64, no aserción FAIL); `50219448508` falló por HTTP 429
+  de Maven Central al bajar Gradle (externo). No se declara PASS del `mode=full`
+  completo en 16 KiB ni del flujo con APK oficial v0.118.3, que sigue rota
+  upstream (B22).
 - **aarch64 físico (SM-G781U, Android 13 SDK 33, aarch64)**: **validado m18
   (2026-12-18)**. `dev/device-validate-m13.sh --with-interrupt` con bootstrap
   `m18` aarch64 `2d9bb67e…1094` instalado por swap firmado (prefijo anterior
@@ -398,7 +427,7 @@ m18 (ver arriba), no así M15/S2 P1/16 KiB.
   Sonda syscall con letales `openat2`/`fchmodat2`/`clone3`/... en
   `$HOME/m18-syscall-probe.json`. Límite: la actualización real v1→v2 sobre
   perfil compartido está verificada en AVD x86_64 (fase E `50153305530`); en
-  el teléfono se repitió `nix profile upgrade --all` no-op. M15/S2 P1/16 KiB
+  el teléfono se repitió `nix profile upgrade --all` no-op. M15/S2-zlib P1/16 KiB
   en teléfono siguen pendientes. El teléfono ejecuta scripts del bootstrap
   `m18` (las optimizaciones de `5731c56` aún no están en ese binario) y su
   benchmark es más lento que el AVD x86_64 (ver arriba).
