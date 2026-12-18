@@ -444,6 +444,82 @@ class ReconcileTests(unittest.TestCase):
             self.assertIn(("alternatives-sin-registrar", "issue"), codes)
             self.assertNotIn(("executable-sin-enlace", "error"), codes)
 
+    def test_reconcile_registra_alternatives_en_ruta_del_shim_e_idempotente(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix, nix, etc, home, sid = self.make_legacy_install(base)
+            # Shim mínimo con el mismo contrato de estado que el real:
+            # $PREFIX/var/lib/termux-nix/alternatives.{tsv,current}.
+            shim = prefix / "bin" / "update-alternatives"
+            shim.write_text(
+                "#!/bin/sh\n"
+                "# termux-nix update-alternatives (stub de prueba)\n"
+                "PREFIX=${PREFIX:-__PREFIX__}\n"
+                "S=$PREFIX/var/lib/termux-nix/alternatives\n"
+                "mkdir -p \"$PREFIX/var/lib/termux-nix\" \"$PREFIX/etc/alternatives\"\n"
+                "[ -f \"$S.tsv\" ] || : > \"$S.tsv\"\n"
+                "case \"$1\" in\n"
+                "  --install)\n"
+                "    shift\n"
+                "    link=$1; name=$2; path=$3; prio=$4\n"
+                "    printf '%s\\t%s\\t%s\\t%s\\n' \"$name\" \"$link\" \"$path\" \"$prio\" >> \"$S.tsv\"\n"
+                "    ln -sfn \"$path\" \"$PREFIX/etc/alternatives/$name\"\n"
+                "    ln -sfn \"$PREFIX/etc/alternatives/$name\" \"$link\"\n"
+                "    ;;\n"
+                "  --refresh-all) exit 0 ;;\n"
+                "esac\n".replace("__PREFIX__", str(prefix)))
+            shim.chmod(0o755)
+            candidate = prefix / "bin" / "fake-editor"
+            candidate.write_text("#!/bin/sh\nexit 0\n")
+            candidate.chmod(0o755)
+            pkg = prefix / "nix/store" / (
+                "b" * 32 + "-termux-fake-alt-1.0-x86_64")
+            (pkg / "nix-support/control").mkdir(parents=True)
+            (pkg / "nix-support/termux-meta").write_text(
+                "pkg=fake-alt\nversion=1.0\narch=x86_64\n")
+            (pkg / "nix-support/control/postinst").write_text(
+                "#!/bin/sh\n"
+                "# Automatically added by termux_step_create_alternatives\n"
+                "if [ \"$1\" = 'configure' ]; then\n"
+                "  update-alternatives --install \"" + str(prefix) + "/bin/editor\" "
+                "editor \"" + str(prefix) + "/bin/fake-editor\" 50\n"
+                "fi\n"
+                "# End automatically added section\n")
+            profdir = prefix / "nix/var/nix/profiles"
+            gen = base / "gen-alt-fix"
+            gen.mkdir()
+            (gen / "manifest.json").write_text(json.dumps({
+                "version": 3, "elements": {
+                    "fake-alt": {"active": True, "storePaths": [str(pkg)]}}}))
+            old = profdir / "default"
+            if old.exists() or old.is_symlink():
+                old.unlink()
+            link1 = profdir / "default-1-link"
+            link1.symlink_to(gen)
+            old.symlink_to(link1.name)
+            env = dict(os.environ, PREFIX=str(prefix), HOME=str(home),
+                       TERMUX_NIX_PROFILE=str(profdir / "default"))
+            r = subprocess.run(
+                ["bash", str(TERMUX_NIX), "reconcile", "--json"],
+                capture_output=True, text=True, env=env, timeout=120)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            report = json.loads(r.stdout)
+            fixed = [i for i in report["items"] if i["status"] == "fixed"]
+            self.assertTrue(any(i["code"] == "alternatives-sin-registrar"
+                                for i in fixed), fixed)
+            reg = prefix / "var/lib/termux-nix/alternatives.tsv"
+            self.assertTrue(reg.is_file())
+            self.assertIn("editor\t", reg.read_text())
+            self.assertTrue((prefix / "bin/editor").is_symlink())
+            self.assertTrue((prefix / "etc/alternatives/editor").is_symlink())
+            r2 = subprocess.run(
+                ["bash", str(TERMUX_NIX), "reconcile", "--json"],
+                capture_output=True, text=True, env=env, timeout=120)
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            report2 = json.loads(r2.stdout)
+            self.assertEqual(
+                [i for i in report2["items"] if i["status"] == "fixed"], [])
+
     def test_doctor_no_sobrescribe_registro_corrupto(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

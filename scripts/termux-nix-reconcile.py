@@ -31,6 +31,9 @@ prefix = os.environ.get("PREFIX", "/data/data/com.termux/files/usr")
 nix_root = os.environ.get("NIX_ROOT", os.path.join(prefix, "nix"))
 conf_dir = os.environ.get("NIX_CONF_DIR", os.path.join(nix_root, "etc"))
 state_dir = os.path.join(nix_root, "var", "lib", "termux-nix")
+# El shim update-alternatives persiste su registro en $PREFIX/var/lib (fuera
+# de $PREFIX/nix y protegido de la activación): no confundirlo con state_dir.
+alts_dir = os.path.join(prefix, "var", "lib", "termux-nix")
 snap_root = os.path.join(conf_dir, "snapshots")
 store = os.path.join(nix_root, "store")
 profile = os.environ.get("TERMUX_NIX_PROFILE",
@@ -657,8 +660,8 @@ else:
         if FIX and run_engine_install_tools():
             add("fixed", "update-alternatives-corrupto", f"{shim} reinstalado")
 
-alts_reg = os.path.join(state_dir, "alternatives.tsv")
-alts_cur = os.path.join(state_dir, "alternatives.current")
+alts_reg = os.path.join(alts_dir, "alternatives.tsv")
+alts_cur = os.path.join(alts_dir, "alternatives.current")
 
 
 def read_alts():
