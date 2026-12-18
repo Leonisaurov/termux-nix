@@ -16,6 +16,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "cache-reachability.py"
 
+# Cota anti-amplificación de memoria en subproceso: el baseline de Python del
+# runner puede rondar 60-70 MiB, así que 160 MiB deja margen sin permitir
+# amplificaciones de payloads (sparse/PAX) que escalan a cientos de MiB.
+MAX_TEST_RSS_KB = 160 * 1024
+
 
 def sid_for(seed: str) -> str:
     return hashlib.sha256(seed.encode()).hexdigest()
@@ -1098,7 +1103,7 @@ class CacheReachabilityTests(unittest.TestCase):
         self.assertNotIn('"candidates"', stdout)
         self.assertFalse(report.exists())
         self.assertLess(elapsed, 2.0)
-        self.assertLess(rss, 64 * 1024)
+        self.assertLess(rss, MAX_TEST_RSS_KB)
 
         cases = [
             # PAX GNU.sparse.map gigante (8 MiB, comprimido ~KB): bloqueado
@@ -1140,7 +1145,8 @@ class CacheReachabilityTests(unittest.TestCase):
             self.assertNotIn('"candidates"', stdout, msg=name)
             self.assertFalse(report.exists(), msg=name)
             self.assertLess(elapsed, 2.0, msg=f"{name}: {elapsed}s")
-            self.assertLess(rss, 64 * 1024, msg=f"{name}: rss={rss}KB")
+            self.assertLess(rss, MAX_TEST_RSS_KB,
+                            msg=f"{name}: rss={rss}KB")
         self.assertLess(
             (self.base / "sparse-map-8m.tar.gz").stat().st_size, 200_000)
 
