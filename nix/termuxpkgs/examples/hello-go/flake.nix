@@ -37,8 +37,8 @@
           export CGO_ENABLED=1
           # El wrapper CC añade -fuse-ld=lld globalmente; en compilacion (-c)
           # clang lo marca como argumento no usado y Go lo eleva a error.
-          export CGO_CFLAGS="${CGO_CFLAGS:-} -Wno-error=unused-command-line-argument"
-          export CGO_CXXFLAGS="${CGO_CXXFLAGS:-} -Wno-error=unused-command-line-argument"
+          export CGO_CFLAGS="''${CGO_CFLAGS:-} -Wno-error=unused-command-line-argument"
+          export CGO_CXXFLAGS="''${CGO_CXXFLAGS:-} -Wno-error=unused-command-line-argument"
           export GOPROXY=off
           export GOSUMDB=off
           mkdir -p "$GOTMPDIR" "$GOCACHE" "$GOPATH"

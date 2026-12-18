@@ -480,6 +480,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             self.assertIn(token, go)
         self.assertNotIn("export CGO_ENABLED=0", go)
         self.assertIn("export CGO_ENABLED=1", go)
+        # Los defaults de shell dentro de ''...'' de Nix deben escaparse.
+        self.assertIn("export CGO_CFLAGS=\"''${CGO_CFLAGS:-}", go)
+        self.assertNotIn("export CGO_CFLAGS=\"${CGO_CFLAGS:-}", go)
         self.assertIn("CC/cc wrapper", go)
         node = (TP / "templates" / "node" / "flake.nix").read_text()
         for token in ("catalog.nodejs", "node verify.js", "node index.js",
