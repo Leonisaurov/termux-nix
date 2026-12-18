@@ -447,6 +447,46 @@ class S2PlanTests(unittest.TestCase):
         self.assertIn("missing\thello\t-", proc_default.stdout)
         self.assertIn("missing\tnano\t-", proc_default.stdout)
 
+    def test_canaries_dry_list_default_incluye_lote_m20_sin_duplicados(self):
+        script = ROOT / "ci" / "s2-canaries.sh"
+        catalog = self.tmp / "m20-catalog.tsv"
+        catalog.write_text(
+            f"zstd\t1.6.0\t{PREFIX}/nix/store/{'a' * 32}-zstd\n"
+            f"liblzma\t5.8.5\t{PREFIX}/nix/store/{'b' * 32}-liblzma\n"
+            f"pcre2\t10.50\t{PREFIX}/nix/store/{'c' * 32}-pcre2\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            ["bash", str(script), "--catalog-tsv", str(catalog),
+             "--dry-list"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        names = []
+        statuses = {}
+        for line in proc.stdout.splitlines():
+            parts = line.split("\t")
+            self.assertGreaterEqual(len(parts), 3)
+            statuses[parts[1]] = parts[0]
+            names.append(parts[1])
+        # Sin duplicados en la lista por defecto.
+        self.assertEqual(len(names), len(set(names)))
+        # Los 13 canarios base siguen presentes.
+        for pkg in ("hello", "ripgrep", "jq", "nano", "curl", "git",
+                    "neovim", "python", "libiconv", "zlib", "openssl",
+                    "coreutils", "bash"):
+            self.assertIn(pkg, names)
+        # Lote pequeño M20 de compresión/utilidades incluido en el default.
+        for pkg in ("zstd", "liblzma", "xz-utils", "pcre2", "gzip",
+                    "bzip2"):
+            self.assertIn(pkg, names)
+        self.assertEqual(statuses["zstd"], "present")
+        self.assertEqual(statuses["liblzma"], "present")
+        self.assertEqual(statuses["pcre2"], "present")
+        self.assertIn("present\tzstd\t", proc.stdout)
+        self.assertIn("present\tliblzma\t", proc.stdout)
+        self.assertIn("present\tpcre2\t", proc.stdout)
+
     def test_canaries_rechaza_opciones_vacias_y_ficheros_invalidos(self):
         script = ROOT / "ci" / "s2-canaries.sh"
         bad_json = self.tmp / "bad-candidates.json"

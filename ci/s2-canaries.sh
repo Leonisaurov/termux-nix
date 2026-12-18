@@ -28,7 +28,10 @@ set -euo pipefail
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 classifier="$script_dir/../scripts/classify-autonomy.py"
-CANARIES=(hello ripgrep jq nano curl git neovim python libiconv zlib openssl coreutils bash)
+# Canarios base M14 + lote pequeño M20 de compresión/utilidades para
+# clasificación estática (no declara verified-s2 ni activa recetas).
+CANARIES=(hello ripgrep jq nano curl git neovim python libiconv zlib openssl coreutils bash
+          zstd liblzma xz-utils pcre2 gzip bzip2)
 prefix=${TERMUX_PREFIX:-/data/data/com.termux/files/usr}
 arch=x86_64
 store_dir=""
