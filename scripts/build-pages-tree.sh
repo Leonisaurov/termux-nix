@@ -64,3 +64,16 @@ if gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
 else
   echo "pages: sin flake agregador remoto todavía" >&2
 fi
+
+# Datos variables del sitio (versión estable, bootstraps, Nix, catálogo,
+# plantillas, compatibilidad) desde las fuentes publicadas y el árbol de
+# cache recién montado. Se escribe después de la caché para no pisarla y
+# solo se reemplaza data.json si la generación termina bien.
+if python3 "$root/scripts/site-data.py" --repo-root "$root" --repo "$repo" \
+    --cache-dir "$dest/cache" --out "$dest/.data.json.tmp"; then
+  mv "$dest/.data.json.tmp" "$dest/data.json"
+  echo "pages: data.json del sitio actualizado" >&2
+else
+  rm -f "$dest/.data.json.tmp"
+  echo "pages: AVISO: no se regeneró data.json; se conserva site/data.json" >&2
+fi

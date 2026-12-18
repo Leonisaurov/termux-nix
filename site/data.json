@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-18T18:12:57Z",
+  "repository": "Leonisaurov/termux-nix",
+  "repository_url": "https://github.com/Leonisaurov/termux-nix",
+  "pages_url": "https://leonisaurov.github.io/termux-nix/",
+  "previous_release": "v0.2.0-m18",
+  "release": {
+    "tag": "v0.2.1-m19",
+    "kind": "stable",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/tag/v0.2.1-m19",
+    "bootstrap_name": "termux-nix-bootstrap",
+    "bootstrap_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/termux-nix-bootstrap",
+    "metadata_key_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/catalog-metadata.pub.pem"
+  },
+  "nix": {
+    "version": "2.36.0",
+    "package_version": "2.36.0-3"
+  },
+  "store_dir": "/data/data/com.termux/files/usr/nix/store",
+  "architectures": {
+    "x86_64": {
+      "available": true,
+      "asset": "bootstrap-x86_64.tar.gz",
+      "url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-x86_64.tar.gz",
+      "manifest_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-x86_64.tar.gz.json",
+      "manifest_sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-x86_64.tar.gz.json.sig",
+      "sha256_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-x86_64.tar.gz.sha256",
+      "sha256": "eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f",
+      "size": 113939258,
+      "size_human": "109 MB",
+      "catalog": {
+        "apt_packages": 3064,
+        "catalog_rows": 3067,
+        "flake_exposed": 3064,
+        "narinfos": 4963,
+        "generated": "2026-12-18T06:54:37Z",
+        "flake_generated": "2026-12-17T04:46:34Z",
+        "snapshot": "9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73",
+        "substituter": "https://leonisaurov.github.io/termux-nix/cache/x86_64",
+        "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw="
+      }
+    },
+    "aarch64": {
+      "available": true,
+      "asset": "bootstrap-aarch64.tar.gz",
+      "url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-aarch64.tar.gz",
+      "manifest_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-aarch64.tar.gz.json",
+      "manifest_sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-aarch64.tar.gz.json.sig",
+      "sha256_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19/bootstrap-aarch64.tar.gz.sha256",
+      "sha256": "65e1d4c91f6d1b57a414b617c015c823699b5b9e325c9be6655a0f065ec6c216",
+      "size": 111909394,
+      "size_human": "107 MB",
+      "catalog": {
+        "apt_packages": 3069,
+        "catalog_rows": 3072,
+        "flake_exposed": 2916,
+        "narinfos": 5003,
+        "generated": "2026-12-18T10:14:13Z",
+        "flake_generated": "2026-12-17T10:46:33Z",
+        "snapshot": "25065588a63a99d21302555829c1f5f6f022e2b371a9ecf08b8834c9b3f970ed",
+        "substituter": "https://leonisaurov.github.io/termux-nix/cache/aarch64",
+        "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw="
+      }
+    }
+  },
+  "templates": [
+    "default",
+    "cxx",
+    "autotools",
+    "cmake",
+    "meson",
+    "python",
+    "rust",
+    "go",
+    "node",
+    "java"
+  ],
+  "counts": {
+    "templates": 10,
+    "s2_verified": 2
+  },
+  "s2": {
+    "verified": {
+      "x86_64": [
+        "s2-ripgrep",
+        "s2-zlib"
+      ],
+      "aarch64": []
+    },
+    "packages": {
+      "s2-ripgrep": {
+        "origin": "ripgrep",
+        "class": "autonomous",
+        "arches": [
+          "x86_64"
+        ]
+      },
+      "s2-zlib": {
+        "origin": "zlib",
+        "class": "autonomous",
+        "arches": [
+          "x86_64"
+        ]
+      }
+    }
+  },
+  "remote_flake": {
+    "id": "1cd0e29bc3a46d467b89c55309d0f3aadf8d99c70069ca4bac5b278f731b5a6d",
+    "id_short": "1cd0e29bc3a4",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-1cd0e29bc3a46d467b89c55309d0f3aadf8d99c70069ca4bac5b278f731b5a6d.tar.gz",
+    "sha256": "e038be5d1868cb43c2d6e7b574ab0cc1c97e514aff6608ca6bc2f332ed71c295",
+    "nar_hash": "sha256-moQ8XW9MQxuZ796YtWYg9v87kobW0t47EGS4lFPEF3I=",
+    "size": 1265,
+    "generated": "2026-12-18T10:14:13Z",
+    "latest_url": "https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/latest.json",
+    "source": "latest.json"
+  },
+  "compatibility": {
+    "avd": "AVD x86_64 · Android 13 (API 33)",
+    "phone": "Teléfono aarch64 · Android 13 (API 33) · validación base sobre v0.2.0-m18",
+    "page_4k": "Validado",
+    "page_16k": "Experimental (APK oficial pendiente upstream)",
+    "s1": "Predeterminado",
+    "s2_x86_64": "s2-ripgrep, s2-zlib",
+    "s2_aarch64": "ninguno",
+    "templates_validation": "Plantillas publicadas validadas en AVD x86_64; aarch64 y 16 KiB pendientes",
+    "catalog_note": "Estar expuesto en el flake no implica que el paquete se haya ejecutado individualmente en Android"
+  },
+  "summary": {
+    "architectures": "x86_64, aarch64",
+    "templates": "default, cxx, autotools, cmake, meson, python, rust, go, node, java",
+    "s2_x86_64": "s2-ripgrep, s2-zlib",
+    "s2_aarch64": "ninguno",
+    "catalog_x86_64": 3064,
+    "catalog_aarch64": 3069,
+    "flake_x86_64": 3064,
+    "flake_aarch64": 2916,
+    "bootstrap_x86_64": "109 MB",
+    "bootstrap_aarch64": "107 MB"
+  }
+}

@@ -3,311 +3,1228 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Port nativo de Nix a Termux/Android (Bionic), con store en $PREFIX/nix/store. Qué es el proyecto, qué funciona hoy y cómo cambiar a Nix, sin adornos.">
-<title>Nix para Termux</title>
+<meta name="description" content="Documentación oficial de Termux Nix: Nix nativo para Termux sobre Android, sin glibc, sin root y sin PRoot. Instalación, uso, flakes, desarrollo y compatibilidad.">
+<meta name="theme-color" content="#0b1017">
+<title>Termux Nix — Documentación oficial</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b1017'/%3E%3Cpath d='M18 20l14 12-14 12' fill='none' stroke='%238ab4f8' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M36 44h12' stroke='%239adbb0' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0b1220;
-    --panel: #121c2e;
-    --line: #26344d;
-    --ink: #edf2f9;
-    --muted: #a7b4c8;
+    --bg: #0b1017;
+    --bg-alt: #0e1520;
+    --panel: #101a27;
+    --panel-2: #131f2e;
+    --line: #223044;
+    --line-strong: #344a63;
+    --ink: #e9f0f8;
+    --muted: #a7b6c9;
+    --dim: #8496ab;
     --blue: #8ab4f8;
-    --cyan: #7ebae4;
-    --green: #9ce3b0;
-    --amber: #ffcf8c;
-    --red: #ff9d9d;
+    --blue-strong: #b9d2ff;
+    --green: #9adbb0;
+    --amber: #f2c879;
+    --red: #f2a1a1;
+    --cyan: #86d5da;
+    --mono: ui-monospace, "JetBrains Mono", "Fira Code", "Cascadia Code",
+            Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans",
+            "Helvetica Neue", Arial, sans-serif;
+    --radius: 6px;
+    --wrap: 76rem;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 system-ui, sans-serif; }
-  a { color: var(--blue); text-underline-offset: .2em; }
-  a:hover { color: var(--ink); }
-  :focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
-  .wrap { max-width: 54rem; margin-inline: auto; padding-inline: 24px; }
-  .site-header, footer { border-block-end: 1px solid var(--line); }
-  .site-header .wrap, footer .wrap { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; padding-block: 15px; }
-  nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-  nav a, footer a { font-size: .9rem; }
-  .brand { color: var(--ink); font-weight: 650; text-decoration: none; }
-  main { padding-block: 40px; }
-  h1, h2, h3 { line-height: 1.2; font-weight: 650; }
-  h1 { font-size: clamp(2rem, 5vw, 2.7rem); margin: 0 0 14px; }
-  h2 { font-size: 1.45rem; margin: 0 0 12px; }
-  h3 { font-size: 1.1rem; margin: 22px 0 8px; }
-  p { margin-block: 0 12px; }
-  .intro { font-size: 1.08rem; }
-  .note, footer, .muted { color: var(--muted); }
-  section { margin-top: 34px; border-top: 1px solid var(--line); padding-top: 26px; }
-  ul { margin-block: 0 12px; padding-inline-start: 1.35em; }
-  li + li { margin-top: 8px; }
-  .warning { border-inline-start: 3px solid var(--amber); padding-inline-start: 12px; }
-  .warning strong { color: var(--amber); }
-  .danger { border-inline-start: 3px solid var(--red); padding-inline-start: 12px; }
+  html { scroll-behavior: auto; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.68 var(--sans);
+    -webkit-text-size-adjust: 100%;
+    overflow-wrap: break-word;
+  }
+  ::selection { background: #2c4a73; color: #fff; }
+  a { color: var(--blue); text-decoration-thickness: 1px; text-underline-offset: .18em; }
+  a:hover { color: var(--blue-strong); }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 2px; }
+  img, svg { max-width: 100%; height: auto; }
+  h1, h2, h3, h4 { color: var(--ink); line-height: 1.22; font-weight: 660; letter-spacing: -.01em; }
+  h1 { font-size: clamp(2rem, 5vw, 2.9rem); margin: 0 0 .6rem; }
+  h2 { font-size: clamp(1.35rem, 3vw, 1.7rem); margin: 0 0 1rem; padding-top: .2rem; }
+  h3 { font-size: 1.12rem; margin: 1.8rem 0 .55rem; }
+  h4 { font-size: 1rem; margin: 1.25rem 0 .4rem; }
+  p { margin: 0 0 .95rem; max-width: 74ch; }
+  ul, ol { margin: 0 0 1rem; padding-left: 1.35rem; max-width: 76ch; }
+  li { margin: .35rem 0; }
+  li > p { margin: .25rem 0; }
+  strong { color: #f3f7fc; font-weight: 650; }
+  code {
+    font: .88em/1.45 var(--mono);
+    background: #121d2b;
+    border: 1px solid #1e2c3e;
+    border-radius: 3px;
+    padding: .08em .32em;
+    overflow-wrap: anywhere;
+  }
+  pre code { background: none; border: 0; padding: 0; font: inherit; overflow-wrap: normal; }
+  .skip-link {
+    position: absolute;
+    left: -999px;
+    top: .6rem;
+    z-index: 50;
+    background: var(--panel-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    padding: .55rem .8rem;
+    color: var(--ink);
+  }
+  .skip-link:focus { left: .8rem; }
+  .wrap { width: 100%; max-width: var(--wrap); margin-inline: auto; padding-inline: clamp(1rem, 3vw, 2rem); }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: rgba(11, 16, 23, .97);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    gap: .75rem 1.25rem;
+    min-height: 3.6rem;
+    flex-wrap: wrap;
+    padding-block: .55rem;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    color: var(--ink);
+    text-decoration: none;
+    font: 650 1rem/1 var(--mono);
+    letter-spacing: -.02em;
+    white-space: nowrap;
+  }
+  .brand-mark { color: var(--green); font-weight: 700; }
+  .brand:hover { color: var(--ink); }
+  .top-nav { display: none; }
+  .top-nav a { white-space: nowrap; }
+  .top-actions { margin-left: auto; display: flex; align-items: center; gap: .9rem; font-size: .9rem; }
+  .top-actions a { text-decoration: none; }
+  .top-actions a:hover { text-decoration: underline; }
+  .top-actions .ext { color: var(--muted); }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.25rem;
+    padding-block: clamp(1.75rem, 4vw, 3.25rem) 4rem;
+  }
+  .sidebar { display: none; min-width: 0; }
+  .sidebar-inner {
+    position: sticky;
+    top: 5rem;
+    max-height: calc(100vh - 6.5rem);
+    overflow-y: auto;
+    padding-right: .35rem;
+  }
+  .side-title {
+    margin: 0 0 .7rem;
+    color: var(--dim);
+    font: 600 .72rem/1.2 var(--mono);
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  .side-nav { display: grid; gap: .1rem; margin-bottom: 1.5rem; }
+  .side-nav a {
+    display: flex;
+    align-items: baseline;
+    gap: .55rem;
+    padding: .35rem .45rem;
+    border-radius: 4px;
+    color: var(--muted);
+    text-decoration: none;
+    font-size: .9rem;
+    line-height: 1.35;
+  }
+  .side-nav a .num { color: var(--dim); font: .72rem var(--mono); min-width: 1.3em; }
+  .side-nav a:hover { background: var(--bg-alt); color: var(--ink); }
+  .side-nav a[aria-current="true"] { color: var(--ink); background: var(--panel); }
+  .side-meta { margin: 0 0 1.2rem; color: var(--dim); font-size: .82rem; line-height: 1.6; }
+  .side-links { display: grid; gap: .3rem; font-size: .84rem; }
+  .side-links a { text-decoration: none; }
+  .side-links a:hover { text-decoration: underline; }
+  main { min-width: 0; }
+  section { scroll-margin-top: 4.9rem; padding-bottom: clamp(2.4rem, 6vw, 4rem); margin-bottom: clamp(2.4rem, 6vw, 4rem); border-bottom: 1px solid var(--line); }
+  section:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+  .section-kicker {
+    margin: 0 0 .35rem;
+    color: var(--cyan);
+    font: 600 .76rem/1.2 var(--mono);
+    letter-spacing: .11em;
+    text-transform: uppercase;
+  }
+  .lead { font-size: 1.14rem; line-height: 1.62; color: #f1f6fb; max-width: 68ch; }
+  .sub { color: var(--muted); }
+  .small { font-size: .88rem; color: var(--muted); }
+  .hero { padding-top: .35rem; }
+  .hero h1 { max-width: 18ch; }
+  .hero .lead { margin-bottom: 1.25rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1.2rem 0 1.35rem; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .6rem .9rem;
+    border-radius: 5px;
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    background: var(--panel);
+    text-decoration: none;
+    font-weight: 600;
+    font-size: .93rem;
+    line-height: 1.2;
+  }
+  .btn:hover { border-color: var(--blue); color: var(--blue-strong); background: var(--panel-2); }
+  .btn.primary { border-color: #5f86c4; background: #1b2e4a; color: #f4f8ff; }
+  .btn.primary:hover { border-color: var(--blue); background: #213858; color: #fff; }
+  .hero-meta {
+    margin: 0 0 1.35rem;
+    padding-top: .85rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: .88rem;
+    line-height: 1.7;
+    max-width: 80ch;
+  }
+  .hero-meta strong { color: var(--ink); }
+  .hero-meta .sep { color: var(--line-strong); margin-inline: .35rem; }
+  .facts { margin: 1.25rem 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); max-width: 82ch; }
+  .facts li { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: .35rem 1rem; padding: .7rem 0; margin: 0; border-bottom: 1px solid var(--line); font-size: .94rem; }
+  .facts strong { color: var(--muted); font-weight: 600; }
+  .note, .warn, .danger {
+    margin: 1rem 0 1.2rem;
+    padding: .7rem .9rem;
+    border-left: 2px solid var(--blue);
+    background: var(--bg-alt);
+    color: var(--muted);
+    font-size: .93rem;
+    max-width: 82ch;
+  }
+  .note strong, .warn strong, .danger strong { color: var(--ink); }
+  .warn { border-left-color: var(--amber); }
+  .warn strong { color: var(--amber); }
+  .danger { border-left-color: var(--red); }
   .danger strong { color: var(--red); }
-  details { margin-top: 8px; border: 1px solid var(--line); border-radius: 4px; padding: 8px 12px; background: var(--panel); }
-  details p { margin-top: 8px; }
-  summary { color: var(--blue); cursor: pointer; }
-  code { font: .92em ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
-  .snippet { margin-block: 8px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
-  pre { overflow: auto; margin: 0; padding: 10px 12px; font: .85rem/1.55 ui-monospace, Consolas, monospace; }
-  pre code { font: inherit; overflow-wrap: normal; }
-  .copy { display: block; margin: 0 8px 8px auto; padding: 3px 7px; background: transparent; color: var(--blue); border: 1px solid var(--line); border-radius: 3px; font: inherit; font-size: .8rem; cursor: pointer; }
-  table { width: 100%; border-collapse: collapse; margin-block: 12px 16px; font-size: .95rem; }
-  th, td { text-align: start; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--line); }
-  th { color: var(--muted); font-weight: 600; }
-  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: .8rem; white-space: nowrap; }
-  .tag.ok { color: var(--green); border-color: #2e5d3d; }
-  .tag.wip { color: var(--amber); border-color: #6b5326; }
-  .tag.no { color: var(--red); border-color: #6d3030; }
-  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
-  .card { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; background: var(--panel); }
-  .card h3 { margin-top: 0; }
-  footer { border-block-start: 1px solid var(--line); border-block-end: 0; }
-  @media (max-width: 420px) {
-    .wrap { padding-inline: 16px; }
-    main { padding-block: 28px; }
+  .code {
+    margin: 1rem 0 1.2rem;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    max-width: 100%;
+    overflow: hidden;
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    min-height: 2.1rem;
+    padding: .28rem .5rem .28rem .75rem;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .code-lang { color: var(--dim); font: .72rem/1.3 var(--mono); letter-spacing: .02em; }
+  .copy {
+    appearance: none;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--blue);
+    font: 600 .76rem/1 var(--mono);
+    padding: .34rem .5rem;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .copy:hover { color: var(--blue-strong); border-color: var(--blue); }
+  .copy[data-state="ok"] { color: var(--green); border-color: #3f6b4d; }
+  .copy[data-state="err"] { color: var(--red); border-color: #7a4141; }
+  pre {
+    margin: 0;
+    padding: .8rem .9rem .85rem;
+    overflow-x: auto;
+    tab-size: 2;
+    -webkit-overflow-scrolling: touch;
+    font: .85rem/1.62 var(--mono);
+    color: #e6eef8;
+  }
+  .table-wrap { margin: .85rem 0 1.25rem; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); -webkit-overflow-scrolling: touch; max-width: 100%; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; min-width: 40rem; }
+  th, td { text-align: left; vertical-align: top; padding: .58rem .7rem; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--muted); font-weight: 620; background: var(--bg-alt); white-space: nowrap; }
+  td code { font-size: .86em; }
+  .ok { color: var(--green); font-weight: 620; }
+  .wip { color: var(--amber); font-weight: 620; }
+  .no { color: var(--red); font-weight: 620; }
+  details {
+    margin: .85rem 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--bg-alt);
+    padding: .55rem .8rem;
+  }
+  details > summary { cursor: pointer; color: var(--blue); font-weight: 600; }
+  details > summary:hover { color: var(--blue-strong); }
+  details[open] > summary { margin-bottom: .55rem; }
+  details > *:last-child { margin-bottom: .35rem; }
+  .cmdlist { display: grid; gap: .9rem; }
+  .cmdlist .code { margin: 0; }
+  .linklist { display: grid; gap: .35rem; padding-left: 1.15rem; max-width: 82ch; }
+  .linklist li { margin: 0; }
+  .muted { color: var(--muted); }
+  .nowrap { white-space: nowrap; }
+  .inline-sep { color: var(--line-strong); margin-inline: .3rem; }
+  footer { border-top: 1px solid var(--line); color: var(--dim); font-size: .86rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; padding-block: 1.2rem 1.6rem; }
+  footer nav { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; }
+  footer a { text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  @media (min-width: 980px) {
+    .layout { grid-template-columns: 14.5rem minmax(0, 1fr); gap: 3rem; }
+    .sidebar { display: block; }
+    .top-nav { display: none; }
+  }
+  @media (max-width: 979px) {
+    .topbar { position: static; }
+    .topbar-inner { align-items: center; }
+    .top-nav {
+      display: flex;
+      flex-wrap: wrap;
+      order: 3;
+      flex: 1 0 100%;
+      gap: .04rem .08rem;
+      padding-bottom: 0;
+      margin-inline: -.2rem;
+    }
+    .top-nav a {
+      display: inline-block;
+      padding: .2rem .32rem;
+      border-radius: 4px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: .78rem;
+    }
+    .top-nav a:hover { color: var(--ink); background: var(--bg-alt); }
+    section { scroll-margin-top: 1rem; }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 15.5px; }
+    .facts li { grid-template-columns: 1fr; gap: .1rem; }
+    .actions .btn { flex: 1 1 auto; justify-content: center; }
+    pre { font-size: .8rem; padding: .7rem .75rem; }
+    .hero-meta .sep { margin-inline: .2rem; }
+    .hero-meta span[data-site] { white-space: normal; }
+  }
+  @media print {
+    .topbar, .sidebar, .copy, footer nav { display: none !important; }
+    body { background: #fff; color: #000; }
+    .layout { display: block; }
+    .code, details, .note, .warn, .danger, .table-wrap { break-inside: avoid; }
   }
 </style>
 </head>
 <body>
-<header class="site-header">
-  <div class="wrap">
-    <a class="brand" href="./">termux-nix</a>
-    <nav aria-label="Navegación principal">
-      <a href="#estado">Estado</a>
-      <a href="#cambiar">Cambiar a Nix</a>
-      <a href="#pasos">Paso a paso</a>
-      <a href="#probar">Probar</a>
-      <a href="#decisiones">Decisiones</a>
-      <a href="#faq">FAQ</a>
-      <a href="https://github.com/Leonisaurov/termux-nix">GitHub</a>
+<a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#inicio"><span class="brand-mark" aria-hidden="true">❯</span> termux-nix</a>
+    <nav class="top-nav" aria-label="Secciones en móvil">
+      <a href="#inicio">Inicio</a>
+      <a href="#instalacion">Instalación</a>
+      <a href="#primeros-pasos">Primeros pasos</a>
+      <a href="#comandos">Comandos</a>
+      <a href="#flakes">Flakes</a>
+      <a href="#desarrollo">Desarrollo</a>
+      <a href="#compatibilidad">Compatibilidad</a>
+      <a href="#problemas">Problemas</a>
+      <a href="#tecnica">Técnica</a>
     </nav>
+    <div class="top-actions">
+      <a class="ext" href="https://github.com/Leonisaurov/termux-nix" rel="noopener">GitHub ↗</a>
+    </div>
   </div>
 </header>
 
-<main class="wrap">
-  <h1>Nix para Termux</h1>
-  <p class="intro">Un port <strong>nativo</strong> de Nix a Termux oficial sobre Android (Bionic), con el store dentro de <code>$PREFIX/nix/store</code> y el catálogo de paquetes de Termux como ecosistema.</p>
-  <p>No es «ejecutar la distro Nix dentro de Termux». Es adaptar Nix para que sea el gestor de paquetes de Termux: sin glibc, sin PRoot ni chroot, sin root y sin sustituir la app oficial de Termux.</p>
-  <p class="note">Versión portada: <strong>Nix 2.36.0</strong> · commit de referencia del repo: <a href="https://github.com/Leonisaurov/termux-nix">Leonisaurov/termux-nix</a> · documentación interna en <code>docs/</code>.</p>
+<div class="wrap layout">
+  <aside class="sidebar" aria-label="Índice de la guía">
+    <div class="sidebar-inner">
+      <p class="side-title">Documentación</p>
+      <nav class="side-nav" aria-label="Secciones">
+        <a href="#inicio"><span class="num">01</span><span>Inicio</span></a>
+        <a href="#instalacion"><span class="num">02</span><span>Instalación</span></a>
+        <a href="#primeros-pasos"><span class="num">03</span><span>Primeros pasos</span></a>
+        <a href="#comandos"><span class="num">04</span><span>Comandos</span></a>
+        <a href="#flakes"><span class="num">05</span><span>Flakes</span></a>
+        <a href="#desarrollo"><span class="num">06</span><span>Desarrollo</span></a>
+        <a href="#compatibilidad"><span class="num">07</span><span>Compatibilidad</span></a>
+        <a href="#problemas"><span class="num">08</span><span>Solución de problemas</span></a>
+        <a href="#tecnica"><span class="num">09</span><span>Documentación técnica</span></a>
+      </nav>
+      <p class="side-meta">
+        Estable <span data-site="release.tag"></span><br>
+        Nix <span data-site="nix.version"></span> · <span data-site="summary.architectures"></span>
+      </p>
+      <div class="side-links">
+        <a href="https://github.com/Leonisaurov/termux-nix" rel="noopener">Repositorio ↗</a>
+        <a data-site-href="release.url" href="https://github.com/Leonisaurov/termux-nix/releases/latest" rel="noopener">Release estable ↗</a>
+        <a href="https://github.com/Leonisaurov/termux-nix/releases" rel="noopener">Todas las releases ↗</a>
+        <a href="https://github.com/Leonisaurov/termux-nix/issues" rel="noopener">Reportar un problema ↗</a>
+      </div>
+    </div>
+  </aside>
 
-  <p class="warning"><strong>Sé directo:</strong> hay una <strong>release estable publicada</strong> (tag <code>v0.2.1-m19</code>) con bootstraps <code>m19</code> (x86_64/aarch64), catálogo completo y binary cache firmada. En 2026-12-18 se valida en <strong>AVD x86_64 de CI (bootstrap <code>m19</code>: M13–M16, 16 KiB experimental)</strong> y se conserva la validación en <strong>teléfono físico aarch64 SM-G781U</strong> (bootstrap <code>m18</code>; matriz base <code>FAILS=0</code>, 63 PASS, 1 SKIP; evidencia archivada en <code>docs/evidence/m18/</code>). Límites honestos: teléfono físico desconectado para medición B6/M15/16 KiB; <code>mode=full</code> 16 KiB llega a 69 PASS y muere por un BUG del kernel emulado <code>page_shift=14</code> (<code>vma_expand</code>); APK oficial Termux v0.118.3 y aarch64 real 16 KiB pendientes upstream (B22). El bootstrap conserva el prefijo anterior y ofrece rollback, pero cambiar <code>usr/</code> sigue siendo un paso serio: lee la nota de la sección «Cambiar a Nix».</p>
+  <main id="contenido">
+    <section id="inicio" class="hero" aria-labelledby="titulo-inicio">
+      <p class="section-kicker">Documentación oficial</p>
+      <h1 id="titulo-inicio">Nix nativo para Termux</h1>
+      <p class="lead">Nix nativo para Termux. Instala paquetes, crea entornos reproducibles y utiliza perfiles y flakes directamente en Android, sin glibc, sin root y sin PRoot.</p>
+      <div class="actions">
+        <a class="btn primary" href="#instalacion">Instalar</a>
+        <a class="btn" href="#primeros-pasos">Primeros pasos</a>
+        <a class="btn" href="#comandos">Comandos</a>
+        <a class="btn" href="https://github.com/Leonisaurov/termux-nix" rel="noopener">GitHub ↗</a>
+      </div>
+      <p class="hero-meta">
+        <strong>Versión estable:</strong> <a data-site-href="release.url" data-site="release.tag" href="https://github.com/Leonisaurov/termux-nix/releases/latest">—</a>
+        <span class="sep">·</span>
+        <strong>Nix:</strong> <span data-site="nix.version"></span>
+        <span class="sep">·</span>
+        <strong>Arquitecturas:</strong> <span data-site="summary.architectures"></span>
+        <span class="sep">·</span>
+        <strong>Store:</strong> <code>$PREFIX/nix/store</code>
+      </p>
+      <p class="small">Compatible con Termux oficial sobre Android (Bionic). Hay bootstraps publicados para <code>x86_64</code> y <code>aarch64</code>; la ruta estándar usa páginas de 4&nbsp;KiB y las páginas de 16&nbsp;KiB siguen siendo experimentales. <a href="#compatibilidad">Ver compatibilidad y límites</a>.</p>
+      <ul class="facts">
+        <li><strong>Qué es</strong><span>Un port nativo de Nix a Termux oficial sobre Android (Bionic), con el store en <code>$PREFIX/nix/store</code> y el catálogo de paquetes de Termux como ecosistema.</span></li>
+        <li><strong>Para qué sirve</strong><span>Instalar y actualizar paquetes con <code>pkg</code> o la CLI de Nix, crear entornos temporales, usar perfiles y generaciones con rollback, y desarrollar proyectos reproducibles con flakes.</span></li>
+        <li><strong>Cómo se instala</strong><span>Desde una instalación convencional de Termux se descarga el bootstrap oficial de tu arquitectura, se verifica su manifiesto firmado y se intercambia el prefijo <code>usr/</code> conservando <code>$HOME</code> y el prefijo anterior para volver a APT.</span></li>
+        <li><strong>Compatibilidad</strong><span>Termux oficial en Android 13 (API 33) validado en AVD x86_64 y en un teléfono físico aarch64 en la matriz base de la release anterior; otras versiones de Android y los 16&nbsp;KiB no tienen soporte general declarado.</span></li>
+      </ul>
+      <noscript><p class="warn"><strong>JavaScript desactivado:</strong> la versión vigente, los enlaces de la release y los datos del catálogo se cargan desde <code>data.json</code>; actívalo para verlos y para usar los botones de copiar.</p></noscript>
+    </section>
 
-  <section id="estado">
-    <h2>Estado real</h2>
-    <p>Lo que está comprobado y lo que no, sin redondear. Última actualización: 2026-12-18 (cierre de sesión: release <code>v0.2.1-m19</code>, bootstrap <code>m19</code>; lo de M10.1/m18 se conserva como base histórica).</p>
-    <table>
-      <thead>
-        <tr><th scope="col">Pieza</th><th scope="col">Estado</th><th scope="col">Dónde se comprobó</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>Nix 2.36.0 compila y enlaza en Bionic</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime x86_64 y aarch64 (QEMU)</td></tr>
-        <tr><td>Store en <code>$PREFIX/nix/store</code>, single-user sin daemon</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime y Droidloom (Android real x86_64)</td></tr>
-        <tr><td>Perfiles, generaciones, rollback, GC, export/import NAR</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime</td></tr>
-        <tr><td>Binary cache firmada (ed25519) y sustitución</td><td><span class="tag ok">Funciona</span></td><td>CI <code>cache</code> verde; artefacto consumido en Termux Runtime y Droidloom</td></tr>
-        <tr><td>Imagen <code>nix</code> + dependencias <code>libgc</code>/<code>libblake3</code> en termux-packages</td><td><span class="tag ok">Funciona</span></td><td>CI <code>build</code> x86_64 y aarch64</td></tr>
-        <tr><td>Conversión catálogo APT de Termux → expresiones Nix</td><td><span class="tag ok">Completa</span></td><td>3064 paquetes x86_64 y 3061 aarch64 con checkpoint por huella y sincronización diaria; semántica Debian completa (versiones, alternativas, Provides/Conflicts)</td></tr>
-        <tr><td>Binary cache HTTP plana (narinfo en Pages, NAR individuales)</td><td><span class="tag ok">Completa y auditada</span></td><td>Firmada con la clave de producción; el dispositivo descarga solo los NAR necesarios, con <code>require-sigs</code></td></tr>
-        <tr><td>Activación S1: colisiones, journal, rollback, conffiles</td><td><span class="tag ok">Funciona</span></td><td>Termux Runtime y Droidloom x86_64, con transacciones de mantenimiento revertibles (snapshot + journal)</td></tr>
-        <tr><td>Bootstrap independiente <code>usr-n</code> y <code>pkg</code> sobre Nix</td><td><span class="tag ok">Publicado</span></td><td>Release estable <code>v0.2.1-m19</code> (bootstraps <code>m19</code> x86_64 <code>eeebbea2…825f</code> / aarch64 <code>65e1d4c9…c216</code>): swap atómico, rollback al prefijo APT y E2E validado en Termux Runtime/Droidloom; bootstrap <code>m18</code> validado además en teléfono físico aarch64</td></tr>
-        <tr><td>El propio Nix dentro del catálogo</td><td><span class="tag ok">Funciona</span></td><td><code>pkg upgrade nix|libblake3|termux-nix</code> entre builds reales de CI, con rollback (demostrado de punta a punta)</td></tr>
-        <tr><td><code>octomap-static</code></td><td><span class="tag wip">No instalable</span></td><td>Convertido, pero su dependencia <code>octomap (= 1.10.1)</code> no existe en el índice actual (2.0.1): el gestor lo rechaza al instalar con la violación explícita</td></tr>
-        <tr><td>Teléfono físico · aarch64 real (SM-G781U)</td><td><span class="tag ok">Validado m18</span></td><td>Android 13 SDK 33, aarch64, SELinux Enforcing (adb shell), Seccomp 2, PAGE_SIZE 4096; bootstrap m18 aarch64 <code>2d9bb67e…1094</code> por swap firmado; <code>dev/device-validate-m13.sh --with-interrupt</code> <code>FAILS=0</code> (63 PASS, 1 SKIP SELinux por permisos de app; log y sonda archivados en <code>docs/evidence/m18/</code>); benchmark físico <code>BENCH OK</code>. Límite: upgrade real v1→v2 sobre perfil compartido solo en AVD; en teléfono <code>nix profile upgrade --all</code> no-op. Dispositivo desconectado al cierre: B6/M15/16 KiB/m19 en teléfono BLOQUEADOS por hardware no disponible (comando exacto en <code>BLOCKERS.md</code> B6)</td></tr>
-        <tr><td>M13–M16 en AVD x86_64 (bootstrap <code>m19</code>)</td><td><span class="tag ok">Verificado con límites</span></td><td><code>mode=full</code> <code>50247576991</code> (FAILS=0), <code>mode=bench</code> <code>50244985688</code> (BENCH OK: hello cold 7.857 s, ripgrep cold 4.117 s, remove ripgrep 3.025 s, rollback 2.322 s, profile add 2.447 s, activation_noop 0.201 s, upgrade noop 0.347/0.341 s, GC 0.162 s), <code>mode=m15</code> <code>50244989868</code> (flake publicado; C/C++/Autotools/CMake/Meson/Python, Rust/Go/Node/Java/OpenJDK 21 y 17 reales; <code>npm</code> del flake publicado ejecutado offline: <code>--version 12.2.3</code>, instalación offline <code>ms 2.1.3</code> y ejecución con node <code>npm-ms-ok</code>). S2: <code>s2-ripgrep</code> (build <code>50218401752</code>, P1 <code>50220527508</code>, <code>s2-package</code> <code>50222568419</code>) y <code>s2-zlib</code> (build <code>50222568419</code>, P1 <code>50240735426</code>, <code>s2-package</code> <code>50242401836</code>) son <code>verified-s2</code> vigentes solo x86_64 4 KiB (bindings <code>5l6kwj5i…</code>/<code>i1wq6hq6…</code>). <code>mode=s2</code> <code>50244994748</code> FAILS=0; <code>mode=remote</code> <code>50246023583</code> valida el agregador multiarch en Android. <code>remote-flake</code> <code>50219656058</code> (FAILS=0 SKIPS=0; <code>git+https</code>, par <code>ruff 0.17.7</code>/<code>0.17.8</code>, auditoría de retención)</td></tr>
-        <tr><td>Android 15 / 16 KiB</td><td><span class="tag wip">Fallback y APK master smoke verdes; full con kernel BUG de emulación; APK oficial pendiente upstream</span></td><td>Fallback AVD API 35 16 KiB emulado: <code>mode=smoke</code> <code>50205220141</code> (FAILS=0, <code>run-as</code>, páginas 16 KiB, eval local; SKIP de red, no store inmutable). APK master <code>e2b18af…</code> build/verify <code>50216747519</code> (ELF ≥16 KiB, bootstrap <code>2026.02.12-r1</code>, zipalign OK); smoke <code>50217694942</code> (FAILS=0, <code>PAGE_SIZE=16384</code>, <code>manual=0</code>, Nix 2.36, prefetch local, copy firmado hello/cache y ejecución, flake search); <code>mode=full</code> master <code>50241988373</code> (6144 MB + asentamiento + <code>-show-kernel</code>): <strong>69 PASS</strong> A/B/C y luego <strong>kernel BUG <code>mm/internal.h:1340</code></strong> en <code>vma_expand</code> ← <code>setup_arg_pages</code> ← <code>load_elf_binary</code> ← <code>execve</code> de <code>bash</code> en <code>nix flake check local trivial</code>, sobre kernel 6.6.50-android15 <code>page_shift=14</code> (evidencia <code>docs/evidence/16k/</code>; antes <code>50241136261</code> con 3072 MB murió por <code>lowmemorykiller</code>). APK oficial Termux v0.118.3 y aarch64 real 16 KiB pendientes upstream (B22); no PASS del full completo</td></tr>
-        <tr><td>Catálogo x86_64 (B16)</td><td><span class="tag ok">Completo: 3064/3064 expuestos</span></td><td>Cola final de lotes focalizados publicada (lotes 1..10 y cola restante: <code>50234397855</code>, <code>50236453407</code>, <code>50239021113</code>, <code>50240633849</code>, <code>50241902982</code>, <code>50242999370</code>; publicaciones <code>50233745634</code>…<code>50243360464</code>); snapshot final x86_64 <code>9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73</code>, aarch64 <code>1773173c4ca720a542a8ab6d86d327e6fc1764b2b0c7ecbc92febd711b06c40a</code>; <strong>3064 expuestos, 0 gaps (0 lotes; <code>ci/catalog-batches-x86_64.tsv</code> solo cabecera)</strong>. Histórico: 2869/195/5, 2549/515/13, 2589/475/12, 2466/598/15 y 2410/654/17; <code>octomap-static</code> no instalable aparte por violación de versión</td></tr>
-      </tbody>
-    </table>
-    <p class="note">Detalle verificable: <a href="https://github.com/Leonisaurov/termux-nix/blob/main/PROGRESS.md">PROGRESS.md</a> · matriz de niveles de evidencia: <a href="https://github.com/Leonisaurov/termux-nix/blob/main/TESTING.md">TESTING.md</a>.</p>
-  </section>
+    <section id="instalacion" aria-labelledby="titulo-instalacion">
+      <p class="section-kicker">02 · Guía</p>
+      <h2 id="titulo-instalacion">Instalación</h2>
+      <p class="lead">El procedimiento recomendado es el bootstrap oficial: sustituye el prefijo de Termux por uno administrado con Nix, conserva <code>$HOME</code> y deja el prefijo anterior en <code>$PREFIX-n</code> para poder volver a APT. No compilas nada en el dispositivo.</p>
 
-  <section id="cambiar">
-    <h2>Cómo cambiar a Nix</h2>
-    <p>El cambio está pensado en dos modos. El <strong>modo principal (bootstrap)</strong> tiene release estable publicada (<code>v0.2.1-m19</code>) con verificación de manifiesto firmado. El de coexistencia existe en el repo para desarrollo.</p>
+      <h3 id="instalacion-nueva">Instalación nueva desde Termux convencional</h3>
+      <p>Este es el camino principal para una instalación oficial de Termux que todavía usa APT. El bootstrap incluye Nix <span data-site="nix.version"></span>, el store, el perfil por defecto, el catálogo y el comando <code>pkg</code> nativo; los paquetes se descargan de la binary cache firmada.</p>
 
-    <h3>Modo 1 · Coexistencia (reversible)</h3>
-    <p>Nix convive con APT: se instala en paralelo y <code>pkg</code> puede despachar a Nix sin borrar APT. El flujo ya está implementado en el repo y probado en el laboratorio:</p>
-    <ul>
-      <li>Instalar el paquete <code>nix</code> y sus dependencias con el gestor actual (o <code>dpkg -i</code> si vienen de un release).</li>
-      <li><code>nix-bootstrap-init --cache …</code>: inicializa store, configura la binary cache firmada e importa el perfil sin compilar.</li>
-      <li><code>termux-nix switch --to nix</code>: <code>pkg</code> pasa a Nix; APT sigue disponible con <code>pkg --apt …</code>.</li>
-      <li><code>termux-nix switch --to apt</code> (o <code>--rollback</code>) devuelve <code>pkg</code> a APT.</li>
-    </ul>
-    <p class="note">Los <code>.deb</code> de Nix/libblake3/libgc del overlay se publican en el Release <code>nix-debs</code>; la instalación de usuario recomendada es el bootstrap de abajo.</p>
+      <div class="note"><strong>Antes de empezar:</strong> el instalador reemplaza el prefijo <code>/data/data/com.termux/files/usr</code> (<code>$PREFIX</code>), pero no toca tu directorio <code>$HOME</code>. Aun así, guarda una copia de tus archivos y configuraciones importantes en almacenamiento compartido o en tu PC antes de ejecutar el intercambio. El prefijo anterior se conserva automáticamente en <code>$PREFIX-n</code>; no lo borres hasta comprobar que la instalación nueva funciona.</div>
 
-    <h3>Modo 2 · Principal (bootstrap)</h3>
-    <p>Nix pasa a ser el único gestor: se reemplaza el prefijo <code>usr/</code> por uno administrado con Nix y se conserva <code>$HOME</code>. Es el objetivo del proyecto y está especificado en <a href="https://github.com/Leonisaurov/termux-nix/blob/main/BOOTSTRAP-DESIGN.md">BOOTSTRAP-DESIGN.md</a>.</p>
-    <ol>
-      <li>Descargar <code>termux-nix-bootstrap</code> y <code>bootstrap-&lt;arch&gt;.tar.gz</code> (+ su manifiesto <code>.json</code>) de la <a href="https://github.com/Leonisaurov/termux-nix/releases/tag/v0.2.1-m19">release v0.2.1-m19</a>. Prerequisitos en el prefijo actual: <code>curl</code>, <code>openssl</code> y <code>python3</code> (en una instalación limpia: <code>apt-get install -y python openssl-tool</code>).</li>
-      <li><code>termux-nix-bootstrap prepare --artifact URL --manifest URL</code>: la firma del manifiesto (obligatoria desde M10.1) y el sha256 declarado se verifican antes de extraer nada.</li>
-      <li>Entrar en una sesión <em>failsafe</em> de Termux y ejecutar <code>termux-nix-bootstrap install --swap --yes</code> (intercambio atómico <code>renameat2</code>; el prefijo anterior queda conservado).</li>
-      <li>Abrir una sesión normal: <code>pkg update</code> verifica la firma del catálogo antes de aceptarlo; <code>termux-nix bootstrap rollback</code> devuelve el prefijo APT anterior.</li>
-    </ol>
+      <details>
+        <summary>Crear una copia de seguridad de $HOME antes del cambio (opcional recomendado)</summary>
+        <p>El intercambio de prefijos no modifica <code>$HOME</code>, pero una copia externa protege tus configuraciones y archivos personales ante cualquier imprevisto. Si tienes acceso a almacenamiento compartido, activa el acceso con <code>termux-setup-storage</code> (acepta el permiso de Android) y archiva tu <code>$HOME</code> allí. No copies <code>$PREFIX</code> a mano: el instalador conserva el prefijo anterior completo en <code>$PREFIX-n</code>.</p>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Termux convencional · copia de seguridad</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>termux-setup-storage
+mkdir -p "$HOME/storage/shared/termux-nix-backup"
+tar -czf "$HOME/storage/shared/termux-nix-backup/home-$(date +%Y%m%d-%H%M%S).tar.gz" \
+  --exclude='./storage' --exclude='./.nix-profile' -C "$HOME" .</code></pre>
+        </div>
+        <p class="small">Si prefieres guardar la copia en tu PC, usa un método que puedas verificar (por ejemplo, copiar el archivo generado con <code>adb pull</code>). La copia es adicional a la red de seguridad automática del prefijo anterior.</p>
+      </details>
 
-    <p class="danger"><strong>Ojo:</strong> validado en Termux Runtime, en el emulador Droidloom (SELinux deshabilitado), en AVD x86_64 de CI y en teléfono físico aarch64 SM-G781U con bootstrap m18 (matriz base, <code>FAILS=0</code>; límite: upgrade real v1→v2 sobre perfil compartido solo en AVD). Haz backup de <code>$HOME</code> antes de cambiar <code>usr/</code>; el rollback existe, pero en hardware real es tu red de seguridad, no una garantía.</p>
-  </section>
+      <h4>1. Prepara los prerrequisitos</h4>
+      <p>En una sesión normal de Termux convencional, actualiza los índices e instala las herramientas que usan el bootstrap y la verificación:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux convencional · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>pkg update
+pkg install -y curl openssl-tool python libsqlite</code></pre>
+      </div>
+      <ul>
+        <li><code>curl</code> descarga el instalador, el bootstrap y el manifiesto.</li>
+        <li><code>openssl-tool</code> aporta el comando <code>openssl</code> que verifica la firma Ed25519 del manifiesto; <code>openssl</code> es la librería que instala como dependencia.</li>
+        <li><code>python</code> aporta <code>python3</code>, necesario para el intercambio atómico con <code>renameat2</code>. Sin él el script intenta un doble <code>mv</code> con reversión; instálalo para usar el camino atómico.</li>
+        <li><code>libsqlite</code> proporciona <code>libsqlite3.so</code>, que el binario de Nix necesita en el prefijo.</li>
+      </ul>
+      <p class="small">Se asumen las utilidades base de Termux (<code>bash</code>, <code>tar</code>, <code>coreutils</code>, <code>sed</code>, <code>grep</code>, <code>find</code>). Si <code>dpkg</code> pregunta por el archivo de configuración de OpenSSL (<code>openssl.cnf</code>), responde manteniendo la versión actual (<code>Enter</code>).</p>
 
-  <section id="pasos">
-    <h2>Paso a paso: de apt a Nix</h2>
-    <p>Desde una instalación oficial limpia de Termux, sin compilar nada: el dispositivo descarga el bootstrap (∼110&nbsp;MB) y el catálogo se consume de la binary cache firmada. Cada bloque es copiable tal cual.</p>
+      <h4>2. Descarga el instalador</h4>
+      <p>Descarga <code>termux-nix-bootstrap</code> de la release estable y deja el archivo en tu <code>$HOME</code>. Es un script de shell legible; puedes revisarlo antes de ejecutarlo.</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux convencional · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>curl -fSL --retry 3 -o "$HOME/termux-nix-bootstrap" \
+  https://github.com/Leonisaurov/termux-nix/releases/download/<span data-site="release.tag"></span>/termux-nix-bootstrap
+chmod 700 "$HOME/termux-nix-bootstrap"
+less "$HOME/termux-nix-bootstrap"   # opcional: revisa el script antes de ejecutarlo</code></pre>
+      </div>
 
-    <h3>0 · Prerequisitos</h3>
-    <p><code>python3</code> ejecuta el intercambio atómico del prefijo y <code>openssl</code> verifica la firma del manifiesto. Si <code>dpkg</code> pregunta por el conffile de OpenSSL, <code>Enter</code> (mantener la versión actual) es correcto.</p>
-    <div class="snippet"><pre><code>apt-get update
-apt-get install -y python openssl-tool</code></pre></div>
+      <h4>3. Prepara el prefijo nuevo (detecta tu arquitectura)</h4>
+      <p>El siguiente bloque detecta la arquitectura, rechaza cualquier valor que no sea <code>aarch64</code> o <code>x86_64</code> y ejecuta <code>prepare</code> con las URLs exactas de la release. <code>prepare</code> descarga el bootstrap, su manifiesto <code>.json</code> y la firma <code>.json.sig</code>; verifica la firma del manifiesto con la clave pública de metadatos embebida en el instalador y comprueba que el <code>sha256</code> declarado coincide con el artefacto. Solo entonces lo extrae en <code>$PREFIX-n</code> y valida su estructura y enlaces, sin tocar el prefijo activo.</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux convencional · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>ARCH=$(uname -m)
+case "$ARCH" in
+  aarch64|x86_64) ;;
+  *) echo "Arquitectura no soportada: $ARCH (se requiere aarch64 o x86_64)" &gt;&amp;2; exit 1 ;;
+esac
+BASE=https://github.com/Leonisaurov/termux-nix/releases/download/<span data-site="release.tag"></span>
+"$HOME/termux-nix-bootstrap" prepare \
+  --artifact "$BASE/bootstrap-$ARCH.tar.gz" \
+  --manifest "$BASE/bootstrap-$ARCH.tar.gz.json"</code></pre>
+      </div>
+      <p class="small">Con una URL, <code>--manifest</code> es obligatorio para <code>termux-nix-bootstrap</code>; no hay una vía remota sin verificación de firma. Si <code>$PREFIX-n</code> ya existe, <code>prepare</code> falla para no sobrescribirlo. Comprueba antes qué contiene: puede ser un intento fallido o el prefijo antiguo conservado de una instalación o rollback anterior.</p>
 
-    <h3>1 · Descarga el instalador</h3>
-    <div class="snippet"><pre><code>BASE=https://github.com/Leonisaurov/termux-nix/releases/download/v0.2.1-m19
-curl -fSLO $BASE/termux-nix-bootstrap
-chmod 755 termux-nix-bootstrap</code></pre></div>
+      <details>
+        <summary>Verificación manual opcional de firma y SHA-256</summary>
+        <p>El paso 3 ya realiza estas comprobaciones automáticamente. Si quieres verificarlas tú mismo antes de continuar, este bloque descarga explícitamente el archivo <code>.sha256</code> (que contiene solo el hash publicado), compara el hash del bootstrap y verifica la firma del manifiesto con la clave pública de metadatos de la release:</p>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Verificación manual · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>ARCH=$(uname -m)
+case "$ARCH" in
+  aarch64|x86_64) ;;
+  *) echo "Arquitectura no soportada: $ARCH" &gt;&amp;2; exit 1 ;;
+esac
+BASE=https://github.com/Leonisaurov/termux-nix/releases/download/<span data-site="release.tag"></span>
+TMP=$(mktemp -d)
+curl -fSL -o "$TMP/bootstrap-$ARCH.tar.gz" "$BASE/bootstrap-$ARCH.tar.gz"
+curl -fSL -o "$TMP/bootstrap-$ARCH.tar.gz.sha256" "$BASE/bootstrap-$ARCH.tar.gz.sha256"
+curl -fSL -o "$TMP/bootstrap-$ARCH.tar.gz.json" "$BASE/bootstrap-$ARCH.tar.gz.json"
+curl -fSL -o "$TMP/bootstrap-$ARCH.tar.gz.json.sig" "$BASE/bootstrap-$ARCH.tar.gz.json.sig"
+curl -fSL -o "$TMP/catalog-metadata.pub.pem" "$BASE/catalog-metadata.pub.pem"
+[ "$(sha256sum "$TMP/bootstrap-$ARCH.tar.gz" | awk '{print $1}')" = \
+  "$(cat "$TMP/bootstrap-$ARCH.tar.gz.sha256")" ] &amp;&amp; echo "sha256 OK"
+openssl pkeyutl -verify -pubin -inkey "$TMP/catalog-metadata.pub.pem" -rawin \
+  -in "$TMP/bootstrap-$ARCH.tar.gz.json" \
+  -sigfile "$TMP/bootstrap-$ARCH.tar.gz.json.sig"
+rm -r "$TMP"</code></pre>
+        </div>
+        <p class="small">El comando <code>openssl</code> debe terminar con <code>Signature Verified Successfully</code> y código 0. El archivo <code>.sha256</code> publicado contiene únicamente el hash (64 caracteres hexadecimales), por eso se compara con <code>awk</code> en lugar de usar <code>sha256sum -c</code>.</p>
+      </details>
 
-    <h3>2 · Descarga el bootstrap de tu arquitectura</h3>
-    <p>Comprueba primero la tuya con <code>uname -m</code> (<code>x86_64</code> o <code>aarch64</code>). Ejemplo con x86_64; el manifiesto y su firma son obligatorios desde M10.1:</p>
-    <div class="snippet"><pre><code>curl -fSLO $BASE/bootstrap-x86_64.tar.gz
-curl -fSLO $BASE/bootstrap-x86_64.tar.gz.json
-curl -fSLO $BASE/bootstrap-x86_64.tar.gz.json.sig</code></pre></div>
+      <h4>4. Sesión failsafe e intercambio de prefijos</h4>
+      <p>Antes de intercambiar los prefijos, abre una <strong>sesión failsafe</strong> de Termux y déjala abierta como red de rescate: en el menú lateral mantén pulsado <em>New session</em> y elige <em>Failsafe</em> (también puedes pulsar el icono de Termux y elegir <em>Failsafe</em>). Esa sesión no depende de los archivos de inicio de tu shell normal. En tu sesión normal ejecuta:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux normal · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>"$HOME/termux-nix-bootstrap" install --swap --yes</code></pre>
+      </div>
+      <p>Esto es lo que ocurre durante el intercambio:</p>
+      <ol>
+        <li>El script escribe el journal y el script <code>rescue-swap</code> dentro del prefijo nuevo, y valida que <code>$DEST</code> tenga la estructura esperada.</li>
+        <li>Intercambia <code>$PREFIX</code> y <code>$PREFIX-n</code> con <code>renameat2(RENAME_EXCHANGE)</code> mediante <code>python3</code>; si no hay <code>python3</code>, usa el fallback de doble <code>mv</code> con reversión.</li>
+        <li>Verifica que el prefijo nuevo ejecuta <code>bash</code>, <code>nix</code> y <code>pkg</code>. Si la verificación falla, intenta revertir automáticamente al prefijo anterior.</li>
+        <li>La sesión actual puede cerrarse al moverse su shell; es normal. El prefijo APT anterior queda intacto en <code>/data/data/com.termux/files/usr-n</code> y <code>$HOME</code> no se modifica.</li>
+      </ol>
+      <p>Cierra Termux por completo (quítalo de recientes) y ábrelo de nuevo para iniciar una sesión normal en el prefijo Nix. No borres <code>$PREFIX-n</code> hasta haber verificado la instalación y decidido que ya no necesitas el rollback.</p>
 
-    <h3>3 · (Opcional) Verifícalo tú mismo antes de instalar</h3>
-    <p>El paso 4 lo hace por ti automáticamente, pero puedes comprobarlo a mano: el hash debe coincidir con el <code>.sha256</code> publicado y la firma del manifiesto debe verificar con la clave pública de metadatos (también en la release).</p>
-    <div class="snippet"><pre><code>sha256sum bootstrap-x86_64.tar.gz
-cat bootstrap-x86_64.tar.gz.sha256
-openssl pkeyutl -verify -pubin -inkey &lt;(curl -fsSL $BASE/catalog-metadata.pub.pem) \
-  -rawin -in bootstrap-x86_64.tar.gz.json \
-  -sigfile bootstrap-x86_64.tar.gz.json.sig</code></pre></div>
+      <div class="warn">
+        <strong>Si necesitas rescatar la instalación:</strong> si el prefijo nuevo no llega a abrir una sesión normal, entra en la sesión <em>Failsafe</em> y ejecuta el rescate con el bash del prefijo anterior:
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Sesión failsafe · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>/data/data/com.termux/files/usr-n/bin/bash \
+  /data/data/com.termux/files/usr/nix/var/lib/termux-nix/rescue-swap</code></pre>
+        </div>
+        Ese script deshace el intercambio y deja otra vez el prefijo APT en <code>$PREFIX</code>. Después cierra Termux y vuelve a abrirlo. Si ya tienes una sesión normal funcionando con Nix, el rollback documentado más abajo es el camino habitual.
+      </div>
 
-    <h3>4 · Prepara el prefijo nuevo</h3>
-    <p>Verifica firma y sha256 del manifiesto, extrae en <code>$PREFIX-n</code> y valida la estructura. No toca el prefijo actual:</p>
-    <div class="snippet"><pre><code>./termux-nix-bootstrap prepare --artifact bootstrap-x86_64.tar.gz \
-  --manifest bootstrap-x86_64.tar.gz.json</code></pre></div>
-
-    <h3>5 · Sesión failsafe y swap</h3>
-    <p>Abre una sesión nueva de Termux (botón <code>+</code>) y déjala abierta: es tu rescate si algo va mal. En la sesión original:</p>
-    <div class="snippet"><pre><code>./termux-nix-bootstrap install --swap --yes</code></pre></div>
-    <p>La sesión actual muere al intercambiar los prefijos: es normal. Cierra Termux por completo y vuelve a abrirlo.</p>
-
-    <h3>6 · Comprueba que ha quedado bien</h3>
-    <div class="snippet"><pre><code>nix --version
+      <h4>5. Verifica la instalación</h4>
+      <p>En una sesión normal nueva de Termux comprueba que Nix responde, que el catálogo firmado se actualiza y que puedes instalar y ejecutar un paquete:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>nix --version
+termux-nix status
 pkg update
 pkg install hello
 hello
-pkg list-installed</code></pre></div>
-    <p><code>pkg update</code> verifica la firma del catálogo antes de aceptarlo: sin firma válida no actualiza nada. Ya no hay <code>apt-get</code> en este prefijo: <code>pkg</code> es el frontend de Nix (arriba tienes la tabla de equivalencias).</p>
-
-    <h3>7 · Día a día</h3>
-    <div class="snippet"><pre><code>pkg install ripgrep     # instala del catálogo (solo descarga lo necesario)
-pkg search '^7zip$'     # busca en el catálogo publicado
-pkg files ripgrep       # qué archivos instala
-pkg upgrade             # actualiza todo lo instalado (incluido el propio nix)
-pkg remove ripgrep
-pkg rollback            # vuelve a la generación anterior del perfil
-pkg clean               # recoge basura de Nix respetando las raíces</code></pre></div>
-
-    <h3>8 · Volver a APT</h3>
-    <p>El prefijo anterior se conservó intacto en <code>$PREFIX-n</code>. Para volver:</p>
-    <div class="snippet"><pre><code>$PREFIX/nix/bin/termux-nix-bootstrap rollback --yes</code></pre></div>
-    <p>Y reabre Termux: <code>apt-get</code> y <code>dpkg</code> están de vuelta. Haz backup de <code>$HOME</code> antes del paso 5; la matriz base m18 en teléfono físico aarch64 está validada (<code>FAILS=0</code>), con el límite del upgrade real v1→v2 sobre perfil compartido solo en AVD (ver el aviso inicial).</p>
-  </section>
-
-  <section id="probar">
-    <h2>Probarlo</h2>
-    <p>Instalación de usuario: la release <a href="https://github.com/Leonisaurov/termux-nix/releases/tag/v0.2.1-m19"><code>v0.2.1-m19</code></a> (procedimiento en la sección anterior). Para desarrollo:</p>
-    <ul>
-      <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/dev/README.md">dev/README.md</a>: entorno Termux Runtime (x86_64 y aarch64), builds y suite funcional.</li>
-      <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/HANDOFF.md">HANDOFF.md</a>: punto de entrada para retomar el trabajo (estado, decisiones cerradas y siguiente hito).</li>
-      <li>CI: <a href="https://github.com/Leonisaurov/termux-nix/actions/workflows/build.yml">build</a> (recetas termux-packages), <a href="https://github.com/Leonisaurov/termux-nix/actions/workflows/cache.yml">cache</a> (binary cache firmada) y <a href="https://github.com/Leonisaurov/termux-nix/actions/workflows/lint.yml">lint</a> (shellcheck, tests, actionlint).</li>
-      <li>Suite local: <code>python3 -m unittest discover -s tests</code>.</li>
-    </ul>
-    <details>
-      <summary>Qué se necesita para construir el paquete de Nix</summary>
-      <p>El build va por termux-packages con el overlay de <code>packages/</code> (<code>libgc</code> con C++, <code>libblake3</code> y <code>nix</code>) en el contenedor oficial. En local no se lanzan builds lentos: la política del proyecto es CI.</p>
-      <div class="snippet"><pre><code>./scripts/run-docker.sh bash -lc \
-  'cd /home/builder/termux-packages &amp;&amp; ./build-package.sh -a x86_64 -I nix'</code></pre></div>
-    </details>
-  </section>
-
-  <section id="decisiones">
-    <h2>Decisiones que no se reabren</h2>
-    <div class="grid">
-      <div class="card">
-        <h3>Store en <code>$PREFIX/nix/store</code></h3>
-        <p>No <code>/nix</code>: en Android sin root no hay acceso a la raíz, y el data dir de la app Termux ya es escribible. Cambiarlo invalidaría todas las caches. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0003-store-location.md">ADR-0003</a></p>
+pkg list-installed</code></pre>
       </div>
-      <div class="card">
-        <h3>Single-user, sin daemon</h3>
-        <p>No hay usuarios <code>nixbld</code> ni servicio: <code>build-users-group =</code> vacío. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0004-single-user-no-daemon.md">ADR-0004</a></p>
+      <p>Resultado esperado: <code>nix --version</code> muestra <code>nix (Nix) <span data-site="nix.version"></span></code>; <code>termux-nix status</code> indica <code>gestor: nix</code> y el prefijo del bootstrap; <code>pkg update</code> verifica las firmas del snapshot del catálogo; <code>pkg install hello</code> termina correctamente; <code>hello</code> imprime un saludo y <code>pkg list-installed</code> incluye <code>hello</code>.</p>
+
+      <h3 id="instalacion-actualizar">Actualizar una instalación existente de Termux Nix</h3>
+      <p>Si ya usas Termux Nix, no vuelvas a ejecutar <code>prepare</code> ni <code>install --swap</code> sobre la instalación activa: el bootstrap está pensado para instalar sobre un prefijo Termux convencional y el rollback necesita el prefijo anterior en <code>$PREFIX-n</code>. Para actualizar el gestor y los paquetes instalados usa el catálogo firmado:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>pkg update
+pkg upgrade</code></pre>
       </div>
-      <div class="card">
-        <h3>Sin glibc, PRoot ni root</h3>
-        <p>El producto corre en Bionic sobre la app oficial de Termux. PRoot queda solo como experimento de laboratorio. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0001-native-bionic-port.md">ADR-0001</a></p>
+      <p><code>pkg update</code> descarga y verifica el snapshot firmado del catálogo y el flake local <code>termux</code> (sin tocar los paquetes instalados). <code>pkg upgrade</code> actualiza los paquetes instalados a versiones más nuevas del catálogo, incluidos los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code> cuando corresponde. Si una transacción falla o necesita revertirse, usa <code>pkg rollback</code>. Para actualizar solo las herramientas del gestor puedes ejecutar <code>pkg upgrade termux-nix</code>; para actualizar Nix, <code>pkg upgrade nix</code>.</p>
+
+      <h3 id="instalacion-volver-apt">Volver a APT</h3>
+      <p>El prefijo APT anterior se conserva en <code>$PREFIX-n</code>. Para recuperarlo, desde una sesión normal de Termux Nix ejecuta:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>termux-nix bootstrap rollback --yes</code></pre>
       </div>
-      <div class="card">
-        <h3>CI construye, el dispositivo descarga</h3>
-        <p>El teléfono consume la binary cache firmada; no compila el catálogo. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0008-ci-builds-device-substitutes.md">ADR-0008</a></p>
+      <p>El comando intercambia de nuevo ambos prefijos: APT vuelve a ser <code>$PREFIX</code> y el prefijo Nix queda en <code>$PREFIX-n</code>. Cierra Termux y vuelve a abrirlo; <code>apt-get</code>, <code>dpkg</code> y <code>pkg</code> de APT estarán disponibles otra vez. El instalador no borra ningún prefijo automáticamente. Si la sesión normal no arranca, usa el rescate de la sesión failsafe mostrado en el paso 4.</p>
+
+      <h3 id="instalacion-avanzado">Opciones avanzadas y métodos experimentales</h3>
+      <details>
+        <summary>Opciones reales de termux-nix-bootstrap</summary>
+        <ul>
+          <li><code>prepare --artifact FILE|URL [--manifest FILE|URL] [--sha256 HEX] [--dest DIR]</code>: prepara el prefijo. Con <code>--artifact URL</code>, <code>--manifest URL</code> es obligatorio. Con archivos locales, la firma se verifica si se pasa <code>--manifest</code> (y su <code>.sig</code>); <code>--sha256</code> añade una comprobación explícita del hash. <code>--dest</code> cambia el prefijo de destino (por defecto <code>$PREFIX-n</code>).</li>
+          <li><code>install [--swap] [--yes] [--dest DIR]</code>: sin <code>--swap</code> solo valida la estructura del destino y no toca el prefijo activo. Si preparaste con un <code>--dest</code> distinto, repite ese <code>--dest</code> en <code>install</code>; el rollback lee el prefijo anterior del journal.</li>
+          <li><code>rollback [--yes]</code>: deshace el último intercambio registrado en el journal del prefijo activo.</li>
+          <li><code>status</code>: muestra el prefijo, si existe <code>$PREFIX-n</code> y el contenido del journal <code>bootstrap-swap.tsv</code>. También puedes usar <code>termux-nix bootstrap status</code> una vez instalado Nix.</li>
+          <li>La variable <code>TERMUX_NIX_FORCE_MV=1</code> fuerza el camino de doble <code>mv</code> para pruebas; no es necesaria en una instalación normal.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Coexistencia APT + Nix (desarrollo, no recomendada para usuarios)</summary>
+        <p>El repositorio conserva el modo de coexistencia (<code>nix-bootstrap-init</code> y <code>termux-nix switch --to nix|apt</code>), que instala Nix junto a APT sin reemplazar el prefijo. Está implementado y probado en el laboratorio, pero <strong>no</strong> es el procedimiento publicado para usuarios en la release estable; la vía soportada y recomendada es el bootstrap de esta sección. Si trabajas en el desarrollo del port, consulta <a href="https://github.com/Leonisaurov/termux-nix/blob/main/BOOTSTRAP-DESIGN.md">BOOTSTRAP-DESIGN.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/dev/README.md">dev/README.md</a>.</p>
+      </details>
+      <details>
+        <summary>Sandbox y builds en Android</summary>
+        <p>El sandbox de Nix está desactivado por defecto (<code>sandbox = false</code>) porque Android restringe los user namespaces en Termux; no hay aislamiento entre builds. El experimental con PRoot que envuelve solo a builders no es un sandbox de seguridad equivalente y no forma parte del producto. Los builds locales deben ejecutarse en primer plano y con paralelismo moderado; el dispositivo no compila el catálogo de Termux, que se sustituye desde la binary cache firmada.</p>
+      </details>
+    </section>
+
+    <section id="primeros-pasos" aria-labelledby="titulo-primeros-pasos">
+      <p class="section-kicker">03 · Uso diario</p>
+      <h2 id="titulo-primeros-pasos">Primeros pasos</h2>
+      <p class="lead">Tras el bootstrap, <code>pkg</code> y la CLI nativa <code>nix</code> están disponibles en una sesión normal de Termux. Puedes empezar con <code>pkg</code> o usar <code>nix</code> directamente: ambos trabajan sobre el mismo perfil predeterminado.</p>
+
+      <h3>Comprueba el entorno</h3>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>nix --version
+pkg update
+pkg install hello
+hello
+termux-nix status</code></pre>
       </div>
-    </div>
-  </section>
+      <p>Qué acaba de ocurrir: <code>nix --version</code> confirma el binario del store; <code>pkg update</code> refresca el catálogo y el flake local <code>termux</code> verificando la firma del snapshot; <code>pkg install hello</code> lo instala en el perfil predeterminado y activa la generación en <code>$PREFIX</code>; <code>termux-nix status</code> resume el gestor y el catálogo activo. Si acabas de instalar, también puedes ejecutar <code>pkg install hello &amp;&amp; hello</code> para comprobarlo en una sola línea.</p>
 
-  <section id="faq">
-    <h2>Preguntas frecuentes</h2>
+      <h3>Dónde vive cada cosa</h3>
+      <ul>
+        <li><strong>Prefijo y store:</strong> <code>$PREFIX</code> es <code>/data/data/com.termux/files/usr</code> y el store de Nix está en <code>$PREFIX/nix/store</code>. No hay <code>/nix</code> ni daemon: Nix funciona en modo single-user.</li>
+        <li><strong>Perfil predeterminado:</strong> <code>$PREFIX/nix/var/nix/profiles/default</code>; <code>$HOME/.nix-profile</code> enlaza a ese mismo perfil. <code>pkg</code> y <code>nix profile</code> comparten este perfil y sus generaciones.</li>
+        <li><strong>Registro local de flakes:</strong> <code>termux</code> apunta al flake local <code>$PREFIX/nix/etc/termux-flake</code>, que se actualiza con <code>pkg update</code>. Por eso <code>termux#hello</code> funciona sin registro de red.</li>
+        <li><strong>Comandos:</strong> <code>$PREFIX/bin/pkg</code> es el shim que despacha al frontend Nix del gestor; <code>$PREFIX/bin/termux-nix</code> expone las herramientas del gestor. El script de perfil deja <code>$PREFIX/bin</code> delante de los directorios del perfil en el <code>PATH</code> de login.</li>
+        <li><strong>Paquetes instalados:</strong> la activación de la generación del perfil materializa los archivos en <code>$PREFIX</code> mediante enlaces, con journal, conffiles y rollback. El directorio <code>$HOME</code> conserva tus datos y configuraciones.</li>
+      </ul>
 
-    <details>
-      <summary>¿Puedo reemplazar apt ya?</summary>
-      <p>Sí, con el bootstrap de la release <code>v0.2.1-m19</code> — es un Nix completo con catálogo expuesto (3064/3064), cache firmada y rollback al prefijo APT probados en Termux Runtime, Droidloom, AVD x86_64 de CI y teléfono físico aarch64 SM-G781U con bootstrap m18 (matriz base <code>FAILS=0</code>, 63 PASS, 1 SKIP; límite: upgrade real v1→v2 sobre perfil compartido solo en AVD). El dispositivo físico lo usa el usuario y se desconecta a propósito; B6/M15/16 KiB en teléfono quedan BLOQUEADOS por hardware no disponible (comando en <code>BLOCKERS.md</code>). El flujo 16 KiB normal sigue bloqueado por upstream/emulación (B22).</p>
-    </details>
+      <h3>Flujo típico</h3>
+      <p>Busca un paquete, pruébalo de forma temporal o instálalo en tu perfil. Para volver atrás, revierte la generación anterior; para recuperar espacio, limpia el store respetando las raíces activas.</p>
+      <div class="cmdlist">
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>pkg search '^7zip$'
+pkg install hello
+hello</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix search termux ripgrep
+nix shell termux#ripgrep</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix run termux#hello</code></pre>
+        </div>
+      </div>
+      <p class="small"><code>nix shell termux#ripgrep</code> abre una shell temporal con <code>rg</code> en el <code>PATH</code>; sal con <code>exit</code> y no habrá modificado tu perfil. <code>nix run termux#hello</code> ejecuta el paquete sin instalarlo. Puedes usar cualquiera de las dos interfaces cada día: no son gestores independientes.</p>
+    </section>
 
-    <details>
-      <summary>¿Necesito root?</summary>
-      <p>No. Todo vive en el directorio de datos de la app Termux. No se toca <code>/system</code>, SELinux ni las particiones.</p>
-    </details>
+    <section id="comandos" aria-labelledby="titulo-comandos">
+      <p class="section-kicker">04 · Referencia</p>
+      <h2 id="titulo-comandos">Comandos</h2>
+      <p class="lead"><code>pkg</code> es un frontend de conveniencia sobre Nix: comparte el perfil predeterminado, el store, las generaciones y el catálogo firmado con la CLI nativa <code>nix</code>. No es un gestor de paquetes independiente ni un wrapper de APT en este prefijo. Usa <code>pkg</code> para tareas cotidianas con nombres del catálogo y la CLI de Nix para flakes, referencias, entornos temporales y perfiles adicionales.</p>
 
-    <details>
-      <summary>¿Por qué no hay sandbox de Nix?</summary>
-      <p>Android no permite crear user namespaces en el contexto de Termux; sin ellos el sandbox de Nix no funciona. Se usa <code>sandbox = false</code> y se documenta el modo proot solo como experimento del builder. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0005-sandbox.md">ADR-0005</a></p>
-    </details>
+      <h3>Buscar e inspeccionar paquetes</h3>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>pkg search '^7zip$'
+pkg search ripgrep
+pkg info ripgrep
+nix search termux ripgrep</code></pre>
+      </div>
+      <ul>
+        <li><code>pkg search PATRÓN</code> busca en el catálogo publicado por nombre (expresión regular, sin distinguir mayúsculas; por eso <code>^7zip$</code> coincide exactamente con <code>7zip</code>). Muestra nombre, versión y store path.</li>
+        <li><code>pkg info PAQUETE</code> muestra versión, store path del catálogo, si está instalado y sus dependencias declaradas cuando existen.</li>
+        <li><code>pkg files PAQUETE</code> lista los archivos del paquete (si no está materializado en el store, pide instalarlo primero).</li>
+        <li><code>nix search termux TÉRMINO</code> consulta los metadatos de los paquetes expuestos por el flake local sin descargar <code>.deb</code> ni materializar el catálogo.</li>
+      </ul>
 
-    <details>
-      <summary>¿Por qué no usar nixpkgs GNU/Linux?</summary>
-      <p>Porque el objetivo es que los paquetes sean nativos de Termux/Bionic y compatibles con el catálogo de Termux. Un binario glibc no es el producto. <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/adr/0001-native-bionic-port.md">ADR-0001</a></p>
-    </details>
+      <h3>Instalar y eliminar</h3>
+      <p>Estas dos formas son equivalentes para un paquete expuesto en el flake; elige una, no ambas para el mismo paquete. Ambas modifican el perfil predeterminado y activan la generación en <code>$PREFIX</code>.</p>
+      <div class="cmdlist">
+        <div class="code">
+          <div class="code-head"><span class="code-lang">pkg · instalar</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>pkg install neovim</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · instalar</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix profile add termux#neovim</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">pkg · eliminar</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>pkg remove neovim</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · eliminar</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix profile remove neovim</code></pre>
+        </div>
+      </div>
+      <p class="small">Los nombres con punto en APT se exponen en el flake cambiando el punto por guion bajo; <code>pkg</code> acepta el nombre del catálogo y <code>termux#…</code> usa el atributo del flake. Los paquetes propios del overlay (<code>nix</code>, <code>libblake3</code> y <code>termux-nix</code>) están en el catálogo de <code>pkg</code>, pero todavía no se derivan en el flake <code>termux</code>.</p>
 
-    <details>
-      <summary>¿Funciona en mi teléfono?</summary>
-      <p>Probado en Termux Runtime (Linux emulando Termux), en Android real x86_64 mediante Droidloom (emulador AOSP con SELinux deshabilitado), en AVD x86_64 de CI (M13–M16, bootstrap <code>m19</code>; 4 KiB, fallback 16 KiB emulado, smoke de APK master 16 KiB y full parcial 69 PASS con kernel BUG de emulación) y en <strong>teléfono físico aarch64 SM-G781U</strong> (Android 13 SDK 33, SELinux Enforcing, Seccomp 2, PAGE_SIZE 4096; <code>dev/device-validate-m13.sh --with-interrupt</code> <code>FAILS=0</code>, 63 PASS, 1 SKIP SELinux por permisos de app; evidencia archivada en <code>docs/evidence/m18/</code>). Límite: upgrade real v1→v2 sobre perfil compartido solo en AVD (en teléfono fue no-op); B6/M15/16 KiB en teléfono BLOQUEADOS por dispositivo desconectado (comando en <code>BLOCKERS.md</code>).</p>
-    </details>
+      <h3>Entornos temporales sin tocar el perfil</h3>
+      <div class="cmdlist">
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · shell temporal</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix shell termux#ripgrep</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · ejecutar sin instalar</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix run termux#hello</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · comando one-shot</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix shell termux#hello --command hello</code></pre>
+        </div>
+      </div>
+      <p><code>nix shell termux#ripgrep</code> abre una shell interactiva con <code>rg</code> en el <code>PATH</code>; escribe <code>exit</code> para volver y nada queda añadido al perfil. Con <code>--command</code> ejecutas un comando dentro de ese entorno y terminas. <code>nix run termux#hello</code> ejecuta directamente la aplicación del flake.</p>
 
-    <details>
-      <summary>¿Qué se conserva si cambio al modo principal?</summary>
-      <p><code>$HOME</code> se conserva; el prefijo <code>usr/</code> es lo que se reemplaza. Aun así el diseño exige backup y sesión failsafe antes de tocar nada.</p>
-    </details>
-  </section>
-</main>
+      <h3>Actualizar, revertir y limpiar</h3>
+      <div class="cmdlist">
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Actualizar catálogo e instalados</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>pkg update
+pkg upgrade</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Revertir generación</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>pkg rollback</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Limpiar store</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>pkg clean</code></pre>
+        </div>
+      </div>
+      <ul>
+        <li><code>pkg update</code> refresca el catálogo y el flake local <code>termux</code> desde un snapshot firmado; no cambia paquetes instalados. Si la firma no es válida, no actualiza nada.</li>
+        <li><code>pkg upgrade</code> actualiza los paquetes instalados a versiones más nuevas del catálogo cuando existen. <code>pkg reinstall PAQUETE…</code> reinstala desde el catálogo.</li>
+        <li><code>pkg rollback</code> vuelve a la generación anterior del perfil predeterminado. <code>nix profile rollback</code> hace lo mismo sobre ese perfil compartido; el rollback cruzado entre ambas interfaces está verificado.</li>
+        <li><code>pkg clean</code> ejecuta la recolección de basura de Nix sobre el store respetando las raíces activas (perfil y generaciones). No deduplica con hardlinks porque Termux no los permite: <code>auto-optimise-store</code> permanece desactivado y <code>nix-store --optimise</code> no es una operación soportada.</li>
+      </ul>
+
+      <h3>Tabla de equivalencias entre pkg y Nix</h3>
+      <div class="table-wrap" role="region" aria-label="Equivalencias entre pkg y Nix nativo" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Tarea</th><th scope="col"><code>pkg</code></th><th scope="col">Nix nativo</th><th scope="col">Notas</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Buscar</td><td><code>pkg search PATRÓN</code></td><td><code>nix search termux TÉRMINO</code></td><td>pkg busca por nombre con regex; nix search consulta metadatos del flake.</td></tr>
+            <tr><td>Instalar</td><td><code>pkg install neovim</code></td><td><code>nix profile add termux#neovim</code></td><td>Ambos escriben el perfil predeterminado; pkg añade el cierre S1 y activa <code>$PREFIX</code>.</td></tr>
+            <tr><td>Eliminar</td><td><code>pkg remove neovim</code></td><td><code>nix profile remove neovim</code></td><td>Ambos modifican el mismo perfil y generación.</td></tr>
+            <tr><td>Listar instalados</td><td><code>pkg list-installed</code></td><td><code>nix profile list</code></td><td><code>pkg</code> ve el perfil predeterminado; no los perfiles adicionales.</td></tr>
+            <tr><td>Actualizar catálogo</td><td><code>pkg update</code></td><td>—</td><td>Refresca snapshot firmado y registro local <code>termux</code>; no hay equivalente directo en Nix.</td></tr>
+            <tr><td>Actualizar instalados</td><td><code>pkg upgrade</code></td><td><code>nix profile upgrade --all</code></td><td><code>nix profile upgrade</code> actualiza elementos con procedencia de flake; ejecuta <code>pkg update</code> antes. <code>pkg upgrade</code> cubre además paquetes S1 y propios.</td></tr>
+            <tr><td>Revertir</td><td><code>pkg rollback</code></td><td><code>nix profile rollback</code></td><td>Ambos revierten la generación del perfil predeterminado y son interoperables.</td></tr>
+            <tr><td>Información y archivos</td><td><code>pkg info PAQ</code>, <code>pkg files PAQ</code></td><td>—</td><td>Ayudas del catálogo propias de <code>pkg</code>.</td></tr>
+            <tr><td>Limpiar store</td><td><code>pkg clean</code></td><td><code>nix store gc</code></td><td>Recolectan objetos no alcanzables respetando raíces; sin <code>optimise-store</code>.</td></tr>
+            <tr><td>Entorno temporal</td><td>—</td><td><code>nix shell termux#ripgrep</code></td><td>No modifica el perfil; sal con <code>exit</code>.</td></tr>
+            <tr><td>Ejecutar sin instalar</td><td>—</td><td><code>nix run termux#hello</code></td><td>Usa <code>apps</code> del flake cuando existe <code>mainProgram</code>.</td></tr>
+            <tr><td>Perfil independiente</td><td>—</td><td><code>nix profile add --profile DIR termux#pkg</code></td><td>No se activa en <code>$PREFIX</code>; ejecuta <code>DIR/bin/…</code> explícitamente.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note"><strong>Por qué a veces no son intercambiables:</strong> <code>pkg</code> resuelve nombres del catálogo APT convertido, añade el cierre completo de dependencias S1 al perfil y activa el prefijo; la CLI de Nix opera con referencias de flake y store paths, no conoce <code>pkg update</code> y los perfiles adicionales no se activan en <code>$PREFIX</code>. Comparten el store, el perfil predeterminado y las generaciones, pero no son dos bases de paquetes separadas.</p>
+    </section>
+
+    <section id="flakes" aria-labelledby="titulo-flakes">
+      <p class="section-kicker">05 · Entornos reproducibles</p>
+      <h2 id="titulo-flakes">Flakes</h2>
+      <p class="lead">Un flake es un proyecto con un archivo <code>flake.nix</code> que declara entradas y salidas (paquetes, aplicaciones, shells de desarrollo, plantillas) y un <code>flake.lock</code> que fija las revisiones y hashes de esas entradas. En Termux Nix los comandos de flakes están habilitados por configuración.</p>
+
+      <h3>Conceptos, de menos a más</h3>
+      <ul>
+        <li><strong>Flake y lockfile:</strong> <code>flake.nix</code> describe el proyecto; <code>flake.lock</code> registra la URL inmutable y el <code>narHash</code> de cada input. Si el contenido cambia sin actualizar el lock, Nix rechaza la sustitución por un <code>NAR hash mismatch</code>.</li>
+        <li><strong>Registro local <code>termux</code>:</strong> el bootstrap instala un registro de flakes con la entrada <code>termux</code> apuntando a <code>$PREFIX/nix/etc/termux-flake</code>. <code>pkg update</code> reemplaza ese flake local de forma firmada y atómica. Las referencias <code>termux#paquete</code> funcionan sin red de registro.</li>
+        <li><strong>Catálogo remoto oficial multiarch:</strong> además del flake local por arquitectura, se publica un agregador <code>termux-multiarch</code> que reexporta <code>x86_64-android</code> y <code>aarch64-android</code> desde snapshots inmutables. Útil para proyectos externos que no tienen el registro local.</li>
+        <li><strong>Referencias inmutables:</strong> los artefactos históricos de un snapshot se publican con el id del snapshot en el nombre y no se sobrescriben con otro contenido. Un proyecto externo fija la URL inmutable y el lockfile fija su <code>narHash</code>.</li>
+        <li><strong>Perfiles:</strong> el perfil predeterminado se comparte con <code>pkg</code>. Con <code>--profile DIR</code> puedes crear perfiles independientes que no alteran el perfil principal ni <code>$PREFIX</code>; sus binarios se ejecutan desde <code>DIR/bin/…</code>.</li>
+        <li><strong>Entornos temporales:</strong> <code>nix shell</code> y <code>nix run</code> materializan lo necesario y ejecutan sin añadirlo al perfil. Al salir, el perfil queda igual.</li>
+        <li><strong>Generaciones:</strong> cada cambio del perfil crea una generación; puedes volver a la anterior con <code>nix profile rollback</code> o <code>pkg rollback</code>. Las generaciones antiguas conservan raíces hasta que se limpien.</li>
+        <li><strong>Desarrollo declarativo:</strong> el flake local <code>termux</code> expone <code>lib.termuxpkgs</code>, <code>templates</code>, <code>apps</code>, <code>devShells.default</code> (cuando el catálogo tiene toolchain) y los paquetes publicados. Con una plantilla se crea un proyecto reproducible sin importar <code>&lt;nixpkgs&gt;</code>.</li>
+      </ul>
+
+      <h3>Uso diario con el registro local</h3>
+      <div class="cmdlist">
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · buscar y construir</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix search termux ripgrep
+nix build termux#hello
+./result/bin/hello</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · instalar en el perfil predeterminado</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix profile add termux#neovim</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · shell temporal (sal con exit)</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix shell termux#ripgrep</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Nix nativo · ejecutar sin instalar</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>nix run termux#hello</code></pre>
+        </div>
+      </div>
+      <p><code>nix search termux …</code> no descarga <code>.deb</code> ni evalúa todas las derivaciones; <code>nix build termux#hello</code> sustituye el mismo store path publicado desde la binary cache firmada (<code>require-sigs = true</code>), sin compilar el paquete. <code>nix build</code> deja el resultado enlazado en <code>./result</code>; puedes inspeccionarlo con <code>./result/bin/hello</code>.</p>
+
+      <h3>Perfiles independientes</h3>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Nix nativo · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>nix profile add --profile "$HOME/perfil-dev" termux#hello
+"$HOME/perfil-dev/bin/hello"
+nix profile list --profile "$HOME/perfil-dev"
+nix profile remove --profile "$HOME/perfil-dev" hello</code></pre>
+      </div>
+      <p>El perfil adicional es un perfil Nix normal, con sus generaciones, rollback y recolección de basura; no se activa en <code>$PREFIX</code> ni lo ve <code>pkg list-installed</code>. Para herramientas de desarrollo puntuales, prefiere <code>nix shell</code> o un perfil separado antes que llenar el perfil predeterminado.</p>
+
+      <h3>Flake remoto oficial multiarch desde un proyecto externo</h3>
+      <p>El agregador vigente reexporta ambos sistemas y su URL inmutable incluye el id del snapshot. El ejemplo crea un proyecto mínimo con ese input; <code>nix flake lock</code> escribe el lockfile con la URL y el <code>narHash</code> del tarball. En un dispositivo <code>aarch64</code>, cambia <code>x86_64-android</code> por <code>aarch64-android</code> en la salida y en el comando de build.</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Proyecto externo · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>mkdir ejemplo-remoto
+cd ejemplo-remoto
+cat &gt; flake.nix &lt;&lt;'EOF'
+{
+  description = "Ejemplo con el catalogo remoto de Termux Nix";
+  inputs.termux.url = "tarball+<span data-site="remote_flake.url"></span>";
+  outputs = { self, termux }: {
+    packages."x86_64-android".hello = termux.packages."x86_64-android".hello;
+    packages."aarch64-android".hello = termux.packages."aarch64-android".hello;
+  };
+}
+EOF
+nix flake lock
+nix flake show --all-systems
+nix build .#packages.x86_64-android.hello
+./result/bin/hello</code></pre>
+      </div>
+      <p class="small">El agregador vigente se describe en <a data-site-href="remote_flake.latest_url" href="https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/latest.json"><code>cache/termux-multiarch/latest.json</code></a> (id <code data-site="remote_flake.id_short"></code>… en este momento). La guía técnica del repositorio explica cómo fijar un snapshot histórico y la retención; los hashes y locks protegen la integridad, pero la disponibilidad a largo plazo depende de que los NAR sigan publicados.</p>
+
+      <h3>Desarrollo declarativo con un flake de proyecto</h3>
+      <p>Para crear un proyecto reproducible desde una plantilla publicada por el flake <code>termux</code>, consulta la sección <a href="#desarrollo">Desarrollo</a>. Allí están los comandos verificados de <code>nix flake init -t</code>, <code>nix develop</code> y <code>nix build</code>, la lista de plantillas disponibles y las diferencias entre <code>termuxpkgs</code> y <code>nixpkgs</code>.</p>
+    </section>
+
+    <section id="desarrollo" aria-labelledby="titulo-desarrollo">
+      <p class="section-kicker">06 · Desarrollar con termuxpkgs</p>
+      <h2 id="titulo-desarrollo">Desarrollo</h2>
+      <p class="lead"><code>termuxpkgs</code> es la biblioteca Nix mínima del proyecto para construir paquetes y entornos propios sobre el catálogo Termux en Android/Bionic. No importa <code>&lt;nixpkgs&gt;</code>, no usa glibc y reutiliza las fachadas publicadas de la binary cache firmada en lugar de duplicar el catálogo.</p>
+
+      <h3>Crear un proyecto desde una plantilla</h3>
+      <p>La plantilla <code>default</code> crea un proyecto C con biblioteca dinámica, Makefile, <code>devShell</code> y una salida <code>tp-c</code> construida con el toolchain Bionic del catálogo. Su <code>flake.nix</code> apunta al flake local <code>$PREFIX/nix/etc/termux-flake</code>; para que otro dispositivo o CI lo reproduzca, sustituye ese input por una URL inmutable y ejecuta <code>nix flake lock</code>.</p>
+      <div class="cmdlist">
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Crear proyecto · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>mkdir -p "$HOME/mi-proyecto"
+cd "$HOME/mi-proyecto" || exit 1
+nix flake init -t termux#default
+ls -la</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Entorno de desarrollo (sal con exit)</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>cd "$HOME/mi-proyecto" || exit 1
+nix develop</code></pre>
+        </div>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Construir y ejecutar · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>cd "$HOME/mi-proyecto" || exit 1
+nix build
+./result/bin/tp-c</code></pre>
+        </div>
+      </div>
+      <p><code>nix develop</code> entra en el <code>devShell</code> del proyecto generado (la plantilla <code>default</code> imprime <code>termux-mkShell-ok</code> desde su <code>shellHook</code> y expone bash/coreutils/clang del catálogo). <code>nix build</code> resuelve el toolchain desde la cache firmada sin compilar paquetes del catálogo; la salida queda en <code>./result</code>. Si un proyecto no define <code>devShell</code>, <code>nix develop</code> no aplica; el flake <code>termux</code> también publica su propio <code>devShells.&lt;sistema&gt;.default</code> condicionado a que el catálogo incluya el toolchain.</p>
+
+      <h3>Plantillas realmente disponibles</h3>
+      <p>Hay <span data-site="counts.templates"></span> plantillas publicadas por <code>gen-flake.py</code> en el flake: <span data-site="summary.templates"></span>. Se usan con <code>nix flake init -t termux#&lt;plantilla&gt;</code> y se validaron construyendo y ejecutando sus salidas en AVD x86_64 desde el flake publicado. La validación en aarch64 y en páginas de 16&nbsp;KiB sigue pendiente.</p>
+      <div class="table-wrap" role="region" aria-label="Plantillas de termuxpkgs" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Plantilla</th><th scope="col">Lenguaje o sistema</th><th scope="col">Qué demuestra</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>default</code></td><td>C / Bionic</td><td>Proyecto C con biblioteca compartida (<code>libtpmsg.so</code>), Makefile, <code>mkDerivation</code>, <code>devShell</code> y binario <code>tp-c</code>.</td></tr>
+            <tr><td><code>cxx</code></td><td>C++ / libc++</td><td>Compilación C++ con <code>clang++</code> y libc++ del catálogo; binario <code>tp-cxx</code>.</td></tr>
+            <tr><td><code>autotools</code></td><td>Autoconf / Automake</td><td><code>autoreconf -fi</code>, <code>./configure</code> y <code>make install</code> reales con herramientas reubicadas al store; incluye <code>devShell</code>.</td></tr>
+            <tr><td><code>cmake</code></td><td>CMake</td><td>Configuración y build con CMake del catálogo; binario <code>tp-cmake</code>.</td></tr>
+            <tr><td><code>meson</code></td><td>Meson / Ninja</td><td>Build Meson/Ninja usando <code>termuxpkgs.recipes.meson</code> (Meson 1.12.1 desde sdist fijado por URL y sha256), porque <code>meson</code> no está en termux-main APT.</td></tr>
+            <tr><td><code>python</code></td><td>Python</td><td><code>buildPythonApplication</code>: empaqueta el árbol y genera un wrapper con el <code>python</code> del catálogo, sin pip ni red.</td></tr>
+            <tr><td><code>rust</code></td><td>Rust / Cargo</td><td>Build offline con <code>Cargo.lock</code>, crate <code>cfg-if 1.0.5</code> vendorizada y sysroot fusionado <code>rust</code> + <code>rust-std-*</code>.</td></tr>
+            <tr><td><code>go</code></td><td>Go</td><td>Módulo con <code>github.com/google/uuid</code> v1.6.0 vendorizado y cgo externo (<code>CGO_ENABLED=1</code>) con el toolchain del catálogo.</td></tr>
+            <tr><td><code>node</code></td><td>Node.js</td><td>Proyecto Node con dependencia npm <code>ms 2.1.3</code> vendorizada, <code>package-lock.json</code> fijado y verificación offline.</td></tr>
+            <tr><td><code>java</code></td><td>Java / OpenJDK</td><td><code>javac</code>, <code>jar</code> y <code>java</code> de OpenJDK 21 (o 17 como alternativa) con wrapper de <code>LD_LIBRARY_PATH</code> al store.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Qué aporta termuxpkgs</h3>
+      <ul>
+        <li><code>stdenv</code>, <code>mkDerivation</code> (<code>derivation</code> nativo con <code>inputDrvs</code> reales), <code>mkShell</code>, <code>fetchurl</code>/<code>fetchzip</code> perezosos con hash obligatorio, <code>callPackage</code>, overlays y utilidades puras mínimas.</li>
+        <li>Toolchain declarativo en el store: wrappers de <code>clang</code>/<code>clang++</code> con sysroot, <code>resource-dir</code>, <code>lld</code> y libc++ del catálogo; no prepara un sysroot en <code>$HOME</code>.</li>
+        <li>Fases de construcción en <code>setup.sh</code>: unpack, patch, configure (configure/CMake/Meson), build, install, fixup con reescritura de shebangs, strip y rpath/patchelf; <code>runHook</code>, <code>patchShebangs</code> y <code>genericBuild</code>.</li>
+        <li>Helpers <code>buildPythonApplication</code> y <code>recipes.meson</code>; el builder usa <code>bash</code> del store/catálogo con un <code>PATH</code> acotado a las herramientas declaradas.</li>
+      </ul>
+
+      <h3>Diferencias entre termuxpkgs y nixpkgs</h3>
+      <div class="table-wrap" role="region" aria-label="Diferencias entre nixpkgs y termuxpkgs" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Aspecto</th><th scope="col">nixpkgs</th><th scope="col">termuxpkgs</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Base</td><td>Repositorio completo de paquetes GNU/Linux/macOS</td><td>Biblioteca mínima sobre <code>builtins</code> y el flake <code>termux</code>; no importa <code>&lt;nixpkgs&gt;</code>.</td></tr>
+            <tr><td>Plataforma</td><td>glibc/musl, Linux y otros</td><td>Android/Bionic (Termux), sin glibc ni binarios GNU/Linux.</td></tr>
+            <tr><td>Paquetes</td><td>Miles de paquetes y <code>stdenv</code> amplio</td><td>Paquetes del catálogo Termux convertidos S1 y S2 selectivos; <code>stdenv</code> reducido al toolchain del catálogo.</td></tr>
+            <tr><td>Sandbox</td><td>Sandbox de Nix según plataforma</td><td><code>sandbox = false</code> en Android por restricción de user namespaces; sin aislamiento entre builds.</td></tr>
+            <tr><td>Alcance</td><td>Ecosistema GNU/Linux</td><td>Port nativo de Nix para Termux: no se asume que los paquetes de nixpkgs sean compatibles con Android ni se presenta como sustituto del catálogo Termux.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Límites de desarrollo</h3>
+      <ul>
+        <li>El flujo publicado se validó en AVD x86_64; en aarch64, teléfono físico y 16&nbsp;KiB está pendiente. No se declara soporte general de <code>termuxpkgs</code> en todos los dispositivos.</li>
+        <li>Los paquetes del catálogo se sustituyen desde la binary cache firmada; construir el catálogo completo desde cero en el dispositivo no es un caso soportado (se hace en CI). Los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code> aún no se derivan en el flake.</li>
+        <li>Sin sandbox, los builds locales son impuros y requieren redes y herramientas declaradas; ejecuta en primer plano y limita el paralelismo en dispositivos con poca memoria.</li>
+        <li>El directorio del store es más largo que <code>/nix/store</code>; los nombres muy largos de paquetes pueden acercarse a límites de shebang o rutas en dispositivos reales. La otra limitación conocida del catálogo es <code>octomap-static</code>, que se rechaza al instalar por una restricción de versión de <code>octomap</code>.</li>
+      </ul>
+    </section>
+
+    <section id="compatibilidad" aria-labelledby="titulo-compatibilidad">
+      <p class="section-kicker">07 · Estado real</p>
+      <h2 id="titulo-compatibilidad">Compatibilidad y limitaciones</h2>
+      <p class="lead">El producto corre en Termux oficial sobre Android (Bionic), sin root, sin glibc y sin PRoot. Hay bootstraps publicados para <code>x86_64</code> y <code>aarch64</code>. Esta sección distingue lo validado en emulador, lo validado en teléfono físico, lo experimental y lo no soportado.</p>
+
+      <h3>Arquitecturas y catálogo</h3>
+      <div class="table-wrap" role="region" aria-label="Arquitecturas y catálogo publicado" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Arquitectura</th><th scope="col">Bootstrap publicado</th><th scope="col">Paquetes en catálogo</th><th scope="col">Expuestos en flake</th><th scope="col">Estado de validación</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>x86_64</code></td>
+              <td><code>bootstrap-x86_64.tar.gz</code> (<span data-site="architectures.x86_64.size_human"></span>)</td>
+              <td><span data-site="architectures.x86_64.catalog.apt_packages"></span></td>
+              <td><span data-site="architectures.x86_64.catalog.flake_exposed"></span></td>
+              <td>Validado en AVD x86_64 Android 13; 16&nbsp;KiB experimental.</td>
+            </tr>
+            <tr>
+              <td><code>aarch64</code></td>
+              <td><code>bootstrap-aarch64.tar.gz</code> (<span data-site="architectures.aarch64.size_human"></span>)</td>
+              <td><span data-site="architectures.aarch64.catalog.apt_packages"></span></td>
+              <td><span data-site="architectures.aarch64.catalog.flake_exposed"></span></td>
+              <td>Teléfono físico Android 13 validado en la matriz base de la release anterior; el bootstrap actual y las plantillas de desarrollo están pendientes de revalidar en teléfono.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">Los paquetes del catálogo se sincronizan periódicamente; las cantidades de esta página se generan desde los datos publicados y pueden variar con las actualizaciones. El catálogo de <code>pkg</code> incluye además los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code>. Que un paquete esté expuesto en el flake no significa que se haya ejecutado individualmente en Android: las pruebas funcionales cubren un subconjunto y el resto se sustenta en la conversión y la sustitución firmada.</p>
+
+      <h3>Versiones de Android y entornos de prueba</h3>
+      <div class="table-wrap" role="region" aria-label="Entornos de validación" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Entorno</th><th scope="col">Qué se comprobó</th><th scope="col">Límites</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>AVD x86_64 · Android 13 (API 33)</td>
+              <td>Instalación con bootstrap, <code>pkg</code> ↔ <code>nix profile</code>, generaciones y rollback, actualización S1, plantillas publicadas C/C++/Autotools/CMake/Meson/Python/Rust/Go/Node/Java, S2 publicado, flake remoto y benchmarks.</td>
+              <td>El AVD no reproduce el seccomp del teléfono físico y solo cubre x86_64; no sustituye la validación en hardware real.</td>
+            </tr>
+            <tr>
+              <td>Teléfono físico aarch64 · Android 13 (API 33)</td>
+              <td>Matriz base con <code>pkg</code>, <code>nix profile</code>, rollback, perfil adicional, GC, firmas de caché, flake remoto por <code>tarball+https</code> con <code>narHash</code>, recuperación tras interrupción y sonda de syscalls. SELinux Enforcing, Seccomp 2, <code>PAGE_SIZE=4096</code>.</td>
+              <td>La validación base corresponde a la release anterior (<span data-site="previous_release"></span>); el bootstrap actual, las plantillas de desarrollo, el benchmark actual y las páginas de 16&nbsp;KiB no se han revalidado en el teléfono. El teléfono se desconecta a propósito y no está disponible como laboratorio permanente.</td>
+            </tr>
+            <tr>
+              <td>Android 15 / páginas de 16&nbsp;KiB</td>
+              <td>Fallback bajo <code>run-as</code> con <code>PAGE_SIZE=16384</code> y smoke de una APK de Termux compilada en CI.</td>
+              <td>La APK oficial de Termux v0.118.3 falla al cargar sus propias librerías en 16&nbsp;KiB (pendiente upstream). El <code>mode=full</code> con la APK de CI llegó a 69 comprobaciones y se detuvo por un BUG del kernel emulado (<code>page_shift=14</code>); no es un PASS completo. aarch64 real 16&nbsp;KiB pendiente. No se declara soporte completo.</td>
+            </tr>
+            <tr>
+              <td>Termux Runtime / DroidLoom (laboratorio)</td>
+              <td>Pruebas de desarrollo y regresión de bajo nivel.</td>
+              <td>No son un teléfono real: Termux Runtime es un host Linux y DroidLoom desactiva SELinux. Se usan para desarrollar, no como validación de usuario.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Páginas de 4&nbsp;KiB y 16&nbsp;KiB</h3>
+      <ul>
+        <li><strong>4&nbsp;KiB (<span data-site="compatibility.page_4k"></span>):</strong> es la ruta estándar y validada en AVD x86_64 y en el teléfono físico aarch64. Puedes comprobar el tamaño de página de tu dispositivo con <code>getconf PAGE_SIZE</code>; el valor esperado en esta ruta es <code>4096</code>.</li>
+        <li><strong>16&nbsp;KiB (<span data-site="compatibility.page_16k"></span>):</strong> Android 15 y algunos dispositivos nuevos usan páginas de 16&nbsp;KiB. El port se alinea a 16&nbsp;KiB, pero el flujo normal con la APK oficial de Termux todavía no funciona por un defecto upstream de la APK; solo hay fallback y smoke de CI, con un <code>full</code> parcial detenido por un BUG de emulación. No hay un procedimiento de usuario soportado ni store inmutable validado en 16&nbsp;KiB.</li>
+      </ul>
+
+      <h3>Paquetes tradicionales S1 y paquetes autónomos S2</h3>
+      <ul>
+        <li><strong>S1 · tradicional (<span data-site="compatibility.s1"></span>):</strong> es el modelo mayoritario del catálogo. Cada paquete del índice APT de Termux se convierte en un store path inmutable; sus dependencias Termux se registran para el cierre de Nix, y la activación de la generación materializa los archivos en <code>$PREFIX</code> mediante enlaces (los ELF resuelven por <code>RUNPATH=$PREFIX/lib</code>). <code>pkg</code> y <code>nix profile</code> comparten el perfil y el motor de activación con journal, conffiles y rollback. Los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code> viven en el catálogo pero aún no en el flake. <code>octomap-static</code> está convertido pero se rechaza al instalar porque su dependencia <code>octomap (= 1.10.1)</code> no existe en el índice actual.</li>
+        <li><strong>S2 · autónomos (experimental):</strong> son derivaciones reproducibles que no dependen del <code>$PREFIX</code> mutable y permiten coexistir versiones o usar entornos aislados. El clasificador estático distingue <code>autonomous</code>, <code>path-adaptable</code>, <code>wrapper</code>, <code>rebuild-required</code> y <code>special</code>; solo se declara <code>verified-s2</code> cuando existe evidencia funcional P1 ligada al artefacto exacto. Hoy los únicos paquetes <code>verified-s2</code> son <span data-site="compatibility.s2_x86_64"></span> en x86_64 y 4&nbsp;KiB; en aarch64 el estado es <span data-site="compatibility.s2_aarch64"></span> y no hay evidencia en 16&nbsp;KiB. No hay conversión masiva S1→S2 ni integración completa con el perfil predeterminado: los atributos <code>termux#s2-*</code> y la vía <code>termux-nix s2 …</code> con perfiles alternos son experimentales. No añadas un S2 al perfil predeterminado esperando aislamiento.</li>
+      </ul>
+
+      <h3>Limitaciones conocidas</h3>
+      <ul>
+        <li><strong>Sin sandbox de Nix:</strong> <code>sandbox=false</code>; Android restringe los user namespaces en Termux. El modo PRoot experimental para builders no es un sandbox de seguridad equivalente y no es una dependencia del producto.</li>
+        <li><strong>Single-user y sin root ni daemon:</strong> Nix corre con el uid de la app Termux, con <code>build-users-group =</code> vacío; no hay <code>nix-daemon</code> ni usuarios <code>nixbld</code>. No se toca <code>/system</code>, SELinux ni particiones.</li>
+        <li><strong>Sin hardlinks:</strong> SELinux deniega <code>link(2)</code> en el directorio de la app; el store no usa hardlinks y <code>nix-store --optimise</code> no está soportado. <code>auto-optimise-store</code> queda en <code>false</code>.</li>
+        <li><strong>Store fijo en <code>$PREFIX/nix/store</code>:</strong> un objeto de <code>cache.nixos.org</code> u otro store no se puede copiar tal cual porque el store dir forma parte de la identidad; por eso existe la binary cache propia firmada y configurada con <code>require-sigs = true</code>.</li>
+        <li><strong>Nixpkgs GNU/Linux no es el producto:</strong> los binarios glibc, PRoot, chroot o QEMU no sustituyen la ruta nativa Bionic; el catálogo es el de Termux y su compatibilidad no equivale a la de todo nixpkgs.</li>
+        <li><strong>Scripts de mantenimiento y conffiles:</strong> la activación usa snapshot, journal y restauración para conffiles/alternativas; los scripts de mantenimiento no se ejecutan en staging, sino que sus efectos se registran y revierten desde el snapshot. Hay límites de borde documentados en el repositorio.</li>
+        <li><strong>Rutas y shebangs largos:</strong> el store dir es 31 caracteres más largo que <code>/nix/store</code>; la medición dedicada de shebang/rutas largas en teléfono físico sigue pendiente. Mitiga el problema usando wrappers y nombres cortos.</li>
+        <li><strong>Procesos en segundo plano:</strong> Android 12+ puede matar procesos hijos en segundo plano (<code>PhantomProcessKiller</code>); los builds deben correr en primer plano y con paralelismo moderado.</li>
+        <li><strong>Retención y hosting:</strong> los narinfos y metadatos se sirven desde GitHub Pages; los NAR individuales viven en Releases y no hay GC automático de NAR huérfanos. Los pins protegen snapshots y agregadores de una ventana de retención, pero GitHub Releases no es almacenamiento de archivo garantizado; para conservación a largo plazo hay que exportar cierres fuera de GitHub.</li>
+        <li><strong>Rendimiento:</strong> las operaciones en frío en el teléfono físico de referencia tardan decenas de segundos (validación de dependencias, materialización y activación); en AVD x86_64 los tiempos son menores. No se usa el AVD para prometer tiempos de teléfono.</li>
+      </ul>
+    </section>
+
+    <section id="problemas" aria-labelledby="titulo-problemas">
+      <p class="section-kicker">08 · Diagnóstico</p>
+      <h2 id="titulo-problemas">Solución de problemas</h2>
+      <p class="lead">Comprueba primero la sesión y el estado del gestor. Los errores de firma o de snapshot no se deben saltar desactivando la verificación: si un artefacto no valida, no se instala.</p>
+
+      <details>
+        <summary><code>pkg</code> no aparece o sigue usando APT después del bootstrap</summary>
+        <p>Cierra todas las sesiones de Termux y abre una nueva; el script de perfil debe dejar <code>$PREFIX/bin</code> delante de los directorios del perfil. Comprueba la ruta y el estado:</p>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>command -v pkg
+termux-nix status
+nix --version</code></pre>
+        </div>
+        <p>En el prefijo bootstrap, <code>command -v pkg</code> debe resolver <code>/data/data/com.termux/files/usr/bin/pkg</code> y <code>termux-nix status</code> debe indicar <code>gestor: nix</code>. No reinstales el bootstrap por esto.</p>
+      </details>
+
+      <details>
+        <summary><code>prepare</code> falla al verificar la firma, el SHA-256 o la descarga</summary>
+        <p>No existe una vía remota sin <code>--manifest</code>: el manifiesto firmado y el <code>sha256</code> que declara son la autenticación del artefacto. Revisa que tengas <code>curl</code>, <code>openssl</code> (<code>openssl-tool</code>) y conectividad; confirma que <code>uname -m</code> sea <code>aarch64</code> o <code>x86_64</code> y que la URL corresponda a la release estable indicada. Si el error es que <code>$PREFIX-n</code> ya existe, no lo borres a ciegas: puede ser un intento fallido o el prefijo antiguo conservado de una instalación o rollback anterior. Inspecciónalo con <code>ls -ld "$PREFIX-n"</code> y, si ya tienes Nix activo, con <code>termux-nix bootstrap status</code>.</p>
+      </details>
+
+      <details>
+        <summary>Después del swap no abre una sesión normal de Termux</summary>
+        <p>Entra en la sesión <em>Failsafe</em> (mantén pulsado <em>New session</em> en el menú lateral o el icono de Termux y elige <em>Failsafe</em>) y ejecuta el rescate con el bash del prefijo anterior:</p>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Sesión failsafe · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>/data/data/com.termux/files/usr-n/bin/bash \
+  /data/data/com.termux/files/usr/nix/var/lib/termux-nix/rescue-swap</code></pre>
+        </div>
+        <p>Eso deshace el intercambio y reactiva el prefijo anterior en <code>$PREFIX</code>. El prefijo antiguo no se borra automáticamente. Si la sesión normal sí funciona pero quieres volver a APT, usa <code>termux-nix bootstrap rollback --yes</code>.</p>
+      </details>
+
+      <details>
+        <summary><code>pkg update</code> o <code>pkg install</code> falla por red, firma o snapshot</summary>
+        <p>Comprueba la conectividad y vuelve a intentarlo. Si el error es de firma, snapshot incoherente o <code>sha256</code>, no desactives <code>require-sigs</code> ni mezcles archivos de otra release: el cliente rechaza un catálogo o flake sin firma válida o que no pertenece al mismo snapshot. Guarda el mensaje completo y el resultado de <code>termux-nix status</code> para reportarlo.</p>
+      </details>
+
+      <details>
+        <summary><code>nix-store --optimise</code> falla o los hardlinks no se crean</summary>
+        <p>Es una limitación de Android/Termux, no un fallo de la instalación: SELinux deniega <code>link(2)</code> en el directorio de la app. El bootstrap ya usa <code>auto-optimise-store = false</code> y empaqueta con <code>--hard-dereference</code>; no existe deduplicación con hardlinks en este producto. Usa <code>pkg clean</code> / <code>nix store gc</code> para recuperar espacio, no <code>optimise-store</code>.</p>
+      </details>
+
+      <details>
+        <summary>Un build local falla por memoria o se corta en segundo plano</summary>
+        <p>Android puede matar procesos hijos en segundo plano. Mantén Termux en primer plano, cierra aplicaciones pesadas, evita compilaciones grandes en el dispositivo y limita el paralelismo (por ejemplo, <code>nix build --max-jobs 1</code>). Los paquetes del catálogo deben sustituirse desde la binary cache firmada; no se compilan en el teléfono. Sin sandbox de Nix, un build también es impuro y requiere las herramientas declaradas en el proyecto.</p>
+      </details>
+
+      <details>
+        <summary>El teléfono usa páginas de 16&nbsp;KiB o la APK oficial de Termux no arranca</summary>
+        <p>Comprueba <code>getconf PAGE_SIZE</code>. Si es <code>16384</code>, estás en la ruta experimental: la APK oficial de Termux v0.118.3 falla al cargar sus librerías en 16&nbsp;KiB por un problema upstream, y el bootstrap no puede resolverlo. Hay fallback y smoke de CI, pero no un flujo de usuario soportado ni un <code>full</code> completo validado. No instales una APK de otra fuente ni desactives verificaciones; espera la corrección upstream de Termux.</p>
+      </details>
+
+      <details>
+        <summary><code>octomap-static</code> no se puede instalar</summary>
+        <p>Es un caso conocido del catálogo: el paquete está convertido, pero su dependencia <code>octomap (= 1.10.1)</code> no existe en el índice actual (que trae 2.0.1). El gestor lo rechaza con la violación explícita en lugar de degradar la instalación; no es un fallo de tu prefijo ni un hueco de sincronización del flake.</p>
+      </details>
+
+      <details>
+        <summary>Un paquete no aparece con <code>nix profile add termux#…</code></summary>
+        <p>Comprueba el nombre del atributo del flake y ejecuta <code>pkg search NOMBRE</code> para confirmar que está en el catálogo. Los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code> se instalan con <code>pkg</code>, pero aún no se derivan en el flake <code>termux</code>. Los perfiles adicionales (<code>--profile</code>) no se activan en <code>$PREFIX</code> y no aparecen en <code>pkg list-installed</code>; ejecuta el binario desde el directorio del perfil.</p>
+      </details>
+
+      <details>
+        <summary>Cómo reportar un problema</summary>
+        <p>Abre un issue en <a href="https://github.com/Leonisaurov/termux-nix/issues" rel="noopener">github.com/Leonisaurov/termux-nix/issues</a> con el comando exacto, la salida completa y estos datos: <code>nix --version</code>, <code>termux-nix status</code>, <code>uname -m</code>, versión de Android, <code>getconf PAGE_SIZE</code> y el paquete o flake implicado. No incluyas claves ni datos personales. Para el estado interno de bloqueos y evidencias, consulta la <a href="#tecnica">documentación técnica</a>.</p>
+      </details>
+    </section>
+
+    <section id="tecnica" aria-labelledby="titulo-tecnica">
+      <p class="section-kicker">09 · Referencia y repositorio</p>
+      <h2 id="titulo-tecnica">Documentación técnica</h2>
+      <p class="lead">Esta sección separa el diseño, la infraestructura de publicación y las evidencias del repositorio de la guía de uso. Los datos variables de esta página se generan automáticamente en <a href="data.json"><code>data.json</code></a> durante la publicación.</p>
+
+      <h3>Datos de la versión publicada</h3>
+      <div class="table-wrap" role="region" aria-label="Datos de la versión publicada" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Dato</th><th scope="col">Valor publicado</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Versión estable</td><td><a data-site-href="release.url" data-site="release.tag" href="https://github.com/Leonisaurov/termux-nix/releases/latest">—</a></td></tr>
+            <tr><td>Nix incluido</td><td><span data-site="nix.version"></span> (paquete <span data-site="nix.package_version"></span>)</td></tr>
+            <tr><td>Bootstrap x86_64</td><td><a data-site-href="architectures.x86_64.url" href="https://github.com/Leonisaurov/termux-nix/releases" rel="noopener"><code>bootstrap-x86_64.tar.gz</code></a> · <span data-site="architectures.x86_64.size_human"></span> · <a data-site-href="architectures.x86_64.sha256_url" href="https://github.com/Leonisaurov/termux-nix/releases" rel="noopener">SHA-256</a></td></tr>
+            <tr><td>Bootstrap aarch64</td><td><a data-site-href="architectures.aarch64.url" href="https://github.com/Leonisaurov/termux-nix/releases" rel="noopener"><code>bootstrap-aarch64.tar.gz</code></a> · <span data-site="architectures.aarch64.size_human"></span> · <a data-site-href="architectures.aarch64.sha256_url" href="https://github.com/Leonisaurov/termux-nix/releases" rel="noopener">SHA-256</a></td></tr>
+            <tr><td>Catálogo x86_64</td><td><span data-site="architectures.x86_64.catalog.apt_packages"></span> paquetes APT · <span data-site="architectures.x86_64.catalog.flake_exposed"></span> expuestos en el flake</td></tr>
+            <tr><td>Catálogo aarch64</td><td><span data-site="architectures.aarch64.catalog.apt_packages"></span> paquetes APT · <span data-site="architectures.aarch64.catalog.flake_exposed"></span> expuestos en el flake</td></tr>
+            <tr><td>Plantillas publicadas</td><td><span data-site="counts.templates"></span>: <span data-site="summary.templates"></span></td></tr>
+            <tr><td>S2 verificados</td><td>x86_64: <span data-site="compatibility.s2_x86_64"></span> · aarch64: <span data-site="compatibility.s2_aarch64"></span></td></tr>
+            <tr><td>Compatibilidad</td><td><span data-site="compatibility.avd"></span> (AVD) · <span data-site="compatibility.phone"></span> (teléfono) · 4&nbsp;KiB: <span data-site="compatibility.page_4k"></span> · 16&nbsp;KiB: <span data-site="compatibility.page_16k"></span></td></tr>
+            <tr><td>Flake remoto multiarch</td><td>id <code data-site="remote_flake.id_short"></code>… · <a data-site-href="remote_flake.latest_url" href="https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/latest.json" rel="noopener"><code>latest.json</code></a></td></tr>
+            <tr><td>Substituters de la caché</td><td><code>https://leonisaurov.github.io/termux-nix/cache/x86_64</code> y <code>.../cache/aarch64</code> (firmados, <code>require-sigs = true</code>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Arquitectura e infraestructura</h3>
+      <ul>
+        <li><strong>Port nativo Bionic:</strong> Nix <span data-site="nix.version"></span> compilado para Termux/Android; store lógico <code>$PREFIX/nix/store</code> (ADR-0003), single-user sin daemon (ADR-0004) y sandbox desactivado por defecto (ADR-0005). Sin glibc, PRoot, chroot, QEMU ni root en el producto.</li>
+        <li><strong>Paquetes y flake:</strong> el catálogo se genera desde el índice APT firmado de Termux; S1 convierte los <code>.deb</code> en store paths y S2 es una estrategia reproducible selectiva. El flake <code>termux</code> reconstruye offline las derivaciones de las salidas publicadas y expone paquetes/apps/templates/termuxpkgs sin descargar <code>.deb</code> en evaluación. El agregador <code>termux-multiarch</code> reexporta ambas arquitecturas con URLs inmutables.</li>
+        <li><strong>Binary cache firmada:</strong> los narinfos firmados con la clave ed25519 de producción se sirven desde GitHub Pages en <code>cache/&lt;arch&gt;</code>; los NAR individuales se alojan en Releases y se referencian por URL absoluta. <code>publish-cache.sh</code> publica snapshots firmados, archiva el histórico en <code>catalog-snapshots</code>, protege los pins y mantiene la retención. El workflow <code>publish</code> y <code>pages</code> despliegan el árbol completo (sitio + <code>cache/</code> + <code>cache/termux-multiarch</code>); un deploy de Pages no debe reemplazar ese árbol solo por <code>site/</code>.</li>
+        <li><strong>Firma y confianza:</strong> <code>catalog.tsv</code>, el flake local, <code>manifest.json</code>, <code>snapshot.json</code> y los <code>SHA256SUMS</code> de los <code>.deb</code> se firman con la clave de metadatos; el cliente verifica las firmas y hashes antes de activar un snapshot. El manifiesto del bootstrap se firma con la misma clave y se verifica con la clave embebida en el instalador.</li>
+        <li><strong>Mantenimiento del sitio:</strong> <code>scripts/site-data.py</code> construye <code>data.json</code> desde los pins, la release, la caché publicada, <code>s2/packages.json</code> y las plantillas durante <code>build-pages-tree.sh</code>; el HTML no guarda versiones o cantidades duplicadas a mano. Para regenerar o previsualizar en local, consulta <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/SITE.md">docs/SITE.md</a>.</li>
+      </ul>
+
+      <h3>Documentación del repositorio</h3>
+      <ul class="linklist">
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/ARCHITECTURE.md">ARCHITECTURE.md</a> — arquitectura real y componentes.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/tree/main/docs/adr">docs/adr/</a> — decisiones de arquitectura (port nativo, versión de Nix, store, single-user, sandbox, conversión S1, CI y bootstrap).</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/BOOTSTRAP-DESIGN.md">BOOTSTRAP-DESIGN.md</a> — diseño del prefijo independiente y del intercambio.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/PACKAGE-CONVERSION.md">PACKAGE-CONVERSION.md</a> — conversión de paquetes Termux a store paths y capacidades Debian.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/FLAKE-DESIGN.md">docs/FLAKE-DESIGN.md</a> — flake perezoso del catálogo, snapshots firmados y registro local.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/REMOTE-FLAKE.md">docs/REMOTE-FLAKE.md</a> — flake remoto multiarch, referencias inmutables y retención.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/TERMUXPKGS.md">docs/TERMUXPKGS.md</a> — stdenv, mkDerivation, plantillas y toolchain.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/S2-AUTONOMY.md">docs/S2-AUTONOMY.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/S2-PACKAGES.md">docs/S2-PACKAGES.md</a> — clasificación y derivaciones S2.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/PATCHES.md">docs/PATCHES.md</a>, <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/ANDROID-CONSTRAINTS.md">docs/ANDROID-CONSTRAINTS.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/PROFILE-MIGRATION.md">docs/PROFILE-MIGRATION.md</a> — parches, restricciones de Android y perfil compartido.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/CATALOG-SYNC.md">docs/CATALOG-SYNC.md</a>, <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/REMOTE-CACHE.md">docs/REMOTE-CACHE.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/CI-PIPELINE.md">docs/CI-PIPELINE.md</a> — catálogo, caché y workflows.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/BLOCKERS.md">BLOCKERS.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/PROGRESS.md">PROGRESS.md</a> — bloqueos conocidos y bitácora verificable del desarrollo.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/TESTING.md">TESTING.md</a>, <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/TESTING-MATRIX.md">docs/TESTING-MATRIX.md</a>, <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/ANDROID-VALIDATION.md">docs/ANDROID-VALIDATION.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/COMPATIBILITY.md">docs/COMPATIBILITY.md</a> — niveles de evidencia y auditoría de compatibilidad.</li>
+        <li><a href="https://github.com/Leonisaurov/termux-nix/blob/main/dev/README.md">dev/README.md</a>, <a href="https://github.com/Leonisaurov/termux-nix/blob/main/docs/ADDING-A-PACKAGE.md">docs/ADDING-A-PACKAGE.md</a> y <a href="https://github.com/Leonisaurov/termux-nix/blob/main/README.md">README.md</a> — laboratorio Termux Runtime, recetas y punto de entrada.</li>
+      </ul>
+
+      <h3>Contribuir y validar cambios</h3>
+      <p>Las builds lentas de Nix, los paquetes del catálogo y las imágenes de CI se ejecutan en GitHub Actions; en local se usan pruebas rápidas y la suite unitaria:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Repositorio · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>python3 -m unittest discover -s tests</code></pre>
+      </div>
+      <p>Los cambios de documentación y del sitio no disparan builds de paquetes. Antes de publicar, el workflow <code>pages</code> ejecuta las pruebas del sitio y reconstruye el árbol completo de Pages (sitio, narinfos, catálogo, snapshots y agregador remoto) para no romper la infraestructura que consume el gestor.</p>
+    </section>
+  </main>
+</div>
 
 <footer>
   <div class="wrap">
-    <span>GPL-3.0-or-later · Nix es LGPL-2.1</span>
-    <a href="https://github.com/Leonisaurov/termux-nix">Repositorio</a>
-    <a href="https://github.com/Leonisaurov/termux-nix/issues">Reportar un problema</a>
+    <span>GPL-3.0-or-later · Nix es LGPL-2.1 · Termux Nix</span>
+    <nav aria-label="Enlaces del pie">
+      <a href="https://github.com/Leonisaurov/termux-nix" rel="noopener">Repositorio</a>
+      <a data-site-href="release.url" href="https://github.com/Leonisaurov/termux-nix/releases/latest" rel="noopener">Release</a>
+      <a href="https://github.com/Leonisaurov/termux-nix/issues" rel="noopener">Problemas</a>
+      <a href="data.json">data.json</a>
+    </nav>
   </div>
 </footer>
+
 <script>
-  if (navigator.clipboard?.writeText) {
-    for (const snippet of document.querySelectorAll('.snippet')) {
-      const button = document.createElement('button');
-      button.className = 'copy';
-      button.type = 'button';
-      button.textContent = 'Copiar comandos';
-      button.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(snippet.querySelector('code').textContent);
-          button.textContent = 'Copiado';
-        } catch {
-          button.textContent = 'No se pudo copiar';
-        }
+(() => {
+  'use strict';
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const getPath = (obj, path) => path.split('.').reduce(
+    (cur, key) => (cur !== null && cur !== undefined ? cur[key] : undefined),
+    obj
+  );
+
+  async function applyData() {
+    try {
+      const response = await fetch('data.json', { cache: 'no-cache' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      $$('[data-site]').forEach((el) => {
+        const value = getPath(data, el.getAttribute('data-site'));
+        if (value !== undefined && value !== null) el.textContent = String(value);
       });
-      snippet.append(button);
+      $$('[data-site-href]').forEach((el) => {
+        const value = getPath(data, el.getAttribute('data-site-href'));
+        if (typeof value === 'string' && value) el.setAttribute('href', value);
+      });
+    } catch (err) {
+      if (window.console) console.error('No se pudo cargar data.json:', err);
     }
   }
+
+  async function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } finally { area.remove(); }
+    if (!ok) throw new Error('copy failed');
+  }
+
+  function bindCopyButtons() {
+    $$('button.copy').forEach((button) => {
+      const idle = button.textContent;
+      let timer = null;
+      button.addEventListener('click', async () => {
+        const block = button.closest('.code');
+        const code = block && block.querySelector('pre code');
+        if (!code) return;
+        try {
+          await copyText(code.textContent);
+          button.textContent = 'Copiado';
+          button.dataset.state = 'ok';
+        } catch (err) {
+          button.textContent = 'No se pudo copiar';
+          button.dataset.state = 'err';
+        }
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => {
+          button.textContent = idle;
+          delete button.dataset.state;
+        }, 1800);
+      });
+    });
+  }
+
+  function markCurrentSection() {
+    const links = $$('.side-nav a');
+    if (!links.length || !('IntersectionObserver' in window)) return;
+    const byId = new Map(links.map((link) => [link.getAttribute('href').slice(1), link]));
+    const visible = new Map();
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => visible.set(entry.target.id, entry.isIntersecting));
+      let active = null;
+      for (const link of links) {
+        const id = link.getAttribute('href').slice(1);
+        if (visible.get(id)) { active = id; break; }
+      }
+      if (!active) return;
+      links.forEach((link) => {
+        const isActive = link === byId.get(active);
+        if (isActive) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
+      });
+    }, { rootMargin: '-15% 0px -70% 0px', threshold: 0 });
+    $$('main section[id]').forEach((section) => observer.observe(section));
+  }
+
+  bindCopyButtons();
+  markCurrentSection();
+  applyData();
+})();
 </script>
 </body>
 </html>
