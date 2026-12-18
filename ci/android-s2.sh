@@ -1278,9 +1278,9 @@ if [ "$pub_attr_exposed" -ne 1 ]; then
 else
     echo "== P1 publicado: termux#$pub_attr (outPath esperado: ${pub_expected_out:-?})"
     pub_eval_log="$work/published-eval.log"
-    if PUB_RG_OUT=$(timeout 30 nix eval --raw "termux#$pub_attr.outPath" \
-            > "$work/published-eval.out" 2> "$pub_eval_log"); then
-        PUB_RG_OUT=$(printf '%s' "$PUB_RG_OUT" | tr -d '\r\n')
+    if timeout 30 nix eval --raw "termux#$pub_attr.outPath" \
+            > "$work/published-eval.out" 2> "$pub_eval_log"; then
+        PUB_RG_OUT=$(tr -d '\r\n' < "$work/published-eval.out")
         if [ -n "$pub_expected_out" ] && [ "$PUB_RG_OUT" = "$pub_expected_out" ]; then
             ok "P1 publicado: nix eval outPath coincide con s2-packages.json ($PUB_RG_OUT)"
         else
