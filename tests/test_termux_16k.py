@@ -95,10 +95,13 @@ class Termux16kStaticTests(unittest.TestCase):
                        "REQUIRE_ZIPALIGN", "RESULTADO: FAILS=",
                        "BOOTSTRAP_CHECKSUMS_BY_VERSION", "is_power_of_two",
                        "no congruentes módulo",
+                       "BOOTSTRAP_CHECKSUMS_BY_VERSION.get(EXPECTED_BOOTSTRAP_VERSION)",
+                       '"2026.02.12-r1": {',
                        "b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a",
                        "ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3"):
             self.assertIn(needed, self.verify)
         self.assertNotIn("VERIFY_APK_EXPECTED_BOOTSTRAP_VERSION", self.verify)
+        self.assertNotIn("    EXPECTED_BOOTSTRAP_VERSION: {", self.verify)
         self.assertNotIn("def make_elf", self.verify)
 
     def test_bash_n_scripts(self):
@@ -159,7 +162,7 @@ class Termux16kStaticTests(unittest.TestCase):
 
 
 class VerifyApk16kFixtureTests(unittest.TestCase):
-    def run_verify(self, apk, **extra):
+    def run_verify(self, apk, script=None, **extra):
         env = os.environ.copy()
         for key in ("VERIFY_APK_BOOTSTRAP_CHECKSUMS",
                     "VERIFY_APK_ZIPALIGN", "ZIPALIGN", "REQUIRE_ZIPALIGN"):
@@ -169,7 +172,7 @@ class VerifyApk16kFixtureTests(unittest.TestCase):
         env["ANDROID_HOME"] = "/nonexistent-android-sdk"
         env.update(extra)
         return subprocess.run(
-            ["bash", str(VERIFY_SCRIPT), str(apk)],
+            ["bash", str(script or VERIFY_SCRIPT), str(apk)],
             capture_output=True, text=True, cwd=ROOT, env=env,
         )
 
@@ -257,6 +260,25 @@ class VerifyApk16kFixtureTests(unittest.TestCase):
             self.assertNotEqual(proc.returncode, 0, msg=proc.stdout)
             self.assertIn("no coincide con 2026.02.12-r1", proc.stdout)
             self.assertNotIn("PASS: bootstrap", proc.stdout)
+
+    def test_version_bootstrap_desconocida_falla_sin_checksums(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk, _ = self.aligned_fixture(tmp)
+            script_copy = Path(tmp) / "verify-apk-16k-unknown-version.sh"
+            text = VERIFY_SCRIPT.read_text(encoding="utf-8")
+            old = 'EXPECTED_BOOTSTRAP_VERSION = "2026.02.12-r1"'
+            new = 'EXPECTED_BOOTSTRAP_VERSION = "2099.01.01-r0"'
+            self.assertIn(old, text)
+            script_copy.write_text(text.replace(old, new, 1), encoding="utf-8")
+            script_copy.chmod(0o755)
+            proc = self.run_verify(apk, script=script_copy)
+            self.assertNotEqual(proc.returncode, 0, msg=proc.stdout)
+            self.assertIn(
+                "FAIL: sin checksums para bootstrap 2099.01.01-r0",
+                proc.stdout,
+            )
+            self.assertIn("RESULTADO: FAILS=1", proc.stdout)
+            self.assertNotIn("PASS:", proc.stdout)
 
     def test_rechaza_apk_sin_libtermux_bootstrap(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -52,18 +52,19 @@ EXPECTED_BOOTSTRAP_VERSION = "2026.02.12-r1"
 # apt-android-7), atados al nombre de versión. Si se cambiara la versión
 # esperada sin actualizar esta tabla, no existe PASS posible (fail-closed).
 BOOTSTRAP_CHECKSUMS_BY_VERSION = {
-    EXPECTED_BOOTSTRAP_VERSION: {
+    "2026.02.12-r1": {
         "x86_64": "b7fd0f2e3a4de534be3144f9f91acc768630fc463eaf134ab2e64c545e834f7a",
         "arm64-v8a": "ea2aeba8819e517db711f8c32369e89e7c52cee73e07930ff91185e1ab93f4f3",
         "x86": "f5bc0b025b9f3b420b5fcaeefc064f888f5f22a0d6fd7090f4aac0c33eb3555b",
         "armeabi-v7a": "a38f4d3b2f735f83be2bf54eff463e86dc32a3e2f9f861c1557c4378d249c018",
     },
 }
-if EXPECTED_BOOTSTRAP_VERSION not in BOOTSTRAP_CHECKSUMS_BY_VERSION:
+expected_checksums = BOOTSTRAP_CHECKSUMS_BY_VERSION.get(EXPECTED_BOOTSTRAP_VERSION)
+if not expected_checksums:
     print(f"FAIL: sin checksums para bootstrap {EXPECTED_BOOTSTRAP_VERSION} (fail-closed)")
     print("RESULTADO: FAILS=1")
     sys.exit(1)
-checksums = dict(BOOTSTRAP_CHECKSUMS_BY_VERSION[EXPECTED_BOOTSTRAP_VERSION])
+checksums = dict(expected_checksums)
 
 override = os.environ.get("VERIFY_APK_BOOTSTRAP_CHECKSUMS", "").strip()
 if override:
