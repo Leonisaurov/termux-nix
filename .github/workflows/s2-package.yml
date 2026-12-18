@@ -23,6 +23,7 @@ on:
         type: boolean
         default: true
   push:
+    branches: [main]
     paths:
       - 's2/**'
       - 'scripts/s2-package.py'
