@@ -216,33 +216,11 @@ jobs:
           fi
           echo "PASS: PAGE_SIZE=$ACTUAL en el AVD"
 
-      - name: Install Termux (debug APK, run-as allowed)
-        run: |
-          set -euo pipefail
-          URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
-          timeout 300 adb install -r "$RUNNER_TEMP/termux.apk"
-          timeout 60 adb shell am start -n com.termux/.app.TermuxActivity || true
-          # Esperar a que el bootstrap de Termux termine de extraerse de
-          # verdad: files/usr/bin/bash aparece antes que libandroid-support.so
-          # y ejecutar demasiado pronto falla con "CANNOT LINK EXECUTABLE".
-          # `adb shell` concatena argumentos sin conservar comillas locales:
-          # usar `-c true` (sin comillas) y comprobar el código de salida.
-          ready=0
-          for i in $(seq 1 180); do
-            if adb shell run-as com.termux files/usr/bin/bash -c true 2>/dev/null; then
-              ready=1
-              break
-            fi
-            sleep 2
-          done
-          [ "$ready" -eq 1 ] || { echo "FAIL: bootstrap de Termux no quedó ejecutable a tiempo" >&2; exit 1; }
-          adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok; uname -m; id'
-          adb shell run-as com.termux test -x files/usr/bin/env
-
       - name: Download and verify bootstrap
         # Solo smoke/seccomp extraen un bootstrap previo; full/bench/m15/s2
-        # instalan el bootstrap normal dentro de su propio script.
+        # instalan el bootstrap normal dentro de su propio script. Va antes de
+        # instalar Termux porque el camino 16 KiB puede necesitar el tar como
+        # prefijo mínimo bajo run-as si la APK oficial no arranca (B22).
         if: inputs.mode == 'smoke' || inputs.mode == 'seccomp'
         id: boot
         env:
@@ -262,6 +240,54 @@ jobs:
           echo "url=$BOOT_URL" >> "$GITHUB_OUTPUT"
           ls -lh "$RUNNER_TEMP/bootstrap.tar.gz"
 
+      - name: Install Termux (debug APK, run-as allowed)
+        id: termux_install
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          URL="https://github.com/termux/termux-app/releases/download/$TERMUX_APK_VERSION/termux-app_${TERMUX_APK_VERSION}+github-debug_x86_64.apk"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/termux.apk" "$URL"
+          timeout 300 adb install -r "$RUNNER_TEMP/termux.apk"
+          timeout 60 adb shell am start -n com.termux/.app.TermuxActivity || true
+          # Esperar a que el bootstrap de Termux termine de extraerse de
+          # verdad: files/usr/bin/bash aparece antes que libandroid-support.so
+          # y ejecutar demasiado pronto falla con "CANNOT LINK EXECUTABLE".
+          # `adb shell` concatena argumentos sin conservar comillas locales:
+          # usar `-c true` (sin comillas) y comprobar el código de salida.
+          wait_iters=180
+          if [ "$PAGE_SIZE" = 16k ]; then wait_iters=45; fi
+          ready=0
+          for i in $(seq 1 "$wait_iters"); do
+            if adb shell run-as com.termux files/usr/bin/bash -c true 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          manual=0
+          if [ "$ready" -ne 1 ]; then
+            if [ "$PAGE_SIZE" = 16k ] && { [ "$MODE" = smoke ] || [ "$MODE" = seccomp ]; }; then
+              timeout 30 adb logcat -d 2>/dev/null \
+                | grep -E 'libtermux-bootstrap|TermuxInstaller|dlopen failed' \
+                | tail -n 40 > "$RUNNER_TEMP/termux-16k-upstream.log" || true
+              echo "AVISO: la APK oficial de Termux $TERMUX_APK_VERSION no carga libtermux-bootstrap en 16 KiB (upstream, B22); se valida el bootstrap Nix bajo run-as con prefijo extraido por /system/bin/tar"
+              adb push ci/termux-16k-extract.sh /data/local/tmp/termux-16k-extract.sh
+              adb shell run-as com.termux cp /data/local/tmp/termux-16k-extract.sh files/home/termux-16k-extract.sh
+              adb push "$RUNNER_TEMP/bootstrap.tar.gz" /data/local/tmp/bootstrap.tar.gz
+              timeout 600 adb shell run-as com.termux /system/bin/sh \
+                files/home/termux-16k-extract.sh | tee "$RUNNER_TEMP/termux-16k-extract.log"
+              adb shell run-as com.termux files/usr/bin/bash -c true
+              manual=1
+            else
+              echo "FAIL: bootstrap de Termux no quedó ejecutable a tiempo" >&2
+              exit 1
+            fi
+          fi
+          echo "manual=$manual" >> "$GITHUB_OUTPUT"
+          adb shell run-as com.termux files/usr/bin/bash -c 'echo termux-ok; uname -m; id'
+          adb shell run-as com.termux test -x files/usr/bin/env
+
       - name: Push bootstrap into Termux and extract
         if: inputs.mode == 'smoke' || inputs.mode == 'seccomp'
         run: |
@@ -276,7 +302,7 @@ jobs:
           adb shell run-as com.termux chmod 755 files/home/termux-prepare.sh
 
       - name: Install Termux packages the bootstrap needs
-        if: inputs.mode == 'smoke' || inputs.mode == 'seccomp'
+        if: (inputs.mode == 'smoke' || inputs.mode == 'seccomp') && steps.termux_install.outputs.manual != '1'
         run: |
           set -euo pipefail
           timeout 900 adb shell run-as com.termux files/usr/bin/bash \
@@ -470,6 +496,8 @@ jobs:
             ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/prepare.log
+            ${{ runner.temp }}/termux-16k-upstream.log
+            ${{ runner.temp }}/termux-16k-extract.log
             ${{ runner.temp }}/pagesize.log
             ${{ runner.temp }}/logcat.txt
             ${{ runner.temp }}/getprop.txt
