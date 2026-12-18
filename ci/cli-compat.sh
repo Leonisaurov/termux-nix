@@ -1126,6 +1126,7 @@ else
     # Si el entorno del runner no permite nix-shell con derivación trivial,
     # se documenta como fallo real del comando (no se oculta).
     fail "nix-shell shell.nix --run (rc=$RC)" "$(last_diag)"
+    echo "DEBUG nix-shell OUT=$(head -c 300 "$OUT" 2>/dev/null) ERR=$(head -c 1200 "$ERR" 2>/dev/null)" >&2
 fi
 nixpath_dir="$work/nixpath/legacy"
 mkdir -p "$nixpath_dir"
@@ -1146,7 +1147,7 @@ if [ -n "$legacy_target" ] \
     pass "nix-env --set/-q sobre perfil legacy"
 else
     fail "nix-env perfil legacy (rc=$RC)" "$(last_diag)"
-    sed -n '1,5p' "$ERR" "$OUT" | sed 's/^/      /' >&2
+    echo "DEBUG nix-env target=${legacy_target:-<vacío>} main_out=${main_out:-<vacío>} add_dir=${add_dir_path:-<vacío>} OUT=$(head -c 300 "$OUT" 2>/dev/null) ERR=$(head -c 1200 "$ERR" 2>/dev/null)" >&2
 fi
 printf '1+41\n:q\n' | NIX_STORE_DIR="$NIX_STORE_DIR" \
     NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
