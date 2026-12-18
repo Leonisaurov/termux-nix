@@ -248,33 +248,43 @@ flake publicado:
    prohibidos (`$PREFIX/lib`, sysroot, resource). `nix develop` de `mkShell`
    verifica PATH/coreutils y `shellHook`.
 
-Evidencia: `49965058332`/`50007064564` (mecanismo previo con prefetch manual,
-`FAILS=0`) y **`50154403273`** (commit `1b075c1`, bootstrap `ce16af8f…`,
-`FAILS=0`) con toolchain declarativo sin prefetch/sysroot manual: C, C++,
-biblioteca dinámica, configure/Makefile, `nix develop`; CMake/Meson SKIP
-honestos (paquetes ausentes del catálogo). Runs de diagnóstico corregidos:
-`50147120601` (`nix build` colgado en HTTP/2 sin `http2=false`; `timeout -k`),
-`50152772961` (`.deb` de semillas contados como nuevos; C++ sin RUNPATH a
-libc++). El bloque `Preparar sysroot/resource` descrito arriba se conserva
-como referencia histórica del diseño anterior; el script actual ya no prepara
-nada en `$HOME` fuera del flake de proyecto. Pendiente: aarch64 real/
-teléfono, Android 15 16 KiB, CMake/Meson/Ninja reales (cuando se publiquen),
-`nix flake init/new` en AVD y build de checks del catálogo.
+Evidencia: `49965058332`/`50007064564`/`50154403273` (mecanismo previo y
+declarativo, `FAILS=0`) y, ya **exclusivamente desde el flake publicado**,
+`50198793747` (`f5ac066`) y `50202722848` (`1496327`) con bootstrap `m18`
+(`FAILS=0`): `flake archive` + hash de `lib.termuxpkgsBundle`, store inicial
+sin toolchain, `flake show/check` (checks reales), `nix run #hello`,
+plantillas default/C, cxx, autotools, cmake, meson (receta `recipes.meson`
+1.12.1 pin sha256) y python (`buildPythonApplication`), `nix develop`,
+`print-dev-env --json` (68 variables), reutilización de store y sin `.deb`
+nuevos. El bloque histórico `Preparar sysroot/resource` descrito arriba ya
+no se ejecuta: el script actual usa exclusivamente `tarball+https` del flake
+publicado y exige que `M15_EXPECT_TERMUXPKGS_SHA256` coincida con el
+snapshot. Pendiente: aarch64 real/teléfono, resto de lenguajes
+(Node/Rust/Go/Java), build de checks del catálogo completo y Android 15
+16 KiB con flujo normal de Termux.
 
 ## Estado de plataformas / API y de los scripts nuevos
 
-- **Android 13 x86_64 (AVD CI)**: es el entorno con ejecución real
-  registrada arriba (`mode=full`, `bench`, `m15`), más la matriz nueva de
-  `ci/android-full.sh` fase D (fixture v1/v2, migración, conffiles,
-  concurrencia, GC), `mode=m15` con toolchain declarativo y `mode=s2`
-  (clasificación real y P1 parcial) en ejecución en esta ronda; no sustituye
-  al teléfono físico (SELinux/seccomp reales).
-- **Android 15+ / páginas de 16 KiB**: **pendiente** de entorno de prueba y
-  **sin ejecución**. El workflow usa por defecto un AVD x86_64 API 33; no hay
-  todavía AVD API 35 con páginas de 16 KiB ni bootstrap/ELF validados en ese
-  entorno. Hay que añadir/activar una imagen de sistema API 35 con 16 KiB y
-  ejecutar allí la matriz (`full`/`m15`) antes de afirmar compatibilidad; no
-  se rellena con resultados supuestos.
+- **Android 13 x86_64 (AVD CI)**: entorno con ejecución real registrada
+  arriba (`mode=full`, `bench`, `m15`), más la matriz `ci/android-full.sh`
+  fase D (fixture v1/v2, migración, conffiles, concurrencia, GC),
+  `mode=m15` exclusivamente publicado y `mode=s2` con P1 completo
+  (`50197791076`); no sustituye al teléfono físico (SELinux/seccomp reales).
+- **Android 15+ / páginas de 16 KiB**: AVD API 35 `google_apis_ps16k`
+  ejecutado (`50199932278`, `50202656572`, `50203978377`): `PAGE_SIZE=16384`
+  confirmado, **1502 segmentos ELF64 LOAD >=16 KiB**, `nix` y `nix-store`
+  2.36.0 ejecutan, `nix store prefetch-file` local y `flake search` PASS.
+  La APK oficial de Termux v0.118.3 no carga en 16 KiB (`libtermux-bootstrap.so`
+  alineado a 4 KiB: `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH`,
+  upstream termux-app#5156, B22) y Android 15 bloquea la red al uid de la
+  app tras el crash; por eso el camino 16 KiB usa `ci/termux-16k-extract.sh`
+  bajo `run-as` y `SMOKE_LOCAL_ONLY=1` (SKIP honestos de cache/flake remoto
+  y validación local `nix eval`). Run **`50205220141` success `FAILS=0`**:
+  `PAGE_SIZE=16384`, 1502 segmentos ELF64 LOAD >=16 KiB, `nix`/`nix-store`
+  2.36.0, prefetch local, `nix eval 1+1=2`, `builtins.storeDir` y flake
+  search; SKIP de cache/flake build-run. `mode=full`/`m15` en 16 KiB con
+  Termux normal siguen pendientes de una APK upstream compatible; el AVD
+  x86_64 emula páginas de 16 KiB, no es aarch64 real.
 - **aarch64 físico (SM-G781U, Android 13)**: **pendiente**; el script nuevo
   `dev/device-validate-m13.sh` existe y sustituye la base M11, pero **no se
   ha ejecutado todavía** en el teléfono (sin log/evidencia). Requiere que el

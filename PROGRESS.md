@@ -2958,20 +2958,27 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   `ci/termux-16k-extract.sh` + tar de dispositivo: `50201934411` falló al
   chocar con directorios 0555 del store en toybox tar; corregido en
   `1496327` (relaja modos de directorio en runner, restaura 0555 en paths
-  de primer nivel del store). Run `50202656572`: `PAGE_SIZE=16384`, 1502
-  segmentos LOAD >=16 KiB, `nix --version`, `nix-store --version`,
-  `nix store prefetch-file` local y `flake search` PASS; `smoke` falló solo
-  en red (`curl`/cache) porque Android 15 bloquea red al uid de com.termux
-  tras el crash de su APK (`network access blocked` en logcat). Añadido
-  `SMOKE_LOCAL_ONLY=1` en el fallback (eval local `1+1=2` y
-  `currentSystem=x86_64-android`, SKIP honestos de cache/flake remoto);
-  re-ejecución `50203978377` en curso.
+  de primer nivel del store). `50202656572` pasó páginas/ELF/Nix/prefetch/
+  flake search y falló solo en red (`network access blocked` para el uid de
+  com.termux); `50203978377` falló por `builtins.currentSystem` inexistente
+  en Nix 2.36 (se usa `builtins.storeDir`); `50204613660` falló por carrera
+  `files/home` sin crear. Run **`50205220141` success `FAILS=0`**:
+  `PAGE_SIZE=16384`, 1502 segmentos ELF64 LOAD >=16 KiB, `nix`/`nix-store`
+  2.36.0, prefetch local, `nix eval 1+1=2`, `builtins.storeDir` y flake
+  search PASS, con SKIP honestos de cache/flake remoto bajo
+  `SMOKE_LOCAL_ONLY=1`. El flujo normal de Termux en 16 KiB sigue pendiente
+  upstream; AVD x86_64 emulado, no aarch64 real.
 - **Catálogo B16**: lote priorizado 1 (39 paquetes, sin `cmake` ya
   construido) **success** en `catalog` `50201995056`: `construidos 39/39
   (fallidos 0)`, 37 paths nuevos, tar `catalog-cache-x86_64-133.tar.gz`
   (373.550.458 B); `publish` `50203067239` success, snapshot x86_64
   `1c80bd8e…` y flake publicado con **2453 paquetes expuestos** (antes
   2412; incluye emacs/nano/ffmpeg/openjdk-17/21/libjpeg-turbo/python-numpy).
+  Lote parcial 2 (`catalog` `50204757651`, 11 paquetes) **success**:
+  `construidos 11/11 (fallidos 0)`, 9 paths nuevos; `publish` `50205254288`
+  success, snapshot x86_64 `aa5b28c3…` y **2466 paquetes expuestos**;
+  brecha regenerada: 598 gaps (595 mismatch + 3 dep) en 15 lotes,
+  `ci/catalog-batches-x86_64.tsv` actualizado.
 
 ### Comandos y salida
 
@@ -2979,8 +2986,11 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
   tests.test_remote_flake tests.test_s2_packages` → 72 tests OK (1 skip).
 - `python3 -m unittest tests.test_ci_plan` → 31 tests OK.
 - `mode=m15` `50202722848` → `RESULTADO: FAILS=0` (incluye plantilla Python).
-- `mode=smoke` 16 KiB `50203978377` en curso; evidencia parcial en
-  `50202656572` (`pagesize.log` `FAILS=0`, 1502 segmentos ELF64 >=16 KiB).
+- `mode=smoke` 16 KiB `50205220141` → **success, `FAILS=0`** (smoke local
+  `FAILS=0` con 2 SKIP de red; `pagesize.log` `FAILS=0`, 1502 segmentos
+  ELF64 >=16 KiB, `nix-store` 2.36.0).
+- `remote-flake` `50204027113` → `RESULTADO: FAILS=0 SKIPS=0`; `catalog`
+  `50201995056` → 39/39 construidos; `50204757651` → 11/11 construidos.
 - `bash -n ci/android-m15.sh ci/termux-16k-extract.sh` → OK.
 - `python3 scripts/termuxpkgs-hash.py nix/termuxpkgs` →
   `dd762fd4c48eb8038093fee39717306f43310d608e44c2cd51d8226ff7c9826a`
@@ -2988,16 +2998,17 @@ Python), revalidar el flake remoto multiarch tras publicar y atacar Android
 
 ### Limitaciones y siguiente paso
 
-- 16 KiB: falta ver el resultado de `50203978377` y cerrar B22 en docs; el
-  flujo normal de la APK oficial de Termux en 16 KiB sigue bloqueado upstream.
+- 16 KiB: bootstrap Nix validado en AVD API 35 (`50205220141`, `FAILS=0`;
+  páginas/ELF/Nix/eval local, sin red); el flujo normal de la APK oficial de
+  Termux en 16 KiB sigue bloqueado upstream (termux-app#5156).
 - M15 Python validado (`50202722848`); Node/Rust/Go/Java pendientes.
 - Teléfono físico desconectado (`tx`: sin dispositivo): `pkg update` OK y
   quedó en `pkg install hello` en la ejecución previa; relanzar
   `dev/device-validate-m13.sh` (reanudable) al reconectar.
-- B16: lote 1 publicado (`50201995056`, snapshot `1c80bd8e…`, 2453
-  expuestos); seguir con lotes priorizados regenerados con
-  `scripts/catalog-flake-gap.py --priority` desde el índice APT y el snapshot
-  nuevo.
+- B16: lotes 1 y parcial 2 publicados (`50201995056`/`50204757651`;
+  snapshots `1c80bd8e…`/`aa5b28c3…`, 2466 expuestos); quedan 598 gaps
+  (595 mismatch + 3 dep) en 15 lotes regenerados; seguir con
+  `ci/catalog-batches-x86_64.tsv` y regenerar tras cada publicación.
 - Carrera de rendimiento: `nix profile add` 4.7 s y `pkg install` cold
   6.5–8.2 s aún por encima del objetivo 1–3/1–5 s; siguiente candidato:
   `plan`/`delta_scan` (~1 s cada uno) y `link` (~0.8–1.5 s).

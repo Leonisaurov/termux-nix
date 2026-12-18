@@ -4,37 +4,51 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-17 (2ª sesión: activación incremental
-`delta_scan`/`unlink` en Python, conffiles por paquete y escribibles, S2
-clasificación real + adaptador/P1 en AVD, M15 con `appendContext`/`inputDrvs`
-y toolchain declarativo validado en AVD, M16 comandos de flake/lockfiles +
-publish robusto/idempotente, fixtures M13 v1→v2/concurrencia/GC, cli-compat
-y publicación de snapshots `b2f77fbf…`/`2e9553ba…`).
+Última actualización: 2026-12-18 (3ª sesión: bootstrap definitivo **m18**
+x86_64 `397a4624…b004` / aarch64 `2d9bb67e…1094`; 3ª optimización de
+rendimiento; S2 con P1 completo y `s2-ripgrep` `verified-s2` x86_64; M15
+desde flake publicado con C/C++/Autotools/CMake/Meson/Python; M16 remoto
+multiarch revalidado; lote 1 B16 publicado (2453 expuestos, 611 gaps); 16 KiB
+con la APK oficial de Termux bloqueado upstream B22 y bootstrap Nix validado
+en AVD API 35 16 KiB bajo `run-as`).
 
-## Estado en una frase (M13–M16)
+## Estado en una frase (M13–M16, 2026-12-18)
 
-Sobre `main` (último commit de código `a52e715`; docs posteriores): `pkg` y `nix profile` comparten perfil/generación
-(M13 validado en AVD x86_64 `mode=full` runs `49985348325`, `50008970975` y
-`50153305530` con `FAILS=0`, incluida fase D de fixture v1→v2, conffiles,
-migración legacy, GC y concurrencia); la activación tiene fast path Python y
-`mode=bench` `50147135411` mide `activation_activate` 2.39 s, `delta_scan`
-1.17–1.33 s, `unlink` 0.21–0.23 s, `pkg_install_ripgrep_cold` 8.27 s,
-`pkg_rollback` 4.07 s, `nix_profile_add_ripgrep` 3.98 s. M14 tiene
-clasificador fail-closed de symlinks, adaptador determinista S2, clasificación
-real de 13 canarios en CI (`50139759319`; 0 autonomous, 2 path-adaptable
-ripgrep/zlib, 6 rebuild-required, 5 special) y P1 parcial en AVD con ripgrep
-adaptado, `env -i`, snapshot de `$PREFIX` y GC (run `50154588355`); sin
-`verified-s2`. M15: `gen-flake.py` emite contexto `appendContext`
-(`inputDrvs` reales, run `50154723369` eval-smoke) y `termuxpkgs` resuelve
-toolchain/sysroot/resource/libc++ declarativamente sin prefetch manual en AVD
-(`mode=m15` run `50154403273`, `FAILS=0`: C, C++, biblioteca dinámica,
-configure/Makefile, `nix develop`; CMake/Meson SKIP por paquetes ausentes del
-catálogo publicado). M16: `flake-commands`/`flake-remote`/`cli-compat` verdes
-en CI (`50139759319`, `50154723369`; 54 PASS/2 SKIP CLI), publish con
-reintentos/rc=75 y snapshot idempotente (`50142857003`, `50145382778`), docs
-de retención; falta el flake agregador remoto multiarch. `publish-cache.sh`
-y los workflows están cableados; bootstrap `m13` reconstruido con
-`ce16af8f…` (x86_64) y `635adb06…` (aarch64).
+Sobre `main` (último código `6561926`, docs `e2edece`; bootstrap **m18**):
+M13 sigue verificado en AVD (`mode=full`, incluida fase D) y la 3ª
+optimización (`mode=bench` `50194438466`, `BENCH OK`) da `pkg_upgrade_noop`
+0.370 s frío/0.386 s caliente, `activation_noop` 0.328 s y
+`pkg_install_hello_cold` 8.202 s (`maint_pre` 1.523 s + `maint_post` 1.431 s);
+quedan `pkg_install_ripgrep_cold` 6.565 s y `nix_profile_add_ripgrep` 4.697 s.
+S2 tiene P1 completo en AVD (`mode=s2` `50197791076`, `FAILS=0`: ripgrep/zlib,
+referencias registradas/verificadas, dos versiones de zlib con test C,
+perfiles alternos/rollback, GC y rechazo de `/nix/store` colgante); tras
+crítico modo B solo `s2-ripgrep` queda `verified-s2` (x86_64 4 KiB, evidencia
+`50197791076`, snapshot `04bc74fc…`), `s2-zlib` sin verificar. M15 valida
+**exclusivamente el flake publicado** (`mode=m15` `50198793747` y
+`50202722848`, `FAILS=0`): store inicial sin toolchain, materialización desde
+cache firmada sin `.deb` nuevos, plantillas default/C, cxx, autotools, cmake,
+meson (receta PyPI fijada) y python (`buildPythonApplication`), `flake
+check` con build real de canarios, `nix run #hello`, `nix develop`,
+`print-dev-env --json` y reutilización de store. M16 publica el agregador
+multiarch (`latest.json` firmado, snapshots inmutables) y `remote-flake`
+`50204027113` (`FAILS=0 SKIPS=0`) valida agregador `edc856d7…`, plantillas
+incluida `python`, lock remoto con `narHash`, checks reales multiarch,
+recuperación histórica y actualización independiente aarch64. B16: lote 1
+(`catalog` `50201995056`, 39/39, 37 paths nuevos, tar 133) publicado por
+`publish` `50203067239` (snapshot `1c80bd8e…`) y lote parcial 2
+(`catalog` `50204757651`, 11/11, 9 paths nuevos) por `publish`
+`50205254288` (snapshot `aa5b28c3…`), flake con **2466 paquetes expuestos**
+y brecha regenerada: **598 gaps** (595 mismatch + 3 dep) en 15 lotes. Android
+15 16 KiB: la APK oficial de Termux v0.118.3 no carga (`libtermux-bootstrap.so`
+4 KiB, `dlopen failed: empty/missing DT_HASH/DT_GNU_HASH`, upstream B22); el
+fallback `ci/termux-16k-extract.sh` bajo `run-as` quedó verde en
+`mode=smoke` `50205220141` (`FAILS=0`): `PAGE_SIZE=16384`, 1502 segmentos
+ELF64 LOAD ≥16 KiB, `nix`/`nix-store` 2.36.0, prefetch local, `nix eval
+1+1=2`, `builtins.storeDir` y flake search (SKIP honestos de cache/flake
+remoto por red bloqueada al uid app); el flujo normal de Termux en 16 KiB
+sigue pendiente upstream. Teléfono físico aarch64: desconectado por el
+usuario; reanudar `dev/device-validate-m13.sh` al reconectar.
 
 ## M11 — lo verificado en el teléfono (2026-12-13/14)
 
@@ -95,26 +109,38 @@ y los workflows están cableados; bootstrap `m13` reconstruido con
 
 ## Pendiente (siguiente hito sugerido)
 
-1. **Teléfono físico aarch64**: ejecutar `dev/device-validate-m13.sh`
-   (reanudable, `setsid`, log en disco; no había dispositivo conectado por
-   `tx` en esta sesión) con bootstrap `m13` y validar SELinux/seccomp reales,
-   instalación/upgrade/rollback/GC y `dev/device-syscall-probe.py`.
-2. **M15 siguiente**: CMake/Meson/Ninja reales cuando el catálogo publique
-   esos paquetes; `nix flake check` con build de checks del catálogo;
-   aarch64 real (bootstrap `635adb06…`) y Android 15+ 16 KiB.
-3. **M14/S2**: extender P1 a dos versiones reales en entorno aislado,
-   adaptar/verificar más canarios `path-adaptable`/`wrapper` y declarar
-   `verified-s2` solo con evidencia P1 y revisión.
-4. **M16**: flake agregador remoto multiarch con snapshots inmutables y
-   `narHash`; lockfiles de proyecto contra snapshots publicados; auditar
-   retención real de NAR (B14).
-5. **Rendimiento**: atacar `pkg_upgrade_noop` (~22 s de plan) y
-   `maint_pre`/`maint_post` de `pkg_install_hello_cold` (~16.7 s) si se
-   busca instalación <10 s uniforme; `delta_scan`/`unlink` ya están ~1.3 s.
-6. **Catálogo/CI**: sincronizar x86_64 pendiente (B16, ~1200 paquetes) por
-   lotes focalizados; B18 verificado en código/run aarch64 `50033360224` y
-   own-cache nuevos `50141910958`/`50152464626` (actualizar `BLOCKERS.md`);
-   B13/B14 (límites API/hosting) siguen abiertos.
+1. **Teléfono físico aarch64**: reconectar (`tx status` sin dispositivo en
+   esta sesión; el usuario lo desconecta a propósito) y reanudar
+   `dev/device-validate-m13.sh --with-interrupt` (script con `printf`
+   corregido en `118bd11`, log en `$HOME/m13-validate/validate.log`; la
+   ejecución previa hizo `pkg update` y quedó en `pkg install hello`) con
+   bootstrap `m18`/`m13`, más `dev/device-syscall-probe.py` y contraste de
+   rendimiento físico. La validación 16 KiB real en teléfono aarch64 sigue
+   pendiente.
+2. **Android 15 / 16 KiB (B22)**: el bootstrap Nix ya está validado en AVD
+   `google_apis_ps16k` bajo `run-as` (run `50205220141`, `FAILS=0`, smoke
+   local sin red); la APK oficial Termux v0.118.3 sigue rota upstream
+   (termux-app#5156). Cuando exista APK 16 KiB, probar el flujo normal
+   `mode=smoke`/`mode=full` con `m18`; aarch64 real/16 KiB sigue pendiente.
+3. **M15 siguiente**: añadir y validar plantillas/ejemplos Node, Rust, Go y
+   Java (openjdk-17/21 ya publicados en el flake tras B16 lote 1); probar
+   `nix flake check` con build de checks del catálogo completo; aarch64 real
+   y teléfono.
+4. **M14/S2**: ampliar canarios `path-adaptable`/`wrapper`, verificar zlib
+   con evidencia P1 que clasifique `autonomous` y declarar cada `verified-s2`
+   solo con evidencia y revisión crítica; sin reproducibilidad bit a bit
+   prometida con `patchelf` host 0.18.0 vs `inputDrv` 0.19.3.
+5. **M16**: añadir `git+https` explícito y auditoría de retención real de NAR
+   (B14); el agregador remoto, pins, lockfiles, recuperación histórica y
+   actualización independiente aarch64 ya están verdes (`50204027113`).
+6. **Rendimiento**: objetivos aún no alcanzados: `nix profile add` 4.697 s
+   (objetivo 1–3 s) y `pkg install` cold 6.565–8.202 s (objetivo 1–5 s);
+   `pkg_upgrade_noop` 0.370 s y `activation_noop` 0.328 s ya cumplen.
+   Candidatos: `plan`/`delta_scan` (~1 s cada uno) y `link` (~0.8–1.5 s).
+7. **Catálogo/CI (B16)**: quedan 598 gaps (595 mismatch + 3 dep) en 15 lotes
+   regenerados (`ci/catalog-batches-x86_64.tsv`, snapshot `aa5b28c3…`);
+   seguir con los lotes, regenerar gaps tras cada publicación y vigilar
+   B13/B14 (límites API/hosting); `octomap-static` no instalable sigue aparte.
 
 ## Validación en CI (M11b, decisión del usuario 2026-12-14)
 

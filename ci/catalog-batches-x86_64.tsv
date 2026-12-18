@@ -1,612 +1,599 @@
 batch	order	package	category	gap_deps_count	published_deps_count	gap_deps
-1	1	python-pillow	mismatch	0	58	
-1	2	python-torch	mismatch	0	25	
-1	3	cups	mismatch	0	21	
-1	4	flex	mismatch	0	1	
-1	5	librasqal	mismatch	0	26	
-1	6	libsixel	mismatch	0	48	
-1	7	mpv	mismatch	1	136	libsixel
-1	8	python-psutil	mismatch	0	19	
-1	9	valac	mismatch	0	22	
-1	10	chafa	mismatch	0	65	
-1	11	e2fsprogs	mismatch	0	13	
-1	12	gpac	mismatch	0	114	
-1	13	libapt-pkg-perl	mismatch	0	53	
-1	14	libgee	mismatch	0	22	
-1	15	librttopo	mismatch	0	21	
-1	16	libspatialite	mismatch	1	27	librttopo
-1	17	gdal	mismatch	2	57	librttopo,libspatialite
-1	18	libsecret	mismatch	0	24	
-1	19	libtatsu	mismatch	0	13	
-1	20	libimobiledevice	dep	1	17	libtatsu
-1	21	libvips	mismatch	0	116	
-1	22	libwv	mismatch	0	26	
-1	23	mono	mismatch	0	14	
-1	24	mpd	mismatch	0	136	
-1	25	notcurses	mismatch	0	106	
-1	26	oathtool	mismatch	0	14	
-1	27	openjdk-21-x	mismatch	0	47	
-1	28	panda3d	mismatch	0	19	
-1	29	pcaudiolib	mismatch	0	27	
-1	30	espeak	mismatch	1	27	pcaudiolib
-1	31	python-bcrypt	mismatch	0	19	
-1	32	python-brotli	mismatch	0	19	
-1	33	python-greenlet	mismatch	0	20	
-1	34	python-pycryptodomex	mismatch	0	19	
-1	35	python-pynacl	mismatch	0	20	
-1	36	harfbuzz-icu	mismatch	0	44	
-1	37	texlive-bin	mismatch	1	66	harfbuzz-icu
-1	38	libdebuginfod	mismatch	0	14	
-1	39	elfutils	mismatch	1	36	libdebuginfod
-1	40	libdwarf	mismatch	2	36	elfutils,libdebuginfod
-2	1	vamp-plugin-sdk	mismatch	0	9	
-2	2	android-tools	mismatch	0	10	
-2	3	aubio	mismatch	0	104	
-2	4	bc	mismatch	1	4	flex
-2	5	bdsup2sub	mismatch	0	38	
-2	6	bitcoin	mismatch	0	3	
-2	7	dar	mismatch	0	9	
-2	8	dcmtk	mismatch	0	13	
-2	9	docbook-xsl	mismatch	0	13	
-2	10	dpkg-perl	mismatch	0	37	
-2	11	editorconfig-core-c	mismatch	0	1	
-2	12	fwknop	mismatch	0	32	
-2	13	gauche	mismatch	0	11	
-2	14	gcab	mismatch	0	22	
-2	15	gdb	mismatch	0	27	
-2	16	gnurl	mismatch	0	23	
-2	17	gst-plugins-bad	mismatch	0	80	
-2	18	jadx	mismatch	0	38	
-2	19	jbig2enc	mismatch	0	26	
-2	20	jellyfin-ffmpeg	mismatch	0	71	
-2	21	ladspa-sdk	mismatch	0	9	
-2	22	ldd	mismatch	0	51	
-2	23	libbcprov-java	mismatch	0	38	
-2	24	libcairomm-1.0	mismatch	0	42	
-2	25	libcairomm-1.16	mismatch	0	42	
-2	26	libcommons-lang3-java	mismatch	0	38	
-2	27	libcroco	mismatch	0	24	
-2	28	libgeotiff	mismatch	0	20	
-2	29	libglibmm-2.4	mismatch	0	24	
-2	30	libglibmm-2.68	mismatch	0	24	
-2	31	libgnt	mismatch	0	24	
-2	32	finch	mismatch	1	38	libgnt
-2	33	libgnustep-base	mismatch	0	33	
-2	34	libgtop	mismatch	0	24	
-2	35	libkiwix	mismatch	0	32	
-2	36	liblrdf	mismatch	0	21	
-2	37	libmypaint	mismatch	0	23	
-2	38	libpano13	mismatch	0	7	
-2	39	libtool	mismatch	0	51	
-2	40	check	mismatch	1	65	libtool
-3	1	libpinyin	mismatch	0	24	
-3	2	libskiasharp	mismatch	0	22	
-3	3	libspectre	mismatch	0	23	
-3	4	libt3highlight	mismatch	0	2	
-3	5	libt3widget	mismatch	0	10	
-3	6	libvigra	mismatch	0	10	
-3	7	libxmlb	mismatch	0	23	
-3	8	mdbtools	mismatch	0	23	
-3	9	netpbm	mismatch	0	17	
-3	10	notcurses-data	mismatch	1	106	notcurses
-3	11	ollama	mismatch	0	2	
-3	12	openbabel	mismatch	0	44	
-3	13	openjdk-25	mismatch	0	37	
-3	14	python-contourpy	mismatch	0	22	
-3	15	python-kiwisolver	mismatch	0	19	
-3	16	python-manimpango	mismatch	0	47	
-3	17	python-msgpack	mismatch	0	19	
-3	18	python-mupdf	mismatch	0	65	
-3	19	python-scipy	mismatch	0	23	
-3	20	python-skia-pathops	mismatch	0	20	
-3	21	python-tkinter	mismatch	0	47	
-3	22	python-torchcodec	mismatch	1	116	python-torch
-3	23	python-yt-dlp	dep	2	20	python-brotli,python-pycryptodomex
-3	24	qalc	mismatch	0	20	
-3	25	ruff	mismatch	0	0	
-3	26	smalltalk	mismatch	0	27	
-3	27	sox	mismatch	0	43	
-3	28	swig	mismatch	0	3	
-3	29	taskwarrior	mismatch	0	23	
-3	30	torsocks	mismatch	0	8	
-3	31	valadoc	mismatch	1	67	valac
-3	32	wcslib	mismatch	0	13	
-3	33	zbar	mismatch	0	85	
-3	34	acr	mismatch	0	1	
-3	35	alass	mismatch	0	104	
-3	36	ani-cli	mismatch	0	147	
-3	37	ant	mismatch	0	38	
-3	38	apksigner	mismatch	0	38	
-3	39	apktool	mismatch	0	43	
-3	40	appstream	mismatch	1	32	libxmlb
-4	1	apr-util-static	mismatch	0	11	
-4	2	apt-file	mismatch	1	54	libapt-pkg-perl
-4	3	apt-ftparchive	mismatch	0	52	
-4	4	apt-show-versions	mismatch	1	53	libapt-pkg-perl
-4	5	apt-transport-tor	mismatch	0	52	
-4	6	asciidoc	dep	1	27	docbook-xsl
-4	7	asymptote	mismatch	0	17	
-4	8	at-spi2-core	mismatch	0	32	
-4	9	aubio-static	mismatch	1	104	aubio
-4	10	azure-cli	mismatch	3	21	python-bcrypt,python-psutil,python-pynacl
-4	11	bash-completion	mismatch	0	50	
-4	12	bat	mismatch	0	3	
-4	13	bazel	mismatch	0	47	
-4	14	beanshell	mismatch	0	49	
-4	15	bftpd	mismatch	0	5	
-4	16	blackbox	mismatch	0	31	
-4	17	boxes	mismatch	0	5	
-4	18	btrfs-progs	mismatch	1	19	e2fsprogs
-4	19	build-essential	mismatch	0	33	
-4	20	cadaver	mismatch	0	10	
-4	21	cava	mismatch	0	30	
-4	22	ccextractor	mismatch	1	119	gpac
-4	23	ccrypt	mismatch	0	5	
-4	24	cgdb	mismatch	1	27	gdb
-4	25	chafa-static	mismatch	1	65	chafa
-4	26	check-static	mismatch	2	65	check,libtool
-4	27	chroma-visualizer	mismatch	0	27	
-4	28	chromaprint	mismatch	0	105	
-4	29	chrony	mismatch	0	30	
-4	30	ckermit	mismatch	0	5	
-4	31	cloudflared	mismatch	0	0	
-4	32	cmus	mismatch	0	116	
-4	33	corkscrew	mismatch	0	18	
-4	34	cpio	mismatch	0	7	
-4	35	cpptrace	mismatch	3	36	elfutils,libdebuginfod,libdwarf
-4	36	ctypes-sh	mismatch	0	55	
-4	37	cups-pdf	mismatch	1	40	cups
-4	38	cups-static	mismatch	1	21	cups
-4	39	d8	mismatch	0	38	
-4	40	dar-static	mismatch	1	9	dar
-5	1	dbus-python	mismatch	0	29	
-5	2	dcraw	mismatch	0	3	
-5	3	debootstrap	mismatch	0	27	
-5	4	delve	mismatch	0	28	
-5	5	dex2jar	mismatch	0	38	
-5	6	dirb	mismatch	0	11	
-5	7	djvulibre-static	mismatch	0	7	
-5	8	dmtx-utils	mismatch	0	86	
-5	9	dopewars	mismatch	0	27	
-5	10	dpkg-scanpackages	mismatch	1	37	dpkg-perl
-5	11	dvdauthor	mismatch	0	49	
-5	12	e2tools	mismatch	1	13	e2fsprogs
-5	13	ebook-tools	mismatch	0	12	
-5	14	editorconfig-core-c-static	mismatch	1	1	editorconfig-core-c
-5	15	elixir	mismatch	0	8	
-5	16	enblend	mismatch	1	13	libvigra
-5	17	enscript	mismatch	1	23	cups
-5	18	espeak-static	mismatch	2	27	espeak,pcaudiolib
-5	19	eza	mismatch	0	7	
-5	20	fdroidcl	mismatch	1	10	android-tools
-5	21	fetchmailconf	mismatch	1	48	python-tkinter
-5	22	fff	mismatch	0	50	
-5	23	ffmpegthumbnailer	mismatch	0	104	
-5	24	finch-static	mismatch	2	38	finch,libgnt
-5	25	fish	mismatch	2	11	bc,flex
-5	26	flex-static	mismatch	1	1	flex
-5	27	foundry	mismatch	0	13	
-5	28	fribidi-static	mismatch	0	23	
-5	29	frobtads	mismatch	0	13	
-5	30	frotz	mismatch	0	15	
-5	31	fwknop-static	mismatch	1	32	fwknop
-5	32	g-ir-scanner	mismatch	1	61	ldd
-5	33	garage	mismatch	0	5	
-5	34	gauche-static	mismatch	1	11	gauche
-5	35	gegl	mismatch	0	141	
-5	36	gexiv2	mismatch	0	26	
-5	37	girara	mismatch	0	22	
-5	38	git-cliff	mismatch	0	7	
-5	39	git-extras	mismatch	0	53	
-5	40	git-sizer	mismatch	0	17	
-6	1	gitea	mismatch	0	18	
-6	2	gitflow-avh	mismatch	0	18	
-6	3	gl2ps	mismatch	0	31	
-6	4	gleam	mismatch	0	7	
-6	5	glib-cross	mismatch	0	22	
-6	6	global	mismatch	0	13	
-6	7	gmic	mismatch	0	25	
-6	8	gmic-gm	mismatch	0	59	
-6	9	gnunet	mismatch	0	32	
-6	10	gnuplot	mismatch	0	61	
-6	11	gnurl-static	mismatch	1	23	gnurl
-6	12	gnutls	mismatch	0	20	
-6	13	go-findimagedupes	mismatch	0	35	
-6	14	gogs	mismatch	0	18	
-6	15	gomp	mismatch	1	136	mpd
-6	16	gpac-static	mismatch	1	114	gpac
-6	17	gpgme-static	mismatch	0	32	
-6	18	gradle	mismatch	0	38	
-6	19	graphicsmagick-static	mismatch	0	45	
-6	20	graphviz-static	mismatch	0	67	
-6	21	groff	mismatch	0	11	
-6	22	groovy	mismatch	0	38	
-6	23	gsf-tools	mismatch	0	25	
-6	24	gst-libav	mismatch	0	109	
-6	25	gst-plugins-good	mismatch	0	92	
-6	26	gst-plugins-ugly	mismatch	0	41	
-6	27	gst-python	mismatch	1	83	gst-plugins-bad
-6	28	harfbuzz-utils	mismatch	0	43	
-6	29	hash-slinger	mismatch	1	51	swig
-6	30	hnterm	mismatch	0	14	
-6	31	hollywood	mismatch	0	33	
-6	32	html-xml-utils	mismatch	0	15	
-6	33	httpie	mismatch	0	19	
-6	34	hub	mismatch	0	17	
-6	35	ices	mismatch	0	10	
-6	36	imagemagick-static	mismatch	0	85	
-6	37	imlib2-static	mismatch	0	66	
-6	38	immer	mismatch	0	23	
-6	39	indi	mismatch	0	24	
-6	40	ircd-irc2	mismatch	0	6	
-7	1	iredis	mismatch	0	19	
-7	2	iwyu	mismatch	0	28	
-7	3	jack-example-tools	mismatch	0	26	
-7	4	jadx-x	mismatch	2	47	jadx,openjdk-21-x
-7	5	jbig2enc-static	mismatch	1	26	jbig2enc
-7	6	jellyfin-server	mismatch	2	79	jellyfin-ffmpeg,libskiasharp
-7	7	jfrog-cli	mismatch	0	0	
-7	8	jftui	mismatch	2	137	libsixel,mpv
-7	9	jigdo	mismatch	0	15	
-7	10	jna	mismatch	1	47	openjdk-21-x
-7	11	jp2a	mismatch	0	19	
-7	12	jpegoptim	mismatch	0	1	
-7	13	jython	mismatch	0	38	
-7	14	k2pdfopt	mismatch	0	68	
-7	15	kew	mismatch	1	74	chafa
-7	16	keychain	mismatch	0	18	
-7	17	kiwix-tools	mismatch	1	33	libkiwix
-7	18	kotlin	mismatch	0	38	
-7	19	kubecolor	mismatch	0	1	
-7	20	lager	mismatch	0	23	
-7	21	ldc	mismatch	0	24	
-7	22	ledger	mismatch	0	25	
-7	23	lensfun	mismatch	0	25	
-7	24	leptonica-static	mismatch	0	11	
-7	25	lesspipe	mismatch	0	6	
-7	26	lgogdownloader	mismatch	0	26	
-7	27	libaccounts-glib	mismatch	0	26	
-7	28	libao-static	mismatch	0	28	
-7	29	libass-static	mismatch	0	45	
-7	30	libbs2b-static	mismatch	0	10	
-7	31	libcaca-static	mismatch	0	67	
-7	32	libcmis	mismatch	0	19	
-7	33	libcroco-static	mismatch	1	24	libcroco
-7	34	libdevil	mismatch	0	9	
-7	35	libdwarf-static	mismatch	3	36	elfutils,libdebuginfod,libdwarf
-7	36	libepoxy	mismatch	0	30	
-7	37	libgd-static	mismatch	0	43	
-7	38	libgedit-gfls	mismatch	0	22	
-7	39	libgee-static	mismatch	1	22	libgee
-7	40	libgmime-static	mismatch	0	25	
-8	1	libgnutls-static	mismatch	0	20	
-8	2	libgsf-static	mismatch	0	25	
-8	3	libgtop-static	mismatch	1	24	libgtop
-8	4	libgts-static	mismatch	0	23	
-8	5	libgxps	mismatch	0	47	
-8	6	libheif-progs	mismatch	0	34	
-8	7	libigloo-static	mismatch	0	6	
-8	8	libimobiledevice-static	dep	2	17	libimobiledevice,libtatsu
-8	9	libjasper-utils	mismatch	0	2	
-8	10	libjpeg-turbo-progs	mismatch	0	1	
-8	11	libjpeg-turbo-static	mismatch	0	1	
-8	12	libjxl-progs	mismatch	0	35	
-8	13	liblog4cxx	mismatch	0	12	
-8	14	liblqr-static	mismatch	0	23	
-8	15	liblrdf-static	mismatch	1	21	liblrdf
-8	16	libmediainfo-static	mismatch	0	15	
-8	17	libmicrohttpd-static	mismatch	0	21	
-8	18	libmypaint-static	mismatch	1	23	libmypaint
-8	19	libpangomm-1.4	mismatch	2	47	libcairomm-1.0,libglibmm-2.4
-8	20	libpangomm-2.48	mismatch	2	47	libcairomm-1.16,libglibmm-2.68
-8	21	libpano13-static	mismatch	1	7	libpano13
-8	22	libpinyin-static	mismatch	1	24	libpinyin
-8	23	libraptor2-static	mismatch	0	21	
-8	24	librasqal-static	mismatch	1	26	librasqal
-8	25	libraw-static	mismatch	0	6	
-8	26	librttopo-static	mismatch	1	21	librttopo
-8	27	libsearpc-static	mismatch	0	24	
-8	28	libsndfile-static	mismatch	0	9	
-8	29	libspatialite-static	mismatch	2	27	librttopo,libspatialite
-8	30	libspectre-static	mismatch	1	23	libspectre
-8	31	libspice-server-static	mismatch	0	48	
-8	32	libtatsu-static	mismatch	1	13	libtatsu
-8	33	libtiff-static	mismatch	0	6	
-8	34	libtiff-utils	mismatch	0	6	
-8	35	libvxl	mismatch	2	24	dcmtk,libgeotiff
-8	36	libwv-static	mismatch	1	26	libwv
-8	37	libxml2-python	mismatch	0	21	
-8	38	lilypond	mismatch	0	62	
-8	39	links	mismatch	0	56	
-8	40	lit	mismatch	0	12	
-9	1	litecli	mismatch	0	19	
-9	2	littlecms-utils	mismatch	0	7	
-9	3	lldb	mismatch	0	30	
-9	4	lnav	mismatch	0	26	
-9	5	lnd	mismatch	1	3	bitcoin
-9	6	lsix	mismatch	0	120	
-9	7	lua-lgi	mismatch	0	42	
-9	8	luajit-lgi	mismatch	0	42	
-9	9	luarocks	mismatch	0	13	
-9	10	luvit	mismatch	0	12	
-9	11	lyrebird	mismatch	0	8	
-9	12	mailsync	mismatch	0	6	
-9	13	mailutils	mismatch	0	13	
-9	14	maintainerr	mismatch	1	133	libvips
-9	15	manim	mismatch	4	126	python-manimpango,python-pillow,python-scipy,python-skia-pathops
-9	16	manpages	mismatch	0	6	
-9	17	mapserver	mismatch	3	75	gdal,librttopo,libspatialite
-9	18	marksman	mismatch	0	10	
-9	19	matplotlib	mismatch	3	64	python-contourpy,python-kiwisolver,python-pillow
-9	20	maven	mismatch	0	38	
-9	21	mc	mismatch	0	24	
-9	22	mdbook-graphviz	mismatch	0	67	
-9	23	mdbtools-static	mismatch	1	23	mdbtools
-9	24	megacmd	mismatch	0	119	
-9	25	minidlna	mismatch	0	106	
-9	26	minimodem	mismatch	0	28	
-9	27	ministream	mismatch	0	22	
-9	28	mono-static	mismatch	1	14	mono
-9	29	mpc	mismatch	0	2	
-9	30	mpdscribble	mismatch	1	138	mpd
-9	31	mpg123	mismatch	0	27	
-9	32	mplayer	mismatch	0	118	
-9	33	mpv-mpris	mismatch	2	136	libsixel,mpv
-9	34	msitools	mismatch	1	25	gcab
-9	35	msmtp	mismatch	0	20	
-9	36	mu	mismatch	0	44	
-9	37	mupdf-tools	mismatch	0	65	
-9	38	mycli	dep	1	20	python-pycryptodomex
-9	39	myrepos	mismatch	0	19	
-9	40	navi	mismatch	0	54	
-10	1	navidrome	mismatch	0	106	
-10	2	ncdc	mismatch	0	34	
-10	3	ncmpcpp	mismatch	0	24	
-10	4	ncpamixer	mismatch	0	29	
-10	5	neocmakelsp	mismatch	0	23	
-10	6	neofetch	mismatch	0	50	
-10	7	netcdf-c-static	mismatch	0	13	
-10	8	newsraft	mismatch	0	15	
-10	9	nnn	mismatch	0	19	
-10	10	notcurses-tools	mismatch	2	106	notcurses,notcurses-data
-10	11	npm	mismatch	0	11	
-10	12	nudoku	mismatch	0	40	
-10	13	oathtool-static	mismatch	1	14	oathtool
-10	14	octave	mismatch	0	86	
-10	15	odt2txt	mismatch	0	9	
-10	16	ollama-backend-vulkan	mismatch	1	2	ollama
-10	17	oma	mismatch	0	51	
-10	18	oorexx	mismatch	0	10	
-10	19	openbabel-static	mismatch	1	44	openbabel
-10	20	opencode	mismatch	0	5	
-10	21	opencolorio	mismatch	0	13	
-10	22	openjdk-17-x	mismatch	0	47	
-10	23	openjdk-25-x	mismatch	1	46	openjdk-25
-10	24	openjpeg-tools	mismatch	0	9	
-10	25	openmpt123	mismatch	0	29	
-10	26	openscad	mismatch	0	51	
-10	27	opentofu	mismatch	0	0	
-10	28	openxr	mismatch	0	35	
-10	29	osm2pgsql	mismatch	0	36	
-10	30	panda3d-samples	mismatch	1	19	panda3d
-10	31	panda3d-static	mismatch	1	19	panda3d
-10	32	pandoc	mismatch	0	8	
-10	33	pass	mismatch	0	69	
-10	34	pass-otp	mismatch	1	14	oathtool
-10	35	passage	mismatch	0	52	
-10	36	pastebinit	mismatch	0	18	
-10	37	patchutils	mismatch	0	19	
-10	38	pathpicker	mismatch	0	57	
-10	39	pax-utils	mismatch	0	22	
-10	40	pcaudiolib-static	mismatch	1	27	pcaudiolib
-11	1	pcscd	mismatch	0	20	
-11	2	pdf2svg	mismatch	0	73	
-11	3	pdfgrep	mismatch	0	73	
-11	4	pdftk	mismatch	2	38	libbcprov-java,libcommons-lang3-java
-11	5	pet	mismatch	0	52	
-11	6	pgadmin4	mismatch	6	61	python-bcrypt,python-brotli,python-greenlet,python-pillow,python-psutil,python-pynacl
-11	7	pgcli	mismatch	0	20	
-11	8	php-apcu	mismatch	0	34	
-11	9	php-gd	mismatch	0	61	
-11	10	php-imagick	mismatch	0	100	
-11	11	php-psr	mismatch	0	34	
-11	12	php-redis	mismatch	0	34	
-11	13	php-zephir-parser	mismatch	0	34	
-11	14	pianobar	mismatch	0	119	
-11	15	pipes.sh	mismatch	0	51	
-11	16	pipetto-crypto-vulkan-icd-wrapper	mismatch	0	20	
-11	17	pipewire	mismatch	0	122	
-11	18	pkgfile	mismatch	0	19	
-11	19	plantuml	mismatch	0	38	
-11	20	playerctl	mismatch	0	22	
-11	21	pnpm	mismatch	0	24	
-11	22	podofo	mismatch	0	19	
-11	23	postgis	mismatch	3	61	gdal,librttopo,libspatialite
-11	24	pounce	mismatch	0	6	
-11	25	povray	mismatch	0	14	
-11	26	predict	mismatch	0	15	
-11	27	privoxy	mismatch	0	2	
-11	28	procyon-decompiler	mismatch	0	38	
-11	29	profanity	mismatch	0	50	
-11	30	proot-distro	mismatch	0	22	
-11	31	proton-bridge	mismatch	1	24	libsecret
-11	32	proton-pass-cli	mismatch	0	11	
-11	33	prowlarr	mismatch	0	20	
-11	34	pulseaudio-glib	mismatch	0	46	
-11	35	pybind11	mismatch	0	18	
-11	36	python-apt	mismatch	0	59	
-11	37	python-cmake	mismatch	0	35	
-11	38	python-jellyfish	mismatch	0	19	
-11	39	python-lameenc	mismatch	0	21	
-11	40	python-libsass	mismatch	0	20	
-12	1	python-llvmlite	mismatch	0	20	
-12	2	python-numpy-static	mismatch	0	21	
-12	3	python-onnxruntime	mismatch	0	27	
-12	4	python-pandas	mismatch	0	22	
-12	5	python-pipcl	mismatch	0	19	
-12	6	python-pyarrow	mismatch	0	31	
-12	7	python-pymupdf	mismatch	1	65	python-mupdf
-12	8	python-pynvim	mismatch	2	20	python-greenlet,python-msgpack
-12	9	python-pyppmd	mismatch	0	19	
-12	10	python-rpds-py	mismatch	0	19	
-12	11	python-ruff	mismatch	1	19	ruff
-12	12	python-soxr	mismatch	0	23	
-12	13	python-tflite-runtime	mismatch	0	22	
-12	14	python-tldp	mismatch	0	19	
-12	15	python-torch-static	mismatch	1	25	python-torch
-12	16	python-torchaudio	mismatch	2	116	python-torch,python-torchcodec
-12	17	python-torchvision	mismatch	2	113	python-pillow,python-torch
-12	18	python-trash-cli	mismatch	1	19	python-psutil
-12	19	python-xlib	mismatch	0	19	
-12	20	qalc-static	mismatch	1	20	qalc
-12	21	qemu-system-aarch64-headless	mismatch	0	94	
-12	22	qemu-system-arm-headless	mismatch	0	94	
-12	23	qemu-system-i386-headless	mismatch	0	94	
-12	24	qemu-system-m68k-headless	mismatch	0	94	
-12	25	qemu-system-ppc-headless	mismatch	0	94	
-12	26	qemu-system-ppc64-headless	mismatch	0	94	
-12	27	qemu-system-riscv32-headless	mismatch	0	94	
-12	28	qemu-system-riscv64-headless	mismatch	0	94	
-12	29	qemu-system-x86-64-headless	mismatch	0	94	
-12	30	qemu-user-aarch64	mismatch	0	40	
-12	31	qemu-user-arm	mismatch	0	40	
-12	32	qemu-user-i386	mismatch	0	40	
-12	33	qemu-user-m68k	mismatch	0	40	
-12	34	qemu-user-ppc	mismatch	0	40	
-12	35	qemu-user-ppc64	mismatch	0	40	
-12	36	qemu-user-riscv32	mismatch	0	40	
-12	37	qemu-user-riscv64	mismatch	0	40	
-12	38	qemu-user-x86-64	mismatch	0	40	
-12	39	qemu-utils	mismatch	0	40	
-12	40	qpdf	mismatch	0	3	
-13	1	qrsspig	mismatch	0	77	
-13	2	quilt	mismatch	0	75	
-13	3	radarr	mismatch	0	116	
-13	4	railway-cli	mismatch	0	0	
-13	5	ranger	mismatch	0	20	
-13	6	rcm	mismatch	0	50	
-13	7	rdiff-backup	mismatch	0	20	
-13	8	rdircd	mismatch	0	19	
-13	9	rdrview	mismatch	0	15	
-13	10	recoll-python	mismatch	0	31	
-13	11	redland	mismatch	1	42	librasqal
-13	12	ripgrep-all	mismatch	0	53	
-13	13	rmlint	mismatch	0	26	
-13	14	rmw	mismatch	0	22	
-13	15	roqet	mismatch	1	26	librasqal
-13	16	rpm	mismatch	0	21	
-13	17	rsgain	mismatch	0	108	
-13	18	rsnapshot	mismatch	0	34	
-13	19	rtorrent	mismatch	0	17	
-13	20	rubberband-ladspa	mismatch	1	12	ladspa-sdk
-13	21	rubberband-lv2	mismatch	0	42	
-13	22	rubberband-static	mismatch	0	12	
-13	23	rubberband-vamp	mismatch	1	12	vamp-plugin-sdk
-13	24	rustscan	mismatch	0	11	
-13	25	rxfetch	mismatch	0	50	
-13	26	sc-im	mismatch	0	18	
-13	27	scala	mismatch	0	39	
-13	28	screen	mismatch	0	7	
-13	29	screenfetch	mismatch	0	50	
-13	30	sdcv	mismatch	0	23	
-13	31	seerr	mismatch	1	133	libvips
-13	32	sideloader	mismatch	2	17	libimobiledevice,libtatsu
-13	33	silicon	mismatch	0	43	
-13	34	slugify	mismatch	0	50	
-13	35	smalltalk-static	mismatch	1	27	smalltalk
-13	36	snowflake	mismatch	0	0	
-13	37	snowflake-client	mismatch	0	0	
-13	38	snowflake-proxy	mismatch	0	0	
-13	39	sonarr	mismatch	1	120	mono
-13	40	sox-static	mismatch	1	43	sox
-14	1	spatialite-tools	mismatch	2	27	librttopo,libspatialite
-14	2	speechd	mismatch	2	48	espeak,pcaudiolib
-14	3	squeezelite	mismatch	0	28	
-14	4	squid	mismatch	0	29	
-14	5	srelay	mismatch	0	5	
-14	6	srt2vobsub	mismatch	1	150	bdsup2sub
-14	7	sshping	mismatch	0	6	
-14	8	stdman	mismatch	0	6	
-14	9	steghide	mismatch	0	5	
-14	10	streamripper	mismatch	0	25	
-14	11	subtitleripper	mismatch	1	17	netpbm
-14	12	subversion-perl-static	mismatch	0	20	
-14	13	subversion-static	mismatch	0	17	
-14	14	sudo	mismatch	0	50	
-14	15	suil	mismatch	0	31	
-14	16	supercollider	mismatch	0	35	
-14	17	surfraw	mismatch	0	12	
-14	18	swi-prolog	mismatch	0	33	
-14	19	swiftshader	mismatch	0	3	
-14	20	tasksh	mismatch	1	25	taskwarrior
-14	21	tergent	mismatch	0	51	
-14	22	termplay	mismatch	1	65	libsixel
-14	23	termux-api-static	mismatch	0	51	
-14	24	termux-apt-repo	mismatch	0	29	
-14	25	termux-create-package	mismatch	0	24	
-14	26	termux-gui-c	mismatch	0	5	
-14	27	termux-gui-package	mismatch	0	19	
-14	28	termux-gui-pm	mismatch	0	19	
-14	29	testssl.sh	mismatch	0	53	
-14	30	texlive-bin-static	mismatch	2	66	harfbuzz-icu,texlive-bin
-14	31	texlive-installer	mismatch	2	92	harfbuzz-icu,texlive-bin
-14	32	tig	mismatch	0	18	
-14	33	tilde	mismatch	2	10	libt3highlight,libt3widget
-14	34	timg	mismatch	1	143	libsixel
-14	35	tintin++	mismatch	0	21	
-14	36	tinysparql	mismatch	0	50	
-14	37	tizonia	mismatch	0	60	
-14	38	toilet	mismatch	0	67	
-14	39	tomcat	mismatch	0	38	
-14	40	torsocks-static	mismatch	1	8	torsocks
-15	1	totem-pl-parser	mismatch	0	27	
-15	2	toxic	mismatch	0	21	
-15	3	translate-shell	mismatch	0	51	
-15	4	trurl	mismatch	0	11	
-15	5	tsduck-java	mismatch	0	50	
-15	6	tudo	mismatch	0	50	
-15	7	turbopack	mismatch	0	1	
-15	8	twolame	mismatch	0	10	
-15	9	txikijs	mismatch	0	14	
-15	10	txr	mismatch	0	2	
-15	11	ty	mismatch	0	0	
-15	12	udocker	mismatch	0	28	
-15	13	uftrace	mismatch	0	28	
-15	14	ugrep	mismatch	0	8	
-15	15	unar	mismatch	1	36	libgnustep-base
-15	16	units-cur	mismatch	0	20	
-15	17	unpaper	mismatch	0	104	
-15	18	valac-static	mismatch	1	22	valac
-15	19	valadoc-static	mismatch	2	67	valac,valadoc
-15	20	vamp-plugin-sdk-static	mismatch	1	9	vamp-plugin-sdk
-15	21	vcsh	mismatch	0	17	
-15	22	vgmstream	mismatch	0	113	
-15	23	vhs	mismatch	0	111	
-15	24	virglrenderer	mismatch	0	30	
-15	25	vlc	mismatch	1	181	libsecret
-15	26	vobsub2srt	mismatch	0	62	
-15	27	vtm	mismatch	0	46	
-15	28	vulkan-extension-layer	mismatch	0	3	
-15	29	w3m-img	mismatch	0	68	
-15	30	wasmtime	mismatch	0	0	
-15	31	wcalc	mismatch	1	7	flex
-15	32	wcslib-static	mismatch	1	13	wcslib
-15	33	webp-pixbuf-loader	mismatch	0	29	
-15	34	wgetpaste	mismatch	0	12	
-15	35	whois	mismatch	0	9	
-15	36	wv-tools	mismatch	1	26	libwv
-15	37	xerces-c-static	mismatch	0	14	
-15	38	xmppc	mismatch	0	44	
-15	39	yadm	mismatch	0	17	
-15	40	yarn	mismatch	0	11	
-16	1	yosys	mismatch	0	69	
-16	2	yt-dlp-ejs	mismatch	0	20	
-16	3	ytfzf	mismatch	0	14	
-16	4	ytui-music	mismatch	5	137	libsixel,mpv,python-brotli,python-pycryptodomex,python-yt-dlp
-16	5	z-push	mismatch	0	41	
-16	6	zbar-static	mismatch	1	85	zbar
-16	7	zeronet	mismatch	0	69	
-16	8	zile	mismatch	1	22	libgee
-16	9	zsh-completions	mismatch	0	51	
-16	10	zssh	mismatch	0	19	
-16	11	zug	mismatch	0	23	
+1	1	python-torch	mismatch	0	25	
+1	2	mpv	mismatch	0	137	
+1	3	chafa	mismatch	0	65	
+1	4	gpac	mismatch	0	114	
+1	5	librttopo	mismatch	0	21	
+1	6	libspatialite	mismatch	1	27	librttopo
+1	7	gdal	mismatch	2	57	librttopo,libspatialite
+1	8	libsecret	mismatch	0	24	
+1	9	libvips	mismatch	0	116	
+1	10	libwv	mismatch	0	26	
+1	11	mono	mismatch	0	14	
+1	12	mpd	mismatch	0	136	
+1	13	notcurses	mismatch	0	106	
+1	14	oathtool	mismatch	0	14	
+1	15	openjdk-21-x	mismatch	0	47	
+1	16	panda3d	mismatch	0	19	
+1	17	pcaudiolib	mismatch	0	27	
+1	18	espeak	mismatch	1	27	pcaudiolib
+1	19	python-bcrypt	mismatch	0	19	
+1	20	python-brotli	mismatch	0	19	
+1	21	python-greenlet	mismatch	0	20	
+1	22	python-pycryptodomex	mismatch	0	19	
+1	23	python-pynacl	mismatch	0	20	
+1	24	vamp-plugin-sdk	mismatch	0	9	
+1	25	android-tools	mismatch	0	10	
+1	26	aubio	mismatch	0	104	
+1	27	bc	mismatch	0	5	
+1	28	bdsup2sub	mismatch	0	38	
+1	29	bitcoin	mismatch	0	3	
+1	30	dar	mismatch	0	9	
+1	31	dcmtk	mismatch	0	13	
+1	32	docbook-xsl	mismatch	0	13	
+1	33	dpkg-perl	mismatch	0	37	
+1	34	harfbuzz-icu	mismatch	0	44	
+1	35	texlive-bin	mismatch	1	66	harfbuzz-icu
+1	36	libdebuginfod	mismatch	0	14	
+1	37	elfutils	mismatch	1	36	libdebuginfod
+1	38	libdwarf	mismatch	2	36	elfutils,libdebuginfod
+1	39	libtool	mismatch	0	51	
+1	40	check	mismatch	1	65	libtool
+2	1	editorconfig-core-c	mismatch	0	1	
+2	2	fwknop	mismatch	0	32	
+2	3	gauche	mismatch	0	11	
+2	4	gcab	mismatch	0	22	
+2	5	gdb	mismatch	0	27	
+2	6	gnurl	mismatch	0	23	
+2	7	gst-plugins-bad	mismatch	0	80	
+2	8	jadx	mismatch	0	38	
+2	9	jbig2enc	mismatch	0	26	
+2	10	jellyfin-ffmpeg	mismatch	0	71	
+2	11	ladspa-sdk	mismatch	0	9	
+2	12	ldd	mismatch	0	51	
+2	13	libbcprov-java	mismatch	0	38	
+2	14	libcairomm-1.0	mismatch	0	42	
+2	15	libcairomm-1.16	mismatch	0	42	
+2	16	libcommons-lang3-java	mismatch	0	38	
+2	17	libcroco	mismatch	0	24	
+2	18	libgeotiff	mismatch	0	20	
+2	19	libglibmm-2.4	mismatch	0	24	
+2	20	libglibmm-2.68	mismatch	0	24	
+2	21	libgnt	mismatch	0	24	
+2	22	finch	mismatch	1	38	libgnt
+2	23	libgnustep-base	mismatch	0	33	
+2	24	libgtop	mismatch	0	24	
+2	25	libkiwix	mismatch	0	32	
+2	26	liblrdf	mismatch	0	21	
+2	27	libmypaint	mismatch	0	23	
+2	28	libpano13	mismatch	0	7	
+2	29	libpinyin	mismatch	0	24	
+2	30	libskiasharp	mismatch	0	22	
+2	31	libspectre	mismatch	0	23	
+2	32	libt3highlight	mismatch	0	2	
+2	33	libt3widget	mismatch	0	10	
+2	34	libvigra	mismatch	0	10	
+2	35	libxmlb	mismatch	0	23	
+2	36	mdbtools	mismatch	0	23	
+2	37	netpbm	mismatch	0	17	
+2	38	notcurses-data	mismatch	1	106	notcurses
+2	39	ollama	mismatch	0	2	
+2	40	openbabel	mismatch	0	44	
+3	1	openjdk-25	mismatch	0	37	
+3	2	python-contourpy	mismatch	0	22	
+3	3	python-kiwisolver	mismatch	0	19	
+3	4	python-manimpango	mismatch	0	47	
+3	5	python-msgpack	mismatch	0	19	
+3	6	python-mupdf	mismatch	0	65	
+3	7	python-scipy	mismatch	0	23	
+3	8	python-skia-pathops	mismatch	0	20	
+3	9	python-tkinter	mismatch	0	47	
+3	10	python-torchcodec	mismatch	1	116	python-torch
+3	11	python-yt-dlp	dep	2	20	python-brotli,python-pycryptodomex
+3	12	qalc	mismatch	0	20	
+3	13	ruff	mismatch	0	0	
+3	14	smalltalk	mismatch	0	27	
+3	15	sox	mismatch	0	43	
+3	16	swig	mismatch	0	3	
+3	17	taskwarrior	mismatch	0	23	
+3	18	torsocks	mismatch	0	8	
+3	19	valadoc	mismatch	0	68	
+3	20	wcslib	mismatch	0	13	
+3	21	zbar	mismatch	0	85	
+3	22	acr	mismatch	0	1	
+3	23	alass	mismatch	0	104	
+3	24	ani-cli	mismatch	0	147	
+3	25	ant	mismatch	0	38	
+3	26	apksigner	mismatch	0	38	
+3	27	apktool	mismatch	0	43	
+3	28	appstream	mismatch	1	32	libxmlb
+3	29	apr-util-static	mismatch	0	11	
+3	30	apt-file	mismatch	0	55	
+3	31	apt-ftparchive	mismatch	0	52	
+3	32	apt-show-versions	mismatch	0	54	
+3	33	apt-transport-tor	mismatch	0	52	
+3	34	asciidoc	dep	1	27	docbook-xsl
+3	35	asymptote	mismatch	0	17	
+3	36	at-spi2-core	mismatch	0	32	
+3	37	aubio-static	mismatch	1	104	aubio
+3	38	azure-cli	mismatch	2	22	python-bcrypt,python-pynacl
+3	39	bash-completion	mismatch	0	50	
+3	40	bat	mismatch	0	3	
+4	1	bazel	mismatch	0	47	
+4	2	beanshell	mismatch	0	49	
+4	3	bftpd	mismatch	0	5	
+4	4	blackbox	mismatch	0	31	
+4	5	boxes	mismatch	0	5	
+4	6	btrfs-progs	mismatch	0	20	
+4	7	build-essential	mismatch	0	33	
+4	8	cadaver	mismatch	0	10	
+4	9	cava	mismatch	0	30	
+4	10	ccextractor	mismatch	1	119	gpac
+4	11	ccrypt	mismatch	0	5	
+4	12	cgdb	mismatch	1	27	gdb
+4	13	chafa-static	mismatch	1	65	chafa
+4	14	check-static	mismatch	2	65	check,libtool
+4	15	chroma-visualizer	mismatch	0	27	
+4	16	chromaprint	mismatch	0	105	
+4	17	chrony	mismatch	0	30	
+4	18	ckermit	mismatch	0	5	
+4	19	cloudflared	mismatch	0	0	
+4	20	cmus	mismatch	0	116	
+4	21	corkscrew	mismatch	0	18	
+4	22	cpio	mismatch	0	7	
+4	23	cpptrace	mismatch	3	36	elfutils,libdebuginfod,libdwarf
+4	24	ctypes-sh	mismatch	0	55	
+4	25	cups-pdf	mismatch	0	41	
+4	26	cups-static	mismatch	0	22	
+4	27	d8	mismatch	0	38	
+4	28	dar-static	mismatch	1	9	dar
+4	29	dbus-python	mismatch	0	29	
+4	30	dcraw	mismatch	0	3	
+4	31	debootstrap	mismatch	0	27	
+4	32	delve	mismatch	0	28	
+4	33	dex2jar	mismatch	0	38	
+4	34	dirb	mismatch	0	11	
+4	35	djvulibre-static	mismatch	0	7	
+4	36	dmtx-utils	mismatch	0	86	
+4	37	dopewars	mismatch	0	27	
+4	38	dpkg-scanpackages	mismatch	1	37	dpkg-perl
+4	39	dvdauthor	mismatch	0	49	
+4	40	e2tools	mismatch	0	14	
+5	1	ebook-tools	mismatch	0	12	
+5	2	editorconfig-core-c-static	mismatch	1	1	editorconfig-core-c
+5	3	elixir	mismatch	0	8	
+5	4	enblend	mismatch	1	13	libvigra
+5	5	enscript	mismatch	0	24	
+5	6	espeak-static	mismatch	2	27	espeak,pcaudiolib
+5	7	eza	mismatch	0	7	
+5	8	fdroidcl	mismatch	1	10	android-tools
+5	9	fetchmailconf	mismatch	1	48	python-tkinter
+5	10	fff	mismatch	0	50	
+5	11	ffmpegthumbnailer	mismatch	0	104	
+5	12	finch-static	mismatch	2	38	finch,libgnt
+5	13	fish	mismatch	1	12	bc
+5	14	flex-static	mismatch	0	2	
+5	15	foundry	mismatch	0	13	
+5	16	fribidi-static	mismatch	0	23	
+5	17	frobtads	mismatch	0	13	
+5	18	frotz	mismatch	0	15	
+5	19	fwknop-static	mismatch	1	32	fwknop
+5	20	g-ir-scanner	mismatch	1	61	ldd
+5	21	garage	mismatch	0	5	
+5	22	gauche-static	mismatch	1	11	gauche
+5	23	gegl	mismatch	0	141	
+5	24	gexiv2	mismatch	0	26	
+5	25	girara	mismatch	0	22	
+5	26	git-cliff	mismatch	0	7	
+5	27	git-extras	mismatch	0	53	
+5	28	git-sizer	mismatch	0	17	
+5	29	gitea	mismatch	0	18	
+5	30	gitflow-avh	mismatch	0	18	
+5	31	gl2ps	mismatch	0	31	
+5	32	gleam	mismatch	0	7	
+5	33	glib-cross	mismatch	0	22	
+5	34	global	mismatch	0	13	
+5	35	gmic	mismatch	0	25	
+5	36	gmic-gm	mismatch	0	59	
+5	37	gnunet	mismatch	0	32	
+5	38	gnuplot	mismatch	0	61	
+5	39	gnurl-static	mismatch	1	23	gnurl
+5	40	gnutls	mismatch	0	20	
+6	1	go-findimagedupes	mismatch	0	35	
+6	2	gogs	mismatch	0	18	
+6	3	gomp	mismatch	1	136	mpd
+6	4	gpac-static	mismatch	1	114	gpac
+6	5	gpgme-static	mismatch	0	32	
+6	6	gradle	mismatch	0	38	
+6	7	graphicsmagick-static	mismatch	0	45	
+6	8	graphviz-static	mismatch	0	67	
+6	9	groff	mismatch	0	11	
+6	10	groovy	mismatch	0	38	
+6	11	gsf-tools	mismatch	0	25	
+6	12	gst-libav	mismatch	0	109	
+6	13	gst-plugins-good	mismatch	0	92	
+6	14	gst-plugins-ugly	mismatch	0	41	
+6	15	gst-python	mismatch	1	83	gst-plugins-bad
+6	16	harfbuzz-utils	mismatch	0	43	
+6	17	hash-slinger	mismatch	1	51	swig
+6	18	hnterm	mismatch	0	14	
+6	19	hollywood	mismatch	0	33	
+6	20	html-xml-utils	mismatch	0	15	
+6	21	httpie	mismatch	0	19	
+6	22	hub	mismatch	0	17	
+6	23	ices	mismatch	0	10	
+6	24	imagemagick-static	mismatch	0	85	
+6	25	imlib2-static	mismatch	0	66	
+6	26	immer	mismatch	0	23	
+6	27	indi	mismatch	0	24	
+6	28	ircd-irc2	mismatch	0	6	
+6	29	iredis	mismatch	0	19	
+6	30	iwyu	mismatch	0	28	
+6	31	jack-example-tools	mismatch	0	26	
+6	32	jadx-x	mismatch	2	47	jadx,openjdk-21-x
+6	33	jbig2enc-static	mismatch	1	26	jbig2enc
+6	34	jellyfin-server	mismatch	2	79	jellyfin-ffmpeg,libskiasharp
+6	35	jfrog-cli	mismatch	0	0	
+6	36	jftui	mismatch	1	138	mpv
+6	37	jigdo	mismatch	0	15	
+6	38	jna	mismatch	1	47	openjdk-21-x
+6	39	jp2a	mismatch	0	19	
+6	40	jpegoptim	mismatch	0	1	
+7	1	jython	mismatch	0	38	
+7	2	k2pdfopt	mismatch	0	68	
+7	3	kew	mismatch	1	74	chafa
+7	4	keychain	mismatch	0	18	
+7	5	kiwix-tools	mismatch	1	33	libkiwix
+7	6	kotlin	mismatch	0	38	
+7	7	kubecolor	mismatch	0	1	
+7	8	lager	mismatch	0	23	
+7	9	ldc	mismatch	0	24	
+7	10	ledger	mismatch	0	25	
+7	11	lensfun	mismatch	0	25	
+7	12	leptonica-static	mismatch	0	11	
+7	13	lesspipe	mismatch	0	6	
+7	14	lgogdownloader	mismatch	0	26	
+7	15	libaccounts-glib	mismatch	0	26	
+7	16	libao-static	mismatch	0	28	
+7	17	libass-static	mismatch	0	45	
+7	18	libbs2b-static	mismatch	0	10	
+7	19	libcaca-static	mismatch	0	67	
+7	20	libcmis	mismatch	0	19	
+7	21	libcroco-static	mismatch	1	24	libcroco
+7	22	libdevil	mismatch	0	9	
+7	23	libdwarf-static	mismatch	3	36	elfutils,libdebuginfod,libdwarf
+7	24	libepoxy	mismatch	0	30	
+7	25	libgd-static	mismatch	0	43	
+7	26	libgedit-gfls	mismatch	0	22	
+7	27	libgee-static	mismatch	0	23	
+7	28	libgmime-static	mismatch	0	25	
+7	29	libgnutls-static	mismatch	0	20	
+7	30	libgsf-static	mismatch	0	25	
+7	31	libgtop-static	mismatch	1	24	libgtop
+7	32	libgts-static	mismatch	0	23	
+7	33	libgxps	mismatch	0	47	
+7	34	libheif-progs	mismatch	0	34	
+7	35	libigloo-static	mismatch	0	6	
+7	36	libjasper-utils	mismatch	0	2	
+7	37	libjpeg-turbo-progs	mismatch	0	1	
+7	38	libjpeg-turbo-static	mismatch	0	1	
+7	39	libjxl-progs	mismatch	0	35	
+7	40	liblog4cxx	mismatch	0	12	
+8	1	liblqr-static	mismatch	0	23	
+8	2	liblrdf-static	mismatch	1	21	liblrdf
+8	3	libmediainfo-static	mismatch	0	15	
+8	4	libmicrohttpd-static	mismatch	0	21	
+8	5	libmypaint-static	mismatch	1	23	libmypaint
+8	6	libpangomm-1.4	mismatch	2	47	libcairomm-1.0,libglibmm-2.4
+8	7	libpangomm-2.48	mismatch	2	47	libcairomm-1.16,libglibmm-2.68
+8	8	libpano13-static	mismatch	1	7	libpano13
+8	9	libpinyin-static	mismatch	1	24	libpinyin
+8	10	libraptor2-static	mismatch	0	21	
+8	11	librasqal-static	mismatch	0	27	
+8	12	libraw-static	mismatch	0	6	
+8	13	librttopo-static	mismatch	1	21	librttopo
+8	14	libsearpc-static	mismatch	0	24	
+8	15	libsndfile-static	mismatch	0	9	
+8	16	libspatialite-static	mismatch	2	27	librttopo,libspatialite
+8	17	libspectre-static	mismatch	1	23	libspectre
+8	18	libspice-server-static	mismatch	0	48	
+8	19	libtatsu-static	mismatch	0	14	
+8	20	libtiff-static	mismatch	0	6	
+8	21	libtiff-utils	mismatch	0	6	
+8	22	libvxl	mismatch	2	24	dcmtk,libgeotiff
+8	23	libwv-static	mismatch	1	26	libwv
+8	24	libxml2-python	mismatch	0	21	
+8	25	lilypond	mismatch	0	62	
+8	26	links	mismatch	0	56	
+8	27	lit	mismatch	0	12	
+8	28	litecli	mismatch	0	19	
+8	29	littlecms-utils	mismatch	0	7	
+8	30	lldb	mismatch	0	30	
+8	31	lnav	mismatch	0	26	
+8	32	lnd	mismatch	1	3	bitcoin
+8	33	lsix	mismatch	0	120	
+8	34	lua-lgi	mismatch	0	42	
+8	35	luajit-lgi	mismatch	0	42	
+8	36	luarocks	mismatch	0	13	
+8	37	luvit	mismatch	0	12	
+8	38	lyrebird	mismatch	0	8	
+8	39	mailsync	mismatch	0	6	
+8	40	mailutils	mismatch	0	13	
+9	1	maintainerr	mismatch	1	133	libvips
+9	2	manim	mismatch	3	127	python-manimpango,python-scipy,python-skia-pathops
+9	3	manpages	mismatch	0	6	
+9	4	mapserver	mismatch	3	75	gdal,librttopo,libspatialite
+9	5	marksman	mismatch	0	10	
+9	6	matplotlib	mismatch	2	65	python-contourpy,python-kiwisolver
+9	7	maven	mismatch	0	38	
+9	8	mc	mismatch	0	24	
+9	9	mdbook-graphviz	mismatch	0	67	
+9	10	mdbtools-static	mismatch	1	23	mdbtools
+9	11	megacmd	mismatch	0	119	
+9	12	minidlna	mismatch	0	106	
+9	13	minimodem	mismatch	0	28	
+9	14	ministream	mismatch	0	22	
+9	15	mono-static	mismatch	1	14	mono
+9	16	mpc	mismatch	0	2	
+9	17	mpdscribble	mismatch	1	138	mpd
+9	18	mpg123	mismatch	0	27	
+9	19	mplayer	mismatch	0	118	
+9	20	mpv-mpris	mismatch	1	137	mpv
+9	21	msitools	mismatch	1	25	gcab
+9	22	msmtp	mismatch	0	20	
+9	23	mu	mismatch	0	44	
+9	24	mupdf-tools	mismatch	0	65	
+9	25	mycli	dep	1	20	python-pycryptodomex
+9	26	myrepos	mismatch	0	19	
+9	27	navi	mismatch	0	54	
+9	28	navidrome	mismatch	0	106	
+9	29	ncdc	mismatch	0	34	
+9	30	ncmpcpp	mismatch	0	24	
+9	31	ncpamixer	mismatch	0	29	
+9	32	neocmakelsp	mismatch	0	23	
+9	33	neofetch	mismatch	0	50	
+9	34	netcdf-c-static	mismatch	0	13	
+9	35	newsraft	mismatch	0	15	
+9	36	nnn	mismatch	0	19	
+9	37	notcurses-tools	mismatch	2	106	notcurses,notcurses-data
+9	38	npm	mismatch	0	11	
+9	39	nudoku	mismatch	0	40	
+9	40	oathtool-static	mismatch	1	14	oathtool
+10	1	octave	mismatch	0	86	
+10	2	odt2txt	mismatch	0	9	
+10	3	ollama-backend-vulkan	mismatch	1	2	ollama
+10	4	oma	mismatch	0	51	
+10	5	oorexx	mismatch	0	10	
+10	6	openbabel-static	mismatch	1	44	openbabel
+10	7	opencode	mismatch	0	5	
+10	8	opencolorio	mismatch	0	13	
+10	9	openjdk-17-x	mismatch	0	47	
+10	10	openjdk-25-x	mismatch	1	46	openjdk-25
+10	11	openjpeg-tools	mismatch	0	9	
+10	12	openmpt123	mismatch	0	29	
+10	13	openscad	mismatch	0	51	
+10	14	opentofu	mismatch	0	0	
+10	15	openxr	mismatch	0	35	
+10	16	osm2pgsql	mismatch	0	36	
+10	17	panda3d-samples	mismatch	1	19	panda3d
+10	18	panda3d-static	mismatch	1	19	panda3d
+10	19	pandoc	mismatch	0	8	
+10	20	pass	mismatch	0	69	
+10	21	pass-otp	mismatch	1	14	oathtool
+10	22	passage	mismatch	0	52	
+10	23	pastebinit	mismatch	0	18	
+10	24	patchutils	mismatch	0	19	
+10	25	pathpicker	mismatch	0	57	
+10	26	pax-utils	mismatch	0	22	
+10	27	pcaudiolib-static	mismatch	1	27	pcaudiolib
+10	28	pcscd	mismatch	0	20	
+10	29	pdf2svg	mismatch	0	73	
+10	30	pdfgrep	mismatch	0	73	
+10	31	pdftk	mismatch	2	38	libbcprov-java,libcommons-lang3-java
+10	32	pet	mismatch	0	52	
+10	33	pgadmin4	mismatch	4	63	python-bcrypt,python-brotli,python-greenlet,python-pynacl
+10	34	pgcli	mismatch	0	20	
+10	35	php-apcu	mismatch	0	34	
+10	36	php-gd	mismatch	0	61	
+10	37	php-imagick	mismatch	0	100	
+10	38	php-psr	mismatch	0	34	
+10	39	php-redis	mismatch	0	34	
+10	40	php-zephir-parser	mismatch	0	34	
+11	1	pianobar	mismatch	0	119	
+11	2	pipes.sh	mismatch	0	51	
+11	3	pipetto-crypto-vulkan-icd-wrapper	mismatch	0	20	
+11	4	pipewire	mismatch	0	122	
+11	5	pkgfile	mismatch	0	19	
+11	6	plantuml	mismatch	0	38	
+11	7	playerctl	mismatch	0	22	
+11	8	pnpm	mismatch	0	24	
+11	9	podofo	mismatch	0	19	
+11	10	postgis	mismatch	3	61	gdal,librttopo,libspatialite
+11	11	pounce	mismatch	0	6	
+11	12	povray	mismatch	0	14	
+11	13	predict	mismatch	0	15	
+11	14	privoxy	mismatch	0	2	
+11	15	procyon-decompiler	mismatch	0	38	
+11	16	profanity	mismatch	0	50	
+11	17	proot-distro	mismatch	0	22	
+11	18	proton-bridge	mismatch	1	24	libsecret
+11	19	proton-pass-cli	mismatch	0	11	
+11	20	prowlarr	mismatch	0	20	
+11	21	pulseaudio-glib	mismatch	0	46	
+11	22	pybind11	mismatch	0	18	
+11	23	python-apt	mismatch	0	59	
+11	24	python-cmake	mismatch	0	35	
+11	25	python-jellyfish	mismatch	0	19	
+11	26	python-lameenc	mismatch	0	21	
+11	27	python-libsass	mismatch	0	20	
+11	28	python-llvmlite	mismatch	0	20	
+11	29	python-numpy-static	mismatch	0	21	
+11	30	python-onnxruntime	mismatch	0	27	
+11	31	python-pandas	mismatch	0	22	
+11	32	python-pipcl	mismatch	0	19	
+11	33	python-pyarrow	mismatch	0	31	
+11	34	python-pymupdf	mismatch	1	65	python-mupdf
+11	35	python-pynvim	mismatch	2	20	python-greenlet,python-msgpack
+11	36	python-pyppmd	mismatch	0	19	
+11	37	python-rpds-py	mismatch	0	19	
+11	38	python-ruff	mismatch	1	19	ruff
+11	39	python-soxr	mismatch	0	23	
+11	40	python-tflite-runtime	mismatch	0	22	
+12	1	python-tldp	mismatch	0	19	
+12	2	python-torch-static	mismatch	1	25	python-torch
+12	3	python-torchaudio	mismatch	2	116	python-torch,python-torchcodec
+12	4	python-torchvision	mismatch	1	114	python-torch
+12	5	python-trash-cli	mismatch	0	20	
+12	6	python-xlib	mismatch	0	19	
+12	7	qalc-static	mismatch	1	20	qalc
+12	8	qemu-system-aarch64-headless	mismatch	0	94	
+12	9	qemu-system-arm-headless	mismatch	0	94	
+12	10	qemu-system-i386-headless	mismatch	0	94	
+12	11	qemu-system-m68k-headless	mismatch	0	94	
+12	12	qemu-system-ppc-headless	mismatch	0	94	
+12	13	qemu-system-ppc64-headless	mismatch	0	94	
+12	14	qemu-system-riscv32-headless	mismatch	0	94	
+12	15	qemu-system-riscv64-headless	mismatch	0	94	
+12	16	qemu-system-x86-64-headless	mismatch	0	94	
+12	17	qemu-user-aarch64	mismatch	0	40	
+12	18	qemu-user-arm	mismatch	0	40	
+12	19	qemu-user-i386	mismatch	0	40	
+12	20	qemu-user-m68k	mismatch	0	40	
+12	21	qemu-user-ppc	mismatch	0	40	
+12	22	qemu-user-ppc64	mismatch	0	40	
+12	23	qemu-user-riscv32	mismatch	0	40	
+12	24	qemu-user-riscv64	mismatch	0	40	
+12	25	qemu-user-x86-64	mismatch	0	40	
+12	26	qemu-utils	mismatch	0	40	
+12	27	qpdf	mismatch	0	3	
+12	28	qrsspig	mismatch	0	77	
+12	29	quilt	mismatch	0	75	
+12	30	radarr	mismatch	0	116	
+12	31	railway-cli	mismatch	0	0	
+12	32	ranger	mismatch	0	20	
+12	33	rcm	mismatch	0	50	
+12	34	rdiff-backup	mismatch	0	20	
+12	35	rdircd	mismatch	0	19	
+12	36	rdrview	mismatch	0	15	
+12	37	recoll-python	mismatch	0	31	
+12	38	redland	mismatch	0	43	
+12	39	ripgrep-all	mismatch	0	53	
+12	40	rmlint	mismatch	0	26	
+13	1	rmw	mismatch	0	22	
+13	2	roqet	mismatch	0	27	
+13	3	rpm	mismatch	0	21	
+13	4	rsgain	mismatch	0	108	
+13	5	rsnapshot	mismatch	0	34	
+13	6	rtorrent	mismatch	0	17	
+13	7	rubberband-ladspa	mismatch	1	12	ladspa-sdk
+13	8	rubberband-lv2	mismatch	0	42	
+13	9	rubberband-static	mismatch	0	12	
+13	10	rubberband-vamp	mismatch	1	12	vamp-plugin-sdk
+13	11	rustscan	mismatch	0	11	
+13	12	rxfetch	mismatch	0	50	
+13	13	sc-im	mismatch	0	18	
+13	14	scala	mismatch	0	39	
+13	15	screen	mismatch	0	7	
+13	16	screenfetch	mismatch	0	50	
+13	17	sdcv	mismatch	0	23	
+13	18	seerr	mismatch	1	133	libvips
+13	19	sideloader	mismatch	0	19	
+13	20	silicon	mismatch	0	43	
+13	21	slugify	mismatch	0	50	
+13	22	smalltalk-static	mismatch	1	27	smalltalk
+13	23	snowflake	mismatch	0	0	
+13	24	snowflake-client	mismatch	0	0	
+13	25	snowflake-proxy	mismatch	0	0	
+13	26	sonarr	mismatch	1	120	mono
+13	27	sox-static	mismatch	1	43	sox
+13	28	spatialite-tools	mismatch	2	27	librttopo,libspatialite
+13	29	speechd	mismatch	2	48	espeak,pcaudiolib
+13	30	squeezelite	mismatch	0	28	
+13	31	squid	mismatch	0	29	
+13	32	srelay	mismatch	0	5	
+13	33	srt2vobsub	mismatch	1	150	bdsup2sub
+13	34	sshping	mismatch	0	6	
+13	35	stdman	mismatch	0	6	
+13	36	steghide	mismatch	0	5	
+13	37	streamripper	mismatch	0	25	
+13	38	subtitleripper	mismatch	1	17	netpbm
+13	39	subversion-perl-static	mismatch	0	20	
+13	40	subversion-static	mismatch	0	17	
+14	1	sudo	mismatch	0	50	
+14	2	suil	mismatch	0	31	
+14	3	supercollider	mismatch	0	35	
+14	4	surfraw	mismatch	0	12	
+14	5	swi-prolog	mismatch	0	33	
+14	6	swiftshader	mismatch	0	3	
+14	7	tasksh	mismatch	1	25	taskwarrior
+14	8	tergent	mismatch	0	51	
+14	9	termplay	mismatch	0	66	
+14	10	termux-api-static	mismatch	0	51	
+14	11	termux-apt-repo	mismatch	0	29	
+14	12	termux-create-package	mismatch	0	24	
+14	13	termux-gui-c	mismatch	0	5	
+14	14	termux-gui-package	mismatch	0	19	
+14	15	termux-gui-pm	mismatch	0	19	
+14	16	testssl.sh	mismatch	0	53	
+14	17	texlive-bin-static	mismatch	2	66	harfbuzz-icu,texlive-bin
+14	18	texlive-installer	mismatch	2	92	harfbuzz-icu,texlive-bin
+14	19	tig	mismatch	0	18	
+14	20	tilde	mismatch	2	10	libt3highlight,libt3widget
+14	21	timg	mismatch	0	144	
+14	22	tintin++	mismatch	0	21	
+14	23	tinysparql	mismatch	0	50	
+14	24	tizonia	mismatch	0	60	
+14	25	toilet	mismatch	0	67	
+14	26	tomcat	mismatch	0	38	
+14	27	torsocks-static	mismatch	1	8	torsocks
+14	28	totem-pl-parser	mismatch	0	27	
+14	29	toxic	mismatch	0	21	
+14	30	translate-shell	mismatch	0	51	
+14	31	trurl	mismatch	0	11	
+14	32	tsduck-java	mismatch	0	50	
+14	33	tudo	mismatch	0	50	
+14	34	turbopack	mismatch	0	1	
+14	35	twolame	mismatch	0	10	
+14	36	txikijs	mismatch	0	14	
+14	37	txr	mismatch	0	2	
+14	38	ty	mismatch	0	0	
+14	39	udocker	mismatch	0	28	
+14	40	uftrace	mismatch	0	28	
+15	1	ugrep	mismatch	0	8	
+15	2	unar	mismatch	1	36	libgnustep-base
+15	3	units-cur	mismatch	0	20	
+15	4	unpaper	mismatch	0	104	
+15	5	valac-static	mismatch	0	23	
+15	6	valadoc-static	mismatch	1	68	valadoc
+15	7	vamp-plugin-sdk-static	mismatch	1	9	vamp-plugin-sdk
+15	8	vcsh	mismatch	0	17	
+15	9	vgmstream	mismatch	0	113	
+15	10	vhs	mismatch	0	111	
+15	11	virglrenderer	mismatch	0	30	
+15	12	vlc	mismatch	1	181	libsecret
+15	13	vobsub2srt	mismatch	0	62	
+15	14	vtm	mismatch	0	46	
+15	15	vulkan-extension-layer	mismatch	0	3	
+15	16	w3m-img	mismatch	0	68	
+15	17	wasmtime	mismatch	0	0	
+15	18	wcalc	mismatch	0	8	
+15	19	wcslib-static	mismatch	1	13	wcslib
+15	20	webp-pixbuf-loader	mismatch	0	29	
+15	21	wgetpaste	mismatch	0	12	
+15	22	whois	mismatch	0	9	
+15	23	wv-tools	mismatch	1	26	libwv
+15	24	xerces-c-static	mismatch	0	14	
+15	25	xmppc	mismatch	0	44	
+15	26	yadm	mismatch	0	17	
+15	27	yarn	mismatch	0	11	
+15	28	yosys	mismatch	0	69	
+15	29	yt-dlp-ejs	mismatch	0	20	
+15	30	ytfzf	mismatch	0	14	
+15	31	ytui-music	mismatch	4	138	mpv,python-brotli,python-pycryptodomex,python-yt-dlp
+15	32	z-push	mismatch	0	41	
+15	33	zbar-static	mismatch	1	85	zbar
+15	34	zeronet	mismatch	0	69	
+15	35	zile	mismatch	0	23	
+15	36	zsh-completions	mismatch	0	51	
+15	37	zssh	mismatch	0	19	
+15	38	zug	mismatch	0	23	

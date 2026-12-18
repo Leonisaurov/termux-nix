@@ -138,13 +138,18 @@ con el índice APT actual y el snapshot `1c80bd8e…` usando el mismo comando
 `catalog-flake-gap.py --priority --max-batch 40` (el TSV versionado se
 actualiza tras cada publicación).
 
-Regeneración tras el lote 1 (índice APT x86_64 verificado + snapshot
-`1c80bd8e…`, 2026-12-18): `catalogo=3064 expuestos=2453 gaps=611
-(mismatch=606 dep=5)`, **16 lotes** (≤40). El nuevo lote 1 es:
-`python-pillow python-torch cups flex librasqal libsixel mpv python-psutil
-valac chafa e2fsprogs gpac libapt-pkg-perl libgee librttopo libspatialite
-gdal libsecret libtatsu libimobiledevice libvips libwv mono mpd notcurses
-oathtool openjdk-21-x panda3d pcaudiolib espeak python-bcrypt python-brotli
-python-greenlet python-pycryptodomex python-pynacl harfbuzz-icu texlive-bin
-libdebuginfod elfutils libdwarf` (ya actualizado en
-`ci/catalog-batches-x86_64.tsv`).
+Lote parcial 2 (`catalog` `50204757651`, 11 paquetes de ese lote:
+`python-pillow cups flex librasqal libsixel python-psutil valac e2fsprogs
+libapt-pkg-perl libgee libtatsu`): **11/11 construidos, 0 fallidos, 9 paths
+nuevos**; `publish` `50205254288` success, snapshot x86_64 `aa5b28c3…`,
+flake con **2466 paquetes expuestos**.
+
+Regeneración tras el lote parcial 2 (índice APT x86_64 verificado + snapshot
+`aa5b28c3…`, 2026-12-18): `catalogo=3064 expuestos=2466 gaps=598
+(mismatch=595 dep=3)`, **15 lotes** (≤40). El lote 1 actual es:
+`python-torch mpv chafa gpac librttopo libspatialite gdal libsecret libvips
+libwv mono mpd notcurses oathtool openjdk-21-x panda3d pcaudiolib espeak
+python-bcrypt python-brotli python-greenlet python-pycryptodomex python-pynacl
+vamp-plugin-sdk android-tools aubio bc bdsup2sub bitcoin dar dcmtk
+docbook-xsl dpkg-perl harfbuzz-icu texlive-bin libdebuginfod elfutils
+libdwarf libtool check` (actualizado en `ci/catalog-batches-x86_64.tsv`).

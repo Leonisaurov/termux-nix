@@ -244,17 +244,28 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
   **plantilla `python`**: `flake init + lock`, wrapper de
   `buildPythonApplication` con rutas del store y sin `$PREFIX/lib`/shebang
   `/usr/bin/env`, ejecución `termuxpkgs-python-ok` sin `LD_LIBRARY_PATH`.
-- **Android 15 / 16 KiB (Nix bootstrap)**: run `50202656572` (API 35
-  `google_apis_ps16k`, bootstrap `m18` extraído bajo `run-as` con tar de
-  dispositivo): `PAGE_SIZE=16384`, **1502 segmentos ELF64 LOAD alineados
-  >=16 KiB**, `nix --version (Nix) 2.36.0`, `nix-store --version`,
-  `nix store prefetch-file` local y `flake search termux hello` PASS;
-  `smoke` solo falló en los pasos que requieren red porque Android 15 bloquea
-  la red al uid de com.termux tras el crash de su APK (`network access
-  blocked` en logcat). El fallback pasa a `SMOKE_LOCAL_ONLY=1` (eval local
-  `1+1=2` y `currentSystem=x86_64-android`, SKIP honestos de cache/flake
-  remoto); re-ejecución `50203978377` en curso. La APK oficial de Termux
-  sigue sin cargar en 16 KiB (upstream B22).
+- **Android 15 / 16 KiB (Nix bootstrap, B22)**: run **`50205220141`**
+  (`mode=smoke`, API 35 `google_apis_ps16k`, bootstrap `m18` extraído bajo
+  `run-as` con tar de dispositivo) **success, `RESULTADO: FAILS=0`**:
+  `PAGE_SIZE=16384`, **1502 segmentos ELF64 LOAD alineados >=16 KiB**,
+  `nix --version (Nix) 2.36.0` y `nix-store --version (Nix) 2.36.0`,
+  `nix store prefetch-file` local, `nix eval 1 + 1 = 2`, `builtins.storeDir`
+  = `$PREFIX/nix/store` y `flake search termux hello` PASS; `copy desde
+  cache` y `flake build/run termux#hello` quedan SKIP honestos
+  (`SMOKE_LOCAL_ONLY=1`) porque Android 15 bloquea la red al uid de com.termux
+  tras el crash de su APK. Diagnósticos corregidos en el camino:
+  `50199932278` (crash upstream `libtermux-bootstrap.so` 4 KiB),
+  `50201934411` (tar de toybox no podía crear hijos en dirs 0555),
+  `50202656572` (red bloqueada al uid app), `50203978377`
+  (`builtins.currentSystem` inexistente en Nix 2.36), `50204613660`
+  (carrera: `files/home` sin crear). La APK oficial de Termux v0.118.3 sigue
+  sin flujo normal en 16 KiB (upstream termux-app#5156); validación en AVD
+  x86_64 emulado (page_size_emulation), no en teléfono aarch64 real.
+- **Catálogo B16, lote parcial 2 (`catalog` `50204757651`)**: 11/11
+  construidos (0 fallidos, 9 paths nuevos); `publish` `50205254288` success
+  con snapshot x86_64 `aa5b28c3…` y flake publicado con **2466 paquetes
+  expuestos** (incluye python-pillow, cups, flex, librasqal, libsixel,
+  python-psutil, valac, e2fsprogs, libapt-pkg-perl, libgee, libtatsu).
 - **M16 flake remoto oficial multiarch**: agregador
   `termux-multiarch-b0bfab77…` publicado con snapshot inmutable x86_64
   `120231f7…` y aarch64 `2be47df8…`; `remote-flake` `50198801351`
