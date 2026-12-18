@@ -10,11 +10,24 @@ set -u
 printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
   > /data/data/com.termux/files/usr/etc/apt/sources.list
 export TERMUX_PKG_NO_MIRROR_SELECT=1
-for intento in 1 2 3; do
-  yes | pkg update && break
-  echo "pkg update falló (intento $intento); reintentando"
+# apt-get update devuelve 0 aunque falle la resolución DNS; comprobar que no
+# quedan líneas Err:/W: Failed to fetch antes de dar por bueno el índice.
+updated=0
+for intento in 1 2 3 4; do
+  log=/data/data/com.termux/files/home/termux-prepare-update.log
+  yes | apt-get update > "$log" 2>&1 || true
+  if ! grep -qE '^(Err:|W: Failed to fetch)' "$log"; then
+    updated=1
+    break
+  fi
+  echo "apt-get update falló (intento $intento); reintentando"
+  cat "$log" | tail -n 5
   sleep 10
 done
+if [ "$updated" -ne 1 ]; then
+  echo "apt-get update no pudo resolver/descargar el índice tras varios intentos"
+  exit 1
+fi
 # dpkg abre un prompt de conffile para openssl.cnf (medido en CI y en
 # M10.1/DroidLoom): sin esto el install muere con "end of file on stdin".
 export DEBIAN_FRONTEND=noninteractive

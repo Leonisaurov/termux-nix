@@ -391,8 +391,25 @@ jobs:
         if: (inputs.mode == 'smoke' || inputs.mode == 'seccomp') && steps.termux_install.outputs.manual != '1'
         run: |
           set -euo pipefail
-          timeout 900 adb shell run-as com.termux files/usr/bin/bash \
-            files/home/termux-prepare.sh | tee "$RUNNER_TEMP/prepare.log"
+          # El bootstrap de Termux master (16 KiB, 2026.02.12-r1) ya trae
+          # curl y el bootstrap Nix extraído aporta libsqlite3.so en su
+          # usr/lib (añadido a LD_LIBRARY_PATH por android-smoke.sh). Evitar
+          # apt en el AVD 16 KiB cuando ya están presentes: no se necesita
+          # red ni dpkg para el smoke y se elimina una dependencia frágil.
+          have_curl=0
+          have_sqlite=0
+          if adb shell run-as com.termux test -x files/usr/bin/curl; then have_curl=1; fi
+          if adb shell run-as com.termux test -e files/home/nixboot/usr/lib/libsqlite3.so; then have_sqlite=1; fi
+          if [ "$have_curl" -eq 1 ] && [ "$have_sqlite" -eq 1 ]; then
+            echo "Termux bootstrap ya incluye curl=$have_curl libsqlite3=$have_sqlite; se omite termux-prepare (apt)" \
+              | tee "$RUNNER_TEMP/prepare.log"
+            adb shell run-as com.termux files/usr/bin/bash -c \
+              'ls -l /data/data/com.termux/files/usr/bin/curl /data/data/com.termux/files/home/nixboot/usr/lib/libsqlite3.so' \
+              | tee -a "$RUNNER_TEMP/prepare.log"
+          else
+            timeout 900 adb shell run-as com.termux files/usr/bin/bash \
+              files/home/termux-prepare.sh | tee "$RUNNER_TEMP/prepare.log"
+          fi
 
       - name: Push CI scripts
         run: |
