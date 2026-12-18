@@ -1,0 +1,38 @@
+Run android-emulator 50365998007 (corte 2026-12-18, sobre main 69f8dca)
+Inputs: mode=full, api_level=36.1, page_size=16k, termux_apk_source=master,
+termux_app_commit=e2b18af452cd4a67e349e85a2de74b226613717b, release_tag=m19.
+
+Arranque confirmado (pagesize-16k-50365998007.log):
+- PAGE_SIZE=16384 (esperado=16384, solicitado=16k), arch=x86_64
+- kernel=6.12.38-android16-5-gbb9513914902-ab13996879
+- fingerprint=google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys
+- sdk=36, release=16
+- df -h /data: Filesystem /dev/block/dm-55 Size 3.8G Used 868M Avail 2.9G Use% 23% Mounted on /data/user/0
+  (userdata 4 GiB correcto; no es fallo de espacio)
+
+Resultado: FAILURE de entorno/emulador, NO PASS. En logcat.txt:
+- `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+  repetido (`grep -Ec 'mapper\.ranchu: Assertion failed|hasReadColorBufferDma'`
+  en logcat.txt = 5; en emulator.log = 0; en dmesg.txt = 0)
+- `Abort message: 'Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma'`
+  en DEBUG/SIGABRT en surfaceflinger/RegionSampling
+- `SurfaceComposerClient: SurfaceComposerClient::createSurface error Broken pipe`
+  y system_server murió; `adb install ... Failure calling service package:
+  Broken pipe (32)`.
+No es BUG del kernel 6.12 ni fallo de Nix/producto: es bug conocido del
+emulador/gralloc API 36+ con render software headless (Google Issue Tracker
+546200928 y 557246813). No hubo kernel BUG/panic:
+`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'` en emulator.log,
+logcat.txt y dmesg.txt = 0 en los tres.
+
+Nota: el logcat archivado de 50363603389 también contenía 4 líneas de
+`hasReadColorBufferDma` (no solo el fallo de espacio); ninguno de los dos runs
+tuvo kernel BUG/panic.
+
+Workaround integrado en f20c3e2: `-feature -GLDirectMem
+-feature -HasSharedSlotsHostMemoryAllocator` para API >=36/16k (no API33/4k),
+registro de `target=` del config.ini en avd-config.log (aviso si
+target=android-0) y scan fail-closed ampliado para `mapper.ranchu: Assertion
+failed`/`hasReadColorBufferDma` (verificado rc=1 sobre logs reales de ambos
+runs y rc=0 en limpio). Reintento 50368296283 (mismos inputs, main f20c3e2)
+en curso al corte; sin PASS hasta logs.

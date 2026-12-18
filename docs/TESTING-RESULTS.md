@@ -495,8 +495,8 @@ Bootstrap definitivo `m18`: x86_64 `397a4624…b004`, aarch64 `2d9bb67e…1094`
 
 ## 2026-12-18 (corte M20) — validador real, compat estática, dry-run y estados en curso
 
-Corte documental M20 (base `789c24c`, rebasado sobre `main` `69f8dca`) con
-fixes `6ac84b9`/`69f8dca`. No se declara PASS de 16 KiB ni
+Corte documental M20 (base `789c24c`, rebasado sobre `main` `f20c3e2`) con
+fixes `6ac84b9`/`69f8dca`/`f20c3e2`. No se declara PASS de 16 KiB ni
 `verified-s2` nuevos; B6 sigue bloqueado por hardware no disponible
 (`tx status` offline). Evidencia y hashes: `docs/evidence/m20/README.md`.
 
@@ -538,8 +538,9 @@ fixes `6ac84b9`/`69f8dca`. No se declara PASS de 16 KiB ni
 - **CI y 16 KiB**: `lint` `50363543873` sobre `789c24c` fue **failure solo
   por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
   (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, mismo parche
-  que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. Push
-  `69f8dca`: `lint` `50365987903` **en curso al corte**; runs previos `013f9b6`
+  que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. `lint`
+  `50365987903` **success** sobre `69f8dca`. Push `f20c3e2`: `lint`
+  **`50368287729` en curso al corte**. Runs previos `013f9b6`
   (`lint` `50358528481`, `flake-eval` `50358528527`, `s2-package`
   `50358528528`, `pages` `50358528686`) success del estado anterior y sin
   relanzarse en pushes posteriores. Experimento `android-emulator`
@@ -550,11 +551,25 @@ fixes `6ac84b9`/`69f8dca`. No se declara PASS de 16 KiB ni
   fingerprint `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
   (`docs/evidence/m20/pagesize-16k-50363603389.log`), pero `adb install` falló
   `Requested internal only, but not enough space` porque `/data` era ~800 MB
-  (`204800 blocks`); scan fail-closed sin kernel BUG/panic. Fix `7b57129` en
-  `69f8dca` (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`,
-  `df /data`); reintento `50365998007` **en curso al corte**, sin PASS hasta
-  logs (`docs/evidence/m20/interim-16k-50363603389.txt`); `50363572856`
-  (dispatch accidental, `release_tag=m20exp`) cancelado.
+  (`204800 blocks`); su `logcat.txt` archivado ya tenía 4 líneas de
+  `hasReadColorBufferDma`; scan fail-closed sin kernel BUG/panic. Fix
+  `7b57129` en `69f8dca` (`disk.dataPartition.size=4096M`, cache v2,
+  `-wipe-data`, `df /data`). Reintento `50365998007` (userdata 4 GiB,
+  `/data` 3.8G con 2.9G libres; `docs/evidence/m20/pagesize-16k-50365998007.log`):
+  **failure de entorno/emulador, NO PASS** por
+  `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+  en `surfaceflinger`/`RegionSampling` (5 líneas de `hasReadColorBufferDma` en
+  logcat; `system_server` murió; `adb install ... Failure calling service
+  package: Broken pipe (32)`); no es espacio ni kernel 6.12 ni producto (Google
+  Issue Tracker https://issuetracker.google.com/issues/546200928 y
+  https://issuetracker.google.com/issues/557246813); sin kernel BUG/panic
+  (`docs/evidence/m20/interim-16k-50365998007.txt`). Workaround en `f20c3e2`:
+  `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator`
+  (API>=36/16k; no API33/4k), `avd-config.log` con `target=` y scan
+  fail-closed ampliado para el assert (rc=1 sobre logs reales de ambos runs,
+  rc=0 en limpio). Reintento `50368296283` **en curso al corte**, sin PASS
+  hasta logs; `50363572856` (dispatch accidental, `release_tag=m20exp`)
+  cancelado.
 - **B6**: sin medición nueva en teléfono (hardware no disponible; `tx status`
   offline); script TX/`execve`/control negativo listo en
   `scripts/device-validate.sh` y `dev/device-next-steps.md:161-224`, pero B6

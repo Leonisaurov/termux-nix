@@ -3347,11 +3347,11 @@ del kernel panic 16 KiB.
 ## Sesión M20 (2026-12-18, cierre documental): ecosistema S2 Fase A, catálogo, compat externa, transacción, 16 KiB y dry-run
 
 **Objetivo**: documentar el corte M20 (base `main` `789c24c`, rebasado sobre
-`main` `69f8dca`) con evidencia verificable y honesta, sin tocar
+`main` `f20c3e2`) con evidencia verificable y honesta, sin tocar
 código/workflows/site/pins/recetas y sin declarar PASS/verificaciones que no
 tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
 
-### Commits del corte M20 (base `73afef8`; rebase documental sobre `main` `69f8dca`)
+### Commits del corte M20 (base `73afef8`; rebase documental sobre `main` `f20c3e2`)
 
 - `36759b1` feat(activate): fallos deterministas por fase y recuperación
   Python/Bash (`TERMUX_NIX_FAULT_AT`, 13 puntos SIGKILL; `tests/test_activation.py`).
@@ -3377,6 +3377,11 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
 - `69f8dca` ci(android-emulator): userdata AVD 4 GiB (`disk.dataPartition.size=4096M`,
   cache v2, `-wipe-data`) y log `df /data` para 16 KiB; `docs/16K-EMULATOR.md`
   con el resultado de `50363603389` (fallo de entorno, no PASS).
+- `f20c3e2` ci(16k): workaround `hasReadColorBufferDma`
+  (`-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` para
+  API>=36/16k), `avd-config.log` con `target=`, scan fail-closed ampliado para
+  `mapper.ranchu: Assertion failed`/`hasReadColorBufferDma`; doc con
+  `50365998007` y URLs Google Issue Tracker 546200928/557246813.
 
 ### Comandos y salida real
 
@@ -3430,8 +3435,9 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   `cache-reachability-dry-run.json` sha256
   `a6438ca53705dcff1c81c7fce14bc21ae3a08c341cb5ea0455e5fbe27840263c`.
 - Documentación creada/actualizada: `docs/M20-ECOSYSTEM.md`,
-  `docs/evidence/m20/README.md` + 6 ficheros de evidencia (incluidos
-  `pagesize-16k-50363603389.log` y `interim-16k-50363603389.txt`),
+  `docs/evidence/m20/README.md` + 8 ficheros de evidencia (incluidos
+  `pagesize-16k-50363603389.log`, `interim-16k-50363603389.txt`,
+  `pagesize-16k-50365998007.log` e `interim-16k-50365998007.txt`),
   `README.md`, `HANDOFF.md`, `PROGRESS.md`, `BLOCKERS.md`,
   `docs/EXTERNAL-COMPATIBILITY.md`, `docs/CATALOG-SYNC.md`,
   `docs/REMOTE-CACHE.md`, `docs/S2-PACKAGES.md`, `docs/S2-AUTONOMY.md`,
@@ -3439,7 +3445,7 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   `docs/TESTING-MATRIX.md`, `docs/TESTING-RESULTS.md`,
   `docs/ANDROID-VALIDATION.md`, `docs/16K-EMULATOR.md`.
 
-### CI y estados al corte (rebase sobre `main` `69f8dca`)
+### CI y estados al corte (rebase sobre `main` `f20c3e2`)
 
 - `lint` `50363543873` sobre `789c24c`: **failure solo por umbral RSS** del
   test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
@@ -3447,8 +3453,9 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   anti-amplificación a `160 MiB` (mismo parche que `54cfd4e`, baseline de
   Python del runner 60–70 MiB) y reejecutado `lint` **`50364392000` success**
   sobre `6ac84b9`.
-- Push `69f8dca`: `lint` **`50365987903` en curso al corte** (resultado
-  pendiente). `s2-package`/`flake-eval`/`pages` ya verdes sobre `013f9b6`
+- `lint` **`50365987903` success** sobre `69f8dca`. Push `f20c3e2`: `lint`
+  **`50368287729` en curso al corte** (resultado pendiente).
+  `s2-package`/`flake-eval`/`pages` ya verdes sobre `013f9b6`
   (`50358528528`/`50358528527`/`50358528686`; `lint` `50358528481`), sin
   relanzarse en pushes posteriores y del estado anterior.
 - Experimento 16 KiB `50363603389` (`mode=full`, `api_level=36.1`,
@@ -3461,16 +3468,38 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   (copia `docs/evidence/m20/pagesize-16k-50363603389.log`, 269 B, sha256
   `382aedb23edaba3f4c572e41c3c405281d970096f39534f02fcf61c3d1f9f2f9`), pero
   `adb install` falló `Requested internal only, but not enough space` porque
-  `/data` del AVD era ~800 MB (`204800 blocks`). El scan fail-closed no
-  reportó kernel BUG/panic (`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'`
+  `/data` del AVD era ~800 MB (`204800 blocks`). El `logcat.txt` archivado ya
+  contenía 4 líneas de `hasReadColorBufferDma`; el scan fail-closed no reportó
+  kernel BUG/panic (`grep -Ec 'kernel BUG at|Kernel panic|mm/internal\.h'`
   sobre `emulator.log` y `logcat.txt` = 0); `dmesg` bajo `run-as` da
   `klogctl: Permission denied`. Resumen en
   `docs/evidence/m20/interim-16k-50363603389.txt`; `emulator.log`/`logcat.txt`
   (4.2 MB/6 MB) no se versionan.
-- Fix `7b57129` integrado en `69f8dca` (`disk.dataPartition.size=4096M`,
-  cache v2, `-wipe-data`, `df /data` en `pagesize.log`). Reintento
-  **`50365998007`** (`mode=full`, `api_level=36.1`, `page_size=16k`,
-  `release_tag=m19`) **en curso al corte**; sin resultado ni PASS hasta logs.
+- Fix `7b57129` en `69f8dca` (`disk.dataPartition.size=4096M`, cache v2,
+  `-wipe-data`, `df /data` en `pagesize.log`). Reintento **`50365998007`**
+  (`mode=full`, `api_level=36.1`, `page_size=16k`, `release_tag=m19`,
+  userdata 4 GiB): **failure de entorno/emulador, no PASS**. Booteó
+  `PAGE_SIZE=16384`, kernel `6.12.38`, `/data` 3.8G con 2.9G libres
+  (`docs/evidence/m20/pagesize-16k-50365998007.log`, 389 B, sha256
+  `45184d0c3c4bd2c979d231f0cef078330969ebb6bfbcf19ba8348c7eccfbcf70`), pero
+  `logcat.txt` contiene `mapper.ranchu: Assertion failed:
+  !rcEnc->featureInfo()->hasReadColorBufferDma` (5 líneas de
+  `hasReadColorBufferDma`; 2 de `mapper.ranchu: Assertion failed`) en
+  `surfaceflinger`/`RegionSampling`, `system_server` murió y `adb install`
+  dio `Failure calling service package: Broken pipe (32)`. No es fallo de
+  espacio, ni kernel 6.12, ni Nix/producto: bug conocido del emulador/gralloc
+  API 36+ con render software (Google Issue Tracker
+  https://issuetracker.google.com/issues/546200928 y
+  https://issuetracker.google.com/issues/557246813);
+  sin kernel BUG/panic (conteo 0 en `emulator.log`/`logcat.txt`/`dmesg.txt`).
+  Resumen en `docs/evidence/m20/interim-16k-50365998007.txt`.
+- Workaround integrado en `f20c3e2`: `-feature -GLDirectMem -feature
+  -HasSharedSlotsHostMemoryAllocator` para API>=36/16k (no API33/4k),
+  `avd-config.log` con `target=` (aviso si `target=android-0`), scan
+  fail-closed ampliado para `mapper.ranchu: Assertion failed`/
+  `hasReadColorBufferDma` (verificado rc=1 sobre logs reales de ambos runs,
+  rc=0 en limpio). Reintento **`50368296283`** (mismos inputs, main
+  `f20c3e2`) **en curso al corte**; sin resultado ni PASS hasta logs.
 - Dispatch accidental `50363572856` con `release_tag` erróneo (`m20exp`)
   cancelado.
 
@@ -3487,10 +3516,20 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
   adb online` en el corte previo).
 - 16 KiB: `50363603389` fue **failure de entorno, no PASS** (`/data` ~800 MB;
   `Requested internal only, but not enough space`), con arranque 16 KiB/kernel
-  6.12.38 correcto y scan fail-closed sin kernel BUG/panic (`emu/logcat`
-  conteo 0; `docs/evidence/m20/pagesize-16k-50363603389.log` y
-  `interim-16k-50363603389.txt`). Fix `7b57129` en `69f8dca`; reintento
-  `50365998007` en curso al corte, sin PASS hasta logs. El extracto archivado
+  6.12.38 correcto, logcat archivado con 4 líneas de `hasReadColorBufferDma`
+  y scan fail-closed sin kernel BUG/panic (`emulator.log`/`logcat.txt` conteo
+  0; `docs/evidence/m20/pagesize-16k-50363603389.log` y
+  `interim-16k-50363603389.txt`). `50365998007` (userdata 4 GiB, `/data`
+  3.8G/2.9G libres) fue **failure de entorno/emulador, no PASS** por
+  `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+  en `surfaceflinger`/`RegionSampling` (5 líneas en logcat; `system_server`
+  murió; `Broken pipe (32)` al instalar), sin kernel BUG/panic; no es espacio
+  ni kernel 6.12 ni producto (Google Issue Tracker 546200928/557246813;
+  `docs/evidence/m20/pagesize-16k-50365998007.log` e
+  `interim-16k-50365998007.txt`). Workaround `-feature -GLDirectMem -feature
+  -HasSharedSlotsHostMemoryAllocator` en `f20c3e2` (API>=36/16k; `avd-config.log`
+  con `target=`; scan ampliado rc=1 sobre logs reales/rc=0 limpio); reintento
+  `50368296283` en curso al corte, sin PASS hasta logs. El extracto archivado
   `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
   no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
   `docs/16K-EMULATOR.md:21-57`). Criterios PASS/FAIL en
@@ -3506,8 +3545,8 @@ tengan log. La Release estable `v0.2.1-m19` y su pin permanecen intactos.
 
 ### Siguiente paso
 
-- Añadir en follow-up los resultados finales de `lint` `50365987903` (sobre
-  `69f8dca`) y del reintento 16 KiB `50365998007`, archivando logs y
+- Añadir en follow-up los resultados finales de `lint` `50368287729` (sobre
+  `f20c3e2`) y del reintento 16 KiB `50368296283`, archivando logs y
   actualizando `docs/evidence/m20/README.md`, `docs/TESTING-RESULTS.md`,
   `docs/ANDROID-VALIDATION.md`, `HANDOFF.md` y `BLOCKERS.md`. No declarar
   PASS sin revisar `pagesize.log` (`kernel=6.12.x`) y `emulator.log`; B6

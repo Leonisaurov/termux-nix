@@ -213,7 +213,7 @@ bootstrap m19 mide la mejora en AVD; el teléfono conserva evidencia m18).
 ## M20 (corte 2026-12-18; evidencia parcial, sin sobreprometer)
 
 Trabajo M20 integrado en `main` `789c24c`, rebasado documentalmente sobre
-`main` `69f8dca` (incluye `6ac84b9` y `69f8dca`) y documentado en
+`main` `f20c3e2` (incluye `6ac84b9`, `69f8dca` y `f20c3e2`) y documentado en
 [`docs/M20-ECOSYSTEM.md`](docs/M20-ECOSYSTEM.md) y
 [`docs/evidence/m20/README.md`](docs/evidence/m20/README.md). Lo verificado y
 lo pendiente se separan explícitamente:
@@ -253,14 +253,23 @@ lo pendiente se separan explícitamente:
   `kernel=`/`fingerprint=` en `pagesize.log`, `Collect evidence` y step
   fail-closed de kernel BUG/panic/lmkd. Run `50363603389` (`mode=full`,
   `api_level=36.1`, `page_size=16k`, APK master `e2b18af…`, `release_tag=m19`):
-  **failure de entorno, no PASS**; booteó con `PAGE_SIZE=16384`, kernel
-  `6.12.38`, `sdk=36`, `release=16`, fingerprint de API 36.1
-  (`docs/evidence/m20/pagesize-16k-50363603389.log`), pero `adb install` falló
-  `Requested internal only, but not enough space` por `/data` ~800 MB
-  (`204800 blocks`); scan fail-closed sin kernel BUG/panic. Fix `7b57129`
-  en `69f8dca` (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`,
-  `df /data`); reintento `50365998007` **en curso al corte**, sin PASS hasta
-  logs (`docs/evidence/m20/interim-16k-50363603389.txt`). Dispatch accidental
+  **failure de entorno, no PASS** (`/data` ~800 MB, `Requested internal only,
+  but not enough space`; booteó `PAGE_SIZE=16384`, kernel `6.12.38`, `sdk=36`,
+  `release=16`; su `logcat.txt` archivado ya tenía 4 líneas de
+  `hasReadColorBufferDma`). Fix `7b57129` en `69f8dca` (userdata 4096M/cache
+  v2/`-wipe-data`/`df /data`). Reintento `50365998007`: **failure de
+  entorno/emulador, no PASS** (`df /data` 3.8G/2.9G libres; abortó por
+  `mapper.ranchu: Assertion failed: !rcEnc->featureInfo()->hasReadColorBufferDma`
+  en `surfaceflinger`/`RegionSampling` y `adb install ... Failure calling
+  service package: Broken pipe (32)`, API 36+ render software; Google Issue
+  Tracker https://issuetracker.google.com/issues/546200928 y
+  https://issuetracker.google.com/issues/557246813; sin kernel BUG/panic) — no es espacio, kernel
+  6.12 ni producto (`docs/evidence/m20/pagesize-16k-50365998007.log`,
+  `interim-16k-50365998007.txt`). Workaround en `f20c3e2`: `-feature
+  -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k,
+  no API33/4k), `avd-config.log` con `target=` y scan fail-closed ampliado
+  para el assert (rc=1 en logs reales de ambos runs, rc=0 en limpio). Reintento
+  `50368296283` **en curso al corte**, sin PASS hasta logs. Dispatch accidental
   `50363572856` cancelado.
 - **Alcanzabilidad dry-run**: `scripts/cache-reachability.py` (sin borrado:
   `dry_run=true`, `delete_capable=false`, tar anti-DoS, agregador/pins
@@ -270,9 +279,10 @@ lo pendiente se separan explícitamente:
 - **CI al corte**: `lint` `50363543873` sobre `789c24c` fue **failure solo
   por umbral RSS** del test `test_tar_sparse_s_y_pax_sparse_rechazados`
   (`66992KB` vs `65536KB`), corregido en `6ac84b9` (cota 160 MiB, mismo parche
-  que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. Push
-  `69f8dca`: `lint` `50365987903` **en curso al corte**. `flake-eval`/
-  `s2-package`/`pages` (y `lint` previo) ya verdes sobre `013f9b6`
+  que `54cfd4e`); `lint` `50364392000` **success** sobre `6ac84b9`. `lint`
+  `50365987903` **success** sobre `69f8dca`. Push `f20c3e2`: `lint`
+  **`50368287729` en curso al corte**. `flake-eval`/`s2-package`/`pages` (y
+  `lint` previo) ya verdes sobre `013f9b6`
   (`50358528481`/`50358528527`/`50358528528`/`50358528686`), sin relanzarse
   en pushes posteriores. Los run IDs finales y el reintento 16 KiB se añadirán
   con logs.

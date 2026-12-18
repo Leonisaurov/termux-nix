@@ -1,9 +1,9 @@
 # M20-ECOSYSTEM.md — estado M20 al corte 2026-12-18
 
-Documento de síntesis del corte **M20** rebasado sobre `main` `69f8dca`
-(commits M20 de producto/documentación en `789c24c`; `main` añade `6ac84b9` y
-`69f8dca`; sin tocar código/workflows/site/pins/recetas en este cierre
-documental). Cada sección separa **verificado local/CI con
+Documento de síntesis del corte **M20** rebasado sobre `main` `f20c3e2`
+(commits M20 de producto/documentación en `789c24c`; `main` añade `6ac84b9`,
+`69f8dca` y `f20c3e2`; sin tocar código/workflows/site/pins/recetas en este
+cierre documental). Cada sección separa **verificado local/CI con
 log** de **diseño/pendiente**. No se declara `verified-s2` nuevo, ni B6
 cerrado, ni PASS del `mode=full` 16 KiB, ni compatibilidad verificada de
 nixpkgs externo.
@@ -159,14 +159,35 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
   `emulator.log`/`logcat.txt`); `dmesg` da `klogctl: Permission denied`. No se
   atribuye al producto ni al kernel 6.12; no es PASS
   (`docs/evidence/m20/interim-16k-50363603389.txt`).
-- **Fix y reintento en curso**: fix `7b57129` integrado en `69f8dca`
-  (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`, `df /data` en
-  `pagesize.log`, doc con resultado). Reintento **`50365998007`** (`mode=full`,
-  `api_level=36.1`, `page_size=16k`, `release_tag=m19`) **en curso al corte**;
+- **Fix y reintento `50365998007` (failure de entorno/emulador, NO PASS)**:
+  fix `7b57129` integrado en `69f8dca` (`disk.dataPartition.size=4096M`,
+  cache v2, `-wipe-data`, `df /data` en `pagesize.log`). Reintento
+  **`50365998007`** (`mode=full`, `api_level=36.1`, `page_size=16k`,
+  `release_tag=m19`, userdata 4 GiB): booteó `PAGE_SIZE=16384`, kernel
+  `6.12.38-android16-5-gbb9513914902-ab13996879`, `/data` 3.8G con 2.9G
+  libres (`docs/evidence/m20/pagesize-16k-50365998007.log`, 389 B, sha256
+  `45184d0c…bcf70`), pero `logcat.txt` contiene `mapper.ranchu: Assertion
+  failed: !rcEnc->featureInfo()->hasReadColorBufferDma` (5 líneas de
+  `hasReadColorBufferDma`, 2 de `mapper.ranchu: Assertion failed`) en
+  `surfaceflinger`/`RegionSampling`; `system_server` murió y `adb install`
+  dio `Failure calling service package: Broken pipe (32)`. No es espacio, ni
+  kernel 6.12, ni Nix/producto: bug conocido del emulador/gralloc API 36+ con
+  render software (Google Issue Tracker https://issuetracker.google.com/issues/546200928
+  y https://issuetracker.google.com/issues/557246813); sin kernel
+  BUG/panic (`docs/evidence/m20/interim-16k-50365998007.txt`). El `logcat.txt`
+  archivado de `50363603389` ya tenía 4 líneas del mismo assert; ninguno de
+  los dos runs tuvo kernel BUG/panic.
+- **Workaround y reintento `50368296283` en curso**: `f20c3e2` aplica
+  `-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` para
+  API>=36/16k (no API33/4k), registra `target=` del `config.ini` en
+  `avd-config.log` (aviso si `target=android-0`; no bloquea) y amplía el scan
+  fail-closed a `mapper.ranchu: Assertion failed`/`hasReadColorBufferDma`
+  (rc=1 sobre logs reales de ambos runs, rc=0 en limpio). Reintento
+  **`50368296283`** (mismos inputs, main `f20c3e2`) **en curso al corte**;
   sin resultado ni PASS hasta logs. Un dispatch accidental `50363572856` con
   `release_tag` erróneo (`m20exp`) fue cancelado. Los criterios PASS/FAIL
-  están en `docs/16K-EMULATOR.md:140-220`; el kernel 6.12 esperado se verifica
-  en `pagesize.log`, no es PASS automático del workflow.
+  están en `docs/16K-EMULATOR.md`; el kernel 6.12 esperado se verifica en
+  `pagesize.log`, no es PASS automático del workflow.
 
 ## 7. Infraestructura dry-run: alcanzabilidad de cache
 
@@ -207,32 +228,35 @@ Evidencia de este corte: [`docs/evidence/m20/README.md`](evidence/m20/README.md)
     `65536KB`), sin fallo funcional; corregido en `6ac84b9` con cota anti-DoS
     de `160 MiB` (mismo parche que `54cfd4e`; baseline de Python del runner
     60–70 MiB) y reejecutado `lint` **`50364392000` success** sobre `6ac84b9`.
-  - Push `69f8dca`: `lint` **`50365987903` en curso al corte** (resultado
-    pendiente). `flake-eval`/`s2-package`/`pages` ya verdes sobre `013f9b6`
+  - `lint` **`50365987903` success** sobre `69f8dca`. Push `f20c3e2`:
+    `lint` **`50368287729` en curso al corte** (resultado pendiente).
+    `flake-eval`/`s2-package`/`pages` ya verdes sobre `013f9b6`
     (`50358528527`/`50358528528`/`50358528686`; `lint` `50358528481`), sin
     relanzarse en pushes posteriores y del estado anterior.
 - **Evidencia de resultados**: `docs/evidence/m20/README.md` (tabla de
   ficheros, hashes y estado), incluidos
-  `pagesize-16k-50363603389.log` e `interim-16k-50363603389.txt`; quedan
-  pendientes los resultados de `lint` `50365987903` y del reintento 16 KiB
-  `50365998007` cuando existan logs.
+  `pagesize-16k-50363603389.log`, `interim-16k-50363603389.txt`,
+  `pagesize-16k-50365998007.log` e `interim-16k-50365998007.txt`; quedan
+  pendientes los resultados de `lint` `50368287729` y del reintento 16 KiB
+  `50368296283` cuando existan logs.
 
 ## 9. Límites, bloqueados y siguientes pasos
 
 - **No cerrado / bloqueado**: B6 (hardware no disponible; sin medición en
   teléfono; `tx status` offline; comando TX en `BLOCKERS.md:13`); B22/16 KiB
-  (`50363603389` failure de entorno sin kernel BUG/panic; reintento
-  `50365998007` en curso; APK oficial v0.118.3 y aarch64 real 16 KiB
-  pendientes upstream; no PASS del full completo); B13/B14 (límites de API
-  GitHub/hosting de NAR, sin GC automático); B19 mitigado por lote pero sin
-  identificación del tar histórico.
+  (`50363603389` y `50365998007` failure de entorno/emulador sin kernel
+  BUG/panic; workaround en `f20c3e2`; reintento `50368296283` en curso; APK
+  oficial v0.118.3 y aarch64 real 16 KiB pendientes upstream; no PASS del
+  full completo); B13/B14 (límites de API GitHub/hosting de NAR, sin GC
+  automático); B19 mitigado por lote pero sin identificación del tar
+  histórico.
 - **Sin cambios de alcance**: no se añaden `verified-s2`, no se declara
   compatibilidad nixpkgs verificada, no se tocan `site/`, `.github/`,
   `scripts/`, `tests/`, `pins/`, `s2/`, `nix/`, `catalog/` en este commit
   documental. La release estable `v0.2.1-m19` y `pins/termux-nix-v0.2.1-m19.json`
   permanecen intactos.
 - **Siguiente paso**: incorporar al cerrar los run IDs finales de `lint`
-  `50365987903` (sobre `69f8dca`) y del reintento 16 KiB `50365998007`
+  `50368287729` (sobre `f20c3e2`) y del reintento 16 KiB `50368296283`
   (estructura preparada en `docs/evidence/m20/README.md` y
   `PROGRESS.md`/`HANDOFF.md`); si se confirma medición B6 en teléfono,
   archivar en `docs/evidence/b6/` con README/hash; si `mode=full` 16 KiB

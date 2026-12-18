@@ -23,7 +23,7 @@ validado en teléfono físico):
   (`old == source`/`cur == source`) que no sanaban el journal; corregido en
   `scripts/termux-nix-activate` (Python y bash) con tests de regresión y la
   restauración del guion usa la generación real del perfil.
-- **M20 (corte documental 2026-12-18, rebasado sobre `main` `69f8dca`;
+- **M20 (corte documental 2026-12-18, rebasado sobre `main` `f20c3e2`;
   commits M20 en `789c24c`)**:
   - **B6/teléfono**: `scripts/device-validate.sh` queda listo para TX sin
     `run-as` (sonda `execve` directo con control negativo, `SHEBANG_LIMIT`,
@@ -41,21 +41,37 @@ validado en teléfono físico):
     fingerprint `google/sdk_gphone16k_x86_64/emu64xa16k:16/BE4B.251210.005/14574095:userdebug/dev-keys`
     (`docs/evidence/m20/pagesize-16k-50363603389.log`), pero `adb install`
     falló `Requested internal only, but not enough space` por `/data` ~800 MB
-    (`204800 blocks`); el scan fail-closed no reportó kernel BUG/panic
+    (`204800 blocks`); su `logcat.txt` archivado ya tenía 4 líneas de
+    `hasReadColorBufferDma`; scan fail-closed sin kernel BUG/panic
     (`docs/evidence/m20/interim-16k-50363603389.txt`). Fix `7b57129` en
     `69f8dca` (`disk.dataPartition.size=4096M`, cache v2, `-wipe-data`,
-    `df /data`); reintento **`50365998007` en curso al corte**, sin resultado
-    ni PASS hasta logs; dispatch accidental `50363572856` cancelado. El
-    extracto archivado `docs/evidence/16k/panic-50241988373.txt` contiene
-    `vma_expand`/panic pero no la línea `mm/internal.h:1340` (diagnóstico
-    reportado, ver `docs/16K-EMULATOR.md:21-57`).
+    `df /data`); reintento `50365998007` (userdata 4 GiB, `/data` 3.8G con
+    2.9G libres; `docs/evidence/m20/pagesize-16k-50365998007.log`): **failure
+    de entorno/emulador, NO PASS** por `mapper.ranchu: Assertion failed:
+    !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/
+    `RegionSampling` (5 líneas de `hasReadColorBufferDma` en logcat;
+    `system_server` murió; `adb install ... Failure calling service package:
+    Broken pipe (32)`), no por espacio/kernel 6.12/producto (Google Issue
+    Tracker https://issuetracker.google.com/issues/546200928 y
+    https://issuetracker.google.com/issues/557246813); sin kernel BUG/panic
+    (`docs/evidence/m20/interim-16k-50365998007.txt`). Workaround en
+    `f20c3e2`: `-feature -GLDirectMem -feature
+    -HasSharedSlotsHostMemoryAllocator` (API>=36/16k; no API33/4k),
+    `avd-config.log` con `target=` y scan fail-closed ampliado para el assert
+    (rc=1 sobre logs reales de ambos runs, rc=0 en limpio; reintento
+    `50368296283` **en curso al corte**, sin PASS hasta logs); dispatch
+    accidental `50363572856` cancelado. El extracto archivado
+    `docs/evidence/16k/panic-50241988373.txt` contiene `vma_expand`/panic pero
+    no la línea `mm/internal.h:1340` (diagnóstico reportado, ver
+    `docs/16K-EMULATOR.md:21-57`).
   - **Evidencia/CI**: `docs/evidence/m20/README.md` (validador de catálogo real
     x86_64/aarch64, dry-run de cache, tests locales); `lint` `50363543873`
     sobre `789c24c` fue **failure solo por umbral RSS** del test
     `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
     corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) y reejecutado
-    `lint` **`50364392000` success** sobre `6ac84b9`; push `69f8dca`: `lint`
-    **`50365987903` en curso al corte**; runs previos `013f9b6` success
+    `lint` **`50364392000` success** sobre `6ac84b9`; `lint` `50365987903`
+    **success** sobre `69f8dca`; push `f20c3e2`: `lint` **`50368287729` en
+    curso al corte**; runs previos `013f9b6` success
     (`50358528481`/`50358528527`/`50358528528`/`50358528686`, estado anterior)
     sin relanzarse en pushes posteriores. No hay `verified-s2` nuevos ni
     compatibilidad nixpkgs verificada.

@@ -47,7 +47,7 @@ Estado vigente (2026-12-18 cierre de sesión, bootstrap m19):
   `bindingMismatches=[]`) son `verified-s2` vigentes solo x86_64 4 KiB;
   aarch64 `static:autonomous`; snapshot final `9ae1aa95…` expone ambos.
 
-Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `69f8dca`;
+Estado M20 (corte documental 2026-12-18, rebasado sobre `main` `f20c3e2`;
 commits M20 en `789c24c`):
 
 - **Validador de catálogo**: canarios reales x86_64 `rc=0` (27 installable +
@@ -70,16 +70,29 @@ commits M20 en `789c24c`):
   12.352s / OK`; en CI, `lint` `50363543873` falló solo por umbral RSS del
   test `test_tar_sparse_s_y_pax_sparse_rechazados` (`66992KB` vs `65536KB`),
   corregido en `6ac84b9` (cota 160 MiB, parche `54cfd4e`) y reejecutado
-  `lint` `50364392000` success sobre `6ac84b9`.
-- **CI y 16 KiB**: `lint` `50365987903` sobre `69f8dca` **en curso al corte**;
+  `lint` `50364392000` success sobre `6ac84b9`; `lint` `50365987903` success
+  sobre `69f8dca`.
+- **CI y 16 KiB**: push `f20c3e2`: `lint` **`50368287729` en curso al corte**;
   runs previos `013f9b6` success (`50358528481`/`50358528527`/`50358528528`/
   `50358528686`), sin relanzarse en pushes posteriores. Experimento 16 KiB
   `50363603389` (API 36.1/6.12.38, master `e2b18af…`, release `m19`):
   **failure de entorno, no PASS**, por `/data` ~800 MB al instalar la APK
-  (`Requested internal only, but not enough space`), sin kernel BUG/panic en
-  el scan fail-closed (`docs/evidence/m20/pagesize-16k-50363603389.log` +
+  (`Requested internal only, but not enough space`), logcat con 4 líneas de
+  `hasReadColorBufferDma`, sin kernel BUG/panic en el scan fail-closed
+  (`docs/evidence/m20/pagesize-16k-50363603389.log` +
   `interim-16k-50363603389.txt`); fix `7b57129` en `69f8dca` (userdata 4 GiB,
-  cache v2, `-wipe-data`, `df /data`). Reintento `50365998007` **en curso al
+  cache v2, `-wipe-data`, `df /data`). Reintento `50365998007`: **failure de
+  entorno/emulador, no PASS** (userdata 4 GiB, `/data` 3.8G con 2.9G libres;
+  assert `mapper.ranchu: Assertion failed:
+  !rcEnc->featureInfo()->hasReadColorBufferDma` en `surfaceflinger`/
+  `RegionSampling`, `system_server` murió y `Broken pipe (32)` al instalar;
+  Google Issue Tracker https://issuetracker.google.com/issues/546200928 y
+  https://issuetracker.google.com/issues/557246813; sin kernel BUG/panic;
+  `docs/evidence/m20/pagesize-16k-50365998007.log` +
+  `interim-16k-50365998007.txt`). Workaround en `f20c3e2`: `-feature
+  -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator` (API>=36/16k),
+  `avd-config.log` con `target=` y scan ampliado para el assert (rc=1 logs
+  reales de ambos runs, rc=0 limpio); reintento `50368296283` **en curso al
   corte**, sin PASS hasta logs. B6 sigue bloqueado por hardware (`tx status`
   offline).
 
