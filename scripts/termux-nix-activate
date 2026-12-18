@@ -3371,6 +3371,10 @@ try:
                 fail()
             continue
         if state.get(rel) != b'link' or srcs.get(rel) != source:
+            if os.environ.get('TERMUX_NIX_NOOP_DEBUG'):
+                sys.stderr.write(
+                    'timing: noop_mismatch rel=%r state=%r src=%r source=%r\n'
+                    % (rel, state.get(rel), srcs.get(rel), source))
             fail()
         if os.path.islink(target):
             try:

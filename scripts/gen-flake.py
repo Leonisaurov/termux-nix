@@ -674,6 +674,7 @@ FLAKE_NIX = '''{
       # scripts/gen-flake.py y lo verifica el runner M15 contra el commit).
       termuxpkgsBundle = builtins.substring 0 64 (builtins.readFile ./termuxpkgs.sha256);
       lib.termuxpkgs = termuxpkgs;
+      lib.termuxpkgsBundle = termuxpkgsBundle;
     };
 }
 '''

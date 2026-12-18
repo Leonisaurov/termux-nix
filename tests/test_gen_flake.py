@@ -155,9 +155,9 @@ class GenFlakeTests(unittest.TestCase):
                 self.assertIn(f"path = ./templates/{tpl};", flake)
             self.assertIn("termuxpkgsBundle = builtins.substring 0 64", flake)
             self.assertNotIn("builtins.trim", flake)
-            # Un único attr de salida (definirlo y heredarlo duplica la clave
-            # en el attrset de outputs y Nix falla al evaluar).
-            self.assertEqual(flake.count("termuxpkgsBundle"), 1)
+            self.assertIn("lib.termuxpkgsBundle = termuxpkgsBundle;", flake)
+            # Sin `inherit termuxpkgsBundle;` duplicando el attr de outputs.
+            self.assertNotIn("inherit termuxpkgsBundle", flake)
             # Hash manifiesto del árbol empaquetado (coincide con el repo).
             repo_tp = ROOT / "nix" / "termuxpkgs"
             expected_hash = self.mod.bundle_sha256(repo_tp)
