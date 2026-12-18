@@ -262,10 +262,15 @@ def build_catalog_index(doc: dict, arch: str, *,
     """Valida catalog.json y devuelve (por_clave, por_token, errores)."""
     errors: list[str] = []
     top_arch = doc.get("arch")
-    if check_arch and top_arch is not None and top_arch != arch:
-        errors.append(
-            f"catalogo-arch-mismatch: {label} arch={top_arch!r} != "
-            f"--arch {arch!r}")
+    if check_arch:
+        if top_arch is None:
+            errors.append(
+                f"catalogo-arch-ausente: {label} sin 'arch' (se espera "
+                f"{arch!r})")
+        elif top_arch != arch:
+            errors.append(
+                f"catalogo-arch-mismatch: {label} arch={top_arch!r} != "
+                f"--arch {arch!r}")
     packages = doc["packages"]
     by_key: dict[str, dict] = {}
     token_to_keys: dict[str, set[str]] = {}
@@ -887,7 +892,12 @@ def main(argv: list[str] | None = None) -> int:
         description="Recupera deps del checkpoint desde catalog.json publicado",
         epilog=("Fail-closed: ante cualquier error sale con código 1 y no "
                 "escribe --out. --dry-run no escribe --out; --check-only no "
-                "escribe nada (ni --out ni --report)."))
+                "escribe nada (ni --out ni --report). --out y --report no "
+                "pueden coincidir con ninguna entrada (rc 2). aarch64 "
+                "publicado: usar --skip-fallback-conflicts por el conflicto "
+                "real de versión de gitea (catalog-tsv 28.5.0 vs "
+                "fallback/checkpoint 28.4.0); gitea queda sin recuperar y "
+                "published, y el conflicto se reporta en fallback_conflicts."))
     ap.add_argument("--checkpoint", required=True, type=Path)
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--catalog-json", type=Path,
@@ -913,7 +923,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="si un fallback tiene versión o deps de entrada "
                          "completa conflictivas, NO falla: deja ese paquete "
                          "sin recuperar y lo reporta en fallback_conflicts "
-                         "(por defecto es fail-closed)")
+                         "(por defecto es fail-closed). Necesario en aarch64 "
+                         "publicado por gitea (catalog-tsv 28.5.0 vs "
+                         "fallback/checkpoint 28.4.0), que queda published")
     ap.add_argument("--catalog-tsv", type=Path,
                     help="catálogo publicado de 3 columnas (name/version/"
                          "storePath) para resolver versiones legacy")
@@ -946,6 +958,13 @@ def main(argv: list[str] | None = None) -> int:
                 sys.stderr.write(
                     "recover-catalog-deps: --out no puede ser una entrada ni "
                     f"el informe: {args.out}\n")
+                return 2
+    if args.report is not None:
+        for other in inputs + ([args.out] if args.out else []):
+            if other is not None and args.report.resolve() == other.resolve():
+                sys.stderr.write(
+                    "recover-catalog-deps: --report no puede ser una entrada "
+                    f"ni --out: {args.report}\n")
                 return 2
 
     try:
@@ -997,8 +1016,17 @@ def main(argv: list[str] | None = None) -> int:
         f"legacy_unrecoverable={counts['legacy_unrecoverable']} "
         f"stale_repaired={counts['stale_repaired']} "
         f"fallback_used={counts['fallback_used']} "
+        f"fallback_conflicts={counts['fallback_conflicts']} "
         f"unchanged={counts['unchanged']} errors={counts['errors']} "
         f"written={str(written).lower()}")
+    for conflict in report["fallback_conflicts"]:
+        details = "; ".join(conflict.get("details", []))
+        if not details and conflict.get("reason") == "deps-conflict":
+            details = ("deps existentes difieren de las resueltas por el "
+                       "fallback")
+        print(
+            f"fallback-conflict: {conflict['name']} "
+            f"reason={conflict.get('reason', '')} {details}".rstrip())
     for err in errors:
         sys.stderr.write(f"error: {err}\n")
     return 0 if not errors else 1

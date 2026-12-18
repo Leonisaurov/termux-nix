@@ -691,6 +691,75 @@ class RecoverTests(unittest.TestCase):
         self.assertEqual(self.checkpoint.read_bytes(), before)
         self.assertIn("--out no puede ser una entrada", proc.stderr)
 
+    def test_report_no_puede_coincidir_con_ninguna_entrada(self):
+        alpha_out = store("alpha", "1.0")
+        self.write_checkpoint([legacy_row("alpha", alpha_out)])
+        self.write_catalog(
+            {"alpha": catalog_entry("alpha", alpha_out, "1.0")})
+        self.catalog_tsv.write_text(f"alpha\t1.0\t{alpha_out}\n")
+        tar = self.write_tar(
+            {"alpha": catalog_entry("alpha", alpha_out, "1.0")},
+            path=self.dir / "primary.tar.gz")
+        fb_json = self.dir / "fallback.json"
+        fb_json.write_text(json.dumps({
+            "schema": 1, "arch": "aarch64", "count": 1,
+            "packages": {
+                "alpha": catalog_entry("alpha", alpha_out, "1.0"),
+            },
+        }))
+        fb_tar = self.write_tar(
+            {"alpha": catalog_entry("alpha", alpha_out, "1.0")},
+            path=self.dir / "fallback.tar.gz", arch="aarch64")
+        snapshots = {
+            str(p): p.read_bytes() for p in [
+                self.checkpoint, self.catalog_json, self.catalog_tsv, tar,
+                fb_json, fb_tar]
+        }
+        cases = [
+            ([], self.checkpoint, True),
+            ([], self.catalog_json, True),
+            (["--catalog-tsv", str(self.catalog_tsv)], self.catalog_tsv,
+             True),
+            (["--flake-tar", str(tar)], tar, False),
+            (["--fallback-catalog-json", str(fb_json)], fb_json, True),
+            (["--fallback-flake-tar", str(fb_tar)], fb_tar, True),
+        ]
+        for extra, target, use_json in cases:
+            proc = self.run_cli(
+                *extra, "--report", str(target), "--out", str(self.out),
+                catalog_json=(None if use_json else False), expect=2)
+            self.assertIn("--report no puede ser una entrada", proc.stderr)
+            self.assertFalse(self.out.exists())
+            self.assertEqual(target.read_bytes(), snapshots[str(target)])
+        # --report == --out también se rechaza sin escribir.
+        proc = self.run_cli("--out", str(self.out), "--report", str(self.out),
+                            expect=2)
+        self.assertFalse(self.out.exists())
+        self.assertIn("no puede ser una entrada", proc.stderr)
+
+    def test_catalog_json_sin_arch_fail_closed(self):
+        alpha_out = store("alpha", "1.0")
+        self.write_checkpoint([legacy_row("alpha", alpha_out)])
+        self.catalog_json.write_text(json.dumps({
+            "schema": 1, "count": 1,
+            "packages": {
+                "alpha": catalog_entry("alpha", alpha_out, "1.0"),
+            },
+        }))
+        proc = self.run_cli("--out", str(self.out), expect=1)
+        self.assertFalse(self.out.exists())
+        self.assertIn("catalogo-arch-ausente", proc.stderr)
+
+    def test_help_documenta_conflicto_gitea_aarch64(self):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), "--help"],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        self.assertIn("--skip-fallback-conflicts", proc.stdout)
+        self.assertIn("gitea", proc.stdout)
+        self.assertIn("28.5.0", proc.stdout)
+        self.assertIn("published", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
