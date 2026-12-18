@@ -361,8 +361,8 @@ PY
 
     if templates=$(nix_cmd 120 eval --json "path:$agg_dir#templates" \
             --apply 'builtins.attrNames' 2> "$tmp/templates.err"); then
-        if printf '%s' "$templates" | python3 -c 'import json,sys; d=set(json.load(sys.stdin)); sys.exit(0 if {"default","cxx","autotools","cmake","meson"} <= d else 1)'; then
-            pass "templates expone default/cxx/autotools/cmake/meson"
+        if printf '%s' "$templates" | python3 -c 'import json,sys; d=set(json.load(sys.stdin)); sys.exit(0 if {"default","cxx","autotools","cmake","meson","python"} <= d else 1)'; then
+            pass "templates expone default/cxx/autotools/cmake/meson/python"
         else
             fail "templates inesperado: $templates"
         fi
