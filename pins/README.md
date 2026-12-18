@@ -37,6 +37,13 @@ El esquema lo valida `scripts/remote_flake_lib.py`:
   los NAR referenciados por el índice de narinfos pinneado siguen publicados.
   GitHub Releases no es archivo garantizado; para conservación a largo plazo
   exporta el cierre de store fuera de GitHub (ver `docs/REMOTE-FLAKE.md`).
+- Un pin también puede fijar un **agregador** inmutable:
+  `python3 scripts/gen-remote-flake.py pin --name mi-release
+  --aggregator-file termux-multiarch-latest.json --out pins/mi-release.json`
+  (guarda `aggregator.id/sha256/narHash/url` y deriva los snapshots de sus
+  inputs). `prune-snapshots.py --aggregator-file` y
+  `scripts/audit-retention.py` protegen/auditan los snapshots y NAR
+  alcanzables; `--orphans-out` solo lista huérfanos no alcanzables.
 
 Crear un pin con los estados publicados (`remote-state-<arch>.json` o
 `gen-remote-flake.py state`):

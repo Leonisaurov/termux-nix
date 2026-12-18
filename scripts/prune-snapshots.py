@@ -3,10 +3,12 @@
 
 Mantiene la ventana de retención (20 entradas por arquitectura por defecto)
 pero conserva además cualquier snapshot referenciado por un pin vigente
-(`pins/<nombre>.json` del repo o asset `pin-*.json` del Release). Un pin
-caducado (`expires` en el pasado) deja de proteger. Fail-closed: si un pin
-vigente referencia un snapshot ausente del índice (ya podado o erróneo) se
-aborta (rc=4) para no ignorar en silencio una protección perdida.
+(`pins/<nombre>.json` del repo o asset `pin-*.json` del Release) o por un
+agregador retenido (`--aggregator-file termux-multiarch-latest.json`, cuyos
+inputs x86_64/aarch64 quedan protegidos). Un pin caducado (`expires` en el
+pasado) deja de proteger. Fail-closed: si un pin o agregador vigente referencia
+un snapshot ausente del índice (ya podado o erróneo) se aborta (rc=4) para no
+ignorar en silencio una protección perdida.
 
 Opcionalmente (`--verify-nars`) verifica que los NAR referenciados por el
 índice de narinfos de cada snapshot pinneado conservado siguen existiendo como
@@ -92,7 +94,8 @@ def load_assets_file(path: Path) -> set[str]:
 def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
           pin_docs: list[tuple[Path, dict]], today: str | None = None,
           verify_nars: bool = False, narinfo_index_dir: Path | None = None,
-          assets: set[str] | None = None) -> tuple[int, dict, list[str]]:
+          assets: set[str] | None = None,
+          aggregator_docs: list[tuple[Path, dict]] | None = None) -> tuple[int, dict, list[str]]:
     entries: list[dict] = []
     if index_path.is_file():
         try:
@@ -108,18 +111,30 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
         return 3, {}, []
 
     entries.append(build_entry(arch, sid, snap))
-    pins_by_sid = rfl.active_pin_sids(pin_docs, arch, today=today)
-    # Validación fail-closed de pins vigentes de esta arquitectura.
+    # Protecciones: pins vigentes + inputs de agregadores retenidos (latest y
+    # pins de agregador). Ninguno consume la ventana de retención.
+    protected_by_sid: dict[str, list[str]] = {
+        s: list(names) for s, names in
+        rfl.active_pin_sids(pin_docs, arch, today=today).items()}
+    aggregator_protected: list[str] = []
+    for apath, adoc in (aggregator_docs or []):
+        sids = rfl.aggregator_sids(adoc, str(apath))
+        asid = sids[arch]
+        aid = str(adoc.get("id") or apath)
+        protected_by_sid.setdefault(asid, []).append(f"aggregator:{aid[:12]}")
+        aggregator_protected.append(aid)
+    # Validación fail-closed de referencias vigentes de esta arquitectura.
     present_sids = {e.get("snapshot") for e in entries if isinstance(e, dict)}
-    missing_pins = {s: names for s, names in pins_by_sid.items()
+    missing_pins = {s: names for s, names in protected_by_sid.items()
                     if s not in present_sids}
     if missing_pins:
         detail = ", ".join(
             f"{sid_}({','.join(names)})" for sid_, names in
             sorted(missing_pins.items()))
         raise PermissionError(
-            f"pin vigente referencia snapshot ausente de snapshots-{arch}.json: "
-            f"{detail}")
+            f"pin vigente referencia snapshot ausente de snapshots-{arch}.json "
+            f"(o agregador retenido): {detail}")
+    pins_by_sid = protected_by_sid
 
     entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
     keep_pinned = [e for e in entries if e.get("snapshot") in pins_by_sid]
@@ -160,7 +175,9 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
         "retention": retention,
         "note": NOTE,
         "pins": sorted({name for names in pins_by_sid.values()
-                        for name in names}),
+                        for name in names if not name.startswith(
+                            "aggregator:")}),
+        "aggregators": sorted(aggregator_protected),
         "snapshots": kept,
     }
     index_path.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n",
@@ -168,6 +185,7 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
     summary = {
         "kept": [e.get("snapshot") for e in kept],
         "pinned": sorted(pins_by_sid),
+        "aggregators": sorted(aggregator_protected),
         "removed": [e.get("snapshot") for e in removed],
         "removed_assets": pruned_assets,
     }
@@ -184,6 +202,8 @@ def main() -> int:
     ap.add_argument("--removed-out", required=True, type=Path)
     ap.add_argument("--pins-dir", action="append", type=Path, default=[])
     ap.add_argument("--pin-file", action="append", type=Path, default=[])
+    ap.add_argument("--aggregator-file", action="append", type=Path,
+                    default=[])
     ap.add_argument("--verify-nars", action="store_true")
     ap.add_argument("--narinfo-index-dir", type=Path, default=None)
     ap.add_argument("--assets-file", type=Path, default=None)
@@ -199,8 +219,10 @@ def main() -> int:
     try:
         pin_paths = collect_pin_paths(args.pins_dir, args.pin_file)
         pin_docs = rfl.load_pins(pin_paths)
+        aggregator_docs = rfl.load_aggregator_docs(args.aggregator_file)
     except rfl.FlakeError as exc:
-        print(f"prune-snapshots: pin inválido: {exc}", file=sys.stderr)
+        print(f"prune-snapshots: pin/agregador inválido: {exc}",
+              file=sys.stderr)
         return 4
 
     assets = None
@@ -215,7 +237,8 @@ def main() -> int:
         rc, summary, pruned_assets = prune(
             args.index, args.arch, args.retention, snap, args.sid,
             pin_docs, today=args.today, verify_nars=args.verify_nars,
-            narinfo_index_dir=args.narinfo_index_dir, assets=assets)
+            narinfo_index_dir=args.narinfo_index_dir, assets=assets,
+            aggregator_docs=aggregator_docs)
     except PermissionError as exc:
         print(f"prune-snapshots: {exc}", file=sys.stderr)
         return 4

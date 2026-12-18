@@ -164,6 +164,61 @@ else
     exit $?
 fi
 
+# Coherencia del agregador vigente: cada input debe coincidir con el
+# remote-state-<arch>.json publicado y el snapshot debe estar retenido en
+# snapshots-<arch>.json (no un puntero huérfano).
+for pair in "x86_64:x86" "aarch64:arm"; do
+    arch=${pair%%:*}; short=${pair##*:}
+    fetch_asset "remote-state-$arch.json" "$tmp/remote-state-$short.json" || true
+    fetch_asset "snapshots-$arch.json" "$tmp/snapshots-$short.json" || true
+done
+coh_rc=0
+python3 - "$tmp/latest.json" "$tmp/remote-state-x86.json" \
+    "$tmp/remote-state-arm.json" "$tmp/snapshots-x86.json" \
+    "$tmp/snapshots-arm.json" <<'PY' || coh_rc=$?
+import json, os, sys
+latest = json.load(open(sys.argv[1]))
+inputs = latest.get("inputs") or {}
+files = {
+    "x86_64": (sys.argv[2], sys.argv[4]),
+    "aarch64": (sys.argv[3], sys.argv[5]),
+}
+checked = 0
+problems = []
+for arch, (rs_path, ss_path) in files.items():
+    st = inputs.get(arch) or {}
+    sid = st.get("snapshot")
+    if os.path.isfile(rs_path):
+        rs = json.load(open(rs_path))
+        if rs.get("snapshot") != sid:
+            problems.append(f"{arch}: remote-state snapshot {rs.get('snapshot')} != latest {sid}")
+        for key in ("sha256", "narHash", "size", "url"):
+            if (rs.get("flake") or {}).get(key) != (st.get("flake") or {}).get(key):
+                problems.append(f"{arch}: remote-state flake.{key} no coincide con latest")
+        checked += 1
+    if os.path.isfile(ss_path):
+        data = json.load(open(ss_path))
+        sids = [e.get("snapshot") for e in data.get("snapshots", [])
+                if isinstance(e, dict)]
+        if sid not in sids:
+            problems.append(f"{arch}: snapshot {sid} del agregador no está retenido en snapshots-{arch}.json")
+        checked += 1
+if problems:
+    for p in problems:
+        print(p, file=sys.stderr)
+    raise SystemExit(1)
+if checked == 0:
+    raise SystemExit(3)
+print(f"coherencia verificada: {checked} referencias state/snapshot")
+PY
+if [ "$coh_rc" -eq 0 ]; then
+    pass "agregador vigente coherente con remote-state y snapshots retenidos por arquitectura"
+elif [ "$coh_rc" -eq 3 ]; then
+    skip "sin remote-state/snapshots descargables para auditar coherencia del agregador"
+else
+    fail "agregador vigente incoherente con remote-state/snapshots retenidos"
+fi
+
 # ---------------------------------------------------------------------------
 # 2. Proyecto externo contra el flake agregador remoto (tarball+https://)
 # ---------------------------------------------------------------------------
@@ -262,11 +317,32 @@ if fetch_asset "termux-multiarch-$agg_id.tar.gz" "$tmp/agg.tar.gz"; then
     else
         fail "tarball del agregador no coincide con latest.json (sha256/tamaño)"
     fi
+    if fetch_asset "termux-multiarch-$agg_id.tar.gz.sig" "$tmp/agg.tar.gz.sig"; then
+        if command -v openssl >/dev/null 2>&1 \
+            && [ -f "$root/keys/catalog-metadata.pub.pem" ] \
+            && openssl pkeyutl -verify -pubin \
+                -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
+                -in "$tmp/agg.tar.gz" -sigfile "$tmp/agg.tar.gz.sig" \
+                >/dev/null 2>&1; then
+            pass "firma de termux-multiarch-$agg_id.tar.gz verificada"
+        else
+            fail "firma del tarball agregador no verificó con keys/catalog-metadata.pub.pem"
+        fi
+    else
+        fail "tarball agregador sin firma (.sig) en catalog-snapshots"
+    fi
 else
     fail "no se pudo descargar termux-multiarch-$agg_id.tar.gz"
 fi
 
 if [ -f "$agg_dir/flake.nix" ]; then
+    if python3 "$root/scripts/gen-remote-flake.py" validate --dir "$agg_dir" \
+            > "$tmp/agg-validate.out" 2> "$tmp/agg-validate.err"; then
+        pass "agregador extraído coherente: id determinista, flake.nix/flake.lock/remote-flake.json y narHash por input"
+    else
+        fail "agregador extraído con id/lock/url/narHash incoherentes"
+        cat "$tmp/agg-validate.err" >&2 || true
+    fi
     if nix_cmd "$cmd_timeout" flake show --all-systems --json \
             "path:$agg_dir" > "$tmp/show.json" 2> "$tmp/show.err"; then
         if python3 - "$tmp/show.json" <<'PY'
@@ -391,7 +467,8 @@ fi
 # ---------------------------------------------------------------------------
 # 4. Recuperación histórica desde store limpio (snapshot anterior retenido)
 # ---------------------------------------------------------------------------
-if fetch_asset "snapshots-x86_64.json" "$tmp/snapshots-x86.json"; then
+if [ -f "$tmp/snapshots-x86.json" ] \
+    || fetch_asset "snapshots-x86_64.json" "$tmp/snapshots-x86.json"; then
     old_x86=$(python3 - "$tmp/snapshots-x86.json" "$sid_x86" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -487,6 +564,194 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# 4b. Versión histórica DISTINTA de la vigente: recuperar el histórico exacto
+#     tras publicar una nueva versión, con el snapshot antiguo bloqueado por
+#     flake.lock (URL inmutable + narHash) y sin sustitución por la nueva.
+# ---------------------------------------------------------------------------
+diff_found=""
+diff_sid=""
+if [ -f "$tmp/snapshots-x86.json" ]; then
+    cur_catalog=$tmp/catalog-x86-current.tsv
+    if fetch_asset "catalog-x86_64-$sid_x86.tsv" "$cur_catalog"; then
+        mapfile -t old_sids < <(python3 - "$tmp/snapshots-x86.json" "$sid_x86" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+latest = sys.argv[2]
+entries = [e for e in data.get("snapshots", [])
+           if isinstance(e, dict) and e.get("snapshot") and e.get("snapshot") != latest]
+entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")), reverse=True)
+for e in entries:
+    print(e["snapshot"])
+PY
+)
+        tried=0
+        for candidate in "${old_sids[@]}"; do
+            tried=$((tried + 1))
+            [ "$tried" -le 12 ] || break
+            cand_cat=$tmp/catalog-x86-old-$candidate.tsv
+            fetch_asset "catalog-x86_64-$candidate.tsv" "$cand_cat" || continue
+            diff_line=$(python3 - "$cur_catalog" "$cand_cat" "$store_dir" <<'PY'
+import os, re, sys
+def load(path):
+    out = {}
+    for line in open(path, errors="replace"):
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) >= 3:
+            out[parts[0]] = (parts[1], parts[2])
+    return out
+cur = load(sys.argv[1]); old = load(sys.argv[2]); store_dir = sys.argv[3]
+diffs = []
+for name, (ov, op) in old.items():
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        continue
+    cv, cp = cur.get(name, (None, None))
+    if cv is not None and ov != cv and op != cp:
+        if os.path.exists(op):
+            continue
+        diffs.append((0 if name == "hello" else 1, name, ov, cv, op, cp))
+if diffs:
+    diffs.sort()
+    _, n, ov, cv, op, cp = diffs[0]
+    print("\t".join((n, ov, cv, op, cp)))
+PY
+)
+            if [ -n "$diff_line" ]; then
+                diff_found="$diff_line"
+                diff_sid=$candidate
+                break
+            fi
+        done
+        if [ -n "$diff_found" ]; then
+            IFS=$'\t' read -r diff_pkg old_ver new_ver old_path new_path <<< "$diff_found"
+            pass "par histórico con versión distinta: $diff_pkg $old_ver (snapshot ${diff_sid:0:12}) vs $new_ver vigente (${sid_x86:0:12})"
+            if [ "$old_path" = "$new_path" ]; then
+                fail "la versión antigua y la vigente comparten store path ($old_path)"
+            else
+                pass "versión antigua y nueva tienen store paths distintos (no sustituibles entre sí)"
+            fi
+            if fetch_asset "narinfo-index-x86_64-$diff_sid.tar.gz" \
+                    "$tmp/diff-narinfo.tar.gz"; then
+                old_hash=$(basename "$old_path" | cut -d- -f1)
+                if python3 - "$tmp/diff-narinfo.tar.gz" "$old_hash" <<'PY'
+import sys, tarfile
+hash_ = sys.argv[2]
+found = False
+with tarfile.open(sys.argv[1]) as tf:
+    for m in tf.getmembers():
+        if not m.isfile() or not m.name.endswith(".narinfo"):
+            continue
+        fh = tf.extractfile(m)
+        data = fh.read().decode("utf-8", "replace") if fh else ""
+        if hash_ in m.name or hash_ in data:
+            found = True
+            break
+if not found:
+    raise SystemExit(f"el índice archivado del snapshot no contiene {hash_}")
+PY
+                then
+                    pass "índice narinfo archivado del snapshot $diff_sid contiene el cierre de $diff_pkg $old_ver"
+                else
+                    fail "índice narinfo archivado del snapshot $diff_sid sin el path histórico de $diff_pkg"
+                fi
+            else
+                skip "no se pudo descargar narinfo-index-x86_64-$diff_sid.tar.gz"
+            fi
+            if fetch_asset "flake-x86_64-$diff_sid.tar.gz" "$tmp/diff-flake.tar.gz"; then
+                diff_expected_nar=$(python3 "$root/scripts/gen-remote-flake.py" nar-hash "$tmp/diff-flake.tar.gz")
+                histdiff=$tmp/histdiff
+                mkdir -p "$histdiff"
+                diff_attr=${diff_pkg//./_}
+                cat > "$histdiff/flake.nix" <<EOF
+{
+  description = "termux-nix recuperación histórica exacta (versión distinta)";
+  inputs.termux_old.url = "tarball+https://github.com/$repo/releases/download/catalog-snapshots/flake-x86_64-$diff_sid.tar.gz";
+  outputs = { self, termux_old }: {
+    packages."x86_64-android" = termux_old.packages."x86_64-android";
+  };
+}
+EOF
+                if (cd "$histdiff" && nix_cmd "$remote_timeout" flake lock) \
+                        > "$tmp/diff-lock.out" 2> "$tmp/diff-lock.err"; then
+                    lock_ok=1
+                    python3 - "$histdiff/flake.lock" "$diff_expected_nar" "$diff_sid" <<'PY' || lock_ok=0
+import json, sys
+data = json.load(open(sys.argv[1]))
+nodes = data["nodes"]
+locked = nodes[nodes[data["root"]]["inputs"]["termux_old"]]["locked"]
+if locked.get("type") != "tarball" or f"flake-x86_64-{sys.argv[3]}.tar.gz" not in str(locked.get("url")):
+    raise SystemExit(f"lock histórico (versión) inesperado: {locked!r}")
+if locked.get("narHash") != sys.argv[2]:
+    raise SystemExit(f"narHash histórico {locked.get('narHash')} != NAR {sys.argv[2]}")
+PY
+                    if [ "$lock_ok" -eq 1 ]; then
+                        pass "snapshot antiguo $diff_sid bloqueado en flake.lock con URL inmutable y narHash=NAR"
+                    else
+                        fail "lock del snapshot antiguo $diff_sid sin narHash/NAR esperado"
+                    fi
+                    if diff_out=$(nix_cmd "$cmd_timeout" eval --raw \
+                            "path:$histdiff#packages.x86_64-android.$diff_attr.outPath" \
+                            2> "$tmp/diff-eval.err"); then
+                        if [ "$diff_out" = "$old_path" ]; then
+                            pass "eval del snapshot antiguo reproduce exactamente $diff_pkg $old_ver ($diff_out)"
+                        else
+                            fail "eval histórico devolvió '$diff_out' en vez del path de catálogo '$old_path'"
+                        fi
+                        if [ -e "$diff_out" ]; then
+                            skip "path histórico de $diff_pkg ya estaba materializado en el store; no prueba de store limpio"
+                        else
+                            old_hash=$(basename "$diff_out" | cut -d- -f1)
+                            if curl -fsS --max-time 60 -o /dev/null \
+                                "$pages_url/cache/x86_64/$old_hash.narinfo"; then
+                                if nix_cmd "$cmd_timeout" build --no-link \
+                                        --print-out-paths --option system x86_64-android \
+                                        --option substituters "$pages_url/cache/x86_64" \
+                                        --option trusted-public-keys "$pub_key" \
+                                        --option require-sigs true \
+                                        --option narinfo-cache-negative-ttl 0 \
+                                        "path:$histdiff#packages.x86_64-android.$diff_attr" \
+                                        > "$tmp/diff-build.out" 2> "$tmp/diff-build.err"; then
+                                    built=$(head -n 1 "$tmp/diff-build.out")
+                                    if [ "$built" = "$diff_out" ] && [ -e "$diff_out" ]; then
+                                        closure_count=$( (nix_cmd 60 path-info --recursive \
+                                            "$diff_out" 2>/dev/null | wc -l | tr -d ' ') || echo 0 )
+                                        pass "recuperación histórica exacta: $diff_pkg $old_ver (< $new_ver) materializado desde store limpio con cache firmada (cierre $closure_count paths); la versión nueva $new_ver ($new_path) no lo sustituye"
+                                    else
+                                        fail "build histórico de versión devolvió '$built' en vez de '$diff_out'"
+                                    fi
+                                else
+                                    fail "build histórico de $diff_pkg $old_ver desde cache firmada"
+                                    head -n 20 "$tmp/diff-build.err" >&2
+                                fi
+                            else
+                                skip "snapshot $diff_sid conservado pero su narinfo/NAR de $diff_pkg $old_ver no está en la cache vigente (límite de retención NAR)"
+                            fi
+                        fi
+                    else
+                        fail "eval del paquete histórico $diff_pkg $old_ver"
+                        head -n 10 "$tmp/diff-eval.err" >&2
+                    fi
+                else
+                    if is_network_error "$tmp/diff-lock.err"; then
+                        skip "lock del snapshot antiguo $diff_sid omitido por red: $(head -n 1 "$tmp/diff-lock.err")"
+                    else
+                        fail "lock del snapshot antiguo $diff_sid"
+                        head -n 20 "$tmp/diff-lock.err" >&2
+                    fi
+                fi
+            else
+                skip "no se pudo descargar flake-x86_64-$diff_sid.tar.gz para versión histórica"
+            fi
+        else
+            skip "sin paquete con versión distinta y path antiguo ausente del store entre snapshot vigente y retenidos (probados $tried catálogos)"
+        fi
+    else
+        skip "no se pudo descargar el catálogo x86_64 del snapshot vigente $sid_x86"
+    fi
+else
+    skip "sin snapshots-x86_64.json para buscar versión histórica distinta"
+fi
+
+# ---------------------------------------------------------------------------
 # 5. Build real x86_64 desde la cache firmada (sin construir ni bajar .deb)
 # ---------------------------------------------------------------------------
 if [ -f "$agg_dir/flake.nix" ]; then
@@ -525,7 +790,8 @@ fi
 # ---------------------------------------------------------------------------
 # 6. Actualización independiente de una arquitectura (solo aarch64)
 # ---------------------------------------------------------------------------
-if fetch_asset "snapshots-aarch64.json" "$tmp/snapshots-arm.json"; then
+if [ -f "$tmp/snapshots-arm.json" ] \
+    || fetch_asset "snapshots-aarch64.json" "$tmp/snapshots-arm.json"; then
     old_arm=$(python3 - "$tmp/snapshots-arm.json" "$sid_arm" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
@@ -626,6 +892,53 @@ PY
     fi
 else
     skip "no se pudo leer snapshots-aarch64.json del Release"
+fi
+
+# ---------------------------------------------------------------------------
+# 6b. Input git+https:// explícito (lock con rev y narHash); red caída = SKIP
+# ---------------------------------------------------------------------------
+git_https_repo=${FLAKE_REMOTE_GIT_HTTPS_REPO:-git+https://github.com/NixOS/templates}
+gitproj=$tmp/git-https-proj
+mkdir -p "$gitproj"
+cat > "$gitproj/flake.nix" <<EOF
+{
+  description = "termux-nix fixture input git+https explícito";
+  inputs.remote.url = "$git_https_repo";
+  outputs = { self, remote }: { };
+}
+EOF
+git_rc=0
+(cd "$gitproj" && nix_cmd "$remote_timeout" flake lock) \
+    > "$tmp/git-https.out" 2> "$tmp/git-https.err" || git_rc=$?
+if [ "$git_rc" -eq 0 ]; then
+    if python3 - "$gitproj/flake.lock" <<'PY'
+import json, re, sys
+data = json.load(open(sys.argv[1]))
+nodes = data["nodes"]
+root = nodes[data["root"]]["inputs"]
+locked = nodes[root["remote"]]["locked"]
+if locked.get("type") != "git":
+    raise SystemExit(f"input git+https no bloqueado como git: {locked!r}")
+if not re.fullmatch(r"[0-9a-f]{40}", str(locked.get("rev", ""))):
+    raise SystemExit(f"input git+https sin rev de 40 hex: {locked!r}")
+if not str(locked.get("narHash", "")).startswith("sha256-"):
+    raise SystemExit(f"input git+https sin narHash SRI: {locked!r}")
+if "github.com" not in str(locked.get("url", "")):
+    raise SystemExit(f"url git+https inesperada en lock: {locked!r}")
+print("lock git+https:", locked.get("url"), locked.get("rev"), locked.get("narHash"))
+PY
+    then
+        pass "input git+https:// explícito resuelve lock con rev/narHash ($git_https_repo)"
+    else
+        fail "lock del input git+https sin type=git/rev/narHash esperados"
+    fi
+else
+    if [ "$git_rc" -eq 124 ] || is_network_error "$tmp/git-https.err"; then
+        skip "input git+https omitido por red/tiempo (rc=$git_rc): $(head -n 2 "$tmp/git-https.err" | tr '\n' ' ' | cut -c1-200)"
+    else
+        fail "input git+https falló sin error de red reconocible (rc=$git_rc)"
+        head -n 20 "$tmp/git-https.err" >&2
+    fi
 fi
 
 # ---------------------------------------------------------------------------

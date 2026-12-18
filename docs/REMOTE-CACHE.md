@@ -97,10 +97,16 @@ aún es parcial.
   que los declara).
 - **Retención del histórico: últimos 20 snapshots por arquitectura.** Se
   ordena por `generated`/id y, al superar 20, los assets de los snapshots
-  retirados se borran de `catalog-snapshots` (el índice deja de listarlos).
-  No hay promesa de conservación indefinida: un pin con `sid` fuera de esa
-  ventana no se puede recuperar del Release (si es permanente, hay que
-  exportar los ficheros fuera de GitHub Releases).
+  retirados se borran de `catalog-snapshots` (el índice deja de listarlos),
+  salvo los protegidos por pins vigentes o por inputs de agregadores
+  retenidos (`prune-snapshots.py --aggregator-file`; el publicador pasa el
+  `termux-multiarch-latest.json` vigente). La poda de narinfos históricos
+  (`prune-index.py --protected-narinfo-index`) preserva el cierre de los
+  snapshots retenidos y solo retira lo no alcanzable;
+  `scripts/audit-retention.py --orphans-out` calcula el plan de huérfanos sin
+  tocar NAR compartidos. No hay promesa de conservación indefinida: un pin con
+  `sid` fuera de esa ventana no se puede recuperar del Release (si es
+  permanente, hay que exportar los ficheros fuera de GitHub Releases).
 - **Sin churn en no-op.** El id del snapshot hashea `arch` + `sha256`/tamaño
   de sus componentes (la fórmula que verifica `snapshot_check` en
   `scripts/termux-nix`); `generated` no entra en el id. El publicador

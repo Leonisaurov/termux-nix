@@ -16,9 +16,15 @@ Subcomandos:
       Actualiza SOLO la arquitectura indicada conservando la otra (flakes
       incrementales por arquitectura).
   pin --name NAME --out FILE [--x86-state FILE] [--aarch-state FILE]
-      [--description TEXTO] [--created ISO] [--expires YYYY-MM-DD]
+      [--aggregator-file FILE] [--description TEXTO] [--created ISO]
+      [--expires YYYY-MM-DD]
       Escribe un manifiesto de pin (pins/<nombre>.json) que protege esos
-      snapshots de la poda de retención.
+      snapshots y, opcionalmente, un tarball agregador inmutable (id, sha256,
+      narHash y URL). Con --aggregator-file (termux-multiarch-latest.json) los
+      snapshots de sus inputs se derivan si no se pasan estados.
+  validate --dir DIR
+      Valida un agregador extraído (flake.nix/flake.lock/remote-flake.json):
+      id determinista, URLs inmutables y narHash de cada input coherente.
   latest --dir DIR --tar FILE --repo OWNER/REPO --out FILE
       Escribe termux-multiarch-latest.json (id, URL inmutable, sha256/size/
       narHash del tarball y estados por arquitectura) para publicación/Pages.
@@ -87,14 +93,48 @@ def cmd_pin(args: argparse.Namespace) -> int:
     if args.aarch_state:
         states["aarch64"] = json.loads(
             args.aarch_state.read_text(encoding="utf-8"))
+    aggregator = None
+    if args.aggregator_file:
+        raw = json.loads(args.aggregator_file.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            rfl._die("documento de agregador inválido")
+        agg_inputs = raw.get("inputs") if isinstance(raw.get("inputs"), dict) else None
+        tarball = raw.get("tarball") if isinstance(raw.get("tarball"), dict) else {}
+        if raw.get("id") and tarball:
+            aggregator = {
+                "id": raw["id"],
+                "sha256": tarball.get("sha256"),
+                "size": tarball.get("size"),
+                "narHash": tarball.get("narHash"),
+                "url": tarball.get("url"),
+            }
+        elif raw.get("id") and raw.get("lock_version") is not None:
+            # remote-flake.json sin tarball: el pin de agregador necesita la
+            # URL/sha del latest; se rechaza para no fijar referencias a medias.
+            rfl._die("--aggregator-file requiere termux-multiarch-latest.json "
+                     "(con tarball sha256/url/narHash)")
+        else:
+            rfl._die("--aggregator-file sin id/tarball de agregador")
+        if agg_inputs is not None and not states:
+            states = {a: agg_inputs[a] for a in rfl.SUPPORTED_ARCHES
+                      if isinstance(agg_inputs.get(a), dict)}
     doc = rfl.make_pin(args.name, states, description=args.description or "",
-                       created=args.created, expires=args.expires)
+                       created=args.created, expires=args.expires,
+                       aggregator=aggregator)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(rfl.json_out(doc), encoding="utf-8")
-    print(json.dumps({"pin": doc["pin"],
-                      "snapshots": {a: s["snapshot"]
-                                    for a, s in doc["snapshots"].items()}},
-                     sort_keys=True))
+    out = {"pin": doc["pin"],
+           "snapshots": {a: s["snapshot"]
+                         for a, s in doc["snapshots"].items()}}
+    if doc.get("aggregator"):
+        out["aggregator"] = doc["aggregator"]["id"]
+    print(json.dumps(out, sort_keys=True))
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    result = rfl.validate_aggregator_dir(args.dir)
+    print(json.dumps(result, sort_keys=True))
     return 0
 
 
@@ -170,11 +210,16 @@ def main() -> int:
     p.add_argument("--name", required=True)
     p.add_argument("--x86-state", type=Path, default=None)
     p.add_argument("--aarch-state", type=Path, default=None)
+    p.add_argument("--aggregator-file", type=Path, default=None)
     p.add_argument("--description", default="")
     p.add_argument("--created", default=None)
     p.add_argument("--expires", default=None)
     p.add_argument("--out", required=True, type=Path)
     p.set_defaults(func=cmd_pin)
+
+    p = sub.add_parser("validate")
+    p.add_argument("--dir", required=True, type=Path)
+    p.set_defaults(func=cmd_validate)
 
     p = sub.add_parser("latest")
     p.add_argument("--dir", required=True, type=Path)

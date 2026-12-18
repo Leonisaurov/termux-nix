@@ -1040,11 +1040,25 @@ for a in data.get("assets", []):
 PY
 )
     fi
+    # El agregador vigente (termux-multiarch-latest.json) también es una
+    # referencia retenida: sus inputs x86_64/aarch64 no se podan y un
+    # agregador que apunte a un snapshot ausente aborta la publicación.
+    prune_args=(--index "$hist_idx" --arch "$ARCH" --retention 20
+      --snapshot-json "$INDEX/snapshot.json" --sid "$SNAPSHOT_ID"
+      --pins-dir "$pins_dir" --removed-out "$hist_idx.removed")
+    retained_agg=$WORK/retained-aggregator-latest.json
+    rm -f "$retained_agg"
+    agg_meta_rc=0
+    asset_meta_for "$hist_tag" "termux-multiarch-latest.json" >/dev/null 2>&1       || agg_meta_rc=$?
+    if [ "$agg_meta_rc" -eq 0 ]; then
+      download_release_asset "termux-multiarch-latest.json" "$retained_agg" 3 "$hist_tag" \
+        || die_net "no se pudo descargar termux-multiarch-latest.json para protección de retención"
+      prune_args+=(--aggregator-file "$retained_agg")
+    elif [ "$agg_meta_rc" -ne 1 ]; then
+      die_net "no se pudieron leer los assets de $hist_tag para proteger el agregador vigente"
+    fi
     rc=0
-    python3 "$SCRIPT_DIR/prune-snapshots.py" \
-      --index "$hist_idx" --arch "$ARCH" --retention 20 \
-      --snapshot-json "$INDEX/snapshot.json" --sid "$SNAPSHOT_ID" \
-      --pins-dir "$pins_dir" --removed-out "$hist_idx.removed" || rc=$?
+    python3 "$SCRIPT_DIR/prune-snapshots.py" "${prune_args[@]}" || rc=$?
     case "$rc" in
       0)
         snapshot_assets_dir=$WORK/snapshot-assets

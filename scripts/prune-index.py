@@ -10,13 +10,18 @@ Reglas:
   - un narinfo cuyo output está en el checkpoint vigente es protegido: si
     tiene referencias colgantes se considera error (hay que reconstruir el
     paquete/dependencia; nunca se poda evidencia de un paquete actual);
+  - los narinfos de snapshots retenidos/pinneados (`--protected-narinfo-index`
+    con sus `narinfo-index-<arch>-<sid>.tar.gz`) también se protegen, junto
+    con el cierre de sus referencias: la limpieza solo elimina lo no
+    alcanzable por checkpoint/snapshots/agregadores retenidos;
   - un narinfo histórico NO protegido con referencias colgantes se elimina
     del índice; la poda se propaga a los históricos que lo referenciaban.
 Los NAR assets ya subidos no se borran (la API no lo permite sin
 re-subir); simplemente dejan de estar referenciados por el índice.
 
 Uso:
-    prune-index.py --index-dir DIR --checkpoint FILE --arch ARCH
+    prune-index.py --index-dir DIR --checkpoint FILE --arch ARCH \
+        [--protected-narinfo-index TAR]...
 """
 from __future__ import annotations
 
@@ -41,13 +46,38 @@ def parse_info(path: Path) -> tuple[str, set[str]]:
     return store_hash, refs
 
 
-def prune(index: Path, checkpoint: Path, arch: str) -> dict:
-    protected: set[str] = set()
+def hashes_from_narinfo_index(tar_path: Path) -> set[str]:
+    """Store hashes de los .narinfo dentro de un tar narinfo-index."""
+    import tarfile
+    hashes: set[str] = set()
+    with tarfile.open(tar_path, "r:*") as tf:
+        for member in tf.getmembers():
+            if not member.isfile() or not member.name.endswith(".narinfo"):
+                continue
+            fh = tf.extractfile(member)
+            if fh is None:
+                continue
+            store_path = ""
+            for line in fh.read().decode("utf-8", "replace").splitlines():
+                if line.startswith("StorePath: "):
+                    store_path = line[len("StorePath: "):].strip()
+            key = (hash_of_store_path(store_path) if store_path
+                   else Path(member.name).stem.split("-", 1)[0])
+            if key:
+                hashes.add(key)
+    return hashes
+
+
+def prune(index: Path, checkpoint: Path, arch: str,
+          protected_indices: list[Path] | None = None) -> dict:
+    roots: set[str] = set()
     if checkpoint.is_file():
         for line in checkpoint.read_text(errors="replace").splitlines():
             parts = line.split("\t")
             if len(parts) >= 3 and parts[2] == arch:
-                protected.add(hash_of_store_path(parts[1]))
+                roots.add(hash_of_store_path(parts[1]))
+    for tar_path in protected_indices or []:
+        roots |= hashes_from_narinfo_index(Path(tar_path))
     infos: dict[str, set[str]] = {}
     files: dict[str, Path] = {}
     for info_path in sorted(index.glob("*.narinfo")):
@@ -55,6 +85,20 @@ def prune(index: Path, checkpoint: Path, arch: str) -> dict:
         key = store_hash or info_path.stem
         infos[key] = refs
         files[key] = info_path
+
+    # Cierre de referencias de las raíces protegidas (checkpoint + snapshots
+    # retenidos): todo lo alcanzable es intocable.
+    protected: set[str] = set()
+    stack = [r for r in roots if r in infos]
+    absent_roots = sorted(r for r in roots if r not in infos)
+    while stack:
+        key = stack.pop()
+        if key in protected:
+            continue
+        protected.add(key)
+        for ref in infos.get(key, set()):
+            if ref and ref != key and ref not in protected and ref in infos:
+                stack.append(ref)
 
     pruned: list[str] = []
     while True:
@@ -85,6 +129,8 @@ def prune(index: Path, checkpoint: Path, arch: str) -> dict:
         "pruned": sorted(pruned),
         "pruned_count": len(pruned),
         "protected_dangling": protected_dangling,
+        "protected_absent": absent_roots,
+        "protected_count": len(protected),
         "remaining": len(infos),
     }
 
@@ -94,8 +140,14 @@ def main() -> int:
     ap.add_argument("--index-dir", required=True, type=Path)
     ap.add_argument("--checkpoint", required=True, type=Path)
     ap.add_argument("--arch", required=True)
+    ap.add_argument("--protected-narinfo-index", action="append", type=Path,
+                    default=[])
     args = ap.parse_args()
-    result = prune(args.index_dir, args.checkpoint, args.arch)
+    result = prune(args.index_dir, args.checkpoint, args.arch,
+                   protected_indices=args.protected_narinfo_index)
+    if result["protected_absent"]:
+        print(f"prune-index: aviso: {len(result['protected_absent'])} paths "
+              "protegidos no están en el índice actual", file=sys.stderr)
     if result["pruned_count"]:
         print(f"prune-index: {result['pruned_count']} narinfos históricos "
               "con referencias colgantes retirados del índice",

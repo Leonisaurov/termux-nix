@@ -448,6 +448,27 @@ def update_aggregator(out_dir: Path, arch: str, state: dict,
 # Pins
 # ---------------------------------------------------------------------------
 
+def validate_aggregator_ref(agg, pin_name: str = "") -> None:
+    """Valida la referencia opcional a un tarball agregador inmutable."""
+    label = f"pin {pin_name} aggregator" if pin_name else "aggregator"
+    if not isinstance(agg, dict):
+        raise FlakeError(f"{label} no es un objeto")
+    aid = str(agg.get("id", ""))
+    if len(aid) != 64 or any(c not in "0123456789abcdef" for c in aid):
+        raise FlakeError(f"{label} con id inválido: {aid!r}")
+    for key in ("sha256", "narHash", "url"):
+        if not isinstance(agg.get(key), str) or not agg[key]:
+            raise FlakeError(f"{label}.{key} ausente")
+    if len(agg["sha256"]) != 64 or any(
+            c not in "0123456789abcdef" for c in agg["sha256"]):
+        raise FlakeError(f"{label}.sha256 inválido")
+    if not agg["narHash"].startswith("sha256-"):
+        raise FlakeError(f"{label}.narHash SRI inválido")
+    if aid not in agg["url"] or not agg["url"].startswith(
+            ("https://", "http://", "file://")):
+        raise FlakeError(f"{label}.url no inmutable/direccionada por id")
+
+
 def validate_pin(doc, name: str | None = None) -> None:
     if not isinstance(doc, dict):
         raise FlakeError("pin no es un objeto JSON")
@@ -459,9 +480,14 @@ def validate_pin(doc, name: str | None = None) -> None:
     if name is not None and pin_name != name:
         raise FlakeError(
             f"nombre del pin {pin_name!r} != fichero {name!r}")
+    agg = doc.get("aggregator")
+    if agg is not None:
+        validate_aggregator_ref(agg, pin_name)
     snaps = doc.get("snapshots")
-    if not isinstance(snaps, dict) or not snaps:
-        raise FlakeError(f"pin {pin_name} sin snapshots")
+    if not isinstance(snaps, dict):
+        raise FlakeError(f"pin {pin_name} snapshots debe ser un objeto")
+    if not snaps and agg is None:
+        raise FlakeError(f"pin {pin_name} sin snapshots ni aggregator")
     for arch, entry in snaps.items():
         if arch not in SUPPORTED_ARCHES:
             raise FlakeError(
@@ -495,10 +521,33 @@ def validate_pin(doc, name: str | None = None) -> None:
 
 def make_pin(name: str, states: dict[str, dict],
              description: str = "", created: str | None = None,
-             expires: str | None = None) -> dict:
+             expires: str | None = None,
+             aggregator: dict | None = None) -> dict:
     if not name or any(c not in "abcdefghijklmnopqrstuvwxyz"
                        "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for c in name):
         raise FlakeError(f"nombre de pin inválido: {name!r}")
+    states = dict(states or {})
+    if isinstance(aggregator, dict) and isinstance(
+            aggregator.get("tarball"), dict):
+        # Acepta directamente un termux-multiarch-latest.json.
+        raw = aggregator
+        tar = raw["tarball"]
+        aggregator = {
+            "id": raw.get("id"),
+            "sha256": tar.get("sha256"),
+            "size": tar.get("size"),
+            "narHash": tar.get("narHash"),
+            "url": tar.get("url"),
+        }
+        inputs = raw.get("inputs")
+        if isinstance(inputs, dict) and not states:
+            states = {a: inputs[a] for a in SUPPORTED_ARCHES
+                      if isinstance(inputs.get(a), dict)}
+    elif aggregator and not states:
+        inputs = aggregator.get("inputs")
+        if isinstance(inputs, dict):
+            states = {a: inputs[a] for a in SUPPORTED_ARCHES
+                      if isinstance(inputs.get(a), dict)}
     snaps = {}
     for arch in SUPPORTED_ARCHES:
         st = states.get(arch)
@@ -523,6 +572,12 @@ def make_pin(name: str, states: dict[str, dict],
         "expires": expires,
         "snapshots": snaps,
     }
+    if aggregator is not None:
+        agg = {k: aggregator[k] for k in ("id", "sha256", "narHash", "url")
+               if k in aggregator}
+        if "size" in aggregator:
+            agg["size"] = aggregator["size"]
+        doc["aggregator"] = agg
     validate_pin(doc, name)
     return doc
 
@@ -655,6 +710,345 @@ def check_pins_nars(docs: list[tuple[Path, dict]],
                     "pin": pin_name, "arch": arch, "snapshot": sid,
                     "nars": len(urls),
                 })
+    return report
+
+
+# ---------------------------------------------------------------------------
+# Referencias entre agregadores, snapshots, narinfos y NAR
+# ---------------------------------------------------------------------------
+
+def aggregator_inputs(doc) -> dict[str, dict]:
+    """Extrae {arch: state} de un documento latest.json o remote-flake.json."""
+    if not isinstance(doc, dict):
+        raise FlakeError("documento de agregador no es un objeto JSON")
+    inputs = doc.get("inputs")
+    if not isinstance(inputs, dict):
+        raise FlakeError("agregador sin inputs")
+    out: dict[str, dict] = {}
+    for arch in SUPPORTED_ARCHES:
+        st = inputs.get(arch)
+        if not isinstance(st, dict):
+            raise FlakeError(f"agregador sin input {arch}")
+        validate_state(st, arch)
+        out[arch] = st
+    return out
+
+
+def aggregator_sids(doc, label: str = "aggregator") -> dict[str, str]:
+    """{arch: sid} de un agregador; label permite trazabilidad en auditoría."""
+    inputs = aggregator_inputs(doc)
+    return {arch: inputs[arch]["snapshot"] for arch in SUPPORTED_ARCHES}
+
+
+def load_aggregator_docs(paths: list[Path]) -> list[tuple[Path, dict]]:
+    docs: list[tuple[Path, dict]] = []
+    for path in paths:
+        path = Path(path)
+        if not path.is_file():
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise FlakeError(f"agregador ilegible {path}: {exc}")
+        aggregator_inputs(doc)  # valida estructura
+        docs.append((path, doc))
+    return docs
+
+
+def validate_aggregator_dir(directory: Path) -> dict:
+    """Valida coherencia interna de un agregador extraído.
+
+    Comprueba id determinista, que flake.nix y flake.lock coinciden con
+    remote-flake.json y que cada input apunta a una URL inmutable por sid con
+    su narHash. Devuelve un resumen o lanza FlakeError.
+    """
+    directory = Path(directory)
+    flake_path = directory / "flake.nix"
+    lock_path = directory / "flake.lock"
+    meta_path = directory / "remote-flake.json"
+    for path in (flake_path, lock_path, meta_path):
+        if not path.is_file():
+            raise FlakeError(f"agregador incompleto: falta {path.name}")
+    flake = flake_path.read_text(encoding="utf-8")
+    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    inputs = aggregator_inputs(meta)
+    expected_id = aggregator_id(flake, lock)
+    if meta.get("id") != expected_id:
+        raise FlakeError(
+            f"id del agregador no coincide: {meta.get('id')} != {expected_id}")
+    nodes = lock.get("nodes") or {}
+    if lock.get("root") != "root" or lock.get("version") != 7:
+        raise FlakeError("flake.lock con root/version inesperados")
+    root_inputs = (nodes.get("root") or {}).get("inputs") or {}
+    for arch in SUPPORTED_ARCHES:
+        st = inputs[arch]
+        url = st["flake"]["url"]
+        nar = st["flake"]["narHash"]
+        if f'{arch}.url = "{url}";' not in flake:
+            raise FlakeError(f"flake.nix no declara la URL de {arch}")
+        node = nodes.get(arch) or {}
+        locked = node.get("locked") or {}
+        if locked.get("type") != "tarball" or locked.get("url") != url \
+                or locked.get("narHash") != nar:
+            raise FlakeError(
+                f"nodo {arch} del lock no coincide con el estado del input")
+        if node.get("original") != {"type": "tarball", "url": url}:
+            raise FlakeError(f"original de {arch} inesperado en el lock")
+        if root_inputs.get(arch) != arch:
+            raise FlakeError(f"root.inputs.{arch} no apunta a {arch}")
+        if st["snapshot"] not in url or f"flake-{arch}-{st['snapshot']}.tar.gz" not in url:
+            raise FlakeError(f"URL de {arch} no direccionada por sid")
+    return {"id": expected_id,
+            "snapshots": {a: inputs[a]["snapshot"] for a in SUPPORTED_ARCHES}}
+
+
+def parse_narinfo_index(tar_path: Path) -> dict:
+    """Lee un tar narinfo-index y devuelve sus paths, URLs y referencias.
+
+    Estructura: {"paths": {hash: {"url": str|None, "references": [hash],
+    "store_path": str}}, "urls": sorted list}
+    """
+    paths: dict[str, dict] = {}
+    with tarfile.open(tar_path, "r:*") as tf:
+        for member in tf.getmembers():
+            if not member.isfile() or not member.name.endswith(".narinfo"):
+                continue
+            fh = tf.extractfile(member)
+            if fh is None:
+                continue
+            store_path = ""
+            url = None
+            refs: list[str] = []
+            for line in fh.read().decode("utf-8", "replace").splitlines():
+                if line.startswith("StorePath: "):
+                    store_path = line[len("StorePath: "):].strip()
+                elif line.startswith("URL: "):
+                    url = line[len("URL: "):].strip()
+                elif line.startswith("References: "):
+                    refs = [r.split("-", 1)[0]
+                            for r in line[len("References: "):].split() if r]
+            key = ""
+            if store_path:
+                key = store_path.rsplit("/", 1)[-1].split("-", 1)[0]
+            if not key:
+                key = Path(member.name).stem
+            paths[key] = {"url": url, "references": sorted(set(refs)),
+                          "store_path": store_path}
+    return {"paths": paths,
+            "urls": sorted({p["url"] for p in paths.values() if p["url"]})}
+
+
+def narinfo_closure(paths: dict[str, dict],
+                    roots: list[str] | set[str]) -> tuple[set[str], set[str]]:
+    """Cierre de referencias sobre narinfos; devuelve (alcanzados, ausentes)."""
+    seen: set[str] = set()
+    missing: set[str] = set()
+    stack = [r for r in roots if r]
+    while stack:
+        h = stack.pop()
+        if h in seen:
+            continue
+        info = paths.get(h)
+        if info is None:
+            missing.add(h)
+            continue
+        seen.add(h)
+        for ref in info.get("references") or []:
+            if ref and ref != h and ref not in seen:
+                stack.append(ref)
+    return seen, missing
+
+
+def snapshot_nar_urls(narinfo_index_dir: Path, arch: str, sid: str,
+                      require_index: bool = True) -> dict:
+    """URLs de NAR referenciadas por el índice archivado de un snapshot."""
+    index_tar = Path(narinfo_index_dir) / f"narinfo-index-{arch}-{sid}.tar.gz"
+    if not index_tar.is_file():
+        if require_index:
+            raise FlakeError(
+                f"falta {index_tar.name} para snapshot {arch}/{sid[:12]}")
+        return {"present": False, "urls": [], "missing_refs": [],
+                "paths": 0}
+    parsed = parse_narinfo_index(index_tar)
+    closure, missing = narinfo_closure(parsed["paths"],
+                                       set(parsed["paths"]))
+    urls = sorted({parsed["paths"][h]["url"]
+                   for h in closure
+                   if parsed["paths"].get(h, {}).get("url")})
+    return {"present": True, "urls": urls,
+            "missing_refs": sorted(missing), "paths": len(closure)}
+
+
+def audit_retention(snapshots_docs: list[dict],
+                    pin_docs: list[tuple[Path, dict]],
+                    aggregator_docs: list[tuple[Path, dict]] | None = None,
+                    narinfo_index_dir: Path | None = None,
+                    assets: set[str] | None = None,
+                    today: str | None = None,
+                    allow_missing_indices: bool = False) -> dict:
+    """Audita referencias retenidas y calcula NAR alcanzables/huérfanos.
+
+    - snapshots_docs: documentos snapshots-<arch>.json retenidos.
+    - pin_docs: pares (ruta, pin) cargados con load_pins; solo los vigentes
+      protegen y los que referencian snapshots ausentes son error (fail-closed).
+    - aggregator_docs: agregadores retenidos (latest, pins de agregador);
+      sus inputs deben estar en el índice de snapshots retenido.
+    - narinfo_index_dir + assets (tag/name): calcula NAR requeridos, ausentes,
+      compartidos entre snapshots y huérfanos no alcanzables por ningún
+      snapshot/agregador retenido.
+    """
+    aggregator_docs = aggregator_docs or []
+    report: dict = {
+        "ok": True,
+        "retained": {},
+        "pinned": {},
+        "aggregators": [],
+        "checked_snapshots": [],
+        "missing_indices": [],
+        "missing_pin_snapshots": [],
+        "missing_aggregator_snapshots": [],
+        "missing_aggregator_pins": [],
+        "errors": [],
+        "required_assets": [],
+        "shared_assets": {},
+        "missing_assets": [],
+        "orphan_assets": [],
+    }
+    retained: dict[str, set[str]] = {a: set() for a in SUPPORTED_ARCHES}
+    for doc in snapshots_docs:
+        if not isinstance(doc, dict):
+            report["errors"].append("snapshots index no es objeto")
+            continue
+        arch = doc.get("arch")
+        if arch not in SUPPORTED_ARCHES:
+            report["errors"].append(f"snapshots index con arch inválido: {arch!r}")
+            continue
+        for entry in doc.get("snapshots", []):
+            if isinstance(entry, dict) and entry.get("snapshot"):
+                retained[arch].add(entry["snapshot"])
+
+    # Pins vigentes: protegen sus snapshots; fail-closed si faltan.
+    pinned_labels: dict[str, dict[str, list[str]]] = {
+        a: {} for a in SUPPORTED_ARCHES}
+    pin_aggregator_ids = set()
+    for _path, pin in pin_docs:
+        if pin_is_expired(pin, today):
+            continue
+        name = pin["pin"]
+        if isinstance(pin.get("aggregator"), dict):
+            pin_aggregator_ids.add(pin["aggregator"]["id"])
+        for arch, entry in sorted((pin.get("snapshots") or {}).items()):
+            sid = entry["snapshot"]
+            pinned_labels[arch].setdefault(sid, []).append(name)
+    for arch, by_sid in pinned_labels.items():
+        report["pinned"][arch] = {sid: sorted(names)
+                                  for sid, names in sorted(by_sid.items())}
+        for sid in by_sid:
+            if sid not in retained[arch]:
+                report["missing_pin_snapshots"].append(f"{arch}/{sid}")
+            retained[arch].add(sid)
+
+    # Agregadores retenidos: sus inputs deben estar retenidos.
+    aggregator_required: dict[str, set[str]] = {
+        a: set() for a in SUPPORTED_ARCHES}
+    for path, doc in aggregator_docs:
+        try:
+            sids = aggregator_sids(doc, str(path))
+        except FlakeError as exc:
+            report["errors"].append(f"{path}: {exc}")
+            continue
+        aid = str(doc.get("id", ""))
+        report["aggregators"].append(
+            {"source": str(path), "id": aid,
+             "snapshots": sids,
+             "pinned": aid in pin_aggregator_ids})
+        for arch, sid in sids.items():
+            aggregator_required[arch].add(sid)
+            if sid not in retained[arch]:
+                report["missing_aggregator_snapshots"].append(
+                    f"{arch}/{sid} ({path})")
+            retained[arch].add(sid)
+    agg_by_id = {str(doc.get("id", "")): doc for _p, doc in aggregator_docs}
+    report["missing_aggregator_pins"] = sorted(
+        aid for aid in pin_aggregator_ids if aid not in agg_by_id)
+    # Coherencia pin de agregador <-> documento del agregador retenido.
+    for _path, pin in pin_docs:
+        if pin_is_expired(pin, today) or not isinstance(
+                pin.get("aggregator"), dict):
+            continue
+        aid = pin["aggregator"]["id"]
+        doc = agg_by_id.get(aid)
+        if doc is None:
+            continue
+        try:
+            doc_sids = aggregator_sids(doc)
+        except FlakeError:
+            continue
+        for arch, sid in doc_sids.items():
+            pin_sid = ((pin.get("snapshots") or {}).get(arch) or {}).get(
+                "snapshot")
+            if pin_sid is not None and pin_sid != sid:
+                report["errors"].append(
+                    f"pin {pin['pin']} aggregator {aid[:12]}: snapshot "
+                    f"{arch}={pin_sid[:12]} != {sid[:12]} del agregador")
+
+    report["retained"] = {a: sorted(sids) for a, sids in retained.items()}
+
+    if narinfo_index_dir is not None:
+        narinfo_index_dir = Path(narinfo_index_dir)
+        url_sources: dict[str, set[str]] = {}
+        required_keys: dict[str, set[str]] = {}
+        for arch in SUPPORTED_ARCHES:
+            for sid in sorted(retained[arch]):
+                label = f"{arch}/{sid}"
+                is_required = (sid in pinned_labels[arch]
+                               or sid in aggregator_required[arch])
+                try:
+                    res = snapshot_nar_urls(
+                        narinfo_index_dir, arch, sid,
+                        require_index=not allow_missing_indices or is_required)
+                except FlakeError as exc:
+                    if is_required:
+                        report["errors"].append(str(exc))
+                    else:
+                        report["missing_indices"].append(label)
+                    continue
+                if not res["present"]:
+                    report["missing_indices"].append(label)
+                    continue
+                report["checked_snapshots"].append({
+                    "arch": arch, "sid": sid, "paths": res["paths"],
+                    "urls": len(res["urls"]),
+                    "missing_refs": len(res["missing_refs"]),
+                })
+                if res["missing_refs"]:
+                    report["errors"].append(
+                        f"{label}: {len(res['missing_refs'])} referencias sin "
+                        "narinfo en el índice archivado")
+                for url in res["urls"]:
+                    url_sources.setdefault(url, set()).add(label)
+                    try:
+                        key = url_to_asset_key(url)
+                    except FlakeError as exc:
+                        report["errors"].append(str(exc))
+                        continue
+                    required_keys.setdefault(key, set()).add(label)
+        report["required_assets"] = sorted(required_keys)
+        report["shared_assets"] = {
+            key: sorted(labels)
+            for key, labels in sorted(required_keys.items())
+            if len(labels) > 1
+        }
+        if assets is not None:
+            required = set(required_keys)
+            report["missing_assets"] = sorted(required - assets)
+            report["orphan_assets"] = sorted(assets - required)
+
+    for key in ("errors", "missing_pin_snapshots",
+                "missing_aggregator_snapshots", "missing_assets"):
+        if report[key]:
+            report["ok"] = False
     return report
 
 

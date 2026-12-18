@@ -167,8 +167,41 @@ ver `docs/FLAKE-DESIGN.md`.
 
 Límites de esa validación: corre en runner Linux x86_64 (no es Android real:
 no ejercita Bionic/SELinux/seccomp); `aarch64-android` se evalúa en metadata y
-solo se costruye x86_64 contra el store lógico; el build depende de que la
+solo se construye x86_64 contra el store lógico; el build depende de que la
 cache firmada esté poblada y de `trusted-public-keys`.
+
+Ampliaciones de `ci/flake-remote-official.sh` y tests estáticos (implementadas
+en el repo; **no hay todavía run de CI que las haya ejecutado**, no se afirma
+PASS de runs no lanzados):
+
+- **Coherencia del agregador vigente**: compara cada input de
+  `termux-multiarch-latest.json` con `remote-state-<arch>.json` (snapshot,
+  sha256, tamaño, narHash y URL), exige que el snapshot siga retenido en
+  `snapshots-<arch>.json`, verifica la firma `.sig` del tarball del agregador
+  y valida el agregador extraído con `gen-remote-flake.py validate`
+  (`id` determinista, `flake.nix`/`flake.lock`/`remote-flake.json` y narHash
+  por input coherentes). Una referencia ausente o incoherente es `FAIL`; no
+  poder descargar metadatos es `SKIP` honesto.
+- **Histórico de versión distinta**: busca en los catálogos retenidos
+  (`catalog-x86_64-<sid>.tsv`) un paquete cuya versión en el snapshot vigente
+  difiera de un snapshot anterior (`old_ver != new_ver`, store paths
+  distintos). Bloquea el snapshot antiguo en un `flake.lock` (URL inmutable +
+  `narHash=NAR`), comprueba que su índice narinfo archivado contiene el path
+  histórico y evalúa/realiza las packages exactas desde store limpio con la
+  cache firmada, verificando que la versión nueva no sustituye a la antigua.
+  Si no existe par con versiones distintas o falta el NAR/narinfo se reporta
+  `SKIP` honesto (no PASS falso).
+- **Input `git+https://` explícito**: proyecto externo con input
+  `git+https://github.com/NixOS/templates` (sobrescribible con
+  `FLAKE_REMOTE_GIT_HTTPS_REPO`); `nix flake lock` debe fijar `type=git`,
+  `rev` de 40 hex y `narHash` SRI. Error de red/rate limit o timeout es
+  `SKIP` honesto; un lock sin esos campos es `FAIL`.
+- **Publicación/orden independiente**: los tests unitarios
+  (`tests/test_retention_audit.py`) simulan dos actualizaciones independientes
+  (x86_64/aarch64) en órdenes distintos: el `flake.lock` y el `id` finales son
+  idénticos e independientes del orden (update conmuta), y un `flake.lock`
+  manipulado es rechazado por `validate`. La actualización real de una sola
+  arquitectura sigue en la sección 6 del script.
 
 ## Pins y retención (B13/B14 y ventana de 20)
 
@@ -200,6 +233,44 @@ cache firmada esté poblada y de `trusted-public-keys`.
   - `scripts/verify-pins.py` hace la misma comprobación en modo standalone
     (pins + índices de narinfos descargados + lista de assets), reportando
     `PASS`/`SKIP` caducado/`FAIL` NAR ausente.
+
+### Auditoría de referencias y retención (agregadores, snapshots, narinfos, NAR)
+
+Política aplicada por scripts y publicación:
+
+- **Pins de agregador**: `gen-remote-flake.py pin --aggregator-file
+  termux-multiarch-latest.json` añade al pin el bloque `aggregator`
+  (`id`, `sha256`, `size`, `narHash`, `url`) y deriva los snapshots de sus
+  inputs; un pin de agregador protege también los snapshots de sus inputs.
+- **`prune-snapshots.py`**: conserva los snapshots de la ventana de 20,
+  los de pins vigentes y los inputs de agregadores retenidos
+  (`--aggregator-file`, p. ej. el `termux-multiarch-latest.json` vigente que
+  `scripts/publish-cache.sh` descarga antes de podar). Si un pin o agregador
+  vigente referencia un snapshot ausente del índice, aborta rc=4
+  (fail-closed); nunca borra un snapshot alcanzable por un agregador retenido.
+- **`prune-index.py`**: además del checkpoint, protege el cierre de
+  referencias de los snapshots retenidos/pinneados que se pasen como
+  `--protected-narinfo-index narinfo-index-<arch>-<sid>.tar.gz`; solo elimina
+  narinfos históricos con referencias colgantes que no sean alcanzables por
+  ninguna raíz protegida, y un cierre protegido roto sigue siendo error.
+- **`audit-retention.py`**: calcula el cierre de referencias de snapshots y
+  agregadores retenidos sobre `narinfo-index-<arch>-<sid>.tar.gz`, exige
+  coherencia pin/agregador/snapshot retenido, y con `--assets-file` separa NAR
+  requeridos, compartidos entre snapshots y huérfanos no alcanzables por
+  ningún snapshot/agregador retenido (`--orphans-out` es el plan de poda que
+  una limpieza externa puede aplicar; el script no borra assets por sí solo).
+  Un NAR compartido por un snapshot pinneado nunca entra en el plan de poda.
+- **Publicación**: `publish-cache.sh` protege el agregador vigente al podar
+  snapshots; la limpieza de narinfos no rompe cierres retenidos y los NAR
+  siguen siendo inmutables por `FileHash`. La poda real de NAR huérfanos de
+  Releases no es automática en GitHub Actions (los shards se conservan); si se
+  aplica, debe hacerse solo con la lista `--orphans-out` de una auditoría
+  completa de los snapshots/agregadores retenidos y nunca sobre NAR
+  compartidos.
+- Tests offline (`tests/test_retention_audit.py`): fixtures demuestran que un
+  NAR compartido por un snapshot fijado no se borra y un huérfano sí se puede
+  podar; `prune-index` conserva el cierre de un snapshot retenido y poda un
+  histórico colgante; un pin/agregador ausente es fail-closed.
 - Límites honestos: **el pin no promete reproducibilidad indefinida**. Protege
   los artefactos de metadatos/flake de la ventana de 20 snapshots, pero:
   - los NAR viven en Releases `nar-<arch>-<run>-<shard>`; no hay GC/borrado
@@ -304,4 +375,9 @@ Alternativas concretas:
   solo se evalúa su metadata y se construye x86_64 desde la cache.
 - `narHash` se calcula en Python puro; el script de CI lo contrasta contra el
   `narHash` que produce Nix 2.36 al bloquear/conocer los tarballs publicados.
-  Hasta ese run no hay evidencia de ejecución del camino completo remoto.
+  Último run registrado antes de estas ampliaciones (`remote-flake`
+  `50210051238`, `FAILS=0 SKIPS=0`); las pruebas nuevas de versión histórica
+  distinta, `git+https` explícito y coherencia/auditoría de agregador están
+  implementadas y cubiertas por tests offline, pero **su ejecución real en CI
+  queda pendiente** de lanzar `gh workflow run remote-flake.yml` tras
+  fusionar.
