@@ -37,7 +37,7 @@ on:
   workflow_dispatch:
     inputs:
       api_level:
-        description: 'API level del sistema (33 = Android 13; 35 = Android 15)'
+        description: 'API level del sistema: entero o decimal con punto (p. ej. 33, 35, 36.1, 37.0)'
         default: '33'
         required: false
       page_size:
@@ -151,9 +151,11 @@ jobs:
         run: |
           set -euo pipefail
           API="$ANDROID_API"
-          case "$API" in
-            ''|*[!0-9]*) echo "api_level inválido: '$API'" >&2; exit 2 ;;
-          esac
+          if ! printf '%s' "$API" | grep -Eq '^([1-9][0-9]?)(\.[0-9]+)?$'; then
+            echo "api_level inválido: '$API' (esperado API 1-99 entero o decimal con punto, p. ej. 33, 35, 36.1, 37.0)" >&2
+            exit 2
+          fi
+          API_MAJOR="${API%%.*}"
           case "$PAGE_SIZE" in
             4k)
               IMAGE_TAG="google_apis"
@@ -163,7 +165,9 @@ jobs:
               # Las imágenes 16 KB del emulador son la variante ps16k de
               # Android 15 (API 35) o superior. x86_64 no soporta 16 KiB de
               # forma nativa: la imagen emula el kernel con page_size_emulation.
-              if [ "$API" -lt 35 ]; then
+              # La comparación usa solo la parte mayor para admitir API
+              # decimales de preview (36.1, 37.0).
+              if [ "$API_MAJOR" -lt 35 ]; then
                 echo "page_size=16k requiere api_level >= 35 (imagen google_apis_ps16k de Android 15+); recibido api_level=$API" >&2
                 exit 1
               fi
@@ -283,6 +287,8 @@ jobs:
             echo "== AVD host shell: $(date -u +%FT%TZ 2>/dev/null || true)"
             echo "PAGE_SIZE=$ACTUAL (esperado=$PAGE_SIZE_BYTES, solicitado=$PAGE_SIZE)"
             echo "arch=$(timeout 30 adb shell uname -m 2>/dev/null | tr -d '\r\n' || true)"
+            echo "kernel=$(timeout 30 adb shell uname -r 2>/dev/null | tr -d '\r\n' || true)"
+            echo "fingerprint=$(timeout 30 adb shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r\n' || true)"
             echo "sdk=$(timeout 30 adb shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r\n' || true)"
             echo "release=$(timeout 30 adb shell getprop ro.build.version.release 2>/dev/null | tr -d '\r\n' || true)"
           } | tee -a "$RUNNER_TEMP/pagesize.log"
@@ -634,6 +640,47 @@ jobs:
           timeout 20 adb shell dmesg > "$RUNNER_TEMP/dmesg.txt" 2>&1 || true
           timeout 20 adb shell getprop > "$RUNNER_TEMP/getprop.txt" || true
           timeout 30 adb shell dumpsys package com.termux > "$RUNNER_TEMP/termux-package.txt" || true
+
+      - name: "Fail-closed: no kernel panic/AVD kill in logs"
+        if: always() && !cancelled()
+        run: |
+          set -uo pipefail
+          # emulator.log (kernel con -show-kernel) y logcat.txt (lmkd/kills)
+          # son obligatorios: sin ellos no se puede descartar BUG/panic ni
+          # kill de com.termux (fail-closed, sin PASS falso). dmesg.txt se
+          # revisa si existe.
+          for required in emulator.log logcat.txt; do
+            if [ ! -s "$RUNNER_TEMP/$required" ]; then
+              echo "FAIL: falta o está vacío $RUNNER_TEMP/$required; no se puede descartar kernel BUG/panic ni kill de com.termux (fail-closed)" >&2
+              exit 1
+            fi
+          done
+          logs=("$RUNNER_TEMP/emulator.log" "$RUNNER_TEMP/logcat.txt")
+          if [ -f "$RUNNER_TEMP/dmesg.txt" ]; then
+            logs+=("$RUNNER_TEMP/dmesg.txt")
+          fi
+          fail=0
+          # Solo tags lmkd/lowmemorykiller con padding variable (p. ej.
+          # "I lmkd    : Reclaim 'com.termux'") y OOM del kernel; no cualquier
+          # línea de ActivityManager que mencione com.termux.
+          lmk_re='(lowmemorykiller|lmkd)[[:space:]]*:.*(Kill(ing|ed)?|Reclaim)[^[:alnum:]_]*com\.termux'
+          oom_re='Killed process [0-9]+ \(com\.termux\)'
+          for log in "${logs[@]}"; do
+            if grep -Eq 'kernel BUG at|Kernel panic|mm/internal\.h' "$log"; then
+              echo "FAIL: $log contiene kernel BUG/panic de la emulación (no es PASS)" >&2
+              grep -En 'kernel BUG at|Kernel panic|mm/internal\.h' "$log" | tail -n 20 >&2 || true
+              fail=1
+            fi
+            if grep -Eiq "$lmk_re" "$log" || grep -Eq "$oom_re" "$log"; then
+              echo "FAIL: $log contiene kill/Reclaim de com.termux (lmkd/lowmemorykiller/OOM; no es PASS)" >&2
+              grep -Ein "$lmk_re|$oom_re" "$log" | tail -n 20 >&2 || true
+              fail=1
+            fi
+          done
+          if [ "$fail" -ne 0 ]; then
+            exit 1
+          fi
+          echo "PASS: emulator.log/logcat.txt/dmesg.txt sin kernel BUG/panic ni kill de com.termux"
 
       - name: Upload evidence
         if: always()

@@ -1,0 +1,206 @@
+# Emulación 16 KiB en `android-emulator`: estado, análisis de kernels y experimento CI
+
+Corte 2026-12-18. Este documento describe el estado **real** del AVD x86_64 con
+páginas de 16 KiB, por qué falla la imagen API 35 actual, qué imágenes de API
+con punto (`36.1`, `37.0`, …) deben probarse y cómo el workflow
+`.github/workflows/android-emulator.yml` ejecuta el experimento de forma
+fail-closed. **No se declara ningún resultado de un run que todavía no se ha
+ejecutado**: los resultados nuevos se anotarán en `PROGRESS.md` /
+`docs/TESTING-RESULTS.md` / `docs/ANDROID-VALIDATION.md` cuando existan logs.
+
+## Estado actual (API 35, imagen `google_apis_ps16k`)
+
+Evidencia archivada en `docs/evidence/16k/`:
+
+| Run | Configuración | Resultado |
+| --- | --- | --- |
+| `50217694942` | `mode=smoke`, 16 KiB, APK Termux master `e2b18af4…` | **success `FAILS=0`** (`manual=0`; `PAGE_SIZE=16384`, Nix 2.36) |
+| `50241136261` | `mode=full`, 16 KiB, `-memory 3072` | failure antes de la matriz: `lowmemorykiller: Kill 'com.termux'` (RSS 119 MB) al arrancar |
+| `50241988373` | `mode=full`, 16 KiB, `-memory 6144`, 30 s de asentamiento y `-show-kernel` | **failure**: 69 PASS en Fases A/B/C y **kernel BUG** al ejecutar `nix flake check local trivial` |
+
+Datos del run `50241988373` (`docs/evidence/16k/pagesize-50241988373.log`,
+`full-50241988373.log`, `panic-50241988373.txt`):
+
+- AVD API 35 `google_apis_ps16k` x86_64, `PAGE_SIZE=16384` (confirmado).
+- Kernel `6.6.50-android15-8-g8adecb593e9b-ab12525588` con `page_shift=14`
+  (emulación de páginas de 16 KiB en x86_64): líneas `Linux version ...` y
+  `Command line: ... page_shift=14 ...` presentes en
+  `panic-50241988373.txt`.
+- `full-50241988373.log` termina en `== nix flake check local trivial` tras
+  69 PASS; `panic-50241988373.txt` (46 líneas, extracto de `emulator.log` con
+  `-show-kernel`) contiene exactamente al inicio:
+
+```
+[  275.362834] RIP: 0010:vma_expand+0x249/0x260
+...
+[  275.384206] Kernel panic - not syncing: Fatal exception
+```
+
+y después el arranque del kernel tras el reinicio (`Linux version ...`,
+`Command line: ... page_shift=14 ...`). El extracto archivado **no** incluye
+`kernel BUG at mm/internal.h:1340!`, ni el stack de llamadas
+(`setup_arg_pages`, `load_elf_binary`, `bprm_execve`, `__x64_sys_execve`): esas
+líneas son del diagnóstico reportado, no están en el archivo archivado y no se
+citan como si lo estuvieran.
+
+Diagnóstico reportado (no verificable en `panic-50241988373.txt`): BUG de la
+emulación x86_64 16 KiB por la aserción `MAS_BUG_ON` de `vma_iter_config()` en
+`mm/internal.h:1340` desde `setup_arg_pages()` al preparar la pila de `execve`
+de `bash`; **no** es una aserción `FAIL` del producto ni un OOM. Con 3072 MB el
+problema era lmkd; con 6144 MB se alcanza el flujo normal y el kernel paniquea
+de forma determinista. `dmesg` bajo `run-as` está denegado por SELinux
+(`klogctl: Permission denied`), por eso `-show-kernel` es necesario para
+capturar la traza en `emulator.log`.
+
+Conclusión honesta: en API 35 `google_apis_ps16k`, `mode=full` 16 KiB **no
+pasa**; el `mode=full` completo en 16 KiB sigue pendiente de una imagen con un
+kernel sin esa aserción (o de aarch64 real).
+
+## Análisis de kernels por imagen de API
+
+Datos de imagen/kernel verificados hasta el corte (no sustituyen a la
+ejecución del experimento):
+
+| Imagen `google_apis_ps16k;x86_64;android-…` | Kernel esperado | `vma_iter_config` / `MAS_BUG_ON` | Emulador mínimo |
+| --- | --- | --- | --- |
+| `android-35` | `6.6.50-android15` (confirmado en `50241988373`: `panic-50241988373.txt` con `Linux version` y `Command line: ... page_shift=14`; `pagesize-50241988373.log` no trae `kernel=`) | Conserva la aserción: kernel panic en `mode=full` | — |
+| `android-36` | `6.6.66` (esperado; confirmar con `uname -r`) | Conserva `MAS_BUG_ON`: mismo riesgo de BUG, no es la vía esperada | — |
+| `android-36.1` | `6.12.x` (**probable**, esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador `>= 35.4.9` |
+| `android-37.0` | `6.12.x` (esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador `>= 37.2.11` |
+| `android-37.2` | `6.12.x` (esperado; confirmar con `uname -r`) | En 6.12 `vma_iter_config` ya no tiene la aserción | emulador último estable |
+
+El workflow instala el paquete `emulator` último estable del SDK (no fija
+versión); con el estado de release notes verificado el 2026-12-18 la rama
+estable incluye 37.3.x, que cumple los mínimos anteriores. No se fija versión
+salvo que un run demuestre que hace falta.
+
+El workflow ahora acepta `api_level` entero 1–99 o decimal con punto y construye
+`AVD_IMAGE=system-images;android-${API};google_apis_ps16k;x86_64` tal cual
+(p. ej. `android-36.1`). `pagesize.log` registra además `kernel=` (`uname -r`)
+y `fingerprint=` (`ro.build.fingerprint`) junto a `arch`, `sdk` y `release`,
+para distinguir sin ambigüedad kernels 6.6 de 6.12 en el artefacto. El kernel
+6.12 esperado **no** es un PASS automático del workflow: se verifica
+manualmente en `pagesize.log` del run como criterio de aceptación (el step
+fail-closed solo comprueba ausencia de BUG/panic/kill en los logs).
+
+## Riesgo de lmkd (no se oculta)
+
+En imágenes `ps16k` x86_64 36/37 con ~3 GB de RAM hay un riesgo reportado
+upstream de que `lmkd` mate `com.termux` (como ya pasó en `50241136261` con
+API 35 y 3072 MB). El workflow ya usa `-memory 6144` en 16 KiB, espera 30 s de
+asentamiento tras el arranque y conserva `-show-kernel`. No se reduce memoria
+ni se silencia el kill: `Collect evidence` (`if: always()`) genera
+`logcat.txt`/`dmesg.txt` antes del step final fail-closed, y ese step revisa
+`emulator.log`, `logcat.txt` y `dmesg.txt` (si existe) buscando
+`kernel BUG at`, `Kernel panic`, `mm/internal.h`, `lowmemorykiller`/`lmkd` y
+kills/`Reclaim` de `com.termux` (solo tags `lmkd`/`lowmemorykiller` con padding
+variable y OOM del kernel `Killed process N (com.termux)`; una mención de
+`ActivityManager` a `com.termux` no dispara el FAIL). Falla si aparece
+cualquiera de ellos y también si falta o está vacío `emulator.log` o
+`logcat.txt` (fail-closed, sin PASS falso).
+
+## Alternativas descartadas
+
+- **Alterar el kernel** (p. ej. `panic_on_oops=0`, desactivar
+  `page_size_emulation`, parches al GKI): cambiaría el objeto de validación y
+  podría convertir un BUG del kernel en corrupción silenciosa o un PASS falso.
+  No se añaden flags que alteren el kernel; `-show-kernel`, `-memory 6144` y
+  `-accel on` se mantienen.
+- **Ocultar o reclasificar el fallo** (ignorar `mm/internal.h`/panic, marcar
+  SKIP, reintentar hasta pasar, o considerar éxito los 69 PASS previos): el
+  `mode=full` no completó `nix flake check local trivial`, así que no es PASS.
+- **Asumir que API 36 arregla el BUG**: API 36 usa 6.6.66, que conserva
+  `MAS_BUG_ON`; la vía esperada es 6.12 (API 36.1/37.x), a confirmar con el
+  experimento.
+- **Usar el teléfono físico o DroidLoom en lugar del AVD**: decisión del
+  usuario 2026-12-14 (M11), la matriz funcional va por CI con AVD; el teléfono
+  físico queda para SELinux/seccomp reales, no como laboratorio por defecto.
+- **Validar en aarch64 real**: no hay dispositivo aarch64 16 KiB disponible;
+  x86_64 `ps16k` **emula** 16 KiB (`page_shift=14`) y no modela el kernel de un
+  teléfono real. El resultado del experimento no se extrapola a aarch64.
+
+## Experimento CI exacto a ejecutar
+
+No se lanza `workflow_dispatch` ni push desde la sesión que preparó este
+cambio. Cuando se lance, los inputs deben ser exactamente:
+
+- `mode=full`
+- `api_level=36.1`
+- `page_size=16k`
+- `termux_apk_source=master`
+- `termux_app_commit=e2b18af452cd4a67e349e85a2de74b226613717b` (default pineado)
+- `release_tag=m13` (default) o el release vigente que se indique; no afecta a
+  la comprobación de kernel.
+
+Fallback documentado si `android-36.1` no está disponible en el repositorio
+del SDK: repetir con `api_level=37.0` (requiere emulador `>= 37.2.11`, que el
+runner instala como último estable) y, si hiciera falta, `api_level=37.2`.
+Cada intento debe registrar `pagesize.log` con `kernel=` y `fingerprint=`.
+
+## Criterios PASS / FAIL del experimento
+
+PASS solo si se cumplen **todos**:
+
+1. El step `Verify AVD page size` termina con `PAGE_SIZE=16384` dentro del AVD
+   y, en revisión manual del `pagesize.log` del run, `kernel=6.12.x` (no
+   `6.6.x`) y el `fingerprint`/`sdk` corresponden a la imagen solicitada. El
+   workflow registra `kernel=` y `fingerprint=` pero no convierte el kernel
+   6.12 en PASS automático; esa comprobación es criterio manual del run.
+2. `emulator.log`, `logcat.txt` y `dmesg.txt` (si existe) existen y el step
+   fail-closed confirma que no contienen `kernel BUG at`, `Kernel panic`,
+   `mm/internal.h`, `lowmemorykiller`/`lmkd` ni kills de `com.termux`.
+3. El modo `full` termina con `FAILS=0` y la matriz completa incluye
+   `nix flake check local trivial` ejecutado sin crash (no vale quedarse en los
+   69 PASS previos al check).
+4. La APK master se construyó/verificó en el run (ELF LOAD ≥16 KiB, bootstrap
+   `2026.02.12-r1`, `zipalign -P 16`) y `termux_apk_source=master` no usó el
+   fallback `run-as`.
+
+Es FAIL si:
+
+- El kernel reportado es 6.6.x (imagen API 35/36), aunque el run llegue a
+  ejecutar parte de la matriz.
+- Aparece kernel BUG/panic, `mm/internal.h`, o lmkd/lowmemorykiller mata
+  `com.termux` (en `emulator.log`, `logcat.txt` o `dmesg.txt`).
+- Falta o está vacío `emulator.log`/`logcat.txt`, o falta `PAGE_SIZE=16384`
+  (fail-closed, sin PASS falso).
+- El job falla por una aserción de la matriz, un paso de red/build/APK o
+  infraestructura; se reporta como FAIL con su causa, no se confunde con PASS.
+- `nix flake check local trivial` no llega a ejecutarse/completarse.
+
+Un PASS del experimento será válido **para esa imagen x86_64 emulando 16 KiB
+con emulador último estable**; no demuestra Android 15 API 35 ni un kernel de
+dispositivo aarch64 real, ni el flujo con la APK oficial v0.118.3 (B22).
+
+## Límites
+
+- **Emulación, no dispositivo**: `page_shift=14` en x86_64 emula páginas de
+  16 KiB; la imagen `ps16k` y el kernel GKI de emulador no equivalen al kernel
+  de un teléfono Android real ni a Android 15 API 35.
+- **No valida aarch64 real**: la alineación ELF ≥16 KiB de la APK master se
+  verifica estáticamente por ABI, pero la ejecución 16 KiB en aarch64 real
+  sigue pendiente (B22).
+- **API decimal de preview**: `36.1`/`37.x` son versiones de imagen con punto;
+  su disponibilidad y kernel pueden cambiar entre revisiones del SDK/emulador.
+  El `uname -r` y `fingerprint` del run mandan.
+- **Riesgo lmkd**: en 16 KiB emulado con GMS de fondo la presión de memoria es
+  real; un kill de `com.termux` es FAIL (no se oculta con más memoria sin
+  registrarlo ni se interpreta como éxito).
+- **Seccomp/SELinux**: el AVD no reproduce el seccomp del teléfono físico
+  (B20); estas pruebas no sustituyen la validación de dispositivo.
+
+## Fuentes
+
+- Evidencia local del corte: `docs/evidence/16k/README.md`,
+  `docs/evidence/16k/full-50241988373.log`,
+  `docs/evidence/16k/pagesize-50241988373.log`,
+  `docs/evidence/16k/panic-50241988373.txt`; estado en `docs/ANDROID-VALIDATION.md`
+  y `BLOCKERS.md` (B22).
+- Workflow y pasos citados: `.github/workflows/android-emulator.yml`.
+- Documentación Android de páginas de 16 KiB (verificada 2026-12-18):
+  https://developer.android.com/guide/practices/page-sizes
+- Notas de release del Android Emulator (verificadas 2026-12-18; mínimo de
+  RAM de 4 GB para API 37 en 36.6.11, rama estable 37.2/37.3):
+  https://developer.android.com/studio/releases/emulator
+- Issue upstream de Termux sobre soporte 16 KiB (verificado 2026-12-18):
+  https://github.com/termux/termux-app/issues/5156
