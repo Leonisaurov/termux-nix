@@ -405,6 +405,7 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("termux_install.outputs.manual", text)
         self.assertIn("termux-16k-upstream.log", text)
         self.assertIn("bootstrap-device.tar.gz", text)
+        self.assertIn('run-as com.termux mkdir -p files/home', text)
         self.assertIn("find \"$RUNNER_TEMP/bootfix\" -type d -exec chmod u+rwx", text)
         self.assertIn("SMOKE_LOCAL_ONLY=1", text)
         self.assertIn("TERMUX_MANUAL", text)

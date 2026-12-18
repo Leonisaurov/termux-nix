@@ -273,6 +273,9 @@ jobs:
                 | tail -n 40 > "$RUNNER_TEMP/termux-16k-upstream.log" || true
               echo "AVISO: la APK oficial de Termux $TERMUX_APK_VERSION no carga libtermux-bootstrap en 16 KiB (upstream, B22); se valida el bootstrap Nix bajo run-as con prefijo extraido por /system/bin/tar"
               adb push ci/termux-16k-extract.sh /data/local/tmp/termux-16k-extract.sh
+              # files/home puede no existir si la APK crashea antes de crear
+              # sus directorios de datos (carrera observada en 50204613660).
+              adb shell run-as com.termux mkdir -p files/home
               adb shell run-as com.termux cp /data/local/tmp/termux-16k-extract.sh files/home/termux-16k-extract.sh
               # El tar del bootstrap conserva directorios 0555 del store; el
               # tar de toybox como uid de app no puede escribir dentro de un
