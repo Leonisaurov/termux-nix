@@ -65,10 +65,11 @@ python3 - "$registry" "$flake_dir" <<'PY'
 import json, sys
 json.dump({
     "version": 2,
-    "flakes": [{
-        "from": {"type": "indirect", "id": "termux"},
-        "to": {"type": "path", "path": sys.argv[2]},
-    }],
+    "flakes": [
+        {"from": {"type": "indirect", "id": fid},
+         "to": {"type": "path", "path": sys.argv[2]}}
+        for fid in ("termux", "templates")
+    ],
 }, open(sys.argv[1], "w"), indent=2)
 PY
 t0=$(date +%s)

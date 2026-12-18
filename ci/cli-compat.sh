@@ -1071,6 +1071,89 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Compatibilidad legacy: default.nix, shell.nix, NIX_PATH, nix-build, nix-env
+# ---------------------------------------------------------------------------
+legacy_dir="$work/legacy"
+mkdir -p "$legacy_dir"
+cat > "$legacy_dir/default.nix" <<EOF
+{ system ? "$system" }:
+builtins.derivation {
+  name = "cli-compat-legacy-build";
+  inherit system;
+  builder = "/bin/sh";
+  args = [ "-c" "mkdir -p \$out; echo legacy-build-ok > \$out/out.txt" ];
+}
+EOF
+if run 120 nix-build --no-out-link --option sandbox false \
+        --option substituters '' "$legacy_dir/default.nix"; then
+    if [ -s "$OUT" ]; then
+        legacy_out=$(tail -n 1 "$OUT")
+        if [ -f "$legacy_out/out.txt" ] \
+                && [ "$(cat "$legacy_out/out.txt")" = "legacy-build-ok" ]; then
+            pass "nix-build default.nix construye y ejecuta derivación trivial ($legacy_out)"
+        else
+            fail "nix-build no produjo out.txt esperado" "$(last_diag)"
+        fi
+    else
+        fail "nix-build no imprimió el output path" "$(last_diag)"
+    fi
+else
+    fail "nix-build default.nix (rc=$RC)" "$(last_diag)"
+fi
+cp "$legacy_dir/default.nix" "$legacy_dir/shell.nix"
+cat > "$legacy_dir/shell.nix" <<EOF
+{ system ? "$system" }:
+builtins.derivation {
+  name = "cli-compat-legacy-shell";
+  inherit system;
+  builder = "/bin/sh";
+  args = [ "-c" "mkdir -p \$out" ];
+  shellHook = "export LEGACY_SHELL_HOOK=nix-shell-ok";
+}
+EOF
+if run 120 env -i HOME="$tmp" PATH="$PATH" NIX_STORE_DIR="$NIX_STORE_DIR" \
+        NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
+        NIX_LOG_DIR="${NIX_LOG_DIR:-$tmp/nix-log}" \
+        nix-shell "$legacy_dir/shell.nix" --run \
+        'printf "%s" "$LEGACY_SHELL_HOOK"' \
+        && grep -q 'nix-shell-ok' "$OUT"; then
+    pass "nix-shell shell.nix ejecuta --run y shellHook"
+else
+    # Si el entorno del runner no permite nix-shell con derivación trivial,
+    # se documenta como fallo real del comando (no se oculta).
+    fail "nix-shell shell.nix --run (rc=$RC)" "$(last_diag)"
+fi
+nixpath_dir="$work/nixpath/legacy"
+mkdir -p "$nixpath_dir"
+printf '"nixpath-ok"\n' > "$nixpath_dir/default.nix"
+if run 60 env NIX_PATH="legacy=$nixpath_dir" nix-instantiate \
+        --eval --strict -E 'import <legacy>' \
+        && grep -q 'nixpath-ok' "$OUT"; then
+    pass "NIX_PATH resuelve import <legacy> (nix-instantiate)"
+else
+    fail "NIX_PATH import <legacy> (rc=$RC)" "$(last_diag)"
+fi
+legacy_profile="$tmp/legacy-profile"
+if [ -n "$add_dir_path" ] \
+        && run 120 nix-env -p "$legacy_profile" --set "$add_dir_path" \
+        && run 60 nix-env -p "$legacy_profile" -q --out-path \
+        && grep -q "$add_dir_path" "$OUT"; then
+    pass "nix-env --set/-q sobre perfil legacy"
+else
+    fail "nix-env perfil legacy (rc=$RC)" "$(last_diag)"
+fi
+printf '1+41\n:q\n' | NIX_STORE_DIR="$NIX_STORE_DIR" \
+    NIX_STATE_DIR="$NIX_STATE_DIR" NIX_CONF_DIR="$NIX_CONF_DIR" \
+    NIX_LOG_DIR="${NIX_LOG_DIR:-$tmp/nix-log}" \
+    timeout 120 nix repl > "$OUT" 2> "$ERR"
+RC=$?
+if grep -q '42' "$OUT"; then
+    pass "nix repl no interactivo evalúa 1+41 -> 42"
+else
+    fail "nix repl no interactivo (rc=$RC)" "$(last_diag)"
+fi
+
+# ---------------------------------------------------------------------------
 # nix-copy-closure / ssh: no aplicable sin segundo host ni servicio ssh
 # ---------------------------------------------------------------------------
 if command -v nix-copy-closure > /dev/null 2>&1; then

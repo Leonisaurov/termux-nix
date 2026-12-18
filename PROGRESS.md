@@ -3343,3 +3343,97 @@ del kernel panic 16 KiB.
   kernel BUG de `vma_expand` bajo `page_shift=14` es de la emulación x86_64
   16 KiB (no del producto).
 - **Teléfono**: desconectado a propósito; no se inventan mediciones.
+
+## Sesión UX nativa M20 (rama `fix/m20-native-nix-ux`, 2026-12-18)
+
+Objetivo: corregir las regresiones funcionales reportadas por el propietario
+en teléfono físico (flakes/registro/plantillas, Vim/alternatives, enlaces
+colgantes, aviso `nix develop`/`nixpkgs`, red y reconciliación) sin
+reconstruir el catálogo ni el binario Nix.
+
+### Evidencia positiva del propietario en teléfono físico
+
+Comunicada el 2026-12-18 (detalle en `docs/evidence/owner-phone-2026-12-18.md`;
+sin RUN_ID/log de CI adjunto, se registra como observación del propietario, no
+como PASS de CI): con `inputs.termux` apuntando a la ruta local activa y
+`http2=false`/`http-connections=2`, el toolchain se descarga, `nix develop`
+entra y ejecuta `termux-mkShell-ok`, clang está disponible, `nix build`
+termina y `result/bin/tp-c` devuelve `termux-packages C OK`; neovim (~20 s),
+git, `nix shell`, `nix run`, flakes manuales remotos y `nix build` de flake
+remoto (`result/bin/hello`) funcionan.
+
+### Causas raíz confirmadas y correcciones
+
+1. **Registro/ruta obsoleta**: la plantilla apuntaba a
+   `path:.../nix/etc/termux-flake`, que `pkg update` eliminaba al migrar a
+   `current/termux-flake`; el registro no tenía `templates`. Ahora bootstrap y
+   `pkg update` escriben `termux` y `templates` hacia la ruta estable
+   `$PREFIX/nix/etc/termux-flake -> current/termux-flake`, conservando
+   entradas personalizadas y compatibilidad con proyectos antiguos. Las
+   plantillas usan `flake:termux` sin rutas absolutas; `nix flake init` y
+   `nix flake new` usan `templates.default`.
+2. **Lock local vs remoto**: las plantillas no se editan; el lock local usa
+   el registro y el lock portable se obtiene con
+   `nix flake lock --override-input termux <URL inmutable>` (prueba
+   `ci/flake-commands.sh`, `ci/android-m15.sh`).
+3. **`nix develop` y `flake:nixpkgs`**: Nix 2.36 (`develop.cc:649-687`,
+   `installable-flake.cc:nixpkgsFlakeRef`) busca `bashInteractive` en el input
+   `nixpkgs` del proyecto o en el registro. Se expone
+   `legacyPackages.<system>.bashInteractive = bash` en el flake, las
+   plantillas declaran `inputs.nixpkgs.follows = "termux"` (salida admite
+   `nixpkgs`) y no se registra `nixpkgs` globalmente; un `nixpkgs` explícito
+   del proyecto se respeta. Sin reconstruir Nix.
+4. **Red**: se distribuye `http2 = false` y `http-connections = 2` en
+   bootstrap, `nix-bootstrap-init` y `ensure_flake_conf`/reconcile (solo si
+   faltan, con backup `.termux-nix.bak`, respetando `http2`/`http-connections`
+   propios). Tradeoff documentado: más lento en redes ideales, sin cuelgues ni
+   truncados en Android.
+5. **Vim/alternatives**: el postinst upstream exige
+   `[ -x $PREFIX/bin/update-alternatives ]`; el shim solo estaba en
+   `$TOOL_DIR` y no procesaba `--slave`. Ahora se instala en
+   `$PREFIX/bin/update-alternatives` (protegido de la activación), soporta
+   maestros/esclavos, prioridades, `--set`/`--auto`, `--remove/--remove-all`,
+   `--query/--display/--list`, `--refresh-all`, lock, ficheros atómicos y
+   restauración en rollback (`maint_restore_alternatives`). El generador de
+   apps usa `mainProgramPath` real (`vim` -> `libexec/vim/vim`) y genera un
+   envoltorio de enlaces reparados para paquetes cuyo ejecutable principal
+   sale de `bin/` (flujo `nix profile add`/`nix shell`/`nix run termux#vim`
+   sin aviso `skipping dangling symlink`, con `bin/vim`, `rview` y `rvim`).
+6. **Enlaces colgantes**: `scripts/audit-symlinks.py` audita de forma
+   incremental el store existente reutilizando `nix-support`/postinst y
+   clasifica `alternatives-expected`, `broken-relative`, `prefix-dangling`,
+   `store-dangling`, etc., sin modificar el store ni NAR históricos. El caso
+   `vim/bin/rview -> vim` del NAR S1 queda inventariado; el flake expone un
+   envoltorio derivado (artefacto legítimo, trazable) para que Nix `buildenv`
+   no omita esos enlaces en el perfil; no se toca el store original.
+7. **Reconciliación**: `termux-nix doctor`/`reconcile` (script
+   `scripts/termux-nix-reconcile.py`) diagnostica/repara registro, enlace
+   estable, snapshot `current`, `catalog.tsv`, `nix.conf`, plantillas
+   antiguas en `$HOME` (backup `.termux-nix.bak`), shim de alternatives y
+   alternativas sin registrar reejecutando solo la sección generada de su
+   postinst, y enlaces de activación vía motor; idempotente y sin borrar
+   store/perfil/generaciones.
+8. **CLI/docs**: `ci/cli-compat.sh` añade `nix-build default.nix`,
+   `nix-shell shell.nix`, `NIX_PATH`, `nix-env` y `nix repl`;
+   `site/index.html` documenta registro `templates`, `flake:termux`,
+   lock remoto, red conservadora, `doctor/reconcile` y `nixpkgs.follows`;
+   `tests/test_docs_commands.py` verifica los ejemplos contra
+   código/CI. `mode=m15` dejó de reescribir `flake.nix` y ahora valida
+   plantillas locales (registro) y remotas con lock inmutable.
+
+### Pruebas y estado
+
+- `python3 -m unittest tests.test_native_ux tests.test_docs_commands ...`
+  (ver salida en la sesión/commit) y resto de la suite unitaria local; CI
+  real pendiente de publicar snapshot/bootstrap con los cambios de scripts
+  (no se publica desde esta rama concurrente con M20).
+- Límite residual: el NAR S1 original de `vim` conserva `bin/rview -> vim`
+  (inventariado por `scripts/audit-symlinks.py`); el flake expone un
+  envoltorio derivado con enlaces reparados para que `nix profile add`,
+  `nix shell` y `nix run termux#vim` funcionen sin avisos, sin modificar el
+  store ni el NAR histórico. La auditoría incremental permite priorizar la
+  regeneración legítima de cualquier otro paquete afectado. La prueba en
+  teléfono físico de esta rama no se ejecutó (el propietario aportó su
+  observación sobre la corrección mínima); `mode=m15` ampliado (plantillas
+  locales/remotas, `vim`/alternatives) y `reconcile` en AVD quedan para la
+  siguiente publicación/snapshot.

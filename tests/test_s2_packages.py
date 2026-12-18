@@ -676,7 +676,7 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.assertIn("s2-zlib\tzlib\t", s2_index)
         flake = (out / "flake.nix").read_text()
         for needle in ("s2Data", "s2Scripts", "s2HostTools", "mkS2Pkg",
-                       "s2Aliases", "packages = s1Packages // s2Packages;",
+                       "s2Aliases", "basePackages = s1Packages // s2Packages;",
                        "builtins.appendContext", "builtins.deepSeq"):
             self.assertIn(needle, flake)
         # El attr S2 esperado coincide con el calculado offline.
@@ -1212,7 +1212,7 @@ class PublishAndWorkflowTests(unittest.TestCase):
         gen = (ROOT / "scripts" / "gen-flake.py").read_text(encoding="utf-8")
         for needle in ("s2Aliases", "s2Packages.${system} = s2Packages;",
                        "s2Aliases.${system} = s2Aliases;",
-                       "packages = s1Packages // s2Packages;"):
+                       "basePackages = s1Packages // s2Packages;"):
             self.assertIn(needle, gen)
 
 

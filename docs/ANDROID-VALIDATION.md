@@ -372,22 +372,32 @@ catálogo **exclusivamente desde el flake publicado** por
    #hello`, y verifica que el store inicial no trae el toolchain con
    `require-sigs = true`.
 4. Por cada plantilla (`default`, `cxx`, `autotools`, `cmake`, `meson`,
-   `python`): `flake init -t <publicado>#<plantilla>`, `flake lock` con el
-   input reescrito a `tarball+https` (sin registro local, `narHash`),
-   `nix build` y ejecución real. Cubre C/Bionic, C++/libc++, Autoconf/
-   Automake (`autoreconf -fi`+`./configure`+`make install`), CMake real,
-   Meson/Ninja con `recipes.meson` 1.12.1 pin sha256 y Python
-   (`buildPythonApplication`, ejecución directa y por symlink con
-   `readlink`).
+   `python`, `rust`, `go`, `node`, `java`): `nix flake init -t` con el
+   registro local (`termux#<plantilla>`) **sin editar `flake.nix`**,
+   `flake metadata`/`flake lock` local con ruta estable, `nix build` y
+   ejecución real. Además prueba `nix flake init` (default vía `templates`),
+   `nix flake new -t termux#default`/`termux#cxx` y un proyecto remoto con
+   `nix flake lock --override-input termux <URL publicada inmutable>` sin
+   editar la plantilla (lock portable sin rutas del dispositivo). Cubre
+   C/Bionic, C++/libc++, Autoconf/Automake (`autoreconf -fi`+`./configure`+
+   `make install`), CMake real, Meson/Ninja con `recipes.meson` 1.12.1 pin
+   sha256, Python (`buildPythonApplication`, ejecución directa y por symlink
+   con `readlink`), Rust/Go/Node/Java.
 5. Comprueba materialización automática del toolchain desde la cache firmada
    sin `.deb` nuevos, ausencia de `$PREFIX/lib`/RUNPATH ajeno, ejecución con
-   `env -u LD_LIBRARY_PATH`, `nix develop` no interactivo y
+   `env -u LD_LIBRARY_PATH`, `nix develop` no interactivo verificando que
+   `SHELL` es el bash del store, que no aparece
+   `cannot find flake 'flake:nixpkgs'` (gracias a
+   `inputs.nixpkgs.follows = "termux"` y
+   `legacyPackages.<system>.bashInteractive`), y
    `print-dev-env --json` (68 variables), y repite el build comparando
    `outPath`, manifiesto del store idéntico y log sin `downloading`/`copying
-   path`. `NIX_CONFIG` del runner usa `http2=false`, `http-connections=4`,
-   `max-substitution-jobs=4`, `connect-timeout=10`,
+   path`. `NIX_CONFIG` del runner usa `http2=false`, `http-connections=2`,
+   `max-substitution-jobs=1`, `connect-timeout=10`,
    `stalled-download-timeout=30` y `filetransfer-retry-attempts=3`, con
-   `timeout -k`.
+   `timeout -k`; la configuración distribuida del bootstrap incluye
+   `http2=false` y `http-connections=2` (migrables con `pkg update` o
+   `termux-nix reconcile` sin pisar claves personalizadas).
 
 Evidencia vigente: `50198793747` (commit `f5ac066`, bootstrap `m18`,
 `FAILS=0`: flake publicado, C/C++/Autoconf/CMake/Meson, `nix run`, `flake
@@ -407,6 +417,20 @@ expuestas en el flake (`7e14176`/`72fa827`) y **validadas en AVD x86_64**
 checks del catálogo completo y Android 15 16 KiB con flujo normal de Termux
 (B22) siguen pendientes. El teléfono físico aarch64 sí validó la matriz base
 m18 (ver arriba), no así M15/S2-zlib P1/16 KiB.
+
+**Evidencia del propietario en teléfono físico (2026-12-18, rama
+`fix/m20-native-nix-ux`)**: con el input `termux` corregido a la ruta local
+activa y `http2=false`/`http-connections=2`, el propietario confirmó en el
+teléfono físico que el toolchain se descarga, `nix develop` entra y ejecuta
+`termux-mkShell-ok`, `clang` está disponible, `nix build` termina y
+`result/bin/tp-c` devuelve `termux-packages C OK`; también neovim (~20 s),
+git, `nix shell`, `nix run`, flakes manuales con catálogo remoto y
+`nix build` remoto con `result/bin/hello`. No hay RUN_ID/log de CI adjunto:
+se registra como observación del propietario en
+`docs/evidence/owner-phone-2026-12-18.md`, no como PASS de CI; la matriz
+`mode=m15` ampliada (plantillas sin editar, lock remoto, `flake init/new`,
+`doctor` si existe) queda pendiente de publicar snapshot/bootstrap y
+ejecutarse en CI/AVD.
 
 ## Estado de plataformas / API y de los scripts nuevos
 

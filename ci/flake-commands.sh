@@ -129,13 +129,14 @@ fi
 registry=$tmp/flake-registry.json
 python3 - "$registry" "$flake_dir" <<'PY'
 import json, sys
-json.dump({
-    "version": 2,
-    "flakes": [{
-        "from": {"type": "indirect", "id": "termux"},
+entries = []
+for fid in ("termux", "templates"):
+    entries.append({
+        "from": {"type": "indirect", "id": fid},
         "to": {"type": "path", "path": sys.argv[2]},
-    }],
-}, open(sys.argv[1], "w"), indent=2)
+    })
+json.dump({"version": 2, "flakes": entries},
+          open(sys.argv[1], "w"), indent=2)
 PY
 if nix_cmd "$cmd_timeout" flake metadata --json --offline \
         --option flake-registry "$registry" termux \
@@ -698,6 +699,14 @@ if "termux" not in text:
     raise SystemExit("plantilla sin input/referencia termux")
 if "android" not in text.lower():
     raise SystemExit("plantilla sin system Android")
+if 'inputs.termux.url = "flake:termux";' not in text:
+    raise SystemExit("plantilla debe usar el registro local flake:termux")
+if 'inputs.nixpkgs.follows = "termux";' not in text:
+    raise SystemExit("plantilla sin inputs.nixpkgs.follows = termux")
+if "/data/data/com.termux/files/usr/nix/etc/termux-flake" in text:
+    raise SystemExit("plantilla con ruta absoluta obsoleta del flake local")
+if "inputs.nixpkgs.url" in text:
+    raise SystemExit("plantilla no debe fijar nixpkgs.url")
 patterns = [
     ("glibc", re.compile(r"glibc", re.I)),
     ("ruta host", re.compile(r"/(?:home|root|tmp|Users|workspace|runner)(?:/|\b)")),
@@ -813,6 +822,178 @@ if [ ! -e "$new_dir/flake.lock" ] && [ ! -e "$init_dir/flake.lock" ]; then
     pass "override-input no escribe flake.lock en proyectos de plantilla"
 else
     fail "apareció flake.lock en proyecto de plantilla"
+fi
+
+# 5b. Registro local: nix flake init (default), termux#cxx, nix flake new
+# con el registro que instala Termux Nix (termux y templates).
+reg_init=$tmp/reg-act
+mkdir -p "$reg_init"
+if (cd "$reg_init" && nix_cmd "$cmd_timeout" flake init --offline \
+        --option flake-registry "$registry") > "$tmp/reg-init.out" 2> "$tmp/reg-init.err"; then
+    if [ -f "$reg_init/flake.nix" ] \
+            && cmp -s "$template_src/flake.nix" "$reg_init/flake.nix"; then
+        pass "nix flake init (default via registro templates) copia templates/default"
+    else
+        fail "nix flake init default no copió la plantilla esperada"
+    fi
+else
+    fail "nix flake init default via registro"
+    cat "$tmp/reg-init.err" >&2
+fi
+reg_cxx=$tmp/reg-cxx
+if (cd "$tmp" && nix_cmd "$cmd_timeout" flake new --offline \
+        --option flake-registry "$registry" -t termux#cxx "$reg_cxx") \
+        > "$tmp/reg-new.out" 2> "$tmp/reg-new.err"; then
+    if [ -f "$reg_cxx/flake.nix" ] \
+            && cmp -s "$flake_dir/templates/cxx/flake.nix" "$reg_cxx/flake.nix"; then
+        pass "nix flake new DIR -t termux#cxx (registro local)"
+    else
+        fail "nix flake new -t termux#cxx no copió la plantilla"
+    fi
+else
+    fail "nix flake new -t termux#cxx via registro"
+    cat "$tmp/reg-new.err" >&2
+fi
+reg_init_cxx=$tmp/reg-init-cxx
+mkdir -p "$reg_init_cxx"
+if (cd "$reg_init_cxx" && nix_cmd "$cmd_timeout" flake init --offline \
+        --option flake-registry "$registry" -t termux#cxx) \
+        > "$tmp/reg-icxx.out" 2> "$tmp/reg-icxx.err"; then
+    if [ -f "$reg_init_cxx/flake.nix" ] \
+            && cmp -s "$flake_dir/templates/cxx/flake.nix" "$reg_init_cxx/flake.nix"; then
+        pass "nix flake init -t termux#cxx (registro local)"
+    else
+        fail "nix flake init -t termux#cxx no copió la plantilla"
+    fi
+else
+    fail "nix flake init -t termux#cxx via registro"
+    cat "$tmp/reg-icxx.err" >&2
+fi
+# Lock local con el registro: original indirect + locked path del registro.
+reg_lock=$tmp/reg-lock-proj
+cp -a "$reg_init" "$reg_lock"
+if (cd "$reg_lock" && nix_cmd "$cmd_timeout" flake lock --offline \
+        --option flake-registry "$registry") > "$tmp/reg-lock.out" 2> "$tmp/reg-lock.err"; then
+    if python3 - "$reg_lock/flake.lock" "$flake_dir" <<'PY'
+import json, os, sys
+data = json.load(open(sys.argv[1]))
+nodes = data["nodes"]
+root = nodes[data["root"]]["inputs"]
+node = nodes[root["termux"]]
+if node.get("original", {}).get("type") != "indirect" \
+        or node.get("original", {}).get("id") != "termux":
+    raise SystemExit(f"original inesperado: {node.get('original')!r}")
+np = root.get("nixpkgs")
+if isinstance(np, list):
+    if "termux" not in np:
+        raise SystemExit(f"nixpkgs follows inesperado: {np!r}")
+elif not isinstance(np, str):
+    raise SystemExit(f"nixpkgs sin follows al flake termux: {np!r}")
+if node.get("locked", {}).get("type") != "path":
+    raise SystemExit("termux locked no es path")
+if not str(node.get("locked", {}).get("path", "")).endswith(
+        sys.argv[2].rstrip("/")):
+    raise SystemExit(f"locked.path inesperado: {node.get('locked')!r}")
+PY
+    then
+        pass "flake.lock local: original indirect termux y sigue el registro"
+    else
+        fail "flake.lock local con estructura inesperada"
+    fi
+else
+    fail "nix flake lock local via registro"
+    cat "$tmp/reg-lock.err" >&2
+fi
+# Lock portable con snapshot remoto inmutable: --override-input sin editar
+# la plantilla; el lock resultante no contiene rutas del dispositivo.
+flake_tar=$tmp/flake-snapshot.tar.gz
+tar -czf "$flake_tar" -C "$flake_dir" .
+rem_lock=$tmp/reg-remote-lock
+cp -a "$reg_init" "$rem_lock"
+if (cd "$rem_lock" && nix_cmd "$cmd_timeout" flake lock --offline \
+        --option flake-registry "$registry" \
+        --override-input termux "tarball+file://$flake_tar") \
+        > "$tmp/rem-lock.out" 2> "$tmp/rem-lock.err"; then
+    if python3 - "$rem_lock/flake.lock" "$rem_lock/flake.nix" "$template_src/flake.nix" <<'PY'
+import json, sys
+raw = open(sys.argv[1]).read()
+data = json.loads(raw)
+nodes = data["nodes"]
+root = nodes[data["root"]]["inputs"]
+node = nodes[root["termux"]]
+if node.get("original", {}).get("type") != "indirect" \
+        or node.get("original", {}).get("id") != "termux":
+    raise SystemExit(f"original inesperado: {node.get('original')!r}")
+locked = node.get("locked", {})
+if locked.get("type") != "tarball" or "file://" not in str(locked.get("url")):
+    raise SystemExit(f"locked remoto inesperado: {locked!r}")
+if not str(locked.get("narHash", "")).startswith("sha256-"):
+    raise SystemExit("locked remoto sin narHash")
+if "/nix/etc/termux-flake" in raw or "/data/data/" in raw:
+    raise SystemExit("flake.lock remoto contiene ruta local del dispositivo")
+if open(sys.argv[2], "rb").read() != open(sys.argv[3], "rb").read():
+    raise SystemExit("la plantilla fue editada durante el lock remoto")
+PY
+    then
+        pass "flake.lock remoto inmutable portable sin editar la plantilla"
+    else
+        fail "flake.lock remoto con ruta local o plantilla editada"
+    fi
+else
+    fail "nix flake lock remoto con --override-input"
+    cat "$tmp/rem-lock.err" >&2
+fi
+
+# 5c. bashInteractive compatible en el flake (nix develop sin nixpkgs global).
+if bash_name=$(nix_cmd "$cmd_timeout" eval --offline --raw \
+        "path:$flake_dir#legacyPackages.$system.bashInteractive.name" \
+        2> "$tmp/bashint.err"); then
+    if printf '%s' "$bash_name" | grep -q 'bash'; then
+        pass "legacyPackages.$system.bashInteractive expone bash del catálogo ($bash_name)"
+    else
+        fail "bashInteractive con nombre inesperado: $bash_name"
+    fi
+else
+    fail "nix eval bashInteractive"
+    cat "$tmp/bashint.err" >&2
+fi
+# Un input nixpkgs explícito del proyecto no se pisa con termux.
+explicit=$tmp/explicit-nixpkgs
+mkdir -p "$explicit"
+cat > "$explicit/flake.nix" <<EOF
+{
+  description = "fixture nixpkgs explicito";
+  inputs = {
+    termux.url = "path:$flake_dir";
+    nixpkgs.url = "path:$path_dep";
+  };
+  outputs = { self, termux, nixpkgs }: {
+    value = nixpkgs.value;
+  };
+}
+EOF
+if (cd "$explicit" && nix_cmd "$cmd_timeout" flake lock --offline \
+        --option flake-registry "$registry") > "$tmp/explicit.out" 2> "$tmp/explicit.err"; then
+    if python3 - "$explicit/flake.lock" "$path_dep" "$flake_dir" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+nodes = data["nodes"]
+root = nodes[data["root"]]["inputs"]
+t = nodes[root["termux"]]["locked"]
+n = nodes[root["nixpkgs"]]["locked"]
+if t.get("path", "").rstrip("/") != sys.argv[3].rstrip("/"):
+    raise SystemExit(f"termux inesperado: {t!r}")
+if n.get("path", "").rstrip("/") != sys.argv[2].rstrip("/"):
+    raise SystemExit(f"nixpkgs explicito fue sustituido: {n!r}")
+PY
+    then
+        pass "input nixpkgs explicito se respeta (no se confunde con termux)"
+    else
+        fail "input nixpkgs explicito alterado"
+    fi
+else
+    fail "fixture de nixpkgs explicito"
+    cat "$tmp/explicit.err" >&2
 fi
 
 # ---------------------------------------------------------------------------

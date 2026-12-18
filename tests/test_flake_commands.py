@@ -132,7 +132,12 @@ class ShellScriptStaticTests(unittest.TestCase):
         self.assertIn("no descarga .deb", self.commands)
 
     def test_sin_glibc_ni_dependencia_de_nixpkgs_host(self):
-        self.assertNotIn("nixpkgs", self.commands)
+        # Ya no se usa nixpkgs de host: solo `inputs.nixpkgs.follows` para que
+        # `nix develop` tome bashInteractive del flake termux y un fixture de
+        # input nixpkgs explícito (ruta local) que comprueba que se respeta.
+        self.assertIn('inputs.nixpkgs.follows = "termux"', self.commands)
+        self.assertNotIn("github:NixOS/nixpkgs", self.commands)
+        self.assertNotIn("import <nixpkgs>", self.commands)
         self.assertNotIn("nixpkgs", self.remote)
         self.assertNotIn("glibc", self.remote)
         # En flake-commands, `glibc` sólo aparece como patrón de rechazo de la
@@ -262,6 +267,11 @@ class ShellScriptStaticTests(unittest.TestCase):
         self.assertIn("plantilla sin rutas del host, glibc ni .deb", self.commands)
         self.assertIn("plantilla sin input/referencia termux", self.commands)
         self.assertIn("plantilla sin system Android", self.commands)
+        self.assertIn('inputs.termux.url = "flake:termux";', self.commands)
+        self.assertIn('inputs.nixpkgs.follows = "termux";', self.commands)
+        self.assertIn("nix flake init (default via registro templates)", self.commands)
+        self.assertIn('--override-input termux "tarball+file://$flake_tar"',
+                      self.commands_flat)
 
     def test_remote_fixture_multiarch_y_flujo_lock_update(self):
         self.assertIn("x86_64-android", self.remote)
@@ -343,14 +353,15 @@ class TemplateAndDesignTests(unittest.TestCase):
         self.assertTrue(TEMPLATE.is_file(), TEMPLATE)
         text = TEMPLATE.read_text(encoding="utf-8")
         self.assertNotIn("glibc", text.lower())
-        self.assertNotIn("nixpkgs", text)
+        self.assertNotIn("import <nixpkgs>", text)
         self.assertNotRegex(text, r"/(?:home|root|tmp|Users|workspace|runner)(?:/|\b)")
         self.assertNotIn(".deb", text)
         self.assertIn("x86_64-android", text)
         self.assertIn("termuxpkgs", text)
-        self.assertRegex(text, r'termux\.url\s*=\s*"path:')
-        self.assertIn("/data/data/com.termux/files/usr/nix/etc/termux-flake",
-                      text)
+        self.assertIn('inputs.termux.url = "flake:termux";', text)
+        self.assertIn('inputs.nixpkgs.follows = "termux";', text)
+        self.assertNotIn("/data/data/com.termux/files/usr/nix/etc/termux-flake",
+                         text)
 
     def test_docs_retention_snapshots_y_reproducibilidad(self):
         self.assertIn("Snapshots inmutables, reproducción y retención",

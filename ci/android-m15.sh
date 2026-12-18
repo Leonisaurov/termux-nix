@@ -474,6 +474,72 @@ else
     tail -n 20 "$run_log" 2>/dev/null || true
 fi
 
+# nix flake init / new con el registro local (templates y termux) y plantilla
+# predeterminada Android/Bionic; sin -t usa templates -> templates.default.
+local_tpl_src="$PREFIX/nix/etc/current/termux-flake/templates"
+[ -f "$local_tpl_src/default/flake.nix" ] \
+    || local_tpl_src="$PREFIX/nix/etc/termux-flake/templates"
+init_default="$HOME/android-m15-init-default"
+rm -rf "$init_default"; mkdir -p "$init_default"
+if (cd "$init_default" && timeout -k 10 60 nix flake init \
+        > "$HOME/android-m15-init-default.log" 2>&1) \
+        && [ -f "$init_default/flake.nix" ] \
+        && [ -f "$local_tpl_src/default/flake.nix" ] \
+        && cmp -s "$init_default/flake.nix" "$local_tpl_src/default/flake.nix"; then
+    ok "nix flake init (sin -t) usa templates.default Android/Bionic del registro local"
+else
+    bad "nix flake init sin -t"
+    tail -n 20 "$HOME/android-m15-init-default.log" 2>/dev/null || true
+fi
+new_default="$HOME/android-m15-new-default"
+rm -rf "$new_default"
+if timeout -k 10 60 nix flake new -t termux#default "$new_default" \
+        > "$HOME/android-m15-new-default.log" 2>&1 \
+        && [ -f "$new_default/flake.nix" ] \
+        && [ -f "$local_tpl_src/default/flake.nix" ] \
+        && cmp -s "$new_default/flake.nix" "$local_tpl_src/default/flake.nix"; then
+    ok "nix flake new DIR -t termux#default (registro local)"
+else
+    bad "nix flake new -t termux#default"
+    tail -n 20 "$HOME/android-m15-new-default.log" 2>/dev/null || true
+fi
+init_cxx="$HOME/android-m15-init-cxx"
+rm -rf "$init_cxx"; mkdir -p "$init_cxx"
+if (cd "$init_cxx" && timeout -k 10 60 nix flake init -t termux#cxx \
+        > "$HOME/android-m15-init-cxx.log" 2>&1) \
+        && [ -f "$init_cxx/flake.nix" ] \
+        && [ -f "$local_tpl_src/cxx/flake.nix" ] \
+        && cmp -s "$init_cxx/flake.nix" "$local_tpl_src/cxx/flake.nix"; then
+    ok "nix flake init -t termux#cxx (registro local)"
+else
+    bad "nix flake init -t termux#cxx"
+    tail -n 20 "$HOME/android-m15-init-cxx.log" 2>/dev/null || true
+fi
+
+# termux-nix doctor sobre la instalación real (debe estar sana tras pkg update).
+if ! termux-nix doctor --help >/dev/null 2>&1; then
+    skip "termux-nix doctor no está en el bootstrap publicado (se valida en reconciliación/rama nueva)"
+elif timeout -k 10 60 termux-nix doctor --no-scan-home --json \
+        > "$HOME/android-m15-doctor.json" 2> "$HOME/android-m15-doctor.log"; then
+    if python3 - "$HOME/android-m15-doctor.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
+if not data.get("ok"):
+    raise SystemExit("doctor no ok")
+errors = [i for i in data.get("items", []) if i.get("status") == "error"]
+if errors:
+    raise SystemExit(f"errores: {errors[:3]}")
+PY
+    then
+        ok "termux-nix doctor: registro, snapshot, stable y alternativas consistentes"
+    else
+        bad "termux-nix doctor reporta errores"
+    fi
+else
+    bad "termux-nix doctor falló"
+    tail -n 20 "$HOME/android-m15-doctor.log" 2>/dev/null || true
+fi
+
 # --------------------------------------------------------------- utilidades ---
 check_elf() {
     local label="$1"; shift
@@ -572,16 +638,20 @@ run_elf_output() {
     fi
 }
 
-# Prepara un proyecto desde una plantilla DEL FLAKE PUBLICADO, reescribe el
-# input termux del proyecto a tarball+https (sin registro local ni copia del
-# repo) y fija flake.lock con narHash del snapshot publicado.
+# Prepara un proyecto con la plantilla TAL COMO SE ENTREGA (sin editar
+# flake.nix). mode=local usa el registro local instalado por pkg update
+# (inputs.termux.url = "flake:termux"); mode=remote fija el mismo input a la
+# URL inmutable publicada con --override-input (sin tocar flake.nix), que es
+# la forma portable de obtener un flake.lock sin rutas del dispositivo.
 prep_template() {
-    local tpl="$1" dir="$2"
+    local tpl="$1" dir="$2" mode="${3:-local}"
     rm -rf "$dir"
     mkdir -p "$dir"
-    if ! (cd "$dir" && timeout -k 10 120 nix flake init -t "$FLAKE_URL#$tpl" \
+    local tpl_ref="$FLAKE_URL#$tpl"
+    [ "$mode" = local ] && tpl_ref="termux#$tpl"
+    if ! (cd "$dir" && timeout -k 10 120 nix flake init -t "$tpl_ref" \
             > "$dir.init.log" 2>&1); then
-        bad "nix flake init -t $FLAKE_URL#$tpl"
+        bad "nix flake init -t $tpl_ref"
         tail -n 20 "$dir.init.log" 2>/dev/null || true
         return 1
     fi
@@ -589,44 +659,66 @@ prep_template() {
         bad "nix flake init no creó $dir/flake.nix"
         return 1
     fi
-    if ! python3 - "$dir/flake.nix" "$FLAKE_URL" <<'PY'
-import re
+    if ! python3 - "$dir/flake.nix" <<'PY'
 import sys
 
-path, url = sys.argv[1], sys.argv[2]
-text = open(path, encoding="utf-8").read()
-new, n = re.subn(
-    r'(?m)^(\s*inputs\.termux\.url\s*=\s*)"[^"]*"(;)',
-    lambda m: m.group(1) + '"' + url + '"' + m.group(2),
-    text,
-    count=1,
-)
-if n != 1:
-    raise SystemExit("no se encontró inputs.termux.url en la plantilla")
-if ("android-m15-" + "termuxpkgs") in new or "path:../.." in new:
+text = open(sys.argv[1], encoding="utf-8").read()
+if 'inputs.termux.url = "flake:termux";' not in text:
+    raise SystemExit("la plantilla no usa el registro local flake:termux")
+if 'inputs.nixpkgs.follows = "termux";' not in text:
+    raise SystemExit("la plantilla no sigue nixpkgs -> termux (bashInteractive)")
+if "/data/data/com.termux/files/usr/nix/etc/termux-flake" in text:
+    raise SystemExit("la plantilla referencia la ruta absoluta obsoleta")
+if ("android-m15-" + "termuxpkgs") in text or "path:../.." in text:
     raise SystemExit("la plantilla referencia una copia local prohibida")
-open(path, "w", encoding="utf-8").write(new)
 PY
     then
-        bad "no se pudo fijar inputs.termux.url al flake publicado en $dir/flake.nix"
+        bad "plantilla $tpl inválida o modificada en $dir/flake.nix"
         return 1
     fi
-    if ! (cd "$dir" && timeout -k 10 240 nix flake lock \
-            > "$dir.lock.log" 2>&1); then
-        bad "nix flake lock falló/timeout en $dir"
-        tail -n 20 "$dir.lock.log" 2>/dev/null || true
-        return 1
+    local lock_log="$dir.lock.log"
+    if [ "$mode" = remote ]; then
+        if ! (cd "$dir" && timeout -k 10 240 nix flake lock \
+                --override-input termux "$FLAKE_URL" \
+                > "$lock_log" 2>&1); then
+            bad "nix flake lock remoto falló/timeout en $dir"
+            tail -n 20 "$lock_log" 2>/dev/null || true
+            return 1
+        fi
+    else
+        if ! (cd "$dir" && timeout -k 10 120 nix flake metadata --json \
+                --no-write-lock-file > "$dir.meta.json" 2> "$dir.meta.log") \
+                || ! (cd "$dir" && timeout -k 10 240 nix flake lock \
+                > "$lock_log" 2>&1); then
+            bad "nix flake metadata/lock local falló/timeout en $dir"
+            tail -n 20 "$dir.meta.log" "$lock_log" 2>/dev/null || true
+            return 1
+        fi
     fi
-    if python3 - "$dir/flake.lock" "$FLAKE_URL" <<'PY'
+    if python3 - "$dir/flake.lock" "$FLAKE_URL" "$mode" <<'PY'
 import json
 import sys
 
 raw = open(sys.argv[1], encoding="utf-8").read()
 data = json.loads(raw)
-if "tarball" not in raw or "https://" not in raw:
-    raise SystemExit("flake.lock sin input tarball+https")
-if "/data/data/com.termux/files/usr/nix/etc/termux-flake" in raw:
-    raise SystemExit("flake.lock usa el flake local del registro en vez del publicado")
+mode = sys.argv[3]
+root = data.get("nodes", {}).get(data.get("root", "root"), {}).get("inputs", {})
+if "termux" not in root or "nixpkgs" not in root:
+    raise SystemExit("flake.lock sin inputs termux/nixpkgs")
+nodes = data.get("nodes", {})
+node = nodes.get(root["termux"], {})
+if node.get("original", {}).get("type") != "indirect" \
+        or node.get("original", {}).get("id") != "termux":
+    raise SystemExit("flake.lock original no es indirect termux")
+if mode == "remote":
+    if "tarball" not in raw or "https://" not in raw:
+        raise SystemExit("flake.lock remoto sin input tarball+https")
+    if "/data/data/com.termux/files/usr/nix/etc/termux-flake" in raw:
+        raise SystemExit("flake.lock remoto con ruta local")
+else:
+    locked_path = str(node.get("locked", {}).get("path", ""))
+    if not locked_path.endswith("/nix/etc/termux-flake"):
+        raise SystemExit(f"flake.lock local sin ruta estable: {locked_path!r}")
 if ("android-m15-" + "termuxpkgs") in raw:
     raise SystemExit("flake.lock referencia una copia local prohibida")
 found = False
@@ -642,11 +734,15 @@ while stack:
         stack.extend(cur)
 if not found:
     raise SystemExit("flake.lock sin narHash")
+# La plantilla no se editó para fijar el input remoto.
+if 'inputs.termux.url = "flake:termux";' not in open(
+        sys.argv[1].replace("flake.lock", "flake.nix"), encoding="utf-8").read():
+    raise SystemExit("flake.nix fue editado durante la prueba")
 PY
     then
-        ok "plantilla $tpl: nix flake init + lock contra flake publicado ($dir)"
+        ok "plantilla $tpl ($mode): init sin editar + lock ($dir)"
     else
-        bad "flake.lock de $tpl no fija el flake publicado"
+        bad "flake.lock de $tpl ($mode) inválido"
         return 1
     fi
     return 0
@@ -656,7 +752,8 @@ build_template() {
     local tpl="$1" dir="$2" bin_rel="$3" expected="$4" label="$5"
     local kind="${6:-elf}"
     local attr="${7:-default}"
-    prep_template "$tpl" "$dir" || return 1
+    local mode="${8:-local}"
+    prep_template "$tpl" "$dir" "$mode" || return 1
     local log="$HOME/android-m15-build-$tpl.log"
     local out_file="$HOME/android-m15-build-$tpl.out"
     [ "$attr" = "default" ] || {
@@ -801,13 +898,15 @@ fi
 # devShell + print-dev-env del proyecto de plantilla (desde flake publicado).
 dfile="$HOME/android-m15-devshell.log"
 if timeout -k 15 300 nix develop "path:$proj" --command bash -c \
-        'command -v mkdir >/dev/null && printf "M15_DEV_CC=%s\nM15_DEV_SYSROOT=%s\nM15_DEV_HOOK=%s\nM15_DEV_MKDIR=ok\n" "$CC" "$TERMUXPKGS_SYSROOT" "$shellHook"' \
+        'command -v mkdir >/dev/null && printf "M15_DEV_CC=%s\nM15_DEV_SYSROOT=%s\nM15_DEV_HOOK=%s\nM15_DEV_MKDIR=ok\nM15_DEV_SHELL=%s\n" "$CC" "$TERMUXPKGS_SYSROOT" "$shellHook" "$SHELL"' \
         > "$dfile" 2>&1 \
         && grep -q 'termux-mkShell-ok' "$dfile" \
         && grep -Eq 'M15_DEV_CC=.*nix/store/' "$dfile" \
         && grep -Eq 'M15_DEV_SYSROOT=.*nix/store/' "$dfile" \
-        && grep -q 'M15_DEV_MKDIR=ok' "$dfile"; then
-    ok "nix develop no interactivo (mkShell: bash/coreutils, CC y sysroot del store, shellHook)"
+        && grep -q 'M15_DEV_MKDIR=ok' "$dfile" \
+        && grep -Eq 'M15_DEV_SHELL=.*nix/store/' "$dfile" \
+        && ! grep -q "cannot find flake 'flake:nixpkgs'" "$dfile"; then
+    ok "nix develop no interactivo (mkShell: bash del store, CC y sysroot, sin aviso nixpkgs)"
 else
     bad "nix develop (mkShell) de la plantilla"
     tail -n 30 "$dfile" 2>/dev/null || true
@@ -887,6 +986,23 @@ if [ -n "${c_out:-}" ] && [ -d "$proj" ]; then
     run_elf_output "tp-c (reutilizado)" "$c_out/bin/tp-c" "termuxpkgs-c-ok"
 else
     skip "reutilización del store: no hubo outPath del build principal"
+fi
+
+# Proyecto remoto con lock inmutable, plantilla sin editar (override-input).
+remote_proj="$HOME/android-m15-project-remote"
+if prep_template default "$remote_proj" remote \
+        && timeout -k 15 300 nix build --no-link --print-out-paths \
+            "path:$remote_proj#default" > "$HOME/android-m15-remote.out" 2> "$HOME/android-m15-remote.log"; then
+    remote_out=$(cat "$HOME/android-m15-remote.out")
+    if [ -x "$remote_out/bin/tp-c" ] \
+            && env -u LD_LIBRARY_PATH "$remote_out/bin/tp-c" 2>&1 | grep -q termuxpkgs-c-ok; then
+        ok "plantilla remota inmutable (flake.lock tarball+https, sin editar flake.nix) ejecuta"
+    else
+        bad "plantilla remota inmutable no produjo binario ejecutable ($remote_out)"
+    fi
+else
+    bad "plantilla remota inmutable no construye"
+    tail -n 30 "$HOME/android-m15-remote.log" 2>/dev/null || true
 fi
 
 # ---------------------------------------------------------------- C++ real ----
@@ -1108,6 +1224,77 @@ if catalog_has "openjdk-21" || catalog_has "openjdk-17"; then
     fi
 else
     skip "Java/OpenJDK: openjdk-17/openjdk-21 ausentes del catálogo publicado; no validado"
+fi
+
+# ------------------------------------------ Vim + alternatives + nix shell ----
+if catalog_has "vim"; then
+    vim_log="$HOME/android-m15-vim.log"
+    vim_ok=1
+    if timeout -k 15 300 pkg install vim > "$vim_log" 2>&1; then
+        if command -v vim >/dev/null 2>&1 \
+                && timeout 60 vim --version > "$HOME/android-m15-vim-version.log" 2>&1; then
+            ok "pkg install vim: vim --version responde ($(head -n 1 "$HOME/android-m15-vim-version.log"))"
+        else
+            bad "pkg install vim no dejó vim ejecutable"
+            vim_ok=0
+        fi
+        if [ "$vim_ok" = 1 ]; then
+            vim_test="$HOME/android-m15-vim-edit.txt"
+            rm -f "$vim_test"
+            if timeout 60 vim -Nu NONE -Es \
+                    -c 'call setline(1, "hola-nix")' -c 'wq' "$vim_test" \
+                    >/dev/null 2>&1 && grep -q 'hola-nix' "$vim_test"; then
+                ok "vim edita un archivo real (hola-nix)"
+            else
+                bad "vim no pudo editar un archivo real"
+            fi
+            # Ejecutable secundario creado por alternatives (ex -> libexec/vim/ex).
+            if command -v ex >/dev/null 2>&1 \
+                    && timeout 60 ex --version >/dev/null 2>&1; then
+                ok "alternatives: ejecutable secundario ex disponible"
+            else
+                bad "alternatives: ex no disponible tras pkg install vim"
+            fi
+        fi
+        timeout -k 15 180 pkg remove vim >> "$vim_log" 2>&1 || true
+    else
+        bad "pkg install vim falló/timeout"
+        tail -n 20 "$vim_log" 2>/dev/null || true
+    fi
+    # nix profile add termux#vim (envoltorio sin enlaces colgantes) + edición.
+    vim_prof_log="$HOME/android-m15-vim-profile.log"
+    if timeout -k 15 300 nix profile add termux#vim > "$vim_prof_log" 2>&1; then
+        if command -v vim >/dev/null 2>&1 \
+                && ! grep -q 'skipping dangling symlink' "$vim_prof_log"; then
+            ok "nix profile add termux#vim activa vim sin avisos de enlace colgante"
+        else
+            bad "nix profile add termux#vim dejó vim ausente o avisos de enlaces colgantes"
+            tail -n 20 "$vim_prof_log" 2>/dev/null || true
+        fi
+        if timeout -k 15 180 nix profile remove vim >> "$vim_prof_log" 2>&1 || true; then :; fi
+    else
+        bad "nix profile add termux#vim falló/timeout"
+        tail -n 20 "$vim_prof_log" 2>/dev/null || true
+    fi
+    # Standalone: nix run y nix shell no dependen del perfil activado.
+    if timeout -k 15 240 nix run termux#vim -- --version \
+            > "$HOME/android-m15-vim-run.log" 2>&1 \
+            && grep -qi '^VIM' "$HOME/android-m15-vim-run.log"; then
+        ok "nix run termux#vim -- --version ejecuta ($(head -n 1 "$HOME/android-m15-vim-run.log"))"
+    else
+        bad "nix run termux#vim -- --version falló"
+        tail -n 20 "$HOME/android-m15-vim-run.log" 2>/dev/null || true
+    fi
+    if timeout -k 15 240 nix shell termux#vim --command vim --version \
+            > "$HOME/android-m15-vim-shell.log" 2>&1 \
+            && grep -qi '^VIM' "$HOME/android-m15-vim-shell.log"; then
+        ok "nix shell termux#vim --command vim --version ejecuta"
+    else
+        bad "nix shell termux#vim --command vim --version falló"
+        tail -n 20 "$HOME/android-m15-vim-shell.log" 2>/dev/null || true
+    fi
+else
+    skip "Vim: paquete vim ausente del catálogo publicado"
 fi
 
 # ------------------------------------------------------- chequeo final .deb --

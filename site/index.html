@@ -600,7 +600,7 @@ termux-nix status</code></pre>
       <ul>
         <li><strong>Prefijo y store:</strong> <code>$PREFIX</code> es <code>/data/data/com.termux/files/usr</code> y el store de Nix está en <code>$PREFIX/nix/store</code>. No hay <code>/nix</code> ni daemon: Nix funciona en modo single-user.</li>
         <li><strong>Perfil predeterminado:</strong> <code>$PREFIX/nix/var/nix/profiles/default</code>; <code>$HOME/.nix-profile</code> enlaza a ese mismo perfil. <code>pkg</code> y <code>nix profile</code> comparten este perfil y sus generaciones.</li>
-        <li><strong>Registro local de flakes:</strong> <code>termux</code> apunta al flake local <code>$PREFIX/nix/etc/termux-flake</code>, que se actualiza con <code>pkg update</code>. Por eso <code>termux#hello</code> funciona sin registro de red.</li>
+        <li><strong>Registro local de flakes:</strong> <code>termux</code> y <code>templates</code> apuntan al flake local <code>$PREFIX/nix/etc/termux-flake</code> (enlace estable a <code>current/termux-flake</code>), que se actualiza de forma firmada y atómica con <code>pkg update</code>. Por eso <code>termux#hello</code> y <code>nix flake init</code> funcionan sin registro de red.</li>
         <li><strong>Comandos:</strong> <code>$PREFIX/bin/pkg</code> es el shim que despacha al frontend Nix del gestor; <code>$PREFIX/bin/termux-nix</code> expone las herramientas del gestor. El script de perfil deja <code>$PREFIX/bin</code> delante de los directorios del perfil en el <code>PATH</code> de login.</li>
         <li><strong>Paquetes instalados:</strong> la activación de la generación del perfil materializa los archivos en <code>$PREFIX</code> mediante enlaces, con journal, conffiles y rollback. El directorio <code>$HOME</code> conserva tus datos y configuraciones.</li>
       </ul>
@@ -742,7 +742,7 @@ pkg upgrade</code></pre>
       <h3>Conceptos, de menos a más</h3>
       <ul>
         <li><strong>Flake y lockfile:</strong> <code>flake.nix</code> describe el proyecto; <code>flake.lock</code> registra la URL inmutable y el <code>narHash</code> de cada input. Si el contenido cambia sin actualizar el lock, Nix rechaza la sustitución por un <code>NAR hash mismatch</code>.</li>
-        <li><strong>Registro local <code>termux</code>:</strong> el bootstrap instala un registro de flakes con la entrada <code>termux</code> apuntando a <code>$PREFIX/nix/etc/termux-flake</code>. <code>pkg update</code> reemplaza ese flake local de forma firmada y atómica. Las referencias <code>termux#paquete</code> funcionan sin red de registro.</li>
+        <li><strong>Registro local <code>termux</code> y <code>templates</code>:</strong> el bootstrap instala un registro de flakes con <code>termux</code> y <code>templates</code> apuntando a la ruta estable <code>$PREFIX/nix/etc/termux-flake</code> (enlace a <code>current/termux-flake</code>). <code>pkg update</code> conmuta el snapshot de forma firmada y atómica, conservando la ruta de compatibilidad para proyectos antiguos. <code>nix flake init</code> usa <code>templates#default</code> (el proyecto C Android/Bionic) y las referencias <code>termux#paquete</code> funcionan sin red de registro. No se registra <code>nixpkgs</code> globalmente como alias de <code>termux</code>.</li>
         <li><strong>Catálogo remoto oficial multiarch:</strong> además del flake local por arquitectura, se publica un agregador <code>termux-multiarch</code> que reexporta <code>x86_64-android</code> y <code>aarch64-android</code> desde snapshots inmutables. Útil para proyectos externos que no tienen el registro local.</li>
         <li><strong>Referencias inmutables:</strong> los artefactos históricos de un snapshot se publican con el id del snapshot en el nombre y no se sobrescriben con otro contenido. Un proyecto externo fija la URL inmutable y el lockfile fija su <code>narHash</code>.</li>
         <li><strong>Perfiles:</strong> el perfil predeterminado se comparte con <code>pkg</code>. Con <code>--profile DIR</code> puedes crear perfiles independientes que no alteran el perfil principal ni <code>$PREFIX</code>; sus binarios se ejecutan desde <code>DIR/bin/…</code>.</li>
@@ -817,7 +817,7 @@ nix build .#packages.x86_64-android.hello
       <p class="lead"><code>termuxpkgs</code> es la biblioteca Nix mínima del proyecto para construir paquetes y entornos propios sobre el catálogo Termux en Android/Bionic. No importa <code>&lt;nixpkgs&gt;</code>, no usa glibc y reutiliza las fachadas publicadas de la binary cache firmada en lugar de duplicar el catálogo.</p>
 
       <h3>Crear un proyecto desde una plantilla</h3>
-      <p>La plantilla <code>default</code> crea un proyecto C con biblioteca dinámica, Makefile, <code>devShell</code> y una salida <code>tp-c</code> construida con el toolchain Bionic del catálogo. Su <code>flake.nix</code> apunta al flake local <code>$PREFIX/nix/etc/termux-flake</code>; para que otro dispositivo o CI lo reproduzca, sustituye ese input por una URL inmutable y ejecuta <code>nix flake lock</code>.</p>
+      <p>La plantilla <code>default</code> crea un proyecto C con biblioteca dinámica, Makefile, <code>devShell</code> y una salida <code>tp-c</code> construida con el toolchain Bionic del catálogo. Su <code>flake.nix</code> usa <code>inputs.termux.url = "flake:termux"</code> (registro local, sin rutas absolutas del dispositivo) y <code>inputs.nixpkgs.follows = "termux"</code> para que <code>nix develop</code> resuelva su <code>bashInteractive</code> en el <code>bash</code> Bionic del catálogo sin registrar <code>nixpkgs</code> globalmente ni pisar un input <code>nixpkgs</code> explícito del proyecto. El <code>flake.lock</code> local fija la ruta del registro; para un lock portable y reproducible entre dispositivos, fija el input con un snapshot remoto inmutable sin editar la plantilla: <code>nix flake lock --override-input termux tarball+&lt;URL-inmutable&gt;</code>.</p>
       <div class="cmdlist">
         <div class="code">
           <div class="code-head"><span class="code-lang">Crear proyecto · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
@@ -841,7 +841,13 @@ nix build
       <p><code>nix develop</code> entra en el <code>devShell</code> del proyecto generado (la plantilla <code>default</code> imprime <code>termux-mkShell-ok</code> desde su <code>shellHook</code> y expone bash/coreutils/clang del catálogo). <code>nix build</code> resuelve el toolchain desde la cache firmada sin compilar paquetes del catálogo; la salida queda en <code>./result</code>. Si un proyecto no define <code>devShell</code>, <code>nix develop</code> no aplica; el flake <code>termux</code> también publica su propio <code>devShells.&lt;sistema&gt;.default</code> condicionado a que el catálogo incluya el toolchain.</p>
 
       <h3>Plantillas realmente disponibles</h3>
-      <p>Hay <span data-site="counts.templates"></span> plantillas publicadas por <code>gen-flake.py</code> en el flake: <span data-site="summary.templates"></span>. Se usan con <code>nix flake init -t termux#&lt;plantilla&gt;</code> y se validaron construyendo y ejecutando sus salidas en AVD x86_64 desde el flake publicado. La validación en aarch64 y en páginas de 16&nbsp;KiB sigue pendiente.</p>
+      <p>Hay <span data-site="counts.templates"></span> plantillas publicadas por <code>gen-flake.py</code> en el flake: <span data-site="summary.templates"></span>. Se usan con <code>nix flake init -t termux#&lt;plantilla&gt;</code>; <code>nix flake init</code> y <code>nix flake new proyecto</code> usan <code>default</code> a través de <code>templates</code>, y <code>nix flake init -t termux#cxx</code> crea el proyecto C++. Se validaron construyendo y ejecutando sus salidas en AVD x86_64 desde el flake publicado. La validación en aarch64 y en páginas de 16&nbsp;KiB sigue pendiente.</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Otras formas de crear un proyecto · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>nix flake init
+nix flake init -t termux#cxx
+nix flake new "$HOME/mi-proyecto-cxx" -t termux#cxx</code></pre>
+      </div>
       <div class="table-wrap" role="region" aria-label="Plantillas de termuxpkgs" tabindex="0">
         <table>
           <thead>
@@ -1045,6 +1051,28 @@ nix --version</code></pre>
       <details>
         <summary>Un paquete no aparece con <code>nix profile add termux#…</code></summary>
         <p>Comprueba el nombre del atributo del flake y ejecuta <code>pkg search NOMBRE</code> para confirmar que está en el catálogo. Los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code> se instalan con <code>pkg</code>, pero aún no se derivan en el flake <code>termux</code>. Los perfiles adicionales (<code>--profile</code>) no se activan en <code>$PREFIX</code> y no aparecen en <code>pkg list-installed</code>; ejecuta el binario desde el directorio del perfil.</p>
+      </details>
+
+      <details>
+        <summary><code>vim</code> o un ejecutable con alternativas está instalado pero no aparece</summary>
+        <p>Los paquetes originales de Termux con archivos <code>.alternatives</code> delegan el enlace público (<code>vim</code>, <code>editor</code>, <code>vi</code>, páginas de manual, etc.) en <code>$PREFIX/bin/update-alternatives</code>. Comprueba y repara de forma conservadora (sin reinstalar ni tocar el store):</p>
+        <div class="code">
+          <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+          <pre><code>termux-nix doctor --json
+termux-nix reconcile --json
+vim --version</code></pre>
+        </div>
+        <p><code>doctor</code> diagnostica el registro, el snapshot activo, la ruta estable del flake, las alternativas y los enlaces de activación; <code>reconcile</code> aplica la reparación idempotente y conserva copias de seguridad de los archivos modificados. Si un paquete con alternativas se instaló antes de la corrección, <code>reconcile</code> ejecuta solo su sección de alternativas y refresca los enlaces.</p>
+      </details>
+
+      <details>
+        <summary><code>nix develop</code> muestra <code>cannot find flake 'flake:nixpkgs'</code></summary>
+        <p>Nix 2.36 intenta resolver <code>nixpkgs#bashInteractive</code> para el shell interactivo. Las plantillas nuevas declaran <code>inputs.nixpkgs.follows = "termux"</code>, el flake <code>termux</code> expone <code>legacyPackages.&lt;sistema&gt;.bashInteractive</code> y un proyecto con su propio input <code>nixpkgs</code> explícito lo conserva. En un proyecto antiguo creado con la plantilla anterior, ejecuta <code>termux-nix reconcile --json</code>: actualiza el input <code>termux</code> a <code>flake:termux</code> y añade el <code>follows</code> cuando la firma de <code>outputs</code> lo permite. No se registra <code>nixpkgs</code> como alias global de <code>termux</code>.</p>
+      </details>
+
+      <details>
+        <summary>Las descargas del toolchain se cuelgan o se truncan</summary>
+        <p>La configuración distribuida incluye <code>http2 = false</code>, <code>http-connections = 2</code>, <code>connect-timeout = 10</code>, <code>stalled-download-timeout = 60</code> y <code>filetransfer-retry-attempts = 3</code>: HTTP/1.1 con dos conexiones es más lento en redes ideales pero evita descargas colgadas o truncadas contra los assets grandes de GitHub en Android. Son valores por defecto; si tu red es estable puedes ajustar <code>http2</code> o <code>http-connections</code> en <code>$PREFIX/nix/etc/nix.conf</code> y <code>pkg update</code> respetará tus claves. <code>termux-nix reconcile</code> añade las claves que falten sin sobrescribir las tuyas.</p>
       </details>
 
       <details>
