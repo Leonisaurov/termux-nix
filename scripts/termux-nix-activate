@@ -2823,7 +2823,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         maint_snapshot delta
         timing_end snapshot_pre
     fi
-    run_maint_all "$ctx.prerm" prerm upgrade 0
+    # prerm con la acción dpkg correcta: los paquetes actualizados reciben
+    # `upgrade` y los retirados `remove` (vim/alternatives solo limpia con
+    # `remove`; antes se pasaba `upgrade` a todos y quedaban enlaces).
+    run_maint_all "$ctx.upgraded" prerm upgrade 0
+    run_maint_all "$ctx.removed" prerm remove 0
     run_maint_all "$ctx.postinst" preinst upgrade 1
     if [ "$has_pre" -eq 1 ]; then
         timing_start # diff

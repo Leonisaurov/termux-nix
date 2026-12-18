@@ -1423,22 +1423,24 @@ if catalog_has "vim"; then
             # Reconciliación real: romper enlaces gestionados y repararlos.
             rm -f "$PREFIX/bin/view" "$PREFIX/etc/alternatives/ex"
             hash -r
-            if timeout -k 10 60 termux-nix doctor --no-scan-home --json \
-                    > "$HOME/android-m15-doctor-broken.json" 2> "$HOME/android-m15-doctor-broken.log"; then
-                if python3 - "$HOME/android-m15-doctor-broken.json" <<'PY'
+            doctor_rc=0
+            timeout -k 10 60 termux-nix doctor --no-scan-home --json \
+                    > "$HOME/android-m15-doctor-broken.json" \
+                    2> "$HOME/android-m15-doctor-broken.log" || doctor_rc=$?
+            if python3 - "$HOME/android-m15-doctor-broken.json" "$doctor_rc" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
+rc = int(sys.argv[2])
 codes = [i.get("code") for i in data.get("items", [])]
 if "alternatives-enlaces" not in codes:
     raise SystemExit(f"doctor no detectó alternatives-enlaces: {codes}")
+if rc == 0 or data.get("ok") is not False:
+    raise SystemExit(f"doctor no marcó error con enlaces alternatives rotos: rc={rc} ok={data.get('ok')!r}")
 PY
-                then
-                    ok "termux-nix doctor detecta enlaces de alternatives rotos"
-                else
-                    bad "termux-nix doctor no reportó alternatives-enlaces"
-                fi
+            then
+                ok "termux-nix doctor detecta enlaces de alternatives rotos (diagnóstico con error)"
             else
-                bad "termux-nix doctor falló con enlaces alternatives rotos"
+                bad "termux-nix doctor no reportó alternatives-enlaces con error"
                 tail -n 20 "$HOME/android-m15-doctor-broken.log" 2>/dev/null || true
             fi
             if timeout -k 10 60 termux-nix reconcile --json \

@@ -1559,8 +1559,8 @@ class MaintenanceTests(ActivationBase):
         log.write_text("")
         self.run_engine(b, "--upgrade-from", str(a))
         self.assertEqual(log.read_text().splitlines(), [
-            "prerm p2 upgrade",
-            "prerm p3 upgrade",
+            "prerm p2 remove",
+            "prerm p3 remove",
             "postinst p2b configure",
             "postrm p3 remove",
         ])
@@ -1899,7 +1899,7 @@ class FastPathTests(unittest.TestCase):
         self.assertEqual(results["fast"], results["slow"])
         log = results["fast"][5]
         self.assertIn("prerm p1-old upgrade", log)
-        self.assertIn("prerm p2-old upgrade", log)
+        self.assertIn("prerm p2-old remove", log)
         self.assertIn("postrm p1-old upgrade", log)
         self.assertIn("postrm p2-old remove", log)
         self.assertIn("postinst p1-new configure 2.0", log)
