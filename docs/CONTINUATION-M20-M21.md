@@ -125,6 +125,50 @@ personales.
   - Conclusión: el fix de fachadas para deps no publicadas y el dedupe de
     exportación quedan **probados en CI real con lote pequeño**; no se activó
     `recipe_version=2` sobre main ni se publicó catálogo completo.
+- **Bootstraps v0.2.2-m20 reconstruidos sobre `c1598e4`** (runs
+  **50467505991** x86_64 y **50467508616** aarch64, ambos **success**;
+  validate + bootstrap):
+  - x86_64: `bootstrap-x86_64.tar.gz` sha256
+    `4809bbbf5e341cea7d00fe345f9d78853311f8bf986020678f78b3c32ff21a60`,
+    113986317 B, gestor `termux-nix-493.c1598e489087`
+    (`i9mhjnpicm7rjlpyrklrcf6g2j376fgv`);
+  - aarch64: `bootstrap-aarch64.tar.gz` sha256
+    `d34f0331f7671ac3616445eec6cf5f220a525fbfa5c68aa72c5ad5a453f3279d`,
+    112106670 B, gestor `termux-nix-493.c1598e489087`
+    (`pn6c1cyf6qls13f3l48cfbvs60a007bg`);
+  - firma de ambos `.json.sig` verificada con
+    `keys/catalog-metadata.pub.pem` (openssl pkeyutl: Signature Verified
+    Successfully), `sha256`/`size` del manifiesto coinciden con el asset
+    `.sha256`, clave pública del repo idéntica a la asset de la release;
+  - `own-cache-x86_64-50467505991.tar.gz` / `own-cache-aarch64-50467508616.tar.gz`
+    subidos a `catalog-cache`. **Pages aún sirve el gestor 490.ad7bd053**
+    (`catalog.tsv`: `termux-nix 490.ad7bd053a146`; manifest generado
+    06:21); publicar el `own-cache` nuevo requiere un run de `publish` por
+    arquitectura tras validar el gate.
+- **Fase D — fetches reales (local, sin builds)**:
+  - `repo-sources.py validate` OK; `fetch` real de `termux-main`, `termux-x11`
+    y `termux-tur` contra InRelease firmado OK (`verified: true`);
+  - `fetch-all --arch x86_64` real de las 10 fuentes Debian `sync=true`
+    (Termux main/x11/root/glibc + TUR + 5 componentes) OK: 5599 paquetes
+    (main 3069, x11 1202, root 100, glibc 415, tur 657, …), snapshots
+    deterministas por contenido;
+  - `fetch-all --all --arch x86_64` real de las 18 fuentes (incluye las 8
+    Pacman, redirección 301 seguida) OK: p. ej. pacman-main 3061, x11 1187
+    con `db-sig` verificado;
+  - `multirepo-catalog.py convert` x86_64 sobre el árbol real Debian
+    (10 repos): 5528 paquetes, `cross_edges=15`, `cross_abi_denied=1`,
+    `broken=21`, 0 ciclos; los `broken` inspeccionados son reales de upstream
+    (`octomap-static 1.10.1` exige `octomap=1.10.1` y upstream tiene 2.0.1;
+    `tsduck-plugins 3.45.4798-2` exige `libtsduck=3.45.4798-2` y hay
+    3.46.5001), no fallos del resolvedor;
+  - `convert --include-disabled` sobre las 18 fuentes: 10733 paquetes,
+    18 repos, `cross_abi_denied=9` (cgct/glibc aislados), 13 grupos no
+    resueltos, 29 broken; `validate` rc=0;
+  - `scripts/impact.py`/tests M21 sin cambios desde el run verde.
+- `lint` **50467944615** sobre `5df6dea` (diario) lanzado 08:57 UTC.
+- Gate `uxmigration` 50466827062 sigue en `Run UX migration` (>10 min;
+  duración histórica ~2m41s de paso; vigilar si hay timeout/hang y sacar log
+  de evidencia).
 
 ## Fases
 
