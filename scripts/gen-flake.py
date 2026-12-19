@@ -222,6 +222,8 @@ def aterm_list(items: list[str]) -> str:
 
 def derivation_script(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
     """Emula la cadena indentada ''...'' de default.nix (indentación 10)."""
+    if pkg.get("recipe_version", 1) == 2:
+        return derivation_script_v2(pkg, deb_path, dep_paths)
     pname = pkg["pname"]
     version = pkg["version"]
     arch = pkg["arch"]
@@ -235,6 +237,45 @@ def derivation_script(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
           if [ -d $out/.deb/data/data/com.termux/files/usr ]; then
             cp -a $out/.deb/data/data/com.termux/files/usr/. $out/
             rm -rf $out/.deb/data/data/com.termux/files/usr
+          fi
+          if [ -n "$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]; then
+            echo "ERROR: payload fuera de {PREFIX}:" >&2
+            find $out/.deb -mindepth 1 ! -type d | head -50 >&2
+            exit 1
+          fi
+          rm -rf $out/.deb
+          mkdir -p $out/nix-support/control
+          {PREFIX}/bin/dpkg-deb -e {deb_path} $out/nix-support/control
+          printf 'pkg=%s\\nversion=%s\\narch=%s\\nurl=%s\\nsha256=%s\\n' \\
+            {pname} {version} {arch} {url} {sha256} > $out/nix-support/termux-meta
+          printf '%s\\n' {deps} > $out/nix-support/termux-deps
+        '''
+    lines = raw.split("\n")
+    if lines and lines[0] == "":
+        lines = lines[1:]
+    indents = [len(line) - len(line.lstrip(" ")) for line in lines if line.strip()]
+    margin = min(indents) if indents else 0
+    out = []
+    for line in lines:
+        out.append("" if not line.strip() else line[margin:])
+    return "\n".join(out)
+
+
+def derivation_script_v2(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
+    """Receta v2 (opt-in): mueve el prefijo extraído en vez de copiarlo."""
+    pname = pkg["pname"]
+    version = pkg["version"]
+    arch = pkg["arch"]
+    url = pkg["url"]
+    sha256 = pkg["sha256"]
+    deps = " ".join(dep_paths)
+    raw = f'''
+          set -e
+          mkdir -p $out
+          {PREFIX}/bin/dpkg-deb -x {deb_path} $out/.deb
+          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then
+            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\
+              -maxdepth 1 -exec mv -t $out -- {{}} +
           fi
           if [ -n "$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]; then
             echo "ERROR: payload fuera de {PREFIX}:" >&2

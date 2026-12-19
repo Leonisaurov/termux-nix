@@ -3836,3 +3836,28 @@ remoto (`result/bin/hello`) funcionan.
   `pkg rollback` revierte generación y `termux-nix-bootstrap rollback`
   restaura el prefijo anterior si hiciera falta. No reinstalar con
   `prepare`/`install --swap` sobre una instalación activa.
+
+### M21/perf — optimización del pipeline de catálogo (rama `feat/m21-multirepo`, 2026-12-19)
+
+- **Objetivo**: eliminar la amplificación de exportación del catálogo (lote de
+  5 → 59 paths, 54 duplicados) y medir la ganancia en CI con el mismo fixture.
+- **Implementado** (`1955836`, `ec474f4`, `ffb0778`, `02b1a63`, `0081260`,
+  `2d5197c`, `58c27bf`): inventario remoto firmado (fallback manifest firmado +
+  `narinfo-index`), `nix copy --no-recursive` con siembra de referencias directas
+  y limpieza `O(lote)`, prefetch paralelo de `.deb`, instanciación híbrida con
+  fachadas, métricas por fase y `catalog-bench.yml` paired.
+- **Resultado paired** (run `50428171610`, baseline `a15c37d`): total
+  29.144 s → 4.400 s (**6.62x**), instanciación 10.266 s → 0.395 s con prefetch
+  (26x), paths exportados 59 → 5 (11.8x), duplicados evitados 54, RSS
+  457,812 → 284,772 KB, `verify` OK.
+- **Compresión**: matriz en `docs/evidence/m21-perf-2026-12-19/README.md`.
+  `libllvm-static` (NAR 91.8 MB): xz 209.4 s / 91.8 MB; xz parallel 64.3 s /
+  93.6 MB (RSS 592 MB); zstd 3 parallel 1.97 s / 143.8 MB; zstd 9 parallel
+  9.22 s / 120.3 MB. Default de `catalog.yml` pasa a zstd 3 + parallel=true;
+  NAR históricos xz intactos.
+- **Fallo y corrección**: `recipe_version=2` sobre inventario v1 (run
+  `50452527141`) dio 0 fachadas / 59 reales y falló; además `gen-batch-nix.py`
+  usaba fachada para dependencias no publicadas (bug). Corregido con lista
+  `facadeNames` y test; receta v2 sigue opt-in solo para catálogos nuevos.
+- **Límites**: solo x86_64 en CI; sin subida real a Releases/Pages en el
+  benchmark; sin validación en teléfono/Termux.

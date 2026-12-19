@@ -92,6 +92,21 @@ def classify(path: str) -> Impact:
         imp.add(components={"cache"}, levels={"estatico", "cache", "integracion"},
                 targets={"catalog:validate"})
 
+    elif p in {"scripts/cache-inventory.py", "scripts/gen-batch-nix.py",
+               "scripts/prefetch-debs.py",
+               "scripts/prepare-remote-inventory.sh"}:
+        # Pipeline de catálogo M21 (inventario firmado, fachadas, prefetch):
+        # validación estática + cache; no reconstruye paquetes de Termux.
+        imp.add(components={"cache"}, levels={"estatico", "cache", "integracion"},
+                targets={"catalog:validate", "cache"})
+
+    elif p in {"scripts/repo-sources.py", "scripts/pacman_db.py",
+               "scripts/multirepo-catalog.py", "sources/repos.json"}:
+        # Fuentes declarativas y catálogo multirrepositorio: solo afecta a
+        # la generación/validación del catálogo, sin construir paquetes.
+        imp.add(components={"catalog-generator"}, levels={"estatico"},
+                targets={"catalog:check"})
+
     elif p == "scripts/build-cache.sh":
         imp.add(components={"cache"}, levels={"estatico", "cache", "integracion"},
                 targets={"cache"})
