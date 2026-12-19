@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Tests de pilots multirrepo y exportación de catalog-<arch>.tsv (Fase D)."""
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / "sources" / "repos.json"
+PREFIX = "/data/data/com.termux/files/usr/nix/store"
+
+
+def _load(name, filename, base=ROOT / "scripts"):
+    spec = importlib.util.spec_from_file_location(name, base / filename)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+rp = _load("repo_pilot", "repo-pilot.py")
+mc = _load("multirepo_catalog", "multirepo-catalog.py")
+_fixture = _load("test_multirepo_catalog_mod", "test_multirepo_catalog.py",
+                 ROOT / "tests")
+
+
+class PilotTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.sources = _fixture.build_fixture(self.root)
+        self.cat = self.root / "catalog"
+        mc.build_catalog(CONFIG, self.sources, "x86_64",
+                         _fixture.ALL_FIXTURE_SOURCES, self.cat,
+                         include_disabled=True)
+        self.pilots = self.root / "pilots.json"
+
+    def write_pilots(self, gates):
+        self.pilots.write_text(json.dumps({"schema": 1, "gates": gates}))
+
+    def test_plan_x11_resuelve_cierre_y_deps_main(self):
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                   "seeds": ["xapp"], "privileged": False}})
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        self.assertEqual(plan["source"], "termux-x11")
+        self.assertEqual(plan["abi"], "bionic")
+        self.assertEqual([c["name"] for c in plan["closure"]], ["xapp"])
+        self.assertEqual([m["name"] for m in plan["main_deps"]],
+                         ["hello", "libfoo"])
+        self.assertEqual(plan["counts"],
+                         {"seeds": 1, "repo_packages": 1, "main_deps": 2})
+        repo = json.loads((self.cat / "repos" / "termux-x11" / "repo.json")
+                          .read_text())
+        self.assertEqual(plan["snapshot"], repo["snapshot"])
+        self.assertEqual(plan["index_sha256"],
+                         repo["source"]["index_sha256"])
+
+    def test_plan_glibc_incluye_dependencia_del_mismo_repo(self):
+        self.write_pilots({"glibc": {"source": "termux-glibc",
+                                     "seeds": ["guser"]}})
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "glibc", "x86_64")
+        self.assertEqual([c["name"] for c in plan["closure"]],
+                         ["gself", "guser"])
+        self.assertEqual(plan["main_deps"], [])
+
+    def test_plan_falla_cerrado_semilla_ausente_y_broken(self):
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                   "seeds": ["no-existe"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        self.assertIn("no está en la fuente", str(ctx.exception))
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                   "seeds": ["x-version-violation"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        self.assertIn("broken", str(ctx.exception))
+
+    def test_plan_rechaza_fuente_sync_false_host_linux_y_arq(self):
+        self.write_pilots({"p": {"source": "termux-pacman-main",
+                                 "seeds": ["x"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "p", "x86_64")
+        self.assertIn("sync=false", str(ctx.exception))
+        self.write_pilots({"c": {"source": "termux-pacman-cgct",
+                                 "seeds": ["x"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "c", "x86_64")
+        self.assertIn("usable_on_device=false", str(ctx.exception))
+        self.write_pilots({"m": {"source": "termux-main", "seeds": ["hello"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "m", "x86_64")
+        self.assertIn("termux-main", str(ctx.exception))
+        # aarch64 no está en el catálogo x86_64 convertido.
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                   "seeds": ["xapp"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "aarch64")
+        self.assertIn("arquitectura", str(ctx.exception))
+
+    def test_plan_rechaza_catalogo_con_lista_agregada(self):
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                   "seeds": ["xapp"]}})
+        cat_path = self.cat / "catalog.json"
+        doc = json.loads(cat_path.read_text())
+        doc["packages"] = ["xapp"]
+        cat_path.write_text(json.dumps(doc))
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        self.assertIn("no es agregado", str(ctx.exception))
+
+    def _plan_for_export(self):
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                   "seeds": ["xapp"]}})
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        plan_path = self.root / "plan.json"
+        plan_path.write_text(json.dumps(plan))
+        return plan, plan_path
+
+    def test_export_tsv_feliz_y_verificacion_fisica(self):
+        plan, plan_path = self._plan_for_export()
+        ver = plan["closure"][0]["version"]
+        store_name = "a" * 32 + f"-termux-xapp-{ver}-x86_64"
+        store_path = f"{PREFIX}/{store_name}"
+        paths = self.root / "paths.tsv"
+        paths.write_text(f"xapp\t{ver}\t{store_path}\n")
+        verify = self.root / "real-store"
+        verify.mkdir()
+        (verify / store_name).mkdir()
+        out = self.root / "repos/termux-x11/catalog-x86_64.tsv"
+        res = rp.export_tsv(plan_path, paths, out, verify_dir=verify)
+        self.assertEqual(out.read_text(), f"xapp\t{ver}\t{store_path}\n")
+        self.assertEqual(res["rows"], 1)
+        self.assertEqual(res["source"], "termux-x11")
+        self.assertEqual(res["extra_ignored"], [])
+        # Sin directorio físico falla cerrado.
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, paths, out, verify_dir=self.root / "nope")
+        self.assertIn("no existe el store path físico", str(ctx.exception))
+
+    def test_export_tsv_rechaza_faltantes_version_extra_y_fuera_store(self):
+        plan, plan_path = self._plan_for_export()
+        ver = plan["closure"][0]["version"]
+        out = self.root / "out.tsv"
+        empty = self.root / "empty.tsv"
+        empty.write_text("")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, empty, out)
+        self.assertIn("faltan store paths para: xapp", str(ctx.exception))
+        badver = self.root / "badver.tsv"
+        badver.write_text(f"xapp\t9.9\t{PREFIX}/{'a'*32}-termux-xapp-9.9-x86_64\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, badver, out)
+        self.assertIn("versión del path", str(ctx.exception))
+        good = f"xapp\t{ver}\t{PREFIX}/{'a'*32}-termux-xapp-{ver}-x86_64\n"
+        extra = self.root / "extra.tsv"
+        extra.write_text(good + f"libfoo\t1.0.0\t{PREFIX}/{'b'*32}-termux-libfoo-1.0.0-x86_64\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, extra, out)
+        self.assertIn("fuera del cierre", str(ctx.exception))
+        res = rp.export_tsv(plan_path, extra, out, allow_extra=True)
+        self.assertEqual(res["extra_ignored"], ["libfoo"])
+        self.assertEqual(out.read_text(), good)
+        outside = self.root / "outside.tsv"
+        outside.write_text(f"xapp\t{ver}\t/nix/store/{'a'*32}-termux-xapp-{ver}-x86_64\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, outside, out)
+        self.assertIn("fuera de", str(ctx.exception))
+        badname = self.root / "badname.tsv"
+        badname.write_text(f"xapp\t{ver}\t{PREFIX}/not-a-store-path\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, badname, out)
+        self.assertIn("nombre de store path inválido", str(ctx.exception))
+
+    def test_export_tsv_rechaza_paths_mal_formados_y_duplicados(self):
+        plan, plan_path = self._plan_for_export()
+        p = self.root / "p.tsv"
+        p.write_text("solo\tdos\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, p, self.root / "o.tsv")
+        self.assertIn("formato nombre<TAB>versión<TAB>path", str(ctx.exception))
+        p.write_text(f"xapp\t1\t{PREFIX}/{'a'*32}-x\nxapp\t1\t{PREFIX}/{'b'*32}-y\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_tsv(plan_path, p, self.root / "o.tsv")
+        self.assertIn("duplicado", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

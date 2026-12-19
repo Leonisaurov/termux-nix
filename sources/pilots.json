@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "comment": "Pilotos por gate de la Fase D (M21). Los nombres se verifican contra el índice firmado del repo en repo-pilot.py; nunca se asumen presentes. 'privileged' indica que el paquete requiere root para funcionar, no para instalarse.",
+  "gates": {
+    "x11": {
+      "source": "termux-x11",
+      "seeds": ["xeyes"],
+      "privileged": false,
+      "notes": "Utilidad X11 simple para Termux:X11/Xvfb headless en CI; depende de librerías de termux-main y termux-x11."
+    },
+    "glibc": {
+      "source": "termux-glibc",
+      "seeds": ["glibc", "bash-glibc"],
+      "privileged": false,
+      "notes": "Cierre loader/libc glibc y shell glibc; sin root, coexiste con Bionic sin mezclar LD_LIBRARY_PATH."
+    },
+    "root": {
+      "source": "termux-root",
+      "seeds": ["btop", "hdparm", "tcpdump"],
+      "privileged": true,
+      "notes": "Canarios del repo root; la instalación no concede root y las pruebas AVD solo hacen actos no privilegiados (tcpdump sin capturar)."
+    },
+    "tur": {
+      "source": "termux-tur",
+      "seeds": ["afio", "agg", "ansiweather"],
+      "privileged": false,
+      "notes": "Canarios de TUR stable con y sin dependencias de termux-main; nunca sustituyen a main."
+    }
+  }
+}

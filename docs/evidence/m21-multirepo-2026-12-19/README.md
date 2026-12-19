@@ -134,3 +134,35 @@ python3 scripts/multirepo-catalog.py convert \
   análisis/catálogo, no modifica el catálogo publicado de `main`.
 - Los `broken` de upstream no se corrigen ni se ocultan: se reportan por repo
   para que cada fuente decida.
+
+## Pilotos por gate: planes reales (2026-12-19, sesión 5)
+
+`sources/pilots.json` declara los gates y semillas, verificadas contra los
+índices firmados reales (no se asumen nombres). `scripts/repo-pilot.py plan`
+resuelve el cierre del gate usando solo la fuente + `termux-main`, falla
+cerrado ante paquete ausente/broken, dependencia cruzada no permitida, fuente
+`sync=false` o `usable_on_device=false`, y exige que el catálogo no contenga
+lista agregada de paquetes.
+
+Planes generados sobre los árboles convertidos reales (`--include-disabled`
+de 18 fuentes x86_64 y 17 fuentes aarch64):
+
+| Gate | Fuente | Semillas | Cierre (repo) | Deps main | x86_64 snapshot | aarch64 snapshot |
+|---|---|---|---|---:|---|---|
+| x11 | `termux-x11` | `xeyes` | `libxmu`, `xeyes` | 6 | `a0d4dca9e133…` | `00fdfdb8a309…` |
+| glibc | `termux-glibc` | `glibc`, `bash-glibc` | `bash-glibc`, `gcc-libs-glibc`, `glibc`, `linux-api-headers-glibc`, `ncurses-glibc`, `readline-glibc` | 0 | `9beaebc738b3…` | `d609fa29aff5…` |
+| root | `termux-root` | `btop`, `hdparm`, `tcpdump` | `btop`, `hdparm`, `tcpdump` (privileged) | 3 | `9a58f20a6a6f…` | `de59ff7911e2…` |
+| tur | `termux-tur` | `afio`, `agg`, `ansiweather` | `afio`, `agg`, `ansiweather` | 3 | `c6520e47f8d6…` | `fa12fc3188c5…` |
+
+`export-tsv` convierte el plan + un mapa `nombre<TAB>versión<TAB>store-path`
+de la construcción piloto en `catalog-<arch>.tsv` por fuente: verifica que
+todo el cierre tenga path y versión coincidentes, que el path esté bajo el
+store de Termux con nombre `hash-nombre`, y (con `--verify-dir`) que exista el
+directorio físico; rechaza paths de main/otros repos salvo `--allow-extra`.
+Probado de punta a punta con `pkg repo enable x11` + `pkg info x11#xeyes`
+sobre un TSV exportado (aarch64).
+
+`repo-pilot.yml` (workflow_dispatch) hace el dry-run en CI: valida config,
+descarga y verifica índices firmados de `termux-main` + fuente del gate,
+convierte solo esa fuente + main y publica `plan.json`/reportes como artefacto.
+No hay schedule ni builds.

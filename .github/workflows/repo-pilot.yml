@@ -1,0 +1,92 @@
+name: repo-pilot
+
+# Dry-run de un piloto multirrepo (Fase D, M21): descarga y verifica los
+# índices firmados de termux-main y la fuente del gate, convierte solo esa
+# fuente + main (sin catálogo completo ni builds) y genera el plan de cierre
+# del gate. Manual (workflow_dispatch): no hay schedule global de 18 repos.
+on:
+  workflow_dispatch:
+    inputs:
+      gate:
+        description: "Gate piloto (sources/pilots.json)"
+        type: choice
+        options: [x11, glibc, root, tur]
+        default: x11
+      arch:
+        description: "Arquitectura"
+        type: choice
+        options: [x86_64, aarch64]
+        default: x86_64
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-pilot-${{ inputs.gate }}-${{ inputs.arch }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Config y pilotos
+        id: cfg
+        run: |
+          set -euo pipefail
+          python3 scripts/repo-sources.py validate
+          src=$(python3 - "${{ inputs.gate }}" <<'PY'
+          import json, sys
+          d = json.load(open("sources/pilots.json"))
+          print(d["gates"][sys.argv[1]]["source"])
+          PY
+          )
+          echo "source=$src" >> "$GITHUB_OUTPUT"
+          echo "fuente del gate ${{ inputs.gate }}: $src"
+      - name: Índices firmados (main + fuente)
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          src="${{ steps.cfg.outputs.source }}"
+          python3 scripts/repo-sources.py fetch --source termux-main \
+            --arch "$arch" --out-dir fetch
+          python3 scripts/repo-sources.py fetch --source "$src" \
+            --arch "$arch" --out-dir fetch
+      - name: Convertir solo main + fuente
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          src="${{ steps.cfg.outputs.source }}"
+          python3 scripts/multirepo-catalog.py validate \
+            --sources-dir fetch --arch "$arch" \
+            --source "termux-main,$src" > validate.json
+          python3 scripts/multirepo-catalog.py convert \
+            --sources-dir fetch --arch "$arch" \
+            --source "termux-main,$src" --out-dir catalog
+      - name: Plan de cierre del gate
+        run: |
+          set -euo pipefail
+          python3 scripts/repo-pilot.py plan --catalog-dir catalog \
+            --gate "${{ inputs.gate }}" --arch "${{ inputs.arch }}" \
+            --out plan.json --json > plan.stdout.json
+          python3 - <<'PY'
+          import json
+          p = json.load(open("plan.json"))
+          print("gate", p["gate"], "fuente", p["source"], "arch", p["arch"])
+          print("snapshot", p["snapshot"])
+          print("cierre:", ", ".join(c["name"] for c in p["closure"]))
+          print("deps main:", ", ".join(m["name"] for m in p["main_deps"]) or "-")
+          print("privileged:", p["privileged"])
+          PY
+      - name: Evidencia
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-pilot-plan-${{ inputs.gate }}-${{ inputs.arch }}
+          if-no-files-found: error
+          path: |
+            plan.json
+            validate.json
+            catalog/catalog.json
+            catalog/report.json
+            catalog/repos/*/repo.json
+            catalog/repos/*/report.json

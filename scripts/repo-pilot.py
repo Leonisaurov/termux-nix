@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Pilotos por gate del catálogo multirrepositorio (M21, Fase D).
+
+Convierte un ``gate`` declarado en ``sources/pilots.json`` en un plan de
+cierre concreto sobre un árbol ya convertido por ``multirepo-catalog.py``
+(índices firmados/verificados por ``repo-sources.py``), y exporta el catálogo
+TSV por fuente que consume ``pkg`` (``$CONF_DIR/repos/<id>/catalog-<arch>.tsv``)
+solo cuando existe un path de store verificado para cada paquete del cierre.
+
+Subcomandos:
+  plan        resuelve el cierre de las semillas del gate (solo fuente + main),
+              falla cerrado ante paquete ausente/broken, dependencia cruzada
+              no permitida o fuente no apta como canal en Android.
+  export-tsv  a partir del plan y de un mapa ``nombre<TAB>versión<TAB>path``
+              (salida de la construcción piloto), valida que todo el cierre
+              tenga path y versión coincidentes y escribe el TSV atómico
+              ``nombre<TAB>versión<TAB>path`` ordenado por nombre.
+
+Nada de esto ejecuta Nix ni toca la red: es análisis/empaquetado determinista.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = ROOT / "sources" / "repos.json"
+DEFAULT_PILOTS = ROOT / "sources" / "pilots.json"
+PREFIX = "/data/data/com.termux/files/usr"
+DEFAULT_STORE = f"{PREFIX}/nix/store"
+
+
+class PilotError(Exception):
+    """Error de plan o de exportación."""
+
+
+def _load_repo_sources():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("repo-sources.py")
+    spec = importlib.util.spec_from_file_location("repo_sources", path)
+    if spec is None or spec.loader is None:
+        raise PilotError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def load_json(path: Path, what: str) -> dict:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise PilotError(f"no se pudo leer {what} {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise PilotError(f"JSON inválido en {what} {path}: {exc}") from exc
+
+
+def load_gate(path: Path, gate: str) -> dict:
+    doc = load_json(path, "pilotos")
+    if doc.get("schema") != 1:
+        raise PilotError(f"schema de pilotos no soportado: {doc.get('schema')!r}")
+    gates = doc.get("gates")
+    if not isinstance(gates, dict) or gate not in gates:
+        raise PilotError(
+            f"gate desconocido: {gate} (disponibles: {', '.join(sorted(gates or {}))})")
+    spec = gates[gate]
+    source = spec.get("source")
+    seeds = spec.get("seeds")
+    if not isinstance(source, str) or not source:
+        raise PilotError(f"gate {gate}: falta source")
+    if not isinstance(seeds, list) or not seeds or not all(
+            isinstance(s, str) and s for s in seeds):
+        raise PilotError(f"gate {gate}: seeds debe ser lista no vacía de nombres")
+    return spec
+
+
+def split_qualified(qualified: str) -> tuple[str, str]:
+    if "/" not in qualified:
+        raise PilotError(f"dependencia cualificada inválida: {qualified!r}")
+    repo, name = qualified.split("/", 1)
+    if not repo or not name or "/" in name:
+        raise PilotError(f"dependencia cualificada inválida: {qualified!r}")
+    return repo, name
+
+
+def check_channel(config: dict, sid: str) -> dict:
+    sources = config.get("sources", {})
+    if sid not in sources:
+        raise PilotError(f"fuente desconocida en repos.json: {sid}")
+    src = sources[sid]
+    if sid == "termux-main":
+        raise PilotError("termux-main no es un pilot opt-in")
+    if src.get("usable_on_device", True) is not True:
+        raise PilotError(f"{sid}: usable_on_device=false (no se ofrece en Android)")
+    if not src.get("sync"):
+        raise PilotError(f"{sid}: sync=false (solo inventariado, no es canal)")
+    if src.get("format") != "debian":
+        raise PilotError(f"{sid}: formato {src.get('format')!r} no soportado en piloto Debian")
+    return src
+
+
+def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
+               gate: str, arch: str) -> dict:
+    rs = _load_repo_sources()
+    config = rs.load_config(config_path, check_keys=True)
+    spec = load_gate(pilots_path, gate)
+    sid = spec["source"]
+    src = check_channel(config, sid)
+    if arch not in src["architectures"]:
+        raise PilotError(f"{sid}: arquitectura {arch} no declarada")
+    catalog_dir = Path(catalog_dir)
+    catalog = load_json(catalog_dir / "catalog.json", "catálogo")
+    if catalog.get("arch") != arch:
+        raise PilotError(
+            f"catálogo de arquitectura {catalog.get('arch')!r} != {arch!r}")
+    if "packages" in catalog:
+        raise PilotError("catalog.json contiene lista de paquetes: no es agregado M21")
+    repo_meta = catalog.get("repos", {}).get(sid)
+    if repo_meta is None:
+        raise PilotError(f"{sid}: no está en el catálogo convertido")
+    if repo_meta.get("snapshot") != _expected_snapshot(catalog_dir, sid, arch):
+        raise PilotError(f"{sid}: snapshot del catálogo no coincide con repo.json")
+    if repo_meta.get("abi") != src["abi"]:
+        raise PilotError(f"{sid}: ABI del catálogo no coincide con la config")
+
+    manifests: dict[str, dict] = {}
+    for needed in (sid, "termux-main"):
+        path = catalog_dir / "repos" / needed / "packages.json"
+        if not path.is_file():
+            raise PilotError(
+                f"falta manifiesto {needed}; convierte con --source termux-main,{sid}")
+        manifests[needed] = load_json(path, f"manifiesto {needed}")
+
+    target = manifests[sid]
+    main = manifests["termux-main"]
+    closure: dict[str, dict] = {}
+    main_deps: dict[str, dict] = {}
+    queue: list[tuple[str, str]] = []
+    for seed in spec["seeds"]:
+        if seed not in target:
+            raise PilotError(f"{sid}: semilla {seed!r} no está en la fuente")
+        queue.append((sid, seed))
+    while queue:
+        repo, name = queue.pop(0)
+        qualified = f"{repo}/{name}"
+        if repo == sid:
+            pkg = target.get(name)
+            if pkg is None:
+                raise PilotError(f"{sid}: dependencia ausente {name!r}")
+            if pkg.get("broken"):
+                reasons = "; ".join(pkg.get("broken_reasons") or []) or "broken"
+                raise PilotError(f"{sid}: paquete {name!r} broken: {reasons}")
+            if qualified in closure:
+                continue
+            closure[qualified] = {
+                "qualified": qualified,
+                "name": name,
+                "version": pkg["version"],
+                "url": pkg["url"],
+                "sha256": pkg["sha256"],
+                "abi": pkg.get("abi", src["abi"]),
+                "depends_qualified": list(pkg.get("depends_qualified") or []),
+                "identity": pkg.get("identity", {}),
+            }
+            for dep in pkg.get("depends_qualified") or []:
+                d_repo, d_name = split_qualified(dep)
+                if d_repo == sid:
+                    queue.append((d_repo, d_name))
+                elif d_repo == "termux-main":
+                    if d_name not in main:
+                        raise PilotError(
+                            f"{sid}: {name!r} depende de termux-main/{d_name} ausente del índice main")
+                    m = main[d_name]
+                    if m.get("broken"):
+                        raise PilotError(
+                            f"{sid}: {name!r} depende de termux-main/{d_name} broken")
+                    main_deps[d_name] = {
+                        "name": d_name,
+                        "version": m["version"],
+                        "url": m["url"],
+                        "sha256": m["sha256"],
+                    }
+                else:
+                    raise PilotError(
+                        f"{sid}: {name!r} depende de fuente no permitida {dep}")
+        elif repo == "termux-main":
+            if name not in main:
+                raise PilotError(f"termux-main: dependencia ausente {name!r}")
+            if main[name].get("broken"):
+                raise PilotError(f"termux-main: dependencia {name!r} broken")
+            main_deps[name] = {
+                "name": name,
+                "version": main[name]["version"],
+                "url": main[name]["url"],
+                "sha256": main[name]["sha256"],
+            }
+        else:
+            raise PilotError(f"dependencia de fuente no permitida: {qualified}")
+
+    return {
+        "schema": 1,
+        "gate": gate,
+        "source": sid,
+        "arch": arch,
+        "abi": src["abi"],
+        "trust": src["trust"],
+        "stability": src["stability"],
+        "metapackage": repo_meta.get("metapackage", ""),
+        "privileged": bool(spec.get("privileged", False)),
+        "notes": spec.get("notes", ""),
+        "snapshot": repo_meta["snapshot"],
+        "index_sha256": repo_meta["source"]["index_sha256"],
+        "verification": repo_meta.get("verification", ""),
+        "seeds": list(spec["seeds"]),
+        "closure": [closure[k] for k in sorted(closure)],
+        "main_deps": [main_deps[k] for k in sorted(main_deps)],
+        "counts": {
+            "seeds": len(spec["seeds"]),
+            "repo_packages": len(closure),
+            "main_deps": len(main_deps),
+        },
+    }
+
+
+def _expected_snapshot(catalog_dir: Path, sid: str, arch: str) -> str:
+    repo_doc = load_json(catalog_dir / "repos" / sid / "repo.json",
+                         f"repo.json de {sid}")
+    if repo_doc.get("arch") != arch or repo_doc.get("repo") != sid:
+        raise PilotError(f"{sid}: repo.json no corresponde a {sid}/{arch}")
+    snap = repo_doc.get("snapshot")
+    if not isinstance(snap, str) or not re.fullmatch(r"[0-9a-f]{64}", snap):
+        raise PilotError(f"{sid}: snapshot inválido en repo.json: {snap!r}")
+    return snap
+
+
+def parse_paths(path: Path) -> dict[str, tuple[str, str]]:
+    out: dict[str, tuple[str, str]] = {}
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PilotError(f"no se pudo leer {path}: {exc}") from exc
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3:
+            raise PilotError(f"{path}:{lineno}: formato nombre<TAB>versión<TAB>path")
+        name, version, store_path = parts
+        if not name or not version or not store_path:
+            raise PilotError(f"{path}:{lineno}: campos vacíos")
+        if name in out:
+            raise PilotError(f"{path}:{lineno}: paquete duplicado {name!r}")
+        out[name] = (version, store_path)
+    return out
+
+
+def export_tsv(plan_path: Path, paths_path: Path, out_path: Path,
+               store_prefix: str = DEFAULT_STORE,
+               verify_dir: Path | None = None,
+               allow_extra: bool = False) -> dict:
+    plan = load_json(plan_path, "plan")
+    if plan.get("schema") != 1:
+        raise PilotError(f"schema de plan no soportado: {plan.get('schema')!r}")
+    closure = plan.get("closure")
+    if not isinstance(closure, list) or not closure:
+        raise PilotError("el plan no tiene cierre de paquetes")
+    paths = parse_paths(paths_path)
+    wanted = {entry["name"]: entry for entry in closure}
+    if len(wanted) != len(closure):
+        raise PilotError("el plan contiene nombres duplicados en el cierre")
+    missing = sorted(set(wanted) - set(paths))
+    if missing:
+        raise PilotError(f"faltan store paths para: {', '.join(missing)}")
+    extra = sorted(set(paths) - set(wanted))
+    if extra and not allow_extra:
+        raise PilotError(
+            "paths fuera del cierre (main u otros repos no van en el catálogo "
+            f"por fuente): {', '.join(extra)}")
+    rows: list[str] = []
+    for name in sorted(wanted):
+        entry = wanted[name]
+        version, store_path = paths[name]
+        if version != entry["version"]:
+            raise PilotError(
+                f"{name}: versión del path {version!r} != plan {entry['version']!r}")
+        if not store_path.startswith("/") or ".." in Path(store_path).parts:
+            raise PilotError(f"{name}: store path inválido {store_path!r}")
+        if not store_path.startswith(store_prefix.rstrip("/") + "/"):
+            raise PilotError(
+                f"{name}: store path {store_path!r} fuera de {store_prefix!r}")
+        if not re.fullmatch(r"[a-z0-9]{32}-.+", Path(store_path).name):
+            raise PilotError(f"{name}: nombre de store path inválido {store_path!r}")
+        if verify_dir is not None:
+            physical = Path(verify_dir) / Path(store_path).name
+            if not physical.is_dir():
+                raise PilotError(f"{name}: no existe el store path físico {physical}")
+        rows.append(f"{name}\t{version}\t{store_path}\n")
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(out_path.name + f".tmp.{os.getpid()}")
+    tmp.write_text("".join(rows), encoding="utf-8")
+    os.replace(tmp, out_path)
+    return {
+        "out": str(out_path),
+        "source": plan["source"],
+        "arch": plan["arch"],
+        "snapshot": plan["snapshot"],
+        "rows": len(rows),
+        "sha256": hashlib.sha256("".join(rows).encode()).hexdigest(),
+        "extra_ignored": extra,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--config", default=str(DEFAULT_CONFIG))
+    ap.add_argument("--pilots", default=str(DEFAULT_PILOTS))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("plan", help="resuelve el cierre de un gate")
+    p.add_argument("--catalog-dir", required=True, type=Path)
+    p.add_argument("--gate", required=True)
+    p.add_argument("--arch", required=True, choices=("x86_64", "aarch64"))
+    p.add_argument("--out", type=Path)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("export-tsv", help="genera catalog-<arch>.tsv por fuente")
+    p.add_argument("--plan", required=True, type=Path)
+    p.add_argument("--paths", required=True, type=Path)
+    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--store-prefix", default=DEFAULT_STORE)
+    p.add_argument("--verify-dir", type=Path)
+    p.add_argument("--allow-extra", action="store_true")
+    p.add_argument("--json", action="store_true")
+
+    args = ap.parse_args(argv)
+    try:
+        if args.cmd == "plan":
+            plan = build_plan(Path(args.config), Path(args.pilots),
+                              args.catalog_dir, args.gate, args.arch)
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                tmp = args.out.with_name(args.out.name + f".tmp.{os.getpid()}")
+                tmp.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n",
+                               encoding="utf-8")
+                os.replace(tmp, args.out)
+            if args.json or not args.out:
+                print(json.dumps(plan, indent=2, sort_keys=True))
+            else:
+                print(f"plan {plan['gate']} {plan['source']} {plan['arch']}: "
+                      f"{plan['counts']['repo_packages']} paquetes, "
+                      f"{plan['counts']['main_deps']} deps main -> {args.out}")
+            return 0
+        res = export_tsv(args.plan, args.paths, args.out,
+                         store_prefix=args.store_prefix,
+                         verify_dir=args.verify_dir,
+                         allow_extra=args.allow_extra)
+        print(json.dumps(res, indent=2, sort_keys=True) if args.json
+              else f"exportado {res['out']}: {res['rows']} filas "
+                   f"sha256={res['sha256'][:12]}…")
+        return 0
+    except PilotError as exc:
+        print(f"repo-pilot: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
