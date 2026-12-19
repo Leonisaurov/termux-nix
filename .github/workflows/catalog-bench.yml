@@ -7,6 +7,17 @@ name: catalog-bench
 #   - rama actual con inventario firmado, nix copy --no-recursive,
 #     prefetch paralelo, fachadas de instanciación y compresión configurable.
 on:
+  push:
+    branches: [feat/m21-multirepo]
+    paths:
+      - 'scripts/build-catalog.sh'
+      - 'scripts/cache-inventory.py'
+      - 'scripts/prepare-remote-inventory.sh'
+      - 'scripts/gen-batch-nix.py'
+      - 'scripts/prefetch-debs.py'
+      - 'scripts/bench-run.py'
+      - 'scripts/bench-compare.py'
+      - '.github/workflows/catalog-bench.yml'
   workflow_dispatch:
     inputs:
       packages:
@@ -72,7 +83,7 @@ jobs:
           fetch-depth: 0
 
       - name: Preparar worktree baseline
-        if: ${{ inputs.run_baseline }}
+        if: ${{ github.event_name == 'push' || inputs.run_baseline }}
         env:
           BASELINE_REF: ${{ inputs.baseline_ref || 'a15c37d' }}
         run: |
@@ -131,7 +142,7 @@ jobs:
             --tag catalog-cache --repo "$GITHUB_REPOSITORY"
 
       - name: Baseline (código anterior, mismo índice y lote)
-        if: ${{ inputs.run_baseline }}
+        if: ${{ github.event_name == 'push' || inputs.run_baseline }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -150,7 +161,7 @@ jobs:
               --cache-url "$pages/cache/$ARCH"
 
       - name: Actual (inventario firmado + prefetch + fachadas + --no-recursive)
-        if: ${{ !inputs.run_baseline || success() }}
+        if: ${{ github.event_name == 'push' || !inputs.run_baseline || success() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

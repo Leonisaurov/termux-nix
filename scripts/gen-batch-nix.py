@@ -87,7 +87,7 @@ let
   # .drv, sin evaluar fetchurl ni .deb.
   mkFacade = name: p:
     let
-      depDrvs = map (d: (mkFacade d facadeData.${{d}}).drvPath) p.deps;
+      depDrvs = map (d: facadePkgs.${{d}}.drvPath) p.deps;
       drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
         (builtins.toFile (p.name + ".drv") p.drvContent);
       outPathWithContext = builtins.seq drvPathForced
