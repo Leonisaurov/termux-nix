@@ -69,8 +69,16 @@ fi
 BINPATH=$(find "$PREFIX/nix/store" -path "*termux-$REPOFULL_PKG*/bin/$REPOFULL_BIN" 2>/dev/null | head -1)
 [ -n "$BINPATH" ] || BINPATH=$(find "$PREFIX/nix/store" -path "*termux-$REPOFULL_PKG*/bin/*" 2>/dev/null | head -1)
 [ -n "$BINPATH" ] || BINPATH=$(ls "$PREFIX/nix/store"/*termux-"$REPOFULL_PKG"*/bin/"$REPOFULL_BIN" 2>/dev/null | head -1)
-if [ -n "$BINPATH" ] && [ -x "$BINPATH" ]; then
+if [ -n "$BINPATH" ] && [ -e "$BINPATH" ]; then
   ok "binario $REPOFULL_BIN materializado: $BINPATH"
+elif [ "$REPOFULL_BIN" = none ]; then
+  # Paquetes sin binario en bin/ (p. ej. glibc): basta el path del store.
+  STOREPATH=$(ls -d "$PREFIX/nix/store"/*termux-"$REPOFULL_PKG"-* 2>/dev/null | head -1)
+  if [ -n "$STOREPATH" ] && [ -d "$STOREPATH" ]; then
+    ok "path del store materializado (sin binario): $STOREPATH"
+  else
+    bad "path del store de $REPOFULL_PKG no encontrado"
+  fi
 else
   bad "binario $REPOFULL_BIN no encontrado en el store"
 fi

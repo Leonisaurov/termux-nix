@@ -582,3 +582,11 @@ personales.
   el mismo AVD `termux-x11#xeyes` + `termux-root#btop`. Glibc queda para
   el paso siguiente (su selector instala también en el prefijo glibc).
   TUR sigue bloqueado por deriva upstream de `agg`.
+- **Validación AVD ampliada X11+Root CERRADA**: run 50528846296 success
+  (`FAILS=0` en ambas): `termux-x11#xeyes` y `termux-root#btop`
+  (binario `…-termux-btop-1.4.8-x86_64/bin/btop`) en el mismo AVD, con
+  `repo enable`, sync firmado, `info` e `install` por fuente. Evidencia en
+  artefacto `android-emulator-50528846296-repofull` (`repofull.log`).
+- **Siguiente**: añadir `termux-glibc#glibc` al mismo modo `repofull`
+  (`REPOFULL_BIN=none`: glibc no trae binario en `bin/`; se verifica el
+  path del store). TUR sigue bloqueado por deriva upstream de `agg`.
