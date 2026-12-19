@@ -80,6 +80,10 @@ let
   spec = builtins.fromJSON (builtins.readFile ./packages.json);
   facadeData = builtins.fromJSON (builtins.readFile ./facades.json);
   batchNames = [ {batch_names} ];
+  # Solo las dependencias publicadas en el inventario firmado (y cuyo cierre
+  # es totalmente fachada) se representan como fachadas; el resto se evalúa
+  # con importDeb real para poder construir su .deb y su derivación.
+  facadeNames = [ {facade_list} ];
 
   # Fachada perezosa de un paquete ya publicado (misma técnica que el flake
   # perezoso de gen-flake.py): materializa el .drv de la cadena con
@@ -147,7 +151,7 @@ __EXTRACT_BLOCK__
 
   built = builtins.mapAttrs (name: p:
     if builtins.elem name batchNames then importDeb p
-    else if builtins.hasAttr name facadePkgs then facadePkgs.${{name}}
+    else if builtins.elem name facadeNames then facadePkgs.${{name}}
     else importDeb p) spec;
 in
 built
@@ -242,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     nix = HYBRID_NIX.format(
         prefix=args.prefix,
         batch_names=" ".join(json.dumps(n) for n in batch),
+        facade_list=" ".join(json.dumps(n) for n in sorted(facade_names)),
     ).replace("__EXTRACT_BLOCK__", extract_block)
     (args.out_dir / "hybrid.nix").write_text(nix, encoding="utf-8")
     summary = {

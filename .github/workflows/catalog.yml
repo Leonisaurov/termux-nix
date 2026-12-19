@@ -80,16 +80,16 @@ on:
         description: 'Compresión de NAR nuevos al exportar'
         type: choice
         options: [xz, zstd]
-        default: xz
+        default: zstd
       compression_level:
-        description: 'Nivel de compresión Nix (vacío: default)'
-        default: ''
+        description: 'Nivel de compresión Nix (vacío: default; 3 recomendado con zstd)'
+        default: '3'
         required: false
       parallel_compression:
         description: 'parallel-compression de Nix 2.36 (vacío: auto)'
         type: choice
         options: ['', 'true', 'false']
-        default: ''
+        default: 'true'
   schedule:
     # Sincronización periódica: cada día a las 03:17 UTC.
     - cron: '17 3 * * *'
@@ -377,9 +377,9 @@ jobs:
           PACKAGES_FILE: ${{ inputs.packages_file || '' }}
           VERIFY_OUTPUTS: ${{ inputs.verify_outputs || 'false' }}
           PREFETCH_JOBS: ${{ inputs.prefetch_jobs || '4' }}
-          COMPRESSION: ${{ inputs.compression || 'xz' }}
-          COMPRESSION_LEVEL: ${{ inputs.compression_level || '' }}
-          PARALLEL_COMPRESSION: ${{ inputs.parallel_compression || '' }}
+          COMPRESSION: ${{ inputs.compression || 'zstd' }}
+          COMPRESSION_LEVEL: ${{ inputs.compression_level || '3' }}
+          PARALLEL_COMPRESSION: ${{ inputs.parallel_compression || 'true' }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/catalog-$ARCH"

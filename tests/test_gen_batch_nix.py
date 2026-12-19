@@ -120,6 +120,10 @@ class GenBatchNixTests(unittest.TestCase):
         summary = json.loads(r.stdout)
         self.assertEqual(summary["facades"], 0)
         self.assertEqual(summary["actual"], 2)
+        nix = (out / "hybrid.nix").read_text()
+        self.assertIn("facadeNames = [  ];", nix)
+        self.assertIn("builtins.elem name facadeNames", nix)
+        self.assertNotIn("builtins.hasAttr name facadePkgs", nix)
 
     def test_dependencia_ausente_falla(self):
         packages = json.loads((self.conv / "packages.json").read_text())

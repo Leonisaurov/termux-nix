@@ -844,18 +844,18 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
       || die "no se pudieron sembrar los narinfos publicados en la cache local"
   fi
   nix store sign --key-file "$secret_key" "${new_paths[@]}"
+  copy_uri="file://$cache_dir"
+  copy_params=()
+  if [ "$compression" != xz ] || [ -n "$compression_level" ] \
+      || [ -n "$parallel_compression" ]; then
+    copy_params+=("compression=$compression")
+    [ -z "$compression_level" ] || copy_params+=("compression-level=$compression_level")
+    [ -z "$parallel_compression" ] || copy_params+=("parallel-compression=$parallel_compression")
+  fi
+  if [ ${#copy_params[@]} -gt 0 ]; then
+    copy_uri+="?$(IFS='&'; echo "${copy_params[*]}")"
+  fi
   if [ -n "$remote_inventory" ]; then
-    copy_uri="file://$cache_dir"
-    copy_params=()
-    if [ "$compression" != xz ] || [ -n "$compression_level" ] \
-        || [ -n "$parallel_compression" ]; then
-      copy_params+=("compression=$compression")
-      [ -z "$compression_level" ] || copy_params+=("compression-level=$compression_level")
-      [ -z "$parallel_compression" ] || copy_params+=("parallel-compression=$parallel_compression")
-    fi
-    if [ ${#copy_params[@]} -gt 0 ]; then
-      copy_uri+="?$(IFS='&'; echo "${copy_params[*]}")"
-    fi
     copy_rc=0
     nix copy --no-recursive --to "$copy_uri" "${new_paths[@]}" || copy_rc=$?
     cleanup_metrics_file=$work_dir/cleanup-metrics.json
@@ -865,7 +865,7 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
       > "$cleanup_metrics_file" || true
     [ "$copy_rc" -eq 0 ] || die "nix copy --no-recursive falló (rc=$copy_rc)"
   else
-    nix copy --to "file://$cache_dir" "${new_paths[@]}"
+    nix copy --to "$copy_uri" "${new_paths[@]}"
   fi
 else
   echo "== todo está ya en la cache remota; nada que firmar"
