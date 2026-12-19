@@ -410,9 +410,13 @@ personales.
   (`printf '%s\n' $_REPO_ENABLED`). Ahora `repo_enable` valida la
   arquitectura actual contra `REPO_ARCHES` y `repo_state_write` usa bucle.
   `bash -n` OK; `test_repo_ux` + `test_pkg_frontend` 42 OK; `lint` 50471599782
-  sobre `112ed9f` pendiente al escribir.
+  sobre `112ed9f` **success** (ShellCheck y descubrimiento completo de tests
+  verdes en CI, incluidas `test_repo_pilot`/`test_repo_ux`).
 - Pruebas nuevas: `tests/test_repo_pilot.py` 8 OK; `test_multirepo_catalog`
   23 OK; `test_repo_sources`/`test_pacman_db`/`test_repo_ux` OK.
+- `scripts/impact.py` actualizado (commit `2714b30`) para clasificar
+  `repo-pilot.py`/`sources/pilots.json` en el grupo multirrepo (`catalog:check`,
+  sin builds).
 - Siguiente: build piloto real en CI (convertir cierre con build-catalog o
   builder por fuente, generar mapa de paths y `export-tsv`), firmar snapshot
   por fuente y publicar catálogo `repos/<id>/catalog-<arch>.tsv` + entrada en
