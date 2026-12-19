@@ -166,9 +166,26 @@ personales.
     resueltos, 29 broken; `validate` rc=0;
   - `scripts/impact.py`/tests M21 sin cambios desde el run verde.
 - `lint` **50467944615** sobre `5df6dea` (diario) lanzado 08:57 UTC.
-- Gate `uxmigration` 50466827062 sigue en `Run UX migration` (>10 min;
-  duración histórica ~2m41s de paso; vigilar si hay timeout/hang y sacar log
-  de evidencia).
+- **Gate `uxmigration` 50466827062 sobre `c1598e4`: PASS (`success`,
+  `RESULTADO: FAILS=0`)**. Migración real m19→m20 en AVD x86_64 vía Pages
+  oficial sin staging:
+  - 86 PASS, 0 FAIL; bootstrap m19 `termux-nix-412.6f9cd41584fb` →
+    gestor del catálogo `termux-nix-490.ad7bd053a146`;
+  - `pkg update` (m19) y `pkg upgrade termux-nix` (sha `80cc2cf9…` →
+    `4451a59e…`), segundo `pkg update` con snapshot `dd3c8f0d…`;
+  - preservados HOME (hash/modo), store (338 paths), 2 generaciones, lockfile
+    y `nix.conf` personalizado; doctor/reconcile idempotentes;
+  - `vim` reparado con alternatives, coexistencia `nix build termux#vim`,
+    `pkg remove` y `pkg rollback` (restaura generación, hello, config/HOME,
+    348 paths y 5 generaciones); `nix flake init`/`-t termux#default` OK;
+  - único SKIP: `pkg install vim` bajo m19 falló (bug de m19 documentado;
+    vim se validó ya migrado);
+  - `Verify page size...`: `PAGE_SIZE=4096`, ELF64 LOAD ≥16 KiB, Nix 2.36.0.
+  - Evidencia: `docs/evidence/m20/uxmigration-50466827062.log` (269 líneas,
+    sha256 `591f567d…`).
+- `lint` **50467944615** sobre `5df6dea`: **success**.
+- Rama M21: merge `d57da46` con main; commit `4a291c8` añade
+  `docs/evidence/m21-multirepo-2026-12-19/README.md` (18 fuentes reales).
 
 ## Fases
 

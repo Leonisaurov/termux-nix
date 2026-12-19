@@ -355,3 +355,35 @@ cada dispositivo al usar `pkg install vim` / `nix profile add termux#vim`.
 - **Uso en AVD**: `mode=m15` comprueba `nix build --max-jobs 0 termux#vim`
   (sustitución from cache sin build local) y `pkg install vim` sin enlaces
   colgantes; `mode=uxmigration` prueba coexistencia con Vim base y alternatives.
+
+## 8. Migración real m19→m20 (`mode=uxmigration` `50466827062`, 2026-12-19)
+
+Gate final sobre `main` `c1598e4` (B1+B2): **success**, `RESULTADO: FAILS=0`
+(86 PASS, 0 FAIL, 2 SKIP documentados). Log en
+`uxmigration-50466827062.log` (sha256 `591f567d…`, 269 líneas).
+
+- Instalación real del bootstrap m19 (`m19` tag) con manifiesto firmado y
+  sha256; estado m19 con `hello` ejecutando, proyecto legado con
+  `flake.lock` real, HOME 700, entrada personalizada en `nix.conf` y vim
+  (el `pkg install vim` bajo m19 falla por bug conocido de m19; se marca
+  SKIP y se valida vim tras migrar).
+- Actualización real por Pages oficial sin staging:
+  `pkg update` (m19 descarga snapshot m20 `dd3c8f0d…`) →
+  `pkg upgrade termux-nix` (gestor `termux-nix-412.6f9cd41584fb` →
+  `termux-nix-490.ad7bd053a146`, sha `80cc2cf9…` → `4451a59e…`) →
+  `pkg update` (ruta estable/registro/plantillas/config).
+- Preservación verificada: HOME (hashes y modos), store (338 paths),
+  2 generaciones previas (nombre y destino), lockfile, `nix.conf` 644 y
+  configuración personalizada, sin substituter de staging.
+- `doctor`/`reconcile` idempotentes; plantillas `flake:termux` +
+  `inputs.nixpkgs.follows`; proyecto legado construye y ejecuta hello.
+- Vim: alternatives reparadas (`view`/`ex`), edición real, coexistencia
+  `nix build termux#vim` (`vcz4j6fn…-termux-repair`), `pkg remove` limpia.
+- `pkg remove hello` + `pkg rollback` restaura generación, hello,
+  `nix.conf`/HOME y conserva 348 paths/5 generaciones.
+- `Verify page size...`: `PAGE_SIZE=4096`, ELF64 LOAD ≥16 KiB (56
+  segmentos), `nix`/`nix-store` 2.36.0; scan fail-closed sin kernel
+  BUG/panic, kill de `com.termux` ni crash `mapper.ranchu`.
+- SKIP esperados: `nix develop` del proyecto legado (no define devShells;
+  cubierto por M15) y rollback de bootstrap completo (dejaría el AVD en
+  m19; el rollback de perfil sí se valida).

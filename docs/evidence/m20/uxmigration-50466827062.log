@@ -1,0 +1,269 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+
+WARNING: apt does not have a stable CLI interface. Use with caution in scripts.
+
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [598 kB]
+Fetched 612 kB in 1s (662 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 0s (12.9 MB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... 
+(Reading database ... 5%
+(Reading database ... 10%
+(Reading database ... 15%
+(Reading database ... 20%
+(Reading database ... 25%
+(Reading database ... 30%
+(Reading database ... 35%
+(Reading database ... 40%
+(Reading database ... 45%
+(Reading database ... 50%
+(Reading database ... 55%
+(Reading database ... 60%
+(Reading database ... 65%
+(Reading database ... 70%
+(Reading database ... 75%
+(Reading database ... 80%
+(Reading database ... 85%
+(Reading database ... 90%
+(Reading database ... 95%
+(Reading database ... 100%
+(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... 
+(Reading database ... 5%
+(Reading database ... 10%
+(Reading database ... 15%
+(Reading database ... 20%
+(Reading database ... 25%
+(Reading database ... 30%
+(Reading database ... 35%
+(Reading database ... 40%
+(Reading database ... 45%
+(Reading database ... 50%
+(Reading database ... 55%
+(Reading database ... 60%
+(Reading database ... 65%
+(Reading database ... 70%
+(Reading database ... 75%
+(Reading database ... 80%
+(Reading database ... 85%
+(Reading database ... 90%
+(Reading database ... 95%
+(Reading database ... 100%
+(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... 
+(Reading database ... 5%
+(Reading database ... 10%
+(Reading database ... 15%
+(Reading database ... 20%
+(Reading database ... 25%
+(Reading database ... 30%
+(Reading database ... 35%
+(Reading database ... 40%
+(Reading database ... 45%
+(Reading database ... 50%
+(Reading database ... 55%
+(Reading database ... 60%
+(Reading database ... 65%
+(Reading database ... 70%
+(Reading database ... 75%
+(Reading database ... 80%
+(Reading database ... 85%
+(Reading database ... 90%
+(Reading database ... 95%
+(Reading database ... 100%
+(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (m19)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/m19/bootstrap-x86_64.tar.gz.json
+termux-nix-bootstrap: AVISO: sin --sha256; hash del artefacto: eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f
+termux-nix-bootstrap: firma del manifiesto verificada
+termux-nix-bootstrap: sha256 del manifiesto verificado: eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f
+termux-nix-bootstrap: bootstrap preparado en /data/data/com.termux/files/usr-n (sha256 eeebbea2100a4d66fc694c2706c1aa5b2c4a0e6d03c01d48405da10ca774825f)
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+termux-nix-bootstrap: intercambiando /data/data/com.termux/files/usr <-> /data/data/com.termux/files/usr-n
+bash-ok
+nix (Nix) 2.36.0
+termux-nix-bootstrap: perfil por defecto de Nix: /data/data/com.termux/files/home/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+termux-nix-bootstrap: bootstrap instalado: /data/data/com.termux/files/usr usa el prefijo nuevo
+termux-nix-bootstrap: el anterior está en /data/data/com.termux/files/usr-n; para volver: termux-nix-bootstrap rollback
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== migración real m19 -> m20: uid=10174 arch=x86_64 m19=m19 cache=https://leonisaurov.github.io/termux-nix/cache/x86_64
+PASS: bin/pkg es el shim de termux-nix (despacha a Nix)
+PASS: m19 apunta a Pages oficial (https://leonisaurov.github.io/termux-nix/cache/x86_64)
+PASS: m19: pkg install hello
+PASS: m19: hello ejecuta
+PASS: proyecto legado m19 con flake.lock real
+SKIP: OBSERVACIÓN m19: pkg install vim falló (bug de m19; ver ux-mig-m19-vim.log)
+PASS: perfil m19 resuelto: /data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+antes: perfil=/data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile generaciones=2 store=338 gestor=/data/data/com.termux/files/usr/nix/store/4ldsbfwl8dygnnswh31cr88a0la2wdqz-termux-nix-412.6f9cd41584fb
+PASS: gestor m19 instalado en el perfil: /data/data/com.termux/files/usr/nix/store/4ldsbfwl8dygnnswh31cr88a0la2wdqz-termux-nix-412.6f9cd41584fb
+-- generaciones [antes-update-m19] perfil=/data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   default-1-link -> hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment
+   default-2-link -> 35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   total=2
+== pkg update con el gestor m19 (snapshot oficial m20)
+PASS: pkg update (m19) completa
+-- generaciones [tras-update-m19] perfil=/data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   default-1-link -> hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment
+   default-2-link -> 35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   total=2
+PASS: snapshot activo cambió: <legacy> -> snapshots/dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272
+PASS: el catálogo oficial trae un termux-nix nuevo: /data/data/com.termux/files/usr/nix/store/4ldsbfwl8dygnnswh31cr88a0la2wdqz-termux-nix-412.6f9cd41584fb -> /data/data/com.termux/files/usr/nix/store/9ykwazxhrxb1b452jvp4ncwa7jw55yh6-termux-nix-490.ad7bd053a146
+== pkg upgrade termux-nix (sin copiar scripts)
+PASS: pkg upgrade termux-nix completa
+PASS: el gestor cambió de verdad: sha 80cc2cf98c25… -> 4451a59e060c… path /data/data/com.termux/files/usr/nix/store/4ldsbfwl8dygnnswh31cr88a0la2wdqz-termux-nix-412.6f9cd41584fb -> /data/data/com.termux/files/usr/nix/store/9ykwazxhrxb1b452jvp4ncwa7jw55yh6-termux-nix-490.ad7bd053a146
+PASS: el gestor activo es el termux-nix del catálogo (/data/data/com.termux/files/usr/nix/store/9ykwazxhrxb1b452jvp4ncwa7jw55yh6-termux-nix-490.ad7bd053a146)
+PASS: $PREFIX/nix/bin/termux-nix es la copia del gestor instalado
+-- generaciones [tras-upgrade] perfil=/data/data/com.termux/files/usr/nix/store/5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile
+   default-1-link -> hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment
+   default-2-link -> 35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   default-4-link -> 5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile
+   total=3
+== pkg update con el gestor nuevo (ruta estable, registro, plantillas, config)
+PASS: pkg update (gestor nuevo) completa
+-- generaciones [tras-update-m20] perfil=/data/data/com.termux/files/usr/nix/store/5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile
+   default-1-link -> hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment
+   default-2-link -> 35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   default-4-link -> 5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile
+   total=3
+PASS: tras pkg update: snapshot current activo: dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272
+PASS: tras pkg update: ruta estable termux-flake es directorio real sincronizado con current/termux-flake
+PASS: tras pkg update: árbol completo de la ruta estable idéntico a current/termux-flake
+PASS: tras pkg update: registro local apunta termux y templates a la ruta estable
+PASS: tras pkg update: plantillas nuevas usan flake:termux + inputs.nixpkgs.follows
+PASS: tras pkg update: config distribuida http2=false http-connections=2 require-sigs=true substituter=https://leonisaurov.github.io/termux-nix/cache/x86_64
+PASS: tras pkg update: sin substituter de staging
+PASS: configuración personalizada (marcador y max-jobs) preservada por pkg update
+PASS: nix.conf conserva permisos (644)
+PASS: archivos/dirs de HOME intactos (hash y modo exactos)
+PASS: HOME conserva modo 700
+PASS: proyecto legado, flake.nix/lock y README intactos hasta reconcile
+PASS: tras pkg update: store conserva los 338 paths previos
+PASS: tras pkg update: se conservan las 2 generaciones previas del perfil (nombre y destino)
+PASS: el perfil avanzó a una generación nueva (/data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile -> /data/data/com.termux/files/usr/nix/store/5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile)
+PASS: la generación previa sigue siendo válida: /data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+PASS: hello sigue ejecutando tras pkg update/upgrade
+doctor codes: plantilla-obsoleta,flake-lock-ruta-local,alternatives-sin-registrar,alternatives-sin-registrar,alternatives-sin-registrar,alternatives-sin-registrar
+PASS: doctor detecta proyecto legado (y reporta estado de la instalación)
+reconcile fixed: plantilla-obsoleta,alternatives-sin-registrar,alternatives-sin-registrar,alternatives-sin-registrar,alternatives-sin-registrar
+PASS: reconcile migra el proyecto legado
+PASS: reconcile actualiza flake.nix legado con backup y conserva el lockfile
+PASS: reconcile es idempotente en la instalación migrada
+PASS: doctor --no-scan-home posterior a reconcile sin errores
+PASS: nix flake init (sin argumentos) usa la plantilla nueva
+PASS: nix flake init -t termux#default funciona en la instalación migrada
+PASS: proyecto legado migrado: nix flake lock con flake:termux
+PASS: proyecto legado migrado construye y ejecuta hello (/data/data/com.termux/files/usr/nix/store/k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64)
+SKIP: nix develop del proyecto migrado: el proyecto legado no define devShells; M15 cubre develop (aquí lock/build/hello)
+PASS: vim del catálogo migrado ejecuta (VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 10 2026 04:33:56))
+PASS: alternatives tras migrar: maestros/secundarios enlazados (vim/ex/view/vimdiff/vimtutor)
+PASS: alternatives tras migrar: --query responde y esclavos de man (vi/editor) registrados
+PASS: vim edita un archivo real tras la migración
+PASS: doctor detecta enlaces de alternatives rotos (diagnóstico con error)
+PASS: reconcile repara enlaces de alternatives
+PASS: reconcile restaura view/ex y ex vuelve a ejecutar
+PASS: reconcile es idempotente tras reparar alternatives
+PASS: nix build termux#vim coexiste con el vim base activo (sin enlaces colgantes; /data/data/com.termux/files/usr/nix/store/vcz4j6fnnvcdjskliq6cjchq62yhn7m4-termux-vim-9.2.1509-x86_64-termux-repair)
+PASS: pkg remove vim limpia enlaces y alternatives
+== rollback: pkg remove hello + pkg rollback
+-- generaciones [antes-remove-hello] perfil=/data/data/com.termux/files/usr/nix/store/ziicipy2qc2kabcd2n8qk1rc8jllxsv7-profile
+   default-1-link -> hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment
+   default-2-link -> 35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   default-4-link -> 5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile
+   default-5-link -> 0hjjnwjdvygsp4b3x1f0iad6wcj77khw-profile
+   default-6-link -> ziicipy2qc2kabcd2n8qk1rc8jllxsv7-profile
+   total=5
+PASS: pkg remove hello (cambio reversible)
+PASS: hello retirado del perfil antes del rollback
+PASS: pkg rollback completa
+-- generaciones [tras-rollback] perfil=/data/data/com.termux/files/usr/nix/store/ziicipy2qc2kabcd2n8qk1rc8jllxsv7-profile
+   default-1-link -> hqm0j3vdnhsv5z2m1ma4h6qai61rf68j-user-environment
+   default-2-link -> 35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+   default-4-link -> 5pdvpw4h9pmvx0pmm5l3wxrxylfyizjn-profile
+   default-5-link -> 0hjjnwjdvygsp4b3x1f0iad6wcj77khw-profile
+   default-6-link -> ziicipy2qc2kabcd2n8qk1rc8jllxsv7-profile
+   default-7-link -> f85xhmhhch5r8lcg8hxsnqx8xdxakkvh-profile
+   total=6
+PASS: pkg rollback restauró la generación previa (/data/data/com.termux/files/usr/nix/store/ziicipy2qc2kabcd2n8qk1rc8jllxsv7-profile)
+PASS: hello vuelve a ejecutar tras rollback
+PASS: nix.conf (config personalizada) intacto tras rollback
+PASS: HOME conserva hashes/modos tras rollback
+PASS: proyecto migrado y lockfile intactos tras rollback
+PASS: tras rollback: store conserva los 348 paths previos
+PASS: tras rollback: se conservan las 5 generaciones previas del perfil (nombre y destino)
+PASS: la generación original del perfil sigue presente: /data/data/com.termux/files/usr/nix/store/35vb6qx7ng5x3av3p4qppv7jr8hg1zwz-profile
+PASS: tras rollback: snapshot current activo: dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272
+PASS: tras rollback: ruta estable termux-flake es directorio real sincronizado con current/termux-flake
+PASS: tras rollback: árbol completo de la ruta estable idéntico a current/termux-flake
+PASS: tras rollback: registro local apunta termux y templates a la ruta estable
+PASS: tras rollback: plantillas nuevas usan flake:termux + inputs.nixpkgs.follows
+PASS: doctor --no-scan-home final sin errores (estado migrado sano)
+SKIP: termux-nix-bootstrap rollback no se ejecuta: revierte el prefijo completo (swap) y dejaría el AVD en m19; el rollback del perfil se valida con pkg rollback
+RESULTADO: FAILS=0
+
+== contexto: uid=10174 arch=x86_64 sdk=33 release=13
+PAGE_SIZE=4096 (esperado=4096)
+PASS: PAGE_SIZE=4096
+binario nix: /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux/bin/nix
+ELF64 LOAD alineados >= 16 KiB: 56 segmentos bajo /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux
+PASS: alineación ELF64 LOAD >= 16 KiB bajo /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: nix-store --version (nix-store (Nix) 2.36.0)
+RESULTADO: FAILS=0
