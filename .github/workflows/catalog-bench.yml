@@ -7,22 +7,11 @@ name: catalog-bench
 #   - rama actual con inventario firmado, nix copy --no-recursive,
 #     prefetch paralelo, fachadas de instanciación y compresión configurable.
 on:
-  push:
-    branches: [feat/m21-multirepo]
-    paths:
-      - 'scripts/build-catalog.sh'
-      - 'scripts/cache-inventory.py'
-      - 'scripts/prepare-remote-inventory.sh'
-      - 'scripts/gen-batch-nix.py'
-      - 'scripts/prefetch-debs.py'
-      - 'scripts/bench-run.py'
-      - 'scripts/bench-compare.py'
-      - '.github/workflows/catalog-bench.yml'
   workflow_dispatch:
     inputs:
       packages:
-        description: 'Paquetes del lote (nombres únicos de root/main)'
-        default: 'bubblewrap lxc libccid'
+        description: 'Paquetes del lote (nombres de main; se versionan como fixture no publicado)'
+        default: 'jq ripgrep htop fzf tmux'
         required: false
       arch:
         description: 'Arquitectura'
@@ -71,7 +60,7 @@ permissions:
 env:
   PREFIX: /data/data/com.termux/files/usr
   ARCH: ${{ inputs.arch || 'x86_64' }}
-  PACKAGES: ${{ inputs.packages || 'bubblewrap lxc libccid' }}
+  PACKAGES: ${{ inputs.packages || 'jq ripgrep htop fzf tmux' }}
 
 jobs:
   bench:
@@ -83,7 +72,7 @@ jobs:
           fetch-depth: 0
 
       - name: Preparar worktree baseline
-        if: ${{ github.event_name == 'push' || inputs.run_baseline }}
+        if: ${{ inputs.run_baseline }}
         env:
           BASELINE_REF: ${{ inputs.baseline_ref || 'a15c37d' }}
         run: |
@@ -120,19 +109,21 @@ jobs:
           done
           mkdir -p "$PREFIX/nix/store"
 
-      - name: Preparar índice combinado main+root (mismo snapshot para before/after)
+      - name: Preparar índice fixture (mismo snapshot para before/after)
         run: |
           set -euo pipefail
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-main" \
             "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
           bash scripts/verify-termux-index.sh "$ARCH" \
             "$RUNNER_TEMP/Packages-main" "$RUNNER_TEMP/verify-index" >/dev/null
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-root" \
-            "https://packages-cf.termux.dev/apt/termux-root/dists/root/stable/binary-$ARCH/Packages"
-          { cat "$RUNNER_TEMP/Packages-main"; printf '\n'; cat "$RUNNER_TEMP/Packages-root"; } \
-            > "$RUNNER_TEMP/Packages-combined"
-          sha256sum "$RUNNER_TEMP/Packages-main" "$RUNNER_TEMP/Packages-root" \
-            "$RUNNER_TEMP/Packages-combined"
+          # Fixture determinista y no publicado: se versionan los paquetes
+          # elegidos (Versión + .bench1) conservando Filename/SHA256 reales.
+          # Simula un lote de actualizaciones pendientes con deps ya publicadas,
+          # sin depender de carrera con la publicación estable de M20.
+          python3 scripts/bench-prepare-index.py \
+            --index "$RUNNER_TEMP/Packages-main" \
+            --out "$RUNNER_TEMP/Packages-bench" $PACKAGES
+          sha256sum "$RUNNER_TEMP/Packages-main" "$RUNNER_TEMP/Packages-bench"
 
       - name: Preparar inventario remoto firmado (una descarga)
         run: |
@@ -142,7 +133,7 @@ jobs:
             --tag catalog-cache --repo "$GITHUB_REPOSITORY"
 
       - name: Baseline (código anterior, mismo índice y lote)
-        if: ${{ github.event_name == 'push' || inputs.run_baseline }}
+        if: ${{ inputs.run_baseline }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -155,13 +146,13 @@ jobs:
             --metrics-out "$RUNNER_TEMP/baseline-run.json" -- \
             bash "$RUNNER_TEMP/baseline/scripts/build-catalog.sh" \
               --arch "$ARCH" \
-              --index "$RUNNER_TEMP/Packages-combined" \
+              --index "$RUNNER_TEMP/Packages-bench" \
               --out-dir "$RUNNER_TEMP/out-before" \
               --package "$PACKAGES" \
               --cache-url "$pages/cache/$ARCH"
 
       - name: Actual (inventario firmado + prefetch + fachadas + --no-recursive)
-        if: ${{ github.event_name == 'push' || !inputs.run_baseline || success() }}
+        if: ${{ !inputs.run_baseline || success() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -185,7 +176,7 @@ jobs:
             --metrics-out "$RUNNER_TEMP/after-run.json" -- \
             bash scripts/build-catalog.sh \
               --arch "$ARCH" \
-              --index "$RUNNER_TEMP/Packages-combined" \
+              --index "$RUNNER_TEMP/Packages-bench" \
               --out-dir "$RUNNER_TEMP/out-after" \
               --package "$PACKAGES" \
               --cache-url "$pages/cache/$ARCH" \

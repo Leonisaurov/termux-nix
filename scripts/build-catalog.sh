@@ -555,15 +555,6 @@ EOF
         "$(tr '\n' ' ' < "$out_dir/trusted-public-keys.txt")"
     fi
   fi
-  # Compresión de NAR nuevos en la cache local (los históricos ya tienen su
-  # narinfo y no se recomprimen; solo afecta a nix copy de paths nuevos).
-  printf 'compression = %s\n' "$compression"
-  if [ -n "$compression_level" ]; then
-    printf 'compression-level = %s\n' "$compression_level"
-  fi
-  if [ -n "$parallel_compression" ]; then
-    printf 'parallel-compression = %s\n' "$parallel_compression"
-  fi
 } > "$NIX_CONF_DIR/nix.conf"
 
 # Inicializa el store lógico antes de tocar claves o derivaciones.
