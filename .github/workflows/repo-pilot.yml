@@ -21,6 +21,10 @@ on:
         description: "Construir y firmar el cierre del gate (Nix en el runner)"
         type: boolean
         default: false
+      publish:
+        description: "Tras build: firmar catálogo y publicar en Release repo-pilots"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -201,6 +205,16 @@ jobs:
           sha256sum "repos/$src/catalog-$arch.tsv" > "repos/$src/catalog-$arch.tsv.sha256"
           cat "repos/$src/catalog-$arch.tsv"
 
+      - name: Exportar NARs del cierre (solo publish)
+        if: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          export NIX_CONFIG="experimental-features = nix-command flakes"
+          mkdir -p repo-cache
+          # Copia firmable a caché fichero: narinfos + nar.calles reutilizables.
+          paths=$(awk -F'\t' '{ print $3 }' paths.tsv)
+          nix copy --to "file://$PWD/repo-cache" $paths
+
       - name: Verificar firmas de la cache construida
         if: hashFiles('keys/cache-public.key') != ''
         run: |
@@ -229,3 +243,51 @@ jobs:
             out/cache/*.narinfo
             repos/${{ steps.cfg.outputs.source }}/catalog-${{ inputs.arch }}.tsv
             repos/${{ steps.cfg.outputs.source }}/catalog-${{ inputs.arch }}.tsv.sha256
+            repo-cache/**/*
+
+  publish:
+    needs: build
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar artefacto del build
+        uses: actions/download-artifact@v4
+        with:
+          name: repo-pilot-build-${{ inputs.gate }}-${{ inputs.arch }}
+      - name: Firmar catálogo por fuente y publicar en repo-pilots
+        env:
+          GH_TOKEN: ${{ github.token }}
+          META_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          src=$(python3 - "${{ inputs.gate }}" <<'PYEOF'
+          import json, sys
+          print(json.load(open("sources/pilots.json"))["gates"][sys.argv[1]]["source"])
+          PYEOF
+          )
+          [ -n "${META_KEY:-}" ] || { echo "falta el secret de metadatos; publicación abortada" >&2; exit 1; }
+          printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"
+          chmod 600 "$RUNNER_TEMP/meta.key"
+          tsv="repos/$src/catalog-$arch.tsv"
+          bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "$tsv"
+          # Verificación con la clave pública embarcada (misma que usa el cliente).
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in "$tsv" -sigfile "$tsv.sig" >/dev/null
+          cp "$tsv" "catalog-$src-$arch.tsv"
+          cp "$tsv.sig" "catalog-$src-$arch.tsv.sig"
+          tar -czf "narinfo-index-$src-$arch.tar.gz" -C out/cache .
+          tar -czf "repo-cache-$src-$arch.tar.gz" -C repo-cache . 2>/dev/null || \
+            { echo "falta repo-cache/ del artefacto de build" >&2; exit 1; }
+          gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create repo-pilots --repo "$GITHUB_REPOSITORY" \
+              --title "Pilots por fuente (M21)" \
+              --notes "Catálogos firmados por fuente, narinfos y NARs de los gates piloto. No sustituye catalog-cache ni nar-<arch> de main."
+          gh release upload repo-pilots \
+            "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig" \
+            "narinfo-index-$src-$arch.tar.gz" "repo-cache-$src-$arch.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          echo "publicado: $src/$arch en Release repo-pilots"

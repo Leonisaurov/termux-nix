@@ -2230,6 +2230,7 @@ pkg_update() {
     catalog_invalidate
     flake_index_invalidate
     timing_mark switch
+    repo_sync_catalogs "$cache" || true
     note "catálogo actualizado: $lines paquetes (snapshot ${snap_id:0:12}…)"
     lock_release
     timing_since total "$t_total"
@@ -3002,6 +3003,43 @@ repo_is_enabled() {
     return 1
 }
 repo_catalog_path() { printf '%s/repos/%s/catalog-%s.tsv\n' "$CONF_DIR" "$1" "$(repo_arch)"; }
+# Raíz de la caché publicada: de .../cache/<arch> a .../cache (donde cuelgan
+# los catálogos por fuente en repos/<id>/<arch>/).
+repo_cache_root() { case "$1" in */*) printf '%s\n' "${1%/*}" ;; *) printf '%s\n' "$1" ;; esac; }
+# Sincroniza (solo fuentes opt-in habilitadas, sync=1 y usable en Android) el
+# catálogo firmado por fuente desde Pages. Fail-closed por fuente: firma
+# obligatoria (verify_catalog_signature) y formato nombre<TAB>versión<TAB>path;
+# ante cualquier fallo se conserva el catálogo local anterior y no se toca
+# el catálogo ni el snapshot de termux-main.
+repo_sync_catalogs() { # cache_base_url()
+    local root arch id catalog url tmpdir row ok=0
+    root=$(repo_cache_root "$1"); arch=$(repo_arch)
+    repo_state_load
+    while IFS= read -r row; do
+        repo_set_row "$row"; id=$REPO_ID
+        [ "$id" = termux-main ] && continue
+        repo_is_enabled "$id" || continue
+        { [ "$REPO_SYNC" = 1 ] && [ "$REPO_DEVICE" = yes ]; } || continue
+        catalog=$(repo_catalog_path "$id")
+        url="$root/repos/$id/$arch/catalog-$arch.tsv"
+        tmpdir=$(mktemp -d "$CONF_DIR/.reposync.XXXXXX" 2>/dev/null) || continue
+        if http_get "$url" "$tmpdir/catalog.tsv" \
+            && http_get "$url.sig" "$tmpdir/catalog.tsv.sig" \
+            && verify_catalog_signature "$tmpdir/catalog.tsv" "$tmpdir/catalog.tsv.sig" >/dev/null 2>&1 \
+            && awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' "$tmpdir/catalog.tsv"; then
+            mkdir -p "$(dirname "$catalog")"
+            cp "$tmpdir/catalog.tsv.sig" "$catalog.sig.tmp.$$"
+            cp "$tmpdir/catalog.tsv" "$catalog.tmp.$$"
+            mv -f "$catalog.tmp.$$" "$catalog" && mv -f "$catalog.sig.tmp.$$" "$catalog.sig"
+            ok=$((ok + 1))
+            note "catálogo por fuente actualizado: $id ($catalog)"
+        else
+            note "AVISO: catálogo de $id no sincronizado; se conserva el anterior ($url)"
+        fi
+        rm -rf "$tmpdir"
+    done < <(repo_rows)
+    [ "$ok" -gt 0 ] || return 0
+}
 repo_enable() {
     local tok=$1 id m=''
     if m=$(repo_metapackage_id "$tok"); then tok=$m; fi
@@ -3085,7 +3123,7 @@ cmd_pkg_repo() {
                 snap='—'; detail=''
                 if [ "$estado" = habilitada ]; then
                     if [ "$id" = termux-main ]; then catalog=$CATALOG; else catalog=$(repo_catalog_path "$id"); fi
-                    if [ -f "$catalog" ]; then snap=presente; detail=$catalog; else snap=sin-publicar; detail='solo termux-main tiene snapshot publicado por ahora'; fi
+                    if [ -f "$catalog" ]; then snap=presente; detail=$catalog; else snap=sin-publicar; detail='sin catálogo local; ejecuta pkg update'; fi
                 elif [ "$REPO_DEVICE" != yes ]; then detail='usable_on_device=false (no ofrecer en Android)'
                 elif [ "$REPO_SYNC" != 1 ]; then detail='solo inventariada; no es canal de instalación'
                 else detail="opt-in: pkg repo enable $id"; fi

@@ -468,3 +468,43 @@ personales.
   (descarga/verificación en `pkg update`) y validar el selector
   `termux-x11#xeyes` end-to-end en AVD. Después Fases E/F e informe final.
 - Commits: `352528a` (feat build piloto), `2018aab` (fix YAML duplicado).
+
+## Avance 2026-12-19 (sesión 8) — 5 builds piloto verificados, TUR bloqueado upstream, publicación por fuente
+
+- **5 builds piloto reales en CI (artefactos descargados y verificados, 0 fallidos)**:
+  x11/x86_64 run 50519757184 (17 narinfos; `libxmu`, `xeyes`);
+  x11/aarch64 run 50520029600 (17 narinfos);
+  glibc/x86_64 run 50520031394 (6 narinfos, cierre completo);
+  root/x86_64 run 50520033511 (9 narinfos);
+  root/aarch64 run 50520346969 success (9 narinfos, `btop/hdparm/tcpdump`);
+  glibc/aarch64 run 50520344922 success (6 narinfos). `lint` 50520015205 success.
+- **TUR bloqueado por deriva upstream (probado)**: pilotos tur/x86_64 runs
+  50520035345 y 50520261635 fallaron en `prefetch-debs:
+  termux-agg-1.3.0-x86_64.deb: error: hash mismatch`. Descarga local completa
+  (`https://tur.kcubeterm.com/pool/tur/agg_1.3.0_x86_64.deb`, 302 → GitHub
+  tur-dists): SHA256 real `5143c9aa…` ≠ índice TUR `887fc5b1…`. Fallo cerrado
+  correcto; TUR queda bloqueado hasta corrección upstream. No es regresión.
+- **Publicación por fuente implementada (este commit)**: 
+  - `repo-pilot.yml`: input `publish` (job `publish` needs build); firma
+    `catalog-<arch>.tsv` con `sign-metadata.sh` + `TERMUX_CATALOG_METADATA_KEY`,
+    verifica con `keys/catalog-metadata.pub.pem`, exporta NARs del cierre
+    (`nix copy` a `repo-cache/`, incluido en artefacto build) y publica en el
+    Release dedicado `repo-pilots` (`catalog-<src>-<arch>.tsv[.sig]`,
+    `narinfo-index-<src>-<arch>.tar.gz`, `repo-cache-<src>-<arch>.tar.gz`)
+    sin tocar `catalog-cache`/`nar-<arch>-*` de main.
+  - `scripts/build-pages-tree.sh`: sirve los catálogos en
+    `cache/repos/<id>/<arch>/catalog-<arch>.tsv[.sig]` (+ narinfos) solo si la
+    firma ed25519 verifica; nunca pisa `cache/<arch>` de main.
+  - `scripts/termux-nix`: `repo_sync_catalogs()` tras el commit de `pkg update`:
+    para cada fuente opt-in habilitada (sync=1, usable_on_device) descarga
+    TSV+sig desde el raíz de caché, verifica firma obligatoria y formato
+    `nombre<TAB>versión<TAB>path`, y atomiza en
+    `$CONF_DIR/repos/<id>/catalog-<arch>.tsv`; ante fallo conserva el local.
+    `pkg repo status` ya no dice "solo main": `sin catálogo local; ejecuta pkg update`.
+  - Tests locales: `test_repo_ux + test_pkg_frontend + test_repo_pilot` 53 OK;
+    `bash -n` y YAML OK. ShellCheck no disponible en local: lo cubre CI `lint`.
+- Pendiente tras este commit: dispatch `build=true publish=true` (x11/x86_64)
+  y verificar Release `repo-pilots` + Pages; después `termux-x11#xeyes`
+  end-to-end (AVD → teléfono); reintentar TUR tras upstream.
+- `publish` de main sigue fallando por deriva APT (`fcgiwrap`, runs
+  50473471653/50473473464); mecanismo anti-deriva existente, sin regresión.

@@ -85,6 +85,36 @@ else
   echo "pages: sin flake agregador remoto todavía" >&2
 fi
 
+# Catálogos firmados por fuente (M21 pilots): del Release repo-pilots a
+# cache/repos/<id>/<arch>/. Solo se copian si la firma ed25519 verifica con
+# la clave pública embarcada; nunca pisan cache/<arch> de termux-main.
+for src in termux-x11 termux-root termux-glibc termux-tur; do
+  for arch in x86_64 aarch64; do
+    rm -f "$tmp/catalog-$src-$arch.tsv" "$tmp/catalog-$src-$arch.tsv.sig"
+    if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
+        --pattern "catalog-$src-$arch.tsv" \
+        --pattern "catalog-$src-$arch.tsv.sig" 2>/dev/null; then
+      if openssl pkeyutl -verify -pubin \
+          -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
+          -in "$tmp/catalog-$src-$arch.tsv" \
+          -sigfile "$tmp/catalog-$src-$arch.tsv.sig" >/dev/null 2>&1; then
+        mkdir -p "$dest/cache/repos/$src/$arch/narinfo"
+        cp "$tmp/catalog-$src-$arch.tsv" "$dest/cache/repos/$src/$arch/catalog-$arch.tsv"
+        cp "$tmp/catalog-$src-$arch.tsv.sig" "$dest/cache/repos/$src/$arch/catalog-$arch.tsv.sig"
+        rm -f "$tmp/narinfo-index-$src-$arch.tar.gz"
+        if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
+            --pattern "narinfo-index-$src-$arch.tar.gz" 2>/dev/null; then
+          tar -xzf "$tmp/narinfo-index-$src-$arch.tar.gz" \
+            -C "$dest/cache/repos/$src/$arch/narinfo" || true
+        fi
+        echo "pages: cache/repos/$src/$arch con catálogo firmado" >&2
+      else
+        echo "pages: AVISO: catálogo de $src/$arch sin firma válida; no se publica" >&2
+      fi
+    fi
+  done
+done
+
 # Datos variables del sitio (versión estable, bootstraps, Nix, catálogo,
 # plantillas, compatibilidad) desde las fuentes publicadas y el árbol de
 # cache recién montado. Se escribe después de la caché para no pisarla y
