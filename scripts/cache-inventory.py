@@ -326,11 +326,19 @@ def cmd_seed_cache(args: argparse.Namespace) -> int:
         for line in Path(args.exclude_hashes).read_text().splitlines():
             if line.strip():
                 exclude.add(line.split()[0])
+    include: set[str] | None = None
+    if args.include_hashes:
+        include = set()
+        for line in Path(args.include_hashes).read_text().splitlines():
+            if line.strip():
+                include.add(line.split()[0])
     seeded = 0
     skipped = 0
     for hash_part, entry in doc["paths"].items():
         if hash_part in exclude:
             skipped += 1
+            continue
+        if include is not None and hash_part not in include:
             continue
         dest = cache_dir / f"{hash_part}.narinfo"
         if dest.exists():
@@ -433,6 +441,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--arch")
     p.add_argument("--cache-dir", required=True, type=Path)
     p.add_argument("--exclude-hashes", type=Path)
+    p.add_argument("--include-hashes", type=Path,
+                   help="sembrar solo estas referencias directas (ahorra "
+                        "miles de narinfos temporales)")
     p.set_defaults(func=cmd_seed_cache)
 
     p = sub.add_parser("cleanup-cache")

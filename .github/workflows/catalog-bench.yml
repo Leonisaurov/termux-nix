@@ -193,6 +193,7 @@ jobs:
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["failed"]==0 and d["built"]==d["batch_size"], d' "$RUNNER_TEMP/after-metrics.json"
           echo "== verificar cache exportada (solo paths nuevos, firmas efímeras)"
           NIX_CONFIG='experimental-features = nix-command' \
+            NIX_STORE_DIR="$PREFIX/nix/store" \
             nix store verify --store "file://$RUNNER_TEMP/out-after/cache" \
             --all --sigs-needed 1 \
             --option trusted-public-keys "$(cat "$RUNNER_TEMP/out-after/public.key")"

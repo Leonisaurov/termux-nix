@@ -825,12 +825,22 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
     for _p in "${new_paths[@]}"; do
       basename "$_p" | cut -d- -f1 >> "$work_dir/new-hashes.txt"
     done
+    # Solo se siembran las referencias directas de los paths nuevos (lo que
+    # uploadNarInfo valida en el destino): evita copiar miles de narinfos
+    # históricos y hace la limpieza posterior O(paths del lote).
+    nix-store --query --references "${new_paths[@]}" 2>/dev/null \
+      | while IFS= read -r _rp; do
+          [ -n "$_rp" ] && basename "$_rp" | cut -d- -f1
+        done | sort -u > "$work_dir/new-ref-hashes.txt" || true
+    seed_args=(--inventory "$remote_inventory" --arch "$arch" \
+      --cache-dir "$cache_dir" \
+      --exclude-hashes "$work_dir/new-hashes.txt")
+    if [ -s "$work_dir/new-ref-hashes.txt" ]; then
+      seed_args+=(--include-hashes "$work_dir/new-ref-hashes.txt")
+    fi
     seed_metrics_file=$work_dir/seed-metrics.json
     python3 "$repo_root/scripts/cache-inventory.py" seed-cache \
-      --inventory "$remote_inventory" --arch "$arch" \
-      --cache-dir "$cache_dir" \
-      --exclude-hashes "$work_dir/new-hashes.txt" \
-      > "$seed_metrics_file" \
+      "${seed_args[@]}" > "$seed_metrics_file" \
       || die "no se pudieron sembrar los narinfos publicados en la cache local"
   fi
   nix store sign --key-file "$secret_key" "${new_paths[@]}"
