@@ -590,3 +590,11 @@ personales.
 - **Siguiente**: añadir `termux-glibc#glibc` al mismo modo `repofull`
   (`REPOFULL_BIN=none`: glibc no trae binario en `bin/`; se verifica el
   path del store). TUR sigue bloqueado por deriva upstream de `agg`.
+- **Validación AVD tres fuentes CERRADA**: run 50529727050 success
+  (`FAILS=0` en x11/root/glibc). Glibc: `pkg install termux-glibc#glibc`
+  materializó `…-termux-glibc-2.44-x86_64/glibc/bin/gencat` (el path trae
+  subdirectorio `glibc/bin/`, no `bin/` directo). Evidencia:
+  artefacto `android-emulator-50529727050-repofull` (`repofull.log`).
+  Quedan cerrados en AVD x86_64 4 KiB: enable + sync firmado + info +
+  install por selector contra binary cache firmada por fuente, sin tocar
+  la identidad v1 de termux-main. TUR sigue bloqueado por deriva upstream.
