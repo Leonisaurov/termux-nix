@@ -1,6 +1,7 @@
 # REPORT.md — estado consolidado
 
-Fecha: 2026-12-14 (M11: teléfono físico aarch64, en curso de validación).
+Fecha: 2026-12-19 (actualización M20/M21, sesión 10; el cuerpo histórico
+M11 siguiente se conserva como referencia).
 
 ## Resumen
 
@@ -30,6 +31,56 @@ se retiró (el usuario autorizó borrarlo). Detalle: `PROGRESS.md` (M11),
 Deuda abierta tras M11: autoactualización de `termux-nix` por catálogo
 (B18), sincronización del catálogo x86_64 (B16) y latencia de ~500-600 s
 por transacción en el teléfono (deuda de rendimiento, no funcional).
+
+## Actualización M20/M21 (2026-12-19, sesión 10)
+
+Estado: **M20 estable** (`v0.2.2-m20`, `releases/latest`; `v0.2.1-m19` y su
+pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `01261a5`).
+Sin tocar la identidad v1 de `termux-main` (`recipe_version=1`), sus
+store paths, locks, firmas ni releases NAR.
+
+Verificado con evidencia reproducible:
+
+- **Por fuente en AVD x86_64 4 KiB** (`mode=repofull`, un solo AVD):
+  run 50529727050 **success, `FAILS=0`** en `termux-x11#xeyes`,
+  `termux-root#btop` y `termux-glibc#glibc`: `pkg repo enable`,
+  `pkg update` con sync del catálogo firmado por fuente, `pkg info` e
+  `install` por selector contra la binary cache firmada por fuente
+  (`extra-substituters` solo en esa descarga; `nix.conf` de main intacto
+  y `require-sigs` sin relajar). Artefacto
+  `android-emulator-50529727050-repofull` (`repofull.log`).
+- **Publicación por fuente**: Release `repo-pilots` (catálogos firmados
+  `.tsv[.sig]`, `narinfo-index-*.tar.gz`, `repo-cache-*.tar.gz` por
+  fuente/arch) sin pisar `catalog-cache`/`nar-<arch>-*` de main; Pages
+  sirve `cache/repos/<id>/<arch>/` con `nix-cache-info`, narinfos y NARs
+  (HTTP 200 verificado). Fixes cerrados: gestor del checkout en AVD
+  (bootstrap m13 sin `pkg repo`, `f36217b`) y binary cache completa en
+  Pages + substituter por fuente en el cliente (`c5b0781`).
+- **CI ligera reciente**: `lint` success sobre `8b99e5c` (50529724657),
+  `7ec3945` (50528848097) y `b75cf89` (50527871812); `pages` success
+  50526992519. Tests ligeros locales en verde (127 en el lote afectado
+  por el fix de caché por fuente).
+
+Bloqueos y límites explícitos (no declarados como cerrados):
+
+- **TUR**: bloqueado por deriva upstream de `agg` (índice SHA256
+  `887fc5b1…` ≠ `.deb` real `5143c9aa…`); fallo cerrado correcto en
+  `prefetch-debs`. Páginas TUR: 404 hasta que el piloto publique.
+- **Teléfono físico aarch64 (B6)**: desconectado a propósito por el
+  usuario; la validación por fuente en dispositivo real queda pendiente
+  de reconexión. Lo validado arriba es AVD x86_64 4 KiB, no teléfono.
+- **16 KiB (B22)**: emulación x86_64 16 KiB defectuosa en kernel
+  (BUG/WARNING upstream); no bloquea el estable 4 KiB. APK oficial
+  v0.118.3 y aarch64 real 16 KiB pendientes upstream.
+- **Infraestructura (B13/B14)**: límites de API de GitHub y hosting NAR
+  en Releases/Pages siguen abiertos; retención auditada en dry-run, sin
+  borrado de NAR.
+- **`publish` de `main`**: sensible a deriva APT (`fcgiwrap`); mecanismo
+  anti-deriva existente (`base_flake_url`/reconstrucción), sin regresión
+  atribuida a M21.
+
+Detalle operativo y diario completo: `docs/CONTINUATION-M20-M21.md`
+(sesiones 4-10), `HANDOFF.md` y `BLOCKERS.md`.
 
 
 ## Verificado
