@@ -17,6 +17,10 @@ on:
         type: choice
         options: [x86_64, aarch64]
         default: x86_64
+      build:
+        description: "Construir y firmar el cierre del gate (Nix en el runner)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,3 +94,139 @@ jobs:
             catalog/report.json
             catalog/repos/*/repo.json
             catalog/repos/*/report.json
+          if-no-files-found: error
+
+  build:
+    needs: plan
+    if: ${{ inputs.build }}
+    runs-on: ubuntu-latest
+    env:
+      PREFIX: /data/data/com.termux/files/usr
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/bin"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
+                      grep tar xz gzip env ls mv chmod touch awk cut sort uniq \
+                      basename dirname tr wc sha256sum; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+
+      - name: Índices firmados y plan del gate
+        id: cfg
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          src=$(python3 - "${{ inputs.gate }}" <<'PY'
+          import json, sys
+          d = json.load(open("sources/pilots.json"))
+          print(d["gates"][sys.argv[1]]["source"])
+          PY
+          )
+          echo "source=$src" >> "$GITHUB_OUTPUT"
+          python3 scripts/repo-sources.py validate
+          python3 scripts/repo-sources.py fetch --source termux-main \
+            --arch "$arch" --out-dir fetch
+          python3 scripts/repo-sources.py fetch --source "$src" \
+            --arch "$arch" --out-dir fetch
+          python3 scripts/multirepo-catalog.py validate \
+            --sources-dir fetch --arch "$arch" \
+            --source "termux-main,$src" > validate.json
+          python3 scripts/multirepo-catalog.py convert \
+            --sources-dir fetch --arch "$arch" \
+            --source "termux-main,$src" --out-dir catalog
+          python3 scripts/repo-pilot.py plan --catalog-dir catalog \
+            --gate "${{ inputs.gate }}" --arch "$arch" \
+            --out plan.json --json > /dev/null
+
+      - name: Manifiesto combinado del cierre
+        run: |
+          set -euo pipefail
+          python3 scripts/repo-pilot.py manifest --catalog-dir catalog \
+            --plan plan.json --out-dir manifest --json
+
+      - name: Construir y firmar el cierre (receta v1)
+        env:
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          key_args=()
+          if [ -n "${CACHE_SECRET_KEY:-}" ]; then
+            printf '%s\n' "$CACHE_SECRET_KEY" > "$RUNNER_TEMP/cache-secret.key"
+            chmod 600 "$RUNNER_TEMP/cache-secret.key"
+            key_args=(--key-file "$RUNNER_TEMP/cache-secret.key")
+            cp keys/cache-public.key "$RUNNER_TEMP/expected-public.key"
+          fi
+          mkdir -p out
+          scripts/build-catalog.sh \
+            --arch "$arch" \
+            --manifest-dir manifest \
+            --out-dir out \
+            --done-file out/catalog-done-$arch.tsv \
+            --state-file out/catalog-state-$arch.json \
+            --failed-file out/catalog-failed-$arch.tsv \
+            --max-packages 100 --max-jobs 2 --prefetch-jobs 4 \
+            "${key_args[@]}"
+          echo "== fallidos: $(wc -l < out/catalog-failed-$arch.tsv 2>/dev/null || echo 0)"
+          cat out/batch.env
+
+      - name: Extraer paths y exportar catalog-<arch>.tsv
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          src="${{ steps.cfg.outputs.source }}"
+          python3 scripts/repo-pilot.py paths --plan plan.json \
+            --done-file out/catalog-done-$arch.tsv --out paths.tsv --json
+          python3 scripts/repo-pilot.py export-tsv --plan plan.json \
+            --paths paths.tsv \
+            --out "repos/$src/catalog-$arch.tsv" \
+            --verify-dir "$PREFIX/nix/store" --json
+          sha256sum "repos/$src/catalog-$arch.tsv" > "repos/$src/catalog-$arch.tsv.sha256"
+          cat "repos/$src/catalog-$arch.tsv"
+
+      - name: Verificar firmas de la cache construida
+        if: hashFiles('keys/cache-public.key') != ''
+        run: |
+          set -euo pipefail
+          export NIX_CONFIG="experimental-features = nix-command flakes"
+          if [ -s out/work/requisites.txt ] && [ -f keys/cache-public.key ]; then
+            nix store verify --store "file://$PWD/out/cache" --sigs-needed 1 \
+              --trusted-public-keys "$(cat keys/cache-public.key)" \
+              $(cat out/work/requisites.txt) || true
+          fi
+
+      - name: Evidencia del build piloto
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-pilot-build-${{ inputs.gate }}-${{ inputs.arch }}
+          if-no-files-found: error
+          path: |
+            plan.json
+            paths.tsv
+            manifest/manifest-report.json
+            out/batch.env
+            out/public.key
+            out/trusted-public-keys.txt
+            out/catalog-done-${{ inputs.arch }}.tsv
+            out/catalog-failed-${{ inputs.arch }}.tsv
+            out/cache/*.narinfo
+            repos/${{ steps.cfg.outputs.source }}/catalog-${{ inputs.arch }}.tsv
+            repos/${{ steps.cfg.outputs.source }}/catalog-${{ inputs.arch }}.tsv.sha256

@@ -117,6 +117,68 @@ class PilotTests(unittest.TestCase):
         plan_path.write_text(json.dumps(plan))
         return plan, plan_path
 
+    def test_manifest_combina_cierre_y_main_deps_transitivas(self):
+        plan, plan_path = self._plan_for_export()
+        out = self.root / "manifest"
+        rep = rp.build_manifest(self.cat, plan_path, out)
+        self.assertEqual(rep["closure"], 1)
+        self.assertEqual(rep["main_deps"], 2)
+        self.assertGreaterEqual(rep["total"], 3)
+        self.assertEqual(rep["recipe_version"], 1)
+        manifest = json.loads((out / "packages.json").read_text())
+        self.assertIn("xapp", manifest)
+        self.assertIn("hello", manifest)
+        self.assertIn("libfoo", manifest)
+        self.assertTrue((out / "default.nix").is_file())
+        for pkg in manifest.values():
+            for dep in pkg.get("depends", []):
+                self.assertIn(dep, manifest)
+
+    def test_manifest_falla_cerrado_plan_derivado_o_colision(self):
+        plan, plan_path = self._plan_for_export()
+        plan["closure"][0]["sha256"] = "0" * 64
+        plan_path.write_text(json.dumps(plan))
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_manifest(self.cat, plan_path, self.root / "manifest")
+        self.assertIn("índice derivó", str(ctx.exception))
+        # Colisión: paquete de la fuente con el mismo nombre que termux-main
+        # pero distinta versión/sha256.
+        plan, plan_path = self._plan_for_export()
+        x11_path = self.cat / "repos/termux-x11/packages.json"
+        tgt = json.loads(x11_path.read_text())
+        main = json.loads((self.cat / "repos/termux-main/packages.json").read_text())
+        clash = dict(main["hello"])
+        clash["version"] = "9.9"
+        clash["sha256"] = "f" * 64
+        tgt["hello"] = clash
+        x11_path.write_text(json.dumps(tgt))
+        plan["closure"].append({"qualified": "termux-x11/hello",
+                                "name": "hello", "version": "9.9",
+                                "url": clash["url"], "sha256": "f" * 64,
+                                "abi": clash.get("abi", "bionic"),
+                                "depends_qualified": [], "identity": {}})
+        plan_path.write_text(json.dumps(plan))
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_manifest(self.cat, plan_path, self.root / "manifest-bad")
+        self.assertIn("colisión", str(ctx.exception))
+
+    def test_paths_extrae_cierre_y_rechaza_faltantes(self):
+        plan, plan_path = self._plan_for_export()
+        ver = plan["closure"][0]["version"]
+        store = f"{PREFIX}/" + "b" * 32 + f"-termux-xapp-{ver}-x86_64"
+        done = self.root / "done.tsv"
+        done.write_text(
+            f"xapp\t{store}\tx86_64\t{ver}\tsha\tconv\t\n"
+            f"otro\t{PREFIX}/" + "c" * 32 + f"-termux-otro-1-x86_64\tx86_64\t1\tsha\tconv\t\n")
+        out = self.root / "paths.tsv"
+        res = rp.extract_paths(plan_path, done, out)
+        self.assertEqual(res["rows"], 1)
+        self.assertEqual(out.read_text(), f"xapp\t{ver}\t{store}\n")
+        done.write_text("")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.extract_paths(plan_path, done, out)
+        self.assertIn("faltan paths construidos", str(ctx.exception))
+
     def test_export_tsv_feliz_y_verificacion_fisica(self):
         plan, plan_path = self._plan_for_export()
         ver = plan["closure"][0]["version"]

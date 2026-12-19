@@ -15,6 +15,11 @@ Subcomandos:
               (salida de la construcción piloto), valida que todo el cierre
               tenga path y versión coincidentes y escribe el TSV atómico
               ``nombre<TAB>versión<TAB>path`` ordenado por nombre.
+  manifest    escribe packages.json + default.nix combinados (cierre de la
+              fuente + cierre transitivo de main_deps) para build-catalog.sh
+              --manifest-dir, sin tocar el catálogo ni las identidades de main.
+  paths       extrae ``nombre<TAB>versión<TAB>path`` del checkpoint de la
+              construcción piloto para los paquetes del cierre.
 
 Nada de esto ejecuta Nix ni toca la red: es análisis/empaquetado determinista.
 """
@@ -315,6 +320,182 @@ def export_tsv(plan_path: Path, paths_path: Path, out_path: Path,
     }
 
 
+def _default_nix_text() -> str:
+    """Texto de receta v1 del conversor (identidad histórica de main)."""
+    import importlib.util
+    path = Path(__file__).resolve().with_name("termux-apt-to-nix.py")
+    spec = importlib.util.spec_from_file_location("termux_apt_to_nix", path)
+    if spec is None or spec.loader is None:
+        raise PilotError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.DEFAULT_NIX
+
+
+def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
+    """Manifiesto combinado del cierre (fuente + main_deps transitivos).
+
+    Falla cerrado ante colisión de nombres entre la fuente y termux-main con
+    paquetes distintos, paquete broken, ausencia de dependencia o
+    divergencia con el plan (versión/sha256). No modifica el catálogo.
+    """
+    catalog_dir = Path(catalog_dir)
+    plan = load_json(plan_path, "plan")
+    if plan.get("schema") != 1:
+        raise PilotError(f"schema de plan no soportado: {plan.get('schema')!r}")
+    sid = plan.get("source")
+    arch = plan.get("arch")
+    if not isinstance(sid, str) or not sid or sid == "termux-main":
+        raise PilotError(f"fuente de plan inválida: {sid!r}")
+    if arch not in ("x86_64", "aarch64"):
+        raise PilotError(f"arquitectura de plan inválida: {arch!r}")
+    closure = plan.get("closure")
+    main_deps = plan.get("main_deps")
+    if not isinstance(closure, list) or not closure:
+        raise PilotError("el plan no tiene cierre de paquetes")
+    if not isinstance(main_deps, list):
+        raise PilotError("el plan no tiene lista main_deps")
+    target = load_json(catalog_dir / "repos" / sid / "packages.json",
+                       f"manifiesto {sid}")
+    main = load_json(catalog_dir / "repos" / "termux-main" / "packages.json",
+                     "manifiesto termux-main")
+    combined: dict[str, dict] = {}
+    for entry in closure:
+        name = entry.get("name")
+        if not isinstance(name, str) or not name:
+            raise PilotError("entrada de cierre sin nombre")
+        pkg = target.get(name)
+        if pkg is None:
+            raise PilotError(f"{sid}: {name!r} ausente del manifiesto convertido")
+        if pkg.get("version") != entry.get("version") \
+                or pkg.get("sha256") != entry.get("sha256"):
+            raise PilotError(f"{sid}: {name!r} no coincide con el plan (índice derivó)")
+        if pkg.get("broken"):
+            raise PilotError(f"{sid}: {name!r} está broken")
+        if name in combined:
+            raise PilotError(f"nombre duplicado en el cierre: {name!r}")
+        combined[name] = pkg
+    main_closure: dict[str, dict] = {}
+    stack = [m.get("name") for m in main_deps]
+    if any(not isinstance(n, str) or not n for n in stack):
+        raise PilotError("main_deps con entrada sin nombre")
+    while stack:
+        name = stack.pop()
+        if name in main_closure:
+            continue
+        pkg = main.get(name)
+        if pkg is None:
+            raise PilotError(f"termux-main: dependencia ausente {name!r}")
+        if pkg.get("broken"):
+            raise PilotError(f"termux-main: dependencia broken {name!r}")
+        main_closure[name] = pkg
+        for dep in pkg.get("depends", []):
+            if dep != name and dep not in main_closure:
+                stack.append(dep)
+    for name, pkg in sorted(main_closure.items()):
+        if name in combined:
+            cur = combined[name]
+            if (cur.get("version"), cur.get("sha256"), cur.get("url")) != \
+                    (pkg.get("version"), pkg.get("sha256"), pkg.get("url")):
+                raise PilotError(
+                    f"colisión de nombres entre {sid} y termux-main: {name!r} "
+                    "(paquetes distintos)")
+            continue
+        combined[name] = pkg
+    for m in main_deps:
+        name = m.get("name")
+        cur = combined.get(name)
+        if cur is None or cur.get("version") != m.get("version") \
+                or cur.get("sha256") != m.get("sha256"):
+            raise PilotError(f"termux-main/{name}: no coincide con el plan")
+    for name, pkg in combined.items():
+        for dep in pkg.get("depends", []):
+            if dep == name:
+                continue
+            if dep not in combined:
+                raise PilotError(
+                    f"{name}: dependencia {dep!r} ausente del manifiesto piloto")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_text = json.dumps(combined, indent=2, sort_keys=True) + "\n"
+    tmp = out_dir / f".packages.json.tmp.{os.getpid()}"
+    tmp.write_text(manifest_text, encoding="utf-8")
+    os.replace(tmp, out_dir / "packages.json")
+    tmp_nix = out_dir / f".default.nix.tmp.{os.getpid()}"
+    tmp_nix.write_text(_default_nix_text(), encoding="utf-8")
+    os.replace(tmp_nix, out_dir / "default.nix")
+    report = {
+        "schema": 1,
+        "gate": plan.get("gate", ""),
+        "source": sid,
+        "arch": arch,
+        "snapshot": plan.get("snapshot", ""),
+        "closure": len(closure),
+        "main_deps": len(main_deps),
+        "main_closure": len(main_closure),
+        "total": len(combined),
+        "recipe_version": 1,
+        "sha256": hashlib.sha256(manifest_text.encode()).hexdigest(),
+    }
+    (out_dir / "manifest-report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return report
+
+
+def extract_paths(plan_path: Path, done_file: Path, out_path: Path) -> dict:
+    """Extrae paths del cierre desde el checkpoint de build-catalog.sh."""
+    plan = load_json(plan_path, "plan")
+    if plan.get("schema") != 1:
+        raise PilotError(f"schema de plan no soportado: {plan.get('schema')!r}")
+    arch = plan.get("arch")
+    closure = plan.get("closure")
+    if not isinstance(closure, list) or not closure:
+        raise PilotError("el plan no tiene cierre de paquetes")
+    wanted = {c["name"]: c["version"] for c in closure}
+    if len(wanted) != len(closure):
+        raise PilotError("el plan contiene nombres duplicados en el cierre")
+    found: dict[str, tuple[str, str]] = {}
+    try:
+        lines = Path(done_file).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PilotError(f"no se pudo leer el checkpoint {done_file}: {exc}") from exc
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            raise PilotError(f"{done_file}:{lineno}: formato incompleto")
+        name, output, row_arch = parts[0], parts[1], parts[2]
+        if name not in wanted:
+            continue
+        if row_arch != arch:
+            continue
+        version = parts[3] if len(parts) > 3 and parts[3] else wanted[name]
+        if version != wanted[name]:
+            raise PilotError(
+                f"{name}: versión del checkpoint {version!r} != plan {wanted[name]!r}")
+        if name in found:
+            raise PilotError(f"{name}: duplicado en el checkpoint")
+        found[name] = (version, output)
+    missing = sorted(set(wanted) - set(found))
+    if missing:
+        raise PilotError(f"faltan paths construidos para: {', '.join(missing)}")
+    rows = [f"{name}\t{found[name][0]}\t{found[name][1]}\n"
+            for name in sorted(found)]
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(out_path.name + f".tmp.{os.getpid()}")
+    tmp.write_text("".join(rows), encoding="utf-8")
+    os.replace(tmp, out_path)
+    return {
+        "out": str(out_path),
+        "source": plan.get("source", ""),
+        "arch": arch,
+        "rows": len(rows),
+        "sha256": hashlib.sha256("".join(rows).encode()).hexdigest(),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -337,6 +518,18 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--allow-extra", action="store_true")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("manifest", help="manifiesto combinado para build-catalog")
+    p.add_argument("--catalog-dir", required=True, type=Path)
+    p.add_argument("--plan", required=True, type=Path)
+    p.add_argument("--out-dir", required=True, type=Path)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("paths", help="paths del cierre desde el checkpoint")
+    p.add_argument("--plan", required=True, type=Path)
+    p.add_argument("--done-file", required=True, type=Path)
+    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--json", action="store_true")
+
     args = ap.parse_args(argv)
     try:
         if args.cmd == "plan":
@@ -354,6 +547,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"plan {plan['gate']} {plan['source']} {plan['arch']}: "
                       f"{plan['counts']['repo_packages']} paquetes, "
                       f"{plan['counts']['main_deps']} deps main -> {args.out}")
+            return 0
+        if args.cmd == "manifest":
+            res = build_manifest(args.catalog_dir, args.plan, args.out_dir)
+            print(json.dumps(res, indent=2, sort_keys=True) if args.json
+                  else f"manifiesto {res['source']}/{res['arch']}: "
+                       f"{res['total']} paquetes ({res['closure']} fuente + "
+                       f"{res['main_closure']} main) -> {args.out_dir}")
+            return 0
+        if args.cmd == "paths":
+            res = extract_paths(args.plan, args.done_file, args.out)
+            print(json.dumps(res, indent=2, sort_keys=True) if args.json
+                  else f"paths {res['source']}/{res['arch']}: {res['rows']} "
+                       f"filas -> {res['out']}")
             return 0
         res = export_tsv(args.plan, args.paths, args.out,
                          store_prefix=args.store_prefix,

@@ -161,6 +161,23 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertEqual(self.run_dry("--max-packages", "3"),
                          self.run_dry("--max-packages", "3"))
 
+    def test_manifest_dir_omite_conversion_y_usa_manifiesto(self):
+        mdir = self.dir / "manifest"
+        mdir.mkdir()
+        (mdir / "packages.json").write_text(
+            '{"solo": {"pname": "solo", "version": "1", "arch": "x86_64",'
+            ' "system": "x86_64-android", "url": "https://e/solo.deb",'
+            ' "sha256": "aa", "depends": [], "broken": false}}\n')
+        (mdir / "default.nix").write_text("{ solo = 1; }\n")
+        out = self.dir / "out-manifest"
+        cmd = ["bash", str(SCRIPT), "--dry-run", "--arch", "x86_64",
+               "--manifest-dir", str(mdir), "--out-dir", str(out)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        self.assertIn("BATCH_PACKAGE=solo", proc.stdout)
+        self.assertNotIn("BATCH_PACKAGE=alpha", proc.stdout)
+        self.assertTrue((out / "work" / "catalog" / "packages.json").is_file())
+
     def test_dry_run_no_invoca_nix(self):
         # Un nix falso que falla: si el dry-run lo llamara, el test caería.
         bin_dir = self.dir / "bin"

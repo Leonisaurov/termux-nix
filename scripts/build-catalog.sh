@@ -60,6 +60,7 @@ metrics_out=
 done_file=
 failed_file=
 state_file=
+manifest_dir=
 retry_failed=0
 reset_done=0
 strict_legacy=0
@@ -75,7 +76,12 @@ usage() {
 uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
 
   --arch ARCH        x86_64 | aarch64 (arquitectura del catálogo Termux)
-  --index FILE       índice Packages de Termux (APT)
+  --index FILE       índice Packages de Termux (APT); omitible con
+                     --manifest-dir (construcción piloto por fuente)
+  --manifest-dir DIR directorio con packages.json + default.nix ya generados
+                     (p. ej. repo-pilot.py manifest): no convierte el índice
+                     ni toca el catálogo de main; el lote y su cierre se
+                     evalúan con esa receta v1 (mismas identidades)
   --out-dir DIR      directorio de salida (cache, checkpoint y estado)
   --prefix DIR       prefijo Termux (default /data/data/com.termux/files/usr)
   --key-file FILE    clave secreta ed25519 para firmar (default: efímera)
@@ -137,6 +143,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --arch) arch=${2-}; shift 2 ;;
     --index) index=${2-}; shift 2 ;;
+    --manifest-dir) manifest_dir=${2-}; shift 2 ;;
     --out-dir) out_dir=${2-}; shift 2 ;;
     --prefix) prefix=${2-}; shift 2 ;;
     --key-file) key_file=${2-}; shift 2 ;;
@@ -178,9 +185,17 @@ case "$arch" in
   x86_64|aarch64) ;;
   *) die "arquitectura no soportada: $arch (x86_64 | aarch64)" ;;
 esac
-[ -n "$index" ] || { usage; die "falta --index"; }
 [ -n "$out_dir" ] || { usage; die "falta --out-dir"; }
-[ -f "$index" ] || die "no existe el índice: $index"
+if [ -n "$manifest_dir" ]; then
+  [ -d "$manifest_dir" ] || die "no existe --manifest-dir: $manifest_dir"
+  [ -f "$manifest_dir/packages.json" ] \
+    || die "falta packages.json en --manifest-dir: $manifest_dir"
+  [ -f "$manifest_dir/default.nix" ] \
+    || die "falta default.nix en --manifest-dir: $manifest_dir"
+else
+  [ -n "$index" ] || { usage; die "falta --index"; }
+  [ -f "$index" ] || die "no existe el índice: $index"
+fi
 [[ "$max_packages" =~ ^[1-9][0-9]*$ ]] || die "--max-packages debe ser un entero positivo"
 [[ "$offset" =~ ^[0-9]+$ ]] || die "--offset debe ser un entero no negativo"
 [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
@@ -424,15 +439,26 @@ write_batch_env() {
   } > "$out_dir/batch.env"
 }
 
-echo "== catálogo completo ($arch)"
-python3 "$repo_root/scripts/termux-apt-to-nix.py" \
-  --index "$index" --arch "$arch" --all --recipe-version "$recipe_version" \
-  --out-dir "$catalog_dir"
+if [ -n "$manifest_dir" ]; then
+  echo "== manifiesto externo ($manifest_dir)"
+  mkdir -p "$catalog_dir"
+  cp -f "$manifest_dir/packages.json" "$catalog_dir/packages.json"
+  cp -f "$manifest_dir/default.nix" "$catalog_dir/default.nix"
+else
+  echo "== catálogo completo ($arch)"
+  python3 "$repo_root/scripts/termux-apt-to-nix.py" \
+    --index "$index" --arch "$arch" --all --recipe-version "$recipe_version" \
+    --out-dir "$catalog_dir"
+fi
 phase_mark convert
 
 # Pendientes según huella (versión, sha256, conversor, store paths de
 # dependencias) y estado global; el lote son los primeros --max-packages.
-index_sha256=$(sha256sum "$index" | cut -d' ' -f1)
+if [ -n "$manifest_dir" ]; then
+  index_sha256=$(sha256sum "$catalog_dir/packages.json" | cut -d' ' -f1)
+else
+  index_sha256=$(sha256sum "$index" | cut -d' ' -f1)
+fi
 python3 - "$state_file" "$arch" "$prefix/nix/store" "$converter_rev" \
     "$index_sha256" <<'PY'
 import json
