@@ -832,12 +832,12 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
       | while IFS= read -r _rp; do
           [ -n "$_rp" ] && basename "$_rp" | cut -d- -f1
         done | sort -u > "$work_dir/new-ref-hashes.txt" || true
+    # --include-hashes siempre (aunque esté vacío): un lote sin referencias
+    # publicadas no debe sembrar todo el inventario en la cache temporal.
     seed_args=(--inventory "$remote_inventory" --arch "$arch" \
       --cache-dir "$cache_dir" \
-      --exclude-hashes "$work_dir/new-hashes.txt")
-    if [ -s "$work_dir/new-ref-hashes.txt" ]; then
-      seed_args+=(--include-hashes "$work_dir/new-ref-hashes.txt")
-    fi
+      --exclude-hashes "$work_dir/new-hashes.txt" \
+      --include-hashes "$work_dir/new-ref-hashes.txt")
     seed_metrics_file=$work_dir/seed-metrics.json
     python3 "$repo_root/scripts/cache-inventory.py" seed-cache \
       "${seed_args[@]}" > "$seed_metrics_file" \
@@ -859,11 +859,16 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
     copy_rc=0
     nix copy --no-recursive --to "$copy_uri" "${new_paths[@]}" || copy_rc=$?
     cleanup_metrics_file=$work_dir/cleanup-metrics.json
+    cleanup_rc=0
     python3 "$repo_root/scripts/cache-inventory.py" cleanup-cache \
       --inventory "$remote_inventory" --arch "$arch" \
       --cache-dir "$cache_dir" --keep-hashes "$work_dir/new-hashes.txt" \
-      > "$cleanup_metrics_file" || true
+      > "$cleanup_metrics_file" || cleanup_rc=$?
     [ "$copy_rc" -eq 0 ] || die "nix copy --no-recursive falló (rc=$copy_rc)"
+    # Fail-closed: si quedaran narinfos sembrados de paths ya publicados se
+    # empaquetarían de nuevo en el tar del lote; no se publica esa cache.
+    [ "$cleanup_rc" -eq 0 ] \
+      || die "no se pudo limpiar la cache temporal de narinfos sembrados (rc=$cleanup_rc)"
   else
     nix copy --to "$copy_uri" "${new_paths[@]}"
   fi
