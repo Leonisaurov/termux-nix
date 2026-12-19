@@ -1901,13 +1901,13 @@ ensure_flake_conf() {
 
 pkg_update() {
     local cache stage snap_id final snap_root arch registry_path lines t_total=0
-    local c ctmp d count=0 current_name prev_snapshot_dir
+    local c ctmp d count=0 current_name
     local old_current_target='' had_current=0
     local new_stable old_stable registry_new registry_old
     local catalog_backup='' sig_backup=''
     local legacy_dir=''
     local stable_installed=0 registry_replaced=0
-    local catalog_replaced=0 sig_replaced=0 current_switched=0
+    local catalog_replaced=0 sig_replaced=0
     local before_commit=1
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
@@ -1983,9 +1983,8 @@ pkg_update() {
             && [ -d "$CONF_DIR/$(readlink "$CONF_DIR/current")" ]; then
         had_current=1
         old_current_target=$(readlink "$CONF_DIR/current")
-        prev_snapshot_dir=$CONF_DIR/$old_current_target
     else
-        prev_snapshot_dir=''
+        :
     fi
 
     # Todo lo nuevo se prepara en temporales ocultos; el estado vivo no se
@@ -2039,7 +2038,6 @@ pkg_update() {
             cp -a "$CONF_DIR/termux-flake" "$legacy_dir/termux-flake" \
                 || update_fail "no se pudo conservar el flake anterior"
         fi
-        prev_snapshot_dir=$legacy_dir
     fi
 
     # Copia de seguridad del flake estable si su árbol no es idéntico al nuevo.
@@ -2151,7 +2149,7 @@ pkg_update() {
     rm -f "$ctmp"
     if ln -s "snapshots/$snap_id" "$ctmp" \
             && mv -Tf "$ctmp" "$CONF_DIR/current"; then
-        current_switched=1
+        :
     else
         rm -f "$ctmp"
         commit_fail "no se pudo activar el snapshot $snap_id"
