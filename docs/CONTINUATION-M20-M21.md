@@ -508,3 +508,28 @@ personales.
   end-to-end (AVD → teléfono); reintentar TUR tras upstream.
 - `publish` de main sigue fallando por deriva APT (`fcgiwrap`, runs
   50473471653/50473473464); mecanismo anti-deriva existente, sin regresión.
+
+## Avance 2026-12-19 (sesión 9) — Publicación por fuente cerrada en CI/Pages
+
+- **Publicación real por fuente verificada**: runs `repo-pilot` con
+  `build=true publish=true` success: x11/x86_64 50524823305 (tras fix
+  `05fe5aa` al store lógico en "Exportar NARs"), x11/aarch64 50525037096,
+  root/x86_64 50525035169, root/aarch64 50525029026; glibc/aarch64/x86_64
+  50525033165/50525031048 en cierre de publish en el momento de esta nota
+  (assets glibc-aarch64 ya visibles). `lint` 50524824694 success y
+  `pages` 50524958238 success sobre `05fe5aa`.
+- **Release dedicado `repo-pilots`** con, por fuente/arch: `catalog-<src>-<arch>.tsv[.sig]`
+  (firmado con clave de metadatos, verificado localmente con
+  `keys/catalog-metadata.pub.pem`: SIG_OK), `narinfo-index-<src>-<arch>.tar.gz`
+  y `repo-cache-<src>-<arch>.tar.gz` (NARs). Sin tocar `catalog-cache` ni
+  `nar-<arch>-*` de `main` ni la identidad v1.
+- **Pages** sirve `cache/repos/<id>/<arch>/catalog-<arch>.tsv` (p. ej.
+  termux-x11/x86_64 200 con `libxmu`/`xeyes`); se despachó un nuevo `pages`
+  para recoger root/glibc recién publicados.
+- **Cliente**: `repo_sync_catalogs()` en `pkg update` (commit `3108c3c`)
+  descarga y verifica (firma obligatoria + formato) cada catálogo por
+  fuente habilitada y lo atomiza en `$CONF_DIR/repos/<id>/catalog-<arch>.tsv`;
+  ante fallo conserva el anterior. Tests ligeros 53 OK.
+- Pendiente: TUR sigue bloqueado por deriva upstream de `agg`
+  (SHA real `5143c9aa…` ≠ índice `887fc5b1…`); validar `termux-x11#xeyes`
+  end-to-end (AVD → teléfono, B6); `publish` de main con deriva `fcgiwrap`.
