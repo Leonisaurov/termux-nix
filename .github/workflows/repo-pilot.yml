@@ -209,11 +209,17 @@ jobs:
         if: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          export NIX_CONFIG="experimental-features = nix-command flakes"
+          # Mismo entorno Nix que build-catalog.sh: store lógico de Termux
+          # ($PREFIX/nix/store) y estado en out/work. Sin esto, nix interpreta
+          # los store paths como flakes y aborta (run 50520620867).
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$PWD/out/work/nix-state"
+          export NIX_LOG_DIR="$PWD/out/work/nix-log"
+          export NIX_CONF_DIR="$PWD/out/work/nix-conf"
           mkdir -p repo-cache
-          # Copia firmable a caché fichero: narinfos + nar.calles reutilizables.
           paths=$(awk -F'\t' '{ print $3 }' paths.tsv)
-          nix copy --to "file://$PWD/repo-cache" $paths
+          nix copy --to "file://$PWD/repo-cache" -- $paths
+          test -n "$(find repo-cache -name '*.narinfo' -o -name '*.nar.*' -o -name '*.nar' | head -1)"
 
       - name: Verificar firmas de la cache construida
         if: hashFiles('keys/cache-public.key') != ''
