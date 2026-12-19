@@ -23,6 +23,8 @@ name: android-emulator
 #              (ci/android-ux-migration.sh)
 #   s2      -> autonomía S2: clasificación real y adaptación de canarios
 #              (ci/android-s2.sh instala el bootstrap normal si falta)
+#   repofull -> validación por fuente M21: pkg repo/update + termux-x11#xeyes
+#              en AVD (ci/android-repofull.sh; x86_64 4 KiB, sin tocar main).
 #   canaries -> canarios representativos del catálogo publicado: build solo
 #              por sustitución de cache firmada (--max-jobs 0), ejecución
 #              real aislada y manifiesto compatible con validate-catalog.py
@@ -57,9 +59,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | remote | canaries'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | remote | canaries | repofull'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, remote, canaries]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, remote, canaries, repofull]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -206,6 +208,14 @@ jobs:
           fi
           if [ "$MODE" = canaries ] && [ "$TERMUX_APK_SOURCE" != release ]; then
             echo "FAIL: mode=canaries exige termux_apk_source=release (APK debug x86_64 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = repofull ] && [ "$PAGE_SIZE" != 4k ]; then
+            echo "FAIL: mode=repofull exige page_size=4k (x86_64 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = repofull ] && [ "$TERMUX_APK_SOURCE" != release ]; then
+            echo "FAIL: mode=repofull exige termux_apk_source=release (APK debug x86_64 4 KiB)" >&2
             exit 2
           fi
           {
@@ -921,6 +931,29 @@ jobs:
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             files/usr/bin/bash files/home/android-m16.sh \
             | tee "$RUNNER_TEMP/m16.log"
+
+      - name: Run per-source repo flow inside Termux
+        if: inputs.mode == 'repofull'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/android-repofull.sh ]; then
+            echo "modo repofull: falta ci/android-repofull.sh en el árbol" >&2
+            exit 1
+          fi
+          timeout 5400 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-repofull.sh \
+            2>&1 | tee "$RUNNER_TEMP/repofull.log"
 
       - name: Run catalog canaries inside Termux
         if: inputs.mode == 'canaries'
