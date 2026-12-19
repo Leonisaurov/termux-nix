@@ -3461,3 +3461,61 @@ remoto (`result/bin/hello`) funcionan.
   observación sobre la corrección mínima); `mode=m15` ampliado (plantillas
   locales/remotas, `vim`/alternatives) y `reconcile` en AVD quedan para la
   siguiente publicación/snapshot.
+
+#### Cierre de validación AVD/CI de la rama (mismo 2026-12-18)
+
+- **Staging solo prerelease** (sin tocar canales estables/Pages/catálogo):
+  - x86_64 `50411895203` success (3m21s): `staging-ux-50411895203`,
+    commit `b9f553e`, 3064 paquetes, `termuxpkgs=ecf36329…b8d4`, snapshot
+    `8cfe25d8…f1624`; bootstrap x86_64 sha256
+    `f46d8d65aabc2c7f27e672f44dec27b68f37d52c52c8680c564a2accdf9de874`.
+  - aarch64 `50412414745` success (3m31s, `workflow_dispatch arch=aarch64`):
+    `staging-ux-50412414745`, 2916 paquetes, mismo `termuxpkgs`, snapshot
+    `4f54a7b6…093e5`.
+- **CI**: `lint` `50411895134` success; `flake-eval` aarch64 `50413700924`
+  success (eval/subcomandos/CLI/canarios S2, ~55s); `flake-eval` x86_64
+  `50414576932` success (~54s) sobre el commit final.
+- **M15 publicado en AVD x86_64** `50412372296` success **`FAILS=0`**
+  (100 PASS, 9m39s) sobre `staging-ux-50411895203`/commit `b9f553e`:
+  - `pkg update` + config distribuida; plantillas init/new default/cxx y
+    builds reales C/C++/Autotools/CMake/Meson/Python/Rust/Go/Node/Java;
+    `flake check`; `nix run #hello`.
+  - `nix develop --command` con `SHELL` del store y sin aviso
+    `flake:nixpkgs`; `print-dev-env --json`; reutilización del store.
+  - Vim completo: `pkg install vim` ejecuta y edita archivo real;
+    alternatives maestros/esclavos (`vim/ex/view/vimdiff/vimtutor/editor/vi`,
+    man `vi.1.gz`/`editor.1.gz`); rotura y `doctor` reporta
+    `alternatives-enlaces`+error(exit 1); `reconcile` repara, restaura
+    ejecución y es idempotente; `pkg rollback`/`pkg remove vim` limpian
+    enlaces/alternatives; `pkg install vim` tras rollback reinstala;
+    `nix profile add termux#vim` sin avisos de colgantes; `nix run` y
+    `nix shell` ejecutan Vim 9.2; sin `.deb` nuevos.
+  - Causas corregidas en esta ronda: (a) wrapper Vim ahora es derivación
+    autocontenida (`cp -R` real, sin symlinks al S1) y excluye el paquete
+    base de `libDirsFor`, evitando colisión/warnings; (b) `SHELL=bashPath`
+    en `termuxpkgs.controlledEnv` para que `nix develop --command` herede
+    el bash del store; (c) `reconcile` lee `alternatives.*` en la ruta real
+    del shim `$PREFIX/var/lib/termux-nix`; (d) delta del motor distingue
+    `prerm upgrade` (actualizados) de `prerm remove` (retirados), con lo
+    que `pkg rollback`/`pkg remove vim` limpian alternatives.
+- **Migración m19→rama en AVD x86_64** `50413692897` success
+  **`FAILS=0`** (6m24s) sobre staging final: perfil/generaciones/store
+  `330→330`, proyecto legado/lock/`HOME`/config personalizada preservados,
+  `doctor` detecta y `reconcile` migra con backup y segunda pasada
+  idempotente, `nix flake init` (sin args y `-t termux#default`) y proyecto
+  migrado construye/ejecuta `hello`. Corrida previa `50407937566` también
+  PASS. Fallos ambientales ajenos al código, reintentados: carrera
+  `TermuxInstaller` (`usr-staging`/ENOENT; `50404818448`, `50406386675`) y
+  descarga de imagen corrupta (`50412380954`).
+- **Evidencia archivada**: `docs/evidence/ux-2026-12-18/README.md`,
+  `m15-50412372296.log`, `uxmigration-50413692897.log`.
+- **Límites**: AVD disponible solo x86_64; aarch64 cubierto por staging y
+  `flake-eval` pero sin ejecución funcional en AVD/teléfono; teléfono físico
+  solo observación del propietario; release conjunta con M20 y fusión del
+  PR #1 pendientes; workflow/marcador de staging son temporales de rama.
+- **Procedimiento de actualización validado**: `pkg upgrade termux-nix` →
+  `pkg update` → `termux-nix doctor` → `termux-nix reconcile` (backups
+  `.termux-nix.bak`, sin borrar store/HOME/perfiles/generaciones);
+  `pkg rollback` revierte generación y `termux-nix-bootstrap rollback`
+  restaura el prefijo anterior si hiciera falta. No reinstalar con
+  `prepare`/`install --swap` sobre una instalación activa.
