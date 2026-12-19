@@ -84,11 +84,11 @@ else
     bad "pkg update"; tail -n 10 "$HOME/android-m15-update.log"; finish
 fi
 
-# La red conservadora debe venir de la configuracion distribuida (nix.conf),
-# no de un NIX_CONFIG de prueba que oculte si el bootstrap la aplico. Aqui
-# solo se limitan jobs concurrentes para el AVD.
-export NIX_CONFIG="max-substitution-jobs = 1
-max-jobs = 1"
+# La red y los jobs vienen exclusivamente de la configuración distribuida
+# (nix.conf del bootstrap) y de Pages oficial: no se inyecta configuración
+# por entorno ni ninguna opción manual de red. Si el bootstrap no aplicó su
+# configuración, las comprobaciones de abajo (http2/http-connections/timeouts)
+# lo detectan.
 
 nix_conf_val() { # key -> valor de nix config show (ultima linea, tras '=')
     timeout -k 10 60 nix config show "$1" 2>/dev/null | tr -d '\r' \

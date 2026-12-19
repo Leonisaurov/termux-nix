@@ -14,6 +14,13 @@ name: android-emulator
 #   m15     -> flujo publicado (tarball+https): init/lock/build/run/develop/
 #              print-dev-env/reuso; exige snapshot publicado del commit
 #              (verifica M15_EXPECT_TERMUXPKGS_SHA256 contra el flake)
+#   uxmigration -> migración real m19 -> m20 en el AVD: instala el bootstrap
+#              m19 de su release, crea estado de usuario, ejecuta
+#              pkg update + pkg upgrade termux-nix + pkg update contra Pages
+#              oficial (sin staging ni copia de scripts), verifica
+#              preservación de HOME/store/perfil/generaciones/lockfile,
+#              doctor/reconcile idempotentes y rollback del perfil
+#              (ci/android-ux-migration.sh)
 #   s2      -> autonomía S2: clasificación real y adaptación de canarios
 #              (ci/android-s2.sh instala el bootstrap normal si falta)
 #   canaries -> canarios representativos del catálogo publicado: build solo
@@ -66,8 +73,12 @@ on:
         description: 'sha256 esperado (vacío: se lee del .sha256 del Release)'
         default: ''
         required: false
+      m19_release_tag:
+        description: 'Release del bootstrap m19 para mode=uxmigration (default m19)'
+        default: 'm19'
+        required: false
       m15_pages_url:
-        description: 'URL base de staging para M15/uxmigration (vacío: Pages oficial; p. ej. assets de una release prerelease)'
+        description: 'URL base alternativa SOLO para M15 (vacío: Pages oficial; p. ej. assets de una release prerelease). No afecta a uxmigration.'
         default: ''
         required: false
       termux_apk_source:
@@ -778,38 +789,25 @@ jobs:
             adb shell run-as com.termux chmod 755 "files/home/scripts/$(basename "$s")"
           done
 
-      - name: Push branch scripts for UX migration
-        if: inputs.mode == 'uxmigration'
-        run: |
-          set -euo pipefail
-          tar -czf "$RUNNER_TEMP/branch-scripts.tar.gz" \
-            scripts/termux-nix scripts/termux-nix-activate \
-            scripts/termux-nix-bootstrap scripts/nix-bootstrap-init \
-            scripts/termux-nix-profile-hook scripts/termux-nix-reconcile.py \
-            scripts/audit-symlinks.py
-          adb push "$RUNNER_TEMP/branch-scripts.tar.gz" /data/local/tmp/branch-scripts.tar.gz
-          adb shell run-as com.termux mkdir -p files/home/branch-scripts
-          adb shell run-as com.termux files/usr/bin/tar -xzf \
-            /data/local/tmp/branch-scripts.tar.gz -C files/home/branch-scripts
-
       - name: Run UX migration from m19 inside Termux
         if: inputs.mode == 'uxmigration'
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          M19_RELEASE_TAG: ${{ inputs.m19_release_tag }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
-          UX_STAGING_URL: ${{ inputs.m15_pages_url }}
         run: |
           set -euo pipefail
+          # sin copia de scripts ni staging: android-ux-migration.sh instala el
+          # bootstrap m19 de su release y actualiza con pkg update/upgrade
+          # contra Pages oficial.
           timeout 10800 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
-            "RELEASE_TAG=${RELEASE_TAG:-m19}" \
+            "M19_RELEASE_TAG=${M19_RELEASE_TAG:-m19}" \
             "RELEASE_REPO=${RELEASE_REPO}" \
             "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
-            "UX_STAGING_URL=${UX_STAGING_URL}" \
             files/usr/bin/bash files/home/android-ux-migration.sh \
             | tee "$RUNNER_TEMP/uxmigration.log"
 
@@ -868,6 +866,8 @@ jobs:
           # con el publicado: si el snapshot es anterior, el script falla claro.
           TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)
           echo "termuxpkgs esperado del commit: $TP_SHA"
+          # M15_PAGES_URL solo se pasa si el input explícito no está vacío: el
+          # flujo por defecto usa Pages oficial (sin overrides de red).
           timeout 10800 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
@@ -875,7 +875,7 @@ jobs:
             "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             "M15_EXPECT_TERMUXPKGS_SHA256=${TP_SHA}" \
-            "M15_PAGES_URL=${M15_PAGES_URL}" \
+            ${M15_PAGES_URL:+"M15_PAGES_URL=${M15_PAGES_URL}"} \
             files/usr/bin/bash files/home/android-m15.sh \
             | tee "$RUNNER_TEMP/m15.log"
 
