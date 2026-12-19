@@ -1,0 +1,32 @@
+{
+  "arch": "x86_64",
+  "attr": "vim",
+  "builds": 2,
+  "commit": "a15c37d2373897fcade6ed5d0b14e26bdfd48220",
+  "drvPath": "/data/data/com.termux/files/usr/nix/store/zb1nyj28ccms15f8ka25wldgvm43qxz7-termux-vim-9.2.1509-x86_64-termux-repair.drv",
+  "freshStoreAndState": true,
+  "independent": true,
+  "mode": "repair-reproducibility",
+  "narHash": "sha256:1m6v0mag7y3yrpyxxvryxc2vdvjqy855fcqn2ixa37gfmf9c4i1r",
+  "narHashBuild1": "sha256:1m6v0mag7y3yrpyxxvryxc2vdvjqy855fcqn2ixa37gfmf9c4i1r",
+  "narHashBuild2": "sha256:1m6v0mag7y3yrpyxxvryxc2vdvjqy855fcqn2ixa37gfmf9c4i1r",
+  "nix": "nix (Nix) 2.36.0",
+  "ok": true,
+  "origin": "vim",
+  "outPath": "/data/data/com.termux/files/usr/nix/store/vcz4j6fnnvcdjskliq6cjchq62yhn7m4-termux-vim-9.2.1509-x86_64-termux-repair",
+  "preExistingOutPathChecked": true,
+  "references": [
+    "/data/data/com.termux/files/usr/nix/store/cb5zmdkwxwjw93q8ri6l93xrgxb5cnia-termux-libacl-2.4.0-x86_64",
+    "/data/data/com.termux/files/usr/nix/store/mbzdhcxy770z87kq7y7ffmjwa0x282r0-termux-ncurses-6.6.20260307+really6.5.20250830-x86_64",
+    "/data/data/com.termux/files/usr/nix/store/pv7b4ywdas4jsmq2f667n3lqsplgks75-termux-attr-2.6.0-x86_64",
+    "/data/data/com.termux/files/usr/nix/store/pzk854a6bq4vaa9yjr901r4jb75lvc6q-termux-libsodium-1.0.22-1-x86_64",
+    "/data/data/com.termux/files/usr/nix/store/q96fkg3dg9rkhch7v7za54cgm3s2wz1h-termux-libpixman-0.46.4-1-x86_64",
+    "/data/data/com.termux/files/usr/nix/store/s3llfcmgn9a9661ajv6gl48iva4xshhm-termux-libiconv-1.19.1-x86_64",
+    "/data/data/com.termux/files/usr/nix/store/vcz4j6fnnvcdjskliq6cjchq62yhn7m4-termux-vim-9.2.1509-x86_64-termux-repair"
+  ],
+  "repairBuilderExecutedInBothBuilds": true,
+  "repairSubstituteDisabled": true,
+  "run": "50420897348",
+  "s1PreRealizedInEachCleanStore": true,
+  "schema": 1
+}

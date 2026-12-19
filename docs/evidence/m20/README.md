@@ -316,3 +316,42 @@ sitio (`013f9b6`) ni de `6ac84b9`/`69f8dca`/`f20c3e2`/`488e68c`/`69d2f9b`/
 aceptación en `docs/16K-EMULATOR.md`; `mm/internal.h:1340` en la emulación 6.6
 no se considera PASS y el WARNING `maple_tree.h:748` en 6.12.38 tampoco. Ver
 `docs/M20-ECOSYSTEM.md` y `BLOCKERS.md` B22 para límites.
+
+## 7. Reparación Vim publicada y reproducible (`repair-package` `50420897348`)
+
+La derivación reparada de Vim (`-termux-repair`) se publica ahora en la cache
+firmada (`repair-cache`, NAR `nar-repair-<arch>-N`) para no copiar ~35 MB en
+cada dispositivo al usar `pkg install vim` / `nix profile add termux#vim`.
+
+- **Workflow** `.github/workflows/repair-package.yml` (`50420897348`
+  **success**, `arch=both`, `publish=true`, commit `a15c37d`): doble build
+  independiente en stores/estados Nix limpios con prefijo Termux falso y
+  `--option substitute false` para la salida reparada; verifica NarHash
+  idéntico, `bin/vim` ejecutable, `rview`/`rvim` resuelven, sin enlaces
+  absolutos/colgantes/fuera de `$out` y sin referenciar el Vim base S1.
+- **x86_64**: outPath `vcz4j6fnnvcdjskliq6cjchq62yhn7m4-termux-vim-9.2.1509-x86_64-termux-repair`,
+  drvPath `zb1nyj28ccms15f8ka25wldgvm43qxz7-termux-vim-9.2.1509-x86_64-termux-repair.drv`,
+  NarHash `sha256:1m6v0mag7y3yrpyxxvryxc2vdvjqy855fcqn2ixa37gfmf9c4i1r`.
+  `repair-build-x86_64.json` (sha256 `5e0f7a1e…`),
+  `repair-reproducibility-x86_64.json` (sha256 `32d384c3…`),
+  `repair-references-x86_64.txt` (sha256 `36458193…`).
+- **aarch64**: outPath `7zapqbj6qqa8fgc8ppvpffs40xfv031p-termux-vim-9.2.1509-aarch64-termux-repair`,
+  drvPath `bjddwy990llv7mllabldffd01i9dhdm4-termux-vim-9.2.1509-aarch64-termux-repair.drv`,
+  NarHash `sha256:1yfw7xpf2gw19nn3f7sj7h2pphbix2lyzdjjjy632f3rl3ph1dnv`.
+  `repair-build-aarch64.json` (sha256 `a5c09a16…`),
+  `repair-reproducibility-aarch64.json` (sha256 `2d1cc9b5…`),
+  `repair-references-aarch64.txt` (sha256 `6cf88db5…`).
+- **Cache firmada**: Release `repair-cache` contiene
+  `repair-manifest-{x86_64,aarch64}.json` + `.sig`; narinfos presentes en
+  Pages `cache/x86_64/vcz4j6fn…narinfo` y
+  `cache/aarch64/7zapqbj6…narinfo`, firmados con la clave de cache.
+- **Determinismo/prefix**: `scripts/gen-flake.py` usa builder/PATH del prefijo
+  (`/data/data/com.termux/files/usr/bin/{bash,...}`), `umask 022`, elimina
+  absolutos y resuelve relativos con `realpath -m` conservando solo destinos
+  existentes dentro de `$out` (ningún enlace depende del prefijo mutable).
+  `publish-s2.sh`/`publish-cache.sh` parametrizan manifiesto/fuente
+  (`repair-manifest`, `repair-<arch>`), y la auditoría de NAR de
+  `publish-cache.sh` reconoce los shards `nar-repair-<arch>-N`.
+- **Uso en AVD**: `mode=m15` comprueba `nix build --max-jobs 0 termux#vim`
+  (sustitución from cache sin build local) y `pkg install vim` sin enlaces
+  colgantes; `mode=uxmigration` prueba coexistencia con Vim base y alternatives.

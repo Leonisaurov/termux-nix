@@ -137,3 +137,19 @@ de proyectos o `nix.conf` y es idempotente. Si el estado queda roto,
 `pkg rollback` revierte la generación del perfil y la activación restaura
 alternatives y enlaces; para restaurar el bootstrap anterior queda
 `termux-nix-bootstrap rollback`.
+
+## Integración en `main` y cierre M20 (2026-12-19)
+
+La rama se integró en `main` (`232b6f5`, con conflictos resueltos preservando
+Native UX + canarios/S2; `ee8353e` se incorporó como `97ece81`) y el workflow
+temporal `staging-ux` se retiró en `3cb9cf8`. La evidencia final de la
+publicación consolidada, la actualización real m19→m20 desde Pages oficial,
+la reparación Vim publicada en cache firmada y las validaciones AVD definitivas
+se archiva en `docs/evidence/m20/`, `docs/M20-ECOSYSTEM.md`, `HANDOFF.md` y
+`PROGRESS.md`. Este documento conserva el registro histórico de la validación
+de la rama sobre `b9f553e` (prerelease staging); no es la evidencia de la
+release consolidada.
+
+Logs de los runs de rama archivados junto a este README:
+`m15-50412372296.log` (sha256 `8d3bf652…`) y
+`uxmigration-50413692897.log` (sha256 `261838e5…`).

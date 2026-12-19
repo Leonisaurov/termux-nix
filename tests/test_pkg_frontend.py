@@ -432,11 +432,49 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertIn("http2", proc.stderr)
         self.assertIn("difiere entre ficheros", proc.stderr)
         text = conf.read_text()
-        self.assertEqual(text, "sandbox = false\nhttp2 = false\n")
-        self.assertNotIn("flake-registry", text)
-        self.assertNotIn("http-connections", text)
-        self.assertNotIn("system", text)
+        # http2 se respeta (false, sin duplicar) y las claves que solo estaban
+        # en el otro fichero se propagan para que el efectivo sea coherente.
+        self.assertIn("http2 = false", text)
+        self.assertEqual(text.count("http2 = "), 1)
+        self.assertIn("http-connections = 8", text)
+        self.assertIn("flake-registry = /mi/registro.json", text)
+        self.assertIn("system = x86_64-android", text)
         self.assertEqual(other.read_text(), original_other)
+
+    def test_ensure_flake_conf_completa_fichero_efectivo(self):
+        # Caso real m19->m20: el snapshot nuevo trae false/2 en $CONF_DIR pero
+        # el fichero global (el que lee Nix sin NIX_CONF_DIR) es de m19 y no
+        # tiene esas claves; debe completarse con los valores conservadores.
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        conf = self.prefix / "nix" / "etc" / "nix.conf"
+        conf.write_text(
+            "sandbox = false\nhttp2 = false\nhttp-connections = 2\n")
+        other = self.prefix / "etc" / "nix" / "nix.conf"
+        other.parent.mkdir(parents=True)
+        other.write_text(
+            "sandbox = false\n"
+            "substituters = https://leonisaurov.github.io/termux-nix/cache/x86_64\n"
+            "require-sigs = true\n")
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        proc = subprocess.run(
+            ["bash", "-c", src + '\nensure_flake_conf'],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        text = other.read_text()
+        self.assertIn("substituters = https://leonisaurov.github.io/termux-nix/cache/x86_64", text)
+        self.assertIn("require-sigs = true", text)
+        self.assertIn("http2 = false", text)
+        self.assertIn("http-connections = 2", text)
+        self.assertEqual(text.count("http2 = "), 1)
+        self.assertEqual(text.count("http-connections = "), 1)
+        self.assertIn(f"flake-registry = {self.prefix}/nix/etc/flake-registry.json", text)
+        self.assertIn("system = ", text)
+        # Idempotente: una segunda pasada no duplica ni reescribe.
+        proc2 = subprocess.run(
+            ["bash", "-c", src + '\nensure_flake_conf'],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(proc2.returncode, 0, proc2.stderr)
+        self.assertEqual(other.read_text(), text)
 
     def test_catalogo_reemplazado_invalida_cache_en_memoria(self):
         proc = self.run_sourced(

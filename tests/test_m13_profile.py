@@ -1148,5 +1148,51 @@ class AndroidBenchTests(unittest.TestCase):
         self.assertEqual(bad_calls - bad_defs, {"fx_set_current"})
 
 
+class ProfileLinksRestoreTests(unittest.TestCase):
+    """Conservación de enlaces de generación ante migraciones de perfil."""
+
+    def test_snapshot_y_restore_recrea_generaciones_retiradas(self):
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix = base / "usr"
+            profdir = prefix / "nix" / "var" / "nix" / "profiles"
+            store = prefix / "nix" / "store"
+            profdir.mkdir(parents=True)
+            store.mkdir(parents=True)
+            targets = []
+            for i in range(1, 4):
+                t = store / f"g{i}-profile"
+                t.mkdir()
+                os.symlink(str(t), profdir / f"default-{i}-link")
+                targets.append(t)
+            os.symlink(str(targets[-1]), profdir / "default")
+            snap = base / "snap.tsv"
+            env = dict(os.environ, PREFIX=str(prefix))
+            script = (
+                src
+                + f'\nprofile_links_snapshot "{snap}"\n'
+                + f'rm -f "{profdir}/default-1-link" "{profdir}/default-2-link"\n'
+                + 'profile_links_restore "' + str(snap) + '"\n'
+                + 'profile_links_restore "' + str(snap) + '"\n')
+            r = subprocess.run(["bash", "-c", script], capture_output=True,
+                               text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for i, t in enumerate(targets, 1):
+                link = profdir / f"default-{i}-link"
+                self.assertTrue(link.is_symlink(), link)
+                self.assertEqual(Path(os.readlink(link)), t)
+            self.assertEqual(r.stderr.count("restauradas 2 generaciones"), 1)
+            self.assertEqual(os.readlink(profdir / "default"), str(targets[-1]))
+            # Destino inexistente: no se recrea un enlace colgante.
+            with open(snap, "a", encoding="utf-8") as fh:
+                fh.write("default-9-link\t" + str(store / "no-existe") + "\n")
+            script2 = src + f'\nprofile_links_restore "{snap}"\n'
+            r2 = subprocess.run(["bash", "-c", script2], capture_output=True,
+                                text=True, env=env)
+            self.assertEqual(r2.returncode, 0, r2.stderr)
+            self.assertFalse((profdir / "default-9-link").is_symlink())
+
+
 if __name__ == "__main__":
     unittest.main()

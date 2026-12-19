@@ -107,6 +107,32 @@ resolve_profile() {
     printf '%s\n' "$link"
 }
 
+link_target() { # enlace -> destino resuelto
+    local link=$1 target
+    while [ -L "$link" ]; do
+        target=$(readlink "$link") || return 1
+        case "$target" in
+            /*) link=$target ;;
+            *) link=$(dirname "$link")/$target ;;
+        esac
+    done
+    printf '%s\n' "$link"
+}
+
+dump_generations() { # etiqueta (diagnóstico: no puntúa)
+    local label=$1 dir base f target n=0
+    dir=$(dirname "$PROFILE")
+    base=$(basename "$PROFILE")
+    echo "-- generaciones [$label] perfil=$(resolve_profile 2>/dev/null || echo '?')"
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        target=$(link_target "$f" 2>/dev/null || true)
+        echo "   ${f##*/} -> ${target##*/}"
+        n=$((n+1))
+    done
+    echo "   total=$n"
+}
+
 # "modo sha256" de un fichero, "modo dir" de un directorio o AUSENTE.
 file_sig() {
     if [ -f "$1" ]; then
@@ -300,6 +326,7 @@ else
 fi
 
 # ------------------------------------------------------- actualización real --
+dump_generations "antes-update-m19"
 echo "== pkg update con el gestor m19 (snapshot oficial m20)"
 if timeout -k 15 900 pkg update > "$HOME/ux-mig-update-m19.log" 2>&1; then
     ok "pkg update (m19) completa"
@@ -308,6 +335,7 @@ else
     tail -n 30 "$HOME/ux-mig-update-m19.log" 2>/dev/null || true
     finish
 fi
+dump_generations "tras-update-m19"
 current_after_update=$(readlink "$CONF_DIR/current" 2>/dev/null || true)
 if [ -n "$current_after_update" ] && [ "$current_after_update" != "$current_before" ]; then
     ok "snapshot activo cambió: ${current_before:-<legacy>} -> $current_after_update"
@@ -349,6 +377,7 @@ if [ -n "$manager_path_after" ] \
 else
     bad "\$PREFIX/nix/bin/termux-nix no coincide con el gestor instalado (${manager_path_after:-?})"
 fi
+dump_generations "tras-upgrade"
 
 echo "== pkg update con el gestor nuevo (ruta estable, registro, plantillas, config)"
 if timeout -k 15 900 pkg update > "$HOME/ux-mig-update-m20.log" 2>&1; then
@@ -357,6 +386,7 @@ else
     bad "pkg update (gestor nuevo) falló/timeout"
     tail -n 30 "$HOME/ux-mig-update-m20.log" 2>/dev/null || true
 fi
+dump_generations "tras-update-m20"
 
 # ------------------------------------------- estado de snapshot/registro ------
 check_snapshot_state() { # etiqueta
@@ -854,6 +884,7 @@ fi
 
 # ------------------------------------------------- rollback del perfil ------
 echo "== rollback: pkg remove hello + pkg rollback"
+dump_generations "antes-remove-hello"
 profile_rb_before=$(resolve_profile || true)
 ls -1 "$PROFILE"-*-link 2>/dev/null | sort > "$STATE_BEFORE/generations-rb.txt"
 ls -1 "$PREFIX/nix/store" 2>/dev/null > "$STATE_BEFORE/store-rb.txt"
@@ -878,6 +909,7 @@ else
     tail -n 20 "$HOME/ux-mig-rollback.log" 2>/dev/null || true
 fi
 hash -r
+dump_generations "tras-rollback"
 profile_rb_after=$(resolve_profile || true)
 if [ -n "$profile_rb_before" ] && [ "$profile_rb_after" = "$profile_rb_before" ]; then
     ok "pkg rollback restauró la generación previa ($profile_rb_before)"

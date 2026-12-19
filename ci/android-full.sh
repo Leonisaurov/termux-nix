@@ -1203,7 +1203,9 @@ fx_set_current() { # target (relativo a $PREFIX/nix/etc o absoluto)
             mv "$stable" "$old" || { rm -rf "$new"; return 1; }
         fi
         if ! mv "$new" "$stable"; then
-            [ -e "$old" ] || [ -L "$old" ] && mv "$old" "$stable" || true
+            if [ -e "$old" ] || [ -L "$old" ]; then
+                mv "$old" "$stable" || true
+            fi
             rm -rf "$new"
             return 1
         fi

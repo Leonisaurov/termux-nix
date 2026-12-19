@@ -403,6 +403,47 @@ profile_generation_links() { # nombres de enlaces de generación del perfil
     done
 }
 
+# Guarda nombre<TAB>destino de cada generación. Algunas migraciones de formato
+# (perfil nix-env -> `nix profile`) pueden retirar enlaces de generación
+# antiguos aunque sus store paths sigan válidos; restaurarlos conserva el
+# historial y `pkg rollback`/`nix-env --list-generations` sobre la instalación
+# actualizada. Solo se recrean enlaces cuyo destino sigue existiendo.
+profile_links_snapshot() { # outfile
+    local out=$1 dir base f target
+    dir=$(dirname "$PROFILE")
+    base=$(basename "$PROFILE")
+    : > "$out"
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        target=$(readlink "$f" 2>/dev/null || true)
+        [ -n "$target" ] || continue
+        printf '%s\t%s\n' "${f##*/}" "$target" >> "$out"
+    done
+}
+
+profile_links_restore() { # snapshot
+    local snap=$1 name target path dir restored=0
+    [ -s "$snap" ] || return 0
+    dir=$(dirname "$PROFILE")
+    while IFS=$'\t' read -r name target; do
+        [ -n "$name" ] && [ -n "$target" ] || continue
+        path=$dir/$name
+        [ -L "$path" ] && continue
+        case "$target" in
+            /*) ;;
+            *) target=$dir/$target ;;
+        esac
+        [ -d "$target" ] || continue
+        if ln -sfn "$target" "$path" 2>/dev/null; then
+            restored=$((restored + 1))
+        fi
+    done < "$snap"
+    if [ "$restored" -gt 0 ]; then
+        note "restauradas $restored generaciones del perfil"
+    fi
+    return 0
+}
+
 # Índice del flake local (packages.tsv: aptName<TAB>attr<TAB>outPath).
 _FLAKE_INDEX_LOADED=''
 _FLAKE_INDEX_KEY=''
@@ -1826,13 +1867,16 @@ nix_conf_value() { # key files... -> primer valor encontrado
 }
 
 ensure_flake_conf() {
-    local conf arch need_registry need_system need_http2 need_conn tmp
-    local val f key
+    local conf arch tmp key val f added_net
     local -a confs=()
+    local -A consensus=()
     arch=$(uname -m 2>/dev/null || true)
-    # Las claves se buscan en ambos ficheros antes de añadir nada: si el
-    # usuario definió http2 o flake-registry en uno, no se duplica en el otro
-    # (el de NIX_CONF_DIR tiene precedencia y anularía su elección).
+    # Se calcula un valor consensuado por clave (precedencia: $CONF_DIR) y se
+    # completa CADA fichero que no la tenga. No basta con que la clave exista
+    # en uno de los dos: Nix lee $PREFIX/etc/nix/nix.conf sin NIX_CONF_DIR, así
+    # que una actualización m19->m20 (que no reinstala el bootstrap) dejaba el
+    # fichero efectivo con los defaults http2=true/http-connections=25 aunque
+    # el snapshot nuevo ya trajera false/2 en $CONF_DIR.
     for conf in "$CONF_DIR/nix.conf" "$PREFIX/etc/nix/nix.conf"; do
         if [ -e "$conf" ] && [ -r "$conf" ]; then
             confs+=("$conf")
@@ -1851,50 +1895,57 @@ ensure_flake_conf() {
                 break
             fi
         done
+        consensus[$key]=$val
     done
+    # Valores conservadores solo cuando ningún fichero define la clave.
+    [ -n "${consensus[flake-registry]:-}" ] \
+        || consensus[flake-registry]="$CONF_DIR/flake-registry.json"
+    case "$arch" in
+        aarch64|x86_64)
+            [ -n "${consensus[system]:-}" ] || consensus[system]="$arch-android"
+            ;;
+    esac
+    [ -n "${consensus[http2]:-}" ] || consensus[http2]=false
+    [ -n "${consensus[http-connections]:-}" ] || consensus[http-connections]=2
+    if [ "${consensus[flake-registry]}" != "$CONF_DIR/flake-registry.json" ]; then
+        note "aviso: flake-registry personalizado en nix.conf; se respeta"
+    fi
+    case "${consensus[http2]}" in
+        false|0|no|False|FALSE|No|NO) ;;
+        *) note "aviso: http2 personalizado en nix.conf; se respeta" ;;
+    esac
     for conf in "${confs[@]}"; do
         [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
-        need_registry=0
-        need_system=0
-        need_http2=0
-        need_conn=0
-        if ! nix_conf_key_present flake-registry "${confs[@]}"; then
-            need_registry=1
-        elif [ "$(nix_conf_value flake-registry "${confs[@]}" 2>/dev/null || true)" != "$CONF_DIR/flake-registry.json" ]; then
-            note "aviso: flake-registry personalizado en nix.conf; se respeta"
-        fi
-        if ! nix_conf_key_present system "${confs[@]}"; then
-            case "$arch" in aarch64|x86_64) need_system=1 ;; esac
-        fi
-        # Red conservadora (ver build-bootstrap.sh): se añade solo si el
-        # usuario no configuró ya la clave; nunca se pisa una elección propia.
-        if ! nix_conf_key_present http2 "${confs[@]}"; then
-            need_http2=1
-        else
-            case "$(nix_conf_value http2 "${confs[@]}" 2>/dev/null || true)" in
-                false|0|no|False|FALSE|No|NO) ;;
-                *) note "aviso: http2 personalizado en nix.conf; se respeta" ;;
-            esac
-        fi
-        if ! nix_conf_key_present http-connections "${confs[@]}"; then
-            need_conn=1
-        fi
-        [ "$need_registry$need_system$need_http2$need_conn" = 0000 ] && continue
+        added_net=0
+        local missing=0
+        for key in flake-registry system http2 http-connections; do
+            [ -n "${consensus[$key]:-}" ] || continue
+            nix_conf_key_present "$key" "$conf" || missing=1
+        done
+        [ "$missing" -eq 1 ] || continue
         [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
         tmp=$conf.termux-nix.$$
         cp -p "$conf" "$tmp" || continue
-        if [ "$need_registry" -eq 1 ]; then
-            printf '\n# Flake del catálogo (termux-nix)\nflake-registry = %s\n' \
-                "$CONF_DIR/flake-registry.json" >> "$tmp"
-        fi
-        if [ "$need_system" -eq 1 ]; then
-            printf 'system = %s-android\n' "$arch" >> "$tmp"
-        fi
-        if [ "$need_http2" -eq 1 ] || [ "$need_conn" -eq 1 ]; then
-            printf '\n# Red conservadora de termux-nix (assets grandes en Android)\n' >> "$tmp"
-            [ "$need_http2" -eq 0 ] || printf 'http2 = false\n' >> "$tmp"
-            [ "$need_conn" -eq 0 ] || printf 'http-connections = 2\n' >> "$tmp"
-        fi
+        for key in flake-registry system http2 http-connections; do
+            [ -n "${consensus[$key]:-}" ] || continue
+            nix_conf_key_present "$key" "$conf" && continue
+            case "$key" in
+                flake-registry)
+                    printf '\n# Flake del catálogo (termux-nix)\nflake-registry = %s\n' \
+                        "${consensus[$key]}" >> "$tmp"
+                    ;;
+                system)
+                    printf 'system = %s\n' "${consensus[$key]}" >> "$tmp"
+                    ;;
+                http2|http-connections)
+                    if [ "$added_net" -eq 0 ]; then
+                        printf '\n# Red conservadora de termux-nix (assets grandes en Android)\n' >> "$tmp"
+                        added_net=1
+                    fi
+                    printf '%s = %s\n' "$key" "${consensus[$key]}" >> "$tmp"
+                    ;;
+            esac
+        done
         mv -f "$tmp" "$conf"
     done
 }
@@ -2303,17 +2354,26 @@ pkg_reinstall_legacy() {
 
 # pkg rollback: vuelve a la generación anterior del perfil y la activa.
 pkg_rollback_legacy() {
-    local prev t_total=0
+    local prev t_total=0 links_snap
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
     timing_mark lock
     tx_capture_tools
     prev=$(profile_current_path || true)
-    nix_tool nix-env -p "$PROFILE" --rollback || { lock_release; die "no hay generación anterior"; }
+    links_snap=$STATE_DIR/.rollback-links-snap.$$
+    profile_links_snapshot "$links_snap"
+    nix_tool nix-env -p "$PROFILE" --rollback || {
+        profile_links_restore "$links_snap"
+        rm -f "$links_snap"
+        lock_release
+        die "no hay generación anterior"
+    }
     profile_paths_invalidate
     timing_mark rollback
     after_profile_change "$prev"
+    profile_links_restore "$links_snap"
+    rm -f "$links_snap"
     lock_release
     timing_since total "$t_total"
 }
@@ -2555,12 +2615,18 @@ pkg_remove_modern() {
     lock_acquire
     timing_mark lock
     prev=$(profile_current_path || true)
+    local links_snap=$STATE_DIR/.remove-links-snap.$$
+    profile_links_snapshot "$links_snap"
     if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+        profile_links_restore "$links_snap"
+        rm -f "$links_snap"
         die "falló nix profile remove"
     fi
     profile_paths_invalidate
     timing_mark remove
     after_profile_change "$prev" 1
+    profile_links_restore "$links_snap"
+    rm -f "$links_snap"
     lock_release
     timing_since total "$t_total"
 }
@@ -2640,13 +2706,16 @@ pkg_upgrade_modern() {
     installed_snapshot "$prev_snap" "${old_paths[@]}"
     local links_before=$STATE_DIR/.upgrade-links.$$
     profile_generation_links > "$links_before"
+    local links_snap=$STATE_DIR/.upgrade-links-snap.$$
+    profile_links_snapshot "$links_snap"
     local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
     TX_OLD_TARGET=$prev
     if [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
-            rm -f "$prev_snap" "$links_before"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile remove en upgrade"
         fi
     fi
@@ -2654,7 +2723,8 @@ pkg_upgrade_modern() {
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
-            rm -f "$prev_snap" "$links_before"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile add en upgrade; perfil revertido"
         fi
     fi
@@ -2678,12 +2748,14 @@ pkg_upgrade_modern() {
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
-            rm -f "$prev_snap" "$links_before"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló completar el cierre en upgrade; perfil revertido"
         fi
         profile_paths_invalidate
     fi
     tx_cleanup_intermediate "$links_before"
+    profile_links_restore "$links_snap"
     timing_mark install
     profile_load || true
     new_paths=("${_PROFILE_PATHS[@]}")
@@ -2691,11 +2763,12 @@ pkg_upgrade_modern() {
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev" || true
         tx_cleanup_intermediate "$links_before" || true
-        rm -f "$prev_snap" "$links_before"
+        profile_links_restore "$links_snap"
+        rm -f "$prev_snap" "$links_before" "$links_snap"
         die "upgrade rechazado (Conflicts/dependencias)"
     fi
     timing_mark verify
-    rm -f "$prev_snap" "$links_before"
+    rm -f "$prev_snap" "$links_before" "$links_snap"
     after_profile_change "$prev" 1
     lock_release
     timing_since total "$t_total"
@@ -2720,9 +2793,15 @@ pkg_reinstall_modern() {
     local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
     local links_before=$STATE_DIR/.reinstall-links.$$
     profile_generation_links > "$links_before"
+    local links_snap=$STATE_DIR/.reinstall-links-snap.$$
+    profile_links_snapshot "$links_snap"
     TX_OLD_TARGET=$prev
     for name in "$@"; do
-        catalog_lookup_set "$name" || { rm -f "$prev_snap" "$links_before"; die "no está en el catálogo: $name (pkg update)"; }
+        catalog_lookup_set "$name" || {
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
+            die "no está en el catálogo: $name (pkg update)"
+        }
         path=$CATALOG_VALUE
         remove_elems=()
         for _entry in "${_PROFILE_ENTRIES[@]}"; do
@@ -2739,7 +2818,8 @@ pkg_reinstall_modern() {
             if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
                 rollback_profile_to "$prev_orig" || true
                 tx_cleanup_intermediate "$links_before" || true
-                rm -f "$prev_snap" "$links_before"
+                profile_links_restore "$links_snap"
+                rm -f "$prev_snap" "$links_before" "$links_snap"
                 die "falló nix profile remove en reinstall"
             fi
         fi
@@ -2751,7 +2831,8 @@ pkg_reinstall_modern() {
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
             rollback_profile_to "$prev_orig" || true
             tx_cleanup_intermediate "$links_before" || true
-            rm -f "$prev_snap" "$links_before"
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile add en reinstall; perfil revertido"
         fi
         # cierre de lo activo
@@ -2770,8 +2851,13 @@ pkg_reinstall_modern() {
             seen_paths[$p]=1; missing+=("$p")
         done <<< "$closure"
         if [ ${#missing[@]} -gt 0 ]; then
-            nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}" \
-                || { rollback_profile_to "$prev_orig" || true; tx_cleanup_intermediate "$links_before" || true; rm -f "$prev_snap" "$links_before"; die "falló cierre en reinstall"; }
+            if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}"; then
+                rollback_profile_to "$prev_orig" || true
+                tx_cleanup_intermediate "$links_before" || true
+                profile_links_restore "$links_snap"
+                rm -f "$prev_snap" "$links_before" "$links_snap"
+                die "falló cierre en reinstall"
+            fi
         fi
         profile_paths_invalidate
         note "reinstalado $name"
@@ -2785,28 +2871,40 @@ pkg_reinstall_modern() {
         note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
         rollback_profile_to "$prev_orig" || true
         tx_cleanup_intermediate "$links_before" || true
-        rm -f "$prev_snap" "$links_before"
+        profile_links_restore "$links_snap"
+        rm -f "$prev_snap" "$links_before" "$links_snap"
         die "reinstall rechazado (Conflicts/dependencias)"
     fi
     timing_mark verify
     rm -f "$prev_snap" "$links_before"
     after_profile_change "$prev_orig" 1
+    profile_links_restore "$links_snap"
+    rm -f "$links_snap"
     lock_release
     timing_since total "$t_total"
 }
 
 pkg_rollback_modern() {
-    local prev t_total=0
+    local prev t_total=0 links_snap
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
     timing_mark lock
     prev=$(profile_current_path || true)
+    links_snap=$STATE_DIR/.rollback-links-snap.$$
+    profile_links_snapshot "$links_snap"
     NIX_CONF_DIR="$CONF_DIR" nix_tool nix profile rollback --profile "$PROFILE" \
-        || { lock_release; die "no hay generación anterior"; }
+        || {
+            profile_links_restore "$links_snap"
+            rm -f "$links_snap"
+            lock_release
+            die "no hay generación anterior"
+        }
     profile_paths_invalidate
     timing_mark rollback
     after_profile_change "$prev"
+    profile_links_restore "$links_snap"
+    rm -f "$links_snap"
     lock_release
     timing_since total "$t_total"
 }
