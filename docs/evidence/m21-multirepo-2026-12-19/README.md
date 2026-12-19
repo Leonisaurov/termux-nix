@@ -72,6 +72,40 @@ TUR `43EEC3A2…C260667D1`, Pacman `998DE273…73DFCA`).
   - `termux-pacman-cgct` se cataloga en su propio namespace sin mezclarse con
     Bionic.
 
+## Cobertura aarch64 real (2026-12-19, sesión 5)
+
+- `repo-sources.py fetch-all --arch aarch64 --all` (18 fuentes): todas **OK**
+  con verificación firmada (InRelease / `.db.sig` + claves embarcadas).
+
+  | Fuente | Paquetes | Snapshot (prefijo) |
+  |---|---:|---|
+  | `termux-main` | 3074 | `f7e058afc0cc…` |
+  | `termux-x11` | 1208 | `00fdfdb8a309…` |
+  | `termux-root` | 100 | `de59ff7911e2…` |
+  | `termux-glibc` | 416 | `d609fa29aff5…` |
+  | `termux-tur` | 664 | `fa12fc3188c5…` |
+  | `termux-tur-continuous` | 1 | `606a2a512247…` |
+  | `termux-tur-multilib` | 11 | `e6deda9ea1aa…` |
+  | `termux-tur-on-device` | 48 | `90c9918932a0…` |
+  | `termux-tur-hacking` | 18 | `e2002b9fcbc8…` |
+  | `termux-tur-nightly` | 16 | `356b29a6349a…` |
+  | `termux-pacman-main` | 3066 | `364167e4834a…` |
+  | `termux-pacman-x11` | 1193 | `a8e2ea4ed769…` |
+  | `termux-pacman-root` | 97 | `f0804ed362b2…` |
+  | `termux-pacman-glibc` | 410 | `d319d45c445c…` |
+  | `termux-pacman-tur` | 436 | `8d4dcc33e88d…` |
+  | `termux-pacman-tur-continuous` | 0 | `3fc61bda9fde…` |
+  | `termux-pacman-tur-multilib` | 11 | `8f4b0a116b48…` |
+  | `termux-pacman-cgct` | — | no declara aarch64 (linux-host x86_64) |
+
+- `multirepo-catalog.py validate --arch aarch64` → rc=0.
+- `multirepo-catalog.py convert --include-disabled --arch aarch64` → rc=0:
+  **10760 paquetes en 17 repos**, 28 `broken`, 10 grupos no resueltos,
+  9 dependencias denegadas por ABI, 0 ciclos.
+  `termux-pacman-cgct` se excluye de la selección implícita con motivo
+  `arquitectura aarch64 no declarada` (`excluded_sources` en `catalog.json`
+  y `report.json`); si se pide explícitamente (`--source`), falla cerrado.
+
 ## Reproducción
 
 ```bash
@@ -93,8 +127,8 @@ python3 scripts/multirepo-catalog.py convert \
 
 ## Límites
 
-- Solo se validó `x86_64` con datos reales; `aarch64` está cubierto por tests
-  y por el mismo código de verificación.
+- `x86_64` y `aarch64` validados con índices reales firmados; `cgct` es
+  x86_64 linux-host y nunca se ofrece en Android.
 - No se conectó aún el catálogo multirrepo al pipeline de publicación ni a la
   UX `pkg` por fuente (opt-in); `multirepo-catalog.py` es herramienta de
   análisis/catálogo, no modifica el catálogo publicado de `main`.

@@ -806,6 +806,21 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
     if arch not in rs.SUPPORTED_ARCHES:
         raise CatalogError(f"arquitectura no soportada: {arch}")
     selected = source_selection(config, sources or None, include_disabled)
+    excluded_sources: list[dict] = []
+    if not sources:
+        # Selección implícita: las fuentes que no declaran esta arquitectura
+        # (p. ej. cgct linux-host solo x86_64) se excluyen y se reportan.
+        # Si se piden explícitamente, load_repo_source falla cerrado.
+        kept: list[str] = []
+        for sid in selected:
+            if arch not in config["sources"][sid]["architectures"]:
+                excluded_sources.append({
+                    "source": sid,
+                    "reason": f"arquitectura {arch} no declarada",
+                })
+            else:
+                kept.append(sid)
+        selected = kept
     missing_required = [
         sid for sid, src in sorted(config["sources"].items())
         if src.get("required") and src["sync"] and sid not in selected
@@ -863,6 +878,9 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
             "cycles": len(result["cycles"]),
         },
     }
+    if excluded_sources:
+        catalog_doc["excluded_sources"] = excluded_sources
+        aggregate_report["excluded_sources"] = excluded_sources
     # Escritura atómica por fichero, solo tras calcular todo el catálogo.
     out_dir = Path(out_dir)
     files: dict[Path, str] = {}
@@ -896,6 +914,7 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
         "summary": catalog_doc["summary"],
         "cross_edges": cross_edges,
         "cycles": result["cycles"],
+        "excluded_sources": excluded_sources,
     }
 
 

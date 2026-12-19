@@ -478,6 +478,44 @@ class GuardAndDeterminismTests(unittest.TestCase):
             self.assertEqual((out1 / rel).read_bytes(),
                              (out2 / rel).read_bytes(), msg=str(rel))
 
+    def test_fuente_sin_arquitectura_se_excluye_en_seleccion_implicita(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        doc = json.loads(CONFIG.read_text())
+        # main (ambas arqs) + pacman-main limitado a x86_64 en esta copia.
+        doc["sources"] = {
+            "termux-main": doc["sources"]["termux-main"],
+            "termux-pacman-main": doc["sources"]["termux-pacman-main"],
+        }
+        doc["sources"]["termux-pacman-main"]["architectures"] = ["x86_64"]
+        doc["repo_metapackages"] = {}
+        (root / "cfg" / "sources").mkdir(parents=True)
+        (root / "cfg" / "keys").symlink_to(ROOT / "keys")
+        cfg = root / "cfg" / "sources" / "repos.json"
+        cfg.write_text(json.dumps(doc))
+        sources = build_fixture(root, arch="aarch64")
+        # meta de pacman-main declara una arq no disponible: no debe leerse.
+        self.assertFalse(
+            (sources / "termux-pacman-main" / "x86_64").exists())
+        result = mc.build_catalog(cfg, sources, "aarch64", [],
+                                  root / "out", include_disabled=True)
+        self.assertEqual(result["excluded_sources"], [{
+            "source": "termux-pacman-main",
+            "reason": "arquitectura aarch64 no declarada",
+        }])
+        cat = json.loads((root / "out" / "catalog.json").read_text())
+        self.assertEqual(list(cat["repos"]), ["termux-main"])
+        self.assertEqual(cat["excluded_sources"], result["excluded_sources"])
+        rep = json.loads((root / "out" / "report.json").read_text())
+        self.assertEqual(rep["excluded_sources"], result["excluded_sources"])
+        # Pedirla explícitamente falla cerrado aunque sea sync=false.
+        with self.assertRaises(mc.CatalogError) as ctx:
+            mc.build_catalog(cfg, sources, "aarch64",
+                             ["termux-main", "termux-pacman-main"],
+                             root / "out2", include_disabled=True)
+        self.assertIn("no declarada", str(ctx.exception))
+
     def test_falta_repositorio_requerido(self):
         with self.assertRaises(mc.CatalogError) as ctx:
             mc.build_catalog(CONFIG, self.sources, "x86_64", ["termux-x11"],
