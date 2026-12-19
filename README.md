@@ -8,12 +8,35 @@ No es "ejecutar la distro Nix dentro de Termux": es adaptar Nix para que sea el
 gestor de paquetes de Termux. Sin glibc, sin PRoot/chroot, sin root, sin
 sustituir la app oficial de Termux.
 
-## Estado (corte 2026-12-18 cierre de sesión; bootstrap `m19` x86_64
-`eeebbea2…825f` / aarch64 `65e1d4c9…c216`; `m18` validado en teléfono físico
-y conservado como histórico). Producto publicado en la **Release estable
-`v0.2.1-m19`** con bootstraps `m19` (optimizaciones de gestor/activación),
-catálogo completo 3064/3064 y binary cache firmada; validado de punta a punta
-en AVD/CI y **teléfono físico aarch64** con M13–M16 verificados con límites:
+## Estado (corte 2026-12-19; release estable **`v0.2.2-m20`**)
+
+Producto publicado en la **Release estable `v0.2.2-m20`** (Nix 2.36.0):
+bootstraps M20 `x86_64` sha256 `4809bbbf…1a60` (113986317 B) y `aarch64`
+sha256 `d34f0331…d79d` (112106670 B), manifiestos `.json` firmados;
+gestor embebido `termux-nix-493.c1598e489087` en el catálogo firmado;
+snapshots x86_64 `148bd83d…` (4969 narinfos) y aarch64 `9480d9d5…`
+(5008 narinfos); agregador `1afdb0fa…`; pin
+`pins/termux-nix-v0.2.2-m20.json`. `v0.2.1-m19` y su pin se conservan
+intactos como release anterior.
+
+- **M20 (evidencia):** gate de migración real m19→m20 en AVD x86_64
+  `android-emulator` **`50466827062` success `FAILS=0`** (86 PASS, 0 FAIL,
+  2 SKIP; log `docs/evidence/m20/uxmigration-50466827062.log`), `lint`
+  **`50467944615`** success, `publish` x86_64 **`50468934674`** y aarch64
+  **`50468937386`** success completos (validate, publish firmado, Pages y
+  `verify` con sustitución real `require-sigs=true`). Incluye B1/B2,
+  migración m19→m20 por Pages oficial sin staging, preservación de
+  HOME/store/generaciones/lockfile/nix.conf, doctor/reconcile, Vim reparado,
+  `pkg remove`/`rollback` y plantillas `nix flake init`.
+  Límites: teléfono físico aarch64 desconectado a propósito (B6, sin PASS
+  físico m20); 16 KiB emulado x86_64 bloqueado por bug de kernel/emulador
+  (B22) y no bloquea la release 4 KiB.
+
+Historial de validación m19/m18 (release `v0.2.1-m19`, bootstraps `m19`
+`x86_64` `eeebbea2…825f` / `aarch64` `65e1d4c9…c216`; `m18` validado en
+teléfono físico): catálogo completo 3064/3064 y binary cache firmada;
+validado de punta a punta en AVD/CI y **teléfono físico aarch64** con
+M13–M16 verificados con límites:
 
 - M13 validado en AVD x86_64 con bootstrap m19 (`mode=full` **`50247576991`
   success `FAILS=0`**, 193 PASS, 2 SKIP; log

@@ -166,9 +166,26 @@ personales.
     resueltos, 29 broken; `validate` rc=0;
   - `scripts/impact.py`/tests M21 sin cambios desde el run verde.
 - `lint` **50467944615** sobre `5df6dea` (diario) lanzado 08:57 UTC.
-- Gate `uxmigration` 50466827062 sigue en `Run UX migration` (>10 min;
-  duración histórica ~2m41s de paso; vigilar si hay timeout/hang y sacar log
-  de evidencia).
+- **Gate `uxmigration` 50466827062 sobre `c1598e4`: PASS (`success`,
+  `RESULTADO: FAILS=0`)**. Migración real m19→m20 en AVD x86_64 vía Pages
+  oficial sin staging:
+  - 86 PASS, 0 FAIL; bootstrap m19 `termux-nix-412.6f9cd41584fb` →
+    gestor del catálogo `termux-nix-490.ad7bd053a146`;
+  - `pkg update` (m19) y `pkg upgrade termux-nix` (sha `80cc2cf9…` →
+    `4451a59e…`), segundo `pkg update` con snapshot `dd3c8f0d…`;
+  - preservados HOME (hash/modo), store (338 paths), 2 generaciones, lockfile
+    y `nix.conf` personalizado; doctor/reconcile idempotentes;
+  - `vim` reparado con alternatives, coexistencia `nix build termux#vim`,
+    `pkg remove` y `pkg rollback` (restaura generación, hello, config/HOME,
+    348 paths y 5 generaciones); `nix flake init`/`-t termux#default` OK;
+  - único SKIP: `pkg install vim` bajo m19 falló (bug de m19 documentado;
+    vim se validó ya migrado);
+  - `Verify page size...`: `PAGE_SIZE=4096`, ELF64 LOAD ≥16 KiB, Nix 2.36.0.
+  - Evidencia: `docs/evidence/m20/uxmigration-50466827062.log` (269 líneas,
+    sha256 `591f567d…`).
+- `lint` **50467944615** sobre `5df6dea`: **success**.
+- Rama M21: merge `d57da46` con main; commit `4a291c8` añade
+  `docs/evidence/m21-multirepo-2026-12-19/README.md` (18 fuentes reales).
 
 ## Fases
 
@@ -214,3 +231,54 @@ personales.
   `pkg` por fuente opt-in, pilotos X11/glibc/root/TUR.
 - E: compatibilidad, S2 (lote focalizado path-adaptable), 16 KiB, retención.
 - F: informe final, release/estable solo con gates; preservar m19.
+
+## Avance 2026-12-19 (sesión 3) — cierre estable M20
+
+- **Publicación de los bootstraps reconstruidos y despliegue de Pages**:
+  - primer intento `publish` **50468491929** (x86_64, `max_tars=10`,
+    `deploy_pages=true`, `verify=true`, sin `base_flake_url`): **failure** en
+    `gen-flake` al derivar 377 paquetes del índice APT en vivo respecto a
+    `catalog.tsv` publicado; el estado ya había procesado
+    `own-cache-x86_64-50467505991.tar.gz` (`shard_next=73`, NAR en
+    `nar-x86_64-72`). Causa: falta de `base_flake_url` para reutilizar
+    `catalog.json`/S2 publicados (protección d7dc699).
+  - Reintento con `base_flake_url` del flake publicado de cada arquitectura:
+    - `publish` x86_64 **50468934674**: **success** completo (validate,
+      publish firmado, Pages, verify con `require-sigs=true`);
+    - `publish` aarch64 **50468937386**: **success** completo.
+  - Pages sirve `termux-nix 493.c1598e489087` en ambas arquitecturas:
+    - x86_64 `i9mhjnpicm7rjlpyrklrcf6g2j376fgv-termux-nix-493.c1598e489087`,
+      snapshot `148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13`
+      (4969 narinfos, `generated 2026-12-19T09:10:34Z`);
+    - aarch64 `pn6c1cyf6qls13f3l48cfbvs60a007bg-termux-nix-493.c1598e489087`,
+      snapshot `9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb`
+      (5008 narinfos, `generated 2026-12-19T09:10:24Z`).
+  - Agregador multiarch actualizado: id
+    `1afdb0fafe1a5726ecc828a0ad70b65f026245865a71b2a9225bbc13c76b0c3f`,
+    tarball sha256 `7548477af4fa5ede6e678825e9564ea6d4a2bb3d543541a18505421f9957bc41`,
+    size 1260, `generated 2026-12-19T09:10:34Z`; flake x86_64 sha256
+    `852eede6…` y aarch64 sha256 `7d2cd7d2…`.
+- **Release estable M20 promovida**:
+  - `v0.2.2-m20` editada: título `termux-nix v0.2.2-m20`,
+    `isPrerelease=false`, `releases/latest` = `v0.2.2-m20`; notas completas
+    con cambios, validación, hashes de bootstraps (`4809bbbf…1a60` /
+    `d34f0331…d79d`), gestor 493.c1598e4, snapshots y límites (B6/B22).
+  - `v0.2.1-m19` intacta (release y pin); assets m19 sin tocar.
+  - Assets verificados: `.sha256` coincide con manifiestos `.json`, firmas
+    `.json.sig` verificadas con `keys/catalog-metadata.pub.pem`
+    (Signature Verified Successfully), `size` coincide.
+- **Pin M20 creado**: `pins/termux-nix-v0.2.2-m20.json` generado con
+  `gen-remote-flake.py pin --aggregator-file` (snapshots/flake/agregador
+  derivados del agregador publicado); assets HEAD 200 y tamaños exactos
+  (flake x86 1488741 B, aarch 1413959 B, agregador 1260 B); índices
+  `narinfo-index-<arch>-<sid>.tar.gz` presentes (3518444 / 3323467 B);
+  46 tests `test_remote_flake`/`test_retention_audit`/`test_site` OK.
+- **Sitio**: `site/data.json` regenerado con `site-data.py` desde el pin
+  nuevo: release `v0.2.2-m20`, `previous_release=v0.2.1-m19`, bootstraps,
+  snapshots/narinfos y agregador `1afdb0fa…`; README actualizado al estado
+  M20 estable (histórico m19/m18 conservado).
+- E1 (comprobación local ligera): `tests.test_activation` 99 tests OK
+  (incluye `NoopFastPathTests`, 13 puntos de SIGKILL y paridad Python/Bash);
+  sin fallos preexistentes observados en el árbol actual.
+- Fase B: cerrada salvo confirmación remota final de pin/auditoría en CI
+  (`remote-flake` opcional) y sin hardware físico (B6 bloqueado).
