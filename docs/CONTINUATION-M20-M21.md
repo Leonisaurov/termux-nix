@@ -76,6 +76,56 @@ personales.
 - CI focalizada: lint (push), tests unitarios ligeros, uxmigration AVD solo
   tras el fix, luego matriz impactada.
 
+### Avance 2026-12-19 (sesión 2)
+
+- `lint` run **50466561112** sobre `c1598e4`: **success** (syntax, unit tests,
+  ShellCheck). Confirma B2 en CI.
+- Gate `android-emulator mode=uxmigration` run **50466827062** sobre `c1598e4`
+  lanzado 08:44 UTC (en curso al escribir; paso
+  `Run UX migration from m19 inside Termux` activo).
+- **M21 integrado** en worktree `/home/leonisauro/Develop/.tmp/wt-m21-cont`,
+  rama `continuation/m21-multirepo` (empujada, 3 commits):
+  - `2413b6a` merge `origin/feat/m21-multirepo` (auto-merge limpio, sin
+    conflictos; protecciones de main de `publish-cache.sh`/flakes parciales
+    preservadas);
+  - `fe88272` fix(catalog): `--include-hashes` siempre explícito en
+    `seed-cache` (lote sin referencias no siembra todo el inventario) y
+    `cleanup-cache` fail-closed (aborta antes de publicar si no limpia);
+  - `32ebb6c` feat(multirepo): `scripts/multirepo-catalog.py` +
+    `tests/test_multirepo_catalog.py` (trabajo recuperado de `wt-m21`);
+  - `scripts/impact.py` + `tests/test_impact.py`: reglas para
+    `cache-inventory.py`, `gen-batch-nix.py`, `prefetch-debs.py`,
+    `prepare-remote-inventory.sh` (componente cache, sin build/global) y
+    `repo-sources.py`/`pacman_db.py`/`multirepo-catalog.py`/`sources/repos.json`
+    (solo `catalog:check`). 66 tests `test_impact`/`test_ci_plan`/
+    `test_build_catalog` OK; `bash -n`, `py_compile` OK; 59 tests propios OK.
+- CI de la rama M21 (`32ebb6c`):
+  - `lint` **50467024677**: **success**.
+  - `flake-eval` **50467024735**: **success**.
+  - `catalog` **50467024714**: **success** (sin builds, plan de impacto).
+  - `catalog-bench` **50467332274** (`packages=jq htop tmux`, `arch=x86_64`,
+    `compression=zstd`, nivel 3, `parallel_compression=true`,
+    `prefetch_jobs=4`, `recipe_version=1`, `run_baseline=false`):
+    **success**. Validación real en CI del pipeline M21 con fixture no
+    publicado (`.bench1`):
+    - inventario remoto: fallback firmado `pages-signed-manifest+release-narinfo-index`
+      (Pages aún sin `inventory.json`), 4968 paths, `index_sha256`
+      `0d1b7655…`, `http_requests=4`;
+    - prefetch paralelo 3/3 OK (1.363 s, 820972 B);
+    - instanciación híbrida: `batch=3`, `closure=9`, **`facades=6`** (deps
+      publicadas como fachadas), 3 derivaciones reales construidas;
+    - exportación: **3 paths nuevos** (`paths_exported=3`), sin duplicados
+      (`duplicates_avoided=6`, `duplicate_ratio=0.0`), `nix copy
+      --no-recursive`, compresión zstd 3 (3 NAR, 1003276 B);
+    - `cleanup-cache`: 6 narinfos sembrados retirados (`removed_narinfos=6`,
+      `removed_nars=0`, `kept=3`); cache exportada **solo 3 narinfos/NAR**;
+    - `nix store verify --sigs-needed 1` OK sobre la cache exportada;
+    - duración total del lote: 3.805 s; fases: prefetch 1.756 s,
+      realise 1.014 s, sign-export 0.285 s.
+  - Conclusión: el fix de fachadas para deps no publicadas y el dedupe de
+    exportación quedan **probados en CI real con lote pequeño**; no se activó
+    `recipe_version=2` sobre main ni se publicó catálogo completo.
+
 ## Fases
 
 ### Fase A — completada (recuperación e inventario)
