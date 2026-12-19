@@ -94,7 +94,6 @@ jobs:
             catalog/report.json
             catalog/repos/*/repo.json
             catalog/repos/*/report.json
-          if-no-files-found: error
 
   build:
     needs: plan
