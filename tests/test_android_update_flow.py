@@ -60,8 +60,8 @@ class AndroidUpdateFlowTests(unittest.TestCase):
         for token in ("pkg update", "pkg upgrade termux-nix", "pkg rollback",
                       # El gestor se verifica por su path del perfil, no por
                       # una copia de scripts.
-                      "manager_store_path", "nix profile list", "termux-meta",
-                      'cmp -s "$PREFIX/nix/bin/termux-nix"'):
+                      "manager_store_path", "nix profile list", "storePaths",
+                      "termux-meta", 'cmp -s "$PREFIX/nix/bin/termux-nix"'):
             self.assert_present(token, self.ux, "android-ux-migration.sh")
 
     def test_uxmigration_preservacion(self):

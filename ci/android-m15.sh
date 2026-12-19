@@ -1531,6 +1531,32 @@ PY
     else
         timeout -k 15 180 pkg remove vim >> "$vim_log" 2>&1 || true
     fi
+    # La derivación reparada debe sustituirse de la cache firmada sin build
+    # local (--max-jobs 0): evita copiar ~35 MB en cada dispositivo.
+    vim_repair_log="$HOME/android-m15-vim-repair-cache.log"
+    if vim_repair_out=$(timeout -k 15 240 nix build --max-jobs 0 --no-link \
+            --print-out-paths termux#vim 2> "$vim_repair_log"); then
+        if [ -x "$vim_repair_out/bin/vim" ] \
+                && [ -z "$(python3 - "$vim_repair_out/bin" <<'PY'
+import os, sys
+root = sys.argv[1]
+bad = []
+for name in sorted(os.listdir(root)):
+    p = os.path.join(root, name)
+    if os.path.islink(p) and not os.path.exists(p):
+        bad.append(name)
+print(" ".join(bad))
+PY
+)" ] \
+                && timeout 120 "$vim_repair_out/bin/vim" --version >/dev/null 2>&1; then
+            ok "nix build --max-jobs 0 termux#vim se sustituye de la cache firmada (sin copia local)"
+        else
+            bad "termux#vim de la cache no ejecuta o tiene enlaces colgantes ($vim_repair_out)"
+        fi
+    else
+        bad "nix build --max-jobs 0 termux#vim no está en la cache firmada (o falló)"
+        tail -n 20 "$vim_repair_log" 2>/dev/null || true
+    fi
     # nix profile add termux#vim (envoltorio sin enlaces colgantes).
     # El log se conserva completo para verificar si los avisos de buildenv
     # desaparecen o solo se permite ejecutar vim pese a ellos.

@@ -151,15 +151,24 @@ except Exception:
     sys.exit(0)
 elements = data.get("elements") or {}
 for _name, el in elements.items():
-    path = (el or {}).get("path") or ""
-    meta = os.path.join(path, "nix-support", "termux-meta")
-    try:
-        lines = open(meta, encoding="utf-8").read().splitlines()
-    except OSError:
-        continue
-    if "pkg=termux-nix" in lines:
-        print(path)
-        break
+    candidates = []
+    if isinstance(el, dict):
+        if el.get("path"):
+            candidates.append(el["path"])
+        for p in el.get("storePaths") or []:
+            if p not in candidates:
+                candidates.append(p)
+    for path in candidates:
+        if not path:
+            continue
+        meta = os.path.join(path, "nix-support", "termux-meta")
+        try:
+            lines = open(meta, encoding="utf-8").read().splitlines()
+        except OSError:
+            continue
+        if "pkg=termux-nix" in lines:
+            print(path)
+            raise SystemExit(0)
 '
 }
 
