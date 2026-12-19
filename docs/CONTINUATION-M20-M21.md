@@ -282,3 +282,38 @@ personales.
   sin fallos preexistentes observados en el árbol actual.
 - Fase B: cerrada salvo confirmación remota final de pin/auditoría en CI
   (`remote-flake` opcional) y sin hardware físico (B6 bloqueado).
+
+## Avance 2026-12-19 (sesión 4) — M21 en main, fix de auditoría de retención
+
+- **M21 integrado en `main`** con merge normal (`f171904`, sin reescribir
+  historia; rama `continuation/m21-multirepo` `deea915` empujada). CI
+  focalizada sobre `f171904`: `lint` 50469577744 success, `flake-eval`
+  50469577735 success, `s2-package` 50469577844 success, `pages` 50469577775
+  success; `catalog` push 50469577826 pendiente (solo validate/check).
+  `catalog` programado nocturno 50469524066 (schedule existente sobre
+  `eaec2fc`, lotes incrementales de 150) quedó en curso: no es catálogo
+  completo y se observa sin relanzarlo.
+- **Causa raíz del fallo `remote-flake` 50469521388**: `audit-retention`
+  exige documento retenido para todo agregador fijado por pin vigente
+  (`missing_aggregator_pins`), pero `ci/audit-retention-download.sh` solo
+  descargaba `termux-multiarch-latest.json`. Los pins m18 (`23e19bd8…`) y
+  m19 (`50b7fa7e…`) fijan agregadores inmutables cuyos assets
+  `termux-multiarch-<id>.tar.gz` sí existen.
+- **Fix** (commit `43c5fb3`, pushed): `audit-retention-download.sh` descarga
+  cada agregador fijado por pin (`pins/*.json` + `pin-*.json` remotos),
+  verifica sha256 y tamaño contra el pin, valida `id` del
+  `remote-flake.json` extraído y lo deja en `$dest/aggregators/<id>.json`;
+  `remote-flake.yml` pasa todos esos `--aggregator-file` a la auditoría.
+  Además los snapshots de todos los agregadores fijados entran en
+  `required-sids.txt` para sus índices narinfo.
+  - Verificación local ligera (solo descargas HTTP a `/tmp`):
+    `bash ci/audit-retention-download.sh /tmp/opencode/audit-dryrun` rc=0;
+    `audit-retention.py ... --allow-missing-indices` rc=0 con PASS para
+    agregadores `1afdb0fa` (m20), `23e19bd8` (m18) y `50b7fa7e` (m19),
+    `missing_aggregator_pins=[]`; hashes observados m18
+    `9a66fd19…`/1271 B, m19 `0b22d628…`/1268 B, m20 `7548477a…`/1260 B
+    coinciden con sus pins.
+  - `remote-flake` relanzado: **50469898146** sobre `43c5fb3` (en curso al
+    escribir); `lint` 50469898528 encolado.
+- Siguiente: Fase D (validación de fuentes, UX `pkg repo`/selector por
+  fuente opt-in sin tocar `termux#` ni identidad v1, pilotos por gate).
