@@ -1,0 +1,547 @@
+name: repair-package
+
+# Construye y publica la derivación reparada de vim (`vim-termux-repair`:
+# copia real del paquete S1 con bin/vim propio y enlaces colgantes limpiados)
+# en un runner Linux con Nix 2.36 oficial, store lógico de Termux y prefijo
+# falso. El builder de la reparación vive en ese prefijo, igual que en las
+# derivaciones S2. Se construye dos veces en stores/estados limpios para
+# probar reproducibilidad y, si publish=true, se firma y publica en la cache
+# HTTP plana (Release repair-cache + nar-repair-<arch>-N). No toca el catálogo
+# S1.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura a construir'
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      publish:
+        description: 'Firmar y publicar la reparación en la cache/release'
+        type: boolean
+        default: true
+
+concurrency:
+  group: repair-package-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis, tests y YAML
+        run: |
+          set -euo pipefail
+          bash -n scripts/publish-s2.sh scripts/publish-cache.sh
+          python3 -m py_compile scripts/gen-flake.py
+          python3 -m unittest tests.test_gen_flake tests.test_native_ux \
+            tests.test_s2_packages tests.test_repair_package -v
+          python3 - <<'PY'
+          try:
+              import yaml
+          except ImportError:
+              print("PyYAML no disponible; validación YAML omitida")
+          else:
+              with open(".github/workflows/repair-package.yml", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print("YAML OK")
+          PY
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arch == 'x86_64' && '["x86_64"]' || inputs.arch == 'aarch64' && '["aarch64"]' || '["x86_64","aarch64"]') }}
+    concurrency:
+      group: publish-${{ matrix.arch }}
+      cancel-in-progress: false
+    env:
+      ARCH: ${{ matrix.arch }}
+    outputs:
+      published: ${{ steps.publish-result.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso con herramientas del host
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          # El builder de la reparación usa PATH=$PREFIX/bin: deben existir
+          # bash, coreutils (cp, chmod, rm, realpath, readlink, stat, touch…)
+          # y python3 como symlinks al host.
+          for tool in bash sh python3 mkdir cp rm mv find head printf \
+                      cat sed grep tar xz gzip env ls chmod touch mktemp \
+                      sha256sum readlink realpath dirname basename sort comm \
+                      awk stat date cut tee; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          "$PREFIX/bin/bash" --version | head -1
+          "$PREFIX/bin/python3" --version
+          "$PREFIX/bin/realpath" --version | head -1
+
+      - name: Store lógico de Termux y nix.conf con cache publicada firmada
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          mkdir -p "$RUNNER_TEMP/nix-state" "$RUNNER_TEMP/nix-log" \
+            "$RUNNER_TEMP/nix-conf"
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          cat > "$RUNNER_TEMP/nix-conf/nix.conf" <<EOF
+          experimental-features = nix-command flakes
+          build-users-group =
+          sandbox = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          system = ${ARCH}-android
+          substituters = ${PAGES_URL}/cache/${ARCH}
+          trusted-public-keys = $(cat keys/cache-public.key)
+          require-sigs = true
+          http-connections = 4
+          max-substitution-jobs = 4
+          connect-timeout = 10
+          stalled-download-timeout = 60
+          filetransfer-retry-attempts = 3
+          ssl-cert-file = /etc/ssl/certs/ca-certificates.crt
+          EOF
+          {
+            echo "NIX_STORE_DIR=$PREFIX/nix/store"
+            echo "NIX_STATE_DIR=$RUNNER_TEMP/nix-state"
+            echo "NIX_LOG_DIR=$RUNNER_TEMP/nix-log"
+            echo "NIX_CONF_DIR=$RUNNER_TEMP/nix-conf"
+            echo "PAGES_URL=$PAGES_URL"
+          } >> "$GITHUB_ENV"
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$RUNNER_TEMP/nix-state"
+          export NIX_LOG_DIR="$RUNNER_TEMP/nix-log"
+          export NIX_CONF_DIR="$RUNNER_TEMP/nix-conf"
+          nix-store --init
+
+      - name: Generar flake del catálogo publicado
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-$ARCH" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages-$ARCH" \
+            "$RUNNER_TEMP/verify-index-$ARCH" >/dev/null
+          mkdir -p "$RUNNER_TEMP/catalog-meta-$ARCH"
+          python3 scripts/termux-apt-to-nix.py \
+            --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
+            --out-dir "$RUNNER_TEMP/catalog-meta-$ARCH" >/dev/null
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            "$PAGES_URL/cache/$ARCH/catalog.tsv"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog-$ARCH.tsv.sig" \
+            "$PAGES_URL/cache/$ARCH/catalog.tsv.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            -sigfile "$RUNNER_TEMP/catalog-$ARCH.tsv.sig" >/dev/null
+          python3 scripts/gen-flake.py \
+            --packages-json "$RUNNER_TEMP/catalog-meta-$ARCH/packages.json" \
+            --catalog-tsv "$RUNNER_TEMP/catalog-$ARCH.tsv" \
+            --arch "$ARCH" \
+            --out-dir "$RUNNER_TEMP/termux-flake-$ARCH" \
+            --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --report "$RUNNER_TEMP/repair-flake-report-$ARCH.json"
+          python3 - "$RUNNER_TEMP/termux-flake-$ARCH/catalog.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          pkg = (data.get("packages") or {}).get("vim") or {}
+          if not pkg.get("outPath"):
+              raise SystemExit("el flake no expuso vim S1")
+          if not (pkg.get("meta") or {}).get("symlinkRepair"):
+              raise SystemExit("vim S1 no tiene symlinkRepair")
+          print(f"vim S1: out={pkg['outPath']} main={(pkg.get('meta') or {}).get('mainProgramPath')}")
+          PY
+
+      - name: Construir reparación de vim, verificar referencias y reproducibilidad
+        run: |
+          set -euo pipefail
+          flake="$RUNNER_TEMP/termux-flake-$ARCH"
+          attr=vim
+          refs_file="$RUNNER_TEMP/repair-references-$ARCH.txt"
+          expected_out=$(nix eval --raw \
+            "path:$flake#packages.${ARCH}-android.$attr.outPath")
+          expected_drv=$(nix eval --raw \
+            "path:$flake#packages.${ARCH}-android.$attr.drvPath")
+
+          # Pre-realiza el cierre S1 del origen y de las libs de runtime con
+          # sustitución permitida desde la cache firmada. Los outputs se
+          # obtienen de los inputDrvs reales del .drv reparado, así no se
+          # asume qué deps trae vim.
+          pre_realize_s1_for() { # attr state_dir log_dir
+            local attr=$1 state_dir=$2 log_dir=$3 drv input out
+            drv=$(NIX_STATE_DIR="$state_dir" NIX_LOG_DIR="$log_dir" \
+              timeout 300 nix eval --raw \
+              "path:$flake#packages.${ARCH}-android.$attr.drvPath")
+            while IFS= read -r input; do
+              [ -n "$input" ] || continue
+              echo "== pre-realizar input S1 $input para $attr (substituters permitidos)"
+              while IFS= read -r out; do
+                [ -n "$out" ] || continue
+                NIX_STATE_DIR="$state_dir" NIX_LOG_DIR="$log_dir" \
+                  timeout 1200 nix-store --realise "$out" >/dev/null
+              done < <(nix-store -q --outputs "$input" 2>/dev/null || true)
+            done < <(nix-store -q --references "$drv")
+          }
+
+          # El árbol reparado no puede tener enlaces absolutos, colgantes ni
+          # que escapen de $out, y bin/vim + alternatives deben resolver.
+          verify_tree() { # out
+            local out=$1 link target resolved fail=0
+            while IFS= read -r -d '' link; do
+              target=$(readlink -- "$link")
+              case "$target" in
+                /*)
+                  echo "ERROR: enlace absoluto $link -> $target" >&2
+                  fail=1
+                  continue
+                  ;;
+              esac
+              resolved=$(realpath -m -- "$link")
+              case "$resolved" in
+                "$out"/*) ;;
+                *)
+                  echo "ERROR: enlace fuera de \$out: $link -> $resolved" >&2
+                  fail=1
+                  ;;
+              esac
+              if [ ! -e "$link" ]; then
+                echo "ERROR: enlace colgante: $link -> $target" >&2
+                fail=1
+              fi
+            done < <(find "$out" -type l -print0)
+            if [ ! -x "$out/bin/vim" ]; then
+              echo "ERROR: bin/vim no es ejecutable" >&2
+              fail=1
+            fi
+            for alias in rview rvim; do
+              if [ ! -e "$out/bin/$alias" ]; then
+                echo "ERROR: bin/$alias no resuelve" >&2
+                fail=1
+                continue
+              fi
+              resolved=$(realpath -- "$out/bin/$alias")
+              case "$resolved" in
+                "$out"/*) ;;
+                *)
+                  echo "ERROR: bin/$alias resuelve fuera de \$out: $resolved" >&2
+                  fail=1
+                  ;;
+              esac
+            done
+            [ "$fail" -eq 0 ] || exit 1
+          }
+
+          echo "== pre-realizar cierre S1 de $attr (build 1)"
+          pre_realize_s1_for "$attr" "$NIX_STATE_DIR" "$NIX_LOG_DIR"
+          if [ -e "$expected_out" ]; then
+            echo "ERROR: outPath $expected_out ya existía antes del build 1 (posible sustitución)" >&2
+            exit 1
+          fi
+          echo "== construir $attr (build 1)"
+          out=$(timeout 1800 nix build --no-link --print-out-paths \
+            --option substitute false --option substituters '' \
+            "path:$flake#packages.${ARCH}-android.$attr")
+          [ "$out" = "$expected_out" ] || {
+            echo "ERROR: outPath inesperado en build 1: $out != $expected_out" >&2
+            exit 1
+          }
+          drv=$(nix eval --raw \
+            "path:$flake#packages.${ARCH}-android.$attr.drvPath")
+          [ "$drv" = "$expected_drv" ] || {
+            echo "ERROR: drvPath inesperado: $drv != $expected_drv" >&2
+            exit 1
+          }
+          nar_hash=$(nix-store -q --hash "$out")
+          nix-store -q --references "$out" | sort > "$refs_file"
+          echo "== referencias de $out"
+          cat "$refs_file"
+          verify_tree "$out"
+          s1_vim=$(python3 - "$flake/catalog.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          print((data.get("packages") or {}).get("vim", {}).get("outPath", ""))
+          PY
+          )
+          if [ -n "$s1_vim" ] && grep -qxF "$s1_vim" "$refs_file"; then
+            echo "ERROR: la reparación referencia el vim S1 ($s1_vim) y colisionaría en el perfil" >&2
+            exit 1
+          fi
+
+          # Reproducibilidad: segunda construcción independiente en store
+          # lógico limpio y estado Nix nuevo (sin outputs ni .drv del build 1).
+          store_first="$PREFIX/nix/store-run1"
+          rm -rf "$store_first"
+          mv "$PREFIX/nix/store" "$store_first"
+          mkdir -p "$PREFIX/nix/store" "$RUNNER_TEMP/nix-state-repro" \
+            "$RUNNER_TEMP/nix-log-repro"
+          NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+            NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" nix-store --init
+          echo "== pre-realizar cierre S1 de $attr (build 2 limpio)"
+          pre_realize_s1_for "$attr" "$RUNNER_TEMP/nix-state-repro" \
+            "$RUNNER_TEMP/nix-log-repro"
+          if [ -e "$expected_out" ]; then
+            echo "ERROR: outPath $expected_out ya existía antes del build 2 (posible sustitución)" >&2
+            exit 1
+          fi
+          echo "== construir $attr (build 2 limpio)"
+          out2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+            NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+            timeout 1800 nix build --no-link --print-out-paths \
+            --option substitute false --option substituters '' \
+            "path:$flake#packages.${ARCH}-android.$attr")
+          [ "$out2" = "$expected_out" ] || {
+            echo "ERROR: outPath inesperado en build 2: $out2 != $expected_out" >&2
+            exit 1
+          }
+          drv2=$(NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro" \
+            NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro" \
+            nix eval --raw \
+            "path:$flake#packages.${ARCH}-android.$attr.drvPath")
+          [ "$drv2" = "$expected_drv" ] || {
+            echo "ERROR: drvPath inesperado en build 2: $drv2 != $expected_drv" >&2
+            exit 1
+          }
+          nar_hash2=$(nix-store -q --hash "$out2")
+          [ "$nar_hash2" = "$nar_hash" ] || {
+            echo "ERROR: NarHash no reproducible: $nar_hash != $nar_hash2" >&2
+            exit 1
+          }
+          verify_tree "$out2"
+
+          python3 - "$RUNNER_TEMP/repair-build-report-$ARCH.json" \
+            "$RUNNER_TEMP/repair-reproducibility-$ARCH.json" \
+            "$ARCH" "$out" "$drv" "$nar_hash" "$nar_hash2" "$refs_file" \
+            "$GITHUB_RUN_ID" "$(git rev-parse HEAD)" "$(nix --version)" <<'PY'
+          import json, sys
+          from pathlib import Path
+          (build_out, repro_out, arch, out_path, drv_path, nar1, nar2,
+           refs_file, run_id, commit, nix_v) = sys.argv[1:12]
+          refs = Path(refs_file).read_text().split()
+          common = {
+              "schema": 1,
+              "arch": arch,
+              "attr": "vim",
+              "origin": "vim",
+              "outPath": out_path,
+              "drvPath": drv_path,
+              "narHash": nar1,
+              "references": refs,
+              "run": run_id,
+              "commit": commit,
+              "nix": nix_v,
+          }
+          build = dict(common, mode="repair-build",
+                       binVimExecutable=True, rviewResolves=True,
+                       rvimResolves=True, danglingSymlinks=0,
+                       absoluteSymlinks=0, symlinksOutsideOut=0,
+                       s1VimDirectReference=False, ok=True)
+          repro = dict(common, mode="repair-reproducibility",
+                       builds=2, independent=True, freshStoreAndState=True,
+                       s1PreRealizedInEachCleanStore=True,
+                       repairSubstituteDisabled=True,
+                       repairBuilderExecutedInBothBuilds=True,
+                       preExistingOutPathChecked=True,
+                       narHashBuild1=nar1, narHashBuild2=nar2,
+                       ok=nar1 == nar2)
+          Path(build_out).write_text(
+              json.dumps(build, indent=2, sort_keys=True) + "\n")
+          Path(repro_out).write_text(
+              json.dumps(repro, indent=2, sort_keys=True) + "\n")
+          if not repro["ok"]:
+              raise SystemExit(f"reproducibilidad falló: {nar1} != {nar2}")
+          print(json.dumps({"arch": arch, "outPath": out_path,
+                            "narHash": nar1, "reproducible": True},
+                           sort_keys=True))
+          PY
+
+      - name: Subir evidencia de build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repair-build-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/repair-build-report-${{ matrix.arch }}.json
+            ${{ runner.temp }}/repair-reproducibility-${{ matrix.arch }}.json
+            ${{ runner.temp }}/repair-references-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/repair-flake-report-${{ matrix.arch }}.json
+            ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/catalog.json
+            ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/flake.nix
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Firmar y publicar cache de reparación
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          # El store vigente es el del build 2 (el build 1 quedó en
+          # store-run1); usa su estado Nix para firmar/copiar.
+          export NIX_STATE_DIR="$RUNNER_TEMP/nix-state-repro"
+          export NIX_LOG_DIR="$RUNNER_TEMP/nix-log-repro"
+          [ -n "${CACHE_SECRET_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CACHE_SECRET_KEY" >&2; exit 1; }
+          key=$RUNNER_TEMP/cache-secret.key
+          printf '%s\n' "$CACHE_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          meta_key=''
+          if [ -n "${METADATA_SECRET_KEY:-}" ]; then
+            meta_key=$RUNNER_TEMP/catalog-metadata.key.pem
+            printf '%s\n' "$METADATA_SECRET_KEY" > "$meta_key"
+            chmod 600 "$meta_key"
+          fi
+          release_tag=repair-cache
+          if ! gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" \
+              --title "Cache de reparación termux-nix" \
+              --notes "Derivaciones reparadas de termux-nix (envoltorios con enlaces limpios), firmadas con la clave de la binary cache. Manifiestos repair-manifest-<arch>.json y NAR en nar-repair-<arch>-N."
+          fi
+          out=$(python3 - "$RUNNER_TEMP/repair-build-report-$ARCH.json" <<'PY'
+          import json, sys
+          print(json.load(open(sys.argv[1]))["outPath"])
+          PY
+          )
+          cache_dir=$RUNNER_TEMP/repair-cache-$ARCH
+          rm -rf "$cache_dir" && mkdir -p "$cache_dir"
+          nix store sign --key-file "$key" "$out"
+          # Copia recursiva para que las referencias (cierre S1 ya publicado)
+          # tengan narinfo en el destino; después se poda a SOLO la reparación.
+          nix copy --to "file://$cache_dir" "$out"
+          python3 - "$cache_dir" "$out" <<'PY'
+          import sys
+          from pathlib import Path
+
+          cache = Path(sys.argv[1])
+          keep = set(sys.argv[2:])
+          for info in sorted(cache.glob("*.narinfo")):
+              fields = {}
+              for line in info.read_text(errors="replace").splitlines():
+                  if ": " in line:
+                      k, v = line.split(": ", 1)
+                      fields[k.strip()] = v.strip()
+              if fields.get("StorePath") in keep:
+                  continue
+              url = fields.get("URL")
+              if url:
+                  candidate = cache / url
+                  if candidate.is_file():
+                      candidate.unlink()
+              info.unlink()
+          remaining = sorted(p.stem for p in cache.glob("*.narinfo"))
+          print(f"repair cache filtrada: {len(remaining)} narinfos (de {len(keep)} outputs)")
+          if len(remaining) != len(keep):
+              raise SystemExit("la cache de reparación no contiene exactamente los outputs construidos")
+          PY
+          nix store verify --store "file://$cache_dir" --all --sigs-needed 1 \
+            --option trusted-public-keys "$(cat keys/cache-public.key)"
+          repair_json=$RUNNER_TEMP/repair-packages-$ARCH.json
+          python3 - "$repair_json" "$out" \
+            "$RUNNER_TEMP/termux-flake-$ARCH/catalog.json" "$ARCH" \
+            "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          from pathlib import Path
+          out_json, out_path, catalog_json, arch, run_id = sys.argv[1:6]
+          catalog = json.load(open(catalog_json))
+          pkg = (catalog.get("packages") or {}).get("vim") or {}
+          meta = dict(pkg.get("meta") or {})
+          meta["autonomy"] = "published-repair"
+          doc = {
+              "schema": 1,
+              "arch": arch,
+              "system": f"{arch}-android",
+              "packages": {
+                  "vim": {
+                      "outPath": out_path,
+                      "origin": "vim",
+                      "version": meta.get("version", ""),
+                      "arch": arch,
+                      "meta": meta,
+                      "run": run_id,
+                  },
+              },
+          }
+          Path(out_json).write_text(
+              json.dumps(doc, indent=2, sort_keys=True) + "\n")
+          PY
+          WORK="$RUNNER_TEMP/publish-repair-$ARCH" \
+            CACHE_DIR="$cache_dir" \
+            KEY_FILE="$key" \
+            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+            ARCH="$ARCH" \
+            REPO="$GITHUB_REPOSITORY" \
+            RUN_ID="$GITHUB_RUN_ID" \
+            SOURCE_TAG=catalog-cache \
+            NAR_TAG_PREFIX="nar-repair-$ARCH" \
+            S2_TAG=repair-cache \
+            MANIFEST_BASENAME=repair-manifest \
+            CACHE_SOURCE="repair-$ARCH" \
+            S2_PACKAGES_JSON="$repair_json" \
+            METADATA_KEY_FILE="$meta_key" \
+            GH_TOKEN="$GH_TOKEN" \
+            bash scripts/publish-s2.sh
+
+      - name: Marcar publicación
+        id: publish-result
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
+        run: echo "published=true" >> "$GITHUB_OUTPUT"
+
+  pages:
+    needs: build
+    if: ${{ needs.build.outputs.published == 'true' }}
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Árbol de Pages (sitio + índices actualizados)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/build-pages-tree.sh "$RUNNER_TEMP/pages" "$GITHUB_REPOSITORY"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages
+      - id: deployment
+        uses: actions/deploy-pages@v4

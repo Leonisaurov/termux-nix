@@ -72,6 +72,21 @@ class BashInteractiveAndAppsTests(unittest.TestCase):
             self.assertIn('cp -R "$orig/." "$out/"', flake)
             self.assertIn("__TERMUX_REPAIR_OUT__", flake)
             self.assertNotIn('ln -s "$src"', flake)
+            # Builder/PATH del prefijo Termux (ejecutable en el runner con el
+            # prefijo falso) y shebang del wrapper en ese mismo prefijo.
+            self.assertIn(
+                'builder = "/data/data/com.termux/files/usr/bin/bash";', flake)
+            self.assertIn(
+                'PATH = "/data/data/com.termux/files/usr/bin";', flake)
+            self.assertIn(
+                "#!/data/data/com.termux/files/usr/bin/bash", flake)
+            # Enlaces: absolutos eliminados; relativos solo si realpath -m
+            # queda dentro de $out y existe; umask fijo.
+            self.assertIn("umask 022", flake)
+            self.assertIn('realpath -m -- "$link"', flake)
+            self.assertIn('case "$target" in', flake)
+            self.assertIn('"$out"/*)', flake)
+            self.assertIn('[[ $(readlink -- "$link") = /* ]]', flake)
             # El wrapper no incluye el lib/ del propio paquete base: si lo
             # hiciera, la salida referenciaría el S1 y su cierre lo metería
             # en el perfil (colisión en buildenv y avisos de colgantes).

@@ -29,7 +29,10 @@
 #   NAR_TAG_PREFIX    prefijo de tags de NAR (default nar-s2-$ARCH)
 #   RUN_ID            identificador del run (default local)
 #   MAX_ASSETS        NAR por shard (default 900)
-#   S2_TAG            Release del manifiesto S2 (default s2-cache)
+#   S2_TAG            Release del manifiesto (default s2-cache)
+#   MANIFEST_BASENAME nombre base del manifiesto (default s2-manifest;
+#                     p.ej. repair-manifest para caches de reparación)
+#   CACHE_SOURCE      valor de --source para cache-index.py (default s2-$ARCH)
 #   S2_PACKAGES_JSON  s2-packages.json para anotar attr/autonomía (opcional)
 #   METADATA_KEY_FILE clave ed25519 de metadatos para firmar el manifiesto
 #   LOCAL_ONLY=1      no llama a gh ni sube nada (validación local)
@@ -45,6 +48,8 @@ NAR_TAG_PREFIX=${NAR_TAG_PREFIX:-nar-s2-$ARCH}
 RUN_ID=${RUN_ID:-local}
 MAX_ASSETS=${MAX_ASSETS:-900}
 S2_TAG=${S2_TAG:-s2-cache}
+MANIFEST_BASENAME=${MANIFEST_BASENAME:-s2-manifest}
+CACHE_SOURCE=${CACHE_SOURCE:-s2-$ARCH}
 S2_PACKAGES_JSON=${S2_PACKAGES_JSON:-}
 METADATA_KEY_FILE=${METADATA_KEY_FILE:-}
 KEY_FILE=${KEY_FILE:-}
@@ -185,7 +190,7 @@ python3 "$SCRIPT_DIR/cache-index.py" \
     --max-assets-per-shard "$MAX_ASSETS" \
     --shards-out "$SHARDS" \
     --manifest "$WORK/s2-index-manifest-$ARCH.json" \
-    --source "s2-$ARCH" \
+    --source "$CACHE_SOURCE" \
     --require-complete || die "cache-index.py rechazó la cache S2 o faltan referencias"
 
 # 4) Subir NAR primero y verificar cada asset antes de tocar el índice.
@@ -257,8 +262,9 @@ else
     fi
 fi
 
-# 6) Manifiesto S2 (firmado con la clave de metadatos si existe).
-MANIFEST=$WORK/s2-manifest-$ARCH.json
+# 6) Manifiesto (S2 o reparación según MANIFEST_BASENAME; firmado con la
+# clave de metadatos si existe).
+MANIFEST=$WORK/${MANIFEST_BASENAME}-$ARCH.json
 python3 - "$CACHE_DIR" "$INDEX" "$MANIFEST" "$ARCH" "$REPO" "$RUN_ID" \
     "$SOURCE_TAG" "$NAR_TAG_PREFIX" "$PUBLIC_KEY_FILE" "$S2_PACKAGES_JSON" <<'PY'
 import json, sys, time
@@ -348,19 +354,19 @@ PY
 if [ -n "$METADATA_KEY_FILE" ]; then
     [ -f "$METADATA_KEY_FILE" ] || die "no existe METADATA_KEY_FILE: $METADATA_KEY_FILE"
     bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$MANIFEST"
-    note "manifiesto S2 firmado: $MANIFEST.sig"
+    note "manifiesto firmado: $MANIFEST.sig"
 else
-    note "AVISO: sin METADATA_KEY_FILE; s2-manifest queda sin firmar (solo desarrollo)"
+    note "AVISO: sin METADATA_KEY_FILE; $(basename "$MANIFEST") queda sin firmar (solo desarrollo)"
 fi
 if [ "$LOCAL_ONLY" != 1 ]; then
     ensure_release "$S2_TAG" "$S2_TAG" \
         "Manifiestos de publicación S2 de termux-nix" \
         || die "no se pudo crear/leer el Release $S2_TAG"
     upload_asset "$S2_TAG" "$MANIFEST" \
-        || die "no se pudo subir s2-manifest-$ARCH.json"
+        || die "no se pudo subir $(basename "$MANIFEST")"
     if [ -f "$MANIFEST.sig" ]; then
         upload_asset "$S2_TAG" "$MANIFEST.sig" \
-            || die "no se pudo subir s2-manifest-$ARCH.json.sig"
+            || die "no se pudo subir $(basename "$MANIFEST").sig"
     fi
     note "manifiesto publicado en $S2_TAG/$(basename "$MANIFEST")"
 else

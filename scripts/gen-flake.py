@@ -661,7 +661,7 @@ FLAKE_NIX = '''{
           (item: "${basePackages.${item.key}.outPath}/lib")
           (builtins.filter (item: item.key != name) (libClosureFor name)));
       mkRepairWrapperScript = runtime_lib_path: orig: ''
-        #!${basePackages.bash.outPath}/bin/bash
+        #!/data/data/com.termux/files/usr/bin/bash
         export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${orig.meta.mainProgramPath}" "$@"
       '';
@@ -669,6 +669,7 @@ FLAKE_NIX = '''{
       # base): así el perfil S1 no choca con el paquete original y buildenv no
       # omite enlaces colgantes; se añade bin/<main> y se limpian los colgantes.
       repairScript = ''
+        umask 022
         mkdir -p "$out"
         cp -R "$orig/." "$out/"
         chmod -R u+w "$out"
@@ -678,32 +679,56 @@ FLAKE_NIX = '''{
         printf '%s' "$wrapper_script" > "$out/bin/$main_name"
         chmod 0755 "$out/bin/$main_name"
         shopt -s globstar nullglob dotglob
-        for link in "$out"/**; do
-          [ -L "$link" ] || continue
-          [ -e "$link" ] || rm -f "$link"
+        # Limpia enlaces sin depender del prefijo mutable ni del estado del
+        # host: los absolutos se eliminan siempre; los relativos se resuelven
+        # con realpath -m y solo se conservan si el destino existe y queda
+        # dentro de $out (case "$out"/*). Cualquier destino fuera de $out,
+        # incluido $PREFIX, se elimina. Se repite hasta estabilizar para que
+        # una cadena hacia un enlace eliminado tampoco quede colgante.
+        while :; do
+          changed=0
+          for link in "$out"/**; do
+            [ -L "$link" ] || continue
+            if [[ $(readlink -- "$link") = /* ]]; then
+              rm -f "$link"
+              changed=1
+              continue
+            fi
+            target=$(realpath -m -- "$link")
+            case "$target" in
+              "$out"/*)
+                if [ -e "$target" ]; then
+                  continue
+                fi
+                ;;
+            esac
+            rm -f "$link"
+            changed=1
+          done
+          [ "$changed" -eq 0 ] && break
         done
       '';
       repairNames = builtins.filter (n:
-        builtins.hasAttr "bash" basePackages
-        && builtins.hasAttr "coreutils" basePackages
-        && (basePackages.${n}.meta.symlinkRepair or false))
+        basePackages.${n}.meta.symlinkRepair or false)
         (builtins.attrNames basePackages);
       mkRepairWrapper = name: orig:
         let
           runtime_lib_path = libDirsFor name;
-          # La coerción de los valores de entorno al construir el .drv fuerza
-          # a materializar los .drv de fachada (builtins.toFile) que el
-          # contexto de outPath referencia como inputDrvs.
+          # Igual que las derivaciones S2: builder y PATH viven en el prefijo
+          # Termux (real en el dispositivo, falso con symlinks al host en CI),
+          # así el runner Linux puede ejecutar el builder. La coerción de los
+          # valores de entorno al construir el .drv fuerza a materializar los
+          # .drv de fachada (builtins.toFile) del origen y del cierre que el
+          # contexto de outPath referencia como inputDrvs; bash/coreutils del
+          # store ya no son inputs y no se fuerzan.
           drv_hints = builtins.concatStringsSep " " (
-            [ orig.drvPath basePackages.bash.drvPath
-              basePackages.coreutils.drvPath ]
-            ++ libDrvsFor name);
+            [ orig.drvPath ] ++ libDrvsFor name);
           drv = derivation {
             name = orig.name + "-termux-repair";
             system = orig.system;
-            builder = "${basePackages.bash.outPath}/bin/bash";
+            builder = "/data/data/com.termux/files/usr/bin/bash";
             args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" repairScript ];
-            PATH = "${basePackages.coreutils.outPath}/bin";
+            PATH = "/data/data/com.termux/files/usr/bin";
             orig = "${orig.outPath}";
             main_rel = orig.meta.mainProgramPath;
             main_name = orig.meta.mainProgram;

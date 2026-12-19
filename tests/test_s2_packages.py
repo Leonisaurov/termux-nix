@@ -1067,13 +1067,16 @@ class PublishAndWorkflowTests(unittest.TestCase):
             "cache-index.py", "--require-complete",
             "--nar-base-template", "nar-s2-$ARCH", "sign-metadata.sh",
             "--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner",
-            "s2-manifest-$ARCH.json", "LOCAL_ONLY", "S2_TAG",
+            "MANIFEST_BASENAME=${MANIFEST_BASENAME:-s2-manifest}",
+            "MANIFEST=$WORK/${MANIFEST_BASENAME}-$ARCH.json",
+            "CACHE_SOURCE=${CACHE_SOURCE:-s2-$ARCH}",
+            '--source "$CACHE_SOURCE"', "LOCAL_ONLY", "S2_TAG",
             "release_asset_names", "upload_asset", "download_asset",
         ):
             self.assertIn(needle, text)
         # Orden: NAR antes que el índice actualizado; índice antes del manifiesto.
         self.assertLess(text.index("# 4) Subir NAR"), text.index("# 5) Índice actualizado"))
-        self.assertLess(text.index("# 5) Índice actualizado"), text.index("# 6) Manifiesto S2"))
+        self.assertLess(text.index("# 5) Índice actualizado"), text.index("# 6) Manifiesto"))
         self.assertNotIn("git push", text)
         self.assertNotIn("secrets.", text)
 

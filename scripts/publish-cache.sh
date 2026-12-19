@@ -757,9 +757,10 @@ PY
     for attempt in 1 2 3 4 5; do
       if gh release list --repo "$REPO" --limit 500 --json tagName \
           --jq '.[].tagName' > "$WORK/all-release-tags.txt" 2>/dev/null; then
-        # Incluye los shards S2 (nar-s2-<arch>-N) que publish-s2.sh fusiona
-        # en el índice acumulado; sin ellos la auditoría los cree ausentes.
-        grep -E "^($NAR_TAG_PREFIX|nar-s2-$ARCH)(-[0-9]+)+$" \
+        # Incluye los shards S2 (nar-s2-<arch>-N) y de reparación
+        # (nar-repair-<arch>-N) que publish-s2.sh fusiona en el índice
+        # acumulado; sin ellos la auditoría los cree ausentes.
+        grep -E "^($NAR_TAG_PREFIX|nar-s2-$ARCH|nar-repair-$ARCH)(-[0-9]+)+$" \
           "$WORK/all-release-tags.txt" \
           | sort -V > "$WORK/nar-tags.txt" || true
         tags_ok=1

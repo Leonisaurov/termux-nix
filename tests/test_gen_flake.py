@@ -189,6 +189,24 @@ class GenFlakeTests(unittest.TestCase):
             self.assertIn("mainProgramPath", flake)
             self.assertIn("mkRepairWrapper", flake)
             self.assertIn("symlinkRepair", flake)
+            # El builder de reparación se ejecuta en el prefijo Termux (real en
+            # el dispositivo, falso en CI), igual que las derivaciones S2: no
+            # arrastra bash/coreutils del store como inputs.
+            self.assertIn(
+                'builder = "/data/data/com.termux/files/usr/bin/bash";', flake)
+            self.assertIn(
+                'PATH = "/data/data/com.termux/files/usr/bin";', flake)
+            self.assertNotIn("basePackages.bash.outPath", flake)
+            self.assertNotIn("basePackages.coreutils.outPath", flake)
+            self.assertNotIn("basePackages.bash.drvPath", flake)
+            self.assertNotIn("basePackages.coreutils.drvPath", flake)
+            # Limpieza determinista de enlaces: absolutos fuera, relativos
+            # resueltos con realpath -m y guardados solo dentro de $out.
+            self.assertIn("umask 022", flake)
+            self.assertIn('realpath -m -- "$link"', flake)
+            self.assertIn('case "$target" in', flake)
+            self.assertIn('"$out"/*)', flake)
+            self.assertIn('[[ $(readlink -- "$link") = /* ]]', flake)
             # Sin `inherit termuxpkgsBundle;` duplicando el attr de outputs.
             self.assertNotIn("inherit termuxpkgsBundle", flake)
             # Hash manifiesto del árbol empaquetado (coincide con el repo).
