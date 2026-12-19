@@ -371,3 +371,50 @@ personales.
   TSV por arch/repo con procedencia) y pilotos por gate (X11, glibc, root,
   TUR) en CI; flake/registro opt-in `termux-x11#…` etc. sin tocar flake
   `termux#` ni identidad v1. Después Fases E/F e informe final.
+
+## Avance 2026-12-19 (sesión 6) — D2/D4: aarch64 real, pilotos por gate y exportador TSV
+
+- **Evidencia aarch64 real** (commit `b7e0286`):
+  `repo-sources.py fetch-all --arch aarch64 --all` 18 fuentes **OK**;
+  `multirepo-catalog.py validate --arch aarch64` rc=0; `convert
+  --include-disabled` rc=0: 10760 paquetes en 17 repos, 28 `broken`,
+  10 grupos no resueltos, 9 denegadas por ABI, 0 ciclos.
+  - `convert` sin `--source` ahora omite fuentes que no declaran la
+    arquitectura pedida (`termux-pacman-cgct` linux-host en aarch64) y las
+    reporta en `excluded_sources` de `catalog.json`/`report.json`; pedirlas
+    explícitamente con `--source` sigue fallando cerrado. Test añadido.
+- **Pilotos por gate** (commit `d570faa`):
+  - `sources/pilots.json`: x11 (`xeyes`), glibc (`glibc`, `bash-glibc`),
+    root (`btop`, `hdparm`, `tcpdump`, privileged), tur (`afio`, `agg`,
+    `ansiweather`), semillas verificadas contra índices reales.
+  - `scripts/repo-pilot.py plan`: resuelve cierre desde el catálogo convertido
+    usando solo fuente + `termux-main`; fail-closed ante semilla ausente,
+    paquete broken, dependencia cruzada, fuente sync=false/usable_on_device=false,
+    termux-main como gate, arq no declarada o catálogo con lista agregada.
+  - `export-tsv`: genera `catalog-<arch>.tsv` atómico desde plan + mapa
+    `nombre<TAB>versión<TAB>store-path`; verifica versión, prefijo de store de
+    Termux, formato `hash-nombre`, directorio físico opcional (`--verify-dir`) y
+    rechaza paths fuera del cierre (main/otros) salvo `--allow-extra`.
+  - Planes reales x86_64 y aarch64: x11 2 paquetes + 6 deps main; glibc 6
+    paquetes + 0 deps main; root 3 + 3; tur 3 + 3. Probado `pkg repo enable
+    x11` + `pkg info x11#xeyes` sobre TSV exportado (aarch64).
+  - `.github/workflows/repo-pilot.yml` (workflow_dispatch): descarga y verifica
+    índices firmados de main + fuente del gate, convierte solo esas 2 fuentes y
+    publica plan/reportes como artefacto; sin builds ni schedule.
+    Dispatch real **50471559039** (gate x11, x86_64) **success**:
+    snapshot `a0d4dca9e133…`, cierre `libxmu, xeyes`, deps main
+    `libx11, libxcb, libxext, libxi, libxrender, libxt`, artefacto
+    `repo-pilot-plan-x11-x86_64` (78376 B).
+- **Corrección ShellCheck** (commit `112ed9f`): `lint` había fallado en
+  `8b956dd`/`fdb61bb`/`b7e0286` por SC2034 (`REPO_ARCHES` sin uso) y SC2086
+  (`printf '%s\n' $_REPO_ENABLED`). Ahora `repo_enable` valida la
+  arquitectura actual contra `REPO_ARCHES` y `repo_state_write` usa bucle.
+  `bash -n` OK; `test_repo_ux` + `test_pkg_frontend` 42 OK; `lint` 50471599782
+  sobre `112ed9f` pendiente al escribir.
+- Pruebas nuevas: `tests/test_repo_pilot.py` 8 OK; `test_multirepo_catalog`
+  23 OK; `test_repo_sources`/`test_pacman_db`/`test_repo_ux` OK.
+- Siguiente: build piloto real en CI (convertir cierre con build-catalog o
+  builder por fuente, generar mapa de paths y `export-tsv`), firmar snapshot
+  por fuente y publicar catálogo `repos/<id>/catalog-<arch>.tsv` + entrada en
+  flake/registro opt-in (`termux-x11#…` etc.) sin tocar `termux#` ni v1;
+  después gates x11→glibc→root→tur, Fases E/F e informe final.
