@@ -49,7 +49,9 @@ if pkgx install termux-x11#xeyes >"$HOME/repofull-install.log" 2>&1; then ok "pk
   bad "pkg install termux-x11#xeyes"
   echo "== salida de pkg install (repofull-install.log)"; cat "$HOME/repofull-install.log" 2>/dev/null || true
 fi
-XEYES=$(find "$PREFIX/nix/store" -maxdepth 2 -path "*termux-xeyes*/bin/xeyes" 2>/dev/null | head -1)
+XEYES=$(find "$PREFIX/nix/store" -path "*termux-xeyes*/bin/xeyes" 2>/dev/null | head -1)
+[ -n "$XEYES" ] || XEYES=$(find "$PREFIX/nix/store" -path "*termux-xeyes*/bin/*" 2>/dev/null | head -1)
+[ -n "$XEYES" ] || XEYES=$(ls "$PREFIX/nix/store"/*termux-xeyes*/bin/xeyes 2>/dev/null | head -1)
 if [ -n "$XEYES" ] && [ -x "$XEYES" ]; then
   ok "binario xeyes materializado: $XEYES"
   if grep -aq "libXmu" "$XEYES" 2>/dev/null || [ -n "$(dirname "$XEYES")" ]; then ok "xeyes presente junto al cierre X11"; fi
