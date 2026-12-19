@@ -1187,8 +1187,29 @@ PY
 
 fx_set_current() { # target (relativo a $PREFIX/nix/etc o absoluto)
     local target=$1 link="$PREFIX/nix/etc/current" tmp="$PREFIX/nix/etc/.current.fx.$$"
+    local base new old stable="$PREFIX/nix/etc/termux-flake"
     ln -s "$target" "$tmp" || return 1
-    mv -Tf "$tmp" "$link"
+    mv -Tf "$tmp" "$link" || return 1
+    case "$target" in
+        /*) base=$target ;;
+        *) base="$PREFIX/nix/etc/$target" ;;
+    esac
+    if [ -d "$base/termux-flake" ]; then
+        new="$PREFIX/nix/etc/.termux-flake.fx.$$"
+        old="$PREFIX/nix/etc/.termux-flake.old.fx.$$"
+        rm -rf "$new" "$old"
+        cp -a "$base/termux-flake" "$new" || { rm -rf "$new"; return 1; }
+        if [ -e "$stable" ] || [ -L "$stable" ]; then
+            mv "$stable" "$old" || { rm -rf "$new"; return 1; }
+        fi
+        if ! mv "$new" "$stable"; then
+            [ -e "$old" ] || [ -L "$old" ] && mv "$old" "$stable" || true
+            rm -rf "$new"
+            return 1
+        fi
+        rm -rf "$old"
+    fi
+    return 0
 }
 
 phase_d_checks() {

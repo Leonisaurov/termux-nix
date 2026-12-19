@@ -2,6 +2,7 @@
 """Tests del generador de flake perezoso (scripts/gen-flake.py)."""
 import importlib.util
 import json
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -447,6 +448,74 @@ class GenFlakeTests(unittest.TestCase):
                 self.mod.parse_autonomy_document([1, 2])
             with self.assertRaises(SystemExit):
                 self.mod.parse_autonomy_document({"packages": []})
+
+    def test_reuse_flake_tar_conserva_catalogo_y_actualiza_meta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            cat = tmp / "catalog.tsv"
+            cat.write_text(
+                f"hello\t2.12.3-1\t{HELLO_OUT}\n"
+                f"libiconv\t1.19.1\t{LIBICONV_OUT}\n")
+            base_dir = tmp / "base-flake"
+            self.mod.generate(pj, "x86_64", cat, base_dir,
+                              "2026-01-01T00:00:00Z")
+            # Simula un flake publicado sin los campos meta nuevos.
+            cpath = base_dir / "catalog.json"
+            cdata = json.loads(cpath.read_text())
+            for e in cdata["packages"].values():
+                e["meta"].pop("mainProgram", None)
+                e["meta"].pop("mainProgramPath", None)
+                e["meta"].pop("symlinkRepair", None)
+            cpath.write_text(json.dumps(cdata, sort_keys=True,
+                                        separators=(",", ":")) + "\n")
+            base_tar = tmp / "base-flake.tar.gz"
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            # El packages.json en vivo puede haber derivado (versión futura):
+            # reuse no reconstruye con él, conserva el outPath del base.
+            live = tmp / "live.json"
+            live.write_text(json.dumps({
+                "hello": dict(HELLO, version="9.9.9"),
+                "libiconv": dict(LIBICONV, version="9.9.9"),
+            }))
+            out = tmp / "out"
+            report = self.mod.generate(live, "x86_64", cat, out,
+                                       "2026-02-02T00:00:00Z",
+                                       reuse_flake_tar=base_tar)
+            self.assertTrue(report["reusedFlakeCatalog"])
+            self.assertEqual(report["packages"], 2)
+            self.assertEqual(report["skipped"], 0)
+            data = json.loads((out / "catalog.json").read_text())
+            self.assertEqual(data["packages"]["hello"]["outPath"], HELLO_OUT)
+            self.assertEqual(data["packages"]["hello"]["publishedDrvPath"],
+                             HELLO_DRV)
+            self.assertEqual(data["packages"]["hello"]["meta"]["mainProgram"],
+                             "hello")
+            self.assertEqual(
+                data["packages"]["hello"]["meta"]["mainProgramPath"],
+                "bin/hello")
+            self.assertTrue((out / "s2-packages.json").is_file())
+            self.assertTrue((out / "s2-packages.tsv").is_file())
+            # Un outPath que no coincide con catalog.tsv no se reutiliza.
+            cat2 = tmp / "catalog2.tsv"
+            cat2.write_text(
+                f"hello\t2.12.3-1\t{HELLO_OUT}\n"
+                "libiconv\t1.19.1\t/data/data/com.termux/files/usr/nix/store/"
+                + "z" * 32 + "-termux-libiconv-1.19.1-x86_64\n")
+            out2 = tmp / "out2"
+            report2 = self.mod.generate(live, "x86_64", cat2, out2,
+                                        None, reuse_flake_tar=base_tar)
+            # libiconv no coincide y hello depende de él: ambos se omiten.
+            self.assertEqual(report2["packages"], 0)
+            self.assertEqual(report2["skipped"], 2)
+            self.assertIn("difiere del catálogo base",
+                          report2["skipped_detail"]["libiconv"])
+            self.assertIn("dependencia no expuesta en el flake",
+                          report2["skipped_detail"]["hello"])
 
 
 if __name__ == "__main__":

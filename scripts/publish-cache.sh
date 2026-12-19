@@ -25,6 +25,9 @@
 #                     (si está definida, la firma es obligatoria)
 #   PACKAGES_JSON     packages.json del conversor: si existe se genera y
 #                     publica el flake perezoso (termux-flake.tar.gz firmado)
+#   REUSE_FLAKE_TAR   flake.tar.gz previo con catalog.json/S2 completos:
+#                     opcional, para regenerar el flake si el índice APT en
+#                     vivo derivó y no permite reconstruir los .drv exactos.
 #   S2_PACKAGES       receta S2 (default: s2/packages.json del repo si existe)
 #                     que gen-flake.py incorpora al flake; no altera catalog.tsv
 set -euo pipefail
@@ -881,6 +884,11 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     [ -f "$s2_recipe" ] || die "falta la receta S2: $s2_recipe"
     s2_args=(--s2-packages "$s2_recipe")
   fi
+  reuse_args=()
+  if [ -n "${REUSE_FLAKE_TAR:-}" ]; then
+    [ -s "$REUSE_FLAKE_TAR" ] || die "REUSE_FLAKE_TAR no existe o está vacío: $REUSE_FLAKE_TAR"
+    reuse_args=(--reuse-flake-tar "$REUSE_FLAKE_TAR")
+  fi
   python3 "$SCRIPT_DIR/gen-flake.py" \
     --packages-json "$PACKAGES_JSON" \
     --catalog-tsv "$INDEX/catalog.tsv" \
@@ -888,7 +896,7 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     --out-dir "$flake_dir" \
     --generated "$flake_generated" \
     --report "$WORK/flake-report-$ARCH.json" \
-    "${s2_args[@]}"
+    "${s2_args[@]}" "${reuse_args[@]}"
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
     -czf "$INDEX/termux-flake.tar.gz" -C "$flake_dir" .
   rm -rf "$flake_dir"

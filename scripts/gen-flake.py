@@ -73,6 +73,7 @@ import importlib.util
 import json
 import shutil
 import sys
+import tarfile
 from pathlib import Path
 
 PREFIX = "/data/data/com.termux/files/usr"
@@ -884,9 +885,272 @@ def _coerce_autonomy(autonomy) -> tuple[dict[str, dict], dict[str, str]]:
         "gen-flake: autonomy debe ser ruta a JSON o diccionario")
 
 
+def _load_reuse_flake(path: Path):
+    if not path.is_file():
+        raise SystemExit(f"gen-flake: no existe --reuse-flake-tar: {path}")
+    with tarfile.open(path, "r:gz") as tf:
+        members = {}
+        for m in tf.getmembers():
+            if not m.isfile():
+                continue
+            clean = m.name
+            while clean.startswith("./"):
+                clean = clean[2:]
+            members[clean] = m
+
+        def read_name(name: str):
+            m = members.get(name)
+            if m is None:
+                for key, candidate in sorted(members.items()):
+                    if key.endswith("/" + name):
+                        m = candidate
+                        break
+            if m is None:
+                return None
+            fh = tf.extractfile(m)
+            return fh.read() if fh is not None else None
+
+        cat_raw = read_name("catalog.json")
+        if cat_raw is None:
+            raise SystemExit(f"gen-flake: {path} no contiene catalog.json")
+        try:
+            cat = json.loads(cat_raw)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"gen-flake: catalog.json inválido en {path}: {exc}")
+        if not isinstance(cat, dict) or not isinstance(cat.get("packages"), dict):
+            raise SystemExit(f"gen-flake: catalog.json sin packages en {path}")
+        s2_raw = read_name("s2-packages.json")
+        s2_data = None
+        if s2_raw is not None:
+            try:
+                s2_data = json.loads(s2_raw)
+            except json.JSONDecodeError as exc:
+                raise SystemExit(
+                    f"gen-flake: s2-packages.json inválido en {path}: {exc}")
+        s2_tsv = read_name("s2-packages.tsv")
+        return cat, s2_data, s2_tsv
+
+
+def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
+                    out_dir: Path, generated: str | None, autonomy,
+                    reuse_flake_tar: Path) -> dict:
+    """Reutiliza el catalog.json de un flake publicado anterior cuando el
+    índice APT en vivo ha derivado y no permite reconstruir el .drv exacto.
+
+    No inventa metadatos: solo expone las entradas del flake base cuyo
+    outPath coincide con la fila de catalog.tsv, actualiza el meta canónico
+    (mainProgramPath/symlinkRepair/autonomy) y conserva las derivaciones
+    S2 publicadas del flake base. El flake.nix, termuxpkgs y plantillas se
+    generan siempre desde el repo actual.
+    """
+    system = f"{arch}-android"
+    catalog = load_catalog(catalog_tsv) if catalog_tsv else None
+    autonomy_entries, autonomy_problems = _coerce_autonomy(autonomy)
+    autonomy_ignored: dict[str, str] = dict(autonomy_problems)
+    autonomy_counts = {"verified": 0, "static": 0, "unclassified": 0}
+    base_cat, base_s2, base_s2_tsv = _load_reuse_flake(reuse_flake_tar)
+    old_pkgs = base_cat["packages"]
+    candidates: dict[str, dict] = {}
+    skipped: dict[str, str] = {}
+    used_attrs: dict[str, str] = {}
+    for attr, entry in sorted(old_pkgs.items()):
+        if not isinstance(entry, dict):
+            continue
+        apt_name = entry.get("aptName") or attr
+        if catalog is not None:
+            row = catalog.get(apt_name)
+            if row is None:
+                skipped[apt_name] = "sin fila en catalog.tsv (no publicado)"
+                continue
+            if row[1] != entry.get("outPath"):
+                skipped[apt_name] = (
+                    "catalog.tsv difiere del catálogo base reutilizado "
+                    f"({row[1]} != {entry.get('outPath')})")
+                continue
+        attr_calc = attr_name_for(apt_name)
+        if attr_calc != attr:
+            attr = attr_calc
+        if attr in used_attrs and used_attrs[attr] != apt_name:
+            skipped[apt_name] = (
+                f"colisión de atributo {attr!r} con {used_attrs[attr]}")
+            continue
+        used_attrs[attr] = apt_name
+        for key in ("name", "outPath", "drvPath", "publishedDrvPath",
+                    "drvContent"):
+            if not isinstance(entry.get(key), str) or not entry[key]:
+                raise SystemExit(
+                    f"gen-flake: entrada base incompleta {attr}: falta {key}")
+        deps = [str(d) for d in (entry.get("deps") or []) if str(d) != attr]
+        candidates[apt_name] = {"attr": attr, "entry": entry, "deps": deps}
+    changed = True
+    while changed:
+        changed = False
+        attrs_present = {c["attr"] for c in candidates.values()}
+        for apt_name in list(candidates):
+            missing = [d for d in candidates[apt_name]["deps"]
+                       if d not in attrs_present]
+            if missing:
+                skipped[apt_name] = (
+                    "dependencia no expuesta en el flake: "
+                    + ", ".join(sorted(missing)))
+                del candidates[apt_name]
+                changed = True
+    exposed: dict[str, dict] = {}
+    for apt_name in sorted(candidates):
+        c = candidates[apt_name]
+        attr = c["attr"]
+        entry = c["entry"]
+        meta_old = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
+        pkg_like = {
+            "pname": entry.get("pname") or apt_name,
+            "version": entry.get("version", ""),
+            "description": meta_old.get("description", "") or "",
+            "homepage": meta_old.get("homepage", "") or "",
+        }
+        out_path = entry["outPath"]
+        autonomy_value, autonomy_note = resolve_autonomy(
+            autonomy_entries.get(apt_name), out_path)
+        if autonomy_note:
+            autonomy_ignored[apt_name] = autonomy_note
+        if autonomy_value == "verified-s2":
+            autonomy_counts["verified"] += 1
+        elif autonomy_value.startswith("static:"):
+            autonomy_counts["static"] += 1
+        else:
+            autonomy_counts["unclassified"] += 1
+        exposed[attr] = {
+            "attr": attr,
+            "aptName": apt_name,
+            "pname": pkg_like["pname"],
+            "version": pkg_like["version"],
+            "arch": entry.get("arch", arch),
+            "system": system,
+            "name": entry["name"],
+            "outPath": out_path,
+            "drvPath": entry["drvPath"],
+            "publishedDrvPath": entry["publishedDrvPath"],
+            "drvContent": entry["drvContent"],
+            "deps": c["deps"],
+            "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
+        }
+    for name in sorted(autonomy_entries):
+        if name not in old_pkgs:
+            autonomy_ignored.setdefault(
+                name, "paquete ausente de packages.json")
+    autonomy_ignored = {k: autonomy_ignored[k]
+                        for k in sorted(autonomy_ignored)}
+    s2_data = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "scripts": {},
+        "hostTools": {},
+        "packages": {},
+    }
+    if base_s2 is not None:
+        base_arch = base_s2.get("arch")
+        if base_arch not in (None, arch):
+            raise SystemExit(
+                f"gen-flake: s2-packages del flake base es {base_arch!r}, "
+                f"se esperaba {arch!r}")
+        s2_data = base_s2
+    s2_pkgs = s2_data.get("packages") or {}
+    verified_s2 = sum(
+        1 for p in s2_pkgs.values()
+        if isinstance(p, dict)
+        and (p.get("meta") or {}).get("autonomy") == "verified-s2")
+    s2_report = {
+        "packages": len(s2_pkgs),
+        "skipped": 0,
+        "skippedDetail": {},
+        "autonomy": {
+            "verified": verified_s2,
+            "static": 0,
+            "unclassified": len(s2_pkgs) - verified_s2,
+            "ignored": {},
+        },
+    }
+    report = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "generated": generated or "",
+        "packages": len(exposed),
+        "skipped": len(skipped),
+        "skipped_detail": skipped,
+        "reusedFlakeCatalog": True,
+        "autonomy": {
+            "verified": autonomy_counts["verified"],
+            "static": autonomy_counts["static"],
+            "unclassified": autonomy_counts["unclassified"],
+            "ignored": autonomy_ignored,
+        },
+        "s2": {
+            "packages": s2_report["packages"],
+            "skipped": s2_report["skipped"],
+            "skipped_detail": s2_report["skippedDetail"],
+            "autonomy": s2_report["autonomy"],
+        },
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "flake.nix").write_text(FLAKE_NIX)
+    catalog_data = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "generated": report["generated"],
+        "count": len(exposed),
+        "packages": exposed,
+    }
+    (out_dir / "catalog.json").write_text(
+        json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
+    with (out_dir / "packages.tsv").open("w", encoding="utf-8") as fh:
+        for attr in sorted(exposed):
+            e = exposed[attr]
+            fh.write(f"{e['aptName']}\t{e['attr']}\t{e['outPath']}\n")
+    (out_dir / "s2-packages.json").write_text(
+        json.dumps(s2_data, sort_keys=True, separators=(",", ":")) + "\n")
+    if base_s2_tsv is not None:
+        (out_dir / "s2-packages.tsv").write_bytes(base_s2_tsv)
+    else:
+        with (out_dir / "s2-packages.tsv").open("w", encoding="utf-8") as fh:
+            for attr in sorted(s2_data.get("packages") or {}):
+                e = s2_data["packages"][attr]
+                fh.write(f"{attr}\t{e['origin']}\t{e['outPath']}\n")
+    repo_tp = Path(__file__).resolve().parent.parent / "nix" / "termuxpkgs"
+    if repo_tp.is_dir():
+        tp_hash = bundle_sha256(repo_tp)
+        dest_tp = out_dir / "termuxpkgs"
+        if dest_tp.exists():
+            shutil.rmtree(dest_tp)
+        shutil.copytree(repo_tp, dest_tp)
+        repo_templates = repo_tp / "templates"
+        if repo_templates.is_dir():
+            dest_templates = out_dir / "templates"
+            if dest_templates.exists():
+                shutil.rmtree(dest_templates)
+            shutil.copytree(repo_templates, dest_templates)
+        else:
+            tpl = out_dir / "templates" / "default"
+            tpl.mkdir(parents=True, exist_ok=True)
+            example = repo_tp / "examples" / "hello-flake" / "flake.nix"
+            if example.is_file():
+                shutil.copy2(example, tpl / "flake.nix")
+        (out_dir / "termuxpkgs.sha256").write_text(tp_hash + "\n")
+        report["termuxpkgsSha256"] = tp_hash
+    return report
+
+
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              out_dir: Path, generated: str | None,
-             autonomy=None, s2_packages: Path | None = None) -> dict:
+             autonomy=None, s2_packages: Path | None = None,
+             reuse_flake_tar: Path | None = None) -> dict:
+    if reuse_flake_tar is not None:
+        return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
+                               generated, autonomy, reuse_flake_tar)
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
@@ -1095,6 +1359,8 @@ def main() -> int:
                     help="JSON de clasificación estática S2 (opcional)")
     ap.add_argument("--s2-packages", type=Path, default=None,
                     help="receta declarativa de paquetes S2 (p.ej. s2/packages.json)")
+    ap.add_argument("--reuse-flake-tar", type=Path, default=None,
+                    help="flake.tar.gz publicado previo del que reutilizar catalog.json/S2 cuando el índice APT en vivo derivó")
     args = ap.parse_args()
 
     autonomy = None
@@ -1102,7 +1368,8 @@ def main() -> int:
         autonomy = load_autonomy_file(args.autonomy_json)
     report = generate(args.packages_json, args.arch, args.catalog_tsv,
                       args.out_dir, args.generated, autonomy=autonomy,
-                      s2_packages=args.s2_packages)
+                      s2_packages=args.s2_packages,
+                      reuse_flake_tar=args.reuse_flake_tar)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

@@ -30,6 +30,10 @@ on:
         description: 'Verificar instalación desde el repositorio publicado'
         type: boolean
         default: true
+      base_flake_url:
+        description: 'flake.tar.gz publicado previo con catalog.json/S2 completos (vacío: regenerar; úsalo si el índice APT en vivo derivó)'
+        default: ''
+        required: false
 
 concurrency:
   group: publish-${{ inputs.arch || 'x86_64' }}
@@ -117,6 +121,7 @@ jobs:
           PACKAGES_JSON: ${{ runner.temp }}/catalog-meta-${{ inputs.arch || 'x86_64' }}/packages.json
           RUN_ID: ${{ github.run_id }}
           MAX_TARS: ${{ inputs.max_tars || '10' }}
+          BASE_FLAKE_URL: ${{ inputs.base_flake_url }}
         run: |
           set -euo pipefail
           [ -n "${CACHE_SECRET_KEY:-}" ] || {
@@ -135,6 +140,16 @@ jobs:
           chmod 600 "$meta_key"
           WORK=$RUNNER_TEMP/work
           mkdir -p "$WORK"
+          # Flake base opcional: si el índice APT en vivo ya derivó respecto
+          # al catálogo congelado, se reutiliza catalog.json/S2 del flake
+          # publicado anterior (misma versión/outPath verificados contra
+          # catalog.tsv); nunca se inventan entradas.
+          if [ -n "${BASE_FLAKE_URL:-}" ]; then
+            base_file=$RUNNER_TEMP/base-flake-$ARCH.tar.gz
+            curl -fsSL --retry 3 -o "$base_file" "$BASE_FLAKE_URL"
+            test -s "$base_file"
+            export REUSE_FLAKE_TAR="$base_file"
+          fi
           # El script distingue fallo transitorio de red/API tras reintentos
           # (rc=75) de errores de lógica/integridad (rc=1 u otro). Solo el
           # primero se reintenta una vez aquí; el estado del Release hace el
