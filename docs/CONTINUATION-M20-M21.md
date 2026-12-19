@@ -317,3 +317,57 @@ personales.
     escribir); `lint` 50469898528 encolado.
 - Siguiente: Fase D (validación de fuentes, UX `pkg repo`/selector por
   fuente opt-in sin tocar `termux#` ni identidad v1, pilotos por gate).
+
+## Avance 2026-12-19 (sesión 5) — Fase D UX: `pkg repo` y selector por fuente
+
+- **CI del fix de retención confirmada**: `remote-flake` **50469898146**
+  sobre `43c5fb3` **success**; log de auditoría:
+  `PASS retenidos x86_64: 23 snapshots (3 pinneados)`,
+  `PASS retenidos aarch64: 20 snapshots (2 pinneados)`,
+  `PASS agregador 1afdb0fafe1a -> x86_64=148bd83d036c aarch64=9480d9d55849 (pin)`,
+  `PASS agregador 23e19bd8e6e6 -> x86_64=748474fd84c8 aarch64=1773173c4ca7 (pin)`,
+  `PASS agregador 50b7fa7e92f2 -> x86_64=9ae1aa95e777 aarch64=1773173c4ca7 (pin)`,
+  `PASS NAR compartidos retenidos: 9738 (no se podan)`.
+  `lint` 50469898528 también success. `catalog` programado 50469524066 sigue
+  en curso (lotes incrementales sobre `eaec2fc`), sin relanzar.
+- **D2 validación previa** (sesión 4): `repo-sources.py validate` OK con 18
+  fuentes; tests `test_repo_sources`/`test_pacman_db`/`test_multirepo_catalog`
+  45 OK; entradas extra del índice APT dan 404 y no se añaden.
+- **Fase D UX implementada** en `scripts/termux-nix` (commit `8b956dd`):
+  - Tabla embebida (`repo_rows`) con 18 fuentes en paridad exacta con
+    `sources/repos.json` (id, alias, formato, abi, trust, estabilidad,
+    prioridad, sync, arqs, metapaquete, `usable_on_device`); test de paridad
+    en `tests/test_repo_ux.py`.
+  - Estado persistido atómico en `$CONF_DIR/repos.enabled` (escritura tmp+mv);
+    `termux-main` siempre habilitada y no deshabilitable.
+  - `pkg repo list|status|enable|disable|help`. `enable` acepta id, alias y
+    metapaquetes (`x11-repo`→`termux-x11`, `root-repo`, `glibc-repo`,
+    `tur-repo`); rechaza `sync=false` (Pacman, solo inventariado) y
+    `usable_on_device=false` (CGCT linux-host); avisa de fuentes
+    community/experimental y de ABI glibc separada. `disable` no borra
+    instalaciones, perfil, locks ni snapshots.
+  - `pkg install x11-repo` (y combinado con `-y`) habilita la fuente sin
+    instalar paquetes; no sustituye main ni activa fuentes por defecto.
+  - Selector `FUENTE#PAQUETE` en `pkg install/info/files` y
+    `pkg search --repo FUENTE PATRÓN` / `FUENTE#PATRÓN`: resuelve contra
+    `$CONF_DIR/repos/<id>/catalog-<arch>.tsv`; fail-closed si la fuente no
+    está habilitada, si no hay catálogo por fuente publicado o si el paquete
+    no está en la fuente. `termux#vim`, `nixpkgs#…` y store paths conservan su
+    camino sin cambios.
+  - Búsqueda por fuente muestra fuente/paquete/versión/path; main conserva su
+    formato clásico.
+  - `scripts/termux-nix` queda en 132871 B: los tests que pasaban el script
+    completo por `bash -c` (límite 128 KiB de Linux por argumento) se
+    adaptaron a `bash -s` por stdin sin cambiar aserciones
+    (`tests/test_pkg_frontend.py`, `tests/test_m13_profile.py`).
+- **Pruebas locales**: `tests.test_repo_ux` 12 OK; batería frontend/native/
+  flake/m13/snapshot/cli 129 OK; `bash -n scripts/termux-nix` OK. `lint`
+  50471013595 sobre `8b956dd` en curso (incluye descubrimiento completo y
+  ShellCheck).
+- Límite conocido: aún no existe pipeline publicado de catálogo *por fuente*
+  (`$CONF_DIR/repos/<id>/catalog-<arch>.tsv`); `pkg repo status` lo reporta
+  como `sin-publicar` y el selector falla cerrado hasta publicarlo.
+- Siguiente: pipeline/publicación por fuente (snapshot firmado + catálogo
+  TSV por arch/repo con procedencia) y pilotos por gate (X11, glibc, root,
+  TUR) en CI; flake/registro opt-in `termux-x11#…` etc. sin tocar flake
+  `termux#` ni identidad v1. Después Fases E/F e informe final.
