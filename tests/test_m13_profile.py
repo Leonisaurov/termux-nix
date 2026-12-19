@@ -1175,8 +1175,8 @@ class ProfileLinksRestoreTests(unittest.TestCase):
                 + f'rm -f "{profdir}/default-1-link" "{profdir}/default-2-link"\n'
                 + 'profile_links_restore "' + str(snap) + '"\n'
                 + 'profile_links_restore "' + str(snap) + '"\n')
-            r = subprocess.run(["bash", "-c", script], capture_output=True,
-                               text=True, env=env)
+            r = subprocess.run(["bash", "-s"], input=script,
+                               capture_output=True, text=True, env=env)
             self.assertEqual(r.returncode, 0, r.stderr)
             for i, t in enumerate(targets, 1):
                 link = profdir / f"default-{i}-link"
@@ -1188,8 +1188,8 @@ class ProfileLinksRestoreTests(unittest.TestCase):
             with open(snap, "a", encoding="utf-8") as fh:
                 fh.write("default-9-link\t" + str(store / "no-existe") + "\n")
             script2 = src + f'\nprofile_links_restore "{snap}"\n'
-            r2 = subprocess.run(["bash", "-c", script2], capture_output=True,
-                                text=True, env=env)
+            r2 = subprocess.run(["bash", "-s"], input=script2,
+                                capture_output=True, text=True, env=env)
             self.assertEqual(r2.returncode, 0, r2.stderr)
             self.assertFalse((profdir / "default-9-link").is_symlink())
 

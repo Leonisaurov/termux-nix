@@ -104,8 +104,8 @@ class PkgFrontendTests(unittest.TestCase):
         ]
         for have, cand, want_rc in cases:
             proc = subprocess.run(
-                ["bash", "-c", src + f'\nversion_newer "$1" "$2"',
-                 "bash", have, cand],
+                ["bash", "-s", have, cand],
+                input=src + '\nversion_newer "$1" "$2"\n',
                 capture_output=True, text=True,
                 env=dict(os.environ, PREFIX=str(self.prefix)))
             self.assertEqual(proc.returncode, want_rc,
@@ -260,7 +260,7 @@ class PkgFrontendTests(unittest.TestCase):
             full_env.update(env)
         if path_prepend is not None:
             full_env["PATH"] = f"{path_prepend}{os.pathsep}{full_env['PATH']}"
-        return subprocess.run(["bash", "-c", src + "\n" + body],
+        return subprocess.run(["bash", "-s"], input=src + "\n" + body,
                               capture_output=True, text=True, env=full_env)
 
     def no_awk_stub(self):
@@ -354,8 +354,8 @@ class PkgFrontendTests(unittest.TestCase):
             + 'ensure_flake_conf\n'
             + 'ensure_flake_conf\n')
         env = dict(os.environ, PREFIX=str(self.prefix))
-        proc = subprocess.run(["bash", "-c", script], capture_output=True,
-                              text=True, env=env)
+        proc = subprocess.run(["bash", "-s"], input=script,
+                              capture_output=True, text=True, env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         text = conf.read_text()
         self.assertEqual(text.count("flake-registry = "), 1)
@@ -391,7 +391,8 @@ class PkgFrontendTests(unittest.TestCase):
             '{"from":{"type":"indirect","id":"termux"},"to":{"type":"path","path":"/viejo"}}]}')
         env = dict(os.environ, PREFIX=str(self.prefix))
         proc = subprocess.run(
-            ["bash", "-c", src + '\nwrite_flake_registry "$CONF_DIR/termux-flake"'],
+            ["bash", "-s"],
+            input=src + '\nwrite_flake_registry "$CONF_DIR/termux-flake"\n',
             capture_output=True, text=True, env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         data = json.loads(reg.read_text())
@@ -405,7 +406,7 @@ class PkgFrontendTests(unittest.TestCase):
         conf.write_text("sandbox = false\nhttp2 = true\nhttp-connections = 8\n")
         env = dict(os.environ, PREFIX=str(self.prefix))
         proc = subprocess.run(
-            ["bash", "-c", src + '\nensure_flake_conf'],
+            ["bash", "-s"], input=src + '\nensure_flake_conf\n',
             capture_output=True, text=True, env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         text = conf.read_text()
@@ -426,7 +427,7 @@ class PkgFrontendTests(unittest.TestCase):
         other.write_text(original_other)
         env = dict(os.environ, PREFIX=str(self.prefix))
         proc = subprocess.run(
-            ["bash", "-c", src + '\nensure_flake_conf'],
+            ["bash", "-s"], input=src + '\nensure_flake_conf\n',
             capture_output=True, text=True, env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("http2", proc.stderr)
@@ -457,7 +458,7 @@ class PkgFrontendTests(unittest.TestCase):
             "require-sigs = true\n")
         env = dict(os.environ, PREFIX=str(self.prefix))
         proc = subprocess.run(
-            ["bash", "-c", src + '\nensure_flake_conf'],
+            ["bash", "-s"], input=src + '\nensure_flake_conf\n',
             capture_output=True, text=True, env=env)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         text = other.read_text()
@@ -471,7 +472,7 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertIn("system = ", text)
         # Idempotente: una segunda pasada no duplica ni reescribe.
         proc2 = subprocess.run(
-            ["bash", "-c", src + '\nensure_flake_conf'],
+            ["bash", "-s"], input=src + '\nensure_flake_conf\n',
             capture_output=True, text=True, env=env)
         self.assertEqual(proc2.returncode, 0, proc2.stderr)
         self.assertEqual(other.read_text(), text)
@@ -609,8 +610,8 @@ class PkgFrontendTests(unittest.TestCase):
                              "bad", "1.0", {"depends": "libmissing\n"})
         script = src + '\nverify_transaction "$1" "$2" "$3"\n'
         env = dict(os.environ, PREFIX=str(self.prefix))
-        proc = sp.run(["bash", "-c", script, "bash", str(prev), str(lib),
-                       str(bad)], capture_output=True, text=True, env=env)
+        proc = sp.run(["bash", "-s", str(prev), str(lib), str(bad)],
+                      input=script, capture_output=True, text=True, env=env)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("dependencia: bad requiere libmissing", proc.stderr)
 

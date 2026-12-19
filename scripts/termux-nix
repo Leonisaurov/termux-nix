@@ -30,6 +30,7 @@ JOURNAL="$STATE_DIR/switch.journal"
 MANAGER_FILE="$STATE_DIR/manager"
 CONF_DIR="$NIX_ROOT/etc"
 CATALOG="$CONF_DIR/catalog.tsv"
+REPOS_STATE="$CONF_DIR/repos.enabled"
 PROFILE=${TERMUX_NIX_PROFILE:-$NIX_ROOT/var/nix/profiles/default}
 PKG_TARGET="$PREFIX/bin/pkg"
 SELF="$NIX_ROOT/bin/termux-nix"
@@ -1512,7 +1513,9 @@ pkg_install_legacy() {
             -* ) opts+=("$arg") ;;
             /* ) [ -e "$arg" ] || die "no existe: $arg"; specs+=("$arg") ;;
             * )
-                if catalog_lookup_set "$arg"; then
+                if repo_selector_resolve "$arg"; then
+                    specs+=("$REPO_SEL_PATH")
+                elif catalog_lookup_set "$arg"; then
                     specs+=("$CATALOG_VALUE")
                 elif [ "${arg#*/}" != "$arg" ] || [ "${arg#*#}" != "$arg" ]; then
                     # store path o expresión nix (p.ej. nixpkgs#hola)
@@ -2440,7 +2443,10 @@ pkg_install_modern() {
                 resolve_specs+=("$arg")
                 ;;
             * )
-                if catalog_lookup_set "$arg"; then
+                if repo_selector_resolve "$arg"; then
+                    installables+=("$REPO_SEL_PATH")
+                    resolve_specs+=("$REPO_SEL_PATH")
+                elif catalog_lookup_set "$arg"; then
                     path=$CATALOG_VALUE
                     if flake_attr_set "$arg" "$path" 2>/dev/null; then
                         installables+=("termux#$FLAKE_ATTR")
@@ -2929,8 +2935,189 @@ pkg_list_installed_modern() {
     done
 }
 
+
+# Repositorios opt-in M21 (paridad con sources/repos.json: test_repo_ux).
+_REPO_STATE_LOADED=0; _REPO_ENABLED=''
+repo_rows() {
+cat <<'EOF'
+termux-main|main termux|debian|bionic|official|stable|100|1|both||yes
+termux-x11|x11|debian|bionic|official|stable|90|1|both|x11-repo|yes
+termux-root|root|debian|bionic|official|stable|80|1|both|root-repo|yes
+termux-glibc|glibc|debian|glibc|official|stable|85|1|both|glibc-repo|yes
+termux-tur|tur|debian|bionic|community|community|70|1|both|tur-repo|yes
+termux-tur-on-device|tur-on-device|debian|bionic|community|community|68|1|both||yes
+termux-tur-continuous|tur-continuous|debian|bionic|community|experimental|66|1|both||yes
+termux-tur-multilib|tur-multilib|debian|bionic|community|experimental|65|1|both||yes
+termux-tur-hacking|tur-hacking|debian|bionic|community|experimental|64|1|both||yes
+termux-tur-nightly|tur-nightly|debian|bionic|community|experimental|63|1|both||yes
+termux-pacman-main||pacman|bionic|third_party|mirror|55|0|both||yes
+termux-pacman-x11||pacman|bionic|third_party|mirror|54|0|both||yes
+termux-pacman-root||pacman|bionic|third_party|mirror|53|0|both||yes
+termux-pacman-glibc||pacman|glibc|third_party|mirror|52|0|both||yes
+termux-pacman-tur||pacman|bionic|community|mirror|51|0|both||yes
+termux-pacman-tur-continuous||pacman|bionic|community|experimental|50|0|both||yes
+termux-pacman-tur-multilib||pacman|bionic|community|experimental|49|0|both||yes
+termux-pacman-cgct||pacman|linux-host|third_party|experimental|40|0|x86_64||no
+EOF
+}
+repo_arch() { printf '%s\n' "${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || echo unknown)}"; }
+repo_set_row() { IFS='|' read -r REPO_ID REPO_ALIASES REPO_FORMAT REPO_ABI REPO_TRUST REPO_STABILITY REPO_PRIORITY REPO_SYNC REPO_ARCHES REPO_METAPACKAGE REPO_DEVICE <<< "$1"; }
+repo_lookup() {
+    local t=$1 row c
+    [ -n "$t" ] || return 1
+    while IFS= read -r row; do
+        repo_set_row "$row"
+        for c in $REPO_ID $REPO_ALIASES; do [ "$c" = "$t" ] && return 0; done
+    done < <(repo_rows)
+    return 1
+}
+repo_metapackage_id() {
+    case "$1" in x11-repo) echo termux-x11;; root-repo) echo termux-root;; glibc-repo) echo termux-glibc;; tur-repo) echo termux-tur;; *) return 1;; esac
+}
+repo_state_load() {
+    [ "$_REPO_STATE_LOADED" -eq 1 ] && return 0
+    _REPO_STATE_LOADED=1; _REPO_ENABLED=''
+    [ -f "$REPOS_STATE" ] || return 0
+    local ln
+    while IFS= read -r ln || [ -n "$ln" ]; do
+        ln=${ln%%#*}; ln=$(printf '%s' "$ln" | tr -d ' \t\r')
+        [ -n "$ln" ] && _REPO_ENABLED="$_REPO_ENABLED $ln"
+    done < "$REPOS_STATE"
+}
+repo_state_write() {
+    mkdir -p "$CONF_DIR"; local tmp="$REPOS_STATE.tmp.$$"
+    if [ -n "${_REPO_ENABLED:-}" ]; then printf '%s\n' $_REPO_ENABLED | sort -u > "$tmp"; else : > "$tmp"; fi
+    mv -f "$tmp" "$REPOS_STATE"
+}
+repo_is_enabled() {
+    repo_lookup "$1" || return 1
+    [ "$REPO_ID" = termux-main ] && return 0
+    [ "$REPO_SYNC" = 1 ] && [ "$REPO_DEVICE" = yes ] || return 1
+    repo_state_load
+    case " ${_REPO_ENABLED:-} " in *" $REPO_ID "*) return 0;; esac
+    return 1
+}
+repo_catalog_path() { printf '%s/repos/%s/catalog-%s.tsv\n' "$CONF_DIR" "$1" "$(repo_arch)"; }
+repo_enable() {
+    local tok=$1 id m=''
+    if m=$(repo_metapackage_id "$tok"); then tok=$m; fi
+    repo_lookup "$tok" || die "repositorio desconocido: $tok (pkg repo list)"
+    id=$REPO_ID
+    [ "$id" = termux-main ] && { note "termux-main ya está habilitado (fuente base)"; return 0; }
+    [ "$REPO_DEVICE" = yes ] || die "repositorio $id no disponible en Android: solo host Linux (usable_on_device=false)"
+    [ "$REPO_SYNC" = 1 ] || die "repositorio $id no disponible como canal: sync=false (solo inventariado)"
+    repo_state_load
+    case " ${_REPO_ENABLED:-} " in *" $id "*) note "repositorio $id ya habilitado"; return 0;; esac
+    _REPO_ENABLED="${_REPO_ENABLED:-} $id"; repo_state_write
+    note "repositorio $id habilitado: formato=$REPO_FORMAT abi=$REPO_ABI confianza=$REPO_TRUST estabilidad=$REPO_STABILITY prioridad=$REPO_PRIORITY"
+    if [ "$REPO_TRUST" != official ] || [ "$REPO_STABILITY" != stable ]; then
+        note "aviso: fuente $REPO_TRUST/$REPO_STABILITY; no sustituye paquetes de termux-main sin selector $id#PAQUETE"
+    fi
+    [ "$REPO_ABI" = bionic ] || note "aviso: ABI $REPO_ABI separada de Bionic; sin mezcla de librerías ni LD_LIBRARY_PATH global"
+    if [ -f "$(repo_catalog_path "$id")" ]; then note "catálogo local de $id: $(repo_catalog_path "$id")"; else
+        note "sin snapshot por fuente publicado todavía; no instala paquetes hasta que exista catálogo verificado"
+    fi
+}
+repo_disable() {
+    local tok=$1 id m='' new='' e
+    if m=$(repo_metapackage_id "$tok"); then tok=$m; fi
+    repo_lookup "$tok" || die "repositorio desconocido: $tok (pkg repo list)"
+    id=$REPO_ID
+    [ "$id" = termux-main ] && die "termux-main es la fuente base y no se puede deshabilitar"
+    repo_state_load
+    for e in ${_REPO_ENABLED:-}; do [ "$e" = "$id" ] || new="$new $e"; done
+    if [ "$new" = "${_REPO_ENABLED:-}" ]; then note "repositorio $id ya estaba deshabilitado"; return 0; fi
+    _REPO_ENABLED=$new; repo_state_write
+    note "repositorio $id deshabilitado; instalaciones, perfil, locks y snapshots se conservan"
+}
+# Selector repo#pkg para fuentes opt-in (no main); fail-closed si está
+# deshabilitada o sin catálogo por fuente publicado. Devuelve 1 si no es
+# selector conocido (nixpkgs#x, termux#vim y store paths siguen su camino).
+repo_selector_resolve() {
+    local arg=$1 prefix pkg id catalog ver path
+    case "$arg" in *'#'*) ;; *) return 1;; esac
+    prefix=${arg%%#*}; pkg=${arg#*#}
+    [ -n "$prefix" ] && [ -n "$pkg" ] || return 1
+    case "$pkg" in *'/'*|*'#'*) return 1;; esac
+    repo_lookup "$prefix" || return 1
+    id=$REPO_ID; [ "$id" = termux-main ] && return 1
+    repo_is_enabled "$id" || die "fuente $id no habilitada: pkg repo enable $id (o revisa pkg repo list)"
+    catalog=$(repo_catalog_path "$id")
+    [ -f "$catalog" ] || die "fuente $id habilitada pero sin catálogo por fuente publicado todavía; no se instala $pkg"
+    ver=$(awk -F'\t' -v n="$pkg" '$1 == n { print $2; exit }' "$catalog")
+    path=$(awk -F'\t' -v n="$pkg" '$1 == n { print $3; exit }' "$catalog")
+    [ -n "$path" ] || die "no está en la fuente $id: $pkg"
+    REPO_SEL_ID=$id; REPO_SEL_PKG=$pkg; REPO_SEL_VERSION=$ver; REPO_SEL_PATH=$path
+}
+repo_search() {
+    local id=$1 pat=$2 catalog
+    if [ "$id" = termux-main ]; then catalog=$CATALOG; else
+        repo_is_enabled "$id" || die "fuente $id no habilitada: pkg repo enable $id (o revisa pkg repo list)"
+        catalog=$(repo_catalog_path "$id")
+        [ -f "$catalog" ] || die "fuente $id sin catálogo por fuente publicado todavía"
+    fi
+    [ -f "$catalog" ] || die "no hay catálogo en $catalog"
+    awk -F'\t' -v pat="$pat" -v repo="$id" 'tolower($1) ~ tolower(pat) { printf "%-18s %-28s %-18s %s\n", repo, $1, $2, $3 }' "$catalog"
+}
+cmd_pkg_repo() {
+    local sub=${1:-list}; [ $# -gt 0 ] && shift
+    local row tok id estado snap detail catalog
+    case "$sub" in
+        list|ls|status)
+            if [ "$sub" = list ]; then printf '%-26s %-16s %-24s %-9s %-8s %-11s %-7s %s\n' FUENTE ALIAS ESTADO ABI FORMATO CONFIANZA PRIORIDAD METAPAQUETE
+            else printf '%-26s %-24s %-13s %s\n' FUENTE ESTADO SNAPSHOT DETALLE; fi
+            while IFS= read -r row; do
+                repo_set_row "$row"; id=$REPO_ID
+                if [ "$id" = termux-main ]; then estado=habilitada
+                elif [ "$REPO_DEVICE" != yes ]; then estado=no-disponible:host-linux
+                elif [ "$REPO_SYNC" != 1 ]; then estado=no-disponible:sync-false
+                elif repo_is_enabled "$id"; then estado=habilitada
+                else estado=deshabilitada; fi
+                if [ "$sub" = list ]; then
+                    printf '%-26s %-16s %-24s %-9s %-8s %-11s %-7s %s\n' "$id" "${REPO_ALIASES:--}" "$estado" "$REPO_ABI" "$REPO_FORMAT" "$REPO_TRUST/$REPO_STABILITY" "$REPO_PRIORITY" "${REPO_METAPACKAGE:--}"
+                    continue
+                fi
+                snap='—'; detail=''
+                if [ "$estado" = habilitada ]; then
+                    if [ "$id" = termux-main ]; then catalog=$CATALOG; else catalog=$(repo_catalog_path "$id"); fi
+                    if [ -f "$catalog" ]; then snap=presente; detail=$catalog; else snap=sin-publicar; detail='solo termux-main tiene snapshot publicado por ahora'; fi
+                elif [ "$REPO_DEVICE" != yes ]; then detail='usable_on_device=false (no ofrecer en Android)'
+                elif [ "$REPO_SYNC" != 1 ]; then detail='solo inventariada; no es canal de instalación'
+                else detail="opt-in: pkg repo enable $id"; fi
+                printf '%-26s %-24s %-13s %s\n' "$id" "$estado" "$snap" "$detail"
+            done < <(repo_rows)
+            ;;
+        enable) [ $# -gt 0 ] || die "uso: pkg repo enable FUENTE..."; for tok in "$@"; do repo_enable "$tok"; done ;;
+        disable) [ $# -gt 0 ] || die "uso: pkg repo disable FUENTE..."; for tok in "$@"; do repo_disable "$tok"; done ;;
+        help|-h|--help)
+            printf '%s\n' \
+              'pkg repo list|status             fuentes, estado, confianza y snapshot' \
+              'pkg repo enable FUENTE...        habilita fuente opt-in (id o alias)' \
+              'pkg repo disable FUENTE...       deshabilita sin borrar paquetes/snapshots' \
+              'termux-main siempre habilitada; fuentes opt-in no sustituyen main: usa FUENTE#PAQUETE.' \
+              'x11-repo/root-repo/glibc-repo/tur-repo habilitan su fuente sin instalar; Pacman sync=false y CGCT linux-host no se ofrecen en Android.' ;;
+        *) die "comando repo desconocido: $sub (pkg repo help)" ;;
+    esac
+}
+
 pkg_install() {
-    if profile_modern; then pkg_install_modern "$@"; else pkg_install_legacy "$@"; fi
+    local arg rest=() rid handled=0 has_pkg=0
+    for arg in "$@"; do
+        if rid=$(repo_metapackage_id "$arg"); then
+            repo_enable "$rid"; handled=1
+        else
+            rest+=("$arg")
+            case "$arg" in -*) ;; *) has_pkg=1;; esac
+        fi
+    done
+    if [ "$handled" -eq 1 ] && [ "$has_pkg" -eq 0 ]; then
+        return 0
+    fi
+    if profile_modern; then
+        pkg_install_modern "${rest[@]}"
+    else
+        pkg_install_legacy "${rest[@]}"
+    fi
 }
 pkg_remove() {
     if profile_modern; then pkg_remove_modern "$@"; else pkg_remove_legacy "$@"; fi
@@ -2946,28 +3133,70 @@ pkg_rollback() {
 }
 
 pkg_search() {
-    local pat=${1-}
+    local repo='' pat='' arg prefix
+    while [ $# -gt 0 ]; do
+        arg=$1
+        case "$arg" in
+            --repo)
+                [ $# -ge 2 ] || die "falta valor para --repo"
+                repo=$2; shift 2 ;;
+            --repo=*) repo=${arg#*=}; shift ;;
+            -h|--help)
+                printf 'uso: pkg search [--repo FUENTE] PATRÓN\n'
+                return 0 ;;
+            -*)
+                die "opción desconocida de pkg search: $arg" ;;
+            *)
+                [ -z "$pat" ] || die "uso: pkg search [--repo FUENTE] PATRÓN"
+                pat=$arg; shift ;;
+        esac
+    done
+    if [ -n "$repo" ]; then
+        repo_lookup "$repo" || die "repositorio desconocido: $repo (pkg repo list)"
+        [ -n "$pat" ] || die "uso: pkg search --repo FUENTE PATRÓN"
+        repo_search "$REPO_ID" "$pat"
+        return 0
+    fi
     [ -n "$pat" ] || die "uso: pkg search PATRÓN"
+    case "$pat" in
+        *'#'*)
+            prefix=${pat%%#*}
+            if repo_lookup "$prefix" && [ "$REPO_ID" != termux-main ]; then
+                repo_search "$REPO_ID" "${pat#*#}"
+                return 0
+            fi ;;
+    esac
     [ -f "$CATALOG" ] || die "no hay catálogo en $CATALOG"
     awk -F'\t' -v pat="$pat" 'tolower($1) ~ tolower(pat) {
         printf "%-28s %-18s %s\n", $1, $2, $3 }' "$CATALOG"
 }
 
 pkg_info() {
-    local name=$1 path have=''
+    local name=$1 path have='' sel_id='' sel_ver='' lookup_name=''
     [ -n "$name" ] || die "uso: pkg info PAQUETE"
-    path=$(catalog_lookup "$name" || true)
-    if [ -z "$path" ]; then
-        nix_tool nix path-info "$name"
-        return
+    if repo_selector_resolve "$name"; then
+        sel_id=$REPO_SEL_ID; sel_ver=$REPO_SEL_VERSION
+        path=$REPO_SEL_PATH; lookup_name=$REPO_SEL_PKG
+    else
+        lookup_name=$name
+        path=$(catalog_lookup "$name" || true)
+        if [ -z "$path" ]; then
+            nix_tool nix path-info "$name"
+            return
+        fi
     fi
     profile_load || true
     for p in "${_PROFILE_PATHS[@]}"; do
         [ -n "$p" ] || continue
-        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$name" ]; then have=$p; break; fi
+        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$lookup_name" ]; then have=$p; break; fi
     done
-    printf 'nombre:    %s\n' "$name"
-    printf 'versión:   %s\n' "$(catalog_version "$name" || true)"
+    printf 'nombre:    %s\n' "$lookup_name"
+    if [ -n "$sel_id" ]; then
+        printf 'fuente:    %s\n' "$sel_id"
+        printf 'versión:   %s\n' "$sel_ver"
+    else
+        printf 'versión:   %s\n' "$(catalog_version "$name" || true)"
+    fi
     printf 'catálogo:  %s\n' "$path"
     printf 'instalado: %s\n' "${have:-no}"
     if [ -n "$have" ] && [ -f "$have/nix-support/termux-deps" ]; then
@@ -2976,12 +3205,17 @@ pkg_info() {
 }
 
 pkg_files() {
-    local name=${1-} path='' p
+    local name=${1-} path='' p lookup_name
     [ -n "$name" ] || die "uso: pkg files PAQUETE"
+    lookup_name=$name
+    if repo_selector_resolve "$name"; then
+        lookup_name=$REPO_SEL_PKG
+        path=$REPO_SEL_PATH
+    fi
     profile_load || true
     for p in "${_PROFILE_PATHS[@]}"; do
         [ -n "$p" ] || continue
-        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$name" ]; then path=$p; break; fi
+        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$lookup_name" ]; then path=$p; break; fi
     done
     [ -n "$path" ] || path=$(catalog_lookup "$name" || true)
     [ -n "$path" ] || die "no encontrado: $name"
@@ -3007,9 +3241,11 @@ pkg sobre Nix (shim de termux-nix)
   pkg reinstall PAQUETE...  reinstala desde el catálogo
   pkg rollback              vuelve a la generación anterior del perfil
   pkg list-installed        lista el perfil
-  pkg search PATRÓN         busca en el catálogo
+  pkg search [--repo R] PATRÓN   busca en el catálogo (o en FUENTE#PATRÓN)
   pkg info PAQUETE          información del catálogo/store
   pkg files PAQUETE         archivos que instala un paquete
+  pkg repo list|enable|disable|status   fuentes opt-in (ver pkg repo help)
+  pkg install FUENTE#PAQUETE   instala de una fuente opt-in habilitada
   pkg run COMANDO...        ejecuta con el bin del perfil en PATH
   pkg clean                 recoge basura de Nix (respeta raíces)
   pkg --apt ARGS...         escape hatch: pkg de APT original
@@ -3128,6 +3364,7 @@ cmd_pkg() {
         files) pkg_files "$@" ;;
         run) [ $# -gt 0 ] || die "uso: pkg run COMANDO..."; PATH="$PROFILE/bin:$PATH" exec "$@" ;;
         clean) nix_tool nix-collect-garbage "$@" ;;
+        repo|repos) cmd_pkg_repo "$@" ;;
         --apt|apt) pkg_apt "$@" ;;
         help|-h|--help) pkg_help ;;
         *) die "comando pkg desconocido: $cmd (pkg help)" ;;
