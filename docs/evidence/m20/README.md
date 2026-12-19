@@ -387,3 +387,22 @@ Gate final sobre `main` `c1598e4` (B1+B2): **success**, `RESULTADO: FAILS=0`
 - SKIP esperados: `nix develop` del proyecto legado (no define devShells;
   cubierto por M15) y rollback de bootstrap completo (dejaría el AVD en
   m19; el rollback de perfil sí se valida).
+
+## 9. Publicación M20 y release estable (`50468934674` / `50468937386`, 2026-12-19)
+
+- `publish` x86_64 **`50468934674`** y aarch64 **`50468937386`**: **success**
+  completos (validate, publish firmado, Pages y `verify` con sustitución real
+  y `require-sigs=true`), con `base_flake_url` apuntando al flake publicado de
+  cada arquitectura para reutilizar `catalog.json`/S2 ante deriva del índice
+  APT (sin inventar entradas). El primer intento x86_64 `50468491929` falló en
+  `gen-flake` por esa deriva (377 paquetes) sin `base_flake_url`; el estado
+  reanudó idempotente desde `own-cache-x86_64-50467505991.tar.gz`
+  (`shard_next=73`).
+- Pages sirve el gestor `termux-nix-493.c1598e489087` en ambas
+  arquitecturas (`i9mhjnpic…` x86_64, `pn6c1cyf…` aarch64); snapshots
+  `148bd83d…` / `9480d9d5…` (4969/5008 narinfos) y agregador
+  `1afdb0fa…` (sha256 `7548477a…`, 1260 B).
+- Release `v0.2.2-m20`: promovida a estable (`isPrerelease=false`,
+  `releases/latest`), notas con hashes `4809bbbf…` / `d34f0331…`, validación
+  y límites; `v0.2.1-m19` intacta. Pin `pins/termux-nix-v0.2.2-m20.json`
+  creado desde el agregador y `site/data.json` regenerado.
