@@ -140,6 +140,10 @@ jobs:
           set -euo pipefail
           sudo rm -rf "$PREFIX/nix"
           mkdir -p "$PREFIX/nix/store"
+          mkdir -p "$RUNNER_TEMP/out-before"
+          # Igual que catalog.yml: la clave pública de producción es confiable
+          # para que el baseline sustituya dependencias publicadas.
+          cp keys/cache-public.key "$RUNNER_TEMP/out-before/trusted-public-keys.txt"
           pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
           python3 scripts/bench-run.py \
             --log "$RUNNER_TEMP/baseline.log" \
@@ -159,6 +163,8 @@ jobs:
           set -euo pipefail
           sudo rm -rf "$PREFIX/nix"
           mkdir -p "$PREFIX/nix/store"
+          mkdir -p "$RUNNER_TEMP/out-after"
+          cp keys/cache-public.key "$RUNNER_TEMP/out-after/trusted-public-keys.txt"
           pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
           inv="$RUNNER_TEMP/inventory-$ARCH/inventory-$ARCH.json"
           inv_args=(--remote-inventory "$inv")
@@ -184,8 +190,10 @@ jobs:
               --recipe-version "${{ inputs.recipe_version || '1' }}" \
               --metrics-out "$RUNNER_TEMP/after-metrics.json" \
               "${inv_args[@]}" "${comp_args[@]}"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["failed"]==0 and d["built"]==d["batch_size"], d' "$RUNNER_TEMP/after-metrics.json"
           echo "== verificar cache exportada (solo paths nuevos, firmas efímeras)"
-          nix store verify --store "file://$RUNNER_TEMP/out-after/cache" \
+          NIX_CONFIG='experimental-features = nix-command' \
+            nix store verify --store "file://$RUNNER_TEMP/out-after/cache" \
             --all --sigs-needed 1 \
             --option trusted-public-keys "$(cat "$RUNNER_TEMP/out-after/public.key")"
           python3 -c 'import json,sys; from pathlib import Path; cache=Path(sys.argv[1]); infos=sorted(cache.glob("*.narinfo")); print(json.dumps({"cache_narinfos":len(infos),"cache_nar_files":len(list((cache/"nar").glob("*"))) if (cache/"nar").is_dir() else 0,"cache_narinfos_names":[p.stem for p in infos][:20]}, sort_keys=True))' "$RUNNER_TEMP/out-after/cache"
