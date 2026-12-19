@@ -551,6 +551,19 @@ pkg upgrade</code></pre>
       </div>
       <p><code>pkg update</code> descarga y verifica el snapshot firmado del catálogo y el flake local <code>termux</code> (sin tocar los paquetes instalados). <code>pkg upgrade</code> actualiza los paquetes instalados a versiones más nuevas del catálogo, incluidos los paquetes propios <code>nix</code>, <code>libblake3</code> y <code>termux-nix</code> cuando corresponde. Si una transacción falla o necesita revertirse, usa <code>pkg rollback</code>. Para actualizar solo las herramientas del gestor puedes ejecutar <code>pkg upgrade termux-nix</code>; para actualizar Nix, <code>pkg upgrade nix</code>.</p>
 
+      <h3 id="instalacion-m19-m20">Actualizar desde la release estable anterior (m19 o anterior)</h3>
+      <p>Si vienes de la release estable anterior (<code>m19</code>) o una anterior, actualiza primero el gestor desde el catálogo firmado y después vuelve a sincronizar el snapshot con el gestor nuevo. Este es el procedimiento validado de extremo a extremo en AVD x86_64 desde los artefactos publicados en GitHub Pages, sin staging ni copias manuales de scripts:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Termux Nix · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>pkg update
+pkg upgrade termux-nix
+pkg update
+termux-nix doctor
+termux-nix reconcile</code></pre>
+      </div>
+      <p>El primer <code>pkg update</code> descarga y verifica el snapshot firmado nuevo con el gestor anterior; <code>pkg upgrade termux-nix</code> instala el gestor actualizado desde el catálogo (sin reinstalar el bootstrap); el segundo <code>pkg update</code> sincroniza la ruta estable <code>$PREFIX/nix/etc/termux-flake</code> con <code>current/termux-flake</code>, el registro <code>termux</code>/<code>templates</code>, las plantillas y la configuración distribuida. <code>termux-nix doctor</code> diagnostica la instalación y <code>termux-nix reconcile</code> migra proyectos antiguos con backup <code>.termux-nix.bak</code>, conserva <code>flake.lock</code> y repara alternativas; es idempotente. La actualización conserva <code>$HOME</code>, permisos, configuración personalizada, store, perfiles, generaciones y lockfiles; <code>pkg rollback</code> revierte la última generación del perfil sin perderlos. No ejecutes <code>prepare</code>/<code>install --swap</code> sobre una instalación activa.</p>
+      <p class="small">Validado en AVD x86_64 (Android 13) con bootstrap m19 real, <code>pkg update</code> + <code>pkg upgrade termux-nix</code> reales contra Pages oficiales y pruebas de preservación y rollback. En aarch64 el bootstrap y la caché se publican y evalúan en CI; la validación funcional en teléfono físico aarch64 de esta release está pendiente porque el dispositivo no está disponible.</p>
+
       <h3 id="instalacion-volver-apt">Volver a APT</h3>
       <p>El prefijo APT anterior se conserva en <code>$PREFIX-n</code>. Para recuperarlo, desde una sesión normal de Termux Nix ejecuta:</p>
       <div class="code">
@@ -925,7 +938,7 @@ nix flake new "$HOME/mi-proyecto-cxx" -t termux#cxx</code></pre>
               <td><code>bootstrap-aarch64.tar.gz</code> (<span data-site="architectures.aarch64.size_human"></span>)</td>
               <td><span data-site="architectures.aarch64.catalog.apt_packages"></span></td>
               <td><span data-site="architectures.aarch64.catalog.flake_exposed"></span></td>
-              <td>Teléfono físico Android 13 validado en la matriz base de la release anterior; el bootstrap actual y las plantillas de desarrollo están pendientes de revalidar en teléfono.</td>
+              <td>Publicado y evaluado en CI (flake, caché firmada, reparación Vim reproducible y snapshot del agregador). Teléfono físico Android 13 validado en la matriz base de m18; la validación funcional de m20 en teléfono queda pendiente porque el dispositivo no está disponible.</td>
             </tr>
           </tbody>
         </table>
@@ -947,7 +960,7 @@ nix flake new "$HOME/mi-proyecto-cxx" -t termux#cxx</code></pre>
             <tr>
               <td>Teléfono físico aarch64 · Android 13 (API 33)</td>
               <td>Matriz base con <code>pkg</code>, <code>nix profile</code>, rollback, perfil adicional, GC, firmas de caché, flake remoto por <code>tarball+https</code> con <code>narHash</code>, recuperación tras interrupción y sonda de syscalls. SELinux Enforcing, Seccomp 2, <code>PAGE_SIZE=4096</code>.</td>
-              <td>La validación base corresponde a la release anterior (<span data-site="previous_release"></span>); el bootstrap actual, las plantillas de desarrollo, el benchmark actual y las páginas de 16&nbsp;KiB no se han revalidado en el teléfono. El teléfono se desconecta a propósito y no está disponible como laboratorio permanente.</td>
+              <td>La validación funcional en teléfono corresponde a m18 (validada e inmutable en <span data-site="previous_release"></span> y releases previas); m20 no se ha revalidado en teléfono porque el dispositivo no está disponible. El teléfono se desconecta a propósito y no es un laboratorio permanente.</td>
             </tr>
             <tr>
               <td>Android 15 / páginas de 16&nbsp;KiB</td>

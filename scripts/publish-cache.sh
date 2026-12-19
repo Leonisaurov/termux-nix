@@ -897,6 +897,19 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     --generated "$flake_generated" \
     --report "$WORK/flake-report-$ARCH.json" \
     "${s2_args[@]}" "${reuse_args[@]}"
+  if [ -z "${REUSE_FLAKE_TAR:-}" ]; then
+    # Fail-closed: nunca sustituir un flake completo por uno parcial porque
+    # el índice APT en vivo haya derivado respecto al catálogo congelado.
+    python3 - "$WORK/flake-report-$ARCH.json" <<'PY' \
+      || die "gen-flake omitió paquetes del catálogo (índice APT derivado); reutiliza un flake base con REUSE_FLAKE_TAR/base_flake_url"
+import json, sys
+data = json.load(open(sys.argv[1]))
+skipped = data.get("skipped", 0)
+if skipped:
+    sys.stderr.write(f"gen-flake: skipped={skipped} sin flake base; abortando\n")
+    raise SystemExit(1)
+PY
+  fi
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
     -czf "$INDEX/termux-flake.tar.gz" -C "$flake_dir" .
   rm -rf "$flake_dir"
