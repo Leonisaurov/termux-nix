@@ -2985,8 +2985,12 @@ repo_state_load() {
     done < "$REPOS_STATE"
 }
 repo_state_write() {
-    mkdir -p "$CONF_DIR"; local tmp="$REPOS_STATE.tmp.$$"
-    if [ -n "${_REPO_ENABLED:-}" ]; then printf '%s\n' $_REPO_ENABLED | sort -u > "$tmp"; else : > "$tmp"; fi
+    mkdir -p "$CONF_DIR"; local tmp="$REPOS_STATE.tmp.$$" e
+    if [ -n "${_REPO_ENABLED:-}" ]; then
+        for e in ${_REPO_ENABLED:-}; do printf '%s\n' "$e"; done | sort -u > "$tmp"
+    else
+        : > "$tmp"
+    fi
     mv -f "$tmp" "$REPOS_STATE"
 }
 repo_is_enabled() {
@@ -3006,6 +3010,7 @@ repo_enable() {
     [ "$id" = termux-main ] && { note "termux-main ya está habilitado (fuente base)"; return 0; }
     [ "$REPO_DEVICE" = yes ] || die "repositorio $id no disponible en Android: solo host Linux (usable_on_device=false)"
     [ "$REPO_SYNC" = 1 ] || die "repositorio $id no disponible como canal: sync=false (solo inventariado)"
+    case "$REPO_ARCHES" in both|"$(repo_arch)") ;; *) die "repositorio $id no soporta la arquitectura $(repo_arch) (soportadas: $REPO_ARCHES)" ;; esac
     repo_state_load
     case " ${_REPO_ENABLED:-} " in *" $id "*) note "repositorio $id ya habilitado"; return 0;; esac
     _REPO_ENABLED="${_REPO_ENABLED:-} $id"; repo_state_write
