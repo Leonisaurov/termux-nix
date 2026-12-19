@@ -1704,8 +1704,9 @@ print(digest)
 PY
 }
 
-write_flake_registry() { # dir
-    local dir=$1 tmp=$CONF_DIR/flake-registry.json.tmp.$$
+write_flake_registry() { # dir [dst]
+    local dir=$1 dst=${2:-$CONF_DIR/flake-registry.json} tmp
+    tmp=$dst.tmp.$$
     python3 - "$CONF_DIR/flake-registry.json" "$tmp" "$dir" <<'PY'
 import json
 import os
@@ -1742,7 +1743,7 @@ with open(dst, "w", encoding="utf-8") as fh:
     json.dump({"version": 2, "flakes": flakes}, fh, indent=2)
     fh.write("\n")
 PY
-    mv -f "$tmp" "$CONF_DIR/flake-registry.json"
+    mv -f "$tmp" "$dst"
 }
 
 # Ruta estable de compatibilidad del flake local:
@@ -1750,35 +1751,53 @@ PY
 # Nix 2.36 rechaza un `path:` cuyo componente final es un symlink
 # (path.cc canonPath/dumpPath no resuelve el symlink raíz: "file '...-source'
 # is a symlink"). Por eso la ruta estable es un directorio real que se
-# sincroniza en cada pkg_update; `current` sigue siendo el symlink al snapshot.
-sync_stable_flake_dir() { # snap_root new_flake_dir
-    local snap_root=$1 src=$2 stable=$CONF_DIR/termux-flake new old backup
-    [ -f "$src/flake.nix" ] || return 1
-    mkdir -p "$CONF_DIR"
-    new=$CONF_DIR/.termux-flake.new.$$
-    old=$CONF_DIR/.termux-flake.old.$$
-    rm -rf "$new" "$old"
-    cp -a "$src" "$new" || { rm -rf "$new"; return 1; }
-    if [ -e "$stable" ] || [ -L "$stable" ]; then
-        if [ ! -L "$stable" ] && [ -f "$stable/flake.nix" ] \
-                && ! cmp -s "$src/flake.nix" "$stable/flake.nix"; then
-            backup=${snap_root%/snapshots}/legacy-stable-$(date -u +%Y%m%dT%H%M%SZ)-$$
-            mkdir -p "$backup" || { rm -rf "$new"; return 1; }
-            cp -a "$stable" "$backup/termux-flake" \
-                || { rm -rf "$new"; return 1; }
-            note "flake local anterior conservado en $backup/termux-flake"
-        fi
-        mv "$stable" "$old" || { rm -rf "$new"; return 1; }
-    fi
-    if ! mv "$new" "$stable"; then
-        if [ -e "$old" ] || [ -L "$old" ]; then
-            mv "$old" "$stable" || true
-        fi
-        rm -rf "$new"
-        return 1
-    fi
-    rm -rf "$old"
-    return 0
+# sincroniza transaccionalmente con `current` en cada pkg_update.
+stable_tree_same() { # a b (mismo árbol: nombres, tipos, ejecutable, contenido/enlaces)
+    python3 - "$1" "$2" <<'PY'
+import hashlib
+import os
+import stat
+import sys
+
+def snapshot(root):
+    out = []
+    def walk(path, rel):
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return False
+        mode = st.st_mode
+        if stat.S_ISLNK(mode):
+            out.append(("L", rel, os.readlink(path)))
+        elif stat.S_ISDIR(mode):
+            out.append(("D", rel))
+            try:
+                names = sorted(os.listdir(path))
+            except OSError:
+                return False
+            for name in names:
+                walk(os.path.join(path, name), rel + "/" + name if rel else name)
+            return True
+        elif stat.S_ISREG(mode):
+            try:
+                with open(path, "rb") as fh:
+                    digest = hashlib.sha256(fh.read()).hexdigest()
+            except OSError:
+                return False
+            out.append(("F", rel, bool(stat.S_IMODE(mode) & 0o111), digest))
+        else:
+            out.append(("?", rel, stat.S_IFMT(mode)))
+        return True
+    if not os.path.isdir(root) or os.path.islink(root):
+        return None
+    if not walk(root, ""):
+        return None
+    return out
+
+a, b = snapshot(sys.argv[1]), snapshot(sys.argv[2])
+if a is None or b is None or a != b:
+    raise SystemExit(1)
+PY
 }
 
 nix_conf_key_present() { # key files...
@@ -1883,6 +1902,13 @@ ensure_flake_conf() {
 pkg_update() {
     local cache stage snap_id final snap_root arch registry_path lines t_total=0
     local c ctmp d count=0 current_name prev_snapshot_dir
+    local old_current_target='' had_current=0
+    local new_stable old_stable registry_new registry_old
+    local catalog_backup='' sig_backup=''
+    local legacy_dir=''
+    local stable_installed=0 registry_replaced=0
+    local catalog_replaced=0 sig_replaced=0 current_switched=0
+    local before_commit=1
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
@@ -1896,7 +1922,15 @@ pkg_update() {
 
     update_fail() {
         local msg=$1
-        rm -rf "$stage"
+        if [ "$before_commit" -eq 1 ]; then
+            rm -rf "$stage" "$CONF_DIR/.termux-flake.new.$$" \
+                "$CONF_DIR/.termux-flake.old.$$" \
+                "$CONF_DIR/.flake-registry.json.new.$$" \
+                "$CONF_DIR/.flake-registry.json.new.$$.tmp.$$" \
+                "$CONF_DIR/.flake-registry.old.$$" \
+                "$CONF_DIR/.catalog.tsv.old.$$" \
+                "$CONF_DIR/.catalog.tsv.sig.old.$$" 2>/dev/null || true
+        fi
         lock_release
         die "$msg"
     }
@@ -1944,14 +1978,56 @@ pkg_update() {
         mv "$stage" "$final" || update_fail "no se pudo publicar el snapshot en $final"
     fi
 
-    # Migración del layout antiguo (catalog.tsv/termux-flake sueltos) a
-    # snapshots/<id> + enlace `current`; todo queda detrás de `current`.
-    if [ ! -L "$CONF_DIR/current" ] \
-            || [ ! -d "$CONF_DIR/$(readlink "$CONF_DIR/current")" ]; then
-        local legacy_name legacy_dir ltmp
+    # Estado previo: current válido, o layout legacy con catálogo/flake sueltos.
+    if [ -L "$CONF_DIR/current" ] \
+            && [ -d "$CONF_DIR/$(readlink "$CONF_DIR/current")" ]; then
+        had_current=1
+        old_current_target=$(readlink "$CONF_DIR/current")
+        prev_snapshot_dir=$CONF_DIR/$old_current_target
+    else
+        prev_snapshot_dir=''
+    fi
+
+    # Todo lo nuevo se prepara en temporales ocultos; el estado vivo no se
+    # toca hasta la fase de commit (con rollback completo si algo falla).
+    new_stable=$CONF_DIR/.termux-flake.new.$$
+    old_stable=$CONF_DIR/.termux-flake.old.$$
+    registry_new=$CONF_DIR/.flake-registry.json.new.$$
+    registry_old=$CONF_DIR/.flake-registry.old.$$
+    rm -rf "$new_stable" "$old_stable" "$registry_new" "$registry_old" \
+        "$CONF_DIR/.catalog.tsv.old.$$" "$CONF_DIR/.catalog.tsv.sig.old.$$" \
+        2>/dev/null || true
+    cp -a "$final/termux-flake" "$new_stable" \
+        || update_fail "no se pudo preparar la ruta estable del flake"
+    [ -f "$new_stable/flake.nix" ] \
+        || update_fail "el snapshot no contiene termux-flake/flake.nix"
+    registry_path=$CONF_DIR/termux-flake
+    write_flake_registry "$registry_path" "$registry_new" \
+        || update_fail "no se pudo preparar el registro del flake"
+    if [ -f "$CONF_DIR/flake-registry.json" ] \
+            && [ ! -L "$CONF_DIR/flake-registry.json" ]; then
+        cp -p "$CONF_DIR/flake-registry.json" "$registry_old" \
+            || update_fail "no se pudo conservar el registro del flake anterior"
+    fi
+    if [ -e "$CATALOG" ] || [ -L "$CATALOG" ]; then
+        catalog_backup=$CONF_DIR/.catalog.tsv.old.$$
+        cp -a "$CATALOG" "$catalog_backup" \
+            || update_fail "no se pudo conservar catalog.tsv anterior"
+    fi
+    if [ -e "$CATALOG.sig" ] || [ -L "$CATALOG.sig" ]; then
+        sig_backup=$CONF_DIR/.catalog.tsv.sig.old.$$
+        cp -a "$CATALOG.sig" "$sig_backup" \
+            || update_fail "no se pudo conservar catalog.tsv.sig anterior"
+    fi
+
+    # Layout antiguo: conservar catálogo+flake en un snapshot legacy sin
+    # borrar nada aún; el commit de current será el que migre los enlaces.
+    if [ "$had_current" -eq 0 ]; then
+        local legacy_name
         legacy_name=legacy-$(date -u +%Y%m%dT%H%M%SZ)-$$
         legacy_dir=$snap_root/$legacy_name
-        mkdir -p "$legacy_dir"
+        mkdir -p "$legacy_dir" \
+            || update_fail "no se pudo conservar el estado anterior"
         if [ -f "$CATALOG" ] && [ ! -L "$CATALOG" ]; then
             cp -p "$CATALOG" "$legacy_dir/catalog.tsv" \
                 || update_fail "no se pudo conservar el catálogo anterior"
@@ -1962,71 +2038,128 @@ pkg_update() {
         if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ]; then
             cp -a "$CONF_DIR/termux-flake" "$legacy_dir/termux-flake" \
                 || update_fail "no se pudo conservar el flake anterior"
-            # La copia queda en el snapshot legacy; la ruta estable se
-            # sincronizará como directorio real del snapshot nuevo.
-            rm -rf "$CONF_DIR/termux-flake"
         fi
-        ltmp=$CONF_DIR/current.tmp.$$
-        rm -f "$ltmp"
-        ln -s "snapshots/$legacy_name" "$ltmp" \
-            || update_fail "no se pudo crear el enlace current"
-        mv -Tf "$ltmp" "$CONF_DIR/current" \
-            || update_fail "no se pudo crear el enlace current"
         prev_snapshot_dir=$legacy_dir
-    else
-        prev_snapshot_dir=$CONF_DIR/$(readlink "$CONF_DIR/current")
     fi
 
-    if [ ! -L "$CATALOG" ] && [ -f "$prev_snapshot_dir/catalog.tsv" ]; then
+    # Copia de seguridad del flake estable si su árbol no es idéntico al nuevo.
+    if [ -d "$CONF_DIR/termux-flake" ] && [ ! -L "$CONF_DIR/termux-flake" ]; then
+        if ! stable_tree_same "$new_stable" "$CONF_DIR/termux-flake"; then
+            local backup_dir
+            backup_dir=${snap_root%/snapshots}/legacy-stable-$(date -u +%Y%m%dT%H%M%SZ)-$$
+            mkdir -p "$backup_dir" \
+                || update_fail "no se pudo preparar backup del flake estable"
+            cp -a "$CONF_DIR/termux-flake" "$backup_dir/termux-flake" \
+                || update_fail "no se pudo conservar el flake estable anterior"
+            note "flake local anterior conservado en $backup_dir/termux-flake"
+        fi
+    fi
+
+    rollback_update_commit() {
+        local rtmp
+        if [ "$had_current" -eq 1 ]; then
+            rtmp=$CONF_DIR/.current.rollback.$$
+            rm -f "$rtmp"
+            if ln -s "$old_current_target" "$rtmp" 2>/dev/null; then
+                mv -Tf "$rtmp" "$CONF_DIR/current" || true
+            fi
+        else
+            rm -f "$CONF_DIR/current" 2>/dev/null || true
+        fi
+        if [ "$stable_installed" -eq 1 ] \
+                || [ -e "$CONF_DIR/termux-flake" ] \
+                || [ -L "$CONF_DIR/termux-flake" ]; then
+            rm -rf "$CONF_DIR/termux-flake" 2>/dev/null || true
+        fi
+        if [ -e "$old_stable" ] || [ -L "$old_stable" ]; then
+            mv "$old_stable" "$CONF_DIR/termux-flake" || true
+        fi
+        if [ "$registry_replaced" -eq 1 ]; then
+            if [ -f "$registry_old" ]; then
+                mv -f "$registry_old" "$CONF_DIR/flake-registry.json" || true
+            else
+                rm -f "$CONF_DIR/flake-registry.json" 2>/dev/null || true
+            fi
+        fi
+        if [ "$catalog_replaced" -eq 1 ]; then
+            rm -f "$CATALOG"
+            if [ -n "$catalog_backup" ] && [ -f "$catalog_backup" ]; then
+                mv -f "$catalog_backup" "$CATALOG" || true
+            fi
+        fi
+        if [ "$sig_replaced" -eq 1 ]; then
+            rm -f "$CATALOG.sig"
+            if [ -n "$sig_backup" ] && [ -f "$sig_backup" ]; then
+                mv -f "$sig_backup" "$CATALOG.sig" || true
+            fi
+        fi
+        rm -rf "$new_stable" "$old_stable" "$registry_new" "$registry_old" \
+            "$CONF_DIR/.catalog.tsv.old.$$" \
+            "$CONF_DIR/.catalog.tsv.sig.old.$$" \
+            "$CONF_DIR"/.current.rollback.* 2>/dev/null || true
+        if [ -n "$legacy_dir" ]; then
+            rm -rf "$legacy_dir" 2>/dev/null || true
+        fi
+    }
+    commit_fail() {
+        rollback_update_commit
+        lock_release
+        die "$1"
+    }
+
+    before_commit=0
+    if [ -e "$CONF_DIR/termux-flake" ] || [ -L "$CONF_DIR/termux-flake" ]; then
+        mv "$CONF_DIR/termux-flake" "$old_stable" \
+            || commit_fail "no se pudo preparar la ruta estable del flake"
+    fi
+    mv "$new_stable" "$CONF_DIR/termux-flake" \
+        || commit_fail "no se pudo sincronizar la ruta estable del flake"
+    stable_installed=1
+    mv -f "$registry_new" "$CONF_DIR/flake-registry.json" \
+        || commit_fail "no se pudo escribir el registro del flake"
+    registry_replaced=1
+
+    # Enlaces de catálogo -> current (layout legacy y enlaces ausentes).
+    if [ ! -L "$CATALOG" ] \
+            || [ "$(readlink "$CATALOG")" != "current/catalog.tsv" ]; then
         ctmp=$CONF_DIR/catalog.tsv.new.$$
         rm -f "$ctmp"
-        ln -s "current/catalog.tsv" "$ctmp" \
-            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
-        mv -f "$ctmp" "$CATALOG" \
-            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
+        if ln -s "current/catalog.tsv" "$ctmp" \
+                && mv -f "$ctmp" "$CATALOG"; then
+            catalog_replaced=1
+        else
+            rm -f "$ctmp"
+            commit_fail "no se pudo enlazar catalog.tsv al snapshot"
+        fi
     fi
-    if [ ! -L "$CATALOG.sig" ] && [ -f "$prev_snapshot_dir/catalog.tsv.sig" ]; then
+    if [ -f "$final/catalog.tsv.sig" ] \
+            && { [ ! -L "$CATALOG.sig" ] \
+                || [ "$(readlink "$CATALOG.sig")" != "current/catalog.tsv.sig" ]; }; then
         ctmp=$CONF_DIR/catalog.tsv.sig.new.$$
         rm -f "$ctmp"
-        ln -s "current/catalog.tsv.sig" "$ctmp" \
-            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
-        mv -f "$ctmp" "$CATALOG.sig" \
-            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
+        if ln -s "current/catalog.tsv.sig" "$ctmp" \
+                && mv -f "$ctmp" "$CATALOG.sig"; then
+            sig_replaced=1
+        else
+            rm -f "$ctmp"
+            commit_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
+        fi
     fi
-    registry_path=$CONF_DIR/termux-flake
-    # Nix 2.36 no acepta un path de flake cuyo componente final sea symlink;
-    # la ruta estable es un directorio real sincronizado desde el snapshot.
-    sync_stable_flake_dir "$snap_root" "$final/termux-flake" \
-        || update_fail "no se pudo sincronizar la ruta estable del flake"
-    write_flake_registry "$registry_path" \
-        || update_fail "no se pudo escribir el registro del flake"
 
     # Un solo cambio atómico (`current`) activa catálogo y flake juntos.
     ctmp=$CONF_DIR/current.tmp.$$
     rm -f "$ctmp"
-    ln -s "snapshots/$snap_id" "$ctmp" \
-        || update_fail "no se pudo activar el snapshot $snap_id"
-    mv -Tf "$ctmp" "$CONF_DIR/current" \
-        || update_fail "no se pudo activar el snapshot $snap_id"
+    if ln -s "snapshots/$snap_id" "$ctmp" \
+            && mv -Tf "$ctmp" "$CONF_DIR/current"; then
+        current_switched=1
+    else
+        rm -f "$ctmp"
+        commit_fail "no se pudo activar el snapshot $snap_id"
+    fi
 
-    if [ ! -L "$CATALOG" ]; then
-        ctmp=$CONF_DIR/catalog.tsv.new.$$
-        rm -f "$ctmp"
-        ln -s "current/catalog.tsv" "$ctmp" \
-            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
-        mv -f "$ctmp" "$CATALOG" \
-            || update_fail "no se pudo enlazar catalog.tsv al snapshot"
-    fi
-    if [ ! -L "$CATALOG.sig" ] && [ -f "$CONF_DIR/current/catalog.tsv.sig" ]; then
-        ctmp=$CONF_DIR/catalog.tsv.sig.new.$$
-        rm -f "$ctmp"
-        ln -s "current/catalog.tsv.sig" "$ctmp" \
-            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
-        mv -f "$ctmp" "$CATALOG.sig" \
-            || update_fail "no se pudo enlazar catalog.tsv.sig al snapshot"
-    fi
-    # Instalaciones que no tenían flake previo: la ruta estable ya quedó
-    # sincronizada antes del conmutador `current`; nada más que hacer.
+    # Commit completo: descartar copias temporales del intercambio.
+    rm -rf "$old_stable" "$registry_old" "$catalog_backup" "$sig_backup" \
+        "$CONF_DIR"/.current.rollback.* 2>/dev/null || true
     ensure_flake_conf
 
     # Retención de snapshots locales: actual + 2 anteriores (los store paths

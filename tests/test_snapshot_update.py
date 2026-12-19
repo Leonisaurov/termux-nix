@@ -87,7 +87,7 @@ class SnapshotUpdateTests(unittest.TestCase):
         }
 
     def make_snapshot(self, tag, catalog_text, flake_body='{ outputs = _: {}; }\n',
-                      arch="x86_64", corrupt=None, key=None):
+                      arch="x86_64", corrupt=None, key=None, extra_files=None):
         d = self.base / f"snap-{tag}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "catalog.tsv").write_text(catalog_text)
@@ -97,10 +97,14 @@ class SnapshotUpdateTests(unittest.TestCase):
         fd.mkdir(exist_ok=True)
         (fd / "flake.nix").write_text(flake_body)
         (fd / "packages.tsv").write_text(f"hello\t{tag}\t/data/data/com.termux/files/usr/nix/store/{tag}\n" if False else "")
+        for rel, body in (extra_files or {}).items():
+            path = fd / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(body)
         subprocess.run(["tar", "--sort=name", "--mtime=@0", "--owner=0",
                         "--group=0", "--numeric-owner", "-czf",
-                        str(d / "termux-flake.tar.gz"), "-C", str(fd),
-                        "flake.nix", "packages.tsv"], check=True)
+                        str(d / "termux-flake.tar.gz"), "-C", str(fd), "."],
+                       check=True)
         subprocess.run(["bash", str(SIGN), str(key or self.key),
                         str(d / "termux-flake.tar.gz")], check=True)
         comps = {}
@@ -290,6 +294,95 @@ class SnapshotUpdateTests(unittest.TestCase):
         self.run_update()
         self.assertFalse(stale.exists())
         self.assertEqual(self.current_snapshot_dir().name, sid)
+
+    def _install_failing_mv(self, dest):
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir(exist_ok=True)
+        real_mv = shutil.which("mv")
+        marker = self.base / "mv-failed.once"
+        wrapper = fakebin / "mv"
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$1" = "-Tf" ] && [ "$3" = "{dest}" ] '
+            f'&& [ ! -e "{marker}" ]; then\n'
+            f'  : > "{marker}"\n'
+            "  exit 1\n"
+            "fi\n"
+            f'exec "{real_mv}" "$@"\n')
+        wrapper.chmod(0o755)
+        self.env["PATH"] = f"{fakebin}:{os.environ['PATH']}"
+        return marker
+
+    def test_update_falla_al_activar_current_restaura_estado_previo(self):
+        cat_a = "hello\t1.0\t/nix/store/hello-a\n"
+        sid_a = self.make_snapshot("A", cat_a, '{ outputs = _: "A"; }\n')
+        self.run_update()
+        stable_a = (self.conf / "termux-flake" / "flake.nix").read_text()
+        reg_a = (self.conf / "flake-registry.json").read_text()
+        marker = self._install_failing_mv(str(self.conf / "current"))
+        cat_b = "hello\t2.0\t/nix/store/hello-b\n"
+        sid_b = self.make_snapshot("B", cat_b, '{ outputs = _: "B"; }\n')
+        r = self.run_update(expect_ok=False)
+        self.assertIn("activar el snapshot", r.stderr)
+        self.assertTrue(marker.exists())
+        self.assertEqual(self.current_snapshot_dir().name, sid_a)
+        self.assertEqual((self.conf / "termux-flake" / "flake.nix").read_text(),
+                         stable_a)
+        self.assertEqual((self.conf / "catalog.tsv").read_text(), cat_a)
+        self.assertEqual((self.conf / "flake-registry.json").read_text(), reg_a)
+        leftovers = [p.name for p in self.conf.iterdir()
+                     if p.name.startswith((".termux-flake.", ".flake-registry.",
+                                           ".catalog.tsv.", ".current."))]
+        self.assertEqual(leftovers, [])
+        # Reintento normal: activa B y deja ruta estable/catálogo coherentes.
+        self.env["PATH"] = os.environ["PATH"]
+        self.run_update()
+        self.assertEqual(self.current_snapshot_dir().name, sid_b)
+        self.assertEqual((self.conf / "termux-flake" / "flake.nix").read_text(),
+                         '{ outputs = _: "B"; }\n')
+        self.assertEqual((self.conf / "catalog.tsv").read_text(), cat_b)
+        self.assertNotEqual(sid_a, sid_b)
+
+    def test_update_falla_en_migracion_legacy_no_deja_estado_a_medias(self):
+        cat_a = "hello\t1.0\t/nix/store/hello-a\n"
+        self.make_snapshot("A", cat_a, '{ outputs = _: "A"; }\n')
+        reg_before = (self.conf / "flake-registry.json").read_text()
+        marker = self._install_failing_mv(str(self.conf / "current"))
+        r = self.run_update(expect_ok=False)
+        self.assertIn("activar el snapshot", r.stderr)
+        self.assertTrue(marker.exists())
+        self.assertFalse((self.conf / "current").exists()
+                         or (self.conf / "current").is_symlink())
+        self.assertTrue((self.conf / "catalog.tsv").is_file())
+        self.assertFalse((self.conf / "catalog.tsv").is_symlink())
+        self.assertEqual((self.conf / "catalog.tsv").read_text(),
+                         self.old_catalog)
+        self.assertEqual((self.conf / "termux-flake" / "flake.nix").read_text(),
+                         '{ desc = "old"; }\n')
+        self.assertEqual((self.conf / "flake-registry.json").read_text(),
+                         reg_before)
+        leftovers = [p.name for p in self.conf.iterdir()
+                     if p.name.startswith((".termux-flake.", ".flake-registry.",
+                                           ".catalog.tsv.", ".current."))]
+        self.assertEqual(leftovers, [])
+
+    def test_backup_flake_estable_si_cambian_plantillas_sin_flake_nix(self):
+        body = '{ outputs = _: { packages = "mismo"; }; }\n'
+        self.make_snapshot("A", "hello\t1\t/nix/store/a\n", body,
+                           extra_files={"templates/default/flake.nix": "v1\n"})
+        self.run_update()
+        self.make_snapshot("B", "hello\t2\t/nix/store/b\n", body,
+                           extra_files={"templates/default/flake.nix": "v2\n"})
+        self.run_update()
+        backups = sorted(self.conf.glob("legacy-stable-*/termux-flake"))
+        self.assertTrue(backups, "no se creó backup al cambiar solo plantillas")
+        self.assertTrue(any(
+            (p / "templates" / "default" / "flake.nix").is_file()
+            and (p / "templates" / "default" / "flake.nix").read_text() == "v1\n"
+            for p in backups))
+        self.assertEqual(
+            (self.conf / "termux-flake" / "templates" / "default" / "flake.nix").read_text(),
+            "v2\n")
 
 
 class PublishSharedAssetTests(unittest.TestCase):
