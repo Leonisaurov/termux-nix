@@ -370,7 +370,7 @@ PY
 fi
 [ -n "$assets_text" ] || die_net "no se pudo leer el Release $SOURCE_TAG tras reintentos"
 mapfile -t all_tars < <(printf '%s\n' "$assets_text" \
-  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$|^own-cache-$ARCH-[0-9]+\.tar\.gz$" | sort -V || true)
+  | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar(\.gz)?(\.part-[0-9]+)?$|^own-cache-$ARCH-[0-9]+\.tar(\.gz)?$" | sort -V || true)
 if [ ${#all_tars[@]} -eq 0 ]; then
   note "el Release no tiene tars del catálogo para $ARCH; nada que publicar"
   exit 0
@@ -419,16 +419,31 @@ for base in "${assets_ordered[@]}"; do
       cat "$parts_dir/$part" >> "$out"
       rm -f "$parts_dir/$part"
     done
-    if [ "$ok_parts" -eq 1 ] && tar -tzf "$out" >/dev/null 2>&1; then
-      downloaded=1
-      break
+    if [ "$ok_parts" -eq 1 ]; then
+      case "$base" in
+        *.tar.gz)
+          if tar -tzf "$out" >/dev/null 2>&1; then
+            downloaded=1
+            break
+          fi
+          ;;
+        *)
+          if tar -tf "$out" >/dev/null 2>&1; then
+            downloaded=1
+            break
+          fi
+          ;;
+      esac
     fi
     note "$base incompleto o corrupto (intento $attempt); se reintenta la descarga completa"
     sleep $((attempt * 10))
   done
   rm -rf "$parts_dir"
   [ "$downloaded" -eq 1 ] || die_net "no se pudo descargar el tar $base íntegro tras reintentos"
-  tar -xzf "$out" -C "$CACHE_ROOT"
+  case "$base" in
+    *.tar.gz) tar -xzf "$out" -C "$CACHE_ROOT" ;;
+    *) tar -xf "$out" -C "$CACHE_ROOT" ;;
+  esac
   rm -f "$out"
   CACHE_DIR=$CACHE_ROOT/cache
   if [ ! -d "$CACHE_DIR" ]; then
@@ -1035,6 +1050,22 @@ elif [ "$all_processed" -eq 1 ]; then
 else
   note "índice parcial: sin firma de metadatos hasta completar los tars"
 fi
+inventory_file=''
+inventory_uploaded=0
+if [ "$all_processed" -eq 1 ]; then
+  # Inventario compacto firmado de paths publicados (M21/perf): build-catalog
+  # lo descarga una vez y evita cientos/miles de GET narinfo.
+  inventory_file=$WORK/inventory-$ARCH.json
+  rm -f "$inventory_file" "$inventory_file.sig"
+  python3 "$SCRIPT_DIR/cache-inventory.py" build \
+    --index-dir "$INDEX" --arch "$ARCH" --out "$inventory_file" >/dev/null \
+    || die "no se pudo construir el inventario de la cache"
+  if [ -n "${METADATA_KEY_FILE:-}" ]; then
+    bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" "$inventory_file"
+  else
+    note "AVISO: sin METADATA_KEY_FILE; inventario sin firmar (no se publica)"
+  fi
+fi
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$NARINFO_INDEX_TAR.tmp" -C "$INDEX" .
 if [ -f "$NARINFO_INDEX_TAR" ] && cmp -s "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"; then
   note "el índice no cambió; no se re-publica"
@@ -1043,6 +1074,10 @@ else
   mv "$NARINFO_INDEX_TAR.tmp" "$NARINFO_INDEX_TAR"
   upload_files=("$NARINFO_INDEX_TAR" "$STATE_FILE")
   if [ "$all_processed" -eq 1 ]; then
+    if [ -n "$inventory_file" ] && [ -f "$inventory_file.sig" ]; then
+      upload_files+=("$inventory_file" "$inventory_file.sig")
+      inventory_uploaded=1
+    fi
     # Los assets del Release son compartidos por las dos arquitecturas:
     # catálogo y snapshot deben llevar $ARCH en el nombre o una publicación
     # concurrente de x86_64 y aarch64 se pisa y falla (HTTP 404/422).
@@ -1081,6 +1116,14 @@ else
     sleep $((attempt * 10))
   done
   [ "$ok" -eq 1 ] || die_net "no se pudo subir/verificar el índice acumulado"
+fi
+# Si el índice no cambió pero faltaba el inventario firmado (rollout o
+# re-ejecución), se sube igualmente para que Pages lo sirva de forma atómica.
+if [ "$all_processed" -eq 1 ] && [ "$inventory_uploaded" -eq 0 ] \
+    && [ -n "$inventory_file" ] && [ -f "$inventory_file.sig" ]; then
+  upload_release_assets "$SOURCE_TAG" "$inventory_file" "$inventory_file.sig" \
+    && verify_uploaded_assets "$SOURCE_TAG" "$inventory_file" "$inventory_file.sig" \
+    || die_net "no se pudo publicar/verificar inventory-$ARCH.json"
 fi
 
 # Histórico reproducible: se guarda una copia direccionada por id del

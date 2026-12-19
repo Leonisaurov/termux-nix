@@ -56,9 +56,10 @@ jobs:
           python3 -m py_compile scripts/remote_flake_lib.py \
             scripts/gen-remote-flake.py scripts/prune-snapshots.py \
             scripts/audit-retention.py scripts/verify-pins.py \
-            scripts/site-data.py
+            scripts/site-data.py scripts/cache-inventory.py
           python3 -m unittest tests.test_cache_index tests.test_snapshot_update \
-            tests.test_remote_flake tests.test_retention_audit tests.test_site -v
+            tests.test_remote_flake tests.test_retention_audit tests.test_site \
+            tests.test_cache_inventory -v
 
   publish:
     needs: validate
@@ -88,6 +89,11 @@ jobs:
           NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
           echo "$NIX_BIN" >> "$GITHUB_PATH"
           "$NIX_BIN/nix" --version
+
+      - name: Instalar zstd para validar/indexar NAR zstd
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd
 
       - name: API rate limit (antes)
         run: |

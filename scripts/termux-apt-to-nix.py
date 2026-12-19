@@ -234,6 +234,9 @@ def main() -> int:
     ap.add_argument("--seed", action="append", default=[])
     ap.add_argument("--all", action="store_true", help="seleccionar todo el catálogo")
     ap.add_argument("--out-dir", required=True, type=Path)
+    ap.add_argument("--recipe-version", type=int, choices=(1, 2), default=1,
+                    help="versión de receta de extracción (1=histórica, "
+                         "2=mv sin copiar; cambia store paths solo si se elige 2)")
     args = ap.parse_args()
 
     packages = parse_packages(args.index)
@@ -355,6 +358,10 @@ def main() -> int:
             "description": pkg.get("Description", ""),
             "homepage": pkg.get("Homepage", ""),
         }
+        if args.recipe_version == 2:
+            # Campo opt-in: ausente en el catálogo histórico v1 para no
+            # alterar su manifiesto ni sus store paths.
+            manifest[name]["recipe_version"] = 2
 
     broken_owners = {v["package"] for v in version_violations}
     for bname in broken_owners:
@@ -382,7 +389,8 @@ def main() -> int:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "packages.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    (args.out_dir / "default.nix").write_text(DEFAULT_NIX)
+    (args.out_dir / "default.nix").write_text(
+        DEFAULT_NIX_V2 if args.recipe_version == 2 else DEFAULT_NIX)
     report = {
         "arch": args.arch,
         "seeds": args.seed,
@@ -458,6 +466,23 @@ let
 in
 built
 """
+
+
+# Receta v2 (opt-in): extrae el .deb en $out/.deb y MUEVE (rename en el mismo
+# filesystem) las entradas del prefijo a $out en vez de copiarlas con cp -a;
+# así no se duplica la escritura del payload. Cambia el texto del builder y
+# por tanto el store path, por eso v1 sigue siendo el default histórico y v2
+# solo se usa en catálogos nuevos/explícitos (nunca se reescribe main).
+DEFAULT_NIX_V2 = DEFAULT_NIX.replace(
+    """          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then
+            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/
+            rm -rf $out/.deb/data/data/com.termux/files/usr
+          fi""",
+    """          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then
+            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\
+              -maxdepth 1 -exec mv -t $out -- {} +
+          fi""")
+assert DEFAULT_NIX_V2 != DEFAULT_NIX
 
 
 if __name__ == "__main__":

@@ -27,6 +27,26 @@ for arch in x86_64 aarch64; do
   else
     echo "pages: sin índice para $arch todavía" >&2
   fi
+  # Inventario compacto firmado (M21/perf): build-catalog lo descarga una vez
+  # desde Pages y sustituye las consultas HTTP narinfo individuales. Si la
+  # publicación aún no lo ha subido, no se copia (el fallback de
+  # prepare-remote-inventory.sh usa el manifest firmado + narinfo-index).
+  rm -f "$tmp/inventory-$arch.json" "$tmp/inventory-$arch.json.sig"
+  if gh release download "$tag" --repo "$repo" --dir "$tmp" --clobber \
+      --pattern "inventory-$arch.json" \
+      --pattern "inventory-$arch.json.sig" 2>/dev/null; then
+    if python3 "$root/scripts/cache-inventory.py" verify \
+        --inventory "$tmp/inventory-$arch.json" \
+        --sig "$tmp/inventory-$arch.json.sig" \
+        --pubkey "$root/keys/catalog-metadata.pub.pem" --arch "$arch" \
+        >/dev/null 2>&1; then
+      cp "$tmp/inventory-$arch.json" "$dest/cache/$arch/inventory.json"
+      cp "$tmp/inventory-$arch.json.sig" "$dest/cache/$arch/inventory.json.sig"
+      echo "pages: cache/$arch con inventario firmado" >&2
+    else
+      echo "pages: AVISO: inventario-$arch.json inválido o sin firma válida; no se publica" >&2
+    fi
+  fi
 done
 
 # Flake agregador remoto multiarch vigente (si ya está publicado en

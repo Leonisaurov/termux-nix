@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Genera una expresión Nix híbrida para instanciar solo un lote del catálogo.
+
+Problema que resuelve (optimización de instanciación): el ``default.nix``
+histórico define cada derivación con ``builtins.fetchurl``; al evaluar un
+paquete nuevo, Nix fuerza también las derivaciones de TODO su cierre y por
+tanto descarga (secuencialmente, durante la evaluación) los ``.deb`` de cientos
+de dependencias ya publicadas, aunque sus salidas estén en la binary cache.
+
+La expresión híbrida reutiliza el grafo de derivaciones reconstruido offline
+por ``gen-flake.py`` (el mismo que usa el flake perezoso) para representar las
+dependencias ya publicadas como *fachadas* perezosas (``builtins.toFile`` del
+``.drv`` + ``builtins.appendContext`` al outPath publicado). El hash
+``hashDerivationModulo`` de una fachada es idéntico al de la derivación
+original, así que:
+
+- los paquetes del lote siguen siendo derivaciones reales ``importDeb`` que
+  Nix construye/sustituye con los mismos outPaths y la misma receta;
+- solo se evalúan/descargan los ``.deb`` de los paquetes del lote (previa
+  prefetch paralela opcional);
+- no se toca el store publicado ni se cambian store paths.
+
+Las fachadas solo se usan para dependencias cuyo outPath reconstruido ya está
+en el inventario remoto firmado (``--inventory``). Cualquier dependencia no
+publicada cae al camino antiguo (derivación real).
+
+Uso:
+    scripts/gen-batch-nix.py --packages-json packages.json --arch x86_64 \
+        --inventory inventory-x86_64.json --batch-file batch.txt \
+        --out-dir DIR
+Escribe DIR/hybrid.nix y DIR/facades.json. Imprime resumen JSON.
+"""
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+
+def load_gen_flake():
+    script = Path(__file__).resolve().with_name("gen-flake.py")
+    spec = importlib.util.spec_from_file_location("gen_flake", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def closure_names(packages: dict, roots: list[str]) -> set[str]:
+    seen: set[str] = set()
+    stack = list(roots)
+    while stack:
+        name = stack.pop()
+        if name in seen:
+            continue
+        pkg = packages.get(name)
+        if pkg is None:
+            raise SystemExit(f"gen-batch-nix: dependencia ausente del manifiesto: {name}")
+        seen.add(name)
+        for dep in pkg.get("depends", []):
+            if dep == name:
+                continue
+            if dep not in seen:
+                stack.append(dep)
+    return seen
+
+
+def inventory_hashes(path: Path) -> set[str]:
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    paths = doc.get("paths")
+    if not isinstance(paths, dict):
+        raise SystemExit(f"gen-batch-nix: inventario inválido: {path}")
+    return set(paths)
+
+
+HYBRID_NIX = '''\
+let
+  prefix = "{prefix}";
+  spec = builtins.fromJSON (builtins.readFile ./packages.json);
+  facadeData = builtins.fromJSON (builtins.readFile ./facades.json);
+  batchNames = [ {batch_names} ];
+
+  # Fachada perezosa de un paquete ya publicado (misma técnica que el flake
+  # perezoso de gen-flake.py): materializa el .drv de la cadena con
+  # builtins.toFile y devuelve un derivation-like con outPath + contexto al
+  # .drv, sin evaluar fetchurl ni .deb.
+  mkFacade = name: p:
+    let
+      depDrvs = map (d: (mkFacade d facadeData.${{d}}).drvPath) p.deps;
+      drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
+        (builtins.toFile (p.name + ".drv") p.drvContent);
+      outPathWithContext = builtins.seq drvPathForced
+        (builtins.appendContext p.outPath {{
+          ${{p.drvPath}} = {{ outputs = [ "out" ]; }};
+        }});
+    in {{
+      type = "derivation";
+      name = p.name;
+      pname = p.pname;
+      version = p.version;
+      system = p.system;
+      outputs = [ "out" ];
+      outputName = "out";
+      outPath = outPathWithContext;
+      drvPath = drvPathForced;
+    }};
+
+  facadePkgs = builtins.mapAttrs mkFacade facadeData;
+
+  importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ], ... }}:
+    let
+      # Nix rechaza ':' y '~' en nombres de store path (p. ej. 1:2.3, 0.13~dev).
+      safeVersion = builtins.replaceStrings [ ":" "~" ] [ "_" "_" ] version;
+      deb = builtins.fetchurl {{
+        inherit url sha256;
+        name = "termux-${{pname}}-${{safeVersion}}-${{arch}}.deb";
+      }};
+      depPaths = map (d: "${{built.${{d}}}}") depends;
+    in
+    derivation {{
+      name = "termux-${{pname}}-${{safeVersion}}-${{arch}}";
+      inherit system;
+      PATH = "${{prefix}}/bin";
+      builder = "${{prefix}}/bin/bash";
+      args = [
+        "-c"
+        ''
+          set -e
+          mkdir -p $out
+          ${{prefix}}/bin/dpkg-deb -x ${{deb}} $out/.deb
+__EXTRACT_BLOCK__
+          if [ -n "$(find $out/.deb -mindepth 1 ! -type d -print -quit 2>/dev/null)" ]; then
+            echo "ERROR: payload fuera de ${{prefix}}:" >&2
+            find $out/.deb -mindepth 1 ! -type d | head -50 >&2
+            exit 1
+          fi
+          rm -rf $out/.deb
+          mkdir -p $out/nix-support/control
+          ${{prefix}}/bin/dpkg-deb -e ${{deb}} $out/nix-support/control
+          printf 'pkg=%s\\nversion=%s\\narch=%s\\nurl=%s\\nsha256=%s\\n' \\
+            ${{pname}} ${{version}} ${{arch}} ${{url}} ${{sha256}} > $out/nix-support/termux-meta
+          printf '%s\\n' ${{builtins.concatStringsSep " " depPaths}} > $out/nix-support/termux-deps
+        ''
+      ];
+    }};
+
+  built = builtins.mapAttrs (name: p:
+    if builtins.elem name batchNames then importDeb p
+    else if builtins.hasAttr name facadePkgs then facadePkgs.${{name}}
+    else importDeb p) spec;
+in
+built
+'''
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--packages-json", required=True, type=Path)
+    ap.add_argument("--arch", required=True)
+    ap.add_argument("--inventory", required=True, type=Path)
+    ap.add_argument("--batch-file", required=True, type=Path)
+    ap.add_argument("--out-dir", required=True, type=Path)
+    ap.add_argument("--prefix", default="/data/data/com.termux/files/usr")
+    args = ap.parse_args(argv)
+
+    packages = json.loads(args.packages_json.read_text(encoding="utf-8"))
+    batch = [line.strip() for line in args.batch_file.read_text().splitlines()
+             if line.strip()]
+    if not batch:
+        raise SystemExit("gen-batch-nix: lote vacío")
+    missing = [n for n in batch if n not in packages]
+    if missing:
+        raise SystemExit(f"gen-batch-nix: paquetes ausentes: {missing}")
+    closure = closure_names(packages, batch)
+    subset = {name: packages[name] for name in sorted(closure)}
+    gen = load_gen_flake()
+    system = f"{args.arch}-android"
+    drvs = gen.reconstruct(subset, system)
+    published = inventory_hashes(args.inventory)
+    facades = {}
+    facade_names = []
+    actual_names = []
+    for name in sorted(closure):
+        info = drvs[name]
+        pkg = subset[name]
+        is_batch = name in batch
+        hash_part = info["out_path"].rsplit("/", 1)[-1].split("-", 1)[0]
+        if not is_batch and hash_part in published:
+            facade_names.append(name)
+        else:
+            actual_names.append(name)
+        facades[name] = {
+            "name": info["name"],
+            "drvPath": info["drv_path"],
+            "outPath": info["out_path"],
+            "drvContent": info["drv_content"],
+            "pname": pkg.get("pname", name),
+            "version": pkg.get("version", ""),
+            "system": system,
+            "deps": list(pkg.get("depends", [])),
+        }
+    # Las fachadas usadas por un paquete real deben tener todas sus deps en
+    # facadeData (closure ya las incluye); si una fachada dependiera de un
+    # paquete del lote (ciclo raro), se degrada a real para no materializar
+    # una fachada cuyo hijo no existe.
+    changed = True
+    real_set = set(actual_names)
+    while changed:
+        changed = False
+        for name in list(facade_names):
+            if any(d in real_set for d in subset[name].get("depends", [])):
+                facade_names.remove(name)
+                actual_names.append(name)
+                real_set.add(name)
+                changed = True
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    # Copia/lectura de manifiesto: hybrid.nix lo lee relativo a su dir.
+    (args.out_dir / "packages.json").write_text(
+        json.dumps(subset, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8")
+    (args.out_dir / "facades.json").write_text(
+        json.dumps(facades, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8")
+    recipe_versions = {int(subset[n].get("recipe_version", 1)) for n in batch}
+    if len(recipe_versions) > 1:
+        raise SystemExit(
+            "gen-batch-nix: lote con recetas mezcladas: "
+            f"{sorted(recipe_versions)} (reconvierte el manifiesto completo)")
+    recipe_version = next(iter(recipe_versions), 1)
+    extract_block = (
+        "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
+        "            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\\n"
+        "              -maxdepth 1 -exec mv -t $out -- {} +\n"
+        "          fi"
+        if recipe_version == 2 else
+        "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
+        "            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\n"
+        "            rm -rf $out/.deb/data/data/com.termux/files/usr\n"
+        "          fi"
+    )
+    nix = HYBRID_NIX.format(
+        prefix=args.prefix,
+        batch_names=" ".join(json.dumps(n) for n in batch),
+    ).replace("__EXTRACT_BLOCK__", extract_block)
+    (args.out_dir / "hybrid.nix").write_text(nix, encoding="utf-8")
+    summary = {
+        "batch": len(batch),
+        "closure": len(closure),
+        "facades": len(facade_names),
+        "actual": len(actual_names),
+        "facade_packages": sorted(facade_names),
+    }
+    print(json.dumps({k: v for k, v in summary.items()
+                      if k != "facade_packages"}, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

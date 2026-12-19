@@ -47,6 +47,16 @@ index=
 out_dir=
 key_file=
 cache_url=
+substituter_args=()
+remote_inventory=
+remote_inventory_sig=
+remote_inventory_pubkey=
+prefetch_jobs=0
+compression=xz
+compression_level=''
+parallel_compression=''
+recipe_version=1
+metrics_out=
 done_file=
 failed_file=
 state_file=
@@ -71,6 +81,30 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --key-file FILE    clave secreta ed25519 para firmar (default: efímera)
   --cache-url URL    cache ya publicada (http(s)://, file:// o DIR) de la que
                      sustituir dependencias y que define los narinfos existentes
+  --substituter URL  substituter adicional (repetible); se combina con
+                     --cache-url en nix.conf sin perder la cache remota cuando
+                     existe una cache local parcial del run
+  --remote-inventory FILE
+                     inventario firmado de paths publicados (cache-inventory.py)
+                     descargado una vez; sustituye las consultas HTTP por
+                     narinfo y permite exportar solo los paths nuevos con
+                     nix copy --no-recursive (semilla temporal de narinfos
+                     referenciados)
+  --remote-inventory-sig FILE --remote-inventory-pubkey FILE
+                     si se indican, verifican la firma Ed25519 del inventario
+  --prefetch-jobs N  prefetch paralelo de .deb del lote antes de instanciar
+                     (0 desactiva; default 0)
+  --compression xz|zstd
+                     compresión de NAR nuevos al exportar a la cache local
+                     (default xz; los NAR históricos no se recomprimen)
+  --compression-level N
+                     nivel de compresión Nix (0-9; -1 default)
+  --parallel-compression true|false
+                     parallel-compression de Nix 2.36 para zstd/xz
+  --metrics-out FILE escribe métricas estructuradas JSON del lote
+  --recipe-version 1|2
+                     receta del conversor (default 1 histórica; 2 mueve en
+                     vez de copiar y cambia store paths: solo catálogos nuevos)
   --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv); cada
                      entrada guarda versión, sha256 del .deb, revisión del
                      conversor y store paths de dependencias
@@ -107,6 +141,16 @@ while [ $# -gt 0 ]; do
     --prefix) prefix=${2-}; shift 2 ;;
     --key-file) key_file=${2-}; shift 2 ;;
     --cache-url) cache_url=${2-}; shift 2 ;;
+    --substituter) substituter_args+=("${2-}"); shift 2 ;;
+    --remote-inventory) remote_inventory=${2-}; shift 2 ;;
+    --remote-inventory-sig) remote_inventory_sig=${2-}; shift 2 ;;
+    --remote-inventory-pubkey) remote_inventory_pubkey=${2-}; shift 2 ;;
+    --prefetch-jobs) prefetch_jobs=${2-}; shift 2 ;;
+    --compression) compression=${2-}; shift 2 ;;
+    --compression-level) compression_level=${2-}; shift 2 ;;
+    --parallel-compression) parallel_compression=${2-}; shift 2 ;;
+    --recipe-version) recipe_version=${2-}; shift 2 ;;
+    --metrics-out) metrics_out=${2-}; shift 2 ;;
     --done-file) done_file=${2-}; shift 2 ;;
     --state-file) state_file=${2-}; shift 2 ;;
     --failed-file) failed_file=${2-}; shift 2 ;;
@@ -140,8 +184,25 @@ esac
 [[ "$max_packages" =~ ^[1-9][0-9]*$ ]] || die "--max-packages debe ser un entero positivo"
 [[ "$offset" =~ ^[0-9]+$ ]] || die "--offset debe ser un entero no negativo"
 [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
+[[ "$prefetch_jobs" =~ ^[0-9]+$ ]] || die "--prefetch-jobs debe ser un entero >= 0"
+case "$recipe_version" in 1|2) ;; *) die "--recipe-version debe ser 1 o 2" ;; esac
+case "$compression" in xz|zstd) ;; *) die "--compression debe ser xz o zstd" ;; esac
+if [ -n "$compression_level" ] && ! [[ "$compression_level" =~ ^-?[0-9]+$ ]]; then
+  die "--compression-level debe ser un entero"
+fi
+if [ -n "$parallel_compression" ]; then
+  case "$parallel_compression" in true|false) ;; *) die "--parallel-compression debe ser true o false" ;; esac
+fi
 if [ -n "$key_file" ] && [ ! -f "$key_file" ]; then
   die "no existe la clave: $key_file"
+fi
+if [ -n "$remote_inventory_sig" ] || [ -n "$remote_inventory_pubkey" ]; then
+  [ -n "$remote_inventory" ] || die "--remote-inventory-sig/--remote-inventory-pubkey requieren --remote-inventory"
+  [ -n "$remote_inventory_sig" ] && [ -n "$remote_inventory_pubkey" ] \
+    || die "--remote-inventory-sig y --remote-inventory-pubkey van juntos"
+fi
+if [ -n "$remote_inventory" ] && [ ! -f "$remote_inventory" ]; then
+  die "no existe --remote-inventory: $remote_inventory"
 fi
 
 command -v python3 >/dev/null || die "falta python3 en PATH"
@@ -174,6 +235,30 @@ state_file=${state_file:-$out_dir/catalog-state-$arch.json}
 # cualquier edición del archivo.
 converter_rev=$(python3 "$repo_root/scripts/termux-apt-to-nix.py" --semantics-rev)
 
+# Inventario remoto: se valida una sola vez y se carga en memoria (hashPart ->
+# path) para sustituir cientos/miles de GET narinfo por consultas locales.
+declare -A REMOTE_INV=()
+if [ -n "$remote_inventory" ]; then
+  if [ -n "$remote_inventory_sig" ]; then
+    python3 "$repo_root/scripts/cache-inventory.py" verify \
+      --inventory "$remote_inventory" --sig "$remote_inventory_sig" \
+      --pubkey "$remote_inventory_pubkey" --arch "$arch" >/dev/null \
+      || die "inventario remoto inválido o firma incorrecta: $remote_inventory"
+  else
+    python3 "$repo_root/scripts/cache-inventory.py" verify \
+      --inventory "$remote_inventory" --arch "$arch" --unsigned >/dev/null \
+      || die "inventario remoto inválido (estructura): $remote_inventory"
+  fi
+  python3 "$repo_root/scripts/cache-inventory.py" paths \
+    --inventory "$remote_inventory" --arch "$arch" \
+    > "$work_dir/remote-inventory.tsv" \
+    || die "no se pudo cargar el inventario remoto"
+  while IFS=$'\t' read -r h _p; do
+    [ -n "$h" ] && REMOTE_INV[$h]=1
+  done < "$work_dir/remote-inventory.tsv"
+  echo "== inventario remoto cargado: ${#REMOTE_INV[@]} paths publicados"
+fi
+
 join_spaces() {
   local out= item
   for item in "$@"; do
@@ -183,6 +268,147 @@ join_spaces() {
 }
 
 new_paths=()
+batch_names=()
+built_outputs=()
+batch_size=0
+closure_paths=0
+avoided_paths=0
+prefetch_metrics_file=
+seed_metrics_file=
+cleanup_metrics_file=
+facade_summary_file=
+TOTAL_START_MS=$(date +%s%3N)
+PHASES_FILE=$work_dir/metrics-phases.tsv
+: > "$PHASES_FILE"
+PHASE_T0=$TOTAL_START_MS
+now_ms() { date +%s%3N; }
+phase_mark() { # nombre
+  local now ms
+  now=$(now_ms)
+  ms=$((now - PHASE_T0))
+  printf '%s\t%s\n' "$1" "$ms" >> "$PHASES_FILE"
+  PHASE_T0=$now
+}
+
+write_metrics() {
+  [ -n "$metrics_out" ] || return 0
+  local total_ms=$(( $(now_ms) - TOTAL_START_MS ))
+  M_ARCH="$arch" \
+  M_BATCH_SIZE="${#batch_names[@]}" \
+  M_BUILT="${#built_outputs[@]}" \
+  M_FAILED="$(wc -l < "$work_dir/batch-failed.txt" 2>/dev/null || echo 0)" \
+  M_CLOSURE="$closure_paths" \
+  M_NEW="${#new_paths[@]}" \
+  M_AVOIDED="$avoided_paths" \
+  M_TOTAL_MS="$total_ms" \
+  M_COMPRESSION="$compression" \
+  M_COMPRESSION_LEVEL="${compression_level:--1}" \
+  M_PARALLEL_COMPRESSION="${parallel_compression:-auto}" \
+  M_PREFETCH_JOBS="$prefetch_jobs" \
+  M_RECIPE_VERSION="$recipe_version" \
+  M_REMOTE_INVENTORY="$remote_inventory" \
+  M_CACHE_URL="$cache_url" \
+  M_PREFETCH_FILE="$prefetch_metrics_file" \
+  M_SEED_FILE="$seed_metrics_file" \
+  M_CLEANUP_FILE="$cleanup_metrics_file" \
+  M_FACADE_FILE="$facade_summary_file" \
+  python3 - "$metrics_out" "$PHASES_FILE" "$cache_dir" "$arch" <<'PY'
+import json, os, sys
+from pathlib import Path
+
+out, phases_file, cache_dir, arch = sys.argv[1:5]
+env = os.environ
+
+def load_json(path, default=None):
+    if not path:
+        return default
+    p = Path(path)
+    if not p.is_file():
+        return default
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+phases = {}
+p = Path(phases_file)
+if p.is_file():
+    for line in p.read_text().splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2 and parts[1].isdigit():
+            phases[parts[0]] = int(parts[1])
+
+def field(text, name):
+    for line in text.splitlines():
+        if line.startswith(name + ": "):
+            return line[len(name) + 2:].strip()
+    return ""
+
+narinfos = 0
+by_comp = {}
+file_bytes = 0
+cache_root = Path(cache_dir)
+if cache_root.is_dir():
+    for info in cache_root.glob("*.narinfo"):
+        narinfos += 1
+        text = info.read_text(errors="replace")
+        comp = field(text, "Compression") or "bzip2"
+        row = by_comp.setdefault(comp, {"paths": 0, "file_bytes": 0})
+        row["paths"] += 1
+        try:
+            size = int(field(text, "FileSize") or 0)
+        except ValueError:
+            size = 0
+        row["file_bytes"] += size
+        file_bytes += size
+
+inv = env.get("M_REMOTE_INVENTORY", "")
+inv_source = None
+if inv:
+    sibling = Path(inv).with_name(f"inventory-source-{arch}.json")
+    if not sibling.is_file():
+        sibling = Path(inv).with_name("inventory-source.json")
+    inv_source = load_json(str(sibling))
+
+prefetch = load_json(env.get("M_PREFETCH_FILE", ""))
+if prefetch:
+    prefetch = {k: prefetch.get(k) for k in
+                ("jobs", "packages", "ok", "failed", "reused", "seconds",
+                 "sum_seconds", "bytes")}
+doc = {
+    "schema": 1,
+    "arch": env.get("M_ARCH", arch),
+    "batch_size": int(env.get("M_BATCH_SIZE", "0") or 0),
+    "built": int(env.get("M_BUILT", "0") or 0),
+    "failed": int(env.get("M_FAILED", "0") or 0),
+    "closure_paths": int(env.get("M_CLOSURE", "0") or 0),
+    "new_paths": int(env.get("M_NEW", "0") or 0),
+    "dedup_avoided_paths": int(env.get("M_AVOIDED", "0") or 0),
+    "remote_inventory_used": bool(inv),
+    "remote_inventory_source": inv_source,
+    "cache_narinfos": narinfos,
+    "cache_nar_file_bytes": file_bytes,
+    "cache_by_compression": by_comp,
+    "compression": env.get("M_COMPRESSION", "xz"),
+    "compression_level": env.get("M_COMPRESSION_LEVEL", "-1"),
+    "parallel_compression": env.get("M_PARALLEL_COMPRESSION", "auto"),
+    "prefetch_jobs": int(env.get("M_PREFETCH_JOBS", "0") or 0),
+    "recipe_version": int(env.get("M_RECIPE_VERSION", "1") or 1),
+    "prefetch": prefetch,
+    "seed": load_json(env.get("M_SEED_FILE", "")),
+    "cleanup": load_json(env.get("M_CLEANUP_FILE", "")),
+    "facade": load_json(env.get("M_FACADE_FILE", "")),
+    "phases_ms": phases,
+    "total_ms": int(env.get("M_TOTAL_MS", "0") or 0),
+    "cache_url": env.get("M_CACHE_URL", ""),
+}
+target = Path(out)
+target.parent.mkdir(parents=True, exist_ok=True)
+tmp = target.with_name(target.name + f".tmp.{os.getpid()}")
+tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+os.replace(tmp, target)
+PY
+}
 
 write_batch_env() {
   {
@@ -200,7 +426,9 @@ write_batch_env() {
 
 echo "== catálogo completo ($arch)"
 python3 "$repo_root/scripts/termux-apt-to-nix.py" \
-  --index "$index" --arch "$arch" --all --out-dir "$catalog_dir"
+  --index "$index" --arch "$arch" --all --recipe-version "$recipe_version" \
+  --out-dir "$catalog_dir"
+phase_mark convert
 
 # Pendientes según huella (versión, sha256, conversor, store paths de
 # dependencias) y estado global; el lote son los primeros --max-packages.
@@ -256,6 +484,7 @@ else
   mapfile -t pending_names < "$work_dir/pending-names.txt"
   mapfile -t batch_names < "$work_dir/batch-names.txt"
 fi
+phase_mark select
 if [ -s "$work_dir/batch-reasons.tsv" ]; then
   echo "== motivos del lote (primeros 15)"
   head -15 "$work_dir/batch-reasons.tsv"
@@ -276,13 +505,21 @@ export NIX_LOG_DIR=$work_dir/nix-log
 export NIX_CONF_DIR=$work_dir/nix-conf
 mkdir -p "$NIX_STATE_DIR" "$NIX_LOG_DIR" "$NIX_CONF_DIR"
 
-substituters_url=
+substituters_list=()
 if [ -n "$cache_url" ]; then
   case "$cache_url" in
-    http://*|https://*|file://*) substituters_url=$cache_url ;;
-    *) substituters_url=file://$cache_url ;;
+    http://*|https://*|file://*) substituters_list+=("$cache_url") ;;
+    *) substituters_list+=("file://$cache_url") ;;
   esac
 fi
+for _sub in "${substituter_args[@]}"; do
+  [ -n "$_sub" ] || continue
+  case "$_sub" in
+    http://*|https://*|file://*) substituters_list+=("$_sub") ;;
+    *) substituters_list+=("file://$_sub") ;;
+  esac
+done
+substituters_url=$(join_spaces "${substituters_list[@]}")
 
 {
   cat <<EOF
@@ -318,6 +555,15 @@ EOF
         "$(tr '\n' ' ' < "$out_dir/trusted-public-keys.txt")"
     fi
   fi
+  # Compresión de NAR nuevos en la cache local (los históricos ya tienen su
+  # narinfo y no se recomprimen; solo afecta a nix copy de paths nuevos).
+  printf 'compression = %s\n' "$compression"
+  if [ -n "$compression_level" ]; then
+    printf 'compression-level = %s\n' "$compression_level"
+  fi
+  if [ -n "$parallel_compression" ]; then
+    printf 'parallel-compression = %s\n' "$parallel_compression"
+  fi
 } > "$NIX_CONF_DIR/nix.conf"
 
 # Inicializa el store lógico antes de tocar claves o derivaciones.
@@ -339,10 +585,44 @@ nix key convert-secret-to-public < "$secret_key" > "$public_key"
 if [ "${#batch_names[@]}" -eq 0 ]; then
   echo "== nada pendiente: el checkpoint está al día"
   write_batch_env
+  write_metrics
   exit 0
 fi
 
+# Prefetch paralelo de los .deb del lote: evita que builtins.fetchurl los
+# descargue secuencialmente durante la evaluación. Solo afecta a rendimiento;
+# el nombre y hash fijos del path son los mismos que usa fetchurl.
+if [ "$prefetch_jobs" -gt 0 ]; then
+  echo "== prefetch de .deb del lote (jobs=$prefetch_jobs)"
+  printf '%s\n' "${batch_names[@]}" > "$work_dir/batch-names.txt"
+  prefetch_metrics_file=$work_dir/prefetch-metrics.json
+  python3 "$repo_root/scripts/prefetch-debs.py" \
+    --packages-json "$catalog_dir/packages.json" --arch "$arch" \
+    --batch-file "$work_dir/batch-names.txt" --jobs "$prefetch_jobs" \
+    --metrics-out "$prefetch_metrics_file" \
+    || die "falló el prefetch paralelo de .deb"
+  phase_mark prefetch
+fi
+
 echo "== instanciar lote (${#batch_names[@]})"
+# Expresión híbrida: si hay inventario remoto, las dependencias ya publicadas
+# se representan como fachadas perezosas (mismo outPath/hashInput que la
+# derivación original) y solo el lote se evalúa con importDeb/fetchurl.
+batch_nix_file=$catalog_dir/default.nix
+if [ -n "$remote_inventory" ]; then
+  printf '%s\n' "${batch_names[@]}" > "$work_dir/batch-names.txt"
+  mkdir -p "$work_dir/batch-nix"
+  python3 "$repo_root/scripts/gen-batch-nix.py" \
+    --packages-json "$catalog_dir/packages.json" --arch "$arch" \
+    --inventory "$remote_inventory" --batch-file "$work_dir/batch-names.txt" \
+    --out-dir "$work_dir/batch-nix" \
+    > "$work_dir/batch-nix-summary.json" \
+    || die "no se pudo generar la expresión híbrida del lote"
+  cp "$work_dir/batch-nix-summary.json" "$work_dir/facade-summary.json"
+  facade_summary_file=$work_dir/facade-summary.json
+  batch_nix_file=$work_dir/batch-nix/hybrid.nix
+  cat "$facade_summary_file"
+fi
 # Solo se instancia el lote: instanciar los 3049 pendientes tarda decenas de
 # minutos en el runner. -A no vale para nombres con punto (aspnetcore-
 # runtime-10.0 se interpretaría como selección anidada), así que se selecciona
@@ -351,8 +631,9 @@ batch_expr='['
 for name in "${batch_names[@]}"; do batch_expr+=" \"$name\""; done
 batch_expr+=' ]'
 nix-instantiate --expr \
-  "let c = import $catalog_dir/default.nix; in map (n: c.\${n}) $batch_expr" \
+  "let c = import $batch_nix_file; in map (n: c.\${n}) $batch_expr" \
   > "$work_dir/batch-drvs.txt"
+phase_mark instantiate
 mapfile -t batch_drvs < "$work_dir/batch-drvs.txt"
 batch_size=${#batch_names[@]}
 [ "${#batch_drvs[@]}" -eq "$batch_size" ] \
@@ -381,6 +662,7 @@ for ((i = 0; i < batch_size; i++)); do
     printf '%s\n' "${batch_names[$i]}" >> "$work_dir/batch-failed.txt"
   fi
 done
+phase_mark realise
 echo "construidos ${#built_outputs[@]}/$batch_size (fallidos $(wc -l < "$work_dir/batch-failed.txt"))"
 # Cierre completo de lo construido: outputs del lote, dependencias y .deb.
 if [ ${#built_outputs[@]} -gt 0 ]; then
@@ -457,6 +739,7 @@ python3 "$repo_root/scripts/catalog-checkpoint.py" record \
   --done-file "$done_file" --arch "$arch" \
   --converter-rev "$converter_rev" \
   --realised "$work_dir/batch-realised.tsv"
+phase_mark checkpoint
 
 # Cache remota: solo se firma y publica lo que aún no tiene narinfo allí.
 # Para cache local se toma una foto ANTES de copiar nada: si --cache-url es el
@@ -488,6 +771,10 @@ if [ -n "$cache_url" ]; then
 fi
 cache_has() {
   local hash=$1
+  if [ -n "$remote_inventory" ]; then
+    [ -n "${REMOTE_INV[$hash]:-}" ]
+    return
+  fi
   [ -n "$cache_url" ] || return 1
   if [ -n "$remote_snapshot" ]; then
     grep -qxF "$hash" "$remote_snapshot"
@@ -511,9 +798,18 @@ for out in "${built_outputs[@]}"; do basename "$out" | cut -d- -f1; done \
   | sort -u > "$work_dir/batch-hashes.txt"
 awk -F'\t' '{ n=$2; sub(/.*\//, "", n); sub(/-.*/, "", n); print n }' \
   "$done_file" 2>/dev/null | sort -u > "$work_dir/done-hashes.txt"
+closure_paths=$(wc -l < "$work_dir/requisites.txt" 2>/dev/null || echo 0)
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   hash=$(basename "$path" | cut -d- -f1)
+  if [ -n "$remote_inventory" ]; then
+    # El inventario firmado es la autoridad de paths publicados. Cualquier
+    # path del cierre no publicado se exporta (aunque el checkpoint lo tenga
+    # de un run anterior aún no publicado) para no dejar cierres abiertos.
+    cache_has "$hash" && continue
+    new_paths+=("$path")
+    continue
+  fi
   if ! grep -qxF "$hash" "$work_dir/batch-hashes.txt" \
       && grep -qxF "$hash" "$work_dir/done-hashes.txt"; then
     continue
@@ -521,6 +817,8 @@ while IFS= read -r path; do
   cache_has "$hash" && continue
   new_paths+=("$path")
 done < "$work_dir/requisites.txt"
+avoided_paths=$((closure_paths - ${#new_paths[@]}))
+phase_mark new-paths
 
 # No se borran los .deb con nix-store --delete: son inputs fetchurl compartidos
 # por muchos paquetes y seguirían referenciados por drvs pendientes; forzarlo
@@ -528,14 +826,55 @@ done < "$work_dir/requisites.txt"
 # efímero.
 if [ "${#new_paths[@]}" -gt 0 ]; then
   echo "== firma y exportación (${#new_paths[@]} paths)"
+  if [ -n "$remote_inventory" ]; then
+    # Solo paths nuevos: se siembran temporalmente los narinfos publicados
+    # (referencias para uploadNarInfo) y nix copy --no-recursive exporta
+    # exactamente el conjunto nuevo, sin recomprimir el cierre histórico.
+    : > "$work_dir/new-hashes.txt"
+    for _p in "${new_paths[@]}"; do
+      basename "$_p" | cut -d- -f1 >> "$work_dir/new-hashes.txt"
+    done
+    seed_metrics_file=$work_dir/seed-metrics.json
+    python3 "$repo_root/scripts/cache-inventory.py" seed-cache \
+      --inventory "$remote_inventory" --arch "$arch" \
+      --cache-dir "$cache_dir" \
+      --exclude-hashes "$work_dir/new-hashes.txt" \
+      > "$seed_metrics_file" \
+      || die "no se pudieron sembrar los narinfos publicados en la cache local"
+  fi
   nix store sign --key-file "$secret_key" "${new_paths[@]}"
-  nix copy --to "file://$cache_dir" "${new_paths[@]}"
+  if [ -n "$remote_inventory" ]; then
+    copy_uri="file://$cache_dir"
+    copy_params=()
+    if [ "$compression" != xz ] || [ -n "$compression_level" ] \
+        || [ -n "$parallel_compression" ]; then
+      copy_params+=("compression=$compression")
+      [ -z "$compression_level" ] || copy_params+=("compression-level=$compression_level")
+      [ -z "$parallel_compression" ] || copy_params+=("parallel-compression=$parallel_compression")
+    fi
+    if [ ${#copy_params[@]} -gt 0 ]; then
+      copy_uri+="?$(IFS='&'; echo "${copy_params[*]}")"
+    fi
+    copy_rc=0
+    nix copy --no-recursive --to "$copy_uri" "${new_paths[@]}" || copy_rc=$?
+    cleanup_metrics_file=$work_dir/cleanup-metrics.json
+    python3 "$repo_root/scripts/cache-inventory.py" cleanup-cache \
+      --inventory "$remote_inventory" --arch "$arch" \
+      --cache-dir "$cache_dir" --keep-hashes "$work_dir/new-hashes.txt" \
+      > "$cleanup_metrics_file" || true
+    [ "$copy_rc" -eq 0 ] || die "nix copy --no-recursive falló (rc=$copy_rc)"
+  else
+    nix copy --to "file://$cache_dir" "${new_paths[@]}"
+  fi
 else
   echo "== todo está ya en la cache remota; nada que firmar"
 fi
 # nix copy arrastra el cierre: puede haber copiado paths cuya firma ya estaba
 # publicada. Se quitan de la cache local para no re-subirlos en cada lote.
-if [ -d "$cache_dir" ] && [ -n "$cache_url" ] && [ "$same_cache" -eq 0 ]; then
+# Con inventario remoto la limpieza se hizo arriba sobre los narinfos
+# sembrados y los duplicados preexistentes.
+if [ -z "$remote_inventory" ] && [ -d "$cache_dir" ] && [ -n "$cache_url" ] \
+    && [ "$same_cache" -eq 0 ]; then
   for info in "$cache_dir"/*.narinfo; do
     [ -e "$info" ] || continue
     hash=$(basename "$info" .narinfo)
@@ -545,6 +884,7 @@ if [ -d "$cache_dir" ] && [ -n "$cache_url" ] && [ "$same_cache" -eq 0 ]; then
     [ -z "$url" ] || rm -f "$cache_dir/$url"
   done
 fi
+phase_mark sign-export
 
 # Ningún output del lote puede faltar en la cache: si el dedupe o la copia lo
 # borran, el checkpoint diría "hecho" sin nada publicado (pasó en M9b).
@@ -569,8 +909,10 @@ if [ ${#new_paths[@]} -gt 0 ]; then
   nix store verify --store "file://$cache_dir" --sigs-needed 1 \
     --trusted-public-keys "$(cat "$public_key")" "${new_paths[@]}"
 fi
+phase_mark verify
 
 write_batch_env
+write_metrics
 touch "$out_dir/trusted-public-keys.txt"
 # Una clave por línea, siempre con salto final: el archivo se concatena luego
 # con tr '\n' ' ' y sin separador dos claves se fundirían en una inválida.
