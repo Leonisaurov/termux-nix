@@ -25,8 +25,17 @@ if [ ! -e "$PREFIX/nix/var/nix/profiles/default" ] && [ ! -L "$PREFIX/nix/var/ni
   "$PREFIX/bin/bash" "$HOME/android-full.sh" --install-only || { echo "FAIL: bootstrap"; echo "RESULTADO: FAILS=1"; exit 1; }
 fi
 
+# El bootstrap m13 no conoce `pkg repo`: el workflow empuja el gestor del
+# checkout a $HOME/termux-nix-manager; se instala en la ruta canónica antes
+# de usar la UX por fuente. Si falta, se sigue con el del bootstrap.
+if [ -f "$HOME/termux-nix-manager" ]; then
+  cp "$HOME/termux-nix-manager" "$PREFIX/nix/bin/termux-nix" \
+    && chmod 755 "$PREFIX/nix/bin/termux-nix" \
+    && ok "gestor del checkout instalado en nix/bin/termux-nix" \
+    || bad "instalar gestor del checkout en nix/bin/termux-nix"
+fi
 pkgx() { "$PREFIX/bin/termux-nix" pkg "$@"; }
-pkgx repo enable termux-x11 >/dev/null 2>&1 && ok "repo enable termux-x11" || bad "repo enable termux-x11"
+pkgx repo enable termux-x11 >"$HOME/repofull-enable.log" 2>&1 && ok "repo enable termux-x11" || bad "repo enable termux-x11 (ver repofull-enable.log)"
 if pkgx update >"$HOME/repofull-update.log" 2>&1; then ok "pkg update"; else bad "pkg update (ver repofull-update.log)"; fi
 CAT="$CONF_DIR/repos/termux-x11/catalog-x86_64.tsv"
 if [ -f "$CAT" ] && awk -F'\t' '$1=="xeyes"{f=1} END{exit(!f)}' "$CAT"; then

@@ -787,6 +787,14 @@ jobs:
             adb shell run-as com.termux cp /data/local/tmp/cache-public.key files/home/cache-public.key
             adb shell run-as com.termux chmod 644 files/home/cache-public.key
           fi
+          # Gestor termux-nix del checkout para mode=repofull: el bootstrap
+          # m13 instalado no conoce `pkg repo`; android-repofull.sh lo copia
+          # a $PREFIX/nix/bin/termux-nix antes de habilitar la fuente.
+          if [ -f scripts/termux-nix ]; then
+            adb push scripts/termux-nix /data/local/tmp/termux-nix-manager
+            adb shell run-as com.termux cp /data/local/tmp/termux-nix-manager files/home/termux-nix-manager
+            adb shell run-as com.termux chmod 755 files/home/termux-nix-manager
+          fi
           # Clasificador/adaptador S2 para android-s2.sh ($HOME/scripts).
           adb shell run-as com.termux mkdir -p files/home/scripts
           for s in scripts/classify-autonomy.py scripts/s2-adapt.py; do
@@ -1210,6 +1218,7 @@ jobs:
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/canaries.log
+            ${{ runner.temp }}/repofull.log
             ${{ runner.temp }}/canaries-x86_64-${{ github.run_id }}.log
             ${{ runner.temp }}/canaries-evidence.json
             ${{ runner.temp }}/canaries-logs.tar.gz
