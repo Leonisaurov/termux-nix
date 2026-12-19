@@ -422,3 +422,49 @@ personales.
   por fuente y publicar catálogo `repos/<id>/catalog-<arch>.tsv` + entrada en
   flake/registro opt-in (`termux-x11#…` etc.) sin tocar `termux#` ni v1;
   después gates x11→glibc→root→tur, Fases E/F e informe final.
+
+
+## Avance 2026-12-19 (sesión 7) — Build piloto real por fuente en CI
+
+- **Manifiesto combinado** (`scripts/repo-pilot.py manifest`): a partir del plan
+  y del árbol convertido (fuente + termux-main), une el cierre del gate y el
+  cierre transitivo de `main_deps` en un `packages.json` + `default.nix` v1.
+  Falla cerrado ante colisión de nombres fuente/main con paquetes distintos,
+  paquete broken, dependencia ausente o divergencia plan/manifiesto (índice
+  derivado). No toca el catálogo de `main` ni reescribe identidades.
+- **`build-catalog.sh --manifest-dir DIR`**: omite la conversión del índice y
+  usa el manifiesto externo (fail-closed si falta `--index` sin manifiesto o
+  si falta `packages.json`/`default.nix`). Mismo pipeline de siempre:
+  selección, instanciación (fachadas con `--remote-inventory`), firma y
+  exportación a cache; `--dry-run` incluido. Tests: `test_manifest` +
+  `test_paths` (repo-pilot) y `test_manifest_dir_*` (build-catalog).
+- **`repo-pilot.py paths`**: extrae `nombre<TAB>versión<TAB>path` del
+  checkpoint `catalog-done-<arch>.tsv` solo para el cierre (fail-closed si
+  falta alguno o la versión no coincide con el plan).
+- **Job `build` en `repo-pilot.yml`** (opt-in `build=true`): Nix 2.36 + prefijo
+  falso (igual que `catalog.yml`), índices firmados de main + fuente, plan,
+  manifiesto, build cerrado con la clave de producción si el secret existe
+  (`TERMUX_CACHE_SECRET_KEY`) y exportación `catalog-<arch>.tsv` verificado
+  contra el store físico. Artefacto `repo-pilot-build-<gate>-<arch>`.
+- **Dispatch real 50519757184** (gate x11, x86_64, build=true) **success** en
+  `plan` y `build`: snapshot `d3cb1ee9…`, cierre `libxmu, xeyes` (17 paquetes
+  totales con el cierre main), 0 fallidos, 17 narinfo firmados.
+  `repos/termux-x11/catalog-x86_64.tsv`:
+
+  ```
+  libxmu<tab>1.3.1<tab>/data/data/com.termux/files/usr/nix/store/2yzycjd0…-termux-libxmu-1.3.1-x86_64
+  xeyes <tab>1.3.1<tab>/data/data/com.termux/files/usr/nix/store/p7hf7wrq…-termux-xeyes-1.3.1-x86_64
+  ```
+
+- **Estado `publish`**: los runs 50473471653/50473473464 (dispatch manual)
+  fallaron por deriva del índice APT en vivo (`fcgiwrap` reconstruido con
+  otro store path; el pipeline pide reuso de `base_flake_url`). No es una
+  regresión de código; es el mecanismo anti-deriva existente. Queda anotado
+  para tratarlo vía `base_flake_url` o reconstrucción de lote cuando se
+  publique de nuevo.
+- Siguiente: repetir el build piloto en los demás gates (glibc→root→tur) y en
+  aarch64, publicar snapshot por fuente firmado (Release/Pages) sin tocar el
+  catálogo de `main`, conectar `$CONF_DIR/repos/<id>/catalog-<arch>.tsv`
+  (descarga/verificación en `pkg update`) y validar el selector
+  `termux-x11#xeyes` end-to-end en AVD. Después Fases E/F e informe final.
+- Commits: `352528a` (feat build piloto), `2018aab` (fix YAML duplicado).
