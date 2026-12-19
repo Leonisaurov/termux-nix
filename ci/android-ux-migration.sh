@@ -119,17 +119,62 @@ link_target() { # enlace -> destino resuelto
     printf '%s\n' "$link"
 }
 
-dump_generations() { # etiqueta (diagnóstico: no puntúa)
-    local label=$1 dir base f target n=0
+normalize_path() { # ruta -> ruta normalizada sin //, ./ ni ..
+    local p=$1 part out=''
+    local -a parts=() stack=()
+    IFS='/' read -r -a parts <<< "$p"
+    for part in "${parts[@]}"; do
+        case "$part" in
+            ''|'.') continue ;;
+            '..')
+                if [ "${#stack[@]}" -gt 0 ]; then
+                    local last=$(( ${#stack[@]} - 1 ))
+                    stack=("${stack[@]:0:$last}")
+                fi
+                ;;
+            *) stack+=("$part") ;;
+        esac
+    done
+    for part in "${stack[@]}"; do
+        out="$out/$part"
+    done
+    printf '%s\n' "${out:-/}"
+}
+
+# Enumerador común: imprime "nombre<TAB>destino" por cada enlace de generación
+# del perfil (PROFILE, incluido perfil alterno). Enumera por glob/array sin
+# seguir enlaces (nada de `ls` sobre el glob, que listaría el contenido del
+# directorio destino) y normaliza el destino sin exigir que exista para poder
+# detectar enlaces colgantes.
+profile_generation_links() {
+    local dir base entry name target
     dir=$(dirname "$PROFILE")
     base=$(basename "$PROFILE")
-    echo "-- generaciones [$label] perfil=$(resolve_profile 2>/dev/null || echo '?')"
-    for f in "$dir/$base"-*-link; do
-        [ -L "$f" ] || continue
-        target=$(link_target "$f" 2>/dev/null || true)
-        echo "   ${f##*/} -> ${target##*/}"
-        n=$((n+1))
+    local -a entries=() names=()
+    shopt -s nullglob
+    entries=("$dir/$base"-*-link)
+    shopt -u nullglob
+    [ "${#entries[@]}" -gt 0 ] || return 0
+    for entry in "${entries[@]}"; do
+        [ -L "$entry" ] || continue
+        names+=("${entry##*/}")
     done
+    [ "${#names[@]}" -gt 0 ] || return 0
+    printf '%s\n' "${names[@]}" | LC_ALL=C sort | while IFS= read -r name; do
+        target=$(link_target "$dir/$name" 2>/dev/null || true)
+        [ -n "$target" ] || target="<ilegible>"
+        printf '%s\t%s\n' "$name" "$(normalize_path "$target")"
+    done
+}
+
+dump_generations() { # etiqueta (diagnóstico: no puntúa)
+    local label=$1 name target n=0
+    echo "-- generaciones [$label] perfil=$(resolve_profile 2>/dev/null || echo '?')"
+    while IFS=$'\t' read -r name target; do
+        [ -n "$name" ] || continue
+        echo "   $name -> ${target##*/}"
+        n=$((n+1))
+    done < <(profile_generation_links)
     echo "   total=$n"
 }
 
@@ -309,7 +354,7 @@ if [ -n "$profile_before" ] && [ -d "$profile_before" ]; then
 else
     bad "no se pudo resolver el perfil m19"
 fi
-ls -1 "$PROFILE"-*-link 2>/dev/null | sort > "$STATE_BEFORE/generations.txt"
+profile_generation_links > "$STATE_BEFORE/generations.txt"
 ls -1 "$PREFIX/nix/store" 2>/dev/null > "$STATE_BEFORE/store.txt"
 user_manifest > "$STATE_BEFORE/user.txt"
 project_manifest > "$STATE_BEFORE/project.txt"
@@ -498,22 +543,38 @@ check_store_kept() { # etiqueta fichero
     fi
 }
 
-check_generations_kept() { # etiqueta fichero
-    local label=$1 list=$2 link missing=0 total=0
-    while IFS= read -r link; do
-        [ -n "$link" ] || continue
+check_generations_kept() { # etiqueta fichero (nombre<TAB>destino)
+    local label=$1 list=$2 name expected actual dir missing=0 total=0
+    local -A current=()
+    dir=$(dirname "$PROFILE")
+    while IFS=$'\t' read -r name expected; do
+        [ -n "$name" ] || continue
+        current[$name]=$expected
+    done < <(profile_generation_links)
+    while IFS=$'\t' read -r name expected; do
+        [ -n "$name" ] || continue
         total=$((total + 1))
-        if [ ! -L "$link" ] || [ ! -d "$link" ]; then
+        if [ -z "$expected" ]; then
             missing=$((missing + 1))
-            echo "generación perdida: $link" >&2
+            echo "generación con registro inválido (sin destino): $name" >&2
+        elif [ -z "${current[$name]+set}" ]; then
+            missing=$((missing + 1))
+            echo "generación perdida: $name (destino $expected)" >&2
+        elif [ "${current[$name]}" != "$expected" ]; then
+            missing=$((missing + 1))
+            echo "generación reutilizada con otro destino: $name (esperado $expected, actual ${current[$name]})" >&2
+        elif [ ! -L "$dir/$name" ] || [ ! -d "$dir/$name" ] \
+                || [ ! -e "$dir/$name" ]; then
+            missing=$((missing + 1))
+            echo "generación no válida (enlace roto o destino inexistente): $name -> $expected" >&2
         fi
     done < "$list"
     if [ "$missing" -eq 0 ] && [ "$total" -gt 0 ]; then
-        ok "$label: se conservan las $total generaciones previas del perfil"
+        ok "$label: se conservan las $total generaciones previas del perfil (nombre y destino)"
     elif [ "$total" -eq 0 ]; then
         bad "$label: no hay generaciones previas que comparar (lista vacía)"
     else
-        bad "$label: se perdieron $missing de $total generaciones previas"
+        bad "$label: se perdieron o cambiaron $missing de $total generaciones previas"
     fi
 }
 
@@ -886,7 +947,7 @@ fi
 echo "== rollback: pkg remove hello + pkg rollback"
 dump_generations "antes-remove-hello"
 profile_rb_before=$(resolve_profile || true)
-ls -1 "$PROFILE"-*-link 2>/dev/null | sort > "$STATE_BEFORE/generations-rb.txt"
+profile_generation_links > "$STATE_BEFORE/generations-rb.txt"
 ls -1 "$PREFIX/nix/store" 2>/dev/null > "$STATE_BEFORE/store-rb.txt"
 user_manifest > "$STATE_BEFORE/user-rb.txt"
 project_manifest > "$STATE_BEFORE/project-rb.txt"

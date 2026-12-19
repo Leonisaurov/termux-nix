@@ -44,6 +44,13 @@ class AndroidUpdateFlowTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0,
                              f"{script.name}: {proc.stderr}")
 
+    def test_generaciones_sin_ls_sobre_el_glob(self):
+        # El enumerador no debe usar `ls` (seguiría el enlace al directorio).
+        self.assert_absent('ls -1 "$PROFILE"-*-link', self.ux,
+                           "android-ux-migration.sh")
+        self.assert_present("profile_generation_links", self.ux,
+                            "android-ux-migration.sh")
+
     def test_uxmigration_sin_staging_ni_copia_de_scripts(self):
         self.assert_absent("UX_STAGING_URL", self.ux, "android-ux-migration.sh")
         self.assert_absent("branch-scripts", self.ux, "android-ux-migration.sh")
@@ -69,6 +76,7 @@ class AndroidUpdateFlowTests(unittest.TestCase):
             "sha256sum", "stat -c", "user_manifest", "project_manifest",
             "generations.txt", "store.txt", "flake.lock", "termux-nix.bak",
             "profile_before", "check_store_kept", "check_generations_kept",
+            "profile_generation_links", "normalize_path",
             "check_snapshot_state", "check_distributed_config",
             "marcador-usuario-ux", "max-jobs = 2",
         ):
