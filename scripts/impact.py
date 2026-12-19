@@ -101,7 +101,8 @@ def classify(path: str) -> Impact:
                 targets={"catalog:validate", "cache"})
 
     elif p in {"scripts/repo-sources.py", "scripts/pacman_db.py",
-               "scripts/multirepo-catalog.py", "sources/repos.json"}:
+               "scripts/multirepo-catalog.py", "scripts/repo-pilot.py",
+               "sources/repos.json", "sources/pilots.json"}:
         # Fuentes declarativas y catálogo multirrepositorio: solo afecta a
         # la generación/validación del catálogo, sin construir paquetes.
         imp.add(components={"catalog-generator"}, levels={"estatico"},
