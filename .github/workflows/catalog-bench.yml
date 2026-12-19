@@ -138,7 +138,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          rm -rf "$PREFIX/nix"
+          sudo rm -rf "$PREFIX/nix"
           mkdir -p "$PREFIX/nix/store"
           pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
           python3 scripts/bench-run.py \
@@ -157,7 +157,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          rm -rf "$PREFIX/nix"
+          sudo rm -rf "$PREFIX/nix"
           mkdir -p "$PREFIX/nix/store"
           pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
           inv="$RUNNER_TEMP/inventory-$ARCH/inventory-$ARCH.json"
