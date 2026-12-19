@@ -603,3 +603,12 @@ personales.
   el `.deb` real sigue dando `5143c9aa…` (2695592 B). Deriva upstream sin
   cambios; el piloto TUR fallará cerrado en `prefetch-debs` hasta que
   upstream corrija el índice. No se toca el hash a mano (fail-closed).
+- **Fase F (informe final) cerrada en lo alcanzable sin hardware ni
+  upstream**: `REPORT.md` actualizado a 2026-12-19 con evidencia AVD
+  (tres fuentes), estado M20 estable / M21 en `main` (HEAD `15a3eb0`) y
+  bloqueos explícitos (TUR deriva upstream, B6 teléfono desconectado,
+  B22 16 KiB kernel, B13/B14 infraestructura). `lint` success sobre
+  `212f301` (50530457442), `01261a5` (50530477500) y `15a3eb0`
+  (50530688338). Sin release nueva: la estable sigue siendo `v0.2.2-m20`
+  y M21 no se promueve hasta cerrar teléfono (B6) o nueva validación
+  aarch64 en dispositivo; TUR no se publica hasta corrección upstream.
