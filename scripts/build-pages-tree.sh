@@ -98,14 +98,19 @@ for src in termux-x11 termux-root termux-glibc termux-tur; do
           -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
           -in "$tmp/catalog-$src-$arch.tsv" \
           -sigfile "$tmp/catalog-$src-$arch.tsv.sig" >/dev/null 2>&1; then
-        mkdir -p "$dest/cache/repos/$src/$arch/narinfo"
+        # Binary cache por fuente en la raíz cache/repos/<id>/<arch>/:
+        # `repo-cache-…tar.gz` ya trae nix-cache-info, <hash>.narinfo y
+        # nar/<hash>.nar.xz (caché completa de `nix copy`). Extraer el
+        # narinfo-index suelto en narinfo/ dejaba URLs rotas y sin
+        # nix-cache-info: Nix ignoraba la caché y el NAR no se resolvía.
+        mkdir -p "$dest/cache/repos/$src/$arch"
         cp "$tmp/catalog-$src-$arch.tsv" "$dest/cache/repos/$src/$arch/catalog-$arch.tsv"
         cp "$tmp/catalog-$src-$arch.tsv.sig" "$dest/cache/repos/$src/$arch/catalog-$arch.tsv.sig"
-        rm -f "$tmp/narinfo-index-$src-$arch.tar.gz"
+        rm -f "$tmp/repo-cache-$src-$arch.tar.gz"
         if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-            --pattern "narinfo-index-$src-$arch.tar.gz" 2>/dev/null; then
-          tar -xzf "$tmp/narinfo-index-$src-$arch.tar.gz" \
-            -C "$dest/cache/repos/$src/$arch/narinfo" || true
+            --pattern "repo-cache-$src-$arch.tar.gz" 2>/dev/null; then
+          tar -xzf "$tmp/repo-cache-$src-$arch.tar.gz" \
+            -C "$dest/cache/repos/$src/$arch" || true
         fi
         echo "pages: cache/repos/$src/$arch con catálogo firmado" >&2
       else

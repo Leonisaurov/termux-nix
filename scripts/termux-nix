@@ -2486,6 +2486,20 @@ pkg_install_modern() {
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
     local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
 
+    # Caché binaria por fuente (M21): si algún argumento era un selector
+    # FUENTE#PAQUETE, su binary cache firmada vive en
+    # <cache>/repos/<id>/<arch>/ (no en la de termux-main). Se añade como
+    # substituter extra SOLO a esta descarga; nix.conf de main no se toca y
+    # require-sigs/trusted-public-keys siguen aplicando (fail-closed).
+    if [ -n "${REPO_SEL_ID:-}" ]; then
+        local _repo_cache_root _repo_sub
+        if _repo_cache_root=$(cache_base_url 2>/dev/null) && [ -n "$_repo_cache_root" ]; then
+            _repo_sub="$(repo_cache_root "$_repo_cache_root")/repos/$REPO_SEL_ID/$(repo_arch)"
+            dl_opts+=(--option extra-substituters "$_repo_sub")
+            note "substituter por fuente $REPO_SEL_ID: $_repo_sub"
+        fi
+    fi
+
     # 1) Resolver/realizar las salidas explícitas (respeta substituters y
     #    require-sigs de nix.conf). El flake aporta procedencia (originalUrl/
     #    attrPath) cuando el paquete está expuesto; si no, store path directo.

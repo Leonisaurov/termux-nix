@@ -45,7 +45,10 @@ else
 fi
 INFO=$(pkgx info termux-x11#xeyes 2>/dev/null || true)
 printf '%s\n' "$INFO" | grep -q "termux-xeyes" && ok "pkg info termux-x11#xeyes" || bad "pkg info termux-x11#xeyes"
-if pkgx install termux-x11#xeyes >"$HOME/repofull-install.log" 2>&1; then ok "pkg install termux-x11#xeyes"; else bad "pkg install termux-x11#xeyes (ver repofull-install.log)"; fi
+if pkgx install termux-x11#xeyes >"$HOME/repofull-install.log" 2>&1; then ok "pkg install termux-x11#xeyes"; else
+  bad "pkg install termux-x11#xeyes"
+  echo "== salida de pkg install (repofull-install.log)"; cat "$HOME/repofull-install.log" 2>/dev/null || true
+fi
 XEYES=$(find "$PREFIX/nix/store" -maxdepth 2 -path "*termux-xeyes*/bin/xeyes" 2>/dev/null | head -1)
 if [ -n "$XEYES" ] && [ -x "$XEYES" ]; then
   ok "binario xeyes materializado: $XEYES"
