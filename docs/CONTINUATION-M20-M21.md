@@ -561,3 +561,24 @@ personales.
   (`repofull-enable.log`). Añadido `repofull.log` al artefacto de evidencia.
   Tests ligeros 59 OK (`test_android_update_flow`, `test_android_canaries`,
   `test_ci_plan`), YAML OK. Relanzado `repofull` run 50526220572.
+
+- **Validación AVD por fuente CERRADA (X11)**: run 50528111043 success con
+  evidencia completa (`FAILS=0`): gestor del checkout, `repo enable
+  termux-x11`, `pkg update`, sync firmado con `xeyes`, `pkg info` e
+  `install termux-x11#xeyes`, binario en
+  `.../p7hf7wrq…-termux-xeyes-1.3.1-x86_64/bin/xeyes`. Dos fallos previos
+  depurados y cerrados: (a) bootstrap m13 sin `pkg repo` (fix `f36217b`,
+  gestor del checkout); (b) binary cache por fuente mal servida en Pages
+  (solo narinfos en `narinfo/`, sin `nix-cache-info` ni NARs): fix
+  `c5b0781` sirve `repo-cache-…tar.gz` completo en la raíz
+  `cache/repos/<id>/<arch>/` y el cliente añade ese substituter vía
+  `--option extra-substituters` solo al instalar por selector (firma
+  obligatoria intacta, `nix.conf` de main sin tocar). Pages verificado:
+  `nix-cache-info`, narinfo y NAR 200. Un intento intermedio (50527870370)
+  falló por infraestructura (`ZipFile unknown archive` al instalar la
+  imagen del emulador), no por regresión; tests ligeros 127 OK.
+- **Ampliación**: `ci/android-repofull.sh` parametrizado
+  (`REPOFULL_SOURCE/PKG/BIN`, defaults X11) y el modo `repofull` valida en
+  el mismo AVD `termux-x11#xeyes` + `termux-root#btop`. Glibc queda para
+  el paso siguiente (su selector instala también en el prefijo glibc).
+  TUR sigue bloqueado por deriva upstream de `agg`.

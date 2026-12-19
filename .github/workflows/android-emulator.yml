@@ -953,6 +953,8 @@ jobs:
             echo "modo repofull: falta ci/android-repofull.sh en el árbol" >&2
             exit 1
           fi
+          # Un AVD, dos fuentes: X11#xeyes (piloto validado) y Root#btop.
+          # El script es parametrizable (REPOFULL_SOURCE/PKG/BIN).
           timeout 5400 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
@@ -960,8 +962,21 @@ jobs:
             "RELEASE_REPO=${RELEASE_REPO}" \
             "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "REPOFULL_SOURCE=termux-x11" \
+            "REPOFULL_PKG=xeyes" \
             files/usr/bin/bash files/home/android-repofull.sh \
             2>&1 | tee "$RUNNER_TEMP/repofull.log"
+          timeout 5400 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "REPOFULL_SOURCE=termux-root" \
+            "REPOFULL_PKG=btop" \
+            files/usr/bin/bash files/home/android-repofull.sh \
+            2>&1 | tee -a "$RUNNER_TEMP/repofull.log"
 
       - name: Run catalog canaries inside Termux
         if: inputs.mode == 'canaries'

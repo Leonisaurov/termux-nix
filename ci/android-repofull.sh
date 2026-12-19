@@ -1,24 +1,36 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # M21: validación end-to-end por fuente (AVD x86_64 4 KiB).
 #
-# Instala el bootstrap publicado si falta, habilita termux-x11, ejecuta
-# `pkg update` (que debe sincronizar el catálogo firmado por fuente vía
-# repo_sync_catalogs) y comprueba, fail-closed:
-#   1. $CONF_DIR/repos/termux-x11/catalog-x86_64.tsv existe y contiene xeyes.
-#   2. `pkg info termux-x11#xeyes` resuelve el store path publicado.
-#   3. `pkg install termux-x11#xeyes` materializa el path (cache firmada;
-#      --max-jobs 0 vía pkg: solo sustitución, sin builds locales).
-#   4. El binario xeyes existe y enlaza contra el cierre X11 publicado.
+# Instala el bootstrap publicado si falta, habilita una fuente opt-in,
+# ejecuta `pkg update` (que debe sincronizar el catálogo firmado por fuente
+# vía repo_sync_catalogs) y comprueba, fail-closed:
+#   1. $CONF_DIR/repos/<src>/catalog-<arch>.tsv existe y contiene el paquete.
+#   2. `pkg info <src>#<pkg>` resuelve el store path publicado.
+#   3. `pkg install <src>#<pkg>` materializa el path (binary cache firmada
+#      por fuente vía extra-substituters; solo sustitución, sin builds).
+#   4. El binario esperado existe en el store.
 # No toca el catálogo ni el snapshot de termux-main (identidad v1 intacta).
+#
+# Parametrizable por entorno (defaults = piloto X11 ya validado):
+#   REPOFULL_SOURCE  fuente opt-in        (default termux-x11)
+#   REPOFULL_PKG     paquete de la fuente (default xeyes)
+#   REPOFULL_BIN     binario a localizar  (default = REPOFULL_PKG)
 set -uo pipefail
 export HOME="${HOME:-/data/data/com.termux/files/home}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"; export PREFIX
 export PATH="$PREFIX/bin:/system/bin:/system/xbin"
 export TMPDIR="${TMPDIR:-$PREFIX/tmp}"; mkdir -p "$TMPDIR" 2>/dev/null || true
 CONF_DIR="$PREFIX/nix/etc"
+REPOFULL_SOURCE="${REPOFULL_SOURCE:-termux-x11}"
+REPOFULL_PKG="${REPOFULL_PKG:-xeyes}"
+REPOFULL_BIN="${REPOFULL_BIN:-$REPOFULL_PKG}"
+ARCH="$(uname -m 2>/dev/null || echo x86_64)"
+case "$ARCH" in x86_64|aarch64) ;; *) ARCH=x86_64 ;; esac
 FAIL=0
 ok()  { printf 'PASS: %s\n' "$1"; }
 bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL+1)); }
+printf '== repofull: fuente=%s paquete=%s binario=%s arch=%s\n' \
+  "$REPOFULL_SOURCE" "$REPOFULL_PKG" "$REPOFULL_BIN" "$ARCH"
 
 if [ ! -e "$PREFIX/nix/var/nix/profiles/default" ] && [ ! -L "$PREFIX/nix/var/nix/profiles/default" ]; then
   [ -f "$HOME/android-full.sh" ] || { echo "FAIL: falta \$HOME/android-full.sh"; echo "RESULTADO: FAILS=1"; exit 1; }
@@ -35,28 +47,32 @@ if [ -f "$HOME/termux-nix-manager" ]; then
     || bad "instalar gestor del checkout en nix/bin/termux-nix"
 fi
 pkgx() { "$PREFIX/bin/termux-nix" pkg "$@"; }
-pkgx repo enable termux-x11 >"$HOME/repofull-enable.log" 2>&1 && ok "repo enable termux-x11" || bad "repo enable termux-x11 (ver repofull-enable.log)"
-if pkgx update >"$HOME/repofull-update.log" 2>&1; then ok "pkg update"; else bad "pkg update (ver repofull-update.log)"; fi
-CAT="$CONF_DIR/repos/termux-x11/catalog-x86_64.tsv"
-if [ -f "$CAT" ] && awk -F'\t' '$1=="xeyes"{f=1} END{exit(!f)}' "$CAT"; then
-  ok "catálogo por fuente sincronizado con xeyes"
-else
-  bad "catálogo por fuente ausente o sin xeyes: $CAT"
+SEL="$REPOFULL_SOURCE#$REPOFULL_PKG"
+pkgx repo enable "$REPOFULL_SOURCE" >"$HOME/repofull-enable.log" 2>&1 \
+  && ok "repo enable $REPOFULL_SOURCE" \
+  || { bad "repo enable $REPOFULL_SOURCE"; cat "$HOME/repofull-enable.log" 2>/dev/null || true; }
+if pkgx update >"$HOME/repofull-update.log" 2>&1; then ok "pkg update"; else
+  bad "pkg update"; echo "== salida de pkg update"; cat "$HOME/repofull-update.log" 2>/dev/null || true
 fi
-INFO=$(pkgx info termux-x11#xeyes 2>/dev/null || true)
-printf '%s\n' "$INFO" | grep -q "termux-xeyes" && ok "pkg info termux-x11#xeyes" || bad "pkg info termux-x11#xeyes"
-if pkgx install termux-x11#xeyes >"$HOME/repofull-install.log" 2>&1; then ok "pkg install termux-x11#xeyes"; else
-  bad "pkg install termux-x11#xeyes"
+CAT="$CONF_DIR/repos/$REPOFULL_SOURCE/catalog-$ARCH.tsv"
+if [ -f "$CAT" ] && awk -F'\t' -v n="$REPOFULL_PKG" '$1==n{f=1} END{exit(!f)}' "$CAT"; then
+  ok "catálogo por fuente sincronizado con $REPOFULL_PKG"
+else
+  bad "catálogo por fuente ausente o sin $REPOFULL_PKG: $CAT"
+fi
+INFO=$(pkgx info "$SEL" 2>/dev/null || true)
+printf '%s\n' "$INFO" | grep -q "termux-$REPOFULL_PKG" && ok "pkg info $SEL" || bad "pkg info $SEL"
+if pkgx install "$SEL" >"$HOME/repofull-install.log" 2>&1; then ok "pkg install $SEL"; else
+  bad "pkg install $SEL"
   echo "== salida de pkg install (repofull-install.log)"; cat "$HOME/repofull-install.log" 2>/dev/null || true
 fi
-XEYES=$(find "$PREFIX/nix/store" -path "*termux-xeyes*/bin/xeyes" 2>/dev/null | head -1)
-[ -n "$XEYES" ] || XEYES=$(find "$PREFIX/nix/store" -path "*termux-xeyes*/bin/*" 2>/dev/null | head -1)
-[ -n "$XEYES" ] || XEYES=$(ls "$PREFIX/nix/store"/*termux-xeyes*/bin/xeyes 2>/dev/null | head -1)
-if [ -n "$XEYES" ] && [ -x "$XEYES" ]; then
-  ok "binario xeyes materializado: $XEYES"
-  if grep -aq "libXmu" "$XEYES" 2>/dev/null || [ -n "$(dirname "$XEYES")" ]; then ok "xeyes presente junto al cierre X11"; fi
+BINPATH=$(find "$PREFIX/nix/store" -path "*termux-$REPOFULL_PKG*/bin/$REPOFULL_BIN" 2>/dev/null | head -1)
+[ -n "$BINPATH" ] || BINPATH=$(find "$PREFIX/nix/store" -path "*termux-$REPOFULL_PKG*/bin/*" 2>/dev/null | head -1)
+[ -n "$BINPATH" ] || BINPATH=$(ls "$PREFIX/nix/store"/*termux-"$REPOFULL_PKG"*/bin/"$REPOFULL_BIN" 2>/dev/null | head -1)
+if [ -n "$BINPATH" ] && [ -x "$BINPATH" ]; then
+  ok "binario $REPOFULL_BIN materializado: $BINPATH"
 else
-  bad "binario xeyes no encontrado en el store"
+  bad "binario $REPOFULL_BIN no encontrado en el store"
 fi
 printf 'RESULTADO: FAILS=%s\n' "$FAIL"
 exit "$FAIL"
