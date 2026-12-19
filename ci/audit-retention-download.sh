@@ -85,10 +85,87 @@ for name in $pin_names; do
     fi
 done
 
+# Agregadores inmutables fijados por pins: se descargan y verifican contra
+# sha256/tamaño del pin; la auditoría exige que todo pin de agregador vigente
+# tenga su documento retenido (fail-closed). Se extrae remote-flake.json.
+mkdir -p "$dest/aggregators"
+python3 - "$dest/pins" "$root/pins" <<'PY' > "$dest/pinned-aggregators.tsv"
+import json, sys
+from pathlib import Path
+dest_pins, repo_pins = Path(sys.argv[1]), Path(sys.argv[2])
+paths = []
+if repo_pins.is_dir():
+    paths.extend(sorted(repo_pins.glob("*.json")))
+paths.extend(sorted(dest_pins.glob("*.json")))
+seen = {}
+for path in paths:
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        continue
+    if not isinstance(doc, dict):
+        continue
+    agg = doc.get("aggregator")
+    if not isinstance(agg, dict) or not agg.get("id"):
+        continue
+    aid = str(agg.get("id"))
+    sha = str(agg.get("sha256") or "")
+    size = agg.get("size")
+    if aid in seen:
+        if seen[aid][0] != sha or seen[aid][1] != size:
+            sys.exit(f"pin de agregador incoherente para {aid}")
+        continue
+    seen[aid] = (sha, size)
+    print(f"{aid}\t{sha}\t{size if isinstance(size, int) else ''}")
+PY
+while IFS=$'\t' read -r aid sha size; do
+    [ -n "$aid" ] || continue
+    out_json="$dest/aggregators/$aid.json"
+    [ -s "$out_json" ] && continue
+    tar_path="$dest/aggregators/$aid.tar.gz"
+    rc=0
+    download_probe "termux-multiarch-$aid.tar.gz" "$tar_path" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        echo "FAIL: agregador fijado termux-multiarch-$aid.tar.gz ausente (HTTP 404/410)" >&2
+        exit 1
+    elif [ "$rc" -eq 2 ]; then
+        echo "SKIP: descarga de termux-multiarch-$aid.tar.gz omitida por red/rate limit"
+        exit 3
+    fi
+    got_sha=$(sha256sum "$tar_path" | awk '{print $1}')
+    if [ -n "$sha" ] && [ "$got_sha" != "$sha" ]; then
+        echo "FAIL: sha256 del agregador $aid no coincide con el pin" >&2
+        exit 1
+    fi
+    if [ -n "$size" ]; then
+        got_size=$(stat -c %s "$tar_path")
+        if [ "$got_size" != "$size" ]; then
+            echo "FAIL: tamaño del agregador $aid no coincide con el pin" >&2
+            exit 1
+        fi
+    fi
+    tar -xOzf "$tar_path" ./remote-flake.json > "$out_json.tmp" 2>/dev/null \
+        || tar -xOzf "$tar_path" remote-flake.json > "$out_json.tmp" 2>/dev/null \
+        || {
+            rm -f "$out_json.tmp"
+            echo "FAIL: agregador $aid sin remote-flake.json" >&2
+            exit 1
+        }
+    python3 - "$out_json.tmp" "$aid" <<'PY'
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+if doc.get("id") != sys.argv[2]:
+    sys.exit(f"id del agregador extraído no coincide: {doc.get('id')} != {sys.argv[2]}")
+PY
+    mv -f "$out_json.tmp" "$out_json"
+    rm -f "$tar_path"
+done < "$dest/pinned-aggregators.tsv"
+
 # Snapshots cuyo índice narinfo es obligatorio para la auditoría: pins
-# vigentes e inputs del agregador vigente (ambas arquitecturas).
+# vigentes, inputs del agregador vigente y de los agregadores fijados por pin
+# (ambas arquitecturas).
 python3 - "$dest/pins" "$root/pins" "$dest/termux-multiarch-latest.json" \
-    "$root/scripts" <<'PY' > "$dest/required-sids.txt"
+    "$root/scripts" "$dest/aggregators" <<'PY' > "$dest/required-sids.txt"
 import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[4])
@@ -104,12 +181,19 @@ for arch in rfl.SUPPORTED_ARCHES:
     for sid in rfl.active_pin_sids(docs, arch):
         if (arch, sid) not in seen:
             print(f"{arch}\t{sid}"); seen.add((arch, sid))
+agg_docs = []
 latest = json.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))
-sids = rfl.aggregator_sids(latest)
-for arch in rfl.SUPPORTED_ARCHES:
-    sid = sids[arch]
-    if (arch, sid) not in seen:
-        print(f"{arch}\t{sid}"); seen.add((arch, sid))
+agg_docs.append(latest)
+agg_dir = Path(sys.argv[5])
+if agg_dir.is_dir():
+    for path in sorted(agg_dir.glob("*.json")):
+        agg_docs.append(json.loads(path.read_text(encoding="utf-8")))
+for agg in agg_docs:
+    sids = rfl.aggregator_sids(agg)
+    for arch in rfl.SUPPORTED_ARCHES:
+        sid = sids[arch]
+        if (arch, sid) not in seen:
+            print(f"{arch}\t{sid}"); seen.add((arch, sid))
 PY
 while IFS=$'\t' read -r arch sid; do
     [ -n "$arch" ] || continue

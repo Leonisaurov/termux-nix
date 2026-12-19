@@ -111,11 +111,16 @@ jobs:
             exit 0
           fi
           [ "$rc" -eq 0 ] || exit "$rc"
+          agg_args=(--aggregator-file "$audit_dir/termux-multiarch-latest.json")
+          for agg in "$audit_dir"/aggregators/*.json; do
+            [ -f "$agg" ] || continue
+            agg_args+=(--aggregator-file "$agg")
+          done
           python3 scripts/audit-retention.py \
             --snapshots-index "$audit_dir/snapshots-x86_64.json" \
             --snapshots-index "$audit_dir/snapshots-aarch64.json" \
             --pins-dir pins --pins-dir "$audit_dir/pins" \
-            --aggregator-file "$audit_dir/termux-multiarch-latest.json" \
+            "${agg_args[@]}" \
             --narinfo-index-dir "$audit_dir/narinfo" \
             --allow-missing-indices
 
