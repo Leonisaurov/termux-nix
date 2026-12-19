@@ -533,3 +533,31 @@ personales.
 - Pendiente: TUR sigue bloqueado por deriva upstream de `agg`
   (SHA real `5143c9aa…` ≠ índice `887fc5b1…`); validar `termux-x11#xeyes`
   end-to-end (AVD → teléfono, B6); `publish` de main con deriva `fcgiwrap`.
+
+## Avance 2026-12-19 (sesión 10) — Validación AVD por fuente: causa raíz y fix
+
+- **Pages por fuente verificado 6/6**: tras refresh `pages` 50525303806
+  success, HTTP 200 en `cache/repos/<id>/<arch>/catalog-<arch>.tsv` para
+  termux-x11/root/glibc × x86_64/aarch64; firma X11 verificada localmente
+  (`SIG_OK`, `libxmu`/`xeyes` 1.3.1). `lint` 50524824694/50525332103 success.
+- **Modo AVD `repofull` añadido** (`929f97c`): opción en `android-emulator.yml`
+  (4 KiB + APK release) + `ci/android-repofull.sh` (instala bootstrap vía
+  `android-full.sh --install-only` si falta; `pkg repo enable termux-x11`;
+  `pkg update`; catálogo por fuente con `xeyes`; `pkg info/install
+  termux-x11#xeyes`; binario en store). Fix de tests de lista de modos
+  (`6da43ba`): `lint` 50525753192 success, `flake-eval` 50525753104 y
+  `catalog` 50525753148 success.
+- **Primer `repofull` 50525437976 FAILED (evidencia)**: Fase A OK
+  (bootstrap m13 `ce16af8f…` verificado, `nix 2.36.0`, `FAILS=0`), pero
+  `pkg repo enable termux-x11` falló en silencio (5 FAILs en cadena;
+  `Process completed with exit code 5`). Causa raíz: el bootstrap m13
+  instala un `termux-nix` anterior **sin** `pkg repo`; ningún modo CI
+  actualizaba el gestor desde el checkout. No es fallo del sync (nunca
+  llegó a habilitarse la fuente).
+- **Fix `f36217b`**: el workflow empuja `scripts/termux-nix` del checkout a
+  `$HOME/termux-nix-manager` y `android-repofull.sh` lo copia a
+  `$PREFIX/nix/bin/termux-nix` (ruta canónica; symlink `$PREFIX/bin/termux-nix`)
+  antes de `repo enable`, cuya salida ya no se silencia
+  (`repofull-enable.log`). Añadido `repofull.log` al artefacto de evidencia.
+  Tests ligeros 59 OK (`test_android_update_flow`, `test_android_canaries`,
+  `test_ci_plan`), YAML OK. Relanzado `repofull` run 50526220572.
