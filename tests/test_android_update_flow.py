@@ -135,7 +135,7 @@ class AndroidUpdateFlowTests(unittest.TestCase):
         self.assertEqual(
             mode["options"],
             ["smoke", "seccomp", "full", "bench", "m15", "uxmigration",
-             "s2", "remote", "canaries"])
+             "s2", "remote", "canaries", "repofull"])
         steps = doc["jobs"]["emulator"]["steps"]
         step = next(s for s in steps
                     if s.get("name") == "Run UX migration from m19 inside Termux")
