@@ -598,3 +598,8 @@ personales.
   Quedan cerrados en AVD x86_64 4 KiB: enable + sync firmado + info +
   install por selector contra binary cache firmada por fuente, sin tocar
   la identidad v1 de termux-main. TUR sigue bloqueado por deriva upstream.
+- **TUR reconfirmado bloqueado (2026-12-19, sesión 10 cierre)**: índice TUR
+  vigente sigue declarando `agg 1.3.0` SHA256 `887fc5b1…` Size 2660412;
+  el `.deb` real sigue dando `5143c9aa…` (2695592 B). Deriva upstream sin
+  cambios; el piloto TUR fallará cerrado en `prefetch-debs` hasta que
+  upstream corrija el índice. No se toca el hash a mano (fail-closed).
