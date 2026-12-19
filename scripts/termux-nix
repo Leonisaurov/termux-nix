@@ -434,7 +434,8 @@ profile_links_restore() { # snapshot
             *) target=$dir/$target ;;
         esac
         [ -d "$target" ] || continue
-        if ln -sfn "$target" "$path" 2>/dev/null; then
+        # `ln -s` sin -f: si otro proceso creó el enlace en carrera no se pisa.
+        if ln -s "$target" "$path" 2>/dev/null; then
             restored=$((restored + 1))
         fi
     done < "$snap"
@@ -1917,12 +1918,12 @@ ensure_flake_conf() {
     for conf in "${confs[@]}"; do
         [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
         added_net=0
-        local missing=0
+        local conf_missing=0
         for key in flake-registry system http2 http-connections; do
             [ -n "${consensus[$key]:-}" ] || continue
-            nix_conf_key_present "$key" "$conf" || missing=1
+            nix_conf_key_present "$key" "$conf" || conf_missing=1
         done
-        [ "$missing" -eq 1 ] || continue
+        [ "$conf_missing" -eq 1 ] || continue
         [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
         tmp=$conf.termux-nix.$$
         cp -p "$conf" "$tmp" || continue
