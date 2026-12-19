@@ -1,0 +1,235 @@
+name: catalog-bench
+
+# Benchmark comparativo del pipeline de catálogo (M21/perf). Solo manual:
+# NO publica Releases, NO sube caches firmadas de producción, NO toca Pages.
+# Ejecuta con el mismo snapshot de índices y el mismo lote:
+#   - baseline_ref (código anterior) con su dedupe/exportación histórica,
+#   - rama actual con inventario firmado, nix copy --no-recursive,
+#     prefetch paralelo, fachadas de instanciación y compresión configurable.
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: 'Paquetes del lote (nombres de main; se versionan como fixture no publicado)'
+        default: 'jq ripgrep htop fzf tmux'
+        required: false
+      arch:
+        description: 'Arquitectura'
+        type: choice
+        options: [x86_64, aarch64]
+        default: x86_64
+      baseline_ref:
+        description: 'Commit/ref del código anterior'
+        default: 'a15c37d'
+        required: false
+      compression:
+        description: 'Compresión de NAR nuevos en el código actual'
+        type: choice
+        options: [xz, zstd]
+        default: xz
+      compression_level:
+        description: 'Nivel de compresión Nix (vacío: default)'
+        default: ''
+        required: false
+      parallel_compression:
+        description: 'parallel-compression de Nix 2.36 (vacío: auto)'
+        type: choice
+        options: ['', 'true', 'false']
+        default: ''
+      prefetch_jobs:
+        description: 'Paralelismo de prefetch de .deb'
+        default: '4'
+        required: false
+      recipe_version:
+        description: 'Receta del conversor en el código actual (1 histórica, 2 mv)'
+        type: choice
+        options: ['1', '2']
+        default: '1'
+      run_baseline:
+        description: 'Ejecutar también el baseline (paired benchmark)'
+        type: boolean
+        default: true
+
+concurrency:
+  group: catalog-bench-${{ github.ref }}-${{ inputs.arch || 'x86_64' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+  ARCH: ${{ inputs.arch || 'x86_64' }}
+  PACKAGES: ${{ inputs.packages || 'jq ripgrep htop fzf tmux' }}
+
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Preparar worktree baseline
+        if: ${{ inputs.run_baseline }}
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref || 'a15c37d' }}
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$BASELINE_REF"
+          git -C "$RUNNER_TEMP/baseline" log -1 --oneline | tee "$RUNNER_TEMP/baseline-rev.txt"
+
+      - name: Instalar Nix 2.36.0 oficial (misma versión que el dispositivo)
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Instalar zstd (verificación/descompresión de NAR zstd)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zstd
+
+      - name: Prefijo Termux falso
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/bin"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
+                      grep tar xz gzip env ls mv chmod touch xargs; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          mkdir -p "$PREFIX/nix/store"
+
+      - name: Preparar índice fixture (mismo snapshot para before/after)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-main" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" \
+            "$RUNNER_TEMP/Packages-main" "$RUNNER_TEMP/verify-index" >/dev/null
+          # Fixture determinista y no publicado: se versionan los paquetes
+          # elegidos (Versión + .bench1) conservando Filename/SHA256 reales.
+          # Simula un lote de actualizaciones pendientes con deps ya publicadas,
+          # sin depender de carrera con la publicación estable de M20.
+          python3 scripts/bench-prepare-index.py \
+            --index "$RUNNER_TEMP/Packages-main" \
+            --out "$RUNNER_TEMP/Packages-bench" $PACKAGES
+          sha256sum "$RUNNER_TEMP/Packages-main" "$RUNNER_TEMP/Packages-bench"
+
+      - name: Preparar inventario remoto firmado (una descarga)
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-remote-inventory.sh \
+            --arch "$ARCH" --out-dir "$RUNNER_TEMP/inventory-$ARCH" \
+            --tag catalog-cache --repo "$GITHUB_REPOSITORY"
+
+      - name: Baseline (código anterior, mismo índice y lote)
+        if: ${{ inputs.run_baseline }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf "$PREFIX/nix"
+          mkdir -p "$PREFIX/nix/store"
+          mkdir -p "$RUNNER_TEMP/out-before"
+          # Igual que catalog.yml: la clave pública de producción es confiable
+          # para que el baseline sustituya dependencias publicadas.
+          cp keys/cache-public.key "$RUNNER_TEMP/out-before/trusted-public-keys.txt"
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          python3 scripts/bench-run.py \
+            --log "$RUNNER_TEMP/baseline.log" \
+            --metrics-out "$RUNNER_TEMP/baseline-run.json" -- \
+            bash "$RUNNER_TEMP/baseline/scripts/build-catalog.sh" \
+              --arch "$ARCH" \
+              --index "$RUNNER_TEMP/Packages-bench" \
+              --out-dir "$RUNNER_TEMP/out-before" \
+              --package "$PACKAGES" \
+              --cache-url "$pages/cache/$ARCH"
+
+      - name: Actual (inventario firmado + prefetch + fachadas + --no-recursive)
+        if: ${{ !inputs.run_baseline || success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo rm -rf "$PREFIX/nix"
+          mkdir -p "$PREFIX/nix/store"
+          mkdir -p "$RUNNER_TEMP/out-after"
+          cp keys/cache-public.key "$RUNNER_TEMP/out-after/trusted-public-keys.txt"
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          inv="$RUNNER_TEMP/inventory-$ARCH/inventory-$ARCH.json"
+          inv_args=(--remote-inventory "$inv")
+          if [ -f "$inv.sig" ]; then
+            inv_args+=(--remote-inventory-sig "$inv.sig" \
+              --remote-inventory-pubkey "$GITHUB_WORKSPACE/keys/catalog-metadata.pub.pem")
+          fi
+          comp_args=(--compression "${{ inputs.compression || 'xz' }}")
+          [ -z "${{ inputs.compression_level || '' }}" ] \
+            || comp_args+=(--compression-level "${{ inputs.compression_level }}")
+          [ -z "${{ inputs.parallel_compression || '' }}" ] \
+            || comp_args+=(--parallel-compression "${{ inputs.parallel_compression }}")
+          python3 scripts/bench-run.py \
+            --log "$RUNNER_TEMP/after.log" \
+            --metrics-out "$RUNNER_TEMP/after-run.json" -- \
+            bash scripts/build-catalog.sh \
+              --arch "$ARCH" \
+              --index "$RUNNER_TEMP/Packages-bench" \
+              --out-dir "$RUNNER_TEMP/out-after" \
+              --package "$PACKAGES" \
+              --cache-url "$pages/cache/$ARCH" \
+              --prefetch-jobs "${{ inputs.prefetch_jobs || '4' }}" \
+              --recipe-version "${{ inputs.recipe_version || '1' }}" \
+              --metrics-out "$RUNNER_TEMP/after-metrics.json" \
+              "${inv_args[@]}" "${comp_args[@]}"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["failed"]==0 and d["built"]==d["batch_size"], d' "$RUNNER_TEMP/after-metrics.json"
+          echo "== verificar cache exportada (solo paths nuevos, firmas efímeras)"
+          NIX_CONFIG='experimental-features = nix-command' \
+            NIX_STORE_DIR="$PREFIX/nix/store" \
+            nix store verify --store "file://$RUNNER_TEMP/out-after/cache" \
+            --all --sigs-needed 1 \
+            --option trusted-public-keys "$(cat "$RUNNER_TEMP/out-after/public.key")"
+          python3 -c 'import json,sys; from pathlib import Path; cache=Path(sys.argv[1]); infos=sorted(cache.glob("*.narinfo")); print(json.dumps({"cache_narinfos":len(infos),"cache_nar_files":len(list((cache/"nar").glob("*"))) if (cache/"nar").is_dir() else 0,"cache_narinfos_names":[p.stem for p in infos][:20]}, sort_keys=True))' "$RUNNER_TEMP/out-after/cache"
+
+      - name: Comparar métricas y publicar evidencia
+        if: always()
+        run: |
+          set -euo pipefail
+          args=(--after-log "$RUNNER_TEMP/after.log" \
+                --after-run "$RUNNER_TEMP/after-run.json" \
+                --after-metrics "$RUNNER_TEMP/after-metrics.json" \
+                --out "$RUNNER_TEMP/comparison.json")
+          if [ -f "$RUNNER_TEMP/baseline.log" ]; then
+            args=(--baseline-log "$RUNNER_TEMP/baseline.log" \
+                  --baseline-run "$RUNNER_TEMP/baseline-run.json" "${args[@]}")
+          fi
+          python3 scripts/bench-compare.py "${args[@]}" \
+            | tee "$RUNNER_TEMP/comparison.out"
+          cat "$RUNNER_TEMP/baseline-rev.txt" 2>/dev/null || true
+
+      - name: Subir artefactos de benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-bench-${{ env.ARCH }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/comparison.json
+            ${{ runner.temp }}/comparison.out
+            ${{ runner.temp }}/baseline.log
+            ${{ runner.temp }}/baseline-run.json
+            ${{ runner.temp }}/baseline-rev.txt
+            ${{ runner.temp }}/after.log
+            ${{ runner.temp }}/after-run.json
+            ${{ runner.temp }}/after-metrics.json
+            ${{ runner.temp }}/inventory-${{ env.ARCH }}/inventory-source-${{ env.ARCH }}.json
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: warn

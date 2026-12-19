@@ -1,0 +1,614 @@
+{
+  "schema": 1,
+  "updated": "2026-12-19",
+  "description": "Inventario declarativo de fuentes de paquetes Termux/TUR/Termux-Pacman para M21. Los campos key_file/key_fingerprint fijan la confianza; sync=false declara fuentes inventariadas pero no sincronizadas como canal de producción (por ejemplo, espejos Pacman redundantes o CGCT para hosts Linux).",
+  "system_virtual_dependencies": [
+    "sh",
+    "libc"
+  ],
+  "repo_metapackages": {
+    "x11-repo": "termux-x11",
+    "root-repo": "termux-root",
+    "glibc-repo": "termux-glibc",
+    "tur-repo": "termux-tur"
+  },
+  "sources": {
+    "termux-main": {
+      "format": "debian",
+      "base_url": "https://packages-cf.termux.dev/apt/termux-main",
+      "distribution": "stable",
+      "component": "main",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-autobuilds.gpg",
+      "key_fingerprint": "CC72CF8BA7DBFA0182877D045A897D96E57CF20C",
+      "verification": "inrelease",
+      "priority": 100,
+      "abi": "bionic",
+      "trust": "official",
+      "stability": "stable",
+      "sync": true,
+      "default_enabled": true,
+      "required": true,
+      "allowed_dependencies": ["termux-main"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["main", "termux"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "Termux automatic builds oficial",
+        "components": ["main"]
+      },
+      "upstream": {
+        "organization": "termux",
+        "repository": "https://github.com/termux/termux-packages",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Repositorio oficial principal de Termux (Bionic, Debian APT). Es la base ya importada por termux-nix; sus store paths y cierres publicados deben conservarse."
+    },
+    "termux-x11": {
+      "format": "debian",
+      "base_url": "https://packages-cf.termux.dev/apt/termux-x11",
+      "distribution": "x11",
+      "component": "main",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-autobuilds.gpg",
+      "key_fingerprint": "CC72CF8BA7DBFA0182877D045A897D96E57CF20C",
+      "verification": "inrelease",
+      "priority": 90,
+      "abi": "bionic",
+      "trust": "official",
+      "stability": "stable",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-main", "termux-x11"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["x11"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "Termux x11 official",
+        "components": ["main"]
+      },
+      "upstream": {
+        "organization": "termux",
+        "repository": "https://github.com/termux/x11-packages",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Paquetes X11 oficiales de Termux en formato Debian; dependen de termux-main y termux-x11."
+    },
+    "termux-root": {
+      "format": "debian",
+      "base_url": "https://packages-cf.termux.dev/apt/termux-root",
+      "distribution": "root",
+      "component": "stable",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-autobuilds.gpg",
+      "key_fingerprint": "CC72CF8BA7DBFA0182877D045A897D96E57CF20C",
+      "verification": "inrelease",
+      "priority": 80,
+      "abi": "bionic",
+      "trust": "official",
+      "stability": "stable",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-main", "termux-x11", "termux-root"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["root"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "Termux root official",
+        "components": ["stable"],
+        "privileges": "install-only; never escalates privileges"
+      },
+      "upstream": {
+        "organization": "termux",
+        "repository": "https://github.com/termux/termux-root-packages",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Paquetes para dispositivos rooteados (Bionic, Debian). Instalar archivos no concede root ni ejecuta operaciones privilegiadas; pkg no adquiere privilegios."
+    },
+    "termux-glibc": {
+      "format": "debian",
+      "base_url": "https://packages-cf.termux.dev/apt/termux-glibc",
+      "distribution": "glibc",
+      "component": "stable",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-autobuilds.gpg",
+      "key_fingerprint": "CC72CF8BA7DBFA0182877D045A897D96E57CF20C",
+      "verification": "inrelease",
+      "priority": 85,
+      "abi": "glibc",
+      "trust": "official",
+      "stability": "stable",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-glibc", "termux-main"],
+      "cross_abi_policy": "allowlist",
+      "cross_abi_allowlist": ["bash", "resolv-conf"],
+      "cross_abi_note": "Solo bash (lanzador de glibc-runner) y resolv-conf (datos de configuración) cruzan de termux-main; el resto cruza ABI solo dentro de termux-glibc. Un paquete cuyo Depends exija una biblioteca Bionic no permitida queda marcado broken y se explica en el informe.",
+      "aliases": ["glibc"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "Glibc packages for Termux (mirror Debian de termux-pacman/glibc-packages)",
+        "components": ["stable"],
+        "isolation": "payload bajo $PREFIX/glibc; sin variables globales Bionic/glibc"
+      },
+      "upstream": {
+        "organization": "termux",
+        "repository": "https://github.com/termux/glibc-packages",
+        "maintainer_repository": "https://github.com/termux-pacman/glibc-packages",
+        "format": "debian",
+        "mirror": true
+      },
+      "notes": "Repositorio glibc oficial en formato Debian (compilado por termux-pacman y espejado por termux/glibc-packages). Los paquetes instalan bajo $PREFIX/glibc con interprete /data/data/com.termux/files/usr/glibc/lib/ld-linux-*. El generador crea envoltorios aislados por paquete y nunca mezcla bibliotecas glibc en el entorno Bionic."
+    },
+    "termux-tur": {
+      "format": "debian",
+      "base_url": "https://tur.kcubeterm.com",
+      "distribution": "tur-packages",
+      "component": "tur",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/tur-autobuilds.gpg",
+      "key_fingerprint": "43EEC3A2934343315717FF6F6A5C550C260667D1",
+      "verification": "inrelease",
+      "priority": 70,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "community",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": [
+        "termux-main",
+        "termux-x11",
+        "termux-tur",
+        "termux-tur-on-device"
+      ],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["tur"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "TUR stable community component",
+        "components": ["tur"]
+      },
+      "upstream": {
+        "organization": "termux-user-repository",
+        "repository": "https://github.com/termux-user-repository/tur",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Termux User Repository (TUR), componente comunitario principal en Debian; clave de firma propia distinta de la oficial. Menor confianza que Termux; no habilitado por defecto y no sustituye paquetes de termux-main."
+    },
+    "termux-tur-continuous": {
+      "format": "debian",
+      "base_url": "https://tur.kcubeterm.com",
+      "distribution": "tur-packages",
+      "component": "tur-continuous",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/tur-autobuilds.gpg",
+      "key_fingerprint": "43EEC3A2934343315717FF6F6A5C550C260667D1",
+      "verification": "inrelease",
+      "priority": 66,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "experimental",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-main", "termux-tur-continuous"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["tur-continuous"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "TUR continuous builds",
+        "components": ["tur-continuous"],
+        "stability": "experimental"
+      },
+      "upstream": {
+        "organization": "termux-user-repository",
+        "repository": "https://github.com/termux-user-repository/tur",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Componente continuo de TUR (construcciones rodantes, experimental); opt-in explícito."
+    },
+    "termux-tur-multilib": {
+      "format": "debian",
+      "base_url": "https://tur.kcubeterm.com",
+      "distribution": "tur-packages",
+      "component": "tur-multilib",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/tur-autobuilds.gpg",
+      "key_fingerprint": "43EEC3A2934343315717FF6F6A5C550C260667D1",
+      "verification": "inrelease",
+      "priority": 65,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "experimental",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-main", "termux-tur-multilib"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["tur-multilib"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "TUR multilib (32-bit)",
+        "components": ["tur-multilib"],
+        "stability": "experimental"
+      },
+      "upstream": {
+        "organization": "termux-user-repository",
+        "repository": "https://github.com/termux-user-repository/tur",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Componente multilib de TUR (bibliotecas de 32 bits); opt-in y aislado de termux-tur."
+    },
+    "termux-tur-on-device": {
+      "format": "debian",
+      "base_url": "https://tur.kcubeterm.com",
+      "distribution": "tur-packages",
+      "component": "tur-on-device",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/tur-autobuilds.gpg",
+      "key_fingerprint": "43EEC3A2934343315717FF6F6A5C550C260667D1",
+      "verification": "inrelease",
+      "priority": 68,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "community",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": [
+        "termux-main",
+        "termux-x11",
+        "termux-tur",
+        "termux-tur-on-device"
+      ],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["tur-on-device"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "TUR on-device builds",
+        "components": ["tur-on-device"]
+      },
+      "upstream": {
+        "organization": "termux-user-repository",
+        "repository": "https://github.com/termux-user-repository/tur",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Componente tur-on-device de TUR (paquetes construidos en dispositivo/CI de TUR); comunitario."
+    },
+    "termux-tur-hacking": {
+      "format": "debian",
+      "base_url": "https://tur.kcubeterm.com",
+      "distribution": "tur-packages",
+      "component": "tur-hacking",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/tur-autobuilds.gpg",
+      "key_fingerprint": "43EEC3A2934343315717FF6F6A5C550C260667D1",
+      "verification": "inrelease",
+      "priority": 64,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "experimental",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": [
+        "termux-main",
+        "termux-root",
+        "termux-tur",
+        "termux-tur-hacking"
+      ],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["tur-hacking"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "TUR hacking/security tools",
+        "components": ["tur-hacking"],
+        "stability": "experimental"
+      },
+      "upstream": {
+        "organization": "termux-user-repository",
+        "repository": "https://github.com/termux-user-repository/tur",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Componente tur-hacking de TUR (herramientas de seguridad); opt-in, comunitario y con dependencias de termux-root/termux-tur."
+    },
+    "termux-tur-nightly": {
+      "format": "debian",
+      "base_url": "https://tur.kcubeterm.com",
+      "distribution": "tur-packages",
+      "component": "tur-nightly",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/tur-autobuilds.gpg",
+      "key_fingerprint": "43EEC3A2934343315717FF6F6A5C550C260667D1",
+      "verification": "inrelease",
+      "priority": 63,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "experimental",
+      "sync": true,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-main", "termux-tur-nightly"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": ["tur-nightly"],
+      "policy": {
+        "update": "scheduled",
+        "distribution": "TUR nightly toolchains",
+        "components": ["tur-nightly"],
+        "stability": "experimental"
+      },
+      "upstream": {
+        "organization": "termux-user-repository",
+        "repository": "https://github.com/termux-user-repository/tur",
+        "format": "debian",
+        "mirror": false
+      },
+      "notes": "Componente tur-nightly de TUR (toolchains nocturnos); opt-in, inestable."
+    },
+    "termux-pacman-main": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/main",
+      "db_name": "main",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 55,
+      "abi": "bionic",
+      "trust": "third_party",
+      "stability": "mirror",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-pacman-main"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman mirror of Termux main",
+        "components": ["main"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/termux-packages",
+        "format": "pacman",
+        "mirror": true
+      },
+      "notes": "Espejo Pacman mantenido por Termux-Pacman del proyecto Termux (no es el repositorio oficial de Termux). Redundante con termux-main Debian; sync=false por defecto. El adaptador Pacman puede importarlo si se habilita."
+    },
+    "termux-pacman-x11": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/x11",
+      "db_name": "x11",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 54,
+      "abi": "bionic",
+      "trust": "third_party",
+      "stability": "mirror",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-pacman-main", "termux-pacman-x11"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman mirror of Termux X11",
+        "components": ["x11"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/termux-packages",
+        "format": "pacman",
+        "mirror": true
+      },
+      "notes": "Espejo Pacman de X11 (Termux-Pacman); redundante con termux-x11 Debian."
+    },
+    "termux-pacman-root": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/root",
+      "db_name": "root",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 53,
+      "abi": "bionic",
+      "trust": "third_party",
+      "stability": "mirror",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-pacman-main", "termux-pacman-root"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman mirror of Termux root",
+        "components": ["root"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/termux-packages",
+        "format": "pacman",
+        "mirror": true
+      },
+      "notes": "Espejo Pacman de root (Termux-Pacman); redundante con termux-root Debian."
+    },
+    "termux-pacman-glibc": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/gpkg",
+      "db_name": "gpkg",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 52,
+      "abi": "glibc",
+      "trust": "third_party",
+      "stability": "mirror",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-pacman-glibc"],
+      "cross_abi_policy": "allowlist",
+      "cross_abi_allowlist": ["bash", "resolv-conf"],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman gpkg (glibc packages)",
+        "components": ["gpkg"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/glibc-packages",
+        "format": "pacman",
+        "mirror": false
+      },
+      "notes": "Repositorio gpkg Pacman de glibc (Termux-Pacman). Redundante con termux-glibc Debian; adaptador Pacman disponible."
+    },
+    "termux-pacman-tur": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/tur",
+      "db_name": "tur",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 51,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "mirror",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": [
+        "termux-pacman-main",
+        "termux-pacman-x11",
+        "termux-pacman-tur"
+      ],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman mirror of TUR",
+        "components": ["tur"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/tur",
+        "format": "pacman",
+        "mirror": true
+      },
+      "notes": "Espejo Pacman de TUR mantenido por Termux-Pacman; el repo.json del espejo apunta al TUR Debian, pero su base Pacman publica tur.db firmado."
+    },
+    "termux-pacman-tur-continuous": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/tur-continuous",
+      "db_name": "tur-continuous",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 50,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "experimental",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-pacman-main", "termux-pacman-tur-continuous"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman TUR continuous",
+        "components": ["tur-continuous"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/tur",
+        "format": "pacman",
+        "mirror": true
+      },
+      "notes": "Espejo Pacman de tur-continuous; base db puede estar vacía en el momento de la consulta."
+    },
+    "termux-pacman-tur-multilib": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/tur-multilib",
+      "db_name": "tur-multilib",
+      "architectures": ["x86_64", "aarch64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 49,
+      "abi": "bionic",
+      "trust": "community",
+      "stability": "experimental",
+      "sync": false,
+      "default_enabled": false,
+      "allowed_dependencies": ["termux-pacman-main", "termux-pacman-tur-multilib"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "Termux-Pacman TUR multilib",
+        "components": ["tur-multilib"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/tur",
+        "format": "pacman",
+        "mirror": true
+      },
+      "notes": "Espejo Pacman de tur-multilib; redundante con termux-tur-multilib Debian."
+    },
+    "termux-pacman-cgct": {
+      "format": "pacman",
+      "base_url": "https://service.termux-pacman.dev/cgct",
+      "db_name": "cgct",
+      "architectures": ["x86_64"],
+      "key_file": "keys/termux-pacman.gpg",
+      "key_fingerprint": "998DE27318E867EA976BA877389CEED64573DFCA",
+      "verification": "db-sig",
+      "priority": 40,
+      "abi": "linux-host",
+      "trust": "third_party",
+      "stability": "experimental",
+      "sync": false,
+      "default_enabled": false,
+      "usable_on_device": false,
+      "allowed_dependencies": ["termux-pacman-cgct"],
+      "cross_abi_policy": "deny",
+      "cross_abi_allowlist": [],
+      "aliases": [],
+      "policy": {
+        "update": "not-scheduled",
+        "distribution": "CGCT cross compilers for Termux (Linux hosts)",
+        "components": ["cgct"]
+      },
+      "upstream": {
+        "organization": "termux-pacman",
+        "repository": "https://github.com/termux-pacman/glibc-packages",
+        "format": "pacman",
+        "mirror": false
+      },
+      "notes": "CGCT (cbt/cgt/cgct-headers/glibc-cgct): compiladores cruzados descriptos por upstream como 'only for Linux'; solo x86_64 y no son paquetes para ejecutar en el dispositivo Android (usable_on_device=false). Inventariado; sync=false."
+    }
+  }
+}

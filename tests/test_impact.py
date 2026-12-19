@@ -168,6 +168,31 @@ class ImpactTests(unittest.TestCase):
                 self.assertNotIn("catalog", out["targets"])
                 self.assertIn("lint", out["targets"])
 
+    def test_pipeline_cache_m21_sin_build_ni_global(self):
+        for f in ("scripts/cache-inventory.py", "scripts/gen-batch-nix.py",
+                  "scripts/prefetch-debs.py",
+                  "scripts/prepare-remote-inventory.sh"):
+            with self.subTest(f=f):
+                out = self.impact(f)
+                self.assertIn("cache", out["components"])
+                self.assertIn("estatico", out["levels"])
+                self.assertIn("cache", out["levels"])
+                self.assertNotIn("build_focalizado", out["levels"])
+                self.assertNotIn("global", out["levels"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertIn("lint", out["targets"])
+
+    def test_multirepo_solo_validacion_catalogo(self):
+        for f in ("scripts/repo-sources.py", "scripts/pacman_db.py",
+                  "scripts/multirepo-catalog.py", "sources/repos.json"):
+            with self.subTest(f=f):
+                out = self.impact(f)
+                self.assertIn("catalog-generator", out["components"])
+                self.assertEqual(out["levels"], ["estatico"])
+                self.assertEqual(out["rebuild"], [])
+                self.assertIn("catalog:check", out["targets"])
+                self.assertNotIn("build_focalizado", out["levels"])
+
     def test_ruta_desconocida_solo_estatica(self):
         out = self.impact("NOTAS.txt")
         self.assertEqual(out["levels"], ["estatico"])

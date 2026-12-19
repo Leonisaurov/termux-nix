@@ -72,6 +72,24 @@ on:
         description: 'Procesa aunque el índice no haya cambiado'
         type: boolean
         default: false
+      prefetch_jobs:
+        description: 'Descargas paralelas de .deb del lote (0 desactiva)'
+        default: '4'
+        required: false
+      compression:
+        description: 'Compresión de NAR nuevos al exportar'
+        type: choice
+        options: [xz, zstd]
+        default: zstd
+      compression_level:
+        description: 'Nivel de compresión Nix (vacío: default; 3 recomendado con zstd)'
+        default: '3'
+        required: false
+      parallel_compression:
+        description: 'parallel-compression de Nix 2.36 (vacío: auto)'
+        type: choice
+        options: ['', 'true', 'false']
+        default: 'true'
   schedule:
     # Sincronización periódica: cada día a las 03:17 UTC.
     - cron: '17 3 * * *'
@@ -99,11 +117,14 @@ jobs:
       - name: Sintaxis y tests
         run: |
           set -euo pipefail
-          bash -n scripts/build-catalog.sh
+          bash -n scripts/build-catalog.sh scripts/prepare-remote-inventory.sh
           python3 -m py_compile scripts/impact.py scripts/ci-plan.py \
-            scripts/catalog-flake-gap.py
+            scripts/catalog-flake-gap.py scripts/cache-inventory.py \
+            scripts/gen-batch-nix.py scripts/prefetch-debs.py
           python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint \
-            tests.test_catalog_flake_gap tests.test_impact tests.test_ci_plan -v
+            tests.test_catalog_flake_gap tests.test_impact tests.test_ci_plan \
+            tests.test_cache_inventory tests.test_gen_batch_nix \
+            tests.test_prefetch_debs -v
       - name: Plan de impacto (decide si se puede construir el catálogo)
         id: plan
         env:
@@ -268,6 +289,16 @@ jobs:
             "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
           bash scripts/verify-termux-index.sh "${{ matrix.arch }}" "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/verify-index" >/dev/null
 
+      - name: Preparar inventario remoto firmado (una descarga)
+        env:
+          ARCH: ${{ matrix.arch }}
+          TAG: ${{ inputs.release_tag || 'catalog-cache' }}
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-remote-inventory.sh \
+            --arch "$ARCH" --out-dir "$RUNNER_TEMP/inventory-$ARCH" \
+            --tag "$TAG" --repo "$GITHUB_REPOSITORY"
+
       - name: Reanudar desde el Release (checkpoint, claves y cache)
         id: resume
         env:
@@ -301,7 +332,13 @@ jobs:
             # Los tars >2 GiB se publican troceados (.part-NN) y se concatenan.
             mapfile -t assets < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
               --json assets --jq '.assets[].name' \
-              | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar\.gz(\.part-[0-9]+)?$" | sort -V || true)
+              | grep -E "^catalog-cache-$ARCH-[0-9]+\.tar(\.gz)?(\.part-[0-9]+)?$" | sort -V || true)
+            extract_cache_tar() { # fichero destino
+              case "$1" in
+                *.tar.gz) tar -xzf "$1" -C "$2" ;;
+                *) tar -xf "$1" -C "$2" ;;
+              esac
+            }
             declare -A bases=()
             for asset in "${assets[@]}"; do
               gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
@@ -312,12 +349,12 @@ jobs:
                   bases[$base]=1
                   cat "$RUNNER_TEMP/$asset" >> "$RUNNER_TEMP/$base"
                   ;;
-                *) tar -xzf "$RUNNER_TEMP/$asset" -C "$OUT" ;;
+                *) extract_cache_tar "$RUNNER_TEMP/$asset" "$OUT" ;;
               esac
             done
             for base in "${!bases[@]}"; do
               echo "cache de partida: $base ($(stat -c %s "$RUNNER_TEMP/$base") B)"
-              tar -xzf "$RUNNER_TEMP/$base" -C "$OUT"
+              extract_cache_tar "$RUNNER_TEMP/$base" "$OUT"
             done
             ls -la "$OUT"
           else
@@ -339,6 +376,10 @@ jobs:
           PACKAGES: ${{ inputs.packages || '' }}
           PACKAGES_FILE: ${{ inputs.packages_file || '' }}
           VERIFY_OUTPUTS: ${{ inputs.verify_outputs || 'false' }}
+          PREFETCH_JOBS: ${{ inputs.prefetch_jobs || '4' }}
+          COMPRESSION: ${{ inputs.compression || 'zstd' }}
+          COMPRESSION_LEVEL: ${{ inputs.compression_level || '3' }}
+          PARALLEL_COMPRESSION: ${{ inputs.parallel_compression || 'true' }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/catalog-$ARCH"
@@ -366,16 +407,32 @@ jobs:
             # (aunque el checkpoint los marque hechos) y nada más.
             pkg_args=(--package "$PKGS")
           fi
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          inv="$RUNNER_TEMP/inventory-$ARCH/inventory-$ARCH.json"
+          inv_args=()
+          if [ -f "$inv" ]; then
+            inv_args=(--remote-inventory "$inv")
+            if [ -f "$inv.sig" ]; then
+              inv_args+=(--remote-inventory-sig "$inv.sig" \
+                --remote-inventory-pubkey "$GITHUB_WORKSPACE/keys/catalog-metadata.pub.pem")
+            fi
+          else
+            echo "AVISO: sin inventario remoto; se conserva el dedupe por GET narinfo" >&2
+          fi
+          comp_args=(--compression "$COMPRESSION")
+          [ -z "$COMPRESSION_LEVEL" ] || comp_args+=(--compression-level "$COMPRESSION_LEVEL")
+          [ -z "$PARALLEL_COMPRESSION" ] || comp_args+=(--parallel-compression "$PARALLEL_COMPRESSION")
           for _ in $(seq 1 "$MAX_BATCHES"); do
-            cache_args=()
-            if [ -d "$OUT/cache" ]; then
-              # Cache local completa descargada: úsala tal cual.
-              cache_args=(--cache-url "$OUT/cache")
-            else
-              # Cache HTTP plana publicada: Nix sustituye solo los NAR que
-              # necesita en vez de reconstruir dependencias ya convertidas.
-              pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
-              cache_args=(--cache-url "$pages/cache/$ARCH")
+            cache_args=(--cache-url "$pages/cache/$ARCH" \
+              --prefetch-jobs "$PREFETCH_JOBS" \
+              --metrics-out "$OUT/metrics-$ARCH.json")
+            # Jerarquía de sustitutos: la cache HTTP publicada SIEMPRE sigue
+            # disponible; si existe una cache local parcial (reanudación o
+            # lote anterior), se añade como sustituter adicional, no la
+            # sustituye.
+            if [ -d "$OUT/cache" ] \
+                && find "$OUT/cache" -maxdepth 1 -name '*.narinfo' -print -quit 2>/dev/null | grep -q .; then
+              cache_args+=(--substituter "file://$OUT/cache")
             fi
             # La clave de producción debe estar entre las confiables.
             key=$(cat keys/cache-public.key)
@@ -395,7 +452,8 @@ jobs:
                   --offset "${{ inputs.offset || '0' }}" \
                   --retry-failed \
                   "${verify_args[@]}" \
-                  "${key_args[@]}" "${cache_args[@]}" "${dry_args[@]}" "${pkg_args[@]}"; then
+                  "${key_args[@]}" "${cache_args[@]}" "${comp_args[@]}" \
+                  "${inv_args[@]}" "${dry_args[@]}" "${pkg_args[@]}"; then
                 ok=1
                 break
               fi
@@ -431,6 +489,8 @@ jobs:
             ${{ runner.temp }}/catalog-${{ matrix.arch }}/trusted-public-keys.txt
             ${{ runner.temp }}/catalog-${{ matrix.arch }}/public.key
             ${{ runner.temp }}/catalog-${{ matrix.arch }}/batch.env
+            ${{ runner.temp }}/catalog-${{ matrix.arch }}/metrics-${{ matrix.arch }}.json
+          compression-level: 0
           if-no-files-found: warn
 
   release:
@@ -490,8 +550,12 @@ jobs:
               [ -e "$dir/$f" ] && files+=("$f")
             done
             [ ${#files[@]} -gt 0 ] || continue
-            out="$RUNNER_TEMP/catalog-cache-$arch-$RUN_NUMBER.tar.gz"
-            tar -czf "$out" -C "$dir" "${files[@]}"
+            # Transporte sin recomprimir: los NAR ya están comprimidos (xz/zstd)
+            # y el artículo de Actions se sube con compression-level 0. Se usa
+            # un tar plano (.tar) en lugar de .tar.gz para no gastar CPU/gzip
+            # en datos incompresibles; publish-cache.sh acepta ambos formatos.
+            out="$RUNNER_TEMP/catalog-cache-$arch-$RUN_NUMBER.tar"
+            tar -cf "$out" -C "$dir" "${files[@]}"
             # GitHub Release rechaza assets de 2 GiB o más.
             if [ "$(stat -c %s "$out")" -ge 2000000000 ]; then
               split -b 1900M -d -a 2 "$out" "$out.part-"
@@ -499,7 +563,7 @@ jobs:
             fi
             published=1
           done
-          tarballs=("$RUNNER_TEMP"/catalog-cache-*.tar.gz*)
+          tarballs=("$RUNNER_TEMP"/catalog-cache-*.tar*)
           if [ ${#tarballs[@]} -eq 0 ]; then
             echo "nada que publicar (sin lotes nuevos)"
             exit 0
