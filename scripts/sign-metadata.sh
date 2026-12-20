@@ -13,5 +13,12 @@ shift
 command -v openssl >/dev/null || { echo "sign-metadata: falta openssl" >&2; exit 1; }
 for f in "$@"; do
     [ -f "$f" ] || { echo "sign-metadata: no existe: $f" >&2; exit 1; }
-    openssl pkeyutl -sign -inkey "$key" -rawin -in "$f" -out "$f.sig"
+    if [ ! -s "$f" ]; then
+        # openssl pkeyutl no firma 0 bytes ("Could not allocate 0 bytes").
+        # Convención: un fichero vacío (p. ej. checkpoint-failed sin fallidos)
+        # lleva una firma vacía; los verificadores comprueban ambos vacíos.
+        : > "$f.sig"
+    else
+        openssl pkeyutl -sign -inkey "$key" -rawin -in "$f" -out "$f.sig"
+    fi
 done

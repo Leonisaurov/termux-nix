@@ -223,6 +223,11 @@ jobs:
             done
           fi
           verify_sig() {
+            if [ -f "$1" ] && [ ! -s "$1" ]; then
+              # Firma de fichero vacío (checkpoint-failed sin fallidos).
+              [ -f "$1.sig" ] && [ ! -s "$1.sig" ]
+              return
+            fi
             openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
               -rawin -in "$1" -sigfile "$1.sig" >/dev/null
           }
@@ -493,6 +498,11 @@ jobs:
           printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"
           chmod 600 "$RUNNER_TEMP/meta.key"
           verify_sig() {
+            if [ -f "$1" ] && [ ! -s "$1" ]; then
+              # Firma de fichero vacío (checkpoint-failed sin fallidos).
+              [ -f "$1.sig" ] && [ ! -s "$1.sig" ]
+              return
+            fi
             openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
               -rawin -in "$1" -sigfile "$1.sig" >/dev/null
           }
