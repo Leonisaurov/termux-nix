@@ -1112,6 +1112,21 @@ personales.
   URL a shard 2 y NAR 206.
 - **Nota de rendimiento TUR**: el lote 1 tardó ~32 min total; el lote 2
   (100 paquetes, 1.19 GB de `.deb`) ~15 min. Se mantiene lote de 100.
-- **Run 24** despachado 11:0x UTC (TUR/x86_64, `partial=true`,
+- **Run 24** `50616719285` **success** (~17 min, TUR/x86_64,
+  `partial=true`, lote 100): seed `done=498 kept_from_prev=498
+  pending_estimate=360`; select `catalogo=487 hechos=152 pendientes=335
+  lote=100`; prefetch **100/100** (`1465840032` bytes, 24.9 s, 4 jobs);
+  instanciar `actual=210 batch=100 closure=211 facades=1`; construir
+  **100/100, 0 fallidos**; checkpoint `+111 deps del cierre` → 601
+  entradas (211 nuevas); lote listo **205 paths nuevos**; export/firma
+  ~10.5 min; catálogo **252 filas, pendientes 235**, export sha256
+  `07a1a3fdbbc2fd703bd3851d6fcc10be28862a9bcc526e8af2919a7333bb0711`;
+  flake tar sha256 `b0a4a3e1…f468`; publish filtró **102 deps de main**
+  (107.7 MB) y conservó **103 propios** (1.458 GB); **shard 3**
+  (`nar-pilot-termux-tur-x86_64-3`, 103 NAR); inventario acumulado
+  **271 paths**; `narinfos_new=103`, `nars_new=103`; 12 metadatos.
+  Pages `50618423596` **success**; narinfos `2ynnmmw…` (gcc-13) y
+  `zqdirsw4…` (gcc-16) responden **200** con URL a shard 3 y NAR 206.
+- **Run 25** despachado 11:2x UTC (TUR/x86_64, `partial=true`,
   `max_packages=100`): resultado pendiente de cierre al escribir esta
   entrada.

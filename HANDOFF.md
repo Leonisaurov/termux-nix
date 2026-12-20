@@ -129,8 +129,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   307 paths nuevos (101 propios), shard 2 con 101 NAR, inventario 168
   paths, catálogo 152 filas/pendientes 335, export `972a8000…`, flake
   `b8c59d55…`, Pages `50616387889` success (narinfos dlib/aptitude 200 vía
-  shard 2). Run 24 lanzado con 100 paquetes; desplegar Pages tras el
-  publish antes del siguiente lote.
+  shard 2). Run 24 `50616719285` success: lote 100/100, 0 fallidos, 205
+  paths nuevos (103 propios), shard 3 con 103 NAR, inventario 271 paths,
+  catálogo 252 filas/pendientes 235, export `07a1a3fd…`, flake
+  `b0a4a3e1…`, Pages `50618423596` success (gcc-13/gcc-16 200 vía shard
+  3). Run 25 lanzado con 100 paquetes; desplegar Pages tras el publish
+  antes del siguiente lote.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
