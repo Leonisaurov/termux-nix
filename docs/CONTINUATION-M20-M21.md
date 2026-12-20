@@ -661,3 +661,37 @@ personales.
   `mode=full` por lotes con `coverage` y medición e2e; pilotos aarch64.
   Release M21 solo con gates (teléfono B6 sigue desconectado; estable
   sigue `v0.2.2-m20`).
+
+## Sesión 12 (2026-12-20) — extDeps recursivo, gzip reproducible y caché firmada
+
+- **`extDeps` recursivo** (`bdcd5f0`): el flake por fuente fallaba al forzar
+  `builtins.toFile` con `store path '…-termux-libuuid-2.42.4-x86_64.drv' does
+  not exist` (run 50587395656). Causa: `toFile` exige que los store paths
+  referenciados en el contenido existan; el flake llamaba `toFile` directo
+  sobre cada extDep sin forzar sus deps. Solución: `catalog.json` lleva tabla
+  global `extDeps = { "<drvName>": { content, deps: [drvNames] } }`, cada
+  paquete expone `extDeps` (lista), y `flake.nix` materializa recursivamente
+  (`extDrvPaths`/`drvPathByDrvName`) antes de cada `toFile`. Tests
+  `test_gen_source_flake` 8/8 estables (gzip con `mtime=0`, `09d59d2`).
+- **Caché por fuente sin firma: causa raíz del rechazo de Nix**
+  (`ignoring substitute … not signed by any of the keys in
+  'trusted-public-keys'`, btop en 50587395656). Con inventario remoto no hay
+  paths nuevos → `build-catalog` no ejecuta `nix store sign`; el paso
+  "Exportar NARs" hacía `nix copy --to file://repo-cache` y exportaba los
+  narinfos SIN `Sig:`. La verificación del build tenía `|| true`. Fix
+  (`fa49779`): el export firma `repo-cache` con `CACHE_SECRET_KEY`
+  (`nix store sign --store file://repo-cache --all`), verifica fail-closed
+  con `keys/cache-public.key` (y `NIX_STORE_DIR` de Termux, commit previo
+  `04a427f` que solo fallaba por `/nix/store`), y publish aborta si algún
+  narinfo de `repo-cache` no tiene `Sig: termux-catalog:`. Runs x11/root/
+  glibc/tur 50588675051/50588678917/50588683063/50588687506 success;
+  cachés 9/9 (root), 17/17 (x11) firmadas. Pages 50588893788 success:
+  sirve narinfos con `Sig: termux-catalog:`, flake `extDeps` global (x11 15,
+  root 6, tur 20, glibc 0 sin faltantes) y catálogo 200.
+- **Pages se construye desde cero**: `repo-pilot.yml` conserva el asset
+  `repo-cache` COMPLETO (se quitó `cleanup-cache` a delta, `fe06b19`); el
+  ahorro incremental lo da `build-catalog --remote-inventory*`. Publish
+  reutiliza el inventario firmado previo si el lote no trae narinfos nuevos
+  (`0c81e05`), `mkdir -p out/cache` (`e677c1e`).
+- **Migración AVD `m21migration`** relanzada con flakes `fa49779` y caché
+  firmada (run 50589053349); pendiente de resultado.
