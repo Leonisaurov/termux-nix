@@ -206,6 +206,29 @@ class CheckpointTests(unittest.TestCase):
                          ["alpha", "beta", "gamma"])
         self.assertIn("alpha\tabi", reasons.read_text().splitlines())
 
+    def test_only_names_file_limita_candidatos_y_propaga_deps(self):
+        only = self.dir / "only.txt"
+        only.write_text("beta\ngamma\n")
+        summary = self.dir / "summary.json"
+        # alpha también está pendiente, pero solo se seleccionan beta/gamma.
+        self.assertEqual(self.select("--only-names-file", str(only),
+                                     "--summary-out", str(summary)),
+                         ["beta", "gamma"])
+        doc = json.loads(summary.read_text())
+        self.assertEqual(doc["catalog"], 2)
+        self.assertEqual(doc["pending"], 2)
+        self.assertEqual(doc["done"], 0)
+        self.assertEqual(self.pending.read_text().split(), ["beta", "gamma"])
+
+    def test_only_names_file_con_dep_no_permitida_no_selecciona(self):
+        # alpha pendiente (main dep) permite seguir marcando beta por dep;
+        # si alpha cambia, beta se reconstruye aunque alpha no sea candidato.
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "0.9", "aa", "rev1", ""))
+        only = self.dir / "only.txt"
+        only.write_text("beta\n")
+        self.assertEqual(self.select("--only-names-file", str(only)), ["beta"])
+
     def test_summary_out_json(self):
         self.write_v2(
             ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))

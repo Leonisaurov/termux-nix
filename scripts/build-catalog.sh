@@ -66,6 +66,7 @@ reset_done=0
 strict_legacy=0
 verify_outputs=0
 max_packages=100
+only_names_file=
 max_seconds=0
 max_bytes=0
 max_jobs=2
@@ -114,6 +115,8 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --recipe-version 1|2
                      receta del conversor (default 1 histórica; 2 mueve en
                      vez de copiar y cambia store paths: solo catálogos nuevos)
+  --only-names-file FILE
+                     limitar el lote a estos nombres (p. ej. cierre del plan)
   --done-file FILE   checkpoint TSV (default DIR/catalog-done.tsv); cada
                      entrada guarda versión, sha256 del .deb, revisión del
                      conversor y store paths de dependencias
@@ -166,6 +169,7 @@ while [ $# -gt 0 ]; do
     --compression-level) compression_level=${2-}; shift 2 ;;
     --parallel-compression) parallel_compression=${2-}; shift 2 ;;
     --recipe-version) recipe_version=${2-}; shift 2 ;;
+    --only-names-file) only_names_file=${2-}; shift 2 ;;
     --metrics-out) metrics_out=${2-}; shift 2 ;;
     --done-file) done_file=${2-}; shift 2 ;;
     --state-file) state_file=${2-}; shift 2 ;;
@@ -527,6 +531,7 @@ with open(path, "w") as fh:
 PY
 select_args=()
 [ "$retry_failed" -eq 0 ] || select_args+=(--retry-failed)
+[ -z "$only_names_file" ] || select_args+=(--only-names-file "$only_names_file")
 [ "$reset_done" -eq 0 ] || select_args+=(--reset-done)
 [ "$strict_legacy" -eq 0 ] || select_args+=(--strict-legacy)
 [ "$verify_outputs" -eq 0 ] || select_args+=(--verify-outputs)

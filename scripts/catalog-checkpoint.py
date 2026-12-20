@@ -148,6 +148,12 @@ def load_state(path: Path) -> dict:
 
 def cmd_select(args: argparse.Namespace) -> int:
     spec = json.loads(Path(args.packages_json).read_text())
+    allowed: set[str] | None = None
+    if getattr(args, "only_names_file", None):
+        raw_allowed = Path(args.only_names_file).read_text().splitlines()
+        allowed = {n.strip() for n in raw_allowed if n.strip()}
+        if not allowed:
+            raise SystemExit("--only-names-file vacío")
     done_path = Path(args.done_file)
     entries = parse_done(done_path)
     state = load_state(Path(args.state_file))
@@ -239,7 +245,9 @@ def cmd_select(args: argparse.Namespace) -> int:
                     changed = True
                     break
 
-    pending = [n for n in sorted(spec) if n in reasons and n not in failed]
+    pending_all = [n for n in sorted(spec) if n in reasons and n not in failed]
+    candidate_names = sorted(spec) if allowed is None else sorted(set(spec) & allowed)
+    pending = [n for n in pending_all if allowed is None or n in allowed]
     # Orden topológico (dependencias primero): sin esto, un dependiente
     # alfabéticamente anterior a su dependencia (2ping < python) se construye
     # contra la ruta vieja, queda pendiente por dep:* y el lote se repite.
@@ -296,12 +304,14 @@ def cmd_select(args: argparse.Namespace) -> int:
         batch = list(selected)
         est_total_secs = len(batch) * est_secs
         est_total_bytes = len(batch) * est_bytes
-    print(f"catalogo={len(spec)} hechos={len(spec) - len(pending)} "
+    print(f"catalogo={len(candidate_names)} hechos={len(candidate_names) - len(pending)} "
           f"pendientes={len(pending)} lote={len(batch)}"
           + (" (limitado por presupuesto)" if budget_limited else ""))
     if args.reasons_out:
         with open(args.reasons_out, "w") as fh:
             for name in sorted(reasons):
+                if allowed is not None and name not in allowed:
+                    continue
                 if name not in failed or args.retry_failed:
                     fh.write(f"{name}\t{reasons[name]}\n")
     with open(args.pending_out, "w") as fh:
@@ -314,17 +324,19 @@ def cmd_select(args: argparse.Namespace) -> int:
     if summary_out:
         reason_counts: dict[str, int] = {}
         for name, reason in reasons.items():
+            if allowed is not None and name not in allowed:
+                continue
             if name in failed and not args.retry_failed:
                 continue
             key = reason.split(":", 1)[0]
             reason_counts[key] = reason_counts.get(key, 0) + 1
         summary = {
-            "catalog": len(spec),
-            "done": len(spec) - len(pending),
+            "catalog": len(candidate_names),
+            "done": len(candidate_names) - len(pending),
             "pending": len(pending),
             "batch": len(batch),
             "batch_names": batch,
-            "failed": len(failed & set(spec)),
+            "failed": len(failed & set(candidate_names)),
             "offset": args.offset,
             "max_packages": args.max_packages,
             "max_seconds": max_seconds,
@@ -434,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--batch-out", required=True)
     sel.add_argument("--reasons-out")
     sel.add_argument("--recipe-version", default="1")
+    sel.add_argument("--only-names-file",
+                     help="limitar el lote a estos nombres (cierre del plan)")
     sel.add_argument("--abi", default="")
     sel.add_argument("--summary-out")
     sel.add_argument("--max-seconds", type=float, default=0)

@@ -46,6 +46,10 @@ on:
         description: "Presupuesto de exportación por ejecución en bytes (0 = sin límite)"
         type: string
         default: "0"
+      retry_failed:
+        description: "Reintentar paquetes fallidos en runs anteriores"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -288,9 +292,25 @@ jobs:
             printf '%s\n' "$CACHE_SECRET_KEY" > "$RUNNER_TEMP/cache-secret.key"
             chmod 600 "$RUNNER_TEMP/cache-secret.key"
             key_args=(--key-file "$RUNNER_TEMP/cache-secret.key")
-            cp keys/cache-public.key "$RUNNER_TEMP/expected-public.key"
           fi
           mkdir -p out
+          # Claves confiables para sustituir de main y de la cache publicada de
+          # esta fuente (nix.conf se escribe en build-catalog antes de firmar).
+          cp keys/cache-public.key out/trusted-public-keys.txt
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          sub_args=(
+            --substituter "$pages/cache/$arch"
+            --substituter "$pages/cache/repos/$src/$arch"
+          )
+          # Solo se seleccionan paquetes del cierre de la fuente; las deps de
+          # termux-main se sustituyen o se realizan como dependencias del lote.
+          python3 - plan.json "$RUNNER_TEMP/closure-names.txt" <<'PYC'
+          import json, sys
+          plan = json.load(open(sys.argv[1]))
+          with open(sys.argv[2], "w") as fh:
+              for entry in plan["closure"]:
+                  fh.write(entry["name"] + "\n")
+          PYC
           inv_args=()
           inv="${{ steps.ckpt.outputs.inventory }}"
           if [ -n "$inv" ]; then
@@ -307,6 +327,10 @@ jobs:
             *[!0-9]*|'') echo "--max-packages inválido: $max_packages" >&2; exit 1 ;;
           esac
           [ "$max_packages" -ge 1 ] || { echo "--max-packages debe ser >= 1" >&2; exit 1; }
+          retry_args=()
+          if [ "${{ inputs.retry_failed }}" = true ]; then
+            retry_args+=(--retry-failed)
+          fi
           scripts/build-catalog.sh \
             --arch "$arch" \
             --manifest-dir manifest \
@@ -320,6 +344,9 @@ jobs:
             --abi "${{ steps.ckpt.outputs.abi }}" \
             --metrics-out "out/metrics-$arch.json" \
             --max-jobs 2 --prefetch-jobs 4 \
+            --only-names-file "$RUNNER_TEMP/closure-names.txt" \
+            "${retry_args[@]}" \
+            "${sub_args[@]}" \
             "${inv_args[@]}" \
             "${key_args[@]}"
           echo "== fallidos: $(wc -l < out/catalog-failed-$arch.tsv 2>/dev/null || echo 0)"
