@@ -720,3 +720,21 @@ personales.
   remove por selector, rollback y avance de generación. Cierra el gate de
   producto distribuido M20→M21; quedan cobertura `mode=full`, análisis
   e2e y pilotos aarch64, y la release M21 sigue supeditada a teléfono B6.
+- **Cobertura exacta `mode=full` (plan, sin build) en x86_64** (runs
+  50591711005 x11, 50591714307 root; 50591966608 glibc, 50591969804 TUR tras
+  el fix `c4c0609`):
+  - `termux-x11`: upstream=1200 convertidos=1198 plan=1198 main_deps=572
+    incompatibles=2 pendientes=0.
+  - `termux-root`: upstream=99 convertidos=96 plan=96 main_deps=83
+    incompatibles=3 pendientes=0.
+  - `termux-glibc`: upstream=414 convertidos=408 plan=407 main_deps=2
+    incompatibles=7 pendientes=0.
+  - `termux-tur`: upstream=661 convertidos=537 plan=504 main_deps=253
+    incompatibles=157 pendientes=0 (incluye `agg` aislado por `known_bad` y
+    broken/cierre inverso).
+  Fix `c4c0609`: el modo parcial ahora aísla TODO paquete `broken`/
+  `known_bad` del manifiesto con su cierre inverso, aunque sea dependencia
+  (antes `abuse` en TUR y `libpulse-glibc` en glibc abortaban el cierre por
+  ser alcanzados como dependencia, no como semilla). Tests
+  `test_repo_pilot` 15/15 (incl. `test_plan_parcial_aisla_broken_como_dependencia`).
+  `coverage.json` se sube ahora en el artefacto `repo-pilot-plan-*`.

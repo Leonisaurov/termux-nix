@@ -81,10 +81,13 @@ store paths, locks, firmas ni releases NAR.
 Bloqueos y límites explícitos (no declarados como cerrados):
 
 - **Cobertura completa y pilotos aarch64**: los gates publicados son
-  pilotos (`mode=gate`, `partial` en TUR); falta ejecutar `mode=full` por
-  lotes con reportes `coverage` y medir conversión/publicación/reanudación/
-  descarga e2e, y publicar aarch64. Es lo que resta para declarar M21
-  completo.
+  pilotos (`mode=gate`, `partial` en TUR). Planes `mode=full` x86_64
+  medidos (sin build) con cobertura exacta: x11 1200 upstream/1198
+  convertidos/1198 en plan (2 incompatibles), root 99/96/96 (3), glibc
+  414/408/407 (7), TUR 661/537/504 (157 incompatibles, `agg` aislado);
+  pendientes=0 en todas. Falta ejecutar `mode=full` por lotes (build +
+  publicación incremental), medir e2e y publicar aarch64. Es lo que resta
+  para declarar M21 completo.
 - **TUR**: `agg 1.3.0` sigue bloqueado por deriva upstream (índice SHA256
   `887fc5b1…` ≠ `.deb` real `5143c9aa…`), aislado por `known_bad`; no se
   publica hasta que upstream corrija y no se editan hashes.

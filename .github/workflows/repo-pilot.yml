@@ -106,6 +106,7 @@ jobs:
           if-no-files-found: error
           path: |
             plan.json
+            coverage.json
             validate.json
             catalog/catalog.json
             catalog/report.json
