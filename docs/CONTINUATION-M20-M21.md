@@ -1647,3 +1647,42 @@ personales.
 - **Siguiente**: esperar reinicio del cupo de API, despachar Pages
   (verificar success, shard 9 y catálogo x11/aarch64), y reanudar bucle
   desde r10 hasta cerrar 1204/1204 (quedan ~429 pendientes, 5 lotes).
+
+
+### Cierre x11 aarch64 (1204/1204)
+
+- **Reanudación tras B13**: cupo de API renovado a las ~22:57 UTC;
+  Pages `506916...`/r9 reintentos hasta run `50691473972` success a las
+  22:57:26; shard 9 verificado (`066zf7g…` narinfo 200/NAR 206).
+- **r10-r15** (lotes de 100/29/0, `partial=true`, `publish=true`):
+  - r10 `50691615917` success: 100 paq., 103 paths (145.6 MB NAR),
+    shard 10, inventario 1017; Pages `50691948459` success; shard 10
+    200/206.
+  - r11 `50692130196` success: 100 paq., 103 paths (454.7 MB NAR),
+    shard 11, inventario 1120; Pages `50692535382` success.
+  - r12 `50692741790` success: 100 paq., 113 paths (709.1 MB NAR),
+    shard 12, inventario 1233; Pages `50693081795` success.
+  - r13 `50693274465` success: 100 paq., 109 paths (1.19 GB NAR),
+    shard 13, inventario 1342; Pages `50693915233` success.
+  - r14 `50694073112` success: 29 paq., 30 paths (256.6 MB NAR),
+    shard 14, inventario **1372 paths**, hechos 1204; Pages
+    `50694435466` success; shard 14 200/206.
+  - r15 `50694640060` success (idempotencia, `lote=0`): 0 paquetes,
+    sin narinfos nuevos, nada firmado ni subido, inventario 1372,
+    `pendientes=0`; catálogo/inventario sin cambios.
+- **Verificación completa offline + Pages**:
+  - Firmas openssl ed25519 OK: catálogo, checkpoint (1902 filas),
+    checkpoint-state, flake `termux-x11-flake.tar.gz`.
+  - `cache-inventory.py verify`: arch aarch64, count 1372,
+    `index_sha256=4b2147322f46808990a9cd24763d238cc7ad7b1d852f59a4f44407f4dbeab413`.
+  - Catálogo 1204 filas (sha256 `13ea79da873091c8e2b697e2f281f89dd1c1b654debbdc33f54e11942dac6990`),
+    0 filas ausentes del inventario (168 paths extra de deps),
+    `checkpoint-failed` sin fallidos.
+  - Pages `50694435466` validó fail-closed `closure_paths=1902`,
+    `fallback_paths=515`, `narinfos=1387`, `rows=1204`; catálogo e
+    inventario servidos idénticos por sha256; muestras narinfo 200 /
+    NAR 206 en shards 1-14.
+- **Estado**: los 4 orígenes cerrados en x86_64 y aarch64; pendiente
+  validación de instalación desde caché firmada en Android (teléfono
+  B6 desconectado) o validación aarch64 equivalente antes de promover
+  M21.

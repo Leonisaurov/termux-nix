@@ -370,3 +370,22 @@ indica:
   limit). Tests `test_site`+`test_pages_cache` 28 OK.
 - **Siguiente**: aguardar renovación del cupo, despachar Pages,
   verificar shard 9 y reanudar r10..r14 hasta 1204/1204.
+
+### M21 incremental (sesión 17, cierre 2026-12-20)
+
+- **x11 aarch64 CERRADO 1204/1204**: r10-r14 completaron el cierre
+  (inventario 1372 paths, 14 shards) y r15 vacío confirmó idempotencia
+  (`pendientes=0`, sin narinfos nuevos). Firmas ed25519 de catálogo,
+  checkpoint, checkpoint-state, flake e inventario verificadas; 1204
+  filas del catálogo todas presentes en el inventario (1372 paths,
+  `index_sha256 4b214732…b413`); catálogo e inventario servidos por
+  Pages idénticos a la Release; muestras narinfo 200/NAR 206 en shards
+  1-14; Pages `50694435466` success con validación closure 1902 paths.
+- **Mitigación B13 (rate limit API) publicada**: `4c388bf`, `59fcda0`,
+  `c6d6174` (1 llamada API por Release en Pages, descarga directa por
+  URL, fail-closed ante 403/5xx distinguiendo 404) y `8d7a248`
+  (descargas de estado previo del piloto por URL directa).
+- **Estado**: M21 cerrado en los 4 orígenes x86_64 y aarch64; estable
+  sigue `v0.2.2-m20`. Pendiente: validación de instalación desde caché
+  firmada en Android (teléfono B6 desconectado) o validación aarch64
+  equivalente.

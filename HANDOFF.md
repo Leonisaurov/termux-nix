@@ -28,7 +28,7 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
-**Actualización M21 (corte 2026-12-20, `main` `509045c`; detalle y diario
+**Actualización M21 (corte 2026-12-20, `main` `8d7a248`; detalle y diario
 en `docs/CONTINUATION-M20-M21.md`, sesiones 11-17, y `REPORT.md`)**:
 estable sin cambios, **`v0.2.2-m20`** (`releases/latest`; pin y
 `v0.2.1-m19` intactos). M21 multirrepo implementado, publicado en pilotos
@@ -264,41 +264,43 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
     305 MB, caché zstd 190 MB, 4 paths deduplicados, 0 descartes de main,
     shard 12, inventario 405 paths (antes 422 con 275 deps main
     históricas duplicadas, 0 solapamiento con main).
-  - **x11 aarch64 EN CURSO**: plan de índices vivos (`mode=full`,
-    `partial=true`, run `50681560842`): cierre **1204**, main_deps 573,
-    excluidos 2 (`cinnamon-settings-daemon-static`, `ghostty-static`),
-    índice `bc894b5b…`, snapshot `770a7631…`; total `.deb` 5.64 GB.
-    r1 `50681671970` success: 25 paquetes, 58 paths, shard 1, inventario
-    58; Pages `50681955938` success, `alacritty` 200/206. r2
-    `50682244128` success: 50 paquetes, 59 paths, shard 2, inventario
-    117, catálogo 75 filas; Pages `50682537308` en cola de runners al
-    corte (confirmar success y narinfo/NAR del shard 2 antes de r3).
-  - **r3-r9 x11/aarch64** (lotes de 100, `partial=true`, `publish=true`):
-    - r3 `50684158634`: 100/100, 101 paths, shard 3, inventario 218;
-      Pages `50684503770` success (200/206).
-    - r4 `50684817073`: 100/100, 125 paths, shard 4, inventario 343;
-      Pages `50685313645` success.
-    - r5 `50685554052`: 100/100, 123 paths, shard 5, inventario 466;
-      Pages `50686023395` success.
-    - r6 `50686353623`: 100/100, 115 paths, shard 6, inventario 581;
-      Pages `50686828946` success.
-    - r7 `50687116809`: 100/100, 114 paths, shard 7, inventario 695;
-      Pages `50687645191` success.
-    - r8 `50687946959`: 100/100, 106 paths, shard 8, inventario 801;
-      Pages `50688286795` success.
-    - r9 `50688565589`: 100/100, 113 paths, shard 9, inventario 914,
-      hechos 775, pendientes ~429.
-    - **Bloqueo temporal B13**: Pages `50689006512` falló por
-      `API rate limit exceeded for installation` (al listar assets y en
-      `configure-pages`). Se optimizó el consumo (`4c388bf`,
-      `59fcda0`, `c6d6174`): una llamada API por Release en
-      `validate-pages-cache.py` y `build-pages-tree.sh`, descarga de
-      assets por URL directa, y aborto fail-closed ante 403/5xx
-      (distinguiendo 404); tests 28/28 OK.
-- **Siguiente lote exacto**: cuando se renueve el cupo de API,
-  despachar Pages, verificar success y shard 9 (narinfo 200/NAR 206) y
-  reanudar x11/aarch64 r10..r14 (~429 pendientes, 5 lotes de 100)
-  hasta cerrar 1204/1204.
+  - **x11 aarch64 CERRADO 1204/1204**: plan de índices vivos
+    (`mode=full`, `partial=true`, run `50681560842`): cierre **1204**,
+    main_deps 573, excluidos 2 (`cinnamon-settings-daemon-static`,
+    `ghostty-static`), índice `bc894b5b…`, snapshot `770a7631…`; total
+    `.deb` 5.64 GB. Lotes r1-r14 con `partial=true`, `publish=true`,
+    0 fallidos; r15 vacío de idempotencia (`lote=0`, run
+    `50694640060`, sin narinfos nuevos y catálogo/inventario intactos):
+    - r1 `50681671970` (25 paq., 58 paths, inventario 58, shard 1);
+      r2 `50682244128` (50, 59 paths, inventario 117, shard 2);
+      r3 `50684158634` (100, 101 paths, inventario 218, shard 3).
+    - r4-r9 (100 cada uno): inventario 343→466→581→695→801→914,
+      shards 4-9, hechos 275→775. r9 Pages `50689006512` falló por
+      rate limit de API (B13); mitigado en `4c388bf`, `59fcda0`,
+      `c6d6174` (1 llamada API por Release en
+      `validate-pages-cache.py`/`build-pages-tree.sh`, descarga directa
+      por URL, fail-closed ante 403/5xx distinguiendo 404). También
+      `8d7a248` reduce descargas API del piloto vía URL directa.
+    - r10 `50691615917` (100, 103 paths, inventario 1017, shard 10);
+      r11 `50692130196` (100, 103 paths, inventario 1120, shard 11);
+      r12 `50692741790` (100, 113 paths, inventario 1233, shard 12);
+      r13 `50693274465` (100, 109 paths, inventario 1342, shard 13);
+      r14 `50694073112` (29 paq., 30 paths, inventario 1372, shard 14);
+      r15 `50694640060` (0 paq., 0 paths, pendientes 0).
+    - **Verificación completa**: catálogo firmado **1204 filas**
+      (sha256 `13ea79da…6990`), inventario firmado **1372 paths**
+      (`index_sha256 4b214732…b413`), 168 deps extra; 0 filas del
+      catálogo fuera del inventario; firmas ed25519 de catálogo,
+      checkpoint, checkpoint-state, flake e inventario válidas;
+      `checkpoint-failed` sin fallidos; Pages final
+      `50694435466` success (valida closure 1902 paths, 1204 filas,
+      1887 URLs remotas) y sirve catálogo e inventario idénticos por
+      sha256; muestras narinfo 200 / NAR 206 en shards 1-14.
+- **Estado M21**: los 4 orígenes (x11, root, glibc, TUR) están
+  cerrados en x86_64 y aarch64. **Siguiente**: validar instalación
+  desde la caché firmada en Android cuando el teléfono B6 esté
+  disponible (y/o validación aarch64 equivalente en AVD/CI); no
+  promover M21 a estable (`v0.2.2-m20`) sin ese gate.
 - **TUR excluidos (157)**: 124 broken + 33 cierre inverso; 115 broken por
   58 deps ausentes, casi todas de x11 (`sdl2`, `libxkbcommon`, `gtk3`,
   `electron43`…) y 9 sin deps ausentes. `plan` solo acepta deps de la fuente
