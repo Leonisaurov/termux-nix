@@ -176,7 +176,11 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   nuevos (124 propios), shard 4 x11 con 124 NAR, inventario 438 paths,
   catálogo 352 filas/pendientes 846, export `a45e6ab8…`, flake
   `f14f23e2…`, Pages `50632020507` success (abiword/awesome 200). Run 5
-  lanzado con 100 paquetes.
+  lanzado con 100 paquetes. Run 5 `50632254481` success (~8 min):
+  100/100, 0 fallidos, 348 paths nuevos (111 propios), shard 5 x11 con
+  111 NAR, inventario 549 paths, catálogo 452 filas/pendientes 746,
+  export `0595f26b…`, flake `9a99806d…`, Pages `50633132596` success
+  (amberol/caja 200). Run 6 lanzado con 100 paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.

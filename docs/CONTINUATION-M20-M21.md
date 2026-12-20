@@ -1265,5 +1265,19 @@ personales.
   `narinfos_new=124`, `nars_new=124`; 12 metadatos. Pages
   `50632020507` **success**; narinfos `08s1mr8b…` (abiword) y
   `1fvviklp…` (awesome) responden **200** vía shard 4 y NAR 206.
-- **Run 5 x11** despachado 13:3x UTC (x11/x86_64, `partial=true`,
+- **Run 5 x11** `50632254481` **success** (~8 min, x11/x86_64,
+  `partial=true`, lote 100): main estable `4193655b…` (manifiesto
+  `f6cdf19e…`); select `catalogo=1198 hechos=352 pendientes=846
+  lote=100`; prefetch 100/100 (`163434568` bytes, 28.5 s); instanciar
+  `actual=443 batch=100 closure=452 facades=9`; construir **100/100, 0
+  fallidos**; checkpoint `+352 deps` → 1083 entradas; lote listo **348
+  paths nuevos**; catálogo **452 filas, pendientes 746**, export sha256
+  `0595f26b63886016fd2a5cb7bde3bb7266ebea80b80204f8e559d56823e5b025`;
+  flake `9a99806d…d7b7`; publish filtró 237 deps main (153.6 MB),
+  conservó 111 propios (170.2 MB); **shard 5 x11**
+  (`nar-pilot-termux-x11-x86_64-5`, 111 NAR); inventario 549 paths;
+  `narinfos_new=111`, `nars_new=111`; 12 metadatos. Pages
+  `50633132596` **success**; narinfos `mbq9bisb…` (amberol) e
+  `i507xbma…` (caja) responden **200** vía shard 5 y NAR 206.
+- **Run 6 x11** despachado 13:4x UTC (x11/x86_64, `partial=true`,
   `max_packages=100`): resultado pendiente de cierre.
