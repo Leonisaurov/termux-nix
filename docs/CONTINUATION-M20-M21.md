@@ -1091,6 +1091,27 @@ personales.
   en el cierre TUR x86_64. **Fix de datos**: `glib-cross` añadido a
   `known_bad` de TUR (`sources/pilots.json`); plan local: closure **487**,
   main_deps 244, excluidos 175.
-- **Run 23** despachado 10:4x UTC (commit de `known_bad`, TUR/x86_64,
-  `partial=true`, `max_packages=100`): resultado pendiente de cierre al
-  escribir esta entrada.
+- **Run 23** `50614797340` **success** (~15 min, commit `802c7b2`,
+  TUR/x86_64, `partial=true`, lote 100): índices TUR snapshot
+  `de408d64…` (size 333595); manifiesto combinado 858 paquetes sha
+  `f195181b…`; seed `done=397 kept_from_prev=397 pending_estimate=462`;
+  select `catalogo=487 hechos=52 pendientes=435 lote=100`; prefetch
+  **100/100** (`1189128084` bytes, 22.6 s, 4 jobs); instanciar
+  `actual=318 batch=100 closure=318 facades=0`; construir **100/100,
+  0 fallidos**; checkpoint `+218 deps del cierre` → 498 entradas (318
+  nuevas); lote listo **307 paths nuevos**; export/firma ~8 min;
+  catálogo **152 filas, pendientes 335**, export sha256
+  `972a80002e9b3453a373d9d063423550d0b1e7a90a806a9dd75c07b579ceb1cf`;
+  flake tar sha256 `b8c59d55…2c82`; publish filtró **206 deps de main**
+  (373.9 MB) y conservó **101 propios** (1.184 GB); **shard 2**
+  (`nar-pilot-termux-tur-x86_64-2`, 101 NAR); inventario acumulado
+  **168 paths**; `narinfos_total=168`, `narinfos_new=101`, `nars_new=101`;
+  12 metadatos. Pages `50616387889` **success**; narinfos nuevos
+  `mciysayls1gvphc48sad404f4f0qdrbs` (dlib) y
+  `4r3fv5cz1w6c804jgmwpw81r75xfvjh0` (aptitude) responden **200**, con
+  URL a shard 2 y NAR 206.
+- **Nota de rendimiento TUR**: el lote 1 tardó ~32 min total; el lote 2
+  (100 paquetes, 1.19 GB de `.deb`) ~15 min. Se mantiene lote de 100.
+- **Run 24** despachado 11:0x UTC (TUR/x86_64, `partial=true`,
+  `max_packages=100`): resultado pendiente de cierre al escribir esta
+  entrada.

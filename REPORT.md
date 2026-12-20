@@ -101,7 +101,11 @@ store paths, locks, firmas ni releases NAR.
   (shard 1), inventario 67 paths, catálogo 52 filas/pendientes 436,
   export `178eb14f…`, Pages `50614355219`; 15 deps de main construidas
   por deriva del índice. Run 22 falló en prefetch por hash mismatch
-  upstream de `glib-cross` (aislado en `known_bad`, plan 487).
+  upstream de `glib-cross` (aislado en `known_bad`, plan 487). Run 23
+  success: lote 100/100, 0 fallidos, 307 paths nuevos (101 propios; 206
+  deps main filtradas), shard 2 con 101 NAR, inventario 168 paths,
+  catálogo 152 filas/pendientes 335, export `972a8000…`, flake
+  `b8c59d55…`, Pages `50616387889` success (narinfos 200 vía shard 2).
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

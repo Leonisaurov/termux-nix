@@ -125,7 +125,11 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   xz de `0ad-data` (~21.5 min). Run 22 `50614630043` falló cerrado en
   prefetch por `hash mismatch` upstream de `glib-cross` 2.80.5-1 (índice
   `416e34…` vs real `7c8656…`), aislado en `known_bad` (plan 487,
-  excluidos 175). Run 23 lanzado con 100 paquetes; desplegar Pages tras el
+  excluidos 175). Run 23 `50614797340` success: lote 100/100, 0 fallidos,
+  307 paths nuevos (101 propios), shard 2 con 101 NAR, inventario 168
+  paths, catálogo 152 filas/pendientes 335, export `972a8000…`, flake
+  `b8c59d55…`, Pages `50616387889` success (narinfos dlib/aptitude 200 vía
+  shard 2). Run 24 lanzado con 100 paquetes; desplegar Pages tras el
   publish antes del siguiente lote.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
