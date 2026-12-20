@@ -18,22 +18,74 @@ cp -a "$root/site/." "$dest"/
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# Descarga assets de un Release en una sola llamada. Devuelve 0 si descargó
-# algo, 42 si el Release/patrón no existe todavía (ausencia esperada) y
-# aborta fail-closed ante cualquier otro error (p. ej. límite de API, B13).
+# Descarga assets de un Release con una sola llamada API (gh api por tag) y
+# las URLs directas de cada asset (sin API). Devuelve 0 si descargó algo, 42
+# si el Release/patrón no existe todavía (ausencia esperada) y aborta
+# fail-closed ante cualquier otro error (p. ej. límite de API 403, B13).
 gh_dl() {
   local dir=$1 tag=$2
   shift 2
+  local pats=()
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "--pattern" ]; then
+      pats+=("$2"); shift 2
+    else
+      pats+=("$1"); shift
+    fi
+  done
   mkdir -p "$dir"
-  if gh release download "$tag" --repo "$repo" --dir "$dir" --clobber \
-      "$@" 2>"$tmp/gh-err"; then
-    return 0
+  local meta err list
+  meta="$tmp/rel-$tag-${RANDOM}.json"
+  err="$tmp/gh-err"
+  list="$tmp/assets-$tag-${RANDOM}.tsv"
+  if ! gh api "repos/$repo/releases/tags/$tag" >"$meta" 2>"$err"; then
+    if grep -qiE 'rate limit|HTTP 403|HTTP 401|HTTP 5[0-9][0-9]' "$err"; then
+      echo "pages: ERROR: API falló al leer Release $tag: $(tr '\n' ' ' < "$err" | cut -c1-300)" >&2
+      exit 1
+    fi
+    if grep -qE 'HTTP 404|Not Found' "$err" || \
+        grep -q '"status":"404"' "$meta" 2>/dev/null; then
+      return 42
+    fi
+    echo "pages: ERROR: gh api falló para Release $tag: $(tr '\n' ' ' < "$err" | cut -c1-300)" >&2
+    exit 1
   fi
-  if grep -qiE 'not found|no assets match|no assets found' "$tmp/gh-err"; then
+  if ! python3 - "$meta" "$list" "${pats[@]}" <<'PY'
+import fnmatch, json, sys
+meta, out, *patterns = sys.argv[1:]
+doc = json.load(open(meta, encoding="utf-8"))
+assets = doc.get("assets") if isinstance(doc, dict) else None
+if not isinstance(assets, list):
+    raise SystemExit("Release sin lista de assets")
+with open(out, "w", encoding="utf-8") as fh:
+    for a in assets:
+        if not isinstance(a, dict):
+            continue
+        name = a.get("name")
+        url = a.get("browser_download_url")
+        if not isinstance(name, str) or not isinstance(url, str):
+            continue
+        if any(fnmatch.fnmatchcase(name, p) for p in patterns):
+            fh.write(f"{url}\t{name}\n")
+PY
+  then
+    echo "pages: ERROR: assets inválidos del Release $tag" >&2
+    exit 1
+  fi
+  if [ ! -s "$list" ]; then
     return 42
   fi
-  echo "pages: ERROR: gh release download $tag falló: $(tr '\n' ' ' < "$tmp/gh-err" | cut -c1-300)" >&2
-  exit 1
+  while IFS=$'\t' read -r url name; do
+    [ -n "$url" ] || continue
+    case "$name" in
+      */../*|../*|*/*|.) echo "pages: ERROR: nombre de asset inválido: $name" >&2; exit 1;;
+    esac
+    curl -fsSL --retry 3 -o "$dir/$name" "$url" || {
+      echo "pages: ERROR: descarga falló: $name" >&2
+      exit 1
+    }
+  done < "$list"
+  return 0
 }
 
 for arch in x86_64 aarch64; do
