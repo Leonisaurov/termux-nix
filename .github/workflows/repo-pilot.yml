@@ -313,6 +313,9 @@ jobs:
         run: |
           set -euo pipefail
           export NIX_CONFIG="experimental-features = nix-command flakes"
+          # La binary cache del piloto usa el store lógico de Termux; sin
+          # NIX_STORE_DIR nix verify espera /nix/store y aborta.
+          export NIX_STORE_DIR="$PREFIX/nix/store"
           # Fail-closed: la caché del cierre que se publica debe estar firmada
           # por la clave confiable de termux-catalog (antes `|| true` ocultaba
           # narinfos sin firma y el cliente los rechazaba al sustituir).
