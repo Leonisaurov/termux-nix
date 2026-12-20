@@ -89,10 +89,14 @@ nixx() { NIX_CONF_DIR="$CONF_DIR" "$PREFIX/nix/bin/nix" "$@"; }
 # Invocaciones directas para `timeout` (no ejecuta funciones shell: con
 # pkgx/nixx fallaba con "timeout: failed to run command 'pkgx': Permission
 # denied" sin llegar nunca al gestor, run 50575849388).
+# OJO: "${@:2}" (no :3): $1 es la duración y $2.. el subcomando real. Con
+# :3 el subcomando se perdía, `termux-nix pkg` sin args imprimía la ayuda
+# con exit 0 y todo el ciclo update/upgrade era un no-op en verde
+# (runs 50578321081/50579114180: catálogo local clavado en 493.…).
 PKGBIN="$PREFIX/bin/termux-nix"
 NIXBIN="$PREFIX/nix/bin/nix"
-tpkg() { timeout -k 15 "$1" "$PKGBIN" pkg "${@:3}"; }
-tnix() { timeout -k 15 "$1" env NIX_CONF_DIR="$CONF_DIR" "$NIXBIN" "${@:3}"; }
+tpkg() { timeout -k 15 "$1" "$PKGBIN" pkg "${@:2}"; }
+tnix() { timeout -k 15 "$1" env NIX_CONF_DIR="$CONF_DIR" "$NIXBIN" "${@:2}"; }
 
 # --- 0. Gestor M20 sano y hello funcional (estado previo representativo) ---
 if pkgx info hello >/dev/null 2>&1; then ok "M20: pkg info hello"; else bad "M20: pkg info hello"; fi
