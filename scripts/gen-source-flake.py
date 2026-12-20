@@ -114,13 +114,18 @@ def main(argv: list[str] | None = None) -> int:
     # campos que gen-flake.py reconstruye (pname/arch/system): se adapta en
     # un packages.json efímero SIN tocar la receta v1 (mismos url/sha256/
     # depends => mêmes outPaths que publica el catálogo por fuente).
+    # El manifiesto combinado se pasa COMPLETO (con las deps de main):
+    # gen-flake.py --source-flake expone solo los attrs de la fuente y
+    # materializa las deps de main como extDeps (.drv), sin vaciar el
+    # flake por fuente (run 50572500371).
     adapted = _adapt_manifest(args.packages_json, args.arch, out_dir.parent)
     gen = ROOT / "scripts" / "gen-flake.py"
     cmd = [sys.executable, str(gen),
            "--packages-json", str(adapted),
            "--arch", args.arch,
            "--catalog-tsv", str(args.catalog_tsv),
-           "--out-dir", str(out_dir)]
+           "--out-dir", str(out_dir),
+           "--source-flake"]
     if args.generated:
         cmd += ["--generated", args.generated]
     r = run(cmd)

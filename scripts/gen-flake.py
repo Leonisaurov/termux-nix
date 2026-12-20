@@ -613,7 +613,9 @@ FLAKE_NIX = '''{
       # inputDrvs y sustituye/materializa su cierre desde la cache firmada.
       mkPkg = p:
         let
-          depDrvs = map (d: packages.${d}.drvPath) p.deps;
+          depDrvs = map (d: packages.${d}.drvPath) p.deps
+            ++ map (n: builtins.toFile (n + ".drv") p.extDeps.${n})
+               (builtins.attrNames (p.extDeps or {}));
           drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
             (builtins.toFile (p.name + ".drv") p.drvContent);
           outPathWithContext = builtins.seq drvPathForced
@@ -1188,7 +1190,15 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              out_dir: Path, generated: str | None,
              autonomy=None, s2_packages: Path | None = None,
-             reuse_flake_tar: Path | None = None) -> dict:
+             reuse_flake_tar: Path | None = None,
+             source_flake: bool = False) -> dict:
+    # source_flake (M21): flake de UNA fuente opt-in. Solo se exponen los
+    # paquetes del catalog.tsv por fuente; las dependencias hacia
+    # termux-main (presentes en el manifiesto combinado pero fuera de ese
+    # catálogo) no se exponen como attrs (ya viven en el flake `termux`),
+    # pero su .drv reconstruido sí viaja como extDeps para que
+    # checkInvariants resuelva los inputDrvs del paquete de la fuente.
+    # Sin este modo el comportamiento es idéntico al histórico de main.
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
                                generated, autonomy, reuse_flake_tar)
@@ -1228,13 +1238,21 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
 
     # Cierre de dependencias: si falta un dep en el flake, el paquete no
     # puede exponerse (el flake referencia packages.<dep>).
+    # En modo source_flake, una dep dentro del manifiesto combinado pero
+    # fuera del catálogo por fuente (p. ej. de termux-main) no vacía el
+    # flake: viaja como extDeps (su .drv reconstruido), sin attr propio.
     changed = True
     while changed:
         changed = False
         attrs_present = {c["attr"] for c in candidates.values()}
         for apt_name in list(candidates):
-            missing = [d for d in candidates[apt_name]["pkg"].get("depends", [])
-                       if d != apt_name and attr_name_for(d) not in attrs_present]
+            missing = []
+            for d in candidates[apt_name]["pkg"].get("depends", []):
+                if d == apt_name or attr_name_for(d) in attrs_present:
+                    continue
+                if source_flake and d in packages:
+                    continue  # extDep reconstruible desde el manifiesto
+                missing.append(d)
             if missing:
                 skipped[apt_name] = (
                     "dependencia no expuesta en el flake: " + ", ".join(sorted(missing)))
@@ -1246,6 +1264,12 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         c = candidates[apt_name]
         attr, info, pkg = c["attr"], c["info"], c["pkg"]
         deps = [attr_name_for(d) for d in pkg.get("depends", []) if d != apt_name]
+        if source_flake:
+            # mkPkg mapea deps contra packages.<attr>: en un flake por
+            # fuente solo pueden figurar attrs de esta fuente. Las deps
+            # de main viajan como extDeps (abajo), no como attrs.
+            _attr_set = {c["attr"] for c in candidates.values()}
+            deps = [d for d in deps if d in _attr_set]
         autonomy_value, autonomy_note = resolve_autonomy(
             autonomy_entries.get(apt_name), info["out_path"])
         if autonomy_note:
@@ -1256,6 +1280,31 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             autonomy_counts["static"] += 1
         else:
             autonomy_counts["unclassified"] += 1
+        # extDeps (solo source_flake): deps en el manifiesto pero fuera del
+        # flake por fuente. Su .drvContent reconstruido se incrusta para
+        # que mkPkg fuerce esos inputDrvs antes de toFile del paquete.
+        ext_deps: dict[str, str] = {}
+        if source_flake:
+            exposed_attrs = {c["attr"] for c in candidates.values()}
+            # Cierre transitivo por main: el .drv de un paquete de la fuente
+            # declara inputDrvs con TODO su cierre; materializar solo los
+            # directos dejaría inputDrvs sin .drv en el store y
+            # checkInvariants abortaría. Se incrustan todos los .drv
+            # reconstruibles alcanzables por dependencias que no sean attrs
+            # de esta fuente (incluidos sus propios deps de main).
+            queue = list(pkg.get("depends", []))
+            seen_ext: set[str] = set()
+            while queue:
+                d = queue.pop()
+                if d == apt_name or d in seen_ext:
+                    continue
+                seen_ext.add(d)
+                if attr_name_for(d) in exposed_attrs:
+                    continue  # attr propio: ya viaja por packages.<dep>
+                if d not in drvs:
+                    continue
+                ext_deps[attr_name_for(d)] = drvs[d]["drv_content"]
+                queue.extend(packages.get(d, {}).get("depends", []))
         exposed[attr] = {
             "attr": attr,
             "aptName": apt_name,
@@ -1269,6 +1318,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "publishedDrvPath": info["published_drv_path"],
             "drvContent": info["drv_content"],
             "deps": deps,
+            "extDeps": ext_deps,
             "meta": package_meta(pkg, system, autonomy=autonomy_value),
         }
     for name in sorted(autonomy_entries):
@@ -1402,6 +1452,8 @@ def main() -> int:
                     help="receta declarativa de paquetes S2 (p.ej. s2/packages.json)")
     ap.add_argument("--reuse-flake-tar", type=Path, default=None,
                     help="flake.tar.gz publicado previo del que reutilizar catalog.json/S2 cuando el índice APT en vivo derivó")
+    ap.add_argument("--source-flake", action="store_true",
+                    help="flake de una fuente opt-in M21: deps de main como extDeps (sin attr), sin cambiar main")
     args = ap.parse_args()
 
     autonomy = None
@@ -1410,7 +1462,8 @@ def main() -> int:
     report = generate(args.packages_json, args.arch, args.catalog_tsv,
                       args.out_dir, args.generated, autonomy=autonomy,
                       s2_packages=args.s2_packages,
-                      reuse_flake_tar=args.reuse_flake_tar)
+                      reuse_flake_tar=args.reuse_flake_tar,
+                      source_flake=args.source_flake)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

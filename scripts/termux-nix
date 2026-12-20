@@ -3219,7 +3219,7 @@ entry_source_id() { # orig attr path [direct_orig]
             ;;
     esac
     case "$orig" in
-        *'flake:termux'*|*'/termux-flake'*|*'/current/termux-flake'*)
+        *'flake:termux'*|*'/termux-flake'*)
             ENTRY_SOURCE_ID=termux-main; return 0 ;;
     esac
     # Sin origen directo (cierre/dependencia o install por store path):
@@ -3255,7 +3255,7 @@ repo_catalog_load() { # id -> 0 si hay catálogo por fuente cargable
         [ -z "${_SRC_VERSION[$id|$name]+x}" ] && _SRC_VERSION[$id|$name]=$ver
         [ -z "${_SRC_NAME_BY_PATH[$path]+x}" ] && _SRC_NAME_BY_PATH[$path]=$name
     done < "$catalog"
-    _SRC_LOADED[$id]=$key
+    _SRC_LOADED[$id]=$key # shellcheck disable=SC2004 # $key es cadena, no aritmética
     return 0
 }
 
@@ -3412,9 +3412,11 @@ PYEOF
                     if write_source_flake_registry "$id" "$_sdir"; then
                         note "flake nativo registrado: $id#$ (nix search/build/run $id#…)"
                         _SRC_FLAKE_KEY=''
-                        repo_conf_upsert_substituter "$id" 2>/dev/null \
-                            && note "substituter permanente en nix.conf: $id" \
-                            || note "AVISO: no se pudo añadir el substituter de $id a nix.conf"
+                        if repo_conf_upsert_substituter "$id" 2>/dev/null; then
+                            note "substituter permanente en nix.conf: $id"
+                        else
+                            note "AVISO: no se pudo añadir el substituter de $id a nix.conf"
+                        fi
                     else
                         note "AVISO: no se pudo registrar el flake de $id en flake-registry.json"
                     fi
