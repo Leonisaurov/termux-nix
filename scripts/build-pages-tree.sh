@@ -17,72 +17,108 @@ cp -a "$root/site/." "$dest"/
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+
+# Descarga assets de un Release en una sola llamada. Devuelve 0 si descargó
+# algo, 42 si el Release/patrón no existe todavía (ausencia esperada) y
+# aborta fail-closed ante cualquier otro error (p. ej. límite de API, B13).
+gh_dl() {
+  local dir=$1 tag=$2
+  shift 2
+  mkdir -p "$dir"
+  if gh release download "$tag" --repo "$repo" --dir "$dir" --clobber \
+      "$@" 2>"$tmp/gh-err"; then
+    return 0
+  fi
+  if grep -qiE 'not found|no assets match|no assets found' "$tmp/gh-err"; then
+    return 42
+  fi
+  echo "pages: ERROR: gh release download $tag falló: $(tr '\n' ' ' < "$tmp/gh-err" | cut -c1-300)" >&2
+  exit 1
+}
+
 for arch in x86_64 aarch64; do
   mkdir -p "$dest/cache/$arch"
-  if gh release download "$tag" --repo "$repo" --dir "$tmp" --clobber \
-      --pattern "narinfo-index-$arch.tar.gz" 2>/dev/null; then
-    tar -xzf "$tmp/narinfo-index-$arch.tar.gz" -C "$dest/cache/$arch"
-    rm -f "$tmp/narinfo-index-$arch.tar.gz"
-    echo "pages: cache/$arch con $(find "$dest/cache/$arch" -name '*.narinfo' | wc -l) narinfos" >&2
-  else
-    echo "pages: sin índice para $arch todavía" >&2
-  fi
-  # Inventario compacto firmado (M21/perf): build-catalog lo descarga una vez
-  # desde Pages y sustituye las consultas HTTP narinfo individuales. Si la
-  # publicación aún no lo ha subido, no se copia (el fallback de
-  # prepare-remote-inventory.sh usa el manifest firmado + narinfo-index).
-  rm -f "$tmp/inventory-$arch.json" "$tmp/inventory-$arch.json.sig"
-  if gh release download "$tag" --repo "$repo" --dir "$tmp" --clobber \
-      --pattern "inventory-$arch.json" \
-      --pattern "inventory-$arch.json.sig" 2>/dev/null; then
-    if python3 "$root/scripts/cache-inventory.py" verify \
-        --inventory "$tmp/inventory-$arch.json" \
-        --sig "$tmp/inventory-$arch.json.sig" \
-        --pubkey "$root/keys/catalog-metadata.pub.pem" --arch "$arch" \
-        >/dev/null 2>&1; then
-      cp "$tmp/inventory-$arch.json" "$dest/cache/$arch/inventory.json"
-      cp "$tmp/inventory-$arch.json.sig" "$dest/cache/$arch/inventory.json.sig"
-      echo "pages: cache/$arch con inventario firmado" >&2
-    else
-      echo "pages: AVISO: inventario-$arch.json inválido o sin firma válida; no se publica" >&2
-    fi
-  fi
 done
+# Índices e inventarios de main: una descarga para ambos arches y ambos
+# grupos (evita ~4 llamadas API por run de Pages).
+rc=0; gh_dl "$tmp/cc" "$tag" \
+  --pattern "narinfo-index-*" --pattern "inventory-*" || rc=$?
+if [ "$rc" = 0 ]; then
+  for arch in x86_64 aarch64; do
+    if [ -f "$tmp/cc/narinfo-index-$arch.tar.gz" ]; then
+      tar -xzf "$tmp/cc/narinfo-index-$arch.tar.gz" -C "$dest/cache/$arch"
+      echo "pages: cache/$arch con $(find "$dest/cache/$arch" -name '*.narinfo' | wc -l) narinfos" >&2
+    else
+      echo "pages: sin índice para $arch todavía" >&2
+    fi
+    # Inventario compacto firmado (M21/perf): build-catalog lo descarga una vez
+    # desde Pages y sustituye las consultas HTTP narinfo individuales. Si la
+    # publicación aún no lo ha subido, no se copia (el fallback de
+    # prepare-remote-inventory.sh usa el manifest firmado + narinfo-index).
+    if [ -f "$tmp/cc/inventory-$arch.json" ] && \
+        [ -f "$tmp/cc/inventory-$arch.json.sig" ]; then
+      if python3 "$root/scripts/cache-inventory.py" verify \
+          --inventory "$tmp/cc/inventory-$arch.json" \
+          --sig "$tmp/cc/inventory-$arch.json.sig" \
+          --pubkey "$root/keys/catalog-metadata.pub.pem" --arch "$arch" \
+          >/dev/null 2>&1; then
+        cp "$tmp/cc/inventory-$arch.json" "$dest/cache/$arch/inventory.json"
+        cp "$tmp/cc/inventory-$arch.json.sig" "$dest/cache/$arch/inventory.json.sig"
+        echo "pages: cache/$arch con inventario firmado" >&2
+      else
+        echo "pages: AVISO: inventario-$arch.json inválido o sin firma válida; no se publica" >&2
+      fi
+    fi
+  done
+elif [ "$rc" = 42 ]; then
+  for arch in x86_64 aarch64; do
+    echo "pages: sin índice para $arch todavía" >&2
+  done
+else
+  exit 1
+fi
 
 # Flake agregador remoto multiarch vigente (si ya está publicado en
 # catalog-snapshots): se sirve en cache/termux-multiarch/ con su flake.nix,
 # flake.lock, latest.json firmado y tarball `termux-multiarch.tar.gz`.
 mkdir -p "$dest/cache/termux-multiarch"
 hist_tag=catalog-snapshots
-if gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
-    --pattern "termux-multiarch-latest.json" 2>/dev/null; then
-  cp "$tmp/termux-multiarch-latest.json" "$dest/cache/termux-multiarch/latest.json"
-  rm -f "$tmp/termux-multiarch-latest.json"
-  gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
-    --pattern "termux-multiarch-latest.json.sig" 2>/dev/null \
-    && cp "$tmp/termux-multiarch-latest.json.sig" \
-      "$dest/cache/termux-multiarch/latest.json.sig" || true
+rc=0; gh_dl "$tmp/cs" "$hist_tag" --pattern "termux-multiarch-latest.json*" || rc=$?
+if [ "$rc" = 0 ] && [ -f "$tmp/cs/termux-multiarch-latest.json" ]; then
+  cp "$tmp/cs/termux-multiarch-latest.json" "$dest/cache/termux-multiarch/latest.json"
+  if [ -f "$tmp/cs/termux-multiarch-latest.json.sig" ]; then
+    cp "$tmp/cs/termux-multiarch-latest.json.sig" \
+      "$dest/cache/termux-multiarch/latest.json.sig"
+  fi
   agg_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' \
     "$dest/cache/termux-multiarch/latest.json" 2>/dev/null || true)
-  if [ -n "$agg_id" ] && gh release download "$hist_tag" --repo "$repo" \
-      --dir "$tmp" --clobber --pattern "termux-multiarch-$agg_id.tar.gz" \
-      2>/dev/null; then
-    cp "$tmp/termux-multiarch-$agg_id.tar.gz" \
+  rc=0
+  if [ -n "$agg_id" ]; then
+    gh_dl "$tmp/cs" "$hist_tag" \
+      --pattern "termux-multiarch-$agg_id.tar.gz*" || rc=$?
+  else
+    rc=42
+  fi
+  if [ "$rc" = 0 ] && [ -f "$tmp/cs/termux-multiarch-$agg_id.tar.gz" ]; then
+    cp "$tmp/cs/termux-multiarch-$agg_id.tar.gz" \
       "$dest/cache/termux-multiarch/termux-multiarch.tar.gz"
-    rm -f "$tmp/termux-multiarch-$agg_id.tar.gz"
-    gh release download "$hist_tag" --repo "$repo" --dir "$tmp" --clobber \
-      --pattern "termux-multiarch-$agg_id.tar.gz.sig" 2>/dev/null \
-      && cp "$tmp/termux-multiarch-$agg_id.tar.gz.sig" \
-        "$dest/cache/termux-multiarch/termux-multiarch.tar.gz.sig" || true
+    if [ -f "$tmp/cs/termux-multiarch-$agg_id.tar.gz.sig" ]; then
+      cp "$tmp/cs/termux-multiarch-$agg_id.tar.gz.sig" \
+        "$dest/cache/termux-multiarch/termux-multiarch.tar.gz.sig"
+    fi
     mkdir -p "$dest/cache/termux-multiarch/flake"
     tar -xzf "$dest/cache/termux-multiarch/termux-multiarch.tar.gz" \
       -C "$dest/cache/termux-multiarch/flake"
     echo "pages: cache/termux-multiarch con flake agregador $agg_id" >&2
-  else
+  elif [ "$rc" = 0 ] || [ "$rc" = 42 ]; then
     echo "pages: latest.json sin tarball del agregador" >&2
+  else
+    exit 1
   fi
-else
+elif [ "$rc" = 0 ] || [ "$rc" = 42 ]; then
   echo "pages: sin flake agregador remoto todavía" >&2
+else
+  exit 1
 fi
 
 # Catálogos firmados por fuente (M21 pilots): del Release repo-pilots a
@@ -92,18 +128,25 @@ fi
 # un shard nar-pilot-<src>-<arch>-N en Releases).
 asset_cache="$tmp/pages-assets"
 mkdir -p "$asset_cache"
+# Una sola descarga de repo-pilots para todos los catálogos/flakes/
+# inventarios/índices de fuentes (antes eran ~64 llamadas API por run).
+rp="$tmp/rp"
+rc=0; gh_dl "$rp" repo-pilots \
+  --pattern "catalog-*" --pattern "repo-cache-*" --pattern "narinfo-index-*" \
+  --pattern "inventory-*" --pattern "*-flake.tar.gz*" || rc=$?
+if [ "$rc" != 0 ] && [ "$rc" != 42 ]; then
+  exit 1
+fi
 for src in termux-x11 termux-root termux-glibc termux-tur; do
   for arch in x86_64 aarch64; do
-    rm -f "$tmp/catalog-$src-$arch.tsv" "$tmp/catalog-$src-$arch.tsv.sig"
-    if ! gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-        --pattern "catalog-$src-$arch.tsv" \
-        --pattern "catalog-$src-$arch.tsv.sig" 2>/dev/null; then
+    cat_tsv="$rp/catalog-$src-$arch.tsv"
+    cat_sig="$cat_tsv.sig"
+    if [ ! -f "$cat_tsv" ] || [ ! -f "$cat_sig" ]; then
       continue
     fi
     if ! openssl pkeyutl -verify -pubin \
         -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
-        -in "$tmp/catalog-$src-$arch.tsv" \
-        -sigfile "$tmp/catalog-$src-$arch.tsv.sig" >/dev/null 2>&1; then
+        -in "$cat_tsv" -sigfile "$cat_sig" >/dev/null 2>&1; then
       echo "pages: AVISO: catálogo de $src/$arch sin firma válida; no se publica" >&2
       continue
     fi
@@ -112,19 +155,15 @@ for src in termux-x11 termux-root termux-glibc termux-tur; do
     mkdir -p "$stage"
     # 1) repo-cache histórico (si existe): NAR locales con URL relativa y
     #    nix-cache-info; se conserva para compatibilidad de paths antiguos.
-    rm -f "$tmp/repo-cache-$src-$arch.tar.gz"
-    if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-        --pattern "repo-cache-$src-$arch.tar.gz" 2>/dev/null; then
-      if ! tar -xzf "$tmp/repo-cache-$src-$arch.tar.gz" -C "$stage"; then
+    if [ -f "$rp/repo-cache-$src-$arch.tar.gz" ]; then
+      if ! tar -xzf "$rp/repo-cache-$src-$arch.tar.gz" -C "$stage"; then
         echo "pages: AVISO: repo-cache histórico de $src/$arch corrupto; no se publica" >&2
         continue
       fi
     fi
     # 2) índice de narinfos acumulado (incluye URLs de shard de lotes nuevos).
-    rm -f "$tmp/narinfo-index-$src-$arch.tar.gz"
-    if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-        --pattern "narinfo-index-$src-$arch.tar.gz" 2>/dev/null; then
-      if ! tar -xzf "$tmp/narinfo-index-$src-$arch.tar.gz" -C "$stage"; then
+    if [ -f "$rp/narinfo-index-$src-$arch.tar.gz" ]; then
+      if ! tar -xzf "$rp/narinfo-index-$src-$arch.tar.gz" -C "$stage"; then
         echo "pages: AVISO: narinfo-index de $src/$arch corrupto; no se publica" >&2
         continue
       fi
@@ -133,38 +172,33 @@ for src in termux-x11 termux-root termux-glibc termux-tur; do
       printf 'StoreDir: /data/data/com.termux/files/usr/nix/store\nWantMassQuery: 1\nPriority: 30\n' \
         > "$stage/nix-cache-info"
     fi
-    cp "$tmp/catalog-$src-$arch.tsv" "$stage/catalog-$arch.tsv"
-    cp "$tmp/catalog-$src-$arch.tsv.sig" "$stage/catalog-$arch.tsv.sig"
+    cp "$cat_tsv" "$stage/catalog-$arch.tsv"
+    cp "$cat_sig" "$stage/catalog-$arch.tsv.sig"
     # Flake nativo por fuente (M21): tarball + firma ligeros junto al
     # catálogo (sin extraer en Pages). Solo se sirve si la firma verifica.
     _flake_tar="termux-${src#termux-}-flake.tar.gz"
-    rm -f "$tmp/$_flake_tar" "$tmp/$_flake_tar.sig"
-    if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-        --pattern "$_flake_tar" \
-        --pattern "$_flake_tar.sig" 2>/dev/null; then
+    if [ -f "$rp/$_flake_tar" ] && [ -f "$rp/$_flake_tar.sig" ]; then
       if openssl pkeyutl -verify -pubin \
           -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
-          -in "$tmp/$_flake_tar" \
-          -sigfile "$tmp/$_flake_tar.sig" >/dev/null 2>&1; then
-        cp "$tmp/$_flake_tar" "$stage/$_flake_tar"
-        cp "$tmp/$_flake_tar.sig" "$stage/$_flake_tar.sig"
+          -in "$rp/$_flake_tar" \
+          -sigfile "$rp/$_flake_tar.sig" >/dev/null 2>&1; then
+        cp "$rp/$_flake_tar" "$stage/$_flake_tar"
+        cp "$rp/$_flake_tar.sig" "$stage/$_flake_tar.sig"
       else
         echo "pages: AVISO: flake de $src/$arch sin firma válida; no se sirve" >&2
       fi
     fi
     # Inventario firmado por fuente (incremental): Pages lo sirve ligero para
     # que build-catalog lo reutilice como fachada.
-    rm -f "$tmp/inventory-$src-$arch.json" "$tmp/inventory-$src-$arch.json.sig"
-    if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-        --pattern "inventory-$src-$arch.json" \
-        --pattern "inventory-$src-$arch.json.sig" 2>/dev/null; then
+    inv_json="$rp/inventory-$src-$arch.json"
+    inv_sig="$inv_json.sig"
+    if [ -f "$inv_json" ] && [ -f "$inv_sig" ]; then
       if python3 "$root/scripts/cache-inventory.py" verify \
-          --inventory "$tmp/inventory-$src-$arch.json" \
-          --sig "$tmp/inventory-$src-$arch.json.sig" \
+          --inventory "$inv_json" --sig "$inv_sig" \
           --pubkey "$root/keys/catalog-metadata.pub.pem" \
           --arch "$arch" >/dev/null 2>&1; then
-        cp "$tmp/inventory-$src-$arch.json" "$stage/inventory.json"
-        cp "$tmp/inventory-$src-$arch.json.sig" "$stage/inventory.json.sig"
+        cp "$inv_json" "$stage/inventory.json"
+        cp "$inv_sig" "$stage/inventory.json.sig"
       else
         echo "pages: AVISO: inventario de $src/$arch inválido; no se publica" >&2
       fi
