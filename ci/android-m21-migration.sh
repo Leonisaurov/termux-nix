@@ -96,16 +96,23 @@ tnix() { timeout -k 15 "$1" env NIX_CONF_DIR="$CONF_DIR" "$NIXBIN" "${@:3}"; }
 
 # --- 0. Gestor M20 sano y hello funcional (estado previo representativo) ---
 if pkgx info hello >/dev/null 2>&1; then ok "M20: pkg info hello"; else bad "M20: pkg info hello"; fi
-HELLO_BIN=$(find "$PROFILE" -path '*/bin/hello' 2>/dev/null | head -1)
+# find sin -L no desciende por el symlink del perfil (profiles/default ->
+# per-user/.../profile-<n>): el binario de hello quedó invisible aunque
+# estaba instalado (run 50576413604: "hello instalado pero sin binario").
+HELLO_BIN=$(find -L "$PROFILE" -path '*/bin/hello' 2>/dev/null | head -1)
 if [ -n "$HELLO_BIN" ] && [ -x "$HELLO_BIN" ]; then
     if "$HELLO_BIN" >/dev/null 2>&1; then ok "M20: hello ejecuta ($HELLO_BIN)"; else bad "M20: hello ejecuta"; fi
 else
     # Instalar hello con el gestor M20 si el bootstrap no lo trae de serie.
     if pkgx install hello >"$HOME/m21-hello.log" 2>&1; then
-        HELLO_BIN=$(find "$PROFILE" -path '*/bin/hello' 2>/dev/null | head -1)
-        [ -n "$HELLO_BIN" ] && [ -x "$HELLO_BIN" ] \
-            && ok "M20: hello instalado y presente: $HELLO_BIN" \
-            || bad "M20: hello instalado pero sin binario en el perfil"
+        HELLO_BIN=$(find -L "$PROFILE" -path '*/bin/hello' 2>/dev/null | head -1)
+        if [ -n "$HELLO_BIN" ] && [ -x "$HELLO_BIN" ] \
+                && "$HELLO_BIN" >/dev/null 2>&1; then
+            ok "M20: hello instalado y ejecuta: $HELLO_BIN"
+        else
+            bad "M20: hello instalado pero sin binario ejecutable en el perfil"
+            tail -n 30 "$HOME/m21-hello.log" 2>/dev/null || true
+        fi
     else
         bad "M20: pkg install hello"
     fi
@@ -137,11 +144,16 @@ if "$PREFIX/bin/termux-nix" pkg repo list >/dev/null 2>&1; then
     ok "M21: gestor distribuido conoce 'pkg repo' (sin copia del checkout)"
 else
     bad "M21: el gestor distribuido NO conoce 'pkg repo' (¿canal M21 sin publicar?)"
+    # Diagnóstico (sin copia manual): versión del paquete termux-nix en el
+    # perfil frente a la del catálogo firmado sincronizado.
+    pkgx info termux-nix 2>/dev/null | grep -E '^(instalado|version|fuente):' || true
+    awk -F'\t' '$1=="termux-nix"{print "catálogo: termux-nix "$2" "$3}' \
+        "$CONF_DIR/catalog.tsv" 2>/dev/null || true
 fi
 
 # --- 2. Verificación por fuente: pkg + flake nativo + ejecución real --------
-check_source() { # id pkg bin_extra(optional: comando inocuo)
-    local id=$1 p=$2 bin=${2-} extra=${3-}
+check_source() { # id pkg bin extra(optional: comando inocuo)
+    local id=$1 p=$2 bin=${3-} extra=${4-}
     echo "-- fuente $id paquete $p"
     pkgx repo enable "$id" >"$HOME/m21-enable-$id.log" 2>&1 \
         && ok "$id: repo enable" || bad "$id: repo enable"
@@ -248,7 +260,7 @@ else
     bad "termux-glibc#glibc: gencat no encontrado"
 fi
 # Coexistencia Bionic: hello (Bionic) sigue corriendo tras instalar glibc.
-HELLO_BIN2=$(find "$PROFILE" -path '*/bin/hello' 2>/dev/null | head -1)
+HELLO_BIN2=$(find -L "$PROFILE" -path '*/bin/hello' 2>/dev/null | head -1)
 if [ -n "$HELLO_BIN2" ] && timeout -k 5 60 "$HELLO_BIN2" >/dev/null 2>&1; then
     ok "coexistencia: hello (Bionic) sigue ejecutando con glibc instalado"
 else
