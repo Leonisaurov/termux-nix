@@ -115,10 +115,17 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   del cierre). Fix `509045c`: claves calificadas `termux-main/<n>` para main
   y `depends` reescrito con `depends_qualified`; registro de deps
   realizadas por identidad `pname+versión+sha256`. Run 20 `50610596671`
-  (TUR/`partial=true`, lote 50) despachado con el fix; Pages debe
-  desplegarse tras el publish antes del siguiente lote.
-- **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 50→100 según
-  tiempos (despachando Pages tras cada publish; `retry_failed=true` si hay
+  (TUR/`partial=true`, lote 50) falló cerrado en prefetch por 404 upstream
+  de `ca-certificates`/`ca-certificates-java` (assets ausentes en Release
+  `0.1` de TUR); ambos aislados en `known_bad` (plan TUR 488, excluidos
+  174). Run 21 `50611128333` success: lote 50/50, 0 fallidos, 65 paths
+  nuevos (50 TUR + 15 deps de main por deriva), shard 1 con 65 NAR,
+  inventario 67 paths, catálogo 52 filas/pendientes 436, export
+  `178eb14f…`, Pages `50614355219` success (narinfos 200). Coste dominante:
+  xz de `0ad-data` (~21.5 min). Run 22 lanzado con 100 paquetes; desplegar
+  Pages tras el publish antes del siguiente lote.
+- **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
+  (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
 - **TUR excluidos (157)**: 124 broken + 33 cierre inverso; 115 broken por
   58 deps ausentes, casi todas de x11 (`sdl2`, `libxkbcommon`, `gtk3`,

@@ -97,7 +97,10 @@ store paths, locks, firmas ni releases NAR.
   despachado (lote 50, `partial=true`); run 20 falló cerrado en prefetch
   por 404 upstream de `ca-certificates`/`ca-certificates-java` (assets
   ausentes en el Release `0.1` de TUR), aislados en `known_bad` (plan TUR
-  488, excluidos 174).
+  488, excluidos 174). Run 21 success: 50/50, 0 fallidos, 65 NAR nuevos
+  (shard 1), inventario 67 paths, catálogo 52 filas/pendientes 436,
+  export `178eb14f…`, Pages `50614355219`; 15 deps de main construidas
+  por deriva del índice.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 
