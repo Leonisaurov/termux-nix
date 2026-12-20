@@ -808,6 +808,14 @@ if [ -s "$work_dir/batch-failed.txt" ]; then
   done < "$work_dir/batch-failed.txt"
   sort -u -o "$failed_file" "$failed_file"
 fi
+# Un paquete que ahora se construyó sale de fallidos (p. ej. tras
+# --retry-failed): el archivo publicado no debe conservar entradas obsoletas.
+if [ -s "$failed_file" ] && [ -s "$work_dir/batch-realised.tsv" ]; then
+  tmp_failed="${failed_file}.tmp.$$"
+  awk -F'\t' 'NR==FNR { ok[$1]=1; next } !($1 in ok)' \
+    "$work_dir/batch-realised.tsv" "$failed_file" > "$tmp_failed"
+  mv "$tmp_failed" "$failed_file"
+fi
 
 echo "== checkpoint"
 python3 "$repo_root/scripts/catalog-checkpoint.py" record \
