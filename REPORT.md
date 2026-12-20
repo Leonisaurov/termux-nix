@@ -126,7 +126,11 @@ store paths, locks, firmas ni releases NAR.
   `e050f2d9…`): 39 paquetes TUR reconstruidos (63 propios), shard 7,
   inventario 591 paths, catálogo 487/pendientes 0, export `03d72e09…`,
   Pages `50626424197`; verificación completa 487/487 narinfos y NAR OK.
-  Run 29 lanzado para idempotencia con índice estable.
+  Run 29 success (~1.5 min) con índices estables: pendientes 0, nada
+  reconstruido, sin NAR nuevos, catálogo idéntico `03d72e09…` e
+  idempotencia verificada.
+- **x11 x86_64**: plan local cierre 1198, main_deps 572, excluidos 2;
+  primer lote de 50 lanzado para medir tiempos.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

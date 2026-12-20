@@ -150,8 +150,15 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   porque main derivó (`38d2f580…`→`e050f2d9…`): 39 paquetes TUR con deps
   de main cambiadas se reconstruyeron (63 propios), shard 7, inventario
   591 paths, catálogo 487/pendientes 0, export `03d72e09…`, Pages
-  `50626424197` success. Run 29 lanzado de inmediato como pasada sin
-  cambios para verificar idempotencia; luego pasar a x11 x86_64.
+  `50626424197` success. Run 29 `50626654964` success en ~1.5 min:
+  pendientes 0, `nada pendiente`, `lote sin narinfos nuevos`, sin subir
+  NAR, catálogo idéntico `03d72e09…`, publicación sin cambios (11
+  metadatos idénticos). **Idempotencia verificada**.
+- **x11 x86_64**: plan local de índices vivos: cierre **1198**,
+  main_deps 572, excluidos 2 (`cinnamon-settings-daemon-static`,
+  `ghostty-static`), snapshot `4c4c409d…`. Primer lote de 50 despachado
+  (`partial=true`) para medir tiempos; tras publish desplegar Pages y
+  verificar narinfo nuevo antes del siguiente lote.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.

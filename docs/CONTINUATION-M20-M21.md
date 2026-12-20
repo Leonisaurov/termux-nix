@@ -1192,5 +1192,18 @@ personales.
   (3dstool), `wmdlii78…` (aptitude), `9sc6a7ja…` (ansiweather) responden
   200 vía shard 7 y NAR 206. **Lección**: con índices vivos, la
   idempotencia exige que main y TUR no deriven entre runs.
-- **Run 29** despachado 12:4x UTC (TUR/x86_64, pasada sin cambios):
-  resultado pendiente de cierre al escribir esta entrada.
+- **Run 29** `50626654964` **success** (~1.5 min, TUR/x86_64,
+  idempotencia): mismos snapshots (main `e050f2d9…`, TUR `1beace7f…`) y
+  manifiesto `573ee075…`; seed `done=858 dropped_prev=0
+  pending_estimate=0`; select `catalogo=487 hechos=487 pendientes=0
+  lote=0`; `nada pendiente: el checkpoint está al día`; catálogo 487
+  filas/pendientes 0 con export sha256 idéntico
+  `03d72e09…`; `lote sin narinfos nuevos: no se recomprime ni sube
+  ningún NAR`; publish `publicación sin cambios` (solo 3 metadatos
+  actualizados, 11 sin cambios). **Idempotencia verificada**.
+- **x11 x86_64**: plan local (índices vivos, `--full --partial`):
+  cierre 1198, main_deps 572, excluidos 2
+  (`cinnamon-settings-daemon-static`, `ghostty-static`), snapshot
+  `4c4c409d…`. Lote inicial 50.
+- **Run 1 x11** despachado 12:4x UTC (x11/x86_64, `partial=true`,
+  `max_packages=50`): resultado pendiente de cierre.
