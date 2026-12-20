@@ -243,8 +243,20 @@ jobs:
 
       - name: Exportar NARs del cierre (solo publish)
         if: ${{ inputs.publish }}
+        env:
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
         run: |
           set -euo pipefail
+          # Un narinfo sin firma de termux-catalog es inservible: Nix lo
+          # rechaza con "not signed by any of the keys in
+          # 'trusted-public-keys'". Con inventario remoto no hay paths
+          # nuevos, así que build-catalog no firma nada y nix copy exporta
+          # los narinfos SIN Sig (run 50587395656, btop). Se firma la caché
+          # exportada y se verifica fail-closed contra keys/cache-public.key.
+          [ -n "${CACHE_SECRET_KEY:-}" ] \
+            || { echo "falta TERMUX_CACHE_SECRET_KEY: la caché por fuente debe ir firmada" >&2; exit 1; }
+          printf '%s\n' "$CACHE_SECRET_KEY" > "$RUNNER_TEMP/cache-secret.key"
+          chmod 600 "$RUNNER_TEMP/cache-secret.key"
           # Mismo entorno Nix que build-catalog.sh: store lógico de Termux
           # ($PREFIX/nix/store) y estado en out/work. Sin esto, nix interpreta
           # los store paths como flakes y aborta (run 50520620867).
@@ -256,6 +268,14 @@ jobs:
           paths=$(awk -F'\t' '{ print $3 }' paths.tsv)
           nix copy --to "file://$PWD/repo-cache" -- $paths
           test -n "$(find repo-cache -name '*.narinfo' -o -name '*.nar.*' -o -name '*.nar' | head -1)"
+          nix store sign --store "file://$PWD/repo-cache" --all \
+            --key-file "$RUNNER_TEMP/cache-secret.key"
+          nix store verify --store "file://$PWD/repo-cache" --all --sigs-needed 1 \
+            --option trusted-public-keys "$(cat keys/cache-public.key)"
+          unsigned=$( (grep -L '^Sig: termux-catalog:' repo-cache/*.narinfo || true) | wc -l )
+          [ "$unsigned" = 0 ] \
+            || { echo "quedan $unsigned narinfos sin firma termux-catalog" >&2; exit 1; }
+          echo "caché por fuente firmada y verificada: $(ls repo-cache/*.narinfo | wc -l) narinfos"
 
       - name: Flake nativo firmado por fuente (M21)
         if: ${{ inputs.publish }}
@@ -293,10 +313,12 @@ jobs:
         run: |
           set -euo pipefail
           export NIX_CONFIG="experimental-features = nix-command flakes"
-          if [ -s out/work/requisites.txt ] && [ -f keys/cache-public.key ]; then
-            nix store verify --store "file://$PWD/out/cache" --sigs-needed 1 \
-              --trusted-public-keys "$(cat keys/cache-public.key)" \
-              $(cat out/work/requisites.txt) || true
+          # Fail-closed: la caché del cierre que se publica debe estar firmada
+          # por la clave confiable de termux-catalog (antes `|| true` ocultaba
+          # narinfos sin firma y el cliente los rechazaba al sustituir).
+          if [ -d repo-cache ] && [ -n "$(find repo-cache -name '*.narinfo' -print -quit)" ]; then
+            nix store verify --store "file://$PWD/repo-cache" --all --sigs-needed 1 \
+              --option trusted-public-keys "$(cat keys/cache-public.key)"
           fi
 
       - name: Evidencia del build piloto
@@ -413,6 +435,13 @@ jobs:
           # build-catalog reutilizando el inventario firmado como fachada
           # (sin reconstruir ni recomprimir NAR ya publicados); el asset
           # repo-cache se mantiene completo y consistente con el catálogo.
+          # Fail-closed: nunca publicar una caché con narinfos sin firma
+          # termux-catalog (Nix rechazaría las sustituciones).
+          test -n "$(find repo-cache -name '*.narinfo' -print -quit)" \
+            || { echo "repo-cache sin narinfos; publicación abortada" >&2; exit 1; }
+          unsigned=$( (grep -L '^Sig: termux-catalog:' repo-cache/*.narinfo || true) | wc -l )
+          [ "$unsigned" = 0 ] \
+            || { echo "$unsigned narinfos de repo-cache sin firma termux-catalog; publicación abortada" >&2; exit 1; }
           tar -czf "repo-cache-$src-$arch.tar.gz" -C repo-cache . 2>/dev/null || \
             { echo "falta repo-cache/ del artefacto de build" >&2; exit 1; }
           gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
