@@ -1308,5 +1308,19 @@ personales.
   `50635978134` quedó en cola ~6 min y luego **success**; narinfos
   `58bzivaq…` (aterm) y `x9j8walf…` (atril) responden **200** vía shard
   7 y NAR 206.
-- **Run 8 x11** despachado 14:2x UTC (x11/x86_64, `partial=true`,
+- **Run 8 x11** `50636899955` **success** (~14 min, x11/x86_64,
+  `partial=true`, lote 100): select `catalogo=1198 hechos=652
+  pendientes=546 lote=100`; prefetch 100/100 (`605143636` bytes, 38.6 s);
+  instanciar `actual=589 batch=100 closure=606 facades=17`; construir
+  **100/100, 0 fallidos**; checkpoint `+506 deps` → 1419 entradas; lote
+  listo **417 paths nuevos**; catálogo **752 filas, pendientes 446**,
+  export sha256
+  `89fa938624b412d663c7b0f7f24952c89ad21757fa4fc091d910609a683144c5`;
+  flake `99ff07c9…47b5`; publish filtró 306 deps main (227.1 MB),
+  conservó 111 propios (613.2 MB); **shard 8 x11**
+  (`nar-pilot-termux-x11-x86_64-8`, 111 NAR); inventario 885 paths;
+  `narinfos_new=111`, `nars_new=111`; 12 metadatos. Pages
+  `50638434065` **success**; narinfos `3xm0g47j…` (cinnamon-session) y
+  `abqsscvz…` (drawio) responden **200** vía shard 8 y NAR 206.
+- **Run 9 x11** despachado 14:3x UTC (x11/x86_64, `partial=true`,
   `max_packages=100`): resultado pendiente de cierre.
