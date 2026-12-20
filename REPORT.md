@@ -129,8 +129,12 @@ store paths, locks, firmas ni releases NAR.
   Run 29 success (~1.5 min) con índices estables: pendientes 0, nada
   reconstruido, sin NAR nuevos, catálogo idéntico `03d72e09…` e
   idempotencia verificada.
-- **x11 x86_64**: plan local cierre 1198, main_deps 572, excluidos 2;
-  primer lote de 50 lanzado para medir tiempos.
+- **x11 x86_64**: plan local cierre 1198, main_deps 572, excluidos 2
+  (`cinnamon-settings-daemon-static`, `ghostty-static`); run 1 success
+  (~7 min): 50/50, 0 fallidos, 251 paths nuevos (90 propios), shard 1 x11
+  con 90 NAR, inventario 92 paths, catálogo 52 filas/pendientes 1146,
+  export `d5451d5f…`, flake `e9d2404f…`; Pages reintentado y success
+  (`50627796810`).
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

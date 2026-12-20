@@ -1205,5 +1205,23 @@ personales.
   cierre 1198, main_deps 572, excluidos 2
   (`cinnamon-settings-daemon-static`, `ghostty-static`), snapshot
   `4c4c409d…`. Lote inicial 50.
-- **Run 1 x11** despachado 12:4x UTC (x11/x86_64, `partial=true`,
-  `max_packages=50`): resultado pendiente de cierre.
+- **Run 1 x11** `50626917874` **success** (~7 min, commit `9ce9efb`,
+  x11/x86_64, `partial=true`, lote 50): snapshot main `e050f2d9…`, x11
+  `4c4c409d…`, manifiesto `96e1bde7…` (1894 claves); seed `done=536
+  pending_estimate=1358`; select `catalogo=1198 hechos=2 pendientes=1196
+  lote=50`; prefetch **50/50** (`112401408` bytes, 17.7 s, 4 jobs);
+  instanciar `actual=251 batch=50 closure=267 facades=16`; construir
+  **50/50, 0 fallidos**; checkpoint `+217 deps del cierre` → 626 entradas
+  (267 nuevas); lote listo **251 paths nuevos**; export/firma ~2.5 min;
+  catálogo **52 filas, pendientes 1146**, export sha256
+  `d5451d5fb769959bcd8587be56a68eebd31970e3fd71d5157d0d40e5fc974ea5`;
+  flake tar sha256 `e9d2404f…2a24`; publish filtró **161 deps de main**
+  (187.8 MB) y conservó **90 propios** (173.9 MB); **shard 1 x11**
+  (`nar-pilot-termux-x11-x86_64-1`, 90 NAR); inventario acumulado 92
+  paths; `narinfos_new=90`, `nars_new=90`; 14 metadatos. Pages
+  `50627605337` falló por error transitorio de GitHub Pages
+  (`Deployment failed, try again later`; artefacto 127 MB subido OK);
+  reintento `50627796810` **success**; narinfos `lzwhg9nb…` (1oom) y
+  `xw2g0qc3…` (alacritty) responden **200** con URL a shard 1 y NAR 206.
+- **Run 2 x11** despachado 12:5x UTC (x11/x86_64, `partial=true`,
+  `max_packages=100`): resultado pendiente de cierre.

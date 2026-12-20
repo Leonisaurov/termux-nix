@@ -157,8 +157,14 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
 - **x11 x86_64**: plan local de índices vivos: cierre **1198**,
   main_deps 572, excluidos 2 (`cinnamon-settings-daemon-static`,
   `ghostty-static`), snapshot `4c4c409d…`. Primer lote de 50 despachado
-  (`partial=true`) para medir tiempos; tras publish desplegar Pages y
-  verificar narinfo nuevo antes del siguiente lote.
+  (`partial=true`) para medir tiempos.
+- **x11 x86_64 run 1** `50626917874` success (~7 min): 50/50, 0 fallidos,
+  251 paths nuevos (90 propios, 161 deps main filtradas), shard 1 x11 con
+  90 NAR, inventario 92 paths, catálogo 52 filas/pendientes 1146, export
+  `d5451d5f…`, flake `e9d2404f…`. Pages `50627605337` falló por error
+  transitorio de GitHub Pages; reintento `50627796810` success (1oom/
+  alacritty 200 vía shard 1). Run 2 lanzado con 100 paquetes; desplegar
+  Pages tras el publish antes del siguiente lote.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
