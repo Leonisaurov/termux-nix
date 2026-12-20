@@ -86,6 +86,13 @@ echo "== migración real M20 -> M21: arch=$arch m20=$M20_TAG cache=$PAGES_CACHE"
 
 pkgx() { "$PREFIX/bin/termux-nix" pkg "$@"; }
 nixx() { NIX_CONF_DIR="$CONF_DIR" "$PREFIX/nix/bin/nix" "$@"; }
+# Invocaciones directas para `timeout` (no ejecuta funciones shell: con
+# pkgx/nixx fallaba con "timeout: failed to run command 'pkgx': Permission
+# denied" sin llegar nunca al gestor, run 50575849388).
+PKGBIN="$PREFIX/bin/termux-nix"
+NIXBIN="$PREFIX/nix/bin/nix"
+tpkg() { timeout -k 15 "$1" "$PKGBIN" pkg "${@:3}"; }
+tnix() { timeout -k 15 "$1" env NIX_CONF_DIR="$CONF_DIR" "$NIXBIN" "${@:3}"; }
 
 # --- 0. Gestor M20 sano y hello funcional (estado previo representativo) ---
 if pkgx info hello >/dev/null 2>&1; then ok "M20: pkg info hello"; else bad "M20: pkg info hello"; fi
@@ -107,13 +114,13 @@ GEN_BEFORE=$(readlink "$PROFILE" 2>/dev/null || true)
 STORE_BEFORE=$(ls "$PREFIX/nix/store" 2>/dev/null | sort | sha256sum | cut -d' ' -f1)
 
 # --- 1. Migración real M20 -> M21 por el canal distribuido (sin copiar) -----
-if timeout -k 15 1800 pkgx update >"$HOME/m21-update1.log" 2>&1; then
+if tpkg 1800 update >"$HOME/m21-update1.log" 2>&1; then
     ok "M21: pkg update (gestor M20, snapshot firmado)"
 else
     bad "M21: pkg update (gestor M20)"
     tail -n 40 "$HOME/m21-update1.log" 2>/dev/null || true
 fi
-if timeout -k 15 1800 pkgx upgrade >"$HOME/m21-upgrade.log" 2>&1; then
+if tpkg 1800 upgrade >"$HOME/m21-upgrade.log" 2>&1; then
     ok "M21: pkg upgrade termux-nix (gestor actualizado desde el catálogo)"
 else
     bad "M21: pkg upgrade (si el canal M21 aún no publica gestor nuevo, esto falla cerrado aquí)"
@@ -121,7 +128,7 @@ else
 fi
 # El gestor M21 debe venir del paquete termux-nix del perfil (sync_own_tools),
 # no de una copia manual: comprobamos que nix/bin/termux-nix trae pkg repo.
-if timeout -k 15 900 pkgx update >"$HOME/m21-update2.log" 2>&1; then
+if tpkg 900 update >"$HOME/m21-update2.log" 2>&1; then
     ok "M21: pkg update (gestor M21)"
 else
     bad "M21: pkg update (gestor M21)"; tail -n 40 "$HOME/m21-update2.log" 2>/dev/null || true
@@ -138,7 +145,7 @@ check_source() { # id pkg bin_extra(optional: comando inocuo)
     echo "-- fuente $id paquete $p"
     pkgx repo enable "$id" >"$HOME/m21-enable-$id.log" 2>&1 \
         && ok "$id: repo enable" || bad "$id: repo enable"
-    timeout -k 15 900 pkgx update >"$HOME/m21-update-$id.log" 2>&1 \
+    tpkg 900 update >"$HOME/m21-update-$id.log" 2>&1 \
         && ok "$id: pkg update (catálogo+flake firmados)" \
         || { bad "$id: pkg update"; tail -n 30 "$HOME/m21-update-$id.log" 2>/dev/null || true; }
     CAT="$CONF_DIR/repos/$id/catalog-$arch.tsv"
@@ -157,17 +164,17 @@ check_source() { # id pkg bin_extra(optional: comando inocuo)
         bad "$id: sin substituter permanente en nix.conf"
     fi
     # Instalación por selector (wrapper) ...
-    timeout -k 15 1800 pkgx install "$id#$p" >"$HOME/m21-install-$id-$p.log" 2>&1 \
+    tpkg 1800 install "$id#$p" >"$HOME/m21-install-$id-$p.log" 2>&1 \
         && ok "$id#$p: pkg install" \
         || { bad "$id#$p: pkg install"; tail -n 30 "$HOME/m21-install-$id-$p.log" 2>/dev/null || true; }
     # ... y NATIVA por flake, sin pkg: nix search + nix build.
     if [ -f "$FLAKE_DIR/flake.nix" ]; then
-        if timeout -k 15 300 nixx search "$id" "$p" >/dev/null 2>&1; then
+        if tnix 300 search "$id" "$p" >/dev/null 2>&1; then
             ok "$id#$p: nix search $id $p (flake nativo)"
         else
             bad "$id#$p: nix search $id $p"
         fi
-        if timeout -k 15 1800 nixx build --no-link --print-out-paths "$id#$p" \
+        if tnix 1800 build --no-link --print-out-paths "$id#$p" \
                 >"$HOME/m21-nixbuild-$id-$p.log" 2>&1; then
             ok "$id#$p: nix build $id#$p (flake nativo, sin pkg)"
         else
@@ -199,7 +206,7 @@ check_source() { # id pkg bin_extra(optional: comando inocuo)
     fi
     # Upgrade sin cambio de origen + remove por selector + rollback.
     GEN_PRE_UPGRADE=$(readlink "$PROFILE" 2>/dev/null || true)
-    if timeout -k 15 1800 pkgx upgrade >"$HOME/m21-upgrade2-$id.log" 2>&1; then
+    if tpkg 1800 upgrade >"$HOME/m21-upgrade2-$id.log" 2>&1; then
         ok "$id#$p: pkg upgrade sin error"
         AFTER=$(pkgx info "$id#$p" 2>/dev/null || true)
         printf '%s\n' "$AFTER" | grep -q "fuente:.*$id" \
@@ -216,9 +223,9 @@ check_source termux-root btop btop "--help"
 echo "-- fuente termux-glibc paquete glibc (ejecución real)"
 pkgx repo enable termux-glibc >"$HOME/m21-enable-glibc.log" 2>&1 \
     && ok "termux-glibc: repo enable" || bad "termux-glibc: repo enable"
-timeout -k 15 900 pkgx update >"$HOME/m21-update-glibc.log" 2>&1 \
+tpkg 900 update >"$HOME/m21-update-glibc.log" 2>&1 \
     && ok "termux-glibc: pkg update" || bad "termux-glibc: pkg update"
-timeout -k 15 1800 pkgx install termux-glibc#glibc >"$HOME/m21-install-glibc.log" 2>&1 \
+tpkg 1800 install termux-glibc#glibc >"$HOME/m21-install-glibc.log" 2>&1 \
     && ok "termux-glibc#glibc: pkg install" \
     || { bad "termux-glibc#glibc: pkg install"; tail -n 30 "$HOME/m21-install-glibc.log" 2>/dev/null || true; }
 GLIBC_BIN=$(find "$PREFIX/nix/store" -path '*termux-glibc-*/glibc/bin/gencat' 2>/dev/null | head -1)
@@ -254,7 +261,7 @@ else
 fi
 
 # --- 3. Remove por selector (homónimo inequívoco) + rollback ----------------
-if timeout -k 15 900 pkgx remove termux-x11#xeyes >"$HOME/m21-remove-xeyes.log" 2>&1; then
+if tpkg 900 remove termux-x11#xeyes >"$HOME/m21-remove-xeyes.log" 2>&1; then
     ok "remove termux-x11#xeyes (selector por fuente)"
     if pkgx info termux-x11#xeyes 2>/dev/null | grep -q '^instalado:.*no$'; then
         ok "remove: xeyes ya no está instalado"
@@ -264,7 +271,7 @@ if timeout -k 15 900 pkgx remove termux-x11#xeyes >"$HOME/m21-remove-xeyes.log" 
 else
     bad "remove termux-x11#xeyes"; tail -n 30 "$HOME/m21-remove-xeyes.log" 2>/dev/null || true
 fi
-if timeout -k 15 900 pkgx rollback >"$HOME/m21-rollback.log" 2>&1; then
+if tpkg 900 rollback >"$HOME/m21-rollback.log" 2>&1; then
     ok "rollback del perfil"
 else
     bad "rollback del perfil"; tail -n 30 "$HOME/m21-rollback.log" 2>/dev/null || true
