@@ -385,7 +385,11 @@ jobs:
           if [ "${{ inputs.retry_failed }}" = true ]; then
             retry_args+=(--retry-failed)
           fi
-          scripts/build-catalog.sh \
+          time_cmd=()
+          if [ -x /usr/bin/time ]; then
+            time_cmd=(/usr/bin/time -v -o "out/build-time-$arch.txt")
+          fi
+          "${time_cmd[@]}" scripts/build-catalog.sh \
             --arch "$arch" \
             --manifest-dir manifest \
             --out-dir out \
@@ -507,6 +511,7 @@ jobs:
             out/public.key
             out/trusted-public-keys.txt
             out/metrics-${{ inputs.arch }}.json
+            out/build-time-${{ inputs.arch }}.txt
             out/catalog-done-${{ inputs.arch }}.tsv
             out/catalog-failed-${{ inputs.arch }}.tsv
             out/catalog-state-${{ inputs.arch }}.json
@@ -653,6 +658,9 @@ jobs:
           if gh release download catalog-cache --repo "$repo" --dir "$maininv_dir" \
               --clobber --pattern "inventory-$arch.json" \
               --pattern "inventory-$arch.json.sig" 2>/dev/null; then
+            [ -f "$maininv_dir/inventory-$arch.json" ] \
+              && [ -f "$maininv_dir/inventory-$arch.json.sig" ] \
+              || { echo "inventario de main sin firma o incompleto; publicación abortada" >&2; exit 1; }
             python3 scripts/cache-inventory.py verify \
               --inventory "$maininv_dir/inventory-$arch.json" \
               --sig "$maininv_dir/inventory-$arch.json.sig" \
@@ -661,7 +669,8 @@ jobs:
             main_inv="$maininv_dir/inventory-$arch.json"
             echo "inventario de main verificado: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$main_inv") paths"
           else
-            echo "aviso: sin inventario firmado de main en catalog-cache; no se filtra"
+            echo "falta inventario firmado de main en catalog-cache ($arch); publicación abortada" >&2
+            exit 1
           fi
           pub_cache=out/cache
           main_args=()

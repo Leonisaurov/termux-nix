@@ -291,6 +291,10 @@ class RecoverMainInventoryTests(unittest.TestCase):
             "main_inventory=$main_inv",
             "falta inventario firmado de main",
             "Instalar zstd",
+            "/usr/bin/time -v -o \"out/build-time-$arch.txt\"",
+            "out/build-time-${{ inputs.arch }}.txt",
+            "falta inventario firmado de main en catalog-cache ($arch); publicación abortada",
+            "inventario de main sin firma o incompleto; publicación abortada",
         ):
             self.assertIn(needle, pilot)
         cache = (ROOT / ".github" / "workflows" / "cache.yml").read_text()
