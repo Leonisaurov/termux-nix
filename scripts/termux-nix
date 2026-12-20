@@ -3378,9 +3378,12 @@ repo_sync_catalogs() { # cache_base_url()
             # junto al catálogo. Fail-closed: sin firma válida o sin
             # flake.nix/flake.lock/packages.tsv coherentes con el catálogo,
             # no se registra nada (pkg sigue por store path directo).
+            # $id ya incluye el prefijo (termux-x11): el asset es
+            # termux-x11-flake.tar.gz, no termux-termux-x11-…
+            _flake_tar="termux-${id#termux-}-flake.tar.gz"
             _sdir="$(dirname "$catalog")/termux-flake"
-            if http_get "$root/repos/$id/$arch/termux-$id-flake.tar.gz" "$tmpdir/flake.tar.gz" \
-                && http_get "$root/repos/$id/$arch/termux-$id-flake.tar.gz.sig" "$tmpdir/flake.tar.gz.sig" \
+            if http_get "$root/repos/$id/$arch/$_flake_tar" "$tmpdir/flake.tar.gz" \
+                && http_get "$root/repos/$id/$arch/$_flake_tar.sig" "$tmpdir/flake.tar.gz.sig" \
                 && verify_catalog_signature "$tmpdir/flake.tar.gz" "$tmpdir/flake.tar.gz.sig" >/dev/null 2>&1; then
                 _fst=$CONF_DIR/.source-flake.$$.${id}
                 rm -rf "$_fst"; mkdir -p "$_fst"

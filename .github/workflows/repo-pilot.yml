@@ -265,6 +265,10 @@ jobs:
           set -euo pipefail
           arch="${{ inputs.arch }}"
           src="${{ steps.cfg.outputs.source }}"
+          # El generador escribe termux-<src-sin-prefijo>-flake.tar.gz
+          # (p. ej. termux-x11-flake.tar.gz para src=termux-x11); buscar
+          # termux-$src-… duplicaba el prefijo y el test -f fallaba.
+          flake_tar="termux-${src#termux-}-flake.tar.gz"
           nix_bin="$(ls -d /nix/store/*-nix-2.36.0/bin/nix | head -1)"
           [ -n "${META_KEY:-}" ] || { echo "falta el secret de metadatos; flake abortado" >&2; exit 1; }
           printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"; chmod 600 "$RUNNER_TEMP/meta.key"
@@ -275,12 +279,12 @@ jobs:
             --out-dir source-flake-out/flake \
             --key-file "$RUNNER_TEMP/meta.key" --nix "$nix_bin"
           ls -la source-flake-out/ || true
-          test -f "source-flake-out/termux-$src-flake.tar.gz" || { echo "FALTA tarball del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
-          test -f "source-flake-out/termux-$src-flake.tar.gz.sig" || { echo "FALTA firma del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
+          test -f "source-flake-out/$flake_tar" || { echo "FALTA tarball del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
+          test -f "source-flake-out/$flake_tar.sig" || { echo "FALTA firma del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
           # Verificación con la clave pública embarcada (misma que usa el cliente).
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
-            -rawin -in "source-flake-out/termux-$src-flake.tar.gz" \
-            -sigfile "source-flake-out/termux-$src-flake.tar.gz.sig" \
+            -rawin -in "source-flake-out/$flake_tar" \
+            -sigfile "source-flake-out/$flake_tar.sig" \
             || { echo "FALLA verificación openssl del flake firmado" >&2; exit 1; }
           echo "flake por fuente verificado OK: $src"
 
@@ -343,6 +347,7 @@ jobs:
           [ -n "${META_KEY:-}" ] || { echo "falta el secret de metadatos; publicación abortada" >&2; exit 1; }
           printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"
           chmod 600 "$RUNNER_TEMP/meta.key"
+          flake_tar="termux-${src#termux-}-flake.tar.gz"
           tsv="repos/$src/catalog-$arch.tsv"
           bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "$tsv"
           # Verificación con la clave pública embarcada (misma que usa el cliente).
@@ -353,10 +358,10 @@ jobs:
           # Flake nativo firmado por fuente (obligatorio en publish M21):
           # sin él el cliente seguiría solo por store path y no habría
           # nix search/build/run/shell reales por fuente.
-          test -f "source-flake-out/termux-$src-flake.tar.gz" \
+          test -f "source-flake-out/$flake_tar" \
             || { echo "falta el flake por fuente del artefacto; publicación abortada" >&2; exit 1; }
-          cp "source-flake-out/termux-$src-flake.tar.gz" "termux-$src-flake.tar.gz"
-          cp "source-flake-out/termux-$src-flake.tar.gz.sig" "termux-$src-flake.tar.gz.sig"
+          cp "source-flake-out/$flake_tar" "$flake_tar"
+          cp "source-flake-out/$flake_tar.sig" "$flake_tar.sig"
           # Inventario firmado por fuente (incremental, Pages ligero): se
           # construye desde los narinfos del lote y se firma; la próxima
           # corrida lo reutiliza como fachada para no recomprimir NAR.
@@ -388,7 +393,7 @@ jobs:
               --notes "Catálogos firmados por fuente, flakes nativos, inventarios y NARs (delta incremental). No sustituye catalog-cache ni nar-<arch> de main."
           gh release upload repo-pilots \
             "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig" \
-            "termux-$src-flake.tar.gz" "termux-$src-flake.tar.gz.sig" \
+            "$flake_tar" "$flake_tar.sig" \
             "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
             "narinfo-index-$src-$arch.tar.gz" "repo-cache-$src-$arch.tar.gz" \
             --repo "$GITHUB_REPOSITORY" --clobber

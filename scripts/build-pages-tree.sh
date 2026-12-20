@@ -157,16 +157,19 @@ PY
         # Flake nativo por fuente (M21): tarball + firma ligeros junto al
         # catálogo (sin extraer en Pages). Solo se sirve si la firma
         # verifica; el cliente lo descarga y contrasta su coherencia.
-        rm -f "$tmp/termux-$src-flake.tar.gz" "$tmp/termux-$src-flake.tar.gz.sig"
+        # $src ya incluye el prefijo (termux-x11): el asset es
+        # termux-x11-flake.tar.gz, no termux-termux-x11-…
+        _flake_tar="termux-${src#termux-}-flake.tar.gz"
+        rm -f "$tmp/$_flake_tar" "$tmp/$_flake_tar.sig"
         if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
-            --pattern "termux-$src-flake.tar.gz" \
-            --pattern "termux-$src-flake.tar.gz.sig" 2>/dev/null; then
+            --pattern "$_flake_tar" \
+            --pattern "$_flake_tar.sig" 2>/dev/null; then
           if openssl pkeyutl -verify -pubin \
               -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
-              -in "$tmp/termux-$src-flake.tar.gz" \
-              -sigfile "$tmp/termux-$src-flake.tar.gz.sig" >/dev/null 2>&1; then
-            cp "$tmp/termux-$src-flake.tar.gz" "$dest/cache/repos/$src/$arch/"
-            cp "$tmp/termux-$src-flake.tar.gz.sig" "$dest/cache/repos/$src/$arch/"
+              -in "$tmp/$_flake_tar" \
+              -sigfile "$tmp/$_flake_tar.sig" >/dev/null 2>&1; then
+            cp "$tmp/$_flake_tar" "$dest/cache/repos/$src/$arch/"
+            cp "$tmp/$_flake_tar.sig" "$dest/cache/repos/$src/$arch/"
             echo "pages: cache/repos/$src/$arch con flake nativo firmado" >&2
           else
             echo "pages: AVISO: flake de $src/$arch sin firma válida; no se sirve" >&2
