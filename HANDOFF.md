@@ -196,7 +196,11 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   100/100, 0 fallidos, 302 paths nuevos (103 propios), shard 9 x11 con
   103 NAR, inventario 988 paths, catálogo 852 filas/pendientes 346,
   export `cccb7baf…`, flake `8a0ebf58…`, Pages `50639283172` success
-  (accessibility-inspector/alligator 200). Run 10 lanzado con 100
+  (accessibility-inspector/alligator 200). Run 10 `50639518509` success
+  (~11.5 min): 100/100, 0 fallidos, 389 paths nuevos (103 propios),
+  shard 10 x11 con 103 NAR, inventario 1091 paths, catálogo 952
+  filas/pendientes 246, export `1a6fac28…`, flake `12202f70…`, Pages
+  `50640715939` success (analitza/ark 200). Run 11 lanzado con 100
   paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay

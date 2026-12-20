@@ -1337,5 +1337,19 @@ personales.
   `50639283172` **success**; narinfos `gzmk7frv…`
   (accessibility-inspector) y `5jswi7xm…` (alligator) responden **200**
   vía shard 9 y NAR 206.
-- **Run 10 x11** despachado 14:4x UTC (x11/x86_64, `partial=true`,
+- **Run 10 x11** `50639518509` **success** (~11.5 min, x11/x86_64,
+  `partial=true`, lote 100): select `catalogo=1198 hechos=852
+  pendientes=346 lote=100`; prefetch 100/100 (`343438844` bytes, 37.7 s);
+  instanciar `actual=545 batch=100 closure=554 facades=9`; construir
+  **100/100, 0 fallidos**; checkpoint `+454 deps` → 1625 entradas; lote
+  listo **389 paths nuevos**; catálogo **952 filas, pendientes 246**,
+  export sha256
+  `1a6fac2876061545725b89d425bad134aecdcea7efb271b86953f2de036f449d`;
+  flake `12202f70…5b63`; publish filtró 286 deps main (404.8 MB),
+  conservó 103 propios (354.7 MB); **shard 10 x11**
+  (`nar-pilot-termux-x11-x86_64-10`, 103 NAR); inventario 1091 paths;
+  `narinfos_new=103`, `nars_new=103`; 12 metadatos. Pages
+  `50640715939` **success**; narinfos `02wk3g6p…` (analitza) y
+  `jp9407kx…` (ark) responden **200** vía shard 10 y NAR 206.
+- **Run 11 x11** despachado 15:0x UTC (x11/x86_64, `partial=true`,
   `max_packages=100`): resultado pendiente de cierre.
