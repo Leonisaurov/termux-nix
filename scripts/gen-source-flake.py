@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,21 +65,30 @@ def make_lock(flake_dir: Path, nix: str) -> dict:
     exportado y `nix flake …` aborta sin ellas (run 50572926945).
     """
     nix_flags = [nix, "--extra-experimental-features", "nix-command flakes"]
-    # Ruta ABSOLUTA: una ruta relativa sin './' la interpreta Nix como
-    # referencia de registro (cannot find flake 'flake:source-flake-out/…'
-    # en los registries, run 50573120893).
-    flake_ref = str(flake_dir.resolve())
-    r = run(nix_flags + ["flake", "metadata", "--json", "--no-write-lock-file",
-             "--offline", flake_ref])
-    if r.returncode != 0:
-        die(f"nix flake metadata falló: {r.stderr.strip()[-500:]}")
-    r = run(nix_flags + ["flake", "lock", "--offline", flake_ref])
-    if r.returncode != 0:
-        die(f"nix flake lock falló: {r.stderr.strip()[-500:]}")
-    lock_file = flake_dir / "flake.lock"
-    if not lock_file.is_file():
-        die("nix flake lock no creó flake.lock")
-    return json.loads(lock_file.read_text(encoding="utf-8"))
+    # El lock se genera sobre una copia FUERA de cualquier repo git: si el
+    # directorio del flake vive dentro del checkout (CI), Nix solo ve los
+    # archivos trackeados y aborta ("Path '…/flake.nix' in the repository
+    # … is not tracked by Git", run 50573341085). Una ruta relativa sin
+    # './' se interpreta además como referencia de registro, no como path.
+    with tempfile.TemporaryDirectory(prefix="termux-source-flake-lock-") as td:
+        work = Path(td) / "flake"
+        shutil.copytree(flake_dir, work)
+        # Un lock previo en la copia no debe condicionar la regeneración.
+        (work / "flake.lock").unlink(missing_ok=True)
+        flake_ref = str(work.resolve())
+        r = run(nix_flags + ["flake", "metadata", "--json",
+                             "--no-write-lock-file", "--offline", flake_ref])
+        if r.returncode != 0:
+            die(f"nix flake metadata falló: {r.stderr.strip()[-500:]}")
+        r = run(nix_flags + ["flake", "lock", "--offline", flake_ref])
+        if r.returncode != 0:
+            die(f"nix flake lock falló: {r.stderr.strip()[-500:]}")
+        lock_src = work / "flake.lock"
+        if not lock_src.is_file():
+            die("nix flake lock no creó flake.lock")
+        lock = json.loads(lock_src.read_text(encoding="utf-8"))
+        shutil.copyfile(lock_src, flake_dir / "flake.lock")
+    return lock
 
 
 def sign(key: Path, target: Path) -> Path:
