@@ -117,29 +117,66 @@ for src in termux-x11 termux-root termux-glibc termux-tur; do
           _rc_stage="$tmp/repo-cache-stage-$src-$arch"
           mkdir -p "$_rc_stage"
           if tar -xzf "$tmp/repo-cache-$src-$arch.tar.gz" -C "$_rc_stage"; then
-            if python3 - "$_rc_stage" "$dest/cache/repos/$src/$arch/catalog-$arch.tsv" <<'PY'
+            # El tar puede ser SOLO delta (solo NAR nuevos del lote): la
+            # completitud se valida contra la unión de lo ya servido en
+            # dest + lo que trae stage, y para cada fila del catálogo se
+            # exige su <store basename>.narinfo y que el NAR referenciado
+            # exista en alguno de los dos. Antes se contaba stage a secas:
+            # un republicado sin delta nuevo (p.ej. solo el flake) tiraba
+            # el catálogo firmado por "caché incompleta".
+            if python3 - "$_rc_stage" "$dest/cache/repos/$src/$arch" \
+                "$dest/cache/repos/$src/$arch/catalog-$arch.tsv" <<'PY'
 import os, sys
-stage, catalog = sys.argv[1:3]
-# narinfos servidos: <hash>.narinfo en la raíz o en narinfo/
-have = set()
-for root, _dirs, files in os.walk(stage):
-    for f in files:
-        if f.endswith(".narinfo"):
-            have.add(f)
+stage, dest, catalog = sys.argv[1:4]
+
+def narinfos(root):
+    found = {}
+    for base, _dirs, files in os.walk(root):
+        for f in files:
+            if f.endswith(".narinfo"):
+                found[f] = os.path.join(base, f)
+    return found
+
+def nar_present(root, url):
+    # URL de nix copy: nar/<filehash>.nar.<comp>
+    return bool(url) and os.path.isfile(os.path.join(root, url))
+
+have = narinfos(dest)
+have.update(narinfos(stage))
 missing = []
+bad_nar = []
+rows = 0
 for line in open(catalog, encoding="utf-8"):
     parts = line.rstrip("\n").split("\t")
     if len(parts) < 3 or not parts[2]:
         continue
-    store = os.path.basename(parts[2])
-    # narinfo name = <hash32>-<name>.narinfo derivado del store path no es
-    # directo; se exige al menos un narinfo por paquete del catálogo y que
-    # cada narinfo referencie un NAR presente o servido (nar/<hash>.nar.*).
-    _ = store
-if not have:
-    sys.stderr.write("sin narinfos en la caché por fuente\n"); raise SystemExit(1)
-if len(have) < sum(1 for _ in open(catalog, encoding='utf-8') if _.strip()):
-    sys.stderr.write("caché incompleta: narinfos < paquetes del catálogo\n"); raise SystemExit(1)
+    rows += 1
+    # nix copy --to file:// nombra <hash32>.narinfo (no el basename entero).
+    name = os.path.basename(parts[2]).split("-", 1)[0] + ".narinfo"
+    p = have.get(name)
+    if not p:
+        missing.append(name)
+        continue
+    url = ""
+    for raw in open(p, encoding="utf-8", errors="replace"):
+        k, _, v = raw.partition(":")
+        if k.strip() == "URL":
+            url = v.strip()
+            break
+    if not url:
+        bad_nar.append(name)
+    elif not nar_present(stage, url) and not nar_present(dest, url):
+        bad_nar.append(name)
+if rows == 0:
+    sys.stderr.write("catálogo vacío: no se publica\n"); raise SystemExit(1)
+if missing:
+    sys.stderr.write(
+        f"caché incompleta: faltan {len(missing)} narinfos (p.ej. {missing[0]})\n")
+    raise SystemExit(1)
+if bad_nar:
+    sys.stderr.write(
+        f"caché incompleta: NAR ausente para {len(bad_nar)} paths (p.ej. {bad_nar[0]})\n")
+    raise SystemExit(1)
 PY
             then
               cp -a "$_rc_stage"/. "$dest/cache/repos/$src/$arch"/

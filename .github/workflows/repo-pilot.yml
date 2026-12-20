@@ -365,22 +365,48 @@ jobs:
           # Inventario firmado por fuente (incremental, Pages ligero): se
           # construye desde los narinfos del lote y se firma; la próxima
           # corrida lo reutiliza como fachada para no recomprimir NAR.
-          python3 scripts/cache-inventory.py build --index-dir out/cache \
-            --arch "$arch" --out "inventory-$src-$arch.json" >/dev/null
-          bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "inventory-$src-$arch.json"
-          python3 scripts/cache-inventory.py verify \
-            --inventory "inventory-$src-$arch.json" \
-            --sig "inventory-$src-$arch.json.sig" \
-            --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null
+          # Primero se descarga la publicación previa: si este lote no trae
+          # narinfos nuevos (todo salió de la fachada, p.ej. se republica
+          # solo el flake), se conserva el inventario previo FIRMADO en vez
+          # de abortar con "no hay narinfos en out/cache" (run 50585515946).
+          prev_ok=0
+          rm -f "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json" \
+                "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json.sig"
+          if gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/prevpub" --clobber \
+              --pattern "inventory-$src-$arch.json" \
+              --pattern "inventory-$src-$arch.json.sig" 2>/dev/null; then
+            if python3 scripts/cache-inventory.py verify \
+                --inventory "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json" \
+                --sig "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json.sig" \
+                --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null 2>&1; then
+              prev_ok=1
+            else
+              echo "AVISO: inventario previo de $src/$arch inválido; no se reutiliza" >&2
+            fi
+          fi
+          if [ -n "$(find out/cache -name '*.narinfo' 2>/dev/null | head -1)" ]; then
+            python3 scripts/cache-inventory.py build --index-dir out/cache \
+              --arch "$arch" --out "inventory-$src-$arch.json" >/dev/null
+            bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "inventory-$src-$arch.json"
+            python3 scripts/cache-inventory.py verify \
+              --inventory "inventory-$src-$arch.json" \
+              --sig "inventory-$src-$arch.json.sig" \
+              --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null
+          elif [ "$prev_ok" = 1 ]; then
+            cp "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json" "inventory-$src-$arch.json"
+            cp "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json.sig" "inventory-$src-$arch.json.sig"
+            echo "inventario de $src/$arch reutilizado (lote sin narinfos nuevos)"
+          else
+            echo "sin narinfos nuevos y sin inventario previo válido: publicación abortada" >&2
+            exit 1
+          fi
           tar -czf "narinfo-index-$src-$arch.tar.gz" -C out/cache .
           # Delta incremental: si la publicación previa ya trae este NAR, no
           # se recomprime ni se resube (cleanup-cache deja solo lo nuevo).
           delta_dir="delta-cache"
           mkdir -p "$delta_dir"
-          if gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
-              --dir "$RUNNER_TEMP/prevpub" --clobber \
-              --pattern "inventory-$src-$arch.json" \
-              --pattern "inventory-$src-$arch.json.sig" 2>/dev/null; then
+          if [ "$prev_ok" = 1 ]; then
             python3 scripts/cache-inventory.py cleanup-cache \
               --cache-dir repo-cache --arch "$arch" \
               --inventory "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json" 2>/dev/null || true
