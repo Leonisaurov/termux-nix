@@ -212,8 +212,13 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   los 100 fallidos), 46/46 construidos, shard 12 x11 con 75 NAR,
   catálogo 1124 filas/pendientes 74 (26 fallidos resueltos en el
   cierre), inventario 1278 paths, export `db49374e…`, flake
-  `7324a6aa…`, Pages `50644915046` success. Run 14 lanzado con
-  `retry_failed=true` para los 74 fallidos.
+  `7324a6aa…`, Pages `50644915046` success. Run 14 `50645147141`
+  success (~18 min, `retry_failed=true`): 74/74 construidos, 0
+  fallidos, 446 paths nuevos (82 propios), shard 13 x11 con 82 NAR,
+  inventario 1360 paths, catálogo **1198 filas/pendientes 0**, export
+  `6bfa086d…`, flake `24647f9e…`, Pages `50647075333` success
+  (akonadi-calendar-tools/akregator 200). **x11 x86_64 cerrado
+  1198/1198**. Run 15 de idempotencia lanzado.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.

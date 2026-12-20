@@ -1391,6 +1391,22 @@ personales.
   `50644915046` **success**; narinfos `gwjnvf1s…`
   (plasma-browser-integration) y `f5rn7bv5…` (zen-browser) responden
   **200** vía shard 12 y NAR 206.
-- **Run 14 x11** despachado 15:4x UTC (x11/x86_64, `partial=true`,
-  `retry_failed=true`, `max_packages=100`): resultado pendiente de
-  cierre.
+- **Run 14 x11** `50645147141` **success** (~18 min, x11/x86_64,
+  `partial=true`, `retry_failed=true`, lote 74): seed `done=1812
+  failed_kept=74 pending_estimate=74`; select `catalogo=1198 hechos=1124
+  pendientes=74 lote=74`; prefetch 74/74 (`525953240` bytes, 39.5 s);
+  instanciar `actual=825 batch=74 closure=841 facades=16`; construir
+  **74/74, 0 fallidos** (`fallidos: 0`); checkpoint `+767 deps` → 1894
+  entradas (841 nuevas); lote listo **446 paths nuevos**; catálogo
+  **1198 filas, pendientes 0**, export sha256
+  `6bfa086d4cf92d34dac2be0e112c0171becdb45ec07d9b486d3a96de6367232e`;
+  flake `24647f9e…6839`; publish filtró 364 deps main (424.3 MB),
+  conservó 82 propios (525.1 MB); **shard 13 x11**
+  (`nar-pilot-termux-x11-x86_64-13`, 82 NAR); inventario 1360 paths;
+  `narinfos_new=82`, `nars_new=82`; 14 metadatos. Pages
+  `50647075333` **success**; narinfos `aldgfr6h…`
+  (akonadi-calendar-tools) y `mxyaprhx…` (akregator) responden **200**
+  vía shard 13 y NAR 206. **x11 x86_64 CERRADO 1198/1198**.
+- **Run 15 x11** (idempotencia con índices estables) despachado 16:0x
+  UTC (x11/x86_64, `partial=true`, `max_packages=100`): resultado
+  pendiente de cierre.
