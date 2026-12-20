@@ -1430,5 +1430,30 @@ personales.
 - Plan local de índices vivos (`--full --partial`): cierre **96**,
   main_deps 83, excluidos 3 por `broken` upstream (`libinput`,
   `showmethekey`, `veracrypt`), snapshot root `de59ff79…`.
-- **Run 1 root/aarch64** despachado 16:0x UTC (root/aarch64,
-  `partial=true`, lote 50): resultado pendiente de cierre.
+- **Run 1 root/aarch64** `50647996479` **failure en build** (publish
+  skipped; 50/50 construidos, 0 fallidos, export 50 filas, pendientes
+  46): el guard del workflow falló con `quedan 12 narinfos nuevos sin
+  firma termux-catalog`. Causa raíz: sin inventario remoto (primera
+  publicación) no hay `--remote-inventory`, así que `nix copy --to
+  file://out/cache` es recursivo y exporta los 147 paths del cierre,
+  pero `nix store sign` solo firmaba los 50 outputs (`new_paths`); las
+  12 dependencias de main construidas localmente en el runner (python,
+  glib, libpcsclite, pcscd, libnghttp3, libngtcp2, libcurl, curl,
+  termux-tools, bash, python-pip, bash-completion) llegaron a la caché
+  sin firma.
+- **Fix (commit siguiente)**: en `scripts/build-catalog.sh`, sin
+  `remote_inventory` se define `sign_paths` con todo `requisites.txt`,
+  se firma (`nix store sign ... "${sign_paths[@]}"`) y se verifica el
+  cierre completo; con `remote_inventory` se mantiene `sign_paths=new_paths`
+  y `--no-recursive`. Test estático en `tests/test_build_catalog.py`
+  (`test_firma_cierre_completo_sin_inventario_remoto`); `bash -n` y 60
+  tests (`test_build_catalog`, `test_filter_cache`, `test_repo_pilot`,
+  `test_pilot_checkpoint`) OK.
+- **Nota `inventory-aarch64.json`**: solo existe `inventory-x86_64.json`
+  (y `.sig`) en `catalog-cache`; `narinfo-index-aarch64.tar.gz` y los
+  `catalog-cache-aarch64-*` sí están (state aarch64: 75 tars procesados,
+  0 pendientes). Sin inventario firmado de main aarch64, `seed` no
+  respalda deps de main y publish no las filtra: el primer publish de
+  root aarch64 incluirá en la caché/inventario de la fuente los 147
+  paths firmados (incluidas deps main); se autorepara cuando exista
+  inventario de main. No bloquea el lote.

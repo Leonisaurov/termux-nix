@@ -926,6 +926,7 @@ phase_mark new-paths
 # efímero.
 if [ "${#new_paths[@]}" -gt 0 ]; then
   echo "== firma y exportación (${#new_paths[@]} paths)"
+  sign_paths=("${new_paths[@]}")
   if [ -n "$remote_inventory" ]; then
     # Solo paths nuevos: se siembran temporalmente los narinfos publicados
     # (referencias para uploadNarInfo) y nix copy --no-recursive exporta
@@ -951,8 +952,17 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
     python3 "$repo_root/scripts/cache-inventory.py" seed-cache \
       "${seed_args[@]}" > "$seed_metrics_file" \
       || die "no se pudieron sembrar los narinfos publicados en la cache local"
+  else
+    # Sin inventario remoto no hay --no-recursive: nix copy exporta el cierre
+    # completo. Las dependencias construidas localmente en el runner no están
+    # en ninguna caché publicada y llegarían sin firma (run 50647996479,
+    # root/aarch64: 12 deps de main construidas -> 12 narinfos sin firma).
+    # Se firma y verifica el cierre entero que se va a copiar, no solo los
+    # outputs del lote, para mantener el invariante fail-closed de la cache
+    # publicada (todo narinfo con Sig: termux-catalog).
+    mapfile -t sign_paths < "$work_dir/requisites.txt"
   fi
-  nix store sign --key-file "$secret_key" "${new_paths[@]}"
+  nix store sign --key-file "$secret_key" "${sign_paths[@]}"
   copy_uri="file://$cache_dir"
   copy_params=()
   if [ "$compression" != xz ] || [ -n "$compression_level" ] \
@@ -1022,7 +1032,7 @@ if [ ${#new_paths[@]} -gt 0 ]; then
   # verificar aquí; el archivo acumulado de claves se publica para los
   # consumidores (nix.conf con trusted-public-keys múltiples).
   nix store verify --store "file://$cache_dir" --sigs-needed 1 \
-    --trusted-public-keys "$(cat "$public_key")" "${new_paths[@]}"
+    --trusted-public-keys "$(cat "$public_key")" "${sign_paths[@]}"
 fi
 phase_mark verify
 

@@ -180,7 +180,17 @@ store paths, locks, firmas ni releases NAR.
   flake idénticos; verificación completa 1360/1360 narinfos+NAR OK
   (1198 filas del catálogo, firma ed25519 verificada).
 - **root aarch64**: plan local cierre 96, main_deps 83, excluidos 3;
-  run 1 lanzado con lote de 50.
+  run 1 `50647996479` failure en build (publish skipped): 50/50
+  construidos, 0 fallidos, export 50 filas, pendientes 46, pero el guard
+  rechazó `quedan 12 narinfos nuevos sin firma termux-catalog`. Las 12
+  eran deps de main construidas localmente en el runner que `nix copy`
+  recursivo (sin inventario remoto) copió a la caché sin firmar. Fix en
+  `scripts/build-catalog.sh`: sin inventario remoto se firma y verifica
+  el cierre completo (`requisites.txt`), no solo los outputs del lote;
+  test estático añadido. Falta `inventory-aarch64.json` firmado de main
+  en `catalog-cache` (75 tars aarch64 ya procesados): sin él, el primer
+  publish de root aarch64 publicará 147 paths firmados (deps main
+  incluidas) y se autorepara cuando exista inventario; no bloquea.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

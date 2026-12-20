@@ -227,6 +227,20 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertEqual(doc["index_sha256"], "a" * 64)
         self.assertEqual(len(doc["manifest_sha256"]), 64)
 
+    def test_firma_cierre_completo_sin_inventario_remoto(self):
+        # Sin --remote-inventory nix copy exporta el cierre recursivo: deben
+        # firmarse y verificarse todos los requisitos, no solo los outputs
+        # (las deps construidas localmente no tienen firma publicada). Run
+        # 50647996479 root/aarch64 falló con 12 narinfos sin firma.
+        text = SCRIPT.read_text()
+        self.assertIn('sign_paths=("${new_paths[@]}")', text)
+        self.assertIn('mapfile -t sign_paths < "$work_dir/requisites.txt"',
+                      text)
+        self.assertIn(
+            'nix store sign --key-file "$secret_key" "${sign_paths[@]}"',
+            text)
+        self.assertIn('"${sign_paths[@]}"', text)
+
     def test_dry_run_no_invoca_nix(self):
         # Un nix falso que falla: si el dry-run lo llamara, el test caería.
         bin_dir = self.dir / "bin"

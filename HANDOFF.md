@@ -226,7 +226,15 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   glibc, TUR, x11).
 - **root aarch64**: plan local cierre 96, main_deps 83, excluidos 3
   (`libinput`, `showmethekey`, `veracrypt`, broken upstream), snapshot
-  `de59ff79…`. Run 1 lanzado con 50 paquetes.
+  `de59ff79…`. Run 1 `50647996479` failure en build (publish skipped):
+  50/50 construidos, 0 fallidos, export 50 filas, pendientes 46, pero
+  `quedan 12 narinfos nuevos sin firma termux-catalog` (12 deps de main
+  construidas localmente y copiadas por `nix copy` recursivo sin firmar).
+  Fix en `scripts/build-catalog.sh`: sin inventario remoto se firma y
+  verifica el cierre completo (`requisites.txt`), no solo `new_paths`;
+  test estático añadido. Falta `inventory-aarch64.json` firmado de main
+  en `catalog-cache`: el primer publish publicará 147 paths firmados
+  (deps main incluidas) y se autorepara cuando exista; no bloquea.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
