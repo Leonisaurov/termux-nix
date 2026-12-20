@@ -385,6 +385,7 @@ jobs:
               echo "AVISO: inventario previo de $src/$arch inválido; no se reutiliza" >&2
             fi
           fi
+          mkdir -p out/cache
           if [ -n "$(find out/cache -name '*.narinfo' 2>/dev/null | head -1)" ]; then
             python3 scripts/cache-inventory.py build --index-dir out/cache \
               --arch "$arch" --out "inventory-$src-$arch.json" >/dev/null
