@@ -217,19 +217,27 @@ jobs:
           prevdir="$RUNNER_TEMP/prev"
           rm -rf "$prevdir"
           mkdir -p "$prevdir" out
-          dl() {
-            gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
-              --dir "$prevdir" --clobber --pattern "$1" 2>/dev/null || true
+          dl_asset() {
+            local name=$1 dir=$2 code
+            code=$(curl -sSL --retry 3 \
+              -o "$dir/$name" -w '%{http_code}' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name" \
+              || true)
+            if [ "$code" != 200 ]; then
+              rm -f "$dir/$name"
+              if [ "$code" != 404 ]; then
+                echo "no se pudo descargar $name de repo-pilots (HTTP $code)" >&2
+                exit 1
+              fi
+            fi
           }
-          if gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            for a in \
-              "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
-              "checkpoint-$src-$arch.tsv" "checkpoint-$src-$arch.tsv.sig" \
-              "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig" \
-              "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig"; do
-              dl "$a"
-            done
-          fi
+          for a in \
+            "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
+            "checkpoint-$src-$arch.tsv" "checkpoint-$src-$arch.tsv.sig" \
+            "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig" \
+            "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig"; do
+            dl_asset "$a" "$prevdir"
+          done
           verify_sig() {
             if [ -f "$1" ] && [ ! -s "$1" ]; then
               # Firma de fichero vacío (checkpoint-failed sin fallidos).
@@ -573,20 +581,31 @@ jobs:
           prevdir="$RUNNER_TEMP/prevpub"
           rm -rf "$prevdir"
           mkdir -p "$prevdir"
-          if gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            for a in \
-              "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
-              "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig" \
-              "$flake_tar" "$flake_tar.sig" \
-              "narinfo-index-$src-$arch.tar.gz" \
-              "checkpoint-$src-$arch.tsv" "checkpoint-$src-$arch.tsv.sig" \
-              "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig" \
-              "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig" \
-              "metrics-$src-$arch.json"; do
-              gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
-                --dir "$prevdir" --clobber --pattern "$a" 2>/dev/null || true
-            done
-          fi
+          dl_asset() {
+            local name=$1 dir=$2 code
+            code=$(curl -sSL --retry 3 \
+              -o "$dir/$name" -w '%{http_code}' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name" \
+              || true)
+            if [ "$code" != 200 ]; then
+              rm -f "$dir/$name"
+              if [ "$code" != 404 ]; then
+                echo "no se pudo descargar $name de repo-pilots (HTTP $code)" >&2
+                exit 1
+              fi
+            fi
+          }
+          for a in \
+            "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
+            "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig" \
+            "$flake_tar" "$flake_tar.sig" \
+            "narinfo-index-$src-$arch.tar.gz" \
+            "checkpoint-$src-$arch.tsv" "checkpoint-$src-$arch.tsv.sig" \
+            "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig" \
+            "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig" \
+            "metrics-$src-$arch.json"; do
+            dl_asset "$a" "$prevdir"
+          done
           if [ -f "$prevdir/inventory-$src-$arch.json" ]; then
             [ -f "$prevdir/inventory-$src-$arch.json.sig" ] \
               || { echo "inventario previo sin firma; se aborta" >&2; exit 1; }
