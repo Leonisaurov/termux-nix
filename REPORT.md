@@ -175,7 +175,10 @@ store paths, locks, firmas ni releases NAR.
   (~18 min): 74/74, 0 fallidos, 446 paths nuevos (82 propios), shard 13
   con 82 NAR, inventario 1360 paths, catálogo **1198 filas/pendientes
   0**, export `6bfa086d…`, flake `24647f9e…`, Pages `50647075333`
-  success. **x11 x86_64 cerrado**; run 15 de idempotencia lanzado.
+  success. **x11 x86_64 cerrado**; run 15 de idempotencia success
+  (~1.5 min): pendientes 0, sin reconstrucción/NAR nuevos, catálogo y
+  flake idénticos; verificación completa 1360/1360 narinfos+NAR OK
+  (1198 filas del catálogo, firma ed25519 verificada).
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

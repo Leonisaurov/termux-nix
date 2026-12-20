@@ -218,7 +218,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   inventario 1360 paths, catálogo **1198 filas/pendientes 0**, export
   `6bfa086d…`, flake `24647f9e…`, Pages `50647075333` success
   (akonadi-calendar-tools/akregator 200). **x11 x86_64 cerrado
-  1198/1198**. Run 15 de idempotencia lanzado.
+  1198/1198**. Run 15 `50647315652` success (~1.5 min, idempotencia):
+  pendientes 0, nada reconstruido, sin NAR nuevos, catálogo
+  `6bfa086d…` y flake `24647f9e…` idénticos. Verificación completa
+  1360/1360 narinfos+NAR OK (incluye las 1198 filas del catálogo) con
+  firma ed25519 verificada. Siguiente: aarch64 por fuente (root,
+  glibc, TUR, x11).
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.

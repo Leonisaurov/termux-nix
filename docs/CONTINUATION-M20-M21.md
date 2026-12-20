@@ -1407,6 +1407,20 @@ personales.
   `50647075333` **success**; narinfos `aldgfr6h…`
   (akonadi-calendar-tools) y `mxyaprhx…` (akregator) responden **200**
   vía shard 13 y NAR 206. **x11 x86_64 CERRADO 1198/1198**.
-- **Run 15 x11** (idempotencia con índices estables) despachado 16:0x
-  UTC (x11/x86_64, `partial=true`, `max_packages=100`): resultado
-  pendiente de cierre.
+- **Run 15 x11** `50647315652` **success** (~1.5 min, idempotencia):
+  mismos índices (main `4193655b…`, x11 `4c4c409d…`, manifiesto
+  `f6cdf19e…`); select `catalogo=1198 hechos=1198 pendientes=0 lote=0`;
+  `nada pendiente: el checkpoint está al día`; catálogo 1198 filas,
+  pendientes 0, export sha256 idéntico
+  `6bfa086d…6367232e`; flake `24647f9e…6839` idéntico; `lote sin
+  narinfos nuevos: no se recomprime ni sube ningún NAR`; publicación
+  sin cambios (3 metadatos, 10 si cambios). **Idempotencia x11
+  verificada**.
+- **Verificación completa x11 x86_64**: catálogo firmado descargado y
+  firma ed25519 verificada con `keys/catalog-metadata.pub.pem` (sha256
+  `6bfa086d…63232e`); inventario 1360 paths; verificación HTTP de los
+  **1360/1360** narinfos (200) y NAR (Range 0-0, 206/200) contra Pages
+  con 0 fallos; las 1198 filas del catálogo están todas en el
+  inventario.
+- **Siguiente**: aarch64 por fuente (empezar por root, luego glibc, TUR
+  y x11).
