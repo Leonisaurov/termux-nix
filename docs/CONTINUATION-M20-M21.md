@@ -738,3 +738,112 @@ personales.
   ser alcanzados como dependencia, no como semilla). Tests
   `test_repo_pilot` 15/15 (incl. `test_plan_parcial_aisla_broken_como_dependencia`).
   `coverage.json` se sube ahora en el artefacto `repo-pilot-plan-*`.
+
+## Sesión 13 (2026-12-20) — checkpoints persistentes, lotes incrementales, shards y Pages fail-closed
+
+- **Checkpoints persistentes por fuente+arch** (`0bc9411`):
+  `scripts/pilot-checkpoint.py` (seed/record/export) reconstruye `drvs` una
+  sola vez; conserva `prev-done` solo si `store_path` coincide con el
+  `out_path` actual del plan y está respaldado por el inventario firmado
+  (`inventory-<src>-<arch>.json`); siembra desde inventario; conserva
+  fallidos previos; estado formato 3. Checkpoint de 9 columnas
+  (`name, output, arch, version, sha256, conv, deps, recipe, abi`) con
+  `--recipe-version`/`--abi`, `global_stale` (store-dir, conversor, receta,
+  abi), `--summary-out` y presupuesto `--max-seconds`/`--max-bytes` con
+  estimaciones adaptativas persistidas (`est_seconds_per_package` 30 s /
+  `est_bytes_per_package` 50 MiB por defecto, siempre ≥1 paquete).
+- **Selección por cierre del plan** (`0bc9411` + `4142b46`):
+  `catalog-checkpoint.py select --only-names-file` limita los candidatos al
+  cierre del plan de la fuente; las dependencias pendientes de main siguen
+  propagando `dep:` pero no se seleccionan. `export-catalog` exporta solo
+  filas del cierre construidas en el checkpoint (verifica store path
+  reconstruido, versión y cierre transitivo en checkpoint o inventario);
+  `gen-source-flake.py` falla cerrado si un paquete expuesto depende de otro
+  de la misma fuente sin publicar.
+- **Sustitutores y reintentos** (`4142b46`, `717dd60`): cada build usa
+  `--option extra-substituters` acumulando main + fuente y `nix.conf` gana el
+  bloque `# termux-nix-fuente:<id>` (sin tocar el `nix.conf` de main ni
+  `require-sigs`); tras un reintento se eliminan de fallidos los paquetes
+  construidos.
+- **Publicación por shards sin reempaquetar** (`0bc9411`): los NAR nuevos
+  van a `nar-pilot-<src>-<arch>-N`; el índice
+  `narinfo-index-<src>-<arch>.tar.gz` se arma con `export-narinfos` del
+  inventario previo + los narinfos nuevos reescritos a la URL del shard; se
+  publican inventario acumulado firmado, `checkpoint-*` y
+  `metrics-<src>-<arch>.json`; `repo-cache` histórico no se reescribe; los
+  assets sin cambios no se suben ("publicación sin cambios").
+- **Validación fail-closed de Pages** (`0bc9411`):
+  `scripts/validate-pages-cache.py` verifica el cierre transitivo de cada
+  fila, narinfo local o de shard, NAR local o asset real de Releases y, tras
+  `092f656`, dependencias propias de main mediante `--fallback-dir
+  cache/<arch>`; `build-pages-tree.sh` no publica una fuente si falta un NAR.
+- **Metadatos vacíos firmados** (`dd98b07`): `sign-metadata.sh` mantiene la
+  convención de firma vacía para entrada vacía y el publish acepta
+  `checkpoint-failed` vacío; un fichero previo sin firma se ignora con aviso
+  y una firma inválida aborta. Tests: `test_pilot_checkpoint`,
+  `test_catalog_checkpoint`, `test_incremental_recovery`, `test_pages_cache`,
+  `test_build_catalog`, `test_cache_inventory`, `test_repo_pilot` (140 tests
+  en verde al cierre de la sesión).
+
+## Sesión 14 (2026-12-20) — lotes reales root x86_64, reutilización de main y publicación robusta
+
+- **Run real 1** `50599034122` success (root/x86_64, lote 5): 4/5
+  construidos (1 fallido), shard 1, catálogo 4 filas.
+- **Run real 2** `50599560914` success (lote 10, retry): 10/10,
+  `new_paths=78`, `closure_paths=85`, `total_ms=164228`; 78 NAR (~193 MB) en
+  shard 2; inventario 91; catálogo 14 filas. Pages `50600341588` success:
+  14 filas, 89 narinfos, 0 faltantes.
+- **Run real 3** `50600479386`: build success (15/15, 23 paths, 46 closure,
+  `total_ms=87996`), publicación failure en `openssl pkeyutl` por
+  `checkpoint-failed` vacío; corregido en `dd98b07`.
+- **Run real 4** `50600958644`: build success (15/15, 23 paths); shard 3 con
+  23 NAR, inventario 114, catálogo 29; publicación failure con
+  `gh release upload` HTTP 400 `Bad Content-Length` sobre
+  `checkpoint-failed-termux-root-x86_64.tsv` (0 bytes) y estado parcial de
+  assets. Fix `092f656`: publish escribe `# sin fallidos` cuando el fichero
+  está vacío y sube metadatos uno a uno con comprobación `-s` y reintentos;
+  un checkpoint previo sin firma se ignora con aviso (el inventario firmado
+  es la autoridad) y una firma inválida aborta. Pages `50601552054` success:
+  29 filas, inventario 114, validación externa 112 narinfos, 0 faltantes.
+- **Run 5** `50601557853` cancelado tras ~6 min en `queued` sin jobs;
+  relanzado como run 6 (`50602254096`). Es latencia de la cola de Actions.
+- **Run 6** `50602254096` success: seed `kept_from_prev=114`,
+  `pending_estimate=146`; lote 15 (`libaio-static` … `bindfs`) 15/15, 0
+  fallidos, `new_paths=22`, `closure_paths=63`, `total_ms=17826` (prefetch
+  5755, instantiate 2997, realise 4463, sign-export 5058); inventario de
+  main verificado (5347 paths); 22 NAR en shard 4; inventario 136; 14
+  metadatos publicados (incluido `checkpoint-failed` = `# sin fallidos`);
+  catálogo 44 filas, pendientes 52. Pages validada tras el run: 44 filas,
+  inventario 136, 135 narinfos, 0 faltantes, shard 4 HEAD 200.
+  **Hallazgo**: `out/cache` incluía 5 deps de main (`libblkid`, `libgcrypt`,
+  `liblz4`, `libtinyxml2`, `libgpg-error`) que se publicaron en shard 4: el
+  `--keep-checkpoint` de `filter-cache` conservaba todas las filas de
+  `catalog-done`, que también contiene filas de dependencias del cierre.
+- **Fix del filtro** `52a5876`: `scripts/filter-cache.py` acepta
+  `--source-plan plan.json` y limita el keep a los nombres del cierre del
+  catálogo; las deps de main se excluyen aunque estén en el checkpoint.
+  Tests nuevos `test_source_plan_no_conserva_dependencias_de_main` y
+  `test_plan_invalido_falla_cerrado`; YAML y shell verificados, 140 tests OK.
+- **Run 7** `50602847994` success (commit `52a5876`): seed
+  `kept_from_prev=136`; lote 20 (`dislocker` … `nwipe`) 20/20, 0 fallidos;
+  **caso real de reutilización de main**: `out/cache` trajo 58 narinfos,
+  `filter-cache --source-plan` excluyó 38 deps de main (37.2 MB) y conservó
+  20 propios (14.1 MB); el acumulado previo de 136 pasó a 49 (87 excluidos,
+  incluidas las 5 duplicadas antiguas); `total_ms=53671` (instantiate 18286,
+  prefetch 7214, realise 6846, sign-export 20015); closure 106; 20 NAR en
+  shard 5; inventario final **69 paths** (0 duplicados de main; 3 locales + 66
+  de shard); catálogo **64 filas**, pendientes 32; `checkpoint-failed` sin
+  cambios. Pages del run success: 64 filas, inventario 69, validación externa
+  del cierre **193 paths (75 root + 118 main), 0 faltantes**, shard 5 HEAD
+  200. La validación manual con `HEAD` por narinfo sufrió un timeout
+  transitorio en `libseccomp` (reintentado con concurrencia: 200).
+- **Siguiente lote exacto (run 8)**: los 32 paquetes restantes de root
+  x86_64 — `containerd`, `dockerd`, `minikube`, `openvpn`, `pciutils`,
+  `pixiewps`, `runc`, `simple-mtpfs`, `smartmontools`, `squashfuse`,
+  `squashfuse-static`, `sshfs`, `tcplay-veracrypt`,
+  `tcplay-veracrypt-static`, `termshark`, `testdisk`,
+  `thin-provisioning-tools`, `tinc`, `tshark`, `usbutils`, `v4l-utils`,
+  `vlan`, `vnstat`, `vnstati`, `wavemon`, `wimlib`, `wireless-tools`,
+  `wireless-tools-static`, `wpa-supplicant`, `wush`, `zmap`, `zmap-static`
+  (`max_packages=32`, `retry_failed=false`). Después: glibc x86_64
+  (`mode=full`, lotes 5→10→25), TUR (`partial=true`), x11 y aarch64.

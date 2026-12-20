@@ -32,10 +32,10 @@ Deuda abierta tras M11: autoactualización de `termux-nix` por catálogo
 (B18), sincronización del catálogo x86_64 (B16) y latencia de ~500-600 s
 por transacción en el teléfono (deuda de rendimiento, no funcional).
 
-## Actualización M20/M21 (2026-12-20, sesiones 10-13)
+## Actualización M20/M21 (2026-12-20, sesiones 10-14)
 
 Estado: **M20 estable** (`v0.2.2-m20`, `releases/latest`; `v0.2.1-m19` y su
-pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `535ec67`).
+pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `52a5876`).
 Sin tocar la identidad v1 de `termux-main` (`recipe_version=1`), sus
 store paths, locks, firmas ni releases NAR.
 
@@ -111,6 +111,22 @@ validación aarch64 equivalente).
 Detalle operativo y diario completo: `docs/CONTINUATION-M20-M21.md`
 (sesiones 4-13), `HANDOFF.md` y `BLOCKERS.md`.
 
+
+### M21 incremental (sesión 14)
+
+- Checkpoints persistentes por fuente+arch, lotes configurables con
+  presupuesto de tiempo/bytes, publicación por shards de NAR y validación
+  fail-closed de Pages con fallback a la caché de main (`0bc9411` ..
+  `52a5876`).
+- Root x86_64 real acumulado: 64/96 paquetes publicados y validados en
+  Pages (catálogo 64 filas, inventario 69 paths sin duplicados de main,
+  cierre de 193 paths sin faltantes, NAR en shards 1-5); pendientes 32.
+  Run `50602847994` (20 paquetes, 53.7 s de build) reutilizó 38 deps de
+  main sin re-subirlas (fix `52a5876`). Runs previos: `50599034122`,
+  `50599560914`, `50600479386`, `50600958644`, `50602254096` (fallos de
+  publicación por metadatos vacíos corregidos en `dd98b07`/`092f656`).
+- Siguiente: cerrar root (32 restantes), glibc/TUR/x11 x86_64 y aarch64;
+  diario en `docs/CONTINUATION-M20-M21.md` sesiones 13-14.
 
 ## Verificado
 
