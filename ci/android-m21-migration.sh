@@ -121,35 +121,48 @@ GEN_BEFORE=$(readlink "$PROFILE" 2>/dev/null || true)
 STORE_BEFORE=$(ls "$PREFIX/nix/store" 2>/dev/null | sort | sha256sum | cut -d' ' -f1)
 
 # --- 1. Migración real M20 -> M21 por el canal distribuido (sin copiar) -----
-if tpkg 1800 update >"$HOME/m21-update1.log" 2>&1; then
-    ok "M21: pkg update (gestor M20, snapshot firmado)"
-else
-    bad "M21: pkg update (gestor M20)"
-    tail -n 40 "$HOME/m21-update1.log" 2>/dev/null || true
-fi
-if tpkg 1800 upgrade >"$HOME/m21-upgrade.log" 2>&1; then
-    ok "M21: pkg upgrade termux-nix (gestor actualizado desde el catálogo)"
-else
-    bad "M21: pkg upgrade (si el canal M21 aún no publica gestor nuevo, esto falla cerrado aquí)"
-    tail -n 40 "$HOME/m21-upgrade.log" 2>/dev/null || true
-fi
-# El gestor M21 debe venir del paquete termux-nix del perfil (sync_own_tools),
-# no de una copia manual: comprobamos que nix/bin/termux-nix trae pkg repo.
-if tpkg 900 update >"$HOME/m21-update2.log" 2>&1; then
-    ok "M21: pkg update (gestor M21)"
-else
-    bad "M21: pkg update (gestor M21)"; tail -n 40 "$HOME/m21-update2.log" 2>/dev/null || true
-fi
-if "$PREFIX/bin/termux-nix" pkg repo list >/dev/null 2>&1; then
-    ok "M21: gestor distribuido conoce 'pkg repo' (sin copia del checkout)"
-else
-    bad "M21: el gestor distribuido NO conoce 'pkg repo' (¿canal M21 sin publicar?)"
-    # Diagnóstico (sin copia manual): versión del paquete termux-nix en el
-    # perfil frente a la del catálogo firmado sincronizado.
-    pkgx info termux-nix 2>/dev/null | grep -E '^(instalado|version|fuente):' || true
-    awk -F'\t' '$1=="termux-nix"{print "catálogo: termux-nix "$2" "$3}' \
+# Volumen de evidencia siempre visible en el log del job (los ficheros
+# $HOME/m21-*.log del dispositivo no salen en el artefacto): sin esto, un
+# update que conserva el snapshot anterior se veía idéntico a uno correcto
+# (run 50578321081: Pages con 555.… pero catálogo local con 493.… sin causa
+# visible). La propagación de Pages/CDN puede ir por detrás del publish:
+# si el primer ciclo no trae un gestor con `pkg repo`, se reintenta un
+# segundo ciclo completo de update+upgrade antes de declarar el fallo.
+mig_cycle() { # n
+    local n=$1
+    tpkg 1800 update >"$HOME/m21-update$n.log" 2>&1 \
+        && ok "M21($n): pkg update (snapshot firmado)" \
+        || { bad "M21($n): pkg update"; tail -n 40 "$HOME/m21-update$n.log" 2>/dev/null || true; }
+    tpkg 1800 upgrade >"$HOME/m21-upgrade$n.log" 2>&1 \
+        && ok "M21($n): pkg upgrade termux-nix (gestor actualizado desde el catálogo)" \
+        || { bad "M21($n): pkg upgrade (si el canal M21 aún no publica gestor nuevo, esto falla cerrado aquí)"
+             tail -n 40 "$HOME/m21-upgrade$n.log" 2>/dev/null || true; }
+    tpkg 900 update >"$HOME/m21-update2-$n.log" 2>&1 \
+        && ok "M21($n): pkg update (gestor tras upgrade)" \
+        || { bad "M21($n): pkg update (gestor tras upgrade)"; tail -n 40 "$HOME/m21-update2-$n.log" 2>/dev/null || true; }
+    echo "-- M21($n): snapshot local=$(readlink "$CONF_DIR/current" 2>/dev/null || echo none)"
+    awk -F'\t' '$1=="termux-nix"{print "-- M21(n): catálogo termux-nix "$2" "$3}' \
         "$CONF_DIR/catalog.tsv" 2>/dev/null || true
-fi
+    grep -a "catálogo actualizado" "$HOME/m21-update$n.log" 2>/dev/null || true
+    "$PREFIX/bin/termux-nix" pkg repo list >/dev/null 2>&1
+}
+for cycle in 1 2; do
+    if mig_cycle "$cycle"; then
+        ok "M21: gestor distribuido conoce 'pkg repo' (sin copia del checkout)"
+        break
+    fi
+    if [ "$cycle" = 2 ]; then
+        bad "M21: el gestor distribuido NO conoce 'pkg repo' (¿canal M21 sin publicar?)"
+        pkgx info termux-nix 2>/dev/null | grep -E '^(instalado|version|fuente):' || true
+        echo "-- snapshot remoto (Pages):"
+        curl -fsSL "$PAGES_CACHE/snapshot.json" 2>/dev/null \
+            | grep -a '"snapshot"' || echo "(snapshot.json remoto ilegible)"
+        for f in m21-update1.log m21-upgrade1.log m21-update2-1.log \
+                 m21-update2.log m21-upgrade2.log m21-update2-2.log; do
+            [ -f "$HOME/$f" ] && { echo "== $f"; tail -n 25 "$HOME/$f"; }
+        done
+    fi
+done
 
 # --- 2. Verificación por fuente: pkg + flake nativo + ejecución real --------
 check_source() { # id pkg bin extra(optional: comando inocuo)
