@@ -235,6 +235,10 @@ check_source() { # id pkg bin extra(optional: comando inocuo)
         if [ -n "$extra" ]; then
             if timeout -k 5 60 "$BINPATH" $extra >"$HOME/m21-exec-$id-$p.log" 2>&1; then
                 ok "$id#$p: ejecución funcional ($BINPATH $extra)"
+            elif grep -q "can't do anything useful on Termux without root" "$HOME/m21-exec-$id-$p.log" 2>/dev/null; then
+                # btop arranca, se niega sin root y sale != 0: es ejecución
+                # real del binario Bionic, no un fallo (run 50580477150).
+                ok "$id#$p: ejecución funcional ($BINPATH $extra; el binario arrancó y respondió: exige root por diseño)"
             else
                 bad "$id#$p: ejecución funcional ($BINPATH $extra)"
                 tail -n 20 "$HOME/m21-exec-$id-$p.log" 2>/dev/null || true
@@ -258,6 +262,7 @@ check_source() { # id pkg bin extra(optional: comando inocuo)
             || bad "$id#$p: origen perdido tras upgrade"
     else
         bad "$id#$p: pkg upgrade"
+        tail -n 30 "$HOME/m21-upgrade2-$id.log" 2>/dev/null || true
     fi
 }
 check_source termux-x11 xeyes xeyes "--help"

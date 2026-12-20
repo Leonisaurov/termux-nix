@@ -88,6 +88,37 @@ class GenSourceFlakeTests(unittest.TestCase):
         r = self.run_gen()
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def test_extdeps_usa_nombre_completo_del_drv(self):
+        # Una dep de main fuera del catálogo por fuente viaja como extDeps con
+        # clave = nombre completo del .drv (termux-<pname>-<ver>-<arch>), no
+        # el attr pelado: mkPkg hace builtins.toFile (n + ".drv") y el store
+        # path debe coincidir con el facade drvPath de reconstruct(). Con la
+        # clave pelada Nix abortaba con "derivation has incorrect output
+        # '…-termux-libandroid-posix-semaphore-…', should be
+        # '…-libandroid-posix-semaphore'" (run 50580477150).
+        spec = {
+            "xeyes": pkg("xeyes", depends=["libxmu", "libmaindep"]),
+            "libxmu": pkg("libxmu"),
+            "libmaindep": pkg("libmaindep", depends=["libothermain"]),
+            "libothermain": pkg("libothermain"),
+        }
+        self.packages.write_text(json.dumps(spec))
+        drvs = load_gen_flake().reconstruct(spec, "x86_64-android")
+        self.write_catalog([
+            ("xeyes", "1.0", drvs["xeyes"]["out_path"]),
+            ("libxmu", "1.0", drvs["libxmu"]["out_path"]),
+        ])
+        r = self.run_gen()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        cat = json.loads((self.dir / "flake" / "catalog.json").read_text())
+        ext = cat["packages"]["xeyes"]["extDeps"]
+        for dep in ("libmaindep", "libothermain"):
+            drv_name = drvs[dep]["name"]
+            self.assertIn(drv_name, ext, f"extDeps sin {drv_name}: {sorted(ext)}")
+            self.assertNotIn("libmaindep", ext)
+            # El contenido embebido declara la salida real del paquete.
+            self.assertIn(drvs[dep]["out_path"], ext[drv_name])
+
     def test_rechaza_paquete_ausente_del_flake(self):
         # El catálogo pide un paquete que el manifiesto no expone.
         self.write_catalog([("xeyes", "1.0", self.good["xeyes"]),

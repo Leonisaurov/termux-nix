@@ -36,6 +36,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import shutil
 import subprocess
@@ -180,18 +181,25 @@ def main(argv: list[str] | None = None) -> int:
         lock_info = {"version": lock.get("version"), "root": lock.get("root")}
 
     # Tarball reproducible (orden fijo, mtime 0): mismo contenido => mismo
-    # sha256 y mismo narHash en cliente.
+    # sha256 y mismo narHash en cliente. El gzip se escribe con mtime=0 y
+    # sin nombre interno: `tarfile.open(..., "w:gz")` mete el mtime actual
+    # en la cabecera gzip y el tarball cambiaba entre ejecuciones
+    # (test_genera_tarball_reproducible intermitente).
     tar_name = f"termux-{src.removeprefix('termux-')}-flake.tar.gz"
     tar_path = out_dir.parent / tar_name
     tar_path.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(tar_path, "w:gz", format=tarfile.PAX_FORMAT) as tf:
-        for p in sorted(q for q in out_dir.rglob("*") if q.is_file()):
-            info = tf.gettarinfo(str(p), arcname=str(p.relative_to(out_dir)))
-            info.mtime = 0
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            with open(p, "rb") as fh:
-                tf.addfile(info, fh)
+    with open(tar_path, "wb") as raw:
+        with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as gz:
+            with tarfile.open(fileobj=gz, mode="w",
+                              format=tarfile.PAX_FORMAT) as tf:
+                for p in sorted(q for q in out_dir.rglob("*") if q.is_file()):
+                    info = tf.gettarinfo(str(p),
+                                         arcname=str(p.relative_to(out_dir)))
+                    info.mtime = 0
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ""
+                    with open(p, "rb") as fh:
+                        tf.addfile(info, fh)
 
     sig = None
     if args.key_file:

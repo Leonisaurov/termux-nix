@@ -1303,7 +1303,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     continue  # attr propio: ya viaja por packages.<dep>
                 if d not in drvs:
                     continue
-                ext_deps[attr_name_for(d)] = drvs[d]["drv_content"]
+                ext_deps[drvs[d]["name"]] = drvs[d]["drv_content"]
                 queue.extend(packages.get(d, {}).get("depends", []))
         exposed[attr] = {
             "attr": attr,
