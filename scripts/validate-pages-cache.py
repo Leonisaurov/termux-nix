@@ -77,36 +77,25 @@ def release_asset_names(repo: str, tag: str, cache_dir: Path,
             pass
     def gh(args: list[str]) -> subprocess.CompletedProcess:
         return subprocess.run(["gh", *args], capture_output=True, text=True)
-    rel = gh(["api", f"repos/{repo}/releases/tags/{tag}", "--jq", ".id"])
+    # El endpoint del Release por tag incluye la lista completa de assets
+    # en una única respuesta; evita 1 + N llamadas paginadas por shard
+    # (B13: límite de API de la instalación con muchos lotes).
+    rel = gh(["api", f"repos/{repo}/releases/tags/{tag}"])
     if rel.returncode != 0:
         raise ValidationError(
             f"no se pudo leer el Release {tag!r} para validar NAR: "
             f"{(rel.stderr or rel.stdout).strip()[:200]}")
-    rid = rel.stdout.strip()
-    if not rid.isdigit():
-        raise ValidationError(f"id de Release inválido para {tag!r}: {rid!r}")
-    proc = gh(["api", "--paginate", "--slurp",
-               f"repos/{repo}/releases/{rid}/assets?per_page=100"])
-    if proc.returncode != 0:
-        raise ValidationError(
-            f"no se pudieron listar assets de {tag!r}: "
-            f"{(proc.stderr or proc.stdout).strip()[:200]}")
-    names: list[str] = []
     try:
-        pages = json.loads(proc.stdout)
+        doc = json.loads(rel.stdout)
     except json.JSONDecodeError as exc:
-        raise ValidationError(f"respuesta de assets inválida: {exc}") from exc
-    # --slurp agrupa las páginas en una lista de listas; una sola página
-    # también llega como [[...]]. Se aceptan ambos formatos.
-    if isinstance(pages, list):
-        if pages and isinstance(pages[0], list):
-            for page in pages:
-                names.extend(a["name"] for a in page if a.get("name"))
-        else:
-            names.extend(a["name"] for a in pages if a.get("name"))
-    else:
-        raise ValidationError("respuesta de assets no es una lista")
-    cached.write_text(json.dumps(sorted(names)), encoding="utf-8")
+        raise ValidationError(f"respuesta de Release inválida: {exc}") from exc
+    assets = doc.get("assets") if isinstance(doc, dict) else None
+    if not isinstance(assets, list):
+        raise ValidationError(f"Release {tag!r} sin lista de assets")
+    names = sorted(
+        a["name"] for a in assets
+        if isinstance(a, dict) and isinstance(a.get("name"), str) and a["name"])
+    cached.write_text(json.dumps(names), encoding="utf-8")
     return set(names)
 
 

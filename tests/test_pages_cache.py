@@ -188,6 +188,27 @@ class PagesCacheValidationTests(unittest.TestCase):
             self.run_validate()
         self.assertIn("assets-file sin tag", str(ctx.exception))
 
+    def test_release_assets_una_sola_llamada_por_tag(self):
+        from unittest import mock
+        assets = [{"name": f"{i:032d}.nar.zst"} for i in range(150)]
+        out = json.dumps({"id": 42, "assets": assets})
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return vpc.subprocess.CompletedProcess(cmd, 0, out, "")
+
+        with mock.patch.object(vpc.subprocess, "run", side_effect=fake_run):
+            names = vpc.release_asset_names(
+                "Leonisaurov/termux-nix", "nar-pilot-x11-x86_64-0",
+                self.base / "assets-cache")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][:3],
+                         ["gh", "api",
+                          "repos/Leonisaurov/termux-nix/releases/tags/nar-pilot-x11-x86_64-0"])
+        self.assertEqual(len(names), 150)
+        self.assertIn("00000000000000000000000000000000.nar.zst", names)
+
 
 if __name__ == "__main__":
     unittest.main()
