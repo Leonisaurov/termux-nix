@@ -85,7 +85,21 @@ PAGES_CACHE="https://leonisaurov.github.io/termux-nix/cache/$arch"
 echo "== migración real M20 -> M21: arch=$arch m20=$M20_TAG cache=$PAGES_CACHE"
 
 pkgx() { "$PREFIX/bin/termux-nix" pkg "$@"; }
-nixx() { NIX_CONF_DIR="$CONF_DIR" "$PREFIX/nix/bin/nix" "$@"; }
+# nix NO vive en $PREFIX/nix/bin (ahí van los scripts termux-nix-*): el
+# binario real está en el perfil ($PROFILE/bin/nix, vía activación) y, si
+# no, en $PREFIX/bin/nix o en el store. Misma resolución que
+# nix_tool_path_set del cliente. Con la ruta inventada, `nix search/build`
+# morían con "env: '.../nix/bin/nix': No such file or directory"
+# (run 50579689680).
+resolve_nix() {
+    local cand
+    for cand in "$PROFILE/bin/nix" "$PREFIX/bin/nix"; do
+        [ -x "$cand" ] && { printf '%s\n' "$cand"; return 0; }
+    done
+    cand=$(ls -d "$PREFIX"/nix/store/*-nix-*/bin/nix 2>/dev/null | head -1 || true)
+    [ -n "$cand" ] && [ -x "$cand" ] && printf '%s\n' "$cand"
+}
+nixx() { NIX_CONF_DIR="$CONF_DIR" "$(resolve_nix)" "$@"; }
 # Invocaciones directas para `timeout` (no ejecuta funciones shell: con
 # pkgx/nixx fallaba con "timeout: failed to run command 'pkgx': Permission
 # denied" sin llegar nunca al gestor, run 50575849388).
@@ -94,7 +108,7 @@ nixx() { NIX_CONF_DIR="$CONF_DIR" "$PREFIX/nix/bin/nix" "$@"; }
 # con exit 0 y todo el ciclo update/upgrade era un no-op en verde
 # (runs 50578321081/50579114180: catálogo local clavado en 493.…).
 PKGBIN="$PREFIX/bin/termux-nix"
-NIXBIN="$PREFIX/nix/bin/nix"
+NIXBIN=$(resolve_nix)
 tpkg() { timeout -k 15 "$1" "$PKGBIN" pkg "${@:2}"; }
 tnix() { timeout -k 15 "$1" env NIX_CONF_DIR="$CONF_DIR" "$NIXBIN" "${@:2}"; }
 
@@ -198,10 +212,10 @@ check_source() { # id pkg bin extra(optional: comando inocuo)
         || { bad "$id#$p: pkg install"; tail -n 30 "$HOME/m21-install-$id-$p.log" 2>/dev/null || true; }
     # ... y NATIVA por flake, sin pkg: nix search + nix build.
     if [ -f "$FLAKE_DIR/flake.nix" ]; then
-        if tnix 300 search "$id" "$p" >/dev/null 2>&1; then
+        if tnix 300 search "$id" "$p" >"$HOME/m21-nixsearch-$id-$p.log" 2>&1; then
             ok "$id#$p: nix search $id $p (flake nativo)"
         else
-            bad "$id#$p: nix search $id $p"
+            bad "$id#$p: nix search $id $p"; tail -n 30 "$HOME/m21-nixsearch-$id-$p.log" 2>/dev/null || true
         fi
         if tnix 1800 build --no-link --print-out-paths "$id#$p" \
                 >"$HOME/m21-nixbuild-$id-$p.log" 2>&1; then
@@ -219,10 +233,11 @@ check_source() { # id pkg bin extra(optional: comando inocuo)
     if [ -n "$BINPATH" ] && [ -x "$BINPATH" ]; then
         ok "$id#$p: binario presente $BINPATH"
         if [ -n "$extra" ]; then
-            if timeout -k 5 60 "$BINPATH" $extra >/dev/null 2>&1; then
+            if timeout -k 5 60 "$BINPATH" $extra >"$HOME/m21-exec-$id-$p.log" 2>&1; then
                 ok "$id#$p: ejecución funcional ($BINPATH $extra)"
             else
                 bad "$id#$p: ejecución funcional ($BINPATH $extra)"
+                tail -n 20 "$HOME/m21-exec-$id-$p.log" 2>/dev/null || true
             fi
         fi
     elif [ "$bin" = none ]; then

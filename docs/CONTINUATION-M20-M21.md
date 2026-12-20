@@ -612,3 +612,52 @@ personales.
   (50530688338). Sin release nueva: la estable sigue siendo `v0.2.2-m20`
   y M21 no se promueve hasta cerrar teléfono (B6) o nueva validación
   aarch64 en dispositivo; TUR no se publica hasta corrección upstream.
+
+## Sesión 11 (2026-12-20) — flakes por fuente publicados, TUR parcial y canal M21
+
+- **Flakes por fuente CERRADOS en CI** (tras la serie de fallos de formato
+  ya documentada en sesiones anteriores): `--source-flake`+`extDeps`,
+  lock determinista en Python, nombre de tarball sin prefijo duplicado.
+  Pilotos en verde completo y publicados en Release `repo-pilots`:
+  x11/x86_64 (50574643086), root/x86_64 (50575084023), glibc/x86_64
+  (50575085775). Pages sirve 200 en catálogo, flake, inventario y
+  `nix-cache-info` de las tres fuentes (inventario como `inventory.json`).
+- **TUR parcial PUBLICADO** (50575670672, HEAD `3026807`): exclusión
+  declarativa `known_bad` en `sources/pilots.json` ligada al `index_sha256`
+  vigente (`887fc5b1…efd1`); si upstream corrige el índice, la exclusión
+  caduca sola. Catálogo parcial (235 B, solo sanos), flake, inventario y
+  caché delta en Release; Pages TUR 200. `agg` no se publicará hasta la
+  corrección upstream; hashes jamás editados.
+- **Script de migración AVD corregido** (`e7489bd`, `9335caf`): `timeout`
+  no ejecuta funciones shell (se usan `tpkg`/`tnix` directos);
+  `find -L` sobre el perfil symlink (`hello` estaba instalado pero
+  invisible sin `-L`); `hello` verificado ejecutando; parámetros
+  `bin`/`extra` de `check_source` bien desplazados; diagnóstico con logs
+  visibles en el job, snapshot local vs remoto y reintento de ciclo
+  update+upgrade (`45b5fd3`).
+- **Gestor M21 publicado en el canal de main** (x86_64): bootstrap
+  50577098093 (HEAD `9335caf`) subió `own-cache-x86_64-50577098093.tar.gz`;
+  publish 50577458525 falló por deriva APT (`gen-flake` omite 418
+  paquetes); reintento con `base_flake_url` del snapshot M20
+  (`148bd83d…`, mismo mecanismo que cerró M20) → **50577826390 success**
+  completo (publish firmado, Pages, verify con `require-sigs=true`).
+  Pages sirve ahora `termux-nix 555.9335caf4341b` en
+  `cache/x86_64/snapshot.json` (`f4148af7…`, generado 03:55Z) y el narinfo
+  nuevo en el shard `nar-x86_64-74`. Antes de este publish el canal
+  seguía en `493.c1598e489087` (M20): por eso el AVD 50576413604 cerraba
+  en FAILS=24 con "gestor distribuido sin pkg repo".
+- **Migración M20→M21 en AVD: AÚN SIN CERRAR, causa raíz encontrada.**
+  Runs 50578321081 y 50579114180 (ambos FAILS=22): `hello` ejecuta y los
+  PASS de update/upgrade eran **no-ops en verde**: `tpkg`/`tnix` usaban
+  `${@:3}`, que salta también el subcomando (`$1`=duración, `$2`=subcomando
+  real); `termux-nix pkg` sin subcomando imprime la ayuda (sin líneas
+  `pkg repo`: es el gestor M20) y sale 0, así que el catálogo local quedó
+  clavado en `493.c1598e489087` y nunca hubo snapshot `current`. El
+  volcado de logs de ciclo (`45b5fd3`) lo hizo visible en el job. Fix
+  `${@:2}` en `f6268d2` (+ comentario anti-regresión); relanzado como run
+  50579689680. No declarar validado el producto distribuido hasta
+  `FAILS=0` con ejecución real.
+- **Siguiente**: cerrar `m21migration` (FAILS=0); ampliar cobertura
+  `mode=full` por lotes con `coverage` y medición e2e; pilotos aarch64.
+  Release M21 solo con gates (teléfono B6 sigue desconectado; estable
+  sigue `v0.2.2-m20`).
