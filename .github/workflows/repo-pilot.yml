@@ -274,12 +274,15 @@ jobs:
             --catalog-tsv "repos/$src/catalog-$arch.tsv" \
             --out-dir source-flake-out/flake \
             --key-file "$RUNNER_TEMP/meta.key" --nix "$nix_bin"
-          test -f "source-flake-out/termux-$src-flake.tar.gz"
-          test -f "source-flake-out/termux-$src-flake.tar.gz.sig"
+          ls -la source-flake-out/ || true
+          test -f "source-flake-out/termux-$src-flake.tar.gz" || { echo "FALTA tarball del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
+          test -f "source-flake-out/termux-$src-flake.tar.gz.sig" || { echo "FALTA firma del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
           # Verificación con la clave pública embarcada (misma que usa el cliente).
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
             -rawin -in "source-flake-out/termux-$src-flake.tar.gz" \
-            -sigfile "source-flake-out/termux-$src-flake.tar.gz.sig" >/dev/null
+            -sigfile "source-flake-out/termux-$src-flake.tar.gz.sig" \
+            || { echo "FALLA verificación openssl del flake firmado" >&2; exit 1; }
+          echo "flake por fuente verificado OK: $src"
 
       - name: Verificar firmas de la cache construida
         if: hashFiles('keys/cache-public.key') != ''
