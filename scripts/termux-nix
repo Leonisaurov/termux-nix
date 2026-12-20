@@ -511,6 +511,45 @@ flake_attr_for() { # pkgname path
     printf '%s\n' "$FLAKE_ATTR"
 }
 
+# --- Flakes por fuente (M21): índice packages.tsv de cada flake local -------
+declare -A _SRC_FLAKE_ATTR=() _SRC_FLAKE_OUT=()
+_SRC_FLAKE_KEY=''
+source_flake_dir() { # id -> dir con flake.nix+packages.tsv (snapshot local)
+    local id=$1 cand
+    for cand in "$CONF_DIR/repos/$id/termux-flake" "$CONF_DIR/repos/$id/flake" \
+                "$CONF_DIR/repos/$id/current/termux-flake"; do
+        if [ -f "$cand/flake.nix" ] || [ -f "$cand/packages.tsv" ]; then
+            printf '%s\n' "$cand"; return 0
+        fi
+    done
+    return 1
+}
+source_flake_index_load() { # id
+    local id=$1 dir key apt attr out
+    dir=$(source_flake_dir "$id" 2>/dev/null || true)
+    [ -n "$dir" ] && [ -f "$dir/packages.tsv" ] || return 1
+    key="$id:$dir:$(stat -L -c '%d:%i:%s:%y' -- "$dir/packages.tsv" 2>/dev/null || printf '?')"
+    case " ${_SRC_FLAKE_KEY:-} " in *" $key "*) return 0;; esac
+    _SRC_FLAKE_KEY="${_SRC_FLAKE_KEY:-} $key"
+    while IFS=$'\t' read -r apt attr out; do
+        [ -n "$apt" ] && [ -n "$attr" ] || continue
+        _SRC_FLAKE_ATTR[$id|$apt]=$attr
+        _SRC_FLAKE_OUT[$id|$apt]=$out
+    done < "$dir/packages.tsv"
+    return 0
+}
+SRC_FLAKE_ATTR=''
+source_flake_attr_set() { # id pkgname path -> SRC_FLAKE_ATTR
+    local id=$1 apt=$2 path=${3-} out
+    SRC_FLAKE_ATTR=''
+    source_flake_index_load "$id" || return 1
+    out=${_SRC_FLAKE_OUT[$id|$apt]:-}
+    [ -n "$out" ] || return 1
+    { [ -z "$path" ] || [ "$out" = "$path" ]; } || return 1
+    SRC_FLAKE_ATTR=${_SRC_FLAKE_ATTR[$id|$apt]:-}
+    [ -n "$SRC_FLAKE_ATTR" ]
+}
+
 # Lectura de nix-support/termux-meta con builtins (sin sed|head por paquete).
 # Deja _META_PKG/_META_VERSION/_META_ARCH con la primera aparición de cada
 # clave, igual que el sed|head anterior.
@@ -1776,7 +1815,7 @@ if os.path.exists(src):
         origin = entry.get("from")
         fid = origin.get("id") if isinstance(origin, dict) else None
         # Nuestras dos entradas se regeneran; el resto del usuario se conserva.
-        if fid in ("termux", "templates"):
+        if fid in ("termux", "templates") or (isinstance(fid, str) and fid.startswith("termux-")):
             continue
         kept.append(entry)
 flakes = [
@@ -1788,6 +1827,43 @@ with open(dst, "w", encoding="utf-8") as fh:
     json.dump({"version": 2, "flakes": flakes}, fh, indent=2)
     fh.write("\n")
 PY
+    mv -f "$tmp" "$dst"
+}
+
+# Registra el flake nativo de UNA fuente opt-in en el registro indirecto:
+# {"from":{"type":"indirect","id":"termux-<src>"},"to":{"type":"path","path":dir}}
+# Las entradas termux* propias se regeneran; las del usuario se conservan.
+# Con dir vacío retira la entrada de la fuente (p. ej. tras repo disable no
+# se borra el snapshot, pero el id deja de resolverse hasta re-habilitar).
+write_source_flake_registry() { # id dir
+    local id=$1 dir=$2 dst="$CONF_DIR/flake-registry.json" tmp rc=0
+    tmp=$dst.tmp.$$
+    python3 - "$CONF_DIR/flake-registry.json" "$tmp" "$id" "$dir" <<'PY' || rc=$?
+import json, os, sys
+src, dst, fid, path = sys.argv[1:5]
+kept = []
+if os.path.exists(src):
+    try:
+        data = json.load(open(src, encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("version") != 2 or not isinstance(data.get("flakes"), list):
+            raise ValueError("se esperaba version=2 con lista 'flakes'")
+    except Exception as exc:
+        sys.stderr.write("flake-registry existente ilegible (%s): no se sobrescribe\n" % exc)
+        raise SystemExit(1)
+    for e in data["flakes"]:
+        if not isinstance(e, dict):
+            continue
+        o = e.get("from"); eid = o.get("id") if isinstance(o, dict) else None
+        if eid == fid or eid in ("termux", "templates") or (isinstance(eid, str) and eid.startswith("termux-")):
+            continue
+        kept.append(e)
+flakes = kept
+if path:
+    flakes.append({"from": {"type": "indirect", "id": fid}, "to": {"type": "path", "path": path}})
+with open(dst, "w", encoding="utf-8") as fh:
+    json.dump({"version": 2, "flakes": flakes}, fh, indent=2); fh.write("\n")
+PY
+    [ "$rc" -eq 0 ] || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$dst"
 }
 
@@ -2445,8 +2521,24 @@ pkg_install_modern() {
                 ;;
             * )
                 if repo_selector_resolve "$arg"; then
-                    installables+=("$REPO_SEL_PATH")
-                    resolve_specs+=("$REPO_SEL_PATH")
+                    # Flake nativo por fuente (M21): si el snapshot local trae
+                    # flake.nix, se instala como <id>#attr para que Nix registre
+                    # procedencia (originalUrl/attrPath) y funcionen
+                    # nix search/build/run/shell/develop sin pasar por pkg.
+                    # Sin flake local, store path directo (compat. pilotos).
+                    if source_flake_attr_set "$REPO_SEL_ID" "$REPO_SEL_PKG" "$REPO_SEL_PATH" 2>/dev/null; then
+                        installables+=("$REPO_SEL_ID#$SRC_FLAKE_ATTR")
+                        if [ -e "$REPO_SEL_PATH" ]; then
+                            resolve_specs+=("$REPO_SEL_PATH")
+                        else
+                            resolve_specs+=("$REPO_SEL_ID#$SRC_FLAKE_ATTR")
+                        fi
+                        SEL_SOURCES="${SEL_SOURCES:-} $REPO_SEL_ID"
+                    else
+                        installables+=("$REPO_SEL_PATH")
+                        resolve_specs+=("$REPO_SEL_PATH")
+                        SEL_SOURCES="${SEL_SOURCES:-} $REPO_SEL_ID"
+                    fi
                 elif catalog_lookup_set "$arg"; then
                     path=$CATALOG_VALUE
                     if flake_attr_set "$arg" "$path" 2>/dev/null; then
@@ -2486,19 +2578,18 @@ pkg_install_modern() {
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
     local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
 
-    # Caché binaria por fuente (M21): si algún argumento era un selector
-    # FUENTE#PAQUETE, su binary cache firmada vive en
-    # <cache>/repos/<id>/<arch>/ (no en la de termux-main). Se añade como
-    # substituter extra SOLO a esta descarga; nix.conf de main no se toca y
-    # require-sigs/trusted-public-keys siguen aplicando (fail-closed).
-    if [ -n "${REPO_SEL_ID:-}" ]; then
-        local _repo_cache_root _repo_sub
-        if _repo_cache_root=$(cache_base_url 2>/dev/null) && [ -n "$_repo_cache_root" ]; then
-            _repo_sub="$(repo_cache_root "$_repo_cache_root")/repos/$REPO_SEL_ID/$(repo_arch)"
-            dl_opts+=(--option extra-substituters "$_repo_sub")
-            note "substituter por fuente $REPO_SEL_ID: $_repo_sub"
-        fi
-    fi
+    # Caché binaria por fuente (M21): cada selector FUENTE#PAQUETE de ESTA
+    # invocación aporta su substituter firmado
+    # <cache>/repos/<id>/<arch>/ (no en la de termux-main). Se añaden SOLO a
+    # esta descarga; nix.conf de main no se toca y require-sigs /
+    # trusted-public-keys siguen aplicando (fail-closed). Varias fuentes en
+    # una sola invocación aportan varios substituters (antes: un único
+    # REPO_SEL_ID, que perdía las demás).
+    for _sid in ${SEL_SOURCES:-}; do
+        repo_substituters_add dl_opts "$_sid"
+        note "substituter por fuente $_sid: $(repo_substituter_for "$_sid" 2>/dev/null || echo '?')"
+    done
+    [ -n "${REPO_SEL_ID:-}" ] && [ -z "${SEL_SOURCES:-}" ] && repo_substituters_add dl_opts "$REPO_SEL_ID"
 
     # 1) Resolver/realizar las salidas explícitas (respeta substituters y
     #    require-sigs de nix.conf). El flake aporta procedencia (originalUrl/
@@ -2617,6 +2708,19 @@ pkg_remove_modern() {
             case "$target" in
                 "$arg"|"$arg"-*|*"-${arg}-"*) hit=1; matched[$arg]=1 ;;
             esac
+            # Selector FUENTE#PAQUETE (M21): solo la entrada de esa fuente.
+            case "$arg" in
+                *'#'*)
+                    _spre=${arg%%#*}; _spkg=${arg#*#}
+                    if repo_lookup "$_spre" && [ "$REPO_ID" != termux-main ] \
+                        && [ "$target" = "$_spkg" ]; then
+                        entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$path" || true
+                        if [ "$ENTRY_SOURCE_ID" = "$REPO_ID" ]; then
+                            hit=1; matched[$arg]=1
+                        fi
+                    fi
+                    ;;
+            esac
         done
         [ "$hit" -eq 1 ] || continue
         if [ "$force" -ne 1 ] && [ -n "$pname" ] && [ -f "$CONF_DIR/essential.txt" ] \
@@ -2686,6 +2790,8 @@ pkg_upgrade_modern() {
     old_paths=("${_PROFILE_PATHS[@]}")
     catalog_load_once || true
     local -A removed=()
+    # Fuentes presentes en el perfil (para substituters de esta transacción).
+    local -A _up_srcs=()
     for _entry in "${_PROFILE_ENTRIES[@]}"; do
         split_profile_entry "$_entry"
         elem=$_PE_ELEM
@@ -2694,22 +2800,44 @@ pkg_upgrade_modern() {
         name=''
         if resolve_package_name "$path"; then name=$PACKAGE_NAME; fi
         have=$_META_VERSION
-        want=''
-        [ -z "$name" ] || want=${_CATALOG_PATH[$name]:-}
+        # Procedencia (M21): la fuente de la entrada manda. Un paquete
+        # instalado desde termux-x11/root/glibc/tur solo se actualiza dentro
+        # de esa fuente; nunca se sustituye silenciosamente por el homónimo
+        # de termux-main (ni al revés). Sin capacidad de clasificar (''), se
+        # conserva el comportamiento histórico v1 de main.
+        src_id=''
+        if entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$path"; then src_id=$ENTRY_SOURCE_ID; fi
+        want=''; cand=''; src_flake=''
+        if [ "$src_id" = termux-main ] || [ -z "$src_id" ]; then
+            [ -z "$name" ] || { want=${_CATALOG_PATH[$name]:-}; cand=${_CATALOG_VERSION[$name]:-}; }
+            src_id=termux-main
+        else
+            if repo_catalog_load "$src_id"; then
+                want=${_SRC_PATH[$src_id|$name]:-}
+                cand=${_SRC_VERSION[$src_id|$name]:-}
+            fi
+            [ -n "$want" ] && source_flake_attr_set "$src_id" "$name" "$want" 2>/dev/null \
+                && src_flake="$src_id#$SRC_FLAKE_ATTR"
+        fi
+        [ -n "$src_id" ] && _up_srcs[$src_id]=1
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
-            cand=${_CATALOG_VERSION[$name]:-}
             # Solo se sube si la candidata es estrictamente más nueva: una
             # reconstrucción del catálogo con la misma versión no dispara un
             # upgrade masivo (ni conflictos de ficheros en el perfil).
             if [ -z "$have" ] || [ -z "$cand" ] \
                     || version_newer "$cand" "$have"; then
-                printf 'actualiza %s: %s -> %s\n' "$name" "${have:-?}" "${cand:-?}"
+                printf 'actualiza %s [%s]: %s -> %s\n' "$name" "$src_id" "${have:-?}" "${cand:-?}"
                 changed=1
                 if [ -n "$elem" ] && [ -z "${removed[$elem]:-}" ]; then
                     removed[$elem]=1
                     remove_elems+=("$elem")
                 fi
-                if flake_attr_set "$name" "$want" 2>/dev/null; then
+                if [ -n "$src_flake" ]; then
+                    add_installables+=("$src_flake")
+                elif [ "$src_id" != termux-main ] && flake_attr_set "$name" "$want" 2>/dev/null; then
+                    # Nunca usar el flake de main para una entrada de fuente.
+                    add_installables+=("$want")
+                elif flake_attr_set "$name" "$want" 2>/dev/null; then
                     add_installables+=("termux#$FLAKE_ATTR")
                 else
                     add_installables+=("$want")
@@ -2731,6 +2859,9 @@ pkg_upgrade_modern() {
     local links_snap=$STATE_DIR/.upgrade-links-snap.$$
     profile_links_snapshot "$links_snap"
     local -a dl_opts=("${NIX_PROFILE_DL_OPTS[@]}")
+    # Substituters de las fuentes presentes en el perfil (fail-closed, solo
+    # esta transacción); main no se toca.
+    for _sid in "${!_up_srcs[@]}"; do repo_substituters_add dl_opts "$_sid"; done
     TX_OLD_TARGET=$prev
     if [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
@@ -2819,12 +2950,43 @@ pkg_reinstall_modern() {
     profile_links_snapshot "$links_snap"
     TX_OLD_TARGET=$prev
     for name in "$@"; do
-        catalog_lookup_set "$name" || {
-            profile_links_restore "$links_snap"
-            rm -f "$prev_snap" "$links_before" "$links_snap"
-            die "no está en el catálogo: $name (pkg update)"
-        }
-        path=$CATALOG_VALUE
+        # Procedencia (M21): FUENTE#PAQUETE reinstala desde esa fuente; un
+        # nombre plano conserva la fuente de la entrada instalada si la hay
+        # (nunca salta a main en silencio), y solo si no hay entrada se usa main.
+        sel_src=''
+        if repo_selector_resolve "$name"; then
+            sel_src=$REPO_SEL_ID; path=$REPO_SEL_PATH; _riname=$REPO_SEL_PKG
+        else
+            _riname=$name; path=''
+            # Buscar la entrada instalada con ese nombre para heredar fuente.
+            for _entry in "${_PROFILE_ENTRIES[@]}"; do
+                split_profile_entry "$_entry"
+                [ -n "$_PE_PATH" ] || continue
+                pname_r=''
+                if resolve_package_name "$_PE_PATH"; then pname_r=$PACKAGE_NAME; fi
+                [ "$pname_r" = "$name" ] || continue
+                if entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$_PE_PATH" && [ -n "$ENTRY_SOURCE_ID" ] && [ "$ENTRY_SOURCE_ID" != termux-main ]; then
+                    sel_src=$ENTRY_SOURCE_ID
+                fi
+                break
+            done
+            if [ -n "$sel_src" ]; then
+                repo_catalog_load "$sel_src" && path=${_SRC_PATH[$sel_src|$name]:-}
+                [ -n "$path" ] || {
+                    profile_links_restore "$links_snap"
+                    rm -f "$prev_snap" "$links_before" "$links_snap"
+                    die "no está en la fuente $sel_src: $name (pkg update)"
+                }
+            else
+                catalog_lookup_set "$name" || {
+                    profile_links_restore "$links_snap"
+                    rm -f "$prev_snap" "$links_before" "$links_snap"
+                    die "no está en el catálogo: $name (pkg update)"
+                }
+                path=$CATALOG_VALUE
+            fi
+        fi
+        name=$_riname
         remove_elems=()
         for _entry in "${_PROFILE_ENTRIES[@]}"; do
             split_profile_entry "$_entry"
@@ -2845,11 +3007,15 @@ pkg_reinstall_modern() {
                 die "falló nix profile remove en reinstall"
             fi
         fi
-        if flake_attr_set "$name" "$path" 2>/dev/null; then
+        # Nunca el flake de main para una entrada de fuente opt-in.
+        if [ -n "$sel_src" ] && source_flake_attr_set "$sel_src" "$name" "$path" 2>/dev/null; then
+            want="$sel_src#$SRC_FLAKE_ATTR"
+        elif [ -z "$sel_src" ] && flake_attr_set "$name" "$path" 2>/dev/null; then
             want="termux#$FLAKE_ATTR"
         else
             want=$path
         fi
+        [ -n "$sel_src" ] && repo_substituters_add dl_opts "$sel_src"
         if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
             rollback_profile_to "$prev_orig" || true
             tx_cleanup_intermediate "$links_before" || true
@@ -3017,9 +3183,170 @@ repo_is_enabled() {
     return 1
 }
 repo_catalog_path() { printf '%s/repos/%s/catalog-%s.tsv\n' "$CONF_DIR" "$1" "$(repo_arch)"; }
+
+# --- Procedencia por fuente (M21) -------------------------------------------
+# Cada entrada activa del perfil recuerda su origen nativo de Nix
+# (originalUrl/attrPath vía `nix profile list --json`). De ahí se deriva la
+# fuente de forma fail-closed:
+#   - entradas instaladas directas por `pkg install FUENTE#PAQUETE` o por
+#     `nix profile add <id>#attr` / `nix build <id>#attr` tienen
+#     originalUrl `flake:termux-<id>` (o la ruta del flake por fuente);
+#   - las instaladas desde main llevan originalUrl `flake:termux` o la ruta
+#     estable del flake de main;
+#   - los store paths añadidos como cierre (dependencias) no tienen origen
+#     propio: se clasifican por el catálogo que contiene su path exacto
+#     (main primero); si varios catálogos lo contienen, manda el origen
+#     de la entrada directa si lo hay y, en su defecto, es ambiguo (no se
+#     cambia de fuente en upgrade).
+# Resultado en ENTRY_SOURCE_ID: termux-main / termux-<src> / '' (desconocida).
+ENTRY_SOURCE_ID=''
+entry_source_id() { # orig attr path [direct_orig]
+    local orig=$1 path=$3 id='' cat
+    ENTRY_SOURCE_ID=''
+    case "$orig" in
+        *'flake:termux-'*)
+            id=${orig##*flake:}
+            id=${id%%#*}; id=${id%%\?*}; id=${id%%/}
+            case "$id" in termux-*) ENTRY_SOURCE_ID=$id; return 0;; esac
+            ;;
+    esac
+    case "$orig" in
+        *'/repos/'*)
+            # Ruta local del flake por fuente: .../repos/<id>/...
+            local rest=${orig#*/repos/}
+            id=${rest%%/*}
+            case "$id" in termux-*) ENTRY_SOURCE_ID=$id; return 0;; esac
+            ;;
+    esac
+    case "$orig" in
+        *'flake:termux'*|*'/termux-flake'*|*'/current/termux-flake'*)
+            ENTRY_SOURCE_ID=termux-main; return 0 ;;
+    esac
+    # Sin origen directo (cierre/dependencia o install por store path):
+    # clasificar por contención exacta del path en los catálogos locales.
+    # main tiene prioridad solo si el path no está en ninguna fuente opt-in.
+    for cat in $(repo_catalog_path termux-x11) $(repo_catalog_path termux-root) \
+               $(repo_catalog_path termux-glibc) $(repo_catalog_path termux-tur); do
+        [ -f "$cat" ] || continue
+        if awk -F'\t' -v p="$path" '$3 == p { found=1; exit } END { exit(found ? 0 : 1) }' "$cat" 2>/dev/null; then
+            ENTRY_SOURCE_ID=$(basename "$(dirname "$cat")")
+            return 0
+        fi
+    done
+    if [ -f "$CATALOG" ] \
+        && awk -F'\t' -v p="$path" '$3 == p { found=1; exit } END { exit(found ? 0 : 1) }' "$CATALOG" 2>/dev/null; then
+        ENTRY_SOURCE_ID=termux-main; return 0
+    fi
+    return 1
+}
+
+# Catálogos por fuente en memoria: _SRC_PATH[<id>|<name>], _SRC_VERSION[...].
+declare -A _SRC_PATH=() _SRC_VERSION=() _SRC_NAME_BY_PATH=()
+_SRC_LOADED=''
+repo_catalog_load() { # id -> 0 si hay catálogo por fuente cargable
+    local id=$1 catalog line name ver path key
+    catalog=$(repo_catalog_path "$id")
+    [ -f "$catalog" ] || return 1
+    key=$(stat -L -c '%d:%i:%s:%y' -- "$catalog" 2>/dev/null || printf '?')
+    [ "${_SRC_LOADED[$id]:-}" = "$key" ] && return 0
+    while IFS=$'\t' read -r name ver path _rest || [ -n "$name" ]; do
+        [ -n "$name" ] && [ -n "$path" ] || continue
+        [ -z "${_SRC_PATH[$id|$name]+x}" ] && _SRC_PATH[$id|$name]=$path
+        [ -z "${_SRC_VERSION[$id|$name]+x}" ] && _SRC_VERSION[$id|$name]=$ver
+        [ -z "${_SRC_NAME_BY_PATH[$path]+x}" ] && _SRC_NAME_BY_PATH[$path]=$name
+    done < "$catalog"
+    _SRC_LOADED[$id]=$key
+    return 0
+}
+
+# Substituter firmado de una fuente para ESTA transacción (M21): nunca se
+# escribe en nix.conf de main; se pasa como --option extra-substituters.
+repo_substituter_for() { # id -> URL (sin verificar red; solo construye la ruta)
+    local root
+    root=$(cache_base_url 2>/dev/null) || return 1
+    [ -n "$root" ] || return 1
+    printf '%s\n' "$(repo_cache_root "$root")/repos/$1/$(repo_arch)"
+}
+
+# Añade a un array (por nombre) los substituters de las fuentes indicadas.
+repo_substituters_add() { # array_name id...
+    local -n _arr=$1; shift
+    local id sub
+    for id in "$@"; do
+        [ "$id" = termux-main ] && continue
+        sub=$(repo_substituter_for "$id") || continue
+        [ -n "$sub" ] || continue
+        case " ${_arr[*]:-} " in *" $sub "*) continue;; esac
+        _arr+=(--option extra-substituters "$sub")
+    done
+}
+
 # Raíz de la caché publicada: de .../cache/<arch> a .../cache (donde cuelgan
 # los catálogos por fuente en repos/<id>/<arch>/).
 repo_cache_root() { case "$1" in */*) printf '%s\n' "${1%/*}" ;; *) printf '%s\n' "$1" ;; esac; }
+# --- nix.conf por fuente (M21) ----------------------------------------------
+# Bloque gestionado por fuente en nix.conf:
+#   # termux-nix-fuente:<id>
+#   extra-substituters = <cache>/repos/<id>/<arch>
+#   # termux-nix-fuente-fin:<id>
+# Así `nix build termux-x11#xeyes` directo (sin pasar por pkg) también
+# resuelve la binary cache firmada de la fuente. El bloque de main y
+# require-sigs/trusted-public-keys no se tocan. Nada de borrar líneas ajenas.
+repo_conf_upsert_substituter() { # id (usa cache_base_url actual)
+    local id=$1 conf="$CONF_DIR/nix.conf" sub root
+    sub=$(repo_substituter_for "$id") || return 1
+    [ -n "$sub" ] || return 1
+    mkdir -p "$CONF_DIR"
+    python3 - "$conf" "$id" "$sub" <<'PY'
+import sys, os
+conf, fid, sub = sys.argv[1:4]
+begin = "# termux-nix-fuente:%s" % fid
+end = "# termux-nix-fuente-fin:%s" % fid
+block = [begin, "extra-substituters = %s" % sub, end]
+lines = []
+if os.path.exists(conf):
+    lines = open(conf, encoding="utf-8").read().splitlines()
+out, i = [], 0
+while i < len(lines):
+    if lines[i].strip() == begin:
+        out.extend(block)
+        while i < len(lines) and lines[i].strip() != end:
+            i += 1
+        i += 1
+        continue
+    out.append(lines[i]); i += 1
+else:
+    pass
+if begin not in "\n".join(out):
+    out.extend(block)
+tmp = conf + ".tmp.%d" % os.getpid()
+open(tmp, "w", encoding="utf-8").write("\n".join(out) + "\n")
+os.replace(tmp, conf)
+PY
+}
+repo_conf_remove_substituter() { # id
+    local id=$1 conf="$CONF_DIR/nix.conf"
+    [ -f "$conf" ] || return 0
+    python3 - "$conf" "$id" <<'PY'
+import sys, os
+conf, fid = sys.argv[1:3]
+begin = "# termux-nix-fuente:%s" % fid
+end = "# termux-nix-fuente-fin:%s" % fid
+lines = open(conf, encoding="utf-8").read().splitlines()
+out, i = [], 0
+while i < len(lines):
+    if lines[i].strip() == begin:
+        while i < len(lines) and lines[i].strip() != end:
+            i += 1
+        i += 1
+        continue
+    out.append(lines[i]); i += 1
+tmp = conf + ".tmp.%d" % os.getpid()
+open(tmp, "w", encoding="utf-8").write("\n".join(out) + ("\n" if out else ""))
+os.replace(tmp, conf)
+PY
+}
+
 # Sincroniza (solo fuentes opt-in habilitadas, sync=1 y usable en Android) el
 # catálogo firmado por fuente desde Pages. Fail-closed por fuente: firma
 # obligatoria (verify_catalog_signature) y formato nombre<TAB>versión<TAB>path;
@@ -3047,6 +3374,57 @@ repo_sync_catalogs() { # cache_base_url()
             mv -f "$catalog.tmp.$$" "$catalog" && mv -f "$catalog.sig.tmp.$$" "$catalog.sig"
             ok=$((ok + 1))
             note "catálogo por fuente actualizado: $id ($catalog)"
+            # Flake nativo por fuente (M21): termux-<src>-flake.tar.gz firmado
+            # junto al catálogo. Fail-closed: sin firma válida o sin
+            # flake.nix/flake.lock/packages.tsv coherentes con el catálogo,
+            # no se registra nada (pkg sigue por store path directo).
+            _sdir="$(dirname "$catalog")/termux-flake"
+            if http_get "$root/repos/$id/$arch/termux-$id-flake.tar.gz" "$tmpdir/flake.tar.gz" \
+                && http_get "$root/repos/$id/$arch/termux-$id-flake.tar.gz.sig" "$tmpdir/flake.tar.gz.sig" \
+                && verify_catalog_signature "$tmpdir/flake.tar.gz" "$tmpdir/flake.tar.gz.sig" >/dev/null 2>&1; then
+                _fst=$CONF_DIR/.source-flake.$$.${id}
+                rm -rf "$_fst"; mkdir -p "$_fst"
+                if tar -xzf "$tmpdir/flake.tar.gz" -C "$_fst" 2>/dev/null \
+                    && [ -f "$_fst/flake.nix" ] && [ -f "$_fst/flake.lock" ] \
+                    && [ -f "$_fst/packages.tsv" ] \
+                    && awk -F'\t' -v cat="$catalog" '
+                        BEGIN { n=0 }
+                        { p[$1]=$3; n++ }
+                        END { exit(n==0) }' "$_fst/packages.tsv" \
+                    && python3 - "$_fst/packages.tsv" "$catalog" <<'PYEOF'
+import sys
+flake_tsv, catalog = sys.argv[1:3]
+def load(p):
+    d = {}
+    for line in open(p, encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) >= 3: d[f[0]] = f[2]
+    return d
+a, b = load(flake_tsv), load(catalog)
+bad = [k for k, v in a.items() if b.get(k) != v]
+if bad:
+    sys.stderr.write("flake por fuente incoherente con el catálogo: %s\n" % ",".join(sorted(bad)[:5]))
+    raise SystemExit(1)
+PYEOF
+                then
+                    rm -rf "$_sdir"; mkdir -p "$(dirname "$_sdir")"
+                    cp -a "$_fst/." "$_sdir/"
+                    if write_source_flake_registry "$id" "$_sdir"; then
+                        note "flake nativo registrado: $id#$ (nix search/build/run $id#…)"
+                        _SRC_FLAKE_KEY=''
+                        repo_conf_upsert_substituter "$id" 2>/dev/null \
+                            && note "substituter permanente en nix.conf: $id" \
+                            || note "AVISO: no se pudo añadir el substituter de $id a nix.conf"
+                    else
+                        note "AVISO: no se pudo registrar el flake de $id en flake-registry.json"
+                    fi
+                else
+                    note "AVISO: flake de $id inválido/incoherente; se conserva el anterior"
+                fi
+                rm -rf "$_fst"
+            else
+                note "sin flake nativo publicado para $id/${arch} todavía (solo catálogo por store path)"
+            fi
         else
             note "AVISO: catálogo de $id no sincronizado; se conserva el anterior ($url)"
         fi
@@ -3066,6 +3444,11 @@ repo_enable() {
     repo_state_load
     case " ${_REPO_ENABLED:-} " in *" $id "*) note "repositorio $id ya habilitado"; return 0;; esac
     _REPO_ENABLED="${_REPO_ENABLED:-} $id"; repo_state_write
+    # Si ya hay flake local registrado (sync previo), restaura su substituter
+    # permanente en nix.conf (p. ej. tras un disable/enable sin update).
+    if source_flake_dir "$id" >/dev/null 2>&1; then
+        repo_conf_upsert_substituter "$id" 2>/dev/null || true
+    fi
     note "repositorio $id habilitado: formato=$REPO_FORMAT abi=$REPO_ABI confianza=$REPO_TRUST estabilidad=$REPO_STABILITY prioridad=$REPO_PRIORITY"
     if [ "$REPO_TRUST" != official ] || [ "$REPO_STABILITY" != stable ]; then
         note "aviso: fuente $REPO_TRUST/$REPO_STABILITY; no sustituye paquetes de termux-main sin selector $id#PAQUETE"
@@ -3085,6 +3468,10 @@ repo_disable() {
     for e in ${_REPO_ENABLED:-}; do [ "$e" = "$id" ] || new="$new $e"; done
     if [ "$new" = "${_REPO_ENABLED:-}" ]; then note "repositorio $id ya estaba deshabilitado"; return 0; fi
     _REPO_ENABLED=$new; repo_state_write
+    # Retira el registro indirecto del flake nativo y su substituter de
+    # nix.conf (bloque gestionado). Instalaciones/perfil/snapshots quedan.
+    write_source_flake_registry "$id" "" 2>/dev/null || true
+    repo_conf_remove_substituter "$id" 2>/dev/null || true
     note "repositorio $id deshabilitado; instalaciones, perfil, locks y snapshots se conservan"
 }
 # Selector repo#pkg para fuentes opt-in (no main); fail-closed si está
@@ -3243,9 +3630,19 @@ pkg_info() {
         fi
     fi
     profile_load || true
-    for p in "${_PROFILE_PATHS[@]}"; do
+    for _entry in "${_PROFILE_ENTRIES[@]}"; do
+        split_profile_entry "$_entry"
+        p=$_PE_PATH
         [ -n "$p" ] || continue
-        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$lookup_name" ]; then have=$p; break; fi
+        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$lookup_name" ]; then
+            if [ -n "$sel_id" ]; then
+                entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$p" || true
+                [ "$ENTRY_SOURCE_ID" = "$sel_id" ] || continue
+            elif entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$p"; then
+                sel_id=$ENTRY_SOURCE_ID
+            fi
+            have=$p; break
+        fi
     done
     printf 'nombre:    %s\n' "$lookup_name"
     if [ -n "$sel_id" ]; then
@@ -3262,17 +3659,28 @@ pkg_info() {
 }
 
 pkg_files() {
-    local name=${1-} path='' p lookup_name
+    local name=${1-} path='' p lookup_name sel_id=''
     [ -n "$name" ] || die "uso: pkg files PAQUETE"
     lookup_name=$name
     if repo_selector_resolve "$name"; then
         lookup_name=$REPO_SEL_PKG
         path=$REPO_SEL_PATH
+        sel_id=$REPO_SEL_ID
     fi
     profile_load || true
-    for p in "${_PROFILE_PATHS[@]}"; do
+    # Con selector, solo la entrada de esa fuente (homónimos en varias
+    # fuentes no se confunden). Sin selector: primera coincidencia histórica.
+    for _entry in "${_PROFILE_ENTRIES[@]}"; do
+        split_profile_entry "$_entry"
+        p=$_PE_PATH
         [ -n "$p" ] || continue
-        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$lookup_name" ]; then path=$p; break; fi
+        if resolve_package_name "$p" && [ "$PACKAGE_NAME" = "$lookup_name" ]; then
+            if [ -n "$sel_id" ]; then
+                entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$p" || true
+                [ "$ENTRY_SOURCE_ID" = "$sel_id" ] || continue
+            fi
+            path=$p; break
+        fi
     done
     [ -n "$path" ] || path=$(catalog_lookup "$name" || true)
     [ -n "$path" ] || die "no encontrado: $name"

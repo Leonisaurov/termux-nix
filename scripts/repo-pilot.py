@@ -108,8 +108,80 @@ def check_channel(config: dict, sid: str) -> dict:
     return src
 
 
+def full_seeds_for_source(pilots_path: Path, sid: str, catalog_dir: Path,
+                          arch: str) -> list[str]:
+    """Semillas = todo el paquete no-broken del manifiesto de la fuente.
+
+    El cierre inverso de cada paquete corrupto/broken se excluye en el plan
+    parcial: ningún paquete sano pasa a depender de uno corrupto. Usado por
+    el modo `full` (infraestructura general, no solo canarios del gate).
+    """
+    path = Path(catalog_dir) / "repos" / sid / "packages.json"
+    if not path.is_file():
+        raise PilotError(f"falta manifiesto {sid}; convierte con multirepo-catalog.py")
+    manifest = load_json(path, f"manifiesto {sid}")
+    names = sorted(n for n, p in manifest.items()
+                   if isinstance(p, dict) and not p.get("broken")
+                   and p.get("version") and p.get("sha256") and p.get("url"))
+    if not names:
+        raise PilotError(f"{sid}: sin paquetes convertibles en el manifiesto")
+    return names
+
+
+def reverse_closure_excluded(manifest: dict, bad: set[str]) -> set[str]:
+    """Nombres a excluir: los corruptos + todo lo que depende (directa o
+    transitivamente) de ellos dentro de la misma fuente."""
+    excluded = set(bad)
+    changed = True
+    while changed:
+        changed = False
+        for name, pkg in manifest.items():
+            if name in excluded or not isinstance(pkg, dict):
+                continue
+            deps = pkg.get("depends") or []
+            if any(d in excluded for d in deps):
+                excluded.add(name)
+                changed = True
+    return excluded
+
+
+def coverage_report(config: dict, plan: dict, catalog_dir: Path,
+                    manifest: dict | None = None) -> dict:
+    """Cobertura exacta de una fuente: upstream, convertidos, en el plan,
+    main_deps, rotos excluidos (TUR parcial) y pendientes de plan."""
+    sid = plan["source"]
+    src = config.get("sources", {}).get(sid, {})
+    if manifest is None:
+        p = Path(catalog_dir) / "repos" / sid / "packages.json"
+        manifest = load_json(p, f"manifiesto {sid}") if p.is_file() else {}
+    upstream = len(manifest)
+    broken = sorted(n for n, pk in manifest.items()
+                    if isinstance(pk, dict) and pk.get("broken"))
+    planned = sorted(e["name"] for e in plan.get("closure", []))
+    excluded = sorted(set(plan.get("excluded", [])) - set(planned))
+    bad = sorted(set(broken) | set(excluded))
+    pending = sorted(set(manifest) - set(planned) - set(bad))
+    return {
+        "schema": 1,
+        "source": sid,
+        "arch": plan.get("arch"),
+        "abi": src.get("abi"),
+        "upstream": upstream,
+        "converted": upstream - len(broken),
+        "broken": broken,
+        "in_plan": planned,
+        "plan_count": len(planned),
+        "main_deps": len(plan.get("main_deps", [])),
+        "excluded_reverse_closure": excluded,
+        "incompatible_or_corrupt": bad,
+        "pending": pending,
+        "pending_count": len(pending),
+    }
+
+
 def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
-               gate: str, arch: str) -> dict:
+               gate: str, arch: str, seeds_override: list[str] | None = None,
+               partial: bool = False) -> dict:
     rs = _load_repo_sources()
     config = rs.load_config(config_path, check_keys=True)
     spec = load_gate(pilots_path, gate)
@@ -142,10 +214,30 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
 
     target = manifests[sid]
     main = manifests["termux-main"]
+    seeds = list(seeds_override) if seeds_override is not None else list(spec["seeds"])
+    # Modo parcial (TUR resistente a errores parciales): se aíslan los
+    # paquetes corruptos/broken del índice (p. ej. agg con SHA256 discrepante
+    # detectado en prefetch) junto con su cierre inverso, sin bloquear los
+    # paquetes independientes con procedencia y hashes correctos. El rechazo
+    # criptográfico se mantiene: jamás se sustituye un hash a mano.
+    excluded: set[str] = set()
+    broken_seeds: list[str] = []
+    if partial:
+        bad = {n for n in seeds
+               if n in target and isinstance(target.get(n), dict)
+               and target[n].get("broken")}
+        if bad:
+            excluded = reverse_closure_excluded(target, bad)
+            broken_seeds = sorted(bad)
+            seeds = [s for s in seeds if s not in excluded]
+            if not seeds:
+                raise PilotError(
+                    f"{sid}: modo parcial sin semillas sanas tras aislar "
+                    f"{', '.join(sorted(bad))}")
     closure: dict[str, dict] = {}
     main_deps: dict[str, dict] = {}
     queue: list[tuple[str, str]] = []
-    for seed in spec["seeds"]:
+    for seed in seeds:
         if seed not in target:
             raise PilotError(f"{sid}: semilla {seed!r} no está en la fuente")
         queue.append((sid, seed))
@@ -157,8 +249,15 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
             if pkg is None:
                 raise PilotError(f"{sid}: dependencia ausente {name!r}")
             if pkg.get("broken"):
+                if partial and name in excluded:
+                    continue
                 reasons = "; ".join(pkg.get("broken_reasons") or []) or "broken"
                 raise PilotError(f"{sid}: paquete {name!r} broken: {reasons}")
+            if partial and name in excluded:
+                # Dependencia sana que cuelga de un corrupto excluido: se
+                # salta (ya está en el cierre inverso); su dependiente
+                # tampoco debió encolarla (se filtró vía otra ruta).
+                continue
             if qualified in closure:
                 continue
             closure[qualified] = {
@@ -220,13 +319,17 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
         "snapshot": repo_meta["snapshot"],
         "index_sha256": repo_meta["source"]["index_sha256"],
         "verification": repo_meta.get("verification", ""),
-        "seeds": list(spec["seeds"]),
+        "seeds": seeds,
         "closure": [closure[k] for k in sorted(closure)],
         "main_deps": [main_deps[k] for k in sorted(main_deps)],
+        "excluded": sorted(excluded),
+        "broken_seeds": broken_seeds,
+        "partial": bool(partial),
         "counts": {
-            "seeds": len(spec["seeds"]),
+            "seeds": len(seeds),
             "repo_packages": len(closure),
             "main_deps": len(main_deps),
+            "excluded": len(excluded),
         },
     }
 
@@ -508,6 +611,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--arch", required=True, choices=("x86_64", "aarch64"))
     p.add_argument("--out", type=Path)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--full", action="store_true",
+                   help="semillas = todo el repo convertido (infra general, no solo gate)")
+    p.add_argument("--partial", action="store_true",
+                   help="aislar paquetes corruptos/broken y su cierre inverso (TUR)")
+
+    p = sub.add_parser("coverage", help="informe de cobertura exacta por fuente")
+    p.add_argument("--catalog-dir", required=True, type=Path)
+    p.add_argument("--plan", required=True, type=Path)
+    p.add_argument("--out", type=Path)
+    p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("export-tsv", help="genera catalog-<arch>.tsv por fuente")
     p.add_argument("--plan", required=True, type=Path)
@@ -533,8 +646,18 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         if args.cmd == "plan":
-            plan = build_plan(Path(args.config), Path(args.pilots),
-                              args.catalog_dir, args.gate, args.arch)
+            if args.full:
+                spec = load_gate(Path(args.pilots), args.gate)
+                seeds = full_seeds_for_source(Path(args.pilots),
+                                              spec["source"],
+                                              args.catalog_dir, args.arch)
+                plan = build_plan(Path(args.config), Path(args.pilots),
+                                  args.catalog_dir, args.gate, args.arch,
+                                  seeds_override=seeds, partial=args.partial)
+            else:
+                plan = build_plan(Path(args.config), Path(args.pilots),
+                                  args.catalog_dir, args.gate, args.arch,
+                                  partial=args.partial)
             if args.out:
                 args.out.parent.mkdir(parents=True, exist_ok=True)
                 tmp = args.out.with_name(args.out.name + f".tmp.{os.getpid()}")
@@ -547,6 +670,24 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"plan {plan['gate']} {plan['source']} {plan['arch']}: "
                       f"{plan['counts']['repo_packages']} paquetes, "
                       f"{plan['counts']['main_deps']} deps main -> {args.out}")
+            return 0
+        if args.cmd == "coverage":
+            rs = _load_repo_sources()
+            config = rs.load_config(Path(args.config), check_keys=True)
+            plan = load_json(args.plan, "plan")
+            rep = coverage_report(config, plan, args.catalog_dir)
+            if args.out:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                tmp = args.out.with_name(args.out.name + f".tmp.{os.getpid()}")
+                tmp.write_text(json.dumps(rep, indent=2, sort_keys=True) + "\n",
+                               encoding="utf-8")
+                os.replace(tmp, args.out)
+            print(json.dumps(rep, indent=2, sort_keys=True) if args.json
+                  else f"cobertura {rep['source']}/{rep['arch']}: "
+                       f"upstream={rep['upstream']} convertidos={rep['converted']} "
+                       f"plan={rep['plan_count']} main_deps={rep['main_deps']} "
+                       f"incompatibles={len(rep['incompatible_or_corrupt'])} "
+                       f"pendientes={rep['pending_count']}")
             return 0
         if args.cmd == "manifest":
             res = build_manifest(args.catalog_dir, args.plan, args.out_dir)

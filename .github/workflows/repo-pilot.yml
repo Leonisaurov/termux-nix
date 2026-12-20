@@ -25,6 +25,15 @@ on:
         description: "Tras build: firmar catálogo y publicar en Release repo-pilots"
         type: boolean
         default: false
+      mode:
+        description: "Alcance: gate (canarios) o full (todo el repo convertido)"
+        type: choice
+        options: [gate, full]
+        default: gate
+      partial:
+        description: "Aislar paquetes corruptos y su cierre inverso (TUR) sin bloquear sanos"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,9 +83,13 @@ jobs:
       - name: Plan de cierre del gate
         run: |
           set -euo pipefail
-          python3 scripts/repo-pilot.py plan --catalog-dir catalog \
-            --gate "${{ inputs.gate }}" --arch "${{ inputs.arch }}" \
-            --out plan.json --json > plan.stdout.json
+          plan_args=(--catalog-dir catalog --gate "${{ inputs.gate }}" \
+            --arch "${{ inputs.arch }}" --out plan.json --json)
+          [ "${{ inputs.mode }}" = full ] && plan_args+=(--full)
+          [ "${{ inputs.partial }}" = true ] && plan_args+=(--partial)
+          python3 scripts/repo-pilot.py plan "${plan_args[@]}" > plan.stdout.json
+          python3 scripts/repo-pilot.py coverage --catalog-dir catalog \
+            --plan plan.json --out coverage.json || true
           python3 - <<'PY'
           import json
           p = json.load(open("plan.json"))
@@ -155,9 +168,13 @@ jobs:
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
             --source "termux-main,$src" --out-dir catalog
-          python3 scripts/repo-pilot.py plan --catalog-dir catalog \
-            --gate "${{ inputs.gate }}" --arch "$arch" \
-            --out plan.json --json > /dev/null
+          plan_args=(--catalog-dir catalog --gate "${{ inputs.gate }}" --arch "$arch" \
+            --out plan.json --json)
+          [ "${{ inputs.mode }}" = full ] && plan_args+=(--full)
+          [ "${{ inputs.partial }}" = true ] && plan_args+=(--partial)
+          python3 scripts/repo-pilot.py plan "${plan_args[@]}" > /dev/null
+          python3 scripts/repo-pilot.py coverage --catalog-dir catalog \
+            --plan plan.json --out coverage.json || true
 
       - name: Manifiesto combinado del cierre
         run: |
@@ -179,6 +196,24 @@ jobs:
             cp keys/cache-public.key "$RUNNER_TEMP/expected-public.key"
           fi
           mkdir -p out
+          # Inventario firmado previo de la fuente (si ya hay publicación):
+          # build-catalog lo usa como fachada/semilla para NO recomprimir
+          # ni reconstruir NAR ya publicados (mismo pipeline incremental que
+          # main vía prepare-remote-inventory/cache-inventory). Fail-closed
+          # si el inventario está firmado pero no verifica.
+          inv_args=()
+          src="${{ steps.cfg.outputs.source }}"
+          if gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/prev" --clobber \
+              --pattern "inventory-$src-$arch.json" \
+              --pattern "inventory-$src-$arch.json.sig" 2>/dev/null; then
+            inv_args=(--remote-inventory "$RUNNER_TEMP/prev/inventory-$src-$arch.json" \
+              --remote-inventory-sig "$RUNNER_TEMP/prev/inventory-$src-$arch.json.sig" \
+              --remote-inventory-pubkey "$PWD/keys/catalog-metadata.pub.pem")
+            echo "inventario previo firmado de $src/$arch reutilizado (sin recomprimir)"
+          else
+            echo "sin inventario previo de $src/$arch (primera publicación o lote nuevo)"
+          fi
           scripts/build-catalog.sh \
             --arch "$arch" \
             --manifest-dir manifest \
@@ -187,6 +222,7 @@ jobs:
             --state-file out/catalog-state-$arch.json \
             --failed-file out/catalog-failed-$arch.tsv \
             --max-packages 100 --max-jobs 2 --prefetch-jobs 4 \
+            "${inv_args[@]}" \
             "${key_args[@]}"
           echo "== fallidos: $(wc -l < out/catalog-failed-$arch.tsv 2>/dev/null || echo 0)"
           cat out/batch.env
@@ -221,6 +257,30 @@ jobs:
           nix copy --to "file://$PWD/repo-cache" -- $paths
           test -n "$(find repo-cache -name '*.narinfo' -o -name '*.nar.*' -o -name '*.nar' | head -1)"
 
+      - name: Flake nativo firmado por fuente (M21)
+        if: ${{ inputs.publish }}
+        env:
+          META_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          src="${{ steps.cfg.outputs.source }}"
+          nix_bin="$(ls -d /nix/store/*-nix-2.36.0/bin/nix | head -1)"
+          [ -n "${META_KEY:-}" ] || { echo "falta el secret de metadatos; flake abortado" >&2; exit 1; }
+          printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"; chmod 600 "$RUNNER_TEMP/meta.key"
+          mkdir -p source-flake-out
+          python3 scripts/gen-source-flake.py --source "$src" --arch "$arch" \
+            --packages-json manifest/packages.json \
+            --catalog-tsv "repos/$src/catalog-$arch.tsv" \
+            --out-dir source-flake-out/flake \
+            --key-file "$RUNNER_TEMP/meta.key" --nix "$nix_bin"
+          test -f "source-flake-out/termux-$src-flake.tar.gz"
+          test -f "source-flake-out/termux-$src-flake.tar.gz.sig"
+          # Verificación con la clave pública embarcada (misma que usa el cliente).
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in "source-flake-out/termux-$src-flake.tar.gz" \
+            -sigfile "source-flake-out/termux-$src-flake.tar.gz.sig" >/dev/null
+
       - name: Verificar firmas de la cache construida
         if: hashFiles('keys/cache-public.key') != ''
         run: |
@@ -239,8 +299,10 @@ jobs:
           if-no-files-found: error
           path: |
             plan.json
+            coverage.json
             paths.tsv
             manifest/manifest-report.json
+            source-flake-out/**/*
             out/batch.env
             out/public.key
             out/trusted-public-keys.txt
@@ -285,15 +347,46 @@ jobs:
             -rawin -in "$tsv" -sigfile "$tsv.sig" >/dev/null
           cp "$tsv" "catalog-$src-$arch.tsv"
           cp "$tsv.sig" "catalog-$src-$arch.tsv.sig"
+          # Flake nativo firmado por fuente (obligatorio en publish M21):
+          # sin él el cliente seguiría solo por store path y no habría
+          # nix search/build/run/shell reales por fuente.
+          test -f "source-flake-out/termux-$src-flake.tar.gz" \
+            || { echo "falta el flake por fuente del artefacto; publicación abortada" >&2; exit 1; }
+          cp "source-flake-out/termux-$src-flake.tar.gz" "termux-$src-flake.tar.gz"
+          cp "source-flake-out/termux-$src-flake.tar.gz.sig" "termux-$src-flake.tar.gz.sig"
+          # Inventario firmado por fuente (incremental, Pages ligero): se
+          # construye desde los narinfos del lote y se firma; la próxima
+          # corrida lo reutiliza como fachada para no recomprimir NAR.
+          python3 scripts/cache-inventory.py build --index-dir out/cache \
+            --arch "$arch" --out "inventory-$src-$arch.json" >/dev/null
+          bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "inventory-$src-$arch.json"
+          python3 scripts/cache-inventory.py verify \
+            --inventory "inventory-$src-$arch.json" \
+            --sig "inventory-$src-$arch.json.sig" \
+            --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null
           tar -czf "narinfo-index-$src-$arch.tar.gz" -C out/cache .
+          # Delta incremental: si la publicación previa ya trae este NAR, no
+          # se recomprime ni se resube (cleanup-cache deja solo lo nuevo).
+          delta_dir="delta-cache"
+          mkdir -p "$delta_dir"
+          if gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/prevpub" --clobber \
+              --pattern "inventory-$src-$arch.json" \
+              --pattern "inventory-$src-$arch.json.sig" 2>/dev/null; then
+            python3 scripts/cache-inventory.py cleanup-cache \
+              --cache-dir repo-cache --arch "$arch" \
+              --inventory "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json" 2>/dev/null || true
+          fi
           tar -czf "repo-cache-$src-$arch.tar.gz" -C repo-cache . 2>/dev/null || \
             { echo "falta repo-cache/ del artefacto de build" >&2; exit 1; }
           gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create repo-pilots --repo "$GITHUB_REPOSITORY" \
               --title "Pilots por fuente (M21)" \
-              --notes "Catálogos firmados por fuente, narinfos y NARs de los gates piloto. No sustituye catalog-cache ni nar-<arch> de main."
+              --notes "Catálogos firmados por fuente, flakes nativos, inventarios y NARs (delta incremental). No sustituye catalog-cache ni nar-<arch> de main."
           gh release upload repo-pilots \
             "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig" \
+            "termux-$src-flake.tar.gz" "termux-$src-flake.tar.gz.sig" \
+            "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
             "narinfo-index-$src-$arch.tar.gz" "repo-cache-$src-$arch.tar.gz" \
             --repo "$GITHUB_REPOSITORY" --clobber
-          echo "publicado: $src/$arch en Release repo-pilots"
+          echo "publicado: $src/$arch en Release repo-pilots (flake + inventario + delta)"

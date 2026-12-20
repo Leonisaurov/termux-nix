@@ -59,9 +59,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | remote | canaries | repofull'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | remote | canaries | repofull | m21migration'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, remote, canaries, repofull]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, remote, canaries, repofull, m21migration]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -78,6 +78,10 @@ on:
       m19_release_tag:
         description: 'Release del bootstrap m19 para mode=uxmigration (default m19)'
         default: 'm19'
+        required: false
+      m20_release_tag:
+        description: 'Release estable M20 para mode=m21migration (default v0.2.2-m20)'
+        default: 'v0.2.2-m20'
         required: false
       m15_pages_url:
         description: 'URL base alternativa SOLO para M15 (vacío: Pages oficial; p. ej. assets de una release prerelease). No afecta a uxmigration.'
@@ -829,6 +833,29 @@ jobs:
             files/usr/bin/bash files/home/android-ux-migration.sh \
             | tee "$RUNNER_TEMP/uxmigration.log"
 
+      - name: Run M21 migration from M20 inside Termux
+        if: inputs.mode == 'm21migration'
+        env:
+          M20_RELEASE_TAG: ${{ inputs.m20_release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          # Producto distribuido real: instala bootstrap M20 oficial y
+          # actualiza a M21 con pkg update/upgrade contra Pages (sin copiar
+          # el gestor del checkout). Si el canal M21 aún no publica gestor
+          # nuevo, falla cerrado aquí (no es verde falso).
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "M20_RELEASE_TAG=${M20_RELEASE_TAG:-v0.2.2-m20}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-m21-migration.sh \
+            | tee "$RUNNER_TEMP/m21migration.log"
+
       - name: Run full integration inside Termux (normal install + matrix)
         if: inputs.mode == 'full'
         env:
@@ -1242,6 +1269,7 @@ jobs:
             ${{ runner.temp }}/bench.log
             ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/uxmigration.log
+            ${{ runner.temp }}/m21migration.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/canaries.log

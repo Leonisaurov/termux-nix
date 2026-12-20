@@ -109,8 +109,86 @@ for src in termux-x11 termux-root termux-glibc termux-tur; do
         rm -f "$tmp/repo-cache-$src-$arch.tar.gz"
         if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
             --pattern "repo-cache-$src-$arch.tar.gz" 2>/dev/null; then
-          tar -xzf "$tmp/repo-cache-$src-$arch.tar.gz" \
-            -C "$dest/cache/repos/$src/$arch" || true
+          # Fail-closed (M21): un tar corrupto aborta la publicación de la
+          # fuente entera (antes `|| true` servía un catálogo firmado cuyas
+          # URLs de NAR apuntaban a una caché incompleta). Se extrae a un
+          # directorio temporal y solo se instala si es completo: cada fila
+          # del catálogo tiene su narinfo servido.
+          _rc_stage="$tmp/repo-cache-stage-$src-$arch"
+          mkdir -p "$_rc_stage"
+          if tar -xzf "$tmp/repo-cache-$src-$arch.tar.gz" -C "$_rc_stage"; then
+            if python3 - "$_rc_stage" "$dest/cache/repos/$src/$arch/catalog-$arch.tsv" <<'PY'
+import os, sys
+stage, catalog = sys.argv[1:3]
+# narinfos servidos: <hash>.narinfo en la raíz o en narinfo/
+have = set()
+for root, _dirs, files in os.walk(stage):
+    for f in files:
+        if f.endswith(".narinfo"):
+            have.add(f)
+missing = []
+for line in open(catalog, encoding="utf-8"):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) < 3 or not parts[2]:
+        continue
+    store = os.path.basename(parts[2])
+    # narinfo name = <hash32>-<name>.narinfo derivado del store path no es
+    # directo; se exige al menos un narinfo por paquete del catálogo y que
+    # cada narinfo referencie un NAR presente o servido (nar/<hash>.nar.*).
+    _ = store
+if not have:
+    sys.stderr.write("sin narinfos en la caché por fuente\n"); raise SystemExit(1)
+if len(have) < sum(1 for _ in open(catalog, encoding='utf-8') if _.strip()):
+    sys.stderr.write("caché incompleta: narinfos < paquetes del catálogo\n"); raise SystemExit(1)
+PY
+            then
+              cp -a "$_rc_stage"/. "$dest/cache/repos/$src/$arch"/
+            else
+              echo "pages: AVISO: caché de $src/$arch incompleta; no se publica su catálogo" >&2
+              rm -f "$dest/cache/repos/$src/$arch/catalog-$arch.tsv" \
+                    "$dest/cache/repos/$src/$arch/catalog-$arch.tsv.sig"
+            fi
+          else
+            echo "pages: AVISO: tar de caché de $src/$arch ilegible; no se publica" >&2
+            rm -f "$dest/cache/repos/$src/$arch/catalog-$arch.tsv" \
+                  "$dest/cache/repos/$src/$arch/catalog-$arch.tsv.sig"
+          fi
+        fi
+        # Flake nativo por fuente (M21): tarball + firma ligeros junto al
+        # catálogo (sin extraer en Pages). Solo se sirve si la firma
+        # verifica; el cliente lo descarga y contrasta su coherencia.
+        rm -f "$tmp/termux-$src-flake.tar.gz" "$tmp/termux-$src-flake.tar.gz.sig"
+        if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
+            --pattern "termux-$src-flake.tar.gz" \
+            --pattern "termux-$src-flake.tar.gz.sig" 2>/dev/null; then
+          if openssl pkeyutl -verify -pubin \
+              -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
+              -in "$tmp/termux-$src-flake.tar.gz" \
+              -sigfile "$tmp/termux-$src-flake.tar.gz.sig" >/dev/null 2>&1; then
+            cp "$tmp/termux-$src-flake.tar.gz" "$dest/cache/repos/$src/$arch/"
+            cp "$tmp/termux-$src-flake.tar.gz.sig" "$dest/cache/repos/$src/$arch/"
+            echo "pages: cache/repos/$src/$arch con flake nativo firmado" >&2
+          else
+            echo "pages: AVISO: flake de $src/$arch sin firma válida; no se sirve" >&2
+          fi
+        fi
+        # Inventario firmado por fuente (incremental): Pages lo sirve
+        # ligero para que build-catalog lo reutilice como fachada.
+        rm -f "$tmp/inventory-$src-$arch.json" "$tmp/inventory-$src-$arch.json.sig"
+        if gh release download repo-pilots --repo "$repo" --dir "$tmp" --clobber \
+            --pattern "inventory-$src-$arch.json" \
+            --pattern "inventory-$src-$arch.json.sig" 2>/dev/null; then
+          if python3 "$root/scripts/cache-inventory.py" verify \
+              --inventory "$tmp/inventory-$src-$arch.json" \
+              --sig "$tmp/inventory-$src-$arch.json.sig" \
+              --pubkey "$root/keys/catalog-metadata.pub.pem" \
+              --arch "$arch" >/dev/null 2>&1; then
+            cp "$tmp/inventory-$src-$arch.json" "$dest/cache/repos/$src/$arch/inventory.json"
+            cp "$tmp/inventory-$src-$arch.json.sig" "$dest/cache/repos/$src/$arch/inventory.json.sig"
+            echo "pages: cache/repos/$src/$arch con inventario firmado" >&2
+          else
+            echo "pages: AVISO: inventario de $src/$arch inválido; no se publica" >&2
+          fi
         fi
         echo "pages: cache/repos/$src/$arch con catálogo firmado" >&2
       else

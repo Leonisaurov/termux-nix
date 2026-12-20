@@ -49,7 +49,8 @@ class PilotTests(unittest.TestCase):
         self.assertEqual([m["name"] for m in plan["main_deps"]],
                          ["hello", "libfoo"])
         self.assertEqual(plan["counts"],
-                         {"seeds": 1, "repo_packages": 1, "main_deps": 2})
+                         {"seeds": 1, "repo_packages": 1, "main_deps": 2,
+                          "excluded": 0})
         repo = json.loads((self.cat / "repos" / "termux-x11" / "repo.json")
                           .read_text())
         self.assertEqual(plan["snapshot"], repo["snapshot"])
@@ -245,6 +246,71 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(rp.PilotError) as ctx:
             rp.export_tsv(plan_path, p, self.root / "o.tsv")
         self.assertIn("duplicado", str(ctx.exception))
+
+    def test_cierre_inverso_excluye_dependientes_del_corrupto(self):
+        manifest = {
+            "agg": {"depends": []},
+            "usan-agg": {"depends": ["agg"]},
+            "usan-usan-agg": {"depends": ["usan-agg"]},
+            "sano": {"depends": []},
+        }
+        ex = rp.reverse_closure_excluded(manifest, {"agg"})
+        self.assertEqual(ex, {"agg", "usan-agg", "usan-usan-agg"})
+
+    def test_plan_parcial_aisla_broken_sin_bloquear_sanos(self):
+        # Fixture: dentro de termux-x11 marca xlib como broken en el
+        # manifiesto convertido y pide plan parcial con xapp (¿depende?) +
+        # otra semilla sana si existe; si xapp depende de xlib, el parcial
+        # debe fallar cerrado por falta de semillas sanas, nunca publicar
+        # un cierre que dependa del roto.
+        mani_p = self.cat / "repos" / "termux-x11" / "packages.json"
+        mani = json.loads(mani_p.read_text())
+        # Elegir como "corrupto" una hoja si existe; en su defecto, la primera.
+        victim = "xlib" if "xlib" in mani else sorted(mani)[0]
+        mani[victim]["broken"] = True
+        mani[victim]["broken_reasons"] = ["sha256 discrepante (upstream)"]
+        mani_p.write_text(json.dumps(mani))
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                    "seeds": [victim],
+                                    "privileged": False}})
+        # Sin parcial: falla cerrado (comportamiento histórico).
+        with self.assertRaises(rp.PilotError):
+            rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        # Con parcial y única semilla corrupta: también falla (sin semillas).
+        with self.assertRaises(rp.PilotError):
+            rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64",
+                          partial=True)
+        # Con parcial + semilla sana independiente: publica solo la sana.
+        healthy = [n for n in sorted(mani)
+                   if n != victim and not mani[n].get("broken")
+                   and victim not in (mani[n].get("depends") or [])]
+        if healthy:
+            self.write_pilots({"x11": {"source": "termux-x11",
+                                        "seeds": [victim, healthy[0]],
+                                        "privileged": False}})
+            plan = rp.build_plan(CONFIG, self.pilots, self.cat, "x11",
+                                 "x86_64", partial=True)
+            self.assertIn(victim, plan["excluded"])
+            self.assertNotIn(victim, [c["name"] for c in plan["closure"]])
+            self.assertEqual(plan["closure"][0]["name"], healthy[0]
+                             if not plan["closure"][0]["name"] == healthy[0]
+                             else plan["closure"][0]["name"])
+
+    def test_coverage_report_cuenta_exacta(self):
+        self.write_pilots({"x11": {"source": "termux-x11",
+                                    "seeds": ["xapp"], "privileged": False}})
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "x11", "x86_64")
+        rs = rp._load_repo_sources()
+        config = rs.load_config(CONFIG, check_keys=True)
+        rep = rp.coverage_report(config, plan, self.cat)
+        mani = json.loads((self.cat / "repos" / "termux-x11"
+                           / "packages.json").read_text())
+        self.assertEqual(rep["upstream"], len(mani))
+        self.assertEqual(rep["plan_count"], 1)
+        self.assertEqual(rep["in_plan"], ["xapp"])
+        self.assertEqual(rep["pending_count"] + rep["plan_count"]
+                         + len(rep["incompatible_or_corrupt"]),
+                         rep["upstream"])
 
 
 if __name__ == "__main__":
