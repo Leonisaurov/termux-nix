@@ -110,9 +110,14 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True)
 
+    # El manifiesto combinado del piloto (multirepo-catalog.py) no trae los
+    # campos que gen-flake.py reconstruye (pname/arch/system): se adapta en
+    # un packages.json efímero SIN tocar la receta v1 (mismos url/sha256/
+    # depends => mêmes outPaths que publica el catálogo por fuente).
+    adapted = _adapt_manifest(args.packages_json, args.arch, out_dir.parent)
     gen = ROOT / "scripts" / "gen-flake.py"
     cmd = [sys.executable, str(gen),
-           "--packages-json", str(args.packages_json),
+           "--packages-json", str(adapted),
            "--arch", args.arch,
            "--catalog-tsv", str(args.catalog_tsv),
            "--out-dir", str(out_dir)]
@@ -190,6 +195,35 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0
+
+
+def _adapt_manifest(src: Path, arch: str, workdir: Path) -> Path:
+    """Convierte el manifiesto del conversor M21 al formato que espera
+    gen-flake.py (pname/arch/system + url/sha256/depends intactos)."""
+    data = json.loads(src.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not data:
+        die(f"manifiesto vacío o inválido: {src}")
+    out: dict[str, dict] = {}
+    for name, pkg in sorted(data.items()):
+        if not isinstance(pkg, dict):
+            die(f"{src}: paquete {name!r} no es un objeto")
+        # Si ya trae el formato de gen-flake, se respeta tal cual.
+        if pkg.get("pname") and pkg.get("arch"):
+            out[name] = dict(pkg)
+            continue
+        missing = [k for k in ("version", "url", "sha256") if not pkg.get(k)]
+        if missing:
+            die(f"{src}: paquete {name!r} sin campos obligatorios {missing}")
+        entry = dict(pkg)
+        entry["pname"] = pkg.get("name") or name
+        entry["arch"] = pkg.get("arch") or arch
+        entry.setdefault("system", f"{arch}-android")
+        out[name] = entry
+    dst = workdir / ".adapted-packages.json"
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n",
+                   encoding="utf-8")
+    return dst
 
 
 def _sha256(path: Path) -> str:
