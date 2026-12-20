@@ -128,6 +128,33 @@ def full_seeds_for_source(pilots_path: Path, sid: str, catalog_dir: Path,
     return names
 
 
+def known_bad_names(spec: dict, manifest: dict) -> set[str]:
+    """Paquetes con hash de artefacto discrepante conocido (declarativo).
+
+    Solo cuentan si el manifiesto actual coincide EXACTAMENTE con lo
+    declarado (`name`, `version` si se declara e `index_sha256`): si
+    upstream corrige el índice, el sha256 deja de coincidir y el paquete
+    vuelve a entrar en el plan sin tocar esta lista. Jamás se sustituye
+    un hash: el paquete se excluye, no se repara.
+    """
+    bad: set[str] = set()
+    for entry in spec.get("known_bad") or []:
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        pkg = manifest.get(name) if isinstance(name, str) else None
+        if not isinstance(pkg, dict):
+            continue
+        want_sha = entry.get("index_sha256")
+        if want_sha and pkg.get("sha256") != want_sha:
+            continue  # índice corregido o distinto: caduca la exclusión
+        want_ver = entry.get("version")
+        if want_ver and pkg.get("version") != want_ver:
+            continue
+        bad.add(name)
+    return bad
+
+
 def reverse_closure_excluded(manifest: dict, bad: set[str]) -> set[str]:
     """Nombres a excluir: los corruptos + todo lo que depende (directa o
     transitivamente) de ellos dentro de la misma fuente."""
@@ -226,6 +253,10 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
         bad = {n for n in seeds
                if n in target and isinstance(target.get(n), dict)
                and target[n].get("broken")}
+        # Hash de artefacto discrepante conocido (agg/TUR): `broken` del
+        # conversor no lo cubre (es estructural); se aísla por la lista
+        # declarativa known_bad ligada al sha256 del índice vigente.
+        bad |= (known_bad_names(spec, target) & set(seeds))
         if bad:
             excluded = reverse_closure_excluded(target, bad)
             broken_seeds = sorted(bad)

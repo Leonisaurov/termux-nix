@@ -24,6 +24,14 @@
       "source": "termux-tur",
       "seeds": ["afio", "agg", "ansiweather"],
       "privileged": false,
+      "known_bad": [
+        {
+          "name": "agg",
+          "version": "1.3.0",
+          "index_sha256": "887fc5b1d097e7b2d39aa1ea3e2b0611e2820c0cfc2e658b2657e3406a19efd1",
+          "reason": "El índice APT de TUR declara este SHA256 pero el .deb real descargado hashea distinto (deriva upstream verificada); se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice, el sha256 dejará de coincidir y la exclusión caduca."
+        }
+      ],
       "notes": "Canarios de TUR stable con y sin dependencias de termux-main; nunca sustituyen a main."
     }
   }
