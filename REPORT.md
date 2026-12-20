@@ -81,10 +81,23 @@ store paths, locks, firmas ni releases NAR.
   sin cambios: `pendientes=0`, build 212 ms sin construir, 0 NAR publicados,
   assets sin cambios (solo `checkpoint-state`/`metrics`); fix `81f2bba`
   (`seed --upstream-inventory`) evita re-pendientes de deps de main.
-- **glibc x86_64 iniciado** (`mode=full`, `partial=true`, lote 5):
-  closure 407, 7 aislados por `broken` (`libpulse-glibc` y estáticos);
-  lote 5/5, inventario 11, catálogo 11 filas, pendientes 396, shard 1;
-  plan sin `partial` falla cerrado como se esperaba.
+- **glibc x86_64 cerrado**: closure 407, 7 aislados por `broken`
+  (`libpulse-glibc` y estáticos); lotes 5, 15, 25 (23 fallidos por Pages
+  desactualizado, reintentados 25/25), 50, 100 y 183 → **407/407 paths**,
+  catálogo **407 filas, pendientes 0**, shards 1-7, export final
+  `ecaa75c6…dc18`; run 18 `50608132030` y Pages `50609630276` success.
+  Regla operativa: desplegar Pages tras cada piloto antes del lote
+  siguiente. Plan sin `partial` falla cerrado como se esperaba.
+- **TUR x86_64**: plan 504 paquetes (upstream 662, convertidos 537,
+  main_deps 253, excluidos 158) falló cerrado en el manifiesto por 30
+  colisiones de nombres TUR/main (110 totales). Fix `509045c`: main viaja
+  como `termux-main/<nombre>` con `depends` reescrito vía
+  `depends_qualified`; identidades de store path sin cambios; tests 61 OK;
+  manifiesto local 879 claves y 0 deps ausentes. Run 20 `50610596671`
+  despachado (lote 50, `partial=true`); run 20 falló cerrado en prefetch
+  por 404 upstream de `ca-certificates`/`ca-certificates-java` (assets
+  ausentes en el Release `0.1` de TUR), aislados en `known_bad` (plan TUR
+  488, excluidos 174).
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

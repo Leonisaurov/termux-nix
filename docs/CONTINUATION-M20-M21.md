@@ -909,3 +909,158 @@ personales.
   publicados. Medido: 5 paquetes glibc ≈ 25 s de build (setup ~2 min de
   Actions). Siguiente lote glibc: 15 paquetes (`max_packages=15`), después
   subir según tiempos.
+
+
+## Sesión 16 (2026-12-20) — glibc x86_64 lotes 2-4, causa raíz de libacl y Pages
+
+- **Run 13** `50605599301` **success** (glibc/x86_64, lote 15, commit
+  `874e11f`): seed `done=62 kept_from_prev=62`; select `catalog 407 done 26
+  pending 381 batch 15` (`brotli-glibc`…`giflib-utils-glibc`); 15/15, 0
+  fallidos, `new_paths=15`, `closure_paths=21`, `cache_nar_file_bytes=59323228`,
+  `total_ms=68989` (sign-export 59056, realise 4486, prefetch 3554); shard 2
+  con 15 NAR; inventario 26; catálogo 26 filas, pendientes 381; export sha256
+  `1a9369b7…c0af0`; 14 metadatos.
+- **Run 14** `50605948286` **success** (glibc/x86_64, lote 25): seed
+  `done=77 kept_from_prev=77`; select batch 25; **23/25**, fallidos
+  `libacl-glibc` y `libacl-glibc-static`; `new_paths=23`, `closure_paths=29`,
+  `total_ms=34355`; shard 3 con 23 NAR; inventario 49; catálogo 49 filas,
+  pendientes 358; export sha256 `f2148cb3…2f8a`; 14 metadatos.
+  **Causa raíz**: el lote instanció `attr-glibc` (fachada de shard 1 ya
+  publicada en el inventario firmado) pero Pages aún no tenía desplegados los
+  shards de glibc (último deploy `50604442221` era de root/08:55). El
+  substituter de Pages devolvía 404 para el narinfo de `attr-glibc`
+  (`z5a0zc…`), así que Nix intentó construir la fachada y falló en cascada
+  (`Cannot build attr-glibc.drv: Reason: 1 dependency failed` →
+  `libacl-glibc` y `libacl-glibc-static`). No es incompatibilidad del paquete
+  ni bug de reutilización: la publicación incluye los shards en el Release,
+  pero **el deploy de Pages es parte del flujo y debe despacharse tras cada
+  piloto antes del siguiente lote**.
+- **Pages `50606513649` success** tras run 14: narinfo de `attr-glibc`
+  responde 200 en `cache/repos/termux-glibc/x86_64`.
+- **Run 15** `50606690964` **success** (glibc/x86_64, lote 25,
+  `retry_failed=true`): seed `done=100`, `failed_kept=2`, `kept_from_prev=100`,
+  `pending_estimate=356`; select incluye `libacl-glibc` y
+  `libacl-glibc-static` primero y luego 23 nuevos; **25/25, 0 fallidos**,
+  `new_paths=25`, `closure_paths=32`, `cache_nar_file_bytes=15926596`,
+  `total_ms=27474` (prefetch 9606, realise 5604, sign-export 11831); publish
+  base acumulada 49 → 74 narinfos, `narinfos_new=25`, `nars_new=25`, **shard
+  4** con 25 NAR, inventario acumulado **74 paths**; catálogo **74 filas,
+  pendientes 333**; export sha256 `d596585f…c91c3c`; `checkpoint-failed`
+  vacío → `# sin fallidos`; 14 metadatos. Siguiente lote: `max_packages=50`
+  (medido: 25 paquetes ≈ 27 s de build; el coste dominante es el setup de
+  Actions ~2 min por run).
+- **Run 16** `50607160051` **success** (glibc/x86_64, lote 50,
+  Pages `50607000494` success antes): seed `done=125 kept_from_prev=125`;
+  select `catalog 407 done 74 pending 333 batch 50`; **50/50**, 0 fallidos,
+  `new_paths=50`, `closure_paths=61`, `cache_nar_file_bytes=31086524`,
+  `total_ms=36769` (prefetch 11818, realise 6714, sign-export 16392); shard
+  **5** con 50 NAR; inventario **124**; catálogo **124 filas, pendientes
+  283**; export sha256 `a490143c…6144`; 12 metadatos.
+- **Run 17** `50607597057` **success** (glibc/x86_64, lote 100,
+  Pages `50607448419` success antes): select `done 124 pending 283 batch
+  100`; **100/100**, 0 fallidos, `new_paths=100`, `closure_paths=129`,
+  `cache_nar_file_bytes=49016460`, `total_ms=53641` (prefetch 18177, realise
+  10908, sign-export 22618); shard **6** con 100 NAR; inventario **224**;
+  catálogo **224 filas, pendientes 183**; export sha256 `6d15fa18…d338`;
+  12 metadatos. Con 100 paquetes el build sigue en ~54 s: el cuello es el
+  setup de Actions y el deploy de Pages, no la conversión.
+- **Análisis TUR (excluidos 157, sin cambios de código todavía)**:
+  `report.json` de TUR tiene 661 paquetes, 124 `broken_packages`, 157
+  excluidos = 124 broken + 33 no-broken en cierre inverso. 115 de los 124
+  broken tienen `unresolved_groups` (58 deps únicas ausentes; las principales
+  son de x11: `sdl2` 37, `libxkbcommon` 22, `sdl2-mixer` 17, `electron43` 17,
+  `sdl2-image` 17, `sdl2-compat` 14, `gtk3` 13, `sdl2-ttf` 13,
+  `hicolor-icon-theme` 13, `xdg-utils` 12, `glew`/`glu` 10, `libevdev` 9,
+  `sdl` 8, `gtk4`/`libadwaita` 5…). Los 9 broken sin deps ausentes son
+  `flang-16`, `gcc-9..12`, `libllvm-16-static`, `python-scipy-static`,
+  `rust-nightly-wasm32-unknown-unknown`, `wcslib-static`. El workflow convierte
+  solo `termux-main,$src` y `repo-pilot.py plan` solo acepta dependencias de
+  la fuente o de `termux-main` (cualquier otra fuente permitida por
+  `repos.json` — p. ej. `termux-x11` para TUR — terminaría como missing y
+  broken). Para incorporar deps x11 legítimas de TUR hace falta soporte de
+  cierre multi-fuente en `plan`/publicación o convertir y publicar
+  `termux-x11` como fuente previa y extender `depends_qualified`; queda como
+  hito siguiente. Variantes TUR (`continuous`, `multilib`, `on-device`,
+  `hacking`, `nightly`) están en `repos.json` con `sync=true`, sin gates en
+  `pilots.json`; Pacman (`termux-pacman-*`) tiene `sync=false` (`cgct`
+  `usable_on_device=false`) y requiere adaptador/decision de alcance.
+- **Run 18** `50608132030` **success** (glibc/x86_64, lote final 183,
+  Pages `50607942995` success antes): select `done 224 pending 183 batch
+  183`; **183/183**, 0 fallidos, `new_paths=183`, `nars_new=183`, **shard 7**
+  con 183 NAR, inventario acumulado **407 paths**, catálogo **407 filas,
+  pendientes 0**, export sha256
+  `ecaa75c6ec8725a294a1edf3cf74715bf982dfef7287cf1c063357f19da8dc18`, 12
+  metadatos. Pages `50609630276` **success**.
+- **glibc x86_64 CERRADO**: 407/407 paths publicados y firmados en shards
+  1-7; 7 excluidos `broken` (`assimp-glibc-static`,
+  `gcc-libs-dev-glibc32-static`, `libopus-glibc-static`,
+  `libpam-glibc-static`, `libpulse-glibc`, `pulseaudio-glibc`,
+  `spirv-llvm-translator-glibc-static`); plan sin `partial` sigue fallando
+  cerrado por `libpulse-glibc`. Evidencia logs: `/tmp/opencode/glibcbatch1..7`
+  (la descarga del artefacto del lote 183 falló por cuota de `/tmp`; el log
+  del run sí está).
+
+## Sesión 17 (2026-12-20) — TUR x86_64: colisiones TUR/main y primer lote
+
+- **Run 19** `50609824216` (TUR/x86_64, `mode=full`, `partial=true`, lote 50,
+  commit `874e11f`): `plan` **success** (`coverage`: upstream 662,
+  convertidos 537, plan 504, main_deps 253, incompatibles 158, pendientes 0);
+  `build` **failure** en *Manifiesto combinado del cierre*:
+  `repo-pilot: colisión de nombres entre termux-tur y termux-main:
+  'arpack-ng' (paquetes distintos)`.
+- **Diagnóstico de colisiones**: 110 nombres comunes entre TUR (662) y main
+  (3064) con paquetes distintos; dentro del cierre TUR (504) + cierre
+  transitivo de main_deps (375 paths) hay **30 colisiones** (`arpack-ng`,
+  `ca-certificates`, `ca-certificates-java`, `glib`, `gobject-introspection`,
+  `libdav1d`, `libdrm`, `libffi`, `libixion`, `libkeyfinder`, `liblangtag`,
+  `libpng`, `librevenge`, `libwebp`, `libwebrtc-audio-processing`, `libwpd`,
+  `libxml2`, `libxml2-python`, `pcre2`, `python`, `python-brotli`,
+  `python-numpy`, `python-pillow`, `python-pycryptodomex`, `python-scipy`,
+  `qrupdate-ng`, `suitesparse`, `sundials`, `termux-tools`,
+  `vulkan-loader-generic`). `depends` y `depends_qualified` están alineados
+  1:1 en ambos manifiestos (TUR califica `termux-tur/...` o
+  `termux-main/...`; main solo `termux-main/...`).
+- **Fix `509045c`** (`scripts/repo-pilot.py`, `scripts/build-catalog.sh`,
+  `tests/test_repo_pilot.py`): en `build_manifest`, cuando la fuente y main
+  tienen el mismo nombre con paquetes distintos, la fuente conserva la clave
+  simple y main viaja como `termux-main/<nombre>`; `depends` se reescribe con
+  `depends_qualified` (falla cerrado si falta/está desalineado o si un repo
+  calificado no es la fuente/main); el reporte incluye `collisions`. Las
+  identidades no cambian (`gen-flake.reconstruct` usa `pname`/versión/sha256).
+  En `build-catalog.sh`, el registro de dependencias realizadas busca por
+  identidad `pname+versión+sha256` (no por clave simple), de modo que una
+  dependencia de main calificada o nueva por deriva del índice se anota con
+  su clave correcta. Tests: 61 OK (`test_repo_pilot`,
+  `test_pilot_checkpoint`, `test_catalog_checkpoint`, `test_gen_batch_nix`).
+  Validación local con catálogo TUR real: manifiesto 879 claves (504+375, 30
+  calificadas), 0 deps ausentes; `gen-batch-nix` sobre
+  `gobject-introspection` (cierre 23, 20 fachadas) y `pilot-checkpoint seed`
+  con inventario de main (334 sembradas) sin errores.
+- **Nota de deriva de main (2026-12-20 08:42 UTC)**: el índice vivo de
+  `termux-main` ya actualizó `python` a 3.14.11 (y reconstruyó `glib`
+  2.90.3 con ese python), mientras el inventario firmado de
+  `catalog-cache` es de 06:21 UTC; 41 paths del cierre de main no están aún
+  en la caché de main. `seed` los deja pendientes, `gen-batch-nix` los
+  construye como derivaciones reales y `filter-cache` los conserva en la
+  caché/inventario de la fuente mientras no estén en el inventario de main
+  (cuando main los publique, se excluyen y los respalda su inventario).
+- **Run 20** `50610596671` (commit `509045c`, TUR/x86_64,
+  `partial=true`, `max_packages=50`) **failure en build** (10:02:34 UTC):
+  seed OK (`done=336 pending_estimate=543`), select 504/2/502 lote 50,
+  prefetch 48/50 OK (1.84 GB) pero falló cerrado en dos `.deb`:
+  `termux-ca-certificates-1_2025.09.09-all.deb` y
+  `termux-ca-certificates-java-1_2025.09.09-all.deb` con HTTP 404
+  (`https://tur.kcubeterm.com/pool/tur/ca-certificates_1:2025.09.09_all.deb`).
+- **Diagnóstico run 20**: el host TUR redirige a assets del Release `0.1` de
+  `termux-user-repository/dists`; `arpack-ng` (también con época) existe
+  (200) pero el Release `0.1` no tiene ningún asset `ca-certificates*`
+  (404 verificado con la API de releases). Es deriva/roto upstream, no un
+  bug de URL/época. Cierre inverso dentro del plan TUR: solo
+  `ca-certificates-java` depende de `ca-certificates` (el resto usa el de
+  main). **Fix de datos**: añadidos ambos a `known_bad` de TUR (ligados a
+  versión `1:2025.09.09` y sha256 del índice) en `sources/pilots.json`.
+  Plan local con catálogo TUR real: closure **488**, main_deps 244,
+  excluidos 174, 0 pendientes.
+- **Run 21** despachado 10:xx UTC (commit de `known_bad`, TUR/x86_64,
+  `partial=true`, `max_packages=50`): resultado pendiente de cierre al
+  escribir esta entrada.

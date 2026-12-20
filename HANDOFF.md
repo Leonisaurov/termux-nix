@@ -28,8 +28,8 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
-**Actualización M21 (corte 2026-12-20, `main` `81f2bba`; detalle y diario
-en `docs/CONTINUATION-M20-M21.md`, sesiones 11-15, y `REPORT.md`)**:
+**Actualización M21 (corte 2026-12-20, `main` `509045c`; detalle y diario
+en `docs/CONTINUATION-M20-M21.md`, sesiones 11-17, y `REPORT.md`)**:
 estable sin cambios, **`v0.2.2-m20`** (`releases/latest`; pin y
 `v0.2.1-m19` intactos). M21 multirrepo implementado, publicado en pilotos
 x86_64 y validado en AVD x86_64 API33 4 KiB:
@@ -92,9 +92,40 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   build. Latencia de cola: run 11 falló por plan (no cola), run 12
   success. Evidencia: `/tmp/opencode/rootbatch8`, `/tmp/opencode/rootrun10`,
   `/tmp/opencode/glibcbatch1`.
-- **Siguiente lote exacto**: glibc/x86_64 `mode=full`, `partial=true`,
-  `max_packages=15` (lote 2; luego subir según tiempos medidos), después
-  TUR (`partial=true`), x11 x86_64 y aarch64 por fuente.
+- **glibc x86_64 lotes 2-4**: run 13 `50605599301` success (lote 15,
+  15/15, inventario 26, catálogo 26, pendientes 381, shard 2); run 14
+  `50605948286` success (lote 25, 23/25, catálogo 49, pendientes 358, shard
+  3, fallidos `libacl-glibc`/`libacl-glibc-static`). Causa raíz del fallo:
+  Pages no tenía aún los shards de glibc (último deploy 08:55); el narinfo de
+  la fachada `attr-glibc` daba 404 y Nix intentó construirla. **Desplegar
+  Pages tras cada piloto antes del siguiente lote** (Pages `50606513649`
+  success dejó `attr-glibc` 200). Run 15 `50606690964` success con
+  `retry_failed=true`: 25/25 (incluidos los 2 `libacl`), 0 fallidos,
+  inventario 74, catálogo 74, pendientes 333, shard 4, export sha256
+  `d596585f…c91c3c`, `checkpoint-failed` sin fallidos. Evidencia:
+  `/tmp/opencode/glibcbatch2..4`.
+- **glibc x86_64 cerrado**: lotes 5-7 (runs 15-18): 74 → 224 → **407**
+  paths, catálogo **407 filas, pendientes 0**, shards 1-7, export final
+  `ecaa75c6…dc18`; run 18 `183/183`, shard 7 (183 NAR), Pages
+  `50609630276` success. Plan sin `partial` falla cerrado por
+  `libpulse-glibc`.
+- **TUR x86_64**: run 19 `50609824216` plan ok (upstream 662, convertidos
+  537, plan 504, main_deps 253, excluidos 158) pero build falló cerrado en
+  el manifiesto por colisión TUR/main (`arpack-ng`, 30 colisiones dentro
+  del cierre). Fix `509045c`: claves calificadas `termux-main/<n>` para main
+  y `depends` reescrito con `depends_qualified`; registro de deps
+  realizadas por identidad `pname+versión+sha256`. Run 20 `50610596671`
+  (TUR/`partial=true`, lote 50) despachado con el fix; Pages debe
+  desplegarse tras el publish antes del siguiente lote.
+- **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 50→100 según
+  tiempos (despachando Pages tras cada publish; `retry_failed=true` si hay
+  fallidos), luego x11 x86_64 y aarch64 por fuente.
+- **TUR excluidos (157)**: 124 broken + 33 cierre inverso; 115 broken por
+  58 deps ausentes, casi todas de x11 (`sdl2`, `libxkbcommon`, `gtk3`,
+  `electron43`…) y 9 sin deps ausentes. `plan` solo acepta deps de la fuente
+  o `termux-main`; incorporar x11 exige cierre multi-fuente o publicar
+  `termux-x11` y extender `depends_qualified`. Variantes TUR y Pacman siguen
+  pendientes de gate/adaptador.
 - **Siguiente hito**: continuar cobertura `mode=full` por lotes con
   `coverage` y medición e2e (conversión/publicación/reanudación/descarga),
   pilotos aarch64; release M21 solo con todos los gates y teléfono B6 o

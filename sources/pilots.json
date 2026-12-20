@@ -30,6 +30,18 @@
           "version": "1.3.0",
           "index_sha256": "887fc5b1d097e7b2d39aa1ea3e2b0611e2820c0cfc2e658b2657e3406a19efd1",
           "reason": "El índice APT de TUR declara este SHA256 pero el .deb real descargado hashea distinto (deriva upstream verificada); se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice, el sha256 dejará de coincidir y la exclusión caduca."
+        },
+        {
+          "name": "ca-certificates",
+          "version": "1:2025.09.09",
+          "index_sha256": "aae3be4ff7e7a0045ae75b718b404a3af86a0eda9002f55b9cbf58b6d964cd85",
+          "reason": "El índice APT de TUR declara este SHA256 pero el .deb da HTTP 404 en el Release 0.1 de termux-user-repository/dists (deriva upstream verificada en run 50610596671); se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice o publica el .deb, el sha256/versión dejará de coincidir y la exclusión caduca."
+        },
+        {
+          "name": "ca-certificates-java",
+          "version": "1:2025.09.09",
+          "index_sha256": "bcd7cb599d3ffe8f8ca9c88db24cc5bc5ece8b1ef1ca4c04c623b8ce410cf8a8",
+          "reason": "El índice APT de TUR declara este SHA256 pero el .deb da HTTP 404 en el Release 0.1 de termux-user-repository/dists (deriva upstream verificada en run 50610596671); se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice o publica el .deb, el sha256/versión dejará de coincidir y la exclusión caduca."
         }
       ],
       "notes": "Canarios de TUR stable con y sin dependencias de termux-main; nunca sustituyen a main."
