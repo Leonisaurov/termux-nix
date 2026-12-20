@@ -1142,6 +1142,22 @@ personales.
   **381 paths**; `narinfos_new=110`, `nars_new=110`; 12 metadatos.
   Pages `50620259965` **success**; narinfos `0a29i4mg…` (nodejs-22) y
   `fp4f9l41…` (nodejs-18) responden **200** con URL a shard 4 y NAR 206.
-- **Run 26** despachado 11:4x UTC (TUR/x86_64, `partial=true`,
-  `max_packages=100`): resultado pendiente de cierre al escribir esta
-  entrada.
+- **Run 26** `50620452800` **success** (~27 min, TUR/x86_64,
+  `partial=true`, lote 100): select `catalogo=487 hechos=352
+  pendientes=135 lote=100`; prefetch **100/100** (`2642620744` bytes,
+  37.4 s, 4 jobs); instanciar `actual=349 batch=100 closure=351
+  facades=2`; construir **100/100, 0 fallidos**; checkpoint `+251 deps
+  del cierre` → 819 entradas (351 nuevas); lote listo **333 paths
+  nuevos**; export/firma ~16.7 min; catálogo **452 filas, pendientes
+  35**, export sha256
+  `f4ac19c21caf96fdb5dc11b12e08fea754feda08cf11af75e7b806ea9d8c367e`;
+  flake tar sha256 `dd9dcd20…d8e4`; publish filtró **225 deps de main**
+  (416.9 MB) y conservó **108 propios** (2.636 GB); **shard 5**
+  (`nar-pilot-termux-tur-x86_64-5`, 108 NAR); inventario acumulado
+  **489 paths**; `narinfos_new=108`, `nars_new=108`; 12 metadatos.
+  Pages `50623242539` **success**; narinfos `b755kgry…` (hare) y
+  `jnfv2lsc…` (python-seledroid) responden **200** con URL a shard 5 y
+  NAR 206.
+- **Run 27** despachado 12:1x UTC (TUR/x86_64, `partial=true`,
+  `max_packages=100`, cierre de los 35 pendientes): resultado pendiente
+  de cierre al escribir esta entrada.

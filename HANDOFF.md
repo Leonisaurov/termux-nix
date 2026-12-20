@@ -137,8 +137,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   nuevos (110 propios), shard 4 con 110 NAR, inventario 381 paths,
   catálogo 352 filas/pendientes 135, export `6c0416f4…`, flake
   `2d52f2cd…`, Pages `50620259965` success (nodejs-22/nodejs-18 200 vía
-  shard 4). Run 26 lanzado con 100 paquetes; desplegar Pages tras el
-  publish antes del siguiente lote.
+  shard 4). Run 26 `50620452800` success: lote 100/100, 0 fallidos, 333
+  paths nuevos (108 propios), shard 5 con 108 NAR, inventario 489 paths,
+  catálogo 452 filas/pendientes 35, export `f4ac19c2…`, flake
+  `dd9dcd20…`, Pages `50623242539` success (hare/python-seledroid 200 vía
+  shard 5). Run 27 lanzado para cerrar los 35 pendientes de TUR x86_64;
+  desplegar Pages tras el publish y verificar pendientes 0.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
