@@ -51,6 +51,8 @@ substituter_args=()
 remote_inventory=
 remote_inventory_sig=
 remote_inventory_pubkey=
+extra_inventories=()
+extra_inventory_pubkey=
 prefetch_jobs=0
 compression=xz
 compression_level=''
@@ -102,6 +104,13 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
                      referenciados)
   --remote-inventory-sig FILE --remote-inventory-pubkey FILE
                      si se indican, verifican la firma Ed25519 del inventario
+  --extra-inventory FILE
+                     inventario firmado adicional (repetible; p. ej. el de
+                     termux-main) para fachadas y deduplicación temprana.
+                     Requiere FILE.sig junto al inventario y
+                     --extra-inventory-pubkey
+  --extra-inventory-pubkey FILE
+                     clave pública Ed25519 para verificar --extra-inventory
   --prefetch-jobs N  prefetch paralelo de .deb del lote antes de instanciar
                      (0 desactiva; default 0)
   --compression xz|zstd
@@ -164,6 +173,8 @@ while [ $# -gt 0 ]; do
     --remote-inventory) remote_inventory=${2-}; shift 2 ;;
     --remote-inventory-sig) remote_inventory_sig=${2-}; shift 2 ;;
     --remote-inventory-pubkey) remote_inventory_pubkey=${2-}; shift 2 ;;
+    --extra-inventory) extra_inventories+=("${2-}"); shift 2 ;;
+    --extra-inventory-pubkey) extra_inventory_pubkey=${2-}; shift 2 ;;
     --prefetch-jobs) prefetch_jobs=${2-}; shift 2 ;;
     --compression) compression=${2-}; shift 2 ;;
     --compression-level) compression_level=${2-}; shift 2 ;;
@@ -237,6 +248,18 @@ fi
 if [ -n "$remote_inventory" ] && [ ! -f "$remote_inventory" ]; then
   die "no existe --remote-inventory: $remote_inventory"
 fi
+if [ ${#extra_inventories[@]} -gt 0 ]; then
+  [ -n "$extra_inventory_pubkey" ] \
+    || die "--extra-inventory requiere --extra-inventory-pubkey"
+  [ -f "$extra_inventory_pubkey" ] \
+    || die "no existe --extra-inventory-pubkey: $extra_inventory_pubkey"
+  for _einv in "${extra_inventories[@]}"; do
+    [ -f "$_einv" ] || die "no existe --extra-inventory: $_einv"
+    [ -f "$_einv.sig" ] || die "falta firma del inventario extra: $_einv.sig"
+  done
+elif [ -n "$extra_inventory_pubkey" ]; then
+  die "--extra-inventory-pubkey requiere --extra-inventory"
+fi
 
 command -v python3 >/dev/null || die "falta python3 en PATH"
 # --dry-run solo convierte y elige lote: no toca el store ni el prefijo falso,
@@ -271,6 +294,7 @@ converter_rev=$(python3 "$repo_root/scripts/termux-apt-to-nix.py" --semantics-re
 # Inventario remoto: se valida una sola vez y se carga en memoria (hashPart ->
 # path) para sustituir cientos/miles de GET narinfo por consultas locales.
 declare -A REMOTE_INV=()
+inventory_files=()
 if [ -n "$remote_inventory" ]; then
   if [ -n "$remote_inventory_sig" ]; then
     python3 "$repo_root/scripts/cache-inventory.py" verify \
@@ -286,10 +310,24 @@ if [ -n "$remote_inventory" ]; then
     --inventory "$remote_inventory" --arch "$arch" \
     > "$work_dir/remote-inventory.tsv" \
     || die "no se pudo cargar el inventario remoto"
+  inventory_files+=("$remote_inventory")
+fi
+for _einv in "${extra_inventories[@]}"; do
+  python3 "$repo_root/scripts/cache-inventory.py" verify \
+    --inventory "$_einv" --sig "$_einv.sig" \
+    --pubkey "$extra_inventory_pubkey" --arch "$arch" >/dev/null \
+    || die "inventario extra inválido o firma incorrecta: $_einv"
+  python3 "$repo_root/scripts/cache-inventory.py" paths \
+    --inventory "$_einv" --arch "$arch" \
+    >> "$work_dir/remote-inventory.tsv" \
+    || die "no se pudo cargar --extra-inventory: $_einv"
+  inventory_files+=("$_einv")
+done
+if [ ${#inventory_files[@]} -gt 0 ]; then
   while IFS=$'\t' read -r h _p; do
     [ -n "$h" ] && REMOTE_INV[$h]=1
   done < "$work_dir/remote-inventory.tsv"
-  echo "== inventario remoto cargado: ${#REMOTE_INV[@]} paths publicados"
+  echo "== inventarios remotos cargados: ${#REMOTE_INV[@]} paths publicados (${#inventory_files[@]} inventarios)"
 fi
 
 join_spaces() {
@@ -307,6 +345,7 @@ batch_size=0
 closure_paths=0
 avoided_paths=0
 prefetch_metrics_file=
+prefetch_isolated_file=
 seed_metrics_file=
 cleanup_metrics_file=
 facade_summary_file=
@@ -329,7 +368,7 @@ write_metrics() {
   M_ARCH="$arch" \
   M_BATCH_SIZE="${#batch_names[@]}" \
   M_BUILT="${#built_outputs[@]}" \
-  M_FAILED="$(wc -l < "$work_dir/batch-failed.txt" 2>/dev/null || echo 0)" \
+  M_FAILED="$(( $( [ -f "$work_dir/batch-failed.txt" ] && wc -l < "$work_dir/batch-failed.txt" || echo 0) + $( [ -n "$prefetch_isolated_file" ] && [ -f "$prefetch_isolated_file" ] && wc -l < "$prefetch_isolated_file" || echo 0) ))" \
   M_CLOSURE="$closure_paths" \
   M_NEW="${#new_paths[@]}" \
   M_AVOIDED="$avoided_paths" \
@@ -343,8 +382,11 @@ write_metrics() {
   M_STATE_FILE="$state_file" \
   M_SELECTION_FILE="$work_dir/select-summary.json" \
   M_REMOTE_INVENTORY="$remote_inventory" \
+  M_INVENTORY_COUNT="${#inventory_files[@]}" \
+  M_EXTRA_INVENTORY_COUNT="${#extra_inventories[@]}" \
   M_CACHE_URL="$cache_url" \
   M_PREFETCH_FILE="$prefetch_metrics_file" \
+  M_PREFETCH_ISOLATION_FILE="$work_dir/prefetch-isolation.json" \
   M_SEED_FILE="$seed_metrics_file" \
   M_CLEANUP_FILE="$cleanup_metrics_file" \
   M_FACADE_FILE="$facade_summary_file" \
@@ -420,8 +462,10 @@ doc = {
     "closure_paths": int(env.get("M_CLOSURE", "0") or 0),
     "new_paths": int(env.get("M_NEW", "0") or 0),
     "dedup_avoided_paths": int(env.get("M_AVOIDED", "0") or 0),
-    "remote_inventory_used": bool(inv),
+    "remote_inventory_used": bool(inv) or int(env.get("M_INVENTORY_COUNT", "0") or 0) > 0,
     "remote_inventory_source": inv_source,
+    "inventory_count": int(env.get("M_INVENTORY_COUNT", "0") or 0),
+    "extra_inventory_count": int(env.get("M_EXTRA_INVENTORY_COUNT", "0") or 0),
     "cache_narinfos": narinfos,
     "cache_nar_file_bytes": file_bytes,
     "cache_by_compression": by_comp,
@@ -435,6 +479,7 @@ doc = {
            (load_json(env.get("M_STATE_FILE", "")) or {}).get("abi", ""),
     "selection": load_json(env.get("M_SELECTION_FILE", "")),
     "prefetch": prefetch,
+    "prefetch_isolation": load_json(env.get("M_PREFETCH_ISOLATION_FILE", "")),
     "seed": load_json(env.get("M_SEED_FILE", "")),
     "cleanup": load_json(env.get("M_CLEANUP_FILE", "")),
     "facade": load_json(env.get("M_FACADE_FILE", "")),
@@ -458,6 +503,10 @@ write_batch_env() {
     printf 'BATCH_NEW_PATHS=%s\n' "$(join_spaces "${new_paths[@]}")"
     printf 'FAILED_COUNT=%s\n' "$(wc -l < "$work_dir/batch-failed.txt" 2>/dev/null || echo 0)"
     printf 'FAILED_PACKAGES=%s\n' "$(tr '\n' ' ' < "$work_dir/batch-failed.txt" 2>/dev/null || true)"
+    if [ -n "$prefetch_isolated_file" ] && [ -s "$prefetch_isolated_file" ]; then
+      printf 'ISOLATED_COUNT=%s\n' "$(wc -l < "$prefetch_isolated_file" | tr -d ' ')"
+      printf 'ISOLATED_PACKAGES=%s\n' "$(tr '\n' ' ' < "$prefetch_isolated_file")"
+    fi
     printf 'CACHE_URL=%s\n' "$cache_url"
     printf 'PUBLIC_KEY=%s\n' "$(cat "$out_dir/public.key")"
     printf 'GENERATED=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -672,11 +721,45 @@ if [ "$prefetch_jobs" -gt 0 ]; then
   echo "== prefetch de .deb del lote (jobs=$prefetch_jobs)"
   printf '%s\n' "${batch_names[@]}" > "$work_dir/batch-names.txt"
   prefetch_metrics_file=$work_dir/prefetch-metrics.json
+  prefetch_failed_file=$work_dir/prefetch-failed.txt
+  : > "$prefetch_failed_file"
+  prefetch_rc=0
   python3 "$repo_root/scripts/prefetch-debs.py" \
     --packages-json "$catalog_dir/packages.json" --arch "$arch" \
     --batch-file "$work_dir/batch-names.txt" --jobs "$prefetch_jobs" \
-    --metrics-out "$prefetch_metrics_file" \
-    || die "falló el prefetch paralelo de .deb"
+    --partial --failed-out "$prefetch_failed_file" \
+    --metrics-out "$prefetch_metrics_file" || prefetch_rc=$?
+  [ "$prefetch_rc" -eq 0 ] \
+    || die "falló el prefetch paralelo de .deb (rc=$prefetch_rc)"
+  if [ -s "$prefetch_failed_file" ]; then
+    echo "== aislamiento de fallidos de prefetch ($(wc -l < "$prefetch_failed_file" | tr -d ' '))"
+    prefetch_isolated_file=$work_dir/prefetch-isolated.txt
+    python3 "$repo_root/scripts/isolate-prefetch-failures.py" \
+      --packages-json "$catalog_dir/packages.json" \
+      --batch-file "$work_dir/batch-names.txt" \
+      --failed-names "$prefetch_failed_file" \
+      --out-batch "$work_dir/batch-healthy.txt" \
+      --out-isolated "$prefetch_isolated_file" \
+      --report "$work_dir/prefetch-isolation.json" \
+      || die "no se pudo aislar los fallidos de prefetch"
+    if [ -s "$prefetch_isolated_file" ]; then
+      while IFS= read -r _name; do
+        [ -n "$_name" ] || continue
+        printf '%s\t%s\t%s\n' "$_name" \
+          "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arch" >> "$failed_file"
+      done < "$prefetch_isolated_file"
+      sort -u -o "$failed_file" "$failed_file"
+    fi
+    mapfile -t batch_names < "$work_dir/batch-healthy.txt"
+    printf '%s\n' "${batch_names[@]}" > "$work_dir/batch-names.txt"
+    if [ "${#batch_names[@]}" -eq 0 ]; then
+      echo "== lote vacío tras aislar fallidos de prefetch: nada que construir"
+      phase_mark prefetch
+      write_batch_env
+      write_metrics
+      exit 0
+    fi
+  fi
   phase_mark prefetch
 fi
 
@@ -685,12 +768,16 @@ echo "== instanciar lote (${#batch_names[@]})"
 # se representan como fachadas perezosas (mismo outPath/hashInput que la
 # derivación original) y solo el lote se evalúa con importDeb/fetchurl.
 batch_nix_file=$catalog_dir/default.nix
-if [ -n "$remote_inventory" ]; then
+if [ ${#inventory_files[@]} -gt 0 ]; then
   printf '%s\n' "${batch_names[@]}" > "$work_dir/batch-names.txt"
   mkdir -p "$work_dir/batch-nix"
+  inventory_args=()
+  for _inv in "${inventory_files[@]}"; do
+    inventory_args+=(--inventory "$_inv")
+  done
   python3 "$repo_root/scripts/gen-batch-nix.py" \
     --packages-json "$catalog_dir/packages.json" --arch "$arch" \
-    --inventory "$remote_inventory" --batch-file "$work_dir/batch-names.txt" \
+    "${inventory_args[@]}" --batch-file "$work_dir/batch-names.txt" \
     --out-dir "$work_dir/batch-nix" \
     > "$work_dir/batch-nix-summary.json" \
     || die "no se pudo generar la expresión híbrida del lote"
@@ -871,7 +958,7 @@ if [ -n "$cache_url" ]; then
 fi
 cache_has() {
   local hash=$1
-  if [ -n "$remote_inventory" ]; then
+  if [ ${#inventory_files[@]} -gt 0 ]; then
     [ -n "${REMOTE_INV[$hash]:-}" ]
     return
   fi
@@ -902,8 +989,8 @@ closure_paths=$(wc -l < "$work_dir/requisites.txt" 2>/dev/null || echo 0)
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   hash=$(basename "$path" | cut -d- -f1)
-  if [ -n "$remote_inventory" ]; then
-    # El inventario firmado es la autoridad de paths publicados. Cualquier
+  if [ ${#inventory_files[@]} -gt 0 ]; then
+    # Los inventarios firmados son la autoridad de paths publicados. Cualquier
     # path del cierre no publicado se exporta (aunque el checkpoint lo tenga
     # de un run anterior aún no publicado) para no dejar cierres abiertos.
     cache_has "$hash" && continue
@@ -927,7 +1014,7 @@ phase_mark new-paths
 if [ "${#new_paths[@]}" -gt 0 ]; then
   echo "== firma y exportación (${#new_paths[@]} paths)"
   sign_paths=("${new_paths[@]}")
-  if [ -n "$remote_inventory" ]; then
+  if [ ${#inventory_files[@]} -gt 0 ]; then
     # Solo paths nuevos: se siembran temporalmente los narinfos publicados
     # (referencias para uploadNarInfo) y nix copy --no-recursive exporta
     # exactamente el conjunto nuevo, sin recomprimir el cierre histórico.
@@ -944,14 +1031,35 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
         done | sort -u > "$work_dir/new-ref-hashes.txt" || true
     # --include-hashes siempre (aunque esté vacío): un lote sin referencias
     # publicadas no debe sembrar todo el inventario en la cache temporal.
-    seed_args=(--inventory "$remote_inventory" --arch "$arch" \
-      --cache-dir "$cache_dir" \
-      --exclude-hashes "$work_dir/new-hashes.txt" \
-      --include-hashes "$work_dir/new-ref-hashes.txt")
+    seed_parts=()
+    for _i in "${!inventory_files[@]}"; do
+      _inv=${inventory_files[$_i]}
+      _part=$work_dir/seed-metrics-$_i.json
+      python3 "$repo_root/scripts/cache-inventory.py" seed-cache \
+        --inventory "$_inv" --arch "$arch" \
+        --cache-dir "$cache_dir" \
+        --exclude-hashes "$work_dir/new-hashes.txt" \
+        --include-hashes "$work_dir/new-ref-hashes.txt" \
+        > "$_part" \
+        || die "no se pudieron sembrar los narinfos publicados de $_inv"
+      seed_parts+=("$_part")
+    done
     seed_metrics_file=$work_dir/seed-metrics.json
-    python3 "$repo_root/scripts/cache-inventory.py" seed-cache \
-      "${seed_args[@]}" > "$seed_metrics_file" \
-      || die "no se pudieron sembrar los narinfos publicados en la cache local"
+    python3 - "$seed_metrics_file" "${seed_parts[@]}" <<'MERGESEED'
+import json
+import sys
+from pathlib import Path
+
+out = Path(sys.argv[1])
+parts = [json.loads(Path(p).read_text()) for p in sys.argv[2:]]
+doc = {
+    "seeded": sum(int(p.get("seeded", 0)) for p in parts),
+    "skipped": sum(int(p.get("skipped", 0)) for p in parts),
+    "excluded": sum(int(p.get("excluded", 0)) for p in parts),
+    "inventories": len(parts),
+}
+out.write_text(json.dumps(doc, sort_keys=True) + "\n")
+MERGESEED
   else
     # Sin inventario remoto no hay --no-recursive: nix copy exporta el cierre
     # completo. Las dependencias construidas localmente en el runner no están
@@ -974,15 +1082,40 @@ if [ "${#new_paths[@]}" -gt 0 ]; then
   if [ ${#copy_params[@]} -gt 0 ]; then
     copy_uri+="?$(IFS='&'; echo "${copy_params[*]}")"
   fi
-  if [ -n "$remote_inventory" ]; then
+  if [ ${#inventory_files[@]} -gt 0 ]; then
     copy_rc=0
     nix copy --no-recursive --to "$copy_uri" "${new_paths[@]}" || copy_rc=$?
-    cleanup_metrics_file=$work_dir/cleanup-metrics.json
+    cleanup_parts=()
     cleanup_rc=0
-    python3 "$repo_root/scripts/cache-inventory.py" cleanup-cache \
-      --inventory "$remote_inventory" --arch "$arch" \
-      --cache-dir "$cache_dir" --keep-hashes "$work_dir/new-hashes.txt" \
-      > "$cleanup_metrics_file" || cleanup_rc=$?
+    for _i in "${!inventory_files[@]}"; do
+      _inv=${inventory_files[$_i]}
+      _part=$work_dir/cleanup-metrics-$_i.json
+      python3 "$repo_root/scripts/cache-inventory.py" cleanup-cache \
+        --inventory "$_inv" --arch "$arch" \
+        --cache-dir "$cache_dir" --keep-hashes "$work_dir/new-hashes.txt" \
+        > "$_part" || cleanup_rc=$?
+      [ "$cleanup_rc" -eq 0 ] || break
+      cleanup_parts+=("$_part")
+    done
+    cleanup_metrics_file=$work_dir/cleanup-metrics.json
+    if [ "$cleanup_rc" -eq 0 ]; then
+      python3 - "$cleanup_metrics_file" "${cleanup_parts[@]}" <<'MERGECLEAN'
+import json
+import sys
+from pathlib import Path
+
+out = Path(sys.argv[1])
+parts = [json.loads(Path(p).read_text()) for p in sys.argv[2:]]
+doc = {
+    "removed_narinfos": sum(int(p.get("removed_narinfos", 0)) for p in parts),
+    "removed_nars": sum(int(p.get("removed_nars", 0)) for p in parts),
+    "kept": int(parts[-1].get("kept", 0)) if parts else 0,
+    "remote": sum(int(p.get("remote", 0)) for p in parts),
+    "inventories": len(parts),
+}
+out.write_text(json.dumps(doc, sort_keys=True) + "\n")
+MERGECLEAN
+    fi
     [ "$copy_rc" -eq 0 ] || die "nix copy --no-recursive falló (rc=$copy_rc)"
     # Fail-closed: si quedaran narinfos sembrados de paths ya publicados se
     # empaquetarían de nuevo en el tar del lote; no se publica esa cache.
@@ -998,8 +1131,8 @@ fi
 # publicada. Se quitan de la cache local para no re-subirlos en cada lote.
 # Con inventario remoto la limpieza se hizo arriba sobre los narinfos
 # sembrados y los duplicados preexistentes.
-if [ -z "$remote_inventory" ] && [ -d "$cache_dir" ] && [ -n "$cache_url" ] \
-    && [ "$same_cache" -eq 0 ]; then
+if [ ${#inventory_files[@]} -eq 0 ] && [ -d "$cache_dir" ] \
+    && [ -n "$cache_url" ] && [ "$same_cache" -eq 0 ]; then
   for info in "$cache_dir"/*.narinfo; do
     [ -e "$info" ] || continue
     hash=$(basename "$info" .narinfo)

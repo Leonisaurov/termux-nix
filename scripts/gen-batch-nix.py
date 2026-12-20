@@ -21,13 +21,15 @@ original, así que:
 - no se toca el store publicado ni se cambian store paths.
 
 Las fachadas solo se usan para dependencias cuyo outPath reconstruido ya está
-en el inventario remoto firmado (``--inventory``). Cualquier dependencia no
-publicada cae al camino antiguo (derivación real).
+en alguno de los inventarios remotos firmados (``--inventory``; repetible para
+combinar la fuente y ``termux-main``, p. ej. ``--inventory fuente.json
+--inventory main.json``). Cualquier dependencia no publicada cae al camino
+antiguo (derivación real).
 
 Uso:
     scripts/gen-batch-nix.py --packages-json packages.json --arch x86_64 \
-        --inventory inventory-x86_64.json --batch-file batch.txt \
-        --out-dir DIR
+        --inventory inventory-x86_64.json [--inventory main.json] \
+        --batch-file batch.txt --out-dir DIR
 Escribe DIR/hybrid.nix y DIR/facades.json. Imprime resumen JSON.
 """
 from __future__ import annotations
@@ -162,7 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--packages-json", required=True, type=Path)
     ap.add_argument("--arch", required=True)
-    ap.add_argument("--inventory", required=True, type=Path)
+    ap.add_argument("--inventory", required=True, action="append", type=Path,
+                    help="inventario firmado a unir para fachadas (repetible)")
     ap.add_argument("--batch-file", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--prefix", default="/data/data/com.termux/files/usr")
@@ -181,7 +184,9 @@ def main(argv: list[str] | None = None) -> int:
     gen = load_gen_flake()
     system = f"{args.arch}-android"
     drvs = gen.reconstruct(subset, system)
-    published = inventory_hashes(args.inventory)
+    published: set[str] = set()
+    for inv_path in args.inventory:
+        published |= inventory_hashes(inv_path)
     facades = {}
     facade_names = []
     actual_names = []

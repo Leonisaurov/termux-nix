@@ -1,0 +1,112 @@
+name: recover-main-inventory
+
+# Recupera y firma inventory-aarch64.json de termux-main desde el índice y los
+# shards ya publicados en catalog-cache, verificando criptográficamente todo
+# (firmas Ed25519 de narinfos, digest/tamaño de assets GitHub, cierre de
+# referencias, catálogo y manifiesto firmados). No reconstruye ni toca NAR:
+# solo sube inventory-aarch64.json(.sig) a catalog-cache.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: recover-main-inventory
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias de verificación Ed25519
+        run: |
+          set -euo pipefail
+          if ! python3 -c 'import cryptography' >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq python3-cryptography
+          fi
+          python3 -c 'import cryptography; print("cryptography", cryptography.__version__)'
+
+      - name: Descargar índice, catálogo y manifiesto de catalog-cache
+        run: |
+          set -euo pipefail
+          mkdir -p dl index out
+          gh release download catalog-cache --repo "$GITHUB_REPOSITORY" \
+            --dir dl --clobber \
+            --pattern "narinfo-index-aarch64.tar.gz" \
+            --pattern "catalog-aarch64.tsv" \
+            --pattern "catalog-aarch64.tsv.sig" \
+            --pattern "publish-manifest-aarch64.json" \
+            --pattern "publish-manifest-aarch64.json.sig"
+          for f in narinfo-index-aarch64.tar.gz catalog-aarch64.tsv \
+                   catalog-aarch64.tsv.sig publish-manifest-aarch64.json \
+                   publish-manifest-aarch64.json.sig; do
+            [ -s "dl/$f" ] || { echo "falta dl/$f en catalog-cache" >&2; exit 1; }
+          done
+          # El tar del índice debe coincidir con el digest/size publicados por
+          # GitHub para el asset (transporte íntegro antes de verificarlo todo).
+          read -r api_size api_digest < <(gh release view catalog-cache \
+            --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[] | select(.name=="narinfo-index-aarch64.tar.gz") | "\(.size) \(.digest)"')
+          local_size=$(stat -c %s dl/narinfo-index-aarch64.tar.gz)
+          local_sha=$(sha256sum dl/narinfo-index-aarch64.tar.gz | cut -d' ' -f1)
+          [ "$api_size" = "$local_size" ] \
+            || { echo "tamaño del índice no coincide con asset: $local_size != $api_size" >&2; exit 1; }
+          [ "$api_digest" = "sha256:$local_sha" ] \
+            || { echo "digest del índice no coincide con asset: $api_digest != sha256:$local_sha" >&2; exit 1; }
+          tar -xzf dl/narinfo-index-aarch64.tar.gz -C index
+          echo "índice extraído: $(find index -maxdepth 1 -name '*.narinfo' | wc -l) narinfos"
+
+      - name: Verificar todo y generar inventario firmado
+        env:
+          META_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${META_KEY:-}" ] || { echo "falta TERMUX_CATALOG_METADATA_KEY" >&2; exit 1; }
+          printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"
+          chmod 600 "$RUNNER_TEMP/meta.key"
+          python3 scripts/recover-main-inventory.py \
+            --arch aarch64 \
+            --index-dir index \
+            --catalog-tsv dl/catalog-aarch64.tsv \
+            --catalog-sig dl/catalog-aarch64.tsv.sig \
+            --manifest dl/publish-manifest-aarch64.json \
+            --manifest-sig dl/publish-manifest-aarch64.json.sig \
+            --cache-public-key keys/cache-public.key \
+            --metadata-pubkey keys/catalog-metadata.pub.pem \
+            --repo "$GITHUB_REPOSITORY" \
+            --out out/inventory-aarch64.json \
+            --sign-key "$RUNNER_TEMP/meta.key" \
+            --report out/recover-report.json | tee out/recovery-summary.json
+          python3 scripts/cache-inventory.py verify \
+            --inventory out/inventory-aarch64.json \
+            --sig out/inventory-aarch64.json.sig \
+            --pubkey keys/catalog-metadata.pub.pem --arch aarch64 >/dev/null
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in out/inventory-aarch64.json \
+            -sigfile out/inventory-aarch64.json.sig
+          echo "inventario verificado: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' out/inventory-aarch64.json) paths"
+
+      - name: Publicar solo inventario firmado en catalog-cache
+        run: |
+          set -euo pipefail
+          gh release upload catalog-cache \
+            out/inventory-aarch64.json out/inventory-aarch64.json.sig \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          echo "publicado inventory-aarch64.json(.sig) en catalog-cache (NAR/shard intactos)"
+
+      - name: Evidencia de recuperación
+        uses: actions/upload-artifact@v4
+        with:
+          name: recover-main-inventory
+          if-no-files-found: error
+          path: |
+            out/recovery-summary.json
+            out/recover-report.json
+            out/inventory-aarch64.json.sig

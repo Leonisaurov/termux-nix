@@ -118,6 +118,7 @@ jobs:
             ${{ runner.temp }}/cache-${{ matrix.arch }}/manifest.json
             ${{ runner.temp }}/cache-${{ matrix.arch }}/bootstrap.env
             ${{ runner.temp }}/cache-${{ matrix.arch }}/catalog.tsv
+          compression-level: 0
           if-no-files-found: error
 
   release:

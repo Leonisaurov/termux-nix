@@ -120,11 +120,14 @@ jobs:
           bash -n scripts/build-catalog.sh scripts/prepare-remote-inventory.sh
           python3 -m py_compile scripts/impact.py scripts/ci-plan.py \
             scripts/catalog-flake-gap.py scripts/cache-inventory.py \
-            scripts/gen-batch-nix.py scripts/prefetch-debs.py
+            scripts/gen-batch-nix.py scripts/prefetch-debs.py \
+            scripts/isolate-prefetch-failures.py \
+            scripts/recover-main-inventory.py
           python3 -m unittest tests.test_build_catalog tests.test_catalog_checkpoint \
             tests.test_catalog_flake_gap tests.test_impact tests.test_ci_plan \
             tests.test_cache_inventory tests.test_gen_batch_nix \
-            tests.test_prefetch_debs -v
+            tests.test_prefetch_debs tests.test_isolate_prefetch_failures \
+            tests.test_recover_main_inventory -v
       - name: Plan de impacto (decide si se puede construir el catálogo)
         id: plan
         env:

@@ -241,6 +241,34 @@ class CatalogSelectionTests(unittest.TestCase):
             text)
         self.assertIn('"${sign_paths[@]}"', text)
 
+    def test_extra_inventory_requiere_firma(self):
+        inv = self.dir / "extra.json"
+        inv.write_text('{"schema":1,"arch":"x86_64","storeDir":"/data/data/com.termux/files/usr/nix/store","index_sha256":"' + "a" * 64 + '","count":0,"paths":{}}')
+        pub = ROOT / "keys" / "catalog-metadata.pub.pem"
+        cmd = ["bash", str(SCRIPT), "--dry-run", "--arch", "x86_64",
+               "--index", str(self.index), "--out-dir", str(self.out),
+               "--extra-inventory", str(inv),
+               "--extra-inventory-pubkey", str(pub)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("falta firma del inventario extra", proc.stderr)
+
+    def test_multi_inventario_y_aislamiento_en_flujo(self):
+        text = SCRIPT.read_text()
+        for needle in (
+            "--extra-inventory",
+            "inventory_files+=(\"$remote_inventory\")",
+            "inventory_files+=(\"$_einv\")",
+            "inventory_args+=(--inventory \"$_inv\")",
+            "isolate-prefetch-failures.py",
+            "--partial --failed-out",
+            "for _i in \"${!inventory_files[@]}\"",
+            "seed_parts=()",
+            "cleanup_parts=()",
+            "ISOLATED_COUNT",
+        ):
+            self.assertIn(needle, text)
+
     def test_dry_run_no_invoca_nix(self):
         # Un nix falso que falla: si el dry-run lo llamara, el test caería.
         bin_dir = self.dir / "bin"

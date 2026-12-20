@@ -151,6 +151,14 @@ jobs:
           echo "$NIX_BIN" >> "$GITHUB_PATH"
           "$NIX_BIN/nix" --version
 
+      - name: Instalar zstd para NAR zstd
+        run: |
+          set -euo pipefail
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq zstd
+          fi
+
       - name: Prefijo Termux falso
         run: |
           set -euo pipefail
@@ -272,18 +280,24 @@ jobs:
           upstream_args=()
           maindir="$RUNNER_TEMP/maininv-seed"
           rm -rf "$maindir"; mkdir -p "$maindir"
+          main_inv=
           if gh release download catalog-cache --repo "$GITHUB_REPOSITORY" \
               --dir "$maindir" --clobber --pattern "inventory-$arch.json" \
               --pattern "inventory-$arch.json.sig" 2>/dev/null; then
+            [ -f "$maindir/inventory-$arch.json" ] \
+              && [ -f "$maindir/inventory-$arch.json.sig" ] \
+              || { echo "inventario de main sin firma o incompleto; se aborta" >&2; exit 1; }
             python3 scripts/cache-inventory.py verify \
               --inventory "$maindir/inventory-$arch.json" \
               --sig "$maindir/inventory-$arch.json.sig" \
               --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null \
               || { echo "inventario de main inválido al sembrar; se aborta" >&2; exit 1; }
             upstream_args=(--upstream-inventory "$maindir/inventory-$arch.json")
-            echo "inventario de main verificado para seed: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$maindir/inventory-$arch.json") paths"
+            main_inv="$maindir/inventory-$arch.json"
+            echo "inventario de main verificado para seed: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$main_inv") paths"
           else
-            echo "aviso: sin inventario firmado de main para seed; deps de main no se respaldan" >&2
+            echo "falta inventario firmado de main en catalog-cache ($arch); se aborta" >&2
+            exit 1
           fi
           prev_state="$prevdir/checkpoint-state-$src-$arch.json"
           [ -f "$prev_state" ] || prev_state=
@@ -304,6 +318,7 @@ jobs:
           python3 scripts/pilot-checkpoint.py "${seed_args[@]}" | tee ckpt-seed.json
           {
             echo "inventory=$inv_file"
+            echo "main_inventory=$main_inv"
             echo "abi=$abi"
           } >> "$GITHUB_OUTPUT"
 
@@ -351,6 +366,15 @@ jobs:
           else
             echo "sin inventario previo de $src/$arch (primera publicación)"
           fi
+          main_inv="${{ steps.ckpt.outputs.main_inventory }}"
+          if [ -z "$main_inv" ] || [ ! -f "$main_inv" ] \
+              || [ ! -f "$main_inv.sig" ]; then
+            echo "falta inventario firmado de main verificado ($main_inv); se aborta" >&2
+            exit 1
+          fi
+          inv_args+=(--extra-inventory "$main_inv" \
+            --extra-inventory-pubkey "$PWD/keys/catalog-metadata.pub.pem")
+          echo "inventario firmado de main integrado para fachadas y dedupe temprano"
           max_packages="${{ inputs.max_packages }}"
           case "$max_packages" in
             0) max_packages=1000000 ;;
@@ -373,6 +397,8 @@ jobs:
             --max-bytes "${{ inputs.max_bytes }}" \
             --abi "${{ steps.ckpt.outputs.abi }}" \
             --metrics-out "out/metrics-$arch.json" \
+            --compression zstd --compression-level 3 \
+            --parallel-compression true \
             --max-jobs 2 --prefetch-jobs 4 \
             --only-names-file "$RUNNER_TEMP/closure-names.txt" \
             "${retry_args[@]}" \
@@ -469,6 +495,7 @@ jobs:
         with:
           name: repo-pilot-build-${{ inputs.gate }}-${{ inputs.arch }}
           if-no-files-found: error
+          compression-level: 0
           path: |
             plan.json
             coverage.json
@@ -499,6 +526,13 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Instalar zstd para indexar NAR zstd
+        run: |
+          set -euo pipefail
+          if ! command -v zstd >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq zstd
+          fi
       - name: Descargar artefacto del build
         uses: actions/download-artifact@v4
         with:

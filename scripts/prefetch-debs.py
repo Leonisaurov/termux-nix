@@ -46,15 +46,22 @@ def store_path_exists(store_dir: str, path: str) -> bool:
     return Path(store_dir).joinpath(Path(path).name).exists()
 
 
-def prefetch_one(nix_bin: str, url: str, name: str, sha256: str,
-                 expected_path: str, store_dir: str, timeout: float) -> dict:
+def prefetch_one(nix_bin: str, url: str, pkg_name: str, deb_name: str,
+                 sha256: str, expected_path: str, store_dir: str,
+                 timeout: float, retries: int = 1,
+                 retry_delay: float = 0.0) -> dict:
     t0 = time.monotonic()
     reused = store_path_exists(store_dir, expected_path)
     rc = 0
     err = ""
     out = ""
-    if not reused:
-        cmd = [nix_bin, "store", "prefetch-file", "--json", "--name", name,
+    attempts = 0
+    while not reused:
+        attempts += 1
+        rc = 0
+        err = ""
+        out = ""
+        cmd = [nix_bin, "store", "prefetch-file", "--json", "--name", deb_name,
                "--hash-type", "sha256", "--expected-hash", sha256, url]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True,
@@ -65,19 +72,23 @@ def prefetch_one(nix_bin: str, url: str, name: str, sha256: str,
         except subprocess.TimeoutExpired:
             rc = 124
             err = f"timeout tras {timeout}s"
-    elapsed = time.monotonic() - t0
-    if rc == 0 and not reused:
-        try:
-            doc = json.loads(out)
-            got = doc.get("storePath", "")
-            if got != expected_path:
+        if rc == 0:
+            try:
+                doc = json.loads(out)
+                got = doc.get("storePath", "")
+                if got != expected_path:
+                    rc = 1
+                    err = f"storePath {got!r} != esperado {expected_path!r}"
+            except json.JSONDecodeError:
                 rc = 1
-                err = f"storePath {got!r} != esperado {expected_path!r}"
-        except json.JSONDecodeError:
-            rc = 1
-            err = f"salida JSON inválida: {out[:200]}"
+                err = f"salida JSON inválida: {out[:200]}"
+        if rc == 0 or attempts >= max(1, retries):
+            break
+        if retry_delay > 0:
+            time.sleep(retry_delay)
+    elapsed = time.monotonic() - t0
     return {
-        "name": name, "url": url, "sha256": sha256,
+        "name": pkg_name, "deb_name": deb_name, "url": url, "sha256": sha256,
         "expected_path": expected_path, "reused": reused,
         "ok": rc == 0, "rc": rc, "seconds": round(elapsed, 3),
         "error": err[:300] if rc != 0 else "",
@@ -96,6 +107,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--nix", default=None)
     ap.add_argument("--store-dir",
                     default=os.environ.get("NIX_STORE_DIR", STORE_DIR))
+    ap.add_argument("--retries", type=int, default=2,
+                    help="intentos por .deb (default 2)")
+    ap.add_argument("--retry-delay", type=float, default=1.0,
+                    help="segundos entre intentos (default 1)")
+    ap.add_argument("--partial", action="store_true",
+                    help="no falla si algunos .deb fallan; los reporta en "
+                         "--failed-out para aislarlos")
+    ap.add_argument("--failed-out", type=Path,
+                    help="escribe un nombre de paquete por línea de los fallidos")
     ap.add_argument("--metrics-out", type=Path)
     args = ap.parse_args(argv)
     if args.jobs < 1:
@@ -120,8 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     results = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futs = {
-            pool.submit(prefetch_one, nix_bin, url, deb_name, sha, expected,
-                        args.store_dir, args.timeout): name
+            pool.submit(prefetch_one, nix_bin, url, name, deb_name, sha,
+                        expected, args.store_dir, args.timeout, args.retries,
+                        args.retry_delay): name
             for name, url, deb_name, sha, expected in tasks
         }
         for fut in as_completed(futs):
@@ -133,12 +154,17 @@ def main(argv: list[str] | None = None) -> int:
     elapsed = time.monotonic() - t0
     results.sort(key=lambda r: r["name"])
     failed = [r for r in results if not r["ok"]]
+    if args.failed_out:
+        args.failed_out.parent.mkdir(parents=True, exist_ok=True)
+        args.failed_out.write_text(
+            "".join(r["name"] + "\n" for r in failed), encoding="utf-8")
     metrics = {
         "schema": 1,
         "jobs": args.jobs,
         "packages": len(tasks),
         "ok": len(results) - len(failed),
         "failed": len(failed),
+        "failed_names": [r["name"] for r in failed],
         "reused": sum(1 for r in results if r["reused"]),
         "seconds": round(elapsed, 3),
         "sum_seconds": round(sum(r["seconds"] for r in results), 3),
@@ -155,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         for r in failed[:10]:
             print(f"prefetch-debs: {r['name']}: {r['error']}", file=sys.stderr)
+        if args.partial:
+            return 0
         return 1
     return 0
 

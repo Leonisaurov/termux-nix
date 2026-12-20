@@ -57,7 +57,7 @@ class GenBatchNixTests(unittest.TestCase):
             check=True, capture_output=True, text=True)
         return json.loads((self.conv / "packages.json").read_text())
 
-    def _inventory_for(self, packages, names):
+    def _inventory_for(self, packages, names, filename="inventory.json"):
         drvs = gen_flake.reconstruct(packages, "x86_64-android")
         paths = {}
         for name in names:
@@ -69,7 +69,7 @@ class GenBatchNixTests(unittest.TestCase):
                 "narHash": "sha256:" + "b" * 52, "narSize": 1,
                 "references": [], "deriver": "", "sigs": [],
             }
-        inv = self.base / "inventory.json"
+        inv = self.base / filename
         inv.write_text(json.dumps({
             "schema": 1, "arch": "x86_64",
             "storeDir": "/data/data/com.termux/files/usr/nix/store",
@@ -103,6 +103,32 @@ class GenBatchNixTests(unittest.TestCase):
         # El manifiesto copiado al dir híbrido solo contiene el cierre.
         subset = json.loads((out / "packages.json").read_text())
         self.assertEqual(set(subset), {"alpha", "beta"})
+
+    def test_multiples_inventarios_se_unen_para_fachadas(self):
+        packages = json.loads((self.conv / "packages.json").read_text())
+        packages["alpha"]["depends"] = ["beta", "gamma"]
+        spec = self.base / "multi.json"
+        spec.write_text(json.dumps(packages))
+        inv_source = self._inventory_for(packages, ["beta"], "inv-source.json")
+        inv_main = self._inventory_for(packages, ["gamma"], "inv-main.json")
+        batch = self.base / "batch.txt"
+        batch.write_text("alpha\n")
+        out = self.base / "hybrid-multi"
+        r = subprocess.run(
+            [sys.executable, str(GEN_BATCH), "--packages-json", str(spec),
+             "--arch", "x86_64",
+             "--inventory", str(inv_source),
+             "--inventory", str(inv_main),
+             "--batch-file", str(batch), "--out-dir", str(out)],
+            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        summary = json.loads(r.stdout)
+        self.assertEqual(summary["facades"], 2)
+        self.assertEqual(summary["actual"], 1)
+        facades = json.loads((out / "facades.json").read_text())
+        self.assertEqual(set(facades), {"alpha", "beta", "gamma"})
+        subset = json.loads((out / "packages.json").read_text())
+        self.assertEqual(set(subset), {"alpha", "beta", "gamma"})
 
     def test_sin_inventario_todas_reales(self):
         packages = json.loads((self.conv / "packages.json").read_text())
