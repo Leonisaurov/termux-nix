@@ -3255,7 +3255,8 @@ repo_catalog_load() { # id -> 0 si hay catálogo por fuente cargable
         [ -z "${_SRC_VERSION[$id|$name]+x}" ] && _SRC_VERSION[$id|$name]=$ver
         [ -z "${_SRC_NAME_BY_PATH[$path]+x}" ] && _SRC_NAME_BY_PATH[$path]=$name
     done < "$catalog"
-    _SRC_LOADED[$id]=$key # shellcheck disable=SC2004 # $key es cadena, no aritmética
+    # shellcheck disable=SC2004 # $key es cadena, no aritmética
+    _SRC_LOADED[$id]=$key
     return 0
 }
 
