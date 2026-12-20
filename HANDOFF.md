@@ -235,9 +235,47 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   test estático añadido. Falta `inventory-aarch64.json` firmado de main
   en `catalog-cache`: el primer publish publicará 147 paths firmados
   (deps main incluidas) y se autorepara cuando exista; no bloquea.
-- **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
-  (despachando Pages tras cada publish; `retry_failed=true` si hay
-  fallidos), luego x11 x86_64 y aarch64 por fuente.
+- **Aarch64 por fuente (corte 2026-12-20, `main` `9d3e718`)**:
+  - **root aarch64 CERRADO 96/96** (inventario 260 paths, shards 1-2,
+    idempotencia run 4, verificación completa 260/260).
+  - **glibc aarch64 CERRADO 408/408** (inventario 459 paths, shards 1-6,
+    idempotencia run 7, verificación completa 459/459).
+  - **TUR aarch64**: plan 379, **377 filas firmadas**, inventario **422
+    paths** (`index_sha256 c83cd12f…`), shards 1-15; `zlib` y
+    `zlib-static` (1.3.1-1) quedan aislados en `checkpoint-failed`
+    porque ambos `.deb` dan HTTP 404 real upstream (302 al Release 0.1 de
+    termux-user-repository/dists) y main ya ofrece `termux-zlib-1.4`.
+    Intentar `known_bad` recortó ~96 dependientes ya construidos
+    (catálogo 377→281) y se revirtió (`9d3e718`); estado final con lote
+    vacío, hashes intactos, `checkpoint-failed` con 2 entradas, firmas
+    de catálogo/checkpoint-failed/inventario verificadas, run
+    `50681022905` y Pages `50681226938` success.
+  - **Recuperación inventario main aarch64**: `recover-main-inventory.yml`
+    run `50675603026` success publicó `inventory-aarch64.json` firmado en
+    `catalog-cache` (`count=5345`,
+    `index_sha256=89ddf084…32a3`), verificado con `cache-inventory.py` y
+    openssl; Pages `50676297752` success.
+  - **Optimizaciones M21 publicadas** (`4dfda27`, `e6cc79e`): zstd nivel 3
+    + compresión paralela, inventario main firmado fail-closed también en
+    publish, multi-inventario fuente+main, aislamiento de fallos de
+    prefetch (`--failed-out`) y medición CPU `/usr/bin/time -v`.
+    Benchmark TUR r12 `50676935825`: 15 paquetes/15 paths, prefetch
+    145.96 MB en 3.99 s, `realise` 3.1 s, wall 9.5 s, 109% CPU, RSS
+    305 MB, caché zstd 190 MB, 4 paths deduplicados, 0 descartes de main,
+    shard 12, inventario 405 paths (antes 422 con 275 deps main
+    históricas duplicadas, 0 solapamiento con main).
+  - **x11 aarch64 EN CURSO**: plan de índices vivos (`mode=full`,
+    `partial=true`, run `50681560842`): cierre **1204**, main_deps 573,
+    excluidos 2 (`cinnamon-settings-daemon-static`, `ghostty-static`),
+    índice `bc894b5b…`, snapshot `770a7631…`; total `.deb` 5.64 GB.
+    r1 `50681671970` success: 25 paquetes, 58 paths, shard 1, inventario
+    58; Pages `50681955938` success, `alacritty` 200/206. r2
+    `50682244128` success: 50 paquetes, 59 paths, shard 2, inventario
+    117, catálogo 75 filas; Pages `50682537308` en cola de runners al
+    corte (confirmar success y narinfo/NAR del shard 2 antes de r3).
+- **Siguiente lote exacto**: confirmar Pages `50682537308` y despachar
+  r3 x11/aarch64 con 100 paquetes (`partial=true`, `publish=true`),
+  verificando shard y Pages tras cada lote hasta cerrar 1204/1204.
 - **TUR excluidos (157)**: 124 broken + 33 cierre inverso; 115 broken por
   58 deps ausentes, casi todas de x11 (`sdl2`, `libxkbcommon`, `gtk3`,
   `electron43`…) y 9 sin deps ausentes. `plan` solo acepta deps de la fuente

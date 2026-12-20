@@ -1540,3 +1540,70 @@ personales.
   entradas `known_bad` existentes y quedan aislados con su cierre
   inverso.
 - **Siguiente**: lote 1 TUR/aarch64 (25 paquetes).
+
+- **Lotes TUR/aarch64 (r1-r15, 25→15 paquetes)**:
+  - r1 `50655667367` success: 25/25, 199 paths firmados, shard 1,
+    inventario 199; r2..r11b construyeron el resto hasta 346/379,
+    shards 1-11, con el fix de firma sin inventario remoto `059d9a5`
+    y `agg` aarch64 aislado por `known_bad`.
+  - **Recuperación inventario main aarch64** (`recover-main-inventory.yml`
+    run `50675603026` success): `inventory-aarch64.json` firmado en
+    `catalog-cache`, `count=5345`,
+    `index_sha256=89ddf0846635008583a5e7c5d127e9ea95bff07cc70e9db73017527dc67332a3`,
+    verificado con `cache-inventory.py`/openssl; Pages `50676297752`
+    success; `cache/aarch64/inventory.json` HTTP 200 (5,642,360 B).
+  - **Optimizaciones (commits `4dfda27`, `e6cc79e`)**: zstd nivel 3 +
+    compresión paralela, inventario main firmado fail-closed también
+    en publish, multi-inventario (fuente + main), aislamiento de fallos
+    de prefetch con `--failed-out`, y medición CPU `/usr/bin/time -v`.
+  - **Benchmark r12** `50676935825` success (15 paquetes, 15 paths):
+    prefetch 145,964,812 B en 3.988 s; build `realise` 3.1 s, wall
+    9.5 s, 109% CPU, RSS 305 MB; `phases_ms`: prefetch 4579, realise
+    3122, sign-export 1070, verify 215, checkpoint 119; dedup 4 paths
+    evitados; `cleanup` 2 inventarios (6010 remotos, 4 narinfos
+    eliminados, 0 NAR); caché zstd 190,090,597 B; filtro temprano 0
+    descartes de main; shard 12 con 15 NAR; inventario **405** paths
+    (275 deps main históricas ya no se duplican, 0 solapamiento con
+    main); Pages `50677189213` success.
+  - r13 `50678028918` success (7 paquetes, 7 paths, `ufoai-data`
+    1.26 GB NAR): shard 13, inventario 412; Pages `50678674713`
+    success, `ufoai-data` narinfo 200/NAR 206.
+  - r14 `50678952194` success (3 paquetes, 3 paths): shard 14,
+    inventario 415; Pages `50679415312` success, `widelands-data`
+    200/206.
+  - r15 `50679736771` success (lote 8, prefetch con 404 de `zlib` y
+    `zlib-static`, aislamiento de 2, 6 construidos/7 paths): shard 15,
+    inventario 422; Pages `50680264707` success, `xonotic-data`
+    200/206.
+  - **Cierre TUR aarch64**: `zlib_1.3.1-1_aarch64.deb` y
+    `zlib-static_1.3.1-1_aarch64.deb` devuelven HTTP 404 real en
+    upstream (302 a Release 0.1 de termux-user-repository/dists) y main
+    ya ofrece `termux-zlib-1.4`; se probaron como `known_bad` (commit
+    `79b9ee9`) pero el cierre inverso recortó ~96 dependientes ya
+    construidos (catálogo 377→281), así que se revirtió (`9d3e718`).
+    Estado final: plan 379, **377 filas firmadas**, `zlib`/`zlib-static`
+    aislados en `checkpoint-failed` (lote vacío sin tocar hashes),
+    inventario **422** paths (`index_sha256 c83cd12f…`), run
+    `50681022905` success y Pages `50681226938` success; firmas
+    catálogo/checkpoint-failed/inventario verificadas.
+- **Siguiente**: x11 aarch64 (plan 1204, main_deps 573, excluidos 2,
+  snapshot `770a7631…`).
+
+## Aarch64 por fuente — x11 aarch64
+
+- Plan de índices vivos (`mode=full`, `partial=true`, run plan
+  `50681560842` success): cierre **1204**, main_deps 573, excluidos 2
+  (`cinnamon-settings-daemon-static`, `ghostty-static`), índice
+  `bc894b5b…`, snapshot `770a7631…`; total `.deb` del cierre 5.64 GB
+  (mayores: `supertux-data` 271 MB, `plasma-workspace-wallpapers`
+  266 MB, `hangover-wine` 263 MB, `chromium` 164 MB).
+- **r1** `50681671970` success (25 paquetes): 25/25, 58 paths nuevos
+  (caché zstd 104.8 MB), shard 1 (`nar-pilot-termux-x11-aarch64-1`),
+  inventario 58; Pages `50681955938` success; `alacritty`
+  (`djcky3lj…`) narinfo 200/NAR 206.
+- **r2** `50682244128` success (50 paquetes, 173 MB prefetch en 6.1 s):
+  50/50, 59 paths nuevos (NAR 222.6 MB), shard 2, inventario 117,
+  catálogo 75 filas; Pages `50682537308` en cola de runners al corte
+  (verificación pendiente antes de r3).
+- **Siguiente lote exacto**: r3 x11/aarch64 con 100 paquetes tras
+  confirmar Pages success y narinfo/NAR del shard 2.

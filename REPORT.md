@@ -328,3 +328,28 @@ indica:
 2. Límite de la API de GitHub y hosting de NAR individuales (infraestructura,
    no diseño).
 3. Semántica de conffiles/scripts al administrar `$PREFIX` con Nix.
+
+### M21 incremental (sesión 15, corte 2026-12-20)
+
+- **Aarch64 por fuente**: root 96/96 cerrado (260 paths), glibc
+  408/408 cerrado (459 paths), TUR 377/379 publicado con inventario
+  422 paths (`zlib`/`zlib-static` aislados por 404 real upstream; no se
+  tocaron hashes; intento de `known_bad` revertido en `9d3e718` porque
+  recortaba dependientes ya construidos). x11 aarch64 en curso: plan
+  1204 (main_deps 573, excluidos 2), r1 25/25 (58 paths, shard 1),
+  r2 50/50 (59 paths, shard 2, inventario 117); Pages r2 en cola al
+  corte.
+- **Inventario main aarch64 recuperado y publicado**:
+  `inventory-aarch64.json` firmado en `catalog-cache` (5345 paths,
+  `index_sha256 89ddf084…32a3`), run `50675603026` success, Pages
+  `50676297752` success, verificado HTTP 200.
+- **Optimizaciones**: zstd nivel 3 + compresión paralela, multi-inventario
+  fail-closed (fuente + main firmado), aislamiento de fallos de prefetch
+  y medición CPU `/usr/bin/time -v` (`4dfda27`, `e6cc79e`). Benchmark
+  TUR aarch64 r12 `50676935825`: 15 paquetes/15 paths, wall 9.5 s,
+  109% CPU, RSS 305 MB, caché zstd 190 MB, 4 paths deduplicados, 0
+  descartes de main, shard 12, inventario 405 paths con 0 solapamiento
+  con main.
+- **Pendiente**: cerrar x11 aarch64 (1204), verificar instalación desde
+  caché firmada en Android si hay dispositivo, release M21 solo con
+  todos los gates y teléfono B6 o validación aarch64 equivalente.
