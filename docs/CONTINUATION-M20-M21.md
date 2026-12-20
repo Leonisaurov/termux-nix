@@ -1223,5 +1223,19 @@ personales.
   (`Deployment failed, try again later`; artefacto 127 MB subido OK);
   reintento `50627796810` **success**; narinfos `lzwhg9nb…` (1oom) y
   `xw2g0qc3…` (alacritty) responden **200** con URL a shard 1 y NAR 206.
-- **Run 2 x11** despachado 12:5x UTC (x11/x86_64, `partial=true`,
+- **Run 2 x11** `50627965338` **success** (~7 min, x11/x86_64,
+  `partial=true`, lote 100): select `catalogo=1198 hechos=52
+  pendientes=1146 lote=100`; prefetch **100/100** (`410468912` bytes,
+  21.0 s, 4 jobs); instanciar `actual=290 batch=100 closure=292
+  facades=2`; construir **100/100, 0 fallidos**; checkpoint `+192 deps
+  del cierre` → 728 entradas; lote listo **262 paths nuevos**; export
+  ~2.7 min; catálogo **152 filas, pendientes 1046**, export sha256
+  `b042a4ee53f38008e0533133daf852beb5b1c7979f22115a7e047ae047a1ff8e`;
+  flake tar sha256 `de05796d…1ce8`; publish filtró 160 deps de main
+  (96.3 MB), conservó 102 propios (408.1 MB); **shard 2 x11**
+  (`nar-pilot-termux-x11-x86_64-2`, 102 NAR); inventario 194 paths;
+  `narinfos_new=102`, `nars_new=102`; 12 metadatos. Pages
+  `50628627964` **success**; narinfos `44p9f8an…` (adwaita-icon-theme) y
+  `c8gx5ghc…` (dmenu) responden **200** vía shard 2 y NAR 206.
+- **Run 3 x11** despachado 13:0x UTC (x11/x86_64, `partial=true`,
   `max_packages=100`): resultado pendiente de cierre.

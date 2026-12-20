@@ -163,8 +163,11 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   90 NAR, inventario 92 paths, catálogo 52 filas/pendientes 1146, export
   `d5451d5f…`, flake `e9d2404f…`. Pages `50627605337` falló por error
   transitorio de GitHub Pages; reintento `50627796810` success (1oom/
-  alacritty 200 vía shard 1). Run 2 lanzado con 100 paquetes; desplegar
-  Pages tras el publish antes del siguiente lote.
+  alacritty 200 vía shard 1). Run 2 `50627965338` success: lote 100/100,
+  0 fallidos, 262 paths nuevos (102 propios), shard 2 x11 con 102 NAR,
+  inventario 194 paths, catálogo 152 filas/pendientes 1046, export
+  `b042a4ee…`, flake `de05796d…`, Pages `50628627964` success
+  (adwaita/dmenu 200). Run 3 lanzado con 100 paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
