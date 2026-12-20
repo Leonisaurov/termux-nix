@@ -77,10 +77,15 @@ def make_lock(flake_dir: Path, nix: str) -> dict:
         (work / "flake.lock").unlink(missing_ok=True)
         flake_ref = str(work.resolve())
         r = run(nix_flags + ["flake", "metadata", "--json",
-                             "--no-write-lock-file", "--offline", flake_ref])
+                             "--no-write-lock-file", "--offline", flake_ref],
+                cwd=work)
         if r.returncode != 0:
             die(f"nix flake metadata falló: {r.stderr.strip()[-500:]}")
-        r = run(nix_flags + ["flake", "lock", "--offline", flake_ref])
+        # Con cwd en el directorio del flake (patrón ci/android-m16.sh):
+        # pasar la ruta como argumento hace que Nix escriba el lock junto
+        # al flake referenciado solo si es el propio directorio actual, y
+        # con ruta absoluta no lo materializa en disco (run 50573671881).
+        r = run(nix_flags + ["flake", "lock", "--offline", "."], cwd=work)
         if r.returncode != 0:
             die(f"nix flake lock falló: {r.stderr.strip()[-500:]}")
         lock_src = work / "flake.lock"
