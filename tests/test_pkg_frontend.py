@@ -629,6 +629,26 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertIn("timing: lock", on.stderr)
         self.assertIn("timing: total", on.stderr)
 
+    def test_repo_catalog_load_bajo_set_u(self):
+        # _SRC_LOADED debe ser array asociativo: como escalar, _SRC_LOADED[termux-x11]
+        # se evalúa aritméticamente y con set -u revienta con
+        # "termux: unbound variable" en pkg upgrade por fuente.
+        src = SCRIPT.read_text().rsplit('\nmain "$@"', 1)[0]
+        conf = self.prefix / "nix" / "etc"
+        (conf / "repos" / "termux-x11").mkdir(parents=True)
+        env = dict(os.environ, PREFIX=str(self.prefix))
+        script = src + r'''
+repo_arch() { printf 'x86_64\n'; }
+repo_catalog_load termux-x11 || exit 3
+printf '%s\n' "${_SRC_PATH[termux-x11|xeyes]:-}"
+'''
+        (conf / "repos" / "termux-x11" / "catalog-x86_64.tsv").write_text(
+            "xeyes\t1.3.1\t/nix/store/x-termux-xeyes\n")
+        proc = subprocess.run(["bash", "-s"], input=script,
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "/nix/store/x-termux-xeyes")
+
 
 if __name__ == "__main__":
     unittest.main()

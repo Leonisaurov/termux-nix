@@ -3241,8 +3241,7 @@ entry_source_id() { # orig attr path [direct_orig]
 }
 
 # Catálogos por fuente en memoria: _SRC_PATH[<id>|<name>], _SRC_VERSION[...].
-declare -A _SRC_PATH=() _SRC_VERSION=() _SRC_NAME_BY_PATH=()
-_SRC_LOADED=''
+declare -A _SRC_PATH=() _SRC_VERSION=() _SRC_NAME_BY_PATH=() _SRC_LOADED=()
 repo_catalog_load() { # id -> 0 si hay catálogo por fuente cargable
     local id=$1 catalog line name ver path key
     catalog=$(repo_catalog_path "$id")
