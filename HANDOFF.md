@@ -180,7 +180,11 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   100/100, 0 fallidos, 348 paths nuevos (111 propios), shard 5 x11 con
   111 NAR, inventario 549 paths, catálogo 452 filas/pendientes 746,
   export `0595f26b…`, flake `9a99806d…`, Pages `50633132596` success
-  (amberol/caja 200). Run 6 lanzado con 100 paquetes.
+  (amberol/caja 200). Run 6 `50633366575` success (~11 min): 100/100, 0
+  fallidos, 381 paths nuevos (121 propios), shard 6 x11 con 121 NAR,
+  inventario 670 paths, catálogo 552 filas/pendientes 646, export
+  `632c3399…`, flake `3331ed5c…`, Pages `50634579082` success
+  (celluloid/chocolate-doom 200). Run 7 lanzado con 100 paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
