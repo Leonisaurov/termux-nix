@@ -137,6 +137,64 @@ class PilotCheckpointTests(unittest.TestCase):
         # beta no está en el inventario firmado: se descarta y se reconstruye.
         self.assertEqual(rows, {"alpha"})
 
+    def write_upstream(self, names=("beta",)):
+        paths = {}
+        for name in names:
+            out = self.drvs[name]["out_path"]
+            h = out.rsplit("/", 1)[-1].split("-", 1)[0]
+            paths[h] = {"storePath": out, "narHash": "sha256:" + "d" * 52}
+        p = self.dir / "inventory-main.json"
+        p.write_text(json.dumps({"schema": 1, "arch": "x86_64", "paths": paths}))
+        return p
+
+    def test_dep_de_main_respaldada_por_inventario_upstream(self):
+        # La fuente solo posee alpha; beta (dep de main) no está en su
+        # inventario pero sí en el de main. El checkpoint previo conserva
+        # ambas y el seed desde inventarios también siembra beta.
+        src = self.write_inventory(names=("alpha",))
+        up = self.write_upstream(names=("beta",))
+        prev = self.dir / "prev.tsv"
+        prev.write_text(
+            f"alpha\t{self.drvs['alpha']['out_path']}\tx86_64\t1.0\t{'a'*64}\trev1\t\t1\tbionic\n"
+            f"beta\t{self.drvs['beta']['out_path']}\tx86_64\t1.0\t{'a'*64}\trev1\t\t1\tbionic\n")
+        proc = self.seed("--prev-done", str(prev),
+                         "--upstream-inventory", str(up), inventory=src)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        summary = json.loads(proc.stdout)
+        self.assertEqual(summary["kept_from_prev"], 2)
+        self.assertEqual(summary["dropped_prev"], 0)
+        rows = {l.split("\t")[0] for l in self.done_lines()}
+        self.assertEqual(rows, {"alpha", "beta"})
+        # Sin previo, el seed siembra alpha de la fuente y beta de main.
+        out2 = self.dir / "ckpt2"
+        proc = subprocess.run([
+            "python3", str(SCRIPT), "seed",
+            "--plan", str(self.plan_path), "--manifest", str(self.manifest_path),
+            "--arch", "x86_64", "--converter-rev", "rev1",
+            "--recipe-version", "1", "--inventory", str(src),
+            "--upstream-inventory", str(up), "--out-dir", str(out2)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        summary = json.loads(proc.stdout)
+        self.assertEqual(summary["seeded_from_inventory"], 2)
+        rows = {l.split("\t")[0]
+                for l in (out2 / "catalog-done-x86_64.tsv").read_text().splitlines()}
+        self.assertEqual(rows, {"alpha", "beta"})
+
+    def test_upstream_no_respalda_path_con_otro_hash(self):
+        src = self.write_inventory(names=("alpha",))
+        up = self.write_upstream(names=("beta",))
+        data = json.loads(up.read_text())
+        data["paths"] = {k: v for k, v in data["paths"].items()
+                         if v["storePath"] != self.drvs["beta"]["out_path"]}
+        data["paths"]["0" * 32] = {"storePath":
+                                   self.drvs["beta"]["out_path"]}
+        up.write_text(json.dumps(data))
+        proc = self.seed("--upstream-inventory", str(up), inventory=src)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        rows = {l.split("\t")[0] for l in self.done_lines()}
+        self.assertEqual(rows, {"alpha"})
+
     def test_previo_con_store_path_de_otro_plan_se_descarta(self):
         old = f"{STORE}/{'0' * 32}-termux-alpha-1.0-x86_64"
         inv = self.dir / "inventory-old.json"

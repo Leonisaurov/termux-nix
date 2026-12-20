@@ -266,6 +266,25 @@ jobs:
               || { echo "checkpoint previo sin inventario firmado; se aborta" >&2; exit 1; }
             prev_done="$prevdir/checkpoint-$src-$arch.tsv"
           fi
+          # Las filas de dependencias de main del checkpoint se respaldan con
+          # el inventario firmado de main (la cache de la fuente ya no las
+          # incluye: su cierre se resuelve desde la cache de main).
+          upstream_args=()
+          maindir="$RUNNER_TEMP/maininv-seed"
+          rm -rf "$maindir"; mkdir -p "$maindir"
+          if gh release download catalog-cache --repo "$GITHUB_REPOSITORY" \
+              --dir "$maindir" --clobber --pattern "inventory-$arch.json" \
+              --pattern "inventory-$arch.json.sig" 2>/dev/null; then
+            python3 scripts/cache-inventory.py verify \
+              --inventory "$maindir/inventory-$arch.json" \
+              --sig "$maindir/inventory-$arch.json.sig" \
+              --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null \
+              || { echo "inventario de main inválido al sembrar; se aborta" >&2; exit 1; }
+            upstream_args=(--upstream-inventory "$maindir/inventory-$arch.json")
+            echo "inventario de main verificado para seed: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$maindir/inventory-$arch.json") paths"
+          else
+            echo "aviso: sin inventario firmado de main para seed; deps de main no se respaldan" >&2
+          fi
           prev_state="$prevdir/checkpoint-state-$src-$arch.json"
           [ -f "$prev_state" ] || prev_state=
           prev_failed="$prevdir/checkpoint-failed-$src-$arch.tsv"
@@ -278,7 +297,7 @@ jobs:
           conv_rev=$(python3 scripts/termux-apt-to-nix.py --semantics-rev)
           seed_args=(seed --plan plan.json --manifest manifest/packages.json \
             --arch "$arch" --converter-rev "$conv_rev" --recipe-version 1 \
-            --out-dir out "${inv_args[@]}")
+            --out-dir out "${inv_args[@]}" "${upstream_args[@]}")
           [ -z "$prev_done" ] || seed_args+=(--prev-done "$prev_done")
           [ -z "$prev_state" ] || seed_args+=(--prev-state "$prev_state")
           [ -z "$prev_failed" ] || seed_args+=(--prev-failed "$prev_failed")

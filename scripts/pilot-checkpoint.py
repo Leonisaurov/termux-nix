@@ -96,12 +96,28 @@ def parse_done_lines(text: str, arch: str) -> dict[str, str]:
     return out
 
 
+def path_backed(store_path: str, inv_paths_list: list) -> bool:
+    """True si algún inventario firmado respalda exactamente el store path."""
+    h = output_hash(store_path)
+    for inv_paths in inv_paths_list:
+        if not isinstance(inv_paths, dict):
+            continue
+        entry = inv_paths.get(h)
+        if isinstance(entry, dict) and entry.get("storePath") == store_path:
+            return True
+    return False
+
+
 def seed_done_from_inventory(manifest: dict, drvs: dict, arch: str,
-                             inventory: dict, converter_rev: str,
+                             inv_paths_list: list, converter_rev: str,
                              recipe_version: str, abi: str) -> dict[str, str]:
-    """Entradas hechas para paths publicados cuyo outPath coincide exacto."""
-    inv_paths = inventory.get("paths") if isinstance(inventory, dict) else None
-    if not isinstance(inv_paths, dict):
+    """Entradas hechas para paths publicados cuyo outPath coincide exacto.
+
+    ``inv_paths_list`` combina el inventario de la fuente (paths propios) y
+    el de main (dependencias ya publicadas en main). Un hash presente con
+    otro store path no marca el paquete como hecho.
+    """
+    if not any(isinstance(x, dict) and x for x in inv_paths_list):
         raise CheckpointError("inventario previo sin paths")
     lines: dict[str, str] = {}
     for name in sorted(manifest):
@@ -110,13 +126,7 @@ def seed_done_from_inventory(manifest: dict, drvs: dict, arch: str,
         if info is None:
             continue
         out_path = info["out_path"]
-        h = output_hash(out_path)
-        entry = inv_paths.get(h)
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("storePath") != out_path:
-            # El inventario tiene ese hash pero con otro store path: no es
-            # este paquete de esta receta; no se marca hecho.
+        if not path_backed(out_path, inv_paths_list):
             continue
         deps = []
         for dep in pkg.get("depends", []):
@@ -196,6 +206,16 @@ def cmd_seed(args: argparse.Namespace) -> int:
         inv_paths = inventory.get("paths")
         if not isinstance(inv_paths, dict) or not inv_paths:
             raise CheckpointError("inventario previo sin paths")
+    upstream_paths = None
+    if getattr(args, "upstream_inventory", None):
+        upstream = load_json(Path(args.upstream_inventory),
+                             "inventario upstream (main)")
+        if upstream.get("arch") != arch:
+            raise CheckpointError(
+                f"inventario upstream de arquitectura {upstream.get('arch')!r} != {arch!r}")
+        upstream_paths = upstream.get("paths")
+        if not isinstance(upstream_paths, dict) or not upstream_paths:
+            raise CheckpointError("inventario upstream sin paths")
 
     done: dict[str, str] = {}
     kept_prev = 0
@@ -213,19 +233,20 @@ def cmd_seed(args: argparse.Namespace) -> int:
                 # catálogo anterior y debe volver a construirse.
                 dropped_prev += 1
                 continue
-            if inv_paths is not None:
-                entry = inv_paths.get(output_hash(store_path))
-                if not isinstance(entry, dict) or entry.get("storePath") != store_path:
-                    # Checkpoint dice hecho pero el inventario firmado no lo
-                    # respalda: se descarta y vuelve a pendiente.
+            if inv_paths is not None or upstream_paths is not None:
+                if not path_backed(store_path, [inv_paths, upstream_paths]):
+                    # Checkpoint dice hecho pero ningún inventario firmado
+                    # (fuente ni main) lo respalda: se descarta y vuelve a
+                    # pendiente.
                     dropped_prev += 1
                     continue
             done[name] = line
             kept_prev += 1
 
     seeded = 0
-    if inventory is not None:
-        fresh = seed_done_from_inventory(manifest, drvs, arch, inventory,
+    if inventory is not None or upstream_paths is not None:
+        fresh = seed_done_from_inventory(manifest, drvs, arch,
+                                         [inv_paths, upstream_paths],
                                          converter_rev, recipe_version, abi)
         for name, line in fresh.items():
             if name in done:
@@ -316,6 +337,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--store-dir", default=DEFAULT_STORE)
     p.add_argument("--recipe-version", default="1")
     p.add_argument("--inventory", type=Path)
+    p.add_argument("--upstream-inventory", type=Path,
+                   help="inventario firmado de main; respalda deps de main")
     p.add_argument("--prev-done", type=Path)
     p.add_argument("--prev-state", type=Path)
     p.add_argument("--prev-failed", type=Path)
