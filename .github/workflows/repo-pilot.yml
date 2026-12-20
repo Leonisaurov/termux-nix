@@ -405,23 +405,24 @@ jobs:
           tar -czf "narinfo-index-$src-$arch.tar.gz" -C out/cache .
           # Delta incremental: si la publicación previa ya trae este NAR, no
           # se recomprime ni se resube (cleanup-cache deja solo lo nuevo).
-          delta_dir="delta-cache"
-          mkdir -p "$delta_dir"
-          if [ "$prev_ok" = 1 ]; then
-            python3 scripts/cache-inventory.py cleanup-cache \
-              --cache-dir repo-cache --arch "$arch" \
-              --inventory "$RUNNER_TEMP/prevpub/inventory-$src-$arch.json" 2>/dev/null || true
-          fi
+          # OJO: NO se recorta repo-cache a delta con cleanup-cache. Pages
+          # construye su árbol desde CERO en cada deploy y su validación
+          # fail-closed exige la caché COMPLETA (narinfo + NAR de cada fila
+          # del catálogo); con el delta (run 50586272075) todos los
+          # catálogos cayeron de Pages. El ahorro incremental viene de
+          # build-catalog reutilizando el inventario firmado como fachada
+          # (sin reconstruir ni recomprimir NAR ya publicados); el asset
+          # repo-cache se mantiene completo y consistente con el catálogo.
           tar -czf "repo-cache-$src-$arch.tar.gz" -C repo-cache . 2>/dev/null || \
             { echo "falta repo-cache/ del artefacto de build" >&2; exit 1; }
           gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create repo-pilots --repo "$GITHUB_REPOSITORY" \
               --title "Pilots por fuente (M21)" \
-              --notes "Catálogos firmados por fuente, flakes nativos, inventarios y NARs (delta incremental). No sustituye catalog-cache ni nar-<arch> de main."
+              --notes "Catálogos firmados por fuente, flakes nativos, inventarios y caché completa por fuente. No sustituye catalog-cache ni nar-<arch> de main."
           gh release upload repo-pilots \
             "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig" \
             "$flake_tar" "$flake_tar.sig" \
             "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig" \
             "narinfo-index-$src-$arch.tar.gz" "repo-cache-$src-$arch.tar.gz" \
             --repo "$GITHUB_REPOSITORY" --clobber
-          echo "publicado: $src/$arch en Release repo-pilots (flake + inventario + delta)"
+          echo "publicado: $src/$arch en Release repo-pilots (flake + inventario + caché completa)"
