@@ -179,6 +179,8 @@ store paths, locks, firmas ni releases NAR.
   (~1.5 min): pendientes 0, sin reconstrucción/NAR nuevos, catálogo y
   flake idénticos; verificación completa 1360/1360 narinfos+NAR OK
   (1198 filas del catálogo, firma ed25519 verificada).
+- **root aarch64**: plan local cierre 96, main_deps 83, excluidos 3;
+  run 1 lanzado con lote de 50.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

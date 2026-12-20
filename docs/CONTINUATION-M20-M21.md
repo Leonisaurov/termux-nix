@@ -1424,3 +1424,11 @@ personales.
   inventario.
 - **Siguiente**: aarch64 por fuente (empezar por root, luego glibc, TUR
   y x11).
+
+## Aarch64 por fuente — root aarch64
+
+- Plan local de índices vivos (`--full --partial`): cierre **96**,
+  main_deps 83, excluidos 3 por `broken` upstream (`libinput`,
+  `showmethekey`, `veracrypt`), snapshot root `de59ff79…`.
+- **Run 1 root/aarch64** despachado 16:0x UTC (root/aarch64,
+  `partial=true`, lote 50): resultado pendiente de cierre.

@@ -224,6 +224,9 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   1360/1360 narinfos+NAR OK (incluye las 1198 filas del catálogo) con
   firma ed25519 verificada. Siguiente: aarch64 por fuente (root,
   glibc, TUR, x11).
+- **root aarch64**: plan local cierre 96, main_deps 83, excluidos 3
+  (`libinput`, `showmethekey`, `veracrypt`, broken upstream), snapshot
+  `de59ff79…`. Run 1 lanzado con 50 paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
