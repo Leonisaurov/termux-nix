@@ -32,43 +32,65 @@ Deuda abierta tras M11: autoactualización de `termux-nix` por catálogo
 (B18), sincronización del catálogo x86_64 (B16) y latencia de ~500-600 s
 por transacción en el teléfono (deuda de rendimiento, no funcional).
 
-## Actualización M20/M21 (2026-12-19, sesión 10)
+## Actualización M20/M21 (2026-12-20, sesiones 10-13)
 
 Estado: **M20 estable** (`v0.2.2-m20`, `releases/latest`; `v0.2.1-m19` y su
-pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `01261a5`).
+pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `535ec67`).
 Sin tocar la identidad v1 de `termux-main` (`recipe_version=1`), sus
 store paths, locks, firmas ni releases NAR.
 
-Verificado con evidencia reproducible:
+**Implementado y publicado** (evidencia en Release `repo-pilots` y Pages):
 
-- **Por fuente en AVD x86_64 4 KiB** (`mode=repofull`, un solo AVD):
-  run 50529727050 **success, `FAILS=0`** en `termux-x11#xeyes`,
-  `termux-root#btop` y `termux-glibc#glibc`: `pkg repo enable`,
-  `pkg update` con sync del catálogo firmado por fuente, `pkg info` e
-  `install` por selector contra la binary cache firmada por fuente
-  (`extra-substituters` solo en esa descarga; `nix.conf` de main intacto
-  y `require-sigs` sin relajar). Artefacto
-  `android-emulator-50529727050-repofull` (`repofull.log`).
-- **Publicación por fuente**: Release `repo-pilots` (catálogos firmados
-  `.tsv[.sig]`, `narinfo-index-*.tar.gz`, `repo-cache-*.tar.gz` por
-  fuente/arch) sin pisar `catalog-cache`/`nar-<arch>-*` de main; Pages
-  sirve `cache/repos/<id>/<arch>/` con `nix-cache-info`, narinfos y NARs
-  (HTTP 200 verificado). Fixes cerrados: gestor del checkout en AVD
-  (bootstrap m13 sin `pkg repo`, `f36217b`) y binary cache completa en
-  Pages + substituter por fuente en el cliente (`c5b0781`).
-- **CI ligera reciente**: `lint` success sobre `8b99e5c` (50529724657),
-  `7ec3945` (50528848097) y `b75cf89` (50527871812); `pages` success
-  50526992519. Tests ligeros locales en verde (127 en el lote afectado
-  por el fix de caché por fuente).
+- **Flakes nativos por fuente** (x11, root, glibc, tur x86_64) publicados
+  junto al catálogo firmado, con lock determinista y `extDeps` global
+  recursivo (`bdcd5f0`) para que el flake de una fuente resuelva deps de
+  `termux-main` (`toFile` exige los `.drv` referenciados ya existentes).
+  Tarball reproducible firmado (`GzipFile(mtime=0)`).
+- **Caché por fuente firmada** (`fa49779`): el export firma `repo-cache`
+  con `CACHE_SECRET_KEY` (`nix store sign --store file://repo-cache --all`)
+  y verifica fail-closed con `keys/cache-public.key`; publish aborta si
+  algún narinfo carece de `Sig: termux-catalog:`. El asset `repo-cache` se
+  mantiene completo (Pages se construye desde cero); el ahorro incremental
+  lo da `build-catalog --remote-inventory*`.
+- **TUR parcial**: exclusión declarativa `known_bad` de `agg` ligada al
+  índice vigente; el resto del reparto se publica y sirve en Pages.
+- **Gestor M21 en canal de main x86_64**: Pages sirve
+  `termux-nix 567.535ec677890a`, snapshot
+  `018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a`
+  (publish 50590224175 success con validate/publish/pages/verify).
+  Fix `535ec67`: `_SRC_LOADED` array asociativo (evitaba `termux: unbound
+  variable` en `pkg upgrade` por fuente bajo `set -u`).
+
+**Validado funcionalmente en AVD x86_64 API33 4 KiB**:
+
+- **Migración distribuida M20→M21**: run 50590764894 **success,
+  `FAILS=0`**, 58 PASS (artefacto
+  `android-emulator-50590764894-m21migration`): desde `v0.2.2-m20` real
+  (sin copiar el checkout) `pkg update` firmado, upgrade del gestor desde
+  el catálogo, `pkg repo`, sync firmado de catálogo+flake+inventario,
+  `pkg install`/`nix search`/`nix build` nativo de `termux-x11#xeyes` y
+  `termux-root#btop` (funcional `--help`; btop exige root por diseño),
+  `termux-glibc#glibc` con `gencat` ejecutando enlazado glibc y coexistencia
+  con `hello` Bionic sin `LD_LIBRARY_PATH`, upgrade conservando origen,
+  remove por selector, rollback y avance de generación.
+- **Por fuente en AVD** (`mode=repofull`, run 50529727050): `FAILS=0` en
+  x11/root/glibc con enable + sync firmado + info + install por selector.
+- Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
+  los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 
 Bloqueos y límites explícitos (no declarados como cerrados):
 
-- **TUR**: bloqueado por deriva upstream de `agg` (índice SHA256
-  `887fc5b1…` ≠ `.deb` real `5143c9aa…`); fallo cerrado correcto en
-  `prefetch-debs`. Páginas TUR: 404 hasta que el piloto publique.
+- **Cobertura completa y pilotos aarch64**: los gates publicados son
+  pilotos (`mode=gate`, `partial` en TUR); falta ejecutar `mode=full` por
+  lotes con reportes `coverage` y medir conversión/publicación/reanudación/
+  descarga e2e, y publicar aarch64. Es lo que resta para declarar M21
+  completo.
+- **TUR**: `agg 1.3.0` sigue bloqueado por deriva upstream (índice SHA256
+  `887fc5b1…` ≠ `.deb` real `5143c9aa…`), aislado por `known_bad`; no se
+  publica hasta que upstream corrija y no se editan hashes.
 - **Teléfono físico aarch64 (B6)**: desconectado a propósito por el
-  usuario; la validación por fuente en dispositivo real queda pendiente
-  de reconexión. Lo validado arriba es AVD x86_64 4 KiB, no teléfono.
+  usuario; la validación en dispositivo real queda pendiente de
+  reconexión. Lo validado es AVD x86_64 4 KiB, no teléfono.
 - **16 KiB (B22)**: emulación x86_64 16 KiB defectuosa en kernel
   (BUG/WARNING upstream); no bloquea el estable 4 KiB. APK oficial
   v0.118.3 y aarch64 real 16 KiB pendientes upstream.
@@ -79,8 +101,12 @@ Bloqueos y límites explícitos (no declarados como cerrados):
   anti-deriva existente (`base_flake_url`/reconstrucción), sin regresión
   atribuida a M21.
 
+**Release M21**: no promovida. La estable sigue `v0.2.2-m20`; M21 se
+publica solo con todos los gates (cobertura, aarch64 y teléfono B6 o
+validación aarch64 equivalente).
+
 Detalle operativo y diario completo: `docs/CONTINUATION-M20-M21.md`
-(sesiones 4-10), `HANDOFF.md` y `BLOCKERS.md`.
+(sesiones 4-13), `HANDOFF.md` y `BLOCKERS.md`.
 
 
 ## Verificado

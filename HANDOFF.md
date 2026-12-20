@@ -28,6 +28,39 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
+**Actualización M21 (corte 2026-12-20, `main` `535ec67`; detalle y diario
+en `docs/CONTINUATION-M20-M21.md`, sesiones 11-13, y `REPORT.md`)**:
+estable sin cambios, **`v0.2.2-m20`** (`releases/latest`; pin y
+`v0.2.1-m19` intactos). M21 multirrepo implementado, publicado en pilotos
+x86_64 y validado en AVD x86_64 API33 4 KiB:
+
+- **Flakes nativos por fuente** (x11/root/glibc/tur x86_64) publicados en
+  Release `repo-pilots` y servidos por Pages junto al catálogo firmado,
+  lock determinista y tarball reproducible firmado. `extDeps` global
+  recursivo en `bdcd5f0` (el flake resuelve deps de `termux-main`).
+- **Caché por fuente firmada** (`fa49779`): `nix store sign` sobre
+  `file://repo-cache` al exportar, verificación fail-closed con
+  `keys/cache-public.key` y publish rechaza narinfos sin
+  `Sig: termux-catalog:`. Pages construye desde cero: `repo-cache` se
+  publica completo; el incremento lo da `--remote-inventory` en build.
+- **Gestor M21 en canal de main x86_64**: Pages sirve
+  `termux-nix 567.535ec677890a`, snapshot `018415f7…` (publish
+  50590224175 success). Fix `535ec67`: `_SRC_LOADED` asociativo, que
+  causaba `termux: unbound variable` en `pkg upgrade` por fuente.
+- **Migración distribuida M20→M21 VALIDADA en AVD**: run 50590764894
+  **success, `FAILS=0`** (58 PASS, artefacto
+  `android-emulator-50590764894-m21migration`): desde `v0.2.2-m20` real,
+  upgrade del gestor, sync firmado, install/search/build nativo de
+  `termux-x11#xeyes`, `termux-root#btop` y `termux-glibc#glibc`
+  (`gencat` enlazado glibc), coexistencia con `hello` Bionic, upgrade
+  conservando origen, remove y rollback.
+- **TUR parcial publicado** (`agg` aislado por `known_bad` ligado al
+  índice; deriva upstream sin corregir; hashes intactos).
+- **Siguiente hito**: cobertura `mode=full` por lotes con `coverage` y
+  medición e2e (conversión/publicación/reanudación/descarga), pilotos
+  aarch64; release M21 solo con todos los gates y teléfono B6 o validación
+  aarch64 equivalente. B22 (16 KiB) y B13/B14 siguen abiertos.
+
 **Actualización M20 (corte 2026-12-18, rebasada sobre `main` `3028358`;
 commits M20 en `789c24c`; `main` añade `6ac84b9`, `69f8dca`, `f20c3e2`,
 `488e68c`, `60ddd35`, `69d2f9b`, `df8bf28`, `a16b065`, `b431e14` y

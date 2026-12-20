@@ -695,3 +695,28 @@ personales.
   (`0c81e05`), `mkdir -p out/cache` (`e677c1e`).
 - **Migración AVD `m21migration`** relanzada con flakes `fa49779` y caché
   firmada (run 50589053349); pendiente de resultado.
+- **Bug del cliente en `pkg upgrade` por fuente** (`termux-nix:3251: termux:
+  unbound variable`, run 50589053349 FAILS=2 y solo ese fallo): `_SRC_LOADED`
+  se declaraba escalar (`_SRC_LOADED=''`), así que `_SRC_LOADED[$id]` se
+  evaluaba como índice aritmético (`termux-x11` → variable `termux` no
+  ligada bajo `set -u`). Fix (`535ec67`): `_SRC_LOADED` array asociativo +
+  test de regresión `test_repo_catalog_load_bajo_set_u` (31 tests OK).
+  Gestor republicado en canal main x86_64: bootstrap 50589872185 success
+  (`own-cache-x86_64-50589872185.tar.gz`), publish 50590224175 success
+  (validate/publish/pages/verify) con `base_flake_url` del snapshot
+  `f4148af7…`; Pages sirve `termux-nix 567.535ec677890a` y snapshot
+  `018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a`.
+- **MIGRACIÓN M20→M21 DISTRIBUIDA VALIDADA EN AVD (x86_64 API33 4 KiB)**:
+  run 50590764894 success, artefacto
+  `android-emulator-50590764894-m21migration` (`m21migration.log`):
+  **RESULTADO: FAILS=0, 58 PASS**. Migración real M20 (`v0.2.2-m20`, sin
+  copiar el checkout): `pkg update` snapshot firmado, upgrade del gestor
+  desde el catálogo, `pkg repo` presente, sync firmado de catálogo+flake+
+  inventario con cache firmada (narinfos con `Sig: termux-catalog:`),
+  `pkg install`/`nix search`/`nix build` nativo de `termux-x11#xeyes`,
+  `termux-root#btop` (funcional --help; exige root por diseño) y
+  `termux-glibc#glibc` (`gencat` ejecuta enlazado glibc), coexistencia
+  `hello` Bionic sin `LD_LIBRARY_PATH`, upgrade conservando origen,
+  remove por selector, rollback y avance de generación. Cierra el gate de
+  producto distribuido M20→M21; quedan cobertura `mode=full`, análisis
+  e2e y pilotos aarch64, y la release M21 sigue supeditada a teléfono B6.
