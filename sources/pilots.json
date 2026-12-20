@@ -32,6 +32,12 @@
           "reason": "El índice APT de TUR declara este SHA256 pero el .deb real descargado hashea distinto (deriva upstream verificada); se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice, el sha256 dejará de coincidir y la exclusión caduca."
         },
         {
+          "name": "agg",
+          "version": "1.3.0",
+          "index_sha256": "11118e0b63e5500943bdd8135155e6d1432acc7432228c82bbd6438bc49d4d47",
+          "reason": "aarch64: el índice APT de TUR declara este SHA256 pero el .deb real agg_1.3.0_aarch64.deb (HTTP 200, 2694940 B) hashea c8c933ca35500dce8d19857ee69494ecf6ae7a875533435dd055557e632006f8; se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice, el sha256 dejará de coincidir y la exclusión caduca."
+        },
+        {
           "name": "glib-cross",
           "version": "2.80.5-1",
           "index_sha256": "416e34dbc0e03e401203d95e44bf247762241fc0e6c82605abd182f3801eefa6",

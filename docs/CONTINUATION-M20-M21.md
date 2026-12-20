@@ -1457,3 +1457,86 @@ personales.
   root aarch64 incluirá en la caché/inventario de la fuente los 147
   paths firmados (incluidas deps main); se autorepara cuando exista
   inventario de main. No bloquea el lote.
+- **Run 2 root/aarch64** `50649239393` **success** (~5 min) con el fix
+  `059d9a5`: `catalogo=96 hechos=0 pendientes=96 lote=50`; 50/50
+  construidos, 0 fallidos; checkpoint 147 entradas; `caché nueva
+  firmada: 147 narinfos`; export 50 filas/pendientes 46, sha256
+  `f3989565…`; flake `cae34d17…`; publish sin inventario main (aviso,
+  no filtra): 147 narinfos/NAR nuevos en shard 1
+  (`nar-pilot-termux-root-aarch64-1`), inventario 147 paths, 14
+  metadatos. Pages `50649871788` **success**; `arp-scan`
+  (`xpf8nf21…`) narinfo 200 con `Sig: termux-catalog` y NAR Range 206.
+- **Run 3 root/aarch64** `50650113768` **success** (~3.5 min):
+  `catalogo=96 hechos=50 pendientes=46 lote=46`; 46/46 construidos, 0
+  fallidos; checkpoint 260 entradas (172 nuevas); `firma y exportación
+  (113 paths)`, 113 narinfos firmados; export **96 filas/pendientes 0**,
+  sha256 `01f862e0…`; manifest sha256 `c37296a6…`; flake
+  `31fef694…`; publish 113 NAR nuevos en shard 2, inventario **260
+  paths**, 12 metadatos. Pages `50650577926` **success**; `wush`
+  (`3agkxs76…`) narinfo 200 firmado, NAR shard 2 Range 206.
+- **Run 4 root/aarch64** `50650886168` **success** (idempotencia):
+  `catalogo=96 hechos=96 pendientes=0 lote=0`, `nada pendiente: el
+  checkpoint está al día`, 0 narinfos/NAR nuevos, `3 metadatos`; export
+  `01f862e0…`, manifest `c37296a6…` y flake `31fef694…` idénticos.
+- **Verificación completa root/aarch64**: firmas ed25519 del catálogo
+  (96 filas) e inventario (260 paths) OK; 260/260 narinfos 200 + NAR
+  Range 206/200, 0 fallos; 96/96 filas presentes en el inventario.
+  **Root aarch64 CERRADO 96/96**.
+
+## Aarch64 por fuente — glibc aarch64
+
+- Plan local de índices vivos (`--full --partial`): upstream 415,
+  convertidos 409, cierre **408**, main_deps 2, excluidos 7 (6 broken:
+  `assimp-glibc-static`, `gcc-libs-dev-glibc32-static`,
+  `libopus-glibc-static`, `libpam-glibc-static`, `libpulse-glibc`,
+  `spirv-llvm-translator-glibc-static`; cierre inverso incluye
+  `pulseaudio-glibc`), snapshot glibc `d609fa29…`, main `2ac2c12c…`.
+- **Runs glibc/aarch64**:
+  - Run 1 `50651129373` **success** (lote 15): 15/15, export 15
+    filas/pendientes 393, sha `570135cd…`, flake `8f7aec3f…`, shard 1
+    con 15 NAR, inventario 15 paths. Pages `50651398308` success;
+    `ca-certificates-glibc` 200/206.
+  - Run 2 `50651604375` **success** (lote 25): 25/25, export 40
+    filas/pendientes 368, sha `fe4db274…`, flake `cbd1afac…`, shard 2
+    con 25 NAR, inventario 40 paths. Pages `50651963757` success;
+    `linux-api-headers-glibc` 200/206.
+  - Run 3 `50652205676` **success** (lote 50): 50/50, export 90
+    filas/pendientes 318, sha `9a4f37d0…`, flake `dfa7592e…`, shard 3
+    con 50 NAR, inventario 90 paths. Pages `50652484994` success;
+    `liblz4-glibc-static` 200/206.
+  - Run 4 `50652772052` **success** (lote 100): 100/100, export 190
+    filas/pendientes 218, sha `daee523e…`, flake `d4b34c73…`, shard 4
+    con 100 NAR, inventario 190 paths. Pages `50653104879` success;
+    `libsndfile-glibc` 200/206.
+  - Run 5 `50653349257` **success** (lote 100): 100/100 (101 paths),
+    export 290 filas/pendientes 118, sha `4de59ad0…`, flake `3b2bf754…`,
+    shard 5 con 101 NAR, inventario 291 paths. Pages `50653665819`
+    success; `python-xcbgen-glibc` 200/206.
+  - Run 6 `50653871754` **success** (~11 min, lote 118): 118/118, 168
+    paths nuevos, export **408 filas/pendientes 0**, sha `ccedbd32…`,
+    manifest `69df4af6…`, flake `bc35e809…`, shard 6 con 168 NAR,
+    inventario **459 paths**, 12 metadatos. Pages `50655104113`
+    success; `elfutils-glibc` shard 6 200/206.
+  - Run 7 `50655353663` **success** (idempotencia): 0 pendientes, 0
+    narinfos/NAR nuevos, 3 metadatos, export `ccedbd32…` y flake
+    `bc35e809…` idénticos.
+- **Verificación completa glibc/aarch64**: firmas ed25519 catálogo (408
+  filas) e inventario (459 paths) OK; 459/459 narinfos 200 + NAR
+  206/200, 0 fallos; 408/408 filas en inventario. **Glibc aarch64
+  CERRADO 408/408**.
+- **Siguiente**: TUR aarch64 (plan local con `known_bad`/partial).
+
+## Aarch64 por fuente — TUR aarch64
+
+- Plan local de índices vivos (`--full --partial`): upstream 670,
+  convertidos 544, cierre **379**, main_deps 168, broken 126, cierre
+  inverso excluido 291, snapshot TUR `cffee9f8…`, índice
+  `72e703d0…`, main `f154f5f1…`.
+- **`known_bad` aarch64 para `agg`**: el manifiesto aarch64 declara
+  `sha256=11118e0b…` para `agg_1.3.0_aarch64.deb` (HTTP 200, 2694940 B)
+  pero el `.deb` real hashea `c8c933ca…`; se añadió entrada declarativa
+  ligada a versión/sha (sin tocar hashes). `glib-cross`,
+  `ca-certificates` y `ca-certificates-java` también coinciden con sus
+  entradas `known_bad` existentes y quedan aislados con su cierre
+  inverso.
+- **Siguiente**: lote 1 TUR/aarch64 (25 paquetes).
