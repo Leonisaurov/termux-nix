@@ -171,7 +171,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   fallidos, 328 paths nuevos (120 propios), shard 3 x11 con 120 NAR,
   inventario 314 paths, catálogo 252 filas/pendientes 946, export
   `fe78a2ab…`, flake `8c8b275d…`, Pages `50629912649` success
-  (2bwm/gtk2 200). Run 4 lanzado con 100 paquetes.
+  (2bwm/gtk2 200). Run 4 `50630150522` success (~17 min): main derivó a
+  `4193655b…` (manifiesto `f6cdf19e…`), 100/100, 0 fallidos, 363 paths
+  nuevos (124 propios), shard 4 x11 con 124 NAR, inventario 438 paths,
+  catálogo 352 filas/pendientes 846, export `a45e6ab8…`, flake
+  `f14f23e2…`, Pages `50632020507` success (abiword/awesome 200). Run 5
+  lanzado con 100 paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
