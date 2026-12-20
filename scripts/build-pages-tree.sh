@@ -170,9 +170,13 @@ for src in termux-x11 termux-root termux-glibc termux-tur; do
       fi
     fi
     # Fail-closed: ninguna fila ni referencia de cierre sin narinfo+NAR real.
+    # Las dependencias de termux-main pueden resolverse desde la caché de
+    # main ya montada en cache/<arch> (el cliente la tiene como substituter
+    # acumulativo); así no se duplican NARs de main en los shards de la fuente.
     if python3 "$root/scripts/validate-pages-cache.py" \
         --dest "$stage" --catalog "$stage/catalog-$arch.tsv" \
         --repo "$repo" --asset-cache "$asset_cache" \
+        --fallback-dir "$dest/cache/$arch" \
         > "$tmp/validate-$src-$arch.json"; then
       mkdir -p "$dest/cache/repos/$src/$arch"
       cp -a "$stage"/. "$dest/cache/repos/$src/$arch"/

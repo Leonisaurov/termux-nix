@@ -162,6 +162,32 @@ class CacheIndexTests(unittest.TestCase):
         shards = [int(l.split("\t")[0]) for l in self.shards.read_text().splitlines()]
         self.assertEqual(sorted(set(shards)), [1, 2, 3])
 
+    def test_referencia_en_inventario_upstream_no_falta(self):
+        # La fuente depende de un path de main ya publicado: no está en la
+        # caché de la fuente, pero el inventario upstream la satisface.
+        dep_hash = "cccc" + "0" * 28
+        dep_name = "termux-maindep-1-x86_64"
+        write_cache(self.cache, [("aaaa-termux-alpha-1.0-x86_64", b"a",
+                                  f"{dep_hash}-{dep_name}")])
+        upstream = self.dir / "inventory-main.json"
+        upstream.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "count": 1,
+            "paths": {dep_hash: {
+                "storePath":
+                    f"/data/data/com.termux/files/usr/nix/store/{dep_hash}-{dep_name}"}},
+        }))
+        proc = self.run_index("--require-complete")
+        self.assertNotEqual(proc.returncode, 0)
+        manifest = json.loads(self.manifest.read_text())
+        self.assertEqual(len(manifest["references_missing"]), 1)
+        self.assertEqual(manifest["upstream_paths"], 0)
+        proc = self.run_index("--require-complete",
+                              "--upstream-inventory", str(upstream))
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        manifest = json.loads(self.manifest.read_text())
+        self.assertEqual(manifest["references_missing"], [])
+        self.assertEqual(manifest["upstream_paths"], 1)
+
     def test_nix32_ida_y_vuelta(self):
         for data in (b"", b"\x00\x01\x02\xff", hashlib.sha256(b"x").digest()):
             self.assertEqual(ci.decode_nix32(ci.encode_nix32(data)), data)

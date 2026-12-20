@@ -179,9 +179,35 @@ def main() -> int:
     ap.add_argument("--shards-out", type=Path)
     ap.add_argument("--catalog-out", type=Path)
     ap.add_argument("--source", default="")
+    ap.add_argument("--upstream-inventory", type=Path, default=None,
+                    help="inventario firmado de main: sus paths satisfacen "
+                         "referencias (deps de main ya publicadas)")
     ap.add_argument("--require-complete", action="store_true",
                     help="falla si una entrada del checkpoint no tiene narinfo")
     args = ap.parse_args()
+    upstream_names: set[str] = set()
+    upstream_hashes: set[str] = set()
+    if args.upstream_inventory is not None:
+        try:
+            doc = json.loads(args.upstream_inventory.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"ERROR: inventario upstream ilegible: {exc}", file=sys.stderr)
+            return 1
+        paths = doc.get("paths")
+        if not isinstance(paths, dict):
+            print("ERROR: inventario upstream sin 'paths'", file=sys.stderr)
+            return 1
+        for key, entry in paths.items():
+            if not isinstance(entry, dict):
+                continue
+            sp = entry.get("storePath")
+            if not isinstance(sp, str) or not sp.startswith("/"):
+                continue
+            base = sp.rsplit("/", 1)[-1]
+            if base.split("-", 1)[0] != key:
+                continue
+            upstream_names.add(base)
+            upstream_hashes.add(key)
 
     cache_dir: Path = args.cache_dir
     index_dir: Path = args.index_dir
@@ -231,6 +257,7 @@ def main() -> int:
         all_infos[path.stem] = info
     known_names = {info["StorePath"].rsplit("/", 1)[-1]
                    for info in list(all_infos.values()) + list(existing.values())}
+    known_names |= upstream_names
 
     for hash_part, info in sorted(all_infos.items()):
         if hash_part in existing:
@@ -385,6 +412,7 @@ def main() -> int:
         "bad": bad,
         "references_missing": refs_missing,
         "missing_checkpoint": missing_checkpoint,
+        "upstream_paths": len(upstream_hashes),
     }
     if args.manifest:
         args.manifest.parent.mkdir(parents=True, exist_ok=True)

@@ -60,10 +60,11 @@ class PagesCacheValidationTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"nar-" + h.encode())
 
-    def run_validate(self, assets_file=None):
+    def run_validate(self, assets_file=None, fallback_dirs=None):
         return vpc.validate(self.dest, self.catalog, "Leonisaurov/termux-nix",
                             asset_cache=self.base / "assets-cache",
-                            assets_file=assets_file or self.assets)
+                            assets_file=assets_file or self.assets,
+                            fallback_dirs=fallback_dirs)
 
     def test_cache_local_completa_valida(self):
         # Añade una dependencia transitiva local para probar el cierre.
@@ -97,6 +98,44 @@ class PagesCacheValidationTests(unittest.TestCase):
             self.run_validate()
         self.assertIn("referencia sin narinfo", str(ctx.exception))
         self.assertIn(self.h2, str(ctx.exception))
+
+    def test_dependencia_de_main_en_fallback_valida(self):
+        # La fuente no tiene el narinfo de la dependencia de main; se
+        # resuelve en la caché de main (--fallback-dir) con asset real.
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64",
+                           "nar/a.nar.xz",
+                           refs=[f"{self.h2}-termux-dep-1-x86_64"])
+        fallback = self.base / "main-cache"
+        fallback.mkdir()
+        url = ("https://github.com/Leonisaurov/termux-nix/releases/download/"
+               f"nar-x86_64-62/b.nar.xz")
+        (fallback / f"{self.h2}.narinfo").write_text(
+            narinfo_text(self.h2, "termux-dep-1-x86_64", url))
+        self.assets.write_text(json.dumps({"nar-x86_64-62": ["b.nar.xz"]}))
+        res = self.run_validate(fallback_dirs=[fallback])
+        self.assertEqual(res["closure_paths"], 2)
+        self.assertEqual(res["fallback_paths"], 1)
+        self.assertEqual(res["remote_urls"], 1)
+        # Sin fallback el cierre está incompleto.
+        with self.assertRaises(vpc.ValidationError):
+            self.run_validate()
+        # Si el asset del fallback no existe, tampoco valida.
+        self.assets.write_text(json.dumps({"nar-x86_64-62": []}))
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate(fallback_dirs=[fallback])
+        self.assertIn("NAR remoto ausente", str(ctx.exception))
+
+    def test_dependencia_fallback_nar_local_ausente_falla(self):
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64",
+                           "nar/a.nar.xz",
+                           refs=[f"{self.h2}-termux-dep-1-x86_64"])
+        fallback = self.base / "main-cache"
+        fallback.mkdir()
+        (fallback / f"{self.h2}.narinfo").write_text(
+            narinfo_text(self.h2, "termux-dep-1-x86_64", "nar/b.nar.xz"))
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate(fallback_dirs=[fallback])
+        self.assertIn("NAR local ausente", str(ctx.exception))
 
     def test_falla_nar_local_ausente(self):
         (self.dest / "nar/a.nar.xz").unlink()

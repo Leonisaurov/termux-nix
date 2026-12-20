@@ -9,6 +9,10 @@ Comprueba que:
     histórica extraída de ``repo-cache``) o un asset de un Release de GitHub
     (``https://github.com/<repo>/releases/download/<tag>/<asset>``) que
     exista de verdad.
+  * las dependencias de ``termux-main`` pueden resolverse en un directorio
+    de respaldo (``--fallback-dir``, la caché de main ya publicada): se
+    exige que el narinfo esté allí y que su NAR sea local o un asset real.
+    Las filas del catálogo propio siempre deben tener narinfo en ``dest``.
 Un catálogo que referencia NAR ausentes nunca debe servirse.
 """
 from __future__ import annotations
@@ -106,27 +110,39 @@ def release_asset_names(repo: str, tag: str, cache_dir: Path,
     return set(names)
 
 
-def validate(dest: Path, catalog: Path, repo: str,
-             asset_cache: Path | None = None,
-             assets_file: Path | None = None) -> dict:
-    dest = Path(dest)
-    if not (dest / "nix-cache-info").is_file():
-        raise ValidationError("falta nix-cache-info")
-    if not catalog.is_file():
-        raise ValidationError(f"falta catálogo {catalog}")
+def load_narinfos(root: Path) -> tuple[dict[str, dict], dict[str, dict]]:
     narinfos: dict[str, dict] = {}
     by_basename: dict[str, dict] = {}
-    for base, _dirs, files in os.walk(dest):
+    for base, _dirs, files in os.walk(root):
         for f in files:
             if not f.endswith(".narinfo"):
                 continue
             path = Path(base) / f
             info = parse_narinfo(path.read_text(errors="replace"))
             info["_path"] = path
+            info["_root"] = Path(root)
             narinfos[path.stem] = info
             store_path = info.get("StorePath", "")
             if store_path:
                 by_basename[Path(store_path).name] = info
+    return narinfos, by_basename
+
+
+def validate(dest: Path, catalog: Path, repo: str,
+             asset_cache: Path | None = None,
+             assets_file: Path | None = None,
+             fallback_dirs: list[Path] | None = None) -> dict:
+    dest = Path(dest)
+    if not (dest / "nix-cache-info").is_file():
+        raise ValidationError("falta nix-cache-info")
+    if not catalog.is_file():
+        raise ValidationError(f"falta catálogo {catalog}")
+    narinfos, by_basename = load_narinfos(dest)
+    fallback_narinfos: list[tuple[dict[str, dict], dict[str, dict]]] = []
+    for fallback in fallback_dirs or []:
+        fallback = Path(fallback)
+        if fallback.is_dir():
+            fallback_narinfos.append(load_narinfos(fallback))
     rows = 0
     missing_narinfo: list[str] = []
     roots: list[str] = []
@@ -146,7 +162,7 @@ def validate(dest: Path, catalog: Path, repo: str,
     asset_cache = asset_cache or Path("/tmp/pages-assets")
     tag_assets: dict[str, set[str]] = {}
 
-    def resolve_url(url: str) -> str | None:
+    def resolve_url(url: str, root: Path = dest) -> str | None:
         if not url:
             return "URL vacía"
         if url.startswith("http://") or url.startswith("https://"):
@@ -165,10 +181,10 @@ def validate(dest: Path, catalog: Path, repo: str,
             if asset not in tag_assets[tag]:
                 return f"NAR remoto ausente: {tag}/{asset}"
             return None
-        candidate = dest / url
+        candidate = root / url
         try:
             resolved = candidate.resolve()
-            if not resolved.is_relative_to(dest.resolve()):
+            if not resolved.is_relative_to(root.resolve()):
                 return f"URL local fuera de dest: {url}"
             if not resolved.is_file():
                 return f"NAR local ausente: {url}"
@@ -176,11 +192,24 @@ def validate(dest: Path, catalog: Path, repo: str,
             return f"NAR local ilegible {url}: {exc}"
         return None
 
+    def lookup(h: str, base: str) -> tuple[dict | None, bool]:
+        info = narinfos.get(h) or (by_basename.get(base) if base else None)
+        if info is not None:
+            return info, False
+        for f_infos, f_bases in fallback_narinfos:
+            info = f_infos.get(h)
+            if info is None and base:
+                info = f_bases.get(base)
+            if info is not None:
+                return info, True
+        return None, False
+
     bad_url: list[str] = []
     missing_refs: list[str] = []
     visited: set[str] = set()
     stack = list(roots)
-    validated_urls: set[str] = set()
+    validated_urls: set[tuple[str, str]] = set()
+    fallback_used: set[str] = set()
     while stack:
         h = stack.pop()
         if h in visited:
@@ -188,32 +217,35 @@ def validate(dest: Path, catalog: Path, repo: str,
         visited.add(h)
         info = narinfos.get(h)
         if info is None:
+            for f_infos, _f_bases in fallback_narinfos:
+                info = f_infos.get(h)
+                if info is not None:
+                    fallback_used.add(h)
+                    break
+        if info is None:
             missing_refs.append(f"{h}.narinfo (referencia de cierre)")
             continue
         url = info.get("URL", "")
-        if url not in validated_urls:
-            validated_urls.add(url)
-            err = resolve_url(url)
+        root = info.get("_root", dest)
+        url_key = (str(root), url)
+        if url_key not in validated_urls:
+            validated_urls.add(url_key)
+            err = resolve_url(url, root)
             if err:
                 bad_url.append(f"{h}: {err}")
         for ref in info.get("references", []):
             ref_base = ref if "-" in ref and not ref.endswith(".drv") else ref
             ref_h = ref_base.split("-", 1)[0]
-            if ref_h in visited:
-                continue
-            target = narinfos.get(ref_h)
-            if target is None:
-                target = by_basename.get(ref_base)
-                if target is not None:
-                    target_h = target["_path"].stem
-                    if target_h not in narinfos:
-                        missing_refs.append(f"{ref_base} ({ref_h}.narinfo)")
-                        continue
-                    ref_h = target_h
+            target, from_fallback = lookup(ref_h, ref_base)
             if target is None:
                 missing_refs.append(f"{ref_base} ({ref_h}.narinfo)")
                 continue
-            stack.append(ref_h)
+            target_h = target["_path"].stem
+            if from_fallback:
+                fallback_used.add(target_h)
+            if target_h in visited:
+                continue
+            stack.append(target_h)
 
     problems = len(missing_narinfo) + len(missing_refs) + len(bad_url)
     if problems:
@@ -226,10 +258,12 @@ def validate(dest: Path, catalog: Path, repo: str,
             msgs.append(f"NAR no resoluble: {item}")
         raise ValidationError(
             f"{problems} problemas de caché: " + "; ".join(msgs))
+    remote_urls = len([u for (r, u) in validated_urls
+                       if u.startswith("http")])
     return {"rows": rows, "narinfos": len(narinfos),
             "closure_paths": len(visited), "tags": sorted(tag_assets),
-            "remote_urls": len([u for u in validated_urls
-                                if u.startswith("http")])}
+            "fallback_paths": len(fallback_used),
+            "remote_urls": remote_urls}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -240,10 +274,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--asset-cache", type=Path)
     ap.add_argument("--assets-file", type=Path,
                     help="JSON {tag: [assets...]} para tests sin red")
+    ap.add_argument("--fallback-dir", action="append", type=Path, default=[],
+                    help="caché de respaldo (p. ej. cache/<arch> de main) "
+                         "para resolver referencias propias de main")
     args = ap.parse_args(argv)
     try:
         res = validate(args.dest, args.catalog, args.repo,
-                       args.asset_cache, args.assets_file)
+                       args.asset_cache, args.assets_file,
+                       fallback_dirs=args.fallback_dir)
     except ValidationError as exc:
         print(f"validate-pages-cache: {exc}", file=sys.stderr)
         return 1

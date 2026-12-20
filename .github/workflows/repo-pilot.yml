@@ -235,8 +235,14 @@ jobs:
                    "checkpoint-state-$src-$arch.json" \
                    "checkpoint-failed-$src-$arch.tsv"; do
             if [ -f "$prevdir/$f" ]; then
-              [ -f "$prevdir/$f.sig" ] \
-                || { echo "checkpoint previo $f sin firma; se aborta" >&2; exit 1; }
+              if [ ! -f "$prevdir/$f.sig" ]; then
+                # Publicación parcial (p. ej. corte de red): un fichero sin
+                # firma no se usa; se ignora. El inventario firmado sigue
+                # siendo la autoridad para sembrar lo ya publicado.
+                echo "aviso: $f sin firma; se ignora y se continúa" >&2
+                rm -f "$prevdir/$f"
+                continue
+              fi
               verify_sig "$prevdir/$f" \
                 || { echo "firma inválida en checkpoint previo $f; se aborta" >&2; exit 1; }
             fi
@@ -539,6 +545,12 @@ jobs:
           cp "out/catalog-done-$arch.tsv" "checkpoint-$src-$arch.tsv"
           cp "out/catalog-state-$arch.json" "checkpoint-state-$src-$arch.json"
           cp "out/catalog-failed-$arch.tsv" "checkpoint-failed-$src-$arch.tsv"
+          if [ ! -s "checkpoint-failed-$src-$arch.tsv" ]; then
+            # GitHub Releases rechaza assets de 0 bytes (HTTP 400 Bad
+            # Content-Length). Convención: sin fallidos = solo comentario;
+            # los parsers (seed/select/build) ignoran líneas sin 3 campos.
+            printf '# sin fallidos\n' > "checkpoint-failed-$src-$arch.tsv"
+          fi
           bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" \
             "checkpoint-$src-$arch.tsv" \
             "checkpoint-state-$src-$arch.json" \
@@ -579,16 +591,55 @@ jobs:
               --arch "$arch" --out-dir accum >/dev/null
             echo "base acumulada: $(find accum -name '*.narinfo' | wc -l) narinfos previos"
           fi
+          # Reutilización de main: los paths de main ya publicados no se
+          # re-suben a los shards de la fuente ni entran en su inventario;
+          # el cliente resuelve su cierre en la caché de main (substituter).
+          main_inv=
+          maininv_dir="$RUNNER_TEMP/maininv"
+          rm -rf "$maininv_dir"; mkdir -p "$maininv_dir"
+          if gh release download catalog-cache --repo "$repo" --dir "$maininv_dir" \
+              --clobber --pattern "inventory-$arch.json" \
+              --pattern "inventory-$arch.json.sig" 2>/dev/null; then
+            python3 scripts/cache-inventory.py verify \
+              --inventory "$maininv_dir/inventory-$arch.json" \
+              --sig "$maininv_dir/inventory-$arch.json.sig" \
+              --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null \
+              || { echo "inventario de main inválido; publicación abortada" >&2; exit 1; }
+            main_inv="$maininv_dir/inventory-$arch.json"
+            echo "inventario de main verificado: $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$main_inv") paths"
+          else
+            echo "aviso: sin inventario firmado de main en catalog-cache; no se filtra"
+          fi
+          pub_cache=out/cache
+          main_args=()
+          if [ -n "$main_inv" ]; then
+            if [ -d out/cache ]; then
+              rm -rf out/cache-pub
+              python3 scripts/filter-cache.py --cache-dir out/cache \
+                --out-dir out/cache-pub --inventory "$main_inv" \
+                --keep-checkpoint "out/catalog-done-$arch.tsv" \
+                --summary-out "out/filter-cache-summary.json"
+              pub_cache=out/cache-pub
+            fi
+            rm -rf accum-filtered
+            if [ -d accum ] && find accum -maxdepth 1 -name '*.narinfo' -print -quit | grep -q .; then
+              python3 scripts/filter-cache.py --cache-dir accum \
+                --out-dir accum-filtered --inventory "$main_inv" \
+                --keep-checkpoint "out/catalog-done-$arch.tsv"
+              rm -rf accum; mv accum-filtered accum
+            fi
+            main_args=(--upstream-inventory "$main_inv")
+          fi
           rm -f shards.tsv narinfo-manifest.json
-          if [ -d out/cache ] && find out/cache -maxdepth 1 -name '*.narinfo' -print -quit | grep -q .; then
+          if [ -d "$pub_cache" ] && find "$pub_cache" -maxdepth 1 -name '*.narinfo' -print -quit | grep -q .; then
             python3 scripts/cache-index.py \
-              --cache-dir out/cache --index-dir accum \
+              --cache-dir "$pub_cache" --index-dir accum \
               --arch "$arch" \
               --nar-base-template "https://github.com/$repo/releases/download/nar-pilot-$src-$arch-{shard}" \
               --run "$GITHUB_RUN_ID" --shard-start 1 --max-assets-per-shard 900 \
               --checkpoint "out/catalog-done-$arch.tsv" \
               --shards-out shards.tsv --manifest narinfo-manifest.json \
-              --source "$src"
+              --source "$src" "${main_args[@]}"
           else
             echo "lote sin narinfos nuevos: no se recomprime ni sube ningún NAR"
             printf '{"arch":"%s","source":"%s","narinfos_new":0,"nars_new":0,"shards":[]}\n' \
@@ -691,8 +742,18 @@ jobs:
             fi
           done
           if [ ${#to_upload[@]} -gt 0 ]; then
-            gh release upload repo-pilots "${to_upload[@]}" \
-              --repo "$GITHUB_REPOSITORY" --clobber
+            for f in "${to_upload[@]}"; do
+              [ -s "$f" ] || { echo "metadato vacío no publicable en Releases: $f" >&2; exit 1; }
+              ok=0
+              for a in 1 2 3; do
+                if gh release upload repo-pilots "$f" \
+                     --repo "$GITHUB_REPOSITORY" --clobber; then
+                  ok=1; break
+                fi
+                sleep $((a * 5))
+              done
+              [ "$ok" = 1 ] || { echo "falló la subida de metadatos: $f" >&2; exit 1; }
+            done
             echo "publicado: $src/$arch en Release repo-pilots (${#to_upload[@]} metadatos; NAR nuevos en shards nar-pilot-$src-$arch-*)"
           else
             echo "publicación sin cambios: $src/$arch ya estaba al día"
