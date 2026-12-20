@@ -35,7 +35,7 @@ por transacción en el teléfono (deuda de rendimiento, no funcional).
 ## Actualización M20/M21 (2026-12-20, sesiones 10-14)
 
 Estado: **M20 estable** (`v0.2.2-m20`, `releases/latest`; `v0.2.1-m19` y su
-pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `52a5876`).
+pin intactos) y **M21 multirrepo integrado en `main`** (HEAD `81f2bba`).
 Sin tocar la identidad v1 de `termux-main` (`recipe_version=1`), sus
 store paths, locks, firmas ni releases NAR.
 
@@ -75,6 +75,16 @@ store paths, locks, firmas ni releases NAR.
   remove por selector, rollback y avance de generación.
 - **Por fuente en AVD** (`mode=repofull`, run 50529727050): `FAILS=0` en
   x11/root/glibc con enable + sync firmado + info + install por selector.
+- **Cobertura incremental root x86_64 cerrada**: 96/96 paquetes, inventario
+  104 paths sin duplicados de main, pendientes 0, 35 NAR en shard 6; cierre
+  validado en Pages (96 filas, 260 paths, 150 de main, 0 faltantes). Run 10
+  sin cambios: `pendientes=0`, build 212 ms sin construir, 0 NAR publicados,
+  assets sin cambios (solo `checkpoint-state`/`metrics`); fix `81f2bba`
+  (`seed --upstream-inventory`) evita re-pendientes de deps de main.
+- **glibc x86_64 iniciado** (`mode=full`, `partial=true`, lote 5):
+  closure 407, 7 aislados por `broken` (`libpulse-glibc` y estáticos);
+  lote 5/5, inventario 11, catálogo 11 filas, pendientes 396, shard 1;
+  plan sin `partial` falla cerrado como se esperaba.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

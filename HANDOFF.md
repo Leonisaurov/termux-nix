@@ -28,8 +28,8 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
-**Actualización M21 (corte 2026-12-20, `main` `52a5876`; detalle y diario
-en `docs/CONTINUATION-M20-M21.md`, sesiones 11-14, y `REPORT.md`)**:
+**Actualización M21 (corte 2026-12-20, `main` `81f2bba`; detalle y diario
+en `docs/CONTINUATION-M20-M21.md`, sesiones 11-15, y `REPORT.md`)**:
 estable sin cambios, **`v0.2.2-m20`** (`releases/latest`; pin y
 `v0.2.1-m19` intactos). M21 multirrepo implementado, publicado en pilotos
 x86_64 y validado en AVD x86_64 API33 4 KiB:
@@ -69,22 +69,32 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
 - **Lotes reales root x86_64**: runs `50599034122` (5), `50599560914`
   (10/10), `50600479386` y `50600958644` (build 15/15, fallos de
   publicación por metadatos vacíos corregidos en `dd98b07`/`092f656`),
-  `50602254096` (15/15) y `50602847994` (20/20, commit `52a5876`).
-  Estado publicado y validado en Pages: **64/96 paquetes, inventario 69
-  paths sin duplicados de main, catálogo 64 filas, pendientes 32**; cierre
-  de 193 paths (75 propios + 118 de main) sin faltantes; NAR en shards 1-5.
-  Run 7 midió 53.7 s de build para 20 paquetes con 38 deps de main
-  reutilizadas (0 NAR duplicados). Evidencia: `/tmp/opencode/rootbatch*/`.
-- **Siguiente lote exacto (run 8)**: 32 paquetes restantes de root x86_64
-  (`containerd`, `dockerd`, `minikube`, `openvpn`, `pciutils`, `pixiewps`,
-  `runc`, `simple-mtpfs`, `smartmontools`, `squashfuse`,
-  `squashfuse-static`, `sshfs`, `tcplay-veracrypt`,
-  `tcplay-veracrypt-static`, `termshark`, `testdisk`,
-  `thin-provisioning-tools`, `tinc`, `tshark`, `usbutils`, `v4l-utils`,
-  `vlan`, `vnstat`, `vnstati`, `wavemon`, `wimlib`, `wireless-tools`,
-  `wireless-tools-static`, `wpa-supplicant`, `wush`, `zmap`, `zmap-static`)
-  con `max_packages=32`; luego glibc x86_64 (`mode=full`, lotes
-  5→10→25), TUR (`partial=true`), x11 x86_64 y aarch64 por fuente.
+  `50602254096` (15/15), `50602847994` (20/20, commit `52a5876`),
+  `50603697806` (run 8 failure: seed descartó deps de main → fix
+  `81f2bba` `--upstream-inventory`), `50604086452` (run 9: 32/32,
+  inventario final **104 paths**, catálogo **96 filas, pendientes 0**,
+  35 NAR en shard 6, 88 deps de main excluidas) y `50604907617` (run 10
+  sin cambios: seed conserva 260/260, `pendientes=0`, build 212 ms sin
+  construir, 0 NAR nuevos, 11 assets sin cambios, solo `checkpoint-state`
+  y `metrics`). Pages `50604442221` success validada externamente: 96
+  filas, cierre 260 paths (150 de main), 19 tags/251 NAR remotos reales,
+  0 faltantes, inventario 104 sin duplicados de main.
+- **glibc x86_64 iniciado**: plan `mode=full` sin partial falla cerrado
+  por `libpulse-glibc` broken (dependencia no permitida); con
+  `partial=true` el plan aísla 7 (`assimp-glibc-static`,
+  `gcc-libs-dev-glibc32-static`, `libopus-glibc-static`,
+  `libpam-glibc-static`, `libpulse-glibc`, `pulseaudio-glibc`,
+  `spirv-llvm-translator-glibc-static`), closure **407**. Run 12
+  `50605297974` success: lote 5 (`alsa-lib-glibc`, `attr-glibc`,
+  `attr-glibc-static`, `bash-completion-glibc`, `box64-glibc`) 5/5,
+  11 closure paths, inventario **11**, catálogo **11 filas, pendientes
+  396**, shard 1 con 5 NAR, export sha256 `a2d3c083…8503`; 25.3 s de
+  build. Latencia de cola: run 11 falló por plan (no cola), run 12
+  success. Evidencia: `/tmp/opencode/rootbatch8`, `/tmp/opencode/rootrun10`,
+  `/tmp/opencode/glibcbatch1`.
+- **Siguiente lote exacto**: glibc/x86_64 `mode=full`, `partial=true`,
+  `max_packages=15` (lote 2; luego subir según tiempos medidos), después
+  TUR (`partial=true`), x11 x86_64 y aarch64 por fuente.
 - **Siguiente hito**: continuar cobertura `mode=full` por lotes con
   `coverage` y medición e2e (conversión/publicación/reanudación/descarga),
   pilotos aarch64; release M21 solo con todos los gates y teléfono B6 o

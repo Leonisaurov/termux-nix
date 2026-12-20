@@ -847,3 +847,65 @@ personales.
   `wireless-tools-static`, `wpa-supplicant`, `wush`, `zmap`, `zmap-static`
   (`max_packages=32`, `retry_failed=false`). Después: glibc x86_64
   (`mode=full`, lotes 5→10→25), TUR (`partial=true`), x11 y aarch64.
+
+
+## Sesión 15 (2026-12-20) — root x86_64 cerrado, run sin cambios y arranque glibc
+
+- **Run 8** `50603697806` **failure** (commit `f14e59c`): construyó 32/32
+  (32 paquetes de root), pero el seed descartó 125 filas al no estar sus
+  paths en el inventario filtrado de la fuente; `select` las vio pendientes y
+  propagó `dep:` a 47 paquetes ya hechos; `export-catalog` falló cerrado
+  (`dependencias sin store path publicado/construido: dislocker:ruby …`).
+  Causa: las filas de deps de main del checkpoint necesitan el inventario
+  firmado de main. Fix `81f2bba`: `pilot-checkpoint.py seed
+  --upstream-inventory` (descargado y verificado de `catalog-cache` en el
+  workflow) respalda y siembra paths contra `[inventario fuente, inventario
+  main]`; tests `test_dep_de_main_respaldada_por_inventario_upstream` y
+  `test_upstream_no_respalda_path_con_otro_hash`.
+- **Run 9** `50604086452` **success** (commit `81f2bba`): seed `done=225`
+  (`kept_from_prev=194`, `dropped_prev=0`, `seeded_from_inventory=31`,
+  `pending_estimate=35`); select `catalog 96 done 64 pending 32`; lote
+  32/32 (`openvpn`…`zmap-static`), 0 fallidos, `new_paths=123`,
+  `closure_paths=129`, `cache_nar_file_bytes=177954980`, `total_ms=122820`
+  (sign-export 90204, instantiate 13164, prefetch 8425, realise 7522);
+  `filter-cache` excluyó 88 deps de main (51.5 MB) y conservó 35 propios
+  (126.5 MB); acumulado 69/69; 35 NAR en **shard 6**; inventario **104
+  paths** (0 duplicados de main); catálogo **96 filas, pendientes 0**;
+  export sha256 `34c37328…ba286`; 12 metadatos. Pages `50604442221`
+  **success**, validado externamente: 96 filas, cierre 260 paths (150
+  resueltos desde `cache/x86_64`), 19 tags/251 URLs remotas comprobadas
+  contra assets reales, 9 NAR locales `HEAD 200` en Pages, firmas
+  catálogo/inventario OK, inventario Pages 104.
+- **Run 10** `50604907617` **success** (commit `81f2bba`, sin cambios,
+  `retry_failed=false`): seed `done=260 kept_from_prev=260 dropped_prev=0
+  pending_estimate=0`; select `catalog 96 done 96 pending 0 batch 0`; build
+  "nada pendiente: el checkpoint está al día" (`total_ms=212`); export
+  catálogo 96 filas con el mismo sha256 `34c37328…ba286`; publish "lote sin
+  narinfos nuevos: no se recomprime ni sube ningún NAR", acumulado 104 sin
+  cambios; 11 assets "sin cambios"; solo se subieron
+  `checkpoint-state-termux-root-x86_64.json(.sig)` y `metrics-…json`; no se
+  creó shard 7. Prueba de re-ejecución sin cambios: no reconstruye ni
+  publica NAR.
+- **Run 11** `50605167725` **plan failure** (glibc/x86_64, `mode=full`,
+  `partial=false`, lote 5): `repo-pilot: termux-glibc: paquete
+  'libpulse-glibc' broken: dependencia no permitida por política de
+  fuentes`. Es el caso que el modo parcial aísla; se usa `partial=true`
+  para glibc (root completo se hizo sin partial).
+- **Run 12** `50605297974` **success** (glibc/x86_64, `mode=full`,
+  `partial=true`, `max_packages=5`, commit `81f2bba`): plan closure **407**,
+  main_deps 2, excluidos **7** (`assimp-glibc-static`,
+  `gcc-libs-dev-glibc32-static`, `libopus-glibc-static`,
+  `libpam-glibc-static`, `libpulse-glibc`, `pulseaudio-glibc`,
+  `spirv-llvm-translator-glibc-static`); seed `done=57`
+  (`seeded_from_inventory=57`: 51 deps de main + 6 del piloto previo,
+  `pending_estimate=401`); select `catalog 407 done 6 pending 401`; lote 5
+  (`alsa-lib-glibc`, `attr-glibc`, `attr-glibc-static`,
+  `bash-completion-glibc`, `box64-glibc`) 5/5, 0 fallidos, `new_paths=5`,
+  `closure_paths=11`, `cache_nar_file_bytes=10516488`, `total_ms=25322`
+  (sign-export 18724, realise 3782, prefetch 1829); `filter-cache` sobre
+  `out/cache`: 5/5 propios, 0 excluidos; acumulado 6→**11**; 5 NAR en
+  **shard 1** de glibc; inventario **11 paths**; catálogo **11 filas,
+  pendientes 396**; export sha256 `a2d3c083…8503`; 14 metadatos
+  publicados. Medido: 5 paquetes glibc ≈ 25 s de build (setup ~2 min de
+  Actions). Siguiente lote glibc: 15 paquetes (`max_packages=15`), después
+  subir según tiempos.
