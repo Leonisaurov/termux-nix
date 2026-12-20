@@ -41,7 +41,6 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -57,42 +56,31 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, text=True, capture_output=True, **kw)
 
 
-def make_lock(flake_dir: Path, nix: str) -> dict:
-    """Genera flake.lock offline (sin inputs) en el directorio del flake.
+def make_lock(flake_dir: Path, nix: str | None = None) -> dict:
+    """Escribe flake.lock determinista para un flake SIN inputs.
 
-    Las features experimentales viajan por flag (no por NIX_CONFIG): el
-    paso de CI que firma el flake corre en un shell sin NIX_CONFIG
-    exportado y `nix flake …` aborta sin ellas (run 50572926945).
+    El flake generado por gen-flake.py no declara `inputs`, así que su
+    lock es trivial y no depende de red ni del entorno: mismo formato
+    que construye `main` en remote_flake_lib.py (version 7, nodo root
+    sin inputs). No se invoca `nix flake lock`: en el runner de CI ese
+    comando retorna 0 sin materializar el lock en el directorio pasado
+    como argumento (runs 50573671881/50573865136), y depender de su
+    ubicación exacta es frágil. Si un día el flake declarara inputs,
+    este lock dejaría de ser válido y habría que volver a `nix flake lock`.
     """
-    nix_flags = [nix, "--extra-experimental-features", "nix-command flakes"]
-    # El lock se genera sobre una copia FUERA de cualquier repo git: si el
-    # directorio del flake vive dentro del checkout (CI), Nix solo ve los
-    # archivos trackeados y aborta ("Path '…/flake.nix' in the repository
-    # … is not tracked by Git", run 50573341085). Una ruta relativa sin
-    # './' se interpreta además como referencia de registro, no como path.
-    with tempfile.TemporaryDirectory(prefix="termux-source-flake-lock-") as td:
-        work = Path(td) / "flake"
-        shutil.copytree(flake_dir, work)
-        # Un lock previo en la copia no debe condicionar la regeneración.
-        (work / "flake.lock").unlink(missing_ok=True)
-        flake_ref = str(work.resolve())
-        r = run(nix_flags + ["flake", "metadata", "--json",
-                             "--no-write-lock-file", "--offline", flake_ref],
-                cwd=work)
-        if r.returncode != 0:
-            die(f"nix flake metadata falló: {r.stderr.strip()[-500:]}")
-        # Con cwd en el directorio del flake (patrón ci/android-m16.sh):
-        # pasar la ruta como argumento hace que Nix escriba el lock junto
-        # al flake referenciado solo si es el propio directorio actual, y
-        # con ruta absoluta no lo materializa en disco (run 50573671881).
-        r = run(nix_flags + ["flake", "lock", "--offline", "."], cwd=work)
-        if r.returncode != 0:
-            die(f"nix flake lock falló: {r.stderr.strip()[-500:]}")
-        lock_src = work / "flake.lock"
-        if not lock_src.is_file():
-            die("nix flake lock no creó flake.lock")
-        lock = json.loads(lock_src.read_text(encoding="utf-8"))
-        shutil.copyfile(lock_src, flake_dir / "flake.lock")
+    if not (flake_dir / "flake.nix").is_file():
+        die("make_lock: falta flake.nix en el directorio del flake")
+    lock = {
+        "nodes": {"root": {"inputs": {}}},
+        "root": "root",
+        "version": 7,
+    }
+    text = json.dumps(lock, indent=2, sort_keys=True) + "\n"
+    (flake_dir / "flake.lock").write_text(text, encoding="utf-8")
+    # Verificación: el lock escrito debe parsear y ser el esperado.
+    back = json.loads((flake_dir / "flake.lock").read_text(encoding="utf-8"))
+    if back != lock:
+        die("make_lock: flake.lock escrito no coincide con el esperado")
     return lock
 
 
@@ -186,10 +174,9 @@ def main(argv: list[str] | None = None) -> int:
 
     lock_info: dict = {}
     if not args.no_lock:
-        nix = args.nix or shutil.which("nix")
-        if not nix:
-            die("no se encontró el binario nix (usa --nix o --no-lock)")
-        lock = make_lock(out_dir, nix)
+        # Sin inputs: lock determinista en Python (ver make_lock). Ya no
+        # se requiere binario nix; --nix se acepta por compatibilidad.
+        lock = make_lock(out_dir, args.nix)
         lock_info = {"version": lock.get("version"), "root": lock.get("root")}
 
     # Tarball reproducible (orden fijo, mtime 0): mismo contenido => mismo
