@@ -155,6 +155,38 @@ class CacheInventoryTests(unittest.TestCase):
         self.assertEqual(sorted(p.stem for p in cache.glob("*.narinfo")),
                          [new_hash])
 
+    def test_export_narinfos_reconstruye_sin_nar(self):
+        out = self.base / "inventory.json"
+        subprocess.run([sys.executable, str(SCRIPT), "build", "--index-dir",
+                        str(self.index), "--arch", "x86_64", "--out", str(out)],
+                       check=True, capture_output=True)
+        dest = self.base / "exported"
+        r = subprocess.run([sys.executable, str(SCRIPT), "export-narinfos",
+                            "--inventory", str(out), "--arch", "x86_64",
+                            "--out-dir", str(dest)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["exported"], 2)
+        self.assertEqual(sorted(p.stem for p in dest.glob("*.narinfo")),
+                         [self.h1, self.h2])
+        rebuilt = inv.parse_narinfo((dest / f"{self.h1}.narinfo").read_text())
+        original = inv.parse_narinfo((self.index / f"{self.h1}.narinfo").read_text())
+        for field in ("StorePath", "URL", "FileHash", "FileSize", "NarHash",
+                      "NarSize", "References", "Deriver", "sigs"):
+            self.assertEqual(rebuilt.get(field), original.get(field), field)
+
+    def test_export_narinfos_rechaza_arch_divergente(self):
+        out = self.base / "inventory.json"
+        subprocess.run([sys.executable, str(SCRIPT), "build", "--index-dir",
+                        str(self.index), "--arch", "x86_64", "--out", str(out)],
+                       check=True, capture_output=True)
+        r = subprocess.run([sys.executable, str(SCRIPT), "export-narinfos",
+                            "--inventory", str(out), "--arch", "aarch64",
+                            "--out-dir", str(self.base / "exported")],
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("arch", r.stderr)
+
     def test_count_por_compresion(self):
         out = self.base / "inventory.json"
         subprocess.run([sys.executable, str(SCRIPT), "build", "--index-dir",

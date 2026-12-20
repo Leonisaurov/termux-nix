@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Tests del validador fail-closed de caché de Pages (NAR locales o en Releases)."""
+import importlib.util
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "validate-pages-cache.py"
+
+spec = importlib.util.spec_from_file_location("validate_pages_cache", SCRIPT)
+vpc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vpc)
+
+STORE = "/data/data/com.termux/files/usr/nix/store"
+
+
+def narinfo_text(hash_part: str, name: str, url: str,
+                 refs: list[str] | None = None) -> str:
+    lines = [
+        f"StorePath: {STORE}/{hash_part}-{name}",
+        f"URL: {url}",
+        "Compression: xz",
+        f"FileHash: sha256:{'a' * 52}",
+        "FileSize: 10",
+        f"NarHash: sha256:{'b' * 52}",
+        "NarSize: 20",
+        "References: " + " ".join(refs or []),
+        "Sig: termux-catalog:sig",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+class PagesCacheValidationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.dest = self.base / "dest"
+        (self.dest / "nar").mkdir(parents=True)
+        (self.dest / "nix-cache-info").write_text(
+            f"StoreDir: {STORE}\nWantMassQuery: 1\nPriority: 40\n")
+        self.h1 = "a" * 32
+        self.h2 = "b" * 32
+        self.catalog = self.base / "catalog-x86_64.tsv"
+        self.catalog.write_text(
+            f"alpha\t1.0\t{STORE}/{self.h1}-termux-alpha-1.0-x86_64\n")
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64", "nar/a.nar.xz")
+        self.write_nar(self.h1, "nar/a.nar.xz")
+        self.assets = self.base / "assets.json"
+        self.assets.write_text(json.dumps({"repo-pilots": []}))
+
+    def write_narinfo(self, h, name, url, refs=None):
+        (self.dest / f"{h}.narinfo").write_text(
+            narinfo_text(h, name, url, refs))
+
+    def write_nar(self, h, rel):
+        path = self.dest / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"nar-" + h.encode())
+
+    def run_validate(self, assets_file=None):
+        return vpc.validate(self.dest, self.catalog, "Leonisaurov/termux-nix",
+                            asset_cache=self.base / "assets-cache",
+                            assets_file=assets_file or self.assets)
+
+    def test_cache_local_completa_valida(self):
+        # Añade una dependencia transitiva local para probar el cierre.
+        self.write_narinfo(self.h2, "termux-dep-1-x86_64", "nar/b.nar.xz")
+        self.write_nar(self.h2, "nar/b.nar.xz")
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64",
+                           "nar/a.nar.xz", refs=[f"{self.h2}-termux-dep-1-x86_64"])
+        res = self.run_validate()
+        self.assertEqual(res["rows"], 1)
+        self.assertEqual(res["closure_paths"], 2)
+        self.assertEqual(res["remote_urls"], 0)
+
+    def test_falla_sin_nix_cache_info(self):
+        (self.dest / "nix-cache-info").unlink()
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("nix-cache-info", str(ctx.exception))
+
+    def test_falla_fila_sin_narinfo(self):
+        self.catalog.write_text(
+            self.catalog.read_text()
+            + f"beta\t2.0\t{STORE}/{'c' * 32}-termux-beta-2.0-x86_64\n")
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("falta narinfo", str(ctx.exception))
+
+    def test_falla_cierre_transitivo_incompleto(self):
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64",
+                           "nar/a.nar.xz", refs=[f"{self.h2}-termux-dep-1-x86_64"])
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("referencia sin narinfo", str(ctx.exception))
+        self.assertIn(self.h2, str(ctx.exception))
+
+    def test_falla_nar_local_ausente(self):
+        (self.dest / "nar/a.nar.xz").unlink()
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("NAR local ausente", str(ctx.exception))
+
+    def test_nar_remoto_en_shard_presente_valida(self):
+        url = ("https://github.com/Leonisaurov/termux-nix/releases/download/"
+               f"nar-pilot-x11-x86_64-0/a.nar.xz")
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64", url)
+        (self.dest / "nar/a.nar.xz").unlink()
+        self.assets.write_text(json.dumps({"nar-pilot-x11-x86_64-0": ["a.nar.xz"]}))
+        res = self.run_validate()
+        self.assertEqual(res["remote_urls"], 1)
+        self.assertEqual(res["tags"], ["nar-pilot-x11-x86_64-0"])
+
+    def test_nar_remoto_ausente_falla(self):
+        url = ("https://github.com/Leonisaurov/termux-nix/releases/download/"
+               f"nar-pilot-x11-x86_64-0/no-existe.nar.xz")
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64", url)
+        (self.dest / "nar/a.nar.xz").unlink()
+        self.assets.write_text(json.dumps(
+            {"nar-pilot-x11-x86_64-0": ["otro.nar.xz"]}))
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("NAR remoto ausente", str(ctx.exception))
+
+    def test_url_remota_no_soportada_falla(self):
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64",
+                           "https://example.com/foo/a.nar.xz")
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("URL remota no soportada", str(ctx.exception))
+
+    def test_referencia_drv_sin_narinfo_falla(self):
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64",
+                           "nar/a.nar.xz",
+                           refs=[f"{'d' * 32}-termux-alpha-1.0-x86_64.drv"])
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("referencia sin narinfo", str(ctx.exception))
+
+    def test_assets_file_sin_tag_falla_cerrado(self):
+        url = ("https://github.com/Leonisaurov/termux-nix/releases/download/"
+               f"nar-pilot-x11-x86_64-0/a.nar.xz")
+        self.write_narinfo(self.h1, "termux-alpha-1.0-x86_64", url)
+        self.assets.write_text(json.dumps({"otro-tag": ["a.nar.xz"]}))
+        with self.assertRaises(vpc.ValidationError) as ctx:
+            self.run_validate()
+        self.assertIn("assets-file sin tag", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

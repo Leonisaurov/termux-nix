@@ -66,8 +66,11 @@ reset_done=0
 strict_legacy=0
 verify_outputs=0
 max_packages=100
+max_seconds=0
+max_bytes=0
 max_jobs=2
 offset=0
+abi=
 dry_run=0
 package_names=()
 
@@ -126,6 +129,12 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
                      paquetes (incluidas entradas legacy) cuyo store path
                      registrado no coincide con el catálogo actual
   --max-packages N   paquetes por lote (default 100)
+  --max-seconds N    presupuesto de tiempo por ejecución (0 = sin límite):
+                     recorta el lote con la estimación por paquete del estado
+  --max-bytes N      presupuesto de almacenamiento/exportación por ejecución
+                     (0 = sin límite), misma estimación adaptativa
+  --abi NOMBRE       ABI de la fuente (bionic|glibc) para la huella del
+                     checkpoint; en --manifest-dir se infiere si falta
   --offset N         salta los primeros N pendientes (muestreo de un lote
                      representativo en cualquier punto del catálogo)
   --max-jobs N       builds en paralelo (default 2)
@@ -166,6 +175,9 @@ while [ $# -gt 0 ]; do
     --strict-legacy) strict_legacy=1; shift ;;
     --verify-outputs) verify_outputs=1; shift ;;
     --max-packages) max_packages=${2-}; shift 2 ;;
+    --max-seconds) max_seconds=${2-}; shift 2 ;;
+    --max-bytes) max_bytes=${2-}; shift 2 ;;
+    --abi) abi=${2-}; shift 2 ;;
     --offset) offset=${2-}; shift 2 ;;
     --max-jobs) max_jobs=${2-}; shift 2 ;;
     --package)
@@ -198,6 +210,8 @@ else
 fi
 [[ "$max_packages" =~ ^[1-9][0-9]*$ ]] || die "--max-packages debe ser un entero positivo"
 [[ "$offset" =~ ^[0-9]+$ ]] || die "--offset debe ser un entero no negativo"
+[[ "$max_seconds" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "--max-seconds debe ser un número >= 0"
+[[ "$max_bytes" =~ ^[0-9]+$ ]] || die "--max-bytes debe ser un entero >= 0"
 [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
 [[ "$prefetch_jobs" =~ ^[0-9]+$ ]] || die "--prefetch-jobs debe ser un entero >= 0"
 case "$recipe_version" in 1|2) ;; *) die "--recipe-version debe ser 1 o 2" ;; esac
@@ -321,6 +335,9 @@ write_metrics() {
   M_PARALLEL_COMPRESSION="${parallel_compression:-auto}" \
   M_PREFETCH_JOBS="$prefetch_jobs" \
   M_RECIPE_VERSION="$recipe_version" \
+  M_ABI="$abi" \
+  M_STATE_FILE="$state_file" \
+  M_SELECTION_FILE="$work_dir/select-summary.json" \
   M_REMOTE_INVENTORY="$remote_inventory" \
   M_CACHE_URL="$cache_url" \
   M_PREFETCH_FILE="$prefetch_metrics_file" \
@@ -409,6 +426,10 @@ doc = {
     "parallel_compression": env.get("M_PARALLEL_COMPRESSION", "auto"),
     "prefetch_jobs": int(env.get("M_PREFETCH_JOBS", "0") or 0),
     "recipe_version": int(env.get("M_RECIPE_VERSION", "1") or 1),
+    "source": (load_json(env.get("M_STATE_FILE", "")) or {}).get("source", ""),
+    "abi": env.get("M_ABI", "") or
+           (load_json(env.get("M_STATE_FILE", "")) or {}).get("abi", ""),
+    "selection": load_json(env.get("M_SELECTION_FILE", "")),
     "prefetch": prefetch,
     "seed": load_json(env.get("M_SEED_FILE", "")),
     "cleanup": load_json(env.get("M_CLEANUP_FILE", "")),
@@ -444,6 +465,19 @@ if [ -n "$manifest_dir" ]; then
   mkdir -p "$catalog_dir"
   cp -f "$manifest_dir/packages.json" "$catalog_dir/packages.json"
   cp -f "$manifest_dir/default.nix" "$catalog_dir/default.nix"
+  if [ -z "$abi" ]; then
+    abi=$(python3 - "$catalog_dir/packages.json" <<'PY'
+import json, sys
+try:
+    spec = json.load(open(sys.argv[1]))
+except Exception:
+    spec = {}
+abis = sorted({str(p.get("abi")) for p in spec.values()
+               if isinstance(p, dict) and p.get("abi")})
+print(abis[0] if len(abis) == 1 else "")
+PY
+)
+  fi
 else
   echo "== catálogo completo ($arch)"
   python3 "$repo_root/scripts/termux-apt-to-nix.py" \
@@ -460,17 +494,33 @@ else
   index_sha256=$(sha256sum "$index" | cut -d' ' -f1)
 fi
 python3 - "$state_file" "$arch" "$prefix/nix/store" "$converter_rev" \
-    "$index_sha256" <<'PY'
+    "$index_sha256" "$recipe_version" "$abi" "$manifest_dir" <<'PY'
 import json
 import sys
 
-path, arch, store_dir, conv, index_sha = sys.argv[1:6]
+path, arch, store_dir, conv, index_sha, recipe_version, abi, manifest_dir = sys.argv[1:9]
 try:
     state = json.load(open(path))
+    if not isinstance(state, dict):
+        state = {}
 except (OSError, ValueError):
     state = {}
-state.update({"format": 2, "arch": arch, "store_dir": store_dir,
-              "converter_rev": conv, "index_sha256": index_sha})
+state["arch"] = arch
+state["store_dir"] = store_dir
+state["converter_rev"] = conv
+state["recipe_version"] = recipe_version
+if abi:
+    state["abi"] = abi
+if manifest_dir:
+    # El manifiesto combinado del piloto tiene su propio sha256; el
+    # index_sha256 del seed sigue siendo el del índice upstream.
+    state["manifest_sha256"] = index_sha
+    if not state.get("index_sha256"):
+        state["index_sha256"] = index_sha
+else:
+    state["index_sha256"] = index_sha
+# Preservar el formato 3 del checkpoint de piloto (vinculado a fuente/ABI).
+state["format"] = 3 if state.get("format") == 3 or manifest_dir else 2
 with open(path, "w") as fh:
     json.dump(state, fh, indent=2, sort_keys=True)
     fh.write("\n")
@@ -501,11 +551,15 @@ else
     --done-file "$done_file" --arch "$arch" --state-file "$state_file" \
     --converter-rev "$converter_rev" \
     --store-dir "$prefix/nix/store" \
+    --recipe-version "$recipe_version" \
+    --abi "$abi" \
     --max-packages "$max_packages" --offset "$offset" \
+    --max-seconds "$max_seconds" --max-bytes "$max_bytes" \
     --failed-file "$failed_file" \
     --pending-out "$work_dir/pending-names.txt" \
     --batch-out "$work_dir/batch-names.txt" \
     --reasons-out "$work_dir/batch-reasons.tsv" \
+    --summary-out "$work_dir/select-summary.json" \
     "${select_args[@]}"
   mapfile -t pending_names < "$work_dir/pending-names.txt"
   mapfile -t batch_names < "$work_dir/batch-names.txt"
@@ -755,6 +809,8 @@ python3 "$repo_root/scripts/catalog-checkpoint.py" record \
   --packages-json "$catalog_dir/packages.json" \
   --done-file "$done_file" --arch "$arch" \
   --converter-rev "$converter_rev" \
+  --recipe-version "$recipe_version" \
+  --abi "$abi" \
   --realised "$work_dir/batch-realised.tsv"
 phase_mark checkpoint
 
@@ -945,6 +1001,56 @@ phase_mark verify
 
 write_batch_env
 write_metrics
+# Estimaciones adaptativas para el presupuesto del próximo lote: tiempo de
+# realización y bytes exportados por paquete construido (medidos en este run).
+python3 - "$state_file" "$PHASES_FILE" "$cache_dir" "${#built_outputs[@]}" \
+    "${#batch_names[@]}" "$(wc -l < "$work_dir/batch-failed.txt" 2>/dev/null || echo 0)" <<'PY'
+import json, os, sys
+from pathlib import Path
+
+state_file, phases_file, cache_dir, built, batch_size, failed = sys.argv[1:7]
+built_n = int(built)
+try:
+    state = json.load(open(state_file))
+    if not isinstance(state, dict):
+        state = {}
+except (OSError, ValueError):
+    state = {}
+if not state:
+    raise SystemExit(0)
+phases = {}
+if Path(phases_file).is_file():
+    for line in Path(phases_file).read_text().splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2 and parts[1].isdigit():
+            phases[parts[0]] = int(parts[1])
+realise_ms = phases.get("realise", 0) + phases.get("sign-export", 0)
+export_bytes = 0
+root = Path(cache_dir)
+if root.is_dir():
+    for p in root.rglob("*"):
+        try:
+            if p.is_file():
+                export_bytes += p.stat().st_size
+        except OSError:
+            pass
+if built_n > 0 and realise_ms > 0:
+    state["est_seconds_per_package"] = round(
+        max(realise_ms / 1000.0 / built_n, 0.1), 2)
+    state["est_bytes_per_package"] = max(int(export_bytes / built_n), 1)
+state["last_run"] = {
+    "built": built_n,
+    "batch_size": int(batch_size),
+    "failed": int(failed or 0),
+    "realise_ms": realise_ms,
+    "export_bytes": export_bytes,
+}
+tmp = state_file + f".tmp.{os.getpid()}"
+with open(tmp, "w") as fh:
+    json.dump(state, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+os.replace(tmp, state_file)
+PY
 touch "$out_dir/trusted-public-keys.txt"
 # Una clave por línea, siempre con salto final: el archivo se concatena luego
 # con tr '\n' ' ' y sin separador dos claves se fundirían en una inválida.

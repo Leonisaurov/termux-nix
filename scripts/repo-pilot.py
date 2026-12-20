@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -462,6 +463,156 @@ def export_tsv(plan_path: Path, paths_path: Path, out_path: Path,
     }
 
 
+def _load_gen_flake():
+    path = Path(__file__).resolve().with_name("gen-flake.py")
+    spec = importlib.util.spec_from_file_location("gen_flake_repo_pilot", path)
+    if spec is None or spec.loader is None:
+        raise PilotError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _hash_of(store_path: str) -> str:
+    return Path(store_path).name.split("-", 1)[0]
+
+
+def export_catalog(plan_path: Path, done_file: Path, out_path: Path,
+                   manifest_path: Path, inventory_path: Path | None = None,
+                   store_prefix: str = DEFAULT_STORE) -> dict:
+    """Catálogo acumulado (lotes parciales) desde checkpoint + inventario.
+
+    Exporta TODAS las filas del cierre del plan que ya estén construidas en
+    el checkpoint (no exige el cierre completo en un solo lote), exigiendo:
+      - store path reconstruido idéntico al del checkpoint (receta v1),
+      - versión y sha256 del plan sin derivar,
+      - cierre transitivo de dependencias presente en el checkpoint o en el
+        inventario firmado ya publicado (ningún catálogo referencia NAR
+        inexistentes).
+    """
+    plan = load_json(plan_path, "plan")
+    if plan.get("schema") != 1:
+        raise PilotError(f"schema de plan no soportado: {plan.get('schema')!r}")
+    arch = plan.get("arch")
+    if arch not in ("x86_64", "aarch64"):
+        raise PilotError(f"arquitectura de plan inválida: {arch!r}")
+    closure = plan.get("closure")
+    if not isinstance(closure, list) or not closure:
+        raise PilotError("el plan no tiene cierre de paquetes")
+    wanted = {c["name"]: c for c in closure}
+    if len(wanted) != len(closure):
+        raise PilotError("el plan contiene nombres duplicados en el cierre")
+    manifest = load_json(Path(manifest_path), "manifiesto")
+    if not isinstance(manifest, dict) or not manifest:
+        raise PilotError("manifiesto vacío o inválido")
+
+    done: dict[str, tuple[str, str]] = {}
+    try:
+        lines = Path(done_file).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PilotError(f"no se pudo leer el checkpoint {done_file}: {exc}") from exc
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            raise PilotError(f"{done_file}:{lineno}: formato incompleto")
+        name, output, row_arch = parts[0], parts[1], parts[2]
+        if row_arch != arch:
+            continue
+        if name in done:
+            raise PilotError(f"{name}: duplicado en el checkpoint")
+        version = parts[3] if len(parts) > 3 and parts[3] else ""
+        done[name] = (version, output)
+
+    try:
+        drvs = _load_gen_flake().reconstruct(manifest, f"{arch}-android")
+    except SystemExit as exc:
+        raise PilotError(f"no se pudo reconstruir el manifiesto: {exc}") from exc
+
+    published: dict[str, str] = {}
+    if inventory_path is not None:
+        inv = load_json(Path(inventory_path), "inventario previo")
+        if inv.get("arch") != arch:
+            raise PilotError(
+                f"inventario previo de arquitectura {inv.get('arch')!r} != {arch!r}")
+        paths = inv.get("paths")
+        if not isinstance(paths, dict):
+            raise PilotError("inventario previo sin paths")
+        for h, entry in paths.items():
+            if isinstance(entry, dict) and isinstance(entry.get("storePath"), str):
+                published[h] = entry["storePath"]
+
+    done_outputs = {output for _v, output in done.values()}
+    # Cierres construidos del plan (incluye lotes parciales).
+    export_names = sorted(n for n in wanted if n in done)
+    if not export_names:
+        raise PilotError(
+            "no hay paquetes construidos del cierre en el checkpoint")
+    missing_deps: list[str] = []
+    rows: list[str] = []
+    for name in export_names:
+        entry = wanted[name]
+        version, store_path = done[name]
+        if name not in drvs:
+            raise PilotError(f"{name}: ausente del manifiesto reconstruido")
+        expected = drvs[name]["out_path"]
+        if store_path != expected:
+            raise PilotError(
+                f"{name}: store path del checkpoint no coincide con el "
+                f"reconstruido ({store_path} != {expected})")
+        if version and version != entry["version"]:
+            raise PilotError(
+                f"{name}: versión del checkpoint {version!r} != plan {entry['version']!r}")
+        if not store_path.startswith("/") or ".." in Path(store_path).parts:
+            raise PilotError(f"{name}: store path inválido {store_path!r}")
+        if not store_path.startswith(store_prefix.rstrip("/") + "/"):
+            raise PilotError(
+                f"{name}: store path {store_path!r} fuera de {store_prefix!r}")
+        if not re.fullmatch(r"[a-z0-9]{32}-.+", Path(store_path).name):
+            raise PilotError(f"{name}: nombre de store path inválido {store_path!r}")
+        # Cierre transitivo de dependencias disponible (checkpoint o inventario).
+        seen: set[str] = set()
+        stack = list(manifest.get(name, {}).get("depends", []))
+        while stack:
+            dep = stack.pop()
+            if dep == name or dep in seen:
+                continue
+            seen.add(dep)
+            dep_info = drvs.get(dep)
+            if dep_info is None:
+                missing_deps.append(f"{name}:{dep} (ausente del manifiesto)")
+                continue
+            dep_path = dep_info["out_path"]
+            ok_done = dep_path in done_outputs
+            ok_pub = published.get(_hash_of(dep_path)) == dep_path
+            if not ok_done and not ok_pub:
+                missing_deps.append(f"{name}:{dep} ({dep_path})")
+            stack.extend(manifest.get(dep, {}).get("depends", []))
+        rows.append(f"{name}\t{entry['version']}\t{store_path}\n")
+    if missing_deps:
+        raise PilotError(
+            "dependencias sin store path publicado/construido: "
+            + ", ".join(missing_deps[:10])
+            + (f" (+{len(missing_deps) - 10} más)" if len(missing_deps) > 10 else ""))
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(out_path.name + f".tmp.{os.getpid()}")
+    tmp.write_text("".join(rows), encoding="utf-8")
+    os.replace(tmp, out_path)
+    return {
+        "out": str(out_path),
+        "source": plan.get("source", ""),
+        "arch": arch,
+        "snapshot": plan.get("snapshot", ""),
+        "rows": len(rows),
+        "names": export_names,
+        "closure_total": len(wanted),
+        "pending": len(wanted) - len(export_names),
+        "sha256": hashlib.sha256("".join(rows).encode()).hexdigest(),
+    }
+
+
 def _default_nix_text() -> str:
     """Texto de receta v1 del conversor (identidad histórica de main)."""
     import importlib.util
@@ -670,6 +821,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--allow-extra", action="store_true")
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("export-catalog",
+                       help="catálogo acumulado desde checkpoint (lotes parciales)")
+    p.add_argument("--plan", required=True, type=Path)
+    p.add_argument("--done-file", required=True, type=Path)
+    p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--manifest", required=True, type=Path)
+    p.add_argument("--inventory", type=Path,
+                   help="inventario firmado previo (paths ya publicados)")
+    p.add_argument("--store-prefix", default=DEFAULT_STORE)
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("manifest", help="manifiesto combinado para build-catalog")
     p.add_argument("--catalog-dir", required=True, type=Path)
     p.add_argument("--plan", required=True, type=Path)
@@ -727,6 +889,15 @@ def main(argv: list[str] | None = None) -> int:
                        f"plan={rep['plan_count']} main_deps={rep['main_deps']} "
                        f"incompatibles={len(rep['incompatible_or_corrupt'])} "
                        f"pendientes={rep['pending_count']}")
+            return 0
+        if args.cmd == "export-catalog":
+            res = export_catalog(args.plan, args.done_file, args.out,
+                                 args.manifest, args.inventory,
+                                 store_prefix=args.store_prefix)
+            print(json.dumps(res, indent=2, sort_keys=True) if args.json
+                  else f"catálogo acumulado {res['out']}: {res['rows']} filas "
+                       f"({res['pending']} pendientes del cierre) "
+                       f"sha256={res['sha256'][:12]}…")
             return 0
         if args.cmd == "manifest":
             res = build_manifest(args.catalog_dir, args.plan, args.out_dir)

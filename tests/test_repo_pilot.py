@@ -318,6 +318,74 @@ class PilotTests(unittest.TestCase):
         self.assertIn("gself", plan["excluded"])
         self.assertIn("guser", plan["excluded"])
 
+    def _manifest_and_done(self, drop=()):
+        plan, plan_path = self._plan_for_export()
+        out = self.root / "manifest"
+        rp.build_manifest(self.cat, plan_path, out)
+        manifest_path = out / "packages.json"
+        manifest = json.loads(manifest_path.read_text())
+        gen = rp._load_gen_flake()
+        drvs = gen.reconstruct(manifest, "x86_64-android")
+        lines = []
+        for name in sorted(manifest):
+            if name in drop:
+                continue
+            pkg = manifest[name]
+            lines.append("\t".join([
+                name, drvs[name]["out_path"], "x86_64", pkg["version"],
+                pkg.get("sha256", ""), "rev1", "", "1", "bionic"]))
+        done = self.root / "done.tsv"
+        done.write_text("\n".join(lines) + "\n")
+        return plan, plan_path, manifest_path, done, drvs
+
+    def test_export_catalog_acumulado_lote_parcial(self):
+        plan, plan_path, manifest_path, done, drvs = self._manifest_and_done()
+        out = self.root / "catalog.tsv"
+        res = rp.export_catalog(plan_path, done, out, manifest_path)
+        self.assertEqual(res["rows"], 1)
+        self.assertEqual(res["names"], ["xapp"])
+        self.assertEqual(res["pending"], 0)
+        self.assertEqual(
+            out.read_text(),
+            f"xapp\t{plan['closure'][0]['version']}\t{drvs['xapp']['out_path']}\n")
+
+    def test_export_catalog_falla_cerrado_sin_dep_publicada(self):
+        plan, plan_path, manifest_path, done, drvs = self._manifest_and_done(
+            drop=("hello",))
+        out = self.root / "catalog.tsv"
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_catalog(plan_path, done, out, manifest_path)
+        self.assertIn("dependencias sin store path", str(ctx.exception))
+        # Con el inventario previo cubriendo hello, el lote parcial exporta.
+        inv = self.root / "inventory.json"
+        h = drvs["hello"]["out_path"].rsplit("/", 1)[-1].split("-", 1)[0]
+        inv.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64",
+            "paths": {h: {"storePath": drvs["hello"]["out_path"]}}}))
+        res = rp.export_catalog(plan_path, done, out, manifest_path,
+                                inventory_path=inv)
+        self.assertEqual(res["rows"], 1)
+
+    def test_export_catalog_rechaza_sin_construidos_y_path_divergente(self):
+        plan, plan_path, manifest_path, done, drvs = self._manifest_and_done(
+            drop=("xapp",))
+        out = self.root / "catalog.tsv"
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_catalog(plan_path, done, out, manifest_path)
+        self.assertIn("no hay paquetes construidos", str(ctx.exception))
+        plan, plan_path, manifest_path, done, drvs = self._manifest_and_done()
+        lines = done.read_text().splitlines()
+        bad = []
+        for line in lines:
+            parts = line.split("\t")
+            if parts[0] == "xapp":
+                parts[1] = f"{PREFIX}/{'0'*32}-termux-xapp-otro-x86_64"
+            bad.append("\t".join(parts))
+        done.write_text("\n".join(bad) + "\n")
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.export_catalog(plan_path, done, out, manifest_path)
+        self.assertIn("no coincide con el reconstruido", str(ctx.exception))
+
     def test_coverage_report_cuenta_exacta(self):
         self.write_pilots({"x11": {"source": "termux-x11",
                                     "seeds": ["xapp"], "privileged": False}})

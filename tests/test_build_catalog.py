@@ -4,6 +4,7 @@
 El script solo se ejecuta con --dry-run: convierte un índice fixture y elige
 el lote; no toca el store ni el prefijo Termux falso.
 """
+import json
 import os
 import subprocess
 import tempfile
@@ -177,6 +178,54 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertIn("BATCH_PACKAGE=solo", proc.stdout)
         self.assertNotIn("BATCH_PACKAGE=alpha", proc.stdout)
         self.assertTrue((out / "work" / "catalog" / "packages.json").is_file())
+
+    def test_presupuesto_max_seconds_recorta_lote_dry_run(self):
+        # 4 pendientes topológicos: beta, alpha, delta, gamma; con estimación
+        # explícita en el estado, el presupuesto recorta el lote.
+        state = self.out / "state.json"
+        self.out.mkdir(exist_ok=True)
+        state.write_text('{"format": 3, "est_seconds_per_package": 10}\n')
+        self.assertEqual(
+            self.run_dry("--max-packages", "10", "--max-seconds", "25",
+                         "--state-file", str(state)),
+            ["beta", "alpha"])
+
+    def test_presupuesto_max_bytes_respeta_minimo_uno_dry_run(self):
+        state = self.out / "state.json"
+        self.out.mkdir(exist_ok=True)
+        state.write_text('{"format": 3, "est_bytes_per_package": 100}\n')
+        self.assertEqual(
+            self.run_dry("--max-packages", "10", "--max-bytes", "1",
+                         "--state-file", str(state)),
+            ["beta"])
+
+    def test_state_conserva_source_formato3_en_manifest_dir(self):
+        mdir = self.dir / "manifest"
+        mdir.mkdir()
+        (mdir / "packages.json").write_text(
+            '{"solo": {"pname": "solo", "version": "1", "arch": "x86_64",'
+            ' "system": "x86_64-android", "url": "https://e/solo.deb",'
+            ' "sha256": "aa", "depends": [], "broken": false, "abi": "bionic"}}\n')
+        (mdir / "default.nix").write_text("{ solo = 1; }\n")
+        out = self.dir / "out-manifest"
+        out.mkdir()
+        state = out / "state.json"
+        state.write_text(
+            '{"format": 3, "source": "termux-x11", "arch": "x86_64",'
+            ' "abi": "bionic", "recipe_version": "1", "store_dir": "/data/data/com.termux/files/usr/nix/store",'
+            ' "converter_rev": "rev1", "index_sha256": "' + "a" * 64 + '",'
+            ' "snapshot": "' + "b" * 64 + '"}\n')
+        cmd = ["bash", str(SCRIPT), "--dry-run", "--arch", "x86_64",
+               "--manifest-dir", str(mdir), "--out-dir", str(out),
+               "--state-file", str(state)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        doc = json.loads(state.read_text())
+        self.assertEqual(doc["format"], 3)
+        self.assertEqual(doc["source"], "termux-x11")
+        self.assertEqual(doc["abi"], "bionic")
+        self.assertEqual(doc["index_sha256"], "a" * 64)
+        self.assertEqual(len(doc["manifest_sha256"]), 64)
 
     def test_dry_run_no_invoca_nix(self):
         # Un nix falso que falla: si el dry-run lo llamara, el test caería.

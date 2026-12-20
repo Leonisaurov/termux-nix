@@ -33,6 +33,8 @@ Subcomandos:
   cleanup-cache  elimina de la cache local los narinfos/NAR de paths que ya
                  estaban publicados (semilla y copias preexistentes), dejando
                  solo los paths nuevos del lote
+  export-narinfos reconstruye los <hash>.narinfo de un inventario firmado
+                 (para el índice acumulado de Pages sin recomprimir NAR)
   count          resume compresión/tamaño/entradas por compresión
 
 No inventa narinfos: build solo transforma líneas de narinfos existentes y
@@ -393,6 +395,28 @@ def cmd_cleanup_cache(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_narinfos(args: argparse.Namespace) -> int:
+    """Reconstruye los ``<hash>.narinfo`` de un inventario firmado.
+
+    Permite mezclar en un índice acumulado los paths publicados en runs
+    anteriores (inventario) con los nuevos del lote sin tocar los NAR
+    históricos ni recomprimir cierres.
+    """
+    doc = load_inventory(Path(args.inventory), arch=args.arch)
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = 0
+    for hash_part, entry in doc["paths"].items():
+        dest = out_dir / f"{hash_part}.narinfo"
+        tmp = out_dir / f".{hash_part}.narinfo.tmp.{os.getpid()}"
+        tmp.write_text(narinfo_text(hash_part, entry), encoding="utf-8")
+        os.replace(tmp, dest)
+        written += 1
+    print(json.dumps({"exported": written, "out_dir": str(out_dir)},
+                     sort_keys=True))
+    return 0
+
+
 def cmd_count(args: argparse.Namespace) -> int:
     doc = load_inventory(Path(args.inventory), arch=args.arch)
     by_comp: dict[str, dict] = {}
@@ -452,6 +476,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cache-dir", required=True, type=Path)
     p.add_argument("--keep-hashes", type=Path)
     p.set_defaults(func=cmd_cleanup_cache)
+
+    p = sub.add_parser("export-narinfos")
+    p.add_argument("--inventory", required=True, type=Path)
+    p.add_argument("--arch")
+    p.add_argument("--out-dir", required=True, type=Path)
+    p.set_defaults(func=cmd_export_narinfos)
 
     p = sub.add_parser("count")
     p.add_argument("--inventory", required=True, type=Path)

@@ -170,6 +170,110 @@ class CheckpointTests(unittest.TestCase):
         self.done.write_text(f"alpha\t{good}\tx86_64\n")
         self.assertEqual(self.select("--verify-outputs"), [])
 
+    def test_receta_distinta_invalida_todo(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"),
+            ("beta", store("beta", "2.0"), "x86_64", "2.0", "bb", "rev1",
+             store("alpha", "1.0"), "1", "bionic"))
+        self.state.write_text(json.dumps({
+            "format": 3, "store_dir": "/data/data/com.termux/files/usr/nix/store",
+            "converter_rev": "rev1", "recipe_version": "2", "abi": "bionic"}))
+        self.assertEqual(self.select(), ["alpha", "beta", "gamma"])
+        reasons = self.dir / "reasons.tsv"
+        self.select("--recipe-version", "2", "--reasons-out", str(reasons))
+        self.assertIn("alpha\treceta", reasons.read_text().splitlines())
+
+    def test_abi_distinta_invalida_todo(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))
+        self.state.write_text(json.dumps({
+            "format": 3, "store_dir": "/data/data/com.termux/files/usr/nix/store",
+            "converter_rev": "rev1", "recipe_version": "1", "abi": "bionic"}))
+        self.assertEqual(self.select("--abi", "glibc"), ["alpha", "beta", "gamma"])
+
+    def test_entrada_con_receta_o_abi_vieja_reconstruye(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"),
+            ("beta", store("beta", "2.0"), "x86_64", "2.0", "bb", "rev1",
+             store("alpha", "1.0"), "1", "bionic"))
+        # Mismo estado global (sin recipe/abi) pero entrada alpha con abi vieja.
+        rows = self.done.read_text().splitlines()
+        rows[0] = rows[0].rsplit("\t", 1)[0] + "\tglibc"
+        self.done.write_text("\n".join(rows) + "\n")
+        reasons = self.dir / "reasons.tsv"
+        self.assertEqual(self.select("--abi", "bionic",
+                                     "--reasons-out", str(reasons)),
+                         ["alpha", "beta", "gamma"])
+        self.assertIn("alpha\tabi", reasons.read_text().splitlines())
+
+    def test_summary_out_json(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))
+        summary = self.dir / "summary.json"
+        self.select("--abi", "bionic", "--max-packages", "1",
+                    "--summary-out", str(summary))
+        doc = json.loads(summary.read_text())
+        self.assertEqual(doc["catalog"], 3)
+        self.assertEqual(doc["done"], 1)
+        self.assertEqual(doc["pending"], 2)
+        self.assertEqual(doc["batch"], 1)
+        self.assertEqual(doc["batch_names"], ["beta"])
+        self.assertEqual(doc["global_stale"], "")
+        self.assertEqual(doc["reason_counts"], {"nuevo": 2})
+        self.assertEqual(doc["max_packages"], 1)
+
+    def test_presupuesto_por_tiempo_recorta_lote(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))
+        summary = self.dir / "summary.json"
+        self.assertEqual(
+            self.select("--abi", "bionic", "--max-packages", "10",
+                        "--max-seconds", "15", "--estimate-seconds", "10",
+                        "--summary-out", str(summary)),
+            ["beta"])
+        doc = json.loads(summary.read_text())
+        self.assertTrue(doc["budget_limited"])
+        self.assertEqual(doc["estimated_seconds"], 10.0)
+
+    def test_presupuesto_por_bytes_respeta_minimo_uno(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))
+        summary = self.dir / "summary.json"
+        self.assertEqual(
+            self.select("--abi", "bionic", "--max-packages", "10",
+                        "--max-bytes", "1", "--estimate-bytes", "100",
+                        "--summary-out", str(summary)),
+            ["beta"])
+        doc = json.loads(summary.read_text())
+        self.assertTrue(doc["budget_limited"])
+        self.assertEqual(doc["estimated_bytes"], 100)
+
+    def test_presupuesto_lee_estimacion_del_estado(self):
+        self.write_v2(
+            ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))
+        self.state.write_text(json.dumps({
+            "format": 3, "store_dir": "/data/data/com.termux/files/usr/nix/store",
+            "converter_rev": "rev1", "recipe_version": "1", "abi": "bionic",
+            "est_seconds_per_package": 60}))
+        self.assertEqual(
+            self.select("--abi", "bionic", "--max-packages", "10",
+                        "--max-seconds", "50"),
+            ["beta"])
+
+    def test_record_escribe_receta_y_abi(self):
+        self.write_v2(("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", "", "1", "bionic"))
+        realised = self.dir / "realised.tsv"
+        realised.write_text(f"beta\t{store('beta', '2.0')}\n")
+        cmd = ["python3", str(SCRIPT), "record", "--packages-json", str(self.spec),
+               "--done-file", str(self.done), "--arch", "x86_64",
+               "--converter-rev", "rev1", "--realised", str(realised),
+               "--recipe-version", "1", "--abi", "bionic"]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        rows = {l.split("\t")[0]: l.split("\t") for l in self.done.read_text().splitlines()}
+        self.assertEqual(rows["beta"][7:9], ["1", "bionic"])
+        self.assertEqual(rows["alpha"][7:9], ["1", "bionic"])
+
     def test_catalog_tsv(self):
         self.write_v2(
             ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", ""),

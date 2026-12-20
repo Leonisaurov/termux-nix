@@ -72,6 +72,8 @@ def parse_done(path: Path) -> dict[tuple[str, str], dict]:
             "version": None,
             "sha256": None,
             "conv": None,
+            "recipe": None,
+            "abi": None,
             "deps": [],
             "legacy": len(parts) < 7,
         }
@@ -80,6 +82,10 @@ def parse_done(path: Path) -> dict[tuple[str, str], dict]:
             entry["sha256"] = parts[4] or None
             entry["conv"] = parts[5] or None
             entry["deps"] = [d for d in parts[6].split() if d]
+        if len(parts) >= 8:
+            entry["recipe"] = parts[7] or None
+        if len(parts) >= 9:
+            entry["abi"] = parts[8] or None
         entries[(name, arch)] = entry
     return entries
 
@@ -150,6 +156,11 @@ def cmd_select(args: argparse.Namespace) -> int:
         global_stale = "store-dir"
     elif state.get("converter_rev") and state["converter_rev"] != args.converter_rev:
         global_stale = "conversor"
+    elif state.get("recipe_version") is not None \
+            and str(state.get("recipe_version")) != str(args.recipe_version):
+        global_stale = "receta"
+    elif args.abi and state.get("abi") and str(state["abi"]) != args.abi:
+        global_stale = "abi"
 
     failed: set[str] = set()
     if not args.retry_failed and args.failed_file:
@@ -198,6 +209,10 @@ def cmd_select(args: argparse.Namespace) -> int:
             reasons[name] = "sha256"
         elif entry["conv"] and entry["conv"] != args.converter_rev:
             reasons[name] = "conversor"
+        elif entry["recipe"] and entry["recipe"] != str(args.recipe_version):
+            reasons[name] = "receta"
+        elif args.abi and entry["abi"] and entry["abi"] != args.abi:
+            reasons[name] = "abi"
 
     # Propagación transitiva: si una dependencia se reconstruye, sus
     # dependientes también (su input-addressed store path cambia). Las
@@ -250,9 +265,40 @@ def cmd_select(args: argparse.Namespace) -> int:
     if len(ordered) < len(pending):  # ciclo residual: orden alfabético
         ordered.extend(n for n in pending if n not in ordered)
     pending = ordered
-    batch = pending[args.offset:args.offset + args.max_packages]
+    selected = pending[args.offset:args.offset + args.max_packages]
+    # Presupuesto por ejecución (tiempo/almacenamiento): estimación por
+    # paquete desde el estado (media medida en runs anteriores) o valores
+    # por defecto. Se toma siempre al menos 1 paquete para progresar.
+    est_secs = args.estimate_seconds
+    if est_secs is None:
+        est_secs = float(state.get("est_seconds_per_package") or 30.0)
+    est_bytes = args.estimate_bytes
+    if est_bytes is None:
+        est_bytes = int(state.get("est_bytes_per_package") or (50 * 1024 * 1024))
+    max_seconds = float(getattr(args, "max_seconds", 0) or 0)
+    max_bytes = int(getattr(args, "max_bytes", 0) or 0)
+    budget_limited = False
+    batch: list[str] = []
+    est_total_secs = 0.0
+    est_total_bytes = 0
+    if max_seconds > 0 or max_bytes > 0:
+        for name in selected:
+            next_secs = est_total_secs + est_secs
+            next_bytes = est_total_bytes + est_bytes
+            if batch and ((max_seconds > 0 and next_secs > max_seconds)
+                          or (max_bytes > 0 and next_bytes > max_bytes)):
+                budget_limited = True
+                break
+            batch.append(name)
+            est_total_secs = next_secs
+            est_total_bytes = next_bytes
+    else:
+        batch = list(selected)
+        est_total_secs = len(batch) * est_secs
+        est_total_bytes = len(batch) * est_bytes
     print(f"catalogo={len(spec)} hechos={len(spec) - len(pending)} "
-          f"pendientes={len(pending)} lote={len(batch)}")
+          f"pendientes={len(pending)} lote={len(batch)}"
+          + (" (limitado por presupuesto)" if budget_limited else ""))
     if args.reasons_out:
         with open(args.reasons_out, "w") as fh:
             for name in sorted(reasons):
@@ -264,6 +310,36 @@ def cmd_select(args: argparse.Namespace) -> int:
     with open(args.batch_out, "w") as fh:
         for name in batch:
             fh.write(name + "\n")
+    summary_out = getattr(args, "summary_out", None)
+    if summary_out:
+        reason_counts: dict[str, int] = {}
+        for name, reason in reasons.items():
+            if name in failed and not args.retry_failed:
+                continue
+            key = reason.split(":", 1)[0]
+            reason_counts[key] = reason_counts.get(key, 0) + 1
+        summary = {
+            "catalog": len(spec),
+            "done": len(spec) - len(pending),
+            "pending": len(pending),
+            "batch": len(batch),
+            "batch_names": batch,
+            "failed": len(failed & set(spec)),
+            "offset": args.offset,
+            "max_packages": args.max_packages,
+            "max_seconds": max_seconds,
+            "max_bytes": max_bytes,
+            "budget_limited": budget_limited,
+            "estimate_seconds_per_package": est_secs,
+            "estimate_bytes_per_package": est_bytes,
+            "estimated_seconds": est_total_secs,
+            "estimated_bytes": est_total_bytes,
+            "global_stale": global_stale,
+            "reason_counts": reason_counts,
+        }
+        with open(summary_out, "w") as fh:
+            json.dump(summary, fh, indent=2, sort_keys=True)
+            fh.write("\n")
     return 0
 
 
@@ -286,10 +362,17 @@ def cmd_record(args: argparse.Namespace) -> int:
         outputs[name] = out
     lines: dict[tuple[str, str], str] = {}
     for (name, arch), e in entries.items():
-        lines[(name, arch)] = "\t".join(
-            [e["name"], e["output"], e["arch"]] +
-            ([e["version"] or "", e["sha256"] or "", e["conv"] or "",
-              " ".join(e["deps"])] if not e["legacy"] else []))
+        if e["legacy"]:
+            lines[(name, arch)] = "\t".join(
+                [e["name"], e["output"], e["arch"]])
+            continue
+        row = [e["name"], e["output"], e["arch"], e["version"] or "",
+               e["sha256"] or "", e["conv"] or "", " ".join(e["deps"]),
+               e["recipe"] or "", e["abi"] or ""]
+        # No añadir columnas 8-9 vacías a entradas de 7 columnas previas.
+        if not e["recipe"] and not e["abi"]:
+            row = row[:7]
+        lines[(name, arch)] = "\t".join(row)
     new = 0
     for name, out in realised.items():
         pkg = spec.get(name, {})
@@ -300,7 +383,9 @@ def cmd_record(args: argparse.Namespace) -> int:
                 deps.append(path)
         lines[(name, args.arch)] = "\t".join([
             name, out, args.arch, pkg.get("version", ""),
-            pkg.get("sha256", ""), args.converter_rev, " ".join(deps)])
+            pkg.get("sha256", ""), args.converter_rev, " ".join(deps),
+            str(getattr(args, "recipe_version", "1")),
+            getattr(args, "abi", "") or ""])
         new += 1
     tmp = done_path.with_suffix(done_path.suffix + ".tmp")
     with open(tmp, "w") as fh:
@@ -348,6 +433,13 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--pending-out", required=True)
     sel.add_argument("--batch-out", required=True)
     sel.add_argument("--reasons-out")
+    sel.add_argument("--recipe-version", default="1")
+    sel.add_argument("--abi", default="")
+    sel.add_argument("--summary-out")
+    sel.add_argument("--max-seconds", type=float, default=0)
+    sel.add_argument("--max-bytes", type=int, default=0)
+    sel.add_argument("--estimate-seconds", type=float, default=None)
+    sel.add_argument("--estimate-bytes", type=int, default=None)
     sel.set_defaults(func=cmd_select)
 
     rec = sub.add_parser("record")
@@ -356,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--arch", required=True)
     rec.add_argument("--converter-rev", required=True)
     rec.add_argument("--realised", required=True)
+    rec.add_argument("--recipe-version", default="1")
+    rec.add_argument("--abi", default="")
     rec.set_defaults(func=cmd_record)
 
     cat = sub.add_parser("catalog")

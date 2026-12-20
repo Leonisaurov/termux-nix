@@ -169,6 +169,26 @@ def main(argv: list[str] | None = None) -> int:
         die(f"packages.tsv incoherente con el catálogo en: {', '.join(bad[:8])}")
     if missing:
         die(f"el flake omite paquetes del catálogo por fuente: {', '.join(missing[:8])}…")
+    # Fail-closed en lotes parciales: un paquete expuesto no puede depender de
+    # otro paquete de la MISMA fuente que aún no está en el catálogo (no
+    # tendría narinfo publicado). Las deps de termux-main van como extDeps y
+    # se publican en la binary cache de main.
+    manifest_doc = json.loads(args.packages_json.read_text(encoding="utf-8"))
+    source_names = {
+        n for n, p in manifest_doc.items()
+        if isinstance(p, dict) and p.get("repo") == src
+    }
+    unpublished_deps: list[str] = []
+    for name in sorted(flake_paths):
+        pkg = manifest_doc.get(name) or {}
+        for dep in pkg.get("depends", []):
+            if dep == name:
+                continue
+            if dep in source_names and dep not in flake_paths:
+                unpublished_deps.append(f"{name}->{dep}")
+    if unpublished_deps:
+        die("paquetes expuestos con dependencia de la fuente no publicada: "
+            + ", ".join(unpublished_deps[:8]))
 
     if not (out_dir / "flake.nix").is_file():
         die("gen-flake no creó flake.nix")
