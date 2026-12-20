@@ -611,11 +611,28 @@ FLAKE_NIX = '''{
       # appendContext, que llama a ensurePath sobre la clave). Así, al pasar
       # outPath a un mkDerivation nuevo, Nix añade el .drv de la fachada a
       # inputDrvs y sustituye/materializa su cierre desde la cache firmada.
+      # M21 (solo flake por fuente): deps de main fuera del catálogo de la
+      # fuente. data.extDeps = { "<drvName>" = { content; deps = [ "<drvName>" ]; }; }
+      # builtins.toFile rechaza contenido que referencia store paths
+      # inexistentes, así que las deps de cada extDep deben forzarse ANTES
+      # de su toFile (igual que mkPkg hace con packages.<dep>.drvPath). Una
+      # dep puede ser otro extDep o un attr expuesto del flake; ambos se
+      # resuelven por drvName. data.extDeps no existe en el flake de main:
+      # allí extTable={} y nada de esto se fuerza (comportamiento histórico).
+      extTable = data.extDeps or {};
+      extDrvPaths = builtins.mapAttrs (n: e:
+          let depPaths = map (d: drvPathByDrvName.${d}) e.deps;
+          in builtins.seq (builtins.deepSeq depPaths true)
+               (builtins.toFile (n + ".drv") e.content))
+        extTable;
+      drvPathByDrvName = builtins.listToAttrs (map (a: {
+          name = s1Packages.${a}.name;
+          value = s1Packages.${a}.drvPath;
+        }) (builtins.attrNames data.packages)) // extDrvPaths;
       mkPkg = p:
         let
           depDrvs = map (d: packages.${d}.drvPath) p.deps
-            ++ map (n: builtins.toFile (n + ".drv") p.extDeps.${n})
-               (builtins.attrNames (p.extDeps or {}));
+            ++ map (n: extDrvPaths.${n}) (p.extDeps or []);
           drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
             (builtins.toFile (p.name + ".drv") p.drvContent);
           outPathWithContext = builtins.seq drvPathForced
@@ -1260,6 +1277,10 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 changed = True
 
     exposed: dict[str, dict] = {}
+    # Tabla global de extDeps (solo source_flake): drvName -> {content, deps}.
+    # El flake la materializa recursivamente (toFile exige que los .drv
+    # referenciados en el content existan ya).
+    ext_table: dict[str, dict] = {}
     for apt_name in sorted(candidates):
         c = candidates[apt_name]
         attr, info, pkg = c["attr"], c["info"], c["pkg"]
@@ -1281,17 +1302,13 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         else:
             autonomy_counts["unclassified"] += 1
         # extDeps (solo source_flake): deps en el manifiesto pero fuera del
-        # flake por fuente. Su .drvContent reconstruido se incrusta para
-        # que mkPkg fuerce esos inputDrvs antes de toFile del paquete.
-        ext_deps: dict[str, str] = {}
+        # flake por fuente. Viajan en la tabla global extDeps (content +
+        # drvNames de sus deps directas) para que el flake las materialice
+        # recursivamente antes de cada toFile; aquí solo se anota la lista de
+        # extDeps (cierre transitivo) que mkPkg debe forzar para este paquete.
+        ext_deps: list[str] = []
         if source_flake:
             exposed_attrs = {c["attr"] for c in candidates.values()}
-            # Cierre transitivo por main: el .drv de un paquete de la fuente
-            # declara inputDrvs con TODO su cierre; materializar solo los
-            # directos dejaría inputDrvs sin .drv en el store y
-            # checkInvariants abortaría. Se incrustan todos los .drv
-            # reconstruibles alcanzables por dependencias que no sean attrs
-            # de esta fuente (incluidos sus propios deps de main).
             queue = list(pkg.get("depends", []))
             seen_ext: set[str] = set()
             while queue:
@@ -1303,8 +1320,21 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     continue  # attr propio: ya viaja por packages.<dep>
                 if d not in drvs:
                     continue
-                ext_deps[drvs[d]["name"]] = drvs[d]["drv_content"]
+                dn = drvs[d]["name"]
+                if dn not in ext_table:
+                    deps_of = []
+                    for dd in packages.get(d, {}).get("depends", []):
+                        if dd == d or dd == apt_name or dd not in drvs:
+                            continue
+                        deps_of.append(drvs[dd]["name"])
+                    ext_table[dn] = {
+                        "content": drvs[d]["drv_content"],
+                        "deps": sorted(set(deps_of)),
+                    }
+                if dn not in ext_deps:
+                    ext_deps.append(dn)
                 queue.extend(packages.get(d, {}).get("depends", []))
+            ext_deps.sort()
         exposed[attr] = {
             "attr": attr,
             "aptName": apt_name,
@@ -1395,6 +1425,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
     }
+    if source_flake and ext_table:
+        catalog_data["extDeps"] = ext_table
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
     # Índice ligero para que pkg sepa qué paquetes del catálogo están expuestos

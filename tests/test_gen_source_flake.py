@@ -111,13 +111,23 @@ class GenSourceFlakeTests(unittest.TestCase):
         r = self.run_gen()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         cat = json.loads((self.dir / "flake" / "catalog.json").read_text())
-        ext = cat["packages"]["xeyes"]["extDeps"]
+        ext = cat["extDeps"]
         for dep in ("libmaindep", "libothermain"):
             drv_name = drvs[dep]["name"]
             self.assertIn(drv_name, ext, f"extDeps sin {drv_name}: {sorted(ext)}")
             self.assertNotIn("libmaindep", ext)
             # El contenido embebido declara la salida real del paquete.
-            self.assertIn(drvs[dep]["out_path"], ext[drv_name])
+            self.assertIn(drvs[dep]["out_path"], ext[drv_name]["content"])
+        # Cada extDep declara sus deps directas por drvName para que el flake
+        # las force antes de su builtins.toFile (toFile exige que los store
+        # paths referenciados ya existan; run 50587395656).
+        self.assertEqual(ext[drvs["libmaindep"]["name"]]["deps"],
+                         [drvs["libothermain"]["name"]])
+        self.assertEqual(ext[drvs["libothermain"]["name"]]["deps"], [])
+        # El paquete expone la lista (cierre) de extDeps que mkPkg fuerza.
+        self.assertEqual(sorted(cat["packages"]["xeyes"]["extDeps"]),
+                         sorted([drvs["libmaindep"]["name"],
+                                 drvs["libothermain"]["name"]]))
 
     def test_rechaza_paquete_ausente_del_flake(self):
         # El catálogo pide un paquete que el manifiesto no expone.
