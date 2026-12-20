@@ -65,13 +65,40 @@ def load_upstream_hashes(inventory: Path) -> set[str]:
     return hashes
 
 
-def load_keep_hashes(checkpoint: Path | None) -> set[str]:
+def load_source_names(plan: Path) -> set[str]:
+    try:
+        doc = json.loads(Path(plan).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        die(f"plan ilegible {plan}: {exc}")
+    closure = doc.get("closure")
+    if not isinstance(closure, list) or not closure:
+        die("plan sin closure")
+    names: set[str] = set()
+    for entry in closure:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str) \
+                or not entry["name"]:
+            die(f"plan con entrada de closure inválida: {entry!r}")
+        names.add(entry["name"])
+    return names
+
+
+def load_keep_hashes(checkpoint: Path | None,
+                     source_names: set[str] | None = None) -> set[str]:
+    """Outputs de paquetes propios de la fuente que nunca se excluyen.
+
+    ``catalog-done`` también contiene filas de dependencias del cierre (de
+    main o de otras fuentes). Si se da ``--source-plan`` solo se conservan
+    las filas cuyo nombre pertenece al cierre del catálogo de la fuente;
+    las dependencias de main se filtran por su inventario.
+    """
     if checkpoint is None or not Path(checkpoint).is_file():
         return set()
     keep: set[str] = set()
     for raw in Path(checkpoint).read_text(encoding="utf-8").splitlines():
         parts = raw.split("\t")
         if len(parts) < 2 or not parts[1]:
+            continue
+        if source_names is not None and parts[0] not in source_names:
             continue
         base = parts[1].rsplit("/", 1)[-1]
         h = base.split("-", 1)[0]
@@ -161,10 +188,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="inventario firmado de main")
     ap.add_argument("--keep-checkpoint", type=Path, default=None,
                     help="checkpoint de la fuente; sus outputs nunca se excluyen")
+    ap.add_argument("--source-plan", type=Path, default=None,
+                    help="plan.json de la fuente; limita el keep a su closure")
     ap.add_argument("--summary-out", type=Path, default=None)
     args = ap.parse_args(argv)
     upstream = load_upstream_hashes(args.inventory)
-    keep = load_keep_hashes(args.keep_checkpoint)
+    source_names = (load_source_names(args.source_plan)
+                    if args.source_plan is not None else None)
+    keep = load_keep_hashes(args.keep_checkpoint, source_names)
     summary = filter_cache(args.cache_dir, args.out_dir, upstream, keep)
     if args.summary_out:
         args.summary_out.parent.mkdir(parents=True, exist_ok=True)

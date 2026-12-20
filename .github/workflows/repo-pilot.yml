@@ -618,6 +618,7 @@ jobs:
               python3 scripts/filter-cache.py --cache-dir out/cache \
                 --out-dir out/cache-pub --inventory "$main_inv" \
                 --keep-checkpoint "out/catalog-done-$arch.tsv" \
+                --source-plan plan.json \
                 --summary-out "out/filter-cache-summary.json"
               pub_cache=out/cache-pub
             fi
@@ -625,7 +626,8 @@ jobs:
             if [ -d accum ] && find accum -maxdepth 1 -name '*.narinfo' -print -quit | grep -q .; then
               python3 scripts/filter-cache.py --cache-dir accum \
                 --out-dir accum-filtered --inventory "$main_inv" \
-                --keep-checkpoint "out/catalog-done-$arch.tsv"
+                --keep-checkpoint "out/catalog-done-$arch.tsv" \
+                --source-plan plan.json
               rm -rf accum; mv accum-filtered accum
             fi
             main_args=(--upstream-inventory "$main_inv")

@@ -85,6 +85,31 @@ class FilterCacheTests(unittest.TestCase):
         self.assertTrue((self.out / f"{self.h_main}.narinfo").is_file())
         self.assertTrue((self.out / f"{self.h_src}.narinfo").is_file())
 
+    def test_source_plan_no_conserva_dependencias_de_main(self):
+        # El checkpoint incluye la dep de main (maindep), pero solo los
+        # nombres del closure del plan son salida propia de la fuente.
+        ckpt = self.base / "checkpoint.tsv"
+        ckpt.write_text(
+            f"maindep\t{STORE}/{self.h_main}-termux-maindep-1-x86_64\tx86_64\t1.0\n"
+            f"alpha\t{STORE}/{self.h_src}-termux-alpha-1.0-x86_64\tx86_64\t1.0\n")
+        plan = self.base / "plan.json"
+        plan.write_text(json.dumps({"closure": [{"name": "alpha"}]}))
+        summary_out = self.base / "summary.json"
+        self.assertEqual(self.run_filter(
+            "--keep-checkpoint", str(ckpt), "--source-plan", str(plan),
+            "--summary-out", str(summary_out)), 0)
+        self.assertFalse((self.out / f"{self.h_main}.narinfo").exists())
+        self.assertTrue((self.out / f"{self.h_src}.narinfo").is_file())
+        summary = json.loads(summary_out.read_text())
+        self.assertEqual(summary["narinfos_excluded"], 1)
+        self.assertEqual(summary["narinfos_kept"], 1)
+
+    def test_plan_invalido_falla_cerrado(self):
+        plan = self.base / "plan.json"
+        plan.write_text(json.dumps({"closure": []}))
+        with self.assertRaises(SystemExit):
+            self.run_filter("--source-plan", str(plan))
+
     def test_inventario_invalido_falla_cerrado(self):
         self.inv.write_text(json.dumps({"paths": {"zz" * 16: {
             "storePath": f"{STORE}/{'a' * 32}-x"}}}))
