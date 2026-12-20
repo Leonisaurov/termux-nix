@@ -1081,6 +1081,16 @@ personales.
   dominante fue la exportación/compresión xz del NAR de `0ad-data`
   (~21.5 min). Próximos lotes: 100 paquetes para amortizar setup/Pages,
   vigilando paquetes de datos grandes (`flare-data`, `hedgewars-data`, etc.).
-- **Run 22** despachado 10:4x UTC (commit de documentación, TUR/x86_64,
+- **Run 22** `50614630043` **failure en build** (40 s, commit `6aab8e5`,
+  TUR/x86_64, `partial=true`, lote 100): seed OK (`done=397
+  kept_from_prev=397 pending_estimate=462`); prefetch **99/100** (1.19 GB,
+  13.8 s) y falló cerrado por `hash mismatch` en
+  `termux-glib-cross-2.80.5-1-all.deb`: el índice declara
+  `416e34db…1eefa6` y el `.deb` real hashea `7c865656…fc4fb29` (deriva
+  upstream verificada, igual que `agg`). No hay dependientes de `glib-cross`
+  en el cierre TUR x86_64. **Fix de datos**: `glib-cross` añadido a
+  `known_bad` de TUR (`sources/pilots.json`); plan local: closure **487**,
+  main_deps 244, excluidos 175.
+- **Run 23** despachado 10:4x UTC (commit de `known_bad`, TUR/x86_64,
   `partial=true`, `max_packages=100`): resultado pendiente de cierre al
   escribir esta entrada.
