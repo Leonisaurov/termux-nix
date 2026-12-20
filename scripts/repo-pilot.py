@@ -628,9 +628,14 @@ def _default_nix_text() -> str:
 def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
     """Manifiesto combinado del cierre (fuente + main_deps transitivos).
 
-    Falla cerrado ante colisión de nombres entre la fuente y termux-main con
-    paquetes distintos, paquete broken, ausencia de dependencia o
-    divergencia con el plan (versión/sha256). No modifica el catálogo.
+    Las colisiones de nombres entre la fuente y termux-main con paquetes
+    distintos se resuelven calificando la clave del paquete de main
+    (``termux-main/<nombre>``) y reescribiendo ``depends`` con
+    ``depends_qualified`` (alineado 1:1 con ``depends``); las identidades de
+    store path no cambian porque se derivan de ``pname``/versión/sha256.
+    Falla cerrado ante paquete broken, ausencia de dependencia, dependencia
+    calificada ambigua o divergencia con el plan (versión/sha256). No
+    modifica el catálogo.
     """
     catalog_dir = Path(catalog_dir)
     plan = load_json(plan_path, "plan")
@@ -685,19 +690,68 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         for dep in pkg.get("depends", []):
             if dep != name and dep not in main_closure:
                 stack.append(dep)
+    collisions: set[str] = set()
+    owners: dict[str, str] = {name: sid for name in combined}
     for name, pkg in sorted(main_closure.items()):
         if name in combined:
             cur = combined[name]
-            if (cur.get("version"), cur.get("sha256"), cur.get("url")) != \
+            if (cur.get("version"), cur.get("sha256"), cur.get("url")) == \
                     (pkg.get("version"), pkg.get("sha256"), pkg.get("url")):
-                raise PilotError(
-                    f"colisión de nombres entre {sid} y termux-main: {name!r} "
-                    "(paquetes distintos)")
+                continue
+            # Paquete distinto con el mismo nombre: la fuente conserva la
+            # clave sin calificar y main viaja como termux-main/<nombre>.
+            collisions.add(name)
+            key = f"termux-main/{name}"
+            if key in combined:
+                raise PilotError(f"clave calificada duplicada: {key!r}")
+            combined[key] = pkg
+            owners[key] = "termux-main"
             continue
         combined[name] = pkg
+        owners[name] = "termux-main"
+
+    def qualified_key(qrepo: str, name: str, owner: str) -> str:
+        if qrepo == sid:
+            return name
+        if qrepo == "termux-main":
+            return f"termux-main/{name}" if name in collisions else name
+        raise PilotError(
+            f"{owner}: dependencia calificada de repo no permitido: {qrepo}/{name}")
+
+    # Reescribe depends con depends_qualified para que apunten a las claves
+    # calificadas cuando corresponda. Sin depends_qualified solo se admite
+    # si ninguna dependencia colisiona (compatibilidad con fixtures viejos).
+    for key, pkg in combined.items():
+        owner = owners[key]
+        deps = list(pkg.get("depends") or [])
+        dq = pkg.get("depends_qualified")
+        if dq is None:
+            if any(dep in collisions for dep in deps):
+                raise PilotError(
+                    f"{key}: colisión de nombres sin depends_qualified "
+                    "para desambiguar")
+            pkg["depends"] = deps
+            continue
+        if not isinstance(dq, list) or len(dq) != len(deps):
+            raise PilotError(
+                f"{key}: depends_qualified desalineado con depends")
+        new_deps: list[str] = []
+        for dep, qdep in zip(deps, dq):
+            if not isinstance(dep, str) or not isinstance(qdep, str) \
+                    or "/" not in qdep:
+                raise PilotError(
+                    f"{key}: dependencia calificada inválida {qdep!r}")
+            qrepo, qname = qdep.split("/", 1)
+            if not qrepo or qname != dep:
+                raise PilotError(
+                    f"{key}: depends_qualified {qdep!r} no corresponde a {dep!r}")
+            new_deps.append(qualified_key(qrepo, dep, key))
+        pkg["depends"] = new_deps
+
     for m in main_deps:
         name = m.get("name")
-        cur = combined.get(name)
+        key = f"termux-main/{name}" if name in collisions else name
+        cur = combined.get(key)
         if cur is None or cur.get("version") != m.get("version") \
                 or cur.get("sha256") != m.get("sha256"):
             raise PilotError(f"termux-main/{name}: no coincide con el plan")
@@ -726,6 +780,7 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         "closure": len(closure),
         "main_deps": len(main_deps),
         "main_closure": len(main_closure),
+        "collisions": sorted(collisions),
         "total": len(combined),
         "recipe_version": 1,
         "sha256": hashlib.sha256(manifest_text.encode()).hexdigest(),

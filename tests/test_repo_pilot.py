@@ -135,15 +135,20 @@ class PilotTests(unittest.TestCase):
             for dep in pkg.get("depends", []):
                 self.assertIn(dep, manifest)
 
-    def test_manifest_falla_cerrado_plan_derivado_o_colision(self):
+    def test_manifest_falla_cerrado_plan_derivado(self):
         plan, plan_path = self._plan_for_export()
         plan["closure"][0]["sha256"] = "0" * 64
         plan_path.write_text(json.dumps(plan))
         with self.assertRaises(rp.PilotError) as ctx:
             rp.build_manifest(self.cat, plan_path, self.root / "manifest")
         self.assertIn("índice derivó", str(ctx.exception))
-        # Colisión: paquete de la fuente con el mismo nombre que termux-main
-        # pero distinta versión/sha256.
+
+    def test_manifest_califica_colision_y_reescribe_depends_qualified(self):
+        # Colisión real: paquete de la fuente con el mismo nombre que
+        # termux-main pero distinta versión/sha256. La fuente conserva la
+        # clave simple y main viaja como termux-main/<nombre>; xapp (que
+        # depende calificado de termux-main/hello) se reescribe a la clave
+        # calificada sin cambiar pname/versión/sha256.
         plan, plan_path = self._plan_for_export()
         x11_path = self.cat / "repos/termux-x11/packages.json"
         tgt = json.loads(x11_path.read_text())
@@ -159,9 +164,53 @@ class PilotTests(unittest.TestCase):
                                 "abi": clash.get("abi", "bionic"),
                                 "depends_qualified": [], "identity": {}})
         plan_path.write_text(json.dumps(plan))
+        out = self.root / "manifest-collision"
+        rep = rp.build_manifest(self.cat, plan_path, out)
+        self.assertEqual(rep["collisions"], ["hello"])
+        self.assertEqual(rep["closure"], 2)
+        manifest = json.loads((out / "packages.json").read_text())
+        self.assertEqual(manifest["hello"]["version"], "9.9")
+        self.assertEqual(manifest["termux-main/hello"]["version"],
+                         main["hello"]["version"])
+        self.assertEqual(manifest["xapp"]["depends"],
+                         ["libfoo", "termux-main/hello"])
+        for pkg in manifest.values():
+            for dep in pkg.get("depends", []):
+                self.assertIn(dep, manifest)
+        # La identidad reconstruida no cambia: pname/versión mandan.
+        gen = rp._load_gen_flake()
+        drvs = gen.reconstruct(manifest, "x86_64-android")
+        self.assertEqual(drvs["hello"]["name"],
+                         "termux-hello-9.9-x86_64")
+        self.assertEqual(drvs["termux-main/hello"]["name"],
+                         "termux-hello-"
+                         + main["hello"]["version"].replace(":", "_")
+                         + "-x86_64")
+
+    def test_manifest_falla_cerrado_colision_sin_depends_qualified(self):
+        plan, plan_path = self._plan_for_export()
+        x11_path = self.cat / "repos/termux-x11/packages.json"
+        tgt = json.loads(x11_path.read_text())
+        main = json.loads((self.cat / "repos/termux-main/packages.json").read_text())
+        clash = dict(main["hello"])
+        clash["version"] = "9.9"
+        clash["sha256"] = "f" * 64
+        tgt["hello"] = clash
+        x11_path.write_text(json.dumps(tgt))
+        plan["closure"].append({"qualified": "termux-x11/hello",
+                                "name": "hello", "version": "9.9",
+                                "url": clash["url"], "sha256": "f" * 64,
+                                "abi": clash.get("abi", "bionic"),
+                                "depends_qualified": [], "identity": {}})
+        plan_path.write_text(json.dumps(plan))
+        # Quitar depends_qualified de xapp: la dependencia hello sería ambigua.
+        xapp = dict(tgt["xapp"])
+        xapp.pop("depends_qualified", None)
+        tgt["xapp"] = xapp
+        x11_path.write_text(json.dumps(tgt))
         with self.assertRaises(rp.PilotError) as ctx:
             rp.build_manifest(self.cat, plan_path, self.root / "manifest-bad")
-        self.assertIn("colisión", str(ctx.exception))
+        self.assertIn("sin depends_qualified", str(ctx.exception))
 
     def test_paths_extrae_cierre_y_rechaza_faltantes(self):
         plan, plan_path = self._plan_for_export()

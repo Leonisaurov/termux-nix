@@ -779,15 +779,29 @@ for path in requisites:
         if "=" in line:
             k, v = line.split("=", 1)
             fields[k] = v
-    name = fields.get("pkg", "")
-    pkg = spec.get(name)
-    if not pkg or name in already:
-        continue
-    if fields.get("version") != pkg.get("version"):
+    pkgname = fields.get("pkg", "")
+    version = fields.get("version", "")
+    sha = fields.get("sha256", "")
+    if not pkgname or not sha:
         continue
     # La huella completa exige el sha256 del .deb: sin él (p.ej. un payload
-    # propio con la misma versión) no se marca como hecho.
-    if not fields.get("sha256") or fields.get("sha256") != pkg.get("sha256"):
+    # propio con la misma versión) no se marca como hecho. Se busca por
+    # identidad (pname+versión+sha256) porque una colisión TUR/main puede
+    # tener la clave calificada termux-main/<nombre> y no el nombre simple.
+    matches = [
+        key for key, cand in spec.items()
+        if isinstance(cand, dict)
+        and cand.get("pname", key) == pkgname
+        and cand.get("version") == version
+        and cand.get("sha256") == sha
+    ]
+    if len(matches) != 1:
+        if len(matches) > 1:
+            print(f"aviso: termux-meta {pkgname} {version} coincide con varias "
+                  f"claves {sorted(matches)}; se omite", file=sys.stderr)
+        continue
+    name = matches[0]
+    if name in already:
         continue
     extra.append(f"{name}\t{path}")
     already.add(name)
