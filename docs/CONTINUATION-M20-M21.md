@@ -1372,6 +1372,25 @@ personales.
   defecto de paquetes: el lote quedó intacto (catálogo 1052 filas,
   pendientes 146, 0 NAR nuevos, 5 metadatos sin cambios, inventario 1203).
   Pages `50643268634` success. **Reintentar el mismo lote**.
-- **Run 13 x11** (reintento del lote 12) despachado 15:2x UTC
-  (x11/x86_64, `partial=true`, `max_packages=100`): resultado pendiente de
+- **Run 13 x11** `50643593398` **success** (~11 min, x11/x86_64,
+  `partial=true`, lote 46; reintento tras 429): seed `done=1737
+  failed_kept=100 pending_estimate=57`; select `catalogo=1198
+  hechos=1152 pendientes=46 lote=46` (el select con `retry_failed=false`
+  no reintenta los 100 fallidos); prefetch 46/46 (`311118708` bytes,
+  16.9 s); instanciar `actual=716 batch=46 closure=737 facades=21`;
+  construir **46/46, 0 fallidos**; `these 74 derivations will be built`
+  (46 + deps/fachadas); checkpoint 1812 entradas (737 nuevas); lote
+  listo **367 paths nuevos**; catálogo **1124 filas, pendientes 74**
+  (26 de los 100 fallidos del 429 quedaron resueltos en el cierre; los
+  74 restantes quedan en `checkpoint-failed`), export sha256
+  `db49374e9ca6b97a48c4ad34000c1ed200014de6b731483ad142522ac73a1c0b`;
+  flake `7324a6aa…2603`; publish filtró 292 deps main (213.1 MB),
+  conservó 75 propios (345.4 MB); **shard 12 x11**
+  (`nar-pilot-termux-x11-x86_64-12`, 75 NAR); inventario 1278 paths;
+  `narinfos_new=75`, `nars_new=75`; 14 metadatos. Pages
+  `50644915046` **success**; narinfos `gwjnvf1s…`
+  (plasma-browser-integration) y `f5rn7bv5…` (zen-browser) responden
+  **200** vía shard 12 y NAR 206.
+- **Run 14 x11** despachado 15:4x UTC (x11/x86_64, `partial=true`,
+  `retry_failed=true`, `max_packages=100`): resultado pendiente de
   cierre.

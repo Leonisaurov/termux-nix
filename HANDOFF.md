@@ -208,7 +208,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   success pero 0/100 construidos: fallo transitorio de GitHub Pages
   (HTTP 429/503 al bajar narinfos; Nix deshabilitó la caché). Lote
   intacto (catálogo 1052 filas/pendientes 146, 0 NAR nuevos). Run 13
-  relanzado con 100 paquetes.
+  `50643593398` success: select tomó 46 pendientes nuevos (no reintentó
+  los 100 fallidos), 46/46 construidos, shard 12 x11 con 75 NAR,
+  catálogo 1124 filas/pendientes 74 (26 fallidos resueltos en el
+  cierre), inventario 1278 paths, export `db49374e…`, flake
+  `7324a6aa…`, Pages `50644915046` success. Run 14 lanzado con
+  `retry_failed=true` para los 74 fallidos.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
