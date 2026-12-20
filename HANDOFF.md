@@ -192,7 +192,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   100/100, 0 fallidos, 417 paths nuevos (111 propios), shard 8 x11 con
   111 NAR, inventario 885 paths, catálogo 752 filas/pendientes 446,
   export `89fa9386…`, flake `99ff07c9…`, Pages `50638434065` success
-  (cinnamon-session/drawio 200). Run 9 lanzado con 100 paquetes.
+  (cinnamon-session/drawio 200). Run 9 `50638632095` success (~6 min):
+  100/100, 0 fallidos, 302 paths nuevos (103 propios), shard 9 x11 con
+  103 NAR, inventario 988 paths, catálogo 852 filas/pendientes 346,
+  export `cccb7baf…`, flake `8a0ebf58…`, Pages `50639283172` success
+  (accessibility-inspector/alligator 200). Run 10 lanzado con 100
+  paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
