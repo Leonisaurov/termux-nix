@@ -353,3 +353,20 @@ indica:
 - **Pendiente**: cerrar x11 aarch64 (1204), verificar instalación desde
   caché firmada en Android si hay dispositivo, release M21 solo con
   todos los gates y teléfono B6 o validación aarch64 equivalente.
+
+### M21 incremental (sesión 16, corte 2026-12-20)
+
+- **x11 aarch64**: r3-r9 publicados (lotes de 100, 0 fallidos):
+  inventario 914 paths, hechos 775/1204, shards 1-9. Pages de r3-r8
+  success y verificados (narinfo 200/NAR 206). El run de Pages de r9
+  (`50689006512`) falló por **rate limit de API de GitHub (B13)**
+  (`API rate limit exceeded for installation`), sin publicar el
+  catálogo; los reintentos seguían limitados.
+- **Mitigación B13**: `validate-pages-cache.py` lista assets por tag en
+  una sola llamada (`4c388bf`); `build-pages-tree.sh` descarga assets
+  de cada Release con una llamada `gh api` + URLs directas (`59fcda0`,
+  `c6d6174`) y falla cerrado ante HTTP 403/5xx distinguiendo 404 (el
+  `gh release download` reportaba "release not found" también con rate
+  limit). Tests `test_site`+`test_pages_cache` 28 OK.
+- **Siguiente**: aguardar renovación del cupo, despachar Pages,
+  verificar shard 9 y reanudar r10..r14 hasta 1204/1204.

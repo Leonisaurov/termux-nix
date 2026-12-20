@@ -273,9 +273,32 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
     `50682244128` success: 50 paquetes, 59 paths, shard 2, inventario
     117, catálogo 75 filas; Pages `50682537308` en cola de runners al
     corte (confirmar success y narinfo/NAR del shard 2 antes de r3).
-- **Siguiente lote exacto**: confirmar Pages `50682537308` y despachar
-  r3 x11/aarch64 con 100 paquetes (`partial=true`, `publish=true`),
-  verificando shard y Pages tras cada lote hasta cerrar 1204/1204.
+  - **r3-r9 x11/aarch64** (lotes de 100, `partial=true`, `publish=true`):
+    - r3 `50684158634`: 100/100, 101 paths, shard 3, inventario 218;
+      Pages `50684503770` success (200/206).
+    - r4 `50684817073`: 100/100, 125 paths, shard 4, inventario 343;
+      Pages `50685313645` success.
+    - r5 `50685554052`: 100/100, 123 paths, shard 5, inventario 466;
+      Pages `50686023395` success.
+    - r6 `50686353623`: 100/100, 115 paths, shard 6, inventario 581;
+      Pages `50686828946` success.
+    - r7 `50687116809`: 100/100, 114 paths, shard 7, inventario 695;
+      Pages `50687645191` success.
+    - r8 `50687946959`: 100/100, 106 paths, shard 8, inventario 801;
+      Pages `50688286795` success.
+    - r9 `50688565589`: 100/100, 113 paths, shard 9, inventario 914,
+      hechos 775, pendientes ~429.
+    - **Bloqueo temporal B13**: Pages `50689006512` falló por
+      `API rate limit exceeded for installation` (al listar assets y en
+      `configure-pages`). Se optimizó el consumo (`4c388bf`,
+      `59fcda0`, `c6d6174`): una llamada API por Release en
+      `validate-pages-cache.py` y `build-pages-tree.sh`, descarga de
+      assets por URL directa, y aborto fail-closed ante 403/5xx
+      (distinguiendo 404); tests 28/28 OK.
+- **Siguiente lote exacto**: cuando se renueve el cupo de API,
+  despachar Pages, verificar success y shard 9 (narinfo 200/NAR 206) y
+  reanudar x11/aarch64 r10..r14 (~429 pendientes, 5 lotes de 100)
+  hasta cerrar 1204/1204.
 - **TUR excluidos (157)**: 124 broken + 33 cierre inverso; 115 broken por
   58 deps ausentes, casi todas de x11 (`sdl2`, `libxkbcommon`, `gtk3`,
   `electron43`…) y 9 sin deps ausentes. `plan` solo acepta deps de la fuente

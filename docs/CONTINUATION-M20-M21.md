@@ -1607,3 +1607,43 @@ personales.
   (verificación pendiente antes de r3).
 - **Siguiente lote exacto**: r3 x11/aarch64 con 100 paquetes tras
   confirmar Pages success y narinfo/NAR del shard 2.
+
+### X11 aarch64 r3-r9 y límite de API de Pages (B13)
+
+- **r3** `50684158634` success (100 paquetes, 101 paths, 582 MB NAR):
+  shard 3, inventario 218, catálogo 175 filas (hechos); Pages
+  `50684503770` success; muestra `020q0cfp…` narinfo 200/NAR 206.
+- **r4** `50684817073` success: 100 paquetes, 125 paths (815 MB NAR),
+  shard 4, inventario 343, hechos 275; Pages `50685313645` success;
+  shard 4 verificado 200/206.
+- **r5** `50685554052` success: 100 paquetes, 123 paths (1.06 GB NAR),
+  shard 5, inventario 466, hechos 375; Pages `50686023395` success;
+  shard 5 verificado 200/206.
+- **r6** `50686353623` success: 100 paquetes, 115 paths (283 MB NAR),
+  shard 6, inventario 581, hechos 475; Pages `50686828946` success.
+- **r7** `50687116809` success: 100 paquetes, 114 paths (486 MB NAR),
+  shard 7, inventario 695, hechos 575; Pages `50687645191` success.
+- **r8** `50687946959` success: 100 paquetes, 106 paths (256 MB NAR),
+  shard 8, inventario 801, hechos 675; Pages `50688286795` success.
+- **r9** `50688565589` success: 100 paquetes, 113 paths (1.09 GB NAR),
+  shard 9, inventario 914, hechos 775, pendientes ~429.
+- **Pages `50689006512` FALLÓ por rate limit de API de GitHub (B13)**:
+  `API rate limit exceeded for installation` al listar assets de
+  `nar-aarch64-2` y en `configure-pages`; no se publicó el catálogo de
+  x11/aarch64 (fail-closed). Runs `50689182919`, `50689353746`,
+  `50689577584`, `50689711391` fallaron igual mientras el cupo seguía
+  agotado. Además se detectó que `gh release download` reporta
+  "release not found" incluso con HTTP 403; el script antiguo lo
+  trataba como ausencia y podía construir un árbol sin cachés.
+- **Fixes de consumo/fail-closed en Pages**:
+  - `4c388bf`: `validate-pages-cache.py` obtiene todos los assets por
+    tag en una sola llamada (`releases/tags/<tag>`), eliminando la
+    paginación 1+N por shard; test añadido.
+  - `59fcda0`/`c6d6174`: `build-pages-tree.sh` descarga assets de cada
+    Release con una sola llamada `gh api` y baja cada asset por su URL
+    directa con `curl`; distingue HTTP 404 (ausencia esperada) de
+    rate limit/5xx (aborta fail-closed con `ERROR`).
+  - Suite local `test_site`+`test_pages_cache`: 28 tests OK.
+- **Siguiente**: esperar reinicio del cupo de API, despachar Pages
+  (verificar success, shard 9 y catálogo x11/aarch64), y reanudar bucle
+  desde r10 hasta cerrar 1204/1204 (quedan ~429 pendientes, 5 lotes).
