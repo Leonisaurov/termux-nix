@@ -1127,6 +1127,21 @@ personales.
   **271 paths**; `narinfos_new=103`, `nars_new=103`; 12 metadatos.
   Pages `50618423596` **success**; narinfos `2ynnmmw…` (gcc-13) y
   `zqdirsw4…` (gcc-16) responden **200** con URL a shard 3 y NAR 206.
-- **Run 25** despachado 11:2x UTC (TUR/x86_64, `partial=true`,
+- **Run 25** `50618617128` **success** (~16 min, TUR/x86_64,
+  `partial=true`, lote 100): select `catalogo=487 hechos=252
+  pendientes=235 lote=100`; prefetch **100/100** (`1540173696` bytes,
+  24.1 s, 4 jobs); instanciar `actual=302 batch=100 closure=304
+  facades=2`; construir **100/100, 0 fallidos**; checkpoint `+204 deps
+  del cierre` → 711 entradas (304 nuevas); lote listo **294 paths
+  nuevos**; export/firma ~9.7 min; catálogo **352 filas, pendientes
+  135**, export sha256
+  `6c0416f41d49645da632690bf270c36faf824e41b82dd70d76579108a4c06534`;
+  flake tar sha256 `2d52f2cd…22b7`; publish filtró **184 deps de main**
+  (235.9 MB) y conservó **110 propios** (1.554 GB); **shard 4**
+  (`nar-pilot-termux-tur-x86_64-4`, 110 NAR); inventario acumulado
+  **381 paths**; `narinfos_new=110`, `nars_new=110`; 12 metadatos.
+  Pages `50620259965` **success**; narinfos `0a29i4mg…` (nodejs-22) y
+  `fp4f9l41…` (nodejs-18) responden **200** con URL a shard 4 y NAR 206.
+- **Run 26** despachado 11:4x UTC (TUR/x86_64, `partial=true`,
   `max_packages=100`): resultado pendiente de cierre al escribir esta
   entrada.

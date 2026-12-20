@@ -110,6 +110,10 @@ store paths, locks, firmas ni releases NAR.
   propios; 102 deps main filtradas), shard 3 con 103 NAR, inventario 271
   paths, catálogo 252 filas/pendientes 235, export `07a1a3fd…`, flake
   `b0a4a3e1…`, Pages `50618423596` success (narinfos 200 vía shard 3).
+  Run 25 success: lote 100/100, 0 fallidos, 294 paths nuevos (110
+  propios; 184 deps main filtradas), shard 4 con 110 NAR, inventario 381
+  paths, catálogo 352 filas/pendientes 135, export `6c0416f4…`, flake
+  `2d52f2cd…`, Pages `50620259965` success (narinfos 200 vía shard 4).
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

@@ -133,8 +133,12 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   paths nuevos (103 propios), shard 3 con 103 NAR, inventario 271 paths,
   catálogo 252 filas/pendientes 235, export `07a1a3fd…`, flake
   `b0a4a3e1…`, Pages `50618423596` success (gcc-13/gcc-16 200 vía shard
-  3). Run 25 lanzado con 100 paquetes; desplegar Pages tras el publish
-  antes del siguiente lote.
+  3). Run 25 `50618617128` success: lote 100/100, 0 fallidos, 294 paths
+  nuevos (110 propios), shard 4 con 110 NAR, inventario 381 paths,
+  catálogo 352 filas/pendientes 135, export `6c0416f4…`, flake
+  `2d52f2cd…`, Pages `50620259965` success (nodejs-22/nodejs-18 200 vía
+  shard 4). Run 26 lanzado con 100 paquetes; desplegar Pages tras el
+  publish antes del siguiente lote.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.
