@@ -250,16 +250,24 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
     excluded: set[str] = set()
     broken_seeds: list[str] = []
     if partial:
-        bad = {n for n in seeds
-               if n in target and isinstance(target.get(n), dict)
-               and target[n].get("broken")}
+        # Se aíslan TODOS los paquetes corruptos/broken de la fuente, no
+        # solo las semillas: un paquete sano puede depender (directa o
+        # transitivamente) de uno broken (p. ej. TUR 'abuse' ausente en
+        # repos permitidos, glibc 'libpulse-glibc' denegado por política) y
+        # abortar el cierre entero. Se excluye el cierre inverso completo:
+        # ningún sano pasa a depender de un roto, y los independientes sanos
+        # se publican.
+        bad = {n for n, p in target.items()
+               if isinstance(p, dict) and p.get("broken")}
         # Hash de artefacto discrepante conocido (agg/TUR): `broken` del
         # conversor no lo cubre (es estructural); se aísla por la lista
         # declarativa known_bad ligada al sha256 del índice vigente.
-        bad |= (known_bad_names(spec, target) & set(seeds))
+        bad |= known_bad_names(spec, target)
         if bad:
             excluded = reverse_closure_excluded(target, bad)
-            broken_seeds = sorted(bad)
+            # broken_seeds conserva las semillas explícitas afectadas (o todos
+            # los aislados si el cierre inverso los absorbe); es informativo.
+            broken_seeds = sorted(n for n in seeds if n in excluded) or sorted(bad)
             seeds = [s for s in seeds if s not in excluded]
             if not seeds:
                 raise PilotError(

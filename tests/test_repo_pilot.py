@@ -296,6 +296,28 @@ class PilotTests(unittest.TestCase):
                              if not plan["closure"][0]["name"] == healthy[0]
                              else plan["closure"][0]["name"])
 
+    def test_plan_parcial_aisla_broken_como_dependencia(self):
+        # Un paquete sano (guser) depende de uno broken (gself): en parcial
+        # se excluye gself y su cierre inverso (guser), pero el independiente
+        # sano (glibc) se planifica. En estricto se falla cerrado.
+        mani_p = self.cat / "repos" / "termux-glibc" / "packages.json"
+        mani = json.loads(mani_p.read_text())
+        mani["gself"]["broken"] = True
+        mani["gself"]["broken_reasons"] = ["dependencia ausente"]
+        mani_p.write_text(json.dumps(mani))
+        self.write_pilots({"glibc": {"source": "termux-glibc",
+                                     "seeds": ["guser", "glibc"]}})
+        with self.assertRaises(rp.PilotError):
+            rp.build_plan(CONFIG, self.pilots, self.cat, "glibc", "x86_64")
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "glibc", "x86_64",
+                             partial=True)
+        names = [c["name"] for c in plan["closure"]]
+        self.assertIn("glibc", names)
+        self.assertNotIn("guser", names)
+        self.assertNotIn("gself", names)
+        self.assertIn("gself", plan["excluded"])
+        self.assertIn("guser", plan["excluded"])
+
     def test_coverage_report_cuenta_exacta(self):
         self.write_pilots({"x11": {"source": "termux-x11",
                                     "seeds": ["xapp"], "privileged": False}})
