@@ -64,11 +64,15 @@ def make_lock(flake_dir: Path, nix: str) -> dict:
     exportado y `nix flake …` aborta sin ellas (run 50572926945).
     """
     nix_flags = [nix, "--extra-experimental-features", "nix-command flakes"]
+    # Ruta ABSOLUTA: una ruta relativa sin './' la interpreta Nix como
+    # referencia de registro (cannot find flake 'flake:source-flake-out/…'
+    # en los registries, run 50573120893).
+    flake_ref = str(flake_dir.resolve())
     r = run(nix_flags + ["flake", "metadata", "--json", "--no-write-lock-file",
-             "--offline", str(flake_dir)])
+             "--offline", flake_ref])
     if r.returncode != 0:
         die(f"nix flake metadata falló: {r.stderr.strip()[-500:]}")
-    r = run(nix_flags + ["flake", "lock", "--offline", str(flake_dir)])
+    r = run(nix_flags + ["flake", "lock", "--offline", flake_ref])
     if r.returncode != 0:
         die(f"nix flake lock falló: {r.stderr.strip()[-500:]}")
     lock_file = flake_dir / "flake.lock"
