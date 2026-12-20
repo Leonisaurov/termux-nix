@@ -204,8 +204,11 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   (~13 min): 100/100, 0 fallidos, 426 paths nuevos (112 propios),
   shard 11 x11 con 112 NAR, inventario 1203 paths, catálogo 1052
   filas/pendientes 146, export `ac703893…`, flake `2afa4228…`, Pages
-  `50642407790` success (albert/angelfish 200). Run 12 lanzado con 100
-  paquetes.
+  `50642407790` success (albert/angelfish 200). Run 12 `50642715291`
+  success pero 0/100 construidos: fallo transitorio de GitHub Pages
+  (HTTP 429/503 al bajar narinfos; Nix deshabilitó la caché). Lote
+  intacto (catálogo 1052 filas/pendientes 146, 0 NAR nuevos). Run 13
+  relanzado con 100 paquetes.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.

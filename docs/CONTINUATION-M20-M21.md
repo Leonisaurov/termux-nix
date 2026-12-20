@@ -1365,5 +1365,13 @@ personales.
   `narinfos_new=112`, `nars_new=112`; 12 metadatos. Pages
   `50642407790` **success**; narinfos `8mri0xg1…` (albert) y
   `5vxl7yys…` (angelfish) responden **200** vía shard 11 y NAR 206.
-- **Run 12 x11** despachado 15:1x UTC (x11/x86_64, `partial=true`,
-  `max_packages=100`): resultado pendiente de cierre.
+- **Run 12 x11** `50642715291` **success** pero lote construido **0/100
+  (fallidos 100)**: causa raíz **infra transitoria de GitHub Pages**
+  (HTTP 429 `Too Many Requests` y 503 "Unicorn" al descargar narinfos de
+  la caché; Nix deshabilitó la caché por 60 s y fallaron los 100). No es
+  defecto de paquetes: el lote quedó intacto (catálogo 1052 filas,
+  pendientes 146, 0 NAR nuevos, 5 metadatos sin cambios, inventario 1203).
+  Pages `50643268634` success. **Reintentar el mismo lote**.
+- **Run 13 x11** (reintento del lote 12) despachado 15:2x UTC
+  (x11/x86_64, `partial=true`, `max_packages=100`): resultado pendiente de
+  cierre.
