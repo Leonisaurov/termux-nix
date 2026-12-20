@@ -118,6 +118,11 @@ store paths, locks, firmas ni releases NAR.
   propios; 225 deps main filtradas), shard 5 con 108 NAR, inventario 489
   paths, catálogo 452 filas/pendientes 35, export `f4ac19c2…`, flake
   `dd9dcd20…`, Pages `50623242539` success (narinfos 200 vía shard 5).
+  Run 27 success: lote 35/35, 0 fallidos, 185 paths nuevos (39 propios;
+  146 deps main filtradas), shard 6 con 39 NAR, inventario 528 paths,
+  **TUR x86_64 cerrado con 487 filas/pendientes 0**, export `bd232494…`,
+  flake `c66f2c27…`, Pages `50625362293` success (narinfos 200 vía shard
+  6). Run 28 lanzado como pasada sin cambios para idempotencia.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 

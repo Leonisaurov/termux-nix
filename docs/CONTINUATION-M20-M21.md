@@ -1158,6 +1158,25 @@ personales.
   Pages `50623242539` **success**; narinfos `b755kgry…` (hare) y
   `jnfv2lsc…` (python-seledroid) responden **200** con URL a shard 5 y
   NAR 206.
-- **Run 27** despachado 12:1x UTC (TUR/x86_64, `partial=true`,
-  `max_packages=100`, cierre de los 35 pendientes): resultado pendiente
-  de cierre al escribir esta entrada.
+- **Run 27** `50623435125` **success** (~18 min, TUR/x86_64,
+  `partial=true`, lote 35): índice TUR volvió a derivar (snapshot
+  `1beace7f…`, upstream_index_sha256 `da52a6c7…`; seed `done=819
+  pending_estimate=39 manifest_packages=858`); select `catalogo=487
+  hechos=452 pendientes=35 lote=35`; prefetch **35/35** (`3473244308`
+  bytes, 21.9 s, 4 jobs); instanciar `actual=201 batch=35 closure=203
+  facades=2`; construir **35/35, 0 fallidos**; checkpoint `+168 deps del
+  cierre` → 858 entradas (203 nuevas); lote listo **185 paths nuevos**;
+  export/firma ~9.7 min; catálogo **487 filas, pendientes 0**, export
+  sha256 `bd232494b0812ba29d188d3a663fc717da77c28ebdf5030a40f67a7deda65f56`;
+  flake tar sha256 `c66f2c27…1797`; publish filtró **146 deps de main**
+  (119.2 MB) y conservó **39 propios** (3.519 GB); **shard 6**
+  (`nar-pilot-termux-tur-x86_64-6`, 39 NAR); inventario acumulado
+  **528 paths**; `narinfos_new=39`, `nars_new=39`; 12 metadatos.
+  Pages `50625362293` **success**; narinfos `xgjnp6j2…` (nerd-fonts) y
+  `qxmwyyrj…` (topiary) responden **200** con URL a shard 6 y NAR 206.
+- **TUR x86_64 cerrado**: 487/487 filas del cierre, pendientes 0,
+  inventario 528 paths, shards 1-6, manifiesto `5250189b…` (858 paquetes).
+  Queda pendiente la pasada de idempotencia (run 28) y verificación
+  completa de narinfos/NAR del catálogo.
+- **Run 28** despachado 12:3x UTC (TUR/x86_64, pasada sin cambios):
+  resultado pendiente de cierre al escribir esta entrada.
