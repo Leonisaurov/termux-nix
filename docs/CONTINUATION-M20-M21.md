@@ -1061,6 +1061,26 @@ personales.
   versión `1:2025.09.09` y sha256 del índice) en `sources/pilots.json`.
   Plan local con catálogo TUR real: closure **488**, main_deps 244,
   excluidos 174, 0 pendientes.
-- **Run 21** despachado 10:xx UTC (commit de `known_bad`, TUR/x86_64,
-  `partial=true`, `max_packages=50`): resultado pendiente de cierre al
+- **Run 21** `50611128333` **success** (commit `f0f1aa4`, TUR/x86_64,
+  `partial=true`, lote 50, índice TUR nuevo `25af71f…` con deriva respecto
+  al de 10:04): seed `done=332 pending_estimate=527 manifest_packages=859`;
+  plan closure 488, main_deps 244, excluidos 174; prefetch **50/50**
+  (`1804393576` bytes, 126.7s, 4 jobs); instanciar `actual=234 batch=50
+  closure=249 facades=15`; construir **50/50, 0 fallidos** (50 TUR + 15 deps
+  de main por deriva = 65 paths nuevos); export/firma de 234 paths
+  (~21.5 min por xz de `0ad-data` 1.45 GB); catálogo **52 filas,
+  pendientes 436**, export sha256
+  `178eb14fc4ed54552cd682b9a3a906116d514d00bdefb9a9c4051150a9d6254d`;
+  flake tar sha256 `0bea7516…a77d`; publish filtró 169 deps de main
+  (663.7 MB) y conservó 65 propios (1.83 GB), **shard 1** (`nar-pilot-termux-tur-x86_64-1`,
+  65 NAR), inventario **67 paths**, `narinfos_new=65`, `nars_new=65`,
+  14 metadatos. Pages `50614355219` **success**; narinfos nuevos
+  (`w72vm9y…` astrometry.net-data-basic, `wcqj0vy…` 0ad-data) responden
+  **200** en `cache/repos/termux-tur/x86_64/`.
+- **Nota de rendimiento TUR**: el lote 1 tardó ~32 min total; el coste
+  dominante fue la exportación/compresión xz del NAR de `0ad-data`
+  (~21.5 min). Próximos lotes: 100 paquetes para amortizar setup/Pages,
+  vigilando paquetes de datos grandes (`flare-data`, `hedgewars-data`, etc.).
+- **Run 22** despachado 10:4x UTC (commit de documentación, TUR/x86_64,
+  `partial=true`, `max_packages=100`): resultado pendiente de cierre al
   escribir esta entrada.
