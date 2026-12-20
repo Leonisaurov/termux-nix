@@ -1178,5 +1178,19 @@ personales.
   inventario 528 paths, shards 1-6, manifiesto `5250189b…` (858 paquetes).
   Queda pendiente la pasada de idempotencia (run 28) y verificación
   completa de narinfos/NAR del catálogo.
-- **Run 28** despachado 12:3x UTC (TUR/x86_64, pasada sin cambios):
+- **Run 28** `50625557785` **success** (~8 min, TUR/x86_64): NO fue pasada
+  sin cambios: el índice de main derivó (`38d2f580…`→`e050f2d9…`) y el
+  manifiesto combinado cambió (`5250189b…`→`573ee075…`); seed `done=795
+  dropped_prev=63 pending_estimate=63`; select `catalogo=487 hechos=448
+  pendientes=39 lote=39` (39 paquetes TUR cuyas deps de main cambiaron de
+  identidad); prefetch 39/39; construir **39/39, 0 fallidos**; lote listo
+  **297 paths nuevos**; catálogo 487 filas/pendientes 0, export sha256
+  `03d72e092330a59483ff8764175aafd4cd1a3ee1c972a1b61c1c00e429cb4cdc`;
+  publish conservó 63 propios y **shard 7** (`nar-pilot-termux-tur-x86_64-7`,
+  63 NAR); inventario acumulado **591 paths**; `narinfos_new=63`,
+  `nars_new=63`. Pages `50626424197` **success**; narinfos `yrdmzqzn…`
+  (3dstool), `wmdlii78…` (aptitude), `9sc6a7ja…` (ansiweather) responden
+  200 vía shard 7 y NAR 206. **Lección**: con índices vivos, la
+  idempotencia exige que main y TUR no deriven entre runs.
+- **Run 29** despachado 12:4x UTC (TUR/x86_64, pasada sin cambios):
   resultado pendiente de cierre al escribir esta entrada.

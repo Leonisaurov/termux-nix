@@ -145,9 +145,13 @@ x86_64 y validado en AVD x86_64 API33 4 KiB:
   paths nuevos (39 propios), shard 6 con 39 NAR, inventario 528 paths,
   **catálogo 487 filas/pendientes 0**, export `bd232494…`, flake
   `c66f2c27…`, Pages `50625362293` success (nerd-fonts/topiary 200 vía
-  shard 6). **TUR x86_64 cerrado**. Run 28 lanzado como pasada sin
-  cambios para verificar idempotencia (no debe reconstruir ni crear
-  shard); luego verificar todo el catálogo y pasar a x11 x86_64.
+  shard 6). **TUR x86_64 cerrado** (verificación completa: 487/487 filas
+  con narinfo 200 y NAR 206/200). Run 28 `50625557785` NO fue idempotente
+  porque main derivó (`38d2f580…`→`e050f2d9…`): 39 paquetes TUR con deps
+  de main cambiadas se reconstruyeron (63 propios), shard 7, inventario
+  591 paths, catálogo 487/pendientes 0, export `03d72e09…`, Pages
+  `50626424197` success. Run 29 lanzado de inmediato como pasada sin
+  cambios para verificar idempotencia; luego pasar a x11 x86_64.
 - **Siguiente lote exacto**: continuar TUR/x86_64 con lotes 100
   (despachando Pages tras cada publish; `retry_failed=true` si hay
   fallidos), luego x11 x86_64 y aarch64 por fuente.

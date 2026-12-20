@@ -122,7 +122,11 @@ store paths, locks, firmas ni releases NAR.
   146 deps main filtradas), shard 6 con 39 NAR, inventario 528 paths,
   **TUR x86_64 cerrado con 487 filas/pendientes 0**, export `bd232494…`,
   flake `c66f2c27…`, Pages `50625362293` success (narinfos 200 vía shard
-  6). Run 28 lanzado como pasada sin cambios para idempotencia.
+  6). Run 28 no fue idempotente por deriva de main (`38d2f580…`→
+  `e050f2d9…`): 39 paquetes TUR reconstruidos (63 propios), shard 7,
+  inventario 591 paths, catálogo 487/pendientes 0, export `03d72e09…`,
+  Pages `50626424197`; verificación completa 487/487 narinfos y NAR OK.
+  Run 29 lanzado para idempotencia con índice estable.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 
