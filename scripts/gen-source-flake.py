@@ -57,12 +57,18 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 
 
 def make_lock(flake_dir: Path, nix: str) -> dict:
-    """Genera flake.lock offline (sin inputs) en el directorio del flake."""
-    r = run([nix, "flake", "metadata", "--json", "--no-write-lock-file",
+    """Genera flake.lock offline (sin inputs) en el directorio del flake.
+
+    Las features experimentales viajan por flag (no por NIX_CONFIG): el
+    paso de CI que firma el flake corre en un shell sin NIX_CONFIG
+    exportado y `nix flake …` aborta sin ellas (run 50572926945).
+    """
+    nix_flags = [nix, "--extra-experimental-features", "nix-command flakes"]
+    r = run(nix_flags + ["flake", "metadata", "--json", "--no-write-lock-file",
              "--offline", str(flake_dir)])
     if r.returncode != 0:
         die(f"nix flake metadata falló: {r.stderr.strip()[-500:]}")
-    r = run([nix, "flake", "lock", "--offline", str(flake_dir)])
+    r = run(nix_flags + ["flake", "lock", "--offline", str(flake_dir)])
     if r.returncode != 0:
         die(f"nix flake lock falló: {r.stderr.strip()[-500:]}")
     lock_file = flake_dir / "flake.lock"
