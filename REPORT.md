@@ -166,7 +166,9 @@ store paths, locks, firmas ni releases NAR.
   success (~13 min): 100/100, 426 paths nuevos (112 propios), shard 11
   con 112 NAR, inventario 1203 paths, catálogo 1052 filas/pendientes
   146, export `ac703893…`, flake `2afa4228…`, Pages `50642407790`
-  success.
+  success. Run 12 falló el lote 0/100 por rate-limit/infra de GitHub
+  Pages (HTTP 429/503 en narinfos; fallo transitorio, sin cambios en
+  catálogo/NAR); reintento run 13 lanzado.
 - Catálogo `termux-main` (3067 paquetes) y su flake siguen intactos en Pages;
   los pilotos no pisan `catalog-cache`/`nar-<arch>-*`.
 
