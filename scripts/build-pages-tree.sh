@@ -80,7 +80,14 @@ PY
     case "$name" in
       */../*|../*|*/*|.) echo "pages: ERROR: nombre de asset inválido: $name" >&2; exit 1;;
     esac
-    curl -fsSL --retry 3 -o "$dir/$name" "$url" || {
+    # Cache-buster: un asset reemplazado en el Release puede servirse aún
+    # obsoleto por CDN con la misma URL; cada descarga lleva query única.
+    case "$url" in
+      *\?*) sep='&' ;;
+      *) sep='?' ;;
+    esac
+    curl -fsSL --retry 3 -o "$dir/$name" \
+      "${url}${sep}cb=${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-${RANDOM}-${name}" || {
       echo "pages: ERROR: descarga falló: $name" >&2
       exit 1
     }

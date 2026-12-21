@@ -419,5 +419,16 @@ class RepoSyncTests(unittest.TestCase):
             self.assertIn(needle, sync)
 
 
+class ReleaseCacheBusterTests(unittest.TestCase):
+    def test_repo_pilot_usa_cache_buster_en_assets_del_release(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        wf = (root / ".github" / "workflows" / "repo-pilot.yml").read_text(
+            encoding="utf-8")
+        self.assertIn("?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM", wf)
+        self.assertIn("cmp -s \"$expected\" \"$work/$name\"", wf)
+        self.assertIn("?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-${a}-$RANDOM", wf)
+
+
 if __name__ == "__main__":
     unittest.main()

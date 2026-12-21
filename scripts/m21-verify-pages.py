@@ -60,8 +60,14 @@ def download(url: str, dest: Path) -> int:
 
 def download_retry(url: str, dest: Path, attempts: int = 4) -> int:
     code = 0
+    sep = "&" if "?" in url else "?"
     for i in range(attempts):
-        code = download(url, dest)
+        # Los assets del Release reemplazados pueden seguir servidos desde
+        # la caché CDN con la URL pelada; la query única evita el obsoleto.
+        attempt_url = url
+        if "/releases/download/" in url:
+            attempt_url = f"{url}{sep}cb={time.time_ns()}-{i}"
+        code = download(attempt_url, dest)
         if code == 200:
             return code
         if code in (403, 404, 410):

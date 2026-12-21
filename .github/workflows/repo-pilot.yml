@@ -304,7 +304,7 @@ jobs:
             local name=$1 dir=$2 code
             code=$(curl -sSL --retry 3 \
               -o "$dir/$name" -w '%{http_code}' \
-              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM" \
               || true)
             if [ "$code" != 200 ]; then
               rm -f "$dir/$name"
@@ -403,7 +403,7 @@ jobs:
             rm -rf "$cdir"; mkdir -p "$cdir"
             code=$(curl -sSL --retry 3 \
               -o "$cdir/inventory-$cs-$arch.json" -w '%{http_code}' \
-              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/inventory-$cs-$arch.json" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/inventory-$cs-$arch.json?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM" \
               || true)
             if [ "$code" = 404 ]; then
               echo "aviso: sin inventario firmado publicado de $cs/$arch; sus deps se construirán en $src si aparecen"
@@ -414,7 +414,7 @@ jobs:
               || { echo "no se pudo descargar inventario cruzado $cs/$arch (HTTP $code); se aborta" >&2; exit 1; }
             code=$(curl -sSL --retry 3 \
               -o "$cdir/inventory-$cs-$arch.json.sig" -w '%{http_code}' \
-              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/inventory-$cs-$arch.json.sig" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/inventory-$cs-$arch.json.sig?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM" \
               || true)
             [ "$code" = 200 ] \
               || { echo "inventario cruzado $cs/$arch sin firma (HTTP $code); se aborta" >&2; exit 1; }
@@ -741,7 +741,7 @@ jobs:
             local name=$1 dir=$2 code
             code=$(curl -sSL --retry 3 \
               -o "$dir/$name" -w '%{http_code}' \
-              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM" \
               || true)
             if [ "$code" != 200 ]; then
               rm -f "$dir/$name"
@@ -858,7 +858,7 @@ jobs:
             rm -rf "$cdir"; mkdir -p "$cdir"
             code=$(curl -sSL --retry 3 \
               -o "$cdir/inventory-$cs-$arch.json" -w '%{http_code}' \
-              "https://github.com/$repo/releases/download/repo-pilots/inventory-$cs-$arch.json" \
+              "https://github.com/$repo/releases/download/repo-pilots/inventory-$cs-$arch.json?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM" \
               || true)
             if [ "$code" = 404 ]; then
               echo "aviso: sin inventario firmado publicado de $cs/$arch; sus deps no se excluyen de $src"
@@ -869,7 +869,7 @@ jobs:
               || { echo "no se pudo descargar inventario cruzado $cs/$arch (HTTP $code); publicación abortada" >&2; exit 1; }
             code=$(curl -sSL --retry 3 \
               -o "$cdir/inventory-$cs-$arch.json.sig" -w '%{http_code}' \
-              "https://github.com/$repo/releases/download/repo-pilots/inventory-$cs-$arch.json.sig" \
+              "https://github.com/$repo/releases/download/repo-pilots/inventory-$cs-$arch.json.sig?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM" \
               || true)
             [ "$code" = 200 ] \
               || { echo "inventario cruzado $cs/$arch sin firma (HTTP $code); publicación abortada" >&2; exit 1; }
@@ -1048,17 +1048,21 @@ jobs:
           work="$RUNNER_TEMP/remotecheck"
           rm -rf "$work"; mkdir -p "$work"
           fetch_remote() {
-            local name=$1 code
+            local name=$1 expected=${2:-} code
             for a in 1 2 3 4 5; do
+              # Cache-buster: GitHub puede servir la versión anterior del
+              # asset reemplazado (mismo tag+nombre) por CDN.
               code=$(curl -sSL --connect-timeout 20 --max-time 120 \
                 -o "$work/$name" -w '%{http_code}' \
-                "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name" \
+                "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-${a}-$RANDOM" \
                 || true)
-              if [ "$code" = 200 ]; then return 0; fi
+              if [ "$code" = 200 ] && { [ -z "$expected" ] || cmp -s "$expected" "$work/$name"; }; then
+                return 0
+              fi
               rm -f "$work/$name"
               sleep $((a * 3))
             done
-            echo "no se pudo descargar remoto $name (HTTP ${code:-?})" >&2
+            echo "no se pudo descargar remoto $name actualizado (HTTP ${code:-?})" >&2
             return 1
           }
           remote_files=(
@@ -1070,8 +1074,7 @@ jobs:
             "$flake_tar" "$flake_tar.sig"
           )
           for f in "${remote_files[@]}"; do
-            fetch_remote "$f"
-            cmp -s "$f" "$work/$f" \
+            fetch_remote "$f" "$f" \
               || { echo "contenido remoto distinto tras publicar: $f" >&2; exit 1; }
           done
           for f in "catalog-$src-$arch.tsv" "inventory-$src-$arch.json" \

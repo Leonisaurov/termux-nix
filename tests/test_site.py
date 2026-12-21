@@ -406,6 +406,9 @@ class SitePublicationTests(unittest.TestCase):
         self.assertLess(script.index('cp -a "$root/site/."'),
                         script.index("site-data.py"))
         self.assertIn('mv "$dest/.data.json.tmp" "$dest/data.json"', script)
+        # Descargas de assets del Release con cache-buster para no servir un
+        # reemplazo obsoleto desde CDN.
+        self.assertIn("cb=${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-${RANDOM}-${name}", script)
 
     def test_build_pages_deriva_fuentes_de_catalogos_firmados(self):
         script = BUILD_PAGES.read_text(encoding="utf-8")
@@ -451,6 +454,8 @@ class SitePublicationTests(unittest.TestCase):
         # narinfo del inventario (son hashes de documentos distintos).
         self.assertNotIn(
             "checkpoint-state index_sha256", script)
+        self.assertIn("/releases/download/", script)
+        self.assertIn("cb={time.time_ns()}", script)
 
     def test_pages_workflow_valida_y_mantiene_rutas(self):
         workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
