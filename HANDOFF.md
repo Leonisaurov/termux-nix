@@ -984,3 +984,22 @@ guía web: `site/index.html`
 - **Límite**: sin validación Android/aarch64 real nueva (B6 desconectado);
   estable `v0.2.2-m20` intacto. Diario detalle: sesiones 19-20 en
   `docs/CONTINUATION-M20-M21.md`.
+
+### M21 (sesión 21): Pages restaurado y guardas contra runs fantasma
+
+- **Causa del 404 de hacking/on-device**: un run fantasma de Pages
+  (`50707815562`, commit viejo `3c770ff`) despertó tarde y desplegó un
+  árbol con el script previo al fix de fallback cruzado; omitió esas dos
+  fuentes con AVISO y pisó el despliegue bueno. No era CDN.
+- **Restaurado**: Pages `50714326838` success sobre `f717c31`; todas las
+  fuentes TUR extra/base responden 200 y los NAR de hacking/on-device
+  pasan narinfo 200/NAR 206 en ambas arquitecturas.
+- **Fix `4d5db4c`**: `build-pages-tree.sh` aborta el árbol completo si un
+  catálogo firmado de `repo-pilots` no valida fail-closed (no omite la
+  fuente); `pages.yml` rechaza desplegar si el generador difiere de
+  `origin/main` (run rezagado con commit viejo). Tests `test_site` 16 OK.
+- **AVD repofull cross-source (`42d2961`)**: añade `on-device#nqp` y
+  `hacking#aircrack-ng` al flujo `mode=repofull`; run `50714719231`
+  pendiente de resultado.
+- **Límite**: sigue sin validación Android/aarch64 real del teléfono (B6
+  desconectado); estable `v0.2.2-m20` intacto.

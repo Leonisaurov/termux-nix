@@ -1924,3 +1924,36 @@ personales.
   automatización de sync incremental, docs/Pages por fuente y estabilidad,
   candidato M21 verificable): lotes acotados de TUR estable para las
   nuevas filas resolubles; opcional repetir comparación Pacman aarch64.
+
+### M21 (sesión 21, corte 2026-12-21): regresión de Pages por run fantasma rezagado y guardas fail-closed
+
+- **Diagnóstico del 404 de `termux-tur-hacking` y `termux-tur-on-device`**:
+  no fue propagación CDN. El run fantasma de Pages `50707815562` (creado
+  01:29 con el commit viejo `3c770ff`, antes del fix de fallback cruzado
+  `2492737`) despertó a las 02:14 y desplegó un árbol con su script viejo:
+  la validación de `hacking` y `on-device` falló (sus deps cruzadas están
+  en `termux-root`/`termux-tur`) y el script viejo las omitía con AVISO y
+  seguía; `actions/deploy-pages` reportó success y pisó el Pages bueno de
+  `50711669162` (`head_sha=2492737`).
+- **Restauración**: re-despacho Pages `50714326838` sobre `main` (`f717c31`)
+  success; verificación externa 200 de `catalog-<arch>.tsv`/`nix-cache-info`
+  en todas las fuentes TUR extra y base, y narinfo 200 + NAR 206 para todos
+  los paths de `hacking` y `on-device` en x86_64/aarch64 (2/2 y 3/3).
+- **Fix `4d5db4c`**:
+  - `scripts/build-pages-tree.sh`: si un catálogo **firmado** presente en
+    `repo-pilots` no valida fail-closed, ya no se omite con AVISO: se
+    aborta el árbol completo (`exit 1`) conservando el último Pages válido.
+    Un catálogo sin firma válida sigue sin servirse.
+  - `.github/workflows/pages.yml`: paso "No desplegar con un generador
+    obsoleto" que hace `git fetch --depth=1 origin main` y aborta si
+    `build-pages-tree.sh`, `validate-pages-cache.py`, `site-data.py` o el
+    propio workflow difieren de `origin/main`; impide que un run rezagado
+    de un commit viejo pise el despliegue actual.
+  - `tests/test_site.py`: asserts de ambas guardas; `tests.test_site` 16 OK.
+- **AVD CI cross-source**: `42d2961` añade a `mode=repofull` dos
+  invocaciones más: `termux-tur-on-device#nqp` (dep cruzada
+  `termux-tur/moarvm`) y `termux-tur-hacking#aircrack-ng` (deps cruzadas
+  `termux-root` y `termux-tur`), con el mismo cliente del checkout.
+  Run `50714719231` despachado; resultado pendiente.
+- **Estado de Pages post-fix**: run push `50714627848` (main `4d5db4c`);
+  pendiente de verificar el nuevo guard antes de darlo por validado.

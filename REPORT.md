@@ -448,3 +448,19 @@ indica:
   pendientes grandes requieren lotes acotados.
 - **Estado**: estable `v0.2.2-m20`; sin validación Android real nueva
   (B6 desconectado).
+
+### M21 (sesión 21): incidente de Pages por run fantasma y guardas
+
+- **Incidente**: el run fantasma Pages `50707815562` (commit viejo
+  `3c770ff`) despertó a las 02:14 y desplegó un árbol donde la validación
+  omitía `termux-tur-hacking` y `termux-tur-on-device` (aún sin fallback
+  cruzado), pisando el despliegue bueno de `50711669162`.
+- **Recuperación**: Pages `50714326838` (`f717c31`) success; catálogos
+  firmados, inventarios y NAR de todas las fuentes verificados 200/206 en
+  ambas arquitecturas.
+- **Guardas (`4d5db4c`)**: un catálogo firmado inválido aborta el árbol de
+  Pages en vez de omitirse; un run cuyo generador difiere de `origin/main`
+  no despliega. `tests.test_site` 16 OK.
+- **AVD repofull**: `42d2961` añade validación de cierre cruzado
+  `on-device#nqp` y `hacking#aircrack-ng`; run `50714719231` en curso.
+- **Estado**: estable `v0.2.2-m20`; sin validación física aarch64 nueva.
