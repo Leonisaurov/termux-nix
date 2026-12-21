@@ -2440,3 +2440,22 @@ personales.
   libcaca, sdlpal, wxwidgets, sdl3-ttf, scorched3d, beneath-a-steel-sky,
   rscode, drascula, seahorse-adventures, webkit2gtk-4.1). El TSV de
   fallidos quedó vacío (`# sin fallidos`).
+- **Run `50795666275` (lote #14 TUR aarch64)**: **success** completo.
+  Catálogo firmado **619 filas** (+12), inventario **673 paths** (+20 sin
+  remociones), `plan_closure=647`, `done_closure=619`,
+  `failed_active=8` (`failed_permanent=8`, `failed_recoverable=0`),
+  `pending_active=20`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **20/20** paths nuevos verificados narinfo 200 +
+  NAR 206 (shark, supertuxkart, switcheroo, tmux-sixel, opencv-python
+  variantes, imagemagick, tabby, sonik, chromaprint, graphviz, serein,
+  libsixel, solana, libncnn, skyseg-ncnn, smartdns, stash, tabbyml,
+  webkitgtk-6.0).
+- **Fallos `permanent:http-404` del lote #14**: ahora la corrección de
+  `error_class` registra los 404 como permanentes (antes eran
+  `transient:unknown`). Los 8 paquetes (`searchandrescue`, `simutrans`,
+  `streamtube`, `surreal`, `termux-install`, `trigger-rally`, `turbowarp`,
+  `ufoai`) dieron HTTP 404 durante el prefetch en CI (12:03–12:04Z), pero
+  al verificarlos externamente minutos después todos sus `.deb` responden
+  **206** (redirección a `tur-dists/<pkg>/releases`), por lo que parecen
+  404 transitorios de upstream/GitHub y **no** se añaden a `known_bad`.
+  Se reintentarán explícitamente con `retry_permanent=true`.
