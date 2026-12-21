@@ -1016,6 +1016,33 @@ jobs:
             "REPOFULL_BIN=none" \
             files/usr/bin/bash files/home/android-repofull.sh \
             2>&1 | tee -a "$RUNNER_TEMP/repofull.log"
+          # Cierre cruzado M21: on-device/nqp arrastra termux-tur/moarvm
+          # (otra fuente); hacking/aircrack-ng arrastra termux-root y
+          # termux-tur. El cliente debe resolver y sustituir ambas cachés.
+          timeout 5400 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "REPOFULL_SOURCE=termux-tur-on-device" \
+            "REPOFULL_PKG=nqp" \
+            "REPOFULL_BIN=nqp" \
+            files/usr/bin/bash files/home/android-repofull.sh \
+            2>&1 | tee -a "$RUNNER_TEMP/repofull.log"
+          timeout 5400 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "REPOFULL_SOURCE=termux-tur-hacking" \
+            "REPOFULL_PKG=aircrack-ng" \
+            "REPOFULL_BIN=aircrack-ng" \
+            files/usr/bin/bash files/home/android-repofull.sh \
+            2>&1 | tee -a "$RUNNER_TEMP/repofull.log"
 
       - name: Run catalog canaries inside Termux
         if: inputs.mode == 'canaries'
