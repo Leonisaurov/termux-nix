@@ -485,3 +485,56 @@ indica:
   `publish=false`, lote 2/2, 5 paths, `mark-state` `pending_active=177`,
   `publish` skipped).
 - **Estado**: estable `v0.2.2-m20`; sin validación física aarch64 nueva.
+
+### M21 (sesión 23, corte 2026-12-21): recuperación TUR x86_64 y candidato M21
+
+- **Política de fallos y verificación**: `failure-policy.py` con TSV de
+  7 columnas y backoff exponencial (300 s→86400 s) separa errores
+  transitorios de permanentes; `repo-sync.py` solo reintenta recuperables
+  vencidos y no declara `sync_complete` con pendientes/fallos recuperables.
+  Cache-buster + reintento por contenido en descargas de Release
+  (`041c7b8`); inventario firmado del Release se compara con Pages
+  (`9b58639`). Nunca `require-sigs=false` ni hashes editados.
+- **Pacman x86_64+aarch64**: comparación firmada (10 orígenes/arch) e
+  importación selectiva (`wireshark-qt` únicamente) documentadas en
+  `docs/evidence/m21-pacman-2026-12-21/`.
+- **AVD x86_64 API33 4 KiB**: `repofull` `50739866518` y migración real
+  M20→M21 `50743837558`, ambos `FAILS=0`; evidencia en
+  `docs/evidence/m21-android-2026-12-21/`. Teléfono aarch64 B6 sigue
+  desconectado (no sustituido por DroidLoom/Termux Runtime).
+- **TUR x86_64**: run `50744948011` publicó 20 paquetes grandes y llevó
+  el catálogo a **488 filas** (inventario 565 paths), con 80 fallidos
+  transitorios (429 de Pages, en backoff) y 75 pendientes
+  (`sync_complete=false`). El fallo de Pages por deps cruzadas mutuas
+  `termux-tur`↔`termux-tur-on-device` se corrigió en `4082992`
+  (staging + validación en dos fases); Pages `50747242609` **success** y
+  verificación completa 565/565 narinfo 200 + NAR 206, incluidas muestras
+  `0ad`/`chromium`/`brave`/`biber-installer` y `perl-net-ssleay` en
+  on-device. TUR aarch64 sigue en 377 filas con 274 resolubles nuevas.
+- **Candidato M21 (no estable)**: release **prerelease**
+  `v0.3.0-m21-rc1`; bootstraps firmados despachados por `bootstrap.yml`
+  para x86_64 (`50751186101`) y aarch64 (`50751189944`). Pin del
+  candidato en asset `pin-termux-nix-v0.3.0-m21-rc1.json` de
+  `catalog-snapshots` (no en `pins/` del repo) para proteger snapshots
+  sin alterar el sitio estable. `v0.2.2-m20` y `v0.2.1-m19` intactos;
+  M21 no se promueve sin validación física aarch64 real (B6).
+- **Implementado/publicado/validado**: implementado y publicado según lo
+  anterior; validado funcionalmente en AVD x86_64 (repofull+migración).
+  No validado en teléfono aarch64.
+
+### M21 (sesión 24, corte 2026-12-21): lote TUR x86_64 verificado y bootstraps del candidato
+
+- **TUR x86_64 run `50750982573`** (commit `8fe0fa7`, 20 paquetes,
+  publish+Pages+verify): **success**; catálogo firmado **506 filas**,
+  inventario **584 paths** (+19), checkpoint `done_closure=506`,
+  `failed_recoverable=62` (backoff vencido de nuevo a las 07:44:50Z),
+  `pending_active=75`, `failed_permanent=0`, `sync_complete=false`.
+  Firmas ed25519 de catálogo/inventario/checkpoint OK y 19/19 paths
+  nuevos narinfo 200 + NAR 206. Siguiente lote `50754138110` en marcha.
+- **Candidato `v0.3.0-m21-rc1`**: bootstraps firmados x86_64
+  (`50751186101`) y aarch64 (`50751189944`) **success**; manifiestos
+  `.json` con firma ed25519 verificada OK y sha256/tamaño coherentes con
+  `.sha256` y assets. Pin `pin-termux-nix-v0.3.0-m21-rc1.json` subido a
+  `catalog-snapshots` como asset (snapshots x86_64 `018415f7…`, aarch64
+  `9480d9d5…`), sin tocar `pins/` del repo: el sitio sigue estable en
+  `v0.2.2-m20` y `v0.2.1-m19` intacta. Sin promoción sin B6.

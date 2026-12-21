@@ -1024,3 +1024,64 @@ guía web: `site/index.html`
   17 OK. `docs/M21-SOURCES.md` documenta estabilidad y publicación.
 - **Límite**: sigue sin validación Android/aarch64 real del teléfono (B6
   desconectado); estable `v0.2.2-m20` intacto.
+
+### M21 (sesión 23, corte 2026-12-21): TUR x86_64 488 filas, fix de Pages por deps cruzadas y candidato
+
+- **Implementado**: política de fallos de 7 columnas con backoff
+  (`failure-policy.py`), cache-buster en descargas de assets del Release
+  (`041c7b8`), verificación de inventario firmado Release↔Pages (`9b58639`),
+  fix de flake por arquitectura (`2cebfcc`) y fix de Pages para
+  dependencias cruzadas mutuas entre fuentes (`4082992`: staging de todas
+  las fuentes + validación en dos fases con fallback a `main` y a los
+  stages de las demás fuentes de la misma arch).
+- **Publicado**: TUR x86_64 en **488 filas** firmadas (inventario 565
+  paths) tras el run `repo-sync` `50744948011` (20 paquetes grandes,
+  publish success; `done_closure=488`, `failed_active=80` transitorios por
+  429 en backoff, `pending_active=75`, `sync_complete=false`). Pages
+  `50747242609` (commit `8fe0fa7`) **success**; verificación completa
+  `m21-verify-pages.py --source termux-tur --arch x86_64 --check-nars`:
+  firmas OK, 565/565 narinfo 200 + NAR 206; muestras `0ad`, `chromium`,
+  `brave`, `biber-installer` y `perl-net-ssleay` desde
+  `cache/repos/termux-tur-on-device/x86_64` 200/206. TUR aarch64 sigue en
+  377 filas con 274 resolubles nuevas. Evidencia Pacman x86_64+aarch64 en
+  `docs/evidence/m21-pacman-2026-12-21/`.
+- **Validado funcionalmente (AVD x86_64 API33 4 KiB)**: repofull
+  `50739866518` `FAILS=0` (5 flujos por fuente) y migración real
+  M20→M21 `50743837558` `FAILS=0`; evidencia
+  `docs/evidence/m21-android-2026-12-21/`. Teléfono físico aarch64 (B6)
+  sigue desconectado; no sustituido por DroidLoom/Termux Runtime.
+- **Siguiente**: run de recuperación acotada TUR x86_64 `50750982573`
+  (`max_packages=20`, `max_seconds=1500`, publish) y bootstraps del
+  candidato `v0.3.0-m21-rc1` (`50751186101` x86_64, `50751189944`
+  aarch64); tras cada publish, Pages + verificación antes del siguiente
+  lote. Candidato en release **prerelease** `v0.3.0-m21-rc1`; sin
+  promoción: estable sigue `v0.2.2-m20` (y `v0.2.1-m19` intacta), falta
+  validación física aarch64 real (B6). Pin del candidato publicado como
+  asset `pin-termux-nix-v0.3.0-m21-rc1.json` en `catalog-snapshots`
+  (protege snapshots x86_64 `018415f7…`/aarch64 `9480d9d5…` sin cambiar
+  `pins/` del repo ni la release estable del sitio).
+- **Siguiente hito**: recuperar los 80 fallidos transitorios + 75
+  pendientes TUR x86_64 y planificar lotes acotados TUR aarch64 (377→274
+  resolubles), con verificación 200/206 entre lotes; verificar bootstraps
+  del candidato y decidir pin de snapshots sin alterar la release estable
+  del sitio; M21 a estable solo con gate B6.
+
+### M21 (sesión 24, corte 2026-12-21): lote #1 TUR x86_64 completado y candidato verificado
+
+- **Publicado y verificado**: run `50750982573` **success** completo;
+  TUR x86_64 en **506 filas** firmadas, inventario **584 paths** (+19),
+  `done_closure=506`, `failed_recoverable=62` (`next_retry_at`
+  `2026-12-21T07:44:50Z`), `pending_active=75`, `failed_permanent=0`,
+  `sync_complete=false`; firmas OK y 19/19 paths nuevos narinfo 200 +
+  NAR 206.
+- **Candidato M21 (no estable)**: bootstraps `v0.3.0-m21-rc1` x86_64
+  (`50751186101`) y aarch64 (`50751189944`) **success**; firmas ed25519
+  de manifiestos OK y sha256/tamaño coherentes con `.sha256`/assets
+  (tarballs completos no descargados localmente). Pin
+  `pin-termux-nix-v0.3.0-m21-rc1.json` como asset en
+  `catalog-snapshots` (snapshots x86_64 `018415f7…`, aarch64
+  `9480d9d5…`), sin tocar `pins/`; sitio estable sigue `v0.2.2-m20`.
+- **Siguiente**: run `50754138110` (TUR x86_64, lote #2, misma política)
+  ya lanzado; tras cada publish verificar Pages/narinfo 200+NAR 206
+  antes del siguiente; luego TUR aarch64 (377 filas, 274 resolubles).
+  Sin promoción de M21 sin validación física aarch64 (B6).

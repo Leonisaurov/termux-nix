@@ -2045,3 +2045,153 @@ personales.
     `sync-state-summary.json`. No se publicó nada; estable sigue
     `v0.2.2-m20`; sin validación física aarch64 nueva (B6).
 - **Estado**: cambios commiteados y empujados a `main`.
+
+### M21 (sesión 23, corte 2026-12-21): recuperación TUR x86_64, fallo Pages por deps cruzadas mutuas y candidato M21
+
+- **Política de fallos (7 columnas) y cache-buster**:
+  - `scripts/failure-policy.py` clasifica `transient:*` (403/408/425/429/
+    5xx, timeout, red, con backoff exponencial 300 s→86400 s) frente a
+    `permanent:*` (404/410, hash/storePath); TSV persistente de 7 columnas
+    (`name`, `first_failed_at`, `arch`, `error_class`, `attempts`,
+    `next_retry_at`, `reason`) compatible con líneas legacy de 3. Nunca se
+    edita un hash ni se usa `require-sigs=false`.
+  - `repo-sync.py compare` solo reintenta fallos recuperables vencidos
+    (`retry_due`) y distingue `failed_recoverable`/`failed_permanent`;
+    `sync_complete` exige `pending_active=0` y sin fallos recuperables.
+  - `041c7b8` añade cache-buster a las descargas de assets del Release
+    reemplazados (evita CDN obsoleto) y reintento por contenido; `9b58639`
+    verifica el inventario firmado del Release contra el de Pages en vez
+    del índice upstream. `25b9caf`/`c1bbef0` compactan la política de
+    reintento en un solo input (`retry_failed`) dentro del límite de 10
+    inputs de `workflow_dispatch`; `71eb3dc` concede `pages`/`id-token`
+    al job `sync` que invoca el flujo reusable con despliegue. `a0c409e`
+    integra la política de fallos con backoff, huellas de sync,
+    verificación publicada y comparación Pacman.
+- **Comparación APT vs Pacman en ambas arquitecturas**: evidencia en
+  `docs/evidence/m21-pacman-2026-12-21/` (`compare-<arch>.json`,
+  `import-missing-<arch>.json`, `summary-<arch>.json`, README). Índices
+  firmados verificados (InRelease APT + `.db.sig` Pacman) para 10 orígenes
+  por arquitectura; unión de 5188/5189 nombres comunes, 132/131 solo-APT,
+  1 solo-Pacman (`wireshark-qt` en ambas), movimientos de componente y
+  brechas reales de versión documentadas. Importación selectiva: solo
+  `termux-pacman-x11/wireshark-qt` (1 de 5190/5202), 26 referencias
+  reutilizadas del catálogo APT, 0 duplicados; no se sustituye APT en masa.
+- **Fix de flake por arquitectura (`2cebfcc`)**: el asset de `repo-pilots`
+  no incluía la arquitectura y Pages servía en `x86_64` el flake de
+  `aarch64` (primer `m21migration` `50739870697` falló con `FAILS=4`).
+  Ahora se publica `termux-<fuente>-<arch>-flake.tar.gz` y Pages lo
+  renombra al nombre esperado por arquitectura; los 18 flakes publicados
+  se verificaron por firma y coincidencia con su catálogo.
+- **Evidencia Android AVD (x86_64 API33 4 KiB)**: commit `8fe0fa7` +
+  `docs/evidence/m21-android-2026-12-21/README.md`:
+  - `mode=repofull` run `50739866518` **success, `FAILS=0`**:
+    `termux-x11#xeyes`, `termux-root#btop`, `termux-glibc#glibc`
+    (`gencat` enlazado glibc), `termux-tur-on-device#nqp` (dep cruzada
+    `termux-tur/moarvm`), `termux-tur-hacking#aircrack-ng` (deps cruzadas
+    root+tur).
+  - `mode=m21migration` run `50743837558` **success, `FAILS=0`**:
+    migración real no destructiva M20 (`v0.2.2-m20`) → M21 desde el canal
+    distribuido (upgrade del gestor, sync firmado de catálogo/flake/
+    inventario, `pkg repo`, `nix search`/`nix build` nativos, coexistencia
+    Bionic, upgrade/remove/rollback).
+  - Teléfono físico aarch64 (B6) sigue desconectado; no se usa
+    DroidLoom/Termux Runtime como sustituto. Estable sigue `v0.2.2-m20`.
+- **TUR x86_64 run `50744948011`** (commit `2cebfcc`, `source=termux-tur`,
+  `arch=x86_64`, `max_packages=20`, `publish=true`): detect/plan/build/
+  publish **success**; construyó 20 paquetes grandes (chromium, brave,
+  electron, firefox, 0ad, etc.), artefacto 1.37 GB, catálogo pasó a **488
+  filas**, `done_closure=488`, `failed_active=80` (transitorios por HTTP
+  429 de Pages en backoff), `pending_active=75`, `retry_due=80`,
+  `sync_complete=false`. El deploy de Pages falló **fail-closed** y
+  `verify` quedó skipped.
+- **Causa raíz del fallo de Pages y fix `4082992`**: dependencias cruzadas
+  mutuas entre `termux-tur` y `termux-tur-on-device`
+  (`termux-tur/biber-installer` depende de
+  `termux-tur-on-device/perl-net-ssleay`; `on-device/moarvm` depende de
+  `termux-tur`). El inventario de on-device ya contiene `perl-net-ssleay`;
+  `termux-tur` lo deduplica correctamente, pero `build-pages-tree.sh`
+  validaba cada fuente solo contra cachés ya montadas y la primera en
+  orden no veía a la otra. Fix: staging de todas las fuentes y validación
+  en dos fases (fallback a `main` + stages de las demás fuentes de la
+  misma arch); las filas propias siguen exigiendo narinfo en su stage.
+  `tests.test_site` 17 OK y `bash -n` OK.
+- **Pages verificado**: run manual `50747242609` (commit `8fe0fa7`)
+  **success** (07:04:56Z). Verificación externa de TUR x86_64 con
+  cache-buster: catálogo **488 filas**; narinfo 200 + NAR 206 para
+  `0ad`, `chromium`, `brave`, `biber-installer` y para
+  `perl-net-ssleay` desde `cache/repos/termux-tur-on-device/x86_64`.
+  Verificación completa con `scripts/m21-verify-pages.py --source
+  termux-tur --arch x86_64 --check-nars`: firmas de catálogo e inventario
+  OK, inventario **565 paths**, **565/565** narinfo 200 + NAR 206 (un
+  `503` transitorio en `rv8qqd0v…` pasó a 200/206 al reintentar).
+- **Recuperación acotada TUR x86_64 en curso**: desepechado
+  `repo-sync.yml` `50750982573` (commit `8fe0fa7`, `source=termux-tur`,
+  `arch=x86_64`, `max_entries=1`, `build=true`, `publish=true`,
+  `max_packages=20`, `max_seconds=1500`, `max_bytes=0`) para reintentar
+  los 80 fallidos recuperables vencidos y avanzar los 75 pendientes; al
+  corte quedaba `queued`. TUR aarch64 sigue en **377 filas** con 274 filas
+  resolubles nuevas pendientes.
+- **Candidato M21 sin promoción**: release **prerelease**
+  `v0.3.0-m21-rc1` creada con notas de candidato (estable sigue
+  `v0.2.2-m20`; `v0.2.1-m19` intacta). Bootstraps firmados despachados
+  vía `bootstrap.yml` con `release_tag=v0.3.0-m21-rc1` sobre `main`
+  `8fe0fa7`: runs `50751186101` (x86_64) y `50751189944` (aarch64), al
+  corte `queued`.
+- **Pin de snapshots del candidato sin promoción**: asset
+  `pin-termux-nix-v0.3.0-m21-rc1.json` subido a `catalog-snapshots`
+  (no a `pins/` del repo, para que `site-data.py` siga eligiendo
+  `v0.2.2-m20` como release estable del sitio). Fija x86_64
+  `018415f7…` (flake sha256 `4ac59ea4…`, narHash
+  `sha256-oMFEJVuz7JjzWlTIv7XtjAZDHM70e9FRAmj/hoZTwjM=`) y aarch64
+  `9480d9d5…` (flake sha256 `7d2cd7d2…`, narHash
+  `sha256-Jd4tPt5WmubaKnIBZGl4d01n9Q8VWijnq4RmgoCHamc=`); validado con
+  `remote_flake_lib.validate_pin` y ambos `narinfo-index-<arch>-<sid>.tar.gz`
+  archivados existen en el Release. Protege la poda de retención sin
+  alterar la release estable.
+
+### M21 (sesión 24, corte 2026-12-21): lote TUR x86_64 #1 completado, bootstraps del candidato y pin
+
+- **Run `50750982573` (TUR x86_64, commit `8fe0fa7`)**: `success`
+  completo (`detect`, `plan`, `build`, `publish`, `pages/deploy` y
+  `verify`, más `detect-next`). Reintentó fallidos recuperables
+  (backoff vencido) con `max_packages=20`, `max_seconds=1500`,
+  `max_bytes=0`.
+  - Catálogo firmado: **506 filas** (+18 respecto a 488), inventario
+    **584 paths** (+19 paths sin remociones).
+  - Checkpoint-state firmado: `plan_closure=643`, `done_closure=506`,
+    `failed_active=62`, `failed_recoverable=62`, `failed_permanent=0`,
+    `pending_active=75`, `sync_complete=false`, `next_retry_at`
+    `2026-12-21T07:44:50Z`, snapshot
+    `c0f2455eb267e894d26790a7caa2710382ad0a3ad3c4d02e2b3611fcf53ce39b`.
+  - Firmas ed25519 verificadas localmente: `catalog-x86_64.tsv`,
+    `inventory-termux-tur-x86_64.json`,
+    `checkpoint-state-termux-tur-x86_64.json` OK.
+  - Paths nuevos verificados externamente: **19/19** narinfo 200 + NAR
+    206 (`electron-jumbo`, `electron21`..`electron26`,
+    `electron-jumbo-host-tools`, `electron-deps`, `electron-26-all`,
+    `dbgate`, `deckcraft`, `davegnukem`, `dillo`, `efte`, `libsearpc`,
+    `dosemu2`, `effectcraft`, `edex-ui`).
+  - `checkpoint-failed-termux-tur-x86_64.tsv`: 62 filas (7 columnas).
+- **Bootstraps candidato `v0.3.0-m21-rc1`**:
+  - Runs `50751186101` (x86_64) y `50751189944` (aarch64) **success**
+    (`validate` + `bootstrap`).
+  - Assets publicados en la prerelease: `bootstrap-x86_64.tar.gz`
+    113,818,819 bytes (sha256 `beef5adfa10c9282a50637956980c762274d40dcc7d7fa101a68e9e5146b9cec`)
+    y `bootstrap-aarch64.tar.gz` 112,100,276 bytes (sha256
+    `4f467df4eda16f6bcae2c390e19409ea9c91e7c1331501a4fabe3be55834062c`),
+    con manifiestos `.json`, `.sha256` y firmas `.json.sig`; firmas
+    ed25519 de ambos manifiestos verificadas OK, sha256/tamaño del
+    manifiesto coinciden con los de `.sha256` y con el asset. Los
+    tarballs completos no se descargaron localmente (regla de descargas
+    ligeras); su hash completo queda por verificar en CI/dispositivo si
+    se requiere instalación.
+- **Pin del candidato**: asset `pin-termux-nix-v0.3.0-m21-rc1.json` en
+  `catalog-snapshots` (no en `pins/` del repo). Snapshots protegidos:
+  x86_64 `018415f7…` y aarch64 `9480d9d5…`; índices
+  `narinfo-index-<arch>-<sid>.tar.gz` presentes. `site-data.py` sigue
+  resolviendo `v0.2.2-m20` como release estable.
+- **Siguiente**: run `50754138110` (TUR x86_64, misma política) lanzado
+  tras verificar el lote #1; continuar lotes acotados hasta resolver
+  los 62 recuperables + 75 pendientes (o clasificar fallos), luego TUR
+  aarch64 (377 filas, 274 resolubles). No se promueve M21; B6 sigue
+  pendiente.

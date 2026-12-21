@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 487 | 377 | Publicado (parcial operable); quedan filas resolubles nuevas |
+| `termux-tur` | 506 | 377 | Publicado (parcial operable); x86_64 con 62 fallidos transitorios en backoff y 75 pendientes; aarch64 con 274 filas resolubles nuevas |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -54,10 +54,47 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 
 Los conteos son filas de catálogo firmado, no una afirmación de que cada
 paquete se haya ejecutado individualmente en Android. La validación
-funcional en Android del cierre cruzado (`termux-tur-on-device#nqp` y
-`termux-tur-hacking#aircrack-ng`) se ejecuta en el AVD de CI (`mode=repofull`);
-la evidencia y los límites se registran en
-`docs/CONTINUATION-M20-M21.md`.
+funcional en Android del cierre cruzado (`termux-tur-on-device#nqp`,
+`termux-tur-hacking#aircrack-ng` y las tres fuentes base) se ejecutó en el
+AVD de CI (`mode=repofull`, run `50739866518`, `FAILS=0`), y la migración no
+destructiva M20→M21 en `mode=m21migration` (run `50743837558`, `FAILS=0`);
+evidencia en `docs/evidence/m21-android-2026-12-21/`. La validación física
+aarch64 real (B6) sigue pendiente y es requisito para promover M21 a
+estable.
+
+## Política de fallos y recuperación acotada
+
+- `scripts/failure-policy.py` persiste fallos en TSV de 7 columnas
+  (`name`, `first_failed_at`, `arch`, `error_class`, `attempts`,
+  `next_retry_at`, `reason`). Los errores `transient:*` (HTTP 403/408/425/
+  429/5xx, timeout, red) se reintentan con backoff exponencial (300 s →
+  86400 s); los `permanent:*` (404/410, hash/storePath) no se reintentan
+  automáticamente. Nunca se edita un hash ni se usa `require-sigs=false`.
+- `repo-sync.py compare` solo reintenta fallos recuperables vencidos
+  (`retry_due`); distingue así un fallo transitorio de una incompatibilidad
+  permanente. `sync_complete=true` exige `pending_active=0` y ningún fallo
+  recuperable pendiente.
+- Los lotes publicados van en serie: tras cada `publish=true` se despliega
+  Pages y se verifica narinfo 200 + NAR 206 (con cache-buster en assets
+  reemplazados) antes del siguiente lote. Un 429/503 aislado de Pages
+  durante la verificación se reintenta; el estado final debe quedar en
+  200/206 para no dar por bueno un lote con fallos recuperables.
+- Estado TUR x86_64 tras el run `50744948011` (20 paquetes grandes,
+  publish `success`, Pages `50747242609` `success`): 488 filas firmadas,
+  inventario 565 paths, 80 fallos transitorios recuperables (429 de Pages,
+  backoff vencido) y 75 pendientes; verificación completa 565/565 narinfo
+  200 + NAR 206 OK.
+- Estado TUR x86_64 tras el lote de recuperación `50750982573` (commit
+  `8fe0fa7`, `max_packages=20`, `max_seconds=1500`, `publish=true`):
+  detect/plan/build/publish/pages/verify **success**; catálogo **506
+  filas**, inventario **584 paths** (+19: electron 21-26/jumbo y
+  host-tools, dbgate, deckcraft, davegnukem, dillo, efte, libsearpc,
+  dosemu2, effectcraft, edex-ui), `done_closure=506`,
+  `failed_recoverable=62` (transitorios en backoff, `next_retry_at`
+  `2026-12-21T07:44:50Z`), `pending_active=75`, `failed_permanent=0`,
+  `sync_complete=false`; catálogo, inventario y checkpoint-state firmados
+  verificados (ed25519 OK) y los 19 paths nuevos verificados 19/19
+  narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -67,10 +104,13 @@ la evidencia y los límites se registran en
   solo cuando todas las fuentes/gates tengan evidencia de publicación y
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
-- TUR estable tiene 156 (x86_64) y 274 (aarch64) filas resolubles nuevas
-  frente a lo publicado, incluyendo paquetes grandes (`chromium`, `brave`,
-  `electron`, `0ad`): se construirán en lotes acotados con presupuesto,
-  sin duplicar repos completos ni tocar lo ya publicado.
+- TUR estable tiene 137 filas resolubles restantes en x86_64 (62 en
+  reintento transitorio + 75 pendientes sobre un cierre de 643) y 274 en
+  aarch64 (cierre 649, publicadas 377), incluyendo paquetes grandes
+  (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
+  acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
+  de la exportación), sin duplicar repos completos ni tocar lo ya
+  publicado.
 
 ## Sincronización incremental (detección y lote acotado)
 
