@@ -738,10 +738,13 @@ if [ "$prefetch_jobs" -gt 0 ]; then
   if [ -s "$prefetch_failed_file" ]; then
     echo "== aislamiento de fallidos de prefetch ($(wc -l < "$prefetch_failed_file" | tr -d ' '))"
     prefetch_isolated_file=$work_dir/prefetch-isolated.txt
+    # --prefetch-metrics conserva el error_class real (p. ej. permanent:http-404
+    # de prefetch-debs.py); sin él los 404 se registraban como transient:unknown.
     python3 "$repo_root/scripts/isolate-prefetch-failures.py" \
       --packages-json "$catalog_dir/packages.json" \
       --batch-file "$work_dir/batch-names.txt" \
       --failed-names "$prefetch_failed_file" \
+      --prefetch-metrics "$prefetch_metrics_file" \
       --out-batch "$work_dir/batch-healthy.txt" \
       --out-isolated "$prefetch_isolated_file" \
       --report "$work_dir/prefetch-isolation.json" \
