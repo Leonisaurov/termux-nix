@@ -559,3 +559,23 @@ indica:
 - **Candidato M21 (no estable)**: sin cambios en la release
   `v0.3.0-m21-rc1` (prerelease) ni en el pin asset; estable sigue
   `v0.2.2-m20` y `v0.2.1-m19` intacta. B6 (teléfono aarch64) pendiente.
+
+### M21 (sesión 26, corte 2026-12-21): cierre completo de TUR aarch64 y verificación final
+
+- **TUR aarch64 completado**: 16 lotes acotados (#1-#16) todos
+  **success** con publish→Pages→verify; catálogo final **647 filas**
+  (= cierre), inventario **702 paths**, `done_closure=647`,
+  `failed_active=0`, `pending_active=0`, **`sync_complete=true`**.
+  `openssl`/`openssl-static`/`openssl-tool` TUR aarch64 aislados por
+  `known_bad` (404 upstream) y fix `ced631e` para conservar
+  `error_class` de prefetch; los 8 404 transitorios del lote #14 se
+  recuperaron con `retry_permanent=true` en el #15.
+- **Verificación final reproducible** RC=0
+  (`docs/evidence/m21-tur-final-2026-12-21.json`): TUR x86_64 644 filas /
+  741 paths con 741/741 narinfo 200 + NAR 206; TUR aarch64 647 filas /
+  702 paths con 702/702 narinfo 200 + NAR 206; firmas ed25519 de
+  catálogo, inventario y checkpoint-state OK; `sync_complete=true` en
+  Release para ambas arquitecturas.
+- **Candidato M21 (no estable)**: sin cambios, prerelease
+  `v0.3.0-m21-rc1`; estable `v0.2.2-m20` y `v0.2.1-m19` intactos. Sin
+  promoción sin validación física aarch64 (B6).

@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-21T13:01:42Z",
+  "base_url": "https://leonisaurov.github.io/termux-nix",
+  "stable_release_note": "Evidencia de fuentes M21 publicadas; la release estable sigue siendo la del pin más reciente y no se modifica aquí.",
+  "arch_selector": "both",
+  "full_nar_sources": [
+    "termux-tur-continuous",
+    "termux-tur-hacking",
+    "termux-tur-multilib",
+    "termux-tur-nightly",
+    "termux-tur-on-device"
+  ],
+  "release_assets": true,
+  "sources": [
+    {
+      "source": "termux-tur",
+      "stability": "community",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "929e213c0e71489ced40f8c3a35fa9c9b57c4c16e16007c54f77f3c236b505d1",
+          "rows": 644,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "f0adbeb7af3037d1a65696d0a7c09641f722504152d5394503b089ef9fd828c2",
+            "signature_ok": true,
+            "count": 741,
+            "index_sha256": "4846e25f3236bd6f20f121b7cd6bee7d5a130938086465810e85dcfbc5536481",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/x86_64/inventory.json",
+            "narinfos_checked": 741,
+            "nars_checked": 741,
+            "nar_total": 741,
+            "nar_limited": false,
+            "nars_bad": []
+          },
+          "release_state": {
+            "available": true,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/repo-pilots/checkpoint-state-termux-tur-x86_64.json",
+            "signature_ok": true,
+            "snapshot": "1921cdae6642b6b50cb5787450293510cf3a3841bbb3b6bb4b4bd53ca2b247b7",
+            "index_sha256": "29286e34c504e5449c4548d983ffcd5a2263e04d601877adcdf1d726506d2d89",
+            "sync_complete": true,
+            "policy_fingerprint": "d72d97163e372502e9369c6fac71483aa14bc92d8a0bc29bb265c5db23d5afb0",
+            "dependency_fingerprint": "242104adcf41d0a1f13c980f45de59e308e68e7200465b152ffb55b11f71da89",
+            "release_inventory": {
+              "available": true,
+              "url": "https://github.com/Leonisaurov/termux-nix/releases/download/repo-pilots/inventory-termux-tur-x86_64.json",
+              "signature_ok": true,
+              "count": 741,
+              "index_sha256": "4846e25f3236bd6f20f121b7cd6bee7d5a130938086465810e85dcfbc5536481"
+            }
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "23f23db044a3316b8477531457d5728ac43911e1b7662bfb244c239d82281775",
+          "rows": 647,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "627c546ea68e7aa5a2c7702d1fe2d7852f12c342f0a3fa5f5d2041f5b4b73e12",
+            "signature_ok": true,
+            "count": 702,
+            "index_sha256": "f38b760b7e2b5e67a6d0130b24fc417a89dfe3d30425bbece6fedbe7e00400b1",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/aarch64/inventory.json",
+            "narinfos_checked": 702,
+            "nars_checked": 702,
+            "nar_total": 702,
+            "nar_limited": false,
+            "nars_bad": []
+          },
+          "release_state": {
+            "available": true,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/repo-pilots/checkpoint-state-termux-tur-aarch64.json",
+            "signature_ok": true,
+            "snapshot": "d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0",
+            "index_sha256": "35246ab49104d34e9783930fb6a1a4a6d3ea143dad4671f93003ce8f319ebb66",
+            "sync_complete": true,
+            "policy_fingerprint": "d2c6005fd5d55fc71646800a8cbfd9e8846e25b19a51c785d707c89757f90dd6",
+            "dependency_fingerprint": "5c40371bf3072ec2f29faf7052319ac93e21f2108ad0ce75e006d26ef0e05ee6",
+            "release_inventory": {
+              "available": true,
+              "url": "https://github.com/Leonisaurov/termux-nix/releases/download/repo-pilots/inventory-termux-tur-aarch64.json",
+              "signature_ok": true,
+              "count": 702,
+              "index_sha256": "f38b760b7e2b5e67a6d0130b24fc417a89dfe3d30425bbece6fedbe7e00400b1"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "sources": 1,
+    "published_sources": 1,
+    "nars_checked": 1443,
+    "failures": []
+  }
+}

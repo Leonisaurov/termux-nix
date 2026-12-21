@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (639 filas, 8 pendientes sobre cierre 647; zlib/zlib-static y openssl/static/tool aislados por `known_bad` upstream 404) |
+| `termux-tur` | 644 | 647 | Cierre completo en ambas arquitecturas: x86_64 `sync_complete=true`, 741 paths; aarch64 `sync_complete=true`, 702 paths (zlib/zlib-static y openssl/static/tool aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -72,8 +72,8 @@ estable.
   automáticamente. Nunca se edita un hash ni se usa `require-sigs=false`.
 - `repo-sync.py compare` solo reintenta fallos recuperables vencidos
   (`retry_due`); distingue así un fallo transitorio de una incompatibilidad
-  permanente. `sync_complete=true` exige `pending_active=0` y ningún fallo
-  recuperable pendiente.
+  permanente. `sync_complete=true` exige `pending_active=0`, ningún fallo
+  recuperable pendiente y ningún fallo permanente activo.
 - Los lotes publicados van en serie: tras cada `publish=true` se despliega
   Pages y se verifica narinfo 200 + NAR 206 (con cache-buster en assets
   reemplazados) antes del siguiente lote. Un 429/503 aislado de Pages
@@ -225,6 +225,19 @@ estable.
   `sync_complete=false`; firmas OK y 21/21 paths nuevos narinfo 200 +
   NAR 206. Los 8 `permanent:http-404` del lote #14 se construyeron al
   reintentarlos (eran 404 transitorios upstream), sin tocar `known_bad`.
+- **Run `50803392074` (lote #16 TUR aarch64)**: **success** completo,
+  catálogo **647 filas** (= `plan_closure`), inventario **702 paths**
+  (+8), `done_closure=647`, `failed_active=0`, `pending_active=0`,
+  **`sync_complete=true`**; firmas OK y 8/8 paths nuevos narinfo 200 +
+  NAR 206.
+- **Verificación final TUR** (`m21-verify-pages.py --repo
+  Leonisaurov/termux-nix --source termux-tur --arch both --check-nars
+  --release-assets`, RC=0; evidencia
+  `docs/evidence/m21-tur-final-2026-12-21.json`): x86_64 644 filas /
+  741 paths con 741/741 narinfo 200 + NAR 206; aarch64 647 filas / 702
+  paths con 702/702 narinfo 200 + NAR 206; firmas de catálogo,
+  inventario y checkpoint-state Release OK; `sync_complete=true` en
+  ambas.
 
 ## Estabilidad y promoción
 
@@ -234,14 +247,16 @@ estable.
   solo cuando todas las fuentes/gates tengan evidencia de publicación y
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
-- TUR estable x86_64 quedó completo (644/644 filas, 741 paths
-  verificados). TUR aarch64 tiene 8 filas pendientes sobre un cierre de
-  647 (publicadas 639; openssl/static/tool aislados por 404 upstream en
-  `known_bad`), incluyendo paquetes grandes
-  (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
-  acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
-  de la exportación), sin duplicar repos completos ni tocar lo ya
-  publicado.
+- TUR estable quedó completo en ambas arquitecturas: x86_64 644/644
+  filas / 741 paths y aarch64 647/647 filas / 702 paths, ambos con
+  `sync_complete=true`, firmas OK y verificación completa narinfo 200 +
+  NAR 206 (evidencia
+  `docs/evidence/m21-tur-final-2026-12-21.json`). `openssl`,
+  `openssl-static`, `openssl-tool`, `zlib` y `zlib-static` de TUR aarch64
+  permanecen aislados por `known_bad` ligado a hash/versión del índice
+  (404 upstream verificado; caduca si upstream corrige). Se construyó en
+  16 lotes acotados con presupuesto, sin duplicar repos completos ni
+  tocar lo ya publicado.
 
 ## Sincronización incremental (detección y lote acotado)
 

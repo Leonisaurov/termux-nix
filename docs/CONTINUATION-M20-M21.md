@@ -2471,3 +2471,24 @@ personales.
   stable/staging/devel, vectorcraft, termux-install, turbowarp, surreal,
   ufoai, upbrr, widelands, streamtube, warmux, simutrans,
   virglrenderer-mesa-zink). TSV de fallidos vacío.
+- **Run `50803392074` (lote #16 TUR aarch64)**: **success** completo.
+  Catálogo firmado **647 filas** (= `plan_closure`), inventario **702
+  paths** (+8 sin remociones), `done_closure=647`, `failed_active=0`,
+  `pending_active=0`, **`sync_complete=true`**, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **8/8** paths nuevos verificados narinfo 200 + NAR
+  206 (xonotic, zerotier-one, zaz, xfdashboard + static, wordcraft,
+  xpenguins, youtube-tui). TSV de fallidos vacío.
+- **TUR aarch64 cerrado (16 lotes acotados, todos con publish→Pages→verify)**:
+  cierre final 647/647, 702/702 paths. Verificación completa final
+  reproducible sin builds: `python3 scripts/m21-verify-pages.py --repo
+  Leonisaurov/termux-nix --source termux-tur --arch both --check-nars
+  --release-assets --out docs/evidence/m21-tur-final-2026-12-21.json`
+  → **RC=0**; x86_64 644 filas/741 paths con **741/741** narinfo 200 +
+  NAR 206, aarch64 647 filas/702 paths con **702/702** narinfo 200 + NAR
+  206; firmas de catálogo/inventario/checkpoint-state OK y
+  `sync_complete=true` en Release para ambas arquitecturas.
+- **Candidato M21 sin cambios ni promoción**: prerelease
+  `v0.3.0-m21-rc1`, bootstraps firmados y pin
+  `pin-termux-nix-v0.3.0-m21-rc1.json` en `catalog-snapshots`; estable
+  sigue `v0.2.2-m20` (`v0.2.1-m19` intacta). B6 (teléfono físico aarch64)
+  sigue desconectado y es requisito para promover M21 a estable.

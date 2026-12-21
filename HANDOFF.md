@@ -1106,3 +1106,40 @@ guía web: `site/index.html`
 - **Siguiente**: continuar lotes acotados TUR aarch64 verificando
   narinfo 200 + NAR 206 tras cada publish hasta `sync_complete=true` (o
   clasificar fallos); no construir en local; no tocar releases estables.
+
+### M21 (sesión 26, corte 2026-12-21): cierre completo de TUR aarch64 (647/647) y verificación final de TUR
+
+- **TUR aarch64 cerrado**: 16 lotes acotados (`50767731386`,
+  `50769849523`, `50771272911`, `50773086465`, `50774733856`,
+  `50777080839`, `50778538997`, `50779967695`, `50782503739`,
+  `50784152172`, `50786494712`, `50788647210`, `50790285962`,
+  `50795666275`, `50799087014`, `50803392074`), todos **success** con
+  publish→Pages→verify (salvo reruns documentados de #8 por Pages y #13
+  por artefactos `github-pages` duplicados). Estado final firmado:
+  catálogo **647 filas** (= `plan_closure`), inventario **702 paths**,
+  `done_closure=647`, `failed_active=0`, `failed_permanent=0`,
+  `pending_active=0`, **`sync_complete=true`**; snapshot `d9c7057b…`.
+- **Fix `ced631e`**: `build-catalog.sh` pasa `--prefetch-metrics` a
+  `isolate-prefetch-failures.py` para conservar `error_class`
+  (`permanent:http-404`); `sources/pilots.json` aísla por hash/versión
+  exactos `openssl`, `openssl-static` y `openssl-tool` TUR aarch64 (404
+  upstream); cierre 650→647 sin editar hashes. Los 8 `permanent:http-404`
+  del lote #14 eran transitorios upstream (respondían 206 minutos después)
+  y se recuperaron con `retry_permanent=true` en el lote #15.
+- **Verificación final TUR** (RC=0, sin builds;
+  `docs/evidence/m21-tur-final-2026-12-21.json`):
+  `m21-verify-pages.py --repo Leonisaurov/termux-nix --source termux-tur
+  --arch both --check-nars --release-assets` → x86_64 644 filas / 741
+  paths con **741/741** narinfo 200 + NAR 206; aarch64 647 filas / 702
+  paths con **702/702** narinfo 200 + NAR 206; firmas de catálogo,
+  inventario y checkpoint-state OK; `sync_complete=true` en Release para
+  ambas.
+- **Candidato M21 (no estable)**: sin cambios; prerelease
+  `v0.3.0-m21-rc1` con bootstraps firmados y pin
+  `pin-termux-nix-v0.3.0-m21-rc1.json` en `catalog-snapshots`. Estable
+  sigue `v0.2.2-m20` (y `v0.2.1-m19` intacta). **No se promueve** sin
+  validación física aarch64 real (B6).
+- **Siguiente**: TUR sin pendientes; repo-sync diario sigue solo
+  detección. Queda el gate B6 (teléfono físico aarch64 desconectado) y
+  la verificación completa de tarballs de bootstrap del candidato si se
+  requiere instalación; no tocar releases estables.
