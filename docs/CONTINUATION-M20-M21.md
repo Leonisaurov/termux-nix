@@ -2397,3 +2397,12 @@ personales.
   y static, seledroid, python-fitsio, pycryptodomex, scikit-image,
   tiktoken, polars + runtime compat/64, python-static/tkinter,
   tokenizers, selenium-is-seledroid, pywavelets).
+- **Run `50786494712` (lote #11 TUR aarch64, `retry_failed=true`)**:
+  **success** completo. Catálogo firmado **567 filas** (+17), inventario
+  **609 paths** (+17 sin remociones), `done_closure=567`,
+  `failed_active=3` (`openssl`/`openssl-static`/`openssl-tool` intento 4,
+  `prefetch-failed`, `next_retry_at=2026-12-21T11:49:37Z`),
+  `pending_active=80`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **17/17** paths nuevos verificados narinfo 200 +
+  NAR 206 (python-is-python3.10/11/12/13, python3.10/11/12/13 +
+  tkinter/static, yt-dlp).
