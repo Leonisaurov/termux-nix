@@ -221,25 +221,48 @@ import json, sys
 report = json.load(open(sys.argv[1]))
 mode = sys.argv[2]
 envs = {e["name"]: e for e in report.get("environments", [])}
-def check(name, min_pass, allow_unsupported=False, allow_not_tested=False):
+def unsupported_cases(env):
+    return {k for k, v in env.get("cases", {}).items()
+            if v.get("classification") == "UNSUPPORTED"}
+def check(name, min_pass, allowed_unsupported, allowed_limit=False):
     assert name in envs, f"entorno ausente: {name}; presentes={sorted(envs)}"
-    c = envs[name]["counts"]
+    env = envs[name]
+    c = env["counts"]
     assert c.get("FAIL", 0) == 0, (name, c)
     assert c.get("PASS", 0) >= min_pass, (name, c)
-    if not allow_unsupported:
-        assert c.get("UNSUPPORTED", 0) == 0, (name, c)
-    if not allow_not_tested:
-        assert c.get("NOT_TESTED", 0) == 0, (name, c)
+    assert unsupported_cases(env) == set(allowed_unsupported), \
+        (name, sorted(unsupported_cases(env)), allowed_unsupported)
+    assert c.get("NOT_TESTED", 0) == 0, (name, c)
+    if not allowed_limit:
         assert c.get("HOST_LIMITATION", 0) == 0, (name, c)
     return c
+def case_class(env, case):
+    return envs[env]["cases"][case]["classification"]
 if mode == "fast":
-    c_host = check("host-seccomp", 20)
-    c_fast = check("ns-fast", 20)
-    c_proot = check("proot-android", 10, allow_unsupported=True, allow_not_tested=True)
+    c_host = check("host-seccomp", 23, allowed_unsupported={"hardlink"})
+    c_fast = check("ns-fast", 23, allowed_unsupported={"hardlink"})
+    proot_env = envs.get("proot-android")
+    assert proot_env is not None, f"entorno ausente: proot-android; presentes={sorted(envs)}"
+    expected_unsupported = {
+        k for k, v in proot_env["cases"].items()
+        if v["reference_class"] in ("seccomp-lethal", "seccomp-graceful", "selinux")
+    }
+    for k, v in proot_env["cases"].items():
+        want = "UNSUPPORTED" if k in expected_unsupported else "PASS"
+        assert v["classification"] == want, ("proot-android", k, want, v)
+    c_proot = check("proot-android",
+                    len(proot_env["cases"]) - len(expected_unsupported),
+                    allowed_unsupported=expected_unsupported)
+    for env_name in ("host-seccomp", "ns-fast"):
+        for case in ("openat2", "m11_rev1", "m11_rev2", "close_range", "symlink"):
+            assert case_class(env_name, case) == "PASS", (env_name, case,
+                envs[env_name]["cases"][case])
     print("differential fast OK:", {"host-seccomp": c_host, "ns-fast": c_fast, "proot-android": c_proot})
 elif mode == "sim":
-    c_fast = check("ns-fast", 20)
-    c_sim = check("ns-fast-selinux-sim", 20)
+    c_fast = check("ns-fast", 23, allowed_unsupported={"hardlink"})
+    c_sim = check("ns-fast-selinux-sim", 24, allowed_unsupported=set())
+    assert case_class("ns-fast-selinux-sim", "hardlink") == "PASS", \
+        envs["ns-fast-selinux-sim"]["cases"]["hardlink"]
     print("differential simulated SELinux OK:", {"ns-fast": c_fast, "ns-fast-selinux-sim": c_sim})
 else:
     raise SystemExit(f"modo desconocido: {mode}")
