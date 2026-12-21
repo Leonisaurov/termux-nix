@@ -193,7 +193,7 @@ fi
 # cualquier catalog-<src>-<arch>.tsv (incluidos los componentes extra TUR,
 # p. ej. termux-tur-continuous) se publica sin lista fija. Un catálogo sin
 # firma válida nunca se sirve (ver bucle inferior).
-sources=()
+all_sources=()
 for cat_file in "$rp"/catalog-*-x86_64.tsv "$rp"/catalog-*-aarch64.tsv; do
   [ -f "$cat_file" ] || continue
   cat_name=$(basename "$cat_file" .tsv)
@@ -201,10 +201,28 @@ for cat_file in "$rp"/catalog-*-x86_64.tsv "$rp"/catalog-*-aarch64.tsv; do
   cat_src=${cat_name%-x86_64}
   cat_src=${cat_src%-aarch64}
   [ -n "$cat_src" ] || continue
-  sources+=("$cat_src")
+  all_sources+=("$cat_src")
 done
-if [ "${#sources[@]}" -gt 0 ]; then
-  mapfile -t sources < <(printf '%s\n' "${sources[@]}" | LC_ALL=C sort -u)
+# Los orígenes base primero (x11/root/glibc/tur) para que sus cachés ya
+# montadas sirvan de respaldo fail-closed a las deps cruzadas de los
+# componentes extra (p. ej. on-device depende de termux-tur/moarvm).
+sources=()
+for base_src in termux-x11 termux-root termux-glibc termux-tur; do
+  for seen_src in "${all_sources[@]}"; do
+    if [ "$seen_src" = "$base_src" ]; then
+      sources+=("$seen_src")
+      break
+    fi
+  done
+done
+if [ "${#all_sources[@]}" -gt 0 ]; then
+  while IFS= read -r extra_src; do
+    [ -n "$extra_src" ] || continue
+    case "$extra_src" in
+      termux-x11|termux-root|termux-glibc|termux-tur) continue ;;
+    esac
+    sources+=("$extra_src")
+  done < <(printf '%s\n' "${all_sources[@]}" | LC_ALL=C sort -u)
 fi
 
 for src in "${sources[@]}"; do
@@ -277,16 +295,27 @@ for src in "${sources[@]}"; do
     # Las dependencias de termux-main pueden resolverse desde la caché de
     # main ya montada en cache/<arch> (el cliente la tiene como substituter
     # acumulativo); así no se duplican NARs de main en los shards de la fuente.
+    # Respaldo fail-closed: caché de main (cache/<arch>) y cachés ya
+    # montadas de las demás fuentes (sus narinfos firmados viven en
+    # cache/repos/<otra>/<arch>), para deps cruzadas como
+    # termux-tur/moarvm de on-device. Las filas propias siguen exigiendo
+    # narinfo dentro de $stage.
+    fallback_args=(--fallback-dir "$dest/cache/$arch")
+    for other_dir in "$dest"/cache/repos/*/"$arch"; do
+      [ -d "$other_dir" ] || continue
+      [ "$other_dir" = "$dest/cache/repos/$src/$arch" ] && continue
+      fallback_args+=(--fallback-dir "$other_dir")
+    done
     if python3 "$root/scripts/validate-pages-cache.py" \
         --dest "$stage" --catalog "$stage/catalog-$arch.tsv" \
         --repo "$repo" --asset-cache "$asset_cache" \
-        --fallback-dir "$dest/cache/$arch" \
-        > "$tmp/validate-$src-$arch.json"; then
+        "${fallback_args[@]}" \
+        > "$tmp/validate-$src-$arch.json" 2> "$tmp/validate-$src-$arch.err"; then
       mkdir -p "$dest/cache/repos/$src/$arch"
       cp -a "$stage"/. "$dest/cache/repos/$src/$arch"/
       echo "pages: cache/repos/$src/$arch con catálogo firmado y caché validada: $(cat "$tmp/validate-$src-$arch.json")" >&2
     else
-      echo "pages: AVISO: caché de $src/$arch no valida fail-closed; no se publica su catálogo" >&2
+      echo "pages: AVISO: caché de $src/$arch no valida fail-closed; no se publica su catálogo: $(cat "$tmp/validate-$src-$arch.err")" >&2
     fi
   done
 done

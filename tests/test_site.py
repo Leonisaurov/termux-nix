@@ -417,6 +417,14 @@ class SitePublicationTests(unittest.TestCase):
         self.assertIn('"$rp"/catalog-*-x86_64.tsv', script)
         self.assertIn('"$rp"/catalog-*-aarch64.tsv', script)
         self.assertIn('for src in "${sources[@]}"; do', script)
+        # Los orígenes base van primero y sus cachés sirven de respaldo
+        # fail-closed a las deps cruzadas de los componentes extra.
+        self.assertIn("for base_src in termux-x11 termux-root termux-glibc termux-tur", script)
+        self.assertLess(script.index("for base_src in termux-x11"),
+                        script.index("for src in \"${sources[@]}\"; do"))
+        self.assertIn('for other_dir in "$dest"/cache/repos/*/"$arch"', script)
+        self.assertIn('fallback_args+=(--fallback-dir "$other_dir")', script)
+        self.assertIn('"${fallback_args[@]}"', script)
 
     def test_pages_workflow_valida_y_mantiene_rutas(self):
         workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
