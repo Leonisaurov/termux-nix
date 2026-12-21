@@ -2277,3 +2277,23 @@ personales.
   freedroidrpg, imagemagick, sdl3-ttf).
 - **Run `50765345676` (lote #8 TUR x86_64, cierre de los 20 restantes)**:
   lanzado tras verificar el lote #7; al corte `queued`.
+- **Run `50765345676` (lote #8 TUR x86_64, cierre)**: **success**
+  completo. Catálogo firmado **644 filas** (= `plan_closure`), inventario
+  **741 paths** (+20 sin remociones), `done_closure=644`,
+  `failed_active=0`, `failed_permanent=0`, `pending_active=0`,
+  **`sync_complete=true`** (`next_retry_at=""`), snapshot `1921cdae…`.
+  Firmas ed25519 OK y **20/20** paths nuevos verificados narinfo 200 +
+  NAR 206 (youtube-tui, xfdashboard/static, wordcraft, wine
+  devel/stable/staging, vhs, ufoai, vectorcraft, wesnoth, upbrr, xonotic,
+  xpenguins, virglrenderer-mesa-zink, zaz, vkquake, warmux, turbowarp,
+  widelands). `checkpoint-failed` = `# sin fallidos`.
+  - **Cierre TUR x86_64**: 644/644 paquetes, 741 paths publicados y
+    verificados (565 en la verificación completa inicial + 176 nuevos
+    verificados por lote: 19+20+22+20+22+24+29+20), 0 fallidos
+    recuperables/permanentes. Estable sigue `v0.2.2-m20`; no se toca
+    ninguna release publicada.
+- **Run `50767731386` (primer lote TUR aarch64)**: lanzado tras cerrar
+  x86_64, misma política (`max_packages=20`, `max_seconds=1500`,
+  `publish=true`); aarch64 sigue en **377 filas** publicadas con 274
+  resolubles nuevas (zlib/zlib-static aislados en `known_bad` por hash
+  upstream 404); al corte `queued`.

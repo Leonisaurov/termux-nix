@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 624 | 377 | Publicado (parcial operable); x86_64 con 0 fallidos y 20 pendientes; aarch64 con 274 filas resolubles nuevas |
+| `termux-tur` | 644 | 377 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (274 filas resolubles nuevas; zlib/zlib-static aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -129,6 +129,13 @@ estable.
   `done_closure=624`, `failed_active=0`, `pending_active=20`,
   `sync_complete=false`; firmas OK y 29/29 paths nuevos narinfo 200 +
   NAR 206.
+- Estado TUR x86_64 tras el lote #8 `50765345676` (cierre): **success**,
+  catálogo **644 filas** (= `plan_closure`), inventario **741 paths**
+  (+20), `done_closure=644`, `failed_active=0`, `failed_permanent=0`,
+  `pending_active=0`, **`sync_complete=true`**; firmas OK y 20/20 paths
+  nuevos narinfo 200 + NAR 206. Todos los paths publicados (565 de la
+  verificación completa + 176 nuevos por lote) quedaron verificados con
+  narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -138,9 +145,9 @@ estable.
   solo cuando todas las fuentes/gates tengan evidencia de publicación y
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
-- TUR estable tiene 20 filas resolubles restantes en x86_64 (0 en
-  reintento transitorio + 20 pendientes sobre un cierre de 644) y 274 en
-  aarch64 (cierre 649, publicadas 377), incluyendo paquetes grandes
+- TUR estable x86_64 quedó completo (644/644 filas, 741 paths
+  verificados). TUR aarch64 tiene 274 filas resolubles restantes
+  (publicadas 377), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
   de la exportación), sin duplicar repos completos ni tocar lo ya

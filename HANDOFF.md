@@ -1085,3 +1085,24 @@ guía web: `site/index.html`
   ya lanzado; tras cada publish verificar Pages/narinfo 200+NAR 206
   antes del siguiente; luego TUR aarch64 (377 filas, 274 resolubles).
   Sin promoción de M21 sin validación física aarch64 (B6).
+
+### M21 (sesión 25, corte 2026-12-21): TUR x86_64 cerrado (644/644) y aarch64 en marcha
+
+- **Publicado y verificado**: TUR x86_64 completado en 8 lotes
+  acotados (`50750982573`, `50754138110`, `50756435404`, `50759358216`,
+  `50760909407`, `50762234088`, `50764055255`, `50765345676`), todos
+  **success** con Pages + verify. Estado final firmado: **644 filas**
+  (= `plan_closure`), inventario **741 paths**, `done_closure=644`,
+  `failed_active=0`, `failed_permanent=0`, `pending_active=0`,
+  **`sync_complete=true`**; 741/741 paths con narinfo 200 + NAR 206.
+- **En curso**: primer lote TUR aarch64 `50767731386` (377 filas
+  publicadas, 274 resolubles nuevas; misma política acotada,
+  publish→Pages→verificar por lote). Mantener aislados
+  `zlib`/`zlib-static` (`known_bad` por hash, upstream 404).
+- **Candidato M21 (no estable)**: sin cambios; bootstraps firmados
+  `v0.3.0-m21-rc1` verificados por firma de manifiesto y pin asset en
+  `catalog-snapshots`; estable sigue `v0.2.2-m20` (`v0.2.1-m19`
+  intacta). Sin promoción sin validación física aarch64 (B6).
+- **Siguiente**: continuar lotes acotados TUR aarch64 verificando
+  narinfo 200 + NAR 206 tras cada publish hasta `sync_complete=true` (o
+  clasificar fallos); no construir en local; no tocar releases estables.

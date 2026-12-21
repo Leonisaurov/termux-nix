@@ -538,3 +538,24 @@ indica:
   `catalog-snapshots` como asset (snapshots x86_64 `018415f7…`, aarch64
   `9480d9d5…`), sin tocar `pins/` del repo: el sitio sigue estable en
   `v0.2.2-m20` y `v0.2.1-m19` intacta. Sin promoción sin B6.
+
+### M21 (sesión 25, corte 2026-12-21): cierre completo de TUR x86_64 (644/644) e inicio de TUR aarch64
+
+- **TUR x86_64 completado**: lotes #1-#8 (`50750982573`, `50754138110`,
+  `50756435404`, `50759358216`, `50760909407`, `50762234088`,
+  `50764055255`, `50765345676`) todos **success** con publish+Pages+verify;
+  catálogo firmado final **644 filas** (= `plan_closure`), inventario
+  **741 paths**, `done_closure=644`, `failed_active=0`,
+  `failed_permanent=0`, `pending_active=0`, **`sync_complete=true`**.
+  Firmas ed25519 de catálogo/inventario/checkpoint OK; los 176 paths
+  nuevos de los lotes se verificaron uno a uno narinfo 200 + NAR 206
+  (adicionales a los 565 de la verificación completa inicial = 741/741).
+  Upstream snapshot final `1921cdae…`; `checkpoint-failed` = `# sin
+  fallidos`.
+- **TUR aarch64 iniciado**: run `50767731386` (misma política acotada,
+  `max_packages=20`, `max_seconds=1500`, publish) lanzado; estado
+  publicado 377 filas, 274 resolubles nuevas; `zlib`/`zlib-static`
+  aislados por `known_bad` (hash upstream 404) sin tocar hashes.
+- **Candidato M21 (no estable)**: sin cambios en la release
+  `v0.3.0-m21-rc1` (prerelease) ni en el pin asset; estable sigue
+  `v0.2.2-m20` y `v0.2.1-m19` intacta. B6 (teléfono aarch64) pendiente.
