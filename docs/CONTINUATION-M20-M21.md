@@ -1959,3 +1959,13 @@ personales.
   success; pasó el paso "No desplegar con un generador obsoleto" y
   desplegó `4d5db4c`; `hacking` y `on-device` (x86_64/aarch64) validados y
   servidos 200; NAR 206 comprobado.
+
+- **Docs/Pages por fuente y estabilidad (prioridad 7)**:
+  `docs/M21-SOURCES.md` documenta las 10 fuentes Debian (estabilidad, sync,
+  prioridad, `allowed_dependencies`), las 7 Pacman `sync=false`, el estado
+  publicado verificado por arquitectura (filas x86_64/aarch64), la política
+  de estabilidad (estable sigue `v0.2.2-m20`; M21 solo opt-in) y los límites
+  de TUR (156/274 filas resolubles nuevas). Enlazado desde la sección técnica
+  del sitio; Pages push `50715189791` (main `b84984c`) success, sitio 200 con
+  el enlace, catálogos `hacking/aarch64` y `on-device/x86_64` 200.
+  `tests.test_site` 16 OK.
