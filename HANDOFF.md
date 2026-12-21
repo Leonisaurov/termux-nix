@@ -958,3 +958,29 @@ guía web: `site/index.html`
   serie `tur-continuous` aarch64, `tur-multilib` x86_64+aarch64,
   `tur-on-device`, `tur-hacking`, `tur-nightly` (con Pages y narinfo
   200/NAR 206 entre lotes); reejecutar TUR estable parcial/full.
+
+### M21 incremental (sesión 20, corte 2026-12-21): gates TUR extra publicados
+
+- **Todos los gates TUR extra publicados y servidos por Pages en ambas
+  arquituras** (catálogo firmado, inventario firmado, narinfo 200/NAR 206
+  verificados en cada path): `tur-continuous` (1), `tur-multilib` (9),
+  `tur-nightly` (1), `tur-on-device` (3, con dep cruzada
+  `termux-tur/moarvm`), `tur-hacking` (2, con deps cruzadas root+tur).
+- **Fix Pages de cierre cruzado** (`2492737`): `build-pages-tree.sh`
+  ordena orígenes base primero (x11/root/glibc/tur) y pasa las cachés de
+  fuentes ya montadas como `--fallback-dir` a `validate-pages-cache.py`;
+  sin esto `on-device` se rechazaba fail-closed (narinfo de `moarvm` está
+  en la caché de TUR, no en main). Las filas propias siguen exigiéndose en
+  el stage; fallo de validación ahora imprime el motivo.
+- **TUR estable re-planificado con cierre cruzado**: dry-runs CI
+  `mode=full partial=true` x86_64 `50711940417` (plan 643, main 363,
+  incompatibles 20, pendientes 0) y aarch64 `50713943196` (plan 649,
+  main 348, incompatibles 21, pendientes 0); 156/274 filas nuevas
+  resolubles y 0 publicadas perdidas. Nuevos pendientes incluyen paquetes
+  grandes (chromium/brave/electron/0ad): construir en lotes acotados.
+- **Cola fantasma**: Pages `50707815562` y repo-pilot `50712111278`
+  quedaron `queued` sin jobs; re-despachar funciona (cancelar responde
+  completed).
+- **Límite**: sin validación Android/aarch64 real nueva (B6 desconectado);
+  estable `v0.2.2-m20` intacto. Diario detalle: sesiones 19-20 en
+  `docs/CONTINUATION-M20-M21.md`.

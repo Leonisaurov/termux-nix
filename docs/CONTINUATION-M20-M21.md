@@ -1861,3 +1861,66 @@ personales.
   `pages.yml`, esperar éxito, verificar narinfo 200/NAR 206); reejecutar
   TUR estable parcial/full para confirmar cierre cruzado; continuar
   validación Android en AVD CI y automatización incremental.
+
+### M21 incremental (sesión 20, corte 2026-12-21): 5 gates TUR extra publicados y Pages con cierre cruzado
+
+- **Fix Pages desplegado** (`3c770ff` derivación de fuentes desde catálogos
+  firmados; `2492737` respaldo fail-closed de cachés cruzadas): Pages
+  `50705757067` success publicó `termux-tur-continuous/x86_64` (1 fila,
+  1 path, narinfo 200, NAR 206); verificado catálogo/inventario/firma.
+- **Publicación serial de los 10 gates TUR extra (gate x86_64+aarch64)**,
+  cada uno con `repo-pilot.yml` build+publish `success`, seguido de
+  `pages.yml` success y verificación externa de catálogo/inventario/narinfo
+  200/NAR 206 de todos los paths del inventario:
+  - `tur-continuous` aarch64: run `50705977058`, Pages `50706163331`;
+    1 fila (`hello-tur-continuous`), 1 path `bsn394vcms…`.
+  - `tur-multilib` x86_64: run `50706396046`, Pages `50706597325`;
+    9 filas, 9 paths (`lib32-*`), 1 dep main resuelta por fallback.
+  - `tur-multilib` aarch64: run `50706868875`, Pages `50707038264`;
+    9 filas, 9 paths.
+  - `tur-nightly` x86_64: run `50707274044`, Pages `50707439740`;
+    1 fila (`hello-tur-nightly`), 1 path.
+  - `tur-nightly` aarch64: run `50707672830`, Pages ghost-queued
+    `50707815562` sin jobs; re-despacho `50709506842` success; 1 fila,
+    1 path.
+  - `tur-on-device` x86_64: run `50709724452` (3 paquetes, cierre cruzado
+    `termux-tur/moarvm` y 6 deps main); Pages `50709910711` **rechazó
+    fail-closed** la caché porque `validate-pages-cache.py` solo usaba
+    `cache/<arch>` de main como respaldo y el narinfo de `moarvm` está en
+    `cache/repos/termux-tur/x86_64`. Fix `2492737`: `build-pages-tree.sh`
+    pasa como `--fallback-dir` las cachés de fuentes ya montadas y ordena
+    los orígenes base primero (x11/root/glibc/tur); las filas propias
+    siguen exigiendo narinfo en `$stage`. Pages `50710296437` success
+    publicó catálogo/caché: 3 filas (`hello-tur-on-device`, `nqp`,
+    `perl-net-ssleay`), 3 paths, cierre 16 paths (13 fallback).
+  - `tur-on-device` aarch64: run `50710588594`, Pages `50710777398`;
+    3 filas, 3 paths, cierre cruzado verificado.
+  - `tur-hacking` x86_64: run `50711006197` (2 paquetes; cierre cruzado
+    `termux-root/{ethtool,iw}` y `termux-tur/{libnids,libnsl}`); Pages
+    `50711240434`; 2 filas (`aircrack-ng`, `dsniff`), 2 paths.
+  - `tur-hacking` aarch64: run `50711484677`, Pages `50711669162`;
+    2 filas, 2 paths.
+- **TUR estable con cierre cruzado verificado offline/CI**: dry-run
+  `mode=full partial=true` con los 5 componentes ya publicados:
+  x86_64 run `50711940417` success → upstream 663, convertidos 652, plan
+  643, main_deps 363, incompatibles 20, pendientes 0; aarch64 run
+  `50713943196` success (primer intento `50712111278` ghost-queued 15 min
+  sin jobs, re-despachado) → upstream 670, convertidos 660, plan 649,
+  main_deps 348, incompatibles 21, pendientes 0. Frente a lo publicado
+  (487/377 filas) hay 156/274 filas nuevas resolubles y **0 publicadas
+  perdidas**; los nuevos pendientes incluyen paquetes grandes
+  (`chromium`, `brave`, `electron`, `0ad`, etc.) que requieren lotes
+  acotados y presupuesto, no se construyen sin control.
+- **Infra**: cola de Actions volvió a presentar runs fantasma `queued`
+  sin jobs (`pages` y `repo-pilot`); re-despachar desbloquea, cancelar
+  responde "completed". Mantener verificación tras cada despacho.
+- **Verificación local**: `tests.test_site`, `tests.test_pages_cache`,
+  `tests.test_multirepo_catalog`, `tests.test_pacman_db` (67 tests antes
+  del último cambio de sitio) y `tests.test_site` 16 OK tras el fix de
+  fallback; `bash -n scripts/build-pages-tree.sh` OK.
+- **Límite vigente**: sin validación Android/aarch64 real nueva (B6
+  desconectado); estable sigue `v0.2.2-m20`. Sin builds pesados locales.
+- **Siguiente**: continuar prioridades 5-8 (validación Android en AVD CI,
+  automatización de sync incremental, docs/Pages por fuente y estabilidad,
+  candidato M21 verificable): lotes acotados de TUR estable para las
+  nuevas filas resolubles; opcional repetir comparación Pacman aarch64.

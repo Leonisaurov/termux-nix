@@ -432,3 +432,19 @@ indica:
   206). 67 tests locales OK.
 - **Estado**: estable sigue `v0.2.2-m20`; sin validación aarch64/Android
   nueva (teléfono B6 desconectado).
+
+### M21 (sesión 20, corte 2026-12-21): gates TUR extra y Pages con deps cruzadas
+
+- **10 gates TUR extra publicados/verificados** (x86_64+aarch64):
+  continuous, multilib, nightly, on-device y hacking; catálogos e
+  inventarios firmados servidos por Pages con todos los narinfo 200 y NAR
+  206 comprobados. Evidencia de runs en
+  `docs/CONTINUATION-M20-M21.md` sesión 20.
+- **Pages** corregido con `3c770ff` (fuentes derivadas de catálogos
+  firmados) y `2492737` (fallback fail-closed a cachés de fuentes ya
+  montadas para deps cruzadas; fallo de validación ahora visible).
+- **TUR estable**: dry-runs de plan con cierre cruzado x86_64 (643,
+  0 perdidas, 156 nuevas) y aarch64 (649, 0 perdidas, 274 nuevas);
+  pendientes grandes requieren lotes acotados.
+- **Estado**: estable `v0.2.2-m20`; sin validación Android real nueva
+  (B6 desconectado).
