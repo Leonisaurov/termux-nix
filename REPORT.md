@@ -389,3 +389,26 @@ indica:
   sigue `v0.2.2-m20`. Pendiente: validación de instalación desde caché
   firmada en Android (teléfono B6 desconectado) o validación aarch64
   equivalente.
+
+### M21 incremental (sesión 18, corte 2026-12-20): resolución cruzada de fuentes
+
+- **Diseño implementado**: el plan de `scripts/repo-pilot.py` recorre el
+  cierre de fuentes permitidas (`allowed_dependencies`), valida ABI,
+  snapshot y dependencias, separa `main_deps` directas y `repo_deps`
+  transitivas no-main, expone `cross_sources` y aplica claves
+  cualificadas `repo/name` solo ante colisión de nombre (preservando
+  identidades compartidas y el cierre inverso por fuente). Workflow
+  descarga/verifica/construye el cierre de fuentes y consume
+  inventarios cruzados firmados (fail-closed; 404 = aún sin publicar).
+  Cliente `termux-nix` añade substituters del cierre y un CLI
+  `scripts/repo-source-closure.py` calcula el cierre.
+- **Evidencia offline con resolvedor real**: TUR estable gana 160 filas
+  resolubles x86_64 (487→647) y 278 aarch64 (377→655) con 0 publicadas
+  perdidas; x11 289/294 y on-device 1/1 aristas hacia TUR. zlib TUR
+  aarch64 (1.3.1-1) sigue aislado por 404 upstream; 93/94 usuarios de
+  zlib en TUR usan `termux-main/zlib` y se conservan. Cinco gates TUR
+  nuevos validados offline en ambas arquituras.
+- **Tests**: 118 tests focales OK; cliente 14 OK; paridad de cierre
+  cliente↔repos.json; YAML y sintaxis OK.
+- **Estado**: cambios listos para commit; sin validación aarch64/Android
+  nueva (B6 desconectado); estable `v0.2.2-m20` intacto.

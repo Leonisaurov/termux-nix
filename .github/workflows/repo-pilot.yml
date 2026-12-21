@@ -10,7 +10,7 @@ on:
       gate:
         description: "Gate piloto (sources/pilots.json)"
         type: choice
-        options: [x11, glibc, root, tur]
+        options: [x11, glibc, root, tur, tur-continuous, tur-multilib, tur-on-device, tur-hacking, tur-nightly]
         default: x11
       arch:
         description: "Arquitectura"
@@ -74,28 +74,32 @@ jobs:
           print(d["gates"][sys.argv[1]]["source"])
           PY
           )
+          sources=$(python3 scripts/repo-source-closure.py --gate "${{ inputs.gate }}")
           echo "source=$src" >> "$GITHUB_OUTPUT"
-          echo "fuente del gate ${{ inputs.gate }}: $src"
-      - name: Índices firmados (main + fuente)
+          echo "sources=$sources" >> "$GITHUB_OUTPUT"
+          echo "fuente del gate ${{ inputs.gate }}: $src (cierre: $sources)"
+      - name: Índices firmados (cierre de fuentes permitidas)
         run: |
           set -euo pipefail
           arch="${{ inputs.arch }}"
-          src="${{ steps.cfg.outputs.source }}"
-          python3 scripts/repo-sources.py fetch --source termux-main \
-            --arch "$arch" --out-dir fetch
-          python3 scripts/repo-sources.py fetch --source "$src" \
-            --arch "$arch" --out-dir fetch
-      - name: Convertir solo main + fuente
+          sources="${{ steps.cfg.outputs.sources }}"
+          IFS=, read -ra src_list <<< "$sources"
+          for s in "${src_list[@]}"; do
+            [ -n "$s" ] || continue
+            python3 scripts/repo-sources.py fetch --source "$s" \
+              --arch "$arch" --out-dir fetch
+          done
+      - name: Convertir cierre de fuentes permitidas
         run: |
           set -euo pipefail
           arch="${{ inputs.arch }}"
-          src="${{ steps.cfg.outputs.source }}"
+          sources="${{ steps.cfg.outputs.sources }}"
           python3 scripts/multirepo-catalog.py validate \
             --sources-dir fetch --arch "$arch" \
-            --source "termux-main,$src" > validate.json
+            --source "$sources" > validate.json
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
-            --source "termux-main,$src" --out-dir catalog
+            --source "$sources" --out-dir catalog
       - name: Plan de cierre del gate
         run: |
           set -euo pipefail
@@ -113,6 +117,9 @@ jobs:
           print("snapshot", p["snapshot"])
           print("cierre:", ", ".join(c["name"] for c in p["closure"]))
           print("deps main:", ", ".join(m["name"] for m in p["main_deps"]) or "-")
+          print("deps repo:", ", ".join(
+              f"{r['repo']}/{r['name']}" for r in p.get("repo_deps", [])) or "-")
+          print("cross_sources:", ", ".join(p.get("cross_sources", [])) or "-")
           print("privileged:", p["privileged"])
           PY
       - name: Evidencia
@@ -182,18 +189,29 @@ jobs:
           print(d["gates"][sys.argv[1]]["source"])
           PY
           )
+          sources=$(python3 scripts/repo-source-closure.py --gate "${{ inputs.gate }}")
+          cross_sources=$(python3 - "$src" "$sources" <<'PY'
+          import sys
+          src, sources = sys.argv[1], sys.argv[2].split(",")
+          print(",".join(s for s in sources if s not in ("termux-main", src)))
+          PY
+          )
           echo "source=$src" >> "$GITHUB_OUTPUT"
+          echo "sources=$sources" >> "$GITHUB_OUTPUT"
+          echo "cross_sources=$cross_sources" >> "$GITHUB_OUTPUT"
           python3 scripts/repo-sources.py validate
-          python3 scripts/repo-sources.py fetch --source termux-main \
-            --arch "$arch" --out-dir fetch
-          python3 scripts/repo-sources.py fetch --source "$src" \
-            --arch "$arch" --out-dir fetch
+          IFS=, read -ra src_list <<< "$sources"
+          for s in "${src_list[@]}"; do
+            [ -n "$s" ] || continue
+            python3 scripts/repo-sources.py fetch --source "$s" \
+              --arch "$arch" --out-dir fetch
+          done
           python3 scripts/multirepo-catalog.py validate \
             --sources-dir fetch --arch "$arch" \
-            --source "termux-main,$src" > validate.json
+            --source "$sources" > validate.json
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
-            --source "termux-main,$src" --out-dir catalog
+            --source "$sources" --out-dir catalog
           plan_args=(--catalog-dir catalog --gate "${{ inputs.gate }}" --arch "$arch" \
             --out plan.json --json)
           [ "${{ inputs.mode }}" = full ] && plan_args+=(--full)
@@ -307,6 +325,44 @@ jobs:
             echo "falta inventario firmado de main en catalog-cache ($arch); se aborta" >&2
             exit 1
           fi
+          # Inventarios firmados de las fuentes cruzadas permitidas (x11,
+          # root, tur, on-device...). Si una fuente aún no tiene inventario
+          # publicado (404), sus paths no se excluyen y se construirán en
+          # esta fuente; si existe, la firma es obligatoria y fail-closed.
+          : > "$RUNNER_TEMP/cross-inventories.txt"
+          cross_arr=()
+          IFS=, read -ra cross_arr <<< "${{ steps.cfg.outputs.cross_sources }}" || true
+          for cs in "${cross_arr[@]}"; do
+            [ -n "$cs" ] || continue
+            cdir="$RUNNER_TEMP/crossinv-seed-$cs"
+            rm -rf "$cdir"; mkdir -p "$cdir"
+            code=$(curl -sSL --retry 3 \
+              -o "$cdir/inventory-$cs-$arch.json" -w '%{http_code}' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/inventory-$cs-$arch.json" \
+              || true)
+            if [ "$code" = 404 ]; then
+              echo "aviso: sin inventario firmado publicado de $cs/$arch; sus deps se construirán en $src si aparecen"
+              rm -rf "$cdir"
+              continue
+            fi
+            [ "$code" = 200 ] \
+              || { echo "no se pudo descargar inventario cruzado $cs/$arch (HTTP $code); se aborta" >&2; exit 1; }
+            code=$(curl -sSL --retry 3 \
+              -o "$cdir/inventory-$cs-$arch.json.sig" -w '%{http_code}' \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/inventory-$cs-$arch.json.sig" \
+              || true)
+            [ "$code" = 200 ] \
+              || { echo "inventario cruzado $cs/$arch sin firma (HTTP $code); se aborta" >&2; exit 1; }
+            python3 scripts/cache-inventory.py verify \
+              --inventory "$cdir/inventory-$cs-$arch.json" \
+              --sig "$cdir/inventory-$cs-$arch.json.sig" \
+              --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null \
+              || { echo "inventario cruzado $cs/$arch inválido o firma incorrecta; se aborta" >&2; exit 1; }
+            cinv="$cdir/inventory-$cs-$arch.json"
+            upstream_args+=(--upstream-inventory "$cinv")
+            echo "$cinv" >> "$RUNNER_TEMP/cross-inventories.txt"
+            echo "inventario cruzado verificado para seed: $cs/$arch ($(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["count"])' "$cinv") paths)"
+          done
           prev_state="$prevdir/checkpoint-state-$src-$arch.json"
           [ -f "$prev_state" ] || prev_state=
           prev_failed="$prevdir/checkpoint-failed-$src-$arch.tsv"
@@ -355,6 +411,12 @@ jobs:
             --substituter "$pages/cache/$arch"
             --substituter "$pages/cache/repos/$src/$arch"
           )
+          cross_arr=()
+          IFS=, read -ra cross_arr <<< "${{ steps.cfg.outputs.cross_sources }}" || true
+          for cs in "${cross_arr[@]}"; do
+            [ -n "$cs" ] || continue
+            sub_args+=(--substituter "$pages/cache/repos/$cs/$arch")
+          done
           # Solo se seleccionan paquetes del cierre de la fuente; las deps de
           # termux-main se sustituyen o se realizan como dependencias del lote.
           python3 - plan.json "$RUNNER_TEMP/closure-names.txt" <<'PYC'
@@ -382,7 +444,13 @@ jobs:
           fi
           inv_args+=(--extra-inventory "$main_inv" \
             --extra-inventory-pubkey "$PWD/keys/catalog-metadata.pub.pem")
-          echo "inventario firmado de main integrado para fachadas y dedupe temprano"
+          cross_count=0
+          while IFS= read -r cinv; do
+            [ -n "$cinv" ] || continue
+            inv_args+=(--extra-inventory "$cinv")
+            cross_count=$((cross_count + 1))
+          done < "$RUNNER_TEMP/cross-inventories.txt"
+          echo "inventarios firmados integrados para fachadas/dedupe: main + $cross_count cruzados"
           max_packages="${{ inputs.max_packages }}"
           case "$max_packages" in
             0) max_packages=1000000 ;;
@@ -566,6 +634,10 @@ jobs:
           echo "ARCH=$arch" >> "$GITHUB_ENV"
           flake_tar="termux-${src#termux-}-flake.tar.gz"
           echo "FLAKE_TAR=$flake_tar" >> "$GITHUB_ENV"
+          cross_sources=$(python3 scripts/repo-source-closure.py --source "$src" | \
+            python3 -c 'import sys; src=sys.argv[1]; items=[s for s in sys.stdin.read().strip().split(",") if s]; print(",".join(s for s in items if s not in ("termux-main", src)))' "$src")
+          echo "CROSS_SOURCES=$cross_sources" >> "$GITHUB_ENV"
+          echo "fuentes cruzadas del cierre: ${cross_sources:-ninguna}"
           [ -n "${META_KEY:-}" ] || { echo "falta el secret de metadatos; publicación abortada" >&2; exit 1; }
           printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"
           chmod 600 "$RUNNER_TEMP/meta.key"
@@ -691,13 +763,53 @@ jobs:
             echo "falta inventario firmado de main en catalog-cache ($arch); publicación abortada" >&2
             exit 1
           fi
+          # Inventarios firmados de fuentes cruzadas (si ya publicados): sus
+          # paths tampoco se re-suben a los shards de esta fuente.
+          cross_inv_paths=()
+          cross_arr=()
+          IFS=, read -ra cross_arr <<< "${CROSS_SOURCES:-}" || true
+          for cs in "${cross_arr[@]}"; do
+            [ -n "$cs" ] || continue
+            cdir="$RUNNER_TEMP/crossinv-pub-$cs"
+            rm -rf "$cdir"; mkdir -p "$cdir"
+            code=$(curl -sSL --retry 3 \
+              -o "$cdir/inventory-$cs-$arch.json" -w '%{http_code}' \
+              "https://github.com/$repo/releases/download/repo-pilots/inventory-$cs-$arch.json" \
+              || true)
+            if [ "$code" = 404 ]; then
+              echo "aviso: sin inventario firmado publicado de $cs/$arch; sus deps no se excluyen de $src"
+              rm -rf "$cdir"
+              continue
+            fi
+            [ "$code" = 200 ] \
+              || { echo "no se pudo descargar inventario cruzado $cs/$arch (HTTP $code); publicación abortada" >&2; exit 1; }
+            code=$(curl -sSL --retry 3 \
+              -o "$cdir/inventory-$cs-$arch.json.sig" -w '%{http_code}' \
+              "https://github.com/$repo/releases/download/repo-pilots/inventory-$cs-$arch.json.sig" \
+              || true)
+            [ "$code" = 200 ] \
+              || { echo "inventario cruzado $cs/$arch sin firma (HTTP $code); publicación abortada" >&2; exit 1; }
+            python3 scripts/cache-inventory.py verify \
+              --inventory "$cdir/inventory-$cs-$arch.json" \
+              --sig "$cdir/inventory-$cs-$arch.json.sig" \
+              --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null \
+              || { echo "inventario cruzado $cs/$arch inválido; publicación abortada" >&2; exit 1; }
+            cross_inv_paths+=("$cdir/inventory-$cs-$arch.json")
+            echo "inventario cruzado verificado: $cs/$arch"
+          done
+          filter_inv_args=(--inventory "$main_inv")
+          cache_upstream_args=(--upstream-inventory "$main_inv")
+          for cinv in "${cross_inv_paths[@]}"; do
+            filter_inv_args+=(--inventory "$cinv")
+            cache_upstream_args+=(--upstream-inventory "$cinv")
+          done
           pub_cache=out/cache
-          main_args=()
+          main_args=("${cache_upstream_args[@]}")
           if [ -n "$main_inv" ]; then
             if [ -d out/cache ]; then
               rm -rf out/cache-pub
               python3 scripts/filter-cache.py --cache-dir out/cache \
-                --out-dir out/cache-pub --inventory "$main_inv" \
+                --out-dir out/cache-pub "${filter_inv_args[@]}" \
                 --keep-checkpoint "out/catalog-done-$arch.tsv" \
                 --source-plan plan.json \
                 --summary-out "out/filter-cache-summary.json"
@@ -706,12 +818,11 @@ jobs:
             rm -rf accum-filtered
             if [ -d accum ] && find accum -maxdepth 1 -name '*.narinfo' -print -quit | grep -q .; then
               python3 scripts/filter-cache.py --cache-dir accum \
-                --out-dir accum-filtered --inventory "$main_inv" \
+                --out-dir accum-filtered "${filter_inv_args[@]}" \
                 --keep-checkpoint "out/catalog-done-$arch.tsv" \
                 --source-plan plan.json
               rm -rf accum; mv accum-filtered accum
             fi
-            main_args=(--upstream-inventory "$main_inv")
           fi
           rm -f shards.tsv narinfo-manifest.json
           if [ -d "$pub_cache" ] && find "$pub_cache" -maxdepth 1 -name '*.narinfo' -print -quit | grep -q .; then

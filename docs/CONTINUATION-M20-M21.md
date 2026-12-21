@@ -1686,3 +1686,108 @@ personales.
   validación de instalación desde caché firmada en Android (teléfono
   B6 desconectado) o validación aarch64 equivalente antes de promover
   M21.
+
+### M21 incremental (sesión 18, corte 2026-12-20): resolución cruzada de fuentes
+
+- **Objetivo**: cerrar la resolución real entre fuentes permitidas
+  (TUR→x11/root/on-device) y generalizar el pipeline a los 5 componentes
+  extra de TUR sin repetir catálogos ni builds pesados.
+- **Auditoría offline con el resolvedor real** (`scripts/multirepo-catalog.py`
+  sobre índices descargados, metadatos sintéticos `verified=False` con
+  `--allow-unverified`): 10 fuentes (main, x11, root, glibc, tur,
+  tur-continuous, tur-multilib, tur-on-device, tur-hacking, tur-nightly).
+  - TUR estable aristas cruzadas x86_64/aarch64: main 1690/1686, x11
+    289/294, on-device 1/1; seleccionados 663/670, rotos 11/10.
+  - on-device: seleccionados 49 (main 255, tur 9, x11 41, 0 rotos);
+    hacking: 18 (main 63, root 4, tur 2, 0 rotos); nightly 16 (main 7,
+    0 rotos); multilib 11 (main 1, 0 rotos); continuous 1 (0 rotos).
+  - TUR estable resoluble con cierre cruzado: x86_64 647 (16 excluidos),
+    aarch64 655 (15 excluidos); frente a catálogos publicados
+    (487/377 filas) aparecen 160/278 filas resolubles nuevas y **0 filas
+    publicadas perdidas**.
+  - Motivos de rotos: violaciones de versión (`flang-16`, `gcc-9/10/11/12`,
+    `libllvm-16-static`, `python-scipy-static`,
+    `rust-nightly-wasm32-unknown-unknown`, `wcslib-static`) y deps
+    permitidas ausentes (`hangover` solo x86_64, `libllvm-classic-flang`
+    requiere `binutils-is-llvm`).
+- **Auditoría zlib (prioridad 2)**: main tiene `zlib 1.4`; TUR aarch64
+  `zlib 1.3.1-1` (`354368c6…`) y `zlib-static 1.3.1-1` (`b796ad20…`);
+  los 2 `.deb` de TUR devuelven 404 real upstream en ambas arquituras
+  (302→Release 0.1→404). De 100 paquetes TUR que mencionan zlib sin
+  versión, todos resuelven a `termux-main/zlib`; solo `zlib-static` TUR
+  fija `zlib (= 1.3.1-1)`. Catálogo TUR aarch64 publicado sin fila zlib
+  e inventario con 0 paths zlib; añadir x11/root/on-device no cambió
+  `depends_qualified` de 0 filas publicadas de TUR aarch64. `known_bad`
+  ligado a hash para `zlib`/`zlib-static` aarch64.
+- **Componentes extra TUR verificados upstream** (InRelease 2026-12-20
+  21:53:29 UTC; 6 componentes HTTP 200 en ambas arquituras; clave
+  `43EEC3A2…260667D1`): continuous 1 pkg/0.0 MB, multilib 11/3.9 MB,
+  on-device 49/~540 MB, hacking 18/~1.0 GB, nightly 16/~380 MB.
+- **Implementado (sin commitear aún en la sesión)**:
+  - `scripts/repo-pilot.py`: `build_plan` recorre todas las fuentes
+    permitidas validando `allowed_dependencies`, política ABI
+    (`cross_abi_policy`/allowlist por nombre de dependencia), snapshot y
+    ABI del catálogo, presencia/rotos; `main_deps` directas desde
+    cualquier paquete incluido; `repo_deps` cierre transitivo no-main;
+    plan con `cross_sources` y `counts.repo_deps`. Claves de manifiesto:
+    fuente del gate siempre simple; el resto simple salvo colisión de
+    nombre entre paquetes distintos, que pasan a `repo/name`; misma
+    identidad `(version, sha256, url)` puede compartir clave simple;
+    `depends` reescrito vía `depends_qualified` (`(repo,name)->key`).
+    `reverse_closure_excluded(manifest, bad, sid)` usa deps calificadas
+    de la misma fuente: aislar TUR `zlib` solo excluye TUR/zlib y
+    `zlib-static`, no usuarios de `termux-main/zlib`.
+  - Validación offline: TUR full+partial x86_64 closure 643, main 363,
+    repo_deps 80 (x11 79 + on-device 1), excluidos 20, publicados
+    perdidos 0; aarch64 closure 649, main 348, repo_deps 82 (x11 81 +
+    on-device 1), excluidos 21 (incluye zlib+zlib-static), publicados
+    perdidos 0; usuarios de main/zlib 93/94 conservados; manifiestos OK
+    (x86_64 1206 claves, 35 colisiones, 4 claves cualificadas no-main).
+    Flake por fuente generado con manifiesto/catálogo sintético de
+    cierre (643 paquetes) OK.
+  - Nuevos gates en `sources/pilots.json` validados offline ambas
+    arquituras: `tur-continuous` closure 1/main 0; `tur-multilib`
+    closure 9/main 1; `tur-on-device` closure 3/main 6/repo 1
+    (`termux-tur`); `tur-hacking` closure 2/main 12/repo 4
+    (`termux-root`, `termux-tur`); `tur-nightly` closure 1/main 0;
+    `tur` gate closure 3/main 3.
+  - `scripts/repo-source-closure.py` (nuevo): cierre transitivo de
+    `allowed_dependencies` (`--gate`/`--source`, `--json`); tests
+    `tests/test_repo_source_closure.py`. TUR →
+    `termux-main,termux-tur,termux-tur-on-device,termux-x11`; hacking →
+    `termux-main,termux-root,termux-tur,termux-tur-hacking,termux-tur-on-device,termux-x11`.
+  - Inventarios múltiples: `--upstream-inventory` repetible en
+    `pilot-checkpoint.py` y `cache-index.py`; `--inventory` repetible en
+    `filter-cache.py`; cada uno valida arch y paths y se fusiona para
+    seed/filtrado/validación. Tests añadidos (incluye arch incorrecta).
+  - Workflow `.github/workflows/repo-pilot.yml`: añadidos 5 gates TUR;
+    plan/build calculan cierre de fuentes y descargan/validan/ convierten
+    todas las fuentes del cierre; en build los inventarios cruzados
+    firmados de `repo-pilots` se verifican si existen (HTTP 404 = sin
+    publicar, sus deps se construyen en la fuente actual) y firma
+    ausente/inválida aborta fail-closed; se pasan repetidos como seed y
+    como `--extra-inventory` a `build-catalog.sh`; substituters de Pages
+    incluyen las fuentes cruzadas. Publish calcula `CROSS_SOURCES`,
+    descarga/verifica inventarios cruzados y los pasa repetidos a
+    `filter-cache.py` (`--inventory`) y `cache-index.py`
+    (`--upstream-inventory`). YAML validado con PyYAML.
+  - Cliente `scripts/termux-nix`: `repo_dependency_closure` (paridad
+    con `sources/repos.json` vía test, excluye `termux-main`),
+    `repo_substituters_add` y `repo_conf_upsert_substituter` incluyen
+    los substituters del cierre; test verifica bloques, extracción y
+    `remove` sin tocar otros bloques ni main.
+- **Verificación local**: 118 tests focales OK
+  (`test_repo_pilot`, `test_multirepo_catalog`, `test_repo_sources`,
+  `test_repo_source_closure`, `test_pilot_checkpoint`,
+  `test_filter_cache`, `test_cache_index`, `test_repo_ux`,
+  `test_gen_source_flake`); `test_repo_ux` 14 OK; `bash -n
+  scripts/termux-nix` OK; `py_compile` de scripts tocados OK; YAML OK.
+- **Límite vigente**: teléfono B6 desconectado; sin validación Android
+  real nueva; estable sigue `v0.2.2-m20`. No se ejecutaron builds
+  pesados locales.
+- **Siguiente**: commit/push; despachos CI dry-run (`build=false`,
+  `publish=false`) de gates TUR pequeños en ambas arquituras; publicar
+  primero `tur-continuous`/`tur-multilib` (y luego on-device/hacking/
+  nightly) con `publish=true`, despachar `pages.yml` y verificar
+  narinfo 200/NAR 206; reejecutar TUR estable parcial/full para confirmar
+  cobertura cruzada sin pérdida; prioridad 4 comparar APT vs Pacman.

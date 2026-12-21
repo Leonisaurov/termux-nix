@@ -156,9 +156,16 @@ def known_bad_names(spec: dict, manifest: dict) -> set[str]:
     return bad
 
 
-def reverse_closure_excluded(manifest: dict, bad: set[str]) -> set[str]:
-    """Nombres a excluir: los corruptos + todo lo que depende (directa o
-    transitivamente) de ellos dentro de la misma fuente."""
+def reverse_closure_excluded(manifest: dict, bad: set[str],
+                             sid: str | None = None) -> set[str]:
+    """Nombres a excluir: los corruptos + lo que depende de ellos en la fuente.
+
+    Con ``depends_qualified`` (M21) se usan las aristas cualificadas y solo
+    cuentan las dependencias de la propia fuente (``sid/nombre``): aislar el
+    ``zlib`` de TUR no arrastra a los paquetes que usan el ``zlib`` de
+    termux-main. Sin ``depends_qualified`` (o sin ``sid``) se conserva la
+    semántica histórica sobre ``depends``.
+    """
     excluded = set(bad)
     changed = True
     while changed:
@@ -166,7 +173,13 @@ def reverse_closure_excluded(manifest: dict, bad: set[str]) -> set[str]:
         for name, pkg in manifest.items():
             if name in excluded or not isinstance(pkg, dict):
                 continue
-            deps = pkg.get("depends") or []
+            dq = pkg.get("depends_qualified")
+            if isinstance(dq, list) and sid is not None:
+                prefix = f"{sid}/"
+                deps = [q[len(prefix):] for q in dq
+                        if isinstance(q, str) and q.startswith(prefix)]
+            else:
+                deps = pkg.get("depends") or []
             if any(d in excluded for d in deps):
                 excluded.add(name)
                 changed = True
@@ -200,10 +213,29 @@ def coverage_report(config: dict, plan: dict, catalog_dir: Path,
         "in_plan": planned,
         "plan_count": len(planned),
         "main_deps": len(plan.get("main_deps", [])),
+        "repo_deps": len(plan.get("repo_deps", [])),
+        "cross_sources": sorted({
+            e.get("repo") for e in plan.get("repo_deps", [])
+            if isinstance(e, dict) and e.get("repo")
+        }),
         "excluded_reverse_closure": excluded,
         "incompatible_or_corrupt": bad,
         "pending": pending,
         "pending_count": len(pending),
+    }
+
+
+def _plan_entry(pkg: dict, repo: str, name: str, src: dict) -> dict:
+    return {
+        "qualified": f"{repo}/{name}",
+        "repo": repo,
+        "name": name,
+        "version": pkg["version"],
+        "url": pkg["url"],
+        "sha256": pkg["sha256"],
+        "abi": pkg.get("abi", src["abi"]),
+        "depends_qualified": list(pkg.get("depends_qualified") or []),
+        "identity": pkg.get("identity", {}),
     }
 
 
@@ -224,50 +256,81 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
             f"catálogo de arquitectura {catalog.get('arch')!r} != {arch!r}")
     if "packages" in catalog:
         raise PilotError("catalog.json contiene lista de paquetes: no es agregado M21")
-    repo_meta = catalog.get("repos", {}).get(sid)
-    if repo_meta is None:
-        raise PilotError(f"{sid}: no está en el catálogo convertido")
-    if repo_meta.get("snapshot") != _expected_snapshot(catalog_dir, sid, arch):
-        raise PilotError(f"{sid}: snapshot del catálogo no coincide con repo.json")
-    if repo_meta.get("abi") != src["abi"]:
-        raise PilotError(f"{sid}: ABI del catálogo no coincide con la config")
+    sources_cfg = config.get("sources", {})
 
-    manifests: dict[str, dict] = {}
-    for needed in (sid, "termux-main"):
-        path = catalog_dir / "repos" / needed / "packages.json"
-        if not path.is_file():
+    def repo_cfg(repo: str) -> dict:
+        if repo not in sources_cfg:
+            raise PilotError(f"fuente desconocida en repos.json: {repo}")
+        return sources_cfg[repo]
+
+    def validate_repo_meta(repo: str) -> dict:
+        meta = catalog.get("repos", {}).get(repo)
+        if meta is None:
+            raise PilotError(f"{repo}: no está en el catálogo convertido")
+        if meta.get("snapshot") != _expected_snapshot(catalog_dir, repo, arch):
             raise PilotError(
-                f"falta manifiesto {needed}; convierte con --source termux-main,{sid}")
-        manifests[needed] = load_json(path, f"manifiesto {needed}")
+                f"{repo}: snapshot del catálogo no coincide con repo.json")
+        rcfg = repo_cfg(repo)
+        if arch not in rcfg.get("architectures", []):
+            raise PilotError(f"{repo}: arquitectura {arch} no declarada")
+        if meta.get("abi") != rcfg["abi"]:
+            raise PilotError(
+                f"{repo}: ABI del catálogo no coincide con la config")
+        return meta
 
-    target = manifests[sid]
-    main = manifests["termux-main"]
+    repo_meta = validate_repo_meta(sid)
+    manifests: dict[str, dict] = {}
+
+    def load_manifest(repo: str) -> dict:
+        if repo in manifests:
+            return manifests[repo]
+        path = catalog_dir / "repos" / repo / "packages.json"
+        if not path.is_file():
+            if repo in (sid, "termux-main"):
+                raise PilotError(
+                    f"falta manifiesto {repo}; convierte con --source termux-main,{sid}")
+            raise PilotError(
+                f"falta manifiesto {repo}; conviértelo en el catálogo multirrepo")
+        validate_repo_meta(repo)
+        manifests[repo] = load_json(path, f"manifiesto {repo}")
+        return manifests[repo]
+
+    def allowed(owner: str, dep_repo: str, dep_qualified: str,
+                pkg_name: str) -> None:
+        ocfg = repo_cfg(owner)
+        allowed_deps = ocfg.get("allowed_dependencies") or []
+        if dep_repo != owner and dep_repo not in allowed_deps:
+            raise PilotError(
+                f"{owner}: {pkg_name!r} depende de fuente no permitida "
+                f"{dep_qualified}")
+        if dep_repo == owner:
+            return
+        dcfg = repo_cfg(dep_repo)
+        if ocfg.get("abi") != dcfg.get("abi"):
+            dep_name = dep_qualified.split("/", 1)[1]
+            allow = ocfg.get("cross_abi_allowlist") or []
+            if ocfg.get("cross_abi_policy") != "allowlist" \
+                    or dep_name not in allow:
+                raise PilotError(
+                    f"{owner}: {pkg_name!r} depende de {dep_qualified} con "
+                    "ABI cruzada no permitida")
+
+    target = load_manifest(sid)
+    main = load_manifest("termux-main")
     seeds = list(seeds_override) if seeds_override is not None else list(spec["seeds"])
     # Modo parcial (TUR resistente a errores parciales): se aíslan los
     # paquetes corruptos/broken del índice (p. ej. agg con SHA256 discrepante
-    # detectado en prefetch) junto con su cierre inverso, sin bloquear los
-    # paquetes independientes con procedencia y hashes correctos. El rechazo
-    # criptográfico se mantiene: jamás se sustituye un hash a mano.
+    # detectado en prefetch) junto con su cierre inverso cualificado, sin
+    # bloquear los independientes con procedencia y hashes correctos. El
+    # rechazo criptográfico se mantiene: jamás se sustituye un hash a mano.
     excluded: set[str] = set()
     broken_seeds: list[str] = []
     if partial:
-        # Se aíslan TODOS los paquetes corruptos/broken de la fuente, no
-        # solo las semillas: un paquete sano puede depender (directa o
-        # transitivamente) de uno broken (p. ej. TUR 'abuse' ausente en
-        # repos permitidos, glibc 'libpulse-glibc' denegado por política) y
-        # abortar el cierre entero. Se excluye el cierre inverso completo:
-        # ningún sano pasa a depender de un roto, y los independientes sanos
-        # se publican.
         bad = {n for n, p in target.items()
                if isinstance(p, dict) and p.get("broken")}
-        # Hash de artefacto discrepante conocido (agg/TUR): `broken` del
-        # conversor no lo cubre (es estructural); se aísla por la lista
-        # declarativa known_bad ligada al sha256 del índice vigente.
         bad |= known_bad_names(spec, target)
         if bad:
-            excluded = reverse_closure_excluded(target, bad)
-            # broken_seeds conserva las semillas explícitas afectadas (o todos
-            # los aislados si el cierre inverso los absorbe); es informativo.
+            excluded = reverse_closure_excluded(target, bad, sid)
             broken_seeds = sorted(n for n in seeds if n in excluded) or sorted(bad)
             seeds = [s for s in seeds if s not in excluded]
             if not seeds:
@@ -276,11 +339,32 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
                     f"{', '.join(sorted(bad))}")
     closure: dict[str, dict] = {}
     main_deps: dict[str, dict] = {}
+    repo_deps: dict[str, dict] = {}
     queue: list[tuple[str, str]] = []
     for seed in seeds:
         if seed not in target:
             raise PilotError(f"{sid}: semilla {seed!r} no está en la fuente")
         queue.append((sid, seed))
+
+    def add_main_dep(owner: str, pkg_name: str, dep_qualified: str,
+                     dep_name: str) -> None:
+        if dep_name not in main:
+            if owner == sid:
+                raise PilotError(
+                    f"{sid}: {pkg_name!r} depende de termux-main/{dep_name} "
+                    "ausente del índice main")
+            raise PilotError(f"termux-main: dependencia ausente {dep_name!r}")
+        m = main[dep_name]
+        if m.get("broken"):
+            raise PilotError(f"termux-main: dependencia {dep_name!r} broken")
+        allowed(owner, "termux-main", dep_qualified, pkg_name)
+        main_deps[dep_name] = {
+            "name": dep_name,
+            "version": m["version"],
+            "url": m["url"],
+            "sha256": m["sha256"],
+        }
+
     while queue:
         repo, name = queue.pop(0)
         qualified = f"{repo}/{name}"
@@ -294,43 +378,19 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
                 reasons = "; ".join(pkg.get("broken_reasons") or []) or "broken"
                 raise PilotError(f"{sid}: paquete {name!r} broken: {reasons}")
             if partial and name in excluded:
-                # Dependencia sana que cuelga de un corrupto excluido: se
-                # salta (ya está en el cierre inverso); su dependiente
-                # tampoco debió encolarla (se filtró vía otra ruta).
                 continue
             if qualified in closure:
                 continue
-            closure[qualified] = {
-                "qualified": qualified,
-                "name": name,
-                "version": pkg["version"],
-                "url": pkg["url"],
-                "sha256": pkg["sha256"],
-                "abi": pkg.get("abi", src["abi"]),
-                "depends_qualified": list(pkg.get("depends_qualified") or []),
-                "identity": pkg.get("identity", {}),
-            }
+            closure[qualified] = _plan_entry(pkg, sid, name, src)
             for dep in pkg.get("depends_qualified") or []:
                 d_repo, d_name = split_qualified(dep)
                 if d_repo == sid:
                     queue.append((d_repo, d_name))
                 elif d_repo == "termux-main":
-                    if d_name not in main:
-                        raise PilotError(
-                            f"{sid}: {name!r} depende de termux-main/{d_name} ausente del índice main")
-                    m = main[d_name]
-                    if m.get("broken"):
-                        raise PilotError(
-                            f"{sid}: {name!r} depende de termux-main/{d_name} broken")
-                    main_deps[d_name] = {
-                        "name": d_name,
-                        "version": m["version"],
-                        "url": m["url"],
-                        "sha256": m["sha256"],
-                    }
+                    add_main_dep(sid, name, dep, d_name)
                 else:
-                    raise PilotError(
-                        f"{sid}: {name!r} depende de fuente no permitida {dep}")
+                    allowed(sid, d_repo, dep, name)
+                    queue.append((d_repo, d_name))
         elif repo == "termux-main":
             if name not in main:
                 raise PilotError(f"termux-main: dependencia ausente {name!r}")
@@ -343,7 +403,29 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
                 "sha256": main[name]["sha256"],
             }
         else:
-            raise PilotError(f"dependencia de fuente no permitida: {qualified}")
+            if qualified in repo_deps:
+                continue
+            rcfg = repo_cfg(repo)
+            rman = load_manifest(repo)
+            pkg = rman.get(name)
+            if pkg is None:
+                raise PilotError(f"{repo}: dependencia ausente {name!r}")
+            if pkg.get("broken"):
+                reasons = "; ".join(pkg.get("broken_reasons") or []) or "broken"
+                raise PilotError(f"{repo}: paquete {name!r} broken: {reasons}")
+            repo_deps[qualified] = _plan_entry(pkg, repo, name, rcfg)
+            for dep in pkg.get("depends_qualified") or []:
+                d_repo, d_name = split_qualified(dep)
+                if d_repo == repo:
+                    queue.append((d_repo, d_name))
+                elif d_repo == "termux-main":
+                    add_main_dep(repo, name, dep, d_name)
+                elif d_repo == sid:
+                    allowed(repo, sid, dep, name)
+                    queue.append((sid, d_name))
+                else:
+                    allowed(repo, d_repo, dep, name)
+                    queue.append((d_repo, d_name))
 
     return {
         "schema": 1,
@@ -362,6 +444,8 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
         "seeds": seeds,
         "closure": [closure[k] for k in sorted(closure)],
         "main_deps": [main_deps[k] for k in sorted(main_deps)],
+        "repo_deps": [repo_deps[k] for k in sorted(repo_deps)],
+        "cross_sources": sorted({e["repo"] for e in repo_deps.values()}),
         "excluded": sorted(excluded),
         "broken_seeds": broken_seeds,
         "partial": bool(partial),
@@ -369,6 +453,7 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
             "seeds": len(seeds),
             "repo_packages": len(closure),
             "main_deps": len(main_deps),
+            "repo_deps": len(repo_deps),
             "excluded": len(excluded),
         },
     }
@@ -625,17 +710,22 @@ def _default_nix_text() -> str:
     return mod.DEFAULT_NIX
 
 
-def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
-    """Manifiesto combinado del cierre (fuente + main_deps transitivos).
+def _pkg_identity(pkg: dict) -> tuple:
+    return (pkg.get("version"), pkg.get("sha256"), pkg.get("url"))
 
-    Las colisiones de nombres entre la fuente y termux-main con paquetes
-    distintos se resuelven calificando la clave del paquete de main
-    (``termux-main/<nombre>``) y reescribiendo ``depends`` con
-    ``depends_qualified`` (alineado 1:1 con ``depends``); las identidades de
-    store path no cambian porque se derivan de ``pname``/versión/sha256.
-    Falla cerrado ante paquete broken, ausencia de dependencia, dependencia
-    calificada ambigua o divergencia con el plan (versión/sha256). No
-    modifica el catálogo.
+
+def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
+    """Manifiesto combinado del cierre (fuente + main_deps + repo_deps).
+
+    Claves: los paquetes de la fuente del gate conservan siempre su nombre
+    simple; los demás (termux-main y fuentes cruzadas permitidas) usan el
+    nombre simple salvo que colisionen con otro paquete distinto, en cuyo
+    caso viajan como ``repo/nombre``. ``depends`` se reescribe con
+    ``depends_qualified`` usando el mapa (repo, nombre) -> clave; las
+    identidades de store path no cambian porque se derivan de
+    pname/versión/sha256. Falla cerrado ante paquete broken, ausencia de
+    dependencia, dependencia calificada ambigua o divergencia con el plan
+    (versión/sha256). No modifica el catálogo.
     """
     catalog_dir = Path(catalog_dir)
     plan = load_json(plan_path, "plan")
@@ -649,15 +739,29 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         raise PilotError(f"arquitectura de plan inválida: {arch!r}")
     closure = plan.get("closure")
     main_deps = plan.get("main_deps")
+    repo_deps = plan.get("repo_deps", [])
     if not isinstance(closure, list) or not closure:
         raise PilotError("el plan no tiene cierre de paquetes")
     if not isinstance(main_deps, list):
         raise PilotError("el plan no tiene lista main_deps")
+    if not isinstance(repo_deps, list):
+        raise PilotError("el plan no tiene lista repo_deps")
     target = load_json(catalog_dir / "repos" / sid / "packages.json",
                        f"manifiesto {sid}")
     main = load_json(catalog_dir / "repos" / "termux-main" / "packages.json",
                      "manifiesto termux-main")
-    combined: dict[str, dict] = {}
+    cross_manifests: dict[str, dict] = {}
+
+    def cross_manifest(repo: str) -> dict:
+        if repo not in cross_manifests:
+            path = catalog_dir / "repos" / repo / "packages.json"
+            if not path.is_file():
+                raise PilotError(
+                    f"falta manifiesto {repo}; conviértelo en el catálogo multirrepo")
+            cross_manifests[repo] = load_json(path, f"manifiesto {repo}")
+        return cross_manifests[repo]
+
+    source_items: list[tuple[str, str, dict]] = []
     for entry in closure:
         name = entry.get("name")
         if not isinstance(name, str) or not name:
@@ -670,9 +774,51 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
             raise PilotError(f"{sid}: {name!r} no coincide con el plan (índice derivó)")
         if pkg.get("broken"):
             raise PilotError(f"{sid}: {name!r} está broken")
-        if name in combined:
-            raise PilotError(f"nombre duplicado en el cierre: {name!r}")
-        combined[name] = pkg
+        qualified = entry.get("qualified", f"{sid}/{name}")
+        if qualified != f"{sid}/{name}":
+            raise PilotError(f"{sid}: qualified inválido en el plan: {qualified!r}")
+        source_items.append((f"{sid}/{name}", name, pkg))
+
+    cross_items: list[tuple[str, str, str, dict]] = []
+    seen_cross: set[str] = set()
+    for entry in repo_deps:
+        if not isinstance(entry, dict):
+            raise PilotError("repo_deps con entrada inválida")
+        name = entry.get("name")
+        repo = entry.get("repo")
+        qualified = entry.get("qualified")
+        if not isinstance(repo, str) or not repo:
+            if isinstance(qualified, str) and "/" in qualified:
+                repo = qualified.split("/", 1)[0]
+            else:
+                raise PilotError("repo_deps con entrada sin repo")
+        if not isinstance(name, str) or not name:
+            if isinstance(qualified, str) and "/" in qualified:
+                name = qualified.split("/", 1)[1]
+            else:
+                raise PilotError("repo_deps con entrada sin nombre")
+        if repo in (sid, "termux-main"):
+            raise PilotError(
+                f"repo_deps no admite {repo} (va en closure/main_deps)")
+        if not isinstance(qualified, str) or not qualified:
+            qualified = f"{repo}/{name}"
+        if qualified != f"{repo}/{name}":
+            raise PilotError(
+                f"repo_deps: qualified {qualified!r} no corresponde a {repo}/{name}")
+        if qualified in seen_cross:
+            raise PilotError(f"repo_deps: entrada duplicada {qualified!r}")
+        manifest = cross_manifest(repo)
+        pkg = manifest.get(name)
+        if pkg is None:
+            raise PilotError(f"{repo}: {name!r} ausente del manifiesto convertido")
+        if pkg.get("version") != entry.get("version") \
+                or pkg.get("sha256") != entry.get("sha256"):
+            raise PilotError(f"{repo}: {name!r} no coincide con el plan (índice derivó)")
+        if pkg.get("broken"):
+            raise PilotError(f"{repo}: {name!r} está broken")
+        seen_cross.add(qualified)
+        cross_items.append((repo, name, qualified, pkg))
+
     main_closure: dict[str, dict] = {}
     stack = [m.get("name") for m in main_deps]
     if any(not isinstance(n, str) or not n for n in stack):
@@ -690,39 +836,50 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         for dep in pkg.get("depends", []):
             if dep != name and dep not in main_closure:
                 stack.append(dep)
+
+    # Clave simple salvo colisión entre paquetes distintos; los paquetes de
+    # la fuente del gate conservan siempre su nombre simple.
+    groups: dict[str, list[tuple[str, str, str, dict, bool]]] = {}
+    for qualified, name, pkg in source_items:
+        groups.setdefault(name, []).append(
+            (sid, name, qualified, pkg, True))
+    for repo, name, qualified, pkg in cross_items:
+        groups.setdefault(name, []).append((repo, name, qualified, pkg, False))
+    for name, pkg in main_closure.items():
+        groups.setdefault(name, []).append(
+            ("termux-main", name, f"termux-main/{name}", pkg, False))
+
+    combined: dict[str, dict] = {}
+    owners: dict[str, str] = {}
+    key_of: dict[str, str] = {}
     collisions: set[str] = set()
-    owners: dict[str, str] = {name: sid for name in combined}
-    for name, pkg in sorted(main_closure.items()):
-        if name in combined:
-            cur = combined[name]
-            if (cur.get("version"), cur.get("sha256"), cur.get("url")) == \
-                    (pkg.get("version"), pkg.get("sha256"), pkg.get("url")):
-                continue
-            # Paquete distinto con el mismo nombre: la fuente conserva la
-            # clave sin calificar y main viaja como termux-main/<nombre>.
-            collisions.add(name)
-            key = f"termux-main/{name}"
+    for name in sorted(groups):
+        items = sorted(groups[name], key=lambda it: (not it[4], it[0], it[1]))
+        identities = {_pkg_identity(it[3]) for it in items}
+        if len(identities) == 1:
+            key = name
+            if key in combined:
+                raise PilotError(f"nombre duplicado en el cierre: {name!r}")
+            # El paquete de la fuente (si está) es el dueño de la clave simple.
+            winner = next((it for it in items if it[4]), items[0])
+            combined[key] = winner[3]
+            owners[key] = winner[0]
+            for it in items:
+                key_of[it[2]] = key
+            continue
+        collisions.add(name)
+        for repo, item_name, qualified, pkg, is_source in items:
+            key = item_name if is_source else f"{repo}/{item_name}"
             if key in combined:
                 raise PilotError(f"clave calificada duplicada: {key!r}")
             combined[key] = pkg
-            owners[key] = "termux-main"
-            continue
-        combined[name] = pkg
-        owners[name] = "termux-main"
-
-    def qualified_key(qrepo: str, name: str, owner: str) -> str:
-        if qrepo == sid:
-            return name
-        if qrepo == "termux-main":
-            return f"termux-main/{name}" if name in collisions else name
-        raise PilotError(
-            f"{owner}: dependencia calificada de repo no permitido: {qrepo}/{name}")
+            owners[key] = repo
+            key_of[qualified] = key
 
     # Reescribe depends con depends_qualified para que apunten a las claves
-    # calificadas cuando corresponda. Sin depends_qualified solo se admite
-    # si ninguna dependencia colisiona (compatibilidad con fixtures viejos).
+    # simples/calificadas. Sin depends_qualified solo se admite si ninguna
+    # dependencia colisiona (compatibilidad con fixtures viejos).
     for key, pkg in combined.items():
-        owner = owners[key]
         deps = list(pkg.get("depends") or [])
         dq = pkg.get("depends_qualified")
         if dq is None:
@@ -745,16 +902,29 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
             if not qrepo or qname != dep:
                 raise PilotError(
                     f"{key}: depends_qualified {qdep!r} no corresponde a {dep!r}")
-            new_deps.append(qualified_key(qrepo, dep, key))
+            if qdep not in key_of:
+                raise PilotError(
+                    f"{key}: dependencia cualificada {qdep!r} no está en el cierre")
+            new_deps.append(key_of[qdep])
         pkg["depends"] = new_deps
 
     for m in main_deps:
         name = m.get("name")
-        key = f"termux-main/{name}" if name in collisions else name
-        cur = combined.get(key)
+        key = key_of.get(f"termux-main/{name}")
+        cur = combined.get(key) if key else None
         if cur is None or cur.get("version") != m.get("version") \
                 or cur.get("sha256") != m.get("sha256"):
             raise PilotError(f"termux-main/{name}: no coincide con el plan")
+    for repo, name, qualified, pkg in cross_items:
+        key = key_of.get(qualified)
+        cur = combined.get(key) if key else None
+        entry = next((e for e in repo_deps
+                      if isinstance(e, dict)
+                      and (e.get("qualified") == qualified
+                           or (e.get("repo") == repo and e.get("name") == name))), {})
+        if cur is None or cur.get("version") != entry.get("version") \
+                or cur.get("sha256") != entry.get("sha256"):
+            raise PilotError(f"{qualified}: no coincide con el plan")
     for name, pkg in combined.items():
         for dep in pkg.get("depends", []):
             if dep == name:
@@ -780,6 +950,8 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         "closure": len(closure),
         "main_deps": len(main_deps),
         "main_closure": len(main_closure),
+        "repo_deps": len(cross_items),
+        "cross_sources": sorted({it[0] for it in cross_items}),
         "collisions": sorted(collisions),
         "total": len(combined),
         "recipe_version": 1,

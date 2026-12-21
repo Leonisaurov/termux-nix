@@ -181,6 +181,50 @@ class PilotCheckpointTests(unittest.TestCase):
                 for l in (out2 / "catalog-done-x86_64.tsv").read_text().splitlines()}
         self.assertEqual(rows, {"alpha", "beta"})
 
+    def test_multiples_inventarios_upstream_respaldan_deps_cruzadas(self):
+        src = self.write_inventory(names=("alpha",))
+        up = self.write_upstream(names=("beta",))
+        cross = self.dir / "inventory-cross.json"
+        out = self.drvs["alpha"]["out_path"]
+        # El inventario cruzado respalda alpha (p. ej. dep de otra fuente);
+        # sin la fuente propia, solo el cruzado debe sembrar alpha.
+        cross.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64",
+            "paths": {out.rsplit("/", 1)[-1].split("-", 1)[0]:
+                      {"storePath": out, "narHash": "sha256:" + "e" * 52}},
+        }))
+        proc = self.seed("--upstream-inventory", str(up),
+                         "--upstream-inventory", str(cross), inventory=src)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        summary = json.loads(proc.stdout)
+        self.assertEqual(summary["seeded_from_inventory"], 2)
+        self.assertEqual(summary["upstream_inventories"], 2)
+        rows = {l.split("\t")[0] for l in self.done_lines()}
+        self.assertEqual(rows, {"alpha", "beta"})
+        # Un checkpoint previo con beta se conserva con el segundo inventario.
+        out2 = self.dir / "ckpt3"
+        prev = self.dir / "prev-cross.tsv"
+        prev.write_text(
+            f"beta\t{self.drvs['beta']['out_path']}\tx86_64\t1.0\t{'a'*64}\trev1\t\t1\tbionic\n")
+        proc = subprocess.run([
+            "python3", str(SCRIPT), "seed",
+            "--plan", str(self.plan_path), "--manifest", str(self.manifest_path),
+            "--arch", "x86_64", "--converter-rev", "rev1",
+            "--recipe-version", "1", "--prev-done", str(prev),
+            "--upstream-inventory", str(up), "--upstream-inventory", str(cross),
+            "--out-dir", str(out2)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)["kept_from_prev"], 1)
+
+    def test_inventario_upstream_de_otra_arch_falla_cerrado(self):
+        up = self.dir / "inventory-bad-arch.json"
+        up.write_text(json.dumps({"schema": 1, "arch": "aarch64", "paths": {
+            "a" * 32: {"storePath": f"{STORE}/{'a'*32}-x"}}}))
+        proc = self.seed("--upstream-inventory", str(up))
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("arquitectura", proc.stderr)
+
     def test_upstream_no_respalda_path_con_otro_hash(self):
         src = self.write_inventory(names=("alpha",))
         up = self.write_upstream(names=("beta",))

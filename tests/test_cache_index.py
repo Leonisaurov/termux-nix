@@ -188,6 +188,30 @@ class CacheIndexTests(unittest.TestCase):
         self.assertEqual(manifest["references_missing"], [])
         self.assertEqual(manifest["upstream_paths"], 1)
 
+    def test_referencias_satisfechas_por_varios_inventarios_upstream(self):
+        dep1 = "cccc" + "0" * 28
+        dep2 = "dddd" + "0" * 28
+        write_cache(self.cache, [("aaaa-termux-alpha-1.0-x86_64", b"a",
+                                  f"{dep1}-termux-maindep-1-x86_64 "
+                                  f"{dep2}-termux-crossdep-1-x86_64")])
+        up1 = self.dir / "inventory-main.json"
+        up2 = self.dir / "inventory-cross.json"
+        up1.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "count": 1,
+            "paths": {dep1: {"storePath":
+                f"/data/data/com.termux/files/usr/nix/store/{dep1}-termux-maindep-1-x86_64"}}}))
+        up2.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "count": 1,
+            "paths": {dep2: {"storePath":
+                f"/data/data/com.termux/files/usr/nix/store/{dep2}-termux-crossdep-1-x86_64"}}}))
+        proc = self.run_index("--require-complete",
+                              "--upstream-inventory", str(up1),
+                              "--upstream-inventory", str(up2))
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        manifest = json.loads(self.manifest.read_text())
+        self.assertEqual(manifest["references_missing"], [])
+        self.assertEqual(manifest["upstream_paths"], 2)
+
     def test_nix32_ida_y_vuelta(self):
         for data in (b"", b"\x00\x01\x02\xff", hashlib.sha256(b"x").digest()):
             self.assertEqual(ci.decode_nix32(ci.encode_nix32(data)), data)

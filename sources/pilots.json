@@ -54,9 +54,51 @@
           "version": "1:2025.09.09",
           "index_sha256": "bcd7cb599d3ffe8f8ca9c88db24cc5bc5ece8b1ef1ca4c04c623b8ce410cf8a8",
           "reason": "El índice APT de TUR declara este SHA256 pero el .deb da HTTP 404 en el Release 0.1 de termux-user-repository/dists (deriva upstream verificada en run 50610596671); se aísla en modo parcial sin tocar hashes. Si TUR corrige el índice o publica el .deb, el sha256/versión dejará de coincidir y la exclusión caduca."
+        },
+        {
+          "name": "zlib",
+          "version": "1.3.1-1",
+          "index_sha256": "354368c63dbc33cbf97890abc6ecdc7b96b2c0b964c65e01a518292b817666aa",
+          "reason": "aarch64: el índice APT de TUR declara zlib 1.3.1-1 con este SHA256, pero el .deb da HTTP 404 en el Release 0.1 de termux-user-repository/dists (verificado 2026-12-20). termux-main ya publica zlib 1.4 y los usuarios TUR sin restricción de versión resuelven a main/zlib; solo TUR/zlib-static exige (= 1.3.1-1). Se aísla por hash sin sustituir versiones ni hashes; si TUR publica el .deb o corrige el índice, la exclusión caduca."
+        },
+        {
+          "name": "zlib-static",
+          "version": "1.3.1-1",
+          "index_sha256": "b796ad20275a72cb869a22e18c91b77aca938547dc0cf3595c0113d150bbfa2e",
+          "reason": "aarch64: el índice APT de TUR declara zlib-static 1.3.1-1 (dependencia cualificada termux-tur/zlib (= 1.3.1-1)), pero el .deb da HTTP 404 en el Release 0.1 de termux-user-repository/dists (verificado 2026-12-20). El cierre inverso cualificado aísla solo TUR/zlib y TUR/zlib-static; los ~100 paquetes TUR que usan termux-main/zlib 1.4 permanecen. Si TUR lo publica o corrige, la exclusión caduca."
         }
       ],
       "notes": "Canarios de TUR stable con y sin dependencias de termux-main; nunca sustituyen a main."
+    },
+    "tur-continuous": {
+      "source": "termux-tur-continuous",
+      "seeds": ["hello-tur-continuous"],
+      "privileged": false,
+      "notes": "Componente continuo de TUR (experimental); canario mínimo, solo main como dependencia cruzada permitida."
+    },
+    "tur-multilib": {
+      "source": "termux-tur-multilib",
+      "seeds": ["lib32-libgnutls", "lib32-libiconv"],
+      "privileged": false,
+      "notes": "Componente multilib (32 bits) de TUR; lib32-libgnutls ejercita una dependencia cruzada de termux-main (ca-certificates)."
+    },
+    "tur-on-device": {
+      "source": "termux-tur-on-device",
+      "seeds": ["hello-tur-on-device", "perl-net-ssleay", "nqp"],
+      "privileged": false,
+      "notes": "Componente on-device de TUR; nqp y TUR dependen de termux-tur/moarvm y de termux-main, ejercitando resolución cruzada TUR<->on-device."
+    },
+    "tur-hacking": {
+      "source": "termux-tur-hacking",
+      "seeds": ["aircrack-ng", "dsniff"],
+      "privileged": true,
+      "notes": "Componente hacking de TUR (herramientas de seguridad); aircrack-ng depende de termux-root/iw y dsniff de termux-tur/libnids y libnsl. La instalación no concede root."
+    },
+    "tur-nightly": {
+      "source": "termux-tur-nightly",
+      "seeds": ["hello-tur-nightly"],
+      "privileged": false,
+      "notes": "Componente nightly de TUR (experimental); canario mínimo para validar índice firmado, plan y publicación."
     }
   }
 }

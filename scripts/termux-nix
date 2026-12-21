@@ -3259,6 +3259,26 @@ repo_catalog_load() { # id -> 0 si hay catálogo por fuente cargable
     return 0
 }
 
+# Cierre transitivo de fuentes de las que una fuente puede depender
+# (allowed_dependencies de sources/repos.json), excluyendo termux-main
+# (su caché es la base). Test de paridad en tests/test_repo_ux.py.
+repo_dependency_closure() { # id -> ids separados por espacios (sin main)
+    case "$1" in
+        termux-x11) printf '%s\n' "$1";;
+        termux-pacman-x11) printf '%s\n' "termux-pacman-x11 termux-pacman-main";;
+        termux-root) printf '%s\n' "termux-root termux-x11";;
+        termux-glibc|termux-tur-continuous|termux-tur-multilib|termux-tur-nightly) printf '%s\n' "$1";;
+        termux-tur|termux-tur-on-device) printf '%s\n' "$1 termux-tur-on-device termux-tur termux-x11" ;;
+        termux-tur-hacking) printf '%s\n' "termux-tur-hacking termux-root termux-tur termux-tur-on-device termux-x11";;
+        termux-pacman-main|termux-pacman-glibc|termux-pacman-cgct) printf '%s\n' "$1";;
+        termux-pacman-tur-continuous|termux-pacman-tur-multilib) printf '%s\n' "$1 termux-pacman-main";;
+        termux-pacman-root) printf '%s\n' "termux-pacman-root termux-pacman-main";;
+        termux-pacman-tur) printf '%s\n' "termux-pacman-tur termux-pacman-x11 termux-pacman-main";;
+        termux-main) :;;
+        *) printf '%s\n' "$1";;
+    esac | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ' | sed 's/ *$//'
+}
+
 # Substituter firmado de una fuente para ESTA transacción (M21): nunca se
 # escribe en nix.conf de main; se pasa como --option extra-substituters.
 repo_substituter_for() { # id -> URL (sin verificar red; solo construye la ruta)
@@ -3268,16 +3288,19 @@ repo_substituter_for() { # id -> URL (sin verificar red; solo construye la ruta)
     printf '%s\n' "$(repo_cache_root "$root")/repos/$1/$(repo_arch)"
 }
 
-# Añade a un array (por nombre) los substituters de las fuentes indicadas.
+# Añade a un array (por nombre) los substituters de las fuentes indicadas y
+# de su cierre de dependencias permitidas (deps cruzadas firmadas).
 repo_substituters_add() { # array_name id...
     local -n _arr=$1; shift
-    local id sub
+    local id dep sub
     for id in "$@"; do
         [ "$id" = termux-main ] && continue
-        sub=$(repo_substituter_for "$id") || continue
-        [ -n "$sub" ] || continue
-        case " ${_arr[*]:-} " in *" $sub "*) continue;; esac
-        _arr+=(--option extra-substituters "$sub")
+        for dep in $(repo_dependency_closure "$id"); do
+            sub=$(repo_substituter_for "$dep") || continue
+            [ -n "$sub" ] || continue
+            case " ${_arr[*]:-} " in *" $sub "*) continue;; esac
+            _arr+=(--option extra-substituters "$sub")
+        done
     done
 }
 
@@ -3293,9 +3316,14 @@ repo_cache_root() { case "$1" in */*) printf '%s\n' "${1%/*}" ;; *) printf '%s\n
 # resuelve la binary cache firmada de la fuente. El bloque de main y
 # require-sigs/trusted-public-keys no se tocan. Nada de borrar líneas ajenas.
 repo_conf_upsert_substituter() { # id (usa cache_base_url actual)
-    local id=$1 conf="$CONF_DIR/nix.conf" sub root
-    sub=$(repo_substituter_for "$id") || return 1
-    [ -n "$sub" ] || return 1
+    local id=$1 conf="$CONF_DIR/nix.conf" sub root dep u subs=()
+    for dep in $(repo_dependency_closure "$id"); do
+        u=$(repo_substituter_for "$dep") || continue
+        [ -n "$u" ] || continue
+        subs+=("$u")
+    done
+    [ ${#subs[@]} -gt 0 ] || return 1
+    sub="${subs[*]}"
     mkdir -p "$CONF_DIR"
     python3 - "$conf" "$id" "$sub" <<'PY'
 import sys, os

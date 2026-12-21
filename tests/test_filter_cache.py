@@ -104,6 +104,31 @@ class FilterCacheTests(unittest.TestCase):
         self.assertEqual(summary["narinfos_excluded"], 1)
         self.assertEqual(summary["narinfos_kept"], 1)
 
+    def test_multiples_inventarios_excluyen_main_y_cruzados(self):
+        h_cross = "c" * 32
+        write_entry(self.src, h_cross, "termux-crossdep-2.0-x86_64", b"cross")
+        inv_cross = self.base / "inventory-cross.json"
+        inv_cross.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64", "count": 1,
+            "paths": {h_cross: {
+                "storePath": f"{STORE}/{h_cross}-termux-crossdep-2.0-x86_64"}},
+        }))
+        summary_out = self.base / "summary-cross.json"
+        self.assertEqual(fc.main([
+            "--cache-dir", str(self.src), "--out-dir", str(self.out),
+            "--inventory", str(self.inv),
+            "--inventory", str(inv_cross),
+            "--summary-out", str(summary_out),
+        ]), 0)
+        self.assertFalse((self.out / f"{self.h_main}.narinfo").exists())
+        self.assertFalse((self.out / f"{h_cross}.narinfo").exists())
+        self.assertTrue((self.out / f"{self.h_src}.narinfo").is_file())
+        summary = json.loads(summary_out.read_text())
+        self.assertEqual(summary["narinfos_in"], 3)
+        self.assertEqual(summary["narinfos_kept"], 1)
+        self.assertEqual(summary["narinfos_excluded"], 2)
+        self.assertEqual(summary["inventories"], 2)
+
     def test_plan_invalido_falla_cerrado(self):
         plan = self.base / "plan.json"
         plan.write_text(json.dumps({"closure": []}))

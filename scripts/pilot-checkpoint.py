@@ -206,16 +206,23 @@ def cmd_seed(args: argparse.Namespace) -> int:
         inv_paths = inventory.get("paths")
         if not isinstance(inv_paths, dict) or not inv_paths:
             raise CheckpointError("inventario previo sin paths")
-    upstream_paths = None
-    if getattr(args, "upstream_inventory", None):
-        upstream = load_json(Path(args.upstream_inventory),
-                             "inventario upstream (main)")
+    upstream_paths_list: list[dict] = []
+    upstream_arg = getattr(args, "upstream_inventory", None) or []
+    if isinstance(upstream_arg, (str, Path)):
+        upstream_arg = [upstream_arg]
+    for up_path in upstream_arg:
+        up_path = Path(up_path)
+        upstream = load_json(up_path, f"inventario upstream ({up_path.name})")
         if upstream.get("arch") != arch:
             raise CheckpointError(
-                f"inventario upstream de arquitectura {upstream.get('arch')!r} != {arch!r}")
-        upstream_paths = upstream.get("paths")
-        if not isinstance(upstream_paths, dict) or not upstream_paths:
-            raise CheckpointError("inventario upstream sin paths")
+                f"inventario upstream {up_path.name} de arquitectura "
+                f"{upstream.get('arch')!r} != {arch!r}")
+        up_paths = upstream.get("paths")
+        if not isinstance(up_paths, dict) or not up_paths:
+            raise CheckpointError(
+                f"inventario upstream {up_path.name} sin paths")
+        upstream_paths_list.append(up_paths)
+    upstream_all = list(upstream_paths_list)
 
     done: dict[str, str] = {}
     kept_prev = 0
@@ -233,20 +240,20 @@ def cmd_seed(args: argparse.Namespace) -> int:
                 # catálogo anterior y debe volver a construirse.
                 dropped_prev += 1
                 continue
-            if inv_paths is not None or upstream_paths is not None:
-                if not path_backed(store_path, [inv_paths, upstream_paths]):
+            if inv_paths is not None or upstream_all:
+                if not path_backed(store_path, [inv_paths, *upstream_all]):
                     # Checkpoint dice hecho pero ningún inventario firmado
-                    # (fuente ni main) lo respalda: se descarta y vuelve a
-                    # pendiente.
+                    # (fuente, main o fuentes cruzadas) lo respalda: se
+                    # descarta y vuelve a pendiente.
                     dropped_prev += 1
                     continue
             done[name] = line
             kept_prev += 1
 
     seeded = 0
-    if inventory is not None or upstream_paths is not None:
+    if inventory is not None or upstream_all:
         fresh = seed_done_from_inventory(manifest, drvs, arch,
-                                         [inv_paths, upstream_paths],
+                                         [inv_paths, *upstream_all],
                                          converter_rev, recipe_version, abi)
         for name, line in fresh.items():
             if name in done:
@@ -320,6 +327,7 @@ def cmd_seed(args: argparse.Namespace) -> int:
         "failed_kept": failed_kept,
         "pending_estimate": len(pending),
         "reuse_prev": reuse_prev,
+        "upstream_inventories": len(upstream_all),
         "upstream_index_sha256": index_sha,
     }
     print(json.dumps(summary, sort_keys=True))
@@ -337,8 +345,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--store-dir", default=DEFAULT_STORE)
     p.add_argument("--recipe-version", default="1")
     p.add_argument("--inventory", type=Path)
-    p.add_argument("--upstream-inventory", type=Path,
-                   help="inventario firmado de main; respalda deps de main")
+    p.add_argument("--upstream-inventory", type=Path, action="append",
+                   default=None,
+                   help="inventario firmado upstream (repetible: main y "
+                        "fuentes cruzadas); respalda sus deps")
     p.add_argument("--prev-done", type=Path)
     p.add_argument("--prev-state", type=Path)
     p.add_argument("--prev-failed", type=Path)

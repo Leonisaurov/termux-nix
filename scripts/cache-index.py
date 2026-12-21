@@ -179,23 +179,29 @@ def main() -> int:
     ap.add_argument("--shards-out", type=Path)
     ap.add_argument("--catalog-out", type=Path)
     ap.add_argument("--source", default="")
-    ap.add_argument("--upstream-inventory", type=Path, default=None,
-                    help="inventario firmado de main: sus paths satisfacen "
-                         "referencias (deps de main ya publicadas)")
+    ap.add_argument("--upstream-inventory", type=Path, action="append",
+                    default=None,
+                    help="inventario firmado upstream (repetible: main y "
+                         "fuentes cruzadas); sus paths satisfacen referencias")
     ap.add_argument("--require-complete", action="store_true",
                     help="falla si una entrada del checkpoint no tiene narinfo")
     args = ap.parse_args()
     upstream_names: set[str] = set()
     upstream_hashes: set[str] = set()
-    if args.upstream_inventory is not None:
+    upstream_args = args.upstream_inventory or []
+    if isinstance(upstream_args, Path):
+        upstream_args = [upstream_args]
+    for upstream_path in upstream_args:
         try:
-            doc = json.loads(args.upstream_inventory.read_text(encoding="utf-8"))
+            doc = json.loads(upstream_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            print(f"ERROR: inventario upstream ilegible: {exc}", file=sys.stderr)
+            print(f"ERROR: inventario upstream ilegible {upstream_path}: {exc}",
+                  file=sys.stderr)
             return 1
         paths = doc.get("paths")
         if not isinstance(paths, dict):
-            print("ERROR: inventario upstream sin 'paths'", file=sys.stderr)
+            print(f"ERROR: inventario upstream sin 'paths': {upstream_path}",
+                  file=sys.stderr)
             return 1
         for key, entry in paths.items():
             if not isinstance(entry, dict):

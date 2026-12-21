@@ -98,6 +98,58 @@ class RepoUxTests(unittest.TestCase):
             self.assertEqual(row["device"], src.get("usable_on_device", True),
                              sid)
 
+    def test_cierre_dependencias_embebido_paridad_con_repos_json(self):
+        proc = self.run_sourced("repo_dependency_closure termux-main")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "")
+        sources = json.loads(REPOS_JSON.read_text())["sources"]
+
+        def closure(sid):
+            seen, stack = set(), [sid]
+            while stack:
+                cur = stack.pop()
+                if cur in seen:
+                    continue
+                seen.add(cur)
+                stack.extend(sources[cur]["allowed_dependencies"])
+            return seen - {"termux-main"}
+
+        for sid in sources:
+            proc = self.run_sourced(f"repo_dependency_closure {sid}")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            got = set(proc.stdout.split())
+            self.assertEqual(got, closure(sid), sid)
+            self.assertEqual(proc.stdout.strip().split(),
+                             list(dict.fromkeys(proc.stdout.strip().split())),
+                             sid)
+
+    def test_substituter_incluye_deps_cruzadas_firmadas(self):
+        (self.conf / "nix.conf").write_text(
+            "substituters = https://example.test/cache/x86_64 path:/nix/store\n")
+        proc = self.run_sourced(
+            'repo_conf_upsert_substituter termux-tur && cat "$CONF_DIR/nix.conf"')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        conf = (self.conf / "nix.conf").read_text()
+        self.assertIn("# termux-nix-fuente:termux-tur", conf)
+        for dep in ("termux-tur", "termux-tur-on-device", "termux-x11"):
+            self.assertIn(f"https://example.test/cache/repos/{dep}/x86_64", conf)
+        self.assertNotIn("repos/termux-root", conf)
+        proc = self.run_sourced(
+            'repo_conf_upsert_substituter termux-tur-hacking && '
+            'cat "$CONF_DIR/nix.conf"')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        conf = (self.conf / "nix.conf").read_text()
+        self.assertIn("# termux-nix-fuente:termux-tur-hacking", conf)
+        self.assertIn("repos/termux-root/x86_64", conf)
+        # Remover el bloque de una fuente no toca otros bloques ni main.
+        proc = self.run_sourced(
+            'repo_conf_remove_substituter termux-tur && cat "$CONF_DIR/nix.conf"')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        conf = (self.conf / "nix.conf").read_text()
+        self.assertNotIn("# termux-nix-fuente:termux-tur\n", conf)
+        self.assertIn("# termux-nix-fuente:termux-tur-hacking", conf)
+        self.assertIn("substituters = https://example.test/cache/x86_64", conf)
+
     # --- pkg repo list/enable/disable/status -------------------------------
 
     def test_list_estado_por_defecto(self):

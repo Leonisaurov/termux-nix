@@ -21,8 +21,12 @@ Fail-closed:
 
 Uso:
     filter-cache.py --cache-dir ORIGEN --out-dir DESTINO \
-        --inventory INVENTARIO_MAIN.json [--keep-checkpoint CKPT.tsv] \
-        [--summary-out FILE]
+        --inventory INVENTARIO_MAIN.json [--inventory INVENTARIO_CROSS.json ...] \
+        [--keep-checkpoint CKPT.tsv] [--summary-out FILE]
+
+``--inventory`` es repetible (M21): combina el inventario firmado de main con
+los de las fuentes cruzadas permitidas; los hashes de todos ellos se excluyen
+de la caché propia de la fuente.
 """
 from __future__ import annotations
 
@@ -184,19 +188,22 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cache-dir", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
-    ap.add_argument("--inventory", required=True, type=Path,
-                    help="inventario firmado de main")
+    ap.add_argument("--inventory", required=True, action="append", type=Path,
+                    help="inventario firmado (repetible: main y fuentes cruzadas)")
     ap.add_argument("--keep-checkpoint", type=Path, default=None,
                     help="checkpoint de la fuente; sus outputs nunca se excluyen")
     ap.add_argument("--source-plan", type=Path, default=None,
                     help="plan.json de la fuente; limita el keep a su closure")
     ap.add_argument("--summary-out", type=Path, default=None)
     args = ap.parse_args(argv)
-    upstream = load_upstream_hashes(args.inventory)
+    upstream: set[str] = set()
+    for inv in args.inventory:
+        upstream |= load_upstream_hashes(inv)
     source_names = (load_source_names(args.source_plan)
                     if args.source_plan is not None else None)
     keep = load_keep_hashes(args.keep_checkpoint, source_names)
     summary = filter_cache(args.cache_dir, args.out_dir, upstream, keep)
+    summary["inventories"] = len(args.inventory)
     if args.summary_out:
         args.summary_out.parent.mkdir(parents=True, exist_ok=True)
         args.summary_out.write_text(

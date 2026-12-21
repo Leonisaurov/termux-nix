@@ -28,7 +28,7 @@ SKIP; log/bench/sonda en `docs/evidence/m18/`), desconectado a propósito al
 cierre: B6, M15/16 KiB y benchmark m19 en teléfono **BLOQUEADOS por hardware
 no disponible** (comando exacto en `BLOCKERS.md` B6).
 
-**Actualización M21 (corte 2026-12-20, `main` `8d7a248`; detalle y diario
+**Actualización M21 (corte 2026-12-20 sesión 18; detalle y diario
 en `docs/CONTINUATION-M20-M21.md`, sesiones 11-17, y `REPORT.md`)**:
 estable sin cambios, **`v0.2.2-m20`** (`releases/latest`; pin y
 `v0.2.1-m19` intactos). M21 multirrepo implementado, publicado en pilotos

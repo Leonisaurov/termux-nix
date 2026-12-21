@@ -50,7 +50,9 @@ class PilotTests(unittest.TestCase):
                          ["hello", "libfoo"])
         self.assertEqual(plan["counts"],
                          {"seeds": 1, "repo_packages": 1, "main_deps": 2,
-                          "excluded": 0})
+                          "repo_deps": 0, "excluded": 0})
+        self.assertEqual(plan["repo_deps"], [])
+        self.assertEqual(plan["cross_sources"], [])
         repo = json.loads((self.cat / "repos" / "termux-x11" / "repo.json")
                           .read_text())
         self.assertEqual(plan["snapshot"], repo["snapshot"])
@@ -305,6 +307,126 @@ class PilotTests(unittest.TestCase):
         }
         ex = rp.reverse_closure_excluded(manifest, {"agg"})
         self.assertEqual(ex, {"agg", "usan-agg", "usan-usan-agg"})
+
+    def test_cierre_inverso_cualificado_no_arrastra_usuarios_de_main(self):
+        # Aislar el zlib de TUR solo excluye TUR/zlib y TUR/zlib-static;
+        # los paquetes TUR que declaran zlib sin versión resuelven al
+        # termux-main/zlib (prioridad 100) y no deben excluirse.
+        manifest = {
+            "zlib": {"depends": [], "depends_qualified": []},
+            "zlib-static": {"depends": ["zlib", "libfoo"],
+                            "depends_qualified": ["termux-tur/zlib",
+                                                  "termux-main/libfoo"]},
+            "zlib-user": {"depends": ["zlib", "zlib-static"],
+                          "depends_qualified": ["termux-main/zlib",
+                                                "termux-tur/zlib-static"]},
+            "otro": {"depends": ["zlib"],
+                     "depends_qualified": ["termux-main/zlib"]},
+        }
+        ex = rp.reverse_closure_excluded(manifest, {"zlib"}, "termux-tur")
+        self.assertEqual(ex, {"zlib", "zlib-static", "zlib-user"})
+        self.assertNotIn("otro", ex)
+
+    def test_plan_y_manifest_resuelven_dependencia_cruzada_x11(self):
+        self.write_pilots({"root": {"source": "termux-root",
+                                    "seeds": ["root-needs-xapp"]}})
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "root", "x86_64")
+        self.assertEqual([c["qualified"] for c in plan["closure"]],
+                         ["termux-root/root-needs-xapp"])
+        self.assertEqual([r["qualified"] for r in plan["repo_deps"]],
+                         ["termux-x11/xapp"])
+        self.assertEqual(plan["cross_sources"], ["termux-x11"])
+        self.assertEqual([m["name"] for m in plan["main_deps"]],
+                         ["hello", "libfoo"])
+        self.assertEqual(plan["counts"]["repo_deps"], 1)
+        plan_path = self.root / "plan-root.json"
+        plan_path.write_text(json.dumps(plan))
+        out = self.root / "manifest-root"
+        rep = rp.build_manifest(self.cat, plan_path, out)
+        self.assertEqual(rep["closure"], 1)
+        self.assertEqual(rep["repo_deps"], 1)
+        self.assertEqual(rep["cross_sources"], ["termux-x11"])
+        self.assertEqual(rep["collisions"], [])
+        manifest = json.loads((out / "packages.json").read_text())
+        # Sin colisión de nombres, x11 y main usan claves simples y las
+        # aristas cualificadas se reescriben al mapa (repo, nombre) -> clave.
+        self.assertIn("root-needs-xapp", manifest)
+        self.assertIn("xapp", manifest)
+        self.assertEqual(manifest["root-needs-xapp"]["depends"], ["xapp"])
+        self.assertEqual(manifest["xapp"]["depends"], ["libfoo", "hello"])
+        for pkg in manifest.values():
+            for dep in pkg.get("depends", []):
+                self.assertIn(dep, manifest)
+
+    def test_manifest_califica_colision_entre_repo_cruzado_y_fuente(self):
+        self.write_pilots({"root": {"source": "termux-root",
+                                    "seeds": ["root-needs-xapp"]}})
+        plan = rp.build_plan(CONFIG, self.pilots, self.cat, "root", "x86_64")
+        # Añadir un xapp propio de root al plan (distinto del de x11).
+        root_path = self.cat / "repos/termux-root/packages.json"
+        root_mani = json.loads(root_path.read_text())
+        clash = dict(root_mani["rootpkg"])
+        clash["name"] = "xapp"
+        clash["pname"] = "xapp"
+        clash["qualified"] = "termux-root/xapp"
+        clash["version"] = "7.0-1"
+        clash["sha256"] = "e" * 64
+        clash["url"] = "https://example.test/root/xapp_7.0-1_x86_64.deb"
+        root_mani["xapp"] = clash
+        root_path.write_text(json.dumps(root_mani))
+        plan["closure"].append({
+            "qualified": "termux-root/xapp", "repo": "termux-root",
+            "name": "xapp", "version": "7.0-1", "url": clash["url"],
+            "sha256": "e" * 64, "abi": "bionic",
+            "depends_qualified": [], "identity": clash.get("identity", {})})
+        plan["counts"]["repo_packages"] = 2
+        plan_path = self.root / "plan-root-clash.json"
+        plan_path.write_text(json.dumps(plan))
+        out = self.root / "manifest-root-clash"
+        rep = rp.build_manifest(self.cat, plan_path, out)
+        self.assertIn("xapp", rep["collisions"])
+        manifest = json.loads((out / "packages.json").read_text())
+        self.assertEqual(manifest["xapp"]["version"], "7.0-1")
+        self.assertEqual(manifest["termux-x11/xapp"]["version"], "1.0-1")
+        self.assertEqual(manifest["root-needs-xapp"]["depends"],
+                         ["termux-x11/xapp"])
+
+    def test_plan_rechaza_dependencia_cruzada_no_permitida(self):
+        root_path = self.cat / "repos/termux-root/packages.json"
+        root_mani = json.loads(root_path.read_text())
+        bad = dict(root_mani["rootpkg"])
+        bad["name"] = "root-needs-glibc"
+        bad["pname"] = "root-needs-glibc"
+        bad["qualified"] = "termux-root/root-needs-glibc"
+        bad["depends"] = ["glibc"]
+        bad["depends_qualified"] = ["termux-glibc/glibc"]
+        root_mani["root-needs-glibc"] = bad
+        root_path.write_text(json.dumps(root_mani))
+        self.write_pilots({"root": {"source": "termux-root",
+                                    "seeds": ["root-needs-glibc"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "root", "x86_64")
+        self.assertIn("fuente no permitida", str(ctx.exception))
+        self.assertIn("termux-glibc/glibc", str(ctx.exception))
+
+    def test_plan_rechaza_abi_cruzada_fuera_de_allowlist(self):
+        glibc_path = self.cat / "repos/termux-glibc/packages.json"
+        glibc_mani = json.loads(glibc_path.read_text())
+        bad = dict(glibc_mani["glibc"])
+        bad["name"] = "gneeds-pulse"
+        bad["pname"] = "gneeds-pulse"
+        bad["qualified"] = "termux-glibc/gneeds-pulse"
+        bad["depends"] = ["pulseaudio"]
+        bad["depends_qualified"] = ["termux-main/pulseaudio"]
+        bad["broken"] = False
+        bad["broken_reasons"] = []
+        glibc_mani["gneeds-pulse"] = bad
+        glibc_path.write_text(json.dumps(glibc_mani))
+        self.write_pilots({"glibc": {"source": "termux-glibc",
+                                     "seeds": ["gneeds-pulse"]}})
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.build_plan(CONFIG, self.pilots, self.cat, "glibc", "x86_64")
+        self.assertIn("ABI cruzada no permitida", str(ctx.exception))
 
     def test_plan_parcial_aisla_broken_sin_bloquear_sanos(self):
         # Fixture: dentro de termux-x11 marca xlib como broken en el
