@@ -2332,3 +2332,12 @@ personales.
   0ad, gridcraft, instfd, glib-bin, libxml2-python, libsearpc, hurrican,
   gnome-mahjongg, dosemu2, joplin-desktop, imlib2, hyper, icewm, gtkcord4,
   hedgewars, gnome-sudoku, gnutls, gnome-chess).
+- **Run `50774733856` (lote #5 TUR aarch64)**: **success** completo.
+  Catálogo firmado **462 filas** (+20), inventario **498 paths** (+20 sin
+  remociones), `done_closure=462`, `failed_active=0`,
+  `pending_active=188`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **20/20** paths nuevos verificados narinfo 200 +
+  NAR 206 (lierolibre, manaplus, libcef-for-brow6el/dev/host-tools,
+  cefsimple-for-brow6el, libmongoc/static, lightcraft, libxml2-python/
+  static, libmongocrypt/static, logseq, marsshooter, libftgl2,
+  keyfinder-cli, lincity, lbreakouthd, chromium-bsu).
