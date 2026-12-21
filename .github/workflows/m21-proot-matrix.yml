@@ -411,19 +411,31 @@ jobs:
         run: |
           set -euo pipefail
           env_rootfs="$HOME/.termux-runtime/envs/aarch64/termux-nix/rootfs"
+          witness_store="$RUNNER_TEMP/corpus-store"
+          witness_rootfs="$witness_store/envs/aarch64/termux-nix/rootfs"
+          rm -rf "$witness_store"
+          mkdir -p "$witness_rootfs/data/data/com.termux/files/usr/bin"
           for bin in bash nix; do
-            p="$env_rootfs/data/data/com.termux/files/usr/bin/$bin"
-            if [ ! -x "$p" ]; then
-              echo "FAIL: rootfs del entorno termux-nix sin $bin ejecutable: $p" >&2
-              ls -ld "$env_rootfs" "$env_rootfs/data" "$env_rootfs/data/data" \
-                "$env_rootfs/data/data/com.termux/files" \
-                "$env_rootfs/data/data/com.termux/files/usr" \
-                "$env_rootfs/data/data/com.termux/files/usr/bin" 2>&1 >&2 || true
-              ls -l "$p" 2>&1 >&2 || true
+            link="$env_rootfs/data/data/com.termux/files/usr/bin/$bin"
+            [ -L "$link" ] || {
+              echo "FAIL: se esperaba symlink de bootstrap en $link" >&2
+              ls -l "$link" 2>&1 >&2 || true
               exit 1
-            fi
+            }
+            target="$(readlink "$link")"
+            case "$target" in
+              /data/data/com.termux/files/usr/*) ;;
+              *) echo "FAIL: destino inesperado de $link: $target" >&2; exit 1 ;;
+            esac
+            host_target="$env_rootfs${target#/}"
+            [ -x "$host_target" ] || {
+              echo "FAIL: destino de $bin no ejecutable en el rootfs: $host_target" >&2
+              exit 1
+            }
+            ln -s "$host_target" "$witness_rootfs/data/data/com.termux/files/usr/bin/$bin"
           done
           python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
+            --store "$witness_store" \
             --env termux-nix \
             --microvm-image "$RUNNER_TEMP/microvm-image" \
             --microvm-rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
@@ -464,22 +476,6 @@ jobs:
           cat "$RUNNER_TEMP/nix-microvm.err" >&2 || true
           bash termux-nix/ci/m21-proot-matrix.sh assert-microvm-guest \
             "$RUNNER_TEMP/nix-microvm.log" "$RUNNER_TEMP/nix-microvm-exec.json"
-
-      - name: Diagnose host env rootfs after microVM suites
-        if: always()
-        continue-on-error: true
-        run: |
-          env_rootfs="$HOME/.termux-runtime/envs/aarch64/termux-nix/rootfs"
-          echo "env_rootfs=$env_rootfs"
-          ls -ld "$env_rootfs" "$env_rootfs/data" "$env_rootfs/data/data" \
-            "$env_rootfs/data/data/com.termux/files" \
-            "$env_rootfs/data/data/com.termux/files/usr" \
-            "$env_rootfs/data/data/com.termux/files/usr/bin" 2>&1 || true
-          ls -l "$env_rootfs/data/data/com.termux/files/usr/bin/bash" \
-            "$env_rootfs/data/data/com.termux/files/usr/bin/nix" 2>&1 || true
-          test -x "$env_rootfs/data/data/com.termux/files/usr/bin/bash" \
-            && echo "host env rootfs bash still accessible" \
-            || echo "host env rootfs bash inaccessible after microVM suites"
 
       - name: Upload aarch64 microVM/Nix evidence
         if: always()
