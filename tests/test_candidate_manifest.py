@@ -29,7 +29,7 @@ def sha256_bytes(data: bytes) -> str:
 
 class CandidateManifestTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="candman-", dir="/tmp/opencode"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="candman-"))
         self.addCleanup(lambda: shutil.rmtree(self.tmp, ignore_errors=True))
         self.rp = self.tmp / "rp"
         self.cs = self.tmp / "cs"
