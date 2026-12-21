@@ -2250,3 +2250,17 @@ personales.
   8 filas.
 - **Run `50762234088` (lote #6 TUR x86_64)**: lanzado tras verificar el
   lote #5; al corte `queued`.
+- **Run `50762234089`/`50762234088` (lote #6 TUR x86_64, commit `8fe0fa7`)**:
+  **success** completo con `retry_failed=true`. Catálogo firmado **604
+  filas** (+20), inventario **692 paths** (+24 sin remociones),
+  `done_closure=604`, `failed_active=0`, `failed_recoverable=0`,
+  `failed_permanent=0` (`checkpoint-failed` = `# sin fallidos`),
+  `pending_active=40`, `sync_complete=false`, snapshot `1921cdae…`.
+  Firmas ed25519 OK y **24/24** paths nuevos verificados narinfo 200 +
+  NAR 206 (responsively, nodejs 12/16, openssl1.1 tool/static,
+  ruby-2/ruby-ri/ruby-is-ruby2, lure-of-the-temptress, libcaca,
+  drascula, scorched3d, nub, flight-of-the-amazon-queen,
+  gst-plugins-good, wxwidgets, rscode, rumdl, osmesa-zink,
+  beneath-a-steel-sky, scummvm, webkit2gtk-4.1, pdfcraft, marsshooter).
+- **Run `50764055255` (lote #7 TUR x86_64)**: lanzado tras verificar el
+  lote #6 (40 pendientes restantes); al corte `queued`.
