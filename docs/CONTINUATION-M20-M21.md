@@ -2223,3 +2223,16 @@ personales.
   25 filas.
 - **Run `50759358216` (lote #4 TUR x86_64)**: lanzado tras verificar el
   lote #3; al corte `queued`.
+- **Run `50759358216` (lote #4 TUR x86_64, commit `8fe0fa7`)**:
+  **success** completo. Catálogo firmado **563 filas** (+18), inventario
+  **646 paths** (+20 sin remociones), `done_closure=563`,
+  `failed_recoverable=9` (`retry_due=7`, `next_retry_at`
+  `2026-12-21T08:33:31Z`), `pending_active=72`, `failed_permanent=0`,
+  `sync_complete=false`, snapshot `1921cdae…`. Firmas ed25519 OK y
+  **20/20** paths nuevos verificados narinfo 200 + NAR 206 (mockoon,
+  octave/octave-x/octave-static/octave-x-static, mongodb-compass,
+  neverball, openimageio, netron, naev, opencv, neverputt, openarena,
+  mesa-zink y ICDs swrast/freedreno, megaglest, graphicsmagick,
+  openclonk, mrrescue). `checkpoint-failed`: 9 filas.
+- **Run `50760909407` (lote #5 TUR x86_64)**: lanzado tras verificar el
+  lote #4; al corte `queued`.

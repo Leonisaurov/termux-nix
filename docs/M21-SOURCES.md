@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 545 | 377 | Publicado (parcial operable); x86_64 con 25 fallidos transitorios en backoff y 74 pendientes; aarch64 con 274 filas resolubles nuevas |
+| `termux-tur` | 563 | 377 | Publicado (parcial operable); x86_64 con 9 fallidos transitorios en backoff y 72 pendientes; aarch64 con 274 filas resolubles nuevas |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -107,6 +107,12 @@ estable.
   `failed_recoverable=25` (vencidos, `next_retry_at=""`),
   `pending_active=74`, `failed_permanent=0`, `sync_complete=false`;
   firmas OK y 22/22 paths nuevos narinfo 200 + NAR 206.
+- Estado TUR x86_64 tras el lote #4 `50759358216` (misma política):
+  **success**, catálogo **563 filas**, inventario **646 paths** (+20),
+  `done_closure=563`, `failed_recoverable=9` (`retry_due=7`,
+  `next_retry_at=2026-12-21T08:33:31Z`), `pending_active=72`,
+  `failed_permanent=0`, `sync_complete=false`; firmas OK y 20/20 paths
+  nuevos narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -116,8 +122,8 @@ estable.
   solo cuando todas las fuentes/gates tengan evidencia de publicación y
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
-- TUR estable tiene 99 filas resolubles restantes en x86_64 (25 en
-  reintento transitorio + 74 pendientes sobre un cierre de 644) y 274 en
+- TUR estable tiene 81 filas resolubles restantes en x86_64 (9 en
+  reintento transitorio + 72 pendientes sobre un cierre de 644) y 274 en
   aarch64 (cierre 649, publicadas 377), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
