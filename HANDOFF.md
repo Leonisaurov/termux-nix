@@ -985,6 +985,16 @@ guía web: `site/index.html`
   estable `v0.2.2-m20` intacto. Diario detalle: sesiones 19-20 en
   `docs/CONTINUATION-M20-M21.md`.
 
+### M21 (sesión 22): sync incremental automatizado
+
+- `scripts/repo-sync.py` + `.github/workflows/repo-sync.yml` (schedule
+  diario solo detección; despacho manual con `build=true` y
+  `publish=true` solo con `max_entries=1` que llama como reusable a
+  `repo-pilot.yml`); `repo-pilot.yml` gana `workflow_call` y anota
+  `pending_active` en el estado firmado. `tests/test_repo_sync.py` 12 OK,
+  suite focal 89 OK. Estable `v0.2.2-m20` intacto; validación en Actions
+  del workflow pendiente al corte.
+
 ### M21 (sesión 21): Pages restaurado y guardas contra runs fantasma
 
 - **Causa del 404 de hacking/on-device**: un run fantasma de Pages

@@ -336,6 +336,27 @@ cache plana y los `.deb` de `nix-debs`, y lo publica (`release_tag`) con
 sha256 y manifest. `dev/bootstrap-e2e.sh` lo instala y prueba en Termux
 Runtime/DroidLoom.
 
+## `repo-pilot.yml` y `repo-sync.yml` (M21)
+
+`repo-pilot.yml` publica por lotes acotados una fuente/arquitectura en el
+Release `repo-pilots` (plan de cierre cruzado, build + firma de caché,
+exportación por shards, `checkpoint-state-<fuente>-<arch>.json` firmado).
+Sus inputs `gate`/`arch`/`mode` son `string` (validados en el job de
+config) y también expone trigger `workflow_call` con los mismos ids/tipos y
+secretos, para ser invocado desde `repo-sync.yml`. Tras exportar, anota en
+el estado `plan_closure`, `done_closure`, `pending_active`, `failed_active`
+y `sync_complete` (`scripts/repo-sync.py mark-state`, artefacto
+`out/sync-state-summary.json`).
+
+`repo-sync.yml` corre programado (`43 4 * * *`) en modo **solo detección**:
+fetch/verificación de índices firmados de las 9 fuentes Debian opt-in
+(`sync=true`), descarga de `checkpoint-state-*.json[.sig]` de `repo-pilots`,
+y `scripts/repo-sync.py compare` con validación ed25519 fail-closed de los
+estados. Publica `repo-sync-report` y resumen; no construye ni publica.
+Manual con `build=true` (y `publish=true` solo si `max_entries=1`) invoca
+`repo-pilot.yml` como reusable en matriz `max-parallel: 1`; si publica,
+despachar después `pages.yml` y verificar antes del lote siguiente.
+
 ## Reglas
 
 - No se publican releases ni se tocan secretos en un PR.

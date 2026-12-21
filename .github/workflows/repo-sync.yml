@@ -1,0 +1,169 @@
+name: repo-sync
+
+# Sync incremental de fuentes M21 (prioridad 6).
+#
+# Programado (solo detección): descarga y verifica los índices firmados de
+# cada fuente Debian opt-in con `sync=true` y gate piloto, descarga los
+# `checkpoint-state-<fuente>-<arch>.json` firmados del Release `repo-pilots`
+# y compara snapshots/índices/pendientes. Publica `sync-report.json` y un
+# resumen en la ejecución; NO construye ni publica nada por sí solo.
+#
+# Manual (workflow_dispatch con build=true): selecciona como mucho 1
+# entrada cambiada (`max_entries=1`), la construye con presupuesto acotado
+# (`max_packages`/`max_seconds`/`max_bytes`) llamando al workflow reutilizable
+# `repo-pilot.yml`; con publish=true publica en `repo-pilots` y luego hay que
+# despachar `pages.yml`, esperar éxito y verificar narinfo 200 + NAR 206 antes
+# del siguiente lote (no se despacha Pages desde aquí).
+on:
+  schedule:
+    # Deriva diaria, tras la sincronización de termux-main (03:17 UTC).
+    - cron: '43 4 * * *'
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: "Arquitectura a comparar"
+        type: choice
+        options: [both, x86_64, aarch64]
+        default: both
+      max_entries:
+        description: "Entradas cambiadas máximas a seleccionar (con publish debe ser 1)"
+        type: string
+        default: "1"
+      build:
+        description: "Construir la entrada seleccionada con repo-pilot (reusable)"
+        type: boolean
+        default: false
+      publish:
+        description: "Publicar en repo-pilots (requiere build; después despachar Pages y verificar)"
+        type: boolean
+        default: false
+      max_packages:
+        description: "Paquetes máximos del lote"
+        type: string
+        default: "20"
+      max_seconds:
+        description: "Presupuesto de tiempo del lote en segundos"
+        type: string
+        default: "3600"
+      max_bytes:
+        description: "Presupuesto de exportación del lote en bytes (0 = sin límite)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-sync
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      changed_count: ${{ steps.detect.outputs.changed_count }}
+      count: ${{ steps.detect.outputs.count }}
+      matrix: ${{ steps.detect.outputs.matrix }}
+      run_build: ${{ steps.detect.outputs.run_build }}
+      run_publish: ${{ steps.detect.outputs.run_publish }}
+      max_packages: ${{ steps.detect.outputs.max_packages }}
+      max_seconds: ${{ steps.detect.outputs.max_seconds }}
+      max_bytes: ${{ steps.detect.outputs.max_bytes }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Config y pilotos
+        run: |
+          set -euo pipefail
+          python3 scripts/repo-sources.py validate
+          python3 scripts/repo-sync.py \
+            --config sources/repos.json --pilots sources/pilots.json sources
+      - name: Índices firmados de fuentes opt-in
+        env:
+          ARCH: ${{ inputs.arch || 'both' }}
+        run: |
+          set -euo pipefail
+          mapfile -t srcs < <(python3 scripts/repo-sync.py \
+            --config sources/repos.json --pilots sources/pilots.json sources)
+          [ "${#srcs[@]}" -gt 0 ] || { echo "sin fuentes opt-in" >&2; exit 1; }
+          for sid in "${srcs[@]}"; do
+            if [ "$ARCH" = both ]; then
+              for a in x86_64 aarch64; do
+                python3 scripts/repo-sources.py fetch --source "$sid" \
+                  --arch "$a" --out-dir fetch >/dev/null
+              done
+            else
+              python3 scripts/repo-sources.py fetch --source "$sid" \
+                --arch "$ARCH" --out-dir fetch >/dev/null
+            fi
+            echo "índice firmado verificado: $sid"
+          done
+      - name: Estados publicados firmados (repo-pilots)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p published
+          if gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
+              --dir published --clobber \
+              --pattern 'checkpoint-state-*.json' \
+              --pattern 'checkpoint-state-*.json.sig'
+          else
+            echo "Release repo-pilots aún no existe: todo se reporta como no publicado"
+          fi
+      - name: Deriva vs checkpoint publicado y lote acotado
+        id: detect
+        env:
+          ARCH: ${{ inputs.arch || 'both' }}
+          MAX_ENTRIES: ${{ inputs.max_entries || '1' }}
+          RUN_BUILD: ${{ inputs.build || 'false' }}
+          RUN_PUBLISH: ${{ inputs.publish || 'false' }}
+          MAX_PACKAGES: ${{ inputs.max_packages || '20' }}
+          MAX_SECONDS: ${{ inputs.max_seconds || '3600' }}
+          MAX_BYTES: ${{ inputs.max_bytes || '0' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/repo-sync.py \
+            --config sources/repos.json --pilots sources/pilots.json \
+            compare \
+            --fetch-dir fetch --published-dir published \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --arch "$ARCH" --max-entries "$MAX_ENTRIES" \
+            --max-packages "$MAX_PACKAGES" \
+            --max-seconds "$MAX_SECONDS" \
+            --max-bytes "$MAX_BYTES" \
+            --run-build "$RUN_BUILD" --run-publish "$RUN_PUBLISH" \
+            --out sync-report.json \
+            --github-output "$GITHUB_OUTPUT" \
+            --summary "$GITHUB_STEP_SUMMARY"
+      - name: Evidencia del análisis de sync
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-sync-report
+          if-no-files-found: ignore
+          path: sync-report.json
+
+  sync:
+    needs: detect
+    if: ${{ needs.detect.outputs.count != '0' && needs.detect.outputs.run_build == 'true' }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.detect.outputs.matrix) }}
+    uses: ./.github/workflows/repo-pilot.yml
+    with:
+      gate: ${{ matrix.gate }}
+      arch: ${{ matrix.arch }}
+      build: true
+      publish: ${{ needs.detect.outputs.run_publish == 'true' }}
+      mode: ${{ matrix.mode }}
+      partial: ${{ matrix.partial }}
+      max_packages: ${{ needs.detect.outputs.max_packages }}
+      max_seconds: ${{ needs.detect.outputs.max_seconds }}
+      max_bytes: ${{ needs.detect.outputs.max_bytes }}
+      retry_failed: false
+    secrets: inherit

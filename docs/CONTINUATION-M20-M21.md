@@ -1976,3 +1976,59 @@ personales.
   del sitio; Pages push `50715189791` (main `b84984c`) success, sitio 200 con
   el enlace, catálogos `hacking/aarch64` y `on-device/x86_64` 200.
   `tests.test_site` 16 OK.
+
+### M21 (sesión 22, corte 2026-12-21): automatización de sync incremental
+
+- **`scripts/repo-sync.py`** (nuevo):
+  - `sources`: lista las 9 fuentes Debian opt-in con `sync=true` y gate
+    piloto, ordenadas por prioridad (`termux-x11` → … → `termux-tur-*`);
+    excluye `termux-main` (lo cubre `catalog.yml`) y Pacman (`sync=false`).
+  - `compare`: lee `fetch/<fuente>/<arch>/meta.json` verificados y
+    `published/checkpoint-state-<fuente>-<arch>.json[.sig]`, valida la
+    firma ed25519 con `keys/catalog-metadata.pub.pem`, detecta estado
+    ausente, snapshot/índice distinto o `pending_active>0`, ordena por
+    prioridad y selecciona hasta `max_entries`; escribe `sync-report.json`,
+    salidas `GITHUB_OUTPUT`, resumen markdown y matriz de lote. Falla
+    cerrado ante meta no verificado/ausente, estado sin firma o con firma
+    inválida, o `source`/`arch` incoherente. `--run-publish` exige
+    `--run-build` y `--max-entries 1`.
+  - `mark-state`: tras exportar un lote, anota `plan_closure`,
+    `done_closure`, `pending_active`, `failed_active` y `sync_complete` en
+    `catalog-state-<arch>.json` (atómico) validando source/arch/snapshot/
+    índice; falla cerrado en incoherencias.
+- **`.github/workflows/repo-sync.yml`** (nuevo): `schedule` diario
+  (`43 4 * * *`) solo detección (fetch/verificación firmada de índices
+  opt-in por arquitectura, descarga de estados firmados de `repo-pilots`,
+  `compare`, artefacto `repo-sync-report` y resumen; no construye ni
+  publica). `workflow_dispatch` manual con `arch`, `max_entries`,
+  `build`, `publish`, `max_packages`, `max_seconds`, `max_bytes`; con
+  `build=true` llama como reusable a `repo-pilot.yml` (`secrets: inherit`,
+  `permissions: contents: write`, `max-parallel: 1`). Si publica, el
+  operador debe despachar `pages.yml`, esperar éxito y verificar narinfo
+  200 + NAR 206 antes del siguiente lote.
+- **`.github/workflows/repo-pilot.yml`**: añadido trigger `workflow_call`
+  con los mismos inputs/tipos que `workflow_dispatch` (que pasan de
+  `choice` a `string` para compatibilidad) y secretos `TERMUX_CACHE_SECRET_KEY`/
+  `TERMUX_CATALOG_METADATA_KEY`; validación de `arch`/`mode`; paso
+  `mark-state` tras exportar (incluido en el artefacto como
+  `out/sync-state-summary.json`). Se evita el dispatch cruzado entre
+  workflows con `GITHUB_TOKEN` y se conserva la secuencia Pages/verificación
+  entre lotes publicados.
+- **Tests**: `tests/test_repo_sync.py` (12 tests: selección/orden de
+  fuentes, lote acotado y diferido, `pending_active`, estado no publicado,
+  firma ausente/inválida, meta no verificado/ausente, estado incoherente,
+  restricciones de `publish`, `mark-state` pendiente/completo/error y
+  asserts estáticos de workflows). Suite focal
+  (`repo_sync`, `repo_sources`, `repo_pilot`, `pilot_checkpoint`,
+  `recover_main_inventory`, `site`): **89 tests OK**; YAML parsea con
+  ambos triggers e inputs idénticos.
+- **Límite conocido**: los `checkpoint-state-*.json` publicados existentes
+  no tienen `pending_active`; `compare` lo trata como 0 y solo detecta
+  deriva por snapshot/índice o estado no publicado. Las 156/274 filas
+  resolubles nuevas de TUR no se detectan como `pending_active` hasta que
+  un lote nuevo regenere el estado con `mark-state` o cambie el snapshot
+  upstream. El programado sigue siendo solo detección (sin auto-publicar ni
+  despachar Pages); validación en GitHub Actions del workflow pendiente al
+  cierre de esta sesión.
+- **Estado**: cambios locales commiteados/pendientes de push al corte;
+  estable sigue `v0.2.2-m20`; sin validación física aarch64 nueva (B6).

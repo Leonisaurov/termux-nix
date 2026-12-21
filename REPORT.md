@@ -470,3 +470,14 @@ indica:
   verificadas en ambas arquitecturas y 32 NAR (TUR extra) 206, 0 fallos;
   `docs/M21-SOURCES.md` publica fuentes/estabilidad/cobertura.
 - **Estado**: estable `v0.2.2-m20`; sin validación física aarch64 nueva.
+
+### M21 (sesión 22): automatización de sync incremental
+
+- `scripts/repo-sync.py` (detección de deriva por fuente/arch con estados
+  firmados, selección acotada por prioridad y anotación de pendientes
+  activos), `.github/workflows/repo-sync.yml` (schedule solo detección +
+  despacho manual que reutiliza `repo-pilot.yml`) y `repo-pilot.yml`
+  reutilizable (`workflow_call`, `mark-state`).
+- `tests/test_repo_sync.py` 12 tests; suite focal 89 OK; YAML válido.
+- **Estado**: estable `v0.2.2-m20`; validación de CI del workflow y
+  despacho manual de prueba pendientes; sin validación física aarch64 nueva.

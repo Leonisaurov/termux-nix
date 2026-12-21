@@ -8,14 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       gate:
-        description: "Gate piloto (sources/pilots.json)"
-        type: choice
-        options: [x11, glibc, root, tur, tur-continuous, tur-multilib, tur-on-device, tur-hacking, tur-nightly]
+        description: "Gate piloto (sources/pilots.json): x11, glibc, root, tur, tur-continuous, tur-multilib, tur-on-device, tur-hacking, tur-nightly"
+        type: string
         default: x11
       arch:
-        description: "Arquitectura"
-        type: choice
-        options: [x86_64, aarch64]
+        description: "Arquitectura: x86_64 o aarch64"
+        type: string
         default: x86_64
       build:
         description: "Construir y firmar el cierre del gate (Nix en el runner)"
@@ -27,8 +25,7 @@ on:
         default: false
       mode:
         description: "Alcance: gate (canarios) o full (todo el repo convertido)"
-        type: choice
-        options: [gate, full]
+        type: string
         default: gate
       partial:
         description: "Aislar paquetes corruptos y su cierre inverso (TUR) sin bloquear sanos"
@@ -50,6 +47,64 @@ on:
         description: "Reintentar paquetes fallidos en runs anteriores"
         type: boolean
         default: false
+  # Llamable desde repo-sync.yml (lote acotado de una fuente/arch por vez).
+  # Mismos ids/tipos que workflow_dispatch para que `inputs.*` sea idéntico.
+  workflow_call:
+    inputs:
+      gate:
+        description: "Gate piloto"
+        required: true
+        type: string
+      arch:
+        description: "Arquitectura"
+        required: false
+        type: string
+        default: x86_64
+      build:
+        description: "Construir y firmar"
+        required: false
+        type: boolean
+        default: false
+      publish:
+        description: "Firmar catálogo y publicar en repo-pilots"
+        required: false
+        type: boolean
+        default: false
+      mode:
+        description: "gate o full"
+        required: false
+        type: string
+        default: gate
+      partial:
+        description: "Aislar corruptos y su cierre inverso"
+        required: false
+        type: boolean
+        default: false
+      max_packages:
+        description: "Paquetes máximos del lote"
+        required: false
+        type: string
+        default: "20"
+      max_seconds:
+        description: "Presupuesto de tiempo por ejecución (0 = sin límite)"
+        required: false
+        type: string
+        default: "0"
+      max_bytes:
+        description: "Presupuesto de exportación (0 = sin límite)"
+        required: false
+        type: string
+        default: "0"
+      retry_failed:
+        description: "Reintentar fallidos"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      TERMUX_CACHE_SECRET_KEY:
+        required: false
+      TERMUX_CATALOG_METADATA_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -67,6 +122,14 @@ jobs:
         id: cfg
         run: |
           set -euo pipefail
+          case "${{ inputs.arch }}" in
+            x86_64|aarch64) ;;
+            *) echo "arquitectura inválida: ${{ inputs.arch }}" >&2; exit 1 ;;
+          esac
+          case "${{ inputs.mode }}" in
+            gate|full) ;;
+            *) echo "mode inválido: ${{ inputs.mode }} (gate|full)" >&2; exit 1 ;;
+          esac
           python3 scripts/repo-sources.py validate
           src=$(python3 - "${{ inputs.gate }}" <<'PY'
           import json, sys
@@ -506,6 +569,18 @@ jobs:
           sha256sum "repos/$src/catalog-$arch.tsv" > "repos/$src/catalog-$arch.tsv.sha256"
           cat "repos/$src/catalog-$arch.tsv"
 
+      - name: Anotar pendientes activos en el estado (sync incremental)
+        run: |
+          set -euo pipefail
+          arch="${{ inputs.arch }}"
+          python3 scripts/repo-sync.py mark-state \
+            --plan plan.json \
+            --done "out/catalog-done-$arch.tsv" \
+            --failed "out/catalog-failed-$arch.tsv" \
+            --state "out/catalog-state-$arch.json" \
+            --arch "$arch" \
+            --out out/sync-state-summary.json
+
       - name: Verificar firma de la caché nueva (solo publish)
         if: ${{ inputs.publish }}
         run: |
@@ -591,6 +666,7 @@ jobs:
             out/catalog-done-${{ inputs.arch }}.tsv
             out/catalog-failed-${{ inputs.arch }}.tsv
             out/catalog-state-${{ inputs.arch }}.json
+            out/sync-state-summary.json
             out/cache/**
             out/work/select-summary.json
             out/work/metrics-phases.tsv

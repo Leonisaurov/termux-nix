@@ -72,6 +72,32 @@ la evidencia y los límites se registran en
   `electron`, `0ad`): se construirán en lotes acotados con presupuesto,
   sin duplicar repos completos ni tocar lo ya publicado.
 
+## Sincronización incremental (detección y lote acotado)
+
+- `.github/workflows/repo-sync.yml` corre a diario (`43 4 * * *`) en modo
+  **solo detección**: descarga los índices firmados de las 9 fuentes Debian
+  opt-in con `sync=true`, descarga los estados firmados
+  `checkpoint-state-<fuente>-<arch>.json` del Release `repo-pilots` (si
+  existe) y compara snapshot, `index_sha256` y `pending_active`. Nunca
+  construye ni publica por sí solo; publica el artefacto `repo-sync-report`
+  y un resumen en la ejecución.
+- `.github/workflows/repo-pilot.yml` es reutilizable (`workflow_call`) y
+  anota `plan_closure`/`done_closure`/`pending_active`/`failed_active`/
+  `sync_complete` en el estado firmado (`scripts/repo-sync.py mark-state`).
+- Despacho manual de `repo-sync.yml` con `build=true` selecciona como mucho
+  `max_entries=1` entrada cambiada por prioridad (`termux-x11` → … →
+  `termux-tur-*`), en una arquitectura o en ambas (matriz `max-parallel: 1`)
+  y llama a `repo-pilot.yml` con presupuesto `max_packages`/`max_seconds`/
+  `max_bytes`. `publish=true` exige `build=true` y `max_entries=1`; tras
+  publicar hay que despachar `pages.yml`, esperar éxito y verificar narinfo
+  200 + NAR 206 antes del siguiente lote (no se despacha Pages desde
+  `repo-sync.yml`). `termux-main` (vía `catalog.yml`) y Pacman
+  (`sync=false`) quedan fuera del flujo.
+- Fail-closed: índice no verificado o ausente, estado sin firma o con firma
+  ed25519 inválida, o estado con `source`/`arch` incoherente abortan la
+  comparación con código != 0; nunca se edita un hash ni se usa
+  `require-sigs=false`.
+
 ## Verificación rápida
 
 ```bash
