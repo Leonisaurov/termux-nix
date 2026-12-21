@@ -189,8 +189,12 @@ jobs:
   sync:
     needs: detect
     if: ${{ needs.detect.outputs.count != '0' && needs.detect.outputs.run_build == 'true' }}
+    # El flujo reutilizable incluye publish->pages->verify; el job llamador
+    # debe conceder los permisos que ese flujo puede necesitar.
     permissions:
       contents: write
+      pages: write
+      id-token: write
     strategy:
       fail-fast: false
       max-parallel: 1
