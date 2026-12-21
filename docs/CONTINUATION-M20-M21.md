@@ -2373,3 +2373,15 @@ personales.
   (php7, php7.2/apache/fpm/pgsql, python 3.13/ensurepip-wheels/
   cryptography/brotli, libgd, pybind11, ppsspp, photocraft, pdfcraft,
   pulsar/static, pingus, pencil).
+- **Run `50782503739` (lote #9 TUR aarch64, `retry_failed=true`)**: **success**
+  completo. Catálogo firmado **530 filas** (+14), inventario **571 paths**
+  (+14 sin remociones), `done_closure=530`, `failed_active=6`
+  (`openssl`/`openssl-static`/`openssl-tool` intento 3, `prefetch-failed`,
+  `next_retry_at=2026-12-21T11:02:04Z`; `astrometry.net`/`-static`
+  `transient:dep-blocked` por `python-fitsio`; `python-fitsio`
+  `prefetch-failed` intento 1, `next_retry_at=2026-12-21T10:47:04Z`),
+  `failed_permanent=0`, `pending_active=114`, `sync_complete=false`,
+  snapshot `d9c7057b…`. Firmas ed25519 OK y **14/14** paths nuevos
+  verificados narinfo 200 + NAR 206 (python-opengl, kivy, numpy/static,
+  pandas, optree, ply, hf-xet, pillow, future, ml-dtypes, h5py,
+  mitmproxy-wireguard, polars-runtime-32).
