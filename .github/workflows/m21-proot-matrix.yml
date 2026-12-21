@@ -165,6 +165,22 @@ jobs:
             test -f "$f" || { echo "FAIL: falta $f" >&2; exit 1; }
           done
 
+      - name: Enable runner unprivileged user namespaces (host capability for ns backend)
+        run: |
+          set -euo pipefail
+          # Ubuntu 24.04 restringe user namespaces sin privilegios vía AppArmor.
+          # Esto habilita SOLO la capacidad del host que necesita el backend ns;
+          # no se desactiva ningún perfil seccomp/SELinux de Android ni se
+          # relaja ninguna aserción de la matriz.
+          restrict="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)"
+          if [ "$restrict" != "0" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          if ! unshare --user --map-root-user --mount -- true; then
+            echo "FAIL: el runner no permite unprivileged user namespaces; ns-fast no puede validarse" >&2
+            exit 1
+          fi
+
       - name: Provision x86_64 rootfs (fail closed on unprivileged userns)
         run: |
           set -euo pipefail
