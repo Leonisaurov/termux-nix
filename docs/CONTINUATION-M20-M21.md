@@ -1955,5 +1955,7 @@ personales.
   `termux-tur/moarvm`) y `termux-tur-hacking#aircrack-ng` (deps cruzadas
   `termux-root` y `termux-tur`), con el mismo cliente del checkout.
   Run `50714719231` despachado; resultado pendiente.
-- **Estado de Pages post-fix**: run push `50714627848` (main `4d5db4c`);
-  pendiente de verificar el nuevo guard antes de darlo por validado.
+- **Pages post-fix verificado**: run push `50714627848` (main `4d5db4c`)
+  success; pasó el paso "No desplegar con un generador obsoleto" y
+  desplegó `4d5db4c`; `hacking` y `on-device` (x86_64/aarch64) validados y
+  servidos 200; NAR 206 comprobado.
