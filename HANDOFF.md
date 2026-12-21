@@ -998,8 +998,14 @@ guía web: `site/index.html`
   catálogo firmado de `repo-pilots` no valida fail-closed (no omite la
   fuente); `pages.yml` rechaza desplegar si el generador difiere de
   `origin/main` (run rezagado con commit viejo). Tests `test_site` 16 OK.
-- **AVD repofull cross-source (`42d2961`)**: añade `on-device#nqp` y
-  `hacking#aircrack-ng` al flujo `mode=repofull`; run `50714719231`
-  pendiente de resultado.
+- **AVD repofull cross-source (`42d2961`) VALIDADO**: run `50714719231`
+  (AVD x86_64 4 KiB) success en 8m4s; los 5 flujos `repofull` (`xeyes`,
+  `btop`, `glibc`, `nqp`, `aircrack-ng`) con `FAILS=0`, incluidas las
+  deps cruzadas de `on-device` (`termux-tur/moarvm`) y `hacking`
+  (`termux-root` + `termux-tur`). Fail-closed de kernel/logcat OK.
+- **Verificador M21**: `scripts/m21-verify-pages.py` + evidencia
+  `docs/evidence/m21-sources-2026-12-21.json` (10 fuentes publicadas,
+  firmas de catálogo/inventario OK, 32 NAR 206, 0 fallos); `test_site`
+  17 OK. `docs/M21-SOURCES.md` documenta estabilidad y publicación.
 - **Límite**: sigue sin validación Android/aarch64 real del teléfono (B6
   desconectado); estable `v0.2.2-m20` intacto.

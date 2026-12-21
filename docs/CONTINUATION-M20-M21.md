@@ -1960,6 +1960,13 @@ personales.
   desplegó `4d5db4c`; `hacking` y `on-device` (x86_64/aarch64) validados y
   servidos 200; NAR 206 comprobado.
 
+- **Verificador reproducible de fuentes M21**:
+  `scripts/m21-verify-pages.py` verifica firmas de catálogo e inventario
+  (ed25519 + `cache-inventory.py`) de las 10 fuentes Debian `sync=true` en
+  ambas arquitecturas y comprueba narinfo 200/NAR 206 de los NAR del cierre
+  de las 5 fuentes TUR extra (32 paths); fail-closed con código != 0.
+  Evidencia `docs/evidence/m21-sources-2026-12-21.json`: 10/10 fuentes
+  publicadas, 32 NAR comprobados, 0 fallos. `tests.test_site` 17 OK.
 - **Docs/Pages por fuente y estabilidad (prioridad 7)**:
   `docs/M21-SOURCES.md` documenta las 10 fuentes Debian (estabilidad, sync,
   prioridad, `allowed_dependencies`), las 7 Pacman `sync=false`, el estado

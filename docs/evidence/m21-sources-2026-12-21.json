@@ -1,0 +1,461 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-21T02:38:50Z",
+  "base_url": "https://leonisaurov.github.io/termux-nix",
+  "stable_release_note": "Evidencia de fuentes M21 publicadas; la release estable sigue siendo la del pin más reciente y no se modifica aquí.",
+  "full_nar_sources": [
+    "termux-tur-continuous",
+    "termux-tur-hacking",
+    "termux-tur-multilib",
+    "termux-tur-nightly",
+    "termux-tur-on-device"
+  ],
+  "sources": [
+    {
+      "source": "termux-main",
+      "stability": "stable",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/x86_64/catalog.tsv",
+          "catalog_sha256": "73c7ab519489fb12c1cca2882492ef423464eb6c8db2f41c9115fdf0177e3a1e",
+          "rows": 3067,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "2189f0d0114bfbfc2f1b2aa6cac12c0e034b7ec18572ba0ac2c05b90a2798364",
+            "signature_ok": true,
+            "count": 5347,
+            "index_sha256": "6c3a6ea64e8728f5a87326aca85f729e218267110625e5b9416b5bb6583694e0",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/x86_64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/aarch64/catalog.tsv",
+          "catalog_sha256": "5588fe942eacb458e9b720898fd9e6315a32a964a3b3743406e3035ee7ce978a",
+          "rows": 3072,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "265eba25ba829b7174a49c628051dc0edb752d462e319217d4f62bd8ad4e60f8",
+            "signature_ok": true,
+            "count": 5345,
+            "index_sha256": "89ddf0846635008583a5e7c5d127e9ea95bff07cc70e9db73017527dc67332a3",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/aarch64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-x11",
+      "stability": "stable",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-x11/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-x11/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "6bfa086d4cf92d34dac2be0e112c0171becdb45ec07d9b486d3a96de6367232e",
+          "rows": 1198,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "edc05f8164e774e96c77586469c97b7983f360fe278d2ea0383c0253e050f03b",
+            "signature_ok": true,
+            "count": 1360,
+            "index_sha256": "b1406fdd87b085e106ce9a6c0c1e1f46c5b3019cb7dcc6677937ad604d5e0177",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-x11/x86_64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-x11/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-x11/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "13ea79da873091c8e2b697e2f281f89dd1c1b654debbdc33f54e11942dac6990",
+          "rows": 1204,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "8e86710f3cb6721e3216c60d737a94d172cb017551af2cd26a8e18d83cc25f17",
+            "signature_ok": true,
+            "count": 1372,
+            "index_sha256": "4b2147322f46808990a9cd24763d238cc7ad7b1d852f59a4f44407f4dbeab413",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-x11/aarch64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-glibc",
+      "stability": "stable",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "ecaa75c6ec8725a294a1edf3cf74715bf982dfef7287cf1c063357f19da8dc18",
+          "rows": 407,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "4cd81b07e191c772aabb47062f555a5ec04e18dbabd19b354f9c4b62a72ead2a",
+            "signature_ok": true,
+            "count": 407,
+            "index_sha256": "abecf1d2eccf128a13ea4f80bb9cfabfca04aabc98fbba2d37de97ea2a3ba9a2",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/x86_64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "ccedbd32b69a725686968e0336416ad904e667e68116c4983ef3275ce6027e1f",
+          "rows": 408,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "87c3506401f966709afb05c1810b4bc4f5db1ddaa58b1e5c36678a0383dbdfe9",
+            "signature_ok": true,
+            "count": 459,
+            "index_sha256": "3c515e4371070f6261c85e7e20956727f7ab888f265bea12c3a430bc440b8c3c",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-root",
+      "stability": "stable",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-root/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-root/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "34c37328dc949631f6e1e27f43117f1d8fb0ad3c75cf7d03a0d0293f750ba286",
+          "rows": 96,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "99f73dbb7a7abbb628cb12ddbe2a59aa9bca5f33117626ab558d8c4010ac9829",
+            "signature_ok": true,
+            "count": 104,
+            "index_sha256": "67ff853bb833c6e4177f2452d92a75dad2b59d676989a674bea64f33c6b349b3",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-root/x86_64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-root/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-root/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "01f862e05079817f9a42033eb8abb0bb0935addf0348bfed44d485d0edfd2acc",
+          "rows": 96,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "e36146fb643977b4d959f2ad7447836fcea046bb0e4075697769d86344527cbb",
+            "signature_ok": true,
+            "count": 260,
+            "index_sha256": "4a50956b6d3b2502efb551c237a552241383531939723703ec38f849e6dbe33c",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-root/aarch64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-tur",
+      "stability": "community",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "03d72e092330a59483ff8764175aafd4cd1a3ee1c972a1b61c1c00e429cb4cdc",
+          "rows": 487,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "af9ffbbf1045ca60b24c1965137bd9f397979e3f5a0c071b04a9c86bc2b884ba",
+            "signature_ok": true,
+            "count": 591,
+            "index_sha256": "3adc577541133b4bfb751a4b3ea39a2023f42f350736c6183158b547d2bc691a",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/x86_64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "3f0392fb4f93c28fd2c6d0d81ba4f65cf761afb07c50fb846e9c1fcd5c120780",
+          "rows": 377,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "8e9f4bd73f1680182ef52f614cffb8dbf363ea4144fb682d9be4f32c1853ad44",
+            "signature_ok": true,
+            "count": 422,
+            "index_sha256": "c83cd12f4d3d9710616af94589115e304c153df16103cb81437f82eb1af112e7",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur/aarch64/inventory.json",
+            "narinfos_checked": 0,
+            "nars_checked": 0
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-tur-on-device",
+      "stability": "community",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-on-device/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-on-device/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "aea8ed35c3c533ce0fe458f88437ddc35889ce2d4838ec90c0d81ea05ed52893",
+          "rows": 3,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "c8ddcf243d36aca9a8218a601fa239548570bc02b813ead9072767efc21100c0",
+            "signature_ok": true,
+            "count": 3,
+            "index_sha256": "660e7358cabfc87d3f62d778ac1d29283c2fd883291dac55f112b1bdf1a7811f",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-on-device/x86_64/inventory.json",
+            "narinfos_checked": 3,
+            "nars_checked": 3,
+            "nars_bad": []
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-on-device/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-on-device/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "1c3d2f3d225981c7dea146c7e6d670b460392d33108b8e0ad2cbf26c536863e6",
+          "rows": 3,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "dda6cea5daba17b6158f931f8914b4d8b6ceab935e3b54d6d7c06a93b9d0629d",
+            "signature_ok": true,
+            "count": 3,
+            "index_sha256": "1722221827ba3410f42e2d20a8baa5731c7de064f1158128b9462fa2217af083",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-on-device/aarch64/inventory.json",
+            "narinfos_checked": 3,
+            "nars_checked": 3,
+            "nars_bad": []
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-tur-continuous",
+      "stability": "experimental",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-continuous/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-continuous/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "a70bc05608878ab42eff111de8a61d331d3bd661039ce0eeec2fe0c9c401b666",
+          "rows": 1,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "62094814f1a088cc2237a1e3e9192bf4651a0f93d9f8d850794f73ceae390413",
+            "signature_ok": true,
+            "count": 1,
+            "index_sha256": "37b722c840823154e256d1c1d346b7e03d5491864e6a5a47a0fba338df7ee3ee",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-continuous/x86_64/inventory.json",
+            "narinfos_checked": 1,
+            "nars_checked": 1,
+            "nars_bad": []
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-continuous/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-continuous/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "dfd511369a5ef22ef285453f4c1fb32daa4c1a5586ea0bb9781d9239d19f7de9",
+          "rows": 1,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "081377cf667248faab59a88f2a0baf9351e3771ee5d08420cce929c4ac22898e",
+            "signature_ok": true,
+            "count": 1,
+            "index_sha256": "22f129f957b2cead525a095323c50f0fdeb46f2b610324b93046322250eead49",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-continuous/aarch64/inventory.json",
+            "narinfos_checked": 1,
+            "nars_checked": 1,
+            "nars_bad": []
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-tur-multilib",
+      "stability": "experimental",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-multilib/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-multilib/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "cd2a835a404ad10b8e77739e5f29e0bb41257382b21c04fb9385d0b96eda89c2",
+          "rows": 9,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "562e749b28a4fef88abf1e60b805a89cf8299c351b887f4040d043304418ec3f",
+            "signature_ok": true,
+            "count": 9,
+            "index_sha256": "83ae8d23fb31301dd37aa6d66386c62e3b7612a9b47c3344af7a8f2af0517c13",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-multilib/x86_64/inventory.json",
+            "narinfos_checked": 9,
+            "nars_checked": 9,
+            "nars_bad": []
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-multilib/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-multilib/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "79bcb50c33b0dfe06225e39dcaa947a0a9955dd80551dc364cb2bd1befeba6aa",
+          "rows": 9,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "898115333db78aa2ebe94b7469ca6be82e1f08382cf8bc90ff577901d3292558",
+            "signature_ok": true,
+            "count": 9,
+            "index_sha256": "e6c008bb7fc9bdf29d6190d98a4589650436ceb41279881e5204fcc70295bfbd",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-multilib/aarch64/inventory.json",
+            "narinfos_checked": 9,
+            "nars_checked": 9,
+            "nars_bad": []
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-tur-hacking",
+      "stability": "experimental",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-hacking/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-hacking/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "6430935c3112babcb2609395f3d967d235c32594f39ce383a3b6e4360d41248c",
+          "rows": 2,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "f677a22ef2639e8d39407d666a10dcd496482a9a86dffc09392064b5431a2bba",
+            "signature_ok": true,
+            "count": 2,
+            "index_sha256": "d9b1a137a9c3cacd0ff5fe92d7b01261d9e2e6ed7c61fcda2d89bf94e8a337c7",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-hacking/x86_64/inventory.json",
+            "narinfos_checked": 2,
+            "nars_checked": 2,
+            "nars_bad": []
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-hacking/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-hacking/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "b864a2b313c0345abae0c79c0bdc93c277286244a9b61fe184907f01b3318573",
+          "rows": 2,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "36b578696b90d2992ff3d85bd906d1c1dd922240a22648cc193ab6accbc55434",
+            "signature_ok": true,
+            "count": 2,
+            "index_sha256": "41eb49019a26f8470b9b35f3da30379d6d7e24a7a2099bc04b61894e0a7dbabb",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-hacking/aarch64/inventory.json",
+            "narinfos_checked": 2,
+            "nars_checked": 2,
+            "nars_bad": []
+          }
+        }
+      }
+    },
+    {
+      "source": "termux-tur-nightly",
+      "stability": "experimental",
+      "sync": true,
+      "arches": {
+        "x86_64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-nightly/x86_64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-nightly/x86_64/catalog-x86_64.tsv",
+          "catalog_sha256": "0219f7f4fe443dc6ef163e4ca801ca687375c45444425625478c693d6dfeca83",
+          "rows": 1,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "964da9f403532c472ed9511a00b7012fc96d8c9f9a2b1f31268ab9a420ce25fa",
+            "signature_ok": true,
+            "count": 1,
+            "index_sha256": "92fb7f918c7662a867ddd0c8cc2da3207d02f9ed8999aea4c6e32feecef33b80",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-nightly/x86_64/inventory.json",
+            "narinfos_checked": 1,
+            "nars_checked": 1,
+            "nars_bad": []
+          }
+        },
+        "aarch64": {
+          "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-nightly/aarch64",
+          "published": true,
+          "catalog_url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-nightly/aarch64/catalog-aarch64.tsv",
+          "catalog_sha256": "08d06d6e7bd76930d5e6c0d5325d1ad572925992b2467cf76e8ce9f545d4f495",
+          "rows": 1,
+          "catalog_signature_ok": true,
+          "inventory": {
+            "available": true,
+            "sha256": "11a19fc0d90f1cac8658a4a804ff9a89a7da8a1c423bcca386c3f1a6bbe5a107",
+            "signature_ok": true,
+            "count": 1,
+            "index_sha256": "9a222cf09f35188f5fbb0ac2759e306d13511b32c509c977346dc8455eaab253",
+            "url": "https://leonisaurov.github.io/termux-nix/cache/repos/termux-tur-nightly/aarch64/inventory.json",
+            "narinfos_checked": 1,
+            "nars_checked": 1,
+            "nars_bad": []
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "sources": 10,
+    "published_sources": 10,
+    "nars_checked": 32,
+    "failures": []
+  }
+}

@@ -461,6 +461,12 @@ indica:
 - **Guardas (`4d5db4c`)**: un catálogo firmado inválido aborta el árbol de
   Pages en vez de omitirse; un run cuyo generador difiere de `origin/main`
   no despliega. `tests.test_site` 16 OK.
-- **AVD repofull**: `42d2961` añade validación de cierre cruzado
-  `on-device#nqp` y `hacking#aircrack-ng`; run `50714719231` en curso.
+- **AVD repofull cross-source VALIDADO**: run `50714719231` success
+  (8m4s); 5 flujos `FAILS=0` (`xeyes`, `btop`, `glibc`,
+  `on-device#nqp`, `hacking#aircrack-ng`) con deps cruzadas resueltas
+  desde Pages y sin fallos de kernel/logcat.
+- **Verificación M21 reproducible**: `scripts/m21-verify-pages.py` +
+  `docs/evidence/m21-sources-2026-12-21.json`: 10/10 fuentes firmadas
+  verificadas en ambas arquitecturas y 32 NAR (TUR extra) 206, 0 fallos;
+  `docs/M21-SOURCES.md` publica fuentes/estabilidad/cobertura.
 - **Estado**: estable `v0.2.2-m20`; sin validación física aarch64 nueva.

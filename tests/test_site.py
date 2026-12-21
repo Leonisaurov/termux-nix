@@ -431,6 +431,17 @@ class SitePublicationTests(unittest.TestCase):
         self.assertNotIn(
             'no valida fail-closed; no se publica su catálogo', script)
 
+    def test_verificador_m21_fail_closed(self):
+        script = (ROOT / "scripts" / "m21-verify-pages.py").read_text(
+            encoding="utf-8")
+        self.assertIn("catalog_signature_ok", script)
+        self.assertIn("signature_ok", script)
+        self.assertIn("verify_openssl", script)
+        self.assertIn("nars_bad", script)
+        self.assertIn("if failures:", script)
+        self.assertIn("return 1", script)
+        self.assertIn("\"Range\": \"bytes=0-31\"", script)
+
     def test_pages_workflow_valida_y_mantiene_rutas(self):
         workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("tests.test_site", workflow)
