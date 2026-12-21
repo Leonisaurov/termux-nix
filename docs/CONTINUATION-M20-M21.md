@@ -2350,3 +2350,13 @@ personales.
   mongodb, notmuch, megaglest, nodejs 18/20/22/24, mongodb-compass,
   netron, neverball, libgmime, moviebox-tui, mockoon, naev, code-server,
   mrrescue).
+- **Run `50778538997` (lote #7 TUR aarch64)**: **success** completo.
+  Catálogo firmado **499 filas** (+17), inventario **539 paths** (+19 sin
+  remociones), `done_closure=499`, `failed_active=3` (`failed_recoverable=3`,
+  `failed_permanent=0`, `next_retry_at=2026-12-21T10:23:00Z`),
+  `pending_active=148`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **19/19** paths nuevos verificados narinfo 200 +
+  NAR 206 (partialzip, nodejs 12/16, opencv, openclonk,
+  openssl1.1/tool/static, octave/octave-x/octave-static/octave-x-static,
+  osmesa-zink, graphicsmagick, nub, openarena, ograph-rs, openimageio,
+  pacutils).

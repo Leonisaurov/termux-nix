@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (482 filas, 168 pendientes sobre cierre 650; `failed_active=0`; zlib/zlib-static aislados por `known_bad` upstream 404) |
+| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (499 filas, 148 pendientes y 3 fallidos transitorios sobre cierre 650; zlib/zlib-static aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -162,6 +162,11 @@ estable.
   **482 filas**, inventario **520 paths** (+22), `done_closure=482`,
   `failed_active=0`, `pending_active=168`, `sync_complete=false`; firmas
   OK y 22/22 paths nuevos narinfo 200 + NAR 206.
+- Estado TUR aarch64 tras el lote #7 `50778538997`: **success**, catálogo
+  **499 filas**, inventario **539 paths** (+19), `done_closure=499`,
+  `failed_active=3` (transitorios, `next_retry_at=2026-12-21T10:23:00Z`),
+  `pending_active=148`, `sync_complete=false`; firmas OK y 19/19 paths
+  nuevos narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -172,8 +177,9 @@ estable.
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
 - TUR estable x86_64 quedó completo (644/644 filas, 741 paths
-  verificados). TUR aarch64 tiene 168 filas pendientes sobre un cierre de
-  650 (publicadas 482), incluyendo paquetes grandes
+  verificados). TUR aarch64 tiene 151 filas restantes sobre un cierre de
+  650 (publicadas 499: 148 pendientes + 3 transitorios), incluyendo
+  paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
   de la exportación), sin duplicar repos completos ni tocar lo ya
