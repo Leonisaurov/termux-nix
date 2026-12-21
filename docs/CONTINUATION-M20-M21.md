@@ -2406,3 +2406,21 @@ personales.
   Firmas ed25519 OK y **17/17** paths nuevos verificados narinfo 200 +
   NAR 206 (python-is-python3.10/11/12/13, python3.10/11/12/13 +
   tkinter/static, yt-dlp).
+- **Run `50788647210` (lote #12 TUR aarch64)**: **success** completo.
+  Catálogo firmado **587 filas** (+20), inventario **629 paths** (+20 sin
+  remociones), `done_closure=587`, `failed_active=3` (openssl/static/tool
+  aún `transient:unknown` en el estado de este run), `pending_active=60`,
+  `sync_complete=false`, snapshot `d9c7057b…`. Firmas ed25519 OK y
+  **20/20** paths nuevos verificados narinfo 200 + NAR 206 (python3.7/
+  3.8/3.9 + static/tkinter/is-python, quakespasm, librequake, recoil,
+  rebuild-detector, rawtherapee, redeclipse, redisinsight, responsibly).
+- **Causa raíz de openssl y corrección (`ced631e`)**: los `.deb` de
+  TUR aarch64 `openssl`/`openssl-static`/`openssl-tool` `1:3.5.2` dan
+  HTTP 404 upstream (el índice TUR los declara, el Release `0.1` solo
+  publica `3.0.3-1`). `build-catalog.sh` no pasaba `--prefetch-metrics`
+  a `isolate-prefetch-failures.py`, por lo que el `permanent:http-404`
+  real de `prefetch-debs.py` se registraba como `transient:unknown`.
+  Corregido el paso de métricas y añadidos los 3 hashes exactos a
+  `known_bad` de TUR (misma política que zlib: caduca si upstream corrige
+  índice/versión; sin editar hashes). Tests unitarios 32/32 OK. El cierre
+  TUR aarch64 pasa de 650 a 647 al excluir los 3 canarios openssl.
