@@ -172,29 +172,71 @@ jobs:
           export NIX_CONF_DIR=$RUNNER_TEMP/nix-conf
           nix-store --init
 
-      - name: Generar flake desde el catálogo publicado
+      - name: Generar flake desde el snapshot publicado
         run: |
           set -euo pipefail
           PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages-$ARCH" \
-            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
-          bash scripts/verify-termux-index.sh "$ARCH" "$RUNNER_TEMP/Packages-$ARCH" \
-            "$RUNNER_TEMP/verify-index-$ARCH" >/dev/null
-          mkdir -p "$RUNNER_TEMP/catalog-meta"
-          python3 scripts/termux-apt-to-nix.py \
-            --index "$RUNNER_TEMP/Packages-$ARCH" --arch "$ARCH" --all \
-            --out-dir "$RUNNER_TEMP/catalog-meta" >/dev/null
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog.tsv" "$PAGES_URL/cache/$ARCH/catalog.tsv"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog.tsv.sig" "$PAGES_URL/cache/$ARCH/catalog.tsv.sig"
+          # El índice APT en vivo deriva del snapshot congelado; el flake se
+          # genera reutilizando catalog.json del flake inmutable del snapshot
+          # (mismo criterio que publish con REUSE_FLAKE_TAR), verificando
+          # firma y sha256 contra snapshot.json firmado.
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/snapshot.json" \
+            "$PAGES_URL/cache/$ARCH/snapshot.json"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/snapshot.json.sig" \
+            "$PAGES_URL/cache/$ARCH/snapshot.json.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/snapshot.json" -sigfile "$RUNNER_TEMP/snapshot.json.sig" >/dev/null
+          SNAPSHOT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["snapshot"])' \
+            "$RUNNER_TEMP/snapshot.json")
+          FLAKE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/catalog-snapshots/flake-$ARCH-$SNAPSHOT.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" "$FLAKE_URL"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz.sig" \
+            "$FLAKE_URL.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
+            -sigfile "$RUNNER_TEMP/base-flake-$ARCH.tar.gz.sig" >/dev/null
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog.tsv" \
+            "$PAGES_URL/cache/$ARCH/catalog.tsv"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/catalog.tsv.sig" \
+            "$PAGES_URL/cache/$ARCH/catalog.tsv.sig"
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
             -in "$RUNNER_TEMP/catalog.tsv" -sigfile "$RUNNER_TEMP/catalog.tsv.sig" >/dev/null
+          python3 - "$RUNNER_TEMP/snapshot.json" "$RUNNER_TEMP/catalog.tsv" \
+            "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" <<'PY'
+          import hashlib, json, sys
+          snap = json.load(open(sys.argv[1]))
+          comps = snap["components"]
+          for name, path in (("catalog.tsv", sys.argv[2]),
+                             ("termux-flake.tar.gz", sys.argv[3])):
+              data = open(path, "rb").read()
+              if (hashlib.sha256(data).hexdigest() != comps[name]["sha256"]
+                      or len(data) != comps[name]["size"]):
+                  raise SystemExit(
+                      f"{name} no coincide con snapshot.json firmado")
+          print("snapshot", snap["snapshot"], "catalog.tsv y flake verificados")
+          PY
+          echo '{}' > "$RUNNER_TEMP/packages-unused.json"
           python3 scripts/gen-flake.py \
-            --packages-json "$RUNNER_TEMP/catalog-meta/packages.json" \
+            --packages-json "$RUNNER_TEMP/packages-unused.json" \
             --catalog-tsv "$RUNNER_TEMP/catalog.tsv" \
+            --reuse-flake-tar "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
             --arch "$ARCH" \
             --out-dir "$RUNNER_TEMP/termux-flake" \
             --generated "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --report "$RUNNER_TEMP/flake-report.json"
+          python3 - "$RUNNER_TEMP/flake-report.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          if (not report.get("reusedFlakeCatalog")
+                  or report.get("skipped") != 0
+                  or report.get("packages", 0) <= 0):
+              raise SystemExit(
+                  "flaker base incompleto o no reutilizado: "
+                  f"skipped={report.get('skipped')} "
+                  f"packages={report.get('packages')} "
+                  f"reused={report.get('reusedFlakeCatalog')}")
+          print("flake base reutilizado:", report["packages"], "paquetes, skipped=0")
+          PY
           python3 - "$RUNNER_TEMP/termux-flake/catalog.json" <<'PY'
           import json, sys
           data = json.load(open(sys.argv[1]))
