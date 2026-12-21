@@ -425,12 +425,20 @@ class SitePublicationTests(unittest.TestCase):
         self.assertIn('for other_dir in "$dest"/cache/repos/*/"$arch"', script)
         self.assertIn('fallback_args+=(--fallback-dir "$other_dir")', script)
         self.assertIn('"${fallback_args[@]}"', script)
+        # Un catálogo firmado que no valida aborta el árbol completo: no se
+        # omite la fuente (evita pisar el Pages vigente con un árbol parcial).
+        self.assertIn('no valida fail-closed; se aborta el despliegue', script)
+        self.assertNotIn(
+            'no valida fail-closed; no se publica su catálogo', script)
 
     def test_pages_workflow_valida_y_mantiene_rutas(self):
         workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("tests.test_site", workflow)
         self.assertIn("scripts/site-data.py", workflow)
         self.assertIn("scripts/build-pages-tree.sh", workflow)
+        # Runs que despiertan tarde con un commit viejo no despliegan.
+        self.assertIn("No desplegar con un generador obsoleto", workflow)
+        self.assertIn("git diff --quiet origin/main", workflow)
 
 
 if __name__ == "__main__":

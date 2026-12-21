@@ -315,7 +315,12 @@ for src in "${sources[@]}"; do
       cp -a "$stage"/. "$dest/cache/repos/$src/$arch"/
       echo "pages: cache/repos/$src/$arch con catálogo firmado y caché validada: $(cat "$tmp/validate-$src-$arch.json")" >&2
     else
-      echo "pages: AVISO: caché de $src/$arch no valida fail-closed; no se publica su catálogo: $(cat "$tmp/validate-$src-$arch.err")" >&2
+      # Fail-closed de publicación: un catálogo firmado presente en
+      # repo-pilots que no valida NO se omite en silencio (omitirlo pisaría
+      # el despliegue anterior y dejaría de servir la fuente). Se aborta el
+      # árbol completo para conservar el último Pages válido.
+      echo "pages: ERROR: caché de $src/$arch no valida fail-closed; se aborta el despliegue: $(cat "$tmp/validate-$src-$arch.err")" >&2
+      exit 1
     fi
   done
 done

@@ -34,6 +34,19 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: No desplegar con un generador obsoleto
+        run: |
+          set -euo pipefail
+          # Un run que despertó tarde desde un commit viejo (cola fantasma)
+          # no debe pisar el Pages actual con un generador anterior.
+          git fetch --depth=1 origin main
+          for f in scripts/build-pages-tree.sh scripts/validate-pages-cache.py \
+              scripts/site-data.py .github/workflows/pages.yml; do
+            if ! git diff --quiet origin/main -- "$f"; then
+              echo "pages: generador obsoleto ($f difiere de origin/main); no se despliega" >&2
+              exit 1
+            fi
+          done
       - name: Validar sitio y generador de datos
         run: python3 -m unittest tests.test_site -v
       - name: Árbol de Pages (sitio + cache)
