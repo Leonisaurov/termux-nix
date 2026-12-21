@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 604 | 377 | Publicado (parcial operable); x86_64 con 0 fallidos y 40 pendientes; aarch64 con 274 filas resolubles nuevas |
+| `termux-tur` | 624 | 377 | Publicado (parcial operable); x86_64 con 0 fallidos y 20 pendientes; aarch64 con 274 filas resolubles nuevas |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -124,6 +124,11 @@ estable.
   (`checkpoint-failed` = `# sin fallidos`), `pending_active=40`,
   `sync_complete=false`; firmas OK y 24/24 paths nuevos narinfo 200 +
   NAR 206.
+- Estado TUR x86_64 tras el lote #7 `50764055255` (misma política):
+  **success**, catálogo **624 filas**, inventario **721 paths** (+29),
+  `done_closure=624`, `failed_active=0`, `pending_active=20`,
+  `sync_complete=false`; firmas OK y 29/29 paths nuevos narinfo 200 +
+  NAR 206.
 
 ## Estabilidad y promoción
 
@@ -133,8 +138,8 @@ estable.
   solo cuando todas las fuentes/gates tengan evidencia de publicación y
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
-- TUR estable tiene 40 filas resolubles restantes en x86_64 (0 en
-  reintento transitorio + 40 pendientes sobre un cierre de 644) y 274 en
+- TUR estable tiene 20 filas resolubles restantes en x86_64 (0 en
+  reintento transitorio + 20 pendientes sobre un cierre de 644) y 274 en
   aarch64 (cierre 649, publicadas 377), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño

@@ -2250,7 +2250,7 @@ personales.
   8 filas.
 - **Run `50762234088` (lote #6 TUR x86_64)**: lanzado tras verificar el
   lote #5; al corte `queued`.
-- **Run `50762234089`/`50762234088` (lote #6 TUR x86_64, commit `8fe0fa7`)**:
+- **Run `50762234088` (lote #6 TUR x86_64, commit `8fe0fa7`)**:
   **success** completo con `retry_failed=true`. Catálogo firmado **604
   filas** (+20), inventario **692 paths** (+24 sin remociones),
   `done_closure=604`, `failed_active=0`, `failed_recoverable=0`,
@@ -2264,3 +2264,16 @@ personales.
   beneath-a-steel-sky, scummvm, webkit2gtk-4.1, pdfcraft, marsshooter).
 - **Run `50764055255` (lote #7 TUR x86_64)**: lanzado tras verificar el
   lote #6 (40 pendientes restantes); al corte `queued`.
+- **Run `50764055255` (lote #7 TUR x86_64, commit `8fe0fa7`)**:
+  **success** completo. Catálogo firmado **624 filas** (+20), inventario
+  **721 paths** (+29 sin remociones), `done_closure=624`,
+  `failed_active=0`, `failed_permanent=0`, `pending_active=20`,
+  `sync_complete=false`, snapshot `1921cdae…`. Firmas ed25519 OK y
+  **29/29** paths nuevos verificados narinfo 200 + NAR 206 (simutrans,
+  sdl-gfx/static, supertuxkart, trigger-rally, skyseg-ncnn, shark,
+  seahorse-adventures, chromaprint, tabby/tabbyml, sonik, python-opencv,
+  stash, searchandrescue, graphviz, serein, streamtube, webkitgtk-6.0,
+  switcheroo, tmux-sixel, sdlpal, opencv-python, libncnn, mpv, libsixel,
+  freedroidrpg, imagemagick, sdl3-ttf).
+- **Run `50765345676` (lote #8 TUR x86_64, cierre de los 20 restantes)**:
+  lanzado tras verificar el lote #7; al corte `queued`.
