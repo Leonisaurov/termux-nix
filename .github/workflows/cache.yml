@@ -157,5 +157,5 @@ jobs:
             gh release upload "$TAG" "$RUNNER_TEMP"/cache-*.tar.gz --clobber --repo "$REPO"
           else
             gh release create "$TAG" "$RUNNER_TEMP"/cache-*.tar.gz \
-              --repo "$REPO" --title "$TAG" --notes "$notes"
+              --repo "$REPO" --title "$TAG" --latest=false --notes "$notes"
           fi

@@ -574,6 +574,7 @@ jobs:
           ls -l "${tarballs[@]}"
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
+              --latest=false \
               --notes "Cache incremental del catálogo termux-nix (x86_64/aarch64).
               Cada tar es un lote firmado; el checkpoint catalog-done-<arch>.tsv
               permite reanudar. Verifica con trusted-public-keys.txt."

@@ -195,7 +195,14 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            case "$TAG" in
+              *-rc*|*-alpha*|*-beta*|*-pre*)
+                release_args=(--prerelease --latest=false) ;;
+              *)
+                release_args=(--latest=true) ;;
+            esac
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
+              "${release_args[@]}" \
               --notes "Bootstrap independiente termux-nix: prefijo usr completo con Nix, store registrado, perfil, catálogo y bin/pkg nativo. Instalar con termux-nix bootstrap prepare/install."
           fi
           files=("$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz

@@ -308,6 +308,7 @@ jobs:
           tag=nix-debs
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --title "$tag" \
+              --latest=false \
               --notes "Ports de Nix y del overlay para Termux (.deb por arquitectura). Los consume el bootstrap independiente."
           fi
           # Solo los paquetes del overlay que el bootstrap necesita.

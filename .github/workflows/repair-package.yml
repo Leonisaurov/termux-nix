@@ -427,7 +427,7 @@ jobs:
           release_tag=repair-cache
           if ! gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" \
-              --title "Cache de reparación termux-nix" \
+              --title "Cache de reparación termux-nix" --latest=false \
               --notes "Derivaciones reparadas de termux-nix (envoltorios con enlaces limpios), firmadas con la clave de la binary cache. Manifiestos repair-manifest-<arch>.json y NAR en nar-repair-<arch>-N."
           fi
           out=$(python3 - "$RUNNER_TEMP/repair-build-report-$ARCH.json" <<'PY'

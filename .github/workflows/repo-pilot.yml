@@ -935,6 +935,7 @@ jobs:
               tag="nar-pilot-$src-$arch-$shard"
               if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
                 gh release create "$tag" --repo "$repo" --title "$tag" \
+                  --latest=false \
                   --notes "NAR individuales de $src ($arch), shard $shard. Binary cache M21: Nix descarga solo lo necesario."
               fi
               uploaded="$RUNNER_TEMP/uploaded-$tag.txt"
@@ -1002,7 +1003,7 @@ jobs:
           prevdir="$RUNNER_TEMP/prevpub"
           gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create repo-pilots --repo "$GITHUB_REPOSITORY" \
-              --title "Pilots por fuente (M21)" \
+              --title "Pilots por fuente (M21)" --latest=false \
               --notes "Catálogos firmados por fuente, flakes nativos, inventarios, checkpoints y NAR en shards. No sustituye catalog-cache ni nar-<arch> de main."
           # Catálogo y su firma van al final: si la publicación se corta a
           # mitad, un catálogo nuevo nunca queda visible con metadatos viejos.

@@ -208,7 +208,7 @@ ensure_release() { # tag title notes
       return 0
     fi
     if gh release create "$tag" --repo "$REPO" --title "$title" \
-        --notes "$notes" >/dev/null 2>&1; then
+        --latest=false --notes "$notes" >/dev/null 2>&1; then
       return 0
     fi
     # Otro run (otra arquitectura) pudo crearlo en paralelo.
