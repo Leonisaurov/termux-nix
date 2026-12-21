@@ -44,9 +44,9 @@ on:
         type: string
         default: "0"
       retry_failed:
-        description: "Reintentar paquetes fallidos en runs anteriores"
-        type: boolean
-        default: false
+        description: "Reintento de fallidos: none, failed (backoff vencido) o permanent (incluye permanentes)"
+        type: string
+        default: "none"
   # Llamable desde repo-sync.yml (lote acotado de una fuente/arch por vez).
   # Mismos ids/tipos que workflow_dispatch para que `inputs.*` sea idéntico.
   workflow_call:
@@ -96,15 +96,10 @@ on:
         type: string
         default: "0"
       retry_failed:
-        description: "Reintentar fallidos"
+        description: "Reintento de fallidos: none, failed o permanent"
         required: false
-        type: boolean
-        default: false
-      retry_permanent:
-        description: "Reintentar también fallos permanentes"
-        required: false
-        type: boolean
-        default: false
+        type: string
+        default: "none"
     secrets:
       TERMUX_CACHE_SECRET_KEY:
         required: false
@@ -528,12 +523,12 @@ jobs:
           esac
           [ "$max_packages" -ge 1 ] || { echo "--max-packages debe ser >= 1" >&2; exit 1; }
           retry_args=()
-          if [ "${{ inputs.retry_failed }}" = true ]; then
-            retry_args+=(--retry-failed)
-          fi
-          if [ "${{ inputs.retry_permanent }}" = true ]; then
-            retry_args+=(--retry-permanent)
-          fi
+          case "${{ inputs.retry_failed }}" in
+            true|failed) retry_args+=(--retry-failed) ;;
+            permanent) retry_args+=(--retry-failed --retry-permanent) ;;
+            false|none|"") ;;
+            *) echo "retry_failed inválido: ${{ inputs.retry_failed }}" >&2; exit 1 ;;
+          esac
           time_cmd=()
           if [ -x /usr/bin/time ]; then
             time_cmd=(/usr/bin/time -v -o "out/build-time-$arch.txt")

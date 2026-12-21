@@ -207,8 +207,7 @@ jobs:
       max_packages: ${{ needs.detect.outputs.max_packages }}
       max_seconds: ${{ needs.detect.outputs.max_seconds }}
       max_bytes: ${{ needs.detect.outputs.max_bytes }}
-      retry_failed: ${{ matrix.retry_failed }}
-      retry_permanent: ${{ inputs.retry_permanent || false }}
+      retry_failed: ${{ matrix.retry_failed && (inputs.retry_permanent && 'permanent' || 'failed') || 'none' }}
     secrets: inherit
 
   detect-next:
