@@ -918,12 +918,315 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
     }
 
 
+def _load_catalog_presence(catalog_dirs: list[str]) -> tuple[dict, dict, list]:
+    """Carga nombres/provides de catálogos convertidos para reutilizarlos."""
+    if not catalog_dirs:
+        return {}, {}, []
+    names: dict[str, list[dict]] = {}
+    provides: dict[str, list[dict]] = {}
+    repo_ids: set[str] = set()
+    for catalog_dir in catalog_dirs:
+        root = Path(catalog_dir) / "repos"
+        if not root.is_dir():
+            raise CatalogError(f"catálogo sin directorio repos/: {catalog_dir}")
+        files = sorted(root.glob("*/packages.json"))
+        if not files:
+            raise CatalogError(f"catálogo sin repos/*/packages.json: {catalog_dir}")
+        for path in files:
+            sid = path.parent.name
+            repo_ids.add(sid)
+            try:
+                packages = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise CatalogError(f"catálogo ilegible {path}: {exc}") from exc
+            if not isinstance(packages, dict):
+                raise CatalogError(f"packages.json inválido: {path}")
+            for name, entry in packages.items():
+                if not isinstance(entry, dict):
+                    raise CatalogError(f"entrada inválida en {path}: {name}")
+                qualified = entry.get("qualified") or f"{sid}/{name}"
+                fmt = entry.get("format", "")
+                version = entry.get("version", "")
+                names.setdefault(name, []).append({
+                    "fmt": fmt, "version": version, "qualified": qualified})
+                for spec in entry.get("provides") or []:
+                    if not isinstance(spec, dict) or not spec.get("name"):
+                        continue
+                    provides.setdefault(spec["name"], []).append({
+                        "fmt": fmt,
+                        "version": spec.get("version"),
+                        "qualified": qualified,
+                    })
+    return names, provides, sorted(repo_ids)
+
+
+def _catalog_match(entries: list[dict], op: str | None,
+                   wanted: str | None) -> dict | None:
+    for entry in entries:
+        if not op or not wanted:
+            return entry
+        version = entry.get("version")
+        if not version:
+            continue
+        if version_satisfies("pacman", entry.get("fmt", "pacman"),
+                             version, op, wanted):
+            return entry
+    return None
+
+
+def selective_pacman_import(config_path: Path, sources_dir: Path, arch: str,
+                            sources: list[str], out_file: Path,
+                            catalog_dirs: list[str] | None = None,
+                            include: list[str] | None = None,
+                            select_missing: bool = False,
+                            include_disabled: bool = False,
+                            allow_unverified: bool = False,
+                            allow_overlap: bool = False) -> dict:
+    """Importa selectivamente metadatos Pacman sin copiar el repo completo.
+
+    Las fuentes Pacman se verifican como en ``convert`` (meta firmado y
+    SHA256 del ``.db``). Los paquetes semilla son ``--include`` explícitos o,
+    con ``--select-missing``, los nombres ausentes del catálogo indicado en
+    ``--from-catalog``. El cierre sigue las dependencias dentro de las fuentes
+    Pacman permitidas por ``allowed_dependencies``; si el catálogo Debian ya
+    satisface nombre+versión, se reutiliza ese paquete y no se duplica.
+    Falla cerrado ante dependencia no cubierta, nombre ambiguo o solapamiento
+    no autorizado. Salida: un único ``import.json`` con los paquetes elegidos.
+    """
+    config = rs.load_config(config_path, check_keys=True)
+    if arch not in rs.SUPPORTED_ARCHES:
+        raise CatalogError(f"arquitectura no soportada: {arch}")
+    if not sources:
+        raise CatalogError("pacman-import requiere --source de fuentes Pacman")
+    selected_sources = source_selection(config, sources, include_disabled)
+    for sid in selected_sources:
+        if config["sources"][sid]["format"] != "pacman":
+            raise CatalogError(f"{sid}: no es una fuente Pacman")
+    include = list(include or [])
+    if not include and not select_missing:
+        raise CatalogError("pacman-import requiere --include o --select-missing")
+    catalog_names, catalog_provides, catalog_repos = \
+        _load_catalog_presence(list(catalog_dirs or []))
+    system_virtual = set(config.get("system_virtual_dependencies", []))
+    repos: dict[str, dict] = {}
+    for sid in selected_sources:
+        repo = load_repo_source(config, sid, arch, Path(sources_dir),
+                                config_path, allow_unverified=allow_unverified)
+        repos[sid] = repo
+    by_qualified: dict[str, tuple[str, dict]] = {}
+    by_name: dict[str, list[str]] = {}
+    provider_index: dict[str, dict[str, list[tuple[str, str | None]]]] = {}
+    for sid in sorted(repos):
+        repo = repos[sid]
+        for name, pkg in repo["packages"].items():
+            key = f"{sid}/{name}"
+            by_qualified[key] = (sid, pkg)
+            by_name.setdefault(name, []).append(key)
+            for spec in pkg.get("provides") or []:
+                provider_index.setdefault(sid, {}).setdefault(
+                    spec["name"], []).append((key, spec.get("version")))
+
+    def allowed_repo_ids(sid: str) -> list[str]:
+        allowed = list(config["sources"][sid].get("allowed_dependencies") or [])
+        if sid not in allowed:
+            allowed.append(sid)
+        present = [x for x in allowed if x in repos]
+        present.sort(key=lambda x: (-repos[x]["priority"], x))
+        return present
+
+    def pacman_match(sid: str, dep_name: str, op: str | None,
+                     wanted: str | None) -> tuple[str, dict] | None:
+        for rid in allowed_repo_ids(sid):
+            repo = repos[rid]
+            pkg = repo["packages"].get(dep_name)
+            if pkg is not None:
+                if version_satisfies("pacman", "pacman", pkg["version"],
+                                     op, wanted):
+                    return f"{rid}/{dep_name}", pkg
+                continue
+            for key, pver in provider_index.get(rid, {}).get(dep_name, []):
+                provider = by_qualified[key][1]
+                version = pver or provider["version"]
+                if not op or not wanted or version_satisfies(
+                        "pacman", "pacman", version, op, wanted):
+                    return key, provider
+        return None
+
+    def seed_for(spec: str, automatic: bool = False) -> str:
+        if "/" in spec:
+            sid, name = spec.split("/", 1)
+            key = f"{sid}/{name}"
+            if key not in by_qualified:
+                raise CatalogError(f"paquete Pacman inexistente: {spec}")
+            if sid not in selected_sources:
+                raise CatalogError(
+                    f"{spec}: fuente {sid} no seleccionada en --source")
+            return key
+        keys = sorted(by_name.get(spec, []))
+        if not keys:
+            raise CatalogError(f"paquete Pacman inexistente: {spec}")
+        if len(keys) > 1:
+            if not automatic:
+                raise CatalogError(
+                    f"paquete Pacman ambiguo {spec}: usa cualificado "
+                    f"({'/'.join(keys)})")
+            # Automático: prioridad del resolutor (mayor prioridad, id).
+            keys.sort(key=lambda k: (-repos[k.split('/', 1)[0]]["priority"], k))
+        return keys[0]
+
+    seeds: list[str] = []
+    if select_missing:
+        for name in sorted(by_name):
+            if name in catalog_names:
+                continue
+            seeds.append(seed_for(name, automatic=True))
+    for spec in include:
+        key = seed_for(spec)
+        name = by_qualified[key][1]["name"]
+        if name in catalog_names and not allow_overlap:
+            raise CatalogError(
+                f"{key}: ya existe en el catálogo indicado "
+                f"({catalog_names[name][0]['qualified']}); usa --allow-overlap "
+                "solo con compatibilidad demostrada")
+        seeds.append(key)
+    seeds = sorted(set(seeds))
+    chosen: dict[str, dict] = {}
+    queue: list[str] = list(seeds)
+    resolution: dict[str, list[dict]] = {}
+    while queue:
+        key = queue.pop(0)
+        if key in chosen:
+            continue
+        sid, pkg = by_qualified[key]
+        groups_out: list[dict] = []
+        groups = pkg.get("depends_groups") or []
+        for alts in groups:
+            alts = [tuple(a) for a in alts]
+            resolved = None
+            for dep_name, op, wanted in alts:
+                catalog_hit = None
+                if dep_name in catalog_names:
+                    catalog_hit = _catalog_match(catalog_names[dep_name], op, wanted)
+                    if catalog_hit is None:
+                        # Un nombre exacto no satisfecho puede venir de Provides.
+                        pass
+                if catalog_hit is None and dep_name in catalog_provides:
+                    catalog_hit = _catalog_match(catalog_provides[dep_name], op, wanted)
+                if catalog_hit is not None:
+                    resolved = {
+                        "kind": "catalog",
+                        "qualified": catalog_hit["qualified"],
+                        "name": dep_name,
+                    }
+                    break
+                if dep_name in system_virtual:
+                    resolved = {"kind": "system", "name": dep_name}
+                    break
+                hit = pacman_match(sid, dep_name, op, wanted)
+                if hit is not None:
+                    target_key, _ = hit
+                    resolved = {
+                        "kind": "pacman",
+                        "qualified": target_key,
+                        "name": dep_name,
+                    }
+                    if target_key not in chosen:
+                        queue.append(target_key)
+                    break
+            if resolved is None:
+                spec_text = " | ".join(
+                    f"{n}{op or ''}{w or ''}" for n, op, w in alts)
+                raise CatalogError(
+                    f"{key}: dependencia no cubierta por catálogo ni Pacman: "
+                    f"{spec_text}")
+            groups_out.append({
+                "alternatives": [
+                    {"name": n, "op": o, "version": w} for n, o, w in alts],
+                "resolved": resolved,
+            })
+        chosen[key] = {"groups": groups_out}
+        resolution[key] = groups_out
+    if not chosen:
+        raise CatalogError("importación selectiva vacía: nada que importar")
+    packages_out: dict[str, dict] = {}
+    for key in sorted(chosen):
+        sid, pkg = by_qualified[key]
+        repo = repos[sid]
+        entry = dict(pkg)
+        entry.update({
+            "qualified": key,
+            "repo": sid,
+            "format": "pacman",
+            "abi": repo["abi"],
+            "snapshot": repo["snapshot"],
+            "dependency_resolution": resolution[key],
+        })
+        packages_out[key] = entry
+    snapshots = {sid: {
+        "snapshot": repos[sid]["snapshot"],
+        "verified": repos[sid]["verified"],
+        "index_sha256": repos[sid]["meta"].get("index_sha256", ""),
+        "index_packages": repos[sid]["index_packages"],
+    } for sid in sorted(repos)}
+    doc = {
+        "schema": 1,
+        "kind": "selective-pacman-import",
+        "arch": arch,
+        "sources": snapshots,
+        "reused_from_catalog": {
+            "repos": catalog_repos,
+            "names": len(catalog_names),
+            "provides": len(catalog_provides),
+        },
+        "seeds": seeds,
+        "packages": packages_out,
+        "counts": {
+            "index_packages": sum(r["index_packages"] for r in repos.values()),
+            "selected_packages": len(packages_out),
+            "reused_catalog_refs": sum(
+                1 for groups in resolution.values()
+                for g in groups if g["resolved"]["kind"] == "catalog"),
+            "reused_system_refs": sum(
+                1 for groups in resolution.values()
+                for g in groups if g["resolved"]["kind"] == "system"),
+        },
+    }
+    out_file = Path(out_file)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_file.with_name(out_file.name + f".tmp.{os.getpid()}")
+    tmp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n",
+                   encoding="utf-8")
+    os.replace(tmp, out_file)
+    return {
+        "out": str(out_file),
+        "arch": arch,
+        "seeds": seeds,
+        "selected_packages": sorted(packages_out),
+        "counts": doc["counts"],
+        "sources": snapshots,
+    }
+
+
 def cmd_convert(args: argparse.Namespace) -> int:
     summary = build_catalog(
         Path(args.config), Path(args.sources_dir), args.arch,
         args.source or [], Path(args.out_dir),
         include_disabled=args.include_disabled,
         allow_unverified=args.allow_unverified)
+    print(json.dumps(summary, indent=2, sort_keys=True))
+    return 0
+
+
+def cmd_pacman_import(args: argparse.Namespace) -> int:
+    summary = selective_pacman_import(
+        Path(args.config), Path(args.sources_dir), args.arch,
+        args.source or [], Path(args.out),
+        catalog_dirs=args.from_catalog or [],
+        include=args.include or [],
+        select_missing=args.select_missing,
+        include_disabled=args.include_disabled,
+        allow_unverified=args.allow_unverified,
+        allow_overlap=args.allow_overlap)
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 
@@ -972,6 +1275,28 @@ def main(argv: list[str] | None = None) -> int:
             p.set_defaults(func=cmd_convert)
         else:
             p.set_defaults(func=cmd_validate)
+    p = sub.add_parser(
+        "pacman-import",
+        help="importa solo paquetes Pacman seleccionados (sin copiar el repo)")
+    p.add_argument("--sources-dir", required=True)
+    p.add_argument("--arch", required=True, choices=rs.SUPPORTED_ARCHES)
+    p.add_argument("--source", action="append", default=[],
+                   help="fuente Pacman (repetible o separada por comas)")
+    p.add_argument("--from-catalog", action="append", default=[],
+                   help="catálogo convertido cuyos paquetes se reutilizan")
+    p.add_argument("--include", action="append", default=[],
+                   help="paquete Pacman (nombre o repo/nombre), repetible")
+    p.add_argument("--select-missing", action="store_true",
+                   help="semillas: nombres Pacman ausentes en --from-catalog")
+    p.add_argument("--allow-overlap", action="store_true",
+                   help="permite incluir un nombre ya presente (solo con "
+                        "compatibilidad demostrada)")
+    p.add_argument("--include-disabled", action="store_true",
+                   help="permite fuentes sync=false")
+    p.add_argument("--allow-unverified", action="store_true",
+                   help="solo pruebas: acepta índices sin firma verificada")
+    p.add_argument("--out", required=True, help="ruta del import.json")
+    p.set_defaults(func=cmd_pacman_import)
     args = ap.parse_args(argv)
     try:
         return args.func(args)

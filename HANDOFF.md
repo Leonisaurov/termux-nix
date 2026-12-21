@@ -929,3 +929,32 @@ real) · `DEPENDENCIES.md` · `PACKAGE-CONVERSION.md` · `BOOTSTRAP-DESIGN.md` �
 `docs/M20-ECOSYSTEM.md` · `docs/evidence/m20/README.md` ·
 guía web: `site/index.html`
 (https://leonisaurov.github.io/termux-nix/).
+
+### M21 incremental (sesión 19, corte 2026-12-21): Pacman selectivo y fix Pages
+
+- **Commit `07958ef`** pusheado: resolución cruzada, cierre de fuentes,
+  inventarios repetibles, 5 gates TUR y tests. 10 dry-run CI de gates TUR
+  (ambas arquituras) `success`.
+- **TUR continuous x86_64 publicado**: run `50702239627` success, 1 paquete
+  (`hello-tur-continuous 0.1`), inventario 1 path
+  (`yy03xhmhd7wl2cvfqn62bfm49r7s664r`), shard 1, 14 assets en
+  `repo-pilots`.
+- **Pacman vs APT x86_64**: comparación completa con `.db` firmadas
+  (`/tmp/opencode/m21pacman/compare-x86_64.json`): 5188 nombres comunes,
+  132 solo-APT, 1 solo-Pacman (`wireshark-qt`), 118 movidos de
+  componente; deducción: Pacman no sustituye APT en masa.
+- **Importación selectiva Pacman** (`scripts/multirepo-catalog.py`
+  `pacman-import`) + tests: importa solo seleccionados/ausentes con
+  cierre Pacman y reutilización APT; real `import-missing-x86_64.json`
+  selecciona solo `termux-pacman-x11/wireshark-qt` (26 refs catálogo,
+  0 extras Pacman). Sin commitear aún hasta el push de esta sesión.
+- **Fix Pages**: `scripts/build-pages-tree.sh` deriva las fuentes de los
+  catálogos firmados `catalog-<src>-<arch>.tsv` de `repo-pilots` en vez
+  de lista fija; test en `tests/test_site.py`. Tras push, verificar Pages
+  y `termux-tur-continuous/x86_64` (narinfo 200/NAR 206). `pages.yml`
+  `50702428431` quedó ghost-queued; re-despacho `50705259042` success
+  pero sin continuous por el bug.
+- **Siguiente**: commit/push; verificar Pages con continuous; publicar en
+  serie `tur-continuous` aarch64, `tur-multilib` x86_64+aarch64,
+  `tur-on-device`, `tur-hacking`, `tur-nightly` (con Pages y narinfo
+  200/NAR 206 entre lotes); reejecutar TUR estable parcial/full.

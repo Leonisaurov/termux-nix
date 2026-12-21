@@ -412,3 +412,23 @@ indica:
   cliente↔repos.json; YAML y sintaxis OK.
 - **Estado**: cambios listos para commit; sin validación aarch64/Android
   nueva (B6 desconectado); estable `v0.2.2-m20` intacto.
+
+### M21 (sesión 19, corte 2026-12-21): Pacman selectivo y fix de publicación Pages
+
+- **Resolución cruzada (`07958ef`)**: 10 dry-runs CI de gates TUR en
+  ambas arquituras `success`; primer gate publicado `tur-continuous`
+  x86_64 (run `50702239627`, 1 paquete, 1 path, shard 1, 14 assets en
+  `repo-pilots`).
+- **APT vs Pacman x86_64**: 5 fuentes Pacman firmadas verificadas;
+  5188 nombres comunes, 132 solo-APT, 1 solo-Pacman (`wireshark-qt`),
+  118 movidos de componente; brechas de versión reales (TUR 39 Pacman
+  más viejo, 2 más nuevo). No se sustituye APT en masa.
+- **Importación selectiva Pacman**: `pacman-import` implementado y
+  probado; real `import-missing-x86_64.json` selecciona solo
+  `termux-pacman-x11/wireshark-qt` con 26 deps reutilizadas de APT y 0
+  extras Pacman.
+- **Pages**: lista fija de fuentes corregida a derivación desde catálogos
+  firmados; pendiente desplegar y verificar continuous (narinfo 200/NAR
+  206). 67 tests locales OK.
+- **Estado**: estable sigue `v0.2.2-m20`; sin validación aarch64/Android
+  nueva (teléfono B6 desconectado).

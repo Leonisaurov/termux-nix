@@ -457,6 +457,147 @@ class PacmanAdapterIntegrationTests(ConverterFixtureMixin, unittest.TestCase):
                 self.root / "out2")
 
 
+class SelectivePacmanImportTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.sources = build_fixture(self.root)
+        records = [
+            {"name": "pac-only", "version": "1.0-1",
+             "depends": ["hello>=9.5", "libiconv>=1.7"]},
+            {"name": "pac-old", "version": "1.0-1",
+             "depends": ["hello>=1.0", "libc"]},
+            {"name": "pac-no-dep", "version": "1.0-1"},
+            {"name": "pac-broken", "version": "1.0-1",
+             "depends": ["ghostdep>=1.0"]},
+            {"name": "hello", "version": "9.6-1",
+             "depends": ["libiconv>=1.7"]},
+            {"name": "libiconv", "version": "1.17-1"},
+            {"name": "wrongarch", "version": "1.0-1", "arch": "aarch64"},
+        ]
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db(records))
+        self.apt_out = self.root / "apt-catalog"
+        mc.build_catalog(
+            CONFIG, self.sources, "x86_64",
+            ["termux-main", "termux-x11", "termux-root", "termux-glibc"],
+            self.apt_out)
+
+    def run_import(self, **kwargs):
+        out = self.root / "import.json"
+        kwargs.setdefault("include_disabled", True)
+        summary = mc.selective_pacman_import(
+            CONFIG, self.sources, "x86_64", ["termux-pacman-main"], out,
+            catalog_dirs=[str(self.apt_out)], **kwargs)
+        return summary, json.loads(out.read_text())
+
+    def test_importa_solo_seleccionados_sin_duplicar_repo(self):
+        summary, doc = self.run_import(include=["pac-no-dep"])
+        self.assertEqual(summary["selected_packages"],
+                         ["termux-pacman-main/pac-no-dep"])
+        self.assertEqual(list(doc["packages"]),
+                         ["termux-pacman-main/pac-no-dep"])
+        self.assertEqual(doc["counts"]["selected_packages"], 1)
+        self.assertEqual(doc["counts"]["index_packages"], 7)
+        self.assertLess(doc["counts"]["selected_packages"],
+                        doc["counts"]["index_packages"])
+        entry = doc["packages"]["termux-pacman-main/pac-no-dep"]
+        self.assertEqual(entry["format"], "pacman")
+        self.assertEqual(entry["snapshot"], doc["sources"]["termux-pacman-main"]["snapshot"])
+
+    def test_cierre_y_version_no_satisfecha(self):
+        _, doc = self.run_import(include=["pac-only"])
+        self.assertEqual(sorted(doc["packages"]), [
+            "termux-pacman-main/hello",
+            "termux-pacman-main/libiconv",
+            "termux-pacman-main/pac-only",
+        ])
+        entry = doc["packages"]["termux-pacman-main/pac-only"]
+        kinds = [g["resolved"]["kind"] for g in entry["dependency_resolution"]]
+        self.assertEqual(kinds, ["pacman", "pacman"])
+
+    def test_reutiliza_catalogo_si_satisface_version(self):
+        _, doc = self.run_import(include=["pac-old"])
+        self.assertEqual(list(doc["packages"]),
+                         ["termux-pacman-main/pac-old"])
+        entry = doc["packages"]["termux-pacman-main/pac-old"]
+        self.assertEqual(
+            [g["resolved"] for g in entry["dependency_resolution"]],
+            [{"kind": "catalog", "name": "hello",
+              "qualified": "termux-main/hello"},
+             {"kind": "system", "name": "libc"}])
+
+    def test_select_missing_y_solapamiento(self):
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(include=["hello"])
+        self.assertIn("ya existe en el catálogo", str(ctx.exception))
+        summary, doc = self.run_import(include=["hello"], allow_overlap=True)
+        self.assertIn("termux-pacman-main/hello", summary["selected_packages"])
+        self.assertIn("termux-pacman-main/libiconv", doc["packages"])
+        # Con pac-broken presente, select-missing falla cerrado.
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(select_missing=True)
+        self.assertIn("pac-broken", str(ctx.exception))
+        # Sin el paquete roto, select-missing importa solo los ausentes y su
+        # cierre; no duplica los nombres que el catálogo ya cubre.
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "pac-only", "version": "1.0-1",
+                          "depends": ["hello>=9.5", "libiconv>=1.7"]},
+                         {"name": "pac-no-dep", "version": "1.0-1"},
+                         {"name": "hello", "version": "9.6-1",
+                          "depends": ["libiconv>=1.7"]},
+                         {"name": "libiconv", "version": "1.17-1"},
+                         {"name": "wrongarch", "version": "1.0-1",
+                          "arch": "aarch64"},
+                     ]))
+        summary, doc = self.run_import(select_missing=True)
+        self.assertIn("termux-pacman-main/pac-no-dep", doc["packages"])
+        self.assertIn("termux-pacman-main/pac-only", doc["packages"])
+        self.assertIn("termux-pacman-main/hello", doc["packages"])
+        self.assertIn("termux-pacman-main/libiconv", doc["packages"])
+        self.assertNotIn("termux-pacman-main/wrongarch", doc["packages"])
+        self.assertEqual(doc["counts"]["selected_packages"], 4)
+        self.assertEqual(summary["seeds"], [
+            "termux-pacman-main/libiconv",
+            "termux-pacman-main/pac-no-dep",
+            "termux-pacman-main/pac-only",
+        ])
+
+    def test_falla_cerrado_sin_dependencia(self):
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(include=["pac-broken"])
+        self.assertIn("dependencia no cubierta", str(ctx.exception))
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(include=["no-existe"])
+        self.assertIn("inexistente", str(ctx.exception))
+        with self.assertRaises(mc.CatalogError):
+            self.run_import()
+
+    def test_cli_pacman_import(self):
+        out = self.root / "cli-import.json"
+        cmd = [
+            sys.executable, str(SCRIPT), "--config", str(CONFIG),
+            "pacman-import",
+            "--sources-dir", str(self.sources), "--arch", "x86_64",
+            "--source", "termux-pacman-main", "--include-disabled",
+            "--from-catalog", str(self.apt_out),
+            "--include", "pac-old", "--out", str(out),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        summary = json.loads(proc.stdout)
+        self.assertEqual(summary["selected_packages"],
+                         ["termux-pacman-main/pac-old"])
+        self.assertTrue(out.is_file())
+        # sync=false sin --include-disabled falla cerrado.
+        bad = [x for x in cmd if x != "--include-disabled"]
+        proc = subprocess.run(bad, capture_output=True, text=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("sync=false", proc.stderr)
+
+
 class GuardAndDeterminismTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

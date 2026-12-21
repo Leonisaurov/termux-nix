@@ -1791,3 +1791,73 @@ personales.
   nightly) con `publish=true`, despachar `pages.yml` y verificar
   narinfo 200/NAR 206; reejecutar TUR estable parcial/full para confirmar
   cobertura cruzada sin pérdida; prioridad 4 comparar APT vs Pacman.
+
+### M21 incremental (sesión 19, corte 2026-12-21): Pacman vs APT, importación selectiva y fix de Pages
+
+- **Commit previo `07958ef`** (resolución cruzada, cierre de fuentes,
+  inventarios repetibles, 5 gates TUR, tests y diario): pusheado a `main`.
+  10 despachos CI dry-run (`build=false`, `publish=false`) de los gates TUR
+  (`tur-continuous`, `tur-multilib`, `tur-on-device`, `tur-hacking`,
+  `tur-nightly`) en x86_64 y aarch64: todos `success`; planes coherentes
+  (p. ej. on-device plan 3/main 6/repo 1 `termux-tur`; hacking plan 2/main
+  12/repo 4 `termux-root`+`termux-tur`; multilib plan 9/main 1; nightly
+  plan 1; continuous 1).
+- **Primer gate público TUR continuous x86_64**: run `50702239627`
+  `success`; construido `hello-tur-continuous 0.1` 1/1, caché firmada
+  verificada contra `keys/cache-public.key`, catálogo 1 fila, inventario
+  1 path (`yy03xhmhd7wl2cvfqn62bfm49r7s664r`, NAR
+  `0azjb42mgm6mbp17bmxyvmcwfn4zrqw39w9d6pxhzisa5b56zfc8.nar.zst`,
+  `index_sha256 37b722c8…ee3ee`), shard 1, 14 assets publicados en
+  `repo-pilots` (inventario descargado y verificado: count 1).
+- **Bug/fix Pages**: `pages.yml` `50702428431` quedó `queued` 26 min sin
+  jobs; re-despacho `50705259042` `success` (01:08:43Z) pero su log no
+  contiene `termux-tur-continuous`: `scripts/build-pages-tree.sh` tenía
+  lista fija `for src in termux-x11 termux-root termux-glibc termux-tur`.
+  Corregido para derivar las fuentes de los catálogos firmados presentes
+  en `repo-pilots` (`catalog-<src>-x86_64.tsv` / `-aarch64.tsv`,
+  ordenadas y únicas); un catálogo sin firme válida sigue sin servirse.
+  Test `test_site` añadido (`test_build_pages_deriva_fuentes_de_catalogos_firmados`).
+  **Pendiente de desplegar y verificar** narinfo 200/NAR 206 de
+  `termux-tur-continuous/x86_64` tras el push (el workflow se dispara por
+  `scripts/build-pages-tree.sh`).
+- **Comparación APT vs Pacman x86_64 (signed `.db` verificadas, 5
+  componentes: main/x11/root/glibc/tur)**:
+  - Conteos APT/Pacman: main 3064/3061 (comunes 3060); x11 1200/1187
+    (1186); root 99/97 (97); glibc 414/409 (409); tur 663/436 (436).
+  - Unión: 5188 nombres comunes, 132 solo-APT, 1 solo-Pacman
+    `wireshark-qt` (`4.6.10-0`); 118 nombres movidos de componente (p. ej.
+    `v4l-utils` en pacman-main vs apt-root).
+  - Brechas reales de versión (normalizando separadores Debian/Pacman):
+    main 14 todas Pacman más viejo; x11 236 todas más viejas (KDE 26.08 vs
+    26.12); root 2 más viejas; glibc 0; TUR 41 (39 viejas, 2 nuevas
+    `libmongocrypt`/`libmongocrypt-static` 2.3.0-3 vs apt `1:1.13.2-2`).
+    Diff de `provides` solo en TUR (`mesa-zink-dev`, `osmesa-zink`).
+  - Evidencia: `/tmp/opencode/m21pacman/{compare-x86_64.json,version-gaps.json}`;
+    fetch firmado y catálogos convertidos en `/tmp/opencode/m21pacman/`.
+- **Importación selectiva Pacman implementada** (`scripts/multirepo-catalog.py`,
+  subcomando `pacman-import` + `selective_pacman_import`): sin copiar el
+  repo completo; semillas `--include` o `--select-missing` (nombres
+  ausentes del catálogo APT indicado con `--from-catalog`); cierre de
+  dependencias dentro de fuentes Pacman permitidas; reutiliza paquete APT
+  si cubre nombre+versión; salida metadatos `import.json` con
+  `dependency_resolution` y snapshots; falla cerrado ante dependencia no
+  cubierta, nombre ambiguo, fuente no seleccionada o solapamiento sin
+  `--allow-overlap`. Tests `SelectivePacmanImportTests` (sin duplicación,
+  cierre, versión no satisfecha, reutilización catálogo/sistema,
+  solapamiento, select-missing, fallo cerrado, CLI y `sync=false`).
+  - Importación real x86_64 (`import-missing-x86_64.json`): de 5190
+    paquetes índice selecciona solo `termux-pacman-x11/wireshark-qt`, 26
+    referencias de dependencias reutilizadas del catálogo APT, 0 extras de
+    cierre Pacman, 0 paquetes duplicados.
+- **Verificación local**: `python3 -m unittest tests.test_site
+  tests.test_pages_cache tests.test_multirepo_catalog tests.test_pacman_db`
+  67 OK; `bash -n scripts/build-pages-tree.sh` OK; `py_compile` OK.
+- **Límite vigente**: teléfono B6 desconectado; sin validación Android
+  real nueva; estable sigue `v0.2.2-m20`. Sin builds pesados locales.
+- **Siguiente**: commit/push (Pacman selectivo + tests + fix Pages +
+  diario); esperar Pages por push o despachar y verificar
+  `termux-tur-continuous/x86_64` narinfo 200/NAR 206 y catálogo/inventario;
+  publicar los gates TUR pequeños restantes en serie (tras cada uno:
+  `pages.yml`, esperar éxito, verificar narinfo 200/NAR 206); reejecutar
+  TUR estable parcial/full para confirmar cierre cruzado; continuar
+  validación Android en AVD CI y automatización incremental.

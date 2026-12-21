@@ -189,7 +189,25 @@ rc=0; gh_dl "$rp" repo-pilots \
 if [ "$rc" != 0 ] && [ "$rc" != 42 ]; then
   exit 1
 fi
-for src in termux-x11 termux-root termux-glibc termux-tur; do
+# Fuentes derivadas de los catálogos firmados presentes en repo-pilots:
+# cualquier catalog-<src>-<arch>.tsv (incluidos los componentes extra TUR,
+# p. ej. termux-tur-continuous) se publica sin lista fija. Un catálogo sin
+# firma válida nunca se sirve (ver bucle inferior).
+sources=()
+for cat_file in "$rp"/catalog-*-x86_64.tsv "$rp"/catalog-*-aarch64.tsv; do
+  [ -f "$cat_file" ] || continue
+  cat_name=$(basename "$cat_file" .tsv)
+  cat_name=${cat_name#catalog-}
+  cat_src=${cat_name%-x86_64}
+  cat_src=${cat_src%-aarch64}
+  [ -n "$cat_src" ] || continue
+  sources+=("$cat_src")
+done
+if [ "${#sources[@]}" -gt 0 ]; then
+  mapfile -t sources < <(printf '%s\n' "${sources[@]}" | LC_ALL=C sort -u)
+fi
+
+for src in "${sources[@]}"; do
   for arch in x86_64 aarch64; do
     cat_tsv="$rp/catalog-$src-$arch.tsv"
     cat_sig="$cat_tsv.sig"

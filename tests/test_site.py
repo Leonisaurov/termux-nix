@@ -407,6 +407,17 @@ class SitePublicationTests(unittest.TestCase):
                         script.index("site-data.py"))
         self.assertIn('mv "$dest/.data.json.tmp" "$dest/data.json"', script)
 
+    def test_build_pages_deriva_fuentes_de_catalogos_firmados(self):
+        script = BUILD_PAGES.read_text(encoding="utf-8")
+        # Sin lista fija: cualquier catalog-<src>-<arch>.tsv de repo-pilots
+        # (incluidos los componentes extra TUR) entra en cache/repos/.
+        self.assertNotIn(
+            "for src in termux-x11 termux-root termux-glibc termux-tur; do",
+            script)
+        self.assertIn('"$rp"/catalog-*-x86_64.tsv', script)
+        self.assertIn('"$rp"/catalog-*-aarch64.tsv', script)
+        self.assertIn('for src in "${sources[@]}"; do', script)
+
     def test_pages_workflow_valida_y_mantiene_rutas(self):
         workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("tests.test_site", workflow)
