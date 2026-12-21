@@ -427,7 +427,7 @@ jobs:
               /data/data/com.termux/files/usr/*) ;;
               *) echo "FAIL: destino inesperado de $link: $target" >&2; exit 1 ;;
             esac
-            host_target="$env_rootfs${target#/}"
+            host_target="$env_rootfs/${target#/}"
             [ -x "$host_target" ] || {
               echo "FAIL: destino de $bin no ejecutable en el rootfs: $host_target" >&2
               exit 1
