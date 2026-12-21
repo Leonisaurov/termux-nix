@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (530 filas, 114 pendientes y 6 fallidos transitorios sobre cierre 650; zlib/zlib-static aislados por `known_bad` upstream 404) |
+| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (550 filas, 97 pendientes y 3 fallidos transitorios sobre cierre 650; zlib/zlib-static aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -181,6 +181,12 @@ estable.
   `dep-blocked` por python-fitsio; python-fitsio `prefetch-failed`
   intento 1), `pending_active=114`, `sync_complete=false`; firmas OK y
   14/14 paths nuevos narinfo 200 + NAR 206.
+- Estado TUR aarch64 tras el lote #10 `50784152172` (`retry_failed=true`):
+  **success**, catálogo **550 filas**, inventario **592 paths** (+21),
+  `done_closure=550`, `failed_active=3` (openssl/openssl-static/
+  openssl-tool intento 3 `prefetch-failed`, `next_retry_at=2026-12-21T11:02:04Z`),
+  `pending_active=97`, `sync_complete=false`; firmas OK y 21/21 paths
+  nuevos narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -191,8 +197,8 @@ estable.
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
 - TUR estable x86_64 quedó completo (644/644 filas, 741 paths
-  verificados). TUR aarch64 tiene 120 filas restantes sobre un cierre de
-  650 (publicadas 530: 114 pendientes + 6 transitorios), incluyendo
+  verificados). TUR aarch64 tiene 100 filas restantes sobre un cierre de
+  650 (publicadas 550: 97 pendientes + 3 transitorios openssl), incluyendo
   paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño

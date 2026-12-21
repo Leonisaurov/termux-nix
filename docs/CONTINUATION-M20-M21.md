@@ -2385,3 +2385,15 @@ personales.
   verificados narinfo 200 + NAR 206 (python-opengl, kivy, numpy/static,
   pandas, optree, ply, hf-xet, pillow, future, ml-dtypes, h5py,
   mitmproxy-wireguard, polars-runtime-32).
+- **Run `50784152172` (lote #10 TUR aarch64, `retry_failed=true`)**:
+  **success** completo. Catálogo firmado **550 filas** (+20), inventario
+  **592 paths** (+21 sin remociones), `done_closure=550`,
+  `failed_active=3` (`openssl`/`openssl-static`/`openssl-tool` intento 3,
+  `prefetch-failed`, `next_retry_at=2026-12-21T11:02:04Z`),
+  `pending_active=97`, `sync_complete=false`, snapshot `d9c7057b…`.
+  `python-fitsio` y `astrometry.net`/`-static` se recuperaron. Firmas
+  ed25519 OK y **21/21** paths nuevos verificados narinfo 200 + NAR 206
+  (ardentryst, scipy 1.18.1/1/2, tls-client, python-pygame, astrometry.net
+  y static, seledroid, python-fitsio, pycryptodomex, scikit-image,
+  tiktoken, polars + runtime compat/64, python-static/tkinter,
+  tokenizers, selenium-is-seledroid, pywavelets).
