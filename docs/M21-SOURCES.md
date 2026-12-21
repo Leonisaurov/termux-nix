@@ -88,11 +88,13 @@ la evidencia y los límites se registran en
   `max_entries=1` entrada cambiada por prioridad (`termux-x11` → … →
   `termux-tur-*`), en una arquitectura o en ambas (matriz `max-parallel: 1`)
   y llama a `repo-pilot.yml` con presupuesto `max_packages`/`max_seconds`/
-  `max_bytes`. `publish=true` exige `build=true` y `max_entries=1`; tras
-  publicar hay que despachar `pages.yml`, esperar éxito y verificar narinfo
-  200 + NAR 206 antes del siguiente lote (no se despacha Pages desde
-  `repo-sync.yml`). `termux-main` (vía `catalog.yml`) y Pacman
-  (`sync=false`) quedan fuera del flujo.
+  `max_bytes`. `publish=true` exige `build=true` y `max_entries=1`;
+  `repo-pilot.yml` publica los assets en `repo-pilots` y encadena como
+  reusable `pages.yml` (el job `sync` de `repo-sync.yml` concede
+  `contents`/`pages`/`id-token: write`), y su job `verify` comprueba narinfo
+  200 + NAR 206 antes de dar el run por bueno (con cache-buster en las
+  descargas de assets reemplazados). `termux-main` (vía `catalog.yml`) y
+  Pacman (`sync=false`) quedan fuera del flujo.
 - Fail-closed: índice no verificado o ausente, estado sin firma o con firma
   ed25519 inválida, o estado con `source`/`arch` incoherente abortan la
   comparación con código != 0; nunca se edita un hash ni se usa

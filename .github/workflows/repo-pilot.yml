@@ -612,8 +612,10 @@ jobs:
           src="${{ steps.cfg.outputs.source }}"
           # El generador escribe termux-<src-sin-prefijo>-flake.tar.gz
           # (p. ej. termux-x11-flake.tar.gz para src=termux-x11); buscar
-          # termux-$src-… duplicaba el prefijo y el test -f fallaba.
-          flake_tar="termux-${src#termux-}-flake.tar.gz"
+          # termux-$src-… duplicaba el prefijo y el test -f fallaba. En el
+          # Release el asset lleva la arquitectura: dos arqs no pueden
+          # compartir nombre (Pages sirve el tarball de cada <arch>).
+          flake_out="termux-${src#termux-}-flake.tar.gz"
           nix_bin="$(ls -d /nix/store/*-nix-2.36.0/bin/nix | head -1)"
           [ -n "${META_KEY:-}" ] || { echo "falta el secret de metadatos; flake abortado" >&2; exit 1; }
           printf '%s\n' "$META_KEY" > "$RUNNER_TEMP/meta.key"; chmod 600 "$RUNNER_TEMP/meta.key"
@@ -624,12 +626,12 @@ jobs:
             --out-dir source-flake-out/flake \
             --key-file "$RUNNER_TEMP/meta.key" --nix "$nix_bin"
           ls -la source-flake-out/ || true
-          test -f "source-flake-out/$flake_tar" || { echo "FALTA tarball del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
-          test -f "source-flake-out/$flake_tar.sig" || { echo "FALTA firma del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
+          test -f "source-flake-out/$flake_out" || { echo "FALTA tarball del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
+          test -f "source-flake-out/$flake_out.sig" || { echo "FALTA firma del flake en source-flake-out/" >&2; ls -laR source-flake-out/ >&2 || true; exit 1; }
           # Verificación con la clave pública embarcada (misma que usa el cliente).
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
-            -rawin -in "source-flake-out/$flake_tar" \
-            -sigfile "source-flake-out/$flake_tar.sig" \
+            -rawin -in "source-flake-out/$flake_out" \
+            -sigfile "source-flake-out/$flake_out.sig" \
             || { echo "FALLA verificación openssl del flake firmado" >&2; exit 1; }
           echo "flake por fuente verificado OK: $src"
 
@@ -716,7 +718,8 @@ jobs:
           )
           echo "SRC=$src" >> "$GITHUB_ENV"
           echo "ARCH=$arch" >> "$GITHUB_ENV"
-          flake_tar="termux-${src#termux-}-flake.tar.gz"
+          flake_out="termux-${src#termux-}-flake.tar.gz"
+          flake_tar="termux-${src#termux-}-${arch}-flake.tar.gz"
           echo "FLAKE_TAR=$flake_tar" >> "$GITHUB_ENV"
           cross_sources=$(python3 scripts/repo-source-closure.py --source "$src" | \
             python3 -c 'import sys; src=sys.argv[1]; items=[s for s in sys.stdin.read().strip().split(",") if s]; print(",".join(s for s in items if s not in ("termux-main", src)))' "$src")
@@ -800,12 +803,12 @@ jobs:
             printf '{"schema":1,"arch":"%s","batch_size":0,"built":0}\n' "$arch" \
               > "metrics-$src-$arch.json"
           fi
-          test -f "source-flake-out/$flake_tar" \
+          test -f "source-flake-out/$flake_out" \
             || { echo "falta el flake por fuente del artefacto; publicación abortada" >&2; exit 1; }
-          test -f "source-flake-out/$flake_tar.sig" \
+          test -f "source-flake-out/$flake_out.sig" \
             || { echo "falta la firma del flake; publicación abortada" >&2; exit 1; }
-          cp "source-flake-out/$flake_tar" "$flake_tar"
-          cp "source-flake-out/$flake_tar.sig" "$flake_tar.sig"
+          cp "source-flake-out/$flake_out" "$flake_tar"
+          cp "source-flake-out/$flake_out.sig" "$flake_tar.sig"
           verify_sig "$flake_tar" \
             || { echo "firma del flake no verifica; se aborta" >&2; exit 1; }
           echo "metadatos firmados y verificados: $src/$arch"

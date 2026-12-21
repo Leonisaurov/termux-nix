@@ -271,14 +271,19 @@ for src in "${sources[@]}"; do
     cp "$cat_sig" "$stage/catalog-$arch.tsv.sig"
     # Flake nativo por fuente (M21): tarball + firma ligeros junto al
     # catálogo (sin extraer en Pages). Solo se sirve si la firma verifica.
+    # En repo-pilots el asset lleva arquitectura (si no, un mismo nombre
+    # para x86_64/aarch64 hacía que Pages sirviera en una arch el tarball
+    # de la otra); en cache/repos/<id>/<arch>/ se conserva el nombre que
+    # espera el cliente.
+    _flake_asset="termux-${src#termux-}-${arch}-flake.tar.gz"
     _flake_tar="termux-${src#termux-}-flake.tar.gz"
-    if [ -f "$rp/$_flake_tar" ] && [ -f "$rp/$_flake_tar.sig" ]; then
+    if [ -f "$rp/$_flake_asset" ] && [ -f "$rp/$_flake_asset.sig" ]; then
       if openssl pkeyutl -verify -pubin \
           -inkey "$root/keys/catalog-metadata.pub.pem" -rawin \
-          -in "$rp/$_flake_tar" \
-          -sigfile "$rp/$_flake_tar.sig" >/dev/null 2>&1; then
-        cp "$rp/$_flake_tar" "$stage/$_flake_tar"
-        cp "$rp/$_flake_tar.sig" "$stage/$_flake_tar.sig"
+          -in "$rp/$_flake_asset" \
+          -sigfile "$rp/$_flake_asset.sig" >/dev/null 2>&1; then
+        cp "$rp/$_flake_asset" "$stage/$_flake_tar"
+        cp "$rp/$_flake_asset.sig" "$stage/$_flake_tar.sig"
       else
         echo "pages: AVISO: flake de $src/$arch sin firma válida; no se sirve" >&2
       fi

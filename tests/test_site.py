@@ -409,6 +409,10 @@ class SitePublicationTests(unittest.TestCase):
         # Descargas de assets del Release con cache-buster para no servir un
         # reemplazo obsoleto desde CDN.
         self.assertIn("cb=${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-${RANDOM}-${name}", script)
+        # El flake se toma del asset con arquitectura y se sirve con el
+        # nombre que espera el cliente en la ruta de su arquitectura.
+        self.assertIn('_flake_asset="termux-${src#termux-}-${arch}-flake.tar.gz"', script)
+        self.assertIn('cp "$rp/$_flake_asset" "$stage/$_flake_tar"', script)
 
     def test_build_pages_deriva_fuentes_de_catalogos_firmados(self):
         script = BUILD_PAGES.read_text(encoding="utf-8")

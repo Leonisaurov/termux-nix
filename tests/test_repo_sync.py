@@ -428,6 +428,11 @@ class ReleaseCacheBusterTests(unittest.TestCase):
         self.assertIn("?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-$RANDOM", wf)
         self.assertIn("cmp -s \"$expected\" \"$work/$name\"", wf)
         self.assertIn("?cb=$GITHUB_RUN_ID-${GITHUB_RUN_ATTEMPT:-0}-${a}-$RANDOM", wf)
+        # El tarball del flake se publica con arquitectura para no colisionar
+        # entre x86_64 y aarch64; el artefacto del build conserva el nombre
+        # del generador.
+        self.assertIn('flake_tar="termux-${src#termux-}-${arch}-flake.tar.gz"', wf)
+        self.assertIn('cp "source-flake-out/$flake_out" "$flake_tar"', wf)
 
 
 if __name__ == "__main__":
