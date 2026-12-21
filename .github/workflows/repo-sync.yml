@@ -11,9 +11,9 @@ name: repo-sync
 # Manual (workflow_dispatch con build=true): selecciona como mucho 1
 # entrada cambiada (`max_entries=1`), la construye con presupuesto acotado
 # (`max_packages`/`max_seconds`/`max_bytes`) llamando al workflow reutilizable
-# `repo-pilot.yml`; con publish=true publica en `repo-pilots` y luego hay que
-# despachar `pages.yml`, esperar éxito y verificar narinfo 200 + NAR 206 antes
-# del siguiente lote (no se despacha Pages desde aquí).
+# `repo-pilot.yml`; con publish=true publica en `repo-pilots`, despliega Pages y
+# verifica firmas remotas, checkpoint-state, narinfo 200 + NAR 206 dentro del
+# propio flujo reutilizable antes del siguiente lote.
 on:
   schedule:
     # Deriva diaria, tras la sincronización de termux-main (03:17 UTC).

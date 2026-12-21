@@ -47,10 +47,6 @@ on:
         description: "Reintentar paquetes fallidos en runs anteriores"
         type: boolean
         default: false
-      retry_permanent:
-        description: "Con retry_failed, reintentar también fallos permanentes"
-        type: boolean
-        default: false
   # Llamable desde repo-sync.yml (lote acotado de una fuente/arch por vez).
   # Mismos ids/tipos que workflow_dispatch para que `inputs.*` sea idéntico.
   workflow_call:
