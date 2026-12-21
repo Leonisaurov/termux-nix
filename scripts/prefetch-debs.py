@@ -38,6 +38,15 @@ def load_gen_flake():
     return mod
 
 
+def load_failure_policy():
+    import importlib.util
+    script = Path(__file__).resolve().with_name("failure-policy.py")
+    spec = importlib.util.spec_from_file_location("failure_policy", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def safe_version(version: str) -> str:
     return version.replace(":", "_").replace("~", "_")
 
@@ -87,11 +96,17 @@ def prefetch_one(nix_bin: str, url: str, pkg_name: str, deb_name: str,
         if retry_delay > 0:
             time.sleep(retry_delay)
     elapsed = time.monotonic() - t0
+    error_class = ""
+    error_reason = ""
+    if rc != 0:
+        fp = load_failure_policy()
+        error_class, error_reason = fp.classify_error(err, rc)
     return {
         "name": pkg_name, "deb_name": deb_name, "url": url, "sha256": sha256,
         "expected_path": expected_path, "reused": reused,
         "ok": rc == 0, "rc": rc, "seconds": round(elapsed, 3),
-        "error": err[:300] if rc != 0 else "",
+        "error": (error_reason or err)[:300] if rc != 0 else "",
+        "error_class": error_class,
         "size": (Path(store_dir) / Path(expected_path).name).stat().st_size
         if Path(store_dir).joinpath(Path(expected_path).name).is_file() else 0,
     }

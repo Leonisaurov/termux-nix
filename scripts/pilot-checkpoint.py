@@ -61,6 +61,16 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def load_failure_policy():
+    script = Path(__file__).resolve().with_name("failure-policy.py")
+    spec = importlib.util.spec_from_file_location("failure_policy_pilot_ckpt", script)
+    if spec is None or spec.loader is None:
+        raise CheckpointError(f"no se pudo cargar {script}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def load_gen_flake():
     script = Path(__file__).resolve().with_name("gen-flake.py")
     spec = importlib.util.spec_from_file_location("gen_flake_pilot_ckpt", script)
@@ -262,20 +272,27 @@ def cmd_seed(args: argparse.Namespace) -> int:
             seeded += 1
 
     # Fallidos previos: se conservan los que siguen en el manifiesto y no
-    # están hechos. Formato nombre<TAB>timestamp<TAB>arch.
+    # están hechos. Se preserva el formato extendido de failure-policy
+    # (nombre, first_failed_at, arch, error_class, attempts, next_retry_at,
+    # reason) para mantener backoff y contadores entre ejecuciones; las
+    # entradas históricas de 3 columnas se conservan tal cual.
+    fp = load_failure_policy()
     failed_lines: list[str] = []
     failed_kept = 0
     if args.prev_failed and Path(args.prev_failed).is_file():
-        for line in Path(args.prev_failed).read_text(encoding="utf-8").splitlines():
-            if not line.strip():
+        for line in Path(args.prev_failed).read_text(
+                encoding="utf-8", errors="replace").splitlines():
+            if not line.strip() or line.lstrip().startswith("#"):
                 continue
             parts = line.split("\t")
             if len(parts) < 3 or parts[2] != arch:
                 continue
             name = parts[0]
             if name in manifest and name not in done:
-                failed_lines.append("\t".join(parts[:3]))
-                failed_kept += 1
+                entry = fp.parse_failure_line(line)
+                if entry is not None:
+                    failed_lines.append(fp.format_failure_line(entry))
+                    failed_kept += 1
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

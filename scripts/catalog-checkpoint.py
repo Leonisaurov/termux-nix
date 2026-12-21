@@ -122,6 +122,16 @@ def load_gen_flake():
     return mod
 
 
+def load_failure_policy():
+    """Carga failure-policy.py (clasificación y backoff persistentes)."""
+    import importlib.util
+    script = Path(__file__).resolve().with_name("failure-policy.py")
+    spec = importlib.util.spec_from_file_location("failure_policy", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def mismatched_outputs(spec: dict, entries: dict, arch: str) -> set[str]:
     """Nombres cuyo store path registrado difiere del reconstruido actual."""
     gen = load_gen_flake()
@@ -168,14 +178,28 @@ def cmd_select(args: argparse.Namespace) -> int:
     elif args.abi and state.get("abi") and str(state["abi"]) != args.abi:
         global_stale = "abi"
 
+    fp = load_failure_policy()
+    now = fp.normalize_now(getattr(args, "now", None))
+    failure_entries: dict[str, dict] = {}
+    if args.failed_file and Path(args.failed_file).exists():
+        for entry in fp.load_failures(args.failed_file, args.arch):
+            failure_entries[entry["name"]] = entry
     failed: set[str] = set()
-    if not args.retry_failed and args.failed_file:
-        fpath = Path(args.failed_file)
-        if fpath.exists():
-            for line in fpath.read_text().splitlines():
-                parts = line.split("\t")
-                if len(parts) >= 3 and parts[2] == args.arch:
-                    failed.add(parts[0])
+    retry_candidates: set[str] = set()
+    if not args.retry_failed:
+        failed = set(failure_entries)
+    else:
+        retry_permanent = bool(getattr(args, "retry_permanent", False))
+        for name, entry in failure_entries.items():
+            if fp.is_permanent(entry["error_class"]):
+                if retry_permanent:
+                    retry_candidates.add(name)
+                else:
+                    failed.add(name)
+            elif fp.is_due(entry, now):
+                retry_candidates.add(name)
+            else:
+                failed.add(name)
 
     # Verificación opcional de salida reconstruida (B16): detecta también
     # entradas legacy cuyo outPath ya no coincide con el catálogo actual.
@@ -348,6 +372,17 @@ def cmd_select(args: argparse.Namespace) -> int:
             "estimated_bytes": est_total_bytes,
             "global_stale": global_stale,
             "reason_counts": reason_counts,
+            "failed_permanent": sum(
+                1 for n in failed
+                if n in failure_entries and fp.is_permanent(
+                    failure_entries[n]["error_class"])),
+            "failed_backoff": sum(
+                1 for n in failed
+                if n in failure_entries and not fp.is_permanent(
+                    failure_entries[n]["error_class"])),
+            "retry_due": len(retry_candidates & (set(pending_all) | set(spec))),
+            "retry_permanent": bool(getattr(args, "retry_permanent", False)),
+            "now": fp.format_time(now),
         }
         with open(summary_out, "w") as fh:
             json.dump(summary, fh, indent=2, sort_keys=True)
@@ -436,7 +471,11 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--max-packages", type=int, required=True)
     sel.add_argument("--offset", type=int, default=0)
     sel.add_argument("--failed-file")
-    sel.add_argument("--retry-failed", action="store_true")
+    sel.add_argument("--retry-failed", action="store_true",
+                     help="reintenta fallidos transitorios cuyo backoff venció")
+    sel.add_argument("--retry-permanent", action="store_true",
+                     help="con --retry-failed, reintenta también permanentes")
+    sel.add_argument("--now", help="timestamp UTC de referencia (pruebas)")
     sel.add_argument("--reset-done", action="store_true")
     sel.add_argument("--strict-legacy", action="store_true")
     sel.add_argument("--verify-outputs", action="store_true",

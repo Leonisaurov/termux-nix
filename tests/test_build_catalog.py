@@ -125,6 +125,28 @@ class CatalogSelectionTests(unittest.TestCase):
                          "--retry-failed"),
             ["beta", "alpha"])
 
+    def test_fallidos_permanentes_y_backoff_en_dry_run(self):
+        failed = self.dir / "failed.tsv"
+        failed.write_text(
+            "alpha\t2026-12-09T00:00:00Z\tx86_64\tpermanent:http-404\t1\t\tHTTP 404\n"
+            "beta\t2026-12-09T00:00:00Z\tx86_64\ttransient:http-429\t1\t"
+            "2099-01-01T00:00:00Z\tHTTP 429\n")
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(failed)),
+            ["delta", "gamma"])
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(failed),
+                         "--retry-failed"),
+            ["delta", "gamma"])
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(failed),
+                         "--retry-failed", "--retry-permanent"),
+            ["alpha", "delta"])
+        script = SCRIPT.read_text()
+        self.assertIn("scripts/failure-policy.py", script)
+        self.assertIn("batch-errors.log", script)
+        self.assertIn("--retry-permanent", script)
+
     def test_package_explicito_ignora_el_checkpoint(self):
         # Un canario se reconstruye aunque el checkpoint lo marque hecho.
         done = self.write_done(("alpha", "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-termux-alpha-1.0-x86_64", "x86_64"))

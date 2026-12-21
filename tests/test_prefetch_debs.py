@@ -138,7 +138,7 @@ class PrefetchDebsTests(unittest.TestCase):
         self.assertEqual(failed_out.read_text(), "hello\n")
         doc = json.loads(metrics.read_text())
         self.assertEqual(doc["failed_names"], ["hello"])
-        self.assertIn("404 permanente", r.stderr)
+        self.assertIn("HTTP 404", r.stderr)
 
     def test_cli_falla_si_store_path_no_coincide(self):
         fake_nix = self.base / "nix"

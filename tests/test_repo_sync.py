@@ -38,6 +38,8 @@ class RepoSyncTests(unittest.TestCase):
         subprocess.run(
             ["openssl", "pkey", "-in", str(self.key), "-pubout", "-out",
              str(self.pub)], check=True, capture_output=True)
+        # Las huellas de dependencias cruzadas incluyen termux-main.
+        self.write_meta("termux-main", "x86_64", sha("e"), sha("9"))
 
     def write_meta(self, sid, arch, snapshot, index, verified=True):
         path = self.fetch / sid / arch / "meta.json"
@@ -49,15 +51,29 @@ class RepoSyncTests(unittest.TestCase):
         }
         path.write_text(json.dumps(doc))
 
+    def fingerprints(self, sid, arch="x86_64"):
+        doc = json.loads(CONFIG.read_text())
+        pilots = json.loads(PILOTS.read_text())
+        rev = rs.converter_semantics_rev()
+        return {
+            "policy_fingerprint": rs.policy_fingerprint(doc, pilots, sid, rev),
+            "dependency_fingerprint": rs.dependency_fingerprint(
+                doc, sid, arch, self.fetch),
+        }
+
     def write_state(self, sid, arch, snapshot, index, pending_active=None,
-                    sign=True, source=None, state_arch=None):
+                    sign=True, source=None, state_arch=None,
+                    include_fingerprints=True, **extra):
         path = self.pubdir / f"checkpoint-state-{sid}-{arch}.json"
         doc = {
             "format": 3, "source": source or sid, "arch": state_arch or arch,
             "snapshot": snapshot, "index_sha256": index,
         }
+        if sign and include_fingerprints:
+            doc.update(self.fingerprints(sid, arch))
         if pending_active is not None:
             doc["pending_active"] = pending_active
+        doc.update(extra)
         path.write_text(json.dumps(doc, sort_keys=True))
         if sign:
             subprocess.run(
@@ -107,13 +123,15 @@ class RepoSyncTests(unittest.TestCase):
         report = json.loads((self.root / "report.json").read_text())
         self.assertEqual(report["summary"], {
             "entries": 2, "changed": 2, "selected": 1, "deferred": 1,
-            "unchanged": 0})
+            "unchanged": 0, "failed_recoverable": 0,
+            "failed_permanent": 0, "retry_due": 0})
         self.assertEqual([e["source"] for e in report["selected"]],
                          ["termux-x11"])
         self.assertEqual([e["source"] for e in report["deferred"]],
                          ["termux-glibc"])
         self.assertEqual(report["matrix"], [{
-            "gate": "x11", "arch": "x86_64", "mode": "full", "partial": True}])
+            "gate": "x11", "arch": "x86_64", "mode": "full", "partial": True,
+            "retry_failed": False}])
         self.assertEqual(report["budgets"], {
             "max_entries": 1, "max_packages": 7, "max_seconds": 120,
             "max_bytes": 99})
@@ -188,6 +206,84 @@ class RepoSyncTests(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("source=", res.stderr)
 
+    def test_compare_falla_cerrado_sin_huellas(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"),
+                         include_fingerprints=False)
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertIn("huella de política ausente (fail-closed)",
+                      entry["reasons"])
+        self.assertIn("huella de dependencias ausente (fail-closed)",
+                      entry["reasons"])
+
+    def test_compare_detecta_cambio_en_dependencia_cruzada(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"))
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        # Cambia el snapshot/index de termux-main (dependencia del cierre).
+        self.write_meta("termux-main", "x86_64", sha("c"), sha("3"))
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertIn("dependencias cruzadas cambiadas", entry["reasons"])
+
+    def test_compare_ordena_justo_por_ultima_sincronizacion(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        self.write_meta("termux-glibc", "x86_64", sha("b"), sha("2"))
+        # glibc (menor prioridad) se sincronizó antes: le toca primero.
+        self.write_state("termux-x11", "x86_64", sha("0"), sha("0"),
+                         last_sync_at="2026-06-02T00:00:00Z")
+        self.write_state("termux-glibc", "x86_64", sha("0"), sha("0"),
+                         last_sync_at="2026-06-01T00:00:00Z")
+        res = self.compare("--max-entries", "1")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = json.loads((self.root / "report.json").read_text())
+        self.assertEqual([e["source"] for e in report["selected"]],
+                         ["termux-glibc"])
+
+    def test_compare_reintenta_fallos_recuperables_con_backoff(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"),
+                         failed_recoverable=2,
+                         next_retry_at="2099-01-01T00:00:00Z",
+                         failed_permanent=1)
+        res = self.compare("--max-entries", "1", sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = json.loads((self.root / "report.json").read_text())
+        entry = report["entries"][0]
+        self.assertEqual(entry["status"], "unchanged")
+        self.assertFalse(entry["retry_failed"])
+        self.assertEqual(report["summary"]["failed_recoverable"], 2)
+        self.assertEqual(report["summary"]["failed_permanent"], 1)
+        # Backoff vencido: se marca reintento recuperable.
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"),
+                         failed_recoverable=2,
+                         next_retry_at="2020-01-01T00:00:00Z",
+                         failed_permanent=1)
+        res = self.compare("--max-entries", "1", sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = json.loads((self.root / "report.json").read_text())
+        entry = report["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertTrue(entry["retry_failed"])
+        self.assertTrue(report["matrix"][0]["retry_failed"])
+        self.assertIn("retry_failed=true",
+                      (self.root / "gh.out").read_text())
+        # Permanente solo con --retry-permanent.
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"),
+                         failed_permanent=1)
+        res = self.compare("--retry-permanent", "--max-entries", "1",
+                           sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertIn("fallos permanentes reintento explícito=1",
+                      entry["reasons"])
+
     def test_compare_publish_exige_build_y_una_entrada(self):
         self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
         res = self.compare("--run-build", "false", "--run-publish", "true",
@@ -209,9 +305,12 @@ class RepoSyncTests(unittest.TestCase):
                   out=None):
         out = out or (self.root / "mark.json")
         return [
-            sys.executable, str(SCRIPT), "mark-state",
+            sys.executable, str(SCRIPT),
+            "--config", str(CONFIG), "--pilots", str(PILOTS),
+            "mark-state",
             "--plan", str(plan), "--done", str(done),
             "--failed", str(failed), "--state", str(state),
+            "--fetch-dir", str(self.fetch),
             "--arch", arch, "--out", str(out),
         ]
 
@@ -265,6 +364,26 @@ class RepoSyncTests(unittest.TestCase):
         self.assertEqual(doc["failed_active"], 0)
         self.assertTrue(doc["sync_complete"])
 
+    def test_mark_state_persiste_fallos_y_backoff(self):
+        plan, done, failed, state = self.write_mark_fixture()
+        failed.write_text(
+            f"b\t2026-12-20T00:00:00Z\tx86_64\ttransient:http-429\t2\t"
+            "2099-01-01T00:00:00Z\tHTTP 429\n")
+        res = subprocess.run(
+            self.mark_args(plan, done, failed, state)
+            + ["--now", "2026-12-21T00:00:00Z"],
+            capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        doc = json.loads(state.read_text())
+        self.assertEqual(doc["failed_recoverable"], 1)
+        self.assertEqual(doc["failed_permanent"], 0)
+        self.assertEqual(doc["retry_due"], 0)
+        self.assertEqual(doc["next_retry_at"], "2099-01-01T00:00:00Z")
+        self.assertFalse(doc["sync_complete"])
+        self.assertEqual(doc["last_sync_at"], "2026-12-21T00:00:00Z")
+        self.assertIsInstance(doc["policy_fingerprint"], str)
+        self.assertIsInstance(doc["dependency_fingerprint"], str)
+
     def test_mark_state_falla_cerrado_snapshot_o_arch(self):
         plan, done, failed, state = self.write_mark_fixture(
             state_snapshot=sha("f"))
@@ -283,8 +402,10 @@ class RepoSyncTests(unittest.TestCase):
         pilot = (ROOT / ".github" / "workflows" / "repo-pilot.yml").read_text()
         for needle in (
             "workflow_call:", "TERMUX_CACHE_SECRET_KEY:",
-            "TERMUX_CATALOG_METADATA_KEY:", "scripts/repo-sync.py mark-state",
-            "out/sync-state-summary.json",
+            "TERMUX_CATALOG_METADATA_KEY:", "mark-state",
+            "out/sync-state-summary.json", "--fetch-dir fetch",
+            "--release-assets", "--full-nar-sources",
+            "uses: ./.github/workflows/pages.yml",
         ):
             self.assertIn(needle, pilot)
         sync = (ROOT / ".github" / "workflows" / "repo-sync.yml").read_text()
@@ -293,6 +414,7 @@ class RepoSyncTests(unittest.TestCase):
             "--fetch-dir fetch --published-dir published",
             "checkpoint-state-*.json", "uses: ./.github/workflows/repo-pilot.yml",
             "secrets: inherit", "--run-publish", "max_entries",
+            "repo-source-closure.py", "retry_permanent", "detect-next",
         ):
             self.assertIn(needle, sync)
 

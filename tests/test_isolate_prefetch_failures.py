@@ -69,6 +69,43 @@ class IsolatePrefetchTests(unittest.TestCase):
             self.assertEqual(doc["isolated"], 3)
             self.assertEqual(doc["seeds"], ["beta"])
 
+    def test_cli_incluye_failure_details_clasificados(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            packages = base / "packages.json"
+            packages.write_text(json.dumps(self.packages))
+            batch = base / "batch.txt"
+            batch.write_text("alpha\nbeta\ngamma\ndelta\n")
+            failed = base / "failed.txt"
+            failed.write_text("beta\n")
+            metrics = base / "metrics.json"
+            metrics.write_text(json.dumps({"results": [
+                {"name": "beta", "ok": False, "rc": 22,
+                 "error_class": "permanent:http-404",
+                 "error": "HTTP 404"},
+                {"name": "delta", "ok": True},
+            ]}))
+            report = base / "report.json"
+            r = subprocess.run(
+                [sys.executable, str(SCRIPT), "--packages-json",
+                 str(packages), "--batch-file", str(batch),
+                 "--failed-names", str(failed),
+                 "--out-batch", str(base / "h.txt"),
+                 "--out-isolated", str(base / "i.txt"),
+                 "--metrics" if False else "--prefetch-metrics", str(metrics),
+                 "--report", str(report)],
+                capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            doc = json.loads(report.read_text())
+            details = doc["failure_details"]
+            self.assertEqual(details["beta"]["error_class"],
+                             "permanent:http-404")
+            self.assertEqual(details["beta"]["reason"], "HTTP 404")
+            self.assertEqual(details["alpha"]["error_class"],
+                             "transient:dep-blocked")
+            self.assertIn("depends-on:beta", details["alpha"]["reason"])
+            self.assertNotIn("delta", details)
+
     def test_fallido_desconocido_falla_cerrado(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

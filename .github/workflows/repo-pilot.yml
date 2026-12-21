@@ -47,6 +47,10 @@ on:
         description: "Reintentar paquetes fallidos en runs anteriores"
         type: boolean
         default: false
+      retry_permanent:
+        description: "Con retry_failed, reintentar también fallos permanentes"
+        type: boolean
+        default: false
   # Llamable desde repo-sync.yml (lote acotado de una fuente/arch por vez).
   # Mismos ids/tipos que workflow_dispatch para que `inputs.*` sea idéntico.
   workflow_call:
@@ -100,6 +104,11 @@ on:
         required: false
         type: boolean
         default: false
+      retry_permanent:
+        description: "Reintentar también fallos permanentes"
+        required: false
+        type: boolean
+        default: false
     secrets:
       TERMUX_CACHE_SECRET_KEY:
         required: false
@@ -110,7 +119,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: repo-pilot-${{ inputs.gate }}-${{ inputs.arch }}
+  # Con publish=true las publicaciones se serializan globalmente (cualquier
+  # gate/arquitectura) para que dos builds no pisen el estado firmado del otro.
+  group: repo-pilot-${{ inputs.publish && 'publish' || format('{0}-{1}', inputs.gate, inputs.arch) }}
   cancel-in-progress: false
 
 jobs:
@@ -524,6 +535,9 @@ jobs:
           if [ "${{ inputs.retry_failed }}" = true ]; then
             retry_args+=(--retry-failed)
           fi
+          if [ "${{ inputs.retry_permanent }}" = true ]; then
+            retry_args+=(--retry-permanent)
+          fi
           time_cmd=()
           if [ -x /usr/bin/time ]; then
             time_cmd=(/usr/bin/time -v -o "out/build-time-$arch.txt")
@@ -573,11 +587,14 @@ jobs:
         run: |
           set -euo pipefail
           arch="${{ inputs.arch }}"
-          python3 scripts/repo-sync.py mark-state \
+          python3 scripts/repo-sync.py \
+            --config sources/repos.json --pilots sources/pilots.json \
+            mark-state \
             --plan plan.json \
             --done "out/catalog-done-$arch.tsv" \
             --failed "out/catalog-failed-$arch.tsv" \
             --state "out/catalog-state-$arch.json" \
+            --fetch-dir fetch \
             --arch "$arch" \
             --out out/sync-state-summary.json
 
@@ -993,8 +1010,9 @@ jobs:
             gh release create repo-pilots --repo "$GITHUB_REPOSITORY" \
               --title "Pilots por fuente (M21)" \
               --notes "Catálogos firmados por fuente, flakes nativos, inventarios, checkpoints y NAR en shards. No sustituye catalog-cache ni nar-<arch> de main."
+          # Catálogo y su firma van al final: si la publicación se corta a
+          # mitad, un catálogo nuevo nunca queda visible con metadatos viejos.
           assets=(
-            "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig"
             "$flake_tar" "$flake_tar.sig"
             "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig"
             "narinfo-index-$src-$arch.tar.gz"
@@ -1002,6 +1020,7 @@ jobs:
             "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig"
             "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig"
             "metrics-$src-$arch.json"
+            "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig"
           )
           to_upload=()
           for f in "${assets[@]}"; do
@@ -1028,3 +1047,94 @@ jobs:
           else
             echo "publicación sin cambios: $src/$arch ya estaba al día"
           fi
+
+      - name: Verificar metadatos remotos y firmas tras publicar
+        run: |
+          set -euo pipefail
+          arch="$ARCH"
+          src="$SRC"
+          flake_tar="$FLAKE_TAR"
+          work="$RUNNER_TEMP/remotecheck"
+          rm -rf "$work"; mkdir -p "$work"
+          fetch_remote() {
+            local name=$1 code
+            for a in 1 2 3 4 5; do
+              code=$(curl -sSL --connect-timeout 20 --max-time 120 \
+                -o "$work/$name" -w '%{http_code}' \
+                "https://github.com/$GITHUB_REPOSITORY/releases/download/repo-pilots/$name" \
+                || true)
+              if [ "$code" = 200 ]; then return 0; fi
+              rm -f "$work/$name"
+              sleep $((a * 3))
+            done
+            echo "no se pudo descargar remoto $name (HTTP ${code:-?})" >&2
+            return 1
+          }
+          remote_files=(
+            "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig"
+            "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig"
+            "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig"
+            "checkpoint-$src-$arch.tsv" "checkpoint-$src-$arch.tsv.sig"
+            "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig"
+            "$flake_tar" "$flake_tar.sig"
+          )
+          for f in "${remote_files[@]}"; do
+            fetch_remote "$f"
+            cmp -s "$f" "$work/$f" \
+              || { echo "contenido remoto distinto tras publicar: $f" >&2; exit 1; }
+          done
+          for f in "catalog-$src-$arch.tsv" "inventory-$src-$arch.json" \
+                   "checkpoint-state-$src-$arch.json" "checkpoint-$src-$arch.tsv" \
+                   "checkpoint-failed-$src-$arch.tsv" "$flake_tar"; do
+            openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+              -rawin -in "$work/$f" -sigfile "$work/$f.sig" >/dev/null \
+              || { echo "firma remota inválida: $f" >&2; exit 1; }
+          done
+          echo "metadatos remotos verificados (contenido y firmas): $src/$arch"
+
+  pages:
+    needs: publish
+    if: ${{ inputs.publish }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+
+  verify:
+    needs: [publish, pages]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verificar Pages (firmas, estado Release, narinfo 200 + NAR 206)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src=$(python3 - "${{ inputs.gate }}" <<'PYV'
+          import json, sys
+          print(json.load(open("sources/pilots.json"))["gates"][sys.argv[1]]["source"])
+          PYV
+          )
+          for a in 1 2 3 4 5; do
+            if python3 scripts/m21-verify-pages.py \
+                --source "$src" --arch "${{ inputs.arch }}" \
+                --full-nar-sources "$src" --release-assets \
+                --repo "$GITHUB_REPOSITORY" \
+                --out "verify-$src-${{ inputs.arch }}.json"; then
+              echo "Pages y NAR verificados: $src/${{ inputs.arch }}"
+              exit 0
+            fi
+            echo "verificación $a falló; reintentando propagación de Pages..." >&2
+            sleep $((a * 10))
+          done
+          echo "Pages/NAR no verificados tras reintentos" >&2
+          exit 1
+      - name: Evidencia de verificación Pages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-pilot-verify-${{ inputs.gate }}-${{ inputs.arch }}
+          if-no-files-found: ignore
+          path: verify-*.json

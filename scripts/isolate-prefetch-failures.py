@@ -92,6 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out-batch", required=True, type=Path)
     ap.add_argument("--out-isolated", required=True, type=Path)
     ap.add_argument("--report", type=Path)
+    ap.add_argument("--prefetch-metrics", type=Path,
+                    help="metrics JSON de prefetch-debs.py con error_class/error")
     args = ap.parse_args(argv)
     packages = json.loads(args.packages_json.read_text(encoding="utf-8"))
     if not isinstance(packages, dict):
@@ -99,6 +101,37 @@ def main(argv: list[str] | None = None) -> int:
     batch = load_names(args.batch_file)
     failed = load_names(args.failed_names)
     result = isolate(packages, batch, failed)
+    by_name: dict[str, dict] = {}
+    if args.prefetch_metrics and args.prefetch_metrics.is_file():
+        try:
+            metrics = json.loads(args.prefetch_metrics.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            metrics = {}
+        for row in (metrics.get("results") or []) if isinstance(metrics, dict) else []:
+            if not isinstance(row, dict) or not row.get("name"):
+                continue
+            if row.get("ok"):
+                continue
+            by_name[row["name"]] = {
+                "error_class": row.get("error_class") or "transient:unknown",
+                "reason": row.get("error") or "",
+                "rc": row.get("rc"),
+            }
+    failure_details: dict[str, dict] = {}
+    for name in result["seeds"]:
+        detail = by_name.get(name) or {}
+        failure_details[name] = {
+            "error_class": detail.get("error_class") or "transient:unknown",
+            "reason": detail.get("reason") or "prefetch-failed",
+            "rc": detail.get("rc"),
+        }
+    for name in result["isolated"]:
+        if name in failure_details:
+            continue
+        failure_details[name] = {
+            "error_class": "transient:dep-blocked",
+            "reason": "prefetch " + result["reasons"].get(name, "aislado"),
+        }
     args.out_batch.parent.mkdir(parents=True, exist_ok=True)
     args.out_batch.write_text(
         "".join(n + "\n" for n in result["healthy"]), encoding="utf-8")
@@ -111,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         "seeds": result["seeds"],
         "isolated_packages": result["isolated"],
         "reasons": result["reasons"],
+        "failure_details": failure_details,
     }
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

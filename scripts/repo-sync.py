@@ -39,11 +39,13 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +53,13 @@ DEFAULT_CONFIG = ROOT / "sources" / "repos.json"
 DEFAULT_PILOTS = ROOT / "sources" / "pilots.json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 ARCH_ORDER = {"x86_64": 0, "aarch64": 1}
+RECIPE_VERSION_DEFAULT = "1"
+POLICY_SOURCE_FIELDS = (
+    "format", "abi", "architectures", "allowed_dependencies",
+    "cross_abi_policy", "cross_abi_allowlist", "allowlist", "priority",
+    "sync", "stability", "key_fingerprint", "base_url", "distribution",
+    "component", "db_name", "upstream", "policy",
+)
 
 
 class SyncError(Exception):
@@ -100,6 +109,129 @@ def gate_for_source(pilots: dict, sid: str) -> str:
     if len(found) > 1:
         raise SyncError(f"{sid}: varios gates ambiguos: {', '.join(found)}")
     return found[0]
+
+
+def canonical_fingerprint(value) -> str:
+    blob = json.dumps(value, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()
+
+
+def closure_sources(doc: dict, sid: str) -> list[str]:
+    """Cierre transitivo de allowed_dependencies (mismo orden que el workflow)."""
+    sources = doc.get("sources")
+    if not isinstance(sources, dict) or sid not in sources:
+        raise SyncError(f"fuente desconocida: {sid}")
+    seen: set[str] = set()
+    order: list[str] = []
+
+    def visit(repo: str) -> None:
+        if repo in seen:
+            return
+        if repo not in sources:
+            raise SyncError(
+                f"{repo}: fuente desconocida en allowed_dependencies")
+        seen.add(repo)
+        for dep in sources[repo].get("allowed_dependencies") or []:
+            if not isinstance(dep, str):
+                raise SyncError(f"{repo}: allowed_dependencies inválido")
+            visit(dep)
+        order.append(repo)
+
+    visit(sid)
+    ordered = sorted(set(order))
+    if "termux-main" in ordered:
+        ordered.remove("termux-main")
+        ordered.insert(0, "termux-main")
+    return ordered
+
+
+def converter_semantics_rev() -> str:
+    script = Path(__file__).resolve().with_name("termux-apt-to-nix.py")
+    res = subprocess.run(
+        [sys.executable, str(script), "--semantics-rev"],
+        capture_output=True, text=True)
+    rev = (res.stdout or "").strip()
+    if res.returncode != 0 or not rev:
+        raise SyncError(
+            f"no se pudo obtener --semantics-rev: "
+            f"{(res.stderr or res.stdout or '').strip()[:200]}")
+    return rev
+
+
+def policy_fingerprint(doc: dict, pilots: dict, sid: str,
+                       semantics_rev: str,
+                       recipe_version: str = RECIPE_VERSION_DEFAULT) -> str:
+    closure = closure_sources(doc, sid)
+    gate = gate_for_source(pilots, sid)
+    gate_spec = pilots["gates"][gate]
+    payload = {
+        "schema": 1,
+        "source": sid,
+        "semantics_rev": semantics_rev,
+        "recipe_version": str(recipe_version),
+        "gate": gate,
+        "gate_seeds": gate_spec.get("seeds") or [],
+        "gate_known_bad": gate_spec.get("known_bad") or [],
+        "sources": {
+            name: {field: doc["sources"][name].get(field)
+                   for field in POLICY_SOURCE_FIELDS}
+            for name in sorted(closure)
+        },
+        "repo_metapackages": doc.get("repo_metapackages") or {},
+    }
+    return canonical_fingerprint(payload)
+
+
+def dependency_fingerprint(doc: dict, sid: str, arch: str,
+                           fetch_dir: Path) -> str:
+    closure = closure_sources(doc, sid)
+    deps = [name for name in closure if name != sid]
+    metas = {}
+    for dep in sorted(deps):
+        meta = load_fetched_meta(Path(fetch_dir), dep, arch)
+        metas[dep] = {
+            field: meta.get(field)
+            for field in ("source", "arch", "format", "snapshot",
+                          "index_sha256", "abi", "key_fingerprint",
+                          "distribution", "component", "db_name")
+        }
+    return canonical_fingerprint({
+        "schema": 1, "source": sid, "arch": arch, "dependencies": metas})
+
+
+def parse_utc(value) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(microsecond=0)
+
+
+def format_utc(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _load_failure_policy():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("failure-policy.py")
+    spec = importlib.util.spec_from_file_location("failure_policy_sync", path)
+    if spec is None or spec.loader is None:
+        raise SyncError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def select_sources(config_doc: dict, pilots: dict,
@@ -230,14 +362,39 @@ def load_published_state(published_dir: Path, sid: str, arch: str,
         if isinstance(pending, bool) or not isinstance(pending, int) or pending < 0:
             raise SyncError(
                 f"estado publicado {sid}/{arch}: pending_active inválido: {pending!r}")
+    for field in ("policy_fingerprint", "dependency_fingerprint"):
+        value = doc.get(field)
+        if value is not None and not (
+                isinstance(value, str) and HEX64.fullmatch(value)):
+            raise SyncError(
+                f"estado publicado {sid}/{arch}: {field} inválido: {value!r}")
+    for field in ("failed_recoverable", "failed_permanent", "retry_due"):
+        value = doc.get(field)
+        if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int) or value < 0):
+            raise SyncError(
+                f"estado publicado {sid}/{arch}: {field} inválido: {value!r}")
+    for field in ("last_sync_at", "next_retry_at"):
+        value = doc.get(field)
+        if value not in (None, "") and parse_utc(value) is None:
+            raise SyncError(
+                f"estado publicado {sid}/{arch}: {field} inválido: {value!r}")
     return doc
 
 
 def compare_entry(fetch_dir: Path, published_dir: Path, sid: str, arch: str,
-                  gate: str, priority: int, pubkey: Path) -> dict:
+                  gate: str, priority: int, pubkey: Path, *,
+                  doc: dict, pilots: dict, semantics_rev: str,
+                  retry_permanent: bool = False,
+                  now: datetime | None = None) -> dict:
     meta = load_fetched_meta(fetch_dir, sid, arch)
     published = load_published_state(published_dir, sid, arch, pubkey)
+    policy_fp = policy_fingerprint(doc, pilots, sid, semantics_rev)
+    dep_fp = dependency_fingerprint(doc, sid, arch, fetch_dir)
+    current = now or now_utc()
     reasons: list[str] = []
+    needs_retry = False
+    recoverable_due = 0
     if published is None:
         reasons.append("sin estado publicado")
     else:
@@ -248,6 +405,28 @@ def compare_entry(fetch_dir: Path, published_dir: Path, sid: str, arch: str,
         pending = published.get("pending_active")
         if pending is not None and pending > 0:
             reasons.append(f"pendientes activos={pending}")
+        pub_policy = published.get("policy_fingerprint")
+        if not pub_policy:
+            reasons.append("huella de política ausente (fail-closed)")
+        elif pub_policy != policy_fp:
+            reasons.append("política/receta distinta")
+        pub_dep = published.get("dependency_fingerprint")
+        if not pub_dep:
+            reasons.append("huella de dependencias ausente (fail-closed)")
+        elif pub_dep != dep_fp:
+            reasons.append("dependencias cruzadas cambiadas")
+        failed_rec = published.get("failed_recoverable") or 0
+        if failed_rec > 0:
+            next_retry = published.get("next_retry_at")
+            retry_at = parse_utc(next_retry) if next_retry else None
+            if retry_at is None or retry_at <= current:
+                recoverable_due = failed_rec
+                needs_retry = True
+                reasons.append(f"fallos recuperables vencidos={failed_rec}")
+        failed_perm = published.get("failed_permanent") or 0
+        if retry_permanent and failed_perm > 0:
+            needs_retry = True
+            reasons.append(f"fallos permanentes reintento explícito={failed_perm}")
     return {
         "source": sid,
         "gate": gate,
@@ -265,6 +444,18 @@ def compare_entry(fetch_dir: Path, published_dir: Path, sid: str, arch: str,
             published.get("pending_active") if published else None),
         "published_sync_complete": (
             published.get("sync_complete") if published else None),
+        "published_last_sync_at": (
+            published.get("last_sync_at") if published else None),
+        "published_failed_recoverable": (
+            (published.get("failed_recoverable") or 0) if published else 0),
+        "published_failed_permanent": (
+            (published.get("failed_permanent") or 0) if published else 0),
+        "published_next_retry_at": (
+            published.get("next_retry_at") if published else None),
+        "recoverable_due": recoverable_due,
+        "retry_failed": needs_retry,
+        "policy_fingerprint": policy_fp,
+        "dependency_fingerprint": dep_fp,
     }
 
 
@@ -328,6 +519,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
     fetch_dir = Path(args.fetch_dir)
     published_dir = Path(args.published_dir)
     pubkey = Path(args.pubkey)
+    retry_permanent = bool(getattr(args, "retry_permanent", False))
+    semantics_rev = converter_semantics_rev()
+    current = now_utc()
 
     entries = []
     for sid in sources:
@@ -335,18 +529,26 @@ def cmd_compare(args: argparse.Namespace) -> int:
         priority = int(doc["sources"][sid].get("priority", 0))
         for arch in arches_for(doc, sid, args.arch):
             entries.append(compare_entry(
-                fetch_dir, published_dir, sid, arch, gate, priority, pubkey))
+                fetch_dir, published_dir, sid, arch, gate, priority, pubkey,
+                doc=doc, pilots=pilots, semantics_rev=semantics_rev,
+                retry_permanent=retry_permanent, now=current))
+
+    def fair_key(e: dict) -> tuple:
+        last = parse_utc(e.get("published_last_sync_at"))
+        ts = last.timestamp() if last is not None else 0.0
+        return (ts, -e["priority"], e["source"],
+                ARCH_ORDER.get(e["arch"], 9))
 
     changed = sorted(
-        (e for e in entries if e["status"] == "changed"),
-        key=lambda e: (-e["priority"], e["source"], ARCH_ORDER.get(e["arch"], 9)))
+        (e for e in entries if e["status"] == "changed"), key=fair_key)
     selected = changed[:max_entries]
     deferred = changed[max_entries:]
     matrix = [
         {"gate": e["gate"], "arch": e["arch"], "mode": e["mode"],
-         "partial": e["partial"]}
+         "partial": e["partial"], "retry_failed": bool(e.get("retry_failed"))}
         for e in selected
     ]
+    any_retry = any(e.get("retry_failed") for e in selected)
 
     # Estado de cada fuente/arquitectura (sin duplicar listas enormes).
     for e in entries:
@@ -377,6 +579,11 @@ def cmd_compare(args: argparse.Namespace) -> int:
             "selected": len(selected),
             "deferred": len(deferred),
             "unchanged": len(entries) - len(changed),
+            "failed_recoverable": sum(
+                e.get("published_failed_recoverable", 0) for e in entries),
+            "failed_permanent": sum(
+                e.get("published_failed_permanent", 0) for e in entries),
+            "retry_due": sum(e.get("recoverable_due", 0) for e in entries),
         },
     }
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
@@ -396,6 +603,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             f"matrix={json.dumps(matrix, separators=(',', ':'))}",
             f"run_build={'true' if run_build else 'false'}",
             f"run_publish={'true' if run_publish else 'false'}",
+            f"retry_failed={'true' if any_retry else 'false'}",
             f"max_packages={max_packages}",
             f"max_seconds={max_seconds}",
             f"max_bytes={max_bytes}",
@@ -497,6 +705,17 @@ def cmd_mark_state(args: argparse.Namespace) -> int:
             raise SyncError(
                 f"estado.{field} ({value}) != plan.{field} ({plan[field]})")
 
+    if not getattr(args, "fetch_dir", None):
+        raise SyncError("mark-state requiere --fetch-dir para huellas")
+    rs = _load_repo_sources()
+    doc = rs.load_config(Path(args.config))
+    pilots = load_pilots(Path(args.pilots))
+    gate_for_source(pilots, source)
+    semantics_rev = converter_semantics_rev()
+    policy_fp = policy_fingerprint(doc, pilots, source, semantics_rev)
+    dep_fp = dependency_fingerprint(
+        doc, source, arch, Path(args.fetch_dir))
+
     done = _parse_names(Path(args.done), arch, "checkpoint done", False)
     failed_all = _parse_names(Path(args.failed), arch, "checkpoint failed", True)
     closure_set = set(closure_names)
@@ -504,11 +723,38 @@ def cmd_mark_state(args: argparse.Namespace) -> int:
     failed_active = (closure_set & failed_all) - done_closure
     pending_active = closure_set - done_closure - failed_active
 
+    fp = _load_failure_policy()
+    current = fp.normalize_now(getattr(args, "now", None))
+    failure_entries = [
+        entry for entry in fp.load_failures(Path(args.failed), arch)
+        if entry["name"] in closure_set and entry["name"] not in done_closure
+    ]
+    failure_summary = fp.summarize_entries(failure_entries, current)
+    future_retries = []
+    for entry in failure_entries:
+        if fp.is_permanent(entry.get("error_class", "")):
+            continue
+        retry_at = parse_utc(entry.get("next_retry_at", ""))
+        if retry_at is not None and retry_at > current:
+            future_retries.append(retry_at)
+    next_retry_at = format_utc(min(future_retries)) if future_retries else ""
+    sync_complete = (
+        not pending_active
+        and failure_summary["recoverable"] == 0
+        and failure_summary["permanent"] == 0)
+
     state["plan_closure"] = len(closure_names)
     state["done_closure"] = len(done_closure)
     state["pending_active"] = len(pending_active)
     state["failed_active"] = len(failed_active)
-    state["sync_complete"] = not pending_active
+    state["failed_recoverable"] = failure_summary["recoverable"]
+    state["failed_permanent"] = failure_summary["permanent"]
+    state["retry_due"] = failure_summary["retry_due"]
+    state["next_retry_at"] = next_retry_at
+    state["policy_fingerprint"] = policy_fp
+    state["dependency_fingerprint"] = dep_fp
+    state["last_sync_at"] = format_utc(current)
+    state["sync_complete"] = sync_complete
     tmp = state_path.with_name(state_path.name + f".tmp.{os.getpid()}")
     tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n",
                    encoding="utf-8")
@@ -523,7 +769,14 @@ def cmd_mark_state(args: argparse.Namespace) -> int:
         "done_closure": len(done_closure),
         "pending_active": len(pending_active),
         "failed_active": len(failed_active),
-        "sync_complete": not pending_active,
+        "failed_recoverable": failure_summary["recoverable"],
+        "failed_permanent": failure_summary["permanent"],
+        "retry_due": failure_summary["retry_due"],
+        "next_retry_at": next_retry_at,
+        "sync_complete": sync_complete,
+        "policy_fingerprint": policy_fp,
+        "dependency_fingerprint": dep_fp,
+        "last_sync_at": state["last_sync_at"],
     }
     if args.out:
         out = Path(args.out)
@@ -557,6 +810,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-bytes", default="0")
     p.add_argument("--run-build", default="false")
     p.add_argument("--run-publish", default="false")
+    p.add_argument("--retry-permanent", action="store_true")
     p.add_argument("--source", action="append",
                    help="limita a esta fuente (repetible)")
     p.add_argument("--out")
@@ -569,7 +823,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--done", required=True)
     p.add_argument("--failed", required=True)
     p.add_argument("--state", required=True)
+    p.add_argument("--fetch-dir", required=True)
     p.add_argument("--arch", required=True, choices=("x86_64", "aarch64"))
+    p.add_argument("--now")
     p.add_argument("--out")
     p.set_defaults(func=cmd_mark_state)
 

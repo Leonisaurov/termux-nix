@@ -297,6 +297,43 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(rows["beta"][7:9], ["1", "bionic"])
         self.assertEqual(rows["alpha"][7:9], ["1", "bionic"])
 
+    def test_fallidos_respetan_backoff_y_permanentes(self):
+        failed = self.dir / "failed.tsv"
+        failed.write_text(
+            "alpha\t2026-05-01T00:00:00Z\tx86_64\tpermanent:http-404\t1\t\tHTTP 404\n"
+            "beta\t2026-05-01T00:00:00Z\tx86_64\ttransient:http-429\t1\t"
+            "2026-06-01T01:00:00Z\tHTTP 429\n")
+        summary = self.dir / "summary.json"
+        self.assertEqual(
+            self.select("--failed-file", str(failed), "--retry-failed",
+                        "--now", "2026-06-01T00:00:00Z",
+                        "--summary-out", str(summary)),
+            ["gamma"])
+        doc = json.loads(summary.read_text())
+        self.assertEqual(doc["failed_permanent"], 1)
+        self.assertEqual(doc["failed_backoff"], 1)
+        self.assertEqual(doc["retry_due"], 0)
+        # Reintento explícito de permanentes.
+        summary2 = self.dir / "summary2.json"
+        self.assertEqual(
+            self.select("--failed-file", str(failed), "--retry-failed",
+                        "--retry-permanent", "--now", "2026-06-01T00:00:00Z",
+                        "--summary-out", str(summary2)),
+            ["alpha", "gamma"])
+        doc2 = json.loads(summary2.read_text())
+        self.assertTrue(doc2["retry_permanent"])
+        self.assertEqual(doc2["failed_backoff"], 1)
+        # Backoff vencido: beta se reintenta automáticamente.
+        summary3 = self.dir / "summary3.json"
+        self.assertEqual(
+            self.select("--failed-file", str(failed), "--retry-failed",
+                        "--now", "2026-06-01T02:00:00Z",
+                        "--summary-out", str(summary3)),
+            ["beta", "gamma"])
+        doc3 = json.loads(summary3.read_text())
+        self.assertEqual(doc3["failed_permanent"], 1)
+        self.assertEqual(doc3["retry_due"], 1)
+
     def test_catalog_tsv(self):
         self.write_v2(
             ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", ""),

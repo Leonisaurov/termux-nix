@@ -64,6 +64,7 @@ failed_file=
 state_file=
 manifest_dir=
 retry_failed=0
+retry_permanent=0
 reset_done=0
 strict_legacy=0
 verify_outputs=0
@@ -133,7 +134,8 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
                      DIR/catalog-state-ARCH.json): store-dir, conversor e índice
   --failed-file FILE paquetes que fallaron (default DIR/catalog-failed.tsv);
                      se saltan en lotes siguientes salvo --retry-failed
-  --retry-failed     reintenta los paquetes fallidos
+  --retry-failed     reintenta fallidos transitorios cuyo backoff venció
+  --retry-permanent  con --retry-failed, reintenta también fallos permanentes
   --reset-done       ignora el checkpoint existente (empieza de cero)
   --strict-legacy    marca pendientes las entradas antiguas sin huella (en vez
                      de aceptarlas por versión y rellenarlas al reconstruir)
@@ -186,6 +188,7 @@ while [ $# -gt 0 ]; do
     --state-file) state_file=${2-}; shift 2 ;;
     --failed-file) failed_file=${2-}; shift 2 ;;
     --retry-failed) retry_failed=1; shift ;;
+    --retry-permanent) retry_permanent=1; shift ;;
     --reset-done) reset_done=1; shift ;;
     --strict-legacy) strict_legacy=1; shift ;;
     --verify-outputs) verify_outputs=1; shift ;;
@@ -580,6 +583,7 @@ with open(path, "w") as fh:
 PY
 select_args=()
 [ "$retry_failed" -eq 0 ] || select_args+=(--retry-failed)
+[ "$retry_permanent" -eq 0 ] || select_args+=(--retry-permanent)
 [ -z "$only_names_file" ] || select_args+=(--only-names-file "$only_names_file")
 [ "$reset_done" -eq 0 ] || select_args+=(--reset-done)
 [ "$strict_legacy" -eq 0 ] || select_args+=(--strict-legacy)
@@ -743,12 +747,36 @@ if [ "$prefetch_jobs" -gt 0 ]; then
       --report "$work_dir/prefetch-isolation.json" \
       || die "no se pudo aislar los fallidos de prefetch"
     if [ -s "$prefetch_isolated_file" ]; then
-      while IFS= read -r _name; do
-        [ -n "$_name" ] || continue
-        printf '%s\t%s\t%s\n' "$_name" \
-          "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arch" >> "$failed_file"
-      done < "$prefetch_isolated_file"
-      sort -u -o "$failed_file" "$failed_file"
+      python3 - "$work_dir/prefetch-isolation.json" \
+          "$work_dir/prefetch-failure-records.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+report_path, out_path = sys.argv[1:3]
+try:
+    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+except (OSError, json.JSONDecodeError):
+    report = {}
+details = report.get("failure_details") or {}
+records = []
+for name in report.get("isolated_packages") or []:
+    detail = details.get(name) or {}
+    record = {
+        "name": name,
+        "error_class": detail.get("error_class") or "transient:unknown",
+        "reason": detail.get("reason") or "prefetch-failed",
+    }
+    if detail.get("rc") is not None:
+        record["rc"] = detail.get("rc")
+    records.append(record)
+Path(out_path).write_text(
+    json.dumps(records, sort_keys=True) + "\n", encoding="utf-8")
+PY
+      python3 "$repo_root/scripts/failure-policy.py" record \
+        --failed-file "$failed_file" --arch "$arch" \
+        --records-json "$work_dir/prefetch-failure-records.json" >/dev/null \
+        || die "no se pudo registrar la política de fallos de prefetch"
     fi
     mapfile -t batch_names < "$work_dir/batch-healthy.txt"
     printf '%s\n' "${batch_names[@]}" > "$work_dir/batch-names.txt"
@@ -812,7 +840,7 @@ echo "== construir lote ($batch_size paquetes, max-jobs $max_jobs)"
 # --keep-going: un paquete roto no debe impedir construir y publicar el resto,
 # o el catálogo se quedaría bloqueado para siempre en el primero que falle.
 nix-store --realise --keep-going "${batch_drvs[@]}" \
-  > "$work_dir/batch-outputs.txt" || true
+  > "$work_dir/batch-outputs.txt" 2> "$work_dir/batch-errors.log" || true
 : > "$work_dir/batch-failed.txt"
 : > "$work_dir/batch-realised.tsv"
 built_outputs=()
@@ -903,11 +931,45 @@ fi
 # Los fallidos se anotan para saltarlos en próximos lotes (--retry-failed los
 # vuelve a intentar). Sin esto un paquete roto bloquearía el catálogo entero.
 if [ -s "$work_dir/batch-failed.txt" ]; then
-  while IFS= read -r name; do
-    printf '%s\t%s\t%s\n' "$name" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arch" \
-      >> "$failed_file"
-  done < "$work_dir/batch-failed.txt"
-  sort -u -o "$failed_file" "$failed_file"
+  python3 - "$work_dir/batch-failed.txt" \
+      "$work_dir/batch-errors.log" \
+      "$work_dir/build-failure-records.json" \
+      "$repo_root/scripts/failure-policy.py" <<'PY'
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+failed_path, errors_path, out_path, fp_path = sys.argv[1:5]
+names = [l.strip() for l in Path(failed_path).read_text().splitlines() if l.strip()]
+errors = ""
+try:
+    errors = Path(errors_path).read_text(encoding="utf-8", errors="replace")
+except OSError:
+    pass
+detail = " ".join(errors.split())[-300:] or "nix-store --realise falló"
+klass = "transient:build-failed"
+# Si el lote es de un solo paquete, la salida de error permite clasificar
+# permanente (hash mismatch, 404) frente a transitorio; con varios paquetes
+# no se atribuye el error a uno concreto y se reintenta con backoff.
+if len(names) == 1 and detail:
+    spec = importlib.util.spec_from_file_location("failure_policy_build", fp_path)
+    if spec is not None and spec.loader is not None:
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        klass, detail = mod.classify_error(errors, 1)
+records = [{
+    "name": name,
+    "error_class": klass,
+    "reason": detail,
+} for name in names]
+Path(out_path).write_text(
+    json.dumps(records, sort_keys=True) + "\n", encoding="utf-8")
+PY
+  python3 "$repo_root/scripts/failure-policy.py" record \
+    --failed-file "$failed_file" --arch "$arch" \
+    --records-json "$work_dir/build-failure-records.json" >/dev/null \
+    || die "no se pudo registrar la política de fallos de build"
 fi
 # Un paquete que ahora se construyó sale de fallidos (p. ej. tras
 # --retry-failed): el archivo publicado no debe conservar entradas obsoletas.

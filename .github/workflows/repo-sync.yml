@@ -49,6 +49,14 @@ on:
         description: "Presupuesto de exportación del lote en bytes (0 = sin límite)"
         type: string
         default: "0"
+      source:
+        description: "Filtro de fuente (id o coma-separado; vacío = todas)"
+        type: string
+        default: ""
+      retry_permanent:
+        description: "Reintentar también fallos permanentes (explícito)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +74,7 @@ jobs:
       matrix: ${{ steps.detect.outputs.matrix }}
       run_build: ${{ steps.detect.outputs.run_build }}
       run_publish: ${{ steps.detect.outputs.run_publish }}
+      retry_failed: ${{ steps.detect.outputs.retry_failed }}
       max_packages: ${{ steps.detect.outputs.max_packages }}
       max_seconds: ${{ steps.detect.outputs.max_seconds }}
       max_bytes: ${{ steps.detect.outputs.max_bytes }}
@@ -77,15 +86,37 @@ jobs:
           python3 scripts/repo-sources.py validate
           python3 scripts/repo-sync.py \
             --config sources/repos.json --pilots sources/pilots.json sources
-      - name: Índices firmados de fuentes opt-in
+      - name: Índices firmados de fuentes opt-in y su cierre de dependencias
         env:
           ARCH: ${{ inputs.arch || 'both' }}
+          SOURCE_FILTER: ${{ inputs.source || '' }}
         run: |
           set -euo pipefail
+          src_args=()
+          if [ -n "$SOURCE_FILTER" ]; then
+            IFS=, read -ra filter_parts <<< "$SOURCE_FILTER"
+            for part in "${filter_parts[@]}"; do
+              [ -n "$part" ] && src_args+=(--source "$part")
+            done
+          fi
           mapfile -t srcs < <(python3 scripts/repo-sync.py \
-            --config sources/repos.json --pilots sources/pilots.json sources)
+            --config sources/repos.json --pilots sources/pilots.json \
+            sources "${src_args[@]}")
           [ "${#srcs[@]}" -gt 0 ] || { echo "sin fuentes opt-in" >&2; exit 1; }
+          declare -A seen=()
+          all_srcs=()
           for sid in "${srcs[@]}"; do
+            closure=$(python3 scripts/repo-source-closure.py \
+              --config sources/repos.json --source "$sid" | tr ',' '\n')
+            for dep in "$sid" $closure; do
+              [ -n "$dep" ] || continue
+              if [ -z "${seen[$dep]:-}" ]; then
+                seen[$dep]=1
+                all_srcs+=("$dep")
+              fi
+            done
+          done
+          for sid in "${all_srcs[@]}"; do
             if [ "$ARCH" = both ]; then
               for a in x86_64 aarch64; do
                 python3 scripts/repo-sources.py fetch --source "$sid" \
@@ -121,8 +152,18 @@ jobs:
           MAX_PACKAGES: ${{ inputs.max_packages || '20' }}
           MAX_SECONDS: ${{ inputs.max_seconds || '3600' }}
           MAX_BYTES: ${{ inputs.max_bytes || '0' }}
+          SOURCE_FILTER: ${{ inputs.source || '' }}
+          RETRY_PERMANENT: ${{ inputs.retry_permanent || 'false' }}
         run: |
           set -euo pipefail
+          extra_args=()
+          if [ -n "$SOURCE_FILTER" ]; then
+            IFS=, read -ra filter_parts <<< "$SOURCE_FILTER"
+            for part in "${filter_parts[@]}"; do
+              [ -n "$part" ] && extra_args+=(--source "$part")
+            done
+          fi
+          [ "$RETRY_PERMANENT" = true ] && extra_args+=(--retry-permanent)
           python3 scripts/repo-sync.py \
             --config sources/repos.json --pilots sources/pilots.json \
             compare \
@@ -133,6 +174,7 @@ jobs:
             --max-seconds "$MAX_SECONDS" \
             --max-bytes "$MAX_BYTES" \
             --run-build "$RUN_BUILD" --run-publish "$RUN_PUBLISH" \
+            "${extra_args[@]}" \
             --out sync-report.json \
             --github-output "$GITHUB_OUTPUT" \
             --summary "$GITHUB_STEP_SUMMARY"
@@ -165,5 +207,95 @@ jobs:
       max_packages: ${{ needs.detect.outputs.max_packages }}
       max_seconds: ${{ needs.detect.outputs.max_seconds }}
       max_bytes: ${{ needs.detect.outputs.max_bytes }}
-      retry_failed: false
+      retry_failed: ${{ matrix.retry_failed }}
+      retry_permanent: ${{ inputs.retry_permanent || false }}
     secrets: inherit
+
+  detect-next:
+    needs: [detect, sync]
+    if: ${{ needs.detect.outputs.run_build == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Índices firmados del cierre para siguiente detección
+        env:
+          ARCH: ${{ inputs.arch || 'both' }}
+          SOURCE_FILTER: ${{ inputs.source || '' }}
+        run: |
+          set -euo pipefail
+          src_args=()
+          if [ -n "$SOURCE_FILTER" ]; then
+            IFS=, read -ra filter_parts <<< "$SOURCE_FILTER"
+            for part in "${filter_parts[@]}"; do
+              [ -n "$part" ] && src_args+=(--source "$part")
+            done
+          fi
+          mapfile -t srcs < <(python3 scripts/repo-sync.py \
+            --config sources/repos.json --pilots sources/pilots.json \
+            sources "${src_args[@]}")
+          declare -A seen=()
+          all_srcs=()
+          for sid in "${srcs[@]}"; do
+            closure=$(python3 scripts/repo-source-closure.py \
+              --config sources/repos.json --source "$sid" | tr ',' '\n')
+            for dep in "$sid" $closure; do
+              [ -n "$dep" ] || continue
+              if [ -z "${seen[$dep]:-}" ]; then
+                seen[$dep]=1
+                all_srcs+=("$dep")
+              fi
+            done
+          done
+          for sid in "${all_srcs[@]}"; do
+            if [ "$ARCH" = both ]; then
+              for a in x86_64 aarch64; do
+                python3 scripts/repo-sources.py fetch --source "$sid" \
+                  --arch "$a" --out-dir fetch >/dev/null
+              done
+            else
+              python3 scripts/repo-sources.py fetch --source "$sid" \
+                --arch "$ARCH" --out-dir fetch >/dev/null
+            fi
+          done
+      - name: Estados publicados firmados tras el lote
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p published
+          if gh release view repo-pilots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
+              --dir published --clobber \
+              --pattern 'checkpoint-state-*.json' \
+              --pattern 'checkpoint-state-*.json.sig'
+          fi
+      - name: Siguiente lote pendiente (solo detección)
+        env:
+          ARCH: ${{ inputs.arch || 'both' }}
+          SOURCE_FILTER: ${{ inputs.source || '' }}
+        run: |
+          set -euo pipefail
+          extra_args=()
+          if [ -n "$SOURCE_FILTER" ]; then
+            IFS=, read -ra filter_parts <<< "$SOURCE_FILTER"
+            for part in "${filter_parts[@]}"; do
+              [ -n "$part" ] && extra_args+=(--source "$part")
+            done
+          fi
+          python3 scripts/repo-sync.py \
+            --config sources/repos.json --pilots sources/pilots.json \
+            compare \
+            --fetch-dir fetch --published-dir published \
+            --pubkey keys/catalog-metadata.pub.pem \
+            --arch "$ARCH" --max-entries 1 \
+            --run-build false --run-publish false \
+            "${extra_args[@]}" \
+            --out next-sync-report.json \
+            --summary "$GITHUB_STEP_SUMMARY"
+      - name: Evidencia siguiente detección
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-sync-next-report
+          if-no-files-found: ignore
+          path: next-sync-report.json

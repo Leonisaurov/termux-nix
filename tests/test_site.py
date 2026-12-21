@@ -441,6 +441,10 @@ class SitePublicationTests(unittest.TestCase):
         self.assertIn("if failures:", script)
         self.assertIn("return 1", script)
         self.assertIn("\"Range\": \"bytes=0-31\"", script)
+        for needle in ("--arch", "--check-nars", "--nar-limit",
+                       "--release-assets", "verify_release_state",
+                       "checkpoint-state", "release_assets"):
+            self.assertIn(needle, script)
 
     def test_pages_workflow_valida_y_mantiene_rutas(self):
         workflow = PAGES_WORKFLOW.read_text(encoding="utf-8")

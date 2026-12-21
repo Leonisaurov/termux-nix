@@ -267,7 +267,7 @@ class PilotCheckpointTests(unittest.TestCase):
         self.assertEqual(summary["failed_kept"], 1)
         self.assertEqual(summary["pending_estimate"], 0)
         failed = (self.out / "catalog-failed-x86_64.tsv").read_text().splitlines()
-        self.assertEqual(failed, ["beta\t2026-01-01T00:00:00Z\tx86_64"])
+        self.assertEqual(failed, ["beta\t2026-01-01T00:00:00Z\tx86_64\ttransient:legacy\t1\t\t"])
 
     def test_estado_previo_de_otra_fuente_falla_cerrado(self):
         prev = self.dir / "prev-state.json"
