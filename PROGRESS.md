@@ -3861,3 +3861,47 @@ remoto (`result/bin/hello`) funcionan.
   `facadeNames` y test; receta v2 sigue opt-in solo para catálogos nuevos.
 - **Límites**: solo x86_64 en CI; sin subida real a Releases/Pages en el
   benchmark; sin validación en teléfono/Termux.
+
+### M21 (sesión 27, corte 2026-12-21): RC2 firmada, CI enfocada verde y latest en M20
+
+- **Objetivo**: publicar candidato `v0.3.0-m21-rc2` con snapshots
+  definitivos de todas las fuentes, corregir handling de `releases/latest`,
+  revalidar en CI enfocada y no promover a estable sin B6.
+- **Comandos clave**: `git commit/push` de `88c389c`, `ce9c23b`, `cdf58d7`,
+  `d1d9f82`; `gh workflow run bootstrap.yml` x86_64/aarch64 RC2;
+  `gh workflow run candidate.yml -f tag=v0.3.0-m21-rc2 -f publish=true`;
+  `gh workflow run flake-eval.yml` x86_64/aarch64;
+  `gh workflow run android-emulator.yml -f mode=m21migration`;
+  `gh workflow run android-emulator.yml -f mode=repofull -f release_tag=
+  v0.3.0-m21-rc2`; verificación local sin builds (`candidate-manifest.py
+  verify`, `openssl pkeyutl -verify`, descarga de `.sha256`/`.json`).
+- **Resultados**:
+  - `candidate` `50891094434` success: manifiesto y pin firmados; 10 fuentes,
+    162 assets inmutables `source-*`, 699 assets en `catalog-snapshots`;
+    firmas y coherencia verificadas; `releases/latest=v0.2.2-m20`.
+  - Bootstraps `50891951154` (x86_64, sha256 `f7abe9f5…`) y `50891956412`
+    (aarch64, sha256 `d39274cf…`) success; manifiestos `.json.sig` válidos.
+  - `flake-eval` `50891961587`/`50891967206` success `FAILS=0`.
+  - `m21migration` `50889179525` success `FAILS=0`; `repofull`
+    `50894757471` success `FAILS=0` en cinco fuentes con bootstrap RC2.
+  - `lint` `50890987546`/`50891827699` success.
+- **Fallos y causa raíz**:
+  - `candidate` `50889132198` falló porque el test creaba el tmpdir en
+    `/tmp/opencode` (inexistente en runner); corregido en `cdf58d7` a tempdir
+    estándar.
+  - `flake-eval` x86_64 `50889157923` falló en `bashInteractive` porque el
+    workflow reconstruía el flake desde `Packages` APT vivo y este ya había
+    derivado respecto al snapshot congelado (710 omitidos, incluido bash);
+    corregido en `d1d9f82` reutilizando el flake inmutable del snapshot
+    firmado (`--reuse-flake-tar`), con verificación de firma y sha256.
+  - Runs duplicados de `build`/`catalog`/`lint`/`flake-eval` disparados por
+    el push del tag RC2 se cancelaron para no encolar trabajo pesado.
+- **Limitaciones**: B6 sigue bloqueado; `tx status` devuelve
+  `no hay dispositivo adb online` y `adb devices` está vacío. No se
+  promocionó M21 a estable ni se modificó `pins/`; no se descargaron los
+  tarballs de bootstrap grandes en local.
+- **Evidencia**: `docs/evidence/m21-rc2-2026-12-21.json`.
+- **Siguiente paso**: reintentar TX cuando el teléfono esté online y
+  ejecutar la matriz física aarch64 de RC2; solo con B6 verde promover
+  `v0.3.0-m21`, añadir pin definitivo a `pins/`, actualizar docs/Pages y
+  verificar `releases/latest` = M21 conservando releases antiguas.

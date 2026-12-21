@@ -1143,3 +1143,43 @@ guía web: `site/index.html`
   detección. Queda el gate B6 (teléfono físico aarch64 desconectado) y
   la verificación completa de tarballs de bootstrap del candidato si se
   requiere instalación; no tocar releases estables.
+
+### M21 (sesión 27, corte 2026-12-21): RC2 publicada y CI enfocada verde; B6 pendiente
+
+- **Latest de Releases corregido** (`88c389c`): workflows/scripts internos
+  usan `--latest=false`; `bootstrap.yml` crea tags `*-rc*`/`*-alpha*`/
+  `*-beta*`/`*-pre*` con `--prerelease --latest=false` y estables con
+  `--latest=true`. `releases/latest` restaurado a **`v0.2.2-m20`** (verificado
+  por API; `v0.2.1-m19` y `v0.3.0-m21-rc1` accesibles).
+- **Manifiesto firmado de candidato** (`ce9c23b`, test `cdf58d7`,
+  `scripts/candidate-manifest.py` + `.github/workflows/candidate.yml`):
+  referencia los 10 snapshots deterministas (main + 9 fuentes opt-in
+  `sync=true`) en ambas arquitecturas y copias inmutables con firmas
+  originales en `catalog-snapshots` (162 assets `source-*`); pin
+  `pin-termux-nix-v0.3.0-m21-rc2.json` y manifiesto `candidate-*.json`
+  firmados con la clave de metadatos. Verificado fail-closed; 699 assets en
+  `catalog-snapshots`.
+- **Release `v0.3.0-m21-rc2`** (prerelease, `--latest=false`, tag
+  `d1d9f82`): bootstraps x86_64 (`50891951154`, sha256 `f7abe9f5…4aa0e9`)
+  y aarch64 (`50891956412`, sha256 `d39274cf…6c12`) success con manifiestos
+  `.json`/`.json.sig` verificados. `releases/latest` sigue `v0.2.2-m20`.
+- **`flake-eval` atado al snapshot firmado** (`d1d9f82`): `.github/workflows/
+  flake-eval.yml` verifica `snapshot.json` y flake inmutable de
+  `catalog-snapshots`, y genera con `--reuse-flake-tar` (mismo criterio que
+  `publish`) en vez de reconstruir contra el índice APT vivo; evita deriva
+  upstream (p. ej. bash omitido por 710 diferencias) y mantiene cobertura.
+  Runs `50891961587` (x86_64) y `50891967206` (aarch64): **success,
+  `FAILS=0`**.
+- **Migración M20→M21 en AVD** (`50889179525`): **success, `FAILS=0`**
+  (M20 real → upgrade → x11/root/glibc, coexistencia Bionic/glibc,
+  rollback; artefacto `android-emulator-50889179525-m21migration`).
+- **`repofull` con bootstrap RC2** (`50894757471`, `release_tag=
+  v0.3.0-m21-rc2`): **success, `FAILS=0`** en x11, root, glibc,
+  tur-on-device y tur-hacking; artefacto
+  `android-emulator-50894757471-repofull`.
+- **Evidencia**: `docs/evidence/m21-rc2-2026-12-21.json`.
+- **B6 sigue bloqueante**: `tx status` → `no hay dispositivo adb online`;
+  `adb devices` vacío. **M21 NO se promociona a estable**: `pins/` intacto
+  (solo m18/m19/m20); no se añade pin de M21 a `pins/` hasta la validación
+  física aarch64. Próximo paso: con teléfono disponible, ejecutar matriz TX
+  de RC2 (reanudable/agrupada) y solo entonces promover `v0.3.0-m21`.

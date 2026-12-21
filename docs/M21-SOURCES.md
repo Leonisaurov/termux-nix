@@ -58,9 +58,13 @@ funcional en Android del cierre cruzado (`termux-tur-on-device#nqp`,
 `termux-tur-hacking#aircrack-ng` y las tres fuentes base) se ejecutó en el
 AVD de CI (`mode=repofull`, run `50739866518`, `FAILS=0`), y la migración no
 destructiva M20→M21 en `mode=m21migration` (run `50743837558`, `FAILS=0`);
-evidencia en `docs/evidence/m21-android-2026-12-21/`. La validación física
-aarch64 real (B6) sigue pendiente y es requisito para promover M21 a
-estable.
+evidencia en `docs/evidence/m21-android-2026-12-21/`. Revalidación RC2:
+`m21migration` `50889179525` success `FAILS=0` y `repofull`
+`50894757471` success `FAILS=0` con bootstrap `v0.3.0-m21-rc2`; el
+candidato referencia los snapshots inmutables de las 10 fuentes en
+`candidate-v0.3.0-m21-rc2.json` (firmado) y `catalog-snapshots`; evidencia
+en `docs/evidence/m21-rc2-2026-12-21.json`. La validación física aarch64
+real (B6) sigue pendiente y es requisito para promover M21 a estable.
 
 ## Política de fallos y recuperación acotada
 

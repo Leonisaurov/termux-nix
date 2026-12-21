@@ -2492,3 +2492,52 @@ personales.
   `pin-termux-nix-v0.3.0-m21-rc1.json` en `catalog-snapshots`; estable
   sigue `v0.2.2-m20` (`v0.2.1-m19` intacta). B6 (teléfono físico aarch64)
   sigue desconectado y es requisito para promover M21 a estable.
+
+### M21 (sesión 27, corte 2026-12-21): RC2, latest corregido y CI enfocada verde
+
+- **Corrección `releases/latest`** (`88c389c`): `repo-pilot.yml`,
+  `catalog.yml`, `build.yml`, `cache.yml`, `repair-package.yml`,
+  `publish-cache.sh` y `publish-s2.sh` publican con `--latest=false`;
+  `bootstrap.yml` distingue tags prerelease (`*-rc*`/`*-alpha*`/`*-beta*`/
+  `*-pre*`) con `--prerelease --latest=false` de estables con
+  `--latest=true`. `v0.2.2-m20` restaurado como `isLatest`; API
+  `releases/latest` devuelve `v0.2.2-m20`.
+- **Manifiesto de candidato con snapshots definitivos** (`ce9c23b`, test
+  `cdf58d7`): `scripts/candidate-manifest.py` + `.github/workflows/
+  candidate.yml` verifican `termux-multiarch-latest.json` firmado, cada
+  `checkpoint-state-<src>-<arch>.json` (identidad determinista
+  `repo-sources.py snapshot_id`), inventario/catálogo y firmas Ed25519 de
+  flake/catálogo/inventario/checkpoint, copian esos metadatos a nombres
+  inmutables `source-<src>-<arch>-<sid>-*` en `catalog-snapshots` y generan
+  `candidate-<tag>.json` y `pin-termux-nix-<tag>.json` firmados. Run
+  `50891094434` success: 10 fuentes, 162 assets inmutables, 699 assets en
+  `catalog-snapshots`; verificación posterior con `candidate-manifest.py
+  verify` y `openssl pkeyutl -verify` OK; pin fuera de `pins/` para no
+  alterar la release estable visible.
+- **Release RC2**: `v0.3.0-m21-rc2` (prerelease, `--latest=false`, tag
+  `d1d9f82`). Bootstraps `50891951154` x86_64 (sha256
+  `f7abe9f57db734f691232a79169518839c8874f5422178c5bff0d9556e4aa0e9`,
+  113935664 B) y `50891956412` aarch64 (sha256
+  `d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12`,
+  112136160 B) success; manifiestos `.json` y `.json.sig` verificados.
+- **`flake-eval` reproducible** (`d1d9f82`): el workflow descarga
+  `snapshot.json` y su firma, verifica el flake inmutable del snapshot en
+  `catalog-snapshots` contra `snapshot.json` (sha256/tamaño + firma) y
+  genera con `--reuse-flake-tar`; excluye la deriva del índice APT vivo
+  (el run `50889157923` había omitido 710 paquetes por deriva, incluido
+  `bash`, y fallado en `bashInteractive`). Runs `50891961587` (x86_64) y
+  `50891967206` (aarch64): success `FAILS=0`.
+- **Validación CI enfocada**: `m21migration` `50889179525` success
+  `FAILS=0` (M20→M21, x11/root/glibc, coexistencia y rollback; commit
+  `ce9c23b`, sin cambios de producto en `d1d9f82`); `repofull`
+  `50894757471` success `FAILS=0` con bootstrap RC2 en x11, root, glibc,
+  tur-on-device y tur-hacking; `lint` `50890987546`/`50891827699` success.
+- **Fallo test y duplicados**: `candidate` `50889132198` falló por tmpdir
+  `/tmp/opencode` del test (corregido en `cdf58d7`); el push del tag disparó
+  runs duplicados de `build`/`catalog`/`lint`/`flake-eval` (workflows
+  `push` sin filtro de rama), cancelados sin ejecutar builds pesados.
+- **Evidencia**: `docs/evidence/m21-rc2-2026-12-21.json`.
+- **Sin promoción**: B6 sigue bloqueado (`tx: no hay dispositivo adb
+  online`, `adb devices` vacío); `pins/` intacto y `releases/latest` sigue
+  `v0.2.2-m20`. M21 solo pasará a estable tras la matriz física aarch64 de
+  RC2.

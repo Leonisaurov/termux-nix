@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "milestone": "M21",
+  "candidate": "v0.3.0-m21-rc2",
+  "stable_release": "v0.2.2-m20",
+  "promoted": false,
+  "promotion_blocker": "B6: teléfono físico aarch64 desconectado (tx: no hay dispositivo adb online)",
+  "created": "2026-12-21T20:27:58Z",
+  "tag_commit": "d1d9f824ea4c56f2227a29b3d15458b072034f9e",
+  "commits": {
+    "latest_handling_fix": "88c389c",
+    "candidate_manifest": "ce9c23b",
+    "test_tempdir_fix": "cdf58d7",
+    "flake_eval_snapshot_fix": "d1d9f82"
+  },
+  "candidate_manifest": {
+    "asset": "candidate-v0.3.0-m21-rc2.json",
+    "sha256": "1cd2b7dadcc55f94247a04111b46b1405bad9938d8023a95837eda77b7ea6a2a",
+    "sig_sha256": "a2dd5f760050ab2f3ababac740b44fae5d1f76eb740236f5fce58490e0ff5d14",
+    "pin_asset": "pin-termux-nix-v0.3.0-m21-rc2.json",
+    "pin_sha256": "31d6bc309e8149281ade9883440b39e7ea8a65c9fd497b07720498e40ed4c701",
+    "pin_sig_sha256": "8bd33b8273632b1ce2817aad7f18649db74f3a1c7a868cb12448d3684908bbc7",
+    "sources": 10,
+    "immutable_source_assets": 162,
+    "catalog_snapshots_assets": 699,
+    "signatures_verified": true,
+    "main_snapshots": {
+      "x86_64": "018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a",
+      "aarch64": "9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb"
+    },
+    "aggregator": "e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561"
+  },
+  "bootstraps": {
+    "x86_64": {
+      "run": 50891951154,
+      "status": "success",
+      "sha256": "f7abe9f57db734f691232a79169518839c8874f5422178c5bff0d9556e4aa0e9",
+      "size": 113935664,
+      "manifest_signature_verified": true
+    },
+    "aarch64": {
+      "run": 50891956412,
+      "status": "success",
+      "sha256": "d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12",
+      "size": 112136160,
+      "manifest_signature_verified": true
+    }
+  },
+  "ci": {
+    "candidate_manifest_run": {
+      "run": 50891094434,
+      "status": "success",
+      "commit": "cdf58d7"
+    },
+    "flake_eval_x86_64": {
+      "run": 50891961587,
+      "status": "success",
+      "result": "FAILS=0",
+      "commit": "d1d9f82"
+    },
+    "flake_eval_aarch64": {
+      "run": 50891967206,
+      "status": "success",
+      "result": "FAILS=0",
+      "commit": "d1d9f82"
+    },
+    "m21_migration": {
+      "run": 50889179525,
+      "status": "success",
+      "result": "FAILS=0",
+      "commit": "ce9c23b",
+      "note": "d1d9f82 solo cambia .github/workflows/flake-eval.yml; el código de producto es idéntico"
+    },
+    "repofull": {
+      "run": 50894757471,
+      "status": "success",
+      "result": "FAILS=0",
+      "commit": "d1d9f82",
+      "release_tag": "v0.3.0-m21-rc2",
+      "sources": [
+        "termux-x11",
+        "termux-root",
+        "termux-glibc",
+        "termux-tur-on-device",
+        "termux-tur-hacking"
+      ]
+    },
+    "lint": {
+      "cdf58d7": 50890987546,
+      "d1d9f82": 50891827699,
+      "status": "success"
+    }
+  },
+  "latest_check": {
+    "releases_latest": "v0.2.2-m20",
+    "rc2_prerelease": true,
+    "rc2_draft": false
+  },
+  "physical_aarch64_tx": {
+    "status": "blocked",
+    "detail": "tx status: no hay dispositivo adb online; adb devices vacío"
+  }
+}
