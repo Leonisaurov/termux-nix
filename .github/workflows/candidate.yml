@@ -1,0 +1,177 @@
+name: candidate
+
+# Genera y publica el manifiesto firmado de un release candidato M21
+# (`candidate-<tag>.json`) con referencias inmutables a los snapshots
+# definitivos de TODAS las fuentes y su pin (`pin-termux-nix-<tag>.json`)
+# como assets del Release catalog-snapshots. No crea ni modifica releases del
+# producto, no toca pins/ del repo y no despliega Pages. Idempotente: si un
+# asset inmutable ya existe, exige que sea byte a byte idéntico.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag del candidato (p. ej. v0.3.0-m21-rc2)'
+        required: true
+      stable_release:
+        description: 'Release estable que debe seguir siendo releases/latest'
+        default: 'v0.2.2-m20'
+        required: false
+      publish:
+        description: 'Publicar manifiesto, pin y copias inmutables en catalog-snapshots'
+        type: boolean
+        default: false
+
+concurrency:
+  group: candidate-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag }}
+  STABLE_RELEASE: ${{ inputs.stable_release || 'v0.2.2-m20' }}
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validación estática y tests
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/candidate-manifest.py
+          python3 -m unittest tests.test_candidate_manifest tests.test_remote_flake -v
+
+      - name: Descargar metadatos publicados
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloads/rp downloads/cs
+          gh release download repo-pilots --repo "$GITHUB_REPOSITORY" \
+            --dir downloads/rp --clobber \
+            --pattern 'catalog-*' --pattern 'inventory-*' \
+            --pattern 'checkpoint-state-*' --pattern '*-flake.tar.gz*' \
+            --pattern 'narinfo-index-*'
+          gh release download catalog-snapshots --repo "$GITHUB_REPOSITORY" \
+            --dir downloads/cs --clobber \
+            --pattern 'snapshots-x86_64.json' \
+            --pattern 'snapshots-aarch64.json' \
+            --pattern 'termux-multiarch-latest.json' \
+            --pattern 'termux-multiarch-latest.json.sig'
+
+      - name: Generar manifiesto y pin firmados
+        env:
+          META_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${META_KEY:-}" ] || {
+            echo "falta el secret TERMUX_CATALOG_METADATA_KEY" >&2
+            exit 1
+          }
+          key="$RUNNER_TEMP/metadata.key.pem"
+          printf '%s\n' "$META_KEY" > "$key"
+          chmod 600 "$key"
+          python3 scripts/candidate-manifest.py build \
+            --tag "$TAG" \
+            --rp-dir downloads/rp --cs-dir downloads/cs \
+            --out-dir out --repo "$GITHUB_REPOSITORY" \
+            --stable-release "$STABLE_RELEASE" \
+            --key-file "$key"
+
+      - name: Verificar manifiesto, pin y firmas locales
+        run: |
+          set -euo pipefail
+          manifest="out/candidate-$TAG.json"
+          pin="out/pin-termux-nix-$TAG.json"
+          python3 scripts/candidate-manifest.py verify \
+            --manifest "$manifest" --pin "$pin" \
+            --repo "$GITHUB_REPOSITORY" \
+            --sig "$manifest.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in "$pin" -sigfile "$pin.sig" >/dev/null
+          echo "manifiesto y pin verificados localmente"
+
+      - name: Publicar en catalog-snapshots (idempotente)
+        if: ${{ inputs.publish }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/candidate-upload"
+          mkdir -p "$work/check" "$work/todo"
+          gh release view catalog-snapshots --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' > "$work/existing.txt"
+          # Orden: primero copias inmutables, luego manifiesto, pin y firmas.
+          mapfile -t files < <(
+            find out/immutable -maxdepth 1 -type f -printf '%p\n' | LC_ALL=C sort
+          )
+          files+=("out/candidate-$TAG.json.sig" "out/candidate-$TAG.json"
+                  "out/pin-termux-nix-$TAG.json.sig" "out/pin-termux-nix-$TAG.json")
+          upload=()
+          for f in "${files[@]}"; do
+            name=$(basename "$f")
+            if grep -qxF "$name" "$work/existing.txt"; then
+              rm -f "$work/check/$name"
+              gh release download catalog-snapshots \
+                --repo "$GITHUB_REPOSITORY" --dir "$work/check" \
+                --pattern "$name" --clobber
+              cmp -s "$f" "$work/check/$name" \
+                || { echo "FAIL asset inmutable existente difiere: $name" >&2; exit 1; }
+              echo "ya publicado idéntico: $name"
+            else
+              cp "$f" "$work/todo/$name"
+              upload+=("$work/todo/$name")
+            fi
+          done
+          if [ ${#upload[@]} -gt 0 ]; then
+            gh release upload catalog-snapshots --repo "$GITHUB_REPOSITORY" \
+              "${upload[@]}"
+          fi
+          # Comprobar que todos los nombres esperados están publicados.
+          gh release view catalog-snapshots --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' > "$work/after.txt"
+          for f in "${files[@]}"; do
+            name=$(basename "$f")
+            grep -qxF "$name" "$work/after.txt" \
+              || { echo "FAIL asset ausente tras publicar: $name" >&2; exit 1; }
+          done
+          gh release download catalog-snapshots \
+            --repo "$GITHUB_REPOSITORY" --dir "$work/remote" \
+            --pattern "candidate-$TAG.json" \
+            --pattern "candidate-$TAG.json.sig" \
+            --pattern "pin-termux-nix-$TAG.json" \
+            --pattern "pin-termux-nix-$TAG.json.sig" --clobber
+          python3 scripts/candidate-manifest.py verify \
+            --manifest "$work/remote/candidate-$TAG.json" \
+            --pin "$work/remote/pin-termux-nix-$TAG.json" \
+            --sig "$work/remote/candidate-$TAG.json.sig" \
+            --repo "$GITHUB_REPOSITORY"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in "$work/remote/pin-termux-nix-$TAG.json" \
+            -sigfile "$work/remote/pin-termux-nix-$TAG.json.sig" >/dev/null
+          # El candidato no debe convertirse en releases/latest.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [ "$latest" = "$STABLE_RELEASE" ] || {
+            echo "FAIL releases/latest=$latest; estable esperada=$STABLE_RELEASE" >&2
+            exit 1
+          }
+          echo "publicado y verificado: $TAG (releases/latest sigue $latest)"
+
+      - name: Evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ inputs.tag }}-${{ github.run_id }}
+          path: |
+            out/candidate-${{ inputs.tag }}.json
+            out/candidate-${{ inputs.tag }}.json.sig
+            out/pin-termux-nix-${{ inputs.tag }}.json
+            out/pin-termux-nix-${{ inputs.tag }}.json.sig
+          if-no-files-found: warn
+          retention-days: 30
