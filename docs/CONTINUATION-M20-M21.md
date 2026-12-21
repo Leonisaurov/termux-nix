@@ -2459,3 +2459,15 @@ personales.
   **206** (redirección a `tur-dists/<pkg>/releases`), por lo que parecen
   404 transitorios de upstream/GitHub y **no** se añaden a `known_bad`.
   Se reintentarán explícitamente con `retry_permanent=true`.
+- **Run `50799087014` (lote #15 TUR aarch64, `retry_permanent=true`)**:
+  **success** completo. Catálogo firmado **639 filas** (+20), inventario
+  **694 paths** (+21 sin remociones), `plan_closure=647`,
+  `done_closure=639`, `failed_active=0`, `pending_active=8`,
+  `sync_complete=false`, snapshot `d9c7057b…`. Los 8 `permanent:http-404`
+  del lote #14 se recuperaron y construyeron (confirmando que eran 404
+  transitorios upstream); no se añadieron a `known_bad`. Firmas ed25519 OK
+  y **21/21** paths nuevos verificados narinfo 200 + NAR 206 (vhs, mpv,
+  wesnoth, vkquake, vomit, searchandrescue, trigger-rally, wine
+  stable/staging/devel, vectorcraft, termux-install, turbowarp, surreal,
+  ufoai, upbrr, widelands, streamtube, warmux, simutrans,
+  virglrenderer-mesa-zink). TSV de fallidos vacío.

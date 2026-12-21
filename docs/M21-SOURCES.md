@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (619 filas, 20 pendientes y 8 fallidos permanentes 404-en-CI a reintentar sobre cierre 647; zlib/zlib-static y openssl/static/tool aislados por `known_bad` upstream 404) |
+| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (639 filas, 8 pendientes sobre cierre 647; zlib/zlib-static y openssl/static/tool aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -219,6 +219,12 @@ estable.
   NAR 206. Los 8 `.deb` responden 206 al verificarse minutos después, así
   que se tratan como 404 transitorios y se reintentan con
   `retry_permanent=true` (no entran en `known_bad`).
+- **Run `50799087014` (lote #15 TUR aarch64, `retry_permanent=true`)**:
+  **success** completo, catálogo **639 filas**, inventario **694 paths**
+  (+21), `done_closure=639`, `failed_active=0`, `pending_active=8`,
+  `sync_complete=false`; firmas OK y 21/21 paths nuevos narinfo 200 +
+  NAR 206. Los 8 `permanent:http-404` del lote #14 se construyeron al
+  reintentarlos (eran 404 transitorios upstream), sin tocar `known_bad`.
 
 ## Estabilidad y promoción
 
@@ -229,10 +235,9 @@ estable.
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
 - TUR estable x86_64 quedó completo (644/644 filas, 741 paths
-  verificados). TUR aarch64 tiene 20 filas pendientes y 8 fallidos
-  permanentes 404-en-CI a reintentar sobre un cierre de 647 (publicadas
-  619; openssl/static/tool aislados por 404 upstream en `known_bad`),
-  incluyendo paquetes grandes
+  verificados). TUR aarch64 tiene 8 filas pendientes sobre un cierre de
+  647 (publicadas 639; openssl/static/tool aislados por 404 upstream en
+  `known_bad`), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
   de la exportación), sin duplicar repos completos ni tocar lo ya
