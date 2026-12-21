@@ -2323,3 +2323,12 @@ personales.
   NAR 206 (freeciv/static, ffplayout, gl-117, electron24/25/26/26-all,
   feedr, freetube, ffmpeg7/5.1, gdevelop, fastcompmgr, electron23,
   filmcraft, flare, github-desktop, extremetuxracer, g-ir-scanner).
+- **Run `50773086465` (lote #4 TUR aarch64)**: **success** completo.
+  Catálogo firmado **442 filas** (+20), inventario **478 paths** (+25 sin
+  remociones), `done_closure=442`, `failed_active=0`,
+  `pending_active=208`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **25/25** paths nuevos verificados narinfo 200 +
+  NAR 206 (libheif, gloox/static, itstool, hangover/hangover-wine, gwc,
+  0ad, gridcraft, instfd, glib-bin, libxml2-python, libsearpc, hurrican,
+  gnome-mahjongg, dosemu2, joplin-desktop, imlib2, hyper, icewm, gtkcord4,
+  hedgewars, gnome-sudoku, gnutls, gnome-chess).
