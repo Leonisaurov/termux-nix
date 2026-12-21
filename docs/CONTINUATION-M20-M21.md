@@ -2236,3 +2236,17 @@ personales.
   openclonk, mrrescue). `checkpoint-failed`: 9 filas.
 - **Run `50760909407` (lote #5 TUR x86_64)**: lanzado tras verificar el
   lote #4; al corte `queued`.
+- **Run `50760909407` (lote #5 TUR x86_64, commit `8fe0fa7`)**:
+  **success** completo (con `retry_failed` aún no vencido, avanzó
+  pendientes). Catálogo firmado **584 filas** (+21), inventario **668
+  paths** (+22 sin remociones), `done_closure=584`,
+  `failed_recoverable=8` (`retry_due=8`, `next_retry_at=""`),
+  `pending_active=52`, `failed_permanent=0`, `sync_complete=false`,
+  snapshot `1921cdae…`. Firmas ed25519 OK y **22/22** paths nuevos
+  verificados narinfo 200 + NAR 206 (pingus, pulsar/static, ppsspp,
+  php7/7.2/apache/fpm/pgsql, ardentryst, librequake, photocraft,
+  redisinsight, pencil, openssl1.1, recoil, libgd, python-pygame,
+  rawtherapee, python-kivy, redeclipse, quakespasm). `checkpoint-failed`:
+  8 filas.
+- **Run `50762234088` (lote #6 TUR x86_64)**: lanzado tras verificar el
+  lote #5; al corte `queued`.

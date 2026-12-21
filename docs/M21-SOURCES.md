@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 563 | 377 | Publicado (parcial operable); x86_64 con 9 fallidos transitorios en backoff y 72 pendientes; aarch64 con 274 filas resolubles nuevas |
+| `termux-tur` | 584 | 377 | Publicado (parcial operable); x86_64 con 8 fallidos transitorios en backoff y 52 pendientes; aarch64 con 274 filas resolubles nuevas |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -113,6 +113,11 @@ estable.
   `next_retry_at=2026-12-21T08:33:31Z`), `pending_active=72`,
   `failed_permanent=0`, `sync_complete=false`; firmas OK y 20/20 paths
   nuevos narinfo 200 + NAR 206.
+- Estado TUR x86_64 tras el lote #5 `50760909407` (misma política):
+  **success**, catálogo **584 filas**, inventario **668 paths** (+22),
+  `done_closure=584`, `failed_recoverable=8` (`retry_due=8`),
+  `pending_active=52`, `failed_permanent=0`, `sync_complete=false`;
+  firmas OK y 22/22 paths nuevos narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -122,8 +127,8 @@ estable.
   solo cuando todas las fuentes/gates tengan evidencia de publicación y
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
-- TUR estable tiene 81 filas resolubles restantes en x86_64 (9 en
-  reintento transitorio + 72 pendientes sobre un cierre de 644) y 274 en
+- TUR estable tiene 60 filas resolubles restantes en x86_64 (8 en
+  reintento transitorio + 52 pendientes sobre un cierre de 644) y 274 en
   aarch64 (cierre 649, publicadas 377), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
