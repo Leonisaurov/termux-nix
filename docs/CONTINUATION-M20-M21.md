@@ -2297,3 +2297,13 @@ personales.
   `publish=true`); aarch64 sigue en **377 filas** publicadas con 274
   resolubles nuevas (zlib/zlib-static aislados en `known_bad` por hash
   upstream 404); al corte `queued`.
+- **Run `50767731386` (lote #1 TUR aarch64, commit `3c9d827`)**:
+  **success** completo. Snapshot nuevo `d9c7057b…` (`plan_closure=650`);
+  catálogo firmado **382 filas** (+5 sobre 377), inventario **413 paths**
+  (25 paths nuevos respecto a `turpub3`), `done_closure=382`,
+  `failed_active=0` (`checkpoint-failed` = `# sin fallidos`),
+  `pending_active=268`, `sync_complete=false`. Firmas ed25519 OK y
+  **25/25** paths nuevos verificados narinfo 200 + NAR 206 (pipewire,
+  electron43, beets, firefox, abuse-frabs, bazel9, 3dstool, brave,
+  chromium, browsh, libx265, another-redis-desktop-manager, blockbench,
+  adwaita-icon-theme, boxedwine, bililive-go, blueprint-compiler, …).
