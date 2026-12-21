@@ -2341,3 +2341,12 @@ personales.
   cefsimple-for-brow6el, libmongoc/static, lightcraft, libxml2-python/
   static, libmongocrypt/static, logseq, marsshooter, libftgl2,
   keyfinder-cli, lincity, lbreakouthd, chromium-bsu).
+- **Run `50777080839` (lote #6 TUR aarch64)**: **success** completo.
+  Catálogo firmado **482 filas** (+20), inventario **520 paths** (+22 sin
+  remociones), `done_closure=482`, `failed_active=0`,
+  `pending_active=168`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **22/22** paths nuevos verificados narinfo 200 +
+  NAR 206 (meli, codelldb, neverputt, mesa-zink + ICD swrast/freedreno,
+  mongodb, notmuch, megaglest, nodejs 18/20/22/24, mongodb-compass,
+  netron, neverball, libgmime, moviebox-tui, mockoon, naev, code-server,
+  mrrescue).
