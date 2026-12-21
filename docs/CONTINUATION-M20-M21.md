@@ -2315,3 +2315,11 @@ personales.
   NAR 206 (efte, dlib, electron21/22/jumbo/jumbo-host-tools/electron-deps,
   codex, dillo, deckcraft, davegnukem, doukutsu-rs, dpp, designcraft,
   edex-ui, dbgate, djstub/djstub-cross, clanbomber, effectcraft).
+- **Run `50771272911` (lote #3 TUR aarch64)**: **success** completo.
+  Catálogo firmado **422 filas** (+20), inventario **453 paths** (+20 sin
+  remociones), `done_closure=422`, `failed_active=0`,
+  `pending_active=228`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **20/20** paths nuevos verificados narinfo 200 +
+  NAR 206 (freeciv/static, ffplayout, gl-117, electron24/25/26/26-all,
+  feedr, freetube, ffmpeg7/5.1, gdevelop, fastcompmgr, electron23,
+  filmcraft, flare, github-desktop, extremetuxracer, g-ir-scanner).

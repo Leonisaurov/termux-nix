@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (402 filas, 248 pendientes sobre cierre 650; `failed_active=0`; zlib/zlib-static aislados por `known_bad` upstream 404) |
+| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (422 filas, 228 pendientes sobre cierre 650; `failed_active=0`; zlib/zlib-static aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -146,6 +146,10 @@ estable.
   **402 filas**, inventario **433 paths** (+20), `done_closure=402`,
   `failed_active=0`, `pending_active=248`, `sync_complete=false`; firmas
   OK y 20/20 paths nuevos narinfo 200 + NAR 206.
+- Estado TUR aarch64 tras el lote #3 `50771272911`: **success**, catálogo
+  **422 filas**, inventario **453 paths** (+20), `done_closure=422`,
+  `failed_active=0`, `pending_active=228`, `sync_complete=false`; firmas
+  OK y 20/20 paths nuevos narinfo 200 + NAR 206.
 
 ## Estabilidad y promoción
 
@@ -156,8 +160,8 @@ estable.
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
 - TUR estable x86_64 quedó completo (644/644 filas, 741 paths
-  verificados). TUR aarch64 tiene 248 filas pendientes sobre un cierre de
-  650 (publicadas 402), incluyendo paquetes grandes
+  verificados). TUR aarch64 tiene 228 filas pendientes sobre un cierre de
+  650 (publicadas 422), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño
   de la exportación), sin duplicar repos completos ni tocar lo ya
