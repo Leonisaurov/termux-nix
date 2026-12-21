@@ -479,5 +479,9 @@ indica:
   despacho manual que reutiliza `repo-pilot.yml`) y `repo-pilot.yml`
   reutilizable (`workflow_call`, `mark-state`).
 - `tests/test_repo_sync.py` 12 tests; suite focal 89 OK; YAML válido.
-- **Estado**: estable `v0.2.2-m20`; validación de CI del workflow y
-  despacho manual de prueba pendientes; sin validación física aarch64 nueva.
+- **Validado en Actions** (`d4b0e4b`): `50717087789` detección success
+  (18 entradas, 4 cambiadas, 14 sin cambios, 1 seleccionada, 3 diferidas);
+  `50717170544` reusable `repo-pilot.yml` success (`build=true`,
+  `publish=false`, lote 2/2, 5 paths, `mark-state` `pending_active=177`,
+  `publish` skipped).
+- **Estado**: estable `v0.2.2-m20`; sin validación física aarch64 nueva.

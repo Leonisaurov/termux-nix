@@ -992,8 +992,13 @@ guía web: `site/index.html`
   `publish=true` solo con `max_entries=1` que llama como reusable a
   `repo-pilot.yml`); `repo-pilot.yml` gana `workflow_call` y anota
   `pending_active` en el estado firmado. `tests/test_repo_sync.py` 12 OK,
-  suite focal 89 OK. Estable `v0.2.2-m20` intacto; validación en Actions
-  del workflow pendiente al corte.
+  suite focal 89 OK. Validado en CI (`d4b0e4b`): detección `50717087789`
+  success (18 entradas, 4 cambiadas: x11 y TUR en ambas arqs, 1
+  seleccionada, 3 diferidas) y reusable `repo-pilot.yml` `50717170544`
+  success (`build=true`, `publish=false`, x86_64, lote 2/2, 5 paths,
+  `pending_active=177`, publish skipped). Estable `v0.2.2-m20` intacto;
+  publicación incremental desde `repo-sync.yml` aún no ejercitada (tras
+  publicar exige despachar Pages y verificar antes del lote siguiente).
 
 ### M21 (sesión 21): Pages restaurado y guardas contra runs fantasma
 

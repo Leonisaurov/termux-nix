@@ -2028,7 +2028,20 @@ personales.
   resolubles nuevas de TUR no se detectan como `pending_active` hasta que
   un lote nuevo regenere el estado con `mark-state` o cambie el snapshot
   upstream. El programado sigue siendo solo detección (sin auto-publicar ni
-  despachar Pages); validación en GitHub Actions del workflow pendiente al
-  cierre de esta sesión.
-- **Estado**: cambios locales commiteados/pendientes de push al corte;
-  estable sigue `v0.2.2-m20`; sin validación física aarch64 nueva (B6).
+  despachar Pages).
+- **Validación en GitHub Actions** (commit `d4b0e4b`):
+  - Run `50717087789` (schedule/dispatch, `build=false`, `arch=both`):
+    **success**; `detect` 18 entradas (9 fuentes × 2 arqs), 4 cambiadas
+    (`termux-x11` y `termux-tur` en x86_64/aarch64: snapshot e
+    `index_sha256` distintos), 14 sin cambios, 1 seleccionada y 3 diferidas;
+    job `sync` omitido; artefacto `repo-sync-report` descargado y revisado.
+  - Run `50717170544` (`arch=x86_64`, `build=true`, `publish=false`,
+    `max_entries=1`, `max_packages=2`, `max_seconds=600`): **success**;
+    `detect` → `sync (x11, x86_64, full, true)` invocó `repo-pilot.yml`
+    como reusable (`plan` 13s, `build` 52s, `publish` skipped). Lote 2/2
+    construido, 5 paths nuevos, `mark-state` escribió
+    `plan_closure=1198`, `done_closure=1021`, `pending_active=177`,
+    `failed_active=0`, `sync_complete=false` y la evidencia
+    `sync-state-summary.json`. No se publicó nada; estable sigue
+    `v0.2.2-m20`; sin validación física aarch64 nueva (B6).
+- **Estado**: cambios commiteados y empujados a `main`.
