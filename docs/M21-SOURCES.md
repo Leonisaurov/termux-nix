@@ -44,7 +44,7 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-x11` | 1198 | 1204 | Publicado; cierre completo |
 | `termux-root` | 96 | 96 | Publicado; cierre completo |
 | `termux-glibc` | 407 | 408 | Publicado; cierre completo |
-| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (587 filas, 60 pendientes sobre cierre 647; zlib/zlib-static y openssl/static/tool aislados por `known_bad` upstream 404) |
+| `termux-tur` | 644 | 382 | x86_64 cierre completo (`sync_complete=true`, 741 paths); aarch64 en recuperación acotada (607 filas, 40 pendientes sobre cierre 647; zlib/zlib-static y openssl/static/tool aislados por `known_bad` upstream 404) |
 | `termux-tur-continuous` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-multilib` | 9 | 9 | Gate publicado y verificado |
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
@@ -203,6 +203,13 @@ estable.
   `openssl`, `openssl-static` y `openssl-tool` de TUR aarch64 (404
   upstream verificado), mismo criterio caducable que zlib. Cierre aarch64
   de 650 a 647; no se modifica ningún hash ni versión.
+- **Run `50790285962` (lote #13 TUR aarch64)**: **success** final tras
+  resolver un fallo transitorio de Pages (artefactos `github-pages`
+  duplicados en rerun; se borraron los efímeros y se relanzó). Catálogo
+  **607 filas**, inventario **653 paths** (+24), `plan_closure=647`,
+  `done_closure=607`, `failed_active=0`, `pending_active=40`,
+  `sync_complete=false`; firmas OK y 24/24 paths nuevos narinfo 200 +
+  NAR 206.
 
 ## Estabilidad y promoción
 
@@ -213,8 +220,8 @@ estable.
   validación; la validación física aarch64 (B6) sigue siendo requisito para
   promover M21 a estable.
 - TUR estable x86_64 quedó completo (644/644 filas, 741 paths
-  verificados). TUR aarch64 tiene 60 filas pendientes sobre un cierre de
-  647 (publicadas 587; openssl/static/tool aislados por 404 upstream en
+  verificados). TUR aarch64 tiene 40 filas pendientes sobre un cierre de
+  647 (publicadas 607; openssl/static/tool aislados por 404 upstream en
   `known_bad`), incluyendo paquetes grandes
   (`chromium`, `brave`, `electron`, `0ad`): se construyen en lotes
   acotados con presupuesto (máximo 20 en los últimos lotes por el tamaño

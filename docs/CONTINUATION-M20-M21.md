@@ -2424,3 +2424,19 @@ personales.
   `known_bad` de TUR (misma política que zlib: caduca si upstream corrige
   índice/versión; sin editar hashes). Tests unitarios 32/32 OK. El cierre
   TUR aarch64 pasa de 650 a 647 al excluir los 3 canarios openssl.
+- **Run `50790285962` (lote #13 TUR aarch64, ya con `known_bad` openssl y
+  fix de `error_class`)**: **success** final. Catálogo firmado **607 filas**
+  (+20), inventario **653 paths** (+24 sin remociones), `plan_closure=647`
+  (openssl/static/tool fuera del cierre), `done_closure=607`,
+  `failed_active=0`, `pending_active=40`, `sync_complete=false`,
+  snapshot `d9c7057b…`. El primer deploy de Pages falló por error
+  transitorio de la API de Actions (`Fetching artifact metadata failed`);
+  rerun `--failed` falló a su vez por dos artefactos `github-pages`
+  duplicados; se borraron ambos artefactos efímeros del run y el rerun
+  completó Pages + verify + detect-next. Firmas ed25519 OK y **24/24**
+  paths nuevos verificados narinfo 200 + NAR 206 (scummvm, gst-plugins-good,
+  ruby/ri/is-ruby2, freedroidrpg, rustc-nightly + cranelift, flight-of-the-
+  amazon-queen, lure-of-the-temptress, sdl-gfx/static, rucola, rumdl,
+  libcaca, sdlpal, wxwidgets, sdl3-ttf, scorched3d, beneath-a-steel-sky,
+  rscode, drascula, seahorse-adventures, webkit2gtk-4.1). El TSV de
+  fallidos quedó vacío (`# sin fallidos`).
