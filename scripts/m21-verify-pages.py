@@ -158,11 +158,50 @@ def verify_release_state(source: str, arch: str, repo: str,
     out["sync_complete"] = doc.get("sync_complete")
     out["policy_fingerprint"] = doc.get("policy_fingerprint")
     out["dependency_fingerprint"] = doc.get("dependency_fingerprint")
+    # El inventario de Pages se copia verbatim del inventario firmado del
+    # Release repo-pilots: verificamos el asset firmado del Release y lo
+    # comparamos con lo que sirve Pages. El index_sha256 del checkpoint-state
+    # es el del índice de la fuente upstream y no es comparable con éste.
+    inv_name = f"inventory-{source}-{arch}.json"
+    rel_inv = workdir / f"release-{source}-{arch}-inventory.json"
+    rel_sig = workdir / f"release-{source}-{arch}-inventory.json.sig"
+    inv_state = {"available": False, "url": f"{base}/{inv_name}"}
+    code = download_retry(f"{base}/{inv_name}", rel_inv)
+    if code != 200:
+        inv_state["error"] = f"inventario Release HTTP {code}"
+        out["release_inventory"] = inv_state
+        out["error"] = inv_state["error"]
+        return out
+    inv_state["available"] = True
+    code = download_retry(f"{base}/{inv_name}.sig", rel_sig)
+    if code != 200:
+        inv_state["signature_ok"] = False
+        inv_state["error"] = f"firma inventario Release HTTP {code}"
+        out["release_inventory"] = inv_state
+        out["error"] = inv_state["error"]
+        return out
+    inv_state["signature_ok"] = verify_inventory(rel_inv, rel_sig, arch)
+    if not inv_state["signature_ok"]:
+        inv_state["error"] = "firma de inventario Release inválida"
+        out["release_inventory"] = inv_state
+        out["error"] = inv_state["error"]
+        return out
+    try:
+        rel_doc = json.loads(rel_inv.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        inv_state["error"] = f"inventario Release JSON inválido: {exc}"
+        out["release_inventory"] = inv_state
+        out["error"] = inv_state["error"]
+        return out
+    inv_state["count"] = rel_doc.get("count")
+    inv_state["index_sha256"] = rel_doc.get("index_sha256")
+    out["release_inventory"] = inv_state
     inv_index = (inventory_doc or {}).get("index_sha256")
-    if inv_index and doc.get("index_sha256") and inv_index != doc["index_sha256"]:
+    rel_index = rel_doc.get("index_sha256")
+    if not rel_index or not inv_index or rel_index != inv_index:
         out["error"] = (
-            f"checkpoint-state index_sha256 ({doc['index_sha256']}) != "
-            f"inventario ({inv_index})")
+            f"inventario Release index_sha256 ({rel_index}) != "
+            f"inventario Pages ({inv_index})")
     return out
 
 
