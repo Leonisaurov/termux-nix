@@ -1,0 +1,63 @@
+{
+  "arch": "x86_64",
+  "components": {
+    "glibc": {
+      "apt_count": 414,
+      "common": 409,
+      "pacman_count": 409,
+      "pacman_newer_count": 0,
+      "pacman_older_count": 0,
+      "real_version_diff_count": 0
+    },
+    "main": {
+      "apt_count": 3064,
+      "common": 3060,
+      "pacman_count": 3061,
+      "pacman_newer_count": 0,
+      "pacman_older_count": 20,
+      "real_version_diff_count": 20
+    },
+    "root": {
+      "apt_count": 99,
+      "common": 97,
+      "pacman_count": 97,
+      "pacman_newer_count": 0,
+      "pacman_older_count": 2,
+      "real_version_diff_count": 2
+    },
+    "tur": {
+      "apt_count": 663,
+      "common": 436,
+      "pacman_count": 436,
+      "pacman_newer_count": 4,
+      "pacman_older_count": 37,
+      "real_version_diff_count": 41
+    },
+    "x11": {
+      "apt_count": 1200,
+      "common": 1186,
+      "pacman_count": 1187,
+      "pacman_newer_count": 6,
+      "pacman_older_count": 232,
+      "real_version_diff_count": 238
+    }
+  },
+  "selective_import": {
+    "counts": {
+      "index_packages": 5190,
+      "reused_catalog_refs": 26,
+      "reused_system_refs": 0,
+      "selected_packages": 1
+    },
+    "file": "/tmp/opencode/m21pacman/import-missing-x86_64-new.json",
+    "seeds": [
+      "termux-pacman-x11/wireshark-qt"
+    ],
+    "skipped": false
+  },
+  "union": {
+    "apt_only": 132,
+    "component_moves": 118,
+    "pacman_only": 1
+  }
+}

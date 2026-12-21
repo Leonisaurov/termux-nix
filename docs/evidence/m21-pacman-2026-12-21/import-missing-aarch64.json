@@ -1,0 +1,699 @@
+{
+  "arch": "aarch64",
+  "counts": {
+    "index_packages": 5202,
+    "reused_catalog_refs": 26,
+    "reused_system_refs": 0,
+    "selected_packages": 1
+  },
+  "kind": "selective-pacman-import",
+  "packages": {
+    "termux-pacman-x11/wireshark-qt": {
+      "abi": "bionic",
+      "breaks": [],
+      "builddate": "1795296360",
+      "conflicts": [
+        {
+          "name": "tshark",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark-cli",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark-gtk",
+          "op": null,
+          "version": null
+        }
+      ],
+      "dependency_resolution": [
+        {
+          "alternatives": [
+            {
+              "name": "brotli",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "brotli",
+            "qualified": "termux-main/brotli"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "c-ares",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "c-ares",
+            "qualified": "termux-main/c-ares"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "glib",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "glib",
+            "qualified": "termux-main/glib"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "krb5",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "krb5",
+            "qualified": "termux-main/krb5"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libandroid-support",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libandroid-support",
+            "qualified": "termux-main/libandroid-support"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libc++",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libc++",
+            "qualified": "termux-main/libc++"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libgcrypt",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libgcrypt",
+            "qualified": "termux-main/libgcrypt"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libgnutls",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libgnutls",
+            "qualified": "termux-main/libgnutls"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "lua52",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "lua52",
+            "qualified": "termux-main/lua52"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "liblz4",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "liblz4",
+            "qualified": "termux-main/liblz4"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libmaxminddb",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libmaxminddb",
+            "qualified": "termux-main/libmaxminddb"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libminizip",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libminizip",
+            "qualified": "termux-main/libminizip"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libnghttp2",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libnghttp2",
+            "qualified": "termux-main/libnghttp2"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libnl",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libnl",
+            "qualified": "termux-main/libnl"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libopus",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libopus",
+            "qualified": "termux-main/libopus"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libpcap",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libpcap",
+            "qualified": "termux-main/libpcap"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libsnappy",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libsnappy",
+            "qualified": "termux-main/libsnappy"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libssh",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libssh",
+            "qualified": "termux-main/libssh"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "libxml2",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "libxml2",
+            "qualified": "termux-main/libxml2"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "pcre2",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "pcre2",
+            "qualified": "termux-main/pcre2"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "qt6-qtbase",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "qt6-qtbase",
+            "qualified": "termux-x11/qt6-qtbase"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "qt6-qtmultimedia",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "qt6-qtmultimedia",
+            "qualified": "termux-x11/qt6-qtmultimedia"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "qt6-qt5compat",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "qt6-qt5compat",
+            "qualified": "termux-x11/qt6-qt5compat"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "speexdsp",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "speexdsp",
+            "qualified": "termux-main/speexdsp"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "zlib",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "zlib",
+            "qualified": "termux-main/zlib"
+          }
+        },
+        {
+          "alternatives": [
+            {
+              "name": "zstd",
+              "op": null,
+              "version": null
+            }
+          ],
+          "resolved": {
+            "kind": "catalog",
+            "name": "zstd",
+            "qualified": "termux-main/zstd"
+          }
+        }
+      ],
+      "depends_groups": [
+        [
+          [
+            "brotli",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "c-ares",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "glib",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "krb5",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libandroid-support",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libc++",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libgcrypt",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libgnutls",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "lua52",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "liblz4",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libmaxminddb",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libminizip",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libnghttp2",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libnl",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libopus",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libpcap",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libsnappy",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libssh",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "libxml2",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "pcre2",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "qt6-qtbase",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "qt6-qtmultimedia",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "qt6-qt5compat",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "speexdsp",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "zlib",
+            null,
+            null
+          ]
+        ],
+        [
+          [
+            "zstd",
+            null,
+            null
+          ]
+        ]
+      ],
+      "description": "Network protocol analyzer",
+      "essential": false,
+      "filename": "wireshark-qt-4.6.10-0-aarch64.pkg.tar.xz",
+      "format": "pacman",
+      "homepage": "https://www.wireshark.org/",
+      "license": [
+        "GPL-2.0"
+      ],
+      "name": "wireshark-qt",
+      "package_arch": "aarch64",
+      "packager": "@termux",
+      "pgpsig": "iQGzBAABCgAdFiEEmY3icxjoZ+qXa6h3OJzu1kVz38oFAmsCcaYACgkQOJzu1kVz38pVZAv/Yl2OJwNLKOZm1L7IGPlW9TQHCd4Re9gFz/TCwztPXrli/J6/UcwBUVpG3Tk6sACpAyerC0wWztHTB/04qZJVHQSU3WhFxvxgPvgnM51pdNZP0pvtum/17lxID72C0I+ario2g9ESbUXJOqguaNOTH49QLEyPQSj++LSixET4xBCocugeNfXMCQFlaaoudlwjY0CuXhTtXLBPFYcEGzqsKhAkXANmxiPEMLv8E30qRpRJ9EU5/faynIm1FVEdS23YAGEiluAFJnOASotd3Pe8mh0tZUDdJMaV3WL80TQau5xkOmC08R+tSWQAGB0Jgo6jaAC5yApCaLseVGhwXupQtnceCN39njj5zRQ+b7G2eic2AsW3riWjrsh1AClxyM+MW9ldhY+Xx0W35u8AxEjgqe+dzjfFU0uKJ/wZTsYtRWgu6KTrTGU5gZ8Ha4nar0rBiTmaXlGKKxn7rC5qBASmI8FCp4LhE67zbdhOXJyLYCY1hZKMvWVhVZ5tA6yjUQin",
+      "provides": [
+        {
+          "name": "tshark",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark-cli",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark-gtk",
+          "op": null,
+          "version": null
+        }
+      ],
+      "qualified": "termux-pacman-x11/wireshark-qt",
+      "recommends": [],
+      "replaces": [
+        {
+          "name": "tshark",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark-cli",
+          "op": null,
+          "version": null
+        },
+        {
+          "name": "wireshark-gtk",
+          "op": null,
+          "version": null
+        }
+      ],
+      "repo": "termux-pacman-x11",
+      "sha256": "1371ecbc7789a1cdb0bca63c733a10d662b4cdb97a3f580440f27bb979f1a8e4",
+      "snapshot": "41161e2d52e1507d72498f22562288f3cb2740bf43bd5e1f344bf0db9a4819d0",
+      "url": "https://service.termux-pacman.dev/x11/aarch64/wireshark-qt-4.6.10-0-aarch64.pkg.tar.xz",
+      "version": "4.6.10-0"
+    }
+  },
+  "reused_from_catalog": {
+    "names": 5321,
+    "provides": 69,
+    "repos": [
+      "termux-glibc",
+      "termux-main",
+      "termux-root",
+      "termux-tur",
+      "termux-x11"
+    ]
+  },
+  "schema": 1,
+  "seeds": [
+    "termux-pacman-x11/wireshark-qt"
+  ],
+  "sources": {
+    "termux-pacman-glibc": {
+      "index_packages": 410,
+      "index_sha256": "b316b3e0ce15746a9522b3f12769fb431e47f3f9f67dc3a78e161295fb1fbc41",
+      "snapshot": "d319d45c445c18e60a283c2a8c23f90854b14343b6477f3dbca9ca6a86c51363",
+      "verified": true
+    },
+    "termux-pacman-main": {
+      "index_packages": 3066,
+      "index_sha256": "080eb6c1b393eaa44bdc42a50653ec8f1fe22ab936ef6fd2b752a3097812ef9b",
+      "snapshot": "bfe7c30bd12213210d8316b8ce2ad455d5d95ca387aafa86f3eb838a7d6ac2e0",
+      "verified": true
+    },
+    "termux-pacman-root": {
+      "index_packages": 97,
+      "index_sha256": "adacc1bb747abd15e4b369d8da9ba0bc087bee75f86c57a4f4f94fa2072210a4",
+      "snapshot": "f0804ed362b241e73fd9787735f15b433cb0d8f0abd0839760591a2042a995b7",
+      "verified": true
+    },
+    "termux-pacman-tur": {
+      "index_packages": 436,
+      "index_sha256": "b2a29311e9f1017e908a9c8a87feb19f330840097ceee008bc96b52412d3032c",
+      "snapshot": "8d4dcc33e88de03c522194059ca331be36c95282a8d0d88d8ca6f5d37236b735",
+      "verified": true
+    },
+    "termux-pacman-x11": {
+      "index_packages": 1193,
+      "index_sha256": "e02339a27883b8f366336476fd6e60446c9df98199f7925321fdd8c544eff26e",
+      "snapshot": "41161e2d52e1507d72498f22562288f3cb2740bf43bd5e1f344bf0db9a4819d0",
+      "verified": true
+    }
+  }
+}
