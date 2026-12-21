@@ -2195,3 +2195,31 @@ personales.
   los 62 recuperables + 75 pendientes (o clasificar fallos), luego TUR
   aarch64 (377 filas, 274 resolubles). No se promueve M21; B6 sigue
   pendiente.
+- **Run `50754138110` (lote #2 TUR x86_64, commit `8fe0fa7`)**: **success**
+  completo (`detect`→`detect-next`). Catálogo firmado **526 filas**,
+  inventario **604 paths** (+20 sin remociones), checkpoint:
+  `done_closure=526`, `failed_recoverable=44` (`retry_due=44`,
+  `next_retry_at=""`), `pending_active=73`, `failed_permanent=0`,
+  `sync_complete=false`, snapshot `c0f2455e…` (sin cambio upstream).
+  Firmas ed25519 de catálogo/inventario/checkpoint OK y **20/20** paths
+  nuevos verificados narinfo 200 + NAR 206 (designcraft, freeciv,
+  freeciv-static, doukutsu-rs, fastcompmgr, ffmpeg7, ffmpeg5.1,
+  filmcraft, github-desktop, gtkcord4, ffplayout, extremetuxracer,
+  freetube, gridcraft, gnome-sudoku, gnome-mahjongg, gnome-chess, flare,
+  gl-117, gdevelop). `checkpoint-failed`: 44 filas.
+- **Run `50756435404` (lote #3 TUR x86_64)**: lanzado tras verificar el
+  lote #2; al corte `queued`.
+- **Run `50756435404` (lote #3 TUR x86_64, commit `8fe0fa7`)**:
+  **success** completo. Upstream cambió de snapshot (`1921cdae…`);
+  `plan_closure=644`, catálogo firmado **545 filas** (+19), inventario
+  **626 paths** (+22 sin remociones), `done_closure=545`,
+  `failed_recoverable=25` (`retry_due=25`, `next_retry_at=""`),
+  `pending_active=74`, `failed_permanent=0`, `sync_complete=false`.
+  Firmas ed25519 OK y **22/22** paths nuevos verificados narinfo 200 +
+  NAR 206 (libcef/host-tools/for-brow6el/dev, cefsimple, lbreakouthd,
+  hedgewars, lincity, imlib2, libftgl2, hurrican, joplin-desktop, hyper,
+  manaplus, gwc, icewm, lierolibre, libheif, logseq, chromium-bsu,
+  lightcraft, keyfinder-cli, effectcraft 0.27.0). `checkpoint-failed`:
+  25 filas.
+- **Run `50759358216` (lote #4 TUR x86_64)**: lanzado tras verificar el
+  lote #3; al corte `queued`.
