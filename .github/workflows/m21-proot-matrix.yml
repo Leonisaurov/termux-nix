@@ -414,26 +414,41 @@ jobs:
           witness_store="$RUNNER_TEMP/corpus-store"
           witness_rootfs="$witness_store/envs/aarch64/termux-nix/rootfs"
           rm -rf "$witness_store"
-          mkdir -p "$witness_rootfs/data/data/com.termux/files/usr/bin"
-          for bin in bash nix; do
-            link="$env_rootfs/data/data/com.termux/files/usr/bin/$bin"
-            [ -L "$link" ] || {
-              echo "FAIL: se esperaba symlink de bootstrap en $link" >&2
-              ls -l "$link" 2>&1 >&2 || true
-              exit 1
-            }
-            target="$(readlink "$link")"
-            case "$target" in
-              /data/data/com.termux/files/usr/*) ;;
-              *) echo "FAIL: destino inesperado de $link: $target" >&2; exit 1 ;;
-            esac
-            host_target="$env_rootfs/${target#/}"
-            [ -x "$host_target" ] || {
-              echo "FAIL: destino de $bin no ejecutable en el rootfs: $host_target" >&2
-              exit 1
-            }
-            ln -s "$host_target" "$witness_rootfs/data/data/com.termux/files/usr/bin/$bin"
-          done
+          python3 - "$env_rootfs" "$witness_rootfs" <<'PY'
+          import os, sys
+          env_rootfs, witness_rootfs = sys.argv[1:]
+
+          def resolve_in_rootfs(guest):
+              cur = guest
+              for _ in range(40):
+                  host = os.path.join(env_rootfs, cur.lstrip("/"))
+                  if os.path.islink(host):
+                      target = os.readlink(host)
+                      if target.startswith("/"):
+                          cur = target
+                      else:
+                          cur = os.path.normpath(os.path.join(os.path.dirname(cur), target))
+                      continue
+                  if not os.path.isfile(host):
+                      raise SystemExit(f"FAIL: destino ausente o no regular en rootfs: {cur} ({host})")
+                  if not os.access(host, os.X_OK):
+                      raise SystemExit(f"FAIL: destino no ejecutable en rootfs: {cur} ({host})")
+                  return host
+              raise SystemExit(f"FAIL: demasiados symlinks resolviendo {guest}")
+
+          for name in ("bash", "nix"):
+              guest_link = f"/data/data/com.termux/files/usr/bin/{name}"
+              host_link = os.path.join(env_rootfs, guest_link.lstrip("/"))
+              if not os.path.islink(host_link):
+                  raise SystemExit(f"FAIL: se esperaba symlink de bootstrap en {host_link}")
+              final_host = resolve_in_rootfs(guest_link)
+              dest = os.path.join(witness_rootfs, "data/data/com.termux/files/usr/bin", name)
+              os.makedirs(os.path.dirname(dest), exist_ok=True)
+              if os.path.lexists(dest):
+                  os.unlink(dest)
+              os.symlink(final_host, dest)
+              print(f"corpus witness {name}: {guest_link} -> host {final_host}")
+          PY
           python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
             --store "$witness_store" \
             --env termux-nix \
