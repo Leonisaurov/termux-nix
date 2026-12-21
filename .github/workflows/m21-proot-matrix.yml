@@ -1,0 +1,453 @@
+name: m21-proot-matrix
+
+# Matriz enfocada de promoción M21 RC2 con proot-termux pineado:
+#   - emulador Android convencional (repofull, APK+Termux reales)
+#   - Termux Runtime Android Fast con restricciones activas (userns/seccomp)
+#   - Termux Runtime Fast con SELinux simulado (shim NDK + libsepol + AOSP pack)
+#   - Termux Runtime MicroVM aarch64 con SELinux enforcing y seccomp de kernel
+#     ejecutando el bootstrap RC2 de termux-nix dentro del guest.
+#
+# Todo falla cerrado: sin SKIP/FAIL, sin desactivar restricciones, sin
+# require-sigs=false ni hashes editados a mano.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m21-proot-matrix-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PROOT_REPO: https://github.com/Leonisaurov/proot-termux
+  PROOT_COMMIT: '0317fa618432d7350f2f2d7a4bc941144cde5643'
+  RC2_TAG: v0.3.0-m21-rc2
+  RC2_COMMIT: 'd1d9f824ea4c56f2227a29b3d15458b072034f9e'
+
+jobs:
+  conventional-emulator:
+    name: conventional Android emulator (repofull RC2)
+    uses: ./.github/workflows/android-emulator.yml
+    with:
+      api_level: '33'
+      page_size: 4k
+      mode: repofull
+      release_tag: v0.3.0-m21-rc2
+      termux_apk_source: release
+
+  ndk-shims-x86_64:
+    name: NDK shims (bionic-compat aarch64/x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - name: Install Android NDK (pinned 29.0.14206865)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "FAIL: no sdkmanager under $SDK" >&2
+            exit 1
+          fi
+          yes | timeout 300 "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          timeout 1800 "$SDKMANAGER" --install "ndk;29.0.14206865"
+          NDK="$SDK/ndk/29.0.14206865"
+          [ -f "$NDK/source.properties" ] || { echo "FAIL: NDK not installed at $NDK" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+
+      - name: Build Bionic compatibility shims
+        run: |
+          set -euo pipefail
+          cd proot-termux
+          bash termux-runtime/scripts/build-bionic-compat.sh
+          for arch in aarch64 x86_64; do
+            test -f "termux-runtime/src/libbionic-compat-$arch.so"
+          done
+
+      - name: Upload aarch64 Bionic compatibility shim
+        uses: actions/upload-artifact@v4
+        with:
+          name: bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          retention-days: 14
+
+  fast-and-simulated:
+    name: Termux Runtime Android Fast + simulated SELinux (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/termux-nix
+          ref: d1d9f824ea4c56f2227a29b3d15458b072034f9e
+          path: rc2-termux-nix
+
+      - name: Verify pinned checkouts
+        run: bash termux-nix/ci/m21-proot-matrix.sh verify-checkouts "$PWD/proot-termux" "$PWD/rc2-termux-nix"
+
+      - name: Verify RC2 candidate manifest/pin and x86_64 bootstrap
+        run: |
+          set -euo pipefail
+          bash termux-nix/ci/m21-proot-matrix.sh verify-candidate
+          bash termux-nix/ci/m21-proot-matrix.sh verify-bootstrap x86_64 "$HOME/.cache/termux-runtime/termux-nix"
+
+      - name: Install build dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison m4 pkg-config \
+            libtalloc-dev jq curl ca-certificates xz-utils openssl e2fsprogs fakeroot
+
+      - name: Install Android NDK (pinned 29.0.14206865)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "FAIL: no sdkmanager under $SDK" >&2
+            exit 1
+          fi
+          yes | timeout 300 "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          timeout 1800 "$SDKMANAGER" --install "ndk;29.0.14206865"
+          NDK="$SDK/ndk/29.0.14206865"
+          [ -f "$NDK/source.properties" ] || { echo "FAIL: NDK not installed at $NDK" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Cache pinned policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m21-proot-policy-cache-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+
+      - name: Build PRoot, SELinux evaluator, runtime helpers and shims
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          bash proot-termux/termux-runtime/scripts/build-bionic-compat.sh
+          for f in proot-termux/proot/src/proot \
+                   proot-termux/termux-runtime/src/termux-exec-ns \
+                   proot-termux/termux-runtime/src/termux-seccomp \
+                   proot-termux/termux-runtime/src/termux-context \
+                   proot-termux/termux-runtime/src/termux-selinux \
+                   proot-termux/termux-runtime/src/libtermux-selinux-sim-x86_64.so \
+                   proot-termux/termux-runtime/src/libbionic-compat-x86_64.so; do
+            test -f "$f" || { echo "FAIL: falta $f" >&2; exit 1; }
+          done
+
+      - name: Provision x86_64 rootfs (fail closed on unprivileged userns)
+        run: |
+          set -euo pipefail
+          bash proot-termux/termux-runtime/termux setup --arch x86_64
+          if ! unshare --user --map-root-user --mount -- true; then
+            echo "FAIL: el runner no permite unprivileged user namespaces; ns-fast no puede validarse" >&2
+            exit 1
+          fi
+          test -x "$HOME/.termux-runtime/rootfs/system/bin/linker64"
+
+      - name: Verify AOSP SELinux pack reproducibility
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py --check \
+            --out-dir proot-termux/termux-runtime/policies/seccomp
+          python3 proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py --release 13 --check
+          python3 proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py --release 14 --check
+
+      - name: Run strict Android compatibility suite (no SKIP/FAIL)
+        run: |
+          set -uo pipefail
+          set +e
+          bash proot-termux/termux-runtime/tests/test_android_compat.sh 2>&1 \
+            | tee "$RUNNER_TEMP/android-compat.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          bash termux-nix/ci/m21-proot-matrix.sh assert-compat-log "$RUNNER_TEMP/android-compat.log"
+          [ "$rc" = 0 ] || { echo "FAIL: test_android_compat.sh rc=$rc" >&2; exit 1; }
+
+      - name: Run raw-syscall differential matrix (host-seccomp/fast/proot)
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/tests/android_compat/run_differential.py \
+            --only host,host-seccomp,ns-fast,proot-android \
+            --out "$RUNNER_TEMP/differential-fast.json"
+          bash termux-nix/ci/m21-proot-matrix.sh assert-differential \
+            "$RUNNER_TEMP/differential-fast.json" fast
+
+      - name: Run raw-syscall differential matrix (fast + simulated SELinux)
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/tests/android_compat/run_differential.py \
+            --only ns-fast,ns-fast-selinux-sim \
+            --out "$RUNNER_TEMP/differential-sim.json"
+          bash termux-nix/ci/m21-proot-matrix.sh assert-differential \
+            "$RUNNER_TEMP/differential-sim.json" sim
+
+      - name: Run consumer corpus across fast and simulated SELinux backends
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
+            --no-microvm --out "$RUNNER_TEMP/corpus-fast.json"
+          bash termux-nix/ci/m21-proot-matrix.sh assert-corpus \
+            "$RUNNER_TEMP/corpus-fast.json" fast
+
+      - name: Upload fast/simulated evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m21-proot-fast-sim-x86_64
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/android-compat.log
+            ${{ runner.temp }}/differential-fast.json
+            ${{ runner.temp }}/differential-sim.json
+            ${{ runner.temp }}/corpus-fast.json
+          retention-days: 30
+
+  microvm-aarch64:
+    name: Termux Runtime MicroVM aarch64 (SELinux enforcing + seccomp) + Nix RC2
+    needs: ndk-shims-x86_64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+      RC2_BOOT_SHA256: 'd39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: proot-termux
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/termux-nix
+          ref: d1d9f824ea4c56f2227a29b3d15458b072034f9e
+          path: rc2-termux-nix
+
+      - name: Download aarch64 Bionic compatibility shim
+        uses: actions/download-artifact@v4
+        with:
+          name: bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src
+
+      - name: Verify pinned checkouts
+        run: bash termux-nix/ci/m21-proot-matrix.sh verify-checkouts "$PWD/proot-termux" "$PWD/rc2-termux-nix"
+
+      - name: Verify RC2 candidate manifest/pin and aarch64 bootstrap
+        run: |
+          set -euo pipefail
+          bash termux-nix/ci/m21-proot-matrix.sh verify-candidate
+          bash termux-nix/ci/m21-proot-matrix.sh verify-bootstrap aarch64 "$HOME/.cache/termux-runtime/termux-nix"
+
+      - name: Install microVM/Nix build dependencies
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+
+      - name: Cache pinned kernel tarball and arm64 Image
+        id: kernel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m21-proot-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+
+      - name: Build microVM image for aarch64 (Linux 6.6 + AOSP SELinux)
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+          python3 - "$RUNNER_TEMP/microvm-image/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["arch"] == "aarch64", m
+          assert m["selinux_expected"] == "enforcing", m
+          assert m["kernel_version"] == "6.6", m
+          assert m["policy_sha256"], m
+          print("microVM manifest OK:", m["arch"], m["kernel_image"], m["policy_path"])
+          PY
+
+      - name: Save arm64 kernel cache
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+
+      - name: Build runtime helpers, SELinux evaluator and aarch64 rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -f proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create termux-nix --arch aarch64
+          python3 proot-termux/termux-runtime/scripts/prepare-nix-rootfs.py \
+            --base-rootfs "$HOME/.termux-runtime/rootfs" \
+            --bootstrap "$HOME/.cache/termux-runtime/termux-nix/bootstrap-aarch64.tar.gz" \
+            --out "$HOME/.termux-runtime/envs/aarch64/termux-nix/rootfs" \
+            --sha256 "$RC2_BOOT_SHA256" \
+            --termux-nix-repo "$PWD/rc2-termux-nix"
+          python3 - "$HOME/.termux-runtime/envs/aarch64/termux-nix/termux-nix-prepare.json" <<'PY'
+          import json, os, sys
+          p = sys.argv[1]
+          m = json.load(open(p))
+          assert m["bootstrap_sha256"] == os.environ["RC2_BOOT_SHA256"], m
+          assert m["termux_nix_repo_commit"] == "d1d9f824ea4c56f2227a29b3d15458b072034f9e", m
+          print("prepare-nix-rootfs provenance OK:", m["bootstrap_sha256"][:12], m["termux_nix_repo_commit"][:12])
+          PY
+
+      - name: Verify probe and build labeled ext4 rootfs image (Nix RC2 + seccomp probe)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          clang -fuse-ld=lld -nostdlib -static -ffreestanding -fno-builtin \
+            -fno-stack-protector -fno-pie -no-pie -O2 \
+            -o "$RUNNER_TEMP/seccomp-probe" \
+            proot-termux/termux-runtime/tests/android_compat/probe.c
+          chmod 755 proot-termux/termux-runtime/tests/nix/guest_microvm.sh
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$HOME/.termux-runtime/envs/aarch64/termux-nix/rootfs" \
+            --out "$RUNNER_TEMP/nix-rootfs.img" \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            --extra "$RUNNER_TEMP/seccomp-probe:/data/data/com.termux/files/usr/bin/tr-seccomp-probe" \
+            --extra "$PWD/proot-termux/termux-runtime/tests/nix/guest_microvm.sh:/data/data/com.termux/files/usr/bin/trvm-nix-functional.sh"
+
+      - name: Boot and verify real SELinux enforcing from boot (aarch64)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 --timeout 240 \
+            --json-out "$RUNNER_TEMP/microvm-smoke.json"
+          cat "$RUNNER_TEMP/microvm-smoke.json"
+          python3 - "$RUNNER_TEMP/microvm-smoke.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d.get("ok") is True, d
+          assert str(d.get("enforce_boot")) == "1", d
+          assert d.get("arch") == "aarch64", d
+          assert "u:r:untrusted_app_27:s0:" in (d.get("context_line") or ""), d
+          assert "u:r:init:s0" in (d.get("init_line") or ""), d
+          print("microVM smoke OK: real SELinux enforcing from boot")
+          PY
+
+      - name: Run microVM arbitrary-command tests (SELinux + kernel seccomp)
+        env:
+          TMPDIR: ${{ runner.temp }}
+          MICROVM_IMAGE: ${{ runner.temp }}/microvm-image
+          MICROVM_ROOTFS_IMAGE: ${{ runner.temp }}/nix-rootfs.img
+        run: |
+          set -uo pipefail
+          set +e
+          bash proot-termux/termux-runtime/tests/test_microvm_exec.sh 2>&1 \
+            | tee "$RUNNER_TEMP/microvm-exec.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          bash termux-nix/ci/m21-proot-matrix.sh assert-microvm-exec "$RUNNER_TEMP/microvm-exec.log"
+          [ "$rc" = 0 ] || { echo "FAIL: test_microvm_exec.sh rc=$rc" >&2; exit 1; }
+
+      - name: Run RC2 Nix functional suite inside enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -uo pipefail
+          set +e
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
+            --mode auto --timeout 1800 --network \
+            --json-out "$RUNNER_TEMP/nix-microvm-exec.json" \
+            -- bash /data/data/com.termux/files/usr/bin/trvm-nix-functional.sh \
+            >"$RUNNER_TEMP/nix-microvm.log" 2>"$RUNNER_TEMP/nix-microvm.err" || true
+          set -e
+          cat "$RUNNER_TEMP/nix-microvm.log"
+          cat "$RUNNER_TEMP/nix-microvm.err" >&2 || true
+          bash termux-nix/ci/m21-proot-matrix.sh assert-microvm-guest \
+            "$RUNNER_TEMP/nix-microvm.log" "$RUNNER_TEMP/nix-microvm-exec.json"
+
+      - name: Run consumer corpus with aarch64 microVM/Nix reference
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
+            --microvm-image "$RUNNER_TEMP/microvm-image" \
+            --microvm-rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
+            --out "$RUNNER_TEMP/corpus-microvm.json"
+          bash termux-nix/ci/m21-proot-matrix.sh assert-corpus \
+            "$RUNNER_TEMP/corpus-microvm.json" microvm
+
+      - name: Upload aarch64 microVM/Nix evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m21-proot-microvm-aarch64
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/microvm-image/manifest.json
+            ${{ runner.temp }}/microvm-smoke.json
+            ${{ runner.temp }}/microvm-exec.log
+            ${{ runner.temp }}/nix-microvm.log
+            ${{ runner.temp }}/nix-microvm.err
+            ${{ runner.temp }}/nix-microvm-exec.json
+            ${{ runner.temp }}/corpus-microvm.json
+            ~/.termux-runtime/envs/aarch64/termux-nix/termux-nix-prepare.json
+          retention-days: 30

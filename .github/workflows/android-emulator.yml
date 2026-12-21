@@ -96,6 +96,63 @@ on:
         description: 'Commit SHA40 de termux/termux-app para source=master (default pineado)'
         default: 'e2b18af452cd4a67e349e85a2de74b226613717b'
         required: false
+  workflow_call:
+    inputs:
+      api_level:
+        description: 'API level del sistema: entero o decimal con punto (p. ej. 33, 35, 36.1, 37.0)'
+        type: string
+        default: '33'
+        required: false
+      page_size:
+        description: 'Página del kernel del AVD: 4k | 16k (requiere api_level >= 35)'
+        type: string
+        default: 4k
+        required: false
+      mode:
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | remote | canaries | repofull | m21migration'
+        type: string
+        default: smoke
+        required: false
+      release_tag:
+        description: 'Release del bootstrap para full/bench/m15 (default m13)'
+        type: string
+        default: 'm13'
+        required: false
+      bootstrap_url:
+        description: 'Bootstrap x86_64 tar.gz (vacío: Release bootstrap)'
+        type: string
+        default: ''
+        required: false
+      bootstrap_sha256:
+        description: 'sha256 esperado (vacío: se lee del .sha256 del Release)'
+        type: string
+        default: ''
+        required: false
+      m19_release_tag:
+        description: 'Release del bootstrap m19 para mode=uxmigration (default m19)'
+        type: string
+        default: 'm19'
+        required: false
+      m20_release_tag:
+        description: 'Release estable M20 para mode=m21migration (default v0.2.2-m20)'
+        type: string
+        default: 'v0.2.2-m20'
+        required: false
+      m15_pages_url:
+        description: 'URL base alternativa SOLO para M15 (vacío: Pages oficial; p. ej. assets de una release prerelease). No afecta a uxmigration.'
+        type: string
+        default: ''
+        required: false
+      termux_apk_source:
+        description: 'APK de Termux: release (v0.118.3 4 KiB) | master (commit pineado 16 KiB)'
+        type: string
+        default: release
+        required: false
+      termux_app_commit:
+        description: 'Commit SHA40 de termux/termux-app para source=master (default pineado)'
+        type: string
+        default: 'e2b18af452cd4a67e349e85a2de74b226613717b'
+        required: false
 
 permissions:
   contents: read
