@@ -2307,3 +2307,11 @@ personales.
   electron43, beets, firefox, abuse-frabs, bazel9, 3dstool, brave,
   chromium, browsh, libx265, another-redis-desktop-manager, blockbench,
   adwaita-icon-theme, boxedwine, bililive-go, blueprint-compiler, …).
+- **Run `50769849523` (lote #2 TUR aarch64)**: **success** completo.
+  Catálogo firmado **402 filas** (+20), inventario **433 paths** (+20 sin
+  remociones), `done_closure=402`, `failed_active=0`,
+  `pending_active=248`, `sync_complete=false`, snapshot `d9c7057b…`.
+  Firmas ed25519 OK y **20/20** paths nuevos verificados narinfo 200 +
+  NAR 206 (efte, dlib, electron21/22/jumbo/jumbo-host-tools/electron-deps,
+  codex, dillo, deckcraft, davegnukem, doukutsu-rs, dpp, designcraft,
+  edex-ui, dbgate, djstub/djstub-cross, clanbomber, effectcraft).
