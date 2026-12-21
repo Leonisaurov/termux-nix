@@ -232,6 +232,7 @@ if [ "${#all_sources[@]}" -gt 0 ]; then
   done < <(printf '%s\n' "${all_sources[@]}" | LC_ALL=C sort -u)
 fi
 
+staged=()
 for src in "${sources[@]}"; do
   for arch in x86_64 aarch64; do
     cat_tsv="$rp/catalog-$src-$arch.tsv"
@@ -303,38 +304,42 @@ for src in "${sources[@]}"; do
         echo "pages: AVISO: inventario de $src/$arch inválido; no se publica" >&2
       fi
     fi
-    # Fail-closed: ninguna fila ni referencia de cierre sin narinfo+NAR real.
-    # Las dependencias de termux-main pueden resolverse desde la caché de
-    # main ya montada en cache/<arch> (el cliente la tiene como substituter
-    # acumulativo); así no se duplican NARs de main en los shards de la fuente.
-    # Respaldo fail-closed: caché de main (cache/<arch>) y cachés ya
-    # montadas de las demás fuentes (sus narinfos firmados viven en
-    # cache/repos/<otra>/<arch>), para deps cruzadas como
-    # termux-tur/moarvm de on-device. Las filas propias siguen exigiendo
-    # narinfo dentro de $stage.
-    fallback_args=(--fallback-dir "$dest/cache/$arch")
-    for other_dir in "$dest"/cache/repos/*/"$arch"; do
-      [ -d "$other_dir" ] || continue
-      [ "$other_dir" = "$dest/cache/repos/$src/$arch" ] && continue
-      fallback_args+=(--fallback-dir "$other_dir")
-    done
-    if python3 "$root/scripts/validate-pages-cache.py" \
-        --dest "$stage" --catalog "$stage/catalog-$arch.tsv" \
-        --repo "$repo" --asset-cache "$asset_cache" \
-        "${fallback_args[@]}" \
-        > "$tmp/validate-$src-$arch.json" 2> "$tmp/validate-$src-$arch.err"; then
-      mkdir -p "$dest/cache/repos/$src/$arch"
-      cp -a "$stage"/. "$dest/cache/repos/$src/$arch"/
-      echo "pages: cache/repos/$src/$arch con catálogo firmado y caché validada: $(cat "$tmp/validate-$src-$arch.json")" >&2
-    else
-      # Fail-closed de publicación: un catálogo firmado presente en
-      # repo-pilots que no valida NO se omite en silencio (omitirlo pisaría
-      # el despliegue anterior y dejaría de servir la fuente). Se aborta el
-      # árbol completo para conservar el último Pages válido.
-      echo "pages: ERROR: caché de $src/$arch no valida fail-closed; se aborta el despliegue: $(cat "$tmp/validate-$src-$arch.err")" >&2
-      exit 1
-    fi
+    staged+=("$src:$arch")
   done
+done
+
+# Fail-closed en dos fases: todas las fuentes se montan en su stage antes de
+# validar, de modo que dependencias cruzadas mutuas (termux-tur ->
+# termux-tur-on-device/perl-net-ssleay y on-device -> termux-tur/moarvm)
+# resuelvan contra el stage de la otra fuente. Las filas propias siguen
+# exigiendo narinfo dentro de $stage; solo las referencias de cierre usan
+# fallback (main en cache/<arch> y los demás stages de la misma arch).
+for pair in "${staged[@]}"; do
+  src=${pair%:*}; arch=${pair#*:}
+  stage="$tmp/src-stage-$src-$arch"
+  fallback_args=(--fallback-dir "$dest/cache/$arch")
+  for other_pair in "${staged[@]}"; do
+    other_src=${other_pair%:*}; other_arch=${other_pair#*:}
+    [ "$other_arch" = "$arch" ] || continue
+    [ "$other_src" = "$src" ] && continue
+    fallback_args+=(--fallback-dir "$tmp/src-stage-$other_src-$arch")
+  done
+  if python3 "$root/scripts/validate-pages-cache.py" \
+      --dest "$stage" --catalog "$stage/catalog-$arch.tsv" \
+      --repo "$repo" --asset-cache "$asset_cache" \
+      "${fallback_args[@]}" \
+      > "$tmp/validate-$src-$arch.json" 2> "$tmp/validate-$src-$arch.err"; then
+    mkdir -p "$dest/cache/repos/$src/$arch"
+    cp -a "$stage"/. "$dest/cache/repos/$src/$arch"/
+    echo "pages: cache/repos/$src/$arch con catálogo firmado y caché validada: $(cat "$tmp/validate-$src-$arch.json")" >&2
+  else
+    # Fail-closed de publicación: un catálogo firmado presente en
+    # repo-pilots que no valida NO se omite en silencio (omitirlo pisaría
+    # el despliegue anterior y dejaría de servir la fuente). Se aborta el
+    # árbol completo para conservar el último Pages válido.
+    echo "pages: ERROR: caché de $src/$arch no valida fail-closed; se aborta el despliegue: $(cat "$tmp/validate-$src-$arch.err")" >&2
+    exit 1
+  fi
 done
 
 # Datos variables del sitio (versión estable, bootstraps, Nix, catálogo,

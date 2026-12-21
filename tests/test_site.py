@@ -424,13 +424,13 @@ class SitePublicationTests(unittest.TestCase):
         self.assertIn('"$rp"/catalog-*-x86_64.tsv', script)
         self.assertIn('"$rp"/catalog-*-aarch64.tsv', script)
         self.assertIn('for src in "${sources[@]}"; do', script)
-        # Los orígenes base van primero y sus cachés sirven de respaldo
-        # fail-closed a las deps cruzadas de los componentes extra.
+        # Los orígenes base van primero y todas las fuentes se montan en
+        # stage antes de validar, para deps cruzadas mutuas entre fuentes.
         self.assertIn("for base_src in termux-x11 termux-root termux-glibc termux-tur", script)
         self.assertLess(script.index("for base_src in termux-x11"),
                         script.index("for src in \"${sources[@]}\"; do"))
-        self.assertIn('for other_dir in "$dest"/cache/repos/*/"$arch"', script)
-        self.assertIn('fallback_args+=(--fallback-dir "$other_dir")', script)
+        self.assertIn('staged+=("$src:$arch")', script)
+        self.assertIn('fallback_args+=(--fallback-dir "$tmp/src-stage-$other_src-$arch")', script)
         self.assertIn('"${fallback_args[@]}"', script)
         # Un catálogo firmado que no valida aborta el árbol completo: no se
         # omite la fuente (evita pisar el Pages vigente con un árbol parcial).
