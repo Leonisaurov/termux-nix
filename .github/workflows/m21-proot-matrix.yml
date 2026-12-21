@@ -445,6 +445,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
+            --env termux-nix \
             --microvm-image "$RUNNER_TEMP/microvm-image" \
             --microvm-rootfs-image "$RUNNER_TEMP/nix-rootfs.img" \
             --out "$RUNNER_TEMP/corpus-microvm.json"
