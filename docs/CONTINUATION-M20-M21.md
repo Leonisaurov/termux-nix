@@ -2360,3 +2360,16 @@ personales.
   openssl1.1/tool/static, octave/octave-x/octave-static/octave-x-static,
   osmesa-zink, graphicsmagick, nub, openarena, ograph-rs, openimageio,
   pacutils).
+- **Run `50779967695` (lote #8 TUR aarch64, `retry_failed=true`)**:
+  publish y Pages **success**, `verify` falló de forma **transitoria**
+  (Pages sirvió catálogo de 499 filas con la firma nueva: firma inválida
+  durante >2.5 min); **rerun `--failed` success** (verify + detect-next).
+  Estado firmado final: catálogo **516 filas** (+17), inventario **557
+  paths** (+18 sin remociones), `done_closure=516`, `failed_active=3`
+  (`openssl`, `openssl-static`, `openssl-tool`, `prefetch-failed`,
+  intento 2, `next_retry_at=2026-12-21T10:36:50Z`), `pending_active=131`,
+  `sync_complete=false`, snapshot `d9c7057b…`. Firmas ed25519 OK y
+  **18/18** paths nuevos verificados narinfo 200 + NAR 206 externamente
+  (php7, php7.2/apache/fpm/pgsql, python 3.13/ensurepip-wheels/
+  cryptography/brotli, libgd, pybind11, ppsspp, photocraft, pdfcraft,
+  pulsar/static, pingus, pencil).
