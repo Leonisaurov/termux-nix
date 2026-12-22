@@ -56,12 +56,27 @@ jobs:
           [ -f "$BODY_FILE" ] || { echo "FAIL: no existe $BODY_FILE" >&2; exit 1; }
           git rev-parse --verify "$COMMIT^{commit}" >/dev/null
           if gh release view "$TARGET" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "FAIL: el release destino ya existe: $TARGET" >&2
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$TARGET" >/dev/null 2>&1; then
-            echo "FAIL: el tag destino ya existe: $TARGET" >&2
-            exit 1
+            # Permite un release destino vacío ya creado (p. ej. si el token
+            # de Actions no puede crearlo): debe ser estable, apuntar al
+            # mismo commit y no tener assets todavía.
+            python3 - "$GITHUB_REPOSITORY" "$TARGET" "$COMMIT" <<'PY'
+          import json, subprocess, sys
+          repo, target, commit = sys.argv[1:]
+          rel = json.loads(subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/releases/tags/{target}"], text=True))
+          if rel.get("prerelease") is not False or rel.get("draft") is not False:
+              raise SystemExit(f"FAIL: release destino {target} no es estable publicado")
+          if rel.get("target_commitish") != commit:
+              raise SystemExit(f"FAIL: release destino {target} apunta a {rel.get('target_commitish')}, no a {commit}")
+          if rel.get("assets"):
+              raise SystemExit(f"FAIL: release destino {target} ya tiene assets; no se sobrescribe")
+          print(f"release destino vacío verificado: {target}")
+          PY
+          else
+            if git ls-remote --exit-code --tags origin "refs/tags/$TARGET" >/dev/null 2>&1; then
+              echo "FAIL: el tag destino ya existe sin release: $TARGET" >&2
+              exit 1
+            fi
           fi
           src_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE")
           src_commit=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_commitish"])')
@@ -133,9 +148,11 @@ jobs:
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/source-assets"
-          gh release create "$TARGET" --repo "$GITHUB_REPOSITORY" \
-            --target "$COMMIT" --title "$TITLE" --notes-file "$BODY_FILE" \
-            --latest=true
+          if ! gh release view "$TARGET" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TARGET" --repo "$GITHUB_REPOSITORY" \
+              --target "$COMMIT" --title "$TITLE" --notes-file "$BODY_FILE" \
+              --latest=true
+          fi
           mapfile -t files < <(find "$src" -maxdepth 1 -type f -printf '%p\n' | LC_ALL=C sort)
           gh release upload "$TARGET" --repo "$GITHUB_REPOSITORY" "${files[@]}"
 
