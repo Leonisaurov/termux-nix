@@ -2356,10 +2356,12 @@ pkg_update() {
     timing_since total "$t_total"
 }
 
-# pkg upgrade: sustituye cada paquete instalado por su versión del catálogo.
+# pkg upgrade [PAQUETE...]: sustituye cada paquete instalado (o solo los
+# solicitados) por su versión del catálogo.
 pkg_upgrade_legacy() {
-    local path name want have cand prev changed=0 t_total=0
-    local -a installed=() desired=()
+    local path name want have cand prev changed=0 t_total=0 arg _arg hit
+    local -a installed=() desired=() req_args=("$@")
+    local -A req_matched=()
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     lock_acquire
@@ -2379,6 +2381,20 @@ pkg_upgrade_legacy() {
         name=''
         if resolve_package_name "$path"; then name=$PACKAGE_NAME; fi
         have=$_META_VERSION
+        if [ ${#req_args[@]} -gt 0 ]; then
+            hit=0
+            for arg in "${req_args[@]}"; do
+                case "$arg" in
+                    *'#'*) _arg=${arg#*#} ;;
+                    *) _arg=$arg ;;
+                esac
+                if [ -n "$name" ] && [ "$name" = "$_arg" ]; then
+                    hit=1
+                    req_matched[$arg]=1
+                fi
+            done
+            [ "$hit" -eq 1 ] || continue
+        fi
         want=''
         [ -z "$name" ] || want=${_CATALOG_PATH[$name]:-}
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
@@ -2396,6 +2412,11 @@ pkg_upgrade_legacy() {
         fi
         desired+=("$path")
     done
+    if [ ${#req_args[@]} -gt 0 ]; then
+        for arg in "${req_args[@]}"; do
+            [ -n "${req_matched[$arg]:-}" ] || die "no instalado: $arg"
+        done
+    fi
     timing_mark plan
     if [ "$changed" -eq 0 ]; then
         note "todo está ya en la versión del catálogo"
@@ -2855,7 +2876,10 @@ tx_cleanup_intermediate() { # fichero con enlaces de generación previos
 
 pkg_upgrade_modern() {
     local path name want have cand changed=0 prev p elem t_total=0
-    local -a remove_elems=() add_installables=() new_paths=() old_paths=()
+    local arg _psrc _ppkg hit
+    local -a remove_elems=() add_installables=() new_paths=() old_paths=() \
+        req_args=("$@")
+    local -A req_matched=()
     local _entry
     timing_start
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
@@ -2884,10 +2908,38 @@ pkg_upgrade_modern() {
         # conserva el comportamiento histórico v1 de main.
         src_id=''
         if entry_source_id "$_PE_ORIG" "$_PE_ATTR" "$path"; then src_id=$ENTRY_SOURCE_ID; fi
-        want=''; cand=''; src_flake=''
         if [ "$src_id" = termux-main ] || [ -z "$src_id" ]; then
-            [ -z "$name" ] || { want=${_CATALOG_PATH[$name]:-}; cand=${_CATALOG_VERSION[$name]:-}; }
             src_id=termux-main
+        fi
+        [ -n "$src_id" ] && _up_srcs[$src_id]=1
+        if [ ${#req_args[@]} -gt 0 ]; then
+            hit=0
+            for arg in "${req_args[@]}"; do
+                case "$arg" in
+                    *'#'*)
+                        _psrc=${arg%%#*}; _ppkg=${arg#*#}
+                        [ -n "$_ppkg" ] && [ "$name" = "$_ppkg" ] || continue
+                        if repo_lookup "$_psrc" 2>/dev/null; then
+                            [ "${REPO_ID:-}" = "$src_id" ] || continue
+                        else
+                            [ "$_psrc" = "$src_id" ] || continue
+                        fi
+                        hit=1
+                        req_matched[$arg]=1
+                        ;;
+                    *)
+                        if [ -n "$name" ] && [ "$name" = "$arg" ]; then
+                            hit=1
+                            req_matched[$arg]=1
+                        fi
+                        ;;
+                esac
+            done
+            [ "$hit" -eq 1 ] || continue
+        fi
+        want=''; cand=''; src_flake=''
+        if [ "$src_id" = termux-main ]; then
+            [ -z "$name" ] || { want=${_CATALOG_PATH[$name]:-}; cand=${_CATALOG_VERSION[$name]:-}; }
         else
             if repo_catalog_load "$src_id"; then
                 want=${_SRC_PATH[$src_id|$name]:-}
@@ -2896,7 +2948,6 @@ pkg_upgrade_modern() {
             [ -n "$want" ] && source_flake_attr_set "$src_id" "$name" "$want" 2>/dev/null \
                 && src_flake="$src_id#$SRC_FLAKE_ATTR"
         fi
-        [ -n "$src_id" ] && _up_srcs[$src_id]=1
         if [ -n "$want" ] && [ "$want" != "$path" ]; then
             # Solo se sube si la candidata es estrictamente más nueva: una
             # reconstrucción del catálogo con la misma versión no dispara un
@@ -2922,6 +2973,11 @@ pkg_upgrade_modern() {
             fi
         fi
     done
+    if [ ${#req_args[@]} -gt 0 ]; then
+        for arg in "${req_args[@]}"; do
+            [ -n "${req_matched[$arg]:-}" ] || die "no instalado: $arg"
+        done
+    fi
     timing_mark plan
     if [ "$changed" -eq 0 ]; then
         note "todo está ya en la versión del catálogo"
@@ -4107,7 +4163,7 @@ pkg_remove() {
     if profile_modern; then pkg_remove_modern "$@"; else pkg_remove_legacy "$@"; fi
 }
 pkg_upgrade() {
-    if profile_modern; then pkg_upgrade_modern; else pkg_upgrade_legacy; fi
+    if profile_modern; then pkg_upgrade_modern "$@"; else pkg_upgrade_legacy "$@"; fi
 }
 pkg_reinstall() {
     if profile_modern; then pkg_reinstall_modern "$@"; else pkg_reinstall_legacy "$@"; fi
@@ -4354,7 +4410,7 @@ cmd_pkg() {
         install|add|in) pkg_install "$@" ;;
         remove|uninstall|rm|del) pkg_remove "$@" ;;
         update) pkg_update ;;
-        upgrade) pkg_upgrade ;;
+        upgrade) pkg_upgrade "$@" ;;
         reinstall) pkg_reinstall "$@" ;;
         rollback) pkg_rollback ;;
         list-installed|list)

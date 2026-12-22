@@ -747,6 +747,55 @@ class PkgModernTests(ModernBase):
         self.assertGreaterEqual(elapsed, 0.8,
                                 "pkg aceptó el flock sobre un inodo desenlazado")
 
+    def test_upgrade_selectivo_por_paquete_no_toca_otros(self):
+        hello, dep = self.install_base_hello()
+        second = self.add_pkg("second", "1.0",
+                              "c" * 32 + "-termux-second-1.0-x86_64",
+                              files={"second": "#!/bin/sh\necho second1\n"})
+        self.set_catalog([("hello", "2.12.3-1", hello),
+                          ("second", "1.0", second)])
+        self.set_flake_map([("hello", "2.12.3-1", hello),
+                            ("second", "1.0", second)])
+        self.set_closure({str(hello): [str(dep)], str(dep): [],
+                          str(second): []})
+        self.run_pkg("install", "hello")
+        self.run_pkg("install", "second")
+        hello2 = self.add_pkg("hello", "2.13.0",
+                              "d" * 32 + "-termux-hello-2.13.0-1-x86_64",
+                              files={"hello": "#!/bin/sh\necho hello2\n"})
+        second2 = self.add_pkg("second", "2.0",
+                               "e" * 32 + "-termux-second-2.0-x86_64",
+                               files={"second": "#!/bin/sh\necho second2\n"})
+        self.set_catalog([("hello", "2.13.0", hello2),
+                          ("second", "2.0", second2)])
+        self.set_flake_map([("hello", "2.13.0", hello2),
+                            ("second", "2.0", second2)])
+        self.set_closure({str(hello2): [str(dep)], str(dep): [],
+                          str(second2): []})
+        self.clear_log()
+        out = self.run_pkg("upgrade", "hello")
+        self.assertIn("actualiza hello", out.stdout)
+        self.assertNotIn("actualiza second", out.stdout)
+        paths = sorted(p for el in self.profile_json()["elements"].values()
+                       for p in el["storePaths"])
+        self.assertIn(str(hello2), paths)
+        self.assertIn(str(second), paths)
+        self.assertNotIn(str(hello), paths)
+        self.assertNotIn(str(second2), paths)
+        # La actualización del otro paquete funciona por separado.
+        out = self.run_pkg("upgrade", "second")
+        self.assertIn("actualiza second", out.stdout)
+        self.assertNotIn("actualiza hello", out.stdout)
+        paths = sorted(p for el in self.profile_json()["elements"].values()
+                       for p in el["storePaths"])
+        self.assertIn(str(second2), paths)
+        # Un nombre no instalado falla cerrado y no reescribe el perfil.
+        before = os.readlink(self.profile)
+        r = self.run_pkg("upgrade", "no-existe", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no instalado: no-existe", r.stderr)
+        self.assertEqual(os.readlink(self.profile), before)
+
     def test_upgrade_no_sube_misma_version_si_cambia_el_path(self):
         hello, dep = self.install_base_hello()
         self.run_pkg("install", "hello")
