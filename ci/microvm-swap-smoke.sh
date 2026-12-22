@@ -51,6 +51,15 @@ exit 0
 EOS
 chmod 755 "$DEST/bin/nix" "$DEST/bin/pkg" \
     "$DEST/nix/store/00000000000000000000000000000000-nix-2.36.0/bin/nix"
+# El prefijo sintético debe poder ejecutar el journal/verificación tras el
+# intercambio (cuando /data/.../usr/bin ya apunta al nuevo prefijo). En el
+# MicroVM /system es real y sus herramientas (toybox) no viven en el prefijo.
+for tool in dirname mkdir chmod grep mv date timeout rm rmdir ln cat cp stat \
+        readlink sed tail basename mktemp sha256sum; do
+    if [ -x "/system/bin/$tool" ]; then
+        ln -sf "/system/bin/$tool" "$DEST/bin/$tool"
+    fi
+done
 : > "$DEST/nix/bin/termux-nix"
 : > "$DEST/nix/var/nix/db/db.sqlite"
 : > "$DEST/nix/var/nix/profiles/default"
