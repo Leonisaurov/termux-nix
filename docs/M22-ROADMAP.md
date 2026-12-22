@@ -81,7 +81,6 @@ aarch64 se valida en CI y P1):
 | zlib (existente) | compresión | — | — |
 | liblzma | compresión | — | — |
 | libbz2 | compresión | — | — |
-| libmagic | formato/datos | zlib | — |
 | brotli | compresión | — | — |
 | pigz | compresión CLI | zlib | — |
 | zip | archivo | libandroid-support, libbz2 | — |
@@ -95,7 +94,10 @@ Descartados de este lote: pcre2 (script `bin/pcre2-config` con prefijo en
 texto → `path-adaptable`), bzip2/xz-utils/unzip (scripts/shebangs con prefijo
 → `path-adaptable` o intérpretes no presentes en cierre), lz4/libzopfli
 (symlinks colgantes o dependencia libc++), file (libmagic S1 con RUNPATH de
-prefijo; requiere S2-sobre-S2, fuera de este lote).
+prefijo; requiere S2-sobre-S2, fuera de este lote). `libmagic` se retiró tras
+el build real (run 50972032565): `lib/libmagic.so` tiene 2 rutas de prefijo
+embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
+`s2-adapt.py`; el lote queda con 12 paquetes (10 nuevos) y ≥4 familias.
 
 ### Siguiente acción exacta
 

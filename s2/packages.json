@@ -1,23 +1,29 @@
 {
-  "schema": 1,
   "hostTools": {
     "patchelf": {
-      "version": "0.19.3",
-      "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
       "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+      "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
       "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
-      "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf"
+      "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+      "version": "0.19.3"
     }
   },
   "packages": {
     "brotli": {
       "attr": "s2-brotli",
-      "origin": "brotli",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "brotli",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -25,25 +31,25 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "dos2unix": {
       "attr": "s2-dos2unix",
-      "origin": "dos2unix",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [
         "libandroid-support"
       ],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "dos2unix",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -51,23 +57,23 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "libandroid-support": {
       "attr": "s2-libandroid-support",
-      "origin": "libandroid-support",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "libandroid-support",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -75,23 +81,23 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "libbz2": {
       "attr": "s2-libbz2",
-      "origin": "libbz2",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "libbz2",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -99,23 +105,23 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "libexpat": {
       "attr": "s2-libexpat",
-      "origin": "libexpat",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "libexpat",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -123,23 +129,23 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "libffi": {
       "attr": "s2-libffi",
-      "origin": "libffi",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "libffi",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -147,23 +153,23 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "liblzma": {
       "attr": "s2-liblzma",
-      "origin": "liblzma",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "liblzma",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -171,51 +177,25 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
-    },
-    "libmagic": {
-      "attr": "s2-libmagic",
-      "origin": "libmagic",
-      "closureDeps": [
-        "zlib"
-      ],
-      "tools": [],
-      "hostTools": [
-        "patchelf"
-      ],
-      "transform": {
-        "rpathMode": "auto",
-        "textMaps": [
-          "/data/data/com.termux/files/usr=@OUT@"
-        ],
-        "wraps": []
-      },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "pigz": {
       "attr": "s2-pigz",
-      "origin": "pigz",
+      "binding": {},
+      "class": "autonomous",
       "closureDeps": [
         "zlib"
       ],
-      "tools": [],
+      "evidence": "",
       "hostTools": [
         "patchelf"
       ],
+      "origin": "pigz",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
       "transform": {
         "rpathMode": "auto",
         "textMaps": [
@@ -223,150 +203,15 @@
         ],
         "wraps": []
       },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
+      "verified": false
     },
     "ripgrep": {
       "attr": "s2-ripgrep",
-      "origin": "ripgrep",
-      "closureDeps": [
-        "pcre2"
-      ],
-      "tools": [],
-      "hostTools": [
-        "patchelf"
-      ],
-      "transform": {
-        "rpathMode": "auto",
-        "textMaps": [
-          "/data/data/com.termux/files/usr=@OUT@"
-        ],
-        "wraps": []
-      },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": true,
-      "verifiedArches": [
-        "x86_64"
-      ],
-      "evidence": "AVD x86_64 4KiB mode=s2 run 50220527508 (bootstrap m18 397a4624): P1 completo sobre termux#s2-ripgrep publicado del build reproducible 50218401752 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion, s2SubstituteDisabled; outPath 5l6kwj5i..., narHash 0hkknm54...): nix eval/build coincide con s2-packages.json, rg real en env -i PATH=/system/bin, referencias/cierre sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove, GC con root conserva y ejecuta, $PREFIX y store original sin cambios; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: el P1 previo 50197791076 y el verificd-s2 del snapshot 04bc74fc quedaron invalidados al fijar patchelf 0.19.3",
-      "run": "50220527508",
-      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-verify x86_64 y receta/scripts/patchelf actuales; verified-s2 solo s2-ripgrep x86_64 4KiB (P1 publicado run 50220527508, build reproducible 50218401752); s2-zlib sigue verified:false; sin aarch64 ni 16KiB",
       "binding": {
-        "outPath": "/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64",
+        "arch": "x86_64",
         "narHash": "sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0",
-        "arch": "x86_64",
-        "version": "16.0.0",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64",
         "recipeHash": "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f",
-        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
-        "scripts": {
-          "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
-          "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
-          "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
-        },
-        "tools": {
-          "patchelf": {
-            "version": "0.19.3",
-            "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
-            "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
-            "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
-            "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf"
-          }
-        }
-      },
-      "pending": ""
-    },
-    "sl": {
-      "attr": "s2-sl",
-      "origin": "sl",
-      "closureDeps": [
-        "ncurses"
-      ],
-      "tools": [],
-      "hostTools": [
-        "patchelf"
-      ],
-      "transform": {
-        "rpathMode": "auto",
-        "textMaps": [
-          "/data/data/com.termux/files/usr=@OUT@"
-        ],
-        "wraps": []
-      },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
-    },
-    "zip": {
-      "attr": "s2-zip",
-      "origin": "zip",
-      "closureDeps": [
-        "libandroid-support",
-        "libbz2"
-      ],
-      "tools": [],
-      "hostTools": [
-        "patchelf"
-      ],
-      "transform": {
-        "rpathMode": "auto",
-        "textMaps": [
-          "/data/data/com.termux/files/usr=@OUT@"
-        ],
-        "wraps": []
-      },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": false,
-      "evidence": "",
-      "run": "",
-      "review": "",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "binding": {}
-    },
-    "zlib": {
-      "attr": "s2-zlib",
-      "origin": "zlib",
-      "closureDeps": [],
-      "tools": [],
-      "hostTools": [
-        "patchelf"
-      ],
-      "transform": {
-        "rpathMode": "auto",
-        "textMaps": [
-          "/data/data/com.termux/files/usr=@OUT@"
-        ],
-        "wraps": []
-      },
-      "originClass": "path-adaptable",
-      "class": "autonomous",
-      "verified": true,
-      "evidence": "AVD x86_64 4KiB mode=s2 run 50240735426 (bootstrap m18 397a4624): P1 funcional especifico de zlib sobre termux#s2-zlib publicado del build reproducible 50222568419 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion; outPath i1wq6hq6..., narHash 0fgf8m0g...): nix eval/build coincide con s2-packages.json, lib/libz.so.1.4 presente, test C compress/uncompress real contra el output publicado en env -i PATH=/system/bin, referencias/cierre incluyen el origen S1 y sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove y GC con root conserva el output y el test C sigue ejecutando tras GC; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: P1 50197791076 (sin patchelf fijado) clasifico path-adaptable y s2-package 50217416621 fallo solo por exigir path-adaptable (corregido a autonomous)",
-      "run": "50240735426",
-      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-package x86_64 y con outPath/narHash/recipeHash/transformHash/scripts/patchelf del reporte reproducible 50222568419 (el campo binding del reporte esta vacio por diseno: se genera tras el build); P1 publicado run 50240735426 success con FAILS=0 y log copiado identico (sha256 59c8d010): eval/build, libz.so.1.4, roundtrip C env -i, refs con origen S1 sin .deb, firma --sigs-needed 1, perfil alt rollback/remove, GC root y re-ejecucion tras GC; ripgrep sin cambios; verified-s2 solo s2-zlib x86_64 4KiB, sin aarch64 ni 16KiB. Condiciones aplicadas: el check de refs falla si el origen S1 queda vacio, $sys en m16 corregido (ambas arquitecturas) y el root GC falla con bad",
-      "pending": "",
-      "verifiedArches": [
-        "x86_64"
-      ],
-      "binding": {
-        "outPath": "/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64",
-        "narHash": "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2",
-        "arch": "x86_64",
-        "version": "1.4",
-        "recipeHash": "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c",
-        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
         "scripts": {
           "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
           "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
@@ -380,8 +225,137 @@
             "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
             "version": "0.19.3"
           }
-        }
-      }
+        },
+        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+        "version": "16.0.0"
+      },
+      "class": "autonomous",
+      "closureDeps": [
+        "pcre2"
+      ],
+      "evidence": "AVD x86_64 4KiB mode=s2 run 50220527508 (bootstrap m18 397a4624): P1 completo sobre termux#s2-ripgrep publicado del build reproducible 50218401752 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion, s2SubstituteDisabled; outPath 5l6kwj5i..., narHash 0hkknm54...): nix eval/build coincide con s2-packages.json, rg real en env -i PATH=/system/bin, referencias/cierre sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove, GC con root conserva y ejecuta, $PREFIX y store original sin cambios; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: el P1 previo 50197791076 y el verificd-s2 del snapshot 04bc74fc quedaron invalidados al fijar patchelf 0.19.3",
+      "hostTools": [
+        "patchelf"
+      ],
+      "origin": "ripgrep",
+      "originClass": "path-adaptable",
+      "pending": "",
+      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-verify x86_64 y receta/scripts/patchelf actuales; verified-s2 solo s2-ripgrep x86_64 4KiB (P1 publicado run 50220527508, build reproducible 50218401752); s2-zlib sigue verified:false; sin aarch64 ni 16KiB",
+      "run": "50220527508",
+      "tools": [],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "verified": true,
+      "verifiedArches": [
+        "x86_64"
+      ]
+    },
+    "sl": {
+      "attr": "s2-sl",
+      "binding": {},
+      "class": "autonomous",
+      "closureDeps": [
+        "ncurses"
+      ],
+      "evidence": "",
+      "hostTools": [
+        "patchelf"
+      ],
+      "origin": "sl",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "verified": false
+    },
+    "zip": {
+      "attr": "s2-zip",
+      "binding": {},
+      "class": "autonomous",
+      "closureDeps": [
+        "libandroid-support",
+        "libbz2"
+      ],
+      "evidence": "",
+      "hostTools": [
+        "patchelf"
+      ],
+      "origin": "zip",
+      "originClass": "path-adaptable",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "review": "",
+      "run": "",
+      "tools": [],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "verified": false
+    },
+    "zlib": {
+      "attr": "s2-zlib",
+      "binding": {
+        "arch": "x86_64",
+        "narHash": "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2",
+        "outPath": "/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64",
+        "recipeHash": "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c",
+        "scripts": {
+          "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+          "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+          "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+        },
+        "tools": {
+          "patchelf": {
+            "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+            "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+            "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+            "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+            "version": "0.19.3"
+          }
+        },
+        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+        "version": "1.4"
+      },
+      "class": "autonomous",
+      "closureDeps": [],
+      "evidence": "AVD x86_64 4KiB mode=s2 run 50240735426 (bootstrap m18 397a4624): P1 funcional especifico de zlib sobre termux#s2-zlib publicado del build reproducible 50222568419 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion; outPath i1wq6hq6..., narHash 0fgf8m0g...): nix eval/build coincide con s2-packages.json, lib/libz.so.1.4 presente, test C compress/uncompress real contra el output publicado en env -i PATH=/system/bin, referencias/cierre incluyen el origen S1 y sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove y GC con root conserva el output y el test C sigue ejecutando tras GC; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: P1 50197791076 (sin patchelf fijado) clasifico path-adaptable y s2-package 50217416621 fallo solo por exigir path-adaptable (corregido a autonomous)",
+      "hostTools": [
+        "patchelf"
+      ],
+      "origin": "zlib",
+      "originClass": "path-adaptable",
+      "pending": "",
+      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-package x86_64 y con outPath/narHash/recipeHash/transformHash/scripts/patchelf del reporte reproducible 50222568419 (el campo binding del reporte esta vacio por diseno: se genera tras el build); P1 publicado run 50240735426 success con FAILS=0 y log copiado identico (sha256 59c8d010): eval/build, libz.so.1.4, roundtrip C env -i, refs con origen S1 sin .deb, firma --sigs-needed 1, perfil alt rollback/remove, GC root y re-ejecucion tras GC; ripgrep sin cambios; verified-s2 solo s2-zlib x86_64 4KiB, sin aarch64 ni 16KiB. Condiciones aplicadas: el check de refs falla si el origen S1 queda vacio, $sys en m16 corregido (ambas arquitecturas) y el root GC falla con bad",
+      "run": "50240735426",
+      "tools": [],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "verified": true,
+      "verifiedArches": [
+        "x86_64"
+      ]
     }
-  }
+  },
+  "schema": 1
 }

@@ -98,13 +98,13 @@ class RecipeTests(unittest.TestCase):
         recipe = s2_mod.load_recipe(RECIPE)
         self.assertEqual(set(recipe["packages"]), {
             "ripgrep", "zlib", "liblzma", "libbz2", "libffi", "libexpat",
-            "libandroid-support", "libmagic", "brotli", "pigz", "zip",
+            "libandroid-support", "brotli", "pigz", "zip",
             "dos2unix", "sl"})
-        # Lote M22.2: 11 candidatos nuevos declarados, aún sin verified-s2
+        # Lote M22.2: 10 candidatos nuevos declarados, aún sin verified-s2
         # (requieren build reproducible y P1 real por arquitectura).
         m22 = {
             "liblzma": [], "libbz2": [], "libffi": [], "libexpat": [],
-            "libandroid-support": [], "libmagic": ["zlib"], "brotli": [],
+            "libandroid-support": [], "brotli": [],
             "pigz": ["zlib"], "zip": ["libandroid-support", "libbz2"],
             "dos2unix": ["libandroid-support"], "sl": ["ncurses"],
         }
