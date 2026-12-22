@@ -1,0 +1,87 @@
+name: m22-retention
+
+# M22.5: auditoría de retención y pins + plan dry-run de candidatos a poda
+# sobre assets publicados. NO borra ni modifica nada; solo emite informes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m22-retention
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Descargar artefactos de auditoría
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash ci/audit-retention-download.sh "$RUNNER_TEMP/audit" "$GITHUB_REPOSITORY"
+      - name: Listar assets NAR publicados (todas las releases)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | .tag_name as $t | .assets[]? | select(.name | test("\\.nar(\\.(xz|zst))?$")) | $t + "/" + .name' \
+            | sort -u > "$RUNNER_TEMP/audit/nar-assets.txt"
+          wc -l "$RUNNER_TEMP/audit/nar-assets.txt"
+      - name: Auditoría de retención y plan dry-run de huérfanos
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/retention"
+          mkdir -p "$out"
+          agg_args=(--aggregator-file "$RUNNER_TEMP/audit/termux-multiarch-latest.json")
+          for agg in "$RUNNER_TEMP"/audit/aggregators/*.json; do
+            [ -f "$agg" ] || continue
+            agg_args+=(--aggregator-file "$agg")
+          done
+          python3 scripts/audit-retention.py \
+            --snapshots-index "$RUNNER_TEMP/audit/snapshots-x86_64.json" \
+            --snapshots-index "$RUNNER_TEMP/audit/snapshots-aarch64.json" \
+            --pins-dir pins --pins-dir "$RUNNER_TEMP/audit/pins" \
+            "${agg_args[@]}" \
+            --narinfo-index-dir "$RUNNER_TEMP/audit/narinfo" \
+            --assets-file "$RUNNER_TEMP/audit/nar-assets.txt" \
+            --orphans-out "$out/orphan-candidates.txt" \
+            --json > "$out/retention-report.json"
+          python3 - "$out/retention-report.json" "$out/orphan-candidates.txt" \
+            "$out/summary.json" <<'PY'
+          import json, sys
+          rep = json.load(open(sys.argv[1]))
+          orphans = [l.strip() for l in open(sys.argv[2]) if l.strip()]
+          doc = {
+              "schema": 1,
+              "ok": rep.get("ok"),
+              "orphans_complete": rep.get("orphans_complete"),
+              "retained_snapshots": {a: len(v) for a, v in (rep.get("retained") or {}).items()},
+              "checked_snapshots": len(rep.get("checked_snapshots") or []),
+              "required_assets": len(rep.get("required_assets") or []),
+              "shared_assets": len(rep.get("shared_assets") or {}),
+              "missing_assets": len(rep.get("missing_assets") or []),
+              "orphan_candidates": len(orphans),
+              "orphan_candidates_sample": orphans[:20],
+              "deleted": 0,
+          }
+          json.dump(doc, open(sys.argv[3], "w"), indent=2, sort_keys=True)
+          open(sys.argv[3], "a").write("\n")
+          print(json.dumps(doc, indent=2, sort_keys=True))
+          if not rep.get("ok") or not rep.get("orphans_complete"):
+              raise SystemExit("auditoría de retención incompleta")
+          PY
+      - name: Subir evidencia de retención
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-retention-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/retention/retention-report.json
+            ${{ runner.temp }}/retention/orphan-candidates.txt
+            ${{ runner.temp }}/retention/summary.json
+          if-no-files-found: error
