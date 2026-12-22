@@ -56,7 +56,6 @@ PY_HELPER=''
 ACT_STATE_DIR=''
 MAINT_EVENTS=''
 MAINT_PENDING_FILE=''
-MAINT_RETRYING=0
 PROTECTED=()
 INSTALL_TOOLS=0
 TIMING=${TERMUX_NIX_TIMING:-0}
@@ -2442,6 +2441,7 @@ maint_pending_add() { # pkg pkgdir script phase version sha
             [ -n "$line" ] || continue
             [ "$line" = "$header" ] && continue
             IFS=$TAB read -r p d s ph v sh <<< "$line"
+            : "$p" "$v" "$sh"
             if [ "$d" = "$2" ] && [ "$s" = "$3" ] && [ "$ph" = "$4" ]; then
                 continue
             fi
@@ -2463,6 +2463,7 @@ maint_pending_remove() { # pkgdir script phase
         [ -n "$line" ] || continue
         [ "$line" = "$header" ] && continue
         IFS=$TAB read -r p d s ph v sh <<< "$line"
+        : "$p" "$v" "$sh"
         if [ "$d" = "$1" ] && [ "$s" = "$2" ] && [ "$ph" = "$3" ]; then
             continue
         fi
@@ -2565,9 +2566,7 @@ maint_retry_pending() {
             continue
         fi
         note "mantenimiento pendiente: reintento de $script de $(basename "$pkgdir") ($phase)"
-        MAINT_RETRYING=1
         run_maint "$pkgdir" "$script" "$phase" 0
-        MAINT_RETRYING=0
     done < "$src"
 }
 
