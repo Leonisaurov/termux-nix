@@ -1,0 +1,87 @@
+{
+  "arch": "aarch64",
+  "attr": "s2-zlib-legacy",
+  "binding": {},
+  "bindingMatches": false,
+  "bindingMismatches": [
+    "sin binding"
+  ],
+  "class": "autonomous",
+  "classification": {
+    "class": "autonomous",
+    "findings": 1,
+    "reasons": [
+      "autonomous: lib/libz.so.1.3.2: elf-dynamic-bionic: ELF dinámico con NEEDED solo Bionic"
+    ]
+  },
+  "closureDeps": [],
+  "drvPath": "/data/data/com.termux/files/usr/nix/store/0bbwsivd5lj801il68h650v9s0hw98ad-termux-s2-zlib-1.3.2-aarch64.drv",
+  "drvReferences": [],
+  "hostToolBinarySha256": {
+    "patchelf": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56"
+  },
+  "hostToolStorePaths": {
+    "patchelf": "/data/data/com.termux/files/usr/nix/store/3hb52dwg4y2pfm8hyzmgabvv8kbmfp2m-host-tool-patchelf.pin"
+  },
+  "hostTools": {
+    "patchelf": {
+      "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+      "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+      "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+      "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+      "version": "0.19.3"
+    }
+  },
+  "inputDrvAttrs": [
+    "zlib"
+  ],
+  "inputDrvPaths": {
+    "zlib": "/data/data/com.termux/files/usr/nix/store/mkgh1r22zqjh4v7lmjnx3byvjxyzciiv-termux-zlib-1.3.2-aarch64.drv"
+  },
+  "meta": {
+    "autonomy": "static:autonomous",
+    "description": "Compression library implementing the deflate compression method found in gzip and PKZIP",
+    "homepage": "https://www.zlib.net/",
+    "platforms": [
+      "aarch64-android"
+    ],
+    "pname": "zlib",
+    "s2": true,
+    "s2Origin": "zlib",
+    "s2Recipe": "zlib",
+    "version": "1.3.2"
+  },
+  "mode": "verify-s2",
+  "narHash": "sha256:0mgay2pw42fx92vd3ialcsfim9raazg8656bb7fp9jhynir58p60",
+  "origin": "zlib",
+  "outPath": "/data/data/com.termux/files/usr/nix/store/crxq7ap3r69w7mwz3br0mfh9xk6irx55-termux-s2-zlib-1.3.2-aarch64",
+  "recipe": "zlib",
+  "recipeHash": "de7bb3ce7b96f00219e6f880013b09cbc1b4dc7b88320a25adfaadc5529112e8",
+  "referenceCount": 2,
+  "references": [
+    "/data/data/com.termux/files/usr/nix/store/crxq7ap3r69w7mwz3br0mfh9xk6irx55-termux-s2-zlib-1.3.2-aarch64",
+    "/data/data/com.termux/files/usr/nix/store/xl7k8kz6hik4jva31k3zxhp067a6hdjr-termux-zlib-1.3.2-aarch64"
+  ],
+  "schema": 1,
+  "scriptSha256": {
+    "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+    "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+    "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+  },
+  "scriptStorePaths": {
+    "classify-autonomy.py": "/data/data/com.termux/files/usr/nix/store/p6i5zi3zpvhz8wlf5iw001vc5ayqcd63-classify-autonomy.py",
+    "s2-adapt.py": "/data/data/com.termux/files/usr/nix/store/f024a6b8a1k5j5k2asd58fdf8hm1chbh-s2-adapt.py",
+    "s2-build.py": "/data/data/com.termux/files/usr/nix/store/7mylxbi49p4bkkb8yrf7sd1wx4d1invd-s2-build.py"
+  },
+  "system": "aarch64-android",
+  "termuxS2": {
+    "builder": "s2-package-v1",
+    "recipe_attr": "s2-zlib-legacy",
+    "recipe_origin": "zlib",
+    "result_class": "autonomous",
+    "transform_count": 2
+  },
+  "tools": [],
+  "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+  "version": "1.3.2"
+}

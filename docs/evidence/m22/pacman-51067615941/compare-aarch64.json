@@ -1,0 +1,3761 @@
+{
+  "arch": "aarch64",
+  "components": {
+    "glibc": {
+      "apt_count": 415,
+      "apt_only": [
+        "assimp-glibc-static",
+        "gcc-libs-dev-glibc32-static",
+        "libopus-glibc-static",
+        "libpam-glibc-static",
+        "spirv-llvm-translator-glibc-static"
+      ],
+      "common": 410,
+      "format_only_version_diff": 375,
+      "pacman_count": 410,
+      "pacman_newer_count": 0,
+      "pacman_older_count": 0,
+      "pacman_only": [],
+      "provides_diff": [],
+      "real_version_diff_count": 0,
+      "version_diff": []
+    },
+    "main": {
+      "apt_count": 3069,
+      "apt_only": [
+        "octomap-static",
+        "pgadmin4",
+        "pipebuffer",
+        "tsduck-plugins"
+      ],
+      "common": 3065,
+      "format_only_version_diff": 1575,
+      "pacman_count": 3066,
+      "pacman_newer_count": 0,
+      "pacman_older_count": 81,
+      "pacman_only": [
+        "v4l-utils"
+      ],
+      "provides_diff": [],
+      "real_version_diff_count": 81,
+      "version_diff": [
+        {
+          "apt": "1.19.3",
+          "name": "algernon",
+          "pacman": "1.19.2-0"
+        },
+        {
+          "apt": "2.25",
+          "name": "ansifilter",
+          "pacman": "2.24-0"
+        },
+        {
+          "apt": "1.2.4",
+          "name": "appstream",
+          "pacman": "1.2.3-0"
+        },
+        {
+          "apt": "2.11.0",
+          "name": "artalk",
+          "pacman": "2.10.1-0"
+        },
+        {
+          "apt": "2.44.6",
+          "name": "awscli",
+          "pacman": "2.44.5-0"
+        },
+        {
+          "apt": "1.31.0",
+          "name": "cargo-binstall",
+          "pacman": "1.30.0-0"
+        },
+        {
+          "apt": "1:11.7.5",
+          "name": "croc",
+          "pacman": "1:11.7.4-0"
+        },
+        {
+          "apt": "5.25",
+          "name": "debianutils",
+          "pacman": "5.24-0"
+        },
+        {
+          "apt": "2.20.0",
+          "name": "doctl",
+          "pacman": "2.19.0-0"
+        },
+        {
+          "apt": "0.48.0",
+          "name": "dufs",
+          "pacman": "0.47.0-0"
+        },
+        {
+          "apt": "29.2.1",
+          "name": "erlang",
+          "pacman": "29.2-1"
+        },
+        {
+          "apt": "29.2.1",
+          "name": "erlang-doc",
+          "pacman": "29.2-1"
+        },
+        {
+          "apt": "13.70",
+          "name": "exiftool",
+          "pacman": "13.69-0"
+        },
+        {
+          "apt": "4.10.0",
+          "name": "fish",
+          "pacman": "4.9.3-0"
+        },
+        {
+          "apt": "0.5.39",
+          "name": "flyctl",
+          "pacman": "0.5.38-0"
+        },
+        {
+          "apt": "2.98.0",
+          "name": "git",
+          "pacman": "2.56.1-2"
+        },
+        {
+          "apt": "10.20261221",
+          "name": "git-annex",
+          "pacman": "10.20261215-0"
+        },
+        {
+          "apt": "2.98.0",
+          "name": "git-gitk",
+          "pacman": "2.56.1-2"
+        },
+        {
+          "apt": "2.98.0",
+          "name": "git-gui",
+          "pacman": "2.56.1-2"
+        },
+        {
+          "apt": "2.98.0",
+          "name": "git-svn",
+          "pacman": "2.56.1-2"
+        },
+        {
+          "apt": "1.18.1",
+          "name": "gopass",
+          "pacman": "1.18.0-0"
+        },
+        {
+          "apt": "2.31.0",
+          "name": "gosec",
+          "pacman": "2.30.0-0"
+        },
+        {
+          "apt": "1:2.5.0",
+          "name": "html2text",
+          "pacman": "1:2.4.0-0"
+        },
+        {
+          "apt": "0.1.3",
+          "name": "inshellisense",
+          "pacman": "0.1.2-0"
+        },
+        {
+          "apt": "4.0.0",
+          "name": "kiwix-tools",
+          "pacman": "3.8.2-0"
+        },
+        {
+          "apt": "27.0.0",
+          "name": "libarrow-cpp",
+          "pacman": "26.0.1-0"
+        },
+        {
+          "apt": "3.10.1",
+          "name": "libblosc2",
+          "pacman": "3.10.0-0"
+        },
+        {
+          "apt": "6.20.6",
+          "name": "libdart",
+          "pacman": "6.20.5-0"
+        },
+        {
+          "apt": "15.0.0",
+          "name": "libkiwix",
+          "pacman": "14.2.1-2"
+        },
+        {
+          "apt": "1.72.0",
+          "name": "libnghttp2",
+          "pacman": "1.71.0-0"
+        },
+        {
+          "apt": "1.72.0",
+          "name": "libnghttp2-static",
+          "pacman": "1.71.0-0"
+        },
+        {
+          "apt": "1.20.0",
+          "name": "libnghttp3",
+          "pacman": "1.19.0-0"
+        },
+        {
+          "apt": "1.20.0",
+          "name": "libnghttp3-static",
+          "pacman": "1.19.0-0"
+        },
+        {
+          "apt": "1.27.0",
+          "name": "libngtcp2",
+          "pacman": "1.26.0-1"
+        },
+        {
+          "apt": "1.27.0",
+          "name": "libngtcp2-static",
+          "pacman": "1.26.0-1"
+        },
+        {
+          "apt": "0.8.11",
+          "name": "libopenmpt",
+          "pacman": "0.8.10-0"
+        },
+        {
+          "apt": "0.8.11",
+          "name": "libopenmpt-static",
+          "pacman": "0.8.10-0"
+        },
+        {
+          "apt": "2.9.0",
+          "name": "libplist",
+          "pacman": "2.8.1-0"
+        },
+        {
+          "apt": "2.9.0",
+          "name": "libplist-static",
+          "pacman": "2.8.1-0"
+        },
+        {
+          "apt": "1.0.23",
+          "name": "libsodium",
+          "pacman": "1.0.22-1"
+        },
+        {
+          "apt": "1.0.23",
+          "name": "libsodium-static",
+          "pacman": "1.0.22-1"
+        },
+        {
+          "apt": "0.16.31",
+          "name": "libtorrent",
+          "pacman": "0.16.30-0"
+        },
+        {
+          "apt": "0.16.31",
+          "name": "libtorrent-static",
+          "pacman": "0.16.30-0"
+        },
+        {
+          "apt": "5.9.6",
+          "name": "libwolfssl",
+          "pacman": "5.9.4-0"
+        },
+        {
+          "apt": "4.4",
+          "name": "libx265",
+          "pacman": "4.3-0"
+        },
+        {
+          "apt": "4.4",
+          "name": "libx265-static",
+          "pacman": "4.3-0"
+        },
+        {
+          "apt": "1.23.0",
+          "name": "mediamtx",
+          "pacman": "1.22.1-0"
+        },
+        {
+          "apt": "26.3.3",
+          "name": "mesa",
+          "pacman": "26.3.2-0"
+        },
+        {
+          "apt": "26.3.3",
+          "name": "mesa-dev",
+          "pacman": "26.3.2-0"
+        },
+        {
+          "apt": "26.3.3",
+          "name": "mesa-opencl-icd-rusticl",
+          "pacman": "26.3.2-0"
+        },
+        {
+          "apt": "26.3.3",
+          "name": "mesa-vulkan-icd-freedreno",
+          "pacman": "26.3.2-0"
+        },
+        {
+          "apt": "26.3.3",
+          "name": "mesa-vulkan-icd-swrast",
+          "pacman": "26.3.2-0"
+        },
+        {
+          "apt": "26.3.3",
+          "name": "mesa-vulkan-icd-virtio",
+          "pacman": "26.3.2-0"
+        },
+        {
+          "apt": "6.25.0",
+          "name": "miller",
+          "pacman": "6.24.0-0"
+        },
+        {
+          "apt": "2026.12.15",
+          "name": "mise",
+          "pacman": "2026.12.14-0"
+        },
+        {
+          "apt": "0.25.3",
+          "name": "mpd",
+          "pacman": "0.25.2-0"
+        },
+        {
+          "apt": "27.0.0",
+          "name": "mympd",
+          "pacman": "26.1.3-1"
+        },
+        {
+          "apt": "0.14.0~dev-97+g361fa347bb-0",
+          "name": "neovim-nightly",
+          "pacman": "0.14.0~dev.81+gbd1947.bf2d-0"
+        },
+        {
+          "apt": "2.6.6",
+          "name": "opencode",
+          "pacman": "2.6.5-0"
+        },
+        {
+          "apt": "2612",
+          "name": "openfoam",
+          "pacman": "2606-1"
+        },
+        {
+          "apt": "0.8.11",
+          "name": "openmpt123",
+          "pacman": "0.8.10-0"
+        },
+        {
+          "apt": "1.99.0",
+          "name": "oxfmt",
+          "pacman": "1.98.0-0"
+        },
+        {
+          "apt": "1.99.0",
+          "name": "oxlint",
+          "pacman": "1.98.0-0"
+        },
+        {
+          "apt": "5.12.0",
+          "name": "proot-distro",
+          "pacman": "5.11.0-0"
+        },
+        {
+          "apt": "3.27.3",
+          "name": "proton-bridge",
+          "pacman": "3.27.2-0"
+        },
+        {
+          "apt": "3.2.1.5871",
+          "name": "prowlarr",
+          "pacman": "3.1.0.5799-0"
+        },
+        {
+          "apt": "1.0.55",
+          "name": "pure-ftpd",
+          "pacman": "1.0.54-1"
+        },
+        {
+          "apt": "27.0.0",
+          "name": "python-pyarrow",
+          "pacman": "26.0.1-0"
+        },
+        {
+          "apt": "2.22.1",
+          "name": "python-tflite-runtime",
+          "pacman": "2.22.0-0"
+        },
+        {
+          "apt": "12.4.4",
+          "name": "qpdf",
+          "pacman": "12.4.3-0"
+        },
+        {
+          "apt": "7.1.2.11103",
+          "name": "radarr",
+          "pacman": "7.0.3.10918-0"
+        },
+        {
+          "apt": "0.16.31",
+          "name": "rtorrent",
+          "pacman": "0.16.30-0"
+        },
+        {
+          "apt": "20261221",
+          "name": "rust-analyzer",
+          "pacman": "20261214-0"
+        },
+        {
+          "apt": "5.0.4",
+          "name": "screen",
+          "pacman": "5.0.3-0"
+        },
+        {
+          "apt": "0.8.4",
+          "name": "simde",
+          "pacman": "0.8.2-1"
+        },
+        {
+          "apt": "5.5.0",
+          "name": "simdjson",
+          "pacman": "5.4.1-0"
+        },
+        {
+          "apt": "0.22.3",
+          "name": "trunk",
+          "pacman": "0.22.2-1"
+        },
+        {
+          "apt": "52.0.0",
+          "name": "wasmtime",
+          "pacman": "51.0.2-0"
+        },
+        {
+          "apt": "3.0.1",
+          "name": "wego",
+          "pacman": "2.4-1"
+        },
+        {
+          "apt": "4.4",
+          "name": "x265",
+          "pacman": "4.3-0"
+        },
+        {
+          "apt": "0.13.81",
+          "name": "zziplib",
+          "pacman": "0.13.80-1"
+        }
+      ]
+    },
+    "root": {
+      "apt_count": 99,
+      "apt_only": [
+        "showmethekey",
+        "v4l-utils"
+      ],
+      "common": 97,
+      "format_only_version_diff": 49,
+      "pacman_count": 97,
+      "pacman_newer_count": 0,
+      "pacman_older_count": 2,
+      "pacman_only": [],
+      "provides_diff": [],
+      "real_version_diff_count": 2,
+      "version_diff": [
+        {
+          "apt": "1.7.7",
+          "name": "nexttrace",
+          "pacman": "1.7.6-0"
+        },
+        {
+          "apt": "1.3.4",
+          "name": "thin-provisioning-tools",
+          "pacman": "0.9.0-4"
+        }
+      ]
+    },
+    "tur": {
+      "apt_count": 675,
+      "apt_only": [
+        "0ad",
+        "0ad-data",
+        "adwaita-icon-theme",
+        "afrog",
+        "agg",
+        "altair-graphql-client",
+        "another-redis-desktop-manager",
+        "autotouch",
+        "bfm",
+        "blockbench",
+        "blueprint-compiler",
+        "box2d",
+        "brave",
+        "browsh",
+        "ca-certificates",
+        "ca-certificates-java",
+        "cf",
+        "chromium",
+        "clucene",
+        "codex",
+        "codon",
+        "cppunit",
+        "cppunit-static",
+        "dbdelve",
+        "dbgate",
+        "flang-16",
+        "flare",
+        "flare-data",
+        "fonts-aenigma",
+        "freedoom",
+        "freetube",
+        "fscan",
+        "g-ir-scanner",
+        "gcc-10",
+        "gcc-11",
+        "gcc-12",
+        "gcc-9",
+        "gcc-default-10",
+        "gcc-default-11",
+        "gcc-default-12",
+        "gcc-default-9",
+        "gdevelop",
+        "gitcomet",
+        "github-desktop",
+        "gl-117",
+        "glib",
+        "glib-bin",
+        "glib-cross",
+        "glmark2",
+        "gnat",
+        "gobject-introspection",
+        "gopls",
+        "hangover",
+        "hangover-libarm64ecfex",
+        "hangover-libwow64fex",
+        "hangover-wine",
+        "hyper",
+        "icewm",
+        "joplin-desktop",
+        "lfortran-llvm",
+        "libabw",
+        "libabw-static",
+        "libandroid-nl-types-static",
+        "libcdr",
+        "libcdr-static",
+        "libcmis",
+        "libdav1d",
+        "libdrm",
+        "libe-book",
+        "libe-book-static",
+        "libepubgen",
+        "libepubgen-static",
+        "libetonyek",
+        "libetonyek-static",
+        "libexttextcat",
+        "libexttextcat-static",
+        "libffi",
+        "libffi-static",
+        "libfreehand",
+        "libfreehand-static",
+        "libiptcdata",
+        "libiptcdata-static",
+        "libixion",
+        "libixion-static",
+        "libkeyfinder",
+        "liblangtag",
+        "liblangtag-static",
+        "libllvm-16-static",
+        "libllvm-classic-flang",
+        "libmp4tag",
+        "libmspub",
+        "libmspub-static",
+        "libmwaw",
+        "libmwaw-static",
+        "libnumbertext",
+        "libnumbertext-static",
+        "libodfgen",
+        "libodfgen-static",
+        "liborcus",
+        "liborcus-static",
+        "libpagemaker",
+        "libpagemaker-static",
+        "libpng",
+        "libpng-static",
+        "libqxp",
+        "libqxp-static",
+        "libraw",
+        "libraw-static",
+        "librequake",
+        "librevenge",
+        "librevenge-static",
+        "libstaroffice",
+        "libstaroffice-static",
+        "libvisio",
+        "libvisio-static",
+        "libwebp",
+        "libwebrtc-audio-processing",
+        "libwpd",
+        "libwpg",
+        "libwpg-static",
+        "libwps",
+        "libxml2",
+        "libxml2-python",
+        "libxml2-python-static",
+        "libxml2-static",
+        "libxml2-utils",
+        "libzmf",
+        "libzmf-static",
+        "logseq",
+        "manaplus",
+        "marsshooter",
+        "marsshooter-data",
+        "mdds",
+        "mfac-mesa",
+        "mfac-mesa-global",
+        "mockoon",
+        "mrrescue",
+        "naev",
+        "naev-data",
+        "nasm-segelf",
+        "nasm-segelf-cross",
+        "netron",
+        "openalut-static",
+        "openblas",
+        "openimageio",
+        "openssl",
+        "openssl-static",
+        "openssl-tool",
+        "openvdb",
+        "openvdb-static",
+        "opustags",
+        "oxipng",
+        "pcre2",
+        "pcre2-static",
+        "pcre2grep",
+        "pencil",
+        "pulsar",
+        "pulsar-static",
+        "pybind11",
+        "python",
+        "python-brotli",
+        "python-cryptography",
+        "python-ensurepip-wheels",
+        "python-h5py",
+        "python-ml-dtypes",
+        "python-numpy",
+        "python-numpy-static",
+        "python-optree",
+        "python-pandas",
+        "python-pillow",
+        "python-polars-runtime-32",
+        "python-polars-runtime-64",
+        "python-polars-runtime-compat",
+        "python-pycryptodomex",
+        "python-scipy-2",
+        "python-scipy-static",
+        "python-static",
+        "python-tensorflow",
+        "python-tkinter",
+        "python-yt-dlp",
+        "quakespasm",
+        "rawtherapee",
+        "rebuild-detector",
+        "recoil",
+        "redisinsight",
+        "redland",
+        "responsively",
+        "rscode",
+        "rust-nightly-docs",
+        "rust-nightly-std-aarch64-linux-android",
+        "rust-nightly-std-armv7-linux-androideabi",
+        "rust-nightly-std-i686-linux-android",
+        "rust-nightly-std-wasm32-unknown-unknown",
+        "rust-nightly-std-wasm32-wasi",
+        "rust-nightly-std-wasm32-wasip1",
+        "rust-nightly-std-wasm32-wasip2",
+        "rust-nightly-std-wasm32-wasip3",
+        "rust-nightly-std-wasm32v1-none",
+        "rust-nightly-std-x86-64-linux-android",
+        "rust-nightly-wasm32-unknown-unknown",
+        "rust-src-nightly",
+        "rustc-cranelift-codegen-aarch64-linux-android",
+        "rustc-dev-nightly",
+        "rustc-nightly",
+        "rustc-src-nightly",
+        "rustcord",
+        "scorched3d",
+        "scorched3d-data",
+        "sdl3-ttf",
+        "seahorse-adventures",
+        "searchandrescue",
+        "searchandrescue-data",
+        "sentinel",
+        "serein",
+        "shared-mime-info",
+        "shark",
+        "simutrans",
+        "sonik",
+        "streamtube",
+        "supertuxkart-data-others",
+        "tabbyml",
+        "timgm6mb-soundfont",
+        "tmux-sixel",
+        "turbo-text-editor-static",
+        "turbowarp",
+        "ufoai",
+        "ufoai-data",
+        "vhs",
+        "vkquake",
+        "vulkan-headers",
+        "vulkan-loader-generic",
+        "wcslib-static",
+        "wesnoth",
+        "wesnoth-data",
+        "xonotic",
+        "xonotic-data",
+        "zlib",
+        "zlib-static",
+        "zphisher"
+      ],
+      "common": 436,
+      "format_only_version_diff": 290,
+      "pacman_count": 436,
+      "pacman_newer_count": 4,
+      "pacman_older_count": 41,
+      "pacman_only": [],
+      "provides_diff": [
+        {
+          "apt_provides": [
+            [
+              "mesa-dev",
+              null,
+              null
+            ]
+          ],
+          "name": "mesa-zink-dev",
+          "pacman_provides": [
+            [
+              "mesa",
+              "<",
+              "22.3.3-2"
+            ],
+            [
+              "mesa-dev",
+              null,
+              null
+            ],
+            [
+              "ndk-sysroot",
+              "<",
+              "25b-3"
+            ]
+          ]
+        },
+        {
+          "apt_provides": [
+            [
+              "osmesa",
+              null,
+              null
+            ]
+          ],
+          "name": "osmesa-zink",
+          "pacman_provides": [
+            [
+              "mesa",
+              "<",
+              "22.3.1-0"
+            ],
+            [
+              "osmesa",
+              null,
+              null
+            ]
+          ]
+        }
+      ],
+      "real_version_diff_count": 45,
+      "version_diff": [
+        {
+          "apt": "7.0.0.12",
+          "name": "archisteamfarm",
+          "pacman": "6.3.11.7-0"
+        },
+        {
+          "apt": "1.94.0",
+          "name": "autobrr",
+          "pacman": "1.91.1-0"
+        },
+        {
+          "apt": "9.4.0",
+          "name": "bazel9",
+          "pacman": "9.3.3-0"
+        },
+        {
+          "apt": "6.3.6",
+          "name": "beekeeper-studio",
+          "pacman": "6.3.4-0"
+        },
+        {
+          "apt": "2.15.0",
+          "name": "beets",
+          "pacman": "2.14.1-0"
+        },
+        {
+          "apt": "161.0.8219.4",
+          "name": "chromium-beta",
+          "pacman": "145.0.7632.45-0"
+        },
+        {
+          "apt": "161.0.8219.4-1",
+          "name": "chromium-beta-host-tools",
+          "pacman": "144.0.7559.59-0"
+        },
+        {
+          "apt": "2.11.4",
+          "name": "cleanuparr",
+          "pacman": "2.11.3-0"
+        },
+        {
+          "apt": "4.151.0",
+          "name": "code-server",
+          "pacman": "4.109.5-0"
+        },
+        {
+          "apt": "1.12.3",
+          "name": "code-server-extension-codelldb",
+          "pacman": "1.12.1-1"
+        },
+        {
+          "apt": "1.1.0",
+          "name": "crush",
+          "pacman": "0.98.2-0"
+        },
+        {
+          "apt": "6.18.3",
+          "name": "ddns-go",
+          "pacman": "6.18.0-0"
+        },
+        {
+          "apt": "0.23.0",
+          "name": "designcraft",
+          "pacman": "0.22.0-0"
+        },
+        {
+          "apt": "3.2.0",
+          "name": "dillo",
+          "pacman": "3.0.5-0"
+        },
+        {
+          "apt": "0.27.0",
+          "name": "effectcraft",
+          "pacman": "0.26.0-0"
+        },
+        {
+          "apt": "0.21.1",
+          "name": "filmcraft",
+          "pacman": "0.21.0-0"
+        },
+        {
+          "apt": "4.28.0",
+          "name": "gh-dash",
+          "pacman": "4.27.0-0"
+        },
+        {
+          "apt": "51.2",
+          "name": "gnome-mahjongg",
+          "pacman": "51.1-0"
+        },
+        {
+          "apt": "51.0.1",
+          "name": "gnome-sudoku",
+          "pacman": "50.1-0"
+        },
+        {
+          "apt": "0.2.11",
+          "name": "goat",
+          "pacman": "0.2.10-0"
+        },
+        {
+          "apt": "1.14.1",
+          "name": "gomi",
+          "pacman": "1.13.0-0"
+        },
+        {
+          "apt": "0.8.3",
+          "name": "iris",
+          "pacman": "0.8.1-0"
+        },
+        {
+          "apt": "1:1.13.2-2",
+          "name": "libmongocrypt",
+          "pacman": "2.3.0-3"
+        },
+        {
+          "apt": "1:1.13.2-2",
+          "name": "libmongocrypt-static",
+          "pacman": "2.3.0-3"
+        },
+        {
+          "apt": "0.23.0",
+          "name": "lightcraft",
+          "pacman": "0.22.0-0"
+        },
+        {
+          "apt": "1.54.1",
+          "name": "mongodb-compass",
+          "pacman": "1.53.3-0"
+        },
+        {
+          "apt": "0.1.31",
+          "name": "moviebox-tui",
+          "pacman": "0.1.30-0"
+        },
+        {
+          "apt": "3.20.1",
+          "name": "mp3rgain",
+          "pacman": "3.18.0-0"
+        },
+        {
+          "apt": "22.24.0",
+          "name": "nodejs-22",
+          "pacman": "22.23.5-0"
+        },
+        {
+          "apt": "24.24.0",
+          "name": "nodejs-24",
+          "pacman": "24.23.0-0"
+        },
+        {
+          "apt": "0.11.5",
+          "name": "nub",
+          "pacman": "0.11.3-0"
+        },
+        {
+          "apt": "1.0.165",
+          "name": "officecli",
+          "pacman": "1.0.163-0"
+        },
+        {
+          "apt": "1.5.2",
+          "name": "patchsplit",
+          "pacman": "1.5.0-0"
+        },
+        {
+          "apt": "0.23.2",
+          "name": "pdfcraft",
+          "pacman": "0.22.0-0"
+        },
+        {
+          "apt": "0.24.6",
+          "name": "photocraft",
+          "pacman": "0.23.1-0"
+        },
+        {
+          "apt": "1.8.2",
+          "name": "python-hf-xet",
+          "pacman": "1.8.0-0"
+        },
+        {
+          "apt": "1.41.2-1",
+          "name": "python-polars",
+          "pacman": "1.33.1-1"
+        },
+        {
+          "apt": "0.14.0",
+          "name": "qrcode-barcode-scanner",
+          "pacman": "0.12.2-0"
+        },
+        {
+          "apt": "0.4.3",
+          "name": "rumdl",
+          "pacman": "0.3.10-0"
+        },
+        {
+          "apt": "4.0.0",
+          "name": "shadowenv",
+          "pacman": "3.6.0-0"
+        },
+        {
+          "apt": "0.32.1",
+          "name": "stash",
+          "pacman": "0.32.0-0"
+        },
+        {
+          "apt": "0.26.0",
+          "name": "vectorcraft",
+          "pacman": "0.24.1-0"
+        },
+        {
+          "apt": "12.0~rc3",
+          "name": "wine-devel",
+          "pacman": "11.3-0"
+        },
+        {
+          "apt": "12.0~rc3",
+          "name": "wine-staging",
+          "pacman": "11.3-0"
+        },
+        {
+          "apt": "0.21.0",
+          "name": "wordcraft",
+          "pacman": "0.19.1-0"
+        }
+      ]
+    },
+    "x11": {
+      "apt_count": 1212,
+      "apt_only": [
+        "avogadro2",
+        "avogadro2-crystals",
+        "avogadro2-fragments",
+        "avogadro2-libs",
+        "avogadro2-molecules",
+        "avogadro2-qt",
+        "box2d",
+        "cinnamon-settings-daemon-static",
+        "dragon-media-backend",
+        "drawio",
+        "ghostty-static",
+        "insomnia",
+        "iso-codes",
+        "libxml++-5.0",
+        "pgadmin4",
+        "prismlauncher-lwjgl-metadata",
+        "qrcodegen",
+        "qt6-qtwebengine-host-tools",
+        "tabby",
+        "tagparser"
+      ],
+      "common": 1192,
+      "format_only_version_diff": 609,
+      "pacman_count": 1193,
+      "pacman_newer_count": 6,
+      "pacman_older_count": 240,
+      "pacman_only": [
+        "wireshark-qt"
+      ],
+      "provides_diff": [],
+      "real_version_diff_count": 246,
+      "version_diff": [
+        {
+          "apt": "26.12.0",
+          "name": "akonadi",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadi-calendar",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadi-calendar-tools",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadi-contacts",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadi-import-wizard",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadi-mime",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadi-search",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "akonadiconsole",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "akregator",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "angelfish",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "9.12",
+          "name": "ardour",
+          "pacman": "9.11-0"
+        },
+        {
+          "apt": "9.12",
+          "name": "ardour-data",
+          "pacman": "9.11-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "arianna",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "audiotube",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "calendarsupport",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "9.21.0",
+          "name": "calibre",
+          "pacman": "9.20.0-3"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "calligra",
+          "pacman": "26.08.3-1"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "cantor",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "159.0.8154.112",
+          "name": "chromium",
+          "pacman": "158.0.8127.88-0"
+        },
+        {
+          "apt": "1.151.1",
+          "name": "code-is-code-oss",
+          "pacman": "1.149.0-0"
+        },
+        {
+          "apt": "1.151.1",
+          "name": "code-oss",
+          "pacman": "1.149.0-0"
+        },
+        {
+          "apt": "1.12.3",
+          "name": "code-oss-extension-codelldb",
+          "pacman": "1.12.2-1"
+        },
+        {
+          "apt": "1.12.3",
+          "name": "codelldb",
+          "pacman": "1.12.2-1"
+        },
+        {
+          "apt": "5.8.0",
+          "name": "darktable",
+          "pacman": "5.6.2-4"
+        },
+        {
+          "apt": "26.3.1",
+          "name": "dbeaver",
+          "pacman": "26.2.5.2-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "dolphin",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "43.9.2-3",
+          "name": "electron43",
+          "pacman": "43.8.13-0"
+        },
+        {
+          "apt": "43.10.1",
+          "name": "electron43-headers",
+          "pacman": "43.8.13-0"
+        },
+        {
+          "apt": "43.10.1",
+          "name": "electron43-host-tools",
+          "pacman": "43.8.13-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "elisa",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "eventviews",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "filelight",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "162.0.2",
+          "name": "firefox",
+          "pacman": "162.0.1-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "ghostwriter",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "5.18",
+          "name": "gnucash",
+          "pacman": "5.17-2"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "grantlee-editor",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "grantleetheme",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "gwenview",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "1.12.0",
+          "name": "handbrake",
+          "pacman": "1.11.2-3"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "incidenceeditor",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "itinerary",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kaccounts-integration",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kaddressbook",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kalarm",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kalgebra",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kanagram",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kate",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kbruch",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kcalc",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "kdeconnect",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdeedu-data",
+          "pacman": "26.08.3-1"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdegraphics-mobipocket",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdenlive",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdenlive-static",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdepim-addons",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdepim-runtime",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kdialog",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "keditbookmarks",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-attica",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-baloo",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-breeze-icons",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-breeze-icons-data",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-frameworkintegration",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0-1",
+          "name": "kf6-karchive",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0-1",
+          "name": "kf6-karchive-cross-tools",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kbookmarks",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kcalendarcore",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kcodecs",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kcolorscheme",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kcompletion",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kconfigwidgets",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kcontacts",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kdav",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kdbusaddons",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kdeclarative",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kded",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kdoctools",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kdoctools-cross-tools",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kfilemetadata",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kglobalaccel",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kguiaddons",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-ki18n",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-ki18n-cross-tools",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kiconthemes",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kidletime",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kio",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kirigami",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kitemmodels",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kitemviews",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kjobwidgets",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kmime",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-knewstuff",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-knotifications",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-knotifyconfig",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kpackage",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kpackage-cross-tools",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kparts",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kpeople",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kplotting",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kpty",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kquickcharts",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-krunner",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kservice",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kstatusnotifieritem",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-ksvg",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-ktexteditor",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-ktexttemplate",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-ktextwidgets",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kunitconversion",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kuserfeedback",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kwallet",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kwidgetsaddons",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kwindowsystem",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-kxmlgui",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-oxygen-icons",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-prison",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-purpose",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-qqc2-desktop-style",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-solid",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-sonnet",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-syndication",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-syntax-highlighting",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-syntax-highlighting-cross-tools",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "6.33.0",
+          "name": "kf6-threadweaver",
+          "pacman": "6.32.0-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kfind",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kgeography",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kget",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kgraphviewer",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "khangman",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "khealthcertificate",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kidentitymanagement",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kig",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kigo",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kimagemapeditor",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kimap",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kio-extras",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kiriki",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kiten",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-2",
+          "name": "kitinerary",
+          "pacman": "26.08.3-1"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kldap",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kleopatra",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "klettres",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmag",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmahjongg",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmail",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmail-account-wizard",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmailtransport",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmbox",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmines",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmousetool",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmouth",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kmplot",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "knights",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kolourpaint",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "konqueror",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "konsole",
+          "pacman": "26.08.3-1"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kontact",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kontactinterface",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kontrast",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "konversation",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kopeninghours",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "korganizer",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kosmindoormap",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kpat",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kpimtextedit",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kpkpass",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kpublictransport",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kqtquickcharts",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "krdc",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "krfb",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kruler",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "ksmtp",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "ktnef",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "ktorrent",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "ktouch",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kturtle",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "kunifiedpush",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kwalletmanager",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kwave",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kweather",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kweathercore",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "kwordquiz",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libgravatar",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkdcraw",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkdegames",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkdepim",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkeduvocdocument",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkexiv2",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkgapi",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkleo",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libkmahjongg",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "libksieve",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "libktorrent",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "0.19.1",
+          "name": "libpciaccess",
+          "pacman": "0.19-0"
+        },
+        {
+          "apt": "2:0.84.3",
+          "name": "libvte",
+          "pacman": "2:0.84.2-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "lskat",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "mailcommon",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "mailimporter",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "marble",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "1.29.3",
+          "name": "mate-panel",
+          "pacman": "1.29.2-0"
+        },
+        {
+          "apt": "1.29.3",
+          "name": "mate-panel-static",
+          "pacman": "1.29.2-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "mbox-importer",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "merkuro",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "messagelib",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "mimetreeparser",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "1.8.2",
+          "name": "mint-x-icon-theme",
+          "pacman": "1.8.1-0"
+        },
+        {
+          "apt": "1.9.9",
+          "name": "mint-y-icon-theme",
+          "pacman": "1.9.8-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "minuet",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "2.6.0",
+          "name": "mixxx",
+          "pacman": "2.5.6-5"
+        },
+        {
+          "apt": "2026.3.12-1",
+          "name": "mogan",
+          "pacman": "2026.3.11-0"
+        },
+        {
+          "apt": "2026.3.12-1",
+          "name": "mogan-data",
+          "pacman": "1.2.9.8-6"
+        },
+        {
+          "apt": "2.6.0",
+          "name": "motif",
+          "pacman": "2.5.2-0"
+        },
+        {
+          "apt": "2.6.0",
+          "name": "motif-static",
+          "pacman": "2.5.2-0"
+        },
+        {
+          "apt": "26.12.0-1",
+          "name": "neochat",
+          "pacman": "26.08.3-1"
+        },
+        {
+          "apt": "2.1.0",
+          "name": "obs-backgroundremoval",
+          "pacman": "1.4.1-2"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "okular",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "palapeli",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "4.4.0",
+          "name": "pardus-pen",
+          "pacman": "4.3.0-2"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "parley",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "pim-data-exporter",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "pim-sieve-editor",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "pimcommon",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "1.66.1",
+          "name": "playwright",
+          "pacman": "1.65.2-0"
+        },
+        {
+          "apt": "2.7.4",
+          "name": "polyphone",
+          "pacman": "2.6.0-0"
+        },
+        {
+          "apt": "6.12.2",
+          "name": "pyqt6",
+          "pacman": "6.12.1-0"
+        },
+        {
+          "apt": "1.66.1",
+          "name": "python-playwright",
+          "pacman": "1.65.3-0"
+        },
+        {
+          "apt": "6.140.1",
+          "name": "qt6-qtwebengine",
+          "pacman": "6.11.2-0"
+        },
+        {
+          "apt": "6.24.0",
+          "name": "qtutilities",
+          "pacman": "6.23.0-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "rocs",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "5.7.0",
+          "name": "scite",
+          "pacman": "5.6.9-0"
+        },
+        {
+          "apt": "5.1",
+          "name": "scrcpy",
+          "pacman": "5.0.1-1"
+        },
+        {
+          "apt": "2.32.76",
+          "name": "sdl2-compat",
+          "pacman": "2.32.74-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "signon-kwallet-extension",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "step",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "svgpart",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "3.9.12",
+          "name": "tageditor",
+          "pacman": "3.9.11-0"
+        },
+        {
+          "apt": "1.03.01+20261208-1",
+          "name": "termux-x11-nightly",
+          "pacman": "1.03.01-6"
+        },
+        {
+          "apt": "4.20.11",
+          "name": "thunar",
+          "pacman": "4.20.10-0"
+        },
+        {
+          "apt": "162.0",
+          "name": "thunderbird",
+          "pacman": "161.0-0"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "tokodon",
+          "pacman": "26.08.3-0"
+        },
+        {
+          "apt": "1.7.3",
+          "name": "vesktop",
+          "pacman": "1.7.2-0"
+        },
+        {
+          "apt": "1.12.3",
+          "name": "vsix-package-codelldb",
+          "pacman": "1.12.2-1"
+        },
+        {
+          "apt": "1.11.4",
+          "name": "xfce4-screenshooter",
+          "pacman": "1.11.3-1"
+        },
+        {
+          "apt": "4.20.3",
+          "name": "xfdesktop",
+          "pacman": "4.20.2-2"
+        },
+        {
+          "apt": "26.1.0",
+          "name": "xwayland",
+          "pacman": "24.1.15-2"
+        },
+        {
+          "apt": "26.12.0",
+          "name": "zanshin",
+          "pacman": "26.08.3-0"
+        }
+      ]
+    }
+  },
+  "kind": "pacman-compare",
+  "schema": 1,
+  "selective_import": {
+    "counts": {
+      "index_packages": 5202,
+      "reused_catalog_refs": 26,
+      "reused_system_refs": 0,
+      "selected_packages": 1
+    },
+    "file": "/home/runner/work/_temp/m22-pacman-aarch64/import-missing-aarch64.json",
+    "seeds": [
+      "termux-pacman-x11/wireshark-qt"
+    ],
+    "skipped": false
+  },
+  "sources": {
+    "termux-glibc": {
+      "format": "debian",
+      "index_sha256": "47be87759051ea16fc3102246862f759ac1b69270b1e89bdd00a1862abec1bab",
+      "snapshot": "d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7",
+      "verified": true
+    },
+    "termux-main": {
+      "format": "debian",
+      "index_sha256": "ccab2d4c7f327931a08bf2f4665cc38a505159eea0f360e42c9f32bf3b269c6a",
+      "snapshot": "f9ca11608a6029e5b4358336166186b96c406ee566d7e5c0318a343d6fd35a08",
+      "verified": true
+    },
+    "termux-pacman-glibc": {
+      "format": "pacman",
+      "index_sha256": "b316b3e0ce15746a9522b3f12769fb431e47f3f9f67dc3a78e161295fb1fbc41",
+      "snapshot": "d319d45c445c18e60a283c2a8c23f90854b14343b6477f3dbca9ca6a86c51363",
+      "verified": true
+    },
+    "termux-pacman-main": {
+      "format": "pacman",
+      "index_sha256": "080eb6c1b393eaa44bdc42a50653ec8f1fe22ab936ef6fd2b752a3097812ef9b",
+      "snapshot": "bfe7c30bd12213210d8316b8ce2ad455d5d95ca387aafa86f3eb838a7d6ac2e0",
+      "verified": true
+    },
+    "termux-pacman-root": {
+      "format": "pacman",
+      "index_sha256": "adacc1bb747abd15e4b369d8da9ba0bc087bee75f86c57a4f4f94fa2072210a4",
+      "snapshot": "f0804ed362b241e73fd9787735f15b433cb0d8f0abd0839760591a2042a995b7",
+      "verified": true
+    },
+    "termux-pacman-tur": {
+      "format": "pacman",
+      "index_sha256": "b2a29311e9f1017e908a9c8a87feb19f330840097ceee008bc96b52412d3032c",
+      "snapshot": "8d4dcc33e88de03c522194059ca331be36c95282a8d0d88d8ca6f5d37236b735",
+      "verified": true
+    },
+    "termux-pacman-x11": {
+      "format": "pacman",
+      "index_sha256": "e02339a27883b8f366336476fd6e60446c9df98199f7925321fdd8c544eff26e",
+      "snapshot": "41161e2d52e1507d72498f22562288f3cb2740bf43bd5e1f344bf0db9a4819d0",
+      "verified": true
+    },
+    "termux-root": {
+      "format": "debian",
+      "index_sha256": "8863a08645542731f82c80dc6d1722a83a3d2d73dfd3f1bd55ee356f9db0a2d6",
+      "snapshot": "de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a",
+      "verified": true
+    },
+    "termux-tur": {
+      "format": "debian",
+      "index_sha256": "492cfc59b9e07961266c917717d8b745cb53509fcb7d02817008a02d79cc2d3b",
+      "snapshot": "5a23a8596563c2a1b13fcf65a216bed7d328ad73366f081b81a665d728adbffa",
+      "verified": true
+    },
+    "termux-x11": {
+      "format": "debian",
+      "index_sha256": "cd2de949a6a7532d97ede8ee14e55b99eac674c187f1d04d2d58f0710950e4ec",
+      "snapshot": "d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d",
+      "verified": true
+    }
+  },
+  "union": {
+    "apt_only": [
+      "0ad",
+      "0ad-data",
+      "afrog",
+      "altair-graphql-client",
+      "another-redis-desktop-manager",
+      "assimp-glibc-static",
+      "autotouch",
+      "avogadro2",
+      "avogadro2-crystals",
+      "avogadro2-fragments",
+      "avogadro2-libs",
+      "avogadro2-molecules",
+      "avogadro2-qt",
+      "bfm",
+      "blockbench",
+      "brave",
+      "cf",
+      "cinnamon-settings-daemon-static",
+      "dbdelve",
+      "dbgate",
+      "dragon-media-backend",
+      "drawio",
+      "flang-16",
+      "flare",
+      "flare-data",
+      "fonts-aenigma",
+      "freedoom",
+      "freetube",
+      "fscan",
+      "gcc-10",
+      "gcc-11",
+      "gcc-12",
+      "gcc-9",
+      "gcc-default-10",
+      "gcc-default-11",
+      "gcc-default-12",
+      "gcc-default-9",
+      "gcc-libs-dev-glibc32-static",
+      "gdevelop",
+      "ghostty-static",
+      "gitcomet",
+      "github-desktop",
+      "gl-117",
+      "glib-bin",
+      "gnat",
+      "hyper",
+      "insomnia",
+      "joplin-desktop",
+      "lfortran-llvm",
+      "libandroid-nl-types-static",
+      "libllvm-16-static",
+      "libllvm-classic-flang",
+      "libmp4tag",
+      "libopus-glibc-static",
+      "libpam-glibc-static",
+      "librequake",
+      "libxml2-python-static",
+      "libxml2-static",
+      "logseq",
+      "manaplus",
+      "marsshooter",
+      "marsshooter-data",
+      "mfac-mesa",
+      "mfac-mesa-global",
+      "mockoon",
+      "mrrescue",
+      "naev",
+      "naev-data",
+      "nasm-segelf",
+      "nasm-segelf-cross",
+      "netron",
+      "octomap-static",
+      "openalut-static",
+      "openblas",
+      "pencil",
+      "pgadmin4",
+      "pipebuffer",
+      "prismlauncher-lwjgl-metadata",
+      "pulsar",
+      "pulsar-static",
+      "python-h5py",
+      "python-ml-dtypes",
+      "python-optree",
+      "python-polars-runtime-32",
+      "python-polars-runtime-64",
+      "python-polars-runtime-compat",
+      "python-scipy-2",
+      "python-scipy-static",
+      "python-tensorflow",
+      "qt6-qtwebengine-host-tools",
+      "quakespasm",
+      "rebuild-detector",
+      "recoil",
+      "redisinsight",
+      "responsively",
+      "rscode",
+      "rust-nightly-docs",
+      "rust-nightly-std-aarch64-linux-android",
+      "rust-nightly-std-armv7-linux-androideabi",
+      "rust-nightly-std-i686-linux-android",
+      "rust-nightly-std-wasm32-unknown-unknown",
+      "rust-nightly-std-wasm32-wasi",
+      "rust-nightly-std-wasm32-wasip1",
+      "rust-nightly-std-wasm32-wasip2",
+      "rust-nightly-std-wasm32-wasip3",
+      "rust-nightly-std-wasm32v1-none",
+      "rust-nightly-std-x86-64-linux-android",
+      "rust-nightly-wasm32-unknown-unknown",
+      "rust-src-nightly",
+      "rustc-cranelift-codegen-aarch64-linux-android",
+      "rustc-dev-nightly",
+      "rustc-nightly",
+      "rustc-src-nightly",
+      "rustcord",
+      "scorched3d",
+      "scorched3d-data",
+      "seahorse-adventures",
+      "searchandrescue",
+      "searchandrescue-data",
+      "sentinel",
+      "serein",
+      "shark",
+      "showmethekey",
+      "simutrans",
+      "sonik",
+      "spirv-llvm-translator-glibc-static",
+      "streamtube",
+      "supertuxkart-data-others",
+      "tabbyml",
+      "timgm6mb-soundfont",
+      "tmux-sixel",
+      "tsduck-plugins",
+      "turbo-text-editor-static",
+      "turbowarp",
+      "ufoai",
+      "ufoai-data",
+      "vkquake",
+      "wesnoth",
+      "wesnoth-data",
+      "xonotic",
+      "xonotic-data",
+      "zphisher"
+    ],
+    "component_moves": [
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "adwaita-icon-theme",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "agg",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "blueprint-compiler",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur",
+          "x11"
+        ],
+        "name": "box2d",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "browsh",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "ca-certificates",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "ca-certificates-java",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "chromium",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "clucene",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "codex",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "codon",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "cppunit",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "cppunit-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "g-ir-scanner",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "glib",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "glib-cross",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "glmark2",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "gobject-introspection",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "gopls",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "hangover",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "hangover-libarm64ecfex",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "hangover-libwow64fex",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "hangover-wine",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "icewm",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "x11"
+        ],
+        "name": "iso-codes",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libabw",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libabw-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libcdr",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libcdr-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libcmis",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libdav1d",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libdrm",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libe-book",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libe-book-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libepubgen",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libepubgen-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libetonyek",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libetonyek-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libexttextcat",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libexttextcat-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libffi",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libffi-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libfreehand",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libfreehand-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libiptcdata",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libiptcdata-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libixion",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libixion-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libkeyfinder",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "liblangtag",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "liblangtag-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libmspub",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libmspub-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libmwaw",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libmwaw-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libnumbertext",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libnumbertext-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libodfgen",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libodfgen-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "liborcus",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "liborcus-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libpagemaker",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libpagemaker-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libpng",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libpng-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libqxp",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libqxp-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libraw",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libraw-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "librevenge",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "librevenge-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libstaroffice",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libstaroffice-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libvisio",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libvisio-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libwebp",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libwebrtc-audio-processing",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libwpd",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libwpg",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libwpg-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libwps",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "x11"
+        ],
+        "name": "libxml++-5.0",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libxml2",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libxml2-python",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libxml2-utils",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libzmf",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "libzmf-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "mdds",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "openimageio",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "openssl",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "openssl-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "openssl-tool",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "openvdb",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "openvdb-static",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "opustags",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "oxipng",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "pcre2",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "pcre2-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "pcre2grep",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "pybind11",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-brotli",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-cryptography",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-ensurepip-wheels",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-numpy",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-numpy-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-pandas",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-pillow",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-pycryptodomex",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-tkinter",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "python-yt-dlp",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "x11"
+        ],
+        "name": "qrcodegen",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "rawtherapee",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "redland",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "sdl3-ttf",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "shared-mime-info",
+        "pacman_components": [
+          "x11"
+        ]
+      },
+      {
+        "apt_components": [
+          "tur",
+          "x11"
+        ],
+        "name": "tabby",
+        "pacman_components": [
+          "tur"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "x11"
+        ],
+        "name": "tagparser",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "root"
+        ],
+        "name": "v4l-utils",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "vhs",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "vulkan-headers",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "vulkan-loader-generic",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "wcslib-static",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "zlib",
+        "pacman_components": [
+          "main"
+        ]
+      },
+      {
+        "apt_components": [
+          "main",
+          "tur"
+        ],
+        "name": "zlib-static",
+        "pacman_components": [
+          "main"
+        ]
+      }
+    ],
+    "pacman_only": [
+      "wireshark-qt"
+    ]
+  }
+}

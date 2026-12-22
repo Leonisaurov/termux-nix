@@ -1,0 +1,48 @@
+{
+  "arch": "aarch64",
+  "asset": "termux-m22-legacy-zlib-aarch64-17d37b662ee9e266c964ca13a338f0bd7df0b5a56c4a46fc6cec4e617a3a276f.tar.gz",
+  "flakeDir": "/home/runner/work/_temp/m22-legacy-aarch64/flake-aarch64",
+  "reproducible": {
+    "arch": "aarch64",
+    "builds": 2,
+    "class": "autonomous",
+    "drvPath": "/data/data/com.termux/files/usr/nix/store/0bbwsivd5lj801il68h650v9s0hw98ad-termux-s2-zlib-1.3.2-aarch64.drv",
+    "hostTools": {
+      "patchelf": {
+        "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+        "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+        "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+        "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+        "version": "0.19.3"
+      }
+    },
+    "independentStores": true,
+    "mode": "m22-legacy-zlib",
+    "name": "s2-zlib-legacy",
+    "narHash": "sha256:0mgay2pw42fx92vd3ialcsfim9raazg8656bb7fp9jhynir58p60",
+    "origin": "zlib",
+    "originOutPath": "/data/data/com.termux/files/usr/nix/store/xl7k8kz6hik4jva31k3zxhp067a6hdjr-termux-zlib-1.3.2-aarch64",
+    "outPath": "/data/data/com.termux/files/usr/nix/store/crxq7ap3r69w7mwz3br0mfh9xk6irx55-termux-s2-zlib-1.3.2-aarch64",
+    "recipeHash": "de7bb3ce7b96f00219e6f880013b09cbc1b4dc7b88320a25adfaadc5529112e8",
+    "references": [
+      "/data/data/com.termux/files/usr/nix/store/crxq7ap3r69w7mwz3br0mfh9xk6irx55-termux-s2-zlib-1.3.2-aarch64",
+      "/data/data/com.termux/files/usr/nix/store/xl7k8kz6hik4jva31k3zxhp067a6hdjr-termux-zlib-1.3.2-aarch64"
+    ],
+    "reproducible": true,
+    "schema": 1,
+    "scriptSha256": {
+      "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+      "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+      "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+    },
+    "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+    "version": "1.3.2"
+  },
+  "run": "51065099055",
+  "s1OutPath": "/data/data/com.termux/files/usr/nix/store/xl7k8kz6hik4jva31k3zxhp067a6hdjr-termux-zlib-1.3.2-aarch64",
+  "s2OutPath": "/data/data/com.termux/files/usr/nix/store/crxq7ap3r69w7mwz3br0mfh9xk6irx55-termux-s2-zlib-1.3.2-aarch64",
+  "schema": 1,
+  "sha256": "17d37b662ee9e266c964ca13a338f0bd7df0b5a56c4a46fc6cec4e617a3a276f",
+  "url": "https://github.com/Leonisaurov/termux-nix/releases/download/m22-fixtures/termux-m22-legacy-zlib-aarch64-17d37b662ee9e266c964ca13a338f0bd7df0b5a56c4a46fc6cec4e617a3a276f.tar.gz",
+  "version": "1.3.2"
+}

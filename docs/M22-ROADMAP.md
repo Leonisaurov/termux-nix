@@ -214,3 +214,87 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
   publicados; publicar `v0.3.1-m21` requiere autorización/secret del
   propietario (no se toca latest hasta gates). M22.2/M22.3–M22.7 siguen en
   curso tras P0.
+
+## Sesiones 34+ — implementación y evidencia M22.2–M22.6
+
+### M22.2 — S2 reproducible multiarquitectura
+
+- **Receta y bindings**: `s2/packages.json` amplía a 12 paquetes/≥4 familias
+  (`ripgrep`, `zlib`, `liblzma`, `libbz2`, `libffi`, `libexpat`,
+  `libandroid-support`, `brotli`, `pigz`, `zip`, `dos2unix`, `sl`). El
+  esquema admite `bindings` por arquitectura con validación estricta; el
+  builder conserva patchelf 0.19.3 fijado y dos builds independientes sin
+  sustitución.
+- **Publicación S2**: `s2-package.yml` construyó y publicó los 12 outputs en
+  ambas arquitecturas; manifiestos `s2-cache` (x86_64/aarch64, 12 paths) con
+  narinfos/NAR firmados en `nar-s2-*` y `s2-cache`. Evidencia de manifiestos
+  usados: run de verificación `51113679923` (ambas arch: 12/12, `generated`
+  2026-12-22T16:47:51Z/16:48:34Z, mismos store paths que el lote publicado).
+- **P1 x86_64 AVD**: pre3 `51082134292` job AVD success; reejecución
+  `51108728283` job AVD success; salida `RESULTADO: FAILS=0`, sin SKIP.
+- **Legacy zlib 1.3.2**: workflow `m22-legacy-zlib.yml` `51065099055`
+  success; Release `m22-fixtures` con bundles inmutables x86/aarch64
+  verificados reproducibles dos veces; NARs servidos en la cache principal.
+  Permite dos versiones S2 coexistiendo (1.4 y 1.3.2) en perfiles/proyectos
+  separados; evidencia en `docs/evidence/m22/legacy-zlib-51065099055/`.
+- **P1 aarch64 MicroVM**: primer intento pre3 `51082134292` falló en el swap
+  por el workaround TR-007 del banco ( `/system` dentro del prefijo);
+  corregido en CI materializando `/system` real fuera del prefijo y copiando
+  los shims del runtime al prefijo nuevo. El siguiente intento
+  `51128294974` ya pasó instalación firmada, swap y los 12 paquetes S2
+  (identidad, eval, build, ELF, firma, clasificación y cierre); falló solo
+  el test C de bibliotecas porque Nix 2.36 abre un PTY para builds locales y
+  el MicroVM sin `--pty` no tenía `/dev/pts`. Corregido usando `--pty` en el
+  MicroVM de P1/M22.3, normalizando CR del log y validando `/dev/ptmx` con
+  el smoke `51156613585` (PASS). El rerun final de P1 pre3 es
+  `51156341636`.
+- **Revisión adversarial** (subagente DeepSeek): encontró y se corrigieron
+  recuperación de swap en `moving_b`/`moving_bak`, `hashInput` vacío
+  fail-open en `gen-flake.py`, `cleanup_stable_mv` sin `rm`, cobertura
+  simétrica de libs del prefijo, JSON de retención y shims de runtime. Tests
+  de regresión añadidos (incl. recuperación por señal y hashInput S2).
+
+### M22.3 / M22.4 — declarativo, termuxpkgs y externo
+
+- `scripts/termux-nix-env.py` (`termux-nix env plan|apply|diff|rollback|show|run|list`)
+  empaquetado en bootstrap; perfiles aislados bajo
+  `$NIX_ROOT/var/nix/profiles/declarative/`, historial/rollback, locks y GC
+  roots.
+- Agregador multiarch expone `lib.termuxpkgsBySystem` por sistema; ejemplos
+  `examples/m22/{declarative-a,declarative-b,external-cjson}` con locks
+  portables contra snapshot inmutable y fixture legacy. `external-cjson`
+  fija cJSON 1.7.18 con sha256 corregido (`3aa80684…9f5ee5`).
+- Gate `ci/android-m22-declarative.sh`: AVD x86_64 debug pre3
+  `51091156902` **63 PASS / 0 FAIL / 0 SKIP**, `RESULTADO: FAILS=0`
+  (evidencia `docs/evidence/m22/m22decl-x86_64-pre3-51091156902.log`);
+  MicroVM aarch64 final y AVD final se reportan al cierre.
+
+### M22.5 — benchmark, retención y publicación incremental
+
+- Benchmark protocolo 4 intentos/3 repeticiones válidas; baseline M21
+  `51074595862` success con 3 valid reps (intentos 2–4; intento 1 falló por
+  E2 conocido en baseline M21); 22 operaciones comparables, fixtures de
+  upgrade/rollback omitidos honestamente. Evidencia
+  `docs/evidence/m22/bench-baseline-m21-51074595862.{log,json}`.
+- Auditoría de retención `m22-retention.yml`: primer intento falló por
+  doble causa (descarga de índice ausente y stdout humano mezclado con JSON);
+  corregido `--json-out` puro y descarga que registra 404 como índice
+  histórico ausente sin emitir plan inseguro. Run `51110957063` success:
+  25 snapshots x86_64 / 23 aarch64 retenidos (4/2 pinneados), 12955 NAR
+  alcanzables, 0 faltantes, 5 índices históricos aarch64 no descargados
+  documentados, `orphans_complete=false` y **deleted=0**; no se borró nada.
+- `publish` Pages y `s2-package` publican caché incremental; se corrigen
+  reutilización de flake base con deps históricas (`gen-flake` fail-closed
+  para S2) y reintentos de upload/release.
+
+### M22.6 — Pacman y 16 KiB
+
+- `m22-pacman.yml` run `51067615941` success en ambas arquitecturas:
+  10 fuentes verificadas por índice firmado; diferencia real única
+  `wireshark-qt`; importación selectiva y metadatos comprobados. Build
+  funcional/instalación de `wireshark-qt` queda **BLOQUEADO** por coste/
+  tamaño y falta de slice Pacman exclusivo pequeño (informe
+  `docs/M22-PACMAN-16K-REPORT.md`).
+- 16 KiB sigue **NO VERIFICADO**: evidencia de kernel BUG en emulación
+  `page_shift=14` (`docs/evidence/16k/`, `docs/16K-EMULATOR.md`); APK oficial
+  v0.118.3 y hardware aarch64 16 KiB pendientes upstream. No bloquea 4 KiB.

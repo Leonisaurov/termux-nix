@@ -1,0 +1,118 @@
+{
+  "all_sources_verified": true,
+  "arch": "x86_64",
+  "components": {
+    "glibc": {
+      "apt": 414,
+      "apt_only": 5,
+      "common": 409,
+      "pacman": 409,
+      "pacman_newer": 0,
+      "pacman_older": 0,
+      "pacman_only": [],
+      "real_version_diff": 0
+    },
+    "main": {
+      "apt": 3064,
+      "apt_only": 4,
+      "common": 3060,
+      "pacman": 3061,
+      "pacman_newer": 0,
+      "pacman_older": 80,
+      "pacman_only": [
+        "v4l-utils"
+      ],
+      "real_version_diff": 80
+    },
+    "root": {
+      "apt": 99,
+      "apt_only": 2,
+      "common": 97,
+      "pacman": 97,
+      "pacman_newer": 0,
+      "pacman_older": 2,
+      "pacman_only": [],
+      "real_version_diff": 2
+    },
+    "tur": {
+      "apt": 668,
+      "apt_only": 232,
+      "common": 436,
+      "pacman": 436,
+      "pacman_newer": 4,
+      "pacman_older": 41,
+      "pacman_only": [],
+      "real_version_diff": 45
+    },
+    "x11": {
+      "apt": 1206,
+      "apt_only": 20,
+      "common": 1186,
+      "pacman": 1187,
+      "pacman_newer": 6,
+      "pacman_older": 240,
+      "pacman_only": [
+        "wireshark-qt"
+      ],
+      "real_version_diff": 246
+    }
+  },
+  "import_packages": [
+    "termux-pacman-x11/wireshark-qt"
+  ],
+  "schema": 1,
+  "selective_import": {
+    "index_packages": 5190,
+    "reused_catalog_refs": 26,
+    "reused_system_refs": 0,
+    "selected_packages": 1
+  },
+  "sources": {
+    "termux-glibc": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-main": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-pacman-glibc": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-pacman-main": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-pacman-root": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-pacman-tur": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-pacman-x11": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-root": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-tur": {
+      "packages": 0,
+      "verified": true
+    },
+    "termux-x11": {
+      "packages": 0,
+      "verified": true
+    }
+  },
+  "union": {
+    "apt_only": 143,
+    "pacman_only": [
+      "wireshark-qt"
+    ]
+  }
+}

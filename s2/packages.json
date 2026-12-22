@@ -11,18 +11,63 @@
   "packages": {
     "brotli": {
       "attr": "s2-brotli",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:1vs88dw6643w7ais93n79jfwn4na6qbn4wyk3znc36jpjfqy2va1",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/b63imal9a92a19qwgqm2p1bca275krd7-termux-s2-brotli-1.2.1-aarch64",
+          "recipeHash": "9fbfedbe2d8f6fbfdfeb9ee0c5a35921fb169cd7a00ea9c89cae99736d94d866",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "1.2.1"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1s7vszbar67m5l4l87vx18qmpdyv61inqzd5brff51nf17rbrnjr",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/y6i4nwzdl19gs245b4x3d2bs4cjp1mw1-termux-s2-brotli-1.2.1-x86_64",
+          "recipeHash": "9fbfedbe2d8f6fbfdfeb9ee0c5a35921fb169cd7a00ea9c89cae99736d94d866",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "1.2.1"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/y6i4nwzdl19gs245b4x3d2bs4cjp1mw1-termux-s2-brotli-1.2.1-x86_64 narHash=sha256:1s7vszbar67m5l4l87vx18qmpdyv61inqzd5brff51nf17rbrnjr; aarch64 out=/data/data/com.termux/files/usr/nix/store/b63imal9a92a19qwgqm2p1bca275krd7-termux-s2-brotli-1.2.1-aarch64 narHash=sha256:1vs88dw6643w7ais93n79jfwn4na6qbn4wyk3znc36jpjfqy2va1). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "brotli",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -31,24 +76,73 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "dos2unix": {
       "attr": "s2-dos2unix",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:1ass1mszr6mcs44370d8149s7w0f1wzp1493dyhs3yvgda0hqpam",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/jy4550hdj3n1axc6fi34ds1clbb9yv7h-termux-s2-dos2unix-7.5.8-aarch64",
+          "recipeHash": "bf7aa0238b3d06be0965f76e524c5378751e889c39a9051e3bd69a94c68a7280",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "7.5.8"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1z93cisxcwp9w390mlbyhj88428lihddhx9qya7l8hn0djkgwxx8",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/4riqi3kv7p05nqsgac4vhgjkbbkb6ih4-termux-s2-dos2unix-7.5.8-x86_64",
+          "recipeHash": "bf7aa0238b3d06be0965f76e524c5378751e889c39a9051e3bd69a94c68a7280",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "7.5.8"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [
         "libandroid-support"
       ],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/4riqi3kv7p05nqsgac4vhgjkbbkb6ih4-termux-s2-dos2unix-7.5.8-x86_64 narHash=sha256:1z93cisxcwp9w390mlbyhj88428lihddhx9qya7l8hn0djkgwxx8; aarch64 out=/data/data/com.termux/files/usr/nix/store/jy4550hdj3n1axc6fi34ds1clbb9yv7h-termux-s2-dos2unix-7.5.8-aarch64 narHash=sha256:1ass1mszr6mcs44370d8149s7w0f1wzp1493dyhs3yvgda0hqpam). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "dos2unix",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -57,22 +151,71 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "libandroid-support": {
       "attr": "s2-libandroid-support",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:15zk7qsys4hks0w5gqxxbhk84z5bbwikyq4yhlkyws1bf6lvxs86",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/nwxl3z9a7xw2gqpgzsbg127s8d10ycad-termux-s2-libandroid-support-29-1-aarch64",
+          "recipeHash": "7add24ee3eaabfe1debf2195b11b8f56b559e34113da824446eab460d02f8428",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "29-1"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1silqwp8h4iljk6hndmjb80zsv870dwgdrihhc3s5mbq235b19cl",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/k3razllzbda7ammw6bqxn9jpg0gcrdl1-termux-s2-libandroid-support-29-1-x86_64",
+          "recipeHash": "7add24ee3eaabfe1debf2195b11b8f56b559e34113da824446eab460d02f8428",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "29-1"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/k3razllzbda7ammw6bqxn9jpg0gcrdl1-termux-s2-libandroid-support-29-1-x86_64 narHash=sha256:1silqwp8h4iljk6hndmjb80zsv870dwgdrihhc3s5mbq235b19cl; aarch64 out=/data/data/com.termux/files/usr/nix/store/nwxl3z9a7xw2gqpgzsbg127s8d10ycad-termux-s2-libandroid-support-29-1-aarch64 narHash=sha256:15zk7qsys4hks0w5gqxxbhk84z5bbwikyq4yhlkyws1bf6lvxs86). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "libandroid-support",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -81,22 +224,71 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "libbz2": {
       "attr": "s2-libbz2",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:0x8hir3imha14j6hqyznfpnv082cnbl6288lm1x35w1jm4ljrcc7",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/q868xah63nmmyh9bdzx56yb0jhhgqhag-termux-s2-libbz2-1.0.8-8-aarch64",
+          "recipeHash": "716ccb316ec44d5d82deeae6e52be22fc96abc70b7f2e5eeee1da246cbfcedc1",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "1.0.8-8"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1kbikb9jc2wcjazs5vl8s8g9ay7z23hln25igzwsrazllx2xiy5j",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/s3bvv99m75sai2298721lxjqgbqz9pgk-termux-s2-libbz2-1.0.8-8-x86_64",
+          "recipeHash": "716ccb316ec44d5d82deeae6e52be22fc96abc70b7f2e5eeee1da246cbfcedc1",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "1.0.8-8"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/s3bvv99m75sai2298721lxjqgbqz9pgk-termux-s2-libbz2-1.0.8-8-x86_64 narHash=sha256:1kbikb9jc2wcjazs5vl8s8g9ay7z23hln25igzwsrazllx2xiy5j; aarch64 out=/data/data/com.termux/files/usr/nix/store/q868xah63nmmyh9bdzx56yb0jhhgqhag-termux-s2-libbz2-1.0.8-8-aarch64 narHash=sha256:0x8hir3imha14j6hqyznfpnv082cnbl6288lm1x35w1jm4ljrcc7). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "libbz2",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -105,22 +297,71 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "libexpat": {
       "attr": "s2-libexpat",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:1vz30j5zb5fn58mqaabnvi7b7i6is8818p9s236p0mkp4xzzvkqc",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/yr58zsvbb3z1cmmskf39pn2iy3wrj4c5-termux-s2-libexpat-2.11.0-aarch64",
+          "recipeHash": "71eddd2a3ee5b9fd6c92144be9c2181a6b27fc90728d7718bca3246a7d551349",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "2.11.0"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:052k33g4drsyr797za9jsk0zvllinfkz6nkd6dhg0x5yg5y1xssj",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/sirs1pnw753qq3igiarlxagkx8dz8f9f-termux-s2-libexpat-2.11.0-x86_64",
+          "recipeHash": "71eddd2a3ee5b9fd6c92144be9c2181a6b27fc90728d7718bca3246a7d551349",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "2.11.0"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/sirs1pnw753qq3igiarlxagkx8dz8f9f-termux-s2-libexpat-2.11.0-x86_64 narHash=sha256:052k33g4drsyr797za9jsk0zvllinfkz6nkd6dhg0x5yg5y1xssj; aarch64 out=/data/data/com.termux/files/usr/nix/store/yr58zsvbb3z1cmmskf39pn2iy3wrj4c5-termux-s2-libexpat-2.11.0-aarch64 narHash=sha256:1vz30j5zb5fn58mqaabnvi7b7i6is8818p9s236p0mkp4xzzvkqc). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "libexpat",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -129,22 +370,71 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "libffi": {
       "attr": "s2-libffi",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:1za8c5bcrv1hc33rafpsvanfknsp3841k3i6zsck9vks1x4949fc",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/mbp225dan86chsp5qf873c9v1zl3hpvr-termux-s2-libffi-3.8.3-aarch64",
+          "recipeHash": "f2e8859a44a805687be5e28a153ea7702dc4e7eef4e27bc617ca7c3884d94f7e",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "3.8.3"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1baws9vib1lzdmgiwvhi404630hi90bnf840zlwcg24axa7zc542",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/mq0sxa6ns2a2imkvk18mb4gcg1ymkimy-termux-s2-libffi-3.8.3-x86_64",
+          "recipeHash": "f2e8859a44a805687be5e28a153ea7702dc4e7eef4e27bc617ca7c3884d94f7e",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "3.8.3"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/mq0sxa6ns2a2imkvk18mb4gcg1ymkimy-termux-s2-libffi-3.8.3-x86_64 narHash=sha256:1baws9vib1lzdmgiwvhi404630hi90bnf840zlwcg24axa7zc542; aarch64 out=/data/data/com.termux/files/usr/nix/store/mbp225dan86chsp5qf873c9v1zl3hpvr-termux-s2-libffi-3.8.3-aarch64 narHash=sha256:1za8c5bcrv1hc33rafpsvanfknsp3841k3i6zsck9vks1x4949fc). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "libffi",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -153,22 +443,71 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "liblzma": {
       "attr": "s2-liblzma",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:19q5bd60364xa5a1px5ld45my4prfyk0wz165nblm0b5s2f9hzrm",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/7s91jvz8cywq0ahy94fh8n7iqjxkaps6-termux-s2-liblzma-5.8.5-aarch64",
+          "recipeHash": "4a8f1eea4f79ab47fb93fbb670ce7e076742f7e8bbe80995ed3f6ae07f9c6be4",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "5.8.5"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:132sab021rv3zhx1735kaqyjdlywgvkg94y75qc7nijc59lh35ji",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/fk27hyqwiq9rsm6r4f2awpj059mjmidf-termux-s2-liblzma-5.8.5-x86_64",
+          "recipeHash": "4a8f1eea4f79ab47fb93fbb670ce7e076742f7e8bbe80995ed3f6ae07f9c6be4",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "5.8.5"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/fk27hyqwiq9rsm6r4f2awpj059mjmidf-termux-s2-liblzma-5.8.5-x86_64 narHash=sha256:132sab021rv3zhx1735kaqyjdlywgvkg94y75qc7nijc59lh35ji; aarch64 out=/data/data/com.termux/files/usr/nix/store/7s91jvz8cywq0ahy94fh8n7iqjxkaps6-termux-s2-liblzma-5.8.5-aarch64 narHash=sha256:19q5bd60364xa5a1px5ld45my4prfyk0wz165nblm0b5s2f9hzrm). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "liblzma",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -177,24 +516,73 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "pigz": {
       "attr": "s2-pigz",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:0hd7p7vyjpkxqlbjpyyvdk7qgvmkx83s17ic40d8xcznr10sgax3",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/5vanfic0d27ffjiy9rqygk3g73nh4cwg-termux-s2-pigz-2.8-1-aarch64",
+          "recipeHash": "973dfc79ea95b9dbc60b68edfc5b07e5ae388b050be49f192d907a16f1d375d1",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "2.8-1"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1mkg560dcgjsyxlnmi54n3wfdpx91s7v22hy871gnihibc8qcvhr",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/254bdwxh5ddcpa9jldb7j91iz69vzq4f-termux-s2-pigz-2.8-1-x86_64",
+          "recipeHash": "973dfc79ea95b9dbc60b68edfc5b07e5ae388b050be49f192d907a16f1d375d1",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "2.8-1"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [
         "zlib"
       ],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/254bdwxh5ddcpa9jldb7j91iz69vzq4f-termux-s2-pigz-2.8-1-x86_64 narHash=sha256:1mkg560dcgjsyxlnmi54n3wfdpx91s7v22hy871gnihibc8qcvhr; aarch64 out=/data/data/com.termux/files/usr/nix/store/5vanfic0d27ffjiy9rqygk3g73nh4cwg-termux-s2-pigz-2.8-1-aarch64 narHash=sha256:0hd7p7vyjpkxqlbjpyyvdk7qgvmkx83s17ic40d8xcznr10sgax3). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "pigz",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -203,45 +591,73 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "ripgrep": {
       "attr": "s2-ripgrep",
-      "binding": {
-        "arch": "x86_64",
-        "narHash": "sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0",
-        "outPath": "/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64",
-        "recipeHash": "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f",
-        "scripts": {
-          "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
-          "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
-          "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:0dnmw1dg6qx8yba046bjpk3cm45nsjzn19ydldik1p1cw4ik9f3x",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/91j125g3pvzlahll2pymaci12xqm8jv5-termux-s2-ripgrep-16.0.0-aarch64",
+          "recipeHash": "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "16.0.0"
         },
-        "tools": {
-          "patchelf": {
-            "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
-            "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
-            "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
-            "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
-            "version": "0.19.3"
-          }
-        },
-        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
-        "version": "16.0.0"
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64",
+          "recipeHash": "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "16.0.0"
+        }
       },
       "class": "autonomous",
       "closureDeps": [
         "pcre2"
       ],
-      "evidence": "AVD x86_64 4KiB mode=s2 run 50220527508 (bootstrap m18 397a4624): P1 completo sobre termux#s2-ripgrep publicado del build reproducible 50218401752 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion, s2SubstituteDisabled; outPath 5l6kwj5i..., narHash 0hkknm54...): nix eval/build coincide con s2-packages.json, rg real en env -i PATH=/system/bin, referencias/cierre sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove, GC con root conserva y ejecuta, $PREFIX y store original sin cambios; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: el P1 previo 50197791076 y el verificd-s2 del snapshot 04bc74fc quedaron invalidados al fijar patchelf 0.19.3",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64 narHash=sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0; aarch64 out=/data/data/com.termux/files/usr/nix/store/91j125g3pvzlahll2pymaci12xqm8jv5-termux-s2-ripgrep-16.0.0-aarch64 narHash=sha256:0dnmw1dg6qx8yba046bjpk3cm45nsjzn19ydldik1p1cw4ik9f3x). Historico: AVD x86_64 4KiB mode=s2 run 50220527508 (bootstrap m18 397a4624): P1 completo sobre termux#s2-ripgrep publicado del build reproducible 50218401752 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion, s2SubstituteDisabled; outPath 5l6kwj5i..., narHash 0hkknm54...): nix eval/build coincide con s2-packages.json, rg real en env -i PATH=/system/bin, referencias/cierre sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove, GC con root conserva y ejecuta, $PREFIX y store original sin cambios; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: el P1 previo 50197791076 y el verificd-s2 del snapshot 04bc74fc quedaron invalidados al fijar patchelf 0.19.3",
       "hostTools": [
         "patchelf"
       ],
       "origin": "ripgrep",
       "originClass": "path-adaptable",
       "pending": "",
-      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-verify x86_64 y receta/scripts/patchelf actuales; verified-s2 solo s2-ripgrep x86_64 4KiB (P1 publicado run 50220527508, build reproducible 50218401752); s2-zlib sigue verified:false; sin aarch64 ni 16KiB",
-      "run": "50220527508",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -252,25 +668,71 @@
       },
       "verified": true,
       "verifiedArches": [
-        "x86_64"
+        "x86_64",
+        "aarch64"
       ]
     },
     "sl": {
       "attr": "s2-sl",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:0gl28jkiq0yj9yxl00czygf647k0lbxr9cd1d29088ipwpivdd8k",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/qxg2afl8wsxmsj3zn92r8iijdk1hb69s-termux-s2-sl-5.05-1-aarch64",
+          "recipeHash": "a1826f93d00f49a9b0d08aed041ceb8e4b59ddc4722266f45e08403d3370db4f",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "5.05-1"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1bwp18677zs088knd5h27vah8v9b2gsn0630jaz6zjmcy4wbw0v3",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/w7a0jc4qn6vv7m2455ximjhdjclm2cfc-termux-s2-sl-5.05-1-x86_64",
+          "recipeHash": "a1826f93d00f49a9b0d08aed041ceb8e4b59ddc4722266f45e08403d3370db4f",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "5.05-1"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [
         "ncurses"
       ],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/w7a0jc4qn6vv7m2455ximjhdjclm2cfc-termux-s2-sl-5.05-1-x86_64 narHash=sha256:1bwp18677zs088knd5h27vah8v9b2gsn0630jaz6zjmcy4wbw0v3; aarch64 out=/data/data/com.termux/files/usr/nix/store/qxg2afl8wsxmsj3zn92r8iijdk1hb69s-termux-s2-sl-5.05-1-aarch64 narHash=sha256:0gl28jkiq0yj9yxl00czygf647k0lbxr9cd1d29088ipwpivdd8k). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "sl",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -279,25 +741,74 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "zip": {
       "attr": "s2-zip",
-      "binding": {},
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:0bakzvxby41wdap4jabsqvsp9l5wgmd4qf7yc2zigq12madsg6k5",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/i4zh04fxybjr2jfz0zx0993i6hr7ycgp-termux-s2-zip-3.0-7-aarch64",
+          "recipeHash": "a09384b3e1960049308687f733ffe6272ef982df97624de4d4eec6930c8658ad",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "3.0-7"
+        },
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:1ia44s345b3g9qqrkgsnr2783z8ca9k0x5nih4snl644qznpmwdr",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/b0wr2d7lpmxfnxd4x0a5xc7f3z42wy8a-termux-s2-zip-3.0-7-x86_64",
+          "recipeHash": "a09384b3e1960049308687f733ffe6272ef982df97624de4d4eec6930c8658ad",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "3.0-7"
+        }
+      },
       "class": "autonomous",
       "closureDeps": [
         "libandroid-support",
         "libbz2"
       ],
-      "evidence": "",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/b0wr2d7lpmxfnxd4x0a5xc7f3z42wy8a-termux-s2-zip-3.0-7-x86_64 narHash=sha256:1ia44s345b3g9qqrkgsnr2783z8ca9k0x5nih4snl644qznpmwdr; aarch64 out=/data/data/com.termux/files/usr/nix/store/i4zh04fxybjr2jfz0zx0993i6hr7ycgp-termux-s2-zip-3.0-7-aarch64 narHash=sha256:0bakzvxby41wdap4jabsqvsp9l5wgmd4qf7yc2zigq12madsg6k5). Historico: ",
       "hostTools": [
         "patchelf"
       ],
       "origin": "zip",
       "originClass": "path-adaptable",
-      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
-      "review": "",
-      "run": "",
+      "pending": "",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -306,43 +817,71 @@
         ],
         "wraps": []
       },
-      "verified": false
+      "verified": true,
+      "verifiedArches": [
+        "x86_64",
+        "aarch64"
+      ]
     },
     "zlib": {
       "attr": "s2-zlib",
-      "binding": {
-        "arch": "x86_64",
-        "narHash": "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2",
-        "outPath": "/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64",
-        "recipeHash": "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c",
-        "scripts": {
-          "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
-          "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
-          "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+      "bindings": {
+        "aarch64": {
+          "arch": "aarch64",
+          "narHash": "sha256:02s4zdwc57m9ish7wpmcrcb4hfjlzcy9vp7dq189qjz483355bpp",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/dmc9pdh576gflhbz02blbk4yr8176jxj-termux-s2-zlib-1.4-aarch64",
+          "recipeHash": "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "1.4"
         },
-        "tools": {
-          "patchelf": {
-            "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
-            "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
-            "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
-            "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
-            "version": "0.19.3"
-          }
-        },
-        "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
-        "version": "1.4"
+        "x86_64": {
+          "arch": "x86_64",
+          "narHash": "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2",
+          "outPath": "/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64",
+          "recipeHash": "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c",
+          "scripts": {
+            "classify-autonomy.py": "46a5a2fd7c34a460a17e14f3199944ad5abe9ada295a3b4762f3f1cf00ef27db",
+            "s2-adapt.py": "c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57",
+            "s2-build.py": "a5cf290026a88ac7f930228777240d77dbc228c9b096ca57cffe34cffbb0450f"
+          },
+          "tools": {
+            "patchelf": {
+              "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+              "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+              "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+              "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+              "version": "0.19.3"
+            }
+          },
+          "transformHash": "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde",
+          "version": "1.4"
+        }
       },
       "class": "autonomous",
       "closureDeps": [],
-      "evidence": "AVD x86_64 4KiB mode=s2 run 50240735426 (bootstrap m18 397a4624): P1 funcional especifico de zlib sobre termux#s2-zlib publicado del build reproducible 50222568419 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion; outPath i1wq6hq6..., narHash 0fgf8m0g...): nix eval/build coincide con s2-packages.json, lib/libz.so.1.4 presente, test C compress/uncompress real contra el output publicado en env -i PATH=/system/bin, referencias/cierre incluyen el origen S1 y sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove y GC con root conserva el output y el test C sigue ejecutando tras GC; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: P1 50197791076 (sin patchelf fijado) clasifico path-adaptable y s2-package 50217416621 fallo solo por exigir path-adaptable (corregido a autonomous)",
+      "evidence": "P1 real x86_64 4KiB run 51173980232 y aarch64 4KiB MicroVM run 51173980232 (SELinux enforcing, Termux base real): 12/12 S2 eval/build/firma/classify/ELF/cierre, funcional (pigz/brotli/zip/dos2unix y C liblzma/libbz2/libexpat), perfil alt, GC y prefijo inmutable con FAILS=0 sin SKIP; binding multiarch coincide con s2-manifest publicado (x86_64 out=/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64 narHash=sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2; aarch64 out=/data/data/com.termux/files/usr/nix/store/dmc9pdh576gflhbz02blbk4yr8176jxj-termux-s2-zlib-1.4-aarch64 narHash=sha256:02s4zdwc57m9ish7wpmcrcb4hfjlzcy9vp7dq189qjz483355bpp). Historico: AVD x86_64 4KiB mode=s2 run 50240735426 (bootstrap m18 397a4624): P1 funcional especifico de zlib sobre termux#s2-zlib publicado del build reproducible 50222568419 (patchelf 0.19.3 fijado por artifactSha256 38861b17 y binarySha256 3acab15a; 2 builds independientes sin sustitucion; outPath i1wq6hq6..., narHash 0fgf8m0g...): nix eval/build coincide con s2-packages.json, lib/libz.so.1.4 presente, test C compress/uncompress real contra el output publicado en env -i PATH=/system/bin, referencias/cierre incluyen el origen S1 y sin .deb, firma de cache verificada (nix store verify --sigs-needed 1), perfil alt add/rollback/remove y GC con root conserva el output y el test C sigue ejecutando tras GC; FAILS=0. Solo x86_64 4KiB; sin validar aarch64 ni 16KiB. Historico: P1 50197791076 (sin patchelf fijado) clasifico path-adaptable y s2-package 50217416621 fallo solo por exigir path-adaptable (corregido a autonomous)",
       "hostTools": [
         "patchelf"
       ],
       "origin": "zlib",
       "originClass": "path-adaptable",
       "pending": "",
-      "review": "critico adversarial modo B (2026-12-18): APROBAR CON CONDICIONES; binding coincide exactamente con s2-package x86_64 y con outPath/narHash/recipeHash/transformHash/scripts/patchelf del reporte reproducible 50222568419 (el campo binding del reporte esta vacio por diseno: se genera tras el build); P1 publicado run 50240735426 success con FAILS=0 y log copiado identico (sha256 59c8d010): eval/build, libz.so.1.4, roundtrip C env -i, refs con origen S1 sin .deb, firma --sigs-needed 1, perfil alt rollback/remove, GC root y re-ejecucion tras GC; ripgrep sin cambios; verified-s2 solo s2-zlib x86_64 4KiB, sin aarch64 ni 16KiB. Condiciones aplicadas: el check de refs falla si el origen S1 queda vacio, $sys en m16 corregido (ambas arquitecturas) y el root GC falla con bad",
-      "run": "50240735426",
+      "review": "Revisi\u00f3n adversarial modo B del lote M22.2 (12 paquetes, bindings multiarch verificados contra manifiestos s2-cache y P1 real x86_64 AVD/MicroVM aarch64 4 KiB run 51173980232)",
+      "run": "x86_64=51173980232;aarch64=51173980232",
       "tools": [],
       "transform": {
         "rpathMode": "auto",
@@ -353,7 +892,8 @@
       },
       "verified": true,
       "verifiedArches": [
-        "x86_64"
+        "x86_64",
+        "aarch64"
       ]
     }
   },

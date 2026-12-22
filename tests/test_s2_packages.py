@@ -113,13 +113,21 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(spec["attr"], f"s2-{name}")
             self.assertEqual(spec["origin"], name)
             self.assertEqual(spec["closureDeps"], deps)
-            self.assertFalse(spec["verified"])
+            self.assertTrue(spec["verified"])
+            self.assertEqual(spec["verifiedArches"], ["x86_64", "aarch64"])
+            self.assertEqual(set(spec["bindings"]), {"x86_64", "aarch64"})
+            self.assertEqual(spec["pending"], "")
             self.assertEqual(spec["class"], "autonomous")
             self.assertIn("patchelf", spec["hostTools"])
             self.assertNotIn("patchelf", spec["tools"])
             self.assertEqual(spec["transform"]["textMaps"],
                              ["/data/data/com.termux/files/usr=@OUT@"])
-            self.assertTrue(spec["pending"].strip())
+            for arch, binding in spec["bindings"].items():
+                self.assertEqual(binding["arch"], arch)
+                self.assertTrue(binding["version"])
+                self.assertTrue(binding["outPath"].endswith(f"-{arch}"))
+                self.assertTrue(binding["narHash"].startswith("sha256:"))
+                self.assertTrue(binding["recipeHash"])
         pin = recipe["hostTools"]["patchelf"]
         self.assertEqual(pin["version"], "0.19.3")
         self.assertEqual(pin["artifactSha256"], RECIPE_ARTIFACT_SHA)
@@ -137,66 +145,101 @@ class RecipeTests(unittest.TestCase):
         rg = recipe["packages"]["ripgrep"]
         self.assertTrue(rg["verified"])
         self.assertEqual(rg["class"], "autonomous")
-        self.assertEqual(rg["verifiedArches"], ["x86_64"])
-        self.assertEqual(rg["run"], "50220527508")
+        self.assertEqual(rg["verifiedArches"], ["x86_64", "aarch64"])
+        self.assertEqual(rg["run"], "x86_64=51173980232;aarch64=51173980232")
         self.assertIn("x86_64", rg["evidence"])
+        self.assertIn("aarch64", rg["evidence"])
         self.assertIn("4KiB", rg["evidence"])
+        self.assertIn("51173980232", rg["evidence"])
         self.assertIn("50220527508", rg["evidence"])
         self.assertIn("50218401752", rg["evidence"])
         self.assertIn("50197791076", rg["evidence"])
         self.assertTrue(rg["review"].strip())
+        self.assertEqual(set(rg["bindings"]), {"x86_64", "aarch64"})
+        rgb = rg["bindings"]
         # Binding completo del artefacto publicado reproducible (run 50218401752)
-        # validado por P1 AVD x86_64 4 KiB (run 50220527508).
-        self.assertTrue(rg["binding"]["outPath"].endswith(
-            "-termux-s2-ripgrep-16.0.0-x86_64"))
+        # validado por P1 AVD x86_64 4 KiB (run 50220527508) y P1 aarch64 MicroVM
+        # 4 KiB (run 51173980232).
         self.assertEqual(
-            rg["binding"]["narHash"],
+            rgb["x86_64"]["outPath"],
+            "/data/data/com.termux/files/usr/nix/store/"
+            "5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64")
+        self.assertEqual(
+            rgb["x86_64"]["narHash"],
             "sha256:0hkknm54krn6bda20341hzsv6hddxh137vs17bvh7by55i4bwgw0")
-        self.assertEqual(rg["binding"]["recipeHash"],
+        self.assertEqual(rgb["x86_64"]["recipeHash"],
                          "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f")
         self.assertEqual(
-            rg["binding"]["transformHash"],
+            rgb["x86_64"]["transformHash"],
             "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde")
-        self.assertEqual(set(rg["binding"]["scripts"]), {
-            "classify-autonomy.py", "s2-adapt.py", "s2-build.py"})
         self.assertEqual(
-            rg["binding"]["tools"]["patchelf"]["binarySha256"],
+            rgb["aarch64"]["outPath"],
+            "/data/data/com.termux/files/usr/nix/store/"
+            "91j125g3pvzlahll2pymaci12xqm8jv5-termux-s2-ripgrep-16.0.0-aarch64")
+        self.assertEqual(
+            rgb["aarch64"]["narHash"],
+            "sha256:0dnmw1dg6qx8yba046bjpk3cm45nsjzn19ydldik1p1cw4ik9f3x")
+        self.assertEqual(rgb["aarch64"]["recipeHash"],
+                         "0d1642a1107fcf45b75f95b1d0bd342f342b587ddc76582d63611bb3cc8e161f")
+        self.assertEqual(rgb["aarch64"]["arch"], "aarch64")
+        self.assertEqual(rgb["aarch64"]["version"], "16.0.0")
+        self.assertEqual(set(rgb["x86_64"]["scripts"]), {
+            "classify-autonomy.py", "s2-adapt.py", "s2-build.py"})
+        self.assertEqual(rgb["x86_64"]["scripts"], rgb["aarch64"]["scripts"])
+        self.assertEqual(
+            rgb["x86_64"]["tools"]["patchelf"]["binarySha256"],
             RECIPE_BINARY_SHA)
+        self.assertEqual(rgb["x86_64"]["tools"], rgb["aarch64"]["tools"])
         self.assertEqual(rg["pending"], "")
         zl = recipe["packages"]["zlib"]
         self.assertTrue(zl["verified"])
-        self.assertEqual(zl["verifiedArches"], ["x86_64"])
+        self.assertEqual(zl["verifiedArches"], ["x86_64", "aarch64"])
         self.assertEqual(zl["originClass"], "path-adaptable")
         self.assertEqual(zl["class"], "autonomous")
-        self.assertEqual(zl["run"], "50240735426")
+        self.assertEqual(zl["run"], "x86_64=51173980232;aarch64=51173980232")
         self.assertIn("50240735426", zl["evidence"])
         self.assertIn("50222568419", zl["evidence"])
         self.assertIn("50197791076", zl["evidence"])
         self.assertIn("autonomous", zl["evidence"])
         self.assertTrue(zl["review"].strip())
         self.assertEqual(zl["pending"], "")
-        self.assertTrue(zl["binding"]["outPath"].endswith(
-            "-termux-s2-zlib-1.4-x86_64"))
+        self.assertEqual(set(zl["bindings"]), {"x86_64", "aarch64"})
+        zlb = zl["bindings"]
         self.assertEqual(
-            zl["binding"]["narHash"],
+            zlb["x86_64"]["outPath"],
+            "/data/data/com.termux/files/usr/nix/store/"
+            "i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64")
+        self.assertEqual(
+            zlb["x86_64"]["narHash"],
             "sha256:0fgf8m0gcxmphjy35013ydr75q0p362by308h4d6fd9rl3nx5bi2")
         self.assertEqual(
-            zl["binding"]["recipeHash"],
+            zlb["x86_64"]["recipeHash"],
             "83c85d749caab8d166779929e18187e9a2dbab502c61fac1178aa400ec01b11c")
         self.assertEqual(
-            zl["binding"]["transformHash"],
+            zlb["aarch64"]["outPath"],
+            "/data/data/com.termux/files/usr/nix/store/"
+            "dmc9pdh576gflhbz02blbk4yr8176jxj-termux-s2-zlib-1.4-aarch64")
+        self.assertEqual(
+            zlb["aarch64"]["narHash"],
+            "sha256:02s4zdwc57m9ish7wpmcrcb4hfjlzcy9vp7dq189qjz483355bpp")
+        self.assertEqual(
+            zlb["x86_64"]["transformHash"],
             "23f1f0deb21140e1f801214df1e7de166b68bb44cd18be1a091d16670161edde")
-        self.assertEqual(zl["binding"]["arch"], "x86_64")
-        self.assertEqual(zl["binding"]["version"], "1.4")
-        self.assertEqual(zl["binding"]["scripts"], rg["binding"]["scripts"])
-        self.assertEqual(zl["binding"]["tools"], rg["binding"]["tools"])
+        self.assertEqual(zlb["x86_64"]["arch"], "x86_64")
+        self.assertEqual(zlb["aarch64"]["arch"], "aarch64")
+        self.assertEqual(zlb["x86_64"]["version"], "1.4")
+        self.assertEqual(zlb["aarch64"]["version"], "1.4")
+        self.assertEqual(zlb["x86_64"]["scripts"], rgb["x86_64"]["scripts"])
+        self.assertEqual(zlb["aarch64"]["scripts"], rgb["aarch64"]["scripts"])
+        self.assertEqual(zlb["x86_64"]["tools"], rgb["x86_64"]["tools"])
+        self.assertEqual(zlb["aarch64"]["tools"], rgb["aarch64"]["tools"])
         self.assertEqual(rg["closureDeps"], ["pcre2"])
         self.assertEqual(zl["closureDeps"], [])
 
     def test_bindings_esquema_estricto_y_multiarch(self):
         base = copy.deepcopy(
             s2_mod.load_recipe(RECIPE)["packages"]["ripgrep"])
-        binding_x = dict(base["binding"])
+        binding_x = dict(base["bindings"]["x86_64"])
         binding_a = dict(binding_x, arch="aarch64")
         binding_a["outPath"] = binding_x["outPath"].replace(
             "-x86_64", "-aarch64")
@@ -494,6 +537,7 @@ class DerivationTests(unittest.TestCase):
             "scripts": entry["scriptSha256"],
             "tools": entry["hostTools"],
         }
+        recipe["packages"]["ripgrep"].pop("bindings", None)
         recipe["packages"]["ripgrep"]["binding"] = binding
         return recipe
 
@@ -903,6 +947,7 @@ class GenFlakeS2Tests(unittest.TestCase):
             system="x86_64-android", scripts_dir=ROOT / "scripts",
             main_programs=gen_mod.MAIN_PROGRAMS)
         entry = data0["packages"]["s2-ripgrep"]
+        recipe["packages"]["ripgrep"].pop("bindings", None)
         recipe["packages"]["ripgrep"]["binding"] = {
             "outPath": entry["outPath"],
             "narHash": "sha256:" + "0" * 52,
