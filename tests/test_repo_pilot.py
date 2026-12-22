@@ -557,6 +557,66 @@ class PilotTests(unittest.TestCase):
             rp.export_catalog(plan_path, done, out, manifest_path)
         self.assertIn("no coincide con el reconstruido", str(ctx.exception))
 
+    def test_catalog_transition_conserva_catalogo_previo_si_faltan_nombres(self):
+        plan, plan_path, manifest_path, done, drvs = self._manifest_and_done()
+        xapp = drvs["xapp"]["out_path"]
+        version = plan["closure"][0]["version"]
+        prev = self.root / "prev.tsv"
+        prv_path = f"{PREFIX}/{'0'*32}-termux-xapp-0.9-x86_64"
+        # El catálogo previo tiene xapp (nombre del cierre) y un paquete
+        # retirado upstream que ya no está en el cierre del plan.
+        prev.write_text(
+            f"xapp\t{version}\t{prv_path}\n"
+            f"retirado\t1.0\t{PREFIX}/{'1'*32}-termux-retirado-x86_64\n")
+        new = self.root / "new.tsv"
+        new.write_text("")  # lote parcial sin xapp construido todavía
+        inv = self.root / "inv.json"
+        h = prv_path.rsplit("/", 1)[-1].split("-", 1)[0]
+        inv.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64",
+            "paths": {h: {"storePath": prv_path}}}))
+        res = rp.catalog_transition(plan_path, prev, new, inv)
+        self.assertEqual(res["action"], "preserve")
+        self.assertEqual(res["missing_from_new"], ["xapp"])
+        self.assertEqual(res["previous_rows"], 2)
+        self.assertEqual(res["preserved_backed"], 1)
+        # Cuando el catálogo nuevo cubre todos los nombres del cierre, se
+        # publica aunque cambie el store path (versión nueva construida).
+        new.write_text(f"xapp\t{version}\t{xapp}\n")
+        res = rp.catalog_transition(plan_path, prev, new)
+        self.assertEqual(res["action"], "publish")
+        # Si solo falta un paquete que ya no pertenece al cierre (retirado
+        # upstream), no bloquea la publicación del snapshot nuevo.
+        prev.write_text(
+            f"xapp\t{version}\t{xapp}\n"
+            f"retirado\t1.0\t{PREFIX}/{'1'*32}-termux-retirado-x86_64\n")
+        res = rp.catalog_transition(plan_path, prev, new)
+        self.assertEqual(res["action"], "publish")
+        self.assertEqual(res["missing_from_new"], [])
+        # Sin catálogo previo (primera publicación) se publica el parcial.
+        res = rp.catalog_transition(plan_path, None, new)
+        self.assertEqual(res["action"], "publish")
+        self.assertFalse(res["previous_catalog_present"])
+
+    def test_catalog_transition_falla_cerrado_si_previo_sin_respaldo(self):
+        plan, plan_path, manifest_path, done, drvs = self._manifest_and_done()
+        prev = self.root / "prev.tsv"
+        prv_path = f"{PREFIX}/{'0'*32}-termux-xapp-0.9-x86_64"
+        prev.write_text(f"xapp\t0.9\t{prv_path}\n")
+        new = self.root / "new.tsv"
+        new.write_text("")
+        inv = self.root / "inv-empty.json"
+        inv.write_text(json.dumps({
+            "schema": 1, "arch": "x86_64",
+            "paths": {}}))
+        with self.assertRaises(rp.PilotError) as ctx:
+            rp.catalog_transition(plan_path, prev, new, inv)
+        self.assertIn("no respaldado por inventario", str(ctx.exception))
+        # Catálogo previo con formato inválido o duplicado falla cerrado.
+        new.write_text("xapp\t1.0\n")
+        with self.assertRaises(rp.PilotError):
+            rp.catalog_transition(plan_path, None, new)
+
     def test_coverage_report_cuenta_exacta(self):
         self.write_pilots({"x11": {"source": "termux-x11",
                                     "seeds": ["xapp"], "privileged": False}})

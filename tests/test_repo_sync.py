@@ -507,6 +507,11 @@ class RepoSyncTests(unittest.TestCase):
         assets = pilot.split("assets=(", 1)[1].split(")", 1)[0]
         self.assertLess(assets.index("catalog-$src-$arch.tsv.sig"),
                         assets.index("checkpoint-state-$src-$arch.json"))
+        # Transición segura de catálogo: conserva catálogo/flake previos si el
+        # lote parcial quitaría nombres del cierre ya publicados.
+        self.assertIn("catalog-transition", pilot)
+        self.assertIn("transición: conservando catálogo/flake firmados previos",
+                      pilot)
         sync = (ROOT / ".github" / "workflows" / "repo-sync.yml").read_text()
         for needle in (
             "schedule:", "cron: '43 4 * * *'", "scripts/repo-sync.py",
@@ -515,6 +520,14 @@ class RepoSyncTests(unittest.TestCase):
             "secrets: inherit", "--run-publish", "max_entries",
             "repo-source-closure.py", "retry_permanent", "detect-next",
             "group: repo-sync", "cancel-in-progress: false",
+            # Sync programado construye/publica por defecto con presupuesto.
+            "github.event_name == 'schedule' && 'true' || inputs.build",
+            "github.event_name == 'schedule' && 'true' || inputs.publish",
+            "inputs.max_seconds || '1500'",
+            # Continuación automática acotada, con límite de API y tope.
+            "auto_continue", "chain_depth", "changed_count",
+            "rate_limit", "límite de API", "tope de encadenamiento",
+            "gh workflow run repo-sync.yml",
         ):
             self.assertIn(needle, sync)
 

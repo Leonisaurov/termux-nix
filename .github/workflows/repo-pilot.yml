@@ -774,10 +774,40 @@ jobs:
               --pubkey keys/catalog-metadata.pub.pem --arch "$arch" >/dev/null \
               || { echo "inventario previo inválido; se aborta" >&2; exit 1; }
           fi
-          cp "repos/$src/catalog-$arch.tsv" "catalog-$src-$arch.tsv"
-          bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "catalog-$src-$arch.tsv"
-          verify_sig "catalog-$src-$arch.tsv" \
-            || { echo "firma del catálogo no verifica; se aborta" >&2; exit 1; }
+          # Transición segura: durante una deriva de snapshot, un lote
+          # parcial no debe reducir el catálogo publicado quitando nombres
+          # del cierre que ya estaban en el catálogo firmado anterior. Si
+          # faltan, se conservan catálogo y flake previos (mismo snapshot
+          # completo) y se sigue avanzando el checkpoint/inventario.
+          prev_cat="$prevdir/catalog-$src-$arch.tsv"
+          transition_args=(--plan plan.json \
+            --new-catalog "repos/$src/catalog-$arch.tsv")
+          if [ -f "$prev_cat" ]; then
+            [ -f "$prev_cat.sig" ] \
+              || { echo "catálogo previo sin firma; se aborta" >&2; exit 1; }
+            verify_sig "$prev_cat" \
+              || { echo "firma del catálogo previo inválida; se aborta" >&2; exit 1; }
+            [ -f "$prevdir/inventory-$src-$arch.json" ] \
+              || { echo "catálogo previo sin inventario firmado; se aborta" >&2; exit 1; }
+            transition_args+=(--previous-catalog "$prev_cat" \
+              --previous-inventory "$prevdir/inventory-$src-$arch.json")
+          fi
+          python3 scripts/repo-pilot.py catalog-transition "${transition_args[@]}" \
+            --json > catalog-transition.json
+          cat catalog-transition.json
+          transition_action=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["action"])' catalog-transition.json)
+          if [ "$transition_action" = preserve ] && [ -f "$prev_cat" ]; then
+            echo "transición: conservando catálogo/flake firmados previos (faltan nombres del cierre)"
+            cp "$prev_cat" "catalog-$src-$arch.tsv"
+            bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "catalog-$src-$arch.tsv"
+            verify_sig "catalog-$src-$arch.tsv" \
+              || { echo "firma del catálogo conservado no verifica; se aborta" >&2; exit 1; }
+          else
+            cp "repos/$src/catalog-$arch.tsv" "catalog-$src-$arch.tsv"
+            bash scripts/sign-metadata.sh "$RUNNER_TEMP/meta.key" "catalog-$src-$arch.tsv"
+            verify_sig "catalog-$src-$arch.tsv" \
+              || { echo "firma del catálogo no verifica; se aborta" >&2; exit 1; }
+          fi
           cp "out/catalog-done-$arch.tsv" "checkpoint-$src-$arch.tsv"
           cp "out/catalog-state-$arch.json" "checkpoint-state-$src-$arch.json"
           cp "out/catalog-failed-$arch.tsv" "checkpoint-failed-$src-$arch.tsv"
@@ -803,15 +833,24 @@ jobs:
             printf '{"schema":1,"arch":"%s","batch_size":0,"built":0}\n' "$arch" \
               > "metrics-$src-$arch.json"
           fi
-          test -f "source-flake-out/$flake_out" \
-            || { echo "falta el flake por fuente del artefacto; publicación abortada" >&2; exit 1; }
-          test -f "source-flake-out/$flake_out.sig" \
-            || { echo "falta la firma del flake; publicación abortada" >&2; exit 1; }
-          cp "source-flake-out/$flake_out" "$flake_tar"
-          cp "source-flake-out/$flake_out.sig" "$flake_tar.sig"
+          if [ "$transition_action" = preserve ] && [ -f "$prev_cat" ]; then
+            [ -f "$prevdir/$flake_tar" ] && [ -f "$prevdir/$flake_tar.sig" ] \
+              || { echo "falta el flake previo para conservar la transición; se aborta" >&2; exit 1; }
+            verify_sig "$prevdir/$flake_tar" \
+              || { echo "firma del flake previo inválida; se aborta" >&2; exit 1; }
+            cp "$prevdir/$flake_tar" "$flake_tar"
+            cp "$prevdir/$flake_tar.sig" "$flake_tar.sig"
+          else
+            test -f "source-flake-out/$flake_out" \
+              || { echo "falta el flake por fuente del artefacto; publicación abortada" >&2; exit 1; }
+            test -f "source-flake-out/$flake_out.sig" \
+              || { echo "falta la firma del flake; publicación abortada" >&2; exit 1; }
+            cp "source-flake-out/$flake_out" "$flake_tar"
+            cp "source-flake-out/$flake_out.sig" "$flake_tar.sig"
+          fi
           verify_sig "$flake_tar" \
             || { echo "firma del flake no verifica; se aborta" >&2; exit 1; }
-          echo "metadatos firmados y verificados: $src/$arch"
+          echo "metadatos firmados y verificados: $src/$arch (transición=$transition_action)"
 
       - name: Indexar narinfos acumulados y subir NAR nuevos a shards
         run: |

@@ -2,18 +2,22 @@ name: repo-sync
 
 # Sync incremental de fuentes M21 (prioridad 6).
 #
-# Programado (solo detección): descarga y verifica los índices firmados de
-# cada fuente Debian opt-in con `sync=true` y gate piloto, descarga los
+# Programado: descarga y verifica los índices firmados de cada fuente Debian
+# opt-in con `sync=true` y gate piloto, descarga los
 # `checkpoint-state-<fuente>-<arch>.json` firmados del Release `repo-pilots`
-# y compara snapshots/índices/pendientes. Publica `sync-report.json` y un
-# resumen en la ejecución; NO construye ni publica nada por sí solo.
+# y compara snapshots/índices/pendientes. Si hay trabajo construye/publica
+# un lote acotado (budgets por defecto: 1 entrada, 20 paquetes, 1500 s) y,
+# tras verificar Pages firmas y narinfo/NAR, encadena automáticamente el
+# siguiente lote hasta completar (respeta backoff de fallos y límite de API;
+# se detiene al agotar sync_complete o el tope de encadenamiento).
 #
-# Manual (workflow_dispatch con build=true): selecciona como mucho 1
-# entrada cambiada (`max_entries=1`), la construye con presupuesto acotado
-# (`max_packages`/`max_seconds`/`max_bytes`) llamando al workflow reutilizable
-# `repo-pilot.yml`; con publish=true publica en `repo-pilots`, despliega Pages y
-# verifica firmas remotas, checkpoint-state, narinfo 200 + NAR 206 dentro del
-# propio flujo reutilizable antes del siguiente lote.
+# Manual (workflow_dispatch): por defecto solo detecta; con build=true
+# selecciona como mucho 1 entrada cambiada (`max_entries=1`), la construye
+# con presupuesto acotado (`max_packages`/`max_seconds`/`max_bytes`) llamando
+# al workflow reutilizable `repo-pilot.yml`; con publish=true publica en
+# `repo-pilots`, despliega Pages y verifica firmas remotas, checkpoint-state,
+# narinfo 200 + NAR 206 dentro del propio flujo reutilizable antes del
+# siguiente lote. `auto_continue=true` encadena también en modo manual.
 on:
   schedule:
     # Deriva diaria, tras la sincronización de termux-main (03:17 UTC).
@@ -57,6 +61,14 @@ on:
         description: "Reintentar también fallos permanentes (explícito)"
         type: boolean
         default: false
+      auto_continue:
+        description: "Encadenar el siguiente lote hasta completar (schedule lo activa por defecto)"
+        type: boolean
+        default: false
+      chain_depth:
+        description: "Profundidad interna del encadenamiento (no usar en manual)"
+        type: string
+        default: "0"
 
 permissions:
   contents: read
@@ -147,10 +159,10 @@ jobs:
         env:
           ARCH: ${{ inputs.arch || 'both' }}
           MAX_ENTRIES: ${{ inputs.max_entries || '1' }}
-          RUN_BUILD: ${{ inputs.build || 'false' }}
-          RUN_PUBLISH: ${{ inputs.publish || 'false' }}
+          RUN_BUILD: ${{ github.event_name == 'schedule' && 'true' || inputs.build || 'false' }}
+          RUN_PUBLISH: ${{ github.event_name == 'schedule' && 'true' || inputs.publish || 'false' }}
           MAX_PACKAGES: ${{ inputs.max_packages || '20' }}
-          MAX_SECONDS: ${{ inputs.max_seconds || '3600' }}
+          MAX_SECONDS: ${{ github.event_name == 'schedule' && (inputs.max_seconds || '1500') || inputs.max_seconds || '3600' }}
           MAX_BYTES: ${{ inputs.max_bytes || '0' }}
           SOURCE_FILTER: ${{ inputs.source || '' }}
           RETRY_PERMANENT: ${{ inputs.retry_permanent || 'false' }}
@@ -216,8 +228,10 @@ jobs:
 
   detect-next:
     needs: [detect, sync]
-    if: ${{ needs.detect.outputs.run_build == 'true' }}
+    if: ${{ always() && needs.detect.result == 'success' && (needs.sync.result == 'success' || needs.sync.result == 'skipped') && needs.detect.outputs.run_build == 'true' }}
     runs-on: ubuntu-latest
+    outputs:
+      changed_count: ${{ steps.next.outputs.changed_count }}
     steps:
       - uses: actions/checkout@v4
       - name: Índices firmados del cierre para siguiente detección
@@ -273,9 +287,13 @@ jobs:
               --pattern 'checkpoint-state-*.json.sig'
           fi
       - name: Siguiente lote pendiente (solo detección)
+        id: next
         env:
           ARCH: ${{ inputs.arch || 'both' }}
           SOURCE_FILTER: ${{ inputs.source || '' }}
+          MAX_PACKAGES: ${{ inputs.max_packages || '20' }}
+          MAX_SECONDS: ${{ github.event_name == 'schedule' && (inputs.max_seconds || '1500') || inputs.max_seconds || '3600' }}
+          MAX_BYTES: ${{ inputs.max_bytes || '0' }}
         run: |
           set -euo pipefail
           extra_args=()
@@ -291,9 +309,13 @@ jobs:
             --fetch-dir fetch --published-dir published \
             --pubkey keys/catalog-metadata.pub.pem \
             --arch "$ARCH" --max-entries 1 \
+            --max-packages "$MAX_PACKAGES" \
+            --max-seconds "$MAX_SECONDS" \
+            --max-bytes "$MAX_BYTES" \
             --run-build false --run-publish false \
             "${extra_args[@]}" \
             --out next-sync-report.json \
+            --github-output "$GITHUB_OUTPUT" \
             --summary "$GITHUB_STEP_SUMMARY"
       - name: Evidencia siguiente detección
         if: always()
@@ -302,3 +324,75 @@ jobs:
           name: repo-sync-next-report
           if-no-files-found: ignore
           path: next-sync-report.json
+
+  chain:
+    # Continuación automática del sync programado hasta completar. Solo se
+    # encadena si la detección posterior al lote (ya publicado y verificado
+    # por sync->publish->pages->verify) sigue viendo trabajo pendiente o
+    # fallos recuperables vencidos. El backoff persistente (next_retry_at)
+    # evita reintentos inmediatos; el tope de profundidad evita bucles.
+    needs: [detect, detect-next]
+    if: ${{ needs.detect-next.outputs.changed_count != '0' && (github.event_name == 'schedule' || inputs.auto_continue) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Esperar si el límite de API está agotado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          line=$(curl -fsS -H "Authorization: token $GH_TOKEN" \
+            https://api.github.com/rate_limit \
+            | python3 -c 'import json,sys; c=json.load(sys.stdin)["resources"]["core"]; print(c["remaining"], c["reset"])')
+          read -r remaining reset <<< "$line"
+          echo "límite de API: $remaining restantes"
+          if [ "$remaining" -lt 300 ]; then
+            wait=$((reset - $(date +%s) + 15))
+            [ "$wait" -gt 0 ] || wait=15
+            [ "$wait" -le 3900 ] || wait=3900
+            echo "esperando ${wait}s al reset"
+            sleep "$wait"
+          fi
+      - name: Encadenar siguiente lote acotado
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ inputs.arch || 'both' }}
+          SOURCE_FILTER: ${{ inputs.source || '' }}
+          MAX_PACKAGES: ${{ needs.detect.outputs.max_packages }}
+          MAX_SECONDS: ${{ needs.detect.outputs.max_seconds }}
+          MAX_BYTES: ${{ needs.detect.outputs.max_bytes }}
+          RETRY_PERMANENT: ${{ inputs.retry_permanent || 'false' }}
+          DEPTH: ${{ inputs.chain_depth || '0' }}
+        run: |
+          set -euo pipefail
+          case "$DEPTH" in
+            ''|*[!0-9]*) echo "chain_depth inválido: $DEPTH" >&2; exit 1 ;;
+          esac
+          if [ "$DEPTH" -ge 12 ]; then
+            echo "tope de encadenamiento alcanzado ($DEPTH); el próximo schedule continuará"
+            exit 0
+          fi
+          next=$((DEPTH + 1))
+          args=(workflow_dispatch
+            -f "arch=$ARCH" -f "max_entries=1"
+            -f "build=true" -f "publish=true"
+            -f "max_packages=$MAX_PACKAGES" -f "max_seconds=$MAX_SECONDS"
+            -f "max_bytes=$MAX_BYTES"
+            -f "retry_permanent=$RETRY_PERMANENT"
+            -f "auto_continue=true" -f "chain_depth=$next")
+          if [ -n "$SOURCE_FILTER" ]; then
+            args+=(-f "source=$SOURCE_FILTER")
+          fi
+          for attempt in 1 2 3; do
+            if gh workflow run repo-sync.yml --repo "$GITHUB_REPOSITORY" \
+                 --ref "${{ github.ref_name }}" "${args[@]}"; then
+              echo "encadenado siguiente lote (profundidad $next)"
+              exit 0
+            fi
+            echo "dispatch del siguiente lote falló (intento $attempt)" >&2
+            sleep 30
+          done
+          echo "no se pudo encadenar el siguiente lote" >&2
+          exit 1

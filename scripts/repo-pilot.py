@@ -1016,6 +1016,91 @@ def extract_paths(plan_path: Path, done_file: Path, out_path: Path) -> dict:
     }
 
 
+def load_catalog_rows(path: Path, what: str) -> dict[str, tuple[str, str]]:
+    """Carga fail-closed un catalog-<arch>.tsv (nombre, versión, store path)."""
+    rows: dict[str, tuple[str, str]] = {}
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PilotError(f"no se pudo leer {what} {path}: {exc}") from exc
+    for lineno, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3 or not all(parts[:3]):
+            raise PilotError(f"{what}:{lineno}: formato incompleto")
+        name, version, store_path = parts[0], parts[1], parts[2]
+        if name in rows:
+            raise PilotError(f"{what}:{lineno}: duplicado {name!r}")
+        if not store_path.startswith("/") or ".." in Path(store_path).parts:
+            raise PilotError(f"{what}:{lineno}: store path inválido {store_path!r}")
+        rows[name] = (version, store_path)
+    return rows
+
+
+def catalog_transition(plan_path: Path, previous_catalog: Path | None,
+                       new_catalog: Path,
+                       previous_inventory: Path | None = None) -> dict:
+    """Decide si publicar el catálogo nuevo o conservar el firmado anterior.
+
+    Durante una transición de snapshot, un lote parcial no puede quitar del
+    catálogo público nombres del cierre que ya estaban publicados en la
+    versión firmada anterior. En ese caso se conserva el snapshot anterior
+    (catálogo + flake firmados) hasta que el nuevo cubra todos esos nombres;
+    si no hay catálogo previo, el primer catálogo parcial sí se publica.
+    """
+    plan = load_json(Path(plan_path), "plan")
+    if plan.get("schema") != 1:
+        raise PilotError(f"schema de plan no soportado: {plan.get('schema')!r}")
+    closure = plan.get("closure")
+    if not isinstance(closure, list) or not closure:
+        raise PilotError("el plan no tiene cierre de paquetes")
+    closure_names = {c.get("name") for c in closure
+                     if isinstance(c, dict) and isinstance(c.get("name"), str)}
+    if len(closure_names) != len(closure):
+        raise PilotError("el plan contiene entradas de cierre inválidas o duplicadas")
+    new_rows = load_catalog_rows(Path(new_catalog), "catálogo nuevo")
+    missing: list[str] = []
+    preserved_backed = 0
+    if previous_catalog is not None and Path(previous_catalog).is_file():
+        prev_rows = load_catalog_rows(Path(previous_catalog), "catálogo previo")
+        missing = sorted((set(prev_rows) & closure_names) - set(new_rows))
+        if missing and previous_inventory is not None:
+            inv = load_json(Path(previous_inventory), "inventario previo")
+            arch = plan.get("arch")
+            if arch and inv.get("arch") and inv.get("arch") != arch:
+                raise PilotError(
+                    f"inventario previo de arquitectura {inv.get('arch')!r} != {arch!r}")
+            paths = inv.get("paths")
+            if not isinstance(paths, dict):
+                raise PilotError("inventario previo sin paths")
+            for name in missing:
+                store_path = prev_rows[name][1]
+                h = _hash_of(store_path)
+                entry = paths.get(h)
+                if not isinstance(entry, dict) or entry.get("storePath") != store_path:
+                    raise PilotError(
+                        f"catálogo previo no respaldado por inventario: "
+                        f"{name} ({store_path})")
+                preserved_backed += 1
+        action = "preserve" if missing else "publish"
+        previous_present = True
+        prev_count = len(prev_rows)
+    else:
+        action = "publish"
+        previous_present = False
+        prev_count = 0
+    return {
+        "action": action,
+        "missing_from_new": missing,
+        "previous_catalog_present": previous_present,
+        "previous_rows": prev_count,
+        "new_rows": len(new_rows),
+        "preserved_backed": preserved_backed,
+        "closure_total": len(closure_names),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--config", default=str(DEFAULT_CONFIG))
@@ -1057,6 +1142,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--inventory", type=Path,
                    help="inventario firmado previo (paths ya publicados)")
     p.add_argument("--store-prefix", default=DEFAULT_STORE)
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser(
+        "catalog-transition",
+        help="decide publicar catálogo nuevo o conservar el firmado anterior")
+    p.add_argument("--plan", required=True, type=Path)
+    p.add_argument("--previous-catalog", type=Path)
+    p.add_argument("--new-catalog", required=True, type=Path)
+    p.add_argument("--previous-inventory", type=Path)
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("manifest", help="manifiesto combinado para build-catalog")
@@ -1125,6 +1219,14 @@ def main(argv: list[str] | None = None) -> int:
                   else f"catálogo acumulado {res['out']}: {res['rows']} filas "
                        f"({res['pending']} pendientes del cierre) "
                        f"sha256={res['sha256'][:12]}…")
+            return 0
+        if args.cmd == "catalog-transition":
+            res = catalog_transition(args.plan, args.previous_catalog,
+                                     args.new_catalog, args.previous_inventory)
+            print(json.dumps(res, indent=2, sort_keys=True) if args.json
+                  else f"transición de catálogo: {res['action']} "
+                       f"(previas={res['previous_rows']}, nuevas={res['new_rows']}, "
+                       f"faltan={len(res['missing_from_new'])})")
             return 0
         if args.cmd == "manifest":
             res = build_manifest(args.catalog_dir, args.plan, args.out_dir)
