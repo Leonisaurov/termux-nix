@@ -70,7 +70,7 @@ for rep in 1 2 3; do
         echo "PASS: repetición $rep BENCH OK ($(grep -c $'^[^\t]*\t[^\t]*\t' "$tsv" || true) operaciones)"
     else
         echo "FAIL: repetición $rep rc=$rc sin BENCH OK"
-        tail -n 40 "$log"
+        tail -n 200 "$log"
         FAIL=$((FAIL + 1))
     fi
     echo "--- TSV rep$rep ---"
@@ -110,7 +110,7 @@ skips = {}
 for name in sorted(common):
     vals = [data[name]["seconds"] for data in reps]
     notes = [data[name]["notes"] for data in reps]
-    if any("SKIP" in n.upper() for n in notes):
+    if any(n.startswith("SKIP:") for n in notes):
         skips[name] = notes
         continue
     stats[name] = {
