@@ -191,6 +191,8 @@ class RemoteFlakeGenerationTests(unittest.TestCase):
             'devShells."aarch64-android"',
             "templates = x86_64.templates;",
             "lib.termuxpkgs",
+            "termuxpkgsBySystem",
+            '"aarch64-android" = aarch64.lib.termuxpkgs;',
         ):
             self.assertIn(needle, flake)
         self.assertNotIn("builtins.currentSystem", flake)

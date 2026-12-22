@@ -340,7 +340,13 @@ AGGREGATOR_FLAKE_NIX = '''{
       "aarch64-android" = aarch64.devShells."aarch64-android";
     };
     templates = x86_64.templates;
-    lib = { termuxpkgs = x86_64.lib.termuxpkgs; };
+    lib = {
+      termuxpkgs = x86_64.lib.termuxpkgs;
+      termuxpkgsBySystem = {
+        "x86_64-android" = x86_64.lib.termuxpkgs;
+        "aarch64-android" = aarch64.lib.termuxpkgs;
+      };
+    };
   };
 }
 '''

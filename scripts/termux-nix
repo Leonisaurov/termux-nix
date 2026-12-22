@@ -15,6 +15,7 @@
 #   termux-nix bootstrap <prepare|install|rollback|status> [args...]
 #   termux-nix doctor [--fix] [--json]   diagnostico/reparacion no destructiva
 #   termux-nix reconcile [--json]        alias de doctor --fix
+#   termux-nix env <plan|apply|diff|rollback|show|run|list>  perfiles declarativos
 #
 # Todo el estado vive en $PREFIX/nix. Fuera de el solo estan los shims de
 # $PREFIX/bin/pkg (revierte con `switch --to apt`, `--rollback` o `deactivate`)
@@ -4464,6 +4465,17 @@ cmd_reconcile() {
         python3 "$script" "${pass[@]}"
 }
 
+cmd_env() {
+    local script=$NIX_ROOT/bin/termux-nix-env.py
+    if [ ! -f "$script" ]; then
+        script=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/termux-nix-env.py
+    fi
+    [ -f "$script" ] || die "falta termux-nix-env.py (reinstala el bootstrap)"
+    command -v python3 >/dev/null 2>&1 || die "falta python3 para env"
+    PREFIX="$PREFIX" NIX_ROOT="$NIX_ROOT" NIX_CONF_DIR="$CONF_DIR" \
+        python3 "$script" "$@"
+}
+
 main() {
     local cmd=${1:-help}
     [ $# -gt 0 ] && shift
@@ -4478,6 +4490,7 @@ main() {
         s2) cmd_s2 "$@" ;;
         doctor) cmd_reconcile "$@" ;;
         reconcile|repair) cmd_reconcile --fix "$@" ;;
+        env) cmd_env "$@" ;;
         bootstrap)
             local engine=$NIX_ROOT/bin/termux-nix-bootstrap
             [ -x "$engine" ] || die "falta $engine (reinstala el bootstrap)"

@@ -179,7 +179,7 @@ add_tools_payload() { # version
   tmp=$(mktemp -d "$WORK/tools.XXXXXX")
   name="termux-nix-$version"
   mkdir -p "$tmp/$name/nix/bin" "$tmp/$name/nix/etc" "$tmp/$name/nix-support"
-  for script in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py; do
+  for script in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py termux-nix-env.py; do
     install -m 755 "$REPO_ROOT/scripts/$script" "$tmp/$name/nix/bin/$script"
   done
   install -m 644 "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
@@ -226,7 +226,7 @@ echo "== scripts de termux-nix"
 # también como paquete propio instalado: tras cada cambio de perfil,
 # `pkg` resincroniza estos archivos desde su store path (sync_own_tools).
 mkdir -p "$PREFIX/nix/bin"
-for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py; do
+for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py termux-nix-env.py; do
   install -m 755 "$REPO_ROOT/scripts/$name" "$PREFIX/nix/bin/$name"
 done
 
