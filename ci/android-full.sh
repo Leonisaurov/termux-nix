@@ -282,6 +282,25 @@ phase_a_install() {
         return 1
     fi
 
+    # Banco Termux Runtime (no Android real): los shims de compatibilidad
+    # viven en el prefijo base y no forman parte del bootstrap distribuido.
+    # Tras el swap el prefijo nuevo debe conservarlos para ejecutar binarios
+    # en el rootfs del laboratorio; en Android real no existen y es no-op.
+    local runtime_dest=${PREFIX}-n runtime_lib
+    if [ -d "$runtime_dest/lib" ]; then
+        for runtime_lib in libbionic-compat.so libuidshim.so; do
+            if [ -f "$PREFIX/lib/$runtime_lib" ] \
+                    && [ ! -e "$runtime_dest/lib/$runtime_lib" ]; then
+                if ! cp -a "$PREFIX/lib/$runtime_lib" \
+                        "$runtime_dest/lib/$runtime_lib"; then
+                    bad "no se pudo conservar $runtime_lib del runtime en $runtime_dest"
+                    return 1
+                fi
+                echo "info: shim de runtime $runtime_lib llevado a $runtime_dest"
+            fi
+        done
+    fi
+
     echo "== termux-nix-bootstrap install --swap --yes"
     t0=$SECONDS; rc=0
     timeout "$inst_t" "$script" install --swap --yes || rc=$?

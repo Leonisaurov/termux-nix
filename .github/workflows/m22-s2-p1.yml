@@ -167,6 +167,11 @@ jobs:
           test ! -e "$rootfs/data/data/com.termux/files/usr/nix"
           test ! -e "$rootfs/data/data/com.termux/files/usr/bin/nix"
           echo "base rootfs OK: $rootfs"
+      - name: Materialize /system outside prefix (Android-like MicroVM harness)
+        run: |
+          set -euo pipefail
+          python3 termux-nix/ci/materialize-microvm-system.py "$HOME/.termux-runtime/envs/aarch64/m22-s2-base/rootfs"
+
       - name: Build labeled aarch64 rootfs image (base Termux + S2 P1 scripts)
         env:
           TMPDIR: ${{ runner.temp }}

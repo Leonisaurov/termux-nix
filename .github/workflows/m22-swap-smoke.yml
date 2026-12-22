@@ -116,6 +116,11 @@ jobs:
           SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
           bash proot-termux/termux-runtime/termux setup --arch aarch64
           bash proot-termux/termux-runtime/termux env create swap-base --arch aarch64
+      - name: Materialize /system outside prefix (Android-like MicroVM harness)
+        run: |
+          set -euo pipefail
+          python3 termux-nix/ci/materialize-microvm-system.py "$HOME/.termux-runtime/envs/aarch64/swap-base/rootfs"
+
       - name: Build labeled rootfs image
         env:
           TMPDIR: ${{ runner.temp }}
