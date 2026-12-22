@@ -142,6 +142,86 @@ class PrepareTests(BootstrapBase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("enlaces al prefijo temporal", result.stderr)
 
+    def test_prepare_rejects_active_prefix_and_symlink_dest(self):
+        src = self.base / "src"
+        self.make_prefix(src, "nuevo")
+        artifact = self.base / "bootstrap.tar.gz"
+        self.make_artifact(artifact, src)
+        r = self.run_bootstrap("prepare", "--artifact", str(artifact),
+                               "--dest", str(self.prefix), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("prefijo activo", r.stderr)
+        link = self.base / "usr-link"
+        link.symlink_to(self.base / "no-existe")
+        r = self.run_bootstrap("prepare", "--artifact", str(artifact),
+                               "--dest", str(link), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ya existe", r.stderr)
+
+    def test_prepare_cleans_stage_on_failed_extraction(self):
+        artifact = self.base / "roto.tar.gz"
+        artifact.write_bytes(b"no es un tar valido")
+        r = self.run_bootstrap("prepare", "--artifact", str(artifact),
+                               "--dest", str(self.dest), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("extracción fallida", r.stderr)
+        self.assertFalse(self.dest.exists())
+        leftovers = list(self.base.glob(".usr-n.tmp.*"))
+        self.assertEqual(leftovers, [])
+
+    def test_prepare_strips_setuid_and_rejects_fifo(self):
+        src = self.base / "src"
+        self.make_prefix(src, "nuevo")
+        suid = src / "bin" / "suid-helper"
+        suid.write_text("#!/bin/sh\n")
+        suid.chmod(0o4755)
+        artifact = self.base / "bootstrap.tar.gz"
+        self.make_artifact(artifact, src)
+        self.run_bootstrap("prepare", "--artifact", str(artifact),
+                           "--dest", str(self.dest))
+        mode = (self.dest / "bin" / "suid-helper").stat().st_mode
+        self.assertFalse(mode & 0o4000, oct(mode))
+        self.assertFalse(mode & 0o2000, oct(mode))
+
+        import tarfile
+        src2 = self.base / "src2"
+        self.make_prefix(src2, "nuevo")
+        fifo = src2 / "bin" / "tuberia"
+        os.mkfifo(fifo)
+        artifact2 = self.base / "bootstrap-fifo.tar.gz"
+        with tarfile.open(artifact2, "w:gz") as tar:
+            for entry in sorted(src2.rglob("*")):
+                tar.add(entry, arcname=str(entry.relative_to(src2)),
+                        recursive=False)
+        dest2 = self.base / "usr-fifo"
+        r = self.run_bootstrap("prepare", "--artifact", str(artifact2),
+                               "--dest", str(dest2), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("tipo de archivo especial", r.stderr)
+        self.assertFalse(dest2.exists())
+
+    def test_prepare_rejects_insufficient_space(self):
+        src = self.base / "src"
+        self.make_prefix(src, "nuevo")
+        artifact = self.base / "bootstrap.tar.gz"
+        self.make_artifact(artifact, src)
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        (fakebin / "df").write_text(
+            "#!/bin/sh\n"
+            "echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'\n"
+            "echo 'fake 1000 1000 0 100% /'\n")
+        (fakebin / "df").chmod(0o755)
+        env = {**self.env, "PATH": f"{fakebin}:{os.environ['PATH']}"}
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "prepare", "--artifact", str(artifact),
+             "--dest", str(self.dest)], env=env, capture_output=True,
+            text=True, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("espacio insuficiente", r.stderr)
+        self.assertFalse(self.dest.exists())
+        self.assertEqual(list(self.base.glob(".usr-n.tmp.*")), [])
+
 
 class TermuxNixDispatchTests(BootstrapBase):
     def test_bootstrap_subcommand_dispatches(self):
@@ -206,6 +286,136 @@ class SwapTests(BootstrapBase):
         result = self.run_bootstrap("rollback", "--yes", check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("no hay journal", result.stderr)
+
+    def test_install_verify_failure_restores_old_prefix(self):
+        src = self.base / "src"
+        self.make_prefix(src, "nuevo")
+        (src / "bin" / "pkg").write_text("#!/bin/sh\nexit 1\n")
+        (src / "bin" / "pkg").chmod(0o755)
+        artifact = self.base / "bootstrap.tar.gz"
+        sha = self.make_artifact(artifact, src)
+        self.run_bootstrap("prepare", "--artifact", str(artifact),
+                           "--sha256", sha, "--dest", str(self.dest))
+        r = self.run_bootstrap("install", "--swap", "--yes",
+                               "--dest", str(self.dest), check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("swap revertido", r.stderr)
+        self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
+        self.assertFalse((self.prefix / "marca").exists())
+        self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
+        # El prefijo antiguo (APT) no recibe estado Nix; el journal revertido
+        # queda con el prefijo nuevo inactivo.
+        self.assertFalse(
+            (self.prefix / "nix" / "var" / "lib" / "termux-nix").exists())
+        journal = self.dest / "nix" / "var" / "lib" / "termux-nix" / "bootstrap-swap.tsv"
+        self.assertIn("phase=reverted", journal.read_text())
+
+    def _fail_move_dest_to_prefix(self):
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        real_mv = shutil.which("mv")
+        # Solo falla el movimiento $DEST -> $PREFIX del swap; journal_set y
+        # la restauración usan otros orígenes/destinos y siguen funcionando.
+        (fakebin / "mv").write_text(
+            "#!/bin/sh\n"
+            f"if [ \"$1\" = '{self.dest}' ] && [ \"$2\" = '{self.prefix}' ]; then\n"
+            "  exit 1\n"
+            "fi\n"
+            f"exec '{real_mv}' \"$@\"\n")
+        (fakebin / "mv").chmod(0o755)
+        return {**self.env, "TERMUX_NIX_FORCE_MV": "1",
+                "PATH": f"{fakebin}:{os.environ['PATH']}"}
+
+    def test_swap_failure_restores_old_prefix(self):
+        self.prepare()
+        env = self._fail_move_dest_to_prefix()
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "install", "--swap", "--yes",
+             "--dest", str(self.dest)], env=env, capture_output=True,
+            text=True, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("prefijo original restaurado", r.stderr)
+        self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
+        self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
+        self.assertEqual(list(self.base.glob("usr-n.old.*")), [])
+
+    def test_rollback_failure_keeps_new_prefix_active(self):
+        self.prepare()
+        self.run_bootstrap("install", "--swap", "--yes",
+                           "--dest", str(self.dest))
+        journal = self.prefix / "nix" / "var" / "lib" / "termux-nix" / "bootstrap-swap.tsv"
+        self.assertIn("phase=done", journal.read_text())
+        env = self._fail_move_dest_to_prefix()
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "rollback", "--yes"], env=env,
+            capture_output=True, text=True, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("el prefijo nuevo sigue activo", r.stderr)
+        self.assertEqual((self.prefix / "marca").read_text(), "nuevo\n")
+        self.assertTrue((self.dest / "bin" / "marca-vieja").exists())
+        self.assertIn("phase=done", journal.read_text())
+
+    def test_rollback_recovers_interrupted_prepared_phase(self):
+        self.prepare()
+        self.run_bootstrap("install", "--swap", "--yes",
+                           "--dest", str(self.dest))
+        journal = self.prefix / "nix" / "var" / "lib" / "termux-nix" / "bootstrap-swap.tsv"
+        content = journal.read_text().replace("phase=done", "phase=prepared")
+        journal.write_text(content)
+        self.run_bootstrap("rollback", "--yes")
+        self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
+        self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
+
+    def test_journal_and_rescue_permissions(self):
+        self.prepare()
+        self.run_bootstrap("install", "--swap", "--yes",
+                           "--dest", str(self.dest))
+        state = self.prefix / "nix" / "var" / "lib" / "termux-nix"
+        journal = state / "bootstrap-swap.tsv"
+        rescue = state / "rescue-swap"
+        self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(rescue.is_file())
+        self.assertEqual(rescue.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(state.stat().st_mode & 0o777, 0o700)
+        text = rescue.read_text()
+        self.assertIn(str(self.prefix), text)
+        self.assertIn(str(self.dest), text)
+        self.assertNotIn("@NEW@", text)
+        self.assertNotIn("@OLD@", text)
+
+    def test_cleanup_protects_active_old_backup_and_home(self):
+        self.prepare()
+        self.run_bootstrap("install", "--swap", "--yes",
+                           "--dest", str(self.dest))
+        r = self.run_bootstrap("cleanup", "--dest", str(self.prefix),
+                               "--yes", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("prefijo activo", r.stderr)
+        # $dest es el único respaldo del swap activo (APT/rollback).
+        r = self.run_bootstrap("cleanup", "--dest", str(self.dest),
+                               "--yes", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("prefijo anterior del swap activo", r.stderr)
+        # Un prefijo inactivo no referenciado sí se puede limpiar.
+        stale = self.base / "usr-stale"
+        self.make_prefix(stale, "viejo")
+        r = self.run_bootstrap("cleanup", "--dest", str(stale), "--yes")
+        self.assertFalse(stale.exists())
+        # Nunca HOME ni un directorio que lo contiene.
+        fake_home_prefix = self.base / "usr-home"
+        self.make_prefix(fake_home_prefix, "h")
+        os.remove(fake_home_prefix / "bin" / "bash")
+        (fake_home_prefix / "bin" / "bash").write_text("#!/bin/sh\n")
+        (fake_home_prefix / "bin" / "bash").chmod(0o755)
+        home_inside = fake_home_prefix / "home"
+        home_inside.mkdir()
+        env = {**self.env, "HOME": str(home_inside)}
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "cleanup", "--dest", str(fake_home_prefix),
+             "--yes"], env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("contiene HOME", r.stderr)
+        self.assertTrue(fake_home_prefix.is_dir())
 
 
 if __name__ == "__main__":
