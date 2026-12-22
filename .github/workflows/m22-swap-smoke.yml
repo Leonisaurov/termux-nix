@@ -145,12 +145,13 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/swap-rootfs.img" \
-            --mode auto --timeout 1200 --network \
+            --mode auto --timeout 1200 --network --pty \
             --json-out "$RUNNER_TEMP/swap.json" \
             -- bash /data/data/com.termux/files/usr/bin/microvm-swap-smoke.sh \
-            > "$RUNNER_TEMP/swap.log" 2>&1
+            > "$RUNNER_TEMP/swap.log.raw" 2>&1
           rc=$?
           set -e
+          tr -d '\r' < "$RUNNER_TEMP/swap.log.raw" > "$RUNNER_TEMP/swap.log"
           echo "microVM rc=$rc"
           cat "$RUNNER_TEMP/swap.log" || true
           [ -f "$RUNNER_TEMP/swap.json" ] && cat "$RUNNER_TEMP/swap.json" || true

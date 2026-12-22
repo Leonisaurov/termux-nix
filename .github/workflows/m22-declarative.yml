@@ -195,7 +195,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/m22-rootfs.img" \
-            --mode auto --timeout 18000 --network \
+            --mode auto --timeout 18000 --network --pty \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
             --env "M22_EXAMPLES=/data/data/com.termux/files/home/m22-examples" \
@@ -205,9 +205,10 @@ jobs:
             --env "HOME=/data/data/com.termux/files/home" \
             --json-out "$RUNNER_TEMP/microvm-m22decl.json" \
             -- bash /data/data/com.termux/files/usr/bin/android-m22-declarative.sh \
-            > "$RUNNER_TEMP/microvm-m22decl.log" 2>&1
+            > "$RUNNER_TEMP/microvm-m22decl.log.raw" 2>&1
           rc=$?
           set -e
+          tr -d '\r' < "$RUNNER_TEMP/microvm-m22decl.log.raw" > "$RUNNER_TEMP/microvm-m22decl.log"
           cat "$RUNNER_TEMP/microvm-m22decl.log"
           if [ -f "$RUNNER_TEMP/microvm-m22decl.json" ]; then
             cat "$RUNNER_TEMP/microvm-m22decl.json"
