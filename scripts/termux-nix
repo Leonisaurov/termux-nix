@@ -1428,10 +1428,10 @@ s1_plan_for_active() { # prev_snapshot active_path...
     local p rc=0
     : > "$req"; : > "$clo"; : > "$basef"; : > "$activef"
     printf '%s\n' "$@" > "$activef"
-    awk -F'\t' 'NR==FNR { a[$1]=1; next } ($3 in a)' \
+    awk -F'\t' 'FILENAME==ARGV[1] { a[$1]=1; next } ($3 in a)' \
         "$activef" "$prev_snap" > "$basef" || rc=1
     if [ "$rc" -eq 0 ]; then
-        awk -F'\t' 'NR==FNR { p[$3]=1; next } !($1 in p)' \
+        awk -F'\t' 'FILENAME==ARGV[1] { p[$3]=1; next } !($1 in p)' \
             "$prev_snap" "$activef" > "$req" || rc=1
     fi
     local -a roots=()
@@ -1806,7 +1806,9 @@ _flake_registry_write() { # main_dir override_id override_dir dst
         [ -n "${enabled[$id]:-}" ] || continue
         dir=$(source_flake_dir "$id" 2>/dev/null || true)
         [ -n "$dir" ] || continue
-        [ -f "$dir/flake.nix" ] && [ -f "$dir/packages.tsv" ] || continue
+        if [ ! -f "$dir/flake.nix" ] || [ ! -f "$dir/packages.tsv" ]; then
+            continue
+        fi
         pairs+=("$id=$dir")
     done
     if [ -n "$oid" ] && [ -n "$odir" ]; then
@@ -3431,7 +3433,9 @@ _repo_conf_render() { # up_id rm_id
     done < <(repo_rows)
     # IDs presentes en bloques gestionados previos (formato nuevo/legacy).
     for conf in "$main_conf" "$sys_conf"; do
-        [ -f "$conf" ] && [ ! -L "$conf" ] || continue
+        if [ ! -f "$conf" ] || [ -L "$conf" ]; then
+            continue
+        fi
         while IFS= read -r id; do
             [ -n "$id" ] && existing[$id]=1
         done < <(sed -n 's/^# termux-nix-fuente:\([A-Za-z0-9._-]*\)$/\1/p' "$conf")
@@ -3615,36 +3619,52 @@ repo_sync_recover() {
     had_registry=$(sed -n 's/^had_registry=//p' "$tx" | tail -1)
     had_main=$(sed -n 's/^had_main=//p' "$tx" | tail -1)
     had_sys=$(sed -n 's/^had_sys=//p' "$tx" | tail -1)
-    if [ "$state" = committing ] && [ -n "$backup" ] && [ -d "$backup" ]; then
+    if [ "$state" = committing ]; then
+        if [ -z "$backup" ] || [ ! -d "$backup" ]; then
+            note "recuperación de fuentes: backup ausente ($backup); se conserva el journal"
+            return 1
+        fi
         note "recuperando transacción interrumpida de fuentes ($backup)"
-        if [ "$had_repos" = 1 ] && [ -d "$backup/repos" ]; then
-            rm -rf "$CONF_DIR/repos"
-            cp -a "$backup/repos" "$CONF_DIR/repos"
+        if [ "$had_repos" = 1 ]; then
+            if [ ! -d "$backup/repos" ]; then
+                note "recuperación de fuentes: falta $backup/repos"
+                return 1
+            fi
+            rm -rf "$CONF_DIR/repos" || return 1
+            cp -a "$backup/repos" "$CONF_DIR/repos" || return 1
         elif [ "$had_repos" = 0 ]; then
-            rm -rf "$CONF_DIR/repos"
+            rm -rf "$CONF_DIR/repos" || return 1
         fi
-        if [ "$had_registry" = 1 ] && [ -f "$backup/flake-registry.json" ]; then
-            cp -p "$backup/flake-registry.json" "$CONF_DIR/flake-registry.json"
+        if [ "$had_registry" = 1 ]; then
+            [ -f "$backup/flake-registry.json" ] || {
+                note "recuperación de fuentes: falta backup del registro"; return 1; }
+            cp -p "$backup/flake-registry.json" "$CONF_DIR/flake-registry.json" || return 1
         elif [ "$had_registry" = 0 ]; then
-            rm -f "$CONF_DIR/flake-registry.json"
+            rm -f "$CONF_DIR/flake-registry.json" || return 1
         fi
-        if [ "$had_main" = 1 ] && [ -f "$backup/main.conf" ]; then
-            mkdir -p "$CONF_DIR"
-            cp -p "$backup/main.conf" "$CONF_DIR/nix.conf"
+        if [ "$had_main" = 1 ]; then
+            [ -f "$backup/main.conf" ] || {
+                note "recuperación de fuentes: falta backup de nix.conf main"; return 1; }
+            mkdir -p "$CONF_DIR" || return 1
+            cp -p "$backup/main.conf" "$CONF_DIR/nix.conf" || return 1
         elif [ "$had_main" = 0 ]; then
-            rm -f "$CONF_DIR/nix.conf"
+            rm -f "$CONF_DIR/nix.conf" || return 1
         fi
-        if [ "$had_sys" = 1 ] && [ -f "$backup/sys.conf" ]; then
-            mkdir -p "$PREFIX/etc/nix"
-            cp -p "$backup/sys.conf" "$PREFIX/etc/nix/nix.conf"
+        if [ "$had_sys" = 1 ]; then
+            [ -f "$backup/sys.conf" ] || {
+                note "recuperación de fuentes: falta backup de nix.conf sys"; return 1; }
+            mkdir -p "$PREFIX/etc/nix" || return 1
+            cp -p "$backup/sys.conf" "$PREFIX/etc/nix/nix.conf" || return 1
         elif [ "$had_sys" = 0 ]; then
-            rm -f "$PREFIX/etc/nix/nix.conf"
+            rm -f "$PREFIX/etc/nix/nix.conf" || return 1
         fi
+    elif [ -n "$state" ]; then
+        note "recuperación de fuentes: journal con estado desconocido ($state)"
+        return 1
     fi
-    [ -n "$backup" ] && rm -rf "$backup" 2>/dev/null || true
-    [ -n "$stage" ] && rm -rf "$stage" 2>/dev/null || true
+    rm -rf "$backup" "$stage" 2>/dev/null || true
     rm -rf "$CONF_DIR/.reposync-stage" "$CONF_DIR/.reposync-backup" 2>/dev/null || true
-    rm -f "$tx"
+    rm -f "$tx" || return 1
     return 0
 }
 
@@ -3752,7 +3772,9 @@ repo_sync_prepare() { # cache_base_url
         repo_set_row "$row"
         id=$REPO_ID
         [ "$id" = termux-main ] && continue
-        [ "$REPO_SYNC" = 1 ] && [ "$REPO_DEVICE" = yes ] || continue
+        if [ "$REPO_SYNC" != 1 ] || [ "$REPO_DEVICE" != yes ]; then
+            continue
+        fi
         case "$enabled" in *" $id "*) ;; *) continue ;; esac
         tmp=$stage/src-$id
         fdir=$stage/repos/$id/termux-flake
@@ -3771,10 +3793,51 @@ repo_sync_prepare() { # cache_base_url
             note "fuente $id: flake ausente o firma inválida; no se actualiza ninguna fuente"
             rc=1; break
         fi
-        # Rechaza entradas tar absolutas o con '..' antes de extraer.
-        if ! tar -tzf "$tmp/flake.tar.gz" 2>/dev/null | awk \
-                'BEGIN{ok=1} { n=$0; sub(/^\.\//,"",n); if (n==""||n==".") next; if (n ~ /^\// || n ~ /(^|\/)\.\.(\/|$)/) { ok=0; exit } } END { exit(ok?0:1) }'; then
-            note "fuente $id: tar de flake con rutas no seguras"
+        # Rechaza entradas tar absolutas/'..' y enlaces que escapen antes
+        # de extraer (nombres, symlinks y hardlinks).
+        if ! python3 - "$tmp/flake.tar.gz" <<'PYTAR' 2>/dev/null
+import io, posixpath, sys, tarfile
+try:
+    with tarfile.open(sys.argv[1], "r:gz") as tf:
+        members = tf.getmembers()
+except Exception:
+    raise SystemExit(1)
+def safe_name(name):
+    if not name:
+        return False
+    n = name
+    while n.startswith("./"):
+        n = n[2:]
+    if not n or n == ".":
+        return True
+    if n.startswith("/"):
+        return False
+    return ".." not in [p for p in n.split("/") if p]
+for m in members:
+    if not safe_name(m.name):
+        raise SystemExit(1)
+    if m.issym():
+        t = m.linkname
+        if not t or t.startswith("/"):
+            raise SystemExit(1)
+        base = posixpath.dirname(m.name)
+        r = posixpath.normpath(posixpath.join(base, t))
+        if r == ".." or r.startswith("../"):
+            raise SystemExit(1)
+    elif m.islnk():
+        t = m.linkname
+        if not t or t.startswith("/"):
+            raise SystemExit(1)
+        n = t
+        while n.startswith("./"):
+            n = n[2:]
+        if ".." in [p for p in n.split("/") if p]:
+            raise SystemExit(1)
+    elif not (m.isfile() or m.isdir()):
+        raise SystemExit(1)
+PYTAR
+        then
+            note "fuente $id: tar de flake con rutas/enlaces no seguros"
             rc=1; break
         fi
         if ! tar -xzf "$tmp/flake.tar.gz" -C "$fdir" 2>/dev/null; then
@@ -3855,11 +3918,12 @@ repo_sync_commit() {
                 "$CONF_DIR/repos/$id/termux-flake" || { rc=1; break; }
             tmpcat=$CONF_DIR/repos/$id/catalog-$arch.tsv.tmp.$$
             tmpsig=$CONF_DIR/repos/$id/catalog-$arch.tsv.sig.tmp.$$
-            cp -p "$stage/repos/$id/catalog.tsv" "$tmpcat" \
-                && cp -p "$stage/repos/$id/catalog.tsv.sig" "$tmpsig" \
-                && mv -f "$tmpcat" "$CONF_DIR/repos/$id/catalog-$arch.tsv" \
-                && mv -f "$tmpsig" "$CONF_DIR/repos/$id/catalog-$arch.tsv.sig" \
-                || { rc=1; break; }
+            if ! cp -p "$stage/repos/$id/catalog.tsv" "$tmpcat" \
+                    || ! cp -p "$stage/repos/$id/catalog.tsv.sig" "$tmpsig" \
+                    || ! mv -f "$tmpcat" "$CONF_DIR/repos/$id/catalog-$arch.tsv" \
+                    || ! mv -f "$tmpsig" "$CONF_DIR/repos/$id/catalog-$arch.tsv.sig"; then
+                rc=1; break
+            fi
         done < "$ids_file"
     fi
     if [ "$rc" -eq 0 ]; then
@@ -3871,7 +3935,7 @@ repo_sync_commit() {
     fi
     if [ "$rc" -ne 0 ]; then
         note "falló el commit de fuentes; se restaura el estado anterior"
-        repo_sync_recover || true
+        repo_sync_recover || note "AVISO: recuperación de fuentes incompleta; journal conservado"
         return 1
     fi
     rm -rf "$backup" "$stage"

@@ -174,6 +174,48 @@ class MaintParityTests(unittest.TestCase):
         self.assertNotEqual(r_unknown.returncode, 0)
         self.assertIn("termux-nix maint error:", r_unknown.stderr)
 
+    def test_parse_vrange_abiertos_y_py3clean_optimizados(self):
+        mod = load_helper()
+        self.assertEqual(mod.parse_vrange("3.14-"), ((3, 14), None))
+        self.assertEqual(mod.parse_vrange("-3.12"), (None, (3, 12)))
+        self.assertEqual(mod.parse_vrange("3.10-3.14"), ((3, 10), (3, 14)))
+        self.assertEqual(mod.parse_vrange("3.14"), ((3, 14), (3, 14)))
+        with self.assertRaises(ValueError):
+            mod.parse_vrange("3.14-3.10")
+        self.assertEqual(mod._cfile_for("/p/lib/python3.14/site-packages/m.py",
+                                        (3, 14), 1),
+                         "/p/lib/python3.14/site-packages/__pycache__/"
+                         "m.cpython-314.opt-1.pyc")
+        self.assertEqual(mod._cfile_for("/p/lib/python3.14/site-packages/m.py",
+                                        (3, 14), 0),
+                         "/p/lib/python3.14/site-packages/__pycache__/"
+                         "m.cpython-314.pyc")
+        pkg = self.make_pkg(files={
+            "lib/python3.14/site-packages/mod.py": "x = 1\n"})
+        dst = self.prefix / "lib/python3.14/site-packages/mod.py"
+        cache = dst.parent / "__pycache__"
+        cache.mkdir(parents=True)
+        dst.write_text("x = 1\n")
+        (cache / "mod.cpython-314.pyc").write_bytes(b"plain")
+        (cache / "mod.cpython-314.opt-1.pyc").write_bytes(b"opt")
+        r = self.run_helper("py3clean", "-p", "pkg1", "-V", "3.14",
+                            pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((cache / "mod.cpython-314.pyc").exists())
+        self.assertFalse((cache / "mod.cpython-314.opt-1.pyc").exists())
+
+    def test_dpkg_search_relativo_y_sin_argumentos(self):
+        pkg = self.make_pkg(files={"bin/foo": "x"})
+        path = self.prefix / "bin/foo"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+        r = self.run_helper("dpkg-query", "-S", "bin/foo", pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn(str(path), r.stdout)
+        r2 = self.run_helper("dpkg-query", "-S", pkgdir=pkg)
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertIn("termux-nix maint error:", r2.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

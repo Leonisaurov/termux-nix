@@ -224,6 +224,9 @@ jobs:
             if [ "$RELEASE_KIND" = candidate ]; then
               printf '%s' "$meta" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("isPrerelease") and not d.get("isLatest") else 1)' \
                 || { echo "FAIL: $TAG existente no es prerelease latest=false; no se reutiliza" >&2; exit 1; }
+            else
+              printf '%s' "$meta" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if not d.get("isPrerelease") else 1)' \
+                || { echo "FAIL: $TAG existente es prerelease; no se publica como stable" >&2; exit 1; }
             fi
             chk="$RUNNER_TEMP/release-tag-check"
             rm -rf "$chk"; mkdir -p "$chk"

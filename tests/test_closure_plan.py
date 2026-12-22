@@ -201,6 +201,26 @@ class ClosurePlanTests(unittest.TestCase):
         self.assertEqual(data["add"], [])
         self.assertEqual(data["remove"], [])
 
+    def test_candidatos_misma_version_no_equivalentes_rechaza(self):
+        a = self.pkg("aaaa-libx-1.0-x86_64", "libx", "1.0", {"lib/x": "a"})
+        b = self.pkg("bbbb-libx-1.0-x86_64", "libx", "1.0", {"lib/x": "b"})
+        root = self.pkg("cccc-root-1.0-x86_64", "root", "1.0", {"bin/root": "r"})
+        proc, _, _ = self.plan([], [str(root)], [str(root), str(a), str(b)],
+                               expect_ok=False)
+        self.assertIn("conflicto de identidad", proc.stderr)
+        self.assertIn("libx", proc.stderr)
+
+    def test_candidatos_distintas_versiones_prefiere_mayor(self):
+        old = self.pkg("aaaa-libx-1.0-x86_64", "libx", "1.0", {"lib/x": "old"})
+        new = self.pkg("zzzz-libx-2.0-x86_64", "libx", "2.0", {"lib/x": "new"})
+        root = self.pkg("cccc-root-1.0-x86_64", "root", "1.0", {"bin/root": "r"},
+                        control={"depends": "libx\n"})
+        proc, data, _ = self.plan([], [str(root)], [str(root), str(old), str(new)])
+        self.assertEqual(proc.stderr, "")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(new), selected)
+        self.assertNotIn(str(old), selected)
+
 
 if __name__ == "__main__":
     unittest.main()

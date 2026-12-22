@@ -32,7 +32,7 @@ find "$out" -path "$out/nix-support" -prune -o -type l -print \\
     __PREFIX__/*)
       trel=$(printf '%s' "$target" | sed "s|^__PREFIX__/||")
       if [ -e "$out/$trel" ] || [ -L "$out/$trel" ]; then
-        new=$(realpath -m --relative-to="$(dirname "$link")" "$out/$trel") || exit 1
+        new=$(realpath -ms --relative-to="$(dirname "$link")" "$out/$trel") || exit 1
         tmp="$link.termux-norm.$$"
         ln -sfn -- "$new" "$tmp" && mv -Tf -- "$tmp" "$link" || exit 1
       fi
@@ -40,7 +40,7 @@ find "$out" -path "$out/nix-support" -prune -o -type l -print \\
     /*)
       ;;
     *)
-      norm=$(realpath -m --relative-to="$out" "$(dirname "$link")/$target") || exit 1
+      norm=$(realpath -ms --relative-to="$out" "$(dirname "$link")/$target") || exit 1
       case "$norm" in
         /*|..|../*)
           ;;

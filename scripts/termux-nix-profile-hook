@@ -248,6 +248,11 @@ restore_on_failure() {
     if [ -z "$restored" ]; then
         restored=$(restore_previous_generation "$profile_arg" || true)
     fi
+    if [ -z "$restored" ]; then
+        # Sin generación previa restaurable no se borra el enlace al que
+        # apunta el perfil (dejaría un $profile colgante); solo intermedios.
+        restored=$(resolve_link "$profile_arg" 2>/dev/null || true)
+    fi
     cleanup_new_links "$before_dir" "$before_base" "$restored"
     remove_intermediate_link "$restored"
     return 0
@@ -274,7 +279,7 @@ run_closure_plan() { # helper py profile
     fi
     if [ -n "$prev" ] && [ -f "$prev/manifest.json" ]; then
         if ! "$py" "$helper" snapshot --manifest "$prev/manifest.json" \
-                --out "$prev_snap"; then
+                --out "$prev_snap" --flags; then
             note "no se pudo leer el manifest de la generación previa $prev"
             rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
                 "$plan_file" "$add_file" "$rem_file"
@@ -285,11 +290,11 @@ run_closure_plan() { # helper py profile
     fi
     # Base = entradas previas que siguen activas (con su marca explicit);
     # solicitadas = entradas activas nuevas de esta mutación.
-    awk -F'\t' 'NR==FNR { p[$3]=1; next } ($3 in p)' \
+    awk -F'\t' 'FILENAME==ARGV[1] { p[$3]=1; next } ($3 in p)' \
         "$prev_snap" "$cur_snap" > "$base_file" || {
         rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
             "$plan_file" "$add_file" "$rem_file"; return 1; }
-    awk -F'\t' 'NR==FNR { p[$3]=1; next } !($3 in p) { print $3 }' \
+    awk -F'\t' 'FILENAME==ARGV[1] { p[$3]=1; next } !($3 in p) { print $3 }' \
         "$prev_snap" "$cur_snap" > "$req_file" || {
         rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
             "$plan_file" "$add_file" "$rem_file"; return 1; }
@@ -385,15 +390,6 @@ PY
 # Completa el cierre del perfil (S1) en una sola transacción visible.
 complete_closure() {
     local nix_bin=$1 nix_store=$2 py=$3 profile=$4
-    [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ] || {
-        note "faltan herramientas de Nix/python para completar el cierre"
-        return 1
-    }
-    local helper
-    helper=$(find_closure_helper) || {
-        note "falta termux-nix-closure.py; no se puede verificar el perfil"
-        return 1
-    }
     local p old_link old_abs before_dir before_base f bn target old_path
     old_link=$(readlink "$profile" 2>/dev/null || true)
     old_abs=$(resolve_link "$profile" 2>/dev/null || true)
@@ -403,6 +399,17 @@ complete_closure() {
     for f in "$before_dir/$before_base"-*-link; do
         [ -L "$f" ] && before_links[${f##*/}]=1
     done
+    if ! { [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ]; }; then
+        note "faltan herramientas de Nix/python para completar el cierre"
+        restore_on_failure
+        return 1
+    fi
+    local helper
+    if ! helper=$(find_closure_helper); then
+        note "falta termux-nix-closure.py; no se puede verificar el perfil"
+        restore_on_failure
+        return 1
+    fi
     local prev_snap=$STATE_DIR/.hook-prev.$$
     : > "$prev_snap"
     if ! run_closure_plan "$helper" "$py" "$profile"; then

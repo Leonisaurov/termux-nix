@@ -308,12 +308,17 @@ if timeout 30 "$PREFIX/bin/git" --version >/dev/null 2>&1; then ok "git --versio
 if timeout 30 "$PREFIX/bin/rg" --version >/dev/null 2>&1; then ok "rg --version"; else bad "rg --version"; fi
 # Fish está en las semillas: se retira y se reañade por Nix nativo para
 # exponer la colisión flex 2.7.24/2.7.23 (E2) mediante el hook.
-if json_has_pkg "$(profile_json)" fish; then
+prof_json=$(profile_json || true)
+if [ -n "$prof_json" ] && json_has_pkg "$prof_json" fish; then
     if run_pkg 300 remove fish > "$LOGS/remove-fish.log" 2>&1; then
         ok "pkg remove fish (para probar alta nativa)"
     else
         bad "pkg remove fish"; tail -n 20 "$LOGS/remove-fish.log" || true
     fi
+elif [ -n "$prof_json" ]; then
+    bad "perfil sin fish esperado tras bootstrap (no se omite prueba E2)"
+else
+    bad "no se pudo leer el perfil JSON para comprobar fish"
 fi
 if run_nix 1800 profile add --profile "$PROFILE" termux#fish \
         > "$LOGS/nix-profile-add-fish.log" 2>&1; then
@@ -377,7 +382,7 @@ import json, sys
 try: d = json.load(open(sys.argv[1]))
 except Exception: raise SystemExit(1)
 ids = {e.get("from", {}).get("id") for e in d.get("flakes", [])}
-need = {"termux", "templates", "p0-custom",
+need = {"termux", "templates",
         "termux-glibc", "termux-x11", "termux-root", "termux-tur",
         "termux-tur-on-device", "termux-tur-continuous",
         "termux-tur-multilib", "termux-tur-hacking", "termux-tur-nightly"}
@@ -393,7 +398,7 @@ for fid in need:
                 sys.stderr.write("id sin path: %s\n" % fid); raise SystemExit(1)
 PY
 then
-    ok "flake-registry global conserva termux/templates/fuentes y alias de usuario"
+    ok "flake-registry global conserva termux/templates/fuentes (alias p0-custom vive en registro user)"
 else
     bad "flake-registry incompleto tras pkg update"
     python3 -m json.tool "$reg_json" 2>/dev/null | head -40 || true
@@ -450,7 +455,7 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 ids = {e.get("from", {}).get("id") for e in d.get("flakes", [])}
 assert "termux-x11" not in ids, ids
-assert {"termux", "templates", "p0-custom", "termux-glibc", "termux-root"} <= ids, ids
+assert {"termux", "templates", "termux-glibc", "termux-root"} <= ids, ids
 PY
 then
     ok "disable termux-x11: solo retira ese ID (resto y alias conservados)"

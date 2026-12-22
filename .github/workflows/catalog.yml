@@ -279,7 +279,7 @@ jobs:
           sudo mkdir -p "$PREFIX/bin"
           sudo chown -R "$(id -u):$(id -g)" /data/data
           for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
-                      grep tar xz gzip env ls mv chmod touch; do
+                      grep tar xz gzip env ls mv chmod touch sort readlink realpath; do
             src=$(type -P "$tool" || true)
             [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
           done

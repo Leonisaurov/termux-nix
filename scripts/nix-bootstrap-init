@@ -89,18 +89,27 @@ env_get() {
 }
 
 do_rollback() {
-    local config_backup sys_config_backup profile_existed profile_before
+    local config_backup sys_config_backup main_created sys_created profile_existed profile_before
     [ -f "$JOURNAL" ] || die "no hay journal de bootstrap en $JOURNAL"
     config_backup=$(journal_get config_backup || true)
+    main_created=$(journal_get main_created || true)
     if [ -n "$config_backup" ] && [ -f "$config_backup" ]; then
         cp -p "$config_backup" "$CONF_DIR/nix.conf"
         note "nix.conf restaurado desde $config_backup"
+    elif [ "$main_created" = 1 ]; then
+        rm -f "$CONF_DIR/nix.conf"
+        note "nix.conf creado por bootstrap retirado"
     fi
     sys_config_backup=$(journal_get sys_config_backup || true)
+    sys_created=$(journal_get sys_created || true)
     if [ -n "$sys_config_backup" ] && [ -f "$sys_config_backup" ]; then
         mkdir -p "$PREFIX/etc/nix"
         cp -p "$sys_config_backup" "$PREFIX/etc/nix/nix.conf"
         note "nix.conf (sysconfdir) restaurado desde $sys_config_backup"
+    elif [ "$sys_created" = 1 ]; then
+        rm -f "$PREFIX/etc/nix/nix.conf"
+        rm -rf "$PREFIX/etc/nix" 2>/dev/null || true
+        note "nix.conf (sysconfdir) creado por bootstrap retirado"
     fi
     profile_existed=$(journal_get profile_existed || printf '1\n')
     if [ "$profile_existed" = 0 ]; then
@@ -180,39 +189,85 @@ write_config() {
         printf 'http-connections = 2\n'
     } > "$want"
 
-    local main_same=0 sys_same=0
-    [ -f "$main" ] && cmp -s "$want" "$main" && main_same=1
-    [ -f "$sys" ] && cmp -s "$want" "$sys" && sys_same=1
+    local main_same=0 sys_same=0 main_existed=0 sys_existed=0
+    local bk_main='' bk_sys=''
+    [ -f "$main" ] && main_existed=1
+    [ -f "$sys" ] && sys_existed=1
+    [ "$main_existed" -eq 1 ] && cmp -s "$want" "$main" && main_same=1
+    [ "$sys_existed" -eq 1 ] && cmp -s "$want" "$sys" && sys_same=1
     if [ "$main_same" -eq 1 ] && [ "$sys_same" -eq 1 ]; then
         rm -f "$want"
         note "nix.conf ya está al día en ambas rutas"
         return 0
     fi
-    if { [ -f "$main" ] && [ "$main_same" -eq 0 ]; } \
-            || { [ -f "$sys" ] && [ "$sys_same" -eq 0 ]; }; then
+    if { [ "$main_existed" -eq 1 ] && [ "$main_same" -eq 0 ]; } \
+            || { [ "$sys_existed" -eq 1 ] && [ "$sys_same" -eq 0 ]; }; then
         if [ "$FORCE" -ne 1 ]; then
             rm -f "$want"
             die "nix.conf existe y difiere; usa --force para reemplazarlo"
         fi
-        if [ -f "$main" ] && [ "$main_same" -eq 0 ]; then
-            cp -p "$main" "$STATE_DIR/nix.conf.before"
-            journal_add "config_backup=$STATE_DIR/nix.conf.before"
+        # Copias únicas: no sobrescribir backups referenciados por journals
+        # de bootstraps anteriores.
+        if [ "$main_existed" -eq 1 ] && [ "$main_same" -eq 0 ]; then
+            bk_main=$(mktemp "$STATE_DIR/nix.conf.before.XXXXXX") \
+                || { rm -f "$want"; die "no se pudo crear backup de $main"; }
+            cp -p "$main" "$bk_main" || { rm -f "$want" "$bk_main"; die "no se pudo respaldar $main"; }
         fi
-        if [ -f "$sys" ] && [ "$sys_same" -eq 0 ]; then
-            cp -p "$sys" "$STATE_DIR/nix.conf.sys.before"
-            journal_add "sys_config_backup=$STATE_DIR/nix.conf.sys.before"
+        if [ "$sys_existed" -eq 1 ] && [ "$sys_same" -eq 0 ]; then
+            bk_sys=$(mktemp "$STATE_DIR/nix.conf.sys.before.XXXXXX") \
+                || { rm -f "$want" "$bk_main"; die "no se pudo crear backup de $sys"; }
+            cp -p "$sys" "$bk_sys" || { rm -f "$want" "$bk_sys" "$bk_main"; die "no se pudo respaldar $sys"; }
         fi
     fi
-    local tmp_sys=$sys.new.$$
+    local tmp_sys=$PREFIX/etc/nix/.nix.conf.new.$$
+    local tmp_main=$CONF_DIR/.nix.conf.new.$$
+    if ! cp "$want" "$tmp_sys" || ! cp "$want" "$tmp_main"; then
+        rm -f "$want" "$tmp_sys" "$tmp_main"
+        [ -n "$bk_main" ] && rm -f "$bk_main"
+        [ -n "$bk_sys" ] && rm -f "$bk_sys"
+        die "no se pudo preparar nix.conf temporal"
+    fi
+    rm -f "$want"
     if [ "$sys_same" -eq 0 ]; then
-        cp "$want" "$tmp_sys" && mv -f "$tmp_sys" "$sys" || {
-            rm -f "$want" "$tmp_sys"; die "no se pudo escribir $sys"
+        mv -f "$tmp_sys" "$sys" || {
+            rm -f "$tmp_sys" "$tmp_main"
+            [ -n "$bk_main" ] && rm -f "$bk_main"
+            [ -n "$bk_sys" ] && rm -f "$bk_sys"
+            die "no se pudo escribir $sys"
         }
+    else
+        rm -f "$tmp_sys"
     fi
     if [ "$main_same" -eq 0 ]; then
-        mv -f "$want" "$main" || { rm -f "$want"; die "no se pudo escribir $main"; }
+        if ! mv -f "$tmp_main" "$main"; then
+            rm -f "$tmp_main"
+            # Revertir sys para no dejar configs desincronizadas.
+            if [ -n "$bk_sys" ]; then
+                cp -p "$bk_sys" "$sys" || true
+            elif [ "$sys_existed" -eq 0 ]; then
+                rm -f "$sys"
+            fi
+            [ -n "$bk_main" ] && rm -f "$bk_main"
+            [ -n "$bk_sys" ] && rm -f "$bk_sys"
+            die "no se pudo escribir $main"
+        fi
     else
-        rm -f "$want"
+        rm -f "$tmp_main"
+    fi
+    # Journal solo tras completar ambas escrituras.
+    if [ "$main_same" -eq 0 ]; then
+        if [ -n "$bk_main" ]; then
+            journal_add "config_backup=$bk_main"
+        else
+            journal_add "main_created=1"
+        fi
+    fi
+    if [ "$sys_same" -eq 0 ]; then
+        if [ -n "$bk_sys" ]; then
+            journal_add "sys_config_backup=$bk_sys"
+        else
+            journal_add "sys_created=1"
+        fi
     fi
     note "nix.conf sincronizado en $main y $sys"
 }

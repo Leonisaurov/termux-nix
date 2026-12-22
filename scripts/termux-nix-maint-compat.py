@@ -351,19 +351,28 @@ def supported_versions() -> list[tuple[int, int]]:
 def parse_vrange(value: str):
     if value in ("", "-"):
         return (None, None)
-    m = re.match(r"^(-)?(\d)\.(\d+)(?:-(\d)\.(\d+)?)?$", value)
+    # Formas de debpython: X.Y, X.Y-, X.Y-Z.W, -Z.W (límites abiertos).
+    if value.startswith("-"):
+        m = re.match(r"^-(\d)\.(\d+)$", value)
+        if not m:
+            raise ValueError("version range is invalid: %s" % value)
+        hi = (int(m.group(1)), int(m.group(2)))
+        if hi < (0, 0):
+            raise ValueError("version range is invalid: %s" % value)
+        return (None, hi)
+    m = re.match(r"^(\d)\.(\d+)(?:-(.*))?$", value)
     if not m:
         raise ValueError("version range is invalid: %s" % value)
-    if m.group(1):
-        if m.group(5) is None:
-            raise ValueError("version range is invalid: %s" % value)
-        return (None, (int(m.group(4)), int(m.group(5))))
-    left = (int(m.group(2)), int(m.group(3)))
+    left = (int(m.group(1)), int(m.group(2)))
     if "-" not in value:
         return (left, left)
-    if m.group(4) is None:
+    tail = m.group(3)
+    if tail == "":
         return (left, None)
-    right = (int(m.group(4)), int(m.group(5)))
+    m2 = re.match(r"^(\d)\.(\d+)$", tail)
+    if not m2:
+        raise ValueError("version range is invalid: %s" % value)
+    right = (int(m2.group(1)), int(m2.group(2)))
     if left > right:
         raise ValueError("version range is invalid: %s" % value)
     return (left, right)
@@ -387,7 +396,7 @@ def requested_versions(vrange: str | None, prog: str,
     if lo is None and hi is None:
         rng = list(sup)
     elif lo == hi:
-        rng = [lo] if lo in sup or vrange else []
+        rng = [lo] if lo in sup else []
     else:
         minv = lo or (0, 0)
         maxv = hi or (99, 99)
@@ -498,9 +507,6 @@ def resolve_py_files(opts: dict, prog: str, for_clean: bool,
     return result
 
 def _cfile_for(target: str, ver: tuple[int, int], optimize: int) -> str:
-    cur = (sys.version_info.major, sys.version_info.minor)
-    if ver == cur:
-        return importlib.util.cache_from_source(target)
     d = os.path.dirname(target)
     stem = os.path.basename(target)
     if stem.endswith(".py"):
@@ -619,12 +625,26 @@ def _clean_one(target: str, magic_tag=None) -> int:
     if os.path.isdir(pycache) and not under_store(pycache):
         if magic_tag:
             pattern = os.path.join(glob.escape(pycache),
-                                   "%s.%s.py[co]" % (glob.escape(stem),
-                                                     glob.escape(magic_tag)))
+                                   "%s.%s*.[op]y[co]" % (
+                                       glob.escape(stem),
+                                       glob.escape(magic_tag)))
         else:
             pattern = os.path.join(glob.escape(pycache),
                                    "%s.*.py[co]" % glob.escape(stem))
-        for f in sorted(glob.glob(pattern)):
+        matched = sorted(glob.glob(pattern))
+        if magic_tag:
+            # Incluye optimizados (mod.cpython-314.opt-1.pyc), que el patrón
+            # glob de py[co] clásico no capturaba.
+            for f in sorted(glob.glob(os.path.join(
+                    glob.escape(pycache), "%s.*.py[co]"
+                    % glob.escape(stem)))):
+                base = os.path.basename(f)
+                if (base.startswith(stem + "." + magic_tag + ".")
+                        or base.startswith(stem + "." + magic_tag + ".opt-")) \
+                        and f not in matched:
+                    matched.append(f)
+            matched.sort()
+        for f in matched:
             if os.path.islink(f) or under_store(f):
                 continue
             try:
@@ -850,6 +870,8 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
                                            info.get("arch") or "")))
         return 0
     if not pkgs:
+        if op == "S":
+            die(prog, "falta un patrón para -S/--search", 2)
         pkgs = ["."]
     rc = 0
     for name in pkgs:
@@ -871,6 +893,7 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
                 for rel in package_files(packages[pname]["pkgdir"]):
                     path = prefix_path(rel)
                     if fnmatch.fnmatchcase(path, pat) or path == pat \
+                            or pat in path \
                             or (not any(ch in pat for ch in "*?[") and
                                 path.startswith(pat.rstrip("/") + "/")):
                         found.append((pname, path))

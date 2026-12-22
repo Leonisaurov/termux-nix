@@ -2025,16 +2025,16 @@ write_maint_shims() {
             break
         fi
     done
-    if [ -z "$helper_src" ]; then
-        note "aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento"
-        return 0
-    fi
     for name in py3compile py3clean dpkg dpkg-query; do
         case " ${PROTECTED[*]} " in
             *" $PREFIX/bin/$name "*) ;;
             *) PROTECTED+=("$PREFIX/bin/$name") ;;
         esac
     done
+    if [ -z "$helper_src" ]; then
+        note "aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento"
+        return 0
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         return 0
     fi

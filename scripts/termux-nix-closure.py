@@ -753,10 +753,9 @@ def plan_closure(args):
                     f"conflicto de identidad: {name} {e.version} tiene "
                     f"instancias no equivalentes ({b.path} y {e.path})")
                 conflict = True
-        if not conflict or True:
-            # Se conserva la raíz aunque haya error para diagnóstico; el
-            # retorno 1 impide aplicar cualquier plan con errores.
-            fixed[name] = e
+        # Se conserva la raíz aunque haya error para diagnóstico; el
+        # retorno 1 impide aplicar cualquier plan con errores.
+        fixed[name] = e
 
     # 2) Resto de entradas previas (explicitas o dependencias automáticas).
     for b in base_s1:
@@ -805,8 +804,32 @@ def plan_closure(args):
                 continue
             uniq.append(e)
         alt_by_name[name] = uniq
-        if name not in fixed:
-            choices[name] = uniq[0]
+        # Misma versión/canal con payload no equivalente entre candidatos:
+        # no se elige una representación arbitraria.
+        for i, ea in enumerate(uniq):
+            for eb in uniq[i + 1:]:
+                if ea.version == eb.version and ea.channel == eb.channel:
+                    errors.append(
+                        f"conflicto de identidad: {name} {ea.version} tiene "
+                        f"instancias no equivalentes ({ea.path} y {eb.path})")
+        if name not in fixed and uniq:
+            # Preferencia determinista: mayor versión (nunca la más antigua
+            # por orden léxico del store path); empate resuelto por path.
+            best = uniq[0]
+            for cand in uniq[1:]:
+                if cand.channel != best.channel:
+                    errors.append(
+                        f"conflicto de versión/procedencia (ABI/procedencia "
+                        f"incompatible): {name} presenta candidatos en canales "
+                        f"distintos ({best.version} [{best.channel}] "
+                        f"{best.path} y {cand.version} [{cand.channel}] "
+                        f"{cand.path})")
+                    continue
+                if cmpv(cand.version, best.version) > 0 \
+                        or (cmpv(cand.version, best.version) == 0
+                            and cand.path < best.path):
+                    best = cand
+            choices[name] = best
 
     # Misma versión/canal pero payload no equivalente: no se elige en
     # silencio una representación distinta (solo las equivalentes se dedup).
@@ -867,10 +890,10 @@ def plan_closure(args):
                     for cand in alt_by_name.get(dep, []):
                         if not entry_has_provide(cand, dep, op, ver):
                             continue
-                        if any(x.path != cand.path and x.name == cand.name
-                               and conflict_pair(cand, x) or
-                               conflict_pair(x, cand)
-                               for x in sel_entries if x.name != cand.name):
+                        if any((conflict_pair(cand, x)
+                                or conflict_pair(x, cand))
+                               for x in sel_entries
+                               if x.name != cand.name):
                             continue
                         if dep in fixed:
                             old = fixed[dep]
