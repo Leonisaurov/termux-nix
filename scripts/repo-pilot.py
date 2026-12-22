@@ -698,8 +698,8 @@ def export_catalog(plan_path: Path, done_file: Path, out_path: Path,
     }
 
 
-def _default_nix_text() -> str:
-    """Texto de receta v1 del conversor (identidad histórica de main)."""
+def _default_nix_text(recipe_version: int = 1) -> str:
+    """Texto de receta del conversor (v1 histórica; v2/v3 opt-in)."""
     import importlib.util
     path = Path(__file__).resolve().with_name("termux-apt-to-nix.py")
     spec = importlib.util.spec_from_file_location("termux_apt_to_nix", path)
@@ -707,7 +707,13 @@ def _default_nix_text() -> str:
         raise PilotError(f"no se pudo cargar {path}")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.DEFAULT_NIX
+    if int(recipe_version) == 3:
+        return mod.DEFAULT_NIX_V3
+    if int(recipe_version) == 2:
+        return mod.DEFAULT_NIX_V2
+    if int(recipe_version) == 1:
+        return mod.DEFAULT_NIX
+    raise PilotError(f"recipe_version no soportada: {recipe_version!r}")
 
 
 def _pkg_identity(pkg: dict) -> tuple:
@@ -932,6 +938,15 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
             if dep not in combined:
                 raise PilotError(
                     f"{name}: dependencia {dep!r} ausente del manifiesto piloto")
+    recipe_versions = {int(p.get("recipe_version", 1))
+                       for p in combined.values() if isinstance(p, dict)}
+    if len(recipe_versions) > 1:
+        raise PilotError(
+            f"recetas mezcladas en el manifiesto combinado: "
+            f"{sorted(recipe_versions)}")
+    recipe_version = next(iter(recipe_versions), 1)
+    if recipe_version not in (1, 2, 3):
+        raise PilotError(f"recipe_version no soportada: {recipe_version!r}")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest_text = json.dumps(combined, indent=2, sort_keys=True) + "\n"
@@ -939,7 +954,7 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
     tmp.write_text(manifest_text, encoding="utf-8")
     os.replace(tmp, out_dir / "packages.json")
     tmp_nix = out_dir / f".default.nix.tmp.{os.getpid()}"
-    tmp_nix.write_text(_default_nix_text(), encoding="utf-8")
+    tmp_nix.write_text(_default_nix_text(recipe_version), encoding="utf-8")
     os.replace(tmp_nix, out_dir / "default.nix")
     report = {
         "schema": 1,
@@ -954,7 +969,7 @@ def build_manifest(catalog_dir: Path, plan_path: Path, out_dir: Path) -> dict:
         "cross_sources": sorted({it[0] for it in cross_items}),
         "collisions": sorted(collisions),
         "total": len(combined),
-        "recipe_version": 1,
+        "recipe_version": recipe_version,
         "sha256": hashlib.sha256(manifest_text.encode()).hexdigest(),
     }
     (out_dir / "manifest-report.json").write_text(

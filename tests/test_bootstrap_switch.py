@@ -111,6 +111,11 @@ next_generation() {
 }
 case "$mode" in
   install)
+    # set_profile_paths crea un perfil temporal con exactamente los paths
+    # deseados; en Nix real ese perfil no hereda los anteriores.
+    case "$profile" in
+      */profile-new) : > "$FAKE_STATE/installed" ;;
+    esac
     for p in "${names[@]}"; do
       n=$(basename "$p"); n=${n#*-}
       printf '%s\t%s\n' "$n" "$p" >> "$FAKE_STATE/installed"
@@ -332,14 +337,23 @@ class SwitchTests(ScriptTest):
 
 
 class PkgFrontendBase(ScriptTest):
+    def _store_meta(self, path, pkg, version):
+        meta = Path(path) / "nix-support"
+        meta.mkdir(parents=True, exist_ok=True)
+        (meta / "termux-meta").write_text(
+            f"pkg={pkg}\nversion={version}\narch=x86_64\n")
+
     def setUp(self):
         super().setUp()
         self.catalog = self.nix_root / "etc" / "catalog.tsv"
         self.catalog.parent.mkdir(parents=True)
-        self.hello = "/data/data/com.termux/files/usr/nix/store/" \
-                     "k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64"
-        self.bash = "/data/data/com.termux/files/usr/nix/store/" \
-                    "m1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6-termux-bash-5.3-1-x86_64"
+        self.nix_root.joinpath("store").mkdir(parents=True, exist_ok=True)
+        self.hello = str(self.nix_root / "store" /
+                         "k6n3wgpcqzwbwsk6sqxhbb6na2jybxcb-termux-hello-2.12.3-1-x86_64")
+        self.bash = str(self.nix_root / "store" /
+                        "m1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6-termux-bash-5.3-1-x86_64")
+        self._store_meta(self.hello, "hello", "2.12.3-1")
+        self._store_meta(self.bash, "bash", "5.3-1")
         self.catalog.write_text(f"hello\t2.12.3-1\t{self.hello}\n"
                                 f"bash\t5.3-1\t{self.bash}\n")
         self._tool("nix-env", FAKE_NIX_ENV_TXN)
@@ -414,8 +428,9 @@ class PkgFrontendTests(PkgFrontendBase):
 
     def test_upgrade_replaces_with_catalog_version(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
-        newer = "/data/data/com.termux/files/usr/nix/store/" \
-                "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-termux-hello-2.13.0-1-x86_64"
+        newer = str(self.nix_root / "store" /
+                    "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-termux-hello-2.13.0-1-x86_64")
+        self._store_meta(newer, "hello", "2.13.0-1")
         self.catalog.write_text(f"hello\t2.13.0\t{newer}\n"
                                 f"bash\t5.3-1\t{self.bash}\n")
         self.run_script(TERMUX_NIX, "pkg", "upgrade")

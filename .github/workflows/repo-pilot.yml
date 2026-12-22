@@ -47,6 +47,10 @@ on:
         description: "Reintento de fallidos: none, failed (backoff vencido) o permanent (incluye permanentes)"
         type: string
         default: "none"
+      recipe_version:
+        description: "Receta de conversión (opt-in): 1 (histórica), 2 (mv) o 3 (v3 normaliza symlinks)"
+        type: string
+        default: "1"
   # Llamable desde repo-sync.yml (lote acotado de una fuente/arch por vez).
   # Mismos ids/tipos que workflow_dispatch para que `inputs.*` sea idéntico.
   workflow_call:
@@ -100,6 +104,11 @@ on:
         required: false
         type: string
         default: "none"
+      recipe_version:
+        description: "Receta de conversión opt-in (1/2/3)"
+        required: false
+        type: string
+        default: "1"
     secrets:
       TERMUX_CACHE_SECRET_KEY:
         required: false
@@ -131,6 +140,10 @@ jobs:
           case "${{ inputs.mode }}" in
             gate|full) ;;
             *) echo "mode inválido: ${{ inputs.mode }} (gate|full)" >&2; exit 1 ;;
+          esac
+          case "${{ inputs.recipe_version }}" in
+            1|2|3) ;;
+            *) echo "recipe_version inválida: ${{ inputs.recipe_version }} (1|2|3)" >&2; exit 1 ;;
           esac
           python3 scripts/repo-sources.py validate
           src=$(python3 - "${{ inputs.gate }}" <<'PY'
@@ -164,7 +177,8 @@ jobs:
             --source "$sources" > validate.json
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
-            --source "$sources" --out-dir catalog
+            --source "$sources" --out-dir catalog \
+            --recipe-version "${{ inputs.recipe_version }}"
       - name: Plan de cierre del gate
         run: |
           set -euo pipefail
@@ -276,7 +290,8 @@ jobs:
             --source "$sources" > validate.json
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
-            --source "$sources" --out-dir catalog
+            --source "$sources" --out-dir catalog \
+            --recipe-version "${{ inputs.recipe_version }}"
           plan_args=(--catalog-dir catalog --gate "${{ inputs.gate }}" --arch "$arch" \
             --out plan.json --json)
           [ "${{ inputs.mode }}" = full ] && plan_args+=(--full)
@@ -439,7 +454,7 @@ jobs:
           )
           conv_rev=$(python3 scripts/termux-apt-to-nix.py --semantics-rev)
           seed_args=(seed --plan plan.json --manifest manifest/packages.json \
-            --arch "$arch" --converter-rev "$conv_rev" --recipe-version 1 \
+            --arch "$arch" --converter-rev "$conv_rev" --recipe-version "${{ inputs.recipe_version }}" \
             --out-dir out "${inv_args[@]}" "${upstream_args[@]}")
           [ -z "$prev_done" ] || seed_args+=(--prev-done "$prev_done")
           [ -z "$prev_state" ] || seed_args+=(--prev-state "$prev_state")
@@ -535,6 +550,7 @@ jobs:
           fi
           "${time_cmd[@]}" scripts/build-catalog.sh \
             --arch "$arch" \
+            --recipe-version "${{ inputs.recipe_version }}" \
             --manifest-dir manifest \
             --out-dir out \
             --done-file out/catalog-done-$arch.tsv \

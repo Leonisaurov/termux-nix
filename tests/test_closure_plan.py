@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""P0.A: planificador común S1 (resolución de proveedores antes de mutar)."""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLAN = ROOT / "scripts" / "termux-nix-closure.py"
+PREFIX = "/data/data/com.termux/files/usr"
+
+
+class ClosurePlanTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.store = self.base / "store"
+        self.store.mkdir()
+        self.catalog = self.base / "catalog.tsv"
+
+    def pkg(self, dirname, name, version, files=None, *, meta_pkg=None,
+            arch="x86_64", sha="", url="", control=None):
+        path = self.store / dirname
+        (path / "nix-support").mkdir(parents=True, exist_ok=True)
+        (path / "nix-support" / "termux-meta").write_text(
+            f"pkg={meta_pkg or name}\nversion={version}\narch={arch}\n"
+            f"url={url}\nsha256={sha}\n")
+        for rel, body in (files or {name: f"#!/bin/sh\necho {name}\n"}).items():
+            f = path / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(body)
+        for kind, body in (control or {}).items():
+            c = path / "nix-support" / "control"
+            c.mkdir(parents=True, exist_ok=True)
+            (c / kind).write_text(body)
+        return path
+
+    def plan(self, base_rows, requested, closure, expect_ok=True):
+        f_base = self.base / "base.tsv"
+        f_req = self.base / "req.txt"
+        f_clo = self.base / "clo.txt"
+        f_out = self.base / "plan.json"
+        f_base.write_text("".join(
+            "%s\t%s\t%s%s\n" % (n, v, p, "" if flag is None else "\t" + str(flag))
+            for n, v, p, flag in base_rows))
+        f_req.write_text("".join(p + "\n" for p in requested))
+        f_clo.write_text("".join(p + "\n" for p in closure))
+        proc = subprocess.run(
+            [sys.executable, str(PLAN), "plan", "--prefix", PREFIX,
+             "--store", str(self.store), "--catalog", str(self.catalog),
+             "--base", str(f_base), "--requested-file", str(f_req),
+             "--closure-file", str(f_clo), "--out", str(f_out)],
+            capture_output=True, text=True)
+        if expect_ok:
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+        else:
+            self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        data = json.loads(f_out.read_text()) if f_out.exists() else {}
+        return proc, data, f_out
+
+    def test_e5_misma_version_payload_equivalente_no_duplica(self):
+        # Mismo .deb/version/sha/canal; solo cambia nix-support/termux-deps
+        # (caso real E5 termux-tools -> curl distinto): no se añade el duplicado.
+        a = self.pkg("aaaa-termux-tools-1.46.0-aarch64", "termux-tools",
+                     "1.46.0", {"bin/chsh": "#!/bin/sh\nid\n"},
+                     arch="aarch64", sha="same", url="https://example/tools.deb")
+        (a / "nix-support" / "termux-deps").write_text("/store/hashCurlA\n")
+        b = self.pkg("bbbb-termux-tools-1.46.0-aarch64", "termux-tools",
+                     "1.46.0", {"bin/chsh": "#!/bin/sh\nid\n"},
+                     arch="aarch64", sha="same", url="https://example/tools.deb")
+        (b / "nix-support" / "termux-deps").write_text("/store/hashCurlB\n")
+        root = self.pkg("cccc-root-1.0-aarch64", "root", "1.0", arch="aarch64")
+        proc, data, _ = self.plan(
+            [("termux-tools", "1.46.0", str(a), 1)],
+            [str(root)], [str(root), str(a), str(b)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["add"], [])
+        self.assertEqual(data["remove"], [])
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(a), selected)
+        self.assertIn(str(root), selected)
+        self.assertNotIn(str(b), selected)
+        self.assertTrue(any(s["path"] == str(b) for s in data["skipped"]))
+
+    def test_e2_libsodium_mas_nueva_satisface_dependencia(self):
+        new = self.pkg("cccc-libsodium-1.0.23-aarch64", "libsodium", "1.0.23",
+                       {"lib/libsodium.so": "new"}, arch="aarch64")
+        old = self.pkg("dddd-libsodium-1.0.22-1-aarch64", "libsodium", "1.0.22-1",
+                       {"lib/libsodium.so": "old"}, arch="aarch64")
+        vim = self.pkg("eeee-vim-9.1-aarch64", "vim", "9.1",
+                       {"bin/vim": "vim"}, arch="aarch64",
+                       control={"depends": "libsodium (>= 1.0.18)\n"})
+        proc, data, _ = self.plan(
+            [("libsodium", "1.0.23", str(new), 1)],
+            [str(vim)], [str(vim), str(old), str(new)])
+        self.assertEqual(proc.stderr, "")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(new), selected)
+        self.assertIn(str(vim), selected)
+        self.assertNotIn(str(old), selected)
+        self.assertEqual(data["add"], [])
+
+    def test_e2_flex_viejo_omitido_con_mayor_activo(self):
+        new = self.pkg("aaaa-flex-2.7.24-aarch64", "flex", "2.7.24",
+                       {"bin/flex": "new"}, arch="aarch64")
+        old = self.pkg("bbbb-flex-2.7.23-aarch64", "flex", "2.7.23",
+                       {"bin/flex": "old"}, arch="aarch64")
+        fish = self.pkg("cccc-fish-4.0-aarch64", "fish", "4.0",
+                        {"bin/fish": "fish"}, arch="aarch64",
+                        control={"depends": "flex\n"})
+        proc, data, _ = self.plan(
+            [("flex", "2.7.24", str(new), 1)], [str(fish)],
+            [str(fish), str(old), str(new)])
+        self.assertEqual(proc.stderr, "")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertNotIn(str(old), selected)
+        self.assertEqual(data["add"], [])
+
+    def test_dependencia_exacta_incompatible_rechaza_con_cadena(self):
+        old = self.pkg("aaaa-libfoo-1.0-x86_64", "libfoo", "1.0",
+                       {"lib/libfoo.so": "old"})
+        new = self.pkg("bbbb-libfoo-2.0-x86_64", "libfoo", "2.0",
+                       {"lib/libfoo.so": "new"})
+        app = self.pkg("cccc-app-1.0-x86_64", "app", "1.0",
+                       {"bin/app": "app"},
+                       control={"depends": "libfoo (= 2.0)\n"})
+        proc, data, _ = self.plan(
+            [("libfoo", "1.0", str(old), 1)], [str(app)],
+            [str(app), str(new), str(old)], expect_ok=False)
+        self.assertIn("dependencia:", proc.stderr)
+        self.assertIn("libfoo", proc.stderr)
+        self.assertIn("1.0", proc.stderr)
+        self.assertTrue(data.get("errors"))
+
+    def test_dependencia_automatica_no_explicita_puede_actualizarse(self):
+        old = self.pkg("aaaa-libfoo-1.0-x86_64", "libfoo", "1.0",
+                       {"lib/libfoo.so": "old"})
+        new = self.pkg("bbbb-libfoo-2.0-x86_64", "libfoo", "2.0",
+                       {"lib/libfoo.so": "new"})
+        app = self.pkg("cccc-app-1.0-x86_64", "app", "1.0",
+                       {"bin/app": "app"},
+                       control={"depends": "libfoo (>= 2.0)\n"})
+        proc, data, _ = self.plan(
+            [("libfoo", "1.0", str(old), 0)], [str(app)],
+            [str(app), str(new), str(old)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["add"], [str(new)])
+        self.assertEqual(data["remove"], [str(old)])
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(new), selected)
+        self.assertNotIn(str(old), selected)
+
+    def test_misma_version_payload_distinto_rechaza(self):
+        active = self.pkg("aaaa-termux-tools-1.46-aarch64", "termux-tools",
+                          "1.46", {"bin/chsh": "uno"}, arch="aarch64",
+                          sha="same", url="https://example/tools.deb")
+        other = self.pkg("bbbb-termux-tools-1.46-aarch64", "termux-tools",
+                         "1.46", {"bin/chsh": "dos"}, arch="aarch64",
+                         sha="same", url="https://example/tools.deb")
+        root = self.pkg("cccc-root-1.0-aarch64", "root", "1.0", arch="aarch64")
+        proc, data, _ = self.plan(
+            [("termux-tools", "1.46", str(active), 1)], [str(root)],
+            [str(root), str(other)], expect_ok=False)
+        self.assertIn("conflicto de identidad", proc.stderr)
+
+    def test_solicitados_mismo_nombre_canal_distinto_rechaza_abi(self):
+        a = self.pkg("aaaa-foo-1.0-bionic", "foo", "1.0", {"bin/foo": "a"},
+                     url="https://packages-cf.termux.dev/apt/termux-main/foo.deb")
+        b = self.pkg("bbbb-foo-2.0-glibc", "foo", "2.0", {"bin/foo": "b"},
+                     url="https://packages-cf.termux.dev/apt/termux-glibc/foo.deb")
+        proc, _, _ = self.plan([], [str(a), str(b)], [str(a), str(b)],
+                               expect_ok=False)
+        self.assertIn("conflicto de versión/procedencia", proc.stderr)
+        self.assertIn("ABI/procedencia incompatible", proc.stderr)
+
+    def test_colision_de_archivos_entre_seleccionados_rechaza(self):
+        alpha = self.pkg("aaaa-alpha-1.0-x86_64", "alpha", "1.0",
+                         {"bin/shared": "alpha"})
+        beta = self.pkg("bbbb-beta-1.0-x86_64", "beta", "1.0",
+                        {"bin/shared": "beta"})
+        proc, _, _ = self.plan(
+            [("alpha", "1.0", str(alpha), 1)], [str(beta)], [str(beta)],
+            expect_ok=False)
+        self.assertIn("conflicto de archivos", proc.stderr)
+        self.assertIn("shared", proc.stderr)
+
+    def test_e2_actualizacion_automatica_sin_explicito_vs_eliminacion(self):
+        # Misma versión canal: si el activo es dependencia automática (flag 0)
+        # y el cierre trae una instancia equivalente, se conserva el activo
+        # (no se añade); si es un root explícito tampoco se duplica.
+        a = self.pkg("aaaa-libx-1.0-x86_64", "libx", "1.0", {"lib/x": "x"})
+        b = self.pkg("bbbb-libx-1.0-x86_64", "libx", "1.0", {"lib/x": "x"})
+        root = self.pkg("cccc-root-1.0-x86_64", "root", "1.0", {"bin/root": "r"})
+        proc, data, _ = self.plan(
+            [("libx", "1.0", str(a), 0)], [str(root)],
+            [str(root), str(b)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["add"], [])
+        self.assertEqual(data["remove"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

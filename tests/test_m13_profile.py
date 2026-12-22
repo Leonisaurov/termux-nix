@@ -829,6 +829,76 @@ class PkgModernTests(ModernBase):
                          [str(hello2)])
 
 
+class ClosurePlanIntegrationTests(ModernBase):
+    """P0.A: E2/E5 resueltos antes de `nix profile add` (sin colisión)."""
+
+    def test_e5_termux_tools_misma_version_distinto_cierre_se_conserva(self):
+        a = self.add_pkg("termux-tools", "1.46.0+really1.45.0-1",
+                         "1" * 32 + "-termux-termux-tools-1.46.0+really1.45.0-1-x86_64",
+                         files={"chsh": "#!/bin/sh\necho chsh\n"})
+        b = self.add_pkg("termux-tools", "1.46.0+really1.45.0-1",
+                         "2" * 32 + "-termux-termux-tools-1.46.0+really1.45.0-1-x86_64",
+                         files={"chsh": "#!/bin/sh\necho chsh\n"})
+        for p, curl in ((a, "/store/curlA"), (b, "/store/curlB")):
+            with (p / "nix-support" / "termux-meta").open("a") as fh:
+                fh.write("url=https://example.invalid/termux-main/tools.deb\n"
+                         "sha256=deadbeef\n")
+            (p / "nix-support" / "termux-deps").write_text(curl + "\n")
+        app = self.add_pkg("app", "1.0", "a" * 32 + "-termux-app-1.0-x86_64",
+                           files={"app": "#!/bin/sh\necho app\n"},
+                           control={"depends": "termux-tools\n"})
+        app_dep = self.add_pkg("appdep", "1.0", "b" * 32 + "-termux-appdep-1.0-x86_64",
+                               files={"lib": "x"})
+        self.set_catalog([("termux-tools", "1.46.0+really1.45.0-1", a),
+                          ("app", "1.0", app)])
+        self.set_flake_map([])
+        self.set_closure({str(a): [], str(app): [str(b), str(app_dep)],
+                          str(b): [], str(app_dep): []})
+        self.run_pkg("install", "termux-tools")
+        self.clear_log()
+        self.run_pkg("install", "app")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertTrue(adds, adds)
+        inst = adds[-1]["installables"]
+        self.assertIn(str(app), inst)
+        self.assertIn(str(app_dep), inst)
+        self.assertNotIn(str(b), inst, "no debe añadirse la instancia duplicada")
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el.get("storePaths", [])]
+        self.assertIn(str(a), paths)
+        self.assertNotIn(str(b), paths)
+        self.assertTrue((self.prefix / "bin" / "chsh").is_symlink())
+
+    def test_e2_libsodium_activo_mas_nuevo_omite_viejo_del_cierre(self):
+        new = self.add_pkg("libsodium", "1.0.23",
+                           "c" * 32 + "-termux-libsodium-1.0.23-x86_64",
+                           files={"libsodium.so": "new"})
+        old = self.add_pkg("libsodium", "1.0.22-1",
+                           "d" * 32 + "-termux-libsodium-1.0.22-1-x86_64",
+                           files={"libsodium.so": "old"})
+        vim = self.add_pkg("vim", "9.1", "e" * 32 + "-termux-vim-9.1-x86_64",
+                           files={"vim": "#!/bin/sh\necho vim\n"},
+                           control={"depends": "libsodium (>= 1.0.18)\n"})
+        self.set_catalog([("libsodium", "1.0.23", new),
+                          ("vim", "9.1", vim)])
+        self.set_flake_map([])
+        self.set_closure({str(new): [], str(old): [],
+                          str(vim): [str(old), str(new)]})
+        self.run_pkg("install", "libsodium")
+        self.clear_log()
+        self.run_pkg("install", "vim")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertTrue(adds, adds)
+        inst = adds[-1]["installables"]
+        self.assertIn(str(vim), inst)
+        self.assertNotIn(str(old), inst)
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el.get("storePaths", [])]
+        self.assertIn(str(new), paths)
+        self.assertNotIn(str(old), paths)
+        self.assertTrue((self.prefix / "bin" / "vim").is_symlink())
+
+
 class HookTests(ModernBase):
     def setUp(self):
         super().setUp()
@@ -997,6 +1067,102 @@ class HookTests(ModernBase):
         self.assertIn(str(dep), adds[-1]["installables"])
         engine_args = self.engine_log.read_text()
         self.assertIn(f"--upgrade-from {self.gen1}", engine_args)
+
+
+    def _hook_prev_new(self, prev_elements, new_elements, closure):
+        """Construye gen2 previo y gen3 nuevo + manifest enlazados al hook."""
+        import json as _json
+        gen2 = self.store / "fakegen-2"
+        gen3 = self.store / "fakegen-3"
+        for gen in (gen2, gen3):
+            if gen.exists():
+                shutil.rmtree(gen)
+            gen.mkdir(parents=True)
+        def populate(gen, elements):
+            manifest = {"version": 3, "elements": {}}
+            for key, (path, extra) in elements.items():
+                el = {"storePaths": [str(path)], "active": True, "priority": 5}
+                el.update(extra or {})
+                manifest["elements"][key] = el
+                src = Path(path)
+                for f in sorted(src.rglob("*")):
+                    if not f.is_file() or "nix-support" in f.parts:
+                        continue
+                    rel = f.relative_to(src)
+                    dst = gen / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.symlink_to(f)
+            (gen / "manifest.json").write_text(_json.dumps(manifest))
+        populate(gen2, prev_elements)
+        populate(gen3, new_elements)
+        link = self.profiles / "default-2-link"
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(gen2)
+        link3 = self.profiles / "default-3-link"
+        if link3.is_symlink() or link3.exists():
+            link3.unlink()
+        link3.symlink_to(gen3)
+        if self.profile.is_symlink() or self.profile.exists():
+            self.profile.unlink()
+        self.profile.symlink_to("default-3-link")
+        (self.state / "activation.current").write_text(str(gen2) + "\n")
+        (self.state / "activation.tsv").write_text(
+            "kind\tpath\tsource\tsha256\tbackup\n")
+        self.set_closure(closure)
+
+    def test_hook_e5_mismo_deb_equivalente_no_duplica(self):
+        ta = self.add_pkg("termux-tools", "1.46", "1" * 32 + "-termux-termux-tools-1.46-x86_64",
+                          files={"chsh": "#!/bin/sh\necho a\n"})
+        tb = self.add_pkg("termux-tools", "1.46", "2" * 32 + "-termux-termux-tools-1.46-x86_64",
+                          files={"chsh": "#!/bin/sh\necho a\n"})
+        for p, c in ((ta, "/store/curlA"), (tb, "/store/curlB")):
+            with (p / "nix-support" / "termux-meta").open("a") as fh:
+                fh.write("url=https://example.invalid/termux-main/tools.deb\nsha256=deadbeef\n")
+            (p / "nix-support" / "termux-deps").write_text(c + "\n")
+        root = self.add_pkg("rootpkg", "1.0", "3" * 32 + "-termux-rootpkg-1.0-x86_64",
+                            files={"rootpkg": "#!/bin/sh\n"})
+        self._hook_prev_new(
+            {"termux-tools": (ta, {"originalUrl": "flake:termux"})},
+            {"termux-tools": (ta, {"originalUrl": "flake:termux"}),
+             "rootpkg": (root, {"originalUrl": "flake:termux"})},
+            {str(ta): [], str(root): [str(tb)], str(tb): []})
+        self.clear_log()
+        self.run_hook("add")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertEqual(adds, [], f"no debe añadir tools duplicado: {adds}")
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el.get("storePaths", [])]
+        self.assertIn(str(ta), paths)
+        self.assertIn(str(root), paths)
+        self.assertNotIn(str(tb), paths)
+        self.assertTrue(self.engine_log.exists())
+
+    def test_hook_e2_libsodium_activo_mas_nuevo_omite_viejo(self):
+        new = self.add_pkg("libsodium", "1.0.23",
+                           "c" * 32 + "-termux-libsodium-1.0.23-x86_64",
+                           files={"libsodium.so": "new"})
+        old = self.add_pkg("libsodium", "1.0.22-1",
+                           "d" * 32 + "-termux-libsodium-1.0.22-1-x86_64",
+                           files={"libsodium.so": "old"})
+        vim = self.add_pkg("vim", "9.1", "e" * 32 + "-termux-vim-9.1-x86_64",
+                           files={"vim": "#!/bin/sh\necho vim\n"},
+                           control={"depends": "libsodium (>= 1.0.18)\n"})
+        self._hook_prev_new(
+            {"libsodium": (new, {"originalUrl": "flake:termux"})},
+            {"libsodium": (new, {"originalUrl": "flake:termux"}),
+             "vim": (vim, {"originalUrl": "flake:termux"})},
+            {str(new): [], str(old): [], str(vim): [str(old), str(new)]})
+        self.clear_log()
+        self.run_hook("add")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertEqual(adds, [], f"no debe añadir libsodium viejo: {adds}")
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el.get("storePaths", [])]
+        self.assertIn(str(new), paths)
+        self.assertIn(str(vim), paths)
+        self.assertNotIn(str(old), paths)
+        self.assertTrue(self.engine_log.exists())
 
 
 class BootstrapWiringTests(unittest.TestCase):

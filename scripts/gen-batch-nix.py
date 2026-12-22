@@ -237,12 +237,15 @@ def main(argv: list[str] | None = None) -> int:
             "gen-batch-nix: lote con recetas mezcladas: "
             f"{sorted(recipe_versions)} (reconvierte el manifiesto completo)")
     recipe_version = next(iter(recipe_versions), 1)
+    if recipe_version not in (1, 2, 3):
+        raise SystemExit(
+            f"gen-batch-nix: recipe_version no soportado: {recipe_version}")
     extract_block = (
         "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
         "            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\\n"
         "              -maxdepth 1 -exec mv -t $out -- {} +\n"
         "          fi"
-        if recipe_version == 2 else
+        if recipe_version in (2, 3) else
         "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
         "            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\n"
         "            rm -rf $out/.deb/data/data/com.termux/files/usr\n"
@@ -253,6 +256,13 @@ def main(argv: list[str] | None = None) -> int:
         batch_names=" ".join(json.dumps(n) for n in batch),
         facade_list=" ".join(json.dumps(n) for n in sorted(facade_names)),
     ).replace("__EXTRACT_BLOCK__", extract_block)
+    if recipe_version == 3:
+        marker = ("          ${prefix}/bin/dpkg-deb -e ${deb} "
+                  "$out/nix-support/control")
+        if marker not in nix:
+            raise SystemExit("gen-batch-nix: hybrid.nix sin línea de control")
+        norm = gen._load_recipe_v3().normalization_block(args.prefix, 10)
+        nix = nix.replace(marker, marker + "\n" + norm, 1)
     (args.out_dir / "hybrid.nix").write_text(nix, encoding="utf-8")
     summary = {
         "batch": len(batch),

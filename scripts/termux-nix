@@ -1150,7 +1150,7 @@ after_profile_change() { # previous generation [cleanup_new=0]
 
 create_failsafe() {
     local rel
-    local -a existing=()
+    local -a f_existing=()
     if [ -f "$FAILSAFE_TAR" ]; then
         note "failsafe ya existe (no se pisa): $FAILSAFE_TAR"
         check_failsafe_stale
@@ -1158,18 +1158,18 @@ create_failsafe() {
     fi
     mkdir -p "$FAILSAFE_DIR"
     for rel in "${FAILSAFE_LIST[@]}"; do
-        [ -e "$PREFIX/$rel" ] && existing+=("$rel")
+        [ -e "$PREFIX/$rel" ] && f_existing+=("$rel")
     done
-    [ ${#existing[@]} -gt 0 ] || die "no hay archivos críticos que respaldar en $PREFIX"
-    tar cf "$FAILSAFE_TAR.tmp" -C "$PREFIX" "${existing[@]}"
+    [ ${#f_existing[@]} -gt 0 ] || die "no hay archivos críticos que respaldar en $PREFIX"
+    tar cf "$FAILSAFE_TAR.tmp" -C "$PREFIX" "${f_existing[@]}"
     mv "$FAILSAFE_TAR.tmp" "$FAILSAFE_TAR"
-    printf '%s\n' "${existing[@]}" > "$FAILSAFE_DIR/contents.txt"
+    printf '%s\n' "${f_existing[@]}" > "$FAILSAFE_DIR/contents.txt"
     ( cd "$FAILSAFE_DIR" && sha256sum "$(basename "$FAILSAFE_TAR")" \
         > "$(basename "$FAILSAFE_TAR").sha256" )
     # Manifiesto del estado respaldado: hash del contenido o destino del
     # enlace, para detectar si el prefijo cambió desde entonces.
     {
-        for rel in "${existing[@]}"; do
+        for rel in "${f_existing[@]}"; do
             if [ -L "$PREFIX/$rel" ]; then
                 printf 'L\t%s\t%s\n' "$rel" "$(readlink "$PREFIX/$rel")"
             elif [ -f "$PREFIX/$rel" ]; then
@@ -1178,7 +1178,7 @@ create_failsafe() {
             fi
         done
     } > "$FAILSAFE_DIR/manifest.tsv"
-    note "failsafe creado con ${#existing[@]} archivos: $FAILSAFE_TAR"
+    note "failsafe creado con ${#f_existing[@]} archivos: $FAILSAFE_TAR"
 }
 
 check_failsafe_stale() {
@@ -1267,6 +1267,10 @@ cmd_deactivate() {
     [ -f "$journal" ] || die "no hay activación que revertir"
     engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
     "$engine" --rollback --journal "$journal"
+    # Defensa adicional (motor nuevo ya lo hace): no dejar shims de
+    # mantenimiento/alternatives tapando los binarios reales tras desactivar.
+    restore_maint_shims 2>/dev/null || true
+    restore_alternatives_shim 2>/dev/null || true
     rm -f "$STATE_DIR/activation.current"
 }
 
@@ -1360,6 +1364,113 @@ verify_transaction() { # prev-installed-file new-path...
     return "$rc"
 }
 
+# Planificador común S1 (P0.A): invoca termux-nix-closure.py plan con el
+# snapshot previo, las raíces solicitadas y el cierre de requisitos del store,
+# y materializa add/remove en ficheros para que el llamador los aplique en la
+# misma transacción. Errores de lectura/plan son fail-closed (no no-op).
+s1_plan_run() { # base_file requested_file closure_file plan_out
+    local base=$1 req=$2 clo=$3 out=$4 helper
+    helper=$(closure_helper) || die "falta termux-nix-closure.py (reinstala/actualiza el bootstrap)"
+    python3 "$helper" plan --prefix "$PREFIX" \
+        --store "${NIX_ROOT:-$PREFIX/nix}/store" \
+        --catalog "$CATALOG" --base "$base" \
+        --requested-file "$req" --closure-file "$clo" --out "$out"
+}
+
+s1_plan_extract() { # plan_file add_file remove_file
+    python3 - "$1" "$2" "$3" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception as exc:
+    sys.stderr.write("termux-nix: plan S1 ilegible: %s\n" % exc)
+    raise SystemExit(1)
+with open(sys.argv[2], "w", encoding="utf-8") as fh:
+    fh.write("".join(str(p) + "\n" for p in data.get("add", [])))
+with open(sys.argv[3], "w", encoding="utf-8") as fh:
+    fh.write("".join(str(p) + "\n" for p in data.get("remove", [])))
+PY
+}
+
+# Rutas activas nuevas respecto de un snapshot previo (solicitudes de esta tx).
+s1_active_requests() { # prev_snapshot out_file active_paths...
+    local prev=$1 out=$2; shift 2
+    local p found
+    : > "$out"
+    for p in "$@"; do
+        [ -n "$p" ] || continue
+        found=0
+        if [ -s "$prev" ]; then
+            if awk -F'\t' -v p="$p" '$3 == p { found=1; exit } END { exit(found ? 0 : 1) }' "$prev"; then
+                found=1
+            fi
+        fi
+        [ "$found" -eq 0 ] && printf '%s\n' "$p" >> "$out"
+    done
+    return 0
+}
+
+# Plan S1 para un conjunto activo tras la mutación de raíces: filtra el
+# snapshot previo a las entradas que siguen activas, solicita las nuevas y
+# consulta el cierre del store. Deja S1_PLAN_ADD / S1_PLAN_REMOVE.
+S1_PLAN_ADD=()
+S1_PLAN_REMOVE=()
+s1_plan_for_active() { # prev_snapshot active_path...
+    local prev_snap=$1; shift
+    local req=$STATE_DIR/.plan-req.$$
+    local clo=$STATE_DIR/.plan-clo.$$
+    local basef=$STATE_DIR/.plan-base.$$
+    local activef=$STATE_DIR/.plan-active.$$
+    local plan=$STATE_DIR/.plan.$$
+    local addf=$STATE_DIR/.plan-add.$$
+    local remf=$STATE_DIR/.plan-rem.$$
+    local p rc=0
+    : > "$req"; : > "$clo"; : > "$basef"; : > "$activef"
+    printf '%s\n' "$@" > "$activef"
+    awk -F'\t' 'NR==FNR { a[$1]=1; next } ($3 in a)' \
+        "$activef" "$prev_snap" > "$basef" || rc=1
+    if [ "$rc" -eq 0 ]; then
+        awk -F'\t' 'NR==FNR { p[$3]=1; next } !($1 in p)' \
+            "$prev_snap" "$activef" > "$req" || rc=1
+    fi
+    local -a roots=()
+    if [ "$rc" -eq 0 ]; then
+        while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            is_s2_package "$p" && continue
+            roots+=("$p")
+        done < "$activef"
+    fi
+    if [ "$rc" -eq 0 ] && [ ${#roots[@]} -gt 0 ]; then
+        local store_tool
+        store_tool=$(nix_tool_path nix-store 2>/dev/null || true)
+        if [ -n "$store_tool" ]; then
+            if ! NIX_CONF_DIR="$CONF_DIR" "$store_tool" \
+                    --query --requisites "${roots[@]}" > "$clo" 2>/dev/null; then
+                rc=1
+            fi
+        else
+            # Backend legado sin nix-store: el universo mínimo son las raíces
+            # activas; el plan/verify posteriores validan la metadata Debian.
+            printf '%s\n' "${roots[@]}" > "$clo"
+        fi
+    fi
+    if [ "$rc" -eq 0 ]; then
+        s1_plan_run "$basef" "$req" "$clo" "$plan" || rc=$?
+    fi
+    if [ "$rc" -eq 0 ]; then
+        s1_plan_extract "$plan" "$addf" "$remf" || rc=$?
+    fi
+    S1_PLAN_ADD=(); S1_PLAN_REMOVE=()
+    if [ "$rc" -eq 0 ]; then
+        mapfile -t S1_PLAN_ADD < "$addf"
+        mapfile -t S1_PLAN_REMOVE < "$remf"
+    fi
+    rm -f "$req" "$clo" "$basef" "$activef" "$plan" "$addf" "$remf"
+    return "$rc"
+}
+
 # Revierte el perfil a la generación cuyo destino es target.
 rollback_profile_to() { # generation (store path)
     local target=$1 cur i=0
@@ -1403,35 +1514,26 @@ installed_snapshot() { # outfile path...
 
 # El cierre declarado (termux-deps/referencias) debe entrar también en el
 # perfil: si no, la generación activada no enlaza las libs de las deps.
-install_missing_closure() { # spec-path...
-    local store_tool spec missing=() p
-    store_tool=$(nix_tool_path nix-store || true)
-    [ -n "$store_tool" ] || { note "aviso: sin nix-store no se completa el cierre"; return 0; }
-    local -A in_profile=()
-    if profile_load; then
-        for p in "${_PROFILE_PATHS[@]}"; do
-            [ -n "$p" ] && in_profile[$p]=1
-        done
-    fi
-    for spec in "$@"; do
-        # Un output S2 es autónomo: su cierre vive referenciado en el store y
-        # no se materializa como elementos S1 del perfil.
-        is_s2_package "$spec" && continue
-        while IFS= read -r p; do
-            case "$p" in
-                /*) [ -n "${in_profile[$p]:-}" ] || missing+=("$p") ;;
-            esac
-        done < <(NIX_CONF_DIR="$CONF_DIR" "$store_tool" -qR "$spec" 2>/dev/null || true)
-    done
-    [ ${#missing[@]} -eq 0 ] && return 0
-    # Deduplicar conservando orden.
-    local -A seen=(); local -a uniq=()
-    for p in "${missing[@]}"; do
-        [ -z "${seen[$p]:-}" ] && { seen[$p]=1; uniq+=("$p"); }
-    done
-    note "completando el cierre: ${#uniq[@]} dependencias"
-    nix_tool nix-env -p "$PROFILE" -i "${uniq[@]}"
+install_missing_closure() { # prev-snapshot [spec...]
+    local base=$1; shift
+    local p
     profile_paths_invalidate
+    profile_load || true
+    local -a closure_active=("${_PROFILE_PATHS[@]}")
+    if ! s1_plan_for_active "$base" "${closure_active[@]}"; then
+        note "plan S1 rechazado (conflictos/dependencias)"
+        return 1
+    fi
+    for p in "${S1_PLAN_REMOVE[@]}"; do
+        [ -n "$p" ] || continue
+        nix_tool nix-env -p "$PROFILE" -e "$p" || return 1
+    done
+    if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+        note "completando el cierre: ${#S1_PLAN_ADD[@]} dependencias (plan S1)"
+        nix_tool nix-env -p "$PROFILE" -i "${S1_PLAN_ADD[@]}" || return 1
+    fi
+    profile_paths_invalidate
+    return 0
 }
 
 pkg_install_legacy() {
@@ -1473,8 +1575,8 @@ pkg_install_legacy() {
         "${opts[@]}" -i "${specs[@]}"
     profile_paths_invalidate
     timing_mark install_nix_env
-    if ! install_missing_closure "${specs[@]}"; then
-        note "falló completar el cierre; se revierte el perfil"
+    if ! install_missing_closure "$prev_snap" "${specs[@]}"; then
+        note "falló completar el cierre (Conflicts/dependencias); se revierte el perfil"
         rollback_profile_to "$prev" || true
         rm -f "$prev_snap"
         lock_release
@@ -1677,15 +1779,60 @@ print(digest)
 PY
 }
 
-write_flake_registry() { # dir [dst]
-    local dir=$1 dst=${2:-$CONF_DIR/flake-registry.json} tmp
+_flake_registry_write() { # main_dir override_id override_dir dst
+    local main_dir=$1 oid=$2 odir=$3 dst=$4 tmp
+    local -A enabled=()
+    local -a known_ids=() pairs=()
+    local row id dir line p
+    if [ -f "$REPOS_STATE" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            line=${line%%#*}; line=${line//[[:space:]]/}
+            [ -n "$line" ] && enabled[$line]=1
+        done < "$REPOS_STATE"
+    fi
+    while IFS= read -r row; do
+        id=${row%%|*}
+        [ -n "$id" ] && known_ids+=("$id")
+    done < <(repo_rows)
+    if [ -n "$oid" ] && [ -n "$odir" ]; then
+        enabled[$oid]=1
+    fi
+    for id in "${known_ids[@]}"; do
+        [ "$id" = termux-main ] && continue
+        if [ "$id" = "$oid" ]; then
+            [ -n "$odir" ] && pairs+=("$id=$odir")
+            continue
+        fi
+        [ -n "${enabled[$id]:-}" ] || continue
+        dir=$(source_flake_dir "$id" 2>/dev/null || true)
+        [ -n "$dir" ] || continue
+        [ -f "$dir/flake.nix" ] && [ -f "$dir/packages.tsv" ] || continue
+        pairs+=("$id=$dir")
+    done
+    if [ -n "$oid" ] && [ -n "$odir" ]; then
+        local found=0
+        for p in "${known_ids[@]}"; do [ "$p" = "$oid" ] && { found=1; break; }; done
+        [ "$found" -eq 0 ] && pairs+=("$oid=$odir")
+    fi
+    mkdir -p "$(dirname "$dst")" || return 1
     tmp=$dst.tmp.$$
-    python3 - "$CONF_DIR/flake-registry.json" "$tmp" "$dir" <<'PY'
-import json
-import os
-import sys
-
-src, dst, catalog_path = sys.argv[1:4]
+    local src=$CONF_DIR/flake-registry.json
+    if [ ! -f "$src" ] && [ "$dst" != "$src" ] && [ -f "$dst" ]; then
+        src=$dst
+    fi
+    python3 - "$src" "$dst" "$tmp" "$main_dir" "$oid" "${known_ids[*]}" "${pairs[@]}" <<'PY'
+import json, os, sys
+src, dst, tmp, main_dir, oid, known_arg = sys.argv[1:7]
+pair_args = sys.argv[7:]
+managed = {"termux", "templates"}
+managed.update(x for x in known_arg.split() if x)
+if oid:
+    managed.add(oid)
+mapping = {"termux": main_dir, "templates": main_dir}
+for pair in pair_args:
+    fid, sep, path = pair.partition("=")
+    if sep and fid and path:
+        mapping[fid] = path
 kept = []
 if os.path.exists(src):
     try:
@@ -1703,57 +1850,45 @@ if os.path.exists(src):
             continue
         origin = entry.get("from")
         fid = origin.get("id") if isinstance(origin, dict) else None
-        # Nuestras dos entradas se regeneran; el resto del usuario se conserva.
-        if fid in ("termux", "templates") or (isinstance(fid, str) and fid.startswith("termux-")):
+        if fid in managed:
             continue
         kept.append(entry)
-flakes = [
-    {"from": {"type": "indirect", "id": fid},
-     "to": {"type": "path", "path": catalog_path}}
-    for fid in ("termux", "templates")
-] + kept
-with open(dst, "w", encoding="utf-8") as fh:
-    json.dump({"version": 2, "flakes": flakes}, fh, indent=2)
-    fh.write("\n")
+flakes = []
+for fid in ("termux", "templates"):
+    flakes.append({"from": {"type": "indirect", "id": fid},
+                   "to": {"type": "path", "path": mapping[fid]}})
+for fid in sorted(k for k in mapping if k not in ("termux", "templates")):
+    flakes.append({"from": {"type": "indirect", "id": fid},
+                   "to": {"type": "path", "path": mapping[fid]}})
+flakes.extend(kept)
+try:
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump({"version": 2, "flakes": flakes}, fh, indent=2)
+        fh.write("\n")
+except OSError as exc:
+    sys.stderr.write("no se pudo escribir el registro del flake: %s\n" % exc)
+    raise SystemExit(1)
 PY
+    local rc=$?
+    if [ "$rc" -ne 0 ]; then
+        rm -f "$tmp"
+        return "$rc"
+    fi
     mv -f "$tmp" "$dst"
 }
 
-# Registra el flake nativo de UNA fuente opt-in en el registro indirecto:
-# {"from":{"type":"indirect","id":"termux-<src>"},"to":{"type":"path","path":dir}}
-# Las entradas termux* propias se regeneran; las del usuario se conservan.
-# Con dir vacío retira la entrada de la fuente (p. ej. tras repo disable no
-# se borra el snapshot, pero el id deja de resolverse hasta re-habilitar).
+write_flake_registry() { # dir [dst]
+    local dir=$1 dst=${2:-$CONF_DIR/flake-registry.json}
+    _flake_registry_write "$dir" "" "" "$dst"
+}
+
+# Registra/retira el flake nativo de UNA fuente opt-in conservando termux,
+# templates, el resto de fuentes habilitadas con snapshot válido y las
+# entradas personalizadas del registro. Con dir vacío retira solo ese ID
+# (el snapshot local y el resto de IDs permanecen).
 write_source_flake_registry() { # id dir
-    local id=$1 dir=$2 dst="$CONF_DIR/flake-registry.json" tmp rc=0
-    tmp=$dst.tmp.$$
-    python3 - "$CONF_DIR/flake-registry.json" "$tmp" "$id" "$dir" <<'PY' || rc=$?
-import json, os, sys
-src, dst, fid, path = sys.argv[1:5]
-kept = []
-if os.path.exists(src):
-    try:
-        data = json.load(open(src, encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("version") != 2 or not isinstance(data.get("flakes"), list):
-            raise ValueError("se esperaba version=2 con lista 'flakes'")
-    except Exception as exc:
-        sys.stderr.write("flake-registry existente ilegible (%s): no se sobrescribe\n" % exc)
-        raise SystemExit(1)
-    for e in data["flakes"]:
-        if not isinstance(e, dict):
-            continue
-        o = e.get("from"); eid = o.get("id") if isinstance(o, dict) else None
-        if eid == fid or eid in ("termux", "templates") or (isinstance(eid, str) and eid.startswith("termux-")):
-            continue
-        kept.append(e)
-flakes = kept
-if path:
-    flakes.append({"from": {"type": "indirect", "id": fid}, "to": {"type": "path", "path": path}})
-with open(dst, "w", encoding="utf-8") as fh:
-    json.dump({"version": 2, "flakes": flakes}, fh, indent=2); fh.write("\n")
-PY
-    [ "$rc" -eq 0 ] || { rm -f "$tmp"; return 1; }
-    mv -f "$tmp" "$dst"
+    local id=$1 dir=$2 dst="$CONF_DIR/flake-registry.json"
+    _flake_registry_write "$CONF_DIR/termux-flake" "$id" "$dir" "$dst"
 }
 
 # Ruta estable de compatibilidad del flake local:
@@ -1935,6 +2070,10 @@ pkg_update() {
     mkdir -p "$CONF_DIR"
     lock_acquire
     timing_mark lock
+    if ! repo_sync_recover; then
+        lock_release
+        die "no se pudo recuperar la transacción de fuentes pendiente"
+    fi
     rm -rf "$CONF_DIR"/.update.* 2>/dev/null || true
     stage=$CONF_DIR/.update.$$
     rm -rf "$stage"
@@ -1949,7 +2088,8 @@ pkg_update() {
                 "$CONF_DIR/.flake-registry.json.new.$$.tmp.$$" \
                 "$CONF_DIR/.flake-registry.old.$$" \
                 "$CONF_DIR/.catalog.tsv.old.$$" \
-                "$CONF_DIR/.catalog.tsv.sig.old.$$" 2>/dev/null || true
+                "$CONF_DIR/.catalog.tsv.sig.old.$$" \
+                "$CONF_DIR/.reposync-stage" 2>/dev/null || true
         fi
         lock_release
         die "$msg"
@@ -1986,6 +2126,10 @@ pkg_update() {
         || update_fail "termux-flake.tar.gz ilegible"
     [ -f "$stage/termux-flake/flake.nix" ] \
         || update_fail "termux-flake.tar.gz sin flake.nix"
+    # Fase de fuentes opt-in: staging y validación completa antes de tocar el
+    # estado vivo; un fallo aquí revierte toda la actualización.
+    repo_sync_prepare "$cache" \
+        || update_fail "sincronización de fuentes rechazada; catálogo y fuentes no actualizados"
     timing_mark verify
 
     snap_root=$CONF_DIR/snapshots
@@ -2175,10 +2319,20 @@ pkg_update() {
         commit_fail "no se pudo activar el snapshot $snap_id"
     fi
 
+    # Commit coherente de fuentes/registro/config; si falla se revierte
+    # también el snapshot/flake de main antes de descartar backups.
+    if ! repo_sync_commit; then
+        rollback_update_commit
+        lock_release
+        die "sincronización de fuentes falló; estado anterior restaurado"
+    fi
     # Commit completo: descartar copias temporales del intercambio.
     rm -rf "$old_stable" "$registry_old" "$catalog_backup" "$sig_backup" \
         "$CONF_DIR"/.current.rollback.* 2>/dev/null || true
     ensure_flake_conf
+    # Re-render tras completar claves de ensure_flake_conf: deja el bloque
+    # gestionado al final y hace la operación idempotente byte a byte.
+    repo_conf_reconcile || note "AVISO: no se pudo reconciliar nix.conf tras ensure_flake_conf"
 
     # Retención de snapshots locales: actual + 2 anteriores (los store paths
     # y NAR no se tocan aquí).
@@ -2195,7 +2349,6 @@ pkg_update() {
     catalog_invalidate
     flake_index_invalidate
     timing_mark switch
-    repo_sync_catalogs "$cache" || true
     note "catálogo actualizado: $lines paquetes (snapshot ${snap_id:0:12}…)"
     lock_release
     timing_since total "$t_total"
@@ -2366,6 +2519,7 @@ pkg_install_modern() {
     local arg path out p t_total=0 spec
     local -a build_opts=() profile_opts=() positional=()
     local -a installables=() resolve_specs=() resolved=() missing=() realized=()
+    local -a plan_remove=()
     local -a need_build=()
     while [ $# -gt 0 ]; do
         arg=$1
@@ -2515,27 +2669,47 @@ pkg_install_modern() {
         [ -n "$p" ] && realized+=("$p")
     done
 
-    # 2) Cierre de dependencias que falta en el perfil y se añade en la MISMA
-    #    invocación de `nix profile add` (una sola generación).
-    local -A seen_paths=()
-    for p in "${_prev_paths[@]}" "${realized[@]}"; do
-        [ -n "$p" ] && seen_paths[$p]=1
-    done
+    # 2) Plan S1 común: resuelve proveedores compatibles antes de mutar el
+    #    perfil y añade solo los paths seleccionados (una sola generación).
+    local plan_req=$STATE_DIR/.plan-req.$$
+    local plan_clo=$STATE_DIR/.plan-clo.$$
+    local plan_out=$STATE_DIR/.plan.$$
+    local plan_add=$STATE_DIR/.plan-add.$$
+    local plan_rem=$STATE_DIR/.plan-rem.$$
+    : > "$plan_req"; : > "$plan_clo"
+    printf '%s\n' "${realized[@]}" > "$plan_req"
     local -a closure_roots=()
     for p in "${realized[@]}"; do
         is_s2_package "$p" || closure_roots+=("$p")
     done
     if [ ${#closure_roots[@]} -gt 0 ]; then
-        local closure=''
-        closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
-            "${closure_roots[@]}" 2>/dev/null || true)
-        while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            [ -n "${seen_paths[$p]:-}" ] && continue
-            seen_paths[$p]=1
-            missing+=("$p")
-        done <<< "$closure"
+        local closure='' store_bin
+        store_bin=$(nix_tool_path nix-store 2>/dev/null || true)
+        [ -n "$store_bin" ] || {
+            rm -f "$plan_req" "$plan_clo" "$plan_out" "$plan_add" "$plan_rem" "$prev_snap"
+            die "falta nix-store para consultar el cierre del perfil"
+        }
+        closure=$(NIX_CONF_DIR="$CONF_DIR" "$store_bin" --query --requisites \
+            "${closure_roots[@]}" 2>/dev/null) || {
+            rm -f "$plan_req" "$plan_clo" "$plan_out" "$plan_add" "$plan_rem" "$prev_snap"
+            die "no se pudo consultar el cierre del store"
+        }
+        printf '%s\n' "$closure" > "$plan_clo"
     fi
+    if ! s1_plan_run "$prev_snap" "$plan_req" "$plan_clo" "$plan_out"; then
+        note "instalación rechazada (plan S1); el perfil no se modificó"
+        rm -f "$plan_req" "$plan_clo" "$plan_out" "$plan_add" "$plan_rem" "$prev_snap"
+        lock_release
+        die "instalación rechazada (Conflictos/dependencias)"
+    fi
+    if ! s1_plan_extract "$plan_out" "$plan_add" "$plan_rem"; then
+        rm -f "$plan_req" "$plan_clo" "$plan_out" "$plan_add" "$plan_rem" "$prev_snap"
+        lock_release
+        die "plan S1 ilegible"
+    fi
+    mapfile -t missing < "$plan_add"
+    mapfile -t plan_remove < "$plan_rem"
+    rm -f "$plan_req" "$plan_clo" "$plan_out" "$plan_add" "$plan_rem"
     timing_mark closure
 
     # 3) Escritura nativa sobre el perfil compartido. El hook del parche 0008
@@ -2544,6 +2718,14 @@ pkg_install_modern() {
     local links_before=$STATE_DIR/.install-links.$$
     profile_generation_links > "$links_before"
     TX_OLD_TARGET=$prev
+    if [ ${#plan_remove[@]} -gt 0 ]; then
+        if ! nix_tool nix profile remove --profile "$PROFILE" "${plan_remove[@]}"; then
+            rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
+            rm -f "$prev_snap" "$links_before"
+            die "falló retirar entradas reemplazadas; el perfil no se modificó"
+        fi
+    fi
     if ! nix_tool nix profile add --profile "$PROFILE" \
             "${dl_opts[@]}" "${profile_opts[@]}" \
             "${installables[@]}" "${missing[@]}"; then
@@ -2774,31 +2956,30 @@ pkg_upgrade_modern() {
             die "falló nix profile add en upgrade; perfil revertido"
         fi
     fi
-    # Cierre de los elementos activos (una invocación más si falta algo).
-    local -a active=() missing=()
+    # Cierre de los elementos activos con el planificador común S1.
+    local -a up_active=()
     profile_paths_invalidate
     profile_load || true
-    active=("${_PROFILE_PATHS[@]}")
-    local -A seen_paths=()
-    local -a closure_roots=()
-    for p in "${active[@]}"; do
-        [ -n "$p" ] || continue
-        seen_paths[$p]=1
-        is_s2_package "$p" || closure_roots+=("$p")
-    done
-    local closure=''
-    if [ ${#closure_roots[@]} -gt 0 ]; then
-        closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
-            "${closure_roots[@]}" 2>/dev/null || true)
+    up_active=("${_PROFILE_PATHS[@]}")
+    if ! s1_plan_for_active "$prev_snap" "${up_active[@]}"; then
+        note "upgrade rechazado (plan S1/Conflictos/dependencias); se revierte el perfil"
+        rollback_profile_to "$prev" || true
+        tx_cleanup_intermediate "$links_before" || true
+        profile_links_restore "$links_snap"
+        rm -f "$prev_snap" "$links_before" "$links_snap"
+        die "upgrade rechazado (Conflicts/dependencias)"
     fi
-    while IFS= read -r p; do
-        [ -n "$p" ] || continue
-        [ -n "${seen_paths[$p]:-}" ] && continue
-        seen_paths[$p]=1
-        missing+=("$p")
-    done <<< "$closure"
-    if [ ${#missing[@]} -gt 0 ]; then
-        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}"; then
+    if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
+        if ! nix_tool nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
+            rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
+            die "falló retirar entradas del plan en upgrade; perfil revertido"
+        fi
+    fi
+    if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
             profile_links_restore "$links_snap"
@@ -2829,7 +3010,7 @@ pkg_upgrade_modern() {
 
 pkg_reinstall_modern() {
     local name path want prev p elem t_total=0
-    local -a old_paths=() remove_elems=() active=() missing=() new_paths=()
+    local -a old_paths=() remove_elems=() re_active=() missing=() new_paths=()
     local _entry pname
     [ $# -gt 0 ] || die "uso: pkg reinstall PAQUETE..."
     require_python3
@@ -2923,30 +3104,29 @@ pkg_reinstall_modern() {
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile add en reinstall; perfil revertido"
         fi
-        # cierre de lo activo
+        # cierre de lo activo con el planificador común S1
         profile_paths_invalidate
         profile_load || true
-        active=("${_PROFILE_PATHS[@]}")
-        missing=()
-        local -A seen_paths=()
-        local -a closure_roots=()
-        for p in "${active[@]}"; do
-            [ -n "$p" ] || continue
-            seen_paths[$p]=1
-            is_s2_package "$p" || closure_roots+=("$p")
-        done
-        local closure=''
-        if [ ${#closure_roots[@]} -gt 0 ]; then
-            closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
-                "${closure_roots[@]}" 2>/dev/null || true)
+        re_active=("${_PROFILE_PATHS[@]}")
+        if ! s1_plan_for_active "$prev_snap" "${re_active[@]}"; then
+            note "reinstall rechazado (plan S1/Conflictos/dependencias); se revierte el perfil"
+            rollback_profile_to "$prev_orig" || true
+            tx_cleanup_intermediate "$links_before" || true
+            profile_links_restore "$links_snap"
+            rm -f "$prev_snap" "$links_before" "$links_snap"
+            die "reinstall rechazado (Conflicts/dependencias)"
         fi
-        while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            [ -n "${seen_paths[$p]:-}" ] && continue
-            seen_paths[$p]=1; missing+=("$p")
-        done <<< "$closure"
-        if [ ${#missing[@]} -gt 0 ]; then
-            if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${missing[@]}"; then
+        if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
+            if ! nix_tool nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
+                rollback_profile_to "$prev_orig" || true
+                tx_cleanup_intermediate "$links_before" || true
+                profile_links_restore "$links_snap"
+                rm -f "$prev_snap" "$links_before" "$links_snap"
+                die "falló retirar entradas del plan en reinstall"
+            fi
+        fi
+        if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
+            if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
                 rollback_profile_to "$prev_orig" || true
                 tx_cleanup_intermediate "$links_before" || true
                 profile_links_restore "$links_snap"
@@ -3223,155 +3403,488 @@ repo_cache_root() { case "$1" in */*) printf '%s\n' "${1%/*}" ;; *) printf '%s\n
 # resuelve la binary cache firmada de la fuente. El bloque de main y
 # require-sigs/trusted-public-keys no se tocan. Nada de borrar líneas ajenas.
 repo_conf_upsert_substituter() { # id (usa cache_base_url actual)
-    local id=$1 conf="$CONF_DIR/nix.conf" sub root dep u subs=()
-    for dep in $(repo_dependency_closure "$id"); do
-        u=$(repo_substituter_for "$dep") || continue
-        [ -n "$u" ] || continue
-        subs+=("$u")
-    done
-    [ ${#subs[@]} -gt 0 ] || return 1
-    sub="${subs[*]}"
-    mkdir -p "$CONF_DIR"
-    python3 - "$conf" "$id" "$sub" <<'PY'
-import sys, os
-conf, fid, sub = sys.argv[1:4]
-begin = "# termux-nix-fuente:%s" % fid
-end = "# termux-nix-fuente-fin:%s" % fid
-block = [begin, "extra-substituters = %s" % sub, end]
-lines = []
-if os.path.exists(conf):
-    lines = open(conf, encoding="utf-8").read().splitlines()
-out, i = [], 0
-while i < len(lines):
-    if lines[i].strip() == begin:
-        out.extend(block)
-        while i < len(lines) and lines[i].strip() != end:
-            i += 1
-        i += 1
-        continue
-    out.append(lines[i]); i += 1
-else:
-    pass
-if begin not in "\n".join(out):
-    out.extend(block)
-tmp = conf + ".tmp.%d" % os.getpid()
-open(tmp, "w", encoding="utf-8").write("\n".join(out) + "\n")
-os.replace(tmp, conf)
-PY
+    _repo_conf_render "$1" ""
 }
 repo_conf_remove_substituter() { # id
-    local id=$1 conf="$CONF_DIR/nix.conf"
-    [ -f "$conf" ] || return 0
-    python3 - "$conf" "$id" <<'PY'
-import sys, os
-conf, fid = sys.argv[1:3]
-begin = "# termux-nix-fuente:%s" % fid
-end = "# termux-nix-fuente-fin:%s" % fid
-lines = open(conf, encoding="utf-8").read().splitlines()
-out, i = [], 0
-while i < len(lines):
-    if lines[i].strip() == begin:
-        while i < len(lines) and lines[i].strip() != end:
+    _repo_conf_render "" "$1"
+}
+
+# Reconstruye el bloque gestionado de substituters por fuente como unión
+# deduplicada del cierre de las fuentes activas y lo sincroniza en AMBAS
+# configuraciones (NIX_CONF_DIR de pkg y sysconfdir que lee `nix` nativo).
+# Conserva líneas/opciones ajenas y no toca require-sigs ni main. up_id
+# fuerza incluir una fuente recién sincronizada; rm_id fuerza retirarla.
+_repo_conf_render() { # up_id rm_id
+    local up_id=${1-} rm_id=${2-}
+    local main_conf="$CONF_DIR/nix.conf" sys_conf="$PREFIX/etc/nix/nix.conf"
+    local tmpblock id row dep u conf rc=0
+    local -A in_state=() known=() existing=() active=() seen_url=()
+    if [ -f "$REPOS_STATE" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            line=${line%%#*}; line=${line//[[:space:]]/}
+            [ -n "$line" ] && in_state[$line]=1
+        done < "$REPOS_STATE"
+    fi
+    while IFS= read -r row; do
+        id=${row%%|*}
+        [ -n "$id" ] && known[$id]=1
+    done < <(repo_rows)
+    # IDs presentes en bloques gestionados previos (formato nuevo/legacy).
+    for conf in "$main_conf" "$sys_conf"; do
+        [ -f "$conf" ] && [ ! -L "$conf" ] || continue
+        while IFS= read -r id; do
+            [ -n "$id" ] && existing[$id]=1
+        done < <(sed -n 's/^# termux-nix-fuente:\([A-Za-z0-9._-]*\)$/\1/p' "$conf")
+    done
+    local state_exists=0
+    [ -f "$REPOS_STATE" ] && state_exists=1
+    # Reúne los IDs activos de forma determinista según el orden de repo_rows.
+    while IFS= read -r row; do
+        id=${row%%|*}
+        [ "$id" = termux-main ] && continue
+        [ -n "$id" ] || continue
+        if [ "$id" = "$rm_id" ]; then
+            continue
+        fi
+        if [ "$id" = "$up_id" ]; then
+            active[$id]=1; continue
+        fi
+        if [ "$state_exists" -eq 1 ]; then
+            [ -n "${in_state[$id]:-}" ] || continue
+            if [ -n "${existing[$id]:-}" ]; then
+                active[$id]=1
+            elif source_flake_dir "$id" >/dev/null 2>&1; then
+                active[$id]=1
+            fi
+        else
+            [ -n "${existing[$id]:-}" ] && active[$id]=1
+        fi
+    done < <(repo_rows)
+    # Un ID explícito que no figure en la tabla (p. ej. pruebas/extensiones).
+    if [ -n "$up_id" ] && [ -z "${known[$up_id]:-}" ] && [ "$up_id" != "$rm_id" ]; then
+        active[$up_id]=1
+    fi
+    # URLs: unión deduplicada del cierre de cada fuente activa.
+    local -a urls=() active_ids=()
+    while IFS= read -r row; do
+        id=${row%%|*}
+        [ -n "${active[$id]:-}" ] || continue
+        active_ids+=("$id")
+        for dep in $(repo_dependency_closure "$id"); do
+            u=$(repo_substituter_for "$dep") || continue
+            [ -n "$u" ] || continue
+            [ -n "${seen_url[$u]:-}" ] && continue
+            seen_url[$u]=1
+            urls+=("$u")
+        done
+    done < <(repo_rows)
+    for id in "${!active[@]}"; do
+        [ -n "${known[$id]:-}" ] && continue
+        active_ids+=("$id")
+        for dep in $(repo_dependency_closure "$id"); do
+            u=$(repo_substituter_for "$dep") || continue
+            [ -n "$u" ] || continue
+            [ -n "${seen_url[$u]:-}" ] && continue
+            seen_url[$u]=1
+            urls+=("$u")
+        done
+    done
+    tmpblock=$CONF_DIR/.nix-conf-block.$$
+    mkdir -p "$CONF_DIR" || return 1
+    : > "$tmpblock"
+    if [ ${#urls[@]} -gt 0 ]; then
+        {
+            printf '# termux-nix-substituters-begin\n'
+            for id in "${active_ids[@]}"; do
+                printf '# termux-nix-fuente:%s\n' "$id"
+            done
+            printf 'extra-substituters = %s\n' "${urls[*]}"
+            printf '# termux-nix-substituters-end\n'
+        } > "$tmpblock"
+    fi
+    python3 - "$tmpblock" "$main_conf" "$sys_conf" <<'PY' || rc=$?
+import os, sys, tempfile
+block_path, main_conf, sys_conf = sys.argv[1:4]
+with open(block_path, encoding="utf-8") as fh:
+    block = fh.read()
+
+def apply_conf(path, fallback):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            original = fh.read()
+        exists = True
+    except FileNotFoundError:
+        exists = False
+        original = ""
+        if path != main_conf and os.path.isfile(fallback):
+            with open(fallback, encoding="utf-8") as fh:
+                original = fh.read()
+    except OSError as exc:
+        sys.stderr.write("termux-nix: no se pudo leer %s: %s\n" % (path, exc))
+        raise SystemExit(1)
+    if os.path.islink(path):
+        sys.stderr.write("termux-nix: %s es un symlink; no se modifica\n" % path)
+        raise SystemExit(1)
+    lines = original.splitlines()
+    out = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.strip() == "# termux-nix-substituters-begin":
             i += 1
+            while i < len(lines) and lines[i].strip() != "# termux-nix-substituters-end":
+                i += 1
+            i += 1
+            continue
+        if line.startswith("# termux-nix-fuente:") and not line.startswith("# termux-nix-fuente-fin:"):
+            fid = line[len("# termux-nix-fuente:"):].strip()
+            end = "# termux-nix-fuente-fin:" + fid
+            i += 1
+            while i < len(lines) and lines[i].strip() != end:
+                i += 1
+            i += 1
+            continue
+        out.append(line)
         i += 1
-        continue
-    out.append(lines[i]); i += 1
-tmp = conf + ".tmp.%d" % os.getpid()
-open(tmp, "w", encoding="utf-8").write("\n".join(out) + ("\n" if out else ""))
-os.replace(tmp, conf)
+    if block:
+        while out and out[-1].strip() == "":
+            out.pop()
+        if out:
+            out.append("")
+        out.extend(block.rstrip("\n").splitlines())
+    text = "\n".join(out) + ("\n" if out else "")
+    if exists and text == original:
+        return
+    parent = os.path.dirname(path) or "."
+    try:
+        os.makedirs(parent, exist_ok=True)
+    except OSError as exc:
+        sys.stderr.write("termux-nix: no se pudo crear %s: %s\n" % (parent, exc))
+        raise SystemExit(1)
+    mode = 0o644
+    if exists:
+        try:
+            mode = os.stat(path).st_mode & 0o777
+        except OSError:
+            pass
+    fd, tmp = tempfile.mkstemp(prefix=".nix.conf.", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+apply_conf(main_conf, "")
+apply_conf(sys_conf, main_conf)
+PY
+    rm -f "$tmpblock"
+    [ "$rc" -eq 0 ] || return "$rc"
+    if [ -z "$up_id" ]; then
+        return 0
+    fi
+    [ ${#urls[@]} -gt 0 ] || return 1
+    return 0
+}
+
+# Reconcilia ambos nix.conf con el estado habilitado (repara daños M21 sin
+# necesitar un update remoto). Devuelve 1 si algún fichero no se pudo escribir.
+repo_conf_reconcile() {
+    _repo_conf_render "" ""
+}
+
+# --- Sincronización transaccional de catálogos/flakes por fuente (P0.B) ----
+# Stage en .reposync-stage; commit con backup+journal recuperable. Cualquier
+# fallo de descarga/firma/formato/coherencia/escritura deja intacto el estado
+# validado anterior de main, fuentes, registro y ambos nix.conf.
+repo_sync_tx_file() { printf '%s/.reposync.tx\n' "$CONF_DIR"; }
+
+repo_sync_recover() {
+    local tx=$CONF_DIR/.reposync.tx
+    local backup stage state had_repos had_registry had_main had_sys
+    [ -f "$tx" ] || return 0
+    backup=$(sed -n 's/^backup=//p' "$tx" | tail -1)
+    stage=$(sed -n 's/^stage=//p' "$tx" | tail -1)
+    state=$(sed -n 's/^state=//p' "$tx" | tail -1)
+    had_repos=$(sed -n 's/^had_repos=//p' "$tx" | tail -1)
+    had_registry=$(sed -n 's/^had_registry=//p' "$tx" | tail -1)
+    had_main=$(sed -n 's/^had_main=//p' "$tx" | tail -1)
+    had_sys=$(sed -n 's/^had_sys=//p' "$tx" | tail -1)
+    if [ "$state" = committing ] && [ -n "$backup" ] && [ -d "$backup" ]; then
+        note "recuperando transacción interrumpida de fuentes ($backup)"
+        if [ "$had_repos" = 1 ] && [ -d "$backup/repos" ]; then
+            rm -rf "$CONF_DIR/repos"
+            cp -a "$backup/repos" "$CONF_DIR/repos"
+        elif [ "$had_repos" = 0 ]; then
+            rm -rf "$CONF_DIR/repos"
+        fi
+        if [ "$had_registry" = 1 ] && [ -f "$backup/flake-registry.json" ]; then
+            cp -p "$backup/flake-registry.json" "$CONF_DIR/flake-registry.json"
+        elif [ "$had_registry" = 0 ]; then
+            rm -f "$CONF_DIR/flake-registry.json"
+        fi
+        if [ "$had_main" = 1 ] && [ -f "$backup/main.conf" ]; then
+            mkdir -p "$CONF_DIR"
+            cp -p "$backup/main.conf" "$CONF_DIR/nix.conf"
+        elif [ "$had_main" = 0 ]; then
+            rm -f "$CONF_DIR/nix.conf"
+        fi
+        if [ "$had_sys" = 1 ] && [ -f "$backup/sys.conf" ]; then
+            mkdir -p "$PREFIX/etc/nix"
+            cp -p "$backup/sys.conf" "$PREFIX/etc/nix/nix.conf"
+        elif [ "$had_sys" = 0 ]; then
+            rm -f "$PREFIX/etc/nix/nix.conf"
+        fi
+    fi
+    [ -n "$backup" ] && rm -rf "$backup" 2>/dev/null || true
+    [ -n "$stage" ] && rm -rf "$stage" 2>/dev/null || true
+    rm -rf "$CONF_DIR/.reposync-stage" "$CONF_DIR/.reposync-backup" 2>/dev/null || true
+    rm -f "$tx"
+    return 0
+}
+
+repo_sync_validate_source() { # catalog.tsv flake_dir arch id
+    python3 - "$1" "$2" "$3" "$4" <<'PY'
+import json, os, sys
+from pathlib import Path
+cat_path, fdir, arch, sid = sys.argv[1:5]
+try:
+    catalog = {}
+    for line in Path(cat_path).read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            raise ValueError("fila con menos de 3 columnas")
+        name, ver, path = parts[0], parts[1], parts[2]
+        if not name or not ver or len(parts) != 3:
+            raise ValueError("fila inválida para %r" % name)
+        if name in catalog:
+            raise ValueError("nombre duplicado en catálogo: %s" % name)
+        if "/nix/store/" not in path or not path.startswith("/"):
+            raise ValueError("path no es de store Nix: %r" % path)
+        catalog[name] = (ver, path)
+    if not catalog:
+        raise ValueError("catálogo vacío")
+    fd = Path(fdir)
+    for req in ("flake.nix", "flake.lock", "packages.tsv", "catalog.json"):
+        if not (fd / req).is_file():
+            raise ValueError("flake sin %s" % req)
+    if not (fd / "flake.nix").read_text(encoding="utf-8", errors="replace").strip():
+        raise ValueError("flake.nix vacío")
+    try:
+        lock = json.loads((fd / "flake.lock").read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise ValueError("flake.lock ilegible: %s" % exc)
+    if not isinstance(lock, dict) or lock.get("version") != 7 \
+            or lock.get("root") != "root":
+        raise ValueError("flake.lock con formato/versión no soportada")
+    nodes = lock.get("nodes")
+    root = nodes.get("root") if isinstance(nodes, dict) else None
+    if not isinstance(root, dict) or root.get("inputs") != {}:
+        raise ValueError("flake.lock con inputs no resueltos")
+    packages = {}
+    for line in (fd / "packages.tsv").read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3 or not all(parts):
+            raise ValueError("packages.tsv con fila inválida")
+        name, attr, path = parts
+        if name in packages:
+            raise ValueError("packages.tsv con nombre duplicado: %s" % name)
+        if "/" in attr or not attr:
+            raise ValueError("attr inválido en packages.tsv: %r" % attr)
+        packages[name] = (attr, path)
+    if set(packages) != set(catalog):
+        miss = sorted(set(catalog) - set(packages))[:5]
+        extra = sorted(set(packages) - set(catalog))[:5]
+        raise ValueError("packages.tsv no corresponde al catálogo (faltan=%s sobran=%s)"
+                         % (miss, extra))
+    for name, (attr, path) in packages.items():
+        if catalog[name][1] != path:
+            raise ValueError("path de %s difiere entre packages.tsv y catálogo" % name)
+    try:
+        cj = json.loads((fd / "catalog.json").read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise ValueError("catalog.json ilegible: %s" % exc)
+    if not isinstance(cj, dict) or cj.get("schema") != 1:
+        raise ValueError("catalog.json sin schema 1")
+    if cj.get("arch") != arch:
+        raise ValueError("catalog.json arch %r != %r" % (cj.get("arch"), arch))
+    pkgs = cj.get("packages")
+    if not isinstance(pkgs, dict) or set(pkgs) != set(catalog):
+        raise ValueError("catalog.json packages no corresponde al catálogo")
+    for name, info in pkgs.items():
+        if not isinstance(info, dict):
+            raise ValueError("catalog.json entrada inválida: %s" % name)
+        if info.get("aptName") != name or info.get("outPath") != catalog[name][1]:
+            raise ValueError("catalog.json incoherente para %s" % name)
+        if "version" in info and info.get("version") != catalog[name][0]:
+            raise ValueError("catalog.json versión incoherente para %s" % name)
+except Exception as exc:
+    sys.stderr.write("fuente %s inválida: %s\n" % (sid, exc))
+    raise SystemExit(1)
 PY
 }
 
-# Sincroniza (solo fuentes opt-in habilitadas, sync=1 y usable en Android) el
-# catálogo firmado por fuente desde Pages. Fail-closed por fuente: firma
-# obligatoria (verify_catalog_signature) y formato nombre<TAB>versión<TAB>path;
-# ante cualquier fallo se conserva el catálogo local anterior y no se toca
-# el catálogo ni el snapshot de termux-main.
-repo_sync_catalogs() { # cache_base_url()
-    local root arch id catalog url tmpdir row ok=0
-    root=$(repo_cache_root "$1"); arch=$(repo_arch)
+# Descarga y valida TODAS las fuentes habilitadas en stage sin tocar estado
+# vivo. Devuelve 1 y limpia stage si alguna falla (política todo-o-nada).
+repo_sync_prepare() { # cache_base_url
+    local cache=$1 root arch id row tmp fdir flake_tar
+    local stage=$CONF_DIR/.reposync-stage
+    repo_sync_recover || return 1
+    rm -rf "$stage"
+    mkdir -p "$stage/repos" || return 1
+    : > "$stage/ids"
+    root=$(repo_cache_root "$cache")
+    arch=$(repo_arch)
+    _REPO_STATE_LOADED=0
     repo_state_load
+    local enabled=" ${_REPO_ENABLED:-} "
+    local rc=0
     while IFS= read -r row; do
-        repo_set_row "$row"; id=$REPO_ID
+        repo_set_row "$row"
+        id=$REPO_ID
         [ "$id" = termux-main ] && continue
-        repo_is_enabled "$id" || continue
-        { [ "$REPO_SYNC" = 1 ] && [ "$REPO_DEVICE" = yes ]; } || continue
-        catalog=$(repo_catalog_path "$id")
-        url="$root/repos/$id/$arch/catalog-$arch.tsv"
-        tmpdir=$(mktemp -d "$CONF_DIR/.reposync.XXXXXX" 2>/dev/null) || continue
-        if http_get "$url" "$tmpdir/catalog.tsv" \
-            && http_get "$url.sig" "$tmpdir/catalog.tsv.sig" \
-            && verify_catalog_signature "$tmpdir/catalog.tsv" "$tmpdir/catalog.tsv.sig" >/dev/null 2>&1 \
-            && awk -F'\t' 'NF >= 3 && $1 != "" && $3 ~ /\/nix\/store\// { ok++ } END { exit(ok > 0 ? 0 : 1) }' "$tmpdir/catalog.tsv"; then
-            mkdir -p "$(dirname "$catalog")"
-            cp "$tmpdir/catalog.tsv.sig" "$catalog.sig.tmp.$$"
-            cp "$tmpdir/catalog.tsv" "$catalog.tmp.$$"
-            mv -f "$catalog.tmp.$$" "$catalog" && mv -f "$catalog.sig.tmp.$$" "$catalog.sig"
-            ok=$((ok + 1))
-            note "catálogo por fuente actualizado: $id ($catalog)"
-            # Flake nativo por fuente (M21): termux-<src>-flake.tar.gz firmado
-            # junto al catálogo. Fail-closed: sin firma válida o sin
-            # flake.nix/flake.lock/packages.tsv coherentes con el catálogo,
-            # no se registra nada (pkg sigue por store path directo).
-            # $id ya incluye el prefijo (termux-x11): el asset es
-            # termux-x11-flake.tar.gz, no termux-termux-x11-…
-            _flake_tar="termux-${id#termux-}-flake.tar.gz"
-            _sdir="$(dirname "$catalog")/termux-flake"
-            if http_get "$root/repos/$id/$arch/$_flake_tar" "$tmpdir/flake.tar.gz" \
-                && http_get "$root/repos/$id/$arch/$_flake_tar.sig" "$tmpdir/flake.tar.gz.sig" \
-                && verify_catalog_signature "$tmpdir/flake.tar.gz" "$tmpdir/flake.tar.gz.sig" >/dev/null 2>&1; then
-                _fst=$CONF_DIR/.source-flake.$$.${id}
-                rm -rf "$_fst"; mkdir -p "$_fst"
-                if tar -xzf "$tmpdir/flake.tar.gz" -C "$_fst" 2>/dev/null \
-                    && [ -f "$_fst/flake.nix" ] && [ -f "$_fst/flake.lock" ] \
-                    && [ -f "$_fst/packages.tsv" ] \
-                    && awk -F'\t' -v cat="$catalog" '
-                        BEGIN { n=0 }
-                        { p[$1]=$3; n++ }
-                        END { exit(n==0) }' "$_fst/packages.tsv" \
-                    && python3 - "$_fst/packages.tsv" "$catalog" <<'PYEOF'
-import sys
-flake_tsv, catalog = sys.argv[1:3]
-def load(p):
-    d = {}
-    for line in open(p, encoding="utf-8"):
-        f = line.rstrip("\n").split("\t")
-        if len(f) >= 3: d[f[0]] = f[2]
-    return d
-a, b = load(flake_tsv), load(catalog)
-bad = [k for k, v in a.items() if b.get(k) != v]
-if bad:
-    sys.stderr.write("flake por fuente incoherente con el catálogo: %s\n" % ",".join(sorted(bad)[:5]))
-    raise SystemExit(1)
-PYEOF
-                then
-                    rm -rf "$_sdir"; mkdir -p "$(dirname "$_sdir")"
-                    cp -a "$_fst/." "$_sdir/"
-                    if write_source_flake_registry "$id" "$_sdir"; then
-                        note "flake nativo registrado: $id#$ (nix search/build/run $id#…)"
-                        _SRC_FLAKE_KEY=''
-                        if repo_conf_upsert_substituter "$id" 2>/dev/null; then
-                            note "substituter permanente en nix.conf: $id"
-                        else
-                            note "AVISO: no se pudo añadir el substituter de $id a nix.conf"
-                        fi
-                    else
-                        note "AVISO: no se pudo registrar el flake de $id en flake-registry.json"
-                    fi
-                else
-                    note "AVISO: flake de $id inválido/incoherente; se conserva el anterior"
-                fi
-                rm -rf "$_fst"
-            else
-                note "sin flake nativo publicado para $id/${arch} todavía (solo catálogo por store path)"
-            fi
-        else
-            note "AVISO: catálogo de $id no sincronizado; se conserva el anterior ($url)"
+        [ "$REPO_SYNC" = 1 ] && [ "$REPO_DEVICE" = yes ] || continue
+        case "$enabled" in *" $id "*) ;; *) continue ;; esac
+        tmp=$stage/src-$id
+        fdir=$stage/repos/$id/termux-flake
+        rm -rf "$tmp" "$stage/repos/$id"
+        mkdir -p "$tmp" "$fdir"
+        flake_tar="termux-${id#termux-}-flake.tar.gz"
+        if ! http_get "$root/repos/$id/$arch/catalog-$arch.tsv" "$tmp/catalog.tsv" \
+            || ! http_get "$root/repos/$id/$arch/catalog-$arch.tsv.sig" "$tmp/catalog.tsv.sig" \
+            || ! verify_catalog_signature "$tmp/catalog.tsv" "$tmp/catalog.tsv.sig" >/dev/null 2>&1; then
+            note "fuente $id: catálogo ausente o firma inválida; no se actualiza ninguna fuente"
+            rc=1; break
         fi
-        rm -rf "$tmpdir"
+        if ! http_get "$root/repos/$id/$arch/$flake_tar" "$tmp/flake.tar.gz" \
+            || ! http_get "$root/repos/$id/$arch/$flake_tar.sig" "$tmp/flake.tar.gz.sig" \
+            || ! verify_catalog_signature "$tmp/flake.tar.gz" "$tmp/flake.tar.gz.sig" >/dev/null 2>&1; then
+            note "fuente $id: flake ausente o firma inválida; no se actualiza ninguna fuente"
+            rc=1; break
+        fi
+        # Rechaza entradas tar absolutas o con '..' antes de extraer.
+        if ! tar -tzf "$tmp/flake.tar.gz" 2>/dev/null | awk \
+                'BEGIN{ok=1} { n=$0; sub(/^\.\//,"",n); if (n==""||n==".") next; if (n ~ /^\// || n ~ /(^|\/)\.\.(\/|$)/) { ok=0; exit } } END { exit(ok?0:1) }'; then
+            note "fuente $id: tar de flake con rutas no seguras"
+            rc=1; break
+        fi
+        if ! tar -xzf "$tmp/flake.tar.gz" -C "$fdir" 2>/dev/null; then
+            note "fuente $id: flake ilegible"
+            rc=1; break
+        fi
+        if ! repo_sync_validate_source "$tmp/catalog.tsv" "$fdir" "$arch" "$id"; then
+            rc=1; break
+        fi
+        cp -p "$tmp/catalog.tsv" "$stage/repos/$id/catalog.tsv" || { rc=1; break; }
+        cp -p "$tmp/catalog.tsv.sig" "$stage/repos/$id/catalog.tsv.sig" || { rc=1; break; }
+        printf '%s\n' "$id" >> "$stage/ids"
+        rm -rf "$tmp"
     done < <(repo_rows)
-    [ "$ok" -gt 0 ] || return 0
+    if [ "$rc" -ne 0 ]; then
+        rm -rf "$stage"
+        return 1
+    fi
+    rm -rf "$stage"/src-*
+    return 0
 }
+
+# Aplica el stage de forma atómica con backup/journal; en fallo restaura
+# fuentes, registro y ambos nix.conf. Si no hay cambios de fuentes, solo
+# reconcilia la configuración (reparación de daños M21) sin reescribir repos.
+repo_sync_commit() {
+    local stage=$CONF_DIR/.reposync-stage
+    [ -d "$stage" ] || return 0
+    local ids_file=$stage/ids
+    if [ ! -s "$ids_file" ]; then
+        repo_conf_reconcile || { rm -rf "$stage"; return 1; }
+        rm -rf "$stage"
+        return 0
+    fi
+    local backup=$CONF_DIR/.reposync-backup
+    local tx=$CONF_DIR/.reposync.tx
+    local had_repos=0 had_registry=0 had_main=0 had_sys=0
+    local arch id tmpcat tmpsig rc=0
+    arch=$(repo_arch)
+    rm -rf "$backup"
+    mkdir -p "$backup" || { rm -rf "$stage"; return 1; }
+    if [ -d "$CONF_DIR/repos" ]; then
+        cp -a "$CONF_DIR/repos" "$backup/repos" || rc=1
+        had_repos=1
+    fi
+    if [ -f "$CONF_DIR/flake-registry.json" ] && [ ! -L "$CONF_DIR/flake-registry.json" ]; then
+        cp -p "$CONF_DIR/flake-registry.json" "$backup/flake-registry.json" || rc=1
+        had_registry=1
+    fi
+    if [ -f "$CONF_DIR/nix.conf" ]; then
+        cp -p "$CONF_DIR/nix.conf" "$backup/main.conf" || rc=1
+        had_main=1
+    fi
+    if [ -f "$PREFIX/etc/nix/nix.conf" ]; then
+        cp -p "$PREFIX/etc/nix/nix.conf" "$backup/sys.conf" || rc=1
+        had_sys=1
+    fi
+    if [ "$rc" -ne 0 ]; then
+        rm -rf "$backup" "$stage"
+        return 1
+    fi
+    local tmp_tx=$tx.tmp.$$
+    {
+        printf 'state=committing\n'
+        printf 'backup=%s\n' "$backup"
+        printf 'stage=%s\n' "$stage"
+        printf 'had_repos=%s\n' "$had_repos"
+        printf 'had_registry=%s\n' "$had_registry"
+        printf 'had_main=%s\n' "$had_main"
+        printf 'had_sys=%s\n' "$had_sys"
+    } > "$tmp_tx" && mv -f "$tmp_tx" "$tx" || rc=1
+    if [ "$rc" -eq 0 ]; then
+        while IFS= read -r id; do
+            [ -n "$id" ] || continue
+            mkdir -p "$CONF_DIR/repos/$id" || { rc=1; break; }
+            rm -rf "$CONF_DIR/repos/$id/termux-flake" || { rc=1; break; }
+            cp -a "$stage/repos/$id/termux-flake" \
+                "$CONF_DIR/repos/$id/termux-flake" || { rc=1; break; }
+            tmpcat=$CONF_DIR/repos/$id/catalog-$arch.tsv.tmp.$$
+            tmpsig=$CONF_DIR/repos/$id/catalog-$arch.tsv.sig.tmp.$$
+            cp -p "$stage/repos/$id/catalog.tsv" "$tmpcat" \
+                && cp -p "$stage/repos/$id/catalog.tsv.sig" "$tmpsig" \
+                && mv -f "$tmpcat" "$CONF_DIR/repos/$id/catalog-$arch.tsv" \
+                && mv -f "$tmpsig" "$CONF_DIR/repos/$id/catalog-$arch.tsv.sig" \
+                || { rc=1; break; }
+        done < "$ids_file"
+    fi
+    if [ "$rc" -eq 0 ]; then
+        _flake_registry_write "$CONF_DIR/termux-flake" "" "" \
+            "$CONF_DIR/flake-registry.json" || rc=1
+    fi
+    if [ "$rc" -eq 0 ]; then
+        repo_conf_reconcile || rc=1
+    fi
+    if [ "$rc" -ne 0 ]; then
+        note "falló el commit de fuentes; se restaura el estado anterior"
+        repo_sync_recover || true
+        return 1
+    fi
+    rm -rf "$backup" "$stage"
+    rm -f "$tx"
+    return 0
+}
+
+# Compatibilidad: sincroniza inmediatamente (prepare + commit).
+repo_sync_catalogs() { # cache_base_url()
+    repo_sync_prepare "$1" || return 1
+    repo_sync_commit || return 1
+}
+
 repo_enable() {
     local tok=$1 id m=''
     if m=$(repo_metapackage_id "$tok"); then tok=$m; fi
@@ -3384,9 +3897,15 @@ repo_enable() {
     repo_state_load
     case " ${_REPO_ENABLED:-} " in *" $id "*) note "repositorio $id ya habilitado"; return 0;; esac
     _REPO_ENABLED="${_REPO_ENABLED:-} $id"; repo_state_write
-    # Si ya hay flake local registrado (sync previo), restaura su substituter
-    # permanente en nix.conf (p. ej. tras un disable/enable sin update).
-    if source_flake_dir "$id" >/dev/null 2>&1; then
+    # Si ya hay snapshot/flake local válido (sync previo), restaura su
+    # registro y su substituter permanente (disable/enable sin update).
+    local _sdir=''
+    if _sdir=$(source_flake_dir "$id" 2>/dev/null) \
+            && [ -f "$_sdir/flake.nix" ] && [ -f "$_sdir/packages.tsv" ]; then
+        write_source_flake_registry "$id" "$_sdir" 2>/dev/null \
+            || note "AVISO: no se pudo re-registrar el flake local de $id"
+        repo_conf_upsert_substituter "$id" 2>/dev/null || true
+    elif source_flake_dir "$id" >/dev/null 2>&1; then
         repo_conf_upsert_substituter "$id" 2>/dev/null || true
     fi
     note "repositorio $id habilitado: formato=$REPO_FORMAT abi=$REPO_ABI confianza=$REPO_TRUST estabilidad=$REPO_STABILITY prioridad=$REPO_PRIORITY"

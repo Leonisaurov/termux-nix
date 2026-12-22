@@ -220,10 +220,39 @@ def aterm_list(items: list[str]) -> str:
     return "[" + ",".join(items) + "]"
 
 
+def _load_recipe_v3():
+    path = Path(__file__).resolve().with_name("termux-recipe-v3.py")
+    spec = importlib.util.spec_from_file_location("termux_recipe_v3", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"gen-flake: no se pudo cargar la receta v3: {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def derivation_script_v3(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
+    """Receta v3: script v2 + bloque determinista de normalización de symlinks.
+
+    Debe coincidir exactamente con el builder de DEFAULT_NIX_V3 del conversor
+    para que drvPath/outPath reconstruidos sean idénticos a los construidos.
+    """
+    script = derivation_script_v2(pkg, deb_path, dep_paths)
+    marker = f"{PREFIX}/bin/dpkg-deb -e {deb_path} $out/nix-support/control"
+    if marker not in script:
+        raise SystemExit("gen-flake: script v2 sin línea de control esperada")
+    norm = _load_recipe_v3().normalization_block(PREFIX, 0)
+    return script.replace(marker, marker + "\n" + norm, 1)
+
+
 def derivation_script(pkg: dict, deb_path: str, dep_paths: list[str]) -> str:
     """Emula la cadena indentada ''...'' de default.nix (indentación 10)."""
-    if pkg.get("recipe_version", 1) == 2:
+    rv = pkg.get("recipe_version", 1)
+    if rv == 3:
+        return derivation_script_v3(pkg, deb_path, dep_paths)
+    if rv == 2:
         return derivation_script_v2(pkg, deb_path, dep_paths)
+    if rv not in (1, None):
+        raise SystemExit(f"gen-flake: recipe_version desconocido: {rv!r}")
     pname = pkg["pname"]
     version = pkg["version"]
     arch = pkg["arch"]

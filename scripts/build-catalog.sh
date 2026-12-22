@@ -122,7 +122,7 @@ uso: build-catalog.sh --arch ARCH --index PACKAGES --out-dir DIR [opciones]
   --parallel-compression true|false
                      parallel-compression de Nix 2.36 para zstd/xz
   --metrics-out FILE escribe métricas estructuradas JSON del lote
-  --recipe-version 1|2
+  --recipe-version 1|2|3
                      receta del conversor (default 1 histórica; 2 mueve en
                      vez de copiar y cambia store paths: solo catálogos nuevos)
   --only-names-file FILE
@@ -232,7 +232,7 @@ fi
 [[ "$max_bytes" =~ ^[0-9]+$ ]] || die "--max-bytes debe ser un entero >= 0"
 [[ "$max_jobs" =~ ^[1-9][0-9]*$ ]] || die "--max-jobs debe ser un entero positivo"
 [[ "$prefetch_jobs" =~ ^[0-9]+$ ]] || die "--prefetch-jobs debe ser un entero >= 0"
-case "$recipe_version" in 1|2) ;; *) die "--recipe-version debe ser 1 o 2" ;; esac
+case "$recipe_version" in 1|2|3) ;; *) die "--recipe-version debe ser 1, 2 o 3" ;; esac
 case "$compression" in xz|zstd) ;; *) die "--compression debe ser xz o zstd" ;; esac
 if [ -n "$compression_level" ] && ! [[ "$compression_level" =~ ^-?[0-9]+$ ]]; then
   die "--compression-level debe ser un entero"

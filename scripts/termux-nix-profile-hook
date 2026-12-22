@@ -182,49 +182,219 @@ profile_dir=$(dirname "$profile_arg")
 profile_base=$(basename "$profile_arg")
 
 list_profile_paths() { # profile -> una ruta de store por línea
-    "$nix_bin" profile list --profile "$1" --json 2>/dev/null | "$py" -c '
+    local out rc=0
+    out=$(mktemp "${STATE_DIR:-/tmp}/.hook-list.XXXXXX") || return 1
+    if ! NIX_CONF_DIR="$CONF_DIR" "$nix_bin" profile list --profile "$1" \
+            --json > "$out" 2>/dev/null; then
+        rm -f "$out"
+        return 1
+    fi
+    "$py" - "$out" <<'PY' || rc=$?
 import json, sys
-data = json.load(sys.stdin)
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception:
+    raise SystemExit(1)
+if not isinstance(data, dict) or not isinstance(data.get("elements"), dict):
+    raise SystemExit(1)
 seen = set()
-for element in data.get("elements", {}).values():
-    if not element.get("active", True):
+for element in data["elements"].values():
+    if not isinstance(element, dict) or not element.get("active", True):
         continue
-    for path in element.get("storePaths", []):
+    for path in element.get("storePaths", []) or []:
         if path not in seen:
             seen.add(path)
             print(path)
-' 2>/dev/null
+PY
+    rm -f "$out"
+    return "$rc"
+}
+
+# Retira enlaces de generación creados por ESTA transacción (incluidos los de
+# llamadas Nix anidadas del hook) y conserva los previos y el destino restaurado.
+cleanup_new_links() { # dir base restored_target
+    local dir=$1 base=$2 restored=${3:-} f bn target
+    [ -n "$dir" ] || return 0
+    for f in "$dir/$base"-*-link; do
+        [ -L "$f" ] || continue
+        bn=${f##*/}
+        [ -n "${before_links[$bn]:-}" ] && continue
+        target=$(resolve_link "$f" 2>/dev/null || true)
+        [ -n "$restored" ] && [ "$target" = "$restored" ] && continue
+        rm -f "$f"
+    done
+}
+
+remove_intermediate_link() { # final_or_restored_target
+    local keep=$1 old_path target
+    [ -n "$old_link" ] || return 0
+    case "$old_link" in
+        /*) old_path=$old_link ;;
+        *) old_path=$before_dir/$old_link ;;
+    esac
+    [ -L "$old_path" ] || return 0
+    target=$(resolve_link "$old_path" 2>/dev/null || true)
+    if [ -n "$target" ] && [ "$target" != "$keep" ] && [ "$target" != "$prev" ]; then
+        rm -f "$old_path"
+    fi
+}
+
+restore_on_failure() {
+    local restored=''
+    if [ -n "$prev" ] && restore_profile_to_target "$profile_arg" "$prev"; then
+        restored=$prev
+    fi
+    if [ -z "$restored" ]; then
+        restored=$(restore_previous_generation "$profile_arg" || true)
+    fi
+    cleanup_new_links "$before_dir" "$before_base" "$restored"
+    remove_intermediate_link "$restored"
+    return 0
+}
+
+run_closure_plan() { # helper py profile
+    local helper=$1 py=$2 profile=$3
+    local cur_snap=$STATE_DIR/.hook-cur-snap.$$
+    local base_file=$STATE_DIR/.hook-base.$$
+    local req_file=$STATE_DIR/.hook-req.$$
+    local closure_file=$STATE_DIR/.hook-closure.$$
+    local plan_file=$STATE_DIR/.hook-plan.$$
+    local add_file=$STATE_DIR/.hook-add.$$
+    local rem_file=$STATE_DIR/.hook-rem.$$
+    : > "$cur_snap"; : > "$base_file"; : > "$req_file"
+    : > "$closure_file"; : > "$plan_file"; : > "$add_file"; : > "$rem_file"
+    if [ ! -f "$new_target/manifest.json" ] \
+            || ! "$py" "$helper" snapshot --manifest "$new_target/manifest.json" \
+                --out "$cur_snap" --flags; then
+        note "no se pudo leer el manifest de la generación $new_target"
+        rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+            "$plan_file" "$add_file" "$rem_file"
+        return 1
+    fi
+    if [ -n "$prev" ] && [ -f "$prev/manifest.json" ]; then
+        if ! "$py" "$helper" snapshot --manifest "$prev/manifest.json" \
+                --out "$prev_snap"; then
+            note "no se pudo leer el manifest de la generación previa $prev"
+            rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+                "$plan_file" "$add_file" "$rem_file"
+            return 1
+        fi
+    else
+        : > "$prev_snap"
+    fi
+    # Base = entradas previas que siguen activas (con su marca explicit);
+    # solicitadas = entradas activas nuevas de esta mutación.
+    awk -F'\t' 'NR==FNR { p[$3]=1; next } ($3 in p)' \
+        "$prev_snap" "$cur_snap" > "$base_file" || {
+        rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+            "$plan_file" "$add_file" "$rem_file"; return 1; }
+    awk -F'\t' 'NR==FNR { p[$3]=1; next } !($3 in p) { print $3 }' \
+        "$prev_snap" "$cur_snap" > "$req_file" || {
+        rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+            "$plan_file" "$add_file" "$rem_file"; return 1; }
+
+    local -a roots=()
+    local p
+    while IFS=$'\t' read -r _pname _pver p _pexp; do
+        [ -n "$p" ] || continue
+        is_s2_package "$p" && continue
+        roots+=("$p")
+    done < "$cur_snap"
+    if [ ${#roots[@]} -gt 0 ]; then
+        if ! env NIX_CONF_DIR="$CONF_DIR" \
+                NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+                "$nix_store" --query --requisites "${roots[@]}" \
+                > "$closure_file" 2>/dev/null; then
+            note "no se pudo consultar el cierre del store del perfil"
+            rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+                "$plan_file" "$add_file" "$rem_file"
+            return 1
+        fi
+    fi
+
+    if ! "$py" "$helper" plan --prefix "$PREFIX" \
+            --store "${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+            --catalog "$CONF_DIR/catalog.tsv" \
+            --base "$base_file" --requested-file "$req_file" \
+            --closure-file "$closure_file" --out "$plan_file"; then
+        note "planificación S1 rechazada (conflictos/dependencias); se revierte el perfil"
+        rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+            "$plan_file" "$add_file" "$rem_file"
+        return 1
+    fi
+    if ! "$py" - "$plan_file" "$add_file" "$rem_file" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
+with open(sys.argv[2], "w", encoding="utf-8") as fh:
+    fh.write("".join(p + "\n" for p in data.get("add", [])))
+with open(sys.argv[3], "w", encoding="utf-8") as fh:
+    fh.write("".join(p + "\n" for p in data.get("remove", [])))
+PY
+    then
+        note "plan S1 ilegible; se revierte el perfil"
+        rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+            "$plan_file" "$add_file" "$rem_file"
+        return 1
+    fi
+    local -a plan_add=() plan_remove=()
+    mapfile -t plan_add < "$add_file"
+    mapfile -t plan_remove < "$rem_file"
+
+    if [ ${#plan_remove[@]} -gt 0 ]; then
+        note "plan S1: retirando ${#plan_remove[@]} entradas reemplazadas"
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+                NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+                "$nix_bin" profile remove --profile "$profile_arg" \
+                --option narinfo-cache-negative-ttl 0 \
+                --option stalled-download-timeout 60 \
+                --option connect-timeout 10 \
+                --option filetransfer-retry-attempts 3 \
+                "${plan_remove[@]}"; then
+            note "falló retirar entradas del plan; se revierte el perfil"
+            rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+                "$plan_file" "$add_file" "$rem_file"
+            return 1
+        fi
+    fi
+    if [ ${#plan_add[@]} -gt 0 ]; then
+        note "completando el cierre: ${#plan_add[@]} dependencias (plan S1)"
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+                NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+                "$nix_bin" profile add --profile "$profile_arg" \
+                --option narinfo-cache-negative-ttl 0 \
+                --option stalled-download-timeout 60 \
+                --option connect-timeout 10 \
+                --option filetransfer-retry-attempts 3 \
+                "${plan_add[@]}"; then
+            note "falló completar el cierre; se revierte el perfil"
+            rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+                "$plan_file" "$add_file" "$rem_file"
+            return 1
+        fi
+    fi
+    rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
+        "$plan_file" "$add_file" "$rem_file"
+    return 0
 }
 
 # Completa el cierre del perfil (S1) en una sola transacción visible.
 complete_closure() {
     local nix_bin=$1 nix_store=$2 py=$3 profile=$4
-    [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ] || return 0
-    local paths closure p helper
-    local -a path_arr=() root_arr=() missing=()
-    mapfile -t path_arr < <(list_profile_paths "$profile")
-    [ ${#path_arr[@]} -gt 0 ] || return 0
-    # Los roots S2 son autónomos: su cierre queda referenciado por el output
-    # en el store y no se añade como elementos S1 del perfil (no se
-    # materializa en $PREFIX).
-    for p in "${path_arr[@]}"; do
-        is_s2_package "$p" && continue
-        root_arr+=("$p")
-    done
-    closure=''
-    if [ ${#root_arr[@]} -gt 0 ]; then
-        closure=$("$nix_store" --query --requisites "${root_arr[@]}" 2>/dev/null) || return 0
-    fi
-    local -A have=()
-    for p in "${path_arr[@]}"; do have[$p]=1; done
-    while IFS= read -r p; do
-        [ -n "$p" ] || continue
-        [ -n "${have[$p]:-}" ] && continue
-        have[$p]=1
-        missing+=("$p")
-    done <<< "$closure"
-
-    local old_link old_abs before_dir before_base f bn target old_path
+    [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ] || {
+        note "faltan herramientas de Nix/python para completar el cierre"
+        return 1
+    }
+    local helper
+    helper=$(find_closure_helper) || {
+        note "falta termux-nix-closure.py; no se puede verificar el perfil"
+        return 1
+    }
+    local p old_link old_abs before_dir before_base f bn target old_path
     old_link=$(readlink "$profile" 2>/dev/null || true)
     old_abs=$(resolve_link "$profile" 2>/dev/null || true)
     before_dir=$(dirname "$profile")
@@ -233,121 +403,42 @@ complete_closure() {
     for f in "$before_dir/$before_base"-*-link; do
         [ -L "$f" ] && before_links[${f##*/}]=1
     done
-
-    if [ ${#missing[@]} -gt 0 ]; then
-        note "completando el cierre: ${#missing[@]} dependencias"
-        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
-                NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
-                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
-                "$nix_bin" profile add --profile "$profile" \
-                --option narinfo-cache-negative-ttl 0 \
-                --option stalled-download-timeout 60 \
-                --option connect-timeout 10 \
-                --option filetransfer-retry-attempts 3 \
-                "${missing[@]}"; then
-            note "falló completar el cierre; se revierte el perfil"
-            local restored_target=''
-            if [ -n "$prev" ] && restore_profile_to_target "$profile" "$prev"; then
-                restored_target=$prev
-            fi
-            if [ -z "$restored_target" ]; then
-                # prev vacío o generación previa no encontrada/stale: volver a la
-                # generación anterior existente; si no hay ninguna, no borrar el
-                # enlace actual (evita dejar $PROFILE colgante).
-                restored_target=$(restore_previous_generation "$profile" || true)
-            fi
-            # Retirar la generación intermedia del padre solo si se restauró otra
-            # generación válida y distinta.
-            if [ -n "$restored_target" ] && [ -n "$old_link" ]; then
-                case "$old_link" in
-                    /*) old_path=$old_link ;;
-                    *) old_path=$before_dir/$old_link ;;
-                esac
-                if [ -L "$old_path" ] && [ "$old_abs" != "$restored_target" ]; then
-                    rm -f "$old_path"
-                fi
-            fi
-            return 1
-        fi
+    local prev_snap=$STATE_DIR/.hook-prev.$$
+    : > "$prev_snap"
+    if ! run_closure_plan "$helper" "$py" "$profile"; then
+        rm -f "$prev_snap"
+        restore_on_failure
+        return 1
     fi
 
     # Verificación común antes de activar: dependencias/Conflicts, versiones,
     # procedencia/ABI y colisiones reales de ficheros en $PREFIX. Si falla se
     # revierte el perfil y el prefijo no llega a tocarse.
-    helper=$(find_closure_helper) || {
-        note "falta termux-nix-closure.py; no se puede verificar el perfil"
-        return 1
-    }
-    local prev_snap=$STATE_DIR/.hook-prev.$$
     local cur_paths=$STATE_DIR/.hook-cur.$$
-    : > "$prev_snap"
-    if [ -n "$prev" ] && [ -f "$prev/manifest.json" ]; then
-        "$py" "$helper" snapshot --manifest "$prev/manifest.json" \
-            --out "$prev_snap" || true
+    : > "$cur_paths"
+    if ! list_profile_paths "$profile" > "$cur_paths"; then
+        note "no se pudo leer el perfil tras el plan; se revierte"
+        rm -f "$prev_snap" "$cur_paths"
+        restore_on_failure
+        return 1
     fi
-    list_profile_paths "$profile" > "$cur_paths"
     if ! "$py" "$helper" verify --prefix "$PREFIX" \
             --store "${NIX_STORE_DIR:-$NIX_ROOT/store}" \
             --catalog "$CONF_DIR/catalog.tsv" \
             --prev "$prev_snap" --candidates-file "$cur_paths"; then
         note "transacción rechazada (conflictos/dependencias); se revierte el perfil"
         rm -f "$prev_snap" "$cur_paths"
-        local restored_target=''
-        if [ -n "$prev" ] && restore_profile_to_target "$profile" "$prev"; then
-            restored_target=$prev
-        fi
-        if [ -z "$restored_target" ]; then
-            restored_target=$(restore_previous_generation "$profile" || true)
-        fi
-        if [ -n "$restored_target" ] && [ -n "$old_link" ]; then
-            case "$old_link" in
-                /*) old_path=$old_link ;;
-                *) old_path=$before_dir/$old_link ;;
-            esac
-            if [ -L "$old_path" ] && [ "$old_abs" != "$restored_target" ]; then
-                rm -f "$old_path"
-            fi
-        fi
+        restore_on_failure
         return 1
     fi
     rm -f "$prev_snap" "$cur_paths"
 
-    [ ${#missing[@]} -gt 0 ] || return 0
-
     # Un único generation visible: quitar enlaces intermedios creados por
-    # esta transacción (el de la orden Nix padre y los del hijo), nunca los
-    # generations previos ni el generation final actual.
-    local final_link final_abs
-    final_link=$(readlink "$profile" 2>/dev/null || true)
+    # esta transacción (los del padre y los hijos anidados del plan).
+    local final_abs
     final_abs=$(resolve_link "$profile" 2>/dev/null || true)
-    for f in "$before_dir/$before_base"-*-link; do
-        [ -L "$f" ] || continue
-        bn=${f##*/}
-        [ "$bn" = "$(basename "$final_link")" ] && continue
-        # Los generations preexistentes se conservan (histórico/rollback).
-        [ -n "${before_links[$bn]:-}" ] && continue
-        target=$(resolve_link "$f" 2>/dev/null || true)
-        [ "$target" = "$final_abs" ] && continue
-        if [ -n "$prev" ] && [ "$target" = "$prev" ]; then
-            continue
-        fi
-        rm -f "$f"
-    done
-    # El enlace que era current antes del hijo (generation intermedia del
-    # padre) ya existía en before_links; se retira explícitamente si no es
-    # el prev ni el final, para que rollback vuelva a la transacción previa.
-    if [ -n "$old_link" ] && [ "$old_link" != "$final_link" ]; then
-        case "$old_link" in
-            /*) old_path=$old_link ;;
-            *) old_path=$before_dir/$old_link ;;
-        esac
-        if [ -L "$old_path" ]; then
-            target=$(resolve_link "$old_path" 2>/dev/null || true)
-            if [ "$target" != "$final_abs" ] && [ "$target" != "$prev" ]; then
-                rm -f "$old_path"
-            fi
-        fi
-    fi
+    cleanup_new_links "$before_dir" "$before_base" "$final_abs"
+    remove_intermediate_link "$final_abs"
     return 0
 }
 

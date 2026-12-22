@@ -176,3 +176,41 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
   artefactos y próximos pasos ordenados.
 - **Nuevas incidencias del teléfono físico**: llegarán en documento maestro
   complementario; no se abordan en este cierre.
+
+### P0.A–P0.E y gate P0.4 (sesión 32, corte 2026-12-22)
+
+- **P0.A (E2/E5):** `scripts/termux-nix-closure.py plan` resuelve proveedores
+  S1 por identidad lógica (payload equivalente salvo `termux-deps`, versión/
+  canal/ABI, Provides/Conflicts/Breaks, colisiones reales) antes de mutar el
+  perfil. Hook de perfil y `pkg` (install/upgrade/reinstall/legacy) usan el
+  mismo plan; un plan fallido no toca perfil. `tests/test_closure_plan.py`,
+  `tests/test_m13_profile.py` (E2/E5 directo + hook + pkg).
+- **P0.B (E3/E4):** `_flake_registry_write` reconstruye atómicamente registro
+  desde estado (termux/templates, fuentes habilitadas válidas, entradas
+  ajenas por ID exacto); `_repo_conf_render` escribe en ambos nix.conf la
+  unión deduplicada de substituters (main intacto, require-sigs=true) y
+  `ensure_flake_conf` + reconcile es idempotente. `pkg update` hace stage
+  firmado completo de fuentes (catálogo↔flake↔lock) antes de main, commit con
+  backup/journal/recover; fallo de firma/coherencia no mezcla generaciones.
+  `tests/test_repo_config_tx.py`.
+- **P0.C (E1/E6):** adaptador de mantenimiento con errores uniformes
+  detectables (`termux-nix maint error:`), `-V`/`-f`/filter_public/py3clean por
+  tag/dpkg façade (dirs/symlinks, glob, más campos), restauración de shims en
+  rollback/deactivate y `PATH` de mantenimiento con shims primero;
+  `tests/test_maint_parity.py`, `tests/test_activation.py`. Receta v3 opt-in
+  (`scripts/termux-recipe-v3.py`) normaliza symlinks de `glibc-runner`/
+  `ld.bfd`/`LICENSE` en artefactos nuevos sin tocar NAR v1/v2; propagada por
+  converter/gen-flake/gen-batch/build-catalog/multirepo/repo-pilot;
+  `tests/test_recipe_v3.py`.
+- **P0.D (E7/P0.4):** `ci/android-fresh-p0.sh` (HOME aislado, sentinelas,
+  bootstrap firmado, primera operación/mantenimiento Python, E1–E7, fuentes,
+  glibc-runner, rollback APT/cleanup/reinstalación, controles negativos con
+  motor real), modo `freshp0` en `android-emulator.yml` y workflow
+  `p0-fresh-gate.yml` (AVD x86_64 4K + MicroVM aarch64 4K con Termux base
+  real). `tests/test_p0_fresh_gate.py`.
+- **P0.E:** `scripts/audit-fanout.py` + `docs/M22-P0E-IDENTITY.md` (causa E5,
+  límites y opciones); sin rediseño de identidad en hotfix.
+- **Pendiente al corte:** ejecutar gate fresco en CI contra artefactos
+  publicados; publicar `v0.3.1-m21` requiere autorización/secret del
+  propietario (no se toca latest hasta gates). M22.2/M22.3–M22.7 siguen en
+  curso tras P0.

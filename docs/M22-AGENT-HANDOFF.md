@@ -413,3 +413,20 @@ sed -n '1,80p' docs/M22-ROADMAP.md
 tail -n 80 HANDOFF.md
 tail -n 80 PROGRESS.md
 ```
+
+
+---
+
+## Actualización sesión 32 (2026-12-22)
+
+El estado anterior (base `9f63474`) queda como histórico. La sesión 32
+implementó sobre esa base P0.A–P0.E (regresiones E1–E7): planificador común
+S1 en `termux-nix-closure.py plan` integrado en hook y `pkg`; escritor único
+de registro y render unificado de ambos `nix.conf` con stage/commit/journal
+de fuentes; paridad de mantenimiento Python/dpkg y restauración de shims;
+receta v3 opt-in para symlinks; gate fresco `ci/android-fresh-p0.sh` + modo
+`freshp0` + `p0-fresh-gate.yml` (AVD x86_64 4 KiB y MicroVM aarch64 4 KiB);
+auditoría de identidad/fan-out. Evidencia local y límites en `PROGRESS.md`
+(entrada M22 P0 sesión 32), `docs/M22-P0-AUDIT.md`,
+`docs/M22-P0E-IDENTITY.md` y ADR-0010/0011/0012. `v0.3.1-m21` sigue sin
+publicar; no se tocó teléfono físico ni releases/cachés/pins.

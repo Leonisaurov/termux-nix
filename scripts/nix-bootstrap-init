@@ -89,12 +89,18 @@ env_get() {
 }
 
 do_rollback() {
-    local config_backup profile_existed profile_before
+    local config_backup sys_config_backup profile_existed profile_before
     [ -f "$JOURNAL" ] || die "no hay journal de bootstrap en $JOURNAL"
     config_backup=$(journal_get config_backup || true)
     if [ -n "$config_backup" ] && [ -f "$config_backup" ]; then
         cp -p "$config_backup" "$CONF_DIR/nix.conf"
         note "nix.conf restaurado desde $config_backup"
+    fi
+    sys_config_backup=$(journal_get sys_config_backup || true)
+    if [ -n "$sys_config_backup" ] && [ -f "$sys_config_backup" ]; then
+        mkdir -p "$PREFIX/etc/nix"
+        cp -p "$sys_config_backup" "$PREFIX/etc/nix/nix.conf"
+        note "nix.conf (sysconfdir) restaurado desde $sys_config_backup"
     fi
     profile_existed=$(journal_get profile_existed || printf '1\n')
     if [ "$profile_existed" = 0 ]; then
@@ -149,7 +155,9 @@ profile_current_path() {
 
 write_config() {
     local want=$CONF_DIR/nix.conf.new
-    mkdir -p "$CONF_DIR"
+    local sys=$PREFIX/etc/nix/nix.conf
+    local main=$CONF_DIR/nix.conf
+    mkdir -p "$CONF_DIR" "$PREFIX/etc/nix"
     {
         printf '# Nix for Termux: configuración del bootstrap (nix-bootstrap-init).\n'
         printf 'experimental-features = nix-command flakes\n'
@@ -172,20 +180,41 @@ write_config() {
         printf 'http-connections = 2\n'
     } > "$want"
 
-    if [ -f "$CONF_DIR/nix.conf" ]; then
-        if cmp -s "$want" "$CONF_DIR/nix.conf"; then
-            rm -f "$want"
-            note "nix.conf ya está al día"
-            return 0
-        fi
+    local main_same=0 sys_same=0
+    [ -f "$main" ] && cmp -s "$want" "$main" && main_same=1
+    [ -f "$sys" ] && cmp -s "$want" "$sys" && sys_same=1
+    if [ "$main_same" -eq 1 ] && [ "$sys_same" -eq 1 ]; then
+        rm -f "$want"
+        note "nix.conf ya está al día en ambas rutas"
+        return 0
+    fi
+    if { [ -f "$main" ] && [ "$main_same" -eq 0 ]; } \
+            || { [ -f "$sys" ] && [ "$sys_same" -eq 0 ]; }; then
         if [ "$FORCE" -ne 1 ]; then
             rm -f "$want"
-            die "$CONF_DIR/nix.conf existe y difiere; usa --force para reemplazarlo"
+            die "nix.conf existe y difiere; usa --force para reemplazarlo"
         fi
-        cp -p "$CONF_DIR/nix.conf" "$STATE_DIR/nix.conf.before"
-        journal_add "config_backup=$STATE_DIR/nix.conf.before"
+        if [ -f "$main" ] && [ "$main_same" -eq 0 ]; then
+            cp -p "$main" "$STATE_DIR/nix.conf.before"
+            journal_add "config_backup=$STATE_DIR/nix.conf.before"
+        fi
+        if [ -f "$sys" ] && [ "$sys_same" -eq 0 ]; then
+            cp -p "$sys" "$STATE_DIR/nix.conf.sys.before"
+            journal_add "sys_config_backup=$STATE_DIR/nix.conf.sys.before"
+        fi
     fi
-    mv "$want" "$CONF_DIR/nix.conf"
+    local tmp_sys=$sys.new.$$
+    if [ "$sys_same" -eq 0 ]; then
+        cp "$want" "$tmp_sys" && mv -f "$tmp_sys" "$sys" || {
+            rm -f "$want" "$tmp_sys"; die "no se pudo escribir $sys"
+        }
+    fi
+    if [ "$main_same" -eq 0 ]; then
+        mv -f "$want" "$main" || { rm -f "$want"; die "no se pudo escribir $main"; }
+    else
+        rm -f "$want"
+    fi
+    note "nix.conf sincronizado en $main y $sys"
 }
 
 install_termux_nix() {

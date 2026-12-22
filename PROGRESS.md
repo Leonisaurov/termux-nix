@@ -4157,3 +4157,57 @@ remoto (`result/bin/hello`) funcionan.
 - **Siguiente**: P0.4 gate fresco en CI (AVD x86_64 + MicroVM aarch64) sobre
   bootstrap firmado real; luego `v0.3.1-m21` con autorización y retomar
   M22.2 P1/M22.3–M22.7. Ver `docs/M22-AGENT-HANDOFF.md` §10–§11.
+
+### M22 P0 (sesión 32, 2026-12-22): regresiones E1–E7, P0.A–P0.E y gate fresco
+
+- **Objetivo:** implementar correcciones de las regresiones físicas E1–E7 y
+  preparar el gate fresco P0.4 sobre el producto firmado.
+- **P0.A (E2/E5):** `scripts/termux-nix-closure.py plan` (planificador S1
+  común: equivalentes por payload salvo `termux-deps`/metadata de grafo,
+  proveedores de cierre, `Depends`/`Provides`/`Conflicts`/`Breaks`,
+  versiones/canal/ABI, colisiones de ficheros, removes antes de adds).
+  Integrado en `termux-nix-profile-hook` y `pkg` moderno/legado. ADR-0010.
+- **P0.B (E3/E4):** `_flake_registry_write` atómico desde estado (preserva
+  `termux`/`templates`, fuentes habilitadas con snapshot/flake válido y
+  entradas ajenas por ID exacto); `_repo_conf_render` unión deduplicada de
+  substituters en `$NIX_ROOT/etc/nix.conf` y `$PREFIX/etc/nix/nix.conf`
+  (main intacto, `require-sigs=true`, idempotente); stage firmado
+  catálogo↔flake↔lock de fuentes antes de main, commit con backup/journal
+  `.reposync.tx` y recuperación. ADR-0011.
+- **P0.C (E1/E6):** `termux-nix-maint-compat.py` con errores uniformes
+  `termux-nix maint error:`, fachadas dpkg/dpkg-query/py3compile/py3clean con
+  `-V`/`-p`/`-f`/tags/filter_public, directorios y symlinks-a-dir; rollback y
+  deactivate restauran shims; PATH de mantenimiento prioriza `$TOOL_DIR`.
+  Receta v3 opt-in (`scripts/termux-recipe-v3.py`) normaliza symlinks
+  internos/externos en artefactos nuevos sin tocar NAR v1/v2; propagada por
+  converter, `gen-flake.py`, `gen-batch-nix.py`, `build-catalog.sh`,
+  `multirepo-catalog.py`, `repo-pilot.py` y `repo-pilot.yml`
+  (`recipe_version`). ADR-0012.
+- **P0.D (E7/P0.4):** `ci/android-fresh-p0.sh` (HOME aislado, sentinelas,
+  bootstrap firmado, primera operación/mantenimiento Python, E1–E7, fuentes,
+  registro/config, glibc-runner/grun/gencat, rollback APT, cleanup,
+  reinstalación, controles negativos aislados con motor real), modo
+  `freshp0` en `android-emulator.yml` y `p0-fresh-gate.yml` (AVD x86_64 4 KiB
+  + MicroVM aarch64 4 KiB con rootfs Termux base real y SELinux enforcing).
+- **P0.E (identidad/fan-out):** `scripts/audit-fanout.py`; auditoría
+  `docs/M22-P0E-IDENTITY.md` (E5: dos `termux-tools` del mismo `.deb`
+  difieren solo en `termux-deps` hacia dos Curl; origen exacto de los dos
+  paths Curl INCIERTO sin store/snapshots). Sin rediseño de identidad en
+  hotfix.
+- **Release bootstrap:** `.github/workflows/bootstrap.yml` añade
+  `release_kind` (`candidate`=prerelease/latest=false | `stable` con guardas);
+  un tag existente solo admite assets byte-idénticos (o alta de nueva
+  arquitectura) y un tag candidato no puede publicarse stable.
+- **Pruebas locales:** suites focalizadas nuevas/modificadas OK:
+  `test_closure_plan` (9), `test_repo_config_tx` (4), `test_maint_parity` (7),
+  `test_recipe_v3` (5), `test_p0_fresh_gate` (6), `test_audit_fanout` (2),
+  `test_m13_profile` y `test_activation`; `test_bootstrap_switch` 41 OK tras
+  fixture con store real; 198 tests focalizados OK; `py_compile`, `bash -n`,
+  YAML parse y ShellCheck 0.10 sobre `nix-bootstrap-init`, `termux-nix`,
+  `termux-nix-activate`, `build-cache.sh` (solo avisos SC2015 info
+  preexistentes) OK. Suite completa previa: 1067 tests, 1 fallo de fixture
+  (`test_second_install_upgrades_by_delta`) corregido y revalidado focalizado.
+- **Documentación:** ADR-0010/0011/0012, `docs/M22-P0-AUDIT.md`,
+  `docs/M22-P0E-IDENTITY.md`, `docs/M22-ROADMAP.md`.
+- **Estado:** sin commit/push ni CI nueva al corte de esta entrada; no se
+  publicó `v0.3.1-m21` ni se promovió stable; sin tocar teléfono físico.

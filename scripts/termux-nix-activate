@@ -2025,16 +2025,16 @@ write_maint_shims() {
             break
         fi
     done
+    if [ -z "$helper_src" ]; then
+        note "aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento"
+        return 0
+    fi
     for name in py3compile py3clean dpkg dpkg-query; do
         case " ${PROTECTED[*]} " in
             *" $PREFIX/bin/$name "*) ;;
             *) PROTECTED+=("$PREFIX/bin/$name") ;;
         esac
     done
-    if [ -z "$helper_src" ]; then
-        note "aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento"
-        return 0
-    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         return 0
     fi
@@ -2488,7 +2488,7 @@ maint_pending_snapshot() {
 # traceback de debpython/dpkg). Es un fallo, no un éxito.
 maint_output_has_error() { # file
     [ -f "$1" ] || return 1
-    grep -Eq 'Traceback \(most recent call last\):|^dpkg: error|^dpkg: |cannot determine system package manager|cannot get content of|Fatal Python error|Segmentation fault|termux-nix (py3compile|py3clean|dpkg|dpkg-query): (error|no se|paquete|destino|falta)' "$1" 2>/dev/null
+    grep -Eq 'Traceback \(most recent call last\):|^termux-nix maint error:|^dpkg: (error|cannot|no |failed|unable|subprocess)|^dpkg-query: (error|cannot|no |failed|unable|paquete|se requiere|opción|uso)|Requested versions are not installed|cannot determine system package manager|cannot get content of|Fatal Python error|Segmentation fault|^(py3compile|py3clean|dpkg|dpkg-query): (command )?not found|^termux-nix (py3compile|py3clean|dpkg|dpkg-query): (error|no se|paquete|destino|falta|error compilando|no se pudo|se requiere|opción|uso)' "$1" 2>/dev/null
 }
 
 # Migración de instalaciones M21: la primera vez que el motor nuevo ve una
@@ -2636,7 +2636,7 @@ run_maint() { # pkgdir script phase required
         TERMUX_NIX_STORE="$(store_dir)" \
         TERMUX_NIX_PYTHON3="$maint_py" \
         TERMUX_NIX_MAINT_PACKAGE_DIR="$pkgdir" \
-        PATH="$pkgdir/bin:$TOOL_DIR:$PREFIX/bin:/system/bin" \
+        PATH="$TOOL_DIR:$pkgdir/bin:$PREFIX/bin:/system/bin" \
         "$interp" "$f" "$phase" "$version" > "$out" 2>&1 < /dev/null; then
         rc=0
     else
@@ -4005,7 +4005,36 @@ rollback() {
     rollback_file "$JOURNAL"
     run_maint_all "$ctx.prerm" postrm remove 0
     rm -f "$ctx.prerm"
+    restore_prefix_shims
     note "activación revertida"
+}
+
+# Restaura los shims previos del prefijo (o los retira si no existían) al
+# revertir una activación/desinstalar Nix, para no dejar dpkg/py3compile de
+# termux-nix tapando los binarios reales de APT.
+restore_prefix_shims() {
+    local name pub bak stale
+    for name in py3compile py3clean dpkg dpkg-query update-alternatives; do
+        pub=$PREFIX/bin/$name
+        bak=$pub.pre-termux-nix
+        if [ -f "$pub" ] && { grep -q "termux-nix maint compat shim: $name" "$pub" 2>/dev/null \
+                || grep -q "termux-nix update-alternatives" "$pub" 2>/dev/null; }; then
+            if [ -e "$bak" ] || [ -L "$bak" ]; then
+                mv -Tf "$bak" "$pub" || true
+                note "$name previo restaurado"
+            else
+                rm -f "$pub" 2>/dev/null || true
+            fi
+        elif [ -e "$bak" ] || [ -L "$bak" ]; then
+            if [ ! -e "$pub" ] && [ ! -L "$pub" ]; then
+                mv -Tf "$bak" "$pub" || true
+                note "$name previo restaurado"
+            else
+                stale="$bak.stale.$$"
+                mv -Tf "$bak" "$stale" 2>/dev/null || true
+            fi
+        fi
+    done
 }
 
 abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla

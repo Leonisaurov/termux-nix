@@ -1796,6 +1796,43 @@ class MaintenanceTests(ActivationBase):
         self.assertIn("gestor:   nix", st.stdout, st.stderr)
 
 
+    def test_dpkg_query_error_enmascarado_detectado(self):
+        pkg = self.package("dq", {"bin/dqtool": "x"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "dpkg-query -s noexiste >/dev/null || true\n"
+                         "exit 0\n"),
+        })
+        self.meta(pkg, name="dq", version="1.0")
+        gen = self.generation_of("gen-dq", [pkg])
+        result = self.run_engine(gen, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("falló postinst", result.stderr)
+        self.assertIn("error enmascarado", result.stderr)
+        self.assertFalse((self.prefix / "bin/dqtool").exists())
+        self.assertFalse(self.journal.exists())
+
+    def test_rollback_restaura_shims_previos_de_mantenimiento(self):
+        (self.prefix / "bin" / "py3compile").write_text("orig-py3compile\n")
+        (self.prefix / "bin" / "dpkg").write_text("orig-dpkg\n")
+        (self.prefix / "bin" / "update-alternatives").write_text(
+            "orig-alternatives\n")
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {})
+        gen = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen)
+        self.assertIn("termux-nix maint compat shim: py3compile",
+                      (self.prefix / "bin" / "py3compile").read_text())
+        self.assertIn("termux-nix maint compat shim: dpkg",
+                      (self.prefix / "bin" / "dpkg").read_text())
+        self.run_engine(rollback=True)
+        self.assertEqual((self.prefix / "bin" / "py3compile").read_text(),
+                         "orig-py3compile\n")
+        self.assertEqual((self.prefix / "bin" / "dpkg").read_text(),
+                         "orig-dpkg\n")
+        self.assertEqual(
+            (self.prefix / "bin" / "update-alternatives").read_text(),
+            "orig-alternatives\n")
+
+
 class FastPathTests(unittest.TestCase):
     """Equivalencia fast path (python3) vs fallback bash puro."""
 

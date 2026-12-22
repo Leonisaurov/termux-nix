@@ -20,9 +20,11 @@ No modifica nada: devuelve 0 si la transacción es coherente o 1 con el detalle
 de los conflictos por stderr.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -444,10 +446,608 @@ def snapshot_manifest(args):
             if not p or not Path(p).is_dir():
                 continue
             name, ver, _url, _sha, _arch = meta(p)
-            out_lines.append(f"{name}\t{ver}\t{p}")
+            if getattr(args, "flags", False):
+                explicit = 1 if (el.get("url") or el.get("originalUrl")
+                                 or el.get("attrPath")) else 0
+                out_lines.append(f"{name}\t{ver}\t{p}\t{explicit}")
+            else:
+                out_lines.append(f"{name}\t{ver}\t{p}")
     Path(args.out).write_text(
         ("\n".join(out_lines) + ("\n" if out_lines else "")))
     return 0
+
+
+# ---------------------------------------------------------------------------
+# Planificador común S1 (P0.A): decide los proveedores a activar antes de
+# mutar el perfil, sin confundir el cierre del store con los paquetes que se
+# materializan en $PREFIX.
+# ---------------------------------------------------------------------------
+
+
+def read_snapshot(path):
+    """Lee nombre<TAB>versión<TAB>path[<TAB>explicit] de un snapshot."""
+    rows = []
+    if not path or not Path(path).is_file():
+        return rows
+    for line in Path(path).read_text(errors="replace").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        explicit = True
+        if len(parts) >= 4 and parts[3].strip() != "":
+            explicit = parts[3].strip() not in ("0", "false", "no")
+        rows.append((parts[0], parts[1], parts[2], explicit))
+    return rows
+
+
+def read_path_list(path):
+    if not path or not Path(path).is_file():
+        return []
+    return [line.strip() for line in
+            Path(path).read_text(errors="replace").splitlines()
+            if line.strip()]
+
+
+def payload_signature(root):
+    """Huella estable del payload materializable de un store path.
+
+    Excluye la metadata de grafo ``nix-support/termux-deps`` (referencias Nix
+    exactas) y el marcador S2; el resto (tipos, modos, permisos, enlaces y
+    contenido) debe coincidir para considerar equivalentes dos instancias.
+    """
+    out = []
+    root = str(root)
+    if not os.path.isdir(root):
+        return ()
+    for cur, dirs, files in os.walk(root, followlinks=False):
+        dirs.sort()
+        files.sort()
+        rel_cur = os.path.relpath(cur, root)
+        rel_cur = "" if rel_cur == "." else rel_cur.replace(os.sep, "/")
+        if rel_cur.startswith("nix-support"):
+            continue
+        kept = []
+        for d in dirs:
+            full = os.path.join(cur, d)
+            rel = d if not rel_cur else rel_cur + "/" + d
+            if os.path.islink(full):
+                out.append(("L", rel, os.readlink(full)))
+            else:
+                out.append(("D", rel, stat_mode(full)))
+                kept.append(d)
+        dirs[:] = kept
+        for name in files:
+            full = os.path.join(cur, name)
+            rel = name if not rel_cur else rel_cur + "/" + name
+            if os.path.islink(full):
+                out.append(("L", rel, os.readlink(full)))
+            else:
+                try:
+                    st = os.lstat(full)
+                    if not os.path.isfile(full):
+                        out.append(("?", rel, st.st_mode))
+                        continue
+                    h = hashlib.sha256()
+                    with open(full, "rb") as fh:
+                        for chunk in iter(lambda: fh.read(1 << 20), b""):
+                            h.update(chunk)
+                    out.append(("F", rel, stat_mode(st.st_mode),
+                                bool(st.st_mode & 0o111), h.hexdigest()))
+                except OSError as exc:
+                    out.append(("!", rel, str(exc)))
+    return tuple(out)
+
+
+def stat_mode(value):
+    if isinstance(value, int):
+        return stat.S_IMODE(value)
+    try:
+        return stat.S_IMODE(os.lstat(value).st_mode)
+    except OSError:
+        return 0
+
+
+def logical_equivalent(a, b, sig_cache=None):
+    """Misma identidad lógica y payload materializable equivalente.
+
+    No sustituye referencias exactas dentro de NAR: solo sirve para elegir
+    una representación activa determinista cuando la identidad de proveedor
+    (nombre, versión, archivo .deb/sha256, canal/ABI y arch) coincide.
+    """
+    if a.name != b.name or a.version != b.version:
+        return False
+    if a.channel != b.channel:
+        return False
+    ma = meta_arch(a.path)
+    mb = meta_arch(b.path)
+    if ma and mb and ma != mb:
+        return False
+    sa = a.sha.strip()
+    sb = b.sha.strip()
+    if sa and sb and sa != sb:
+        return False
+    if bool(sa) != bool(sb):
+        return False
+    if sig_cache is None:
+        sig_cache = {}
+    for e in (a, b):
+        if e.path not in sig_cache:
+            sig_cache[e.path] = payload_signature(e.path)
+    return sig_cache[a.path] == sig_cache[b.path]
+
+
+def meta_arch(path):
+    _n, _v, _u, _s, arch = read_meta(path)
+    return arch
+
+
+def entry_has_provide(e, dep, op=None, ver=None):
+    """¿La entrada provee ``dep`` satisfaciendo (op, ver)?"""
+    if e.name == dep:
+        return satisfies(e.version, op, ver)
+    if dep in e.provides:
+        pv = e.provides[dep]
+        if pv is None or pv == "":
+            return not op and not ver
+        return satisfies(pv, op, ver)
+    return False
+
+
+def select_group_satisfied(group, selected_entries):
+    for dep, op, ver in group:
+        for e in selected_entries:
+            if entry_has_provide(e, dep, op, ver):
+                return True
+    return False
+
+
+def conflict_pair(owner, target):
+    for group in owner.conflicts:
+        for d, o, v in group:
+            if target.name == d or d in target.provides:
+                if entry_has_provide(target, d, o, v):
+                    return True
+    return False
+
+
+def plan_closure(args):
+    """Genera un plan S1 determinista a partir de snapshots y del cierre del store.
+
+    Salida JSON:
+      add: store paths que deben añadirse al perfil (dependencias S1)
+      remove: store paths/entradas activas que deben retirarse antes de añadir
+      selected/skipped/errors: diagnóstico determinista.
+    """
+    result = {
+        "schema": 1,
+        "add": [],
+        "remove": [],
+        "selected": [],
+        "skipped": [],
+        "errors": [],
+    }
+    errors = result["errors"]
+    skipped = result["skipped"]
+    remove = []
+    remove_seen = set()
+
+    def add_remove(p, why):
+        if p and p not in remove_seen and p not in requested_set:
+            remove_seen.add(p)
+            remove.append(p)
+            skipped.append({"path": p, "reason": why})
+
+    base_rows = read_snapshot(args.base)
+    requested_paths = read_path_list(args.requested_file)
+    closure_paths = read_path_list(args.closure_file)
+    requested_set = set(requested_paths)
+
+    # Universo de paths: base + solicitados + cierre (sin duplicados).
+    order = []
+    seen_order = set()
+    for p in ([r[2] for r in base_rows] + requested_paths + closure_paths):
+        if p and p not in seen_order:
+            seen_order.add(p)
+            order.append(p)
+    entries = {}
+    for p in order:
+        if not os.path.isdir(p):
+            errors.append(f"store path inexistente o no directorio: {p}")
+            continue
+        entries[p] = entry_of(p)
+
+    base_entries = []
+    seen_base = set()
+    for name, ver, p, explicit in base_rows:
+        if p in seen_base:
+            continue
+        seen_base.add(p)
+        e = entries.get(p)
+        if e is None:
+            continue
+        e.explicit = explicit
+        base_entries.append(e)
+
+    req_entries = []
+    seen_req = set()
+    for p in requested_paths:
+        if p in seen_req:
+            continue
+        seen_req.add(p)
+        e = entries.get(p)
+        if e is None:
+            continue
+        e.explicit = True
+        req_entries.append(e)
+
+    # S2 autónomo: no participa en el universo S1 ni se materializa.
+    s2_paths = {p for p, e in entries.items() if e.is_s2}
+    base_s1 = [e for e in base_entries if e.path not in s2_paths]
+    req_s1 = [e for e in req_entries if e.path not in s2_paths]
+    base_path_set = {e.path for e in base_entries}
+    req_path_set = {e.path for e in req_entries}
+    closure_seen = set()
+    candidates = []
+    for p in closure_paths:
+        if p in closure_seen:
+            continue
+        closure_seen.add(p)
+        if p in base_path_set or p in req_path_set or p in s2_paths:
+            continue
+        e = entries.get(p)
+        if e is None:
+            continue
+        candidates.append(e)
+
+    def conflict_message(group, abi=False):
+        desc = ", ".join(
+            f"{e.version} [{e.channel}] {e.path}" for e in group)
+        label = "conflicto de versión/procedencia"
+        suffix = " (ABI/procedencia incompatible)" if abi else ""
+        return f"{label}{suffix}: {group[0].name} tiene varias entradas S1 activas en el perfil: {desc}"
+
+    # 1) Raíces solicitadas explícitamente. Una raíz explícita reemplaza a
+    #    una entrada previa del mismo paquete si es compatible (equivalente o
+    #    upgrade en el mismo canal/ABI); nunca hace downgrade ni cambio de
+    #    canal silencioso.
+    fixed = {}
+    req_by_name = {}
+    for e in req_s1:
+        prev = req_by_name.get(e.name)
+        if prev is not None:
+            if logical_equivalent(prev, e):
+                add_remove(e.path, "instancia equivalente solicitada redundante")
+                skipped.append({"path": e.path,
+                                "reason": f"equivalente a {prev.path}"})
+                continue
+            abi = prev.channel != e.channel
+            errors.append(conflict_message([prev, e], abi=abi))
+            continue
+        req_by_name[e.name] = e
+
+    for name, e in req_by_name.items():
+        same_base = [b for b in base_s1
+                     if b.name == name and b.path != e.path]
+        conflict = False
+        for b in same_base:
+            if b.channel != e.channel:
+                errors.append(conflict_message([b, e], abi=True))
+                conflict = True
+                continue
+            if logical_equivalent(b, e):
+                add_remove(b.path, f"equivalente a la raíz solicitada {e.path}")
+                continue
+            c = cmpv(e.version, b.version)
+            if c < 0:
+                errors.append(
+                    f"conflicto de versión/procedencia: downgrade no permitido "
+                    f"de {name} ({b.version} [{b.channel}] {b.path} -> "
+                    f"{e.version} [{e.channel}] {e.path})")
+                conflict = True
+            elif c > 0:
+                # Upgrade explícito solicitado por el comando actual.
+                add_remove(b.path,
+                           f"reemplazado por la raíz solicitada {e.path}")
+            else:
+                errors.append(
+                    f"conflicto de identidad: {name} {e.version} tiene "
+                    f"instancias no equivalentes ({b.path} y {e.path})")
+                conflict = True
+        if not conflict or True:
+            # Se conserva la raíz aunque haya error para diagnóstico; el
+            # retorno 1 impide aplicar cualquier plan con errores.
+            fixed[name] = e
+
+    # 2) Resto de entradas previas (explicitas o dependencias automáticas).
+    for b in base_s1:
+        if b.path in requested_set or b.path in remove_seen:
+            continue
+        if b.name in req_by_name:
+            continue
+        prev = fixed.get(b.name)
+        if prev is not None:
+            if prev.path == b.path:
+                continue
+            if logical_equivalent(prev, b):
+                add_remove(b.path, f"duplicado equivalente de {prev.path}")
+            else:
+                errors.append(
+                    conflict_message([prev, b],
+                                     abi=prev.channel != b.channel))
+            continue
+        fixed[b.name] = b
+
+    # 3) Grupo de candidatos del cierre por nombre lógico.
+    by_name_all = {}
+    for e in candidates:
+        if e.path in remove_seen or e.path in fixed_paths(fixed):
+            continue
+        by_name_all.setdefault(e.name, []).append(e)
+
+    # Candidatos con mismo nombre que un proveedor fijo: se omite salvo que
+    # no sea equivalente y el proveedor fijo no satisfaga las restricciones
+    # (se evalúa en el bucle; aquí quedan como alternativas).
+    choices = {}
+    alt_by_name = {}
+    for name, ents in by_name_all.items():
+        # Deduplicar por identidad/payload de forma determinista.
+        uniq = []
+        sig_cache = {}
+        for e in sorted(ents, key=lambda x: x.path):
+            dup = None
+            for u in uniq:
+                if logical_equivalent(u, e, sig_cache):
+                    dup = u
+                    break
+            if dup is not None:
+                skipped.append({"path": e.path,
+                                "reason": f"equivalente a {dup.path}"})
+                continue
+            uniq.append(e)
+        alt_by_name[name] = uniq
+        if name not in fixed:
+            choices[name] = uniq[0]
+
+    # Misma versión/canal pero payload no equivalente: no se elige en
+    # silencio una representación distinta (solo las equivalentes se dedup).
+    sig_cache = {}
+    for name, fe in fixed.items():
+        for cand in alt_by_name.get(name, []):
+            if cand.version == fe.version and cand.channel == fe.channel \
+                    and not logical_equivalent(fe, cand, sig_cache):
+                errors.append(
+                    f"conflicto de identidad: {name} {fe.version} tiene "
+                    f"instancias no equivalentes ({fe.path} y {cand.path})")
+
+    # 4) Validación iterativa de dependencias, conflictos y colisiones.
+    fixed_names = set(fixed)
+
+    def provider_entries(sel):
+        return list(sel.values())
+
+    def tries_satisfy(e, group):
+        for dep, op, ver in group:
+            if entry_has_provide(e, dep, op, ver):
+                return True
+        return False
+
+    def options_for_group(group, selected, exclude_name=None):
+        opts = []
+        for dep, op, ver in group:
+            for e in alt_by_name.get(dep, []) + ([fixed[dep]]
+                                                if dep in fixed else []):
+                if exclude_name and e.name == exclude_name:
+                    continue
+                if entry_has_provide(e, dep, op, ver):
+                    opts.append(e)
+        # Preferir: no fijo no aplica aquí, mayor versión, menor path.
+        uniq = {e.path: e for e in opts}
+        def rank(e):
+            return (0 if e.name in fixed else 1, e.path)
+        return sorted(uniq.values(), key=rank)
+
+    last_errors = []
+    for _round in range(max(4, len(alt_by_name) + 4)):
+        selected = dict(fixed)
+        for name, e in choices.items():
+            if name not in fixed:
+                selected[name] = e
+        sel_entries = provider_entries(selected)
+        changed = False
+        round_errors = []
+
+        for e in sorted(sel_entries, key=lambda x: (x.name, x.path)):
+            for group in e.depends:
+                if select_group_satisfied(group, sel_entries):
+                    continue
+                # Buscar un proveedor alternativo que satisfaga el grupo.
+                target_e = None
+                replace_fixed = None
+                for dep, op, ver in group:
+                    for cand in alt_by_name.get(dep, []):
+                        if not entry_has_provide(cand, dep, op, ver):
+                            continue
+                        if any(x.path != cand.path and x.name == cand.name
+                               and conflict_pair(cand, x) or
+                               conflict_pair(x, cand)
+                               for x in sel_entries if x.name != cand.name):
+                            continue
+                        if dep in fixed:
+                            old = fixed[dep]
+                            if old.path == cand.path:
+                                continue
+                            # Un paquete explícito no se cambia en silencio;
+                            # una dependencia automática solo puede subir en
+                            # el mismo canal/ABI (nunca downgrade).
+                            if old.explicit or old.channel != cand.channel \
+                                    or cmpv(cand.version, old.version) <= 0:
+                                continue
+                            replace_fixed = (dep, old, cand)
+                        else:
+                            target_e = cand
+                        break
+                    if target_e is not None or replace_fixed is not None:
+                        break
+                if replace_fixed is not None:
+                    dep_name, old, cand = replace_fixed
+                    fixed[dep_name] = cand
+                    add_remove(old.path,
+                               f"dependencia automática reemplazada por {cand.path} ({cand.version})")
+                    changed = True
+                    continue
+                if target_e is not None:
+                    if choices.get(target_e.name) is None or \
+                            choices[target_e.name].path != target_e.path:
+                        choices[target_e.name] = target_e
+                        changed = True
+                    continue
+                # ¿El proveedor fijo del nombre existe pero no satisface la
+                # restricción? Se explica la cadena completa.
+                details = []
+                for dep, op, ver in group:
+                    provs = [(x.name, x.version) for x in sel_entries
+                             if x.name == dep or dep in x.provides]
+                    if provs:
+                        details.append(
+                            f"{dep} ({op or ''} {ver or ''}) presente: "
+                            + ", ".join(f"{n} {v}" for n, v in provs))
+                    else:
+                        avail = [(x.name, x.version) for x in
+                                 alt_by_name.get(dep, [])]
+                        if avail:
+                            details.append(
+                                f"{dep} ({op or ''} {ver or ''}) candidatos: "
+                                + ", ".join(f"{n} {v}" for n, v in avail))
+                        else:
+                            details.append(
+                                f"{dep} ({op or ''} {ver or ''}) sin proveedor "
+                                "en catálogo ni perfil")
+                round_errors.append(
+                    f"dependencia: {e.name} {e.version} requiere "
+                    + "; ".join(details))
+        if changed:
+            last_errors = round_errors
+            continue
+
+        # Conflictos Declarados (Conflicts/Breaks) entre seleccionados.
+        for owner in sorted(sel_entries, key=lambda x: (x.name, x.path)):
+            for group in owner.conflicts:
+                for dep, op, ver in group:
+                    for target in list(sel_entries):
+                        if target.path == owner.path:
+                            continue
+                        if not entry_has_provide(target, dep, op, ver):
+                            continue
+                        target_name = target.name
+                        if target_name in fixed:
+                            round_errors.append(
+                                f"conflicto: {owner.name} entra en conflicto "
+                                f"con {target.name} {target.version} "
+                                f"({dep} ({op or ''} {ver or ''}))")
+                            continue
+                        alt = None
+                        for cand in alt_by_name.get(target_name, []):
+                            if cand.path == target.path:
+                                continue
+                            if entry_has_provide(cand, dep, op, ver):
+                                continue
+                            if any(conflict_pair(cand, x) or conflict_pair(x, cand)
+                                   for x in sel_entries
+                                   if x.path not in (target.path, cand.path)):
+                                continue
+                            alt = cand
+                            break
+                        if alt is not None:
+                            choices[target_name] = alt
+                            changed = True
+                            break
+                        round_errors.append(
+                            f"conflicto: {owner.name} entra en conflicto con "
+                            f"{target.name} {target.version} "
+                            f"({dep} ({op or ''} {ver or ''}))")
+                    if changed:
+                        break
+                if changed:
+                    break
+            if changed:
+                break
+        if changed:
+            last_errors = round_errors
+            continue
+
+        # Colisiones reales de ficheros entre proveedores seleccionados.
+        owners = {}
+        for e in sel_entries:
+            for rel in path_files(e.path):
+                owners.setdefault(rel, []).append(e)
+        for rel, group in sorted(owners.items()):
+            uniq = []
+            seenp = set()
+            for e in group:
+                if e.path in seenp:
+                    continue
+                seenp.add(e.path)
+                uniq.append(e)
+            if len(uniq) < 2:
+                continue
+            detail = ", ".join(
+                f"{e.name} {e.version} [{e.channel}] ({e.path})"
+                for e in uniq)
+            channels = {e.channel for e in uniq}
+            abi = " (ABI/procedencia incompatible)" if len(channels) > 1 else ""
+            round_errors.append(
+                f"conflicto de archivos en {args.prefix}/{rel}{abi}: {detail}")
+
+        last_errors = round_errors
+        break
+
+    if last_errors:
+        errors.extend(last_errors)
+
+    # 5) Construir resultado determinista (aunque haya errores: diagnóstico).
+    selected = dict(fixed)
+    for name, e in choices.items():
+        if name not in fixed:
+            selected[name] = e
+    selected_paths = {e.path for e in selected.values()}
+    for p in [r[2] for r in base_rows] + requested_paths + closure_paths:
+        pass
+    # Candidatos no seleccionados (incluidos los de nombres fijos).
+    for name, ents in alt_by_name.items():
+        for e in ents:
+            if e.path in selected_paths:
+                continue
+            if name in fixed:
+                reason = (f"proveedor activo {fixed[name].path} "
+                          f"({fixed[name].version} [{fixed[name].channel}])")
+            else:
+                cur = choices.get(name)
+                reason = (f"no seleccionado; proveedor elegido "
+                          f"{cur.path}" if cur else "no seleccionado")
+            skipped.append({"path": e.path, "reason": reason})
+
+    active_known = base_path_set | req_path_set
+    add = sorted(p for p in selected_paths if p not in active_known)
+    result["add"] = add
+    result["remove"] = sorted(set(remove))
+    result["selected"] = [
+        {"name": e.name, "version": e.version, "channel": e.channel,
+         "path": e.path, "explicit": bool(getattr(e, "explicit", False))}
+        for e in sorted(selected.values(), key=lambda x: (x.name, x.path))
+    ]
+    result["skipped"].sort(key=lambda x: x["path"])
+    outcome = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if args.out:
+        tmp = args.out + ".tmp.%d" % os.getpid()
+        Path(tmp).write_text(outcome, encoding="utf-8")
+        os.replace(tmp, args.out)
+    for err in errors:
+        print(err, file=sys.stderr)
+    return 1 if errors else 0
+
+
+def fixed_paths(fixed):
+    return {e.path for e in fixed.values()}
 
 
 def main(argv=None):
@@ -462,11 +1062,23 @@ def main(argv=None):
     ps = sub.add_parser("snapshot")
     ps.add_argument("--manifest", required=True)
     ps.add_argument("--out", required=True)
+    ps.add_argument("--flags", action="store_true",
+                    help="añade columna explicit (1 si la entrada tiene origen flake)")
+    pp = sub.add_parser("plan")
+    pp.add_argument("--prefix", required=True)
+    pp.add_argument("--store", required=True)
+    pp.add_argument("--catalog", default="")
+    pp.add_argument("--base", default="")
+    pp.add_argument("--requested-file", required=True)
+    pp.add_argument("--closure-file", required=True)
+    pp.add_argument("--out", default="")
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         return verify(args)
     if args.cmd == "snapshot":
         return snapshot_manifest(args)
+    if args.cmd == "plan":
+        return plan_closure(args)
     return 2
 
 

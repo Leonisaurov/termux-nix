@@ -801,7 +801,10 @@ def repo_metadata(repo: dict, manifest: dict, report: dict) -> dict:
 def build_catalog(config_path: Path, sources_dir: Path, arch: str,
                   sources: list[str], out_dir: Path,
                   include_disabled: bool = False,
-                  allow_unverified: bool = False) -> dict:
+                  allow_unverified: bool = False,
+                  recipe_version: int = 1) -> dict:
+    if int(recipe_version) not in (1, 2, 3):
+        raise CatalogError(f"recipe_version no soportada: {recipe_version!r}")
     config = rs.load_config(config_path, check_keys=True)
     if arch not in rs.SUPPORTED_ARCHES:
         raise CatalogError(f"arquitectura no soportada: {arch}")
@@ -835,6 +838,13 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
         repo["repo_metapackages"] = config.get("repo_metapackages", {})
         repos[sid] = repo
     result = Resolver(config, repos).resolve_all()
+    if int(recipe_version) != 1:
+        # Opt-in explícito para artefactos nuevos (p. ej. receta v3 con
+        # normalización de symlinks); los manifiestos v1 históricos no
+        # llevan el campo y sus store paths quedan intactos.
+        for sid in sorted(repos):
+            for pkg in result["manifests"][sid].values():
+                pkg["recipe_version"] = int(recipe_version)
     # metadatos por repo (pasando el config para metapaquetes)
     for sid, repo in repos.items():
         repo["repo_metapackages"] = config.get("repo_metapackages", {})
@@ -1212,7 +1222,8 @@ def cmd_convert(args: argparse.Namespace) -> int:
         Path(args.config), Path(args.sources_dir), args.arch,
         args.source or [], Path(args.out_dir),
         include_disabled=args.include_disabled,
-        allow_unverified=args.allow_unverified)
+        allow_unverified=args.allow_unverified,
+        recipe_version=int(getattr(args, "recipe_version", 1)))
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 
@@ -1272,6 +1283,9 @@ def main(argv: list[str] | None = None) -> int:
                        help="solo pruebas: acepta índices sin firma verificada")
         if name == "convert":
             p.add_argument("--out-dir", required=True)
+            p.add_argument("--recipe-version", type=int, choices=(1, 2, 3),
+                           default=1,
+                           help="receta opt-in para artefactos nuevos (default v1 histórico)")
             p.set_defaults(func=cmd_convert)
         else:
             p.set_defaults(func=cmd_validate)

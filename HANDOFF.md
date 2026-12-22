@@ -4,7 +4,16 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-22. **M21 estable `v0.3.0-m21`**
+Actualización sesión 32 (2026-12-22): implementados P0.A–P0.E en árbol
+(planificador S1 común, registro/nix.conf unificados y sync transaccional de
+fuentes, paridad de mantenimiento Python/dpkg, receta v3 opt-in, gate fresco
+`p0-fresh-gate.yml` AVD+MicroVM, auditoría fan-out), con pruebas locales
+focalizadas verdes (ver `PROGRESS.md`, `docs/M22-P0-AUDIT.md`,
+`docs/M22-P0E-IDENTITY.md`, ADR-0010/0011/0012). `HANDOFF.md` histórico
+siguiente conservado; pendiente CI/push y ejecución del gate fresco contra
+release firmado, y `v0.3.1-m21` sigue sin publicar.
+
+Última actualización histórica: 2026-12-22. **M21 estable `v0.3.0-m21`**
 (`releases/latest`, pin `pins/termux-nix-v0.3.0-m21.json`) con assets
 idénticos a RC2; matriz equivalente `50933022941` verde (NDK, AVD
 `repofull`, Termux Runtime Fast+sim y MicroVM aarch64+Nix) y evidencia

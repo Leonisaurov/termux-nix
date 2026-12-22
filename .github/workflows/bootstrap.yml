@@ -22,6 +22,11 @@ on:
         description: "Semillas separadas por espacios (vacío: scripts/system-seeds.txt; para pruebas rápidas usa un conjunto mínimo)"
         default: ''
         required: false
+      release_kind:
+        description: "Tipo de release al publicar: candidate (prerelease, latest=false) | stable (promoción explícita)"
+        type: choice
+        options: [candidate, stable]
+        default: candidate
 
 concurrency:
   group: bootstrap-${{ inputs.arch || 'x86_64' }}
@@ -192,18 +197,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
+          RELEASE_KIND: ${{ inputs.release_kind || 'candidate' }}
         run: |
           set -euo pipefail
+          case "$RELEASE_KIND" in
+            candidate) release_args=(--prerelease --latest=false) ;;
+            stable)
+              case "$TAG" in
+                *-rc*|*-alpha*|*-beta*|*-pre*)
+                  echo "FAIL: tag candidato ($TAG) no puede publicarse como stable" >&2
+                  exit 1 ;;
+              esac
+              release_args=(--latest=true) ;;
+            *) echo "release_kind inválido: $RELEASE_KIND" >&2; exit 2 ;;
+          esac
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            case "$TAG" in
-              *-rc*|*-alpha*|*-beta*|*-pre*)
-                release_args=(--prerelease --latest=false) ;;
-              *)
-                release_args=(--latest=true) ;;
-            esac
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
               "${release_args[@]}" \
               --notes "Bootstrap independiente termux-nix: prefijo usr completo con Nix, store registrado, perfil, catálogo y bin/pkg nativo. Instalar con termux-nix bootstrap prepare/install."
+          else
+            # Un tag ya existente solo admite republicación byte-idéntica
+            # (idempotencia); nunca se reutiliza el mismo nombre para bytes
+            # distintos ni se cambia un candidato a latest.
+            meta=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --json isPrerelease,isLatest)
+            if [ "$RELEASE_KIND" = candidate ]; then
+              printf '%s' "$meta" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("isPrerelease") and not d.get("isLatest") else 1)' \
+                || { echo "FAIL: $TAG existente no es prerelease latest=false; no se reutiliza" >&2; exit 1; }
+            fi
+            chk="$RUNNER_TEMP/release-tag-check"
+            rm -rf "$chk"; mkdir -p "$chk"
+            if gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+                    --dir "$chk" --clobber \
+                    --pattern "bootstrap-$ARCH.tar.gz.sha256" \
+                    --pattern "bootstrap-$ARCH.tar.gz.json" \
+                    --pattern "termux-nix-bootstrap" >/dev/null 2>&1 \
+                    && [ -f "$chk/bootstrap-$ARCH.tar.gz.sha256" ]; then
+              local_sha=$(awk '{print $1}' "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256")
+              remote_sha=$(awk '{print $1}' "$chk/bootstrap-$ARCH.tar.gz.sha256" 2>/dev/null || true)
+              [ -n "$local_sha" ] && [ "$local_sha" = "$remote_sha" ] \
+                || { echo "FAIL: $TAG ya contiene bootstrap-$ARCH con bytes distintos; usa un tag nuevo" >&2; exit 1; }
+              cmp -s "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" "$chk/bootstrap-$ARCH.tar.gz.json" \
+                && cmp -s scripts/termux-nix-bootstrap "$chk/termux-nix-bootstrap" \
+                || { echo "FAIL: $TAG ya contiene metadatos/script distintos; usa un tag nuevo" >&2; exit 1; }
+            else
+              echo "release $TAG existente sin assets previos de $ARCH; se añade la arquitectura"
+            fi
           fi
           files=("$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz
                  "$RUNNER_TEMP"/bootstrap-$ARCH.tar.gz.sha256

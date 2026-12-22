@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""P0.C: paridad del adaptador nativo de mantenimiento (E1) sin Nix real."""
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HELPER = ROOT / "scripts" / "termux-nix-maint-compat.py"
+
+
+def load_helper():
+    spec = importlib.util.spec_from_file_location("maint_compat", HELPER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class MaintParityTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.prefix = self.base / "usr"
+        (self.prefix / "bin").mkdir(parents=True)
+        self.store = self.base / "store"
+        self.store.mkdir()
+        self.state = self.base / "state"
+        self.state.mkdir()
+        self.env = {
+            **os.environ,
+            "PREFIX": str(self.prefix),
+            "TERMUX_NIX_STATE_DIR": str(self.state),
+            "TERMUX_NIX_STORE": str(self.store),
+            "TERMUX_NIX_JOURNAL": str(self.state / "activation.tsv"),
+        }
+
+    def make_pkg(self, name="pkg1", version="1.0", files=None,
+                 link_dirs=()):
+        pkgdir = self.store / f"{'a' * 32}-termux-{name}-{version}-x86_64"
+        (pkgdir / "nix-support").mkdir(parents=True)
+        (pkgdir / "nix-support" / "termux-meta").write_text(
+            f"pkg={name}\nversion={version}\narch=x86_64\n")
+        for rel, body in (files or {}).items():
+            f = pkgdir / rel
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(body)
+        for rel in link_dirs:
+            d = pkgdir / rel
+            d.parent.mkdir(parents=True, exist_ok=True)
+            d.symlink_to(pkgdir / "target")
+        return pkgdir
+
+    def run_helper(self, *args, env=None, pkgdir=None):
+        e = dict(self.env)
+        if pkgdir is not None:
+            e["TERMUX_NIX_MAINT_PACKAGE_DIR"] = str(pkgdir)
+        if env:
+            e.update(env)
+        return subprocess.run([sys.executable, str(HELPER), *args],
+                              capture_output=True, text=True, env=e)
+
+    def test_package_files_incluye_directorios_y_symlink_a_directorio(self):
+        mod = load_helper()
+        pkg = self.make_pkg(files={"bin/tool": "x", "share/doc/a": "a"},
+                            link_dirs=("lib/linkdir",))
+        rels = mod.package_files(str(pkg))
+        for want in ("bin", "bin/tool", "share", "share/doc", "share/doc/a",
+                     "lib", "lib/linkdir"):
+            self.assertIn(want, rels)
+        self.assertNotIn("nix-support", rels)
+        self.assertFalse(any(r.startswith("nix-support/") for r in rels))
+
+    def test_dpkg_query_errores_uniformes_y_detectables(self):
+        pkg = self.make_pkg(files={"bin/foo": "x"})
+        for args in (("dpkg-query", "-s", "noexiste"),
+                     ("dpkg", "-L", "noexiste"),
+                     ("dpkg-query", "-W", "-f=${Package}", "noexiste")):
+            r = self.run_helper(*args, pkgdir=pkg)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("termux-nix maint error:", r.stderr, args)
+            self.assertRegex(r.stderr, r"dpkg(-query)?: ")
+
+    def test_dpkg_search_exacto_y_wildcard(self):
+        pkg = self.make_pkg(files={"bin/foo": "x", "bin/bar": "y"})
+        path = self.prefix / "bin" / "foo"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x")
+        r = self.run_helper("dpkg-query", "-S", str(path), pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("pkg1:", r.stdout)
+        self.assertIn(str(path), r.stdout)
+        r2 = self.run_helper("dpkg-query", "-S", f"{self.prefix}/bin/f*",
+                             pkgdir=pkg)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertIn("foo", r2.stdout)
+        self.assertNotIn("bar", r2.stdout)
+        r3 = self.run_helper("dpkg-query", "-S", "/no/existe", pkgdir=pkg)
+        self.assertNotEqual(r3.returncode, 0)
+        self.assertIn("termux-nix maint error:", r3.stderr)
+
+    def test_py3compile_publico_y_privado_con_python_314(self):
+        pkg = self.make_pkg(files={
+            "lib/python3.14/site-packages/pub.py": "value = 1\n",
+            "bin/priv.py": "private = 1\n",
+        })
+        for rel in ("lib/python3.14/site-packages/pub.py", "bin/priv.py"):
+            dst = self.prefix / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text((pkg / rel).read_text())
+        # python3.14 en el prefijo (symlink al intérprete del test): -V y
+        # filter_public exigen que exista la versión pedida.
+        (self.prefix / "bin" / "python3.14").symlink_to(sys.executable)
+        r = self.run_helper("py3compile", "-p", "pkg1", pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        pubcache = self.prefix / "lib/python3.14/site-packages/__pycache__"
+        self.assertTrue(list(pubcache.glob("pub.*.pyc")), r.stderr)
+        self.assertFalse((self.prefix / "bin/__pycache__").exists(),
+                         "módulo privado de bin no debe compilarse con -p")
+        self.assertFalse(list(pkg.rglob("*.pyc")))
+        # -f fuerza recompilación; sin -f no reescribe si es fresco.
+        pyc = list(pubcache.glob("pub.*.pyc"))[0]
+        first = pyc.stat().st_mtime_ns
+        time.sleep(0.02)
+        r2 = self.run_helper("py3compile", "-p", "pkg1", pkgdir=pkg)
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(pyc.stat().st_mtime_ns, first)
+        time.sleep(0.02)
+        r3 = self.run_helper("py3compile", "-f", "-p", "pkg1", pkgdir=pkg)
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+        self.assertGreater(pyc.stat().st_mtime_ns, first)
+
+    def test_py3compile_v_explicita_requiere_version_instalada(self):
+        pkg = self.make_pkg(files={
+            "lib/python3.14/site-packages/pub.py": "value = 1\n"})
+        dst = self.prefix / "lib/python3.14/site-packages/pub.py"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text("value = 1\n")
+        r = self.run_helper("py3compile", "-V", "3.14", "-p", "pkg1",
+                            pkgdir=pkg)
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn("termux-nix maint error:", r.stderr)
+        self.assertIn("Requested versions are not installed", r.stderr)
+        self.assertFalse((self.prefix / "lib/python3.14/site-packages/__pycache__").exists())
+
+    def test_py3compile_paquete_valido_sin_py_no_falla(self):
+        pkg = self.make_pkg(files={"bin/readme": "no python\n"})
+        r = self.run_helper("py3compile", "-p", "pkg1", pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_py3clean_por_version_y_paquete_desconocido(self):
+        pkg = self.make_pkg(files={
+            "lib/python3.14/site-packages/mod.py": "x = 1\n"})
+        dst = self.prefix / "lib/python3.14/site-packages/mod.py"
+        cache = dst.parent / "__pycache__"
+        cache.mkdir(parents=True)
+        dst.write_text("x = 1\n")
+        (cache / "mod.cpython-314.pyc").write_bytes(b"314")
+        (cache / "mod.cpython-312.pyc").write_bytes(b"312")
+        r = self.run_helper("py3clean", "-p", "pkg1", "-V", "3.14",
+                            pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((cache / "mod.cpython-314.pyc").exists())
+        self.assertTrue((cache / "mod.cpython-312.pyc").exists())
+        r_bad = self.run_helper("py3clean", "-p", "pkg1", "-V", "nope",
+                                pkgdir=pkg)
+        self.assertEqual(r_bad.returncode, 4, r_bad.stderr)
+        self.assertIn("termux-nix maint error:", r_bad.stderr)
+        r_unknown = self.run_helper("py3clean", "-p", "no-existe", pkgdir=pkg)
+        self.assertNotEqual(r_unknown.returncode, 0)
+        self.assertIn("termux-nix maint error:", r_unknown.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

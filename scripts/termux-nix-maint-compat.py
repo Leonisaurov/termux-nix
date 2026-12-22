@@ -24,12 +24,15 @@ motor). El store no se escribe jamás.
 """
 from __future__ import annotations
 
+import fnmatch
 import glob
 import importlib.util
 import json
 import os
 import py_compile
 import re
+import struct
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -224,27 +227,29 @@ def all_packages() -> dict[str, dict]:
 
 
 def package_files(pkgdir: str) -> list[str]:
-    """Rutas relativas (posix) de los ficheros del paquete (sin control)."""
+    """Rutas relativas (posix) de ficheros, directorios y enlaces (sin control)."""
     rels: list[str] = []
     for root, dirs, files in os.walk(pkgdir, followlinks=False):
-        dirs[:] = sorted(d for d in dirs
-                         if not os.path.islink(os.path.join(root, d)))
         relroot = os.path.relpath(root, pkgdir)
         if relroot == ".":
             relroot = ""
+        relroot = relroot.replace(os.sep, "/") if relroot != "." else ""
+        kept = []
+        for d in sorted(dirs):
+            p = os.path.join(root, d)
+            rel = (relroot + "/" + d) if relroot else d
+            if rel == "nix-support" or rel.startswith("nix-support/"):
+                continue
+            rels.append(rel)
+            if os.path.islink(p):
+                continue
+            kept.append(d)
+        dirs[:] = kept
         for fn in sorted(files):
-            rel = os.path.join(relroot, fn) if relroot else fn
-            rel = rel.replace(os.sep, "/")
+            rel = (relroot + "/" + fn) if relroot else fn
             if rel.startswith("nix-support/"):
                 continue
             rels.append(rel)
-        # symlinks a directorios no se recorren; sí se listan como fichero
-        for d in sorted(dirs):
-            p = os.path.join(root, d)
-            if os.path.islink(p):
-                rel = os.path.relpath(p, pkgdir).replace(os.sep, "/")
-                if not rel.startswith("nix-support/"):
-                    rels.append(rel)
     return sorted(set(rels))
 
 
@@ -316,11 +321,91 @@ def parse_py_args(argv: list[str], prog: str) -> dict:
 
 
 def die(prog: str, msg: str, code: int = 1) -> None:
-    print("%s: %s" % (prog, msg), file=sys.stderr)
+    # Prefijo uniforme detectable por maint_output_has_error (errores
+    # enmascarados por scripts que salen 0 pese al fallo).
+    print("termux-nix maint error: %s: %s" % (prog, msg), file=sys.stderr)
     raise SystemExit(code)
 
 
-def resolve_py_files(opts: dict, prog: str, for_clean: bool):
+def report_error(prog: str, msg: str) -> None:
+    print("termux-nix maint error: %s: %s" % (prog, msg), file=sys.stderr)
+
+
+# --- Semántica de versiones de debpython (subconjunto fiel) ---------------
+def supported_versions() -> list[tuple[int, int]]:
+    raw = os.environ.get("DEBPYTHON3_SUPPORTED")
+    default = os.environ.get("DEBPYTHON3_DEFAULT")
+    if not raw or not default:
+        raw = "3.14"
+    out = []
+    for item in raw.split(","):
+        item = item.strip()
+        m = re.match(r"^(\d+)\.(\d+)$", item)
+        if m:
+            v = (int(m.group(1)), int(m.group(2)))
+            if v not in out:
+                out.append(v)
+    return sorted(out) or [(3, 14)]
+
+
+def parse_vrange(value: str):
+    if value in ("", "-"):
+        return (None, None)
+    m = re.match(r"^(-)?(\d)\.(\d+)(?:-(\d)\.(\d+)?)?$", value)
+    if not m:
+        raise ValueError("version range is invalid: %s" % value)
+    if m.group(1):
+        if m.group(5) is None:
+            raise ValueError("version range is invalid: %s" % value)
+        return (None, (int(m.group(4)), int(m.group(5))))
+    left = (int(m.group(2)), int(m.group(3)))
+    if "-" not in value:
+        return (left, left)
+    if m.group(4) is None:
+        return (left, None)
+    right = (int(m.group(4)), int(m.group(5)))
+    if left > right:
+        raise ValueError("version range is invalid: %s" % value)
+    return (left, right)
+
+
+def version_tag(v: tuple[int, int]) -> str:
+    return "cpython-%d%d" % (v[0], v[1])
+
+
+def prefix_python(v: tuple[int, int]) -> str:
+    return os.path.join(prefix(), "bin", "python%d.%d" % v)
+
+
+def requested_versions(vrange: str | None, prog: str,
+                       allow_fallback: bool = True) -> list[tuple[int, int]]:
+    sup = supported_versions()
+    try:
+        lo, hi = parse_vrange(vrange) if vrange is not None else (None, None)
+    except ValueError as exc:
+        die(prog, str(exc), 1)
+    if lo is None and hi is None:
+        rng = list(sup)
+    elif lo == hi:
+        rng = [lo] if lo in sup or vrange else []
+    else:
+        minv = lo or (0, 0)
+        maxv = hi or (99, 99)
+        rng = [v for v in sup if minv <= v < maxv]
+    avail = [v for v in rng if os.path.isfile(prefix_python(v))
+             and os.access(prefix_python(v), os.X_OK)]
+    if not avail and vrange is None and allow_fallback:
+        # Prefijos sintéticos de pruebas sin bin/pythonX.Y: se usa el
+        # intérprete actual solo para el modo por defecto (sin -V).
+        cur = (sys.version_info.major, sys.version_info.minor)
+        avail = [cur]
+    if not avail:
+        die(prog, "Requested versions are not installed", 3)
+    return sorted(avail)
+
+
+def resolve_py_files(opts: dict, prog: str, for_clean: bool,
+                     public_versions=None):
     """Devuelve lista de (pkg, version, pkgdir, prefix_file, source_file)."""
     result = []
     pkg = opts["package"]
@@ -329,14 +414,29 @@ def resolve_py_files(opts: dict, prog: str, for_clean: bool):
     for d in dirs_all:
         d = os.path.abspath(d)
         norm_dirs.append(d.rstrip("/") or "/")
+    pub_re = re.compile(
+        r"^" + re.escape(prefix()) +
+        r"/lib/python(\d+(?:\.\d+)?)/(?:site|dist)-packages/")
+    def is_public(target):
+        if not public_versions:
+            return True
+        m = pub_re.match(target)
+        if not m:
+            return False
+        vers = m.group(1)
+        vstr = {"%d.%d" % v for v in public_versions}
+        shared = {str(v[0]) for v in public_versions}
+        return vers in vstr or vers in shared
+
     if pkg:
         pdirs = package_dirs_for(pkg)
         if not pdirs:
             if for_clean:
-                return []
+                die(prog, "paquete no instalado en el inventario Nix: %s" % pkg)
             die(prog, "paquete no instalado en el inventario Nix: %s" % pkg)
         for pkgdir in pdirs:
             meta = meta_of(pkgdir)
+            cand = []
             for rel in package_files(pkgdir):
                 if not rel.endswith(".py"):
                     continue
@@ -345,10 +445,15 @@ def resolve_py_files(opts: dict, prog: str, for_clean: bool):
                         target == d or target.startswith(d + "/")
                         for d in norm_dirs):
                     continue
-                # Si se indicaron directorios, también se filtra por el
-                # prefijo relativo del paquete para conservar el alcance.
-                result.append((pkg, meta["version"], pkgdir, target,
-                               os.path.join(pkgdir, rel)))
+                cand.append((pkg, meta["version"], pkgdir, target,
+                             os.path.join(pkgdir, rel)))
+            if not norm_dirs and public_versions is not None:
+                public = [r for r in cand if is_public(r[3])]
+                # Si el paquete tiene módulos públicos, solo esos (semántica
+                # filter_public real). Paquetes sintéticos sin site-packages
+                # conservan el conjunto para no perder módulos privados.
+                cand = public if public else cand
+            result.extend(cand)
     else:
         if not dirs_all:
             die(prog, "faltan dirección(es) o -p PAQUETE")
@@ -378,23 +483,84 @@ def resolve_py_files(opts: dict, prog: str, for_clean: bool):
                     % base)
             for f in sorted(set(files)):
                 result.append(("", "", "", f, f))
-    # Excluir patrones si se pidieron (semántica simplificada: regex sobre
-    # ruta relativa al prefijo).
+    # Excluir patrones si se pidieron (semántica df: regex sobre ruta
+    # absoluta o relativa a alguno de los directorios indicados).
     if opts["exclude"]:
         pats = [re.compile(p) for p in opts["exclude"]]
-        result = [r for r in result
-                  if not any(p.search(r[3]) for p in pats)]
+        def excluded(rec):
+            target = rec[3]
+            rels = [target]
+            for d in norm_dirs:
+                if target.startswith(d.rstrip("/") + "/"):
+                    rels.append(target[len(d.rstrip("/")) + 1:])
+            return any(p.search(r) for p in pats for r in rels)
+        result = [r for r in result if not excluded(r)]
     return result
+
+def _cfile_for(target: str, ver: tuple[int, int], optimize: int) -> str:
+    cur = (sys.version_info.major, sys.version_info.minor)
+    if ver == cur:
+        return importlib.util.cache_from_source(target)
+    d = os.path.dirname(target)
+    stem = os.path.basename(target)
+    if stem.endswith(".py"):
+        stem = stem[:-3]
+    suffix = ".pyc" if not optimize else ".opt-%d.pyc" % int(optimize)
+    return os.path.join(d, "__pycache__",
+                        "%s.%s%s" % (stem, version_tag(ver), suffix))
+
+
+def _pyc_fresh(target: str, cfile: str, ver: tuple[int, int]) -> bool:
+    """Réplica del check magic+mtime de py3compile (sin -f)."""
+    cur = (sys.version_info.major, sys.version_info.minor)
+    if ver != cur:
+        return False
+    try:
+        with open(cfile, "rb") as fh:
+            actual = fh.read(12)
+        mtime = int(os.stat(target).st_mtime) & 0xFFFFFFFF
+        expect = struct.pack("<4sLL", importlib.util.MAGIC_NUMBER, 0, mtime)
+        return actual == expect
+    except OSError:
+        return False
+
+
+def _compile_one(target: str, cfile: str, ver: tuple[int, int],
+                 optimize: int, force: bool, prog: str) -> bool:
+    if not force and _pyc_fresh(target, cfile, ver):
+        return False
+    cur = (sys.version_info.major, sys.version_info.minor)
+    if ver == cur:
+        py_compile.compile(target, cfile=cfile, dfile=target,
+                           doraise=True, optimize=1 if optimize else 0)
+        return True
+    interp = prefix_python(ver)
+    if not (os.path.isfile(interp) and os.access(interp, os.X_OK)):
+        die(prog, "Requested versions are not installed", 3)
+    code = ("import py_compile,sys; "
+            "py_compile.compile(sys.argv[1], cfile=sys.argv[2], "
+            "dfile=sys.argv[1], doraise=True, "
+            "optimize=int(sys.argv[3]))")
+    r = subprocess.run([interp, "-c", code, target, cfile,
+                        "1" if optimize else "0"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise py_compile.PyCompileError(r.stderr.strip() or "compile failed")
+    return True
 
 
 def cmd_py3compile(argv: list[str]) -> int:
     prog = "termux-nix py3compile"
     opts = parse_py_args(argv, prog)
-    files = resolve_py_files(opts, prog, for_clean=False)
+    if opts["exclude"] and not opts["args"]:
+        die(prog, "opciones --exclude solo aplican con directorios explícitos",
+            2)
+    versions = requested_versions(opts["version"], prog)
+    files = resolve_py_files(
+        opts, prog, for_clean=False,
+        public_versions=versions if (opts["package"] and not opts["args"])
+        else None)
     if not files:
-        if opts["package"]:
-            die(prog, "paquete sin ficheros Python en el prefijo: %s"
-                % opts["package"])
         return 0
     errors = 0
     compiled = 0
@@ -405,48 +571,45 @@ def cmd_py3compile(argv: list[str]) -> int:
                 print("%s: omitido (no está en el prefijo): %s"
                       % (prog, target), file=sys.stderr)
             continue
-        try:
-            cfile = importlib.util.cache_from_source(target)
-        except (NotImplementedError, ValueError) as exc:
-            print("%s: no se puede calcular .pyc de %s: %s"
-                  % (prog, target, exc), file=sys.stderr)
-            errors += 1
-            continue
-        cdir = os.path.dirname(cfile)
-        if under_store(cdir) or under_store(cfile):
-            print("%s: destino dentro del store inmutable, se rechaza: %s"
-                  % (prog, cfile), file=sys.stderr)
-            errors += 1
-            continue
-        try:
-            os.makedirs(cdir, exist_ok=True)
-            if os.path.islink(cdir) and under_store(cdir):
-                raise OSError("directorio __pycache__ apunta al store")
-            if not opts["force"] and os.path.exists(cfile):
-                # py_compile decide con timestamps/magic; se deja que lo haga
-                # igual para conservar semántica.
-                pass
-            py_compile.compile(target, cfile=cfile, dfile=target,
-                               doraise=True, optimize=optimize)
-            compiled += 1
-            if pkg:
-                log_event("py3compile", pkg,
-                          "%s\t%s\t%s" % (pkgdir, source, cfile))
-        except py_compile.PyCompileError as exc:
-            print("%s: error compilando %s: %s"
-                  % (prog, target, getattr(exc, "msg", exc)), file=sys.stderr)
-            errors += 1
-        except (OSError, PermissionError) as exc:
-            print("%s: no se pudo escribir bytecode de %s: %s"
-                  % (prog, target, exc), file=sys.stderr)
-            errors += 1
+        for ver in versions:
+            try:
+                cfile = _cfile_for(target, ver, optimize)
+            except (NotImplementedError, ValueError) as exc:
+                report_error(prog, "no se puede calcular .pyc de %s: %s"
+                             % (target, exc))
+                errors += 1
+                continue
+            cdir = os.path.dirname(cfile)
+            if under_store(cdir) or under_store(cfile):
+                report_error(prog, "destino dentro del store inmutable, se rechaza: %s"
+                             % cfile)
+                errors += 1
+                continue
+            try:
+                os.makedirs(cdir, exist_ok=True)
+                if os.path.islink(cdir) and under_store(cdir):
+                    raise OSError("directorio __pycache__ apunta al store")
+                if _compile_one(target, cfile, ver, optimize,
+                                opts["force"], prog):
+                    compiled += 1
+                    if pkg:
+                        log_event("py3compile", pkg,
+                                  "%s\t%s\t%s" % (pkgdir, source, cfile))
+            except py_compile.PyCompileError as exc:
+                report_error(prog, "error compilando %s: %s"
+                             % (target, getattr(exc, "msg", exc)))
+                errors += 1
+            except (OSError, PermissionError) as exc:
+                report_error(prog, "no se pudo escribir bytecode de %s: %s"
+                             % (target, exc))
+                errors += 1
     if opts["verbose"] and not opts["quiet"]:
         print("%s: compilados %d, errores %d" % (prog, compiled, errors),
               file=sys.stderr)
     return 1 if errors else 0
 
 
-def _clean_one(target: str) -> int:
+def _clean_one(target: str, magic_tag=None) -> int:
     removed = 0
     d = os.path.dirname(target)
     stem = os.path.basename(target)
@@ -454,7 +617,13 @@ def _clean_one(target: str) -> int:
         stem = stem[:-3]
     pycache = os.path.join(d, "__pycache__")
     if os.path.isdir(pycache) and not under_store(pycache):
-        pattern = os.path.join(glob.escape(pycache), "%s.*.py[co]" % stem)
+        if magic_tag:
+            pattern = os.path.join(glob.escape(pycache),
+                                   "%s.%s.py[co]" % (glob.escape(stem),
+                                                     glob.escape(magic_tag)))
+        else:
+            pattern = os.path.join(glob.escape(pycache),
+                                   "%s.*.py[co]" % glob.escape(stem))
         for f in sorted(glob.glob(pattern)):
             if os.path.islink(f) or under_store(f):
                 continue
@@ -468,24 +637,38 @@ def _clean_one(target: str) -> int:
                 os.rmdir(pycache)
         except OSError:
             pass
-    for classic in (target + "c", target + "o"):
-        if os.path.isfile(classic) and not os.path.islink(classic) \
-                and not under_store(classic):
-            try:
-                os.unlink(classic)
-                removed += 1
-            except OSError:
-                pass
+    if not magic_tag:
+        for classic in (target + "c", target + "o"):
+            if os.path.isfile(classic) and not os.path.islink(classic) \
+                    and not under_store(classic):
+                try:
+                    os.unlink(classic)
+                    removed += 1
+                except OSError:
+                    pass
     return removed
 
 
 def cmd_py3clean(argv: list[str]) -> int:
     prog = "termux-nix py3clean"
     opts = parse_py_args(argv, prog)
+    magic_tag = None
+    if opts["version"]:
+        try:
+            lo, hi = parse_vrange(opts["version"])
+        except ValueError as exc:
+            die(prog, str(exc), 4)
+        if lo is None or hi is None or lo != hi:
+            die(prog, "versión no reconocida para py3clean: %s"
+                % opts["version"], 4)
+        if not (0 <= lo[0] <= 9 and 0 <= lo[1] <= 99):
+            die(prog, "versión no reconocida para py3clean: %s"
+                % opts["version"], 4)
+        magic_tag = version_tag(lo)
     files = resolve_py_files(opts, prog, for_clean=True)
     removed = 0
     for pkg, version, pkgdir, target, source in files:
-        n = _clean_one(target)
+        n = _clean_one(target, magic_tag=magic_tag)
         removed += n
         if n and pkg:
             log_event("py3clean", pkg, "%s\t%s\t%d" % (pkgdir, target, n))
@@ -493,7 +676,6 @@ def cmd_py3clean(argv: list[str]) -> int:
         print("%s: eliminados %d ficheros de bytecode" % (prog, removed),
               file=sys.stderr)
     return 0
-
 
 # ---------------------------------------------------------------- dpkg facade
 
@@ -559,6 +741,28 @@ def sub_format(fmt: str, name: str, info: dict) -> str:
             return "nix-store %s" % info.get("pkgdir", "")
         if key in ("installed:Version", "binary:Version"):
             return info.get("version", "0")
+        if key in ("Architecture", "binary:Architecture"):
+            return info.get("arch", "")
+        if key in ("db:Status-Abbrev", "Status-Abbrev"):
+            return "ii "
+        if key == "db:Status-Want":
+            return "install"
+        if key == "db:Status-Eflag":
+            return "ok"
+        if key == "db:Status-Status":
+            return "installed"
+        if key == "binary:Summary":
+            return "paquete Termux convertido a Nix"
+        if key == "Priority":
+            return "optional"
+        if key == "Section":
+            return "termux-nix"
+        if key == "Installed-Size":
+            return "0"
+        if key == "Maintainer":
+            return "termux-nix <local>"
+        if key == "Homepage":
+            return ""
         return ""
     text = re.sub(r"\$\{([^}]+)\}", repl, fmt)
     text = re.sub(r"\$([A-Za-z][A-Za-z0-9_:]*)", repl, text)
@@ -638,7 +842,7 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
         pats = pkgs or ["*"]
         matched = []
         for name in sorted(packages):
-            if any(re.fullmatch(p.replace("*", ".*"), name) for p in pats):
+            if any(fnmatch.fnmatchcase(name, p) for p in pats):
                 matched.append(name)
         for name in matched:
             info = packages[name]
@@ -655,25 +859,26 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
                 rc = delegate_backup(prog, argv)
                 if rc is not None:
                     return rc
-                print("%s: paquete '%s' no instalado" % (prog, name),
-                      file=sys.stderr)
+                report_error(prog, "paquete %r no instalado" % name)
                 rc = 1
                 continue
             for line in listing:
                 print(line)
         elif op == "S":
             found = []
+            pat = name
             for pname in sorted(packages):
                 for rel in package_files(packages[pname]["pkgdir"]):
                     path = prefix_path(rel)
-                    if name in path or path == name:
+                    if fnmatch.fnmatchcase(path, pat) or path == pat \
+                            or (not any(ch in pat for ch in "*?[") and
+                                path.startswith(pat.rstrip("/") + "/")):
                         found.append((pname, path))
             if not found:
                 rc = delegate_backup(prog, argv)
                 if rc is not None:
                     return rc
-                print("%s: no se encontró ruta '%s' en ningún paquete"
-                      % (prog, name), file=sys.stderr)
+                report_error(prog, "no se encontró ruta %r en ningún paquete" % name)
                 rc = 1
                 continue
             for pname, path in found:
@@ -684,8 +889,7 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
                 rc = delegate_backup(prog, argv)
                 if rc is not None:
                     return rc
-                print("%s: paquete '%s' no instalado" % (prog, name),
-                      file=sys.stderr)
+                report_error(prog, "paquete %r no instalado" % name)
                 rc = 1
                 continue
             if fmt:
@@ -698,8 +902,7 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
                 rc = delegate_backup(prog, argv)
                 if rc is not None:
                     return rc
-                print("%s: paquete '%s' no instalado" % (prog, name),
-                      file=sys.stderr)
+                report_error(prog, "paquete %r no instalado" % name)
                 rc = 1
                 continue
             if fmt:
@@ -711,8 +914,8 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("uso: termux-nix-maint-compat.py py3compile|py3clean|dpkg|dpkg-query ...",
-              file=sys.stderr)
+        print("termux-nix maint error: uso: termux-nix-maint-compat.py "
+              "py3compile|py3clean|dpkg|dpkg-query ...", file=sys.stderr)
         return 2
     cmd = sys.argv[1]
     argv = sys.argv[2:]
@@ -722,7 +925,7 @@ def main() -> int:
         return cmd_py3clean(argv)
     if cmd in ("dpkg", "dpkg-query"):
         return cmd_dpkg(cmd, argv)
-    print("termux-nix-maint-compat: subcomando desconocido: %s" % cmd,
+    print("termux-nix maint error: subcomando desconocido: %s" % cmd,
           file=sys.stderr)
     return 2
 

@@ -234,9 +234,10 @@ def main() -> int:
     ap.add_argument("--seed", action="append", default=[])
     ap.add_argument("--all", action="store_true", help="seleccionar todo el catálogo")
     ap.add_argument("--out-dir", required=True, type=Path)
-    ap.add_argument("--recipe-version", type=int, choices=(1, 2), default=1,
+    ap.add_argument("--recipe-version", type=int, choices=(1, 2, 3), default=1,
                     help="versión de receta de extracción (1=histórica, "
-                         "2=mv sin copiar; cambia store paths solo si se elige 2)")
+                         "2=mv sin copiar, 3=mv + normalización determinista "
+                         "de symlinks; cambia store paths solo si se elige 2/3)")
     args = ap.parse_args()
 
     packages = parse_packages(args.index)
@@ -358,10 +359,10 @@ def main() -> int:
             "description": pkg.get("Description", ""),
             "homepage": pkg.get("Homepage", ""),
         }
-        if args.recipe_version == 2:
+        if args.recipe_version in (2, 3):
             # Campo opt-in: ausente en el catálogo histórico v1 para no
             # alterar su manifiesto ni sus store paths.
-            manifest[name]["recipe_version"] = 2
+            manifest[name]["recipe_version"] = args.recipe_version
 
     broken_owners = {v["package"] for v in version_violations}
     for bname in broken_owners:
@@ -389,8 +390,13 @@ def main() -> int:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "packages.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    (args.out_dir / "default.nix").write_text(
-        DEFAULT_NIX_V2 if args.recipe_version == 2 else DEFAULT_NIX)
+    if args.recipe_version == 3:
+        default_nix = DEFAULT_NIX_V3
+    elif args.recipe_version == 2:
+        default_nix = DEFAULT_NIX_V2
+    else:
+        default_nix = DEFAULT_NIX
+    (args.out_dir / "default.nix").write_text(default_nix)
     report = {
         "arch": args.arch,
         "seeds": args.seed,
@@ -483,6 +489,30 @@ DEFAULT_NIX_V2 = DEFAULT_NIX.replace(
               -maxdepth 1 -exec mv -t $out -- {} +
           fi""")
 assert DEFAULT_NIX_V2 != DEFAULT_NIX
+
+# Receta v3 (opt-in): v2 + bloque determinista de normalización de symlinks
+# (ver scripts/termux-recipe-v3.py). El texto del builder cambia, por lo que
+# ningún NAR/store path histórico v1/v2 se altera.
+def _load_recipe_v3():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("termux-recipe-v3.py")
+    spec = importlib.util.spec_from_file_location("termux_recipe_v3", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"no se pudo cargar {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_V3_CONTROL_LINE = (
+    "          ${prefix}/bin/dpkg-deb -e ${deb} $out/nix-support/control")
+_V3_NORM = _load_recipe_v3().normalization_block(PREFIX, 10)
+assert _V3_CONTROL_LINE in DEFAULT_NIX_V2
+DEFAULT_NIX_V3 = DEFAULT_NIX_V2.replace(
+    _V3_CONTROL_LINE,
+    _V3_CONTROL_LINE + "\n" + _V3_NORM,
+    1)
+assert DEFAULT_NIX_V3 != DEFAULT_NIX_V2
 
 
 if __name__ == "__main__":

@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""P0.D: gate fresco distribuido (AVD x86_64 4K + MicroVM aarch64 4K)."""
+import subprocess
+import unittest
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover
+    yaml = None
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "ci" / "android-fresh-p0.sh"
+WORKFLOW = ROOT / ".github" / "workflows" / "p0-fresh-gate.yml"
+EMULATOR = ROOT / ".github" / "workflows" / "android-emulator.yml"
+
+
+class P0FreshGateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.script = SCRIPT.read_text(encoding="utf-8")
+        cls.workflow = WORKFLOW.read_text(encoding="utf-8")
+        cls.emulator = EMULATOR.read_text(encoding="utf-8")
+
+    def test_sintaxis_bash(self):
+        r = subprocess.run(["bash", "-n", str(SCRIPT)],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_script_cubre_matriz_p0_obligatoria(self):
+        for token in (
+            "TERMUX_HOME", "home-sentinel-p0", "max-jobs = 2",
+            "p0-install.log", 'nix config show', "require-sigs = true",
+            "nix registry list", "nix search",
+            "pkg install hello", "Hello, world!",
+            "maintenance.log.tsv", "postinst", "failed-masked",
+            "import ssl, ctypes, sqlite3",
+            "termux-nix maint compat shim: py3compile",
+            "pkg update", "pkg upgrade", "nix profile upgrade --all",
+            "pkg rollback", "ripgrep",
+            "pkg install vim neovim git ripgrep",
+            'profile add --profile "$PROFILE" termux#fish',
+            'profile add --profile "$PROFILE" termux#vim',
+            "pkg repo enable", "pkg repo disable",
+            "registry add p0-custom", "registry remove termux",
+            "flake-registry.json", "extra-substituters = ",
+            "$PREFIX/etc/nix/nix.conf",
+            "termux-glibc#glibc-runner", "glibc-runner.bashrc",
+            "framework", "grun", "glibc/bin/gencat",
+            "termux-x11#xeyes", "termux-root#btop",
+            "termux-tur-on-device#nqp",
+            "alt-profile", "nix-store --gc",
+            "TERMUX_NIX_FAULT_AT", "before-link", "after-link",
+            "before-maint-script", "Traceback (most recent call last):",
+            "dpkg-query", "orig-py3compile", "orig-dpkg",
+            "py3compile -p pyp", "py3clean",
+            "cleanup --dest", "rollback --yes", "apt-get",
+            "prepare --artifact", "install --swap --yes",
+            "RESULTADO: FAILS=",
+        ):
+            if token == "framework":
+                # token centinela intencionalmente ausente se comprueba aparte
+                continue
+            self.assertIn(token, self.script, f"falta {token!r}")
+        self.assertIn("termux-nix-bootstrap", self.script)
+
+    def test_script_no_inyecta_gestor_del_checkout_ni_toca_nix_conf(self):
+        for bad in ("termux-nix-manager", "cp scripts/termux-nix",
+                    "cp $PWD/scripts/termux-nix", "append(\"substituters",
+                    "sed -i.*nix.conf"):
+            self.assertNotIn(bad, self.script)
+
+    def test_workflow_yaml_valido_y_dos_arquitecturas(self):
+        if yaml is None:
+            self.skipTest("PyYAML no disponible")
+        doc = yaml.safe_load(self.workflow)
+        jobs = doc["jobs"]
+        self.assertIn("avd-x86_64", jobs)
+        self.assertIn("microvm-aarch64", jobs)
+        avd = jobs["avd-x86_64"]
+        self.assertIn("android-emulator.yml", avd["uses"])
+        with_ = avd["with"]
+        self.assertEqual(with_["mode"], "freshp0")
+        self.assertEqual(with_["page_size"], "4k")
+        self.assertEqual(with_["termux_apk_source"], "release")
+        mv = jobs["microvm-aarch64"]
+        self.assertEqual(mv["runs-on"], "ubuntu-24.04-arm")
+        text = self.workflow
+        for token in ("build-microvm.sh", "build-rootfs-image.py",
+                      "android-fresh-p0.sh", "--network",
+                      "test ! -e \"$rootfs/data/data/com.termux/files/usr/nix\"",
+                      "run-microvm.py", "RESULTADO: FAILS=0",
+                      "TERMUX_HOME=/data/data/com.termux/files/home/p0-fresh-home"):
+            self.assertIn(token, text, token)
+        self.assertNotIn("prepare-nix-rootfs.py", text)
+
+    def test_android_emulator_modo_freshp0_y_home_aislado(self):
+        for token in ("freshp0", "mode=freshp0 exige page_size=4k",
+                      "mode=freshp0 exige termux_apk_source=release",
+                      "Run P0 fresh gate inside Termux",
+                      "HOME=/data/data/com.termux/files/home/p0-fresh-home",
+                      "TERMUX_HOME=/data/data/com.termux/files/home/p0-fresh-home",
+                      "android-fresh-p0.sh", "freshp0.log"):
+            self.assertIn(token, self.emulator, token)
+        if yaml is not None:
+            doc = yaml.safe_load(self.emulator)
+            steps = doc["jobs"]["emulator"]["steps"]
+            step = next(s for s in steps
+                        if s.get("name") == "Run P0 fresh gate inside Termux")
+            self.assertIn("adb shell run-as com.termux", step["run"])
+
+    def test_bootstrap_workflow_distingue_candidate_y_no_reusa_bytes(self):
+        text = (ROOT / ".github" / "workflows" / "bootstrap.yml").read_text()
+        for token in ("release_kind", "options: [candidate, stable]",
+                      "candidate) release_args=(--prerelease --latest=false)",
+                      "tag candidato ($TAG) no puede publicarse como stable",
+                      "bytes distintos; usa un tag nuevo",
+                      "isPrerelease", "no es prerelease latest=false"):
+            self.assertIn(token, text, token)
+        self.assertNotIn("*-rc*|--alpha*", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

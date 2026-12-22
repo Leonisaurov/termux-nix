@@ -29,6 +29,10 @@ name: android-emulator
 #              por sustitución de cache firmada (--max-jobs 0), ejecución
 #              real aislada y manifiesto compatible con validate-catalog.py
 #              --evidence (ci/android-canaries.sh; x86_64 4 KiB)
+#   freshp0 -> gate P0.D/fresco del producto distribuido: bootstrap firmado
+#              real, HOME aislado, primera operación/mantenimiento, E1-E7,
+#              fuentes/registro/config unificados, glibc-runner, rollback APT y
+#              reinstalación fresca (ci/android-fresh-p0.sh; x86_64 4 KiB)
 #
 # page_size:
 #   4k -> imagen google_apis x86_64 clásica (4 KiB).
@@ -59,9 +63,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, remote, canaries, repofull, m21migration]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, remote, canaries, repofull, m21migration, freshp0]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -109,7 +113,7 @@ on:
         default: 4k
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0'
         type: string
         default: smoke
         required: false
@@ -285,6 +289,14 @@ jobs:
           fi
           if [ "$MODE" = s2m22 ] && [ "$TERMUX_APK_SOURCE" != release ]; then
             echo "FAIL: mode=s2m22 exige termux_apk_source=release" >&2
+            exit 2
+          fi
+          if [ "$MODE" = freshp0 ] && [ "$PAGE_SIZE" != 4k ]; then
+            echo "FAIL: mode=freshp0 exige page_size=4k (x86_64 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = freshp0 ] && [ "$TERMUX_APK_SOURCE" != release ]; then
+            echo "FAIL: mode=freshp0 exige termux_apk_source=release (APK debug 4 KiB)" >&2
             exit 2
           fi
           {
@@ -1036,6 +1048,33 @@ jobs:
             files/usr/bin/bash files/home/android-s2-p1-m22.sh \
             | tee "$RUNNER_TEMP/s2m22.log"
 
+      - name: Run P0 fresh gate inside Termux
+        if: inputs.mode == 'freshp0'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/android-fresh-p0.sh ]; then
+            echo "modo freshp0: falta ci/android-fresh-p0.sh" >&2
+            exit 1
+          fi
+          # HOME aislado + sentinelas; scripts de test quedan en files/home
+          # (fuera del HOME aislado) como en el resto de modos.
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home/p0-fresh-home \
+            TERMUX_HOME=/data/data/com.termux/files/home/p0-fresh-home \
+            PREFIX=/data/data/com.termux/files/usr \
+            P0_ANDROID_FULL=/data/data/com.termux/files/home/android-full.sh \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-fresh-p0.sh \
+            | tee "$RUNNER_TEMP/freshp0.log"
+
       - name: Run M16 remote aggregator flow inside Termux
         if: inputs.mode == 'remote'
         env:
@@ -1383,6 +1422,7 @@ jobs:
             ${{ runner.temp }}/m15.log
             ${{ runner.temp }}/uxmigration.log
             ${{ runner.temp }}/m21migration.log
+            ${{ runner.temp }}/freshp0.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/s2m22.log
             ${{ runner.temp }}/m16.log
