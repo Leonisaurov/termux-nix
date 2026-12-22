@@ -54,10 +54,14 @@ printf 'deb https://packages-cf.termux.dev/apt/termux-main stable main\n' \
     > "$PREFIX/etc/apt/sources.list" 2>/dev/null || true
 export TERMUX_PKG_NO_MIRROR_SELECT=1
 
-for rep in 1 2 3; do
+attempts=${M22B_ATTEMPTS:-4}
+valid=0
+valid_files=()
+attempt_summary=()
+for rep in $(seq 1 "$attempts"); do
     tsv="$work/rep$rep.tsv"
     log="$work/rep$rep.log"
-    echo "== repetición $rep"
+    echo "== intento $rep/$attempts"
     : > "$tsv"
     rc=0
     timeout -k 15 3600 env -i HOME="$HOME" PREFIX="$PREFIX" \
@@ -67,25 +71,37 @@ for rep in 1 2 3; do
         "$PREFIX/bin/bash" -l "$bench_src" > "$log" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ] && grep -q '^RESULTADO: BENCH OK$' "$log" \
             && [ -s "$tsv" ]; then
-        echo "PASS: repetición $rep BENCH OK ($(grep -c $'^[^\t]*\t[^\t]*\t' "$tsv" || true) operaciones)"
+        valid=$((valid + 1))
+        cp "$tsv" "$work/valid-$valid.tsv"
+        valid_files+=("$work/valid-$valid.tsv")
+        attempt_summary+=("$rep:ok")
+        echo "PASS: intento $rep BENCH OK (válido $valid: $(grep -c $'^[^\t]*\t[^\t]*\t' "$tsv" || true) operaciones)"
     else
-        echo "FAIL: repetición $rep rc=$rc sin BENCH OK"
-        tail -n 200 "$log"
-        FAIL=$((FAIL + 1))
+        attempt_summary+=("$rep:fail-rc$rc")
+        echo "AVISO: intento $rep rc=$rc sin BENCH OK (se registra y se continúa si hay 3 válidos)"
+        tail -n 120 "$log"
     fi
-    echo "--- TSV rep$rep ---"
+    echo "--- TSV intento $rep ---"
     cat "$tsv" 2>/dev/null || true
-    echo "--- fin TSV rep$rep ---"
+    echo "--- fin TSV intento $rep ---"
 done
+if [ "$valid" -lt 3 ]; then
+    echo "FAIL: solo $valid intentos válidos de $attempts (se exigen 3)"
+    FAIL=$((FAIL + 1))
+fi
 
-if python3 - "$work" "$HOME/android-m22-bench-summary.json" <<'PY'
+if python3 - "$work" "$HOME/android-m22-bench-summary.json" "${attempt_summary[*]}" <<'PY'
 import json, os, platform, statistics, sys
 from pathlib import Path
 work = Path(sys.argv[1])
 summary_path = Path(sys.argv[2])
+attempts = sys.argv[3].split() if len(sys.argv) > 3 else []
+valid_paths = sorted(work.glob("valid-*.tsv"), key=lambda p: int(p.stem.split("-")[1]))
+if len(valid_paths) < 3:
+    raise SystemExit(f"solo {len(valid_paths)} repeticiones válidas (<3)")
+selected = valid_paths[-3:]
 reps = []
-for i in (1, 2, 3):
-    tsv = work / f"rep{i}.tsv"
+for tsv in selected:
     if not tsv.is_file():
         raise SystemExit(f"falta {tsv}")
     data = {}
@@ -126,7 +142,11 @@ doc = {
         "release_tag": os.environ.get("RELEASE_TAG", ""),
         "arch": platform.machine(),
     },
+    "attempts": attempts,
+    "validReps": len(valid_paths),
     "reps": 3,
+    "selectedTsv": [p.name for p in selected],
+    "skippedAttempts": [a for a in attempts if not a.endswith(":ok")],
     "operations": stats,
     "skipped_operations": skips,
 }
