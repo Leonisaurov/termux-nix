@@ -216,6 +216,26 @@ class MaintParityTests(unittest.TestCase):
         self.assertNotEqual(r2.returncode, 0)
         self.assertIn("termux-nix maint error:", r2.stderr)
 
+    def test_py3compile_reemplaza_pyc_enlazado_al_store_sin_mutarlo(self):
+        pkg = self.make_pkg(files={
+            "lib/python3.14/site-packages/mod.py": "x = 1\n"})
+        dst = self.prefix / "lib/python3.14/site-packages/mod.py"
+        cache = dst.parent / "__pycache__"
+        cache.mkdir(parents=True)
+        dst.write_text("x = 1\n")
+        # NAR original con pyc enlazado desde el prefijo (0555/0444).
+        store_pyc = self.store / "orig-mod.cpython-314.pyc"
+        store_pyc.write_bytes(b"old-store-bytes")
+        store_pyc.chmod(0o444)
+        pyc = cache / "mod.cpython-314.pyc"
+        pyc.symlink_to(store_pyc)
+        (self.prefix / "bin" / "python3.14").symlink_to(sys.executable)
+        r = self.run_helper("py3compile", "-p", "pkg1", pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(pyc.is_symlink())
+        self.assertNotEqual(pyc.read_bytes(), b"old-store-bytes")
+        self.assertEqual(store_pyc.read_bytes(), b"old-store-bytes")
+
 
 if __name__ == "__main__":
     unittest.main()

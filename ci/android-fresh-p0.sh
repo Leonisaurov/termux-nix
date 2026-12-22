@@ -335,12 +335,14 @@ elif [ -n "$prof_json" ]; then
 else
     bad "no se pudo leer el perfil JSON para comprobar fish"
 fi
-if run_nix 1800 profile add --profile "$PROFILE" termux#fish \
-        > "$LOGS/nix-profile-add-fish.log" 2>&1; then
-    ok "nix profile add termux#fish (E2 flex/cierre S1 nativo)"
+fish_store=$(awk -F'\t' '$1 == "fish" { print $3; exit }' "$CONF_DIR/catalog.tsv" 2>/dev/null || true)
+if [ -n "$fish_store" ] \
+        && run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 "$fish_store" \
+            > "$LOGS/nix-profile-add-fish.log" 2>&1; then
+    ok "nix profile add <store fish del catálogo> (E2 flex/cierre S1 nativo)"
 else
-    bad "nix profile add termux#fish (E2)"
-    tail -n 50 "$LOGS/nix-profile-add-fish.log" || true
+    bad "nix profile add fish nativo (E2)"
+    tail -n 50 "$LOGS/nix-profile-add-fish.log" 2>/dev/null || true
 fi
 if [ -x "$PREFIX/bin/fish" ] \
         && [ "$(timeout 30 "$PREFIX/bin/fish" -c 'echo fish-ok' 2>/dev/null)" = "fish-ok" ]; then
@@ -692,10 +694,17 @@ else
     bad "fixture aislado: activación inicial falló"
     tail -n 20 "$LOGS/neg-good.log" || true
 fi
-if ! run_engine "$neg_prefix" "$neg_journal" --generation "$neg_store/ngen-bad" \
-        --upgrade-from "$neg_store/ngen-good" > "$LOGS/neg-masked.log" 2>&1; then
-    if [ ! -e "$neg_prefix/bin/bad" ] && grep -Eqi 'error enmascarado|falló postinst' "$LOGS/neg-masked.log"; then
-        ok "fixture aislado: traceback rc=0 detectado como failed-masked y revertido"
+# En una instalación fresca el postinst es obligatorio (required=1):
+# traceback con rc=0 debe abortar y revertir sin dejar enlaces.
+bad_pref="$neg/prefix-masked"
+bad_journal="$neg/activation-masked.tsv"
+rm -rf "$bad_pref" "$neg/state-masked"
+mkdir -p "$bad_pref/bin" "$neg/state-masked"
+if ! run_engine "$bad_pref" "$bad_journal" --generation "$neg_store/ngen-bad" \
+        > "$LOGS/neg-masked.log" 2>&1; then
+    if [ ! -e "$bad_pref/bin/bad" ] \
+            && grep -Eqi 'error enmascarado|falló postinst' "$LOGS/neg-masked.log"; then
+        ok "fixture aislado: traceback rc=0 obligatorio detectado como failed-masked y revertido"
     else
         bad "fixture aislado: fallo enmascarado sin rollback/mensaje esperado"
         tail -n 20 "$LOGS/neg-masked.log" || true
@@ -703,23 +712,64 @@ if ! run_engine "$neg_prefix" "$neg_journal" --generation "$neg_store/ngen-bad" 
 else
     bad "fixture aislado: traceback rc=0 pasó como éxito"
 fi
-if ! run_engine "$neg_prefix" "$neg_journal" --generation "$neg_store/ngen-bad" \
-        --upgrade-from "$neg_store/ngen-good" > "$LOGS/neg-dpkgq.log" 2>&1; then
-    : # la misma generación ya se rechazó; sigue el control de dpkg-query
-fi
-# Fixture dpkg-query fallando e ignorado con rc=0.
+# Fixture dpkg-query fallando e ignorado con rc=0 (instalación fresca).
 make_neg_pkg ccc-dq dq 1.0 '#!/bin/sh
 dpkg-query -s noexiste >/dev/null 2>&1 || true
 exit 0'
 make_neg_gen ngen-dq "$neg_store/ccc-dq"
-if ! run_engine "$neg_prefix" "$neg_journal" --generation "$neg_store/ngen-dq" \
-        --upgrade-from "$neg_store/ngen-good" > "$LOGS/neg-dpkgquery.log" 2>&1 \
+dq_pref="$neg/prefix-dq"
+dq_journal="$neg/activation-dq.tsv"
+rm -rf "$dq_pref" "$neg/state-dq"
+mkdir -p "$dq_pref/bin" "$neg/state-dq"
+if ! run_engine "$dq_pref" "$dq_journal" --generation "$neg_store/ngen-dq" \
+        > "$LOGS/neg-dpkgquery.log" 2>&1 \
         && grep -Eqi 'error enmascarado|falló postinst' "$LOGS/neg-dpkgquery.log" \
-        && [ ! -e "$neg_prefix/bin/dq" ]; then
+        && [ ! -e "$dq_pref/bin/dq" ]; then
     ok "fixture aislado: error de dpkg-query rc=0 detectado y revertido"
 else
     bad "fixture aislado: dpkg-query enmascarado no detectado"
     tail -n 20 "$LOGS/neg-dpkgquery.log" || true
+fi
+# Mantenimiento opcional en upgrade (required=0): fallo enmascarado queda
+# pendiente y se reintenta idempotentemente cuando se arregla el script.
+opt_pref="$neg/prefix-opt"
+opt_journal="$neg/activation-opt.tsv"
+opt_marker="$neg/opt-fixed"
+opt_log="$neg/opt-run.log"
+rm -rf "$opt_pref" "$neg/state-opt" "$opt_marker" "$opt_log"
+mkdir -p "$opt_pref/bin" "$neg/state-opt"
+make_neg_pkg eee-optbase optbase 1.0
+make_neg_gen ngen-optbase "$neg_store/eee-optbase"
+if ! run_engine "$opt_pref" "$opt_journal" --generation "$neg_store/ngen-optbase" \
+        > "$LOGS/neg-opt-base.log" 2>&1; then
+    bad "fixture aislado: base de pending opcional falló"
+fi
+make_neg_pkg fff-optpkg optpkg 1.0 "#!/bin/sh
+if [ ! -f '$opt_marker' ]; then
+  echo 'Traceback (most recent call last):' >&2
+  exit 0
+fi
+echo retried >> '$opt_log'"
+make_neg_gen ngen-optpkg "$neg_store/fff-optpkg"
+if run_engine "$opt_pref" "$opt_journal" --generation "$neg_store/ngen-optpkg" \
+        --upgrade-from "$neg_store/ngen-optbase" > "$LOGS/neg-opt.log" 2>&1 \
+        && grep -q 'se continúa y queda pendiente' "$LOGS/neg-opt.log" \
+        && grep -q 'failed-masked' "$(dirname "$opt_journal")/maintenance.log.tsv" 2>/dev/null; then
+    : > "$opt_marker"
+    make_neg_pkg ggg-optnext optnext 1.0
+    make_neg_gen ngen-optnext "$neg_store/ggg-optnext"
+    if run_engine "$opt_pref" "$opt_journal" --generation "$neg_store/ngen-optnext" \
+            --upgrade-from "$neg_store/ngen-optpkg" > "$LOGS/neg-opt-retry.log" 2>&1 \
+            && grep -qx 'retried' "$opt_log" \
+            && grep -q 'reintento de postinst' "$LOGS/neg-opt-retry.log"; then
+        ok "fixture aislado: pending opcional reintentado idempotentemente"
+    else
+        bad "fixture aislado: pending opcional no se reintentó"
+        tail -n 20 "$LOGS/neg-opt-retry.log" || true
+    fi
+else
+    bad "fixture aislado: fallo opcional no quedó pendiente"
+    tail -n 20 "$LOGS/neg-opt.log" || true
 fi
 # Rollback explícito restaura binarios previos (dpkg/py3compile/alternatives).
 if run_engine "$neg_prefix" "$neg_journal" --rollback \
@@ -740,6 +790,9 @@ fi
 make_neg_pkg ddd-pyp pyp 1.0 '#!/bin/sh
 py3compile -p pyp
 exit 0'
+printf '%s\n' '#!/bin/sh
+py3clean -p pyp || true' > "$neg_store/ddd-pyp/nix-support/control/prerm"
+chmod 755 "$neg_store/ddd-pyp/nix-support/control/prerm"
 mkdir -p "$neg_store/ddd-pyp/lib/python3.14/site-packages" "$neg_store/ddd-pyp/bin"
 printf 'value = 1\n' > "$neg_store/ddd-pyp/lib/python3.14/site-packages/pub.py"
 printf 'private = 1\n' > "$neg_store/ddd-pyp/bin/priv.py"

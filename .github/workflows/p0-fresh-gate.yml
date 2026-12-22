@@ -63,8 +63,49 @@ jobs:
       bootstrap_sha256: ${{ inputs.bootstrap_sha256 || '' }}
       termux_apk_source: release
 
+  ndk-shims:
+    name: NDK shims aarch64 (bionic-compat)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: ${{ env.PROOT_COMMIT }}
+          path: proot-termux
+
+      - name: Install Android NDK (pinned 29.0.14206865)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ] || {
+            echo "FAIL: no sdkmanager under $SDK" >&2; exit 1; }
+          yes | timeout 300 "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          timeout 1800 "$SDKMANAGER" --install "ndk;29.0.14206865"
+          NDK="$SDK/ndk/29.0.14206865"
+          [ -f "$NDK/source.properties" ] || {
+            echo "FAIL: NDK not installed at $NDK" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Build Bionic compatibility shims
+        run: |
+          set -euo pipefail
+          cd proot-termux
+          bash termux-runtime/scripts/build-bionic-compat.sh
+          test -f termux-runtime/src/libbionic-compat-aarch64.so
+
+      - name: Upload aarch64 Bionic compatibility shim
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          retention-days: 14
+
   microvm-aarch64:
     name: MicroVM aarch64 4K (Termux base real + bootstrap firmado + matriz P0)
+    needs: ndk-shims
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 240
     env:
@@ -77,7 +118,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: ${{ env.PROOT_REPO }}
+          repository: Leonisaurov/proot-termux
           ref: ${{ env.PROOT_COMMIT }}
           path: proot-termux
 
@@ -86,6 +127,12 @@ jobs:
           set -euo pipefail
           [ "$(git -C proot-termux rev-parse HEAD)" = "${{ env.PROOT_COMMIT }}" ] \
             || { echo "FAIL: proot-termux no coincide con el pin" >&2; exit 1; }
+
+      - name: Download aarch64 Bionic compatibility shim
+        uses: actions/download-artifact@v4
+        with:
+          name: p0-bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src
 
       - name: Install microVM/Nix build dependencies
         run: |
@@ -136,13 +183,16 @@ jobs:
           path: ~/.cache/termux-runtime/microvm
           key: m21-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
 
-      - name: Build runtime helpers, SELinux evaluator and base Termux rootfs
+      - name: Build PRoot, runtime helpers, SELinux evaluator and base Termux rootfs
         run: |
           set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
           SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
             bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
           SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -f proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
           test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
           test -f proot-termux/proot/src/proot
           bash proot-termux/termux-runtime/termux setup --arch aarch64
           bash proot-termux/termux-runtime/termux env create p0-base --arch aarch64

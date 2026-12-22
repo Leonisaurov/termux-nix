@@ -268,6 +268,24 @@ def under_store(path: str) -> bool:
     return False
 
 
+def under_store_lexical(path: str) -> bool:
+    """¿La ruta lógica cae dentro del store (sin seguir symlinks del prefijo)?
+
+    Los enlaces del prefijo apuntan al store; comprobar con realpath una
+    ruta *de destino nueva* como .../site-packages/__pycache__/x.pyc puede
+    resolver un ancestro o un .pyc preexistente hacia el NAR inmutable y
+    rechazar un bytecode que sí debe escribirse en $PREFIX. Para escritura
+    se comprueba la ruta lógica; los symlinks .pyc existentes al store se
+    sustituyen por un fichero real (nunca se abre el enlace para escribir).
+    """
+    p = os.path.abspath(path)
+    for root in (store_dir(), real_store()):
+        r = os.path.abspath(root).rstrip("/")
+        if p == r or p.startswith(r + "/"):
+            return True
+    return False
+
+
 def parse_py_args(argv: list[str], prog: str) -> dict:
     opts = {"package": None, "version": None, "force": False,
             "optimize": False, "verbose": False, "quiet": False,
@@ -586,7 +604,7 @@ def cmd_py3compile(argv: list[str]) -> int:
                 errors += 1
                 continue
             cdir = os.path.dirname(cfile)
-            if under_store(cdir) or under_store(cfile):
+            if under_store_lexical(cdir) or under_store_lexical(cfile):
                 report_error(prog, "destino dentro del store inmutable, se rechaza: %s"
                              % cfile)
                 errors += 1
@@ -595,6 +613,12 @@ def cmd_py3compile(argv: list[str]) -> int:
                 os.makedirs(cdir, exist_ok=True)
                 if os.path.islink(cdir) and under_store(cdir):
                     raise OSError("directorio __pycache__ apunta al store")
+                if os.path.islink(cfile):
+                    # Bytecode preexistente enlazado al NAR (0555): si hay
+                    # que reescribirlo se desenlaza primero; escribir sobre
+                    # el symlink mutaría el store.
+                    if opts["force"] or not _pyc_fresh(target, cfile, ver):
+                        os.unlink(cfile)
                 if _compile_one(target, cfile, ver, optimize,
                                 opts["force"], prog):
                     compiled += 1

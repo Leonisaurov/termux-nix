@@ -399,6 +399,11 @@ class SwapTests(BootstrapBase):
         # Un prefijo inactivo no referenciado sí se puede limpiar.
         stale = self.base / "usr-stale"
         self.make_prefix(stale, "viejo")
+        ro = stale / "nix" / "store" / "ro-dir"
+        ro.mkdir(parents=True)
+        (ro / "ro-file").write_text("x")
+        (ro / "ro-file").chmod(0o444)
+        ro.chmod(0o555)
         r = self.run_bootstrap("cleanup", "--dest", str(stale), "--yes")
         self.assertFalse(stale.exists())
         # Nunca HOME ni un directorio que lo contiene.

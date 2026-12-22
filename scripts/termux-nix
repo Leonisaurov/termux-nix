@@ -3738,15 +3738,32 @@ try:
     if cj.get("arch") != arch:
         raise ValueError("catalog.json arch %r != %r" % (cj.get("arch"), arch))
     pkgs = cj.get("packages")
-    if not isinstance(pkgs, dict) or set(pkgs) != set(catalog):
-        raise ValueError("catalog.json packages no corresponde al catálogo")
-    for name, info in pkgs.items():
+    if not isinstance(pkgs, dict):
+        raise ValueError("catalog.json sin packages")
+    seen_apt = {}
+    for key, info in pkgs.items():
         if not isinstance(info, dict):
-            raise ValueError("catalog.json entrada inválida: %s" % name)
-        if info.get("aptName") != name or info.get("outPath") != catalog[name][1]:
-            raise ValueError("catalog.json incoherente para %s" % name)
-        if "version" in info and info.get("version") != catalog[name][0]:
-            raise ValueError("catalog.json versión incoherente para %s" % name)
+            raise ValueError("catalog.json entrada inválida: %s" % key)
+        # catalog.json indexa por atributo Nix ('.' -> '_') y conserva
+        # aptName como nombre lógico del catálogo/APT (p. ej. libxml++-2.6
+        # -> attr libxml++-2_6). La correspondencia exacta es por aptName.
+        apt = info.get("aptName")
+        if not isinstance(apt, str) or not apt:
+            raise ValueError("catalog.json sin aptName en %s" % key)
+        if apt in seen_apt:
+            raise ValueError("catalog.json aptName duplicado: %s" % apt)
+        seen_apt[apt] = info
+        if apt not in catalog:
+            raise ValueError("catalog.json aptName fuera del catálogo: %s" % apt)
+        if info.get("outPath") != catalog[apt][1]:
+            raise ValueError("catalog.json outPath incoherente para %s" % apt)
+        if "version" in info and info.get("version") != catalog[apt][0]:
+            raise ValueError("catalog.json versión incoherente para %s" % apt)
+    if set(seen_apt) != set(catalog):
+        miss = sorted(set(catalog) - set(seen_apt))[:5]
+        extra = sorted(set(seen_apt) - set(catalog))[:5]
+        raise ValueError("catalog.json packages no corresponde al catálogo "
+                         "(faltan=%s sobran=%s)" % (miss, extra))
 except Exception as exc:
     sys.stderr.write("fuente %s inválida: %s\n" % (sid, exc))
     raise SystemExit(1)

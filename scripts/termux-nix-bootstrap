@@ -667,6 +667,14 @@ cmd_cleanup() {
         read -r answer
         case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
     fi
+    # El store contiene directorios 0555 (inmutables en Nix): sin hacer
+    # escribibles los directorios del prefijo inactivo, rm no puede borrar
+    # sus hijos aunque el destino ya no sea el activo. Solo se toca $dest
+    # tras las protecciones previas; nunca el store activo.
+    if [ -d "$dest" ]; then
+        chmod -R u+w -- "$dest" 2>/dev/null || true
+        find "$dest" -type d -exec chmod u+w {} + 2>/dev/null || true
+    fi
     rm -rf -- "$dest" || die "no se pudo eliminar $dest"
     note "prefijo inactivo eliminado: $dest"
 }

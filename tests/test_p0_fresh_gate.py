@@ -39,7 +39,7 @@ class P0FreshGateTests(unittest.TestCase):
             "pkg update", "pkg upgrade", "nix profile upgrade --all",
             "pkg rollback", "ripgrep",
             "pkg install vim neovim git ripgrep",
-            'profile add --profile "$PROFILE" termux#fish',
+            'profile add --profile "$PROFILE" --option max-jobs 0 "$fish_store"',
             'profile add --profile "$PROFILE" termux#vim',
             "pkg repo enable", "pkg repo disable",
             "registry add p0-custom", "registry remove termux",
