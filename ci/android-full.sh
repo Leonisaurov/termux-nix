@@ -271,19 +271,25 @@ phase_a_install() {
 
     echo "== termux-nix-bootstrap prepare --artifact $artifact_for_prepare --manifest $manifest_for_prepare"
     local prep_t=${P0_PREPARE_TIMEOUT:-5400} inst_t=${P0_INSTALL_TIMEOUT:-7200}
-    if timeout "$prep_t" "$script" prepare --artifact "$artifact_for_prepare" \
-            --manifest "$manifest_for_prepare"; then
-        ok "bootstrap prepare (firma y sha256 verificados)"
+    local t0=$SECONDS elapsed rc=0
+    timeout "$prep_t" "$script" prepare --artifact "$artifact_for_prepare" \
+            --manifest "$manifest_for_prepare" || rc=$?
+    elapsed=$((SECONDS - t0))
+    if [ "$rc" -eq 0 ]; then
+        ok "bootstrap prepare (firma y sha256 verificados, ${elapsed}s)"
     else
-        bad "bootstrap prepare (rc=$?)"
+        bad "bootstrap prepare (rc=$rc, ${elapsed}s)"
         return 1
     fi
 
     echo "== termux-nix-bootstrap install --swap --yes"
-    if timeout "$inst_t" "$script" install --swap --yes; then
-        ok "bootstrap install --swap --yes"
+    t0=$SECONDS; rc=0
+    timeout "$inst_t" "$script" install --swap --yes || rc=$?
+    elapsed=$((SECONDS - t0))
+    if [ "$rc" -eq 0 ]; then
+        ok "bootstrap install --swap --yes (${elapsed}s)"
     else
-        bad "bootstrap install --swap --yes (rc=$?)"
+        bad "bootstrap install --swap --yes (rc=$rc, ${elapsed}s)"
         return 1
     fi
     return 0
