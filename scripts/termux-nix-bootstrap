@@ -503,12 +503,15 @@ find_stable_mv() { # a b -> ruta de mv fuera de ambos prefijos
 STABLE_MV_HELPER=''
 cleanup_stable_mv() {
     if [ -n "${STABLE_MV_HELPER:-}" ]; then
+        local hdir
+        hdir=$(dirname "$STABLE_MV_HELPER")
         rm -f "$STABLE_MV_HELPER" 2>/dev/null || true
+        rmdir "$hdir" 2>/dev/null || true
         STABLE_MV_HELPER=''
     fi
 }
-make_stable_mv() { # a b -> helper fuera de a/b
-    local a=$1 b=$2 cand resolved dir helper rc
+make_stable_mv() { # a b -> helper fuera de a/b con basename mv
+    local a=$1 b=$2 cand resolved dir hdir helper rc
     local -a candidates=()
     cand=$(find_stable_mv "$a" "$b" 2>/dev/null || true)
     [ -n "$cand" ] && candidates+=("$cand")
@@ -516,12 +519,15 @@ make_stable_mv() { # a b -> helper fuera de a/b
     cand=$(command -v mv 2>/dev/null || true)
     [ -n "$cand" ] && candidates+=("$cand")
     dir=$(dirname "$a")
-    helper="$dir/.termux-nix-mv.$$"
+    hdir="$dir/.termux-nix-mv.$$"
+    helper="$hdir/mv"
+    rm -rf "$hdir" 2>/dev/null || true
     for cand in "${candidates[@]}"; do
         [ -e "$cand" ] || [ -L "$cand" ] || continue
         resolved=$(readlink -f "$cand" 2>/dev/null || printf '%s' "$cand")
         [ -f "$resolved" ] && [ -r "$resolved" ] || continue
-        rm -f "$helper" 2>/dev/null || true
+        rm -rf "$hdir" 2>/dev/null || true
+        mkdir -p "$hdir" 2>/dev/null || continue
         rc=1
         if command -v cp >/dev/null 2>&1; then
             cp "$resolved" "$helper" 2>/dev/null && rc=0
@@ -534,8 +540,9 @@ make_stable_mv() { # a b -> helper fuera de a/b
             printf '%s\n' "$helper"
             return 0
         fi
-        rm -f "$helper" 2>/dev/null || true
+        rm -rf "$hdir" 2>/dev/null || true
     done
+    rm -rf "$hdir" 2>/dev/null || true
     return 1
 }
 
