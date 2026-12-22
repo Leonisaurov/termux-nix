@@ -189,6 +189,21 @@ else
     bad "nix search termux hello falló"
     tail -n 5 "$LOGS/nix-search-initial.err" 2>/dev/null || true
 fi
+if timeout 300 nix shell termux#hello --command hello \
+        > "$LOGS/nix-shell-hello.log" 2>&1 \
+        && grep -q '^Hello, world!$' "$LOGS/nix-shell-hello.log"; then
+    ok "nix shell termux#hello --command hello"
+else
+    bad "nix shell termux#hello --command hello"
+    tail -n 10 "$LOGS/nix-shell-hello.log" 2>/dev/null || true
+fi
+if timeout 300 nix run termux#hello > "$LOGS/nix-run-hello.log" 2>&1 \
+        && grep -qx 'Hello, world!' "$LOGS/nix-run-hello.log"; then
+    ok "nix run termux#hello"
+else
+    bad "nix run termux#hello"
+    tail -n 10 "$LOGS/nix-run-hello.log" 2>/dev/null || true
+fi
 
 # 2. Primera operación en instalación fresca: pkg install hello (mantenimiento
 #    inicial diferido de Python/dpkg).
@@ -498,11 +513,12 @@ run_nix 1800 build --no-link --print-out-paths --max-jobs 0 termux-tur-on-device
     > "$LOGS/build-nqp.log" 2>&1 \
     && ok "nix build --max-jobs 0 termux-tur-on-device#nqp (cimiento cruzado)" \
     || { bad "nix build termux-tur-on-device#nqp"; tail -n 20 "$LOGS/build-nqp.log" || true; }
-if run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 termux-glibc#glibc-runner \
+if run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 \
+        termux-glibc#glibc termux-glibc#glibc-runner \
         > "$LOGS/nix-profile-add-glibc-runner.log" 2>&1; then
-    ok "nix profile add termux-glibc#glibc-runner (solo sustitución)"
+    ok "nix profile add termux-glibc#glibc termux-glibc#glibc-runner (solo sustitución)"
 else
-    bad "nix profile add termux-glibc#glibc-runner"
+    bad "nix profile add termux-glibc#glibc termux-glibc#glibc-runner"
     tail -n 60 "$LOGS/nix-profile-add-glibc-runner.log" || true
 fi
 for rel in bin/grun glibc/bin/grun glibc/etc/glibc-runner.bashrc; do
@@ -519,6 +535,23 @@ if [ -x "$PREFIX/bin/grun" ] \
     ok "grun ejecuta binario real con glibc (E6)"
 else
     bad "grun no ejecuta (E6)"; tail -n 20 "$LOGS/grun-run.log" 2>/dev/null || true
+fi
+if run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 \
+        termux-glibc#binutils-glibc > "$LOGS/nix-profile-add-binutils.log" 2>&1; then
+    ok "nix profile add termux-glibc#binutils-glibc (E6 ld.bfd)"
+else
+    bad "nix profile add termux-glibc#binutils-glibc (E6)"
+    tail -n 40 "$LOGS/nix-profile-add-binutils.log" 2>/dev/null || true
+fi
+if [ -e "$PREFIX/glibc/bin/ld.bfd" ] \
+        && [ -e "$(readlink -f "$PREFIX/glibc/bin/ld.bfd" 2>/dev/null)" ] \
+        && timeout 60 "$PREFIX/glibc/bin/ld.bfd" --version \
+            > "$LOGS/ld-bfd-version.log" 2>&1 \
+        && grep -qi 'GNU ld' "$LOGS/ld-bfd-version.log"; then
+    ok "alias glibc/bin/ld.bfd resuelve y ejecuta GNU ld (E6)"
+else
+    bad "alias glibc/bin/ld.bfd ausente/colgante/no ejecuta (E6)"
+    tail -n 20 "$LOGS/ld-bfd-version.log" 2>/dev/null || true
 fi
 if [ -x "$PREFIX/glibc/bin/gencat" ]; then
     if timeout 60 "$PREFIX/glibc/bin/gencat" >/dev/null 2>&1; then
@@ -777,7 +810,31 @@ for point in before-link after-link before-maint-script; do
     fi
 done
 
-# 9. Bootstrap: protecciones cleanup, rollback a APT real, cleanup, reinstalación.
+# 9. Bootstrap: firma/manifiesto negativo en destino aislado (nunca toca el
+# respaldo APT en $PREFIX-n), protecciones cleanup, rollback a APT real,
+# cleanup y reinstalación fresca.
+tamper_man="$HOME/p0-tampered-manifest.json"
+python3 - "$BOOT_MANIFEST" "$tamper_man" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except Exception:
+    d = {}
+d["tampered"] = True
+open(sys.argv[2], "w").write(json.dumps(d, sort_keys=True) + "\n")
+PY
+cp "$BOOT_MANIFEST.sig" "$tamper_man.sig" 2>/dev/null || :
+neg_dest="$HOME/p0-neg-prepare-$$"
+rm -rf "$neg_dest" "$neg_dest.sha256" 2>/dev/null || true
+if run_boot 120 prepare --dest "$neg_dest" --artifact "$BOOT_ARTIFACT" \
+        --manifest "$tamper_man" --sha256 "$(sha256sum "$BOOT_ARTIFACT" | awk '{print $1}')" \
+        > "$LOGS/prepare-tampered.log" 2>&1; then
+    bad "bootstrap prepare aceptó manifiesto alterado"
+else
+    ok "bootstrap prepare rechaza manifiesto/firma alterados"
+fi
+[ ! -e "$neg_dest" ] || { bad "prepare negativo dejó $neg_dest"; rm -rf "$neg_dest" || true; }
+rm -rf "$neg_dest.sha256" 2>/dev/null || true
 if run_boot 60 cleanup --dest "$PREFIX" --yes > "$LOGS/cleanup-active.log" 2>&1; then
     bad "cleanup aceptó borrar el prefijo activo"
 else

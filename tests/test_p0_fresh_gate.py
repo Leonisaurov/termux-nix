@@ -115,9 +115,11 @@ class P0FreshGateTests(unittest.TestCase):
                       "candidate) release_args=(--prerelease --latest=false)",
                       "tag candidato ($TAG) no puede publicarse como stable",
                       "bytes distintos; usa un tag nuevo",
-                      "isPrerelease", "no es prerelease latest=false"):
+                      "isPrerelease", "no es prerelease; no se reutiliza como candidato"):
             self.assertIn(token, text, token)
         self.assertNotIn("*-rc*|--alpha*", text)
+        self.assertNotIn("isPrerelease,isLatest", text)
+        self.assertIn("releases/latest", text)
 
 
 if __name__ == "__main__":

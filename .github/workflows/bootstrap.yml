@@ -220,10 +220,14 @@ jobs:
             # (idempotencia); nunca se reutiliza el mismo nombre para bytes
             # distintos ni se cambia un candidato a latest.
             meta=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --json isPrerelease,isLatest)
+              --json isPrerelease)
+            latest_tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+              --jq .tag_name 2>/dev/null || true)
             if [ "$RELEASE_KIND" = candidate ]; then
-              printf '%s' "$meta" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("isPrerelease") and not d.get("isLatest") else 1)' \
-                || { echo "FAIL: $TAG existente no es prerelease latest=false; no se reutiliza" >&2; exit 1; }
+              printf '%s' "$meta" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("isPrerelease") else 1)' \
+                || { echo "FAIL: $TAG existente no es prerelease; no se reutiliza como candidato" >&2; exit 1; }
+              [ "$latest_tag" != "$TAG" ] \
+                || { echo "FAIL: $TAG existente es releases/latest; un candidato no puede tocarlo" >&2; exit 1; }
             else
               printf '%s' "$meta" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if not d.get("isPrerelease") else 1)' \
                 || { echo "FAIL: $TAG existente es prerelease; no se publica como stable" >&2; exit 1; }
