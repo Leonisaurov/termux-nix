@@ -33,6 +33,46 @@ jobs:
             --jq '.[] | .tag_name as $t | .assets[]? | select(.name | test("\\.nar(\\.(xz|zst))?$")) | $t + "/" + .name' \
             | sort -u > "$RUNNER_TEMP/audit/nar-assets.txt"
           wc -l "$RUNNER_TEMP/audit/nar-assets.txt"
+      - name: Descargar índices narinfo de todos los snapshots retenidos
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/audit" "$GITHUB_REPOSITORY" <<'PY'
+          import concurrent.futures, json, os, sys, time, urllib.request
+          from pathlib import Path
+          audit = Path(sys.argv[1]); repo = sys.argv[2]
+          names = []
+          for arch in ("x86_64", "aarch64"):
+              doc = json.loads((audit / f"snapshots-{arch}.json").read_text())
+              for snap in doc.get("snapshots") or []:
+                  name = ((snap.get("assets") or {}).get("narinfo-index.tar.gz"))
+                  if name:
+                      names.append(name)
+          names = sorted(set(names))
+          dest = audit / "narinfo"; dest.mkdir(parents=True, exist_ok=True)
+          def fetch(name):
+              out = dest / name
+              if out.is_file() and out.stat().st_size > 0:
+                  return
+              url = f"https://github.com/{repo}/releases/download/catalog-snapshots/{name}"
+              last = None
+              for attempt in range(3):
+                  try:
+                      with urllib.request.urlopen(url, timeout=120) as r:
+                          data = r.read()
+                      if not data:
+                          raise RuntimeError("vacío")
+                      tmp = out.with_name(out.name + f".tmp.{os.getpid()}")
+                      tmp.write_bytes(data)
+                      os.replace(tmp, out)
+                      return
+                  except Exception as exc:
+                      last = exc
+                      time.sleep(3 * (attempt + 1))
+              raise SystemExit(f"no se pudo descargar {name}: {last}")
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
+              list(ex.map(fetch, names))
+          print(f"índices narinfo asegurados: {len(names)}")
+          PY
       - name: Auditoría de retención y plan dry-run de huérfanos
         run: |
           set -euo pipefail
