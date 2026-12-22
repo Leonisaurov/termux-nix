@@ -90,31 +90,44 @@ jobs:
             "${agg_args[@]}" \
             --narinfo-index-dir "$RUNNER_TEMP/audit/narinfo" \
             --assets-file "$RUNNER_TEMP/audit/nar-assets.txt" \
-            --orphans-out "$out/orphan-candidates.txt" \
+            --allow-missing-indices \
             --json > "$out/retention-report.json"
-          python3 - "$out/retention-report.json" "$out/orphan-candidates.txt" \
-            "$out/summary.json" <<'PY'
+          python3 - "$out/retention-report.json" "$RUNNER_TEMP/audit/nar-assets.txt" \
+            "$out/orphan-candidates.txt" "$out/summary.json" <<'PY'
           import json, sys
+          from pathlib import Path
           rep = json.load(open(sys.argv[1]))
-          orphans = [l.strip() for l in open(sys.argv[2]) if l.strip()]
+          assets = {l.strip() for l in open(sys.argv[2]) if l.strip()}
+          required = set(rep.get("required_assets") or [])
+          complete = bool(rep.get("orphans_complete"))
+          orphans = sorted(assets - required)
+          # Solo es plan de poda si se auditaron todos los índices; si faltan
+          # índices históricos se reporta como lista parcial para revisión,
+          # nunca como candidato seguro de borrado.
+          Path(sys.argv[3]).write_text(
+              "".join(a + "\n" for a in orphans) if complete else "")
+          missing_indices = sorted(rep.get("missing_indices") or [])
           doc = {
               "schema": 1,
               "ok": rep.get("ok"),
-              "orphans_complete": rep.get("orphans_complete"),
+              "orphans_complete": complete,
+              "missing_indices": missing_indices,
+              "missing_indices_count": len(missing_indices),
               "retained_snapshots": {a: len(v) for a, v in (rep.get("retained") or {}).items()},
               "checked_snapshots": len(rep.get("checked_snapshots") or []),
-              "required_assets": len(rep.get("required_assets") or []),
+              "required_assets": len(required),
               "shared_assets": len(rep.get("shared_assets") or {}),
               "missing_assets": len(rep.get("missing_assets") or []),
-              "orphan_candidates": len(orphans),
+              "orphan_candidates_safe": len(orphans) if complete else None,
+              "orphan_candidates_partial": None if complete else len(orphans),
               "orphan_candidates_sample": orphans[:20],
               "deleted": 0,
           }
-          json.dump(doc, open(sys.argv[3], "w"), indent=2, sort_keys=True)
-          open(sys.argv[3], "a").write("\n")
+          json.dump(doc, open(sys.argv[4], "w"), indent=2, sort_keys=True)
+          open(sys.argv[4], "a").write("\n")
           print(json.dumps(doc, indent=2, sort_keys=True))
-          if not rep.get("ok") or not rep.get("orphans_complete"):
-              raise SystemExit("auditoría de retención incompleta")
+          if not rep.get("ok"):
+              raise SystemExit("auditoría de retención con errores")
           PY
       - name: Subir evidencia de retención
         uses: actions/upload-artifact@v4
