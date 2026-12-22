@@ -514,11 +514,11 @@ run_nix 1800 build --no-link --print-out-paths --max-jobs 0 termux-tur-on-device
     && ok "nix build --max-jobs 0 termux-tur-on-device#nqp (cimiento cruzado)" \
     || { bad "nix build termux-tur-on-device#nqp"; tail -n 20 "$LOGS/build-nqp.log" || true; }
 if run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 \
-        termux-glibc#glibc termux-glibc#glibc-runner \
+        termux-glibc#glibc termux-glibc#glibc-runner termux-glibc#binutils-glibc \
         > "$LOGS/nix-profile-add-glibc-runner.log" 2>&1; then
-    ok "nix profile add termux-glibc#glibc termux-glibc#glibc-runner (solo sustitución)"
+    ok "nix profile add termux-glibc (glibc/glibc-runner/binutils, solo sustitución)"
 else
-    bad "nix profile add termux-glibc#glibc termux-glibc#glibc-runner"
+    bad "nix profile add termux-glibc (glibc/glibc-runner/binutils)"
     tail -n 60 "$LOGS/nix-profile-add-glibc-runner.log" || true
 fi
 for rel in bin/grun glibc/bin/grun glibc/etc/glibc-runner.bashrc; do
@@ -535,13 +535,6 @@ if [ -x "$PREFIX/bin/grun" ] \
     ok "grun ejecuta binario real con glibc (E6)"
 else
     bad "grun no ejecuta (E6)"; tail -n 20 "$LOGS/grun-run.log" 2>/dev/null || true
-fi
-if run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 \
-        termux-glibc#binutils-glibc > "$LOGS/nix-profile-add-binutils.log" 2>&1; then
-    ok "nix profile add termux-glibc#binutils-glibc (E6 ld.bfd)"
-else
-    bad "nix profile add termux-glibc#binutils-glibc (E6)"
-    tail -n 40 "$LOGS/nix-profile-add-binutils.log" 2>/dev/null || true
 fi
 if [ -e "$PREFIX/glibc/bin/ld.bfd" ] \
         && [ -e "$(readlink -f "$PREFIX/glibc/bin/ld.bfd" 2>/dev/null)" ] \
