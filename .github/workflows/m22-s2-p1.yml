@@ -226,6 +226,13 @@ jobs:
             echo "FAIL: salida S2 P1 sin RESULTADO: FAILS=0" >&2
             exit 1
           fi
+          if grep -Eq '^SKIP:' "$RUNNER_TEMP/microvm-s2-p1.log"; then
+            echo "FAIL: salida S2 P1 con SKIP (gate fail-closed)" >&2
+            exit 1
+          fi
+          s2_pass=$(grep -c '^PASS:' "$RUNNER_TEMP/microvm-s2-p1.log" || true)
+          [ "$s2_pass" -ge 60 ] || {
+            echo "FAIL: S2 P1 microVM PASS=$s2_pass (<60)" >&2; exit 1; }
           [ "$rc" -eq 0 ] || { echo "FAIL: gate S2 P1 microVM rc=$rc" >&2; exit 1; }
       - name: Upload aarch64 S2 P1 evidence
         if: always()

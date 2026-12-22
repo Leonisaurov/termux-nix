@@ -193,6 +193,44 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(rg["closureDeps"], ["pcre2"])
         self.assertEqual(zl["closureDeps"], [])
 
+    def test_bindings_esquema_estricto_y_multiarch(self):
+        base = copy.deepcopy(
+            s2_mod.load_recipe(RECIPE)["packages"]["ripgrep"])
+        binding_x = dict(base["binding"])
+        binding_a = dict(binding_x, arch="aarch64")
+        binding_a["outPath"] = binding_x["outPath"].replace(
+            "-x86_64", "-aarch64")
+        pkg_ok = {k: v for k, v in base.items()
+                  if k not in ("binding", "bindings")}
+        pkg_ok["bindings"] = {"x86_64": binding_x, "aarch64": binding_a}
+        recipe = s2_mod.validate_recipe({
+            "schema": 1, "hostTools": s2_mod.validate_recipe(
+                json.loads(RECIPE.read_text()))["hostTools"],
+            "packages": {"ripgrep": pkg_ok}})
+        self.assertEqual(set(recipe["packages"]["ripgrep"]["bindings"]),
+                         {"x86_64", "aarch64"})
+        self.assertNotIn("binding", recipe["packages"]["ripgrep"])
+        # binding + bindings coexisten
+        both = dict(pkg_ok, binding=binding_x)
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({"schema": 1, "packages": {"r": both}})
+        # bindings vacío o null
+        for empty in ({}, None, []):
+            bad = dict(pkg_ok, bindings=empty)
+            with self.assertRaises(SystemExit):
+                s2_mod.validate_recipe({
+                    "schema": 1, "packages": {"r": bad}})
+        # clave de arch distinta al binding.arch
+        mal = dict(pkg_ok, bindings={"aarch64": binding_x})
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({
+                "schema": 1, "packages": {"r": mal}})
+        # binding null explícito tampoco se acepta
+        with self.assertRaises(SystemExit):
+            s2_mod.validate_recipe({
+                "schema": 1, "packages": {"r": {"origin": "x",
+                                                "binding": None}}})
+
     def test_receta_rechaza_tipos_invalidos_y_claves_desconocidas(self):
         with self.assertRaises(SystemExit):
             s2_mod.validate_recipe({"schema": 1, "packages": {
@@ -458,6 +496,70 @@ class DerivationTests(unittest.TestCase):
         }
         recipe["packages"]["ripgrep"]["binding"] = binding
         return recipe
+
+    def test_bindings_multiarch_end_to_end_en_salida_s2(self):
+        def build_arch(arch, recipe):
+            packages = fixture_packages()
+            for name, item in packages.items():
+                item["arch"] = arch
+                item["system"] = f"{arch}-android"
+            drvs = gen_mod.reconstruct(packages, f"{arch}-android")
+            exposed = {
+                s2_mod.sanitize_attr(name): {
+                    "attr": s2_mod.sanitize_attr(name),
+                    "aptName": name,
+                    "outPath": info["out_path"],
+                    "drvPath": info["drv_path"],
+                }
+                for name, info in drvs.items()
+            }
+            return s2_mod.build_s2_packages(
+                packages=packages, drvs=drvs, exposed_s1=exposed,
+                recipe=recipe, arch=arch, system=f"{arch}-android",
+                scripts_dir=ROOT / "scripts",
+                main_programs=gen_mod.MAIN_PROGRAMS)
+
+        base = copy.deepcopy(self.recipe)
+        for key, spec in base["packages"].items():
+            spec.pop("binding", None)
+            spec.pop("bindings", None)
+            spec["verified"] = False
+            spec["verifiedArches"] = None
+        bindings = {}
+        for arch in ("x86_64", "aarch64"):
+            data0, _ = build_arch(arch, base)
+            entry = data0["packages"]["s2-ripgrep"]
+            bindings[arch] = {
+                "outPath": entry["outPath"],
+                "narHash": "sha256:" + ("0" if arch == "x86_64" else "1") * 52,
+                "arch": arch,
+                "version": entry["version"],
+                "recipeHash": entry["recipeHash"],
+                "transformHash": entry["transformHash"],
+                "scripts": entry["scriptSha256"],
+                "tools": entry["hostTools"],
+            }
+        recipe = copy.deepcopy(base)
+        recipe["packages"]["ripgrep"].update({
+            "verified": True,
+            "verifiedArches": ["x86_64", "aarch64"],
+            "evidence": "P1 real fixture", "run": "run-x",
+            "review": "revisión fixture", "bindings": bindings,
+        })
+        for arch in ("x86_64", "aarch64"):
+            data, report = build_arch(arch, recipe)
+            entry = data["packages"]["s2-ripgrep"]
+            self.assertEqual(entry["meta"]["autonomy"], "verified-s2")
+            self.assertEqual(entry["binding"], bindings[arch])
+            self.assertEqual(entry["binding"]["arch"], arch)
+        # Un binding de la arch equivocada degrada fail-closed.
+        wrong = copy.deepcopy(recipe)
+        wrong["packages"]["ripgrep"]["bindings"] = {
+            "aarch64": bindings["x86_64"]}
+        data, report = build_arch("aarch64", wrong)
+        self.assertEqual(data["packages"]["s2-ripgrep"]["meta"]["autonomy"],
+                         "static:autonomous")
+        self.assertEqual(data["packages"]["s2-ripgrep"]["binding"], {})
 
     def test_genera_ripgrep_y_zlib_reproducibles(self):
         data, report = self.build()

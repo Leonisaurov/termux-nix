@@ -325,6 +325,39 @@ class ValidateCatalogTests(unittest.TestCase):
                             for c in rec["contradictions"]))
         self.assertFalse(rep["summary"]["ok"])
 
+    def test_bindings_multiarch_selecciona_la_arch_y_rechaza_coexistencia(self):
+        self.fx.add("pkg")
+        binding_x = s2_binding("pkg", arch="x86_64")
+        binding_a = s2_binding("pkg", arch="aarch64")
+        self.fx.add_narinfo(binding_x["outPath"], binding_x["narHash"])
+        self.fx.write()
+        doc = s2_recipe_doc("pkg", binding=binding_x)
+        spec = doc["packages"]["pkg"]
+        spec.pop("binding")
+        spec["bindings"] = {"x86_64": binding_x, "aarch64": binding_a}
+        spec["verifiedArches"] = ["x86_64", "aarch64"]
+        recipe = self.fx.write_json("s2.json", doc)
+        rep = self.run_validator("--s2-recipe", recipe)
+        rec = rep["packages"]["pkg"]
+        self.assertTrue(rec["layers"]["autonomous_verified"]["ok"])
+        # bindings sin la arch validada degrada (no acredita otra arch).
+        doc2 = json.loads(json.dumps(doc))
+        doc2["packages"]["pkg"]["bindings"] = {"aarch64": binding_a}
+        recipe2 = self.fx.write_json("s2b.json", doc2)
+        rep2 = self.run_validator("--s2-recipe", recipe2, expect=1)
+        rec2 = rep2["packages"]["pkg"]
+        self.assertFalse(rec2["layers"]["autonomous_verified"]["ok"])
+        self.assertTrue(any("bindings sin entrada" in r for r in
+                            rec2["contradictions"] +
+                            [rec2["layers"]["autonomous_verified"]["reason"]]))
+        # binding y bindings coexistiendo es contradicción.
+        doc3 = json.loads(json.dumps(doc))
+        doc3["packages"]["pkg"]["binding"] = binding_x
+        recipe3 = self.fx.write_json("s2c.json", doc3)
+        rep3 = self.run_validator("--s2-recipe", recipe3, expect=1)
+        self.assertTrue(any("binding-y-bindings" in c for c in
+                            rep3["packages"]["pkg"]["contradictions"]))
+
     def test_binding_s2_con_arch_o_narhash_incorrecto(self):
         self.fx.add("pkg")
         self.fx.write()

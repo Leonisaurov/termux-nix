@@ -1347,6 +1347,25 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 raise SystemExit(
                     f"gen-flake: s2-packages del flake base es {base_arch!r}, "
                     f"se esperaba {arch!r}")
+            base_system = base_s2.get("system")
+            if base_system not in (None, system):
+                raise SystemExit(
+                    f"gen-flake: system en s2-packages del flake base es "
+                    f"{base_system!r}, se esperaba {system!r}")
+            if base_s2.get("schema") not in (None, 1):
+                raise SystemExit(
+                    f"gen-flake: schema S2 del flake base desconocido: "
+                    f"{base_s2.get('schema')!r}")
+            for attr, pkg in (base_s2.get("packages") or {}).items():
+                if not isinstance(pkg, dict):
+                    raise SystemExit(
+                        f"gen-flake: paquete S2 base inválido: {attr!r}")
+                binding = pkg.get("binding")
+                if isinstance(binding, dict) and binding.get("arch") \
+                        and binding.get("arch") != arch:
+                    raise SystemExit(
+                        f"gen-flake: binding S2 base de {attr!r} es para "
+                        f"{binding.get('arch')!r}, no {arch!r}")
             s2_data = base_s2
         s2_pkgs = s2_data.get("packages") or {}
         verified_s2 = sum(
@@ -1808,6 +1827,25 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 raise SystemExit(
                     f"gen-flake: s2-packages del flake base es {base_arch!r}, "
                     f"se esperaba {arch!r}")
+            base_system = base_s2.get("system")
+            if base_system not in (None, system):
+                raise SystemExit(
+                    f"gen-flake: system en s2-packages del flake base es "
+                    f"{base_system!r}, se esperaba {system!r}")
+            if base_s2.get("schema") not in (None, 1):
+                raise SystemExit(
+                    f"gen-flake: schema S2 del flake base desconocido: "
+                    f"{base_s2.get('schema')!r}")
+            for attr, pkg in (base_s2.get("packages") or {}).items():
+                if not isinstance(pkg, dict):
+                    raise SystemExit(
+                        f"gen-flake: paquete S2 base inválido: {attr!r}")
+                binding = pkg.get("binding")
+                if isinstance(binding, dict) and binding.get("arch") \
+                        and binding.get("arch") != arch:
+                    raise SystemExit(
+                        f"gen-flake: binding S2 base de {attr!r} es para "
+                        f"{binding.get('arch')!r}, no {arch!r}")
             s2_data = base_s2
         s2_pkgs = s2_data.get("packages") or {}
         verified_s2 = sum(

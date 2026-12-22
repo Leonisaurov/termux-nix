@@ -38,10 +38,18 @@ if [ "${S2_IN_LOGIN:-0}" != 1 ]; then
 fi
 
 FAIL=0
+PARTIAL=0
 ok()   { printf 'PASS: %s\n' "$1"; }
 bad()  { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
-skip() { printf 'SKIP: %s\n' "$1"; }
-finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
+skip() { printf 'SKIP: %s\n' "$1"; FAIL=$((FAIL + 1)); }
+finish() {
+    if [ "$PARTIAL" = 1 ]; then
+        printf 'RESULTADO: FAILS=%s (PARCIAL)\n' "$FAIL"
+    else
+        printf 'RESULTADO: FAILS=%s\n' "$FAIL"
+    fi
+    exit "$FAIL"
+}
 
 work="$HOME/android-s2-m22-work"
 rm -rf "$work" 2>/dev/null || true
@@ -81,6 +89,30 @@ ok "flake local: $flake"
 s2_json="$flake/s2-packages.json"
 [ -f "$s2_json" ] || { bad "flake publicado sin s2-packages.json"; finish; }
 
+# La receta publicada debe corresponder exactamente a la arquitectura y al
+# sistema del dispositivo; nunca se acredita una arch con artefactos de otra.
+if ! meta_err=$(timeout 30 python3 - "$s2_json" "$arch" "$sys" <<'PY' 2>&1
+import json, sys
+path, arch, system = sys.argv[1:4]
+data = json.load(open(path, encoding="utf-8"))
+if not isinstance(data, dict):
+    raise SystemExit("s2-packages.json no es objeto")
+if data.get("arch") != arch:
+    raise SystemExit(f"arch publicado {data.get('arch')!r} != {arch!r}")
+if data.get("system") != system:
+    raise SystemExit(f"system publicado {data.get('system')!r} != {system!r}")
+pkgs = data.get("packages")
+if not isinstance(pkgs, dict):
+    raise SystemExit("packages S2 ausente o inválido")
+if len(pkgs) < 8:
+    raise SystemExit(f"solo {len(pkgs)} paquetes S2 (<8)")
+PY
+); then
+    bad "s2-packages.json incompatible: $meta_err"
+    finish
+fi
+ok "s2-packages.json es para $arch/$sys y contiene >=8 paquetes"
+
 classify=""
 for cand in "$HOME/scripts/classify-autonomy.py" \
             "$PREFIX/bin/classify-autonomy.py" \
@@ -90,12 +122,27 @@ for cand in "$HOME/scripts/classify-autonomy.py" \
 done
 [ -n "$classify" ] || { bad "falta classify-autonomy.py"; finish; }
 
+mapfile -t expected_attrs < <(python3 - "$s2_json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+for attr in sorted((data.get("packages") or {}).keys()):
+    print(attr)
+PY
+)
+[ "${#expected_attrs[@]}" -ge 8 ] || {
+    bad "s2-packages.json publica menos de 8 atributos"; finish; }
 attrs=()
 if [ -n "${S2_M22_ATTRS:-}" ]; then
     read -r -a attrs <<< "${S2_M22_ATTRS}"
+    PARTIAL=1
 else
-    attrs=(s2-pigz s2-brotli s2-zip s2-dos2unix s2-liblzma s2-libbz2 s2-libexpat \
-           s2-libffi s2-libandroid-support s2-sl s2-ripgrep s2-zlib)
+    attrs=("${expected_attrs[@]}")
+fi
+expected_csv=$(printf '%s\n' "${expected_attrs[@]}" | sort -u | paste -sd, -)
+attrs_csv=$(printf '%s\n' "${attrs[@]}" | sort -u | paste -sd, -)
+if [ "$attrs_csv" != "$expected_csv" ]; then
+    bad "conjunto probado difiere de s2-packages.json (esperado $expected_csv; recibido $attrs_csv); se marca PARCIAL"
+    PARTIAL=1
 fi
 
 run_home="$work/run-home"; run_tmp="$work/run-tmp"
@@ -117,20 +164,69 @@ data = json.load(open(sys.argv[1], encoding="utf-8"))
 p = (data.get("packages") or {}).get(sys.argv[2])
 if not isinstance(p, dict):
     raise SystemExit(1)
-print("\t".join([p.get("outPath", ""), p.get("origin", ""),
-                 str(p.get("version", "")), str(p.get("meta", {}).get("autonomy", "")),
-                 str(p.get("expectedClass", ""))]))
+print("\t".join([
+    p.get("outPath", ""), p.get("origin", ""),
+    str(p.get("version", "")), str((p.get("meta") or {}).get("autonomy", "")),
+    str(p.get("expectedClass", "")), str(p.get("arch", "")),
+    str(p.get("system", "")), p.get("name", ""),
+    json.dumps(p.get("binding") or {}, sort_keys=True),
+]))
 PY
     ) || info=""
     if [ -z "$info" ]; then
         bad "$attr: ausente de s2-packages.json publicado"
         continue
     fi
-    IFS=$'\t' read -r expected_out origin version autonomy expected_class <<< "$info"
+    IFS=$'\t' read -r expected_out origin version autonomy expected_class \
+        pkg_arch pkg_system pkg_name binding_json <<< "$info"
     echo "== $attr: expected=$expected_out origin=$origin version=$version autonomy=$autonomy"
     if [ -n "$expected_class" ] && [ "$expected_class" != "autonomous" ]; then
         bad "$attr: expectedClass inesperada '$expected_class'"
+        continue
     fi
+    if ! check_err=$(timeout 30 python3 - "$attr" "$arch" "$sys" \
+            "$expected_out" "$version" "$autonomy" "$pkg_arch" "$pkg_system" \
+            "$pkg_name" "$binding_json" <<'PY' 2>&1
+import json, sys
+(attr, arch, system, out, version, autonomy, p_arch, p_sys,
+ name, binding_raw) = sys.argv[1:11]
+reasons = []
+if p_arch != arch:
+    reasons.append(f"arch del paquete {p_arch!r} != {arch!r}")
+if p_sys != system:
+    reasons.append(f"system del paquete {p_sys!r} != {system!r}")
+if not out.startswith("/") or not out.endswith(f"-{arch}"):
+    reasons.append(f"outPath no termina en -{arch}: {out!r}")
+if name and not name.endswith(f"-{arch}"):
+    reasons.append(f"name no termina en -{arch}: {name!r}")
+try:
+    binding = json.loads(binding_raw)
+except Exception:
+    binding = None
+if not isinstance(binding, dict):
+    reasons.append("binding no es objeto")
+    binding = {}
+if binding:
+    if binding.get("arch") != arch:
+        reasons.append(f"binding.arch {binding.get('arch')!r} != {arch!r}")
+    if binding.get("outPath") != out:
+        reasons.append("binding.outPath no coincide con outPath")
+    if binding.get("version") != version:
+        reasons.append("binding.version no coincide con la versión")
+if autonomy == "verified-s2":
+    for field in ("outPath", "narHash", "arch", "version", "recipeHash",
+                  "transformHash", "scripts", "tools"):
+        if not binding.get(field):
+            reasons.append(f"verified-s2 sin binding.{field}")
+if reasons:
+    print("; ".join(reasons))
+    raise SystemExit(1)
+PY
+    ); then
+        bad "$attr: identidad/arch/binding inválidos: $check_err"
+        continue
+    fi
+    ok "$attr: identidad arch/system/outPath/binding coherente ($arch)"
     eval_out=$(timeout 30 nix eval --raw "termux#$attr.outPath" 2>"$work/eval-$attr.err" || true)
     if [ -n "$eval_out" ] && [ "$eval_out" = "$expected_out" ]; then
         ok "$attr: nix eval outPath coincide ($eval_out)"
@@ -155,15 +251,49 @@ PY
     fi
     out=${OUTS[$attr]}
 
-    if timeout 30 nix store verify --help >/dev/null 2>&1; then
-        if timeout 60 nix store verify --sigs-needed 1 "$out" > "$work/sig-$attr.log" 2>&1; then
-            ok "$attr: firma de cache verificada (--sigs-needed 1)"
-        else
-            bad "$attr: nix store verify --sigs-needed 1 falló"
-            tail -n 5 "$work/sig-$attr.log" || true
-        fi
+    if elf_err=$(timeout 60 python3 - "$out" "$arch" <<'PY' 2>&1
+import os, struct, sys
+root, arch = sys.argv[1:3]
+expected = {"x86_64": 62, "aarch64": 183}[arch]
+count = 0
+bad = []
+for base, dirs, files in os.walk(root):
+    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+    for name in files:
+        path = os.path.join(base, name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as fh:
+                head = fh.read(20)
+        except OSError as exc:
+            bad.append(f"{path}: {exc}")
+            continue
+        if len(head) < 20 or head[:4] != b"\x7fELF":
+            continue
+        count += 1
+        endian = "<" if head[5] == 1 else ">"
+        machine = struct.unpack(endian + "H", head[18:20])[0]
+        if machine != expected:
+            bad.append(f"{path}: e_machine={machine} != {expected}")
+if count == 0:
+    bad.append("sin ficheros ELF en el output")
+if bad:
+    print("; ".join(bad[:4]))
+    raise SystemExit(1)
+print(count)
+PY
+    ); then
+        ok "$attr: $elf_err ELF reales de arquitectura $arch"
     else
-        skip "$attr: nix store verify no disponible"
+        bad "$attr: ELF/arquitectura inválidos: $elf_err"
+    fi
+
+    if timeout 60 nix store verify --sigs-needed 1 "$out" > "$work/sig-$attr.log" 2>&1; then
+        ok "$attr: firma de cache verificada (--sigs-needed 1)"
+    else
+        bad "$attr: nix store verify --sigs-needed 1 falló"
+        tail -n 5 "$work/sig-$attr.log" || true
     fi
 
     if timeout 90 python3 "$classify" --root "$out" --json > "$work/class-$attr.json" 2> "$work/class-$attr.err"; then
@@ -424,7 +554,7 @@ PY
         tail -n 25 "$ctest_log" || true
     fi
 elif [ -n "${OUTS[s2-liblzma]:-}" ]; then
-    skip "tests C: termuxpkgs no disponible en el flake/AVD"
+    bad "tests C: termuxpkgs no disponible en el flake publicado"
 fi
 
 # Perfil alterno + rollback/remove sobre un artefacto nuevo (si hay CLI).
@@ -465,11 +595,13 @@ if [ -n "${OUTS[s2-liblzma]:-}" ]; then
                 bad "GC M22: borró s2-liblzma pese al root"
             fi
         else
-            skip "GC M22: nix store gc falló/agotó timeout"
+            bad "GC M22: nix store gc falló/agotó timeout"
         fi
     else
-        skip "GC M22: no se pudo crear root"
+        bad "GC M22: no se pudo crear root"
     fi
+else
+    bad "GC M22: sin output s2-liblzma para probar GC"
 fi
 
 prefix_snapshot "$work/prefix-after.txt"

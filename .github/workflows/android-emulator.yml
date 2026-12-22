@@ -1058,6 +1058,14 @@ jobs:
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             files/usr/bin/bash files/home/android-s2-p1-m22.sh \
             | tee "$RUNNER_TEMP/s2m22.log"
+          grep -Eq '^RESULTADO: FAILS=0$' "$RUNNER_TEMP/s2m22.log"
+          if grep -Eq '^SKIP:' "$RUNNER_TEMP/s2m22.log"; then
+            echo "FAIL: mode s2m22 con SKIP (gate fail-closed)" >&2
+            exit 1
+          fi
+          s2_pass=$(grep -c '^PASS:' "$RUNNER_TEMP/s2m22.log" || true)
+          [ "$s2_pass" -ge 60 ] || {
+            echo "FAIL: mode s2m22 PASS=$s2_pass (<60)" >&2; exit 1; }
 
       - name: Run P0 fresh gate inside Termux
         if: inputs.mode == 'freshp0'

@@ -604,11 +604,16 @@ def load_s2_recipe(path: Path) -> dict:
                     "evidence": raw.get("evidence", ""),
                     "run": raw.get("run", ""),
                     "review": raw.get("review", ""),
-                    "binding": raw.get("binding", {}),
                     "version": raw.get("version"),
                     "origin": raw.get("origin", name),
                     "source": path.name,
                 }
+                if "binding" in raw:
+                    spec["binding"] = raw.get("binding")
+                if "bindings" in raw:
+                    spec["bindings"] = raw.get("bindings")
+                if "binding" not in raw and "bindings" not in raw:
+                    spec["binding"] = {}
                 if isinstance(raw.get("arch"), str) and raw["arch"] in ARCHS:
                     spec["verifiedArches"] = [raw["arch"]]
                 elif isinstance(raw.get("verifiedArches"), list):
@@ -618,7 +623,7 @@ def load_s2_recipe(path: Path) -> dict:
                 elif isinstance(raw.get("hostTools"), list):
                     spec["hostTools"] = raw["hostTools"]
                 specs[name] = spec
-            elif "binding" in raw or "verified" in raw:
+            elif "binding" in raw or "bindings" in raw or "verified" in raw:
                 spec = dict(raw)
                 spec.setdefault("source", path.name)
                 specs[key] = spec
@@ -650,7 +655,13 @@ def load_s2_recipe(path: Path) -> dict:
                       "origin", "pending"):
             if field in doc:
                 spec[field] = doc[field]
-        if "binding" in doc:
+        if "binding" in doc and "bindings" in doc:
+            raise InputError("s2-recipe: 'binding' y 'bindings' coexisten")
+        if "bindings" in doc:
+            if not isinstance(doc["bindings"], dict):
+                raise InputError("s2-recipe: 'bindings' debe ser objeto")
+            spec["bindings"] = doc["bindings"]
+        elif "binding" in doc:
             if not isinstance(doc["binding"], dict):
                 raise InputError("s2-recipe: 'binding' debe ser objeto")
             spec["binding"] = doc["binding"]
@@ -771,7 +782,22 @@ def validate_s2_package(name: str, spec: dict, host_tools: dict,
         if not isinstance(value, str) or not value.strip():
             reasons.append(f"verified-s2 sin {field}")
 
-    binding = spec.get("binding")
+    has_bindings = "bindings" in spec
+    if has_bindings and spec.get("binding"):
+        contradictions.append(f"verified-s2-binding-y-bindings:{name}")
+        reasons.append("binding y bindings coexisten")
+    if has_bindings:
+        bindings = spec.get("bindings")
+        if not isinstance(bindings, dict) or not bindings:
+            reasons.append("bindings ausente o vacío")
+            binding = None
+        elif arch not in bindings:
+            reasons.append(f"bindings sin entrada para {arch}")
+            binding = None
+        else:
+            binding = bindings.get(arch)
+    else:
+        binding = spec.get("binding")
     if not isinstance(binding, dict) or not binding:
         reasons.append("verified-s2 sin binding")
     else:

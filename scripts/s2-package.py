@@ -339,17 +339,22 @@ def _validate_binding(raw, key: str) -> dict:
 
 
 def _validate_bindings(raw, key: str) -> dict:
-    if raw is None:
-        return {}
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not raw:
         raise SystemExit(
-            f"s2-package: receta: {key}.bindings debe ser un objeto")
+            f"s2-package: receta: {key}.bindings debe ser un objeto no vacío")
     out: dict = {}
     for arch, binding in raw.items():
         if arch not in SUPPORTED_ARCHES:
             raise SystemExit(
                 f"s2-package: receta: {key}.bindings con arch inválida: {arch!r}")
-        out[arch] = _validate_binding(binding, f"{key}.bindings.{arch}")
+        if not isinstance(binding, dict) or not binding:
+            raise SystemExit(
+                f"s2-package: receta: {key}.bindings.{arch} debe ser un objeto no vacío")
+        parsed = _validate_binding(binding, f"{key}.bindings.{arch}")
+        if parsed.get("arch") != arch:
+            raise SystemExit(
+                f"s2-package: receta: {key}.bindings.{arch}.arch debe ser {arch!r}")
+        out[arch] = parsed
     return out
 
 
@@ -521,8 +526,23 @@ def validate_recipe(doc) -> dict:
                     f"s2-package: receta: {key}.verifiedArches inválido: "
                     f"{verified_arches!r}")
             verified_arches = list(dict.fromkeys(verified_arches))
-        binding = _validate_binding(raw.get("binding"), key)
-        bindings = _validate_bindings(raw.get("bindings"), key)
+        has_binding = "binding" in raw
+        has_bindings = "bindings" in raw
+        if has_binding and has_bindings:
+            raise SystemExit(
+                f"s2-package: receta: {key} no puede declarar binding y bindings a la vez")
+        if has_bindings:
+            if raw["bindings"] is None:
+                raise SystemExit(
+                    f"s2-package: receta: {key}.bindings debe ser un objeto")
+            bindings = _validate_bindings(raw["bindings"], key)
+            binding = None
+        else:
+            if has_binding and raw["binding"] is None:
+                raise SystemExit(
+                    f"s2-package: receta: {key}.binding debe ser un objeto")
+            binding = _validate_binding(raw.get("binding"), key)
+            bindings = None
         packages[key] = {
             "key": key,
             "origin": origin,
@@ -539,9 +559,11 @@ def validate_recipe(doc) -> dict:
             "review": review,
             "pending": pending,
             "verifiedArches": verified_arches,
-            "binding": binding,
-            "bindings": bindings,
         }
+        if has_bindings:
+            packages[key]["bindings"] = bindings
+        else:
+            packages[key]["binding"] = binding
     return {"schema": RECIPE_SCHEMA, "hostTools": host_tools,
             "packages": packages}
 
@@ -632,8 +654,10 @@ def resolve_s2_autonomy(spec: dict, arch: str,
     if not _nonempty_str(spec.get("review")):
         return f"static:{cls}", (
             "verified=true sin review; se usa static:" + cls)
-    bindings = spec.get("bindings") or {}
-    selected = bindings.get(arch) if bindings else spec.get("binding")
+    if "bindings" in spec:
+        selected = (spec.get("bindings") or {}).get(arch)
+    else:
+        selected = spec.get("binding")
     mismatches = _binding_mismatches(selected, artifact, actual_nar_hash)
     if mismatches:
         return f"static:{cls}", (
@@ -941,6 +965,11 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             meta["s2Review"] = spec.get("review", "")
 
         expected_class = _normalize_class(spec.get("class", "")) or ""
+        selected_binding = ((spec.get("bindings") or {}).get(arch)
+                            if "bindings" in spec else spec.get("binding"))
+        if not isinstance(selected_binding, dict) \
+                or selected_binding.get("arch") != arch:
+            selected_binding = {}
         data["packages"][attr] = {
             "attr": attr,
             "recipe": key,
@@ -971,8 +1000,7 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "hostTools": host_tool_defs,
             "hostToolStorePaths": host_tool_store_paths,
             "transform": transform,
-            "binding": ((spec.get("bindings") or {}).get(arch)
-                        if spec.get("bindings") else spec.get("binding", {})),
+            "binding": dict(selected_binding),
             "pending": spec.get("pending", ""),
             "originAttr": sanitize_attr(origin_apt),
             "originOutPath": origin_out,
