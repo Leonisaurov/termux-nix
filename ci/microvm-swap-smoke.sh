@@ -14,6 +14,11 @@ export PREFIX
 command -v bash >/dev/null 2>&1 || { bad "prefijo base sin bash"; finish; }
 [ -x "$PREFIX/bin/mv" ] || [ -x /system/bin/mv ] || { bad "sin mv base"; finish; }
 ok "base Termux: Python=$(command -v python3 || echo ausente) mv=$(command -v mv || true) system/sh=$([ -x /system/bin/sh ] && echo si || echo no)"
+for c in /system/bin/mv /system/bin/xbin/mv /system/bin/linker64 /system/bin/sh; do
+    if [ -x "$c" ]; then ok "binario base presente y ejecutable: $c"
+    elif [ -e "$c" ]; then ok "binario base presente no ejecutable: $c"
+    else ok "binario base ausente: $c"; fi
+done
 
 # Prefijo sintético (estructura bootstrap, binarios /system/bin/sh).
 rm -rf "$DEST" "$DEST.sha256"
@@ -61,7 +66,7 @@ if timeout 300 env TERMUX_NIX_FORCE_MV=1 "$PREFIX/bin/bash" "$BOOT" \
     ok "bootstrap install --swap (mv portable) rc=0"
 else
     bad "bootstrap install --swap falló"
-    tail -n 30 "$HOME/swap-smoke.log"
+    while IFS= read -r line; do printf 'LOG: %s\n' "$line"; done < "$HOME/swap-smoke.log"
     finish
 fi
 if [ "$(cat "$PREFIX/marker-synthetic" 2>/dev/null)" = nuevo ] \
