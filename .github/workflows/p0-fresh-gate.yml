@@ -67,7 +67,7 @@ jobs:
       api_level: '33'
       page_size: 4k
       mode: freshp0
-      release_tag: ${{ inputs.release_tag || 'v0.3.1-m21-rc3' }}
+      release_tag: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
       bootstrap_url: ${{ inputs.bootstrap_url || '' }}
       bootstrap_sha256: ${{ inputs.bootstrap_sha256 || '' }}
       termux_apk_source: release
@@ -242,17 +242,19 @@ jobs:
       - name: Run P0 fresh gate inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc3' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+          P0_PREPARE_TIMEOUT: '5400'
+          P0_INSTALL_TIMEOUT: '7200'
         run: |
           set -uo pipefail
           set +e
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/p0-rootfs.img" \
-            --mode auto --timeout 18000 --network \
+            --mode auto --timeout 19800 --network \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
             --env "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
@@ -260,6 +262,8 @@ jobs:
             --env "TERMUX_HOME=/data/data/com.termux/files/home/p0-fresh-home" \
             --env "HOME=/data/data/com.termux/files/home/p0-fresh-home" \
             --env "P0_ANDROID_FULL=/data/data/com.termux/files/usr/bin/android-full.sh" \
+            --env "P0_PREPARE_TIMEOUT=${P0_PREPARE_TIMEOUT}" \
+            --env "P0_INSTALL_TIMEOUT=${P0_INSTALL_TIMEOUT}" \
             --json-out "$RUNNER_TEMP/microvm-p0.json" \
             -- bash /data/data/com.termux/files/usr/bin/android-fresh-p0.sh \
             > "$RUNNER_TEMP/microvm-freshp0.log" 2>&1

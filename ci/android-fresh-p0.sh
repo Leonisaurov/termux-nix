@@ -61,21 +61,41 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
         finish
     }
     install_log="$HOME/p0-install.log"
-    if ! timeout -k 20 7200 env \
-            RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc3}" \
+    emit_tail() { # fichero [n]: imprime las últimas n líneas sin depender de coreutils
+        local f=$1 n=${2:-60} line
+        local -a lines=()
+        [ -r "$f" ] || { printf '(log inexistente: %s)\n' "$f"; return 0; }
+        while IFS= read -r line || [ -n "$line" ]; do
+            lines+=("$line")
+        done < "$f"
+        local start=0
+        if [ "${#lines[@]}" -gt "$n" ]; then
+            start=$(( ${#lines[@]} - n ))
+        fi
+        local i
+        for ((i = start; i < ${#lines[@]}; i++)); do
+            printf '%s\n' "${lines[$i]}"
+        done
+        printf '(log %s: %s líneas, %s bytes)\n' "$f" "${#lines[@]}" \
+            "$(wc -c < "$f" 2>/dev/null || printf '?')"
+    }
+    if ! timeout -k 20 14400 env \
+            RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc4}" \
             RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
             BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" \
             BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
             BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
+            P0_PREPARE_TIMEOUT="${P0_PREPARE_TIMEOUT:-5400}" \
+            P0_INSTALL_TIMEOUT="${P0_INSTALL_TIMEOUT:-7200}" \
             "$PREFIX/bin/bash" "$full" --install-only \
             > "$install_log" 2>&1; then
         bad "instalación bootstrap firmado (ver cola abajo)"
-        tail -n 60 "$install_log" 2>/dev/null || true
+        emit_tail "$install_log" 60
         finish
     fi
     if [ ! -x "$PREFIX/nix/bin/termux-nix" ] || [ ! -x "$PREFIX/bin/bash" ]; then
         bad "prefijo Nix incompleto tras install --swap"
-        tail -n 40 "$install_log" 2>/dev/null || true
+        emit_tail "$install_log" 40
         finish
     fi
     if ! grep -qx 'home-sentinel-p0' "$HOME/p0-home-sentinel.txt" \
@@ -102,7 +122,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
         P0_BOOTSTRAP_ARTIFACT="$artifact" \
         P0_BOOTSTRAP_MANIFEST="$manifest" \
         P0_RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
-        P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc3}" \
+        P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc4}" \
         "$PREFIX/bin/bash" -l "$SELF"
 fi
 

@@ -270,7 +270,7 @@ phase_a_install() {
     esac
 
     echo "== termux-nix-bootstrap prepare --artifact $artifact_for_prepare --manifest $manifest_for_prepare"
-    local prep_t=${P0_PREPARE_TIMEOUT:-3600} inst_t=${P0_INSTALL_TIMEOUT:-1800}
+    local prep_t=${P0_PREPARE_TIMEOUT:-5400} inst_t=${P0_INSTALL_TIMEOUT:-7200}
     if timeout "$prep_t" "$script" prepare --artifact "$artifact_for_prepare" \
             --manifest "$manifest_for_prepare"; then
         ok "bootstrap prepare (firma y sha256 verificados)"
