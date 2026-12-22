@@ -608,6 +608,14 @@ class PkgFrontendTests(unittest.TestCase):
                            + f"libbase\t1.0\t{lib}\n")
         bad = self.store_pkg("ee" + "c" * 30 + "-termux-bad-1.0-x86_64",
                              "bad", "1.0", {"depends": "libmissing\n"})
+        # En el bootstrap real el helper vive en $NIX_ROOT/bin; con `bash -s`
+        # no hay dirname($0) que resolver, así que se instala igual en el
+        # prefijo temporal del test.
+        (self.prefix / "nix" / "bin").mkdir(parents=True, exist_ok=True)
+        (self.prefix / "nix" / "var" / "lib" / "termux-nix").mkdir(
+            parents=True, exist_ok=True)
+        (self.prefix / "nix" / "bin" / "termux-nix-closure.py").write_bytes(
+            (ROOT / "scripts" / "termux-nix-closure.py").read_bytes())
         script = src + '\nverify_transaction "$1" "$2" "$3"\n'
         env = dict(os.environ, PREFIX=str(self.prefix))
         proc = sp.run(["bash", "-s", str(prev), str(lib), str(bad)],
