@@ -283,6 +283,25 @@ def pkg_dir(real, fallback, store, cstore):
     return fallback
 
 
+_S2_CACHE = {}
+
+
+def is_s2_pkg(pdir):
+    if pdir in _S2_CACHE:
+        return _S2_CACHE[pdir]
+    res = os.path.isfile(pdir + '/nix-support/termux-s2')
+    _S2_CACHE[pdir] = res
+    return res
+
+
+def source_is_s2(source, store, cstore):
+    real = realpath_f(source)
+    if real is None:
+        return False
+    pkg = pkg_dir(real, '', store, cstore)
+    return bool(pkg) and is_s2_pkg(pkg)
+
+
 def write_out(chunks):
     sys.stdout.buffer.write(b''.join(chunks))
 
@@ -312,6 +331,8 @@ def mode_targets(argv):
         if real is None:
             continue
         pkg = pkg_dir(real, fallback, store, cstore)
+        if is_s2_pkg(pkg):
+            continue
         out.append(os.fsencode(pkg) + b'\t' + os.fsencode(real) + b'\n')
     write_out(out)
 
@@ -546,6 +567,8 @@ def mode_link_fresh(argv):
             rel = source[len(pre):] if source.startswith(pre) else source
             if rel.startswith('nix-support/control/'):
                 continue
+            if source_is_s2(source, store, ctx.cstore):
+                continue
             if rel in conffiles:
                 special.append(rel)
                 continue
@@ -618,6 +641,8 @@ def mode_link_delta(argv):
         for source in read_files_list(files_list):
             rel = source[len(pre):] if source.startswith(pre) else source
             if rel.startswith('nix-support/control/'):
+                continue
+            if source_is_s2(source, store, ctx.cstore):
                 continue
             if rel in conffiles:
                 special.append(rel)
@@ -757,6 +782,8 @@ def gen_target_lines(dir_, store, cstore, sources, rp_cache=None):
         if real is None:
             continue
         pkg = pkg_dir(real, dir_, store, cstore)
+        if is_s2_pkg(pkg):
+            continue
         out.append(os.fsencode(pkg) + b'\t' + os.fsencode(real))
     return out
 
@@ -870,6 +897,8 @@ def mode_delta_plan(argv):
     for source in iter_gen_files(generation):
         rel = rel_from_gen(source, generation)
         if rel.startswith('nix-support/control/'):
+            continue
+        if source_is_s2(source, store, cstore):
             continue
         files.append(source)
     b_set = set(rel_from_gen(source, generation) for source in files)
@@ -2083,6 +2112,19 @@ SHIM
     done
 }
 
+is_s2_source() { # source: paquete S2 autónomo (no se materializa en prefijo)
+    local real rest store cstore
+    real=$(readlink -f "$1" 2>/dev/null) || return 1
+    store=$(store_dir)
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+    case "$real" in
+        "$store"/*/*) rest=${real#"$store"/} ;;
+        "$cstore"/*/*) rest=${real#"$cstore"/} ;;
+        *) return 1 ;;
+    esac
+    [ -f "$store/${rest%%/*}/nix-support/termux-s2" ]
+}
+
 is_protected() { # path: nunca se toca (p.ej. el shim bin/pkg de termux-nix)
     local p
     for p in "${PROTECTED[@]}"; do
@@ -2308,6 +2350,7 @@ generation_targets_loop() { # dir (lista NUL de ficheros por stdin)
         case "$rel" in nix-support/*) continue ;; esac
         real=$(readlink -f "$source" 2>/dev/null) || continue
         package_dir_set "$real" "$dir" "$store" "$cstore"
+        is_s2_source "$source" && continue
         printf '%s\t%s\n' "$PACKAGE_DIR" "$real"
     done
 }
@@ -2799,6 +2842,7 @@ link_common_deferred() { # source rel -> 0 diferido, 1 normal
 activate_link_one() { # source rel
     local source=$1 rel=$2
     case "$rel" in nix-support/control/*) return 0 ;; esac
+    is_s2_source "$source" && return 0
     if [ -n "${CONFFILES[$rel]+x}" ]; then
         handle_conffile "$source" "$PREFIX/$rel" "$rel"
         return 0
@@ -2998,6 +3042,7 @@ compact_journal() {
 delta_link_one() { # source rel
     local source=$1 rel=$2 target=$PREFIX/$2 old backup divert
     case "$rel" in nix-support/control/*) return 0 ;; esac
+    is_s2_source "$source" && return 0
     if [ -n "${CONFFILES[$rel]+x}" ]; then
         handle_conffile "$source" "$target" "$rel"
         return 0

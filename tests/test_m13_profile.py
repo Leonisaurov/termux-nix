@@ -362,6 +362,9 @@ class ModernBase(unittest.TestCase):
         self.engine = engine
         shutil.copy2(HOOK, self.nix_root / "bin" / "termux-nix-profile-hook")
         (self.nix_root / "bin" / "termux-nix-profile-hook").chmod(0o755)
+        closure_py = ROOT / "scripts" / "termux-nix-closure.py"
+        shutil.copy2(closure_py, self.nix_root / "bin" / "termux-nix-closure.py")
+        (self.nix_root / "bin" / "termux-nix-closure.py").chmod(0o755)
         # Generación inicial vacía (como el perfil del bootstrap).
         self.gen1 = self.store / "fakegen-1"
         self.gen1.mkdir()
@@ -565,6 +568,97 @@ class PkgModernTests(ModernBase):
         self.assertIn(str(hello),
                       [p for el in self.profile_json()["elements"].values()
                        for p in el["storePaths"]])
+
+    def test_install_rechaza_colision_de_archivos_y_revierte(self):
+        alpha = self.add_pkg("alpha", "1.0",
+                             "a" * 32 + "-termux-alpha-1.0-x86_64",
+                             files={"shared": "#!/bin/sh\necho alpha\n"})
+        beta = self.add_pkg("beta", "1.0",
+                            "b" * 32 + "-termux-beta-1.0-x86_64",
+                            files={"shared": "#!/bin/sh\necho beta\n"})
+        self.set_catalog([("alpha", "1.0", alpha), ("beta", "1.0", beta)])
+        self.set_flake_map([("alpha", "1.0", alpha), ("beta", "1.0", beta)])
+        self.set_closure({str(alpha): [], str(beta): []})
+        self.run_pkg("install", "alpha")
+        before_target = os.readlink(self.profile)
+        before_links = sorted(p.name for p in self.profiles.glob("default-*-link"))
+        linked = self.prefix / "bin" / "shared"
+        self.assertTrue(linked.is_symlink())
+        r = self.run_pkg("install", "beta", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("conflicto de archivos", r.stderr)
+        self.assertEqual(os.readlink(self.profile), before_target)
+        self.assertEqual(sorted(p.name for p in self.profiles.glob("default-*-link")),
+                         before_links)
+        # El prefijo sigue enlazado al paquete previo, no al rechazado.
+        self.assertEqual(os.path.realpath(linked),
+                         os.path.realpath(alpha / "bin" / "shared"))
+
+    def test_install_rechaza_misma_version_procedencia_abi(self):
+        old = self.add_pkg("foo-old", "1.0",
+                           "c" * 32 + "-termux-foo-1.0-x86_64",
+                           meta_pkg="foo")
+        new = self.add_pkg("foo-new", "2.0",
+                           "d" * 32 + "-termux-foo-2.0-x86_64",
+                           meta_pkg="foo")
+        with (old / "nix-support" / "termux-meta").open("a") as fh:
+            fh.write("url=https://example.invalid/termux-main/foo.deb\n")
+        with (new / "nix-support" / "termux-meta").open("a") as fh:
+            fh.write("url=https://example.invalid/termux-glibc/foo.deb\n")
+        self.set_catalog([("foo-old", "1.0", old),
+                          ("foo-new", "2.0", new)])
+        self.set_flake_map([("foo-old", "1.0", old),
+                            ("foo-new", "2.0", new)])
+        self.set_closure({str(old): [], str(new): []})
+        r = self.run_pkg("install", "foo-old", "foo-new", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("conflicto de versión/procedencia", r.stderr)
+        self.assertIn("ABI/procedencia incompatible", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse((self.prefix / "bin" / "foo-old").exists())
+
+    def test_install_rechaza_dependencia_incumplida(self):
+        app = self.add_pkg("app", "1.0",
+                           "e" * 32 + "-termux-app-1.0-x86_64",
+                           files={"app": "#!/bin/sh\necho app\n"},
+                           control={"depends": "libmissing (>= 2.0)"})
+        self.set_catalog([("app", "1.0", app)])
+        self.set_flake_map([("app", "1.0", app)])
+        self.set_closure({str(app): []})
+        r = self.run_pkg("install", "app", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("dependencia:", r.stderr)
+        self.assertIn("libmissing", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse((self.prefix / "bin" / "app").exists())
+
+    def test_s2_en_perfil_no_materializa_prefijo_ni_cierre(self):
+        hello, dep = self.install_base_hello()
+        s2 = self.add_pkg("s2tool", "1.0",
+                          "f" * 32 + "-termux-s2tool-1.0-x86_64",
+                          files={"s2tool": "#!/bin/sh\necho s2\n"})
+        (s2 / "nix-support" / "termux-s2").write_text("1.0\n")
+        s2dep = self.add_pkg("s2dep", "1.0",
+                             "1" * 32 + "-termux-s2dep-1.0-x86_64",
+                             files={"s2lib.so": "x"})
+        self.set_catalog([("hello", "2.12.3-1", hello),
+                          ("s2tool", "1.0", s2)])
+        self.set_flake_map([("hello", "2.12.3-1", hello),
+                            ("s2tool", "1.0", s2)])
+        self.set_closure({str(hello): [str(dep)], str(dep): [],
+                          str(s2): [str(s2dep)], str(s2dep): []})
+        self.run_pkg("install", "hello", "s2tool")
+        manifest = self.profile_json()
+        paths = [p for el in manifest["elements"].values()
+                 for p in el["storePaths"]]
+        self.assertIn(str(s2), paths)
+        self.assertIn(str(hello), paths)
+        self.assertIn(str(dep), paths)
+        self.assertNotIn(str(s2dep), paths)
+        # S1 se materializa; S2 queda autónomo en el store.
+        self.assertTrue((self.prefix / "bin" / "hello").is_symlink())
+        self.assertFalse((self.prefix / "bin" / "s2tool").exists()
+                         or (self.prefix / "bin" / "s2tool").is_symlink())
 
     def test_install_prioridad_no_la_pasa_a_build(self):
         hello, dep = self.install_base_hello()
@@ -853,6 +947,32 @@ class HookTests(ModernBase):
         self.assertEqual(os.readlink(self.profile), "default-1-link")
         self.assertTrue((self.profiles / "default-1-link").exists())
         self.assertFalse((self.profiles / "default-2-link").exists())
+
+    def test_s2_root_no_expande_cierre_en_hook(self):
+        hello, dep = self.hello, self.dep
+        (hello / "nix-support" / "termux-s2").write_text("1.0\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        self.run_hook("add")
+        adds = [e for e in self.log_entries() if e.get("cmd") == "profile add"]
+        self.assertEqual(adds, [], adds)
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el["storePaths"]]
+        self.assertNotIn(str(dep), paths)
+
+    def test_hook_verifica_colision_y_revierte_sin_activar(self):
+        hello, dep = self.hello, self.dep
+        # dep aporta el mismo bin/hello que hello: el prefijo no puede
+        # enlazar ambos aunque los store paths coexistan.
+        (dep / "bin" / "hello").write_text("#!/bin/sh\necho colision\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        r = self.run_hook("add", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("conflicto de archivos", r.stderr)
+        self.assertFalse(self.engine_log.exists())
+        paths = [p for el in self.profile_json()["elements"].values()
+                 for p in el["storePaths"]]
+        self.assertNotIn(str(dep), paths)
+        self.assertNotIn(str(hello), paths)
 
     def test_add_completa_cierre_y_retira_generacion_intermedia(self):
         hello, dep = self.hello, self.dep

@@ -312,6 +312,35 @@ class ActivationTests(ActivationBase):
         self.assertTrue((self.prefix / "etc/foo").is_symlink())
         self.assertEqual((self.prefix / "etc/foo/keep").read_text(), "keep")
 
+    def test_s2_package_not_materialized_in_prefix(self):
+        s2 = self.store / "aaa-s2pkg"
+        (s2 / "bin").mkdir(parents=True)
+        (s2 / "bin/s2tool").write_text("s2")
+        (s2 / "nix-support").mkdir()
+        (s2 / "nix-support/termux-s2").write_text("1.0\n")
+        s1 = self.store / "bbb-s1pkg"
+        (s1 / "bin").mkdir(parents=True)
+        (s1 / "bin/tool").write_text("s1")
+        (s1 / "nix-support").mkdir()
+        gen = self.store / "ccc-gen"
+        (gen / "bin").mkdir(parents=True)
+        (gen / "bin/s2tool").symlink_to(s2 / "bin/s2tool")
+        (gen / "bin/tool").symlink_to(s1 / "bin/tool")
+        self.run_engine(gen)
+        self.assertTrue((self.prefix / "bin/tool").is_symlink())
+        self.assertFalse((self.prefix / "bin/s2tool").exists()
+                         or (self.prefix / "bin/s2tool").is_symlink())
+        # También en el fallback bash sin Python.
+        gen2 = self.store / "ddd-gen"
+        (gen2 / "bin").mkdir(parents=True)
+        (gen2 / "bin/s2tool").symlink_to(s2 / "bin/s2tool")
+        (gen2 / "bin/other").write_text("o")
+        env = {**self.env, "TERMUX_NIX_ACTIVATE_PYTHON": "0"}
+        self.run_engine(gen2, "--upgrade-from", str(gen), env=env)
+        self.assertFalse((self.prefix / "bin/s2tool").exists()
+                         or (self.prefix / "bin/s2tool").is_symlink())
+        self.assertTrue((self.prefix / "bin/other").is_symlink())
+
     def test_generation_outside_store_is_rejected(self):
         outside = self.base / "outside"
         outside.mkdir()

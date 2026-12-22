@@ -73,6 +73,19 @@ find_python() {
     command -v python3 2>/dev/null || true
 }
 
+find_closure_helper() {
+    local cand
+    for cand in "$NIX_ROOT/bin/termux-nix-closure.py" \
+                "$(dirname "$0")/termux-nix-closure.py"; do
+        [ -f "$cand" ] && { printf '%s\n' "$cand"; return 0; }
+    done
+    return 1
+}
+
+is_s2_package() { # pdir: S2 autónomo identificado por termux-s2
+    [ -n "$1" ] && [ -f "$1/nix-support/termux-s2" ]
+}
+
 restore_profile_symlink() { # profile destino (basename o ruta)
     local profile=$1 target=$2 tmp
     tmp=$profile.hook.tmp.$$
@@ -187,11 +200,21 @@ for element in data.get("elements", {}).values():
 complete_closure() {
     local nix_bin=$1 nix_store=$2 py=$3 profile=$4
     [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ] || return 0
-    local paths closure p
-    local -a path_arr=() missing=()
+    local paths closure p helper
+    local -a path_arr=() root_arr=() missing=()
     mapfile -t path_arr < <(list_profile_paths "$profile")
     [ ${#path_arr[@]} -gt 0 ] || return 0
-    closure=$("$nix_store" --query --requisites "${path_arr[@]}" 2>/dev/null) || return 0
+    # Los roots S2 son autónomos: su cierre queda referenciado por el output
+    # en el store y no se añade como elementos S1 del perfil (no se
+    # materializa en $PREFIX).
+    for p in "${path_arr[@]}"; do
+        is_s2_package "$p" && continue
+        root_arr+=("$p")
+    done
+    closure=''
+    if [ ${#root_arr[@]} -gt 0 ]; then
+        closure=$("$nix_store" --query --requisites "${root_arr[@]}" 2>/dev/null) || return 0
+    fi
     local -A have=()
     for p in "${path_arr[@]}"; do have[$p]=1; done
     while IFS= read -r p; do
@@ -200,7 +223,6 @@ complete_closure() {
         have[$p]=1
         missing+=("$p")
     done <<< "$closure"
-    [ ${#missing[@]} -gt 0 ] || return 0
 
     local old_link old_abs before_dir before_base f bn target old_path
     old_link=$(readlink "$profile" 2>/dev/null || true)
@@ -212,29 +234,71 @@ complete_closure() {
         [ -L "$f" ] && before_links[${f##*/}]=1
     done
 
-    note "completando el cierre: ${#missing[@]} dependencias"
-    if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
-            NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
-            NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
-            "$nix_bin" profile add --profile "$profile" \
-            --option narinfo-cache-negative-ttl 0 \
-            --option stalled-download-timeout 60 \
-            --option connect-timeout 10 \
-            --option filetransfer-retry-attempts 3 \
-            "${missing[@]}"; then
-        note "falló completar el cierre; se revierte el perfil"
+    if [ ${#missing[@]} -gt 0 ]; then
+        note "completando el cierre: ${#missing[@]} dependencias"
+        if ! env TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1 \
+                NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
+                NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+                "$nix_bin" profile add --profile "$profile" \
+                --option narinfo-cache-negative-ttl 0 \
+                --option stalled-download-timeout 60 \
+                --option connect-timeout 10 \
+                --option filetransfer-retry-attempts 3 \
+                "${missing[@]}"; then
+            note "falló completar el cierre; se revierte el perfil"
+            local restored_target=''
+            if [ -n "$prev" ] && restore_profile_to_target "$profile" "$prev"; then
+                restored_target=$prev
+            fi
+            if [ -z "$restored_target" ]; then
+                # prev vacío o generación previa no encontrada/stale: volver a la
+                # generación anterior existente; si no hay ninguna, no borrar el
+                # enlace actual (evita dejar $PROFILE colgante).
+                restored_target=$(restore_previous_generation "$profile" || true)
+            fi
+            # Retirar la generación intermedia del padre solo si se restauró otra
+            # generación válida y distinta.
+            if [ -n "$restored_target" ] && [ -n "$old_link" ]; then
+                case "$old_link" in
+                    /*) old_path=$old_link ;;
+                    *) old_path=$before_dir/$old_link ;;
+                esac
+                if [ -L "$old_path" ] && [ "$old_abs" != "$restored_target" ]; then
+                    rm -f "$old_path"
+                fi
+            fi
+            return 1
+        fi
+    fi
+
+    # Verificación común antes de activar: dependencias/Conflicts, versiones,
+    # procedencia/ABI y colisiones reales de ficheros en $PREFIX. Si falla se
+    # revierte el perfil y el prefijo no llega a tocarse.
+    helper=$(find_closure_helper) || {
+        note "falta termux-nix-closure.py; no se puede verificar el perfil"
+        return 1
+    }
+    local prev_snap=$STATE_DIR/.hook-prev.$$
+    local cur_paths=$STATE_DIR/.hook-cur.$$
+    : > "$prev_snap"
+    if [ -n "$prev" ] && [ -f "$prev/manifest.json" ]; then
+        "$py" "$helper" snapshot --manifest "$prev/manifest.json" \
+            --out "$prev_snap" || true
+    fi
+    list_profile_paths "$profile" > "$cur_paths"
+    if ! "$py" "$helper" verify --prefix "$PREFIX" \
+            --store "${NIX_STORE_DIR:-$NIX_ROOT/store}" \
+            --catalog "$CONF_DIR/catalog.tsv" \
+            --prev "$prev_snap" --candidates-file "$cur_paths"; then
+        note "transacción rechazada (conflictos/dependencias); se revierte el perfil"
+        rm -f "$prev_snap" "$cur_paths"
         local restored_target=''
         if [ -n "$prev" ] && restore_profile_to_target "$profile" "$prev"; then
             restored_target=$prev
         fi
         if [ -z "$restored_target" ]; then
-            # prev vacío o generación previa no encontrada/stale: volver a la
-            # generación anterior existente; si no hay ninguna, no borrar el
-            # enlace actual (evita dejar $PROFILE colgante).
             restored_target=$(restore_previous_generation "$profile" || true)
         fi
-        # Retirar la generación intermedia del padre solo si se restauró otra
-        # generación válida y distinta.
         if [ -n "$restored_target" ] && [ -n "$old_link" ]; then
             case "$old_link" in
                 /*) old_path=$old_link ;;
@@ -246,6 +310,9 @@ complete_closure() {
         fi
         return 1
     fi
+    rm -f "$prev_snap" "$cur_paths"
+
+    [ ${#missing[@]} -gt 0 ] || return 0
 
     # Un único generation visible: quitar enlaces intermedios creados por
     # esta transacción (el de la orden Nix padre y los del hijo), nunca los

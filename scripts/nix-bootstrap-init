@@ -196,7 +196,7 @@ install_termux_nix() {
         dir=$(dirname "$0")
     fi
     mkdir -p "$NIX_ROOT/bin"
-    for name in termux-nix termux-nix-activate termux-nix-bootstrap termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py; do
+    for name in termux-nix termux-nix-activate termux-nix-bootstrap termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py; do
         src=$dir/$name
         if [ ! -f "$src" ]; then
             [ "$name" = termux-nix ] && die "no existe --termux-nix: $src"

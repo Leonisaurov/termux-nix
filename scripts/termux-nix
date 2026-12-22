@@ -1326,193 +1326,38 @@ require_python3() {
 #     contra nuevo y nuevo contra nuevo, con versión).
 # Uso: verify_transaction <fichero-instalados-previos> <path-nuevo>...
 # El fichero lleva líneas nombre<TAB>versión<TAB>path.
+is_s2_package() { # pdir: S2 autónomo identificado por termux-s2
+    [ -n "$1" ] && [ -f "$1/nix-support/termux-s2" ]
+}
+
+closure_helper() {
+    local cand
+    for cand in "$NIX_ROOT/bin/termux-nix-closure.py" \
+                "$(dirname "$0")/termux-nix-closure.py" \
+                "$(dirname "$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")")/termux-nix-closure.py"; do
+        if [ -f "$cand" ]; then
+            printf '%s\n' "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
 verify_transaction() { # prev-installed-file new-path...
-    local prev_file=$1; shift
-    local -a argv=() p n v
-    while IFS=$'\t' read -r n v p; do
-        [ -n "$n" ] && argv+=("$n	$v	$p")
-    done < "$prev_file"
-    python3 - "${argv[@]}" --cands "$@" --catalog "$CATALOG" <<'PYEOF'
-import re, sys
-from pathlib import Path
-args = sys.argv[1:]
-sep = args.index('--cands')
-cat_at = args.index('--catalog')
-inst_args = args[:sep]
-cand_paths = args[sep+1:cat_at]
-catalog_path = args[cat_at+1] if cat_at+1 < len(args) else ''
-
-def order(c):
-    if c == '~': return -1
-    if not c or c.isdigit(): return 0
-    return ord(c) if c.isalpha() else ord(c) + 256
-def verrevcmp(a, b):
-    i = j = 0
-    while i < len(a) or j < len(b):
-        first = 0
-        while (i < len(a) and not a[i].isdigit()) or (j < len(b) and not b[j].isdigit()):
-            oa = order(a[i] if i < len(a) else ''); ob = order(b[j] if j < len(b) else '')
-            if oa != ob: return -1 if oa < ob else 1
-            i += 1; j += 1
-        while i < len(a) and a[i] == '0': i += 1
-        while j < len(b) and b[j] == '0': j += 1
-        while i < len(a) and j < len(b) and a[i].isdigit() and b[j].isdigit():
-            if not first and a[i] != b[j]: first = -1 if a[i] < b[j] else 1
-            i += 1; j += 1
-        if i < len(a) and a[i].isdigit(): return 1
-        if j < len(b) and b[j].isdigit(): return -1
-        if first: return first
-    return 0
-def split(v):
-    e = 0
-    if ':' in v:
-        h, _, r = v.partition(':')
-        if h.isdigit(): e, v = int(h), r
-    u, s, rev = v.rpartition('-')
-    return e, (u if s else v), (rev if s else '')
-def cmpv(a, b):
-    ea, ua, ra = split(a); eb, ub, rb = split(b)
-    return (ea > eb) - (ea < eb) or verrevcmp(ua, ub) or verrevcmp(ra, rb)
-def satisfies(ver, op, wanted):
-    if not op or not wanted: return True
-    c = cmpv(ver, wanted)
-    return {'<<': c < 0, '<': c <= 0, '<=': c <= 0, '=': c == 0,
-            '!=': c != 0, '<>': c != 0, '>=': c >= 0, '>>': c > 0, '>': c >= 0}.get(op, False)
-
-DEP = re.compile(r"([a-z0-9][a-z0-9+._-]*)(?::[a-z0-9-]+)?\s*(?:\((<<|<=|=|>=|>>|<>|<|>)\s*([^)]+)\))?")
-_field_cache = {}
-_meta_cache = {}
-def field(path, name):
-    key = (str(path), name)
-    if key in _field_cache: return _field_cache[key]
-    f = Path(path) / 'nix-support' / 'control' / name
-    groups = []
-    if f.is_file():
-        for tok in f.read_text(errors='replace').split(','):
-            alts = []
-            for alt in tok.split('|'):
-                m = DEP.match(alt.strip())
-                if m: alts.append((m.group(1), m.group(2), (m.group(3) or '').strip() or None))
-            if alts: groups.append(alts)
-    _field_cache[key] = groups
-    return groups
-
-def meta(path):
-    key = str(path)
-    if key in _meta_cache: return _meta_cache[key]
-    name = Path(path).name.split('-', 1)[-1]
-    ver = '0'
-    f = Path(path) / 'nix-support' / 'termux-meta'
-    if f.is_file():
-        for line in f.read_text(errors='replace').splitlines():
-            if line.startswith('pkg='): name = line[4:]
-            elif line.startswith('version='): ver = line[8:]
-    _meta_cache[key] = (name, ver)
-    return name, ver
-
-catalog = {}
-if catalog_path and Path(catalog_path).is_file():
-    for line in Path(catalog_path).read_text(errors='replace').splitlines():
-        parts = line.split('\t')
-        if len(parts) >= 2: catalog[parts[0]] = parts[1]
-
-class Entry:
-    pass
-
-def entry_of(path, name=None, ver=None):
-    e = Entry(); e.path = str(path)
-    mn, mv = meta(path)
-    e.name = name or mn; e.version = ver or mv
-    e.provides = {}
-    for group in field(path, 'provides'):
-        for n, _o, v in group:
-            # None = Provides sin versión: solo satisface deps sin
-            # restricción de versión (corrección R6 del crítico).
-            e.provides[n] = v
-    e.depends = field(path, 'depends') + field(path, 'pre-depends')
-    e.conflicts = field(path, 'conflicts') + field(path, 'breaks')
-    return e
-
-new_entries = []
-for cp in cand_paths:
-    if Path(cp).is_dir():
-        new_entries.append(entry_of(cp))
-# Universo = perfil FINAL de la transacción (los paths pasados por
-# --cands ya son el perfil resultante): una versión reemplazada no
-# está y no cuenta; una que permanece, sí (corrección R6).
-prev_by_path = {}
-for a in inst_args:
-    _n, _v, _p = a.split('\t')
-    prev_by_path[_p] = (_n, _v)
-universe = new_entries
-new_entries = [e for e in new_entries if e.path not in prev_by_path]
-
-errors = []
-def providers_of(depname):
-    for e in universe:
-        if e.name == depname: yield e, e.version
-        elif depname in e.provides: yield e, e.provides[depname]
-
-def alt_satisfied(dep, op, ver):
-    for _e, ever in providers_of(dep):
-        if ever is None:
-            if not op or not ver: return True
-            continue
-        if satisfies(ever, op, ver): return True
-    return False
-
-# Universo previo para no culpar a la tx de deps que ya venían rotas:
-# solo se rechaza si la dep queda insatisfecha ahora y lo nuevo o lo
-# satisfecho antes se ha movido (paquete nuevo o dependiente afectado).
-prev_universe = []
-for a in inst_args:
-    _n, _v, _p = a.split('\t')
-    if Path(_p).is_dir(): prev_universe.append(entry_of(_p, _n, _v))
-def alt_satisfied_in(dep, op, ver, univ):
-    for e in univ:
-        cands = []
-        if e.name == dep: cands.append(e.version)
-        if dep in e.provides: cands.append(e.provides[dep])
-        for ever in cands:
-            if ever is None:
-                if not op and not ver: return True
-            elif satisfies(ever, op, ver): return True
-    return False
-
-for e in universe:
-    is_new = e.path not in prev_by_path
-    for group in e.depends:
-        if any(alt_satisfied(d, o, v) for d, o, v in group):
-            continue
-        if not is_new and not any(
-                alt_satisfied_in(d, o, v, prev_universe) for d, o, v in group):
-            continue  # ya estaba insatisfecha antes de la tx
-        details = []
-        for d, o, v in group:
-            provs = [(pe.name, pv) for pe, pv in providers_of(d)]
-            if provs:
-                details.append(f"{d} ({o or ''} {v or ''}) presente: " +
-                                ", ".join(f"{n} {pv}" for n, pv in provs))
-            elif d in catalog:
-                details.append(f"{d} ({o or ''} {v or ''}) está en el catálogo ({catalog[d]}) pero no en la transacción")
-            else:
-                details.append(f"{d} ({o or ''} {v or ''}) sin proveedor en catálogo ni perfil")
-        errors.append(f"dependencia: {e.name} requiere " + "; ".join(details))
-
-new_paths_set = {e.path for e in new_entries}
-for owner in universe:
-    for group in owner.conflicts:
-        for d, o, v in group:
-            for target, tver in providers_of(d):
-                if target.path == owner.path: continue
-                if owner.path not in new_paths_set and target.path not in new_paths_set:
-                    continue
-                if (tver is None and not o and not v) or (tver is not None and satisfies(tver, o, v)):
-                    errors.append(f"conflicto: {owner.name} entra en conflicto con {target.name} {tver if tver is not None else '(sin versión)'} ({d} ({o or ''} {v or ''}))")
-for e in errors:
-    print(e, file=sys.stderr)
-sys.exit(1 if errors else 0)
-PYEOF
+    local prev_file=$1 helper tmp rc=0
+    shift
+    helper=$(closure_helper) \
+        || die "falta termux-nix-closure.py (reinstala/actualiza el bootstrap)"
+    tmp=$(mktemp "${STATE_DIR:-/tmp}/.tx-candidates.XXXXXX") \
+        || die "no se pudo crear temporal para verificar la transacción"
+    printf '%s\n' "$@" > "$tmp"
+    if ! python3 "$helper" verify --prefix "$PREFIX" \
+            --store "${NIX_ROOT:-$PREFIX/nix}/store" --catalog "$CATALOG" \
+            --prev "$prev_file" --candidates-file "$tmp"; then
+        rc=1
+    fi
+    rm -f "$tmp"
+    return "$rc"
 }
 
 # Revierte el perfil a la generación cuyo destino es target.
@@ -1569,6 +1414,9 @@ install_missing_closure() { # spec-path...
         done
     fi
     for spec in "$@"; do
+        # Un output S2 es autónomo: su cierre vive referenciado en el store y
+        # no se materializa como elementos S1 del perfil.
+        is_s2_package "$spec" && continue
         while IFS= read -r p; do
             case "$p" in
                 /*) [ -n "${in_profile[$p]:-}" ] || missing+=("$p") ;;
@@ -2673,10 +2521,14 @@ pkg_install_modern() {
     for p in "${_prev_paths[@]}" "${realized[@]}"; do
         [ -n "$p" ] && seen_paths[$p]=1
     done
-    if [ ${#realized[@]} -gt 0 ]; then
+    local -a closure_roots=()
+    for p in "${realized[@]}"; do
+        is_s2_package "$p" || closure_roots+=("$p")
+    done
+    if [ ${#closure_roots[@]} -gt 0 ]; then
         local closure=''
         closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
-            "${realized[@]}" 2>/dev/null || true)
+            "${closure_roots[@]}" 2>/dev/null || true)
         while IFS= read -r p; do
             [ -n "$p" ] || continue
             [ -n "${seen_paths[$p]:-}" ] && continue
@@ -2928,10 +2780,17 @@ pkg_upgrade_modern() {
     profile_load || true
     active=("${_PROFILE_PATHS[@]}")
     local -A seen_paths=()
-    for p in "${active[@]}"; do [ -n "$p" ] && seen_paths[$p]=1; done
+    local -a closure_roots=()
+    for p in "${active[@]}"; do
+        [ -n "$p" ] || continue
+        seen_paths[$p]=1
+        is_s2_package "$p" || closure_roots+=("$p")
+    done
     local closure=''
-    closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
-        "${active[@]}" 2>/dev/null || true)
+    if [ ${#closure_roots[@]} -gt 0 ]; then
+        closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
+            "${closure_roots[@]}" 2>/dev/null || true)
+    fi
     while IFS= read -r p; do
         [ -n "$p" ] || continue
         [ -n "${seen_paths[$p]:-}" ] && continue
@@ -3070,10 +2929,17 @@ pkg_reinstall_modern() {
         active=("${_PROFILE_PATHS[@]}")
         missing=()
         local -A seen_paths=()
-        for p in "${active[@]}"; do [ -n "$p" ] && seen_paths[$p]=1; done
+        local -a closure_roots=()
+        for p in "${active[@]}"; do
+            [ -n "$p" ] || continue
+            seen_paths[$p]=1
+            is_s2_package "$p" || closure_roots+=("$p")
+        done
         local closure=''
-        closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
-            "${active[@]}" 2>/dev/null || true)
+        if [ ${#closure_roots[@]} -gt 0 ]; then
+            closure=$(NIX_CONF_DIR="$CONF_DIR" nix_tool nix-store --query --requisites \
+                "${closure_roots[@]}" 2>/dev/null || true)
+        fi
         while IFS= read -r p; do
             [ -n "$p" ] || continue
             [ -n "${seen_paths[$p]:-}" ] && continue
