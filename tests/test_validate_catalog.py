@@ -68,6 +68,12 @@ def s2_binding(name: str, version: str = "1.0", arch: str = ARCH,
     }
 
 
+def recipe_binding(spec: dict, arch: str = ARCH):
+    if "bindings" in spec:
+        return (spec.get("bindings") or {}).get(arch)
+    return spec.get("binding")
+
+
 def s2_recipe_doc(name: str, version: str = "1.0", arch: str = ARCH,
                   binding: dict | None = None, **overrides) -> dict:
     binding = binding if binding is not None else s2_binding(name, version, arch)
@@ -753,14 +759,18 @@ class ValidateCatalogTests(unittest.TestCase):
         fx.add("octomap-static", version="1.10.1.1")
         for name, spec in sorted(recipe_doc["packages"].items()):
             # Los candidatos de receta sin binding también existen en el
-            # catálogo fixture; solo las entradas con binding publicado
-            # (verified-s2) se contrastan contra el índice.
-            if not spec.get("binding"):
+            # catálogo fixture; las entradas con binding publicado se
+            # contrastan contra el índice. Si un paquete de la receta no es
+            # canario, se añade con la versión de su binding.
+            binding = recipe_binding(spec, ARCH)
+            if not binding:
                 if name not in versions:
                     versions[name] = "1.0"
                     fx.add(name, version="1.0")
                 continue
-            binding = spec["binding"]
+            if name not in versions:
+                versions[name] = binding["version"]
+                fx.add(name, version=binding["version"])
             self.assertEqual(binding["version"], versions[name],
                              msg=f"versión canaria != binding {name}")
             fx.add_narinfo(binding["outPath"], binding["narHash"])
@@ -828,10 +838,10 @@ class ValidateCatalogTests(unittest.TestCase):
         fx.add("ripgrep", version="16.0.1")
         fx.add("zlib", version="1.4")
         for spec in recipe_doc["packages"].values():
-            if not spec.get("binding"):
+            binding = recipe_binding(spec, ARCH)
+            if not binding:
                 continue
-            fx.add_narinfo(spec["binding"]["outPath"],
-                           spec["binding"]["narHash"])
+            fx.add_narinfo(binding["outPath"], binding["narHash"])
         fx.write()
         rep_version = self.run_validator(
             "--s2-recipe", S2_RECIPE, expect=1)
@@ -847,10 +857,10 @@ class ValidateCatalogTests(unittest.TestCase):
         fx2.add("zlib", version="1.4",
                 output_path=store_path("otro", "1.4"))
         for spec in recipe_doc["packages"].values():
-            if not spec.get("binding"):
+            binding = recipe_binding(spec, ARCH)
+            if not binding:
                 continue
-            fx2.add_narinfo(spec["binding"]["outPath"],
-                            spec["binding"]["narHash"])
+            fx2.add_narinfo(binding["outPath"], binding["narHash"])
         fx2.write()
         cmd = ["python3", str(SCRIPT), "--arch", ARCH,
                "--checkpoint", str(fx2.checkpoint),
@@ -869,7 +879,8 @@ class ValidateCatalogTests(unittest.TestCase):
         fx3 = Fixture(self.dir / "narhash-manipulado")
         fx3.add("ripgrep", version="16.0.0")
         spec = recipe_doc["packages"]["ripgrep"]
-        fx3.add_narinfo(spec["binding"]["outPath"], nar_hash("manipulado"))
+        b3 = recipe_binding(spec, ARCH)
+        fx3.add_narinfo(b3["outPath"], nar_hash("manipulado"))
         fx3.write()
         cmd = ["python3", str(SCRIPT), "--arch", ARCH,
                "--checkpoint", str(fx3.checkpoint),
@@ -1028,12 +1039,13 @@ class ValidateCatalogTests(unittest.TestCase):
         fx = self.fx
         fx.add("ripgrep", version="16.0.0")
         spec = recipe_doc["packages"]["ripgrep"]
-        fx.add_narinfo(spec["binding"]["outPath"], spec["binding"]["narHash"])
+        b = recipe_binding(spec, ARCH)
+        fx.add_narinfo(b["outPath"], b["narHash"])
         fx.write()
         # Scripts falsificados: los sha256 de binding.scripts no coinciden.
         fake_dir = self.dir / "fake-scripts"
         fake_dir.mkdir()
-        for script_name in spec["binding"]["scripts"]:
+        for script_name in b["scripts"]:
             (fake_dir / script_name).write_text("tampered\n")
         rep = self.run_validator(
             "--s2-recipe", S2_RECIPE, "--only", "ripgrep",
@@ -1061,6 +1073,9 @@ class ValidateCatalogTests(unittest.TestCase):
 
     def test_s2_scripts_conjunto_canonico_desde_scripts_dir(self):
         recipe_doc = json.loads(S2_RECIPE.read_text())
+        for _spec in recipe_doc["packages"].values():
+            if "bindings" in _spec:
+                _spec["binding"] = _spec.pop("bindings")[ARCH]
         fx = self.fx
         fx.add("ripgrep", version="16.0.0")
         spec = recipe_doc["packages"]["ripgrep"]
@@ -1118,6 +1133,9 @@ class ValidateCatalogTests(unittest.TestCase):
 
     def test_s2_spec_hosttools_debe_ser_lista_y_coincidir(self):
         recipe_doc = json.loads(S2_RECIPE.read_text())
+        for _spec in recipe_doc["packages"].values():
+            if "bindings" in _spec:
+                _spec["binding"] = _spec.pop("bindings")[ARCH]
         fx = self.fx
         fx.add("ripgrep", version="16.0.0")
         spec = recipe_doc["packages"]["ripgrep"]
