@@ -1038,16 +1038,37 @@ def load_catalog_rows(path: Path, what: str) -> dict[str, tuple[str, str]]:
     return rows
 
 
+def load_permanent_failed(path: Path) -> set[str]:
+    """Nombres con fallo permanente declarado en catalog-failed-<arch>.tsv."""
+    names: set[str] = set()
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise PilotError(f"no se pudo leer fallidos {path}: {exc}") from exc
+    for line in lines:
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 4 and parts[0].strip() \
+                and parts[3].strip().startswith("permanent:"):
+            names.add(parts[0].strip())
+    return names
+
+
 def catalog_transition(plan_path: Path, previous_catalog: Path | None,
                        new_catalog: Path,
-                       previous_inventory: Path | None = None) -> dict:
+                       previous_inventory: Path | None = None,
+                       new_failed: Path | None = None) -> dict:
     """Decide si publicar el catálogo nuevo o conservar el firmado anterior.
 
     Durante una transición de snapshot, un lote parcial no puede quitar del
     catálogo público nombres del cierre que ya estaban publicados en la
     versión firmada anterior. En ese caso se conserva el snapshot anterior
     (catálogo + flake firmados) hasta que el nuevo cubra todos esos nombres;
-    si no hay catálogo previo, el primer catálogo parcial sí se publica.
+    si no hay catálogo previo, el primer catálogo parcial sí se publica. Los
+    nombres que ya fallaron de forma permanente en el snapshot nuevo no
+    bloquean la transición (no se puede servir su versión nueva y conservar
+    el snapshot viejo indefinidamente dejaría sin publicar el resto).
     """
     plan = load_json(Path(plan_path), "plan")
     if plan.get("schema") != 1:
@@ -1060,11 +1081,17 @@ def catalog_transition(plan_path: Path, previous_catalog: Path | None,
     if len(closure_names) != len(closure):
         raise PilotError("el plan contiene entradas de cierre inválidas o duplicadas")
     new_rows = load_catalog_rows(Path(new_catalog), "catálogo nuevo")
+    permanent = (load_permanent_failed(new_failed)
+                 if new_failed is not None and Path(new_failed).is_file()
+                 else set())
     missing: list[str] = []
+    failed_permanent_missing: list[str] = []
     preserved_backed = 0
     if previous_catalog is not None and Path(previous_catalog).is_file():
         prev_rows = load_catalog_rows(Path(previous_catalog), "catálogo previo")
-        missing = sorted((set(prev_rows) & closure_names) - set(new_rows))
+        raw_missing = sorted((set(prev_rows) & closure_names) - set(new_rows))
+        failed_permanent_missing = [n for n in raw_missing if n in permanent]
+        missing = [n for n in raw_missing if n not in permanent]
         if missing and previous_inventory is not None:
             inv = load_json(Path(previous_inventory), "inventario previo")
             arch = plan.get("arch")
@@ -1093,6 +1120,7 @@ def catalog_transition(plan_path: Path, previous_catalog: Path | None,
     return {
         "action": action,
         "missing_from_new": missing,
+        "failed_permanent_missing": failed_permanent_missing,
         "previous_catalog_present": previous_present,
         "previous_rows": prev_count,
         "new_rows": len(new_rows),
@@ -1151,6 +1179,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--previous-catalog", type=Path)
     p.add_argument("--new-catalog", required=True, type=Path)
     p.add_argument("--previous-inventory", type=Path)
+    p.add_argument("--new-failed", type=Path,
+                   help="fallidos del snapshot nuevo (permanentes no bloquean)")
     p.add_argument("--json", action="store_true")
 
     p = sub.add_parser("manifest", help="manifiesto combinado para build-catalog")
@@ -1222,7 +1252,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "catalog-transition":
             res = catalog_transition(args.plan, args.previous_catalog,
-                                     args.new_catalog, args.previous_inventory)
+                                     args.new_catalog, args.previous_inventory,
+                                     args.new_failed)
             print(json.dumps(res, indent=2, sort_keys=True) if args.json
                   else f"transición de catálogo: {res['action']} "
                        f"(previas={res['previous_rows']}, nuevas={res['new_rows']}, "

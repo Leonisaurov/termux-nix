@@ -597,6 +597,27 @@ class PilotTests(unittest.TestCase):
         res = rp.catalog_transition(plan_path, None, new)
         self.assertEqual(res["action"], "publish")
         self.assertFalse(res["previous_catalog_present"])
+        # Un fallo permanente del paquete ausente no bloquea la transición al
+        # snapshot nuevo (se publica aunque el nombre falte en el catálogo).
+        failed = self.root / "failed.tsv"
+        failed.write_text(
+            f"xapp\t2026-12-22T00:00:00Z\tx86_64\tpermanent:http-404\t"
+            f"1\t\tHTTP 404\n")
+        prev.write_text(
+            f"xapp\t{version}\t{prv_path}\n"
+            f"retirado\t1.0\t{PREFIX}/{'1'*32}-termux-retirado-x86_64\n")
+        new.write_text("")
+        res = rp.catalog_transition(plan_path, prev, new, inv, failed)
+        self.assertEqual(res["action"], "publish")
+        self.assertEqual(res["missing_from_new"], [])
+        self.assertEqual(res["failed_permanent_missing"], ["xapp"])
+        # Un fallo transitorio (no permanente) sí conserva el catálogo previo.
+        failed.write_text(
+            f"xapp\t2026-12-22T00:00:00Z\tx86_64\ttransient:timeout\t"
+            f"1\t2026-12-22T01:00:00Z\ttimeout\n")
+        res = rp.catalog_transition(plan_path, prev, new, inv, failed)
+        self.assertEqual(res["action"], "preserve")
+        self.assertEqual(res["missing_from_new"], ["xapp"])
 
     def test_catalog_transition_falla_cerrado_si_previo_sin_respaldo(self):
         plan, plan_path, manifest_path, done, drvs = self._manifest_and_done()

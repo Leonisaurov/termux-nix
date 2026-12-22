@@ -781,7 +781,8 @@ jobs:
           # completo) y se sigue avanzando el checkpoint/inventario.
           prev_cat="$prevdir/catalog-$src-$arch.tsv"
           transition_args=(--plan plan.json \
-            --new-catalog "repos/$src/catalog-$arch.tsv")
+            --new-catalog "repos/$src/catalog-$arch.tsv" \
+            --new-failed "out/catalog-failed-$arch.tsv")
           if [ -f "$prev_cat" ]; then
             [ -f "$prev_cat.sig" ] \
               || { echo "catálogo previo sin firma; se aborta" >&2; exit 1; }
