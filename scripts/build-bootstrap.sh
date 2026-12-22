@@ -84,7 +84,7 @@ EOF
 # Se retira después de activar: solo queda lo que el árbol real reemplazó.
 fake_tools=(bash sh dpkg-deb mkdir cp rm find head printf cat sed grep tar xz
              gzip env ls mv chmod touch install dirname basename sort cut
-             realpath readlink)
+             ln realpath readlink)
 mkdir -p "$PREFIX/bin"
 : > "$WORK/fake-links.tsv"
 for tool in "${fake_tools[@]}"; do

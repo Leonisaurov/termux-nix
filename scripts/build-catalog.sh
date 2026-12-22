@@ -858,6 +858,11 @@ for ((i = 0; i < batch_size; i++)); do
 done
 phase_mark realise
 echo "construidos ${#built_outputs[@]}/$batch_size (fallidos $(wc -l < "$work_dir/batch-failed.txt"))"
+if [ "$(wc -l < "$work_dir/batch-failed.txt")" -gt 0 ] \
+        && [ -s "$work_dir/batch-errors.log" ]; then
+  echo "== errores de construcción (cola)"
+  tail -n 80 "$work_dir/batch-errors.log"
+fi
 # Cierre completo de lo construido: outputs del lote, dependencias y .deb.
 if [ ${#built_outputs[@]} -gt 0 ]; then
   nix-store --query --requisites "${built_outputs[@]}" | sort -u \

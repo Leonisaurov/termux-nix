@@ -262,7 +262,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" /data/data
           for tool in bash sh dpkg-deb mkdir cp rm find head printf cat sed \
                       grep tar xz gzip env ls mv chmod touch awk cut sort uniq \
-                      basename dirname tr wc sha256sum realpath readlink; do
+                      basename dirname tr wc sha256sum ln realpath readlink; do
             src=$(type -P "$tool" || true)
             [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
           done
@@ -707,6 +707,7 @@ jobs:
             out/cache/**
             out/work/select-summary.json
             out/work/metrics-phases.tsv
+            out/work/batch-errors.log
             repos/${{ steps.cfg.outputs.source }}/catalog-${{ inputs.arch }}.tsv
             repos/${{ steps.cfg.outputs.source }}/catalog-${{ inputs.arch }}.tsv.sha256
 

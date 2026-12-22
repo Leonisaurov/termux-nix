@@ -231,38 +231,72 @@ def main(argv: list[str] | None = None) -> int:
     (args.out_dir / "facades.json").write_text(
         json.dumps(facades, sort_keys=True, separators=(",", ":")),
         encoding="utf-8")
-    recipe_versions = {int(subset[n].get("recipe_version", 1)) for n in batch}
-    if len(recipe_versions) > 1:
+    # Recetas presentes en los paquetes que se instancian de verdad (lote +
+    # deps no fachada). Si hay varias, el híbrido define importDebV* y elige
+    # por p.recipe_version; un solo builder global corrompería los outPaths
+    # de las deps de otra receta.
+    recipe_versions_set = {int(subset[n].get("recipe_version", 1))
+                           for n in actual_names}
+    bad = sorted(v for v in recipe_versions_set if v not in (1, 2, 3))
+    if bad:
         raise SystemExit(
-            "gen-batch-nix: lote con recetas mezcladas: "
-            f"{sorted(recipe_versions)} (reconvierte el manifiesto completo)")
-    recipe_version = next(iter(recipe_versions), 1)
-    if recipe_version not in (1, 2, 3):
-        raise SystemExit(
-            f"gen-batch-nix: recipe_version no soportado: {recipe_version}")
-    extract_block = (
-        "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
-        "            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\\n"
-        "              -maxdepth 1 -exec mv -t $out -- {} +\n"
-        "          fi"
-        if recipe_version in (2, 3) else
-        "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
-        "            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\n"
-        "            rm -rf $out/.deb/data/data/com.termux/files/usr\n"
-        "          fi"
-    )
-    nix = HYBRID_NIX.format(
+            f"gen-batch-nix: recipe_version no soportado: {bad}")
+    if not recipe_versions_set:
+        recipe_versions_set = {1}
+
+    def extract_for(rv):
+        return (
+            "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
+            "            find $out/.deb/data/data/com.termux/files/usr -mindepth 1 \\\n"
+            "              -maxdepth 1 -exec mv -t $out -- {} +\n"
+            "          fi"
+            if rv in (2, 3) else
+            "          if [ -d $out/.deb/data/data/com.termux/files/usr ]; then\n"
+            "            cp -a $out/.deb/data/data/com.termux/files/usr/. $out/\n"
+            "            rm -rf $out/.deb/data/data/com.termux/files/usr\n"
+            "          fi"
+        )
+    marker = ("          ${prefix}/bin/dpkg-deb -e ${deb} "
+              "$out/nix-support/control")
+    norm = gen._load_recipe_v3().normalization_block(args.prefix, 10)
+    base_nix = HYBRID_NIX.format(
         prefix=args.prefix,
         batch_names=" ".join(json.dumps(n) for n in batch),
         facade_list=" ".join(json.dumps(n) for n in sorted(facade_names)),
-    ).replace("__EXTRACT_BLOCK__", extract_block)
-    if recipe_version == 3:
-        marker = ("          ${prefix}/bin/dpkg-deb -e ${deb} "
-                  "$out/nix-support/control")
-        if marker not in nix:
-            raise SystemExit("gen-batch-nix: hybrid.nix sin línea de control")
-        norm = gen._load_recipe_v3().normalization_block(args.prefix, 10)
-        nix = nix.replace(marker, marker + "\n" + norm, 1)
+    )
+    if len(recipe_versions_set) == 1:
+        recipe_version = next(iter(recipe_versions_set))
+        nix = base_nix.replace("__EXTRACT_BLOCK__", extract_for(recipe_version))
+        if recipe_version == 3:
+            if marker not in nix:
+                raise SystemExit("gen-batch-nix: hybrid.nix sin línea de control")
+            nix = nix.replace(marker, marker + "\n" + norm, 1)
+    else:
+        start = base_nix.index("  importDeb = {")
+        end = base_nix.index("\n  built = ", start)
+        raw_block = base_nix[start:end]
+        blocks = []
+        for rv in sorted(recipe_versions_set):
+            b = raw_block.replace("__EXTRACT_BLOCK__", extract_for(rv))
+            b = b.replace("  importDeb = {", f"  importDebV{rv} = {{", 1)
+            if rv == 3:
+                if marker not in b:
+                    raise SystemExit("gen-batch-nix: bloque v3 sin control")
+                b = b.replace(marker, marker + "\n" + norm, 1)
+            blocks.append(b)
+        choose = (
+            "let rv = p.recipe_version or 1; in "
+            "if rv == 3 then importDebV3 p "
+            "else if rv == 2 then importDebV2 p "
+            "else if rv == 1 then importDebV1 p "
+            'else throw "recipe_version desconocida: ${toString rv}"')
+        built = (
+            "  built = builtins.mapAttrs (name: p:\n"
+            "    if builtins.elem name batchNames then (" + choose + ")\n"
+            "    else if builtins.elem name facadeNames then facadePkgs.${name}\n"
+            "    else (" + choose + ")) spec;\n"
+            "in\nbuilt\n")
+        nix = base_nix[:start] + "\n\n".join(blocks) + "\n" + built
     (args.out_dir / "hybrid.nix").write_text(nix, encoding="utf-8")
     summary = {
         "batch": len(batch),
