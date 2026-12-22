@@ -2564,3 +2564,22 @@ personales.
   `docs/evidence/m21-final-2026-12-21.md`.
 - **Evidencia**: `docs/evidence/m21-final-2026-12-21.json` y `.md`;
   `docs/releases/v0.3.0-m21.md`.
+
+### M21 (sesión 29, corte 2026-12-22): detección de política del resolvedor y publicación reanudable
+
+- **Implementado**: `policy_fingerprint` incluye
+  `system_virtual_dependencies` y `verification`/`usable_on_device`/`trust`;
+  `checkpoint-state` se publica al final (después del catálogo); 92 tests
+  focalizados OK.
+- **Validado en CI** (`docs/evidence/m21-resume-2026-12-22.json`):
+  - `repo-sync` `50943381090`: detectó deriva real de TUR
+    (`snapshot f408bcea…`), reutilizó 1043 paths, construyó 20 paquetes
+    (36 NAR nuevos), publicó y Pages verificó 777/777 paths con firmas;
+    `pending_active=104`, `sync_complete=false`.
+  - `repo-sync` `50946685000`: seleccionado por `pendientes activos=104`,
+    reutilizó 1079 paths (0 descartados), construyó 20 paquetes (25 NAR
+    nuevos), verificó 802/802 paths; `pending_active=84`.
+  - Ambos terminaron `success` con publish→Pages→verify y `detect-next`
+    seleccionando el lote siguiente; publicación reanudable demostrada.
+- **Pendiente**: drenar 84 paquetes activos de TUR x86_64; B6 sigue
+  desconectado.

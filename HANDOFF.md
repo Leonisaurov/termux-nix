@@ -1251,6 +1251,13 @@ guía web: `site/index.html`
   del catálogo) para que una interrupción de subida nunca deje
   `sync_complete` con catálogo viejo.
 - **Probado en local**: 92 tests focalizados OK (20 de `test_repo_sync`).
-- **Pendiente de validar en CI**: run `repo-sync` `publish=true` sobre TUR
-  x86_64 cerrado (debe reconstruir 0 y refrescar huella), luego actualizar
-  evidencia; B6 sigue bloqueado por teléfono desconectado.
+- **Validado en CI** (`docs/evidence/m21-resume-2026-12-22.json`):
+  - `50943381090`: deriva real de TUR (`snapshot f408bcea…`), 1043
+    paths reutilizados, 20 paquetes / 36 NAR nuevos, 777/777 paths
+    verificados en Pages, `pending_active=104`, `sync_complete=false`.
+  - `50946685000`: reanudación independiente, 1079 paths reutilizados
+    (0 descartados), 20 paquetes / 25 NAR nuevos, 802/802 paths
+    verificados, `pending_active=84`.
+- **Pendiente**: drenar los 84 paquetes activos de TUR x86_64 con lotes
+  acotados (`repo-sync` ya los selecciona por `pendientes activos=84`);
+  B6 sigue bloqueado por teléfono desconectado.

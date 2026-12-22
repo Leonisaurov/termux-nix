@@ -3985,6 +3985,24 @@ remoto (`result/bin/hello`) funcionan.
   detección marcará las 18 entradas publicadas como `política/receta
   distinta` una sola vez; los lotes acotados refrescarán el estado sin
   reconstruir paquetes (reutilización por inventario/checkpoint).
-- **Siguiente paso**: validar en CI un `repo-sync` `publish=true` sobre
-  TUR x86_64 cerrado (0 reconstrucciones) y verificar Pages/NAR; teléfono
-  físico B6 sigue desconectado (`tx: no hay dispositivo adb online`).
+- **Validado en CI (publicación real y reanudación)**:
+  - `repo-sync` `50943381090` (head `6502589`, TUR x86_64, `publish=true`):
+    detectó deriva real de TUR (`snapshot f408bcea…`, índice
+    `c2f6a6ea…`), reutilizó 1043 paths previos, construyó 20 paquetes
+    (36 NAR nuevos sobre 741), publicó 12 metadatos, desplegó Pages y
+    verificó **777/777** paths con firmas válidas; estado firmado
+    `done_closure=540`, `pending_active=104`, `sync_complete=false`.
+  - `detect-next` del mismo run seleccionó TUR como `changed` por
+    `pendientes activos=104`.
+  - `repo-sync` `50946685000` (dos ejecuciones independientes): reutilizó
+    1079 paths (0 descartados), construyó otros 20 paquetes (25 NAR
+    nuevos sobre 777), publicó, desplegó Pages y verificó **802/802**
+    paths; estado firmado `done_closure=560`, `pending_active=84`.
+    Prueba de reanudación sin reconstruir lo ya hecho y de publicación
+    coherente (catálogo+estado al final, Pages+NAR 206 antes del siguiente
+    lote).
+  - Evidencia: `docs/evidence/m21-resume-2026-12-22.json`.
+- **Pendiente**: TUR x86_64 tiene 84 paquetes activos sobre el nuevo
+  snapshot (drenar con lotes acotados; `sync_complete=false` correcto).
+  Teléfono físico B6 sigue desconectado (`tx: no hay dispositivo adb
+  online`).

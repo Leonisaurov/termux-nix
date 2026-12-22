@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-22T02:05:00Z",
+  "product": "M21 repo-sync incremental y publicación reanudable",
+  "source": "termux-tur",
+  "arch": "x86_64",
+  "snapshot": "f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560",
+  "upstream_index_sha256": "c2f6a6eacd325f56efa5185a692f3596e5ba4ae130847228a6e7eba5c8afbbd3",
+  "policy_fingerprint": "83c3105c12730cab77f0c43eda6b344952df7a155ce8e718d4072130c502d6a3",
+  "dependency_fingerprint": "197c25d22b653864f58d217c50caabeca1eb613c5f43ab98bdea0e1d972adb9a",
+  "runs": [
+    {
+      "id": 50943381090,
+      "head": "6502589",
+      "conclusion": "success",
+      "detection": {
+        "status": "changed",
+        "reasons": ["política/receta distinta", "snapshot upstream distinto", "índice upstream distinto", "dependencias cruzadas cambiadas"],
+        "selected": 1
+      },
+      "build": {
+        "kept_from_prev_paths": 1043,
+        "dropped_prev": 165,
+        "built_packages": 20,
+        "failed": 0,
+        "done_closure": 540,
+        "plan_closure": 644,
+        "pending_active": 104,
+        "sync_complete": false
+      },
+      "publish": {
+        "narinfos_prev": 741,
+        "narinfos_new": 36,
+        "narinfos_total": 777,
+        "catalog_rows": 540,
+        "inventory_paths": 777,
+        "remote_metadata_signatures_ok": true
+      },
+      "pages": {
+        "deployed": true,
+        "verify_signature_ok": true,
+        "nars_checked": 777,
+        "nars_bad": []
+      },
+      "next_detection": {
+        "status": "changed",
+        "reasons": ["pendientes activos=104"],
+        "selected": 1
+      }
+    },
+    {
+      "id": 50946685000,
+      "head": "6502589",
+      "conclusion": "success",
+      "detection": {
+        "status": "changed",
+        "reasons": ["pendientes activos=104"],
+        "selected": 1
+      },
+      "build": {
+        "kept_from_prev_paths": 1079,
+        "dropped_prev": 0,
+        "built_packages": 20,
+        "failed": 0,
+        "done_closure": 560,
+        "plan_closure": 644,
+        "pending_active": 84,
+        "sync_complete": false
+      },
+      "publish": {
+        "narinfos_prev": 777,
+        "narinfos_new": 25,
+        "narinfos_total": 802,
+        "catalog_rows": 560,
+        "inventory_paths": 802,
+        "remote_metadata_signatures_ok": true
+      },
+      "pages": {
+        "deployed": true,
+        "verify_signature_ok": true,
+        "nars_checked": 802,
+        "nars_bad": []
+      },
+      "next_detection": {
+        "status": "changed",
+        "reasons": ["pendientes activos=84"],
+        "selected": 1
+      }
+    }
+  ],
+  "state_signature": {
+    "asset": "checkpoint-state-termux-tur-x86_64.json",
+    "sig_ok": true,
+    "last_run": {
+      "batch_size": 20,
+      "built": 20,
+      "export_bytes": 750657605,
+      "failed": 0
+    },
+    "last_sync_at": "2026-12-22T01:46:07Z",
+    "failed_active": 0,
+    "failed_permanent": 0,
+    "failed_recoverable": 0,
+    "retry_due": 0,
+    "next_retry_at": ""
+  },
+  "local_tests": {
+    "command": "python3 -m unittest tests.test_repo_sync tests.test_pilot_checkpoint tests.test_catalog_checkpoint tests.test_failure_policy tests.test_repo_pilot tests.test_pacman_compare",
+    "result": "92 tests OK"
+  },
+  "notes": [
+    "El snapshot upstream f408bcea provino de un cambio real de TUR; la publicación reanudable reutilizó el checkpoint previo y solo subió los NAR nuevos de cada lote.",
+    "TUR x86_64 queda con 84 paquetes pendientes activos sobre el nuevo snapshot y sync_complete=false; la siguiente detección los selecciona (sin marcar completo con trabajo pendiente).",
+    "Teléfono físico aarch64 B6 sigue desconectado; M21 continúa validado funcionalmente en matriz equivalente, no en teléfono."
+  ]
+}
