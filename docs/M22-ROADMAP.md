@@ -158,3 +158,21 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
   OK (21 nuevos de P0.3); `bash -n` OK.
 - **Siguiente**: P0.4 gate fresco CI (AVD x86_64 y MicroVM aarch64) con
   bootstrap firmado real y release correctiva `v0.3.1-m21`.
+
+### Cierre de sesión 2026-12-22 — traspaso
+
+- **Base Git**: `main` = `origin/main` = `9f63474`, árbol limpio; sin CI en
+  curso ni en cola; `lint` `50983430733` success.
+- **P0.4**: **no implementado**. Solo auditoría de infraestructura y diseño
+  documentado en `docs/M22-AGENT-HANDOFF.md` (§4): HOME aislado, `pkg install
+  hello` primero, mantenimiento Python/dpkg, update/upgrade/perfil/rollback,
+  vuelta a APT con `termux-nix-bootstrap rollback --yes`, reinstalación
+  fresca, controles negativos reales y MicroVM aarch64 con entorno base
+  (sin `prepare-nix-rootfs.py`).
+- **Release**: `v0.3.1-m21` sigue **sin publicar**; `v0.3.0-m21`,
+  `v0.3.0-m21-rc2`, pins, snapshots y cachés intactos.
+- **Traspaso**: `docs/M22-AGENT-HANDOFF.md` contiene estado Git/worktrees,
+  completado vs abierto, decisiones, pruebas/RUN_ID, hallazgos, bloqueos,
+  artefactos y próximos pasos ordenados.
+- **Nuevas incidencias del teléfono físico**: llegarán en documento maestro
+  complementario; no se abordan en este cierre.

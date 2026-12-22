@@ -1351,3 +1351,23 @@ guía web: `site/index.html`
 - **Siguiente**: P0.4 gate fresco (AVD x86_64 + MicroVM aarch64) sobre
   bootstrap firmado real, release correctiva `v0.3.1-m21`, y continuar
   P1 S2/M22.2–M22.7.
+
+### Traspaso a agente sucesor (cierre 2026-12-22)
+
+- **Estado**: `main` limpio y sincronizado en `9f63474` (`= origin/main`);
+  sin cambios pendientes de commit ni transacciones abiertas. Sin CI en curso
+  ni en cola. `lint` `50983430733` success sobre `9f63474`; `flake-eval`
+  `50981301551` y `s2-package` `50981301583` success sobre `f2fd43c`.
+- **Hecho en esta sesión**: solo auditoría de infraestructura para P0.4 y
+  cierre documental; **no** se implementó P0.4, **no** se publicó
+  `v0.3.1-m21` y no se tocaron releases/pins/snapshots/cachés.
+- **Traspaso completo**: `docs/M22-AGENT-HANDOFF.md` (estado Git/worktrees,
+  objetivos abiertos, decisiones, diseño P0.4, hallazgos, bloqueos, próximos
+  pasos y comandos).
+- **Trabajo experimental/con ramas**: worktrees preexistentes conservados
+  intactos (varios con cambios sin commit; ver inventario en el traspaso).
+- **Siguiente**: P0.4 (`ci/android-fresh-p0.sh`, modo `freshp0`, workflow
+  `p0-fresh-gate.yml`, tests estáticos) → bootstrap firmado `v0.3.1-m21` con
+  autorización del usuario → gate fresco → retomar M22.2 P1 y M22.3–M22.7.
+  Nuevas incidencias del teléfono físico llegarán en documento maestro
+  complementario; no resolverlas desde este traspaso.

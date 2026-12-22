@@ -4135,3 +4135,25 @@ remoto (`result/bin/hello`) funcionan.
   `s2m22`; corregido en `16ef8ba`, 42 tests OK.
 - **Siguiente**: P0.4 gate fresco CI sobre bootstrap firmado real; después
   release correctiva `v0.3.1-m21` y retomar M22.2 P1/M22.3–M22.7.
+
+### M22 — cierre y traspaso (sesión 31, 2026-12-22)
+
+- **Objetivo**: detener ordenadamente el desarrollo y dejar el proyecto
+  reanudable desde contexto vacío.
+- **Comprobaciones**: `git status` limpio; `HEAD` = `origin/main` =
+  `9f6347498f245bca44b1e7556c8ee0d5ad66d29f`; sin cambios sin commit en
+  `main`; worktrees/ramas existentes conservados; `gh run list` sin runs
+  `in_progress`/`queued`.
+- **CI relevante**: `lint` `50983430733` success sobre `9f63474`;
+  `flake-eval` `50981301551` y `s2-package` `50981301583` success sobre
+  `f2fd43c`; `catalog` `50981301534` success.
+- **Implementado**: ninguno (no se inició P0.4). Solo auditoría de
+  infraestructura (android-full.sh, workflow android-emulator, MicroVM
+  aarch64, motor de mantenimiento/bootstrap) y documentación de traspaso.
+- **Documentos**: `docs/M22-AGENT-HANDOFF.md` (nuevo), actualización de
+  `HANDOFF.md`, `PROGRESS.md` y `docs/M22-ROADMAP.md`.
+- **Sin publicaciones**: `v0.3.0-m21`, `v0.3.0-m21-rc2`, tags `nar-*`, pins,
+  snapshots y cachés firmadas intactos. `v0.3.1-m21` sigue sin publicar.
+- **Siguiente**: P0.4 gate fresco en CI (AVD x86_64 + MicroVM aarch64) sobre
+  bootstrap firmado real; luego `v0.3.1-m21` con autorización y retomar
+  M22.2 P1/M22.3–M22.7. Ver `docs/M22-AGENT-HANDOFF.md` §10–§11.
