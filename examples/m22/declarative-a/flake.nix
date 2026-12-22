@@ -2,7 +2,7 @@
   description = "M22.3 proyecto declarativo A (termux multiarch + termuxpkgs + s2-zlib 1.4)";
 
   inputs = {
-    termux.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-374117aea1b7557af6810c211a8f4d1c6e05e9726495f82be74482c4a4a75700.tar.gz";
+    termux.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-e4531ccf032c23b910cbc0e932ccc59e99d2a65968fcc66a13405745d5575698.tar.gz";
     nixpkgs.follows = "termux";
   };
 

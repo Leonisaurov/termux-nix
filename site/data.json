@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-22T00:31:17Z",
+  "generated_at": "2026-12-22T23:50:51Z",
   "repository": "Leonisaurov/termux-nix",
   "repository_url": "https://github.com/Leonisaurov/termux-nix",
   "pages_url": "https://leonisaurov.github.io/termux-nix/",
@@ -32,11 +32,11 @@
       "catalog": {
         "apt_packages": 3064,
         "catalog_rows": 3067,
-        "flake_exposed": 2687,
-        "narinfos": 5347,
-        "generated": "2026-12-20T06:20:58Z",
+        "flake_exposed": 3063,
+        "narinfos": 6637,
+        "generated": "2026-12-22T23:39:18Z",
         "flake_generated": "2026-12-19T00:22:02Z",
-        "snapshot": "018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a",
+        "snapshot": "19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d",
         "substituter": "https://leonisaurov.github.io/termux-nix/cache/x86_64",
         "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw="
       }
@@ -54,11 +54,11 @@
       "catalog": {
         "apt_packages": 3069,
         "catalog_rows": 3072,
-        "flake_exposed": 2916,
-        "narinfos": 5008,
-        "generated": "2026-12-19T09:10:24Z",
+        "flake_exposed": 2928,
+        "narinfos": 6320,
+        "generated": "2026-12-22T23:47:53Z",
         "flake_generated": "2026-12-17T10:46:33Z",
-        "snapshot": "9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb",
+        "snapshot": "33dcb7a7faebb28f1b92b6fb349b6e03a8ed298f58d8ebcc9d37099ef20d6094",
         "substituter": "https://leonisaurov.github.io/termux-nix/cache/aarch64",
         "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw="
       }
@@ -78,21 +78,125 @@
   ],
   "counts": {
     "templates": 10,
-    "s2_verified": 2
+    "s2_verified": 24
   },
   "s2": {
     "verified": {
       "x86_64": [
+        "s2-brotli",
+        "s2-dos2unix",
+        "s2-libandroid-support",
+        "s2-libbz2",
+        "s2-libexpat",
+        "s2-libffi",
+        "s2-liblzma",
+        "s2-pigz",
         "s2-ripgrep",
+        "s2-sl",
+        "s2-zip",
         "s2-zlib"
       ],
-      "aarch64": []
+      "aarch64": [
+        "s2-brotli",
+        "s2-dos2unix",
+        "s2-libandroid-support",
+        "s2-libbz2",
+        "s2-libexpat",
+        "s2-libffi",
+        "s2-liblzma",
+        "s2-pigz",
+        "s2-ripgrep",
+        "s2-sl",
+        "s2-zip",
+        "s2-zlib"
+      ]
     },
     "packages": {
+      "s2-brotli": {
+        "origin": "brotli",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-dos2unix": {
+        "origin": "dos2unix",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-libandroid-support": {
+        "origin": "libandroid-support",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-libbz2": {
+        "origin": "libbz2",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-libexpat": {
+        "origin": "libexpat",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-libffi": {
+        "origin": "libffi",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-liblzma": {
+        "origin": "liblzma",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-pigz": {
+        "origin": "pigz",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
       "s2-ripgrep": {
         "origin": "ripgrep",
         "class": "autonomous",
         "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-sl": {
+        "origin": "sl",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
+          "x86_64"
+        ]
+      },
+      "s2-zip": {
+        "origin": "zip",
+        "class": "autonomous",
+        "arches": [
+          "aarch64",
           "x86_64"
         ]
       },
@@ -100,19 +204,20 @@
         "origin": "zlib",
         "class": "autonomous",
         "arches": [
+          "aarch64",
           "x86_64"
         ]
       }
     }
   },
   "remote_flake": {
-    "id": "e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561",
-    "id_short": "e7b066473661",
-    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561.tar.gz",
-    "sha256": "9defbee525d82edbf42c648e00e4baac681352b11c6d208af366792159bf692c",
-    "nar_hash": "sha256-FqU5456HpzOKmygVYCWXhyl/0dkeVYPtzafEFcdLRHM=",
-    "size": 1272,
-    "generated": "2026-12-20T06:20:58Z",
+    "id": "e4531ccf032c23b910cbc0e932ccc59e99d2a65968fcc66a13405745d5575698",
+    "id_short": "e4531ccf032c",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-e4531ccf032c23b910cbc0e932ccc59e99d2a65968fcc66a13405745d5575698.tar.gz",
+    "sha256": "6d0dcb6b06f536f460e0429185c5aeb6fad540056bba0f8f7eb46c651b4312a5",
+    "nar_hash": "sha256-Ao5wWmL0K/u71W9ew4X949G3IXCy4NX/gTpwrdynMWM=",
+    "size": 1288,
+    "generated": "2026-12-22T23:47:53Z",
     "latest_url": "https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/latest.json",
     "source": "latest.json"
   },
@@ -122,20 +227,20 @@
     "page_4k": "Validado",
     "page_16k": "Experimental (APK oficial pendiente upstream)",
     "s1": "Predeterminado",
-    "s2_x86_64": "s2-ripgrep, s2-zlib",
-    "s2_aarch64": "ninguno",
+    "s2_x86_64": "s2-brotli, s2-dos2unix, s2-libandroid-support, s2-libbz2, s2-libexpat, s2-libffi, s2-liblzma, s2-pigz, s2-ripgrep, s2-sl, s2-zip, s2-zlib",
+    "s2_aarch64": "s2-brotli, s2-dos2unix, s2-libandroid-support, s2-libbz2, s2-libexpat, s2-libffi, s2-liblzma, s2-pigz, s2-ripgrep, s2-sl, s2-zip, s2-zlib",
     "templates_validation": "Plantillas publicadas validadas en AVD x86_64; aarch64 y 16 KiB pendientes",
     "catalog_note": "Estar expuesto en el flake no implica que el paquete se haya ejecutado individualmente en Android"
   },
   "summary": {
     "architectures": "x86_64, aarch64",
     "templates": "default, cxx, autotools, cmake, meson, python, rust, go, node, java",
-    "s2_x86_64": "s2-ripgrep, s2-zlib",
-    "s2_aarch64": "ninguno",
+    "s2_x86_64": "s2-brotli, s2-dos2unix, s2-libandroid-support, s2-libbz2, s2-libexpat, s2-libffi, s2-liblzma, s2-pigz, s2-ripgrep, s2-sl, s2-zip, s2-zlib",
+    "s2_aarch64": "s2-brotli, s2-dos2unix, s2-libandroid-support, s2-libbz2, s2-libexpat, s2-libffi, s2-liblzma, s2-pigz, s2-ripgrep, s2-sl, s2-zip, s2-zlib",
     "catalog_x86_64": 3064,
     "catalog_aarch64": 3069,
-    "flake_x86_64": 2687,
-    "flake_aarch64": 2916,
+    "flake_x86_64": 3063,
+    "flake_aarch64": 2928,
     "bootstrap_x86_64": "109 MB",
     "bootstrap_aarch64": "107 MB"
   }
