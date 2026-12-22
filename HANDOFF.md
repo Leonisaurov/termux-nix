@@ -1332,6 +1332,22 @@ guía web: `site/index.html`
   volver a APT; `scripts/audit-maintenance.py`; empaquetado en bootstrap.
 - **Pruebas**: 160 tests OK (`test_audit_maintenance`, `test_activation`,
   `test_bootstrap_switch`, `test_native_ux`); `py_compile` y `bash -n` OK.
-- **Pendiente**: P0.2 (conflictos cierre/prefijo y rollback coherente), P0.3
-  (bootstrap prepare/rollback/exchange), P0.4 (gate fresco CI) y release
+- **Pendiente**: P0.4 (gate fresco CI) y release
   `v0.3.1-m21`; después retomar P1/M22.3–M22.7.
+
+### M22 P0.2/P0.3 (sesión 31): cierre S1/S2 y bootstrap recuperable
+
+- **P0.2 (commit `a00fc50`)**: `scripts/termux-nix-closure.py` resuelve
+  dependencias/Conflicts/Breaks/versión/ABI/procedencia/colisiones de
+  `$PREFIX` filtrando S2; `termux-nix`, hook de perfil y motor de activación
+  comparten el verificador y revierten perfil/generación ante rechazo; S2
+  no se materializa en `$PREFIX` ni se añade al cierre S1. 145 tests OK.
+- **P0.3 (commit `0f6bdf8`)**: `scripts/termux-nix-bootstrap` con staging
+  `mktemp`, límites de espacio, rechazo de tipos especiales y saneo de
+  setuid/setgid, journal/rescue privados, swap `mv` con recuperación,
+  reversión coherente y `cleanup --dest DIR --yes` protegido (activo, HOME,
+  respaldo APT/old_prefix). 62 tests OK.
+- **CI**: `lint` corregido al alinear fixtures con modo `s2m22` (`16ef8ba`).
+- **Siguiente**: P0.4 gate fresco (AVD x86_64 + MicroVM aarch64) sobre
+  bootstrap firmado real, release correctiva `v0.3.1-m21`, y continuar
+  P1 S2/M22.2–M22.7.

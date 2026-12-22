@@ -4115,3 +4115,23 @@ remoto (`result/bin/hello`) funcionan.
 - **Limitación**: auditoría masiva offline del catálogo pendiente de store/NAR
   completo; shellcheck se valida en CI `lint`.
 - **Siguiente**: P0.2 resolución común de cierre/conflictos; P0.3 bootstrap.
+
+### M22 P0.2/P0.3 (sesión 31): cierre común S1/S2 y bootstrap seguro
+
+- **P0.2** (`a00fc50`): `scripts/termux-nix-closure.py` (`verify`/`snapshot`)
+  comprueba dependencias con planes previos, Conflicts/Breaks,
+  versión/procedencia/ABI y colisiones de ficheros en `$PREFIX`, filtrando
+  S2. Integrado en `termux-nix`, hook de perfil y motor de activación
+  (Python y bash); el rechazo revierte perfil/generación sin tocar prefijo;
+  `pkg` omite roots S2 del cierre S1. 145 tests OK en
+  `test_m13_profile`/`test_activation`.
+- **P0.3** (`0f6bdf8`): bootstrap con staging `mktemp`/trap, comprobación de
+  espacio, rechazo de tipos especiales y saneo setuid/setgid, journal 600 y
+  estado 700, rescue 700 sin `sed`, `mv` estable con recuperación, reversión
+  y fase `reverted` coherentes, rollback con journal en prefijo inactivo y
+  `cleanup --dest DIR --yes` protegido. 62 tests OK en
+  `test_bootstrap_prefix`/`test_bootstrap_switch`.
+- **CI**: corrida `50973879759` falló `lint` por fixtures que no incluían
+  `s2m22`; corregido en `16ef8ba`, 42 tests OK.
+- **Siguiente**: P0.4 gate fresco CI sobre bootstrap firmado real; después
+  release correctiva `v0.3.1-m21` y retomar M22.2 P1/M22.3–M22.7.

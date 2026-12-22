@@ -122,3 +122,39 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
 - **Pruebas**: 160 tests locales OK; `py_compile`/`bash -n` OK.
 - **Siguiente**: P0.2 (cierre/conflictos y rollback perfil+prefijo) y P0.3
   (bootstrap prepare/rollback/exchange).
+
+### P0.2 — resolución común de cierre S1/S2 (commit `a00fc50`)
+
+- **Implementado**: `scripts/termux-nix-closure.py` (`verify`/`snapshot`)
+  verifica dependencias Debian con planes previos, Conflicts/Breaks,
+  múltiples versiones/procedencia/ABI del mismo paquete S1 y colisiones
+  reales de ficheros/symlinks-a-dir en `$PREFIX` entre store paths; filtra
+  S2 (`nix-support/termux-s2`). `termux-nix::verify_transaction`, hook de
+  perfil y motor `termux-nix-activate` (Python y fallback bash) usan el
+  mismo criterio; `pkg` no materializa roots S2 ni los añade al cierre S1;
+  el hook verifica antes de activar y revierte perfil/generación si falla.
+  El helper se empaqueta en bootstrap/init.
+- **Pruebas**: 145 tests `test_m13_profile` + `test_activation` OK; nuevos
+  casos de colisión con rollback, versión/ABI/procedencia, dependencia
+  incumplida, S2 en perfil sin prefijo/cierre y no materialización S2.
+- **Limitación**: shellcheck se valida en CI `lint`; sin store/NAR local
+  completo para auditoría masiva.
+
+### P0.3 — bootstrap seguro y recuperable (commit `0f6bdf8`)
+
+- **Implementado** en `scripts/termux-nix-bootstrap`: staging con
+  `mktemp -d` y trap de limpieza; rechazo de `DEST == PREFIX`, symlinks y
+  destino existente; comprobación de espacio (`df -Pk`, reserva) antes de
+  descargar/extraer; rechazo de fifos/dispositivos/sockets y retirada de
+  setuid/setgid en staging; journal/estado 700 y journal/rescue 600/700;
+  rescate generado sin `sed`; `mv` estable fuera de ambos prefijos con
+  recuperación ante fallo/señal; si falla `verify_prefix`, revierte y solo
+  marca `phase=reverted` si la reversión tuvo éxito, dejando el journal en
+  el prefijo inactivo; `cmd_rollback` actualiza el journal en el prefijo
+  nuevo inactivo y no contamina el prefijo APT; nuevo subcomando
+  `cleanup --dest DIR --yes` que rechaza prefijo activo, HOME/su ancestro,
+  `old_prefix` del journal (respaldo APT), rutas no-prefijo y symlinks.
+- **Pruebas**: 62 tests `test_bootstrap_prefix` + `test_bootstrap_switch`
+  OK (21 nuevos de P0.3); `bash -n` OK.
+- **Siguiente**: P0.4 gate fresco CI (AVD x86_64 y MicroVM aarch64) con
+  bootstrap firmado real y release correctiva `v0.3.1-m21`.
