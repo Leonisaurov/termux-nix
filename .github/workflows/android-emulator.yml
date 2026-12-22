@@ -66,9 +66,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | m22bench | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, m22decl, remote, canaries, repofull, m21migration, freshp0, p0migrate]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, m22decl, m22bench, remote, canaries, repofull, m21migration, freshp0, p0migrate]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -116,7 +116,7 @@ on:
         default: 4k
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | m22bench | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
         type: string
         default: smoke
         required: false
@@ -300,6 +300,14 @@ jobs:
           fi
           if [ "$MODE" = m22decl ] && [ "$TERMUX_APK_SOURCE" != release ]; then
             echo "FAIL: mode=m22decl exige termux_apk_source=release" >&2
+            exit 2
+          fi
+          if [ "$MODE" = m22bench ] && [ "$PAGE_SIZE" != 4k ]; then
+            echo "FAIL: mode=m22bench exige page_size=4k (x86_64 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = m22bench ] && [ "$TERMUX_APK_SOURCE" != release ]; then
+            echo "FAIL: mode=m22bench exige termux_apk_source=release" >&2
             exit 2
           fi
           if [ "$MODE" = freshp0 ] && [ "$PAGE_SIZE" != 4k ]; then
@@ -1082,6 +1090,28 @@ jobs:
           [ "$s2_pass" -ge 60 ] || {
             echo "FAIL: mode s2m22 PASS=$s2_pass (<60)" >&2; exit 1; }
 
+      - name: Run M22.5 3-rep benchmark inside Termux
+        if: inputs.mode == 'm22bench'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          [ -f ci/android-m22-bench.sh ] || {
+            echo "modo m22bench: falta ci/android-m22-bench.sh" >&2; exit 1; }
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            files/usr/bin/bash files/home/android-m22-bench.sh \
+            | tee "$RUNNER_TEMP/m22bench.log"
+          grep -Eq '^RESULTADO: BENCH FAILS=0$' "$RUNNER_TEMP/m22bench.log"
+
       - name: Run M22.3/M22.4 declarative gate inside Termux
         if: inputs.mode == 'm22decl'
         env:
@@ -1520,6 +1550,7 @@ jobs:
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/s2m22.log
             ${{ runner.temp }}/m22decl.log
+            ${{ runner.temp }}/m22bench.log
             ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/canaries.log
             ${{ runner.temp }}/repofull.log
