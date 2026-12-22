@@ -1,0 +1,38 @@
+{
+  "hostTools": {
+    "patchelf": {
+      "artifactSha256": "38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667",
+      "artifactUrl": "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz",
+      "binarySha256": "3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56",
+      "path": "/data/data/com.termux/files/usr/host-tools/patchelf-0.19.3/bin/patchelf",
+      "version": "0.19.3"
+    }
+  },
+  "packages": {
+    "zlib": {
+      "attr": "s2-zlib-legacy",
+      "binding": {},
+      "class": "autonomous",
+      "closureDeps": [],
+      "evidence": "",
+      "hostTools": [
+        "patchelf"
+      ],
+      "origin": "zlib",
+      "originClass": "path-adaptable",
+      "pending": "M22.3 fixture: S2 legacy zlib 1.3.2 desde .deb archivado (Termux oficial); pendiente P1",
+      "review": "",
+      "run": "",
+      "tools": [],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "verified": false
+    }
+  },
+  "schema": 1
+}

@@ -1,0 +1,272 @@
+name: m22-legacy-zlib
+
+# Construye un fixture S2 legacy real (zlib 1.3.2 desde .deb archivado de
+# Termux) para el gate M22.3 de dos versiones de un paquete S2. No modifica el
+# catálogo principal; publica los outputs firmados en la cache existente y un
+# tarball de flake inmutable en el Release m22-fixtures (pre-release, nunca
+# latest). Los binarios se construyen con el builder S2 versionado y se
+# verifican/reproducen dos veces en stores independientes.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: m22-legacy-zlib
+  cancel-in-progress: false
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxis y tests
+        run: |
+          set -euo pipefail
+          bash -n ci/build-m22-legacy-zlib.sh scripts/publish-s2.sh
+          python3 -m py_compile scripts/gen-flake.py scripts/s2-verify.py
+          python3 -m unittest tests.test_s2_packages tests.test_gen_flake \
+            tests.test_validate_catalog -v
+
+  build:
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    concurrency:
+      group: publish-${{ matrix.arch }}
+      cancel-in-progress: false
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Prefijo Termux falso y patchelf 0.19.3 fijado
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX/bin" "$PREFIX/nix/store" "$PREFIX/host-tools"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+          for tool in bash sh python3 mkdir cp rm mv find head printf \
+                      cat sed grep tar xz gzip env ls chmod touch mktemp \
+                      sha256sum readlink realpath dirname basename sort comm \
+                      awk stat date cut ar dpkg-deb; do
+            src=$(type -P "$tool" || true)
+            [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
+          done
+          PATCHELF_VERSION=0.19.3
+          PATCHELF_ARTIFACT_SHA256=38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667
+          PATCHELF_BINARY_SHA256=3acab15a88e5150b394a051fa573a0bc4faf354decfa8710c901bfa1a051ed56
+          PATCHELF_PREFIX="$PREFIX/host-tools/patchelf-$PATCHELF_VERSION"
+          PATCHELF_TARBALL="$RUNNER_TEMP/patchelf-$PATCHELF_VERSION-x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$PATCHELF_TARBALL" \
+            "https://github.com/NixOS/patchelf/releases/download/$PATCHELF_VERSION/patchelf-$PATCHELF_VERSION-x86_64.tar.gz"
+          echo "$PATCHELF_ARTIFACT_SHA256  $PATCHELF_TARBALL" | sha256sum -c -
+          rm -rf "$PATCHELF_PREFIX" "$RUNNER_TEMP/patchelf-bin-$PATCHELF_VERSION"
+          mkdir -p "$PATCHELF_PREFIX" "$RUNNER_TEMP/patchelf-bin-$PATCHELF_VERSION"
+          tar -xzf "$PATCHELF_TARBALL" -C "$RUNNER_TEMP/patchelf-bin-$PATCHELF_VERSION"
+          cp -a "$RUNNER_TEMP/patchelf-bin-$PATCHELF_VERSION/." "$PATCHELF_PREFIX/"
+          PATCHELF_HOST="$PATCHELF_PREFIX/bin/patchelf"
+          test "$(sha256sum "$PATCHELF_HOST" | awk '{print $1}')" = "$PATCHELF_BINARY_SHA256"
+          echo "PATCHELF_HOST=$PATCHELF_HOST" >> "$GITHUB_ENV"
+
+      - name: Store lógico Termux y nix.conf con cache firmada
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nix-state" "$RUNNER_TEMP/nix-log" \
+            "$RUNNER_TEMP/nix-conf"
+          PAGES_URL="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          cat > "$RUNNER_TEMP/nix-conf/nix.conf" <<CONF
+          experimental-features = nix-command flakes
+          build-users-group =
+          sandbox = false
+          allow-symlinked-store = true
+          auto-optimise-store = false
+          system = ${ARCH}-android
+          substituters = ${PAGES_URL}/cache/${ARCH}
+          trusted-public-keys = $(cat keys/cache-public.key)
+          require-sigs = true
+          http-connections = 4
+          max-substitution-jobs = 4
+          connect-timeout = 10
+          stalled-download-timeout = 60
+          filetransfer-retry-attempts = 3
+          ssl-cert-file = /etc/ssl/certs/ca-certificates.crt
+          CONF
+          {
+            echo "NIX_STORE_DIR=$PREFIX/nix/store"
+            echo "NIX_STATE_DIR=$RUNNER_TEMP/nix-state"
+            echo "NIX_LOG_DIR=$RUNNER_TEMP/nix-log"
+            echo "NIX_CONF_DIR=$RUNNER_TEMP/nix-conf"
+            echo "WORK=$RUNNER_TEMP/m22-legacy-$ARCH"
+            echo "PAGES_URL=$PAGES_URL"
+          } >> "$GITHUB_ENV"
+          export NIX_STORE_DIR="$PREFIX/nix/store"
+          export NIX_STATE_DIR="$RUNNER_TEMP/nix-state"
+          export NIX_LOG_DIR="$RUNNER_TEMP/nix-log"
+          export NIX_CONF_DIR="$RUNNER_TEMP/nix-conf"
+          nix-store --init
+
+      - name: Construir y verificar fixture legacy (2 builds reproducibles)
+        run: bash ci/build-m22-legacy-zlib.sh
+
+      - name: Firmar/publicar cache y flake inmutable del fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${CACHE_SECRET_KEY:-}" ] || { echo "falta TERMUX_CACHE_SECRET_KEY" >&2; exit 1; }
+          key=$RUNNER_TEMP/cache-secret.key
+          printf '%s\n' "$CACHE_SECRET_KEY" > "$key"; chmod 600 "$key"
+          meta_key=''
+          if [ -n "${METADATA_SECRET_KEY:-}" ]; then
+            meta_key=$RUNNER_TEMP/catalog-metadata.key.pem
+            printf '%s\n' "$METADATA_SECRET_KEY" > "$meta_key"; chmod 600 "$meta_key"
+          fi
+          s1=$(python3 - "$WORK/bundle-$ARCH.json" <<'PY'
+          import json, sys; print(json.load(open(sys.argv[1]))["s1OutPath"])
+          PY
+          )
+          s2=$(python3 - "$WORK/bundle-$ARCH.json" <<'PY'
+          import json, sys; print(json.load(open(sys.argv[1]))["s2OutPath"])
+          PY
+          )
+          nix store sign --key-file "$key" "$s1" "$s2"
+          cache_dir=$WORK/cache-$ARCH
+          rm -rf "$cache_dir" && mkdir -p "$cache_dir"
+          nix copy --to "file://$cache_dir" "$s1" "$s2"
+          # Conservar solo el cierre runtime del output S2 legacy.
+          keep_file=$WORK/keep-$ARCH.txt
+          nix-store -q --requisites "$s2" | sort -u > "$keep_file"
+          python3 - "$cache_dir" "$keep_file" <<'PY'
+          import sys
+          from pathlib import Path
+          cache = Path(sys.argv[1]); keep = {l.strip() for l in open(sys.argv[2]) if l.strip()}
+          kept = 0
+          for info in sorted(cache.glob("*.narinfo")):
+              fields = {}
+              for line in info.read_text(errors="replace").splitlines():
+                  if ": " in line:
+                      k, v = line.split(": ", 1); fields[k.strip()] = v.strip()
+              if fields.get("StorePath") in keep:
+                  kept += 1; continue
+              url = fields.get("URL")
+              if url and (cache / url).is_file(): (cache / url).unlink()
+              info.unlink()
+          if kept == 0:
+              raise SystemExit("cache legacy sin narinfos conservados")
+          print(f"cache legacy: {kept} narinfos del cierre")
+          PY
+          WORK="$RUNNER_TEMP/publish-legacy-$ARCH" \
+            CACHE_DIR="$cache_dir" \
+            KEY_FILE="$key" \
+            PUBLIC_KEY_FILE="$GITHUB_WORKSPACE/keys/cache-public.key" \
+            ARCH="$ARCH" \
+            REPO="$GITHUB_REPOSITORY" \
+            RUN_ID="$GITHUB_RUN_ID" \
+            SOURCE_TAG=catalog-cache \
+            NAR_TAG_PREFIX="nar-s2-$ARCH" \
+            S2_TAG=s2-cache \
+            MANIFEST_BASENAME=m22-legacy-manifest \
+            CACHE_SOURCE="m22-legacy-$ARCH" \
+            S2_PACKAGES_JSON="$WORK/flake-$ARCH/s2-packages.json" \
+            METADATA_KEY_FILE="$meta_key" \
+            GH_TOKEN="$GH_TOKEN" \
+            bash scripts/publish-s2.sh
+          # Tarball determinista e inmutable del flake fixture.
+          plain=$RUNNER_TEMP/termux-m22-legacy-zlib-$ARCH.tar.gz
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            -czf "$plain" -C "$WORK/flake-$ARCH" .
+          fsha=$(sha256sum "$plain" | awk '{print $1}')
+          asset="termux-m22-legacy-zlib-$ARCH-$fsha.tar.gz"
+          cp "$plain" "$RUNNER_TEMP/$asset"
+          if [ -n "$meta_key" ]; then
+            bash scripts/sign-metadata.sh "$meta_key" "$RUNNER_TEMP/$asset"
+          fi
+          if ! gh release view m22-fixtures --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create m22-fixtures --repo "$GITHUB_REPOSITORY" \
+              --title "M22 fixtures" --latest=false \
+              --prerelease --notes "Fixtures inmutables M22 (zlib legacy S2 1.3.2). No estable."
+          fi
+          existing=$RUNNER_TEMP/m22-fixtures-assets.txt
+          gh release view m22-fixtures --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[].name' > "$existing"
+          if ! grep -qxF "$asset" "$existing"; then
+            gh release upload m22-fixtures "$RUNNER_TEMP/$asset" \
+              --repo "$GITHUB_REPOSITORY"
+            if [ -f "$RUNNER_TEMP/$asset.sig" ]; then
+              gh release upload m22-fixtures "$RUNNER_TEMP/$asset.sig" \
+                --repo "$GITHUB_REPOSITORY"
+            fi
+          fi
+          sha256sum "$RUNNER_TEMP/$asset"
+          echo "FIXTURE_ASSET=$asset" >> "$GITHUB_ENV"
+          echo "FIXTURE_SHA256=$fsha" >> "$GITHUB_ENV"
+          python3 - "$WORK/bundle-$ARCH.json" "$asset" "$fsha" "$GITHUB_RUN_ID" <<'PY'
+          import json, sys
+          b = json.load(open(sys.argv[1]))
+          b.update({"asset": sys.argv[2], "sha256": sys.argv[3],
+                    "run": sys.argv[4],
+                    "url": f"https://github.com/Leonisaurov/termux-nix/releases/download/m22-fixtures/{sys.argv[2]}"})
+          json.dump(b, open(sys.argv[1], "w"), indent=2, sort_keys=True)
+          open(sys.argv[1], "a").write("\n")
+          PY
+
+      - name: Subir evidencia fixture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-legacy-zlib-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/m22-legacy-${{ matrix.arch }}/bundle-${{ matrix.arch }}.json
+            ${{ runner.temp }}/m22-legacy-${{ matrix.arch }}/repro-${{ matrix.arch }}.json
+            ${{ runner.temp }}/m22-legacy-${{ matrix.arch }}/verify-${{ matrix.arch }}-run1.json
+            ${{ runner.temp }}/m22-legacy-${{ matrix.arch }}/verify-${{ matrix.arch }}-run2.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  pages:
+    needs: build
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Árbol de Pages con índices actualizados
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/build-pages-tree.sh "$RUNNER_TEMP/pages" "$GITHUB_REPOSITORY"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/pages
+      - id: deployment
+        uses: actions/deploy-pages@v4
