@@ -57,7 +57,7 @@ jobs:
             --sources-dir "$FETCH_DIR" --arch "$ARCH" \
             --out "$out/compare-$ARCH.json" \
             --import-out "$out/import-missing-$ARCH.json" \
-            --from-catalog "$CATALOG_DIR/packages.json"
+            --from-catalog "$CATALOG_DIR"
           python3 - "$out/compare-$ARCH.json" \
             "$out/import-missing-$ARCH.json" "$out/summary-$ARCH.json" <<'PY'
           import json, sys
