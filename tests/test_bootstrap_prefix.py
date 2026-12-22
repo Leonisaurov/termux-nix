@@ -364,6 +364,49 @@ class SwapTests(BootstrapBase):
         self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
         self.assertEqual(list(self.base.glob("usr-n.old.*")), [])
 
+    def test_signal_recovery_restores_original_in_all_states(self):
+        # Extrae las funciones (sin el bucle CLI) y verifica que recover_mv_swap
+        # devuelve siempre el prefijo original ante señal en cada estado.
+        text = SCRIPT.read_text(encoding="utf-8")
+        cut = text.index("\nwhile [ $# -gt 0 ]; do")
+        lib = self.base / "bootstrap-lib.sh"
+        lib.write_text(text[:cut] + "\n", encoding="utf-8")
+        mv = shutil.which("mv")
+        root = self.base / "rec"
+        root.mkdir()
+        cases = {
+            "moving_a": [("bak", "old")],
+            "moving_b_before": [("b", "new"), ("bak", "old")],
+            "moving_b_after": [("a", "new"), ("bak", "old")],
+            "moving_bak_pending": [("a", "new"), ("bak", "old")],
+            "moving_bak_done": [("a", "new"), ("b", "old")],
+        }
+        for name, layout in cases.items():
+            with self.subTest(name=name):
+                base = root / name
+                base.mkdir()
+                a, b, bak = base / "a", base / "b", base / "b.old.1"
+                for where, marker in layout:
+                    d = {"a": a, "b": b, "bak": bak}[where]
+                    d.mkdir()
+                    (d / "marker").write_text(marker + "\n")
+                state = "moving_a" if name == "moving_a" else (
+                    "moving_b" if name.startswith("moving_b_") else "moving_bak")
+                script = (
+                    f"source '{lib}'; set +e; "
+                    f"SWAP_STATE={state} SWAP_A='{a}' SWAP_B='{b}' "
+                    f"SWAP_BAK='{bak}' SWAP_MV='{mv}' STABLE_MV_HELPER='' "
+                    f"STABLE_MV_NEEDS_PREFIX_LIBS=0; recover_mv_swap; ")
+                r = subprocess.run(["bash", "-c", script],
+                                   capture_output=True, text=True)
+                self.assertEqual(r.returncode, 130, r.stderr)
+                self.assertEqual((a / "marker").read_text(), "old\n")
+                if name == "moving_a":
+                    self.assertFalse(b.exists())
+                else:
+                    self.assertEqual((b / "marker").read_text(), "new\n")
+                    self.assertFalse(bak.exists())
+
     def test_rollback_failure_keeps_new_prefix_active(self):
         self.prepare()
         self.run_bootstrap("install", "--swap", "--yes",

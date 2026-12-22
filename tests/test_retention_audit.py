@@ -485,6 +485,31 @@ class RetentionAuditTests(unittest.TestCase):
         self.assertNotEqual(r2.returncode, 0)
         self.assertIn("referencias sin narinfo", r2.stderr)
 
+    def test_json_out_puro_y_error_temprano(self):
+        snap = self.base / "vacio.json"
+        snap.write_text(json.dumps({"schema": 1, "arch": "x86_64",
+                                    "snapshots": []}))
+        out = self.base / "report.json"
+        r = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(snap),
+            "--json-out", str(out),
+        ], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        doc = json.loads(out.read_text())
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["retained"], {"x86_64": [], "aarch64": []})
+        # Salida temprana (índice ilegible) también deja JSON diagnóstico.
+        err_out = self.base / "error.json"
+        r2 = subprocess.run([
+            sys.executable, str(AUDIT),
+            "--snapshots-index", str(self.base / "no-existe.json"),
+            "--json-out", str(err_out),
+        ], capture_output=True, text=True)
+        self.assertNotEqual(r2.returncode, 0)
+        err = json.loads(err_out.read_text())
+        self.assertFalse(err["ok"])
+        self.assertTrue(err["errors"])
 
 class HistoricalSelectorTests(unittest.TestCase):
     def test_selector_solo_paquetes_expuestos_y_omite_path_materializado(self):
