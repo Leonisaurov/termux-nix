@@ -51,6 +51,10 @@ on:
         description: "Receta de conversión (opt-in): 1 (histórica), 2 (mv) o 3 (v3 normaliza symlinks)"
         type: string
         default: "1"
+      recipe_v3_packages:
+        description: "Paquetes con receta v3 selectiva (separados por espacios; recipe_version debe ser 1)"
+        type: string
+        default: ""
   # Llamable desde repo-sync.yml (lote acotado de una fuente/arch por vez).
   # Mismos ids/tipos que workflow_dispatch para que `inputs.*` sea idéntico.
   workflow_call:
@@ -109,6 +113,11 @@ on:
         required: false
         type: string
         default: "1"
+      recipe_v3_packages:
+        description: "Paquetes con receta v3 selectiva (separados por espacios)"
+        required: false
+        type: string
+        default: ""
     secrets:
       TERMUX_CACHE_SECRET_KEY:
         required: false
@@ -178,7 +187,8 @@ jobs:
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
             --source "$sources" --out-dir catalog \
-            --recipe-version "${{ inputs.recipe_version }}"
+            --recipe-version "${{ inputs.recipe_version }}" \
+            --recipe-v3-packages "${{ inputs.recipe_v3_packages }}"
       - name: Plan de cierre del gate
         run: |
           set -euo pipefail
@@ -291,7 +301,8 @@ jobs:
           python3 scripts/multirepo-catalog.py convert \
             --sources-dir fetch --arch "$arch" \
             --source "$sources" --out-dir catalog \
-            --recipe-version "${{ inputs.recipe_version }}"
+            --recipe-version "${{ inputs.recipe_version }}" \
+            --recipe-v3-packages "${{ inputs.recipe_v3_packages }}"
           plan_args=(--catalog-dir catalog --gate "${{ inputs.gate }}" --arch "$arch" \
             --out plan.json --json)
           [ "${{ inputs.mode }}" = full ] && plan_args+=(--full)

@@ -802,9 +802,14 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
                   sources: list[str], out_dir: Path,
                   include_disabled: bool = False,
                   allow_unverified: bool = False,
-                  recipe_version: int = 1) -> dict:
+                  recipe_version: int = 1,
+                  recipe_v3_packages=None) -> dict:
     if int(recipe_version) not in (1, 2, 3):
         raise CatalogError(f"recipe_version no soportada: {recipe_version!r}")
+    v3_names = {n for n in (recipe_v3_packages or []) if n}
+    if v3_names and int(recipe_version) != 1:
+        raise CatalogError(
+            "--recipe-v3-packages solo se combina con --recipe-version 1")
     config = rs.load_config(config_path, check_keys=True)
     if arch not in rs.SUPPORTED_ARCHES:
         raise CatalogError(f"arquitectura no soportada: {arch}")
@@ -845,6 +850,21 @@ def build_catalog(config_path: Path, sources_dir: Path, arch: str,
         for sid in sorted(repos):
             for pkg in result["manifests"][sid].values():
                 pkg["recipe_version"] = int(recipe_version)
+    if v3_names:
+        # Receta v3 selectiva: solo esos paquetes cambian de identidad; el
+        # resto conserva el outPath v1 ya cacheado (no se reconstruye todo).
+        found = set()
+        for sid in sorted(repos):
+            for name, pkg in result["manifests"][sid].items():
+                cand = name if name in v3_names else pkg.get("name")
+                if name in v3_names or (pkg.get("name") in v3_names):
+                    pkg["recipe_version"] = 3
+                    found.add(name if name in v3_names else pkg.get("name"))
+        missing = sorted(v3_names - found)
+        if missing:
+            raise CatalogError(
+                "recipe_v3_packages ausentes del catálogo: "
+                + " ".join(missing))
     # metadatos por repo (pasando el config para metapaquetes)
     for sid, repo in repos.items():
         repo["repo_metapackages"] = config.get("repo_metapackages", {})
@@ -1223,7 +1243,10 @@ def cmd_convert(args: argparse.Namespace) -> int:
         args.source or [], Path(args.out_dir),
         include_disabled=args.include_disabled,
         allow_unverified=args.allow_unverified,
-        recipe_version=int(getattr(args, "recipe_version", 1)))
+        recipe_version=int(getattr(args, "recipe_version", 1)),
+        recipe_v3_packages=[
+            n for n in (getattr(args, "recipe_v3_packages", "") or "")
+            .replace(",", " ").split() if n])
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 
@@ -1286,6 +1309,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--recipe-version", type=int, choices=(1, 2, 3),
                            default=1,
                            help="receta opt-in para artefactos nuevos (default v1 histórico)")
+            p.add_argument("--recipe-v3-packages", default="",
+                           help="nombres separados por espacios/coma con receta v3 selectiva (recipe-version=1)")
             p.set_defaults(func=cmd_convert)
         else:
             p.set_defaults(func=cmd_validate)

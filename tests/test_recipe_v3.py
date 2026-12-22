@@ -169,6 +169,17 @@ class RecipeV3Tests(unittest.TestCase):
         self.assertNotIn("Receta v3", pilot._default_nix_text(1))
         self.assertIn("mv -t $out", pilot._default_nix_text(2))
 
+    def test_default_nix_mixto_define_recetas_por_paquete(self):
+        conv = load_mod("conv_mixed", CONVERTER)
+        mixed = conv.mixed_default_nix()
+        for token in ("importDebV1 =", "importDebV2 =", "importDebV3 =",
+                      "p.recipe_version or 1", "importDebV3 p",
+                      "Receta v3", "mv -t $out"):
+            self.assertIn(token, mixed)
+        # Los bloques v1/v3 son idénticos a las plantillas puras.
+        self.assertEqual(mixed.count("derivation {"), 3)
+        self.assertNotIn("built = builtins.mapAttrs (name: p: importDeb p)", mixed)
+
 
 if __name__ == "__main__":
     unittest.main()

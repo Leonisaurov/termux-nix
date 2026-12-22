@@ -515,5 +515,34 @@ DEFAULT_NIX_V3 = DEFAULT_NIX_V2.replace(
 assert DEFAULT_NIX_V3 != DEFAULT_NIX_V2
 
 
+def mixed_default_nix() -> str:
+    """default.nix que elige la receta por paquete (p. ej. v1 + v3 opt-in).
+
+    Cada función importDebV* conserva byte a byte el builder de su receta,
+    de modo que gen-flake.py reconstruye el mismo drv/outPath que Nix
+    instancia al construir el manifiesto combinado.
+    """
+    templates = {1: DEFAULT_NIX, 2: DEFAULT_NIX_V2, 3: DEFAULT_NIX_V3}
+    head, _ = DEFAULT_NIX.split("  importDeb = {", 1)
+    blocks = []
+    for ver in (1, 2, 3):
+        tmpl = templates[ver]
+        start = tmpl.index("  importDeb = {")
+        end = tmpl.index("\n  built = ", start)
+        block = tmpl[start:end]
+        block = block.replace("  importDeb = {",
+                              f"  importDebV{ver} = {{", 1)
+        blocks.append(block)
+    choose = (
+        "  built = builtins.mapAttrs (name: p:\n"
+        "    let rv = p.recipe_version or 1; in\n"
+        "    if rv == 3 then importDebV3 p\n"
+        "    else if rv == 2 then importDebV2 p\n"
+        "    else if rv == 1 then importDebV1 p\n"
+        '    else throw "recipe_version desconocida: ${toString rv}") spec;\n'
+        "in\nbuilt\n")
+    return head + "\n\n".join(blocks) + "\n" + choose
+
+
 if __name__ == "__main__":
     raise SystemExit(main())
