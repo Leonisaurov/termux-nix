@@ -214,7 +214,10 @@ jobs:
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" \
               "${release_args[@]}" \
-              --notes "Bootstrap independiente termux-nix: prefijo usr completo con Nix, store registrado, perfil, catálogo y bin/pkg nativo. Instalar con termux-nix bootstrap prepare/install."
+              --notes "Bootstrap independiente termux-nix: prefijo usr completo con Nix, store registrado, perfil, catálogo y bin/pkg nativo. Instalar con termux-nix bootstrap prepare/install." \
+              >/dev/null 2>&1 || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || {
+              echo "FAIL: no se pudo crear/leer el Release $TAG" >&2; exit 1; }
           else
             # Un tag ya existente solo admite republicación byte-idéntica
             # (idempotencia); nunca se reutiliza el mismo nombre para bytes
@@ -259,5 +262,16 @@ jobs:
                  keys/catalog-metadata.pub.pem)
           [ -f "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig" ] \
             && files+=("$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig")
-          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
-            "${files[@]}"
+          upload_ok=0
+          for attempt in 1 2 3 4 5; do
+            if gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" \
+                "${files[@]}"; then
+              upload_ok=1
+              break
+            fi
+            echo "AVISO: subida de assets a $TAG falló (intento $attempt); reintentando" >&2
+            sleep $((attempt * 5))
+          done
+          [ "$upload_ok" -eq 1 ] || {
+            echo "FAIL: no se pudieron subir los assets del bootstrap a $TAG" >&2
+            exit 1; }
