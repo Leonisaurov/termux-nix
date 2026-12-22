@@ -1,0 +1,34 @@
+{
+  "aggregator": {
+    "id": "e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561",
+    "narHash": "sha256-FqU5456HpzOKmygVYCWXhyl/0dkeVYPtzafEFcdLRHM=",
+    "sha256": "9defbee525d82edbf42c648e00e4baac681352b11c6d208af366792159bf692c",
+    "size": 1272,
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561.tar.gz"
+  },
+  "created": "2026-12-22T00:28:28Z",
+  "description": "Release estable v0.3.0-m21: bootstraps M21 (x86_64 f7abe9f5, aarch64 d39274cf) con gestor 671.d1d9f824ea4c y Nix 2.36.0-3; main x86_64 018415f7 y aarch64 9480d9d5; 10 fuentes en candidate-v0.3.0-m21-rc2.json; agregador e7b06647; validada con matriz CI enfocada 50933022941 (AVD, Termux Runtime Fast+sim, MicroVM aarch64+Nix); tel\u00e9fono f\u00edsico B6 pendiente",
+  "expires": "2027-12-21",
+  "pin": "termux-nix-v0.3.0-m21",
+  "schema": 1,
+  "snapshots": {
+    "aarch64": {
+      "flake": {
+        "narHash": "sha256-Jd4tPt5WmubaKnIBZGl4d01n9Q8VWijnq4RmgoCHamc=",
+        "sha256": "7d2cd7d201cdd45964a94f3e917494de9d00ab3a5484404d36aea844b949dccf",
+        "size": 1413959,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-aarch64-9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb.tar.gz"
+      },
+      "snapshot": "9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb"
+    },
+    "x86_64": {
+      "flake": {
+        "narHash": "sha256-oMFEJVuz7JjzWlTIv7XtjAZDHM70e9FRAmj/hoZTwjM=",
+        "sha256": "4ac59ea4fa39071a990d2f04429a8bb22a842d4eccc750fc5c7eab3cc7f86b67",
+        "size": 1261049,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.tar.gz"
+      },
+      "snapshot": "018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a"
+    }
+  }
+}

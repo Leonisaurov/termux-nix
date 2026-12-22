@@ -2541,3 +2541,26 @@ personales.
   online`, `adb devices` vacío); `pins/` intacto y `releases/latest` sigue
   `v0.2.2-m20`. M21 solo pasará a estable tras la matriz física aarch64 de
   RC2.
+
+### M21 (sesión 28, corte 2026-12-22): matriz equivalente verde y promoción `v0.3.0-m21`
+
+- **Matriz enfocada**: `m21-proot-matrix.yml` `50933022941` **success**
+  (4 patas: NDK; AVD x86_64 4 KiB `repofull` RC2 con 5 fuentes
+  `FAILS=0`; Fast+sim x86_64 `39 passed, 0 failed, 0 skipped`,
+  `ns-fast-selinux-sim` 24 PASS hardlink `VERIFIED_SIMULATION`, política
+  AOSP evaluada; MicroVM aarch64+Nix con `enforce_boot=1`, exec 20/20,
+  Nix `PASS=26 FAIL=0`, corpus 11 PASS + hardlink `VERIFIED_KERNEL`).
+- **Promoción**: `v0.3.0-m21` estable sobre `d1d9f82`, `releases/latest`;
+  11 assets byte a byte de RC2 verificados por `promote-release.yml`
+  `50935542442`; pin `pins/termux-nix-v0.3.0-m21.json` desde agregador
+  `e7b06647…`; `site/data.json` regenerado (`previous_release=v0.2.2-m20`);
+  48 tests de sitio/pins/retención OK.
+- **Correcciones de CI**: resolución de symlinks absolutos del bootstrap
+  RC2 en copia hardlink del entorno para corpus microVM, corpus antes de
+  suites mutantes, layout sin PRoot hermano y `--env termux-nix`.
+- **Límite**: B6 (teléfono físico aarch64) sigue desconectado; M21 se
+  declara validado funcionalmente en matriz equivalente, no en teléfono;
+  diferencias de kernel/vendor-policy documentadas en
+  `docs/evidence/m21-final-2026-12-21.md`.
+- **Evidencia**: `docs/evidence/m21-final-2026-12-21.json` y `.md`;
+  `docs/releases/v0.3.0-m21.md`.

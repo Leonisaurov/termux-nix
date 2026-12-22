@@ -4,7 +4,16 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
-Última actualización: 2026-12-18 (cierre de sesión). Bootstrap **m19**
+Última actualización: 2026-12-22. **M21 estable `v0.3.0-m21`**
+(`releases/latest`, pin `pins/termux-nix-v0.3.0-m21.json`) con assets
+idénticos a RC2; matriz equivalente `50933022941` verde (NDK, AVD
+`repofull`, Termux Runtime Fast+sim y MicroVM aarch64+Nix) y evidencia
+`docs/evidence/m21-final-2026-12-21.{json,md}`. Teléfono físico aarch64
+(B6) pendiente: M21 no validado en dispositivo; diferencias
+kernel/vendor-policy documentadas. `v0.2.2-m20`/`v0.2.1-m19` y
+`v0.3.0-m21-rc2` conservados.
+
+Histórico 2026-12-18: Bootstrap **m19**
 x86_64 `eeebbea2…825f` / aarch64 `65e1d4c9…c216` publicado en la Release
 estable **`v0.2.1-m19`** (pin `pins/termux-nix-v0.2.1-m19.json`; `m18` y
 `v0.2.0-m18` se conservan como históricos y validados en teléfono). AVD
@@ -1183,3 +1192,44 @@ guía web: `site/index.html`
   (solo m18/m19/m20); no se añade pin de M21 a `pins/` hasta la validación
   física aarch64. Próximo paso: con teléfono disponible, ejecutar matriz TX
   de RC2 (reanudable/agrupada) y solo entonces promover `v0.3.0-m21`.
+
+### M21 (sesión 28, corte 2026-12-22): matriz equivalente verde y promoción `v0.3.0-m21`
+
+- **Matriz enfocada**: `m21-proot-matrix.yml` run **`50933022941` success**
+  sobre `2ae154e` (producto `d1d9f82`, `proot-termux` pin
+  `0317fa618432d7350f2f2d7a4bc941144cde5643`). Legs: NDK shims; AVD
+  x86_64 API33 4 KiB `repofull` RC2 (5 fuentes `RESULTADO: FAILS=0`);
+  Termux Runtime Fast + SELinux simulado x86_64 (`39 passed, 0 failed,
+  0 skipped`, shim sin SKIP, `ns-fast` 23 PASS + hardlink UNSUPPORTED,
+  `ns-fast-selinux-sim` 24 PASS hardlink `VERIFIED_SIMULATION`, política
+  AOSP evaluada, corpus sin FAIL); MicroVM aarch64 + Nix RC2 (SELinux
+  enforcing desde boot `enforce_boot=1`, exec 20/20, Nix `PASS=26 FAIL=0`,
+  corpus microVM 11 PASS + hardlink `VERIFIED_KERNEL` + 0 FAIL).
+- **Promoción**: release `v0.3.0-m21` sobre `d1d9f82`, estable,
+  `releases/latest=v0.3.0-m21`, 11 assets copiados byte a byte de
+  `v0.3.0-m21-rc2` y verificados (hashes, tamaños, firmas, digests) por
+  `promote-release.yml` run `50935542442`. El release vacío se creó con la
+  CLI local porque el `GITHUB_TOKEN` de Actions devolvió 403 al crear
+  releases; el workflow sí pudo subir/verificar assets.
+- **Pin definitivo**: `pins/termux-nix-v0.3.0-m21.json` desde agregador
+  firmado `e7b06647…`; snapshots main x86_64 `018415f7…`, aarch64
+  `9480d9d5…`. `site/data.json` regenerado (`v0.3.0-m21`,
+  `previous_release=v0.2.2-m20`). Tests `test_site`/`test_remote_flake`/
+  `test_retention_audit`: 48 OK.
+- **Fallo corregido en el camino**: `corpus.py` del microVM marcaba `none`
+  porque `usr/bin/bash` y `usr/bin/nix` del bootstrap son symlinks
+  absolutos válidos en guest pero colgantes en host; el workflow construye
+  una copia hardlink del entorno con esos enlaces relativos al rootfs,
+  ejecuta el corpus antes de las suites que lo mutan y aísla el layout sin
+  binario PRoot hermano para no autodetectar el backend híbrido. También se
+  añadió `--env termux-nix` al corpus microVM para que los casos Nix se
+  ejecuten de verdad.
+- **Evidencia**: `docs/evidence/m21-final-2026-12-21.json` y `.md`;
+  notas de release `docs/releases/v0.3.0-m21.md`.
+- **Límite B6**: teléfono físico SM-G781U sigue desconectado (`tx: no hay
+  dispositivo adb online`); M21 validado funcionalmente en matriz
+  equivalente, no en teléfono. Diferencias documentadas: kernel Samsung y
+  vendor/plat sepolicy reales vs Linux 6.6 + política AOSP del microVM,
+  seccomp del fabricante, Fast/sim con SELinux simulado en userspace, AVD
+  x86_64 4 KiB. Próximo paso: matriz TX reanudable/agrupada en teléfono
+  cuando esté online.

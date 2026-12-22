@@ -579,3 +579,25 @@ indica:
 - **Candidato M21 (no estable)**: sin cambios, prerelease
   `v0.3.0-m21-rc1`; estable `v0.2.2-m20` y `v0.2.1-m19` intactos. Sin
   promoción sin validación física aarch64 (B6).
+
+## Actualización M21 estable (2026-12-22, sesión 28)
+
+Estado: **M21 estable `v0.3.0-m21`** (`releases/latest`; pin
+`pins/termux-nix-v0.3.0-m21.json`; `v0.2.2-m20` y `v0.2.1-m19` intactas;
+`v0.3.0-m21-rc2` conservada como prerelease histórica). Assets del release
+estable copiados byte a byte de RC2 y verificados.
+
+Matriz equivalente `m21-proot-matrix.yml` run **`50933022941` success**:
+NDK shims; AVD x86_64 API33 4 KiB `repofull` RC2 (5 fuentes `FAILS=0`);
+Termux Runtime Fast + SELinux simulado x86_64 (`39 passed, 0 failed,
+0 skipped`, `ns-fast-selinux-sim` 24 PASS, hardlink
+`VERIFIED_SIMULATION`); MicroVM aarch64 con SELinux enforcing desde boot,
+exec 20/20, Nix `PASS=26 FAIL=0` y hardlink `VERIFIED_KERNEL`. Evidencia en
+`docs/evidence/m21-final-2026-12-21.{json,md}` y notas en
+`docs/releases/v0.3.0-m21.md`.
+
+Límite: teléfono físico aarch64 (B6) desconectado; M21 validado
+funcionalmente en matriz equivalente, no en teléfono. Diferencias abiertas:
+kernel Samsung y vendor/plat sepolicy reales frente a Linux 6.6 + política
+AOSP del microVM, seccomp del fabricante, SELinux simulado en userspace en
+Fast y AVD x86_64 4 KiB. Pendiente repetir matriz TX en hardware real.

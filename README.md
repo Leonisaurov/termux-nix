@@ -8,16 +8,29 @@ No es "ejecutar la distro Nix dentro de Termux": es adaptar Nix para que sea el
 gestor de paquetes de Termux. Sin glibc, sin PRoot/chroot, sin root, sin
 sustituir la app oficial de Termux.
 
-## Estado (corte 2026-12-19; release estable **`v0.2.2-m20`**)
+## Estado (corte 2026-12-22; release estable **`v0.3.0-m21`**)
 
-Producto publicado en la **Release estable `v0.2.2-m20`** (Nix 2.36.0):
-bootstraps M20 `x86_64` sha256 `4809bbbf…1a60` (113986317 B) y `aarch64`
-sha256 `d34f0331…d79d` (112106670 B), manifiestos `.json` firmados;
-gestor embebido `termux-nix-493.c1598e489087` en el catálogo firmado;
-snapshots x86_64 `148bd83d…` (4969 narinfos) y aarch64 `9480d9d5…`
-(5008 narinfos); agregador `1afdb0fa…`; pin
-`pins/termux-nix-v0.2.2-m20.json`. `v0.2.1-m19` y su pin se conservan
-intactos como release anterior.
+Producto publicado en la **Release estable `v0.3.0-m21`** (Nix 2.36.0):
+bootstraps M21 `x86_64` sha256 `f7abe9f5…4aa0e9` (113935664 B) y `aarch64`
+sha256 `d39274cf…6c12` (112136160 B), assets copiados byte a byte de
+`v0.3.0-m21-rc2`, manifiestos `.json` firmados; gestor embebido
+`termux-nix-671.d1d9f824ea4c` en el catálogo firmado; snapshots main
+x86_64 `018415f7…` y aarch64 `9480d9d5…`; agregador `e7b06647…`; pin
+`pins/termux-nix-v0.3.0-m21.json`. `v0.2.2-m20` (y `v0.2.1-m19`) se conservan
+intactos como releases anteriores; `v0.3.0-m21-rc2` permanece como
+prerelease histórica.
+
+- **M21 (evidencia):** matriz enfocada `m21-proot-matrix.yml`
+  **`50933022941` success**: NDK shims; emulador Android x86_64 4 KiB
+  (`repofull` RC2, 5 fuentes `FAILS=0`); Termux Runtime Fast + SELinux
+  simulado x86_64 (39 PASS, 0 FAIL/SKIP, `ns-fast-selinux-sim` 24 PASS,
+  hardlink `VERIFIED_SIMULATION`); MicroVM aarch64 con SELinux enforcing
+  desde boot, exec 20/20, Nix `PASS=26 FAIL=0` y corpus con hardlink
+  `VERIFIED_KERNEL`. Evidencia en `docs/evidence/m21-final-2026-12-21.json`
+  y `.md`. **Límite:** teléfono físico aarch64 (B6) desconectado durante la
+  sesión; M21 queda validado funcionalmente en matriz equivalente, no en
+  teléfono; diferencias de kernel/política del fabricante documentadas en
+  la evidencia y en `docs/releases/v0.3.0-m21.md`.
 
 - **M20 (evidencia):** gate de migración real m19→m20 en AVD x86_64
   `android-emulator` **`50466827062` success `FAILS=0`** (86 PASS, 0 FAIL,

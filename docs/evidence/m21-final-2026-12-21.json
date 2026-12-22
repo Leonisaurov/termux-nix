@@ -1,0 +1,203 @@
+{
+  "schema": 1,
+  "milestone": "M21",
+  "release": "v0.3.0-m21",
+  "candidate": "v0.3.0-m21-rc2",
+  "stable_previous": "v0.2.2-m20",
+  "tag_commit": "d1d9f824ea4c56f2227a29b3d15458b072034f9e",
+  "created": "2026-12-22T00:28:28Z",
+  "promoted": true,
+  "promotion": {
+    "release_url": "https://github.com/Leonisaurov/termux-nix/releases/tag/v0.3.0-m21",
+    "latest": "v0.3.0-m21",
+    "assets_byte_identical_to": "v0.3.0-m21-rc2",
+    "assets_verified": {
+      "count": 11,
+      "hashes_sizes_signatures": true,
+      "release_workflow_run": 50935542442,
+      "note": "Copia ejecutada en runner de GitHub Actions; el release vacío se creó con la CLI local porque el GITHUB_TOKEN del workflow devolvió 403 al crear releases, pero sí pudo subir/verificar assets."
+    },
+    "bootstrap": {
+      "x86_64": {
+        "sha256": "f7abe9f57db734f691232a79169518839c8874f5422178c5bff0d9556e4aa0e9",
+        "size": 113935664,
+        "own_packages": ["nix 2.36.0-3", "libblake3 1.8.9-1", "termux-nix 671.d1d9f824ea4c"]
+      },
+      "aarch64": {
+        "sha256": "d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12",
+        "size": 112136160,
+        "own_packages": ["nix 2.36.0-3", "libblake3 1.8.9-1", "termux-nix 671.d1d9f824ea4c"]
+      }
+    },
+    "pin": "pins/termux-nix-v0.3.0-m21.json",
+    "snapshots": {
+      "x86_64": "018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a",
+      "aarch64": "9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb"
+    },
+    "aggregator": "e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561",
+    "candidate_manifest": "candidate-v0.3.0-m21-rc2.json",
+    "candidate_manifest_sha256": "1cd2b7dadcc55f94247a04111b46b1405bad9938d8023a95837eda77b7ea6a2a",
+    "candidate_pin_asset": "pin-termux-nix-v0.3.0-m21-rc2.json"
+  },
+  "matrix": {
+    "workflow": "m21-proot-matrix.yml",
+    "run": 50933022941,
+    "head_sha": "2ae154efb7ac3956865be20a7ce7e32415982050",
+    "product_commit": "d1d9f824ea4c56f2227a29b3d15458b072034f9e",
+    "status": "success",
+    "proot_termux_pin": "0317fa618432d7350f2f2d7a4bc941144cde5643",
+    "jobs": {
+      "ndk_shims": {
+        "name": "NDK shims (bionic-compat aarch64/x86_64)",
+        "id": 157230035259,
+        "conclusion": "success"
+      },
+      "conventional_emulator": {
+        "name": "conventional Android emulator (repofull RC2) / emulator",
+        "id": 157230036053,
+        "conclusion": "success",
+        "avd": "android-33 google_apis x86_64, page_size=4k",
+        "mode": "repofull",
+        "release_tag": "v0.3.0-m21-rc2",
+        "sources": ["termux-x11#xeyes", "termux-root#btop", "termux-glibc#glibc", "termux-tur-on-device#nqp", "termux-tur-hacking#aircrack-ng"],
+        "result": "RESULTADO: FAILS=0 en los 5 flujos",
+        "repofull_log_sha256": "0e2c96da622f00afdadd0ff4884b3ac4a67e5f7e18d4e0ec46baec1b5e418f1e"
+      },
+      "fast_simulated_selinux": {
+        "name": "Termux Runtime Android Fast + simulated SELinux (x86_64)",
+        "id": 157230036145,
+        "conclusion": "success",
+        "restrictions_enabled": true,
+        "android_compat": "39 passed, 0 failed, 0 skipped",
+        "shim_probe": "PASS (no SKIP)",
+        "ns_fast_available": true,
+        "ns_fast_selinux_sim_available": true,
+        "differential_fast": {
+          "host-seccomp": {"PASS": 23, "UNSUPPORTED": 1, "FAIL": 0},
+          "ns-fast": {"PASS": 23, "UNSUPPORTED": 1, "FAIL": 0},
+          "proot-android": {"PASS": 2, "UNSUPPORTED": 22, "FAIL": 0}
+        },
+        "differential_sim": {
+          "ns-fast": {"PASS": 23, "UNSUPPORTED": 1, "FAIL": 0},
+          "ns-fast-selinux-sim": {"PASS": 24, "UNSUPPORTED": 0, "FAIL": 0},
+          "hardlink": "VERIFIED_SIMULATION"
+        },
+        "corpus": {
+          "failed": false,
+          "ns-fast": {"PASS": 10, "NOT_TESTED": 6, "UNSUPPORTED": 1},
+          "ns-fast-selinux-sim": {"PASS": 10, "NOT_TESTED": 6, "VERIFIED_SIMULATION": 1},
+          "policy_checks": {
+            "AOSP file_contexts linker label": "VERIFIED_SIMULATION",
+            "AOSP seapp targetSdk28 domain": "VERIFIED_SIMULATION",
+            "AOSP app-data contextual override": "VERIFIED_SIMULATION",
+            "AOSP targetSdk28 read+execute allowed, hardlink denied": "POLICY_EVALUATED",
+            "AOSP targetSdk28 read allowed": "POLICY_EVALUATED",
+            "AOSP targetSdk30 W^X execute_no_trans denied": "POLICY_EVALUATED"
+          }
+        },
+        "artifact_sha256": {
+          "android-compat.log": "c6d2f264a4eb76291d880a13ab7f61b05e0ce3ed81e69b57e304cdb8b536d913",
+          "differential-fast.json": "f5121822d4c8535d443dc9128fccaed9c6485f752cde81dba6fb96e49da56a7c",
+          "differential-sim.json": "14c356f4bfa48fdb36947e2b5c64f3092320e3a1b3a7ec3f2675c4887d4b12a8",
+          "corpus-fast.json": "8eb265fb0c227740fda5155808082eaf1ea3cd31cd1f045afe92805c440eae2a"
+        }
+      },
+      "microvm_aarch64": {
+        "name": "Termux Runtime MicroVM aarch64 (SELinux enforcing + seccomp) + Nix RC2",
+        "id": 157230258750,
+        "conclusion": "success",
+        "kernel": "Linux 6.6 aarch64 TCG (KVM unavailable; functional only, no performance claim)",
+        "selinux_expected": "enforcing",
+        "smoke": {
+          "ok": true,
+          "enforce_boot": "1",
+          "context_line": "MICROVM_APP_CONTEXT context=u:r:untrusted_app_27:s0:c1,c256,c512,c768",
+          "init_line": "MICROVM_STAGE2 context=u:r:init:s0",
+          "result_line": "MICROVM_RESULT child_exit=95 expected=95 enforce=1 ok=1"
+        },
+        "exec": {
+          "tests": "20 passed, 0 failed",
+          "selinux_enforcing_verified": true,
+          "enforce": "1",
+          "enforce_boot": "1",
+          "context_check_ok": true,
+          "enforce_check_ok": true,
+          "seccomp_profile": "android13-app-target28-aarch64"
+        },
+        "nix_functional": {
+          "result": "RESULTADO: PASS=26 FAIL=0",
+          "selinux_enforcing_verified": true,
+          "enforce": "1",
+          "enforce_boot": "1",
+          "context": "u:r:untrusted_app_27:s0:c1,c256,c512,c768",
+          "exit_code": 0,
+          "network": true
+        },
+        "corpus": {
+          "failed": false,
+          "microvm": {
+            "PASS": 11,
+            "VERIFIED_KERNEL": 1,
+            "NOT_APPLICABLE": 3,
+            "NOT_TESTED": 2,
+            "FAIL": 0,
+            "hardlink_selinux": "VERIFIED_KERNEL: hardlink denied by real kernel SELinux enforcing in untrusted_app_27",
+            "nix_cases": {
+              "nix_version": "PASS (Nix 2.36.0)",
+              "nix_eval": "PASS (1+1 -> 2)",
+              "nix_manager_state": "PASS (nix)",
+              "nix_pkg_list": "PASS (8 entries)",
+              "nix_pkg_hello": "NOT_TESTED (hello not installed/present in this environment)"
+            }
+          },
+          "ns-fast": {"HOST_LIMITATION": 17},
+          "ns-fast-selinux-sim": {"HOST_LIMITATION": 17}
+        },
+        "artifact_sha256": {
+          "microvm-smoke.json": "55c1cc5ac09b615ac317823d0789c3053544438c2157b39e677ac577bfe7d4aa",
+          "microvm-exec.log": "d5058df65b687f6d071bb92917685b7b31085e068da0f33c01b8a3bf473474a0",
+          "nix-microvm.log": "f0db205e0217143a91685e725953c81aaa3a2866068c4aec87eea91513236437",
+          "nix-microvm-exec.json": "fb1c6e705588976138d86eec393127d520555091c0a85d24ef9cb5de7c774e0c",
+          "corpus-microvm.json": "05dd1cce5eb019f007ccaed16dac09d60687cc62024dca897242f3c9f2804209",
+          "microvm-image/manifest.json": "64a99cdfb33a431cd7cc2c9fcf5c7a714a16208d92a5211d521da5edf112109e"
+        }
+      }
+    }
+  },
+  "prior_rc2_ci": {
+    "candidate_manifest_run": {"run": 50891094434, "status": "success"},
+    "flake_eval_x86_64": {"run": 50891961587, "result": "FAILS=0"},
+    "flake_eval_aarch64": {"run": 50891967206, "result": "FAILS=0"},
+    "m21_migration": {"run": 50889179525, "result": "FAILS=0"},
+    "repofull": {"run": 50894757471, "result": "FAILS=0"},
+    "tur_final": {"evidence": "docs/evidence/m21-tur-final-2026-12-21.json", "x86_64_rows": 644, "x86_64_paths": 741, "aarch64_rows": 647, "aarch64_paths": 702, "narinfo_200": "all", "nar_206": "all"}
+  },
+  "physical_aarch64_tx": {
+    "status": "not_validated_for_m21",
+    "detail": "Teléfono físico SM-G781U desconectado durante M21: tx status no hay dispositivo adb online; adb devices vacío.",
+    "promotion_basis": "Autorización del usuario para promover con matriz equivalente (AVD + Termux Runtime Fast/sim + MicroVM aarch64+Nix) satisfactoria; no equivale a validación física."
+  },
+  "physical_phone_differences": {
+    "microvm_vs_device": [
+      "El microVM usa kernel Linux 6.6 compilado en CI y política AOSP/SELinux compilada por el repo; el teléfono usa el kernel del fabricante Samsung y la política vendor/plat real del dispositivo, con dominios/contextos y reglas de proveedor que pueden diferir.",
+      "El microVM deniega hardlink con SELinux real del kernel en dominio untrusted_app_27, pero eso no demuestra las reglas exactas de Samsung ni los filtros seccomp del fabricante sobre el teléfono.",
+      "El microVM ejecuta en TCG (sin KVM) con rootfs ext4 etiquetado por xattrs; el teléfono usa su sistema de archivos y particiones reales."
+    ],
+    "fast_simulated_vs_device": [
+      "Termux Runtime Fast usa el kernel del runner de CI y SELinux simulado en userspace (libtermux-selinux-sim); no sustituye el kernel Android del teléfono ni la app oficial de Termux.",
+      "La evaluación de política AOSP 13/14 valida semántica de file_contexts/seapp, pero no las políticas de vendor del fabricante."
+    ],
+    "emulator_vs_device": [
+      "El emulador convencional usa Android 13 x86_64 google_apis, un kernel emulado y page_size=4k; no cubre aarch64 ni páginas de 16 KiB del dispositivo.",
+      "La máquina virtual/emulación no reemplaza la validación en hardware real aarch64 con el bootstrap instalado mediante la app Termux."
+    ],
+    "pending": "Repetir la matriz TX reanudable/agrupada en el teléfono físico aarch64 cuando esté online; hasta entonces M21 se declara validado funcionalmente en matriz equivalente, no en teléfono."
+  },
+  "preserved": {
+    "stable_previous": "v0.2.2-m20 intacta",
+    "historic": "v0.2.1-m19 intacta",
+    "candidate": "v0.3.0-m21-rc2 y pin de candidato permanecen como prerelease histórica",
+    "pins_kept": ["pins/termux-nix-v0.2.0-m18.json", "pins/termux-nix-v0.2.1-m19.json", "pins/termux-nix-v0.2.2-m20.json"],
+    "pin_new": "pins/termux-nix-v0.3.0-m21.json"
+  }
+}

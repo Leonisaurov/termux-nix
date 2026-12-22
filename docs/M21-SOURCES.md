@@ -1,8 +1,11 @@
 # M21-SOURCES.md — fuentes, estabilidad y publicación por origen
 
-Estado a 2026-12-21: **la release estable sigue siendo `v0.2.2-m20`**.
-M21 añade canales opt-in por fuente; ninguno reemplaza a `termux-main` ni
-se promueve a estable sin el gate Android/aarch64 real del teléfono (B6).
+Estado a 2026-12-22: **la release estable es `v0.3.0-m21`** (promovida
+desde RC2 sobre la matriz equivalente `50933022941` con autorización del
+usuario; `v0.2.2-m20`/`v0.2.1-m19` intactas). M21 añade canales opt-in por
+fuente; ninguno reemplaza a `termux-main`. El teléfono físico aarch64 (B6)
+sigue pendiente para validación física y diferencias de
+kernel/vendor-policy.
 La fuente de verdad de la política es `sources/repos.json`; este documento
 la resume y registra qué está realmente publicado y verificado en Pages.
 
@@ -63,8 +66,12 @@ evidencia en `docs/evidence/m21-android-2026-12-21/`. Revalidación RC2:
 `50894757471` success `FAILS=0` con bootstrap `v0.3.0-m21-rc2`; el
 candidato referencia los snapshots inmutables de las 10 fuentes en
 `candidate-v0.3.0-m21-rc2.json` (firmado) y `catalog-snapshots`; evidencia
-en `docs/evidence/m21-rc2-2026-12-21.json`. La validación física aarch64
-real (B6) sigue pendiente y es requisito para promover M21 a estable.
+en `docs/evidence/m21-rc2-2026-12-21.json`. Matriz final equivalente
+`50933022941` **success** (NDK, AVD `repofull`, Termux Runtime Fast+sim y
+MicroVM aarch64+Nix) y promoción `v0.3.0-m21`; evidencia
+`docs/evidence/m21-final-2026-12-21.{json,md}`. La validación física
+aarch64 real (B6) sigue pendiente: M21 no se declara validado en teléfono;
+diferencias de kernel/política del fabricante documentadas en la evidencia.
 
 ## Política de fallos y recuperación acotada
 
@@ -245,12 +252,14 @@ real (B6) sigue pendiente y es requisito para promover M21 a estable.
 
 ## Estabilidad y promoción
 
-- `v0.2.2-m20` y `v0.2.1-m19` (y sus pins, NAR e inventarios) se conservan
-  intactos; nada en M21 los sobrescribe ni los sustituye.
-- Un candidato M21 verificable se genera sin reemplazar la release estable
-  solo cuando todas las fuentes/gates tengan evidencia de publicación y
-  validación; la validación física aarch64 (B6) sigue siendo requisito para
-  promover M21 a estable.
+- `v0.3.0-m21` es la release estable (`releases/latest`) desde 2026-12-22,
+  con pin `pins/termux-nix-v0.3.0-m21.json`; `v0.2.2-m20`, `v0.2.1-m19`, sus
+  pins/NAR/inventarios/firmas y `v0.3.0-m21-rc2` se conservan intactos.
+- La promoción se autorizó con la matriz equivalente satisfactoria (AVD,
+  Termux Runtime Fast+sim, MicroVM aarch64+Nix; run `50933022941`),
+  manteniendo documentadas las diferencias con el teléfono físico (B6
+  pendiente) y sin usar Termux Runtime/DroidLoom como sustituto de la
+  validación física.
 - TUR estable quedó completo en ambas arquitecturas: x86_64 644/644
   filas / 741 paths y aarch64 647/647 filas / 702 paths, ambos con
   `sync_complete=true`, firmas OK y verificación completa narinfo 200 +

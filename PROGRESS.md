@@ -3905,3 +3905,49 @@ remoto (`result/bin/hello`) funcionan.
   ejecutar la matriz física aarch64 de RC2; solo con B6 verde promover
   `v0.3.0-m21`, añadir pin definitivo a `pins/`, actualizar docs/Pages y
   verificar `releases/latest` = M21 conservando releases antiguas.
+
+### M21 (sesión 28, corte 2026-12-22): promoción estable `v0.3.0-m21` con matriz equivalente
+
+- **Objetivo**: cerrar RC2 con matriz enfocada proot-termux (AVD
+  convencional, Termux Runtime Fast+sim, MicroVM aarch64+Nix) y promover
+  `v0.3.0-m21` si resultaba satisfactoria, documentando diferencias con el
+  teléfono físico.
+- **Comandos clave**: `git push` de commits `65aad7f`..`2ae154e`
+  (workflow/helper de matriz y fix del corpus), `gh workflow run
+  m21-proot-matrix.yml`, descarga de artefactos y `assert-*` del helper,
+  `gh workflow run promote-release.yml`, `gh release create v0.3.0-m21`
+  (CLI local para release vacío), `python3 scripts/gen-remote-flake.py pin
+  --aggregator-file ...` y `python3 scripts/site-data.py`.
+- **Resultados**:
+  - Matriz `50933022941` **success** en las 4 patas; evidencia
+    `docs/evidence/m21-final-2026-12-21.{json,md}`.
+  - Fast+sim: `39 passed, 0 failed, 0 skipped`; diferencial fast/sim sin
+    FAIL; corpus fast/sim sin FAIL; política AOSP evaluada.
+  - MicroVM: `microvm-exec` 20/20; Nix `PASS=26 FAIL=0`;
+    `selinux_enforcing_verified=true`, `enforce=1`, `enforce_boot=1`;
+    corpus microVM 11 PASS + hardlink `VERIFIED_KERNEL`, 0 FAIL.
+  - AVD `repofull` RC2: 5 fuentes `RESULTADO: FAILS=0`.
+  - Promoción `v0.3.0-m21`: assets idénticos a RC2 verificados por
+    `promote-release.yml` `50935542442`; `releases/latest=v0.3.0-m21`;
+    `v0.2.2-m20`, `v0.2.1-m19`, `v0.3.0-m21-rc2` accesibles.
+  - Pin definitivo `pins/termux-nix-v0.3.0-m21.json`; `site/data.json`
+    actualizado; 48 tests `test_site`/`test_remote_flake`/
+    `test_retention_audit` OK.
+- **Fallos y causa raíz**:
+  - Corpus microVM reportaba entorno `none`: symlinks absolutos
+    `/data/data/com.termux/...` del bootstrap cuelgan en host; resuelto con
+    copia hardlink del entorno y enlaces relativos, ordenando el corpus
+    antes de las suites mutantes y aislándolo del PRoot hermano.
+  - Sin `--env termux-nix` los casos Nix quedaban `NOT_TESTED`; añadido.
+  - `promote-release.yml` falló por checkout superficial (`fetch-depth: 0`)
+    y por 403 del `GITHUB_TOKEN` al crear releases; se creó el release
+    vacío con CLI local y el workflow copió/verificó assets.
+- **Limitaciones**: teléfono físico aarch64 B6 sigue desconectado; M21
+  validado funcionalmente en matriz equivalente, no en teléfono; sin
+  descarga local de tarballs de bootstrap grandes.
+- **Evidencia**: `docs/evidence/m21-final-2026-12-21.json`,
+  `docs/evidence/m21-final-2026-12-21.md`,
+  `docs/releases/v0.3.0-m21.md`.
+- **Siguiente paso**: verificar deploy de Pages tras el push (narinfo 200 +
+  NAR 206) y, cuando el teléfono esté online, matriz TX reanudable/agrupada
+  en aarch64 real.
