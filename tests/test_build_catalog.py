@@ -134,14 +134,28 @@ class CatalogSelectionTests(unittest.TestCase):
         self.assertEqual(
             self.run_dry("--max-packages", "2", "--failed-file", str(failed)),
             ["delta", "gamma"])
+        # M22.1: un 404 sin confirmar es reverificable, así que --retry-failed
+        # lo reintenta; una falta confirmada exige --retry-permanent.
         self.assertEqual(
             self.run_dry("--max-packages", "2", "--failed-file", str(failed),
                          "--retry-failed"),
-            ["delta", "gamma"])
+            ["alpha", "delta"])
         self.assertEqual(
             self.run_dry("--max-packages", "2", "--failed-file", str(failed),
                          "--retry-failed", "--retry-permanent"),
             ["alpha", "delta"])
+        confirmed = self.dir / "failed-confirmed.tsv"
+        confirmed.write_text(
+            "alpha\t2026-12-09T00:00:00Z\tx86_64\t"
+            "permanent:http-404-confirmed\t3\t\tHTTP 404\n")
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(confirmed),
+                         "--retry-failed"),
+            ["beta", "delta"])
+        self.assertEqual(
+            self.run_dry("--max-packages", "2", "--failed-file", str(confirmed),
+                         "--retry-failed", "--retry-permanent"),
+            ["beta", "alpha"])
         script = SCRIPT.read_text()
         self.assertIn("scripts/failure-policy.py", script)
         self.assertIn("batch-errors.log", script)
