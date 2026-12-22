@@ -1,7 +1,17 @@
 {
   "nodes": {
+    "aarch64": {
+      "locked": {
+        "narHash": "sha256-rS6obehJVb8lgsjbiP5YFVS7vD+XYete3ja/bl4lpRQ=",
+        "type": "tarball",
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-aarch64-9d827a058c63fe08182c0790db868c3a7f68406e4c517ff95711471a75d665e1.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-aarch64-9d827a058c63fe08182c0790db868c3a7f68406e4c517ff95711471a75d665e1.tar.gz"
+      }
+    },
     "legacy-aarch64": {
-      "inputs": {},
       "locked": {
         "narHash": "sha256-1ZO2iLEEy/dpaiQ/HiLVH/oTDHYOMpJm+g5aUFTk6C4=",
         "type": "tarball",
@@ -13,7 +23,6 @@
       }
     },
     "legacy-x86": {
-      "inputs": {},
       "locked": {
         "narHash": "sha256-fjJFZgWa7S+585HBEYDPk8GCBlyl5BXemzVodxP5Nbk=",
         "type": "tarball",
@@ -35,7 +44,10 @@
       }
     },
     "termux": {
-      "inputs": {},
+      "inputs": {
+        "aarch64": "aarch64",
+        "x86_64": "x86_64"
+      },
       "locked": {
         "narHash": "sha256-aMG5gXYrw5DqlwbvENwC/IFKptq4hPJtarjsbasjfzg=",
         "type": "tarball",
@@ -44,6 +56,17 @@
       "original": {
         "type": "tarball",
         "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-374117aea1b7557af6810c211a8f4d1c6e05e9726495f82be74482c4a4a75700.tar.gz"
+      }
+    },
+    "x86_64": {
+      "locked": {
+        "narHash": "sha256-71JEa49tCReSMmflWtTWNY4EBNPcE0e89JNAaMFlhxg=",
+        "type": "tarball",
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/flake-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tar.gz"
       }
     }
   },
