@@ -1372,10 +1372,16 @@ jobs:
         if: always() && !cancelled()
         run: |
           set -uo pipefail
+          # p0migrate termina deliberadamente con rollback a APT (sin Nix en
+          # el prefijo activo); el propio gate de migración valida APT real y
+          # Nix antes del rollback, aquí solo se comprueba el tamaño de página.
+          skip_boot=0
+          [ "${{ inputs.mode }}" = p0migrate ] && skip_boot=1
           timeout 300 adb shell run-as com.termux files/usr/bin/env \
             HOME=/data/data/com.termux/files/home \
             PREFIX=/data/data/com.termux/files/usr \
             "EXPECTED_PAGE_SIZE=${PAGE_SIZE_BYTES}" \
+            "SKIP_BOOTSTRAP=${skip_boot}" \
             files/usr/bin/bash files/home/android-pagesize.sh \
             | tee -a "$RUNNER_TEMP/pagesize.log"
 
