@@ -632,6 +632,114 @@ class GenFlakeTests(unittest.TestCase):
             self.assertEqual(s2["packages"]["s2-aspnetcore"]["origin"],
                              "aspnetcore-runtime-10.0")
 
+    def test_reuse_hash_inputs_ordena_por_hash_no_por_drvpath(self):
+        # Dos deps con hashes cuyo orden se invierte respecto a sus drvPath
+        # originales (caso real zip/libandroid-support/libbz2).
+        store = "/data/data/com.termux/files/usr/nix/store/"
+        drv_a = store + "1" * 32 + "-termux-demo-a-1.0-x86_64.drv"
+        drv_b = store + "2" * 32 + "-termux-demo-b-1.0-x86_64.drv"
+        out_a = store + "a" * 32 + "-termux-demo-a-1.0-x86_64"
+        out_b = store + "b" * 32 + "-termux-demo-b-1.0-x86_64"
+        content_a = content_b = None
+        for i in range(200):
+            ca = self.mod.aterm_drv(
+                drv_name="termux-demo-a-1.0-x86_64", system="x86_64-android",
+                out_path=out_a, out_env=out_a, input_drvs=[],
+                input_srcs=[store + f"{i:032x}-a.deb"], args=["-c", "true"])
+            cb = self.mod.aterm_drv(
+                drv_name="termux-demo-b-1.0-x86_64", system="x86_64-android",
+                out_path=out_b, out_env=out_b, input_drvs=[],
+                input_srcs=[store + f"{i:032x}-b.deb"], args=["-c", "true"])
+            ha = self.mod.sha256_hex(ca.encode())
+            hb = self.mod.sha256_hex(cb.encode())
+            if ha > hb:
+                content_a, content_b = ca, cb
+                break
+        self.assertIsNotNone(content_a)
+        app_out = store + "4" * 32 + "-termux-demo-app-1.0-x86_64"
+        app_drv = store + "3" * 32 + "-termux-demo-app-1.0-x86_64.drv"
+        deb_app = store + "5" * 32 + "-app.deb"
+        app_args = ["-c", "true"]
+        app_content = self.mod.aterm_drv(
+            drv_name="termux-demo-app-1.0-x86_64", system="x86_64-android",
+            out_path=app_out, out_env=app_out,
+            input_drvs=[(drv_a, ["out"]), (drv_b, ["out"])],
+            input_srcs=[deb_app], args=app_args)
+        entries = {
+            "demo-a": {"aptName": "demo-a", "name": "termux-demo-a-1.0-x86_64",
+                       "outPath": out_a, "drvPath": drv_a,
+                       "publishedDrvPath": drv_a, "drvContent": content_a,
+                       "deps": []},
+            "demo-b": {"aptName": "demo-b", "name": "termux-demo-b-1.0-x86_64",
+                       "outPath": out_b, "drvPath": drv_b,
+                       "publishedDrvPath": drv_b, "drvContent": content_b,
+                       "deps": []},
+            "demo-app": {"aptName": "demo-app",
+                         "name": "termux-demo-app-1.0-x86_64",
+                         "outPath": app_out, "drvPath": app_drv,
+                         "publishedDrvPath": app_drv,
+                         "drvContent": app_content,
+                         "deps": ["demo-a", "demo-b"]},
+        }
+        hi = self.mod._reuse_hash_inputs(entries)
+        ha, hb = hi["demo-a"], hi["demo-b"]
+        self.assertGreater(ha, hb)
+        expected_preserved = self.mod.aterm_drv(
+            drv_name="termux-demo-app-1.0-x86_64", system="x86_64-android",
+            out_path=app_out, out_env=app_out,
+            input_drvs=[(ha, ["out"]), (hb, ["out"])],
+            input_srcs=[deb_app], args=app_args)
+        expected = self.mod.sha256_hex(expected_preserved.encode())
+        self.assertEqual(hi["demo-app"], expected)
+
+    def test_checkpoint_snapshot_reconstruye_deps_antiguas(self):
+        # --checkpoint-tsv usa las rutas de deps del snapshot y metadatos base
+        # aunque el índice vivo haya actualizado una dependencia.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            dep = dict(LIBICONV, pname="libiconv", version="1.19.1",
+                       depends=[])
+            hello = dict(HELLO, version="2.12.3-1", depends=["libiconv"])
+            # Flake base con la dependencia antigua; sin hello para forzar
+            # reconstrucción con metadatos vivos + deps del checkpoint.
+            pj_base = tmp / "base.json"
+            pj_base.write_text(json.dumps({"libiconv": dep}))
+            cat_base = tmp / "base-cat.tsv"
+            cat_base.write_text(f"libiconv\t1.19.1\t{LIBICONV_OUT}\n")
+            base_dir = tmp / "base"
+            self.mod.generate(pj_base, "x86_64", cat_base, base_dir,
+                              "2026-01-01T00:00:00Z")
+            base_tar = tmp / "base.tar.gz"
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": hello, "libiconv": dep}))
+            cat = tmp / "catalog.tsv"
+            cat.write_text(f"hello\t2.12.3-1\t{HELLO_OUT}\n"
+                           f"libiconv\t1.19.1\t{LIBICONV_OUT}\n")
+            done = tmp / "done.tsv"
+            done.write_text(
+                f"hello\t{HELLO_OUT}\tx86_64\t2.12.3-1\t"
+                f"{hello['sha256']}\tapt-semantics-2\t{LIBICONV_OUT}\t1\n"
+                f"libiconv\t{LIBICONV_OUT}\tx86_64\t1.19.1\t"
+                f"{dep['sha256']}\tapt-semantics-2\t\t1\n")
+            live_dep = dict(dep, version="9.9.9", sha256="f" * 64)
+            live = tmp / "live.json"
+            live.write_text(json.dumps({"hello": hello,
+                                        "libiconv": live_dep}))
+            out = tmp / "snap"
+            report = self.mod.generate(
+                live, "x86_64", cat, out, "2026-02-02T00:00:00Z",
+                reuse_flake_tar=base_tar, checkpoint_tsv=done)
+            self.assertTrue(report.get("checkpointSnapshot"))
+            self.assertEqual(report["packages"], 2)
+            data = json.loads((out / "catalog.json").read_text())
+            self.assertEqual(data["packages"]["hello"]["outPath"], HELLO_OUT)
+            self.assertEqual(data["packages"]["libiconv"]["outPath"],
+                             LIBICONV_OUT)
+
 
 if __name__ == "__main__":
     unittest.main()

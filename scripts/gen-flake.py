@@ -68,6 +68,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import importlib.util
 import json
@@ -1020,14 +1021,50 @@ def _load_reuse_flake(path: Path):
         return cat, s2_data, s2_tsv
 
 
+def _parse_drv_inputs(content: str) -> tuple[list[tuple[str, list[str]]],
+                                           list[str], str, list[str]]:
+    """Extrae inputDrvs, inputSrcs, system y args de un drvContent ATerm.
+
+    ``aterm_drv`` ordena inputDrvs por path; recalcular hashInput exige
+    reconstruir la derivación con los hashes ya ordenados, no sustituir
+    paths en su sitio (el orden lexicográfico de un hash puede diferir del
+    de los .drv originales, p. ej. zip con libandroid-support/libbz2)."""
+    try:
+        tree = ast.parse(content, mode="eval")
+        call = tree.body
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) \
+                or call.func.id != "Derive" or len(call.args) != 7:
+            raise ValueError("Derive() inesperado")
+        outputs = ast.literal_eval(call.args[0])
+        input_drvs = ast.literal_eval(call.args[1])
+        input_srcs = ast.literal_eval(call.args[2])
+        system = ast.literal_eval(call.args[3])
+        args = ast.literal_eval(call.args[5])
+        if not isinstance(outputs, list) or len(outputs) != 1:
+            raise ValueError("outputs inesperados")
+        return ([(str(p), [str(o) for o in outs])
+                 for p, outs in input_drvs],
+                [str(x) for x in input_srcs], str(system),
+                [str(x) for x in args])
+    except (SyntaxError, ValueError, TypeError) as exc:
+        raise SystemExit(
+            f"gen-flake: drvContent base inválido: {exc}") from exc
+
+
 def _reuse_hash_inputs(entries: dict) -> dict[str, str]:
     """Recalcula el ``hash_input`` de cada paquete S1 del flake base a partir
     de su ``drvContent`` (derivación materializada) y de sus deps, sin usar
-    el packages.json vivo. Sustituye el path de cada inputDrv por el
-    ``hash_input`` de su dependencia, que es exactamente la derivación
-    "preserved" con la que s2-package.py deriva los outPath S2."""
+    el packages.json vivo. Reconstruye la derivación "preserved" con el
+    ``hash_input`` de cada inputDrv ordenado por ``aterm_drv``, igual que
+    s2-package.py deriva los outPath S2."""
     memo: dict[str, str] = {}
     visiting: set[str] = set()
+    drv_to_apt: dict[str, str] = {}
+    for key, entry in entries.items():
+        if isinstance(entry, dict):
+            drv = entry.get("drvPath")
+            if isinstance(drv, str) and drv:
+                drv_to_apt.setdefault(drv, key)
 
     def compute(apt: str) -> str:
         if apt in memo:
@@ -1046,19 +1083,32 @@ def _reuse_hash_inputs(entries: dict) -> dict[str, str]:
             raise SystemExit(
                 f"gen-flake: entrada base sin drvContent válido: {apt}")
         visiting.add(apt)
-        for dep in entry.get("deps") or []:
-            dep_entry = entries.get(dep)
-            if not isinstance(dep_entry, dict):
-                continue
-            dep_drv = dep_entry.get("drvPath")
-            if not isinstance(dep_drv, str) or not dep_drv:
-                continue
-            dep_hash = compute(dep)
-            content = content.replace(
-                f'("{dep_drv}",["out"])', f'("{dep_hash}",["out"])')
-            content = content.replace(f'"{dep_drv}"', f'"{dep_hash}"')
+        deps = [str(d) for d in (entry.get("deps") or [])]
+        if not deps:
+            visiting.discard(apt)
+            memo[apt] = sha256_hex(content.encode())
+            return memo[apt]
+        input_drvs, input_srcs, system, args = _parse_drv_inputs(content)
+        masked: list[tuple[str, list[str]]] = []
+        for drv_path, outs in input_drvs:
+            dep_apt = drv_to_apt.get(drv_path)
+            if dep_apt is None:
+                raise SystemExit(
+                    f"gen-flake: inputDrv base sin dueño en deps de {apt}: "
+                    f"{drv_path}")
+            masked.append((compute(dep_apt), outs))
+        name = entry.get("name")
+        out_path = entry.get("outPath")
+        if not isinstance(name, str) or not name \
+                or not isinstance(out_path, str) or not out_path:
+            raise SystemExit(
+                f"gen-flake: entrada base sin name/outPath válido: {apt}")
+        preserved = aterm_drv(
+            drv_name=name, system=system, out_path=out_path,
+            out_env=out_path, input_drvs=masked, input_srcs=input_srcs,
+            args=args)
         visiting.discard(apt)
-        memo[apt] = sha256_hex(content.encode())
+        memo[apt] = sha256_hex(preserved.encode())
         return memo[apt]
 
     for apt in entries:
@@ -1070,16 +1120,16 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     out_dir: Path, generated: str | None, autonomy,
                     reuse_flake_tar: Path,
                     s2_packages: Path | None = None) -> dict:
-    """Reutiliza el catalog.json de un flake publicado anterior cuando el
-    índice APT en vivo ha derivado y no permite reconstruir el .drv exacto.
+    """Reconstruye el catálogo con el índice APT vivo y usa el flake base
+    solo como respaldo para paquetes cuya reconstrucción viva no coincide con
+    catalog.tsv (deriva upstream).
 
-    No inventa metadatos: solo expone las entradas del flake base cuyo
-    outPath coincide con la fila de catalog.tsv, actualiza el meta canónico
-    (mainProgramPath/symlinkRepair/autonomy). Si se pasa ``s2_packages``
-    (receta S2), las derivaciones S2 se reconstruyen desde la receta usando
-    los outPath/drvPath ya publicados del flake base (sin tocar el catálogo
-    S1); si no, conserva las del flake base. El flake.nix, termuxpkgs y
-    plantillas se generan siempre desde el repo actual.
+    No inventa metadatos: cada paquete expuesto debe tener outPath igual a
+    la fila de catalog.tsv. Si ``s2_packages`` está presente, las
+    derivaciones S2 se reconstruyen desde la receta usando los outPath,
+    drvPath y hashInput de la representación elegida (viva o base); si no,
+    conserva las del flake base. El flake.nix, termuxpkgs y plantillas se
+    generan siempre desde el repo actual.
     """
     system = f"{arch}-android"
     catalog = load_catalog(catalog_tsv) if catalog_tsv else None
@@ -1088,38 +1138,96 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
     autonomy_counts = {"verified": 0, "static": 0, "unclassified": 0}
     base_cat, base_s2, base_s2_tsv = _load_reuse_flake(reuse_flake_tar)
     old_pkgs = base_cat["packages"]
+    packages = json.loads(packages_json.read_text(encoding="utf-8"))
+    fresh = reconstruct(packages, system)
+    base_by_apt: dict[str, tuple[str, dict]] = {}
+    for base_key, bentry in old_pkgs.items():
+        if isinstance(bentry, dict):
+            base_by_apt[bentry.get("aptName") or base_key] = (base_key, bentry)
     candidates: dict[str, dict] = {}
     skipped: dict[str, str] = {}
     used_attrs: dict[str, str] = {}
-    for attr, entry in sorted(old_pkgs.items()):
-        if not isinstance(entry, dict):
+    all_apts = sorted(set(packages) | set(base_by_apt))
+    for apt_name in all_apts:
+        attr = attr_name_for(apt_name)
+        row = catalog.get(apt_name) if catalog is not None else None
+        if catalog is not None and row is None:
+            skipped[apt_name] = "sin fila en catalog.tsv (no publicado)"
             continue
-        apt_name = entry.get("aptName") or attr
-        if catalog is not None:
-            row = catalog.get(apt_name)
-            if row is None:
-                skipped[apt_name] = "sin fila en catalog.tsv (no publicado)"
-                continue
-            if row[1] != entry.get("outPath"):
+        info = fresh.get(apt_name)
+        chosen: dict | None = None
+        base_pair = base_by_apt.get(apt_name)
+        if info is not None and (catalog is None or row is not None
+                                 and row[1] == info["out_path"]):
+            pkg = packages[apt_name]
+            chosen = {
+                "name": info["name"],
+                "outPath": info["out_path"],
+                "drvPath": info["drv_path"],
+                "publishedDrvPath": info["published_drv_path"],
+                "drvContent": info["drv_content"],
+                "arch": pkg.get("arch", arch),
+                "pname": pkg.get("pname", apt_name),
+                "version": pkg.get("version", ""),
+                "description": pkg.get("description", "") or "",
+                "homepage": pkg.get("homepage", "") or "",
+                "deps": [attr_name_for(str(d)) for d in info["deps"]
+                         if str(d) != apt_name],
+                "hash_input": info["hash_input"],
+                "source": "live",
+            }
+        elif base_pair is not None:
+            base_key, bentry = base_pair
+            base_out = bentry.get("outPath")
+            if catalog is None or row is not None and row[1] == base_out:
+                for key in ("name", "outPath", "drvPath",
+                            "publishedDrvPath", "drvContent"):
+                    if not isinstance(bentry.get(key), str) or not bentry[key]:
+                        raise SystemExit(
+                            f"gen-flake: entrada base incompleta {apt_name}: "
+                            f"falta {key}")
+                meta_old = (bentry.get("meta")
+                            if isinstance(bentry.get("meta"), dict) else {})
+                chosen = {
+                    "name": bentry["name"],
+                    "outPath": bentry["outPath"],
+                    "drvPath": bentry["drvPath"],
+                    "publishedDrvPath": bentry["publishedDrvPath"],
+                    "drvContent": bentry["drvContent"],
+                    "arch": bentry.get("arch", arch),
+                    "pname": bentry.get("pname") or apt_name,
+                    "version": bentry.get("version", ""),
+                    "description": meta_old.get("description", "") or "",
+                    "homepage": meta_old.get("homepage", "") or "",
+                    "deps": [str(d) for d in (bentry.get("deps") or [])
+                             if str(d) != attr],
+                    "hash_input": "",
+                    "source": "base",
+                    "base_key": base_key,
+                }
+        if chosen is None:
+            if base_pair is not None:
+                base_out = base_pair[1].get("outPath")
+                live_out = info["out_path"] if info is not None else "-"
                 skipped[apt_name] = (
                     "catalog.tsv difiere del catálogo base reutilizado "
-                    f"({row[1]} != {entry.get('outPath')})")
-                continue
-        attr_calc = attr_name_for(apt_name)
-        if attr_calc != attr:
-            attr = attr_calc
+                    f"({row[1] if row else '-'} != {base_out}) y de la "
+                    f"reconstrucción viva ({live_out})")
+            elif info is None:
+                skipped[apt_name] = (
+                    "ausente de packages.json y del flake base")
+            else:
+                skipped[apt_name] = (
+                    "salida reconstruida no coincide con catalog.tsv "
+                    f"({row[1] if row else '-'} != {info['out_path']})")
+            continue
         if attr in used_attrs and used_attrs[attr] != apt_name:
             skipped[apt_name] = (
                 f"colisión de atributo {attr!r} con {used_attrs[attr]}")
             continue
         used_attrs[attr] = apt_name
-        for key in ("name", "outPath", "drvPath", "publishedDrvPath",
-                    "drvContent"):
-            if not isinstance(entry.get(key), str) or not entry[key]:
-                raise SystemExit(
-                    f"gen-flake: entrada base incompleta {attr}: falta {key}")
-        deps = [str(d) for d in (entry.get("deps") or []) if str(d) != attr]
-        candidates[apt_name] = {"attr": attr, "entry": entry, "deps": deps}
+        candidates[apt_name] = {"attr": attr, "entry": chosen,
+                                "deps": chosen["deps"]}
     changed = True
     while changed:
         changed = False
@@ -1138,12 +1246,11 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         c = candidates[apt_name]
         attr = c["attr"]
         entry = c["entry"]
-        meta_old = entry.get("meta") if isinstance(entry.get("meta"), dict) else {}
         pkg_like = {
-            "pname": entry.get("pname") or apt_name,
-            "version": entry.get("version", ""),
-            "description": meta_old.get("description", "") or "",
-            "homepage": meta_old.get("homepage", "") or "",
+            "pname": entry["pname"],
+            "version": entry["version"],
+            "description": entry["description"],
+            "homepage": entry["homepage"],
         }
         out_path = entry["outPath"]
         autonomy_value, autonomy_note = resolve_autonomy(
@@ -1161,7 +1268,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "aptName": apt_name,
             "pname": pkg_like["pname"],
             "version": pkg_like["version"],
-            "arch": entry.get("arch", arch),
+            "arch": entry["arch"],
             "system": system,
             "name": entry["name"],
             "outPath": out_path,
@@ -1172,7 +1279,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
         }
     for name in sorted(autonomy_entries):
-        if name not in old_pkgs:
+        if name not in packages and name not in base_by_apt:
             autonomy_ignored.setdefault(
                 name, "paquete ausente de packages.json")
     autonomy_ignored = {k: autonomy_ignored[k]
@@ -1193,18 +1300,22 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         s2_packages_map: dict[str, dict] = {}
         s2_drvs: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
-        hash_inputs = _reuse_hash_inputs(old_pkgs)
-        base_key_for_apt: dict[str, str] = {}
-        for base_key, base_entry in old_pkgs.items():
-            if isinstance(base_entry, dict):
-                base_key_for_apt[
-                    base_entry.get("aptName") or base_key] = base_key
+        base_hash_inputs: dict[str, str] | None = None
         for attr, e in exposed.items():
             apt_name = e["aptName"]
-            base_key = base_key_for_apt.get(apt_name, attr)
-            if base_key not in hash_inputs:
-                raise SystemExit(
-                    f"gen-flake: falta hashInput base para {apt_name!r}")
+            c = candidates[apt_name]
+            entry = c["entry"]
+            if entry.get("source") == "live":
+                hash_input = entry["hash_input"]
+            else:
+                if base_hash_inputs is None:
+                    base_hash_inputs = _reuse_hash_inputs(old_pkgs)
+                base_key = entry.get("base_key")
+                if not isinstance(base_key, str) \
+                        or base_key not in base_hash_inputs:
+                    raise SystemExit(
+                        f"gen-flake: falta hashInput base para {apt_name!r}")
+                hash_input = base_hash_inputs[base_key]
             s2_packages_map[apt_name] = {
                 "pname": e["pname"],
                 "version": e["version"],
@@ -1216,7 +1327,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             s2_drvs[apt_name] = {
                 "out_path": e["outPath"],
                 "drv_path": e["drvPath"],
-                "hash_input": hash_inputs[base_key],
+                "hash_input": hash_input,
             }
             s2_exposed[attr] = {"aptName": apt_name}
         s2_data, s2_report = s2_mod.build_s2_packages(
@@ -1326,11 +1437,471 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
     return report
 
 
+def _parse_checkpoint_rows(path: Path) -> tuple[dict[str, dict], dict[str, str]]:
+    """Lector mínimo de catalog-done-<arch>.tsv (checkpoint firmado)."""
+    entries: dict[str, dict] = {}
+    owner: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        name, out, pkg_arch = parts[0], parts[1], parts[2]
+        row = {
+            "name": name, "out": out, "arch": pkg_arch,
+            "version": "", "sha256": "", "deps": [], "recipe": "",
+        }
+        if len(parts) >= 7:
+            row.update({
+                "version": parts[3] or "",
+                "sha256": parts[4] or "",
+                "deps": [d for d in parts[6].split() if d],
+            })
+        if len(parts) >= 8:
+            row["recipe"] = parts[7] or ""
+        entries[name] = row
+        owner[out] = name
+    return entries, owner
+
+
+def _url_from_drv_content(content: str) -> str:
+    import re
+    match = re.search(r"https://[^\"\\\s]+\.deb", content)
+    return match.group(0) if match else ""
+
+
+def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
+                       out_dir: Path, generated: str | None, autonomy,
+                       reuse_flake_tar: Path, checkpoint_tsv: Path,
+                       s2_packages: Path | None = None) -> dict:
+    """Genera el flake desde el checkpoint del catálogo, no desde el índice
+    APT vivo (que puede haber derivado).
+
+    Reconstruye cada paquete usando su versión/sha256 y las rutas exactas de
+    dependencias registradas en catalog-done-<arch>.tsv. Para paquetes que
+    ya no están en el índice vivo se usan los metadatos/URL de la entrada del
+    flake base; si la entrada base ya tiene el outPath publicado se reutiliza
+    completa. Todo paquete expuesto debe coincidir con catalog.tsv.
+    """
+    system = f"{arch}-android"
+    catalog = load_catalog(catalog_tsv) if catalog_tsv else None
+    autonomy_entries, autonomy_problems = _coerce_autonomy(autonomy)
+    autonomy_ignored: dict[str, str] = dict(autonomy_problems)
+    autonomy_counts = {"verified": 0, "static": 0, "unclassified": 0}
+    base_cat, base_s2, base_s2_tsv = _load_reuse_flake(reuse_flake_tar)
+    old_pkgs = base_cat["packages"]
+    base_by_apt: dict[str, tuple[str, dict]] = {}
+    for base_key, bentry in old_pkgs.items():
+        if isinstance(bentry, dict):
+            base_by_apt[bentry.get("aptName") or base_key] = (base_key, bentry)
+    base_hi = _reuse_hash_inputs(old_pkgs)
+    packages = json.loads(packages_json.read_text(encoding="utf-8"))
+    done, owner = _parse_checkpoint_rows(checkpoint_tsv)
+    built: dict[str, dict] = {}
+    failed: dict[str, str] = {}
+    visiting: set[str] = set()
+
+    def build(name: str) -> dict | None:
+        if name in built:
+            return built[name]
+        if name in failed:
+            return None
+        if name in visiting:
+            failed[name] = "ciclo de dependencias"
+            return None
+        row = done.get(name)
+        if row is None:
+            failed[name] = "sin fila en checkpoint"
+            return None
+        be = base_by_apt.get(name)
+        if be is not None and be[1].get("outPath") == row["out"]:
+            base_key, bentry = be
+            for key in ("name", "outPath", "drvPath",
+                        "publishedDrvPath", "drvContent"):
+                if not isinstance(bentry.get(key), str) or not bentry[key]:
+                    failed[name] = f"entrada base incompleta: falta {key}"
+                    return None
+            meta_old = (bentry.get("meta")
+                        if isinstance(bentry.get("meta"), dict) else {})
+            if row["deps"]:
+                dep_names = [owner.get(p, "") for p in row["deps"]]
+                if any(not d for d in dep_names):
+                    failed[name] = "dependencia de checkpoint sin dueño"
+                    return None
+            else:
+                dep_names = [str(d) for d in (bentry.get("deps") or [])]
+            info = {
+                "out_path": bentry["outPath"],
+                "drv_path": bentry["drvPath"],
+                "published_drv_path": bentry["publishedDrvPath"],
+                "drv_content": bentry["drvContent"],
+                "hash_input": base_hi[base_key],
+                "deps": dep_names,
+                "source": "base",
+                "pname": bentry.get("pname") or name,
+                "version": str(bentry.get("version") or row["version"]),
+                "arch": str(bentry.get("arch") or row["arch"]),
+                "description": meta_old.get("description", "") or "",
+                "homepage": meta_old.get("homepage", "") or "",
+            }
+            built[name] = info
+            return info
+        dep_infos: list[tuple[str, dict]] = []
+        for dep_path in row["deps"]:
+            dep_name = owner.get(dep_path)
+            if dep_name is None:
+                failed[name] = "dependencia de checkpoint sin dueño"
+                return None
+            dep_info = build(dep_name)
+            if dep_info is None:
+                failed[name] = f"dependencia no construible: {dep_name}"
+                return None
+            if dep_info["out_path"] != dep_path:
+                failed[name] = f"outPath de dependencia no coincide: {dep_name}"
+                return None
+            dep_infos.append((dep_name, dep_info))
+        pkg: dict | None = None
+        source = ""
+        live_pkg = packages.get(name)
+        if live_pkg is not None and row["version"] \
+                and live_pkg.get("version") == row["version"] \
+                and live_pkg.get("sha256") == row["sha256"]:
+            pkg = dict(live_pkg)
+            source = "live"
+        elif be is not None and row["version"] \
+                and str(be[1].get("version", "")) == row["version"]:
+            bentry = be[1]
+            url = _url_from_drv_content(str(bentry.get("drvContent", "")))
+            if not url:
+                failed[name] = "URL ausente en entrada base"
+                return None
+            meta_old = (bentry.get("meta")
+                        if isinstance(bentry.get("meta"), dict) else {})
+            pkg = {
+                "pname": bentry.get("pname") or name,
+                "version": row["version"],
+                "arch": bentry.get("arch") or row["arch"],
+                "sha256": row["sha256"],
+                "url": url,
+                "depends": [dn for dn, _di in dep_infos],
+                "description": meta_old.get("description", "") or "",
+                "homepage": meta_old.get("homepage", "") or "",
+            }
+            source = "base-meta"
+        if pkg is None and row["version"] and row["sha256"]:
+            # Sin entrada viva ni base (p. ej. paquete añadido después del
+            # snapshot base y actualizado después en APT): el checkpoint fija
+            # versión/sha/arquitectura y el layout del pool APT es determinista.
+            arch_hint = row["out"].rsplit("/", 1)[-1].rsplit("-", 1)[-1]
+            if arch_hint not in ("all", arch):
+                arch_hint = row["arch"]
+            pool_prefix = name[:4] if name.startswith("lib") else name[:1]
+            url = ("https://packages-cf.termux.dev/apt/termux-main/pool/main/"
+                   f"{pool_prefix}/{name}/{name}_{row['version']}_{arch_hint}.deb")
+            pkg = {
+                "pname": name,
+                "version": row["version"],
+                "arch": arch_hint,
+                "sha256": row["sha256"],
+                "url": url,
+                "depends": [dn for dn, _di in dep_infos],
+                "description": "",
+                "homepage": "",
+            }
+            source = "derived"
+        if pkg is None:
+            failed[name] = "sin metadatos coincidentes (vivo/base)"
+            return None
+        if row["recipe"] in ("1", "2", "3"):
+            pkg["recipe_version"] = int(row["recipe"])
+        pname = str(pkg["pname"])
+        version = str(pkg["version"])
+        pkg_arch = str(pkg.get("arch") or row["arch"])
+        safe = safe_version(version)
+        drv_name = f"termux-{pname}-{safe}-{pkg_arch}"
+        dep_paths = [di["out_path"] for _dn, di in dep_infos]
+        deb = fixed_flat_path(
+            f"termux-{pname}-{safe}-{pkg_arch}.deb", str(pkg["sha256"]))
+        visiting.add(name)
+        args = ["-c", derivation_script(pkg, deb, dep_paths)]
+        masked_inputs = [(di["hash_input"], ["out"]) for _dn, di in dep_infos]
+        masked = aterm_drv(
+            drv_name=drv_name, system=system, out_path="", out_env="",
+            input_drvs=masked_inputs, input_srcs=[deb], args=args)
+        out_path = make_output_path(sha256_hex(masked.encode()), drv_name)
+        if out_path != row["out"]:
+            failed[name] = (
+                "salida reconstruida no coincide con checkpoint "
+                f"({row['out']} != {out_path})")
+            visiting.discard(name)
+            return None
+        preserved = aterm_drv(
+            drv_name=drv_name, system=system, out_path=out_path,
+            out_env=out_path, input_drvs=masked_inputs, input_srcs=[deb],
+            args=args)
+        hash_input = sha256_hex(preserved.encode())
+        full_pub = aterm_drv(
+            drv_name=drv_name, system=system, out_path=out_path,
+            out_env=out_path,
+            input_drvs=[(di["published_drv_path"], ["out"])
+                        for _dn, di in dep_infos],
+            input_srcs=[deb], args=args)
+        refs = sorted({deb} | {di["published_drv_path"]
+                               for _dn, di in dep_infos})
+        published = make_store_path(
+            "text" + "".join(":" + r for r in refs),
+            "sha256:" + sha256_hex(full_pub.encode()), drv_name + ".drv")
+        full = aterm_drv(
+            drv_name=drv_name, system=system, out_path=out_path,
+            out_env=out_path,
+            input_drvs=[(di["drv_path"], ["out"]) for _dn, di in dep_infos],
+            input_srcs=[deb], args=args)
+        facade = make_store_path(
+            "text", "sha256:" + sha256_hex(full.encode()), drv_name + ".drv")
+        info = {
+            "out_path": out_path,
+            "drv_path": facade,
+            "published_drv_path": published,
+            "drv_content": full,
+            "hash_input": hash_input,
+            "deps": [dn for dn, _di in dep_infos],
+            "source": source,
+            "pname": pname,
+            "version": version,
+            "arch": pkg_arch,
+            "description": str(pkg.get("description", "") or ""),
+            "homepage": str(pkg.get("homepage", "") or ""),
+        }
+        built[name] = info
+        visiting.discard(name)
+        return info
+
+    for name in sorted(done):
+        build(name)
+    candidates: dict[str, dict] = {}
+    skipped: dict[str, str] = {}
+    used_attrs: dict[str, str] = {}
+    all_names = sorted(set(done) | (set(catalog) if catalog is not None else set()))
+    for name in all_names:
+        info = built.get(name)
+        row = catalog.get(name) if catalog is not None else None
+        if info is None:
+            skipped[name] = failed.get(name, "sin fila en checkpoint")
+            continue
+        if catalog is not None:
+            if row is None:
+                skipped[name] = "sin fila en catalog.tsv (no publicado)"
+                continue
+            if row[1] != info["out_path"]:
+                skipped[name] = (
+                    "catalog.tsv difiere del checkpoint "
+                    f"({row[1]} != {info['out_path']})")
+                continue
+        attr = attr_name_for(name)
+        if attr in used_attrs and used_attrs[attr] != name:
+            skipped[name] = (
+                f"colisión de atributo {attr!r} con {used_attrs[attr]}")
+            continue
+        used_attrs[attr] = name
+        deps_attrs = [attr_name_for(str(d)) for d in info["deps"]
+                      if str(d) != name]
+        candidates[name] = {"attr": attr, "info": info,
+                            "deps": deps_attrs}
+    changed = True
+    while changed:
+        changed = False
+        attrs_present = {c["attr"] for c in candidates.values()}
+        for name in list(candidates):
+            missing = [d for d in candidates[name]["deps"]
+                       if d not in attrs_present]
+            if missing:
+                skipped[name] = (
+                    "dependencia no expuesta en el flake: "
+                    + ", ".join(sorted(missing)))
+                del candidates[name]
+                changed = True
+    exposed: dict[str, dict] = {}
+    for name in sorted(candidates):
+        c = candidates[name]
+        attr = c["attr"]
+        info = c["info"]
+        out_path = info["out_path"]
+        pkg_like = {
+            "pname": info["pname"],
+            "version": info["version"],
+            "description": info["description"],
+            "homepage": info["homepage"],
+        }
+        autonomy_value, autonomy_note = resolve_autonomy(
+            autonomy_entries.get(name), out_path)
+        if autonomy_note:
+            autonomy_ignored[name] = autonomy_note
+        if autonomy_value == "verified-s2":
+            autonomy_counts["verified"] += 1
+        elif autonomy_value.startswith("static:"):
+            autonomy_counts["static"] += 1
+        else:
+            autonomy_counts["unclassified"] += 1
+        exposed[attr] = {
+            "attr": attr,
+            "aptName": name,
+            "pname": info["pname"],
+            "version": info["version"],
+            "arch": info["arch"],
+            "system": system,
+            "name": (f"termux-{info['pname']}-"
+                     f"{safe_version(info['version'])}-{info['arch']}"),
+            "outPath": out_path,
+            "drvPath": info["drv_path"],
+            "publishedDrvPath": info["published_drv_path"],
+            "drvContent": info["drv_content"],
+            "deps": c["deps"],
+            "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
+        }
+    for name in sorted(autonomy_entries):
+        if name not in built and name not in packages:
+            autonomy_ignored.setdefault(
+                name, "paquete ausente de packages.json")
+    autonomy_ignored = {k: autonomy_ignored[k]
+                        for k in sorted(autonomy_ignored)}
+    s2_data = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "scripts": {},
+        "hostTools": {},
+        "packages": {},
+    }
+    s2_rebuilt = s2_packages is not None
+    if s2_rebuilt:
+        s2_mod = _load_s2_package_module()
+        recipe = s2_mod.load_recipe(Path(s2_packages))
+        s2_packages_map: dict[str, dict] = {}
+        s2_drvs: dict[str, dict] = {}
+        s2_exposed: dict[str, dict] = {}
+        for attr, e in exposed.items():
+            name = e["aptName"]
+            info = built[name]
+            s2_packages_map[name] = {
+                "pname": e["pname"],
+                "version": e["version"],
+                "arch": e["arch"],
+                "description": e["meta"].get("description", "") or "",
+                "homepage": e["meta"].get("homepage", "") or "",
+                "depends": e.get("deps") or [],
+            }
+            s2_drvs[name] = {
+                "out_path": e["outPath"],
+                "drv_path": e["drvPath"],
+                "hash_input": info["hash_input"],
+            }
+            s2_exposed[attr] = {"aptName": name}
+        s2_data, s2_report = s2_mod.build_s2_packages(
+            packages=s2_packages_map, drvs=s2_drvs,
+            exposed_s1=s2_exposed, recipe=recipe, arch=arch, system=system,
+            scripts_dir=Path(__file__).resolve().parent,
+            main_programs=MAIN_PROGRAMS)
+    else:
+        if base_s2 is not None:
+            base_arch = base_s2.get("arch")
+            if base_arch not in (None, arch):
+                raise SystemExit(
+                    f"gen-flake: s2-packages del flake base es {base_arch!r}, "
+                    f"se esperaba {arch!r}")
+            s2_data = base_s2
+        s2_pkgs = s2_data.get("packages") or {}
+        verified_s2 = sum(
+            1 for p in s2_pkgs.values()
+            if isinstance(p, dict)
+            and (p.get("meta") or {}).get("autonomy") == "verified-s2")
+        s2_report = {
+            "packages": len(s2_pkgs), "skipped": 0, "skippedDetail": {},
+            "autonomy": {
+                "verified": verified_s2, "static": 0,
+                "unclassified": len(s2_pkgs) - verified_s2,
+                "ignored": {},
+            },
+        }
+    report = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "generated": generated or "",
+        "packages": len(exposed),
+        "skipped": len(skipped),
+        "skipped_detail": skipped,
+        "reusedFlakeCatalog": True,
+        "checkpointSnapshot": True,
+        "autonomy": {
+            "verified": autonomy_counts["verified"],
+            "static": autonomy_counts["static"],
+            "unclassified": autonomy_counts["unclassified"],
+            "ignored": autonomy_ignored,
+        },
+        "s2": {
+            "packages": s2_report["packages"],
+            "skipped": s2_report["skipped"],
+            "skipped_detail": s2_report["skippedDetail"],
+            "autonomy": s2_report["autonomy"],
+        },
+    }
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "flake.nix").write_text(FLAKE_NIX)
+    catalog_data = {
+        "schema": 1,
+        "arch": arch,
+        "system": system,
+        "storeDir": STORE_DIR,
+        "generated": report["generated"],
+        "count": len(exposed),
+        "packages": exposed,
+    }
+    (out_dir / "catalog.json").write_text(
+        json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
+    with (out_dir / "packages.tsv").open("w", encoding="utf-8") as fh:
+        for attr in sorted(exposed):
+            e = exposed[attr]
+            fh.write(f"{e['aptName']}\t{e['attr']}\t{e['outPath']}\n")
+    (out_dir / "s2-packages.json").write_text(
+        json.dumps(s2_data, sort_keys=True, separators=(",", ":")) + "\n")
+    if base_s2_tsv is not None and not s2_rebuilt:
+        (out_dir / "s2-packages.tsv").write_bytes(base_s2_tsv)
+    else:
+        with (out_dir / "s2-packages.tsv").open("w", encoding="utf-8") as fh:
+            for attr in sorted(s2_data.get("packages") or {}):
+                e = s2_data["packages"][attr]
+                fh.write(f"{attr}\t{e['origin']}\t{e['outPath']}\n")
+    repo_tp = Path(__file__).resolve().parent.parent / "nix" / "termuxpkgs"
+    if repo_tp.is_dir():
+        tp_hash = bundle_sha256(repo_tp)
+        dest_tp = out_dir / "termuxpkgs"
+        if dest_tp.exists():
+            shutil.rmtree(dest_tp)
+        shutil.copytree(repo_tp, dest_tp)
+        repo_templates = repo_tp / "templates"
+        if repo_templates.is_dir():
+            dest_templates = out_dir / "templates"
+            if dest_templates.exists():
+                shutil.rmtree(dest_templates)
+            shutil.copytree(repo_templates, dest_templates)
+        else:
+            tpl = out_dir / "templates" / "default"
+            tpl.mkdir(parents=True, exist_ok=True)
+            example = repo_tp / "examples" / "hello-flake" / "flake.nix"
+            if example.is_file():
+                shutil.copy2(example, tpl / "flake.nix")
+        (out_dir / "termuxpkgs.sha256").write_text(tp_hash + "\n")
+        report["termuxpkgsSha256"] = tp_hash
+    return report
+
+
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              out_dir: Path, generated: str | None,
              autonomy=None, s2_packages: Path | None = None,
              reuse_flake_tar: Path | None = None,
-             source_flake: bool = False) -> dict:
+             source_flake: bool = False,
+             checkpoint_tsv: Path | None = None) -> dict:
     # source_flake (M21): flake de UNA fuente opt-in. Solo se exponen los
     # paquetes del catalog.tsv por fuente; las dependencias hacia
     # termux-main (presentes en el manifiesto combinado pero fuera de ese
@@ -1338,6 +1909,10 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     # pero su .drv reconstruido sí viaja como extDeps para que
     # checkInvariants resuelva los inputDrvs del paquete de la fuente.
     # Sin este modo el comportamiento es idéntico al histórico de main.
+    if reuse_flake_tar is not None and checkpoint_tsv is not None:
+        return _generate_snapshot(packages_json, arch, catalog_tsv, out_dir,
+                                  generated, autonomy, reuse_flake_tar,
+                                  checkpoint_tsv, s2_packages=s2_packages)
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
                                generated, autonomy, reuse_flake_tar,
@@ -1608,6 +2183,8 @@ def main() -> int:
                     help="receta declarativa de paquetes S2 (p.ej. s2/packages.json)")
     ap.add_argument("--reuse-flake-tar", type=Path, default=None,
                     help="flake.tar.gz publicado previo del que reutilizar catalog.json/S2 cuando el índice APT en vivo derivó")
+    ap.add_argument("--checkpoint-tsv", type=Path, default=None,
+                    help="catalog-done-<arch>.tsv firmado: reconstrucción fiel al snapshot publicado (con --reuse-flake-tar)")
     ap.add_argument("--source-flake", action="store_true",
                     help="flake de una fuente opt-in M21: deps de main como extDeps (sin attr), sin cambiar main")
     args = ap.parse_args()
@@ -1619,7 +2196,8 @@ def main() -> int:
                       args.out_dir, args.generated, autonomy=autonomy,
                       s2_packages=args.s2_packages,
                       reuse_flake_tar=args.reuse_flake_tar,
-                      source_flake=args.source_flake)
+                      source_flake=args.source_flake,
+                      checkpoint_tsv=args.checkpoint_tsv)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

@@ -903,6 +903,7 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
   if [ -n "${REUSE_FLAKE_TAR:-}" ]; then
     [ -s "$REUSE_FLAKE_TAR" ] || die "REUSE_FLAKE_TAR no existe o está vacío: $REUSE_FLAKE_TAR"
     reuse_args=(--reuse-flake-tar "$REUSE_FLAKE_TAR")
+    [ -f "$DONE_FILE" ] && reuse_args+=(--checkpoint-tsv "$DONE_FILE")
   fi
   python3 "$SCRIPT_DIR/gen-flake.py" \
     --packages-json "$PACKAGES_JSON" \

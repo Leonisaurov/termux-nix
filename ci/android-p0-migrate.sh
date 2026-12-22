@@ -173,8 +173,8 @@ else
     tail -n 60 "$LOGS/mig-install-hello.log" 2>/dev/null || true
 fi
 mlog="$STATE_DIR/maintenance.log.tsv"
-if [ -f "$mlog" ] && grep -Eq $'\\tok\\tpython\\t.*\\tpostinst\\tconfigure\\t' "$mlog" \
-        && ! grep -Eq $'\\tfailed(-masked)?\\t' "$mlog"; then
+if [ -f "$mlog" ] && grep -Eq $'\tok\tpython\t.*\tpostinst\tconfigure\t' "$mlog" \
+        && ! grep -Eq $'\tfailed(-masked)?\t' "$mlog"; then
     ok "tras migrar: mantenimiento Python registrado ok sin fallos"
 else
     bad "tras migrar: maintenance.log.tsv sin ok de python o con fallos"
@@ -263,7 +263,13 @@ else
     bad "migración: sentinelas perdidas tras rollback"
 fi
 if [ -d "$PREFIX-n" ]; then
-    if run_boot 120 cleanup --dest "$PREFIX-n" --yes > "$LOGS/mig-cleanup.log" 2>&1 \
+    # Tras el rollback el prefijo Nix (y el bootstrap candidato instalado)
+    # está en $PREFIX-n; se usa ese script ya instalado, nunca una copia del
+    # checkout, para limpiar el propio prefijo inactivo.
+    inactive_boot="$PREFIX-n/nix/bin/termux-nix-bootstrap"
+    if [ -x "$inactive_boot" ] \
+            && timeout -k 20 120 "$inactive_boot" cleanup --dest "$PREFIX-n" --yes \
+                > "$LOGS/mig-cleanup.log" 2>&1 \
             && [ ! -e "$PREFIX-n" ]; then
         ok "migración: cleanup del prefijo Nix inactivo"
     else
