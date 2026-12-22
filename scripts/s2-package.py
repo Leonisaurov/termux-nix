@@ -338,6 +338,21 @@ def _validate_binding(raw, key: str) -> dict:
     return out
 
 
+def _validate_bindings(raw, key: str) -> dict:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise SystemExit(
+            f"s2-package: receta: {key}.bindings debe ser un objeto")
+    out: dict = {}
+    for arch, binding in raw.items():
+        if arch not in SUPPORTED_ARCHES:
+            raise SystemExit(
+                f"s2-package: receta: {key}.bindings con arch inválida: {arch!r}")
+        out[arch] = _validate_binding(binding, f"{key}.bindings.{arch}")
+    return out
+
+
 def _validate_pairs(values, field: str, *, absolute_new: bool) -> list[str]:
     if values is None:
         return []
@@ -507,6 +522,7 @@ def validate_recipe(doc) -> dict:
                     f"{verified_arches!r}")
             verified_arches = list(dict.fromkeys(verified_arches))
         binding = _validate_binding(raw.get("binding"), key)
+        bindings = _validate_bindings(raw.get("bindings"), key)
         packages[key] = {
             "key": key,
             "origin": origin,
@@ -524,6 +540,7 @@ def validate_recipe(doc) -> dict:
             "pending": pending,
             "verifiedArches": verified_arches,
             "binding": binding,
+            "bindings": bindings,
         }
     return {"schema": RECIPE_SCHEMA, "hostTools": host_tools,
             "packages": packages}
@@ -615,8 +632,9 @@ def resolve_s2_autonomy(spec: dict, arch: str,
     if not _nonempty_str(spec.get("review")):
         return f"static:{cls}", (
             "verified=true sin review; se usa static:" + cls)
-    mismatches = _binding_mismatches(spec.get("binding"), artifact,
-                                     actual_nar_hash)
+    bindings = spec.get("bindings") or {}
+    selected = bindings.get(arch) if bindings else spec.get("binding")
+    mismatches = _binding_mismatches(selected, artifact, actual_nar_hash)
     if mismatches:
         return f"static:{cls}", (
             "verified-s2 invalidado por binding: " + "; ".join(mismatches[:4]))
@@ -953,7 +971,8 @@ def build_s2_packages(*, packages: dict, drvs: dict, exposed_s1: dict,
             "hostTools": host_tool_defs,
             "hostToolStorePaths": host_tool_store_paths,
             "transform": transform,
-            "binding": spec.get("binding", {}),
+            "binding": ((spec.get("bindings") or {}).get(arch)
+                        if spec.get("bindings") else spec.get("binding", {})),
             "pending": spec.get("pending", ""),
             "originAttr": sanitize_attr(origin_apt),
             "originOutPath": origin_out,

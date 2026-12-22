@@ -291,6 +291,44 @@ class AutonomyTests(unittest.TestCase):
             self.assertEqual(value, "static:autonomous")
             self.assertIn(needle, note)
 
+    def test_bindings_multiarch_elige_el_artefacto_de_su_arch(self):
+        artifact_x, binding_x = self.artifact_binding()
+        artifact_a = dict(artifact_x)
+        artifact_a["arch"] = "aarch64"
+        artifact_a["outPath"] = artifact_x["outPath"].replace(
+            "-x86_64", "-aarch64")
+        binding_a = dict(artifact_a)
+        binding_a["narHash"] = "sha256:" + "1" * 52
+        spec = {
+            "class": "autonomous", "verified": True,
+            "evidence": "run x", "review": "critico",
+            "verifiedArches": ["x86_64", "aarch64"],
+        }
+        # bindings multiarch: cada arch valida contra su propio artefacto.
+        mspec = dict(spec, bindings={
+            "x86_64": binding_x, "aarch64": binding_a,
+        })
+        self.assertEqual(s2_mod.resolve_s2_autonomy(
+            mspec, "x86_64", artifact=artifact_x,
+            actual_nar_hash=binding_x["narHash"]), ("verified-s2", None))
+        self.assertEqual(s2_mod.resolve_s2_autonomy(
+            mspec, "aarch64", artifact=artifact_a,
+            actual_nar_hash=binding_a["narHash"]), ("verified-s2", None))
+        # Un arch sin binding en bindings degrada fail-closed.
+        only_x = dict(spec, bindings={"x86_64": binding_x})
+        val, note = s2_mod.resolve_s2_autonomy(
+            only_x, "aarch64", artifact=artifact_a,
+            actual_nar_hash=binding_a["narHash"])
+        self.assertEqual(val, "static:autonomous")
+        self.assertIn("binding", note)
+        # El binding de x86 no vale para aarch64.
+        wrong = dict(spec, bindings={"aarch64": binding_x})
+        val, note = s2_mod.resolve_s2_autonomy(
+            wrong, "aarch64", artifact=artifact_a,
+            actual_nar_hash=binding_a["narHash"])
+        self.assertEqual(val, "static:autonomous")
+        self.assertIn("binding", note)
+
     def test_binding_invalida_por_artefacto_receta_o_narhash(self):
         artifact, binding = self.artifact_binding()
         base = {
