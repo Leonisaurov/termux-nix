@@ -31,6 +31,7 @@ import json
 import os
 import py_compile
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -284,6 +285,58 @@ def under_store_lexical(path: str) -> bool:
         if p == r or p.startswith(r + "/"):
             return True
     return False
+
+
+def ensure_prefix_dir(path: str, prog: str) -> None:
+    """Crea ``path`` bajo $PREFIX como directorio real y escribible.
+
+    El perfil puede exponer directorios completos como symlink al store
+    (0555): escribir bytecode a través de ellos daría EACCES o mutaría el
+    NAR. Igual que el materializador del motor de activación, cada
+    componente symlink del camino se sustituye por un directorio real con
+    copia de sus entradas (symlinks internos preservados) y permisos u+w.
+    """
+    pfx = os.path.abspath(prefix())
+    target = os.path.abspath(path)
+    if target != pfx and not target.startswith(pfx.rstrip("/") + "/"):
+        raise OSError("destino fuera del prefijo: %s" % path)
+    if under_store_lexical(target):
+        raise OSError("destino dentro del store inmutable: %s" % path)
+    rel = os.path.relpath(target, pfx)
+    cur = pfx
+    if rel == ".":
+        return
+    for comp in rel.split("/"):
+        if not comp or comp == ".":
+            continue
+        cur = os.path.join(cur, comp)
+        if os.path.islink(cur):
+            if os.path.isdir(cur):
+                tmp = "%s.termux-nix-tmp.%d" % (cur, os.getpid())
+                if os.path.lexists(tmp):
+                    shutil.rmtree(tmp, ignore_errors=True)
+                shutil.copytree(cur, tmp, symlinks=True)
+                for root, _dirs, _files in os.walk(tmp):
+                    try:
+                        os.chmod(root, os.stat(root).st_mode | 0o700)
+                    except OSError:
+                        pass
+                os.unlink(cur)
+                os.rename(tmp, cur)
+            else:
+                os.unlink(cur)
+                os.mkdir(cur)
+        elif not os.path.exists(cur):
+            os.mkdir(cur)
+        elif not os.path.isdir(cur):
+            raise OSError("no es directorio: %s" % cur)
+        if os.path.isdir(cur):
+            try:
+                st = os.stat(cur)
+                if not (st.st_mode & 0o200):
+                    os.chmod(cur, st.st_mode | 0o700)
+            except OSError:
+                pass
 
 
 def parse_py_args(argv: list[str], prog: str) -> dict:
@@ -610,9 +663,7 @@ def cmd_py3compile(argv: list[str]) -> int:
                 errors += 1
                 continue
             try:
-                os.makedirs(cdir, exist_ok=True)
-                if os.path.islink(cdir) and under_store(cdir):
-                    raise OSError("directorio __pycache__ apunta al store")
+                ensure_prefix_dir(cdir, prog)
                 if os.path.islink(cfile):
                     # Bytecode preexistente enlazado al NAR (0555): si hay
                     # que reescribirlo se desenlaza primero; escribir sobre

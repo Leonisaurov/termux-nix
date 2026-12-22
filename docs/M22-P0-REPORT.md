@@ -43,18 +43,63 @@ sin modificar archivos. Hallazgos confirmados y disposición:
     inmutabilidad del tag. aarch64 se publicó en `51000237785`.
 - `repo-pilot` selectivo de receta v3 para `termux-glibc` (6 paquetes:
   `binutils-glibc`, `glibc-runner`, `gcc-glibc`, `clang-glibc`,
-  `mangohud-glibc`, `python-pip-glibc`) en curso; primer intento falló por
-  `ln` ausente en el prefijo falso del runner (v3 normaliza con `ln -sfn`) y
-  por definición incompleta de builders V1/V2/V3 en híbrido mixto; ambos
-  corregidos y reejecución en curso.
+  `mangohud-glibc`, `python-pip-glibc`): publicado y verificado en Pages
+  para x86_64 (`51004343639` success, 6/6 construidos, 11 paths nuevos,
+  `glibc-runner` `akbj80is…` / `binutils-glibc` `p3kxi6in…`) y aarch64
+  (`51006162720` success, `glibc-runner` `mxjakaam…` / `binutils-glibc`
+  `x2i6ji4i…`).
+  Los primeros intentos fallaron por `ln` ausente en el prefijo falso del
+  runner (v3 normaliza con `ln -sfn`) y por definición incompleta de
+  builders V1/V2/V3 en híbrido mixto; ambos corregidos.
+- **Segundo candidato `v0.3.1-m21-rc2`** (pre-release; `latest` sigue
+  `v0.3.0-m21`), commit `bf6a115`, creado tras el primer gate real que
+  detectó tres bugs de producto (ver §4):
+  - `bootstrap-x86_64.tar.gz` sha256
+    `233bf82bc3ea7837434be05755c2e575223eee103eac2e8158b4ce9057087d2d`
+    (114012166 B);
+  - `bootstrap-aarch64.tar.gz` sha256
+    `8679ced7df77cfc57eb72767566e0ba6b6b386437806573b138c06f4aee390b5`
+    (112203252 B);
+  - firmas `.json.sig` verificadas localmente con
+    `keys/catalog-metadata.pub.pem` (ambas OK).
+  El tag `v0.3.1-m21` no se reutiliza para bytes distintos y se conserva
+  como pre-release histórica del primer candidato.
 - No se ha tocado `v0.3.0-m21`, `v0.3.0-m21-rc2`, pins, snapshots ni teléfono
   físico.
 
-## 4. Gate P0.4 y M22 (pendiente al corte)
+## 4. Gate P0.4 y bugs encontrados en ejecución real
 
-- Ejecutar `p0-fresh-gate.yml` contra `v0.3.1-m21` (AVD x86_64 4 KiB y
-  MicroVM aarch64 4 KiB) una vez publicada la receta v3 de `termux-glibc` en
-  Pages; registrar `PASS/FAIL/SKIP` y logs.
+- Primera ejecución `p0-fresh-gate.yml` `51006484743` contra candidato
+  `v0.3.1-m21`: MicroVM falló en checkout de `proot-termux` por URL completa
+  (corregido a `owner/repo`, añadido job `ndk-shims` y `build-native.sh`).
+  AVD x86_64 4 KiB: `RESULTADO: FAILS=43 (PASS=49)`; la cascada provino de:
+  1. `py3compile` rechazaba destinos si un `.pyc` del prefijo era symlink al
+     NAR del store; corregido con comprobación lógica y desenlace del symlink
+     antes de escribir bytecode real en `$PREFIX` (sin mutar el store).
+  2. El validador de fuentes exigía claves de `catalog.json` iguales al
+     catálogo, pero `catalog.json` indexa por attr Nix (`.`→`_`) y conserva
+     `aptName`; corregido por correspondencia exacta de `aptName`. Sin esto
+     `termux-x11` (y fuentes con nombres con punto) bloqueaban `pkg update`.
+  3. `bootstrap cleanup` no podía borrar directorios 0555 del store en el
+     prefijo inactivo; corregido con `chmod u+w` solo sobre el destino
+     inactivo ya validado antes de `rm -rf`.
+  4. Fixtures del gate: el traceback rc=0 debe probarse como obligatorio en
+     instalación fresca (en upgrade es opcional/pending por diseño P0.1);
+     el fixture de rollback debía declarar prerm `py3clean`; el alta nativa
+     de Fish usa su store path del catálogo porque el flake congelado de
+     Pages no lo expone (el catálogo sí); se añadió prueba de pending
+     opcional con reintento idempotente.
+  5. Falso PASS detectado en el job MicroVM: los fallos de Fase 0 no
+     incrementaban `P0_FAIL` y salían 0 con `RESULTADO: FAILS=0`; corregido
+     (`bad`+`finish`, `exit` no cero) y el workflow exige
+     `RESULTADO: FAILS=0 (PASS>0 SKIP=...)`.
+- Validaciones positivas observadas en el mismo log del gate: HOME y
+  sentinelas, `nix config show`/`registry list`, `nix shell`/`nix run`,
+  bootstrap rollback real a APT y preservación de sentinelas HOME/APT.
+- **Siguiente:** ejecutar `p0-fresh-gate.yml` contra `v0.3.1-m21-rc2` con el
+  gate corregido (AVD x86_64 4 KiB y MicroVM aarch64 4 KiB); añadir prueba de
+  migración M21 existente por canal candidato y baseline M21 con fixtures
+  fijados; registrar `PASS/FAIL/SKIP` y logs.
 - Añadir/ejecutar migración de una instalación M21 real por canal candidato y
   fixtures de baseline M21 fallidos según mandato consolidado §6.
 - Después: M22.2 P1 S2 real x86_64/aarch64; M22.3–M22.7 y candidato

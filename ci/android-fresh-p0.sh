@@ -62,7 +62,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
     }
     install_log="$HOME/p0-install.log"
     if ! timeout -k 20 3600 env \
-            RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc2}" \
+            RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc3}" \
             RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
             BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" \
             BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
@@ -102,7 +102,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
         P0_BOOTSTRAP_ARTIFACT="$artifact" \
         P0_BOOTSTRAP_MANIFEST="$manifest" \
         P0_RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
-        P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc2}" \
+        P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc3}" \
         "$PREFIX/bin/bash" -l "$SELF"
 fi
 
@@ -714,7 +714,7 @@ else
 fi
 # Fixture dpkg-query fallando e ignorado con rc=0 (instalación fresca).
 make_neg_pkg ccc-dq dq 1.0 '#!/bin/sh
-dpkg-query -s noexiste >/dev/null 2>&1 || true
+dpkg-query -s noexiste || true
 exit 0'
 make_neg_gen ngen-dq "$neg_store/ccc-dq"
 dq_pref="$neg/prefix-dq"

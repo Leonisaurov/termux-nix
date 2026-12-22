@@ -236,6 +236,28 @@ class MaintParityTests(unittest.TestCase):
         self.assertNotEqual(pyc.read_bytes(), b"old-store-bytes")
         self.assertEqual(store_pyc.read_bytes(), b"old-store-bytes")
 
+    def test_py3compile_materializa_directorio_symlink_al_store(self):
+        pkg = self.make_pkg(files={
+            "lib/python3.14/site-packages/pub.py": "x = 1\n"})
+        # Prefijo con site-packages como symlink al árbol inmutable del store
+        # (caso real: generación expone directorios completos como symlink).
+        storetree = self.store / "sometree" / "lib" / "python3.14" / "site-packages"
+        storetree.mkdir(parents=True)
+        (storetree / "pub.py").write_text("x = 1\n")
+        (storetree / "__pycache__").mkdir()
+        (self.prefix / "lib" / "python3.14").mkdir(parents=True)
+        (self.prefix / "lib" / "python3.14" / "site-packages").symlink_to(
+            storetree)
+        (self.prefix / "bin" / "python3.14").symlink_to(sys.executable)
+        r = self.run_helper("py3compile", "-p", "pkg1", pkgdir=pkg)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sp = self.prefix / "lib" / "python3.14" / "site-packages"
+        self.assertFalse(sp.is_symlink())
+        self.assertTrue(sp.is_dir())
+        pycs = list((sp / "__pycache__").glob("pub.*.pyc"))
+        self.assertTrue(pycs, r.stderr)
+        self.assertFalse(list(storetree.rglob("*.pyc")))
+
 
 if __name__ == "__main__":
     unittest.main()

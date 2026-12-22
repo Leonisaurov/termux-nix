@@ -149,8 +149,9 @@ class RepoConfigTxTests(unittest.TestCase):
         catalog_pkgs = {}
         for n, v, p in rows:
             out = package_path_override(n, p) if package_path_override else p
-            pkg_rows.append(f"{n}\t{n}\t{out}")
-            catalog_pkgs[n] = {"aptName": n, "outPath": p, "version": v}
+            attr = n.replace(".", "_")
+            pkg_rows.append(f"{n}\t{attr}\t{out}")
+            catalog_pkgs[attr] = {"aptName": n, "outPath": p, "version": v}
         (flake / "packages.tsv").write_text("\n".join(pkg_rows) + "\n")
         (flake / "catalog.json").write_text(json.dumps({
             "schema": 1, "arch": ARCH, "system": f"{ARCH}-android",
@@ -205,7 +206,11 @@ class RepoConfigTxTests(unittest.TestCase):
         gpath = "/data/data/com.termux/files/usr/nix/store/g-glibc-runner"
         xpath = "/data/data/com.termux/files/usr/nix/store/x-xeyes"
         self.make_source("termux-glibc", [("glibc-runner", "2.0-3", gpath)])
-        self.make_source("termux-x11", [("xeyes", "1.3.1", xpath)])
+        self.make_source("termux-x11", [
+            ("xeyes", "1.3.1", xpath),
+            ("libxml++-2.6", "2.42.2-3",
+             "/data/data/com.termux/files/usr/nix/store/x-libxml"),
+        ])
         (self.conf / "repos.enabled").write_text("termux-glibc\ntermux-x11\n")
         r = self.run_update()
         self.assertEqual(r.returncode, 0, r.stderr)
