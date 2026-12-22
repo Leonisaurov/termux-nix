@@ -991,17 +991,66 @@ def _load_reuse_flake(path: Path):
         return cat, s2_data, s2_tsv
 
 
+def _reuse_hash_inputs(entries: dict) -> dict[str, str]:
+    """Recalcula el ``hash_input`` de cada paquete S1 del flake base a partir
+    de su ``drvContent`` (derivación materializada) y de sus deps, sin usar
+    el packages.json vivo. Sustituye el path de cada inputDrv por el
+    ``hash_input`` de su dependencia, que es exactamente la derivación
+    "preserved" con la que s2-package.py deriva los outPath S2."""
+    memo: dict[str, str] = {}
+    visiting: set[str] = set()
+
+    def compute(apt: str) -> str:
+        if apt in memo:
+            return memo[apt]
+        entry = entries.get(apt)
+        if not isinstance(entry, dict):
+            raise SystemExit(
+                f"gen-flake: dependencia {apt!r} ausente del flake base")
+        if apt in visiting:
+            raise SystemExit(f"gen-flake: ciclo de deps en flake base: {apt}")
+        if isinstance(entry.get("hashInput"), str) and entry["hashInput"]:
+            memo[apt] = entry["hashInput"]
+            return memo[apt]
+        content = entry.get("drvContent")
+        if not isinstance(content, str) or not content.startswith("Derive("):
+            raise SystemExit(
+                f"gen-flake: entrada base sin drvContent válido: {apt}")
+        visiting.add(apt)
+        for dep in entry.get("deps") or []:
+            dep_entry = entries.get(dep)
+            if not isinstance(dep_entry, dict):
+                continue
+            dep_drv = dep_entry.get("drvPath")
+            if not isinstance(dep_drv, str) or not dep_drv:
+                continue
+            dep_hash = compute(dep)
+            content = content.replace(
+                f'("{dep_drv}",["out"])', f'("{dep_hash}",["out"])')
+            content = content.replace(f'"{dep_drv}"', f'"{dep_hash}"')
+        visiting.discard(apt)
+        memo[apt] = sha256_hex(content.encode())
+        return memo[apt]
+
+    for apt in entries:
+        compute(apt)
+    return memo
+
+
 def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     out_dir: Path, generated: str | None, autonomy,
-                    reuse_flake_tar: Path) -> dict:
+                    reuse_flake_tar: Path,
+                    s2_packages: Path | None = None) -> dict:
     """Reutiliza el catalog.json de un flake publicado anterior cuando el
     índice APT en vivo ha derivado y no permite reconstruir el .drv exacto.
 
     No inventa metadatos: solo expone las entradas del flake base cuyo
     outPath coincide con la fila de catalog.tsv, actualiza el meta canónico
-    (mainProgramPath/symlinkRepair/autonomy) y conserva las derivaciones
-    S2 publicadas del flake base. El flake.nix, termuxpkgs y plantillas se
-    generan siempre desde el repo actual.
+    (mainProgramPath/symlinkRepair/autonomy). Si se pasa ``s2_packages``
+    (receta S2), las derivaciones S2 se reconstruyen desde la receta usando
+    los outPath/drvPath ya publicados del flake base (sin tocar el catálogo
+    S1); si no, conserva las del flake base. El flake.nix, termuxpkgs y
+    plantillas se generan siempre desde el repo actual.
     """
     system = f"{arch}-android"
     catalog = load_catalog(catalog_tsv) if catalog_tsv else None
@@ -1108,29 +1157,64 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "hostTools": {},
         "packages": {},
     }
-    if base_s2 is not None:
-        base_arch = base_s2.get("arch")
-        if base_arch not in (None, arch):
-            raise SystemExit(
-                f"gen-flake: s2-packages del flake base es {base_arch!r}, "
-                f"se esperaba {arch!r}")
-        s2_data = base_s2
-    s2_pkgs = s2_data.get("packages") or {}
-    verified_s2 = sum(
-        1 for p in s2_pkgs.values()
-        if isinstance(p, dict)
-        and (p.get("meta") or {}).get("autonomy") == "verified-s2")
-    s2_report = {
-        "packages": len(s2_pkgs),
-        "skipped": 0,
-        "skippedDetail": {},
-        "autonomy": {
-            "verified": verified_s2,
-            "static": 0,
-            "unclassified": len(s2_pkgs) - verified_s2,
-            "ignored": {},
-        },
-    }
+    s2_rebuilt = s2_packages is not None
+    if s2_rebuilt:
+        s2_mod = _load_s2_package_module()
+        recipe = s2_mod.load_recipe(Path(s2_packages))
+        s2_packages_map: dict[str, dict] = {}
+        s2_drvs: dict[str, dict] = {}
+        s2_exposed: dict[str, dict] = {}
+        hash_inputs = _reuse_hash_inputs(old_pkgs)
+        for attr, e in exposed.items():
+            apt_name = e["aptName"]
+            s2_packages_map[apt_name] = {
+                "pname": e["pname"],
+                "version": e["version"],
+                "arch": e["arch"],
+                "description": e["meta"].get("description", "") or "",
+                "homepage": e["meta"].get("homepage", "") or "",
+                "depends": e.get("deps") or [],
+            }
+            s2_drvs[apt_name] = {
+                "out_path": e["outPath"],
+                "drv_path": e["drvPath"],
+                "hash_input": hash_inputs[apt_name],
+            }
+            s2_exposed[attr] = {"aptName": apt_name}
+        s2_data, s2_report = s2_mod.build_s2_packages(
+            packages=s2_packages_map,
+            drvs=s2_drvs,
+            exposed_s1=s2_exposed,
+            recipe=recipe,
+            arch=arch,
+            system=system,
+            scripts_dir=Path(__file__).resolve().parent,
+            main_programs=MAIN_PROGRAMS,
+        )
+    else:
+        if base_s2 is not None:
+            base_arch = base_s2.get("arch")
+            if base_arch not in (None, arch):
+                raise SystemExit(
+                    f"gen-flake: s2-packages del flake base es {base_arch!r}, "
+                    f"se esperaba {arch!r}")
+            s2_data = base_s2
+        s2_pkgs = s2_data.get("packages") or {}
+        verified_s2 = sum(
+            1 for p in s2_pkgs.values()
+            if isinstance(p, dict)
+            and (p.get("meta") or {}).get("autonomy") == "verified-s2")
+        s2_report = {
+            "packages": len(s2_pkgs),
+            "skipped": 0,
+            "skippedDetail": {},
+            "autonomy": {
+                "verified": verified_s2,
+                "static": 0,
+                "unclassified": len(s2_pkgs) - verified_s2,
+                "ignored": {},
+            },
+        }
     report = {
         "schema": 1,
         "arch": arch,
@@ -1173,7 +1257,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             fh.write(f"{e['aptName']}\t{e['attr']}\t{e['outPath']}\n")
     (out_dir / "s2-packages.json").write_text(
         json.dumps(s2_data, sort_keys=True, separators=(",", ":")) + "\n")
-    if base_s2_tsv is not None:
+    if base_s2_tsv is not None and not s2_rebuilt:
         (out_dir / "s2-packages.tsv").write_bytes(base_s2_tsv)
     else:
         with (out_dir / "s2-packages.tsv").open("w", encoding="utf-8") as fh:
@@ -1218,7 +1302,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     # Sin este modo el comportamiento es idéntico al histórico de main.
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
-                               generated, autonomy, reuse_flake_tar)
+                               generated, autonomy, reuse_flake_tar,
+                               s2_packages=s2_packages)
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
@@ -1347,6 +1432,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "drvPath": info["drv_path"],
             "publishedDrvPath": info["published_drv_path"],
             "drvContent": info["drv_content"],
+            "hashInput": info["hash_input"],
             "deps": deps,
             "extDeps": ext_deps,
             "meta": package_meta(pkg, system, autonomy=autonomy_value),

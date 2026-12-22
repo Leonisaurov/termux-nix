@@ -517,6 +517,73 @@ class GenFlakeTests(unittest.TestCase):
             self.assertIn("dependencia no expuesta en el flake",
                           report2["skipped_detail"]["hello"])
 
+    def test_reuse_flake_tar_reconstruye_s2_desde_receta(self):
+        """Con --s2-packages, reuse conserva el catálogo S1 del flake base
+        pero reconstruye las derivaciones S2 publicadas según la receta
+        actual (sustituye al s2-packages.json del flake base)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            cat = tmp / "catalog.tsv"
+            cat.write_text(
+                f"hello\t2.12.3-1\t{HELLO_OUT}\n"
+                f"libiconv\t1.19.1\t{LIBICONV_OUT}\n")
+            base_dir = tmp / "base-flake"
+            self.mod.generate(pj, "x86_64", cat, base_dir,
+                              "2026-01-01T00:00:00Z")
+            base_tar = tmp / "base-flake.tar.gz"
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            recipe_doc = json.loads(
+                (ROOT / "s2" / "packages.json").read_text())
+            entry = dict(recipe_doc["packages"]["brotli"])
+            entry.update({
+                "attr": "s2-hello", "origin": "hello",
+                "closureDeps": [], "tools": [],
+                "hostTools": ["patchelf"],
+            })
+            recipe_doc = dict(recipe_doc)
+            recipe_doc["packages"] = {"hello": entry}
+            recipe_path = tmp / "recipe.json"
+            recipe_path.write_text(json.dumps(recipe_doc))
+            out = tmp / "out"
+            report = self.mod.generate(
+                pj, "x86_64", cat, out, "2026-02-02T00:00:00Z",
+                s2_packages=recipe_path, reuse_flake_tar=base_tar)
+            self.assertTrue(report["reusedFlakeCatalog"])
+            self.assertEqual(report["s2"]["packages"], 1)
+            s2 = json.loads((out / "s2-packages.json").read_text())
+            self.assertEqual(set(s2["packages"]), {"s2-hello"})
+            s2_hello = s2["packages"]["s2-hello"]
+            self.assertEqual(s2_hello["origin"], "hello")
+            self.assertEqual(s2_hello["originOutPath"], HELLO_OUT)
+            self.assertTrue(s2_hello["outPath"].startswith(
+                "/data/data/com.termux/files/usr/nix/store/"))
+            # El outPath S2 derivado sin packages.json vivo coincide con el
+            # que produce la generación fresca (mismo hashInput del S1).
+            fresh_out = tmp / "fresh-out"
+            self.mod.generate(
+                pj, "x86_64", cat, fresh_out, "2026-02-02T00:00:00Z",
+                s2_packages=recipe_path)
+            fresh_s2 = json.loads(
+                (fresh_out / "s2-packages.json").read_text())
+            self.assertEqual(s2_hello["outPath"],
+                             fresh_s2["packages"]["s2-hello"]["outPath"])
+            self.assertEqual(s2_hello["originOutPath"],
+                             fresh_s2["packages"]["s2-hello"]["originOutPath"])
+            tsv = (out / "s2-packages.tsv").read_text()
+            self.assertIn(f"s2-hello\thello\t{s2_hello['outPath']}", tsv)
+            # Sin receta se conserva el s2-packages.json del flake base.
+            out2 = tmp / "out2"
+            self.mod.generate(pj, "x86_64", cat, out2,
+                              None, reuse_flake_tar=base_tar)
+            base_s2 = json.loads((base_dir / "s2-packages.json").read_text())
+            reused_s2 = json.loads((out2 / "s2-packages.json").read_text())
+            self.assertEqual(reused_s2, base_s2)
+
 
 if __name__ == "__main__":
     unittest.main()
