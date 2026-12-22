@@ -542,6 +542,32 @@ pkg list-installed</code></pre>
       </div>
       <p>Resultado esperado: <code>nix --version</code> muestra <code>nix (Nix) <span data-site="nix.version"></span></code>; <code>termux-nix status</code> indica <code>gestor: nix</code> y el prefijo del bootstrap; <code>pkg update</code> verifica las firmas del snapshot del catálogo; <code>pkg install hello</code> termina correctamente; <code>hello</code> imprime un saludo y <code>pkg list-installed</code> incluye <code>hello</code>.</p>
 
+      <h3 id="instalacion-mantenimiento">Primera operación y mantenimiento nativo</h3>
+      <p>Tras el bootstrap, la primera instalación ejecuta los scripts de mantenimiento reales de Python/dpkg con el adaptador nativo del gestor: el bytecode se compila en <code>$PREFIX</code> (nunca en el store) y no se crea una base <code>var/lib/dpkg</code> ficticia. Un script que devuelve 0 pero imprime un <code>Traceback</code> o un error de <code>dpkg</code> se considera fallo enmascarado: los pasos obligatorios revierten la transacción y los opcionales quedan pendientes para reintento idempotente. Comprueba el registro honesto:</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Primera sesión y verificación · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>pkg update
+pkg install hello
+python3 -c 'import ssl, ctypes, sqlite3; print("py-ok")'
+cat "$PREFIX/nix/var/lib/termux-nix/maintenance.log.tsv" 2&gt;/dev/null || true</code></pre>
+      </div>
+
+      <h3 id="instalacion-fuentes">Fuentes opt-in (multirrepo) y configuración efectiva</h3>
+      <p><code>pkg repo enable ID</code> habilita una fuente opt-in (por ejemplo <code>termux-glibc</code>, <code>termux-x11</code>, <code>termux-root</code> o las familias <code>termux-tur*</code>) sin activar canales experimentales automáticamente. Tras <code>pkg update</code>, el registro global conserva <code>termux</code>, <code>templates</code>, todas las fuentes habilitadas con snapshot local válido y las entradas ajenas por ID exacto; los alias que añadas con <code>nix registry add</code> viven en el registro user. La configuración efectiva queda unificada en <code>$PREFIX/nix/etc/nix.conf</code> y <code>$PREFIX/etc/nix/nix.conf</code> con la unión deduplicada de substituters y <code>require-sigs = true</code>; nunca se sustituye la caché de main por una fuente. Si una firma o la correspondencia catálogo↔flake↔lock falla, no se actualiza ninguna fuente.</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Habilitar, verificar y deshabilitar una fuente · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>pkg repo list
+pkg repo enable termux-glibc
+pkg update
+nix registry list
+nix config show | grep -E 'substituters|require-sigs'
+nix search termux-glibc glibc-runner
+pkg repo disable termux-glibc
+pkg repo enable termux-glibc   # restaura el snapshot local si sigue válido
+pkg update</code></pre>
+      </div>
+      <p class="small">Los paquetes del catálogo son conversiones S1 de Termux; S2 es un modelo reproducible selectivo (solo se declara <code>verified-s2</code> con evidencia P1) y <code>glibc</code> es un canal opt-in separado de Bionic en el mismo prefijo, no una vía para ejecutar nixpkgs GNU/Linux.</p>
+
       <h3 id="instalacion-actualizar">Actualizar una instalación existente de Termux Nix</h3>
       <p>Si ya usas Termux Nix, no vuelvas a ejecutar <code>prepare</code> ni <code>install --swap</code> sobre la instalación activa: el bootstrap está pensado para instalar sobre un prefijo Termux convencional y el rollback necesita el prefijo anterior en <code>$PREFIX-n</code>. Para actualizar el gestor y los paquetes instalados usa el catálogo firmado:</p>
       <div class="code">
@@ -563,6 +589,15 @@ termux-nix reconcile</code></pre>
       </div>
       <p>El primer <code>pkg update</code> descarga y verifica el snapshot firmado nuevo con el gestor anterior; <code>pkg upgrade termux-nix</code> instala el gestor actualizado desde el catálogo (sin reinstalar el bootstrap); el segundo <code>pkg update</code> sincroniza la ruta estable <code>$PREFIX/nix/etc/termux-flake</code> con <code>current/termux-flake</code>, el registro <code>termux</code>/<code>templates</code>, las plantillas y la configuración distribuida. <code>termux-nix doctor</code> diagnostica la instalación y <code>termux-nix reconcile</code> migra proyectos antiguos con backup <code>.termux-nix.bak</code>, conserva <code>flake.lock</code> y repara alternativas; es idempotente. La actualización conserva <code>$HOME</code>, permisos, configuración personalizada, store, perfiles, generaciones y lockfiles; <code>pkg rollback</code> revierte la última generación del perfil sin perderlos. No ejecutes <code>prepare</code>/<code>install --swap</code> sobre una instalación activa.</p>
       <p class="small">Validado en AVD x86_64 (Android 13) con bootstrap m19 real, <code>pkg update</code> + <code>pkg upgrade termux-nix</code> reales contra Pages oficiales y pruebas de preservación y rollback. En aarch64 el bootstrap y la caché se publican y evalúan en CI; la validación funcional en teléfono físico aarch64 de esta release está pendiente porque el dispositivo no está disponible.</p>
+
+      <h3 id="instalacion-rollback-limpiar">Rollback, vuelta a APT y limpieza</h3>
+      <p><code>pkg rollback</code> o <code>nix profile rollback</code> revierten la última generación del perfil predeterminado sin borrar el store ni <code>$HOME</code>. Para devolver el prefijo APT original usa el intercambio documentado (no borres <code>$PREFIX-n</code> antes de verificar el rollback):</p>
+      <div class="code">
+        <div class="code-head"><span class="code-lang">Volver a APT y liberar el prefijo inactivo · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
+        <pre><code>termux-nix bootstrap rollback --yes
+termux-nix bootstrap cleanup --dest "$PREFIX-n" --yes</code></pre>
+      </div>
+      <p class="small"><code>cleanup</code> se niega a borrar el prefijo activo, <code>$HOME</code> o el respaldo del swap vigente; el journal y el rescate se conservan hasta completar el rollback.</p>
 
       <h3 id="instalacion-volver-apt">Volver a APT</h3>
       <p>El prefijo APT anterior se conserva en <code>$PREFIX-n</code>. Para recuperarlo, desde una sesión normal de Termux Nix ejecuta:</p>

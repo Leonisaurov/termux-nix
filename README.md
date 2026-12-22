@@ -1,5 +1,75 @@
 # Nix for Termux
 
+> **Candidato correctivo M21 (`v0.3.1-m21`, pre-release, sin tocar `latest`):**
+> en la Release candidata se publicaron bootstraps firmados `x86_64` y
+> `aarch64` con las correcciones P0.A–P0.E (planificador S1 común,
+> registro/`nix.conf` unificados, sincronización transaccional de fuentes,
+> mantenimiento Python/dpkg con errores detectables, receta v3 opt-in para
+> enlaces de glibc y controles de bootstrap). La release estable y
+> `releases/latest` siguen siendo **`v0.3.0-m21`**; no promuevas `v0.3.1-m21`
+> a estable hasta que el gate P0.4 en AVD x86_64 4 KiB y MicroVM aarch64
+> 4 KiB pase contra los artefactos exactos. Comandos operativos y límites:
+> `docs/M22-P0-AUDIT.md`, ADR-0010/0011/0012 y el sitio (`site/`).
+
+## Uso operativo tras instalar (M21/P0)
+
+- **Instalación fresca:** desde Termux convencional con APT, sigue los pasos
+  de Instalación del sitio (`site/index.html#instalacion`): descarga el
+  bootstrap del Release, verifica manifiesto `.json` firmado y `.sha256`,
+  `termux-nix-bootstrap prepare` y `install --swap --yes`. No ejecutes
+  `prepare`/`install --swap` sobre una instalación Nix ya activa.
+- **Primera operación y mantenimiento:**
+
+  ```bash
+  pkg update
+  pkg install hello
+  python3 -c 'import ssl, ctypes, sqlite3; print("py-ok")'
+  cat "$PREFIX/nix/var/lib/termux-nix/maintenance.log.tsv" 2>/dev/null || true
+  ```
+
+  El postinst real de Python/dpkg se ejecuta con el adaptador nativo en
+  `$PREFIX` (bytecode en `$PREFIX`, nunca en el store), sin crear una base
+  `var/lib/dpkg` ficticia. Un `rc=0` con traceback/error de mantenimiento se
+  detecta como fallo enmascarado; los mantenimientos obligatorios revierten y
+  los opcionales quedan en `maintenance-pending.tsv` para reintento idempotente.
+- **Fuentes opt-in (multirrepo) y verificación efectiva:**
+
+  ```bash
+  pkg repo list
+  pkg repo enable termux-glibc
+  pkg update
+  nix registry list
+  nix config show | grep -E 'substituters|require-sigs'
+  nix search termux-glibc glibc-runner
+  ```
+
+  `pkg repo enable/disable` gestiona solo el ID indicado; el registro global
+  conserva `termux`, `templates`, fuentes habilitadas con snapshot local válido
+  y entradas ajenas por ID exacto (los alias de usuario viven en el registro
+  user). `pkg update` verifica firma/coherencia catálogo↔flake↔lock y escribe
+  la unión de substituters en ambos `nix.conf` (`$PREFIX/nix/etc/nix.conf` y
+  `$PREFIX/etc/nix/nix.conf`) con `require-sigs = true`; si falla una fuente
+  no deja estado a medias. Repite el patrón para `termux-x11`, `termux-root`,
+  `termux-tur`, `termux-tur-on-device`, `termux-tur-continuous`,
+  `termux-tur-multilib`, `termux-tur-hacking` y `termux-tur-nightly`.
+- **Rollback, vuelta a APT y limpieza:**
+
+  ```bash
+  pkg rollback                 # o nix profile rollback
+  termux-nix bootstrap rollback --yes   # devuelve APT a $PREFIX
+  termux-nix bootstrap cleanup --dest "$PREFIX-n" --yes
+  ```
+
+  No borres `$PREFIX-n` antes de verificar el rollback: es el respaldo del
+  prefijo anterior y `cleanup` se niega a borrar el prefijo activo, `$HOME` o
+  el respaldo del swap vigente. Conserva `$HOME` y tus configuraciones.
+- **Alcance real:** el catálogo convierte paquetes S1 de Termux; S2 es
+  reproducible y selectivo (solo `verified-s2` con evidencia P1), y los
+  paquetes `glibc` se ofrecen como canal opt-in (`termux-glibc`), separados de
+  Bionic salvo el prefijo compartido. No prometas ni esperes que todo
+  `nixpkgs` GNU/Linux funcione: sin glibc/PRoot/root, sobre Bionic/Termux.
+
+
 Port **nativo** de [Nix](https://github.com/NixOS/nix) a **Termux oficial sobre
 Android** (Bionic), con el store dentro del directorio escribible de Termux, y
 un ecosistema de paquetes basado en el catálogo nativo de Termux.

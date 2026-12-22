@@ -60,3 +60,12 @@ jobs:
           path: ${{ runner.temp }}/pages
       - id: deployment
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+      - name: Comprobar despliegue de Pages
+        if: steps.deployment.outcome == 'failure' && steps.deployment-retry.outcome == 'failure'
+        run: |
+          echo "el despliegue de Pages falló dos veces" >&2
+          exit 1
