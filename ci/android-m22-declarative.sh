@@ -22,6 +22,17 @@ if [ "${M22_IN_LOGIN:-0}" != 1 ]; then
     export PATH="$PREFIX/bin:/system/bin:/system/xbin"
     export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
     mkdir -p "$HOME" "$TMPDIR" 2>/dev/null || true
+    # En MicroVM el harness vive en usr/bin (prefijo que el swap renombra);
+    # copiarlo a HOME evita perderlo antes del re-exec de login.
+    self_dir=${SELF%/*}; self_base=${SELF##*/}
+    if [ "$SELF" != "$HOME/$self_base" ] \
+            && cp -f "$SELF" "$HOME/$self_base" 2>/dev/null; then
+        SELF="$HOME/$self_base"
+    fi
+    if [ ! -f "$HOME/android-full.sh" ] \
+            && [ -f "$self_dir/android-full.sh" ]; then
+        cp -f "$self_dir/android-full.sh" "$HOME/android-full.sh" 2>/dev/null || true
+    fi
     if [ ! -d "$M22_EXAMPLES" ] && [ -f "$PREFIX/bin/m22-examples.tar.gz" ]; then
         mkdir -p "$M22_EXAMPLES"
         tar -xzf "$PREFIX/bin/m22-examples.tar.gz" -C "$M22_EXAMPLES"

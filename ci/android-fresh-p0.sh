@@ -48,6 +48,18 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
     export PATH="$PREFIX/bin:/system/bin:/system/xbin"
     mkdir -p "$HOME/nix-bootstrap-download" "$HOME/.config/nix" \
         "$HOME/p0-logs" 2>/dev/null || true
+    # En MicroVM el harness se inyecta en usr/bin (prefijo que el swap mueve
+    # a usr-n); copiarlo a HOME para poder re-ejecutar el login tras el swap.
+    self_dir=${SELF%/*}; self_base=${SELF##*/}
+    if [ "$SELF" != "$HOME/$self_base" ] \
+            && cp -f "$SELF" "$HOME/$self_base" 2>/dev/null; then
+        SELF="$HOME/$self_base"
+    fi
+    if [ ! -f "$HOME/android-full.sh" ] \
+            && [ -f "$self_dir/android-full.sh" ]; then
+        cp -f "$self_dir/android-full.sh" "$HOME/android-full.sh" 2>/dev/null || true
+        P0_ANDROID_FULL="$HOME/android-full.sh"
+    fi
     printf 'home-sentinel-p0\n' > "$HOME/p0-home-sentinel.txt"
     printf '# config personal del usuario P0\nmax-jobs = 2\n' \
         > "$HOME/.config/nix/nix.conf"

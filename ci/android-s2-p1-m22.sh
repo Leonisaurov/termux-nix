@@ -14,7 +14,25 @@ export HOME="$TERMUX_HOME" PREFIX
 if [ "${S2_IN_LOGIN:-0}" != 1 ]; then
     export PATH="$PREFIX/bin:/system/bin:/system/xbin"
     export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
-    mkdir -p "$HOME" "$TMPDIR" 2>/dev/null || true
+    mkdir -p "$HOME" "$HOME/scripts" "$TMPDIR" 2>/dev/null || true
+    # En MicroVM el harness se inyecta en usr/bin (dentro del prefijo que el
+    # swap mueve a usr-n). Copiarlo a HOME (volumen persistente) permite el
+    # re-exec de login tras instalar el bootstrap firmado.
+    self_dir=${SELF%/*}; self_base=${SELF##*/}
+    if [ "$SELF" != "$HOME/$self_base" ] \
+            && cp -f "$SELF" "$HOME/$self_base" 2>/dev/null; then
+        SELF="$HOME/$self_base"
+    fi
+    if [ ! -f "$HOME/android-full.sh" ] \
+            && [ -f "$self_dir/android-full.sh" ]; then
+        cp -f "$self_dir/android-full.sh" "$HOME/android-full.sh" 2>/dev/null || true
+    fi
+    if [ ! -f "$HOME/scripts/classify-autonomy.py" ] \
+            && [ -f "$self_dir/classify-autonomy.py" ]; then
+        cp -f "$self_dir/classify-autonomy.py" \
+            "$HOME/scripts/classify-autonomy.py" 2>/dev/null || true
+    fi
+    SELF_DIR=$(cd -- "$(dirname -- "$SELF")" && pwd)
     if [ ! -e "$PREFIX/nix/var/nix/profiles/default" ] \
             && [ ! -L "$PREFIX/nix/var/nix/profiles/default" ]; then
         full=""
