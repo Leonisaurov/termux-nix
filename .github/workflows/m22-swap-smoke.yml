@@ -142,7 +142,7 @@ jobs:
         run: |
           set -uo pipefail
           set +e
-          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+          python3 termux-nix/ci/run-microvm-ci.py proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/swap-rootfs.img" \
             --mode auto --timeout 1200 --network --pty \
