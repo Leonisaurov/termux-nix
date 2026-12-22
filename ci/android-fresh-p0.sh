@@ -57,30 +57,30 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
             > "$HOME/p0-apt-sentinel.sha256"
     fi
     full=$(find_helper android-full.sh "${P0_ANDROID_FULL:-}") || {
-        echo "FAIL: falta android-full.sh para instalar el bootstrap"
+        bad "falta android-full.sh para instalar el bootstrap"
         finish
     }
     install_log="$HOME/p0-install.log"
     if ! timeout -k 20 3600 env \
-            RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21}" \
+            RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc2}" \
             RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
             BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" \
             BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
             BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
             "$PREFIX/bin/bash" "$full" --install-only \
             > "$install_log" 2>&1; then
-        echo "FAIL: instalación bootstrap firmado (ver cola abajo)"
+        bad "instalación bootstrap firmado (ver cola abajo)"
         tail -n 60 "$install_log" 2>/dev/null || true
         finish
     fi
     if [ ! -x "$PREFIX/nix/bin/termux-nix" ] || [ ! -x "$PREFIX/bin/bash" ]; then
-        echo "FAIL: prefijo Nix incompleto tras install --swap"
+        bad "prefijo Nix incompleto tras install --swap"
         tail -n 40 "$install_log" 2>/dev/null || true
         finish
     fi
     if ! grep -qx 'home-sentinel-p0' "$HOME/p0-home-sentinel.txt" \
             || ! grep -q 'max-jobs = 2' "$HOME/.config/nix/nix.conf"; then
-        echo "FAIL: sentinelas de HOME/config no preservadas tras instalar"
+        bad "sentinelas de HOME/config no preservadas tras instalar"
         finish
     fi
     arch=$(uname -m)
@@ -89,7 +89,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
     manifest="$artifact.json"
     [ -x "$script" ] || script="$PREFIX/nix/bin/termux-nix-bootstrap"
     if [ ! -x "$script" ] || [ ! -f "$artifact" ] || [ ! -f "$manifest" ]; then
-        echo "FAIL: faltan artefacto/manifiesto/script del bootstrap en HOME"
+        bad "faltan artefacto/manifiesto/script del bootstrap en HOME"
         ls -la "$HOME/nix-bootstrap-download" 2>/dev/null || true
         finish
     fi
@@ -102,7 +102,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
         P0_BOOTSTRAP_ARTIFACT="$artifact" \
         P0_BOOTSTRAP_MANIFEST="$manifest" \
         P0_RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
-        P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21}" \
+        P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc2}" \
         "$PREFIX/bin/bash" -l "$SELF"
 fi
 

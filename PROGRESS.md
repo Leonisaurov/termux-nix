@@ -4211,3 +4211,52 @@ remoto (`result/bin/hello`) funcionan.
   `docs/M22-P0E-IDENTITY.md`, `docs/M22-ROADMAP.md`.
 - **Estado:** sin commit/push ni CI nueva al corte de esta entrada; no se
   publicó `v0.3.1-m21` ni se promovió stable; sin tocar teléfono físico.
+
+### M22 P0 gate fresco (sesión 33, 2026-12-22): primera ejecución real y fallos encontrados
+
+- **Candidato `v0.3.1-m21` (pre-release, latest sigue `v0.3.0-m21`):**
+  bootstraps x86_64 `979b2334…f6035` (113937602 B) y aarch64
+  `19744323…229f` (112196132 B), manifiestos firmados verificados localmente.
+  La ejecución x86 del workflow `bootstrap.yml` falló al publicar por
+  `isLatest` inexistente en `gh release view`; se corrigió el workflow y se
+  subió el artefacto x86 ya validado del artifact `51000232335`. aarch64 se
+  publicó en `51000237785`.
+- **`termux-glibc` receta v3 selectiva:** `repo-pilot` x86_64
+  `51004343639` success (construyó 6 paquetes v3, 11 paths nuevos, publicó
+  catálogo/flake/NAR y Pages/verify); aarch64 `51006162720` success. En
+  Pages, `glibc-runner` y `binutils-glibc` tienen nuevos outPaths y NAR
+  firmados; `glibc/bin/ld.bfd` y enlaces relativos normalizados.
+- **Gate P0.4 `p0-fresh-gate.yml` `51006484743` (commit `1a6edda`):**
+  - MicroVM aarch64 falló en checkout de `proot-termux` por URL completa en
+    `actions/checkout` (`Invalid repository ... Expected {owner}/{repo}`);
+    corregido en `.github/workflows/p0-fresh-gate.yml` (además faltaba
+    `build-native.sh` y shim bionic; añadido job `ndk-shims`).
+  - AVD x86_64 4 KiB: `RESULTADO: FAILS=43 (PASS=49)`. La mayoría cascada de
+    tres bugs reales detectados:
+    1. `termux-nix-maint-compat.py py3compile` rechazaba `.pyc` destino si un
+       `.pyc`/directorio del prefijo era symlink al store (Python trae
+       `__pycache__` enlazado al NAR). Corregido: comprobación lógica del
+       destino y desenlace del `.pyc` symlink antes de escribir bytecode real
+       en `$PREFIX`, sin mutar el store. Test de regresión añadido.
+    2. `repo_sync_validate_source` exigía claves de `catalog.json` iguales al
+       catálogo; `catalog.json` indexa por attr Nix (`.`→`_`) y conserva
+       `aptName`. Validación corregida por `aptName` exacto; `pkg update`
+       con las 9 fuentes ya no rechaza `termux-x11` y valida el resto.
+    3. `termux-nix-bootstrap cleanup` no podía borrar directorios 0555 del
+       store en `$PREFIX-n` (respaldo tras rollback). Corregido: `chmod u+w`
+       solo sobre el destino inactivo validado (tras todas las protecciones)
+       antes de `rm -rf`. Test de regresión con dir 0555/fichero 0444.
+    4. Fixtures sintéticos del gate: el traceback rc=0 se probaba en upgrade
+       (mantenimiento opcional pending por diseño P0.1) en vez de instalación
+       fresca obligatoria; `py3clean` rollback no tenía prerm en el fixture;
+       y `termux#fish` no está expuesto por el flake congelado de Pages
+       (el catálogo sí lo tiene), así que el alta nativa usa el store path
+       del catálogo. Corregidos los fixtures; se añadió prueba de pending
+       opcional con reintento idempotente.
+  - Verificado en el mismo log: HOME/sentinelas, `nix config show`/registry
+    inicial, `nix shell`/`nix run`, primera operación, bootstrap rollback a
+    APT real y sentinelas HOME/APT pasan; las operaciones dependientes de
+    Python/cierre fallaban en cascada hasta corregir (1).
+- **Siguiente:** publicar nuevo candidato **`v0.3.1-m21-rc2`** (no se reutiliza
+  bytes del tag `v0.3.1-m21`) desde `bf6a115` y repetir AVD+MicroVM; corregir
+  lo que reste y registrar evidencia.

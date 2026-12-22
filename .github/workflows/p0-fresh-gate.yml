@@ -11,7 +11,7 @@ on:
     inputs:
       release_tag:
         description: 'Release del bootstrap firmado (p. ej. v0.3.1-m21 o v0.3.0-m21)'
-        default: 'v0.3.1-m21'
+        default: 'v0.3.1-m21-rc2'
         required: false
       bootstrap_url:
         description: 'URL alternativa del tar.gz (vacío: asset del Release)'
@@ -27,7 +27,7 @@ on:
         description: 'Release del bootstrap firmado'
         required: false
         type: string
-        default: 'v0.3.1-m21'
+        default: 'v0.3.1-m21-rc2'
       bootstrap_url:
         description: 'URL alternativa del tar.gz'
         required: false
@@ -58,7 +58,7 @@ jobs:
       api_level: '33'
       page_size: 4k
       mode: freshp0
-      release_tag: ${{ inputs.release_tag || 'v0.3.1-m21' }}
+      release_tag: ${{ inputs.release_tag || 'v0.3.1-m21-rc2' }}
       bootstrap_url: ${{ inputs.bootstrap_url || '' }}
       bootstrap_sha256: ${{ inputs.bootstrap_sha256 || '' }}
       termux_apk_source: release
@@ -222,7 +222,7 @@ jobs:
       - name: Run P0 fresh gate inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc2' }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
@@ -261,8 +261,9 @@ jobs:
             echo "FAIL: falta microvm-p0.json" >&2
             exit 1
           fi
-          if ! grep -Eq '^RESULTADO: FAILS=0( |$)' "$RUNNER_TEMP/microvm-freshp0.log"; then
-            echo "FAIL: salida del gate sin RESULTADO: FAILS=0" >&2
+          if ! grep -Eq '^RESULTADO: FAILS=0 \(PASS=[1-9][0-9]* SKIP=[0-9]+\)$' \
+              "$RUNNER_TEMP/microvm-freshp0.log"; then
+            echo "FAIL: salida del gate sin RESULTADO: FAILS=0 con PASS>0" >&2
             exit 1
           fi
           [ "$rc" -eq 0 ] || { echo "FAIL: gate microVM rc=$rc" >&2; exit 1; }
