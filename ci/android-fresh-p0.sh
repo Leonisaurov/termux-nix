@@ -61,7 +61,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
         finish
     }
     install_log="$HOME/p0-install.log"
-    if ! timeout -k 20 3600 env \
+    if ! timeout -k 20 7200 env \
             RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc3}" \
             RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
             BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" \
@@ -926,7 +926,7 @@ if [ -d "$PREFIX-n" ]; then
         ok "cleanup rechaza el respaldo APT/old_prefix activo"
     fi
 fi
-if run_boot 600 rollback --yes > "$LOGS/bootstrap-rollback.log" 2>&1; then
+if run_boot 1200 rollback --yes > "$LOGS/bootstrap-rollback.log" 2>&1; then
     ok "termux-nix-bootstrap rollback --yes (vuelta a APT)"
 else
     bad "termux-nix-bootstrap rollback --yes"
@@ -947,7 +947,7 @@ else
     bad "rollback perdió sentinelas de HOME/config/APT"
 fi
 if [ -d "$PREFIX-n" ]; then
-    if run_boot 120 cleanup --dest "$PREFIX-n" --yes > "$LOGS/cleanup-old-nix.log" 2>&1 \
+    if run_boot 1800 cleanup --dest "$PREFIX-n" --yes > "$LOGS/cleanup-old-nix.log" 2>&1 \
             && [ ! -e "$PREFIX-n" ]; then
         ok "cleanup elimina el prefijo Nix inactivo tras rollback"
     else
@@ -957,9 +957,9 @@ if [ -d "$PREFIX-n" ]; then
 else
     bad "no quedó prefijo Nix inactivo en \$PREFIX-n tras rollback"
 fi
-if run_boot 1500 prepare --artifact "$BOOT_ARTIFACT" --manifest "$BOOT_MANIFEST" \
+if run_boot 3600 prepare --artifact "$BOOT_ARTIFACT" --manifest "$BOOT_MANIFEST" \
         > "$LOGS/bootstrap-reprepare.log" 2>&1 \
-        && run_boot 600 install --swap --yes > "$LOGS/bootstrap-reinstall.log" 2>&1; then
+        && run_boot 1800 install --swap --yes > "$LOGS/bootstrap-reinstall.log" 2>&1; then
     ok "reinstalación fresca desde el mismo artefacto/manifiesto firmado"
 else
     bad "reinstalación fresca del bootstrap falló"

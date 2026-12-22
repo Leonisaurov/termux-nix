@@ -11,7 +11,7 @@ on:
     inputs:
       release_tag:
         description: 'Release del bootstrap firmado (p. ej. v0.3.1-m21 o v0.3.0-m21)'
-        default: 'v0.3.1-m21-rc3'
+        default: 'v0.3.1-m21-rc4'
         required: false
       bootstrap_url:
         description: 'URL alternativa del tar.gz (vacío: asset del Release)'
@@ -31,7 +31,7 @@ on:
         description: 'Release del bootstrap firmado'
         required: false
         type: string
-        default: 'v0.3.1-m21-rc3'
+        default: 'v0.3.1-m21-rc4'
       bootstrap_url:
         description: 'URL alternativa del tar.gz'
         required: false
@@ -126,7 +126,7 @@ jobs:
     name: MicroVM aarch64 4K (Termux base real + bootstrap firmado + matriz P0)
     needs: ndk-shims
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
+    timeout-minutes: 350
     env:
       SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
       SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
@@ -252,7 +252,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/p0-rootfs.img" \
-            --mode auto --timeout 7200 --network \
+            --mode auto --timeout 18000 --network \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
             --env "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \

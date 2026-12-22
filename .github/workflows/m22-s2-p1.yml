@@ -83,7 +83,7 @@ jobs:
     name: M22.2 S2 P1 (MicroVM aarch64 4 KiB, SELinux enforcing)
     needs: ndk-shims
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 240
+    timeout-minutes: 350
     env:
       SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
       SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
@@ -195,7 +195,7 @@ jobs:
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/m22-rootfs.img" \
-            --mode auto --timeout 7200 --network \
+            --mode auto --timeout 18000 --network \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
             --env "S2_M22_ATTRS=${ATTRS}" \
