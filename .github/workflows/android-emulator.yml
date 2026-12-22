@@ -907,8 +907,9 @@ jobs:
           if [ "${{ inputs.mode }}" = m22decl ]; then
             tar -C examples/m22 -czf "$RUNNER_TEMP/m22-examples.tgz" .
             adb push "$RUNNER_TEMP/m22-examples.tgz" /data/local/tmp/m22-examples.tgz
-            adb shell run-as com.termux sh -c \
-              'rm -rf files/home/m22-examples && mkdir -p files/home/m22-examples && tar -xzf /data/local/tmp/m22-examples.tgz -C files/home/m22-examples'
+            adb shell run-as com.termux rm -rf files/home/m22-examples
+            adb shell run-as com.termux mkdir -p files/home/m22-examples
+            adb shell run-as com.termux tar -xzf /data/local/tmp/m22-examples.tgz -C files/home/m22-examples
           fi
           # Clasificador/adaptador S2 para android-s2.sh ($HOME/scripts).
           adb shell run-as com.termux mkdir -p files/home/scripts
