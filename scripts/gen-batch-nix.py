@@ -276,7 +276,9 @@ def main(argv: list[str] | None = None) -> int:
         end = base_nix.index("\n  built = ", start)
         raw_block = base_nix[start:end]
         blocks = []
-        for rv in sorted(recipe_versions_set):
+        # Nix exige que todo identificador de la expresión exista aunque su
+        # rama no se evalúe: se definen los tres builders disponibles.
+        for rv in (1, 2, 3):
             b = raw_block.replace("__EXTRACT_BLOCK__", extract_for(rv))
             b = b.replace("  importDeb = {", f"  importDebV{rv} = {{", 1)
             if rv == 3:
