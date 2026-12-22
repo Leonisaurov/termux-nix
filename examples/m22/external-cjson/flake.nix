@@ -2,7 +2,7 @@
   description = "M22.4 proyecto externo adaptado: cJSON 1.7.18 fijado con termuxpkgs";
 
   inputs = {
-    termux.url = "tarball+__TERMUX_AGG_URL__";
+    termux.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-374117aea1b7557af6810c211a8f4d1c6e05e9726495f82be74482c4a4a75700.tar.gz";
     nixpkgs.follows = "termux";
   };
 

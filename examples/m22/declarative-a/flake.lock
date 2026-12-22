@@ -1,0 +1,26 @@
+{
+  "nodes": {
+    "root": {
+      "inputs": {
+        "nixpkgs": [
+          "termux"
+        ],
+        "termux": "termux"
+      }
+    },
+    "termux": {
+      "inputs": {},
+      "locked": {
+        "narHash": "sha256-aMG5gXYrw5DqlwbvENwC/IFKptq4hPJtarjsbasjfzg=",
+        "type": "tarball",
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-374117aea1b7557af6810c211a8f4d1c6e05e9726495f82be74482c4a4a75700.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-374117aea1b7557af6810c211a8f4d1c6e05e9726495f82be74482c4a4a75700.tar.gz"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
