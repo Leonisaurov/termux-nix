@@ -455,7 +455,14 @@ jobs:
                   raise SystemExit(f"FAIL: enlace testigo no resuelve en host: {host_link}")
               print(f"corpus witness {name}: {guest_link} -> {rel_target} (guest final {final_guest})")
           PY
-          python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
+          # Layout sin `proot` hermano: esta matriz valida microVM (y fast si
+          # hubiera userns), no el backend híbrido PRoot; el corpus fast
+          # x86_64 sí ejerce PRoot contra el rootfs base.
+          corpus_layout="$RUNNER_TEMP/corpus-layout"
+          rm -rf "$corpus_layout"
+          mkdir -p "$corpus_layout"
+          ln -s "$PWD/proot-termux/termux-runtime" "$corpus_layout/termux-runtime"
+          python3 "$corpus_layout/termux-runtime/tests/android_compat/corpus.py" \
             --store "$witness_store" \
             --env termux-nix \
             --microvm-image "$RUNNER_TEMP/microvm-image" \
