@@ -494,12 +494,58 @@ find_stable_mv() { # a b -> ruta de mv fuera de ambos prefijos
     return 1
 }
 
+# Copia un mv ejecutable a un fichero fuera de ambos prefijos. En MicroVM o
+# dispositivos sin python3/renameat2, /system/bin/mv puede ser un symlink que
+# apunta al $PREFIX que se va a renombrar (o el mv de PATH vive dentro del
+# prefijo): tras el primer mv el binario desaparecería a mitad del swap. Se
+# resuelve el binario real antes de mover nada y se copia al directorio padre
+# (fuera de a y b) para usarlo en los tres renombrados.
+STABLE_MV_HELPER=''
+cleanup_stable_mv() {
+    if [ -n "${STABLE_MV_HELPER:-}" ]; then
+        rm -f "$STABLE_MV_HELPER" 2>/dev/null || true
+        STABLE_MV_HELPER=''
+    fi
+}
+make_stable_mv() { # a b -> helper fuera de a/b
+    local a=$1 b=$2 cand resolved dir helper rc
+    local -a candidates=()
+    cand=$(find_stable_mv "$a" "$b" 2>/dev/null || true)
+    [ -n "$cand" ] && candidates+=("$cand")
+    candidates+=("$a/bin/mv" "$b/bin/mv" /system/bin/mv /system/xbin/mv)
+    cand=$(command -v mv 2>/dev/null || true)
+    [ -n "$cand" ] && candidates+=("$cand")
+    dir=$(dirname "$a")
+    helper="$dir/.termux-nix-mv.$$"
+    for cand in "${candidates[@]}"; do
+        [ -e "$cand" ] || [ -L "$cand" ] || continue
+        resolved=$(readlink -f "$cand" 2>/dev/null || printf '%s' "$cand")
+        [ -f "$resolved" ] && [ -r "$resolved" ] || continue
+        rm -f "$helper" 2>/dev/null || true
+        rc=1
+        if command -v cp >/dev/null 2>&1; then
+            cp "$resolved" "$helper" 2>/dev/null && rc=0
+        fi
+        if [ "$rc" -ne 0 ] && command -v cat >/dev/null 2>&1; then
+            cat "$resolved" > "$helper" 2>/dev/null && rc=0
+        fi
+        if [ "$rc" -eq 0 ] && chmod 700 "$helper" 2>/dev/null; then
+            STABLE_MV_HELPER=$helper
+            printf '%s\n' "$helper"
+            return 0
+        fi
+        rm -f "$helper" 2>/dev/null || true
+    done
+    return 1
+}
+
 # Doble mv con estado para que un fallo o una señal restaure el prefijo
 # original. Devuelve 0 si el swap se hace, 1 si falla y queda restaurado,
 # 2 si falla y no se pudo restaurar.
 swap_with_mv() { # a b
     local a=$1 b=$2 mv_bin bak tmp
-    mv_bin=$(find_stable_mv "$a" "$b") || return 1
+    mv_bin=$(make_stable_mv "$a" "$b") || return 1
+    STABLE_MV_HELPER=$mv_bin
     bak=$b.old.$$
     SWAP_MV=$mv_bin
     SWAP_A=$a
@@ -508,24 +554,25 @@ swap_with_mv() { # a b
     trap 'recover_mv_swap' INT TERM
     SWAP_STATE=moving_a
     if ! "$mv_bin" "$a" "$bak"; then
-        SWAP_STATE=''; trap - INT TERM; return 1
+        SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 1
     fi
     SWAP_STATE=moving_b
     if ! "$mv_bin" "$b" "$a"; then
         "$mv_bin" "$bak" "$a" || true
-        SWAP_STATE=''; trap - INT TERM; return 1
+        SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 1
     fi
     SWAP_STATE=moving_bak
     if ! "$mv_bin" "$bak" "$b"; then
         tmp=$b.restore.$$
         if "$mv_bin" "$a" "$tmp" && "$mv_bin" "$bak" "$a" \
                 && "$mv_bin" "$tmp" "$b"; then
-            SWAP_STATE=''; trap - INT TERM; return 1
+            SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 1
         fi
-        SWAP_STATE=''; trap - INT TERM; return 2
+        SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 2
     fi
     SWAP_STATE=''
     trap - INT TERM
+    cleanup_stable_mv
     return 0
 }
 
@@ -556,6 +603,7 @@ recover_mv_swap() {
             ;;
     esac
     SWAP_STATE=''
+    cleanup_stable_mv
     exit 130
 }
 

@@ -282,6 +282,31 @@ class SwapTests(BootstrapBase):
                        check=True, capture_output=True, text=True)
         self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
 
+    def test_swap_fuerza_mv_copiado_si_binario_depende_del_prefijo(self):
+        # Simula /system/bin/mv -> symlink dentro del $PREFIX que se renombra:
+        # tras el primer mv el symlink queda colgante; el fallback debe copiar
+        # el binario real a un helper estable fuera de ambos prefijos.
+        self.prepare()
+        real_mv = shutil.which("mv")
+        prefix_mv = self.prefix / "bin" / "mv"
+        prefix_mv.parent.mkdir(parents=True, exist_ok=True)
+        prefix_mv.unlink(missing_ok=True)
+        shutil.copy2(real_mv, prefix_mv)
+        prefix_mv.chmod(0o755)
+        fakebin = self.base / "fakebin-symlink"
+        fakebin.mkdir()
+        (fakebin / "mv").symlink_to(prefix_mv)
+        env = {**self.env, "TERMUX_NIX_FORCE_MV": "1",
+               "PATH": f"{fakebin}:{os.environ['PATH']}"}
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "install", "--swap", "--yes",
+             "--dest", str(self.dest)], env=env, capture_output=True,
+            text=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual((self.prefix / "marca").read_text(), "nuevo\n")
+        self.assertTrue((self.dest / "bin" / "marca-vieja").exists())
+        self.assertEqual(list(self.base.glob(".termux-nix-mv.*")), [])
+
     def test_rollback_without_journal_fails(self):
         result = self.run_bootstrap("rollback", "--yes", check=False)
         self.assertNotEqual(result.returncode, 0)
