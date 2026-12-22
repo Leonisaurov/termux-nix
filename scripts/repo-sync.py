@@ -58,7 +58,8 @@ POLICY_SOURCE_FIELDS = (
     "format", "abi", "architectures", "allowed_dependencies",
     "cross_abi_policy", "cross_abi_allowlist", "allowlist", "priority",
     "sync", "stability", "key_fingerprint", "base_url", "distribution",
-    "component", "db_name", "upstream", "policy",
+    "component", "db_name", "upstream", "policy", "verification",
+    "usable_on_device", "trust",
 )
 
 
@@ -179,6 +180,10 @@ def policy_fingerprint(doc: dict, pilots: dict, sid: str,
             for name in sorted(closure)
         },
         "repo_metapackages": doc.get("repo_metapackages") or {},
+        # Dependencias virtuales del sistema: afectan a la resolución de
+        # dependencias de todas las fuentes y deben invalidar la detección.
+        "system_virtual_dependencies": sorted(
+            doc.get("system_virtual_dependencies") or []),
     }
     return canonical_fingerprint(payload)
 

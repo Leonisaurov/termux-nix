@@ -3958,3 +3958,33 @@ remoto (`result/bin/hello`) funcionan.
 - **Siguiente paso**: cuando el teléfono físico aarch64 esté online,
   ejecutar la matriz TX reanudable/agrupada para cubrir las diferencias de
   kernel/política del fabricante y la instalación real del bootstrap.
+
+### M21 (sesión 29, corte 2026-12-22): endurecimiento de detección y reanudación segura
+
+- **Objetivo**: cerrar huecos de las prioridades 2-4 antes de validar en
+  CI real: detección de cambios de política del resolvedor y publicación
+  reanudable sin estados incoherentes.
+- **Implementado**:
+  - `scripts/repo-sync.py` `policy_fingerprint` incluye
+    `system_virtual_dependencies` y los campos de fuente usados por
+    resolución/canal/verificación (`verification`, `usable_on_device`,
+    `trust`). Cualquier cambio de política del resolvedor marca
+    `política/receta distinta` aunque el índice no cambie.
+  - `.github/workflows/repo-pilot.yml`: `checkpoint-state` y su firma se
+    suben al final, después del catálogo. Si una publicación se corta, el
+    estado publicado sigue siendo el anterior y la siguiente detección
+    vuelve a seleccionar la entrada sin reconstruir lo ya hecho; nunca
+    queda un estado `sync_complete` apuntando a un catálogo viejo.
+- **Pruebas locales**: `tests.test_repo_sync` (20 OK) añade casos de
+  política del resolvedor (virtuales, canal/verificación), ABI/hash de
+  dependencia, flujo `mark-state` completo → detección sin reselección, y
+  orden de subida/`concurrency`. Suite focalizada
+  `repo_sync+pilot_checkpoint+catalog_checkpoint+failure_policy+
+  repo_pilot+pacman_compare`: **92 tests OK**; YAML parsea.
+- **Impacto conocido**: al cambiar el payload de la huella, la próxima
+  detección marcará las 18 entradas publicadas como `política/receta
+  distinta` una sola vez; los lotes acotados refrescarán el estado sin
+  reconstruir paquetes (reutilización por inventario/checkpoint).
+- **Siguiente paso**: validar en CI un `repo-sync` `publish=true` sobre
+  TUR x86_64 cerrado (0 reconstrucciones) y verificar Pages/NAR; teléfono
+  físico B6 sigue desconectado (`tx: no hay dispositivo adb online`).

@@ -1241,3 +1241,16 @@ guía web: `site/index.html`
   seccomp del fabricante, Fast/sim con SELinux simulado en userspace, AVD
   x86_64 4 KiB. Próximo paso: matriz TX reanudable/agrupada en teléfono
   cuando esté online.
+
+### M21 (sesión 29, corte 2026-12-22): huella de política completa y subida reanudable
+
+- **Implementado** (`scripts/repo-sync.py`, `.github/workflows/repo-pilot.yml`,
+  `tests/test_repo_sync.py`): `policy_fingerprint` incorpora
+  `system_virtual_dependencies` y `verification`/`usable_on_device`/`trust`
+  de las fuentes del cierre; `checkpoint-state` se publica al final (después
+  del catálogo) para que una interrupción de subida nunca deje
+  `sync_complete` con catálogo viejo.
+- **Probado en local**: 92 tests focalizados OK (20 de `test_repo_sync`).
+- **Pendiente de validar en CI**: run `repo-sync` `publish=true` sobre TUR
+  x86_64 cerrado (debe reconstruir 0 y refrescar huella), luego actualizar
+  evidencia; B6 sigue bloqueado por teléfono desconectado.

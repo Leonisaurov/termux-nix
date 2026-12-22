@@ -1005,17 +1005,21 @@ jobs:
             gh release create repo-pilots --repo "$GITHUB_REPOSITORY" \
               --title "Pilots por fuente (M21)" --latest=false \
               --notes "Catálogos firmados por fuente, flakes nativos, inventarios, checkpoints y NAR en shards. No sustituye catalog-cache ni nar-<arch> de main."
-          # Catálogo y su firma van al final: si la publicación se corta a
-          # mitad, un catálogo nuevo nunca queda visible con metadatos viejos.
+          # Orden de publicación para reanudación segura: el estado firmado
+          # (checkpoint-state) va al final, después del catálogo. Si la
+          # subida se corta antes, el estado publicado sigue siendo el
+          # anterior (snapshot/pendientes viejos) y la siguiente detección
+          # vuelve a seleccionar la entrada sin reconstruir lo ya hecho;
+          # si se corta después, catálogo y estado ya son coherentes.
           assets=(
             "$flake_tar" "$flake_tar.sig"
             "inventory-$src-$arch.json" "inventory-$src-$arch.json.sig"
             "narinfo-index-$src-$arch.tar.gz"
             "checkpoint-$src-$arch.tsv" "checkpoint-$src-$arch.tsv.sig"
-            "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig"
             "checkpoint-failed-$src-$arch.tsv" "checkpoint-failed-$src-$arch.tsv.sig"
             "metrics-$src-$arch.json"
             "catalog-$src-$arch.tsv" "catalog-$src-$arch.tsv.sig"
+            "checkpoint-state-$src-$arch.json" "checkpoint-state-$src-$arch.json.sig"
           )
           to_upload=()
           for f in "${assets[@]}"; do

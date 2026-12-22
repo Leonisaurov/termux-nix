@@ -41,7 +41,7 @@ class RepoSyncTests(unittest.TestCase):
         # Las huellas de dependencias cruzadas incluyen termux-main.
         self.write_meta("termux-main", "x86_64", sha("e"), sha("9"))
 
-    def write_meta(self, sid, arch, snapshot, index, verified=True):
+    def write_meta(self, sid, arch, snapshot, index, verified=True, **extra):
         path = self.fetch / sid / arch / "meta.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         doc = {
@@ -49,6 +49,7 @@ class RepoSyncTests(unittest.TestCase):
             "verified": verified, "snapshot": snapshot,
             "index_sha256": index,
         }
+        doc.update(extra)
         path.write_text(json.dumps(doc))
 
     def fingerprints(self, sid, arch="x86_64"):
@@ -83,10 +84,11 @@ class RepoSyncTests(unittest.TestCase):
         return path
 
     def compare(self, *extra, arch="x86_64", sources=("termux-x11",
-                                                      "termux-glibc")):
+                                                      "termux-glibc"),
+                config=None):
         args = [
             sys.executable, str(SCRIPT),
-            "--config", str(CONFIG), "--pilots", str(PILOTS),
+            "--config", str(config or CONFIG), "--pilots", str(PILOTS),
             "compare",
             "--fetch-dir", str(self.fetch),
             "--published-dir", str(self.pubdir),
@@ -226,6 +228,63 @@ class RepoSyncTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         # Cambia el snapshot/index de termux-main (dependencia del cierre).
         self.write_meta("termux-main", "x86_64", sha("c"), sha("3"))
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertIn("dependencias cruzadas cambiadas", entry["reasons"])
+
+    def test_compare_detecta_cambio_de_politica_del_resolvedor(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"))
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "unchanged")
+
+        # Cambiar las dependencias virtuales del sistema (política del
+        # resolvedor) debe marcar deriva aunque el índice no cambie.
+        doc = json.loads(CONFIG.read_text())
+        doc["system_virtual_dependencies"] = ["sh", "libc", "libfoo"]
+        cfg = self.root / "repos-virtual.json"
+        cfg.write_text(json.dumps(doc))
+        res = self.compare("--source", "termux-x11", sources=(),
+                           config=cfg)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertIn("política/receta distinta", entry["reasons"])
+
+        # Cambiar la política de canal/verificación de una fuente del cierre.
+        doc = json.loads(CONFIG.read_text())
+        doc["sources"]["termux-x11"]["usable_on_device"] = False
+        doc["sources"]["termux-main"]["verification"] = "release"
+        cfg.write_text(json.dumps(doc))
+        res = self.compare(sources=("termux-x11",), config=cfg)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertIn("política/receta distinta", entry["reasons"])
+
+    def test_compare_detecta_abi_y_hash_de_dependencia(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"))
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "unchanged")
+        # Cambia el ABI declarado en el meta de una dependencia del cierre.
+        self.write_meta("termux-main", "x86_64", sha("e"), sha("9"),
+                        abi="glibc")
+        res = self.compare(sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertIn("dependencias cruzadas cambiadas", entry["reasons"])
+        # Cambia solo el hash del índice de la dependencia (mismas versiones
+        # visibles si se comparara solo el repo solicitado).
+        self.write_meta("termux-main", "x86_64", sha("e"), sha("a"),
+                        abi="glibc")
         res = self.compare(sources=("termux-x11",))
         self.assertEqual(res.returncode, 0, res.stderr)
         entry = json.loads((self.root / "report.json").read_text())["entries"][0]
@@ -398,6 +457,38 @@ class RepoSyncTests(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("arquitectura", res.stderr)
 
+    def test_compare_no_reselecciona_tras_mark_state_completo(self):
+        # Flujo real de dos ejecuciones: mark-state deja sync_complete=true
+        # y la detección independiente siguiente no vuelve a seleccionar la
+        # entrada (no hay nada que reconstruir).
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        plan, done, failed, state = self.write_mark_fixture()
+        done.write_text("".join(
+            f"{n}\t/data/data/com.termux/files/usr/nix/store/aaa-{n}"
+            f"\tx86_64\t1\tsha\tc\t\t1\tbionic\n"
+            for n in ("a", "b", "c")))
+        failed.write_text("# sin fallidos\n")
+        res = subprocess.run(self.mark_args(plan, done, failed, state),
+                             capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        doc = json.loads(state.read_text())
+        self.assertTrue(doc["sync_complete"])
+        # Publicar el estado firmado y detectar de nuevo sin cambios.
+        pub = self.pubdir / "checkpoint-state-termux-x11-x86_64.json"
+        pub.write_text(json.dumps(doc, sort_keys=True))
+        subprocess.run(
+            ["openssl", "pkeyutl", "-sign", "-inkey", str(self.key),
+             "-rawin", "-in", str(pub), "-out", str(pub) + ".sig"],
+            check=True, capture_output=True)
+        res = self.compare("--max-entries", "1", sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = json.loads((self.root / "report.json").read_text())
+        entry = report["entries"][0]
+        self.assertEqual(entry["status"], "unchanged")
+        self.assertEqual(entry["reasons"], [])
+        self.assertEqual(report["summary"]["selected"], 0)
+        self.assertEqual(report["summary"]["changed"], 0)
+
     def test_workflows_declaran_sync_incremental_y_reusable(self):
         pilot = (ROOT / ".github" / "workflows" / "repo-pilot.yml").read_text()
         for needle in (
@@ -408,6 +499,14 @@ class RepoSyncTests(unittest.TestCase):
             "uses: ./.github/workflows/pages.yml",
         ):
             self.assertIn(needle, pilot)
+        # Las publicaciones se serializan globalmente y sin cancelar en curso.
+        self.assertIn("group: repo-pilot-${{ inputs.publish && 'publish'",
+                      pilot)
+        self.assertIn("cancel-in-progress: false", pilot)
+        # Estado firmado al final: un corte de subida deja detectable el lote.
+        assets = pilot.split("assets=(", 1)[1].split(")", 1)[0]
+        self.assertLess(assets.index("catalog-$src-$arch.tsv.sig"),
+                        assets.index("checkpoint-state-$src-$arch.json"))
         sync = (ROOT / ".github" / "workflows" / "repo-sync.yml").read_text()
         for needle in (
             "schedule:", "cron: '43 4 * * *'", "scripts/repo-sync.py",
@@ -415,6 +514,7 @@ class RepoSyncTests(unittest.TestCase):
             "checkpoint-state-*.json", "uses: ./.github/workflows/repo-pilot.yml",
             "secrets: inherit", "--run-publish", "max_entries",
             "repo-source-closure.py", "retry_permanent", "detect-next",
+            "group: repo-sync", "cancel-in-progress: false",
         ):
             self.assertIn(needle, sync)
 
