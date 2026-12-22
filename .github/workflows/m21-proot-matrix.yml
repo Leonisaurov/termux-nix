@@ -414,6 +414,11 @@ jobs:
           witness_store="$RUNNER_TEMP/corpus-store"
           witness_rootfs="$witness_store/envs/aarch64/termux-nix/rootfs"
           rm -rf "$witness_store"
+          mkdir -p "$witness_store/envs/aarch64/termux-nix"
+          cp -al "$env_rootfs" "$witness_rootfs" || {
+            rm -rf "$witness_rootfs"
+            cp -a "$env_rootfs" "$witness_rootfs"
+          }
           python3 - "$env_rootfs" "$witness_rootfs" <<'PY'
           import os, sys
           env_rootfs, witness_rootfs = sys.argv[1:]
@@ -429,25 +434,26 @@ jobs:
                       else:
                           cur = os.path.normpath(os.path.join(os.path.dirname(cur), target))
                       continue
-                  if not os.path.isfile(host):
+                  host_witness = os.path.join(witness_rootfs, cur.lstrip("/"))
+                  if not os.path.isfile(host_witness):
                       raise SystemExit(f"FAIL: destino ausente o no regular en rootfs: {cur} ({host})")
-                  if not os.access(host, os.X_OK):
+                  if not os.access(host_witness, os.X_OK):
                       raise SystemExit(f"FAIL: destino no ejecutable en rootfs: {cur} ({host})")
-                  return host
+                  return cur
               raise SystemExit(f"FAIL: demasiados symlinks resolviendo {guest}")
 
           for name in ("bash", "nix"):
               guest_link = f"/data/data/com.termux/files/usr/bin/{name}"
-              host_link = os.path.join(env_rootfs, guest_link.lstrip("/"))
+              host_link = os.path.join(witness_rootfs, guest_link.lstrip("/"))
               if not os.path.islink(host_link):
                   raise SystemExit(f"FAIL: se esperaba symlink de bootstrap en {host_link}")
-              final_host = resolve_in_rootfs(guest_link)
-              dest = os.path.join(witness_rootfs, "data/data/com.termux/files/usr/bin", name)
-              os.makedirs(os.path.dirname(dest), exist_ok=True)
-              if os.path.lexists(dest):
-                  os.unlink(dest)
-              os.symlink(final_host, dest)
-              print(f"corpus witness {name}: {guest_link} -> host {final_host}")
+              final_guest = resolve_in_rootfs(guest_link)
+              rel_target = os.path.relpath(final_guest, os.path.dirname(guest_link))
+              os.unlink(host_link)
+              os.symlink(rel_target, host_link)
+              if not os.path.exists(host_link) or not os.access(host_link, os.X_OK):
+                  raise SystemExit(f"FAIL: enlace testigo no resuelve en host: {host_link}")
+              print(f"corpus witness {name}: {guest_link} -> {rel_target} (guest final {final_guest})")
           PY
           python3 proot-termux/termux-runtime/tests/android_compat/corpus.py \
             --store "$witness_store" \
