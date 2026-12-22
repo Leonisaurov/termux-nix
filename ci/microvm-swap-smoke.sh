@@ -16,6 +16,11 @@ export PREFIX
 command -v bash >/dev/null 2>&1 || { bad "prefijo base sin bash"; finish; }
 [ -x "$PREFIX/bin/mv" ] || [ -x /system/bin/mv ] || { bad "sin mv base"; finish; }
 ok "base Termux: Python=$(command -v python3 || echo ausente) mv=$(command -v mv || true) system/sh=$([ -x /system/bin/sh ] && echo si || echo no)"
+if (exec 3<>/dev/ptmx) 2>/dev/null; then
+    ok "pty: /dev/ptmx accesible desde untrusted_app (devpts montado en --pty)"
+else
+    bad "pty: /dev/ptmx no accesible; los builds locales de Nix fallarian"
+fi
 for c in /system/bin/mv /system/bin/xbin/mv /system/bin/linker64 /system/bin/sh; do
     if [ -x "$c" ]; then ok "binario base presente y ejecutable: $c"
     elif [ -e "$c" ]; then ok "binario base presente no ejecutable: $c"
