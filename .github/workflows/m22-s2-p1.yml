@@ -180,9 +180,9 @@ jobs:
             --resolver proot-termux/termux-runtime/src/termux-context \
             --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
             --size-mb 3072 \
-            --extra "$PWD/termux-nix/ci/android-s2-p1-m22.sh:/data/data/com.termux/files/home/android-s2-p1-m22.sh" \
-            --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/home/android-full.sh" \
-            --extra "$PWD/termux-nix/scripts/classify-autonomy.py:/data/data/com.termux/files/home/scripts/classify-autonomy.py"
+            --extra "$PWD/termux-nix/ci/android-s2-p1-m22.sh:/data/data/com.termux/files/usr/bin/android-s2-p1-m22.sh" \
+            --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/usr/bin/android-full.sh" \
+            --extra "$PWD/termux-nix/scripts/classify-autonomy.py:/data/data/com.termux/files/usr/bin/classify-autonomy.py"
       - name: Run M22.2 S2 P1 inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
@@ -202,7 +202,7 @@ jobs:
             --env "TERMUX_HOME=/data/data/com.termux/files/home" \
             --env "HOME=/data/data/com.termux/files/home" \
             --json-out "$RUNNER_TEMP/microvm-m22.json" \
-            -- bash /data/data/com.termux/files/home/android-s2-p1-m22.sh \
+            -- bash /data/data/com.termux/files/usr/bin/android-s2-p1-m22.sh \
             > "$RUNNER_TEMP/microvm-s2-p1.log" 2>&1
           rc=$?
           set -e

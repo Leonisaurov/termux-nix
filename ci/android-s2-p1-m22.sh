@@ -14,12 +14,16 @@ export HOME="$TERMUX_HOME" PREFIX
 if [ "${S2_IN_LOGIN:-0}" != 1 ]; then
     export PATH="$PREFIX/bin:/system/bin:/system/xbin"
     export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
-    mkdir -p "$TMPDIR" 2>/dev/null || true
+    mkdir -p "$HOME" "$TMPDIR" 2>/dev/null || true
     if [ ! -e "$PREFIX/nix/var/nix/profiles/default" ] \
             && [ ! -L "$PREFIX/nix/var/nix/profiles/default" ]; then
-        [ -f "$HOME/android-full.sh" ] || {
-            echo "FAIL: falta \$HOME/android-full.sh"; echo "RESULTADO: FAILS=1"; exit 1; }
-        if ! "$PREFIX/bin/bash" "$HOME/android-full.sh" --install-only; then
+        full=""
+        for cand in "$HOME/android-full.sh" "$PREFIX/bin/android-full.sh"; do
+            [ -f "$cand" ] && { full=$cand; break; }
+        done
+        [ -n "$full" ] || {
+            echo "FAIL: falta android-full.sh"; echo "RESULTADO: FAILS=1"; exit 1; }
+        if ! "$PREFIX/bin/bash" "$full" --install-only; then
             echo "FAIL: bootstrap falló"; echo "RESULTADO: FAILS=1"; exit 1
         fi
     fi
@@ -78,7 +82,10 @@ s2_json="$flake/s2-packages.json"
 [ -f "$s2_json" ] || { bad "flake publicado sin s2-packages.json"; finish; }
 
 classify=""
-for cand in "$HOME/scripts/classify-autonomy.py" "$SELF_DIR/../scripts/classify-autonomy.py"; do
+for cand in "$HOME/scripts/classify-autonomy.py" \
+            "$PREFIX/bin/classify-autonomy.py" \
+            "$SELF_DIR/classify-autonomy.py" \
+            "$SELF_DIR/../scripts/classify-autonomy.py"; do
     [ -f "$cand" ] && { classify=$cand; break; }
 done
 [ -n "$classify" ] || { bad "falta classify-autonomy.py"; finish; }
