@@ -1,0 +1,239 @@
+name: m22-s2-p1
+
+# M22.2 P1 real de los 12 paquetes S2 publicados en el flake Pages:
+#   - AVD Android x86_64 4 KiB (Termux APK oficial + bootstrap firmado)
+#   - MicroVM aarch64 4 KiB con Termux base real y SELinux enforcing
+# Solo evidencia PASS/FAIL/SKIP; no marca verified-s2 por sí mismo.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release del bootstrap firmado'
+        default: 'v0.3.1-m21-rc4'
+        required: false
+      release_repo:
+        description: 'owner/repo del Release'
+        default: 'Leonisaurov/termux-nix'
+        required: false
+      attrs:
+        description: 'Atributos S2 (vacío: lista completa de la receta)'
+        default: ''
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m22-s2-p1-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PROOT_REPO: https://github.com/Leonisaurov/proot-termux
+  PROOT_COMMIT: '0317fa618432d7350f2f2d7a4bc941144cde5643'
+
+jobs:
+  avd-x86_64:
+    name: M22.2 S2 P1 (AVD x86_64 4 KiB)
+    uses: ./.github/workflows/android-emulator.yml
+    with:
+      api_level: '33'
+      page_size: 4k
+      mode: s2m22
+      release_tag: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
+      termux_apk_source: release
+
+  ndk-shims:
+    name: NDK shims aarch64 (bionic-compat)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: ${{ env.PROOT_COMMIT }}
+          path: proot-termux
+      - name: Install Android NDK (pinned 29.0.14206865)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ] || {
+            echo "FAIL: no sdkmanager under $SDK" >&2; exit 1; }
+          yes | timeout 300 "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          timeout 1800 "$SDKMANAGER" --install "ndk;29.0.14206865"
+          NDK="$SDK/ndk/29.0.14206865"
+          [ -f "$NDK/source.properties" ] || {
+            echo "FAIL: NDK not installed at $NDK" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+      - name: Build Bionic compatibility shims
+        run: |
+          set -euo pipefail
+          cd proot-termux
+          bash termux-runtime/scripts/build-bionic-compat.sh
+          test -f termux-runtime/src/libbionic-compat-aarch64.so
+      - name: Upload aarch64 Bionic compatibility shim
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          retention-days: 14
+
+  microvm-aarch64:
+    name: M22.2 S2 P1 (MicroVM aarch64 4 KiB, SELinux enforcing)
+    needs: ndk-shims
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: ${{ env.PROOT_COMMIT }}
+          path: proot-termux
+      - name: Verify pinned proot-termux checkout
+        run: |
+          set -euo pipefail
+          [ "$(git -C proot-termux rev-parse HEAD)" = "${{ env.PROOT_COMMIT }}" ]
+      - name: Download aarch64 Bionic compatibility shim
+        uses: actions/download-artifact@v4
+        with:
+          name: m22-bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src
+      - name: Install microVM/Nix build dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+      - name: Cache pinned kernel tarball and arm64 Image
+        id: kernel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m22-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m22-proot-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+      - name: Build microVM image for aarch64 (Linux 6.6 + AOSP SELinux)
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+          python3 - "$RUNNER_TEMP/microvm-image/manifest.json" <<'PY'
+          import json, sys
+          m = json.load(open(sys.argv[1]))
+          assert m["arch"] == "aarch64", m
+          assert m["selinux_expected"] == "enforcing", m
+          assert m["kernel_version"] == "6.6", m
+          assert m["policy_sha256"], m
+          print("microVM manifest OK:", m["arch"], m["policy_path"])
+          PY
+      - name: Save arm64 kernel cache
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m22-proot-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+      - name: Build PRoot, runtime helpers, SELinux evaluator and base Termux rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          test -f proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          test -x proot-termux/termux-runtime/src/termux-context
+          test -x proot-termux/termux-runtime/src/termux-selinux
+          test -f proot-termux/proot/src/proot
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create m22-s2-base --arch aarch64
+          rootfs="$HOME/.termux-runtime/envs/aarch64/m22-s2-base/rootfs"
+          test -x "$rootfs/data/data/com.termux/files/usr/bin/bash"
+          test ! -e "$rootfs/data/data/com.termux/files/usr/nix"
+          test ! -e "$rootfs/data/data/com.termux/files/usr/bin/nix"
+          echo "base rootfs OK: $rootfs"
+      - name: Build labeled aarch64 rootfs image (base Termux + S2 P1 scripts)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$HOME/.termux-runtime/envs/aarch64/m22-s2-base/rootfs" \
+            --out "$RUNNER_TEMP/m22-rootfs.img" \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            --size-mb 3072 \
+            --extra "$PWD/termux-nix/ci/android-s2-p1-m22.sh:/data/data/com.termux/files/home/android-s2-p1-m22.sh" \
+            --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/home/android-full.sh" \
+            --extra "$PWD/termux-nix/scripts/classify-autonomy.py:/data/data/com.termux/files/home/scripts/classify-autonomy.py"
+      - name: Run M22.2 S2 P1 inside enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
+          RELEASE_REPO: ${{ inputs.release_repo || 'Leonisaurov/termux-nix' }}
+          ATTRS: ${{ inputs.attrs }}
+        run: |
+          set -uo pipefail
+          set +e
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/m22-rootfs.img" \
+            --mode auto --timeout 7200 --network \
+            --env "RELEASE_TAG=${RELEASE_TAG}" \
+            --env "RELEASE_REPO=${RELEASE_REPO}" \
+            --env "S2_M22_ATTRS=${ATTRS}" \
+            --env "TERMUX_HOME=/data/data/com.termux/files/home" \
+            --env "HOME=/data/data/com.termux/files/home" \
+            --json-out "$RUNNER_TEMP/microvm-m22.json" \
+            -- bash /data/data/com.termux/files/home/android-s2-p1-m22.sh \
+            > "$RUNNER_TEMP/microvm-s2-p1.log" 2>&1
+          rc=$?
+          set -e
+          cat "$RUNNER_TEMP/microvm-s2-p1.log"
+          if [ -f "$RUNNER_TEMP/microvm-m22.json" ]; then
+            cat "$RUNNER_TEMP/microvm-m22.json"
+            python3 - "$RUNNER_TEMP/microvm-m22.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d.get("ok") is True, d
+          assert d.get("arch") == "aarch64", d
+          assert d.get("mode") == "exec", d
+          assert str(d.get("enforce")) == "1" and str(d.get("enforce_boot")) == "1", d
+          assert d.get("selinux_enforcing_verified") is True, d
+          PY
+          else
+            echo "FAIL: falta microvm-m22.json" >&2
+            exit 1
+          fi
+          if ! grep -Eq '^RESULTADO: FAILS=0$' "$RUNNER_TEMP/microvm-s2-p1.log"; then
+            echo "FAIL: salida S2 P1 sin RESULTADO: FAILS=0" >&2
+            exit 1
+          fi
+          [ "$rc" -eq 0 ] || { echo "FAIL: gate S2 P1 microVM rc=$rc" >&2; exit 1; }
+      - name: Upload aarch64 S2 P1 evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-s2-p1-microvm-aarch64-${{ github.run_id }}
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/microvm-s2-p1.log
+            ${{ runner.temp }}/microvm-m22.json
+          retention-days: 30

@@ -87,7 +87,8 @@ attrs=()
 if [ -n "${S2_M22_ATTRS:-}" ]; then
     read -r -a attrs <<< "${S2_M22_ATTRS}"
 else
-    attrs=(s2-pigz s2-brotli s2-zip s2-dos2unix s2-liblzma s2-libbz2 s2-libexpat)
+    attrs=(s2-pigz s2-brotli s2-zip s2-dos2unix s2-liblzma s2-libbz2 s2-libexpat \
+           s2-libffi s2-libandroid-support s2-sl s2-ripgrep s2-zlib)
 fi
 
 run_home="$work/run-home"; run_tmp="$work/run-tmp"
