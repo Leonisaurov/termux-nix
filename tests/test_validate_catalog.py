@@ -719,6 +719,14 @@ class ValidateCatalogTests(unittest.TestCase):
         fx.add("octomap", version="2.0.1")
         fx.add("octomap-static", version="1.10.1.1")
         for name, spec in sorted(recipe_doc["packages"].items()):
+            # Los candidatos de receta sin binding también existen en el
+            # catálogo fixture; solo las entradas con binding publicado
+            # (verified-s2) se contrastan contra el índice.
+            if not spec.get("binding"):
+                if name not in versions:
+                    versions[name] = "1.0"
+                    fx.add(name, version="1.0")
+                continue
             binding = spec["binding"]
             self.assertEqual(binding["version"], versions[name],
                              msg=f"versión canaria != binding {name}")
@@ -787,6 +795,8 @@ class ValidateCatalogTests(unittest.TestCase):
         fx.add("ripgrep", version="16.0.1")
         fx.add("zlib", version="1.4")
         for spec in recipe_doc["packages"].values():
+            if not spec.get("binding"):
+                continue
             fx.add_narinfo(spec["binding"]["outPath"],
                            spec["binding"]["narHash"])
         fx.write()
@@ -804,6 +814,8 @@ class ValidateCatalogTests(unittest.TestCase):
         fx2.add("zlib", version="1.4",
                 output_path=store_path("otro", "1.4"))
         for spec in recipe_doc["packages"].values():
+            if not spec.get("binding"):
+                continue
             fx2.add_narinfo(spec["binding"]["outPath"],
                             spec["binding"]["narHash"])
         fx2.write()
