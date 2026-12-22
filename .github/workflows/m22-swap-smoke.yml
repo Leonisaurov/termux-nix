@@ -136,6 +136,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           set -uo pipefail
+          set +e
           python3 proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/swap-rootfs.img" \
@@ -144,6 +145,20 @@ jobs:
             -- bash /data/data/com.termux/files/usr/bin/microvm-swap-smoke.sh \
             > "$RUNNER_TEMP/swap.log" 2>&1
           rc=$?
-          cat "$RUNNER_TEMP/swap.log"
+          set -e
+          echo "microVM rc=$rc"
+          cat "$RUNNER_TEMP/swap.log" || true
+          [ -f "$RUNNER_TEMP/swap.json" ] && cat "$RUNNER_TEMP/swap.json" || true
           grep -Eq '^RESULTADO: FAILS=0$' "$RUNNER_TEMP/swap.log" || exit 1
           [ "$rc" -eq 0 ] || exit 1
+
+      - name: Upload swap smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-swap-smoke-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/swap.log
+            ${{ runner.temp }}/swap.json
+          if-no-files-found: warn
+          retention-days: 14
