@@ -2583,3 +2583,29 @@ personales.
     seleccionando el lote siguiente; publicación reanudable demostrada.
 - **Pendiente**: drenar 84 paquetes activos de TUR x86_64; B6 sigue
   desconectado.
+
+### M21 (sesión 30, corte 2026-12-22): drenaje TUR, transición atómica y sync continuo
+
+- **Implementado** (`fad594b`, `cd559e5`): guarda `catalog-transition` en
+  `repo-pilot.py` que conserva catálogo/flake firmados previos si un lote
+  parcial de un snapshot nuevo omitiría nombres del cierre ya publicados
+  (con firmas e inventario verificados; fallos permanentes no bloquean);
+  `repo-sync.yml` programa por defecto build/publicación acotada y encadena
+  lotes hasta `sync_complete=true` con `rate_limit`, backoff y tope.
+- **Validado en CI** (`docs/evidence/m21-tur-drain-2026-12-22.json`):
+  - Cadena automática de 5 lotes: `50953980196`→`50957203502`→`50958663943`
+    →`50959743641`→`50960820361`, todos success; catálogo 560→579→599→619
+    →636→641 sin decrecer (`missing_from_new=[]`), NARs verificados hasta
+    905.
+  - 3 HTTP 404 transitorios (`stern`, `turbowarp`, `wine-devel`) en
+    `50959743641`; reintento explícito `50963422680` con
+    `retry_permanent=true`: catálogo 641→644, inventario 908, **908/908**
+    NARs verificados, estado firmado `done_closure=644`,
+    `pending_active=0`, `failed_permanent=0`, `sync_complete=true`;
+    `detect-next`=0 y `chain` skipped.
+  - Detección fresca `50964995825` sobre `cd559e5`: `detect` success,
+    `sync`/`detect-next`/`chain` skipped, `selected=[]` (idempotencia).
+    Firmas locales OK; Pages narinfo `200` y NAR `206` para los 3 paquetes.
+- **Pruebas locales**: `test_repo_pilot` + `test_repo_sync` 48 OK.
+- **Límite**: B6 (teléfono físico) sigue desconectado; `v0.3.0-m21` y
+  `pins/` intactos.

@@ -4006,3 +4006,54 @@ remoto (`result/bin/hello`) funcionan.
   snapshot (drenar con lotes acotados; `sync_complete=false` correcto).
   Teléfono físico B6 sigue desconectado (`tx: no hay dispositivo adb
   online`).
+
+### M21 (sesión 30, corte 2026-12-22): drenaje TUR x86_64, transición sin pérdida y sync programado continuo
+
+- **Objetivo**: drenar los 84 paquetes activos de TUR x86_64 con checkpoints
+  persistentes, evitar que un lote parcial reduzca el catálogo firmado durante
+  la transición de snapshot y automatizar la continuación del sync programado.
+- **Implementado**:
+  - `scripts/repo-pilot.py` `catalog-transition`: durante una deriva de
+    snapshot, si el catálogo nuevo del lote parcial omite nombres del cierre
+    ya publicados en el catálogo firmado anterior, se conservan catálogo y
+    flake firmados previos (verificando sus firmas y que cada fila previa
+    esté respaldada por el inventario firmado). Los fallos permanentes del
+    snapshot nuevo no bloquean la transición (`cd559e5`).
+  - `.github/workflows/repo-pilot.yml`: la publicación consulta la transición
+    y conserva catálogo/flake previos cuando falta cubrir nombres; el
+    checkpoint/inventario siguen avanzando.
+  - `.github/workflows/repo-sync.yml`: el `schedule` ahora construye y publica
+    por defecto con presupuesto acotado (`max_entries=1`, `max_packages=20`,
+    `max_seconds=1500`, `max_bytes=0`), y el job `chain` encadena el siguiente
+    lote vía `workflow_dispatch` con `auto_continue=true`/`chain_depth`
+    respetando `rate_limit`, backoff `next_retry_at`, política de fallos y
+    tope de profundidad 12; se detiene cuando `changed_count=0`
+    (`sync_complete=true`). El modo manual conserva sus valores por defecto
+    (solo detecta) y puede activar `auto_continue=true`.
+- **Pruebas locales**: `tests.test_repo_pilot` + `tests.test_repo_sync` 48 OK
+  (incluye transición conservando catálogo previo, fallo permanente que no
+  bloquea, fallback transitorio que conserva, y aserciones del workflow);
+  YAML parsea; `py_compile` OK.
+- **Validado en CI** (`docs/evidence/m21-tur-drain-2026-12-22.json`):
+  - Cadena de 5 lotes encadenados automáticamente `50953980196`,
+    `50957203502`, `50958663943`, `50959743641`, `50960820361` sobre
+    `fad594b`: todos `success` con publish→Pages→verify; filas de catálogo
+    siempre crecientes 560→579→599→619→636→641; `missing_from_new=[]` en
+    cada publicación; NARs verificados 825→846→875→900→905; `dropped_prev`
+    2 (nombres fuera del cierre nuevo) y 0 en el resto.
+  - El lote `50959743641` encontró 3 HTTP 404 transitorios de GitHub
+    Releases (`stern`, `turbowarp`, `wine-devel`), marcados
+    `permanent:http-404`; las URLs ya respondían 200. Reintento explícito
+    `50963422680` con `retry_permanent=true`: construyó los 3, publicó
+    filas 641→644, inventario 905→908, Pages verificó **908/908** con
+    `nars_bad=[]`; estado firmado `done_closure=644`, `plan_closure=644`,
+    `pending_active=0`, `failed_permanent=0`, `sync_complete=true`.
+  - `detect-next` del run final devolvió `changed_count=0` y `chain` se
+    saltó. Detección fresca `50964995825` sobre `cd559e5`: `detect` success,
+    `sync`/`detect-next`/`chain` skipped, `selected=[]`,
+    `published_sync_complete=true` → idempotencia sin builds ni
+    publicaciones.
+  - Firmas verificadas localmente (state, catálogo, inventario 908 paths) y
+    sonda Pages: narinfo `200`, NAR `206` para `stern`, `turbowarp`,
+    `wine-devel`.
+- **Estable**: `v0.3.0-m21` y `pins/` intactos; B6 sigue desconectado.

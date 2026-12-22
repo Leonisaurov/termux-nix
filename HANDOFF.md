@@ -1261,3 +1261,39 @@ guía web: `site/index.html`
 - **Pendiente**: drenar los 84 paquetes activos de TUR x86_64 con lotes
   acotados (`repo-sync` ya los selecciona por `pendientes activos=84`);
   B6 sigue bloqueado por teléfono desconectado.
+
+### M21 (sesión 30, corte 2026-12-22): TUR x86_64 completo, transición sin pérdida y sync continuo
+
+- **Implementado** (`fad594b`, `cd559e5`):
+  - `scripts/repo-pilot.py`: `catalog-transition` conserva catálogo y flake
+    firmados previos si el catálogo nuevo de un lote parcial omite nombres
+    del cierre ya publicados (verifica firmas previas y respaldo en
+    inventario); los fallos permanentes del snapshot nuevo no bloquean.
+  - `.github/workflows/repo-pilot.yml`: publica catálogo/flake previos en
+    `preserve`; el checkpoint y el inventario siguen avanzando.
+  - `.github/workflows/repo-sync.yml`: `schedule` construye/publica por
+    defecto (1 entrada, 20 paquetes, 1500 s, bytes sin límite) y `chain`
+    encadena `workflow_dispatch` con `auto_continue=true`/`chain_depth`
+    (tope 12), esperando `rate_limit` y respetando backoff/política de
+    fallos; se detiene con `changed_count=0` (`sync_complete=true`).
+- **Pruebas locales**: `test_repo_pilot` + `test_repo_sync` = 48 OK; YAML y
+  `py_compile` OK.
+- **Validado en CI** (`docs/evidence/m21-tur-drain-2026-12-22.json`):
+  - Cadena automática de 5 lotes (`50953980196`, `50957203502`,
+    `50958663943`, `50959743641`, `50960820361`): todos success,
+    publish→Pages→verify; filas de catálogo monótonas 560→579→599→619→
+    636→641 (`missing_from_new=[]`), NARs verificados hasta 905.
+  - `50959743641` tuvo 3 HTTP 404 transitorios (`stern`, `turbowarp`,
+    `wine-devel`, marcados `permanent:http-404`); reintento explícito
+    `50963422680` con `retry_permanent=true` los construyó: filas 641→644,
+    inventario 908, Pages verificó **908/908**, estado firmado
+    `done_closure=644`, `pending_active=0`, `failed_permanent=0`,
+    `sync_complete=true`; `detect-next`=0 y `chain` skipped.
+  - Detección fresca `50964995825` (`cd559e5`): `detect` success,
+    `sync`/`detect-next`/`chain` skipped, `selected=[]`; firmas locales de
+    state/catálogo/inventario OK; narinfo `200` y NAR `206` en Pages para
+    los 3 paquetes nuevos.
+- **Estable**: `v0.3.0-m21` y `pins/` intactos; B6 sigue desconectado.
+- **Siguiente**: vigilar el próximo `schedule` de `repo-sync` (debe
+  continuar solo con `auto_continue` y respetar backoff); B6 cuando esté
+  online.

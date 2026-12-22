@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-22T03:45:00Z",
+  "product": "M21 drenaje de TUR x86_64, transición de catálogo sin pérdida y sync programado continuo",
+  "source": "termux-tur",
+  "arch": "x86_64",
+  "snapshot": "f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560",
+  "upstream_index_sha256": "c2f6a6eacd325f56efa5185a692f3596e5ba4ae130847228a6e7eba5c8afbbd3",
+  "policy_fingerprint": "83c3105c12730cab77f0c43eda6b344952df7a155ce8e718d4072130c502d6a3",
+  "dependency_fingerprint": "aaed6c64e666cf3670e99f356404c5f895ce268bae3d8d9752505092a47c38fc",
+  "transition_guard": {
+    "implemented_in": ["fad594b", "cd559e5"],
+    "rule": "Durante una deriva de snapshot, si el catálogo nuevo del lote parcial omite nombres del cierre ya publicados en el catálogo firmado anterior, se conservan catálogo y flake firmados previos hasta que el nuevo cubra todos esos nombres. Los fallos permanentes del snapshot nuevo no bloquean la transición. Se verifica la firma del catálogo/flake previos y que cada fila previa esté respaldada por el inventario firmado.",
+    "catalog_rows_sequence": [560, 579, 599, 619, 636, 641, 644],
+    "catalog_rows_never_decreased": true,
+    "missing_from_new_each_publish": [],
+    "local_tests": {
+      "command": "python3 -m unittest tests.test_repo_pilot tests.test_repo_sync",
+      "result": "48 tests OK"
+    }
+  },
+  "auto_continuation": {
+    "implemented_in": "fad594b",
+    "schedule_defaults": {
+      "build": true,
+      "publish": true,
+      "max_entries": 1,
+      "max_packages": 20,
+      "max_seconds": 1500,
+      "max_bytes": 0
+    },
+    "chain": "detect-next -> chain: comprueba rate_limit, despacha repo-sync.yml con auto_continue=true y chain_depth+1; tope 12; se detiene cuando sync_complete=true (changed_count=0). Respeta next_retry_at y la política de fallos; retry_permanent solo explícito.",
+    "observed_chain_depth": 5,
+    "final_chain_skipped": true
+  },
+  "runs": [
+    {
+      "id": 50953980196,
+      "head": "fad594b",
+      "conclusion": "success",
+      "detection": {"reasons": ["pendientes activos=84", "dependencias cruzadas cambiadas"], "published_pending_active": 84},
+      "build": {"kept_from_prev_paths": 1102, "dropped_prev": 2, "seeded_from_inventory": 0, "batch_size": 20, "built": 20, "failed": 0},
+      "publish": {"catalog_rows_before": 560, "catalog_rows_after": 579, "inventory_paths": 825, "missing_from_new": []},
+      "pages": {"deployed": true, "nars_checked": 825, "nars_bad": []},
+      "next_detection": {"reasons": ["pendientes activos=65", "dependencias cruzadas cambiadas"], "changed_count": 1}
+    },
+    {
+      "id": 50957203502,
+      "head": "fad594b",
+      "conclusion": "success",
+      "detection": {"reasons": ["pendientes activos=65", "dependencias cruzadas cambiadas"], "published_pending_active": 65},
+      "build": {"kept_from_prev_paths": 1125, "dropped_prev": 0, "seeded_from_inventory": 0, "batch_size": 20, "built": 20, "failed": 0},
+      "publish": {"catalog_rows_before": 579, "catalog_rows_after": 599, "inventory_paths": 846, "missing_from_new": []},
+      "pages": {"deployed": true, "nars_checked": 846, "nars_bad": []},
+      "next_detection": {"reasons": ["pendientes activos=45", "dependencias cruzadas cambiadas"], "changed_count": 1}
+    },
+    {
+      "id": 50958663943,
+      "head": "fad594b",
+      "conclusion": "success",
+      "detection": {"reasons": ["pendientes activos=45", "dependencias cruzadas cambiadas"], "published_pending_active": 45},
+      "build": {"batch_size": 20, "built": 20, "failed": 0},
+      "publish": {"catalog_rows_before": 599, "catalog_rows_after": 619, "inventory_paths": 875, "missing_from_new": []},
+      "pages": {"deployed": true, "nars_checked": 875, "nars_bad": []},
+      "next_detection": {"reasons": ["pendientes activos=25"], "changed_count": 1}
+    },
+    {
+      "id": 50959743641,
+      "head": "fad594b",
+      "conclusion": "success",
+      "detection": {"reasons": ["pendientes activos=25"], "published_pending_active": 25},
+      "build": {"kept_from_prev_paths": 1175, "dropped_prev": 0, "batch_size": 20, "built": 17, "failed": 3, "failed_reason": "permanent:http-404 (transitorio de GitHub Releases; las URLs respondieron 200 al reintentar)"},
+      "publish": {"catalog_rows_before": 619, "catalog_rows_after": 636, "inventory_paths": 900, "missing_from_new": []},
+      "pages": {"deployed": true, "nars_checked": 900, "nars_bad": []},
+      "next_detection": {"changed_count": 1}
+    },
+    {
+      "id": 50960820361,
+      "head": "fad594b",
+      "conclusion": "success",
+      "detection": {"published_pending_active": 5, "published_failed_permanent": 3},
+      "build": {"kept_from_prev_paths": 1200, "dropped_prev": 0, "seeded_from_inventory": 0, "batch_size": 5, "built": 5, "failed": 0},
+      "publish": {"catalog_rows_before": 636, "catalog_rows_after": 641, "inventory_paths": 905, "missing_from_new": []},
+      "pages": {"deployed": true, "nars_checked": 905, "nars_bad": []},
+      "state": {"done_closure": 641, "plan_closure": 644, "pending_active": 0, "failed_permanent": 3, "sync_complete": false},
+      "next_detection": {"changed_count": 1, "reason": "solo fallos permanentes (no reintentados sin retry_permanent)"}
+    },
+    {
+      "id": 50963422680,
+      "head": "fad594b",
+      "conclusion": "success",
+      "mode": "workflow_dispatch con retry_permanent=true y auto_continue=true",
+      "detection": {"reasons": ["fallos permanentes reintento explícito=3"], "retry_failed": true, "selected": 1},
+      "build": {"kept_from_prev_paths": 1205, "dropped_prev": 0, "seeded_from_inventory": 0, "batch_size": 3, "built": 3, "failed": 0, "packages": ["stern", "turbowarp", "wine-devel"]},
+      "publish": {"catalog_rows_before": 641, "catalog_rows_after": 644, "inventory_paths": 908, "missing_from_new": []},
+      "pages": {"deployed": true, "nars_checked": 908, "nars_bad": [], "verify_artifact": "repo-pilot-verify-tur-x86_64"},
+      "state": {
+        "snapshot": "f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560",
+        "index_sha256": "c2f6a6eacd325f56efa5185a692f3596e5ba4ae130847228a6e7eba5c8afbbd3",
+        "plan_closure": 644,
+        "done_closure": 644,
+        "pending_active": 0,
+        "failed_active": 0,
+        "failed_recoverable": 0,
+        "failed_permanent": 0,
+        "retry_due": 0,
+        "next_retry_at": "",
+        "sync_complete": true,
+        "last_sync_at": "2026-12-22T03:31:10Z",
+        "kept_from_prev": 1205,
+        "seeded_from_inventory": 0
+      },
+      "next_detection": {"changed_count": 0, "selected": [], "chain": "skipped"}
+    }
+  ],
+  "final_verification": {
+    "state_signature_ok": true,
+    "catalog_signature_ok": true,
+    "inventory_signature_ok": true,
+    "catalog_rows": 644,
+    "inventory_count": 908,
+    "failed_checkpoint": "# sin fallidos",
+    "narinfo_http": 200,
+    "nar_range_http": 206,
+    "nar_probe_packages": ["stern", "turbowarp", "wine-devel"]
+  },
+  "idempotent_fresh_detection": {
+    "id": 50964995825,
+    "head": "cd559e5",
+    "conclusion": "success",
+    "jobs": {"detect": "success", "sync": "skipped", "detect-next": "skipped", "chain": "skipped"},
+    "selected": [],
+    "entry": {"source": "termux-tur", "arch": "x86_64", "status": "unchanged", "published_pending_active": 0, "published_sync_complete": true},
+    "build": false,
+    "new_publications": false
+  },
+  "stable_m21": {
+    "release": "v0.3.0-m21",
+    "pins_modified": false,
+    "note": "La release estable y pins/ no se tocaron; B6 (teléfono físico) sigue desconectado y no bloquea esta tarea."
+  },
+  "notes": [
+    "La cadena automática de 5 lotes drenó los 84 paquetes activos y el chain encoló el siguiente solo mientras changed_count>0; al completar, detect-next devolvió 0 y chain se saltó.",
+    "Los 3 fallos HTTP 404 de GitHub Releases se reintentaron explícitamente con retry_permanent=true (las URLs ya respondían 200); el estado final queda sin fallidos.",
+    "La detección fresca posterior no seleccionó nada, no ejecutó sync y no publicó nada: idempotencia demostrada."
+  ]
+}
