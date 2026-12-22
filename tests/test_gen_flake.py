@@ -632,6 +632,57 @@ class GenFlakeTests(unittest.TestCase):
             self.assertEqual(s2["packages"]["s2-aspnetcore"]["origin"],
                              "aspnetcore-runtime-10.0")
 
+    def test_reuse_hash_inputs_puede_calcular_solo_raices_sanas(self):
+        # Una entrada histórica inconsistente (dependiente de un drv ya
+        # reemplazado en el base) no debe bloquear el cálculo para raíces
+        # no relacionadas (orígenes S2).
+        good_dep = {
+            "outPath": "/data/data/com.termux/files/usr/nix/store/"
+                       + "a" * 32 + "-termux-dep-1.0-x86_64",
+            "drvPath": "/data/data/com.termux/files/usr/nix/store/"
+                       + "b" * 32 + "-termux-dep-1.0-x86_64.drv",
+            "deps": [],
+            "name": "termux-dep-1.0-x86_64",
+            "drvContent": 'Derive([("out","/data/data/com.termux/files/usr/nix/store/'
+                          + "a" * 32 + '-termux-dep-1.0-x86_64","","")],[],[],'
+                          '"x86_64-android","/bin/sh",["-c","x"],[])',
+        }
+        good = {
+            "outPath": "/data/data/com.termux/files/usr/nix/store/"
+                       + "c" * 32 + "-termux-good-1.0-x86_64",
+            "drvPath": "/data/data/com.termux/files/usr/nix/store/"
+                       + "d" * 32 + "-termux-good-1.0-x86_64.drv",
+            "deps": ["dep"],
+            "name": "termux-good-1.0-x86_64",
+            "drvContent": 'Derive([("out","/data/data/com.termux/files/usr/nix/store/'
+                          + "c" * 32 + '-termux-good-1.0-x86_64","","")],[("'
+                          + "/data/data/com.termux/files/usr/nix/store/"
+                          + "b" * 32
+                          + '-termux-dep-1.0-x86_64.drv",["out"])],[],"x86_64-android",'
+                          '"/bin/sh",["-c","x"],[])',
+        }
+        stale = {
+            "outPath": "/data/data/com.termux/files/usr/nix/store/"
+                       + "e" * 32 + "-termux-stale-1.0-x86_64",
+            "drvPath": "/data/data/com.termux/files/usr/nix/store/"
+                       + "f" * 32 + "-termux-stale-1.0-x86_64.drv",
+            "deps": ["dep"],
+            "name": "termux-stale-1.0-x86_64",
+            "drvContent": 'Derive([("out","/data/data/com.termux/files/usr/nix/store/'
+                          + "e" * 32 + '-termux-stale-1.0-x86_64","","")],[("'
+                          + "/data/data/com.termux/files/usr/nix/store/"
+                          + "9" * 32
+                          + '-termux-dep-0.9-x86_64.drv",["out"])],[],"x86_64-android",'
+                          '"/bin/sh",["-c","x"],[])',
+        }
+        entries = {"dep": good_dep, "good": good, "stale": stale}
+        with self.assertRaises(SystemExit):
+            self.mod._reuse_hash_inputs(entries)
+        only = self.mod._reuse_hash_inputs(entries, roots=["good"])
+        self.assertIn("good", only)
+        self.assertIn("dep", only)
+        self.assertNotIn("stale", only)
+
     def test_reuse_hash_inputs_ordena_por_hash_no_por_drvpath(self):
         # Dos deps con hashes cuyo orden se invierte respecto a sus drvPath
         # originales (caso real zip/libandroid-support/libbz2).

@@ -1051,12 +1051,19 @@ def _parse_drv_inputs(content: str) -> tuple[list[tuple[str, list[str]]],
             f"gen-flake: drvContent base inválido: {exc}") from exc
 
 
-def _reuse_hash_inputs(entries: dict) -> dict[str, str]:
+def _reuse_hash_inputs(entries: dict,
+                       roots: list[str] | None = None) -> dict[str, str]:
     """Recalcula el ``hash_input`` de cada paquete S1 del flake base a partir
     de su ``drvContent`` (derivación materializada) y de sus deps, sin usar
     el packages.json vivo. Reconstruye la derivación "preserved" con el
     ``hash_input`` de cada inputDrv ordenado por ``aterm_drv``, igual que
-    s2-package.py deriva los outPath S2."""
+    s2-package.py deriva los outPath S2.
+
+    Con ``roots`` solo calcula esos paquetes (y su cierre de deps): una
+    entrada histórica del flake base puede tener un inputDrv de una versión
+    anterior ya reemplazada en el propio base (p.ej. un dependiente que no se
+    actualizó al subir su dependencia); no debe bloquear a paquetes no
+    relacionados como los orígenes S2."""
     memo: dict[str, str] = {}
     visiting: set[str] = set()
     drv_to_apt: dict[str, str] = {}
@@ -1111,7 +1118,7 @@ def _reuse_hash_inputs(entries: dict) -> dict[str, str]:
         memo[apt] = sha256_hex(preserved.encode())
         return memo[apt]
 
-    for apt in entries:
+    for apt in (list(entries) if roots is None else list(roots)):
         compute(apt)
     return memo
 
@@ -1300,7 +1307,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         s2_packages_map: dict[str, dict] = {}
         s2_drvs: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
-        base_hash_inputs: dict[str, str] | None = None
+        base_hash_inputs: dict[str, str] = {}
         for attr, e in exposed.items():
             apt_name = e["aptName"]
             c = candidates[apt_name]
@@ -1308,13 +1315,20 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             if entry.get("source") == "live":
                 hash_input = entry["hash_input"]
             else:
-                if base_hash_inputs is None:
-                    base_hash_inputs = _reuse_hash_inputs(old_pkgs)
                 base_key = entry.get("base_key")
-                if not isinstance(base_key, str) \
-                        or base_key not in base_hash_inputs:
+                if not isinstance(base_key, str):
                     raise SystemExit(
                         f"gen-flake: falta hashInput base para {apt_name!r}")
+                if base_key not in base_hash_inputs:
+                    try:
+                        base_hash_inputs.update(
+                            _reuse_hash_inputs(old_pkgs, roots=[base_key]))
+                    except SystemExit as exc:
+                        # Entrada base no relacionada con S2 y con deps
+                        # históricas inconsistentes: no bloquea el flake.
+                        print(f"gen-flake: AVISO: hashInput base omitido "
+                              f"para {base_key}: {exc}", file=sys.stderr)
+                        base_hash_inputs[base_key] = ""
                 hash_input = base_hash_inputs[base_key]
             s2_packages_map[apt_name] = {
                 "pname": e["pname"],
@@ -1512,7 +1526,19 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     for base_key, bentry in old_pkgs.items():
         if isinstance(bentry, dict):
             base_by_apt[bentry.get("aptName") or base_key] = (base_key, bentry)
-    base_hi = _reuse_hash_inputs(old_pkgs)
+    base_hi: dict[str, str] = {}
+
+    def base_hash_input(base_key: str) -> str:
+        if base_key not in base_hi:
+            try:
+                base_hi.update(
+                    _reuse_hash_inputs(old_pkgs, roots=[base_key]))
+            except SystemExit as exc:
+                print(f"gen-flake: AVISO: hashInput base omitido para "
+                      f"{base_key}: {exc}", file=sys.stderr)
+                base_hi[base_key] = ""
+        return base_hi[base_key]
+
     packages = json.loads(packages_json.read_text(encoding="utf-8"))
     done, owner = _parse_checkpoint_rows(checkpoint_tsv)
     built: dict[str, dict] = {}
@@ -1553,7 +1579,7 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "drv_path": bentry["drvPath"],
                 "published_drv_path": bentry["publishedDrvPath"],
                 "drv_content": bentry["drvContent"],
-                "hash_input": base_hi[base_key],
+                "hash_input": base_hash_input(base_key),
                 "deps": dep_names,
                 "source": "base",
                 "pname": bentry.get("pname") or name,
