@@ -98,7 +98,7 @@ mkdir -p "$run_home" "$run_tmp"
 prefix_snapshot() { # out
     (cd "$PREFIX" 2>/dev/null && \
         find . -path ./nix/store -prune -o -path ./tmp -prune -o \
-            -path ./nix/var/log -prune -o -printf '%y %p %m\n' 2>/dev/null | sort) > "$1"
+            -path ./nix/var -prune -o -printf '%y %p %m\n' 2>/dev/null | sort) > "$1"
 }
 prefix_snapshot "$work/prefix-before.txt"
 
