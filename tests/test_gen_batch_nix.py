@@ -202,6 +202,30 @@ class GenBatchNixTests(unittest.TestCase):
         self.assertIn("mv -t $out", (out / "hybrid.nix").read_text())
         self.assertNotIn("cp -a $out/.deb", (out / "hybrid.nix").read_text())
 
+    def test_hibrido_mixto_define_los_tres_builders_y_elige_por_paquete(self):
+        packages = json.loads((self.conv / "packages.json").read_text())
+        packages["beta"]["recipe_version"] = 3
+        mixed = self.base / "mixed.json"
+        mixed.write_text(json.dumps(packages))
+        inv = self._inventory_for(packages, [])
+        batch = self.base / "batch.txt"
+        batch.write_text("alpha\n")
+        out = self.base / "hybrid-mixed"
+        r = subprocess.run(
+            [sys.executable, str(GEN_BATCH), "--packages-json", str(mixed),
+             "--arch", "x86_64", "--inventory", str(inv),
+             "--batch-file", str(batch), "--out-dir", str(out)],
+            capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        nix = (out / "hybrid.nix").read_text()
+        for tok in ("importDebV1 =", "importDebV2 =", "importDebV3 =",
+                    "p.recipe_version or 1", "Receta v3", "Receta v3"):
+            self.assertIn(tok, nix)
+        self.assertIn("builtins.elem name batchNames", nix)
+        # V1 y V3 conservan su builder exacto.
+        self.assertIn("cp -a $out/.deb", nix)
+        self.assertIn("mv -t $out", nix)
+
 
 if __name__ == "__main__":
     unittest.main()
