@@ -371,7 +371,7 @@ class WorkflowIntegrationTests(unittest.TestCase):
 
     def test_android_emulator_modo_s2_y_push_scripts(self):
         text = self.read("android-emulator.yml")
-        self.assertIn("options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, remote, canaries, repofull, m21migration, freshp0, p0migrate]", text)
+        self.assertIn("options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, m22decl, remote, canaries, repofull, m21migration, freshp0, p0migrate]", text)
         self.assertIn("inputs.mode == 'remote'", text)
         self.assertIn("files/home/android-m16.sh", text)
         self.assertIn("m16.log", text)

@@ -135,7 +135,7 @@ class AndroidUpdateFlowTests(unittest.TestCase):
         self.assertEqual(
             mode["options"],
             ["smoke", "seccomp", "full", "bench", "m15", "uxmigration",
-             "s2", "s2m22", "remote", "canaries", "repofull",
+             "s2", "s2m22", "m22decl", "remote", "canaries", "repofull",
              "m21migration", "freshp0", "p0migrate"])
         steps = doc["jobs"]["emulator"]["steps"]
         step = next(s for s in steps

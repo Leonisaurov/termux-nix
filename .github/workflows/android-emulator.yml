@@ -66,9 +66,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, remote, canaries, repofull, m21migration, freshp0, p0migrate]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, m22decl, remote, canaries, repofull, m21migration, freshp0, p0migrate]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -116,7 +116,7 @@ on:
         default: 4k
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | m22decl | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
         type: string
         default: smoke
         required: false
@@ -292,6 +292,14 @@ jobs:
           fi
           if [ "$MODE" = s2m22 ] && [ "$TERMUX_APK_SOURCE" != release ]; then
             echo "FAIL: mode=s2m22 exige termux_apk_source=release" >&2
+            exit 2
+          fi
+          if [ "$MODE" = m22decl ] && [ "$PAGE_SIZE" != 4k ]; then
+            echo "FAIL: mode=m22decl exige page_size=4k (x86_64 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = m22decl ] && [ "$TERMUX_APK_SOURCE" != release ]; then
+            echo "FAIL: mode=m22decl exige termux_apk_source=release" >&2
             exit 2
           fi
           if [ "$MODE" = freshp0 ] && [ "$PAGE_SIZE" != 4k ]; then
@@ -887,6 +895,13 @@ jobs:
             adb shell run-as com.termux cp /data/local/tmp/termux-nix-manager files/home/termux-nix-manager
             adb shell run-as com.termux chmod 755 files/home/termux-nix-manager
           fi
+          # Ejemplos declarativos M22.3/M22.4 (proyectos usuario) solo para m22decl.
+          if [ "${{ inputs.mode }}" = m22decl ]; then
+            tar -C examples/m22 -czf "$RUNNER_TEMP/m22-examples.tgz" .
+            adb push "$RUNNER_TEMP/m22-examples.tgz" /data/local/tmp/m22-examples.tgz
+            adb shell run-as com.termux sh -c \
+              'rm -rf files/home/m22-examples && mkdir -p files/home/m22-examples && tar -xzf /data/local/tmp/m22-examples.tgz -C files/home/m22-examples'
+          fi
           # Clasificador/adaptador S2 para android-s2.sh ($HOME/scripts).
           adb shell run-as com.termux mkdir -p files/home/scripts
           for s in scripts/classify-autonomy.py scripts/s2-adapt.py; do
@@ -1066,6 +1081,38 @@ jobs:
           s2_pass=$(grep -c '^PASS:' "$RUNNER_TEMP/s2m22.log" || true)
           [ "$s2_pass" -ge 60 ] || {
             echo "FAIL: mode s2m22 PASS=$s2_pass (<60)" >&2; exit 1; }
+
+      - name: Run M22.3/M22.4 declarative gate inside Termux
+        if: inputs.mode == 'm22decl'
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_REPO: ${{ github.repository }}
+          BOOTSTRAP_URL: ${{ inputs.bootstrap_url }}
+          BOOTSTRAP_SHA256: ${{ inputs.bootstrap_sha256 }}
+        run: |
+          set -euo pipefail
+          [ -f ci/android-m22-declarative.sh ] || {
+            echo "modo m22decl: falta ci/android-m22-declarative.sh" >&2; exit 1; }
+          TP_SHA=$(python3 scripts/termuxpkgs-hash.py nix/termuxpkgs)
+          echo "termuxpkgs esperado del commit: $TP_SHA"
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home \
+            PREFIX=/data/data/com.termux/files/usr \
+            "RELEASE_TAG=${RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            "BOOTSTRAP_URL=${BOOTSTRAP_URL}" \
+            "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
+            "M22_EXPECT_TERMUXPKGS_SHA256=${TP_SHA}" \
+            M22_EXAMPLES=/data/data/com.termux/files/home/m22-examples \
+            files/usr/bin/bash files/home/android-m22-declarative.sh \
+            | tee "$RUNNER_TEMP/m22decl.log"
+          grep -Eq '^RESULTADO: FAILS=0$' "$RUNNER_TEMP/m22decl.log"
+          if grep -Eq '^SKIP:' "$RUNNER_TEMP/m22decl.log"; then
+            echo "FAIL: mode m22decl con SKIP (gate fail-closed)" >&2; exit 1
+          fi
+          m22_pass=$(grep -c '^PASS:' "$RUNNER_TEMP/m22decl.log" || true)
+          [ "$m22_pass" -ge 45 ] || {
+            echo "FAIL: mode m22decl PASS=$m22_pass (<45)" >&2; exit 1; }
 
       - name: Run P0 fresh gate inside Termux
         if: inputs.mode == 'freshp0'
@@ -1472,6 +1519,7 @@ jobs:
             ${{ runner.temp }}/p0migrate.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/s2m22.log
+            ${{ runner.temp }}/m22decl.log
             ${{ runner.temp }}/m16.log
             ${{ runner.temp }}/canaries.log
             ${{ runner.temp }}/repofull.log
