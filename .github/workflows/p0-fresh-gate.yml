@@ -216,6 +216,7 @@ jobs:
             --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
             --resolver proot-termux/termux-runtime/src/termux-context \
             --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            --size-mb 1024 \
             --extra "$PWD/termux-nix/ci/android-fresh-p0.sh:/data/data/com.termux/files/usr/bin/android-fresh-p0.sh" \
             --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/usr/bin/android-full.sh"
 
