@@ -10,6 +10,228 @@
     }
   },
   "packages": {
+    "brotli": {
+      "attr": "s2-brotli",
+      "origin": "brotli",
+      "closureDeps": [],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "dos2unix": {
+      "attr": "s2-dos2unix",
+      "origin": "dos2unix",
+      "closureDeps": [
+        "libandroid-support"
+      ],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "libandroid-support": {
+      "attr": "s2-libandroid-support",
+      "origin": "libandroid-support",
+      "closureDeps": [],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "libbz2": {
+      "attr": "s2-libbz2",
+      "origin": "libbz2",
+      "closureDeps": [],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "libexpat": {
+      "attr": "s2-libexpat",
+      "origin": "libexpat",
+      "closureDeps": [],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "libffi": {
+      "attr": "s2-libffi",
+      "origin": "libffi",
+      "closureDeps": [],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "liblzma": {
+      "attr": "s2-liblzma",
+      "origin": "liblzma",
+      "closureDeps": [],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "libmagic": {
+      "attr": "s2-libmagic",
+      "origin": "libmagic",
+      "closureDeps": [
+        "zlib"
+      ],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "pigz": {
+      "attr": "s2-pigz",
+      "origin": "pigz",
+      "closureDeps": [
+        "zlib"
+      ],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
     "ripgrep": {
       "attr": "s2-ripgrep",
       "origin": "ripgrep",
@@ -59,6 +281,59 @@
         }
       },
       "pending": ""
+    },
+    "sl": {
+      "attr": "s2-sl",
+      "origin": "sl",
+      "closureDeps": [
+        "ncurses"
+      ],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
+    },
+    "zip": {
+      "attr": "s2-zip",
+      "origin": "zip",
+      "closureDeps": [
+        "libandroid-support",
+        "libbz2"
+      ],
+      "tools": [],
+      "hostTools": [
+        "patchelf"
+      ],
+      "transform": {
+        "rpathMode": "auto",
+        "textMaps": [
+          "/data/data/com.termux/files/usr=@OUT@"
+        ],
+        "wraps": []
+      },
+      "originClass": "path-adaptable",
+      "class": "autonomous",
+      "verified": false,
+      "evidence": "",
+      "run": "",
+      "review": "",
+      "pending": "M22.2: receta declarada; pendiente build reproducible y P1 real por arquitectura",
+      "binding": {}
     },
     "zlib": {
       "attr": "s2-zlib",

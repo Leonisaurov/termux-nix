@@ -96,7 +96,30 @@ def tree_manifest(root: Path) -> str:
 class RecipeTests(unittest.TestCase):
     def test_receta_versionada_patchelf_fijado_y_evidencia_ligada(self):
         recipe = s2_mod.load_recipe(RECIPE)
-        self.assertEqual(set(recipe["packages"]), {"ripgrep", "zlib"})
+        self.assertEqual(set(recipe["packages"]), {
+            "ripgrep", "zlib", "liblzma", "libbz2", "libffi", "libexpat",
+            "libandroid-support", "libmagic", "brotli", "pigz", "zip",
+            "dos2unix", "sl"})
+        # Lote M22.2: 11 candidatos nuevos declarados, aún sin verified-s2
+        # (requieren build reproducible y P1 real por arquitectura).
+        m22 = {
+            "liblzma": [], "libbz2": [], "libffi": [], "libexpat": [],
+            "libandroid-support": [], "libmagic": ["zlib"], "brotli": [],
+            "pigz": ["zlib"], "zip": ["libandroid-support", "libbz2"],
+            "dos2unix": ["libandroid-support"], "sl": ["ncurses"],
+        }
+        for name, deps in m22.items():
+            spec = recipe["packages"][name]
+            self.assertEqual(spec["attr"], f"s2-{name}")
+            self.assertEqual(spec["origin"], name)
+            self.assertEqual(spec["closureDeps"], deps)
+            self.assertFalse(spec["verified"])
+            self.assertEqual(spec["class"], "autonomous")
+            self.assertIn("patchelf", spec["hostTools"])
+            self.assertNotIn("patchelf", spec["tools"])
+            self.assertEqual(spec["transform"]["textMaps"],
+                             ["/data/data/com.termux/files/usr=@OUT@"])
+            self.assertTrue(spec["pending"].strip())
         pin = recipe["hostTools"]["patchelf"]
         self.assertEqual(pin["version"], "0.19.3")
         self.assertEqual(pin["artifactSha256"], RECIPE_ARTIFACT_SHA)
@@ -351,7 +374,14 @@ class DerivationTests(unittest.TestCase):
             }
             for name, info in cls.drvs.items()
         }
-        cls.recipe = s2_mod.load_recipe(RECIPE)
+        cls.recipe = cls.fixture_recipe()
+
+    @staticmethod
+    def fixture_recipe(names=("ripgrep", "zlib")):
+        recipe = s2_mod.load_recipe(RECIPE)
+        recipe["packages"] = {
+            k: v for k, v in recipe["packages"].items() if k in names}
+        return recipe
 
     def build(self, recipe=None, arch="x86_64"):
         system = f"{arch}-android"
@@ -433,9 +463,9 @@ class DerivationTests(unittest.TestCase):
             self.assertIn(RECIPE_ARTIFACT_SHA, entry["drvContent"])
             self.assertIn(RECIPE_BINARY_SHA, entry["drvContent"])
             self.assertEqual(entry["transform"],
-                             s2_mod.load_recipe(RECIPE)["packages"][
+                             self.fixture_recipe()["packages"][
                                  "ripgrep"]["transform"] if attr == "s2-ripgrep"
-                             else s2_mod.load_recipe(RECIPE)["packages"][
+                             else self.fixture_recipe()["packages"][
                                  "zlib"]["transform"])
             self.assertTrue(entry["recipeHash"])
             self.assertTrue(entry["transformHash"])
@@ -489,7 +519,7 @@ class DerivationTests(unittest.TestCase):
 
     def test_cambio_de_receta_cambia_outpath(self):
         data1, _ = self.build()
-        recipe = s2_mod.load_recipe(RECIPE)
+        recipe = self.fixture_recipe()
         recipe["packages"]["ripgrep"]["transform"]["rpathMode"] = "origin"
         data2, _ = self.build(recipe=recipe)
         self.assertNotEqual(data1["packages"]["s2-ripgrep"]["outPath"],
@@ -499,7 +529,7 @@ class DerivationTests(unittest.TestCase):
 
     def test_cambio_zlib_no_afecta_derivacion_ripgrep(self):
         data1, _ = self.build()
-        recipe = s2_mod.load_recipe(RECIPE)
+        recipe = self.fixture_recipe()
         recipe["packages"]["zlib"]["class"] = "autonomous"
         recipe["packages"]["zlib"]["pending"] = "otro texto"
         data2, _ = self.build(recipe=recipe)
@@ -512,7 +542,7 @@ class DerivationTests(unittest.TestCase):
                          data2["packages"]["s2-zlib"]["outPath"])
 
     def test_origen_o_dep_ausente_se_omite(self):
-        recipe = s2_mod.load_recipe(RECIPE)
+        recipe = self.fixture_recipe()
         recipe["packages"]["ripgrep"]["closureDeps"] = ["no-existe"]
         data, report = self.build(recipe=recipe)
         self.assertIn("s2-zlib", data["packages"])
@@ -521,7 +551,7 @@ class DerivationTests(unittest.TestCase):
         self.assertIn("no-existe", report["skippedDetail"]["ripgrep"])
 
     def test_verified_s2_solo_con_receta_completa(self):
-        recipe = s2_mod.load_recipe(RECIPE)
+        recipe = self.fixture_recipe()
         recipe["packages"]["ripgrep"].update({
             "class": "autonomous", "verified": True,
             "evidence": "run 999", "run": "run 999",
@@ -544,7 +574,7 @@ class DerivationTests(unittest.TestCase):
         self.assertIn("s2-ripgrep", report_arm["autonomy"]["ignored"])
 
     def test_cambios_en_herramienta_version_o_scripts_invalidan_verified_s2(self):
-        base_recipe = s2_mod.load_recipe(RECIPE)
+        base_recipe = self.fixture_recipe()
         base_recipe["packages"]["ripgrep"].update({
             "class": "autonomous", "verified": True,
             "evidence": "run 999", "run": "run 999",
@@ -640,11 +670,20 @@ class GenFlakeS2Tests(unittest.TestCase):
         self.cat = self.dir / "catalog.tsv"
         self.cat.write_text("\n".join(rows) + "\n")
 
+    def fixture_recipe_file(self):
+        recipe = s2_mod.load_recipe(RECIPE)
+        recipe["packages"] = {
+            k: v for k, v in recipe["packages"].items()
+            if k in ("ripgrep", "zlib")}
+        path = self.dir / "s2-recipe.json"
+        path.write_text(json.dumps(recipe))
+        return path
+
     def test_gen_flake_con_s2_no_rompe_s1(self):
         out = self.dir / "flake"
         report = gen_mod.generate(
             self.pj, "x86_64", self.cat, out, "2026-01-01T00:00:00Z",
-            s2_packages=RECIPE)
+            s2_packages=self.fixture_recipe_file())
         self.assertEqual(report["packages"], 5)
         self.assertEqual(report["s2"]["packages"], 2)
         self.assertEqual(report["s2"]["skipped"], 0)
