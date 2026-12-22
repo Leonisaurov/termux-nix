@@ -1,0 +1,149 @@
+name: m22-swap-smoke
+
+# Prueba rápida (sin preparar el bootstrap Nix real) del swap de prefijos
+# con mv portable y librerías del prefijo en un MicroVM aarch64 real.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PROOT_REPO: https://github.com/Leonisaurov/proot-termux
+  PROOT_COMMIT: '0317fa618432d7350f2f2d7a4bc941144cde5643'
+
+jobs:
+  ndk-shims:
+    name: NDK shims aarch64 (bionic-compat)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: ${{ env.PROOT_COMMIT }}
+          path: proot-termux
+      - name: Install Android NDK (pinned 29.0.14206865)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ] || exit 1
+          yes | timeout 300 "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          timeout 1800 "$SDKMANAGER" --install "ndk;29.0.14206865"
+          NDK="$SDK/ndk/29.0.14206865"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+      - name: Build Bionic compatibility shims
+        run: |
+          set -euo pipefail
+          cd proot-termux
+          bash termux-runtime/scripts/build-bionic-compat.sh
+          test -f termux-runtime/src/libbionic-compat-aarch64.so
+      - name: Upload aarch64 Bionic compatibility shim
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-swap-bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src/libbionic-compat-aarch64.so
+          retention-days: 7
+
+  microvm:
+    needs: ndk-shims
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    env:
+      SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
+      SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: termux-nix
+      - uses: actions/checkout@v4
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: ${{ env.PROOT_COMMIT }}
+          path: proot-termux
+      - name: Verify pinned proot-termux checkout
+        run: |
+          set -euo pipefail
+          [ "$(git -C proot-termux rev-parse HEAD)" = "${{ env.PROOT_COMMIT }}" ]
+      - name: Download aarch64 Bionic compatibility shim
+        uses: actions/download-artifact@v4
+        with:
+          name: m22-swap-bionic-compat-aarch64
+          path: proot-termux/termux-runtime/src
+      - name: Install microVM build dependencies
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/microsoft* /etc/apt/sources.list.d/azure* || true
+          sudo apt-get update
+          sudo apt-get install --yes build-essential flex bison bc libssl-dev \
+            libelf-dev m4 pkg-config libtalloc-dev jq curl ca-certificates \
+            xz-utils openssl qemu-system-arm qemu-utils e2fsprogs fakeroot \
+            clang lld
+      - name: Cache pinned kernel tarball and arm64 Image
+        id: kernel-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m22-swap-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+      - name: Cache pinned SELinux/SecComp policy sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/termux-runtime/policy-sources
+            ~/.cache/termux-runtime/aosp-selinux
+            .ci/selinux-prefix
+            .ci/selinux-src-cache
+          key: m22-swap-policy-cache-arm-v1-${{ hashFiles('proot-termux/termux-runtime/scripts/build-seccomp-policy-pack.py', 'proot-termux/termux-runtime/scripts/build-aosp-selinux-pack.py', 'proot-termux/termux-runtime/scripts/build-selinux-tools.sh') }}
+      - name: Build microVM image for aarch64
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/termux-runtime/microvm/build-microvm.sh \
+            --arch aarch64 --out "$RUNNER_TEMP/microvm-image" --jobs 4
+      - name: Save arm64 kernel cache
+        if: steps.kernel-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/termux-runtime/microvm
+          key: m22-swap-kernel-6.6-aarch64-v1-${{ hashFiles('proot-termux/termux-runtime/microvm/build-microvm.sh') }}
+      - name: Build runtime helpers and base Termux rootfs
+        run: |
+          set -euo pipefail
+          TMPDIR="$RUNNER_TEMP" bash proot-termux/proot/scripts/build-native.sh --skip-package
+          SELINUX_PREFIX="$SELINUX_PREFIX" SELINUX_SOURCE_CACHE="$SELINUX_SOURCE_CACHE" \
+            bash proot-termux/termux-runtime/scripts/build-selinux-tools.sh
+          SELINUX_PREFIX="$SELINUX_PREFIX" bash proot-termux/termux-runtime/build.sh
+          bash proot-termux/termux-runtime/termux setup --arch aarch64
+          bash proot-termux/termux-runtime/termux env create swap-base --arch aarch64
+      - name: Build labeled rootfs image
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
+            --rootfs "$HOME/.termux-runtime/envs/aarch64/swap-base/rootfs" \
+            --out "$RUNNER_TEMP/swap-rootfs.img" \
+            --init "$RUNNER_TEMP/microvm-image/microvm-init" \
+            --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
+            --resolver proot-termux/termux-runtime/src/termux-context \
+            --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
+            --size-mb 1024 \
+            --extra "$PWD/termux-nix/scripts/termux-nix-bootstrap:/data/data/com.termux/files/usr/bin/termux-nix-bootstrap" \
+            --extra "$PWD/termux-nix/ci/microvm-swap-smoke.sh:/data/data/com.termux/files/usr/bin/microvm-swap-smoke.sh"
+      - name: Run swap smoke inside enforcing aarch64 microVM
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -uo pipefail
+          python3 proot-termux/termux-runtime/microvm/run-microvm.py \
+            --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
+            --rootfs-image "$RUNNER_TEMP/swap-rootfs.img" \
+            --mode auto --timeout 1200 --network \
+            --json-out "$RUNNER_TEMP/swap.json" \
+            -- bash /data/data/com.termux/files/usr/bin/microvm-swap-smoke.sh \
+            > "$RUNNER_TEMP/swap.log" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/swap.log"
+          grep -Eq '^RESULTADO: FAILS=0$' "$RUNNER_TEMP/swap.log" || exit 1
+          [ "$rc" -eq 0 ] || exit 1

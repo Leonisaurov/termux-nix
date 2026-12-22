@@ -1,0 +1,84 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Smoke de swap real en MicroVM aarch64 sobre el prefijo Termux base, sin
+# extraer el bootstrap completo: valida el camino mv portable (sin python3 en
+# el prefijo base) con un prefijo sintético que satisface require_structure.
+set -uo pipefail
+FAIL=0
+ok() { echo "PASS: $*"; }
+bad() { echo "FAIL: $*"; FAIL=$((FAIL + 1)); }
+finish() { echo "RESULTADO: FAILS=$FAIL"; exit "$FAIL"; }
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+DEST=${PREFIX}-n
+export PREFIX
+command -v bash >/dev/null 2>&1 || { bad "prefijo base sin bash"; finish; }
+[ -x "$PREFIX/bin/mv" ] || [ -x /system/bin/mv ] || { bad "sin mv base"; finish; }
+ok "base Termux: Python=$(command -v python3 || echo ausente) mv=$(command -v mv || true) system/sh=$([ -x /system/bin/sh ] && echo si || echo no)"
+
+# Prefijo sintético (estructura bootstrap, binarios /system/bin/sh).
+rm -rf "$DEST" "$DEST.sha256"
+mkdir -p "$DEST/bin" "$DEST/nix/bin" "$DEST/nix/etc" \
+    "$DEST/nix/store/00000000000000000000000000000000-nix-2.36.0/bin" \
+    "$DEST/nix/var/nix/db" "$DEST/nix/var/nix/profiles"
+printf 'nuevo\n' > "$DEST/marker-synthetic"
+printf 'viejo\n' > "$PREFIX/marker-old"
+if [ -x /system/bin/sh ]; then
+    ln -s /system/bin/sh "$DEST/bin/bash"
+    ln -s /system/bin/sh "$DEST/bin/sh"
+else
+    # Fallback: copia bash real + libs en lib del prefijo sintetico.
+    cp -aL "$PREFIX/bin/bash" "$DEST/bin/bash" 2>/dev/null || true
+    cp -aL "$PREFIX/lib" "$DEST/lib" 2>/dev/null || true
+fi
+cat > "$DEST/bin/nix" <<'EOS'
+#!/system/bin/sh
+echo "nix (Nix) 2.36.0"
+exit 0
+EOS
+cat > "$DEST/bin/pkg" <<'EOS'
+#!/system/bin/sh
+exit 0
+EOS
+cat > "$DEST/nix/store/00000000000000000000000000000000-nix-2.36.0/bin/nix" <<'EOS'
+#!/system/bin/sh
+echo "nix (Nix) 2.36.0"
+exit 0
+EOS
+chmod 755 "$DEST/bin/nix" "$DEST/bin/pkg" \
+    "$DEST/nix/store/00000000000000000000000000000000-nix-2.36.0/bin/nix"
+: > "$DEST/nix/bin/termux-nix"
+: > "$DEST/nix/var/nix/db/db.sqlite"
+: > "$DEST/nix/var/nix/profiles/default"
+printf 'sandbox = false\n' > "$DEST/nix/etc/nix.conf"
+
+BOOT=/data/data/com.termux/files/usr/bin/termux-nix-bootstrap
+[ -f "$BOOT" ] || { bad "falta $BOOT"; finish; }
+export HOME=/data/data/com.termux/files/home
+mkdir -p "$HOME"
+# TERMUX_NIX_FORCE_MV=1 reproduce el dispositivo sin renameat2/python3.
+if timeout 300 env TERMUX_NIX_FORCE_MV=1 "$PREFIX/bin/bash" "$BOOT" \
+        install --swap --yes --dest "$DEST" > "$HOME/swap-smoke.log" 2>&1; then
+    ok "bootstrap install --swap (mv portable) rc=0"
+else
+    bad "bootstrap install --swap falló"
+    tail -n 30 "$HOME/swap-smoke.log"
+    finish
+fi
+if [ "$(cat "$PREFIX/marker-synthetic" 2>/dev/null)" = nuevo ] \
+        && [ "$(cat "$DEST/marker-old" 2>/dev/null)" = viejo ]; then
+    ok "swap real: prefijo nuevo activo y anterior en $DEST"
+else
+    bad "estado tras swap inesperado"
+fi
+if "$PREFIX/bin/bash" -c 'echo shell-ok' | grep -q shell-ok; then
+    ok "nuevo prefijo ejecuta bin/bash"
+else
+    bad "nuevo prefijo no ejecuta bin/bash"
+fi
+if [ -e /data/data/com.termux/files/.termux-nix-mv.* ] \
+        || compgen -G '/data/data/com.termux/files/.termux-nix-mv.*' >/dev/null; then
+    bad "quedaron helpers mv temporales"
+else
+    ok "sin helpers mv temporales"
+fi
+finish

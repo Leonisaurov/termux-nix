@@ -501,13 +501,26 @@ find_stable_mv() { # a b -> ruta de mv fuera de ambos prefijos
 # resuelve el binario real antes de mover nada y se copia al directorio padre
 # (fuera de a y b) para usarlo en los tres renombrados.
 STABLE_MV_HELPER=''
+STABLE_MV_HELPER_DIR=''
+SWAP_LD_LIBRARY_PATH=''
 cleanup_stable_mv() {
     if [ -n "${STABLE_MV_HELPER:-}" ]; then
-        local hdir
-        hdir=$(dirname "$STABLE_MV_HELPER")
-        rm -f "$STABLE_MV_HELPER" 2>/dev/null || true
-        rmdir "$hdir" 2>/dev/null || true
+        local hdir=${STABLE_MV_HELPER%/*}
+        if command -v rm >/dev/null 2>&1; then
+            rm -f "$STABLE_MV_HELPER" 2>/dev/null || true
+            rmdir "$hdir" 2>/dev/null || true
+        fi
         STABLE_MV_HELPER=''
+        STABLE_MV_HELPER_DIR=''
+    fi
+}
+
+run_swap_mv() {
+    if [ -n "${SWAP_LD_LIBRARY_PATH:-}" ]; then
+        LD_LIBRARY_PATH="$SWAP_LD_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$SWAP_MV" "$@"
+    else
+        "$SWAP_MV" "$@"
     fi
 }
 make_stable_mv() { # a b -> helper fuera de a/b con basename mv
@@ -537,6 +550,7 @@ make_stable_mv() { # a b -> helper fuera de a/b con basename mv
         fi
         if [ "$rc" -eq 0 ] && chmod 700 "$helper" 2>/dev/null; then
             STABLE_MV_HELPER=$helper
+            STABLE_MV_HELPER_DIR=$hdir
             printf '%s\n' "$helper"
             return 0
         fi
@@ -550,7 +564,7 @@ make_stable_mv() { # a b -> helper fuera de a/b con basename mv
 # original. Devuelve 0 si el swap se hace, 1 si falla y queda restaurado,
 # 2 si falla y no se pudo restaurar.
 swap_with_mv() { # a b
-    local a=$1 b=$2 mv_bin bak tmp
+    local a=$1 b=$2 mv_bin bak tmp d rel
     mv_bin=$(make_stable_mv "$a" "$b") || return 1
     STABLE_MV_HELPER=$mv_bin
     bak=$b.old.$$
@@ -558,26 +572,37 @@ swap_with_mv() { # a b
     SWAP_A=$a
     SWAP_B=$b
     SWAP_BAK=$bak
+    # El binario copiado (p.ej. coreutils multi-call) enlaza contra libs del
+    # prefijo; tras renombrar $a a $bak su RUNPATH original desaparece, así
+    # que LD_LIBRARY_PATH apunta a las libs en las tres ubicaciones posibles
+    # (a activo, b o bak) y a los store/lib de un prefijo Nix si aplica.
+    SWAP_LD_LIBRARY_PATH="$a/lib:$b/lib:$bak/lib:$a/lib64:$b/lib64:$bak/lib64"
+    for d in "$a"/nix/store/*/lib; do
+        [ -d "$d" ] || continue
+        rel=${d#"$a"/}
+        SWAP_LD_LIBRARY_PATH="$SWAP_LD_LIBRARY_PATH:$bak/$rel:$b/$rel"
+    done
     trap 'recover_mv_swap' INT TERM
     SWAP_STATE=moving_a
-    if ! "$mv_bin" "$a" "$bak"; then
-        SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 1
+    if ! run_swap_mv "$a" "$bak"; then
+        SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
     fi
     SWAP_STATE=moving_b
-    if ! "$mv_bin" "$b" "$a"; then
-        "$mv_bin" "$bak" "$a" || true
-        SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 1
+    if ! run_swap_mv "$b" "$a"; then
+        run_swap_mv "$bak" "$a" || true
+        SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
     fi
     SWAP_STATE=moving_bak
-    if ! "$mv_bin" "$bak" "$b"; then
+    if ! run_swap_mv "$bak" "$b"; then
         tmp=$b.restore.$$
-        if "$mv_bin" "$a" "$tmp" && "$mv_bin" "$bak" "$a" \
-                && "$mv_bin" "$tmp" "$b"; then
-            SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 1
+        if run_swap_mv "$a" "$tmp" && run_swap_mv "$bak" "$a" \
+                && run_swap_mv "$tmp" "$b"; then
+            SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
         fi
-        SWAP_STATE=''; trap - INT TERM; cleanup_stable_mv; return 2
+        SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 2
     fi
     SWAP_STATE=''
+    SWAP_LD_LIBRARY_PATH=''
     trap - INT TERM
     cleanup_stable_mv
     return 0
@@ -588,28 +613,29 @@ recover_mv_swap() {
     case "$SWAP_STATE" in
         moving_a)
             if [ ! -e "$SWAP_A" ] && [ -e "$SWAP_BAK" ]; then
-                "$SWAP_MV" "$SWAP_BAK" "$SWAP_A" || true
+                run_swap_mv "$SWAP_BAK" "$SWAP_A" || true
             fi
             ;;
         moving_b)
             if [ ! -e "$SWAP_A" ] && [ -e "$SWAP_B" ]; then
-                "$SWAP_MV" "$SWAP_B" "$SWAP_A" || true
-                "$SWAP_MV" "$SWAP_BAK" "$SWAP_B" || true
+                run_swap_mv "$SWAP_B" "$SWAP_A" || true
+                run_swap_mv "$SWAP_BAK" "$SWAP_B" || true
             elif [ -e "$SWAP_A" ] && [ ! -e "$SWAP_B" ] && [ -e "$SWAP_BAK" ]; then
                 local tmp=$SWAP_B.tmp.$$
-                "$SWAP_MV" "$SWAP_A" "$tmp" && "$SWAP_MV" "$SWAP_BAK" "$SWAP_A" \
-                    && "$SWAP_MV" "$tmp" "$SWAP_B" || true
+                run_swap_mv "$SWAP_A" "$tmp" && run_swap_mv "$SWAP_BAK" "$SWAP_A" \
+                    && run_swap_mv "$tmp" "$SWAP_B" || true
             fi
             ;;
         moving_bak)
             if [ -e "$SWAP_BAK" ] && [ ! -e "$SWAP_B" ]; then
                 local tmp=$SWAP_B.tmp.$$
-                "$SWAP_MV" "$SWAP_A" "$tmp" && "$SWAP_MV" "$SWAP_BAK" "$SWAP_A" \
-                    && "$SWAP_MV" "$tmp" "$SWAP_B" || true
+                run_swap_mv "$SWAP_A" "$tmp" && run_swap_mv "$SWAP_BAK" "$SWAP_A" \
+                    && run_swap_mv "$tmp" "$SWAP_B" || true
             fi
             ;;
     esac
     SWAP_STATE=''
+    SWAP_LD_LIBRARY_PATH=''
     cleanup_stable_mv
     exit 130
 }
