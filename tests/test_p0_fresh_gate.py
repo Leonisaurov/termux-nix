@@ -47,6 +47,8 @@ class P0FreshGateTests(unittest.TestCase):
             "$PREFIX/etc/nix/nix.conf",
             "termux-glibc#glibc-runner", "glibc-runner.bashrc",
             "termux-glibc#binutils-glibc", "glibc/bin/ld.bfd",
+            "SHELL=\"$PREFIX/glibc/bin/bash\"",
+            "segunda ejecución nix profile upgrade --all no-op",
             "GNU ld", "framework", "grun", "glibc/bin/gencat",
             "nix shell termux#hello", "nix run termux#hello",
             "p0-neg-prepare-", "prepare --dest", "manifiesto/firma alterados",
@@ -111,6 +113,42 @@ class P0FreshGateTests(unittest.TestCase):
             step = next(s for s in steps
                         if s.get("name") == "Run P0 fresh gate inside Termux")
             self.assertIn("adb shell run-as com.termux", step["run"])
+
+    def test_gate_migracion_m21_candidato(self):
+        script = (ROOT / "ci" / "android-p0-migrate.sh").read_text()
+        r = subprocess.run(["bash", "-n", str(ROOT / "ci" / "android-p0-migrate.sh")],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for token in ("BASE_RELEASE_TAG", "RELEASE_TAG", "v0.3.0-m21",
+                      "--install-only",
+                      "p0mig-home-sentinel.txt", "max-jobs = 3",
+                      "s1_plan_for_active", "_flake_registry_write",
+                      "pkg update", "pkg upgrade termux-nix",
+                      "pkg repo enable", "termux-glibc", "termux-x11",
+                      "termux-root", "termux-tur", "termux-tur-on-device",
+                      "termux-tur-continuous", "termux-tur-multilib",
+                      "termux-tur-hacking", "termux-tur-nightly",
+                      "$CONF_DIR/nix.conf", "$PREFIX/etc/nix/nix.conf",
+                      "require-sigs = true", "rollback --yes", "cleanup --dest",
+                      "apt-get", "RESULTADO: FAILS="):
+            self.assertIn(token, script, token)
+        for bad in ("cp scripts/termux-nix", "termux-nix-manager",
+                    "append(\"substituters", "sed -i.*nix.conf"):
+            self.assertNotIn(bad, script, bad)
+        if yaml is not None:
+            doc = yaml.safe_load(self.workflow)
+            self.assertIn("migration-avd", doc["jobs"])
+            mig = doc["jobs"]["migration-avd"]["with"]
+            self.assertEqual(mig["mode"], "p0migrate")
+            self.assertEqual(mig["page_size"], "4k")
+            self.assertEqual(mig["termux_apk_source"], "release")
+            emu = yaml.safe_load(self.emulator)
+            steps = emu["jobs"]["emulator"]["steps"]
+            step = next(s for s in steps
+                        if s.get("name") == "Run P0 M21->candidate migration gate inside Termux")
+            self.assertIn("adb shell run-as com.termux", step["run"])
+            self.assertIn("p0migrate", self.emulator)
+            self.assertIn("p0-migrate-home", self.emulator)
 
     def test_bootstrap_workflow_distingue_candidate_y_no_reusa_bytes(self):
         text = (ROOT / ".github" / "workflows" / "bootstrap.yml").read_text()

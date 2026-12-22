@@ -33,6 +33,9 @@ name: android-emulator
 #              real, HOME aislado, primera operación/mantenimiento, E1-E7,
 #              fuentes/registro/config unificados, glibc-runner, rollback APT y
 #              reinstalación fresca (ci/android-fresh-p0.sh; x86_64 4 KiB)
+#   p0migrate -> gate P0.D de migración real M21 estable al gestor candidato
+#              por Pages sin copiar scripts del checkout (ci/android-p0-migrate.sh;
+#              x86_64 4 KiB)
 #
 # page_size:
 #   4k -> imagen google_apis x86_64 clásica (4 KiB).
@@ -63,9 +66,9 @@ on:
         options: [4k, 16k]
         default: 4k
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
         type: choice
-        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, remote, canaries, repofull, m21migration, freshp0]
+        options: [smoke, seccomp, full, bench, m15, uxmigration, s2, s2m22, remote, canaries, repofull, m21migration, freshp0, p0migrate]
         default: smoke
       release_tag:
         description: 'Release del bootstrap para full/bench/m15 (default m13)'
@@ -113,7 +116,7 @@ on:
         default: 4k
         required: false
       mode:
-        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0'
+        description: 'smoke | seccomp | full | bench | m15 | uxmigration | s2 | s2m22 | remote | canaries | repofull | m21migration | freshp0 | p0migrate'
         type: string
         default: smoke
         required: false
@@ -297,6 +300,14 @@ jobs:
           fi
           if [ "$MODE" = freshp0 ] && [ "$TERMUX_APK_SOURCE" != release ]; then
             echo "FAIL: mode=freshp0 exige termux_apk_source=release (APK debug 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = p0migrate ] && [ "$PAGE_SIZE" != 4k ]; then
+            echo "FAIL: mode=p0migrate exige page_size=4k (x86_64 4 KiB)" >&2
+            exit 2
+          fi
+          if [ "$MODE" = p0migrate ] && [ "$TERMUX_APK_SOURCE" != release ]; then
+            echo "FAIL: mode=p0migrate exige termux_apk_source=release (APK debug 4 KiB)" >&2
             exit 2
           fi
           {
@@ -1075,6 +1086,27 @@ jobs:
             files/usr/bin/bash files/home/android-fresh-p0.sh \
             | tee "$RUNNER_TEMP/freshp0.log"
 
+      - name: Run P0 M21->candidate migration gate inside Termux
+        if: inputs.mode == 'p0migrate'
+        env:
+          BASE_RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.0-m21' }}
+          RELEASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ ! -f ci/android-p0-migrate.sh ]; then
+            echo "modo p0migrate: falta ci/android-p0-migrate.sh" >&2
+            exit 1
+          fi
+          timeout 10800 adb shell run-as com.termux files/usr/bin/env \
+            HOME=/data/data/com.termux/files/home/p0-migrate-home \
+            TERMUX_HOME=/data/data/com.termux/files/home/p0-migrate-home \
+            PREFIX=/data/data/com.termux/files/usr \
+            P0_ANDROID_FULL=/data/data/com.termux/files/home/android-full.sh \
+            "BASE_RELEASE_TAG=${BASE_RELEASE_TAG}" \
+            "RELEASE_REPO=${RELEASE_REPO}" \
+            files/usr/bin/bash files/home/android-p0-migrate.sh \
+            | tee "$RUNNER_TEMP/p0migrate.log"
+
       - name: Run M16 remote aggregator flow inside Termux
         if: inputs.mode == 'remote'
         env:
@@ -1423,6 +1455,7 @@ jobs:
             ${{ runner.temp }}/uxmigration.log
             ${{ runner.temp }}/m21migration.log
             ${{ runner.temp }}/freshp0.log
+            ${{ runner.temp }}/p0migrate.log
             ${{ runner.temp }}/s2.log
             ${{ runner.temp }}/s2m22.log
             ${{ runner.temp }}/m16.log

@@ -21,6 +21,10 @@ on:
         description: 'sha256 esperado (vacío: .sha256 del Release)'
         default: ''
         required: false
+      base_release_tag:
+        description: 'Release estable base para la migración M21 (p. ej. v0.3.0-m21)'
+        default: 'v0.3.0-m21'
+        required: false
   workflow_call:
     inputs:
       release_tag:
@@ -38,6 +42,11 @@ on:
         required: false
         type: string
         default: ''
+      base_release_tag:
+        description: 'Release estable base para la migración M21'
+        required: false
+        type: string
+        default: 'v0.3.0-m21'
 
 permissions:
   contents: read
@@ -61,6 +70,16 @@ jobs:
       release_tag: ${{ inputs.release_tag || 'v0.3.1-m21-rc3' }}
       bootstrap_url: ${{ inputs.bootstrap_url || '' }}
       bootstrap_sha256: ${{ inputs.bootstrap_sha256 || '' }}
+      termux_apk_source: release
+
+  migration-avd:
+    name: Migración real M21->candidato (AVD x86_64 4K, canal Pages)
+    uses: ./.github/workflows/android-emulator.yml
+    with:
+      api_level: '33'
+      page_size: 4k
+      mode: p0migrate
+      release_tag: ${{ inputs.base_release_tag || 'v0.3.0-m21' }}
       termux_apk_source: release
 
   ndk-shims:
@@ -216,7 +235,7 @@ jobs:
             --contexts proot-termux/termux-runtime/policies/selinux/aosp-android13-plat-vendor-ts28/contexts.bin \
             --resolver proot-termux/termux-runtime/src/termux-context \
             --seccomp-dir proot-termux/termux-runtime/policies/seccomp \
-            --size-mb 1024 \
+            --size-mb 3072 \
             --extra "$PWD/termux-nix/ci/android-fresh-p0.sh:/data/data/com.termux/files/usr/bin/android-fresh-p0.sh" \
             --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/usr/bin/android-full.sh"
 

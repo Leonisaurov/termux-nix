@@ -530,13 +530,14 @@ for rel in bin/grun glibc/bin/grun glibc/etc/glibc-runner.bashrc; do
         bad "enlace E6 ausente/colgante: $rel"
     fi
 done
-if [ -x "$PREFIX/bin/grun" ] \
-        && timeout 90 "$PREFIX/bin/grun" -s -t 'echo grun-ok' \
+if [ -x "$PREFIX/bin/grun" ] && [ -x "$PREFIX/glibc/bin/bash" ] \
+        && SHELL="$PREFIX/glibc/bin/bash" timeout 90 "$PREFIX/bin/grun" -s -t 'echo grun-ok' \
             > "$LOGS/grun-run.log" 2>&1 \
-        && grep -q 'grun-ok' "$LOGS/grun-run.log"; then
-    ok "grun ejecuta binario real con glibc (E6)"
+        && grep -qx 'grun-ok' "$LOGS/grun-run.log"; then
+    ok "grun -s -t ejecuta shell glibc real (E6)"
 else
-    bad "grun no ejecuta (E6)"; tail -n 20 "$LOGS/grun-run.log" 2>/dev/null || true
+    bad "grun no ejecuta shell glibc real (E6)"
+    tail -n 20 "$LOGS/grun-run.log" 2>/dev/null || true
 fi
 if [ -e "$PREFIX/glibc/bin/ld.bfd" ] \
         && [ -e "$(readlink -f "$PREFIX/glibc/bin/ld.bfd" 2>/dev/null)" ] \
@@ -605,13 +606,40 @@ else
         tail -n 20 "$LOGS/pkg-upgrade-noop2.log" 2>/dev/null || true
     fi
 fi
+profile_paths() {
+    run_nix 60 profile list --profile "$PROFILE" --json 2>/dev/null \
+        | python3 -c '
+import json, sys
+try: d = json.load(sys.stdin)
+except Exception: raise SystemExit(1)
+out = set()
+for el in d.get("elements", {}).values():
+    if el.get("active", True):
+        out.update(el.get("storePaths", []) or [])
+for p in sorted(out): print(p)
+' | sort -u
+}
+profile_paths > "$LOGS/profile-paths-before.txt" 2>/dev/null || true
 links_before=$(readlink "$PROFILE" 2>/dev/null || true)
-if run_nix 300 profile upgrade --all > "$LOGS/nix-profile-upgrade-noop.log" 2>&1 \
-        && [ "$(readlink "$PROFILE" 2>/dev/null || true)" = "$links_before" ]; then
-    ok "nix profile upgrade --all no muta generación sin cambios"
+if run_nix 300 profile upgrade --all > "$LOGS/nix-profile-upgrade.log" 2>&1 \
+        && profile_paths > "$LOGS/profile-paths-after.txt" \
+        && cmp -s "$LOGS/profile-paths-before.txt" "$LOGS/profile-paths-after.txt" \
+        && [ -d "$(readlink -f "$PROFILE" 2>/dev/null)" ]; then
+    ok "nix profile upgrade --all rc=0 conserva package set y activación"
 else
-    bad "nix profile upgrade --all inesperado"
-    tail -n 20 "$LOGS/nix-profile-upgrade-noop.log" 2>/dev/null || true
+    bad "nix profile upgrade --all alteró el package set o falló"
+    tail -n 60 "$LOGS/nix-profile-upgrade.log" 2>/dev/null || true
+    diff -u "$LOGS/profile-paths-before.txt" "$LOGS/profile-paths-after.txt" 2>/dev/null | head -40 || true
+fi
+links_mid=$(readlink "$PROFILE" 2>/dev/null || true)
+if run_nix 300 profile upgrade --all > "$LOGS/nix-profile-upgrade-noop.log" 2>&1 \
+        && [ "$(readlink "$PROFILE" 2>/dev/null || true)" = "$links_mid" ]; then
+    ok "segunda ejecución nix profile upgrade --all no-op (generación estable)"
+else
+    bad "segunda ejecución nix profile upgrade --all no fue no-op"
+    echo "links: before=$links_before mid=$links_mid after=$(readlink "$PROFILE" 2>/dev/null || true)" \
+        >> "$LOGS/nix-profile-upgrade-noop.log"
+    tail -n 60 "$LOGS/nix-profile-upgrade-noop.log" 2>/dev/null || true
 fi
 gens_before=$(find "$(dirname "$PROFILE")" -maxdepth 1 -name "$(basename "$PROFILE")-*-link" -type l 2>/dev/null | wc -l)
 if timeout 300 nix-store --gc > "$LOGS/nix-gc.log" 2>&1; then
