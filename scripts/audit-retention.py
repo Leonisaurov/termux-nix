@@ -20,7 +20,8 @@ Uso:
   audit-retention.py --snapshots-index FILE... [--pins-dir DIR] \\
       [--pin-file FILE]... [--aggregator-file FILE]... \\
       --narinfo-index-dir DIR [--assets-file FILE] [--orphans-out FILE] \\
-      [--allow-missing-indices] [--today YYYY-MM-DD] [--json]
+      [--allow-missing-indices] [--today YYYY-MM-DD] [--json] \
+      [--json-out FILE]
 """
 from __future__ import annotations
 
@@ -48,6 +49,8 @@ def main() -> int:
     ap.add_argument("--allow-missing-indices", action="store_true")
     ap.add_argument("--today", default=None)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--json-out", type=Path, default=None,
+                    help="escribe el informe JSON puro en FILE")
     args = ap.parse_args()
 
     snapshots_docs = []
@@ -112,6 +115,10 @@ def main() -> int:
         for arch in rfl.SUPPORTED_ARCHES:
             sids = report["retained"].get(arch, [])
             print(f"INFO retenidos {arch}: {len(sids)} snapshots")
+        if args.json_out is not None:
+            args.json_out.write_text(
+                json.dumps(report, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8")
         if args.json:
             print(json.dumps(report, indent=2, sort_keys=True))
         return 1
@@ -138,6 +145,10 @@ def main() -> int:
               f"huérfanos podables: {len(report['orphan_assets'])}")
     for label in report["missing_indices"]:
         print(f"SKIP índice de narinfos no descargado: {label}")
+    if args.json_out is not None:
+        args.json_out.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8")
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))
     return 0

@@ -91,6 +91,7 @@ jobs:
             [ -f "$agg" ] || continue
             agg_args+=(--aggregator-file "$agg")
           done
+          audit_rc=0
           python3 scripts/audit-retention.py \
             --snapshots-index "$RUNNER_TEMP/audit/snapshots-x86_64.json" \
             --snapshots-index "$RUNNER_TEMP/audit/snapshots-aarch64.json" \
@@ -99,7 +100,7 @@ jobs:
             --narinfo-index-dir "$RUNNER_TEMP/audit/narinfo" \
             --assets-file "$RUNNER_TEMP/audit/nar-assets.txt" \
             --allow-missing-indices \
-            --json > "$out/retention-report.json"
+            --json-out "$out/retention-report.json" || audit_rc=$?
           python3 - "$out/retention-report.json" "$RUNNER_TEMP/audit/nar-assets.txt" \
             "$out/orphan-candidates.txt" "$out/summary.json" <<'PY'
           import json, sys
@@ -137,6 +138,7 @@ jobs:
           if not rep.get("ok"):
               raise SystemExit("auditoría de retención con errores")
           PY
+          [ "$audit_rc" -eq 0 ] || exit "$audit_rc"
       - name: Subir evidencia de retención
         uses: actions/upload-artifact@v4
         with:
