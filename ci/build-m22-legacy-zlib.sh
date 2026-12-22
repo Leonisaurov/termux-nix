@@ -173,6 +173,7 @@ mv "$PREFIX/nix/store" "$store1"
 s2_out2=$(build_once "$PREFIX/nix/store" \
     "$WORK/state2-$ARCH" "$WORK/log2-$ARCH" run2)
 # El store activo queda con la segunda construcción (idéntica) para publicar.
+chmod -R u+w "$store1" 2>/dev/null || true
 rm -rf "$store1"
 
 python3 - "$WORK/verify-$ARCH-run1.json" "$WORK/verify-$ARCH-run2.json" \
