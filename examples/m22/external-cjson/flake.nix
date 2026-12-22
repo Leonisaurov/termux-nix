@@ -76,6 +76,17 @@
           program = "${self.packages.${system}.demo}/bin/jsontest";
         };
       });
+      devShells = forAll (system:
+        let
+          pkgs = termux.packages.${system};
+          tp = termux.lib.termuxpkgsBySystem.${system};
+        in {
+          default = tp.mkShell {
+            name = "m22-external-cjson-shell";
+            packages = [ pkgs.bash pkgs.coreutils self.packages.${system}.cjson ];
+            shellHook = "export M22_EXTERNAL_CJSON=1";
+          };
+        });
       checks = forAll (system: { default = self.packages.${system}.demo; });
     };
 }
