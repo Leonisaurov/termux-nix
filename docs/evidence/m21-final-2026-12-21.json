@@ -193,6 +193,38 @@
     ],
     "pending": "Repetir la matriz TX reanudable/agrupada en el teléfono físico aarch64 cuando esté online; hasta entonces M21 se declara validado funcionalmente en matriz equivalente, no en teléfono."
   },
+  "pages_verification": {
+    "pages_run": 50936173168,
+    "pages_conclusion": "success",
+    "lint_run": 50936173057,
+    "lint_conclusion": "success",
+    "commit": "07f7ee1",
+    "deployed_data_generated_at": "2026-12-22T00:35:39Z",
+    "deployed_release": "v0.3.0-m21",
+    "deployed_previous_release": "v0.2.2-m20",
+    "deployed_aggregator": "e7b0664736610f44e072cf14577004ad454d8f950c3f91379d7abb8d63c30561",
+    "deployed_snapshots": {
+      "x86_64": "018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a",
+      "aarch64": "9480d9d558490ff0548b5cb0e8730c9569e5c7bccf397b7affdd70f7e1d09afb"
+    },
+    "releases_latest": "v0.3.0-m21",
+    "older_releases_accessible": ["v0.2.2-m20", "v0.2.1-m19", "v0.3.0-m21-rc2"],
+    "assets_identical_to_rc2": true,
+    "m21_verify_pages": {
+      "sources": ["termux-main", "termux-tur"],
+      "arches": ["x86_64", "aarch64"],
+      "published_sources": 2,
+      "catalog_signature_ok": true,
+      "inventory_signature_ok": true,
+      "nars_checked": 20,
+      "failures": []
+    },
+    "direct_probe": {
+      "narinfo_http": 200,
+      "nar_http": 206,
+      "content_range": "bytes 0-31/987240"
+    }
+  },
   "preserved": {
     "stable_previous": "v0.2.2-m20 intacta",
     "historic": "v0.2.1-m19 intacta",

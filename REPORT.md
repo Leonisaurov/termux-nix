@@ -601,3 +601,11 @@ funcionalmente en matriz equivalente, no en teléfono. Diferencias abiertas:
 kernel Samsung y vendor/plat sepolicy reales frente a Linux 6.6 + política
 AOSP del microVM, seccomp del fabricante, SELinux simulado en userspace en
 Fast y AVD x86_64 4 KiB. Pendiente repetir matriz TX en hardware real.
+
+Verificación desplegada (2026-12-22): Pages `50936173168` y lint
+`50936173057` success sobre `07f7ee1`; `data.json` sirve `v0.3.0-m21` con
+`previous_release=v0.2.2-m20`, agregador `e7b06647…` y snapshots
+`018415f7…`/`9480d9d5…`; `m21-verify-pages.py` sobre `termux-main` y
+`termux-tur` (ambas arquitecturas) comprobó 20 NARs con 0 fallos; sonda
+directa narinfo `200` y NAR `206`; `releases/latest=v0.3.0-m21`, assets
+idénticos a RC2 y releases anteriores accesibles.

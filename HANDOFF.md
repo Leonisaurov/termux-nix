@@ -1226,6 +1226,14 @@ guía web: `site/index.html`
   ejecuten de verdad.
 - **Evidencia**: `docs/evidence/m21-final-2026-12-21.json` y `.md`;
   notas de release `docs/releases/v0.3.0-m21.md`.
+- **Pages y release verificados**: Pages `50936173168` y lint
+  `50936173057` success sobre `07f7ee1`; `data.json` desplegado sirve
+  `v0.3.0-m21`/`previous_release=v0.2.2-m20`, agregador `e7b06647…` y
+  snapshots `018415f7…`/`9480d9d5…`; `m21-verify-pages.py` sobre
+  `termux-main` y `termux-tur` (ambas arches) con 20 NARs y 0 fallos; sonda
+  directa narinfo `200` y NAR `206` (`bytes 0-31/987240`);
+  `releases/latest=v0.3.0-m21`, assets idénticos a RC2 y releases antiguas
+  accesibles.
 - **Límite B6**: teléfono físico SM-G781U sigue desconectado (`tx: no hay
   dispositivo adb online`); M21 validado funcionalmente en matriz
   equivalente, no en teléfono. Diferencias documentadas: kernel Samsung y

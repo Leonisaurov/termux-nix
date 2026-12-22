@@ -3933,6 +3933,13 @@ remoto (`result/bin/hello`) funcionan.
   - Pin definitivo `pins/termux-nix-v0.3.0-m21.json`; `site/data.json`
     actualizado; 48 tests `test_site`/`test_remote_flake`/
     `test_retention_audit` OK.
+  - Pages `50936173168` y lint `50936173057` success sobre `07f7ee1`;
+    `data.json` desplegado con `v0.3.0-m21`/`previous_release=v0.2.2-m20`,
+    agregador `e7b06647…` y snapshots `018415f7…`/`9480d9d5…`;
+    `m21-verify-pages.py` (termux-main y termux-tur, ambas arches) 20 NARs,
+    0 fallos; sonda directa narinfo `200` y NAR `206`
+    (`bytes 0-31/987240`). `releases/latest=v0.3.0-m21`; assets idénticos a
+    RC2 y `v0.2.2-m20`/`v0.2.1-m19`/RC2 accesibles.
 - **Fallos y causa raíz**:
   - Corpus microVM reportaba entorno `none`: symlinks absolutos
     `/data/data/com.termux/...` del bootstrap cuelgan en host; resuelto con
@@ -3948,6 +3955,6 @@ remoto (`result/bin/hello`) funcionan.
 - **Evidencia**: `docs/evidence/m21-final-2026-12-21.json`,
   `docs/evidence/m21-final-2026-12-21.md`,
   `docs/releases/v0.3.0-m21.md`.
-- **Siguiente paso**: verificar deploy de Pages tras el push (narinfo 200 +
-  NAR 206) y, cuando el teléfono esté online, matriz TX reanudable/agrupada
-  en aarch64 real.
+- **Siguiente paso**: cuando el teléfono físico aarch64 esté online,
+  ejecutar la matriz TX reanudable/agrupada para cubrir las diferencias de
+  kernel/política del fabricante y la instalación real del bootstrap.
