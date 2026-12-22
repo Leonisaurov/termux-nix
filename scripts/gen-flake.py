@@ -1194,8 +1194,17 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         s2_drvs: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
         hash_inputs = _reuse_hash_inputs(old_pkgs)
+        base_key_for_apt: dict[str, str] = {}
+        for base_key, base_entry in old_pkgs.items():
+            if isinstance(base_entry, dict):
+                base_key_for_apt[
+                    base_entry.get("aptName") or base_key] = base_key
         for attr, e in exposed.items():
             apt_name = e["aptName"]
+            base_key = base_key_for_apt.get(apt_name, attr)
+            if base_key not in hash_inputs:
+                raise SystemExit(
+                    f"gen-flake: falta hashInput base para {apt_name!r}")
             s2_packages_map[apt_name] = {
                 "pname": e["pname"],
                 "version": e["version"],
@@ -1207,7 +1216,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             s2_drvs[apt_name] = {
                 "out_path": e["outPath"],
                 "drv_path": e["drvPath"],
-                "hash_input": hash_inputs[apt_name],
+                "hash_input": hash_inputs[base_key],
             }
             s2_exposed[attr] = {"aptName": apt_name}
         s2_data, s2_report = s2_mod.build_s2_packages(

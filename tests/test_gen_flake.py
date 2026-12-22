@@ -584,6 +584,54 @@ class GenFlakeTests(unittest.TestCase):
             reused_s2 = json.loads((out2 / "s2-packages.json").read_text())
             self.assertEqual(reused_s2, base_s2)
 
+    def test_reuse_flake_con_aptname_punteado_no_confunde_attr(self):
+        """El catálogo base indexa por attr Nix ('.'->'_') pero S2 usa el
+        aptName real con punto; el hashInput debe resolverse por la clave
+        base, no por el aptName."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            dot = dict(HELLO, pname="aspnetcore-runtime-10.0",
+                       version="10.0.16-2", depends=[],
+                       url="https://example.invalid/aspnetcore.deb")
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"aspnetcore-runtime-10.0": dot}))
+            base_dir = tmp / "base-flake"
+            self.mod.generate(pj, "x86_64", None, base_dir,
+                              "2026-01-01T00:00:00Z")
+            base_cat = json.loads((base_dir / "catalog.json").read_text())
+            self.assertIn("aspnetcore-runtime-10_0", base_cat["packages"])
+            entry = base_cat["packages"]["aspnetcore-runtime-10_0"]
+            self.assertEqual(entry["aptName"], "aspnetcore-runtime-10.0")
+            base_tar = tmp / "base-flake.tar.gz"
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            cat = tmp / "catalog.tsv"
+            cat.write_text("aspnetcore-runtime-10.0\t10.0.16-2\t"
+                           + entry["outPath"] + "\n")
+            recipe_doc = json.loads(
+                (ROOT / "s2" / "packages.json").read_text())
+            spec = dict(recipe_doc["packages"]["brotli"])
+            spec.update({
+                "attr": "s2-aspnetcore", "origin": "aspnetcore-runtime-10.0",
+                "closureDeps": [], "tools": [],
+                "hostTools": ["patchelf"],
+            })
+            recipe_doc = dict(recipe_doc)
+            recipe_doc["packages"] = {"aspnetcore-runtime-10.0": spec}
+            recipe_path = tmp / "recipe.json"
+            recipe_path.write_text(json.dumps(recipe_doc))
+            out = tmp / "out"
+            report = self.mod.generate(
+                pj, "x86_64", cat, out, "2026-02-02T00:00:00Z",
+                s2_packages=recipe_path, reuse_flake_tar=base_tar)
+            self.assertTrue(report["reusedFlakeCatalog"])
+            self.assertEqual(report["s2"]["packages"], 1)
+            s2 = json.loads((out / "s2-packages.json").read_text())
+            self.assertEqual(s2["packages"]["s2-aspnetcore"]["origin"],
+                             "aspnetcore-runtime-10.0")
+
 
 if __name__ == "__main__":
     unittest.main()
