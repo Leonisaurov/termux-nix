@@ -47,8 +47,9 @@ class FailurePolicyTests(unittest.TestCase):
             rows = {r.split("\t")[0]: r.split("\t") for r in
                     path.read_text().splitlines()}
             self.assertEqual(len(rows["a"]), 7)
-            self.assertTrue(rows["a"][3].startswith("permanent:"))
-            self.assertEqual(rows["a"][5], "")
+            # 404 reverificable: primera observación agenda TTL, no confirma.
+            self.assertEqual(rows["a"][3], "permanent:http-404")
+            self.assertEqual(rows["a"][5], "2026-06-01T00:15:00Z")
             self.assertEqual(rows["b"][4], "1")
             self.assertEqual(rows["b"][5], "2026-06-01T00:05:00Z")
             self.assertEqual(rows["legacy"][1], "2026-01-01T00:00:00Z")
@@ -73,6 +74,55 @@ class FailurePolicyTests(unittest.TestCase):
                                now="2026-06-01T00:07:00Z")
             names = [l.split("\t")[0] for l in path.read_text().splitlines()]
             self.assertNotIn("a", names)
+
+    def test_reverificacion_404_ttl_confirmaciones_independientes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "failed.tsv"
+            s = fp.record_failures(
+                path, "x86_64", [{"name": "x", "reason": "HTTP 404"}],
+                now="2026-06-01T00:00:00Z")
+            self.assertEqual(s["reverify"], 1)
+            self.assertEqual(s["retry_due"], 0)
+            entry = fp.load_failures(path, "x86_64")[0]
+            self.assertEqual(entry["error_class"], "permanent:http-404")
+            self.assertTrue(fp.is_reverifiable(entry["error_class"]))
+            self.assertFalse(fp.is_confirmed_permanent(entry["error_class"]))
+            self.assertTrue(fp.is_due(entry, fp.normalize_now(
+                "2026-06-01T00:15:00Z")))
+            # Reintento prematuro: no cuenta como confirmación independiente.
+            s = fp.record_failures(
+                path, "x86_64", [{"name": "x", "reason": "HTTP 404"}],
+                now="2026-06-01T00:05:00Z")
+            entry = fp.load_failures(path, "x86_64")[0]
+            self.assertEqual(entry["attempts"], 1)
+            self.assertEqual(entry["next_retry_at"], "2026-06-01T00:15:00Z")
+            # Confirmación 2 tras el TTL: duplica el TTL.
+            fp.record_failures(
+                path, "x86_64", [{"name": "x", "reason": "HTTP 404"}],
+                now="2026-06-01T00:15:00Z")
+            entry = fp.load_failures(path, "x86_64")[0]
+            self.assertEqual(entry["attempts"], 2)
+            self.assertEqual(entry["next_retry_at"], "2026-06-01T00:45:00Z")
+            # Confirmación 3: falta confirmada, sin reintento automático.
+            s = fp.record_failures(
+                path, "x86_64", [{"name": "x", "reason": "HTTP 404"}],
+                now="2026-06-01T00:45:00Z")
+            entry = fp.load_failures(path, "x86_64")[0]
+            self.assertEqual(entry["error_class"], "permanent:http-404-confirmed")
+            self.assertEqual(entry["next_retry_at"], "")
+            self.assertTrue(fp.is_confirmed_permanent(entry["error_class"]))
+            self.assertFalse(fp.is_due(entry, fp.normalize_now(
+                "2026-06-01T05:00:00Z")))
+            self.assertEqual(s["permanent_confirmed"], 1)
+            self.assertEqual(s["reverify"], 0)
+            # Un hash mismatch nunca es reverificable.
+            fp.record_failures(
+                path, "x86_64", [{"name": "h",
+                                  "reason": "hash mismatch sha256"}],
+                now="2026-06-01T00:00:00Z")
+            entry = {e["name"]: e for e in fp.load_failures(path, "x86_64")}["h"]
+            self.assertFalse(fp.is_reverifiable(entry["error_class"]))
+            self.assertEqual(entry["next_retry_at"], "")
 
     def test_cli_classify_record_summary(self):
         with tempfile.TemporaryDirectory() as tmp:

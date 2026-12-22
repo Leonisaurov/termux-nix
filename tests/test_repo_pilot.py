@@ -597,16 +597,36 @@ class PilotTests(unittest.TestCase):
         res = rp.catalog_transition(plan_path, None, new)
         self.assertEqual(res["action"], "publish")
         self.assertFalse(res["previous_catalog_present"])
-        # Un fallo permanente del paquete ausente no bloquea la transición al
-        # snapshot nuevo (se publica aunque el nombre falte en el catálogo).
+        # Sin cambios reales de filas, changed=False (no-op).
+        new.write_text(f"xapp\t{version}\t{xapp}\n")
+        prev.write_text(f"xapp\t{version}\t{xapp}\n")
+        res = rp.catalog_transition(plan_path, prev, new)
+        self.assertEqual(res["action"], "publish")
+        self.assertFalse(res["changed"])
+        prev.write_text(
+            f"xapp\t{version}\t{xapp}\n"
+            f"retirado\t1.0\t{PREFIX}/{'1'*32}-termux-retirado-x86_64\n")
+        new.write_text(f"xapp\t{version}\t{xapp}\n")
+        res = rp.catalog_transition(plan_path, prev, new)
+        self.assertTrue(res["changed"])
+        # Un 404 aún sin confirmar puede ser temporal: conserva el catálogo
+        # previo y no retira el nombre del cierre.
         failed = self.root / "failed.tsv"
         failed.write_text(
             f"xapp\t2026-12-22T00:00:00Z\tx86_64\tpermanent:http-404\t"
-            f"1\t\tHTTP 404\n")
+            f"1\t2026-12-22T00:15:00Z\tHTTP 404\n")
         prev.write_text(
             f"xapp\t{version}\t{prv_path}\n"
             f"retirado\t1.0\t{PREFIX}/{'1'*32}-termux-retirado-x86_64\n")
         new.write_text("")
+        res = rp.catalog_transition(plan_path, prev, new, inv, failed)
+        self.assertEqual(res["action"], "preserve")
+        self.assertEqual(res["missing_from_new"], ["xapp"])
+        self.assertEqual(res["failed_permanent_missing"], [])
+        # Una falta confirmada no bloquea la transición al snapshot nuevo.
+        failed.write_text(
+            f"xapp\t2026-12-22T00:00:00Z\tx86_64\t"
+            f"permanent:http-404-confirmed\t3\t\tHTTP 404\n")
         res = rp.catalog_transition(plan_path, prev, new, inv, failed)
         self.assertEqual(res["action"], "publish")
         self.assertEqual(res["missing_from_new"], [])

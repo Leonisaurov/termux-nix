@@ -343,6 +343,32 @@ class RepoSyncTests(unittest.TestCase):
         self.assertIn("fallos permanentes reintento explícito=1",
                       entry["reasons"])
 
+    def test_compare_reverifica_404_con_ttl_acotado(self):
+        self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
+        # 404 aún dentro del TTL: no dispara todavía.
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"),
+                         failed_reverify=1, reverify_due=0,
+                         next_verify_at="2099-01-01T00:00:00Z")
+        res = self.compare("--max-entries", "1", sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "unchanged")
+        self.assertFalse(entry["retry_failed"])
+        self.assertEqual(entry["published_failed_reverify"], 1)
+        # TTL vencido: se selecciona sin --retry-permanent.
+        self.write_state("termux-x11", "x86_64", sha("a"), sha("1"),
+                         failed_reverify=1, reverify_due=1,
+                         next_verify_at="2020-01-01T00:00:00Z")
+        res = self.compare("--max-entries", "1", sources=("termux-x11",))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        entry = json.loads((self.root / "report.json").read_text())["entries"][0]
+        self.assertEqual(entry["status"], "changed")
+        self.assertTrue(entry["retry_failed"])
+        self.assertEqual(entry["reverify_due"], 1)
+        self.assertIn("fallos 404/410 por reverificar vencidos=1",
+                      entry["reasons"])
+        self.assertIn("retry_failed=true", (self.root / "gh.out").read_text())
+
     def test_compare_publish_exige_build_y_una_entrada(self):
         self.write_meta("termux-x11", "x86_64", sha("a"), sha("1"))
         res = self.compare("--run-build", "false", "--run-publish", "true",
@@ -442,6 +468,46 @@ class RepoSyncTests(unittest.TestCase):
         self.assertEqual(doc["last_sync_at"], "2026-12-21T00:00:00Z")
         self.assertIsInstance(doc["policy_fingerprint"], str)
         self.assertIsInstance(doc["dependency_fingerprint"], str)
+
+    def test_mark_state_distingue_reverificar_de_confirmado(self):
+        plan, done, failed, state = self.write_mark_fixture()
+        failed.write_text(
+            "b\t2026-12-20T00:00:00Z\tx86_64\tpermanent:http-404\t1\t"
+            "2026-12-21T00:15:00Z\tHTTP 404\n")
+        res = subprocess.run(
+            self.mark_args(plan, done, failed, state)
+            + ["--now", "2026-12-21T00:00:00Z"],
+            capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        doc = json.loads(state.read_text())
+        self.assertEqual(doc["failed_reverify"], 1)
+        self.assertEqual(doc["failed_permanent"], 0)
+        self.assertEqual(doc["reverify_due"], 0)
+        self.assertEqual(doc["next_verify_at"], "2026-12-21T00:15:00Z")
+        self.assertFalse(doc["sync_complete"])
+        # TTL vencido: due ya en el estado firmado.
+        res = subprocess.run(
+            self.mark_args(plan, done, failed, state)
+            + ["--now", "2026-12-21T00:16:00Z"],
+            capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        doc = json.loads(state.read_text())
+        self.assertEqual(doc["failed_reverify"], 1)
+        self.assertEqual(doc["reverify_due"], 1)
+        self.assertEqual(doc["next_verify_at"], "")
+        # Falta confirmada: permanente duro.
+        failed.write_text(
+            "b\t2026-12-20T00:00:00Z\tx86_64\tpermanent:http-404-confirmed\t"
+            "3\t\tHTTP 404\n")
+        res = subprocess.run(
+            self.mark_args(plan, done, failed, state)
+            + ["--now", "2026-12-21T00:16:00Z"],
+            capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        doc = json.loads(state.read_text())
+        self.assertEqual(doc["failed_reverify"], 0)
+        self.assertEqual(doc["failed_permanent"], 1)
+        self.assertEqual(doc["reverify_due"], 0)
 
     def test_mark_state_falla_cerrado_snapshot_o_arch(self):
         plan, done, failed, state = self.write_mark_fixture(

@@ -373,13 +373,14 @@ def load_published_state(published_dir: Path, sid: str, arch: str,
                 isinstance(value, str) and HEX64.fullmatch(value)):
             raise SyncError(
                 f"estado publicado {sid}/{arch}: {field} inválido: {value!r}")
-    for field in ("failed_recoverable", "failed_permanent", "retry_due"):
+    for field in ("failed_recoverable", "failed_permanent", "retry_due",
+                  "failed_reverify", "reverify_due"):
         value = doc.get(field)
         if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int) or value < 0):
             raise SyncError(
                 f"estado publicado {sid}/{arch}: {field} inválido: {value!r}")
-    for field in ("last_sync_at", "next_retry_at"):
+    for field in ("last_sync_at", "next_retry_at", "next_verify_at"):
         value = doc.get(field)
         if value not in (None, "") and parse_utc(value) is None:
             raise SyncError(
@@ -400,6 +401,7 @@ def compare_entry(fetch_dir: Path, published_dir: Path, sid: str, arch: str,
     reasons: list[str] = []
     needs_retry = False
     recoverable_due = 0
+    reverify_due = 0
     if published is None:
         reasons.append("sin estado publicado")
     else:
@@ -428,6 +430,15 @@ def compare_entry(fetch_dir: Path, published_dir: Path, sid: str, arch: str,
                 recoverable_due = failed_rec
                 needs_retry = True
                 reasons.append(f"fallos recuperables vencidos={failed_rec}")
+        failed_reverify = published.get("failed_reverify") or 0
+        if failed_reverify > 0:
+            verify_at = parse_utc(published.get("next_verify_at") or "")
+            already_due = (published.get("reverify_due") or 0) > 0
+            if already_due or verify_at is None or verify_at <= current:
+                reverify_due = failed_reverify
+                needs_retry = True
+                reasons.append(
+                    f"fallos 404/410 por reverificar vencidos={failed_reverify}")
         failed_perm = published.get("failed_permanent") or 0
         if retry_permanent and failed_perm > 0:
             needs_retry = True
@@ -455,9 +466,14 @@ def compare_entry(fetch_dir: Path, published_dir: Path, sid: str, arch: str,
             (published.get("failed_recoverable") or 0) if published else 0),
         "published_failed_permanent": (
             (published.get("failed_permanent") or 0) if published else 0),
+        "published_failed_reverify": (
+            (published.get("failed_reverify") or 0) if published else 0),
         "published_next_retry_at": (
             published.get("next_retry_at") if published else None),
+        "published_next_verify_at": (
+            published.get("next_verify_at") if published else None),
         "recoverable_due": recoverable_due,
+        "reverify_due": reverify_due,
         "retry_failed": needs_retry,
         "policy_fingerprint": policy_fp,
         "dependency_fingerprint": dep_fp,
@@ -736,26 +752,39 @@ def cmd_mark_state(args: argparse.Namespace) -> int:
     ]
     failure_summary = fp.summarize_entries(failure_entries, current)
     future_retries = []
+    future_verifies = []
     for entry in failure_entries:
-        if fp.is_permanent(entry.get("error_class", "")):
-            continue
+        klass = entry.get("error_class", "")
         retry_at = parse_utc(entry.get("next_retry_at", ""))
+        if fp.is_reverifiable(klass):
+            if retry_at is not None and retry_at > current:
+                future_verifies.append(retry_at)
+                future_retries.append(retry_at)
+            continue
+        if fp.is_permanent(klass):
+            continue
         if retry_at is not None and retry_at > current:
             future_retries.append(retry_at)
     next_retry_at = format_utc(min(future_retries)) if future_retries else ""
+    next_verify_at = (
+        format_utc(min(future_verifies)) if future_verifies else "")
     sync_complete = (
         not pending_active
         and failure_summary["recoverable"] == 0
-        and failure_summary["permanent"] == 0)
+        and failure_summary["reverify"] == 0
+        and failure_summary["permanent_confirmed"] == 0)
 
     state["plan_closure"] = len(closure_names)
     state["done_closure"] = len(done_closure)
     state["pending_active"] = len(pending_active)
     state["failed_active"] = len(failed_active)
     state["failed_recoverable"] = failure_summary["recoverable"]
-    state["failed_permanent"] = failure_summary["permanent"]
+    state["failed_permanent"] = failure_summary["permanent_confirmed"]
+    state["failed_reverify"] = failure_summary["reverify"]
+    state["reverify_due"] = failure_summary["reverify_due"]
     state["retry_due"] = failure_summary["retry_due"]
     state["next_retry_at"] = next_retry_at
+    state["next_verify_at"] = next_verify_at
     state["policy_fingerprint"] = policy_fp
     state["dependency_fingerprint"] = dep_fp
     state["last_sync_at"] = format_utc(current)
@@ -775,9 +804,12 @@ def cmd_mark_state(args: argparse.Namespace) -> int:
         "pending_active": len(pending_active),
         "failed_active": len(failed_active),
         "failed_recoverable": failure_summary["recoverable"],
-        "failed_permanent": failure_summary["permanent"],
+        "failed_permanent": failure_summary["permanent_confirmed"],
+        "failed_reverify": failure_summary["reverify"],
         "retry_due": failure_summary["retry_due"],
+        "reverify_due": failure_summary["reverify_due"],
         "next_retry_at": next_retry_at,
+        "next_verify_at": next_verify_at,
         "sync_complete": sync_complete,
         "policy_fingerprint": policy_fp,
         "dependency_fingerprint": dep_fp,

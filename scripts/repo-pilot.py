@@ -1038,8 +1038,14 @@ def load_catalog_rows(path: Path, what: str) -> dict[str, tuple[str, str]]:
     return rows
 
 
+# 404/410 sin confirmar puede ser indisponibilidad temporal de Releases: no
+# debe autorizar a retirar un nombre del catálogo previo. Solo una falta
+# confirmada (sufijo -confirmed) o un permanente duro (hash/local) lo hace.
+_REVERIFIABLE_PERMANENT = ("permanent:http-404", "permanent:http-410")
+
+
 def load_permanent_failed(path: Path) -> set[str]:
-    """Nombres con fallo permanente declarado en catalog-failed-<arch>.tsv."""
+    """Nombres con falta permanente confirmada en catalog-failed-<arch>.tsv."""
     names: set[str] = set()
     try:
         lines = Path(path).read_text(encoding="utf-8").splitlines()
@@ -1049,8 +1055,11 @@ def load_permanent_failed(path: Path) -> set[str]:
         if not line.strip() or line.startswith("#"):
             continue
         parts = line.split("\t")
-        if len(parts) >= 4 and parts[0].strip() \
-                and parts[3].strip().startswith("permanent:"):
+        if len(parts) < 4 or not parts[0].strip():
+            continue
+        klass = parts[3].strip()
+        if klass.startswith("permanent:") \
+                and klass not in _REVERIFIABLE_PERMANENT:
             names.add(parts[0].strip())
     return names
 
@@ -1117,6 +1126,11 @@ def catalog_transition(plan_path: Path, previous_catalog: Path | None,
         action = "publish"
         previous_present = False
         prev_count = 0
+    changed = True
+    if previous_present:
+        prev_rows_final = load_catalog_rows(
+            Path(previous_catalog), "catálogo previo")
+        changed = prev_rows_final != new_rows
     return {
         "action": action,
         "missing_from_new": missing,
@@ -1124,6 +1138,7 @@ def catalog_transition(plan_path: Path, previous_catalog: Path | None,
         "previous_catalog_present": previous_present,
         "previous_rows": prev_count,
         "new_rows": len(new_rows),
+        "changed": changed,
         "preserved_backed": preserved_backed,
         "closure_total": len(closure_names),
     }

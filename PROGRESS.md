@@ -4057,3 +4057,31 @@ remoto (`result/bin/hello`) funcionan.
     sonda Pages: narinfo `200`, NAR `206` para `stern`, `turbowarp`,
     `wine-devel`.
 - **Estable**: `v0.3.0-m21` y `pins/` intactos; B6 sigue desconectado.
+
+### M22 (sesión 31, corte 2026-12-22): auditoría M22.0 y M22.1 reverificación 404/410
+
+- **Objetivo**: iniciar M22 desde `c6f2935` sin tocar M21; convertir los 404
+  transitorios de Releases en reverificables acotados y hacer que un catálogo
+  previo solo ceda ante faltas confirmadas.
+- **Implementado**:
+  - `scripts/failure-policy.py`: `is_reverifiable`, `is_confirmed_permanent`,
+    `reverify_delay_seconds`; `record_failures` agenda TTL/backoff para
+    404/410 y exige confirmaciones independientes (no cuenta un reintento
+    prematuro) antes de marcar `permanent:http-404-confirmed`/`-410-confirmed`;
+    `summarize_entries` separa `permanent_confirmed`, `reverify`,
+    `reverify_due`.
+  - `scripts/catalog-checkpoint.py`: `--retry-failed` reintenta
+    reverificables vencidos sin `--retry-permanent`; resumen con
+    `failed_reverify`.
+  - `scripts/repo-sync.py`: estado publicado con `failed_reverify`,
+    `reverify_due`, `next_verify_at`; validación de tipos/fechas;
+    `compare_entry` selecciona cuando el TTL de reverificación venció;
+    `sync_complete` exige recoverable=0, reverify=0 y permanente confirmado=0.
+  - `scripts/repo-pilot.py`: `load_permanent_failed` solo cuenta faltas
+    confirmadas o permanentes duros; `catalog_transition.changed`.
+- **Pruebas locales**: 84 tests OK en `test_failure_policy`,
+  `test_catalog_checkpoint`, `test_repo_sync`, `test_repo_pilot`,
+  `test_isolate_prefetch_failures`; `py_compile` OK. Nuevos casos: fixture
+  404→preserve→reintento→publish, TTL/confirmaciones, no-op real.
+- **Diario**: `docs/M22-ROADMAP.md` (checkpoint 0 y matriz de gates).
+- **Siguiente**: commit; recetas S2 del lote multi-familia; CI S2 y P1.

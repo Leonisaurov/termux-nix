@@ -304,16 +304,35 @@ class CheckpointTests(unittest.TestCase):
             "beta\t2026-05-01T00:00:00Z\tx86_64\ttransient:http-429\t1\t"
             "2026-06-01T01:00:00Z\tHTTP 429\n")
         summary = self.dir / "summary.json"
+        # 404 sin confirmar y sin TTL (entrada hermética heredada) está
+        # vencido: se reverifica automáticamente. beta sigue en backoff.
         self.assertEqual(
             self.select("--failed-file", str(failed), "--retry-failed",
                         "--now", "2026-06-01T00:00:00Z",
                         "--summary-out", str(summary)),
-            ["gamma"])
+            ["alpha", "gamma"])
         doc = json.loads(summary.read_text())
-        self.assertEqual(doc["failed_permanent"], 1)
+        self.assertEqual(doc["failed_permanent"], 0)
+        self.assertEqual(doc["failed_reverify"], 0)
         self.assertEqual(doc["failed_backoff"], 1)
-        self.assertEqual(doc["retry_due"], 0)
-        # Reintento explícito de permanentes.
+        self.assertEqual(doc["retry_due"], 1)
+        # Una falta confirmada no se reintenta salvo --retry-permanent.
+        failed.write_text(
+            "alpha\t2026-05-01T00:00:00Z\tx86_64\tpermanent:http-404-confirmed"
+            "\t3\t\tHTTP 404\n"
+            "beta\t2026-05-01T00:00:00Z\tx86_64\ttransient:http-429\t1\t"
+            "2026-06-01T01:00:00Z\tHTTP 429\n")
+        summary_conf = self.dir / "summary-conf.json"
+        self.assertEqual(
+            self.select("--failed-file", str(failed), "--retry-failed",
+                        "--now", "2026-06-01T00:00:00Z",
+                        "--summary-out", str(summary_conf)),
+            ["gamma"])
+        doc_conf = json.loads(summary_conf.read_text())
+        self.assertEqual(doc_conf["failed_permanent"], 1)
+        self.assertEqual(doc_conf["failed_reverify"], 0)
+        self.assertEqual(doc_conf["failed_backoff"], 1)
+        # Reintento explícito de permanentes confirmados.
         summary2 = self.dir / "summary2.json"
         self.assertEqual(
             self.select("--failed-file", str(failed), "--retry-failed",
@@ -333,6 +352,19 @@ class CheckpointTests(unittest.TestCase):
         doc3 = json.loads(summary3.read_text())
         self.assertEqual(doc3["failed_permanent"], 1)
         self.assertEqual(doc3["retry_due"], 1)
+        # 404 aún en TTL futuro: no se reintenta todavía.
+        failed.write_text(
+            "alpha\t2026-06-01T00:00:00Z\tx86_64\tpermanent:http-404\t1\t"
+            "2026-06-01T00:15:00Z\tHTTP 404\n")
+        summary4 = self.dir / "summary4.json"
+        self.assertEqual(
+            self.select("--failed-file", str(failed), "--retry-failed",
+                        "--now", "2026-06-01T00:05:00Z",
+                        "--summary-out", str(summary4)),
+            ["beta", "gamma"])
+        doc4 = json.loads(summary4.read_text())
+        self.assertEqual(doc4["failed_reverify"], 1)
+        self.assertEqual(doc4["retry_due"], 0)
 
     def test_catalog_tsv(self):
         self.write_v2(

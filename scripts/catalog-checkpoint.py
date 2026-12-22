@@ -191,7 +191,14 @@ def cmd_select(args: argparse.Namespace) -> int:
     else:
         retry_permanent = bool(getattr(args, "retry_permanent", False))
         for name, entry in failure_entries.items():
-            if fp.is_permanent(entry["error_class"]):
+            klass = entry["error_class"]
+            if fp.is_reverifiable(klass):
+                # 404/410 aún no confirmados: reintento acotado con TTL.
+                if fp.is_due(entry, now):
+                    retry_candidates.add(name)
+                else:
+                    failed.add(name)
+            elif fp.is_permanent(klass):
                 if retry_permanent:
                     retry_candidates.add(name)
                 else:
@@ -379,6 +386,10 @@ def cmd_select(args: argparse.Namespace) -> int:
             "failed_backoff": sum(
                 1 for n in failed
                 if n in failure_entries and not fp.is_permanent(
+                    failure_entries[n]["error_class"])),
+            "failed_reverify": sum(
+                1 for n in failed
+                if n in failure_entries and fp.is_reverifiable(
                     failure_entries[n]["error_class"])),
             "retry_due": len(retry_candidates & (set(pending_all) | set(spec))),
             "retry_permanent": bool(getattr(args, "retry_permanent", False)),

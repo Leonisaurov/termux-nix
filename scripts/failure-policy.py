@@ -3,9 +3,14 @@
 
 Clasifica errores de descarga/prefetch/construcción en:
 
-  * ``permanent:<motivo>``  (HTTP 404/410, hash/storePath incorrecto): no se
-    reintenta automáticamente; requiere corrección upstream o revisión
+  * ``permanent:<motivo>``  (hash/storePath incorrecto o falta confirmada):
+    no se reintenta automáticamente; requiere corrección upstream o revisión
     explícita (``--retry-permanent``).
+  * ``permanent:http-404`` / ``permanent:http-410`` (reverificable): un 404
+    de GitHub Releases puede ser indisponibilidad temporal. Se agenda una
+    reverificación con TTL/backoff y, tras ``REVERIFY_CONFIRMATIONS``
+    observaciones independientes, pasa a ``permanent:http-404-confirmed``
+    (o ``-410-confirmed``) y deja de reintentarse. Nunca altera hashes.
   * ``transient:<motivo>``  (HTTP 403/408/425/429/5xx, timeout, red): se
     reintenta con backoff exponencial persistente entre ejecuciones.
 
@@ -37,7 +42,11 @@ from pathlib import Path
 
 BACKOFF_BASE_SECONDS = 300
 BACKOFF_MAX_SECONDS = 86400
+REVERIFY_BASE_SECONDS = 900
+REVERIFY_MAX_SECONDS = 21600
+REVERIFY_CONFIRMATIONS = 3
 CLASSES = ("permanent", "transient")
+_REVERIFY_RE = re.compile(r"^permanent:http-(?:404|410)$")
 FAILED_FIELDS = ("name", "first_failed_at", "arch", "error_class",
                  "attempts", "next_retry_at", "reason")
 
@@ -162,16 +171,34 @@ def is_transient(error_class: str) -> bool:
     return str(error_class or "").startswith("transient:")
 
 
+def is_reverifiable(error_class: str) -> bool:
+    """404/410 aún no confirmados: se reintentan con TTL acotado."""
+    return bool(_REVERIFY_RE.match(str(error_class or "").strip()))
+
+
+def is_confirmed_permanent(error_class: str) -> bool:
+    """Permanente que no se reintenta automáticamente."""
+    return is_permanent(error_class) and not is_reverifiable(error_class)
+
+
 def retry_delay_seconds(attempts: int) -> int:
     attempts = max(1, int(attempts or 1))
     return min(BACKOFF_BASE_SECONDS * (2 ** (attempts - 1)),
                BACKOFF_MAX_SECONDS)
 
 
+def reverify_delay_seconds(attempts: int) -> int:
+    attempts = max(1, int(attempts or 1))
+    return min(REVERIFY_BASE_SECONDS * (2 ** (attempts - 1)),
+               REVERIFY_MAX_SECONDS)
+
+
 def is_due(entry: dict, now: datetime) -> bool:
-    """Un fallo transitorio vence si no tiene fecha o ya pasó."""
-    if is_permanent(entry.get("error_class", "")):
-        return False
+    """Vence si es transitorio o 404/410 reverificable y ya pasó su fecha."""
+    klass = entry.get("error_class", "")
+    if is_permanent(klass):
+        if not is_reverifiable(klass):
+            return False
     next_at = parse_time(entry.get("next_retry_at", ""))
     return next_at is None or next_at <= now
 
@@ -326,14 +353,33 @@ def record_failures(path: Path | str, arch: str, failures: list[dict],
         klass, reason = normalize_class(failure.get("error_class"), reason, rc)
         key = (name, arch)
         prev = entries.get(key)
+        independent = True
         if prev is not None:
             first = prev.get("first_failed_at") or format_time(current)
-            attempts = max(1, int(prev.get("attempts", 1) or 1)) + 1
+            prev_next = parse_time(prev.get("next_retry_at", ""))
+            if is_reverifiable(klass) and is_reverifiable(prev.get("error_class", "")):
+                # Confirmaciones independientes: no cuenta una observación
+                # anterior al TTL acordado (p. ej. un reintento prematuro).
+                if prev_next is not None and current < prev_next:
+                    independent = False
+            attempts = max(1, int(prev.get("attempts", 1) or 1)) + (
+                1 if independent else 0)
         else:
             first = format_time(current)
             attempts = 1
             new_count += 1
-        if is_permanent(klass):
+        if is_reverifiable(klass):
+            if attempts >= REVERIFY_CONFIRMATIONS:
+                klass = klass + "-confirmed"
+                next_retry = ""
+            else:
+                if prev is not None and not independent \
+                        and prev.get("next_retry_at"):
+                    next_retry = prev["next_retry_at"]
+                else:
+                    delay = reverify_delay_seconds(attempts)
+                    next_retry = format_time(current + timedelta(seconds=delay))
+        elif is_permanent(klass):
             next_retry = ""
         else:
             delay = retry_delay_seconds(attempts)
@@ -355,12 +401,22 @@ def record_failures(path: Path | str, arch: str, failures: list[dict],
 def summarize_entries(entries: list[dict], now: datetime | str | None = None) -> dict:
     current = normalize_now(now)
     permanent = []
+    confirmed = []
+    reverifiable = []
     recoverable = []
     due = []
+    reverify_due = []
     for entry in entries:
         klass = entry.get("error_class", "")
         if is_permanent(klass):
             permanent.append(entry["name"])
+            if is_reverifiable(klass):
+                reverifiable.append(entry["name"])
+                if is_due(entry, current):
+                    reverify_due.append(entry["name"])
+                    due.append(entry["name"])
+            else:
+                confirmed.append(entry["name"])
         else:
             recoverable.append(entry["name"])
             if is_due(entry, current):
@@ -368,11 +424,17 @@ def summarize_entries(entries: list[dict], now: datetime | str | None = None) ->
     return {
         "total": len(entries),
         "permanent": len(permanent),
+        "permanent_confirmed": len(confirmed),
+        "reverify": len(reverifiable),
         "recoverable": len(recoverable),
         "retry_due": len(due),
+        "reverify_due": len(reverify_due),
         "permanent_names": sorted(permanent),
+        "confirmed_names": sorted(confirmed),
+        "reverify_names": sorted(reverifiable),
         "recoverable_names": sorted(recoverable),
         "retry_due_names": sorted(due),
+        "reverify_due_names": sorted(reverify_due),
     }
 
 
@@ -384,7 +446,9 @@ def summarize_file(path: Path | str | None, arch: str,
 def cmd_classify(args: argparse.Namespace) -> int:
     klass, reason = classify_error(args.text, args.rc)
     print(json.dumps({"error_class": klass, "reason": reason,
-                      "permanent": is_permanent(klass)}, sort_keys=True))
+                      "permanent": is_permanent(klass),
+                      "reverifiable": is_reverifiable(klass)},
+                     sort_keys=True))
     return 0
 
 

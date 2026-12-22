@@ -1,0 +1,108 @@
+# M22 — Diario reanudable y estado de gates
+
+Mandato: `Termux-Nix-M22-PROMPT-MAESTRO.md` (referencia externa, no se copia).
+Base estable que debe conservarse: `v0.3.0-m21` (pins, snapshots y NAR históricos).
+
+## Checkpoint 0 — M22.0 auditoría y baseline (2026-12-22)
+
+```text
+SHA / rama / worktree: c6f293536b4e0b2a4e766ccc1a9fbfb38db6e1fd / main / checkout principal limpio
+Frente y gate: M22.0 (auditoría) completado; M22.1 implementado en árbol local
+Runs de referencia: lint 50965478992 success (c6f2935);
+  repo-sync dispatch 50964995825 success (idempotencia, detect sin cambios;
+  el schedule real no se había ejercitado con evidencia propia al corte);
+  repo-sync drain 50963422680 success (TUR x86_64 644/644, 908 paths,
+  sync_complete=true, failed_permanent=0).
+Release vigente: v0.3.0-m21 latest; v0.3.0-m21-rc2, v0.2.2-m20, v0.2.1-m19 conservadas.
+```
+
+### Inventario de capacidades verificadas al corte
+
+- **Sync rolling**: `repo-sync.yml` con schedule diario `43 4 * * *`, dispatch,
+  encadenamiento `auto_continue`/`chain_depth` (tope 12), presupuesto
+  20 paquetes/1500 s, backoff persistente y política de fallos en
+  `scripts/failure-policy.py`. Catálogo main con TUR x86_64 completo.
+- **S2**: `s2-ripgrep` y `s2-zlib` `verified-s2` solo x86_64 4 KiB con binding
+  exacto; aarch64 degrada a `static:autonomous`. `s2-build` reproducible en
+  runner Nix 2.36; `s2-package.yml` construye x86_64+aarch64 y publica en
+  `nar-s2-<arch>-N`/`s2-cache`. `patchelf 0.19.3` fijado por sha256 de
+  artefacto y binario. `ci/android-s2.sh` hace P1 x86_64 en AVD (ripgrep y
+  zlib), sin P1 aarch64 todavía.
+- **Flakes/termuxpkgs**: flake generado y publicado, `termuxpkgs` con
+  plantillas C/C++/Autotools/CMake/Meson/Python/Rust/Go/Node/Java probadas
+  en AVD x86_64; faltan pruebas aarch64 y ejemplos declarativos M22.
+- **Rendimiento/retención/Pacman/16 KiB**: infraestructura existente
+  (`catalog-bench.yml`, `cache-reachability.py`, comparador Pacman, APK
+  master 16 KiB) sin reporte M22 aún.
+- **Bloqueos vigentes**: B6 teléfono aarch64 desconectado (no es gate M22);
+  B22 16 KiB (kernel AVD / APK oficial / hardware) pendiente upstream.
+
+### Matriz de gates M22
+
+| Gate | Fase | Estado inicial | Evidencia |
+|---|---|---|---|
+| Auditoría y baseline | M22.0 | implementado (este documento) | git, releases, runs citados |
+| Reverificación 404/410 con TTL, transición parcial/no-op/publicación atómica | M22.1 | implementado + tests unitarios locales (84 OK) | `tests/test_failure_policy.py`, `test_catalog_checkpoint.py`, `test_repo_sync.py`, `test_repo_pilot.py` |
+| Sync programado real + recuperación con fixtures | M22.1 | pendiente (tests cubren fixtures; falta evidencia de run real) | — |
+| S2 ≥8 paquetes, ≥4 familias, x86_64 y aarch64 4 KiB con binding y P1 real | M22.2 | en curso: recetas ampliadas, sin builds/P1 aún | sonda clasificador local (`path-adaptable`/`autonomous`) |
+| Flakes declarativos (lock, dos versiones S2, update independiente, rollback/GC) | M22.3 | pendiente | — |
+| termuxpkgs y compatibilidad externa desde flake publicado, aarch64 | M22.4 | pendiente | — |
+| Benchmark comparativo y retención/pins sin borrado | M22.5 | pendiente | — |
+| Pacman slice y 16 KiB acotado | M22.6 | pendiente | — |
+| Candidato `v0.4.0-m22-rc1`, matriz y release | M22.7 | pendiente | — |
+
+### Decisiones M22.1
+
+- `permanent:http-404`/`http-410` son **reverificables**: TTL base 900 s con
+  backoff exponencial hasta 21600 s y `REVERIFY_CONFIRMATIONS=3`
+  observaciones independientes (no cuenta un reintento antes de
+  `next_retry_at`). Al tercer fallo pasan a `permanent:http-404-confirmed`
+  (o `-410-confirmed`), permanente duro sin reintento salvo
+  `--retry-permanent`.
+- Permanentes duros (`hash-mismatch`, `local`, `-confirmed`) nunca
+  auto-reintentan.
+- `catalog-checkpoint.py --retry-failed` reintenta reverificables vencidos sin
+  `--retry-permanent`; `repo-sync.py` publica `failed_reverify`,
+  `reverify_due`, `next_verify_at` y `sync_complete` exige
+  `recoverable=0`, `reverify=0` y `permanent_confirmed=0`.
+- `repo-pilot.py::load_permanent_failed` solo considera faltas confirmadas o
+  permanentes duros; un 404 sin confirmar hace `preserve` del catálogo previo.
+- `catalog_transition` calcula `changed` comparando filas (no-op real).
+
+### Decisión de lote S2 (M22.2) antes de construir
+
+Mínimo necesario: 8 paquetes distintos, ≥4 familias, ambas arquitecturas 4 KiB.
+Candidatos `autonomous` verificados con la sonda del clasificador (x86_64;
+aarch64 se valida en CI y P1):
+
+| Paquete | Familia | closureDeps | Transform extra |
+|---|---|---|---|
+| ripgrep (existente) | búsqueda/texto | pcre2 | — |
+| zlib (existente) | compresión | — | — |
+| liblzma | compresión | — | — |
+| libbz2 | compresión | — | — |
+| libmagic | formato/datos | zlib | — |
+| brotli | compresión | — | — |
+| pigz | compresión CLI | zlib | — |
+| zip | archivo | libandroid-support, libbz2 | — |
+| dos2unix | texto | libandroid-support | — |
+| sl | terminal/aplicación | ncurses | — |
+| libffi | biblioteca/sistema | — | — |
+| libexpat | biblioteca/XML | — | — |
+| libandroid-support | biblioteca/sistema | — | — |
+
+Descartados de este lote: pcre2 (script `bin/pcre2-config` con prefijo en
+texto → `path-adaptable`), bzip2/xz-utils/unzip (scripts/shebangs con prefijo
+→ `path-adaptable` o intérpretes no presentes en cierre), lz4/libzopfli
+(symlinks colgantes o dependencia libc++), file (libmagic S1 con RUNPATH de
+prefijo; requiere S2-sobre-S2, fuera de este lote).
+
+### Siguiente acción exacta
+
+1. Commit M22.1 + diario.
+2. Añadir recetas S2 del lote y actualizar `tests/test_s2_packages.py`;
+   tests ligeros locales; push dispara `s2-package.yml` (x86_64+aarch64) y
+   se registra run/binding reproducible.
+3. P1 x86_64 AVD y aarch64 MicroVM para los artefactos publicados; solo
+   entonces `verified: true` con binding.
+4. M22.3/M22.4 desde flake publicado.

@@ -1297,3 +1297,26 @@ guía web: `site/index.html`
 - **Siguiente**: vigilar el próximo `schedule` de `repo-sync` (debe
   continuar solo con `auto_continue` y respetar backoff); B6 cuando esté
   online.
+
+### M22 (sesión 31, corte 2026-12-22): M22.0 auditoría, diario y M22.1 política de fallos
+
+- **Diario**: `docs/M22-ROADMAP.md` con checkpoint 0 (base `c6f2935`),
+  inventario, matriz de gates y decisión de lote S2.
+- **Implementado M22.1** (`scripts/failure-policy.py`,
+  `scripts/catalog-checkpoint.py`, `scripts/repo-sync.py`,
+  `scripts/repo-pilot.py`): 404/410 reverificables con TTL/backoff
+  (`REVERIFY_BASE_SECONDS=900`, `REVERIFY_MAX_SECONDS=21600`,
+  `REVERIFY_CONFIRMATIONS=3` confirmaciones independientes), sufijo
+  `-confirmed` para falta confirmada; `catalog-checkpoint --retry-failed`
+  reintenta reverificables vencidos; estado publicado añade
+  `failed_reverify`/`reverify_due`/`next_verify_at` y `sync_complete` exige
+  también `reverify=0`; `repo-pilot::load_permanent_failed` solo bloquea con
+  falta confirmada o permanente duro (404 sin confirmar → `preserve`);
+  `catalog_transition.changed` para no-op real.
+- **Pruebas locales**: `tests.test_failure_policy`,
+  `tests.test_catalog_checkpoint`, `tests.test_repo_sync`,
+  `tests.test_repo_pilot`, `tests.test_isolate_prefetch_failures` = 84 OK;
+  `py_compile` OK.
+- **Siguiente**: commit M22.1; ampliar `s2/packages.json` con el lote
+  autónomo multi-familia y validar en CI (`s2-package.yml` x86_64+aarch64);
+  P1 por artefacto en AVD/MicroVM. B6 sigue desconectado.
