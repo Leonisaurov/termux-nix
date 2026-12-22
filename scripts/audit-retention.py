@@ -54,13 +54,22 @@ def main() -> int:
     args = ap.parse_args()
 
     snapshots_docs = []
+    def early_fail_before_report(message: str) -> int:
+        print(message, file=sys.stderr)
+        if args.json_out is not None:
+            args.json_out.write_text(
+                json.dumps({"schema": 1, "ok": False, "errors": [message]},
+                           indent=2, sort_keys=True) + "\n",
+                encoding="utf-8")
+        return 1
+
     for path in args.snapshots_index:
         try:
             snapshots_docs.append(json.loads(path.read_text(encoding="utf-8")))
         except Exception as exc:
-            print(f"audit-retention: FAIL snapshots index ilegible "
-                  f"{path}: {exc}", file=sys.stderr)
-            return 1
+            return early_fail_before_report(
+                f"audit-retention: FAIL snapshots index ilegible "
+                f"{path}: {exc}")
     pin_paths: list[Path] = []
     for d in args.pins_dir:
         if d.is_dir():
@@ -70,17 +79,24 @@ def main() -> int:
         pin_docs = rfl.load_pins(pin_paths)
         aggregator_docs = rfl.load_aggregator_docs(args.aggregator_file)
     except rfl.FlakeError as exc:
-        print(f"audit-retention: FAIL pin/agregador inválido: {exc}",
-              file=sys.stderr)
-        return 1
+        return early_fail_before_report(
+            f"audit-retention: FAIL pin/agregador inválido: {exc}")
     assets = None
     if args.assets_file is not None:
         assets = {ln.strip() for ln in
                   args.assets_file.read_text().splitlines() if ln.strip()}
-    if args.orphans_out is not None and args.assets_file is None:
-        print("audit-retention: FAIL --orphans-out requiere --assets-file",
-              file=sys.stderr)
+    def early_fail(message: str) -> int:
+        print(message, file=sys.stderr)
+        if args.json_out is not None:
+            args.json_out.write_text(
+                json.dumps({"schema": 1, "ok": False, "errors": [message]},
+                           indent=2, sort_keys=True) + "\n",
+                encoding="utf-8")
         return 1
+
+    if args.orphans_out is not None and args.assets_file is None:
+        return early_fail(
+            "audit-retention: FAIL --orphans-out requiere --assets-file")
     report = rfl.audit_retention(
         snapshots_docs, pin_docs, aggregator_docs,
         narinfo_index_dir=args.narinfo_index_dir, assets=assets,

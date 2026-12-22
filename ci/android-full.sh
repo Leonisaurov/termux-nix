@@ -287,19 +287,21 @@ phase_a_install() {
     # Tras el swap el prefijo nuevo debe conservarlos para ejecutar binarios
     # en el rootfs del laboratorio; en Android real no existen y es no-op.
     local runtime_dest=${PREFIX}-n runtime_lib
-    if [ -d "$runtime_dest/lib" ]; then
-        for runtime_lib in libbionic-compat.so libuidshim.so; do
-            if [ -f "$PREFIX/lib/$runtime_lib" ] \
-                    && [ ! -e "$runtime_dest/lib/$runtime_lib" ]; then
-                if ! cp -a "$PREFIX/lib/$runtime_lib" \
-                        "$runtime_dest/lib/$runtime_lib"; then
-                    bad "no se pudo conservar $runtime_lib del runtime en $runtime_dest"
-                    return 1
-                fi
-                echo "info: shim de runtime $runtime_lib llevado a $runtime_dest"
+    for runtime_lib in libbionic-compat.so libuidshim.so; do
+        [ -f "$PREFIX/lib/$runtime_lib" ] || continue
+        if [ ! -d "$runtime_dest/lib" ]; then
+            bad "prefijo nuevo sin lib/ para conservar $runtime_lib del runtime"
+            return 1
+        fi
+        if [ ! -e "$runtime_dest/lib/$runtime_lib" ]; then
+            if ! cp -a "$PREFIX/lib/$runtime_lib" \
+                    "$runtime_dest/lib/$runtime_lib"; then
+                bad "no se pudo conservar $runtime_lib del runtime en $runtime_dest"
+                return 1
             fi
-        done
-    fi
+            echo "info: shim de runtime $runtime_lib llevado a $runtime_dest"
+        fi
+    done
 
     echo "== termux-nix-bootstrap install --swap --yes"
     t0=$SECONDS; rc=0

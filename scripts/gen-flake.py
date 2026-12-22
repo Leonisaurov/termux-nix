@@ -1123,6 +1123,54 @@ def _reuse_hash_inputs(entries: dict,
     return memo
 
 
+def _s2_needed_s1(recipe: dict, packages: dict,
+                  exposed_s1: dict) -> set[str]:
+    """Nombres S1 cuyo hashInput exige realmente la receta S2.
+
+    Replica las condiciones de omisión de build_s2_packages para no fallar
+    por entradas base históricas que ningún paquete S2 consume, y exigir en
+    cambio hashInput válido para origen/deps/tools de todo paquete S2 que sí
+    se va a construir (fail-closed, nunca cadena vacía)."""
+    needed: set[str] = set()
+    host_tools = recipe.get("hostTools") or {}
+    for spec in (recipe.get("packages") or {}).values():
+        attr = spec.get("attr", "")
+        if attr in exposed_s1:
+            continue
+        origin = spec.get("origin", "")
+        if origin not in packages:
+            continue
+        origin_attr = attr_name_for(origin)
+        if origin_attr not in exposed_s1 \
+                or exposed_s1[origin_attr].get("aptName") != origin:
+            continue
+        input_apts = [origin]
+        ok = True
+        for names in (spec.get("closureDeps") or [], spec.get("tools") or []):
+            for name in names:
+                if name not in packages:
+                    ok = False
+                    break
+                s1_attr = attr_name_for(name)
+                if s1_attr not in exposed_s1 \
+                        or exposed_s1[s1_attr].get("aptName") != name:
+                    ok = False
+                    break
+                input_apts.append(name)
+            if not ok:
+                break
+        if not ok:
+            continue
+        for tool in spec.get("hostTools") or []:
+            if tool not in host_tools:
+                ok = False
+                break
+        if not ok:
+            continue
+        needed.update(input_apts)
+    return needed
+
+
 def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     out_dir: Path, generated: str | None, autonomy,
                     reuse_flake_tar: Path,
@@ -1305,31 +1353,9 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         s2_mod = _load_s2_package_module()
         recipe = s2_mod.load_recipe(Path(s2_packages))
         s2_packages_map: dict[str, dict] = {}
-        s2_drvs: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
-        base_hash_inputs: dict[str, str] = {}
         for attr, e in exposed.items():
             apt_name = e["aptName"]
-            c = candidates[apt_name]
-            entry = c["entry"]
-            if entry.get("source") == "live":
-                hash_input = entry["hash_input"]
-            else:
-                base_key = entry.get("base_key")
-                if not isinstance(base_key, str):
-                    raise SystemExit(
-                        f"gen-flake: falta hashInput base para {apt_name!r}")
-                if base_key not in base_hash_inputs:
-                    try:
-                        base_hash_inputs.update(
-                            _reuse_hash_inputs(old_pkgs, roots=[base_key]))
-                    except SystemExit as exc:
-                        # Entrada base no relacionada con S2 y con deps
-                        # históricas inconsistentes: no bloquea el flake.
-                        print(f"gen-flake: AVISO: hashInput base omitido "
-                              f"para {base_key}: {exc}", file=sys.stderr)
-                        base_hash_inputs[base_key] = ""
-                hash_input = base_hash_inputs[base_key]
             s2_packages_map[apt_name] = {
                 "pname": e["pname"],
                 "version": e["version"],
@@ -1338,12 +1364,49 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "homepage": e["meta"].get("homepage", "") or "",
                 "depends": e.get("deps") or [],
             }
+            s2_exposed[attr] = {"aptName": apt_name}
+        needed_s1 = _s2_needed_s1(recipe, s2_packages_map, s2_exposed)
+        s2_drvs: dict[str, dict] = {}
+        base_hash_inputs: dict[str, str] = {}
+        for attr, e in exposed.items():
+            apt_name = e["aptName"]
+            c = candidates[apt_name]
+            entry = c["entry"]
+            if entry.get("source") == "live":
+                hash_input = entry["hash_input"]
+            elif apt_name in needed_s1:
+                base_key = entry.get("base_key")
+                if not isinstance(base_key, str):
+                    raise SystemExit(
+                        f"gen-flake: falta hashInput base para {apt_name!r}")
+                if base_key not in base_hash_inputs:
+                    try:
+                        resolved = _reuse_hash_inputs(
+                            old_pkgs, roots=[base_key])
+                    except SystemExit as exc:
+                        raise SystemExit(
+                            f"gen-flake: hashInput base requerido por S2 "
+                            f"no calculable para {apt_name} "
+                            f"({base_key}): {exc}") from exc
+                    if not resolved.get(base_key):
+                        raise SystemExit(
+                            f"gen-flake: hashInput base vacío para "
+                            f"{apt_name} ({base_key})")
+                    base_hash_inputs.update(resolved)
+                hash_input = base_hash_inputs[base_key]
+            else:
+                # Entrada base histórica no consumida por ningún paquete S2;
+                # su hashInput no se usa (nunca se propaga vacío a S2).
+                hash_input = ""
+            if apt_name in needed_s1 and not hash_input:
+                raise SystemExit(
+                    f"gen-flake: hashInput vacío para {apt_name!r} "
+                    "requerido por un paquete S2")
             s2_drvs[apt_name] = {
                 "out_path": e["outPath"],
                 "drv_path": e["drvPath"],
                 "hash_input": hash_input,
             }
-            s2_exposed[attr] = {"aptName": apt_name}
         s2_data, s2_report = s2_mod.build_s2_packages(
             packages=s2_packages_map,
             drvs=s2_drvs,
@@ -1531,12 +1594,16 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     def base_hash_input(base_key: str) -> str:
         if base_key not in base_hi:
             try:
-                base_hi.update(
-                    _reuse_hash_inputs(old_pkgs, roots=[base_key]))
+                resolved = _reuse_hash_inputs(old_pkgs, roots=[base_key])
             except SystemExit as exc:
-                print(f"gen-flake: AVISO: hashInput base omitido para "
-                      f"{base_key}: {exc}", file=sys.stderr)
-                base_hi[base_key] = ""
+                raise SystemExit(
+                    f"gen-flake: hashInput base requerido no calculable "
+                    f"para {base_key}: {exc}") from exc
+            value = resolved.get(base_key)
+            if not value:
+                raise SystemExit(
+                    f"gen-flake: hashInput base vacío para {base_key}")
+            base_hi.update(resolved)
         return base_hi[base_key]
 
     packages = json.loads(packages_json.read_text(encoding="utf-8"))
@@ -1579,7 +1646,9 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "drv_path": bentry["drvPath"],
                 "published_drv_path": bentry["publishedDrvPath"],
                 "drv_content": bentry["drvContent"],
-                "hash_input": base_hash_input(base_key),
+                # Se calcula perezosamente solo si otro paquete o S2 lo usa.
+                "hash_input": None,
+                "base_key": base_key,
                 "deps": dep_names,
                 "source": "base",
                 "pname": bentry.get("pname") or name,
@@ -1668,7 +1737,22 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             f"termux-{pname}-{safe}-{pkg_arch}.deb", str(pkg["sha256"]))
         visiting.add(name)
         args = ["-c", derivation_script(pkg, deb, dep_paths)]
-        masked_inputs = [(di["hash_input"], ["out"]) for _dn, di in dep_infos]
+        try:
+            masked_inputs = []
+            for _dn, di in dep_infos:
+                hi = di.get("hash_input")
+                if hi is None:
+                    if not di.get("base_key"):
+                        raise SystemExit(
+                            f"gen-flake: falta hashInput para dependencia "
+                            f"{_dn!r} de {name!r}")
+                    hi = base_hash_input(di["base_key"])
+                    di["hash_input"] = hi
+                masked_inputs.append((hi, ["out"]))
+        except SystemExit as exc:
+            failed[name] = str(exc)
+            visiting.discard(name)
+            return None
         masked = aterm_drv(
             drv_name=drv_name, system=system, out_path="", out_env="",
             input_drvs=masked_inputs, input_srcs=[deb], args=args)
@@ -1822,11 +1906,9 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         s2_mod = _load_s2_package_module()
         recipe = s2_mod.load_recipe(Path(s2_packages))
         s2_packages_map: dict[str, dict] = {}
-        s2_drvs: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
         for attr, e in exposed.items():
             name = e["aptName"]
-            info = built[name]
             s2_packages_map[name] = {
                 "pname": e["pname"],
                 "version": e["version"],
@@ -1835,12 +1917,31 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 "homepage": e["meta"].get("homepage", "") or "",
                 "depends": e.get("deps") or [],
             }
+            s2_exposed[attr] = {"aptName": name}
+        needed_s1 = _s2_needed_s1(recipe, s2_packages_map, s2_exposed)
+        s2_drvs: dict[str, dict] = {}
+        for attr, e in exposed.items():
+            name = e["aptName"]
+            info = built[name]
+            hi = info.get("hash_input")
+            if name in needed_s1 and hi is None:
+                if info.get("source") == "base" and info.get("base_key"):
+                    try:
+                        hi = base_hash_input(info["base_key"])
+                    except SystemExit as exc:
+                        raise SystemExit(
+                            f"gen-flake: hashInput base requerido por S2 "
+                            f"no calculable para {name}: {exc}") from exc
+                    info["hash_input"] = hi
+                else:
+                    raise SystemExit(
+                        f"gen-flake: hashInput ausente para {name!r} "
+                        "requerido por un paquete S2")
             s2_drvs[name] = {
                 "out_path": e["outPath"],
                 "drv_path": e["drvPath"],
-                "hash_input": info["hash_input"],
+                "hash_input": hi or "",
             }
-            s2_exposed[attr] = {"aptName": name}
         s2_data, s2_report = s2_mod.build_s2_packages(
             packages=s2_packages_map, drvs=s2_drvs,
             exposed_s1=s2_exposed, recipe=recipe, arch=arch, system=system,

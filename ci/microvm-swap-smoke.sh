@@ -1,7 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Smoke de swap real en MicroVM aarch64 sobre el prefijo Termux base, sin
 # extraer el bootstrap completo: valida el camino mv portable (sin python3 en
-# el prefijo base) con un prefijo sintético que satisface require_structure.
+# el prefijo base) y el swap con un prefijo sintético que satisface
+# require_structure. La cobertura de libs del prefijo movido para un mv de
+# coreutils (dinámico) está en tests/test_bootstrap_prefix.py.
 set -uo pipefail
 FAIL=0
 ok() { echo "PASS: $*"; }
@@ -89,8 +91,7 @@ if "$PREFIX/bin/bash" -c 'echo shell-ok' | grep -q shell-ok; then
 else
     bad "nuevo prefijo no ejecuta bin/bash"
 fi
-if [ -e /data/data/com.termux/files/.termux-nix-mv.* ] \
-        || compgen -G '/data/data/com.termux/files/.termux-nix-mv.*' >/dev/null; then
+if compgen -G '/data/data/com.termux/files/.termux-nix-mv.*' >/dev/null; then
     bad "quedaron helpers mv temporales"
 else
     ok "sin helpers mv temporales"

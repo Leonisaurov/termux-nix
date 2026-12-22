@@ -683,6 +683,75 @@ class GenFlakeTests(unittest.TestCase):
         self.assertIn("dep", only)
         self.assertNotIn("stale", only)
 
+    def test_reuse_no_propaga_hash_input_vacio_a_s2(self):
+        """Una entrada base histórica rota solo se tolera si S2 no la usa;
+        si es origen/cierre de un paquete S2 falla cerrado."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            cat = tmp / "catalog.tsv"
+            cat.write_text(
+                f"hello\t2.12.3-1\t{HELLO_OUT}\n"
+                f"libiconv\t1.19.1\t{LIBICONV_OUT}\n")
+            base_dir = tmp / "base-flake"
+            self.mod.generate(pj, "x86_64", cat, base_dir,
+                              "2026-01-01T00:00:00Z")
+            cpath = base_dir / "catalog.json"
+            cdata = json.loads(cpath.read_text())
+            stale = json.loads(json.dumps(cdata["packages"]["hello"]))
+            stale_out = ("/data/data/com.termux/files/usr/nix/store/"
+                         + "e" * 32 + "-termux-stale-1.0-x86_64")
+            stale.update({
+                "aptName": "stale", "pname": "stale", "version": "1.0",
+                "name": "termux-stale-1.0-x86_64", "outPath": stale_out,
+                "drvContent": 'Derive([("out","' + stale_out + '","","")],'
+                              '[("' + "/data/data/com.termux/files/usr/nix/"
+                              "store/" + "9" * 32
+                              + '-termux-ausente-1.0-x86_64.drv",["out"])],[],'
+                              '"x86_64-android","/bin/sh",["-c","x"],[])',
+                "deps": ["hello"],
+            })
+            stale.pop("hashInput", None)
+            cdata["packages"]["stale"] = stale
+            cpath.write_text(json.dumps(cdata, sort_keys=True,
+                                        separators=(",", ":")) + "\n")
+            base_tar = tmp / "base-flake.tar.gz"
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            cat2 = tmp / "catalog2.tsv"
+            cat2.write_text(cat.read_text()
+                            + f"stale\t1.0\t{stale_out}\n")
+            recipe_doc = json.loads(
+                (ROOT / "s2" / "packages.json").read_text())
+            entry = dict(recipe_doc["packages"]["brotli"])
+            entry.update({
+                "attr": "s2-hello", "origin": "hello",
+                "closureDeps": [], "tools": [],
+                "hostTools": ["patchelf"],
+            })
+            recipe_doc = dict(recipe_doc)
+            recipe_doc["packages"] = {"hello": entry}
+            recipe_path = tmp / "recipe.json"
+            recipe_path.write_text(json.dumps(recipe_doc))
+            out = tmp / "out"
+            report = self.mod.generate(
+                pj, "x86_64", cat2, out, "2026-02-02T00:00:00Z",
+                s2_packages=recipe_path, reuse_flake_tar=base_tar)
+            self.assertEqual(report["s2"]["packages"], 1)
+            # Ahora S2 depende de la entrada base rota: debe fallar cerrado.
+            entry2 = dict(entry, closureDeps=["stale"])
+            recipe_doc["packages"] = {"hello": entry2}
+            recipe_path.write_text(json.dumps(recipe_doc))
+            with self.assertRaises(SystemExit) as ctx:
+                self.mod.generate(
+                    pj, "x86_64", cat2, tmp / "out2",
+                    "2026-02-02T00:00:00Z",
+                    s2_packages=recipe_path, reuse_flake_tar=base_tar)
+            self.assertIn("requerido por S2", str(ctx.exception))
+
     def test_reuse_hash_inputs_ordena_por_hash_no_por_drvpath(self):
         # Dos deps con hashes cuyo orden se invierte respecto a sus drvPath
         # originales (caso real zip/libandroid-support/libbz2).
