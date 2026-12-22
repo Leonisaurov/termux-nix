@@ -1,0 +1,111 @@
+name: m22-pacman
+
+# M22.6: comparación fresca APT vs Pacman (índices firmados) ambas
+# arquitecturas y propuesta de importación selectiva sin copiar repos. No
+# publica ni modifica el catálogo; los artefactos JSON quedan como evidencia.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m22-pacman
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch firmado de fuentes APT/Pacman
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          fetch="$RUNNER_TEMP/fetch-$ARCH"
+          for s in termux-main termux-x11 termux-root termux-glibc termux-tur \
+                   termux-pacman-main termux-pacman-x11 termux-pacman-root \
+                   termux-pacman-glibc termux-pacman-tur; do
+            python3 scripts/repo-sources.py fetch --source "$s" \
+              --arch "$ARCH" --out-dir "$fetch" --include-disabled
+          done
+          echo "FETCH_DIR=$fetch" >> "$GITHUB_ENV"
+      - name: Convertir catálogo APT de referencia
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/multirepo-catalog.py convert \
+            --sources-dir "$FETCH_DIR" --arch "$ARCH" \
+            --source termux-main,termux-x11,termux-root,termux-glibc,termux-tur \
+            --out-dir "$RUNNER_TEMP/catalog-$ARCH"
+          echo "CATALOG_DIR=$RUNNER_TEMP/catalog-$ARCH" >> "$GITHUB_ENV"
+      - name: Comparar e importar selectivamente ausentes
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/m22-pacman-$ARCH"
+          mkdir -p "$out"
+          python3 scripts/pacman-compare.py \
+            --sources-dir "$FETCH_DIR" --arch "$ARCH" \
+            --out "$out/compare-$ARCH.json" \
+            --import-out "$out/import-missing-$ARCH.json" \
+            --from-catalog "$CATALOG_DIR/packages.json"
+          python3 - "$out/compare-$ARCH.json" \
+            "$out/import-missing-$ARCH.json" "$out/summary-$ARCH.json" <<'PY'
+          import json, sys
+          compare = json.load(open(sys.argv[1]))
+          imp = json.load(open(sys.argv[2]))
+          union = compare.get("union") or {}
+          doc = {
+              "schema": 1,
+              "arch": compare.get("arch"),
+              "sources": {
+                  k: {"verified": v.get("verified"), "packages": len(v.get("packages") or {})}
+                  for k, v in (compare.get("sources") or {}).items()
+              },
+              "components": {
+                  k: {
+                      "apt": v.get("apt_count"),
+                      "pacman": v.get("pacman_count"),
+                      "common": v.get("common"),
+                      "apt_only": len(v.get("apt_only") or []),
+                      "pacman_only": v.get("pacman_only") or [],
+                      "real_version_diff": v.get("real_version_diff_count"),
+                      "pacman_newer": v.get("pacman_newer_count"),
+                      "pacman_older": v.get("pacman_older_count"),
+                  }
+                  for k, v in (compare.get("components") or {}).items()
+              },
+              "union": {
+                  "apt_only": len(union.get("apt_only") or []),
+                  "pacman_only": union.get("pacman_only") or [],
+              },
+              "selective_import": imp.get("counts"),
+              "import_packages": sorted((imp.get("packages") or {}).keys()),
+              "all_sources_verified": all(
+                  (v.get("verified") is True)
+                  for v in (compare.get("sources") or {}).values()),
+          }
+          json.dump(doc, open(sys.argv[3], "w"), indent=2, sort_keys=True)
+          open(sys.argv[3], "a").write("\n")
+          print(json.dumps(doc, indent=2, sort_keys=True))
+          if not doc["all_sources_verified"]:
+              raise SystemExit("alguna fuente no quedó verificada")
+          PY
+      - name: Subir evidencia Pacman
+        uses: actions/upload-artifact@v4
+        with:
+          name: m22-pacman-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/m22-pacman-${{ matrix.arch }}/compare-${{ matrix.arch }}.json
+            ${{ runner.temp }}/m22-pacman-${{ matrix.arch }}/import-missing-${{ matrix.arch }}.json
+            ${{ runner.temp }}/m22-pacman-${{ matrix.arch }}/summary-${{ matrix.arch }}.json
+          if-no-files-found: error
