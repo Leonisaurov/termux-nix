@@ -86,11 +86,22 @@ journal_get() {
     sed -n "s/^$1=//p" "$JOURNAL" | tail -n1
 }
 
+is_maint_compat_shim() { # path name
+    [ -f "$1" ] && grep -q "termux-nix maint compat shim: $2" "$1" 2>/dev/null
+}
+
+real_dpkg_present() {
+    [ -x "$PREFIX/bin/dpkg" ] \
+        && ! is_maint_compat_shim "$PREFIX/bin/dpkg" dpkg
+}
+
 manager() {
     if [ -f "$MANAGER_FILE" ]; then
         cat "$MANAGER_FILE"
-    elif [ ! -x "$PREFIX/bin/apt-get" ] && [ ! -x "$PREFIX/bin/dpkg" ]; then
-        # Prefijo del bootstrap (sin APT): el gestor es Nix por construcción.
+    elif [ ! -x "$PREFIX/bin/apt-get" ] && ! real_dpkg_present; then
+        # Prefijo del bootstrap sin APT: el gestor es Nix por construcción.
+        # La fachada acotada `dpkg` (solo consultas, P0.1) no cuenta como
+        # dpkg real: si no, un prefijo Nix sin apt-get se detectaría como apt.
         printf 'nix\n'
     else
         printf 'apt\n'
@@ -887,6 +898,35 @@ restore_alternatives_shim() {
     fi
 }
 
+# Retira/restaura la fachada de mantenimiento P0.1 (py3compile, py3clean,
+# dpkg, dpkg-query) al volver a APT: si había binario previo se devuelve; si
+# no, se retira para no dejar herramientas ajenas al gestor activo.
+restore_maint_shims() {
+    local name pub bak stale
+    for name in py3compile py3clean dpkg dpkg-query; do
+        pub=$PREFIX/bin/$name
+        bak=$pub.pre-termux-nix
+        if [ -f "$pub" ] && grep -q "termux-nix maint compat shim: $name" "$pub" 2>/dev/null; then
+            if [ -e "$bak" ] || [ -L "$bak" ]; then
+                mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+                note "$name previo restaurado"
+            else
+                rm -f "$pub"
+                note "shim $name retirado"
+            fi
+        elif [ -e "$bak" ] || [ -L "$bak" ]; then
+            if [ ! -e "$pub" ] && [ ! -L "$pub" ]; then
+                mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+                note "$name previo restaurado"
+            else
+                stale="$bak.stale.$$"
+                mv -Tf "$bak" "$stale" || true
+                note "aviso: $name actual no es el shim; backup previo conservado en $stale"
+            fi
+        fi
+    done
+}
+
 switch_to_apt() {
     local force=$1 target backup shim_sha current tmp
     [ -f "$JOURNAL" ] || die "no hay ningún switch que revertir"
@@ -904,6 +944,7 @@ switch_to_apt() {
     # restaura el binario previo (si existía) o se retira, para no tapar al
     # de dpkg ni dejar un archivo ajeno al gestor activo.
     restore_alternatives_shim
+    restore_maint_shims
 
     tmp="$target.termux-nix.restore.$$"
     cp -p "$backup" "$tmp"

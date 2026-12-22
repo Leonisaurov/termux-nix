@@ -53,6 +53,10 @@ WRITE_JOURNAL=''
 TOOL_DIR=''
 PYTHON3=''
 PY_HELPER=''
+ACT_STATE_DIR=''
+MAINT_EVENTS=''
+MAINT_PENDING_FILE=''
+MAINT_RETRYING=0
 PROTECTED=()
 INSTALL_TOOLS=0
 TIMING=${TERMUX_NIX_TIMING:-0}
@@ -149,6 +153,14 @@ if [ "$DRY_RUN" -eq 1 ]; then
 fi
 BACKUP_DIR=${BACKUP_DIR:-${JOURNAL%.tsv}.backup}
 TAB=$'\t'
+if [ -n "${TERMUX_NIX_STATE_DIR:-}" ]; then
+    ACT_STATE_DIR=$TERMUX_NIX_STATE_DIR
+else
+    ACT_STATE_DIR=${JOURNAL%/*}
+    [ "$ACT_STATE_DIR" != "$JOURNAL" ] || ACT_STATE_DIR=.
+fi
+MAINT_EVENTS=$ACT_STATE_DIR/maintenance.log.tsv
+MAINT_PENDING_FILE=$ACT_STATE_DIR/maintenance-pending.tsv
 declare -A CONFFILES=()
 
 sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
@@ -1963,6 +1975,112 @@ SHIM
             note "aviso: no se pudo instalar $pub"
         fi
     fi
+    write_maint_shims
+}
+
+# Adaptador nativo de mantenimiento (P0.1): py3compile, py3clean y fachada
+# acotada dpkg/dpkg-query. El helper Python vive en el estado de termux-nix y
+# los shims se instalan en $TOOL_DIR (PATH de mantenimiento) y en $PREFIX/bin
+# (rutas absolutas de los scripts, p.ej. debpython). Los binarios reales
+# previos del prefijo se conservan como *.pre-termux-nix y se restauran al
+# volver a APT. Los shims quedan protegidos de la activación.
+write_maint_shims() {
+    local helper_src='' cand name pub bak tmp
+    local self_dir
+    self_dir=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)
+    for cand in \
+            "$self_dir/termux-nix-maint-compat.py" \
+            "$PREFIX/nix/bin/termux-nix-maint-compat.py" \
+            "$ACT_STATE_DIR/termux-nix-maint-compat.py"; do
+        if [ -f "$cand" ]; then
+            helper_src=$cand
+            break
+        fi
+    done
+    for name in py3compile py3clean dpkg dpkg-query; do
+        case " ${PROTECTED[*]} " in
+            *" $PREFIX/bin/$name "*) ;;
+            *) PROTECTED+=("$PREFIX/bin/$name") ;;
+        esac
+    done
+    if [ -z "$helper_src" ]; then
+        note "aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento"
+        return 0
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        return 0
+    fi
+    mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
+    local helper=$ACT_STATE_DIR/termux-nix-maint-compat.py
+    if ! cmp -s "$helper_src" "$helper" 2>/dev/null; then
+        tmp=$helper.tmp.$$
+        if cp "$helper_src" "$tmp" 2>/dev/null && chmod 755 "$tmp" \
+                && mv -f "$tmp" "$helper" 2>/dev/null; then
+            :
+        else
+            rm -f "$tmp" 2>/dev/null || true
+            note "aviso: no se pudo instalar $helper"
+        fi
+    fi
+    for name in py3compile py3clean dpkg dpkg-query; do
+        tmp=$TOOL_DIR/$name
+        printf '#!/bin/sh\n# termux-nix maint compat shim: %s\n' "$name" > "$tmp"
+        cat >> "$tmp" <<SHIM
+PREFIX=\${PREFIX:-/data/data/com.termux/files/usr}
+export PREFIX
+STATE=\${TERMUX_NIX_STATE_DIR:-\$PREFIX/nix/var/lib/termux-nix}
+export TERMUX_NIX_STATE_DIR="\$STATE"
+export TERMUX_NIX_JOURNAL="\${TERMUX_NIX_JOURNAL:-\$STATE/activation.tsv}"
+export TERMUX_NIX_STORE="\${TERMUX_NIX_STORE:-\$PREFIX/nix/store}"
+HELPER="\$STATE/termux-nix-maint-compat.py"
+if [ ! -f "\$HELPER" ]; then
+    HELPER="\$PREFIX/nix/bin/termux-nix-maint-compat.py"
+fi
+if [ ! -f "\$HELPER" ]; then
+    echo "termux-nix $name: falta el adaptador nativo (\$HELPER)" >&2
+    exit 127
+fi
+PY=''
+for _c in "\$PREFIX/bin/python3" "\${TERMUX_NIX_PYTHON3:-}" /usr/bin/python3; do
+    if [ -n "\$_c" ] && [ -x "\$_c" ]; then PY=\$_c; break; fi
+done
+if [ -z "\$PY" ]; then
+    _c=\$(command -v python3 2>/dev/null || true)
+    [ -n "\$_c" ] && PY=\$_c
+fi
+if [ -z "\$PY" ]; then
+    echo "termux-nix $name: falta python3 para el adaptador nativo" >&2
+    exit 127
+fi
+exec "\$PY" -I -B "\$HELPER" "$name" "\$@"
+SHIM
+        if [ -e "$PREFIX/bin/sh" ] || [ -L "$PREFIX/bin/sh" ]; then
+            sed -i "1s|^#!.*|#!$PREFIX/bin/sh|" "$tmp" 2>/dev/null || true
+        fi
+        chmod 755 "$tmp"
+        pub=$PREFIX/bin/$name
+        bak=$pub.pre-termux-nix
+        mkdir -p "$PREFIX/bin" 2>/dev/null || true
+        if { [ -e "$pub" ] || [ -L "$pub" ]; } \
+                && ! grep -q "termux-nix maint compat shim: $name" "$pub" 2>/dev/null \
+                && [ ! -e "$bak" ] && [ ! -L "$bak" ]; then
+            if [ -L "$pub" ]; then
+                ln -s "$(readlink "$pub")" "$bak" 2>/dev/null || true
+            else
+                cp -p "$pub" "$bak" 2>/dev/null || true
+            fi
+            note "$name previo conservado en $bak"
+        fi
+        tmp=$PREFIX/bin/.$name.$$
+        if cp "$TOOL_DIR/$name" "$tmp" 2>/dev/null \
+                && chmod 755 "$tmp" \
+                && mv -Tf "$tmp" "$pub" 2>/dev/null; then
+            :
+        else
+            rm -f "$tmp" 2>/dev/null || true
+            note "aviso: no se pudo instalar $pub"
+        fi
+    done
 }
 
 is_protected() { # path: nunca se toca (p.ej. el shim bin/pkg de termux-nix)
@@ -2232,6 +2350,184 @@ journal_targets() { # file: "paquete<TAB>target real" de los enlaces del journal
     done < "$file"
 }
 
+# --- Mantenimiento P0.1: registro, pendientes y fallos enmascarados -------
+# Estado persistente (junto al journal de activación, $PREFIX/nix/var/lib/
+# termux-nix en producción):
+#   maintenance.log.tsv     eventos append-only (ok/failed/pending)
+#   maintenance-pending.tsv scripts opcionales fallidos o migrados de M21,
+#                           reintentados de forma idempotente
+maint_pkg_name() { # pkgdir
+    local meta=$1/nix-support/termux-meta name=''
+    if [ -f "$meta" ]; then
+        name=$(sed -n 's/^pkg=//p' "$meta" 2>/dev/null | head -1 || true)
+    fi
+    if [ -z "$name" ]; then
+        name=$(basename "$1")
+    fi
+    printf '%s\n' "$name"
+}
+
+maint_sha() { # file
+    if [ -f "$1" ] && command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" 2>/dev/null | cut -d' ' -f1
+    else
+        printf '%s\n' '-'
+    fi
+}
+
+maint_record() { # status pkg pkgdir script phase version sha
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ "$SKIP_MAINT" -eq 0 ] || return 0
+    mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
+    if [ ! -f "$MAINT_EVENTS" ]; then
+        printf 'time\tstatus\tpackage\tpackage_dir\tscript\tphase\tversion\tscript_sha256\n' > "$MAINT_EVENTS" 2>/dev/null || true
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || printf now)" \
+        "$1" "$2" "$3" "$4" "$5" "$6" "$7" >> "$MAINT_EVENTS" 2>/dev/null || true
+}
+
+maint_pending_add() { # pkg pkgdir script phase version sha
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ "$SKIP_MAINT" -eq 0 ] || return 0
+    mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
+    local tmp=${MAINT_PENDING_FILE}.tmp.$$ line p d s ph v sh
+    local header=$'pkg\tpackage_dir\tscript\tphase\tversion\tsha256'
+    printf '%s\n' "$header" > "$tmp" 2>/dev/null || return 0
+    if [ -f "$MAINT_PENDING_FILE" ]; then
+        while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            [ "$line" = "$header" ] && continue
+            IFS=$TAB read -r p d s ph v sh <<< "$line"
+            if [ "$d" = "$2" ] && [ "$s" = "$3" ] && [ "$ph" = "$4" ]; then
+                continue
+            fi
+            printf '%s\n' "$line" >> "$tmp"
+        done < "$MAINT_PENDING_FILE"
+    fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$1" "$2" "$3" "$4" "$5" "$6" >> "$tmp"
+    mv -f "$tmp" "$MAINT_PENDING_FILE" 2>/dev/null || rm -f "$tmp"
+}
+
+maint_pending_remove() { # pkgdir script phase
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ -f "$MAINT_PENDING_FILE" ] || return 0
+    local tmp=${MAINT_PENDING_FILE}.tmp.$$ line p d s ph v sh
+    local header=$'pkg\tpackage_dir\tscript\tphase\tversion\tsha256'
+    printf '%s\n' "$header" > "$tmp" 2>/dev/null || return 0
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        [ "$line" = "$header" ] && continue
+        IFS=$TAB read -r p d s ph v sh <<< "$line"
+        if [ "$d" = "$1" ] && [ "$s" = "$2" ] && [ "$ph" = "$3" ]; then
+            continue
+        fi
+        printf '%s\n' "$line" >> "$tmp"
+    done < "$MAINT_PENDING_FILE"
+    mv -f "$tmp" "$MAINT_PENDING_FILE" 2>/dev/null || rm -f "$tmp"
+}
+
+maint_pending_snapshot() {
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ "$SKIP_MAINT" -eq 0 ] || return 0
+    [ -n "$TOOL_DIR" ] || return 0
+    if [ -f "$MAINT_PENDING_FILE" ]; then
+        cp -p "$MAINT_PENDING_FILE" "$TOOL_DIR/maint-pending.before" 2>/dev/null || true
+    else
+        : > "$TOOL_DIR/maint-pending.before"
+    fi
+}
+
+# Un script que sale 0 pero imprime un traceback/error fatal deja el
+# mantenimiento a medias (caso real: postinst de python salía 0 tras el
+# traceback de debpython/dpkg). Es un fallo, no un éxito.
+maint_output_has_error() { # file
+    [ -f "$1" ] || return 1
+    grep -Eq 'Traceback \(most recent call last\):|^dpkg: error|^dpkg: |cannot determine system package manager|cannot get content of|Fatal Python error|Segmentation fault|termux-nix (py3compile|py3clean|dpkg|dpkg-query): (error|no se|paquete|destino|falta)' "$1" 2>/dev/null
+}
+
+# Migración de instalaciones M21: la primera vez que el motor nuevo ve una
+# activación existente, los postinst que dependen de py3compile/py3clean/
+# dpkg/apt se marcan como pendientes para reintentarlos idempotentemente
+# con el adaptador nativo (sin tocar el store).
+maint_migrate_legacy() {
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ "$SKIP_MAINT" -eq 0 ] || return 0
+    local marker=$ACT_STATE_DIR/maintenance.migrated
+    [ -f "$marker" ] && return 0
+    mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
+    if [ -f "$JOURNAL" ]; then
+        local store cstore kind path source sha backup post pkg meta ver xsha
+        local -A seen=()
+        store=$(store_dir)
+        cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+        local real
+        while IFS=$TAB read -r kind path source sha backup; do
+            case "$kind" in
+                symlink|relink|present|conffile-new|conffile-replaced) ;;
+                *) continue ;;
+            esac
+            case "$source" in
+                b64:*|f:*) continue ;;
+            esac
+            real=$(readlink -f "$source" 2>/dev/null || printf '%s\n' "$source")
+            package_dir_set "$real" "" "$store" "$cstore"
+            [ -n "$PACKAGE_DIR" ] || continue
+            [ -z "${seen[$PACKAGE_DIR]+x}" ] || continue
+            seen[$PACKAGE_DIR]=1
+            post=$PACKAGE_DIR/nix-support/control/postinst
+            [ -f "$post" ] || continue
+            if grep -Eq 'py3compile|py3clean|debpython|/dpkg|dpkg -L|dpkg-query' "$post" 2>/dev/null; then
+                pkg=$(maint_pkg_name "$PACKAGE_DIR")
+                meta=$PACKAGE_DIR/nix-support/termux-meta
+                ver=''
+                [ -f "$meta" ] && ver=$(sed -n 's/^version=//p' "$meta" 2>/dev/null | head -1 || true)
+                xsha=$(maint_sha "$post")
+                maint_pending_add "$pkg" "$PACKAGE_DIR" postinst configure "$ver" "$xsha"
+            fi
+        done < "$JOURNAL"
+        if [ -s "$MAINT_PENDING_FILE" ]; then
+            note "mantenimiento M21: scripts compatibles marcados pendientes para reintento idempotente"
+        fi
+    fi
+    : > "$marker" 2>/dev/null || true
+}
+
+maint_retry_pending() {
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ "$SKIP_MAINT" -eq 0 ] || return 0
+    local src=$MAINT_PENDING_FILE
+    if [ -n "$TOOL_DIR" ] && [ -f "$TOOL_DIR/maint-pending.before" ]; then
+        src=$TOOL_DIR/maint-pending.before
+    fi
+    [ -s "$src" ] || return 0
+    local line p pkgdir script phase version sha cur
+    while IFS= read -r line; do
+        case "$line" in
+            pkg$TAB*) continue ;;
+        esac
+        IFS=$TAB read -r p pkgdir script phase version sha <<< "$line"
+        [ -n "$pkgdir" ] && [ -n "$script" ] && [ -n "$phase" ] || continue
+        if [ ! -d "$pkgdir" ] \
+                || [ ! -f "$pkgdir/nix-support/control/$script" ]; then
+            maint_pending_remove "$pkgdir" "$script" "$phase"
+            continue
+        fi
+        cur=$(maint_sha "$pkgdir/nix-support/control/$script")
+        if [ "$sha" != '-' ] && [ "$cur" != "$sha" ]; then
+            # El paquete cambió: la ejecución normal de la transacción se
+            # encarga; el pendiente viejo ya no aplica.
+            maint_pending_remove "$pkgdir" "$script" "$phase"
+            continue
+        fi
+        note "mantenimiento pendiente: reintento de $script de $(basename "$pkgdir") ($phase)"
+        MAINT_RETRYING=1
+        run_maint "$pkgdir" "$script" "$phase" 0
+        MAINT_RETRYING=0
+    done < "$src"
+}
+
 run_maint() { # pkgdir script phase required
     local pkgdir=$1 script=$2 phase=$3 required=${4:-0} f shebang interp
     local -a words=()
@@ -2278,17 +2574,62 @@ run_maint() { # pkgdir script phase required
     [ -f "$meta" ] && march=$(sed -n 's/^arch=//p' "$meta" | head -1)
     # PATH del paquete que aporta el script, no de la generación agregada:
     # en rollback no hay generación y en un delta los paquetes son de A o B.
-    # $TOOL_DIR trae el shim update-alternatives para los postinst.
-    if ! "${wrap[@]}" env PREFIX="$PREFIX" DPKG_ROOT='' \
-            DPKG_MAINTSCRIPT_PACKAGE="$(basename "$pkgdir")" \
-            DPKG_MAINTSCRIPT_NAME="$script" \
-            DPKG_MAINTSCRIPT_ARCH="${march:-${ARCH:-}}" \
-            PATH="$pkgdir/bin:$TOOL_DIR:$PREFIX/bin:/system/bin" \
-            "$interp" "$f" "$phase" "$version" < /dev/null; then
+    # $TOOL_DIR trae los shims update-alternatives y de mantenimiento P0.1.
+    # La salida se captura para detectar fallos enmascarados (scripts que
+    # salen 0 tras un traceback, caso real del postinst de Python con
+    # debpython/dpkg): sin esto la activación se registraba como exitosa.
+    local out rc=0 masked=0 status=ok pkg pver psha maint_py
+    pkg=$(maint_pkg_name "$pkgdir")
+    psha=$(maint_sha "$f")
+    maint_py=$(command -v python3 2>/dev/null || true)
+    out=$TOOL_DIR/maint-out.$script.$$
+    : > "$out" 2>/dev/null || out=/dev/null
+    if "${wrap[@]}" env PREFIX="$PREFIX" DPKG_ROOT='' \
+        DPKG_MAINTSCRIPT_PACKAGE="$(basename "$pkgdir")" \
+        DPKG_MAINTSCRIPT_NAME="$script" \
+        DPKG_MAINTSCRIPT_ARCH="${march:-${ARCH:-}}" \
+        TERMUX_NIX_STATE_DIR="$ACT_STATE_DIR" \
+        TERMUX_NIX_JOURNAL="$JOURNAL" \
+        TERMUX_NIX_PROFILE="${TERMUX_NIX_PROFILE:-$PREFIX/nix/var/nix/profiles/default}" \
+        TERMUX_NIX_STORE="$(store_dir)" \
+        TERMUX_NIX_PYTHON3="$maint_py" \
+        TERMUX_NIX_MAINT_PACKAGE_DIR="$pkgdir" \
+        PATH="$pkgdir/bin:$TOOL_DIR:$PREFIX/bin:/system/bin" \
+        "$interp" "$f" "$phase" "$version" > "$out" 2>&1 < /dev/null; then
+        rc=0
+    else
+        rc=$?
+    fi
+    if [ "$out" != /dev/null ] && [ -s "$out" ]; then
+        cat "$out" >&2
+    fi
+    if [ "$rc" -ne 0 ]; then
+        status=failed
+    elif maint_output_has_error "$out"; then
+        masked=1
+        status=failed-masked
+    fi
+    [ "$out" = /dev/null ] || rm -f "$out" 2>/dev/null || true
+    pver=$version
+    if [ "$status" = ok ]; then
+        maint_record ok "$pkg" "$pkgdir" "$script" "$phase" "$pver" "$psha"
+        maint_pending_remove "$pkgdir" "$script" "$phase"
+    else
+        maint_record "$status" "$pkg" "$pkgdir" "$script" "$phase" "$pver" "$psha"
         if [ "$required" -eq 1 ]; then
+            if [ "$masked" -eq 1 ]; then
+                note "error enmascarado en $script de $(basename "$pkgdir") ($phase): salida de error con código 0"
+            fi
             die "falló $script de $(basename "$pkgdir") ($phase)"
         fi
-        note "aviso: $script de $(basename "$pkgdir") falló; se continúa"
+        # Mantenimiento opcional: se registra para reintento idempotente en
+        # la siguiente transacción (o tras migrar una instalación M21).
+        maint_pending_add "$pkg" "$pkgdir" "$script" "$phase" "$pver" "$psha"
+        if [ "$masked" -eq 1 ]; then
+            note "aviso: $script de $(basename "$pkgdir") ($phase) terminó 0 con errores en su salida; se continúa y queda pendiente (${status})"
+        else
+            note "aviso: $script de $(basename "$pkgdir") falló; se continúa y queda pendiente"
+        fi
     fi
     fault_point after-maint-script
 }
@@ -2487,6 +2828,12 @@ activate() {
         die "hay una activación activa en $JOURNAL; usa --upgrade-from o --revert"
     fi
     mkdir -p "$(dirname "$JOURNAL")"
+    if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_MAINT" -eq 0 ] \
+            && [ -f "$JOURNAL" ]; then
+        maint_migrate_legacy
+        maint_pending_snapshot
+        maint_retry_pending
+    fi
     if [ -f "$JOURNAL" ]; then
         apply_delta
         return 0

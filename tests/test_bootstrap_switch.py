@@ -212,6 +212,33 @@ class SwitchTests(ScriptTest):
         out = self.run_script(TERMUX_NIX, "status").stdout
         self.assertIn("gestor:   nix", out)
 
+    def test_manager_ignora_fachada_dpkg_de_mantenimiento(self):
+        # P0.1: la fachada acotada dpkg/dpkg-query en $PREFIX/bin no debe
+        # hacer que un prefijo Nix sin apt-get se detecte como apt.
+        for name in ("dpkg", "dpkg-query"):
+            p = self.prefix / "bin" / name
+            p.write_text(f"#!/bin/sh\n# termux-nix maint compat shim: {name}\nexit 0\n")
+            p.chmod(0o755)
+        out = self.run_script(TERMUX_NIX, "status").stdout
+        self.assertIn("gestor:   nix", out)
+
+    def test_switch_to_apt_restaura_shims_de_mantenimiento(self):
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        bindir = self.prefix / "bin"
+        original = "#!/bin/sh\necho dpkg-original\n"
+        (bindir / "dpkg.pre-termux-nix").write_text(original)
+        (bindir / "dpkg.pre-termux-nix").chmod(0o755)
+        (bindir / "dpkg").write_text(
+            "#!/bin/sh\n# termux-nix maint compat shim: dpkg\nexit 0\n")
+        (bindir / "dpkg").chmod(0o755)
+        (bindir / "py3compile").write_text(
+            "#!/bin/sh\n# termux-nix maint compat shim: py3compile\nexit 0\n")
+        (bindir / "py3compile").chmod(0o755)
+        self.run_script(TERMUX_NIX, "switch", "--to", "apt")
+        self.assertEqual((bindir / "dpkg").read_text(), original)
+        self.assertFalse((bindir / "dpkg.pre-termux-nix").exists())
+        self.assertFalse((bindir / "py3compile").exists())
+
     def test_switch_to_nix_and_back_restores_pkg(self):
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
         self.assertIn('exec "$TN" pkg', self.pkg.read_text())

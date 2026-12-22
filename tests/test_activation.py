@@ -1615,6 +1615,157 @@ class MaintenanceTests(ActivationBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("postinst pkg1 configure", log.read_text())
 
+    # --- P0.1: adaptador nativo de mantenimiento y registro pendiente -------
+    def test_py3compile_native_compila_en_prefijo_y_no_en_store(self):
+        pkg = self.package("pypkg-1.0", {
+            "lib/python3.14/mod.py": "valor = 42\n",
+            "bin/py3compile": "#!/bin/sh\nexit 0\n",
+        }, {
+            "postinst": ("#!/bin/sh\n"
+                         "LD_PRELOAD='' \"$PREFIX/bin/py3compile\" -p pypkg || exit 1\n"
+                         "dpkg -L pypkg > \"$PREFIX/pypkg.list\" || exit 1\n"),
+            "prerm": ("#!/bin/sh\n"
+                      "[ \"$1\" = remove ] && py3clean -p pypkg || true\n"),
+        })
+        self.meta(pkg, name="pypkg", version="1.0")
+        gen = self.generation_of("gen-a", [pkg])
+        result = self.run_engine(gen)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pycache = self.prefix / "lib/python3.14/__pycache__"
+        compiled = list(pycache.glob("mod.*.pyc"))
+        self.assertEqual(len(compiled), 1, result.stderr)
+        self.assertFalse(list(pkg.rglob("*.pyc")),
+                         "el store del paquete no debe recibir bytecode")
+        listing = (self.prefix / "pypkg.list").read_text()
+        self.assertIn(str(self.prefix / "lib/python3.14/mod.py"), listing)
+        state = self.base
+        log = (state / "maintenance.compat.tsv").read_text()
+        self.assertIn("py3compile", log)
+        self.assertIn("pypkg", log)
+        # El rollback ejecuta prerm remove antes de retirar y py3clean limpia
+        # el bytecode generado en el prefijo.
+        self.run_engine(rollback=True)
+        self.assertFalse(list(pycache.glob("mod.*.pyc")) if pycache.exists()
+                         else [])
+
+    def test_fallo_enmascarado_en_mantenimiento_obligatorio_aborta(self):
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "echo 'Traceback (most recent call last):' >&2\n"
+                         "echo '  File \"debpython/files.py\", line 9' >&2\n"
+                         "exit 0\n"),
+        })
+        gen = self.generation_of("gen-a", [pkg])
+        result = self.run_engine(gen, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("falló postinst", result.stderr)
+        self.assertIn("error enmascarado", result.stderr)
+        self.assertFalse((self.prefix / "bin/tool").exists())
+        self.assertFalse(self.journal.exists())
+        log = (self.base / "maintenance.log.tsv").read_text()
+        self.assertIn("failed-masked", log)
+        self.assertTrue(list(self.base.glob("activation.tsv.failed")))
+
+    def test_fallo_opcional_enmascarado_queda_pendiente_y_se_reintenta(self):
+        pkg_a = self.package("pkgA", {"bin/a": "a"}, {})
+        self.meta(pkg_a, name="pkga", version="1.0")
+        gen_a = self.generation_of("gen-a", [pkg_a])
+        self.run_engine(gen_a)
+
+        marker = self.prefix / "fix.marker"
+        retry_log = self.base / "retry.log"
+        pkg_b_post = ("#!/bin/sh\n"
+                      "if [ ! -f \"$PREFIX/fix.marker\" ]; then\n"
+                      "  echo 'Traceback (most recent call last):' >&2\n"
+                      "  exit 0\n"
+                      "fi\n"
+                      f"echo retried >> {retry_log}\n")
+        pkg_b = self.package("pkgB", {"bin/b": "b"}, {
+            "postinst": pkg_b_post,
+        })
+        self.meta(pkg_b, name="pkgb", version="2.0")
+        gen_b = self.generation_of("gen-b", [pkg_b])
+        result = self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        self.assertIn("se continúa y queda pendiente", result.stderr)
+        pending = self.base / "maintenance-pending.tsv"
+        self.assertTrue(pending.exists())
+        self.assertIn(str(pkg_b), pending.read_text())
+        self.assertIn("failed-masked",
+                      (self.base / "maintenance.log.tsv").read_text())
+        # Siguiente transacción: el pendiente se reintenta idempotentemente.
+        marker.write_text("ok\n")
+        pkg_c = self.package("pkgC", {"bin/c": "c"}, {})
+        self.meta(pkg_c, name="pkgc", version="1.0")
+        gen_c = self.generation_of("gen-c", [pkg_c])
+        result = self.run_engine(gen_c, "--upgrade-from", str(gen_b))
+        self.assertIn("reintento de postinst", result.stderr)
+        self.assertEqual(retry_log.read_text().strip(), "retried")
+        rest = pending.read_text().splitlines()
+        self.assertEqual(len(rest), 1)  # solo cabecera
+        self.assertIn("ok\tpkgb", (self.base / "maintenance.log.tsv").read_text())
+
+    def test_migracion_m21_marca_pendiente_y_reintenta(self):
+        # Simula instalación M21: journal/capa A ya activos y sin migrar; el
+        # postinst depende de py3compile (marcador en comentario) y debe
+        # reintentarse de forma idempotente en la siguiente transacción.
+        log = self.base / "m21.log"
+        pkg = self.package("pyold", {"bin/old": "x"}, {
+            "postinst": ("#!/bin/sh\n"
+                         "# usa py3compile -p pyold\n"
+                         f"echo run >> {log}\n"),
+        })
+        self.meta(pkg, name="pyold", version="1.0")
+        gen_a = self.generation_of("gen-a", [pkg])
+        self.run_engine(gen_a)
+        self.assertEqual(log.read_text().splitlines(), ["run"])
+
+        # Retrocede el estado como si viniera de M21: sin log de pendientes
+        # ni marca de migración (el journal y el prefijo se conservan).
+        marker = self.base / "maintenance.migrated"
+        if marker.exists():
+            marker.unlink()
+        pending = self.base / "maintenance-pending.tsv"
+        if pending.exists():
+            pending.unlink()
+        pkg2 = self.package("new", {"bin/new": "y"}, {})
+        self.meta(pkg2, name="new", version="1.0")
+        gen_b = self.generation_of("gen-b", [pkg2])
+        result = self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        self.assertIn("marcados pendientes", result.stderr)
+        self.assertIn("reintento de postinst", result.stderr)
+        self.assertEqual(log.read_text().splitlines(), ["run", "run"])
+        self.assertEqual(len(pending.read_text().splitlines()), 1)
+
+    def test_fachada_dpkg_errores_explicitos_y_sin_db_ficticia(self):
+        out = self.base / "facade.txt"
+        pkg = self.package("pkg1", {"bin/tool": "x"}, {
+            "postinst": (
+                "#!/bin/sh\n"
+                "dpkg -s pkg1 >/dev/null || exit 11\n"
+                "dpkg -W -f='${Package} ${Version}\\n' pkg1 > " + str(out) + " || exit 12\n"
+                "if dpkg -L noexiste >/dev/null 2>&1; then exit 13; fi\n"
+                "if dpkg --purge pkg1 >/dev/null 2>&1; then exit 14; fi\n"
+                "if dpkg -L noexiste 2>/dev/null; then exit 15; fi\n"
+                "dpkg --print-architecture > " + str(out) + ".arch || exit 16\n"
+            ),
+        })
+        self.meta(pkg, name="pkg1", version="7.3")
+        gen = self.generation_of("gen-a", [pkg])
+        result = self.run_engine(gen)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(out.read_text().strip(), "pkg1 7.3")
+        self.assertTrue((self.base / "facade.txt.arch").read_text().strip())
+        # Sin base dpkg ficticia
+        self.assertFalse((self.prefix / "var/lib/dpkg").exists())
+        # La facada no debe confundir manager(): sin apt-get ni dpkg real,
+        # aunque exista $PREFIX/bin/dpkg (shim), el gestor es nix.
+        env = {**os.environ, "PREFIX": str(self.prefix),
+               "NIX_ROOT": str(self.prefix / "nix")}
+        nix = ROOT / "scripts" / "termux-nix"
+        st = subprocess.run(["bash", str(nix), "status"], env=env,
+                            capture_output=True, text=True, check=False)
+        self.assertIn("gestor:   nix", st.stdout, st.stderr)
+
 
 class FastPathTests(unittest.TestCase):
     """Equivalencia fast path (python3) vs fallback bash puro."""

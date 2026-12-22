@@ -108,3 +108,17 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
 3. P1 x86_64 AVD y aarch64 MicroVM para los artefactos publicados; solo
    entonces `verified: true` con binding.
 4. M22.3/M22.4 desde flake publicado.
+
+### P0.1 — mantenimiento Python/dpkg (sesión 31)
+
+- **Implementado**: adaptador nativo `scripts/termux-nix-maint-compat.py`
+  (py3compile/py3clean sobre `$PREFIX`, fachada dpkg/dpkg-query de solo
+  lectura con errores explícitos y delegación a `*.pre-termux-nix`, sin DB
+  dpkg ficticia); shims en `termux-nix-activate` con detección de errores
+  enmascarados, registro `maintenance.log.tsv`, pendientes opcionales,
+  migración M21 y reintento idempotente; `manager()` ignora la fachada;
+  `switch_to_apt` restaura shims; `scripts/audit-maintenance.py` offline;
+  empaquetado en bootstrap.
+- **Pruebas**: 160 tests locales OK; `py_compile`/`bash -n` OK.
+- **Siguiente**: P0.2 (cierre/conflictos y rollback perfil+prefijo) y P0.3
+  (bootstrap prepare/rollback/exchange).

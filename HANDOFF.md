@@ -1320,3 +1320,18 @@ guía web: `site/index.html`
 - **Siguiente**: commit M22.1; ampliar `s2/packages.json` con el lote
   autónomo multi-familia y validar en CI (`s2-package.yml` x86_64+aarch64);
   P1 por artefacto en AVD/MicroVM. B6 sigue desconectado.
+
+### M22 P0.1 (sesión 31): mantenimiento Python/dpkg nativo
+
+- **Implementado**: `scripts/termux-nix-maint-compat.py` (py3compile/py3clean
+  en prefijo sin tocar store; fachada dpkg/dpkg-query solo lectura sin DB
+  ficticia), shims y detección de fallos enmascarados en
+  `scripts/termux-nix-activate` con `maintenance.log.tsv`,
+  `maintenance-pending.tsv`, migración M21 y reintento idempotente;
+  `scripts/termux-nix` ignora la fachada en `manager()` y la restaura al
+  volver a APT; `scripts/audit-maintenance.py`; empaquetado en bootstrap.
+- **Pruebas**: 160 tests OK (`test_audit_maintenance`, `test_activation`,
+  `test_bootstrap_switch`, `test_native_ux`); `py_compile` y `bash -n` OK.
+- **Pendiente**: P0.2 (conflictos cierre/prefijo y rollback coherente), P0.3
+  (bootstrap prepare/rollback/exchange), P0.4 (gate fresco CI) y release
+  `v0.3.1-m21`; después retomar P1/M22.3–M22.7.

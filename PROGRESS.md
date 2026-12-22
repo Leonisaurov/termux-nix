@@ -4085,3 +4085,33 @@ remoto (`result/bin/hello`) funcionan.
   404→preserve→reintento→publish, TTL/confirmaciones, no-op real.
 - **Diario**: `docs/M22-ROADMAP.md` (checkpoint 0 y matriz de gates).
 - **Siguiente**: commit; recetas S2 del lote multi-familia; CI S2 y P1.
+
+### M22 P0.1 (sesión 31): mantenimiento nativo de Python/dpkg
+
+- **Implementado**:
+  - `scripts/termux-nix-maint-compat.py`: adaptador nativo
+    `py3compile`/`py3clean` (compila/limpia bytecode en `$PREFIX`, nunca en
+    store) y fachada `dpkg`/`dpkg-query` de solo lectura (`-L`, `-S`, `-s`,
+    `-W`, `-l`, `--print-architecture`) con errores explícitos, delegación a
+    `*.pre-termux-nix` y sin DB ficticia; inventario desde
+    `TERMUX_NIX_MAINT_PACKAGE_DIR`, perfil, journal y store; registro en
+    `$STATE_DIR/maintenance.compat.tsv`.
+  - `scripts/termux-nix-activate`: shims protegidos en `$TOOL_DIR` y
+    `$PREFIX/bin` (backup `.pre-termux-nix`), captura de salida y detección
+    de errores enmascarados (`Traceback`, `dpkg: error`), `maintenance.log.tsv`,
+    obligatorio falla con rollback, opcional queda en
+    `maintenance-pending.tsv`, migración de M21 y reintento idempotente antes
+    de cada transacción.
+  - `scripts/termux-nix::manager()` ignora la fachada `dpkg`;
+    `switch_to_apt` restaura/retira shims.
+  - `scripts/audit-maintenance.py`: auditoría offline de
+    `nix-support/control/*` en 4 clases con `--json`, `--journal`, `--out`,
+    `--fail-on`.
+  - `scripts/build-bootstrap.sh` y `scripts/nix-bootstrap-init` empaquetan el
+    adaptador.
+- **Pruebas locales**: `tests.test_audit_maintenance`,
+  `tests.test_activation`, `tests.test_bootstrap_switch`,
+  `tests.test_native_ux` = 160 OK; `py_compile` y `bash -n` OK.
+- **Limitación**: auditoría masiva offline del catálogo pendiente de store/NAR
+  completo; shellcheck se valida en CI `lint`.
+- **Siguiente**: P0.2 resolución común de cierre/conflictos; P0.3 bootstrap.
