@@ -98,7 +98,7 @@ class M22DeclarativeStaticTests(unittest.TestCase):
         text = (ROOT / "examples" / "m22" / "external-cjson" / "flake.nix").read_text()
         src = (ROOT / "examples" / "m22" / "external-cjson" / "jsontest.c").read_text()
         self.assertIn("DaveGamble/cJSON/archive/refs/tags/v1.7.18.tar.gz", text)
-        self.assertIn("03aa806844a03442c00769b83e99970be70fbef03735ff898f4811dd03b9f5ee5", text)
+        self.assertIn("3aa806844a03442c00769b83e99970be70fbef03735ff898f4811dd03b9f5ee5", text)
         self.assertIn("tp.fetchurl", text)
         self.assertIn("termuxpkgsBySystem", text)
         self.assertIn("cJSON_Parse", src)

@@ -236,15 +236,24 @@ run_app_binary() { # label bin pattern
 
 build_project() { # dir attr outvar pattern label
     local dir=$1 attr=$2 var=$3 pat=$4 label=$5 build_log="$work/build-$5.log"
-    local out=""
-    if timeout -k 15 1800 nix build --no-link --print-out-paths \
-            "path:$dir#$attr" > "$work/out-$label.txt" 2> "$build_log"; then
-        out=$(tail -n 1 "$work/out-$label.txt" | tr -d '\r')
-    fi
+    local out="" attempt
+    for attempt in 1 2 3; do
+        : > "$work/out-$label.txt"
+        if timeout -k 15 1800 nix build --no-link --print-out-paths \
+                "path:$dir#$attr" > "$work/out-$label.txt" 2> "$build_log"; then
+            out=$(tail -n 1 "$work/out-$label.txt" | tr -d '\r')
+            break
+        fi
+        if [ "$attempt" -lt 3 ] && grep -Eqi 'timed out|Timeout was reached|could not download|cannot build.*network|failed to download' "$build_log"; then
+            echo "aviso: fallo transitorio de red en $label (intento $attempt); reintentando" >&2
+            sleep $((attempt * 5))
+            continue
+        fi
+        break
+    done
     if [ -z "$out" ] || [ ! -x "$out/bin/${6:-zdemo}" ]; then
         bad "$label: nix build falló o sin binario"
         tail -n 25 "$build_log" || true
-        printf '' > /dev/null
         return 1
     fi
     ok "$label: nix build -> $out"
