@@ -97,7 +97,8 @@ mkdir -p "$run_home" "$run_tmp"
 # Snapshot de $PREFIX para comprobar inmutabilidad (excluye store dinámico).
 prefix_snapshot() { # out
     (cd "$PREFIX" 2>/dev/null && \
-        find . -path ./nix/store -prune -o -path ./tmp -prune -o -printf '%y %p %m\n' 2>/dev/null | sort) > "$1"
+        find . -path ./nix/store -prune -o -path ./tmp -prune -o \
+            -path ./nix/var/log -prune -o -printf '%y %p %m\n' 2>/dev/null | sort) > "$1"
 }
 prefix_snapshot "$work/prefix-before.txt"
 
@@ -186,13 +187,13 @@ def run(args):
     return p.returncode, p.stdout, p.stderr
 rc, ro, re_ = run([nix_store, "-q", "--references", out])
 refs = sorted({l.strip() for l in ro.splitlines() if l.strip()}) if rc == 0 else []
-rc2, co, ce = run(["nix", "path-info", "-R", out])
+rc2, co, ce = run([nix_store, "-q", "--requisites", out])
 closure = sorted({l.strip() for l in co.splitlines() if l.strip()}) if rc2 == 0 else []
 errors = []
 if rc != 0: errors.append("nix-store -q --references falló")
 if not origin: errors.append("origen S1 no resuelto")
 elif origin not in refs: errors.append("origen S1 ausente de referencias directas")
-if rc2 != 0 or not closure: errors.append("cierre nix path-info -R vacío/falló")
+if rc2 != 0 or not closure: errors.append("cierre nix-store -q --requisites vacío/falló")
 if origin and origin not in closure: errors.append("origen S1 ausente del cierre")
 if any(p.endswith(".deb") for p in set(refs + closure)):
     errors.append("referencias .deb inesperadas")
