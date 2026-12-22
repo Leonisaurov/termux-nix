@@ -1,0 +1,166 @@
+name: promote-release
+
+# Promociona un release existente a estable copiando sus assets byte a byte
+# (sin reconstruirlos ni descargarlos en la máquina del operador). Verifica
+# hashes, tamaños, firmas y que el commit de destino coincide con el origen;
+# conserva intacto el release original (p. ej. el candidato RC).
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: 'Release de origen (p. ej. v0.3.0-m21-rc2)'
+        required: true
+      target_tag:
+        description: 'Tag estable de destino (p. ej. v0.3.0-m21)'
+        required: true
+      target_commit:
+        description: 'Commit del release de origen que debe apuntar el tag destino'
+        required: true
+      title:
+        description: 'Título del release estable'
+        required: true
+      body_file:
+        description: 'Ruta versionada con las notas del release'
+        required: true
+
+concurrency:
+  group: promote-release-${{ inputs.target_tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      SOURCE: ${{ inputs.source_tag }}
+      TARGET: ${{ inputs.target_tag }}
+      COMMIT: ${{ inputs.target_commit }}
+      TITLE: ${{ inputs.title }}
+      BODY_FILE: ${{ inputs.body_file }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar origen, destino y notas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [ "$SOURCE" != "$TARGET" ] || { echo "FAIL: origen y destino iguales" >&2; exit 1; }
+          [ -f "$BODY_FILE" ] || { echo "FAIL: no existe $BODY_FILE" >&2; exit 1; }
+          git rev-parse --verify "$COMMIT^{commit}" >/dev/null
+          if gh release view "$TARGET" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "FAIL: el release destino ya existe: $TARGET" >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/$TARGET" >/dev/null 2>&1; then
+            echo "FAIL: el tag destino ya existe: $TARGET" >&2
+            exit 1
+          fi
+          src_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE")
+          src_commit=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_commitish"])')
+          src_pre=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["prerelease"]).lower())')
+          [ "$src_commit" = "$COMMIT" ] || {
+            echo "FAIL: target_commit=$COMMIT no coincide con $SOURCE ($src_commit)" >&2
+            exit 1
+          }
+          [ "$src_pre" = "true" ] || { echo "FAIL: $SOURCE no es prerelease" >&2; exit 1; }
+
+      - name: Descargar y verificar assets del origen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/source-assets"
+          mkdir -p "$src"
+          gh release download "$SOURCE" --repo "$GITHUB_REPOSITORY" --dir "$src"
+          for arch in x86_64 aarch64; do
+            tar="$src/bootstrap-$arch.tar.gz"
+            sha="$tar.sha256"
+            man="$tar.json"
+            sig="$tar.json.sig"
+            for f in "$tar" "$sha" "$man" "$sig"; do
+              [ -f "$f" ] || { echo "FAIL: asset ausente en $SOURCE: $f" >&2; exit 1; }
+            done
+            expected=$(awk '{print $1; exit}' "$sha")
+            actual=$(sha256sum "$tar" | awk '{print $1}')
+            [ "$expected" = "$actual" ] || {
+              echo "FAIL: sha256 de $(basename "$tar") no coincide con .sha256" >&2
+              exit 1
+            }
+            python3 - "$man" "$tar" "$arch" <<'PY'
+          import hashlib, json, os, sys
+          man_path, tar_path, arch = sys.argv[1:]
+          doc = json.load(open(man_path, encoding="utf-8"))
+          if doc.get("arch") != arch:
+              raise SystemExit(f"FAIL: manifiesto {man_path} arch={doc.get('arch')!r}")
+          size = os.path.getsize(tar_path)
+          if doc.get("size") != size:
+              raise SystemExit(f"FAIL: tamaño de {tar_path} {size} != manifiesto {doc.get('size')}")
+          h = hashlib.sha256()
+          with open(tar_path, "rb") as fh:
+              for chunk in iter(lambda: fh.read(1 << 20), b""):
+                  h.update(chunk)
+          if doc.get("sha256") != h.hexdigest():
+              raise SystemExit(f"FAIL: sha256 de {tar_path} != manifiesto")
+          print(f"asset verificado: {tar_path} ({size} B, sha256 {h.hexdigest()})")
+          PY
+            openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+              -rawin -in "$man" -sigfile "$sig" >/dev/null
+          done
+          for f in catalog-metadata.pub.pem cache-public.key; do
+            [ -f "$src/$f" ] || { echo "FAIL: asset ausente en $SOURCE: $f" >&2; exit 1; }
+          done
+          cmp -s "$src/catalog-metadata.pub.pem" keys/catalog-metadata.pub.pem \
+            || { echo "FAIL: catalog-metadata.pub.pem difiere del repo" >&2; exit 1; }
+          cmp -s "$src/cache-public.key" keys/cache-public.key \
+            || { echo "FAIL: cache-public.key difiere del repo" >&2; exit 1; }
+          [ -f "$src/termux-nix-bootstrap" ] \
+            || { echo "FAIL: asset ausente en $SOURCE: termux-nix-bootstrap" >&2; exit 1; }
+          cmp -s "$src/termux-nix-bootstrap" scripts/termux-nix-bootstrap \
+            || { echo "FAIL: termux-nix-bootstrap difiere del repo" >&2; exit 1; }
+          echo "assets de $SOURCE verificados: $(find "$src" -maxdepth 1 -type f | wc -l) ficheros"
+
+      - name: Publicar release estable con assets idénticos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/source-assets"
+          gh release create "$TARGET" --repo "$GITHUB_REPOSITORY" \
+            --target "$COMMIT" --title "$TITLE" --notes-file "$BODY_FILE" \
+            --latest=true
+          mapfile -t files < <(find "$src" -maxdepth 1 -type f -printf '%p\n' | LC_ALL=C sort)
+          gh release upload "$TARGET" --repo "$GITHUB_REPOSITORY" "${files[@]}"
+
+      - name: Verificar release estable publicado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - "$GITHUB_REPOSITORY" "$SOURCE" "$TARGET" <<'PY'
+          import json, subprocess, sys
+          repo, source, target = sys.argv[1:]
+          def api(path):
+              out = subprocess.check_output(["gh", "api", path], text=True)
+              return json.loads(out)
+          src = api(f"repos/{repo}/releases/tags/{source}")
+          dst = api(f"repos/{repo}/releases/tags/{target}")
+          latest = api(f"repos/{repo}/releases/latest")
+          assert dst["tag_name"] == target, dst["tag_name"]
+          assert dst["prerelease"] is False, dst
+          assert dst["draft"] is False, dst
+          assert dst["target_commitish"] == src["target_commitish"], dst
+          assert latest["tag_name"] == target, latest["tag_name"]
+          def assets(rel):
+              return {a["name"]: (a["size"], a.get("digest")) for a in rel["assets"]}
+          sa, da = assets(src), assets(dst)
+          assert sa == da, (sa, da)
+          src_again = api(f"repos/{repo}/releases/tags/{source}")
+          assert src_again["tag_name"] == source and src_again["prerelease"] is True
+          print(f"release estable verificada: {target} ({len(da)} assets idénticos a {source}); latest={latest['tag_name']}")
+          PY
