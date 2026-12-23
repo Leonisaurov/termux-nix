@@ -27,6 +27,10 @@ on:
         type: choice
         options: [candidate, stable]
         default: candidate
+      export_own_cache:
+        description: "Exportar own-cache-<arch>-<run_id>.tar.gz a catalog-cache aunque release_tag esté vacío (preparación de snapshot rc3)"
+        type: boolean
+        default: false
 
 concurrency:
   group: bootstrap-${{ inputs.arch || 'x86_64' }}
@@ -164,7 +168,7 @@ jobs:
           if-no-files-found: error
 
       - name: Exportar paquetes propios a la cache del catálogo
-        if: ${{ inputs.release_tag != '' }}
+        if: ${{ inputs.release_tag != '' || inputs.export_own_cache }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

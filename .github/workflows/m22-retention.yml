@@ -40,20 +40,21 @@ jobs:
           import concurrent.futures, json, os, sys, time, urllib.error, urllib.request
           from pathlib import Path
           audit = Path(sys.argv[1]); repo = sys.argv[2]
-          names = []
+          entries = {}
           for arch in ("x86_64", "aarch64"):
               doc = json.loads((audit / f"snapshots-{arch}.json").read_text())
               for snap in doc.get("snapshots") or []:
                   name = ((snap.get("assets") or {}).get("narinfo-index.tar.gz"))
                   if name:
-                      names.append(name)
-          names = sorted(set(names))
+                      entries[name] = snap.get("release") or "catalog-snapshots"
+          names = sorted(set(entries))
           dest = audit / "narinfo"; dest.mkdir(parents=True, exist_ok=True)
           def fetch(name):
               out = dest / name
               if out.is_file() and out.stat().st_size > 0:
                   return ("ok", name)
-              url = f"https://github.com/{repo}/releases/download/catalog-snapshots/{name}"
+              rtag = entries[name]
+              url = f"https://github.com/{repo}/releases/download/{rtag}/{name}"
               last = None
               for attempt in range(3):
                   try:

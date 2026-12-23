@@ -153,6 +153,69 @@ nix_tool() {
     NIX_CONF_DIR="$CONF_DIR" "$NIX_TOOL_CAND" "$@"
 }
 
+# Clasifica un fallo de descarga/build de Nix a partir de su stderr. No
+# reintenta ni convierte fallos en éxito: solo distingue la causa para el
+# diagnóstico y conserva la recuperación transaccional del llamador.
+# Categorías: signature | temporary-unavailable | http | stalled-download |
+# connection | unknown.
+nix_failure_classify() { # logfile
+    local log=$1
+    [ -f "$log" ] || { printf 'unknown\n'; return 0; }
+    if grep -Eiq 'signature verification failed|not signed by any of the specified trusted keys|is not signed|bad signature|hash mismatch|NAR hash mismatch|failed to verify signature|cannot trust|untrusted public key|require-sigs' "$log"; then
+        printf 'signature\n'
+    elif grep -Eiq 'HTTP error 5[0-9][0-9]|HTTP 5[0-9][0-9]|HTTP error 429|HTTP 429|temporarily unavailable|service unavailable|502 Bad Gateway|503 Service Unavailable|504 Gateway|429 Too Many|retry-after|Temporary failure in name resolution' "$log"; then
+        printf 'temporary-unavailable\n'
+    elif grep -Eiq 'HTTP error 4[0-9][0-9]|HTTP 4[0-9][0-9]|404 Not Found|403 Forbidden|410 Gone|401 Unauthorized' "$log"; then
+        printf 'http\n'
+    elif grep -Eiq 'Operation timed out|Timeout was reached|stalled-download-timeout|stalled download|timed out.*milliseconds|Timeout was reached \(28\)' "$log"; then
+        printf 'stalled-download\n'
+    elif grep -Eiq 'Could not resolve host|Failed to connect|Connection refused|Connection timed out|Network is unreachable|SSL connect error|Could not connect|resolve host|No route to host' "$log"; then
+        printf 'connection\n'
+    else
+        printf 'unknown\n'
+    fi
+}
+
+nix_failure_explain() { # logfile contexto
+    local log=$1 ctx=${2:-nix} class detail
+    class=$(nix_failure_classify "$log")
+    case "$class" in
+        signature)
+            detail='rechazo criptográfico/firma: no se acepta el artefacto; no se reintenta ni se ignora' ;;
+        temporary-unavailable)
+            detail='disponibilidad temporal (HTTP 5xx/429/timeout): Nix agotó sus reintentos acotados' ;;
+        http)
+            detail='error HTTP del servidor (4xx): el recurso no está disponible en la caché' ;;
+        stalled-download)
+            detail='transferencia detenida/timeout de descarga: revisa connect-timeout/stalled-download-timeout o la red' ;;
+        connection)
+            detail='fallo de conexión/DNS/TLS con el servidor de descarga' ;;
+        *)
+            detail='fallo no clasificado; revisa el log de Nix' ;;
+    esac
+    printf 'termux-nix: fallo en %s [%s]: %s\n' "$ctx" "$class" "$detail" >&2
+    return 0
+}
+
+# Ejecuta nix_tool preservando stdout y capturando stderr para clasificar el
+# fallo. El stderr se reemite íntegro; no hay reintentos implícitos aquí.
+nix_tool_diag() { # contexto nix-args...
+    local ctx=$1; shift
+    local logdir=${TMPDIR:-$PREFIX/tmp}
+    local log rc=0
+    [ -d "$logdir" ] || logdir=${TMPDIR:-/tmp}
+    if [ -d "$logdir" ]; then log="$logdir/termux-nix-nixerr.$$"; else log=/dev/null; fi
+    nix_tool "$@" 2>"$log" || rc=$?
+    if [ "$log" != /dev/null ] && [ -s "$log" ]; then
+        cat "$log" >&2
+    fi
+    if [ "$rc" -ne 0 ] && [ "$log" != /dev/null ]; then
+        nix_failure_explain "$log" "$ctx" || true
+    fi
+    [ "$log" = /dev/null ] || rm -f "$log"
+    return "$rc"
+}
+
 # Catálogo en memoria una sola vez por proceso: antes cada lookup/version/
 # package_name_of lanzaba un awk que recorría catalog.tsv (3068+ líneas) y
 # en el teléfono se pagaba por cada path instalado.
@@ -1570,10 +1633,11 @@ pkg_install_legacy() {
     profile_load || true
     _prev_paths=("${_PROFILE_PATHS[@]}")
     installed_snapshot "$prev_snap" "${_prev_paths[@]}"
-    nix_tool nix-env -p "$PROFILE" --option narinfo-cache-negative-ttl 0 \
-        --option stalled-download-timeout 60 --option connect-timeout 10 \
-        --option filetransfer-retry-attempts 3 \
-        "${opts[@]}" -i "${specs[@]}"
+    if ! nix_tool_diag "nix-env install" nix-env -p "$PROFILE" "${opts[@]}" -i "${specs[@]}"; then
+        rm -f "$prev_snap"
+        lock_release
+        die "instalación abortada: no se pudo descargar/instalar (perfil sin cambios)"
+    fi
     profile_paths_invalidate
     timing_mark install_nix_env
     if ! install_missing_closure "$prev_snap" "${specs[@]}"; then
@@ -1667,7 +1731,7 @@ pkg_remove_legacy() {
 set_profile_paths() {
     local tmp=$STATE_DIR/profile-new gen
     rm -rf "$tmp"
-    nix_tool nix-env -p "$tmp" --option narinfo-cache-negative-ttl 0 --option stalled-download-timeout 60 --option connect-timeout 10 --option filetransfer-retry-attempts 3 -i "$@" \
+    nix_tool_diag "nix-env set-profile" nix-env -p "$tmp" -i "$@" \
         || { rm -rf "$tmp"; return 1; }
     gen=$(profile_current_path "$tmp") || { rm -rf "$tmp"; return 1; }
     nix_tool nix-env -p "$PROFILE" --set "$gen"
@@ -1990,7 +2054,10 @@ ensure_flake_conf() {
         fi
     done
     [ "${#confs[@]}" -gt 0 ] || return 0
-    for key in flake-registry system http2 http-connections; do
+    local -a conf_keys=(flake-registry system http2 http-connections
+        connect-timeout stalled-download-timeout filetransfer-retry-attempts
+        narinfo-cache-negative-ttl)
+    for key in "${conf_keys[@]}"; do
         val=''
         for conf in "${confs[@]}"; do
             f=$(nix_conf_value "$key" "$conf" 2>/dev/null || true)
@@ -2014,6 +2081,12 @@ ensure_flake_conf() {
     esac
     [ -n "${consensus[http2]:-}" ] || consensus[http2]=false
     [ -n "${consensus[http-connections]:-}" ] || consensus[http-connections]=2
+    # Defaults de descarga solo cuando ningún nix.conf define la clave:
+    # NIX_CONFIG y las opciones de CLI del usuario siguen teniendo precedencia.
+    [ -n "${consensus[connect-timeout]:-}" ] || consensus[connect-timeout]=60
+    [ -n "${consensus[stalled-download-timeout]:-}" ] || consensus[stalled-download-timeout]=300
+    [ -n "${consensus[filetransfer-retry-attempts]:-}" ] || consensus[filetransfer-retry-attempts]=5
+    [ -n "${consensus[narinfo-cache-negative-ttl]:-}" ] || consensus[narinfo-cache-negative-ttl]=0
     if [ "${consensus[flake-registry]}" != "$CONF_DIR/flake-registry.json" ]; then
         note "aviso: flake-registry personalizado en nix.conf; se respeta"
     fi
@@ -2025,7 +2098,7 @@ ensure_flake_conf() {
         [ -f "$conf" ] && [ ! -L "$conf" ] && [ -w "$conf" ] || continue
         added_net=0
         local conf_missing=0
-        for key in flake-registry system http2 http-connections; do
+        for key in "${conf_keys[@]}"; do
             [ -n "${consensus[$key]:-}" ] || continue
             nix_conf_key_present "$key" "$conf" || conf_missing=1
         done
@@ -2033,7 +2106,7 @@ ensure_flake_conf() {
         [ -f "$conf.termux-nix.bak" ] || cp -p "$conf" "$conf.termux-nix.bak" 2>/dev/null || true
         tmp=$conf.termux-nix.$$
         cp -p "$conf" "$tmp" || continue
-        for key in flake-registry system http2 http-connections; do
+        for key in "${conf_keys[@]}"; do
             [ -n "${consensus[$key]:-}" ] || continue
             nix_conf_key_present "$key" "$conf" && continue
             case "$key" in
@@ -2045,6 +2118,13 @@ ensure_flake_conf() {
                     printf 'system = %s\n' "${consensus[$key]}" >> "$tmp"
                     ;;
                 http2|http-connections)
+                    if [ "$added_net" -eq 0 ]; then
+                        printf '\n# Red conservadora de termux-nix (assets grandes en Android)\n' >> "$tmp"
+                        added_net=1
+                    fi
+                    printf '%s = %s\n' "$key" "${consensus[$key]}" >> "$tmp"
+                    ;;
+                connect-timeout|stalled-download-timeout|filetransfer-retry-attempts|narinfo-cache-negative-ttl)
                     if [ "$added_net" -eq 0 ]; then
                         printf '\n# Red conservadora de termux-nix (assets grandes en Android)\n' >> "$tmp"
                         added_net=1
@@ -2530,10 +2610,11 @@ pkg_rollback_legacy() {
 # M13: pkg sobre `nix profile` nativo (perfil compartido, manifest.json v3)
 # ---------------------------------------------------------------------------
 
-NIX_PROFILE_DL_OPTS=(--option narinfo-cache-negative-ttl 0
-    --option stalled-download-timeout 60
-    --option connect-timeout 10
-    --option filetransfer-retry-attempts 3)
+# Sin opciones de descarga impuestas por CLI: los defaults (60/300/5/0)
+# viven en nix.conf y ensure_flake_conf solo los añade si la clave no existe;
+# NIX_CONFIG y las opciones explícitas del usuario tienen precedencia. Aquí
+# solo se acumulan substituters extra por fuente para esta transacción.
+NIX_PROFILE_DL_OPTS=()
 
 nix_profile_dl_opts() {
     printf '%s\n' "${NIX_PROFILE_DL_OPTS[@]}"
@@ -2680,13 +2761,19 @@ pkg_install_modern() {
     if [ ${#need_build[@]} -gt 0 ]; then
         out=''
         local resolve_err_dir="${TMPDIR:-$PREFIX/tmp}"
-        local resolve_err="$resolve_err_dir/termux-nix-resolve.$$.err"
-        [ -d "$resolve_err_dir" ] || resolve_err=/dev/null
+        local resolve_err
+        [ -d "$resolve_err_dir" ] || resolve_err_dir="${TMPDIR:-/tmp}"
+        if [ -d "$resolve_err_dir" ]; then
+            resolve_err="$resolve_err_dir/termux-nix-resolve.$$.err"
+        else
+            resolve_err=/dev/null
+        fi
         if ! out=$(nix_tool nix build --no-link --print-out-paths \
                 "${dl_opts[@]}" "${build_opts[@]}" "${need_build[@]}" 2>"$resolve_err"); then
             if [ "$resolve_err" != /dev/null ] && [ -s "$resolve_err" ]; then
                 printf 'termux-nix: fallo de nix build (últimas líneas):\n' >&2
                 tail -n 12 "$resolve_err" >&2 || true
+                nix_failure_explain "$resolve_err" "nix build (resolver)" || true
             fi
             [ "$resolve_err" = /dev/null ] || rm -f "$resolve_err"
             rm -f "$prev_snap"
@@ -2752,14 +2839,14 @@ pkg_install_modern() {
     profile_generation_links > "$links_before"
     TX_OLD_TARGET=$prev
     if [ ${#plan_remove[@]} -gt 0 ]; then
-        if ! nix_tool nix profile remove --profile "$PROFILE" "${plan_remove[@]}"; then
+        if ! nix_tool_diag "nix profile remove" nix profile remove --profile "$PROFILE" "${plan_remove[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
             rm -f "$prev_snap" "$links_before"
             die "falló retirar entradas reemplazadas; el perfil no se modificó"
         fi
     fi
-    if ! nix_tool nix profile add --profile "$PROFILE" \
+    if ! nix_tool_diag "nix profile add" nix profile add --profile "$PROFILE" \
             "${dl_opts[@]}" "${profile_opts[@]}" \
             "${installables[@]}" "${missing[@]}"; then
         rollback_profile_to "$prev" || true
@@ -3007,7 +3094,7 @@ pkg_upgrade_modern() {
     for _sid in "${!_up_srcs[@]}"; do repo_substituters_add dl_opts "$_sid"; done
     TX_OLD_TARGET=$prev
     if [ ${#remove_elems[@]} -gt 0 ]; then
-        if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+        if ! nix_tool_diag "nix profile remove (upgrade)" nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
             profile_links_restore "$links_snap"
@@ -3016,7 +3103,7 @@ pkg_upgrade_modern() {
         fi
     fi
     if [ ${#add_installables[@]} -gt 0 ]; then
-        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
+        if ! nix_tool_diag "nix profile add (upgrade)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
             profile_links_restore "$links_snap"
@@ -3038,7 +3125,7 @@ pkg_upgrade_modern() {
         die "upgrade rechazado (Conflicts/dependencias)"
     fi
     if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
-        if ! nix_tool nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
+        if ! nix_tool_diag "nix profile remove (plan upgrade)" nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
             profile_links_restore "$links_snap"
@@ -3047,7 +3134,7 @@ pkg_upgrade_modern() {
         fi
     fi
     if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
-        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
+        if ! nix_tool_diag "nix profile add (plan upgrade)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
             rollback_profile_to "$prev" || true
             tx_cleanup_intermediate "$links_before" || true
             profile_links_restore "$links_snap"
@@ -3148,7 +3235,7 @@ pkg_reinstall_modern() {
             [ -n "$elem" ] && remove_elems+=("$elem")
         done
         if [ ${#remove_elems[@]} -gt 0 ]; then
-            if ! nix_tool nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+            if ! nix_tool_diag "nix profile remove (reinstall)" nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
                 rollback_profile_to "$prev_orig" || true
                 tx_cleanup_intermediate "$links_before" || true
                 profile_links_restore "$links_snap"
@@ -3165,7 +3252,7 @@ pkg_reinstall_modern() {
             want=$path
         fi
         [ -n "$sel_src" ] && repo_substituters_add dl_opts "$sel_src"
-        if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
+        if ! nix_tool_diag "nix profile add (reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
             rollback_profile_to "$prev_orig" || true
             tx_cleanup_intermediate "$links_before" || true
             profile_links_restore "$links_snap"
@@ -3185,7 +3272,7 @@ pkg_reinstall_modern() {
             die "reinstall rechazado (Conflicts/dependencias)"
         fi
         if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
-            if ! nix_tool nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
+            if ! nix_tool_diag "nix profile remove (plan reinstall)" nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
                 rollback_profile_to "$prev_orig" || true
                 tx_cleanup_intermediate "$links_before" || true
                 profile_links_restore "$links_snap"
@@ -3194,7 +3281,7 @@ pkg_reinstall_modern() {
             fi
         fi
         if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
-            if ! nix_tool nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
+            if ! nix_tool_diag "nix profile add (plan reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
                 rollback_profile_to "$prev_orig" || true
                 tx_cleanup_intermediate "$links_before" || true
                 profile_links_restore "$links_snap"

@@ -54,6 +54,7 @@ if [ "${S2_IN_LOGIN:-0}" != 1 ]; then
         S2_M22_ATTRS="${S2_M22_ATTRS:-}" S2_KEEP_WORK="${S2_KEEP_WORK:-0}" \
         NIX_CONFIG="${NIX_CONFIG:-}" \
         M22_TCG_NIX_CONFIG="${M22_TCG_NIX_CONFIG:-0}" \
+        ALLOW_NIX2176_RETRY="${ALLOW_NIX2176_RETRY:-0}" \
         S2_IN_LOGIN=1 "$PREFIX/bin/bash" -l "$SELF"
 fi
 
@@ -85,6 +86,13 @@ _nix2176_summary() {
 # coreutils; se reintenta SOLO ese error textual (max 5), registrandolo.
 setup_nix_retry_2176() {
     local dir=$1 attempts=${2:-5} real
+    # Los reintentos son solo una protección diagnóstica explícita para
+    # NixOS/nix#2176; en rc3 el fix de producto está en termuxpkgs y los gates
+    # corren SIN wrapper salvo que se pida ALLOW_NIX2176_RETRY=1.
+    if [ "${ALLOW_NIX2176_RETRY:-0}" != 1 ]; then
+        export NIX2176_RETRY_LOG=""
+        return 0
+    fi
     real=$(command -v nix 2>/dev/null || true)
     [ -n "$real" ] || return 0
     mkdir -p "$dir" || return 0

@@ -354,10 +354,6 @@ PY
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile remove --profile "$profile_arg" \
-                --option narinfo-cache-negative-ttl 0 \
-                --option stalled-download-timeout 60 \
-                --option connect-timeout 10 \
-                --option filetransfer-retry-attempts 3 \
                 "${plan_remove[@]}"; then
             note "falló retirar entradas del plan; se revierte el perfil"
             rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \
@@ -371,10 +367,6 @@ PY
                 NIX_CONF_DIR="$CONF_DIR" NIX_STATE_DIR="${NIX_STATE_DIR:-$NIX_ROOT/var/nix}" \
                 NIX_STORE_DIR="${NIX_STORE_DIR:-$NIX_ROOT/store}" \
                 "$nix_bin" profile add --profile "$profile_arg" \
-                --option narinfo-cache-negative-ttl 0 \
-                --option stalled-download-timeout 60 \
-                --option connect-timeout 10 \
-                --option filetransfer-retry-attempts 3 \
                 "${plan_add[@]}"; then
             note "falló completar el cierre; se revierte el perfil"
             rm -f "$cur_snap" "$base_file" "$req_file" "$closure_file" \

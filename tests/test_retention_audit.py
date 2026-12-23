@@ -699,8 +699,8 @@ class StaticRetentionTests(unittest.TestCase):
         self.assertIn("python3", self.wf_remote)
         # Fallo/rate-limit de gh api al listar pins NO se confunde con lista
         # vacía: distingue 404 FAIL y red/rate-limit SKIP (exit 3).
-        self.assertIn("no se pudo listar assets de $tag por red/rate limit", dl)
-        self.assertIn("Release $tag inexistente al listar pins remotos", dl)
+        self.assertIn("no se pudo listar assets de $pin_tag por red/rate limit", dl)
+        self.assertIn("Release $pin_tag inexistente al listar pins remotos", dl)
         # prune-index valida la raíz protegida ausente antes de mutar.
         prune_index = (ROOT / "scripts" / "prune-index.py").read_text()
         self.assertIn("if absent_protected_roots and not allow_absent_protected:", prune_index)

@@ -118,6 +118,7 @@ class M22DeclarativeStaticTests(unittest.TestCase):
             "s2-zlib-legacy", "template_build \"cxx\"", "template_build \"python\"",
             "RESULTADO: FAILS=", "store limpio para el fixture",
             "setup_nix_retry_2176", "NIX2176_RETRY_LOG", "AVISO-NIX2176",
+            "ALLOW_NIX2176_RETRY",
             "builder failed due to signal 9 (Killed)",
             "termuxpkgs-(sysroot|resource-dir|cc-wrapper)",
         ):

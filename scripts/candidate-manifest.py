@@ -174,6 +174,9 @@ def build_main_entry(snap_idx: dict, latest_input: dict, arch: str,
     if sid not in flake.get("url", ""):
         raise ManifestError(
             f"main/{arch}: URL del flake no direccionada por snapshot")
+    release = entry.get("release") or "catalog-snapshots"
+    if not isinstance(release, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", release):
+        raise ManifestError(f"main/{arch}: release de snapshot inválido: {release!r}")
     arts = {}
     for comp, meta in sorted(components.items()):
         asset = assets.get(comp)
@@ -185,7 +188,7 @@ def build_main_entry(snap_idx: dict, latest_input: dict, arch: str,
                 f"main/{arch}: componente {comp} con sha256 inválido")
         arts[comp] = {
             "asset": asset,
-            "url": release_url(repo, "catalog-snapshots", asset),
+            "url": release_url(repo, release, asset),
             "sha256": sha,
             "size": meta.get("size"),
         }
@@ -194,6 +197,7 @@ def build_main_entry(snap_idx: dict, latest_input: dict, arch: str,
         "arch": arch,
         "snapshot": sid,
         "generated": entry.get("generated", ""),
+        "release": release,
         "flake": dict(flake),
         "artifacts": arts,
     }
@@ -503,6 +507,10 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                 if not isinstance(flake.get("sha256"), str) or not HEX64_RE.match(
                         flake["sha256"]):
                     raise ManifestError(f"main/{arch}: sha256 inválido")
+                release = entry.get("release") or "catalog-snapshots"
+                if not isinstance(release, str) or not re.fullmatch(
+                        r"[A-Za-z0-9._-]+", release):
+                    raise ManifestError(f"main/{arch}: release inválido")
                 arts = entry.get("artifacts")
                 if not isinstance(arts, dict) or not arts:
                     raise ManifestError(f"main/{arch}: faltan artefactos")
@@ -513,7 +521,7 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                     if not isinstance(info.get("url"), str) or not info[
                             "url"].startswith(
                             f"https://github.com/{repo}/releases/download/"
-                            "catalog-snapshots/"):
+                            f"{release}/"):
                         raise ManifestError(
                             f"main/{arch}: URL no inmutable en {comp}")
                     if not isinstance(info.get("sha256"), str) or not HEX64_RE.match(

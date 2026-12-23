@@ -124,6 +124,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
             "PATH = coreutilsBin;",
             "exec \"${clangOut}/bin/clang\"",
             "exec \"${clangOut}/bin/clang++\"",
+            # Workaround NixOS/nix#2176: bash -c no debe reemplazarse por la
+            # última coreutils (cierra stderr en atexit y Nix manda SIGKILL).
+            '"-c" (script + "\\nexit $?")',
         ):
             self.assertIn(token, text, f"default.nix no contiene {token!r}")
         # Propagación de contexto: outPathOf devuelve p.outPath (con contexto),

@@ -37,6 +37,12 @@ export NIX_CONFIG="${NIX_CONFIG:-experimental-features = nix-command flakes}"
 
 : "${ARCH:?}" "${REPO:?}" "${WORK:?}" "${KEY_FILE:?}" "${PUBLIC_KEY_FILE:?}"
 SOURCE_TAG=${SOURCE_TAG:-catalog-cache}
+# Índices mutables (snapshots-<arch>.json, remote-state, latest) viven en
+# INDEX_TAG. Los assets inmutables de snapshots nuevos y el tarball agregador
+# pueden ir a SNAPSHOT_TAG cuando INDEX_TAG alcanzó el tope de 1000 assets
+# (B13/B14); los snapshots históricos permanecen en su Release de origen.
+INDEX_TAG=${INDEX_TAG:-catalog-snapshots}
+SNAPSHOT_TAG=${SNAPSHOT_TAG:-$INDEX_TAG}
 RUN_ID=${RUN_ID:-local}
 NAR_TAG_PREFIX=${NAR_TAG_PREFIX:-nar-$ARCH}
 MAX_TARS=${MAX_TARS:-1}
@@ -637,10 +643,18 @@ if [ "$all_processed" -eq 1 ]; then
   # (desarrollo local) no hay Release que consultar y se omite con aviso.
   prune_index_protect_args=()
   if [ -n "${GH_TOKEN:-}" ]; then
-    hist_tag=catalog-snapshots
-    ensure_release "$hist_tag" "$hist_tag" \
+    hist_tag=$SNAPSHOT_TAG
+    idx_tag=$INDEX_TAG
+    pin_tags=("$idx_tag")
+    [ "$hist_tag" = "$idx_tag" ] || pin_tags+=("$hist_tag")
+    ensure_release "$idx_tag" "$idx_tag" \
       "Snapshots históricos del catálogo termux-nix (snapshot, catálogo, flake perezoso, manifest, índice de narinfos y firmas direccionados por id; los NAR se comparten por store path)." \
-      || die_net "no se pudo crear ni leer el Release $hist_tag"
+      || die_net "no se pudo crear ni leer el Release $idx_tag"
+    if [ "$hist_tag" != "$idx_tag" ]; then
+      ensure_release "$hist_tag" "$hist_tag" \
+        "Snapshots inmutables del catálogo termux-nix (segundo Release de metadatos por tope de 1000 assets de catalog-snapshots; B13/B14)." \
+        || die_net "no se pudo crear ni leer el Release $hist_tag"
+    fi
     prot_dir=$WORK/prune-index-protected
     rm -rf "$prot_dir" && mkdir -p "$prot_dir/pins"
     pins_src=${PINS_DIR:-$SCRIPT_DIR/../pins}
@@ -650,14 +664,15 @@ if [ "$all_processed" -eq 1 ]; then
         cp "$pin_file" "$prot_dir/pins/$(basename "$pin_file")"
       done
     fi
-    refresh_release_meta "$hist_tag" \
-      || die_net "no se pudieron leer los assets de $hist_tag para proteger prune-index"
-    while IFS= read -r pin_asset; do
-      [ -n "$pin_asset" ] || continue
-      pin_dest=$prot_dir/pins/${pin_asset#pin-}
-      [ -f "$pin_dest" ] || download_release_asset "$pin_asset" "$pin_dest" 3 "$hist_tag" \
-        || die_net "no se pudo descargar el pin $pin_asset para proteger prune-index"
-    done < <(python3 - "$RELEASE_META_DIR/${hist_tag//\//_}.json" <<'PY'
+    for _pin_tag in "${pin_tags[@]}"; do
+      refresh_release_meta "$_pin_tag" \
+        || die_net "no se pudieron leer los assets de $_pin_tag para proteger prune-index"
+      while IFS= read -r pin_asset; do
+        [ -n "$pin_asset" ] || continue
+        pin_dest=$prot_dir/pins/${pin_asset#pin-}
+        [ -f "$pin_dest" ] || download_release_asset "$pin_asset" "$pin_dest" 3 "$_pin_tag" \
+          || die_net "no se pudo descargar el pin $pin_asset para proteger prune-index"
+      done < <(python3 - "$RELEASE_META_DIR/${_pin_tag//\//_}.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 for a in data.get("assets", []):
@@ -666,14 +681,15 @@ for a in data.get("assets", []):
         print(name)
 PY
 )
+    done
     prot_agg=$prot_dir/termux-multiarch-latest.json
     agg_meta_rc=0
-    asset_meta_for "$hist_tag" "termux-multiarch-latest.json" >/dev/null 2>&1 || agg_meta_rc=$?
+    asset_meta_for "$idx_tag" "termux-multiarch-latest.json" >/dev/null 2>&1 || agg_meta_rc=$?
     if [ "$agg_meta_rc" -eq 0 ]; then
-      download_release_asset "termux-multiarch-latest.json" "$prot_agg" 3 "$hist_tag" \
+      download_release_asset "termux-multiarch-latest.json" "$prot_agg" 3 "$idx_tag" \
         || die_net "no se pudo descargar termux-multiarch-latest.json para proteger prune-index"
     elif [ "$agg_meta_rc" -ne 1 ]; then
-      die_net "no se pudieron leer los assets de $hist_tag para proteger prune-index"
+      die_net "no se pudieron leer los assets de $idx_tag para proteger prune-index"
     fi
     prot_sids_file=$prot_dir/sids.txt
     python3 - "$prot_dir/pins" "$ARCH" "$prot_agg" "$SCRIPT_DIR" \
@@ -708,16 +724,22 @@ PY
     for psid in "${protect_sids[@]}"; do
       [ -n "$psid" ] || continue
       pname="narinfo-index-$ARCH-$psid.tar.gz"
-      pmeta=0
-      asset_meta_for "$hist_tag" "$pname" >/dev/null 2>&1 || pmeta=$?
-      if [ "$pmeta" -eq 0 ]; then
-        download_release_asset "$pname" "$prot_dir/$pname" 3 "$hist_tag" \
+      found_tag=''
+      net_err=0
+      for _ptag in "${pin_tags[@]}"; do
+        pmeta=0
+        asset_meta_for "$_ptag" "$pname" >/dev/null 2>&1 || pmeta=$?
+        if [ "$pmeta" -eq 0 ]; then found_tag=$_ptag; break; fi
+        [ "$pmeta" -eq 1 ] || net_err=1
+      done
+      if [ -n "$found_tag" ]; then
+        download_release_asset "$pname" "$prot_dir/$pname" 3 "$found_tag" \
           || die_net "no se pudo descargar $pname para proteger prune-index"
         prune_index_protect_args+=(--protected-narinfo-index "$prot_dir/$pname")
-      elif [ "$pmeta" -eq 1 ]; then
-        die "falta $pname archivado para el snapshot retenido $ARCH/$psid; no se puede proteger el cierre en prune-index"
+      elif [ "$net_err" -eq 1 ]; then
+        die_net "no se pudieron leer los assets de $idx_tag para $pname"
       else
-        die_net "no se pudieron leer los assets de $hist_tag para $pname"
+        die "falta $pname archivado para el snapshot retenido $ARCH/$psid; no se puede proteger el cierre en prune-index"
       fi
     done
   else
@@ -1149,32 +1171,39 @@ if [ "$all_processed" -eq 1 ] && [ "$inventory_uploaded" -eq 0 ] \
 fi
 
 # Histórico reproducible: se guarda una copia direccionada por id del
-# snapshot en el Release `catalog-snapshots` (snapshot + firmas, catálogo,
-# flake, manifest, nix-cache-info y el índice de narinfos de ese momento).
+# snapshot en SNAPSHOT_TAG (por defecto catalog-snapshots) y el índice
+# snapshots-<arch>.json en INDEX_TAG. La entrada nueva registra su release para
+# que candidate-manifest y la retención direccionen cada asset sin ambigüedad.
 # Retención explícita: índice de los últimos 20 snapshots por arquitectura;
-# los assets de los retirados se borran de este Release. Los NAR son
+# los assets de los retirados se borran de su Release. Los NAR son
 # inmutables/compartidos por store path y no se duplican ni se borran aquí.
 if [ "$all_processed" -eq 1 ] && [ -n "$SNAPSHOT_ID" ] && [ -f "$INDEX/snapshot.json" ]; then
   if [ -n "${GH_TOKEN:-}" ]; then
-    hist_tag=catalog-snapshots
-    ensure_release "$hist_tag" "$hist_tag" \
+    hist_tag=$SNAPSHOT_TAG
+    idx_tag=$INDEX_TAG
+    ensure_release "$idx_tag" "$idx_tag" \
       "Snapshots históricos del catálogo termux-nix (snapshot, catálogo, flake perezoso, manifest, índice de narinfos y firmas direccionados por id; los NAR se comparten por store path)." \
-      || die_net "no se pudo crear ni leer el Release $hist_tag"
+      || die_net "no se pudo crear ni leer el Release $idx_tag"
+    if [ "$hist_tag" != "$idx_tag" ]; then
+      ensure_release "$hist_tag" "$hist_tag" \
+        "Snapshots inmutables del catálogo termux-nix (segundo Release de metadatos por tope de 1000 assets de catalog-snapshots; B13/B14)." \
+        || die_net "no se pudo crear ni leer el Release $hist_tag"
+    fi
     hist_idx=$WORK/snapshots-$ARCH.json
     rm -f "$hist_idx" "$hist_idx.removed"
     # Si el índice existe pero no baja íntegro, se falla: sobrescribirlo como
     # nuevo perdería el índice y la retención de snapshots previos.
     meta_rc=0
-    asset_meta_for "$hist_tag" "snapshots-$ARCH.json" >/dev/null 2>&1 || meta_rc=$?
+    asset_meta_for "$idx_tag" "snapshots-$ARCH.json" >/dev/null 2>&1 || meta_rc=$?
     if [ "$meta_rc" -eq 0 ]; then
-      download_release_asset "snapshots-$ARCH.json" "$hist_idx" 4 "$hist_tag" \
+      download_release_asset "snapshots-$ARCH.json" "$hist_idx" 4 "$idx_tag" \
         || die_net "no se pudo descargar snapshots-$ARCH.json del histórico"
     elif [ "$meta_rc" -ne 1 ]; then
-      die_net "no se pudieron leer los assets de $hist_tag"
+      die_net "no se pudieron leer los assets de $idx_tag"
     fi
     # Pins: protegen snapshots de la poda. Se combinan los pins versionados
-    # del repo (pins/*.json o PINS_DIR) con los assets `pin-*.json` del
-    # Release histórico. La poda (ventana de 20 + pins vigentes) y la
+    # del repo (pins/*.json o PINS_DIR) con los assets `pin-*.json` de los
+    # Releases de metadatos. La poda (ventana de 20 + pins vigentes) y la
     # verificación de referencias viven en scripts/prune-snapshots.py.
     pins_dir=$WORK/pins
     rm -rf "$pins_dir" && mkdir -p "$pins_dir"
@@ -1185,13 +1214,16 @@ if [ "$all_processed" -eq 1 ] && [ -n "$SNAPSHOT_ID" ] && [ -f "$INDEX/snapshot.
         cp "$pin_file" "$pins_dir/$(basename "$pin_file")"
       done
     fi
-    if refresh_release_meta "$hist_tag"; then
-      while IFS= read -r pin_asset; do
-        [ -n "$pin_asset" ] || continue
-        pin_dest=$pins_dir/${pin_asset#pin-}
-        [ -f "$pin_dest" ] || download_release_asset "$pin_asset" "$pin_dest" 3 "$hist_tag" \
-          || die_net "no se pudo descargar el pin $pin_asset"
-      done < <(python3 - "$RELEASE_META_DIR/${hist_tag//\//_}.json" <<'PY'
+    pin_tags=("$idx_tag")
+    [ "$hist_tag" = "$idx_tag" ] || pin_tags+=("$hist_tag")
+    for _pin_tag in "${pin_tags[@]}"; do
+      if refresh_release_meta "$_pin_tag"; then
+        while IFS= read -r pin_asset; do
+          [ -n "$pin_asset" ] || continue
+          pin_dest=$pins_dir/${pin_asset#pin-}
+          [ -f "$pin_dest" ] || download_release_asset "$pin_asset" "$pin_dest" 3 "$_pin_tag" \
+            || die_net "no se pudo descargar el pin $pin_asset"
+        done < <(python3 - "$RELEASE_META_DIR/${_pin_tag//\//_}.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 for a in data.get("assets", []):
@@ -1200,23 +1232,25 @@ for a in data.get("assets", []):
         print(name)
 PY
 )
-    fi
+      fi
+    done
     # El agregador vigente (termux-multiarch-latest.json) también es una
     # referencia retenida: sus inputs x86_64/aarch64 no se podan y un
     # agregador que apunte a un snapshot ausente aborta la publicación.
     prune_args=(--index "$hist_idx" --arch "$ARCH" --retention 20
       --snapshot-json "$INDEX/snapshot.json" --sid "$SNAPSHOT_ID"
+      --release-tag "$hist_tag"
       --pins-dir "$pins_dir" --removed-out "$hist_idx.removed")
     retained_agg=$WORK/retained-aggregator-latest.json
     rm -f "$retained_agg"
     agg_meta_rc=0
-    asset_meta_for "$hist_tag" "termux-multiarch-latest.json" >/dev/null 2>&1       || agg_meta_rc=$?
+    asset_meta_for "$idx_tag" "termux-multiarch-latest.json" >/dev/null 2>&1       || agg_meta_rc=$?
     if [ "$agg_meta_rc" -eq 0 ]; then
-      download_release_asset "termux-multiarch-latest.json" "$retained_agg" 3 "$hist_tag" \
+      download_release_asset "termux-multiarch-latest.json" "$retained_agg" 3 "$idx_tag" \
         || die_net "no se pudo descargar termux-multiarch-latest.json para protección de retención"
       prune_args+=(--aggregator-file "$retained_agg")
     elif [ "$agg_meta_rc" -ne 1 ]; then
-      die_net "no se pudieron leer los assets de $hist_tag para proteger el agregador vigente"
+      die_net "no se pudieron leer los assets de $idx_tag para proteger el agregador vigente"
     fi
     rc=0
     python3 "$SCRIPT_DIR/prune-snapshots.py" "${prune_args[@]}" || rc=$?
@@ -1235,19 +1269,20 @@ PY
         cp "$INDEX/nix-cache-info" "$snapshot_assets_dir/nix-cache-info-$ARCH-$SNAPSHOT_ID.txt"
         cp "$NARINFO_INDEX_TAR" "$snapshot_assets_dir/narinfo-index-$ARCH-$SNAPSHOT_ID.tar.gz"
         # Primero todos los assets del snapshot; solo cuando están verificados
-        # en el Release se publica el índice que los declara.
+        # en su Release se publica el índice que los declara.
         upload_release_assets "$hist_tag" "$snapshot_assets_dir"/* \
           && verify_uploaded_assets "$hist_tag" "$snapshot_assets_dir"/* \
           || die_net "no se pudieron archivar/verificar los assets del snapshot $SNAPSHOT_ID"
-        upload_release_assets "$hist_tag" "$hist_idx" \
-          && verify_uploaded_assets "$hist_tag" "$hist_idx" \
+        upload_release_assets "$idx_tag" "$hist_idx" \
+          && verify_uploaded_assets "$idx_tag" "$hist_idx" \
           || die_net "no se pudo actualizar/verificar snapshots-$ARCH.json"
         if [ -f "$hist_idx.removed" ]; then
-          while IFS= read -r old_asset; do
+          while IFS=$'\t' read -r old_tag old_asset; do
             [ -n "$old_asset" ] || continue
+            [ -n "$old_tag" ] || old_tag=$idx_tag
             deleted=0
             for attempt in 1 2 3; do
-              if gh release delete-asset "$hist_tag" "$old_asset" --repo "$REPO" --yes \
+              if gh release delete-asset "$old_tag" "$old_asset" --repo "$REPO" --yes \
                   >/dev/null 2>&1; then
                 deleted=1
                 break
@@ -1255,10 +1290,10 @@ PY
               sleep $((attempt * 5))
             done
             [ "$deleted" -eq 1 ] \
-              || note "aviso: no se pudo borrar el asset retirado $old_asset de $hist_tag"
+              || note "aviso: no se pudo borrar el asset retirado $old_asset de $old_tag"
           done < "$hist_idx.removed"
         fi
-        note "snapshot histórico publicado: $hist_tag/$SNAPSHOT_ID"
+        note "snapshot histórico publicado: $hist_tag/$SNAPSHOT_ID (índice $idx_tag)"
         ;;
       3)
         note "snapshot $SNAPSHOT_ID ya estaba en el histórico de $ARCH; sin cambios"
@@ -1289,7 +1324,8 @@ fi
 if [ "$all_processed" -eq 1 ] && [ -f "$INDEX/snapshot.json" ] \
     && [ -f "$INDEX/termux-flake.tar.gz" ] && [ -n "${SNAPSHOT_ID:-}" ]; then
   if [ -n "${GH_TOKEN:-}" ]; then
-    hist_tag=catalog-snapshots
+    hist_tag=$SNAPSHOT_TAG
+    idx_tag=$INDEX_TAG
     remote_state=$WORK/remote-state-$ARCH.json
     rm -f "$remote_state"
     state_args=()
@@ -1300,25 +1336,30 @@ if [ "$all_processed" -eq 1 ] && [ -f "$INDEX/snapshot.json" ] \
       --arch "$ARCH" --snapshot-json "$INDEX/snapshot.json" \
       --flake-tar "$INDEX/termux-flake.tar.gz" --repo "$REPO" \
       "${state_args[@]}" --out "$remote_state" >/dev/null
-    ensure_release "$hist_tag" "$hist_tag" \
+    ensure_release "$idx_tag" "$idx_tag" \
       "Snapshots históricos del catálogo termux-nix (snapshot, catálogo, flake perezoso, manifest, índice de narinfos y firmas direccionados por id; los NAR se comparten por store path)." \
-      || die_net "no se pudo crear ni leer el Release $hist_tag"
-    upload_release_assets "$hist_tag" "$remote_state" \
-      && verify_uploaded_assets "$hist_tag" "$remote_state" \
+      || die_net "no se pudo crear ni leer el Release $idx_tag"
+    if [ "$hist_tag" != "$idx_tag" ]; then
+      ensure_release "$hist_tag" "$hist_tag" \
+        "Snapshots inmutables del catálogo termux-nix (segundo Release de metadatos por tope de 1000 assets de catalog-snapshots; B13/B14)." \
+        || die_net "no se pudo crear ni leer el Release $hist_tag"
+    fi
+    upload_release_assets "$idx_tag" "$remote_state" \
+      && verify_uploaded_assets "$idx_tag" "$remote_state" \
       || die_net "no se pudo publicar remote-state-$ARCH.json"
     have_all=1
     for ra in x86_64 aarch64; do
       st=$WORK/remote-state-$ra.json
       rm -f "$st"
       meta_rc=0
-      asset_meta_for "$hist_tag" "remote-state-$ra.json" >/dev/null 2>&1 || meta_rc=$?
+      asset_meta_for "$idx_tag" "remote-state-$ra.json" >/dev/null 2>&1 || meta_rc=$?
       if [ "$meta_rc" -eq 0 ]; then
-        download_release_asset "remote-state-$ra.json" "$st" 4 "$hist_tag" \
+        download_release_asset "remote-state-$ra.json" "$st" 4 "$idx_tag" \
           || die_net "no se pudo descargar remote-state-$ra.json"
       elif [ "$meta_rc" -eq 1 ]; then
         have_all=0
       else
-        die_net "no se pudieron leer los assets de $hist_tag"
+        die_net "no se pudieron leer los assets de $idx_tag"
       fi
     done
     if [ "$have_all" -eq 1 ]; then
@@ -1342,16 +1383,21 @@ if [ "$all_processed" -eq 1 ] && [ -f "$INDEX/snapshot.json" ] \
       agg_generated=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("generated",""))' "$INDEX/snapshot.json")
       python3 "$SCRIPT_DIR/gen-remote-flake.py" latest \
         "${latest_args[@]}" --generated "$agg_generated" >/dev/null
-      agg_upload=("$agg_tar" "$latest_json")
+      agg_tar_files=("$agg_tar")
+      agg_latest_files=("$latest_json")
       if [ -n "${METADATA_KEY_FILE:-}" ]; then
         bash "$SCRIPT_DIR/sign-metadata.sh" "$METADATA_KEY_FILE" \
           "$agg_tar" "$latest_json"
-        agg_upload+=("$agg_tar.sig" "$latest_json.sig")
+        agg_tar_files+=("$agg_tar.sig")
+        agg_latest_files+=("$latest_json.sig")
       fi
-      upload_release_assets "$hist_tag" "${agg_upload[@]}" \
-        && verify_uploaded_assets "$hist_tag" "${agg_upload[@]}" \
-        || die_net "no se pudieron publicar los assets del flake agregador remoto"
-      note "flake agregador remoto publicado: $hist_tag/termux-multiarch-$agg_id.tar.gz"
+      upload_release_assets "$hist_tag" "${agg_tar_files[@]}" \
+        && verify_uploaded_assets "$hist_tag" "${agg_tar_files[@]}" \
+        || die_net "no se pudieron publicar los assets inmutables del flake agregador remoto"
+      upload_release_assets "$idx_tag" "${agg_latest_files[@]}" \
+        && verify_uploaded_assets "$idx_tag" "${agg_latest_files[@]}" \
+        || die_net "no se pudo publicar termux-multiarch-latest.json"
+      note "flake agregador remoto publicado: $hist_tag/termux-multiarch-$agg_id.tar.gz (latest en $idx_tag)"
     else
       note "aviso: falta remote-state de alguna arquitectura; agregador remoto no regenerado todavía"
     fi

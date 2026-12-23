@@ -25,7 +25,8 @@ Códigos de salida:
 Uso:
   prune-snapshots.py --index snapshots-x86_64.json --arch x86_64 \\
       --snapshot-json snapshot.json --sid SID --removed-out removed.txt \\
-      [--retention 20] [--pins-dir DIR] [--pin-file FILE]... \\
+      [--retention 20] [--release-tag catalog-snapshots] \\
+      [--pins-dir DIR] [--pin-file FILE]... \\
       [--verify-nars --narinfo-index-dir DIR --assets-file FILE] \\
       [--today YYYY-MM-DD]
 """
@@ -58,14 +59,18 @@ def snapshot_assets(arch: str, sid: str) -> dict:
     }
 
 
-def build_entry(arch: str, sid: str, snap: dict) -> dict:
-    return {
+def build_entry(arch: str, sid: str, snap: dict,
+                release_tag: str = "catalog-snapshots") -> dict:
+    entry = {
         "snapshot": sid,
         "arch": arch,
         "generated": snap.get("generated", ""),
         "components": snap.get("components", {}),
         "assets": snapshot_assets(arch, sid),
     }
+    if release_tag and release_tag != "catalog-snapshots":
+        entry["release"] = release_tag
+    return entry
 
 
 def collect_pin_paths(pins_dirs: list[Path], pin_files: list[Path]) -> list[Path]:
@@ -95,7 +100,8 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
           pin_docs: list[tuple[Path, dict]], today: str | None = None,
           verify_nars: bool = False, narinfo_index_dir: Path | None = None,
           assets: set[str] | None = None,
-          aggregator_docs: list[tuple[Path, dict]] | None = None) -> tuple[int, dict, list[str]]:
+          aggregator_docs: list[tuple[Path, dict]] | None = None,
+          release_tag: str = "catalog-snapshots") -> tuple[int, dict, list[str]]:
     entries: list[dict] = []
     if index_path.is_file():
         try:
@@ -110,7 +116,7 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
     if any(isinstance(e, dict) and e.get("snapshot") == sid for e in entries):
         return 3, {}, []
 
-    entries.append(build_entry(arch, sid, snap))
+    entries.append(build_entry(arch, sid, snap, release_tag=release_tag))
     # Protecciones: pins vigentes + inputs de agregadores retenidos (latest y
     # pins de agregador). Ninguno consume la ventana de retención.
     protected_by_sid: dict[str, list[str]] = {
@@ -145,8 +151,12 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
     removed = unpinned[:-retention] if retention > 0 else unpinned
     kept = sorted(keep_pinned + keep_unpinned,
                   key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
-    pruned_assets = [name for e in removed
-                     for name in (e.get("assets") or {}).values()]
+    pruned_lines = [
+        f"{e.get('release') or 'catalog-snapshots'}\t{name}"
+        for e in removed
+        for name in (e.get("assets") or {}).values()
+    ]
+    pruned_assets = [line.split("\t", 1)[1] for line in pruned_lines]
 
     if verify_nars:
         if narinfo_index_dir is None or assets is None:
@@ -189,7 +199,7 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
         "removed": [e.get("snapshot") for e in removed],
         "removed_assets": pruned_assets,
     }
-    return 0, summary, pruned_assets
+    return 0, summary, pruned_lines
 
 
 def main() -> int:
@@ -200,6 +210,7 @@ def main() -> int:
     ap.add_argument("--snapshot-json", required=True, type=Path)
     ap.add_argument("--sid", required=True)
     ap.add_argument("--removed-out", required=True, type=Path)
+    ap.add_argument("--release-tag", default="catalog-snapshots")
     ap.add_argument("--pins-dir", action="append", type=Path, default=[])
     ap.add_argument("--pin-file", action="append", type=Path, default=[])
     ap.add_argument("--aggregator-file", action="append", type=Path,
@@ -238,7 +249,7 @@ def main() -> int:
             args.index, args.arch, args.retention, snap, args.sid,
             pin_docs, today=args.today, verify_nars=args.verify_nars,
             narinfo_index_dir=args.narinfo_index_dir, assets=assets,
-            aggregator_docs=aggregator_docs)
+            aggregator_docs=aggregator_docs, release_tag=args.release_tag)
     except PermissionError as exc:
         print(f"prune-snapshots: {exc}", file=sys.stderr)
         return 4

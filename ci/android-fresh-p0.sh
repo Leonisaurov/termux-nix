@@ -20,15 +20,10 @@ export HOME="$TERMUX_HOME"
 mkdir -p "$HOME" "$PREFIX/tmp" 2>/dev/null || true
 export TMPDIR="$PREFIX/tmp"
 
-# Red slirp/TCG del banco: timeouts de Nix más amplios que el default de
-# dispositivo (10/60 s) sin tocar max-jobs (el test de config personal exige
-# max-jobs=2 del usuario). AVD x86_64 sigue validando el default nativo.
-if [ -z "${NIX_CONFIG:-}" ]; then
-    export NIX_CONFIG="connect-timeout = 60
-stalled-download-timeout = 300
-filetransfer-retry-attempts = 5
-http2 = false"
-fi
+# rc3: los defaults de descarga (connect=60, stalled=300, retries=5,
+# narinfo negativo 0) y http2=false ya vienen en el nix.conf del bootstrap.
+# El gate fresco NO inyecta NIX_CONFIG: valida el producto tal cual (y si el
+# operador define NIX_CONFIG explícito, se respeta).
 
 P0_FAIL=0
 P0_PASS=0

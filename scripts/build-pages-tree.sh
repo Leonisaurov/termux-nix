@@ -152,8 +152,23 @@ if [ "$rc" = 0 ] && [ -f "$tmp/cs/termux-multiarch-latest.json" ]; then
   agg_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' \
     "$dest/cache/termux-multiarch/latest.json" 2>/dev/null || true)
   rc=0
+  # El tarball inmutable del agregador puede vivir en otro Release de
+  # metadatos (p.ej. catalog-snapshots-2 por el tope de 1000 assets B13/B14):
+  # se deriva el tag de la URL firmada de latest.json.
+  agg_tag=$hist_tag
   if [ -n "$agg_id" ]; then
-    gh_dl "$tmp/cs" "$hist_tag" \
+    agg_tag=$(python3 - "$dest/cache/termux-multiarch/latest.json" "$hist_tag" <<'PY'
+import json, re, sys
+try:
+    doc = json.load(open(sys.argv[1]))
+    url = str((doc.get("tarball") or {}).get("url", ""))
+except Exception:
+    url = ""
+m = re.search(r"/releases/download/([^/]+)/", url)
+print(m.group(1) if m else sys.argv[2])
+PY
+)
+    gh_dl "$tmp/cs" "$agg_tag" \
       --pattern "termux-multiarch-$agg_id.tar.gz*" || rc=$?
   else
     rc=42

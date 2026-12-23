@@ -110,14 +110,35 @@ fetch_expected_asset() { # name dest label [tag]; rc 0 ok, 1 fallo, 2 skip
     skip "$label: descarga omitida por red/tiempo/rate limit: $name"
     return 2
 }
-verify_signed_snapshot_flake() { # arch sid flake_path label -> 0 ok |1 fail |2 skip
-    local arch=$1 sid=$2 flake=$3 label=$4
+url_release_tag() { # url -> release tag or default catalog-snapshots
+    local url=$1 tag
+    tag=$(printf '%s\n' "$url" | sed -n 's#^https://github\.com/[^/]*/[^/]*/releases/download/\([^/]*\)/.*#\1#p')
+    printf '%s\n' "${tag:-catalog-snapshots}"
+}
+
+snapshot_release_tag() { # snapshots-index.json sid -> release tag (default catalog-snapshots)
+    python3 - "$1" "$2" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    print("catalog-snapshots"); raise SystemExit(0)
+for e in data.get("snapshots", []):
+    if isinstance(e, dict) and e.get("snapshot") == sys.argv[2]:
+        print(e.get("release") or "catalog-snapshots")
+        raise SystemExit(0)
+print("catalog-snapshots")
+PY
+}
+
+verify_signed_snapshot_flake() { # arch sid flake_path label [release_tag] -> 0 ok |1 fail |2 skip
+    local arch=$1 sid=$2 flake=$3 label=$4 tag=${5:-catalog-snapshots}
     # Asignar snap antes de usar $snap en sig: en un mismo `local a=x b=$a`,
     # bash con set -u puede expandir $a antes de asignarlo (run 50218875758).
     local snap sig rc=0 src=0 sha size
     snap=$tmp/snap-$arch-$sid.json
     sig=$snap.sig
-    fetch_asset_probe "snapshot-$arch-$sid.json" "$snap" || rc=$?
+    fetch_asset_probe "snapshot-$arch-$sid.json" "$snap" "$tag" || rc=$?
     if [ "$rc" -eq 1 ]; then
         fail "$label: snapshot-$arch-$sid.json ausente (HTTP 404/410)"
         return 1
@@ -125,7 +146,7 @@ verify_signed_snapshot_flake() { # arch sid flake_path label -> 0 ok |1 fail |2 
         skip "$label: descarga de snapshot-$arch-$sid.json omitida por red/rate limit"
         return 2
     fi
-    fetch_asset_probe "snapshot-$arch-$sid.json.sig" "$sig" || src=$?
+    fetch_asset_probe "snapshot-$arch-$sid.json.sig" "$sig" "$tag" || src=$?
     if [ "$src" -eq 1 ]; then
         fail "$label: snapshot-$arch-$sid.json.sig ausente (HTTP 404/410)"
         return 1
@@ -406,7 +427,8 @@ fi
 # ---------------------------------------------------------------------------
 agg_dir=$tmp/agg
 mkdir -p "$agg_dir"
-if fetch_asset "termux-multiarch-$agg_id.tar.gz" "$tmp/agg.tar.gz"; then
+agg_tar_tag=$(url_release_tag "$agg_url")
+if fetch_asset "termux-multiarch-$agg_id.tar.gz" "$tmp/agg.tar.gz" "$agg_tar_tag"; then
     actual_sha=$(sha256sum "$tmp/agg.tar.gz" | awk '{print $1}')
     actual_size=$(wc -c < "$tmp/agg.tar.gz" | tr -d ' ')
     if [ "$actual_sha" = "$agg_sha" ] && [ "$actual_size" = "$agg_size" ]; then
@@ -415,7 +437,7 @@ if fetch_asset "termux-multiarch-$agg_id.tar.gz" "$tmp/agg.tar.gz"; then
     else
         fail "tarball del agregador no coincide con latest.json (sha256/tamaño)"
     fi
-    if fetch_asset "termux-multiarch-$agg_id.tar.gz.sig" "$tmp/agg.tar.gz.sig"; then
+    if fetch_asset "termux-multiarch-$agg_id.tar.gz.sig" "$tmp/agg.tar.gz.sig" "$agg_tar_tag"; then
         if command -v openssl >/dev/null 2>&1 \
             && [ -f "$root/keys/catalog-metadata.pub.pem" ] \
             && openssl pkeyutl -verify -pubin \
@@ -578,15 +600,16 @@ print(entries[-1]["snapshot"] if entries else "")
 PY
 )
     if [ -n "$old_x86" ]; then
+        old_x86_tag=$(snapshot_release_tag "$tmp/snapshots-x86.json" "$old_x86")
         old_flake_rc=0
         fetch_asset_probe "flake-x86_64-$old_x86.tar.gz" \
-            "$tmp/old-flake.tar.gz" || old_flake_rc=$?
+            "$tmp/old-flake.tar.gz" "$old_x86_tag" || old_flake_rc=$?
         if [ "$old_flake_rc" -eq 0 ]; then
             expected_nar=$(python3 "$root/scripts/gen-remote-flake.py" nar-hash \
                 "$tmp/old-flake.tar.gz")
             ssv_rc=0
             verify_signed_snapshot_flake x86_64 "$old_x86" \
-                "$tmp/old-flake.tar.gz" "snapshot histórico $old_x86" || ssv_rc=$?
+                "$tmp/old-flake.tar.gz" "snapshot histórico $old_x86" "$old_x86_tag" || ssv_rc=$?
             if [ "$ssv_rc" -eq 2 ]; then
                 skip "recuperación histórica de hello omitida: snapshot firmado $old_x86 no verificable por red/rate limit (sin PASS parcial)"
             fi
@@ -596,7 +619,7 @@ PY
             cat > "$hist/flake.nix" <<EOF
 {
   description = "termux-nix recuperación histórica pinned snapshot";
-  inputs.termux_old.url = "tarball+https://github.com/$repo/releases/download/catalog-snapshots/flake-x86_64-$old_x86.tar.gz";
+  inputs.termux_old.url = "tarball+https://github.com/$repo/releases/download/$old_x86_tag/flake-x86_64-$old_x86.tar.gz";
   outputs = { self, termux_old }: {
     packages."x86_64-android".hello = termux_old.packages."x86_64-android".hello;
   };
@@ -694,7 +717,8 @@ diff_flake_tar=""
 if [ -f "$tmp/snapshots-x86.json" ]; then
     cur_flake=$tmp/current-flake-x86.tar.gz
     cur_flake_rc=0
-    fetch_asset_probe "flake-x86_64-$sid_x86.tar.gz" "$cur_flake" || cur_flake_rc=$?
+    cur_x86_tag=$(snapshot_release_tag "$tmp/snapshots-x86.json" "$sid_x86")
+    fetch_asset_probe "flake-x86_64-$sid_x86.tar.gz" "$cur_flake" "$cur_x86_tag" || cur_flake_rc=$?
     if [ "$cur_flake_rc" -eq 0 ]; then
         mapfile -t old_sids < <(python3 - "$tmp/snapshots-x86.json" "$sid_x86" <<'PY'
 import json, sys
@@ -721,8 +745,9 @@ PY
                 cand_flake=$tmp/old-flake.tar.gz
             elif [ ! -f "$cand_flake" ]; then
                 cand_rc=0
+                cand_tag=$(snapshot_release_tag "$tmp/snapshots-x86.json" "$candidate")
                 fetch_asset_probe "flake-x86_64-$candidate.tar.gz" \
-                    "$cand_flake" || cand_rc=$?
+                    "$cand_flake" "$cand_tag" || cand_rc=$?
                 if [ "$cand_rc" -eq 1 ]; then
                     fail "flake retenido ausente (HTTP 404/410): flake-x86_64-$candidate.tar.gz"
                     diff_cat_bad=1
@@ -801,9 +826,10 @@ PY
             else
                 pass "versión antigua y nueva tienen store paths distintos (no sustituibles entre sí)"
             fi
+            diff_tag=$(snapshot_release_tag "$tmp/snapshots-x86.json" "$diff_sid")
             nar_rc=0
             fetch_asset_probe "narinfo-index-x86_64-$diff_sid.tar.gz" \
-                "$tmp/diff-narinfo.tar.gz" || nar_rc=$?
+                "$tmp/diff-narinfo.tar.gz" "$diff_tag" || nar_rc=$?
             if [ "$nar_rc" -eq 0 ]; then
                 old_hash=$(basename "$old_path" | cut -d- -f1)
                 if python3 - "$tmp/diff-narinfo.tar.gz" "$old_hash" <<'PY'
@@ -844,7 +870,7 @@ PY
                 # flake.lock deben coincidir con ese contenido firmado.
                 ssv_rc=0
                 verify_signed_snapshot_flake x86_64 "$diff_sid" \
-                    "$diff_flake_tar" "snapshot histórico $diff_sid" || ssv_rc=$?
+                    "$diff_flake_tar" "snapshot histórico $diff_sid" "$diff_tag" || ssv_rc=$?
                 if [ "$ssv_rc" -eq 0 ]; then
                     pass "snapshot histórico $diff_sid firmado coincide con flake antiguo (sha256/tamaño); narHash=NAR de ese contenido"
                 elif [ "$ssv_rc" -eq 2 ]; then
@@ -856,7 +882,7 @@ PY
                 cat > "$histdiff/flake.nix" <<EOF
 {
   description = "termux-nix recuperación histórica exacta (versión distinta)";
-  inputs.termux_old.url = "tarball+https://github.com/$repo/releases/download/catalog-snapshots/flake-x86_64-$diff_sid.tar.gz";
+  inputs.termux_old.url = "tarball+https://github.com/$repo/releases/download/$diff_tag/flake-x86_64-$diff_sid.tar.gz";
   outputs = { self, termux_old }: {
     packages."x86_64-android" = termux_old.packages."x86_64-android";
   };
@@ -1009,12 +1035,13 @@ print(entries[-1]["snapshot"] if entries else "")
 PY
 )
     if [ -n "$old_arm" ] && [ -f "$agg_dir/remote-flake.json" ]; then
+        old_arm_tag=$(snapshot_release_tag "$tmp/snapshots-arm.json" "$old_arm")
         arm_snap_rc=0
         fetch_asset_probe "snapshot-aarch64-$old_arm.json" \
-            "$tmp/old-arm-snap.json" || arm_snap_rc=$?
+            "$tmp/old-arm-snap.json" "$old_arm_tag" || arm_snap_rc=$?
         arm_flake_rc=0
         fetch_asset_probe "flake-aarch64-$old_arm.tar.gz" \
-            "$tmp/old-arm-flake.tar.gz" || arm_flake_rc=$?
+            "$tmp/old-arm-flake.tar.gz" "$old_arm_tag" || arm_flake_rc=$?
         if [ "$arm_snap_rc" -eq 0 ] && [ "$arm_flake_rc" -eq 0 ]; then
             if python3 "$root/scripts/gen-remote-flake.py" state \
                     --arch aarch64 --snapshot-json "$tmp/old-arm-snap.json" \

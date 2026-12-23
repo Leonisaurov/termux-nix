@@ -34,6 +34,10 @@ on:
         description: 'flake.tar.gz publicado previo con catalog.json/S2 completos (vacío: regenerar; úsalo si el índice APT en vivo derivó)'
         default: ''
         required: false
+      snapshot_tag:
+        description: 'Release destino de assets inmutables de snapshot y tarball agregador (vacío: catalog-snapshots; p.ej. catalog-snapshots-2 por tope B13/B14)'
+        default: ''
+        required: false
 
 concurrency:
   group: publish-${{ inputs.arch || 'x86_64' }}
@@ -128,6 +132,10 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           MAX_TARS: ${{ inputs.max_tars || '10' }}
           BASE_FLAKE_URL: ${{ inputs.base_flake_url }}
+          INDEX_TAG: catalog-snapshots
+          SNAPSHOT_TAG: ${{ inputs.snapshot_tag || 'catalog-snapshots' }}
+          REMOTE_FLAKE_URL_TEMPLATE: https://github.com/${{ github.repository }}/releases/download/${{ inputs.snapshot_tag || 'catalog-snapshots' }}/flake-{arch}-{sid}.tar.gz
+          REMOTE_FLAKE_ASSET_URL_TEMPLATE: https://github.com/${{ github.repository }}/releases/download/${{ inputs.snapshot_tag || 'catalog-snapshots' }}/termux-multiarch-{id}.tar.gz
         run: |
           set -euo pipefail
           [ -n "${CACHE_SECRET_KEY:-}" ] || {

@@ -455,7 +455,7 @@ class PublishRobustnessTests(unittest.TestCase):
         # Los assets se verifican antes de publicar el índice que los declara.
         pos_assets = s.index(
             'verify_uploaded_assets "$hist_tag" "$snapshot_assets_dir"/*')
-        pos_idx = s.index('upload_release_assets "$hist_tag" "$hist_idx"')
+        pos_idx = s.index('upload_release_assets "$idx_tag" "$hist_idx"')
         pos_done = s.index("snapshot histórico publicado:")
         self.assertLess(pos_assets, pos_idx)
         self.assertLess(pos_idx, pos_done)
