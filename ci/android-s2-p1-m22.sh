@@ -316,7 +316,10 @@ PY
     fi
     build_log="$work/build-$attr.log"
     if timeout 300 nix build --no-link --print-out-paths "termux#$attr" > "$build_log" 2>&1; then
-        built=$(grep -E '/nix/store/[0-9a-z]{32}-' "$build_log" | tail -n 1 | tr -d '\r' || true)
+        # Anclar al inicio: stderr (copying path...) puede reordenarse al
+        # capturarse/reproducirse con el wrapper NixOS/nix#2176; stdout de
+        # --print-out-paths es una ruta absoluta sola al inicio de línea.
+        built=$(grep -E '^/[^ ]*nix/store/[0-9a-z]{32}-' "$build_log" | tail -n 1 | tr -d '\r' || true)
         if [ "$built" = "$expected_out" ] && [ -d "$built" ]; then
             ok "$attr: nix build publicado -> $built"
             OUTS[$attr]=$built
@@ -615,7 +618,8 @@ PY
                     "libbz2:bz2-test:libbz2-roundtrip-ok" \
                     "libexpat:expat-test:libexpat-parse-ok"; do
             lib=${pair%%:*}; rest=${pair#*:}; name=${rest%%:*}; pat=${rest#*:}
-            bin=$(grep -E "/nix/store/[0-9a-z]{32}-s2-${name}-" "$ctest_log" | tail -n 1 | tr -d '\r' || true)
+            # Anclado a inicio de linea: ignora lineas stderr de copying path.
+            bin=$(grep -E "^/[^ ]*nix/store/[0-9a-z]{32}-s2-${name}-" "$ctest_log" | tail -n 1 | tr -d '\r' || true)
             if [ -n "$bin" ] && [ -x "$bin/bin/t" ]; then
                 runlog="$work/ctest-$lib.out"; rc=0
                 timeout 60 env -i HOME="$run_home" TMPDIR="$run_tmp" PATH=/system/bin \
