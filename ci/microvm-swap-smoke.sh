@@ -13,6 +13,9 @@ finish() { echo "RESULTADO: FAILS=$FAIL"; exit "$FAIL"; }
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
 DEST=${PREFIX}-n
 export PREFIX
+# Sonda de memoria/entorno del guest (diagnóstico de RAM y límites del banco).
+echo "MEMINFO: $(awk '/^(MemTotal|MemFree|MemAvailable|SwapTotal):/{printf "%s=%s%s ",$1,$2,$3}' /proc/meminfo)"
+echo "MEMLIMIT: cgroup=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo n/a) self=$(tr '\n' ' ' < /proc/self/cgroup 2>/dev/null)"
 command -v bash >/dev/null 2>&1 || { bad "prefijo base sin bash"; finish; }
 [ -x "$PREFIX/bin/mv" ] || [ -x /system/bin/mv ] || { bad "sin mv base"; finish; }
 ok "base Termux: Python=$(command -v python3 || echo ausente) mv=$(command -v mv || true) system/sh=$([ -x /system/bin/sh ] && echo si || echo no)"

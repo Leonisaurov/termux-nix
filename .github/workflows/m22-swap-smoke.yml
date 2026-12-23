@@ -139,6 +139,7 @@ jobs:
       - name: Run swap smoke inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
+          TERMUX_MICROVM_RAM: '4096M'
         run: |
           set -uo pipefail
           set +e
