@@ -673,3 +673,39 @@ sandbox, verificadas con Nix 2.36 real.
   `lib.termuxpkgsBundle` y `lib.termuxpkgs`; `packages.tsv` para `pkg`).
   `mode=m15` ya no usa copia del checkout y exige snapshot publicado nuevo
   antes del AVD.
+
+## Actualización M22.4 (candidato `v0.4.0-m22-rc2`, 2026-12-23)
+
+El gate declarativo `m22-declarative.yml` valida desde el flake publicado:
+`lib.termuxpkgsBySystem` por arquitectura, plantillas `cxx`/`python`
+construidas y ejecutadas en AVD x86_64 y MicroVM aarch64 4 KiB, y el proyecto
+externo `examples/m22/external-cjson` (cJSON 1.7.18 fijado por sha256,
+`libcjson.so` + demo enlazado, ejecución en `env -i` con
+`cjson-project=termux-nix n=42 ok=true version=1.7.18`), además de los
+proyectos declarativos A/B con dos versiones S2 de zlib y perfiles
+`termux-nix env`. Resultados y límites en `docs/M22-REPORT.md` y
+`docs/evidence/m22/`; la matriz aarch64 queda cubierta en MicroVM con
+SELinux enforcing (no en teléfono físico B6, desconectado).
+
+### Corrección de `NixOS/nix#2176` en `mkToolchainDerivation` (posterior a rc2)
+
+Los builders de `mkToolchainDerivation` (`termuxpkgs-sysroot`,
+`termuxpkgs-resource-dir`, `termuxpkgs-cc-wrapper`) usan `bash -c` y podían
+terminar en una orden coreutils (`ln`/`mkdir`). Bash reemplaza su proceso por
+ese último comando y GNU coreutils cierra stdout/stderr en su `atexit`
+(`close_stdout`) antes de salir; Nix 2.36 interpreta el EOF del log como fin
+del build y manda `SIGKILL` al grupo antes de que el proceso termine
+(`NixOS/nix#2176`). Bajo carga (AVD/TCG) esto produce
+`builder failed due to signal 9 (Killed)`. El diff de `4541fc1` añade un
+`exit $?` final (builtin de bash) al script de `mkToolchainDerivation`, de
+modo que bash sigue siendo el proceso que sale y el estado se conserva.
+**Alcance:** ese diff se conserva en
+`docs/patches/nix2176-mktoolchain-exit.patch`; el árbol quedó restaurado al
+snapshot rc2 en `c743323` porque el gate declarativo verifica que el hash de
+`nix/termuxpkgs` coincide con el snapshot publicado (`ecf36329…`), y el
+cambio daba `523ae931…` (run `51324890890`, 1 FAIL solo por hash). El
+snapshot `95c626f` y el bootstrap `v0.4.0-m22-rc2` son inmutables y todavía
+contienen la versión anterior; requiere publicar un snapshot/bootstrap nuevo
+(rc3) para validarlo como producto. Hasta entonces, el harness de gates rc2
+mitiga el fallo con un reintento acotado y registrado (§7.4 de
+`docs/M22-REPORT.md`), sin cambiar el artefacto ni las firmas.

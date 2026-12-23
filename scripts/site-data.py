@@ -424,8 +424,8 @@ def build_data(args):
         "s2_x86_64": s2_x86,
         "s2_aarch64": s2_arm,
         "templates_validation": (
-            "Plantillas publicadas validadas en AVD x86_64; "
-            "aarch64 y 16 KiB pendientes"),
+            "Plantillas publicadas validadas en AVD x86_64 y MicroVM aarch64 4 KiB; "
+            "teléfono físico y 16 KiB pendientes"),
         "catalog_note": (
             "Estar expuesto en el flake no implica que el paquete se haya "
             "ejecutado individualmente en Android"),

@@ -298,3 +298,39 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
 - 16 KiB sigue **NO VERIFICADO**: evidencia de kernel BUG en emulación
   `page_shift=14` (`docs/evidence/16k/`, `docs/16K-EMULATOR.md`); APK oficial
   v0.118.3 y hardware aarch64 16 KiB pendientes upstream. No bloquea 4 KiB.
+
+### Cierre M22 (sesión 34–38, corte 2026-12-23)
+
+- **Candidato:** `v0.4.0-m22-rc2` pre-release (latest sigue `v0.3.0-m21`),
+  bootstraps firmados `9df00a22…4202` (x86_64) y `6ead1ff8…f8c3`
+  (aarch64); snapshots finales x86_64 `a855aa85…e181f3`, aarch64
+  `8f68ad80…b052e2`, agregador `95c626f9…21984b0`; manifiesto/pin
+  `51310187220` verificados; retención dry-run `51213566263` `deleted=0`;
+  `remote-flake` `51213561459` `FAILS=0 SKIPS=0`.
+- **AVD x86_64 4 KiB:** P0 `51310237420` 95 PASS/0 SKIP; migración 31
+  PASS/1 SKIP honesto; P1 `51326886033` 113 PASS/0 SKIP; declarativo
+  `51326194694` 63 PASS/0 SKIP (2 reintentos `AVISO-NIX2176`).
+- **MicroVM aarch64 4 KiB:** P0 FAIL 7 (87 PASS/0 SKIP, `exit_code=7`, SELinux enforcing, sin timeout; `51310237420`): `pkg install vim neovim git ripgrep` falló por timeout de 10 s del NAR `termux-tree-sitter-0.27.3-aarch64` (caché deshabilitada 60 s), con cascada en `vim/nvim/git/rg`, `pkg remove vim` y coexistencia Bionic; causa `NIX_PROFILE_DL_OPTS` hardcodeado en `scripts/termux-nix` (líneas 2534–2536; CLI vence a `NIX_CONFIG`), no `NixOS/nix#2176`; evidencia `final/p0-microvm-aarch64-51310237420-FAIL.{log,json}`; ver §7.5; P1 `51326886033` 109
+  PASS/0 SKIP (1 reintento `AVISO-NIX2176`); declarativo `51326208447` 59
+  PASS/0 SKIP (4 reintentos `AVISO-NIX2176`); evidencia en
+  `docs/evidence/m22/final/`. Causa raíz del cuello de botella medida y
+  corregida en main post-rc1 (`120801e`): `check_links` hacía un `readlink`
+  externo por enlace (~80 min/gate; P0 dos veces); `find -lname` reduce
+  10 000 enlaces de 12.46 s a 0.35 s en host; prefetch fail-closed de
+  bootstrap en `/system`, sin doble descarga y 8 GiB en jobs M22
+  (`829bb51`, `256fc2d`, `52a2610`).
+- **Causa raíz `signal 9` (`NixOS/nix#2176`):** diagnóstico `51323546503`
+  con `nix build -vvvv` descartó OOM/timeouts con 8 GiB y 5,6 GB libres:
+  Nix 2.36 manda SIGKILL tras el EOF prematuro de coreutils en builders
+  `bash -c` de toolchain. Mitigación de harness `1d0752d` (reintento
+  acotado/registrado solo para `termuxpkgs-(sysroot|resource-dir|cc-wrapper)`;
+  parsers P1 anclados en `426b33f`). Fix de producto (`exit $?` en
+  `mkToolchainDerivation`) archivado en
+  `docs/patches/nix2176-mktoolchain-exit.patch` para el próximo
+  snapshot/bootstrap; no está en bytes rc2.
+- **Límites:** B6 físico desconectado; 16 KiB sin PASS; Pacman
+  `wireshark-qt` BLOQUEADO; B13/B14; B2; benchmark rc2 comparativo
+  `51310382598` con 0/22 regresiones >15% (rc1 `51202273947` histórico con
+  18/22 >15%); fixtures upgrade/rollback omitidas honestamente. Promoción
+  estable solo con autorización explícita y revalidación de bytes; teléfono
+  físico, 16 KiB real y hosting de NAR siguen fuera de este cierre.

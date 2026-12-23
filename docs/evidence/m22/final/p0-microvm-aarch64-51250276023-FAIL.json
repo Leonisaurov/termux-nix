@@ -1,0 +1,40 @@
+{
+  "accel": "tcg",
+  "arch": "aarch64",
+  "boot_ms": 19800000.1,
+  "command": [
+    "bash",
+    "/data/data/com.termux/files/usr/bin/android-fresh-p0.sh"
+  ],
+  "context": null,
+  "context_check_ok": false,
+  "context_line": null,
+  "cwd": "/data/data/com.termux/files/home",
+  "done": false,
+  "enforce": null,
+  "enforce_boot": "1",
+  "enforce_check_ok": false,
+  "errno": null,
+  "error_line": null,
+  "exit_code": -1,
+  "host_limitation": "KVM unavailable: TCG functional execution only (no performance claim)",
+  "kvm_available": false,
+  "max_rss_kb": 3902928,
+  "mode": "exec",
+  "network": true,
+  "ok": false,
+  "persistent_overlay": false,
+  "prep_ms": 47.6,
+  "pty": false,
+  "seccomp_profile": "android13-app-target28-aarch64",
+  "selinux_enforcing_verified": false,
+  "serial_tail": [
+    "MICROVM_STAGE2 context=u:r:init:s0",
+    "MICROVM_ENFORCE_BOOT value=1"
+  ],
+  "signal": 0,
+  "stderr_bytes": 712,
+  "stdout_bytes": 5667,
+  "timed_out": true,
+  "writable_rootfs": true
+}

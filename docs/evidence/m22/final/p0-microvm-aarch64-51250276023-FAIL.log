@@ -1,0 +1,102 @@
+== P0 gate fresco: arch=aarch64 uid=10001 HOME=/data/data/com.termux/files/home/p0-fresh-home
+PASS: HOME y config personal preservados tras bootstrap
+PASS: login sin NIX_CONF_DIR (config efectiva nativa)
+PASS: nix config show: substituters HTTPS, require-sigs=true, override usuario
+PASS: nix registry list global incluye termux y templates
+PASS: nix search termux hello (registro/flake)
+PASS: nix shell termux#hello --command hello
+PASS: nix run termux#hello
+PASS: primera operación: pkg install hello
+PASS: hello ejecuta tras primera operación
+PASS: maintenance.log.tsv existe
+PASS: mantenimiento postinst configure de python registrado ok
+PASS: mantenimiento sin fallos ni errores enmascarados
+PASS: python3 ejecuta e importa ssl/ctypes/sqlite3
+PASS: shims de mantenimiento py3compile/dpkg instalados
+PASS: sin base dpkg ficticia
+PASS: pkg update inicial
+PASS: pkg upgrade
+PASS: nix profile upgrade --all
+PASS: pkg install ripgrep (generación intermedia)
+PASS: ripgrep ejecuta antes de rollback
+PASS: pkg rollback
+PASS: pkg rollback restaura la generación previa
+PASS: ripgrep retirado del prefijo tras rollback
+PASS: hello sigue tras rollback
+FAIL: pkg install vim neovim git ripgrep (E2)
+termux-nix: no se pudo resolver/descargar: termux#vim termux#neovim termux#git termux#ripgrep
+FAIL: vim --version
+FAIL: nvim --version
+FAIL: git --version
+FAIL: rg --version
+PASS: pkg remove fish (para probar alta nativa)
+PASS: nix profile add <store fish del catálogo> (E2 flex/cierre S1 nativo)
+PASS: fish -c 'echo fish-ok'
+FAIL: pkg remove vim
+termux-nix: no instalado: vim
+PASS: alias personalizado de registro añadido
+PASS: alias temporal de usuario termux añadido (caso E3)
+PASS: pkg repo enable termux-glibc
+PASS: pkg repo enable termux-x11
+PASS: pkg repo enable termux-root
+PASS: pkg repo enable termux-tur
+PASS: pkg repo enable termux-tur-on-device
+PASS: pkg repo enable termux-tur-continuous
+PASS: pkg repo enable termux-tur-multilib
+PASS: pkg repo enable termux-tur-hacking
+PASS: pkg repo enable termux-tur-nightly
+PASS: pkg update con todas las fuentes opt-in (catálogos/flakes firmados)
+PASS: flake-registry global conserva termux/templates/fuentes (alias p0-custom vive en registro user)
+PASS: nix.conf unificado: /data/data/com.termux/files/usr/nix/etc/nix.conf (main+fuentes+require-sigs)
+PASS: nix.conf unificado: /data/data/com.termux/files/usr/etc/nix/nix.conf (main+fuentes+require-sigs)
+PASS: nix config show efectivo ve substituters por fuente y require-sigs
+PASS: nix registry list global+user tras sincronizar fuentes
+PASS: retirar alias temporal de usuario no toca global termux ni p0-custom
+PASS: pkg repo disable termux-x11
+PASS: disable termux-x11: solo retira ese ID (resto y alias conservados)
+PASS: pkg repo enable termux-x11 sin update (restaura snapshot)
+PASS: reenable termux-x11 restaura registro con snapshot local válido
+PASS: nix build --max-jobs 0 termux-x11#xeyes
+PASS: nix build --max-jobs 0 termux-root#btop
+PASS: nix build --max-jobs 0 termux-tur-on-device#nqp (cimiento cruzado)
+PASS: nix profile add termux-glibc (glibc/glibc-runner/binutils, solo sustitución)
+PASS: enlace E6 resuelve: bin/grun
+PASS: enlace E6 resuelve: glibc/bin/grun
+PASS: enlace E6 resuelve: glibc/etc/glibc-runner.bashrc
+PASS: grun -s -t ejecuta shell glibc real (E6)
+PASS: alias glibc/bin/ld.bfd resuelve y ejecuta GNU ld (E6)
+PASS: glibc/bin/gencat ejecuta
+FAIL: coexistencia Bionic rota tras glibc
+PASS: perfil alternativo aislado (nix profile add --profile)
+PASS: perfil alternativo no altera generación por defecto
+PASS: pkg upgrade idempotente (no-op honesto)
+PASS: nix profile upgrade --all rc=0 conserva package set y activación
+PASS: segunda ejecución nix profile upgrade --all no-op (generación estable)
+PASS: nix-store --gc
+PASS: GC conserva generaciones y hello ejecuta
+PASS: fixture aislado: activación correcta + shims instalados
+PASS: fixture aislado: traceback rc=0 obligatorio detectado como failed-masked y revertido
+PASS: fixture aislado: error de dpkg-query rc=0 detectado y revertido
+PASS: fixture aislado: pending opcional reintentado idempotentemente
+PASS: rollback/deactivate restaura shims previos de mantenimiento/alternatives
+FAIL: fixture py3compile falló
+termux-nix-activate: update-alternatives previo conservado en /data/data/com.termux/files/home/p0-fresh-home/p0-neg-82/prefix/bin/update-alternatives.pre-termux-nix
+termux-nix-activate: py3compile previo conservado en /data/data/com.termux/files/home/p0-fresh-home/p0-neg-82/prefix/bin/py3compile.pre-termux-nix
+termux-nix-activate: dpkg previo conservado en /data/data/com.termux/files/home/p0-fresh-home/p0-neg-82/prefix/bin/dpkg.pre-termux-nix
+termux-nix-activate: mantenimiento: postinst de ddd-pyp (configure)
+termux-nix-activate: activación registrada en /data/data/com.termux/files/home/p0-fresh-home/p0-neg-82/activation.tsv (colisiones conservadas: 0)
+Terminated                 "$PYTHON3" -I -B "$PY_HELPER" compact "$JOURNAL"
+PASS: py3clean en prerm de rollback limpia bytecode del prefijo
+PASS: SIGKILL en before-link: rollback recupera journal sin enlaces residuales
+PASS: SIGKILL en after-link: rollback recupera journal sin enlaces residuales
+PASS: SIGKILL en before-maint-script: rollback recupera journal sin enlaces residuales
+PASS: bootstrap prepare rechaza manifiesto/firma alterados
+PASS: cleanup rechaza el prefijo activo
+PASS: cleanup rechaza HOME
+PASS: cleanup rechaza el respaldo APT/old_prefix activo
+PASS: termux-nix-bootstrap rollback --yes (vuelta a APT)
+PASS: APT real operativo tras rollback
+PASS: rollback preserva HOME, config personal y prefijo APT (sentinelas)
+PASS: cleanup elimina el prefijo Nix inactivo tras rollback
+/data/data/com.termux/files/home/p0-fresh-home/android-fresh-p0.sh: line 887:  6722 Killed                     TERMUX_NIX_FAULT_AT="$point" timeout -k 5 120 env PREFIX="$f_prefix" TERMUX_NIX_STATE_DIR="$fp" "$engine" --prefix "$f_prefix" --store "$neg_store" --journal "$f_journal" --generation "$neg_store/ngen-$point" > "$LOGS/neg-fault-$point.log" 2>&1
+/data/data/com.termux/files/home/p0-fresh-home/android-fresh-p0.sh: line 887:  6969 Killed                     TERMUX_NIX_FAULT_AT="$point" timeout -k 5 120 env PREFIX="$f_prefix" TERMUX_NIX_STATE_DIR="$fp" "$engine" --prefix "$f_prefix" --store "$neg_store" --journal "$f_journal" --generation "$neg_store/ngen-$point" > "$LOGS/neg-fault-$point.log" 2>&1

@@ -1,0 +1,258 @@
+{
+  "attempts": [
+    "1:ok",
+    "2:ok",
+    "3:ok",
+    "4:fail-rc3"
+  ],
+  "env": {
+    "arch": "x86_64",
+    "release_tag": "v0.4.0-m22-rc1"
+  },
+  "mode": "m22-bench-3reps",
+  "operations": {
+    "activation_activate": {
+      "max": 0.359,
+      "median": 0.353,
+      "min": 0.349,
+      "values": [
+        0.349,
+        0.353,
+        0.359
+      ]
+    },
+    "activation_large_profile": {
+      "max": 0.375,
+      "median": 0.368,
+      "min": 0.345,
+      "values": [
+        0.368,
+        0.345,
+        0.375
+      ]
+    },
+    "activation_noop": {
+      "max": 0.341,
+      "median": 0.336,
+      "min": 0.335,
+      "values": [
+        0.335,
+        0.341,
+        0.336
+      ]
+    },
+    "nix_profile_add_ripgrep": {
+      "max": 7.978,
+      "median": 7.901,
+      "min": 7.889,
+      "values": [
+        7.901,
+        7.978,
+        7.889
+      ]
+    },
+    "nix_store_gc": {
+      "max": 0.156,
+      "median": 0.155,
+      "min": 0.148,
+      "values": [
+        0.148,
+        0.155,
+        0.156
+      ]
+    },
+    "pkg_install_git_deps_cold": {
+      "max": 10.653,
+      "median": 8.523,
+      "min": 8.359,
+      "values": [
+        10.653,
+        8.359,
+        8.523
+      ]
+    },
+    "pkg_install_hello_cold": {
+      "max": 19.608,
+      "median": 9.787,
+      "min": 8.5,
+      "values": [
+        19.608,
+        8.5,
+        9.787
+      ]
+    },
+    "pkg_install_neovim_large_profile": {
+      "max": 17.473,
+      "median": 3.067,
+      "min": 3.059,
+      "values": [
+        17.473,
+        3.067,
+        3.059
+      ]
+    },
+    "pkg_install_ripgrep_cold": {
+      "max": 37.955,
+      "median": 9.894,
+      "min": 8.442,
+      "values": [
+        37.955,
+        8.442,
+        9.894
+      ]
+    },
+    "pkg_install_ripgrep_warm": {
+      "max": 8.057,
+      "median": 7.808,
+      "min": 7.664,
+      "values": [
+        7.664,
+        8.057,
+        7.808
+      ]
+    },
+    "pkg_reinstall_hello": {
+      "max": 4.223,
+      "median": 4.073,
+      "min": 3.999,
+      "values": [
+        3.999,
+        4.073,
+        4.223
+      ]
+    },
+    "pkg_remove_hello": {
+      "max": 6.338,
+      "median": 6.292,
+      "min": 5.966,
+      "values": [
+        5.966,
+        6.338,
+        6.292
+      ]
+    },
+    "pkg_remove_neovim_large_profile": {
+      "max": 9.26,
+      "median": 9.121,
+      "min": 9.116,
+      "values": [
+        9.121,
+        9.116,
+        9.26
+      ]
+    },
+    "pkg_remove_ripgrep": {
+      "max": 6.807,
+      "median": 6.445,
+      "min": 6.394,
+      "values": [
+        6.394,
+        6.807,
+        6.445
+      ]
+    },
+    "pkg_rollback": {
+      "max": 5.603,
+      "median": 5.6,
+      "min": 5.386,
+      "values": [
+        5.386,
+        5.603,
+        5.6
+      ]
+    },
+    "pkg_rollback_large_profile": {
+      "max": 9.351,
+      "median": 9.274,
+      "min": 9.097,
+      "values": [
+        9.097,
+        9.274,
+        9.351
+      ]
+    },
+    "pkg_update": {
+      "max": 5.464,
+      "median": 5.31,
+      "min": 5.118,
+      "values": [
+        5.464,
+        5.31,
+        5.118
+      ]
+    },
+    "pkg_upgrade_noop": {
+      "max": 6.763,
+      "median": 6.33,
+      "min": 5.42,
+      "values": [
+        5.42,
+        6.763,
+        6.33
+      ]
+    },
+    "pkg_upgrade_noop_large_profile": {
+      "max": 6.559,
+      "median": 6.519,
+      "min": 5.515,
+      "values": [
+        5.515,
+        6.559,
+        6.519
+      ]
+    },
+    "pkg_upgrade_noop_warm": {
+      "max": 6.884,
+      "median": 6.44,
+      "min": 5.304,
+      "values": [
+        5.304,
+        6.884,
+        6.44
+      ]
+    },
+    "resolve_flake_hello": {
+      "max": 0.109,
+      "median": 0.109,
+      "min": 0.101,
+      "values": [
+        0.101,
+        0.109,
+        0.109
+      ]
+    },
+    "s2_ripgrep_build_run": {
+      "max": 2.256,
+      "median": 1.67,
+      "min": 1.605,
+      "values": [
+        2.256,
+        1.605,
+        1.67
+      ]
+    }
+  },
+  "reps": 3,
+  "schema": 1,
+  "selectedTsv": [
+    "valid-1.tsv",
+    "valid-2.tsv",
+    "valid-3.tsv"
+  ],
+  "skippedAttempts": [
+    "4:fail-rc3"
+  ],
+  "skipped_operations": {
+    "pkg_rollback_fixture": [
+      "SKIP: no se pudo instalar fixture foo v1",
+      "SKIP: no se pudo instalar fixture foo v1",
+      "SKIP: no se pudo instalar fixture foo v1"
+    ],
+    "pkg_upgrade_real_fixture": [
+      "SKIP: no se pudo instalar fixture foo v1",
+      "SKIP: no se pudo instalar fixture foo v1",
+      "SKIP: no se pudo instalar fixture foo v1"
+    ]
+  },
+  "validReps": 3
+}

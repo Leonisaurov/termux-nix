@@ -1,16 +1,3 @@
-commit 4541fc1aa901e3067818ea0fb8f9a97d808549f3
-Author: Leonisaurov <leonisaurov@gmail.com>
-Date:   Wed Dec 23 05:49:15 2026 -0600
-
-    fix(termuxpkgs): evita SIGKILL de Nix por EOF prematuro de coreutils (NixOS/nix#2176)
-    
-    Los builders de mkToolchainDerivation usan bash -c y terminaban en ln/mkdir:
-    bash se reemplaza por coreutils, que cierra stdout/stderr en atexit; Nix
-    2.36 interpreta el EOF como fin de build y manda SIGKILL al grupo antes de
-    que el proceso salga (bajo AVD/TCG falla con 'builder failed due to signal 9').
-    Añadir 'exit $?' final mantiene a bash como proceso que sale y conserva el
-    estado. Aplica al termuxpkgs empaquetado en el próximo snapshot/bootstrap.
-
 diff --git a/nix/termuxpkgs/default.nix b/nix/termuxpkgs/default.nix
 index fbf1b68..10bf7b4 100644
 --- a/nix/termuxpkgs/default.nix

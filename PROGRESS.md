@@ -4260,3 +4260,435 @@ remoto (`result/bin/hello`) funcionan.
 - **Siguiente:** publicar nuevo candidato **`v0.3.1-m21-rc2`** (no se reutiliza
   bytes del tag `v0.3.1-m21`) desde `bf6a115` y repetir AVD+MicroVM; corregir
   lo que reste y registrar evidencia.
+
+### M22.2–M22.7 (sesión 34, 2026-12-22/23): S2 multiarch, declarativos, candidato y gates
+
+- **Objetivo:** completar S2 (12 paquetes, bindings x86_64/aarch64), P1 AVD
+  x86_64 y MicroVM aarch64 4 KiB, M22.3/M22.4 declarativos, benchmark,
+  retención, Pacman/16 KiB, y publicar candidato `v0.4.0-m22-rc1` sin tocar
+  `latest` (`v0.3.0-m21`).
+- **Comandos/evidencia (runs):** `s2-package` `51113679923`/`51197826270`;
+  P1 pre3 `51173980232` (113 PASS ambas arch, evidencia
+  `docs/evidence/m22/pre3/`); fixture legacy zlib `51065099055`; Pacman
+  `51067615941`; benchmark baseline `51074595862` y candidato `51202273947`;
+  publicaciones finales `51211713464` (x86_64) y `51211718794` (aarch64);
+  retención `51213566263`; `remote-flake` `51213561459`; candidato
+  `51213877587` (manifiesto/pin verificados localmente); gates AVD
+  `51202258208` (P0 fresco 95 PASS/0 SKIP; migración 31 PASS/1 SKIP honesto
+  de baseline E1), `51202263907` (P1 x86_64 113 PASS/0 SKIP),
+  `51218186993` (declarativo x86_64 locks finales 63 PASS/0 SKIP).
+- **Fallos/causa raíz:** corridas MicroVM aarch64 iniciales fallaron por
+  (1) OOM `signal 9` de `termuxpkgs-sysroot` con 1 GiB (corregido con 2 GiB
+  en `6cb9201`, luego 4 GiB en jobs nuevos); (2) timeouts de red de 10 s del
+  `nix.conf` del bootstrap y `nix profile add` con timeout 300 s bajo TCG en
+  declarativo; (3) cuello de botella real `check_links()` del bootstrap con
+  un `readlink` externo por enlace (~2 500 s en `prepare` y ~2 400 s en
+  `install` por gate; P0 lo hacía dos veces). Evidencia de fallos y logs en
+  `docs/evidence/m22/` y en este diario; `RESULTADO`/exit code siempre
+  fail-closed, nunca convertidos en SKIP.
+- **AVD/benchmark/límites:** migración conserva 1 SKIP honesto (el baseline
+  M21 no reprodujo E1 en ese AVD); benchmark 22 ops comparables con
+  activación ~90% más rápida pero 18/22 ops >15% de regresión (pkg/profile
+  +17–66%, documentado sin ocultarlo, objetivo de no regresión no cumplido);
+  fixtures upgrade/rollback omitidos igual en baseline y candidato; Pacman
+  `wireshark-qt` BLOQUEADO por coste; 16 KiB NO VERIFICADO (BUG kernel
+  emulado / APK oficial); retención dry-run 48 snapshots, 12 957 NAR, 0
+  faltantes, 7 799 huérfanos candidatos, `deleted=0`; B6 teléfono físico
+  desconectado.
+- **MicroVM finales al cierre de esta entrada:** P0/P1/declarativo aarch64
+  reruns `51202258208` / `51222877465` / `51222881673` seguían en curso;
+  resultados archivados al cierre en `docs/evidence/m22/final/` y
+  resultados rc2 finales: AVD P0 `51310237420` 95/0 y migración 31/1; AVD
+  P1 `51326886033` 113/0; MicroVM P1 `51326886033` 109/0 (1 reintento #2176);
+  AVD declarativo `51326194694` 63/0 (2 reintentos #2176); MicroVM
+  declarativo `51326208447` 59/0 (4 reintentos #2176); MicroVM P0
+  `51310237420` **FAIL 7/87 PASS** por timeout NAR 10 s y `dl_opts`
+  hardcodeados (ver sesión 38).
+
+### M22 optimización de orquestación y MicroVM (sesión 35, 2026-12-23)
+
+- **Objetivo:** reducir tiempo de iteración siguiendo el mandato
+  complementario: espera asíncrona (`gh run watch` en background), análisis
+  adversarial y del cuello de botella, y optimizaciones fail-closed.
+- **Análisis:** subagentes DeepSeek revisaron docs/evidencia, cambios
+  `fad5920..6cb9201`, y midieron fases MicroVM: `boot_ms` 5.4–5.5 s,
+  `prep_ms` 42–50 ms, `prepare` 2 446–2 505 s, `install` 2 238–2 422 s,
+  RSS QEMU 2.36–2.40 GB, timeouts NAR 10 s, OOM sysroot con 1 GiB. Causa
+  dominante: `check_links()` con un `readlink` por enlace. Microbenchmark
+  local 10 000 enlaces: loop old 12.46 s → `find -lname` 0.35 s (~35×).
+- **Cambios (commits en main, posteriores a rc1):**
+  - `120801e` `perf(ci)`: `scripts/termux-nix-bootstrap` batching
+    `find -lname` con fallback portable; `ci/android-full.sh` evita doble
+    descarga y pasa `--sha256`; `ci/run-microvm-ci.py` RAM configurable y
+    control de `-m`.
+  - `829bb51` `perf(microvm)`: prefetch fail-closed del bootstrap firmado en
+    `/system/etc/trvm-prefetch/` para jobs MicroVM, copia local en HOME
+    (P0), propagación `NIX_CONFIG` en `env -i`; `TERMUX_MICROVM_RAM=4096M`
+    en jobs M22, default harness 2 GiB; default declarativo corregido.
+  - `256fc2d` `fix(m22)`: `.sha256` vacío fail-closed, `PREFETCH_ENABLED`
+    explícito, `copy_local_file` tolera mismo inodo, `gen-flake` hiddenDrvs
+    encadenados/fail-closed para catálogo publicado y mapping por attr,
+    `candidate-manifest` content_rev sobre todos los payloads y verificación
+    de coherencia entre roles.
+- **Validación:** YAML parse OK, `bash -n`, `py_compile`, tests focalizados
+  (`test_bootstrap_prefix`, `test_p0_fresh_gate`, `test_m22_declarative`,
+  `test_candidate_manifest`, `test_gen_flake`, `test_m13_profile`) OK;
+  manifiesto rc1 sigue verificando con el validador nuevo; `lint`
+  `51234497878` (`120801e`) y `51236055034` (`829bb51`) success;
+  `256fc2d` lint `51237903822` en curso; suite completa en background y
+  `unittest` focalizado sin fallos.
+- **Límites/pendiente:** las optimizaciones son posteriores a los bytes
+  validados de `v0.4.0-m22-rc1` y no se declaran validadas en rc1; no se
+  implementó proxy NAR en host ni runner ARM con KVM (no disponible en
+  `ubuntu-24.04-arm` hosted); `rc1` sigue siendo el candidato y `latest`
+  `v0.3.0-m21`. Próximo paso: cerrar y archivar resultados de los reruns
+  MicroVM, completar placeholders del informe y decidir si se corta una rc2
+  desde HEAD (requiere reconstruir bootstrap y repetir gates).
+
+### Resultados intermedios finales MicroVM y reintento declarativo (sesión 35, 2026-12-23)
+
+- **P1 S2 aarch64 `51222877465`: SUCCESS.** `RESULTADO: FAILS=0`, 113 PASS,
+  0 SKIP, JSON `selinux_enforcing_verified=true`, `exit_code=0`,
+  `max_rss_kb=2855928`, `boot_ms=5605`. Evidencia:
+  `docs/evidence/m22/final/s2-p1-aarch64-51222877465.{log,json}`.
+- **Declarativo aarch64 `51222881673`: FAIL (8 FAIL), evidencia conservada.**
+  Log/JSON en `docs/evidence/m22/final/m22decl-aarch64-51222881673-FAIL.{log,json}`.
+  Causas: (1) con `TERMUX_MICROVM_RAM=2048M` `termuxpkgs-sysroot` muere por
+  `signal 9` (OOM; `max_rss_kb=3028568` host) y arrastra A/B/CJSON demo,
+  `nix run`, `nix develop`, `print-dev-env` y `env show` (paths vacío por
+  `demo_a_out` fallido); (2) `nix profile rollback` del perfil compartido
+  excede el timeout de 1200 s bajo TCG: la activación reintenta el postinst
+  pendiente de `termux-python` (wrapper interno de 600 s) y no completa;
+  plantillas cxx/python sí pasaron al final. No se convirtió en SKIP.
+- **Hipótesis y reintento `51246393723` (commit `1248a42`):** 4 GiB de RAM
+  elimina el OOM del sysroot y reduce presión de memoria; timeout acotado de
+  rollback 1200→3000 s permite terminar la activación TCG (mantenimiento
+  interno sigue limitado a 600 s). Workflow main incluye prefetch `/system`,
+  copia local y 4 GiB; se monitoriza en background. Pendiente P0
+  `51202258208`.
+- **Suite completa local:** `python3 -m unittest discover -s tests -q`
+  terminó `RC=0` (en background) sobre `256fc2d`; lint `51237903822` success.
+
+### P0 MicroVM `51202258208`: FAIL y reintento focalizado (sesión 35, 2026-12-23)
+
+- **Resultado:** FAIL (24 FAIL / 70 PASS / 0 SKIP; `exit_code=24`,
+  `max_rss_kb=2403400` con guest 1 GiB y commit `639004d`). Evidencia de
+  fallo conservada: `docs/evidence/m22/final/p0-microvm-aarch64-51202258208-FAIL.{log,json}`.
+- **Análisis de causa raíz:** el primer `nix profile upgrade --all` (timeout
+  300 s) fue interrumpido durante el hook/activación bajo TCG y dejó el
+  estado de perfil/activación incoherente; esto arrastró `pkg install
+  ripgrep`, rollback/E2, `pkg remove`, `profile add` y E6/glibc. Además
+  `nix profile add termux-glibc` agotó 1800 s durante activación (mantenimiento
+  Python + snapshot/diff/delta-plan) y la reinstalación fresca usó un timeout
+  fijo de 1800 s para `install --swap` bajo TCG (el `prepare` sí terminó).
+  No es debilidad criptográfica ni FAIL funcional de AVD (AVD x86_64 pasó
+  95 PASS/0 SKIP en el mismo run).
+- **Corrección de harness (commit `31b9968`, sin tocar artefacto rc1):**
+  timeouts acotados para TCG en `ci/android-fresh-p0.sh`: `upgrade --all`
+  300→1800 s, instalaciones/rollbacks/profile add 300–1800→1200–3600 s,
+  reinstalación usa `P0_PREPARE_TIMEOUT`/`P0_INSTALL_TIMEOUT` (5400/7200 s);
+  entrada `skip_avd` para reintentar solo MicroVM sin duplicar AVD ya
+  validado (disciplina de CI). Tests `test_p0_fresh_gate`/`test_ci_plan`
+  39 OK; YAML parse OK.
+- **Reintento focalizado `51250276023`** (commit `31b9968`, `skip_avd=true`,
+  release_tag `v0.4.0-m22-rc1`, 4 GiB + prefetch + timeouts acotados),
+  monitorizado en background. Pendiente confirmar si 4 GiB elimina el OOM y
+  si los timeouts acotados permiten P0 MicroVM bajo TCG sin aumentar el
+  presupuesto global del job (350 min).
+
+### Declarativo MicroVM reintento `51246393723`: FAIL 3 y diagnóstico de memoria (sesión 35)
+
+- **Resultado:** FAIL (3 FAIL, `exit_code=3`, `max_rss_kb=3161836`, guest
+  4 GiB, `selinux_enforcing_verified=true`); log/JSON en
+  `docs/evidence/m22/final/m22decl-aarch64-51246393723-FAIL.{log,json}`.
+- **Mejorado vs `51222881673`:** el rollback del perfil compartido ya pasó
+  (timeout 3000 s y 4 GiB), B-demo/CJSON-demo, tests C y plantilla Python
+  pasaron; A-demo falló al inicio por `signal 9` en el builder trivial
+  `termuxpkgs-resource-dir.drv`, y `plantilla cxx` por `signal 9` en
+  `termuxpkgs-sysroot.drv`; `env show` falló en cascada porque `demo_a_out`
+  quedó vacío. No hay timeout de mantenimiento ya.
+- **Hipótesis pendiente de comprobar:** los derivaciones triviales de
+  toolchain (solo `ln -s`) mueren por OOM/kill del guest de forma
+  intermitente (B-demo sí pudo construirlas después), compatible con RAM real
+  del guest no efectiva o presión de memoria de Nix bajo TCG. Se lanzó sonda
+  diagnóstica de `MemTotal`/cgroup en MicroVM 4096M (`m22-swap-smoke.yml`
+  run `51271120530`, commit `c724032`) antes de repetir el gate.
+
+### Sonda de memoria 4096M y ajuste a 8 GiB (sesión 35, 2026-12-23 07:05 UTC)
+
+- **Sonda `51271120530` (m22-swap-smoke, 4096M):** `SUCCESS`, evidencia
+  `docs/evidence/m22/smoke/swap-51271120530-4096M.{log,json}`:
+  `MEMINFO: MemTotal:=3998464kB MemAvailable:=3874424kB SwapTotal:=0kB`,
+  cgroup `n/a`, `max_rss_kb=912448`, swap 0. Confirma que el guest ve los
+  4 GiB solicitados (no hay truncamiento de QEMU); por tanto los `signal 9`
+  intermitentes en `resource-dir`/`sysroot` son presión real de memoria del
+  guest durante evaluación/build Nix (pico >4 GiB, agravado por page cache),
+  no un fallo de inyección de RAM. **(Corrección sesión 37: la hipótesis de
+  presión/OOM para los `signal 9` con 4–8 GiB quedó refutada; la causa real
+  es NixOS/nix#2176, ver más abajo.)**
+- **Ajuste:** `52a2610` sube `TERMUX_MICROVM_RAM=8192M` en los tres jobs M22
+  (runner público `ubuntu-24.04-arm`: 4 vCPU/16 GB), añade sonda
+  `/proc/meminfo` y línea `run-microvm-ci: RAM configurada=...`. Reintento
+  declarativo rc1 `51272491438` (commit `52a2610`, `skip_avd=true`, 8 GiB);
+  P0 rc1 `51250276023` seguía en ejecución con 4 GiB/timeouts acotados.
+
+### Declarativo MicroVM `51272491438` GREEN con 8 GiB (sesión 35, 2026-12-23 09:15 UTC)
+
+- **Resultado:** SUCCESS/`completed`; `RESULTADO: FAILS=0` (59 PASS, 0 FAIL,
+  0 SKIP; AVD equivalente 63 por 4 checks extra de descarga remota vs
+  prefetch local), JSON `ok=true`, `exit_code=0`, `signal=0`, `timed_out=false`,
+  `selinux_enforcing_verified=true`, `enforce/enforce_boot=1`,
+  `max_rss_kb=3280836`, `boot_ms=4185.8`, `prep_ms=30.9`; sonda guest
+  `MemTotal:=8112884kB MemAvailable:=7860148kB SwapTotal:=0kB` (8 GiB
+  efectivos). Evidencia:
+  `docs/evidence/m22/final/m22decl-aarch64-51272491438.{log,json}`.
+- **Causa raíz (hipótesis de entonces, corregida en sesión 37):** con 4 GiB
+  los builders triviales de toolchain
+  morían por `signal 9` intermitente al evaluar/construir bajo Nix+TCG;
+  elevar a 8 GiB (commit `52a2610`, runner arm64 16 GB) coincidió con un
+  pase completo, pero la causa real era `NixOS/nix#2176` (corrida
+  diagnóstica `51323546503`, ver sesión 37); verificar que el run completo
+  pasa, incluidas plantillas cxx/python, A/B/CJSON, lock selectivo,
+  `termux-nix env` y rollback del perfil compartido. Tiempo: bootstrap rc1
+  con `check_links` antiguo 1593+1506 s (~52 min); resto de pruebas ~? hasta
+  completar. Evidencia de fallos previos conservada (`-FAIL.*`).
+- **Pendiente:** P0 MicroVM rc1 `51250276023` (4 GiB, timeouts acotados,
+  `skip_avd=true`) seguía en ejecución a las 09:16 UTC; monitor
+  `gh run watch` reanudado tras reinicio de cuota API.
+
+### P0 rc1 `51250276023` agotó 19800 s (timeout) y decisión de publicar rc2
+
+- **Resultado:** FAIL por `timed_out=true` a los 19 800 s (5.5 h) con
+  `exit_code=-1`, `max_rss_kb=3902928`, 4 GiB (sin OOM en este run). Evidencia
+  `docs/evidence/m22/final/p0-microvm-aarch64-51250276023-FAIL.{log,json}`.
+  Avanzó mucho respecto al primer intento: pasaron `nix profile upgrade --all`,
+  E6/glibc (`grun`/`ld.bfd`/`gencat`), GC, fixtures de fallo y rollback/cleanup.
+- **FAIL restantes antes del timeout:** `pkg install vim neovim git ripgrep`
+  falló con `nix build` silenciando stderr (`no se pudo resolver/descargar`;
+  narinfos aarch64 200 verificados, probable timeout de red 10/60 s del
+  `nix.conf` bajo slirp); cascada en `vim/nvim/git/rg`, `pkg remove vim` y
+  coexistencia Bionic; fixture `py3compile` excedió `run_engine` 180 s
+  (`compact` terminado) aunque la activación se registró. El timeout de 5.5 h
+  llegó durante la reinstalación fresca (el bootstrap rc1 antiguo cuesta
+  ~81 min por ciclo ×2 y los tests TCG ~4 h; CI GitHub tiene máximo 6 h por
+  job), por lo que rc1 no puede cerrar P0 MicroVM en el presupuesto de CI.
+- **Correcciones de harness (commit `c9fab97`):** `termux-nix` imprime las
+  últimas líneas de stderr del `nix build` fallido (producto, diagnóstico
+  fail-closed sin cambiar aceptación); P0 `NIX_CONFIG` con
+  `connect-timeout=60`, `stalled-download-timeout=300`, reintentos 5 (sin
+  tocar `max-jobs` que exige el test de config de usuario); `run_engine`
+  180→600 s; MicroVM P0 job 360 min y guest 20 700 s. Tests focalizados OK.
+- **Decisión:** publicar **`v0.4.0-m22-rc2`** desde `c9fab97` (pre-release,
+  sin tocar `v0.3.0-m21` ni reutilizar rc1) con el bootstrap optimizado
+  (`check_links` sin fork, `termux-nix` diagnóstico) y validar la matriz
+  completa sobre sus bytes exactos; rc1 queda histórico con evidencia de
+  fallos honesta. Bootstraps rc2 lanzados
+  `51309020712` (x86_64) y `51309025825` (aarch64), monitores asíncronos.
+
+### Candidato `v0.4.0-m22-rc2` y matriz de gates (sesión 36, 2026-12-23 10:31 UTC)
+
+- **Bootstraps rc2 (desde `c9fab97`, pre-release, `latest` sigue
+  `v0.3.0-m21`):**
+  - x86_64 `9df00a22edf5b004412b99327b3a04d5850854d9d446686c7c09d92e54bc4202`
+    (114457718 B), run `51309020712` SUCCESS.
+  - aarch64 `6ead1ff8fb851213e8c4a846703db1d48dcb2690cb59a8e718733fe54ca8f8c3`
+    (112480129 B), run `51309025825` SUCCESS.
+  - firmas `.json.sig` verificadas con `keys/catalog-metadata.pub.pem`;
+    `termux-nix-bootstrap` coincide con `scripts/termux-nix-bootstrap`
+    (`f692db9d…09aa`); release rc2 solo tiene assets bootstrap/keys/script
+    (prerelease).
+- **Candidato/manifiesto:** primer `candidate.yml` `51309708540` falló al
+  publicar porque `catalog-snapshots` alcanzó el tope de 1000 assets de
+  GitHub Releases (`file_count limited to 1000 assets per release`; B13/B14)
+  al intentar subir copias inmutables con names nuevos; rc1 ya había llenado
+  el cupo con las copias del snapshot `95c626f` (misma revisión de contenido).
+  Corregido: `candidate-manifest.py` conserva `content_rev` legado basado en
+  `catalog.tsv` para reutilizar assets idénticos sin subirlos (verify exige
+  coherencia entre roles), y `candidate.yml` publica los 4 metadatos
+  (manifiesto/pin/firmas) en el Release del tag si `catalog-snapshots` está
+  lleno. Commit `1ad7d69`; rerun `51310187220` en curso.
+- **Gates rc2 lanzados sobre bytes exactos** (commit workflow `1ad7d69`):
+  `p0-fresh-gate` `51310237420` (AVD+migration+MicroVM), `m22-s2-p1`
+  `51310243289` (AVD+MicroVM), `m22-declarative` `51310249430`
+  (AVD+MicroVM); monitores asíncronos.
+- **Nota:** P0 MicroVM con bootstrap rc2 rápido debe ahora caber en
+  `--timeout 20700`/job 360 min; `NIX_CONFIG` de P0 con timeouts 60/300 y
+  diagnóstico de stderr de `nix build`; 8 GiB en todos los jobs M22.
+
+- **Candidato rc2 publicado y verificado (2026-12-23 10:35 UTC):**
+  `candidate.yml` `51310187220` SUCCESS; manifiesto
+  `candidate-v0.4.0-m22-rc2.json` y pin
+  `pin-termux-nix-v0.4.0-m22-rc2.json` (ycopias `.sig`) descargados del
+  Release rc2 y verificados con `candidate-manifest.py verify` y
+  `openssl pkeyutl` (`ok:true`, 10 fuentes, snapshots `a855aa85…` y
+  `8f68ad80…`); `releases/latest` sigue `v0.3.0-m21`.
+
+### Avance rc2 (2026-12-23 10:48 UTC)
+
+- **Benchmark rc2 `51310382598` SUCCESS:** `RESULTADO: BENCH FAILS=0`;
+  4 intentos válidos, 3 seleccionados; 22 ops comparables; vs baseline M21
+  `51074595862`: activación -92.7..-92.8%, `nix_store_gc` -12.1%,
+  `nix_profile_add_ripgrep` -4.7%, resto entre -3.8% y +2.6%;
+  **0/22 ops con regresión >15%** (mejora clara frente al run rc1
+  `51202273947` que sufrió ruido/regresiones; ambos conservados). Fixtures
+  `pkg_rollback_fixture`/`pkg_upgrade_real_fixture` siguen omitidos
+  honestamente (misma causa baseline). Evidencia:
+  `docs/evidence/m22/candidate-bench-rc2-51310382598.{log,json}`.
+- **P0 AVD rc2 `51310237420`: PASS.** AVD fresco 95 PASS/0 SKIP
+  (`final/p0-fresh-x86_64-51310237420.log`, `RESULTADO: FAILS=0 PASS=95
+  SKIP=0`; guest 3 GiB+swap) y migración 31 PASS/1 SKIP honesto
+  (`final/p0-migrate-x86_64-51310237420.log`). MicroVM rc2 seguía en curso.
+- **AVD P1/decl rc2 primera pasada (`51310243289`/`51310249430`):**
+  P1 AVD falló antes del gate en instalación inicial de Termux
+  (`TermuxInstaller`: `dpkg: command not found` en bootstrap second stage,
+  fallo transitorio del AVD); decl AVD falló con `signal 9` en builders
+  `resource-dir`/`sysroot` con 3072 MB (se atribuyó entonces a OOM
+  intermitente; causa real NixOS/nix#2176, sesión 37).
+  Corregido harness `624635e`: memoria AVD 6144 MB para modos M22
+  (`freshp0|p0migrate|s2m22|m22decl|m22bench`); relanzados solo AVD
+  `51313255417` (s2m22) y `51313261170` (m22decl) sobre rc2. Los MicroVM
+  rc2 originales siguen en curso.
+
+### rc2 AVD: fallos de entorno y aislamiento de NIX_CONFIG (2026-12-23 11:00 UTC)
+
+- **P1 AVD `51313255417`:** falló ANTES del gate Nix por bootstrap inicial
+  de la APK Termux en AVD (`TermuxInstaller`: staging `usr-staging` no
+  borrable y `symlink failed: ENOENT`); no es fallo de Nix/Termux Nix.
+  Relanzado `51315350029` sobre `57391ff`.
+- **Declarativo AVD `51313261170` (6 GiB):** 6 FAIL; `resource-dir`/`sysroot`
+  mueren por `signal 9` igual que en MicroVM 4 GiB. Diferencia clave vs AVD
+  rc1 verde (`51218186993`): `ci/android-m22-declarative.sh` fijaba
+  `NIX_CONFIG` con `max-jobs=1` para todos los entornos; se confinó el
+  override TCG a MicroVM (`M22_TCG_NIX_CONFIG=1` desde workflow; AVD usa
+  `nix.conf` nativo con `max-jobs=2`, commit `57391ff`). Relanzado AVD
+  declarativo `51314887457`. Si persiste sin `NIX_CONFIG`, se investigará
+  como interacción del bootstrap rc2/entorno Android, no se ocultará.
+
+- **P1 AVD rc2 `51315350029` SUCCESS:** `RESULTADO: FAILS=0`, 113 PASS,
+  0 SKIP; evidencia `final/s2-p1-x86_64-51315350029.log` (AVD 6 GiB).
+- **Declarativo AVD rc2 sin NIX_CONFIG `51314887457`: FAIL 9** con 6 GiB;
+  `resource-dir`/`sysroot` siguen muriendo por `signal 9`; por tanto no era
+  `NIX_CONFIG` el desencadenante. P1 AVD sí construyó sus tests C en el mismo
+  bootstrap/harness, pero atribuirlo a memoria fue incorrecto: la causa real
+  es NixOS/nix#2176 (sesión 37). Subido AVD `m22decl` a 8 GiB (`3af28b5`),
+  reintento `51316802404`; luego `51318771300` (control rc1) y
+  `51320846865` (53e65fe) siguieron fallando, lo que llevó al diagnóstico.
+
+### Causa raíz de `signal 9` en builders triviales: NixOS/nix#2176 (sesión 37, 2026-12-23 11:40–12:00 UTC)
+
+- **Corrección de la hipótesis OOM:** los `signal 9` con 4/6/8 GiB y
+  `MemAvailable` 5,6–7,9 GB no eran OOM. La corrida diagnóstica
+  **`51323546503`** (commit `50e38ff`, AVD x86_64 8 GiB, log
+  `docs/evidence/m22/final/nix2176-diag-x86_64-51323546503.log`) mostró con
+  `nix build -vvvv`: `ulimit -t` ilimitado, `nix.conf` de `$PREFIX/nix/etc` y
+  `$PREFIX/etc/nix/nix.conf` idénticos, sin config de usuario, `timeout=0`,
+  `max-silent-time=0`, `max-build-log-size=0`, `max-jobs=1`,
+  `sandbox=false`, `filter-syscalls=false`; el primer build directo murió en
+  17,38 s con `building termuxpkgs-resource-dir.drv: got EOF` →
+  `killing process 7741` → `builder failed due to signal 9 (Killed)`.
+  Inmediatamente después, el mismo build y tres derivaciones triviales
+  pasaron; no hubo OOM/lmkd en `logcat-kernel`/`dmesg`.
+- **Mecanismo:** `NixOS/nix#2176` (upstream Nix 2.36). Los builders
+  `mkToolchainDerivation` usan `bash -c '...; ln -s ...'`; bash reemplaza su
+  proceso por el último coreutils, que cierra stdout/stderr en su `atexit`
+  (`close_stdout`) antes de salir. Nix recibe EOF del log y manda `SIGKILL`
+  al grupo antes de que el proceso termine; bajo contención (AVD/TCG) el
+  `waitpid` ve `signal 9`. Es probabilístico y afecta a
+  `termuxpkgs-sysroot`/`resource-dir`/`cc-wrapper` (de ahí fallos iniciales y
+  éxitos posteriores en la misma corrida).
+- **Fix de producto (fuera de rc2):** `4541fc1` añade `exit $?` final en
+  `mkToolchainDerivation` (`nix/termuxpkgs/default.nix`) y test estático en
+  `tests/test_termuxpkgs.py`; el snapshot `95c626f`/bootstrap rc2 son
+  inmutables, así que hace falta nuevo snapshot/rc3 para validarlo como
+  producto. No se declara corregido en rc2.
+- **Mitigación de harness:** `1d0752d` añade en `ci/android-m22-declarative.sh`
+  y `ci/android-s2-p1-m22.sh` un wrapper de `nix` en PATH que reintenta
+  (máx. 5) solo si stderr tiene `builder failed due to signal 9 (Killed)` y
+  el drv es `termuxpkgs-(sysroot|resource-dir|cc-wrapper)`, registrando
+  `AVISO: NixOS/nix#2176 ...` y `AVISO-NIX2176` en `finish()`. No toca
+  assertions/firmas ni convierte FAIL/SKIP en PASS; se retiró el DIAG
+  temporal y las opciones `--option timeout 0` (no eran la causa). Workflow
+  AVD guarda `logcat-kernel.txt`.
+- **Pruebas locales:** `python3 -m unittest tests.test_m22_declarative
+  tests.test_termuxpkgs -q` OK (28 tests, 1 skip); wrapper probado con nix
+  falso (reintenta solo el drv/patrón exacto, conserva rc y registra log);
+  suite completa `python3 -m unittest discover -s tests -q` **RC=0** sobre
+  `1d0752d`; `bash -n`/YAML OK.
+- **Gates rc2 y corrección de hash:** AVD declarativo limpio `51324890890`
+  sobre `1d0752d` terminó **FAIL 1** (`62 PASS`, 2 reintentos
+  `AVISO-NIX2176` correctos, todos los checks funcionales PASS) porque el
+  workflow calcula `M22_EXPECT_TERMUXPKGS_SHA256` del checkout y `4541fc1`
+  cambió el hash de `nix/termuxpkgs` a `523ae931…` frente al snapshot rc2
+  publicado `ecf36329…`. Evidencia conservada en
+  `final/m22decl-x86_64-51324890890-FAIL.log`; MicroVM declarativo
+  `51325072999` (mismo commit) se canceló por estar condenado al mismo
+  mismatch. `c743323` revierte `nix/termuxpkgs` al snapshot rc2 y guarda el
+  diff del fix en `docs/patches/nix2176-mktoolchain-exit.patch` (para rc3).
+  Relanzados sobre `c743323`: AVD declarativo `51326194694`, MicroVM
+  declarativo `51326208447` (skip_avd). MicroVM P1 `51325088726` y AVD P1
+  `51325661911` (s2m22) no comparan el hash del repo y siguen en curso sobre
+  `1d0752d`; P0 MicroVM rc2 `51310237420` sigue en curso (sin wrapper, job
+  iniciado 10:32). Resultados se archivan al cerrar.
+- **Fallo P1 por orden de stderr con wrapper:** AVD P1 `51325661911`
+  (`1d0752d`) falló 13 FAIL porque `ci/android-s2-p1-m22.sh` fusionaba
+  `nix build ... > log 2>&1` y tomaba `tail -n1`; al reproducir stderr
+  después de stdout, la última línea era `copying path ...`. Log conservado
+  en `final/s2-p1-x86_64-51325661911-FAIL.log`. Se anclaron ambos parsers
+  (`built=` y bin de tests C) a rutas absolutas al inicio de línea en
+  `426b33f`, y se canceló P1 MicroVM `51325088726` (mismo fallo). Relanzado
+  P1 completo AVD+MicroVM `51326886033` sobre `426b33f`. Los runs
+  declarativos `51326194694` (AVD) y `51326208447` (MicroVM) no usan parsing
+  fusionado de `nix build` y siguen en curso sobre `c743323`.
+
+### Cierre rc2: gates finales y P0 MicroVM FAIL por timeouts NAR 10 s (sesión 38, 2026-12-23 12:45–13:40 UTC)
+
+- **Independientes/locales:** suite completa `python3 -m unittest discover -s
+  tests -q` **RC=0** sobre `426b33f` (logs en `/tmp/opencode/full-tests-*.log`);
+  lint `51326866571` success sobre `426b33f`; `bash -n` y YAML OK.
+- **Decisión de parche #2176:** el workflow declarativo compara
+  `termuxpkgs-hash.py nix/termuxpkgs` con el snapshot rc2 `ecf36329…`; el fix
+  `4541fc1` cambiaba el hash a `523ae931…` y hacía fallar el gate
+  (`51324890890`: 62 PASS funcionales, 2 reintentos #2176, 1 FAIL solo por
+  hash; log conservado `final/m22decl-x86_64-51324890890-FAIL.log`). `c743323`
+  revierte `nix/termuxpkgs` al snapshot y guarda el diff en
+  `docs/patches/nix2176-mktoolchain-exit.patch` (aplicar en snapshot/rc3).
+- **P1 parser fix:** `51325661911` (`1d0752d`) falló 13 por el orden
+  stderr/stdout del wrapper en `nix build ... 2>&1` (log
+  `final/s2-p1-x86_64-51325661911-FAIL.log`); `426b33f` ancla ambos parsers a
+  `^/...nix/store/...`; P1 MicroVM bg `51325088726` se canceló por el mismo
+  motivo (config condenada).
+- **Gates rc2 verdes finales:**
+  - AVD x86_64 4 KiB: P0 fresco/migración `51310237420` (95 PASS/0 SKIP;
+    31 PASS/1 SKIP honesto); P1 `51326886033` 113 PASS/0 SKIP/0 FAIL
+    (`final/s2-p1-x86_64-51326886033.log`); declarativo `51326194694` 63
+    PASS/0 SKIP/0 FAIL (2 reintentos `AVISO-NIX2176`; hash `ecf36329…` OK;
+    `final/m22decl-x86_64-51326194694.log`).
+  - MicroVM aarch64 4 KiB SELinux enforcing: P1 `51326886033` 109 PASS/0
+    SKIP/0 FAIL (`exit_code=0`, 1 reintento #2176; evidencia
+    `final/s2-p1-aarch64-51326886033.{log,json}`); declarativo `51326208447`
+    59 PASS/0 SKIP/0 FAIL (`exit_code=0`, 4 reintentos #2176; evidencia
+    `final/m22decl-aarch64-51326208447.{log,json}`). Diferencia 109 vs 113:
+    checks de descarga/instalación del harness AVD (mismos checks S2/P1).
+- **P0 MicroVM rc2 `51310237420`: FAIL 7 (87 PASS, 0 SKIP, `exit_code=7`,
+  sin timeout, SELinux enforcing, `max_rss_kb=3947724`, 2 h 58 min):**
+  evidencia `final/p0-microvm-aarch64-51310237420-FAIL.{log,json}`.
+  `pkg install vim neovim git ripgrep` falló porque el NAR
+  `termux-tree-sitter-0.27.3-aarch64` (`nar-aarch64-36/0yzghygl….nar.xz`) dio
+  `Operation timed out after 10049 milliseconds with 0 bytes received`; la
+  caché se deshabilitó 60 s y no pudo materializarse `termux-neovim`; la
+  transacción cayó completa (4 binarios ausentes), `pkg remove vim` dio `no
+  instalado: vim` y `coexistencia Bionic` falló en cascada (7 FAIL).
+  **Causa raíz:** `scripts/termux-nix` fija en `NIX_PROFILE_DL_OPTS`
+  `--option stalled-download-timeout 60 --option connect-timeout 10
+  --option filetransfer-retry-attempts 3` (líneas 2534–2536) para
+  `pkg install` moderno; CLI de Nix vence a `NIX_CONFIG=60/300` del harness,
+  así que el NAR murió a los 10 s; bajo slirp/TCG es esperable. No es
+  `NixOS/nix#2176` (no hay `signal 9`). Mismo patrón que rc1
+  `51250276023`. No corregido en rc2 inmutable: para rc3 hacer configurables
+  esos timeouts en `scripts/termux-nix` (60/300/5 o respetar `NIX_CONFIG`) +
+  test; P0 MicroVM rc2 queda **FAIL 7** honesto (AVD P0 PASS 95/0).
+- **Estado final:** `v0.3.0-m21` sigue `releases/latest` y pin intacto;
+  `v0.4.0-m22-rc2` pre-release con gates AVD completos, P1/declarativo
+  MicroVM verdes y P0 MicroVM FAIL 7 documentado; no se promueve estable.
+  Placeholders del informe completados; documentación y evidencia pendientes
+  de commit final con `git add -f`.

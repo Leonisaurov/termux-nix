@@ -1,0 +1,128 @@
+run-microvm-ci: RAM configurada=8192M
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+[33m0% [Working][0m[33m0% [Waiting for headers][0m                        Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+[33m0% [1 InRelease 0 B/14.0 kB 0%][0m[33m                               0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working][0m[33m0% [Working]                                                        2262 B/s 0s[0m[33m0% [Working]                                                        2262 B/s 0s[0m[33m0% [Working]                                                        2262 B/s 0s[0m[33m0% [Working]                                                        2262 B/s 0s[0m[33m15% [Working]                                                 2262 B/s 4min 24s[0m                                                                               Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main aarch64 Packages [599 kB]
+[33m15% [2 Packages 0 B/599 kB 0%]                                2262 B/s 4min 24s[0m[33m93% [Working]                                                       2262 B/s 0s[0m[33m93% [2 Packages store 0 B]                                          2262 B/s 0s[0m[33m100% [Working]                                                      2262 B/s 0s[0m                                                                               Fetched 613 kB in 9s (68.0 kB/s)
+Reading package lists... 0%Reading package lists... 0%Reading package lists... 3%Reading package lists... 98%Reading package lists... 98%Reading package lists... Done
+Building dependency tree... 0%Building dependency tree... 0%Building dependency tree... 0%Building dependency tree... 50%Building dependency tree... 50%Building dependency tree... Done
+14 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists... 0%Reading package lists... 100%Reading package lists... Done
+Building dependency tree... 0%Building dependency tree... 0%Building dependency tree... 50%Building dependency tree... 50%Building dependency tree... Done
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 13 not upgraded.
+Need to get 6000 kB of archives.
+After this operation, 12.1 MB of additional disk space will be used.
+0% [Working]            Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main aarch64 openssl3 aarch64 3.6.5 [2483 kB]
+0% [1 openssl3 0 B/2483 kB 0%]                              38% [Working]             Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main aarch64 openssl aarch64 1:4.1.1 [2541 kB]
+38% [2 openssl 12.3 kB/2541 kB 0%]                                  Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main aarch64 libsqlite aarch64 3.55.0 [691 kB]
+77% [3 libsqlite 13.4 kB/691 kB 2%]                                   91% [Waiting for headers]                         Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main aarch64 openssl-tool aarch64 1:4.1.1 [285 kB]
+92% [4 openssl-tool 42.3 kB/285 kB 15%]                                       100% [Working]              Fetched 6000 kB in 1s (4423 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 5029 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_aarch64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.6.5) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 5192 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_aarch64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.6.5) ...
+Setting up openssl (1:4.1.1) ...
+Installing new version of config file /data/data/com.termux/files/usr/etc/tls/openssl.cnf ...
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 5196 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_aarch64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_aarch64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.0-m22-rc1/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (v0.4.0-m22-rc1)
+PASS: sha256 local verificado (78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc)
+== termux-nix-bootstrap prepare --artifact /data/data/com.termux/files/home/nix-bootstrap-download/bootstrap-aarch64.tar.gz --manifest /data/data/com.termux/files/home/nix-bootstrap-download/bootstrap-aarch64.tar.gz.json
+termux-nix-bootstrap: sha256 verificado: 78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc
+termux-nix-bootstrap: firma del manifiesto verificada
+termux-nix-bootstrap: sha256 del manifiesto verificado: 78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc
+termux-nix-bootstrap: bootstrap preparado en /data/data/com.termux/files/usr-n (sha256 78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc)
+PASS: bootstrap prepare (firma y sha256 verificados, 1593s)
+info: shim de runtime libbionic-compat.so llevado a /data/data/com.termux/files/usr-n
+info: shim de runtime libuidshim.so llevado a /data/data/com.termux/files/usr-n
+== termux-nix-bootstrap install --swap --yes
+termux-nix-bootstrap: intercambiando /data/data/com.termux/files/usr <-> /data/data/com.termux/files/usr-n
+bash-ok
+[?25l[0m[Knix (Nix) 2.36.0
+[K[?25htermux-nix-bootstrap: perfil por defecto de Nix: /data/data/com.termux/files/home/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+termux-nix-bootstrap: bootstrap instalado: /data/data/com.termux/files/usr usa el prefijo nuevo
+termux-nix-bootstrap: el anterior está en /data/data/com.termux/files/usr-n; para volver: termux-nix-bootstrap rollback
+PASS: bootstrap install --swap --yes (1506s)
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M22.3/M22.4 declarativo en Android: arch=aarch64 sys=aarch64-android
+guest memoria: MemTotal:=8112884kB MemAvailable:=7860148kB SwapTotal:=0kB 
+PASS: ejemplos declarativos presentes en /data/data/com.termux/files/home/m22-examples
+PASS: pkg update (snapshot/flake/registro actuales)
+PASS: bootstrap incluye termux-nix-env.py
+PASS: termuxpkgs publicado coincide con el commit (ecf36329eff738567058ae00c3eec61a185132a1102da175afe442999479b8d4)
+PASS: biblioteca termuxpkgs empaquetada en el flake local
+declarative-a: lock portable con inputs ['termux']
+PASS: declarative-a: lock v7 portable (termux narHash=sha256-FGtgVcA4r8WVARtV0...)
+declarative-b: lock portable con inputs ['termux', 'legacy-x86', 'legacy-aarch64']
+PASS: declarative-b: lock v7 portable (termux narHash=sha256-FGtgVcA4r8WVARtV0...)
+external-cjson: lock portable con inputs ['termux']
+PASS: external-cjson: lock v7 portable (termux narHash=sha256-FGtgVcA4r8WVARtV0...)
+PASS: A: nix flake metadata resuelve snapshot publicado en store
+PASS: B: nix flake metadata resuelve snapshot publicado en store
+PASS: CJSON: nix flake metadata resuelve snapshot publicado en store
+PASS: declarative-a: nix flake show expone packages/apps/devShells multiarch
+PASS: declarative-b: nix flake show expone packages/apps/devShells multiarch
+PASS: external-cjson: nix flake show expone packages/apps/devShells multiarch
+PASS: nix flake init -t termux#default (registro local)
+PASS: nix flake new -t termux#default (registro local)
+PASS: store limpio para el fixture (outPaths S2/demo ausentes antes de construir)
+PASS: A-demo: nix build -> /data/data/com.termux/files/usr/nix/store/gqvi769b4vyg2klxvxl5jmiqp329qakb-m22-declarative-a-1.0
+PASS: A-demo ejecuta en env limpio: zlibVersion=1.4 roundtrip=ok bytes=47
+PASS: B-demo: nix build -> /data/data/com.termux/files/usr/nix/store/f2sc5grn69mr9bf2bbp1jh0vvlda2wzy-m22-declarative-b-1.0
+PASS: B-demo ejecuta en env limpio: zlibVersion=1.3.2 roundtrip=ok bytes=47
+PASS: CJSON-demo: nix build -> /data/data/com.termux/files/usr/nix/store/s28w6540i69rkyp346xv1hx0xyjs819q-m22-external-cjson-1.0
+PASS: CJSON-demo ejecuta en env limpio: cjson-project=termux-nix n=42 ok=true version=1.7.18
+PASS: dos versiones S2 coexisten en el store: 1.4 y 1.3.2
+PASS: A: S2 zlib verificado con firma de cache (--sigs-needed 1)
+PASS: A: cierre S2 incluye origen S1 zlib y no .deb
+PASS: B: S2 zlib verificado con firma de cache (--sigs-needed 1)
+PASS: B: cierre S2 incluye origen S1 zlib y no .deb
+PASS: nix run path:proyectoA#demo ejecuta zlib 1.4
+PASS: nix shell path:proyectoA#hello -c hello
+PASS: nix develop proyectoA (mkShell hook y CC del store)
+PASS: nix print-dev-env --json proyectoA (variables con rutas del store)
+PASS: nix flake check proyectoA (check demo real ya construido)
+PASS: actualización selectiva: lock de A cambia al snapshot anterior; lock de B intacto
+PASS: termux-nix env plan (A1) muestra ADD sin aplicar
+PASS: termux-nix env apply (A1) aplicado
+PASS: termux-nix env run (A1): zlib 1.4 y variable M22_ENV=A1
+PASS: termux-nix env apply (A2) cambia conjunto/variables
+PASS: termux-nix env show (A2): 2 generaciones declarativas y spec actualizada
+PASS: perfil declarativo B coexistente: zlib 1.3.2 legacy y M22_ENV=B
+PASS: termux-nix env list muestra perfiles a y b
+PASS: entorno S2 A sigue funcionando tras cambiar generación del perfil compartido
+PASS: perfil compartido restaurado (rollback, mismos storePaths)
+PASS: nix store gc ejecutado
+PASS: GC conserva cierres de los perfiles declarativos activos
+PASS: rollback declarativo A -> A1 tras GC: zlib 1.4 y M22_ENV=A1
+PASS: perfil B sigue operativo tras GC y rollback de A
+PASS: plantilla publicada cxx (C++/libc++): build y ejecución -> termuxpkgs-cxx-ok
+PASS: plantilla publicada python (Python/Bionic): build y ejecución -> termuxpkgs-python-ok
+RESULTADO: FAILS=0

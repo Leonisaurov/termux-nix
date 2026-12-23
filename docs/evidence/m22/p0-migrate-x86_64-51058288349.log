@@ -1,0 +1,35 @@
+== P0 migración M21->candidato: arch=x86_64 uid=10174 HOME=/data/data/com.termux/files/home/p0-migrate-home
+PASS: HOME/config personal preservados tras instalar M21 estable
+PASS: login sin NIX_CONF_DIR (config efectiva)
+-- gestor M21 inicial sha256=b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1
+PASS: baseline M21 estable sin planificador S1 P0.A (gestor previo confirmado)
+SKIP: baseline M21 pkg install hello no falló en este AVD (log conservado)
+PASS: migración: pkg update (gestor M21->catálogo candidato firmado)
+PASS: migración: pkg upgrade termux-nix (gestor candidato desde catálogo)
+PASS: migración: pkg update posterior con gestor candidato
+PASS: migración: gestor candidato P0 instalado y sincronizado en nix/bin
+PASS: migración: hook de perfil candidato P0 actualizado
+PASS: migración: bootstrap candidato con cleanup de store 0555 actualizado
+PASS: tras migrar: pkg install hello + ejecución real
+PASS: tras migrar: mantenimiento Python registrado ok sin fallos
+PASS: tras migrar: python3 importa ssl/ctypes/sqlite3
+PASS: tras migrar: pkg repo enable termux-glibc
+PASS: tras migrar: pkg repo enable termux-x11
+PASS: tras migrar: pkg repo enable termux-root
+PASS: tras migrar: pkg repo enable termux-tur
+PASS: tras migrar: pkg repo enable termux-tur-on-device
+PASS: tras migrar: pkg repo enable termux-tur-continuous
+PASS: tras migrar: pkg repo enable termux-tur-multilib
+PASS: tras migrar: pkg repo enable termux-tur-hacking
+PASS: tras migrar: pkg repo enable termux-tur-nightly
+PASS: tras migrar: pkg update con fuentes opt-in firmadas
+PASS: tras migrar: registro global conserva termux/templates/fuentes
+PASS: tras migrar: nix.conf unificado /data/data/com.termux/files/usr/nix/etc/nix.conf
+PASS: tras migrar: nix.conf unificado /data/data/com.termux/files/usr/etc/nix/nix.conf
+PASS: tras migrar: nix config show efectivo ve fuentes y require-sigs
+PASS: tras migrar: nix registry list global incluye fuentes
+PASS: migración: rollback del bootstrap a APT
+PASS: migración: APT real operativo tras rollback
+PASS: migración: HOME/config/APT preservados tras rollback
+PASS: migración: cleanup del prefijo Nix inactivo
+RESULTADO: FAILS=0 (PASS=31 SKIP=1)

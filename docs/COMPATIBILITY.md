@@ -551,3 +551,26 @@ nueva se anota cuando termine el run.
   `octomap-static` no instalable aparte (violación de versión de `octomap`,
   no es gap del flake). Histórico: 2869/195/5, 2549/515/13, 2589/475/12,
   2466/598/15 y 2410/654/17.
+
+## Actualización M22 (candidato `v0.4.0-m22-rc2`, corte 2026-12-23)
+
+- **S2**: 12 paquetes `verified-s2` en x86_64 y aarch64 4 KiB con binding
+  exacto, evidencia P1 real AVD/MicroVM y reproducibilidad de dos builds;
+  el antiguo estado “solo x86_64” queda como histórico de M20/M21. Detalle en
+  `docs/M22-REPORT.md` §4 y `docs/S2-PACKAGES.md`.
+- **Declarativo/M22.4**: `termux-nix env`, locks inmutables, dos versiones S2
+  coexistentes, cJSON externo y plantillas `cxx`/`python` validados en AVD
+  x86_64 y MicroVM aarch64 4 KiB (`m22-declarative.yml`, evidencia
+  `docs/evidence/m22/`). El teléfono físico aarch64 (B6) sigue sin esta
+  validación porque está desconectado; no se hereda el PASS de AVD.
+- **P0/E1–E7**: AVD x86_64 rc2 PASS (fresco 95 PASS/0 SKIP; migración 31
+  PASS/1 SKIP honesto, `51310237420`). MicroVM aarch64 rc2 **FAIL 7/87
+  PASS** (`51310237420`): timeout de 10 s de un NAR (`termux-tree-sitter-0.27.3`)
+  por `NIX_PROFILE_DL_OPTS` hardcodeado en `scripts/termux-nix` del bootstrap
+  rc2, con cascada E2; no es OOM ni `NixOS/nix#2176`. Ver §2/§7.5 de
+  `docs/M22-REPORT.md`; la evidencia FAIL se conserva.
+- **P2/límites**: Pacman queda en comparación/importación selectiva con
+  `wireshark-qt` BLOQUEADO por coste; 16 KiB sigue NO VERIFICADO por BUG de
+  emulación y APK oficial pendiente upstream (B22); B13/B14 sin hosting
+  alternativo; rendimiento del candidato con regresiones medidas y
+  documentadas en `docs/M22-REPORT.md` §7.1.

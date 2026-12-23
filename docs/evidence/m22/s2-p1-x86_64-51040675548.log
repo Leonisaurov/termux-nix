@@ -1,0 +1,160 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [599 kB]
+Fetched 613 kB in 3s (231 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 0s (11.2 MB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/v0.3.1-m21-rc4/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (v0.3.1-m21-rc4)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/v0.3.1-m21-rc4/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (a94f906ca4f77cf96f8d63785e869573b18473cab9dadcd32e4f235ffe2e27d3)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/v0.3.1-m21-rc4/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact https://github.com/Leonisaurov/termux-nix/releases/download/v0.3.1-m21-rc4/bootstrap-x86_64.tar.gz --manifest https://github.com/Leonisaurov/termux-nix/releases/download/v0.3.1-m21-rc4/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M22.2 S2 P1 en AVD: uid=10174 arch=x86_64
+PASS: pkg update
+PASS: flake local: /data/data/com.termux/files/usr/nix/etc/current/termux-flake
+== s2-pigz: expected=/data/data/com.termux/files/usr/nix/store/254bdwxh5ddcpa9jldb7j91iz69vzq4f-termux-s2-pigz-2.8-1-x86_64 origin=pigz version=2.8-1 autonomy=static:autonomous
+PASS: s2-pigz: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/254bdwxh5ddcpa9jldb7j91iz69vzq4f-termux-s2-pigz-2.8-1-x86_64)
+PASS: s2-pigz: nix build publicado -> /data/data/com.termux/files/usr/nix/store/254bdwxh5ddcpa9jldb7j91iz69vzq4f-termux-s2-pigz-2.8-1-x86_64
+PASS: s2-pigz: firma de cache verificada (--sigs-needed 1)
+PASS: s2-pigz: clasificación real del output publicado = autonomous
+PASS: s2-pigz: referencias/cierre incluyen origen S1 y sin .deb
+== s2-brotli: expected=/data/data/com.termux/files/usr/nix/store/y6i4nwzdl19gs245b4x3d2bs4cjp1mw1-termux-s2-brotli-1.2.1-x86_64 origin=brotli version=1.2.1 autonomy=static:autonomous
+PASS: s2-brotli: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/y6i4nwzdl19gs245b4x3d2bs4cjp1mw1-termux-s2-brotli-1.2.1-x86_64)
+PASS: s2-brotli: nix build publicado -> /data/data/com.termux/files/usr/nix/store/y6i4nwzdl19gs245b4x3d2bs4cjp1mw1-termux-s2-brotli-1.2.1-x86_64
+PASS: s2-brotli: firma de cache verificada (--sigs-needed 1)
+PASS: s2-brotli: clasificación real del output publicado = autonomous
+PASS: s2-brotli: referencias/cierre incluyen origen S1 y sin .deb
+== s2-zip: expected=/data/data/com.termux/files/usr/nix/store/b0wr2d7lpmxfnxd4x0a5xc7f3z42wy8a-termux-s2-zip-3.0-7-x86_64 origin=zip version=3.0-7 autonomy=static:autonomous
+PASS: s2-zip: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/b0wr2d7lpmxfnxd4x0a5xc7f3z42wy8a-termux-s2-zip-3.0-7-x86_64)
+PASS: s2-zip: nix build publicado -> /data/data/com.termux/files/usr/nix/store/b0wr2d7lpmxfnxd4x0a5xc7f3z42wy8a-termux-s2-zip-3.0-7-x86_64
+PASS: s2-zip: firma de cache verificada (--sigs-needed 1)
+PASS: s2-zip: clasificación real del output publicado = autonomous
+PASS: s2-zip: referencias/cierre incluyen origen S1 y sin .deb
+== s2-dos2unix: expected=/data/data/com.termux/files/usr/nix/store/4riqi3kv7p05nqsgac4vhgjkbbkb6ih4-termux-s2-dos2unix-7.5.8-x86_64 origin=dos2unix version=7.5.8 autonomy=static:autonomous
+PASS: s2-dos2unix: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/4riqi3kv7p05nqsgac4vhgjkbbkb6ih4-termux-s2-dos2unix-7.5.8-x86_64)
+PASS: s2-dos2unix: nix build publicado -> /data/data/com.termux/files/usr/nix/store/4riqi3kv7p05nqsgac4vhgjkbbkb6ih4-termux-s2-dos2unix-7.5.8-x86_64
+PASS: s2-dos2unix: firma de cache verificada (--sigs-needed 1)
+PASS: s2-dos2unix: clasificación real del output publicado = autonomous
+PASS: s2-dos2unix: referencias/cierre incluyen origen S1 y sin .deb
+== s2-liblzma: expected=/data/data/com.termux/files/usr/nix/store/fk27hyqwiq9rsm6r4f2awpj059mjmidf-termux-s2-liblzma-5.8.5-x86_64 origin=liblzma version=5.8.5 autonomy=static:autonomous
+PASS: s2-liblzma: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/fk27hyqwiq9rsm6r4f2awpj059mjmidf-termux-s2-liblzma-5.8.5-x86_64)
+PASS: s2-liblzma: nix build publicado -> /data/data/com.termux/files/usr/nix/store/fk27hyqwiq9rsm6r4f2awpj059mjmidf-termux-s2-liblzma-5.8.5-x86_64
+PASS: s2-liblzma: firma de cache verificada (--sigs-needed 1)
+PASS: s2-liblzma: clasificación real del output publicado = autonomous
+PASS: s2-liblzma: referencias/cierre incluyen origen S1 y sin .deb
+== s2-libbz2: expected=/data/data/com.termux/files/usr/nix/store/s3bvv99m75sai2298721lxjqgbqz9pgk-termux-s2-libbz2-1.0.8-8-x86_64 origin=libbz2 version=1.0.8-8 autonomy=static:autonomous
+PASS: s2-libbz2: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/s3bvv99m75sai2298721lxjqgbqz9pgk-termux-s2-libbz2-1.0.8-8-x86_64)
+PASS: s2-libbz2: nix build publicado -> /data/data/com.termux/files/usr/nix/store/s3bvv99m75sai2298721lxjqgbqz9pgk-termux-s2-libbz2-1.0.8-8-x86_64
+PASS: s2-libbz2: firma de cache verificada (--sigs-needed 1)
+PASS: s2-libbz2: clasificación real del output publicado = autonomous
+PASS: s2-libbz2: referencias/cierre incluyen origen S1 y sin .deb
+== s2-libexpat: expected=/data/data/com.termux/files/usr/nix/store/sirs1pnw753qq3igiarlxagkx8dz8f9f-termux-s2-libexpat-2.11.0-x86_64 origin=libexpat version=2.11.0 autonomy=static:autonomous
+PASS: s2-libexpat: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/sirs1pnw753qq3igiarlxagkx8dz8f9f-termux-s2-libexpat-2.11.0-x86_64)
+PASS: s2-libexpat: nix build publicado -> /data/data/com.termux/files/usr/nix/store/sirs1pnw753qq3igiarlxagkx8dz8f9f-termux-s2-libexpat-2.11.0-x86_64
+PASS: s2-libexpat: firma de cache verificada (--sigs-needed 1)
+PASS: s2-libexpat: clasificación real del output publicado = autonomous
+PASS: s2-libexpat: referencias/cierre incluyen origen S1 y sin .deb
+== s2-libffi: expected=/data/data/com.termux/files/usr/nix/store/mq0sxa6ns2a2imkvk18mb4gcg1ymkimy-termux-s2-libffi-3.8.3-x86_64 origin=libffi version=3.8.3 autonomy=static:autonomous
+PASS: s2-libffi: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/mq0sxa6ns2a2imkvk18mb4gcg1ymkimy-termux-s2-libffi-3.8.3-x86_64)
+PASS: s2-libffi: nix build publicado -> /data/data/com.termux/files/usr/nix/store/mq0sxa6ns2a2imkvk18mb4gcg1ymkimy-termux-s2-libffi-3.8.3-x86_64
+PASS: s2-libffi: firma de cache verificada (--sigs-needed 1)
+PASS: s2-libffi: clasificación real del output publicado = autonomous
+PASS: s2-libffi: referencias/cierre incluyen origen S1 y sin .deb
+== s2-libandroid-support: expected=/data/data/com.termux/files/usr/nix/store/k3razllzbda7ammw6bqxn9jpg0gcrdl1-termux-s2-libandroid-support-29-1-x86_64 origin=libandroid-support version=29-1 autonomy=static:autonomous
+PASS: s2-libandroid-support: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/k3razllzbda7ammw6bqxn9jpg0gcrdl1-termux-s2-libandroid-support-29-1-x86_64)
+PASS: s2-libandroid-support: nix build publicado -> /data/data/com.termux/files/usr/nix/store/k3razllzbda7ammw6bqxn9jpg0gcrdl1-termux-s2-libandroid-support-29-1-x86_64
+PASS: s2-libandroid-support: firma de cache verificada (--sigs-needed 1)
+PASS: s2-libandroid-support: clasificación real del output publicado = autonomous
+PASS: s2-libandroid-support: referencias/cierre incluyen origen S1 y sin .deb
+== s2-sl: expected=/data/data/com.termux/files/usr/nix/store/w7a0jc4qn6vv7m2455ximjhdjclm2cfc-termux-s2-sl-5.05-1-x86_64 origin=sl version=5.05-1 autonomy=static:autonomous
+PASS: s2-sl: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/w7a0jc4qn6vv7m2455ximjhdjclm2cfc-termux-s2-sl-5.05-1-x86_64)
+PASS: s2-sl: nix build publicado -> /data/data/com.termux/files/usr/nix/store/w7a0jc4qn6vv7m2455ximjhdjclm2cfc-termux-s2-sl-5.05-1-x86_64
+PASS: s2-sl: firma de cache verificada (--sigs-needed 1)
+PASS: s2-sl: clasificación real del output publicado = autonomous
+PASS: s2-sl: referencias/cierre incluyen origen S1 y sin .deb
+== s2-ripgrep: expected=/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64 origin=ripgrep version=16.0.0 autonomy=verified-s2
+PASS: s2-ripgrep: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64)
+PASS: s2-ripgrep: nix build publicado -> /data/data/com.termux/files/usr/nix/store/5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64
+PASS: s2-ripgrep: firma de cache verificada (--sigs-needed 1)
+PASS: s2-ripgrep: clasificación real del output publicado = autonomous
+PASS: s2-ripgrep: referencias/cierre incluyen origen S1 y sin .deb
+== s2-zlib: expected=/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64 origin=zlib version=1.4 autonomy=verified-s2
+PASS: s2-zlib: nix eval outPath coincide (/data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64)
+PASS: s2-zlib: nix build publicado -> /data/data/com.termux/files/usr/nix/store/i1wq6hq67v6k9993j9z21zhcq1gyyi37-termux-s2-zlib-1.4-x86_64
+PASS: s2-zlib: firma de cache verificada (--sigs-needed 1)
+PASS: s2-zlib: clasificación real del output publicado = autonomous
+PASS: s2-zlib: referencias/cierre incluyen origen S1 y sin .deb
+PASS: s2-pigz: gzip real ida/vuelta (magic 1f8b y contenido idéntico)
+PASS: s2-brotli: compresión/descompresión real roundtrip
+PASS: s2-zip: archivo zip real creado y listado con sus dos entradas
+PASS: s2-dos2unix: conversión CRLF->LF real verificada
+PASS: liblzma: test C real enlazado al output S2 (liblzma-roundtrip-ok cpos=88)
+PASS: libbz2: test C real enlazado al output S2 (libbz2-roundtrip-ok clen=67)
+PASS: libexpat: test C real enlazado al output S2 (libexpat-parse-ok version=expat_2.11.0)
+PASS: perfil alt M22: add s2-pigz (/data/data/com.termux/files/usr/nix/store/254bdwxh5ddcpa9jldb7j91iz69vzq4f-termux-s2-pigz-2.8-1-x86_64)
+PASS: perfil alt M22: perfil aislado creado (/data/data/com.termux/files/home/android-s2-m22-work/profiles/alt-m22)
+PASS: perfil alt M22: remove s2-pigz
+PASS: GC M22: conserva s2-liblzma con root temporal
+PASS: snapshot de $PREFIX sin cambios antes/después
+RESULTADO: FAILS=0

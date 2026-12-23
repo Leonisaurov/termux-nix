@@ -1,0 +1,345 @@
+== P0 gate fresco: arch=aarch64 uid=10001 HOME=/data/data/com.termux/files/home/p0-fresh-home
+PASS: HOME y config personal preservados tras bootstrap
+PASS: login sin NIX_CONF_DIR (config efectiva nativa)
+PASS: nix config show: substituters HTTPS, require-sigs=true, override usuario
+PASS: nix registry list global incluye termux y templates
+PASS: nix search termux hello (registro/flake)
+PASS: nix shell termux#hello --command hello
+PASS: nix run termux#hello
+PASS: primera operación: pkg install hello
+PASS: hello ejecuta tras primera operación
+PASS: maintenance.log.tsv existe
+PASS: mantenimiento postinst configure de python registrado ok
+PASS: mantenimiento sin fallos ni errores enmascarados
+PASS: python3 ejecuta e importa ssl/ctypes/sqlite3
+PASS: shims de mantenimiento py3compile/dpkg instalados
+PASS: sin base dpkg ficticia
+PASS: pkg update inicial
+PASS: pkg upgrade
+FAIL: nix profile upgrade --all
+warning: Found package 'termux-python', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-readline', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-resolv-conf', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-sed', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-tar', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-am', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-am-socket', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-core', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-exec', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-keyring', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-licenses', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-tools', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-toml11', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-unzip', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-util-linux', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-xxhash', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-xz-utils', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zlib', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zstd', but it was not added from a flake, so it can't be checked for upgrades!
+shutting down[Kerror: interrupted by the user
+FAIL: pkg install ripgrep
+termux-nix: activación incoherente: activa /data/data/com.termux/files/usr/nix/store/crxgmyvrbyssjhadalpw5lb088rc06nm-profile, perfil /data/data/com.termux/files/usr/nix/store/kgbh1h67r6zw52nmy9yinapiv6rh2w4m-profile
+termux-nix: la activación falló; se revierte el perfil a la generación anterior
+termux-nix: cambio de pkg revertido
+FAIL: ripgrep no ejecuta antes de rollback
+FAIL: pkg rollback
+switching profile from version 3 to 2
+termux-nix: activación incoherente: activa /data/data/com.termux/files/usr/nix/store/crxgmyvrbyssjhadalpw5lb088rc06nm-profile, perfil /data/data/com.termux/files/usr/nix/store/kgbh1h67r6zw52nmy9yinapiv6rh2w4m-profile
+termux-nix: la activación falló; se revierte el perfil a la generación anterior
+termux-nix: cambio de pkg revertido
+PASS: pkg rollback restaura la generación previa
+PASS: ripgrep retirado del prefijo tras rollback
+PASS: hello sigue tras rollback
+FAIL: pkg install vim neovim git ripgrep (E2)
+termux-nix: no se pudo resolver/descargar: termux#vim termux#neovim termux#git termux#ripgrep
+FAIL: vim --version
+FAIL: nvim --version
+FAIL: git --version
+FAIL: rg --version
+FAIL: pkg remove fish
+removing 'termux-fish'
+removed 1 packages, kept 109 packages
+termux-nix: activación incoherente: activa /data/data/com.termux/files/usr/nix/store/crxgmyvrbyssjhadalpw5lb088rc06nm-profile, perfil /data/data/com.termux/files/usr/nix/store/kgbh1h67r6zw52nmy9yinapiv6rh2w4m-profile
+termux-nix: la activación falló; se revierte el perfil a la generación anterior
+termux-nix: cambio de pkg revertido
+FAIL: nix profile add fish nativo (E2)
+these 3 paths will be fetched (10.1 MiB download, 35.2 MiB unpacked):
+  /data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64
+  /data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64
+  /data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64
+copying path '/data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+warning: enabling libarchive decompression filter (Using external zstd program for zstd decompression)
+error: An existing package already provides the following file:
+
+         "/data/data/com.termux/files/usr/nix/store/x1n6kqrz81pbpwai2b9jhxwwqiw2agq0-termux-fish-4.10.0-aarch64/share/man/man1/fish-faq.1.gz"
+
+       This is the conflicting file from the new package:
+
+         "/data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64/share/man/man1/fish-faq.1.gz"
+
+       To remove the existing package:
+
+         nix profile remove termux-fish
+
+       The new package can also be added next to the existing one by assigning a different priority.
+       The conflicting packages have a priority of 5.
+       To prioritise the new package:
+
+         nix profile add /data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64 --priority 4
+
+       To prioritise the existing package:
+
+         nix profile add /data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64 --priority 6
+PASS: fish -c 'echo fish-ok'
+FAIL: pkg remove vim
+termux-nix: no instalado: vim
+PASS: alias personalizado de registro añadido
+PASS: alias temporal de usuario termux añadido (caso E3)
+PASS: pkg repo enable termux-glibc
+PASS: pkg repo enable termux-x11
+PASS: pkg repo enable termux-root
+PASS: pkg repo enable termux-tur
+PASS: pkg repo enable termux-tur-on-device
+PASS: pkg repo enable termux-tur-continuous
+PASS: pkg repo enable termux-tur-multilib
+PASS: pkg repo enable termux-tur-hacking
+PASS: pkg repo enable termux-tur-nightly
+PASS: pkg update con todas las fuentes opt-in (catálogos/flakes firmados)
+PASS: flake-registry global conserva termux/templates/fuentes (alias p0-custom vive en registro user)
+PASS: nix.conf unificado: /data/data/com.termux/files/usr/nix/etc/nix.conf (main+fuentes+require-sigs)
+PASS: nix.conf unificado: /data/data/com.termux/files/usr/etc/nix/nix.conf (main+fuentes+require-sigs)
+PASS: nix config show efectivo ve substituters por fuente y require-sigs
+PASS: nix registry list global+user tras sincronizar fuentes
+PASS: retirar alias temporal de usuario no toca global termux ni p0-custom
+PASS: pkg repo disable termux-x11
+PASS: disable termux-x11: solo retira ese ID (resto y alias conservados)
+PASS: pkg repo enable termux-x11 sin update (restaura snapshot)
+PASS: reenable termux-x11 restaura registro con snapshot local válido
+PASS: nix build --max-jobs 0 termux-x11#xeyes
+PASS: nix build --max-jobs 0 termux-root#btop
+PASS: nix build --max-jobs 0 termux-tur-on-device#nqp (cimiento cruzado)
+FAIL: nix profile add termux-glibc (glibc/glibc-runner/binutils)
+copying path '/data/data/com.termux/files/usr/nix/store/d29hxkll25kgrrqvxr8islrbi3p8815l-termux-gcc-libs-glibc-14.2.1-1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/m6mh87dpdml3qpga4arq43aj2l9nfz4g-termux-libblkid-glibc-2.42.1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/6xvb7gp4rwdb5v14z3d79c7klgqpvx6m-termux-json-c-glibc-0.19-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/2lvxmb2917d7k5g6kgqh2a6jv3qapakr-termux-libjansson-glibc-2.15.1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/ldnfrw2m2zf6kxdvlkz1q0gg5b7n8vhj-termux-liblz4-glibc-1.10.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/ssy0011lnx3azc7mdd0j91s0bgfmqwz8-termux-libnghttp2-glibc-1.70.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/5s5xj62qx1wqak3krsb17a65c7gsd5h8-termux-libunistring-glibc-1.4.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/dskzdrbn813y8hbv9y0n1vy58q2ihahc-termux-libuuid-glibc-2.42.1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/wac0kbcfjmhxddyb9xkr93vmz8ivjx3a-termux-libxcrypt-glibc-4.5.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/a77qnz87fsr5gi1w1y3ha7r2dvvnsyh2-termux-termux-exec-glibc-1_1.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/sqnlgn0m6f2sr4i498sbdpw5fd7q09kg-termux-zlib-glibc-1.3.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/lywmbkbk523pcfdvpvghqixf11a58ffx-termux-brotli-glibc-1.2.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/6m69kimq1n22937z384dllv52grh7bs3-termux-libidn2-glibc-2.3.8-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/8l4176y9b0vp1s2i1iqskz89309r6c76-termux-openssl-glibc-3.6.3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/p7l0mbakppk55h7gpbz7w7hlhf6cjhs1-termux-ncurses-glibc-6.6.20260725-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/v3x7lmpkgv5c479szdw023as9xkvywcd-termux-patchelf-glibc-0.19.1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/3qwjydcqyvzvd92qbd34wbjiwrs2dmcx-termux-libpsl-glibc-0.23.3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/616sx4sjd3qcslcia50v6v4w461c2v44-termux-readline-glibc-8.3.3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/vnjnnqqyxkdprp4g3sg7q8w3839jqqra-termux-bash-glibc-5.3.15-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/nzbfbnab1gwbjq38ng5chnbbpzqyz3fv-termux-gdbm-glibc-1.26-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/55nfidpdrw9vi7dnq30hyq3p9lrchf8y-termux-e2fsprogs-glibc-1.47.4-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/75b1zyprjkp0r5d9yqkvrkkmnp69wdl6-termux-libdb-glibc-18.1.40-1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/xpq8hq6pvxf107pljw4dx8id6a2zpd95-termux-libbz2-glibc-1.0.8-3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/iw7kk7yjbn915ybccc0gymgxzm5zaw6i-termux-liblzma-glibc-5.8.3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/ngvzchcvnqgazd9bn6bsmizcjdmay8nq-termux-libunwind-glibc-1.8.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/knay1ljgvjpa6gx5h6ws4b49sv9rfcva-termux-zstd-glibc-1.5.7-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/j85dcqbhzz6jj59xja0l3s4zp96q0qb4-termux-libelf-glibc-0.196-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/pbl6i7k8h2iwvkr53ly1wrz3ygy56ink-termux-perl-glibc-5.42.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/gy92kfqa4l92b7zl5zgazjcwrq2jqc67-termux-binutils-libs-glibc-2.44-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/mp4wpnw536d46grixrx5a274sn8dxc4d-termux-libevent-glibc-2.1.13-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/ir6rmdmi9wgq1pjjklv3rm7dpch2fyz6-termux-libssh2-glibc-1.11.1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/kfda4aawr1py61zwvl34b614ypdqr621-termux-libverto-glibc-0.3.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/p74prw2cq57mb5l2hwn6xbsy048ngvy1-termux-krb5-glibc-1.22.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/ffa3p2i04mvl6vbizhcb0pm8a958g5ff-termux-libcurl-glibc-8.22.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/9ldc0lx5x3430353ijkgy6crl7mq3bkf-termux-libdebuginfod-glibc-0.196-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/x2i6ji4ih93gxyp9wm7drlfpxzm43ndj-termux-binutils-glibc-2.44-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+warning: enabling libarchive decompression filter (Using external zstd program for zstd decompression)
+copying path '/data/data/com.termux/files/usr/nix/store/qlv2irs1kcn1dsxm3qg5i8fdc57wlshx-termux-strace-glibc-7.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/mxjakaamymmc0rb6jl6xy0ga7q3xm194-termux-glibc-runner-2.0-3-all' from 'https://leonisaurov.github.io/termux-nix/cache/repos/termux-glibc/aarch64'...
+warning: enabling libarchive decompression filter (Using external zstd program for zstd decompression)
+termux-nix-profile-hook: completando el cierre: 38 dependencias (plan S1)
+warning: skipping dangling symlink '/data/com.termux/files/usr/tmp/nix-24235-834612835/glibc/bin/perlbug'
+termux-nix-activate: mantenimiento M21: scripts compatibles marcados pendientes para reintento idempotente
+termux-nix-activate: mantenimiento pendiente: reintento de postinst de s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64 (configure)
+
+== Note: pip is now separate from python ==
+To install, enter the following command:
+   pkg install python-pip
+
+termux-nix-activate: mantenimiento pendiente: reintento de postinst de v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64 (configure)
+termux-exec.postinst: Start
+termux-exec.postinst: Setting primary Termux '$LD_PRELOAD' library
+/data/data/com.termux/files/usr/bin/getprop: 3: exec: /system/bin/getprop: not found
+termux-exec.postinst: Failed to get android_build_version_sdk value from 'getprop': ''
+termux-exec.postinst: Skipping setting primary Termux '$LD_PRELOAD' library as android_build_version_sdk value is not available
+termux-exec.postinst: End
+shutting down[Kerror: interrupted by the user
+Terminated                 "$PYTHON3" -I -B "$PY_HELPER" delta-plan "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx"
+FAIL: enlace E6 ausente/colgante: bin/grun
+FAIL: enlace E6 ausente/colgante: glibc/bin/grun
+FAIL: enlace E6 ausente/colgante: glibc/etc/glibc-runner.bashrc
+FAIL: grun no ejecuta shell glibc real (E6)
+FAIL: alias glibc/bin/ld.bfd ausente/colgante/no ejecuta (E6)
+PASS: termux-glibc#glibc materializa glibc/bin/gencat
+FAIL: coexistencia Bionic rota tras glibc
+PASS: perfil alternativo aislado (nix profile add --profile)
+PASS: perfil alternativo no altera generación por defecto
+PASS: pkg upgrade idempotente (no-op honesto)
+FAIL: nix profile upgrade --all alteró el package set o falló
+warning: Found package 'termux-libtasn1', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libtirpc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunbound', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunistring', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunistring-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunwind-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libuuid-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libverto-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libxcrypt-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libxml2', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-linux-api-headers-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-lowdown', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-lsof', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-m4', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-mandoc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-nano', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses-ui-libs', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses-utils', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-net-tools', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-nix', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-nlohmann-json', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl-tool', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl3', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-p11-kit', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-patch', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-patchelf-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-pcre2', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-perl-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-procps', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-psmisc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-python', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-readline', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-readline-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-resolv-conf', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-sed', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-strace-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-tar', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-am', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-am-socket', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-core', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-exec', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-exec-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-keyring', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-licenses', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-tools', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-toml11', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-unzip', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-util-linux', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-xxhash', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-xz-utils', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zlib', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zlib-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zstd', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zstd-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+shutting down[Kerror: interrupted by the user
+Terminated                 "$PYTHON3" -I -B "$PY_HELPER" delta-plan "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx"
+FAIL: segunda ejecución nix profile upgrade --all no fue no-op
+warning: Found package 'termux-libtirpc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunbound', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunistring', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunistring-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libunwind-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libuuid-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libverto-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libxcrypt-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-libxml2', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-linux-api-headers-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-lowdown', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-lsof', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-m4', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-mandoc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-nano', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses-ui-libs', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-ncurses-utils', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-net-tools', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-nix', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-nlohmann-json', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl-tool', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-openssl3', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-p11-kit', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-patch', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-patchelf-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-pcre2', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-perl-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-procps', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-psmisc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-python', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-readline', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-readline-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-resolv-conf', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-sed', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-strace-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-tar', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-am', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-am-socket', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-core', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-exec', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-exec-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-keyring', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-licenses', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-termux-tools', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-toml11', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-unzip', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-util-linux', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-xxhash', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-xz-utils', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zlib', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zlib-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zstd', but it was not added from a flake, so it can't be checked for upgrades!
+warning: Found package 'termux-zstd-glibc', but it was not added from a flake, so it can't be checked for upgrades!
+shutting down[Kerror: interrupted by the user
+Terminated                 "$PYTHON3" -I -B "$PY_HELPER" delta-plan "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx"
+links: before=default-5-link mid=default-6-link after=default-6-link
+PASS: nix-store --gc
+PASS: GC conserva generaciones y hello ejecuta
+PASS: fixture aislado: activación correcta + shims instalados
+PASS: fixture aislado: traceback rc=0 obligatorio detectado como failed-masked y revertido
+PASS: fixture aislado: error de dpkg-query rc=0 detectado y revertido
+PASS: fixture aislado: pending opcional reintentado idempotentemente
+PASS: rollback/deactivate restaura shims previos de mantenimiento/alternatives
+PASS: py3compile -p compila solo público en $PREFIX y nunca en store
+PASS: py3clean en prerm de rollback limpia bytecode del prefijo
+PASS: SIGKILL en before-link: rollback recupera journal sin enlaces residuales
+PASS: SIGKILL en after-link: rollback recupera journal sin enlaces residuales
+PASS: SIGKILL en before-maint-script: rollback recupera journal sin enlaces residuales
+PASS: bootstrap prepare rechaza manifiesto/firma alterados
+PASS: cleanup rechaza el prefijo activo
+PASS: cleanup rechaza HOME
+PASS: cleanup rechaza el respaldo APT/old_prefix activo
+PASS: termux-nix-bootstrap rollback --yes (vuelta a APT)
+PASS: APT real operativo tras rollback
+PASS: rollback preserva HOME, config personal y prefijo APT (sentinelas)
+PASS: cleanup elimina el prefijo Nix inactivo tras rollback
+FAIL: reinstalación fresca del bootstrap falló
+termux-nix-bootstrap: AVISO: sin --sha256; hash del artefacto: 78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc
+termux-nix-bootstrap: firma del manifiesto verificada
+termux-nix-bootstrap: sha256 del manifiesto verificado: 78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc
+termux-nix-bootstrap: bootstrap preparado en /data/data/com.termux/files/usr-n (sha256 78303a3db61c768e07ccf5984bce9a1d37d781b0471599f25603c2daa1599edc)
+FAIL: Nix reinstalado incompleto o HOME perdido
+FAIL: sentinela del prefijo APT anterior ausente en respaldo
+RESULTADO: FAILS=24 (PASS=70 SKIP=0)
+/data/data/com.termux/files/home/p0-fresh-home/android-fresh-p0.sh: line 887:  5464 Killed                     TERMUX_NIX_FAULT_AT="$point" timeout -k 5 120 env PREFIX="$f_prefix" TERMUX_NIX_STATE_DIR="$fp" "$engine" --prefix "$f_prefix" --store "$neg_store" --journal "$f_journal" --generation "$neg_store/ngen-$point" > "$LOGS/neg-fault-$point.log" 2>&1
+/data/data/com.termux/files/home/p0-fresh-home/android-fresh-p0.sh: line 887:  5712 Killed                     TERMUX_NIX_FAULT_AT="$point" timeout -k 5 120 env PREFIX="$f_prefix" TERMUX_NIX_STATE_DIR="$fp" "$engine" --prefix "$f_prefix" --store "$neg_store" --journal "$f_journal" --generation "$neg_store/ngen-$point" > "$LOGS/neg-fault-$point.log" 2>&1

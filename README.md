@@ -1,16 +1,24 @@
 # Nix for Termux
 
-> **Candidato correctivo M21 (`v0.3.1-m21`, pre-release, sin tocar `latest`):**
-> en la Release candidata se publicaron bootstraps firmados `x86_64` y
-> `aarch64` con las correcciones P0.A–P0.E (planificador S1 común,
-> registro/`nix.conf` unificados, sincronización transaccional de fuentes,
-> mantenimiento Python/dpkg con errores detectables, receta v3 opt-in para
-> enlaces de glibc y controles de bootstrap). La release estable y
-> `releases/latest` siguen siendo **`v0.3.0-m21`**; no promuevas `v0.3.1-m21`
-> a estable hasta que el gate P0.4 en AVD x86_64 4 KiB y MicroVM aarch64
-> 4 KiB pase contra los artefactos exactos. Comandos operativos y límites:
-> `docs/M22-P0-AUDIT.md`, ADR-0010/0011/0012 y el sitio (`site/`).
-
+> **Candidato M22 (`v0.4.0-m22-rc2`, pre-release, sin tocar `latest`):**
+> release firmada con bootstraps `x86_64` sha256 `9df00a22…4202` (114457718 B)
+> y `aarch64` sha256 `6ead1ff8…f8c3` (112480129 B), manifiestos `.json.sig`
+> verificados con `keys/catalog-metadata.pub.pem`; incluye el bootstrap
+> optimizado (`check_links` sin fork por enlace, diagnóstico de `nix build`).
+> `v0.4.0-m22-rc1` queda como candidato histórico. Incluye P0.A–P0.E
+> (planificador S1 común, registro/config transaccionales, mantenimiento
+> Python/dpkg, receta v3, swap recuperable), **S2 con 12 paquetes y bindings
+> `verified-s2` en x86_64 y aarch64 4 KiB**, entornos declarativos reales
+> (`examples/m22`, `termux-nix env`), `termuxpkgsBySystem` en el agregador y
+> gate M22.3/M22.4. La release estable y `releases/latest` siguen siendo
+> **`v0.3.0-m21`**; no promuevas el candidato a estable sin autorización
+> explícita. **Límite conocido rc2:** el gate P0/E1–E7 en MicroVM aarch64
+> falló 7/87 PASS por timeouts NAR de 10 s hardcodeados en `scripts/termux-nix`
+> (no es OOM ni #2176) y Nix 2.36 tiene el race upstream #2176 mitigado en
+> harness; AVD P0/P1/declarativo y MicroVM P1/declarativo rc2 están verdes,
+> pero no se declara rc2 completamente validado ni se promueve. Evidencia y
+> límites completos (benchmark, Pacman, 16 KiB, retención y bloqueos):
+> **`docs/M22-REPORT.md`** y `docs/evidence/m22/`.
 ## Uso operativo tras instalar (M21/P0)
 
 - **Instalación fresca:** desde Termux convencional con APT, sigue los pasos
@@ -63,8 +71,28 @@
   No borres `$PREFIX-n` antes de verificar el rollback: es el respaldo del
   prefijo anterior y `cleanup` se niega a borrar el prefijo activo, `$HOME` o
   el respaldo del swap vigente. Conserva `$HOME` y tus configuraciones.
+- **Perfiles declarativos (candidato M22):**
+
+  ```bash
+  cat > "$HOME/env-dev.json" <<'EOF'
+  {"schema":1,"flake":"path:$HOME/mi-proyecto","packages":["hello"],"variables":{"DEV":"1"}}
+  EOF
+  termux-nix env plan --profile dev --spec "$HOME/env-dev.json"
+  termux-nix env apply --profile dev --spec "$HOME/env-dev.json" --yes
+  termux-nix env show --profile dev
+  termux-nix env run --profile dev -- sh -c 'echo "$DEV"'
+  termux-nix env rollback --profile dev --yes
+  termux-nix env list
+  ```
+
+  Los perfiles viven aislados bajo `$PREFIX/nix/var/nix/profiles/declarative/`
+  y no tocan el perfil compartido ni `$PREFIX`; los ejemplos completos
+  (dos versiones S2 coexistentes, locks contra snapshot inmutable, proyecto
+  externo cJSON) están en `examples/m22/` y se validan en
+  `ci/android-m22-declarative.sh`.
 - **Alcance real:** el catálogo convierte paquetes S1 de Termux; S2 es
-  reproducible y selectivo (solo `verified-s2` con evidencia P1), y los
+  reproducible y selectivo (12 paquetes `verified-s2` en x86_64 y aarch64
+  4 KiB con P1 real y binding exacto; 16 KiB no verificado), y los
   paquetes `glibc` se ofrecen como canal opt-in (`termux-glibc`), separados de
   Bionic salvo el prefijo compartido. No prometas ni esperes que todo
   `nixpkgs` GNU/Linux funcione: sin glibc/PRoot/root, sobre Bionic/Termux.
@@ -162,8 +190,9 @@ M13–M16 verificados con límites:
   `activation_activate/noop` 1.540/1.539 s (`noop_check` 1.001/0.998 s),
   `nix_store_gc` 0.596 s. Benchmark m19 en teléfono BLOQUEADO por dispositivo
   desconectado.
-- S2: **`s2-ripgrep` y `s2-zlib` son `verified-s2` vigentes solo en x86_64
-  4 KiB**, con binding completo verificado. `s2-ripgrep`:
+- Histórico M20/M21: `s2-ripgrep` y `s2-zlib` eran `verified-s2` solo en
+  x86_64 4 KiB; el estado M22 vigente (12 paquetes y bindings multiarch)
+  está en la sección del candidato M22 y en `docs/M22-REPORT.md`. `s2-ripgrep`:
   `5l6kwj5i2p3cld5q4k77czv4ynkwnpwa-termux-s2-ripgrep-16.0.0-x86_64`,
   `narHash sha256:0hkknm54…`, `recipeHash 0d1642a1…`, `transformHash
   23f1f0de…`; build `50218401752`, P1 `50220527508`, `s2-package`
@@ -311,7 +340,8 @@ y aarch64 real pendientes upstream B22 (APK master smoke `50217694942` PASS y
 `mode=full` 69 PASS A/B/C con **kernel BUG** `mm/internal.h:1340` en
 `vma_expand`/`setup_arg_pages` sobre kernel emulado 6.6.50-android15
 `page_shift=14`, evidencia en `docs/evidence/16k/`; no PASS del full completo);
-S2 `verified-s2` solo x86_64 4 KiB (ripgrep y zlib; sin aarch64 ni 16 KiB);
+Histórico M20/M21: S2 `verified-s2` solo x86_64 4 KiB (estado M22 en
+`docs/M22-REPORT.md`);
 aarch64 en AVD y M15/16 KiB en teléfono pendientes; rendimiento de `pkg
 install` cold y `nix profile add` (benchmark físico m18 más lento que AVD;
 bootstrap m19 mide la mejora en AVD; el teléfono conserva evidencia m18).

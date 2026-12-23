@@ -609,3 +609,58 @@ Verificación desplegada (2026-12-22): Pages `50936173168` y lint
 `termux-tur` (ambas arquitecturas) comprobó 20 NARs con 0 fallos; sonda
 directa narinfo `200` y NAR `206`; `releases/latest=v0.3.0-m21`, assets
 idénticos a RC2 y releases anteriores accesibles.
+
+## M22 (corte 2026-12-22/23): P0.A–P0.E, S2 multiarch, declarativos y candidato `v0.4.0-m22-rc2`
+
+- **Estable preservada:** **`v0.3.0-m21`** (`releases/latest`, pin
+  `pins/termux-nix-v0.3.0-m21.json`); no se ha promovido ningún candidato.
+- **Candidato:** `v0.4.0-m22-rc2` (pre-release; bootstraps firmados
+  x86_64 `9df00a22…4202` 114457718 B y aarch64 `6ead1ff8…f8c3`
+  112480129 B; manifiesto y pin `51310187220`; `v0.4.0-m22-rc1` queda como
+  histórico; snapshots finales
+  x86_64 `a855aa85…e181f3`, aarch64 `8f68ad80…b052e2`, agregador
+  `95c626f9…21984b0` narHash `sha256-FGtgVcA…cEcw=`; `remote-flake`
+  `51213561459` success `FAILS=0 SKIPS=0`).
+- **Implementado y validado:** P0.A–P0.E (planificador S1 común, sync
+  transaccional de fuentes, mantenimiento Python/dpkg, receta v3 opt-in,
+  swap recuperable y harness MicroVM `/system`/`--pty`); 12 paquetes S2
+  `verified-s2` con bindings x86_64+aarch64; M22.3/M22.4 (`termux-nix env`,
+  locks inmutables, dos versiones zlib, cJSON externo, plantillas
+  cxx/python); benchmark comparativo; retención dry-run `51213566263`
+  (48 snapshots, 12 957 NAR, 0 faltantes, 7 799 huérfanos candidatos,
+  `deleted=0`); Pacman comparación/importación selectiva `51067615941`.
+- **Gates rc2:** AVD x86_64 4 KiB: P0 fresco `51310237420` 95 PASS/0 SKIP;
+  migración 31 PASS/1 SKIP honesto (baseline E1 no reproducido);
+  P1 S2 `51326886033` 113 PASS/0 SKIP; declarativo `51326194694` 63 PASS/0
+  SKIP (2 reintentos `AVISO-NIX2176`). MicroVM aarch64 4 KiB SELinux
+  enforcing: P0 FAIL 7 (87 PASS/0 SKIP, `exit_code=7`, SELinux enforcing, sin timeout; `51310237420`): `pkg install vim neovim git ripgrep` falló por timeout de 10 s del NAR `termux-tree-sitter-0.27.3-aarch64` (caché deshabilitada 60 s), con cascada en `vim/nvim/git/rg`, `pkg remove vim` y coexistencia Bionic; causa `NIX_PROFILE_DL_OPTS` hardcodeado en `scripts/termux-nix` (líneas 2534–2536; CLI vence a `NIX_CONFIG`), no `NixOS/nix#2176`; evidencia `final/p0-microvm-aarch64-51310237420-FAIL.{log,json}`; ver §7.5; P1 S2 `51326886033` 109 PASS/0 SKIP
+  (1 reintento `AVISO-NIX2176`); declarativo `51326208447` 59 PASS/0 SKIP
+  (4 reintentos `AVISO-NIX2176`). Evidencia en
+  `docs/evidence/m22/final/` y `docs/M22-REPORT.md` §2/§4/§5/§12.
+- **Causa raíz `signal 9` (`NixOS/nix#2176`):** diagnóstico `51323546503`
+  con `nix build -vvvv` mostró `got EOF` → `killing process` →
+  `builder failed due to signal 9` con 8 GiB y 5,6 GB libres: no era OOM ni
+  timeout, sino el SIGKILL de Nix 2.36 tras el EOF prematuro de coreutils en
+  builders `bash -c` de toolchain. Mitigación de harness `1d0752d` (reintento
+  acotado solo para `termuxpkgs-(sysroot|resource-dir|cc-wrapper)` y
+  registrado como `AVISO-NIX2176`; parsers de P1 anclados en `426b33f`). El
+  fix de producto (`exit $?` en `mkToolchainDerivation`) queda en
+  `docs/patches/nix2176-mktoolchain-exit.patch` pendiente de nuevo
+  snapshot/bootstrap; no se declara corregido en rc2.
+- **Rendimiento y límites:** benchmark rc2 `51310382598` success: 4 intentos
+  válidos, 3 seleccionados, 22 ops comparables, **0/22 con regresión
+  >15%**; activación −92,7–92,8% (3,45 s → 0,25 s), `nix_store_gc` −12,1%,
+  `nix_profile_add_ripgrep` −4,7%, resto −3,8%…+2,6%; fixtures
+  upgrade/rollback omitidos honestamente igual que baseline (el run rc1
+  `51202273947` con 18/22 >15% queda como histórico de ruido). `wireshark-qt`
+  Pacman BLOQUEADO por coste; 16 KiB NO VERIFICADO (BUG kernel emulado/APK
+  oficial, B22); B13/B14 abiertos; B6 teléfono físico desconectado; B2
+  sandbox sin cambios. Optimizaciones rc2 (`120801e`, `829bb51`, `256fc2d`,
+  `52a2610`, `c9fab97`, `1ad7d69`) documentadas en `docs/M22-REPORT.md`
+  §7.3/§7.4: `check_links` sin fork por enlace (10 000 enlaces: 12.46 s →
+  0.35 s en host), sin doble descarga, prefetch fail-closed de bootstrap en
+  `/system`, RAM 8 GiB en jobs M22; la hipótesis OOM para `signal 9` con
+  4–8 GiB quedó refutada.
+- **Evidencia completa:** `docs/M22-REPORT.md`, `docs/M22-ROADMAP.md`,
+  `docs/M22-PACMAN-16K-REPORT.md`, `docs/evidence/m22/` y
+  `docs/evidence/16k/`.

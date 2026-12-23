@@ -1,0 +1,10 @@
+PASS: base Termux: Python=ausente mv=/data/data/com.termux/files/usr/bin/mv system/sh=si
+PASS: binario base presente y ejecutable: /system/bin/mv
+PASS: binario base ausente: /system/bin/xbin/mv
+PASS: binario base presente y ejecutable: /system/bin/linker64
+PASS: binario base presente y ejecutable: /system/bin/sh
+PASS: bootstrap install --swap (mv portable) rc=0
+PASS: swap real: prefijo nuevo activo y anterior en /data/data/com.termux/files/usr-n
+PASS: nuevo prefijo ejecuta bin/bash
+PASS: sin helpers mv temporales
+RESULTADO: FAILS=0

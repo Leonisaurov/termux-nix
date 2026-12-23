@@ -1,0 +1,279 @@
+== Fase A: Termux base (mirror oficial, pkg update y herramientas)
+-- base Termux: pkg update (intento 1)
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable InRelease [14.0 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 Packages [598 kB]
+Fetched 612 kB in 2s (297 kB/s)
+Reading package lists...
+Building dependency tree...
+75 packages can be upgraded. Run 'apt list --upgradable' to see them.
+PASS: base Termux: pkg update
+-- base Termux: apt-get install openssl-tool openssl libsqlite
+Reading package lists...
+Building dependency tree...
+The following additional packages will be installed:
+  openssl3
+The following NEW packages will be installed:
+  libsqlite openssl-tool openssl3
+The following packages will be upgraded:
+  openssl
+1 upgraded, 3 newly installed, 0 to remove and 74 not upgraded.
+Need to get 5434 kB of archives.
+After this operation, 13.0 MB of additional disk space will be used.
+Get:1 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl3 x86_64 3.6.5 [2162 kB]
+Get:2 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl x86_64 1:4.1.1 [2225 kB]
+Get:3 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 libsqlite x86_64 3.55.0 [735 kB]
+Get:4 https://packages-cf.termux.dev/apt/termux-main stable/main x86_64 openssl-tool x86_64 1:4.1.1 [312 kB]
+Fetched 5434 kB in 1s (7550 kB/s)
+Selecting previously unselected package openssl3.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4473 files and directories currently installed.)
+Preparing to unpack .../openssl3_3.6.5_x86%5f64.deb ...
+Unpacking openssl3 (3.6.5) ...
+Replacing files in old package openssl (1:3.4.1) ...
+Setting up openssl3 (3.6.5) ...
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4636 files and directories currently installed.)
+Preparing to unpack .../openssl_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl (1:4.1.1) over (1:3.4.1) ...
+Setting up openssl (1:4.1.1) ...
+
+Configuration file '/data/data/com.termux/files/usr/etc/tls/openssl.cnf'
+ ==> File on system created by you or by a script.
+ ==> File also in package provided by package maintainer.
+ ==> Using current old file as you requested.
+Selecting previously unselected package libsqlite.
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 4641 files and directories currently installed.)
+Preparing to unpack .../libsqlite_3.55.0_x86%5f64.deb ...
+Unpacking libsqlite (3.55.0) ...
+Selecting previously unselected package openssl-tool.
+Preparing to unpack .../openssl-tool_1%3a4.1.1_x86%5f64.deb ...
+Unpacking openssl-tool (1:4.1.1) ...
+Setting up openssl-tool (1:4.1.1) ...
+Setting up libsqlite (3.55.0) ...
+PASS: base Termux: instalados openssl-tool openssl libsqlite
+PASS: base Termux: curl y openssl disponibles
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.0-m22-rc2/termux-nix-bootstrap
+PASS: descarga termux-nix-bootstrap (v0.4.0-m22-rc2)
+-- descargando https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.0-m22-rc2/bootstrap-x86_64.tar.gz
+PASS: descarga bootstrap tar (bootstrap-x86_64.tar.gz)
+PASS: descarga bootstrap .sha256
+PASS: sha256 del bootstrap verificado (9df00a22edf5b004412b99327b3a04d5850854d9d446686c7c09d92e54bc4202)
+-- descargando manifiesto https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.0-m22-rc2/bootstrap-x86_64.tar.gz.json y su firma
+PASS: descarga manifiesto .json
+PASS: descarga manifiesto .json.sig
+== termux-nix-bootstrap prepare --artifact /data/data/com.termux/files/home/nix-bootstrap-download/bootstrap-x86_64.tar.gz --manifest /data/data/com.termux/files/home/nix-bootstrap-download/bootstrap-x86_64.tar.gz.json
+PASS: bootstrap prepare (firma y sha256 verificados, 7s)
+== termux-nix-bootstrap install --swap --yes
+bash-ok
+nix (Nix) 2.36.0
+PASS: bootstrap install --swap --yes (2s)
+== verificación mínima tras swap (--install-only)
+PASS: bin/bash presente y ejecuta
+PASS: nix --version (nix (Nix) 2.36.0)
+PASS: bin/pkg presente y responde
+RESULTADO: FAILS=0
+== M22.3/M22.4 declarativo en Android: arch=x86_64 sys=x86_64-android
+guest memoria: MemTotal:=8130968kB MemAvailable:=5626572kB SwapTotal:=6098220kB 
+PASS: ejemplos declarativos presentes en /data/data/com.termux/files/home/m22-examples
+PASS: pkg update (snapshot/flake/registro actuales)
+PASS: bootstrap incluye termux-nix-env.py
+PASS: termuxpkgs publicado coincide con el commit (ecf36329eff738567058ae00c3eec61a185132a1102da175afe442999479b8d4)
+PASS: biblioteca termuxpkgs empaquetada en el flake local
+declarative-a: lock portable con inputs ['termux']
+PASS: declarative-a: lock v7 portable (termux narHash=sha256-FGtgVcA4r8WVARtV0...)
+declarative-b: lock portable con inputs ['termux', 'legacy-x86', 'legacy-aarch64']
+PASS: declarative-b: lock v7 portable (termux narHash=sha256-FGtgVcA4r8WVARtV0...)
+external-cjson: lock portable con inputs ['termux']
+PASS: external-cjson: lock v7 portable (termux narHash=sha256-FGtgVcA4r8WVARtV0...)
+PASS: A: nix flake metadata resuelve snapshot publicado en store
+PASS: B: nix flake metadata resuelve snapshot publicado en store
+PASS: CJSON: nix flake metadata resuelve snapshot publicado en store
+PASS: declarative-a: nix flake show expone packages/apps/devShells multiarch
+PASS: declarative-b: nix flake show expone packages/apps/devShells multiarch
+PASS: external-cjson: nix flake show expone packages/apps/devShells multiarch
+PASS: nix flake init -t termux#default (registro local)
+PASS: nix flake new -t termux#default (registro local)
+PASS: store limpio para el fixture (outPaths S2/demo ausentes antes de construir)
+== DIAG inicio fecha=2026-12-23T11:46:50Z
+-- ulimit -a
+real-time non-blocking time  (microseconds, -R) unlimited
+core file size              (blocks, -c) 0
+data seg size               (kbytes, -d) unlimited
+scheduling priority                 (-e) 40
+file size                   (blocks, -f) unlimited
+pending signals                     (-i) 31741
+max locked memory           (kbytes, -l) 8192
+max memory size             (kbytes, -m) unlimited
+open files                          (-n) 32768
+pipe size                (512 bytes, -p) 8
+POSIX message queues         (bytes, -q) 819200
+real-time priority                  (-r) 0
+stack size                  (kbytes, -s) 8192
+cpu time                   (seconds, -t) unlimited
+max user processes                  (-u) 31741
+virtual memory              (kbytes, -v) unlimited
+file locks                          (-x) unlimited
+-- /proc/self/limits
+Limit                     Soft Limit           Hard Limit           Units     
+Max cpu time              unlimited            unlimited            seconds   
+Max file size             unlimited            unlimited            bytes     
+Max data size             unlimited            unlimited            bytes     
+Max stack size            8388608              unlimited            bytes     
+Max core file size        0                    unlimited            bytes     
+Max resident set          unlimited            unlimited            bytes     
+Max processes             31741                31741                processes 
+Max open files            32768                32768                files     
+Max locked memory         8388608              8388608              bytes     
+Max address space         unlimited            unlimited            bytes     
+Max file locks            unlimited            unlimited            locks     
+Max pending signals       31741                31741                signals   
+Max msgqueue size         819200               819200               bytes     
+Max nice priority         40                   40                   
+Max realtime priority     0                    0                    
+Max realtime timeout      unlimited            unlimited            us        
+-- diff nix.conf (nix/etc vs etc)
+-- nix/etc/nix.conf
+experimental-features = nix-command flakes
+build-users-group =
+sandbox = false
+filter-syscalls = false
+allow-symlinked-store = true
+auto-optimise-store = false
+system = x86_64-android
+ssl-cert-file = /data/data/com.termux/files/usr/etc/tls/cert.pem
+substituters = https://leonisaurov.github.io/termux-nix/cache/x86_64
+trusted-public-keys = termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw=
+require-sigs = true
+connect-timeout = 10
+stalled-download-timeout = 60
+filetransfer-retry-attempts = 3
+http2 = false
+http-connections = 2
+flake-registry = /data/data/com.termux/files/usr/nix/etc/flake-registry.json
+-- user config
+ls: cannot access '/data/data/com.termux/files/home/.config/nix': No such file or directory
+-- env Nix/HOME/TMPDIR
+HOME=/data/data/com.termux/files/home
+NIX_CONFIG=
+NIX_PROFILES=/data/data/com.termux/files/usr/nix/var/nix/profiles/default /data/data/com.termux/files/home/.nix-profile
+PREFIX=/data/data/com.termux/files/usr
+TERMUX_NIX_ENV_BUILD_TIMEOUT=2400
+TERMUX_NIX_ENV_TIMEOUT=900
+TMPDIR=/data/data/com.termux/files/usr/tmp
+-- nix config show
+auto-optimise-store = false
+build-hook = /data/data/com.termux/files/usr/nix/store/sz8hwmx6w1g4d4c2q5mhbyd1yw0hfn0b-nix-2.36.0-termux/bin/nix __build-remote
+build-hook-kill-timeout = 500
+build-poll-interval = 5
+build-users-group = 
+connect-timeout = 10
+cores = 0
+eval-cache = true
+extra-platforms = 
+filter-syscalls = false
+http-connections = 2
+http2 = false
+keep-failed = false
+log-lines = 25
+max-build-log-size = 0
+max-jobs = 1
+max-silent-time = 0
+post-build-hook = 
+pre-build-hook = 
+require-sigs = true
+sandbox = false
+sandbox-build-dir = /build
+sandbox-dev-shm-size = 50%
+sandbox-fallback = true
+sandbox-paths = /bin/sh=/system/bin/sh
+stalled-download-timeout = 60
+substituters = https://leonisaurov.github.io/termux-nix/cache/x86_64
+system = x86_64-android
+system-features = benchmark big-parallel nixos-test uid-range
+timeout = 0
+use-cgroups = false
+DIAG direct build FAIL rc=1 duracion=17.38s
+152:substitution of input 'https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-95c626f9707f81482b1ad676e6f3fabf704aeb21129624626c9f5b1f421984b0.tar.gz?narHash=sha256-FGtgVcA4r8WVARtV0T5Tn2mND/%2BWEEp1hoffslXcEcw%3D' failed: error: path '/data/data/com.termux/files/usr/nix/store/7fqpj993ms6k5snyvha3nqb70q2sq115-source' is required, but there is no substituter that can build it
+7608:killing process 7733
+7635:executing builder '/data/data/com.termux/files/usr/nix/store/lzbk3f2n9pcrf4vri5v45yzc7drfnx27-termux-bash-5.3.20-x86_64/bin/bash'
+7636:using builder args '--noprofile --norc -e -o pipefail -c inc=""
+7665:building '/data/data/com.termux/files/usr/nix/store/ahnrr593bpgp8nd0s3scb1g6jakq6ffh-termuxpkgs-resource-dir.drv'...
+7672:building derivation '/data/data/com.termux/files/usr/nix/store/ahnrr593bpgp8nd0s3scb1g6jakq6ffh-termuxpkgs-resource-dir.drv': got EOF
+7675:killing process 7741
+7676:builder process for '/data/data/com.termux/files/usr/nix/store/ahnrr593bpgp8nd0s3scb1g6jakq6ffh-termuxpkgs-resource-dir.drv' finished
+7720:error: Cannot build '/data/data/com.termux/files/usr/nix/store/ahnrr593bpgp8nd0s3scb1g6jakq6ffh-termuxpkgs-resource-dir.drv'.
+7721:       Reason: builder failed due to signal 9 (Killed).
+7731:executing builder '/data/data/com.termux/files/usr/nix/store/lzbk3f2n9pcrf4vri5v45yzc7drfnx27-termux-bash-5.3.20-x86_64/bin/bash'
+7732:using builder args '--noprofile --norc -e -o pipefail -c mkdir -p "$out/usr"
+7747:building '/data/data/com.termux/files/usr/nix/store/g7v90c05rlxa8idz7vl1plp94zy5pk16-termuxpkgs-sysroot.drv'...
+7889:error: Cannot build '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv'.
+-- tail diag-direct.log
+resolving derivation '/data/data/com.termux/files/usr/nix/store/fbra7scrv92sifv144v7797m7qi2gjxj-termuxpkgs-cc-wrapper.drv': in FinalAwaiter
+resolving derivation '/data/data/com.termux/files/usr/nix/store/fbra7scrv92sifv144v7797m7qi2gjxj-termuxpkgs-cc-wrapper.drv': done
+worker event loop worked goal 'resolving derivation '/data/data/com.termux/files/usr/nix/store/fbra7scrv92sifv144v7797m7qi2gjxj-termuxpkgs-cc-wrapper.drv'' for 2.221ms
+resolving derivation '/data/data/com.termux/files/usr/nix/store/fbra7scrv92sifv144v7797m7qi2gjxj-termuxpkgs-cc-wrapper.drv': goal destroyed
+getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv': in FinalAwaiter
+resolving derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv': goal destroyed
+getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv': in FinalAwaiter
+getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv': in FinalAwaiter
+getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv': done
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': waitee 'getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv'' done; 0 left
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': woken up
+worker event loop worked goal 'getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv'' for 0.048ms
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': in FinalAwaiter
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': outer build done
+getting output 'out' from derivation '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv': goal destroyed
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': in FinalAwaiter
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': in FinalAwaiter
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': in FinalAwaiter
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': done
+worker event loop worked goal 'obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out'' for 0.071ms
+obtaining derivation from '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv' and then building outputs 'out': goal destroyed
+error: Cannot build '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv'.
+       Reason: 1 dependency failed.
+       Output paths:
+         /data/data/com.termux/files/usr/nix/store/a68l7vbksglm737ffk0vihz02iamip2c-m22-declarative-a-1.0
+DIAG confdir build OK
+3487:killing process 7793
+3544:building '/data/data/com.termux/files/usr/nix/store/ahnrr593bpgp8nd0s3scb1g6jakq6ffh-termuxpkgs-resource-dir.drv'...
+3554:killing process 7797
+3701:building '/data/data/com.termux/files/usr/nix/store/g7v90c05rlxa8idz7vl1plp94zy5pk16-termuxpkgs-sysroot.drv'...
+3707:killing process 7802
+3963:building '/data/data/com.termux/files/usr/nix/store/fbra7scrv92sifv144v7797m7qi2gjxj-termuxpkgs-cc-wrapper.drv'...
+3969:killing process 7805
+4236:building '/data/data/com.termux/files/usr/nix/store/i2rq6c3v88abl4cfdv80wxqik83lviih-m22-declarative-a-1.0.drv'...
+4242:killing process 7820
+DIAG tiny 1 OK
+DIAG tiny 2 OK
+DIAG tiny 3 OK
+PASS: A-demo: nix build -> /data/data/com.termux/files/usr/nix/store/a68l7vbksglm737ffk0vihz02iamip2c-m22-declarative-a-1.0
+PASS: A-demo ejecuta en env limpio: zlibVersion=1.4 roundtrip=ok bytes=47
+PASS: B-demo: nix build -> /data/data/com.termux/files/usr/nix/store/ynybxz0f3i8769c5sgrlz09z2c499chm-m22-declarative-b-1.0
+PASS: B-demo ejecuta en env limpio: zlibVersion=1.3.2 roundtrip=ok bytes=47
+PASS: CJSON-demo: nix build -> /data/data/com.termux/files/usr/nix/store/brg28q0fmh9ggrrx4q7qb85xw9mswps0-m22-external-cjson-1.0
+PASS: CJSON-demo ejecuta en env limpio: cjson-project=termux-nix n=42 ok=true version=1.7.18
+PASS: dos versiones S2 coexisten en el store: 1.4 y 1.3.2
+PASS: A: S2 zlib verificado con firma de cache (--sigs-needed 1)
+PASS: A: cierre S2 incluye origen S1 zlib y no .deb
+PASS: B: S2 zlib verificado con firma de cache (--sigs-needed 1)
+PASS: B: cierre S2 incluye origen S1 zlib y no .deb
+PASS: nix run path:proyectoA#demo ejecuta zlib 1.4
+PASS: nix shell path:proyectoA#hello -c hello
+PASS: nix develop proyectoA (mkShell hook y CC del store)
+PASS: nix print-dev-env --json proyectoA (variables con rutas del store)
+PASS: nix flake check proyectoA (check demo real ya construido)
+PASS: actualización selectiva: lock de A cambia al snapshot anterior; lock de B intacto
+PASS: termux-nix env plan (A1) muestra ADD sin aplicar
+PASS: termux-nix env apply (A1) aplicado
+PASS: termux-nix env run (A1): zlib 1.4 y variable M22_ENV=A1
+PASS: termux-nix env apply (A2) cambia conjunto/variables
+PASS: termux-nix env show (A2): 2 generaciones declarativas y spec actualizada
+PASS: perfil declarativo B coexistente: zlib 1.3.2 legacy y M22_ENV=B
+PASS: termux-nix env list muestra perfiles a y b
+PASS: entorno S2 A sigue funcionando tras cambiar generación del perfil compartido
+PASS: perfil compartido restaurado (rollback, mismos storePaths)
+PASS: nix store gc ejecutado
+PASS: GC conserva cierres de los perfiles declarativos activos
+PASS: rollback declarativo A -> A1 tras GC: zlib 1.4 y M22_ENV=A1
+PASS: perfil B sigue operativo tras GC y rollback de A
+PASS: plantilla publicada cxx (C++/libc++): build y ejecución -> termuxpkgs-cxx-ok
+PASS: plantilla publicada python (Python/Bionic): build y ejecución -> termuxpkgs-python-ok
+RESULTADO: FAILS=0

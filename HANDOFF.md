@@ -4,6 +4,59 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Actualización M22 (sesión 37–38, corte 2026-12-23)
+
+- **Estable preservada:** `v0.3.0-m21` sigue siendo `releases/latest`; pin
+  `pins/termux-nix-v0.3.0-m21.json` intacto. No se ha promovido ningún
+  candidato a estable.
+- **Candidato actual:** `v0.4.0-m22-rc2` (pre-release) firmado: bootstraps
+  x86_64 `9df00a22…4202` (114457718 B) y aarch64 `6ead1ff8…f8c3`
+  (112480129 B), manifiesto/pin run `51310187220` verificados con
+  `keys/catalog-metadata.pub.pem` y `scripts/candidate-manifest.py verify`.
+  Snapshots finales x86_64 `a855aa85…e181f3`, aarch64
+  `8f68ad80…b052e2`, agregador `95c626f9…21984b0` (narHash
+  `sha256-FGtgVcA…cEcw=`). `v0.4.0-m22-rc1` queda como histórico con
+  evidencia de fallos MicroVM (`-FAIL.*`). Los metadatos rc2 viven en el
+  Release rc2 porque `catalog-snapshots` alcanzó el tope de 1000 assets.
+- **Gates AVD x86_64 4 KiB rc2:** P0 fresco `51310237420` 95 PASS/0 SKIP;
+  migración 31 PASS/1 SKIP honesto (baseline E1 no reproducido); P1 S2
+  `51326886033` 113 PASS/0 SKIP; declarativo `51326194694` 63 PASS/0 SKIP
+  (2 reintentos `AVISO-NIX2176`); logs en
+  `docs/evidence/m22/final/*-51310237420.log`, `*-51326886033.log`,
+  `*-51326194694.log`. `remote-flake` `51213561459` `FAILS=0 SKIPS=0`;
+  retención `51213566263` dry-run `deleted=0` (48 snapshots, 12 957 NAR, 0
+  faltantes, 7 799 huérfanos candidatos); benchmark rc2 `51310382598`
+  (0/22 regresiones >15%; rc1 `51202273947` histórico).
+- **Gates MicroVM aarch64 4 KiB rc2 (SELinux enforcing):** P0
+  FAIL 7 (87 PASS/0 SKIP, `exit_code=7`, SELinux enforcing, sin timeout; `51310237420`): `pkg install vim neovim git ripgrep` falló por timeout de 10 s del NAR `termux-tree-sitter-0.27.3-aarch64` (caché deshabilitada 60 s), con cascada en `vim/nvim/git/rg`, `pkg remove vim` y coexistencia Bionic; causa `NIX_PROFILE_DL_OPTS` hardcodeado en `scripts/termux-nix` (líneas 2534–2536; CLI vence a `NIX_CONFIG`), no `NixOS/nix#2176`; evidencia `final/p0-microvm-aarch64-51310237420-FAIL.{log,json}`; ver §7.5; P1 S2 `51326886033` 109 PASS/0 SKIP (1 reintento
+  `AVISO-NIX2176`); declarativo `51326208447` 59 PASS/0 SKIP (4 reintentos
+  `AVISO-NIX2176`); evidencia en `docs/evidence/m22/final/` y
+  `docs/M22-REPORT.md` §2/§4/§5/§12.
+- **Causa raíz `signal 9` (`NixOS/nix#2176`):** el diagnóstico
+  `51323546503` con `nix build -vvvv` descartó OOM/timeout con 8 GiB y
+  5,6 GB libres: Nix 2.36 manda SIGKILL tras el EOF prematuro de coreutils
+  en builders `bash -c` de `mkToolchainDerivation`. Mitigación de harness
+  `1d0752d` (reintento acotado y registrado solo para
+  `termuxpkgs-(sysroot|resource-dir|cc-wrapper)`; parsers P1 anclados en
+  `426b33f`). Fix de producto (`exit $?` en `mkToolchainDerivation`)
+  archivado en `docs/patches/nix2176-mktoolchain-exit.patch` porque el árbol
+  debe conservar `nix/termuxpkgs` con hash `ecf36329…` del snapshot rc2
+  (commit `c743323`); requiere nuevo snapshot/bootstrap (rc3) y no está en
+  los bytes rc2.
+- **Pruebas locales:** `python3 -m unittest discover -s tests -q` **RC=0**
+  sobre `426b33f`; lint `51326866571` success; `bash -n` y YAML OK.
+- **Límites abiertos:** B6 teléfono físico aarch64 desconectado; B22 16 KiB
+  NO VERIFICADO (BUG kernel emulado/APK oficial); Pacman `wireshark-qt`
+  BLOQUEADO; B13/B14 infraestructura; B2 sandbox sin cambios; fixtures
+  upgrade/rollback omitidos honestamente en benchmark; el fix de Nix #2176
+  no está en bytes rc2.
+- **Siguiente:** (1) no promover estable sin autorización explícita; si se
+  autoriza, crear snapshot/bootstrap rc3 con el parche `exit $?`, publicar
+  y repetir gates con bytes nuevos; (2) validación en teléfono físico B6 al
+  reconectarlo; (3) 16 KiB real/APK oficial; (4) hosting de NAR (B13/B14)
+  sin borrar históricos. Guía detallada: `docs/M22-REPORT.md`,
+  `docs/M22-ROADMAP.md`, `PROGRESS.md`.
+
 Actualización sesión 32 (2026-12-22): implementados P0.A–P0.E en árbol
 (planificador S1 común, registro/nix.conf unificados y sync transaccional de
 fuentes, paridad de mantenimiento Python/dpkg, receta v3 opt-in, gate fresco

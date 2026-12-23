@@ -1,0 +1,900 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# termux-nix-bootstrap: prepara e instala un prefijo Nix independiente en
+# $PREFIX-n y lo intercambia con $PREFIX conservando el anterior como respaldo.
+#
+# Uso:
+#   termux-nix-bootstrap prepare --artifact FILE|URL [opciones]
+#   termux-nix-bootstrap install [--swap] [--yes]
+#   termux-nix-bootstrap rollback [--yes]
+#   termux-nix-bootstrap cleanup --dest DIR --yes
+#   termux-nix-bootstrap status
+#
+# Opciones de prepare:
+#   --artifact FILE|URL   bootstrap (tar.gz) local o remoto
+#   --manifest FILE|URL   manifiesto firmado del bootstrap (.json):
+#                         OBLIGATORIO con URL (M10.1): su firma (sobre
+#                         <manifest>.sig, clave de metadatos embarcada)
+#                         y el sha256 que declara se verifican; sin él
+#                         no se acepta un artefacto remoto. Con fichero
+#                         local es opcional.
+#   --sha256 HEX          hash esperado adicional (opcional)
+#   --dest DIR            prefijo nuevo (default $PREFIX-n)
+#
+# El bootstrap contiene el usr-n completo: árbol activado, nix/store con su
+# base de datos, perfiles y generaciones, catálogo y bin/pkg nativo. Los
+# enlaces del árbol apuntan al prefijo FINAL ($PREFIX): antes del swap usr-n
+# no es ejecutable por sí solo y no se valida ejecutándolo.
+#
+# install:
+#   1. valida la estructura de $DEST y que no haya enlaces al prefijo temporal;
+#   2. escribe el journal y el script de rescate dentro de $DEST;
+#   3. intercambia $PREFIX <-> $DEST (renameat2 RENAME_EXCHANGE con python3;
+#      si no hay python3, doble mv con trap de reversión);
+#   4. verifica el prefijo nuevo (bash, nix, pkg) y revierte si falla.
+#
+# El prefijo anterior queda en $DEST y se recupera con `rollback` (o con el
+# rescue-swap que queda en el nuevo prefijo). No se borra nada automáticamente.
+set -euo pipefail
+
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+DEST=
+ARTIFACT=
+SHA256=
+MANIFEST=
+# Clave pública de metadatos (keys/catalog-metadata.pub.pem).
+CATALOG_METADATA_PUB='MCowBQYDK2VwAyEAfNaV/CbLir2EoRvFeyoA/77Wck1k8Mkx2hYe24H47ig='
+SWAP=0
+YES=0
+VERIFY_TIMEOUT=30
+# Estado para recuperar el swap por mv si llega una señal a mitad.
+SWAP_STATE=''
+SWAP_MV=''
+SWAP_A=''
+SWAP_B=''
+SWAP_BAK=''
+
+die() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; exit 1; }
+note() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; }
+
+canon_path() {
+    readlink -f "$1" 2>/dev/null || printf '%s\n' "$1"
+}
+
+free_kb() { # dir -> KB disponibles (df -Pk)
+    local out
+    out=$(df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    case "$out" in ''|*[!0-9]*) printf '0\n' ;; *) printf '%s\n' "$out" ;; esac
+}
+
+uncompressed_bytes() { # artifact tar.gz -> tamaño aproximado extraído
+    local bytes
+    bytes=$(gzip -l "$1" 2>/dev/null | awk 'NR == 2 { print $2 }')
+    case "$bytes" in ''|*[!0-9]*) bytes=$(( $(stat -c %s "$1") * 4 )) ;; esac
+    printf '%s\n' "$bytes"
+}
+
+check_space() { # dir bytes contexto
+    local dir=$1 bytes=$2 what=${3:-extracción} need avail reserve=4096
+    need=$(( (bytes + 1023) / 1024 + reserve ))
+    avail=$(free_kb "$dir")
+    if [ "$avail" -lt "$need" ]; then
+        die "espacio insuficiente en $dir para $what (necesario ${need} KB, disponible ${avail} KB)"
+    fi
+}
+
+usage() {
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+}
+
+sha256_file() { sha256sum "$1" | cut -d' ' -f1; }
+
+# El journal se escribe en el prefijo NUEVO antes del swap, para que tras el
+# intercambio quede en $PREFIX (el nuevo). En rollback se lee de $PREFIX.
+JOURNAL_ROOT=$PREFIX
+state_dir() { printf '%s/nix/var/lib/termux-nix\n' "$JOURNAL_ROOT"; }
+journal_path() { printf '%s/bootstrap-swap.tsv\n' "$(state_dir)"; }
+
+journal_get() {
+    local journal
+    journal=$(journal_path)
+    [ -f "$journal" ] || return 1
+    sed -n "s/^$1=//p" "$journal" | tail -n1
+}
+
+journal_set() { # clave valor
+    local journal tmp
+    journal=$(journal_path)
+    mkdir -p "$(dirname "$journal")"
+    chmod 700 "$(dirname "$journal")" 2>/dev/null || true
+    tmp=$journal.tmp.$$
+    if [ -f "$journal" ]; then
+        grep -v "^$1=" "$journal" > "$tmp" || true
+    else
+        : > "$tmp"
+    fi
+    printf '%s=%s\n' "$1" "$2" >> "$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv "$tmp" "$journal"
+    chmod 600 "$journal" 2>/dev/null || true
+}
+
+require_structure() {
+    local dir=$1 rel missing=()
+    # Un enlace al prefijo final es válido aunque cuelgue antes del swap.
+    exists() { [ -e "$1" ] || [ -L "$1" ]; }
+    for rel in bin/bash bin/sh bin/pkg nix/bin/termux-nix \
+            nix/var/nix/db/db.sqlite nix/var/nix/profiles/default \
+            nix/etc/nix.conf; do
+        exists "$dir/$rel" || missing+=("$rel")
+    done
+    ls -d "$dir"/nix/store/*-nix-* >/dev/null 2>&1 \
+        || missing+=("nix/store/*-nix-*")
+    if [ ${#missing[@]} -gt 0 ]; then
+        die "el bootstrap no está completo en $dir (falta: ${missing[*]})"
+    fi
+}
+
+check_links() { # ningún enlace debe apuntar al prefijo temporal ni al destino
+    local dir=$1 bad=0 link target root pat links
+    for root in "$dir" "$DEST"; do
+        [ -n "$root" ] || continue
+        # find -lname lee el destino del enlace dentro de find (sin lanzar un
+        # readlink por cada enlace: bajo emulación TCG esto ahorra decenas de
+        # minutos en un store con miles de enlaces). Escapamos los
+        # metacaracteres glob del prefijo para mantener la semántica literal
+        # de `case "$target" in "$root"/*)`.
+        pat=$root
+        pat=${pat//\\/\\\\}
+        pat=${pat//\*/\\*}
+        pat=${pat//\?/\\?}
+        pat=${pat//\[/\\[}
+        pat=${pat//\]/\\]}
+        if links=$(find "$dir" -type l -lname "$pat/*" -print 2>/dev/null); then
+            while IFS= read -r link; do
+                [ -n "$link" ] || continue
+                target=$(readlink "$link" 2>/dev/null) || target='?'
+                printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
+                bad=1
+            done <<< "$links"
+        else
+            # Fallback portable si find no implementa -lname.
+            while IFS= read -r link; do
+                target=$(readlink "$link" 2>/dev/null) || continue
+                case "$target" in
+                    "$root"/*)
+                        printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
+                        bad=1
+                        ;;
+                esac
+            done < <(find "$dir" -type l 2>/dev/null)
+        fi
+    done
+    [ "$bad" -eq 0 ] || die "hay enlaces al prefijo temporal ($dir); el bootstrap no es válido para el swap"
+}
+
+verify_manifest() { # manifest-or-url actual-sha tmpdir
+    local man=$1 actual=$2 tmp=$3 mfile=$tmp/manifest.json mpub
+    command -v openssl >/dev/null 2>&1 \
+        || die "falta openssl: no se puede verificar el manifiesto"
+    case "$man" in
+        http://*|https://*)
+            curl -fsSL --retry 3 -o "$mfile" "$man" \
+                || die "no se pudo descargar el manifiesto: $man"
+            curl -fsSL --retry 3 -o "$mfile.sig" "$man.sig" \
+                || die "no se pudo descargar la firma del manifiesto"
+            ;;
+        *)
+            [ -f "$man" ] || die "no existe el manifiesto: $man"
+            [ -f "$man.sig" ] || die "falta la firma del manifiesto: $man.sig"
+            cp "$man" "$mfile"; cp "$man.sig" "$mfile.sig"
+            ;;
+    esac
+    mpub=$tmp/catalog-metadata.pub.pem
+    { printf '%s\n' '-----BEGIN PUBLIC KEY-----'
+      printf '%s\n' "$CATALOG_METADATA_PUB"
+      printf '%s\n' '-----END PUBLIC KEY-----'
+    } > "$mpub"
+    openssl pkeyutl -verify -pubin -inkey "$mpub" -rawin \
+        -in "$mfile" -sigfile "$mfile.sig" >/dev/null 2>&1 \
+        || die "la firma del manifiesto NO es válida"
+    note "firma del manifiesto verificada"
+    local want
+    want=$(sed -n 's/.*"sha256" *: *"\([0-9a-f]*\)".*/\1/p' "$mfile" | head -1)
+    [ -n "$want" ] || die "el manifiesto no declara sha256"
+    [ "$want" = "$actual" ] \
+        || die "el sha256 del manifiesto ($want) no coincide con el artefacto ($actual)"
+    note "sha256 del manifiesto verificado: $actual"
+}
+
+cmd_prepare() {
+    local artifact actual tmp tmp_base stage extract root special count ubytes
+    artifact=$ARTIFACT
+    [ -n "$artifact" ] || die "falta --artifact"
+    [ -n "$DEST" ] || DEST=$PREFIX-n
+    case "$DEST" in /*) ;; *) die "--dest debe ser una ruta absoluta: $DEST" ;; esac
+    if [ "$(canon_path "$(dirname "$DEST")")/$(basename "$DEST")" = "$(canon_path "$PREFIX")" ]; then
+        die "--dest no puede ser el prefijo activo ($PREFIX)"
+    fi
+    if [ -e "$DEST" ] || [ -L "$DEST" ]; then
+        die "$DEST ya existe; retíralo o usa --dest"
+    fi
+    mkdir -p "$(dirname "$DEST")"
+    tmp_base=${TMPDIR:-$PREFIX/tmp}
+    mkdir -p "$tmp_base"
+    tmp=''
+    stage=''
+    cleanup_prepare() {
+        [ -n "$stage" ] && rm -rf "$stage" 2>/dev/null || true
+        [ -n "$tmp" ] && rm -rf "$tmp" 2>/dev/null || true
+    }
+    trap 'cleanup_prepare' EXIT INT TERM
+    tmp=$(mktemp -d -p "$tmp_base" termux-bootstrap.XXXXXX)
+    case "$artifact" in
+        http://*|https://*)
+            # M10.1: un artefacto remoto sin manifiesto firmado no se
+            # acepta (el sha256 suelto viene del mismo origen que el
+            # artefacto y no autentica nada por sí solo).
+            [ -n "$MANIFEST" ] || die "con URL hace falta --manifest URL (manifiesto firmado, obligatorio)"
+            check_space "$tmp_base" "$(( 64 * 1024 * 1024 ))" "descarga del bootstrap"
+            curl -fsSL --retry 3 -o "$tmp/artifact" "$artifact" \
+                || die "no se pudo descargar $artifact"
+            artifact=$tmp/artifact
+            ;;
+        *://*) die "protocolo no soportado: $artifact" ;;
+    esac
+    [ -f "$artifact" ] || die "no existe el artefacto: $artifact"
+    actual=$(sha256_file "$artifact")
+    if [ -n "$SHA256" ]; then
+        [ "$actual" = "$SHA256" ] || die "sha256 no coincide: esperado $SHA256, real $actual"
+        note "sha256 verificado: $actual"
+    else
+        note "AVISO: sin --sha256; hash del artefacto: $actual"
+    fi
+
+    if [ -n "$MANIFEST" ]; then
+        verify_manifest "$MANIFEST" "$actual" "$tmp"
+    fi
+
+    # Comprobar espacio antes de extraer; el staging es un mktemp en el mismo
+    # sistema de archivos que $DEST para que el mv final sea atómico.
+    ubytes=$(uncompressed_bytes "$artifact")
+    check_space "$(dirname "$DEST")" "$ubytes" "extracción del bootstrap"
+    stage=$(mktemp -d -p "$(dirname "$DEST")" ".$(basename "$DEST").tmp.XXXXXX")
+    extract=$stage/extract
+    mkdir -p "$extract"
+    # tar -p conserva modos y symlinks; --hard-dereference evita hardlinks
+    # (SELinux de Termux puede denegarlos) y --no-same-owner evita heredar el
+    # uid del runner (en el dispositivo manda el usuario que instala).
+    tar -xp --hard-dereference --no-same-owner -f "$artifact" -C "$extract" \
+        || die "extracción fallida"
+    # Acepta el prefijo en la raíz del tar o bajo usr/.
+    if [ ! -e "$extract/bin/bash" ] && [ ! -L "$extract/bin/bash" ] \
+            && { [ -e "$extract/usr/bin/bash" ] || [ -L "$extract/usr/bin/bash" ]; }; then
+        root=$extract/usr
+    else
+        root=$extract
+    fi
+    require_structure "$root"
+    check_links "$root"
+    # No aceptar nodos de dispositivo, fifos ni sockets; retirar setuid/setgid
+    # del árbol extraído (nunca se toca el store activo).
+    special=$(find "$root" \( ! -type f ! -type d ! -type l \) -print -quit 2>/dev/null || true)
+    [ -z "$special" ] \
+        || die "el bootstrap contiene un tipo de archivo especial no permitido: $special"
+    count=$(find "$root" -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | wc -l)
+    if [ "${count:-0}" -gt 0 ]; then
+        find "$root" -type f \( -perm -4000 -o -perm -2000 \) \
+            -exec chmod ug-s {} + 2>/dev/null \
+            || die "no se pudieron limpiar los permisos setuid/setgid del bootstrap"
+        note "permisos setuid/setgid retirados de $count ficheros del bootstrap"
+    fi
+    mv "$root" "$DEST" || die "no se pudo colocar el bootstrap en $DEST"
+    printf '%s\n' "$actual" > "$DEST.sha256"
+    chmod 600 "$DEST.sha256" 2>/dev/null || true
+    rm -rf "$stage"; stage=''
+    rm -rf "$tmp"; tmp=''
+    trap - EXIT INT TERM
+    note "bootstrap preparado en $DEST (sha256 $actual)"
+}
+
+link_default_profile() {
+    local home=${HOME:-} link target
+    [ -n "$home" ] && [ -d "$home" ] || return 0
+    link=$home/.nix-profile
+    target=$PREFIX/nix/var/nix/profiles/default
+    { [ -e "$target" ] || [ -L "$target" ]; } || return 0
+    if [ -L "$link" ] || [ ! -e "$link" ]; then
+        if ln -sfn "$target" "$link"; then
+            note "perfil por defecto de Nix: $link -> $target"
+        else
+            note "AVISO: no se pudo crear el enlace $link"
+        fi
+    else
+        note "AVISO: $link existe y no es un enlace simbólico; no se modifica"
+    fi
+}
+
+cmd_install() {
+    local dest journal rescue rescue_content
+    [ -n "$DEST" ] || DEST=$PREFIX-n
+    dest=$DEST
+    [ -d "$dest" ] || die "no existe $dest; ejecuta prepare"
+    [ -L "$dest" ] && die "$dest es un enlace simbólico; usa un directorio real"
+    require_structure "$dest"
+    check_links "$dest"
+    if [ "$SWAP" -ne 1 ]; then
+        note "estructura válida en $dest; usa --swap para intercambiarlo con $PREFIX"
+        return 0
+    fi
+    [ -d "$PREFIX" ] || die "no existe el prefijo actual $PREFIX"
+    [ -L "$PREFIX" ] && die "el prefijo activo $PREFIX es un enlace simbólico; no se puede intercambiar"
+    local cprefix cdest
+    cprefix=$(canon_path "$PREFIX")
+    cdest=$(canon_path "$dest")
+    [ "$cdest" != "$cprefix" ] || die "$dest es el prefijo activo"
+    case "$cdest/" in "$cprefix"/*) die "$dest está dentro del prefijo activo" ;; esac
+    case "$cprefix/" in "$cdest"/*) die "$dest contiene al prefijo activo" ;; esac
+    if [ "$(stat -c %d "$PREFIX" 2>/dev/null || true)" != "$(stat -c %d "$dest" 2>/dev/null || true)" ]; then
+        die "$PREFIX y $dest deben estar en el mismo sistema de archivos para el swap"
+    fi
+    if [ "$YES" -ne 1 ]; then
+        printf 'Se intercambiará %s <-> %s. El anterior quedará en %s.\n' \
+            "$PREFIX" "$dest" "$dest"
+        printf '¿Continuar? [s/N] '
+        read -r answer
+        case "$answer" in y|Y|s|S|si|sí|Si|Sí) ;; *) die "cancelado" ;; esac
+    fi
+    check_space "$(dirname "$dest")" "$(( 16 * 1024 * 1024 ))" "journal y rescate del swap"
+
+    JOURNAL_ROOT=$dest
+    journal_set phase prepared
+    journal_set old_prefix "$dest"
+    journal_set new_prefix "$PREFIX"
+    journal_set artifact_sha256 "$(cat "$dest.sha256" 2>/dev/null || printf '?')"
+    journal_set prepared_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+    # Rescate: se ejecuta con el bash del prefijo anterior (que tras el swap
+    # vive en $dest) y deshace el intercambio sin depender del prefijo nuevo.
+    rescue=$(state_dir)/rescue-swap
+    mkdir -p "$(dirname "$rescue")"
+    chmod 700 "$(dirname "$rescue")" 2>/dev/null || true
+    rescue_content=$(cat <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+# Generado por termux-nix-bootstrap: deshace el swap con el prefijo anterior.
+# NEW = prefijo activo; OLD = prefijo anterior (el que hay que reactivar).
+set -eu
+NEW=@NEW@
+OLD=@OLD@
+[ -d "$OLD/bin" ] || { echo "rescue: no hay prefijo anterior en $OLD" >&2; exit 1; }
+exec "$OLD/bin/bash" -c '
+    set -eu
+    NEW=$1; OLD=$2
+    if command -v python3 >/dev/null 2>&1; then
+        if python3 - "$NEW" "$OLD" <<"PY"
+import ctypes, os, platform, sys
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
+NUMBERS = {"x86_64": 316, "aarch64": 276, "armv7l": 382, "armv8l": 382,
+           "i686": 353, "i386": 353}
+nr = NUMBERS.get(platform.machine())
+if nr is None:
+    sys.exit(1)
+libc = ctypes.CDLL(None, use_errno=True)
+a, b = os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2])
+r = libc.syscall(ctypes.c_long(nr), ctypes.c_int(AT_FDCWD), ctypes.c_char_p(a),
+                 ctypes.c_int(AT_FDCWD), ctypes.c_char_p(b),
+                 ctypes.c_uint(RENAME_EXCHANGE))
+sys.exit(0 if r == 0 else 2)
+PY
+        then
+            echo "rescue: intercambio deshecho (renameat2)"
+            exit 0
+        fi
+    fi
+    SYS_MV=
+    for c in /system/bin/mv /system/xbin/mv; do
+        [ -x "$c" ] && { SYS_MV=$c; break; }
+    done
+    if [ -z "$SYS_MV" ]; then
+        c=$(command -v mv 2>/dev/null || true)
+        case "$c" in
+            /*) case "$c" in "$NEW"/*|"$OLD"/*) ;; *) SYS_MV=$c ;; esac ;;
+        esac
+    fi
+    if [ -n "$SYS_MV" ]; then
+        "$SYS_MV" "$NEW" "$NEW.rescue.$$"
+        "$SYS_MV" "$OLD" "$NEW"
+        "$SYS_MV" "$NEW.rescue.$$" "$OLD"
+    else
+        "$NEW/bin/mv" "$NEW" "$NEW.rescue.$$"
+        "$OLD/bin/mv" "$OLD" "$NEW"
+        "$NEW/bin/mv" "$NEW.rescue.$$" "$OLD"
+    fi
+    echo "rescue: intercambio deshecho (mv)"
+' bash "$NEW" "$OLD"
+EOF
+)
+    rescue_content=${rescue_content//@NEW@/$PREFIX}
+    rescue_content=${rescue_content//@OLD@/$dest}
+    printf '%s\n' "$rescue_content" > "$rescue"
+    chmod 700 "$rescue"
+
+    note "intercambiando $PREFIX <-> $dest"
+    trap 'recover_mv_swap' INT TERM
+    if ! exchange_paths "$PREFIX" "$dest"; then
+        # Fallback sin python3 o sin renameat2: doble mv con reversión y
+        # trap de señal; se usa mv estable fuera de ambos prefijos.
+        local rc=0
+        swap_with_mv "$PREFIX" "$dest" || rc=$?
+        trap - INT TERM
+        if [ "$rc" -eq 1 ]; then
+            die "swap fallido; prefijo original restaurado"
+        elif [ "$rc" -ne 0 ]; then
+            die "swap fallido durante el intercambio; revisa $dest y usa el rescue-swap"
+        fi
+    else
+        trap - INT TERM
+    fi
+    # Tras el intercambio el journal vive en el prefijo nuevo ($PREFIX).
+    JOURNAL_ROOT=$PREFIX
+    journal_set phase swapped
+
+    if ! verify_prefix; then
+        note "la verificación del prefijo nuevo falló; revirtiendo"
+        local reverted=0
+        trap 'recover_mv_swap' INT TERM
+        # python3 puede existir solo en el prefijo anterior: se antepone su
+        # bin para el intercambio atómico.
+        if ( PATH="$dest/bin:$PATH"; do_exchange "$PREFIX" "$dest" ); then
+            reverted=1
+        fi
+        trap - INT TERM
+        if [ "$reverted" -eq 1 ]; then
+            # El journal viajó con el prefijo nuevo a $dest (inactivo).
+            JOURNAL_ROOT=$dest
+            if [ -f "$(journal_path)" ]; then
+                journal_set phase reverted
+            fi
+            die "swap revertido: el prefijo anterior sigue activo"
+        fi
+        die "reversión fallida: el prefijo nuevo sigue activo; usa el rescue-swap en $PREFIX/nix/var/lib/termux-nix/rescue-swap"
+    fi
+    journal_set phase done
+    journal_set swapped_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    link_default_profile
+    note "bootstrap instalado: $PREFIX usa el prefijo nuevo"
+    note "el anterior está en $dest; para volver: termux-nix-bootstrap rollback"
+}
+
+# Intercambio atómico con renameat2(RENAME_EXCHANGE). Bionic no exporta el
+# símbolo renameat2; se invoca por syscall(2) con el número de cada arch.
+exchange_paths() {
+    local a=$1 b=$2
+    # TERMUX_NIX_FORCE_MV=1 fuerza el camino portable (dispositivos sin
+    # renameat2 o sin python3); también lo usan los tests.
+    [ "${TERMUX_NIX_FORCE_MV:-0}" = 1 ] && return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 - "$a" "$b" <<'PY'
+import ctypes, os, platform, sys
+
+AT_FDCWD = -100
+RENAME_EXCHANGE = 2
+# Números de syscall de renameat2 por arquitectura Linux.
+NUMBERS = {"x86_64": 316, "aarch64": 276, "armv7l": 382, "armv8l": 382,
+           "i686": 353, "i386": 353}
+nr = NUMBERS.get(platform.machine())
+if nr is None:
+    sys.exit(1)
+libc = ctypes.CDLL(None, use_errno=True)
+a, b = os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2])
+r = libc.syscall(ctypes.c_long(nr), ctypes.c_int(AT_FDCWD), ctypes.c_char_p(a),
+                 ctypes.c_int(AT_FDCWD), ctypes.c_char_p(b),
+                 ctypes.c_uint(RENAME_EXCHANGE))
+if r != 0:
+    sys.exit(2)
+PY
+}
+
+find_stable_mv() { # a b -> ruta de mv fuera de ambos prefijos
+    local a=$1 b=$2 c root
+    for c in /system/bin/mv /system/xbin/mv; do
+        [ -x "$c" ] && { printf '%s\n' "$c"; return 0; }
+    done
+    c=$(command -v mv 2>/dev/null || true)
+    case "$c" in
+        /*)
+            for root in "$a" "$b"; do
+                case "$c" in
+                    "$root"/*) return 1 ;;
+                esac
+            done
+            printf '%s\n' "$c"
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+# Copia un mv ejecutable a un fichero fuera de ambos prefijos. En MicroVM o
+# dispositivos sin python3/renameat2, /system/bin/mv puede ser un symlink que
+# apunta al $PREFIX que se va a renombrar (o el mv de PATH vive dentro del
+# prefijo): tras el primer mv el binario desaparecería a mitad del swap. Se
+# resuelve el binario real antes de mover nada y se copia al directorio padre
+# (fuera de a y b) para usarlo en los tres renombrados.
+STABLE_MV_HELPER=''
+STABLE_MV_HELPER_DIR=''
+STABLE_MV_NEEDS_PREFIX_LIBS=0
+SWAP_LD_LIBRARY_PATH=''
+
+_remove_helper_file() {
+    local f=$1 c
+    if command -v rm >/dev/null 2>&1; then
+        rm -f -- "$f" 2>/dev/null && return 0
+    fi
+    if command -v unlink >/dev/null 2>&1; then
+        unlink -- "$f" 2>/dev/null && return 0
+    fi
+    for c in /system/bin/rm /system/xbin/rm; do
+        [ -x "$c" ] || continue
+        "$c" -f -- "$f" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+_remove_helper_dir() {
+    local d=$1 c
+    if command -v rmdir >/dev/null 2>&1; then
+        rmdir -- "$d" 2>/dev/null && return 0
+    fi
+    for c in /system/bin/rmdir /system/xbin/rmdir; do
+        [ -x "$c" ] || continue
+        "$c" -- "$d" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+cleanup_stable_mv() {
+    if [ -n "${STABLE_MV_HELPER:-}" ]; then
+        local hdir=${STABLE_MV_HELPER_DIR:-${STABLE_MV_HELPER%/*}}
+        if ! _remove_helper_file "$STABLE_MV_HELPER"; then
+            note "AVISO: no se pudo eliminar el helper temporal $STABLE_MV_HELPER"
+        fi
+        _remove_helper_dir "$hdir" 2>/dev/null || true
+        STABLE_MV_HELPER=''
+        STABLE_MV_HELPER_DIR=''
+    fi
+    STABLE_MV_NEEDS_PREFIX_LIBS=0
+}
+
+run_swap_mv() {
+    if [ -n "${SWAP_LD_LIBRARY_PATH:-}" ]; then
+        LD_LIBRARY_PATH="$SWAP_LD_LIBRARY_PATH${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            "$SWAP_MV" "$@"
+    else
+        "$SWAP_MV" "$@"
+    fi
+}
+make_stable_mv() { # a b -> helper fuera de a/b con basename mv
+    local a=$1 b=$2 cand resolved dir hdir helper rc needs=0 a_real b_real
+    a_real=$(readlink -f "$a" 2>/dev/null || printf '%s' "$a")
+    b_real=$(readlink -f "$b" 2>/dev/null || printf '%s' "$b")
+    local -a candidates=()
+    cand=$(find_stable_mv "$a" "$b" 2>/dev/null || true)
+    [ -n "$cand" ] && candidates+=("$cand")
+    candidates+=("$a/bin/mv" "$b/bin/mv" /system/bin/mv /system/xbin/mv)
+    cand=$(command -v mv 2>/dev/null || true)
+    [ -n "$cand" ] && candidates+=("$cand")
+    dir=$(dirname "$a")
+    hdir="$dir/.termux-nix-mv.$$"
+    helper="$hdir/mv"
+    rm -rf "$hdir" 2>/dev/null || true
+    for cand in "${candidates[@]}"; do
+        [ -e "$cand" ] || [ -L "$cand" ] || continue
+        resolved=$(readlink -f "$cand" 2>/dev/null || printf '%s' "$cand")
+        [ -f "$resolved" ] && [ -r "$resolved" ] || continue
+        needs=0
+        case "$resolved" in
+            "$a"/*|"$b"/*|"$a_real"/*|"$b_real"/*) needs=1 ;;
+        esac
+        rm -rf "$hdir" 2>/dev/null || true
+        mkdir -p "$hdir" 2>/dev/null || continue
+        rc=1
+        if command -v cp >/dev/null 2>&1; then
+            cp "$resolved" "$helper" 2>/dev/null && rc=0
+        fi
+        if [ "$rc" -ne 0 ] && command -v cat >/dev/null 2>&1; then
+            cat "$resolved" > "$helper" 2>/dev/null && rc=0
+        fi
+        if [ "$rc" -eq 0 ] && chmod 700 "$helper" 2>/dev/null; then
+            STABLE_MV_HELPER=$helper
+            STABLE_MV_HELPER_DIR=$hdir
+            STABLE_MV_NEEDS_PREFIX_LIBS=$needs
+            printf '%s\n' "$helper"
+            return 0
+        fi
+        rm -rf "$hdir" 2>/dev/null || true
+    done
+    rm -rf "$hdir" 2>/dev/null || true
+    return 1
+}
+
+# Doble mv con estado para que un fallo o una señal restaure el prefijo
+# original. Devuelve 0 si el swap se hace, 1 si falla y queda restaurado,
+# 2 si falla y no se pudo restaurar.
+swap_with_mv() { # a b
+    local a=$1 b=$2 mv_bin bak tmp d rel
+    mv_bin=$(make_stable_mv "$a" "$b") || return 1
+    STABLE_MV_HELPER=$mv_bin
+    bak=$b.old.$$
+    SWAP_MV=$mv_bin
+    SWAP_A=$a
+    SWAP_B=$b
+    SWAP_BAK=$bak
+    # El binario copiado (p.ej. coreutils multi-call del prefijo) enlaza
+    # contra libs del prefijo; tras renombrar $a a $bak su RUNPATH original
+    # desaparece. Solo en ese caso se usa LD_LIBRARY_PATH (un mv de /system,
+    # como toybox en Android, no debe ver libs del prefijo), apuntando a las
+    # libs en las tres ubicaciones posibles (a, b y bak) y a sus store/lib.
+    SWAP_LD_LIBRARY_PATH=''
+    if [ "${STABLE_MV_NEEDS_PREFIX_LIBS:-0}" = 1 ]; then
+        SWAP_LD_LIBRARY_PATH="$a/lib:$b/lib:$bak/lib:$a/lib64:$b/lib64:$bak/lib64"
+        for root in "$a" "$b"; do
+            for d in "$root"/nix/store/*/lib; do
+                [ -d "$d" ] || continue
+                rel=${d#"$root"/}
+                SWAP_LD_LIBRARY_PATH="$SWAP_LD_LIBRARY_PATH:$a/$rel:$b/$rel:$bak/$rel"
+            done
+        done
+    fi
+    trap 'recover_mv_swap' INT TERM
+    SWAP_STATE=moving_a
+    if ! run_swap_mv "$a" "$bak"; then
+        SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
+    fi
+    SWAP_STATE=moving_b
+    if ! run_swap_mv "$b" "$a"; then
+        run_swap_mv "$bak" "$a" || true
+        SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
+    fi
+    SWAP_STATE=moving_bak
+    if ! run_swap_mv "$bak" "$b"; then
+        tmp=$b.restore.$$
+        if run_swap_mv "$a" "$tmp" && run_swap_mv "$bak" "$a" \
+                && run_swap_mv "$tmp" "$b"; then
+            SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
+        fi
+        SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 2
+    fi
+    SWAP_STATE=''
+    SWAP_LD_LIBRARY_PATH=''
+    trap - INT TERM
+    cleanup_stable_mv
+    return 0
+}
+
+recover_mv_swap() {
+    # Ignorar señales mientras se intenta dejar el estado consistente.
+    trap '' INT TERM
+    local rc=0 old tmp
+    case "$SWAP_STATE" in
+        moving_a)
+            if [ ! -e "$SWAP_A" ] && [ -e "$SWAP_BAK" ]; then
+                run_swap_mv "$SWAP_BAK" "$SWAP_A" || rc=$?
+            elif [ -e "$SWAP_A" ] && [ -e "$SWAP_BAK" ]; then
+                note "AVISO: estado moving_a ambiguo; no se toca el prefijo"
+                rc=1
+            fi
+            ;;
+        moving_b)
+            if [ ! -e "$SWAP_A" ] && [ -e "$SWAP_B" ] && [ -e "$SWAP_BAK" ]; then
+                # El segundo mv aún no se aplicó: restaurar el original.
+                run_swap_mv "$SWAP_BAK" "$SWAP_A" || rc=$?
+            elif [ -e "$SWAP_A" ] && [ ! -e "$SWAP_B" ] && [ -e "$SWAP_BAK" ]; then
+                # El segundo mv ya se aplicó: deshacer b->a y bak->a.
+                if run_swap_mv "$SWAP_A" "$SWAP_B"; then
+                    run_swap_mv "$SWAP_BAK" "$SWAP_A" || rc=$?
+                else
+                    rc=1
+                fi
+            else
+                note "AVISO: estado moving_b ambiguo; prefijo no restaurado"
+                rc=1
+            fi
+            ;;
+        moving_bak)
+            # Estado normal: a=nuevo, old=bak (tercer mv pendiente) o b
+            # (tercer mv ya aplicado). Restaurar siempre el prefijo original:
+            # a=nuevo->b, old->a.
+            if [ -e "$SWAP_A" ]; then
+                if [ -e "$SWAP_BAK" ] && [ ! -e "$SWAP_B" ]; then
+                    old=$SWAP_BAK
+                elif [ ! -e "$SWAP_BAK" ] && [ -e "$SWAP_B" ]; then
+                    old=$SWAP_B
+                else
+                    old=''
+                fi
+                if [ -n "$old" ]; then
+                    tmp=$SWAP_B.restore.$$
+                    if run_swap_mv "$SWAP_A" "$tmp"; then
+                        if run_swap_mv "$old" "$SWAP_A"; then
+                            run_swap_mv "$tmp" "$SWAP_B" || rc=$?
+                        else
+                            run_swap_mv "$tmp" "$SWAP_A" || true
+                            rc=1
+                        fi
+                    else
+                        rc=1
+                    fi
+                else
+                    rc=1
+                fi
+            else
+                rc=1
+            fi
+            ;;
+    esac
+    if [ "$rc" -ne 0 ]; then
+        note "AVISO: recuperación del swap incompleta; revisa $PREFIX y $SWAP_B"
+    fi
+    SWAP_STATE=''
+    SWAP_LD_LIBRARY_PATH=''
+    cleanup_stable_mv
+    exit 130
+}
+
+do_exchange() {
+    local a=$1 b=$2
+    exchange_paths "$a" "$b" && return 0
+    swap_with_mv "$a" "$b"
+}
+
+run_limited() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout "$VERIFY_TIMEOUT" "$@"
+    else
+        "$@"
+    fi
+}
+
+verify_prefix() {
+    local ok=1
+    run_limited "$PREFIX/bin/bash" -c 'echo bash-ok' \
+        || { note "bin/bash no ejecuta"; ok=0; }
+    local nix_bin=''
+    if [ -x "$PREFIX/bin/nix" ]; then
+        nix_bin=$PREFIX/bin/nix
+    else
+        # shellcheck disable=SC2012 # nombres del store: hash+nombre, sin espacios
+        nix_bin=$(ls -d "$PREFIX"/nix/store/*-nix-*/bin/nix 2>/dev/null | head -1 || true)
+    fi
+    if [ -n "$nix_bin" ]; then
+        run_limited "$nix_bin" --version \
+            || { note "nix no ejecuta"; ok=0; }
+    else
+        note "no hay binario nix en el prefijo nuevo"; ok=0
+    fi
+    if [ -x "$PREFIX/bin/pkg" ]; then
+        run_limited "$PREFIX/bin/pkg" help >/dev/null 2>&1 \
+            || { note "pkg help falla"; ok=0; }
+    else
+        note "no hay bin/pkg"; ok=0
+    fi
+    [ "$ok" -eq 1 ]
+}
+
+cmd_rollback() {
+    local old phase
+    old=$(journal_get old_prefix || true)
+    phase=$(journal_get phase || true)
+    [ -n "$old" ] || die "no hay journal de bootstrap-swap"
+    # `prepared` en el prefijo activo indica que el swap ocurrió pero la
+    # actualización del journal se interrumpió; también es recuperable.
+    case "$phase" in
+        prepared|done|swapped) ;;
+        *) die "el journal no está en fase de swap ($phase)" ;;
+    esac
+    [ -d "$old/bin" ] || die "no existe el prefijo anterior en $old"
+    if [ "$YES" -ne 1 ]; then
+        printf 'Se devolverá %s y el actual quedará en %s. ¿Continuar? [s/N] ' \
+            "$old" "$PREFIX"
+        read -r answer
+        case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
+    fi
+    if ! do_exchange "$PREFIX" "$old"; then
+        die "no se pudo deshacer el swap; el prefijo nuevo sigue activo"
+    fi
+    # El journal viaja dentro del prefijo nuevo, ahora en $old.
+    JOURNAL_ROOT=$old
+    journal_set phase rolled-back
+    note "rollback hecho: $old vuelve a ser el prefijo activo"
+}
+
+cmd_cleanup() {
+    local dest=$DEST dest_c prefix_c home_c journal old
+    [ -n "$dest" ] || die "cleanup requiere --dest DIR"
+    case "$dest" in /*) ;; *) die "--dest debe ser una ruta absoluta: $dest" ;; esac
+    [ -L "$dest" ] && die "no se elimina un enlace simbólico: $dest"
+    [ -d "$dest" ] || die "no existe el directorio inactivo: $dest"
+    dest_c=$(canon_path "$dest")
+    prefix_c=$(canon_path "$PREFIX")
+    [ "$dest_c" != "$prefix_c" ] || die "no se elimina el prefijo activo: $dest"
+    case "$prefix_c/" in "$dest_c"/*)
+        die "no se elimina un directorio que contiene al prefijo activo: $dest" ;;
+    esac
+    case "$dest_c/" in "$prefix_c"/*)
+        die "no se elimina un directorio dentro del prefijo activo: $dest" ;;
+    esac
+    if [ -n "${HOME:-}" ] && [ -d "${HOME:-}" ]; then
+        home_c=$(canon_path "$HOME")
+        [ "$dest_c" != "$home_c" ] || die "no se elimina HOME: $dest"
+        case "$home_c/" in "$dest_c"/*)
+            die "no se elimina un directorio que contiene HOME: $dest" ;;
+        esac
+    fi
+    case "$dest_c" in
+        /|/data|/data/data|/system|/storage|/sdcard)
+            die "ruta protegida: $dest" ;;
+    esac
+    [ -d "$dest/bin" ] || die "$dest no parece un prefijo Termux (falta bin/)"
+    # Nunca borrar el prefijo anterior del swap activo: puede ser el único
+    # respaldo recuperable de APT/rollback.
+    journal=$(journal_path)
+    if [ -f "$journal" ]; then
+        old=$(journal_get old_prefix || true)
+        if [ -n "$old" ] && [ "$(canon_path "$old")" = "$dest_c" ]; then
+            die "no se elimina $dest: es el prefijo anterior del swap activo (respaldo de rollback/APT)"
+        fi
+    fi
+    if [ "$YES" -ne 1 ]; then
+        printf 'Se eliminará el prefijo inactivo %s. ¿Continuar? [s/N] ' "$dest"
+        read -r answer
+        case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
+    fi
+    # El store contiene directorios 0555 (inmutables en Nix): sin hacer
+    # escribibles los directorios del prefijo inactivo, rm no puede borrar
+    # sus hijos aunque el destino ya no sea el activo. Solo se toca $dest
+    # tras las protecciones previas; nunca el store activo.
+    if [ -d "$dest" ]; then
+        chmod -R u+w -- "$dest" 2>/dev/null || true
+        find "$dest" -type d -exec chmod u+w {} + 2>/dev/null || true
+    fi
+    rm -rf -- "$dest" || die "no se pudo eliminar $dest"
+    note "prefijo inactivo eliminado: $dest"
+}
+
+cmd_status() {
+    local journal
+    journal=$(journal_path)
+    printf 'prefix: %s\n' "$PREFIX"
+    printf 'nuevo:  %s%s\n' "$PREFIX-n" \
+        "$([ -d "$PREFIX-n" ] && printf ' (existe)' || printf ' (ausente)')"
+    if [ -f "$journal" ]; then
+        printf 'journal: %s\n' "$journal"
+        sed 's/^/  /' "$journal"
+    else
+        printf 'journal: ninguno\n'
+    fi
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        prepare|install|rollback|cleanup|status) cmd=$1; shift ;;
+        --artifact) ARTIFACT=${2-}; shift 2 ;;
+        --sha256) SHA256=${2-}; shift 2 ;;
+        --manifest) MANIFEST=${2-}; shift 2 ;;
+        --dest) DEST=${2-}; shift 2 ;;
+        --swap) SWAP=1; shift ;;
+        --yes|-y) YES=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "argumento desconocido: $1" ;;
+    esac
+done
+
+case "${cmd:-}" in
+    prepare) cmd_prepare ;;
+    install) cmd_install ;;
+    rollback) cmd_rollback ;;
+    cleanup) cmd_cleanup ;;
+    status) cmd_status ;;
+    *) usage; exit 2 ;;
+esac

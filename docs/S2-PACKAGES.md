@@ -1,5 +1,22 @@
 # S2-PACKAGES.md — derivaciones S2 reproducibles en catálogo y flake
 
+> **Estado M22.2 (2026-12-22):** **12 paquetes `verified-s2` en x86_64 y
+> aarch64 4 KiB** (`brotli`, `dos2unix`, `libandroid-support`, `libbz2`,
+> `libexpat`, `libffi`, `liblzma`, `pigz`, `ripgrep`, `sl`, `zip`, `zlib`),
+> con `bindings` por arquitectura en `s2/packages.json` verificados contra los
+> manifiestos `s2-cache` y P1 real rc2: AVD x86_64 `51326886033` (113 PASS/0
+> SKIP) y MicroVM aarch64 4 KiB `51326886033` (109 PASS/0 SKIP, SELinux
+> enforcing; 1 reintento `AVISO-NIX2176`; evidencia
+> `docs/evidence/m22/final/s2-p1-x86_64-51326886033.log`,
+> `docs/evidence/m22/final/s2-p1-aarch64-51326886033.{log,json}`), con
+> histórico rc1 `51202263907`/`51222877465` (113 PASS ambos) y pre3
+> `51173980232` como base. El agregador final `termux-multiarch-95c626f9…`
+> publica ambos flakes con `verified-s2` y `binding` por arquitectura;
+> evidencia detallada en `docs/M22-REPORT.md` y `docs/evidence/m22/`. El
+> histórico inferior se conserva como corte de M20/M21 (solo x86_64 en aquel
+> momento).
+
+
 Estado vigente (2026-12-18; base técnica de `1b34ddd`/`3d47a44`):
 **implementado en código y validado con tests locales de generación, builder,
 binding y estática** (`scripts/s2-package.py`, `scripts/s2-build.py`,
