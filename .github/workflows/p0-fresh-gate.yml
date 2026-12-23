@@ -334,7 +334,7 @@ jobs:
           python3 termux-nix/ci/run-microvm-ci.py proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/p0-rootfs.img" \
-            --mode auto --timeout 20700 --network \
+            --mode auto --timeout 20700 --network --pty \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
             --env "BOOTSTRAP_URL=${BOOTSTRAP_URL_EFF}" \
@@ -347,9 +347,10 @@ jobs:
             --env "P0_INSTALL_TIMEOUT=${P0_INSTALL_TIMEOUT}" \
             --json-out "$RUNNER_TEMP/microvm-p0.json" \
             -- bash /data/data/com.termux/files/usr/bin/android-fresh-p0.sh \
-            > "$RUNNER_TEMP/microvm-freshp0.log" 2>&1
+            > "$RUNNER_TEMP/microvm-freshp0.log.raw" 2>&1
           rc=$?
           set -e
+          tr -d '\r' < "$RUNNER_TEMP/microvm-freshp0.log.raw" > "$RUNNER_TEMP/microvm-freshp0.log"
           cat "$RUNNER_TEMP/microvm-freshp0.log"
           if [ -f "$RUNNER_TEMP/microvm-p0.json" ]; then
             cat "$RUNNER_TEMP/microvm-p0.json"

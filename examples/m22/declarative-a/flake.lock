@@ -4,11 +4,11 @@
       "locked": {
         "narHash": "sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk=",
         "type": "tarball",
-        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-92561eeb5a9ccdbdaafc25f78d254b9b0056b31f516127b5d6e759e27749ddac.tar.gz"
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-92561eeb5a9ccdbdaafc25f78d254b9b0056b31f516127b5d6e759e27749ddac.tar.gz"
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz"
       }
     },
     "root": {
@@ -25,24 +25,24 @@
         "x86_64": "x86_64"
       },
       "locked": {
-        "narHash": "sha256-LCfs/7f+1PgC6qYgGNR5V1zP/YnRv/jeqAcazlPbNzQ=",
+        "narHash": "sha256-hHhKdaLavjxii705Y3ERlrzQzdFCbU4GmTtu32qQ1eg=",
         "type": "tarball",
-        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-3d0de8e2cb165ff500a1b67519cc573b25fbf350f698575a40bc856c8074451b.tar.gz"
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-3d0de8e2cb165ff500a1b67519cc573b25fbf350f698575a40bc856c8074451b.tar.gz"
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz"
       }
     },
     "x86_64": {
       "locked": {
         "narHash": "sha256-ewHvbGx4xsAwKkViRJSP/eUor287p8ZhE1T5M5iek9Y=",
         "type": "tarball",
-        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tar.gz"
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tar.gz"
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz"
       }
     }
   },

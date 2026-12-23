@@ -2,7 +2,7 @@
   description = "M22.3 proyecto declarativo B (termux multiarch + termuxpkgs + s2-zlib-legacy 1.3.2)";
 
   inputs = {
-    termux.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-95c626f9707f81482b1ad676e6f3fabf704aeb21129624626c9f5b1f421984b0.tar.gz";
+    termux.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz";
     nixpkgs.follows = "termux";
     legacy-x86.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/m22-fixtures/termux-m22-legacy-zlib-x86_64-68434d316751f8f9ee80e76a53cc7dd186ad34005c735329ac94aaf6f47d51c1.tar.gz";
     legacy-aarch64.url = "tarball+https://github.com/Leonisaurov/termux-nix/releases/download/m22-fixtures/termux-m22-legacy-zlib-aarch64-17d37b662ee9e266c964ca13a338f0bd7df0b5a56c4a46fc6cec4e617a3a276f.tar.gz";

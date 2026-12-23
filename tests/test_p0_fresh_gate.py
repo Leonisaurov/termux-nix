@@ -98,7 +98,8 @@ class P0FreshGateTests(unittest.TestCase):
         for token in ("build-microvm.sh", "build-rootfs-image.py",
                       "android-fresh-p0.sh", "--network",
                       "test ! -e \"$rootfs/data/data/com.termux/files/usr/nix\"",
-                      "run-microvm.py", "RESULTADO: FAILS=0 \\(PASS=",
+                      "run-microvm.py", "--pty", "tr -d '\\r'",
+                      "RESULTADO: FAILS=0 \\(PASS=",
                       "TERMUX_HOME=/data/data/com.termux/files/home/p0-fresh-home"):
             self.assertIn(token, text, token)
         self.assertNotIn("prepare-nix-rootfs.py", text)

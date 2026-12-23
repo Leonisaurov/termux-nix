@@ -46,6 +46,10 @@ class M22DeclarativeStaticTests(unittest.TestCase):
                 txt = (d / "flake.nix").read_text(encoding="utf-8")
                 self.assertNotIn("__TERMUX_AGG_URL__", txt)
                 self.assertNotIn("flake:termux", txt)
+                lock_doc = json.loads((d / "flake.lock").read_text(encoding="utf-8"))
+                termux_url = lock_doc["nodes"]["termux"]["locked"]["url"]
+                self.assertIn(f'termux.url = "tarball+{termux_url}";', txt,
+                              f"{proj}: flake.nix y flake.lock deben fijar el mismo agregador")
                 self.assertNotIn("path:", txt)
                 self.assertNotIn("/data/data", txt)
                 self.assertIn('nixpkgs.follows = "termux";', txt)

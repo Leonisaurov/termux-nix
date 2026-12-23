@@ -123,7 +123,8 @@ SNAPSHOT_DOC_KEYS = {"schema", "arch", "snapshot", "generated", "components",
                      "assets"}
 SNAPSHOT_INDEX_KEYS = {"schema", "arch", "retention", "note", "pins",
                        "aggregators", "snapshots"}
-SNAPSHOT_ENTRY_KEYS = {"snapshot", "arch", "generated", "components", "assets"}
+SNAPSHOT_ENTRY_KEYS = {"snapshot", "arch", "generated", "components", "assets",
+                       "release"}
 LOCKFILE_KEYS = {"nodes", "root", "version"}
 RELEASE_KEYS = {"schema", "release", "arch", "generated", "storePaths",
                 "assets", "snapshots"}
@@ -468,12 +469,18 @@ def _validated_asset_url(url, label: str) -> str:
 
 
 def _declared_assets(value, label: str,
-                     inventory: set[str] | None = None) -> set[str]:
+                     inventory: set[str] | None = None,
+                     default_release: str = "catalog-snapshots") -> set[str]:
     """Normaliza `assets` declarados en pin/snapshot (lista o dict).
 
     Los valores pueden ser URL de Release, `tag/name` o un nombre suelto del
-    Release `catalog-snapshots` (formato de `snapshots-<arch>.json`).
+    Release indicado por la entrada (`release`, default catalog-snapshots;
+    formato de `snapshots-<arch>.json`).
     """
+    if not isinstance(default_release, str) or not re.fullmatch(
+            r"[A-Za-z0-9._-]+", default_release):
+        raise ReachabilityError(
+            f"{label}: release inválido: {default_release!r}")
     if value is None:
         return set()
     if isinstance(value, dict):
@@ -492,12 +499,14 @@ def _declared_assets(value, label: str,
             key = _asset_key_from_url(s)
         elif "/" in s:
             key = s.strip("/")
+        elif inventory is not None and f"{default_release}/{s}" in inventory:
+            key = f"{default_release}/{s}"
         elif inventory is not None and s in inventory:
             key = s
         elif inventory is not None and f"catalog-snapshots/{s}" in inventory:
             key = f"catalog-snapshots/{s}"
         else:
-            key = f"catalog-snapshots/{s}"
+            key = f"{default_release}/{s}"
         result.add(key)
     return result
 
@@ -841,11 +850,16 @@ def _snapshot_sids_from_value(
             arch = entry.get("arch")
             if arch is not None and arch not in ARCHES:
                 raise ReachabilityError(f"{elabel}: arch inválido: {arch!r}")
+            release = entry.get("release") or "catalog-snapshots"
+            if not isinstance(release, str) or not re.fullmatch(
+                    r"[A-Za-z0-9._-]+", release):
+                raise ReachabilityError(f"{elabel}: release inválido: {release!r}")
             out.append({
                 "sid": sid,
                 "arch": arch,
                 "assets": _declared_assets(
-                    entry.get("assets"), elabel, inventory),
+                    entry.get("assets"), elabel, inventory,
+                    default_release=release),
             })
         return out
     raise ReachabilityError(
