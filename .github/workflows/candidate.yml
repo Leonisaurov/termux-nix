@@ -1,11 +1,12 @@
 name: candidate
 
-# Genera y publica el manifiesto firmado de un release candidato M21
+# Genera y publica el manifiesto firmado de un release candidato M21/M22
 # (`candidate-<tag>.json`) con referencias inmutables a los snapshots
-# definitivos de TODAS las fuentes y su pin (`pin-termux-nix-<tag>.json`)
-# como assets del Release catalog-snapshots. No crea ni modifica releases del
-# producto, no toca pins/ del repo y no despliega Pages. Idempotente: si un
-# asset inmutable ya existe, exige que sea byte a byte idéntico.
+# definitivos de TODAS las fuentes y su pin (`pin-termux-nix-<tag>.json`).
+# Las copias inmutables viven en catalog-snapshots; si ese Release alcanza el
+# tope de 1000 assets de GitHub, los 4 metadatos del candidato se publican en
+# el propio Release del tag (B13/B14). No toca pins/ del repo ni despliega
+# Pages. Idempotente: un asset existente debe ser byte a byte idéntico.
 on:
   workflow_dispatch:
     inputs:
@@ -97,51 +98,71 @@ jobs:
             -rawin -in "$pin" -sigfile "$pin.sig" >/dev/null
           echo "manifiesto y pin verificados localmente"
 
-      - name: Publicar en catalog-snapshots (idempotente)
+      - name: Publicar copias inmutables y metadatos (idempotente)
         if: ${{ inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           work="$RUNNER_TEMP/candidate-upload"
-          mkdir -p "$work/check" "$work/todo"
-          gh release view catalog-snapshots --repo "$GITHUB_REPOSITORY" \
-            --json assets --jq '.assets[].name' > "$work/existing.txt"
-          # Orden: primero copias inmutables, luego manifiesto, pin y firmas.
-          mapfile -t files < <(
+          mkdir -p "$work/check" "$work/todo" "$work/remote"
+          # catalog-snapshots admite 1000 assets (tope de GitHub Releases) y
+          # está lleno con los snapshots/copias firmadas: las copias
+          # inmutables ya publicadas se verifican byte a byte, y los 4
+          # metadatos del candidato (manifiesto/pin y firmas) se alojan en el
+          # Release del propio candidato si catalog-snapshots no tiene cupo.
+          meta_rel="catalog-snapshots"
+          cs_count=$(gh api \
+            "repos/$GITHUB_REPOSITORY/releases/tags/catalog-snapshots" \
+            --jq '.assets|length')
+          if [ "${cs_count:-0}" -ge 1000 ]; then
+            meta_rel="$TAG"
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || {
+              echo "FAIL catalog-snapshots lleno y no existe Release $TAG para metadatos" >&2
+              exit 1
+            }
+          fi
+          echo "metadatos del candidato -> Release $meta_rel (catalog-snapshots=$cs_count assets)"
+          mapfile -t imm_files < <(
             find out/immutable -maxdepth 1 -type f -printf '%p\n' | LC_ALL=C sort
           )
-          files+=("out/candidate-$TAG.json.sig" "out/candidate-$TAG.json"
-                  "out/pin-termux-nix-$TAG.json.sig" "out/pin-termux-nix-$TAG.json")
-          upload=()
-          for f in "${files[@]}"; do
-            name=$(basename "$f")
-            if grep -qxF "$name" "$work/existing.txt"; then
-              rm -f "$work/check/$name"
-              gh release download catalog-snapshots \
-                --repo "$GITHUB_REPOSITORY" --dir "$work/check" \
-                --pattern "$name" --clobber
-              cmp -s "$f" "$work/check/$name" \
-                || { echo "FAIL asset inmutable existente difiere: $name" >&2; exit 1; }
-              echo "ya publicado idéntico: $name"
-            else
-              cp "$f" "$work/todo/$name"
-              upload+=("$work/todo/$name")
+          meta_files=("out/candidate-$TAG.json.sig" "out/candidate-$TAG.json"
+                      "out/pin-termux-nix-$TAG.json.sig" "out/pin-termux-nix-$TAG.json")
+
+          publish_group() { # release files...
+            local rel=$1; shift
+            local f name
+            local -a upload=() existing=()
+            gh release view "$rel" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' > "$work/existing.txt"
+            for f in "$@"; do
+              name=$(basename "$f")
+              if grep -qxF "$name" "$work/existing.txt"; then
+                rm -f "$work/check/$name"
+                gh release download "$rel" --repo "$GITHUB_REPOSITORY" \
+                  --dir "$work/check" --pattern "$name" --clobber
+                cmp -s "$f" "$work/check/$name" \
+                  || { echo "FAIL asset inmutable existente difiere: $name" >&2; exit 1; }
+                echo "ya publicado idéntico: $name ($rel)"
+              else
+                cp "$f" "$work/todo/$name"
+                upload+=("$work/todo/$name")
+              fi
+            done
+            if [ ${#upload[@]} -gt 0 ]; then
+              gh release upload "$rel" --repo "$GITHUB_REPOSITORY" "${upload[@]}"
             fi
-          done
-          if [ ${#upload[@]} -gt 0 ]; then
-            gh release upload catalog-snapshots --repo "$GITHUB_REPOSITORY" \
-              "${upload[@]}"
-          fi
-          # Comprobar que todos los nombres esperados están publicados.
-          gh release view catalog-snapshots --repo "$GITHUB_REPOSITORY" \
-            --json assets --jq '.assets[].name' > "$work/after.txt"
-          for f in "${files[@]}"; do
-            name=$(basename "$f")
-            grep -qxF "$name" "$work/after.txt" \
-              || { echo "FAIL asset ausente tras publicar: $name" >&2; exit 1; }
-          done
-          gh release download catalog-snapshots \
+            gh release view "$rel" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' > "$work/after.txt"
+            for f in "$@"; do
+              name=$(basename "$f")
+              grep -qxF "$name" "$work/after.txt" \
+                || { echo "FAIL asset ausente tras publicar: $name ($rel)" >&2; exit 1; }
+            done
+          }
+          publish_group catalog-snapshots "${imm_files[@]}"
+          publish_group "$meta_rel" "${meta_files[@]}"
+          gh release download "$meta_rel" \
             --repo "$GITHUB_REPOSITORY" --dir "$work/remote" \
             --pattern "candidate-$TAG.json" \
             --pattern "candidate-$TAG.json.sig" \

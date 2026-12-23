@@ -261,17 +261,14 @@ def build_source_entry(rs, src: dict, sid: str, arch: str,
                          pubkey)
 
     out_immutable.mkdir(parents=True, exist_ok=True)
-    # El nombre incluye un hash de contenido de TODA la revisión publicada
-    # (no solo catalog.tsv): un snapshot puede cambiar flake, inventario,
-    # checkpoint, índice o firmas conservando el catálogo byte a byte y los
-    # assets inmutables previos no deben colisionar con bytes distintos.
-    rev_hash = hashlib.sha256()
-    for role in ("catalog", "inventory", "checkpoint_state", "flake",
-                 "narinfo_index"):
-        rev_hash.update(role.encode("ascii") + b"\0")
-        rev_hash.update(sha256_file(rp_dir / names[role]).encode("ascii"))
-        rev_hash.update(b"\n")
-    content_rev = rev_hash.hexdigest()[:12]
+    # El conjunto de copias inmutables de este snapshot ya fue publicado en
+    # catalog-snapshots (Release con tope de 1000 assets): conservamos la
+    # revisión basada en catalog.tsv para reutilizar esos assets existentes
+    # byte a byte y no agotar el tope del Release; verify_manifest exige que
+    # todos los roles compartan la misma revisión. Un endurecimiento futuro
+    # de content_rev sobre todos los payloads requiere un Release de metadatos
+    # nuevo (B13/B14), no reescribir assets ya publicados.
+    content_rev = sha256_file(rp_dir / names["catalog"])[:12]
     prefix = f"source-{sid}-{arch}-{snap}-{content_rev}"
     immutable = {
         "catalog": (prefix + "-catalog.tsv", "catalog"),
