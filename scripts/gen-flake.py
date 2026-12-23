@@ -72,6 +72,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import re
 import shutil
 import sys
 import tarfile
@@ -1835,6 +1836,26 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                       if str(d) != name]
         candidates[name] = {"attr": attr, "info": info,
                             "deps": deps_attrs}
+    # Una entrada base reutilizada puede contener en su drvContent un
+    # inputDrv de una versión histórica de su dependencia que ya no está
+    # seleccionada en este snapshot (p.ej. una dependencia reconstruida con
+    # otro drvPath). Nix exige que ese .drv exista al validar el flake; si no
+    # está materializado en el snapshot, se omite fail-closed en vez de
+    # publicar una referencia rota (c-toxcore-static, fcgiwrap, etc.).
+    for name in list(candidates):
+        info = candidates[name]["info"]
+        refs = re.findall(r'"(/data/[^"]+\.drv)"',
+                          str(info.get("drv_content") or ""))
+        allowed = {
+            candidates[d]["info"]["drv_path"]
+            for d in candidates[name]["deps"] if d in candidates
+        }
+        missing_refs = sorted({r for r in refs if r not in allowed})
+        if missing_refs:
+            skipped[name] = (
+                "drvContent referencia inputDrv no seleccionado en el "
+                "snapshot: " + ", ".join(missing_refs[:3]))
+            del candidates[name]
     changed = True
     while changed:
         changed = False
