@@ -132,7 +132,7 @@ jobs:
     name: MicroVM aarch64 4K (Termux base real + bootstrap firmado + matriz P0)
     needs: ndk-shims
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 350
+    timeout-minutes: 360
     env:
       SELINUX_PREFIX: ${{ github.workspace }}/.ci/selinux-prefix
       SELINUX_SOURCE_CACHE: ${{ github.workspace }}/.ci/selinux-src-cache
@@ -334,7 +334,7 @@ jobs:
           python3 termux-nix/ci/run-microvm-ci.py proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/p0-rootfs.img" \
-            --mode auto --timeout 19800 --network \
+            --mode auto --timeout 20700 --network \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
             --env "BOOTSTRAP_URL=${BOOTSTRAP_URL_EFF}" \

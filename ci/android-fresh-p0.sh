@@ -20,6 +20,16 @@ export HOME="$TERMUX_HOME"
 mkdir -p "$HOME" "$PREFIX/tmp" 2>/dev/null || true
 export TMPDIR="$PREFIX/tmp"
 
+# Red slirp/TCG del banco: timeouts de Nix más amplios que el default de
+# dispositivo (10/60 s) sin tocar max-jobs (el test de config personal exige
+# max-jobs=2 del usuario). AVD x86_64 sigue validando el default nativo.
+if [ -z "${NIX_CONFIG:-}" ]; then
+    export NIX_CONFIG="connect-timeout = 60
+stalled-download-timeout = 300
+filetransfer-retry-attempts = 5
+http2 = false"
+fi
+
 P0_FAIL=0
 P0_PASS=0
 P0_SKIP=0
@@ -135,6 +145,7 @@ if [ "${P0_FRESH_LOGIN:-0}" != 1 ]; then
         P0_BOOTSTRAP_MANIFEST="$manifest" \
         P0_RELEASE_REPO="${RELEASE_REPO:-Leonisaurov/termux-nix}" \
         P0_RELEASE_TAG="${RELEASE_TAG:-v0.3.1-m21-rc4}" \
+        NIX_CONFIG="${NIX_CONFIG:-}" \
         "$PREFIX/bin/bash" -l "$SELF"
 fi
 
@@ -728,7 +739,7 @@ make_neg_gen() { # gen_name pkgdir...
 }
 run_engine() { # prefix journal args...
     local pfx=$1 j=$2; shift 2
-    timeout -k 10 180 env PREFIX="$pfx" \
+    timeout -k 10 600 env PREFIX="$pfx" \
         TERMUX_NIX_STATE_DIR="$(dirname "$j")" "$engine" \
         --prefix "$pfx" --store "$neg_store" --journal "$j" "$@"
 }

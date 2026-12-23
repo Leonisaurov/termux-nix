@@ -2679,11 +2679,20 @@ pkg_install_modern() {
     done
     if [ ${#need_build[@]} -gt 0 ]; then
         out=''
+        local resolve_err_dir="${TMPDIR:-$PREFIX/tmp}"
+        local resolve_err="$resolve_err_dir/termux-nix-resolve.$$.err"
+        [ -d "$resolve_err_dir" ] || resolve_err=/dev/null
         if ! out=$(nix_tool nix build --no-link --print-out-paths \
-                "${dl_opts[@]}" "${build_opts[@]}" "${need_build[@]}" 2>/dev/null); then
+                "${dl_opts[@]}" "${build_opts[@]}" "${need_build[@]}" 2>"$resolve_err"); then
+            if [ "$resolve_err" != /dev/null ] && [ -s "$resolve_err" ]; then
+                printf 'termux-nix: fallo de nix build (últimas líneas):\n' >&2
+                tail -n 12 "$resolve_err" >&2 || true
+            fi
+            [ "$resolve_err" = /dev/null ] || rm -f "$resolve_err"
             rm -f "$prev_snap"
             die "no se pudo resolver/descargar: ${installables[*]}"
         fi
+        [ "$resolve_err" = /dev/null ] || rm -f "$resolve_err"
         while IFS= read -r p; do
             [ -n "$p" ] && resolved+=("$p")
         done <<< "$out"
