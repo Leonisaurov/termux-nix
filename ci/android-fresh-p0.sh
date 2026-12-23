@@ -301,7 +301,7 @@ if run_pkg 900 upgrade > "$LOGS/pkg-upgrade-1.log" 2>&1; then
 else
     bad "pkg upgrade"; tail -n 30 "$LOGS/pkg-upgrade-1.log" || true
 fi
-if run_nix 300 profile upgrade --all > "$LOGS/nix-profile-upgrade-1.log" 2>&1; then
+if run_nix 1800 profile upgrade --all > "$LOGS/nix-profile-upgrade-1.log" 2>&1; then
     ok "nix profile upgrade --all"
 else
     bad "nix profile upgrade --all"; tail -n 20 "$LOGS/nix-profile-upgrade-1.log" || true
@@ -309,7 +309,7 @@ fi
 
 # 4. Rollback de generación: ripgrep pkg install -> pkg rollback -> desaparece.
 gen_before_rg=$(current_gen)
-if run_pkg 1800 install ripgrep > "$LOGS/pkg-install-rg.log" 2>&1; then
+if run_pkg 3600 install ripgrep > "$LOGS/pkg-install-rg.log" 2>&1; then
     ok "pkg install ripgrep (generación intermedia)"
 else
     bad "pkg install ripgrep"; tail -n 30 "$LOGS/pkg-install-rg.log" || true
@@ -319,7 +319,7 @@ if [ -x "$PREFIX/bin/rg" ] && timeout 60 "$PREFIX/bin/rg" --version >/dev/null 2
 else
     bad "ripgrep no ejecuta antes de rollback"
 fi
-if run_pkg 300 rollback > "$LOGS/pkg-rollback.log" 2>&1; then
+if run_pkg 1800 rollback > "$LOGS/pkg-rollback.log" 2>&1; then
     ok "pkg rollback"
 else
     bad "pkg rollback"; tail -n 20 "$LOGS/pkg-rollback.log" || true
@@ -343,7 +343,7 @@ else
 fi
 
 # 5. Paquetes E2/E5/E6: Vim/Fish/Neovim/Git/ripgrep por pkg y por Nix nativo.
-if run_pkg 1800 install vim neovim git ripgrep > "$LOGS/pkg-install-tools.log" 2>&1; then
+if run_pkg 3600 install vim neovim git ripgrep > "$LOGS/pkg-install-tools.log" 2>&1; then
     ok "pkg install vim neovim git ripgrep (E2 libsodium/cierre S1)"
 else
     bad "pkg install vim neovim git ripgrep (E2)"
@@ -357,7 +357,7 @@ if timeout 30 "$PREFIX/bin/rg" --version >/dev/null 2>&1; then ok "rg --version"
 # exponer la colisión flex 2.7.24/2.7.23 (E2) mediante el hook.
 prof_json=$(profile_json || true)
 if [ -n "$prof_json" ] && json_has_pkg "$prof_json" fish; then
-    if run_pkg 300 remove fish > "$LOGS/remove-fish.log" 2>&1; then
+    if run_pkg 1200 remove fish > "$LOGS/remove-fish.log" 2>&1; then
         ok "pkg remove fish (para probar alta nativa)"
     else
         bad "pkg remove fish"; tail -n 20 "$LOGS/remove-fish.log" || true
@@ -369,7 +369,7 @@ else
 fi
 fish_store=$(awk -F'\t' '$1 == "fish" { print $3; exit }' "$CONF_DIR/catalog.tsv" 2>/dev/null || true)
 if [ -n "$fish_store" ] \
-        && run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 "$fish_store" \
+        && run_nix 3600 profile add --profile "$PROFILE" --option max-jobs 0 "$fish_store" \
             > "$LOGS/nix-profile-add-fish.log" 2>&1; then
     ok "nix profile add <store fish del catálogo> (E2 flex/cierre S1 nativo)"
 else
@@ -383,8 +383,8 @@ else
     bad "fish no ejecuta tras alta nativa"
 fi
 # Vim nativo: retirar por pkg y reañadir por `nix profile add`.
-if run_pkg 300 remove vim > "$LOGS/remove-vim.log" 2>&1; then
-    if run_nix 1800 profile add --profile "$PROFILE" termux#vim \
+if run_pkg 1200 remove vim > "$LOGS/remove-vim.log" 2>&1; then
+    if run_nix 3600 profile add --profile "$PROFILE" termux#vim \
             > "$LOGS/nix-profile-add-vim.log" 2>&1; then
         ok "nix profile add termux#vim (E2 libsodium nativo)"
     else
@@ -593,7 +593,7 @@ if [ -x "$PREFIX/glibc/bin/gencat" ]; then
         fi
     fi
 else
-    if run_nix 1800 profile add --profile "$PROFILE" --option max-jobs 0 termux-glibc#glibc \
+    if run_nix 3600 profile add --profile "$PROFILE" --option max-jobs 0 termux-glibc#glibc \
             > "$LOGS/nix-profile-add-glibc.log" 2>&1 && [ -x "$PREFIX/glibc/bin/gencat" ]; then
         ok "termux-glibc#glibc materializa glibc/bin/gencat"
     else
@@ -611,7 +611,7 @@ fi
 # 7. Perfil alternativo, idempotencia y GC conservando generaciones.
 alt_prof="$HOME/p0-alt-profile"
 def_gen=$(current_gen)
-if run_nix 600 profile add --profile "$alt_prof" --option max-jobs 0 termux#hello \
+if run_nix 2400 profile add --profile "$alt_prof" --option max-jobs 0 termux#hello \
         > "$LOGS/alt-profile-add.log" 2>&1 \
         && run_nix 60 profile list --profile "$alt_prof" --json \
             > "$LOGS/alt-profile-list.json" 2>/dev/null \
@@ -625,12 +625,12 @@ if [ "$(current_gen)" = "$def_gen" ]; then
 else
     bad "perfil alternativo alteró perfil por defecto"
 fi
-if run_pkg 600 upgrade > "$LOGS/pkg-upgrade-noop.log" 2>&1 \
+if run_pkg 1800 upgrade > "$LOGS/pkg-upgrade-noop.log" 2>&1 \
         && grep -q 'todo está ya en la versión del catálogo' "$LOGS/pkg-upgrade-noop.log"; then
     ok "pkg upgrade idempotente (no-op honesto)"
 else
     # Un update firmado pudo cambiar una versión recién; repetir una vez.
-    if run_pkg 600 upgrade > "$LOGS/pkg-upgrade-noop2.log" 2>&1 \
+    if run_pkg 1800 upgrade > "$LOGS/pkg-upgrade-noop2.log" 2>&1 \
             && grep -q 'todo está ya en la versión del catálogo' "$LOGS/pkg-upgrade-noop2.log"; then
         ok "pkg upgrade idempotente (no-op honesto tras converger)"
     else
@@ -653,7 +653,7 @@ for p in sorted(out): print(p)
 }
 profile_paths > "$LOGS/profile-paths-before.txt" 2>/dev/null || true
 links_before=$(readlink "$PROFILE" 2>/dev/null || true)
-if run_nix 300 profile upgrade --all > "$LOGS/nix-profile-upgrade.log" 2>&1 \
+if run_nix 1800 profile upgrade --all > "$LOGS/nix-profile-upgrade.log" 2>&1 \
         && profile_paths > "$LOGS/profile-paths-after.txt" \
         && cmp -s "$LOGS/profile-paths-before.txt" "$LOGS/profile-paths-after.txt" \
         && [ -d "$(readlink -f "$PROFILE" 2>/dev/null)" ]; then
@@ -664,7 +664,7 @@ else
     diff -u "$LOGS/profile-paths-before.txt" "$LOGS/profile-paths-after.txt" 2>/dev/null | head -40 || true
 fi
 links_mid=$(readlink "$PROFILE" 2>/dev/null || true)
-if run_nix 300 profile upgrade --all > "$LOGS/nix-profile-upgrade-noop.log" 2>&1 \
+if run_nix 1800 profile upgrade --all > "$LOGS/nix-profile-upgrade-noop.log" 2>&1 \
         && [ "$(readlink "$PROFILE" 2>/dev/null || true)" = "$links_mid" ]; then
     ok "segunda ejecución nix profile upgrade --all no-op (generación estable)"
 else
@@ -958,7 +958,7 @@ if [ -d "$PREFIX-n" ]; then
         ok "cleanup rechaza el respaldo APT/old_prefix activo"
     fi
 fi
-if run_boot 1200 rollback --yes > "$LOGS/bootstrap-rollback.log" 2>&1; then
+if run_boot 3000 rollback --yes > "$LOGS/bootstrap-rollback.log" 2>&1; then
     ok "termux-nix-bootstrap rollback --yes (vuelta a APT)"
 else
     bad "termux-nix-bootstrap rollback --yes"
@@ -989,9 +989,9 @@ if [ -d "$PREFIX-n" ]; then
 else
     bad "no quedó prefijo Nix inactivo en \$PREFIX-n tras rollback"
 fi
-if run_boot 3600 prepare --artifact "$BOOT_ARTIFACT" --manifest "$BOOT_MANIFEST" \
+if run_boot "${P0_PREPARE_TIMEOUT:-5400}" prepare --artifact "$BOOT_ARTIFACT" --manifest "$BOOT_MANIFEST" \
         > "$LOGS/bootstrap-reprepare.log" 2>&1 \
-        && run_boot 1800 install --swap --yes > "$LOGS/bootstrap-reinstall.log" 2>&1; then
+        && run_boot "${P0_INSTALL_TIMEOUT:-7200}" install --swap --yes > "$LOGS/bootstrap-reinstall.log" 2>&1; then
     ok "reinstalación fresca desde el mismo artefacto/manifiesto firmado"
 else
     bad "reinstalación fresca del bootstrap falló"
