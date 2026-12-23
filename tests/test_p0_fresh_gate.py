@@ -59,6 +59,7 @@ class P0FreshGateTests(unittest.TestCase):
             "termux-tur-on-device#nqp",
             "alt-profile", "nix-store --gc",
             "TERMUX_NIX_FAULT_AT", "before-link", "after-link",
+            "fixture E5: dos store paths mismo paquete/versión",
             "before-maint-script", "Traceback (most recent call last):",
             "dpkg-query", "orig-py3compile", "orig-dpkg",
             "py3compile -p pyp", "py3clean",

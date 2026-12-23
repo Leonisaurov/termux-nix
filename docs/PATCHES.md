@@ -173,3 +173,22 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   `SANDBOX_SHELL`; sin esto el código usa `#if HAVE_EMBEDDED_SANDBOX_SHELL`
   con el macro indefinido (`-Werror,-Wundef`).
 - `-Dlibstore:seccomp-sandboxing=disabled`.
+
+
+## Sin parche upstream 0009 — `mkToolchainDerivation` y NixOS/nix#2176 (M22 rc3)
+
+- Archivo: `nix/termuxpkgs/default.nix` (no es parche del código de Nix; es
+  una derivación propia de termuxpkgs). Diff original conservado en
+  `docs/patches/nix2176-mktoolchain-exit.patch` y aplicado en `v0.4.0-m22-rc3`.
+- Problema: con Nix 2.36 un builder `bash -c '...; coreutils'` puede recibir
+  `SIGKILL` tras el EOF prematuro de stdout/stderr que coreutils cierra en su
+  `atexit` (`NixOS/nix#2176`), observado en `termuxpkgs-sysroot`,
+  `resource-dir` y `cc-wrapper` bajo carga (AVD/TCG).
+- Corrección: añade un `exit $?` final (builtin de bash) para que bash no se
+  reemplace por coreutils como último proceso y el estado de salida se
+  conserve; no cambia el contrato ni los paths de entrada de la derivación
+  más allá del hash del builder, por lo que se requiere snapshot/bootstrap
+  nuevos (rc3). Test estático en `tests/test_termuxpkgs.py`.
+- Verificación: gates rc3 sin wrapper de reintentos (`ALLOW_NIX2176_RETRY=1`
+  solo para diagnóstico explícito; los reintentos ya no se activan por
+  defecto).

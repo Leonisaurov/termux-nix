@@ -901,6 +901,55 @@ else
     bad "py3clean no limpió bytecode en rollback"
     tail -n 20 "$LOGS/neg-py3clean-rb.log" 2>/dev/null || true
 fi
+# 8b-bis. E5: dos store paths del mismo paquete/versión/sha con distinto
+# termux-deps en el cierre; el planificador P0.A elige uno y omite el duplicado.
+e5="$neg/e5"
+e5_store="$e5/store"
+e5_prefix="$e5/prefix"
+rm -rf "$e5" 2>/dev/null || true
+mkdir -p "$e5_prefix/bin" "$e5_store/dupA/bin" "$e5_store/dupA/nix-support" \
+    "$e5_store/dupB/bin" "$e5_store/dupB/nix-support" \
+    "$e5_store/app/bin" "$e5_store/app/nix-support/control"
+for d in dupA dupB; do
+    printf '#!/bin/sh\necho dup\n' > "$e5_store/$d/bin/dup"
+    chmod 755 "$e5_store/$d/bin/dup"
+    printf 'pkg=dup\nversion=1.0\narch=%s\nurl=https://example.invalid/dup.deb\nsha256=deadbeef\n' \
+        "$(uname -m)" > "$e5_store/$d/nix-support/termux-meta"
+done
+printf '/store/curlA\n' > "$e5_store/dupA/nix-support/termux-deps"
+printf '/store/curlB\n' > "$e5_store/dupB/nix-support/termux-deps"
+printf '#!/bin/sh\necho app\n' > "$e5_store/app/bin/app"
+chmod 755 "$e5_store/app/bin/app"
+printf 'pkg=app\nversion=1.0\narch=%s\n' "$(uname -m)" > "$e5_store/app/nix-support/termux-meta"
+printf 'dup\n' > "$e5_store/app/nix-support/control/depends"
+printf 'app\t1.0\t%s\n' "$e5_store/app" > "$e5/catalog.tsv"
+: > "$e5/base.tsv"
+printf '%s\n' "$e5_store/app" > "$e5/req.txt"
+printf '%s\n' "$e5_store/app" "$e5_store/dupA" "$e5_store/dupB" > "$e5/clo.txt"
+e5_helper="$PREFIX/nix/bin/termux-nix-closure.py"
+if [ -f "$e5_helper" ] \
+        && python3 "$e5_helper" plan --prefix "$e5_prefix" --store "$e5_store" \
+            --catalog "$e5/catalog.tsv" --base "$e5/base.tsv" \
+            --requested-file "$e5/req.txt" --closure-file "$e5/clo.txt" \
+            --out "$e5/plan.json" > "$LOGS/neg-e5-plan.log" 2>&1 \
+        && python3 - "$e5/plan.json" "$e5_store/dupA" "$e5_store/dupB" <<'PY'
+import json, sys
+plan = json.load(open(sys.argv[1]))
+adds = set(plan.get("add") or [])
+dups = [p for p in (sys.argv[2], sys.argv[3]) if p in adds]
+if len(dups) != 1:
+    raise SystemExit(f"se esperaba 1 duplicado seleccionado, hay {dups}")
+if not any((s.get("reason", "").startswith("equivalente"))
+           for s in plan.get("skipped") or []):
+    raise SystemExit("no se registró el duplicado equivalente como skipped")
+PY
+then
+    ok "fixture E5: dos store paths mismo paquete/versión con distinto cierre -> plan elige uno y omite duplicado"
+else
+    bad "fixture E5: planificador no deduplicó dos store paths equivalentes"
+    tail -n 20 "$LOGS/neg-e5-plan.log" 2>/dev/null || true
+fi
+
 # 8c. Interrupción SIGKILL después de enlazar + recuperación de journal.
 for point in before-link after-link before-maint-script; do
     fp="$neg/fault-$point"

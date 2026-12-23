@@ -11,7 +11,7 @@ on:
     inputs:
       release_tag:
         description: 'Release del bootstrap firmado (p. ej. v0.3.1-m21 o v0.3.0-m21)'
-        default: 'v0.3.1-m21-rc4'
+        default: 'v0.4.0-m22-rc3'
         required: false
       bootstrap_url:
         description: 'URL alternativa del tar.gz (vacío: asset del Release)'
@@ -35,7 +35,7 @@ on:
         description: 'Release del bootstrap firmado'
         required: false
         type: string
-        default: 'v0.3.1-m21-rc4'
+        default: 'v0.4.0-m22-rc3'
       bootstrap_url:
         description: 'URL alternativa del tar.gz'
         required: false
@@ -72,7 +72,7 @@ jobs:
       api_level: '33'
       page_size: 4k
       mode: freshp0
-      release_tag: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
+      release_tag: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
       bootstrap_url: ${{ inputs.bootstrap_url || '' }}
       bootstrap_sha256: ${{ inputs.bootstrap_sha256 || '' }}
       termux_apk_source: release
@@ -237,7 +237,7 @@ jobs:
       - name: Prefetch signed bootstrap into /system (host cache)
         id: bootstrap-prefetch
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL_IN: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256_IN: ${{ inputs.bootstrap_sha256 }}
@@ -311,7 +311,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           TERMUX_MICROVM_RAM: '8192M'
-          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc3' }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL_IN: ${{ inputs.bootstrap_url }}
           BOOTSTRAP_SHA256_IN: ${{ inputs.bootstrap_sha256 }}
