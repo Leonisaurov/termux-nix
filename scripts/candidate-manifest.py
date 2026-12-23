@@ -261,12 +261,17 @@ def build_source_entry(rs, src: dict, sid: str, arch: str,
                          pubkey)
 
     out_immutable.mkdir(parents=True, exist_ok=True)
-    # El nombre incluye un hash de contenido de la revisión publicada: un
-    # snapshot de fuente puede recibir metadatos actualizados (p.ej. receta
-    # v3 o catálogo re-firmado) conservando su snapshot id lógico; los assets
-    # inmutables previos con el mismo nombre no deben colisionar ni
-    # sobrescribirse con bytes distintos.
-    content_rev = sha256_file(rp_dir / names["catalog"])[:12]
+    # El nombre incluye un hash de contenido de TODA la revisión publicada
+    # (no solo catalog.tsv): un snapshot puede cambiar flake, inventario,
+    # checkpoint, índice o firmas conservando el catálogo byte a byte y los
+    # assets inmutables previos no deben colisionar con bytes distintos.
+    rev_hash = hashlib.sha256()
+    for role in ("catalog", "inventory", "checkpoint_state", "flake",
+                 "narinfo_index"):
+        rev_hash.update(role.encode("ascii") + b"\0")
+        rev_hash.update(sha256_file(rp_dir / names[role]).encode("ascii"))
+        rev_hash.update(b"\n")
+    content_rev = rev_hash.hexdigest()[:12]
     prefix = f"source-{sid}-{arch}-{snap}-{content_rev}"
     immutable = {
         "catalog": (prefix + "-catalog.tsv", "catalog"),
@@ -536,6 +541,8 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                 "flake": "flake.tar.gz",
                 "narinfo_index": "narinfo-index.tar.gz",
             }
+            source_revs = set()
+            legacy_prefix = (f"source-{sid}-{arch}-{snap}-")
             for role, suffix in expected_suffixes.items():
                 info = arts.get(role)
                 if not isinstance(info, dict):
@@ -547,6 +554,15 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                         rf"{re.escape(suffix)}", asset):
                     raise ManifestError(
                         f"{sid}/{arch}: asset de {role} no es inmutable")
+                tail = "-" + suffix
+                mid = asset[len(legacy_prefix):-len(tail)]
+                if mid and re.fullmatch(r"[0-9a-f]{12}", mid):
+                    source_revs.add(mid)
+                else:
+                    source_revs.add("legacy:" + role)
+            if len(source_revs) > 1:
+                raise ManifestError(
+                    f"{sid}/{arch}: content_rev inconsistente entre roles")
                 url = info.get("url")
                 if not isinstance(url, str) or not url.endswith("/" + asset) or \
                         f"/releases/download/catalog-snapshots/{asset}" not in url:

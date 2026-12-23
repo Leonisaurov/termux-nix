@@ -65,6 +65,13 @@ bad()  { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 skip() { printf 'SKIP: %s\n' "$1"; }
 finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
 
+copy_local_file() { # src dst (tolera mismo inodo por ruta equivalente)
+    if [ -e "$2" ] && [ "$1" -ef "$2" ]; then
+        return 0
+    fi
+    cp -f -- "$1" "$2"
+}
+
 TERMUX_HOME=${TERMUX_HOME:-${HOME:-/data/data/com.termux/files/home}}
 export HOME="$TERMUX_HOME"
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
@@ -269,18 +276,12 @@ phase_a_install() {
             # Materializar copias locales en $dl (P0 las exige ahí para la
             # reinstalación fresca); prepare trabaja sobre las copias
             # verificadas y no hay descarga duplicada.
-            if [ "$artifact_url" != "$dl/$tarname" ]; then
-                cp -f -- "$artifact_url" "$dl/$tarname" \
-                    || { bad "no se pudo copiar el artefacto local al HOME"; return 1; }
-            fi
-            if [ "$manifest_url" != "$dl/$tarname.json" ]; then
-                cp -f -- "$manifest_url" "$dl/$tarname.json" \
-                    || { bad "no se pudo copiar el manifiesto local al HOME"; return 1; }
-            fi
-            if [ "${manifest_url}.sig" != "$dl/$tarname.json.sig" ]; then
-                cp -f -- "${manifest_url}.sig" "$dl/$tarname.json.sig" \
-                    || { bad "no se pudo copiar la firma local al HOME"; return 1; }
-            fi
+            copy_local_file "$artifact_url" "$dl/$tarname" \
+                || { bad "no se pudo copiar el artefacto local al HOME"; return 1; }
+            copy_local_file "$manifest_url" "$dl/$tarname.json" \
+                || { bad "no se pudo copiar el manifiesto local al HOME"; return 1; }
+            copy_local_file "${manifest_url}.sig" "$dl/$tarname.json.sig" \
+                || { bad "no se pudo copiar la firma local al HOME"; return 1; }
             artifact_for_prepare="$dl/$tarname"
             manifest_for_prepare="$dl/$tarname.json"
             prep_sha=$sha_expected
@@ -341,6 +342,7 @@ login_exec() { # timeout command-string
         HOME="$HOME" PREFIX="$PREFIX" TERM="${TERM:-xterm-256color}" \
         TMPDIR="$PREFIX/tmp" LANG="${LANG:-C.UTF-8}" \
         PATH="$PREFIX/bin:/system/bin:/system/xbin" \
+        NIX_CONFIG="${NIX_CONFIG:-}" \
         "$PREFIX/bin/bash" -l -c "$2"
 }
 
@@ -2387,4 +2389,5 @@ export INITIAL_FAIL=$FAIL
 exec env -i HOME="$HOME" PREFIX="$PREFIX" TERM="${TERM:-xterm-256color}" \
     TMPDIR="$PREFIX/tmp" LANG="${LANG:-C.UTF-8}" \
     PATH="$PREFIX/bin:/system/bin:/system/xbin" INITIAL_FAIL="$FAIL" \
+    NIX_CONFIG="${NIX_CONFIG:-}" \
     "$PREFIX/bin/bash" -l "$SELF" --phase-c

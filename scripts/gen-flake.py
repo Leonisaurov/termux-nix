@@ -1854,6 +1854,19 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     for bentry in old_pkgs.values():
         if isinstance(bentry, dict) and isinstance(bentry.get("drvPath"), str):
             base_drv_map[bentry["drvPath"]] = bentry
+    # El flake base puede haber materializado hiddenDrvs en el snapshot
+    # anterior; encadenarlos permite resolver referencias históricas
+    # transitivas sin volver a caer en un inputDrv ausente.
+    for hpath, hentry in (base_cat.get("hiddenDrvs") or {}).items():
+        if not isinstance(hpath, str) or not isinstance(hentry, dict):
+            continue
+        hname = hentry.get("name")
+        hcontent = hentry.get("content")
+        if isinstance(hname, str) and hname.endswith(".drv"):
+            hname = hname[:-4]
+        if isinstance(hname, str) and hname and isinstance(hcontent, str):
+            base_drv_map.setdefault(hpath, {
+                "drvPath": hpath, "name": hname, "drvContent": hcontent})
     hidden_drvs: dict[str, dict] = {}
 
     def resolve_hidden(drv_path: str, stack: set[str]) -> None:
@@ -1892,9 +1905,12 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         info = candidates[name]["info"]
         refs = re.findall(r'"(/data/[^"]+\.drv)"',
                           str(info.get("drv_content") or ""))
+        drv_by_attr = {
+            c["attr"]: c["info"]["drv_path"] for c in candidates.values()
+        }
         allowed = {
-            candidates[d]["info"]["drv_path"]
-            for d in candidates[name]["deps"] if d in candidates
+            drv_by_attr[d]
+            for d in candidates[name]["deps"] if d in drv_by_attr
         }
         missing_refs = sorted({r for r in refs if r not in allowed})
         if missing_refs:
@@ -1902,6 +1918,10 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                 for ref in missing_refs:
                     resolve_hidden(ref, set())
             except SystemExit as exc:
+                if catalog is not None and name in catalog:
+                    raise SystemExit(
+                        f"inputDrv histórico no materializable en {name}: {exc}"
+                    ) from exc
                 skipped[name] = f"inputDrv histórico no materializable: {exc}"
                 del candidates[name]
                 continue

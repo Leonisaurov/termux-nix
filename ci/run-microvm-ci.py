@@ -26,7 +26,7 @@ def main() -> int:
     if not os.path.isfile(runner_path):
         print(f"run-microvm-ci: no existe {runner_path}", file=sys.stderr)
         return 2
-    ram = os.environ.get("TERMUX_MICROVM_RAM", "4096M")
+    ram = os.environ.get("TERMUX_MICROVM_RAM", "2048M")
     if not re.match(r"^[1-9][0-9]*[MG]$", ram):
         print(f"run-microvm-ci: TERMUX_MICROVM_RAM inválido: {ram!r}",
               file=sys.stderr)
@@ -44,11 +44,14 @@ def main() -> int:
         if cmd:
             try:
                 idx = cmd.index("-m")
-                if idx + 1 < len(cmd):
-                    cmd = list(cmd)
-                    cmd[idx + 1] = ram
-            except ValueError:
-                pass
+            except ValueError as exc:
+                raise SystemExit(
+                    "run-microvm-ci: qemu_base sin -m; no se puede fijar RAM"
+                ) from exc
+            if idx + 1 >= len(cmd):
+                raise SystemExit("run-microvm-ci: qemu_base con -m sin valor")
+            cmd = list(cmd)
+            cmd[idx + 1] = ram
         return cmd, accel, error
 
     mod.qemu_base = qemu_base_with_ram

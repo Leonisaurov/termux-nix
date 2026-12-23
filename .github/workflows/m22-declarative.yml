@@ -11,7 +11,7 @@ on:
     inputs:
       release_tag:
         description: 'Release del bootstrap firmado'
-        default: 'v0.3.1-m21-rc4'
+        default: 'v0.4.0-m22-rc1'
         required: false
 
 permissions:
@@ -183,16 +183,16 @@ jobs:
           base="https://github.com/${RELEASE_REPO}/releases/download/${RELEASE_TAG}"
           p="$RUNNER_TEMP/bootstrap-prefetch"
           rm -rf "$p"; mkdir -p "$p"
-          for name in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.sha256 \
-                      bootstrap-aarch64.tar.gz.json bootstrap-aarch64.tar.gz.json.sig; do
+          for name in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.json \
+                      bootstrap-aarch64.tar.gz.json.sig \
+                      bootstrap-aarch64.tar.gz.sha256; do
             curl -fsSL --retry 5 --connect-timeout 20 -o "$p/$name" "$base/$name"
           done
           got=$(sha256sum "$p/bootstrap-aarch64.tar.gz" | awk '{print $1}')
           want=$(awk '{print $1; exit}' "$p/bootstrap-aarch64.tar.gz.sha256")
-          [ -n "$want" ] && [ "$got" = "$want" ]
-          if [ -n "${BOOTSTRAP_SHA256_IN:-}" ]; then
-            [ "$got" = "$BOOTSTRAP_SHA256_IN" ]
-          fi
+          [ -n "$want" ] || { echo "FAIL: .sha256 vacío" >&2; exit 1; }
+          [ "$got" = "$want" ] || {
+            echo "FAIL: sha256 $got != .sha256 $want" >&2; exit 1; }
           echo "prefetch bootstrap verificado sha256=$got"
           echo "enabled=1" >> "$GITHUB_OUTPUT"
           echo "sha256=$got" >> "$GITHUB_OUTPUT"
@@ -200,12 +200,18 @@ jobs:
       - name: Build labeled aarch64 rootfs image (base Termux + M22.3/M22.4 scripts)
         env:
           TMPDIR: ${{ runner.temp }}
+          PREFETCH_ENABLED: ${{ steps.bootstrap-prefetch.outputs.enabled }}
         run: |
           set -euo pipefail
           tar -C termux-nix/examples/m22 -czf "$RUNNER_TEMP/m22-examples.tar.gz" .
           prefetch_args=()
           p="$RUNNER_TEMP/bootstrap-prefetch"
-          if [ -f "$p/bootstrap-aarch64.tar.gz" ]; then
+          if [ "${PREFETCH_ENABLED:-0}" = 1 ]; then
+            for f in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.json \
+                     bootstrap-aarch64.tar.gz.json.sig; do
+              [ -f "$p/$f" ] || {
+                echo "FAIL: falta prefetch $f" >&2; exit 1; }
+            done
             prefetch_args+=(
               --extra "$p/bootstrap-aarch64.tar.gz:/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz"
               --extra "$p/bootstrap-aarch64.tar.gz.json:/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz.json"
@@ -227,6 +233,7 @@ jobs:
       - name: Run M22.3/M22.4 declarativo inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
+          TERMUX_MICROVM_RAM: '4096M'
           RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc1' }}
           RELEASE_REPO: ${{ github.repository }}
           PREFETCH_ENABLED: ${{ steps.bootstrap-prefetch.outputs.enabled }}
