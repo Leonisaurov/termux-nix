@@ -174,6 +174,7 @@ env:
   TERMUX_APK_VERSION: v0.118.3
   TERMUX_APK_SOURCE: ${{ inputs.termux_apk_source || 'release' }}
   TERMUX_APP_COMMIT: ${{ inputs.termux_app_commit || 'e2b18af452cd4a67e349e85a2de74b226613717b' }}
+  MODE: ${{ inputs.mode || 'smoke' }}
 
 jobs:
   emulator:
@@ -547,6 +548,13 @@ jobs:
             extra_flags+=(-feature -GLDirectMem -feature -HasSharedSlotsHostMemoryAllocator)
           fi
           emu_memory=3072
+          case "${MODE:-}" in
+            freshp0|p0migrate|s2m22|m22decl|m22bench)
+              # Gates M22 con toolchain/Nix eval en guest: 3 GiB resultó
+              # insuficiente de forma intermitente (builder signal 9 por OOM).
+              emu_memory=6144
+              ;;
+          esac
           if [ "$PAGE_SIZE" = 16k ]; then
             # 16 KiB emulado con GMS de fondo: 3072 MB hizo que lmkd matara
             # com.termux en el arranque (RSS 119 MB, run 50241136261).
