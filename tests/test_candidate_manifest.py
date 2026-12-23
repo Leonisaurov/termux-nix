@@ -214,6 +214,25 @@ class CandidateManifestTests(unittest.TestCase):
             "verify", "--manifest", str(manifest),
             "--config", str(self.config), "--pubkey", str(self.pub))
         self.assertNotEqual(r.returncode, 0)
+        # Un artefacto de fuente opt-in manipulado (URL/hash/firma) falla
+        # fail-closed en verify (el bloque no puede quedar como código muerto).
+        fresh = self._run(
+            "build", "--tag", "v0.3.0-m21-rc2-test2",
+            "--rp-dir", str(self.rp), "--cs-dir", str(self.cs),
+            "--out-dir", str(self.tmp / "out2"),
+            "--config", str(self.config), "--pubkey", str(self.pub),
+            "--key-file", str(self.key),
+            "--created", "2026-12-21T12:00:00Z")
+        self.assertEqual(fresh.returncode, 0, fresh.stderr)
+        m2 = self.tmp / "out2" / "candidate-v0.3.0-m21-rc2-test2.json"
+        doc2 = json.loads(m2.read_text())
+        src_art = doc2["sources"]["termux-x11"]["x86_64"]["artifacts"]["flake"]
+        src_art["url"] = src_art["url"].replace("catalog-snapshots", "otro-release")
+        m2.write_text(json.dumps(doc2, indent=2, sort_keys=True) + "\n")
+        r = self._run(
+            "verify", "--manifest", str(m2),
+            "--config", str(self.config), "--pubkey", str(self.pub))
+        self.assertNotEqual(r.returncode, 0)
 
     def test_rechaza_snapshot_no_determinista(self):
         ck_path = self.rp / "checkpoint-state-termux-x11-x86_64.json"

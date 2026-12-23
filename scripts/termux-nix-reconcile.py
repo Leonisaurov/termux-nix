@@ -480,7 +480,9 @@ def conf_key_present(key):
     return bool(conf_values(key))
 
 
-for key in ("flake-registry", "system", "http2", "http-connections"):
+for key in ("flake-registry", "system", "http2", "http-connections",
+            "connect-timeout", "stalled-download-timeout",
+            "filetransfer-retry-attempts", "narinfo-cache-negative-ttl"):
     vals = conf_values(key)
     if len({v for _c, v in vals}) > 1:
         add("warning", "nix-conf-conflicto",
@@ -514,6 +516,15 @@ for conf in conf_paths:
         added.append("# Red conservadora de termux-nix (HTTP/2 se cuelga con assets grandes)\nhttp2 = false")
     if not conf_key_present("http-connections"):
         added.append("http-connections = 2")
+    net_defaults = (
+        ("connect-timeout", "60"),
+        ("stalled-download-timeout", "300"),
+        ("filetransfer-retry-attempts", "5"),
+        ("narinfo-cache-negative-ttl", "0"),
+    )
+    for key, default in net_defaults:
+        if not conf_key_present(key):
+            added.append(f"# Defaults de descarga termux-nix (solo si faltan)\n{key} = {default}")
     if added:
         add("issue", "nix-conf", f"{conf}: faltan {', '.join(a.splitlines()[0] for a in added)}")
         if FIX:

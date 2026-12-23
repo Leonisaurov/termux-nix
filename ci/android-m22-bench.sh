@@ -67,6 +67,7 @@ for rep in $(seq 1 "$attempts"); do
     timeout -k 15 3600 env -i HOME="$HOME" PREFIX="$PREFIX" \
         TERM="${TERM:-xterm-256color}" TMPDIR="$PREFIX/tmp" \
         LANG="${LANG:-C.UTF-8}" PATH="$PREFIX/bin:/system/bin:/system/xbin" \
+        RELEASE_TAG="${RELEASE_TAG:-}" RELEASE_REPO="${RELEASE_REPO:-}" \
         BENCH_IN_LOGIN=1 BENCH_TSV="$tsv" REP=$rep \
         "$PREFIX/bin/bash" -l "$bench_src" > "$log" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ] && grep -q '^RESULTADO: BENCH OK$' "$log" \

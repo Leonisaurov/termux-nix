@@ -113,10 +113,11 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
             raise ValueError(f"snapshots-{arch}.json con formato inválido")
         entries = data.get("snapshots", [])
 
-    if any(isinstance(e, dict) and e.get("snapshot") == sid for e in entries):
-        return 3, {}, []
-
-    entries.append(build_entry(arch, sid, snap, release_tag=release_tag))
+    existing_entry = next(
+        (e for e in entries if isinstance(e, dict) and e.get("snapshot") == sid),
+        None)
+    if existing_entry is None:
+        entries.append(build_entry(arch, sid, snap, release_tag=release_tag))
     # Protecciones: pins vigentes + inputs de agregadores retenidos (latest y
     # pins de agregador). Ninguno consume la ventana de retención.
     protected_by_sid: dict[str, list[str]] = {
@@ -141,6 +142,10 @@ def prune(index_path: Path, arch: str, retention: int, snap: dict, sid: str,
             f"pin vigente referencia snapshot ausente de snapshots-{arch}.json "
             f"(o agregador retenido): {detail}")
     pins_by_sid = protected_by_sid
+    if existing_entry is not None:
+        # Re-run del mismo snapshot: valida pins/agregadores (fail-closed) y
+        # conserva el índice byte a byte.
+        return 3, {}, []
 
     entries.sort(key=lambda e: (e.get("generated", ""), e.get("snapshot", "")))
     keep_pinned = [e for e in entries if e.get("snapshot") in pins_by_sid]

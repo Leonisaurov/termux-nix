@@ -205,7 +205,8 @@ def build_main_entry(snap_idx: dict, latest_input: dict, arch: str,
 
 def build_source_entry(rs, src: dict, sid: str, arch: str,
                        rp_dir: Path, out_immutable: Path,
-                       repo: str, pubkey: Path) -> dict:
+                       repo: str, pubkey: Path,
+                       release_tag: str = "catalog-snapshots") -> dict:
     short = sid.removeprefix("termux-")
     names = {
         "catalog": f"catalog-{sid}-{arch}.tsv",
@@ -293,7 +294,7 @@ def build_source_entry(rs, src: dict, sid: str, arch: str,
             raise ManifestError(f"{sid}/{arch}: copia corrupta de {asset}")
         info = {
             "asset": asset,
-            "url": release_url(repo, "catalog-snapshots", asset),
+            "url": release_url(repo, release_tag, asset),
             "sha256": sha256_file(dst),
             "size": dst.stat().st_size,
         }
@@ -304,7 +305,7 @@ def build_source_entry(rs, src: dict, sid: str, arch: str,
             shutil.copyfile(sig_src, out_immutable / sig_asset)
             verify_signature(dst, out_immutable / sig_asset, pubkey)
             info["sig_asset"] = sig_asset
-            info["sig_url"] = release_url(repo, "catalog-snapshots", sig_asset)
+            info["sig_url"] = release_url(repo, release_tag, sig_asset)
         if role == "catalog":
             info["rows"] = rows
         elif role == "inventory":
@@ -334,6 +335,10 @@ def cmd_build(args: argparse.Namespace) -> int:
     tag = args.tag
     if not tag or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-" for c in tag):
         raise ManifestError(f"tag inválido: {tag!r}")
+    irt = args.immutable_release_tag
+    if not isinstance(irt, str) or not irt or any(
+            c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-" for c in irt):
+        raise ManifestError(f"immutable_release_tag inválido: {irt!r}")
     repo = args.repo
     rp_dir = args.rp_dir
     cs_dir = args.cs_dir
@@ -387,7 +392,8 @@ def cmd_build(args: argparse.Namespace) -> int:
             if arch not in src.get("architectures", []):
                 continue
             per_arch[arch] = build_source_entry(
-                rs, src, sid, arch, rp_dir, imm_dir, repo, pubkey)
+                rs, src, sid, arch, rp_dir, imm_dir, repo, pubkey,
+                release_tag=args.immutable_release_tag)
         if not per_arch:
             raise ManifestError(f"{sid}: sin arquitecturas publicadas")
         sources[sid] = per_arch
@@ -565,14 +571,18 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                     source_revs.add(mid)
                 else:
                     source_revs.add("legacy:" + role)
-            if len(source_revs) > 1:
-                raise ManifestError(
-                    f"{sid}/{arch}: content_rev inconsistente entre roles")
                 url = info.get("url")
-                if not isinstance(url, str) or not url.endswith("/" + asset) or \
-                        f"/releases/download/catalog-snapshots/{asset}" not in url:
+                expected_prefix = (
+                    f"https://github.com/{repo}/releases/download/")
+                if not isinstance(url, str) or not url.startswith(expected_prefix) \
+                        or not url.endswith("/" + asset):
                     raise ManifestError(
                         f"{sid}/{arch}: URL de {role} no direccionada por snapshot")
+                rel_part = url[len(expected_prefix):]
+                tag_part = rel_part.split("/", 1)[0] if "/" in rel_part else ""
+                if not tag_part or not re.fullmatch(r"[A-Za-z0-9._-]+", tag_part):
+                    raise ManifestError(
+                        f"{sid}/{arch}: release inválido en URL de {role}")
                 if not isinstance(info.get("sha256"), str) or not HEX64_RE.match(
                         info["sha256"]):
                     raise ManifestError(
@@ -585,10 +595,14 @@ def verify_manifest(doc: dict, config: Path, repo: str,
                     if info.get("sig_asset") != sig_asset:
                         raise ManifestError(
                             f"{sid}/{arch}: falta firma de {role}")
-                    if not isinstance(info.get("sig_url"), str) or not info[
-                            "sig_url"].endswith("/" + sig_asset):
+                    sig_url = info.get("sig_url")
+                    if not isinstance(sig_url, str) or sig_url != release_url(
+                            repo, tag_part, sig_asset):
                         raise ManifestError(
                             f"{sid}/{arch}: URL de firma inválida en {role}")
+            if len(source_revs) > 1:
+                raise ManifestError(
+                    f"{sid}/{arch}: content_rev inconsistente entre roles")
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
@@ -636,6 +650,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     b.add_argument("--pubkey", type=Path, default=DEFAULT_PUBKEY)
     b.add_argument("--key-file", type=Path, default=None)
+    b.add_argument("--immutable-release-tag", default="catalog-snapshots")
     b.add_argument("--stable-release", default="v0.2.2-m20")
     b.add_argument("--created", default=None)
     b.add_argument("--expires", default=None)

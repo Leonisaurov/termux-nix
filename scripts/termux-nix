@@ -161,16 +161,16 @@ nix_tool() {
 nix_failure_classify() { # logfile
     local log=$1
     [ -f "$log" ] || { printf 'unknown\n'; return 0; }
-    if grep -Eiq 'signature verification failed|not signed by any of the specified trusted keys|is not signed|bad signature|hash mismatch|NAR hash mismatch|failed to verify signature|cannot trust|untrusted public key|require-sigs' "$log"; then
+    if grep -Eiq 'signature verification failed|not signed by any of the specified trusted keys|is not signed|bad signature|hash mismatch|NAR hash mismatch|failed to verify signature|cannot trust|untrusted public key' "$log"; then
         printf 'signature\n'
-    elif grep -Eiq 'HTTP error 5[0-9][0-9]|HTTP 5[0-9][0-9]|HTTP error 429|HTTP 429|temporarily unavailable|service unavailable|502 Bad Gateway|503 Service Unavailable|504 Gateway|429 Too Many|retry-after|Temporary failure in name resolution' "$log"; then
+    elif grep -Eiq 'HTTP error 5[0-9][0-9]|HTTP 5[0-9][0-9]|HTTP error 429|HTTP 429|temporarily unavailable|service unavailable|502 Bad Gateway|503 Service Unavailable|504 Gateway|429 Too Many|retry-after' "$log"; then
         printf 'temporary-unavailable\n'
     elif grep -Eiq 'HTTP error 4[0-9][0-9]|HTTP 4[0-9][0-9]|404 Not Found|403 Forbidden|410 Gone|401 Unauthorized' "$log"; then
         printf 'http\n'
+    elif grep -Eiq 'Could not resolve host|Failed to connect|Connection refused|Connection timed out|Network is unreachable|SSL connect error|Could not connect|resolve host|No route to host|Temporary failure in name resolution' "$log"; then
+        printf 'connection\n'
     elif grep -Eiq 'Operation timed out|Timeout was reached|stalled-download-timeout|stalled download|timed out.*milliseconds|Timeout was reached \(28\)' "$log"; then
         printf 'stalled-download\n'
-    elif grep -Eiq 'Could not resolve host|Failed to connect|Connection refused|Connection timed out|Network is unreachable|SSL connect error|Could not connect|resolve host|No route to host' "$log"; then
-        printf 'connection\n'
     else
         printf 'unknown\n'
     fi

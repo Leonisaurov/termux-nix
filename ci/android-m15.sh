@@ -104,9 +104,9 @@ fi
 connect_timeout=$(nix_conf_val connect-timeout)
 stalled_timeout=$(nix_conf_val stalled-download-timeout)
 retry_val=$(nix_conf_val filetransfer-retry-attempts)
-if [ "$connect_timeout" = "10" ] && [ "$stalled_timeout" = "60" ] \
-        && [ "$retry_val" = "3" ]; then
-    ok "config distribuida: timeouts connect=10 stalled=60 retry=3 desde nix.conf"
+if [ "$connect_timeout" = "60" ] && [ "$stalled_timeout" = "300" ] \
+        && [ "$retry_val" = "5" ]; then
+    ok "config distribuida: timeouts connect=60 stalled=300 retry=5 desde nix.conf"
 else
     bad "config distribuida: timeouts inesperados connect='$connect_timeout' stalled='$stalled_timeout' retry='$retry_val'"
 fi

@@ -193,15 +193,26 @@ if [ -z "${NIX_CONF_DIR:-}" ]; then
 else
     bad "NIX_CONF_DIR inyectado en sesión normal: $NIX_CONF_DIR"
 fi
+if [ -z "${NIX_CONFIG:-}" ]; then
+    ok "sin NIX_CONFIG inyectado (se validan defaults del bootstrap)"
+else
+    bad "NIX_CONFIG presente en gate fresco: $NIX_CONFIG"
+fi
 cfg_log="$LOGS/nix-config-show.log"
 if timeout 60 nix config show > "$cfg_log" 2>&1; then
     if grep -Eq '^require-sigs = true$' "$cfg_log" \
             && grep -Eq 'substituters = .*https://' "$cfg_log" \
-            && grep -Eq 'max-jobs = 2$' "$cfg_log"; then
-        ok "nix config show: substituters HTTPS, require-sigs=true, override usuario"
+            && grep -Eq '^connect-timeout = 60$' "$cfg_log" \
+            && grep -Eq '^stalled-download-timeout = 300$' "$cfg_log" \
+            && grep -Eq '^filetransfer-retry-attempts = 5$' "$cfg_log" \
+            && grep -Eq '^narinfo-cache-negative-ttl = 0$' "$cfg_log" \
+            && grep -Eq '^http2 = false$' "$cfg_log" \
+            && grep -Eq '^http-connections = 2$' "$cfg_log" \
+            && grep -Eq '^max-jobs = 2$' "$cfg_log"; then
+        ok "nix config show: defaults rc3 (60/300/5/0, http2/2), require-sigs, override usuario"
     else
         bad "nix config show incompleto/incorrecto"
-        grep -E 'substituters|require-sigs|max-jobs' "$cfg_log" | head -10 || true
+        grep -E 'substituters|require-sigs|max-jobs|connect-timeout|stalled-download|filetransfer-retry|narinfo-cache|http2|http-connections' "$cfg_log" | head -20 || true
     fi
 else
     bad "nix config show falló en login normal"

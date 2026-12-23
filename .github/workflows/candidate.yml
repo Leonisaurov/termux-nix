@@ -21,6 +21,10 @@ on:
         description: 'Publicar manifiesto, pin y copias inmutables en catalog-snapshots'
         type: boolean
         default: false
+      immutable_release_tag:
+        description: 'Release para copias inmutables de fuentes opt-in (default catalog-snapshots; usar catalog-snapshots-2 si está lleno)'
+        default: 'catalog-snapshots'
+        required: false
 
 concurrency:
   group: candidate-${{ inputs.tag }}
@@ -32,6 +36,7 @@ permissions:
 env:
   TAG: ${{ inputs.tag }}
   STABLE_RELEASE: ${{ inputs.stable_release || 'v0.2.2-m20' }}
+  IMMUTABLE_RELEASE_TAG: ${{ inputs.immutable_release_tag || 'catalog-snapshots' }}
 
 jobs:
   candidate:
@@ -83,6 +88,7 @@ jobs:
             --rp-dir downloads/rp --cs-dir downloads/cs \
             --out-dir out --repo "$GITHUB_REPOSITORY" \
             --stable-release "$STABLE_RELEASE" \
+            --immutable-release-tag "$IMMUTABLE_RELEASE_TAG" \
             --key-file "$key"
 
       - name: Verificar manifiesto, pin y firmas locales
@@ -160,7 +166,7 @@ jobs:
                 || { echo "FAIL asset ausente tras publicar: $name ($rel)" >&2; exit 1; }
             done
           }
-          publish_group catalog-snapshots "${imm_files[@]}"
+          publish_group "$IMMUTABLE_RELEASE_TAG" "${imm_files[@]}"
           publish_group "$meta_rel" "${meta_files[@]}"
           gh release download "$meta_rel" \
             --repo "$GITHUB_REPOSITORY" --dir "$work/remote" \

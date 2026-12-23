@@ -119,6 +119,7 @@ class M22DeclarativeStaticTests(unittest.TestCase):
             "RESULTADO: FAILS=", "store limpio para el fixture",
             "setup_nix_retry_2176", "NIX2176_RETRY_LOG", "AVISO-NIX2176",
             "ALLOW_NIX2176_RETRY",
+            'if [ "${ALLOW_NIX2176_RETRY:-0}" != 1 ]; then',
             "builder failed due to signal 9 (Killed)",
             "termuxpkgs-(sysroot|resource-dir|cc-wrapper)",
         ):

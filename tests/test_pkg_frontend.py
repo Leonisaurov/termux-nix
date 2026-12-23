@@ -440,7 +440,15 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertIn("http-connections = 8", text)
         self.assertIn("flake-registry = /mi/registro.json", text)
         self.assertIn("system = x86_64-android", text)
-        self.assertEqual(other.read_text(), original_other)
+        # Las claves nuevas de descarga se añaden si faltan en ambos ficheros;
+        # los valores explícitos existentes de other se conservan intactos.
+        other_text = other.read_text()
+        self.assertTrue(other_text.startswith(original_other.rstrip("\n")))
+        for line in ("connect-timeout = 60", "stalled-download-timeout = 300",
+                     "filetransfer-retry-attempts = 5",
+                     "narinfo-cache-negative-ttl = 0"):
+            self.assertIn(line, text)
+            self.assertIn(line, other_text)
 
     def test_ensure_flake_conf_completa_fichero_efectivo(self):
         # Caso real m19->m20: el snapshot nuevo trae false/2 en $CONF_DIR pero
@@ -468,6 +476,10 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertIn("http-connections = 2", text)
         self.assertEqual(text.count("http2 = "), 1)
         self.assertEqual(text.count("http-connections = "), 1)
+        for line in ("connect-timeout = 60", "stalled-download-timeout = 300",
+                     "filetransfer-retry-attempts = 5",
+                     "narinfo-cache-negative-ttl = 0"):
+            self.assertIn(line, text)
         self.assertIn(f"flake-registry = {self.prefix}/nix/etc/flake-registry.json", text)
         self.assertIn("system = ", text)
         # Idempotente: una segunda pasada no duplica ni reescribe.

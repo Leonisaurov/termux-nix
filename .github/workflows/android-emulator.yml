@@ -1184,6 +1184,9 @@ jobs:
             "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256}" \
             files/usr/bin/bash files/home/android-fresh-p0.sh \
             | tee "$RUNNER_TEMP/freshp0.log"
+          grep -Eq '^RESULTADO: FAILS=0 \(PASS=[1-9][0-9]* SKIP=0\)$' \
+            "$RUNNER_TEMP/freshp0.log" || {
+            echo "FAIL: P0 fresco AVD sin FAILS=0/PASS>0/SKIP=0" >&2; exit 1; }
 
       - name: Run P0 M21->candidate migration gate inside Termux
         if: inputs.mode == 'p0migrate'
@@ -1205,6 +1208,9 @@ jobs:
             "RELEASE_REPO=${RELEASE_REPO}" \
             files/usr/bin/bash files/home/android-p0-migrate.sh \
             | tee "$RUNNER_TEMP/p0migrate.log"
+          grep -Eq '^RESULTADO: FAILS=0 \(PASS=[1-9][0-9]* SKIP=[0-9]+\)$' \
+            "$RUNNER_TEMP/p0migrate.log" || {
+            echo "FAIL: migración P0 AVD sin FAILS=0/PASS>0" >&2; exit 1; }
 
       - name: Run M16 remote aggregator flow inside Termux
         if: inputs.mode == 'remote'

@@ -386,9 +386,15 @@ class ReconcileTests(unittest.TestCase):
             self.assertIn("nix-conf-conflicto", codes)
             self.assertIn("nix-conf-registry-personalizado", codes)
             self.assertIn("nix-conf-http2-personalizado", codes)
-            self.assertEqual((etc / "nix.conf").read_text(),
-                             "sandbox = false\nhttp2 = false\n")
-            self.assertEqual(other.read_text(), original_other)
+            conf_text = (etc / "nix.conf").read_text()
+            self.assertTrue(conf_text.startswith("sandbox = false\nhttp2 = false\n"))
+            other_text = other.read_text()
+            self.assertTrue(other_text.startswith(original_other.rstrip("\n")))
+            for line in ("connect-timeout = 60", "stalled-download-timeout = 300",
+                         "filetransfer-retry-attempts = 5",
+                         "narinfo-cache-negative-ttl = 0"):
+                self.assertIn(line, conf_text)
+                self.assertIn(line, other_text)
 
     def test_doctor_repara_symlink_estable_incorrecto(self):
         with tempfile.TemporaryDirectory() as tmp:

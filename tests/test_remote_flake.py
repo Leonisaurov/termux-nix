@@ -403,6 +403,8 @@ class PinAndPruneTests(unittest.TestCase):
         removed_lines = removed.read_text().splitlines()
         self.assertTrue(any(e["snapshot"] in name for name in removed_lines
                             for e in entries[1:3]))
+        self.assertTrue(all(name.startswith("catalog-snapshots\t")
+                            for name in removed_lines))
         # Pin caducado deja de proteger.
         (pins_dir / "permanente.json").write_text(rfl.json_out(
             {**pin, "expires": "2020-01-01"}))

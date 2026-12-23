@@ -129,6 +129,8 @@ class DownloadPolicyTests(unittest.TestCase):
             "signature": "error: path 'x' is not valid: signature verification failed\n",
             "connection": "error: unable to download 'https://x': Could not resolve host: x\n",
             "stalled-download": "error: unable to download 'https://x': Operation timed out after 10049 milliseconds with 0 bytes received\n",
+            "connection-timeout": "error: unable to download 'https://x': Connection timed out after 20000 milliseconds\n",
+            "dns-temp": "error: unable to download 'https://x': Temporary failure in name resolution\n",
             "http": "error: unable to download 'https://x': HTTP error 404\n",
             "temporary-unavailable": "error: unable to download 'https://x': HTTP error 503\n",
             "unknown": "error: something odd happened\n",
@@ -136,14 +138,14 @@ class DownloadPolicyTests(unittest.TestCase):
         for want, text in logs.items():
             f = root / f"{want}.log"
             f.write_text(text)
-            r = self._bash_lib(lib, 'nix_failure_classify "$1"', {"1": str(f)})
-            # bash -c no recibe args posicionales extra por env; usar arg fijo
+            expected = ("connection" if want in ("connection-timeout", "dns-temp")
+                        else want)
             r = subprocess.run(["bash", "-c",
-                                f'source "$1"; nix_failure_classify "$2"',
+                                'source "$1"; nix_failure_classify "$2"',
                                 "_", str(lib), str(f)],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(r.stdout.strip(), want, text)
+            self.assertEqual(r.stdout.strip(), expected, text)
 
 
 class SlowDownloadTransactionTests(t13.ModernBase):

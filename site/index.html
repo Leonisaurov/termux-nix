@@ -1135,7 +1135,7 @@ vim --version</code></pre>
 
       <details>
         <summary>Las descargas del toolchain se cuelgan o se truncan</summary>
-        <p>La configuración distribuida incluye <code>http2 = false</code>, <code>http-connections = 2</code>, <code>connect-timeout = 10</code>, <code>stalled-download-timeout = 60</code> y <code>filetransfer-retry-attempts = 3</code>: HTTP/1.1 con dos conexiones es más lento en redes ideales pero evita descargas colgadas o truncadas contra los assets grandes de GitHub en Android. Son valores por defecto; si tu red es estable puedes ajustar <code>http2</code> o <code>http-connections</code> en <code>$PREFIX/nix/etc/nix.conf</code> y <code>pkg update</code> respetará tus claves. <code>termux-nix reconcile</code> añade las claves que falten sin sobrescribir las tuyas.</p>
+        <p>La configuración distribuida incluye <code>http2 = false</code>, <code>http-connections = 2</code>, <code>connect-timeout = 60</code>, <code>stalled-download-timeout = 300</code>, <code>filetransfer-retry-attempts = 5</code> y <code>narinfo-cache-negative-ttl = 0</code>: HTTP/1.1 con dos conexiones es más lento en redes ideales pero evita descargas colgadas o truncadas contra los assets grandes de GitHub en Android. Son valores por defecto; si tu red es estable puedes ajustar <code>http2</code>, <code>http-connections</code> o los timeouts en <code>$PREFIX/nix/etc/nix.conf</code> o <code>NIX_CONFIG</code> y <code>pkg update</code> respetará tus claves. <code>termux-nix reconcile</code> añade las claves que falten sin sobrescribir las tuyas.</p>
       </details>
 
       <details>
