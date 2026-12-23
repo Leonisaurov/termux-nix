@@ -20,6 +20,10 @@ on:
         default: ''
         required: false
 
+      skip_avd:
+        description: 'Omitir job AVD ya validado (reintento focalizado MicroVM)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -33,6 +37,7 @@ env:
 
 jobs:
   avd-x86_64:
+    if: ${{ !inputs.skip_avd }}
     name: M22.2 S2 P1 (AVD x86_64 4 KiB)
     uses: ./.github/workflows/android-emulator.yml
     with:
