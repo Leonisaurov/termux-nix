@@ -67,6 +67,18 @@ bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 skip(){ printf 'SKIP: %s\n' "$1"; }
 finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
 
+if [ -z "${NIX_CONFIG:-}" ]; then
+    export NIX_CONFIG="http-connections = 2
+max-substitution-jobs = 1
+max-jobs = 1
+http2 = false
+connect-timeout = 60
+stalled-download-timeout = 300
+filetransfer-retry-attempts = 5"
+fi
+export TERMUX_NIX_ENV_BUILD_TIMEOUT="${TERMUX_NIX_ENV_BUILD_TIMEOUT:-2400}"
+export TERMUX_NIX_ENV_TIMEOUT="${TERMUX_NIX_ENV_TIMEOUT:-900}"
+
 arch=$(uname -m)
 sys="${arch}-android"
 EXAMPLES=${M22_EXAMPLES:-$HOME/m22-examples}
@@ -84,7 +96,7 @@ for d in declarative-a declarative-b external-cjson; do
 done
 ok "ejemplos declarativos presentes en $EXAMPLES"
 
-if timeout 600 pkg update > "$work/pkg-update.log" 2>&1; then
+if timeout 1200 pkg update > "$work/pkg-update.log" 2>&1; then
     ok "pkg update (snapshot/flake/registro actuales)"
 else
     bad "pkg update"; tail -n 15 "$work/pkg-update.log" || true; finish
@@ -250,7 +262,7 @@ build_project() { # dir attr outvar pattern label
     local out="" attempt
     for attempt in 1 2 3; do
         : > "$work/out-$label.txt"
-        if timeout -k 15 1800 nix build --no-link --print-out-paths \
+        if timeout -k 15 3600 nix build --no-link --print-out-paths \
                 "path:$dir#$attr" > "$work/out-$label.txt" 2> "$build_log"; then
             out=$(tail -n 1 "$work/out-$label.txt" | tr -d '\r')
             break
@@ -275,22 +287,31 @@ build_project() { # dir attr outvar pattern label
 template_build() { # tpl expected_output label
     local tpl=$1 expected=$2 label=$3 dir="$work/tpl-$1"
     rm -rf "$dir"; mkdir -p "$dir"
-    if ! (cd "$dir" && timeout 180 nix flake init -t "termux#$tpl" \
+    if ! (cd "$dir" && timeout 300 nix flake init -t "termux#$tpl" \
             > "$work/init-$tpl.log" 2>&1) || [ ! -f "$dir/flake.nix" ]; then
         bad "plantilla $tpl: nix flake init falló"
         tail -n 15 "$work/init-$tpl.log" || true
         return 1
     fi
-    if ! (cd "$dir" && timeout 300 nix flake lock > "$work/lock-$tpl.log" 2>&1); then
+    if ! (cd "$dir" && timeout 900 nix flake lock > "$work/lock-$tpl.log" 2>&1); then
         bad "plantilla $tpl: nix flake lock falló"
         tail -n 15 "$work/lock-$tpl.log" || true
         return 1
     fi
-    local out=""
-    if timeout -k 15 1500 nix build --no-link --print-out-paths "path:$dir" \
-            > "$work/out-tpl-$tpl.txt" 2> "$work/build-tpl-$tpl.log"; then
-        out=$(tail -n 1 "$work/out-tpl-$tpl.txt" | tr -d '\r')
-    fi
+    local out="" attempt
+    for attempt in 1 2 3; do
+        if timeout -k 15 3600 nix build --no-link --print-out-paths "path:$dir" \
+                > "$work/out-tpl-$tpl.txt" 2> "$work/build-tpl-$tpl.log"; then
+            out=$(tail -n 1 "$work/out-tpl-$tpl.txt" | tr -d '\r')
+            break
+        fi
+        if [ "$attempt" -lt 3 ] && grep -Eqi 'timed out|Timeout was reached|could not download|cannot build.*network|failed to download|Operation timed out' "$work/build-tpl-$tpl.log"; then
+            echo "aviso: fallo transitorio de red en plantilla $tpl (intento $attempt); reintentando" >&2
+            sleep $((attempt * 10))
+            continue
+        fi
+        break
+    done
     local bin
     case "$tpl" in
         cxx) bin="$out/bin/tp-cxx" ;;
@@ -408,7 +429,7 @@ for pair in "A:$s2z_a" "B:$s2z_b"; do
 done
 
 # nix run/shell/develop/print-dev-env sobre el proyecto A
-if timeout -k 15 300 nix run "path:$proj_a#demo" \
+if timeout -k 15 900 nix run "path:$proj_a#demo" \
         > "$work/nix-run-a.log" 2>&1 \
         && grep -qF "zlibVersion=1.4 roundtrip=ok" "$work/nix-run-a.log"; then
     ok "nix run path:proyectoA#demo ejecuta zlib 1.4"
@@ -416,7 +437,7 @@ else
     bad "nix run proyectoA#demo falló"
     tail -n 15 "$work/nix-run-a.log" 2>/dev/null || true
 fi
-if timeout -k 15 300 nix shell "path:$proj_a#hello" -c hello \
+if timeout -k 15 900 nix shell "path:$proj_a#hello" -c hello \
         > "$work/nix-shell-a.log" 2>&1 \
         && grep -qF "Hello, world!" "$work/nix-shell-a.log"; then
     ok "nix shell path:proyectoA#hello -c hello"
@@ -424,7 +445,7 @@ else
     bad "nix shell proyectoA#hello falló"
     tail -n 15 "$work/nix-shell-a.log" 2>/dev/null || true
 fi
-if timeout -k 15 600 nix develop "path:$proj_a" --command bash -c \
+if timeout -k 15 1800 nix develop "path:$proj_a" --command bash -c \
         'printf "hook=%s cc=%s\n" "${M22_DECL_A:-}" "${CC:-}"' \
         > "$work/devshell-a.log" 2>&1 \
         && grep -q 'hook=1' "$work/devshell-a.log" \
@@ -434,7 +455,7 @@ else
     bad "nix develop proyectoA falló"
     tail -n 20 "$work/devshell-a.log" 2>/dev/null || true
 fi
-if timeout -k 15 180 nix print-dev-env --json "path:$proj_a" \
+if timeout -k 15 600 nix print-dev-env --json "path:$proj_a" \
         > "$work/print-dev-env-a.json" 2> "$work/print-dev-env-a.log" \
         && python3 - "$work/print-dev-env-a.json" <<'PY'
 import json, sys
@@ -453,7 +474,7 @@ else
     bad "nix print-dev-env --json proyectoA falló"
     tail -n 15 "$work/print-dev-env-a.log" 2>/dev/null || true
 fi
-if timeout -k 15 900 nix flake check "path:$proj_a" \
+if timeout -k 15 1800 nix flake check "path:$proj_a" \
         > "$work/flake-check-a.log" 2>&1; then
     ok "nix flake check proyectoA (check demo real ya construido)"
 else
@@ -465,7 +486,7 @@ fi
 cp -r "$proj_a" "$work/update-a"
 sha_a_before=$(sha256sum "$work/update-a/flake.lock" | awk '{print $1}')
 sha_b_before=$(sha256sum "$proj_b/flake.lock" | awk '{print $1}')
-if (cd "$work/update-a" && timeout 300 nix flake lock \
+if (cd "$work/update-a" && timeout 900 nix flake lock \
         --override-input termux "tarball+$M22_OLD_AGG_URL" \
         > "$work/update-a.log" 2>&1); then
     sha_a_after=$(sha256sum "$work/update-a/flake.lock" | awk '{print $1}')
@@ -496,13 +517,13 @@ cat > "$spec_b.json" <<EOF
 EOF
 
 env_ok=1
-if timeout 180 termux-nix env plan --profile a --spec "$spec_a1.json" \
+if timeout 300 termux-nix env plan --profile a --spec "$spec_a1.json" \
         > "$work/plan-a1.log" 2>&1 && grep -q "ADD" "$work/plan-a1.log"; then
     ok "termux-nix env plan (A1) muestra ADD sin aplicar"
 else
     bad "termux-nix env plan (A1) falló"; tail -n 15 "$work/plan-a1.log" || true; env_ok=0
 fi
-if timeout 600 termux-nix env apply --profile a --spec "$spec_a1.json" --yes \
+if timeout 1800 termux-nix env apply --profile a --spec "$spec_a1.json" --yes \
         > "$work/apply-a1.log" 2>&1; then
     ok "termux-nix env apply (A1) aplicado"
 else
@@ -518,7 +539,7 @@ else
     bad "termux-nix env run (A1) falló"; tail -n 15 "$work/env-run-a1.log" 2>/dev/null || true
 fi
 # apply A2 (cambia conjunto y variables) y comprobar generación declarativa
-if timeout 600 termux-nix env apply --profile a --spec "$spec_a2.json" --yes \
+if timeout 1800 termux-nix env apply --profile a --spec "$spec_a2.json" --yes \
         > "$work/apply-a2.log" 2>&1; then
     ok "termux-nix env apply (A2) cambia conjunto/variables"
 else
@@ -541,7 +562,7 @@ else
     bad "termux-nix env show (A2) inesperado"; cat "$work/show-a.json" 2>/dev/null | head -c 300 || true
 fi
 # Perfil B coexistente
-if timeout 600 termux-nix env apply --profile b --spec "$spec_b.json" --yes \
+if timeout 1800 termux-nix env apply --profile b --spec "$spec_b.json" --yes \
         > "$work/apply-b.log" 2>&1 \
         && timeout 120 termux-nix env run --profile b -- sh -c \
             'zdemo; printf "env=%s\n" "$M22_ENV"' \
@@ -569,11 +590,11 @@ fi
 timeout 90 nix profile list --profile "$PROFILE_SHARED" --json \
     > "$work/shared-before.json" 2> /dev/null || echo '{"elements":{}}' > "$work/shared-before.json"
 hello_out=""
-if timeout -k 15 600 nix build --no-link --print-out-paths "path:$proj_a#hello" \
+if timeout -k 15 1800 nix build --no-link --print-out-paths "path:$proj_a#hello" \
         > "$work/out-hello.txt" 2> "$work/build-hello.log"; then
     hello_out=$(tail -n 1 "$work/out-hello.txt" | tr -d '\r')
 fi
-if [ -n "$hello_out" ] && timeout 300 nix profile add --profile "$PROFILE_SHARED" \
+if [ -n "$hello_out" ] && timeout 1800 nix profile add --profile "$PROFILE_SHARED" \
         "$hello_out" > "$work/shared-add.log" 2>&1; then
     if timeout 120 termux-nix env run --profile a -- sh -c \
             'zdemo; printf "still-A2=%s\n" "$M22_ENV"' \
@@ -585,7 +606,7 @@ if [ -n "$hello_out" ] && timeout 300 nix profile add --profile "$PROFILE_SHARED
         bad "entorno S2 A dejó de funcionar tras cambio del perfil compartido"
         tail -n 10 "$work/env-run-a2-shared.log" || true
     fi
-    if timeout 300 nix profile rollback --profile "$PROFILE_SHARED" \
+    if timeout 1200 nix profile rollback --profile "$PROFILE_SHARED" \
             > "$work/shared-rollback.log" 2>&1; then
         timeout 90 nix profile list --profile "$PROFILE_SHARED" --json \
             > "$work/shared-after.json" 2>/dev/null || true
@@ -616,7 +637,7 @@ else
 fi
 
 # GC con perfiles activos, rollback declarativo y ejecución posterior.
-if timeout 1500 nix store gc > "$work/gc.log" 2>&1; then
+if timeout 1800 nix store gc > "$work/gc.log" 2>&1; then
     ok "nix store gc ejecutado"
 else
     bad "nix store gc falló/timeout"; tail -n 20 "$work/gc.log" || true

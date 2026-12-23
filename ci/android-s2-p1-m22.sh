@@ -80,9 +80,9 @@ if [ -z "${NIX_CONFIG:-}" ]; then
 max-substitution-jobs = 1
 max-jobs = 1
 http2 = false
-connect-timeout = 10
-stalled-download-timeout = 30
-filetransfer-retry-attempts = 3"
+connect-timeout = 60
+stalled-download-timeout = 300
+filetransfer-retry-attempts = 5"
 fi
 
 arch=$(uname -m)
@@ -545,7 +545,7 @@ open(out, "w", encoding="utf-8").write(
         .replace("__EXPAT__", expat))
 PY
     ctest_log="$work/ctest-build.log"
-    if timeout 2400 nix build --no-link --print-out-paths \
+    if timeout 7200 nix build --no-link --print-out-paths \
             "path:$proj#lzma-test" "path:$proj#bz2-test" "path:$proj#expat-test" \
             > "$ctest_log" 2>&1; then
         libs_ok=1

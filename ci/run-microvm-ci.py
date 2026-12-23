@@ -4,7 +4,7 @@
 No modifica el checkout pinado: importa su ``run-microvm.py`` y solo ajusta
 la RAM de QEMU (``-m 256M`` por defecto) al valor de ``TERMUX_MICROVM_RAM``.
 El banco de M22 ejecuta builds locales de Nix (termuxpkgs) y el default de
-256 MiB provoca SIGKILL del builder por OOM en el guest; 1 GiB mantiene el
+256 MiB provoca SIGKILL del builder por OOM en el guest; 2 GiB mantiene el
 mismo kernel/init/SELinux/seccomp y permite la prueba funcional aarch64.
 En Android real la memoria la fija el dispositivo; esto es solo del banco.
 
@@ -24,7 +24,7 @@ def main() -> int:
     if not os.path.isfile(runner_path):
         print(f"run-microvm-ci: no existe {runner_path}", file=sys.stderr)
         return 2
-    ram = os.environ.get("TERMUX_MICROVM_RAM", "1024M")
+    ram = os.environ.get("TERMUX_MICROVM_RAM", "2048M")
     if not re.match(r"^[1-9][0-9]*[MG]$", ram):
         print(f"run-microvm-ci: TERMUX_MICROVM_RAM inválido: {ram!r}",
               file=sys.stderr)
