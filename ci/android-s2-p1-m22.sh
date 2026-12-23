@@ -53,6 +53,7 @@ if [ "${S2_IN_LOGIN:-0}" != 1 ]; then
         BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
         S2_M22_ATTRS="${S2_M22_ATTRS:-}" S2_KEEP_WORK="${S2_KEEP_WORK:-0}" \
         NIX_CONFIG="${NIX_CONFIG:-}" \
+        M22_TCG_NIX_CONFIG="${M22_TCG_NIX_CONFIG:-0}" \
         S2_IN_LOGIN=1 "$PREFIX/bin/bash" -l "$SELF"
 fi
 
@@ -76,7 +77,9 @@ mkdir -p "$work" "$work/profiles"
 cleanup() { [ "${S2_KEEP_WORK:-0}" = 1 ] || rm -rf "$work" 2>/dev/null || true; }
 trap cleanup EXIT
 
-if [ -z "${NIX_CONFIG:-}" ]; then
+# Overrides de NIX_CONFIG solo para el MicroVM TCG (el workflow los activa
+# con M22_TCG_NIX_CONFIG=1); AVD/Android real usan el nix.conf distribuido.
+if [ -z "${NIX_CONFIG:-}" ] && [ "${M22_TCG_NIX_CONFIG:-0}" = 1 ]; then
     export NIX_CONFIG="http-connections = 2
 max-substitution-jobs = 1
 max-jobs = 1

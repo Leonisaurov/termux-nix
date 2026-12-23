@@ -59,6 +59,7 @@ if [ "${M22_IN_LOGIN:-0}" != 1 ]; then
         M22_EXPECT_TERMUXPKGS_SHA256="${M22_EXPECT_TERMUXPKGS_SHA256:-}" \
         M22_OLD_AGG_URL="${M22_OLD_AGG_URL:-https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-cc0e26b4ba82f7add2895623db41e4335bb370c78772a5741107229aa91cc24d.tar.gz}" \
         NIX_CONFIG="${NIX_CONFIG:-}" \
+        M22_TCG_NIX_CONFIG="${M22_TCG_NIX_CONFIG:-0}" \
         TERMUX_NIX_ENV_BUILD_TIMEOUT="${TERMUX_NIX_ENV_BUILD_TIMEOUT:-}" \
         TERMUX_NIX_ENV_TIMEOUT="${TERMUX_NIX_ENV_TIMEOUT:-}" \
         M22_IN_LOGIN=1 "$PREFIX/bin/bash" -l "$SELF"
@@ -70,7 +71,9 @@ bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 skip(){ printf 'SKIP: %s\n' "$1"; }
 finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
 
-if [ -z "${NIX_CONFIG:-}" ]; then
+# Overrides de NIX_CONFIG solo para el MicroVM TCG (el workflow los activa
+# con M22_TCG_NIX_CONFIG=1); AVD/Android real usan el nix.conf distribuido.
+if [ -z "${NIX_CONFIG:-}" ] && [ "${M22_TCG_NIX_CONFIG:-0}" = 1 ]; then
     export NIX_CONFIG="http-connections = 2
 max-substitution-jobs = 1
 max-jobs = 1

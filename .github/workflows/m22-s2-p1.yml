@@ -267,6 +267,7 @@ jobs:
             --mode auto --timeout 18000 --network --pty \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
+            --env "M22_TCG_NIX_CONFIG=1" \
             --env "BOOTSTRAP_URL=${BOOTSTRAP_URL_EFF}" \
             --env "BOOTSTRAP_MANIFEST=${BOOTSTRAP_MANIFEST_EFF}" \
             --env "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256_EFF}" \
