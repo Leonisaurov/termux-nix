@@ -310,7 +310,7 @@ jobs:
       - name: Run P0 fresh gate inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
-          TERMUX_MICROVM_RAM: '4096M'
+          TERMUX_MICROVM_RAM: '8192M'
           RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
           RELEASE_REPO: ${{ github.repository }}
           BOOTSTRAP_URL_IN: ${{ inputs.bootstrap_url }}

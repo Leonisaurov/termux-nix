@@ -91,6 +91,7 @@ sys="${arch}-android"
 store="${NIX_STORE_DIR:-$PREFIX/nix/store}"
 [ -d "$store" ] || { bad "store inexistente: $store"; finish; }
 echo "== M22.2 S2 P1 en AVD: uid=$(id -u) arch=$arch"
+echo "guest memoria: $(awk '/^(MemTotal|MemAvailable|SwapTotal):/{printf "%s=%s%s ",$1,$2,$3}' /proc/meminfo)"
 
 if ! timeout 300 pkg update > "$HOME/android-m22-pkg-update.log" 2>&1; then
     bad "pkg update"

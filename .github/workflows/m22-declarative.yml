@@ -238,7 +238,7 @@ jobs:
       - name: Run M22.3/M22.4 declarativo inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
-          TERMUX_MICROVM_RAM: '4096M'
+          TERMUX_MICROVM_RAM: '8192M'
           RELEASE_TAG: ${{ inputs.release_tag || 'v0.4.0-m22-rc1' }}
           RELEASE_REPO: ${{ github.repository }}
           PREFETCH_ENABLED: ${{ steps.bootstrap-prefetch.outputs.enabled }}

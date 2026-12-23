@@ -92,6 +92,7 @@ export HOME="$TERMUX_HOME"
 PROFILE_SHARED="$PREFIX/nix/var/nix/profiles/default"
 
 echo "== M22.3/M22.4 declarativo en Android: arch=$arch sys=$sys"
+echo "guest memoria: $(awk '/^(MemTotal|MemAvailable|SwapTotal):/{printf "%s=%s%s ",$1,$2,$3}' /proc/meminfo)"
 for d in declarative-a declarative-b external-cjson; do
     [ -f "$EXAMPLES/$d/flake.nix" ] && [ -f "$EXAMPLES/$d/flake.lock" ] \
         && [ -f "$EXAMPLES/$d/zdemo.c" -o -f "$EXAMPLES/$d/jsontest.c" ] || {

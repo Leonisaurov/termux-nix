@@ -169,6 +169,7 @@ sys.exit(1)' "$2"
 }
 
 echo "== P0 gate fresco: arch=$(uname -m) uid=$(id -u) HOME=$HOME"
+echo "guest memoria: $(awk '/^(MemTotal|MemAvailable|SwapTotal):/{printf "%s=%s%s ",$1,$2,$3}' /proc/meminfo)"
 if printf '%s' "$P0_FAIL" >/dev/null; then :; fi
 if [ -n "$(ls -A "$LOGS" 2>/dev/null)" ]; then
     echo "AVISO: LOGS no estaba vacío (se conservan logs previos)"

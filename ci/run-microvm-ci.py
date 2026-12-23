@@ -38,6 +38,7 @@ def main() -> int:
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     original = mod.qemu_base
+    print(f"run-microvm-ci: RAM configurada={ram}", flush=True)
 
     def qemu_base_with_ram(image, mode, arch="x86_64"):
         cmd, accel, error = original(image, mode, arch)
