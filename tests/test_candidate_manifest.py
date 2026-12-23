@@ -200,9 +200,10 @@ class CandidateManifestTests(unittest.TestCase):
                        "checkpoint-state.json", "checkpoint-state.json.sig",
                        "flake.tar.gz", "flake.tar.gz.sig",
                        "narinfo-index.tar.gz"):
-            path = self.out / "immutable" / (
-                f"source-termux-x11-x86_64-{entry['snapshot']}-{suffix}")
-            self.assertTrue(path.is_file(), suffix)
+            matches = list((self.out / "immutable").glob(
+                f"source-termux-x11-x86_64-{entry['snapshot']}-*-{suffix}"))
+            self.assertEqual(len(matches), 1, f"{suffix}: {matches}")
+            self.assertTrue(matches[0].is_file(), suffix)
         r = self._run(
             "verify", "--manifest", str(manifest), "--pin", str(pin),
             "--config", str(self.config), "--pubkey", str(self.pub))

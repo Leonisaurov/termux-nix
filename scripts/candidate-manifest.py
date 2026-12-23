@@ -261,7 +261,13 @@ def build_source_entry(rs, src: dict, sid: str, arch: str,
                          pubkey)
 
     out_immutable.mkdir(parents=True, exist_ok=True)
-    prefix = f"source-{sid}-{arch}-{snap}"
+    # El nombre incluye un hash de contenido de la revisión publicada: un
+    # snapshot de fuente puede recibir metadatos actualizados (p.ej. receta
+    # v3 o catálogo re-firmado) conservando su snapshot id lógico; los assets
+    # inmutables previos con el mismo nombre no deben colisionar ni
+    # sobrescribirse con bytes distintos.
+    content_rev = sha256_file(rp_dir / names["catalog"])[:12]
+    prefix = f"source-{sid}-{arch}-{snap}-{content_rev}"
     immutable = {
         "catalog": (prefix + "-catalog.tsv", "catalog"),
         "inventory": (prefix + "-inventory.json", "inventory"),
@@ -523,19 +529,22 @@ def verify_manifest(doc: dict, config: Path, repo: str,
             arts = entry.get("artifacts")
             if not isinstance(arts, dict):
                 raise ManifestError(f"{sid}/{arch}: faltan artefactos")
-            prefix = f"source-{sid}-{arch}-{snap}-"
-            expected_roles = {
-                "catalog": prefix + "catalog.tsv",
-                "inventory": prefix + "inventory.json",
-                "checkpoint_state": prefix + "checkpoint-state.json",
-                "flake": prefix + "flake.tar.gz",
-                "narinfo_index": prefix + "narinfo-index.tar.gz",
+            expected_suffixes = {
+                "catalog": "catalog.tsv",
+                "inventory": "inventory.json",
+                "checkpoint_state": "checkpoint-state.json",
+                "flake": "flake.tar.gz",
+                "narinfo_index": "narinfo-index.tar.gz",
             }
-            for role, asset in expected_roles.items():
+            for role, suffix in expected_suffixes.items():
                 info = arts.get(role)
                 if not isinstance(info, dict):
                     raise ManifestError(f"{sid}/{arch}: falta artefacto {role}")
-                if info.get("asset") != asset:
+                asset = info.get("asset")
+                if not isinstance(asset, str) or not re.fullmatch(
+                        rf"source-{re.escape(sid)}-{re.escape(arch)}-"
+                        rf"{re.escape(snap)}-(?:[0-9a-f]{{12}}-)?"
+                        rf"{re.escape(suffix)}", asset):
                     raise ManifestError(
                         f"{sid}/{arch}: asset de {role} no es inmutable")
                 url = info.get("url")
