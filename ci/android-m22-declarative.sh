@@ -405,6 +405,59 @@ for p in "$s2z_a" "$s2z_b" "$demo_a_pre" "$demo_b_pre" "$demo_c_pre"; do
 done
 [ "$clean" = 1 ] && ok "store limpio para el fixture (outPaths S2/demo ausentes antes de construir)"
 
+# DIAG temporal (se retira tras el diagnostico de signal 9 en builders Nix)
+{
+    echo "== DIAG inicio fecha=$(date -u +%FT%TZ)"
+    echo "-- ulimit -a"; ulimit -a || true
+    echo "-- /proc/self/limits"; cat /proc/self/limits || true
+    echo "-- diff nix.conf (nix/etc vs etc)"; diff -u "$PREFIX/nix/etc/nix.conf" "$PREFIX/etc/nix/nix.conf" || true
+    echo "-- nix/etc/nix.conf"; grep -vE '^[[:space:]]*(#|$)' "$PREFIX/nix/etc/nix.conf" || true
+    echo "-- user config"; ls -la "$HOME/.config/nix" 2>&1 || true; cat "$HOME/.config/nix/nix.conf" 2>/dev/null || true
+    echo "-- env Nix/HOME/TMPDIR"; env | grep -E '^(NIX|HOME|TMPDIR|PREFIX|TERMUX_NIX)' | sort || true
+    echo "-- nix config show"
+    nix config show 2>&1 | grep -E '^(max-jobs|timeout|max-silent-time|max-build-log-size|build-hook|build-users-group|sandbox|filter-syscalls|use-cgroups|cores|keep-failed|auto-optimise-store|substituters|require-sigs|http2|http-connections|stalled-download-timeout|connect-timeout|system|extra-platforms|extra-substituters|pre-build-hook|post-build-hook|build-poll-interval|eval-cache|log-lines)' || true
+} > "$work/diag.txt" 2>&1
+cat "$work/diag.txt"
+
+_time_diag() { python3 -c 'import time; print(f"{time.time():.3f}")' 2>/dev/null || date +%s; }
+_t0=$(_time_diag)
+if timeout -k 15 600 nix build -vvvv --no-link --print-out-paths "path:$proj_a#demo" \
+        > "$work/diag-direct.out" 2> "$work/diag-direct.log"; then
+    _t1=$(_time_diag)
+    echo "DIAG direct build OK duracion=$(python3 -c "print(f'{$_t1-$_t0:.2f}')" 2>/dev/null || echo '?')s"
+    grep -nE "building '|executing builder|using builder args|killing process|builder process|got EOF|finished|success|succeeded" \
+        "$work/diag-direct.log" | tail -n 40 || true
+else
+    rc=$?
+    _t1=$(_time_diag)
+    echo "DIAG direct build FAIL rc=$rc duracion=$(python3 -c "print(f'{$_t1-$_t0:.2f}')" 2>/dev/null || echo '?')s"
+    grep -nE "building '|executing builder|using builder args|killing process|builder process|got EOF|failed due to signal|error:" \
+        "$work/diag-direct.log" | tail -n 80 || true
+    echo "-- tail diag-direct.log"; tail -n 25 "$work/diag-direct.log" || true
+fi
+if NIX_CONF_DIR="$PREFIX/nix/etc" timeout -k 15 600 nix build -vvvv --no-link --print-out-paths "path:$proj_a#demo" \
+        > "$work/diag-confdir.out" 2> "$work/diag-confdir.log"; then
+    echo "DIAG confdir build OK"
+    grep -nE "building '|killing process|failed due to signal|error:" "$work/diag-confdir.log" | tail -n 20 || true
+else
+    echo "DIAG confdir build FAIL rc=$?"
+    grep -nE "building '|killing process|failed due to signal|error:" "$work/diag-confdir.log" | tail -n 30 || true
+fi
+if [ -x "$PREFIX/bin/mkdir" ] && [ -x "$PREFIX/bin/ln" ] && [ -x "$PREFIX/bin/bash" ]; then
+    for _i in 1 2 3; do
+        if timeout -k 15 120 nix build --impure --no-link -vvvv \
+                --expr "builtins.derivation { name = \"diag-tiny-$_i\"; system = \"$sys\"; builder = \"$PREFIX/bin/bash\"; PATH = \"$PREFIX/bin\"; args = [ \"-c\" \"mkdir -p \\\"\$out\\\"; ln -s /etc \\\"\$out/etc\\\"; echo hi > \\\"\$out/x\\\"\" ]; }" \
+                > "$work/diag-tiny-$_i.out" 2> "$work/diag-tiny-$_i.log"; then
+            echo "DIAG tiny $_i OK"
+        else
+            echo "DIAG tiny $_i FAIL rc=$?"
+            grep -nE "killing process|failed due to signal|error:" "$work/diag-tiny-$_i.log" | tail -n 8 || true
+        fi
+    done
+else
+    echo "DIAG tiny omitido: faltan bash/mkdir/ln en $PREFIX/bin"
+fi
+
 demo_a_out=""; demo_b_out=""; demo_c_out=""
 build_project "$proj_a" "demo" demo_a_out "zlibVersion=1.4 roundtrip=ok" "A-demo" "zdemo" || true
 build_project "$proj_b" "demo" demo_b_out "zlibVersion=1.3.2 roundtrip=ok" "B-demo" "zdemo" || true
