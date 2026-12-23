@@ -660,7 +660,7 @@ FLAKE_NIX = '''{
       hiddenDrvPaths = builtins.mapAttrs (p: e:
           let depPaths = map (d: hiddenDrvPaths.${d}) e.deps;
           in builtins.seq (builtins.deepSeq depPaths true)
-               (builtins.toFile (builtins.baseNameOf p) e.content))
+               (builtins.toFile e.name e.content))
         hiddenTable;
       drvPathByDrvName = builtins.listToAttrs (map (a: {
           name = s1Packages.${a}.name;
@@ -1882,7 +1882,11 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         refs = sorted(set(re.findall(r'"(/data/[^"]+\.drv)"', content)))
         for ref in refs:
             resolve_hidden(ref, stack)
-        hidden_drvs[drv_path] = {"content": content, "deps": refs}
+        hidden_drvs[drv_path] = {
+            "name": name + ".drv",
+            "content": content,
+            "deps": refs,
+        }
 
     for name in list(candidates):
         info = candidates[name]["info"]
