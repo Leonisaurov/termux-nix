@@ -549,7 +549,12 @@ jobs:
           fi
           emu_memory=3072
           case "${MODE:-}" in
-            freshp0|p0migrate|s2m22|m22decl|m22bench)
+            m22decl)
+              # Toolchain termuxpkgs + 3 flakes eval/construcción en AVD: 6 GiB
+              # aún mató builders triviales por signal 9; 8 GiB como MicroVM.
+              emu_memory=8192
+              ;;
+            freshp0|p0migrate|s2m22|m22bench)
               # Gates M22 con toolchain/Nix eval en guest: 3 GiB resultó
               # insuficiente de forma intermitente (builder signal 9 por OOM).
               emu_memory=6144
