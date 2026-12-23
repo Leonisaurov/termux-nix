@@ -183,17 +183,11 @@ let
   # mkDerivation, que ya depende de estas derivaciones). Builder = bash del
   # catálogo y PATH solo coreutils; las herramientas pesadas no son necesarias
   # para crear symlinks/wrappers.
-  # `exit $?` final (builtin) evita que bash `-c` reemplace su proceso por la
-  # última herramienta coreutils: coreutils cierra stdout/stderr en su atexit
-  # antes de salir y Nix 2.36 interpreta ese EOF como fin de build y manda
-  # SIGKILL al grupo (NixOS/nix#2176); bajo carga (AVD/TCG) el build falla con
-  # "builder failed due to signal 9". Con bash como proceso final, el EOF llega
-  # dentro de su salida normal y el estado se conserva.
   mkToolchainDerivation = name: script:
     derivation {
       inherit name system;
       builder = bashPath;
-      args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" (script + "\nexit $?") ];
+      args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" script ];
       PATH = coreutilsBin;
       LD_LIBRARY_PATH = runtimeLibPath;
     };

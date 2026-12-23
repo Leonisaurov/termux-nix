@@ -1,0 +1,50 @@
+commit 4541fc1aa901e3067818ea0fb8f9a97d808549f3
+Author: Leonisaurov <leonisaurov@gmail.com>
+Date:   Wed Dec 23 05:49:15 2026 -0600
+
+    fix(termuxpkgs): evita SIGKILL de Nix por EOF prematuro de coreutils (NixOS/nix#2176)
+    
+    Los builders de mkToolchainDerivation usan bash -c y terminaban en ln/mkdir:
+    bash se reemplaza por coreutils, que cierra stdout/stderr en atexit; Nix
+    2.36 interpreta el EOF como fin de build y manda SIGKILL al grupo antes de
+    que el proceso salga (bajo AVD/TCG falla con 'builder failed due to signal 9').
+    Añadir 'exit $?' final mantiene a bash como proceso que sale y conserva el
+    estado. Aplica al termuxpkgs empaquetado en el próximo snapshot/bootstrap.
+
+diff --git a/nix/termuxpkgs/default.nix b/nix/termuxpkgs/default.nix
+index fbf1b68..10bf7b4 100644
+--- a/nix/termuxpkgs/default.nix
++++ b/nix/termuxpkgs/default.nix
+@@ -183,11 +183,17 @@ let
+   # mkDerivation, que ya depende de estas derivaciones). Builder = bash del
+   # catálogo y PATH solo coreutils; las herramientas pesadas no son necesarias
+   # para crear symlinks/wrappers.
++  # `exit $?` final (builtin) evita que bash `-c` reemplace su proceso por la
++  # última herramienta coreutils: coreutils cierra stdout/stderr en su atexit
++  # antes de salir y Nix 2.36 interpreta ese EOF como fin de build y manda
++  # SIGKILL al grupo (NixOS/nix#2176); bajo carga (AVD/TCG) el build falla con
++  # "builder failed due to signal 9". Con bash como proceso final, el EOF llega
++  # dentro de su salida normal y el estado se conserva.
+   mkToolchainDerivation = name: script:
+     derivation {
+       inherit name system;
+       builder = bashPath;
+-      args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" script ];
++      args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" (script + "\nexit $?") ];
+       PATH = coreutilsBin;
+       LD_LIBRARY_PATH = runtimeLibPath;
+     };
+diff --git a/tests/test_termuxpkgs.py b/tests/test_termuxpkgs.py
+index 36cb956..a8045ee 100644
+--- a/tests/test_termuxpkgs.py
++++ b/tests/test_termuxpkgs.py
+@@ -124,6 +124,9 @@ class TermuxpkgsStaticTests(unittest.TestCase):
+             "PATH = coreutilsBin;",
+             "exec \"${clangOut}/bin/clang\"",
+             "exec \"${clangOut}/bin/clang++\"",
++            # Workaround NixOS/nix#2176: bash -c no debe reemplazarse por la
++            # última coreutils (cierra stderr en atexit y Nix manda SIGKILL).
++            '"-c" (script + "\\nexit $?")',
+         ):
+             self.assertIn(token, text, f"default.nix no contiene {token!r}")
+         # Propagación de contexto: outPathOf devuelve p.outPath (con contexto),
