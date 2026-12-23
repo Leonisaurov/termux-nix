@@ -656,6 +656,12 @@ FLAKE_NIX = '''{
           in builtins.seq (builtins.deepSeq depPaths true)
                (builtins.toFile (n + ".drv") e.content))
         extTable;
+      hiddenTable = data.hiddenDrvs or {};
+      hiddenDrvPaths = builtins.mapAttrs (p: e:
+          let depPaths = map (d: hiddenDrvPaths.${d}) e.deps;
+          in builtins.seq (builtins.deepSeq depPaths true)
+               (builtins.toFile (builtins.baseNameOf p) e.content))
+        hiddenTable;
       drvPathByDrvName = builtins.listToAttrs (map (a: {
           name = s1Packages.${a}.name;
           value = s1Packages.${a}.drvPath;
@@ -663,6 +669,7 @@ FLAKE_NIX = '''{
       mkPkg = p:
         let
           depDrvs = map (d: packages.${d}.drvPath) p.deps
+            ++ map (h: hiddenDrvPaths.${h}) (p.hiddenInputs or [])
             ++ map (n: extDrvPaths.${n}) (p.extDeps or []);
           drvPathForced = builtins.seq (builtins.deepSeq depDrvs true)
             (builtins.toFile (p.name + ".drv") p.drvContent);
@@ -1839,9 +1846,44 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     # Una entrada base reutilizada puede contener en su drvContent un
     # inputDrv de una versión histórica de su dependencia que ya no está
     # seleccionada en este snapshot (p.ej. una dependencia reconstruida con
-    # otro drvPath). Nix exige que ese .drv exista al validar el flake; si no
-    # está materializado en el snapshot, se omite fail-closed en vez de
-    # publicar una referencia rota (c-toxcore-static, fcgiwrap, etc.).
+    # otro drvPath). Nix exige que ese .drv exista al validar el flake. Si el
+    # inputDrv histórico existe en el flake base con drvContent y store path
+    # coherentes (builtins.toFile), se materializa como hiddenDrvs (no
+    # expuesto) y se fuerza antes del .drv del paquete; si no, fail-closed.
+    base_drv_map: dict[str, dict] = {}
+    for bentry in old_pkgs.values():
+        if isinstance(bentry, dict) and isinstance(bentry.get("drvPath"), str):
+            base_drv_map[bentry["drvPath"]] = bentry
+    hidden_drvs: dict[str, dict] = {}
+
+    def resolve_hidden(drv_path: str, stack: set[str]) -> None:
+        if drv_path in hidden_drvs:
+            return
+        if drv_path in stack:
+            raise SystemExit(f"ciclo hiddenDrvs en {drv_path}")
+        bentry = base_drv_map.get(drv_path)
+        if not isinstance(bentry, dict):
+            raise SystemExit(
+                f"inputDrv histórico {drv_path} ausente del flake base")
+        content = bentry.get("drvContent")
+        name = bentry.get("name")
+        if not isinstance(content, str) or not content.startswith("Derive(") \
+                or not isinstance(name, str) or not name:
+            raise SystemExit(
+                f"entrada base sin drvContent/name válido para {drv_path}")
+        calc = make_store_path(
+            "text", "sha256:" + sha256_hex(content.encode()), name + ".drv")
+        if calc != drv_path:
+            raise SystemExit(
+                f"drvPath histórico no reproducible con toFile: "
+                f"{drv_path} != {calc}")
+        stack = set(stack)
+        stack.add(drv_path)
+        refs = sorted(set(re.findall(r'"(/data/[^"]+\.drv)"', content)))
+        for ref in refs:
+            resolve_hidden(ref, stack)
+        hidden_drvs[drv_path] = {"content": content, "deps": refs}
+
     for name in list(candidates):
         info = candidates[name]["info"]
         refs = re.findall(r'"(/data/[^"]+\.drv)"',
@@ -1852,10 +1894,14 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         }
         missing_refs = sorted({r for r in refs if r not in allowed})
         if missing_refs:
-            skipped[name] = (
-                "drvContent referencia inputDrv no seleccionado en el "
-                "snapshot: " + ", ".join(missing_refs[:3]))
-            del candidates[name]
+            try:
+                for ref in missing_refs:
+                    resolve_hidden(ref, set())
+            except SystemExit as exc:
+                skipped[name] = f"inputDrv histórico no materializable: {exc}"
+                del candidates[name]
+                continue
+            candidates[name]["hidden_inputs"] = missing_refs
     changed = True
     while changed:
         changed = False
@@ -1907,6 +1953,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "deps": c["deps"],
             "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
         }
+        if c.get("hidden_inputs"):
+            exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
     for name in sorted(autonomy_entries):
         if name not in built and name not in packages:
             autonomy_ignored.setdefault(
@@ -2043,6 +2091,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
     }
+    if hidden_drvs:
+        catalog_data["hiddenDrvs"] = hidden_drvs
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
     with (out_dir / "packages.tsv").open("w", encoding="utf-8") as fh:
