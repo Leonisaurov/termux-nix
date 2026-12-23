@@ -179,7 +179,7 @@ phase_a_install() {
         fi
     fi
 
-    local artifact_for_prepare manifest_for_prepare
+    local artifact_for_prepare manifest_for_prepare prep_sha=''
     case "$artifact_url" in
         http://*|https://*)
             echo "-- descargando $artifact_url"
@@ -235,11 +235,13 @@ phase_a_install() {
                 bad "descarga firma del manifiesto (${manifest_url}.sig)"
                 return 1
             fi
-            # Flujo normal del usuario: prepare con URL y manifiesto remotos
-            # (el bootstrap verifica la firma del manifiesto con la clave de
-            # metadatos embarcada y el sha256 que declara).
-            artifact_for_prepare=$artifact_url
-            manifest_for_prepare=$manifest_url
+            # Ya descargados y verificados aquí: pasar los ficheros locales
+            # a prepare evita una segunda descarga idéntica dentro del guest.
+            # prepare sigue verificando la firma del manifiesto con la clave
+            # embarcada y el sha256 (--sha256) antes de extraer.
+            artifact_for_prepare="$dl/$tarname"
+            manifest_for_prepare="$dl/$tarname.json"
+            prep_sha=$check_sha
             ;;
         *)
             if [ ! -f "$artifact_url" ]; then
@@ -266,14 +268,16 @@ phase_a_install() {
             fi
             artifact_for_prepare=$artifact_url
             manifest_for_prepare=$manifest_url
+            prep_sha=$sha_expected
             ;;
     esac
 
     echo "== termux-nix-bootstrap prepare --artifact $artifact_for_prepare --manifest $manifest_for_prepare"
     local prep_t=${P0_PREPARE_TIMEOUT:-5400} inst_t=${P0_INSTALL_TIMEOUT:-7200}
+    local prep_args=(prepare --artifact "$artifact_for_prepare" --manifest "$manifest_for_prepare")
+    [ -z "$prep_sha" ] || prep_args+=(--sha256 "$prep_sha")
     local t0=$SECONDS elapsed rc=0
-    timeout "$prep_t" "$script" prepare --artifact "$artifact_for_prepare" \
-            --manifest "$manifest_for_prepare" || rc=$?
+    timeout "$prep_t" "$script" "${prep_args[@]}" || rc=$?
     elapsed=$((SECONDS - t0))
     if [ "$rc" -eq 0 ]; then
         ok "bootstrap prepare (firma y sha256 verificados, ${elapsed}s)"

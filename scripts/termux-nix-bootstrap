@@ -135,19 +135,40 @@ require_structure() {
 }
 
 check_links() { # ningún enlace debe apuntar al prefijo temporal ni al destino
-    local dir=$1 bad=0 link target root
-    while IFS= read -r link; do
-        target=$(readlink "$link") || continue
-        for root in "$dir" "$DEST"; do
-            [ -n "$root" ] || continue
-            case "$target" in
-                "$root"/*)
-                    printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
-                    bad=1
-                    ;;
-            esac
-        done
-    done < <(find "$dir" -type l 2>/dev/null)
+    local dir=$1 bad=0 link target root pat links
+    for root in "$dir" "$DEST"; do
+        [ -n "$root" ] || continue
+        # find -lname lee el destino del enlace dentro de find (sin lanzar un
+        # readlink por cada enlace: bajo emulación TCG esto ahorra decenas de
+        # minutos en un store con miles de enlaces). Escapamos los
+        # metacaracteres glob del prefijo para mantener la semántica literal
+        # de `case "$target" in "$root"/*)`.
+        pat=$root
+        pat=${pat//\\/\\\\}
+        pat=${pat//\*/\\*}
+        pat=${pat//\?/\\?}
+        pat=${pat//\[/\\[}
+        pat=${pat//\]/\\]}
+        if links=$(find "$dir" -type l -lname "$pat/*" -print 2>/dev/null); then
+            while IFS= read -r link; do
+                [ -n "$link" ] || continue
+                target=$(readlink "$link" 2>/dev/null) || target='?'
+                printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
+                bad=1
+            done <<< "$links"
+        else
+            # Fallback portable si find no implementa -lname.
+            while IFS= read -r link; do
+                target=$(readlink "$link" 2>/dev/null) || continue
+                case "$target" in
+                    "$root"/*)
+                        printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
+                        bad=1
+                        ;;
+                esac
+            done < <(find "$dir" -type l 2>/dev/null)
+        fi
+    done
     [ "$bad" -eq 0 ] || die "hay enlaces al prefijo temporal ($dir); el bootstrap no es válido para el swap"
 }
 
