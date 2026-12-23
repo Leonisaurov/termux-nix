@@ -69,7 +69,65 @@ FAIL=0
 ok()  { printf 'PASS: %s\n' "$1"; }
 bad() { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 skip(){ printf 'SKIP: %s\n' "$1"; }
-finish() { printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
+_nix2176_summary() {
+    if [ -n "${NIX2176_RETRY_LOG:-}" ] && [ -s "$NIX2176_RETRY_LOG" ]; then
+        local n=0 l
+        while IFS= read -r l; do [ -n "$l" ] && n=$((n + 1)); done < "$NIX2176_RETRY_LOG"
+        printf 'AVISO: NixOS/nix#2176 reintentos harness=%s (limite conocido Nix 2.36 upstream)\n' "$n"
+        while IFS= read -r l; do printf 'AVISO-NIX2176: %s\n' "$l"; done < "$NIX2176_RETRY_LOG"
+    fi
+}
+finish() { _nix2176_summary; printf 'RESULTADO: FAILS=%s\n' "$FAIL"; exit "$FAIL"; }
+
+# Mitigacion de harness para NixOS/nix#2176 (Nix 2.36): un builder `bash -c
+# '...; ln -s ...'` puede ser reemplazado por coreutils, que cierra
+# stdout/stderr en atexit; Nix ve EOF y manda SIGKILL al grupo antes de que el
+# proceso termine. Bajo carga (AVD/TCG) falla con `builder failed due to
+# signal 9`. El wrapper reintenta SOLO ese error textual (max 5), registra cada
+# reintento en el log y conserva todas las comprobaciones funcionales/firma.
+setup_nix_retry_2176() {
+    local dir=$1 attempts=${2:-5} real
+    real=$(command -v nix 2>/dev/null || true)
+    [ -n "$real" ] || return 0
+    mkdir -p "$dir" || return 0
+    cat > "$dir/nix" <<EOF
+#!/data/data/com.termux/files/usr/bin/bash
+_real="$real"
+_attempts=$attempts
+_attempt=1
+while :; do
+    _tmp="\${TMPDIR:-/data/data/com.termux/files/usr/tmp}"
+    _err="\$_tmp/nix2176.\$\$.\$_attempt"
+    "\$_real" "\$@" 2>"\$_err"
+    _rc=\$?
+    cat "\$_err" >&2
+    if [ \$_rc -eq 0 ]; then rm -f "\$_err"; exit 0; fi
+    if [ \$_attempt -lt \$_attempts ] \
+            && grep -q "builder failed due to signal 9 (Killed)" "\$_err" \
+            && grep -Eq "Cannot build '/[^']*termuxpkgs-(sysroot|resource-dir|cc-wrapper)\\.drv'" "\$_err"; then
+        _drv=\$(grep -Eo "[^']*termuxpkgs-(sysroot|resource-dir|cc-wrapper)\\.drv" "\$_err" | head -n1)
+        _msg="AVISO: NixOS/nix#2176 builder signal 9 (intento \$_attempt/\$_attempts; \${_drv:-drv}); reintentando"
+        printf '%s\\n' "\$_msg" >&2
+        if [ -n "\${NIX2176_RETRY_LOG:-}" ]; then
+            printf '%s %s\\n' "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" "\$_msg" >> "\$NIX2176_RETRY_LOG" 2>/dev/null || true
+        fi
+        rm -f "\$_err"
+        _attempt=\$((_attempt + 1))
+        sleep 1
+        continue
+    fi
+    rm -f "\$_err"
+    exit \$_rc
+done
+EOF
+    chmod 755 "$dir/nix" || return 0
+    case ":$PATH:" in
+        *":$dir:"*) ;;
+        *) PATH="$dir:$PATH"; export PATH ;;
+    esac
+    export NIX2176_RETRY_LOG="${NIX2176_RETRY_LOG:-$HOME/.nix2176-retry.log}"
+    : > "$NIX2176_RETRY_LOG" 2>/dev/null || true
+}
 
 # Overrides de NIX_CONFIG solo para el MicroVM TCG (el workflow los activa
 # con M22_TCG_NIX_CONFIG=1); AVD/Android real usan el nix.conf distribuido.
@@ -92,6 +150,7 @@ work="$HOME/android-m22-declarative-work"
 run_home="$work/run-home"; run_tmp="$work/run-tmp"
 rm -rf "$work"; mkdir -p "$work" "$run_home" "$run_tmp"
 export HOME="$TERMUX_HOME"
+setup_nix_retry_2176 "$work/nix-retry" 5
 PROFILE_SHARED="$PREFIX/nix/var/nix/profiles/default"
 
 echo "== M22.3/M22.4 declarativo en Android: arch=$arch sys=$sys"
@@ -270,7 +329,6 @@ build_project() { # dir attr outvar pattern label
     for attempt in 1 2 3; do
         : > "$work/out-$label.txt"
         if timeout -k 15 3600 nix build --no-link --print-out-paths \
-                --option timeout 0 --option max-silent-time 0 \
                 "path:$dir#$attr" > "$work/out-$label.txt" 2> "$build_log"; then
             out=$(tail -n 1 "$work/out-$label.txt" | tr -d '\r')
             break
@@ -309,7 +367,6 @@ template_build() { # tpl expected_output label
     local out="" attempt
     for attempt in 1 2 3; do
         if timeout -k 15 3600 nix build --no-link --print-out-paths \
-                --option timeout 0 --option max-silent-time 0 \
                 "path:$dir" > "$work/out-tpl-$tpl.txt" 2> "$work/build-tpl-$tpl.log"; then
             out=$(tail -n 1 "$work/out-tpl-$tpl.txt" | tr -d '\r')
             break
@@ -404,59 +461,6 @@ for p in "$s2z_a" "$s2z_b" "$demo_a_pre" "$demo_b_pre" "$demo_c_pre"; do
     fi
 done
 [ "$clean" = 1 ] && ok "store limpio para el fixture (outPaths S2/demo ausentes antes de construir)"
-
-# DIAG temporal (se retira tras el diagnostico de signal 9 en builders Nix)
-{
-    echo "== DIAG inicio fecha=$(date -u +%FT%TZ)"
-    echo "-- ulimit -a"; ulimit -a || true
-    echo "-- /proc/self/limits"; cat /proc/self/limits || true
-    echo "-- diff nix.conf (nix/etc vs etc)"; diff -u "$PREFIX/nix/etc/nix.conf" "$PREFIX/etc/nix/nix.conf" || true
-    echo "-- nix/etc/nix.conf"; grep -vE '^[[:space:]]*(#|$)' "$PREFIX/nix/etc/nix.conf" || true
-    echo "-- user config"; ls -la "$HOME/.config/nix" 2>&1 || true; cat "$HOME/.config/nix/nix.conf" 2>/dev/null || true
-    echo "-- env Nix/HOME/TMPDIR"; env | grep -E '^(NIX|HOME|TMPDIR|PREFIX|TERMUX_NIX)' | sort || true
-    echo "-- nix config show"
-    nix config show 2>&1 | grep -E '^(max-jobs|timeout|max-silent-time|max-build-log-size|build-hook|build-users-group|sandbox|filter-syscalls|use-cgroups|cores|keep-failed|auto-optimise-store|substituters|require-sigs|http2|http-connections|stalled-download-timeout|connect-timeout|system|extra-platforms|extra-substituters|pre-build-hook|post-build-hook|build-poll-interval|eval-cache|log-lines)' || true
-} > "$work/diag.txt" 2>&1
-cat "$work/diag.txt"
-
-_time_diag() { python3 -c 'import time; print(f"{time.time():.3f}")' 2>/dev/null || date +%s; }
-_t0=$(_time_diag)
-if timeout -k 15 600 nix build -vvvv --no-link --print-out-paths "path:$proj_a#demo" \
-        > "$work/diag-direct.out" 2> "$work/diag-direct.log"; then
-    _t1=$(_time_diag)
-    echo "DIAG direct build OK duracion=$(python3 -c "print(f'{$_t1-$_t0:.2f}')" 2>/dev/null || echo '?')s"
-    grep -nE "building '|executing builder|using builder args|killing process|builder process|got EOF|finished|success|succeeded" \
-        "$work/diag-direct.log" | tail -n 40 || true
-else
-    rc=$?
-    _t1=$(_time_diag)
-    echo "DIAG direct build FAIL rc=$rc duracion=$(python3 -c "print(f'{$_t1-$_t0:.2f}')" 2>/dev/null || echo '?')s"
-    grep -nE "building '|executing builder|using builder args|killing process|builder process|got EOF|failed due to signal|error:" \
-        "$work/diag-direct.log" | tail -n 80 || true
-    echo "-- tail diag-direct.log"; tail -n 25 "$work/diag-direct.log" || true
-fi
-if NIX_CONF_DIR="$PREFIX/nix/etc" timeout -k 15 600 nix build -vvvv --no-link --print-out-paths "path:$proj_a#demo" \
-        > "$work/diag-confdir.out" 2> "$work/diag-confdir.log"; then
-    echo "DIAG confdir build OK"
-    grep -nE "building '|killing process|failed due to signal|error:" "$work/diag-confdir.log" | tail -n 20 || true
-else
-    echo "DIAG confdir build FAIL rc=$?"
-    grep -nE "building '|killing process|failed due to signal|error:" "$work/diag-confdir.log" | tail -n 30 || true
-fi
-if [ -x "$PREFIX/bin/mkdir" ] && [ -x "$PREFIX/bin/ln" ] && [ -x "$PREFIX/bin/bash" ]; then
-    for _i in 1 2 3; do
-        if timeout -k 15 120 nix build --impure --no-link -vvvv \
-                --expr "builtins.derivation { name = \"diag-tiny-$_i\"; system = \"$sys\"; builder = \"$PREFIX/bin/bash\"; PATH = \"$PREFIX/bin\"; args = [ \"-c\" \"mkdir -p \\\"\$out\\\"; ln -s /etc \\\"\$out/etc\\\"; echo hi > \\\"\$out/x\\\"\" ]; }" \
-                > "$work/diag-tiny-$_i.out" 2> "$work/diag-tiny-$_i.log"; then
-            echo "DIAG tiny $_i OK"
-        else
-            echo "DIAG tiny $_i FAIL rc=$?"
-            grep -nE "killing process|failed due to signal|error:" "$work/diag-tiny-$_i.log" | tail -n 8 || true
-        fi
-    done
-else
-    echo "DIAG tiny omitido: faltan bash/mkdir/ln en $PREFIX/bin"
-fi
 
 demo_a_out=""; demo_b_out=""; demo_c_out=""
 build_project "$proj_a" "demo" demo_a_out "zlibVersion=1.4 roundtrip=ok" "A-demo" "zdemo" || true

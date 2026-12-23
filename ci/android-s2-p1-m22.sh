@@ -63,6 +63,7 @@ ok()   { printf 'PASS: %s\n' "$1"; }
 bad()  { printf 'FAIL: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 skip() { printf 'SKIP: %s\n' "$1"; FAIL=$((FAIL + 1)); }
 finish() {
+    _nix2176_summary
     if [ "$PARTIAL" = 1 ]; then
         printf 'RESULTADO: FAILS=%s (PARCIAL)\n' "$FAIL"
     else
@@ -70,10 +71,66 @@ finish() {
     fi
     exit "$FAIL"
 }
+_nix2176_summary() {
+    if [ -n "${NIX2176_RETRY_LOG:-}" ] && [ -s "$NIX2176_RETRY_LOG" ]; then
+        local n=0 l
+        while IFS= read -r l; do [ -n "$l" ] && n=$((n + 1)); done < "$NIX2176_RETRY_LOG"
+        printf 'AVISO: NixOS/nix#2176 reintentos harness=%s (limite conocido Nix 2.36 upstream)\n' "$n"
+        while IFS= read -r l; do printf 'AVISO-NIX2176: %s\n' "$l"; done < "$NIX2176_RETRY_LOG"
+    fi
+}
+
+# Mitigacion de harness para NixOS/nix#2176 (Nix 2.36): builder `bash -c
+# '...; coreutils'` puede recibir SIGKILL de Nix tras EOF prematuro de
+# coreutils; se reintenta SOLO ese error textual (max 5), registrandolo.
+setup_nix_retry_2176() {
+    local dir=$1 attempts=${2:-5} real
+    real=$(command -v nix 2>/dev/null || true)
+    [ -n "$real" ] || return 0
+    mkdir -p "$dir" || return 0
+    cat > "$dir/nix" <<EOF
+#!/data/data/com.termux/files/usr/bin/bash
+_real="$real"
+_attempts=$attempts
+_attempt=1
+while :; do
+    _tmp="\${TMPDIR:-/data/data/com.termux/files/usr/tmp}"
+    _err="\$_tmp/nix2176.\$\$.\$_attempt"
+    "\$_real" "\$@" 2>"\$_err"
+    _rc=\$?
+    cat "\$_err" >&2
+    if [ \$_rc -eq 0 ]; then rm -f "\$_err"; exit 0; fi
+    if [ \$_attempt -lt \$_attempts ] \
+            && grep -q "builder failed due to signal 9 (Killed)" "\$_err" \
+            && grep -Eq "Cannot build '/[^']*termuxpkgs-(sysroot|resource-dir|cc-wrapper)\\.drv'" "\$_err"; then
+        _drv=\$(grep -Eo "[^']*termuxpkgs-(sysroot|resource-dir|cc-wrapper)\\.drv" "\$_err" | head -n1)
+        _msg="AVISO: NixOS/nix#2176 builder signal 9 (intento \$_attempt/\$_attempts; \${_drv:-drv}); reintentando"
+        printf '%s\\n' "\$_msg" >&2
+        if [ -n "\${NIX2176_RETRY_LOG:-}" ]; then
+            printf '%s %s\\n' "\$(date -u +%Y-%m-%dT%H:%M:%SZ)" "\$_msg" >> "\$NIX2176_RETRY_LOG" 2>/dev/null || true
+        fi
+        rm -f "\$_err"
+        _attempt=\$((_attempt + 1))
+        sleep 1
+        continue
+    fi
+    rm -f "\$_err"
+    exit \$_rc
+done
+EOF
+    chmod 755 "$dir/nix" || return 0
+    case ":$PATH:" in
+        *":$dir:"*) ;;
+        *) PATH="$dir:$PATH"; export PATH ;;
+    esac
+    export NIX2176_RETRY_LOG="${NIX2176_RETRY_LOG:-$HOME/.nix2176-retry.log}"
+    : > "$NIX2176_RETRY_LOG" 2>/dev/null || true
+}
 
 work="$HOME/android-s2-m22-work"
 rm -rf "$work" 2>/dev/null || true
 mkdir -p "$work" "$work/profiles"
+setup_nix_retry_2176 "$work/nix-retry" 5
 cleanup() { [ "${S2_KEEP_WORK:-0}" = 1 ] || rm -rf "$work" 2>/dev/null || true; }
 trap cleanup EXIT
 
