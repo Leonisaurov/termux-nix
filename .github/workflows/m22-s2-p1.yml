@@ -172,11 +172,51 @@ jobs:
           set -euo pipefail
           python3 termux-nix/ci/materialize-microvm-system.py "$HOME/.termux-runtime/envs/aarch64/m22-s2-base/rootfs"
 
+      - name: Prefetch signed bootstrap into /system (host cache)
+        id: bootstrap-prefetch
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
+          RELEASE_REPO: ${{ inputs.release_repo || 'Leonisaurov/termux-nix' }}
+          BOOTSTRAP_URL_IN: ''
+          BOOTSTRAP_SHA256_IN: ''
+        run: |
+          set -euo pipefail
+          if [ -n "${BOOTSTRAP_URL_IN:-}" ]; then
+            echo "prefetch omitido: BOOTSTRAP_URL alternativo del usuario"
+            echo "enabled=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          base="https://github.com/${RELEASE_REPO}/releases/download/${RELEASE_TAG}"
+          p="$RUNNER_TEMP/bootstrap-prefetch"
+          rm -rf "$p"; mkdir -p "$p"
+          for name in bootstrap-aarch64.tar.gz bootstrap-aarch64.tar.gz.sha256 \
+                      bootstrap-aarch64.tar.gz.json bootstrap-aarch64.tar.gz.json.sig; do
+            curl -fsSL --retry 5 --connect-timeout 20 -o "$p/$name" "$base/$name"
+          done
+          got=$(sha256sum "$p/bootstrap-aarch64.tar.gz" | awk '{print $1}')
+          want=$(awk '{print $1; exit}' "$p/bootstrap-aarch64.tar.gz.sha256")
+          [ -n "$want" ] && [ "$got" = "$want" ]
+          if [ -n "${BOOTSTRAP_SHA256_IN:-}" ]; then
+            [ "$got" = "$BOOTSTRAP_SHA256_IN" ]
+          fi
+          echo "prefetch bootstrap verificado sha256=$got"
+          echo "enabled=1" >> "$GITHUB_OUTPUT"
+          echo "sha256=$got" >> "$GITHUB_OUTPUT"
+
       - name: Build labeled aarch64 rootfs image (base Termux + S2 P1 scripts)
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
+          prefetch_args=()
+          p="$RUNNER_TEMP/bootstrap-prefetch"
+          if [ -f "$p/bootstrap-aarch64.tar.gz" ]; then
+            prefetch_args+=(
+              --extra "$p/bootstrap-aarch64.tar.gz:/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz"
+              --extra "$p/bootstrap-aarch64.tar.gz.json:/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz.json"
+              --extra "$p/bootstrap-aarch64.tar.gz.json.sig:/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz.json.sig"
+            )
+          fi
           python3 proot-termux/termux-runtime/microvm/build-rootfs-image.py \
             --rootfs "$HOME/.termux-runtime/envs/aarch64/m22-s2-base/rootfs" \
             --out "$RUNNER_TEMP/m22-rootfs.img" \
@@ -187,22 +227,37 @@ jobs:
             --size-mb 3072 \
             --extra "$PWD/termux-nix/ci/android-s2-p1-m22.sh:/data/data/com.termux/files/usr/bin/android-s2-p1-m22.sh" \
             --extra "$PWD/termux-nix/ci/android-full.sh:/data/data/com.termux/files/usr/bin/android-full.sh" \
-            --extra "$PWD/termux-nix/scripts/classify-autonomy.py:/data/data/com.termux/files/usr/bin/classify-autonomy.py"
+            --extra "$PWD/termux-nix/scripts/classify-autonomy.py:/data/data/com.termux/files/usr/bin/classify-autonomy.py" \
+            "${prefetch_args[@]}"
       - name: Run M22.2 S2 P1 inside enforcing aarch64 microVM
         env:
           TMPDIR: ${{ runner.temp }}
           RELEASE_TAG: ${{ inputs.release_tag || 'v0.3.1-m21-rc4' }}
           RELEASE_REPO: ${{ inputs.release_repo || 'Leonisaurov/termux-nix' }}
           ATTRS: ${{ inputs.attrs }}
+          PREFETCH_ENABLED: ${{ steps.bootstrap-prefetch.outputs.enabled }}
+          PREFETCH_SHA256: ${{ steps.bootstrap-prefetch.outputs.sha256 }}
         run: |
           set -uo pipefail
           set +e
+          if [ "${PREFETCH_ENABLED:-0}" = 1 ]; then
+            BOOTSTRAP_URL_EFF=/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz
+            BOOTSTRAP_MANIFEST_EFF=/system/etc/trvm-prefetch/bootstrap-aarch64.tar.gz.json
+            BOOTSTRAP_SHA256_EFF="${PREFETCH_SHA256}"
+          else
+            BOOTSTRAP_URL_EFF=""
+            BOOTSTRAP_MANIFEST_EFF=""
+            BOOTSTRAP_SHA256_EFF=""
+          fi
           python3 termux-nix/ci/run-microvm-ci.py proot-termux/termux-runtime/microvm/run-microvm.py \
             --image "$RUNNER_TEMP/microvm-image" --arch aarch64 \
             --rootfs-image "$RUNNER_TEMP/m22-rootfs.img" \
             --mode auto --timeout 18000 --network --pty \
             --env "RELEASE_TAG=${RELEASE_TAG}" \
             --env "RELEASE_REPO=${RELEASE_REPO}" \
+            --env "BOOTSTRAP_URL=${BOOTSTRAP_URL_EFF}" \
+            --env "BOOTSTRAP_MANIFEST=${BOOTSTRAP_MANIFEST_EFF}" \
+            --env "BOOTSTRAP_SHA256=${BOOTSTRAP_SHA256_EFF}" \
             --env "S2_M22_ATTRS=${ATTRS}" \
             --env "TERMUX_HOME=/data/data/com.termux/files/home" \
             --env "HOME=/data/data/com.termux/files/home" \

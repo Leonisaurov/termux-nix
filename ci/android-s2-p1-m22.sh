@@ -52,6 +52,7 @@ if [ "${S2_IN_LOGIN:-0}" != 1 ]; then
         BOOTSTRAP_URL="${BOOTSTRAP_URL:-}" BOOTSTRAP_MANIFEST="${BOOTSTRAP_MANIFEST:-}" \
         BOOTSTRAP_SHA256="${BOOTSTRAP_SHA256:-}" \
         S2_M22_ATTRS="${S2_M22_ATTRS:-}" S2_KEEP_WORK="${S2_KEEP_WORK:-0}" \
+        NIX_CONFIG="${NIX_CONFIG:-}" \
         S2_IN_LOGIN=1 "$PREFIX/bin/bash" -l "$SELF"
 fi
 

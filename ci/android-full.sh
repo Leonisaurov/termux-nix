@@ -266,8 +266,23 @@ phase_a_install() {
                     return 1
                 fi
             fi
-            artifact_for_prepare=$artifact_url
-            manifest_for_prepare=$manifest_url
+            # Materializar copias locales en $dl (P0 las exige ahí para la
+            # reinstalación fresca); prepare trabaja sobre las copias
+            # verificadas y no hay descarga duplicada.
+            if [ "$artifact_url" != "$dl/$tarname" ]; then
+                cp -f -- "$artifact_url" "$dl/$tarname" \
+                    || { bad "no se pudo copiar el artefacto local al HOME"; return 1; }
+            fi
+            if [ "$manifest_url" != "$dl/$tarname.json" ]; then
+                cp -f -- "$manifest_url" "$dl/$tarname.json" \
+                    || { bad "no se pudo copiar el manifiesto local al HOME"; return 1; }
+            fi
+            if [ "${manifest_url}.sig" != "$dl/$tarname.json.sig" ]; then
+                cp -f -- "${manifest_url}.sig" "$dl/$tarname.json.sig" \
+                    || { bad "no se pudo copiar la firma local al HOME"; return 1; }
+            fi
+            artifact_for_prepare="$dl/$tarname"
+            manifest_for_prepare="$dl/$tarname.json"
             prep_sha=$sha_expected
             ;;
     esac
