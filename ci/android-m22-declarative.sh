@@ -270,6 +270,7 @@ build_project() { # dir attr outvar pattern label
     for attempt in 1 2 3; do
         : > "$work/out-$label.txt"
         if timeout -k 15 3600 nix build --no-link --print-out-paths \
+                --option timeout 0 --option max-silent-time 0 \
                 "path:$dir#$attr" > "$work/out-$label.txt" 2> "$build_log"; then
             out=$(tail -n 1 "$work/out-$label.txt" | tr -d '\r')
             break
@@ -307,8 +308,9 @@ template_build() { # tpl expected_output label
     fi
     local out="" attempt
     for attempt in 1 2 3; do
-        if timeout -k 15 3600 nix build --no-link --print-out-paths "path:$dir" \
-                > "$work/out-tpl-$tpl.txt" 2> "$work/build-tpl-$tpl.log"; then
+        if timeout -k 15 3600 nix build --no-link --print-out-paths \
+                --option timeout 0 --option max-silent-time 0 \
+                "path:$dir" > "$work/out-tpl-$tpl.txt" 2> "$work/build-tpl-$tpl.log"; then
             out=$(tail -n 1 "$work/out-tpl-$tpl.txt" | tr -d '\r')
             break
         fi
