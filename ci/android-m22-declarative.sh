@@ -609,7 +609,10 @@ if [ -n "$hello_out" ] && timeout 1800 nix profile add --profile "$PROFILE_SHARE
         bad "entorno S2 A dejó de funcionar tras cambio del perfil compartido"
         tail -n 10 "$work/env-run-a2-shared.log" || true
     fi
-    if timeout 1200 nix profile rollback --profile "$PROFILE_SHARED" \
+    # Bajo TCG la activación tras rollback puede incluir el reintento de
+    # mantenimiento heredado (timeout interno 600 s) más el enlazado del
+    # perfil; 1200 s resultó insuficiente en MicroVM (no en AVD/KVM).
+    if timeout 3000 nix profile rollback --profile "$PROFILE_SHARED" \
             > "$work/shared-rollback.log" 2>&1; then
         timeout 90 nix profile list --profile "$PROFILE_SHARED" --json \
             > "$work/shared-after.json" 2>/dev/null || true
