@@ -79,10 +79,19 @@ jobs:
             fi
           fi
           src_json=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$SOURCE")
-          src_commit=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_commitish"])')
+          src_tag=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')
           src_pre=$(printf '%s' "$src_json" | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["prerelease"]).lower())')
+          [ "$src_tag" = "$SOURCE" ] || {
+            echo "FAIL: tag_name del release origen ($src_tag) != $SOURCE" >&2
+            exit 1
+          }
+          # El commit de origen es el del tag $SOURCE. target_commitish de la
+          # API puede ser un nombre de rama (p. ej. "main") si el release se
+          # creó sin --target, aunque el tag apunte a un commit concreto.
+          git fetch --tags --force origin >/dev/null 2>&1 || true
+          src_commit=$(git rev-parse --verify "refs/tags/$SOURCE^{commit}")
           [ "$src_commit" = "$COMMIT" ] || {
-            echo "FAIL: target_commit=$COMMIT no coincide con $SOURCE ($src_commit)" >&2
+            echo "FAIL: target_commit=$COMMIT no coincide con el commit del tag $SOURCE ($src_commit)" >&2
             exit 1
           }
           [ "$src_pre" = "true" ] || { echo "FAIL: $SOURCE no es prerelease" >&2; exit 1; }
@@ -162,7 +171,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$GITHUB_REPOSITORY" "$SOURCE" "$TARGET" <<'PY'
-          import json, subprocess, sys
+          import json, os, subprocess, sys
           repo, source, target = sys.argv[1:]
           def api(path):
               out = subprocess.check_output(["gh", "api", path], text=True)
@@ -170,16 +179,24 @@ jobs:
           src = api(f"repos/{repo}/releases/tags/{source}")
           dst = api(f"repos/{repo}/releases/tags/{target}")
           latest = api(f"repos/{repo}/releases/latest")
+          expected_commit = os.environ["COMMIT"]
           assert dst["tag_name"] == target, dst["tag_name"]
           assert dst["prerelease"] is False, dst
           assert dst["draft"] is False, dst
-          assert dst["target_commitish"] == src["target_commitish"], dst
+          assert dst["target_commitish"] == expected_commit, dst
           assert latest["tag_name"] == target, latest["tag_name"]
+          subprocess.check_call(
+              ["git", "fetch", "--tags", "--force", "origin"],
+              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+          dst_tag_commit = subprocess.check_output(
+              ["git", "rev-parse", "--verify", f"refs/tags/{target}^{{commit}}"],
+              text=True).strip()
+          assert dst_tag_commit == expected_commit, (dst_tag_commit, expected_commit)
           def assets(rel):
               return {a["name"]: (a["size"], a.get("digest")) for a in rel["assets"]}
           sa, da = assets(src), assets(dst)
           assert sa == da, (sa, da)
           src_again = api(f"repos/{repo}/releases/tags/{source}")
           assert src_again["tag_name"] == source and src_again["prerelease"] is True
-          print(f"release estable verificada: {target} ({len(da)} assets idénticos a {source}); latest={latest['tag_name']}")
+          print(f"release estable verificada: {target} ({len(da)} assets idénticos a {source}); latest={latest['tag_name']}; commit={expected_commit}")
           PY
