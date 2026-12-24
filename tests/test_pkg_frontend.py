@@ -64,6 +64,18 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("no está en el catálogo", proc.stderr)
 
+    def test_install_aliases_ins_add_in_enrutan_a_pkg_install(self):
+        proc = self.run_sourced(
+            'pkg_install() { printf "INSTALL:%s\\n" "$*"; }\n'
+            'for a in install ins add in; do cmd_pkg "$a" foo -y; done\n')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.splitlines(), ["INSTALL:foo -y"] * 4)
+
+    def test_pkg_help_documenta_alias_ins(self):
+        proc = self.run_pkg("help")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("pkg install|ins|add|in", proc.stdout)
+
     def test_remove_essential_requires_force(self):
         (self.prefix / "nix" / "etc" / "essential.txt").write_text("foo\n")
         fake = (self.prefix / "nix/var/nix/profiles/default/bin/nix-env")

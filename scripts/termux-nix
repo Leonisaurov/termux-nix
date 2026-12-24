@@ -1101,7 +1101,7 @@ activate_generation() { # generation previous mode
     # Todo $PREFIX/nix queda fuera de la activación: la generación puede
     # traer ficheros nix/* (payload propio) y respaldar $PREFIX/nix dentro
     # de sí mismo rompe el cp. Lo gestionan sync_own_tools y la config.
-    local -a protect=(--protect "$NIX_ROOT")
+    local -a protect=(--protect "$NIX_ROOT" --protect "$PREFIX/etc/nix")
     journal=$(activation_journal)
     engine=$(activation_engine) \
         || { note "falta el motor de activación ($NIX_ROOT/bin/termux-nix-activate)"; return 1; }
@@ -1205,7 +1205,7 @@ after_profile_change() { # previous generation [cleanup_new=0]
             "$engine" --prefix "$PREFIX" --generation "$new" --journal "$journal" \
                 --upgrade-from "$prev" --on-collision keep \
                 --protect "$PKG_TARGET" --protect "$PREFIX/var" \
-                --protect "$NIX_ROOT" \
+                --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
                 || note "AVISO: la re-activación no completó; revisa con termux-nix status"
             sync_own_tools
         fi
@@ -1320,7 +1320,7 @@ cmd_activate() {
     "$engine" --prefix "$PREFIX" --generation "$gen" \
         --journal "$(activation_journal)" --on-collision "$mode" \
         --protect "$PKG_TARGET" --protect "$PREFIX/var" \
-        --protect "$NIX_ROOT" \
+        --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
         "${extra[@]}" "${dry[@]}"
     [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
 }
@@ -4392,7 +4392,7 @@ pkg_help() {
     cat <<'EOF'
 pkg sobre Nix (shim de termux-nix)
 
-  pkg install PAQUETE...     instala del catálogo Nix (o un store path/ref)
+  pkg install|ins|add|in PAQUETE...   instala del catálogo Nix (o un store path/ref)
   pkg remove PAQUETE...      desinstala del perfil
   pkg update                refresca el catálogo remoto
   pkg upgrade               actualiza los paquetes instalados a la versión del catálogo
@@ -4504,7 +4504,7 @@ cmd_pkg() {
     local cmd=${1:-help}
     [ $# -gt 0 ] && shift
     case "$cmd" in
-        install|add|in) pkg_install "$@" ;;
+        install|ins|add|in) pkg_install "$@" ;;
         remove|uninstall|rm|del) pkg_remove "$@" ;;
         update) pkg_update ;;
         upgrade) pkg_upgrade "$@" ;;
