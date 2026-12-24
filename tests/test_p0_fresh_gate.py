@@ -52,7 +52,7 @@ class P0FreshGateTests(unittest.TestCase):
             "termux-glibc#binutils-glibc", "glibc/bin/ld.bfd",
             "SHELL=\"$PREFIX/glibc/bin/bash\"",
             "segunda ejecución nix profile upgrade --all no-op",
-            "GNU ld", "framework", "grun", "glibc/bin/gencat",
+            "GNU ld", "framework", "grun", "glibc/bin/gencat", "</dev/null",
             "nix shell termux#hello", "nix run termux#hello",
             "p0-neg-prepare-", "prepare --dest", "manifiesto/firma alterados",
             "termux-x11#xeyes", "termux-root#btop",

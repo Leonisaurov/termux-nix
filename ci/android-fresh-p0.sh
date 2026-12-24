@@ -600,11 +600,13 @@ else
     tail -n 20 "$LOGS/ld-bfd-version.log" 2>/dev/null || true
 fi
 if [ -x "$PREFIX/glibc/bin/gencat" ]; then
-    if timeout 60 "$PREFIX/glibc/bin/gencat" >/dev/null 2>&1; then
+    # con stdin en PTY (MicroVM --pty) gencat sin argumentos lee stdin y se
+    # cuelga hasta el timeout; </dev/null garantiza EOF y prueba solo el ELF.
+    if timeout 60 "$PREFIX/glibc/bin/gencat" </dev/null >/dev/null 2>&1; then
         ok "glibc/bin/gencat ejecuta"
     else
         # gencat sin argumentos devuelve uso no-cero; comprobar que no es fallo de loader.
-        if timeout 60 "$PREFIX/glibc/bin/gencat" 2>&1 | grep -Eiq 'usage|gencat'; then
+        if timeout 60 "$PREFIX/glibc/bin/gencat" </dev/null 2>&1 | grep -Eiq 'usage|gencat'; then
             ok "glibc/bin/gencat ejecuta (muestra uso)"
         else
             bad "glibc/bin/gencat no ejecuta"
