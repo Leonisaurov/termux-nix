@@ -37,7 +37,9 @@ jobs:
             bash -n dev/device-validate-m13.sh
           fi
           bash -n scripts/termuxpkgs-bundle.sh
+          bash -n scripts/device-candidate-install.sh
           bash -n nix/termuxpkgs/setup.sh
+          bash -n nix/termuxpkgs/repair-runtime.sh
           bash -n nix/termuxpkgs/tests/eval-smoke.sh
           for recipe in packages/*/build.sh; do bash -n "$recipe"; done
           bash -n legacy/glibc-attempt/install.sh
