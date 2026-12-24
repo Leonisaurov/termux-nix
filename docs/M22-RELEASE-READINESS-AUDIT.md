@@ -299,8 +299,10 @@ etiqueta como intervalo transcurrido cuando corresponde.
   la matriz completa). Aun así, validar prerrequisitos de harness y lock de
   ejemplos antes del primer lanzamiento habría ahorrado ~8–9 h.
 - **Coste total de la auditoría actual:** desde `2026-12-24T08:26:03Z`
-  hasta el commit de cierre (~15 min), con verificaciones locales baratas y
-  sin lanzar CI pesada ni reconstruir artefactos.
+  hasta el commit de cierre `45f9b7f` (2026-12-24T08:36:25Z) = **10 min
+  22 s** de trabajo, más ~8 min de espera del lint `51547014764` (success),
+  con verificaciones locales baratas y sin lanzar CI pesada ni reconstruir
+  artefactos.
 
 ## 11. Estado de cierre
 

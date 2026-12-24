@@ -4836,7 +4836,7 @@ remoto (`result/bin/hello`) funcionan.
   Con esto todos los gates alcanzables rc3 quedan verdes; límites B6/B22/
   Pacman/B13-B14/B2 se conservan documentados.
 
-### Sesión 42 — auditoría final M22 release readiness y eficiencia (2026-12-24 08:26–08:40 UTC)
+### Sesión 42 — auditoría final M22 release readiness y eficiencia (2026-12-24 08:26–08:44 UTC)
 
 - **Objetivo:** cerrar M22 con auditoría independiente de estado real, UX,
   regresiones históricas, distribución, compatibilidad Android y eficiencia;
@@ -4902,7 +4902,8 @@ remoto (`result/bin/hello`) funcionan.
 - **Documentos:** nuevo `docs/M22-RELEASE-READINESS-AUDIT.md`; punteros en
   `README.md`, `HANDOFF.md`, `BLOCKERS.md`, `docs/M22-RC3-REPORT.md`,
   `docs/evidence/m22/README.md`. Sin cambios de código ni de artefactos
-  inmutables; `releases/latest` sigue `v0.3.0-m21`.
+  inmutables; `releases/latest` sigue `v0.3.0-m21`. Commit `45f9b7f`;
+  lint `51547014764` success (5m31s).
 - **Siguiente:** solo con autorización explícita, promover `v0.4.0-m22` con
   bytes rc3 verificados; POST-RELEASE: corregir `--partial` cross-source en
   `repo-pilot.py` con test/fixture, hardening menor, reconectar B6, 16 KiB,
