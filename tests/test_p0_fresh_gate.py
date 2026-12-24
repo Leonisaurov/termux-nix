@@ -99,6 +99,7 @@ class P0FreshGateTests(unittest.TestCase):
                       "android-fresh-p0.sh", "--network",
                       "test ! -e \"$rootfs/data/data/com.termux/files/usr/nix\"",
                       "run-microvm.py", "--pty", "tr -d '\\r'",
+                      "--size-mb 6144",
                       "RESULTADO: FAILS=0 \\(PASS=",
                       "TERMUX_HOME=/data/data/com.termux/files/home/p0-fresh-home"):
             self.assertIn(token, text, token)
