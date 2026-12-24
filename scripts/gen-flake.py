@@ -108,7 +108,42 @@ MAIN_PROGRAMS = {
     "7zip": "7z",
     "bash": "bash",
     "coreutils": "ls",
-    "openssl": "openssl",
+    # openssl es el paquete de bibliotecas/headers; el ejecutable CLI vive
+    # en el paquete dividido openssl-tool. La app `openssl` se mapea aparte.
+    "openssl-tool": "openssl",
+}
+
+# Mapeo de apps del flake que no coinciden con packages.<nombre>: paquetes
+# divididos donde el ejecutable vive en otro paquete del catálogo. Se emite en
+# catalog.json (data.appOverrides) para que flake.nix lo consuma sin hardcodear
+# el nombre del paquete en la plantilla.
+APP_OVERRIDES = {
+    "openssl": {"package": "openssl-tool", "path": "bin/openssl"},
+}
+
+# Requisitos por paquete para la derivación `termux-repair`. La reparación
+# copia el output base (sin rebuild del paquete) y añade un wrapper que fija
+# las rutas reales del store (ejecutable, librerías del cierre, preload,
+# VIMRUNTIME/Lua) y expone parsers Tree-sitter/módulos Lua del cierre. Así no
+# se depende de $PREFIX mutable ni de paquetes instalados globalmente.
+REPAIR_REQUIREMENTS = {
+    "vim": {
+        "executable": "libexec/vim/vim",
+        "mainProgram": "vim",
+    },
+    "neovim": {
+        "executable": "libexec/nvim/nvim",
+        "mainProgram": "nvim",
+        # libandroid-spawn (dep del cierre) necesita libc++_shared.so; el
+        # paquete base no la declara como dependencia de runtime.
+        "extraDeps": ["libc++"],
+        "preloadPackage": "luajit",
+        "preloadPath": "lib/libluajit.so",
+        "env": {"VIMRUNTIME": "share/nvim/runtime"},
+        "parserDir": "share/nvim/runtime/parser",
+        "luaRoot": "share/nvim/termux-lua",
+        "luaVersion": "5.1",
+    },
 }
 
 # Ruta real del ejecutable dentro del output del paquete. No se asume `bin/`:
@@ -128,7 +163,7 @@ MAIN_PROGRAM_PATHS = {
     "7zip": "bin/7z",
     "bash": "bin/bash",
     "coreutils": "bin/ls",
-    "openssl": "bin/openssl",
+    "openssl-tool": "bin/openssl",
 }
 
 
@@ -468,12 +503,17 @@ def package_meta(pkg: dict, system: str,
         meta["mainProgram"] = main
         main_path = MAIN_PROGRAM_PATHS.get(pkg["pname"], "bin/" + main)
         meta["mainProgramPath"] = main_path
-        # Paquetes cuyo ejecutable principal no está en bin/ (p.ej. vim lo
-        # mueve a libexec/vim/vim y depende de alternatives): el flake genera
-        # una derivación envoltorio con enlaces reparados para que Nix
-        # buildenv no omita enlaces colgantes ni falte bin/<main>.
-        if not main_path.startswith("bin/"):
-            meta["symlinkRepair"] = True
+    req = REPAIR_REQUIREMENTS.get(pkg["pname"])
+    if req:
+        # La derivación termux-repair copia el output base y reemplaza
+        # bin/<main> por un wrapper autocontenido; también cubre wrappers
+        # upstream que apuntan a $PREFIX mutable (neovim bin/nvim) y enlaces
+        # colgantes de alternatives (vim).
+        meta["symlinkRepair"] = True
+        meta["repair"] = dict(req)
+        if not main:
+            meta["mainProgram"] = req["mainProgram"]
+            meta["mainProgramPath"] = "bin/" + req["mainProgram"]
     return meta
 
 
@@ -744,29 +784,35 @@ FLAKE_NIX = '''{
       # `nix shell` no vería vim; este envoltorio crea un árbol de enlaces al
       # paquete original con el ejecutable principal en bin/ y elimina solo
       # enlaces que siguen colgando (sin tocar el store ni el NAR original).
-      libClosureFor = name: builtins.genericClosure {
-        startSet = [ { key = name; } ];
-        operator = item:
-          map (d: { key = d; }) (builtins.filter
-            (d: builtins.hasAttr d basePackages)
-            (if builtins.hasAttr item.key data.packages
-             then data.packages.${item.key}.deps or [ ]
-             else [ ]));
-      };
+      libClosureFor = name:
+        let extra = (data.packages.${name}.meta.repair or {}).extraDeps or [ ];
+        in builtins.genericClosure {
+          startSet = [ { key = name; } ] ++ map (d: { key = d; }) extra;
+          operator = item:
+            map (d: { key = d; }) (builtins.filter
+              (d: builtins.hasAttr d basePackages)
+              (if builtins.hasAttr item.key data.packages
+               then data.packages.${item.key}.deps or [ ]
+               else [ ]));
+        };
       libDrvsFor = name:
         map (item: basePackages.${item.key}.drvPath) (libClosureFor name);
       libDirsFor = name:
         builtins.concatStringsSep ":" (map
           (item: "${basePackages.${item.key}.outPath}/lib")
           (builtins.filter (item: item.key != name) (libClosureFor name)));
-      mkRepairWrapperScript = runtime_lib_path: orig: ''
+      mkRepairWrapperScript = runtime_lib_export: preload_line: extra_lines: exec_rel: orig: ''
         #!/data/data/com.termux/files/usr/bin/bash
-        export LD_LIBRARY_PATH="${runtime_lib_path}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${orig.meta.mainProgramPath}" "$@"
+        export LD_LIBRARY_PATH="${runtime_lib_export}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        ${preload_line}
+        ${extra_lines}
+        exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${exec_rel}" "$@"
       '';
       # Artefacto derivado autocontenido (copia real, sin symlinks al paquete
       # base): así el perfil S1 no choca con el paquete original y buildenv no
-      # omite enlaces colgantes; se añade bin/<main> y se limpian los colgantes.
+      # omite enlaces colgantes; se añade bin/<main> y repair-runtime.sh
+      # normaliza enlaces al prefijo mutable, expone parsers Tree-sitter y
+      # módulos Lua del cierre, y poda alias colgantes declarados.
       repairScript = ''
         umask 022
         mkdir -p "$out"
@@ -777,35 +823,7 @@ FLAKE_NIX = '''{
         wrapper_script=''${wrapper_script//__TERMUX_REPAIR_OUT__/$out}
         printf '%s' "$wrapper_script" > "$out/bin/$main_name"
         chmod 0755 "$out/bin/$main_name"
-        shopt -s globstar nullglob dotglob
-        # Limpia enlaces sin depender del prefijo mutable ni del estado del
-        # host: los absolutos se eliminan siempre; los relativos se resuelven
-        # con realpath -m y solo se conservan si el destino existe y queda
-        # dentro de $out (case "$out"/*). Cualquier destino fuera de $out,
-        # incluido $PREFIX, se elimina. Se repite hasta estabilizar para que
-        # una cadena hacia un enlace eliminado tampoco quede colgante.
-        while :; do
-          changed=0
-          for link in "$out"/**; do
-            [ -L "$link" ] || continue
-            if [[ $(readlink -- "$link") = /* ]]; then
-              rm -f "$link"
-              changed=1
-              continue
-            fi
-            target=$(realpath -m -- "$link")
-            case "$target" in
-              "$out"/*)
-                if [ -e "$target" ]; then
-                  continue
-                fi
-                ;;
-            esac
-            rm -f "$link"
-            changed=1
-          done
-          [ "$changed" -eq 0 ] && break
-        done
+        bash "$repair_helper" "$out" "$closure_paths" "$parser_dir" "$lua_root" "$lua_ver" "$prune_paths"
       '';
       repairNames = builtins.filter (n:
         basePackages.${n}.meta.symlinkRepair or false)
@@ -813,6 +831,43 @@ FLAKE_NIX = '''{
       mkRepairWrapper = name: orig:
         let
           runtime_lib_path = libDirsFor name;
+          runtime_lib_export =
+            if runtime_lib_path == ""
+            then "__TERMUX_REPAIR_OUT__/lib"
+            else "__TERMUX_REPAIR_OUT__/lib:" + runtime_lib_path;
+          repairMeta = orig.meta.repair or {};
+          repairExec = repairMeta.executable or orig.meta.mainProgramPath;
+          repairMain = repairMeta.mainProgram or orig.meta.mainProgram;
+          preload_lib =
+            if builtins.hasAttr "preloadPackage" repairMeta
+            then "${basePackages.${repairMeta.preloadPackage}.outPath}/${repairMeta.preloadPath or "lib/libluajit.so"}"
+            else "";
+          preload_line =
+            if preload_lib == ""
+            then ""
+            else ''export LD_PRELOAD="${preload_lib}''${LD_PRELOAD:+:$LD_PRELOAD}"'';
+          env_line = k:
+            ''export ${k}="__TERMUX_REPAIR_OUT__/${repairMeta.env.${k}}" '';
+          repair_env_lines = builtins.concatStringsSep "\n"
+            (map env_line (builtins.attrNames (repairMeta.env or { })));
+          lua_root = repairMeta.luaRoot or "";
+          lua_ver = repairMeta.luaVersion or "";
+          lua_lines =
+            if lua_root == "" || lua_ver == ""
+            then ""
+            else builtins.concatStringsSep "\n" [
+              ''export LUA_PATH="__TERMUX_REPAIR_OUT__/${lua_root}/share/lua/${lua_ver}/?.lua:__TERMUX_REPAIR_OUT__/${lua_root}/share/lua/${lua_ver}/?/init.lua"''
+              ''export LUA_PATH_5_1="$LUA_PATH"''
+              ''export LUA_CPATH="__TERMUX_REPAIR_OUT__/${lua_root}/lib/lua/${lua_ver}/?.so"''
+              ''export LUA_CPATH_5_1="$LUA_CPATH"''
+            ];
+          extra_lines = builtins.concatStringsSep "\n" (
+            builtins.filter (x: x != "") [ repair_env_lines lua_lines ]);
+          closure_paths = builtins.concatStringsSep " " (map
+            (item: basePackages.${item.key}.outPath)
+            (builtins.filter (item: item.key != name) (libClosureFor name)));
+          parser_dir = repairMeta.parserDir or "";
+          prune_paths = builtins.concatStringsSep " " (repairMeta.prune or [ ]);
           # Igual que las derivaciones S2: builder y PATH viven en el prefijo
           # Termux (real en el dispositivo, falso con symlinks al host en CI),
           # así el runner Linux puede ejecutar el builder. La coerción de los
@@ -829,9 +884,15 @@ FLAKE_NIX = '''{
             args = [ "--noprofile" "--norc" "-e" "-o" "pipefail" "-c" repairScript ];
             PATH = "/data/data/com.termux/files/usr/bin";
             orig = "${orig.outPath}";
-            main_rel = orig.meta.mainProgramPath;
-            main_name = orig.meta.mainProgram;
-            wrapper_script = mkRepairWrapperScript runtime_lib_path orig;
+            main_rel = repairExec;
+            main_name = repairMain;
+            wrapper_script = mkRepairWrapperScript runtime_lib_export preload_line extra_lines repairExec orig;
+            repair_helper = "${./termuxpkgs/repair-runtime.sh}";
+            closure_paths = closure_paths;
+            parser_dir = parser_dir;
+            lua_root = lua_root;
+            lua_ver = lua_ver;
+            prune_paths = prune_paths;
             termux_nix_drv_hints = drv_hints;
           };
         in {
@@ -845,7 +906,8 @@ FLAKE_NIX = '''{
           outPath = drv.outPath;
           drvPath = drv.drvPath;
           meta = orig.meta // {
-            mainProgramPath = "bin/" + orig.meta.mainProgram;
+            mainProgram = repairMain;
+            mainProgramPath = "bin/" + repairMain;
             symlinkRepair = true;
           };
         };
@@ -891,16 +953,25 @@ FLAKE_NIX = '''{
       ];
       hasToolchain = builtins.all (n: builtins.hasAttr n packages) requiredTools;
 
+      appOverride = n: (data.appOverrides or {}).${n} or { };
+      appPackageName = n: let ov = appOverride n; in ov.package or n;
       appNames = builtins.filter (n:
-        builtins.hasAttr n packages
-        && builtins.hasAttr "mainProgram" packages.${n}.meta)
+        let pn = appPackageName n;
+        in builtins.hasAttr pn packages
+           && ({ } != appOverride n || builtins.hasAttr "mainProgram" packages.${pn}.meta))
         [ "hello" "ripgrep" "vim" "neovim" "python" "git" "fish" "nano"
           "curl" "7zip" "bash" "coreutils" "openssl" ];
+      appProgram = n:
+        let
+          ov = appOverride n;
+          pkg = packages.${appPackageName n};
+          rel = ov.path or pkg.meta.mainProgramPath or ("bin/" + pkg.meta.mainProgram);
+        in "${pkg}/${rel}";
       apps = builtins.listToAttrs (map (n: {
         name = n;
         value = {
           type = "app";
-          program = "${packages.${n}}/${packages.${n}.meta.mainProgramPath}";
+          program = appProgram n;
         };
       }) appNames);
     in {
@@ -1501,6 +1572,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "generated": report["generated"],
         "count": len(exposed),
         "packages": exposed,
+        "appOverrides": APP_OVERRIDES,
     }
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
@@ -2114,6 +2186,7 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "generated": report["generated"],
         "count": len(exposed),
         "packages": exposed,
+        "appOverrides": APP_OVERRIDES,
     }
     if hidden_drvs:
         catalog_data["hiddenDrvs"] = hidden_drvs
@@ -2383,6 +2456,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "generated": report["generated"],
         "count": len(exposed),
         "packages": exposed,
+        "appOverrides": APP_OVERRIDES,
     }
     if source_flake and ext_table:
         catalog_data["extDeps"] = ext_table

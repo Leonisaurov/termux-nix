@@ -80,13 +80,18 @@ class BashInteractiveAndAppsTests(unittest.TestCase):
                 'PATH = "/data/data/com.termux/files/usr/bin";', flake)
             self.assertIn(
                 "#!/data/data/com.termux/files/usr/bin/bash", flake)
-            # Enlaces: absolutos eliminados; relativos solo si realpath -m
-            # queda dentro de $out y existe; umask fijo.
+            # Enlaces: la limpieza determinista vive en repair-runtime.sh,
+            # empaquetado con el flake y copiado tal cual.
             self.assertIn("umask 022", flake)
-            self.assertIn('realpath -m -- "$link"', flake)
-            self.assertIn('case "$target" in', flake)
-            self.assertIn('"$out"/*)', flake)
-            self.assertIn('[[ $(readlink -- "$link") = /* ]]', flake)
+            helper_path = ROOT / "nix" / "termuxpkgs" / "repair-runtime.sh"
+            helper = helper_path.read_text()
+            self.assertIn("repair-runtime.sh", flake)
+            self.assertEqual(
+                (out / "termuxpkgs" / "repair-runtime.sh").read_text(), helper)
+            self.assertIn('realpath -m --', helper)
+            self.assertIn('case "$target" in', helper)
+            self.assertIn('"$prefix"/*)', helper)
+            self.assertIn('readlink -- "$link"', helper)
             # El wrapper no incluye el lib/ del propio paquete base: si lo
             # hiciera, la salida referenciaría el S1 y su cierre lo metería
             # en el perfil (colisión en buildenv y avisos de colgantes).

@@ -201,13 +201,17 @@ class GenFlakeTests(unittest.TestCase):
             self.assertNotIn("basePackages.coreutils.outPath", flake)
             self.assertNotIn("basePackages.bash.drvPath", flake)
             self.assertNotIn("basePackages.coreutils.drvPath", flake)
-            # Limpieza determinista de enlaces: absolutos fuera, relativos
-            # resueltos con realpath -m y guardados solo dentro de $out.
+            # Limpieza determinista de enlaces en el helper reproducido en
+            # termuxpkgs/ (mismo contenido que el repo).
             self.assertIn("umask 022", flake)
-            self.assertIn('realpath -m -- "$link"', flake)
-            self.assertIn('case "$target" in', flake)
-            self.assertIn('"$out"/*)', flake)
-            self.assertIn('[[ $(readlink -- "$link") = /* ]]', flake)
+            self.assertIn('repair_helper = "${./termuxpkgs/repair-runtime.sh}"', flake)
+            helper = (ROOT / "nix" / "termuxpkgs" / "repair-runtime.sh").read_text()
+            self.assertEqual(
+                (out / "termuxpkgs" / "repair-runtime.sh").read_text(), helper)
+            self.assertIn('realpath -m --', helper)
+            self.assertIn('case "$target" in', helper)
+            self.assertIn('"$prefix"/*)', helper)
+            self.assertIn('readlink -- "$link"', helper)
             # Sin `inherit termuxpkgsBundle;` duplicando el attr de outputs.
             self.assertNotIn("inherit termuxpkgsBundle", flake)
             # Hash manifiesto del árbol empaquetado (coincide con el repo).
@@ -223,6 +227,110 @@ class GenFlakeTests(unittest.TestCase):
             self.assertIn("deepSeq", flake)
             self.assertEqual(pkg["meta"]["description"], "GNU Hello")
             self.assertEqual(pkg["meta"]["mainProgram"], "hello")
+
+
+    def test_neovim_repair_metadata_y_helpers(self):
+        neovim = {
+            "pname": "neovim", "version": "0.13.0-1", "arch": "x86_64",
+            "system": "x86_64-android",
+            "url": "https://example.invalid/neovim.deb",
+            "sha256": "0" * 64, "depends": ["luajit", "libc++"],
+            "description": "Neovim", "homepage": "",
+        }
+        luajit = {
+            "pname": "luajit", "version": "2.1", "arch": "x86_64",
+            "system": "x86_64-android",
+            "url": "https://example.invalid/luajit.deb",
+            "sha256": "0" * 64, "depends": [],
+            "description": "LuaJIT", "homepage": "",
+        }
+        libcxx = {
+            "pname": "libc++", "version": "30", "arch": "x86_64",
+            "system": "x86_64-android",
+            "url": "https://example.invalid/libcxx.deb",
+            "sha256": "0" * 64, "depends": [],
+            "description": "libc++", "homepage": "",
+        }
+        pkgs = {"neovim": neovim, "luajit": luajit, "libc++": libcxx}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps(pkgs))
+            out = tmp / "flake"
+            self.mod.generate(pj, "x86_64", None, out, None)
+            flake = (out / "flake.nix").read_text()
+            data = json.loads((out / "catalog.json").read_text())
+            meta = data["packages"]["neovim"]["meta"]
+            self.assertTrue(meta["symlinkRepair"])
+            rep = meta["repair"]
+            self.assertEqual(rep["executable"], "libexec/nvim/nvim")
+            self.assertEqual(rep["preloadPackage"], "luajit")
+            self.assertEqual(rep["env"]["VIMRUNTIME"], "share/nvim/runtime")
+            self.assertEqual(rep["parserDir"], "share/nvim/runtime/parser")
+            self.assertIn("extraDeps", rep)
+            self.assertIn("libc++", rep["extraDeps"])
+            self.assertIn("data.packages.${name}.meta.repair", flake)
+            self.assertIn("preload_lib", flake)
+            self.assertIn("repairMeta.env", flake)
+            self.assertIn("LUA_CPATH", flake)
+            self.assertIn("parserDir", flake)
+            self.assertIn("luaRoot", flake)
+            # El wrapper no apunta a $PREFIX mutable: reemplaza el placeholder
+            # por $out y ejecuta libexec/nvim/nvim (no el shim upstream).
+            self.assertIn("__TERMUX_REPAIR_OUT__/${exec_rel}", flake)
+            self.assertTrue(
+                (out / "termuxpkgs" / "repair-runtime.sh").is_file())
+
+    def test_app_openssl_apunta_a_openssl_tool_y_no_a_la_libreria(self):
+        def pkg(pname, deps=()):
+            return {
+                "pname": pname, "version": "1:4.1.1", "arch": "x86_64",
+                "system": "x86_64-android",
+                "url": f"https://example.invalid/{pname}.deb",
+                "sha256": "0" * 64, "depends": list(deps),
+                "description": pname, "homepage": "",
+            }
+        pkgs = {
+            "openssl": pkg("openssl"),
+            "openssl-tool": pkg("openssl-tool", ["openssl"]),
+        }
+        drvs = self.mod.reconstruct(pkgs, "x86_64-android")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps(pkgs))
+            cat = tmp / "catalog.tsv"
+            cat.write_text("".join(
+                f"{n}\t1:4.1.1\t{drvs[n]['out_path']}\n" for n in pkgs))
+            out = tmp / "flake"
+            self.mod.generate(pj, "x86_64", cat, out, None)
+            data = json.loads((out / "catalog.json").read_text())
+            self.assertEqual(
+                data["appOverrides"]["openssl"],
+                {"package": "openssl-tool", "path": "bin/openssl"})
+            self.assertNotIn("mainProgram",
+                             data["packages"]["openssl"]["meta"])
+            self.assertEqual(
+                data["packages"]["openssl-tool"]["meta"]["mainProgramPath"],
+                "bin/openssl")
+            flake = (out / "flake.nix").read_text()
+            self.assertIn("appOverrides", flake)
+            self.assertIn("appPackageName", flake)
+            self.assertIn("packages.${appPackageName n}", flake)
+            # Sin openssl-tool, la app openssl no se mapea al paquete de
+            # librerías inexistente en bin/: se omite (fail-closed).
+            cat2 = tmp / "catalog2.tsv"
+            cat2.write_text(
+                f"openssl\t1:4.1.1\t{drvs['openssl']['out_path']}\n")
+            pj2 = tmp / "packages2.json"
+            pj2.write_text(json.dumps({"openssl": pkgs["openssl"]}))
+            out2 = tmp / "flake2"
+            self.mod.generate(pj2, "x86_64", cat2, out2, None)
+            data2 = json.loads((out2 / "catalog.json").read_text())
+            self.assertNotIn("mainProgram",
+                             data2["packages"]["openssl"]["meta"])
+            flake2 = (out2 / "flake.nix").read_text()
+            self.assertIn("builtins.hasAttr pn packages", flake2)
 
     def test_dep_no_expuesta_excluye_al_dependiente(self):
         with tempfile.TemporaryDirectory() as tmp:

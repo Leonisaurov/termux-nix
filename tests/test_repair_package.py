@@ -207,7 +207,8 @@ class RepairScriptBehaviorTests(unittest.TestCase):
         (orig / "share" / "doc" / "escape").symlink_to("../../../outside.txt")
         orig.chmod(0o755)
 
-    def _run(self, script: str, orig: Path, out: Path) -> subprocess.CompletedProcess:
+    def _run(self, script: str, orig: Path, out: Path,
+             extra=None) -> subprocess.CompletedProcess:
         env = os.environ.copy()
         env.update({
             "out": str(out),
@@ -216,7 +217,15 @@ class RepairScriptBehaviorTests(unittest.TestCase):
             "wrapper_script": (
                 "#!/data/data/com.termux/files/usr/bin/bash\n"
                 'exec "__TERMUX_REPAIR_OUT__/libexec/vim/vim" "$@"\n'),
+            "repair_helper": str(ROOT / "nix" / "termuxpkgs" / "repair-runtime.sh"),
+            "closure_paths": "",
+            "parser_dir": "",
+            "lua_root": "",
+            "lua_ver": "",
+            "prune_paths": "",
         })
+        if extra:
+            env.update(extra)
         old_umask = os.umask(0)
         try:
             return subprocess.run(
@@ -276,6 +285,85 @@ class RepairScriptBehaviorTests(unittest.TestCase):
                 self.assertTrue(
                     resolved == str(out) or resolved.startswith(str(out) + os.sep),
                     f"{path} -> {resolved}")
+
+
+    def test_neovim_parser_lua_y_enlaces_al_cierre(self):
+        script = self._repair_script()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix = "/data/data/com.termux/files/usr"
+            orig = base / "orig"
+            (orig / "bin").mkdir(parents=True)
+            (orig / "bin" / "nvim").write_text("#!/bin/sh\nexec old\n")
+            (orig / "bin" / "dwp").write_text("alias colgante\n")
+            (orig / "libexec" / "nvim").mkdir(parents=True)
+            (orig / "libexec" / "nvim" / "nvim").write_text("elf-real\n")
+            (orig / "lib").mkdir()
+            (orig / "lib" / "liblpeg.so").symlink_to(
+                prefix + "/lib/liblpeg-5.1.so")
+            runtime = orig / "share" / "nvim" / "runtime"
+            runtime.mkdir(parents=True)
+            (runtime / "parser").symlink_to(prefix + "/lib/tree_sitter")
+
+            cdep = base / "c-dep"
+            (cdep / "lib" / "tree_sitter").mkdir(parents=True)
+            (cdep / "lib" / "libtree-sitter-c.so.15.0").write_text("c-parser\n")
+            (cdep / "lib" / "tree_sitter" / "c.so").symlink_to(
+                "../libtree-sitter-c.so.15.0")
+            lpeg = base / "lpeg"
+            (lpeg / "lib" / "lua" / "5.1").mkdir(parents=True)
+            (lpeg / "lib" / "liblpeg-5.1.so").write_text("lpeg-lib\n")
+            (lpeg / "lib" / "lua" / "5.1" / "lpeg.so").symlink_to(
+                prefix + "/lib/liblpeg-5.1.so")
+            (lpeg / "share" / "lua" / "5.1").mkdir(parents=True)
+            (lpeg / "share" / "lua" / "5.1" / "re.lua").write_text(
+                "return {}\n")
+
+            out = base / "out"
+            proc = self._run(
+                script, orig, out,
+                extra={
+                    "main_name": "nvim",
+                    "wrapper_script": (
+                        "#!/data/data/com.termux/files/usr/bin/bash\n"
+                        "export LD_PRELOAD=/x/libluajit.so\n"
+                        'exec "__TERMUX_REPAIR_OUT__/libexec/nvim/nvim" "$@"\n'),
+                    "closure_paths": f"{cdep} {lpeg}",
+                    "parser_dir": "share/nvim/runtime/parser",
+                    "lua_root": "share/nvim/termux-lua",
+                    "lua_ver": "5.1",
+                    "prune_paths": "bin/dwp",
+                })
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            wrapper = out / "bin" / "nvim"
+            self.assertTrue(wrapper.is_file())
+            self.assertIn(str(out) + "/libexec/nvim/nvim",
+                          wrapper.read_text())
+            self.assertNotIn("__TERMUX_REPAIR_OUT__", wrapper.read_text())
+            self.assertFalse((out / "bin" / "dwp").exists())
+            parser = out / "share" / "nvim" / "runtime" / "parser"
+            self.assertTrue(parser.is_dir())
+            self.assertFalse(parser.is_symlink())
+            cso = parser / "c.so"
+            self.assertTrue(cso.is_file())
+            self.assertEqual(Path(os.path.realpath(cso)),
+                             cdep / "lib" / "libtree-sitter-c.so.15.0")
+            lua_c = out / "share" / "nvim" / "termux-lua" / "lib" / "lua" / "5.1" / "lpeg.so"
+            lua_l = out / "share" / "nvim" / "termux-lua" / "share" / "lua" / "5.1" / "re.lua"
+            self.assertTrue(lua_c.is_file())
+            self.assertTrue(lua_l.is_file())
+            self.assertEqual(Path(os.path.realpath(lua_c)),
+                             lpeg / "lib" / "liblpeg-5.1.so")
+            norm = out / "lib" / "liblpeg.so"
+            self.assertTrue(norm.is_file())
+            self.assertEqual(Path(os.path.realpath(norm)),
+                             lpeg / "lib" / "liblpeg-5.1.so")
+            for path in out.rglob("*"):
+                if path.is_symlink():
+                    self.assertFalse(
+                        os.path.islink(path) and "lib/tree_sitter" in
+                        os.readlink(path), path)
+                    self.assertNotIn(prefix, os.readlink(path), path)
 
     def test_arbol_determinista(self):
         script = self._repair_script()
