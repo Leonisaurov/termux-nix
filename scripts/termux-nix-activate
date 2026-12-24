@@ -267,8 +267,91 @@ def realpath_f(path):
         return None
 
 
+_RP_DIRS = {}
+
+
+def realpath_fast(path, dcache=None):
+    """realpath_f cacheando la resolución de directorios: en perfiles Nix
+    miles de enlaces cuelgan del mismo directorio de paquete."""
+    if not path:
+        return None
+    if dcache is None:
+        dcache = _RP_DIRS
+    cur = path if os.path.isabs(path) else os.path.abspath(path)
+    for _ in range(40):
+        try:
+            st = os.lstat(cur)
+        except (FileNotFoundError, OSError):
+            return realpath_f(path)
+        parent = os.path.dirname(cur)
+        base = os.path.basename(cur)
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                link = os.readlink(cur)
+            except OSError:
+                return realpath_f(path)
+            if os.path.isabs(link):
+                cur = os.path.normpath(link)
+            else:
+                rp = dcache.get(parent)
+                if rp is None:
+                    rp = realpath_f(parent) if parent else parent
+                    dcache[parent] = rp
+                if rp is None:
+                    return realpath_f(path)
+                cur = os.path.normpath(os.path.join(rp, link))
+            continue
+        rp = dcache.get(parent)
+        if rp is None:
+            rp = realpath_f(parent) if parent else parent
+            dcache[parent] = rp
+        if rp is None:
+            return realpath_f(path)
+        return os.path.join(rp, base) if base else rp
+    return realpath_f(path)
+
+
 def cstore_of(store):
     return realpath_f(store) or store
+
+
+def in_store_path(path, store, cstore):
+    if not path:
+        return False
+    return path.startswith(store + '/') or path.startswith(cstore + '/')
+
+
+def canonical_source(source, store, cstore, dcache=None):
+    """(canon, real, is_real_store): enlaces nuevos apuntan al fichero real
+    del store cuando la generación solo lo expone con un symlink."""
+    real = realpath_fast(source, dcache)
+    if real is not None and in_store_path(real, store, cstore):
+        return real, real, True
+    return source, real, False
+
+
+def link_is_equivalent(path, canon, canon_real, canon_store, store, cstore,
+                       dcache=None):
+    if not path:
+        return False
+    if path == canon:
+        return True
+    if not canon_store or not path.startswith('/'):
+        return False
+    if not in_store_path(path, store, cstore):
+        return False
+    rp = realpath_fast(path, dcache)
+    return rp is not None and rp == canon_real
+
+
+def paths_same_real(a, b, dcache=None):
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ra = realpath_fast(a, dcache)
+    rb = realpath_fast(b, dcache)
+    return ra is not None and rb is not None and ra == rb
 
 
 def pkg_dir(real, fallback, store, cstore):
@@ -294,7 +377,7 @@ def is_s2_pkg(pdir):
 
 
 def source_is_s2(source, store, cstore):
-    real = realpath_f(source)
+    real = realpath_fast(source)
     if real is None:
         return False
     pkg = pkg_dir(real, '', store, cstore)
@@ -388,6 +471,7 @@ class Ctx(object):
         # Directorios ya confirmados por check_parent/ensure_dirs: evita un
         # isdir por fichero en activaciones grandes con padres compartidos.
         self.known_dirs = set()
+        self.rp_cache = {}
 
     def close(self):
         try:
@@ -517,12 +601,20 @@ def common_link_file(ctx, source, rel):
         if old == source:
             ctx.rec('present', target, source)
             return True
-        rt = realpath_f(target)
-        rs = realpath_f(source)
+        rt = realpath_fast(target, ctx.rp_cache)
+        rs = realpath_fast(source, ctx.rp_cache)
+        in_store = old.startswith(ctx.store + '/') or \
+            old.startswith(ctx.cstore + '/')
+        # El enlace ya resuelve al mismo fichero real del store (p. ej. una
+        # ruta de generación antigua): no se relinkea ni se escribe journal.
+        if rt and rs and rt == rs and in_store \
+                and in_store_path(rs, ctx.store, ctx.cstore):
+            ctx.rec('present', target, source)
+            return True
         stale = False
         if rt and rs and rt == rs:
             stale = True
-        elif old.startswith(ctx.store + '/') or old.startswith(ctx.cstore + '/'):
+        elif in_store:
             stale = True
         if stale:
             if not ctx.dry:
@@ -566,12 +658,16 @@ def mode_link_fresh(argv):
             rel = source[len(pre):] if source.startswith(pre) else source
             if rel.startswith('nix-support/control/'):
                 continue
-            if source_is_s2(source, store, ctx.cstore):
-                continue
+            canon, real, _ = canonical_source(
+                source, store, ctx.cstore, ctx.rp_cache)
+            if real is not None:
+                pkg = pkg_dir(real, '', store, ctx.cstore)
+                if pkg and is_s2_pkg(pkg):
+                    continue
             if rel in conffiles:
                 special.append(rel)
                 continue
-            if not common_link_file(ctx, source, rel):
+            if not common_link_file(ctx, canon, rel):
                 special.append(rel)
     finally:
         ctx.close()
@@ -631,6 +727,7 @@ def mode_link_delta(argv):
     protected_file, conffiles_path = argv[6], argv[7]
     files_list, special_out = argv[8], argv[9]
     backup_dir = argv[10] if len(argv) > 10 else ''
+    upgrade_from = argv[11] if len(argv) > 11 else ''
     conffiles = read_conffiles(conffiles_path, prefix)
     state, srcs, bks = parse_journal_state(journal, prefix)
     ctx = Ctx(prefix, store, recfile, dry, protected_file)
@@ -641,8 +738,12 @@ def mode_link_delta(argv):
             rel = source[len(pre):] if source.startswith(pre) else source
             if rel.startswith('nix-support/control/'):
                 continue
-            if source_is_s2(source, store, ctx.cstore):
-                continue
+            canon, canon_real, canon_store = canonical_source(
+                source, store, ctx.cstore, ctx.rp_cache)
+            if canon_real is not None:
+                pkg = pkg_dir(canon_real, '', store, ctx.cstore)
+                if pkg and is_s2_pkg(pkg):
+                    continue
             if rel in conffiles:
                 special.append(rel)
                 continue
@@ -652,36 +753,44 @@ def mode_link_delta(argv):
                 backup = bks.get(rel, '')
                 target = prefix + '/' + rel
                 cur = None
-                exists = False
                 try:
                     if os.path.islink(target):
                         cur = os.readlink(target)
-                        exists = True
-                    elif os.path.lexists(target):
-                        exists = True
                 except OSError:
-                    exists = False
+                    cur = None
                 if ctx.is_protected(target):
                     continue
-                if cur == source:
-                    # El enlace real ya apunta a B (p. ej. una interrupción
-                    # dejó el delta a medias antes de anexarlo al journal):
-                    # sanar el journal para que un upgrade posterior no lo
-                    # confunda con un enlace de otra generación.
-                    if old != source or backup:
-                        ctx.rec('relink', target, source, old)
+                if cur is not None and link_is_equivalent(
+                        cur, canon, canon_real, canon_store,
+                        ctx.store, ctx.cstore, ctx.rp_cache):
+                    # El destino ya resuelve al mismo fichero real de B
+                    # (canónico o ruta de generación antigua equivalente).
+                    if old == canon and not backup:
+                        continue
+                    if not backup and link_is_equivalent(
+                            old, canon, canon_real, canon_store,
+                            ctx.store, ctx.cstore, ctx.rp_cache):
+                        # Entrada legacy equivalente: ni FS ni journal.
+                        continue
+                    # El journal no refleja B (interrupción previa o backup):
+                    # sanarlo sin tocar el enlace.
+                    ctx.rec('relink', target, canon, old)
                     continue
-                if old == source and not backup and cur is not None:
-                    # Journal ya decía B pero el enlace apunta a otra
-                    # generación: reparar (no asumir que el journal es verdad).
+                old_is_canon = bool(old) and old == canon
+                if old_is_canon and not backup and cur is not None \
+                        and upgrade_from and \
+                        cur.startswith(upgrade_from.rstrip('/') + '/'):
+                    # Journal ya decía B y el enlace apunta a la generación
+                    # anterior A (delta/rollback interrumpido): reparar. Si
+                    # apunta a otro sitio elegido por el usuario, conservar.
                     if not dry:
-                        replace_symlink(source, target)
-                    ctx.rec('relink', target, source, old)
+                        replace_symlink(canon, target)
+                    ctx.rec('relink', target, canon, old)
                     continue
                 if cur is not None and cur == old:
                     if not dry:
-                        replace_symlink(source, target)
-                    ctx.rec('relink', target, source, old)
+                        replace_symlink(canon, target)
+                    ctx.rec('relink', target, canon, old)
                 else:
                     msg = b'termux-nix-activate: se conserva (cambi\xc3\xb3): ' \
                         + b(target) + b'\n'
@@ -693,8 +802,8 @@ def mode_link_delta(argv):
                 target = prefix + '/' + rel
                 if not os.path.islink(target) and not os.path.exists(target):
                     if not dry:
-                        os.symlink(source, target)
-                    ctx.rec('relink', target, source, srcs.get(rel, ''))
+                        os.symlink(canon, target)
+                    ctx.rec('relink', target, canon, srcs.get(rel, ''))
                 continue
             if st == 'materialized':
                 target = prefix + '/' + rel
@@ -707,10 +816,10 @@ def mode_link_delta(argv):
                         backup=divert)
                 if not dry:
                     move_plain(target, divert)
-                    os.symlink(source, target)
-                ctx.rec('relink', target, source, old_src)
+                    os.symlink(canon, target)
+                ctx.rec('relink', target, canon, old_src)
                 continue
-            if not common_link_file(ctx, source, rel):
+            if not common_link_file(ctx, canon, rel):
                 special.append(rel)
     finally:
         ctx.close()
@@ -764,11 +873,11 @@ def _realpath_cached(source, cache):
         if link is not None and link.startswith('/'):
             if link in cache:
                 return cache[link]
-            real = realpath_f(source)
+            real = realpath_fast(source)
             if real is not None:
                 cache[link] = real
             return real
-    return realpath_f(source)
+    return realpath_fast(source)
 
 
 def gen_target_lines(dir_, store, cstore, sources, rp_cache=None):
@@ -1112,7 +1221,11 @@ def mode_unlink_delta(argv):
                         move_replace(backup, target)
             else:
                 cur = readlink_safe(target)
-                if cur is not None and cur == old:
+                same = cur is not None and cur == old
+                if not same and cur is not None and cur.startswith('/') \
+                        and in_store_path(cur, ctx.store, ctx.cstore):
+                    same = paths_same_real(cur, old, ctx.rp_cache)
+                if same:
                     ctx.rec('unlink', target, old)
                     if not dry:
                         os.unlink(target)
@@ -2312,6 +2425,41 @@ handle_conffile_impl() { # source target rel
 
 store_dir() { printf '%s\n' "${STORE:-$PREFIX/nix/store}"; }
 
+# Resuelve el source de una generación a su fichero real del store si es un
+# symlink (las entradas del perfil Nix lo son); fuera del store se conserva
+# la ruta de generación original.
+canonical_source() { # source
+    local source=$1 real store cstore
+    [ -L "$source" ] || { printf '%s\n' "$source"; return 0; }
+    real=$(readlink -f "$source" 2>/dev/null || true)
+    [ -n "$real" ] || { printf '%s\n' "$source"; return 0; }
+    store=$(store_dir)
+    cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+    case "$real" in
+        "$store"/*|"$cstore"/*) printf '%s\n' "$real" ;;
+        *) printf '%s\n' "$source" ;;
+    esac
+}
+
+paths_same_real() { # a b: ¿resuelven al mismo fichero real?
+    local a=$1 b=$2 ra rb
+    [ "$a" = "$b" ] && return 0
+    ra=$(readlink -f "$a" 2>/dev/null || true)
+    rb=$(readlink -f "$b" 2>/dev/null || true)
+    [ -n "$ra" ] && [ "$ra" = "$rb" ]
+}
+
+link_is_equivalent() { # path canon canon_real canon_store(0|1)
+    local path=$1 canon=$2 creal=$3 cflag=$4 rp
+    [ -n "$path" ] || return 1
+    [ "$path" = "$canon" ] && return 0
+    [ "$cflag" -eq 1 ] || return 1
+    case "$path" in /*) ;; *) return 1 ;; esac
+    in_store "$path" || return 1
+    rp=$(readlink -f "$path" 2>/dev/null || true)
+    [ -n "$rp" ] && [ "$rp" = "$creal" ]
+}
+
 in_store() { # path: ¿está dentro del store (forma lógica o canónica)?
     local p=$1 store cstore
     store=$(store_dir)
@@ -2707,7 +2855,8 @@ maint_any() { # package-list-file script...
 
 link_file() { # source rel: enlaza un archivo de la generación al prefijo
     local source=$1 rel=$2 target=$PREFIX/$2 backup real_source real_target old stale=0
-    local store=${STORE:-$PREFIX/nix/store}
+    local store=${STORE:-$PREFIX/nix/store} cstore old_in_store=0
+    source=$(canonical_source "$1")
     if is_protected "$target"; then
         record collision "$target" "$source" - -
         COLLISIONS=$((COLLISIONS + 1))
@@ -2734,14 +2883,20 @@ link_file() { # source rel: enlaza un archivo de la generación al prefijo
         # artefacto). Re-enlazarlo a la generación activa no es una
         # colisión con un fichero de APT/usuario, y sin esto un upgrade
         # tras el bootstrap conservaría los enlaces viejos en silencio.
-        local cstore
         cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
+        case "$old" in "$store"/*|"$cstore"/*) old_in_store=1 ;; esac
+        # Enlace legacy de otra generación al mismo fichero real del store:
+        # inventario sin relink ni migración masiva.
+        if [ -n "$real_target" ] && [ "$real_target" = "$real_source" ] \
+                && [ "$old_in_store" -eq 1 ] \
+                && in_store "$real_source"; then
+            record present "$target" "$source" - -
+            return 0
+        fi
         if [ -n "$real_target" ] && [ "$real_target" = "$real_source" ]; then
             stale=1
-        elif [ ! -e "$target" ]; then
-            case "$old" in "$store"/*|"$cstore"/*) stale=1 ;; esac
-        else
-            case "$old" in "$store"/*|"$cstore"/*) stale=1 ;; esac
+        elif [ "$old_in_store" -eq 1 ]; then
+            stale=1
         fi
         if [ "$stale" -eq 1 ]; then
             [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
@@ -3040,11 +3195,18 @@ compact_journal() {
 # (fallback) y la lista de casos especiales del fast path.
 delta_link_one() { # source rel
     local source=$1 rel=$2 target=$PREFIX/$2 old backup divert
+    local canon canon_real canon_store=0 real_source
     case "$rel" in nix-support/control/*) return 0 ;; esac
     is_s2_source "$source" && return 0
     if [ -n "${CONFFILES[$rel]+x}" ]; then
         handle_conffile "$source" "$target" "$rel"
         return 0
+    fi
+    canon=$(canonical_source "$source")
+    source=$canon
+    canon_real=$(readlink -f "$source" 2>/dev/null || true)
+    if [ -n "$canon_real" ] && in_store "$canon_real"; then
+        canon_store=1
     fi
     if [ "${a_state[$rel]:-}" = diverted ]; then
         # Ya desviado en una tx anterior: solo falta el symlink de B
@@ -3065,25 +3227,35 @@ delta_link_one() { # source rel
     fi
     if [ "${a_state[$rel]:-}" = link ]; then
         old=${a_source[$rel]}
-        local backup=${a_backup[$rel]:-} cur=''
+        backup=${a_backup[$rel]:-}
+        local cur=''
         if [ -L "$target" ]; then
             cur=$(readlink "$target" 2>/dev/null || true)
         fi
         if is_protected "$target"; then
             return 0
         fi
-        if [ "$cur" = "$source" ]; then
-            # Enlace ya en B: sanar journal si old seguía en A (delta
-            # interrumpido antes de anexarlo).
-            if [ "$old" != "$source" ] || [ -n "$backup" ]; then
-                record relink "$target" "$source" - "$old"
+        if link_is_equivalent "$cur" "$source" "$canon_real" "$canon_store"; then
+            if [ "$old" = "$source" ] && [ -z "$backup" ]; then
+                return 0
             fi
+            if [ -z "$backup" ] && link_is_equivalent \
+                    "$old" "$source" "$canon_real" "$canon_store"; then
+                return 0
+            fi
+            record relink "$target" "$source" - "$old"
             return 0
         fi
-        if [ -L "$target" ] && [ "$cur" = "$old" ]; then
+        local old_is_canon=0 cur_is_old_gen=0
+        [ "$old" = "$source" ] && old_is_canon=1
+        case "$cur" in
+            "$UPGRADE_FROM"/*) cur_is_old_gen=1 ;;
+        esac
+        if [ "$old_is_canon" -eq 1 ] && [ -z "$backup" ] \
+                && [ -L "$target" ] && [ "$cur_is_old_gen" -eq 1 ]; then
             [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
             record relink "$target" "$source" - "$old"
-        elif [ "$old" = "$source" ] && [ -z "$backup" ] && [ -L "$target" ]; then
+        elif [ -L "$target" ] && [ "$cur" = "$old" ]; then
             [ "$DRY_RUN" -eq 1 ] || ln -sfn "$source" "$target"
             record relink "$target" "$source" - "$old"
         else
@@ -3289,11 +3461,18 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
                     record restore "$target" "$old" "$sha" "$backup"
                     [ "$DRY_RUN" -eq 1 ] || mv -fT "$backup" "$target"
                 fi
-            elif [ -L "$target" ] && [ "$(readlink "$target")" = "$old" ]; then
-                record unlink "$target" "$old" - -
-                [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
             else
-                note "se conserva (cambió): $target"
+                local cur=''
+                if [ -L "$target" ]; then
+                    cur=$(readlink "$target" 2>/dev/null || true)
+                fi
+                if [ -n "$cur" ] && { [ "$cur" = "$old" ] \
+                        || { in_store "$cur" && paths_same_real "$cur" "$old"; }; }; then
+                    record unlink "$target" "$old" - -
+                    [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
+                else
+                    note "se conserva (cambió): $target"
+                fi
             fi
         done
     fi
@@ -3348,7 +3527,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             "$PREFIX" "$GENERATION" "$(store_dir)" "$JOURNAL" "$delta" \
             "$DRY_RUN" "$TOOL_DIR/protected" \
             "$ctx.conffiles" \
-            "$ctx.files" "$specialfile" "$BACKUP_DIR"
+            "$ctx.files" "$specialfile" "$BACKUP_DIR" "$UPGRADE_FROM"
     else
         : > "$specialfile"
         for source in "${files[@]}"; do
@@ -3384,10 +3563,18 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     IN_PROGRESS=0
     RECORD_TO=''
     BACKUP_DIR=$saved_backup
+    # Solo hay registros si el delta tiene algo además de su cabecera.
+    local delta_has_records=0 _dline=''
+    if [ -f "$delta" ]; then
+        {
+            IFS= read -r _dline || true
+            if IFS= read -r _dline; then delta_has_records=1; fi
+        } < "$delta"
+    fi
     fault_point before-journal-append
     if [ "$DRY_RUN" -eq 1 ]; then
         cat "$delta"
-    else
+    elif [ "$delta_has_records" -eq 1 ]; then
         cat "$delta" >> "$JOURNAL"
         fault_point after-journal-append
     fi
@@ -3412,9 +3599,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
         "$ctx.upgraded" "$ctx.removed" "$ctx.files" "$ctx.oldcf" "$ctx.conffiles"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
-    timing_start # compact
-    compact_journal
-    timing_end compact
+    if [ "$delta_has_records" -eq 1 ]; then
+        timing_start # compact
+        compact_journal
+        timing_end compact
+    fi
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
     fi
@@ -4108,6 +4297,7 @@ early_noop_attempt() {
 import base64
 import hashlib
 import os
+import stat
 import sys
 
 def fail():
@@ -4134,6 +4324,48 @@ def realpath_f(path):
             return res
     except (OSError, RuntimeError):
         return None
+
+
+RP_DIRS = {}
+
+
+def realpath_fast(path, dcache=None):
+    if not path:
+        return None
+    if dcache is None:
+        dcache = RP_DIRS
+    cur = path if os.path.isabs(path) else os.path.abspath(path)
+    for _ in range(40):
+        try:
+            st = os.lstat(cur)
+        except (FileNotFoundError, OSError):
+            return realpath_f(path)
+        parent = os.path.dirname(cur)
+        base = os.path.basename(cur)
+        if stat.S_ISLNK(st.st_mode):
+            try:
+                link = os.readlink(cur)
+            except OSError:
+                return realpath_f(path)
+            if os.path.isabs(link):
+                cur = os.path.normpath(link)
+            else:
+                rp = dcache.get(parent)
+                if rp is None:
+                    rp = realpath_f(parent) if parent else parent
+                    dcache[parent] = rp
+                if rp is None:
+                    return realpath_f(path)
+                cur = os.path.normpath(os.path.join(rp, link))
+            continue
+        rp = dcache.get(parent)
+        if rp is None:
+            rp = realpath_f(parent) if parent else parent
+            dcache[parent] = rp
+        if rp is None:
+            return realpath_f(path)
+        return os.path.join(rp, base) if base else rp
+    return realpath_f(path)
 
 
 def hash_file(path):
@@ -4289,6 +4521,44 @@ try:
 
     store_real = realpath_f(store) or store
 
+    def in_store_b(p):
+        return bool(p) and (p.startswith(store + b'/')
+                            or p.startswith(store_real + b'/'))
+
+    def canon_of(source):
+        real = realpath_fast(source)
+        if real is not None and in_store_b(real):
+            return real, real, True
+        return source, real, False
+
+    def src_matches(jsrc, source, canon, sreal, canon_store):
+        if not jsrc:
+            return False
+        if jsrc == source or jsrc == canon:
+            return True
+        if not canon_store:
+            return False
+        if jsrc == sreal:
+            return True
+        if not jsrc.startswith(b'/') or not in_store_b(jsrc):
+            return False
+        rj = realpath_fast(jsrc)
+        return rj is not None and rj == sreal
+
+    def target_matches(cur, source, canon, sreal, canon_store):
+        if not cur:
+            return False
+        if cur == source or cur == canon:
+            return True
+        if not canon_store:
+            return False
+        if cur == sreal:
+            return True
+        if not cur.startswith(b'/') or not in_store_b(cur):
+            return False
+        rc = realpath_fast(cur)
+        return rc is not None and rc == sreal
+
     def is_protected(target):
         for p in protected:
             if target == p or target.startswith(p + b'/'):
@@ -4313,27 +4583,15 @@ try:
             rel = source
         if rel.startswith(b'nix-support/control/'):
             continue
-        files.append((source, rel))
-    files_set = set(rel for _s, rel in files)
+        canon, real, canon_store = canon_of(source)
+        files.append((source, rel, canon, real, canon_store))
+    files_set = set(rel for _s, rel, _c, _r, _cs in files)
 
     # Conffiles: unión de los paquetes con ficheros en la generación + top.
     pkg_dirs = set()
-    for source, rel in files:
+    for source, rel, canon, real, canon_store in files:
         if rel.startswith(b'nix-support/'):
             continue
-        real = None
-        try:
-            link = os.readlink(source)
-        except OSError:
-            link = None
-        if link is not None and os.path.exists(source) and link.startswith(b'/') \
-                and (link.startswith(store + b'/')
-                     or link.startswith(store_real + b'/')):
-            real = link
-        elif link is None:
-            real = source
-        else:
-            real = realpath_f(source)
         if real is None:
             continue
         pkg_dirs.add(pkg_dir_of(real))
@@ -4361,7 +4619,7 @@ try:
 
     # Validación completa antes de tocar nada; se acumulan reparaciones.
     repairs = []
-    for source, rel in files:
+    for source, rel, canon, sreal, canon_store in files:
         target = prefix + b'/' + rel
         if is_protected(target):
             continue
@@ -4383,10 +4641,11 @@ try:
                     cur = os.readlink(target)
                 except OSError:
                     fail()
-                if cur != source:
+                if not target_matches(cur, source, canon, sreal, canon_store):
                     fail()
             continue
-        if state.get(rel) != b'link' or srcs.get(rel) != source:
+        if state.get(rel) != b'link' or not src_matches(
+                srcs.get(rel), source, canon, sreal, canon_store):
             if os.environ.get('TERMUX_NIX_NOOP_DEBUG'):
                 sys.stderr.write(
                     'timing: noop_mismatch rel=%r state=%r src=%r source=%r\n'
@@ -4397,13 +4656,13 @@ try:
                 cur = os.readlink(target)
             except OSError:
                 fail()
-            if cur == source:
+            if target_matches(cur, source, canon, sreal, canon_store):
                 continue
             if bks.get(rel):
                 fail()
             if b'\t' in target or b'\n' in target:
                 fail()
-            repairs.append((b'relink', target, source, cur))
+            repairs.append((b'relink', target, canon, cur))
         elif os.path.lexists(target):
             # Fichero/directorio en el sitio del enlace: colisión, no se toca
             # aquí; el camino completo aplica --on-collision y conserva.
@@ -4415,7 +4674,7 @@ try:
                 fail()
             if not parents_are_dirs(prefix, os.path.dirname(target)):
                 fail()
-            repairs.append((b'symlink', target, source, b'-'))
+            repairs.append((b'symlink', target, canon, b'-'))
 
     for rel, st in state.items():
         if rel in files_set:

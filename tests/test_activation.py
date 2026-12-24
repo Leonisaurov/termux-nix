@@ -81,33 +81,41 @@ class ActivationTests(ActivationBase):
         (c / "bin/other").write_text("o")
         self.run_engine(a)
         self.journal.unlink()
-        self.run_engine(b)  # relink con backup = enlace de a
+        self.run_engine(b)  # equivalente legacy: present, sin relink
         self.run_engine(c, "--upgrade-from", str(b))
         self.assertFalse((self.prefix / "bin/tool").exists()
                          or (self.prefix / "bin/tool").is_symlink())
-        # El rollback completo deshace todo el histórico del journal (también
-        # la activación de b): vuelve al enlace de a.
+        # El rollback completo deshace todo el histórico del journal y
+        # restaura el enlace canónico al fichero real del paquete.
         self.run_engine(rollback=True)
         self.assertEqual(os.readlink(self.prefix / "bin/tool"),
-                         str(a / "bin/tool"))
+                         str(pkg / "bin/tool"))
 
     def test_relink_rollback_restores_previous_link(self):
         # K1: el relink guarda el destino anterior; el rollback debe devolver
         # el enlace a la generación previa, no dejarlo colgante a '-'.
         pkg = self.store / "pkg-real"
-        (pkg / "bin").mkdir(parents=True)
-        (pkg / "bin/tool").write_text("x")
+        pkg2 = self.store / "pkg-real-2"
+        for p in (pkg, pkg2):
+            (p / "bin").mkdir(parents=True)
+            (p / "bin/tool").write_text(p.name)
         a = self.store / "aaa-one"
         b = self.store / "bbb-two"
-        for gen in (a, b):
-            (gen / "bin").mkdir(parents=True)
-            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        (a / "bin").mkdir(parents=True)
+        (a / "bin/tool").symlink_to(pkg / "bin/tool")
+        (b / "bin").mkdir(parents=True)
+        (b / "bin/tool").symlink_to(pkg2 / "bin/tool")
         self.run_engine(a)
+        link = self.prefix / "bin/tool"
+        self.assertEqual(os.readlink(link), str(pkg / "bin/tool"))
+        # Enlace legacy de la generación A; B apunta a otro fichero real.
+        link.unlink()
+        link.symlink_to(a / "bin/tool")
         self.journal.unlink()
         self.run_engine(b)
-        self.assertEqual(os.readlink(self.prefix / "bin/tool"), str(b / "bin/tool"))
+        self.assertEqual(os.readlink(link), str(pkg2 / "bin/tool"))
         self.run_engine(rollback=True)
-        self.assertEqual(os.readlink(self.prefix / "bin/tool"), str(a / "bin/tool"))
+        self.assertEqual(os.readlink(link), str(a / "bin/tool"))
 
     def test_reactivation_rollback_keeps_preexisting_links(self):
         # Los enlaces que ya existían antes del journal son inventario
@@ -129,9 +137,10 @@ class ActivationTests(ActivationBase):
         self.run_engine(gen, "--on-collision", "keep")
         self.assertEqual(os.readlink(link), str(gen / "bin/tool"))
 
-    def test_stale_link_from_other_generation_is_relinked(self):
-        # Un enlace de otra generación al mismo archivo final no es colisión:
-        # se re-apunta al source actual y el journal lo registra como relink.
+    def test_stale_link_from_other_generation_same_real_not_relinked(self):
+        # Un enlace legacy de otra generación que resuelve al mismo fichero
+        # real del paquete no es colisión ni se relinkea (sin migración
+        # masiva): el journal lo inventaría como present.
         pkg = self.store / "pkg-real"
         (pkg / "bin").mkdir(parents=True)
         (pkg / "bin/tool").write_text("x")
@@ -141,11 +150,18 @@ class ActivationTests(ActivationBase):
             (gen / "bin").mkdir(parents=True)
             (gen / "bin/tool").symlink_to(pkg / "bin/tool")
         self.run_engine(a, "--on-collision", "fail")
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"),
+                         str(pkg / "bin/tool"))
+        # Simular enlace legacy escrito por una versión anterior.
+        link = self.prefix / "bin/tool"
+        link.unlink()
+        link.symlink_to(a / "bin/tool")
         self.journal.unlink()
         self.run_engine(b, "--on-collision", "fail")
-        self.assertEqual(os.readlink(self.prefix / "bin/tool"),
-                         str(b / "bin/tool"))
-        self.assertIn("relink", self.journal.read_text())
+        self.assertEqual(os.readlink(link), str(a / "bin/tool"))
+        text = self.journal.read_text()
+        self.assertIn("present", text)
+        self.assertNotIn("relink", text)
 
     def test_reactivation_keeps_complete_inventory(self):
         # Reactivar sobre un prefijo ya enlazado no debe vaciar el journal:
@@ -724,7 +740,7 @@ class DeltaTests(ActivationBase):
                 continue
             self.assertTrue((self.prefix / rel).is_symlink())
             self.assertEqual(os.readlink(self.prefix / rel),
-                             str(b / rel))
+                             str(pkg / rel))
         self.assertEqual((self.prefix / "etc/big.conf").read_text(), "conf\n")
         self.run_engine(rollback=True)
         for rel in files:
@@ -761,6 +777,121 @@ class DeltaTests(ActivationBase):
         link.symlink_to(a / "bin/change")
         self.run_engine(b, "--upgrade-from", str(a))
         self.assertEqual(os.readlink(link), str(b / "bin/change"))
+
+    def test_delta_legacy_equivalent_links_skip_fs_and_journal(self):
+        p1 = self.store / "pkg-one"
+        (p1 / "bin").mkdir(parents=True)
+        (p1 / "bin/tool").write_text("one")
+        a = self.store / "aaa-gen"
+        b = self.store / "bbb-gen"
+        for gen in (a, b):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(p1 / "bin/tool")
+        link = self.prefix / "bin/tool"
+        link.symlink_to(a / "bin/tool")
+        header = "kind\tpath\tsource\tsha256\tbackup\n"
+        self.journal.write_text(
+            header + f"symlink\t{link}\t{a}/bin/tool\t-\t-\n")
+        before = self.journal.read_text()
+        r = self.run_engine(b, "--upgrade-from", str(a),
+                            env={**self.env, "TERMUX_NIX_TIMING": "1"})
+        self.assertEqual(os.readlink(link), str(a / "bin/tool"))
+        self.assertEqual(self.journal.read_text(), before)
+        self.assertNotIn("timing: compact", r.stderr)
+
+    def test_delta_without_records_skips_header_and_compact(self):
+        pkg = self.store / "pkg-real"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        a = self.store / "aaa-gen"
+        b = self.store / "bbb-gen"
+        for gen in (a, b):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        self.run_engine(a)
+        self.assertEqual(os.readlink(self.prefix / "bin/tool"),
+                         str(pkg / "bin/tool"))
+        before = self.journal.read_text()
+        r = self.run_engine(b, "--upgrade-from", str(a),
+                            env={**self.env, "TERMUX_NIX_TIMING": "1"})
+        self.assertEqual(self.journal.read_text(), before)
+        self.assertNotIn("timing: compact", r.stderr)
+
+    def test_delta_preserves_externally_modified_target(self):
+        pkg = self.store / "pkg-real"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        other = self.store / "pkg-other"
+        (other / "bin").mkdir(parents=True)
+        (other / "bin/tool").write_text("user")
+        a = self.store / "aaa-gen"
+        b = self.store / "bbb-gen"
+        for gen in (a, b):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+        (b / "bin/new").symlink_to(other / "bin/tool")
+        self.run_engine(a)
+        link = self.prefix / "bin/tool"
+        link.unlink()
+        link.symlink_to(other / "bin/tool")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual(os.readlink(link), str(other / "bin/tool"))
+        self.assertEqual(os.readlink(self.prefix / "bin/new"),
+                         str(other / "bin/tool"))
+        # El delta solo registró el path nuevo; el modificado no se tocó.
+        self.assertEqual(self.journal.read_text().count(
+            f"\t{link}\t"), 1)
+
+    def test_delta_legacy_changed_package_relinks_and_rollback_restores(self):
+        p1 = self.store / "pkg-one"
+        (p1 / "bin").mkdir(parents=True)
+        (p1 / "bin/tool").write_text("one")
+        p2 = self.store / "pkg-two"
+        (p2 / "bin").mkdir(parents=True)
+        (p2 / "bin/tool").write_text("two")
+        a = self.store / "aaa-gen"
+        b = self.store / "bbb-gen"
+        (a / "bin").mkdir(parents=True)
+        (a / "bin/tool").symlink_to(p1 / "bin/tool")
+        (b / "bin").mkdir(parents=True)
+        (b / "bin/tool").symlink_to(p2 / "bin/tool")
+        link = self.prefix / "bin/tool"
+        link.symlink_to(a / "bin/tool")
+        header = "kind\tpath\tsource\tsha256\tbackup\n"
+        self.journal.write_text(
+            header + f"present\t{link}\t{a}/bin/tool\t-\t-\n")
+        self.run_engine(b, "--upgrade-from", str(a))
+        self.assertEqual(os.readlink(link), str(p2 / "bin/tool"))
+        self.assertIn("relink", self.journal.read_text())
+        self.run_engine(rollback=True)
+        self.assertEqual(os.readlink(link), str(a / "bin/tool"))
+
+    def test_early_noop_accepts_canonical_and_legacy_sources(self):
+        pkg = self.store / "pkg-real"
+        (pkg / "bin").mkdir(parents=True)
+        (pkg / "bin/tool").write_text("x")
+        a = self.store / "aaa-gen"
+        (a / "bin").mkdir(parents=True)
+        (a / "bin/tool").symlink_to(pkg / "bin/tool")
+        self.run_engine(a)
+        link = self.prefix / "bin/tool"
+        self.assertEqual(os.readlink(link), str(pkg / "bin/tool"))
+        before = self.journal.read_text()
+        r = self.run_engine(a, "--upgrade-from", str(a),
+                            env={**self.env, "TERMUX_NIX_TIMING": "1"})
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertEqual(self.journal.read_text(), before)
+        # Journal y enlace legacy de la generación: equivalente por realpath.
+        self.journal.write_text(
+            before.replace(str(pkg / "bin/tool"), str(a / "bin/tool")))
+        link.unlink()
+        link.symlink_to(a / "bin/tool")
+        legacy_journal = self.journal.read_text()
+        r2 = self.run_engine(a, "--upgrade-from", str(a),
+                             env={**self.env, "TERMUX_NIX_TIMING": "1"})
+        self.assertIn("timing: noop_check", r2.stderr)
+        self.assertEqual(self.journal.read_text(), legacy_journal)
+        self.assertEqual(os.readlink(link), str(a / "bin/tool"))
 
 
 class MaintenanceTests(ActivationBase):
@@ -2499,6 +2630,7 @@ class FastPathTests(unittest.TestCase):
             self.run_tagged(env, journal, gen, tag=tag)
             import re
             raw = journal.read_text().replace(str(gen), "<GEN>")
+            raw = raw.replace(str(pkg), "<PKG>")
             raw = raw.replace(str(prefix), "<PREFIX>")
             raw = raw.replace(str(self.base / tag), "<RUN>")
             raw = re.sub(r"maint-(fresh|delta|fresh-post|delta-post)\.\d+",
@@ -2607,6 +2739,85 @@ class FastPathTests(unittest.TestCase):
             self.assertLess(len(raw.splitlines()), 50)
             results[tag] = raw.replace(str(prefix), "<PREFIX>").replace(
                 str(self.base / tag), "<RUN>")
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_delta_legacy_equivalente_canonico_y_externo_paridad(self):
+        # Delta con enlace legacy equivalente (se salta FS+journal), enlace
+        # externo modificado (se conserva) y entrada nueva (destino canónico).
+        # Python y fallback bash deben producir el mismo prefijo y journal.
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra}
+            p1 = store / "p1"
+            p2 = store / "p2"
+            for p in (p1, p2):
+                (p / "bin").mkdir(parents=True)
+            (p1 / "bin/tool").write_text("tool")
+            (p1 / "bin/ext").write_text("old")
+            (p2 / "bin/new").write_text("new")
+            (p2 / "bin/other").write_text("ext")
+            ga = store / "aaa-gen"
+            gb = store / "bbb-gen"
+            for gen in (ga, gb):
+                (gen / "bin").mkdir(parents=True)
+                (gen / "bin/tool").symlink_to(p1 / "bin/tool")
+                (gen / "bin/ext").symlink_to(p1 / "bin/ext")
+            (gb / "bin/new").symlink_to(p2 / "bin/new")
+            tool = prefix / "bin/tool"
+            tool.symlink_to(ga / "bin/tool")
+            ext = prefix / "bin/ext"
+            ext.symlink_to(p2 / "bin/other")
+            journal.write_text(
+                "kind\tpath\tsource\tsha256\tbackup\n"
+                f"present\t{tool}\t{ga / 'bin/tool'}\t-\t-\n"
+                f"present\t{ext}\t{ga / 'bin/ext'}\t-\t-\n")
+            self.run_tagged(env, journal, gb, "--upgrade-from", str(ga),
+                            tag=tag)
+            raw = journal.read_text()
+            self.assertEqual(os.readlink(tool), str(ga / "bin/tool"))
+            self.assertEqual(os.readlink(ext), str(p2 / "bin/other"))
+            self.assertEqual(os.readlink(prefix / "bin/new"),
+                             str(p2 / "bin/new"))
+            # Solo la cabecera del delta y el record del fichero nuevo.
+            self.assertEqual(raw.count("\n"), 5)
+            results[tag] = raw.replace(str(prefix), "<PREFIX>").replace(
+                str(store), "<STORE>").replace(
+                str(self.base / tag), "<RUN>")
+        self.assertEqual(results["fast"], results["slow"])
+
+    def test_noop_legacy_equivalente_paridad(self):
+        # Misma generación con journal/enlace legacy: el fast path early_noop
+        # acepta la equivalencia por fichero real y el fallback completo
+        # tampoco escribe registros ni re-enlaza.
+        results = {}
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            prefix, store, journal, env = self.setup_run(tag)
+            env = {**env, **extra, "TERMUX_NIX_TIMING": "1"}
+            pkg = store / "pkg"
+            (pkg / "bin").mkdir(parents=True)
+            (pkg / "bin/tool").write_text("x")
+            gen = store / "aaa-gen"
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin/tool").symlink_to(pkg / "bin/tool")
+            tool = prefix / "bin/tool"
+            tool.symlink_to(gen / "bin/tool")
+            journal.write_text(
+                "kind\tpath\tsource\tsha256\tbackup\n"
+                f"present\t{tool}\t{gen / 'bin/tool'}\t-\t-\n")
+            before = journal.read_text()
+            r = self.run_engine(
+                env, journal, gen, "--upgrade-from", str(gen))
+            self.assertEqual(journal.read_text(), before)
+            self.assertEqual(os.readlink(tool), str(gen / "bin/tool"))
+            if tag == "fast":
+                self.assertIn("timing: noop_check", r.stderr)
+            else:
+                self.assertNotIn("timing: noop_check", r.stderr)
+            results[tag] = journal.read_text().replace(
+                str(prefix), "<PREFIX>").replace(str(store), "<STORE>")
         self.assertEqual(results["fast"], results["slow"])
 
 
