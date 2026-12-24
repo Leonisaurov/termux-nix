@@ -800,7 +800,9 @@ FLAKE_NIX = '''{
       libDirsFor = name:
         builtins.concatStringsSep ":" (map
           (item: "${basePackages.${item.key}.outPath}/lib")
-          (builtins.filter (item: item.key != name) (libClosureFor name)));
+          (builtins.filter (item: item.key != name
+            && builtins.pathExists "${basePackages.${item.key}.outPath}/lib")
+            (libClosureFor name)));
       mkRepairWrapperScript = runtime_lib_export: preload_line: extra_lines: exec_rel: orig: ''
         #!/data/data/com.termux/files/usr/bin/bash
         export LD_LIBRARY_PATH="${runtime_lib_export}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
