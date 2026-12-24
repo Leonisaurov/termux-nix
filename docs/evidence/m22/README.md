@@ -42,7 +42,6 @@ fallidas reales (no se convierten en SKIP ni se borran).
 | `final/s2-p1-aarch64-51326886033.{log,json}` | `51326886033` | MicroVM aarch64 4 KiB P1 S2 rc2 final: PASS 109 PASS/0 SKIP/0 FAIL, `exit_code=0`, SELinux enforcing verificado, 1 reintento `AVISO-NIX2176` en `termuxpkgs-sysroot` |
 | `final/m22decl-aarch64-51326208447.{log,json}` | `51326208447` | MicroVM aarch64 4 KiB declarativo rc2 final sobre `c743323`: PASS 59 PASS/0 SKIP/0 FAIL, `exit_code=0`, SELinux enforcing verificado, 4 reintentos `AVISO-NIX2176` en `termuxpkgs-sysroot` |
 | `final/p0-microvm-aarch64-51310237420-FAIL.{log,json}` | `51310237420` | P0/E1–E7 MicroVM aarch64 4 KiB rc2: **FAIL 7 / 87 PASS / 0 SKIP** (`exit_code=7`, sin timeout, SELinux enforcing): `pkg install vim/neovim/git/ripgrep` cayó por timeout NAR 10 s (`termux-tree-sitter-0.27.3-aarch64`, caché off 60 s), cascada `pkg remove vim` y coexistencia Bionic; causa `NIX_PROFILE_DL_OPTS` hardcodeado en `scripts/termux-nix` (no #2176) |
-
 | `final/candidate-v0.4.0-m22-rc3.{json,json.sig}`, `final/pin-termux-nix-v0.4.0-m22-rc3.{json,json.sig}` | `51407683797` | candidato rc3 firmado: 10 fuentes, `not_stable=true`, latest `v0.3.0-m21`, agregador `2ddc4c83…`; verificado localmente con `candidate-manifest.py verify`+openssl |
 | `final/rc3-bootstrap/` | `51402170090`, `51402179689` | bootstraps rc3: `e4ac1178…`/`43e5c4f8…`, manifiestos/firmas/sha256 verificados, `termux-nix 803.78403d953b1a` |
 | `final/rc3-snapshot/` | `51403900674`, `51406459060`, `51407677781` | `termux-multiarch-latest.json` firmado (agregador `2ddc4c83…`), índices `snapshots-{x86_64,aarch64}.json` con entradas `release=catalog-snapshots-2` y diff de retención `retention-index-diff.txt` (2 snapshots antiguos no pinneados retirados; rc2/M21 protegidos) |
@@ -89,3 +88,8 @@ en esta carpeta (`p0-*51504552199*`, `s2-p1-*-51409483154`, `m22decl-*-514459811
 iteración de harness (sin `--pty`, rootfs 3072 MB, `gencat` bajo PTY y
 `flake.nix` con agregador rc2), corregidos antes de los PASS finales; no se
 borró ni convirtió ningún fallo. `releases/latest` sigue `v0.3.0-m21`.
+
+**Auditoría final 2026-12-24:** firmas/sha256/pin y Pages reverificados en
+local; `repo-sync` programado `51324933075` (plan TUR cross-source) queda como
+hallazgo POST-RELEASE sin impacto en bytes rc3. Ver
+`docs/M22-RELEASE-READINESS-AUDIT.md`.

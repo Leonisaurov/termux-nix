@@ -6,6 +6,8 @@ Corte: 2026-12-23. Base estable preservada: **`v0.3.0-m21`**
 `v0.4.0-m22-rc2`, `v0.4.0-m22-rc1`, `v0.3.0-m21` y releases anteriores
 conservan sus bytes/tags; no se reescribió historia ni evidencia histórica.
 La matriz rc2 y sus fallos honestos quedan en `docs/M22-REPORT.md`.
+Auditoría final de release readiness, UX, rollback, infraestructura y
+eficiencia: `docs/M22-RELEASE-READINESS-AUDIT.md`.
 
 > Lectura honesta: la validación MicroVM aarch64 4 KiB con SELinux enforcing
 > se ejecuta en un emulador Linux 6.6, no en teléfono físico (B6 sigue

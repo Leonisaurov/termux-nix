@@ -102,3 +102,21 @@ cierra con una suposición: se cierra con un experimento o se declara abierto.
   16 KiB NO VERIFICADO (kernel emulado/APK oficial); `wireshark-qt`
   BLOQUEADO; sandbox Nix desactivado. AVD/MicroVM no son teléfono.
 
+## Actualización auditoría final M22 (corte 2026-12-24)
+
+- **Sin bloqueadores nuevos** para promoción de `v0.4.0-m22-rc3` en el alcance
+  4 KiB (sigue requiriendo autorización explícita; `latest=v0.3.0-m21`).
+  Informe: `docs/M22-RELEASE-READINESS-AUDIT.md`.
+- **B6/B22/Pacman/B13-B14/B2** se mantienen como límites documentados; no se
+  rebajan claims: teléfono físico rc3 no validado, 16 KiB NO VERIFICADO,
+  Pacman `wireshark-qt` BLOQUEADO, hosting NAR/API GitHub sin alternativa,
+  sandbox desactivado.
+- **POST-RELEASE:** `repo-sync` programado `51324933075` falló en plan por
+  `termux-tur/libllvm-classic-flang` broken en dependencia cruzada con
+  `--partial` (no afecta bytes rc3; aislar cierre inverso cross-source con
+  fixture/test); hardening menor ya listado (`pkg_install_legacy` rollback
+  explícito, `nix_tool_diag`, texto `notes` heredado).
+- **Sin evidencia en el repo** de un incidente ejecutado `pacman -Syu` con
+  openssl/coreutils; Pacman no se ejecuta en dispositivo (`sync=false`).
+  `wireshark-qt` es independiente (sus 26 deps directas no incluyen openssl
+  ni coreutils).

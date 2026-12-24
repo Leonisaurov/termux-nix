@@ -4835,3 +4835,75 @@ remoto (`result/bin/hello`) funcionan.
   reintentos #2176; evidencia `docs/evidence/m22/final/p0-microvm-aarch64-51504552199.{log,json}`.
   Con esto todos los gates alcanzables rc3 quedan verdes; límites B6/B22/
   Pacman/B13-B14/B2 se conservan documentados.
+
+### Sesión 42 — auditoría final M22 release readiness y eficiencia (2026-12-24 08:26–08:40 UTC)
+
+- **Objetivo:** cerrar M22 con auditoría independiente de estado real, UX,
+  regresiones históricas, distribución, compatibilidad Android y eficiencia;
+  sin lanzar campañas pesadas ni tocar bytes rc3.
+- **Reconstrucción de estado (comandos):** `git status/log` (HEAD `c94def6`,
+  árbol limpio al inicio), `gh api releases/latest` (`v0.3.0-m21`), `gh
+  release view v0.4.0-m22-rc3` (`isPrerelease=true`, 11 assets, 2 bootstraps
+  inmutables), `gh run list`/`gh api actions/runs` (298 runs M22 previos a
+  RC3: 200 success/80 failure/18 cancelled; 39 runs RC3: 30/6/3).
+- **Verificación local reutilizando evidencia:** `openssl pkeyutl -verify` OK
+  para manifiestos bootstrap rc3, candidate/pin rc3 y
+  `termux-multiarch-latest.json`; sha256 de bootstraps coincide con `.sha256`;
+  script bootstrap archivado == `scripts/termux-nix-bootstrap`;
+  `candidate-manifest.py verify --manifest ... --sig ... --pin ...` →
+  `ok:true`, 10 fuentes, main `faec40c8…`/`9967d7e2…`; `curl` Pages snapshot
+  x86/aarch64 y agregador coinciden; HTTP 200/206 en Pages/Release. Sin
+  rebuild ni descarga de bootstraps.
+- **Suite focalizada local:** `python3 -m unittest tests.test_download_policy
+  tests.test_cache_reachability tests.test_retention_audit
+  tests.test_remote_flake tests.test_native_ux -q` → **67 tests OK**
+  (suite completa previa en `c94def6`: RC=0; lint `51537772578` success).
+- **UX M20/M21:** evidencia existente cotejada: rc3 declarativo AVD/MicroVM
+  (`nix flake init/new`, `nix develop/run/shell`, env, rollback, GC),
+  M20 `uxmigration` `50466827062` (`doctor`/`reconcile`, alternatives
+  reparadas, config/HOME/modos preservados, Vim), m19 `full` `50247576991`
+  (`nix profile remove/rollback`, conffile), tests locales verdes. Huecos
+  honestos: matriz completa M15 de 10 plantillas sin relanzar en rc3
+  (histórica m19 + rc3 cxx/python/S2 P1 verdes); `pkg search` y
+  `nix profile remove` sin línea rc3 propia; fixtures benchmark omitidos.
+- **Regresiones históricas:** no hay evidencia en repo de incidente
+  `pacman -Syu` openssl/coreutils (Pacman nunca se ejecutó en dispositivo;
+  `sync=false`/`usable_on_device=false`); `wireshark-qt` independiente
+  (26 deps directas sin openssl/coreutils; importación metadata OK,
+  build/instalación BLOQUEADO); `known_bad` openssl 1:3.5.2 aarch64 es TUR
+  APT. Motor de activación/rollback revisado: `os.replace` atómico en helper
+  Python, journal write-ahead, backups `cp -a`/`mv`, colisiones
+  fail/keep/replace, rutas protegidas, materialización reversible; sin
+  defecto probado de permisos/propiedad (integración Pacman real no probada,
+  B6). `pkg_install_legacy` sin rollback explícito queda POST-RELEASE.
+- **Hallazgo nuevo POST-RELEASE:** `repo-sync` programado `51324933075`
+  (`event=schedule`, 2026-12-23T11:49:35Z, commit `1d0752d`) **failure** en
+  job `plan` del gate `tur-on-device`: `termux-tur: paquete
+  'libllvm-classic-flang' broken: dependencia ausente en repos permitidos`.
+  Causa: `--partial` en `scripts/repo-pilot.py` solo aísla broken/cierre
+  inverso de la fuente objetivo, no de fuentes cruzadas (`repo_deps` en
+  `termux-tur`); script sin cambios hasta `c94def6`, riesgo persiste en el
+  próximo schedule. No se relanzó; no afecta bytes rc3 ni instalación.
+- **Eficiencia (timestamps reales):** M22 total 2026-12-22T04:25:29Z →
+  2026-12-24T07:44:13Z = **51h18m44s**; cierre RC3 2026-12-23T13:35:57Z →
+  2026-12-24T07:44:13Z = **18h08m16s** (desde primer push `625e600`
+  17:51:24Z = 13h52m49s). Fases RC3: implementación+auditoría 4h15m27s,
+  publicación 49m07s, gates 12h53m13s, docs/lint final 10m12s. P0 MicroVM
+  intentos 2h59m26s (FAIL7 `--pty`), 2h09m42s (FAIL3 rootfs 3072MB),
+  3h46m26s (FAIL1 `gencat` PTY), 3h38m37s (PASS97) = **12h34m11s**, con
+  **8h55m34s** en 3 fallos de prerrequisitos de harness; turnarounds de fix
+  ~8/2/9 min. Declarativo `51409492938` falló 81m por `flake.nix` rc2; retry
+  77m solapado con P0. Límite API por `gh run watch` masivo ~19:20 UTC.
+- **Limitaciones honestas:** B6 físico no validado rc3; B22 16 KiB NO
+  VERIFICADO; Pacman `wireshark-qt` BLOQUEADO; B13/B14 sin hosting
+  propio/GC física; B2 sandbox off; canal Pages `snapshot.json` es rolling
+  (sirve rc3 mientras release estable sigue M21, validado por migración
+  `51409466724`; no es promoción de tag).
+- **Documentos:** nuevo `docs/M22-RELEASE-READINESS-AUDIT.md`; punteros en
+  `README.md`, `HANDOFF.md`, `BLOCKERS.md`, `docs/M22-RC3-REPORT.md`,
+  `docs/evidence/m22/README.md`. Sin cambios de código ni de artefactos
+  inmutables; `releases/latest` sigue `v0.3.0-m21`.
+- **Siguiente:** solo con autorización explícita, promover `v0.4.0-m22` con
+  bytes rc3 verificados; POST-RELEASE: corregir `--partial` cross-source en
+  `repo-pilot.py` con test/fixture, hardening menor, reconectar B6, 16 KiB,
+  Pacman slice, hosting NAR.

@@ -21,7 +21,10 @@
 > teléfono físico (B6 desconectado); 16 KiB (B22) **NO VERIFICADO**; Pacman
 > `wireshark-qt` BLOQUEADO; B13/B14 de hosting/API siguen abiertos (ver
 > `docs/M22-RC3-REPORT.md`, `docs/M22-REPORT.md` histórico y
-> `docs/evidence/m22/`).
+> `docs/evidence/m22/`). **Auditoría final (2026-12-24):** sin bloqueadores
+> nuevos para 4 KiB; recomendación de promoción solo con autorización
+> explícita; hallazgos y clasificación en
+> `docs/M22-RELEASE-READINESS-AUDIT.md`.
 ## Uso operativo tras instalar (M21/P0)
 
 - **Instalación fresca:** desde Termux convencional con APT, sigue los pasos

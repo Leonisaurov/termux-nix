@@ -4,6 +4,45 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Auditoría final M22 release-readiness (2026-12-24, sesión 42)
+
+- **Estado:** `v0.4.0-m22-rc3` sigue pre-release y `releases/latest` sigue
+  `v0.3.0-m21`; no se tocaron bytes/tags/pins. Informe completo y eficiencia
+  en `docs/M22-RELEASE-READINESS-AUDIT.md`.
+- **Verificado de nuevo en local:** firmas Ed25519 de bootstraps rc3,
+  manifiesto/pin y agregador; `candidate-manifest.py verify` `ok=true` (10
+  fuentes, `not_stable=true`); Pages sirve `faec40c8…`/`9967d7e2…` y
+  agregador `2ddc4c83…`; `termux-nix-bootstrap` archivado coincide con
+  `scripts/termux-nix-bootstrap`; 67 tests focalizados OK (suite completa
+  RC=0 en `c94def6`).
+- **UX/rollback:** evidencia rc3/m20/m19 cubre P0, `nix develop/run/shell`,
+  perfiles/rollback, `doctor`/`reconcile`, preservación de config y
+  reparación de symlinks; huecos honestos: matriz completa M15 de 10
+  plantillas no relanzada en rc3 (histórica m19 + rc3 cxx/python/S2 P1
+  verdes), `pkg search`/`nix profile remove` sin línea propia rc3 (tests e
+  histórico m19), fixtures upgrade/rollback omitidos en benchmark.
+- **Investigación Pacman:** no existe en el repo evidencia de un `pacman
+  -Syu` con openssl/coreutils; Pacman nunca se ejecutó en dispositivo
+  (`sync=false`, `usable_on_device=false`). `wireshark-qt` es independiente
+  (26 deps directas sin openssl/coreutils; importación de metadatos OK,
+  build/instalación BLOQUEADO). El aislamiento `known_bad` de openssl 1:3.5.2
+  aarch64 es de TUR APT, no Pacman.
+- **Integridad atómica/rollback:** verificado en código y tests (reemplazo
+  atómico con `os.replace` en el helper Python, journal write-ahead, backups
+  `cp -a`/`mv`, colisiones fail/keep/replace, rutas protegidas
+  `$PREFIX/var`/`$NIX_ROOT`/`bin/pkg`, materialización reversible); sin
+  defecto probado de permisos/propiedad; integración en prefijo Pacman físico
+  no ejecutada (B6).
+- **Hallazgo POST-RELEASE:** `repo-sync` programado `51324933075` (commit
+  `1d0752d`) falló en plan por `termux-tur/libllvm-classic-flang` broken en
+  dependencia cruzada con `--partial`; no afecta bytes rc3 ni instalación;
+  acción: aislar cierre inverso cross-source con fixture/test. No se relanzó
+  en la auditoría.
+- **Recomendación:** sin bloqueadores nuevos; promover a `v0.4.0-m22` solo
+  con autorización explícita, preservando bytes rc3 y `latest` hasta entonces.
+  Eficiencia: cierre RC3 18 h 08 min; 8 h 56 min en intentos P0 MicroVM
+  fallidos por prerrequisitos de harness (PTY, rootfs, stdin de gencat).
+
 ## Actualización M22 RC3 (sesión 39–40, corte 2026-12-23/24)
 
 - **Estable preservada:** `v0.3.0-m21` sigue siendo `releases/latest`; pin
@@ -48,7 +87,7 @@ criterios de aceptación.
   `--pty`), `p0-microvm-aarch64-51445974855-FAIL.*` (rootfs 3072 MB lleno),
   `m22decl-x86_64/aarch64-51409492938-FAIL.*` (`flake.nix` con agregador rc2).
 - **Pruebas locales:** suite completa `python3 -m unittest discover -s tests
-  -q` RC=0; lint del commit finalverde; YAML/`bash -n` OK; revisiones
+  -q` RC=0; lint del commit final verde; YAML/`bash -n` OK; revisiones
   adversariales de subagentes sin hallazgos bloqueantes pendientes.
 - **Límites abiertos:** B6 teléfono físico aarch64 desconectado; B22 16 KiB
   NO VERIFICADO; Pacman `wireshark-qt` BLOQUEADO; B13/B14 (hosting NAR
@@ -59,7 +98,7 @@ criterios de aceptación.
   promoción `v0.4.0-m22` con los bytes rc3 verificados y procedimiento de
   actualización de `docs/M22-RC3-REPORT.md`; reconectar B6 para validación
   física; 16 KiB real/APK oficial; hosting NAR sin borrar históricos.
-  Detalle completo en `docs/M22-RC3-REPORT.md` y `PROGRESS.md`.
+  Detalle completo en `docs/M22-RC3-REPORT.md`, `docs/M22-RELEASE-READINESS-AUDIT.md` y `PROGRESS.md`.
 
 ## Actualización M22 (sesión 37–38, corte 2026-12-23)
 
