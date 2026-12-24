@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-23T01:00:03Z",
+  "generated_at": "2026-12-23T18:39:17Z",
   "repository": "Leonisaurov/termux-nix",
   "repository_url": "https://github.com/Leonisaurov/termux-nix",
   "pages_url": "https://leonisaurov.github.io/termux-nix/",
@@ -32,11 +32,11 @@
       "catalog": {
         "apt_packages": 3064,
         "catalog_rows": 3067,
-        "flake_exposed": 3062,
-        "narinfos": 6637,
-        "generated": "2026-12-22T23:39:18Z",
+        "flake_exposed": 3064,
+        "narinfos": 6640,
+        "generated": "2026-12-23T18:25:20Z",
         "flake_generated": "2026-12-19T00:22:02Z",
-        "snapshot": "a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3",
+        "snapshot": "faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade",
         "substituter": "https://leonisaurov.github.io/termux-nix/cache/x86_64",
         "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw="
       }
@@ -54,11 +54,11 @@
       "catalog": {
         "apt_packages": 3069,
         "catalog_rows": 3072,
-        "flake_exposed": 2926,
-        "narinfos": 6320,
-        "generated": "2026-12-22T23:47:53Z",
+        "flake_exposed": 2928,
+        "narinfos": 6323,
+        "generated": "2026-12-23T18:30:55Z",
         "flake_generated": "2026-12-17T10:46:33Z",
-        "snapshot": "8f68ad80e0061e98f6c8c8c3dee18b54cb768cd84f9ec0b6eeb87e1825b052e2",
+        "snapshot": "9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8",
         "substituter": "https://leonisaurov.github.io/termux-nix/cache/aarch64",
         "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw="
       }
@@ -211,13 +211,13 @@
     }
   },
   "remote_flake": {
-    "id": "95c626f9707f81482b1ad676e6f3fabf704aeb21129624626c9f5b1f421984b0",
-    "id_short": "95c626f9707f",
-    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/termux-multiarch-95c626f9707f81482b1ad676e6f3fabf704aeb21129624626c9f5b1f421984b0.tar.gz",
-    "sha256": "d17e9c1c36d0ce67580174208eb0050c45c77f95437ef2910c755ce0e333b1e9",
-    "nar_hash": "sha256-FGtgVcA4r8WVARtV0T5Tn2mND/+WEEp1hoffslXcEcw=",
-    "size": 1285,
-    "generated": "2026-12-23T00:51:08Z",
+    "id": "2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f",
+    "id_short": "2ddc4c83ae47",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz",
+    "sha256": "a33d5971c3f3ed450c955fe3229e88528c50fd3a6284cbac8eaf94a44e37c2f0",
+    "nar_hash": "sha256-hHhKdaLavjxii705Y3ERlrzQzdFCbU4GmTtu32qQ1eg=",
+    "size": 1290,
+    "generated": "2026-12-23T18:30:55Z",
     "latest_url": "https://leonisaurov.github.io/termux-nix/cache/termux-multiarch/latest.json",
     "source": "latest.json"
   },
@@ -239,8 +239,8 @@
     "s2_aarch64": "s2-brotli, s2-dos2unix, s2-libandroid-support, s2-libbz2, s2-libexpat, s2-libffi, s2-liblzma, s2-pigz, s2-ripgrep, s2-sl, s2-zip, s2-zlib",
     "catalog_x86_64": 3064,
     "catalog_aarch64": 3069,
-    "flake_x86_64": 3062,
-    "flake_aarch64": 2926,
+    "flake_x86_64": 3064,
+    "flake_aarch64": 2928,
     "bootstrap_x86_64": "109 MB",
     "bootstrap_aarch64": "107 MB"
   }

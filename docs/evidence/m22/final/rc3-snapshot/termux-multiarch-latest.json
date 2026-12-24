@@ -1,0 +1,40 @@
+{
+  "generated": "2026-12-23T18:30:55Z",
+  "id": "2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f",
+  "inputs": {
+    "aarch64": {
+      "arch": "aarch64",
+      "flake": {
+        "narHash": "sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk=",
+        "sha256": "bfbc5a4ac8a0f4e956ef7d7c3a5eee04e7aef00db0b6526e4ef0db59a639b1eb",
+        "size": 1429056,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz"
+      },
+      "generated": "2026-12-23T18:30:55Z",
+      "schema": 1,
+      "snapshot": "9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8"
+    },
+    "x86_64": {
+      "arch": "x86_64",
+      "flake": {
+        "narHash": "sha256-ewHvbGx4xsAwKkViRJSP/eUor287p8ZhE1T5M5iek9Y=",
+        "sha256": "b37770f1cda8056c3f392c1d102e7b792e3acd434d88f2c1caa042505f558dd9",
+        "size": 1499636,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz"
+      },
+      "generated": "2026-12-23T18:25:20Z",
+      "schema": 1,
+      "snapshot": "faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade"
+    }
+  },
+  "lock_version": 7,
+  "name": "termux-multiarch",
+  "schema": 1,
+  "tarball": {
+    "name": "termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz",
+    "narHash": "sha256-hHhKdaLavjxii705Y3ERlrzQzdFCbU4GmTtu32qQ1eg=",
+    "sha256": "a33d5971c3f3ed450c955fe3229e88528c50fd3a6284cbac8eaf94a44e37c2f0",
+    "size": 1290,
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz"
+  }
+}

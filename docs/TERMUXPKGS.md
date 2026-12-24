@@ -699,13 +699,21 @@ del build y manda `SIGKILL` al grupo antes de que el proceso termine
 `builder failed due to signal 9 (Killed)`. El diff de `4541fc1` añade un
 `exit $?` final (builtin de bash) al script de `mkToolchainDerivation`, de
 modo que bash sigue siendo el proceso que sale y el estado se conserva.
-**Alcance:** ese diff se conserva en
+**Alcance rc2:** ese diff se conservó en
 `docs/patches/nix2176-mktoolchain-exit.patch`; el árbol quedó restaurado al
 snapshot rc2 en `c743323` porque el gate declarativo verifica que el hash de
 `nix/termuxpkgs` coincide con el snapshot publicado (`ecf36329…`), y el
 cambio daba `523ae931…` (run `51324890890`, 1 FAIL solo por hash). El
-snapshot `95c626f` y el bootstrap `v0.4.0-m22-rc2` son inmutables y todavía
-contienen la versión anterior; requiere publicar un snapshot/bootstrap nuevo
-(rc3) para validarlo como producto. Hasta entonces, el harness de gates rc2
-mitiga el fallo con un reintento acotado y registrado (§7.4 de
-`docs/M22-REPORT.md`), sin cambiar el artefacto ni las firmas.
+snapshot `95c626f` y el bootstrap `v0.4.0-m22-rc2` son inmutables y
+conservan la versión anterior.
+
+**Aplicado en `v0.4.0-m22-rc3`:** el parche se integró en
+`nix/termuxpkgs/default.nix` (hash `523ae9313db79e27bcb700039fcb853442134a2c59a34b84f6103b203e8b502e`)
+y se publicó en snapshot nuevos (`catalog-snapshots-2`, sin tocar rc2/M21).
+Los gates rc3 corren sin wrapper de reintentos; `ALLOW_NIX2176_RETRY=1` es
+solo una protección diagnóstica explícita y registrada. La configuración
+de red del bootstrap rc3 usa defaults `connect-timeout=60`,
+`stalled-download-timeout=300`, `filetransfer-retry-attempts=5`,
+`narinfo-cache-negative-ttl=0` y `http2=false`/`http-connections=2`,
+respetando `NIX_CONFIG`, CLI y claves existentes. Resultados y evidencia en
+`docs/M22-REPORT.md` y `docs/evidence/m22/`.

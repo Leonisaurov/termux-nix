@@ -1,0 +1,1245 @@
+{
+  "aggregators": [
+    "3d0de8e2cb165ff500a1b67519cc573b25fbf350f698575a40bc856c8074451b"
+  ],
+  "arch": "x86_64",
+  "note": "NARs compartidos por store path; no se duplican por snapshot.",
+  "pins": [
+    "termux-nix-v0.2.0-m18",
+    "termux-nix-v0.2.1-m19",
+    "termux-nix-v0.2.2-m20",
+    "termux-nix-v0.3.0-m21",
+    "termux-nix-v0.3.0-m21-rc1",
+    "termux-nix-v0.3.0-m21-rc2",
+    "termux-nix-v0.4.0-m22-rc1",
+    "termux-nix-v0.4.0-m22-rc2"
+  ],
+  "retention": 20,
+  "schema": 1,
+  "snapshots": [
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.tsv.sig",
+        "manifest.json": "manifest-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.json",
+        "manifest.json.sig": "manifest-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.txt",
+        "snapshot.json": "snapshot-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.json",
+        "snapshot.json.sig": "snapshot-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "9423d7e6d264ccf136231c84969bbbb11ab4cfd82ad50dfd4d519a39778a4788",
+          "size": 385548
+        },
+        "catalog.tsv.sig": {
+          "sha256": "bdd2274fb32479bdc0a3e11bba57256751afeece9999e156f79fc8836c2aa4a8",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "211952190ef80da0454344bef477a26abefbd48d4afc87e87b3905806cd90742",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "5ca50b6308e759c7b1ceff1a2c6e9b239f870aca7d54bf61956c7c57a00043bf",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "a8e221409a7dfdc8fcd28bc2ed572e88a8331a58a44d84b435c4a72d2ed77d8a",
+          "size": 1374168
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "f31cf8541b2b6b009b3c1e51614d6a0f1331cba8c74febfb8e788e7e99f15563",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T05:29:40Z",
+      "snapshot": "748474fd84c897d1c1f0e884b77bd85050fd795934b6a787fd1f5e3f8d17471e"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.tsv.sig",
+        "manifest.json": "manifest-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.json",
+        "manifest.json.sig": "manifest-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.txt",
+        "snapshot.json": "snapshot-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.json",
+        "snapshot.json.sig": "snapshot-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "192833bb623f2bd63aaa65510f537e3b3c9420bb11b225cc580ba40ef4724e16",
+          "size": 385544
+        },
+        "catalog.tsv.sig": {
+          "sha256": "7e99d63e239dbbdde7b040aec29d5b2691c0b23dfb7e02c8260e95989dee9f04",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "a3fd5e37660fa0dc08e0302d1bb4cf7d02a7b63b10b84c102057744dfd279a7e",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "bca00a230038c9e89d55d7d4d767c94483a666d1bf79c530cced2fd441a6c0b7",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "f4f5064f45b02bbed61456bf25293c73d2350fbceb8790dac5569c570006211d",
+          "size": 1393435
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "ec26abb8cf4b94839ea7e0536147dd007da1fe20782eaf60cbe198c443027eb1",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T05:42:04Z",
+      "snapshot": "b0f06878dd55f39906e6e2b57abab62f400a6790e85dc0cda3d36e0088ba114e"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.tsv.sig",
+        "manifest.json": "manifest-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.json",
+        "manifest.json.sig": "manifest-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.txt",
+        "snapshot.json": "snapshot-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.json",
+        "snapshot.json.sig": "snapshot-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "d4491f561f865eae5dc58d3a34ab3ce110566c993d400ab4a702e77bcc5c498b",
+          "size": 385540
+        },
+        "catalog.tsv.sig": {
+          "sha256": "2031e3a118a550e58169374b1f56195069f5e5b35a295782eaed8d5964ab6974",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "b6172730d41a7975e2e06b5b40fea8a27d425c784306293acb56908ed221b1a8",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "43cd98d9f3a607d24046a005699105a5277b43621edec49499c097f4ae20cfc8",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "c3f87b8924997f6f8053010cc36bd982e1784843d5e4a1f9333b64fd0b7b3cad",
+          "size": 1415164
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "69fd24a21d7f393b20c2de0c338dfd4a1c10087089511217dc2fc42510af4a95",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T05:49:08Z",
+      "snapshot": "a18544ce92ffe3e440b12a603bc5b0307d565a7652791c614de52bc5988dd8d2"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.tsv.sig",
+        "manifest.json": "manifest-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.json",
+        "manifest.json.sig": "manifest-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.txt",
+        "snapshot.json": "snapshot-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.json",
+        "snapshot.json.sig": "snapshot-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "598e9baac67bf835c4822390c200d6cadf5a3de074f556100317cee2396cbbff",
+          "size": 385540
+        },
+        "catalog.tsv.sig": {
+          "sha256": "8d679f670eeee6f0f60b0582688c62b084b10d20be4af51ac466b6847dbddea0",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "409c348969e5f25e4983007e22c6c42b8042247b79ccef4d3ed667dc2183d511",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "8b585ce02c2c4b1b43bcafba31c50aa98411f161938c0b2381a08abe7cf23f2f",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "5bffddf949ebff093a1a6fde2b01ee1f1646f26cc778b60d7dfdf124368a14dc",
+          "size": 1434307
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "e96993182af3f5f80c5c83c701ad2bc47aa15697259cdc8f3c5c86136b1bf3cd",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T05:58:31Z",
+      "snapshot": "2a0845d3641d53992b679303bbdb0ea3c3bc82cbf50440845058841b4b613015"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.tsv.sig",
+        "manifest.json": "manifest-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.json",
+        "manifest.json.sig": "manifest-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.txt",
+        "snapshot.json": "snapshot-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.json",
+        "snapshot.json.sig": "snapshot-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "542f14d922cf433cc849cea593e751c4462a897fb23c13e31449f08e62a3625c",
+          "size": 385540
+        },
+        "catalog.tsv.sig": {
+          "sha256": "ba47f6bbfe5e8d61a0274b205b4ce9c9f68c27433c4e7349bfb492636fde4b9d",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "862fe0fc72ff3a527365ef55a2381d3a85964c6fcb6c7b32e467d0602b73e14b",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "a92c2ce37c40f6309667876700e7cbca012fae87c6a4e668997eeb38e0fd2ad2",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "70a20b596aa7a07d459bc4471a779649f1170d4973499fa44600e113028b689b",
+          "size": 1454838
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "cb284d0ff38b5d864c7441d65cdcc155dd424d874eff64c1459da908b6f2f162",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T06:17:37Z",
+      "snapshot": "8b39fb6140310a1984e02637a430a123272ca041564beb65e97f349f4cd450e8"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.tsv.sig",
+        "manifest.json": "manifest-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.json",
+        "manifest.json.sig": "manifest-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.txt",
+        "snapshot.json": "snapshot-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.json",
+        "snapshot.json.sig": "snapshot-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "eaba903ad201b09833eadf3f8a07298dbd800ef7e3ef0a49bb5862b297007ba9",
+          "size": 385536
+        },
+        "catalog.tsv.sig": {
+          "sha256": "a044b459f493e716ad1edfa3c82fbeabd8941385d6c48dc09904eb782ed5a2d9",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "786f867db89b5bef4049f1f65fbe2574355af5341ad9e59572c05a8089f7b116",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "fd2eb2bc5352f2d0a3dff432d0e9fd027abbe0478b41da88e174eeb832e1b0e7",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "7ce708714be71a792cda6597313b04e314854c4ff099421ac2fcea455a1036f9",
+          "size": 1478212
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "efed08673dd74dc274c601febfd375cd741efba38f13435523eba27bdd5d971d",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T06:29:39Z",
+      "snapshot": "947088fe06f41892596094a4cd8a495166f31850f88ec91dc7e9c82fb8ebbd63"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.tsv.sig",
+        "manifest.json": "manifest-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.json",
+        "manifest.json.sig": "manifest-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.txt",
+        "snapshot.json": "snapshot-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.json",
+        "snapshot.json.sig": "snapshot-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "e31fe9fc77c2109a7bbc536116d0f2752b7d5faa7777a778501dcfceb60dc89a",
+          "size": 385500
+        },
+        "catalog.tsv.sig": {
+          "sha256": "8681f4fa77a6706b6a2e9d74ba6ef89036bb03319512ff877b574c082a5ef7d7",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "729fae273a5d02bf73996f71a89ff4b65ea2ea8957d4c3223dce12ddcdaee71f",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "0e6a51e749902b349673e5a2cb622bdb04dd14638be54a42d1614886aa0d2a09",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "6b743a6f930e615ee82399f4e73f8be9cf07b5b6910e8ec09a6ed11f8970b3ab",
+          "size": 1485070
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "51ea025363fc5107f3291336c7e71b47a73786096fd54f0cb53cb72d4d001dc8",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T06:47:04Z",
+      "snapshot": "487da0d0c4d147dee1d4ebee0cf901a33bab46403d9565ccfa1e12e1ca7fb79a"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tsv.sig",
+        "manifest.json": "manifest-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.json",
+        "manifest.json.sig": "manifest-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.txt",
+        "snapshot.json": "snapshot-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.json",
+        "snapshot.json.sig": "snapshot-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "53b5b04e26d901186168b65dadcaebaf47aafb52ef6d30182df1494ce00afe54",
+          "size": 385496
+        },
+        "catalog.tsv.sig": {
+          "sha256": "dde94e0ff63d9936a469d6d0b997307a53431ceda2a43e618811516a594c5502",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "507ae1a6dd03093acad2a806a2ca98d4116c67e5fe6a9562278cc46e4a103945",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "08d75f1ec352d4440e1d944d48020fc0a9ee3637e2d24cb2b06f3db6630db5a9",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "88a37fef07a49458d841c70f8cb6bed9eb233dbd59c9335970bfdb3a089d39fd",
+          "size": 1485430
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "bc11e634d22d3034ddfa9a1121605708a43c3158551203d854cff133a10efded",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-18T06:54:37Z",
+      "snapshot": "9ae1aa95e777d3037d77ea2f47aeea98b2d796e2f368c6d25f3c8a2cf7307f73"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.tsv.sig",
+        "manifest.json": "manifest-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.json",
+        "manifest.json.sig": "manifest-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.txt",
+        "snapshot.json": "snapshot-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.json",
+        "snapshot.json.sig": "snapshot-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "18e8b7147f96d06c1f5f296dd6cb19b7488b96d7561f62ab95783779ded04aef",
+          "size": 385495
+        },
+        "catalog.tsv.sig": {
+          "sha256": "853033774b53325a128a77b41c30e3799a52641730079c51435a98a12b37ca84",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "e04b0b3905e71c63f1c2188ef435d549b86ca09da42cb20b8955d91c050c493c",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "96a43d0d6f494c9160a5e3ad3f5bcc11c7fb610eedc1fbe4e4446000ee921b5f",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "6f8eeb5fd71eee56522ef66d00c01b1cfc127207e274e4af7d0664475d133d5a",
+          "size": 1277466
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "09702d34b517ad4f062e5e3860b9de7d6fe61ca7986a3e4ee3dfd02060840f53",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-19T00:22:02Z",
+      "snapshot": "b0fcfb31f16f0940c4b0137f7a41616a65f7b1f42df72009f8dfe051657dc610"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.tsv.sig",
+        "manifest.json": "manifest-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.json",
+        "manifest.json.sig": "manifest-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.txt",
+        "snapshot.json": "snapshot-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.json",
+        "snapshot.json.sig": "snapshot-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "18e8b7147f96d06c1f5f296dd6cb19b7488b96d7561f62ab95783779ded04aef",
+          "size": 385495
+        },
+        "catalog.tsv.sig": {
+          "sha256": "853033774b53325a128a77b41c30e3799a52641730079c51435a98a12b37ca84",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "e04b0b3905e71c63f1c2188ef435d549b86ca09da42cb20b8955d91c050c493c",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "96a43d0d6f494c9160a5e3ad3f5bcc11c7fb610eedc1fbe4e4446000ee921b5f",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "534c0c25ea98fcc9217bf3a6e4e7c4c349fcef057877861753c026f8b054ed0e",
+          "size": 1274642
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "efe497ab2de9553a428243b39288deb73df21bb7258c486e2cc13656e501b9e5",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-19T00:45:13Z",
+      "snapshot": "88ac5e12ce7f19af76ae0b2006df4223be793b065bd978a1e99e78505fa9605b"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.tsv.sig",
+        "manifest.json": "manifest-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.json",
+        "manifest.json.sig": "manifest-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.txt",
+        "snapshot.json": "snapshot-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.json",
+        "snapshot.json.sig": "snapshot-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "b4ca3351289d4e75a1c8e2db76633ee076641659003cbdf4dc76f267cb728212",
+          "size": 385495
+        },
+        "catalog.tsv.sig": {
+          "sha256": "bc90f19685a5680f2cd32ec8c7f622befaf89b1faad9afc6345563cc12c636e6",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "3bc6f341a3c5549e69925205d7a41ae73e0d2affd4c6ac267379047f1c31ed48",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "64146306065731e74f6a94831b87a231b80c1a9a828c6391fac7aeb69ccbc8d7",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "534c0c25ea98fcc9217bf3a6e4e7c4c349fcef057877861753c026f8b054ed0e",
+          "size": 1274642
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "efe497ab2de9553a428243b39288deb73df21bb7258c486e2cc13656e501b9e5",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-19T00:58:12Z",
+      "snapshot": "d8a44b3e6e2c820e5bc548bf5b7c8f5f50a1aa2b239f8692d78cf8422d673d4a"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.tsv.sig",
+        "manifest.json": "manifest-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.json",
+        "manifest.json.sig": "manifest-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.txt",
+        "snapshot.json": "snapshot-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.json",
+        "snapshot.json.sig": "snapshot-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "b4ca3351289d4e75a1c8e2db76633ee076641659003cbdf4dc76f267cb728212",
+          "size": 385495
+        },
+        "catalog.tsv.sig": {
+          "sha256": "bc90f19685a5680f2cd32ec8c7f622befaf89b1faad9afc6345563cc12c636e6",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "3bc6f341a3c5549e69925205d7a41ae73e0d2affd4c6ac267379047f1c31ed48",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "64146306065731e74f6a94831b87a231b80c1a9a828c6391fac7aeb69ccbc8d7",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "852eede686dc2fa32fba3a576f7f1077f7d1636adb65c5e38c70fef494e48099",
+          "size": 1488741
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "366de407eafd96fcbfa4ab75b5857c6b13088573640e0d694817ff8d2e00f10c",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-19T01:48:13Z",
+      "snapshot": "deeeff84b32fc09fbbb049fb5aed200d979c68e339266bb0150279c31f60cf82"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.tsv.sig",
+        "manifest.json": "manifest-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.json",
+        "manifest.json.sig": "manifest-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.txt",
+        "snapshot.json": "snapshot-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.json",
+        "snapshot.json.sig": "snapshot-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "037ba7799e6251297bb48846fa9ccb98689fdf6d94985f6f921446263b317db7",
+          "size": 385495
+        },
+        "catalog.tsv.sig": {
+          "sha256": "236bc3b10b6d7d60f61c3c0ac33cf4ced242db567c2868dd67fee080537cf535",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "06af23446a75c05fa15a2e86d8ea4af6e1fdedd8d235f681ba180a6aa2ae4eb0",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "2686cfe5f531995c8eb12079a561c463e4c5663fae738bed00a66eb885daf147",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "852eede686dc2fa32fba3a576f7f1077f7d1636adb65c5e38c70fef494e48099",
+          "size": 1488741
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "366de407eafd96fcbfa4ab75b5857c6b13088573640e0d694817ff8d2e00f10c",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-19T06:21:01Z",
+      "snapshot": "dd3c8f0d53c9722301dbee1b5dd6c426534763e1b44205333c283b2161ce1272"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.tsv.sig",
+        "manifest.json": "manifest-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.json",
+        "manifest.json.sig": "manifest-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.txt",
+        "snapshot.json": "snapshot-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.json",
+        "snapshot.json.sig": "snapshot-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "cb977c86135aac19ec02d2df12b3d07afb0223636718ea11d5a9d4950d96b125",
+          "size": 385495
+        },
+        "catalog.tsv.sig": {
+          "sha256": "8281cd437f5f3b2c2a04b236aa3cc40fd163ccc4491f461db6411b51338f3306",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "8f74d41544ebde99f8876c72d9d41da714e5deb1b5282fd5eb6d90e0cb6a028b",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "088b8bfbb8f03a0a4d628921bd3759d622227ed0c3d03e31881c36549719bbff",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "852eede686dc2fa32fba3a576f7f1077f7d1636adb65c5e38c70fef494e48099",
+          "size": 1488741
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "366de407eafd96fcbfa4ab75b5857c6b13088573640e0d694817ff8d2e00f10c",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-19T09:10:34Z",
+      "snapshot": "148bd83d036c8aa4d5926e8e4f5503174b55086205dfb9ac02fc11e04b631e13"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.tsv.sig",
+        "manifest.json": "manifest-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.json",
+        "manifest.json.sig": "manifest-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.txt",
+        "snapshot.json": "snapshot-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.json",
+        "snapshot.json.sig": "snapshot-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "e27a313e9cd7b810fb980b795aa390c2fcda826ff569eae9514b27bc612ba97d",
+          "size": 385442
+        },
+        "catalog.tsv.sig": {
+          "sha256": "203da5e72a68172776bfca113fcb3a8afc641daa4e52cf64b3b637dce6c8c6e0",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "bacceabac8dbb4d2b16c7b7b2e0268dd353ab8f09636fa507657fed0bd8f80d2",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "2199428e50d1bc1c2c28c7e2a61adc3cb3ed2d33cdb392fdfe436c3c5b8d0e9d",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "c3602e84daf967c77cf8ba4e157d3ac4debe6885aef454d28bf26ccad700bf80",
+          "size": 1260751
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "a79cd5d82f42091d97df95be856d5c66cf23d7f6b01d3625d2b0772d442fd54d",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-20T03:55:08Z",
+      "snapshot": "f4148af74045545a633f6dc8e581bb40d5832bff914c544ff036113e8d77d5db"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.tsv.sig",
+        "manifest.json": "manifest-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.json",
+        "manifest.json.sig": "manifest-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.txt",
+        "snapshot.json": "snapshot-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.json",
+        "snapshot.json.sig": "snapshot-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "73c7ab519489fb12c1cca2882492ef423464eb6c8db2f41c9115fdf0177e3a1e",
+          "size": 385442
+        },
+        "catalog.tsv.sig": {
+          "sha256": "54cfe3127eb99b3e52d04dbec927622a0191b1058caf04238262d1c4af70dbf2",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "513a58c14301be91b090ff34bf16119b99e2ab2d2dc38a62c7b6c93a8f9e9ca8",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "3df1cbcc048a37b48b9a604929c182b0bce08cb2056f92991c5d23c6b88edca2",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "4ac59ea4fa39071a990d2f04429a8bb22a842d4eccc750fc5c7eab3cc7f86b67",
+          "size": 1261049
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "d79c143dc32bef7763cc790a7927c38ee41b3e645f61011cda33d0cfb733a81d",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-20T06:20:58Z",
+      "snapshot": "018415f7e50b11a1ee44bffc41e8c500235b56757e0338bef8ee84dd0c4bc73a"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.tsv.sig",
+        "manifest.json": "manifest-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.json",
+        "manifest.json.sig": "manifest-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.txt",
+        "snapshot.json": "snapshot-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.json",
+        "snapshot.json.sig": "snapshot-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "ba0e8a0631e7f5140a86d6af23e5551463c5ec4f89c627ffef955ac2b697498b",
+          "size": 385380
+        },
+        "catalog.tsv.sig": {
+          "sha256": "376beda1953ca0ee48c300a761222f4d3302a672d5f3b0ba91bd292636f6fd8b",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "c7cc32b09cd25d65c33a7472ae49425c83adcc4c7b8317f13cd6a5937a2d236c",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "4d487495862e5d86a28dce487b6f1708fb219a7d240272ac4b35954f4cb35387",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "23cb57dbb3b9b78fd6c4a353004917e98dd1da557955f299070e7a13a457fa7e",
+          "size": 1078523
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "5afbddfb7a530853ee0f96b614d1cb0c81ec1baa734905adba9fee614bcaa78d",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-22T09:32:21Z",
+      "snapshot": "477adaa788ddae940df1e98cbf24c2cd2c615fac01a5e5fd494a499793ff0208"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.tsv.sig",
+        "manifest.json": "manifest-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.json",
+        "manifest.json.sig": "manifest-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.txt",
+        "snapshot.json": "snapshot-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.json",
+        "snapshot.json.sig": "snapshot-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "3db9687d973a039bea88f5a1ef02db975304928259620d07fd4bd9f8263344b3",
+          "size": 385378
+        },
+        "catalog.tsv.sig": {
+          "sha256": "babf3aba52ced2b2ad8929fa23616bdbe71a42d9d95c954e4c5507ed4382b87a",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "347da83d3d9e2ec11b309327e709bb42771b0de09f29271a1782636351ca37b4",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "4ec6fd9cf3656b11b30a5a6ac944ae7751287a395353cef7395c1da77b7215b8",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "6330736b590483a3fdb287beb06ee7aa581a8ff8ea03bb1188f57e87b1cb6e98",
+          "size": 1493237
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "e84a61b77859bf06cd49666bb90fcf741335e0db5da07ebed9f69b2bfdedf844",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-22T10:19:07Z",
+      "snapshot": "9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tsv.sig",
+        "manifest.json": "manifest-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.json",
+        "manifest.json.sig": "manifest-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.txt",
+        "snapshot.json": "snapshot-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.json",
+        "snapshot.json.sig": "snapshot-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "e09ed1b97568240aac027a1651746c5db5f457e9cc730399500862c50290ae1d",
+          "size": 385344
+        },
+        "catalog.tsv.sig": {
+          "sha256": "3c98df8f2b385d13fc18a592c633bc6bdedd99d9ae81180becf3ea3682916d03",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "4f0f7d0a2650e8fea29f703b5741bde09242f2ae61e5867095153aabe2a294b7",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "bbe69614eaccd8565d24d611303fa9652bfcb46a539fd7db0dbdcbc48d18a6ab",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "ad9ef9ca4b55effa28ebaae8dee7d21702262362829eedaabbba9892af71691b",
+          "size": 1494128
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "034cba6a30ebbf1ec140ea1aa19ba3810c135c7e8fced19c798e2dee7e42682e",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-22T14:30:03Z",
+      "snapshot": "e34b2db17ca75fd035f4c3d437064507571c4626b8e89713681d2cd2f9526f23"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.tsv.sig",
+        "manifest.json": "manifest-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.json",
+        "manifest.json.sig": "manifest-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.txt",
+        "snapshot.json": "snapshot-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.json",
+        "snapshot.json.sig": "snapshot-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "cfce85780789cd4d23789a5590b25d2b28afe12f5cce4d7735723d6acab976b2",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "37c81cf85f0ff94c477ea2ceeaaaa0039f2686638547c495372ffac467e3c75b",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "dde5e583bd97892c611d128e9512caa83c30a81021ca18fc0b138370bbf96842",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "cd14d038e5978bbbd6d7d19df76483e28a48c48ae23241cb514d5dfc21d01fcc",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "3c906574968210a065c8ea7687ea7ee63c15303194fda1e41eeb9f49f755618f",
+          "size": 1495832
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "6138e53677fc7e535957bb69d8f7e0888b8e65d11b3730b8cc07da992db85f05",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-22T23:39:18Z",
+      "snapshot": "19ffe389f698588e6ba8c73704d381c564e1130e201d10891702d9db77c4fe2d"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.tsv.sig",
+        "manifest.json": "manifest-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.json",
+        "manifest.json.sig": "manifest-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.txt",
+        "snapshot.json": "snapshot-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.json",
+        "snapshot.json.sig": "snapshot-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "cfce85780789cd4d23789a5590b25d2b28afe12f5cce4d7735723d6acab976b2",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "37c81cf85f0ff94c477ea2ceeaaaa0039f2686638547c495372ffac467e3c75b",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "dde5e583bd97892c611d128e9512caa83c30a81021ca18fc0b138370bbf96842",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "cd14d038e5978bbbd6d7d19df76483e28a48c48ae23241cb514d5dfc21d01fcc",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "9da56d5f6613d1a85edf94e7104ad10672f25139038ea9a20954140c32074e39",
+          "size": 1495972
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "994558d11a1abd47f79ea7124434f3fee41d499d79f8f0e06a816bb1aac51349",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-23T00:03:23Z",
+      "snapshot": "31a311b98bc04022c75d9f1cfa2431f33648122c7bc9e6978df6bd0f7e87b195"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.tsv.sig",
+        "manifest.json": "manifest-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.json",
+        "manifest.json.sig": "manifest-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.txt",
+        "snapshot.json": "snapshot-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.json",
+        "snapshot.json.sig": "snapshot-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "cfce85780789cd4d23789a5590b25d2b28afe12f5cce4d7735723d6acab976b2",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "37c81cf85f0ff94c477ea2ceeaaaa0039f2686638547c495372ffac467e3c75b",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "dde5e583bd97892c611d128e9512caa83c30a81021ca18fc0b138370bbf96842",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "cd14d038e5978bbbd6d7d19df76483e28a48c48ae23241cb514d5dfc21d01fcc",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "39c38673af276a296f7125c6bf9810d353864e33586fc86aa6e42f518b87776e",
+          "size": 1466362
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "575e9975f7b52ea31f3756f211f657f7bb0496a9ec923781a5633449b5928100",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-23T00:21:36Z",
+      "snapshot": "acd68c2f06a576a0f75f63d96574d5cf91bd3bb437fd6f8094e80651b58efc4f"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.tsv.sig",
+        "manifest.json": "manifest-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.json",
+        "manifest.json.sig": "manifest-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.txt",
+        "snapshot.json": "snapshot-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.json",
+        "snapshot.json.sig": "snapshot-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "cfce85780789cd4d23789a5590b25d2b28afe12f5cce4d7735723d6acab976b2",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "37c81cf85f0ff94c477ea2ceeaaaa0039f2686638547c495372ffac467e3c75b",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "dde5e583bd97892c611d128e9512caa83c30a81021ca18fc0b138370bbf96842",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "cd14d038e5978bbbd6d7d19df76483e28a48c48ae23241cb514d5dfc21d01fcc",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "0fea801606b1f186abf8e8f3ce24fa15df94e7cd9f741654c9de041565830e96",
+          "size": 1511312
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "c7d5698db9b1c90531a1a7208bee52490e64e34c566d0ebe9c24691df71cc0a9",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-23T00:39:14Z",
+      "snapshot": "e39782189a0870f744eb4f6b102eeda3f8222a2cb9ef5a2efce0d24b533c5efb"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.tsv.sig",
+        "manifest.json": "manifest-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.json",
+        "manifest.json.sig": "manifest-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.txt",
+        "snapshot.json": "snapshot-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.json",
+        "snapshot.json.sig": "snapshot-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "cfce85780789cd4d23789a5590b25d2b28afe12f5cce4d7735723d6acab976b2",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "37c81cf85f0ff94c477ea2ceeaaaa0039f2686638547c495372ffac467e3c75b",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "dde5e583bd97892c611d128e9512caa83c30a81021ca18fc0b138370bbf96842",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "cd14d038e5978bbbd6d7d19df76483e28a48c48ae23241cb514d5dfc21d01fcc",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "42d55197d3392efcb1ac6a1d46897437e466efe2bd67ac42ce1d753fabe22d8a",
+          "size": 1511749
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "5c10afb9c4072a36c72689e804ddf9f589b89ea58e5e190d12d4e25fedd39afd",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-23T00:51:08Z",
+      "snapshot": "a855aa8542896773e57b387404cac75ddc0e636c9c28522e88c5b482518e51f3"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tsv.sig",
+        "manifest.json": "manifest-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.json",
+        "manifest.json.sig": "manifest-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.txt",
+        "snapshot.json": "snapshot-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.json",
+        "snapshot.json.sig": "snapshot-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "02ec64393ac14a74818c3738bbbed790dbb4108d9ec2a64d4ebabafcab0fbcc3",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "995b80e38aa60cc483515dae1c21b42505d4560f96636d74cc18c9e9c905c8ff",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "c04cc774339ab9c651b666d86d6c6e3a296848c4882a0b2da5ba97d17696a702",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "d4c48bc7fc3ba16c3f68f4e89ee11f42f467e899bde6c6aa3652a0a43eb525db",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "b37770f1cda8056c3f392c1d102e7b792e3acd434d88f2c1caa042505f558dd9",
+          "size": 1499636
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "2480ad2afb4281eace183a72d7745be049bab255a8754ef8b3f61e9742a76df4",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-23T18:00:34Z",
+      "release": "catalog-snapshots-2",
+      "snapshot": "b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1"
+    },
+    {
+      "arch": "x86_64",
+      "assets": {
+        "catalog.tsv": "catalog-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tsv",
+        "catalog.tsv.sig": "catalog-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tsv.sig",
+        "manifest.json": "manifest-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json",
+        "manifest.json.sig": "manifest-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json.sig",
+        "narinfo-index.tar.gz": "narinfo-index-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz",
+        "nix-cache-info": "nix-cache-info-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.txt",
+        "snapshot.json": "snapshot-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json",
+        "snapshot.json.sig": "snapshot-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json.sig",
+        "termux-flake.tar.gz": "flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz",
+        "termux-flake.tar.gz.sig": "flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz.sig"
+      },
+      "components": {
+        "catalog.tsv": {
+          "sha256": "7f89fd1c43db3f7b4974ccf100583b5f3b3a6b892c86aadd953ea681e5199ab9",
+          "size": 385342
+        },
+        "catalog.tsv.sig": {
+          "sha256": "53d384e81fe499acf9052a765486252f1d658eab771b9ca45b7b2ff07fd1d7e6",
+          "size": 64
+        },
+        "manifest.json": {
+          "sha256": "7789a3875e6d24b1284dcd6716931776448fd2a14af956480df6ea57a74d2097",
+          "size": 309
+        },
+        "manifest.json.sig": {
+          "sha256": "5d517dfc9ba46ea2f6b38ce5f88a8ce07e925391651d05f83ed7f7011fa68247",
+          "size": 64
+        },
+        "nix-cache-info": {
+          "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+          "size": 82
+        },
+        "termux-flake.tar.gz": {
+          "sha256": "b37770f1cda8056c3f392c1d102e7b792e3acd434d88f2c1caa042505f558dd9",
+          "size": 1499636
+        },
+        "termux-flake.tar.gz.sig": {
+          "sha256": "2480ad2afb4281eace183a72d7745be049bab255a8754ef8b3f61e9742a76df4",
+          "size": 64
+        }
+      },
+      "generated": "2026-12-23T18:25:20Z",
+      "release": "catalog-snapshots-2",
+      "snapshot": "faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+flake remoto oficial multiarch (repo=Leonisaurov/termux-nix, pages=https://leonisaurov.github.io/termux-nix)
+PASS: sin registro local termux (flake-registry vacío): indirect termux no resuelve
+PASS: firma de termux-multiarch-latest.json verificada con la clave de metadatos
+PASS: latest.json: agregador 2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f enlaza snapshots inmutables x86_64=faec40c860b9 aarch64=9967d7e238e8
+coherencia verificada: 4 referencias state/snapshot en ambas arquitecturas
+PASS: agregador vigente coherente con remote-state y snapshots retenidos en ambas arquitecturas
+PASS: nix flake lock remoto del agregador (tarball+https://)
+lock narHash: sha256-hHhKdaLavjxii705Y3ERlrzQzdFCbU4GmTtu32qQ1eg=
+PASS: flake.lock del proyecto externo fija tarball+https:// y narHash del agregador (NAR verificado)
+PASS: outPath de hello en ambos sistemas desde el proyecto externo
+PASS: tarball inmutable termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz verificado (sha256/tamaño)
+PASS: firma de termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz verificada
+PASS: agregador extraído coherente: id determinista, flake.nix/flake.lock/remote-flake.json y narHash por input
+PASS: nix flake show --all-systems: packages/apps/checks en ambos sistemas
+PASS: legacyPackages.hello presente en ambos sistemas
+PASS: nix flake check --all-systems (checks reales construidos en ambos sistemas)
+PASS: devShells presentes para ambos sistemas
+PASS: devShells.x86_64-android.default evaluable (termux-dev-shell)
+PASS: templates expone default/cxx/autotools/cmake/meson/python
+PASS: nix flake init -t <agregador>#default materializa la plantilla
+PASS: lock de snapshot histórico b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1 conservado con narHash=NAR (snapshot nuevo vigente)
+PASS: recuperación histórica: hello de snapshot b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1 materializado desde store limpio con cache firmada
+PASS: par histórico con versión distinta y expuesto en ambos flakes: artalk 2.10.1 (snapshot 9e50946edefe) vs 2.11.0 vigente (faec40c860b9)
+PASS: versión antigua y nueva tienen store paths distintos (no sustituibles entre sí)
+PASS: índice narinfo archivado del snapshot 9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04 contiene el cierre de artalk 2.10.1
+PASS: snapshot histórico 9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04 firmado coincide con flake antiguo (sha256/tamaño); narHash=NAR de ese contenido
+PASS: snapshot antiguo 9e50946edefe39d1185d259a40bd675b6b861fc0ed8a0fb075d5f911d28ddc04 bloqueado en flake.lock con URL inmutable y narHash=NAR
+PASS: eval del snapshot antiguo reproduce exactamente artalk 2.10.1 (/data/data/com.termux/files/usr/nix/store/h6r5imxwfqb0r9s0bvcw7m16x0nzdasr-termux-artalk-2.10.1-x86_64)
+PASS: recuperación histórica exacta: artalk 2.10.1 (< 2.11.0) materializado desde store limpio con cache firmada (cierre 1 paths); la versión nueva 2.11.0 (/data/data/com.termux/files/usr/nix/store/h1fzxjjnnggnmjy3p21bfq7yhsic9cvz-termux-artalk-2.11.0-x86_64) no lo sustituye
+PASS: build real x86_64 de ripgrep desde cache firmada vía agregador (mismo store path)
+PASS: actualización independiente: solo el nodo aarch64 del flake.lock cambia
+PASS: nix flake metadata acepta el lock con solo aarch64 actualizado (narHash por input)
+PASS: outPath x86_64-android invariante tras actualizar solo aarch64
+lock git+https: https://github.com/NixOS/templates 3348e5b68b7a53c1ef9d20605c3cad169f65899a sha256-rXxoCHYrbc88qJYwIfJaz0v4bx2Eb9R4fEO5XRSI/hs=
+PASS: input git+https:// explícito resuelve lock con rev/narHash (git+https://github.com/NixOS/templates)
+PASS: sin .deb en el store lógico del runner
+RESULTADO: FAILS=0 SKIPS=0

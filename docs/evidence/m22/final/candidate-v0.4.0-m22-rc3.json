@@ -1,0 +1,1198 @@
+{
+  "aggregator": {
+    "id": "2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f",
+    "narHash": "sha256-hHhKdaLavjxii705Y3ERlrzQzdFCbU4GmTtu32qQ1eg=",
+    "sha256": "a33d5971c3f3ed450c955fe3229e88528c50fd3a6284cbac8eaf94a44e37c2f0",
+    "size": 1290,
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz"
+  },
+  "created": "2026-12-23T18:32:21Z",
+  "expires": "2027-12-23",
+  "kind": "termux-nix-release-candidate",
+  "not_stable": true,
+  "notes": "Candidato M21 no estable. Cada fuente/arquitectura referencia un snapshot determinista y copias inmutables en catalog-snapshots firmadas por la clave de metadatos; las fuentes opt-in conservan su firma Ed25519 original.",
+  "schema": 1,
+  "source_count": 10,
+  "sources": {
+    "termux-glibc": {
+      "aarch64": {
+        "abi": "glibc",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-catalog.tsv",
+            "rows": 408,
+            "sha256": "73b20484e3c99012cb8603f98fb8c9f9c8cdeb4cee3b642f4333fdcb394e37ed",
+            "sig_asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-catalog.tsv.sig",
+            "size": 55970,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-checkpoint-state.json",
+            "sha256": "1ef33c63ceb8d9ea05a95d98664bb36f715b724ad75870043f79701ec416dc58",
+            "sig_asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-checkpoint-state.json.sig",
+            "size": 1325,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-flake.tar.gz",
+            "sha256": "b07034df9374171ba3f0d490a2489241cfe006d45a624fe4643eeac5c0fc03f4",
+            "sig_asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-flake.tar.gz.sig",
+            "size": 331428,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-inventory.json",
+            "count": 425,
+            "index_sha256": "7c2529feeff539f08c5c19f6ad93b64120ee7119b3ee57fa2d107a7d7dfbd539",
+            "sha256": "8d300174918e095abf7d55b98f9524b92ed2ff6e654ca4929a98034e7f7805b0",
+            "sig_asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-inventory.json.sig",
+            "size": 411344,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-narinfo-index.tar.gz",
+            "sha256": "386dbc225bfd57879571c9a084a8859efedc57d493aa7e0a2f7cb38817992cc3",
+            "size": 130234,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-aarch64-d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7-73b20484e3c9-narinfo-index.tar.gz"
+          }
+        },
+        "component": "stable",
+        "count": 425,
+        "distribution": "glibc",
+        "format": "debian",
+        "index_sha256": "47be87759051ea16fc3102246862f759ac1b69270b1e89bdd00a1862abec1bab",
+        "manifest_sha256": "7c6c9e7629ba3812089e3a237f0a7c131cb26c2295a409b2b8285fc4b043c097",
+        "rows": 408,
+        "snapshot": "d609fa29aff5f1ca9b7af16f973b76542b8dc204d16d3848345e62b61ba355e7",
+        "source": "termux-glibc",
+        "sync_complete": true,
+        "upstream_index_sha256": "47be87759051ea16fc3102246862f759ac1b69270b1e89bdd00a1862abec1bab"
+      },
+      "x86_64": {
+        "abi": "glibc",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-catalog.tsv",
+            "rows": 407,
+            "sha256": "5cd4d3bf98d34e0ad09a2df30dc561ca291ba6889f940712a6de7e288100f80a",
+            "sig_asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-catalog.tsv.sig",
+            "size": 55422,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-checkpoint-state.json",
+            "sha256": "d6e1e24bc5233378b654b9b483d3eb027c6b7bcbb36250975dddb881b3215116",
+            "sig_asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-checkpoint-state.json.sig",
+            "size": 1324,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-flake.tar.gz",
+            "sha256": "8b1dcd0308fbd374ff13fb6071251d8640e8a802e717d886e27d0cd3a7e7a5b8",
+            "sig_asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-flake.tar.gz.sig",
+            "size": 330922,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-inventory.json",
+            "count": 425,
+            "index_sha256": "039f2568eb28484829745fae45ff3885a64cee21d83eb94f8ad2daa603d77052",
+            "sha256": "02f5d0bb4ede0660d3f86f2a929475677014cdb8170e0399078240b754576421",
+            "sig_asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-inventory.json.sig",
+            "size": 408420,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-narinfo-index.tar.gz",
+            "sha256": "9b22fcc35e74240e81a8b3c26a58225c92134fe8eacfba033f8b3577a435a5e6",
+            "size": 129134,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-glibc-x86_64-9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1-5cd4d3bf98d3-narinfo-index.tar.gz"
+          }
+        },
+        "component": "stable",
+        "count": 425,
+        "distribution": "glibc",
+        "format": "debian",
+        "index_sha256": "08491ab3e124ea6308ab019c7f834da10b74b29784ab0f361d55875f5a7cdf94",
+        "manifest_sha256": "49dd000fcd3df724ffec5e5171da701db33a22357d140012c003ce2a6a4ad8a8",
+        "rows": 407,
+        "snapshot": "9beaebc738b3d54edb62c5ea096c3794f56d48487b88ef014198fba6ca89a7f1",
+        "source": "termux-glibc",
+        "sync_complete": true,
+        "upstream_index_sha256": "08491ab3e124ea6308ab019c7f834da10b74b29784ab0f361d55875f5a7cdf94"
+      }
+    },
+    "termux-main": {
+      "aarch64": {
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog.tsv": {
+            "asset": "catalog-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tsv",
+            "sha256": "3dc82a76ae0041989f1fce68d10bb2fa400861514442f0d69fb1ecdab4b7ec3d",
+            "size": 388779,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/catalog-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tsv"
+          },
+          "catalog.tsv.sig": {
+            "asset": "catalog-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tsv.sig",
+            "sha256": "a8f0a33bfe39ffd278368baa74ca1560ce151ba152f9fce36acfdfee47f5bb2c",
+            "size": 64,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/catalog-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tsv.sig"
+          },
+          "manifest.json": {
+            "asset": "manifest-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.json",
+            "sha256": "4014ae844d8af9509e0980774e28c422c61f633e660c5f00339dfd31774ea7d9",
+            "size": 311,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/manifest-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.json"
+          },
+          "manifest.json.sig": {
+            "asset": "manifest-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.json.sig",
+            "sha256": "2f6713b0040d08149715fd16d055224601f8de926afa8057290f1b08858da6d3",
+            "size": 64,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/manifest-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.json.sig"
+          },
+          "nix-cache-info": {
+            "asset": "nix-cache-info-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.txt",
+            "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+            "size": 82,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/nix-cache-info-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.txt"
+          },
+          "termux-flake.tar.gz": {
+            "asset": "flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz",
+            "sha256": "bfbc5a4ac8a0f4e956ef7d7c3a5eee04e7aef00db0b6526e4ef0db59a639b1eb",
+            "size": 1429056,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz"
+          },
+          "termux-flake.tar.gz.sig": {
+            "asset": "flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz.sig",
+            "sha256": "114327b47ee834df8252b92b730c04850978a881db60eec03632ccfc92ebebe8",
+            "size": 64,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz.sig"
+          }
+        },
+        "flake": {
+          "narHash": "sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk=",
+          "sha256": "bfbc5a4ac8a0f4e956ef7d7c3a5eee04e7aef00db0b6526e4ef0db59a639b1eb",
+          "size": 1429056,
+          "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz"
+        },
+        "generated": "2026-12-23T18:30:55Z",
+        "release": "catalog-snapshots-2",
+        "snapshot": "9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8",
+        "source": "termux-main"
+      },
+      "x86_64": {
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog.tsv": {
+            "asset": "catalog-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tsv",
+            "sha256": "7f89fd1c43db3f7b4974ccf100583b5f3b3a6b892c86aadd953ea681e5199ab9",
+            "size": 385342,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/catalog-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tsv"
+          },
+          "catalog.tsv.sig": {
+            "asset": "catalog-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tsv.sig",
+            "sha256": "53d384e81fe499acf9052a765486252f1d658eab771b9ca45b7b2ff07fd1d7e6",
+            "size": 64,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/catalog-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tsv.sig"
+          },
+          "manifest.json": {
+            "asset": "manifest-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json",
+            "sha256": "7789a3875e6d24b1284dcd6716931776448fd2a14af956480df6ea57a74d2097",
+            "size": 309,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/manifest-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json"
+          },
+          "manifest.json.sig": {
+            "asset": "manifest-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json.sig",
+            "sha256": "5d517dfc9ba46ea2f6b38ce5f88a8ce07e925391651d05f83ed7f7011fa68247",
+            "size": 64,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/manifest-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.json.sig"
+          },
+          "nix-cache-info": {
+            "asset": "nix-cache-info-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.txt",
+            "sha256": "7a3cfbcdc01694f5cae6ca5ccf8a6ae569dfdd39c0404dcfe69ac2d93cd57de4",
+            "size": 82,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/nix-cache-info-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.txt"
+          },
+          "termux-flake.tar.gz": {
+            "asset": "flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz",
+            "sha256": "b37770f1cda8056c3f392c1d102e7b792e3acd434d88f2c1caa042505f558dd9",
+            "size": 1499636,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz"
+          },
+          "termux-flake.tar.gz.sig": {
+            "asset": "flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz.sig",
+            "sha256": "2480ad2afb4281eace183a72d7745be049bab255a8754ef8b3f61e9742a76df4",
+            "size": 64,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz.sig"
+          }
+        },
+        "flake": {
+          "narHash": "sha256-ewHvbGx4xsAwKkViRJSP/eUor287p8ZhE1T5M5iek9Y=",
+          "sha256": "b37770f1cda8056c3f392c1d102e7b792e3acd434d88f2c1caa042505f558dd9",
+          "size": 1499636,
+          "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz"
+        },
+        "generated": "2026-12-23T18:25:20Z",
+        "release": "catalog-snapshots-2",
+        "snapshot": "faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade",
+        "source": "termux-main"
+      }
+    },
+    "termux-root": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-catalog.tsv",
+            "rows": 99,
+            "sha256": "d94a8d06246d1148b9ea3ad649b43111e17df7c7b0ef71b8039bfe13ed12d5bd",
+            "sig_asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-catalog.tsv.sig",
+            "size": 12444,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-checkpoint-state.json",
+            "sha256": "80f22b3fc5eee647f569ff98f555ff8cfd7e3e7a63e3d5b2a1e4b48c3e43714d",
+            "sig_asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-checkpoint-state.json.sig",
+            "size": 1327,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-flake.tar.gz",
+            "sha256": "27a06872a7256306aee472a22602c433b19d6b6b9a61f77cafa87c7e2001066f",
+            "sig_asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-flake.tar.gz.sig",
+            "size": 263438,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-inventory.json",
+            "count": 127,
+            "index_sha256": "abb42958ba5958b43f76cf485012858aef339aa6bc430efe2744823737264ff8",
+            "sha256": "b80d4ca283fa4adb8fac24b38484c17b69495e3ef787a8aecb70efd3ca61b1d3",
+            "sig_asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-inventory.json.sig",
+            "size": 138622,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-narinfo-index.tar.gz",
+            "sha256": "d4a9933ac7bb5b876fa4687dcf495f96350c61073068d1c24659d2f35ab9312e",
+            "size": 45828,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-aarch64-de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a-d94a8d06246d-narinfo-index.tar.gz"
+          }
+        },
+        "component": "stable",
+        "count": 127,
+        "distribution": "root",
+        "format": "debian",
+        "index_sha256": "8863a08645542731f82c80dc6d1722a83a3d2d73dfd3f1bd55ee356f9db0a2d6",
+        "manifest_sha256": "c83d232db3e27b4f68278ecc9bb1870fb03910f0cb503f880bafd42357c652ec",
+        "rows": 99,
+        "snapshot": "de59ff7911e26d5566bfb080bd152b933649b3f712d86f303065009b03c1865a",
+        "source": "termux-root",
+        "sync_complete": true,
+        "upstream_index_sha256": "8863a08645542731f82c80dc6d1722a83a3d2d73dfd3f1bd55ee356f9db0a2d6"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-catalog.tsv",
+            "rows": 99,
+            "sha256": "c6cb884f85e2cc11490f6300163155bc4e8a5077e41a79c5235170a49aa9eafc",
+            "sig_asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-catalog.tsv.sig",
+            "size": 12347,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-checkpoint-state.json",
+            "sha256": "ba042e51e0772e332f79a4cbe2a2ad10c6bd3d863c3192ca1fbfbedf2a345f3e",
+            "sig_asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-checkpoint-state.json.sig",
+            "size": 1325,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-flake.tar.gz",
+            "sha256": "416a2fc846fac8d384184043d6deaa869f5ac1cd3b3a913c1431be448ccfa5a1",
+            "sig_asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-flake.tar.gz.sig",
+            "size": 263272,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-inventory.json",
+            "count": 126,
+            "index_sha256": "50f614fd2356af13efd8dcb887e3f7f54adc7b3f32d5d307934a5697b2650326",
+            "sha256": "561303cb444c70538596f793790d9029cab724171566eccb0befe96ad3b93705",
+            "sig_asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-inventory.json.sig",
+            "size": 136626,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-narinfo-index.tar.gz",
+            "sha256": "2156bf41db25945f2a8254f57af2eb00020beee12eaaaf0797f58bafd547df95",
+            "size": 45663,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-root-x86_64-9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e-c6cb884f85e2-narinfo-index.tar.gz"
+          }
+        },
+        "component": "stable",
+        "count": 126,
+        "distribution": "root",
+        "format": "debian",
+        "index_sha256": "8a969a152d73df2b89769c9b0b15065020cfc3b122c4884b1973e70ea8888f6c",
+        "manifest_sha256": "607f5adca3b6ff5e281e54e20fc1f39382c78dabfb64efb8ebb8d20fbde7e0d3",
+        "rows": 99,
+        "snapshot": "9a58f20a6a6fd225c40267353210e4bdb5705f0f1b3fdacd3fdd88cab04b0f7e",
+        "source": "termux-root",
+        "sync_complete": true,
+        "upstream_index_sha256": "8a969a152d73df2b89769c9b0b15065020cfc3b122c4884b1973e70ea8888f6c"
+      }
+    },
+    "termux-tur": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-catalog.tsv",
+            "rows": 647,
+            "sha256": "23f23db044a3316b8477531457d5728ac43911e1b7662bfb244c239d82281775",
+            "sig_asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-catalog.tsv.sig",
+            "size": 85400,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-checkpoint-state.json",
+            "sha256": "e8a3a505b41c813f4bf67470cb3d271df4725cee6b4054ec8a2b9f5ca4ce93f6",
+            "sig_asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-checkpoint-state.json.sig",
+            "size": 1258,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-flake.tar.gz",
+            "sha256": "66ccb4eb02598ad9618530aa9e0cf5058b77bbdd481abeaa48897a7aeef2c1a3",
+            "sig_asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-flake.tar.gz.sig",
+            "size": 668520,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-inventory.json",
+            "count": 702,
+            "index_sha256": "f38b760b7e2b5e67a6d0130b24fc417a89dfe3d30425bbece6fedbe7e00400b1",
+            "sha256": "627c546ea68e7aa5a2c7702d1fe2d7852f12c342f0a3fa5f5d2041f5b4b73e12",
+            "sig_asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-inventory.json.sig",
+            "size": 766744,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-narinfo-index.tar.gz",
+            "sha256": "368cf81a996e9de7bae3b9da8a9d5d9669f1643d1077e8effcdbcffc773ba425",
+            "size": 251038,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-aarch64-d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0-23f23db044a3-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur",
+        "count": 702,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "35246ab49104d34e9783930fb6a1a4a6d3ea143dad4671f93003ce8f319ebb66",
+        "manifest_sha256": "edfb1fdc0a15d1ea048e66c4588aa5a322b704233961a61fe4a6ceb5b6ebcfea",
+        "rows": 647,
+        "snapshot": "d9c7057be5016e981904e689399298dd1efc0f62fd74514285dfbb9a8a4f28d0",
+        "source": "termux-tur",
+        "sync_complete": true,
+        "upstream_index_sha256": "35246ab49104d34e9783930fb6a1a4a6d3ea143dad4671f93003ce8f319ebb66"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-catalog.tsv",
+            "rows": 644,
+            "sha256": "76a119278e05d140e569075164c645fc9500bc714d6e014f0498e49e000f9aa1",
+            "sig_asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-catalog.tsv.sig",
+            "size": 84429,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-checkpoint-state.json",
+            "sha256": "20d0b9c02195b4391e842ce3e71cb402576d5d55f3ef03739b0f1c4407887c4a",
+            "sig_asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-checkpoint-state.json.sig",
+            "size": 1257,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-flake.tar.gz",
+            "sha256": "8b0a5ef97f791c2f896dcb3f31a28c92f810e81146d856a5e2c57c795d6ad1bd",
+            "sig_asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-flake.tar.gz.sig",
+            "size": 664117,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-inventory.json",
+            "count": 908,
+            "index_sha256": "69f91aa31875390194ed2efd00ce98ee302dc59490792244853b0de4f4c181d9",
+            "sha256": "7b74bd255d52bcea5ad834cace77e50d1947ba58909216ba63e8c8abb8af24ad",
+            "sig_asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-inventory.json.sig",
+            "size": 1039250,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-narinfo-index.tar.gz",
+            "sha256": "fa56cbc2734cb19a8cdaf1bb0ce278268077203a96263a45f51927ff3bc6a0a0",
+            "size": 339749,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-x86_64-f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560-76a119278e05-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur",
+        "count": 908,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "c2f6a6eacd325f56efa5185a692f3596e5ba4ae130847228a6e7eba5c8afbbd3",
+        "manifest_sha256": "6b3eba453c0521d00dfb3d260ad5622b307c1d97747ec3a4435e4f75ebcabcf7",
+        "rows": 644,
+        "snapshot": "f408bcea624bb88db815ed47f555950772f54fc1c6a8b932b8d49c3f84a74560",
+        "source": "termux-tur",
+        "sync_complete": true,
+        "upstream_index_sha256": "c2f6a6eacd325f56efa5185a692f3596e5ba4ae130847228a6e7eba5c8afbbd3"
+      }
+    },
+    "termux-tur-continuous": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-catalog.tsv",
+            "rows": 1,
+            "sha256": "dfd511369a5ef22ef285453f4c1fb32daa4c1a5586ea0bb9781d9239d19f7de9",
+            "sig_asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-catalog.tsv.sig",
+            "size": 140,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-checkpoint-state.json",
+            "sha256": "7c880266ce214e8d55c77ba46ece5e6ddf5a513a71c17f7df9272af07eff9386",
+            "sig_asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-checkpoint-state.json.sig",
+            "size": 814,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-flake.tar.gz",
+            "sha256": "fb993bc20d49caecfc5c32737060d59f0596215ba45d2de95282bb6d7d441fd9",
+            "sig_asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-flake.tar.gz.sig",
+            "size": 132213,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-inventory.json",
+            "count": 1,
+            "index_sha256": "22f129f957b2cead525a095323c50f0fdeb46f2b610324b93046322250eead49",
+            "sha256": "081377cf667248faab59a88f2a0baf9351e3771ee5d08420cce929c4ac22898e",
+            "sig_asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-inventory.json.sig",
+            "size": 1028,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-narinfo-index.tar.gz",
+            "sha256": "461f805390ecaafb4cf318a5a09665c9bc8a66b1cccc6f5af1344a4dd45ceea4",
+            "size": 579,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-aarch64-606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd-dfd511369a5e-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-continuous",
+        "count": 1,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "bbac736b5f8ab8ce69477e8d2e2ca48d9164ee324a629dd738be2723bc4833ad",
+        "manifest_sha256": "f79b7f2b545ab33044b9a49705c9db7de7d5186bb2d95d64d6b3a8768e8aafac",
+        "rows": 1,
+        "snapshot": "606a2a512247e492aa2ead4fba621d420895d910d02cb7dcf47918292943d6cd",
+        "source": "termux-tur-continuous",
+        "sync_complete": null,
+        "upstream_index_sha256": "bbac736b5f8ab8ce69477e8d2e2ca48d9164ee324a629dd738be2723bc4833ad"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-catalog.tsv",
+            "rows": 1,
+            "sha256": "a70bc05608878ab42eff111de8a61d331d3bd661039ce0eeec2fe0c9c401b666",
+            "sig_asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-catalog.tsv.sig",
+            "size": 139,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-checkpoint-state.json",
+            "sha256": "59c37a24a08c0d697f87bd87569872c012cbb9f6546e1613f6d6853f65cea285",
+            "sig_asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-checkpoint-state.json.sig",
+            "size": 1057,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-flake.tar.gz",
+            "sha256": "5ac7fab7a38c16b97f1a631702c3f84bd9d7a7e9cbd9787f3b411d3c97506f4e",
+            "sig_asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-flake.tar.gz.sig",
+            "size": 132216,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-inventory.json",
+            "count": 1,
+            "index_sha256": "37b722c840823154e256d1c1d346b7e03d5491864e6a5a47a0fba338df7ee3ee",
+            "sha256": "62094814f1a088cc2237a1e3e9192bf4651a0f93d9f8d850794f73ceae390413",
+            "sig_asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-inventory.json.sig",
+            "size": 1024,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-narinfo-index.tar.gz",
+            "sha256": "c49dfe076bca75d4a51daff6a1b7e00f332a4ec295ccbf7e93ffd2162f812bce",
+            "size": 580,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-continuous-x86_64-8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43-a70bc0560887-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-continuous",
+        "count": 1,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "b39d63e77b0ef92f367fbc06fcb2c57b79eba386dee66e62556b6289ad0ec586",
+        "manifest_sha256": "df29f7b0a6021805b6187b1398aedd8fba8302821664279accc6e07528bd399c",
+        "rows": 1,
+        "snapshot": "8c139d2c4dd5423456f2336728ef294786a718f3accc33010aba53ec021f5e43",
+        "source": "termux-tur-continuous",
+        "sync_complete": true,
+        "upstream_index_sha256": "b39d63e77b0ef92f367fbc06fcb2c57b79eba386dee66e62556b6289ad0ec586"
+      }
+    },
+    "termux-tur-hacking": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-catalog.tsv",
+            "rows": 2,
+            "sha256": "b864a2b313c0345abae0c79c0bdc93c277286244a9b61fe184907f01b3318573",
+            "sig_asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-catalog.tsv.sig",
+            "size": 270,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-checkpoint-state.json",
+            "sha256": "4ba45a8539924bb366f14d275efc0414f94ddc834925733391e6a51ff2de31b3",
+            "sig_asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-checkpoint-state.json.sig",
+            "size": 817,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-flake.tar.gz",
+            "sha256": "24b657ed0dd61bd8e21aad67b5b8e476037840da40b4382494d29eb0b77b3cdd",
+            "sig_asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-flake.tar.gz.sig",
+            "size": 141473,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-inventory.json",
+            "count": 2,
+            "index_sha256": "41eb49019a26f8470b9b35f3da30379d6d7e24a7a2099bc04b61894e0a7dbabb",
+            "sha256": "36b578696b90d2992ff3d85bd906d1c1dd922240a22648cc193ab6accbc55434",
+            "sig_asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-inventory.json.sig",
+            "size": 2943,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-narinfo-index.tar.gz",
+            "sha256": "d5052bc4b15eadb64572798ad96f11f0b0995dbf8faff3f078a725b80328f0c3",
+            "size": 1338,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-aarch64-e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf-b864a2b313c0-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-hacking",
+        "count": 2,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "d64d7e481db0b0d879d3ba07d71b1767c1847a9964006f8503dedd3c5d0183e5",
+        "manifest_sha256": "d4383b8e23cd9ba9db3144fe561106aa54ecc29d9151f31ab63e9493a969e026",
+        "rows": 2,
+        "snapshot": "e2002b9fcbc81b221157af78c8df97760081707e9e3afba01d8f06747c081fcf",
+        "source": "termux-tur-hacking",
+        "sync_complete": null,
+        "upstream_index_sha256": "d64d7e481db0b0d879d3ba07d71b1767c1847a9964006f8503dedd3c5d0183e5"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-catalog.tsv",
+            "rows": 2,
+            "sha256": "6430935c3112babcb2609395f3d967d235c32594f39ce383a3b6e4360d41248c",
+            "sig_asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-catalog.tsv.sig",
+            "size": 268,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-checkpoint-state.json",
+            "sha256": "742c14ab039b89e71c71c15b474dea40be29d374506a1eaa8d6cc0c57b2d19a3",
+            "sig_asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-checkpoint-state.json.sig",
+            "size": 816,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-flake.tar.gz",
+            "sha256": "0fd089715b5fa5614afdbe9cfdecae5436811adbfaef5fdaff4e55f4958a72cf",
+            "sig_asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-flake.tar.gz.sig",
+            "size": 141459,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-inventory.json",
+            "count": 2,
+            "index_sha256": "d9b1a137a9c3cacd0ff5fe92d7b01261d9e2e6ed7c61fcda2d89bf94e8a337c7",
+            "sha256": "f677a22ef2639e8d39407d666a10dcd496482a9a86dffc09392064b5431a2bba",
+            "sig_asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-inventory.json.sig",
+            "size": 2920,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-narinfo-index.tar.gz",
+            "sha256": "3ff68667c04f67dba78dbaca2982f69721f14ecbbd610fb5b2442a71ea11e000",
+            "size": 1319,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-hacking-x86_64-6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac-6430935c3112-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-hacking",
+        "count": 2,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "10bbf27a73bd0040569480fbd1805d82cededce38a8b672917dbb63c21594633",
+        "manifest_sha256": "4e308d7f662c4db8f65b3280f02b1db533294a84f0e4c3ac2a899343664d2c24",
+        "rows": 2,
+        "snapshot": "6ae5e2a121264a88bb5d1d56a34d574f8c18f4db275cab89882f8559da33b4ac",
+        "source": "termux-tur-hacking",
+        "sync_complete": null,
+        "upstream_index_sha256": "10bbf27a73bd0040569480fbd1805d82cededce38a8b672917dbb63c21594633"
+      }
+    },
+    "termux-tur-multilib": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-catalog.tsv",
+            "rows": 9,
+            "sha256": "79bcb50c33b0dfe06225e39dcaa947a0a9955dd80551dc364cb2bd1befeba6aa",
+            "sig_asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-catalog.tsv.sig",
+            "size": 1204,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-checkpoint-state.json",
+            "sha256": "9304ab05c760b46523c7415ce787c82c6ba8fb64ce53e12a111f5ad366c54bf4",
+            "sig_asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-checkpoint-state.json.sig",
+            "size": 818,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-flake.tar.gz",
+            "sha256": "4921efdc40808b3c71a873eae2cda1cf34a271ee7ac710950b238563beb3b29b",
+            "sig_asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-flake.tar.gz.sig",
+            "size": 135609,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-inventory.json",
+            "count": 9,
+            "index_sha256": "e6c008bb7fc9bdf29d6190d98a4589650436ceb41279881e5204fcc70295bfbd",
+            "sha256": "898115333db78aa2ebe94b7469ca6be82e1f08382cf8bc90ff577901d3292558",
+            "sig_asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-inventory.json.sig",
+            "size": 8641,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-narinfo-index.tar.gz",
+            "sha256": "14f18a77b0c19554d8d1c255d1a0b40fc5a7081cfe47752c6ae266b47ba1292a",
+            "size": 2765,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-aarch64-e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801-79bcb50c33b0-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-multilib",
+        "count": 9,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "2f54eb78bde1fca1ac29ad0caa1ea6a74237709959ddd0ae0b3e4ea11164ade4",
+        "manifest_sha256": "398b34dc9adf9e46664a2723740ac2ff7192008cf65f1a5ebab541237558dc11",
+        "rows": 9,
+        "snapshot": "e6deda9ea1aa66ebe4025fd105beb66af20d65b380a52c6ef3b60283ff4ba801",
+        "source": "termux-tur-multilib",
+        "sync_complete": null,
+        "upstream_index_sha256": "2f54eb78bde1fca1ac29ad0caa1ea6a74237709959ddd0ae0b3e4ea11164ade4"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-catalog.tsv",
+            "rows": 9,
+            "sha256": "cd2a835a404ad10b8e77739e5f29e0bb41257382b21c04fb9385d0b96eda89c2",
+            "sig_asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-catalog.tsv.sig",
+            "size": 1196,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-checkpoint-state.json",
+            "sha256": "41eb3c76fab0476a26ccdc01f72b322c9a197e81659252986f860cf2ee4fac31",
+            "sig_asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-checkpoint-state.json.sig",
+            "size": 817,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-flake.tar.gz",
+            "sha256": "0e5fc8c2bf47ca352555a8dd4ac759c952b703196fb9af6b49487c5c956f75e1",
+            "sig_asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-flake.tar.gz.sig",
+            "size": 135610,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-inventory.json",
+            "count": 9,
+            "index_sha256": "83ae8d23fb31301dd37aa6d66386c62e3b7612a9b47c3344af7a8f2af0517c13",
+            "sha256": "562e749b28a4fef88abf1e60b805a89cf8299c351b887f4040d043304418ec3f",
+            "sig_asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-inventory.json.sig",
+            "size": 8605,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-narinfo-index.tar.gz",
+            "sha256": "0469c859149938d358bdbbf84142939ce7d6c7dcc6ae4115210564a0f6b6d3bb",
+            "size": 2774,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-multilib-x86_64-6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce-cd2a835a404a-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-multilib",
+        "count": 9,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "315577c904d24b34b439ba0c7b0f6699b8deda8c24940787982d1a71ae83381b",
+        "manifest_sha256": "33f990cce4f2c238aeb939b86c9ce070a63e17626e3444464a01a7f08e357d04",
+        "rows": 9,
+        "snapshot": "6b83ae2c9b22f8a8e05996c80b15a0ff6605e9f2e1162276d335b8a35fcbecce",
+        "source": "termux-tur-multilib",
+        "sync_complete": null,
+        "upstream_index_sha256": "315577c904d24b34b439ba0c7b0f6699b8deda8c24940787982d1a71ae83381b"
+      }
+    },
+    "termux-tur-nightly": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-catalog.tsv",
+            "rows": 1,
+            "sha256": "08d06d6e7bd76930d5e6c0d5325d1ad572925992b2467cf76e8ce9f545d4f495",
+            "sig_asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-catalog.tsv.sig",
+            "size": 134,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-checkpoint-state.json",
+            "sha256": "8f5625d4826648dd00c88a822720c1c86f0b08355b8f243e5c0875daca71e9f5",
+            "sig_asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-checkpoint-state.json.sig",
+            "size": 811,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-flake.tar.gz",
+            "sha256": "ec3cca7461c411a059dc3ad6835dd84b42ec7be3231aadbe2ae22e555013035a",
+            "sig_asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-flake.tar.gz.sig",
+            "size": 132220,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-inventory.json",
+            "count": 1,
+            "index_sha256": "9a222cf09f35188f5fbb0ac2759e306d13511b32c509c977346dc8455eaab253",
+            "sha256": "11a19fc0d90f1cac8658a4a804ff9a89a7da8a1c423bcca386c3f1a6bbe5a107",
+            "sig_asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-inventory.json.sig",
+            "size": 1019,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-narinfo-index.tar.gz",
+            "sha256": "301a0e3b7969b3d43e919ae2d53b09f62523a8f43add42c83b2b776f55d222d2",
+            "size": 581,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-aarch64-356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67-08d06d6e7bd7-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-nightly",
+        "count": 1,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "5d9bfe665d0bb51037bfff4d96f960882c66d49611bc2fa1be5f76bdb7e829ce",
+        "manifest_sha256": "b7f9d36021da7dfe9a6e8fe8562350052e215afaefb3ceea9b326b9fc6fcdb4d",
+        "rows": 1,
+        "snapshot": "356b29a6349a2bdf7e7cc80e90482306db2b94d6f65f15dd96948c02a1e4aa67",
+        "source": "termux-tur-nightly",
+        "sync_complete": null,
+        "upstream_index_sha256": "5d9bfe665d0bb51037bfff4d96f960882c66d49611bc2fa1be5f76bdb7e829ce"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-catalog.tsv",
+            "rows": 1,
+            "sha256": "0219f7f4fe443dc6ef163e4ca801ca687375c45444425625478c693d6dfeca83",
+            "sig_asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-catalog.tsv.sig",
+            "size": 133,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-checkpoint-state.json",
+            "sha256": "614c55eb7a70d7414f44bc99f4d9b6315dcad70bfa89c77695b7c926656a36bd",
+            "sig_asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-checkpoint-state.json.sig",
+            "size": 810,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-flake.tar.gz",
+            "sha256": "ecdf1008bd0471bf2af4813270a134609428fe10788df43f437d1c069cb789d6",
+            "sig_asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-flake.tar.gz.sig",
+            "size": 132219,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-inventory.json",
+            "count": 1,
+            "index_sha256": "92fb7f918c7662a867ddd0c8cc2da3207d02f9ed8999aea4c6e32feecef33b80",
+            "sha256": "964da9f403532c472ed9511a00b7012fc96d8c9f9a2b1f31268ab9a420ce25fa",
+            "sig_asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-inventory.json.sig",
+            "size": 1015,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-narinfo-index.tar.gz",
+            "sha256": "3f0d82a456ddbef1a33039cb893e4a4cd595cb277cf4fa59ac55a9e445865e83",
+            "size": 578,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-nightly-x86_64-d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba-0219f7f4fe44-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-nightly",
+        "count": 1,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "55d2d7ef595a717794394ae699e06d2c61d3086cff836767eb3ebffe0749825e",
+        "manifest_sha256": "8057b5189fec7938a8590a0305ecbdeecc22057ca0ffc2ad40cec4f6e2309e5f",
+        "rows": 1,
+        "snapshot": "d417713d39e748b37ab5db72fb4ab1c5abe3d26aa3abe8f0d6d0f5bb16f2c9ba",
+        "source": "termux-tur-nightly",
+        "sync_complete": null,
+        "upstream_index_sha256": "55d2d7ef595a717794394ae699e06d2c61d3086cff836767eb3ebffe0749825e"
+      }
+    },
+    "termux-tur-on-device": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-catalog.tsv",
+            "rows": 3,
+            "sha256": "1c3d2f3d225981c7dea146c7e6d670b460392d33108b8e0ad2cbf26c536863e6",
+            "sig_asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-catalog.tsv.sig",
+            "size": 396,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-checkpoint-state.json",
+            "sha256": "3b2bcd3719d22485b2872799f06711ab2c1c78d1caffdfc7bca32901b5b283b9",
+            "sig_asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-checkpoint-state.json.sig",
+            "size": 820,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-flake.tar.gz",
+            "sha256": "ff296658cd2ae68e1e33c11475a839b22ed64ad1ff49632526addf3b8ffd4d7f",
+            "sig_asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-flake.tar.gz.sig",
+            "size": 136015,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-inventory.json",
+            "count": 3,
+            "index_sha256": "1722221827ba3410f42e2d20a8baa5731c7de064f1158128b9462fa2217af083",
+            "sha256": "dda6cea5daba17b6158f931f8914b4d8b6ceab935e3b54d6d7c06a93b9d0629d",
+            "sig_asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-inventory.json.sig",
+            "size": 2867,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-narinfo-index.tar.gz",
+            "sha256": "a8eae12505c19d131e6c0d31510f7e7c1c27b03f8e869b7954c9cac4280cbef5",
+            "size": 1217,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-aarch64-2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae-1c3d2f3d2259-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-on-device",
+        "count": 3,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "e8135934bb152e494956c623fd4e4ed2a1023960306afd718afe459fea28f3ea",
+        "manifest_sha256": "0ad32aa7a683133b2da1ae5e7218501ba064c41aaf6077c01bad0aa3c7d35a2c",
+        "rows": 3,
+        "snapshot": "2f92431103b19eb5cc3ecf3dce8ed4edcb47f65b99461d1541a83b8964547eae",
+        "source": "termux-tur-on-device",
+        "sync_complete": null,
+        "upstream_index_sha256": "e8135934bb152e494956c623fd4e4ed2a1023960306afd718afe459fea28f3ea"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-catalog.tsv",
+            "rows": 3,
+            "sha256": "aea8ed35c3c533ce0fe458f88437ddc35889ce2d4838ec90c0d81ea05ed52893",
+            "sig_asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-catalog.tsv.sig",
+            "size": 393,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-checkpoint-state.json",
+            "sha256": "756546cb7a95a00479cae81aef22bf55e0c9fb6a337e46cca716649291aaa07c",
+            "sig_asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-checkpoint-state.json.sig",
+            "size": 819,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-flake.tar.gz",
+            "sha256": "4cdcbbed69793bb867c721cf9bdd1c86ef2c92a13f5982a633d59ab442bbffc3",
+            "sig_asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-flake.tar.gz.sig",
+            "size": 136037,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-inventory.json",
+            "count": 3,
+            "index_sha256": "660e7358cabfc87d3f62d778ac1d29283c2fd883291dac55f112b1bdf1a7811f",
+            "sha256": "c8ddcf243d36aca9a8218a601fa239548570bc02b813ead9072767efc21100c0",
+            "sig_asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-inventory.json.sig",
+            "size": 2854,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-narinfo-index.tar.gz",
+            "sha256": "adcad364d501434b75840f2d1339dee6b3c578243a5c9699899a8b9525802ad3",
+            "size": 1220,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-tur-on-device-x86_64-17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274-aea8ed35c3c5-narinfo-index.tar.gz"
+          }
+        },
+        "component": "tur-on-device",
+        "count": 3,
+        "distribution": "tur-packages",
+        "format": "debian",
+        "index_sha256": "2e1c987a4ff309ce67f0bca76c1aa6a1bb0d28ef026d77162ab3b12f62de9d01",
+        "manifest_sha256": "ddd4c9bf4589e1b91355a13ed0be9b874869ca77f8534ffb54c08c3f9ed121d3",
+        "rows": 3,
+        "snapshot": "17c5ad078cb5d61fa150a6bac94b9202a176de9bc1db7c9cea06aa6d7deb3274",
+        "source": "termux-tur-on-device",
+        "sync_complete": null,
+        "upstream_index_sha256": "2e1c987a4ff309ce67f0bca76c1aa6a1bb0d28ef026d77162ab3b12f62de9d01"
+      }
+    },
+    "termux-x11": {
+      "aarch64": {
+        "abi": "bionic",
+        "arch": "aarch64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-catalog.tsv",
+            "rows": 1204,
+            "sha256": "13ea79da873091c8e2b697e2f281f89dd1c1b654debbdc33f54e11942dac6990",
+            "sig_asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-catalog.tsv.sig",
+            "size": 157704,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-checkpoint-state.json",
+            "sha256": "fb270b7ebb82a61036338b1048c4f75dfbdae7a931928925c9e123ab645bcc70",
+            "sig_asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-checkpoint-state.json.sig",
+            "size": 1330,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-flake.tar.gz",
+            "sha256": "f6eb535dccb676a77115ee709f84ee864f5dfd76232a7fdc3ee721e94acfbb4f",
+            "sig_asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-flake.tar.gz.sig",
+            "size": 1237126,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-inventory.json",
+            "count": 1279,
+            "index_sha256": "3f962d62d091e8fc08f6cb164d90a4db5060d41ad3cdb5c5c7d315f39028dbf5",
+            "sha256": "bc0aa965b79f137041d38fc64df2264aa7ee88a2769d229d494c780e24ab9746",
+            "sig_asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-inventory.json.sig",
+            "size": 1866274,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-narinfo-index.tar.gz",
+            "sha256": "c0221e7040e637cd728613e6931b3a38d3bf6101d12c0bbb78e4b8ca2da482e3",
+            "size": 562025,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-aarch64-d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d-13ea79da8730-narinfo-index.tar.gz"
+          }
+        },
+        "component": "main",
+        "count": 1279,
+        "distribution": "x11",
+        "format": "debian",
+        "index_sha256": "cd2de949a6a7532d97ede8ee14e55b99eac674c187f1d04d2d58f0710950e4ec",
+        "manifest_sha256": "eb7d3f840c03788e5c8ec0e3672b943c5b19e699f2eab6c6d85bb85a8a5a80a5",
+        "rows": 1204,
+        "snapshot": "d36220bb1220c923919bc54578533042bb0046b6cb29666fa6f2759f5404268d",
+        "source": "termux-x11",
+        "sync_complete": false,
+        "upstream_index_sha256": "cd2de949a6a7532d97ede8ee14e55b99eac674c187f1d04d2d58f0710950e4ec"
+      },
+      "x86_64": {
+        "abi": "bionic",
+        "arch": "x86_64",
+        "artifacts": {
+          "catalog": {
+            "asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-catalog.tsv",
+            "rows": 1198,
+            "sha256": "6bfa086d4cf92d34dac2be0e112c0171becdb45ec07d9b486d3a96de6367232e",
+            "sig_asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-catalog.tsv.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-catalog.tsv.sig",
+            "size": 155831,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-catalog.tsv"
+          },
+          "checkpoint_state": {
+            "asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-checkpoint-state.json",
+            "sha256": "27c9255b95c20415620de0d25fd5789228314ccac13198bcde293b898808208a",
+            "sig_asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-checkpoint-state.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-checkpoint-state.json.sig",
+            "size": 1329,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-checkpoint-state.json"
+          },
+          "flake": {
+            "asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-flake.tar.gz",
+            "sha256": "24647f9edbe16617da9f114c0a5882e4080783ec4adf80e2f5298087b9536839",
+            "sig_asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-flake.tar.gz.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-flake.tar.gz.sig",
+            "size": 1230213,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-flake.tar.gz"
+          },
+          "inventory": {
+            "asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-inventory.json",
+            "count": 1241,
+            "index_sha256": "28f706e3fe00c1abd59958d79149985dd2be891e1c496731c26937eca6448fb9",
+            "sha256": "1af13ce4e3b54b50090fc386e468b4351a5ce1474bd8ea4ed0d2a87bf1741611",
+            "sig_asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-inventory.json.sig",
+            "sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-inventory.json.sig",
+            "size": 1794040,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-inventory.json"
+          },
+          "narinfo_index": {
+            "asset": "source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-narinfo-index.tar.gz",
+            "sha256": "b11921e66ef52af75733b7ec83a14529d1e11aeca054aba794c910473eacf510",
+            "size": 541085,
+            "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots/source-termux-x11-x86_64-f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12-6bfa086d4cf9-narinfo-index.tar.gz"
+          }
+        },
+        "component": "main",
+        "count": 1241,
+        "distribution": "x11",
+        "format": "debian",
+        "index_sha256": "e0be8cbe37f98d4840cdb51971f40421d20abb62ffc3938afc48321bf6512404",
+        "manifest_sha256": "cc93f1ebd3f07c4e4d6a84b6b2805b862f92f67faf7b0dcfbc8432d8226f55eb",
+        "rows": 1198,
+        "snapshot": "f422a54103ed3410852208adc90f0df84326b3ead9efdf3f6ec4e72f0e1aeb12",
+        "source": "termux-x11",
+        "sync_complete": false,
+        "upstream_index_sha256": "e0be8cbe37f98d4840cdb51971f40421d20abb62ffc3938afc48321bf6512404"
+      }
+    }
+  },
+  "stable_release": "v0.3.0-m21",
+  "tag": "v0.4.0-m22-rc3"
+}

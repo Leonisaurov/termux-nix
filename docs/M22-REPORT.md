@@ -1,5 +1,12 @@
 # Termux Nix M22 — Informe final de gates, evidencia y límites
 
+> **Nota de actualización:** este documento conserva la matriz y los
+> hallazgos del candidato histórico **`v0.4.0-m22-rc2`**. El candidato actual
+> es **`v0.4.0-m22-rc3`** (pre-release; `releases/latest` sigue
+> `v0.3.0-m21`), con la política de descargas configurable, el fix
+> `NixOS/nix#2176` integrado y snapshots en `catalog-snapshots-2`; su informe
+> y evidencia vigentes están en **`docs/M22-RC3-REPORT.md`**.
+
 Corte: 2026-12-23 (UTC). Base estable preservada: **`v0.3.0-m21`**
 (`releases/latest`, pin `pins/termux-nix-v0.3.0-m21.json`). Candidato M22
 final: **`v0.4.0-m22-rc2`** (pre-release, `--latest=false`), construido desde

@@ -4,6 +4,63 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Actualización M22 RC3 (sesión 39–40, corte 2026-12-23/24)
+
+- **Estable preservada:** `v0.3.0-m21` sigue siendo `releases/latest`; pin
+  `pins/termux-nix-v0.3.0-m21.json` intacto. **No se ha promovido ningún
+  candidato a estable.**
+- **Candidato actual:** `v0.4.0-m22-rc3` (pre-release, `latest=false`)
+  firmado: bootstraps x86_64 `e4ac117844fd64a054b38e126d5314c2377ea5ffa20ef8ca2833172cc07036de`
+  (114449728 B) y aarch64 `43e5c4f864e1faa197d92e7de21ab3c29efea6dac1fb14c1b2ed0d9c4a328a33`
+  (112551590 B), runs `51402170090`/`51402179689`; manifiesto/pin
+  `candidate-v0.4.0-m22-rc3.json` / `pin-termux-nix-v0.4.0-m22-rc3.json`
+  (+ `.sig`) run `51407683797`, 10 fuentes, `not_stable=true`. Snapshots
+  finales en `catalog-snapshots-2`: x86_64
+  `faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade`,
+  aarch64 `9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8`;
+  agregador `2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f`;
+  Pages `51407677781` sirve ambos snapshots y agregador; `termuxpkgs`
+  publicado `523ae9313db79e27bcb700039fcb853442134a2c59a34b84f6103b203e8b502e`
+  (incluye `exit $?` de NixOS/nix#2176) y `termux-nix 803.78403d953b1a`.
+  `catalog-snapshots-2` es el segundo Release de metadatos B13/B14; los
+  índices mutables siguen en `catalog-snapshots`. `rc1`/`rc2`/M21 conservan
+  sus bytes.
+- **Cambios clave rc3:** `scripts/termux-nix`/hook sin overrides CLI de
+  timeouts (defaults 60/300/5/0 + http2/2 solo si faltan; precedencia
+  `NIX_CONFIG`/CLI/usuario; clasificación de fallos y rollback), parche
+  #2176 `exit $?` integrado en `nix/termuxpkgs/default.nix`, gates sin
+  reintentos harness por defecto (`ALLOW_NIX2176_RETRY=1` solo diagnóstico),
+  `candidate-manifest`/`publish-cache`/`prune-snapshots`/Pages/remote-flake/
+  retención con `release` por snapshot, P0 fresco valida defaults sin
+  `NIX_CONFIG` y fixture E5, examples fijan agregador rc3 en `flake.nix` y
+  `flake.lock`.
+- **Gates rc3:** P0/E1–E7 AVD x86_64 `51409466724`: fresco **97 PASS/0
+  SKIP**, migración **31 PASS/1 SKIP honesto**; P1 S2 AVD `51409483154`
+  **113 PASS/0 SKIP**; MicroVM aarch64 4 KiB **109 PASS/0 SKIP** SELinux
+  enforcing; declarativo `51445981195` AVD **63 PASS/0 SKIP**, MicroVM
+  **59 PASS/0 SKIP** SELinux enforcing (sin reintentos #2176); benchmark
+  `51409500793` **BENCH FAILS=0**, 4 intentos válidos/3 seleccionados,
+  22 ops, **0/22 regresiones >15%** vs baseline M21; flake remoto
+  `51409507489` `FAILS=0 SKIPS=0`; retención `51409519369` `deleted=0`
+  (50 snapshots, 12 963 NAR, 0 faltantes, 7 799 huérfanos candidatos,
+  `orphans_complete=true`). P0 MicroVM: 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). Fallos honestos de
+  iteración rc3 conservados: `p0-microvm-aarch64-51409466724-FAIL.*` (sin
+  `--pty`), `p0-microvm-aarch64-51445974855-FAIL.*` (rootfs 3072 MB lleno),
+  `m22decl-x86_64/aarch64-51409492938-FAIL.*` (`flake.nix` con agregador rc2).
+- **Pruebas locales:** suite completa `python3 -m unittest discover -s tests
+  -q` RC=0; lint del commit finalverde; YAML/`bash -n` OK; revisiones
+  adversariales de subagentes sin hallazgos bloqueantes pendientes.
+- **Límites abiertos:** B6 teléfono físico aarch64 desconectado; B22 16 KiB
+  NO VERIFICADO; Pacman `wireshark-qt` BLOQUEADO; B13/B14 (hosting NAR
+  individuales/API) abiertos aunque metadata overflow resuelto con
+  `catalog-snapshots-2`; B2 sandbox sin cambios; fixtures upgrade/rollback
+  omitidos honestamente en benchmark.
+- **Siguiente:** no promover estable sin autorización explícita; si se pide,
+  promoción `v0.4.0-m22` con los bytes rc3 verificados y procedimiento de
+  actualización de `docs/M22-RC3-REPORT.md`; reconectar B6 para validación
+  física; 16 KiB real/APK oficial; hosting NAR sin borrar históricos.
+  Detalle completo en `docs/M22-RC3-REPORT.md` y `PROGRESS.md`.
+
 ## Actualización M22 (sesión 37–38, corte 2026-12-23)
 
 - **Estable preservada:** `v0.3.0-m21` sigue siendo `releases/latest`; pin

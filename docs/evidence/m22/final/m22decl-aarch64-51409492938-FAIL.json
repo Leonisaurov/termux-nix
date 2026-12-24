@@ -1,0 +1,42 @@
+{
+  "accel": "tcg",
+  "arch": "aarch64",
+  "boot_ms": 5825.9,
+  "command": [
+    "bash",
+    "/data/data/com.termux/files/usr/bin/android-m22-declarative.sh"
+  ],
+  "context": "u:r:untrusted_app_27:s0:c1,c256,c512,c768",
+  "context_check_ok": true,
+  "context_line": null,
+  "cwd": "/data/data/com.termux/files/home",
+  "done": true,
+  "enforce": "1",
+  "enforce_boot": "1",
+  "enforce_check_ok": true,
+  "errno": "0",
+  "error_line": null,
+  "exit_code": 3,
+  "host_limitation": "KVM unavailable: TCG functional execution only (no performance claim)",
+  "kvm_available": false,
+  "max_rss_kb": 3247476,
+  "mode": "exec",
+  "network": true,
+  "ok": true,
+  "persistent_overlay": false,
+  "prep_ms": 51.0,
+  "pty": true,
+  "seccomp_profile": "android13-app-target28-aarch64",
+  "selinux_enforcing_verified": true,
+  "serial_tail": [
+    "MICROVM_STAGE2 context=u:r:init:s0",
+    "MICROVM_ENFORCE_BOOT value=1",
+    "MICROVM_ENFORCE value=1",
+    "MICROVM_COMMAND_DONE child_exit=0 enforce=1"
+  ],
+  "signal": 0,
+  "stderr_bytes": 0,
+  "stdout_bytes": 18309,
+  "timed_out": false,
+  "writable_rootfs": true
+}

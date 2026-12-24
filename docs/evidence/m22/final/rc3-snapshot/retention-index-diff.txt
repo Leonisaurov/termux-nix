@@ -1,0 +1,28 @@
+arch=x86_64 old=25 new=26
+REMOVED 709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5 generated=2026-12-18T05:14:47Z
+  catalog.tsv	catalog-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.tsv
+  catalog.tsv.sig	catalog-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.tsv.sig
+  manifest.json	manifest-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.json
+  manifest.json.sig	manifest-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.json.sig
+  narinfo-index.tar.gz	narinfo-index-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.tar.gz
+  nix-cache-info	nix-cache-info-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.txt
+  snapshot.json	snapshot-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.json
+  snapshot.json.sig	snapshot-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.json.sig
+  termux-flake.tar.gz	flake-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.tar.gz
+  termux-flake.tar.gz.sig	flake-x86_64-709453f221c7d92b22bcc3d8d71adceb544136d6489a4f2f280200b51b7a20b5.tar.gz.sig
+ADDED b1a4446e114e6302c9df516fbf6679462c3e9411f615bd778ea106165a7c1ec1 release=catalog-snapshots-2 generated=2026-12-23T18:00:34Z
+ADDED faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade release=catalog-snapshots-2 generated=2026-12-23T18:25:20Z
+arch=aarch64 old=23 new=24
+REMOVED 2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463 generated=2026-12-17T19:54:06Z
+  catalog.tsv	catalog-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.tsv
+  catalog.tsv.sig	catalog-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.tsv.sig
+  manifest.json	manifest-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.json
+  manifest.json.sig	manifest-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.json.sig
+  narinfo-index.tar.gz	narinfo-index-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.tar.gz
+  nix-cache-info	nix-cache-info-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.txt
+  snapshot.json	snapshot-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.json
+  snapshot.json.sig	snapshot-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.json.sig
+  termux-flake.tar.gz	flake-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.tar.gz
+  termux-flake.tar.gz.sig	flake-aarch64-2e9553ba2584566ca479cfd27f1b29196eb2c187c2779c9767cc4b7575fb5463.tar.gz.sig
+ADDED 92561eeb5a9ccdbdaafc25f78d254b9b0056b31f516127b5d6e759e27749ddac release=catalog-snapshots-2 generated=2026-12-23T18:00:01Z
+ADDED 9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8 release=catalog-snapshots-2 generated=2026-12-23T18:30:55Z

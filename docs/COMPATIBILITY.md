@@ -574,3 +574,23 @@ nueva se anota cuando termine el run.
   emulación y APK oficial pendiente upstream (B22); B13/B14 sin hosting
   alternativo; rendimiento del candidato con regresiones medidas y
   documentadas en `docs/M22-REPORT.md` §7.1.
+
+## Actualización M22 RC3 (corte 2026-12-23/24)
+
+- **Candidato `v0.4.0-m22-rc3` pre-release** (latest sigue `v0.3.0-m21`):
+  política de descargas configurable sin overrides CLI (defaults 60/300/5/0
+  + http2=false/http-connections=2; precedencia de `NIX_CONFIG`/CLI/claves
+  existentes; clasificación firma/HTTP/temporal/stalled/conexión), fix
+  `exit $?` de `NixOS/nix#2176` en `mkToolchainDerivation`, P0/E1–E7,
+  S2, declarativos, benchmark y metadata `catalog-snapshots-2`.
+- **Gates:** AVD x86_64 4 KiB: P0 fresco 97 PASS/0 SKIP y migración 31
+  PASS/1 SKIP honesto (`51409466724`), P1 113/0 (`51409483154`),
+  declarativo 63/0 (`51445981195`), benchmark 0/22 regresiones >15%
+  (`51409500793`). MicroVM aarch64 4 KiB SELinux enforcing: P1 109/0 y
+  declarativo 59/0 (sin reintentos #2176); P0 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). Flake
+  remoto `FAILS=0 SKIPS=0` y retención `deleted=0`.
+- **Límites:** MicroVM/AVD no equivalen a teléfono físico (B6
+  desconectado); 16 KiB (B22) NO VERIFICADO; Pacman `wireshark-qt`
+  BLOQUEADO; B13/B14 abiertos; B2 sandbox desactivado. Detalle y evidencia
+  en `docs/M22-RC3-REPORT.md` y `docs/evidence/m22/final/`.
+

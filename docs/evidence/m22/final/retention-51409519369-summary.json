@@ -1,0 +1,40 @@
+{
+  "checked_snapshots": 50,
+  "deleted": 0,
+  "missing_assets": 0,
+  "missing_indices": [],
+  "missing_indices_count": 0,
+  "ok": true,
+  "orphan_candidates_partial": null,
+  "orphan_candidates_safe": 7799,
+  "orphan_candidates_sample": [
+    "nar-aarch64-1/0165d171ac6f51354020d05c3c81451648a62c41e56c4565ad8800e201c7515b.nar.xz",
+    "nar-aarch64-1/026dba765c39d14804238443d0fb108fce900acb0f9399200290ce67cfdd3f13.nar.xz",
+    "nar-aarch64-1/0334d8612f48df3374dbc261c376c6c20c240050481c58c5533ceb3deb2615ae.nar.xz",
+    "nar-aarch64-1/034a7c650b8140733922c7558477f91ff7cd39c1a07fcb460b1f07894205faaf.nar.xz",
+    "nar-aarch64-1/037640f83f4e63875e36af639e7166b7dd779a8bc49213e71274c4fd452844ac.nar.xz",
+    "nar-aarch64-1/0499d6c84929f6d09a54c9c8f07909230d031f12d4fb262bc1a16f532bf3a799.nar.xz",
+    "nar-aarch64-1/04ca83acbb6c11595978caf9dd5a513a3c4e8c54167a38545db6298d0777b2a1.nar.xz",
+    "nar-aarch64-1/05502252f24f99d22b1ab7a6baa5bfc969b0dcec60031dd46cb0cfcf7ae25ed5.nar.xz",
+    "nar-aarch64-1/0612260b811668ad6df3dea16c76c5c42b2443bafbf2972e47916ebfc93309ad.nar.xz",
+    "nar-aarch64-1/069f3864dc5495da0167ed00533998e5ee0e8f2f1ad0c8028790104fd1563937.nar.xz",
+    "nar-aarch64-1/06cd974dfd14312d954c85166a916f649c8cf954360a8bbe1b3afd8824b6dd38.nar.xz",
+    "nar-aarch64-1/07117eb66d18e81ffef558a7ace0753d7e8e8bef87e2d4b101f2be33dbea03f6.nar.xz",
+    "nar-aarch64-1/072ec7cc318225df0e5c558dfa04b5d929bcc3ccd70192fc3e9e281a9ef96b3e.nar.xz",
+    "nar-aarch64-1/07ad7a0349d6680dbec389996dd7fb2ab919166b99be5905ed4f1e57cc7c5441.nar.xz",
+    "nar-aarch64-1/07f2f77b6651c91616152df911adf1317eec153897504b98ff0e3c3c5fa8e700.nar.xz",
+    "nar-aarch64-1/08d42ee34a381566f552e835d1674704d950d7f695695fd29434f0657d524804.nar.xz",
+    "nar-aarch64-1/09f382b54be3149546a385f288a179d9858cfdb9ec1b04478608a6a35b97ff8a.nar.xz",
+    "nar-aarch64-1/0aef21af584af5c33395c1926f749ae99c9b6ce430ebc266f986dd333a9cef3a.nar.xz",
+    "nar-aarch64-1/0d348e34dadd6e6b19690897d38dd3924ce354dee76f696aec44664aa40fca32.nar.xz",
+    "nar-aarch64-1/0d78109faa315dbcc82a35f8d2a730bf8bcac7082e1de9cdeeab95d045d7fc09.nar.xz"
+  ],
+  "orphans_complete": true,
+  "required_assets": 12963,
+  "retained_snapshots": {
+    "aarch64": 24,
+    "x86_64": 26
+  },
+  "schema": 1,
+  "shared_assets": 12961
+}

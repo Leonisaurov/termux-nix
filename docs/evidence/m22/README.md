@@ -1,7 +1,8 @@
 # Evidencia M22 (corte 2026-12-22/23 UTC)
 
-Logs y JSON de CI utilizados por `docs/M22-REPORT.md`,
-`docs/M22-ROADMAP.md`, `PROGRESS.md` y `HANDOFF.md`. Los `.log` se versionan
+Logs y JSON de CI utilizados por `docs/M22-RC3-REPORT.md` (rc3),
+`docs/M22-REPORT.md` (rc2 histórico), `docs/M22-ROADMAP.md`, `PROGRESS.md`
+y `HANDOFF.md`. Los `.log` se versionan
 con `git add -f` por la regla general de `.gitignore`. No incluye
 credenciales ni datos personales. Los archivos `-FAIL.*` conservan corridas
 fallidas reales (no se convierten en SKIP ni se borran).
@@ -42,6 +43,25 @@ fallidas reales (no se convierten en SKIP ni se borran).
 | `final/m22decl-aarch64-51326208447.{log,json}` | `51326208447` | MicroVM aarch64 4 KiB declarativo rc2 final sobre `c743323`: PASS 59 PASS/0 SKIP/0 FAIL, `exit_code=0`, SELinux enforcing verificado, 4 reintentos `AVISO-NIX2176` en `termuxpkgs-sysroot` |
 | `final/p0-microvm-aarch64-51310237420-FAIL.{log,json}` | `51310237420` | P0/E1–E7 MicroVM aarch64 4 KiB rc2: **FAIL 7 / 87 PASS / 0 SKIP** (`exit_code=7`, sin timeout, SELinux enforcing): `pkg install vim/neovim/git/ripgrep` cayó por timeout NAR 10 s (`termux-tree-sitter-0.27.3-aarch64`, caché off 60 s), cascada `pkg remove vim` y coexistencia Bionic; causa `NIX_PROFILE_DL_OPTS` hardcodeado en `scripts/termux-nix` (no #2176) |
 
+| `final/candidate-v0.4.0-m22-rc3.{json,json.sig}`, `final/pin-termux-nix-v0.4.0-m22-rc3.{json,json.sig}` | `51407683797` | candidato rc3 firmado: 10 fuentes, `not_stable=true`, latest `v0.3.0-m21`, agregador `2ddc4c83…`; verificado localmente con `candidate-manifest.py verify`+openssl |
+| `final/rc3-bootstrap/` | `51402170090`, `51402179689` | bootstraps rc3: `e4ac1178…`/`43e5c4f8…`, manifiestos/firmas/sha256 verificados, `termux-nix 803.78403d953b1a` |
+| `final/rc3-snapshot/` | `51403900674`, `51406459060`, `51407677781` | `termux-multiarch-latest.json` firmado (agregador `2ddc4c83…`), índices `snapshots-{x86_64,aarch64}.json` con entradas `release=catalog-snapshots-2` y diff de retención `retention-index-diff.txt` (2 snapshots antiguos no pinneados retirados; rc2/M21 protegidos) |
+| `final/remote-flake-51409507489.log` | `51409507489` | flake remoto rc3: `RESULTADO: FAILS=0 SKIPS=0` sobre agregador `2ddc4c83…`, snapshots `faec40c8…`/`9967d7e2…` |
+| `final/retention-51409519369-{summary.json,report.json,orphans.txt}` | `51409519369` | retención rc3: 50 snapshots, 12 963 NAR alcanzables, 0 faltantes, 7 799 huérfanos candidatos, `orphans_complete=true`, `missing_indices=0`, `deleted=0` |
+| `final/p0-fresh-x86_64-51409466724.log` | `51409466724` | P0 fresco rc3 AVD x86_64 4 KiB: PASS 97 PASS/0 SKIP (`RESULTADO: FAILS=0`); valida defaults 60/300/5/0 sin NIX_CONFIG, fixture E5, E2 y glibc |
+| `final/p0-migrate-x86_64-51409466724.log` | `51409466724` | migración M21→rc3 AVD x86_64: PASS 31 PASS/1 SKIP honesto (baseline E1 no reproducido) |
+| `final/p0-microvm-aarch64-51409466724-FAIL.{log,json}` | `51409466724` | P0 MicroVM rc3 FAIL 7/89 PASS: descarga E2 ya pasó, pero harness sin `--pty` dio `opening pseudoterminal master: No such file or directory`; corregido en `7062dd5` |
+| `final/p0-microvm-aarch64-51445974855-FAIL.{log,json}` | `51445974855` | P0 MicroVM rc3 con `--pty`: FAIL 3/94 PASS; E2/E5 pasaron y el rootfs de 3072 MB se llenó (`No space left on device` en `nix profile upgrade --all` y `gencat`); rootfs subido a 6144 MB en `3a208c3` |
+| `final/p0-microvm-aarch64-51468742631-FAIL.{log,json}` | `51468742631` | P0 MicroVM rc3 con rootfs 6 GiB y `--pty`: FAIL 1/96 PASS; solo `glibc/bin/gencat` leía stdin del PTY y agotaba dos `timeout 60`; corregido con `</dev/null` en `0f6be35` (binario aarch64 verificado rc=0/36 B bajo `qemu-aarch64` con EOF) |
+| `final/s2-p1-x86_64-51409483154.log` | `51409483154` | P1 S2 rc3 AVD x86_64: PASS 113 PASS/0 SKIP/0 FAIL (`RESULTADO: FAILS=0`), sin reintentos #2176 |
+| `final/s2-p1-aarch64-51409483154.{log,json}` | `51409483154` | P1 S2 rc3 MicroVM aarch64 4 KiB: PASS 109 PASS/0 SKIP/0 FAIL, `exit_code=0`, SELinux enforcing, sin reintentos #2176 |
+| `final/m22decl-x86_64-51409492938-FAIL.log` | `51409492938` | declarativo rc3 AVD FAIL 6: `flake.nix` seguía declarando agregador rc2 `95c626f9…` pese a lock S2; usó flake viejo sin `exit $?` -> `signal 9` en sysroot y cascada; corregido en `7062dd5` |
+| `final/m22decl-aarch64-51409492938-FAIL.{log,json}` | `51409492938` | declarativo rc3 MicroVM FAIL 3 por la misma causa (`flake.nix` con agregador rc2); evidencia conservada |
+| `final/m22decl-x86_64-51445981195.log` | `51445981195` | declarativo rc3 AVD final sobre `7062dd5`: PASS 63 PASS/0 SKIP/0 FAIL, sin reintentos #2176 |
+| `final/m22decl-aarch64-51445981195.{log,json}` | `51445981195` | declarativo rc3 MicroVM final: PASS 59 PASS/0 SKIP/0 FAIL, `exit_code=0`, SELinux enforcing, sin reintentos #2176 |
+| `final/candidate-bench-rc3-51409500793.{log,json}` | `51409500793` | benchmark rc3 vs baseline M21: `BENCH FAILS=0`, 4 intentos válidos/3 seleccionados, 22 ops, 0/22 regresiones >15% (activación −92.9..−93.6%) |
+| `final/p0-microvm-aarch64-51504552199.{log,json}` | `51504552199` | P0/E1–E7 MicroVM aarch64 4 KiB rc3 final sobre `0f6be35` (`skip_avd=true`): **PASS 97 PASS/0 SKIP/0 FAIL**, `exit_code=0`, SELinux enforcing, `pty=true`, `max_rss_kb=4491420`, sin reintentos #2176; rootfs 6 GiB y `gencat </dev/null` |
+
 Límites: teléfono físico aarch64 B6 desconectado; 16 KiB sin PASS operativo;
 slice funcional Pacman `wireshark-qt` no construido (BLOQUEADO en
 `docs/M22-PACMAN-16K-REPORT.md`); fallos MicroVM TCG conservados en `-FAIL.*`.
@@ -60,3 +80,12 @@ timeouts NAR de 10 s causados por `NIX_PROFILE_DL_OPTS` hardcodeado en
 convierte en SKIP. Optimizaciones post-rc1 (`120801e`, `829bb51`, `256fc2d`,
 `52a2610`, `c9fab97`, `1ad7d69`) están en rc2; ver `docs/M22-REPORT.md`
 §7.3–§7.5 y §10.
+
+**Cierre RC3:** todos los gates alcanzables rc3 quedaron verdes con evidencia
+en esta carpeta (`p0-*51504552199*`, `s2-p1-*-51409483154`, `m22decl-*-51445981195`,
+`candidate-bench-rc3-51409500793`, `remote-flake-51409507489`,
+`retention-51409519369`, `rc3-bootstrap/`, `rc3-snapshot/`,
+`candidate-v0.4.0-m22-rc3.*`). Los `-FAIL` rc3 documentan solo fallos de
+iteración de harness (sin `--pty`, rootfs 3072 MB, `gencat` bajo PTY y
+`flake.nix` con agregador rc2), corregidos antes de los PASS finales; no se
+borró ni convirtió ningún fallo. `releases/latest` sigue `v0.3.0-m21`.

@@ -1,24 +1,27 @@
 # Nix for Termux
 
-> **Candidato M22 (`v0.4.0-m22-rc2`, pre-release, sin tocar `latest`):**
-> release firmada con bootstraps `x86_64` sha256 `9df00a22…4202` (114457718 B)
-> y `aarch64` sha256 `6ead1ff8…f8c3` (112480129 B), manifiestos `.json.sig`
-> verificados con `keys/catalog-metadata.pub.pem`; incluye el bootstrap
-> optimizado (`check_links` sin fork por enlace, diagnóstico de `nix build`).
-> `v0.4.0-m22-rc1` queda como candidato histórico. Incluye P0.A–P0.E
-> (planificador S1 común, registro/config transaccionales, mantenimiento
-> Python/dpkg, receta v3, swap recuperable), **S2 con 12 paquetes y bindings
-> `verified-s2` en x86_64 y aarch64 4 KiB**, entornos declarativos reales
-> (`examples/m22`, `termux-nix env`), `termuxpkgsBySystem` en el agregador y
-> gate M22.3/M22.4. La release estable y `releases/latest` siguen siendo
-> **`v0.3.0-m21`**; no promuevas el candidato a estable sin autorización
-> explícita. **Límite conocido rc2:** el gate P0/E1–E7 en MicroVM aarch64
-> falló 7/87 PASS por timeouts NAR de 10 s hardcodeados en `scripts/termux-nix`
-> (no es OOM ni #2176) y Nix 2.36 tiene el race upstream #2176 mitigado en
-> harness; AVD P0/P1/declarativo y MicroVM P1/declarativo rc2 están verdes,
-> pero no se declara rc2 completamente validado ni se promueve. Evidencia y
-> límites completos (benchmark, Pacman, 16 KiB, retención y bloqueos):
-> **`docs/M22-REPORT.md`** y `docs/evidence/m22/`.
+> **Candidato M22 (`v0.4.0-m22-rc3`, pre-release, sin tocar `latest`):**
+> release firmada con bootstraps `x86_64` sha256 `e4ac1178…6de`
+> (114449728 B) y `aarch64` sha256 `43e5c4f8…33` (112551590 B), manifiestos
+> `.json.sig` verificados con `keys/catalog-metadata.pub.pem`; manifiesto y
+> pin `candidate-v0.4.0-m22-rc3.json` / `pin-termux-nix-v0.4.0-m22-rc3.json`
+> verificados (10 fuentes, `not_stable`, `releases/latest=v0.3.0-m21`).
+> Snapshots finales en `catalog-snapshots-2`: x86_64 `faec40c8…`, aarch64
+> `9967d7e2…`, agregador `2ddc4c83…`. Incluye la política de descargas
+> configurable sin overrides CLI (defaults 60/300/5/0, respeta
+> `NIX_CONFIG`/usuario), el fix `exit $?` de `NixOS/nix#2176` en
+> `mkToolchainDerivation`, P0.A–P0.E, S2 12 paquetes en ambas arquitecturas
+> 4 KiB, declarativos, benchmark sin regresiones >15% y metadata overflow
+> B13/B14. **Gates rc3:** P0 AVD fresco 97 PASS/0 SKIP y migración 31 PASS/1
+> SKIP honesto; P1 AVD 113/0 y MicroVM 109/0; declarativo AVD 63/0 y
+> MicroVM 59/0; P0 MicroVM 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). `v0.4.0-m22-rc1` y
+> `v0.4.0-m22-rc2` quedan como históricos inmutables. La release estable y
+> `releases/latest` siguen siendo **`v0.3.0-m21`**; no promuevas el candidato
+> a estable sin autorización explícita. **Límites:** MicroVM/AVD no son
+> teléfono físico (B6 desconectado); 16 KiB (B22) **NO VERIFICADO**; Pacman
+> `wireshark-qt` BLOQUEADO; B13/B14 de hosting/API siguen abiertos (ver
+> `docs/M22-RC3-REPORT.md`, `docs/M22-REPORT.md` histórico y
+> `docs/evidence/m22/`).
 ## Uso operativo tras instalar (M21/P0)
 
 - **Instalación fresca:** desde Termux convencional con APT, sigue los pasos

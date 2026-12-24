@@ -4692,3 +4692,146 @@ remoto (`result/bin/hello`) funcionan.
   MicroVM verdes y P0 MicroVM FAIL 7 documentado; no se promueve estable.
   Placeholders del informe completados; documentación y evidencia pendientes
   de commit final con `git add -f`.
+
+### Sesión 39 — RC3: política de descargas, NixOS/nix#2176 y metadatos (2026-12-23 17:30–18:40 UTC)
+
+- **Commits:** `625e600` (política de descargas, parche #2176 integrado,
+  soporte `catalog-snapshots-2`, bootstrap `export_own_cache`), `0580ff4`
+  (hallazgos de auditoría: defaults validados en P0/M15, `reconcile`,
+  `verify_manifest` fail-closed, `prune-snapshots` rc=3 valida pins,
+  clasificador, benchmark `RELEASE_TAG`), `78403d9` (locks declarativos al
+  snapshot S1 `b1a4446e…`/`92561eeb…`, agregador `3d0de8e2…`, defaults de
+  gates rc3, fixture E5 en P0).
+- **Auditorías adversariales (3 subagentes DeepSeek solo lectura):**
+  detectaron y se corrigieron antes de publicar RC3: test existente
+  `test_pkg_frontend` roto por defaults nuevos; M15 esperando 10/60/3;
+  `verify_manifest` con bloque de validación de fuentes opt-in como código
+  muerto; P0 sin validar defaults del bootstrap; solapamiento de categorías
+  en el clasificador (DNS/timeout de conexión); falta de fixture E5 de dos
+  store paths del mismo paquete en P0; `prune` rc=3 sin validar pins;
+  `candidate.yml` sin release de inmutables para `catalog-snapshots-2`.
+  `docs/patches/nix2176-mktoolchain-exit.patch` aplicado en
+  `nix/termuxpkgs/default.nix`; hash nuevo
+  `523ae9313db79e27bcb700039fcb853442134a2c59a34b84f6103b203e8b502e`.
+- **Descargas:** `NIX_PROFILE_DL_OPTS=()` y hook sin `--option` de red;
+  defaults 60/300/5/0 + http2=false/http-connections=2 escritos por
+  bootstrap/`nix-bootstrap-init`/`ensure_flake_conf` solo si faltan;
+  `NIX_CONFIG`/CLI/usuario tienen precedencia; clasificación
+  signature/HTTP/temporal/stalled/connection; rollback conservado.
+  `tests/test_download_policy.py` (6 tests) y suite focalizada 148 OK.
+- **Metadatos B13/B14:** creado Release `catalog-snapshots-2` (pre-release,
+  `latest` intacto) y copiado pin rc2 para retention. Secuencia de
+  publicación:
+  - prep bootstraps (commit `625e600`) runs `51399389821` x86_64/
+    `51399397507` aarch64 con `export_own_cache=true` (sin release),
+    own-cache tars en `catalog-cache`.
+  - publish S1 (`catalog-snapshots-2`, `base_flake_url` rc2):
+    `51400294862` x86_64 y `51400303231` aarch64 success en `publish`;
+    snapshots `b1a4446e…`/`92561eeb…`, agregador `3d0de8e2…`; pages jobs
+    compitieron por `group: pages` (aarch64 pages cancelado, x86 pages
+    desplegó y verificó). `termuxpkgs=523ae931…` correcto.
+  - `examples/m22` actualizado a S1 en `78403d9`; bootstraps finales rc3
+    (commit `78403d9`) runs `51402170090` x86_64 (`e4ac1178…6de`,
+    114449728 B) y `51402179689` aarch64 (`43e5c4f8…8a33`,
+    112551590 B), ambos success, firmas verificadas, `termux-nix`
+    `803.78403d953b1a`; Release `v0.4.0-m22-rc3` pre-release.
+  - publish S2 (`deploy_pages=false`, `verify=false`, `max_tars=5`,
+    `base_flake_url` S1): `51403900674` x86_64 y `51406459060` aarch64
+    success; snapshots finales `faec40c8…`/`9967d7e2…`, agregador
+    `2ddc4c83…`; catálogo S2 con `termux-nix 803.78403d953b1a` y flake con
+    `termuxpkgs=523ae931…`. Retención retiró 22 assets de 2 snapshots
+    antiguos no pinneados fuera de ventana (rc2/M21 protegidos por pins).
+  - Pages `51407677781` success sirve ambos snapshots S2 y
+    `latest.json` `2ddc4c83…`; `candidate.yml` `51407683797` success
+    publicó `candidate-v0.4.0-m22-rc3.json` y
+    `pin-termux-nix-v0.4.0-m22-rc3.json` (+ firmas) en `catalog-snapshots`
+    (10 fuentes, `not_stable=true`, `latest=v0.3.0-m21`); verificación
+    local con `candidate-manifest.py verify`/openssl OK y HEAD 200 en los
+    22 artefactos de main/agregador. Evidencia en
+    `docs/evidence/m22/final/rc3-bootstrap/`, `rc3-snapshot/` y
+    `candidate-v0.4.0-m22-rc3.*`.
+- **Bug de API local:** el `gh run watch` masivo de 6 gates agotó el cupo
+  de la API REST del usuario (5000/h, reset ~19:20 UTC), haciendo que los
+  watchers salieran con rc=1 sin que los jobs fallasen. Se relanzó
+  monitorización en segundo plano con `sleep` largo y consultas cada 300 s
+  para no repetir el bucle de alta frecuencia.
+
+
+### Sesión 40 — primera matriz RC3: PASS AVD/P1/bench, fallos de harness en P0 MicroVM y declarativos (2026-12-23 18:41–21:48 UTC)
+
+- **Gates lanzados sobre bytes rc3 (`78403d9`):** P0 `51409466724`, S2 P1
+  `51409483154`, declarativo `51409492938`, benchmark `51409500793`;
+  flake remoto `51409507489` y retención `51409519369` success.
+- **PASS reales rc3:**
+  - P0 AVD x86_64 `51409466724`: fresco **97 PASS / 0 SKIP**
+    (`p0-fresh-x86_64-51409466724.log`; valida defaults 60/300/5/0 +
+    http2/2 sin NIX_CONFIG, E5 fixture, E2, glibc/grun, GC, SIGKILL,
+    rollback/cleanup/reinstalación); migración **31 PASS / 1 SKIP honesto**
+    (`p0-migrate-x86_64-51409466724.log`).
+  - S2 P1 AVD `51409483154` **113 PASS / 0 SKIP / 0 FAIL**
+    (`s2-p1-x86_64-51409483154.log`); MicroVM aarch64 4 KiB **109 PASS / 0
+    SKIP / 0 FAIL**, `exit_code=0`, SELinux enforcing
+    (`s2-p1-aarch64-51409483154.{log,json}`; sin reintentos #2176).
+  - Benchmark `51409500793` **SUCCESS** `RESULTADO: BENCH FAILS=0`, 4
+    intentos válidos, seleccionados 3, 22 ops comparables, **0/22
+    regresiones >15%** vs baseline M21 (activación −92.9..−93.6%,
+    `nix_profile_add_ripgrep` −16.4%, `nix_store_gc` −22.7%,
+    `s2_ripgrep_build_run` +11.0%; fixtures upgrade/rollback omitidos
+    honestamente igual que baseline). Evidencia
+    `candidate-bench-rc3-51409500793.{log,json}`.
+  - Retención `51409519369` `deleted=0` y flake remoto `51409507489`
+    `FAILS=0 SKIPS=0` (ver sesión 39); `candidate.yml` `51407683797` y
+    Pages `51407677781` success.
+- **Fallo P0 MicroVM rc3 `51409466724`: FAIL 7 / 89 PASS / 0 SKIP** —
+  **harness, no producto**: la descarga NAR ya pasó con los defaults rc3
+  (sin timeout; E2 resolvió hasta `nix build`), pero `p0-fresh-gate.yml` no
+  lanzaba `run-microvm-ci.py --pty`, y Nix 2.36 abortó con `error: opening
+  pseudoterminal master: No such file or directory`; cascada E2 (vim,
+  nvim, git, rg, `pkg remove vim`, coexistencia Bionic) y PASS de E5. Log
+  conservado en `p0-microvm-aarch64-51409466724-FAIL.{log,json}`. Fix de
+  harness `7062dd5`: `--pty` + normalización `tr -d '\r'`; AVD/migración ya
+  PASS se conservan (`skip_avd=true` en reintento focalizado).
+- **Fallo declarativo rc3 `51409492938`: AVD 6 FAIL / MicroVM 3 FAIL** —
+  **harness/ejemplos, no producto**: `examples/m22/*/flake.lock` se
+  actualizó al agregador S1, pero `flake.nix` seguía con
+  `termux.url = tarball+.../catalog-snapshots/termux-multiarch-95c626f9...`
+  (rc2); Nix usó el flake viejo sin `exit $?`, produciendo `signal 9` en
+  `termuxpkgs-sysroot` (AVD 3 demos; MicroVM A/B) y cascada en
+  `demo_a_out` vacío (`env show` con `paths != ['']`), B `verify`, etc.
+  Logs conservados `m22decl-x86_64-51409492938-FAIL.log`,
+  `m22decl-aarch64-51409492938-FAIL.{log,json}`. Fix `7062dd5`: `flake.nix`
+  y lock fijan agregador S2 `2ddc4c83…`/snapshots `faec40c8…`/`9967d7e2…`
+  (con fix #2176), test anti-deriva en `test_m22_declarative.py`; reintento
+  `51445981195` sobre `7062dd5`.
+- **Reintentos focalizados:** P0 MicroVM `51445974855` (`7062dd5`,
+  `skip_avd=true`) y declarativo `51445981195` (`7062dd5`), monitor de baja
+  frecuencia en segundo plano. Resultados finales al cierre.
+
+### Sesión 41 — rc3 P0 MicroVM: --pty, rootfs y gencat bajo PTY (2026-12-24 00:00–04:10 UTC)
+
+- Reintento P0 MicroVM `51445974855` (commit `7062dd5`, `--pty`): **FAIL 3
+  / 94 PASS / 0 SKIP**, `exit_code=3`; E2/E5/glibc-runner pasaron y el
+  rootfs 3072 MB se llenó en `nix profile upgrade --all` (`No space left on
+  device`), con `gencat` fallando en ese estado. Evidencia
+  `p0-microvm-aarch64-51445974855-FAIL.{log,json}`. Fix `3a208c3`:
+  `--size-mb 6144` para P0 MicroVM.
+- Declarativo `51445981195` (`7062dd5`, examples lock+flake.nix S2): **PASS
+  AVD 63/0 SKIP/0 FAIL y MicroVM 59/0 SKIP/0 FAIL**, `exit_code=0`, SELinux
+  enforcing, sin reintentos #2176; evidencia `m22decl-*-51445981195.*`.
+- Reintento P0 MicroVM `51468742631` (`3a208c3`, rootfs 6 GiB): **FAIL 1 /
+  96 PASS / 0 SKIP** (`exit_code=1`), solo `glibc/bin/gencat no ejecuta`.
+  Diagnóstico: con `--pty`, stdin es PTY; `gencat` sin argumentos lee stdin
+  y agota `timeout 60` dos veces. Bajo host y `qemu-aarch64` con stdin EOF
+  el binario devuelve rc=0 y 36 bytes de catálogo; no es fallo de producto
+  ni de loader (grun/ld.bfd pasan). Evidencia
+  `p0-microvm-aarch64-51468742631-FAIL.{log,json}`. Fix `0f6be35`:
+  `</dev/null` en ambas invocaciones de `gencat`; test estático.
+- Reintento final focalizado P0 MicroVM `51504552199` (`0f6be35`,
+  `skip_avd=true`; AVD fresco/migración rc3 `51409466724` se conservan:
+  mismo release/artefacto y `ci/android-fresh-p0.sh` sin cambios AVD):
+  **SUCCESS**, **97 PASS / 0 SKIP / 0 FAIL**, `exit_code=0`,
+  `RESULTADO: FAILS=0 (PASS=97 SKIP=0)`, `pty=true`, `boot_ms=5763.1`,
+  `max_rss_kb=4491420`, `selinux_enforcing_verified=true`, sin timeout ni
+  reintentos #2176; evidencia `docs/evidence/m22/final/p0-microvm-aarch64-51504552199.{log,json}`.
+  Con esto todos los gates alcanzables rc3 quedan verdes; límites B6/B22/
+  Pacman/B13-B14/B2 se conservan documentados.

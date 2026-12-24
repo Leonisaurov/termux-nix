@@ -334,3 +334,29 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
   18/22 >15%); fixtures upgrade/rollback omitidas honestamente. Promoción
   estable solo con autorización explícita y revalidación de bytes; teléfono
   físico, 16 KiB real y hosting de NAR siguen fuera de este cierre.
+
+### Cierre RC3 (sesión 39–40, corte 2026-12-23/24)
+
+- **Candidato:** `v0.4.0-m22-rc3` pre-release (latest `v0.3.0-m21`),
+  bootstraps `e4ac1178…6de`/`43e5c4f8…33`, manifiesto/pin `51407683797`,
+  snapshots `faec40c8…`/`9967d7e2…` y agregador `2ddc4c83…` en
+  `catalog-snapshots-2` (B13/B14), Pages `51407677781`.
+- **Cambios:** descargas configurables sin overrides CLI (defaults
+  60/300/5/0, precedencia `NIX_CONFIG`/usuario, clasificación y rollback),
+  parche `exit $?` #2176 integrado (`termuxpkgs 523ae931…`), gates sin
+  reintentos harness por defecto, P0 valida defaults sin `NIX_CONFIG` y
+  fixture E5, publicación/retención/candidato/Pages/remote-flake/auditoría
+  con `release` por snapshot, `cache-reachability` con `release`.
+- **Gates:** P0 AVD 97/0 + migración 31/1 SKIP (`51409466724`); P1 AVD
+  113/0 (`51409483154`) y MicroVM 109/0; declarativo AVD 63/0 y MicroVM
+  59/0 (`51445981195`); benchmark 0/22 regresiones >15% (`51409500793`);
+  flake remoto `FAILS=0 SKIPS=0` (`51409507489`); retención `deleted=0`
+  (`51409519369`); P0 MicroVM 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). Fallos de iteración rc3
+  conservados en `-FAIL.*`: P0 MicroVM `51409466724` (sin `--pty`),
+  `51445974855` (rootfs 3072 MB lleno), declarativo `51409492938`
+  (`flake.nix` con agregador rc2).
+- **Límites:** B6 desconectado, B22 16 KiB NO VERIFICADO, Pacman
+  `wireshark-qt` BLOQUEADO, B13/B14 abiertos, B2 sandbox off; AVD/MicroVM
+  no son teléfono. Promoción a `v0.4.0-m22` solo con autorización explícita.
+  Informe: `docs/M22-RC3-REPORT.md`.
+

@@ -664,3 +664,42 @@ idénticos a RC2 y releases anteriores accesibles.
 - **Evidencia completa:** `docs/M22-REPORT.md`, `docs/M22-ROADMAP.md`,
   `docs/M22-PACMAN-16K-REPORT.md`, `docs/evidence/m22/` y
   `docs/evidence/16k/`.
+
+## M22 RC3 (corte 2026-12-23/24): política de descargas, NixOS/nix#2176 y candidato `v0.4.0-m22-rc3`
+
+- **Estable preservada:** `v0.3.0-m21` (`releases/latest`, pin
+  `pins/termux-nix-v0.3.0-m21.json`). Candidato `v0.4.0-m22-rc3`
+  pre-release, sin promoción.
+- **Artefactos firmados:** bootstraps x86_64 `e4ac1178…6de` (114449728 B,
+  run `51402170090`) y aarch64 `43e5c4f8…33` (112551590 B, run
+  `51402179689`); manifiesto/pin `candidate-v0.4.0-m22-rc3.json` /
+  `pin-termux-nix-v0.4.0-m22-rc3.json` (+ firmas, run `51407683797`, 10
+  fuentes, `not_stable=true`); snapshots finales en `catalog-snapshots-2`
+  (B13/B14): x86_64 `faec40c8…`, aarch64 `9967d7e2…`, agregador
+  `2ddc4c83…`; Pages `51407677781` sirve ambos y el agregador.
+- **Producto rc3:** política de descargas configurable (defaults 60/300/5/0
+  y http2=false/http-connections=2 solo si faltan; `NIX_CONFIG`, CLI y
+  claves explícitas respetadas; sin overrides en `pkg`/hook; clasificación
+  de fallos y rollback transaccional); `exit $?` en `mkToolchainDerivation`
+  (`NixOS/nix#2176`) con termuxpkgs `523ae931…`; gates sin reintentos harness
+  por defecto; P0 valida defaults sin `NIX_CONFIG` y fixture E5; publicación
+  y retención entienden `release` por snapshot.
+- **Gates rc3:** AVD x86_64 4 KiB: P0 fresco `51409466724` **97 PASS/0
+  SKIP**, migración **31 PASS/1 SKIP honesto**; P1 S2 `51409483154`
+  **113 PASS/0 SKIP**; declarativo `51445981195` **63 PASS/0 SKIP**;
+  benchmark `51409500793` **BENCH FAILS=0** (0/22 regresiones >15%;
+  activación −92.9..−93.6%, `nix_store_gc` −22.7%). MicroVM aarch64 4 KiB
+  SELinux enforcing: P1 S2 `51409483154` **109 PASS/0 SKIP**; declarativo
+  `51445981195` **59 PASS/0 SKIP**; P0/E1–E7 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). Flake remoto
+  `51409507489` `FAILS=0 SKIPS=0`; retención `51409519369` `deleted=0`
+  (50 snapshots, 12 963 NAR, 0 faltantes, 7 799 huérfanos candidatos).
+- **Fallos de iteración conservados (no PASS):** P0 MicroVM
+  `51409466724` FAIL 7 (harness sin `--pty`), P0 MicroVM `51445974855`
+  FAIL 3 (rootfs 3072 MB lleno), declarativo `51409492938` FAIL 6 AVD/3
+  MicroVM (`flake.nix` con agregador rc2); logs `-FAIL.*` en
+  `docs/evidence/m22/final/` y causa/fix en `docs/M22-RC3-REPORT.md`.
+- **Límites:** B6 físico desconectado; B22 16 KiB NO VERIFICADO; Pacman
+  `wireshark-qt` BLOQUEADO; B13/B14 hosting/API de NAR abiertos; B2 sin
+  cambios; AVD/MicroVM no sustituyen teléfono. El informe completo está en
+  `docs/M22-RC3-REPORT.md` (la matriz rc2 sigue en `docs/M22-REPORT.md`).
+

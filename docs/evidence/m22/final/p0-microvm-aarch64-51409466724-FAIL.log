@@ -1,0 +1,118 @@
+run-microvm-ci: RAM configurada=8192M
+== P0 gate fresco: arch=aarch64 uid=10001 HOME=/data/data/com.termux/files/home/p0-fresh-home
+guest memoria: MemTotal:=8112884kB MemAvailable:=7860468kB SwapTotal:=0kB 
+PASS: HOME y config personal preservados tras bootstrap
+PASS: login sin NIX_CONF_DIR (config efectiva nativa)
+PASS: sin NIX_CONFIG inyectado (se validan defaults del bootstrap)
+PASS: nix config show: defaults rc3 (60/300/5/0, http2/2), require-sigs, override usuario
+PASS: nix registry list global incluye termux y templates
+PASS: nix search termux hello (registro/flake)
+PASS: nix shell termux#hello --command hello
+PASS: nix run termux#hello
+PASS: primera operación: pkg install hello
+PASS: hello ejecuta tras primera operación
+PASS: maintenance.log.tsv existe
+PASS: mantenimiento postinst configure de python registrado ok
+PASS: mantenimiento sin fallos ni errores enmascarados
+PASS: python3 ejecuta e importa ssl/ctypes/sqlite3
+PASS: shims de mantenimiento py3compile/dpkg instalados
+PASS: sin base dpkg ficticia
+PASS: pkg update inicial
+PASS: pkg upgrade
+PASS: nix profile upgrade --all
+PASS: pkg install ripgrep (generación intermedia)
+PASS: ripgrep ejecuta antes de rollback
+PASS: pkg rollback
+PASS: pkg rollback restaura la generación previa
+PASS: ripgrep retirado del prefijo tras rollback
+PASS: hello sigue tras rollback
+FAIL: pkg install vim neovim git ripgrep (E2)
+termux-nix: fallo de nix build (últimas líneas):
+copying path '/data/data/com.termux/files/usr/nix/store/b2l4l21k5hmc1a70j270gh03hgpf1x6v-termux-tree-sitter-query-0.8.0-3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/7a2fy2995ba6hpspjx26wz4swlmkpiap-termux-tree-sitter-vim-0.8.1-2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+warning: enabling libarchive decompression filter (Using external zstd program for zstd decompression)
+copying path '/data/data/com.termux/files/usr/nix/store/bisnc1jk80sgqn46ahsamlf609r4nywx-termux-tree-sitter-vimdoc-4.3.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/mw87qiqq6rrspfry057ff126q17w5xsj-termux-libuv-1.53.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/dz5bfipqyyv1h1m9bda7za0lwn58adp1-termux-vim-9.2.1550-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/pp1w00xq8lbf29h74jkjkcmj64a5vrp1-termux-luv-1.53.0-1-0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/j63hxhjmzg0cjg6c93x7flcnhz7ydjnj-termux-lua51-lpeg-1.1.0-6-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+warning: enabling libarchive decompression filter (Using external zstd program for zstd decompression)
+copying path '/data/data/com.termux/files/usr/nix/store/xn50hnkx9jg4960np28lszlfkl67w5hl-termux-tree-sitter-parsers-0.27-1-all' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+error: opening pseudoterminal master: No such file or directory
+termux-nix: fallo en nix build (resolver) [unknown]: fallo no clasificado; revisa el log de Nix
+termux-nix: no se pudo resolver/descargar: termux#vim termux#neovim termux#git termux#ripgrep
+FAIL: vim --version
+FAIL: nvim --version
+FAIL: git --version
+FAIL: rg --version
+PASS: pkg remove fish (para probar alta nativa)
+PASS: nix profile add <store fish del catálogo> (E2 flex/cierre S1 nativo)
+PASS: fish -c 'echo fish-ok'
+FAIL: pkg remove vim
+termux-nix: no instalado: vim
+PASS: alias personalizado de registro añadido
+PASS: alias temporal de usuario termux añadido (caso E3)
+PASS: pkg repo enable termux-glibc
+PASS: pkg repo enable termux-x11
+PASS: pkg repo enable termux-root
+PASS: pkg repo enable termux-tur
+PASS: pkg repo enable termux-tur-on-device
+PASS: pkg repo enable termux-tur-continuous
+PASS: pkg repo enable termux-tur-multilib
+PASS: pkg repo enable termux-tur-hacking
+PASS: pkg repo enable termux-tur-nightly
+PASS: pkg update con todas las fuentes opt-in (catálogos/flakes firmados)
+PASS: flake-registry global conserva termux/templates/fuentes (alias p0-custom vive en registro user)
+PASS: nix.conf unificado: /data/data/com.termux/files/usr/nix/etc/nix.conf (main+fuentes+require-sigs)
+PASS: nix.conf unificado: /data/data/com.termux/files/usr/etc/nix/nix.conf (main+fuentes+require-sigs)
+PASS: nix config show efectivo ve substituters por fuente y require-sigs
+PASS: nix registry list global+user tras sincronizar fuentes
+PASS: retirar alias temporal de usuario no toca global termux ni p0-custom
+PASS: pkg repo disable termux-x11
+PASS: disable termux-x11: solo retira ese ID (resto y alias conservados)
+PASS: pkg repo enable termux-x11 sin update (restaura snapshot)
+PASS: reenable termux-x11 restaura registro con snapshot local válido
+PASS: nix build --max-jobs 0 termux-x11#xeyes
+PASS: nix build --max-jobs 0 termux-root#btop
+PASS: nix build --max-jobs 0 termux-tur-on-device#nqp (cimiento cruzado)
+PASS: nix profile add termux-glibc (glibc/glibc-runner/binutils, solo sustitución)
+PASS: enlace E6 resuelve: bin/grun
+PASS: enlace E6 resuelve: glibc/bin/grun
+PASS: enlace E6 resuelve: glibc/etc/glibc-runner.bashrc
+PASS: grun -s -t ejecuta shell glibc real (E6)
+PASS: alias glibc/bin/ld.bfd resuelve y ejecuta GNU ld (E6)
+PASS: glibc/bin/gencat ejecuta
+FAIL: coexistencia Bionic rota tras glibc
+PASS: perfil alternativo aislado (nix profile add --profile)
+PASS: perfil alternativo no altera generación por defecto
+PASS: pkg upgrade idempotente (no-op honesto)
+PASS: nix profile upgrade --all rc=0 conserva package set y activación
+PASS: segunda ejecución nix profile upgrade --all no-op (generación estable)
+PASS: nix-store --gc
+PASS: GC conserva generaciones y hello ejecuta
+PASS: fixture aislado: activación correcta + shims instalados
+PASS: fixture aislado: traceback rc=0 obligatorio detectado como failed-masked y revertido
+PASS: fixture aislado: error de dpkg-query rc=0 detectado y revertido
+PASS: fixture aislado: pending opcional reintentado idempotentemente
+PASS: rollback/deactivate restaura shims previos de mantenimiento/alternatives
+PASS: py3compile -p compila solo público en $PREFIX y nunca en store
+PASS: py3clean en prerm de rollback limpia bytecode del prefijo
+PASS: fixture E5: dos store paths mismo paquete/versión con distinto cierre -> plan elige uno y omite duplicado
+PASS: SIGKILL en before-link: rollback recupera journal sin enlaces residuales
+PASS: SIGKILL en after-link: rollback recupera journal sin enlaces residuales
+PASS: SIGKILL en before-maint-script: rollback recupera journal sin enlaces residuales
+PASS: bootstrap prepare rechaza manifiesto/firma alterados
+PASS: cleanup rechaza el prefijo activo
+PASS: cleanup rechaza HOME
+PASS: cleanup rechaza el respaldo APT/old_prefix activo
+PASS: termux-nix-bootstrap rollback --yes (vuelta a APT)
+PASS: APT real operativo tras rollback
+PASS: rollback preserva HOME, config personal y prefijo APT (sentinelas)
+PASS: cleanup elimina el prefijo Nix inactivo tras rollback
+PASS: reinstalación fresca desde el mismo artefacto/manifiesto firmado
+PASS: Nix reinstalado ejecuta y HOME preservado
+PASS: prefijo APT anterior conservado como respaldo del swap
+RESULTADO: FAILS=7 (PASS=89 SKIP=0)
+/data/data/com.termux/files/home/p0-fresh-home/android-fresh-p0.sh: line 954: 21601 Killed                     TERMUX_NIX_FAULT_AT="$point" timeout -k 5 120 env PREFIX="$f_prefix" TERMUX_NIX_STATE_DIR="$fp" "$engine" --prefix "$f_prefix" --store "$neg_store" --journal "$f_journal" --generation "$neg_store/ngen-$point" > "$LOGS/neg-fault-$point.log" 2>&1
+/data/data/com.termux/files/home/p0-fresh-home/android-fresh-p0.sh: line 954: 21849 Killed                     TERMUX_NIX_FAULT_AT="$point" timeout -k 5 120 env PREFIX="$f_prefix" TERMUX_NIX_STATE_DIR="$fp" "$engine" --prefix "$f_prefix" --store "$neg_store" --journal "$f_journal" --generation "$neg_store/ngen-$point" > "$LOGS/neg-fault-$point.log" 2>&1

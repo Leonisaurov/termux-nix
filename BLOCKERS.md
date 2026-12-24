@@ -78,3 +78,27 @@ cierra con una suposición: se cierra con un experimento o se declara abierto.
   ese patrón exacto en toolchain y lo registra (`AVISO-NIX2176`) sin cambiar
   assertions/firmas. Los bytes rc2 conservan Nix 2.36 sin parche upstream; no
   se declara corregido en rc2.
+
+## Actualización M22 RC3 (corte 2026-12-23/24)
+
+- **P0 MicroVM rc3:** 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). Fallos de iteración conservados:
+  `51409466724-FAIL` (harness sin `--pty`) y `51445974855-FAIL` (rootfs
+  3072 MB lleno al completar E2; rootfs subido a 6144 MB); declarativo
+  `51409492938-FAIL` (`flake.nix` con agregador rc2, corregido en
+  `7062dd5`). Detalle en `docs/M22-RC3-REPORT.md`.
+- **B13/B14:** `catalog-snapshots-2` (pre-release) resuelve el tope de 1000
+  assets de `catalog-snapshots` para snapshots/agregador nuevos y pins;
+  cada entrada de `snapshots-<arch>.json` registra su `release`. El hosting
+  de NAR individuales sigue en Releases/GitHub (B14) y los límites de API
+  (B13) no desaparecen; no hay GC físico automático de NAR huérfanos.
+  `candidate.yml` reutiliza las copias inmutables idénticas existentes y
+  `cache-reachability.py` entiende `release`. Evidencia rc3: retención
+  `51409519369` `deleted=0` y flake remoto `51409507489` `FAILS=0 SKIPS=0`.
+- **NixOS/nix#2176:** corregido en producto rc3 con `exit $?` en
+  `mkToolchainDerivation` (termuxpkgs `523ae931…`, snapshots/flakes rc3);
+  la limitación de Nix 2.36 queda histórica para rc2. Gates rc3 sin
+  reintentos harness salvo `ALLOW_NIX2176_RETRY=1` diagnóstico explícito.
+- **B6/B22/B2/Pacman:** sin cambios: teléfono físico aarch64 desconectado;
+  16 KiB NO VERIFICADO (kernel emulado/APK oficial); `wireshark-qt`
+  BLOQUEADO; sandbox Nix desactivado. AVD/MicroVM no son teléfono.
+

@@ -1,0 +1,27 @@
+{
+  "arch": "aarch64",
+  "artifact": "bootstrap-aarch64.tar.gz",
+  "generation": "/data/data/com.termux/files/usr/nix/store/k2n6pav4vbqs9g6c57k5cqfyax5mdkii-user-environment",
+  "own_packages": [
+    {
+      "name": "nix",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux",
+      "version": "2.36.0-3"
+    },
+    {
+      "name": "libblake3",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/qd5q06gsmma1c3df9j1mq81jmx86g0wd-libblake3-termux",
+      "version": "1.8.9-1"
+    },
+    {
+      "name": "termux-nix",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a",
+      "version": "803.78403d953b1a"
+    }
+  ],
+  "public_key": "termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw=",
+  "sha256": "43e5c4f864e1faa197d92e7de21ab3c29efea6dac1fb14c1b2ed0d9c4a328a33",
+  "size": 112551590,
+  "store_dir": "/data/data/com.termux/files/usr/nix/store",
+  "substituter": "https://leonisaurov.github.io/termux-nix/cache/aarch64"
+}
