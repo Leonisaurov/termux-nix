@@ -4963,3 +4963,21 @@ remoto (`result/bin/hello`) funcionan.
   `previous_release=v0.3.0-m21` y URLs/hashes estables; lint `51551409197`
   **success**; `releases/latest=v0.4.0-m22`; rc3 sigue prerelease con 11
   assets y M21 intacta; árbol limpio.
+
+### Sprint M22 (sesión 32, 2026-12-24): Neovim/OpenSSL, activación incremental, gate y P2
+
+- **Objetivo**: corregir regresión Neovim/Vim, mapear app OpenSSL a `openssl-tool`, optimizar activación/journal incremental, cubrir P2 (`pkg ins`, rutas protegidas, zstd, alias LLVM), añadir gate ligero y validar en dispositivo sin rebuild de paquetes.
+- **Implementación**:
+  - `e543afc`: `scripts/gen-flake.py` con `REPAIR_REQUIREMENTS`, `APP_OVERRIDES`, `appOverrides` en catálogo y wrapper/repair genérico; nuevo `nix/termuxpkgs/repair-runtime.sh`; `scripts/build-candidate-flake.py` y tests.
+  - `6440f52`: `scripts/compat-gate.py`, `tests/test_compat_gate.py`, `scripts/device-candidate-install.sh`, `scripts/device-validate-candidate.fish`, `bash -n` en lint.
+  - `dba1153`: alias `pkg ins` y `--protect "$PREFIX/etc/nix"` en `scripts/termux-nix`; `tests/test_pkg_frontend.py`, `tests/test_p2_compat.py`.
+  - `9a6b8eb`: delta incremental canónico y journal mínimo en `scripts/termux-nix-activate`; `tests/test_activation.py`, `tests/test_activation_perf.py` (15k).
+- **Comandos y resultados**:
+  - `python3 -m unittest tests.test_gen_flake tests.test_native_ux tests.test_repair_package tests.test_pkg_frontend tests.test_p2_compat tests.test_compat_gate tests.test_build_candidate_flake -q` → `Ran 84 tests ... OK` (14.06s).
+  - `python3 -m unittest tests.test_activation tests.test_activation_perf -q` → `Ran 115 tests ... OK` (217.53s; log `/tmp/opencode/activation-tests.log`).
+  - Sintaxis: `py_compile`, `bash -n`, `fish -n`, `git diff --check` OK.
+- **Benchmark sintético 15k** (motor viejo HEAD vs nuevo): delta add `5.74s` + 15.000 relinks + compact → `1.81s`, 0 links tocados, +2 líneas journal; no-op canónico `4.05s` → `0.57s`. Limitación: primer delta sobre instalación vieja paga una vez `maint_migrate_legacy` (~32s en 15k).
+- **Validación dispositivo (previa a cambios finales de repair-runtime/activación)**: SM-G781U `RFCNB036HWV`, flake candidato `$HOME/tn-candidate-flake`: Neovim v0.13.0/LuaJIT ok (`--version`, clean env, `nix run`, `nix shell`), Lua 5.1+LPeg, parsers tree-sitter C/Lua parse real (`translation_unit`/`chunk`), Vim edición `vim-ok`, OpenSSL 4.1.1 + SHA-256 `abc` correcto. Evidencia/logs en conversación/dispositivo; no copiados al repo.
+- **Fallos/causas raíz**: Neovim wrapper upstream apuntaba a `$PREFIX/lib/libluajit.so` y `$PREFIX/libexec/nvim/nvim`, faltaba `libc++` en cierre y parsers/Lua no descubiertos; solucionado con wrapper autocontenido desde base. OpenSSL CLI vive en `openssl-tool`; corregido override de app sin tocar paquete biblioteca. Activación relinkaba miles de enlaces de generación antiguos equivalentes y compactaba journal en cada delta; corregido por identidad real de fichero y delta mínimo.
+- **Limitaciones**: teléfono desconectado al cierre (`adb devices` vacío): pendiente validación física de activación candidata y gate en dispositivo con `scripts/device-validate-candidate.fish` (restaura instalación estable). zstd warning aceptado (Nix libarchive sin libzstd, fallback externo; requiere rebuild de Nix). Alias LLVM base sin colgantes en `$PREFIX/bin`; no se cambió nada. Candidato no promovido a estable; `v0.4.0-m22` intacto.
+- **Siguiente**: cuando vuelva el dispositivo, ejecutar instalación/validación candidata y `compat-gate.py`; registrar tiempos/journal y restaurar; después decidir promoción solo con autorización.
