@@ -4958,5 +4958,8 @@ remoto (`result/bin/hello`) funcionan.
   `wireshark-qt` BLOQUEADO, B13/B14 y B2 sin cambios.
 - **Lecciones:** sección de prerrequisitos/retries/monitorización añadida a
   `AGENTS.md` a partir del informe de eficiencia M22.
-- **Pendiente al cierre de sesión:** commit/push de pin+docs, despliegue
-  Pages y lint final; comprobar `site/data.json` publicado y estado limpio.
+- **Cierre:** pin+docs+site committed and pushed (`e6244aa`); Pages
+  `51551409346` **success** publica `data.json` con release `v0.4.0-m22`,
+  `previous_release=v0.3.0-m21` y URLs/hashes estables; lint `51551409197`
+  **success**; `releases/latest=v0.4.0-m22`; rc3 sigue prerelease con 11
+  assets y M21 intacta; árbol limpio.
