@@ -4,6 +4,37 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Release estable M22 `v0.4.0-m22` (2026-12-24, sesión 43)
+
+- **Publicada estable:** https://github.com/Leonisaurov/termux-nix/releases/tag/v0.4.0-m22
+  (`isPrerelease=false`, `releases/latest=v0.4.0-m22`), promovida con
+  autorización explícita desde `v0.4.0-m22-rc3` copiando sus 11 assets byte a
+  byte (workflow `promote-release` run `51550949781`; run previo
+  `51550795899` falló con 403 del token de Actions al crear el release y se
+  diagnosticó: release vacío creado con token de usuario y reintento verde).
+  Tag estable `v0.4.0-m22` → commit `78403d953b1a20b06ea525e30a0d3341fcde69b3`
+  (mismo que rc3); `v0.4.0-m22-rc1/rc2/rc3` y `v0.3.0-m21` intactos.
+- **Integridad:** bootstraps `x86_64 e4ac1178…6de` (114449728 B) y
+  `aarch64 43e5c4f8…33` (112551590 B) idénticos por tamaño/digest a rc3;
+  firmas Ed25519 `.json.sig` reverificadas con `catalog-metadata.pub.pem`,
+  claves y script bootstrap iguales al repo, URLs estables HTTP 206.
+- **Metadata estable nueva:** `pins/termux-nix-v0.4.0-m22.json` (creado
+  2026-12-24T09:00:31Z, expira 2027-12-24; snapshots `faec40c8…`/
+  `9967d7e2…`, agregador `2ddc4c83…`), notas
+  `docs/releases/v0.4.0-m22.md`, `site/data.json` regenerado con release
+  `v0.4.0-m22` (`previous_release=v0.3.0-m21`), `site/index.html` actualizado
+  (sin texto de candidato), evidencia
+  `docs/evidence/m22/final/stable-v0.4.0-m22.json`. El manifiesto candidato
+  `candidate-v0.4.0-m22-rc3.json` (`not_stable=true`) no se reutiliza como
+  metadata estable.
+- **Límites heredados sin rebajar:** teléfono físico ARM64 rc3/M22 **no
+  validado** (B6; última validación física m18), 16 KiB **NO VERIFICADO**
+  (B22), Pacman `wireshark-qt` BLOQUEADO, sandbox B2 desactivado, B13/B14
+  hosting/API sin cambios.
+- **Instalación/actualización/rollback/smoke:** comandos exactos en
+  `docs/releases/v0.4.0-m22.md`; el sitio usa `data-site="release.tag"` y
+  `site/data.json` ya apunta a `v0.4.0-m22`.
+
 ## Auditoría final M22 release-readiness (2026-12-24, sesión 42)
 
 - **Estado:** `v0.4.0-m22-rc3` sigue pre-release y `releases/latest` sigue

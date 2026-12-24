@@ -93,3 +93,11 @@ borró ni convirtió ningún fallo. `releases/latest` sigue `v0.3.0-m21`.
 local; `repo-sync` programado `51324933075` (plan TUR cross-source) queda como
 hallazgo POST-RELEASE sin impacto en bytes rc3. Ver
 `docs/M22-RELEASE-READINESS-AUDIT.md`.
+
+**Promoción estable 2026-12-24:** `v0.4.0-m22-rc3` promovida a
+**`v0.4.0-m22`** estable con autorización explícita sin rebuild; 11 assets
+idénticos a rc3, tag en `78403d953b1a`, workflow `51550949781` (creación del
+release con token de usuario tras 403 del token de Actions en `51550795899`),
+lint final y pin `pins/termux-nix-v0.4.0-m22.json`. Evidencia:
+`final/stable-v0.4.0-m22.json`; límites B6/B22/Pacman/B13-B14/B2 sin
+cambios. `v0.4.0-m22-rc3` y anteriores permanecen intactos.

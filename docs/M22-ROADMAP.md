@@ -360,3 +360,13 @@ embebidas en datos (`elf-embedded-prefix`), clasificado `rebuild-required` por
   no son teléfono. Promoción a `v0.4.0-m22` solo con autorización explícita.
   Informe: `docs/M22-RC3-REPORT.md`.
 
+### Promoción estable M22 (2026-12-24)
+
+- `v0.4.0-m22-rc3` promovida a estable **`v0.4.0-m22`** con autorización
+  explícita, sin rebuild: workflow `51550949781` (release vacío creado por
+  token de usuario tras 403 del token de Actions en `51550795899`), 11
+  assets idénticos verificados, tag en `78403d953b1a`; pin
+  `pins/termux-nix-v0.4.0-m22.json`, notas
+  `docs/releases/v0.4.0-m22.md`, `site/data.json` con release `v0.4.0-m22`.
+  `releases/latest=v0.4.0-m22`; rc3 y anteriores conservados; límites
+  B6/B22/Pacman/B13-B14/B2 sin cambios.

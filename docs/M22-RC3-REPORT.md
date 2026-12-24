@@ -9,6 +9,12 @@ La matriz rc2 y sus fallos honestos quedan en `docs/M22-REPORT.md`.
 Auditoría final de release readiness, UX, rollback, infraestructura y
 eficiencia: `docs/M22-RELEASE-READINESS-AUDIT.md`.
 
+> **Promoción ejecutada (2026-12-24):** con autorización explícita,
+> `v0.4.0-m22-rc3` fue promovida a estable **`v0.4.0-m22`** copiando sus 11
+> assets byte a byte; `v0.4.0-m22` es `releases/latest`, el tag apunta a
+> `78403d953b1a` y `v0.4.0-m22-rc3` conserva sus bytes como prerelease
+> histórica. Notas estables: `docs/releases/v0.4.0-m22.md`.
+
 > Lectura honesta: la validación MicroVM aarch64 4 KiB con SELinux enforcing
 > se ejecuta en un emulador Linux 6.6, no en teléfono físico (B6 sigue
 > desconectado). 16 KiB (B22) sigue **NO VERIFICADO**; Pacman `wireshark-qt`

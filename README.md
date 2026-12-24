@@ -1,30 +1,34 @@
 # Nix for Termux
 
-> **Candidato M22 (`v0.4.0-m22-rc3`, pre-release, sin tocar `latest`):**
-> release firmada con bootstraps `x86_64` sha256 `e4ac1178…6de`
+> **Release estable M22 (`v0.4.0-m22`) publicada el 2026-12-24** con
+> autorización explícita del autor, promovida byte a byte desde
+> `v0.4.0-m22-rc3` sin reconstruir bootstraps. Base anterior preservada:
+> `v0.3.0-m21`; `rc1`/`rc2`/`rc3` y releases históricas conservan
+> bytes/tags/pins. Bootstraps firmados: `x86_64` sha256 `e4ac1178…6de`
 > (114449728 B) y `aarch64` sha256 `43e5c4f8…33` (112551590 B), manifiestos
-> `.json.sig` verificados con `keys/catalog-metadata.pub.pem`; manifiesto y
-> pin `candidate-v0.4.0-m22-rc3.json` / `pin-termux-nix-v0.4.0-m22-rc3.json`
-> verificados (10 fuentes, `not_stable`, `releases/latest=v0.3.0-m21`).
-> Snapshots finales en `catalog-snapshots-2`: x86_64 `faec40c8…`, aarch64
-> `9967d7e2…`, agregador `2ddc4c83…`. Incluye la política de descargas
-> configurable sin overrides CLI (defaults 60/300/5/0, respeta
-> `NIX_CONFIG`/usuario), el fix `exit $?` de `NixOS/nix#2176` en
-> `mkToolchainDerivation`, P0.A–P0.E, S2 12 paquetes en ambas arquitecturas
-> 4 KiB, declarativos, benchmark sin regresiones >15% y metadata overflow
-> B13/B14. **Gates rc3:** P0 AVD fresco 97 PASS/0 SKIP y migración 31 PASS/1
-> SKIP honesto; P1 AVD 113/0 y MicroVM 109/0; declarativo AVD 63/0 y
-> MicroVM 59/0; P0 MicroVM 97 PASS / 0 SKIP (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin reintentos #2176; rootfs 6 GiB y `--pty`, `max_rss_kb=4491420`). `v0.4.0-m22-rc1` y
-> `v0.4.0-m22-rc2` quedan como históricos inmutables. La release estable y
-> `releases/latest` siguen siendo **`v0.3.0-m21`**; no promuevas el candidato
-> a estable sin autorización explícita. **Límites:** MicroVM/AVD no son
-> teléfono físico (B6 desconectado); 16 KiB (B22) **NO VERIFICADO**; Pacman
-> `wireshark-qt` BLOQUEADO; B13/B14 de hosting/API siguen abiertos (ver
-> `docs/M22-RC3-REPORT.md`, `docs/M22-REPORT.md` histórico y
-> `docs/evidence/m22/`). **Auditoría final (2026-12-24):** sin bloqueadores
-> nuevos para 4 KiB; recomendación de promoción solo con autorización
-> explícita; hallazgos y clasificación en
-> `docs/M22-RELEASE-READINESS-AUDIT.md`.
+> `.json.sig` verificados con `keys/catalog-metadata.pub.pem`; tag estable en
+> el commit `78403d953b1a`; pin estable
+> `pins/termux-nix-v0.4.0-m22.json`. Snapshots finales en
+> `catalog-snapshots-2`: x86_64 `faec40c8…`, aarch64 `9967d7e2…`, agregador
+> `2ddc4c83…`; Pages sirve ambos y el agregador.
+> Incluye política de descargas configurable sin overrides CLI (defaults
+> 60/300/5/0, respeta `NIX_CONFIG`/usuario), fix `exit $?` de
+> `NixOS/nix#2176` en `mkToolchainDerivation`, P0.A–P0.E, S2 12 paquetes en
+> ambas arquitecturas 4 KiB, declarativos, benchmark sin regresiones >15% y
+> metadata overflow B13/B14. **Gates rc3 promovidos:** P0 AVD fresco 97
+> PASS/0 SKIP y migración 31 PASS/1 SKIP honesto; P1 AVD 113/0 y MicroVM
+> 109/0; declarativo AVD 63/0 y MicroVM 59/0; P0 MicroVM 97 PASS/0 SKIP
+> (`51504552199`, `exit_code=0`, SELinux enforcing, sin timeout, sin
+> reintentos #2176); benchmark 0/22 regresiones >15%; flake remoto
+> `FAILS=0 SKIPS=0`; retención `deleted=0`.
+> `releases/latest` es **`v0.4.0-m22`**. **Límites:** MicroVM/AVD no son
+> teléfono físico (B6 desconectado; M22 **no validado en teléfono**); 16 KiB
+> (B22) **NO VERIFICADO**; Pacman `wireshark-qt` BLOQUEADO; B13/B14 de
+> hosting/API siguen abiertos; sandbox B2 desactivado. Notas estables:
+> `docs/releases/v0.4.0-m22.md`; auditoría:
+> `docs/M22-RELEASE-READINESS-AUDIT.md`; informe histórico
+> `docs/M22-RC3-REPORT.md` y `docs/evidence/m22/`.
+
 ## Uso operativo tras instalar (M21/P0)
 
 - **Instalación fresca:** desde Termux convencional con APT, sigue los pasos
@@ -112,9 +116,23 @@ No es "ejecutar la distro Nix dentro de Termux": es adaptar Nix para que sea el
 gestor de paquetes de Termux. Sin glibc, sin PRoot/chroot, sin root, sin
 sustituir la app oficial de Termux.
 
-## Estado (corte 2026-12-22; release estable **`v0.3.0-m21`**)
+## Estado (corte 2026-12-24; release estable **`v0.4.0-m22`**)
 
-Producto publicado en la **Release estable `v0.3.0-m21`** (Nix 2.36.0):
+Producto publicado en la **Release estable `v0.4.0-m22`** (Nix 2.36.0,
+promovida el 2026-12-24 desde `v0.4.0-m22-rc3` en el commit `78403d953b1a`
+sin reconstruir bytes): bootstraps `x86_64` `e4ac1178…6de` (114449728 B) y
+`aarch64` `43e5c4f8…33` (112551590 B), gestor `termux-nix
+803.78403d953b1a`, pin `pins/termux-nix-v0.4.0-m22.json`, snapshots main
+`faec40c8…`/`9967d7e2…` y agregador `2ddc4c83…` en `catalog-snapshots-2`.
+Gates rc3 reutilizados: P0 AVD 97/0 + migración 31/1 SKIP; P0 MicroVM 97/0
+SELinux enforcing; P1 AVD 113/0 y MicroVM 109/0; declarativo AVD 63/0 y
+MicroVM 59/0; benchmark 0/22 regresiones >15%; retención `deleted=0`.
+Límites sin cambios: B6 físico no validado en M22, B22 16 KiB NO VERIFICADO,
+Pacman `wireshark-qt` BLOQUEADO, B13/B14 y B2. Notas:
+`docs/releases/v0.4.0-m22.md`.
+
+La **Release estable anterior `v0.3.0-m21`** permanece intacta como
+histórica (Nix 2.36.0):
 bootstraps M21 `x86_64` sha256 `f7abe9f5…4aa0e9` (113935664 B) y `aarch64`
 sha256 `d39274cf…6c12` (112136160 B), assets copiados byte a byte de
 `v0.3.0-m21-rc2`, manifiestos `.json` firmados; gestor embebido

@@ -4908,3 +4908,55 @@ remoto (`result/bin/hello`) funcionan.
   bytes rc3 verificados; POST-RELEASE: corregir `--partial` cross-source en
   `repo-pilot.py` con test/fixture, hardening menor, reconectar B6, 16 KiB,
   Pacman slice, hosting NAR.
+
+### Sesión 43 — promoción estable `v0.4.0-m22` (2026-12-24 08:58–09:10 UTC)
+
+- **Autorización:** explícita del autor para promover `v0.4.0-m22-rc3` a
+  estable `v0.4.0-m22` dentro del alcance 4 KiB, sin rebuild ni cambios de
+  código de producto.
+- **Fix de tooling de promoción:** `promote-release.yml` comparaba
+  `target_commitish` del release origen, que en rc3 es `"main"` (aunque el
+  tag `v0.4.0-m22-rc3` apunta a `78403d953b1a...`); se corrigió en `198eecd`
+  para resolver el commit del tag origen y verificar también el commit del
+  tag destino.
+- **Intento 1 `51550795899`:** falló en `gh release create` con
+  `HTTP 403: Resource not accessible by integration` al crear releases con
+  `GITHUB_TOKEN`. Validación de origen, descarga y verificación de assets OK.
+  Diagnóstico y solución prevista por el propio workflow: crear release
+  destino vacío con el token de usuario (`gh release create v0.4.0-m22
+  --target 78403d953b1a... --latest=true --notes-file
+  docs/releases/v0.4.0-m22.md`, publicado 2026-12-24T09:00:31Z) y reintentar.
+- **Intento 2 `51550949781`:** **success** en 17 s: 11 assets copiados byte a
+  byte desde rc3, verificados nombres/tamaños/digests y publicados;
+  `releases/latest=v0.4.0-m22`, `isPrerelease=false`, `draft=false`,
+  `target_commitish=78403d953b1a20b06ea525e30a0d3341fcde69b3`; tag
+  `v0.4.0-m22` en `78403d9`; `v0.4.0-m22-rc3` sigue prerelease y
+  `v0.3.0-m21` intacta.
+- **Verificación ligera local:** API compara 11 assets estables vs rc3
+  (nombres/tamaños/digests idénticos, digest sha256 presente en todos);
+  descarga de `.json`, `.json.sig`, `.sha256`, claves y bootstrap script
+  estables: firmas Ed25519 x86_64/aarch64
+  `Signature Verified Successfully`; `sha256` estables
+  `e4ac1178…6de`/`43e5c4f8…33`; script bootstrap y claves coinciden con
+  repo; URLs de bootstrap/manifiesto HTTP 206.
+- **Metadata estable nueva:** `pins/termux-nix-v0.4.0-m22.json` generado con
+  `gen-remote-flake.py pin --aggregator-file
+  docs/evidence/m22/final/rc3-snapshot/termux-multiarch-latest.json` (pin
+  `termux-nix-v0.4.0-m22`, created 2026-12-24T09:00:31Z, expires 2027-12-24,
+  snapshots `faec40c8…`/`9967d7e2…`, agregador `2ddc4c83…`) y validado con
+  `remote_flake_lib.load_pins`; `candidate-v0.4.0-m22-rc3.json`
+  (`not_stable=true`) no se reutiliza como metadata estable.
+- **Notas/sitio:** nuevo `docs/releases/v0.4.0-m22.md` (instalación,
+  actualización, rollback, smoke físico y límites); `scripts/site-data.py
+  --out site/data.json` genera release `v0.4.0-m22`, `previous_release
+  v0.3.0-m21`, bootstraps/sha/sizes estables y pin; `site/index.html`
+  actualizado (M22 estable incluye `termux-nix env`, sin texto de candidato).
+  Evidencia `docs/evidence/m22/final/stable-v0.4.0-m22.json`.
+- **Documentación:** README/HANDOFF/REPORT/BLOCKERS/COMPATIBILITY/ROADMAP/
+  M22-RC3-REPORT/audit/evidence README actualizados al estado estable;
+  límites B6 (teléfono no validado M22), B22 16 KiB NO VERIFICADO, Pacman
+  `wireshark-qt` BLOQUEADO, B13/B14 y B2 sin cambios.
+- **Lecciones:** sección de prerrequisitos/retries/monitorización añadida a
+  `AGENTS.md` a partir del informe de eficiencia M22.
+- **Pendiente al cierre de sesión:** commit/push de pin+docs, despliegue
+  Pages y lint final; comprobar `site/data.json` publicado y estado limpio.

@@ -703,3 +703,19 @@ idénticos a RC2 y releases anteriores accesibles.
   cambios; AVD/MicroVM no sustituyen teléfono. El informe completo está en
   `docs/M22-RC3-REPORT.md` (la matriz rc2 sigue en `docs/M22-REPORT.md`).
 
+## M22 estable `v0.4.0-m22` (2026-12-24)
+
+- **Promoción:** `v0.4.0-m22-rc3` → estable `v0.4.0-m22` con autorización
+  explícita; 11 assets copiados byte a byte (workflow `51550949781`, run
+  previo `51550795899` con 403 del token de Actions al crear el release,
+  resuelto con release vacío del token de usuario y reintento). Tag en
+  `78403d953b1a`; `rc1/rc2/rc3/M21` y sus bytes/pins intactos.
+- **Metadata:** pin estable `pins/termux-nix-v0.4.0-m22.json`, notas
+  `docs/releases/v0.4.0-m22.md`, `site/data.json` con release `v0.4.0-m22`
+  y `previous_release=v0.3.0-m21`, evidencia
+  `docs/evidence/m22/final/stable-v0.4.0-m22.json`; firmas/sha256/URLs
+  estables reverificadas; `releases/latest=v0.4.0-m22`.
+- **Límites:** B6 teléfono físico no validado en M22, B22 16 KiB NO
+  VERIFICADO, Pacman `wireshark-qt` BLOQUEADO, B13/B14 abiertos, B2 sandbox
+  desactivado, fixtures benchmark omitidos; auditoría y eficiencia en
+  `docs/M22-RELEASE-READINESS-AUDIT.md`.

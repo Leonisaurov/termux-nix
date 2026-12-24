@@ -4,7 +4,13 @@ Corte: `c94def6` (árbol limpio antes de este informe). Base estable
 preservada: **`v0.3.0-m21`** (`releases/latest`). Candidato inmutable:
 **`v0.4.0-m22-rc3`** (pre-release, `isPrerelease=true`, `latest=false`).
 Esta auditoría **no** reconstruyó artefactos, no reescribió tags/pins/bytes
-y no promovió nada a estable. Reutiliza la evidencia de
+y no promovió nada a estable en su ejecución inicial. **Actualización
+2026-12-24:** con autorización explícita posterior, `v0.4.0-m22-rc3` fue
+promovida a estable **`v0.4.0-m22`** con 11 assets idénticos, tag en
+`78403d953b1a`, pin `pins/termux-nix-v0.4.0-m22.json`, workflow
+`51550949781` y `releases/latest=v0.4.0-m22`; ver
+`docs/releases/v0.4.0-m22.md` y
+`docs/evidence/m22/final/stable-v0.4.0-m22.json`. Reutiliza la evidencia de
 `docs/M22-RC3-REPORT.md` y añade verificaciones locales rápidas y la
 reconstrucción de tiempos desde Git y GitHub Actions.
 

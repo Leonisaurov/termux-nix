@@ -1,0 +1,97 @@
+{
+  "assets": [
+    {
+      "digest": "sha256:43e5c4f864e1faa197d92e7de21ab3c29efea6dac1fb14c1b2ed0d9c4a328a33",
+      "matches_rc3": true,
+      "name": "bootstrap-aarch64.tar.gz",
+      "size": 112551590
+    },
+    {
+      "digest": "sha256:4b4d39311435587588a4ffc9db62bf5bf01dfaf9652a4e7ac358b8cb6365d1f4",
+      "matches_rc3": true,
+      "name": "bootstrap-aarch64.tar.gz.json",
+      "size": 1079
+    },
+    {
+      "digest": "sha256:07fb4cac51897a4707b4ec44f2d2726ecd619974d3fe993746bb64253b75f58d",
+      "matches_rc3": true,
+      "name": "bootstrap-aarch64.tar.gz.json.sig",
+      "size": 64
+    },
+    {
+      "digest": "sha256:f6890c1f26ba7839f4681c27d9c32966540b90f5ef5421530c7fe8c0b01c8feb",
+      "matches_rc3": true,
+      "name": "bootstrap-aarch64.tar.gz.sha256",
+      "size": 65
+    },
+    {
+      "digest": "sha256:e4ac117844fd64a054b38e126d5314c2377ea5ffa20ef8ca2833172cc07036de",
+      "matches_rc3": true,
+      "name": "bootstrap-x86_64.tar.gz",
+      "size": 114449728
+    },
+    {
+      "digest": "sha256:4954eca49a808a4fc6314bded33bbe877da1488eb089815deff7a7f31e0dfff2",
+      "matches_rc3": true,
+      "name": "bootstrap-x86_64.tar.gz.json",
+      "size": 1076
+    },
+    {
+      "digest": "sha256:3e6a103b23d646551807b5d739baf8c50de5748e9294d90d2d955feb1a1fdfb6",
+      "matches_rc3": true,
+      "name": "bootstrap-x86_64.tar.gz.json.sig",
+      "size": 64
+    },
+    {
+      "digest": "sha256:0c284301c82b50371ebf52471f2807de6e3284c02c161864df5ad343950b2aff",
+      "matches_rc3": true,
+      "name": "bootstrap-x86_64.tar.gz.sha256",
+      "size": 65
+    },
+    {
+      "digest": "sha256:a006ee6f1b9a6a10562141fe864a89b7e76ab7f81e12990e662f1f9475f855f9",
+      "matches_rc3": true,
+      "name": "cache-public.key",
+      "size": 59
+    },
+    {
+      "digest": "sha256:911384bf118ec74ac4abdb68b89132048ac754dd7ac2243752a559ceac823740",
+      "matches_rc3": true,
+      "name": "catalog-metadata.pub.pem",
+      "size": 113
+    },
+    {
+      "digest": "sha256:f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa",
+      "matches_rc3": true,
+      "name": "termux-nix-bootstrap",
+      "size": 34516
+    }
+  ],
+  "authorization": "explicit author instruction 2026-12-24; documented 4 KiB scope; no rebuild",
+  "kind": "termux-nix-stable-promotion",
+  "pin": "pins/termux-nix-v0.4.0-m22.json",
+  "promotion_run": 51550949781,
+  "schema": 1,
+  "source_release": {
+    "assets": 11,
+    "prerelease": true,
+    "tag": "v0.4.0-m22-rc3",
+    "tag_commit": "78403d953b1a20b06ea525e30a0d3341fcde69b3"
+  },
+  "stable_release": {
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-24T09:00:31Z",
+    "tag": "v0.4.0-m22",
+    "target_commitish": "78403d953b1a20b06ea525e30a0d3341fcde69b3",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/tag/v0.4.0-m22"
+  },
+  "verified": {
+    "all_assets_names_sizes_digests_match_rc3": true,
+    "bootstrap_script_matches_repo": true,
+    "public_keys_match_repo": true,
+    "releases_latest": "v0.4.0-m22",
+    "stable_bootstrap_aarch64_sig": "verified with catalog-metadata.pub.pem",
+    "stable_bootstrap_x86_64_sig": "verified with catalog-metadata.pub.pem"
+  }
+}

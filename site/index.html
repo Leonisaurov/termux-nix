@@ -833,7 +833,7 @@ nix profile remove --profile "$HOME/perfil-dev" hello</code></pre>
       <p>El perfil adicional es un perfil Nix normal, con sus generaciones, rollback y recolección de basura; no se activa en <code>$PREFIX</code> ni lo ve <code>pkg list-installed</code>. Para herramientas de desarrollo puntuales, prefiere <code>nix shell</code> o un perfil separado antes que llenar el perfil predeterminado.</p>
 
       <h3>Perfiles declarativos con <code>termux-nix env</code></h3>
-      <p>El bootstrap candidato M22 incluye <code>termux-nix env</code> para describir conjuntos de paquetes y variables en un perfil nombrado aislado, ver el plan antes de aplicar, cambiar de generación y volver atrás. No toca el perfil compartido ni <code>$PREFIX</code>; en la release estable M21 los perfiles independientes se gestionan con <code>nix profile --profile</code>.</p>
+      <p>La release estable M22 incluye <code>termux-nix env</code> para describir conjuntos de paquetes y variables en un perfil nombrado aislado, ver el plan antes de aplicar, cambiar de generación y volver atrás. No toca el perfil compartido ni <code>$PREFIX</code>; en la release anterior M21 los perfiles independientes se gestionaban con <code>nix profile --profile</code>.</p>
       <div class="code">
         <div class="code-head"><span class="code-lang">Perfil declarativo · bash</span><button class="copy" type="button" aria-label="Copiar bloque de comandos">Copiar</button></div>
         <pre><code>cat &gt; "$HOME/env-dev.json" &lt;&lt;'EOF'

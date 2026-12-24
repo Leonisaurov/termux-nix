@@ -1,0 +1,34 @@
+{
+  "aggregator": {
+    "id": "2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f",
+    "narHash": "sha256-hHhKdaLavjxii705Y3ERlrzQzdFCbU4GmTtu32qQ1eg=",
+    "sha256": "a33d5971c3f3ed450c955fe3229e88528c50fd3a6284cbac8eaf94a44e37c2f0",
+    "size": 1290,
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/termux-multiarch-2ddc4c83ae471744f3938142096f1d57f27b4dcab54366d95c18465f30919e0f.tar.gz"
+  },
+  "created": "2026-12-24T09:00:31Z",
+  "description": "Release estable v0.4.0-m22: bootstraps M22 rc3 (x86_64 e4ac1178, aarch64 43e5c4f8) con gestor 803.78403d953b1a y Nix 2.36.0-3; main x86_64 faec40c8 y aarch64 9967d7e2; 10 fuentes en candidate-v0.4.0-m22-rc3.json; agregador 2ddc4c83; promovida desde v0.4.0-m22-rc3 con autorizacion explicita; limite fisico B6 y 16 KiB no verificados",
+  "expires": "2027-12-24",
+  "pin": "termux-nix-v0.4.0-m22",
+  "schema": 1,
+  "snapshots": {
+    "aarch64": {
+      "flake": {
+        "narHash": "sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk=",
+        "sha256": "bfbc5a4ac8a0f4e956ef7d7c3a5eee04e7aef00db0b6526e4ef0db59a639b1eb",
+        "size": 1429056,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-aarch64-9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8.tar.gz"
+      },
+      "snapshot": "9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8"
+    },
+    "x86_64": {
+      "flake": {
+        "narHash": "sha256-ewHvbGx4xsAwKkViRJSP/eUor287p8ZhE1T5M5iek9Y=",
+        "sha256": "b37770f1cda8056c3f392c1d102e7b792e3acd434d88f2c1caa042505f558dd9",
+        "size": 1499636,
+        "url": "https://github.com/Leonisaurov/termux-nix/releases/download/catalog-snapshots-2/flake-x86_64-faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade.tar.gz"
+      },
+      "snapshot": "faec40c860b9869f2626542a96d5c270f0a74ae3c8e0bc36ef2054ab4c46dade"
+    }
+  }
+}

@@ -594,3 +594,13 @@ nueva se anota cuando termine el run.
   BLOQUEADO; B13/B14 abiertos; B2 sandbox desactivado. Detalle y evidencia
   en `docs/M22-RC3-REPORT.md` y `docs/evidence/m22/final/`.
 
+## Actualización M22 estable (2026-12-24)
+
+- **`v0.4.0-m22` promovida estable** desde `v0.4.0-m22-rc3` con bytes
+  idénticos; `releases/latest=v0.4.0-m22` y pin
+  `pins/termux-nix-v0.4.0-m22.json`. Los claims de ejecución no cambian por
+  promover: AVD x86_64 4 KiB y MicroVM aarch64 4 KiB SELinux enforcing rc3
+  siguen siendo la evidencia; **teléfono físico ARM64 no validado en M22**
+  (B6), **16 KiB NO VERIFICADO** (B22), Pacman `wireshark-qt` BLOQUEADO,
+  B13/B14 y B2 abiertos. Detalle en `docs/releases/v0.4.0-m22.md` y
+  `docs/M22-RELEASE-READINESS-AUDIT.md`.

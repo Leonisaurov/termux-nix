@@ -120,3 +120,10 @@ cierra con una suposición: se cierra con un experimento o se declara abierto.
   openssl/coreutils; Pacman no se ejecuta en dispositivo (`sync=false`).
   `wireshark-qt` es independiente (sus 26 deps directas no incluyen openssl
   ni coreutils).
+
+- **Promoción estable M22 ejecutada (2026-12-24):** `v0.4.0-m22` es
+  `releases/latest`; `v0.4.0-m22-rc3` sigue como prerelease histórica y los
+  límites B6/B22/Pacman/B13-B14/B2 se mantienen sin cambios. Pin estable
+  `pins/termux-nix-v0.4.0-m22.json`; notas
+  `docs/releases/v0.4.0-m22.md`; evidencia
+  `docs/evidence/m22/final/stable-v0.4.0-m22.json`.

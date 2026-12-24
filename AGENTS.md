@@ -87,3 +87,21 @@ Termux Runtime no equivale a una prueba en dispositivo.
   Actions, con Termux instalado y el bootstrap de Nix; los resultados y logs
   se publican como artefactos del run. El teléfono físico sigue siendo la
   referencia para SELinux/seccomp reales, pero no el laboratorio por defecto.
+
+## Lecciones M22 — eficiencia y prerrequisitos de campañas CI (2026-12-24)
+
+- Antes de lanzar una campaña CI costosa (AVD/MicroVM/TCG), validar en local
+  o con un smoke mínimo: capacidad del rootfs (no 3072 MB para el P0
+  completo), disponibilidad de PTY (`--pty`) y stdin no interactivo
+  (`</dev/null` en comandos que leen stdin, p. ej. `gencat`), herramientas,
+  red, pins/locks de snapshots y coherencia `flake.nix`↔`flake.lock` y
+  configuración.
+- Tras un fallo, identificar la causa raíz y reintentar solo el gate afectado
+  (`skip_avd=true`, filtros de workflow, etc.); tras dos fallos por la misma
+  causa, cambiar de enfoque o documentar el bloqueo. Nunca relanzar la matriz
+  completa "por si acaso".
+- Evitar fan-out redundante de workflows y `gh run watch` masivo: usar un
+  monitor en segundo plano de baja frecuencia (≥300 s) o un watch único, y
+  respetar el rate limit de la API (5000/h del usuario).
+- No reconstruir artefactos inmutables ni promover releases sin autorización;
+  reutilizar evidencia verde y copiar bytes ya verificados.
