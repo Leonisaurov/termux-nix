@@ -4,6 +4,61 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 2 (2026-12-25, sesión 44): payload permanente, rendimiento y gate
+
+- **Estado Git**: rama `main`; commits de código `3b11542` (payload único
+  `scripts/tools-payload.py` + bootstrap/candidato real vía `pkg install`),
+  `b921fd8` (limpieza de generación intermedia en `pkg_install_modern` + test
+  de integración real de payload/sync/upgrade/rollback), `e495eb2` (gate
+  ampliado a editores/apps/activación/packaging), `942f3e5` (motor de
+  activación con caché de rutas, readlink directo y `rollback-simple` Python).
+  Este bloque documental es el commit siguiente; `origin/main` al pushear.
+  `v0.4.0-m22` y `pins/` intactos; candidato NO promovido.
+- **P0 permanente**: `scripts/tools-payload.py` define la única lista de
+  scripts (`PAYLOAD_BIN`) y ficheros etc (`PAYLOAD_ETC`). `build-bootstrap.sh`
+  lo usa para el store del bootstrap; `device-candidate-install.sh` genera un
+  store path `termux-nix-<version>.candidate.<ts>` y lo instala con
+  `pkg install <store-path>`, de modo que S1 sustituye el `termux-nix` previo y
+  `sync_own_tools` copia desde el payload nuevo sin staging manual. La
+  restauración usa flake de backup + `pkg rollback` + verificación.
+- **P1 rendimiento**: optimizaciones en `scripts/termux-nix-activate`
+  (caché de rutas/destinos de symlink, readlink directo, no-op sin sondeo
+  Python extra, `rollback-simple` Python con fallback completo a Bash si hay
+  registros complejos, `b64:`, padres symlink o `FAULT_AT`). Fixture 15k local:
+  no-op 0.409→0.292 s, delta add 1.683→1.066 s, delta remove 1.690→1.053 s,
+  rollback 3.695→0.311 s; journal +200/+199 B por delta y 0 en no-op; rollback
+  borra journal. Detalle y mediciones en
+  `docs/evidence/m22/sprint2-2026-12-25.md`.
+- **Gate**: `scripts/compat-gate.py` cubre además resolución de wrappers/LuaJIT/
+  LPeg/parsers Tree-sitter, overrides y ejecutables de apps, no-op/delta/
+  rollback/protección de activación, y packaging (`tools-payload.py` y
+  `sync_own_tools` sin rutas obsoletas). `tests/test_compat_gate.py` 9 OK.
+- **Pruebas locales**: activación 114 OK (219.8 s); perf 1 OK; compat gate 9 OK;
+  `test_m13_profile` 46 OK; `test_tools_payload`+pkg_frontend+native_ux+
+  p2_compat+build_candidate_flake+android_update_flow 62 OK; sintaxis
+  `bash -n`/`fish -n`/`py_compile`/`git diff --check` OK.
+- **Validación física** (SM-G781U `RFCNB036HWV`, logs
+  `$HOME/termux-nix-validation-20261225T071853Z`, backup
+  `termux-nix-candidate-backup-20261225T071632Z`, resumen
+  `$HOME/tn-sprint-validation-4.out`): `RESULT: OK`, exit 0. Neovim (run/
+  shell/functional con Lua 5.1+LPeg+tree-sitter/develop), Vim edit, OpenSSL
+  4.1.1+SHA-256, `pkg ins` rc=1, perfil independiente, `own_tools_payload`,
+  `profile_restored`, `existing_c_project`, `candidate_restored` PASS.
+  Principal: remove 9.610 s rc=0, rollback 5.797 s rc=0, no-op 644 ms rc=0
+  (antes 66.446 s / 33.717 s / 5.118 s); journal 15.722→15.737→15.752→15.752
+  (+15/+15/0 líneas). Gate en dispositivo contra flake candidato y scripts
+  nuevos: `compat-gate: OK (6 checks)`, exit 0. Estado final:
+  `activation.current == profile == 4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile`,
+  `termux-nix-activate` estable `a4caf51a…`.
+- **Límites**: objetivos <2 s remove/rollback y <500 ms no-op **no alcanzados**
+  en teléfono (9.6 s/5.8 s/644 ms); coste restante ~45k–105k `readlink` sobre
+  ~15k entradas. zstd warning y aliases LLVM cosméticos siguen sin rebuild.
+  No se reconstruyó Nix/LLVM/Neovim/OpenSSL/bootstrap/catálogo.
+- **Siguiente**: si se quiere acercar a los objetivos, reducir la resolución
+  repetida de ~15k entradas (posible índice/cache persistente o poda de
+  equivalentes) sin debilitar rollback; después validar y promover solo con
+  autorización explícita.
+
 ## Release estable M22 `v0.4.0-m22` (2026-12-24, sesión 43)
 
 - **Publicada estable:** https://github.com/Leonisaurov/termux-nix/releases/tag/v0.4.0-m22
