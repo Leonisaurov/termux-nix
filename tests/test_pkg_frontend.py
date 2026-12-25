@@ -607,6 +607,38 @@ class PkgFrontendTests(unittest.TestCase):
         self.assertFalse(log.exists(),
                          "sync_own_tools no debe cargar el catálogo completo")
 
+    def test_stale_store_links_ignora_legacy_equivalente(self):
+        # Un enlace que apunta a la generación anterior pero resuelve al mismo
+        # fichero real del store no debe disparar la re-activación del gestor.
+        pkg = self.store / ("c" * 32 + "-termux-pkg-1.0-x86_64")
+        (pkg / "bin").mkdir(parents=True)
+        pkg_tool = pkg / "bin" / "tool"
+        pkg_tool.write_text("#!/bin/sh\n")
+        old_gen = self.store / ("1" * 32 + "-profile")
+        new_gen = self.store / ("2" * 32 + "-profile")
+        for gen in (old_gen, new_gen):
+            (gen / "bin").mkdir(parents=True)
+            (gen / "bin" / "tool").symlink_to(pkg_tool)
+        live = self.prefix / "bin"
+        live.mkdir()
+        (live / "tool").symlink_to(old_gen / "bin" / "tool")
+        body = (f'if stale_store_links_exist "{new_gen}"; then '
+                "echo STALE; else echo CLEAN; fi\n")
+        env = {"TERMUX_NIX_ACTIVATE_HOST_TOOLS": "1"}
+        proc = self.run_sourced(body, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "CLEAN", proc.stderr)
+
+        other = self.store / ("d" * 32 + "-termux-other-1.0-x86_64")
+        (other / "bin").mkdir(parents=True)
+        other_tool = other / "bin" / "tool"
+        other_tool.write_text("#!/bin/sh\n")
+        (new_gen / "bin" / "tool").unlink()
+        (new_gen / "bin" / "tool").symlink_to(other_tool)
+        proc = self.run_sourced(body, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stdout.strip(), "STALE", proc.stderr)
+
     def test_verify_transaction_perfil_grande_conflicto_y_deps(self):
         # Perfil previo de 24 paquetes con meta/depends compartidos: ejercita
         # las cachés de meta/control de verify_transaction sin cambiar la

@@ -1130,9 +1130,102 @@ activate_generation() { # generation previous mode
 # desde un bootstrap anterior (su activación conservaba los enlaces de
 # ensamblado). Se repara re-ejecutando el delta con el motor ya nuevo.
 stale_store_links_exist() { # generation
-    # Comparacion por cadenas (sin readlink -f por fichero: en el
-    # dispositivo/emulador eran miles de forks por transaccion).
-    local gen=$1 store=$PREFIX/nix/store src rel target old
+    # Equivalencia real, no textual: un enlace legacy a la generación
+    # anterior que resuelve al mismo fichero del store no es obsoleto (evita
+    # re-activar de más tras actualizar el gestor). En Python para no hacer
+    # miles de forks en dispositivo; si Python falla se usa el bucle bash.
+    local gen=$1 store=$PREFIX/nix/store py='' rc=0
+    py=$(command -v python3 2>/dev/null || true)
+    if [ -n "$py" ]; then
+        if [ "${TERMUX_NIX_ACTIVATE_HOST_TOOLS:-0}" != 1 ]; then
+            LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+            export LD_LIBRARY_PATH
+        fi
+        "$py" -I -B - "$gen" "$PREFIX" "$store" <<'PY'
+import os
+import sys
+
+gen = os.path.abspath(sys.argv[1]).rstrip('/')
+prefix = os.path.abspath(sys.argv[2]).rstrip('/')
+store = os.path.abspath(sys.argv[3]).rstrip('/')
+gen_pre = gen + '/'
+store_pre = store + '/'
+rp_cache = {}
+
+
+def real(path):
+    cached = rp_cache.get(path)
+    if cached is not None:
+        return cached
+    try:
+        res = os.path.realpath(path, strict=True)
+    except (OSError, RuntimeError):
+        res = None
+    rp_cache[path] = res
+    return res
+
+
+def stale_entry(src):
+    rel = src[len(gen) + 1:]
+    target = prefix + '/' + rel
+    if not os.path.islink(target):
+        return False
+    try:
+        old = os.readlink(target)
+    except OSError:
+        return False
+    if not old.startswith(store_pre):
+        return False
+    if old.startswith(gen_pre):
+        return False
+    try:
+        sl = os.readlink(src)
+    except OSError:
+        return True
+    if sl == old:
+        return False
+    src_target = sl if os.path.isabs(sl) else os.path.normpath(
+        os.path.join(os.path.dirname(src), sl))
+    ro = real(old)
+    rs = real(src_target)
+    if ro is not None and rs is not None and ro == rs:
+        return False
+    return True
+
+
+def walk(directory):
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            if entry.is_symlink():
+                yield entry.path
+            elif entry.is_dir(follow_symlinks=False):
+                yield from walk(entry.path)
+            elif entry.is_file(follow_symlinks=False):
+                yield entry.path
+        except OSError:
+            continue
+
+
+try:
+    for path in walk(gen):
+        if stale_entry(path):
+            sys.exit(0)
+except Exception:
+    sys.exit(2)
+sys.exit(1)
+PY
+        rc=$?
+        case "$rc" in
+            0) return 0 ;;
+            1) return 1 ;;
+        esac
+    fi
+    # Fallback sin Python o si el helper falló: comparación por cadenas.
+    local src rel target old
     while IFS= read -r -d '' src; do
         rel=${src#"$gen"/}
         target=$PREFIX/$rel
