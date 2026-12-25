@@ -179,16 +179,12 @@ add_tools_payload() { # version
   local version=$1 tmp out name
   tmp=$(mktemp -d "$WORK/tools.XXXXXX")
   name="termux-nix-$version"
-  mkdir -p "$tmp/$name/nix/bin" "$tmp/$name/nix/etc" "$tmp/$name/nix-support"
-  for script in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py termux-nix-env.py; do
-    install -m 755 "$REPO_ROOT/scripts/$script" "$tmp/$name/nix/bin/$script"
-  done
-  install -m 644 "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
-    "$tmp/$name/nix/etc/catalog-metadata.pub.pem"
-  install -m 644 "$REPO_ROOT/scripts/essential.txt" \
-    "$tmp/$name/nix/etc/essential.txt"
-  printf 'pkg=termux-nix\nversion=%s\narch=%s\n' "$version" "$ARCH" \
-    > "$tmp/$name/nix-support/termux-meta"
+  # Lista y contenido del payload en una única fuente (scripts/tools-payload.py)
+  # compartida con la instalación del candidato en dispositivo.
+  python3 "$REPO_ROOT/scripts/tools-payload.py" \
+    --repo-root "$REPO_ROOT" --out "$tmp/$name" \
+    --version "$version" --arch "$ARCH" \
+    || die "falló tools-payload.py"
   out=$(nix-store --add-fixed --recursive sha256 "$tmp/$name")
   rm -rf "$tmp"
   printf '%s\n' "$out"
@@ -227,8 +223,8 @@ echo "== scripts de termux-nix"
 # también como paquete propio instalado: tras cada cambio de perfil,
 # `pkg` resincroniza estos archivos desde su store path (sync_own_tools).
 mkdir -p "$PREFIX/nix/bin"
-for name in termux-nix termux-nix-activate termux-nix-bootstrap nix-bootstrap-init termux-nix-profile-hook termux-nix-reconcile.py termux-nix-maint-compat.py termux-nix-closure.py termux-nix-env.py; do
-  install -m 755 "$REPO_ROOT/scripts/$name" "$PREFIX/nix/bin/$name"
+for src in "$tools_store_path"/nix/bin/*; do
+  install -m 755 "$src" "$PREFIX/nix/bin/$(basename "$src")"
 done
 
 echo "== activación del cierre en el prefijo"

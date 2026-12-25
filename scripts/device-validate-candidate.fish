@@ -13,27 +13,17 @@ set -g LOGDIR $HOME/termux-nix-validation-$stamp
 mkdir -p $LOGDIR
 set -g FAILS 0
 printf 'logs: %s\n' $LOGDIR
-if not test -d $HOME/.termux-nix-candidate/scripts
+set -g cand_store ''
+if test -f $HOME/.termux-nix-candidate-store
+    set cand_store (string trim -- (cat $HOME/.termux-nix-candidate-store))
+end
+if test -z "$cand_store"; or not test -d "$cand_store/nix/bin"
     printf 'FAIL: ejecuta antes device-candidate-install.sh SRC_DIR\n'
     exit 2
 end
 
 function _ms --argument-names t0 t1
     math --scale=0 "($t1 - $t0) / 1000000"
-end
-
-# sync_own_tools restaura los scripts del paquete estable tras cada cambio de
-# perfil; re-aplicar el candidato antes de cada operación pkg mantiene la
-# validación sobre el motor candidato sin tocar el store.
-function _resync
-    set -l bindir $HOME/.termux-nix-candidate/scripts
-    if not test -d $bindir
-        return 1
-    end
-    for f in $bindir/*
-        cp -p $f $prefix/nix/bin/(basename $f)
-    end
-    return 0
 end
 
 function _check --argument-names name pattern
@@ -136,7 +126,6 @@ _check openssl_sha256 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f
 
 # --- pkg ins alias (sin argumentos: no instala ni toca el perfil) ---
 set alias_log $LOGDIR/pkg_ins_alias.log
-_resync
 timeout 20 $prefix/bin/pkg ins >$alias_log 2>&1
 set arc $status
 if grep -q 'nada que instalar' $alias_log; and not grep -q 'comando pkg desconocido: ins' $alias_log
@@ -160,13 +149,10 @@ _timed indep_remove nix profile remove --profile $indep hello
 _timed indep_rollback nix profile rollback --profile $indep
 rm -rf $indep $indep-*-link $indep.lock
 
-_resync
 _timed main_remove_hello $prefix/bin/pkg remove hello
 cp $state/activation.tsv $LOGDIR/journal-after-remove.tsv
-_resync
 _timed main_rollback_hello $prefix/bin/pkg rollback
 cp $state/activation.tsv $LOGDIR/journal-after-rollback.tsv
-_resync
 _timed main_noop $prefix/nix/bin/termux-nix activate
 cp $state/activation.tsv $LOGDIR/journal-after-noop.tsv
 
@@ -184,17 +170,23 @@ end > $LOGDIR/journal-stats.log 2>&1
 wc -l $LOGDIR/journal-before.tsv $LOGDIR/journal-after-remove.tsv $LOGDIR/journal-after-rollback.tsv $LOGDIR/journal-after-noop.tsv > $LOGDIR/journal-delta.log 2>&1
 printf 'JOURNAL %s\n' (tr '\n' ';' < $LOGDIR/journal-delta.log)
 
+# --- Verificar que sync_own_tools conserva el payload del candidato ---
+if test -f "$cand_store/nix/bin/termux-nix-activate"; and cmp -s $prefix/nix/bin/termux-nix-activate $cand_store/nix/bin/termux-nix-activate; and cmp -s $prefix/nix/bin/termux-nix $cand_store/nix/bin/termux-nix
+    printf 'PASS own_tools_payload\n'
+else
+    set FAILS (math $FAILS + 1)
+    printf 'FAIL own_tools_payload cand=%s\n' "$cand_store"
+end
+
 # --- Restaurar/verificar estado del perfil principal ---
 nix profile list --profile $prof --json > $LOGDIR/profile-after.json 2>/dev/null
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(sorted(d["elements"].keys())))' $LOGDIR/profile-after.json > $LOGDIR/profile-after.names
 if grep -qx 'hello' $LOGDIR/profile-before.names
     if not grep -qx 'hello' $LOGDIR/profile-after.names
-        _resync
         timeout 120 $prefix/bin/pkg ins hello >>$LOGDIR/restore.log 2>&1
     end
 else
     if grep -qx 'hello' $LOGDIR/profile-after.names
-        _resync
         timeout 120 $prefix/bin/pkg remove hello >>$LOGDIR/restore.log 2>&1
     end
 end
