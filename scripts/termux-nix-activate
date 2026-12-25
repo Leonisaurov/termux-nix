@@ -270,45 +270,97 @@ def realpath_f(path):
 _RP_DIRS = {}
 
 
-def realpath_fast(path, dcache=None):
-    """realpath_f cacheando la resolución de directorios: en perfiles Nix
-    miles de enlaces cuelgan del mismo directorio de paquete."""
+def _dir_real(path, dcache):
+    """Realpath de un directorio existente, cacheado (o None si no existe)."""
+    if not path:
+        return path
+    if path == '/':
+        return path
+    key = ('d', path)
+    if key in dcache:
+        return dcache[key]
+    rp = realpath_f(path)
+    if rp is None or not os.path.isdir(rp):
+        rp = None
+    dcache[key] = rp
+    return rp
+
+
+def realpath_fast(path, dcache=None, lcache=None):
+    """realpath_f cacheando directorios y rutas: en perfiles Nix miles de
+    enlaces cuelgan del mismo directorio de paquete y las fases delta
+    consultan las mismas rutas varias veces. lcache (opcional) cachea además
+    el destino de symlinks; solo debe usarse cuando esos destinos son
+    inmutables durante la fase (generación/store)."""
     if not path:
         return None
     if dcache is None:
         dcache = _RP_DIRS
-    cur = path if os.path.isabs(path) else os.path.abspath(path)
+    pkey = ('p', path)
+    if pkey in dcache:
+        return dcache[pkey]
+    sep = b'/' if isinstance(path, bytes) else '/'
+    cur = path if path.startswith(sep) else os.path.abspath(path)
     for _ in range(40):
+        if lcache is not None:
+            lkey = ('l', cur)
+            if lkey in lcache:
+                res = lcache[lkey]
+                dcache[pkey] = res
+                return res
         try:
-            st = os.lstat(cur)
-        except (FileNotFoundError, OSError):
-            return realpath_f(path)
-        parent = os.path.dirname(cur)
-        base = os.path.basename(cur)
-        if stat.S_ISLNK(st.st_mode):
-            try:
-                link = os.readlink(cur)
-            except OSError:
-                return realpath_f(path)
-            if os.path.isabs(link):
-                cur = os.path.normpath(link)
+            link = os.readlink(cur)
+        except OSError as e:
+            if e.errno not in (errno.EINVAL, errno.ENOENT, errno.ENOTDIR):
+                res = realpath_f(path)
+                dcache[pkey] = res
+                return res
+            i = cur.rfind(sep)
+            if i > 0:
+                parent, base = cur[:i], cur[i + 1:]
+            elif i == 0:
+                parent, base = sep, cur[1:]
             else:
-                rp = dcache.get(parent)
+                parent, base = '', cur
+            if parent:
+                rp = _dir_real(parent, dcache)
                 if rp is None:
-                    rp = realpath_f(parent) if parent else parent
-                    dcache[parent] = rp
-                if rp is None:
-                    return realpath_f(path)
-                cur = os.path.normpath(os.path.join(rp, link))
-            continue
-        rp = dcache.get(parent)
-        if rp is None:
-            rp = realpath_f(parent) if parent else parent
-            dcache[parent] = rp
-        if rp is None:
-            return realpath_f(path)
-        return os.path.join(rp, base) if base else rp
-    return realpath_f(path)
+                    res = realpath_f(path)
+                elif base:
+                    res = (rp + base) if rp == sep else (rp + sep + base)
+                else:
+                    res = rp
+            else:
+                res = base
+            dcache[pkey] = res
+            if lcache is not None:
+                lcache[('l', cur)] = res
+            return res
+        if link.startswith(sep):
+            cur = os.path.normpath(link)
+        else:
+            i = cur.rfind(sep)
+            if i > 0:
+                parent = cur[:i]
+            elif i == 0:
+                parent = sep
+            else:
+                parent = ''
+            rp = _dir_real(parent, dcache) if parent else parent
+            if rp is None:
+                res = realpath_f(path)
+                dcache[pkey] = res
+                return res
+            if rp == sep:
+                cur = rp + link
+            elif rp:
+                cur = rp + sep + link
+            else:
+                cur = link
+            cur = os.path.normpath(cur)
+    res = realpath_f(path)
+    dcache[pkey] = res
+    return res
 
 
 def cstore_of(store):
@@ -321,17 +373,19 @@ def in_store_path(path, store, cstore):
     return path.startswith(store + '/') or path.startswith(cstore + '/')
 
 
-def canonical_source(source, store, cstore, dcache=None):
+def canonical_source(source, store, cstore, dcache=None, lcache=None):
     """(canon, real, is_real_store): enlaces nuevos apuntan al fichero real
     del store cuando la generación solo lo expone con un symlink."""
-    real = realpath_fast(source, dcache)
+    lc = lcache if (lcache is not None
+                    and in_store_path(source, store, cstore)) else None
+    real = realpath_fast(source, dcache, lc)
     if real is not None and in_store_path(real, store, cstore):
         return real, real, True
     return source, real, False
 
 
 def link_is_equivalent(path, canon, canon_real, canon_store, store, cstore,
-                       dcache=None):
+                       dcache=None, lcache=None):
     if not path:
         return False
     if path == canon:
@@ -340,7 +394,15 @@ def link_is_equivalent(path, canon, canon_real, canon_store, store, cstore,
         return False
     if not in_store_path(path, store, cstore):
         return False
-    rp = realpath_fast(path, dcache)
+    # Atajo: enlace directo al fichero real (sin más saltos).
+    if lcache is not None:
+        try:
+            direct = os.readlink(path)
+        except OSError:
+            direct = None
+        if direct == canon_real:
+            return True
+    rp = realpath_fast(path, dcache, lcache)
     return rp is not None and rp == canon_real
 
 
@@ -376,8 +438,8 @@ def is_s2_pkg(pdir):
     return res
 
 
-def source_is_s2(source, store, cstore):
-    real = realpath_fast(source)
+def source_is_s2(source, store, cstore, dcache=None, lcache=None):
+    real = realpath_fast(source, dcache, lcache)
     if real is None:
         return False
     pkg = pkg_dir(real, '', store, cstore)
@@ -739,7 +801,7 @@ def mode_link_delta(argv):
             if rel.startswith('nix-support/control/'):
                 continue
             canon, canon_real, canon_store = canonical_source(
-                source, store, ctx.cstore, ctx.rp_cache)
+                source, store, ctx.cstore, ctx.rp_cache, ctx.rp_cache)
             if canon_real is not None:
                 pkg = pkg_dir(canon_real, '', store, ctx.cstore)
                 if pkg and is_s2_pkg(pkg):
@@ -754,22 +816,25 @@ def mode_link_delta(argv):
                 target = prefix + '/' + rel
                 cur = None
                 try:
-                    if os.path.islink(target):
-                        cur = os.readlink(target)
+                    cur = os.readlink(target)
                 except OSError:
                     cur = None
                 if ctx.is_protected(target):
                     continue
                 if cur is not None and link_is_equivalent(
                         cur, canon, canon_real, canon_store,
-                        ctx.store, ctx.cstore, ctx.rp_cache):
+                        ctx.store, ctx.cstore, ctx.rp_cache, ctx.rp_cache):
                     # El destino ya resuelve al mismo fichero real de B
                     # (canónico o ruta de generación antigua equivalente).
                     if old == canon and not backup:
                         continue
+                    if not backup and old == cur:
+                        # Mismo camino que cur, ya verificado equivalente.
+                        continue
                     if not backup and link_is_equivalent(
                             old, canon, canon_real, canon_store,
-                            ctx.store, ctx.cstore, ctx.rp_cache):
+                            ctx.store, ctx.cstore, ctx.rp_cache,
+                            ctx.rp_cache):
                         # Entrada legacy equivalente: ni FS ni journal.
                         continue
                     # El journal no refleja B (interrupción previa o backup):
@@ -865,19 +930,8 @@ def rel_from_gen(source, dir_):
 
 
 def _realpath_cached(source, cache):
-    if cache is not None:
-        try:
-            link = os.readlink(source)
-        except OSError:
-            link = None
-        if link is not None and link.startswith('/'):
-            if link in cache:
-                return cache[link]
-            real = realpath_fast(source)
-            if real is not None:
-                cache[link] = real
-            return real
-    return realpath_fast(source)
+    # cache es dcache+lcache: las fuentes de generación son inmutables.
+    return realpath_fast(source, cache, cache)
 
 
 def gen_target_lines(dir_, store, cstore, sources, rp_cache=None):
@@ -1001,19 +1055,19 @@ def mode_delta_plan(argv):
     # delta-plan prefix generation upgrade_from store ctx
     prefix, generation, upgrade_from, store, ctx = argv[0:5]
     cstore = cstore_of(store)
+    rp_cache = {}
     files = []
     for source in iter_gen_files(generation):
         rel = rel_from_gen(source, generation)
         if rel.startswith('nix-support/control/'):
             continue
-        if source_is_s2(source, store, cstore):
+        if source_is_s2(source, store, cstore, rp_cache, rp_cache):
             continue
         files.append(source)
     b_set = set(rel_from_gen(source, generation) for source in files)
     with open(ctx + '.files', 'wb') as f:
         for source in files:
             f.write(os.fsencode(source) + b'\0')
-    rp_cache = {}
     old_lines = sorted(set(gen_target_lines(
         upgrade_from, store, cstore, iter_gen_files(upgrade_from), rp_cache)))
     new_lines = sorted(set(gen_target_lines(
@@ -1495,6 +1549,129 @@ def mode_diff_run(argv):
                   os.fsencode(argv[3]), os.fsencode(argv[4]))
 
 
+def _replace_symlink_b(source, target):
+    d = os.path.dirname(target)
+    pid = os.getpid()
+    tmp = None
+    for i in range(1000):
+        cand = d + b'/.termux-nix-activate.%d.%d' % (pid, i)
+        try:
+            os.symlink(source, cand)
+            tmp = cand
+            break
+        except FileExistsError:
+            continue
+    if tmp is None:
+        raise OSError('no se pudo crear symlink temporal')
+    try:
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def mode_rollback_simple(argv):
+    # Atajo Python para journals con records simples (present/collision/dir/
+    # symlink/relink/unlink). Devuelve 3 sin mutar nada si hay cualquier
+    # record complejo o un padre symlink (materialize_parents), para que el
+    # bucle bash existente haga la restauración exacta.
+    prefix = os.fsencode(argv[0])
+    journal = os.fsencode(argv[1])
+    pre = prefix + b'/'
+    try:
+        with open(journal, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return 3
+    lines = data.split(b'\n')
+    if lines and lines[-1] == b'':
+        lines.pop()
+    if not lines or lines[0] != b'kind\tpath\tsource\tsha256\tbackup':
+        return 3
+    simple = (b'present', b'collision', b'dir', b'symlink', b'relink',
+              b'unlink')
+    header = lines[0]
+    parsed = []
+    parent_cache = {}
+    for line in lines[1:]:
+        if line == header:
+            continue
+        if not line:
+            return 3
+        fields = line.split(b'\t')
+        if len(fields) != 5:
+            return 3
+        kind, path, source, _sha, backup = fields
+        if kind not in simple:
+            return 3
+        if (path.startswith(b'b64:') or source.startswith(b'b64:')
+                or backup.startswith(b'b64:')):
+            return 3
+        if kind in (b'symlink', b'relink', b'unlink'):
+            # Emula el chequeo de materialize_parents: si algún directorio
+            # padre es symlink, el fallback bash materializa y registra.
+            if path.startswith(pre):
+                rel = path[len(pre):]
+                parts = rel.split(b'/')
+                cur = prefix
+                for part in parts[:-1]:
+                    if not part:
+                        continue
+                    cur = cur + b'/' + part
+                    if cur in parent_cache:
+                        if parent_cache[cur]:
+                            return 3
+                        continue
+                    is_link = os.path.islink(cur)
+                    parent_cache[cur] = is_link
+                    if is_link:
+                        return 3
+        parsed.append((kind, path, source, backup))
+
+    for kind, path, source, backup in reversed(parsed):
+        if kind == b'present' or kind == b'collision':
+            continue
+        if kind == b'dir':
+            try:
+                os.rmdir(path)
+            except OSError:
+                pass
+            continue
+        if kind == b'symlink':
+            cur = readlink_safe(path)
+            if cur is not None and cur == source:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+            else:
+                sys.stderr.buffer.write(
+                    b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
+                    + path + b'\n')
+            continue
+        if kind == b'unlink':
+            if not os.path.lexists(path):
+                os.symlink(source, path)
+            else:
+                sys.stderr.buffer.write(
+                    b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
+                    + path + b'\n')
+            continue
+        if kind == b'relink':
+            cur = readlink_safe(path)
+            if cur is not None and cur == source:
+                _replace_symlink_b(backup, path)
+            else:
+                sys.stderr.buffer.write(
+                    b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
+                    + path + b'\n')
+            continue
+    return 0
+
+
 def mode_compact(argv):
     # compact journal: conserva la última aparición de cada path en su orden
     # original (misma semántica que el bucle bash de compact_journal).
@@ -1571,6 +1748,8 @@ def main():
         mode_diff_run(argv)
     elif mode == 'compact':
         mode_compact(argv)
+    elif mode == 'rollback-simple':
+        sys.exit(mode_rollback_simple(argv))
     else:
         raise SystemExit('modo desconocido: %s' % mode)
 
@@ -3973,6 +4152,16 @@ rollback_file() { # file
     local i kind path source sha backup
     [ -f "$file" ] || die "no existe el journal: $file"
     fault_point before-rollback
+    if [ -n "$PY_HELPER" ] && [ -z "$FAULT_AT" ]; then
+        local prc=0
+        "$PYTHON3" -I -B "$PY_HELPER" rollback-simple "$PREFIX" "$file" \
+            || prc=$?
+        if [ "$prc" -eq 0 ]; then
+            rm -f "$file"
+            return 0
+        fi
+        [ "$prc" -eq 3 ] || return "$prc"
+    fi
     mapfile -t lines < "$file"
     # Paths desviados en este journal: su rollback ya restaura el dir
     # real; el record materialized anterior no debe volver a tocarlo
@@ -4285,9 +4474,6 @@ early_noop_attempt() {
         LD_LIBRARY_PATH=$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
     fi
     export LD_LIBRARY_PATH
-    if ! "$cand" -c 'import os; os.path.realpath("/", strict=True)' >/dev/null 2>&1; then
-        return 1
-    fi
     py=$cand
     local store=${STORE:-$PREFIX/nix/store}
     local rc=0 t0=0 ms
@@ -4295,6 +4481,7 @@ early_noop_attempt() {
     if "$py" -I -B - "$PREFIX" "$GENERATION" "$JOURNAL" "$store" \
             "$ON_COLLISION" "${PROTECTED[@]}" <<'PYNOOP'
 import base64
+import errno
 import hashlib
 import os
 import stat
@@ -4329,43 +4516,90 @@ def realpath_f(path):
 RP_DIRS = {}
 
 
-def realpath_fast(path, dcache=None):
+def _dir_real(path, dcache):
+    if not path:
+        return path
+    if path == b'/':
+        return path
+    key = (b'd', path)
+    if key in dcache:
+        return dcache[key]
+    rp = realpath_f(path)
+    if rp is None or not os.path.isdir(rp):
+        rp = None
+    dcache[key] = rp
+    return rp
+
+
+def realpath_fast(path, dcache=None, lcache=None):
     if not path:
         return None
     if dcache is None:
         dcache = RP_DIRS
-    cur = path if os.path.isabs(path) else os.path.abspath(path)
+    pkey = (b'p', path)
+    if pkey in dcache:
+        return dcache[pkey]
+    cur = path if path.startswith(b'/') else os.path.abspath(path)
     for _ in range(40):
+        if lcache is not None:
+            lkey = (b'l', cur)
+            if lkey in lcache:
+                res = lcache[lkey]
+                dcache[pkey] = res
+                return res
         try:
-            st = os.lstat(cur)
-        except (FileNotFoundError, OSError):
-            return realpath_f(path)
-        parent = os.path.dirname(cur)
-        base = os.path.basename(cur)
-        if stat.S_ISLNK(st.st_mode):
-            try:
-                link = os.readlink(cur)
-            except OSError:
-                return realpath_f(path)
-            if os.path.isabs(link):
-                cur = os.path.normpath(link)
+            link = os.readlink(cur)
+        except OSError as e:
+            if e.errno not in (errno.EINVAL, errno.ENOENT, errno.ENOTDIR):
+                res = realpath_f(path)
+                dcache[pkey] = res
+                return res
+            i = cur.rfind(b'/')
+            if i > 0:
+                parent, base = cur[:i], cur[i + 1:]
+            elif i == 0:
+                parent, base = b'/', cur[1:]
             else:
-                rp = dcache.get(parent)
+                parent, base = b'', cur
+            if parent:
+                rp = _dir_real(parent, dcache)
                 if rp is None:
-                    rp = realpath_f(parent) if parent else parent
-                    dcache[parent] = rp
-                if rp is None:
-                    return realpath_f(path)
-                cur = os.path.normpath(os.path.join(rp, link))
-            continue
-        rp = dcache.get(parent)
-        if rp is None:
-            rp = realpath_f(parent) if parent else parent
-            dcache[parent] = rp
-        if rp is None:
-            return realpath_f(path)
-        return os.path.join(rp, base) if base else rp
-    return realpath_f(path)
+                    res = realpath_f(path)
+                elif base:
+                    res = (rp + base) if rp == b'/' else (rp + b'/' + base)
+                else:
+                    res = rp
+            else:
+                res = base
+            dcache[pkey] = res
+            if lcache is not None:
+                lcache[(b'l', cur)] = res
+            return res
+        if link.startswith(b'/'):
+            cur = os.path.normpath(link)
+        else:
+            i = cur.rfind(b'/')
+            if i > 0:
+                parent = cur[:i]
+            elif i == 0:
+                parent = b'/'
+            else:
+                parent = b''
+            rp = _dir_real(parent, dcache) if parent else parent
+            if rp is None:
+                res = realpath_f(path)
+                dcache[pkey] = res
+                return res
+            if rp == b'/':
+                cur = rp + link
+            elif rp:
+                cur = rp + b'/' + link
+            else:
+                cur = link
+            cur = os.path.normpath(cur)
+    res = realpath_f(path)
+    dcache[pkey] = res
+    return res
 
 
 def hash_file(path):
@@ -4526,7 +4760,7 @@ try:
                             or p.startswith(store_real + b'/'))
 
     def canon_of(source):
-        real = realpath_fast(source)
+        real = realpath_fast(source, RP_DIRS, RP_DIRS)
         if real is not None and in_store_b(real):
             return real, real, True
         return source, real, False
@@ -4542,7 +4776,7 @@ try:
             return True
         if not jsrc.startswith(b'/') or not in_store_b(jsrc):
             return False
-        rj = realpath_fast(jsrc)
+        rj = realpath_fast(jsrc, RP_DIRS, RP_DIRS)
         return rj is not None and rj == sreal
 
     def target_matches(cur, source, canon, sreal, canon_store):
@@ -4556,7 +4790,7 @@ try:
             return True
         if not cur.startswith(b'/') or not in_store_b(cur):
             return False
-        rc = realpath_fast(cur)
+        rc = realpath_fast(cur, RP_DIRS, RP_DIRS)
         return rc is not None and rc == sreal
 
     def is_protected(target):
@@ -4636,13 +4870,15 @@ try:
             # existiendo y no es un enlace a otro sitio; es un no-op.
             if not os.path.lexists(target):
                 fail()
-            if os.path.islink(target):
-                try:
-                    cur = os.readlink(target)
-                except OSError:
-                    fail()
+            try:
+                cur = os.readlink(target)
+            except OSError:
+                cur = None
+            if cur is not None:
                 if not target_matches(cur, source, canon, sreal, canon_store):
                     fail()
+            elif os.path.islink(target):
+                fail()
             continue
         if state.get(rel) != b'link' or not src_matches(
                 srcs.get(rel), source, canon, sreal, canon_store):
@@ -4651,11 +4887,11 @@ try:
                     'timing: noop_mismatch rel=%r state=%r src=%r source=%r\n'
                     % (rel, state.get(rel), srcs.get(rel), source))
             fail()
-        if os.path.islink(target):
-            try:
-                cur = os.readlink(target)
-            except OSError:
-                fail()
+        try:
+            cur = os.readlink(target)
+        except OSError:
+            cur = None
+        if cur is not None:
             if target_matches(cur, source, canon, sreal, canon_store):
                 continue
             if bks.get(rel):
@@ -4666,6 +4902,9 @@ try:
         elif os.path.lexists(target):
             # Fichero/directorio en el sitio del enlace: colisión, no se toca
             # aquí; el camino completo aplica --on-collision y conserva.
+            fail()
+        elif os.path.islink(target):
+            # El enlace existe pero readlink falló (p.ej. permisos).
             fail()
         else:
             if bks.get(rel):
