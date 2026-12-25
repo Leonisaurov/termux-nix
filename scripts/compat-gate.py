@@ -6,18 +6,25 @@ Comprueba, sin descargar el catálogo ni reconstruir paquetes:
 - wrappers reparados: ejecutable en store, LD_LIBRARY_PATH/LD_PRELOAD/VIMRUNTIME,
   LUA_PATH/LUA_CPATH y descubrimiento de parsers Tree-sitter del cierre;
 - mapeo de apps (openssl -> openssl-tool) y validez de mainProgramPath para
-  paquetes cuyo output ya está en el store (metadatos + artefactos cacheados);
-- activación incremental/rollback/protección con un fixture temporal pequeño;
-- alias `pkg ins` y rutas protegidas (`--protect .../etc/nix`, NIX_ROOT, etc.).
+  paquetes cuyo output ya está en el store (metadatos + artefactos cacheados),
+  incluyendo overrides de paquetes divididos;
+- activación incremental/no-op/rollback/protección con un fixture temporal
+  pequeño (journal proporcional a los cambios reales);
+- alias `pkg ins` y rutas protegidas (`--protect .../etc/nix`, NIX_ROOT, etc.);
+- packaging: scripts requeridos presentes en la fuente única del payload
+  (`scripts/tools-payload.py`, importado si existe) y `sync_own_tools` sin
+  rutas de copia obsoletas.
 
 Uso:
   scripts/compat-gate.py --catalog CATALOG.json [--store DIR] [--prefix DIR]
                          [--vim-repair DIR] [--neovim-repair DIR]
                          [--engine FILE] [--termux-nix-script FILE]
+                         [--tools-payload FILE]
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -33,6 +40,14 @@ DEFAULT_PREFIX = Path("/data/data/com.termux/files/usr")
 STORE_SUFFIX = "nix/store"
 APP_NAMES = ["hello", "ripgrep", "vim", "neovim", "python", "git", "fish",
              "nano", "curl", "7zip", "bash", "coreutils", "openssl"]
+# Scripts de entrada del ecosistema termux-nix que el payload de producción
+# debe distribuir; los helpers .py se descubren referenciándolos en estos
+# scripts (sin duplicar aquí la lista PAYLOAD_BIN de tools-payload.py).
+PAYLOAD_ENTRYPOINTS = (
+    "termux-nix", "termux-nix-activate", "termux-nix-bootstrap",
+    "nix-bootstrap-init", "termux-nix-profile-hook",
+)
+PAYLOAD_HELPER_RE = re.compile(r"\b(termux-nix-[A-Za-z0-9_.-]+\.py)\b")
 
 
 class Gate:
@@ -64,6 +79,13 @@ class Gate:
     def packages(self):
         return self.catalog.get("packages") or {}
 
+    @staticmethod
+    def valid_rel_path(rel):
+        if not isinstance(rel, str) or not rel:
+            return False
+        p = Path(rel)
+        return not p.is_absolute() and ".." not in p.parts
+
     def check_catalog_and_apps(self):
         errs = []
         pkgs = self.packages()
@@ -79,6 +101,31 @@ class Gate:
         tool_meta = pkgs.get("openssl-tool", {}).get("meta") or {}
         if tool_meta.get("mainProgramPath") != "bin/openssl":
             errs.append("openssl-tool sin mainProgramPath bin/openssl")
+        # Overrides de paquetes divididos: destino y ruta ejecutable válidos.
+        for app, ov in overrides.items():
+            if not isinstance(ov, dict):
+                errs.append(f"appOverrides.{app} no es un objeto")
+                continue
+            target = ov.get("package")
+            if target not in pkgs:
+                errs.append(f"override {app}: paquete destino ausente {target}")
+                continue
+            rel = ov.get("path")
+            if not self.valid_rel_path(rel):
+                errs.append(f"override {app}: ruta ejecutable inválida {rel!r}")
+                continue
+            meta = pkgs[target].get("meta") or {}
+            meta_path = meta.get("mainProgramPath")
+            if meta_path and meta_path != rel:
+                errs.append(
+                    f"override {app}: path {rel} difiere de mainProgramPath {meta_path}")
+            out = self.local_out(pkgs[target].get("outPath", ""))
+            if out.exists():
+                exe = out / rel
+                if not exe.is_file():
+                    errs.append(f"override {app}: {out}/{rel} no es ejecutable real")
+                elif not os.access(exe, os.X_OK):
+                    errs.append(f"override {app}: {out}/{rel} sin permiso de ejecución")
         # Apps conocidas: el paquete destino debe existir y tener ruta.
         for app in APP_NAMES:
             if app not in pkgs:
@@ -93,10 +140,12 @@ class Gate:
             if not rel:
                 errs.append(f"app {app}: sin executable path")
                 continue
-            if ov or app == "openssl":
-                out = self.local_out(pkgs[target].get("outPath", ""))
-                if out.exists() and not (out / rel).exists():
-                    errs.append(f"app {app}: {out}/{rel} no existe")
+            if not self.valid_rel_path(rel):
+                errs.append(f"app {app}: executable path inválido {rel!r}")
+                continue
+            out = self.local_out(pkgs[target].get("outPath", ""))
+            if out.exists() and not (out / rel).is_file():
+                errs.append(f"app {app}: {out}/{rel} no existe o no es fichero")
         # Metadatos mainProgramPath para outputs ya cacheados (sin descargar).
         invalid = []
         for name, entry in pkgs.items():
@@ -106,10 +155,13 @@ class Gate:
             mp = meta.get("mainProgramPath")
             if not mp:
                 continue
+            if not self.valid_rel_path(mp):
+                invalid.append(f"{name}->{mp}(ruta inválida)")
+                continue
             out = self.local_out(entry.get("outPath", ""))
             if not out.exists():
                 continue
-            if not (out / mp).exists():
+            if not (out / mp).is_file():
                 invalid.append(f"{name}->{mp}")
         if invalid:
             errs.append("mainProgramPath inválidos en store: " + ", ".join(invalid[:8]))
@@ -134,8 +186,19 @@ class Gate:
             if base.exists() and not (base / exe).exists():
                 errs.append(f"{name}: falta {exe} en output base")
         neovim_rep = ((pkgs.get("neovim") or {}).get("meta") or {}).get("repair") or {}
-        if not neovim_rep.get("preloadPackage"):
+        preload_pkg = neovim_rep.get("preloadPackage")
+        if not preload_pkg:
             errs.append("neovim sin preloadPackage (LuaJIT)")
+        else:
+            entry_pl = pkgs.get(preload_pkg)
+            if not isinstance(entry_pl, dict):
+                errs.append(f"neovim: preloadPackage {preload_pkg} ausente del catálogo")
+            else:
+                preload_path = neovim_rep.get("preloadPath") or "lib/libluajit.so"
+                out_pl = self.local_out(entry_pl.get("outPath", ""))
+                if out_pl.exists() and not (out_pl / preload_path).is_file():
+                    errs.append(
+                        f"neovim: preloadPackage sin {preload_path} en output")
         if not neovim_rep.get("parserDir"):
             errs.append("neovim sin parserDir Tree-sitter")
         if not neovim_rep.get("luaVersion"):
@@ -151,6 +214,13 @@ class Gate:
         cands = sorted(p for p in self.store.glob(pat)
                        if (p / "bin").is_dir())
         return cands[-1] if cands else None
+
+    def in_closure(self, path, root):
+        real = os.path.realpath(path)
+        for base in (str(root), str(self.store)):
+            if real == base or real.startswith(base + "/"):
+                return True
+        return False
 
     def check_wrapper(self, name, root, exe_rel):
         errs = []
@@ -168,10 +238,15 @@ class Gate:
             target = Path(m.group(1))
             if not target.is_absolute() or str(root) not in str(target):
                 errs.append(f"{name}: exec fuera de {root}: {target}")
-            elif target.name != Path(exe_rel).name or not target.exists():
+            elif target.name != Path(exe_rel).name or not target.is_file():
                 errs.append(f"{name}: ejecutable real ausente: {target}")
+            elif not os.access(target, os.X_OK):
+                errs.append(f"{name}: ejecutable real sin permiso +x: {target}")
+            elif not self.in_closure(target, root):
+                errs.append(f"{name}: ejecutable real fuera del cierre: {target}")
             if "/libexec/" in str(target) and not str(target).startswith(str(root)):
                 errs.append(f"{name}: exec apunta a prefijo mutable")
+        lib_dirs = []
         for line in text.splitlines():
             if line.startswith("export LD_LIBRARY_PATH="):
                 val = line.split("=", 1)[1].strip().strip('"')
@@ -187,13 +262,24 @@ class Gate:
                         errs.append(f"{name}: LD_LIBRARY_PATH fuera del cierre: {d}")
                     if not Path(d).is_dir():
                         errs.append(f"{name}: LD_LIBRARY_PATH no existe: {d}")
+                    else:
+                        lib_dirs.append(Path(d))
             if line.startswith("export LD_PRELOAD="):
                 val = line.split("=", 1)[1].strip().strip('"')
                 val = val.replace("${LD_PRELOAD:+:$LD_PRELOAD}", "")
                 if val.endswith("$LD_PRELOAD"):
                     val = val[:-len("$LD_PRELOAD")]
-                if val and not Path(val).exists():
-                    errs.append(f"{name}: LD_PRELOAD no existe: {val}")
+                val = val.rstrip(":")
+                if not val:
+                    errs.append(f"{name}: LD_PRELOAD vacío")
+                elif not Path(os.path.realpath(val)).is_file():
+                    errs.append(f"{name}: LD_PRELOAD no resuelve a fichero: {val}")
+                elif not self.in_closure(val, root):
+                    errs.append(f"{name}: LD_PRELOAD fuera del cierre: {val}")
+        if lib_dirs and not any(
+                p.name.startswith(("lib", ".so")) or ".so" in p.name
+                for d in lib_dirs for p in d.iterdir()):
+            errs.append(f"{name}: LD_LIBRARY_PATH sin librerías compartidas")
         if name == "neovim":
             if "VIMRUNTIME=" not in text:
                 errs.append("neovim: falta VIMRUNTIME")
@@ -202,6 +288,8 @@ class Gate:
                     rt = line.split("=", 1)[1].strip().strip('"')
                     if not Path(rt).is_dir():
                         errs.append(f"neovim: VIMRUNTIME no existe: {rt}")
+                    elif not self.in_closure(rt, root):
+                        errs.append(f"neovim: VIMRUNTIME fuera del cierre: {rt}")
                     else:
                         for parser in ("c.so", "lua.so"):
                             p = Path(rt) / "parser" / parser
@@ -209,16 +297,26 @@ class Gate:
                                 errs.append(f"neovim: parser {parser} ausente")
                             elif not Path(os.path.realpath(p)).is_file():
                                 errs.append(f"neovim: parser {parser} colgante")
+                            elif not self.in_closure(p, root):
+                                errs.append(
+                                    f"neovim: parser {parser} fuera del cierre")
                 if line.startswith("export LUA_CPATH="):
                     cp = line.split("=", 1)[1].strip().strip('"')
                     d = Path(cp.split("?", 1)[0])
-                    if not (d / "lpeg.so").exists():
+                    lpeg = d / "lpeg.so"
+                    if not lpeg.exists():
                         errs.append(f"neovim: LUA_CPATH sin lpeg.so en {d}")
+                    elif not Path(os.path.realpath(lpeg)).is_file():
+                        errs.append(f"neovim: lpeg.so colgante en {d}")
+                    elif not self.in_closure(lpeg, root):
+                        errs.append(f"neovim: lpeg.so fuera del cierre en {d}")
                 if line.startswith("export LUA_PATH="):
                     lp = line.split("=", 1)[1].strip().strip('"')
                     d = Path(lp.split("?", 1)[0])
                     if not d.is_dir():
                         errs.append(f"neovim: LUA_PATH dir inexistente {d}")
+                    elif "?.lua" not in lp:
+                        errs.append("neovim: LUA_PATH no busca módulos ?.lua")
         return errs
 
     def check_editors_wrappers(self):
@@ -290,6 +388,8 @@ class Gate:
             pkg_b = store / ("b" * 32 + "-pkg-b")
             (pkg_b / "bin").mkdir(parents=True)
             (pkg_b / "bin/remove-me").write_text("#!/bin/sh\necho b\n")
+            (pkg_b / "bin/new-tool").write_text("#!/bin/sh\necho new\n")
+            (pkg_a / "bin/protected").write_text("PKG\n")
 
             gen_a = store / ("1" * 32 + "-profile-a")
             gen_b = store / ("2" * 32 + "-profile-b")
@@ -297,10 +397,26 @@ class Gate:
                 (gen / "bin").mkdir(parents=True)
                 (gen / "bin/tool").symlink_to(pkg_a / "bin/tool")
                 (gen / "bin/keep").symlink_to(pkg_a / "bin/keep")
+                # La generación intenta ocupar la ruta protegida del usuario.
+                (gen / "bin/protected").symlink_to(pkg_a / "bin/protected")
             (gen_a / "bin/remove-me").symlink_to(pkg_b / "bin/remove-me")
+            (gen_b / "bin/new-tool").symlink_to(pkg_b / "bin/new-tool")
 
             protected = prefix / "bin/protected"
             protected.write_text("USER-OWNED\n")
+
+            def snapshot():
+                state = {}
+                for p in sorted((prefix / "bin").iterdir()):
+                    if p.is_symlink():
+                        state[p.name] = ("link", os.readlink(p))
+                    elif p.is_file():
+                        state[p.name] = ("file", p.read_text(errors="replace"))
+                    else:
+                        state[p.name] = ("other",)
+                return state
+
+            baseline = snapshot()
             env = os.environ.copy()
             env["PREFIX"] = str(prefix)
             if not android:
@@ -318,6 +434,20 @@ class Gate:
             if r.returncode != 0:
                 errs.append(f"fresh rc={r.returncode}: {r.stderr.strip()[:120]}")
             else:
+                # No-op: misma generación activa no debe tocar journal ni prefijo.
+                j_before = journal.read_bytes()
+                snap_before = snapshot()
+                r = subprocess.run(
+                    cmd + ["--generation", str(gen_a),
+                           "--upgrade-from", str(gen_a)],
+                    env=env, capture_output=True, text=True)
+                if r.returncode != 0:
+                    errs.append(f"noop rc={r.returncode}: {r.stderr.strip()[:120]}")
+                else:
+                    if journal.read_bytes() != j_before:
+                        errs.append("no-op modificó el journal")
+                    if snapshot() != snap_before:
+                        errs.append("no-op modificó el prefijo")
                 size_before = journal.stat().st_size
                 r = subprocess.run(
                     cmd + ["--generation", str(gen_b),
@@ -328,30 +458,180 @@ class Gate:
                 else:
                     new = journal.read_bytes()[size_before:].decode(
                         errors="replace")
-                    relinks = [l for l in new.splitlines()
+                    new_lines = [l for l in new.splitlines() if "\t" in l]
+                    records = [l for l in new_lines
+                               if not l.startswith("kind\t")]
+                    relinks = [l for l in records
                                if l.startswith("relink\t")
                                and (l.split("\t")[1].endswith("/bin/tool")
                                     or l.split("\t")[1].endswith("/bin/keep"))]
                     if relinks:
                         errs.append(f"relink innecesario de ficheros sin cambios: {len(relinks)}")
+                    changed = {"remove-me", "new-tool"}
+                    record_pairs = [tuple(l.split("\t", 2)[:2])
+                                    for l in records if "\t" in l]
+                    # Las colisiones conservadas (--on-collision keep/protect)
+                    # se registran sin modificar el fichero del usuario.
+                    mutated = [(k, p) for k, p in record_pairs if k != "collision"]
+                    touched = [p for _, p in mutated]
+                    unexpected = [Path(p).name for p in touched
+                                  if Path(p).name not in changed]
+                    if unexpected:
+                        errs.append(
+                            "journal delta incluye rutas sin cambios: "
+                            + ", ".join(sorted(set(unexpected))))
+                    if record_pairs and len(record_pairs) > 4:
+                        errs.append(
+                            f"journal delta desproporcionado: {len(record_pairs)} registros")
                     if (prefix / "bin/remove-me").exists():
                         errs.append("fichero retirado sigue presente")
+                    if not (prefix / "bin/new-tool").exists():
+                        errs.append("fichero nuevo ausente tras delta")
                     if not (prefix / "bin/tool").exists():
                         errs.append("fichero sin cambios ausente")
-                    if protected.read_text() != "USER-OWNED\n":
+                    if protected.is_symlink() or protected.read_text() != "USER-OWNED\n":
                         errs.append("ruta protegida modificada")
+                    if any(Path(p).name == "protected" for p in touched):
+                        errs.append("journal delta muta ruta protegida")
                     r = subprocess.run(
                         ["bash", str(engine), "--prefix", str(prefix),
                          "--journal", str(journal), "--rollback"],
                         env=env, capture_output=True, text=True)
                     if r.returncode != 0:
                         errs.append(f"rollback rc={r.returncode}: {r.stderr.strip()[:120]}")
-                    elif (prefix / "bin/tool").exists() and (
-                            prefix / "bin/tool").is_symlink():
-                        errs.append("rollback no retiró enlace")
-                    elif protected.read_text() != "USER-OWNED\n":
-                        errs.append("rollback tocó ruta protegida")
+                    else:
+                        if snapshot() != baseline:
+                            errs.append("rollback no restauró el estado inicial coherente")
+                        if protected.read_text() != "USER-OWNED\n":
+                            errs.append("rollback tocó ruta protegida")
+                        if journal.exists():
+                            errs.append("rollback dejó journal activo")
         self.check("activation", errs)
+
+    def required_payload_scripts(self):
+        """Scripts de entrada + helpers .py que referencian (sin duplicar PAYLOAD_BIN)."""
+        required = set(PAYLOAD_ENTRYPOINTS)
+        for name in PAYLOAD_ENTRYPOINTS:
+            p = ROOT / "scripts" / name
+            if not p.is_file():
+                continue
+            text = p.read_text(errors="replace")
+            for helper in PAYLOAD_HELPER_RE.findall(text):
+                required.add(helper)
+        # Algunos helpers también pueden referenciar a otros (p. ej. el hook).
+        for helper in list(required):
+            p = ROOT / "scripts" / helper
+            if not p.is_file():
+                continue
+            text = p.read_text(errors="replace")
+            for sub in PAYLOAD_HELPER_RE.findall(text):
+                required.add(sub)
+        return required
+
+    @staticmethod
+    def payload_bin_names(mod):
+        names = set()
+        for item in getattr(mod, "PAYLOAD_BIN", None) or []:
+            if isinstance(item, str):
+                names.add(Path(item).name)
+            elif isinstance(item, (tuple, list)) and item:
+                names.add(Path(str(item[-1])).name)
+            elif isinstance(item, dict):
+                val = item.get("name") or item.get("dest") or item.get("src")
+                if val:
+                    names.add(Path(str(val)).name)
+        return names
+
+    def check_sync_own_tools(self, errs):
+        script = Path(self.args.termux_nix_script)
+        if not script.is_file():
+            errs.append(f"no se encontró script termux-nix: {script}")
+            return
+        text = script.read_text(errors="replace")
+        m = re.search(r'(?ms)^sync_own_tools\(\)\s*\{.*?^\}', text)
+        if not m:
+            errs.append("termux-nix sin función sync_own_tools")
+            return
+        body = m.group(0)
+        if "termux-nix" not in body:
+            errs.append("sync_own_tools no identifica el paquete termux-nix")
+        if "_PROFILE_PATHS" not in body and "profile_installed_paths" not in body:
+            errs.append("sync_own_tools no recorre el perfil")
+        if not re.search(r'"\$p"/nix/bin/\*|\$p/nix/bin/\*', body):
+            errs.append("sync_own_tools no copia desde el path termux-nix del perfil ($p/nix/bin)")
+        if "$NIX_ROOT/bin" not in body:
+            errs.append("sync_own_tools no instala en $NIX_ROOT/bin")
+        stale = []
+        for pat, label in (
+                (r'/data/data/', "ruta absoluta /data/data"),
+                (r'/home/', "ruta absoluta /home"),
+                (r'\bREPO_ROOT\b', "REPO_ROOT"),
+                (r'scripts/termux-nix', "scripts/termux-nix"),
+                (r'/nix/store/[^\s"\']+', "ruta hardcodeada de store"),
+                (r'\$NIX_ROOT/bin/termux-nix["\']', "origen natural en NIX_ROOT")):
+            if re.search(pat, body):
+                stale.append(label)
+        if stale:
+            errs.append("sync_own_tools con ruta de copia obsoleta: "
+                        + ", ".join(stale))
+
+    def check_packaging(self):
+        errs = []
+        tools_payload = Path(self.args.tools_payload)
+        if not tools_payload.is_file():
+            errs.append(
+                f"falta fuente única del payload de producción: {tools_payload}")
+            self.check_sync_own_tools(errs)
+            self.check("packaging", errs)
+            return
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "compat_gate_tools_payload", tools_payload)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+        except (Exception, SystemExit) as exc:
+            errs.append(f"no se pudo importar {tools_payload}: {exc}")
+            self.check_sync_own_tools(errs)
+            self.check("packaging", errs)
+            return
+        if not hasattr(mod, "PAYLOAD_BIN"):
+            errs.append(f"{tools_payload} no expone PAYLOAD_BIN")
+        required = self.required_payload_scripts()
+        names = self.payload_bin_names(mod)
+        missing = sorted(required - names)
+        if missing:
+            errs.append("PAYLOAD_BIN sin scripts requeridos: "
+                        + ", ".join(missing))
+        for script in sorted(required):
+            if not (ROOT / "scripts" / script).is_file():
+                errs.append(f"falta script requerido en scripts/: {script}")
+        # Verifica que el CLI del payload generado incluye esos scripts.
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "payload"
+            out.mkdir()
+            r = subprocess.run(
+                [sys.executable, str(tools_payload),
+                 "--repo-root", str(ROOT), "--out", str(out),
+                 "--version", "gate-test", "--arch", "aarch64"],
+                capture_output=True, text=True)
+            if r.returncode != 0:
+                errs.append(
+                    f"tools-payload build rc={r.returncode}: "
+                    f"{(r.stderr or r.stdout).strip()[:160]}")
+            else:
+                for script in sorted(required):
+                    dest = out / "nix/bin" / script
+                    if not dest.is_file():
+                        errs.append(f"payload generado sin nix/bin/{script}")
+                    elif not os.access(dest, os.X_OK):
+                        errs.append(f"payload nix/bin/{script} no ejecutable")
+                meta = out / "nix-support/termux-meta"
+                if not meta.is_file():
+                    errs.append("payload generado sin nix-support/termux-meta")
+                elif "pkg=termux-nix" not in meta.read_text(errors="replace"):
+                    errs.append("termux-meta del payload sin pkg=termux-nix")
+        self.check_sync_own_tools(errs)
+        self.check("packaging", errs)
 
     def run(self):
         self.check_catalog_and_apps()
@@ -359,6 +639,7 @@ class Gate:
         self.check_editors_wrappers()
         self.check_pkg_and_protection()
         self.activation_selftest()
+        self.check_packaging()
         if self.errors:
             print(f"compat-gate: {len(self.errors)} fallo(s), {self.passed} check(s) OK")
             return 1
@@ -376,6 +657,8 @@ def main():
     ap.add_argument("--neovim-repair", default="")
     ap.add_argument("--engine", default=str(ROOT / "scripts/termux-nix-activate"))
     ap.add_argument("--termux-nix-script", default=str(ROOT / "scripts/termux-nix"))
+    ap.add_argument("--tools-payload",
+                    default=str(ROOT / "scripts/tools-payload.py"))
     args = ap.parse_args()
     if not Path(args.catalog).is_file():
         print(f"compat-gate: falta catálogo: {args.catalog}", file=sys.stderr)
