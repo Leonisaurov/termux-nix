@@ -134,16 +134,16 @@ end
 _check openssl_version "OpenSSL 4.1.1" nix run termux#openssl -- version
 _check openssl_sha256 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" sh -c 'printf abc | nix run termux#openssl -- dgst -sha256'
 
-# --- pkg ins alias (sin instalar si no está en catálogo) ---
+# --- pkg ins alias (sin argumentos: no instala ni toca el perfil) ---
 set alias_log $LOGDIR/pkg_ins_alias.log
 _resync
-timeout 60 $prefix/bin/pkg ins ldd >$alias_log 2>&1
+timeout 20 $prefix/bin/pkg ins >$alias_log 2>&1
 set arc $status
-if not grep -q 'desconocido: ins' $alias_log
+if grep -q 'nada que instalar' $alias_log; and not grep -q 'comando pkg desconocido: ins' $alias_log
     printf 'PASS pkg_ins_alias (rc=%s)\n' $arc
 else
     set FAILS (math $FAILS + 1)
-    printf 'FAIL pkg_ins_alias log=%s\n' $alias_log
+    printf 'FAIL pkg_ins_alias rc=%s log=%s\n' $arc $alias_log
 end
 
 # --- Activación: perfil independiente (control) y principal ---
