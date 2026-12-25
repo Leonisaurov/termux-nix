@@ -2961,6 +2961,10 @@ pkg_install_modern() {
         die "instalación rechazada (Conflicts/dependencias)"
     fi
     timing_mark verify
+    # Un install que reemplaza entradas (remove+add) deja una generación
+    # intermedia; se retira para que el rollback vuelva a la transacción
+    # anterior coherente.
+    tx_cleanup_intermediate "$links_before"
     rm -f "$prev_snap" "$links_before"
     after_profile_change "$prev" 1
     lock_release

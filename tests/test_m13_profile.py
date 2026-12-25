@@ -1219,7 +1219,9 @@ class BootstrapWiringTests(unittest.TestCase):
         bb = (ROOT / "scripts" / "build-bootstrap.sh").read_text()
         init = (ROOT / "scripts" / "nix-bootstrap-init").read_text()
         boot = (ROOT / "scripts" / "termux-nix-bootstrap").read_text()
-        self.assertIn("termux-nix-profile-hook", bb)
+        self.assertIn("scripts/tools-payload.py", bb)
+        payload = (ROOT / "scripts" / "tools-payload.py").read_text()
+        self.assertIn("termux-nix-profile-hook", payload)
         self.assertIn("termux-nix-profile-hook", init)
         for text in (init, boot):
             self.assertIn(".nix-profile", text)
@@ -1527,6 +1529,81 @@ class ProfileLinksRestoreTests(unittest.TestCase):
                                 capture_output=True, text=True, env=env)
             self.assertEqual(r2.returncode, 0, r2.stderr)
             self.assertFalse((profdir / "default-9-link").is_symlink())
+
+
+
+class PayloadIntegrationTests(ModernBase):
+    def _build_payload(self, version, h):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "tools_payload_test", ROOT / "scripts" / "tools-payload.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        out = self.store / f"{h * 32}-termux-nix-{version}"
+        mod.build_payload(ROOT, out, version, "x86_64")
+        eng = out / "nix/bin/termux-nix-activate"
+        eng.write_text(eng.read_text().replace(
+            "#!/data/data/com.termux/files/usr/bin/bash",
+            "#!/usr/bin/env bash", 1))
+        eng.chmod(0o755)
+        return out
+
+    def _sync(self):
+        src = SCRIPT.read_text().rsplit("\nmain ", 1)[0]
+        script = (
+            src + '\nsync_own_tools\n'
+            '[ -f "$PREFIX/nix/bin/termux-nix-bootstrap" ] && '
+            'cat "$PREFIX/nix/bin/termux-nix-bootstrap"\n')
+        return subprocess.run(["bash", "-s"], input=script,
+                              capture_output=True, text=True, env=self.env)
+
+    def test_payload_real_instala_sync_conserva_upgrade_y_rollback(self):
+        old = self._build_payload("1.0", "1")
+        (old / "nix/bin/termux-nix-bootstrap").write_text("OLD-PAYLOAD\n")
+        new = self._build_payload("2.0", "2")
+        self.set_catalog([])
+        self.set_closure({str(old): [], str(new): []})
+
+        self.run_pkg("install", str(old))
+        self.assertEqual(
+            (self.prefix / "nix/bin/termux-nix-bootstrap").read_text(),
+            "OLD-PAYLOAD\n")
+        manifest = self.profile_json()
+        self.assertEqual(manifest["elements"]["termux-nix"]["storePaths"],
+                         [str(old)])
+
+        # Upgrade real: el planificador S1 reemplaza la raíz termux-nix previa.
+        self.run_pkg("install", str(new))
+        manifest = self.profile_json()
+        self.assertEqual(sorted(manifest["elements"]), ["termux-nix"])
+        self.assertEqual(manifest["elements"]["termux-nix"]["storePaths"],
+                         [str(new)])
+        for name in ("termux-nix", "termux-nix-activate"):
+            self.assertEqual(
+                (self.prefix / "nix/bin" / name).read_bytes(),
+                (new / "nix/bin" / name).read_bytes())
+
+        # Sync posterior conserva los scripts del payload (no revierte).
+        for _ in range(2):
+            r = self._sync()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("OLD-PAYLOAD", r.stdout)
+            self.assertEqual(
+                (self.prefix / "nix/bin/termux-nix-bootstrap").read_bytes(),
+                (new / "nix/bin/termux-nix-bootstrap").read_bytes())
+
+        # Rollback devuelve generación, scripts y coherencia de activación.
+        self.run_pkg("rollback")
+        manifest = self.profile_json()
+        self.assertEqual(manifest["elements"]["termux-nix"]["storePaths"],
+                         [str(old)])
+        self.assertEqual(
+            (self.prefix / "nix/bin/termux-nix-bootstrap").read_text(),
+            "OLD-PAYLOAD\n")
+        cur = (self.prefix / "nix/var/lib/termux-nix/activation.current").read_text().strip()
+        prof = os.path.realpath(self.profile)
+        self.assertEqual(cur, prof)
+        self.assertFalse(list(self.base.rglob(".termux-nix-candidate*")))
 
 
 if __name__ == "__main__":
