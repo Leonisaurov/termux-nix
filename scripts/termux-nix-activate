@@ -2318,12 +2318,15 @@ def _cache_dir_dirs(prefix, generation, mapping, conffiles=()):
     pre = prefix + '/'
 
     def add_parent_chain(parent):
-        dirs.add(parent)
-        # Todos los ancestros dentro del prefijo: un cambio de componente
-        # (p. ej. symlink en lugar de dir) debe invalidar la caché.
+        # Solo directorios reales del prefijo (sin atravesar symlinks). Los
+        # perfiles Nix reales pueden enlazar un directorio completo de
+        # paquete (p. ej. etc/termux -> generación -> store); esa ruta no es
+        # un directorio real y su reemplazo se detecta igualmente por el
+        # mtime/ctime del directorio padre real que la contiene.
         cur = parent
         while cur.startswith(pre) and cur != prefix:
-            dirs.add(cur)
+            if _dir_ok_no_symlink(prefix, cur):
+                dirs.add(cur)
             cur = os.path.dirname(cur)
 
     for rel, pkg in mapping.items():
@@ -5944,11 +5947,30 @@ def cache_expected_dirs(prefix, generation, mapping, conffiles=()):
             dirs.add(d)
     pre = prefix + '/'
 
+    def real_dir_no_symlink(d):
+        p = os.path.abspath(d)
+        if p == prefix:
+            return os.path.isdir(prefix) and not os.path.islink(prefix)
+        if not p.startswith(pre):
+            return os.path.isdir(p) and not os.path.islink(p)
+        cur = prefix
+        for part in p[len(pre):].split('/'):
+            if not part:
+                continue
+            cur = cur + '/' + part
+            try:
+                st = os.lstat(cur)
+            except OSError:
+                return False
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                return False
+        return True
+
     def add_chain(parent):
-        dirs.add(parent)
         cur = parent
         while cur.startswith(pre) and cur != prefix:
-            dirs.add(cur)
+            if real_dir_no_symlink(cur):
+                dirs.add(cur)
             cur = os.path.dirname(cur)
 
     for rel, pkg in mapping.items():

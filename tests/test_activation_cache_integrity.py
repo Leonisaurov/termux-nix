@@ -9,6 +9,7 @@ Regresiones deterministas para:
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -103,6 +104,109 @@ class CacheIntegrityTests(unittest.TestCase):
         self.assertEqual(os.readlink(fx.prefix / "bin" / "tool"),
                          str(os.path.realpath(gen / "bin" / "tool")))
         fx.assert_cache_consistent(gen)
+
+    def test_directory_symlink_with_nested_conffile_builds_and_invalidates(self):
+        # Un perfil Nix real enlaza directorios completos de paquete
+        # (p. ej. etc/termux -> generación -> store) y los conffiles de ese
+        # paquete viven anidados bajo ese symlink. La caché debe construirse
+        # sin incluir rutas que atraviesan el symlink, y el padre real debe
+        # seguir invalidando cuando el enlace se reemplaza.
+        fx = self.fx
+        pkg = fx.make_pkg(
+            "a" * 32 + "-p-a",
+            {"bin/tool": "a\n", "etc/termux/mirrors/default": "m1\n"},
+            conffiles=["etc/termux/mirrors/default"])
+        gen = fx.make_gen("aaa-gen", [pkg])
+        shutil.rmtree(gen / "etc" / "termux")
+        (gen / "etc" / "termux").symlink_to(pkg / "etc" / "termux")
+
+        fx.run_engine(gen)
+        fx.assert_cache_consistent(gen)
+        meta = fx.meta()
+        self.assertNotIn(str(fx.prefix / "etc/termux"), meta["dirs"])
+        self.assertIn(str(fx.prefix / "etc"), meta["dirs"])
+        self.assertTrue((fx.prefix / "etc" / "termux").is_symlink())
+        fx.assert_noop_hit(gen)
+
+        external = fx.root / "external-termux"
+        (external / "mirrors").mkdir(parents=True)
+        (external / "mirrors" / "default").write_text("EXT\n")
+        os.unlink(fx.prefix / "etc" / "termux")
+        os.symlink(external, fx.prefix / "etc" / "termux")
+
+        fx.run_engine(gen, "--upgrade-from", str(gen))
+        self.assertEqual(
+            os.path.realpath(fx.prefix / "etc" / "termux"),
+            os.path.realpath(pkg / "etc" / "termux"))
+        fx.assert_cache_consistent(gen)
+        fx.assert_noop_hit(gen)
+
+    def test_torn_cache_publication_between_replace_is_rejected_and_rebuilt(self):
+        # _publish_cache hace os.replace(index) y luego os.replace(meta).
+        # Una interrupción entre ambos deja meta/índice de generaciones
+        # distintas; ninguno puede aceptarse como hit ni dejar el estado
+        # autoritativo corrupto.
+        fx = self.fx
+        pkg_a = fx.make_pkg("a" * 32 + "-p-a",
+                            {"bin/tool": "a\n", "bin/keep": "k\n"})
+        pkg_b = fx.make_pkg("b" * 32 + "-p-b",
+                            {"bin/tool": "b\n", "bin/new": "n\n"})
+        gen_a = fx.make_gen("aaa-gen", [pkg_a])
+        gen_b = fx.make_gen("bbb-gen", [pkg_b])
+        baseline = fx.plain_snapshot()
+
+        fx.run_engine(gen_a)
+        fx.assert_cache_consistent(gen_a)
+        meta_a = (fx.cache / "meta.json").read_bytes()
+        index_a = (fx.cache / "index.bin").read_bytes()
+        fx.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        fx.assert_cache_consistent(gen_b)
+        meta_b = (fx.cache / "meta.json").read_bytes()
+        index_b = (fx.cache / "index.bin").read_bytes()
+        journal_b = fx.journal.read_bytes()
+        snap_b = fx.plain_snapshot()
+
+        # Interrupción tras reemplazar index: índice nuevo + metadata vieja.
+        (fx.cache / "meta.json").write_bytes(meta_a)
+        (fx.cache / "index.bin").write_bytes(index_b)
+        self.assertEqual(fx.journal.read_bytes(), journal_b)
+        self.assertEqual(fx.plain_snapshot(), snap_b)
+        fx.run_engine(gen_b, "--upgrade-from", str(gen_b))
+        self.assertEqual((fx.cache / "index.bin").read_bytes(), index_b)
+        fx.assert_cache_consistent(gen_b)
+        self.assertEqual(fx.journal.read_bytes(), journal_b)
+        self.assertEqual(fx.plain_snapshot(), snap_b)
+
+        # Orden inverso posible sin fsync: metadata nueva + índice viejo.
+        # Si se aceptara como hit, el índice quedaría viejo; debe rechazarse
+        # y reconstruirse sin tocar journal ni prefijo.
+        (fx.cache / "meta.json").write_bytes(meta_b)
+        (fx.cache / "index.bin").write_bytes(index_a)
+        fx.run_engine(gen_b, "--upgrade-from", str(gen_b))
+        self.assertEqual((fx.cache / "index.bin").read_bytes(), index_b)
+        fx.assert_cache_consistent(gen_b)
+        self.assertEqual(fx.journal.read_bytes(), journal_b)
+        self.assertEqual(fx.plain_snapshot(), snap_b)
+
+        # Con el mismo estado rasgado y un enlace gestionado ausente, un
+        # falso hit dejaría el enlace sin reparar; la reconciliación
+        # completa lo recupera y deja la caché consistente.
+        (fx.cache / "meta.json").write_bytes(meta_b)
+        (fx.cache / "index.bin").write_bytes(index_a)
+        (fx.prefix / "bin" / "new").unlink()
+        self.assertEqual(fx.journal.read_bytes(), journal_b)
+        fx.run_engine(gen_b, "--upgrade-from", str(gen_b))
+        self.assertEqual(
+            os.readlink(fx.prefix / "bin" / "new"),
+            str(os.path.realpath(gen_b / "bin" / "new")))
+        fx.assert_prefix_matches_gen(gen_b)
+        fx.assert_journal_matches_gen(gen_b)
+        fx.assert_cache_consistent(gen_b)
+        fx.assert_noop_hit(gen_b)
+
+        fx.run_engine(rollback=True)
+        fx.assert_no_cache()
+        self.assertEqual(fx.plain_snapshot(), baseline)
 
 
 class ActivationLockTests(unittest.TestCase):
