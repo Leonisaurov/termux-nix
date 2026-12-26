@@ -1,0 +1,261 @@
+{
+  "commit_base": "265e30c0c2e983647d54ace12ebbf34a26dccc06",
+  "commit_sprint6_code": "3e7d520",
+  "date_local": "2026-12-25",
+  "date_utc_runs": {
+    "candidate_install_start": "2026-12-26T05:47:15Z",
+    "physical_validation": "2026-12-26T05:50:18Z",
+    "restore": "2026-12-26T05:56Z"
+  },
+  "device": {
+    "abi": "arm64-v8a",
+    "android": "13 (SDK 33)",
+    "model": "SM-G781U",
+    "nix": "nix (Nix) 2.36.0",
+    "prefix": "/data/data/com.termux/files/usr",
+    "serial": "RFCNB036HWV",
+    "termux": "com.termux 0.119.0-beta.3 (1022)"
+  },
+  "host_changes": {
+    "files": [
+      "scripts/tools-payload.py",
+      "tests/test_tools_payload.py",
+      "scripts/device-sprint6-check.fish"
+    ],
+    "summary": "tools-payload.py escribe nix-support/payload-sha256 determinista (sha256+ruta ordenados, modo 0644); tests verifican manifiesto, identidad con scripts/termux-nix-activate y fix presente, y que sync_own_tools elige la versión candidata sobre la estable; nuevo script físico device-sprint6-check.fish usa solo el motor instalado.",
+    "payload_manifest": {
+      "path_in_payload": "nix-support/payload-sha256",
+      "excludes": ["nix-support/payload-sha256"],
+      "includes": ["nix/bin/*", "nix/etc/*", "nix-support/termux-meta"],
+      "mode": "0644",
+      "deterministic": true
+    },
+    "host_tests": {
+      "targeted": "TMPDIR=/var/tmp python3 -m unittest tests.test_tools_payload tests.test_activation_cache_integrity tests.test_activation_lifecycle tests.test_activation_fault_recovery tests.test_compat_gate -q",
+      "result": "Ran 44 tests in 152.708s OK",
+      "payload_only": "TMPDIR=/var/tmp python3 -m unittest tests.test_tools_payload -v -> 7 tests OK (1.057s)",
+      "new_tests": [
+        "tests.test_tools_payload.ToolsPayloadTests.test_payload_manifest_identidad_determinista_y_fix_dir_symlink",
+        "tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_prefiere_candidato_y_conserva_fix"
+      ],
+      "static_checks": [
+        "bash -n scripts/termux-nix-activate",
+        "python3 -m py_compile scripts/tools-payload.py",
+        "fish -n scripts/device-sprint6-check.fish",
+        "git diff --check"
+      ],
+      "static_result": "OK"
+    }
+  },
+  "provenance": {
+    "source_code": {
+      "commit": "3e7d520",
+      "engine_path": "scripts/termux-nix-activate",
+      "engine_sha": "35e0a1d39c6274920755fc40b26d40daf88a5cb3a9cb5febd4ddb1a8073cd247",
+      "fix_markers": {
+        "_dir_ok_no_symlink": 3,
+        "real_dir_no_symlink": 2
+      },
+      "device_source_copy": "$HOME/tn-sprint6-src (transferido por tar desde git archive HEAD; sha del motor idéntico; nunca usado como motor de ejecución)"
+    },
+    "generated_production_payload": {
+      "generator": "scripts/tools-payload.py invocado por scripts/device-candidate-install.sh",
+      "store_path": "/data/data/com.termux/files/usr/nix/store/kpdls333icm2r1k2rql9g3rlzw3gzi7k-termux-nix-803.78403d953b1a.candidate.20261226T054715Z",
+      "version": "803.78403d953b1a.candidate.20261226T054715Z",
+      "termux_meta": "pkg=termux-nix\nversion=803.78403d953b1a.candidate.20261226T054715Z\narch=aarch64",
+      "manifest_sha": "b2c80673a88de44078b6afb872478b974f578225a9f6f38be29b2931a9116588",
+      "manifest_has_engine_line": "35e0a1d39c6274920755fc40b26d40daf88a5cb3a9cb5febd4ddb1a8073cd247  nix/bin/termux-nix-activate",
+      "engine_sha_in_payload": "35e0a1d39c6274920755fc40b26d40daf88a5cb3a9cb5febd4ddb1a8073cd247",
+      "payload_built_via": "nix-store --add-fixed --recursive sha256"
+    },
+    "installed_store_path": {
+      "installed_via": "pkg install <candidate_store> (normal package lifecycle dentro de device-candidate-install.sh)",
+      "profile_generation": "/data/data/com.termux/files/usr/nix/store/qn1d9wbyq04j4fcs207bm8hmsafna4dl-profile",
+      "profile_termux_nix_element": "/data/data/com.termux/files/usr/nix/store/kpdls333icm2r1k2rql9g3rlzw3gzi7k-termux-nix-803.78403d953b1a.candidate.20261226T054715Z",
+      "installed_activate_matches_payload": true,
+      "installed_manager_matches_payload": true,
+      "installed_activate_sha": "35e0a1d39c6274920755fc40b26d40daf88a5cb3a9cb5febd4ddb1a8073cd247",
+      "installed_activate_fix_markers": {"_dir_ok_no_symlink": 3, "real_dir_no_symlink": 2},
+      "sync_own_tools_retained_candidate": true
+    },
+    "engine_actually_invoked_by_device": {
+      "path": "/data/data/com.termux/files/usr/nix/bin/termux-nix-activate",
+      "sha_before_after_script": "35e0a1d39c6274920755fc40b26d40daf88a5cb3a9cb5febd4ddb1a8073cd247",
+      "script": "scripts/device-sprint6-check.fish",
+      "script_sha": "ef9daf6cde56dde8916065d7c91ad57f29f8673d9a9c3bb5f7b0d579fa9cbe1c",
+      "notes": "Cada invocación ejecuta env PREFIX=... TERMUX_NIX_TIMING=1 $PREFIX/nix/bin/termux-nix-activate; el script verifica identidad con el store candidato, manifiesto y fix antes de ejecutar y que el sha no cambió durante las pruebas."
+    },
+    "sprint5_gap_closed": "Sprint 5 ejecutó un motor candidato copiado en $HOME/tn-sprint5-src, no desde un store path generado ni instalado. Sprint 6 cierra las cuatro distinciones: código fuente -> payload de producción -> store instalado con pkg install -> motor invocado en dispositivo."
+  },
+  "baseline": {
+    "profile_resolved": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+    "default_chain": {
+      "nix/var/nix/profiles/default": "default-9-link",
+      "nix/var/nix/profiles/default-9-link": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile"
+    },
+    "profile_elements_count": 157,
+    "profile_json_sha": "34990197910b43a1008ac55e06f2b44b975d17dc3c8c8d6d3c843e819ad17826",
+    "profile_termux_nix": "/data/data/com.termux/files/usr/nix/store/mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a",
+    "journal_lines": 15722,
+    "journal_sha": "1142600a72be15c8d0d38b74198c4be947dd14331bea5cca1c7496c0d7c55fae",
+    "cache_meta_sha": "98f47e671e7da3d690324c3d4d2ea00ed1a106aa0dea7845d91d4e8665dd2c27",
+    "cache_index_sha": "425d95bf1bac4f2f447d70101018b7fe7a319d70a9e05d764c4774029a9137f2",
+    "cache_summary": {"count": 14474, "dirs_count": 1049, "noop_safe": true, "generation": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile", "dirs_symlink_now": []},
+    "installed_activate_sha": "a4caf51aa3073fa96de77e420f07cf045ab096699549202c2c6f71f9504a3bb4",
+    "installed_manager_sha": "d7872c68ac08be563776a32f633c62589b72a880e86246ff92fb64ccb9ae7aae",
+    "pkg_sha": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09",
+    "flake_tree_sha": "140023b140364f482989b018ecc2eb71f83a2e905d819340f27865e56eed3291",
+    "flake_entries": 286,
+    "lock_exists": true,
+    "lock_free": true,
+    "leftover_store_paths": [
+      "/data/data/com.termux/files/usr/nix/store/1qrncmia0z0sqxfszq8129n5b8ymb7ni-termux-nix-803.78403d953b1a.candidate.20261225T071632Z"
+    ]
+  },
+  "candidate_install": {
+    "command": "bash $HOME/tn-sprint6-src/scripts/device-candidate-install.sh $HOME/tn-sprint6-src",
+    "backup_dir": "/data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T054715Z",
+    "wall_s": 147,
+    "result": "candidate instalado; 157 elementos; perfil default-15-link -> qn1d9wbyq04j4fcs207bm8hmsafna4dl-profile; engine instalado = candidato",
+    "flake_tree_after": {"entries": 287, "tree_sha": "f09ab22b291826563cca2ca608aa02541ab49c72ac285a9a4b397cce9f4d828b"},
+    "journal_after": {"lines": 15722, "sha": "f3a49076ea00245252cdcbb1754e8ef3a7bf8850938af5decd0dfe76a79ad06a", "note": "pkg install/activación reescribió las filas relink para la nueva generación y compactó 30174->15721 filas; se restauró la línea base al final"},
+    "cache_after": {
+      "meta_sha": "b0f0527c6950fa6a6f6a1a28e9515f34035fddd7c26b001e2f060b20812e6ddd",
+      "index_sha": "b64c53cac87f4e6bec0bc3a59d6f06ffbd98bef0685820fa4a1af1a0dc5513d8",
+      "summary": {"count": 14474, "dirs_count": 1049, "noop_safe": true, "generation": "/data/data/com.termux/files/usr/nix/store/qn1d9wbyq04j4fcs207bm8hmsafna4dl-profile", "dirs_symlink_now": []}
+    }
+  },
+  "physical_validation": {
+    "logs": "/data/data/com.termux/files/home/termux-nix-sprint6-20261226T055018Z",
+    "script": "fish $HOME/device-sprint6-check.fish",
+    "script_wall_s": 154,
+    "result": "OK (19 PASS, 0 FAIL)",
+    "pass": [
+      "installed_engine_is_candidate",
+      "sync_own_tools_synced_candidate",
+      "profile_selects_candidate",
+      "fx_fresh_A_dirsymlink_cache",
+      "fx_noop_hit",
+      "fx_corrupt_index_reconcile",
+      "fx_cache_absent_rebuild",
+      "fx_delta_add",
+      "fx_delta_remove",
+      "fx_rollback_fault_invalidates_cache",
+      "fx_rollback_resume",
+      "real_profile_has_package_dir_symlinks",
+      "real_activation_current_matches",
+      "real_first_cache_creation",
+      "real_noop_hit",
+      "real_corrupt_index_reconcile",
+      "real_cache_absent_rebuild",
+      "real_profile_unchanged",
+      "installed_engine_unchanged_by_tests"
+    ],
+    "real_profile_symlinks_count": 5,
+    "real_profile_package_dir_symlinks": [
+      "etc/termux -> 4f8235pv...-profile/etc/termux",
+      "etc/tls-3 -> 4f8235pv...-profile/etc/tls-3",
+      "etc/apt -> 4f8235pv...-profile/etc/apt",
+      "etc/fish -> 4f8235pv...-profile/etc/fish",
+      "glibc/var/krb5kdc -> 4f8235pv...-profile/glibc/var/krb5kdc"
+    ],
+    "perf_wall_ms": {
+      "fx_fresh_A": 11121,
+      "fx_noop_A": 1242,
+      "fx_corrupt_reconcile": 5098,
+      "fx_cache_absent": 5207,
+      "fx_delta_B": 11128,
+      "fx_delta_C": 10892,
+      "fx_rollback_fault": 5965,
+      "fx_rollback_resume": 7670,
+      "real_first_cache": 31835,
+      "real_noop": 5411,
+      "real_corrupt": 16388,
+      "real_cache_absent": 16196
+    },
+    "rollback_fault_rc": 137,
+    "engine_internal_timing_s": {
+      "fx_fresh_total": 8.660,
+      "fx_noop_noop_check": 1.022,
+      "fx_corrupt_noop_check": 0.994,
+      "fx_absent_noop_check": 0.978,
+      "fx_delta_B_total": 8.730,
+      "fx_delta_C_total": 8.567,
+      "real_first_noop_check": 16.189,
+      "real_noop_check": 5.108,
+      "real_corrupt_noop_check": 3.938,
+      "real_absent_noop_check": 3.796
+    },
+    "real_profile_unchanged_proof": {
+      "profile_before_json_sha": "920920570169aca2a2bf6efa4da09e2c7413ae6788a8853201a3be2a1c0165c1",
+      "profile_after_json_sha": "920920570169aca2a2bf6efa4da09e2c7413ae6788a8853201a3be2a1c0165c1",
+      "elements": 157,
+      "journal_lines_before_after_real_tests": "15722 -> 15722",
+      "journal_sha_before_real_tests": "f3a49076ea00245252cdcbb1754e8ef3a7bf8850938af5decd0dfe76a79ad06a",
+      "journal_sha_after_real_tests": "f3a49076ea00245252cdcbb1754e8ef3a7bf8850938af5decd0dfe76a79ad06a"
+    },
+    "cache_meta_dirs_checks": "noop_safe=true; real dirs seal etc and bin; etc/termux, etc/tls-3, etc/apt, etc/fish, glibc/var/krb5kdc excluded from sealed dirs because they are symlinks; all sealed dirs are real non-symlink directories"
+  },
+  "restoration": {
+    "restore_command": "bash $HOME/.termux-nix-candidate/device-candidate-install.sh --restore $HOME/termux-nix-candidate-backup-20261226T054715Z",
+    "restore_wall_s": 238,
+    "restore_rc": 0,
+    "intermediate_journal_after_pkg_rollback": "61b439520311335938646a686e01256f932b78507df8fe6f83bd5baf65c3d5c9 (15722 lines; relink rows rewritten by rollback activation)",
+    "final_journal_restored_from_pre_change_backup": true,
+    "final_cache_restored_from_pre_change_backup": true,
+    "pre_change_backups": [
+      "$HOME/termux-nix-sprint4-20261226T052208Z/state-backup/activation.tsv (sha 1142600a… verified)",
+      "$HOME/termux-nix-sprint6-20261226T055018Z/state-backup/activate-cache (meta 98f47e67…, index 425d95bf… verified)"
+    ],
+    "markers_restored_to_baseline": true,
+    "final_profile_resolved": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+    "final_default_chain": {
+      "nix/var/nix/profiles/default": "default-9-link",
+      "nix/var/nix/profiles/default-9-link": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile"
+    },
+    "final_profile_elements_count": 157,
+    "final_profile_json_sha": "34990197910b43a1008ac55e06f2b44b975d17dc3c8c8d6d3c843e819ad17826",
+    "final_profile_termux_nix": "/data/data/com.termux/files/usr/nix/store/mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a",
+    "final_journal_lines": 15722,
+    "final_journal_sha": "1142600a72be15c8d0d38b74198c4be947dd14331bea5cca1c7496c0d7c55fae",
+    "final_cache_meta_sha": "98f47e671e7da3d690324c3d4d2ea00ed1a106aa0dea7845d91d4e8665dd2c27",
+    "final_cache_index_sha": "425d95bf1bac4f2f447d70101018b7fe7a319d70a9e05d764c4774029a9137f2",
+    "final_installed_activate_sha": "a4caf51aa3073fa96de77e420f07cf045ab096699549202c2c6f71f9504a3bb4",
+    "final_installed_manager_sha": "d7872c68ac08be563776a32f633c62589b72a880e86246ff92fb64ccb9ae7aae",
+    "final_pkg_sha": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09",
+    "final_flake_tree_sha": "140023b140364f482989b018ecc2eb71f83a2e905d819340f27865e56eed3291",
+    "final_flake_entries": 286,
+    "final_lock_free": true,
+    "final_state_files_equal": true,
+    "final_protected_equal": true,
+    "final_engine_vars_equal": true,
+    "final_cache_equal": true,
+    "final_env_health": {"nix": "nix (Nix) 2.36.0", "activate_processes": 0, "cache_files": ["index.bin", "meta.json"], "fix_in_stable_engine": 0},
+    "managed_journal_verify": {"checked": 15691, "mismatch_count": 0, "journal_counts": {"altsnap": 1, "collision": 8, "conffile-new": 10, "dir": 21, "maint-created": 1238, "relink": 14439, "symlink": 4}},
+    "comparison_vs_baseline": {
+      "equal_fields": ["default_resolved", "default_chain", "activation_current", "journal_sha", "journal_lines", "state_files", "cache", "engine", "flake", "protected", "profile_elements", "profile_elements_count", "profile_json_sha", "profile_termux_nix", "lock"],
+      "only_differences": [
+        "nix/store conserva el nuevo store path candidato kpdls333… (y el residual previo 1qrncmia…): no se borró ningún path del Store",
+        "device_sprint6_script_sha pasó de 9650f0d6… (transferencia inicial truncada) a ef9daf6c… (sha idéntico al repo) antes de ejecutar la validación"
+      ]
+    }
+  },
+  "constraints_respected": {
+    "pins_untouched": true,
+    "v0.4.0-m22_untouched": true,
+    "releases_untouched": true,
+    "no_nix_llvm_neovim_openssl_bootstrap_rebuild": true,
+    "no_full_282_suite": true,
+    "no_manual_script_copy_as_runtime_engine": true,
+    "no_termux_reset_or_data_clear": true,
+    "no_store_deletion": true
+  },
+  "limitations": [
+    "El nuevo store path candidato kpdls333… permanece en el Store como residuo inerte (no está en el perfil ni se borró, por restricción de no borrar paths del Store); el perfil y el motor vivo son los estables originales.",
+    "Los tiempos son observaciones, no criterios de aceptación: real_first_cache 31.8 s, real_noop 5.4 s, real_corrupt 16.4 s, real_cache_absent 16.2 s.",
+    "Tras pkg rollback el journal reescribió sus filas relink para la generación restaurada; se restauró byte a byte la línea base desde copia previa verificada por sha y se validó con 15691 entradas y 0 discrepancias.",
+    "El script de transferencia inicial quedó truncado (9650f0d6…); se reenvió en base64 y se verificó ef9daf6c… antes de la validación física.",
+    "No se promovió el candidato ni se publicó release estable."
+  ],
+  "next": "Evaluar, solo con autorización explícita, la promoción del payload/release y decidir si merece la pena optimizar el escaneo del perfil real (~5 s no-op / ~16 s reconciliación). No tocar pins/, v0.4.0-m22 ni releases sin autorización."
+}

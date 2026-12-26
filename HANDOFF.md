@@ -4,6 +4,57 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 6 (2026-12-25/26, sesión 48): fix en payload, instalado con pkg y ejecutado en dispositivo
+
+- **Estado Git**: base `origin/main` = `265e30c`; commit de código `3e7d520`
+  (`scripts/tools-payload.py` escribe manifiesto determinista
+  `nix-support/payload-sha256`; tests de manifiesto/identidad y de
+  `sync_own_tools` prefiriendo candidato; nuevo `scripts/device-sprint6-check.fish`)
+  y bloque documental. Árbol limpio; `pins/`, `v0.4.0-m22` y releases
+  intactos; sin rebuild de Nix/LLVM/Neovim/OpenSSL/bootstrap ni suite completa
+  de 282 tests.
+- **Pruebas locales**: `TMPDIR=/var/tmp python3 -m unittest
+  tests.test_tools_payload tests.test_activation_cache_integrity
+  tests.test_activation_lifecycle tests.test_activation_fault_recovery
+  tests.test_compat_gate -q` → **44 OK** (152.708 s); payload solo 7 OK;
+  `bash -n`, `py_compile`, `fish -n`, `git diff --check` OK.
+- **Procedencia cerrada en las cuatro capas** (SM-G781U `RFCNB036HWV`,
+  Android 13, `arm64-v8a`, `com.termux 0.119.0-beta.3`):
+  código fuente `scripts/termux-nix-activate` sha `35e0a1d3…` con fix
+  (`_dir_ok_no_symlink`=3, `real_dir_no_symlink`=2) → payload de producción
+  generado por `tools-payload.py` en store path
+  `kpdls333…-termux-nix-803.78403d953b1a.candidate.20261226T054715Z` con
+  manifiesto sha `b2c80673…` que contiene el hash del motor y meta de versión
+  candidata → instalado con `device-candidate-install.sh` (`pkg install`,
+  pared 147 s), perfil `qn1d9w…-profile`, `sync_own_tools` sincroniza el motor
+  candidato en `$PREFIX/nix/bin` y lo conserva → ejecutado realmente por
+  `device-sprint6-check.fish` desde `$PREFIX/nix/bin/termux-nix-activate`
+  (sha verificado antes/después, `RESULT: OK`, **19/19 PASS**, pared 154 s,
+  logs `$HOME/termux-nix-sprint6-20261226T055018Z`). Cierra el hueco de
+  Sprint 5 (que usó la copia `~/tn-sprint5-src`).
+- **Escenarios físicos**: fixture con directorio de paquete enlazado y
+  conffiles anidados (fresco 11.1 s, no-op 1.2 s, índice corrupto 5.1 s,
+  caché ausente 5.2 s, delta add/remove 11.1/10.9 s, fault `before-rollback`
+  `rc=137` 6.0 s, reanudación 7.7 s) y perfil real con 5 directorios de
+  paquete enlazados: primera caché 31.8 s (`noop_check` 16.189 s, journal
+  15722→15722), no-op 5.4 s (`noop_check` 5.108 s), índice corrupto 16.4 s,
+  caché ausente 16.2 s; `dirs` sellados solo reales (excluye `etc/termux`,
+  `etc/tls-3`, `etc/apt`, `etc/fish`, `glibc/var/krb5kdc`); perfil y journal
+  intactos (`profile_json_sha` `92092057…`, 157 elementos).
+- **Restauración verificada**: `--restore` (pared 238 s, rc=0) devolvió
+  perfil `4f8235…`, 157 elementos (`profile_json_sha` `34990197…`), motor
+  estable `a4caf51a…`, flake `140023b1…`, marcadores previos; se restauraron
+  byte a byte journal (`1142600a…`) y caché (`98f47e67…`/`425d95bf…`) desde
+  copias previas verificadas tras reescribir el rollback las filas `relink`.
+  Comparación final vs línea base: todo igual salvo el nuevo store path
+  candidato `kpdls333…` que permanece en el Store (residuo inerte) y el sha
+  del script transferido corregido a `ef9daf6c…`; 15.691 entradas del journal
+  verificadas, 0 discrepancias; lock libre, 0 procesos, `nix 2.36.0`
+  operativo.
+- **Evidencia**: `docs/evidence/m22/sprint6-2026-12-25.md` y `.json`.
+  Candidato NO promovido. Siguiente: solo con autorización explícita, evaluar
+  promoción/release y optimización del escaneo del perfil real.
+
 ## Sprint 5 (2026-12-25/26, sesión 47): validación física, fix de caché y restauración
 
 - **Estado Git**: base `origin/main` = `7019039` (docs Sprint 4);
