@@ -54,6 +54,7 @@ TOOL_DIR=''
 PYTHON3=''
 PY_HELPER=''
 ACT_STATE_DIR=''
+CACHE_DIR=''
 MAINT_EVENTS=''
 MAINT_PENDING_FILE=''
 PROTECTED=()
@@ -158,9 +159,22 @@ else
     ACT_STATE_DIR=${JOURNAL%/*}
     [ "$ACT_STATE_DIR" != "$JOURNAL" ] || ACT_STATE_DIR=.
 fi
+CACHE_DIR=$ACT_STATE_DIR/activate-cache
 MAINT_EVENTS=$ACT_STATE_DIR/maintenance.log.tsv
 MAINT_PENDING_FILE=$ACT_STATE_DIR/maintenance-pending.tsv
 declare -A CONFFILES=()
+
+# Rutas que el motor instala/protege por sí mismo. Se fijan antes de
+# early_noop para que la caché derivada y el atajo completo usen la misma
+# lista de protegidos (setup_tools las vuelve a comprobar sin duplicar).
+for _auto_p in "$PREFIX/bin/update-alternatives" "$PREFIX/bin/py3compile" \
+        "$PREFIX/bin/py3clean" "$PREFIX/bin/dpkg" "$PREFIX/bin/dpkg-query"; do
+    case " ${PROTECTED[*]} " in
+        *" $_auto_p "*) ;;
+        *) PROTECTED+=("$_auto_p") ;;
+    esac
+done
+unset _auto_p
 
 sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 
@@ -240,6 +254,7 @@ setup_tools() {
 import base64
 import errno
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -481,6 +496,18 @@ def mode_targets(argv):
     write_out(out)
 
 
+def store_pkg_of_path(path, store, cstore):
+    """Paquete de una ruta ya canónica dentro del store, sin readlink."""
+    for base in (store, cstore):
+        pre = base + '/'
+        if path.startswith(pre):
+            rest = path[len(pre):]
+            i = rest.find('/')
+            if i >= 0:
+                return store + '/' + rest[:i], path
+    return None, None
+
+
 def mode_journal(argv):
     # journal <prefix> <store> <journal>
     prefix = argv[0]
@@ -501,10 +528,12 @@ def mode_journal(argv):
         if len(fields) < 3:
             continue
         source = os.fsdecode(fields[2])
-        real = realpath_f(source)
-        if real is None:
-            continue
-        pkg = pkg_dir(real, prefix, store, cstore)
+        pkg, real = store_pkg_of_path(source, store, cstore)
+        if pkg is None:
+            real = realpath_f(source)
+            if real is None:
+                continue
+            pkg = pkg_dir(real, prefix, store, cstore)
         out.append(os.fsencode(pkg) + b'\t' + os.fsencode(real) + b'\n')
     write_out(out)
 
@@ -782,7 +811,8 @@ def parse_journal_state(journal, prefix):
 
 def mode_link_delta(argv):
     # link-delta prefix generation store journal recfile dry protected
-    #            conffiles files_list special_out backup_dir
+    #            conffiles files_list special_out backup_dir [upgrade_from]
+    #            [changed_list]
     prefix, generation, store, journal = argv[0], argv[1], argv[2], argv[3]
     recfile = argv[4]
     dry = argv[5] == '1'
@@ -790,13 +820,19 @@ def mode_link_delta(argv):
     files_list, special_out = argv[8], argv[9]
     backup_dir = argv[10] if len(argv) > 10 else ''
     upgrade_from = argv[11] if len(argv) > 11 else ''
+    changed_list = argv[12] if len(argv) > 12 else ''
     conffiles = read_conffiles(conffiles_path, prefix)
     state, srcs, bks = parse_journal_state(journal, prefix)
     ctx = Ctx(prefix, store, recfile, dry, protected_file)
     special = []
     try:
         pre = generation + '/'
-        for source in read_files_list(files_list):
+        if changed_list and os.path.exists(changed_list):
+            work_sources = [generation + '/' + rel
+                            for rel in read_files_list(changed_list)]
+        else:
+            work_sources = read_files_list(files_list)
+        for source in work_sources:
             rel = source[len(pre):] if source.startswith(pre) else source
             if rel.startswith('nix-support/control/'):
                 continue
@@ -860,6 +896,7 @@ def mode_link_delta(argv):
                     msg = b'termux-nix-activate: se conserva (cambi\xc3\xb3): ' \
                         + b(target) + b'\n'
                     sys.stderr.buffer.write(msg)
+                    mark_unsafe(recfile)
                 continue
             if st == 'diverted':
                 # Ya desviado en una tx anterior: solo falta el symlink de B
@@ -1051,11 +1088,375 @@ def mode_conffiles(argv):
     write_conffiles_union(prefix, lines, extra_top, out_path)
 
 
+def _manifest_priority_info(generation, store, cstore):
+    """Lee manifest.json y devuelve {storePath: prioridad} de elementos
+    activos, o None si falta/está corrupto/no pertenece al store. Las rutas
+    S2 no se incluyen (el motor las ignora)."""
+    path = generation + '/manifest.json'
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, 'rb') as f:
+            data = json.loads(f.read().decode('utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    elems = data.get('elements')
+    if not isinstance(elems, dict):
+        return None
+    out = {}
+    for el in elems.values():
+        if not isinstance(el, dict):
+            return None
+        if not el.get('active', True):
+            continue
+        sps = el.get('storePaths')
+        if not isinstance(sps, list):
+            return None
+        prio = el.get('priority')
+        if prio is not None and not isinstance(prio, (int, float)):
+            return None
+        for sp in sps:
+            if not isinstance(sp, str) or not os.path.isabs(sp):
+                return None
+            if not in_store_path(sp, store, cstore):
+                return None
+            try:
+                st = os.stat(sp)
+            except OSError:
+                return None
+            if not stat.S_ISDIR(st.st_mode):
+                return None
+            if os.path.isfile(sp + '/nix-support/termux-s2'):
+                continue
+            if sp in out and out[sp] != prio:
+                return None
+            out[sp] = prio
+    return out
+
+
+def _gen_rel_pkg(rel, generation, store, cstore, rp_cache):
+    """Resuelve generation/rel y devuelve (pkg, s2) o (None, False).
+    Solo cuenta entradas expuestas por find -type f -o -type l (un directorio
+    real de la generación no es un enlace del perfil). Los ficheros propios de
+    la generación (manifest, nix-support) resuelven a la propia generación."""
+    source = generation + '/' + rel
+    try:
+        st = os.lstat(source)
+    except OSError:
+        return None, False
+    if stat.S_ISDIR(st.st_mode):
+        return None, False
+    real = _realpath_cached(source, rp_cache)
+    if real is None:
+        return None, False
+    pkg = pkg_dir(real, generation, store, cstore)
+    if not pkg:
+        return None, False
+    return pkg, is_s2_pkg(pkg)
+
+
+def _gen_owned_paths(generation, store, cstore, rp_cache):
+    """Relaciones de la generación que no pertenecen a un paquete del store:
+    ficheros de nivel superior (manifest.json/...) y árbol nix-support."""
+    out = set()
+    try:
+        with os.scandir(generation) as it:
+            entries = list(it)
+    except OSError:
+        return None
+    for e in entries:
+        rel = e.name
+        try:
+            is_link = e.is_symlink()
+            is_dir = e.is_dir(follow_symlinks=False)
+        except OSError:
+            continue
+        if is_dir and not is_link:
+            if rel != 'nix-support':
+                continue
+            base = generation + '/nix-support'
+            for source in iter_gen_files(base):
+                sub = rel_from_gen(source, base)
+                if sub.startswith('control/'):
+                    continue
+                r = 'nix-support/' + sub
+                pkg, s2 = _gen_rel_pkg(r, generation, store, cstore, rp_cache)
+                if pkg == generation and not s2:
+                    out.add(r)
+            continue
+        pkg, s2 = _gen_rel_pkg(rel, generation, store, cstore, rp_cache)
+        if pkg == generation and not s2:
+            out.add(rel)
+    return out
+
+
+def _package_exposed_files(pkg, generation, store, cstore, rp_cache):
+    """Relaciones de generación B expuestas por los ficheros de pkg.
+    Si B expone un directorio como symlink (p. ej. etc/termux/mirrors), el
+    perfil solo enlaza ese symlink y no sus descendientes: se colapsa al
+    ancestro symlink real de la generación."""
+    out = []
+    seen = set()
+    anc_cache = {}
+    for source in iter_gen_files(pkg):
+        rel = rel_from_gen(source, pkg)
+        if not rel or rel == 'nix-support' or rel.startswith('nix-support/'):
+            continue
+        parts = rel.split('/')
+        exp = rel
+        cur = ''
+        blocked = False
+        for part in parts[:-1]:
+            cur = part if not cur else cur + '/' + part
+            st = anc_cache.get(cur)
+            if st is None:
+                gp = generation + '/' + cur
+                try:
+                    ls = os.lstat(gp)
+                except OSError:
+                    st = 'none'
+                else:
+                    if stat.S_ISLNK(ls.st_mode):
+                        st = 'link'
+                    elif stat.S_ISDIR(ls.st_mode):
+                        st = 'dir'
+                    else:
+                        st = 'other'
+                anc_cache[cur] = st
+            if st == 'none':
+                blocked = True
+                break
+            if st == 'link':
+                exp = cur
+                break
+        if blocked:
+            continue
+        b_pkg, s2 = _gen_rel_pkg(exp, generation, store, cstore, rp_cache)
+        if b_pkg is None or s2 or b_pkg != pkg:
+            continue
+        if exp in seen:
+            continue
+        seen.add(exp)
+        out.append((exp, b_pkg))
+    return out
+
+
+def _fast_delta_plan(prefix, generation, upgrade_from, store, ctx,
+                     cache_dir, journal, protected=()):
+    """Plan delta proporcional al cambio real usando caché+manifest.
+    Devuelve True si pudo planificar en modo rápido, False para fallback
+    completo (que reconstruirá la caché)."""
+    cstore = cstore_of(store)
+    cache = _validate_cache(cache_dir, prefix, upgrade_from, journal, store,
+                            protected=protected, need_index=True)
+    if cache is None:
+        return False
+    meta, mapping = cache
+    if not mapping or not meta.get('noop_safe'):
+        return False
+    old_info = _manifest_priority_info(upgrade_from, store, cstore)
+    new_info = _manifest_priority_info(generation, store, cstore)
+    if old_info is None or new_info is None:
+        return False
+    old_all_pkgs = set(mapping.values())
+    gen_args = {upgrade_from}
+    if meta.get('generation_arg'):
+        gen_args.add(meta.get('generation_arg'))
+    old_gen_rels = set(rel for rel, pkg in mapping.items()
+                       if pkg in gen_args)
+    for pkg in old_all_pkgs:
+        if pkg in gen_args:
+            continue
+        if not in_store_path(pkg, store, cstore) or pkg not in old_info:
+            return False
+    for rel in old_gen_rels:
+        if '/' in rel and not rel.startswith('nix-support/'):
+            # Ficheros propios de la generación fuera de los metadatos
+            # conocidos: el plan rápido no puede enumerarlos sin escanear.
+            return False
+    old_store_pkgs = old_all_pkgs - gen_args
+    if not old_store_pkgs:
+        return False
+    # Cualquier cambio de prioridad de un paquete activo puede alterar qué
+    # paquete expone una ruta ya existente: fallback completo.
+    for pkg in set(old_info) & set(new_info):
+        if old_info.get(pkg) != new_info.get(pkg):
+            return False
+    rp_cache = {}
+    new_active = set(new_info)
+    new_gen_rels = _gen_owned_paths(generation, store, cstore, rp_cache)
+    if new_gen_rels is None:
+        return False
+    removed_pkgs = old_store_pkgs - new_active
+    added_candidates = new_active - old_store_pkgs
+    new_mapping = dict(mapping)
+    changed = set()
+    removed = set()
+    # Paquetes retirados o actualizados: sus rutas salen o cambian de dueño.
+    for rel, pkg in mapping.items():
+        if pkg in gen_args or pkg not in removed_pkgs:
+            continue
+        b_pkg, s2 = _gen_rel_pkg(rel, generation, store, cstore, rp_cache)
+        if b_pkg is None:
+            changed.discard(rel)
+            removed.add(rel)
+            new_mapping.pop(rel, None)
+            continue
+        if s2:
+            new_mapping.pop(rel, None)
+            continue
+        new_mapping[rel] = b_pkg
+        if b_pkg != pkg:
+            removed.discard(rel)
+            changed.add(rel)
+    # Paquetes nuevos/actualizados: solo se recorren sus ficheros.
+    for pkg in sorted(added_candidates, key=os.fsencode):
+        files = _package_exposed_files(pkg, generation, store, cstore,
+                                       rp_cache)
+        for rel, b_pkg in files:
+            # Un symlink a directorio en B no expone a sus descendientes;
+            # retirar enlaces viejos que quedaron debajo en A.
+            gp = generation + '/' + rel
+            if os.path.islink(gp) and os.path.isdir(gp):
+                pref = rel + '/'
+                for old_rel in list(new_mapping):
+                    if old_rel.startswith(pref) and old_rel != rel:
+                        changed.discard(old_rel)
+                        removed.add(old_rel)
+                        new_mapping.pop(old_rel, None)
+            removed.discard(rel)
+            changed.add(rel)
+            new_mapping[rel] = b_pkg
+    # Ficheros propios de la generación: manifest.json y nix-support.
+    for rel in old_gen_rels - new_gen_rels:
+        b_pkg, s2 = _gen_rel_pkg(rel, generation, store, cstore, rp_cache)
+        if b_pkg is None:
+            changed.discard(rel)
+            removed.add(rel)
+            new_mapping.pop(rel, None)
+        elif s2:
+            new_mapping.pop(rel, None)
+        else:
+            removed.discard(rel)
+            changed.add(rel)
+            new_mapping[rel] = b_pkg
+    for rel in new_gen_rels:
+        removed.discard(rel)
+        changed.add(rel)
+        new_mapping[rel] = generation
+    # Conffiles vistos por el motor: paquetes con algún target línea en A/B
+    # (nix-support no genera target lines) + top-level de la generación.
+    old_side_pkgs = set(p for rel, p in mapping.items()
+                        if not rel.startswith('nix-support/'))
+    new_side_pkgs = set(p for rel, p in new_mapping.items()
+                        if not rel.startswith('nix-support/'))
+    new_lines = [os.fsencode(p) + b'\t-' for p in
+                 sorted(new_side_pkgs, key=os.fsencode)]
+    write_conffiles_union(
+        prefix, new_lines, generation + '/nix-support/control/conffiles',
+        ctx + '.conffiles')
+    b_conf = union_conffiles_rels(
+        prefix, new_lines, generation + '/nix-support/control/conffiles')
+    oldcf = set()
+    for pkg in sorted(old_side_pkgs, key=os.fsencode):
+        oldcf |= readonly_conffiles_raw(
+            pkg + '/nix-support/control/conffiles', prefix)
+    oldcf |= readonly_conffiles_raw(
+        upgrade_from + '/nix-support/control/conffiles', prefix)
+
+    def b_has_file(rel):
+        b_pkg, s2 = _gen_rel_pkg(rel, generation, store, cstore, rp_cache)
+        return b_pkg is not None and not s2
+    cands = sorted(
+        [r for r in oldcf if r not in b_conf and not b_has_file(r)],
+        key=os.fsencode)
+    with open(ctx + '.oldcf', 'wb') as f:
+        for rel in cands:
+            f.write(os.fsencode(rel) + b'\0')
+    prerm_set = set()
+    postinst_set = set()
+    for rel in set(changed) | set(removed):
+        if rel.startswith('nix-support/'):
+            continue
+        op = mapping.get(rel)
+        np = new_mapping.get(rel)
+        if op is not None and op != np:
+            prerm_set.add(op)
+        if np is not None and op != np:
+            postinst_set.add(np)
+    prerm = sorted(prerm_set, key=os.fsencode)
+    postinst = sorted(postinst_set, key=os.fsencode)
+    write_lines(ctx + '.prerm', [os.fsencode(p) + b'\n' for p in prerm])
+    write_lines(ctx + '.postinst', [os.fsencode(p) + b'\n' for p in postinst])
+    b_names = set()
+    for p in new_side_pkgs:
+        pn = pkg_name(p)
+        if pn:
+            b_names.add(pn)
+    upgraded = []
+    removed_list = []
+    for p in prerm:
+        pn = pkg_name(p)
+        if pn and pn in b_names:
+            upgraded.append(p)
+        else:
+            removed_list.append(p)
+    write_lines(ctx + '.upgraded',
+                [os.fsencode(p) + b'\n' for p in upgraded])
+    write_lines(ctx + '.removed',
+                [os.fsencode(p) + b'\n' for p in removed_list])
+    # Los conffiles de B se procesan siempre igual que en el plan completo
+    # (aunque su paquete no haya cambiado): si el usuario borró el destino,
+    # handle_conffile debe reponerlo.
+    for rel in b_conf:
+        if rel in new_mapping:
+            changed.add(rel)
+    # Listas NUL para link-delta/unlink-delta fast path.
+    with open(ctx + '.changed', 'wb') as f:
+        for rel in sorted(changed, key=os.fsencode):
+            f.write(os.fsencode(rel) + b'\0')
+    with open(ctx + '.removed_rels', 'wb') as f:
+        for rel in sorted(removed, key=os.fsencode):
+            f.write(os.fsencode(rel) + b'\0')
+    # Índice incremental para publicar tras el éxito (sin reescanear 15k).
+    stage = ctx + '.index'
+    try:
+        _write_index_file(stage, new_mapping)
+    except OSError:
+        return False
+    with open(ctx + '.fast', 'wb') as f:
+        f.write(b'1\n')
+    return True
+
+
 def mode_delta_plan(argv):
     # delta-plan prefix generation upgrade_from store ctx
+    #             [cache_dir cache_write journal]
     prefix, generation, upgrade_from, store, ctx = argv[0:5]
     cstore = cstore_of(store)
+    cache_dir = argv[5] if len(argv) > 5 else ''
+    cache_write = argv[6] if len(argv) > 6 else '0'
+    journal = argv[7] if len(argv) > 7 else ''
+    protected = [os.fsencode(x) for x in argv[8:]]
+    if os.environ.get('TERMUX_NIX_FAULT_AT'):
+        cache_write = '0'
     rp_cache = {}
+    if cache_dir and journal and cache_write == '1':
+        try:
+            if _fast_delta_plan(prefix, generation, upgrade_from, store, ctx,
+                                cache_dir, journal, protected):
+                return
+        except (OSError, ValueError, TypeError, KeyError):
+            # Cualquier fallo de la ruta rápida cae al plan completo.
+            for suf in ('.changed', '.removed_rels', '.fast', '.index',
+                        '.prerm', '.postinst', '.upgraded', '.removed',
+                        '.oldcf', '.conffiles', '.files', '.old', '.new'):
+                try:
+                    os.unlink(ctx + suf)
+                except OSError:
+                    pass
     files = []
     for source in iter_gen_files(generation):
         rel = rel_from_gen(source, generation)
@@ -1209,6 +1610,16 @@ def note_s(text):
         b'termux-nix-activate: ' + os.fsencode(text) + b'\n')
 
 
+def mark_unsafe(recfile):
+    if not recfile:
+        return
+    try:
+        with open(recfile + '.unsafe', 'ab') as f:
+            f.write(b'1\n')
+    except OSError:
+        pass
+
+
 def readlink_safe(path):
     try:
         return os.readlink(path)
@@ -1218,21 +1629,26 @@ def readlink_safe(path):
 
 def mode_unlink_delta(argv):
     # unlink-delta prefix generation store journal recfile backup_dir dry
-    #               protected files_list
+    #               protected files_list [removed_list]
     prefix, generation, store, journal = argv[0:4]
     recfile = argv[4]
     backup_dir = argv[5]
     dry = argv[6] == '1'
     protected_file = argv[7]
     files_list = argv[8]
+    removed_list = argv[9] if len(argv) > 9 else ''
     state, srcs, bks = parse_journal_state(journal, prefix)
-    b_files = set()
-    for source in read_files_list(files_list):
-        b_files.add(rel_from_gen(source, generation))
+    if removed_list and os.path.exists(removed_list):
+        rels = sorted(set(read_files_list(removed_list)), key=os.fsencode)
+    else:
+        b_files = set()
+        for source in read_files_list(files_list):
+            b_files.add(rel_from_gen(source, generation))
+        rels = sorted((r for r in state if r not in b_files),
+                      key=os.fsencode)
     ctx = Ctx(prefix, store, recfile, dry, protected_file)
     try:
-        for rel in sorted((r for r in state if r not in b_files),
-                          key=os.fsencode):
+        for rel in rels:
             st = state.get(rel)
             target = prefix + '/' + rel
             if st == 'diverted':
@@ -1283,8 +1699,14 @@ def mode_unlink_delta(argv):
                     ctx.rec('unlink', target, old)
                     if not dry:
                         os.unlink(target)
+                elif not os.path.lexists(target):
+                    # Un intento anterior murió tras retirar el enlace: dejar
+                    # constancia para que el estado del journal y un rollback
+                    # posterior sean coherentes (sin resucitar el enlace).
+                    ctx.rec('unlink', target, old)
                 else:
                     note_s('se conserva (cambió): ' + target)
+                    mark_unsafe(recfile)
     finally:
         ctx.close()
 
@@ -1605,6 +2027,10 @@ def mode_rollback_simple(argv):
         if len(fields) != 5:
             return 3
         kind, path, source, _sha, backup = fields
+        if any(field == b'' for field in fields):
+            # Bash `IFS=$TAB read` colapsa campos vacíos consecutivos: para
+            # preservar paridad exacta se delega en el fallback completo.
+            return 3
         if kind not in simple:
             return 3
         if (path.startswith(b'b64:') or source.startswith(b'b64:')
@@ -1631,44 +2057,51 @@ def mode_rollback_simple(argv):
                         return 3
         parsed.append((kind, path, source, backup))
 
-    for kind, path, source, backup in reversed(parsed):
-        if kind == b'present' or kind == b'collision':
-            continue
-        if kind == b'dir':
-            try:
-                os.rmdir(path)
-            except OSError:
-                pass
-            continue
-        if kind == b'symlink':
-            cur = readlink_safe(path)
-            if cur is not None and cur == source:
+    try:
+        for kind, path, source, backup in reversed(parsed):
+            if kind == b'present' or kind == b'collision':
+                continue
+            if kind == b'dir':
                 try:
-                    os.unlink(path)
-                except FileNotFoundError:
+                    os.rmdir(path)
+                except OSError:
                     pass
-            else:
-                sys.stderr.buffer.write(
-                    b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
-                    + path + b'\n')
-            continue
-        if kind == b'unlink':
-            if not os.path.lexists(path):
-                os.symlink(source, path)
-            else:
-                sys.stderr.buffer.write(
-                    b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
-                    + path + b'\n')
-            continue
-        if kind == b'relink':
-            cur = readlink_safe(path)
-            if cur is not None and cur == source:
-                _replace_symlink_b(backup, path)
-            else:
-                sys.stderr.buffer.write(
-                    b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
-                    + path + b'\n')
-            continue
+                continue
+            if kind == b'symlink':
+                cur = readlink_safe(path)
+                if cur is not None and cur == source:
+                    try:
+                        os.unlink(path)
+                    except FileNotFoundError:
+                        pass
+                else:
+                    sys.stderr.buffer.write(
+                        b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
+                        + path + b'\n')
+                continue
+            if kind == b'unlink':
+                if not os.path.lexists(path):
+                    os.makedirs(os.path.dirname(path) or b'.', exist_ok=True)
+                    os.symlink(source, path)
+                else:
+                    sys.stderr.buffer.write(
+                        b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
+                        + path + b'\n')
+                continue
+            if kind == b'relink':
+                cur = readlink_safe(path)
+                if cur is not None and cur == source:
+                    _replace_symlink_b(backup, path)
+                else:
+                    sys.stderr.buffer.write(
+                        b'termux-nix-activate: se conserva (cambi\xc3\xb3): '
+                        + path + b'\n')
+                continue
+    except OSError as e:
+        sys.stderr.buffer.write(
+            b'termux-nix-activate: error al revertir: '
+            + os.fsencode(str(e)) + b'\n')
+        return 1
     return 0
 
 
@@ -1721,6 +2154,554 @@ def mode_compact(argv):
     return 0
 
 
+
+# --- Caché derivada de activación (Sprint 3) ------------------------------
+# Nunca es autoritativa: meta.json + index.bin se escriben solo tras una
+# activación completada y se validan por completo (journal, manifest, huellas
+# de directorios de prefijo/generación/paquetes e índice) antes de usarse.
+# Cualquier ausencia, corrupción o cambio cae al camino completo existente.
+CACHE_VERSION = 1
+
+
+def _sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _file_sha256(path):
+    h = hashlib.sha256()
+    try:
+        with open(path, 'rb') as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                h.update(chunk)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+def _lstat_sig(path):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return [st.st_dev, st.st_ino, st.st_mode, st.st_mtime_ns,
+            st.st_ctime_ns]
+
+
+def _dir_ok_no_symlink(prefix, abs_dir):
+    """True si abs_dir y sus padres dentro de prefix son directorios reales."""
+    p = os.path.abspath(abs_dir)
+    pre = os.path.abspath(prefix)
+    if p == pre:
+        return os.path.isdir(pre) and not os.path.islink(pre)
+    if not p.startswith(pre + '/'):
+        return os.path.isdir(p) and not os.path.islink(p)
+    cur = pre
+    for part in p[len(pre) + 1:].split('/'):
+        if not part:
+            continue
+        cur = cur + '/' + part
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            return False
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            return False
+    return True
+
+
+def _write_index_file(path, mapping):
+    with open(path, 'wb') as f:
+        for rel in sorted(mapping, key=os.fsencode):
+            rb = os.fsencode(rel)
+            pb = os.fsencode(mapping[rel])
+            f.write(len(rb).to_bytes(8, 'big') + rb
+                    + len(pb).to_bytes(8, 'big') + pb)
+
+
+def _parse_index_bytes(data):
+    i = 0
+    n = len(data)
+    res = {}
+    while i < n:
+        if i + 8 > n:
+            return None
+        ln = int.from_bytes(data[i:i + 8], 'big')
+        i += 8
+        if ln > n - i:
+            return None
+        rel = os.fsdecode(data[i:i + ln])
+        i += ln
+        if i + 8 > n:
+            return None
+        lp = int.from_bytes(data[i:i + 8], 'big')
+        i += 8
+        if lp > n - i:
+            return None
+        pkg = os.fsdecode(data[i:i + lp])
+        i += lp
+        res[rel] = pkg
+    return res
+
+
+def _read_index_file(path):
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return None
+    return _parse_index_bytes(data)
+
+
+def _cache_meta_path(cache_dir):
+    return cache_dir + '/meta.json'
+
+
+def _cache_index_path(cache_dir):
+    return cache_dir + '/index.bin'
+
+
+def _conffiles_rels(prefix, generation, mapping):
+    """Conjunto de rels conffile vistos por el motor para esta generación."""
+    files = set()
+    top = generation + '/nix-support/control/conffiles'
+    if os.path.isfile(top):
+        files.add(top)
+    for pkg in set(mapping.values()):
+        if not pkg:
+            continue
+        cf = pkg + '/nix-support/control/conffiles'
+        if os.path.isfile(cf):
+            files.add(cf)
+    res = set()
+    for path in files:
+        res |= read_conffiles(path, prefix)
+    return res
+
+
+def _cache_dir_dirs(prefix, generation, mapping, conffiles=()):
+    """Directorios cuyo estado (mtime/ctime/ino/mode) invalida la caché:
+    padres gestionados en el prefijo (y sus ancestros), generación y store
+    (paquetes), incluidos los padres de conffiles."""
+    dirs = set()
+    gen_abs = generation
+    try:
+        gen_real = os.path.realpath(generation)
+    except OSError:
+        gen_real = generation
+    dirs.add(gen_real)
+    dirs.add(generation)
+    dirs.add(prefix)
+    for sub in ('nix-support', 'nix-support/control'):
+        d = generation + '/' + sub
+        if os.path.isdir(d) and not os.path.islink(d):
+            dirs.add(d)
+    pre = prefix + '/'
+
+    def add_parent_chain(parent):
+        dirs.add(parent)
+        # Todos los ancestros dentro del prefijo: un cambio de componente
+        # (p. ej. symlink en lugar de dir) debe invalidar la caché.
+        cur = parent
+        while cur.startswith(pre) and cur != prefix:
+            dirs.add(cur)
+            cur = os.path.dirname(cur)
+
+    for rel, pkg in mapping.items():
+        target = prefix + '/' + rel
+        parent = os.path.dirname(target)
+        add_parent_chain(parent)
+        rel_parent = os.path.dirname(rel)
+        gp = generation + ('/' + rel_parent if rel_parent else '')
+        dirs.add(gp)
+        # Subdirectorios del store que contienen el fichero real (si el
+        # paquete comparte estructura relativa con la generación).
+        if pkg:
+            pp = pkg + ('/' + rel_parent if rel_parent else '')
+            dirs.add(pp)
+            dirs.add(pkg)
+    for rel in conffiles:
+        add_parent_chain(os.path.dirname(prefix + '/' + rel))
+    return dirs
+
+
+def _noop_link_raw(source):
+    """Devuelve (raw_normalizado, es_symlink) del source de generación."""
+    try:
+        if not os.path.islink(source):
+            return None, False
+        raw = os.readlink(source)
+    except OSError:
+        return None, False
+    if not raw.startswith('/'):
+        raw = os.path.join(os.path.dirname(source), raw)
+    return os.path.normpath(raw), True
+
+
+def _noop_path_equiv(path, source, src_raw, store, cstore, rp_cache,
+                     src_ok=True):
+    """Equivalencia conservadora con early_noop (source de generación y
+    destino del enlace) sin realpath masivo en el caso común."""
+    if not path:
+        return False
+    if path == source:
+        return True
+    if not src_ok:
+        # early_noop: con source roto canon queda en source y solo casa
+        # exactamente source; no tratar la ruta cruda del store como válida.
+        return False
+    if src_raw is not None and in_store_path(src_raw, store, cstore):
+        if path == src_raw:
+            return True
+        if path.startswith('/'):
+            try:
+                p_raw = os.readlink(path)
+            except OSError:
+                p_raw = None
+            if p_raw is not None:
+                if not p_raw.startswith('/'):
+                    p_raw = os.path.join(os.path.dirname(path), p_raw)
+                if os.path.normpath(p_raw) == src_raw:
+                    return True
+    canon, real, canon_store = canonical_source(
+        source, store, cstore, rp_cache, rp_cache)
+    if real is None:
+        return False
+    if path == canon or path == real:
+        return True
+    if canon_store and path.startswith('/') and in_store_path(path, store, cstore):
+        rp = _realpath_cached(path, rp_cache)
+        return rp is not None and rp == real
+    return False
+
+
+def _cache_noop_safe(journal, mapping, prefix, generation, store,
+                     protected=(), conffiles=()):
+    """Condiciones para que un early-noop cacheado sea equivalente al atajo
+    completo (que repara enlaces gestionados cambiados y falla ante estados
+    complejos). Ante la duda devuelve False -> camino completo."""
+    try:
+        with open(journal, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return False
+    lines = data.split(b'\n')
+    if lines and lines[-1] == b'':
+        lines.pop()
+    if not lines or lines[0] != b'kind\tpath\tsource\tsha256\tbackup':
+        return False
+    pre = b(prefix) + b'/'
+    state = {}
+    for line in lines[1:]:
+        if line == lines[0]:
+            continue
+        fields = line.split(b'\t')
+        if len(fields) != 5:
+            return False
+        kind, path, src, _sha, backup = fields
+        if kind in (b'symlink', b'relink', b'present'):
+            st = 'link'
+        elif kind == b'replaced':
+            st = 'replaced'
+        elif kind == b'unlink':
+            st = 'absent'
+        elif kind == b'restore':
+            st = 'file'
+        elif kind == b'materialized':
+            st = 'materialized'
+        elif kind == b'materialized-diverted':
+            st = 'diverted'
+        elif kind == b'collision':
+            st = 'collision'
+        elif kind in (b'conffile-new', b'conffile-replaced',
+                      b'conffile-removed', b'dpkg-new'):
+            st = 'conffile'
+        elif kind == b'dir':
+            st = 'dir'
+        elif kind in (b'kind', b'maint-created', b'maint-modified',
+                      b'maint-deleted', b'altsnap'):
+            continue
+        else:
+            return False
+        if not path.startswith(pre):
+            return False
+        rel = os.fsdecode(path[len(pre):])
+        state[rel] = (st, os.fsdecode(path), os.fsdecode(src),
+                      os.fsdecode(backup))
+    prot = []
+    for p in protected:
+        ps = os.fsdecode(p) if isinstance(p, (bytes, bytearray)) else p
+        if ps:
+            prot.append(ps.rstrip('/') or '/')
+
+    def is_protected(target):
+        for p in prot:
+            if target == p or target.startswith(p + '/'):
+                return True
+        return False
+
+    cstore = cstore_of(store)
+    rp_cache = {}
+    for rel, pkg in mapping.items():
+        target = prefix + '/' + rel
+        if is_protected(target):
+            continue
+        if rel in conffiles:
+            if not os.path.lexists(target):
+                return False
+            if os.path.isdir(target) and not os.path.islink(target):
+                return False
+            continue
+        info = state.get(rel)
+        st = info[0] if info else None
+        source = generation + '/' + rel
+        src_ok = os.path.exists(source)
+        if st == 'collision':
+            if not os.path.lexists(target):
+                return False
+            if os.path.islink(target):
+                src_raw, _ = _noop_link_raw(source)
+                try:
+                    cur = os.readlink(target)
+                except OSError:
+                    return False
+                if not _noop_path_equiv(cur, source, src_raw, store, cstore,
+                                        rp_cache, src_ok):
+                    return False
+            continue
+        if st != 'link':
+            return False
+        src_raw, _ = _noop_link_raw(source)
+        if not _noop_path_equiv(info[2], source, src_raw, store, cstore,
+                                rp_cache, src_ok):
+            return False
+        try:
+            cur = os.readlink(target)
+        except OSError:
+            return False
+        if not _noop_path_equiv(cur, source, src_raw, store, cstore,
+                                rp_cache, src_ok):
+            return False
+    for rel, (st, _path, _src, _backup) in state.items():
+        if rel in mapping:
+            continue
+        if st in ('link', 'replaced', 'materialized', 'diverted'):
+            return False
+    return True
+
+
+def _build_cache_snapshot(prefix, generation, journal, store, mapping,
+                          protected=()):
+    cstore = cstore_of(store)
+    gen_real = os.path.realpath(generation)
+    manifest = generation + '/manifest.json'
+    manifest_sig = _file_sha256(manifest) if os.path.isfile(manifest) else None
+    journal_sha = _file_sha256(journal)
+    if journal_sha is None:
+        return None
+    conffiles = _conffiles_rels(prefix, generation, mapping)
+    dirs = _cache_dir_dirs(prefix, generation, mapping, conffiles)
+    dirs_sig = {}
+    pre_slash = prefix + '/'
+    for d in sorted(dirs):
+        if d == prefix or d.startswith(pre_slash):
+            if not _dir_ok_no_symlink(prefix, d):
+                return None
+        try:
+            st = os.lstat(d)
+        except OSError:
+            return None
+        if stat.S_ISLNK(st.st_mode):
+            if d != generation or os.path.realpath(d) != gen_real:
+                return None
+        elif not stat.S_ISDIR(st.st_mode):
+            return None
+        dirs_sig[d] = [st.st_dev, st.st_ino, st.st_mode,
+                       st.st_mtime_ns, st.st_ctime_ns]
+    # Índice serializado (para sha y escritura atómica).
+    # Construimos bytes en memoria para hash y luego escribimos temp.
+    import io
+    buf = io.BytesIO()
+    for rel in sorted(mapping, key=os.fsencode):
+        rb = os.fsencode(rel)
+        pb = os.fsencode(mapping[rel])
+        buf.write(len(rb).to_bytes(8, 'big') + rb
+                  + len(pb).to_bytes(8, 'big') + pb)
+    index_bytes = buf.getvalue()
+    prot_list = sorted(set(os.fsdecode(p) for p in protected if p))
+    prot_sig = {p: _lstat_sig(p) for p in prot_list}
+    meta = {
+        'version': CACHE_VERSION,
+        'prefix': prefix,
+        'generation': gen_real,
+        'generation_arg': generation,
+        'store': store,
+        'cstore': cstore,
+        'journal_sha256': journal_sha,
+        'manifest_sig': manifest_sig,
+        'protected': prot_list,
+        'protected_sig': prot_sig,
+        'dirs': dirs_sig,
+        'index_sha256': _sha256_bytes(index_bytes),
+        'noop_safe': _cache_noop_safe(journal, mapping, prefix, generation,
+                                       store, protected, conffiles),
+        'count': len(mapping),
+    }
+    return meta, index_bytes
+
+
+def _publish_cache(cache_dir, meta, index_bytes):
+    ti = tm = None
+    try:
+        os.makedirs(cache_dir, exist_ok=True)
+        ip = _cache_index_path(cache_dir)
+        mp = _cache_meta_path(cache_dir)
+        ti = ip + '.tmp.%d' % os.getpid()
+        tm = mp + '.tmp.%d' % os.getpid()
+        with open(ti, 'wb') as f:
+            f.write(index_bytes)
+        with open(tm, 'w', encoding='utf-8') as f:
+            json.dump(meta, f, sort_keys=True, separators=(',', ':'))
+            f.write('\n')
+        os.replace(ti, ip)
+        os.replace(tm, mp)
+        return True
+    except OSError:
+        for p in (ti, tm):
+            if not p:
+                continue
+            try:
+                if os.path.lexists(p):
+                    os.unlink(p)
+            except OSError:
+                pass
+        return False
+
+
+def _validate_cache(cache_dir, prefix, generation, journal, store,
+                    protected=None, need_index=False, need_noop_safe=False):
+    mp = _cache_meta_path(cache_dir)
+    try:
+        with open(mp, 'r', encoding='utf-8') as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(meta, dict) or meta.get('version') != CACHE_VERSION:
+        return None
+    if meta.get('prefix') != prefix or meta.get('store') != store:
+        return None
+    if meta.get('cstore') != cstore_of(store):
+        return None
+    if meta.get('generation') != os.path.realpath(generation):
+        return None
+    if protected is not None:
+        want = sorted(set(
+            os.fsdecode(x) if isinstance(x, (bytes, bytearray)) else x
+            for x in protected if x))
+        if meta.get('protected') != want:
+            return None
+        psig = meta.get('protected_sig')
+        if not isinstance(psig, dict) or sorted(psig) != want:
+            return None
+        for p, sig in psig.items():
+            if _lstat_sig(p) != sig:
+                return None
+    if need_noop_safe and not meta.get('noop_safe'):
+        return None
+    if _file_sha256(journal) != meta.get('journal_sha256'):
+        return None
+    manifest = generation + '/manifest.json'
+    cur_msig = _file_sha256(manifest) if os.path.isfile(manifest) else None
+    if cur_msig != meta.get('manifest_sig'):
+        return None
+    dirs = meta.get('dirs')
+    if not isinstance(dirs, dict) or not dirs:
+        return None
+    for d, sig in dirs.items():
+        if _lstat_sig(d) != sig:
+            return None
+    if not need_index:
+        return meta, None
+    ip = _cache_index_path(cache_dir)
+    try:
+        with open(ip, 'rb') as f:
+            index_bytes = f.read()
+    except OSError:
+        return None
+    if _sha256_bytes(index_bytes) != meta.get('index_sha256'):
+        return None
+    mapping = _parse_index_bytes(index_bytes)
+    if mapping is None or len(mapping) != meta.get('count'):
+        return None
+    return meta, mapping
+
+
+def _cache_unlink_owned(cache_dir, prefix):
+    for p in (_cache_meta_path(cache_dir), _cache_index_path(cache_dir)):
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+
+
+def _index_from_generation(prefix, generation, store):
+    """Escanea generación una vez (solo en activación fresca/fallback) y
+    devuelve mapping rel->pkg para los enlaces que el motor gestiona."""
+    cstore = cstore_of(store)
+    rp_cache = {}
+    mapping = {}
+    for source in iter_gen_files(generation):
+        rel = rel_from_gen(source, generation)
+        if rel.startswith('nix-support/control/'):
+            continue
+        real = _realpath_cached(source, rp_cache)
+        if real is None:
+            continue
+        pkg = pkg_dir(real, generation, store, cstore)
+        if is_s2_pkg(pkg):
+            continue
+        mapping[rel] = pkg
+    return mapping
+
+
+def mode_index_write(argv):
+    # index-write prefix generation journal store cache_dir [protected...]
+    prefix, generation, journal, store, cache_dir = argv[0:5]
+    protected = [os.fsencode(x) for x in argv[5:]]
+    mapping = _index_from_generation(prefix, generation, store)
+    snap = _build_cache_snapshot(prefix, generation, journal, store,
+                                 mapping, protected)
+    if snap is None:
+        _cache_unlink_owned(cache_dir, prefix)
+        return 1
+    return 0 if _publish_cache(cache_dir, snap[0], snap[1]) else 1
+
+
+def mode_index_publish(argv):
+    # index-publish prefix generation journal store cache_dir index_in
+    #                 protected...
+    prefix, generation, journal, store, cache_dir = argv[0:5]
+    index_in = argv[5]
+    protected = [os.fsencode(x) for x in argv[6:]]
+    mapping = _read_index_file(index_in)
+    if mapping is None:
+        return 1
+    snap = _build_cache_snapshot(prefix, generation, journal, store,
+                                 mapping, protected)
+    if snap is None:
+        _cache_unlink_owned(cache_dir, prefix)
+        return 1
+    return 0 if _publish_cache(cache_dir, snap[0], snap[1]) else 1
+
+
+def mode_index_invalidate(argv):
+    # index-invalidate prefix cache_dir
+    _cache_unlink_owned(argv[1], argv[0])
+    return 0
+
+
 def main():
     mode = sys.argv[1]
     argv = sys.argv[2:]
@@ -1750,6 +2731,12 @@ def main():
         mode_compact(argv)
     elif mode == 'rollback-simple':
         sys.exit(mode_rollback_simple(argv))
+    elif mode == 'index-write':
+        sys.exit(mode_index_write(argv))
+    elif mode == 'index-publish':
+        sys.exit(mode_index_publish(argv))
+    elif mode == 'index-invalidate':
+        sys.exit(mode_index_invalidate(argv))
     else:
         raise SystemExit('modo desconocido: %s' % mode)
 
@@ -2286,7 +3273,13 @@ SHIM
             fi
             note "update-alternatives previo conservado en $pub.pre-termux-nix"
         fi
-        if cp "$TOOL_DIR/update-alternatives" "$tmp" 2>/dev/null \
+        # Idempotente: si el shim público ya es idéntico y ejecutable, no
+        # se reescribe (reescribirlo cambiaba mtime/ctime de $PREFIX/bin y
+        # invalidaba la caché derivada en cada activación).
+        if [ -f "$pub" ] && [ ! -L "$pub" ] && [ -x "$pub" ] \
+                && [ "$(sha256_of "$pub")" = "$(sha256_of "$TOOL_DIR/update-alternatives")" ]; then
+            :
+        elif cp "$TOOL_DIR/update-alternatives" "$tmp" 2>/dev/null \
                 && chmod 755 "$tmp" \
                 && mv -Tf "$tmp" "$pub" 2>/dev/null; then
             :
@@ -2833,7 +3826,7 @@ maint_migrate_legacy() {
         local -A seen=()
         store=$(store_dir)
         cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
-        local real
+        local real cand rest
         while IFS=$TAB read -r kind path source sha backup; do
             case "$kind" in
                 symlink|relink|present|conffile-new|conffile-replaced) ;;
@@ -2842,6 +3835,16 @@ maint_migrate_legacy() {
             case "$source" in
                 b64:*|f:*) continue ;;
             esac
+            # Un journal puede tener miles de rutas del mismo paquete: resolver
+            # el paquete una vez y no un readlink -f por ruta.
+            case "$source" in
+                "$store"/*/*) rest=${source#"$store"/}; cand=$store/${rest%%/*} ;;
+                "$cstore"/*/*) rest=${source#"$cstore"/}; cand=$cstore/${rest%%/*} ;;
+                *) cand='' ;;
+            esac
+            if [ -n "$cand" ] && [ -n "${seen[$cand]+x}" ]; then
+                continue
+            fi
             real=$(readlink -f "$source" 2>/dev/null || printf '%s\n' "$source")
             package_dir_set "$real" "" "$store" "$cstore"
             [ -n "$PACKAGE_DIR" ] || continue
@@ -3310,6 +4313,7 @@ activate() {
     timing_start # compact
     compact_journal
     timing_end compact
+    write_activation_cache "$GENERATION"
     if [ "$DRY_RUN" -eq 1 ]; then
         cat "$WRITE_JOURNAL"
         note "dry-run: no se modificó el prefijo"
@@ -3368,6 +4372,30 @@ compact_journal() {
     [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
     mv "$tmp" "$JOURNAL"
     note "journal compactado: $lines -> ${uniq} entradas"
+}
+
+# Índice de activación (caché derivada, nunca autoritativa): manifiestos de
+# generación y huellas de journal/directorios. Si falta o no valida, el motor
+# cae al camino completo y lo reconstruye. Solo se escribe tras una
+# activación completada; dry-run no toca la caché.
+write_activation_cache() { # generation [staged_index]
+    local gen=${1:-$GENERATION} stage=${2:-}
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    [ -z "$FAULT_AT" ] || return 0
+    [ -z "${CACHE_UNSAFE:-}" ] || return 0
+    [ -n "$PY_HELPER" ] || return 0
+    [ -n "$CACHE_DIR" ] || return 0
+    [ -f "$JOURNAL" ] || return 0
+    [ -n "$gen" ] || return 0
+    if [ -n "$stage" ] && [ -f "$stage" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" index-publish \
+            "$PREFIX" "$gen" "$JOURNAL" "$(store_dir)" "$CACHE_DIR" \
+            "$stage" "${PROTECTED[@]}" >/dev/null 2>&1 || true
+    else
+        "$PYTHON3" -I -B "$PY_HELPER" index-write \
+            "$PREFIX" "$gen" "$JOURNAL" "$(store_dir)" "$CACHE_DIR" \
+            "${PROTECTED[@]}" >/dev/null 2>&1 || true
+    fi
 }
 
 # Procesa un fichero de B en el link del delta; lo comparten el bucle bash
@@ -3481,8 +4509,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     BACKUP_DIR=${JOURNAL%.tsv}.delta-$$-$RANDOM.backup
     timing_start # plan
     if [ -n "$PY_HELPER" ]; then
+        local cache_write=0
+        [ "$DRY_RUN" -eq 0 ] && [ -n "$CACHE_DIR" ] && cache_write=1
         "$PYTHON3" -I -B "$PY_HELPER" delta-plan \
-            "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx"
+            "$PREFIX" "$GENERATION" "$UPGRADE_FROM" "$(store_dir)" "$ctx" \
+            "$CACHE_DIR" "$cache_write" "$JOURNAL" "${PROTECTED[@]}"
     else
         # El journal consolidado guarda el histórico: el estado de cada path es
         # su última operación. link = enlace de Nix; absent = retirado;
@@ -3588,7 +4619,8 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     if [ -n "$PY_HELPER" ]; then
         "$PYTHON3" -I -B "$PY_HELPER" unlink-delta \
             "$PREFIX" "$GENERATION" "$(store_dir)" "$JOURNAL" "$delta" \
-            "$BACKUP_DIR" "$DRY_RUN" "$TOOL_DIR/protected" "$ctx.files"
+            "$BACKUP_DIR" "$DRY_RUN" "$TOOL_DIR/protected" "$ctx.files" \
+            "$ctx.removed_rels"
     elif [ ${#a_state[@]} -gt 0 ]; then
         mapfile -d '' keys < <(printf '%s\0' "${!a_state[@]}" | LC_ALL=C sort -z)
         for rel in "${keys[@]}"; do
@@ -3649,6 +4681,10 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
                         || { in_store "$cur" && paths_same_real "$cur" "$old"; }; }; then
                     record unlink "$target" "$old" - -
                     [ "$DRY_RUN" -eq 1 ] || rm -f "$target"
+                elif [ ! -e "$target" ] && [ ! -L "$target" ]; then
+                    # Ya retirado por un intento interrumpido: registrar
+                    # unlink para manter el inventario coherente.
+                    record unlink "$target" "$old" - -
                 else
                     note "se conserva (cambió): $target"
                 fi
@@ -3706,7 +4742,8 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
             "$PREFIX" "$GENERATION" "$(store_dir)" "$JOURNAL" "$delta" \
             "$DRY_RUN" "$TOOL_DIR/protected" \
             "$ctx.conffiles" \
-            "$ctx.files" "$specialfile" "$BACKUP_DIR" "$UPGRADE_FROM"
+            "$ctx.files" "$specialfile" "$BACKUP_DIR" "$UPGRADE_FROM" \
+            "$ctx.changed"
     else
         : > "$specialfile"
         for source in "${files[@]}"; do
@@ -3776,13 +4813,25 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     fi
     timing_end maint_post
     rm -f "$ctx".old "$ctx".new "$ctx".prerm "$ctx".postinst \
-        "$ctx.upgraded" "$ctx.removed" "$ctx.files" "$ctx.oldcf" "$ctx.conffiles"
+        "$ctx.upgraded" "$ctx.removed" "$ctx.files" "$ctx.oldcf" \
+        "$ctx.conffiles" "$ctx.changed" "$ctx.removed_rels"
     note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     if [ "$delta_has_records" -eq 1 ]; then
         timing_start # compact
         compact_journal
         timing_end compact
     fi
+    if [ -f "$delta.unsafe" ]; then
+        CACHE_UNSAFE=1
+        rm -f "$delta.unsafe"
+        rm -f "$CACHE_DIR/meta.json" "$CACHE_DIR/index.bin" 2>/dev/null || true
+    fi
+    if [ -f "$ctx.fast" ] && [ -f "$ctx.index" ]; then
+        write_activation_cache "$GENERATION" "$ctx.index"
+    else
+        write_activation_cache "$GENERATION"
+    fi
+    rm -f "$ctx.index" "$ctx.fast"
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: no se modificó el prefijo"
     fi
@@ -4370,6 +5419,7 @@ rollback_file() { # file
 
 rollback() {
     local ctx=$JOURNAL.packages.$$
+    [ -f "$JOURNAL" ] || die "no existe el journal: $JOURNAL"
     if [ "$DRY_RUN" -eq 1 ]; then
         note "dry-run: se revertiría $JOURNAL (no se toca el prefijo)"
         while IFS=$TAB read -r kind path source sha backup; do
@@ -4377,6 +5427,15 @@ rollback() {
             printf '  %s %s\n' "$kind" "$path" >&2
         done < "$JOURNAL"
         return 0
+    fi
+    # Invalidar la caché derivada ANTES de mutar el prefijo: si el rollback
+    # muere a mitad, una activación posterior nunca puede aceptar la caché de
+    # la generación que se estaba retirando.
+    if [ -n "$CACHE_DIR" ] && [ -n "$TOOL_DIR" ] && [ -f "$TOOL_DIR/_nix_activate.py" ]; then
+        "$PYTHON3" -I -B "$TOOL_DIR/_nix_activate.py" index-invalidate \
+            "$PREFIX" "$CACHE_DIR" >/dev/null 2>&1 || true
+    else
+        rm -f "$CACHE_DIR/meta.json" "$CACHE_DIR/index.bin" 2>/dev/null || true
     fi
     journal_targets "$JOURNAL" | cut -f1 | sort -u > "$ctx.prerm"
     run_maint_all "$ctx.prerm" prerm remove 0
@@ -4440,6 +5499,9 @@ abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
         if ! rollback_file "$IN_PROGRESS_FILE"; then
             note "el rollback automático falló; revisa $IN_PROGRESS_FILE"
         fi
+        if [ -n "$CACHE_DIR" ]; then
+            rm -f "$CACHE_DIR/meta.json" "$CACHE_DIR/index.bin" 2>/dev/null || true
+        fi
         note "revisa el prefijo por si quedaron efectos de los scripts"
     fi
     if [ -n "$TOOL_DIR" ] && [ -d "$TOOL_DIR" ]; then
@@ -4479,10 +5541,11 @@ early_noop_attempt() {
     local rc=0 t0=0 ms
     if [ "$TIMING" = 1 ]; then _timing_mark; t0=$_TIMING_NOW; fi
     if "$py" -I -B - "$PREFIX" "$GENERATION" "$JOURNAL" "$store" \
-            "$ON_COLLISION" "${PROTECTED[@]}" <<'PYNOOP'
+            "$CACHE_DIR" "${PROTECTED[@]}" <<'PYNOOP'
 import base64
 import errno
 import hashlib
+import json
 import os
 import stat
 import sys
@@ -4682,6 +5745,80 @@ def parents_are_dirs(prefix, parent):
     return True
 
 
+def try_cache_noop(prefix, gen, journal, store, cache_dir, protected):
+    if os.environ.get('TERMUX_NIX_FAULT_AT'):
+        return False
+    if not cache_dir:
+        cache_dir = os.path.dirname(journal) + b'/activate-cache'
+    mp = cache_dir + b'/meta.json'
+    try:
+        with open(mp, 'rb') as f:
+            meta = json.loads(f.read().decode('utf-8'))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(meta, dict) or meta.get('version') != 1:
+        return False
+    if meta.get('prefix') != os.fsdecode(prefix):
+        return False
+    if meta.get('store') != os.fsdecode(store):
+        return False
+    if meta.get('generation') != os.path.realpath(os.fsdecode(gen)):
+        return False
+    if meta.get('protected') != sorted(
+            set(os.fsdecode(x) for x in protected if x)):
+        return False
+    if not meta.get('noop_safe'):
+        return False
+    try:
+        h = hashlib.sha256()
+        with open(journal, 'rb') as f:
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    break
+                h.update(chunk)
+        if h.hexdigest() != meta.get('journal_sha256'):
+            return False
+        mf = gen + b'/manifest.json'
+        if os.path.isfile(mf):
+            hm = hashlib.sha256()
+            with open(mf, 'rb') as f:
+                hm.update(f.read())
+            msig = hm.hexdigest()
+        else:
+            msig = None
+        if msig != meta.get('manifest_sig'):
+            return False
+        dirs = meta.get('dirs')
+        if not isinstance(dirs, dict) or not dirs:
+            return False
+        for d, sig in dirs.items():
+            try:
+                st = os.lstat(d)
+            except OSError:
+                return False
+            cur = [st.st_dev, st.st_ino, st.st_mode,
+                   st.st_mtime_ns, st.st_ctime_ns]
+            if cur != sig:
+                return False
+        psig = meta.get('protected_sig')
+        if not isinstance(psig, dict) or set(psig) != set(
+                os.fsdecode(x) for x in protected if x):
+            return False
+        for p, sig in psig.items():
+            try:
+                st = os.lstat(p)
+                cur = [st.st_dev, st.st_ino, st.st_mode,
+                       st.st_mtime_ns, st.st_ctime_ns]
+            except OSError:
+                cur = None
+            if cur != sig:
+                return False
+    except OSError:
+        return False
+    return True
+
+
 HEADER = b'kind\tpath\tsource\tsha256\tbackup'
 KINDS = {b'kind', b'dir', b'collision', b'present', b'relink', b'symlink',
          b'replaced', b'unlink', b'restore', b'conffile-new',
@@ -4697,9 +5834,12 @@ try:
     gen = os.fsencode(sys.argv[2])
     journal = os.fsencode(sys.argv[3])
     store = os.fsencode(sys.argv[4])
-    protected = [os.fsencode(x) for x in sys.argv[5:]]
+    cache_dir = os.fsencode(sys.argv[5]) if len(sys.argv) > 5 else b''
+    protected = [os.fsencode(x) for x in sys.argv[6:]]
     if not os.path.isdir(gen):
         fail()
+    if try_cache_noop(prefix, gen, journal, store, cache_dir, protected):
+        sys.exit(21)
 
     try:
         with open(journal, 'rb') as f:
@@ -4970,7 +6110,7 @@ PYNOOP
         rc=$?
     fi
     case "$rc" in
-        0|10)
+        21)
             if [ "$TIMING" = 1 ]; then
                 _timing_mark
                 ms=$((_TIMING_NOW - t0))
@@ -4979,6 +6119,16 @@ PYNOOP
             fi
             note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
             return 0
+            ;;
+        0|10)
+            if [ "$TIMING" = 1 ]; then
+                _timing_mark
+                ms=$((_TIMING_NOW - t0))
+                printf 'timing: noop_check %d.%03d\n' $((ms / 1000)) $((ms % 1000)) >&2
+                printf 'timing: total %d.%03d\n' $((ms / 1000)) $((ms % 1000)) >&2
+            fi
+            note "upgrade registrado en $JOURNAL (colisiones conservadas: $COLLISIONS)"
+            return 2
             ;;
     esac
     return 1
@@ -4997,11 +6147,16 @@ if [ "$INSTALL_TOOLS" -eq 1 ]; then
     exit 0
 fi
 
-if early_noop_attempt; then
+_noop_rc=0
+early_noop_attempt || _noop_rc=$?
+if [ "$_noop_rc" -eq 0 ]; then
     exit 0
 fi
-
 setup_tools
+if [ "$_noop_rc" -eq 2 ]; then
+    write_activation_cache "$GENERATION"
+    exit 0
+fi
 
 if [ "$ROLLBACK" -eq 1 ]; then
     rollback
