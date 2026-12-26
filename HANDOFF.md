@@ -4,6 +4,41 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 3 (2026-12-25, sesión 45): activación proporcional al delta
+
+- **Estado Git**: rama `main`; commits de código `36703a9` (caché derivada
+  `$ACT_STATE_DIR/activate-cache` con `meta.json` + `index.bin`, no-op cacheado,
+  delta rápido por `manifest.json`, invalidación segura de rollback/fallo) y
+  `5c90e2e` (gate extendido y prueba de detección), más este bloque
+  documental. `v0.4.0-m22` y `pins/` intactos; candidato NO promovido.
+- **Diseño**: la caché nunca es autoritativa; se valida versión, prefijo,
+  store, generación, sha del journal y manifiesto, firmas `lstat` de
+  directorios padre, sha del índice y `protected`/`protected_sig`. Cualquier
+  ausencia, corrupción, cambio externo o mismatch cae a reconciliación
+  completa. Delta rápido separa rutas propias de generación, calcula
+  altas/bajas/actualizaciones y sidecars; cambios externos marcan
+  `<recfile>.unsafe` y suprimen caché. Rollback invalida la caché antes de
+  mutar el prefijo. Un delta interrumpido registra retiradas consumadas como
+  `unlink`; los enlaces nuevos previos al SIGKILL quedan `present` (política
+  documentada).
+- **Pruebas locales**: 149 OK (`test_activation`, `test_activation_perf`,
+  `test_activation_rollback_safety` 13, `test_activation_cache` 11,
+  `test_compat_gate` 10) y 108 OK (`test_m13_profile` y suites de payload/pkg/
+  UX/compat/update); `bash -n`, `py_compile`, `git diff --check` OK.
+- **Rendimiento local sintético 15k** (overlay `/var/tmp`, no comparable con
+  tmpfs/dispositivo): no-op 0.053 s (noop_check 0.039 s), delta add 2.975 s
+  pared (1.834 s total; primer delta incluye migración M21, optimizada a un
+  `readlink` por paquete), delta remove 1.851 s (1.528 s total), rollback
+  0.809 s. Detalle en `docs/evidence/m22/sprint3-2026-12-25.md`.
+- **Dispositivo físico**: **sin validación** en esta sesión (`adb devices`
+  vacío; teléfono desconectado a propósito). Objetivos <500 ms no-op y <2 s
+  remove/rollback solo tienen cota local; falta ejecutar la prueba física
+  agrupada (un no-op, add/remove, rollback y enlace externo) y restaurar el
+  estado.
+- **Siguiente**: cuando reconecte el SM-G781U `RFCNB036HWV`, validar mínima y
+  agrupadamente con logs a disco y restaurar; registrar tiempos reales.
+  Después, solo con autorización explícita, considerar promoción.
+
 ## Sprint 2 (2026-12-25, sesión 44): payload permanente, rendimiento y gate
 
 - **Estado Git**: rama `main`; commits de código `3b11542` (payload único
