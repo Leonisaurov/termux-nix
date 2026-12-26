@@ -1,0 +1,136 @@
+{
+  "commit_base": "7019075b2cc165dc9db15ab0b8a6dd6025d09",
+  "commit_fix": "83a0d9d",
+  "date_utc_runs": [
+    "2026-12-26T05:14:52Z (pre-fix, FAIL)",
+    "2026-12-26T05:22:08Z (post-fix, OK)"
+  ],
+  "device": {
+    "abi": "arm64-v8a",
+    "android": "13 (SDK 33)",
+    "model": "SM-G781U",
+    "nix": "nix (Nix) 2.36.0",
+    "prefix": "/data/data/com.termux/files/usr",
+    "serial": "RFCNB036HWV",
+    "termux": "com.termux 0.119.0-beta.3 (1022)"
+  },
+  "host_tests": {
+    "command": "TMPDIR=/var/tmp python3 -m unittest tests.test_activation_cache_integrity tests.test_activation_cache tests.test_activation_lifecycle tests.test_activation_fault_recovery -q",
+    "new_tests": [
+      "tests.test_activation_cache_integrity.CacheIntegrityTests.test_directory_symlink_with_nested_conffile_builds_and_invalidates",
+      "tests.test_activation_cache_integrity.CacheIntegrityTests.test_torn_cache_publication_between_replace_is_rejected_and_rebuilt"
+    ],
+    "result": "Ran 38 tests in 64.928s OK"
+  },
+  "post_fix_run": {
+    "engine_internal_timing_s": {
+      "fx_absent_noop_check": 1.015,
+      "fx_corrupt_noop_check": 1.006,
+      "fx_delta_B_total": 8.466,
+      "fx_delta_C_total": 8.477,
+      "fx_fresh_total": 8.933,
+      "fx_noop_check": 0.974,
+      "fx_noop_total": 0.974,
+      "real_corrupt_noop_check": 3.803,
+      "real_migrate_noop_check": 16.04,
+      "real_noop_check": 5.089
+    },
+    "logs": "/data/data/com.termux/files/home/termux-nix-sprint4-20261226T052208Z",
+    "perf_wall_ms": {
+      "fx_cache_absent": 4318,
+      "fx_corrupt_reconcile": 4305,
+      "fx_delta_B": 10038,
+      "fx_delta_C": 10048,
+      "fx_fresh_A": 10644,
+      "fx_noop_A": 1180,
+      "fx_rollback_fault": 4756,
+      "fx_rollback_resume": 6567,
+      "real_corrupt": 16120,
+      "real_migrate_cache": 29753,
+      "real_noop": 5306
+    },
+    "result": "OK (12 PASS, 0 FAIL)",
+    "script_wall_s": 142.909
+  },
+  "pre_fix_run": {
+    "failed": [
+      "real_first_or_migration",
+      "real_noop_hit",
+      "real_corrupt_index_reconcile"
+    ],
+    "logs": "/data/data/com.termux/files/home/termux-nix-sprint4-20261226T051452Z",
+    "passed": [
+      "fx_fresh_A_cache",
+      "fx_noop_hit",
+      "fx_corrupt_index_reconcile",
+      "fx_cache_absent_rebuild",
+      "fx_delta_add",
+      "fx_delta_remove",
+      "fx_rollback_fault_invalidates_cache",
+      "fx_rollback_resume",
+      "real_profile_unchanged"
+    ],
+    "root_cause": "perfil real con directorios de paquete enlazados (p. ej. etc/termux, etc/tls-3, glibc/var/krb5kdc) hacia _build_cache_snapshot devolver None; no se creaba activate-cache"
+  },
+  "restoration": {
+    "activate_processes": null,
+    "cache_after": {
+      "exists": true,
+      "files": [
+        "index.bin",
+        "meta.json"
+      ]
+    },
+    "cache_before": {
+      "exists": false,
+      "files": []
+    },
+    "cache_meta": {
+      "count": 14474,
+      "generation": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+      "generation_arg": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+      "noop_safe": true,
+      "prefix": "/data/data/com.termux/files/usr",
+      "store": "/data/data/com.termux/files/usr/nix/store",
+      "version": 1
+    },
+    "cache_tmp_leftovers": [],
+    "coarse_snapshot_anomaly": {
+      "after": {
+        "link_count": 14453,
+        "links_sha": "9db29755b03a10549d1bf7bbc454a86ac8a0d5f107cb8891c52870d9ad392909"
+      },
+      "before": {
+        "link_count": 48599,
+        "links_sha": "e7a679f6fa6c2fb25766daa61c4282ec206c5f1b3fcff77aa2aae0a7c9fc4ad0"
+      },
+      "note": "métrica amplia no reproducible; únicos directorios fuera de nix modificados: bin (4 shims maint-compat) y tmp (efímero, vacío, excluido por el motor); verificación autoritativa por journal: 15691 entradas, 0 discrepancias"
+    },
+    "default_chain_equal": true,
+    "default_resolved": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+    "journal_lines": 15722,
+    "journal_sha": "1142600a72be15c8d0d38b74198c4be947dd14331bea5cca1c7496c0d7c55fae",
+    "journal_sha_equal": true,
+    "lock_free": true,
+    "managed_journal_verify": {
+      "checked": 15691,
+      "journal_counts": {
+        "altsnap": 1,
+        "collision": 8,
+        "conffile-new": 10,
+        "dir": 21,
+        "maint-created": 1238,
+        "relink": 14439,
+        "symlink": 4
+      },
+      "mismatch_count": 0
+    },
+    "pkg_sha_unchanged": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09",
+    "profile_elements_count": 157,
+    "profile_json_sha_equal": true,
+    "protected_equal": true,
+    "state_files_equal": true,
+    "store_engine_sha_unchanged": "a4caf51aa3073fa96de77e420f07cf045ab096699549202c2c6f71f9504a3bb4",
+    "tools_tmp_leftovers": []
+  }
+}

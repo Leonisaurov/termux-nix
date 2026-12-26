@@ -4,6 +4,55 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 5 (2026-12-25/26, sesión 47): validación física, fix de caché y restauración
+
+- **Estado Git**: base `origin/main` = `7019075` (`7019039` docs Sprint 4);
+  fix de código `83a0d9d` (`scripts/termux-nix-activate` +
+  `tests/test_activation_cache_integrity.py`) y este bloque documental. Árbol
+  limpio; `v0.4.0-m22`, `pins/` y releases intactos; sin rebuild de
+  Nix/LLVM/Neovim/OpenSSL/bootstrap ni suite completa de 282 tests.
+- **Defecto real**: en SM-G781U `RFCNB036HWV` (Android 13, Termux
+  `0.119.0-beta.3`) el perfil real contiene directorios de paquete enlazados
+  (`etc/termux -> generación -> store`, `etc/tls-3`, `glibc/var/krb5kdc`);
+  `_cache_dir_dirs`/`cache_expected_dirs` los sellaban atravesando symlinks y
+  `_build_cache_snapshot` devolvía `None`: la caché nunca se creaba en el
+  perfil real. Corregido para sellar solo directorios reales sin componentes
+  symlink (el padre real sigue detectando reemplazos). Añadidas dos
+  regresiones: directorio de paquete enlazado con conffiles anidados y estado
+  rasgado entre los dos `os.replace` de `_publish_cache` (no existía cobertura
+  explícita; no se añadió `fsync`, falla cerrado).
+- **Pruebas locales**: 4 módulos focales (`test_activation_cache_integrity`,
+  `test_activation_cache`, `test_activation_lifecycle`,
+  `test_activation_fault_recovery`) con `TMPDIR=/var/tmp` → **38 OK**
+  (64.928 s); `bash -n`, `git diff --check` OK.
+- **Validación física** (script `scripts/device-sprint4-check.fish` sin
+  modificar; logs `$HOME/termux-nix-sprint4-20261226T052208Z`, duración
+  2m22.909s): **RESULT: OK**, 12/12 PASS. Escenarios reales: primera
+  activación/caché 29.753 s (`noop_check` 16.040 s), no-op cacheado 5.306 s
+  (`noop_check` 5.089 s), índice corrupto reconciliado 16.120 s; fixture:
+  fresco 10.644 s, no-op 1.180 s, corrupto 4.305 s, caché ausente 4.318 s,
+  delta add/remove 10.038/10.048 s, rollback interrumpido 4.756 s
+  (`rc=137`) y reanudado 6.567 s. Objetivos <500 ms / <2 s no alcanzados en
+  físico (correctitud prioritaria); no se optimizó.
+- **Restauración verificada** contra la línea base: cadena `default ->
+  default-9-link -> …/4f8235…-profile`, 157 elementos y `profile_json_sha`
+  idénticos; journal 15.722 líneas y sha `1142600a…` idéntico; ficheros de
+  estado y protegidos idénticos; **15.691 entradas del journal verificadas
+  con 0 discrepancias** de destino; caché derivada válida (`noop_safe=true`,
+  `count=14474`) sin restos temporales; `activate.lock` libre, sin procesos,
+  sin transacción incompleta; motor estable `a4caf51a…` y `pkg` `a1e8a720…`
+  sin cambios; `nix 2.36.0` operativo. Anomalía documentada: el conteo/sha
+  amplio de symlinks del snapshot preliminar difiere (48.599→14.453) por
+  entradas no gestionadas/efímeras (`tmp`); la verificación autoritativa por
+  journal/perfil/estado cuadra.
+- **Evidencia**: `docs/evidence/m22/sprint5-2026-12-25.md` y
+  `docs/evidence/m22/sprint5-2026-12-25.json`; logs en el dispositivo citado.
+  El fix no se instaló en el store del dispositivo (validación con motor
+  candidato en `~/tn-sprint5-src`, como Sprint 4). Sin promoción de candidato.
+- **Siguiente**: si se autoriza, incorporar el fix al payload/release y
+  decidir si se optimiza el escaneo del perfil real (~15k líneas) para
+  acercarse a los objetivos; no tocar `v0.4.0-m22`/`pins/` sin autorización.
+
 ## Sprint 4 (2026-12-25, sesión 46): la caché derivada no compromete corrección
 
 - **Estado Git**: rama `main`; commits de código `95348cd` (motor de
