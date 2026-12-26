@@ -506,6 +506,280 @@ class Gate:
                             errs.append("rollback tocó ruta protegida")
                         if journal.exists():
                             errs.append("rollback dejó journal activo")
+            # --- Sprint 3: caché derivada, no-op y delta proporcional ---
+            p3 = base / "sprint3"
+            prefix3 = p3 / "prefix"
+            (prefix3 / "bin").mkdir(parents=True)
+            store3 = prefix3 / "nix" / "store"
+            store3.mkdir(parents=True)
+            if not android and (self.prefix / "lib").is_dir():
+                (prefix3 / "lib").symlink_to(self.prefix / "lib")
+            journal3 = p3 / "activation.tsv"
+            cache3 = p3 / "activate-cache"
+
+            def pkg3(name, files):
+                ppath = store3 / name
+                for rel, content in files.items():
+                    f = ppath / rel
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_text(content)
+                return ppath
+
+            pa = pkg3("a" * 32 + "-pkg-a",
+                      {"bin/tool": "a", "bin/keep": "k"})
+            prem = pkg3("b" * 32 + "-pkg-rem", {"bin/remove-me": "b"})
+            pnew = pkg3("c" * 32 + "-pkg-new", {"bin/new-tool": "n"})
+            pprot = pkg3("d" * 32 + "-pkg-prot", {"bin/protected": "PKG"})
+            pc = pkg3("e" * 32 + "-pkg-c", {"bin/c-tool": "c"})
+
+            def make_gen3(name, pkgs):
+                g = store3 / name
+                g.mkdir(parents=True)
+                elements = {}
+                for ppath in pkgs:
+                    for src in sorted(ppath.rglob("*")):
+                        if not src.is_file():
+                            continue
+                        rel = src.relative_to(ppath)
+                        if rel.parts and rel.parts[0] == "nix-support":
+                            continue
+                        dst = g / rel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        dst.symlink_to(src)
+                    elements[ppath.name] = {
+                        "active": True, "storePaths": [str(ppath)],
+                        "priority": 5}
+                (g / "manifest.json").write_text(
+                    json.dumps({"version": 3, "elements": elements},
+                               sort_keys=True) + "\n")
+                return g
+
+            gen_a3 = make_gen3("1" * 32 + "-profile-a",
+                               [pa, prem, pprot])
+            gen_b3 = make_gen3("2" * 32 + "-profile-b",
+                               [pa, pnew, pprot])
+            gen_c3 = make_gen3("3" * 32 + "-profile-c",
+                               [pa, pnew, pc, pprot])
+            protected3 = prefix3 / "bin/protected"
+            protected3.write_text("USER-OWNED\n")
+            env3 = env.copy()
+            env3["PREFIX"] = str(prefix3)
+            env3["TERMUX_NIX_TIMING"] = "1"
+            if android:
+                env3["LD_LIBRARY_PATH"] = str(prefix3 / "lib")
+            else:
+                env3["TERMUX_NIX_ACTIVATE_HOST_TOOLS"] = "1"
+                env3.pop("LD_LIBRARY_PATH", None)
+            cmd3 = ["bash", str(engine), "--prefix", str(prefix3),
+                    "--journal", str(journal3), "--on-collision", "keep",
+                    "--protect", str(protected3)]
+
+            def run3(args, fault=None):
+                e = dict(env3)
+                if fault:
+                    e["TERMUX_NIX_FAULT_AT"] = fault
+                else:
+                    e.pop("TERMUX_NIX_FAULT_AT", None)
+                return subprocess.run(cmd3 + args, env=e,
+                                      capture_output=True, text=True)
+
+            def snap3():
+                state = {}
+                for p in sorted((prefix3 / "bin").iterdir()):
+                    if p.is_symlink():
+                        state[p.name] = ("link", os.readlink(p))
+                    elif p.is_file():
+                        state[p.name] = ("file", p.read_text(errors="replace"))
+                    else:
+                        state[p.name] = ("other",)
+                return state
+
+            def read_cache3():
+                mp = cache3 / "meta.json"
+                try:
+                    return json.loads(mp.read_text())
+                except (OSError, ValueError):
+                    return None
+
+            p3_base = snap3()
+            r = run3(["--generation", str(gen_a3)])
+            if r.returncode != 0:
+                errs.append(
+                    f"s3 fresh rc={r.returncode}: {r.stderr.strip()[:120]}")
+            else:
+                meta = read_cache3()
+                if meta is None or not meta.get("noop_safe"):
+                    errs.append("s3: caché ausente o no noop_safe tras fresh")
+                # No-op cacheado: no toca journal ni prefijo.
+                j_before = journal3.read_bytes()
+                s_before = snap3()
+                r = run3(["--generation", str(gen_a3),
+                          "--upgrade-from", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append(
+                        f"s3 noop rc={r.returncode}: {r.stderr.strip()[:120]}")
+                else:
+                    if "timing: noop_check" not in r.stderr:
+                        errs.append("s3: no-op no usó la caché validada")
+                    if journal3.read_bytes() != j_before:
+                        errs.append("s3: no-op modificó el journal")
+                    if snap3() != s_before:
+                        errs.append("s3: no-op modificó el prefijo")
+
+                # Caché ausente: reconciliación completa y reconstrucción.
+                shutil.rmtree(cache3, ignore_errors=True)
+                j_before = journal3.read_bytes()
+                s_before = snap3()
+                r = run3(["--generation", str(gen_a3),
+                          "--upgrade-from", str(gen_a3)])
+                if r.returncode != 0 or read_cache3() is None:
+                    errs.append("s3: no-op con caché ausente no se recuperó")
+                elif (journal3.read_bytes() != j_before
+                      or snap3() != s_before):
+                    errs.append("s3: no-op con caché ausente alteró estado")
+                stale_a = None
+                try:
+                    stale_a = ((cache3 / "meta.json").read_bytes(),
+                               (cache3 / "index.bin").read_bytes())
+                except OSError:
+                    errs.append("s3: caché ausente tras reconciliación")
+
+                # Índice corrupto + delta pequeño add/remove: fallback
+                # completo y luego rollback del delta.
+                if stale_a is not None:
+                    (cache3 / "index.bin").write_bytes(b"corrupto")
+                r = run3(["--generation", str(gen_b3),
+                          "--upgrade-from", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append(
+                        f"s3 delta rc={r.returncode}: {r.stderr.strip()[:120]}")
+                else:
+                    if not (prefix3 / "bin/new-tool").is_symlink():
+                        errs.append("s3: add no enlazado")
+                    if os.path.lexists(prefix3 / "bin/remove-me"):
+                        errs.append("s3: remove no retirado")
+                    if os.readlink(prefix3 / "bin/tool") != str(pa / "bin/tool"):
+                        errs.append("s3: fichero sin cambios alterado")
+                    meta = read_cache3()
+                    if (meta is None or not meta.get("noop_safe")
+                            or meta.get("generation") != os.path.realpath(gen_b3)):
+                        errs.append("s3: caché no reconstruida tras delta")
+                r = subprocess.run(
+                    ["bash", str(engine), "--prefix", str(prefix3),
+                     "--journal", str(journal3), "--rollback"],
+                    env=env3, capture_output=True, text=True)
+                if r.returncode != 0:
+                    errs.append(
+                        f"s3 rollback rc={r.returncode}: {r.stderr.strip()[:120]}")
+                elif snap3() != p3_base:
+                    errs.append("s3: rollback tras delta pequeño divergió")
+                if journal3.exists():
+                    errs.append("s3: rollback dejó journal")
+                if (cache3 / "meta.json").exists():
+                    errs.append("s3: rollback dejó caché activa")
+
+                # Cadena A -> B -> C con caché obsoleta restaurada antes de C.
+                r = run3(["--generation", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append("s3: segunda activación fresca falló")
+                r = run3(["--generation", str(gen_b3),
+                          "--upgrade-from", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append("s3: segundo delta falló")
+                if stale_a is not None:
+                    cache3.mkdir(parents=True, exist_ok=True)
+                    (cache3 / "meta.json").write_bytes(stale_a[0])
+                    (cache3 / "index.bin").write_bytes(stale_a[1])
+                else:
+                    errs.append("s3: sin caché obsoleta para probar")
+                r = run3(["--generation", str(gen_c3),
+                          "--upgrade-from", str(gen_b3)])
+                if r.returncode != 0 or not (prefix3 / "bin/c-tool").is_symlink():
+                    errs.append("s3: índice obsoleto no cayó a reconciliación")
+                elif not (prefix3 / "bin/new-tool").is_symlink():
+                    errs.append("s3: delta sobre caché obsoleta perdió estado")
+
+                # Rollback tras múltiples generaciones.
+                r = subprocess.run(
+                    ["bash", str(engine), "--prefix", str(prefix3),
+                     "--journal", str(journal3), "--rollback"],
+                    env=env3, capture_output=True, text=True)
+                if r.returncode != 0:
+                    errs.append(
+                        f"s3 rollback multi rc={r.returncode}: "
+                        f"{r.stderr.strip()[:120]}")
+                elif snap3() != p3_base:
+                    errs.append("s3: rollback multi-generación divergió")
+                try:
+                    protected_text = protected3.read_text()
+                except OSError:
+                    protected_text = ""
+                if protected_text != "USER-OWNED\n":
+                    errs.append("s3: ruta protegida modificada")
+                if journal3.exists() or (cache3 / "meta.json").exists():
+                    errs.append("s3: rollback multi dejó journal/caché")
+
+                # Activación interrumpida durante delta y recuperación
+                # (aislada tras el rollback; la política vigente conserva
+                # los enlaces creados antes del crash como preexistentes en
+                # el rollback posterior).
+                r = run3(["--generation", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append("s3: activación previa a fault falló")
+                else:
+                    j_before = journal3.read_bytes()
+                    r = run3(["--generation", str(gen_b3),
+                              "--upgrade-from", str(gen_a3)],
+                             fault="after-link")
+                    if r.returncode == 0:
+                        errs.append("s3: fault after-link no interrumpió")
+                    if journal3.read_bytes() != j_before:
+                        errs.append("s3: delta interrumpido anexó journal")
+                    r = run3(["--generation", str(gen_b3),
+                              "--upgrade-from", str(gen_a3)])
+                    if (r.returncode != 0
+                            or not (prefix3 / "bin/new-tool").is_symlink()
+                            or os.path.lexists(prefix3 / "bin/remove-me")):
+                        errs.append("s3: recuperación tras activación interrumpida falló")
+                    meta = read_cache3()
+                    if (meta is None or not meta.get("noop_safe")
+                            or meta.get("generation") != os.path.realpath(gen_b3)):
+                        errs.append("s3: caché no válida tras recuperación")
+                    r = subprocess.run(
+                        ["bash", str(engine), "--prefix", str(prefix3),
+                         "--journal", str(journal3), "--rollback"],
+                        env=env3, capture_output=True, text=True)
+                    if r.returncode != 0 or journal3.exists():
+                        errs.append("s3: rollback tras recuperación falló")
+                    # Política documentada: un enlace nuevo creado antes del
+                    # SIGKILL se registra como present y el rollback lo
+                    # conserva; se retira aquí para aislar la prueba siguiente.
+                    new_tool = prefix3 / "bin/new-tool"
+                    if new_tool.is_symlink():
+                        new_tool.unlink()
+
+                # Enlace modificado externamente (aislado tras el rollback:
+                # el enlace del usuario debe sobrevivir a un rollback).
+                r = run3(["--generation", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append("s3: activación para prueba de enlace falló")
+                else:
+                    ext = p3 / "external"
+                    ext.write_text("EXT\n")
+                    tool = prefix3 / "bin/tool"
+                    tool.unlink()
+                    tool.symlink_to(ext)
+                    r = run3(["--generation", str(gen_a3),
+                              "--upgrade-from", str(gen_a3)])
+                    if (r.returncode != 0
+                            or os.readlink(tool) != str(pa / "bin/tool")):
+                        errs.append("s3: no-op no reparó enlace externo")
+                    try:
+                        jtext3 = journal3.read_text()
+                    except OSError:
+                        jtext3 = ""
+                    if "relink\t" not in jtext3:
+                        errs.append("s3: reparación de enlace ausente en journal")
         self.check("activation", errs)
 
     def required_payload_scripts(self):

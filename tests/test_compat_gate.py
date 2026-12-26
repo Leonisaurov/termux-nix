@@ -221,6 +221,31 @@ class CompatGateTests(unittest.TestCase):
         self.assertIn("FAIL editors_wrappers", r.stdout)
         self.assertIn("parser lua.so", r.stdout)
 
+    def test_gate_detecta_motor_que_omite_delta_y_noop(self):
+        base, flake, store, prefix, vim_rep, nv_rep = self._fixture()
+        wrapper = base / "engine-falso.sh"
+        wrapper.write_text(
+            "#!/usr/bin/env bash\n"
+            "for a in \"$@\"; do\n"
+            "  [ \"$a\" = \"--upgrade-from\" ] && exit 0\n"
+            "done\n"
+            f"exec bash {ROOT / 'scripts/termux-nix-activate'} \"$@\"\n")
+        wrapper.chmod(0o755)
+        cmd = [
+            sys.executable, str(GATE),
+            "--catalog", str(flake / "catalog.json"),
+            "--store", str(store),
+            "--prefix", str(prefix),
+            "--vim-repair", str(vim_rep),
+            "--neovim-repair", str(nv_rep),
+            "--engine", str(wrapper),
+            "--termux-nix-script", str(ROOT / "scripts/termux-nix"),
+            "--tools-payload", str(base / "tools-payload.py"),
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("FAIL activation", r.stdout)
+
     def test_gate_detecta_lpeg_ausente(self):
         base, flake, store, prefix, vim_rep, nv_rep = self._fixture()
         (nv_rep / "share/nvim/termux-lua/lib/lua/5.1/lpeg.so").unlink()
