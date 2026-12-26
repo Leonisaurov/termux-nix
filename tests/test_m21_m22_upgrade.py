@@ -37,15 +37,41 @@ M21_BIN = (
 )
 JOURNAL_HEADER = "kind\tpath\tsource\tsha256\tbackup"
 TERMUX_SHEBANG = "#!/data/data/com.termux/files/usr/bin/bash"
+TERMUX_BASH = Path(TERMUX_SHEBANG[2:])
+
+
+def bash_shebang():
+    # En dispositivo Android/Termux se conserva el shebang real del producto;
+    # en host se adapta a /usr/bin/env bash para los fixtures.
+    if TERMUX_BASH.is_file():
+        return TERMUX_SHEBANG
+    return "#!/usr/bin/env bash"
+
+
+def python_script(text):
+    # Los fixtures se ejecutan tanto en host como dentro de Termux, donde
+    # /usr/bin/env no existe.
+    body = text.split("\n", 1)[1] if text.startswith("#!") else text
+    return "#!" + sys.executable + "\n" + body
 
 
 def adapt_bash(text):
+    if TERMUX_BASH.is_file():
+        return text
     if text.startswith(TERMUX_SHEBANG):
-        return "#!/usr/bin/env bash" + text[len(TERMUX_SHEBANG):]
+        return bash_shebang() + text[len(TERMUX_SHEBANG):]
     return text
 
 
 def git_show(spec):
+    # En dispositivo Android/Termux el checkout de cualificación puede no tener
+    # git; se admite una instantánea exacta de `git archive v0.3.0-m21`
+    # pasada en M22_QUAL_M21_TREE.
+    tree = os.environ.get("M22_QUAL_M21_TREE")
+    if tree and spec.startswith(M21_TAG + ":"):
+        path = Path(tree) / spec[len(M21_TAG) + 1:]
+        if path.is_file():
+            return path.read_text(encoding="utf-8")
     r = subprocess.run(["git", "-C", str(ROOT), "show", spec],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -162,14 +188,14 @@ class UpgradeFixture:
 
     def _install_fake_tools(self):
         nix = self.prefix / "bin" / "nix"
-        nix.write_text(FAKE_NIX_UPGRADE)
+        nix.write_text(python_script(FAKE_NIX_UPGRADE))
         nix.chmod(0o755)
         ns = self.prefix / "bin" / "nix-store"
-        ns.write_text(FAKE_NIX_STORE_UPGRADE)
+        ns.write_text(python_script(FAKE_NIX_STORE_UPGRADE))
         ns.chmod(0o755)
         pkg = self.prefix / "bin" / "pkg"
         pkg.write_text(
-            "#!/usr/bin/env bash\n"
+            bash_shebang() + "\n"
             "PREFIX=${PREFIX:?}\n"
             'if [ "${FAKE_PKG_STRIP_FAULT:-0}" = 1 ]; then\n'
             "  unset TERMUX_NIX_FAULT_AT\n"
@@ -418,6 +444,66 @@ class UpgradeFixture:
                 f"pkg {' '.join(args)} rc={r.returncode}, esperado "
                 f"{expect_rc}:\n{r.stdout}\n{r.stderr}")
         return r
+
+    def wrap_pkg_fault(self, mode):
+        # Inyecta un fallo controlado exactamente en una frontera del
+        # instalador (pkg remove legacy, pkg install candidato o verificación
+        # del payload) sustituyendo el shim local del fixture, nunca el del
+        # dispositivo. El pkg real se conserva fuera del prefijo y el wrapper
+        # solo intercepta la invocación objetivo.
+        real = self.base / "pkg.real"
+        shutil.move(str(self.prefix / "bin" / "pkg"), str(real))
+        self.prefix_pkg_real = real
+        wrapper = self.prefix / "bin" / "pkg"
+        wrapper.write_text(
+            bash_shebang() + "\n"
+            "set -u\n"
+            f"real={str(real)!r}\n"
+            f"mode={mode!r}\n"
+            'is_legacy_remove=0; [ "${1:-}" = remove ] && [ "${2:-}" = --force ] '
+            '&& [ "${3:-}" = termux-nix ] && is_legacy_remove=1\n'
+            'is_candidate_install=0\n'
+            'if [ "${1:-}" = install ]; then\n'
+            '  case "${2:-}" in */nix/store/*termux-nix*) '
+            'is_candidate_install=1 ;; esac\n'
+            'fi\n'
+            'if [ "$mode" = legacy-remove ] && [ "$is_legacy_remove" = 1 ]; then\n'
+            '  "$real" "$@"; rc=$?\n'
+            '  echo "FAULT legacy-remove post-real rc=$rc" >&2\n'
+            '  exit 97\n'
+            'fi\n'
+            'if [ "$mode" = candidate-install ] && [ "$is_candidate_install" = 1 ]; then\n'
+            '  "$real" "$@"; rc=$?\n'
+            '  echo "FAULT candidate-install post-real rc=$rc" >&2\n'
+            '  exit 97\n'
+            'fi\n'
+            'if [ "$mode" = payload-verify ] && [ "$is_candidate_install" = 1 ]; then\n'
+            '  "$real" "$@"; rc=$?\n'
+            '  [ "$rc" -eq 0 ] || exit "$rc"\n'
+            '  printf "\\n# FAULT payload-verify tamper\\n" '
+            '>> "${PREFIX:?}/nix/bin/termux-nix-activate"\n'
+            '  echo "FAULT payload-verify tampered" >&2\n'
+            '  exit 0\n'
+            'fi\n'
+            'exec "$real" "$@"\n')
+        wrapper.chmod(0o755)
+
+    def assert_recovery_clean(self, tc, baseline):
+        tc.assertEqual(self.snapshot(), baseline)
+        tc.assertFalse((self.home / ".termux-nix-candidate-backup").exists())
+        tc.assertFalse((self.home / ".termux-nix-candidate-store").exists())
+        tc.assertFalse((self.home / "termux-nix-candidate-flake").exists())
+        tc.assertFalse((self.home / ".termux-nix-candidate").exists())
+        tc.assertFalse((self.flake_dir.parent / "termux-flake.new").exists())
+        tc.assertEqual(list(self.tmp.glob("tn-payload.*")), [])
+        if self.state.is_dir():
+            leftovers = [p.name for p in self.state.iterdir()
+                         if p.name.startswith(".termux-nix-tools.")
+                         or p.name.startswith("activation.tsv.delta.")
+                         or p.name.startswith("activation.tsv.packages.")
+                         or p.name.endswith(".tmp")]
+            tc.assertEqual(leftovers, [])
+        self.assert_preserved(tc)
 
     def run_restore(self, backup):
         r = subprocess.run([
@@ -724,6 +810,55 @@ class M21ToM22UpgradeTests(unittest.TestCase):
         self.assertFalse((fx.home / ".termux-nix-candidate-backup").exists())
         fx.assert_preserved(self)
 
+    def test_fronteras_de_fallo_restauran_alcance_completo(self):
+        # Las tres fronteras del instalador deben converger al mismo estado
+        # previo: perfil, flake, journal/caché/marcadores, shims, scripts del
+        # payload y temporales. En cada caso el pkg real llega a mutar el
+        # perfil (o el payload) antes de devolver fallo, salvo remove legacy.
+        cases = (
+            ("legacy-remove", "falló pkg remove"),
+            ("candidate-install", "falló pkg install"),
+            ("payload-verify", "no coincide con su manifiesto"),
+        )
+        for mode, needle in cases:
+            with self.subTest(mode=mode):
+                # Fixture nuevo por frontera para aislar mutaciones.
+                from types import SimpleNamespace
+                tc = SimpleNamespace(assertEqual=self.assertEqual,
+                                     assertFalse=self.assertFalse,
+                                     assertTrue=self.assertTrue,
+                                     fail=self.fail)
+                fxc = UpgradeFixture(tc)
+                try:
+                    fxc.build_initial_state()
+                    dpkg = fxc.prefix / "bin" / "dpkg"
+                    dpkg.write_text("REAL-DPKG\n")
+                    dpkg.chmod(0o755)
+                    ua = fxc.prefix / "bin" / "update-alternatives"
+                    ua.write_text("REAL-UA\n")
+                    ua.chmod(0o755)
+                    baseline = fxc.snapshot()
+                    fxc.wrap_pkg_fault(mode)
+                    r = fxc.run_candidate_install(expect_rc=None)
+                    self.assertNotEqual(r.returncode, 0,
+                                        r.stdout + r.stderr)
+                    self.assertIn(needle, r.stderr)
+                    fxc.assert_recovery_clean(self, baseline)
+                    self.assertEqual((fxc.prefix / "bin" / "dpkg").read_text(),
+                                     "REAL-DPKG\n")
+                    self.assertEqual(
+                        (fxc.prefix / "bin" / "update-alternatives").read_text(),
+                        "REAL-UA\n")
+                    self.assertFalse(
+                        (fxc.prefix / "bin" / "dpkg.pre-termux-nix").exists())
+                    backup = fxc.last_backup()
+                    self.assertIsNotNone(backup)
+                    self.assertTrue((backup / "state").is_dir())
+                    self.assertTrue(
+                        (backup / "prefix-shims" / "manifest.tsv").is_file())
+                finally:
+                    fxc.cleanup()
+
     def test_restore_limpia_estado_candidato_sin_state_previo(self):
         # Regresión de auditoría: un prefijo sin state_dir antes del
         # candidato no dejaba backup/state; --restore debe limpiar igualmente
@@ -741,11 +876,30 @@ class M21ToM22UpgradeTests(unittest.TestCase):
             (fx.home / ".termux-nix-candidate-backup").read_text().strip())
         self.assertTrue((backup / "state").is_dir())
 
+        # Locks vivos: se conservan bytes, inodo y modo durante --restore.
+        lock1 = fx.state / "lock.flock"
+        lock2 = fx.state / "activate.lock"
+        lock1.write_text("LIVE-LOCK-flock\n")
+        lock2.write_text("LIVE-LOCK-activate\n")
+        lock1.chmod(0o600)
+        lock2.chmod(0o600)
+        ids = {
+            p: (p.stat().st_ino, p.read_bytes(), p.stat().st_mode & 0o777)
+            for p in (lock1, lock2)
+        }
         fx.run_restore(backup)
         self.assertEqual(fx.snapshot(), baseline)
         self.assertFalse((fx.state / "activation.tsv").exists())
         self.assertFalse((fx.state / "maintenance.migrated").exists())
         self.assertFalse((fx.state / "activate-cache").exists())
+        for p, before in ids.items():
+            self.assertEqual(
+                (p.stat().st_ino, p.read_bytes(), p.stat().st_mode & 0o777),
+                before, f"lock vivo alterado: {p}")
+        remaining = sorted(p.name for p in fx.state.iterdir())
+        self.assertEqual(remaining, ["activate.lock", "lock.flock"])
+        self.assertFalse((backup / "state" / "lock.flock").exists())
+        self.assertFalse((backup / "state" / "activate.lock").exists())
 
     def test_restore_recupera_tras_fallo_de_instalacion(self):
         # Interrupción real del candidato (pkg install mata la activación por

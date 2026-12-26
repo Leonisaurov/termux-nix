@@ -344,12 +344,15 @@ restore_live_flake() {
 
 recover_after_failed_install() {
   # Mismo alcance que --restore: perfil/flake, estado, shims y scripts del
-  # payload. Ante fallo de pkg/verificación no se deja residuo del candidato.
+  # payload. Ante fallo de pkg/verificación no se deja residuo del candidato;
+  # el backup se conserva para diagnóstico/restauración manual.
   rollback_to_backup_profile || true
   restore_live_flake || true
   restore_state_from_backup
   restore_prefix_shims
   restore_payload_files_from_backup
+  rm -rf "$FLAKE_DIR.new" "$HOME/termux-nix-candidate-flake" \
+    "$HOME/.termux-nix-candidate"
 }
 
 link_basename() {

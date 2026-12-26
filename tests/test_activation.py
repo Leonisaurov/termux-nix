@@ -728,23 +728,31 @@ class DeltaTests(ActivationBase):
     def test_compact_journal_replaced_relink_restaura_backup(self):
         # Regresión de auditoría: replaced(backup APT)->relink no puede
         # perder el backup original al compactar; rollback debe devolver el
-        # fichero previo a termux-nix.
+        # fichero previo a termux-nix. Se cubren las dos rutas (Python/Bash).
         header = "kind\tpath\tsource\tsha256\tbackup"
-        target = self.prefix / "bin" / "tool"
-        target.write_text("APT\n")
-        a = self.generation("aaa-a", {"bin/tool": "a"})
-        self.run_engine(a, "--on-collision", "replace")
-        with self.journal.open("a", encoding="utf-8") as fh:
-            for _ in range(3000):
-                fh.write(header + "\n")
-                fh.write(f"present\t{target}\t{a}/bin/tool\t-\t-\n")
-        gb = self.generation("bbb-b", {"bin/tool": "b"})
-        self.run_engine(gb, "--upgrade-from", str(a))
-        lines = self.journal.read_text(encoding="utf-8").splitlines()
-        self.assertLess(len(lines), 10)
-        self.run_engine(rollback=True)
-        self.assertFalse(target.is_symlink())
-        self.assertEqual(target.read_text(), "APT\n")
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            b = ActivationBase("run")
+            b.setUp()
+            try:
+                env = {**b.env, **extra}
+                target = b.prefix / "bin" / "tool"
+                target.write_text("APT\n")
+                a = b.generation("aaa-a", {"bin/tool": "a"})
+                b.run_engine(a, "--on-collision", "replace", env=env)
+                with b.journal.open("a", encoding="utf-8") as fh:
+                    for _ in range(3000):
+                        fh.write(header + "\n")
+                        fh.write(f"present\t{target}\t{a}/bin/tool\t-\t-\n")
+                gb = b.generation("bbb-b", {"bin/tool": "b"})
+                b.run_engine(gb, "--upgrade-from", str(a), env=env)
+                lines = b.journal.read_text(encoding="utf-8").splitlines()
+                self.assertLess(len(lines), 10, tag)
+                b.run_engine(rollback=True, env=env)
+                self.assertFalse(target.is_symlink(), tag)
+                self.assertEqual(target.read_text(), "APT\n", tag)
+            finally:
+                b.tearDown()
 
     def test_delta_failure_keeps_previous_activation(self):
         a = self.generation("aaa-old", {"bin/old": "o"})
