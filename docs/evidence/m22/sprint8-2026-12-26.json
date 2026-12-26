@@ -1,0 +1,161 @@
+{
+  "sprint": 8,
+  "date_local": "2026-12-26",
+  "objective": "Cualificar en Android físico el ciclo M21->M22, rollback y restauración sin sacrificar la instalación estable existente.",
+  "status": "blocked",
+  "blocking_reason": "No existe una línea base M21 física segura: solo hay una instalación com.termux accesible (estable M22), el prefijo reubicado no está soportado por rutas absolutas hardcodeadas/pkg del prefijo vivo, y el prefijo vivo no se puede degradar solo para crear la línea base (además de 97% de almacenamiento ocupado y restauración no demostrada independientemente).",
+  "commit_checked": "b335d2adb15d99a95e2f554ea75e198651d8c9fe",
+  "commit_upstream_main": "b335d2adb15d99a95e2f554ea75e198651d8c9fe",
+  "sprint7_commits": ["2f6fe5674523073806900095099a1b5339f2d068", "b335d2adb15d99a95e2f554ea75e198651d8c9fe"],
+  "device_mutations": false,
+  "production_changes": false,
+  "not_done": [
+    "no se tocó el dispositivo físico (solo inspección de solo lectura)",
+    "no se estableció línea base M21 física",
+    "no se ejecutó upgrade M21->M22 físico, rollback ni restauración",
+    "no se repitió la campaña de 37 tests ni los 8 tests del fixture",
+    "no se reconstruyó Nix/LLVM/bootstrap/catálogo",
+    "no se modificaron pins/, tags, releases ni v0.4.0-m22",
+    "no se promovió el candidato",
+    "no se borró kpdls333 ni se ejecutó GC"
+  ],
+  "device_readonly": {
+    "model": "SM-G781U",
+    "serial": "RFCNB036HWV",
+    "android": "13",
+    "sdk": 33,
+    "abi": "arm64-v8a",
+    "termux": {
+      "package": "com.termux",
+      "versionName": "0.119.0-beta.3",
+      "versionCode": 1022,
+      "userId": 10780
+    },
+    "users": [
+      {"id": 0, "name": "Leonardo kirito", "running": true},
+      {"id": 150, "name": "Secure Folder", "running": true}
+    ],
+    "packages_user_0_termux": ["com.termux"],
+    "run_as_termux": "package not debuggable: com.termux",
+    "pm_user_150": "SecurityException: Shell does not have permission to access user 150",
+    "prefix": "/data/data/com.termux/files/usr",
+    "prefix_n": "/data/data/com.termux/files/usr-n",
+    "prefix_n_kind": "antiguo prefijo APT sin nix/ (swap del bootstrap M22 artifact_sha256=43e5c4f8...)",
+    "nix_version": "2.36.0",
+    "profile": {
+      "default": "default-9-link",
+      "resolved": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+      "elements": 157,
+      "termux_nix": "/data/data/com.termux/files/usr/nix/store/mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a",
+      "version": "803.78403d953b1a",
+      "arch": "aarch64",
+      "maturity": "M22 estable"
+    },
+    "engines_sha256": {
+      "/data/data/com.termux/files/usr/nix/bin/termux-nix": "d7872c68ac08be563776a32f633c62589b72a880e86246ff92fb64ccb9ae7aae",
+      "/data/data/com.termux/files/usr/nix/bin/termux-nix-activate": "a4caf51aa3073fa96de77e420f07cf045ab096699549202c2c6f71f9504a3bb4",
+      "/data/data/com.termux/files/usr/bin/pkg": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09"
+    },
+    "manager_s1_plan_run_count": 3,
+    "maintenance_migrated": true,
+    "activation_current": "/data/data/com.termux/files/usr/nix/store/4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+    "store_termux_nix_paths": [
+      "1qrncmia0z0sqxfszq8129n5b8ymb7ni-termux-nix-803.78403d953b1a.candidate.20261225T071632Z",
+      "kpdls333icm2r1k2rql9g3rlzw3gzi7k-termux-nix-803.78403d953b1a.candidate.20261226T054715Z",
+      "mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a"
+    ],
+    "store_has_m21_path": false,
+    "candidate_markers": {
+      "store": "/data/data/com.termux/files/usr/nix/store/1qrncmia0z0sqxfszq8129n5b8ymb7ni-termux-nix-803.78403d953b1a.candidate.20261225T071632Z",
+      "backup": "/data/data/com.termux/files/home/termux-nix-candidate-backup-20261225T071632Z"
+    },
+    "storage_kib": {
+      "total": 112811996,
+      "used": 109056424,
+      "available": 3624500,
+      "capacity_percent": 97
+    },
+    "du_kib": {
+      "/data/data/com.termux/files/usr": 2158001,
+      "/data/data/com.termux/files/usr-n": 180268,
+      "/data/data/com.termux/files/home": 400790
+    }
+  },
+  "m21_provenance_expected": {
+    "tag": "v0.3.0-m21",
+    "commit": "d1d9f824ea4c56f2227a29b3d15458b072034f9e",
+    "artifact": "bootstrap-aarch64.tar.gz",
+    "artifact_size_bytes": 112136160,
+    "artifact_sha256": "d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12",
+    "manifest_sha256": "0c2af4398626a2ad0e2615b61ff45cbd44f69fbe16b7e196f92473e7b6c0ad4b",
+    "manifest_signature_verified": true,
+    "public_key_file": "keys/catalog-metadata.pub.pem",
+    "bootstrap_script_sha256": "1056b161c619846cf5f1ee98cc49aaad6a31d9f96d09929017edab4063b7b5ca",
+    "package": "termux-nix",
+    "package_version": "671.d1d9f824ea4c",
+    "package_store_path": "/data/data/com.termux/files/usr/nix/store/lj67bmpzxl26whxyp685i3cyzsgzzxqi-termux-nix-671.d1d9f824ea4c",
+    "initial_generation": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "own_packages": [
+      {"name": "nix", "version": "2.36.0-3", "store_path": "/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux"},
+      {"name": "libblake3", "version": "1.8.9-1", "store_path": "/data/data/com.termux/files/usr/nix/store/qd5q06gsmma1c3df9j1mq81jmx86g0wd-libblake3-termux"},
+      {"name": "termux-nix", "version": "671.d1d9f824ea4c", "store_path": "/data/data/com.termux/files/usr/nix/store/lj67bmpzxl26whxyp685i3cyzsgzzxqi-termux-nix-671.d1d9f824ea4c"}
+    ],
+    "payload_sha256_manifest": null,
+    "payload_identity_note": "M21 no incluía nix-support/payload-sha256 (introducido en M22/Sprint 6); la identidad esperada es el manifiesto firmado del bootstrap y su sha256.",
+    "source_script_sha256": {
+      "scripts/termux-nix": "b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1",
+      "scripts/termux-nix-activate": "b6df36f3f2de2cc9d40cdcd9fda1dbef1e85faa8a4f82ea2cc8cd52514016200"
+    },
+    "instantiated_on_device": false
+  },
+  "p0_options": {
+    "A_separate_termux_sandbox": {
+      "viable": false,
+      "evidence": [
+        "solo com.termux en usuario 0 (paquete Termux existente M22)",
+        "usuario 150 Secure Folder inaccesible para adb shell (SecurityException)",
+        "run-as com.termux falla: package not debuggable",
+        "instalar APK no verificado o cambiar identidad/datos prohibido"
+      ]
+    },
+    "B_relocated_isolated_prefix": {
+      "viable": false,
+      "evidence": [
+        "pkg shim de producción hardcodea PREFIX=/data/data/com.termux/files/usr y TN=$PREFIX/nix/bin/termux-nix",
+        "manifiesto firmado M21 fija store_dir, generation y store_path absolutos al prefijo vivo",
+        "bootstrap M21 no tiene modo de prefijo reubicado: prepare extrae enlaces al $PREFIX final; check_links rechaza enlaces al staging; install solo hace swap con $PREFIX",
+        "perfil y enlaces del dispositivo apuntan de forma absoluta a /data/data/com.termux/files/usr/nix/store",
+        "scripts/termux-nix, termux-nix-reconcile.py, gen-flake.py, termux-nix-profile-hook y build-cache.sh hardcodean el prefijo vivo",
+        "device-candidate-install.sh invoca $PREFIX/bin/pkg; no se puede probar que todas las escrituras queden aisladas"
+      ]
+    },
+    "C_full_backup_restore_live_prefix": {
+      "viable": false,
+      "evidence": [
+        "la instalación estable viva es M22; sustituirla por M21 sería degradar la instalación estable solo para crear la línea base (prohibido)",
+        "almacenamiento al 97%: 3.624.500 KiB libres vs usr 2.158.001 KiB + home 400.790 KiB + extracción M21 + candidato",
+        "restauración no demostrada independientemente y sin sandbox desechable donde probarla",
+        "swap/restore depende del bash del prefijo y del puente de Termux; run-as no permite recuperación desde ADB"
+      ]
+    }
+  },
+  "acceptance_criteria": {
+    "physical_m21_baseline": "blocked",
+    "physical_production_upgrade": "not_executed",
+    "installed_payload_identity_verified": "not_executed",
+    "legacy_conflict_workaround_on_device": "not_executed",
+    "migration_and_activation": "not_executed",
+    "normal_package_operation": "not_executed",
+    "supported_rollback_to_m21": "not_executed",
+    "original_stable_restored_and_verified": "untouched_readonly_state_preserved"
+  },
+  "evidence_separation": {
+    "host_sprint7": "fixture aislado con scripts de producción; ciclo M21->M22, rollback, --restore y fallos deterministas cualificados en host; no reejecutado",
+    "physical_sprint6": "payload/activación validados en Android físico con motor instalado; evidencia separada",
+    "physical_sprint8": "solo inspección de solo lectura; sin línea base M21 ni ejecución de upgrade/rollback/restauración"
+  },
+  "remaining_limitations": [
+    "cualificación física M21->M22 sin completar",
+    "requiere dispositivo/usuario Android adicional verificado con espacio suficiente, o procedimiento autorizado de backup/restauración con restauración independientemente demostrada y almacenamiento suficiente"
+  ]
+}

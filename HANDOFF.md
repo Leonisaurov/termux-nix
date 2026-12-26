@@ -4,6 +4,55 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 8 (2026-12-26, sesión 50): cualificación física M21 → M22 — BLOQUEADA
+
+- **Estado Git**: HEAD sincronizado con `origin/main` =
+  `b335d2adb15d99a95e2f554ea75e198651d8c9fe` (Sprint 7 intacto: `2f6fe56` +
+  `b335d2a`). Sin cambios de código de producción; solo evidencia/documentación
+  (`docs/evidence/m22/sprint8-2026-12-26.{md,json}`). `pins/`, `v0.4.0-m22`,
+  tags, releases y candidato intactos; sin rebuilds, sin repetir baterías y
+  sin tocar `kpdls333…` ni GC.
+- **Resultado**: **BLOQUEADO por ausencia de línea base M21 física segura**.
+  No se ejecutó upgrade, rollback ni restauración en el dispositivo y no se
+  mutó el estado estable (solo inspección de solo lectura).
+- **Dispositivo (solo lectura)**: SM-G781U `RFCNB036HWV`, Android 13 SDK 33,
+  `arm64-v8a`, `com.termux 0.119.0-beta.3` (1022), Nix 2.36.0, prefijo
+  `/data/data/com.termux/files/usr`; único `com.termux` en usuario 0; usuario
+  150 Secure Folder inaccesible (`SecurityException`); `run-as` no permitido.
+  Instalación estable **M22**: perfil `default-9-link -> 4f8235…-profile`,
+  157 elementos, `termux-nix` `mf59r43…-termux-nix-803.78403d953b1a`, motor
+  `a4caf51a…`, manager `d7872c68…` (`s1_plan_run`=3), `pkg` `a1e8a720…`,
+  `maintenance.migrated` presente; Store solo con 3 paths M22 (sin M21);
+  `usr-n` es prefijo APT antiguo sin `nix/` (swap del bootstrap M22
+  `43e5c4f8…`). Almacenamiento al **97%** (3.624.500 KiB libres).
+- **Opciones P0**:
+  - **A (sandbox separado)**: no viable; no hay otra instalación Termux
+    accesible verificada y no se instalan APKs no verificados ni se cambia
+    identidad/datos.
+  - **B (prefijo reubicado)**: no viable; `pkg` shim hardcodea
+    `PREFIX=/data/data/com.termux/files/usr`; manifiesto firmado M21 y perfil
+    usan `store_dir`/generación/store paths absolutos; bootstrap `prepare`.
+    `--dest`/`install` solo contempla swap con `$PREFIX` (`check_links` rechaza
+    enlaces al staging); scripts de producción hardcodean el prefijo vivo; no
+    se puede probar aislamiento de todas las escrituras.
+  - **C (backup/restauración completo)**: no autorizado/viable; la instalación
+    viva ya es M22 y sustituirla por M21 para crear la línea base degradaría el
+    estable (prohibido); 97% de almacenamiento ocupado; restauración no
+    demostrada independientemente y sin sandbox desechable donde probarla.
+- **Procedencia M21 esperada (no instanciada)**: tag `v0.3.0-m21` commit
+  `d1d9f824ea4c…`; `bootstrap-aarch64.tar.gz` sha256 `d39274cf…` (112.136.160
+  B); manifiesto firmado sha256 `0c2af439…` verificado con
+  `keys/catalog-metadata.pub.pem` (OK); `termux-nix` `671.d1d9f824ea4c` store
+  `lj67bmpz…`, generación `7hhnsb48…`, Nix 2.36.0-3 `wg4apz…`; sin
+  `payload-sha256` (introducido en M22/Sprint 6).
+- **Evidencia**: `docs/evidence/m22/sprint8-2026-12-26.md` y `.json`.
+  Separación: Sprint 7 es evidencia host en fixture; Sprint 6 es evidencia
+  física de payload/activación; Sprint 8 solo inspección física de solo
+  lectura y bloqueo. **Siguiente**: desbloquear con un dispositivo/usuario
+  Android verificado y con espacio para un M21 limpio, o con un procedimiento
+  autorizado de backup/restauración demostrado independientemente y con
+  almacenamiento suficiente.
+
 ## Sprint 7 (2026-12-26, sesión 49): ciclo M21 → candidato M22, rollback y fallos deterministas
 
 - **Estado Git**: base `origin/main` = `704fd58`; commit de código
