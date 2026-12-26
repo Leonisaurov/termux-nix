@@ -248,10 +248,10 @@ class ActivationTests(ActivationBase):
         # generación las sustituye mientras se activa, el motor debe usar
         # copias privadas y no las del prefijo que está mutando.
         import shutil
-        tools = ["bash", "ln", "rm", "mv", "cp", "mkdir", "rmdir", "readlink",
-                 "dirname", "basename", "sort", "cut", "comm", "sed", "find",
-                 "cat", "sha256sum", "diff", "tar", "gzip", "mktemp", "chmod",
-                 "base64", "tr"]
+        tools = ["bash", "flock", "ln", "rm", "mv", "cp", "mkdir", "rmdir",
+                 "readlink", "dirname", "basename", "sort", "cut", "comm",
+                 "sed", "find", "cat", "sha256sum", "diff", "tar", "gzip",
+                 "mktemp", "chmod", "base64", "tr"]
         for tool in tools:
             src = shutil.which(tool)
             if src:
@@ -2807,6 +2807,9 @@ class FastPathTests(unittest.TestCase):
             journal.write_text(
                 "kind\tpath\tsource\tsha256\tbackup\n"
                 f"present\t{tool}\t{gen / 'bin/tool'}\t-\t-\n")
+            # Journal legado ya migrado: el no-op puede usar el fast path sin
+            # saltarse la migración M21 (cubierta aparte).
+            (journal.parent / "maintenance.migrated").write_text("")
             before = journal.read_text()
             r = self.run_engine(
                 env, journal, gen, "--upgrade-from", str(gen))

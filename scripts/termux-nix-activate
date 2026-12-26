@@ -164,6 +164,23 @@ MAINT_EVENTS=$ACT_STATE_DIR/maintenance.log.tsv
 MAINT_PENDING_FILE=$ACT_STATE_DIR/maintenance-pending.tsv
 declare -A CONFFILES=()
 
+# Serializa toda la transacción del motor (early-noop, delta, fresca,
+# rollback, publicación de caché y compactación del journal). Los wrappers
+# de producción ya toman $PROFILE.lock -> $STATE_DIR/lock.flock; este lock
+# es posterior en ese orden y nunca se toma antes, por lo que no hay ciclo.
+# flock se libera al morir el proceso (incluido SIGKILL).
+if [ "$DRY_RUN" -eq 0 ]; then
+    command -v flock >/dev/null 2>&1 \
+        || die "falta flock (util-linux) para serializar la activación"
+    mkdir -p "$ACT_STATE_DIR" || die "no se pudo crear el directorio de estado"
+    exec 6>>"$ACT_STATE_DIR/activate.lock" \
+        || die "no se pudo abrir el lock de activación"
+    _act_lock_timeout=${TERMUX_NIX_ACTIVATE_LOCK_TIMEOUT:-600}
+    flock -w "$_act_lock_timeout" 6 \
+        || die "otro proceso lleva más de ${_act_lock_timeout}s operando en $ACT_STATE_DIR"
+    unset _act_lock_timeout
+fi
+
 # Rutas que el motor instala/protege por sí mismo. Se fijan antes de
 # early_noop para que la caché derivada y el atajo completo usen la misma
 # lista de protegidos (setup_tools las vuelve a comprobar sin duplicar).
@@ -2633,7 +2650,16 @@ def _validate_cache(cache_dir, prefix, generation, journal, store,
     if _sha256_bytes(index_bytes) != meta.get('index_sha256'):
         return None
     mapping = _parse_index_bytes(index_bytes)
-    if mapping is None or len(mapping) != meta.get('count'):
+    if mapping is None or not isinstance(meta.get('count'), int):
+        return None
+    if len(mapping) != meta.get('count'):
+        return None
+    # El conjunto de directorios sellado debe ser exactamente el derivado
+    # del índice y la generación: un meta válido con claves omitidas no
+    # puede suprimir la supervisión de un directorio gestionado.
+    conffiles = _conffiles_rels(prefix, generation, mapping)
+    want_dirs = _cache_dir_dirs(prefix, generation, mapping, conffiles)
+    if set(dirs) != want_dirs:
         return None
     return meta, mapping
 
@@ -2687,6 +2713,7 @@ def mode_index_publish(argv):
     protected = [os.fsencode(x) for x in argv[6:]]
     mapping = _read_index_file(index_in)
     if mapping is None:
+        _cache_unlink_owned(cache_dir, prefix)
         return 1
     snap = _build_cache_snapshot(prefix, generation, journal, store,
                                  mapping, protected)
@@ -3581,6 +3608,23 @@ handle_conffile_impl() { # source target rel
             return 0
         fi
         [ "$new_hash" != "$old_hash" ] || return 0
+        if [ "$user_hash" = "$new_hash" ]; then
+            # El destino ya tiene el contenido de B pero el journal aún
+            # describe A (crash entre la escritura del conffile y el anexo
+            # del delta). Registrar la sustitución con el original de A
+            # como backup deja journal y rollback equivalentes al flujo
+            # normal; sin este registro el rollback lo tomaría por un
+            # cambio del usuario y dejaría un residuo.
+            backup=$BACKUP_DIR/$rel
+            if [ "$DRY_RUN" -eq 0 ]; then
+                mkdir -p "$(dirname "$backup")"
+                rm -f "$backup"
+                cp -p "$old_source" "$backup"
+                chmod u+w "$backup" 2>/dev/null || true
+            fi
+            record conffile-replaced "$target" "$source" "$new_hash" "$backup"
+            return 0
+        fi
     fi
 
     if [ "$user_hash" != "$new_hash" ]; then
@@ -3749,18 +3793,33 @@ maint_record() { # status pkg pkgdir script phase version sha
         "$1" "$2" "$3" "$4" "$5" "$6" "$7" >> "$MAINT_EVENTS" 2>/dev/null || true
 }
 
+# Divide una fila TSV en 6 campos preservando campos vacíos: con IFS=$TAB
+# `read` colapsa tabs consecutivos (la versión puede estar vacía) y
+# desplazaría el sha256, haciendo creer que el script cambió.
+maint_split6() { # line -> _MS1.._MS6
+    local rest=$1
+    _MS1=${rest%%$TAB*}; rest=${rest#*$TAB}
+    _MS2=${rest%%$TAB*}; rest=${rest#*$TAB}
+    _MS3=${rest%%$TAB*}; rest=${rest#*$TAB}
+    _MS4=${rest%%$TAB*}; rest=${rest#*$TAB}
+    _MS5=${rest%%$TAB*}; rest=${rest#*$TAB}
+    _MS6=$rest
+}
+
 maint_pending_add() { # pkg pkgdir script phase version sha
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ "$SKIP_MAINT" -eq 0 ] || return 0
     mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
     local tmp=${MAINT_PENDING_FILE}.tmp.$$ line p d s ph v sh
+    local _MS1 _MS2 _MS3 _MS4 _MS5 _MS6
     local header=$'pkg\tpackage_dir\tscript\tphase\tversion\tsha256'
     printf '%s\n' "$header" > "$tmp" 2>/dev/null || return 0
     if [ -f "$MAINT_PENDING_FILE" ]; then
         while IFS= read -r line; do
             [ -n "$line" ] || continue
             [ "$line" = "$header" ] && continue
-            IFS=$TAB read -r p d s ph v sh <<< "$line"
+            maint_split6 "$line"
+            p=$_MS1; d=$_MS2; s=$_MS3; ph=$_MS4; v=$_MS5; sh=$_MS6
             : "$p" "$v" "$sh"
             if [ "$d" = "$2" ] && [ "$s" = "$3" ] && [ "$ph" = "$4" ]; then
                 continue
@@ -3777,12 +3836,14 @@ maint_pending_remove() { # pkgdir script phase
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ -f "$MAINT_PENDING_FILE" ] || return 0
     local tmp=${MAINT_PENDING_FILE}.tmp.$$ line p d s ph v sh
+    local _MS1 _MS2 _MS3 _MS4 _MS5 _MS6
     local header=$'pkg\tpackage_dir\tscript\tphase\tversion\tsha256'
     printf '%s\n' "$header" > "$tmp" 2>/dev/null || return 0
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         [ "$line" = "$header" ] && continue
-        IFS=$TAB read -r p d s ph v sh <<< "$line"
+        maint_split6 "$line"
+        p=$_MS1; d=$_MS2; s=$_MS3; ph=$_MS4; v=$_MS5; sh=$_MS6
         : "$p" "$v" "$sh"
         if [ "$d" = "$1" ] && [ "$s" = "$2" ] && [ "$ph" = "$3" ]; then
             continue
@@ -3815,6 +3876,20 @@ maint_output_has_error() { # file
 # activación existente, los postinst que dependen de py3compile/py3clean/
 # dpkg/apt se marcan como pendientes para reintentarlos idempotentemente
 # con el adaptador nativo (sin tocar el store).
+maint_check_legacy_pkg() { # pkgdir
+    local pkgdir=$1 post pkg meta ver xsha
+    post=$pkgdir/nix-support/control/postinst
+    [ -f "$post" ] || return 0
+    if grep -Eq 'py3compile|py3clean|debpython|/dpkg|dpkg -L|dpkg-query' "$post" 2>/dev/null; then
+        pkg=$(maint_pkg_name "$pkgdir")
+        meta=$pkgdir/nix-support/termux-meta
+        ver=''
+        [ -f "$meta" ] && ver=$(sed -n 's/^version=//p' "$meta" 2>/dev/null | head -1 || true)
+        xsha=$(maint_sha "$post")
+        maint_pending_add "$pkg" "$pkgdir" postinst configure "$ver" "$xsha"
+    fi
+}
+
 maint_migrate_legacy() {
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ "$SKIP_MAINT" -eq 0 ] || return 0
@@ -3822,7 +3897,7 @@ maint_migrate_legacy() {
     [ -f "$marker" ] && return 0
     mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
     if [ -f "$JOURNAL" ]; then
-        local store cstore kind path source sha backup post pkg meta ver xsha
+        local store cstore kind path source sha backup pkgdir
         local -A seen=()
         store=$(store_dir)
         cstore=$(readlink -f "$store" 2>/dev/null || printf '%s\n' "$store")
@@ -3845,21 +3920,53 @@ maint_migrate_legacy() {
             if [ -n "$cand" ] && [ -n "${seen[$cand]+x}" ]; then
                 continue
             fi
+            # Rutas legacy que apuntan a una generación: sus paquetes están
+            # en manifest.json, así que se inspeccionan una vez sin readlink
+            # por cada uno de los miles de ficheros.
+            if [ -n "$cand" ] && [ -f "$cand/manifest.json" ] \
+                    && [ -n "$PYTHON3" ]; then
+                local any=0
+                while IFS= read -r pkgdir; do
+                    [ -n "$pkgdir" ] || continue
+                    any=1
+                    [ -z "${seen[$pkgdir]+x}" ] || continue
+                    seen[$pkgdir]=1
+                    maint_check_legacy_pkg "$pkgdir"
+                done < <("$PYTHON3" -I -B - "$cand/manifest.json" 2>/dev/null <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        doc = json.load(fh)
+except Exception:
+    sys.exit(0)
+els = doc.get("elements") if isinstance(doc, dict) else None
+if isinstance(els, dict):
+    for el in els.values():
+        if not isinstance(el, dict):
+            continue
+        for sp in el.get("storePaths") or ():
+            if isinstance(sp, str):
+                print(sp)
+PY
+)
+                if [ "$any" -eq 1 ]; then
+                    seen[$cand]=1
+                    continue
+                fi
+            fi
+            # Paquete directo en source: no hace falta seguir symlinks si el
+            # propio candidato ya trae nix-support.
+            if [ -n "$cand" ] && [ -d "$cand/nix-support" ]; then
+                seen[$cand]=1
+                maint_check_legacy_pkg "$cand"
+                continue
+            fi
             real=$(readlink -f "$source" 2>/dev/null || printf '%s\n' "$source")
             package_dir_set "$real" "" "$store" "$cstore"
             [ -n "$PACKAGE_DIR" ] || continue
             [ -z "${seen[$PACKAGE_DIR]+x}" ] || continue
             seen[$PACKAGE_DIR]=1
-            post=$PACKAGE_DIR/nix-support/control/postinst
-            [ -f "$post" ] || continue
-            if grep -Eq 'py3compile|py3clean|debpython|/dpkg|dpkg -L|dpkg-query' "$post" 2>/dev/null; then
-                pkg=$(maint_pkg_name "$PACKAGE_DIR")
-                meta=$PACKAGE_DIR/nix-support/termux-meta
-                ver=''
-                [ -f "$meta" ] && ver=$(sed -n 's/^version=//p' "$meta" 2>/dev/null | head -1 || true)
-                xsha=$(maint_sha "$post")
-                maint_pending_add "$pkg" "$PACKAGE_DIR" postinst configure "$ver" "$xsha"
-            fi
+            maint_check_legacy_pkg "$PACKAGE_DIR"
         done < "$JOURNAL"
         if [ -s "$MAINT_PENDING_FILE" ]; then
             note "mantenimiento M21: scripts compatibles marcados pendientes para reintento idempotente"
@@ -3877,11 +3984,14 @@ maint_retry_pending() {
     fi
     [ -s "$src" ] || return 0
     local line p pkgdir script phase version sha cur
+    local _MS1 _MS2 _MS3 _MS4 _MS5 _MS6
     while IFS= read -r line; do
         case "$line" in
             pkg$TAB*) continue ;;
         esac
-        IFS=$TAB read -r p pkgdir script phase version sha <<< "$line"
+        maint_split6 "$line"
+        p=$_MS1; pkgdir=$_MS2; script=$_MS3; phase=$_MS4
+        version=$_MS5; sha=$_MS6
         [ -n "$pkgdir" ] && [ -n "$script" ] && [ -n "$phase" ] || continue
         if [ ! -d "$pkgdir" ] \
                 || [ ! -f "$pkgdir/nix-support/control/$script" ]; then
@@ -4309,6 +4419,12 @@ activate() {
     timing_end maint_post
     rm -f "$ctx.new"
     IN_PROGRESS=0
+    if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_MAINT" -eq 0 ]; then
+        # Una activación fresca ya ejecuta los postinst actuales: la
+        # migración de journals M21 solo aplica a journals preexistentes.
+        mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
+        : > "$ACT_STATE_DIR/maintenance.migrated" 2>/dev/null || true
+    fi
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     timing_start # compact
     compact_journal
@@ -5526,6 +5642,20 @@ early_noop_attempt() {
     [ -f "$JOURNAL" ] || return 1
     [ "${TERMUX_NIX_ACTIVATE_PYTHON:-1}" != 0 ] || return 1
     [ "$UPGRADE_FROM" -ef "$GENERATION" ] || return 1
+    # La caché no puede saltarse mantenimiento pendiente ni la migración
+    # M21: si falta el marcador o hay una línea de reintento, camino normal.
+    [ -f "$ACT_STATE_DIR/maintenance.migrated" ] || return 1
+    local _pl _hdr=1
+    if [ -f "$MAINT_PENDING_FILE" ]; then
+        while IFS= read -r _pl || [ -n "$_pl" ]; do
+            if [ "$_hdr" -eq 1 ]; then
+                _hdr=0
+                continue
+            fi
+            [ -z "$_pl" ] || return 1
+        done < "$MAINT_PENDING_FILE"
+    fi
+    unset _pl _hdr
     local cand py=''
     cand=$(command -v python3 2>/dev/null || true)
     [ -n "$cand" ] || return 1
@@ -5745,6 +5875,95 @@ def parents_are_dirs(prefix, parent):
     return True
 
 
+def cache_parse_index(data):
+    i = 0
+    n = len(data)
+    res = {}
+    while i < n:
+        if i + 8 > n:
+            return None
+        ln = int.from_bytes(data[i:i + 8], 'big')
+        i += 8
+        if ln > n - i:
+            return None
+        rel = os.fsdecode(data[i:i + ln])
+        i += ln
+        if i + 8 > n:
+            return None
+        lp = int.from_bytes(data[i:i + 8], 'big')
+        i += 8
+        if lp > n - i:
+            return None
+        pkg = os.fsdecode(data[i:i + lp])
+        i += lp
+        res[rel] = pkg
+    return res
+
+
+def cache_conf_rels(prefix, generation, mapping):
+    files = set()
+    top = generation + '/nix-support/control/conffiles'
+    if os.path.isfile(top):
+        files.add(top)
+    for pkg in set(mapping.values()):
+        if not pkg:
+            continue
+        cf = pkg + '/nix-support/control/conffiles'
+        if os.path.isfile(cf):
+            files.add(cf)
+    res = set()
+    pre = prefix + '/'
+    for path in files:
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+        except OSError:
+            continue
+        for raw in data.split(b'\n'):
+            line = raw.rstrip(b'\r').strip()
+            if not line:
+                continue
+            s = os.fsdecode(line)
+            if s.startswith(pre):
+                res.add(s[len(pre):])
+    return res
+
+
+def cache_expected_dirs(prefix, generation, mapping, conffiles=()):
+    dirs = set()
+    try:
+        gen_real = os.path.realpath(generation)
+    except OSError:
+        gen_real = generation
+    dirs.add(gen_real)
+    dirs.add(generation)
+    dirs.add(prefix)
+    for sub in ('nix-support', 'nix-support/control'):
+        d = generation + '/' + sub
+        if os.path.isdir(d) and not os.path.islink(d):
+            dirs.add(d)
+    pre = prefix + '/'
+
+    def add_chain(parent):
+        dirs.add(parent)
+        cur = parent
+        while cur.startswith(pre) and cur != prefix:
+            dirs.add(cur)
+            cur = os.path.dirname(cur)
+
+    for rel, pkg in mapping.items():
+        target = prefix + '/' + rel
+        add_chain(os.path.dirname(target))
+        rel_parent = os.path.dirname(rel)
+        dirs.add(generation + ('/' + rel_parent if rel_parent else ''))
+        if pkg:
+            dirs.add(pkg + ('/' + rel_parent if rel_parent else ''))
+            dirs.add(pkg)
+    for rel in conffiles:
+        add_chain(os.path.dirname(prefix + '/' + rel))
+    return dirs
+
+
 def try_cache_noop(prefix, gen, journal, store, cache_dir, protected):
     if os.environ.get('TERMUX_NIX_FAULT_AT'):
         return False
@@ -5789,8 +6008,32 @@ def try_cache_noop(prefix, gen, journal, store, cache_dir, protected):
             msig = None
         if msig != meta.get('manifest_sig'):
             return False
+        cstore = os.path.realpath(os.fsdecode(store)) or os.fsdecode(store)
+        if meta.get('cstore') != cstore:
+            return False
+        ip = cache_dir + b'/index.bin'
+        try:
+            with open(ip, 'rb') as f:
+                index_bytes = f.read()
+        except OSError:
+            return False
+        if hashlib.sha256(index_bytes).hexdigest() != meta.get(
+                'index_sha256'):
+            return False
+        mapping = cache_parse_index(index_bytes)
+        if mapping is None or not isinstance(meta.get('count'), int):
+            return False
+        if len(mapping) != meta.get('count'):
+            return False
         dirs = meta.get('dirs')
         if not isinstance(dirs, dict) or not dirs:
+            return False
+        pre_s = os.fsdecode(prefix)
+        gen_s = os.fsdecode(gen)
+        want_dirs = cache_expected_dirs(
+            pre_s, gen_s, mapping,
+            cache_conf_rels(pre_s, gen_s, mapping))
+        if set(dirs) != want_dirs:
             return False
         for d, sig in dirs.items():
             try:

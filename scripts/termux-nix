@@ -1069,8 +1069,11 @@ activation_engine() {
 # no truncar el script en ejecución. El rollback de generación también
 # resincroniza (vuelve a los scripts de esa generación).
 sync_own_tools() {
-    local p f tmp name
+    local p f tmp name best='' best_ver='' cur_ver
     profile_load || return 0
+    # Un perfil legado puede conservar más de un store path de termux-nix
+    # (p. ej. el payload viejo y el candidato nuevo): recorrer todos y
+    # quedarse con la versión más reciente, nunca con la primera.
     for p in "${_PROFILE_PATHS[@]}"; do
         # resolve_package_name lee termux-meta (builtin) y solo cae al
         # catálogo en memoria si el path no lo trae: no forzar la carga del
@@ -1081,17 +1084,33 @@ sync_own_tools() {
             name=$PACKAGE_NAME
         fi
         [ "$name" = termux-nix ] || continue
-        [ -d "$p/nix/bin" ] || return 0
-        mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
-        for f in "$p"/nix/bin/*; do
-            [ -f "$f" ] || continue
-            tmp=$NIX_ROOT/bin/.sync.$$.tmp
-            cp "$f" "$tmp" && chmod 755 "$tmp" && mv "$tmp" "$NIX_ROOT/bin/$(basename "$f")"
-        done
-        for f in "$p"/nix/etc/catalog-metadata.pub.pem "$p"/nix/etc/essential.txt; do
-            [ -f "$f" ] && cp "$f" "$CONF_DIR/$(basename "$f")"
-        done
-        return 0
+        [ -d "$p/nix/bin" ] || continue
+        package_meta_load "$p" || true
+        cur_ver=${_META_VERSION:-}
+        if [ -z "$best" ]; then
+            best=$p
+            best_ver=$cur_ver
+            continue
+        fi
+        if [ -n "$cur_ver" ] && [ -n "$best_ver" ]; then
+            if version_newer "$cur_ver" "$best_ver"; then
+                best=$p
+                best_ver=$cur_ver
+            fi
+        elif [ -n "$cur_ver" ]; then
+            best=$p
+            best_ver=$cur_ver
+        fi
+    done
+    [ -n "$best" ] || return 0
+    mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
+    for f in "$best"/nix/bin/*; do
+        [ -f "$f" ] || continue
+        tmp=$NIX_ROOT/bin/.sync.$$.tmp
+        cp "$f" "$tmp" && chmod 755 "$tmp" && mv "$tmp" "$NIX_ROOT/bin/$(basename "$f")"
+    done
+    for f in "$best"/nix/etc/catalog-metadata.pub.pem "$best"/nix/etc/essential.txt; do
+        [ -f "$f" ] && cp "$f" "$CONF_DIR/$(basename "$f")"
     done
     return 0
 }
