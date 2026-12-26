@@ -6,7 +6,7 @@ criterios de aceptación.
 
 ## Sprint 5 (2026-12-25/26, sesión 47): validación física, fix de caché y restauración
 
-- **Estado Git**: base `origin/main` = `7019075` (`7019039` docs Sprint 4);
+- **Estado Git**: base `origin/main` = `7019039` (docs Sprint 4);
   fix de código `83a0d9d` (`scripts/termux-nix-activate` +
   `tests/test_activation_cache_integrity.py`) y este bloque documental. Árbol
   limpio; `v0.4.0-m22`, `pins/` y releases intactos; sin rebuild de
