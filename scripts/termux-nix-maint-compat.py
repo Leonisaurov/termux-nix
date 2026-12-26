@@ -10,7 +10,9 @@ mantenimiento que dependen de APT/dpkg:
                           inmutable (los .pyc van a __pycache__ del prefijo).
   dpkg / dpkg-query       fachada de SOLO consulta (-L/--listfiles,
                           -S/--search, -s/--status, -W/--show, -l/--list)
-                          con semántica dpkg y errores explícitos. No crea
+                          y comparación de versiones Debian
+                          (--compare-versions) con semántica dpkg y errores
+                          explícitos. No crea
                           ninguna base dpkg ficticia ni simula éxito. Si en
                           el prefijo existe un dpkg real previo de APT
                           (``dpkg.pre-termux-nix``), las operaciones no
@@ -816,6 +818,177 @@ def delegate_backup(prog: str, argv: list[str]) -> int:
     return 127
 
 
+def _deb_is_alpha(ch: str) -> bool:
+    return ("a" <= ch <= "z") or ("A" <= ch <= "Z")
+
+
+def _deb_order(ch: str) -> int:
+    """Orden de caracteres de dpkg (vacío/dígito 0, '~' -1, etc.)."""
+    if not ch or ("0" <= ch <= "9"):
+        return 0
+    if ch == "~":
+        return -1
+    if _deb_is_alpha(ch):
+        return ord(ch)
+    return ord(ch) + 256
+
+
+def _deb_verrevcmp(a: str, b: str) -> int:
+    """Comparación de fragmentos de versión Debian (algoritmo de dpkg)."""
+    i = j = 0
+    while i < len(a) or j < len(b):
+        first_diff = 0
+        while (i < len(a) and not ("0" <= a[i] <= "9")) \
+                or (j < len(b) and not ("0" <= b[j] <= "9")):
+            oa = _deb_order(a[i] if i < len(a) else "")
+            ob = _deb_order(b[j] if j < len(b) else "")
+            if oa != ob:
+                return -1 if oa < ob else 1
+            i += 1
+            j += 1
+        while i < len(a) and a[i] == "0":
+            i += 1
+        while j < len(b) and b[j] == "0":
+            j += 1
+        while i < len(a) and j < len(b) \
+                and "0" <= a[i] <= "9" and "0" <= b[j] <= "9":
+            if not first_diff and a[i] != b[j]:
+                first_diff = -1 if a[i] < b[j] else 1
+            i += 1
+            j += 1
+        if i < len(a) and "0" <= a[i] <= "9":
+            return 1
+        if j < len(b) and "0" <= b[j] <= "9":
+            return -1
+        if first_diff:
+            return first_diff
+    return 0
+
+
+def _deb_parse_version(text: str) -> tuple[int, str, str]:
+    """Valida y divide una versión Debian (epoch, upstream, revisión).
+
+    Sigue las reglas de parseversion de dpkg para las versiones no vacías.
+    Las cadenas vacías y ``<unknown>`` se tratan fuera como versión ausente.
+    """
+    s = text.lstrip(" \t")
+    if not s:
+        raise ValueError("la cadena de versión está vacía")
+    end = 0
+    while end < len(s) and s[end] not in " \t":
+        end += 1
+    if s[end:].lstrip(" \t"):
+        raise ValueError("la versión contiene espacios embebidos")
+    s = s[:end]
+    epoch = 0
+    colon = s.find(":")
+    if colon >= 0:
+        head = s[:colon]
+        if not head:
+            raise ValueError("epoch vacío")
+        if any(not ("0" <= ch <= "9") for ch in head):
+            raise ValueError("epoch no numérico")
+        epoch = int(head)
+        if epoch > 2147483647:
+            raise ValueError("epoch demasiado grande")
+        if colon + 1 == len(s):
+            raise ValueError("no hay nada después de ':'")
+        s = s[colon + 1:]
+    hyphen = s.rfind("-")
+    if hyphen >= 0:
+        upstream, revision = s[:hyphen], s[hyphen + 1:]
+        if not revision:
+            raise ValueError("revisión vacía")
+    else:
+        upstream, revision = s, ""
+    if not upstream:
+        raise ValueError("número de versión vacío")
+    if not ("0" <= upstream[0] <= "9"):
+        raise ValueError("la versión no empieza por un dígito")
+    for ch in upstream[1:]:
+        if not (("0" <= ch <= "9") or _deb_is_alpha(ch)
+                or ch in ".-+~:"):
+            raise ValueError("carácter inválido en la versión: %r" % ch)
+    for ch in revision:
+        if not (("0" <= ch <= "9") or _deb_is_alpha(ch)
+                or ch in ".+~"):
+            raise ValueError("carácter inválido en la revisión: %r" % ch)
+    return epoch, upstream, revision
+
+
+# operador -> (relación base, ¿versión vacía cuenta como posterior?)
+_DPKG_RELATIONS = {
+    "lt": ("lt", False),
+    "le": ("le", False),
+    "eq": ("eq", False),
+    "ne": ("ne", False),
+    "ge": ("ge", False),
+    "gt": ("gt", False),
+    "lt-nl": ("lt", True),
+    "le-nl": ("le", True),
+    "ge-nl": ("ge", True),
+    "gt-nl": ("gt", True),
+    "<": ("le", False),
+    "<=": ("le", False),
+    "<<": ("lt", False),
+    "=": ("eq", False),
+    ">=": ("ge", False),
+    ">": ("ge", False),
+    ">>": ("gt", False),
+}
+
+
+def dpkg_compare_versions(prog: str, args: list[str]) -> int:
+    """Implementa ``dpkg --compare-versions <a> <op> <b>`` (0 cierto, 1 falso)."""
+    if len(args) != 3:
+        die(prog, "--compare-versions requiere tres argumentos: "
+            "<versión> <relación> <versión>", 2)
+    a_text, op, b_text = args
+    if op not in _DPKG_RELATIONS:
+        die(prog, "relación inválida para --compare-versions: %s" % op, 2)
+    base, empty_later = _DPKG_RELATIONS[op]
+
+    def blank(text: str) -> bool:
+        return text == "" or text == "<unknown>"
+
+    pa = pb = None
+    if not blank(a_text):
+        try:
+            pa = _deb_parse_version(a_text)
+        except ValueError as exc:
+            die(prog, "versión %r con sintaxis inválida: %s" % (a_text, exc), 2)
+    if not blank(b_text):
+        try:
+            pb = _deb_parse_version(b_text)
+        except ValueError as exc:
+            die(prog, "versión %r con sintaxis inválida: %s" % (b_text, exc), 2)
+    if pa is None and pb is None:
+        cmp = 0
+    elif pa is None:
+        cmp = 1 if empty_later else -1
+    elif pb is None:
+        cmp = -1 if empty_later else 1
+    elif pa[0] != pb[0]:
+        cmp = -1 if pa[0] < pb[0] else 1
+    else:
+        cmp = _deb_verrevcmp(pa[1], pb[1])
+        if not cmp:
+            cmp = _deb_verrevcmp(pa[2], pb[2])
+    if base == "lt":
+        ok = cmp < 0
+    elif base == "le":
+        ok = cmp <= 0
+    elif base == "eq":
+        ok = cmp == 0
+    elif base == "ne":
+        ok = cmp != 0
+    elif base == "ge":
+        ok = cmp >= 0
+    else:  # gt
+        ok = cmp > 0
+    return 0 if ok else 1
+
+
 def pkg_listing(name: str) -> list[str] | None:
     info = all_packages().get(name)
     if not info:
@@ -900,6 +1073,8 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
     if args[0] in ("--version", "-v"):
         print("Debian dpkg package management program version 1.22 (termux-nix compat facade)")
         return 0
+    if args[0] == "--compare-versions":
+        return dpkg_compare_versions(prog, args[1:])
     if args[0] == "--print-architecture":
         arch = os.environ.get("DPKG_MAINTSCRIPT_ARCH") or os.uname().machine
         print(arch)
@@ -908,7 +1083,8 @@ def cmd_dpkg(prog: str, argv: list[str]) -> int:
         return 0
     if args[0] in ("-h", "--help"):
         print("termux-nix %s: fachada limitada de consulta (-L/--listfiles, "
-              "-S/--search, -s/--status, -W/--show, -l/--list)" % prog)
+              "-S/--search, -s/--status, -W/--show, -l/--list, "
+              "--compare-versions)" % prog)
         return 0
     fmt = None
     op = None

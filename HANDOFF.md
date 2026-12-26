@@ -4,6 +4,24 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Corrección `dpkg --compare-versions` sobre `v0.4.1-m22` (2026-12-26, sesión 58)
+
+- **Estado**: corrección en `main` sobre `9cc7d2c` (release `v0.4.1-m22`
+  intacta; assets no modificados). Cambios en
+  `scripts/termux-nix-maint-compat.py` (comparación Debian completa con
+  `--compare-versions`, validación y delegación preservada),
+  `scripts/termux-nix-activate` (SC2295/SC2034) y regresiones en
+  `tests/test_maint_parity.py` / `tests/test_activation.py`.
+- **Validación**: tests focalizados locales OK (`test_maint_parity` 13 OK,
+  activación/mantenimiento/compactación, lifecycle, M21→M22 limpio y
+  `test_p0_fresh_gate`); comprobación estrecha en SM-G781U con helper nuevo
+  en archivo temporal (sin mutar el dispositivo) y `nvim --version` PASS.
+  ShellCheck pendiente de confirmar en lint CI tras push.
+- **Siguiente**: confirmar lint CI; si se distribuye, reconstruir bootstrap
+  desde el nuevo commit y publicar nueva release correctiva (`v0.4.2-m22` o
+  siguiente), sin tocar `v0.4.1-m22`. No se ejecutó `nix profile add` ni se
+  repitió la matriz/cualificación completa.
+
 ## Release estable correctiva M22 `v0.4.1-m22` publicada (2026-12-26, sesión 57)
 
 - **Estado Git de partida**: `HEAD == origin/main == 33d49fc` (árbol limpio;

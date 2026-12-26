@@ -2027,6 +2027,11 @@ class MaintenanceTests(ActivationBase):
                 "if dpkg --purge pkg1 >/dev/null 2>&1; then exit 14; fi\n"
                 "if dpkg -L noexiste 2>/dev/null; then exit 15; fi\n"
                 "dpkg --print-architecture > " + str(out) + ".arch || exit 16\n"
+                "TERMUX_VERSION=0.118.0\n"
+                "if ! dpkg --compare-versions \"$TERMUX_VERSION\" lt 0.119.0; then exit 17; fi\n"
+                "TERMUX_VERSION=0.119.0-beta.3\n"
+                "if dpkg --compare-versions \"$TERMUX_VERSION\" lt 0.119.0; then exit 18; fi\n"
+                "if dpkg --compare-versions 1.0 vel 2.0 2>/dev/null; then exit 19; fi\n"
             ),
         })
         self.meta(pkg, name="pkg1", version="7.3")

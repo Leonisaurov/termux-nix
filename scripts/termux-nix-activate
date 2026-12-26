@@ -3900,11 +3900,11 @@ maint_record() { # status pkg pkgdir script phase version sha
 # desplazaría el sha256, haciendo creer que el script cambió.
 maint_split6() { # line -> _MS1.._MS6
     local rest=$1
-    _MS1=${rest%%$TAB*}; rest=${rest#*$TAB}
-    _MS2=${rest%%$TAB*}; rest=${rest#*$TAB}
-    _MS3=${rest%%$TAB*}; rest=${rest#*$TAB}
-    _MS4=${rest%%$TAB*}; rest=${rest#*$TAB}
-    _MS5=${rest%%$TAB*}; rest=${rest#*$TAB}
+    _MS1=${rest%%"$TAB"*}; rest=${rest#*"$TAB"}
+    _MS2=${rest%%"$TAB"*}; rest=${rest#*"$TAB"}
+    _MS3=${rest%%"$TAB"*}; rest=${rest#*"$TAB"}
+    _MS4=${rest%%"$TAB"*}; rest=${rest#*"$TAB"}
+    _MS5=${rest%%"$TAB"*}; rest=${rest#*"$TAB"}
     _MS6=$rest
 }
 
@@ -4554,7 +4554,7 @@ activate() {
 compact_journal() {
     local lines uniq tmp i path path_line rest kind source sha backup
     local ntr_count rec_count kept simple
-    local -a content=() paths=() kinds=() sources=() shas=() backups=()
+    local -a content=() paths=()
     local -a keep=() collapse=()
     local -A last=() last_kind=() last_rec_source=() ntr=() chain=() \
         first_kind=() first_sha=() first_backup=() has_coll=() \
@@ -4583,19 +4583,15 @@ compact_journal() {
         [ -n "${content[$i]}" ] || continue
         rec_count=$((rec_count + 1))
         path_line=${content[$i]}
-        kind=${path_line%%$TAB*}
-        rest=${path_line#*$TAB}
-        path=${rest%%$TAB*}
-        rest=${rest#*$TAB}
-        source=${rest%%$TAB*}
-        rest=${rest#*$TAB}
-        sha=${rest%%$TAB*}
-        backup=${rest#*$TAB}
-        kinds[i]=$kind
+        kind=${path_line%%"$TAB"*}
+        rest=${path_line#*"$TAB"}
+        path=${rest%%"$TAB"*}
+        rest=${rest#*"$TAB"}
+        source=${rest%%"$TAB"*}
+        rest=${rest#*"$TAB"}
+        sha=${rest%%"$TAB"*}
+        backup=${rest#*"$TAB"}
         paths[i]=$path
-        sources[i]=$source
-        shas[i]=$sha
-        backups[i]=$backup
         if [ -z "${last[$path]+x}" ]; then
             ntr[$path]=0
             chain[$path]=none

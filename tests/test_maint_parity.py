@@ -85,6 +85,93 @@ class MaintParityTests(unittest.TestCase):
             self.assertIn("termux-nix maint error:", r.stderr, args)
             self.assertRegex(r.stderr, r"dpkg(-query)?: ")
 
+    def test_dpkg_compare_versions_semantica_debian(self):
+        # Incluye la invocación real del login de termux-tools:
+        # dpkg --compare-versions "$TERMUX_VERSION" lt 0.119.0
+        cases = [
+            ("0.119.0-beta.3", "lt", "0.119.0", 1),
+            ("0.118.0", "lt", "0.119.0", 0),
+            ("1.0", "lt", "2.0", 0),
+            ("2.0", "lt", "1.0", 1),
+            ("1.0", "le", "1.0", 0),
+            ("1.0", "lt", "1.0", 1),
+            ("1.0", "eq", "1.0", 0),
+            ("1.0", "ne", "1.0-0", 1),
+            ("1.0", "ne", "1.0-1", 0),
+            ("2.0", "ge", "2.0", 0),
+            ("1.0", "ge", "2.0", 1),
+            ("2.0", "gt", "1.0", 0),
+            ("2.0", "gt", "2.0", 1),
+            ("1.0", "<", "1.0", 0),
+            ("1.0", "<=", "1.0", 0),
+            ("1.0", "<<", "1.0", 1),
+            ("1.0", "=", "1.0", 0),
+            ("1.0", ">=", "1.0", 0),
+            ("1.0", ">", "1.0", 0),
+            ("1.0", ">>", "1.0", 1),
+            ("1:1.0", "gt", "2.0", 0),
+            ("0:1.0", "eq", "1.0", 0),
+            ("1.0~rc1", "lt", "1.0", 0),
+            ("1.0~~", "lt", "1.0~", 0),
+            ("1.0~rc1", "lt", "1.0~rc2", 0),
+            ("1.10", "gt", "1.9", 0),
+            ("1.01", "eq", "1.1", 0),
+            ("1.0a", "lt", "1.0b", 0),
+            ("1.0-2", "gt", "1.0-1", 0),
+            ("1.0", "eq", "1.0-0", 0),
+            ("", "lt", "1.0", 0),
+            ("", "gt", "1.0", 1),
+            ("1.0", "gt", "", 0),
+            ("", "eq", "", 0),
+            ("", "lt-nl", "1.0", 1),
+            ("1.0", "lt-nl", "", 0),
+            ("", "ge-nl", "1.0", 0),
+            ("1.0", "gt-nl", "", 1),
+            ("", "le-nl", "1.0", 1),
+            ("1.0", "le-nl", "", 0),
+            ("", "gt-nl", "1.0", 0),
+            ("", "le", "1.0", 0),
+            ("", "gt", "1.0", 1),
+        ]
+        for a, op, b, rc in cases:
+            with self.subTest(a=a, op=op, b=b):
+                r = self.run_helper("dpkg", "--compare-versions", a, op, b)
+                self.assertEqual(
+                    r.returncode, rc,
+                    f"{a} {op} {b}: out={r.stdout!r} err={r.stderr!r}")
+                self.assertEqual(r.stdout, "")
+                self.assertEqual(r.stderr, "")
+        self.assertFalse((self.prefix / "var/lib/dpkg").exists())
+
+    def test_dpkg_compare_versions_errores_y_delegacion(self):
+        for args in (
+            ("dpkg", "--compare-versions"),
+            ("dpkg", "--compare-versions", "1.0", "lt"),
+            ("dpkg", "--compare-versions", "1.0", "lt", "2.0", "extra"),
+            ("dpkg", "--compare-versions", "1.0", "leq", "2.0"),
+            ("dpkg", "--compare-versions", "1.0-", "eq", "1.0"),
+            ("dpkg", "--compare-versions", "a:1.0", "eq", "1.0"),
+            ("dpkg", "--compare-versions", "1.0", "eq", "1.0 bad"),
+            ("dpkg", "--compare-versions", "1.0_1", "eq", "1.0"),
+        ):
+            with self.subTest(args=args):
+                r = self.run_helper(*args)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("termux-nix maint error:", r.stderr)
+                self.assertIn("dpkg:", r.stderr)
+        self.assertFalse((self.prefix / "var/lib/dpkg").exists())
+        # La comparación es nativa aunque exista un dpkg real de APT; las
+        # operaciones no soportadas siguen delegando en el backup.
+        backup = self.prefix / "bin" / "dpkg.pre-termux-nix"
+        backup.write_text("#!/bin/sh\nprintf 'backup:%s\\n' \"$*\"\nexit 7\n")
+        backup.chmod(0o755)
+        r = self.run_helper("dpkg", "--compare-versions", "1.0", "lt", "2.0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "")
+        r = self.run_helper("dpkg", "--purge", "foo")
+        self.assertEqual(r.returncode, 7)
+        self.assertEqual(r.stdout.strip(), "backup:--purge foo")
+
     def test_dpkg_search_exacto_y_wildcard(self):
         pkg = self.make_pkg(files={"bin/foo": "x", "bin/bar": "y"})
         path = self.prefix / "bin" / "foo"
