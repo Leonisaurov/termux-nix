@@ -4,6 +4,48 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Handoff M21→M22 sin traceback de mantenimiento (2026-12-26, sesión 54)
+
+- **Objetivo**: corregir el traceback `FileNotFoundError: .../usr/bin/dpkg`
+  de la primera pasada de mantenimiento del upgrade M21→M22 antes de la
+  decisión separada de release.
+- **Causa raíz**: defecto de orden de handoff. El `pkg remove --force
+  termux-nix` del gestor M21 ejecuta la activación de retirada con el motor
+  M21 (sin shims ni adaptador P0.1), y el `postinst` de Python llama al
+  `py3compile` real, que falla sin `dpkg`. El motor M22 posterior lo reintenta,
+  pero el traceback inicial no debe ocurrir.
+- **Corrección**:
+  - `scripts/device-candidate-install.sh` precarga atómicamente
+    `termux-nix-activate` y `termux-nix-maint-compat.py` del candidato en
+    `$NIX_ROOT/bin` antes del `pkg remove` legacy, ejecuta `pkg remove` +
+    `pkg install` legacy con `TERMUX_NIX_M21_HANDOFF=1`, y en
+    `restore_payload_files_from_backup` retira helpers del candidato ausentes
+    del backup.
+  - `scripts/termux-nix-activate` con `TERMUX_NIX_M21_HANDOFF=1` instala shims
+    y ejecuta mantenimiento en las activaciones del gestor M21, pero difiere
+    la migración M21, `early_noop` y la caché derivada a la primera activación
+    M22 normal.
+- **Test de regresión**: `test_m21_limpio_upgrade_sin_traceback_py3compile_sin_dpkg`
+  en `tests/test_m21_m22_upgrade.py`, sobre línea base M21 limpia sin journal;
+  reproducía el traceback antes del fix y ahora verifica ausencia de traceback,
+  shim compatible, mantenimiento `ok`, sin pendientes y estado preservado.
+- **Validación**: `tests.test_m21_m22_upgrade` **14 OK**;
+  `tests.test_maint_parity`, `tests.test_activation_cache_integrity`,
+  `tests.test_p0_fresh_gate` **25 OK**; `bash -n`, `py_compile`,
+  `git diff --check` OK. Evidencia y logs en
+  `docs/evidence/m22/m21-handoff-traceback-2026-12-26/`.
+- **Hashes**: `termux-nix-activate` `c03270e4…` (antes `352fcf64…`);
+  `device-candidate-install.sh` `d979d2b9…` (antes `c34c355a…`);
+  `termux-nix` `a3c9c2f3…` y `termux-nix-maint-compat.py` `060c257e…` sin
+  cambios. Payload temporal 12 entradas: `payload-sha256` `b9d2fd1a…`.
+- **Alcance/límites**: no se repitió el ciclo físico completo ni se tocó el
+  teléfono (línea base M21 restaurada intacta); nuevo delta validado en fixture
+  local, sin nueva ejecución física exact-hash. `pins/`, tags, releases, M21
+  estable, Store y backups intactos; M22 no promovido.
+- **Conclusión**: **READY FOR SEPARATE RELEASE DECISION** (decisión no
+  automática; si la política exige exact-hash físico de este delta, revalidar
+  los hashes nuevos en dispositivo/AVD antes de promover).
+
 ## Cualificación final M22 en dispositivo físico (2026-12-26, sesión 53): ciclo real completo PASS
 
 - **Estado Git**: base `bed489f344f800e89d22fdb13d1b59248305b4bc`

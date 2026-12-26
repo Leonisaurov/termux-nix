@@ -223,6 +223,14 @@ restore_payload_files_from_backup() {
   local f name tmp
   if [ -d "$backup/termux-nix-bin" ]; then
     mkdir -p "$BIN_DIR"
+    # Retirar helpers del candidato que no existían en el backup (p. ej.
+    # termux-nix-maint-compat.py precargado antes de pkg remove).
+    for f in "$BIN_DIR"/*; do
+      [ -f "$f" ] || continue
+      name=$(basename "$f")
+      [ -f "$backup/termux-nix-bin/$name" ] && continue
+      rm -f "$f"
+    done
     for f in "$backup"/termux-nix-bin/*; do
       [ -f "$f" ] || continue
       name=$(basename "$f")
@@ -430,15 +438,36 @@ install -m 755 "$SRC/scripts/device-candidate-install.sh" \
 pre_remove_link=''
 after_remove_link=''
 if [ "$legacy_replace" -eq 1 ]; then
+  # El gestor M21 ejecuta la activación de su propia retirada con
+  # $NIX_ROOT/bin/termux-nix-activate. Si se deja su motor M21 (sin
+  # adaptador P0.1), los postinst de paquetes restantes (p. ej. python con
+  # py3compile/debpython) fallan con FileNotFoundError de dpkg. Se precarga
+  # el motor M22 y el helper compatible antes de invocar el pkg viejo; el
+  # backup de nix/bin ya existe y se restaura si algo falla.
+  for stage_name in termux-nix-activate termux-nix-maint-compat.py; do
+    stage_src=$new_store/nix/bin/$stage_name
+    [ -f "$stage_src" ] || die "falta $stage_name en el payload $new_store"
+    stage_tmp=$BIN_DIR/.$stage_name.stage.$$
+    cp "$stage_src" "$stage_tmp" \
+      && chmod 755 "$stage_tmp" \
+      && mv -f "$stage_tmp" "$BIN_DIR/$stage_name" \
+      || { rm -f "$stage_tmp"; die "no se pudo precargar $stage_name"; }
+  done
+  note "motor M22 precargado para la activación de retirada M21"
   pre_remove_link=$(readlink "$PROFILE" 2>/dev/null || true)
   note "gestor anterior sin plan S1: retirando termux-nix previo con pkg remove"
-  if ! "$PREFIX/bin/pkg" remove --force termux-nix >>"$backup/candidate-install.log" 2>&1; then
+  if ! env TERMUX_NIX_M21_HANDOFF=1 "$PREFIX/bin/pkg" remove --force termux-nix >>"$backup/candidate-install.log" 2>&1; then
     recover_after_failed_install
     die "falló pkg remove del termux-nix previo; ver $backup/candidate-install.log"
   fi
   after_remove_link=$(readlink "$PROFILE" 2>/dev/null || true)
 fi
-if ! "$PREFIX/bin/pkg" install "$new_store" >>"$backup/candidate-install.log" 2>&1; then
+if [ "$legacy_replace" -eq 1 ]; then
+  if ! env TERMUX_NIX_M21_HANDOFF=1 "$PREFIX/bin/pkg" install "$new_store" >>"$backup/candidate-install.log" 2>&1; then
+    recover_after_failed_install
+    die "falló pkg install del payload; ver $backup/candidate-install.log"
+  fi
+elif ! "$PREFIX/bin/pkg" install "$new_store" >>"$backup/candidate-install.log" 2>&1; then
   recover_after_failed_install
   die "falló pkg install del payload; ver $backup/candidate-install.log"
 fi

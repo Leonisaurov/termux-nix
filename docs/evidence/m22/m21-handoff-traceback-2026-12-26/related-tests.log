@@ -1,0 +1,30 @@
+test_dpkg_query_errores_uniformes_y_detectables (tests.test_maint_parity.MaintParityTests.test_dpkg_query_errores_uniformes_y_detectables) ... ok
+test_dpkg_search_exacto_y_wildcard (tests.test_maint_parity.MaintParityTests.test_dpkg_search_exacto_y_wildcard) ... ok
+test_dpkg_search_relativo_y_sin_argumentos (tests.test_maint_parity.MaintParityTests.test_dpkg_search_relativo_y_sin_argumentos) ... ok
+test_package_files_incluye_directorios_y_symlink_a_directorio (tests.test_maint_parity.MaintParityTests.test_package_files_incluye_directorios_y_symlink_a_directorio) ... ok
+test_parse_vrange_abiertos_y_py3clean_optimizados (tests.test_maint_parity.MaintParityTests.test_parse_vrange_abiertos_y_py3clean_optimizados) ... ok
+test_py3clean_por_version_y_paquete_desconocido (tests.test_maint_parity.MaintParityTests.test_py3clean_por_version_y_paquete_desconocido) ... ok
+test_py3compile_materializa_directorio_symlink_al_store (tests.test_maint_parity.MaintParityTests.test_py3compile_materializa_directorio_symlink_al_store) ... ok
+test_py3compile_paquete_valido_sin_py_no_falla (tests.test_maint_parity.MaintParityTests.test_py3compile_paquete_valido_sin_py_no_falla) ... ok
+test_py3compile_publico_y_privado_con_python_314 (tests.test_maint_parity.MaintParityTests.test_py3compile_publico_y_privado_con_python_314) ... ok
+test_py3compile_reemplaza_pyc_enlazado_al_store_sin_mutarlo (tests.test_maint_parity.MaintParityTests.test_py3compile_reemplaza_pyc_enlazado_al_store_sin_mutarlo) ... ok
+test_py3compile_v_explicita_requiere_version_instalada (tests.test_maint_parity.MaintParityTests.test_py3compile_v_explicita_requiere_version_instalada) ... ok
+test_held_lock_rejects_and_waits_until_release (tests.test_activation_cache_integrity.ActivationLockTests.test_held_lock_rejects_and_waits_until_release) ... ok
+test_directory_symlink_with_nested_conffile_builds_and_invalidates (tests.test_activation_cache_integrity.CacheIntegrityTests.test_directory_symlink_with_nested_conffile_builds_and_invalidates) ... ok
+test_omitted_dir_metadata_does_not_suppress_repair (tests.test_activation_cache_integrity.CacheIntegrityTests.test_omitted_dir_metadata_does_not_suppress_repair) ... ok
+test_pending_row_with_empty_version_is_retried_not_dropped (tests.test_activation_cache_integrity.CacheIntegrityTests.test_pending_row_with_empty_version_is_retried_not_dropped) ... ok
+test_torn_cache_publication_between_replace_is_rejected_and_rebuilt (tests.test_activation_cache_integrity.CacheIntegrityTests.test_torn_cache_publication_between_replace_is_rejected_and_rebuilt) ... ok
+test_truncated_index_forces_full_reconciliation (tests.test_activation_cache_integrity.CacheIntegrityTests.test_truncated_index_forces_full_reconciliation) ... ok
+test_valid_cache_does_not_skip_pending_m21_migration_marker (tests.test_activation_cache_integrity.CacheIntegrityTests.test_valid_cache_does_not_skip_pending_m21_migration_marker) ... ok
+test_android_emulator_modo_freshp0_y_home_aislado (tests.test_p0_fresh_gate.P0FreshGateTests.test_android_emulator_modo_freshp0_y_home_aislado) ... ok
+test_bootstrap_workflow_distingue_candidate_y_no_reusa_bytes (tests.test_p0_fresh_gate.P0FreshGateTests.test_bootstrap_workflow_distingue_candidate_y_no_reusa_bytes) ... ok
+test_gate_migracion_m21_candidato (tests.test_p0_fresh_gate.P0FreshGateTests.test_gate_migracion_m21_candidato) ... ok
+test_script_cubre_matriz_p0_obligatoria (tests.test_p0_fresh_gate.P0FreshGateTests.test_script_cubre_matriz_p0_obligatoria) ... ok
+test_script_no_inyecta_gestor_del_checkout_ni_toca_nix_conf (tests.test_p0_fresh_gate.P0FreshGateTests.test_script_no_inyecta_gestor_del_checkout_ni_toca_nix_conf) ... ok
+test_sintaxis_bash (tests.test_p0_fresh_gate.P0FreshGateTests.test_sintaxis_bash) ... ok
+test_workflow_yaml_valido_y_dos_arquitecturas (tests.test_p0_fresh_gate.P0FreshGateTests.test_workflow_yaml_valido_y_dos_arquitecturas) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 14.909s
+
+OK

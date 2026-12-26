@@ -4421,6 +4421,7 @@ activate() {
     fi
     mkdir -p "$(dirname "$JOURNAL")"
     if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_MAINT" -eq 0 ] \
+            && [ "${TERMUX_NIX_M21_HANDOFF:-0}" != 1 ] \
             && [ -f "$JOURNAL" ]; then
         fault_point before-maint-migrate
         maint_migrate_legacy
@@ -4705,6 +4706,7 @@ compact_journal() {
 # cae al camino completo y lo reconstruye. Solo se escribe tras una
 # activación completada; dry-run no toca la caché.
 write_activation_cache() { # generation [staged_index]
+    [ "${TERMUX_NIX_M21_HANDOFF:-0}" != 1 ] || return 0
     local gen=${1:-$GENERATION} stage=${2:-}
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ -z "$FAULT_AT" ] || return 0
@@ -5855,6 +5857,12 @@ abort_activation() { # trap EXIT: revierte lo aplicado si la activación falla
 # camino completo.
 early_noop_attempt() {
     [ "$ROLLBACK" -eq 0 ] || return 1
+    # Handoff M21->M22: el instalador precarga este motor y el adaptador de
+    # mantenimiento antes de que el gestor M21 ejecute su pkg remove/install.
+    # Durante esas activaciones se instalan los shims y se ejecuta el
+    # mantenimiento con ellos, pero la migración M21 (marcador/pendientes) y
+    # la caché derivada se difieren a la primera activación M22 normal.
+    [ "${TERMUX_NIX_M21_HANDOFF:-0}" != 1 ] || return 1
     [ "$DRY_RUN" -eq 0 ] || return 1
     [ -n "$UPGRADE_FROM" ] || return 1
     [ -f "$JOURNAL" ] || return 1

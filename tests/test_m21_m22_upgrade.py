@@ -323,20 +323,24 @@ class UpgradeFixture:
         tmp.symlink_to(link.name)
         os.replace(tmp, self.profile)
 
-    def build_initial_state(self):
+    def build_initial_state(self, legacy_postinst=None, legacy_files=None,
+                            keep_journal=True):
         hello = self.make_pkg(
             "2" * 32 + "-termux-hello-1.0",
             {"bin/hello": "#!/bin/sh\necho hello\n"})
         (hello / "bin/hello").chmod(0o755)
-        legacy_postinst = (
-            "#!/bin/sh\n"
-            "# postinst M21 legacy con py3compile\n"
-            'printf "ran\\n" >> "$PREFIX/legacy-postinst.log"\n'
-            "exit 0\n")
+        if legacy_postinst is None:
+            legacy_postinst = (
+                "#!/bin/sh\n"
+                "# postinst M21 legacy con py3compile\n"
+                'printf "ran\\n" >> "$PREFIX/legacy-postinst.log"\n'
+                "exit 0\n")
+        if legacy_files is None:
+            legacy_files = {"bin/legacy-tool": "#!/bin/sh\necho legacy\n",
+                            "etc/legacy.conf": "v1\n"}
         legacy = self.make_pkg(
             "3" * 32 + "-termux-legacy-pkg-1.0",
-            {"bin/legacy-tool": "#!/bin/sh\necho legacy\n",
-             "etc/legacy.conf": "v1\n"},
+            legacy_files,
             conffiles=["etc/legacy.conf"], postinst=legacy_postinst)
         (legacy / "bin/legacy-tool").chmod(0o755)
         (legacy / "nix-support" / "termux-meta").write_text(
@@ -380,6 +384,13 @@ class UpgradeFixture:
         (self.prefix / "etc" / "legacy.conf").write_text("v1-user\n")
         self.tc.assertFalse((self.state / "activate-cache").exists())
         self.tc.assertFalse((self.state / "maintenance.migrated").exists())
+        if not keep_journal:
+            # Línea base M21 limpia del bootstrap oficial: sin journal de
+            # activación ni activation.current (solo profile y enlaces).
+            for name in ("activation.tsv", "activation.current"):
+                p = self.state / name
+                if p.exists() or p.is_symlink():
+                    p.unlink()
         return {"hello": hello, "legacy": legacy, "gen_old": self.gen_old}
 
     def run_candidate_install(self, expect_rc=0, env=None):
@@ -1066,6 +1077,66 @@ class M21ToM22UpgradeTests(unittest.TestCase):
             [str(cand)])
         fx.assert_live_payload(self, cand)
         fx.assert_preserved(self)
+
+    def test_m21_limpio_upgrade_sin_traceback_py3compile_sin_dpkg(self):
+        # Reproduce la línea base M21 limpia del bootstrap oficial (perfil y
+        # enlaces, SIN journal de activación). El primer `pkg remove` legacy
+        # hace una activación fresca de los paquetes restantes y sus postinst
+        # (python/py3compile sin dpkg). El motor M22 debe estar ya precargado
+        # con sus shims antes de esa activación: sin traceback no capturado y
+        # con el postinst ejecutado por el adaptador compatible.
+        fx = UpgradeFixture(self)
+        try:
+            fake_py3 = (
+                "#!/bin/sh\n"
+                'echo legacy >> "$PREFIX/legacy-py3compile.log"\n'
+                'if [ ! -x "$PREFIX/bin/dpkg" ]; then\n'
+                '  echo "Traceback (most recent call last):" >&2\n'
+                '  echo "  File \\"$PREFIX/bin/py3compile\\", line 323, in <module>" >&2\n'
+                '  echo "FileNotFoundError: [Errno 2] No such file or directory: \\"$PREFIX/bin/dpkg\\"" >&2\n'
+                "  exit 0\n"
+                "fi\n"
+                "exit 0\n")
+            legacy_postinst = (
+                "#!/bin/sh\n"
+                "# postinst M21 legacy con py3compile\n"
+                'if [ -f "$PREFIX/bin/py3compile" ]; then\n'
+                '  LD_PRELOAD="" "$PREFIX/bin/py3compile" -p legacy-pkg '
+                '"$PREFIX/lib/python3.14/" || true\n'
+                "fi\n"
+                'printf "ran\\n" >> "$PREFIX/legacy-postinst.log"\n'
+                "exit 0\n")
+            pkgs = fx.build_initial_state(
+                legacy_postinst=legacy_postinst,
+                legacy_files={
+                    "bin/legacy-tool": "#!/bin/sh\necho legacy\n",
+                    "bin/py3compile": fake_py3,
+                    "lib/python3.14/demo.py": "value = 1\n",
+                    "etc/legacy.conf": "v1\n",
+                },
+                keep_journal=False)
+            self.assertFalse((fx.state / "activation.tsv").exists())
+            py3 = pkgs["legacy"] / "bin" / "py3compile"
+            py3.chmod(0o755)
+
+            fx.run_candidate_install()
+            log = fx.last_install_log()
+            self.assertNotIn("Traceback (most recent call last):", log, log)
+            self.assertFalse((fx.prefix / "legacy-py3compile.log").exists(),
+                             "se ejecutó el py3compile legacy en vez del shim")
+            log_rows = (fx.state / "maintenance.log.tsv").read_text().splitlines()
+            self.assertTrue(any(
+                "\tlegacy-pkg\t" in line and "\tpostinst\t" in line
+                and "\tok\t" in line for line in log_rows[1:]), log_rows)
+            pending = fx.state / "maintenance-pending.tsv"
+            if pending.is_file():
+                self.assertEqual(
+                    pending.read_text().splitlines(),
+                    ["pkg\tpackage_dir\tscript\tphase\tversion\tsha256"])
+            self.assertTrue((fx.prefix / "lib" / "python3.14" / "__pycache__").is_dir())
+            fx.assert_preserved(self)
+        finally:
+            fx.cleanup()
 
 
 if __name__ == "__main__":

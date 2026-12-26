@@ -1,0 +1,19 @@
+test_activacion_normal_idempotente_y_reinstalacion_sin_duplicados (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_activacion_normal_idempotente_y_reinstalacion_sin_duplicados) ... ok
+test_candidate_install_from_m21_replaces_payload_and_preserves_state (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_candidate_install_from_m21_replaces_payload_and_preserves_state) ... ok
+test_fallo_antes_de_instalar_payload_no_muta_estado (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_antes_de_instalar_payload_no_muta_estado) ... ok
+test_fallo_durante_activacion_tras_migracion_se_recupera (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_durante_activacion_tras_migracion_se_recupera) ... ok
+test_fallo_durante_migracion_se_recupera_idempotente (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_durante_migracion_se_recupera_idempotente) ... ok
+test_fallo_en_pkg_restaura_estado_y_shims_automaticamente (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_en_pkg_restaura_estado_y_shims_automaticamente) ... ok
+test_fallo_tras_activar_antes_de_metadatos_finales_se_recupera (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_tras_activar_antes_de_metadatos_finales_se_recupera) ... ok
+test_fallo_tras_payload_antes_de_migracion_se_recupera (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_tras_payload_antes_de_migracion_se_recupera) ... ok
+test_fronteras_de_fallo_restauran_alcance_completo (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fronteras_de_fallo_restauran_alcance_completo) ... ok
+test_m21_limpio_upgrade_sin_traceback_py3compile_sin_dpkg (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_m21_limpio_upgrade_sin_traceback_py3compile_sin_dpkg) ... ok
+test_restore_devuelve_shims_previos_y_retira_los_propios (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_devuelve_shims_previos_y_retira_los_propios) ... ok
+test_restore_limpia_estado_candidato_sin_state_previo (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_limpia_estado_candidato_sin_state_previo) ... ok
+test_restore_recupera_tras_fallo_de_instalacion (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_recupera_tras_fallo_de_instalacion) ... ok
+test_rollback_a_motor_m21_y_restore_completo (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_rollback_a_motor_m21_y_restore_completo) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 85.974s
+
+OK
