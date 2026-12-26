@@ -10,6 +10,7 @@ como la instalación del candidato en dispositivo
   nix/etc/catalog-metadata.pub.pem
   nix/etc/essential.txt
   nix-support/termux-meta     pkg=termux-nix / version / arch
+  nix-support/payload-sha256  identidad determinista (sha256 y ruta relativa)
 
 Uso:
   scripts/tools-payload.py --repo-root DIR --out DIR --version V --arch A
@@ -18,6 +19,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import stat
@@ -46,6 +48,30 @@ PAYLOAD_ETC = (
     ("keys/catalog-metadata.pub.pem", "catalog-metadata.pub.pem", 0o644),
     ("scripts/essential.txt", "essential.txt", 0o644),
 )
+
+MANIFEST_REL = "nix-support/payload-sha256"
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def payload_manifest(out: Path) -> str:
+    """Manifiesto determinista: sha256(contenido) + ruta relativa ordenada."""
+    out = Path(out)
+    lines = []
+    for path in sorted(out.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        rel = path.relative_to(out).as_posix()
+        if rel == MANIFEST_REL:
+            continue
+        lines.append(f"{_sha256(path)}  {rel}\n")
+    return "".join(lines)
 
 
 def build_payload(repo_root: Path, out: Path, version: str,
@@ -77,6 +103,10 @@ def build_payload(repo_root: Path, out: Path, version: str,
         encoding="utf-8")
     os.chmod(meta, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP |
              stat.S_IROTH)
+    manifest = out / MANIFEST_REL
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    manifest.write_text(payload_manifest(out), encoding="utf-8")
+    os.chmod(manifest, 0o644)
 
 
 def main() -> int:

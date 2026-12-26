@@ -7,6 +7,7 @@ Cubre la integración de producción sin Nix real:
 - sync_own_tools instala el payload del perfil y lo preserva/actualiza en
   ejecuciones sucesivas (sin copias manuales de staging).
 """
+import hashlib
 import os
 import stat
 import subprocess
@@ -70,6 +71,51 @@ class ToolsPayloadTests(unittest.TestCase):
                          "termux-nix-bootstrap", "nix-bootstrap-init"):
             self.assertIn(required, self.mod.PAYLOAD_BIN)
 
+    def test_payload_manifest_identidad_determinista_y_fix_dir_symlink(self):
+        out_a = self.build("a" * 32, version="3.0", arch="aarch64")
+        out_b = self.build("b" * 32, version="3.0", arch="aarch64")
+        manifest_a = (out_a / "nix-support" / "payload-sha256").read_text()
+        manifest_b = (out_b / "nix-support" / "payload-sha256").read_text()
+        self.assertEqual(manifest_a, manifest_b)
+        self.assertEqual(
+            manifest_a, self.mod.payload_manifest(out_a),
+            "el manifiesto debe ser reproducible desde el árbol")
+        self.assertEqual(
+            stat.S_IMODE((out_a / "nix-support" / "payload-sha256")
+                         .stat().st_mode), 0o644)
+
+        entries = {}
+        for line in manifest_a.splitlines():
+            digest, rel = line.split("  ", 1)
+            entries[rel] = digest
+        self.assertNotIn("nix-support/payload-sha256", entries)
+        expected = list(self.mod.PAYLOAD_BIN)
+        for name in expected:
+            rel = f"nix/bin/{name}"
+            self.assertEqual(
+                entries[rel],
+                hashlib.sha256(
+                    (ROOT / "scripts" / name).read_bytes()).hexdigest())
+        for src_rel, name, _mode in self.mod.PAYLOAD_ETC:
+            rel = f"nix/etc/{name}"
+            self.assertEqual(
+                entries[rel],
+                hashlib.sha256((ROOT / src_rel).read_bytes()).hexdigest())
+        self.assertEqual(
+            entries["nix-support/termux-meta"],
+            hashlib.sha256(
+                (out_a / "nix-support" / "termux-meta").read_bytes()
+            ).hexdigest())
+        activate = (out_a / "nix/bin/termux-nix-activate").read_text()
+        self.assertIn("_dir_ok_no_symlink", activate)
+        self.assertIn("real_dir_no_symlink", activate)
+        self.assertIn("cache_expected_dirs", activate)
+        self.assertEqual(
+            entries["nix/bin/termux-nix-activate"],
+            hashlib.sha256(
+                (ROOT / "scripts/termux-nix-activate").read_bytes()
+            ).hexdigest())
+
     def test_bootstrap_usa_fuente_unica(self):
         text = BOOTSTRAP.read_text()
         self.assertIn("scripts/tools-payload.py", text)
@@ -88,9 +134,9 @@ class ToolsPayloadTests(unittest.TestCase):
         self.assertNotIn(".termux-nix-candidate/scripts", text)
         self.assertNotIn("cand_store/scripts", text)
 
-    def run_sync(self, profile_path):
+    def run_sync(self, *profile_paths):
         state = self.base / "profile.txt"
-        state.write_text(f"{profile_path}\n")
+        state.write_text("".join(f"{p}\n" for p in profile_paths))
         fake = (self.prefix / "nix/var/nix/profiles/default/bin/nix-env")
         fake.write_text(
             "#!/bin/sh\n"
@@ -128,6 +174,24 @@ class ToolsPayloadTests(unittest.TestCase):
         self.assertEqual(
             (self.prefix / "nix" / "etc" / "essential.txt").read_bytes(),
             (ROOT / "scripts" / "essential.txt").read_bytes())
+
+    def test_sync_own_tools_prefiere_candidato_y_conserva_fix(self):
+        old_version = "803.78403d953b1a"
+        cand_version = old_version + ".candidate.20261226T000000Z"
+        old = self.build("1" * 32, version=old_version)
+        (old / "nix/bin/termux-nix-activate").write_text("OLD\n")
+        new = self.build("2" * 32, version=cand_version)
+        live = self.prefix / "nix/bin/termux-nix-activate"
+        expected = (new / "nix/bin/termux-nix-activate").read_bytes()
+        self.assertEqual(
+            expected,
+            (ROOT / "scripts" / "termux-nix-activate").read_bytes())
+        self.assertIn(b"_dir_ok_no_symlink", expected)
+        for order in ((old, new), (new, old)):
+            proc = self.run_sync(*order)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(live.read_bytes(), expected,
+                             f"orden perfil {order}: debe elegir el candidato")
 
 
 if __name__ == "__main__":
