@@ -80,6 +80,7 @@ note() { printf 'termux-nix-activate: %s\n' "$*" >&2; }
 #   after-journal-append        delta: delta anexado, antes de maint_post/compact
 #   before-conffile             antes de aplicar un conffile
 #   after-conffile              tras aplicar/registrar un conffile
+#   before-maint-migrate        delta: antes de migrar mantenimiento legacy M21
 #   before-maint-script         antes de ejecutar un script de mantenimiento
 #   after-maint-script          tras ejecutar un script, antes de registrar el diff
 #   before-rollback             al entrar en rollback_file, antes de restaurar
@@ -4323,6 +4324,7 @@ activate() {
     mkdir -p "$(dirname "$JOURNAL")"
     if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_MAINT" -eq 0 ] \
             && [ -f "$JOURNAL" ]; then
+        fault_point before-maint-migrate
         maint_migrate_legacy
         maint_pending_snapshot
         maint_retry_pending

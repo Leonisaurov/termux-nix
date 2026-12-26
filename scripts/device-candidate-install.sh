@@ -39,11 +39,21 @@ old_tools_path() {
   local nix=$1
   NIX_CONF_DIR="$CONF_DIR" "$nix" profile list --profile "$PROFILE" --json \
     2>/dev/null | python3 -c '
-import json, os, sys
+import json, os, re, sys
 try:
     data = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
+
+def vkey(ver):
+    # Ordena versiones de termux-nix (numéricas y sufijos .candidate.<ts>)
+    # igual que el planificador: nunca elige una entrada obsoleta por orden.
+    out = []
+    for tok in re.findall(r"[0-9]+|[A-Za-z]+", ver or ""):
+        out.append((1, int(tok)) if tok.isdigit() else (0, tok))
+    return tuple(out)
+
+found = []
 for _name, el in (data.get("elements") or {}).items():
     if not isinstance(el, dict):
         continue
@@ -59,10 +69,68 @@ for _name, el in (data.get("elements") or {}).items():
             lines = open(meta, encoding="utf-8").read().splitlines()
         except OSError:
             continue
-        if "pkg=termux-nix" in lines:
-            print(path)
-            raise SystemExit(0)
+        if "pkg=termux-nix" not in lines:
+            continue
+        ver = ""
+        for line in lines:
+            if line.startswith("version="):
+                ver = line.split("=", 1)[1]
+        found.append((vkey(ver), path))
+if found:
+    found.sort()
+    print(found[-1][1])
 '
+}
+
+verify_installed_payload() { # store_path
+  local store_path=$1
+  python3 - "$store_path" "$BIN_DIR" "$CONF_DIR" <<'PY'
+import hashlib, os, sys
+store, bin_dir, conf_dir = sys.argv[1:4]
+manifest = os.path.join(store, "nix-support", "payload-sha256")
+try:
+    lines = [l for l in open(manifest, encoding="utf-8").read().splitlines() if l]
+except OSError:
+    sys.stderr.write("candidate-install: falta nix-support/payload-sha256\n")
+    raise SystemExit(1)
+if not lines:
+    sys.stderr.write("candidate-install: manifiesto de payload vacío\n")
+    raise SystemExit(1)
+checked = 0
+for line in lines:
+    try:
+        digest, rel = line.split("  ", 1)
+    except ValueError:
+        sys.stderr.write("candidate-install: manifiesto mal formado: %r\n" % line)
+        raise SystemExit(1)
+    src = os.path.join(store, rel)
+    try:
+        data = open(src, "rb").read()
+    except OSError:
+        sys.stderr.write("candidate-install: falta en payload: %s\n" % rel)
+        raise SystemExit(1)
+    if hashlib.sha256(data).hexdigest() != digest:
+        sys.stderr.write("candidate-install: hash de payload no coincide: %s\n" % rel)
+        raise SystemExit(1)
+    if rel.startswith("nix/bin/"):
+        live = os.path.join(bin_dir, rel[len("nix/bin/"):])
+    elif rel.startswith("nix/etc/"):
+        live = os.path.join(conf_dir, rel[len("nix/etc/"):])
+    else:
+        continue
+    try:
+        installed = open(live, "rb").read()
+    except OSError:
+        sys.stderr.write("candidate-install: no instalado: %s\n" % live)
+        raise SystemExit(1)
+    if hashlib.sha256(installed).hexdigest() != digest:
+        sys.stderr.write("candidate-install: instalado no coincide con manifiesto: %s\n" % live)
+        raise SystemExit(1)
+    checked += 1
+if checked == 0:
+    sys.stderr.write("candidate-install: manifiesto sin ficheros instalables\n")
+    raise SystemExit(1)
+PY
 }
 
 if [ "${1:-}" = "--restore" ]; then
@@ -89,8 +157,18 @@ if [ "${1:-}" = "--restore" ]; then
       die "no se pudo volver a la generación previa ($cur != $prev_target)"
     fi
   fi
-  # Verificación/fallback de scripts de nix/bin (sync_own_tools debería
-  # haberlos restaurado desde el payload del perfil).
+  # Restaurar el estado de activación/mantenimiento previo al candidato
+  # (journal, caché derivada, marcadores); locks se conservan del proceso vivo.
+  if [ -d "$backup/state" ]; then
+    state_dir=$NIX_ROOT/var/lib/termux-nix
+    mkdir -p "$state_dir"
+    find "$state_dir" -mindepth 1 -maxdepth 1 \
+      ! -name 'lock.flock' ! -name 'activate.lock' \
+      -exec rm -rf -- {} + 2>/dev/null || true
+    cp -a "$backup/state/." "$state_dir"/ 2>/dev/null || true
+  fi
+  # Verificación/fallback de scripts de nix/bin y etc del payload
+  # (sync_own_tools debería haberlos restaurado desde el payload del perfil).
   if [ -d "$backup/termux-nix-bin" ]; then
     mkdir -p "$BIN_DIR"
     for f in "$backup"/termux-nix-bin/*; do
@@ -101,6 +179,19 @@ if [ "${1:-}" = "--restore" ]; then
         tmp=$BIN_DIR/.restore.$$.tmp
         cp -p "$f" "$tmp"
         mv -f "$tmp" "$BIN_DIR/$name"
+      fi
+    done
+  fi
+  if [ -d "$backup/termux-nix-etc" ]; then
+    mkdir -p "$CONF_DIR"
+    for f in "$backup"/termux-nix-etc/*; do
+      [ -f "$f" ] || continue
+      name=$(basename "$f")
+      if ! cmp -s "$f" "$CONF_DIR/$name" 2>/dev/null; then
+        note "AVISO: $name no coincidía tras rollback; restaurado desde backup"
+        tmp=$CONF_DIR/.restore.$$.tmp
+        cp -p "$f" "$tmp"
+        mv -f "$tmp" "$CONF_DIR/$name"
       fi
     done
   fi
@@ -123,13 +214,68 @@ backup=$HOME/termux-nix-candidate-backup-$ts
 mkdir -p "$backup"
 cp -a "$BIN_DIR" "$backup/termux-nix-bin"
 cp -a "$FLAKE_DIR" "$backup/termux-flake"
+mkdir -p "$backup/termux-nix-etc"
+for f in "$CONF_DIR/catalog-metadata.pub.pem" "$CONF_DIR/essential.txt"; do
+  [ -f "$f" ] && cp -a "$f" "$backup/termux-nix-etc/"
+done
+state_dir=$NIX_ROOT/var/lib/termux-nix
+if [ -d "$state_dir" ]; then
+  mkdir -p "$backup/state"
+  cp -a "$state_dir"/. "$backup/state"/ 2>/dev/null || true
+  rm -f "$backup/state/lock.flock" "$backup/state/activate.lock" \
+    "$backup/state"/.sync.* 2>/dev/null || true
+fi
 readlink -f "$PROFILE" > "$backup/profile-prev" 2>/dev/null || true
 note "backup en $backup"
 
+rollback_to_backup_profile() {
+  local target cur tries=0
+  target=$(cat "$backup/profile-prev" 2>/dev/null || true)
+  [ -n "$target" ] || return 0
+  cur=$(readlink -f "$PROFILE" 2>/dev/null || true)
+  while [ "$cur" != "$target" ] && [ "$tries" -lt 6 ]; do
+    "$PREFIX/bin/pkg" rollback >>"$backup/candidate-install.log" 2>&1 || return 1
+    tries=$((tries + 1))
+    cur=$(readlink -f "$PROFILE" 2>/dev/null || true)
+  done
+  [ "$cur" = "$target" ]
+}
+
+restore_live_flake() {
+  rm -rf "$FLAKE_DIR"
+  cp -a "$backup/termux-flake" "$FLAKE_DIR" || true
+}
+
+link_basename() {
+  case "$1" in
+    /*) basename "$1" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
 old_tools=$(old_tools_path "$nix_bin" || true)
 old_version=''
+old_arch=''
 if [ -n "$old_tools" ] && [ -f "$old_tools/nix-support/termux-meta" ]; then
   old_version=$(sed -n 's/^version=//p' "$old_tools/nix-support/termux-meta" | head -n1)
+  old_arch=$(sed -n 's/^arch=//p' "$old_tools/nix-support/termux-meta" | head -n1)
+fi
+arch=${old_arch:-${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || true)}}
+case "$arch" in
+  armv7l|armv8l) arch=arm ;;
+  i386|i686) arch=i686 ;;
+esac
+[ -n "$arch" ] || arch=aarch64
+legacy_replace=0
+if [ -n "$old_tools" ]; then
+  mgr_src=$BIN_DIR/termux-nix
+  [ -f "$mgr_src" ] || mgr_src=$old_tools/nix/bin/termux-nix
+  if [ -f "$mgr_src" ] && ! grep -q 's1_plan_run' "$mgr_src"; then
+    # Gestor anterior (M21): su `pkg install` no retira la entrada previa de
+    # termux-nix y `nix profile add` falla por conflicto de ficheros. Se
+    # retira con el propio gestor antes de instalar el payload nuevo.
+    legacy_replace=1
+  fi
 fi
 if [ -n "$old_version" ]; then
   # Estrictamente posterior a la versión instalada (el planificador S1
@@ -146,7 +292,7 @@ payload=$payload_root/termux-nix-$cand_version
 mkdir -p "$payload_root"
 python3 "$SRC/scripts/tools-payload.py" \
   --repo-root "$SRC" --out "$payload" \
-  --version "$cand_version" --arch aarch64 \
+  --version "$cand_version" --arch "$arch" \
   || { rm -rf "$payload_root"; die "falló tools-payload.py"; }
 new_store=$(NIX_CONF_DIR="$CONF_DIR" "$nix_store" --add-fixed --recursive \
   sha256 "$payload") || { rm -rf "$payload_root"; die "falló nix-store --add-fixed"; }
@@ -172,16 +318,57 @@ fi
 mkdir -p "$HOME/.termux-nix-candidate"
 install -m 755 "$SRC/scripts/device-candidate-install.sh" \
   "$HOME/.termux-nix-candidate/device-candidate-install.sh"
-if ! "$PREFIX/bin/pkg" install "$new_store" >"$backup/candidate-install.log" 2>&1; then
-  "$PREFIX/bin/pkg" rollback >>"$backup/candidate-install.log" 2>&1 || true
-  rm -rf "$FLAKE_DIR"
-  cp -a "$backup/termux-flake" "$FLAKE_DIR" || true
+pre_remove_link=''
+after_remove_link=''
+if [ "$legacy_replace" -eq 1 ]; then
+  pre_remove_link=$(readlink "$PROFILE" 2>/dev/null || true)
+  note "gestor anterior sin plan S1: retirando termux-nix previo con pkg remove"
+  if ! "$PREFIX/bin/pkg" remove --force termux-nix >>"$backup/candidate-install.log" 2>&1; then
+    rollback_to_backup_profile || true
+    restore_live_flake
+    die "falló pkg remove del termux-nix previo; ver $backup/candidate-install.log"
+  fi
+  after_remove_link=$(readlink "$PROFILE" 2>/dev/null || true)
+fi
+if ! "$PREFIX/bin/pkg" install "$new_store" >>"$backup/candidate-install.log" 2>&1; then
+  rollback_to_backup_profile || true
+  restore_live_flake
   die "falló pkg install del payload; ver $backup/candidate-install.log"
 fi
-if ! cmp -s "$BIN_DIR/termux-nix" "$new_store/nix/bin/termux-nix"; then
-  die "sync_own_tools no instaló el payload nuevo; ver $backup/candidate-install.log"
+if ! verify_installed_payload "$new_store"; then
+  rollback_to_backup_profile || true
+  restore_live_flake
+  die "el payload instalado no coincide con su manifiesto; ver $backup/candidate-install.log"
+fi
+if [ "$legacy_replace" -eq 1 ] && [ -n "$after_remove_link" ] \
+    && [ "$after_remove_link" != "$pre_remove_link" ]; then
+  # La retirada previa dejó una generación intermedia; se retira su enlace
+  # para que `pkg rollback` vuelva directamente a la generación M21 original.
+  cur_link=$(readlink "$PROFILE" 2>/dev/null || true)
+  if [ "$(link_basename "$after_remove_link")" != "$(link_basename "$cur_link")" ]; then
+    case "$after_remove_link" in
+      /*) mid_path=$after_remove_link ;;
+      *) mid_path=$(dirname "$PROFILE")/$after_remove_link ;;
+    esac
+    base=$(basename "$PROFILE")
+    if [ -L "$mid_path" ] \
+        && [ "$(dirname "$mid_path")" = "$(dirname "$PROFILE")" ]; then
+      case "$(basename "$mid_path")" in
+        "$base"-*-link) rm -f "$mid_path" ;;
+      esac
+    fi
+  fi
 fi
 printf '%s\n' "$backup" > "$HOME/.termux-nix-candidate-backup"
 printf '%s\n' "$new_store" > "$HOME/.termux-nix-candidate-store"
+if [ "$legacy_replace" -eq 1 ]; then
+  # El gestor M21 ya sincronizó el payload M22, pero su motor no conoce la
+  # migración de mantenimiento ni la caché derivada. La primera activación
+  # con el gestor/motor nuevos completa la migración M21 -> M22.
+  if ! "$BIN_DIR/termux-nix" activate --on-collision keep \
+      >>"$backup/candidate-install.log" 2>&1; then
+    die "candidato instalado, pero la activación/migración M22 no completó; reintenta: termux-nix activate (ver $backup/candidate-install.log)"
+  fi
+fi
 note "candidato instalado; backup=$backup payload=$new_store"
 note "restaurar: device-candidate-install.sh --restore $backup"

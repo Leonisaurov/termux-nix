@@ -153,8 +153,10 @@ class ToolsPayloadTests(unittest.TestCase):
 
     def test_sync_own_tools_instala_payload_y_lo_conserva(self):
         old = self.build("1" * 32, version="1.0")
-        # Simula un payload estable antiguo con un script distinto.
+        # Simula un payload estable M21 anterior al manifiesto, con un script
+        # distinto (sin payload-sha256).
         (old / "nix" / "bin" / "termux-nix-activate").write_text("OLD\n")
+        (old / "nix-support" / "payload-sha256").unlink()
         proc = self.run_sync(old)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         live = self.prefix / "nix" / "bin" / "termux-nix-activate"
@@ -180,6 +182,7 @@ class ToolsPayloadTests(unittest.TestCase):
         cand_version = old_version + ".candidate.20261226T000000Z"
         old = self.build("1" * 32, version=old_version)
         (old / "nix/bin/termux-nix-activate").write_text("OLD\n")
+        (old / "nix-support" / "payload-sha256").unlink()
         new = self.build("2" * 32, version=cand_version)
         live = self.prefix / "nix/bin/termux-nix-activate"
         expected = (new / "nix/bin/termux-nix-activate").read_bytes()
@@ -192,6 +195,37 @@ class ToolsPayloadTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(live.read_bytes(), expected,
                              f"orden perfil {order}: debe elegir el candidato")
+
+
+    def test_sync_own_tools_rechaza_manifiesto_invalido_y_limpia_obsoletos(self):
+        old = self.build("1" * 32, version="1.0")
+        new = self.build("2" * 32, version="2.0")
+        live = self.prefix / "nix/bin"
+        live.mkdir(parents=True, exist_ok=True)
+        (live / "termux-nix").write_text("PREV\n")
+        (live / "termux-nix-old-helper").write_text("STALE\n")
+        # Un fichero manipulado respecto al manifiesto no se instala.
+        tampered = self.build("3" * 32, version="3.0")
+        (tampered / "nix/bin/termux-nix-activate").write_text("TAMPER\n")
+        proc = self.run_sync(tampered)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("hash no coincide", proc.stderr)
+        self.assertEqual((live / "termux-nix").read_text(), "PREV\n")
+        self.assertEqual((live / "termux-nix-old-helper").read_text(),
+                         "STALE\n")
+
+        # Payload válido: instala, elimina helper obsoleto y es idempotente.
+        stale = live / "termux-nix-stale-extra"
+        stale.write_text("OLD\n")
+        for _ in range(2):
+            proc = self.run_sync(new)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertFalse(stale.exists())
+            self.assertFalse((live / "termux-nix-old-helper").exists())
+        for name in self.mod.PAYLOAD_BIN:
+            self.assertEqual((live / name).read_bytes(),
+                             (new / "nix/bin" / name).read_bytes())
+        self.assertNotIn("TAMPER", (live / "termux-nix-activate").read_text())
 
 
 if __name__ == "__main__":

@@ -1546,6 +1546,11 @@ class PayloadIntegrationTests(ModernBase):
             "#!/data/data/com.termux/files/usr/bin/bash",
             "#!/usr/bin/env bash", 1))
         eng.chmod(0o755)
+        # Regenerar el manifiesto tras adaptar el shebang del fixture para
+        # que el payload de prueba conserve una identidad válida.
+        manifest = out / "nix-support" / "payload-sha256"
+        manifest.write_text(mod.payload_manifest(out), encoding="utf-8")
+        manifest.chmod(0o644)
         return out
 
     def _sync(self):
@@ -1560,6 +1565,7 @@ class PayloadIntegrationTests(ModernBase):
     def test_payload_real_instala_sync_conserva_upgrade_y_rollback(self):
         old = self._build_payload("1.0", "1")
         (old / "nix/bin/termux-nix-bootstrap").write_text("OLD-PAYLOAD\n")
+        (old / "nix-support" / "payload-sha256").unlink()
         new = self._build_payload("2.0", "2")
         self.set_catalog([])
         self.set_closure({str(old): [], str(new): []})

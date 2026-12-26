@@ -1103,7 +1103,50 @@ sync_own_tools() {
         fi
     done
     [ -n "$best" ] || return 0
+    # El manifiesto determinista del payload es la identidad de lo que se
+    # copia. Si existe y no cuadra, se aborta sin tocar nix/bin (un M21 sin
+    # manifiesto sigue siendo válido por compatibilidad).
+    local manifest sha rel got line
+    if [ -f "$best/nix-support/payload-sha256" ]; then
+        manifest=$best/nix-support/payload-sha256
+        if [ ! -s "$manifest" ]; then
+            note "payload termux-nix inválido: manifiesto vacío en $best"
+            return 1
+        fi
+        while IFS= read -r line || [ -n "$line" ]; do
+            [ -n "$line" ] || continue
+            case "$line" in
+                *"  "*) ;;
+                *) note "payload termux-nix inválido: línea mal formada"; return 1 ;;
+            esac
+            sha=${line%%  *}
+            rel=${line#*  }
+            case "$rel" in
+                nix/bin/*|nix/etc/*|nix-support/*) ;;
+                *) note "payload termux-nix inválido: ruta fuera del payload: $rel"; return 1 ;;
+            esac
+            case "/$rel/" in
+                */../*) note "payload termux-nix inválido: ruta con ..: $rel"; return 1 ;;
+            esac
+            [ -f "$best/$rel" ] || {
+                note "payload termux-nix inválido: falta $rel"; return 1
+            }
+            got=$(sha256_file "$best/$rel" 2>/dev/null || true)
+            [ "$got" = "$sha" ] || {
+                note "payload termux-nix inválido: hash no coincide en $rel"
+                return 1
+            }
+        done < "$manifest"
+    fi
     mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
+    # Retira helpers gestionados que el payload elegido ya no contiene (p. ej.
+    # al hacer rollback a un payload anterior). Nada ajeno a termux-nix*.
+    for f in "$NIX_ROOT/bin"/termux-nix* "$NIX_ROOT/bin/nix-bootstrap-init"; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        [ -f "$best/nix/bin/$name" ] || rm -f "$f"
+    done
     for f in "$best"/nix/bin/*; do
         [ -f "$f" ] || continue
         tmp=$NIX_ROOT/bin/.sync.$$.tmp
@@ -1297,7 +1340,7 @@ after_profile_change() { # previous generation [cleanup_new=0]
     fi
     timing_since activate "$t0"
     if [ "$TIMING" -eq 1 ]; then t0=$SECONDS; fi
-    sync_own_tools
+    sync_own_tools || die "payload de termux-nix inválido; no se sincronizaron los scripts"
     timing_since sync_tools "$t0"
     engine_sha_after=$(sha256_file "$(activation_engine || true)" 2>/dev/null || true)
     # Auto-actualización del gestor: si el motor que activó era el viejo
@@ -1319,7 +1362,7 @@ after_profile_change() { # previous generation [cleanup_new=0]
                 --protect "$PKG_TARGET" --protect "$PREFIX/var" \
                 --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
                 || note "AVISO: la re-activación no completó; revisa con termux-nix status"
-            sync_own_tools
+            sync_own_tools || note "AVISO: no se pudo resincronizar el payload de termux-nix"
         fi
     fi
 }

@@ -540,6 +540,7 @@ class PackagingTests(LifecycleBase):
         # Un perfil legado puede conservar una entrada termux-nix obsoleta
         # antes de la vigente; sync no debe quedarse con la primera.
         (old / "nix/bin/termux-nix-activate").write_text("OLD-ENGINE\n")
+        (old / "nix-support" / "payload-sha256").unlink()
         proc = self._sync(state, [old, new])
         self.assertEqual(proc.returncode, 0, proc.stderr)
         live = self.prefix / "nix/bin/termux-nix-activate"
