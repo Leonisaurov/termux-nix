@@ -1,0 +1,13 @@
+maintenance_and_compat_error_matches=0
+11
+fa67fd64541892c3d4d68b2087076dba7ea5fdaf7057e3533587afed7e3f6b56  /data/data/com.termux/files/usr/nix/var/lib/termux-nix/maintenance.log.tsv
+ok termux-tools preinst install
+ok coreutils postinst configure
+ok python postinst configure
+ok util-linux postinst configure
+ok less postinst configure
+ok termux-exec postinst configure
+ok mandoc postinst configure
+ok nano postinst configure
+ok lua51 postinst configure
+ok neovim postinst configure

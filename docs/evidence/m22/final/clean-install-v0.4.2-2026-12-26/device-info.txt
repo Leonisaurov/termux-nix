@@ -1,0 +1,23 @@
+device_model=SM-G781U
+android_sdk=33
+android_release=13
+abi=arm64-v8a
+uname=Linux localhost 4.19.113-27223811 #1 SMP PREEMPT Fri Sep 19 18:50:57 KST 2025 aarch64 Android
+page_size=4096
+seccomp=Seccomp:	2
+context=u:r:untrusted_app_27:s0:c12,c259,c512,c768
+termux_version=0.119.0-beta.3
+prefix=/data/data/com.termux/files/usr
+d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc  /data/data/com.termux/files/home/bootstrap-aarch64.tar.gz
+f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa  /data/data/com.termux/files/home/termux-nix-bootstrap
+7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294  /data/data/com.termux/files/usr/nix/bin/termux-nix-maint-compat.py
+7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294  /data/data/com.termux/files/usr/nix/var/lib/termux-nix/termux-nix-maint-compat.py
+cf00c4b6c3f6279bfc78f1a1a18688373bac79121d7e5b8955bfee8a77a7fa26  /data/data/com.termux/files/usr/nix/bin/termux-nix-activate
+fa67fd64541892c3d4d68b2087076dba7ea5fdaf7057e3533587afed7e3f6b56  /data/data/com.termux/files/usr/nix/var/lib/termux-nix/maintenance.log.tsv
+termux_nix=/data/data/com.termux/files/usr/nix/bin/termux-nix
+nix_version=nix (Nix) 2.36.0
+nvim_path=/data/data/com.termux/files/usr/bin/nvim
+nvim_store=/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64/bin/nvim
+nvim_version=NVIM v0.13.0
+activation_lines=5208
+df=/dev/block/sda37 108G 103G  4.7G  96% /data/user/0

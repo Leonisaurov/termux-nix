@@ -1,0 +1,24 @@
+== nvim version ==
+/data/data/com.termux/files/usr/bin/nvim
+NVIM v0.13.0
+Build type: Release
+LuaJIT 2.1.1795877850
+Run "nvim -V1 -v" for more info
+nvim_version_rc=0
+== nvim startup+edit ==
+nvim_headless_edit_rc=0
+nvim_file_content_ok
+"nvim-startup-test.txt" "nvim-startup-test.txt" 1L, 8B written== lua/runtime check ==
+lua-ok
+true
+nvim_lua_rc=0
+== maintenance after neovim ==
+2026-12-26T23:11:58Z	ok	less	/data/data/com.termux/files/usr/nix/store/v9fp1zn7cl04hlxhs7kzg6nslb3adyfr-termux-less-710-aarch64	postinst	configure	710	bb3c85a0753b3a56a0b6257e29353c9636bade255d025791d82b685007f49e2b
+2026-12-26T23:11:58Z	ok	termux-exec	/data/data/com.termux/files/usr/nix/store/v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64	postinst	configure	1:2.5.0-1	19e31ea5ba290a78b8440a2f00954591ef35ef331f40e6bfd6866a12346e1c2d
+2026-12-26T23:11:58Z	ok	mandoc	/data/data/com.termux/files/usr/nix/store/xa9dmhkbzd7qlkqki688h8wh6i93hvjw-termux-mandoc-1.14.6-8-aarch64	postinst	configure	1.14.6-8	f6e7d9b03d95c40320bc2a72aadc1b890b606974b83a782826dbf10ba6bd2f75
+2026-12-26T23:11:59Z	ok	nano	/data/data/com.termux/files/usr/nix/store/xshpy9zb2kgk9r62vyvr4h0ycmaj5rrs-termux-nano-9.4-aarch64	postinst	configure	9.4	0e32a8d4df30477f086c226eaceb696c155fac6e35d893bf10be2e06b208f180
+2026-12-26T23:12:31Z	ok	lua51	/data/data/com.termux/files/usr/nix/store/pzcqpcf7msc2w9xpk1wrzs9d1i4rdq7g-termux-lua51-5.1.5-10-aarch64	postinst	configure	5.1.5-10	523647ffb1fec0203bff54de24c97e853483ded096abc25a87a525e6d068d832
+2026-12-26T23:12:32Z	ok	neovim	/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64	postinst	configure	0.13.0-1	00329528c6edb6d62d9f9b72797feb6b35f6a131a09711884dc2ee2ed624bd53
+maintenance_issues=0
+== profile list entry ==
+[('neovim', {'active': True, 'attrPath': 'packages.aarch64-android.neovim', 'originalUrl': 'flake:termux', 'outputs': None, 'priority': 5, 'storePaths': ['/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64'], 'url': 'path:/data/data/com.termux/files/usr/nix/etc/termux-flake?lastModified=0&narHash=sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk%3D'})]

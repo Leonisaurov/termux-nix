@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "kind": "termux-nix-fresh-install-focused-physical",
+  "date": "2026-12-26",
+  "qualified_commit": "5088563917c1ede8b7ed6cf00436c108faf3fb50",
+  "bootstrap": {
+    "tag": "v0.4.2-m22-rc1",
+    "arch": "aarch64",
+    "asset": "bootstrap-aarch64.tar.gz",
+    "sha256": "d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc",
+    "size": 112885152,
+    "manifest_signature_verified_by_bootstrap": true,
+    "provenance_termux_nix": "852.5088563917c1"
+  },
+  "device": {
+    "model": "SM-G781U",
+    "serial": "RFCNB036HWV",
+    "android_release": "13",
+    "android_sdk": 33,
+    "abi": "arm64-v8a",
+    "page_size": 4096,
+    "seccomp": 2,
+    "selinux": "Enforcing",
+    "termux_version": "0.119.0-beta.3",
+    "user_authorized_wipe": true,
+    "transport": "termux-bridge tx"
+  },
+  "steps": {
+    "pm_clear": "ok",
+    "prereqs_pkg_install": "ok (curl openssl-tool python libsqlite)",
+    "prepare_rc": 0,
+    "install_swap_rc": 0,
+    "pkg_install_hello_rc": 0,
+    "hello_output": "Hello, world!",
+    "nix_profile_add_neovim_rc": 0,
+    "nix_profile_add_neovim_elapsed_s": 21,
+    "nvim_version": "NVIM v0.13.0",
+    "nvim_headless_edit_rc": 0,
+    "nvim_headless_content_ok": true,
+    "nvim_lua_rc": 0
+  },
+  "hashes": {
+    "termux-nix-maint-compat.py": "7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294",
+    "termux-nix-activate": "cf00c4b6c3f6279bfc78f1a1a18688373bac79121d7e5b8955bfee8a77a7fa26",
+    "termux-nix-bootstrap": "f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa",
+    "maintenance.log.tsv": "fa67fd64541892c3d4d68b2087076dba7ea5fdaf7057e3533587afed7e3f6b56"
+  },
+  "checks": {
+    "helper_installed_by_bootstrap": true,
+    "dpkg_compare_versions_via_facade": {
+      "0.119.0-beta.3 lt 0.119.0": 1,
+      "0.118.0 lt 0.119.0": 0,
+      "invalid_relation": 2
+    },
+    "fresh_maintenance_events": 10,
+    "fresh_maintenance_failed": 0,
+    "compat_error_matches": 0,
+    "nvim_profile_active": true
+  },
+  "left_on_device": "fresh install of v0.4.2-m22-rc1 (byte-identical release assets to stable v0.4.2-m22)",
+  "limits": [
+    "No se repitió la campaña M22 completa ni la matriz AVD/MicroVM.",
+    "Dispositivo con Termux APK de investigación (puente tx) y bootstrap base pacman; prerrequisitos por pkg install.",
+    "Sin GC ni limpieza manual de generaciones/backups tras la prueba."
+  ]
+}
