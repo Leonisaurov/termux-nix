@@ -1,0 +1,31 @@
+pkg_update_rc=0
+pkg_install_hello_rc=0
+termux-nix-activate: mantenimiento: preinst de cd9yjj5874i6w5c22l8xk2pgcg5p2xs5-termux-termux-tools-1.46.0+really1.45.0-1-aarch64 (install)
+termux-nix-activate: mantenimiento: postinst de g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64 (configure)
+
+== Note: pip is now separate from python ==
+To install, enter the following command:
+   pkg install python-pip
+
+termux-nix-activate: mantenimiento: postinst de sb96fa1gfyv4y6v7j211y9kkwcaiilky-termux-util-linux-2.42.4-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de v9fp1zn7cl04hlxhs7kzg6nslb3adyfr-termux-less-710-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64 (configure)
+termux-exec.postinst: Start
+termux-exec.postinst: Setting primary Termux '$LD_PRELOAD' library
+termux-exec.postinst: android_build_version_sdk: '33'
+termux-exec: Setting primary Termux '$LD_PRELOAD' library in 'libtermux-exec-ld-preload.so' to '/data/data/com.termux/files/usr/lib/libtermux-exec-direct-ld-preload.so'
+termux-exec.postinst: End
+termux-nix-activate: mantenimiento: postinst de xa9dmhkbzd7qlkqki688h8wh6i93hvjw-termux-mandoc-1.14.6-8-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de xshpy9zb2kgk9r62vyvr4h0ycmaj5rrs-termux-nano-9.4-aarch64 (configure)
+termux-nix-activate: activación registrada en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+== hello ==
+/data/data/com.termux/files/usr/bin/hello
+Hello, world!
+hello_rc=0
+== maintenance ==
+-rw-------. 1 u0_a780 u0_a780 1930 Dec 26 17:11 /data/data/com.termux/files/usr/nix/var/lib/termux-nix/maintenance.log.tsv
+-rw-------. 1 u0_a780 u0_a780    0 Dec 26 17:11 /data/data/com.termux/files/usr/nix/var/lib/termux-nix/maintenance.migrated
+failed_count=0
+compat_grep_rc=0
+7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294  /data/data/com.termux/files/usr/nix/var/lib/termux-nix/termux-nix-maint-compat.py

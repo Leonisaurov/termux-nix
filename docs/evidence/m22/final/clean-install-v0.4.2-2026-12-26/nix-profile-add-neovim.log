@@ -1,0 +1,129 @@
+profile_add_rc=0 elapsed_s=21
+these 20 paths will be fetched (9.3 MiB download, 42.6 MiB unpacked):
+  /data/data/com.termux/files/usr/nix/store/7j0qjizd91f2vngnazbp4yfmp5c77r2q-termux-libandroid-spawn-0.3-aarch64
+  /data/data/com.termux/files/usr/nix/store/mzyhrrqpx364dh31zqzd7qnpmwsycs5a-termux-libmsgpack-7.0.2-aarch64
+  /data/data/com.termux/files/usr/nix/store/mv2f7ahapk68l5kwa3jz63h59vn7qqyl-termux-libunibilium-2.1.4-aarch64
+  /data/data/com.termux/files/usr/nix/store/mw87qiqq6rrspfry057ff126q17w5xsj-termux-libuv-1.53.0-aarch64
+  /data/data/com.termux/files/usr/nix/store/ssjl8wsn1sq1xfbf7av2qz64mn2aw70l-termux-libvterm-1_0.3.3-2-aarch64
+  /data/data/com.termux/files/usr/nix/store/pzcqpcf7msc2w9xpk1wrzs9d1i4rdq7g-termux-lua51-5.1.5-10-aarch64
+  /data/data/com.termux/files/usr/nix/store/j63hxhjmzg0cjg6c93x7flcnhz7ydjnj-termux-lua51-lpeg-1.1.0-6-aarch64
+  /data/data/com.termux/files/usr/nix/store/10chrb1xd41x16v3yxkl39vx63xbvn1k-termux-luajit-1_2.1.1795877850+gb82d612-aarch64
+  /data/data/com.termux/files/usr/nix/store/pp1w00xq8lbf29h74jkjkcmj64a5vrp1-termux-luv-1.53.0-1-0-aarch64
+  /data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64
+  /data/data/com.termux/files/usr/nix/store/xnxilxi5gdzl4x2iimpnsgc2ksvcx3ny-termux-tree-sitter-0.27.3-aarch64
+  /data/data/com.termux/files/usr/nix/store/jfng4jkvarpgc7l51hhy4q4g6s13xzi4-termux-tree-sitter-c-0.24.2-1-aarch64
+  /data/data/com.termux/files/usr/nix/store/hl2wkdc13nydb1kr0lh7anpk5jb6q003-termux-tree-sitter-diff-0.2.0-aarch64
+  /data/data/com.termux/files/usr/nix/store/p8wha85v2p0n5126d9fs1xbjjm8a6hcc-termux-tree-sitter-lua-0.5.0-2-aarch64
+  /data/data/com.termux/files/usr/nix/store/16mq750h4vrxm0s4dhs6dj066h9j5nna-termux-tree-sitter-markdown-0.5.4-aarch64
+  /data/data/com.termux/files/usr/nix/store/xn50hnkx9jg4960np28lszlfkl67w5hl-termux-tree-sitter-parsers-0.27-1-all
+  /data/data/com.termux/files/usr/nix/store/b2l4l21k5hmc1a70j270gh03hgpf1x6v-termux-tree-sitter-query-0.8.0-3-aarch64
+  /data/data/com.termux/files/usr/nix/store/7a2fy2995ba6hpspjx26wz4swlmkpiap-termux-tree-sitter-vim-0.8.1-2-aarch64
+  /data/data/com.termux/files/usr/nix/store/bisnc1jk80sgqn46ahsamlf609r4nywx-termux-tree-sitter-vimdoc-4.3.0-aarch64
+  /data/data/com.termux/files/usr/nix/store/yg8dsmzh25iwr334r80gjrki47sllv3z-termux-utf8proc-2.12.0-aarch64
+copying path '/data/data/com.termux/files/usr/nix/store/10chrb1xd41x16v3yxkl39vx63xbvn1k-termux-luajit-1_2.1.1795877850+gb82d612-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/xnxilxi5gdzl4x2iimpnsgc2ksvcx3ny-termux-tree-sitter-0.27.3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/mzyhrrqpx364dh31zqzd7qnpmwsycs5a-termux-libmsgpack-7.0.2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/16mq750h4vrxm0s4dhs6dj066h9j5nna-termux-tree-sitter-markdown-0.5.4-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/mv2f7ahapk68l5kwa3jz63h59vn7qqyl-termux-libunibilium-2.1.4-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/b2l4l21k5hmc1a70j270gh03hgpf1x6v-termux-tree-sitter-query-0.8.0-3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/hl2wkdc13nydb1kr0lh7anpk5jb6q003-termux-tree-sitter-diff-0.2.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/7j0qjizd91f2vngnazbp4yfmp5c77r2q-termux-libandroid-spawn-0.3-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/ssjl8wsn1sq1xfbf7av2qz64mn2aw70l-termux-libvterm-1_0.3.3-2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/yg8dsmzh25iwr334r80gjrki47sllv3z-termux-utf8proc-2.12.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/7a2fy2995ba6hpspjx26wz4swlmkpiap-termux-tree-sitter-vim-0.8.1-2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/p8wha85v2p0n5126d9fs1xbjjm8a6hcc-termux-tree-sitter-lua-0.5.0-2-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/pzcqpcf7msc2w9xpk1wrzs9d1i4rdq7g-termux-lua51-5.1.5-10-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/jfng4jkvarpgc7l51hhy4q4g6s13xzi4-termux-tree-sitter-c-0.24.2-1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/bisnc1jk80sgqn46ahsamlf609r4nywx-termux-tree-sitter-vimdoc-4.3.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/mw87qiqq6rrspfry057ff126q17w5xsj-termux-libuv-1.53.0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/j63hxhjmzg0cjg6c93x7flcnhz7ydjnj-termux-lua51-lpeg-1.1.0-6-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/pp1w00xq8lbf29h74jkjkcmj64a5vrp1-termux-luv-1.53.0-1-0-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/xn50hnkx9jg4960np28lszlfkl67w5hl-termux-tree-sitter-parsers-0.27-1-all' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+copying path '/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64' from 'https://leonisaurov.github.io/termux-nix/cache/aarch64'...
+termux-nix-profile-hook: completando el cierre: 19 dependencias (plan S1)
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/lib/libtermux-exec-ld-preload.so
+termux-nix-activate: mantenimiento: postinst de pzcqpcf7msc2w9xpk1wrzs9d1i4rdq7g-termux-lua51-5.1.5-10-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64 (configure)
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+== profile ==
+Name:               hello
+Flake attribute:    packages.aarch64-android.hello
+Original flake URL: flake:termux
+Locked flake URL:   path:/data/data/com.termux/files/usr/nix/etc/termux-flake?lastModified=0&narHash=sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk%3D
+Store paths:        /data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64
+
+Name:               libblake3-termux
+Store paths:        /data/data/com.termux/files/usr/nix/store/qd5q06gsmma1c3df9j1mq81jmx86g0wd-libblake3-termux
+
+Name:               neovim
+Flake attribute:    packages.aarch64-android.neovim
+Original flake URL: flake:termux
+Locked flake URL:   path:/data/data/com.termux/files/usr/nix/etc/termux-flake?lastModified=0&narHash=sha256-hOTFMF3oCyVAPzEYfgwBnMFxqAlzIJIW9N02DF/BGtk%3D
+Store paths:        /data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64
+
+Name:               nix
+Store paths:        /data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux
+
+Name:               termux-attr
+Store paths:        /data/data/com.termux/files/usr/nix/store/15zm0rh3y7ilpyhrfhly2s34mm660iwq-termux-attr-2.6.0-aarch64
+
+Name:               termux-bash
+Store paths:        /data/data/com.termux/files/usr/nix/store/id6r0nxcf23738hl0gyqdqfvgm2dldfm-termux-bash-5.3.20-aarch64
+
+Name:               termux-bc
+Store paths:        /data/data/com.termux/files/usr/nix/store/wila1qx3q23whwg0s1nmcb3cbkc3wmjq-termux-bc-1.08.2-1-aarch64
+
+Name:               termux-boost
+Store paths:        /data/data/com.termux/files/usr/nix/store/1jciwdrx87djnpbhd9ibq0iq5nymk1ba-termux-boost-1_1.92.0-aarch64
+
+Name:               termux-brotli
+Store paths:        /data/data/com.termux/files/usr/nix/store/gm9saq7yq99ad349dlp4jf0bwx9mnzkr-termux-brotli-1.2.1-aarch64
+
+Name:               termux-bzip2
+Store paths:        /data/data/com.termux/files/usr/nix/store/506pwj5g1asxdw5jw130y0k5nx83f2n3-termux-bzip2-1.0.8-8-aarch64
+
+Name:               termux-ca-certificates
+Store paths:        /data/data/com.termux/files/usr/nix/store/6plqc2g73a1cb73dxddljq0qk9gh4ifg-termux-ca-certificates-1_2026.12.03-all
+
+Name:               termux-command-not-found
+Store paths:        /data/data/com.termux/files/usr/nix/store/4j1nrqjyv1i15bmqp7bqzq3ff7f8fh02-termux-command-not-found-3.5.0-24-aarch64
+
+Name:               termux-coreutils
+Store paths:        /data/data/com.termux/files/usr/nix/store/g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64
+
+Name:               termux-curl
+Store paths:        /data/data/com.termux/files/usr/nix/store/m846pq3a69ccbxa406p4lipznvm8dis4-termux-curl-8.24.0-1-aarch64
+
+Name:               termux-dash
+Store paths:        /data/data/com.termux/files/usr/nix/store/yam6vm6i57aczmd8c1m510zj28zbcq6q-termux-dash-0.5.13.6-aarch64
+
+Name:               termux-debianutils
+Store paths:        /data/data/com.termux/files/usr/nix/store/qcvnv00rg1bjf3afn6g7gbk4z4v8hd48-termux-debianutils-5.25-aarch64
+
+Name:               termux-dialog
+Store paths:        /data/data/com.termux/files/usr/nix/store/bvx2a5xdzx0c07cx0y9lcv7jmvwykysd-termux-dialog-1.3-20260721-0-aarch64
+
+Name:               termux-diffutils
+Store paths:        /data/data/com.termux/files/usr/nix/store/7k3dzlh72bm4nijfj8qzvmqkmmpwbs8b-termux-diffutils-3.12-2-aarch64
+
+Name:               termux-dos2unix
+Store paths:        /data/data/com.termux/files/usr/nix/store/6nxzky84lvggjcqzjx9pyz59dfckj9if-termux-dos2unix-7.5.8-aarch64
+
+Name:               termux-ed
+Store paths:        /data/data/com.termux/files/usr/nix/store/70m6ny9vf4a0skxi3wpz55x6g9xdizgv-termux-ed-1.22.6-aarch64
+
+Name:               termux-findutils
+Store paths:        /data/data/com.termux/files/usr/nix/store/csprm3384b1b3nbl071cdrfxa044ni9m-termux-findutils-4.11.0-aarch64
+
+Name:               termux-fish
+Store paths:        /data/data/com.termux/files/usr/nix/store/304g9v3gb3b540pncr3qx1jkj0mizrlr-termux-fish-4.10.0-aarch64
+
+Name:               termux-flex
+Store paths:        /data/data/com.termux/files/usr/nix/store/1mn4nd6cap4mzwv0cvl622q3mdl5rrpv-termux-flex-2.7.26-aarch64
+
+Name:               termux-gawk
+Store paths:        /data/data/com.termux/files/usr/nix/store/xb1lpxgmmk1crjj08gmz5ssmyaxiv2y1-termux-gawk-5.4.2-aarch64
+
+Name:               termux-gdbm
+Store paths:        /data/data/com.termux/files/usr/nix/store/amcp2868wh9yblvzc4jgrq41n2394z93-termux-gdbm-1.26-1-aarch64
+rc=0

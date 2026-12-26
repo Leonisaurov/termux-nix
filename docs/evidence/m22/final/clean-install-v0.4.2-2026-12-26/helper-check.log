@@ -1,0 +1,17 @@
+== helper ==
+-rwxr-xr-x. 1 u0_a780 u0_a780 246882 Dec 26 14:29 /data/data/com.termux/files/usr/nix/bin/termux-nix-activate
+-rwxr-xr-x. 1 u0_a780 u0_a780  44926 Dec 26 14:29 /data/data/com.termux/files/usr/nix/bin/termux-nix-maint-compat.py
+7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294  /data/data/com.termux/files/usr/nix/bin/termux-nix-maint-compat.py
+cf00c4b6c3f6279bfc78f1a1a18688373bac79121d7e5b8955bfee8a77a7fa26  /data/data/com.termux/files/usr/nix/bin/termux-nix-activate
+1
+== facade ==
+-rwxr-xr-x. 1 u0_a780 u0_a780 1020 Dec 26 14:29 /data/data/com.termux/files/usr/bin/dpkg
+-rwxr-xr-x. 1 u0_a780 u0_a780 1044 Dec 26 14:29 /data/data/com.termux/files/usr/bin/dpkg-query
+-rwxr-xr-x. 1 u0_a780 u0_a780 1036 Dec 26 14:29 /data/data/com.termux/files/usr/bin/py3clean
+-rwxr-xr-x. 1 u0_a780 u0_a780 1044 Dec 26 14:29 /data/data/com.termux/files/usr/bin/py3compile
+#!/data/data/com.termux/files/usr/bin/sh
+# termux-nix maint compat shim: dpkg
+PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+== store termux-nix ==
+termux-nix
+ls: cannot access '/data/data/com.termux/files/usr/var/lib/termux-nix': No such file or directory
