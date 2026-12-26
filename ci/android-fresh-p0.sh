@@ -307,6 +307,44 @@ if [ ! -e "$PREFIX/var/lib/dpkg" ]; then
 else
     bad "se creó base dpkg ficticia en \$PREFIX/var/lib/dpkg"
 fi
+helper_bin="$PREFIX/nix/bin/termux-nix-maint-compat.py"
+helper_state="$STATE_DIR/termux-nix-maint-compat.py"
+if [ -f "$helper_bin" ] && [ -f "$helper_state" ] \
+        && grep -q 'def dpkg_compare_versions' "$helper_bin" \
+        && grep -q 'def dpkg_compare_versions' "$helper_state" \
+        && cmp -s "$helper_bin" "$helper_state"; then
+    ok "helper termux-nix-maint-compat instalado con --compare-versions (sha256 $(sha256sum "$helper_bin" | awk '{print $1}'))"
+else
+    bad "helper termux-nix-maint-compat ausente/sin --compare-versions"
+fi
+rc_cmp_old=0
+TERMUX_VERSION=0.118.0 timeout 30 "$PREFIX/bin/dpkg" \
+    --compare-versions "$TERMUX_VERSION" lt 0.119.0 \
+    > "$LOGS/dpkg-compare-old.log" 2>&1 || rc_cmp_old=$?
+if [ "$rc_cmp_old" -eq 0 ]; then
+    ok "fachada dpkg --compare-versions 0.118.0 lt 0.119.0 (rc=0)"
+else
+    bad "fachada dpkg --compare-versions 0.118.0 lt 0.119.0 (rc=$rc_cmp_old)"
+    cat "$LOGS/dpkg-compare-old.log" 2>/dev/null | head -10 || true
+fi
+rc_cmp_beta=0
+TERMUX_VERSION=0.119.0-beta.3 timeout 30 "$PREFIX/bin/dpkg" \
+    --compare-versions "$TERMUX_VERSION" lt 0.119.0 \
+    > "$LOGS/dpkg-compare-beta.log" 2>&1 || rc_cmp_beta=$?
+if [ "$rc_cmp_beta" -eq 1 ]; then
+    ok "fachada dpkg --compare-versions 0.119.0-beta.3 lt 0.119.0 (rc=1, sin error)"
+else
+    bad "fachada dpkg --compare-versions 0.119.0-beta.3 lt 0.119.0 (rc=$rc_cmp_beta)"
+    cat "$LOGS/dpkg-compare-beta.log" 2>/dev/null | head -10 || true
+fi
+if grep -Eq 'operación no soportada por la fachada.*--compare-versions|compare-versions.*no soportada' \
+        "$first_log" "$mlog" "$HOME/p0-install.log" 2>/dev/null; then
+    bad "error de compatibilidad --compare-versions en logs de instalación fresca"
+    grep -Eh 'operación no soportada por la fachada.*--compare-versions|compare-versions.*no soportada' \
+        "$first_log" "$mlog" "$HOME/p0-install.log" 2>/dev/null | head -5 || true
+else
+    ok "instalación fresca sin error de compatibilidad --compare-versions"
+fi
 
 # 3. pkg update/upgrade + nix profile upgrade --all (idempotencia básica).
 if run_pkg 900 update > "$LOGS/pkg-update-1.log" 2>&1; then
@@ -371,6 +409,33 @@ if timeout 30 "$PREFIX/bin/vim" --version >/dev/null 2>&1; then ok "vim --versio
 if timeout 30 "$PREFIX/bin/nvim" --version >/dev/null 2>&1; then ok "nvim --version"; else bad "nvim --version"; fi
 if timeout 30 "$PREFIX/bin/git" --version >/dev/null 2>&1; then ok "git --version"; else bad "git --version"; fi
 if timeout 30 "$PREFIX/bin/rg" --version >/dev/null 2>&1; then ok "rg --version"; else bad "rg --version"; fi
+# Neovim por flake en el perfil por defecto (flujo de release) y arranque real.
+if run_pkg 1200 remove neovim > "$LOGS/remove-neovim.log" 2>&1; then
+    ok "pkg remove neovim (para probar nix profile add)"
+else
+    bad "pkg remove neovim"; tail -n 30 "$LOGS/remove-neovim.log" || true
+fi
+if run_nix 3600 profile add termux#neovim > "$LOGS/nix-profile-add-neovim.log" 2>&1; then
+    ok "nix profile add termux#neovim"
+else
+    bad "nix profile add termux#neovim"; tail -n 60 "$LOGS/nix-profile-add-neovim.log" || true
+fi
+if timeout 30 "$PREFIX/bin/nvim" --version > "$LOGS/nvim-version-flake.log" 2>&1; then
+    ok "nvim --version tras nix profile add termux#neovim"
+else
+    bad "nvim --version tras nix profile add termux#neovim"
+    cat "$LOGS/nvim-version-flake.log" 2>/dev/null | head -10 || true
+fi
+printf 'initial\n' > "$HOME/p0-nvim-startup.txt"
+if timeout 90 "$PREFIX/bin/nvim" --headless -u NONE \
+        -c '%s/initial/nvim-ok/' -c 'wq' "$HOME/p0-nvim-startup.txt" \
+        > "$LOGS/nvim-startup.log" 2>&1 \
+        && grep -qx 'nvim-ok' "$HOME/p0-nvim-startup.txt"; then
+    ok "nvim arranque real (headless edita fichero)"
+else
+    bad "nvim arranque real (headless)"
+    cat "$LOGS/nvim-startup.log" 2>/dev/null | head -20 || true
+fi
 # Fish está en las semillas: se retira y se reañade por Nix nativo para
 # exponer la colisión flex 2.7.24/2.7.23 (E2) mediante el hook.
 prof_json=$(profile_json || true)
