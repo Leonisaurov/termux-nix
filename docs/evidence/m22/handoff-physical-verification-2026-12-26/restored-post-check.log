@@ -1,0 +1,18 @@
+nix: nix (Nix) 2.36.0
+nv: handoff-restored-ok
+python: py-ok 3.14.11 OpenSSL 4.1.1 1 Dec 2026
+pkg-run: pkg-py-ok
+pkg-list-ok
+pkg sobre Nix (shim de termux-nix)
+pkg-help-ok
+---temp-check---
+---shims---
+lrwxrwxrwx. 1 u0_a780 u0_a780   106 Dec 21 14:53 /data/data/com.termux/files/usr/bin/py3clean -> /data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/bin/py3clean
+lrwxrwxrwx. 1 u0_a780 u0_a780   110 Dec 21 14:53 /data/data/com.termux/files/usr/bin/py3compile -> /data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/bin/py3compile
+-rwxr-xr-x. 1 u0_a780 u0_a780 15752 Dec 21 14:53 /data/data/com.termux/files/usr/bin/update-alternatives
+ls: cannot access '/data/data/com.termux/files/usr/bin/dpkg': No such file or directory
+ls: cannot access '/data/data/com.termux/files/usr/bin/dpkg-query': No such file or directory
+---profile---
+default-1-link
+---old-backup-hash---
+12c6dd15f9182fc02e26b7d739b81f4d52cb3ddf1fdafd43551ea5149185341b  /data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T101118Z/candidate-install.log

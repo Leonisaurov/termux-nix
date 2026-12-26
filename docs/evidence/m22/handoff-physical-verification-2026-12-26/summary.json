@@ -1,0 +1,190 @@
+{
+  "schema": "m22-handoff-physical-verification-v1",
+  "date": "2026-12-26",
+  "device": {
+    "model": "SM-G781U",
+    "serial": "RFCNB036HWV",
+    "android_release": "13",
+    "android_sdk": 33,
+    "abi": "arm64-v8a",
+    "physical_device_evidence": true
+  },
+  "tested_commit": "bb7223d67eb99bbb23356690470d62afea236f7a",
+  "result": "PHYSICAL HANDOFF VERIFIED",
+  "production_script_hashes_sha256": {
+    "scripts/termux-nix": "a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516",
+    "scripts/termux-nix-activate": "c03270e44bb9f80e4349b9088de50a51a60c93fdecfff3dca7f49b70a5b864b2",
+    "scripts/termux-nix-maint-compat.py": "060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466",
+    "scripts/device-candidate-install.sh": "d979d2b94e32489c2fef600c9cc17def620e6866b5ea3fbc8b1256f1b08f4cb7",
+    "scripts/tools-payload.py": "7906b1e51201aaca04704a3d81e3e3ae19a130e026c9dc10f50f598c3437ad6c",
+    "scripts/gen-flake.py": "3703bb0974e6da0322b4a54360444e090d54cba05026d2db93be239ba4073bd8",
+    "scripts/build-candidate-flake.py": "eefb9bee977b2e76ae874be78a734f3dd7e54c38089bb8740bda6139c76f938b"
+  },
+  "staging": {
+    "archive": "tn-handoff-src.tar.gz (git archive bb7223d scripts nix keys, gzip -n)",
+    "archive_sha256": "02e991d5d0780f77e3cb8301fe92b079bfe997cd920f3d032a03f90406214cc2",
+    "manifest_file": "staged-SHA256SUMS.txt",
+    "manifest_files": 230,
+    "manifest_sha256": "9cef4ea94866fac98e52fe0c45ea6c4fb5d4da1498f30b45a197cc0cdddd8fac",
+    "manifest_verified_on_device": true,
+    "android_dir": "$HOME/tn-handoff-src"
+  },
+  "before_state": {
+    "matches_prior_restored_m21_verify": true,
+    "profile_link": "default-1-link",
+    "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "profile_elements": 109,
+    "nix_bin_hashes_match_m21": true,
+    "shims": [
+      "py3compile",
+      "py3clean",
+      "update-alternatives"
+    ],
+    "dpkg_absent": true,
+    "journal_absent": true,
+    "payload_absent": true,
+    "backups": [
+      "termux-nix-candidate-backup-20261226T101118Z"
+    ],
+    "locks_present": [
+      "activate.lock",
+      "lock.flock"
+    ],
+    "evidence": "before-state.json"
+  },
+  "candidate_install": {
+    "command": "bash $HOME/tn-handoff-src/scripts/device-candidate-install.sh $HOME/tn-handoff-src",
+    "rc": 0,
+    "backup": "$HOME/termux-nix-candidate-backup-20261226T191150Z",
+    "candidate_store": "/data/data/com.termux/files/usr/nix/store/6swsx98rpalas5f7fp7wp1pi37cglmv7-termux-nix-671.d1d9f824ea4c.candidate.20261226T191150Z",
+    "candidate_version": "671.d1d9f824ea4c.candidate.20261226T191150Z",
+    "legacy_replace_path": true,
+    "legacy_pkg_remove": {
+      "output": "removing 'termux-nix'; removed 1 packages, kept 108 packages",
+      "exit_status": 0,
+      "evidence": "candidate-install.log; production installer aborts on non-zero and overall rc=0"
+    },
+    "m22_preload_before_legacy_pkg_remove": true,
+    "m22_shims_installed_before_postinst": true,
+    "maintenance_adapter_installed_before_python_postinst": true,
+    "maintenance_adapter_sha256": "060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466",
+    "maintenance_adapter_mtime": "2026-12-26T13:12:04-0600",
+    "maintenance_log_sha256": "d71cd5a5bf37fa139c6204c032f0e8d726fe6d09ed19acb79e005aa9a453a0fb",
+    "maintenance_entries_all_ok": true,
+    "maintenance_entries": 8,
+    "python_postinst_status": "ok",
+    "python_postinst_time": "2026-12-26T19:12:49Z",
+    "py3compile_traceback_present": false,
+    "traceback_or_filenotfound_present": false,
+    "maintenance_pending_exists": false,
+    "maintenance_migrated_present": true,
+    "maintenance_migrated_mtime": "2026-12-26T13:12:55-0600",
+    "handoff_deferral_note": "Fresh removal activation ran all postinsts with M22 shims and wrote maintenance.migrated (no legacy journal existed, so no pending migration work); derived activate-cache was not written during handoff and completed in the first normal M22 activation.",
+    "first_normal_m22_activation_cache": {
+      "present": true,
+      "mtime": "2026-12-26T13:13:30-0600",
+      "noop_safe": true,
+      "count": 3798,
+      "generation": "/data/data/com.termux/files/usr/nix/store/drsrl77qh8ypzyblzr11zy036vkklpkm-profile",
+      "journal_sha256": "3cb462e595f7c838e7432e09f7cdc4b09a74059a4e05a33090b2f1e0b3a40344",
+      "journal_sha256_matches_journal": true
+    },
+    "journal": {
+      "lines": 5031,
+      "sha256": "3cb462e595f7c838e7432e09f7cdc4b09a74059a4e05a33090b2f1e0b3a40344"
+    },
+    "profile_link_after_install": "default-7-link",
+    "profile_target_after_install": "/data/data/com.termux/files/usr/nix/store/drsrl77qh8ypzyblzr11zy036vkklpkm-profile",
+    "profile_elements_after_install": 109,
+    "live_nix_bin_after_install": "M22 exact hashes (termux-nix a3c9c2f3\u2026, activate c03270e4\u2026, maint-compat 060c257e\u2026)",
+    "shims_after_install": [
+      "py3compile",
+      "py3compile.pre-termux-nix",
+      "py3clean",
+      "py3clean.pre-termux-nix",
+      "dpkg",
+      "dpkg-query",
+      "update-alternatives"
+    ],
+    "payload_manifest_sha256": "9ee0fae517d14fa6dfc7e2576a63af7d1855e345569789d9030e256e19962625",
+    "payload_manifest_entries": 12,
+    "payload_all_store_live_source_ok": true,
+    "payload_manifest_reproduced_host_identical": true,
+    "evidence": [
+      "candidate-install.log",
+      "handoff-install.log",
+      "after-upgrade.json",
+      "maintenance.log.tsv"
+    ]
+  },
+  "restore": {
+    "command": "bash $HOME/tn-handoff-src/scripts/device-candidate-install.sh --restore $HOME/termux-nix-candidate-backup-20261226T191150Z",
+    "rc": 0,
+    "matches_before_state": {
+      "profile": true,
+      "profile_link": true,
+      "profile_target": true,
+      "nix_bin": true,
+      "protected": true,
+      "flake_tree": true,
+      "lib_python3_14": true,
+      "python3": true,
+      "nix_version": true,
+      "prefix_shims": true,
+      "state_files_non_locks": true,
+      "journal_absent": true,
+      "payload_absent": true,
+      "home_markers": true
+    },
+    "expected_differences_only": [
+      "backups (+new backup)",
+      "generations (+historical default-7-link)",
+      "store_entries (+new candidate store path)",
+      "df"
+    ],
+    "m22_helpers_removed_from_live_bin_and_state": true,
+    "candidate_state_and_temp_files_absent": true,
+    "old_backup_preserved": true,
+    "old_backup_log_sha256": "12c6dd15f9182fc02e26b7d739b81f4d52cb3ddf1fdafd43551ea5149185341b",
+    "new_backup_preserved": true,
+    "store_paths_preserved_no_gc": true,
+    "post_restore_functional": {
+      "nix": "nix (Nix) 2.36.0",
+      "nix_eval": "handoff-restored-ok",
+      "python": "py-ok 3.14.11 OpenSSL 4.1.1 1 Dec 2026",
+      "pkg_run": "pkg-py-ok",
+      "pkg_list": "ok",
+      "pkg_help": "pkg sobre Nix (shim de termux-nix)"
+    },
+    "evidence": [
+      "after-restore.json",
+      "handoff-restore.log",
+      "restored-post-check.log"
+    ]
+  },
+  "physical_vs_local": {
+    "physical_device": [
+      "staging hash verification",
+      "M21 baseline comparison",
+      "production candidate install",
+      "legacy pkg remove/install activations",
+      "shims/adapter/maintenance/journal/cache/profile/payload checks",
+      "production --restore",
+      "post-restore verification"
+    ],
+    "local_host": [
+      "git archive/manifest generation",
+      "independent regeneration of candidate payload manifest (matched device)",
+      "comparison of snapshots"
+    ],
+    "reused_local_supporting_evidence": "docs/evidence/m22/m21-handoff-traceback-2026-12-26/upgrade-tests.log (14 tests OK) and related-tests.log (25 tests OK); not rerun"
+  },
+  "boundaries": {
+    "no_full_cycle_repeat": true,
+    "no_gc": true,
+    "no_backup_or_store_deletion": true,
+    "stable_m21_untouched": true,
+    "pins_tags_releases_untouched": true,
+    "m22_not_promoted": true
+  }
+}

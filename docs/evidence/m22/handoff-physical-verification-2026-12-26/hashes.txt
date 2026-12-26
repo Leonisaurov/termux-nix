@@ -1,0 +1,10 @@
+a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516  scripts/termux-nix
+c03270e44bb9f80e4349b9088de50a51a60c93fdecfff3dca7f49b70a5b864b2  scripts/termux-nix-activate
+060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466  scripts/termux-nix-maint-compat.py
+d979d2b94e32489c2fef600c9cc17def620e6866b5ea3fbc8b1256f1b08f4cb7  scripts/device-candidate-install.sh
+7906b1e51201aaca04704a3d81e3e3ae19a130e026c9dc10f50f598c3437ad6c  scripts/tools-payload.py
+3703bb0974e6da0322b4a54360444e090d54cba05026d2db93be239ba4073bd8  scripts/gen-flake.py
+eefb9bee977b2e76ae874be78a734f3dd7e54c38089bb8740bda6139c76f938b  scripts/build-candidate-flake.py
+02e991d5d0780f77e3cb8301fe92b079bfe997cd920f3d032a03f90406214cc2  tn-handoff-src.tar.gz (git archive bb7223d scripts nix keys, gzip -n)
+9cef4ea94866fac98e52fe0c45ea6c4fb5d4da1498f30b45a197cc0cdddd8fac  tn-handoff-SHA256SUMS (230 files)
+9ee0fae517d14fa6dfc7e2576a63af7d1855e345569789d9030e256e19962625  candidate payload-sha256 (reproduced host and device)

@@ -4,6 +4,48 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Verificación física final del handoff M21→M22 en bb7223d (2026-12-26, sesión 55): PHYSICAL HANDOFF VERIFIED
+
+- **Estado Git de partida**: `HEAD == origin/main == bb7223d67eb99bbb23356690470d62afea236f7a`,
+  árbol limpio; evidencia nueva en
+  `docs/evidence/m22/handoff-physical-verification-2026-12-26/`.
+- **Resultado**: **PHYSICAL HANDOFF VERIFIED** en SM-G781U (`RFCNB036HWV`,
+  Android 13) con hashes exactos de `bb7223d` y staging 230/230 ficheros.
+- **Antes**: teléfono en línea base M21 restaurada e idéntica a
+  `restored-m21-verify.json` (perfil `default-1-link -> 7hhnsb48…`, hashes
+  M21, shims sin `dpkg`, sin journal/caché/payload, backup previo
+  `20261226T101118Z` presente).
+- **Instalación real**: `device-candidate-install.sh $HOME/tn-handoff-src` →
+  rc=0; backup `20261226T191150Z`; payload `6swsx98r…candidate.20261226T191150Z`;
+  manifiesto 12 entradas `9ee0fae5…` idéntico a regeneración host.
+  - `pkg remove` legacy real: `removed 1 packages, kept 108 packages`
+    (rc=0 implícito en la ruta de producción que aborta si falla y rc final 0).
+  - Motor M22 y adaptador precargados antes de la retirada; shims instalados
+    antes de los postinst; Python `19:12:49Z ok`; **sin traceback ni
+    `FileNotFoundError`**; 8/8 entradas de mantenimiento `ok`; sin
+    `maintenance-pending.tsv`.
+  - Handoff: sin journal legacy en base limpia, la retirada fresca marcó
+    `maintenance.migrated`; la caché se difirió y apareció en la primera
+    activación normal M22 (`noop_safe=true`, `count=3798`,
+    `journal_sha256=3cb462e5…` igual al journal de 5031 líneas).
+  - Perfil `default-7-link -> drsrl77qh…`; hashes `nix/bin` M22 exactos;
+    shims `py3compile`/`py3clean`/`dpkg`/`dpkg-query`/`update-alternatives`
+    presentes.
+- **Restore real**: `device-candidate-install.sh --restore
+  $HOME/termux-nix-candidate-backup-20261226T191150Z` → rc=0; perfil, hashes
+  M21, protegidos, flake, shims, estado no-lock, journal/payload ausentes y
+  marcadores idénticos a `before-state.json`; helpers M22 retirados; sin
+  temporales ni estado candidato. Diferencias solo esperadas: backup nuevo,
+  generación histórica `default-7-link`, store path candidato nuevo y `df`.
+  Backup previo intacto; sin GC; Store preservado.
+- **Post-restore**: Nix 2.36.0, eval `handoff-restored-ok`, Python 3.14.11,
+  `pkg run`/`pkg list`/`pkg help` operativos.
+- **Alcance**: prueba decisiva en teléfono físico; en host solo staging,
+  regeneración del manifiesto y comparación de snapshots. No se repitió el
+  ciclo completo/smoke ni CI; tests locales previos reutilizados como apoyo
+  (`m21-handoff-traceback-2026-12-26/`). M22 no promovido; `pins/`, tags,
+  releases y M21 estable intactos.
+
 ## Handoff M21→M22 sin traceback de mantenimiento (2026-12-26, sesión 54)
 
 - **Objetivo**: corregir el traceback `FileNotFoundError: .../usr/bin/dpkg`

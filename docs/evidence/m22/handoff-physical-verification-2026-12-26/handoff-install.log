@@ -1,0 +1,6 @@
+candidate-install: backup en /data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T191150Z
+candidate-install: payload termux-nix: /data/data/com.termux/files/usr/nix/store/6swsx98rpalas5f7fp7wp1pi37cglmv7-termux-nix-671.d1d9f824ea4c.candidate.20261226T191150Z (671.d1d9f824ea4c.candidate.20261226T191150Z)
+candidate-install: motor M22 precargado para la activación de retirada M21
+candidate-install: gestor anterior sin plan S1: retirando termux-nix previo con pkg remove
+candidate-install: candidato instalado; backup=/data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T191150Z payload=/data/data/com.termux/files/usr/nix/store/6swsx98rpalas5f7fp7wp1pi37cglmv7-termux-nix-671.d1d9f824ea4c.candidate.20261226T191150Z
+candidate-install: restaurar: device-candidate-install.sh --restore /data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T191150Z
