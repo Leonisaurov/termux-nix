@@ -604,3 +604,24 @@ nueva se anota cuando termine el run.
   (B6), **16 KiB NO VERIFICADO** (B22), Pacman `wireshark-qt` BLOQUEADO,
   B13/B14 y B2 abiertos. Detalle en `docs/releases/v0.4.0-m22.md` y
   `docs/M22-RELEASE-READINESS-AUDIT.md`.
+
+## Actualización M22 correctiva (2026-12-26)
+
+- **`v0.4.1-m22` promovida estable** desde `v0.4.1-m22-rc1` con bytes
+  idénticos; `releases/latest=v0.4.1-m22`, tag en el commit cualificado
+  `33d49fcb05c27c9d733a38d2ff8846683b137088` y pin
+  `pins/termux-nix-v0.4.1-m22.json` (mismos snapshots/agregador que
+  `v0.4.0-m22`). Bootstraps reconstruidos con `bootstrap.yml` desde
+  `33d49fc`: gestor `termux-nix 849.33d49fcb05c2`; incluye handoff M21→M22
+  sin traceback, activación/caché con rollback y compactación completa,
+  payload `payload-sha256`, wrappers Vim/Neovim y OpenSSL, y gate de
+  compatibilidad.
+- **Validación física:** ciclo completo M21→M22→rollback→restore **PASS** en
+  SM-G781U `RFCNB036HWV` (Android 13 SDK 33, Termux 0.119.0-beta.3) y smoke
+  Neovim 0.13.0 + OpenSSL 4.1.1 **PASS** sin `LD_LIBRARY_PATH`/`LD_PRELOAD`
+  manuales. Evidencia en `docs/evidence/m22/`.
+- **Límites sin cambios:** B22 16 KiB **NO VERIFICADO**, Pacman
+  `wireshark-qt` BLOQUEADO, B13/B14 abiertos, B2 sandbox desactivado. El
+  teléfono físico sí quedó validado para el flujo M21→M22 y el smoke, pero
+  la matriz AVD/MicroVM rc3 no se relanzó para los nuevos bytes de bootstrap;
+  detalle en `docs/releases/v0.4.1-m22.md`.

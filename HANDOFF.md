@@ -4,6 +4,44 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Release estable correctiva M22 `v0.4.1-m22` publicada (2026-12-26, sesión 57)
+
+- **Estado Git de partida**: `HEAD == origin/main == 33d49fc` (árbol limpio;
+  commit cualificado con handoff M21→M22 sin traceback y smoke
+  Neovim/OpenSSL). La release estable previa `v0.4.0-m22` (2026-12-24) y
+  `v0.3.0-m21` se conservan intactas; esta release es una correctiva M22
+  publicada bajo convención `v0.4.<patch>-m22` porque `v0.4.0-m22` ya estaba
+  ocupada por bytes de `78403d9` y el commit cualificado es posterior.
+- **Artefactos**: bootstraps reconstruidos con `bootstrap.yml` desde
+  `33d49fc` (runs `51998618950` x86_64 y `51998622211` aarch64) y publicados
+  primero como prerelease `v0.4.1-m22-rc1`; promovidos byte a byte a
+  `v0.4.1-m22` con `promote-release.yml` run `51999332197` (tag en
+  `33d49fcb05c27c9d733a38d2ff8846683b137088`). `releases/latest=v0.4.1-m22`,
+  `isPrerelease=false`.
+  - x86_64 `bootstrap-x86_64.tar.gz` sha256
+    `0e558a8b2f9eed562224f227ba5d8f44ae832c2a04d101f23ad81ef097f6c5f3`
+    (114848675 B); aarch64 `bootstrap-aarch64.tar.gz` sha256
+    `1847772bd118bd324f4a61d4bc42748caad489c5d8c4617edda96d586161a00d`
+    (112868885 B). Manifiestos `.json.sig` Ed25519 verificados con
+    `keys/catalog-metadata.pub.pem`; `termux-nix-bootstrap` y claves idénticos
+    al repo; `own_packages` `termux-nix 849.33d49fcb05c2`, Nix 2.36.0-3,
+    libblake3 1.8.9-1.
+- **Metadata/docs**: `docs/releases/v0.4.1-m22.md`,
+  `docs/releases/v0.4.1-m22-rc1.md`, pin
+  `pins/termux-nix-v0.4.1-m22.json` (reutiliza snapshots/agregador de
+  `v0.4.0-m22`), `site/data.json` regenerado (`release.tag=v0.4.1-m22`,
+  `previous_release=v0.4.0-m22`), `README.md` y `docs/COMPATIBILITY.md`
+  actualizados, evidencia `docs/evidence/m22/final/stable-v0.4.1-m22.json`.
+- **Validación reutilizada**: cualificación física M21→M22→rollback→restore
+  y smoke Neovim/OpenSSL PASS en SM-G781U; sin repetir dispositivo ni CI
+  amplia. Límites sin cambios: B22 16 KiB NO VERIFICADO, Pacman
+  `wireshark-qt` BLOQUEADO, B13/B14 y B2; la matriz AVD/MicroVM rc3 no se
+  relanzó para los nuevos bytes de bootstrap.
+- **Siguiente**: tareas POST-RELEASE ya documentadas en
+  `docs/M22-RELEASE-READINESS-AUDIT.md` (p. ej. `repo-sync` parcial cross-source
+  y limpieza ordenada de generaciones/backups del dispositivo); no reabrir
+  artefactos inmutables.
+
 ## Verificación física final del handoff M21→M22 en bb7223d (2026-12-26, sesión 55): PHYSICAL HANDOFF VERIFIED
 
 - **Estado Git de partida**: `HEAD == origin/main == bb7223d67eb99bbb23356690470d62afea236f7a`,
