@@ -4,6 +4,65 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Cualificación final M22 en dispositivo físico (2026-12-26, sesión 53): ciclo real completo PASS
+
+- **Estado Git**: base `bed489f344f800e89d22fdb13d1b59248305b4bc`
+  (`origin/main == HEAD`; añade evidencia sobre `ccf5ee5`; scripts de
+  producción sin cambios respecto a `ccf5ee5`). Evidencia nueva:
+  `docs/evidence/m22/final-qualification-2026-12-26/` (README, summary.json,
+  logs, manifests, capturas `baseline-clean-m21.json`,
+  `m22-after-upgrade-verify.json`,
+  `m22-after-package-and-idempotence-verify.json`, `restored-m21-verify.json`).
+  `pins/`, tags, releases y M21 estable intactos; M22 no promovido.
+- **Resultado**: **PASS; QUALIFIED FOR SEPARATE RELEASE DECISION**.
+- **Línea base limpia**: `pm clear com.termux` autorizado + apertura
+  `TermuxActivity` (puente `tx` vivo) + `pkg install openssl-tool python
+  libsqlite`; bootstrap oficial `v0.3.0-m21` (`bootstrap-aarch64.tar.gz` sha
+  `d39274cf…`, manifiesto `0c2af439…` firma OK con
+  `keys/catalog-metadata.pub.pem`, script `1056b161…`) `prepare` + `install
+  --swap --yes` rc=0. Base M21: perfil `default-1-link -> 7hhnsb48…`
+  (109 elementos, `nix profile list --json` sha `bba31da1…`), sin journal/
+  caché/`maintenance.migrated`/payload; hashes M21 `b5ca4126…`/`b6df36f3…`,
+  `pkg` `a1e8a720…`.
+- **Staging exacto**: `git archive bed489f … scripts nix keys` sha
+  `d9b7afb8…`, 230/230 hashes verificados en dispositivo (`$HOME/tn-final-src`).
+- **Ciclo real en SM-G781U `RFCNB036HWV`** (Android 13 SDK 33, Termux
+  `0.119.0-beta.3` 1022, Nix 2.36.0, Python 3.14.11):
+  - Upgrade producción `device-candidate-install.sh $HOME/tn-final-src` rc=0;
+    backup `…20261226T101118Z`; candidato
+    `k9bidmx3w72v9kb4rk62llvwnxg3rbad-termux-nix-671.d1d9f824ea4c.candidate.20261226T101118Z`;
+    perfil `default-3-link -> hm0s0smy…-profile`; manifiesto payload 12
+    entradas sha `16fc521d…`, 12/12 coinciden store/vivo/fuente y reproducible
+    en host; `nix/bin` vivo = hashes M22 exactos (`a3c9c2f3…`, `352fcf64…`,
+    `060c257e…`, …).
+  - Mantenimiento: `maintenance.migrated` y log 537 B; primer intento de
+    `py3compile` falló no fatal por ausencia de `dpkg`; reintento con adaptador
+    compatible dejó `python` y `termux-exec` `ok`, pendientes solo cabecera
+    (44 B).
+  - Journal 3805 líneas sha `9e3a10b7…`; reconciliación
+    `relink→materialized→materialized-diverted→relink` de `lib/python3.14`;
+    caché `noop_safe=true` (`count=3798`).
+  - Smoke real: `nix --version` 2.36.0, `nix eval` real `nix-ok`, Python
+    `ssl/ctypes/sqlite3` `py-ok`, `pkg run python3` OK; `pkg install cowsay`
+    rc=0 y ejecución correcta; `pkg remove cowsay` rc=0 (`kept 111`), perfil
+    `default-5-link`.
+  - Idempotencia: 2 activaciones rc=0, journal 4825 líneas sha `b6db25fe…`
+    sin cambios, perfil/caché igual, `noop_safe=true`, payload `all_ok=true`.
+  - Rollback: 3× `pkg rollback` rc=0 hasta `default-1-link -> 7hhnsb48…`,
+    hashes M21 restaurados.
+  - `--restore` del backup rc=0; perfil 109 elementos/`bba31da1…`, hashes
+    `nix/bin`/`pkg`/protegidos/shims idénticos a la base, sin journal/caché/
+    `maintenance.migrated`/shims M22; solo locks vacíos nuevos, generaciones
+    históricas `default-3/4/5-link` y `lib/python3.14` symlink directo al
+    mismo `realpath` del store (equivalencia canónica). `nix eval` real,
+    `python3`, `pkg run python3`, `pkg list` operativos tras restaurar.
+- **Limitaciones**: evidencia física únicamente (sin CI/AVD: cobertura faltante
+  cubierta en dispositivo, sin repetir pipelines costosos); quedan store
+  candidato/backups/generaciones históricas en datos de Termux sin GC;
+  traceback no fatal inicial de mantenimiento documentado y resuelto por
+  reintento. **Siguiente**: decisión separada de release/promoción solo con
+  autorización explícita; no tocar `pins/`, tags ni releases sin pedirla.
+
 ## Auditoría técnica final M22 (2026-12-26, sesión 52): 3 defectos corregidos
 
 - **Base/estado**: rama `main`, base `201bd6d` (árbol limpio, `origin/main`

@@ -1,0 +1,193 @@
+{
+  "schema": "m22-final-production-lifecycle-qualification-v1",
+  "date": "2026-12-26",
+  "branch": "main",
+  "tested_commit": "bed489f344f800e89d22fdb13d1b59248305b4bc",
+  "production_tree_commit": "ccf5ee5103ad0b187f7e7d08401d553b05a3ed61",
+  "scope": "Full real production lifecycle on physical Android/Termux with the real Nix binary: clean M21 baseline, M21->M22 upgrade, independent verification, real-Nix smoke, package install/remove, idempotence, rollback and --restore; no release promotion.",
+  "result": "PASS",
+  "conclusion": "QUALIFIED FOR SEPARATE RELEASE DECISION",
+  "production_script_hashes_sha256": {
+    "scripts/termux-nix": "a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516",
+    "scripts/termux-nix-activate": "352fcf64ce4eed82d3a5116e745de9dcb8af76d0be08f68dea862cee86365cc1",
+    "scripts/termux-nix-maint-compat.py": "060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466",
+    "scripts/device-candidate-install.sh": "c34c355a6bc38a4413292d26adbd3d25cf89e32843744fb283d0361d7d695a35",
+    "scripts/tools-payload.py": "7906b1e51201aaca04704a3d81e3e3ae19a130e026c9dc10f50f598c3437ad6c",
+    "scripts/gen-flake.py": "3703bb0974e6da0322b4a54360444e090d54cba05026d2db93be239ba4073bd8",
+    "scripts/build-candidate-flake.py": "eefb9bee977b2e76ae874be78a734f3dd7e54c38089bb8740bda6139c76f938b"
+  },
+  "staging": {
+    "archive": "tn-final-src.tar.gz",
+    "archive_sha256": "d9b7afb8d871848566773967035a3b05f79fa2820ed7442c840c1844a2b0f4a9",
+    "manifest_files": 230,
+    "manifest_verified_on_device": true,
+    "manifest_file": "staged-SHA256SUMS.txt",
+    "android_dir": "$HOME/tn-final-src"
+  },
+  "official_m21_artifacts": {
+    "release": "v0.3.0-m21",
+    "release_commit": "d1d9f824ea4c56f2227a29b3d15458b072034f9e",
+    "bootstrap_sha256": "d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12",
+    "manifest_sha256": "0c2af4398626a2ad0e2615b61ff45cbd44f69fbe16b7e196f92473e7b6c0ad4b",
+    "signature_sha256": "4585434a7121b7f94f6a64d3230d293d09a59c06069e78159c07e60580ddb7a8",
+    "signature_verified_with": "keys/catalog-metadata.pub.pem",
+    "bootstrap_tool_sha256": "1056b161c619846cf5f1ee98cc49aaad6a31d9f96d09929017edab4063b7b5ca"
+  },
+  "device": {
+    "model": "SM-G781U",
+    "serial": "RFCNB036HWV",
+    "android_release": "13",
+    "android_sdk": "33",
+    "abi": "arm64-v8a",
+    "termux_version_name": "0.119.0-beta.3",
+    "termux_version_code": "1022",
+    "nix_version": "2.36.0",
+    "python": "3.14.11",
+    "openssl": "4.1.1",
+    "HOME": "/data/data/com.termux/files/home",
+    "PREFIX": "/data/data/com.termux/files/usr",
+    "physical_device_evidence": true
+  },
+  "baseline_clean_m21": {
+    "pm_clear_termux_authorized_and_executed": true,
+    "prerequisites_installed": "openssl-tool python libsqlite (Termux repo)",
+    "bootstrap_prepare_rc": 0,
+    "bootstrap_install_swap_rc": 0,
+    "profile_link": "default-1-link",
+    "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "profile_elements": 109,
+    "profile_json_raw_sha256": "bba31da1c368084a7521d9db4713d6796062940d06ac1d6bb27f672af939008c",
+    "termux_nix_store": "/data/data/com.termux/files/usr/nix/store/lj67bmpzxl26whxyp685i3cyzsgzzxqi-termux-nix-671.d1d9f824ea4c",
+    "generations": ["default", "default-1-link"],
+    "has_no_payload_manifest": true,
+    "has_no_activation_journal": true,
+    "has_no_maintenance_migrated": true,
+    "has_no_activate_cache": true,
+    "evidence": "baseline-clean-m21.json"
+  },
+  "upgrade_m21_to_m22": {
+    "command": "bash $HOME/tn-final-src/scripts/device-candidate-install.sh $HOME/tn-final-src",
+    "rc": 0,
+    "backup": "$HOME/termux-nix-candidate-backup-20261226T101118Z",
+    "candidate_store": "/data/data/com.termux/files/usr/nix/store/k9bidmx3w72v9kb4rk62llvwnxg3rbad-termux-nix-671.d1d9f824ea4c.candidate.20261226T101118Z",
+    "candidate_version": "671.d1d9f824ea4c.candidate.20261226T101118Z",
+    "legacy_path": "pkg remove termux-nix + pkg install candidate",
+    "payload_manifest_entries": 12,
+    "payload_manifest_sha256": "16fc521ddd5c26f4c058ff9d4c91e22eff842e1437cde1c6d22b1a4d4210a882",
+    "payload_all_store_live_source_ok": true,
+    "payload_manifest_reproduced_host_identical": true,
+    "profile_link": "default-3-link",
+    "profile_target": "/data/data/com.termux/files/usr/nix/store/hm0s0smyraml13dc2zqbzafk2sp0gx73-profile",
+    "profile_elements": 109,
+    "live_nix_bin_hashes": {
+      "nix-bootstrap-init": "67c5a6dd812b8c74baddcb50caf1c768c4e0208a79dece08b72ea30d90dd38b0",
+      "termux-nix": "a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516",
+      "termux-nix-activate": "352fcf64ce4eed82d3a5116e745de9dcb8af76d0be08f68dea862cee86365cc1",
+      "termux-nix-bootstrap": "f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa",
+      "termux-nix-closure.py": "5fac20c1663f9df0c3194caa91d408823be01bfa416e872a689dd81df247c256",
+      "termux-nix-env.py": "993da2e56bba40f89c9b52e8756faa7b8af3cead0d0c7ca14f9962859da731ae",
+      "termux-nix-maint-compat.py": "060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466",
+      "termux-nix-profile-hook": "013e5b502c586343ffb4fcc996395dcef7c83387e375ed92fe457d35d80bcee8",
+      "termux-nix-reconcile.py": "0e3874dff7df4bc7dc76e0e7f882568b97174409cfcde0e7140fe497cfdc8fce"
+    },
+    "maintenance": {
+      "maintenance_migrated_present": true,
+      "maintenance_pending_bytes": 44,
+      "maintenance_pending_header_only": true,
+      "python_postinst_final_status": "ok",
+      "termux_exec_postinst_final_status": "ok",
+      "first_pass_py3compile_traceback_nonfatal_due_to_no_dpkg": true,
+      "retried_via_compat_adapter_and_completed": true
+    },
+    "journal": {
+      "lines": 3805,
+      "sha256": "9e3a10b7ce94aedcc435e2936c4cadaf35294f8888f3c5414796de7d41db4596",
+      "lib_python314_reconciliation": "relink -> materialized -> materialized-diverted -> relink",
+      "activate_cache_noop_safe": true,
+      "activate_cache_count": 3798,
+      "activate_cache_journal_sha_matches": true
+    },
+    "evidence": ["final-install.log", "m22-final-candidate-install.log", "m22-after-upgrade-verify.json"]
+  },
+  "real_nix_smoke": {
+    "nix_version": "nix (Nix) 2.36.0",
+    "nix_eval_real": "nix-ok",
+    "python_ssl_ctypes_sqlite": "py-ok OpenSSL 4.1.1 1 Dec 2026 3.55.0",
+    "pkg_run_python": "pkg-py-ok",
+    "pkg_list_rc": 0,
+    "evidence": "m22-smoke.log"
+  },
+  "package_operation": {
+    "pkg_install_cowsay_rc": 0,
+    "cowsay_exec_rc": 0,
+    "cowsay_output": "termux-nix-m22",
+    "pkg_remove_cowsay_rc": 0,
+    "cowsay_absent_after_remove": true,
+    "profile_after": "default-5-link",
+    "profile_elements_after": 111,
+    "evidence": ["final-pkg-install.log", "final-pkg-remove.log"]
+  },
+  "idempotence": {
+    "activations": 2,
+    "rc_each": 0,
+    "collisions_kept": 0,
+    "journal_before_after_lines": 4825,
+    "journal_before_after_sha256": "b6db25fe7359e35ed29ae2fc1e4dd74920ed2b0adad89e413c8de6588a1ca689",
+    "journal_unchanged": true,
+    "profile_link_unchanged": "default-5-link",
+    "profile_target_unchanged": true,
+    "activate_cache_noop_safe": true,
+    "activate_cache_count": 4792,
+    "payload_all_ok": true,
+    "maintenance_no_pending": true,
+    "evidence": ["final-act-1.log", "final-act-2.log", "m22-after-package-and-idempotence-verify.json"]
+  },
+  "rollback": {
+    "steps": 3,
+    "rc_each": 0,
+    "generation_path": ["default-5-link", "default-4-link", "default-3-link", "default-1-link"],
+    "final_resolved": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "m21_script_hashes_restored": true,
+    "evidence": "final-rollback.log"
+  },
+  "restore": {
+    "command": "bash $HOME/tn-final-src/scripts/device-candidate-install.sh --restore $HOME/termux-nix-candidate-backup-20261226T101118Z",
+    "rc": 0,
+    "profile_link": "default-1-link",
+    "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "profile_elements": 109,
+    "profile_json_raw_sha256": "bba31da1c368084a7521d9db4713d6796062940d06ac1d6bb27f672af939008c",
+    "profile_identical_to_baseline": true,
+    "nix_bin_identical_to_baseline": true,
+    "protected_files_identical_to_baseline": true,
+    "shims_identical_to_baseline": true,
+    "dpkg_and_pre_shims_absent": true,
+    "journal_absent_after_restore": true,
+    "state_common_files_identical": true,
+    "state_added_after_restore": ["activate.lock", "lock.flock"],
+    "python_ok": "py-ok OpenSSL 4.1.1 1 Dec 2026 3.55.0",
+    "pkg_run_python_ok": "pkg-py-ok-after-restore",
+    "nix_eval_real": "restored-nix-ok",
+    "pkg_functional": true,
+    "historical_generations_remaining": ["default-3-link", "default-4-link", "default-5-link"],
+    "equivalent_only_difference": {
+      "path": "$PREFIX/lib/python3.14",
+      "baseline_symlink": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/lib/python3.14",
+      "restored_symlink": "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14",
+      "same_realpath": true
+    },
+    "remaining_home_candidate_markers_as_in_sprint8": [
+      ".termux-nix-candidate",
+      ".termux-nix-candidate-store",
+      ".termux-nix-candidate-backup",
+      "termux-nix-candidate-backup-20261226T101118Z"
+    ],
+    "evidence": ["final-restore.log", "restored-m21-verify.json", "restored-post-check.log"]
+  },
+  "limitations": [
+    "Physical-device evidence only; no CI/AVD run in this pass because the missing coverage (full real lifecycle with real Nix) was obtained on the SM-G781U and no additional emulator-specific coverage was required.",
+    "First-pass py3compile postinst emitted a non-fatal FileNotFoundError for dpkg (absent in clean M21); maintenance retried with the compatible adapter and finished ok with no pending rows.",
+    "Restored phone retains historical generations and candidate store/backups in Termux data (same as Sprint 8); no GC or manual deletion was performed.",
+    "No M22 promotion, pin/tag/release changes or release publication were performed."
+  ]
+}

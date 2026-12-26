@@ -1,0 +1,7 @@
+SM-G781U
+13
+33
+arm64-v8a
+2025-10-01
+    versionCode=1022 minSdk=24 targetSdk=28
+    versionName=0.119.0-beta.3

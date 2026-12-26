@@ -1,0 +1,88 @@
+{
+  "bin_sha256": {
+    "nix-bootstrap-init": "b2ca3f54a61febda7fe4381ab84b2b0c3daa44e0018607e8d4b8ecbb5f2801e9",
+    "termux-nix": "b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1",
+    "termux-nix-activate": "b6df36f3f2de2cc9d40cdcd9fda1dbef1e85faa8a4f82ea2cc8cd52514016200",
+    "termux-nix-bootstrap": "1056b161c619846cf5f1ee98cc49aaad6a31d9f96d09929017edab4063b7b5ca",
+    "termux-nix-profile-hook": "fc8aca8e05d117d34b643706943f4863132b32636f739a2d1a4031b149437fb7",
+    "termux-nix-reconcile.py": "d00fd316f32c6da057cd751ebb12905659602bf83800532eccb771ff600f3ef6"
+  },
+  "df": "/dev/block/sda37   112811996 107262572   5418352      96% /data/user/0",
+  "flake_tree": {
+    "files": 212,
+    "sha256": "3cd4b2076c2ccbb4471f251c7013c10b5e3df6b903009c7ba272b18a7316f345"
+  },
+  "lib_python3_14": {
+    "symlink": "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14"
+  },
+  "maintenance_migrated": false,
+  "prefix": "/data/data/com.termux/files/usr",
+  "prefix_shims": {
+    "py3clean": {
+      "symlink": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/bin/py3clean"
+    },
+    "py3compile": {
+      "symlink": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/bin/py3compile"
+    },
+    "update-alternatives": {
+      "file": "dbe1664eecfb98e11d9f84d7c0e7d1cf0e38411251c3e7fd5df64a2b44130a21",
+      "mode": "0o755",
+      "size": 15752
+    }
+  },
+  "profile": {
+    "elements": 109,
+    "termux_nix": [
+      "/data/data/com.termux/files/usr/nix/store/lj67bmpzxl26whxyp685i3cyzsgzzxqi-termux-nix-671.d1d9f824ea4c"
+    ]
+  },
+  "profile_json_sha256": "bba31da1c368084a7521d9db4713d6796062940d06ac1d6bb27f672af939008c",
+  "profile_link": "default-1-link",
+  "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+  "protected": {
+    "bin/pkg": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09",
+    "etc/alternatives.tsv": null,
+    "etc/nix/nix.conf": "96c55f3d9f94a777aec440f3f4d25b9c035599a55805e55390d92fa5bfd2b30e",
+    "etc/termux-tools/termux-properties": null,
+    "nix/etc/nix.conf": "96c55f3d9f94a777aec440f3f4d25b9c035599a55805e55390d92fa5bfd2b30e",
+    "nix/etc/termux-flake/catalog.json": "5ea9f78db2338a670e7a5ac4ff3a3a0bdccd240c5d977be824aa150deb0328c9",
+    "nix/etc/termux-flake/flake.nix": "0c1e0533f2d56cc570f4a9e0815e59aeff64f92ad2bcd58ac1785c741f5c5de6"
+  },
+  "state_files": {
+    "activate.lock": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "bootstrap-swap.tsv": {
+      "sha256": "863a2cb8b1bd1f9ba3718a1a1323d2283676f3677e23a3500acf6a7794a7c0f9",
+      "size": 245
+    },
+    "failsafe": {
+      "dir": true,
+      "tree": {
+        "files": 4,
+        "sha256": "587502126eaabaf930bb7ad78466f0401c88093cf02c8db7280476f48757cbec"
+      }
+    },
+    "lock.flock": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "manager": {
+      "sha256": "21d2013e3081f1e455fdd5ba6230a8620c3cfc9a9c31981d857fe3891f79449e",
+      "size": 4
+    },
+    "rescue-swap": {
+      "sha256": "8c7c42f71217395f96cb0a0b7252adf73f65744c379ea2feb2da5ac9ef855de8",
+      "size": 1657
+    }
+  },
+  "store_has_payload_sha256": false,
+  "termux_meta": {
+    "arch": "aarch64",
+    "pkg": "termux-nix",
+    "version": "671.d1d9f824ea4c"
+  },
+  "termux_meta_sha256": "a7a9ad840c2f2a570e497f5138eedc69985ce60f719437d09e3d82788fabe7a2",
+  "usr_n_exists": true
+}
