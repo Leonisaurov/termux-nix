@@ -24,6 +24,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import fcntl
 import importlib.util
 import json
 import os
@@ -574,8 +575,10 @@ class Gate:
                     "--journal", str(journal3), "--on-collision", "keep",
                     "--protect", str(protected3)]
 
-            def run3(args, fault=None):
+            def run3(args, fault=None, extra_env=None):
                 e = dict(env3)
+                if extra_env:
+                    e.update(extra_env)
                 if fault:
                     e["TERMUX_NIX_FAULT_AT"] = fault
                 else:
@@ -758,6 +761,23 @@ class Gate:
                     if new_tool.is_symlink():
                         new_tool.unlink()
 
+                # Rollback interrumpido en estado limpio: invalida caché y se
+                # reanuda exactamente hasta el estado previo a la activación.
+                r = run3(["--generation", str(gen_a3)])
+                if r.returncode != 0:
+                    errs.append("s4: activación previa a fault rollback falló")
+                else:
+                    r = run3(["--rollback"], fault="before-rollback")
+                    if r.returncode == 0:
+                        errs.append("s4: fault before-rollback no interrumpió")
+                    if (cache3 / "meta.json").exists():
+                        errs.append("s4: rollback interrumpido dejó caché")
+                    r = run3(["--rollback"])
+                    if r.returncode != 0 or snap3() != p3_base:
+                        errs.append("s4: rollback interrumpido no se reanudó")
+                    if journal3.exists() or (cache3 / "meta.json").exists():
+                        errs.append("s4: rollback reanudado dejó journal/caché")
+
                 # Enlace modificado externamente (aislado tras el rollback:
                 # el enlace del usuario debe sobrevivir a un rollback).
                 r = run3(["--generation", str(gen_a3)])
@@ -780,6 +800,76 @@ class Gate:
                         jtext3 = ""
                     if "relink\t" not in jtext3:
                         errs.append("s3: reparación de enlace ausente en journal")
+
+            # Migración M21: journal legado sin caché ni marcador; la primera
+            # activación marca pendiente el postinst compatible y lo reintenta
+            # aunque luego exista caché válida.
+            p4 = base / "sprint4-m21"
+            prefix4 = p4 / "prefix"
+            (prefix4 / "bin").mkdir(parents=True)
+            store4 = prefix4 / "nix" / "store"
+            store4.mkdir(parents=True)
+            if not android and (self.prefix / "lib").is_dir():
+                (prefix4 / "lib").symlink_to(self.prefix / "lib")
+            journal4 = p4 / "activation.tsv"
+            pkg4 = store4 / ("a" * 32 + "-legacy-pkg")
+            (pkg4 / "bin").mkdir(parents=True)
+            (pkg4 / "bin/tool").write_text("legacy\n")
+            (pkg4 / "nix-support/control").mkdir(parents=True)
+            (pkg4 / "nix-support/control/postinst").write_text(
+                "#!/bin/sh\n# usa py3compile -p legacy\n"
+                ": > \"$PREFIX/m21-retry.flag\"\n")
+            gen4 = store4 / ("1" * 32 + "-legacy-gen")
+            (gen4 / "bin").mkdir(parents=True)
+            (gen4 / "bin/tool").symlink_to(pkg4 / "bin/tool")
+            (gen4 / "manifest.json").write_text(json.dumps({
+                "version": 3,
+                "elements": {pkg4.name: {
+                    "active": True, "storePaths": [str(pkg4)],
+                    "priority": 5}}}, sort_keys=True) + "\n")
+            (prefix4 / "bin/tool").symlink_to(gen4 / "bin/tool")
+            journal4.write_text(
+                "kind\tpath\tsource\tsha256\tbackup\n"
+                f"present\t{prefix4 / 'bin/tool'}\t{gen4 / 'bin/tool'}\t-\t-\n")
+            env4 = dict(env)
+            env4["PREFIX"] = str(prefix4)
+            if android:
+                env4["LD_LIBRARY_PATH"] = str(prefix4 / "lib")
+            else:
+                env4["TERMUX_NIX_ACTIVATE_HOST_TOOLS"] = "1"
+                env4.pop("LD_LIBRARY_PATH", None)
+            r = subprocess.run(
+                ["bash", str(engine), "--prefix", str(prefix4),
+                 "--journal", str(journal4), "--generation", str(gen4),
+                 "--upgrade-from", str(gen4), "--on-collision", "keep"],
+                env=env4, capture_output=True, text=True)
+            if r.returncode != 0:
+                errs.append(
+                    f"s4: migración M21 rc={r.returncode}: "
+                    f"{r.stderr.strip()[:120]}")
+            else:
+                if not (prefix4 / "m21-retry.flag").is_file():
+                    errs.append("s4: migración M21 no reintentó postinst")
+                if not (p4 / "maintenance.migrated").is_file():
+                    errs.append("s4: migración M21 no dejó marcador")
+                if not (p4 / "activate-cache/meta.json").is_file():
+                    errs.append("s4: migración M21 no construyó caché")
+
+            # Concurrencia: el lock de activación rechaza sin mutar cuando
+            # está ocupado (timeout corto), y se libera al terminar.
+            lock4 = p4 / "activate.lock"
+            lock4.touch()
+            with open(lock4, "a+") as lf:
+                fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+                r = subprocess.run(
+                    ["bash", str(engine), "--prefix", str(prefix4),
+                     "--journal", str(journal4),
+                     "--generation", str(gen4),
+                     "--upgrade-from", str(gen4), "--on-collision", "keep"],
+                    env={**env4, "TERMUX_NIX_ACTIVATE_LOCK_TIMEOUT": "1"},
+                    capture_output=True, text=True)
+            if r.returncode == 0 or "otro proceso" not in r.stderr:
+                errs.append("s4: lock de activación no rechazó concurrencia")
         self.check("activation", errs)
 
     def required_payload_scripts(self):
@@ -831,7 +921,8 @@ class Gate:
             errs.append("sync_own_tools no identifica el paquete termux-nix")
         if "_PROFILE_PATHS" not in body and "profile_installed_paths" not in body:
             errs.append("sync_own_tools no recorre el perfil")
-        if not re.search(r'"\$p"/nix/bin/\*|\$p/nix/bin/\*', body):
+        if not re.search(
+                r'"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"?/nix/bin/\*', body):
             errs.append("sync_own_tools no copia desde el path termux-nix del perfil ($p/nix/bin)")
         if "$NIX_ROOT/bin" not in body:
             errs.append("sync_own_tools no instala en $NIX_ROOT/bin")

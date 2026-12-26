@@ -277,7 +277,7 @@ class CompatGateTests(unittest.TestCase):
         base, flake, store, prefix, vim_rep, nv_rep = self._fixture()
         bad = base / "termux-nix-bad"
         text = (ROOT / "scripts/termux-nix").read_text()
-        marker = '        [ -d "$p/nix/bin" ] || return 0\n'
+        marker = '        [ -d "$p/nix/bin" ] || continue\n'
         self.assertIn(marker, text)
         text = text.replace(
             marker,
