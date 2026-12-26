@@ -4,6 +4,47 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 4 (2026-12-25, sesión 46): la caché derivada no compromete corrección
+
+- **Estado Git**: rama `main`; commits de código `95348cd` (motor de
+  activación: validación completa de índice/dirs/firmas, lock
+  `activate.lock`, guarda de migración M21/pendientes, parseo TSV con versión
+  vacía, recuperación `conffile-replaced`, `sync_own_tools` elige versión más
+  reciente; tests nuevos `test_activation_fault_recovery`,
+  `test_activation_lifecycle`, `test_activation_cache_integrity`) y `2682317`
+  (gate: rollback interrumpido, migración M21, lock y `sync_own_tools`);
+  bloque documental siguiente. `v0.4.0-m22` y `pins/` intactos; candidato NO
+  promovido.
+- **Diseño verificado**: la caché sigue siendo derivada y no autoritativa. Un
+  hit exige mismo `upgrade-from`/generación, hashes de journal/manifiesto,
+  índice íntegro (sha/count), `dirs` exactos, firmas y `protected_sig`;
+  además no puede saltarse `maintenance.migrated` ni filas pendientes. Cambios
+  externos invalidan/suprimen caché; rollback la invalida antes de mutar y si
+  muere a mitad se reanuda. Lock de transacción serializa/rechaza sin deadlock
+  tras los locks de producción.
+- **Pruebas locales**: 49 OK focalizadas Sprint 4; suite principal + gate +
+  empaquetado (15 módulos) **282 OK** (`TMPDIR=/var/tmp`); `bash -n`,
+  `fish -n`, `py_compile`, `git diff --check` OK. Evidencia completa y
+  benchmark separado (fresco/legacy, reloj de pared vs `timing: total` y
+  conteos) en `docs/evidence/m22/sprint4-2026-12-25.md`; corrige la
+  ambigüedad `2.975/1.834 s` de Sprint 3 en
+  `docs/evidence/m22/sprint3-2026-12-25.md`.
+- **Fallo de dispositivo**: SM-G781U `RFCNB036HWV` desconectado (`adb devices`
+  vacío): **sin validación física de Sprint 4**. Preparado y no ejecutado
+  `scripts/device-sprint4-check.fish` (~5 min, sin reset/reinstalar
+  bootstrap/borrar Store): fixture sintético (fresca, no-op hit, índice
+  corrupto, caché ausente, delta add/remove, fault `before-rollback` y
+  reanudación) y perfil real con respaldo de estado, no-op cacheado y
+  reconciliación; secuencia de `adb push` en la evidencia.
+- **Límites**: benchmark solo overlay `/var/tmp` sintético (no comparable con
+  Android físico); caché sin fsync (dos `os.replace`, falla cerrado); firmas
+  de directorio no detectan edición in-place de contenido; amenaza de mismo
+  usuario forjando JSON fuera del modelo.
+- **Siguiente**: al reconectar el dispositivo, ejecutar la secuencia física
+  preparada y registrar tiempos/conteos reales; después decidir si se añade
+  fsync/limpieza de temporales o se pasa a rendimiento/promoción, solo con
+  autorización explícita.
+
 ## Sprint 3 (2026-12-25, sesión 45): activación proporcional al delta
 
 - **Estado Git**: rama `main`; commits de código `36703a9` (caché derivada

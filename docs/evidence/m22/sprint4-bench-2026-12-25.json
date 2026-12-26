@@ -1,0 +1,240 @@
+{
+  "fresh": [
+    {
+      "scenario": "fresh_A_cold_15k",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15002,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": 4.336,
+      "timings": {
+        "compact": 0.085,
+        "link": 0.983,
+        "maint_post": 0.0,
+        "maint_pre": 1.155,
+        "plan": 1.155,
+        "total": 4.336
+      },
+      "wall_s": 4.492
+    },
+    {
+      "scenario": "noop_A_cache_hit",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15002,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": 0.102,
+      "timing_total_s": 0.102,
+      "timings": {
+        "noop_check": 0.102,
+        "total": 0.102
+      },
+      "wall_s": 0.116
+    },
+    {
+      "scenario": "delta_B_add_warm",
+      "state": {
+        "cache": true,
+        "cache_count": 15002,
+        "journal_lines": 15005,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": 1.585,
+      "timings": {
+        "compact": 0.083,
+        "delta_scan": 0.487,
+        "link": 0.33,
+        "maint_post": 0.001,
+        "maint_pre": 0.001,
+        "plan": 0.487,
+        "total": 1.585,
+        "unlink": 0.108
+      },
+      "wall_s": 1.826
+    },
+    {
+      "scenario": "noop_B_cache_hit",
+      "state": {
+        "cache": true,
+        "cache_count": 15002,
+        "journal_lines": 15005,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": 0.097,
+      "timing_total_s": 0.097,
+      "timings": {
+        "noop_check": 0.097,
+        "total": 0.097
+      },
+      "wall_s": 0.116
+    },
+    {
+      "scenario": "delta_C_remove_warm",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15008,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": 1.641,
+      "timings": {
+        "compact": 0.087,
+        "delta_scan": 0.551,
+        "link": 0.325,
+        "maint_post": 0.001,
+        "maint_pre": 0.001,
+        "plan": 0.55,
+        "total": 1.641,
+        "unlink": 0.108
+      },
+      "wall_s": 1.796
+    },
+    {
+      "scenario": "fallback_reconciliation_no_cache",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15008,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_present": true,
+      "timing_noop_check_s": 0.342,
+      "timing_total_s": 0.342,
+      "timings": {
+        "noop_check": 0.342,
+        "total": 0.342
+      },
+      "wall_s": 1.061
+    },
+    {
+      "scenario": "rollback_full_chain",
+      "state": {
+        "cache": false,
+        "cache_count": null,
+        "journal_lines": 0,
+        "links_15k": 0,
+        "noop_safe": null
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": null,
+      "timings": {},
+      "wall_s": 0.826
+    }
+  ],
+  "legacy": [
+    {
+      "migrated_marker": true,
+      "scenario": "legacy_cold_migration_cache_absent",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15003,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": 3.086,
+      "timings": {
+        "compact": 0.08,
+        "delta_scan": 1.932,
+        "link": 0.39,
+        "maint_post": 0.001,
+        "maint_pre": 0.001,
+        "plan": 1.931,
+        "total": 3.086,
+        "unlink": 0.11
+      },
+      "wall_s": 3.87
+    },
+    {
+      "scenario": "legacy_noop_A_cache_hit",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15003,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": 0.098,
+      "timing_total_s": 0.098,
+      "timings": {
+        "noop_check": 0.098,
+        "total": 0.098
+      },
+      "wall_s": 0.115
+    },
+    {
+      "scenario": "legacy_delta_B_add_warm",
+      "state": {
+        "cache": true,
+        "cache_count": 15002,
+        "journal_lines": 15006,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": 1.736,
+      "timings": {
+        "compact": 0.08,
+        "delta_scan": 0.499,
+        "link": 0.376,
+        "maint_post": 0.001,
+        "maint_pre": 0.002,
+        "plan": 0.498,
+        "total": 1.736,
+        "unlink": 0.108
+      },
+      "wall_s": 1.899
+    },
+    {
+      "scenario": "legacy_delta_C_remove_warm",
+      "state": {
+        "cache": true,
+        "cache_count": 15001,
+        "journal_lines": 15009,
+        "links_15k": 15000,
+        "noop_safe": true
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": 1.73,
+      "timings": {
+        "compact": 0.08,
+        "delta_scan": 0.487,
+        "link": 0.379,
+        "maint_post": 0.001,
+        "maint_pre": 0.001,
+        "plan": 0.485,
+        "total": 1.73,
+        "unlink": 0.108
+      },
+      "wall_s": 1.887
+    },
+    {
+      "scenario": "legacy_rollback_delta_chain",
+      "state": {
+        "cache": false,
+        "cache_count": null,
+        "journal_lines": 0,
+        "links_15k": 15000,
+        "noop_safe": null
+      },
+      "timing_noop_check_s": null,
+      "timing_total_s": null,
+      "timings": {},
+      "wall_s": 0.472
+    }
+  ]
+}
