@@ -1,0 +1,4 @@
+candidate-install: backup en /data/data/com.termux/files/home/termux-nix-candidate-backup-20261225T071632Z
+candidate-install: payload termux-nix: /data/data/com.termux/files/usr/nix/store/1qrncmia0z0sqxfszq8129n5b8ymb7ni-termux-nix-803.78403d953b1a.candidate.20261225T071632Z (803.78403d953b1a.candidate.20261225T071632Z)
+candidate-install: candidato instalado; backup=/data/data/com.termux/files/home/termux-nix-candidate-backup-20261225T071632Z payload=/data/data/com.termux/files/usr/nix/store/1qrncmia0z0sqxfszq8129n5b8ymb7ni-termux-nix-803.78403d953b1a.candidate.20261225T071632Z
+candidate-install: restaurar: device-candidate-install.sh --restore /data/data/com.termux/files/home/termux-nix-candidate-backup-20261225T071632Z

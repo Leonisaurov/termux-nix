@@ -452,12 +452,25 @@ class UpgradeFixture:
             if p.is_file() and not p.is_symlink():
                 flake[p.relative_to(self.flake_dir).as_posix()] = (
                     hashlib.sha256(p.read_bytes()).hexdigest())
+        shims = {}
+        for name in ("py3compile", "py3clean", "dpkg", "dpkg-query",
+                     "update-alternatives"):
+            for p in (self.prefix / "bin" / name,
+                      self.prefix / "bin" / (name + ".pre-termux-nix")):
+                if p.is_symlink():
+                    shims[p.name] = "link:" + os.readlink(p)
+                elif p.is_file():
+                    shims[p.name] = "file:" + hashlib.sha256(
+                        p.read_bytes()).hexdigest()
+                elif p.exists():
+                    shims[p.name] = "other"
         return {
             "live_bin": live_bin,
             "flake": flake,
             "state": self.filtered_state(),
             "profile": os.path.realpath(self.profile),
             "profile_json": self.profile_json(),
+            "prefix_shims": shims,
         }
 
     def assert_preserved(self, tc):
@@ -686,6 +699,45 @@ class M21ToM22UpgradeTests(unittest.TestCase):
         self.assertEqual((fx.prefix / "etc" / "legacy.conf").read_text(),
                          "v1-user\n")
         fx.assert_preserved(self)
+
+    def test_restore_devuelve_shims_previos_y_retira_los_propios(self):
+        fx = self.fx
+        # Estado M21 realista: py3compile ya es un symlink al store, dpkg y
+        # update-alternatives son binarios reales, py3clean no existía.
+        real_dir = fx.store / "real-python" / "bin"
+        real_dir.mkdir(parents=True)
+        pyc = fx.prefix / "bin" / "py3compile"
+        pyc.symlink_to(real_dir / "py3compile")
+        dpkg = fx.prefix / "bin" / "dpkg"
+        dpkg.write_text("REAL-DPKG\n")
+        dpkg.chmod(0o755)
+        ua = fx.prefix / "bin" / "update-alternatives"
+        ua.write_text("REAL-UA\n")
+        ua.chmod(0o755)
+        baseline = fx.snapshot()
+
+        fx.run_candidate_install()
+        self.assertTrue(pyc.is_file() and not pyc.is_symlink())
+        self.assertIn("termux-nix maint compat shim: py3compile",
+                      pyc.read_text())
+        self.assertTrue(
+            (fx.prefix / "bin" / "py3compile.pre-termux-nix").is_symlink())
+        self.assertIn("termux-nix maint compat shim: dpkg", dpkg.read_text())
+        self.assertEqual(
+            (fx.prefix / "bin" / "dpkg.pre-termux-nix").read_text(),
+            "REAL-DPKG\n")
+        self.assertTrue((fx.prefix / "bin" / "py3clean").is_file())
+        self.assertFalse(
+            (fx.prefix / "bin" / "py3clean.pre-termux-nix").exists())
+        self.assertIn("termux-nix update-alternatives", ua.read_text())
+        self.assertEqual(
+            (fx.prefix / "bin" / "update-alternatives.pre-termux-nix").read_text(),
+            "REAL-UA\n")
+        backup = Path(
+            (fx.home / ".termux-nix-candidate-backup").read_text().strip())
+
+        fx.run_restore(backup)
+        self.assertEqual(fx.snapshot(), baseline)
 
     def _assert_fault_installed(self, r, point):
         fx = self.fx

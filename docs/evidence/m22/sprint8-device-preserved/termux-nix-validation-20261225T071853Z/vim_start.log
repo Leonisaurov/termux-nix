@@ -1,0 +1,48 @@
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+Included patches: 1-228, 230-1550
+Compiled by Termux
+Huge version without GUI.  Features included (+) or not (-):
++acl                +find_in_path       -mouseshape         -tag_old_static
++arabic             +float              +multi_byte         +tcl/dyn
++autochdir          +folding            +multi_lang         +termguicolors
++autocmd            -footer             -mzscheme           +terminal
+-autoservername     +fork()             -netbeans_intg      +terminfo
+-balloon_eval       -gettext            +num64              +termresponse
++balloon_eval_term  -hangul_input       +packages           +textobjects
+-browse             +iconv              -pango              +textprop
+++builtin_terms     +image              +path_extra         +timers
++byte_offset        +image_popup        +perl/dyn           +title
++channel            +insert_expand      +persistent_undo    -toolbar
++cindent            +ipv6               +popupwin           +user_commands
++clientserver       +job                +postscript         +vartabs
+-clipboard          +jumplist           +printer            +vertsplit
++clipboard_provider +keymap             +profile            +vim9script
++cmdline_compl      +lambda             -python             +viminfo
++cmdline_hist       +langmap            +python3/dyn        +virtualedit
++cmdline_info       +libcall            +quickfix           +visual
++comments           +linebreak          +reltime            +visualextra
++conceal            +lispindent         +rightleft          +vreplace
++cryptv             +listcmds           +ruby/dyn           -wayland
++cscope             +localmap           +scrollbind         -wayland_clipboard
++cursorbind         +lua/dyn            +signs              +wildignore
++cursorshape        +menu               +smartindent        +wildmenu
++dialog_con         +mksession          +socketserver       +windows
++diff               +modify_fname       +sodium             +writebackup
++digraphs           +mouse              -sound              -X11
+-dnd                +mouse_dec          +spell              +xattr
+-ebcdic             -mouse_gpm          +startuptime        -xfontset
++emacs_tags         -mouse_jsbterm      +statusline         -xim
++eval               +mouse_netterm      -sun_workshop       -xpm
++ex_extra           +mouse_sgr          +syntax             -xsmp
++extra_search       -mouse_sysmouse     +tabpanel           -xterm_clipboard
+-farsi              +mouse_urxvt        -tag_any_white      -xterm_save
++file_in_path       +mouse_xterm        +tag_binary         
+   system vimrc file: "$VIM/vimrc"
+     user vimrc file: "$HOME/.vimrc"
+ 2nd user vimrc file: "~/.vim/vimrc"
+ 3rd user vimrc file: "~/.config/vim/vimrc"
+      user exrc file: "$HOME/.exrc"
+       defaults file: "$VIMRUNTIME/defaults.vim"
+  fall-back for $VIM: "/data/data/com.termux/files/usr/share/vim"
+Compilation: aarch64-linux-android-clang -c -I. -Iproto -DHAVE_CONFIG_H -isystem/data/data/com.termux/files/usr/include/c++/v1 -isystem/data/data/com.termux/files/usr/include -I/data/data/com.termux/files/usr/include -fstack-protector-strong -Oz -D_REENTRANT -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=1 -I/data/data/com.termux/files/usr/include/pixman-1
+Linking: aarch64-linux-android-clang -Wl,-E -L/data/data/com.termux/files/usr/lib -Wl,-rpath=/data/data/com.termux/files/usr/lib -Wl,--enable-new-dtags -Wl,--as-needed -Wl,-z,relro,-z,now -o vim -L/data/data/com.termux/files/usr/lib -lpixman-1 -lm -lncursesw -L/data/data/com.termux/files/usr/lib -lsodium -liconv -lacl -lattr -L/data/data/com.termux/files/usr/lib -ltclstub -ldl -lz -lrt -lpthread -lm 

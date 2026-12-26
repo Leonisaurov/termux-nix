@@ -4,6 +4,73 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 8 físico (2026-12-26, sesión 51): M21 → M22 CUALIFICADO en Android físico
+
+- **Estado Git**: base `07314f5` (`docs(m22): sprint 8 bloqueado…`, histórico
+  conservado); este bloque incluye código/tests/evidencia/documentación de la
+  cualificación física autorizada. `pins/`, `v0.4.0-m22`, tags, releases y
+  artefactos estables intactos; candidato NO promovido; sin rebuilds ni GC.
+- **Resultado**: **CUALIFICADO en Samsung SM-G781U `RFCNB036HWV`** sobre
+  línea base M21 limpia creada tras `pm clear com.termux` autorizado y
+  bootstrap oficial `v0.3.0-m21` verificado (sha `d39274cf…`, manifiesto
+  `0c2af439…` + firma OK). Evidencia previa del dispositivo preservada en
+  `docs/evidence/m22/sprint8-device-preserved/` (96 ficheros); registro
+  bloqueado `sprint8-2026-12-26.{md,json}` intacto. Nueva evidencia:
+  `docs/evidence/m22/sprint8-physical-2026-12-26.{md,json}` +
+  `sprint8-physical-2026-12-26/` (logs/JSON `s8c-*`/`s8d-*`).
+- **Fixes de producción** (árbol fijado en dispositivo `$HOME/tn-s8-final`):
+  1. `termux-nix-maint-compat.py` registra `materialized` en el journal al
+     materializar un directorio; `termux-nix-activate` lo trata como no-op
+     seguro en misma generación/caché, conserva `materialized-diverted` al
+     compactar y limpia backups obsoletos en registros de enlace. Corrige la
+     re-colisión repetida de `lib/python3.14` con `__pycache__`.
+  2. `device-candidate-install.sh` respalda el estado exacto de shims del
+     prefijo (`py3compile`, `py3clean`, `dpkg`, `dpkg-query`,
+     `update-alternatives` y `.pre-termux-nix`) en `prefix-shims/` y `--restore`
+     los restituye byte a byte (o retira los ausentes), con fallback
+     conservador para backups antiguos.
+  Tests nuevos en `tests/test_activation.py`, `tests/test_maint_parity.py` y
+  `tests/test_m21_m22_upgrade.py`.
+- **Pruebas locales**: `TMPDIR=/var/tmp python3 -m unittest
+  tests.test_m21_m22_upgrade tests.test_maint_parity tests.test_activation -v`
+  → **136 tests OK** (293.704 s); `bash -n`, `py_compile` y `git diff
+  --check` OK.
+- **Pasada física final**:
+  - Upgrade producción `device-candidate-install.sh $HOME/tn-s8-final` rc=0:
+    backup `…20261226T075552Z`, candidato
+    `nk50sd34…-termux-nix-671.…candidate.20261226T075552Z`, perfil
+    `default-3-link -> xyqjfh…-profile`, manifiesto payload 12 entradas
+    `e3f83701…`, `nix/bin` vivo coincide con la fuente fijada
+    (`termux-nix` `a3c9c2f3…`, activate `b5abecfe…`, maint-compat
+    `060c257e…`); workaround legacy `pkg remove --force` + `pkg install`
+    ejercitado; `maintenance.migrated` presente, log postinst `ok`, pendientes
+    solo cabecera; `problems=[]`.
+  - Reconciliación `materialized` → `materialized-diverted` → `relink` y
+    `lib/python3.14` final symlink; dos activaciones idempotentes rc=0 con
+    journal 3805 líneas/sha `d3e7464a…` y perfil sin cambios; caché
+    `noop_safe=true`.
+  - Python `ssl/ctypes/sqlite3` OK; `pkg run python3` OK; `pkg rollback`
+    rc=0 devuelve perfil `default-1-link -> 7hhnsb48…`, hashes M21
+    `b5ca4126…`/`b6df36f3…`, `activate` M21 rc=0.
+  - Restauración M21 `--restore` rc=0 con shims restaurados; segunda pasada
+    `s8d` (backup `…20261226T075741Z`) y operación real
+    `pkg install cowsay` (rc=0, ejecuta), `pkg remove cowsay` (rc=0, 1
+    eliminado/111 conservados), dos activaciones idempotentes posteriores
+    (journal 4817 líneas/sha `703d0cb0…`, caché `noop_safe=true`,
+    `problems=[]`).
+  - Restauración final rc=0: línea base M21 equivalente (perfil/109
+    elementos/`profile_json_sha256` `bba31da1…`, hashes M21, shims
+    `py3compile`/`py3clean` symlink, `update-alternatives` real, sin
+    journal/caché/marcador/helper), `python3` M21 OK, ~5.2 GiB libres. Única
+    equivalencia: `lib/python3.14` symlink directo al mismo fichero real del
+    store (`realpath` idéntico) en vez de cadena por generación.
+- **Estado final del dispositivo**: línea base M21 limpia restaurada (la
+  instalación M22 estable anterior se sacrificó con autorización para crear la
+  línea base); quedan store paths candidatos y backups en `$HOME`, sin GC ni
+  borrado manual. Candidato validado no es release publicado. **Siguiente**:
+  solo con autorización explícita, evaluar promoción/release del candidato y
+  limpieza normal de candidatos; no tocar `pins/`, `v0.4.0-m22` ni releases.
+
 ## Sprint 8 (2026-12-26, sesión 50): cualificación física M21 → M22 — BLOQUEADA
 
 - **Estado Git**: HEAD sincronizado con `origin/main` =

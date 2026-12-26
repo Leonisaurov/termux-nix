@@ -1,0 +1,22 @@
+logs: /data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z
+PASS nvim_run_version (463ms)
+PASS nvim_shell_version (358ms)
+PASS nvim_functional (468ms)
+PASS nvim_develop (1577ms)
+PASS vim_start (337ms)
+PASS vim_edit (edit+wq)
+PASS openssl_version (298ms)
+PASS openssl_sha256 (321ms)
+PASS pkg_ins_alias (rc=1)
+PASS indep_add (464ms)
+PASS indep_list (210ms)
+PASS indep_remove (443ms)
+PASS indep_rollback (350ms)
+FAIL main_remove_hello rc=1 (7320ms) log=/data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z/main_remove_hello.log
+FAIL main_rollback_hello rc=1 (1261ms) log=/data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z/main_rollback_hello.log
+PASS main_noop (30321ms)
+JOURNAL    15722 /data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z/journal-before.tsv;   15722 /data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z/journal-after-remove.tsv;   15722 /data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z/journal-after-rollback.tsv;   15742 /data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z/journal-after-noop.tsv;   62908 total;
+PASS profile_restored
+PASS existing_c_project (88ms)
+PASS candidate_restored
+RESULT: FAILS=2 (logs=/data/data/com.termux/files/home/termux-nix-validation-20261224T234304Z)

@@ -1,0 +1,11 @@
+fx_fresh_A	0	10919
+fx_noop_A	0	1168
+fx_corrupt_reconcile	0	4286
+fx_cache_absent	0	4313
+fx_delta_B	0	9995
+fx_delta_C	0	9987
+fx_rollback_fault	137	4717
+fx_rollback_resume	0	6542
+real_migrate_cache	0	14586
+real_noop	0	10097
+real_corrupt	0	10080

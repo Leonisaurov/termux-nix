@@ -1,0 +1,23 @@
+logs: /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z
+PASS nvim_run_version (521ms)
+PASS nvim_shell_version (316ms)
+PASS nvim_functional (342ms)
+PASS nvim_develop (616ms)
+PASS vim_start (343ms)
+PASS vim_edit (edit+wq)
+PASS openssl_version (310ms)
+PASS openssl_sha256 (105ms)
+PASS pkg_ins_alias (rc=1)
+PASS indep_add (401ms)
+PASS indep_list (75ms)
+PASS indep_remove (148ms)
+PASS indep_rollback (128ms)
+PASS main_remove_hello (9610ms)
+PASS main_rollback_hello (5797ms)
+PASS main_noop (644ms)
+JOURNAL    15722 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-before.tsv;   15737 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-remove.tsv;   15752 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-rollback.tsv;   15752 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-noop.tsv;   62963 total;
+PASS own_tools_payload
+PASS profile_restored
+PASS existing_c_project (31ms)
+PASS candidate_restored
+RESULT: OK (logs=/data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z)

@@ -133,6 +133,73 @@ if checked == 0:
 PY
 }
 
+PREFIX_SHIM_NAMES=(
+  py3compile py3compile.pre-termux-nix
+  py3clean py3clean.pre-termux-nix
+  dpkg dpkg.pre-termux-nix
+  dpkg-query dpkg-query.pre-termux-nix
+  update-alternatives update-alternatives.pre-termux-nix
+)
+
+restore_prefix_shims() {
+  # Devuelve los shims de mantenimiento al estado exacto guardado en el
+  # backup (o los retira si no existían). Sin prefix-shims (backups antiguos)
+  # aplica la reparación conservadora: retira los shims de mantenimiento si
+  # no había binario previo y conserva update-alternatives del motor M21.
+  local name pub bak stale rec
+  if [ -f "$backup/prefix-shims/manifest.tsv" ]; then
+    while IFS=$'\t' read -r name rec; do
+      [ -n "$name" ] || continue
+      pub=$PREFIX/bin/$name
+      if [ "$rec" = present ]; then
+        tmp=$PREFIX/bin/.$name.restore.$$
+        cp -a "$backup/prefix-shims/$name" "$tmp" \
+          || die "no se pudo preparar $pub desde backup"
+        mv -Tf "$tmp" "$pub" || die "no se pudo restaurar $pub"
+      else
+        rm -f "$pub" 2>/dev/null || die "no se pudo retirar $pub"
+      fi
+    done < "$backup/prefix-shims/manifest.tsv"
+    note "shims del prefijo restaurados desde backup"
+    return 0
+  fi
+  for name in py3compile py3clean dpkg dpkg-query; do
+    pub=$PREFIX/bin/$name
+    bak=$pub.pre-termux-nix
+    if [ -f "$pub" ] && grep -q "termux-nix maint compat shim: $name" "$pub" 2>/dev/null; then
+      if [ -e "$bak" ] || [ -L "$bak" ]; then
+        mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+        note "$name previo restaurado"
+      else
+        rm -f "$pub" 2>/dev/null || die "no se pudo retirar el shim $pub"
+        note "shim $name retirado"
+      fi
+    elif [ -e "$bak" ] || [ -L "$bak" ]; then
+      if [ ! -e "$pub" ] && [ ! -L "$pub" ]; then
+        mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+        note "$name previo restaurado"
+      else
+        stale="$bak.stale.$$"
+        mv -Tf "$bak" "$stale" 2>/dev/null || true
+        note "aviso: $name actual no es el shim; backup previo conservado en $stale"
+      fi
+    fi
+  done
+  pub=$PREFIX/bin/update-alternatives
+  bak=$pub.pre-termux-nix
+  if [ -e "$bak" ] || [ -L "$bak" ]; then
+    if { [ -f "$pub" ] && grep -q "termux-nix update-alternatives" "$pub" 2>/dev/null; } \
+            || { [ ! -e "$pub" ] && [ ! -L "$pub" ]; }; then
+      mv -Tf "$bak" "$pub" || die "no se pudo restaurar $pub"
+      note "update-alternatives previo restaurado"
+    else
+      stale="$bak.stale.$$"
+      mv -Tf "$bak" "$stale" 2>/dev/null || true
+      note "aviso: update-alternatives actual no es el shim; backup previo conservado en $stale"
+    fi
+  fi
+}
+
 if [ "${1:-}" = "--restore" ]; then
   backup=${2:-}
   [ -n "$backup" ] && [ -d "$backup" ] || die "falta BACKUP_DIR"
@@ -167,6 +234,10 @@ if [ "${1:-}" = "--restore" ]; then
       -exec rm -rf -- {} + 2>/dev/null || true
     cp -a "$backup/state/." "$state_dir"/ 2>/dev/null || true
   fi
+  # Restaura exactamente los shims/ficheros previos del prefijo que la
+  # migración de mantenimiento pudo sustituir (py3compile, py3clean, dpkg,
+  # dpkg-query, update-alternatives y sus respaldos .pre-termux-nix).
+  restore_prefix_shims
   # Verificación/fallback de scripts de nix/bin y etc del payload
   # (sync_own_tools debería haberlos restaurado desde el payload del perfil).
   if [ -d "$backup/termux-nix-bin" ]; then
@@ -217,6 +288,18 @@ cp -a "$FLAKE_DIR" "$backup/termux-flake"
 mkdir -p "$backup/termux-nix-etc"
 for f in "$CONF_DIR/catalog-metadata.pub.pem" "$CONF_DIR/essential.txt"; do
   [ -f "$f" ] && cp -a "$f" "$backup/termux-nix-etc/"
+done
+mkdir -p "$backup/prefix-shims"
+: > "$backup/prefix-shims/manifest.tsv"
+for name in "${PREFIX_SHIM_NAMES[@]}"; do
+  p=$PREFIX/bin/$name
+  if [ -e "$p" ] || [ -L "$p" ]; then
+    printf '%s\tpresent\n' "$name" >> "$backup/prefix-shims/manifest.tsv"
+    cp -a "$p" "$backup/prefix-shims/$name" \
+      || die "no se pudo respaldar $p"
+  else
+    printf '%s\tabsent\n' "$name" >> "$backup/prefix-shims/manifest.tsv"
+  fi
 done
 state_dir=$NIX_ROOT/var/lib/termux-nix
 if [ -d "$state_dir" ]; then

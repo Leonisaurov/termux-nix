@@ -1,0 +1,7 @@
+timing: plan 3.474
+timing: maint_pre 3.476
+timing: link 1.714
+timing: maint_post 0.003
+termux-nix-activate: activación registrada en /data/data/com.termux/files/home/termux-nix-sprint6-20261226T055018Z/fixture/activation.tsv (colisiones conservadas: 0)
+timing: compact 1.699
+timing: total 8.660

@@ -1,0 +1,7 @@
+PASS catalog_apps
+PASS editors_metadata
+PASS editors_wrappers
+PASS pkg_protection
+PASS activation
+PASS packaging
+compat-gate: OK (6 checks)

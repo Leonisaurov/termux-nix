@@ -1,0 +1,307 @@
+{
+  "sprint": 8,
+  "date_local": "2026-12-26",
+  "kind": "physical-qualification",
+  "objective": "Cualificar en Android físico el ciclo M21->M22 desde línea base M21 limpia, con rollback y restauración, tras corregir idempotencia de directorios materializados y restauración de shims.",
+  "status": "qualified",
+  "base_commit": "07314f5145b10e637b4737182fc0c9afa9dd6334",
+  "historical_blocked_record_preserved": [
+    "docs/evidence/m22/sprint8-2026-12-26.md",
+    "docs/evidence/m22/sprint8-2026-12-26.json"
+  ],
+  "preserved_device_diagnostics": {
+    "dir": "docs/evidence/m22/sprint8-device-preserved",
+    "files": 96,
+    "size_kib_approx": 688,
+    "description": "Evidencia Sprint 4/5/6 y validaciones candidatas copiada del dispositivo antes de pm clear."
+  },
+  "device": {
+    "model": "SM-G781U",
+    "serial": "RFCNB036HWV",
+    "android": "13",
+    "sdk": 33,
+    "abi": "arm64-v8a",
+    "termux_package": "com.termux",
+    "termux_version_name": "0.119.0-beta.3",
+    "termux_version_code": 1022,
+    "nix_version": "2.36.0",
+    "prefix": "/data/data/com.termux/files/usr",
+    "wipe_authorization": "pm clear com.termux para crear línea base M21 limpia"
+  },
+  "m21_provenance_verified": {
+    "tag": "v0.3.0-m21",
+    "commit": "d1d9f824ea4c56f2227a29b3d15458b072034f9e",
+    "artifact": "bootstrap-aarch64.tar.gz",
+    "artifact_sha256": "d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12",
+    "manifest_sha256": "0c2af4398626a2ad0e2615b61ff45cbd44f69fbe16b7e196f92473e7b6c0ad4b",
+    "manifest_signature_verified": true,
+    "bootstrap_script_sha256": "1056b161c619846cf5f1ee98cc49aaad6a31d9f96d09929017edab4063b7b5ca",
+    "prepare_rc": 0,
+    "install_rc": 0
+  },
+  "clean_m21_baseline": {
+    "profile_link": "default-1-link",
+    "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "profile_elements": 109,
+    "profile_json_sha256": "bba31da1c368084a7521d9db4713d6796062940d06ac1d6bb27f672af939008c",
+    "termux_nix": "/data/data/com.termux/files/usr/nix/store/lj67bmpzxl26whxyp685i3cyzsgzzxqi-termux-nix-671.d1d9f824ea4c",
+    "termux_meta": {
+      "pkg": "termux-nix",
+      "version": "671.d1d9f824ea4c",
+      "arch": "aarch64"
+    },
+    "bin_sha256": {
+      "termux-nix": "b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1",
+      "termux-nix-activate": "b6df36f3f2de2cc9d40cdcd9fda1dbef1e85faa8a4f82ea2cc8cd52514016200",
+      "pkg": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09"
+    },
+    "maintenance_migrated": false,
+    "activation_journal_present": false,
+    "cache_present": false,
+    "payload_sha256_manifest_present": false,
+    "capture": "s8c-m21-baseline.json"
+  },
+  "fixes": {
+    "materialized_dir_idempotency": {
+      "files": [
+        "scripts/termux-nix-maint-compat.py",
+        "scripts/termux-nix-activate",
+        "tests/test_activation.py",
+        "tests/test_maint_parity.py"
+      ],
+      "summary": "El adaptador registra materialized; el motor trata materialized como no-op seguro en misma generación/caché, conserva materialized-diverted al compactar y limpia backups obsoletos en registros de enlace. Corrige re-colisiones repetidas de lib/python3.14 con __pycache__."
+    },
+    "restore_prefix_shims": {
+      "files": [
+        "scripts/device-candidate-install.sh",
+        "tests/test_m21_m22_upgrade.py"
+      ],
+      "summary": "device-candidate-install respalda py3compile/py3clean/dpkg/dpkg-query/update-alternatives y .pre-termux-nix en prefix-shims/ y --restore restituye el estado exacto (o retira los ausentes); fallback conservador para backups antiguos."
+    },
+    "fixed_source_sha256": {
+      "termux-nix": "a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516",
+      "termux-nix-activate": "b5abecfe992f81728fa292445df0a11a56e0a1fc7eefde6d1b32d9728cbaf125",
+      "termux-nix-maint-compat.py": "060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466"
+    }
+  },
+  "physical_runs": {
+    "pass_c_upgrade_and_restore": {
+      "install_rc": 0,
+      "install_log": "s8c-install.log",
+      "backup": "/data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T075552Z",
+      "candidate_store": "/data/data/com.termux/files/usr/nix/store/nk50sd34wfj9l6aaiyivzfc7fij4vqsj-termux-nix-671.d1d9f824ea4c.candidate.20261226T075552Z",
+      "legacy_conflict_workaround": "pkg remove --force termux-nix previo + pkg install candidato (gestor M21 sin plan S1)",
+      "profile_link": "default-3-link",
+      "profile_target": "/data/data/com.termux/files/usr/nix/store/xyqjfhfh4h6zy8wk1k74f1zp39cl8gwm-profile",
+      "payload_manifest_sha256": "e3f8370131e0bf468ae6fbcfe3a1f59ac960b862ff67afba53f47191f9c8ff61",
+      "payload_entries": 12,
+      "live_payload_matches": true,
+      "verification_problems": [],
+      "journal_lines": 3805,
+      "journal_sha256": "d3e7464a81d2b02edaa65dfdeb11cddd20aa55da49bfa7f1c1ebf9ea36b75b64",
+      "journal_kinds": {
+        "altsnap": 1,
+        "collision": 10,
+        "maint-created": 8,
+        "maint-modified": 1,
+        "materialized": 1,
+        "materialized-diverted": 1,
+        "relink": 3781
+      },
+      "py314_final": {
+        "is_symlink": true,
+        "link_target": "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14"
+      },
+      "maintenance_migrated": true,
+      "maintenance_log_all_ok": true,
+      "maintenance_pending_lines": 1,
+      "cache": {
+        "noop_safe": true,
+        "count": 3798
+      },
+      "idempotency": {
+        "runs": 2,
+        "both_rc": 0,
+        "journal_lines_after": 3805,
+        "journal_sha256_after": "d3e7464a81d2b02edaa65dfdeb11cddd20aa55da49bfa7f1c1ebf9ea36b75b64",
+        "profile_unchanged": true
+      },
+      "python_check": "py-ok",
+      "pkg_run_python_check": "pkg-py-ok",
+      "rollback": {
+        "rc": 0,
+        "profile_link": "default-1-link",
+        "termux_nix_sha256": "b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1",
+        "activate_sha256": "b6df36f3f2de2cc9d40cdcd9fda1dbef1e85faa8a4f82ea2cc8cd52514016200",
+        "m21_activate_rc": 0,
+        "journal_compacted": "7597 -> 3795"
+      },
+      "restore": {
+        "rc": 0,
+        "shims_restored_from_backup": true,
+        "profile_link": "default-1-link",
+        "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+        "maintenance_migrated": false,
+        "equivalent_to_baseline_except": [
+          "locks esperados activate.lock/lock.flock",
+          "lib/python3.14 symlink canónico directo al mismo store real"
+        ]
+      },
+      "verification_json": "s8c-m22-verify.json",
+      "baseline_after_restore_json": "s8c-after-restore.json"
+    },
+    "pass_d_package_operation_and_final_restore": {
+      "install_rc": 0,
+      "install_log": "s8d-install.log",
+      "backup": "/data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T075741Z",
+      "candidate_store": "/data/data/com.termux/files/usr/nix/store/mzs8x32i8sihsm12p7jx1w5vk36m8nrj-termux-nix-671.d1d9f824ea4c.candidate.20261226T075741Z",
+      "profile_link": "default-7-link",
+      "profile_target": "/data/data/com.termux/files/usr/nix/store/41r5b4h71akn8dg49nnh06zwxdch7qjb-profile",
+      "payload_manifest_sha256": "6609215f4907738797a87132bf83a084cd12ed226618fac5defa9815ccbaf203",
+      "payload_entries": 12,
+      "live_payload_matches": true,
+      "verification_problems": [],
+      "package_operation": {
+        "install": {
+          "command": "$PREFIX/bin/pkg install cowsay",
+          "rc": 0,
+          "run_output_ok": true,
+          "profile_link": "default-6-link"
+        },
+        "remove": {
+          "command": "$PREFIX/bin/pkg remove cowsay",
+          "rc": 0,
+          "removed_packages": 1,
+          "kept_packages": 111,
+          "command_absent_after": true,
+          "profile_link": "default-7-link"
+        }
+      },
+      "journal_lines": 4817,
+      "journal_sha256": "703d0cb08764cdde2eb422c965aebfb122521f0f67ca8178f3fb757d526efd20",
+      "journal_kinds": {
+        "altsnap": 1,
+        "collision": 20,
+        "maint-modified": 1,
+        "materialized": 1,
+        "materialized-diverted": 1,
+        "relink": 3783,
+        "symlink": 1000,
+        "unlink": 6
+      },
+      "idempotency_after_remove": {
+        "runs": 2,
+        "both_rc": 0,
+        "journal_lines_after": 4817,
+        "journal_sha256_after": "703d0cb08764cdde2eb422c965aebfb122521f0f67ca8178f3fb757d526efd20",
+        "profile_unchanged": true
+      },
+      "maintenance_migrated": true,
+      "maintenance_log_all_ok": true,
+      "maintenance_pending_lines": 1,
+      "cache": {
+        "noop_safe": true,
+        "count": 4792
+      },
+      "verification_json": "s8d-m22-verify.json",
+      "final_restore": {
+        "rc": 0,
+        "shims_restored_from_backup": true,
+        "profile_link": "default-1-link",
+        "profile_target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+        "profile_elements": 109,
+        "profile_json_sha256": "bba31da1c368084a7521d9db4713d6796062940d06ac1d6bb27f672af939008c",
+        "termux_nix_sha256": "b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1",
+        "activate_sha256": "b6df36f3f2de2cc9d40cdcd9fda1dbef1e85faa8a4f82ea2cc8cd52514016200",
+        "pkg_sha256": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09",
+        "maintenance_migrated": false,
+        "journal_present": false,
+        "cache_present": false,
+        "candidate_helper_present": false,
+        "prefix_shims": {
+          "py3compile": "symlink -> default-1-link generation",
+          "py3clean": "symlink -> default-1-link generation",
+          "update-alternatives": "binary sha256 dbe1664eecfb98e11d9f84d7c0e7d1cf0e38411251c3e7fd5df64a2b44130a21",
+          "dpkg": "absent",
+          "dpkg-query": "absent",
+          "pre_termux_nix_files": "absent"
+        },
+        "lib_python3_14": {
+          "symlink": "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14",
+          "equivalent_realpath_to_baseline": true
+        },
+        "python_check": "m21-py-ok",
+        "free_space_gib_approx": 5.2,
+        "capture": "s8d-after-restore.json"
+      }
+    }
+  },
+  "host_tests": {
+    "command": "TMPDIR=/var/tmp python3 -m unittest tests.test_m21_m22_upgrade tests.test_maint_parity tests.test_activation -v",
+    "result": "136 tests OK",
+    "duration_seconds": 293.704,
+    "static_checks": [
+      "bash -n scripts/device-candidate-install.sh scripts/termux-nix-activate scripts/termux-nix",
+      "python3 -m py_compile scripts/termux-nix-maint-compat.py tests/test_activation.py tests/test_m21_m22_upgrade.py tests/test_maint_parity.py",
+      "git diff --check"
+    ]
+  },
+  "acceptance_criteria": {
+    "physical_clean_m21_baseline": "pass",
+    "production_upgrade_and_payload_identity": "pass",
+    "legacy_conflict_workaround": "pass",
+    "maintenance_migration_and_journal_reconciliation": "pass",
+    "idempotency_repeated_activation": "pass",
+    "real_pkg_install_run_remove": "pass",
+    "supported_rollback_to_m21": "pass",
+    "documented_restore_and_prefix_shims": "pass",
+    "final_profile_state_engine_filesystem_consistency": "pass_with_canonical_symlink_equivalence",
+    "preserved_prior_evidence_and_blocked_record": "pass"
+  },
+  "not_done": [
+    "no se promovió M22",
+    "no se modificaron pins/, tags, releases, v0.4.0-m22 ni artefactos estables",
+    "no se reconstruyó Nix/LLVM/bootstrap/catálogo",
+    "no se ejecutó GC ni se borraron manualmente store paths candidatos o backups",
+    "no se publicó release del candidato"
+  ],
+  "limitations": [
+    "Candidato validado desde árbol de trabajo fijado tn-s8-final; no es release publicado.",
+    "El teléfono queda en línea base M21 limpia restaurada; la instalación M22 estable anterior se sacrificó con autorización para esta cualificación.",
+    "Quedan store paths candidatos y backups en $HOME sin GC.",
+    "Tras --restore, $PREFIX/lib/python3.14 apunta directamente al mismo fichero real del store que la cadena por generación (equivalente por realpath, no byte-idéntico como texto)."
+  ],
+  "evidence_files": {
+    "final_pass_dir": "docs/evidence/m22/sprint8-physical-2026-12-26",
+    "logs": [
+      "s8c-install.log",
+      "s8c-act-1.log",
+      "s8c-act-2.log",
+      "s8c-pkg-install.log",
+      "s8c-rollback.log",
+      "s8c-m21-act.log",
+      "s8c-restore.log",
+      "s8c-m21-prepare.log",
+      "s8c-m21-install.log",
+      "s8d-install.log",
+      "s8d-pkg-install.log",
+      "s8d-pkg-remove.log",
+      "s8d-act-1.log",
+      "s8d-act-2.log",
+      "s8d-restore.log"
+    ],
+    "json": [
+      "s8c-m21-baseline.json",
+      "s8c-m22-verify.json",
+      "s8c-after-restore.json",
+      "m21-baseline-clean2.json",
+      "s8b-m22-verify.json",
+      "s8d-m22-verify.json",
+      "s8d-after-restore.json"
+    ],
+    "scripts": [
+      "s8_capture.py",
+      "s8_verify_m22.py"
+    ]
+  }
+}

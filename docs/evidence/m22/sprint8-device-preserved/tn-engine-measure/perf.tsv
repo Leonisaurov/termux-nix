@@ -1,0 +1,5 @@
+nix_remove	rc=0	97632ms
+engine_remove	rc=0	37931ms
+nix_rollback	rc=0	30254ms
+engine_rollback	rc=0	29220ms
+engine_noop	rc=0	4982ms

@@ -246,9 +246,11 @@ class MaintParityTests(unittest.TestCase):
         (storetree / "pub.py").write_text("x = 1\n")
         (storetree / "__pycache__").mkdir()
         (self.prefix / "lib" / "python3.14").mkdir(parents=True)
-        (self.prefix / "lib" / "python3.14" / "site-packages").symlink_to(
-            storetree)
+        sp_link = self.prefix / "lib" / "python3.14" / "site-packages"
+        sp_link.symlink_to(storetree)
         (self.prefix / "bin" / "python3.14").symlink_to(sys.executable)
+        journal = self.state / "activation.tsv"
+        journal.write_text("kind\tpath\tsource\tsha256\tbackup\n")
         r = self.run_helper("py3compile", "-p", "pkg1", pkgdir=pkg)
         self.assertEqual(r.returncode, 0, r.stderr)
         sp = self.prefix / "lib" / "python3.14" / "site-packages"
@@ -257,6 +259,11 @@ class MaintParityTests(unittest.TestCase):
         pycs = list((sp / "__pycache__").glob("pub.*.pyc"))
         self.assertTrue(pycs, r.stderr)
         self.assertFalse(list(storetree.rglob("*.pyc")))
+        # El journal debe reflejar la materialización para que el motor no
+        # la vea como deriva permanente y la trate como no-op idempotente.
+        self.assertIn(
+            f"materialized\t{sp}\t{storetree}\t-\t-",
+            journal.read_text().splitlines())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,5 @@
+   15722 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-before.tsv
+   15737 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-remove.tsv
+   15752 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-rollback.tsv
+   15752 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-noop.tsv
+   62963 total

@@ -287,6 +287,30 @@ def under_store_lexical(path: str) -> bool:
     return False
 
 
+def _journal_materialized(path: str, source: str) -> None:
+    """Registra en el journal que ``path`` pasó de symlink a dir real.
+
+    El motor de activación usa el estado ``materialized`` para no perder el
+    contenido local (p. ej. ``__pycache__``) y para tratar el directorio como
+    un no-op en la misma generación. Si el journal no existe (fuera de una
+    activación) no se crea: no hay estado gestionado que reconciliar.
+    """
+    journal = os.environ.get("TERMUX_NIX_JOURNAL") or os.path.join(
+        state_dir(), "activation.tsv")
+    if not os.path.isfile(journal):
+        return
+    line = "materialized\t%s\t%s\t-\t-\n" % (path, source)
+    try:
+        with open(journal, "a", encoding="utf-8") as fh:
+            fh.write(line)
+            fh.flush()
+    except OSError as exc:
+        log_event("journal-materialized-error", "",
+                  "%s\t%s" % (path, exc))
+        raise OSError("no se pudo registrar directorio materializado en el "
+                      "journal: %s" % path)
+
+
 def ensure_prefix_dir(path: str, prog: str) -> None:
     """Crea ``path`` bajo $PREFIX como directorio real y escribible.
 
@@ -312,6 +336,7 @@ def ensure_prefix_dir(path: str, prog: str) -> None:
         cur = os.path.join(cur, comp)
         if os.path.islink(cur):
             if os.path.isdir(cur):
+                source = os.readlink(cur)
                 tmp = "%s.termux-nix-tmp.%d" % (cur, os.getpid())
                 if os.path.lexists(tmp):
                     shutil.rmtree(tmp, ignore_errors=True)
@@ -323,6 +348,7 @@ def ensure_prefix_dir(path: str, prog: str) -> None:
                         pass
                 os.unlink(cur)
                 os.rename(tmp, cur)
+                _journal_materialized(cur, source)
             else:
                 os.unlink(cur)
                 os.mkdir(cur)

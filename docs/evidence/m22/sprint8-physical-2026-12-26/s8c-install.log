@@ -1,0 +1,5 @@
+candidate-install: backup en /data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T075552Z
+candidate-install: payload termux-nix: /data/data/com.termux/files/usr/nix/store/nk50sd34wfj9l6aaiyivzfc7fij4vqsj-termux-nix-671.d1d9f824ea4c.candidate.20261226T075552Z (671.d1d9f824ea4c.candidate.20261226T075552Z)
+candidate-install: gestor anterior sin plan S1: retirando termux-nix previo con pkg remove
+candidate-install: candidato instalado; backup=/data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T075552Z payload=/data/data/com.termux/files/usr/nix/store/nk50sd34wfj9l6aaiyivzfc7fij4vqsj-termux-nix-671.d1d9f824ea4c.candidate.20261226T075552Z
+candidate-install: restaurar: device-candidate-install.sh --restore /data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T075552Z

@@ -1,0 +1,7 @@
+removing 'flake:termux#packages.aarch64-android.hello'
+removed 1 packages, kept 156 packages
+warning: skipping dangling symlink '/data/data/com.termux/files/usr/tmp/nix-8462-1608426591/bin/dlltool'
+warning: skipping dangling symlink '/data/data/com.termux/files/usr/tmp/nix-8462-1608426591/bin/dwp'
+warning: skipping dangling symlink '/data/data/com.termux/files/usr/tmp/nix-8462-1608426591/bin/readtapi'
+warning: skipping dangling symlink '/data/data/com.termux/files/usr/tmp/nix-8462-1608426591/bin/windres'
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 8)

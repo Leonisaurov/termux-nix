@@ -1,0 +1,5 @@
+Name:               hello
+Flake attribute:    packages.aarch64-android.hello
+Original flake URL: flake:termux
+Locked flake URL:   path:/data/data/com.termux/files/usr/nix/etc/termux-flake?lastModified=1798182994&narHash=sha256-cwKzK0WnPDKvqu5GkZUOUgOpyWeDxTRH8eZS9lfI6Eo%3D
+Store paths:        /data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64

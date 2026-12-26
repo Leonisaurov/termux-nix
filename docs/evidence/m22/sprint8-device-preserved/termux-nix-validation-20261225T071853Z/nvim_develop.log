@@ -1,0 +1,9 @@
+warning: creating lock file "/data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/nvim-dev/flake.lock": 
+• Added input 'nixpkgs':
+    follows 'termux'
+• Added input 'termux':
+    'path:/data/data/com.termux/files/usr/nix/etc/termux-flake?lastModified=1798182994&narHash=sha256-cwKzK0WnPDKvqu5GkZUOUgOpyWeDxTRH8eZS9lfI6Eo%3D' (2026-12-25)
+NVIM v0.13.0
+Build type: Release
+LuaJIT 2.1.1795877850
+Run "nvim -V1 -v" for more info

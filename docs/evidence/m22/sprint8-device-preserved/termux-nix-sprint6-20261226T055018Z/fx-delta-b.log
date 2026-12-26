@@ -1,0 +1,9 @@
+timing: plan 1.760
+timing: delta_scan 1.763
+timing: maint_pre 0.008
+timing: unlink 1.680
+timing: link 1.683
+timing: maint_post 0.005
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/termux-nix-sprint6-20261226T055018Z/fixture/activation.tsv (colisiones conservadas: 0)
+timing: compact 1.715
+timing: total 8.730

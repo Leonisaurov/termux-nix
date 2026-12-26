@@ -1,0 +1,4 @@
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/bin/py3clean
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/bin/py3compile
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 7597 -> 3795 entradas

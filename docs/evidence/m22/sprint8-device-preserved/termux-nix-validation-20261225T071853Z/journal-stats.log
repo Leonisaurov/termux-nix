@@ -1,0 +1,45 @@
+== before ==
+  15722 5121989 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-before.tsv
+== after remove ==
+  15737 5124604 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-remove.tsv
+== after rollback ==
+  15752 5127311 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-rollback.tsv
+== after noop ==
+  15752 5127311 /data/data/com.termux/files/home/termux-nix-validation-20261225T071853Z/journal-after-noop.tsv
+-- kinds before --
+  14443 relink
+   1238 maint-created
+     21 dir
+     10 conffile-new
+      8 collision
+      1 kind
+      1 altsnap
+-- kinds after-remove --
+  14445 relink
+   1238 maint-created
+     21 dir
+     16 collision
+     10 conffile-new
+      4 unlink
+      2 kind
+      1 altsnap
+-- kinds after-rollback --
+  14447 relink
+   1238 maint-created
+     24 collision
+     21 dir
+     10 conffile-new
+      4 unlink
+      4 symlink
+      3 kind
+      1 altsnap
+-- kinds after-noop --
+  14447 relink
+   1238 maint-created
+     24 collision
+     21 dir
+     10 conffile-new
+      4 unlink
+      4 symlink
+      3 kind
+      1 altsnap

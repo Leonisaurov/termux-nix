@@ -809,6 +809,7 @@ def parse_journal_state(journal, prefix):
         if kind in (b'symlink', b'relink', b'present'):
             state[rel] = 'link'
             srcs[rel] = src
+            bks.pop(rel, None)
         elif kind == b'replaced':
             state[rel] = 'link'
             srcs[rel] = src
@@ -928,6 +929,16 @@ def mode_link_delta(argv):
             if st == 'materialized':
                 target = prefix + '/' + rel
                 old_src = srcs.get(rel, '')
+                # Misma generación: el dir real materializado sigue siendo
+                # válido; no se desvía ni se recrea el enlace en cada
+                # activación (p. ej. lib/python3.14 con __pycache__).
+                if (upgrade_from
+                        and (upgrade_from == generation
+                             or os.path.realpath(upgrade_from)
+                             == os.path.realpath(generation))
+                        and os.path.isdir(target)
+                        and not os.path.islink(target)):
+                    continue
                 divert = backup_dir + '/materialized-diverted/' + rel
                 d = os.path.dirname(divert)
                 if d:
@@ -2140,16 +2151,22 @@ def mode_compact(argv):
             return 0
         last = {}
         rels = {}
+        kinds = {}
+        last_div = {}
         for i in range(1, lines):
             line = content[i]
             if line == header:
                 continue
             idx = line.find(b'\t')
+            kind = line[:idx] if idx >= 0 else line
             rest = line[idx + 1:] if idx >= 0 else line
             idx2 = rest.find(b'\t')
             rel = rest[:idx2] if idx2 >= 0 else rest
             rels[i] = rel
+            kinds[i] = kind
             last[rel] = i
+            if kind == b'materialized-diverted':
+                last_div[rel] = i
         uniq = len(last)
         if uniq <= 0 or lines <= uniq + 1000:
             return 0
@@ -2159,7 +2176,9 @@ def mode_compact(argv):
                 line = content[i]
                 if line == header:
                     continue
-                if last.get(rels[i]) == i:
+                if last.get(rels[i]) == i or (
+                        kinds.get(i) == b'materialized-diverted'
+                        and last_div.get(rels[i]) == i):
                     out.write(line + b'\n')
         os.replace(tmp, journal)
         note_s('journal compactado: %d -> %d entradas' % (lines, uniq))
@@ -2479,6 +2498,13 @@ def _cache_noop_safe(journal, mapping, prefix, generation, store,
         st = info[0] if info else None
         source = generation + '/' + rel
         src_ok = os.path.exists(source)
+        if st == 'materialized':
+            # Directorio materializado localmente (p. ej. lib/python3.14 con
+            # __pycache__): se conserva como no-op mientras siga siendo un
+            # directorio real, no un symlink.
+            if os.path.islink(target) or not os.path.isdir(target):
+                return False
+            continue
         if st == 'collision':
             if not os.path.lexists(target):
                 return False
@@ -4452,8 +4478,8 @@ activate() {
 # apply_delta y --rollback (ambos aplican la última operación por path).
 compact_journal() {
     local lines uniq tmp i path
-    local -a content=() paths=()
-    local -A last=()
+    local -a content=() paths=() kinds=()
+    local -A last=() last_div=()
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ -f "$JOURNAL" ] || return 0
     # Fast path en Python cuando hay PY_HELPER (mismo resultado que el bucle
@@ -4474,9 +4500,12 @@ compact_journal() {
     [ "${content[0]}" = "$header" ] || return 0
     for ((i = 1; i < lines; i++)); do
         [ "${content[$i]}" = "$header" ] && continue
+        kinds[i]=${content[$i]%%$'\t'*}
         path=${content[$i]#*$'\t'}
         paths[i]=${path%%$'\t'*}
         last[${paths[$i]}]=$i
+        [ "${kinds[i]}" = materialized-diverted ] \
+            && last_div[${paths[$i]}]=$i
     done
     uniq=${#last[@]}
     # Compactar solo si hay redundancia real: un delta re-registra el
@@ -4488,7 +4517,11 @@ compact_journal() {
     printf '%s\n' "$header" > "$tmp" || return 0
     for ((i = 1; i < lines; i++)); do
         [ "${content[$i]}" = "$header" ] && continue
-        [ "${last[${paths[$i]}]}" = "$i" ] && printf '%s\n' "${content[$i]}" >> "$tmp"
+        if [ "${last[${paths[$i]}]}" = "$i" ] \
+                || { [ "${kinds[i]}" = materialized-diverted ] \
+                    && [ "${last_div[${paths[$i]}]}" = "$i" ]; }; then
+            printf '%s\n' "${content[$i]}" >> "$tmp"
+        fi
     done
     [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
     mv "$tmp" "$JOURNAL"
@@ -4546,6 +4579,10 @@ delta_link_one() { # source rel
         return 0
     fi
     if [ "${a_state[$rel]:-}" = materialized ]; then
+        if [ -n "$UPGRADE_FROM" ] && [ "$UPGRADE_FROM" -ef "$GENERATION" ] \
+                && [ -d "$target" ] && [ ! -L "$target" ]; then
+            return 0
+        fi
         divert=$BACKUP_DIR/materialized-diverted/$rel
         mkdir -p "$(dirname "$divert")"
         record materialized-diverted "$target" "${a_source[$rel]}" - "$divert"
@@ -4642,7 +4679,11 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
         while IFS=$TAB read -r kind path source sha backup; do
             rel=${path#"$PREFIX"/}
             case "$kind" in
-                symlink|relink|present) a_state[$rel]='link'; a_source[$rel]=$source ;;
+                symlink|relink|present)
+                    a_state[$rel]='link'
+                    a_source[$rel]=$source
+                    unset 'a_backup[$rel]'
+                    ;;
                 replaced)
                     a_state[$rel]='link'
                     a_source[$rel]=$source
@@ -6142,6 +6183,7 @@ try:
             if kind in (b'symlink', b'relink', b'present'):
                 state[rel] = b'link'
                 srcs[rel] = src
+                bks.pop(rel, None)
             elif kind == b'replaced':
                 state[rel] = b'link'
                 srcs[rel] = src
@@ -6285,6 +6327,12 @@ try:
                 if not target_matches(cur, source, canon, sreal, canon_store):
                     fail()
             elif os.path.islink(target):
+                fail()
+            continue
+        if state.get(rel) == b'materialized':
+            # Directorio local materializado (bytecode en $PREFIX): no-op si
+            # sigue siendo un directorio real.
+            if os.path.islink(target) or not os.path.isdir(target):
                 fail()
             continue
         if state.get(rel) != b'link' or not src_matches(

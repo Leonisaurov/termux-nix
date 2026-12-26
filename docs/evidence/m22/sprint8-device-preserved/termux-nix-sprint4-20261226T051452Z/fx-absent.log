@@ -1,0 +1,4 @@
+timing: noop_check 1.014
+timing: total 1.014
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/termux-nix-sprint4-20261226T051452Z/fixture/activation.tsv (colisiones conservadas: 0)
+termux-nix-activate: aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento

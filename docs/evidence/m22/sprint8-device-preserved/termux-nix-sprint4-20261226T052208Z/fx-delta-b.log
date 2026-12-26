@@ -1,0 +1,10 @@
+termux-nix-activate: aviso: falta termux-nix-maint-compat.py; sin adaptador nativo de mantenimiento
+timing: plan 1.680
+timing: delta_scan 1.683
+timing: maint_pre 0.007
+timing: unlink 1.627
+timing: link 1.663
+timing: maint_post 0.004
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/home/termux-nix-sprint4-20261226T052208Z/fixture/activation.tsv (colisiones conservadas: 0)
+timing: compact 1.624
+timing: total 8.466

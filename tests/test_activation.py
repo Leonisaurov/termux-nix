@@ -404,6 +404,67 @@ class NoopFastPathTests(ActivationBase):
                              "--on-collision", "keep", env=self.timed())
         self.assertNotIn("timing: noop_check", r2.stderr)
 
+    def test_materialized_dir_es_noop_idempotente_y_cache_valida(self):
+        # Caso físico real: py3compile materializa lib/python3.14 (dir real
+        # con __pycache__) y lo registra como materialized. La activación de
+        # la misma generación debe ser no-op y reconstruir caché válida.
+        pkg = self.store / "pypkg"
+        (pkg / "lib" / "py").mkdir(parents=True)
+        (pkg / "lib" / "py" / "mod.py").write_text("x = 1\n")
+        gen = self.store / "abc-pkg"
+        (gen / "bin").mkdir(parents=True)
+        (gen / "bin/other").write_text("o")
+        (gen / "lib").mkdir(parents=True)
+        (gen / "lib/py").symlink_to(pkg / "lib" / "py")
+        self.run_engine(gen)
+        real = self.prefix / "lib" / "py"
+        self.assertTrue(real.is_symlink())
+        real.unlink()
+        import shutil
+        shutil.copytree(pkg / "lib" / "py", real)
+        (real / "__pycache__").mkdir()
+        (real / "__pycache__" / "mod.pyc").write_text("pyc")
+        with self.journal.open("a", encoding="utf-8") as fh:
+            fh.write(f"materialized\t{real}\t{pkg}/lib/py\t-\t-\n")
+        before = self.journal.read_text(encoding="utf-8")
+        # Reparar un enlace obliga a salir del fast path y reconstruir caché.
+        (self.prefix / "bin/other").unlink()
+        self.run_engine(gen, "--upgrade-from", str(gen))
+        self.assertTrue((self.prefix / "bin/other").is_symlink())
+        self.assertTrue((real / "__pycache__" / "mod.pyc").exists())
+        cache = self.base / "activate-cache" / "meta.json"
+        if not cache.exists():
+            cache = self.journal.parent / "activate-cache" / "meta.json"
+        self.assertTrue(cache.exists(), "no se reconstruyó la caché")
+        import json
+        meta = json.loads(cache.read_text())
+        self.assertTrue(meta.get("noop_safe"))
+        journal_after = self.journal.read_text(encoding="utf-8")
+        self.assertTrue(journal_after.startswith(before))
+        r = self.run_engine(gen, "--upgrade-from", str(gen), env=self.timed())
+        self.assertIn("timing: noop_check", r.stderr)
+        self.assertEqual(self.journal.read_text(encoding="utf-8"),
+                         journal_after)
+
+    def test_compact_journal_preserva_materialized_diverted(self):
+        header = "kind\tpath\tsource\tsha256\tbackup"
+        gen_a = self.generation("aaa-a", {"bin/tool": "a"})
+        self.run_engine(gen_a)
+        target = f"{self.prefix}/lib/py"
+        divert = f"{self.prefix}/nix/var/lib/termux-nix/activation.backup/x/lib/py"
+        with self.journal.open("a", encoding="utf-8") as fh:
+            fh.write(f"materialized-diverted\t{target}\t{gen_a}/lib/py\t-\t{divert}\n")
+            fh.write(f"relink\t{target}\t{gen_a}/lib/py\t-\t{gen_a}/lib/py\n")
+            for _ in range(1600):
+                fh.write(header + "\n")
+                fh.write(f"present\t{self.prefix}/bin/tool\t{gen_a}/bin/tool\t-\t-\n")
+        gen_b = self.generation("bbb-b", {"bin/tool": "b"})
+        self.run_engine(gen_b, "--upgrade-from", str(gen_a))
+        lines = self.journal.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines[0], header)
+        self.assertTrue(any(l.startswith("materialized-diverted\t")
+                            for l in lines), "se perdió materialized-diverted")
+
     def test_compact_journal_preserva_cabecera_con_headers_repetidos(self):
         # Regresión real (AVD): cada delta añade su cabecera; al compactar,
         # tratar la cabecera como una entrada más dejaba una línea de datos
