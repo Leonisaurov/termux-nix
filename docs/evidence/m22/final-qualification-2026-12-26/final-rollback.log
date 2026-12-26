@@ -1,0 +1,14 @@
+=== rollback 1 from default-5-link
+switching profile from version 5 to 4
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+rollback_1 rc=0 target=default-4-link resolved=/data/data/com.termux/files/usr/nix/store/44374ciq7ng9kbshivi6pkblyisq8j7b-profile
+=== rollback 2 from default-4-link
+switching profile from version 4 to 3
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 5845 -> 5810 entradas
+rollback_2 rc=0 target=default-3-link resolved=/data/data/com.termux/files/usr/nix/store/hm0s0smyraml13dc2zqbzafk2sp0gx73-profile
+=== rollback 3 from default-3-link
+switching profile from version 3 to 1
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 5822 -> 5815 entradas
+rollback_3 rc=0 target=default-1-link resolved=/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment

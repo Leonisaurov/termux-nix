@@ -1,0 +1,4 @@
+termux-nix-bootstrap: sha256 verificado: d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12
+termux-nix-bootstrap: firma del manifiesto verificada
+termux-nix-bootstrap: sha256 del manifiesto verificado: d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12
+termux-nix-bootstrap: bootstrap preparado en /data/data/com.termux/files/usr-n (sha256 d39274cfead2f6ebcd7bcb247138eb8a010945aa9bf5baa3dcf793c1ce9b6c12)

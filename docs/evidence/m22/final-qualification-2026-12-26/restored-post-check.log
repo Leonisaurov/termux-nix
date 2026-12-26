@@ -1,0 +1,31 @@
+nix (Nix) 2.36.0
+restored-nix-ok
+py-ok OpenSSL 4.1.1 1 Dec 2026 3.55.0
+pkg-py-ok-after-restore
+libblake3
+nix
+attr
+bash
+bc
+bba31da1c368084a7521d9db4713d6796062940d06ac1d6bb27f672af939008c  -
+total 23
+drwxr-xr-x. 3 u0_a780 u0_a780 3488 Dec 26 04:01 .
+drwxr-xr-x. 3 u0_a780 u0_a780 3488 Dec 21 14:53 ..
+-rw-------. 1 u0_a780 u0_a780    0 Dec 26 04:11 activate.lock
+-rw-------. 1 u0_a780 u0_a780  245 Dec 26 04:01 bootstrap-swap.tsv
+drwxr-xr-x. 2 u0_a780 u0_a780 3488 Dec 21 14:53 failsafe
+-rw-------. 1 u0_a780 u0_a780    0 Dec 26 04:11 lock.flock
+-rw-r--r--. 1 u0_a780 u0_a780    4 Dec 21 14:53 manager
+-rwxr-xr-x. 1 u0_a780 u0_a780 1657 Dec 26 04:01 rescue-swap
+/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14
++ /data/data/com.termux/files/usr/bin/nix --version
++ /data/data/com.termux/files/usr/bin/nix --extra-experimental-features 'nix-command flakes' eval --raw --expr 'builtins.concatStringsSep "-" [ "restored" "nix" "ok" ]'
++ echo
++ /data/data/com.termux/files/usr/bin/python3 -c 'import ssl, ctypes, sqlite3; print("py-ok", ssl.OPENSSL_VERSION, sqlite3.sqlite_version)'
++ /data/data/com.termux/files/usr/bin/pkg run python3 -c 'print("pkg-py-ok-after-restore")'
++ /data/data/com.termux/files/usr/bin/pkg list
++ head -5
++ /data/data/com.termux/files/usr/bin/nix profile list --profile /data/data/com.termux/files/usr/nix/var/nix/profiles/default --json
++ sha256sum
++ ls -la /data/data/com.termux/files/usr/nix/var/lib/termux-nix
++ readlink /data/data/com.termux/files/usr/lib/python3.14

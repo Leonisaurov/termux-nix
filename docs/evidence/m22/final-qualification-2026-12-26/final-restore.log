@@ -1,0 +1,2 @@
+candidate-install: shims del prefijo restaurados desde backup
+candidate-install: restaurado /data/data/com.termux/files/home/termux-nix-candidate-backup-20261226T101118Z

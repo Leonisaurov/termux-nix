@@ -1,0 +1,16 @@
+nix (Nix) 2.36.0
+nix-ok
+py-ok OpenSSL 4.1.1 1 Dec 2026 3.55.0
+pkg-py-ok
+libblake3
+nix
+attr
+bash
+bc
++ /data/data/com.termux/files/usr/bin/nix --version
++ /data/data/com.termux/files/usr/bin/nix --extra-experimental-features 'nix-command flakes' eval --raw --expr 'builtins.concatStringsSep "-" [ "nix" "ok" ]'
++ echo
++ /data/data/com.termux/files/usr/bin/python3 -c 'import ssl, ctypes, sqlite3; print("py-ok", ssl.OPENSSL_VERSION, sqlite3.sqlite_version)'
++ /data/data/com.termux/files/usr/bin/pkg run python3 -c 'import ssl, ctypes, sqlite3; print("pkg-py-ok")'
++ /data/data/com.termux/files/usr/bin/pkg list
++ head -5

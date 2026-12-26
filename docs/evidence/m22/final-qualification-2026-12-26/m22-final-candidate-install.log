@@ -1,0 +1,66 @@
+removing 'termux-nix'
+removed 1 packages, kept 108 packages
+termux-nix-activate: mantenimiento: preinst de cd9yjj5874i6w5c22l8xk2pgcg5p2xs5-termux-termux-tools-1.46.0+really1.45.0-1-aarch64 (install)
+termux-nix-activate: mantenimiento: postinst de g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64 (configure)
+
+== Note: pip is now separate from python ==
+To install, enter the following command:
+   pkg install python-pip
+
+Traceback (most recent call last):
+  File "/data/data/com.termux/files/usr/bin/py3compile", line 323, in <module>
+    main()
+    ~~~~^^
+  File "/data/data/com.termux/files/usr/bin/py3compile", line 284, in main
+    pkg_files = tuple(dpf.from_package(options.package))
+  File "/data/data/com.termux/files/usr/lib/python3.14/debpython/files.py", line 64, in from_package
+    process = Popen((package_manager, package_manager_list_argument, package_name), stdout=PIPE,
+                         stderr=PIPE, env=env)
+  File "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14/subprocess.py", line 1039, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/lib/python3.14/subprocess.py", line 1988, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: '/data/data/com.termux/files/usr/bin/dpkg'
+termux-nix-activate: mantenimiento: postinst de sb96fa1gfyv4y6v7j211y9kkwcaiilky-termux-util-linux-2.42.4-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de v9fp1zn7cl04hlxhs7kzg6nslb3adyfr-termux-less-710-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64 (configure)
+termux-exec.postinst: Start
+termux-exec.postinst: Setting primary Termux '$LD_PRELOAD' library
+termux-exec.postinst: android_build_version_sdk: '33'
+termux-exec: Setting primary Termux '$LD_PRELOAD' library in 'libtermux-exec-ld-preload.so' to '/data/data/com.termux/files/usr/lib/libtermux-exec-direct-ld-preload.so'
+termux-exec.postinst: End
+termux-nix-activate: mantenimiento: postinst de xa9dmhkbzd7qlkqki688h8wh6i93hvjw-termux-mandoc-1.14.6-8-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de xshpy9zb2kgk9r62vyvr4h0ycmaj5rrs-termux-nano-9.4-aarch64 (configure)
+termux-nix-activate: activación registrada en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 4)
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/lib/libtermux-exec-ld-preload.so
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: journal compactado: 7580 -> 3794 entradas
+termux-nix: re-activando con el motor actualizado (enlaces obsoletos del store)
+termux-nix-activate: py3compile previo conservado en /data/data/com.termux/files/usr/bin/py3compile.pre-termux-nix
+termux-nix-activate: py3clean previo conservado en /data/data/com.termux/files/usr/bin/py3clean.pre-termux-nix
+termux-nix-activate: mantenimiento M21: scripts compatibles marcados pendientes para reintento idempotente
+termux-nix-activate: mantenimiento pendiente: reintento de postinst de s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64 (configure)
+
+== Note: pip is now separate from python ==
+To install, enter the following command:
+   pkg install python-pip
+
+termux-nix-activate: mantenimiento pendiente: reintento de postinst de v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64 (configure)
+termux-nix-activate: mantenimiento: postinst de v9qicic6siqq8p17626848c5g469dlzp-termux-termux-exec-1_2.5.0-1-aarch64 (configure)
+termux-exec.postinst: Start
+termux-exec.postinst: Setting primary Termux '$LD_PRELOAD' library
+termux-exec.postinst: android_build_version_sdk: '33'
+termux-exec: Setting primary Termux '$LD_PRELOAD' library in 'libtermux-exec-ld-preload.so' to '/data/data/com.termux/files/usr/lib/libtermux-exec-direct-ld-preload.so'
+termux-exec.postinst: End
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 5)
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 0)

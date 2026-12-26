@@ -1,0 +1,6 @@
+termux-nix-bootstrap: intercambiando /data/data/com.termux/files/usr <-> /data/data/com.termux/files/usr-n
+bash-ok
+nix (Nix) 2.36.0
+termux-nix-bootstrap: perfil por defecto de Nix: /data/data/com.termux/files/home/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+termux-nix-bootstrap: bootstrap instalado: /data/data/com.termux/files/usr usa el prefijo nuevo
+termux-nix-bootstrap: el anterior está en /data/data/com.termux/files/usr-n; para volver: termux-nix-bootstrap rollback
