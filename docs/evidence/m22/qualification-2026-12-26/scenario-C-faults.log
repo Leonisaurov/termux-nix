@@ -1,0 +1,11 @@
+__RC__=0
+test_fallo_antes_de_instalar_payload_no_muta_estado (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_antes_de_instalar_payload_no_muta_estado) ... ok
+test_fallo_durante_activacion_tras_migracion_se_recupera (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_durante_activacion_tras_migracion_se_recupera) ... ok
+test_fallo_durante_migracion_se_recupera_idempotente (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_durante_migracion_se_recupera_idempotente) ... ok
+test_fallo_tras_activar_antes_de_metadatos_finales_se_recupera (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_tras_activar_antes_de_metadatos_finales_se_recupera) ... ok
+test_fallo_tras_payload_antes_de_migracion_se_recupera (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_tras_payload_antes_de_migracion_se_recupera) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 78.701s
+
+OK

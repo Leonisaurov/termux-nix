@@ -1,0 +1,201 @@
+{
+  "schema": "m22-qualification-v1",
+  "date": "2026-12-26",
+  "branch": "main",
+  "audit_base_commit": "1a43dd1e9ad0b01855833700b6f50f14f5872262",
+  "tested_commit": "ccf5ee5103ad0b187f7e7d08401d553b05a3ed61",
+  "qualification_scope": "Exact post-audit production scripts executed on physical Android/Termux with isolated temporary prefixes and controlled failure injection; no live M21 mutation; no release promotion.",
+  "result": "PASS",
+  "conclusion": "QUALIFIED FOR SEPARATE RELEASE DECISION",
+  "regression_found_and_fixed": {
+    "found_on_commit": "1a43dd1e9ad0b01855833700b6f50f14f5872262",
+    "scenario": "C",
+    "details": "Automatic failure rollback restored profile, flake, state, shims and payload scripts, but left HOME/termux-nix-candidate-flake and HOME/.termux-nix-candidate behind.",
+    "focused_test": "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fronteras_de_fallo_restauran_alcance_completo",
+    "fix_commit": "ccf5ee5103ad0b187f7e7d08401d553b05a3ed61",
+    "fix_scope": "scripts/device-candidate-install.sh recover_after_failed_install removes candidate flake, staged candidate dir and FLAKE_DIR.new after restoring state; backup directory remains for diagnosis."
+  },
+  "production_script_hashes_sha256": {
+    "scripts/termux-nix": "a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516",
+    "scripts/termux-nix-activate": "352fcf64ce4eed82d3a5116e745de9dcb8af76d0be08f68dea862cee86365cc1",
+    "scripts/termux-nix-maint-compat.py": "060c257eb02c28c7734426e5f6b38f04e0ae8cb93ebf02ef29b235add4814466",
+    "scripts/device-candidate-install.sh": "c34c355a6bc38a4413292d26adbd3d25cf89e32843744fb283d0361d7d695a35",
+    "scripts/device-candidate-install.sh_before_this_fix": "8238ef64aa4d7a9e6d2a9e5196f6fe4b9afb5019f1083043af6612403d828dc7",
+    "scripts/tools-payload.py": "7906b1e51201aaca04704a3d81e3e3ae19a130e026c9dc10f50f598c3437ad6c",
+    "scripts/gen-flake.py": "3703bb0974e6da0322b4a54360444e090d54cba05026d2db93be239ba4073bd8",
+    "scripts/build-candidate-flake.py": "eefb9bee977b2e76ae874be78a734f3dd7e54c38089bb8740bda6139c76f938b"
+  },
+  "staging_verification": {
+    "staged_android_dir": "$HOME/m22qual-ccf5ee5",
+    "archive_sha256": "ee132e3ebaa92d0baa7fe12642a6d10b1ae5b4cab45588020f60df46379cae17",
+    "manifest_files": 314,
+    "manifest_algorithm": "sha256sum over git archive HEAD scripts/keys/nix/termuxpkgs/tests files plus git archive v0.3.0-m21 scripts/keys",
+    "android_before_tests": "314/314 verified with sha256sum -c --quiet",
+    "android_after_tests": "314/314 verified with sha256sum -c --quiet",
+    "test_tools_payload_hash_verified_on_device": true,
+    "staged_dir_removed_after_tests": true
+  },
+  "android_physical_environment": {
+    "device": "SM-G781U (RFCNB036HWV)",
+    "android_release": "13",
+    "android_sdk": "33",
+    "abi": "arm64-v8a",
+    "termux_version_name": "0.119.0-beta.3",
+    "termux_version_code": "1022",
+    "python": "3.14.11",
+    "uname": "Linux localhost 4.19.113-27223811 #1 SMP PREEMPT Fri Sep 19 18:50:57 KST 2025 aarch64",
+    "HOME": "/data/data/com.termux/files/home",
+    "PREFIX": "/data/data/com.termux/files/usr",
+    "transport": "tx bridge over adb; scripts staged via adb push to /data/local/tmp then extracted under $HOME"
+  },
+  "live_m21_protection": {
+    "before_snapshot": "docs/evidence/m22/qualification-2026-12-26/live-before.json",
+    "after_snapshot": "docs/evidence/m22/qualification-2026-12-26/live-after-final.json",
+    "snapshots_identical": true,
+    "snapshot_sha256_before": "dc3973d1675b6da630e38dbbd05a594b93387cead0122277a0260eb76d7a18cb",
+    "snapshot_sha256_after": "dc3973d1675b6da630e38dbbd05a594b93387cead0122277a0260eb76d7a18cb",
+    "covered_live_state": [
+      "profile symlink/resolved target/inode/mode",
+      "all files/symlinks under $PREFIX/nix/bin with sha256/mode/inode",
+      "$PREFIX/nix/etc/termux-flake tree",
+      "$PREFIX/nix/var/lib/termux-nix state tree including live locks inode/mode/content",
+      "prefix shims: pkg, py3compile, py3clean, dpkg, dpkg-query, update-alternatives and .pre-termux-nix variants",
+      "HOME candidate markers"
+    ],
+    "device_staging_cleaned": true,
+    "no_termux_reinstall_clear_or_migration": true
+  },
+  "scenarios": {
+    "A_journal_compaction_and_rollback": {
+      "status": "PASS",
+      "environment": "physical Android/Termux isolated temp prefix",
+      "log": "docs/evidence/m22/qualification-2026-12-26/scenario-A.log",
+      "result_line": "Ran 5 tests in 40.174s OK",
+      "tests": [
+        "tests.test_activation.DeltaTests.test_compact_journal_conserva_rollback_completo",
+        "tests.test_activation.DeltaTests.test_compact_journal_replaced_relink_restaura_backup",
+        "tests.test_activation.FastPathTests.test_compact_journal_python_y_fallback_equivalen",
+        "tests.test_activation.NoopFastPathTests.test_compact_journal_preserva_materialized_diverted",
+        "tests.test_activation.NoopFastPathTests.test_compact_journal_preserva_cabecera_con_headers_repetidos"
+      ],
+      "coverage": [
+        "symlink -> relink compaction and rollback with TERMUX_NIX_ACTIVATE_PYTHON=1 and =0",
+        "replaced + relink compaction restores original APT backup on rollback with Python and Bash paths",
+        "Python/Bash compaction parity, materialized-diverted preservation, repeated-header preservation"
+      ]
+    },
+    "B_restore_without_prior_state": {
+      "status": "PASS",
+      "environment": "physical Android/Termux isolated temp prefix",
+      "log": "docs/evidence/m22/qualification-2026-12-26/scenario-B.log",
+      "result_line": "Ran 1 test in 23.777s OK",
+      "tests": [
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_limpia_estado_candidato_sin_state_previo"
+      ],
+      "coverage": [
+        "backup/state created even when prior state dir absent",
+        "--restore clears activation journal, maintenance marker, derived cache and candidate state",
+        "live lock.flock and activate.lock preserve inode, bytes and mode",
+        "no stale candidate state remains"
+      ]
+    },
+    "C_automatic_failure_rollback": {
+      "status": "PASS",
+      "environment": "physical Android/Termux isolated temp prefix with controlled failure wrappers",
+      "logs": [
+        "docs/evidence/m22/qualification-2026-12-26/scenario-BC-main.log",
+        "docs/evidence/m22/qualification-2026-12-26/scenario-C-faults.log"
+      ],
+      "result_lines": [
+        "Ran 4 tests in 102.477s OK",
+        "Ran 5 tests in 78.701s OK"
+      ],
+      "tests": [
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fronteras_de_fallo_restauran_alcance_completo",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_en_pkg_restaura_estado_y_shims_automaticamente",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_recupera_tras_fallo_de_instalacion",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_devuelve_shims_previos_y_retira_los_propios",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_antes_de_instalar_payload_no_muta_estado",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_durante_activacion_tras_migracion_se_recupera",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_durante_migracion_se_recupera_idempotente",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_tras_activar_antes_de_metadatos_finales_se_recupera",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_tras_payload_antes_de_migracion_se_recupera"
+      ],
+      "coverage": [
+        "controlled failure at legacy pkg remove, candidate pkg install, and candidate payload verification",
+        "independent before/after snapshot equality for profile, profile JSON, live nix/bin, flake, filtered state, shims and user files",
+        "journal/cache/markers restored, locks preserved, temp/intermediate candidate files removed, backup retained for diagnosis"
+      ]
+    },
+    "D_normal_lifecycle_sanity": {
+      "status": "PASS",
+      "environment": "physical Android/Termux isolated temp prefix",
+      "log": "docs/evidence/m22/qualification-2026-12-26/scenario-D.log",
+      "result_line": "Ran 3 tests in 73.647s OK",
+      "tests": [
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_activacion_normal_idempotente_y_reinstalacion_sin_duplicados",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_candidate_install_from_m21_replaces_payload_and_preserves_state",
+        "tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_rollback_a_motor_m21_y_restore_completo"
+      ],
+      "coverage": [
+        "candidate install from M21 fixture with payload replacement and preserved state",
+        "idempotent normal activation and reinstall without duplicates",
+        "rollback to M21 engine and full restore"
+      ]
+    },
+    "payload_manifest_and_sync": {
+      "status": "PASS",
+      "environment": "physical Android/Termux",
+      "log": "docs/evidence/m22/qualification-2026-12-26/payload-tools.log",
+      "result_line": "Ran 8 tests in 4.439s OK",
+      "tests": [
+        "tests.test_tools_payload.ToolsPayloadTests.test_bootstrap_usa_fuente_unica",
+        "tests.test_tools_payload.ToolsPayloadTests.test_candidato_usa_fuente_unica_y_pkg_install",
+        "tests.test_tools_payload.ToolsPayloadTests.test_payload_completo_y_modos",
+        "tests.test_tools_payload.ToolsPayloadTests.test_payload_incluye_scripts_reparados_y_gate",
+        "tests.test_tools_payload.ToolsPayloadTests.test_payload_manifest_identidad_determinista_y_fix_dir_symlink",
+        "tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_instala_payload_y_lo_conserva",
+        "tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_prefiere_candidato_y_conserva_fix",
+        "tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_rechaza_manifiesto_invalido_y_limpia_obsoletos"
+      ],
+      "coverage": [
+        "deterministic nix-support/payload-sha256 manifest from exact production payload builder",
+        "every payload script/hash matches repo source; candidate install tests assert live nix/bin and nix/etc files match manifest",
+        "sync_own_tools installs, preserves/updates, prefers candidate, rejects tampered manifest, removes obsolete helpers"
+      ]
+    }
+  },
+  "physical_device_tests_passed": 26,
+  "live_m21_device_tests_passed": true,
+  "host_only_tests": {
+    "environment": "linux host, TMPDIR=/home/leonisauro/.cache/m22-tests (/tmp tmpfs quota exhausted during run)",
+    "commands": [
+      "TMPDIR=/home/leonisauro/.cache/m22-tests python3 -m unittest tests.test_activation.DeltaTests.test_compact_journal_conserva_rollback_completo tests.test_activation.DeltaTests.test_compact_journal_replaced_relink_restaura_backup tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fronteras_de_fallo_restauran_alcance_completo tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_limpia_estado_candidato_sin_state_previo -v",
+      "TMPDIR=/home/leonisauro/.cache/m22-tests python3 -m unittest tests.test_m21_m22_upgrade tests.test_tools_payload tests.test_maint_parity -v"
+    ],
+    "results": [
+      "4 tests OK in 30.976s",
+      "32 tests OK in 76.439s"
+    ]
+  },
+  "ci_android_emulation": {
+    "run": false,
+    "reason": "Inspected existing workflows (android-emulator.yml etc.). All required post-audit scenarios ran safely and passed on the physical Android device in isolated prefixes with exact script hashes and independent live-M21 protection; no scenario remained that required CI emulation, so no expensive rebuild/AVD cycle was started."
+  },
+  "limitations_and_unverified": [
+    "Physical-device qualification exercised the exact production scripts inside isolated temporary prefixes with fixture nix/nix-store/pkg binaries; it did not run a real Nix store/profile M21->M22 lifecycle with the new ccf5ee5 hash.",
+    "Sprint 8 real physical lifecycle evidence (docs/evidence/m22/sprint8-physical-2026-12-26.{md,json}) corresponds to pre-audit script hashes (termux-nix-activate b5abecfe..., device-candidate-install.sh 09517ea9...) and was not repeated, per instruction.",
+    "No CI Android emulation run was triggered; no CI-emulation evidence for these exact hashes is claimed.",
+    "Phone lacks git, so the fixture's M21 tag snapshot was staged from exact git archive v0.3.0-m21 and verified via SHA256SUMS; production scripts were not adapted or rewritten."
+  ],
+  "boundaries_respected": {
+    "m22_promotion": false,
+    "tags_changed": false,
+    "github_releases_changed": false,
+    "pins_changed": false,
+    "stable_m21_changed": false,
+    "broad_gc_or_retained_store_backup_deletion": false,
+    "live_m21_mutated": false,
+    "termux_reset_or_reinstall": false
+  }
+}

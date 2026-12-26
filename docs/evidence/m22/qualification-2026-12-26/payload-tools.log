@@ -1,0 +1,14 @@
+__RC__=0
+test_bootstrap_usa_fuente_unica (tests.test_tools_payload.ToolsPayloadTests.test_bootstrap_usa_fuente_unica) ... ok
+test_candidato_usa_fuente_unica_y_pkg_install (tests.test_tools_payload.ToolsPayloadTests.test_candidato_usa_fuente_unica_y_pkg_install) ... ok
+test_payload_completo_y_modos (tests.test_tools_payload.ToolsPayloadTests.test_payload_completo_y_modos) ... ok
+test_payload_incluye_scripts_reparados_y_gate (tests.test_tools_payload.ToolsPayloadTests.test_payload_incluye_scripts_reparados_y_gate) ... ok
+test_payload_manifest_identidad_determinista_y_fix_dir_symlink (tests.test_tools_payload.ToolsPayloadTests.test_payload_manifest_identidad_determinista_y_fix_dir_symlink) ... ok
+test_sync_own_tools_instala_payload_y_lo_conserva (tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_instala_payload_y_lo_conserva) ... ok
+test_sync_own_tools_prefiere_candidato_y_conserva_fix (tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_prefiere_candidato_y_conserva_fix) ... ok
+test_sync_own_tools_rechaza_manifiesto_invalido_y_limpia_obsoletos (tests.test_tools_payload.ToolsPayloadTests.test_sync_own_tools_rechaza_manifiesto_invalido_y_limpia_obsoletos) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 4.439s
+
+OK

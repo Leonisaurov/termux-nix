@@ -1,0 +1,11 @@
+__RC__=0
+test_compact_journal_conserva_rollback_completo (tests.test_activation.DeltaTests.test_compact_journal_conserva_rollback_completo) ... ok
+test_compact_journal_replaced_relink_restaura_backup (tests.test_activation.DeltaTests.test_compact_journal_replaced_relink_restaura_backup) ... ok
+test_compact_journal_python_y_fallback_equivalen (tests.test_activation.FastPathTests.test_compact_journal_python_y_fallback_equivalen) ... ok
+test_compact_journal_preserva_materialized_diverted (tests.test_activation.NoopFastPathTests.test_compact_journal_preserva_materialized_diverted) ... ok
+test_compact_journal_preserva_cabecera_con_headers_repetidos (tests.test_activation.NoopFastPathTests.test_compact_journal_preserva_cabecera_con_headers_repetidos) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 40.174s
+
+OK

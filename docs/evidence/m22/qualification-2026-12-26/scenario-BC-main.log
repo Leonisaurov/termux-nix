@@ -1,0 +1,10 @@
+__RC__=0
+test_fronteras_de_fallo_restauran_alcance_completo (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fronteras_de_fallo_restauran_alcance_completo) ... ok
+test_fallo_en_pkg_restaura_estado_y_shims_automaticamente (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_fallo_en_pkg_restaura_estado_y_shims_automaticamente) ... ok
+test_restore_recupera_tras_fallo_de_instalacion (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_recupera_tras_fallo_de_instalacion) ... ok
+test_restore_devuelve_shims_previos_y_retira_los_propios (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_devuelve_shims_previos_y_retira_los_propios) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 102.477s
+
+OK

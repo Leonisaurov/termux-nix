@@ -1,0 +1,9 @@
+__RC__=0
+test_activacion_normal_idempotente_y_reinstalacion_sin_duplicados (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_activacion_normal_idempotente_y_reinstalacion_sin_duplicados) ... ok
+test_candidate_install_from_m21_replaces_payload_and_preserves_state (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_candidate_install_from_m21_replaces_payload_and_preserves_state) ... ok
+test_rollback_a_motor_m21_y_restore_completo (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_rollback_a_motor_m21_y_restore_completo) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 73.647s
+
+OK

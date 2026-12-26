@@ -1,0 +1,7 @@
+__RC__=0
+test_restore_limpia_estado_candidato_sin_state_previo (tests.test_m21_m22_upgrade.M21ToM22UpgradeTests.test_restore_limpia_estado_candidato_sin_state_previo) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 23.777s
+
+OK

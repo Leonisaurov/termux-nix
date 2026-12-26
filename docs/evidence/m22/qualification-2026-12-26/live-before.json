@@ -1,0 +1,1764 @@
+{
+  "env": {
+    "HOME": "/data/data/com.termux/files/home",
+    "PREFIX": "/data/data/com.termux/files/usr",
+    "platform": "Android-13-aarch64-64bit",
+    "python": "3.14.11 (main, Dec 19 2026, 23:18:53) [Clang 21.0.0 (https://android.googlesource.com/toolchain/llvm-project 9f872551d",
+    "uname": [
+      "Linux",
+      "localhost",
+      "4.19.113-27223811",
+      "#1 SMP PREEMPT Fri Sep 19 18:50:57 KST 2025",
+      "aarch64"
+    ]
+  },
+  "flake_dir": {
+    "catalog.json": {
+      "ino": 902991,
+      "mode": "0o644",
+      "sha256": "5ea9f78db2338a670e7a5ac4ff3a3a0bdccd240c5d977be824aa150deb0328c9",
+      "type": "file"
+    },
+    "flake.nix": {
+      "ino": 903366,
+      "mode": "0o644",
+      "sha256": "0c1e0533f2d56cc570f4a9e0815e59aeff64f92ad2bcd58ac1785c741f5c5de6",
+      "type": "file"
+    },
+    "packages.tsv": {
+      "ino": 903118,
+      "mode": "0o644",
+      "sha256": "e6b7db36442d6b50014b1632184baecfff58feabf67c96cdcc6110cd3cd98190",
+      "type": "file"
+    },
+    "s2-packages.json": {
+      "ino": 903117,
+      "mode": "0o644",
+      "sha256": "f08b97cf56d1e525fe131f07065bfa963faa7bce99cc2ebb2ed037984ca56bf3",
+      "type": "file"
+    },
+    "s2-packages.tsv": {
+      "ino": 902998,
+      "mode": "0o644",
+      "sha256": "3e6b55a97f8701272ade93cf95437d1db40843dfffbfde41dcebcd619e9de6b5",
+      "type": "file"
+    },
+    "templates": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/autotools": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/autotools/Makefile.am": {
+      "ino": 903056,
+      "mode": "0o644",
+      "sha256": "0ee3218d0fdc11b787afffbb7ed9c91f3a902f0329958c9f11988acf5a8d8e72",
+      "type": "file"
+    },
+    "templates/autotools/configure.ac": {
+      "ino": 903057,
+      "mode": "0o644",
+      "sha256": "33b5fdac7d5dbd6b2163bae0ca08ee540f03150ab06923db790f6fd5f131517d",
+      "type": "file"
+    },
+    "templates/autotools/flake.nix": {
+      "ino": 903060,
+      "mode": "0o644",
+      "sha256": "84a81375e2bf1bb0b74f57fb6037100cbaf6d5cabe1bb4d2353ff368f3182368",
+      "type": "file"
+    },
+    "templates/autotools/hello.c": {
+      "ino": 903058,
+      "mode": "0o644",
+      "sha256": "ffb48297eb694c433a97035477c532c63adfa1b71553a0ebc3affb3394af9447",
+      "type": "file"
+    },
+    "templates/cmake": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/cmake/CMakeLists.txt": {
+      "ino": 903043,
+      "mode": "0o644",
+      "sha256": "8361323a12f826c1817f8318bb39ef9cbbc79aa1e8dc4337c2f65ade50fa718d",
+      "type": "file"
+    },
+    "templates/cmake/flake.nix": {
+      "ino": 903044,
+      "mode": "0o644",
+      "sha256": "d0b94ef3a351b369cddafcc09b878a04ab864511d7dd4209f76ea37f08b25872",
+      "type": "file"
+    },
+    "templates/cmake/hello.c": {
+      "ino": 903042,
+      "mode": "0o644",
+      "sha256": "1c17c5109d85330d4a6d0b97b42e0e91de170b146569c1c458765d53b2a16ee2",
+      "type": "file"
+    },
+    "templates/cxx": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/cxx/flake.nix": {
+      "ino": 903101,
+      "mode": "0o644",
+      "sha256": "6ceaf0b679c6a78b5ebe96098f611bcbcb95a28cc1cddcc86dbd4423775fc4df",
+      "type": "file"
+    },
+    "templates/cxx/hello.cpp": {
+      "ino": 903100,
+      "mode": "0o644",
+      "sha256": "4b58558674d8bab1b523593a1295214285a676207cbc21825f8b9db85cfdf8f5",
+      "type": "file"
+    },
+    "templates/default": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/default/Makefile": {
+      "ino": 903111,
+      "mode": "0o644",
+      "sha256": "3105dd08de8a17f37de40c906777fc16995f390a91ab094632be036a0264b8bd",
+      "type": "file"
+    },
+    "templates/default/flake.nix": {
+      "ino": 903109,
+      "mode": "0o644",
+      "sha256": "1d0944f92a161e0f3f6ea900f0977dc49f764a5cfc1044a172c06b2340d432af",
+      "type": "file"
+    },
+    "templates/default/hello.c": {
+      "ino": 903107,
+      "mode": "0o644",
+      "sha256": "34b98f26b8ee70ebf1b341a1ddbc12a5d469cfee3e8d26f6576958002cc76342",
+      "type": "file"
+    },
+    "templates/default/libmsg.c": {
+      "ino": 903108,
+      "mode": "0o644",
+      "sha256": "8b65cd56ffc8897ca7415b8585ed9b13ec9866bb4f989fe49623a7e88986567e",
+      "type": "file"
+    },
+    "templates/go": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/go/flake.nix": {
+      "ino": 903039,
+      "mode": "0o644",
+      "sha256": "35a6990b0036ae613736749c88b13eb6fcf98d3d876c454160cfe8d2c634f065",
+      "type": "file"
+    },
+    "templates/go/go.mod": {
+      "ino": 903036,
+      "mode": "0o644",
+      "sha256": "2e9cf616d5c6f06a077e3b98421a6693173e7896956c9a39b2dbfe32a1f0ee22",
+      "type": "file"
+    },
+    "templates/go/go.sum": {
+      "ino": 903038,
+      "mode": "0o644",
+      "sha256": "0bc3ed6c0782aa9090e414e133f44c5f4cb8bc2ff942b89fc3298c52eee332fd",
+      "type": "file"
+    },
+    "templates/go/main.go": {
+      "ino": 903037,
+      "mode": "0o644",
+      "sha256": "2627d5676957ea56754bc8357846e5fc1313263681d46604779af49860bbaf52",
+      "type": "file"
+    },
+    "templates/go/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/go/vendor/github.com": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/go/vendor/github.com/google": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/go/vendor/github.com/google/uuid": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/go/vendor/github.com/google/uuid/CHANGELOG.md": {
+      "ino": 903015,
+      "mode": "0o644",
+      "sha256": "e4edc025a0776ce0c480c6eeddbe55d2dbc94694065b19b367bb3e24b4c0e1f0",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/CONTRIBUTING.md": {
+      "ino": 903022,
+      "mode": "0o644",
+      "sha256": "c1e068afdc267d5cd61688fdcd16ba53b9ee2cde273053ab2991e95cbf419497",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/CONTRIBUTORS": {
+      "ino": 903029,
+      "mode": "0o644",
+      "sha256": "d69e90a1901a669b3cc34dc07e99d60c8627d73c88dd374de488fec4fefd7118",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/LICENSE": {
+      "ino": 903019,
+      "mode": "0o644",
+      "sha256": "0a8d61ed3cbfd5312326e8126c31ce9c627a283adc99131b56896d29ada04b2d",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/README.md": {
+      "ino": 903025,
+      "mode": "0o644",
+      "sha256": "af83b920f323cc6e0296cfe01154a4e8a902fc6630d3154925d919f77b1c624c",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/dce.go": {
+      "ino": 903027,
+      "mode": "0o644",
+      "sha256": "6a4b89e7f6165a673e76f00bebaabf8d0d7eb4356a672c6cb771d95a45fb2695",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/doc.go": {
+      "ino": 903012,
+      "mode": "0o644",
+      "sha256": "0b286e2af61ede9f58d2455781ea254284c477b7fce2447aab3203992cc51f9f",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/hash.go": {
+      "ino": 903010,
+      "mode": "0o644",
+      "sha256": "afe975c3f3e8b9a972c66165f06e978cc5c2f8ea5a4809dae4c46b4cfebbadce",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/marshal.go": {
+      "ino": 903023,
+      "mode": "0o644",
+      "sha256": "933eb226d049268e17809fd37f777c650b9ec8cb3fa988534b792610a64dcc43",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/node.go": {
+      "ino": 903034,
+      "mode": "0o644",
+      "sha256": "73a93d192ca24078e0f93b8c1675e13adb442421252d3974d697b0821c4832cf",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/node_js.go": {
+      "ino": 903013,
+      "mode": "0o644",
+      "sha256": "334b6ac9f50339341696319aaf9b912ea8007d0aacf0e909a48a0bb02d982d6d",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/node_net.go": {
+      "ino": 903021,
+      "mode": "0o644",
+      "sha256": "78e274b465de8da8690f4ab06281f41025b142c1d093e337fda1d6726b35662b",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/null.go": {
+      "ino": 903031,
+      "mode": "0o644",
+      "sha256": "791638f42d54fcf07ac752df6b2df92593f7da308f944465e2cda443dc3346cf",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/sql.go": {
+      "ino": 903032,
+      "mode": "0o644",
+      "sha256": "29281b11e8f97f1ddf73d087854cb401ba42a87c4f59ce45fc69763a4d927f2f",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/time.go": {
+      "ino": 903018,
+      "mode": "0o644",
+      "sha256": "e07999a07de5b667dd1dd5792b544ea933e7e839eca03b3469527f86a8bc2881",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/util.go": {
+      "ino": 903016,
+      "mode": "0o644",
+      "sha256": "755f50afafb13dd89ae6177da7eb6dc31ae650ece2f9ba52821021e9f8de044e",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/uuid.go": {
+      "ino": 903026,
+      "mode": "0o644",
+      "sha256": "0edec8e34c6b6fe0db31b71a29069a09ed832e3fd04ee0175916b58f2b60e5c1",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/version1.go": {
+      "ino": 903017,
+      "mode": "0o644",
+      "sha256": "38a2c229a2aad4bb72d45529304f210b1f31e8ef60bbd2605690a10f0d8a8242",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/version4.go": {
+      "ino": 903024,
+      "mode": "0o644",
+      "sha256": "f252aeb4028659d83cbf7b037d4524f7c9b76cde1fdca1f6f7de310dab6f4dcd",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/version6.go": {
+      "ino": 903033,
+      "mode": "0o644",
+      "sha256": "013cc9f4a9e606746d38d53f8e651b9222f5042fde567484588ec1d7a0c54905",
+      "type": "file"
+    },
+    "templates/go/vendor/github.com/google/uuid/version7.go": {
+      "ino": 903028,
+      "mode": "0o644",
+      "sha256": "8002748cc22a032c3782b42f7653a947189b8566c50d246b4a3beb2e075f8d62",
+      "type": "file"
+    },
+    "templates/go/vendor/modules.txt": {
+      "ino": 903035,
+      "mode": "0o644",
+      "sha256": "3a9486f89470f3ab688c982e3e4fd5e5f8a4a734c6b4da8d9a3ac6eaae8be832",
+      "type": "file"
+    },
+    "templates/java": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/java/flake.nix": {
+      "ino": 903105,
+      "mode": "0o644",
+      "sha256": "42281e8d636925c2550d858ae87c9139c8978cc27d11a6d3d889277f64c8f3f5",
+      "type": "file"
+    },
+    "templates/java/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/java/src/Main.java": {
+      "ino": 903104,
+      "mode": "0o644",
+      "sha256": "8fdc1d24a3ba67f3105c3ac922e3fae7134c586611b3032d55df58a3c21a8c75",
+      "type": "file"
+    },
+    "templates/meson": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/meson/flake.nix": {
+      "ino": 903116,
+      "mode": "0o644",
+      "sha256": "f7f1f0b144fc81a2ab3044703a2c79dd3cb94290bc40206d19d390ee2bce7f24",
+      "type": "file"
+    },
+    "templates/meson/hello.c": {
+      "ino": 903114,
+      "mode": "0o644",
+      "sha256": "3d57edb34215422a189db209f2f7053832879cef5b64877b37831e990b78f458",
+      "type": "file"
+    },
+    "templates/meson/meson.build": {
+      "ino": 903115,
+      "mode": "0o644",
+      "sha256": "c60ceb5dd8a883df76fc9f12744fa6865502332f52b09e06b29d20a8337f9509",
+      "type": "file"
+    },
+    "templates/node": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/node/flake.nix": {
+      "ino": 903053,
+      "mode": "0o644",
+      "sha256": "fb42274d542dabd40c6d3a0654ac98b58533093755f62bbfd36d344e2c4d5ba1",
+      "type": "file"
+    },
+    "templates/node/index.js": {
+      "ino": 903049,
+      "mode": "0o644",
+      "sha256": "56850dfecea8ff8c08992fb10f6379eebdaa72e9401c0ebd11d28cc6bafdfdd2",
+      "type": "file"
+    },
+    "templates/node/package-lock.json": {
+      "ino": 903051,
+      "mode": "0o644",
+      "sha256": "c6977187f598da951389a1da651030d037615e67d7ed82b9a28b321d7f30920a",
+      "type": "file"
+    },
+    "templates/node/package.json": {
+      "ino": 903052,
+      "mode": "0o644",
+      "sha256": "60f91c607003c5fc195db0416cb619d3f942fb0d03423aea7756a6a2ab382d4c",
+      "type": "file"
+    },
+    "templates/node/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/node/vendor/ms-2.1.3.tgz.b64": {
+      "ino": 903048,
+      "mode": "0o644",
+      "sha256": "7a92b34852aa4f22603d58922d75090893560fbb00e06bf094025fbba069ba56",
+      "type": "file"
+    },
+    "templates/node/verify.js": {
+      "ino": 903050,
+      "mode": "0o644",
+      "sha256": "bc88b1c229cdeb4a50ae128d870f0930c644d95dfdd527c7550e53fa5f6bbe95",
+      "type": "file"
+    },
+    "templates/python": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/python/flake.nix": {
+      "ino": 903003,
+      "mode": "0o644",
+      "sha256": "c15286b6c1230b0d97042375f824d6b79aab18c3565053d44894abeadbfe6dde",
+      "type": "file"
+    },
+    "templates/python/tp_python.py": {
+      "ino": 903002,
+      "mode": "0o644",
+      "sha256": "ffd00c1b2ebbd65496c940d92fecb8cfdac100d12dc467590f66b4e104bd0317",
+      "type": "file"
+    },
+    "templates/rust": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/.cargo": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/.cargo/config.toml": {
+      "ino": 903096,
+      "mode": "0o644",
+      "sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+      "type": "file"
+    },
+    "templates/rust/Cargo.lock": {
+      "ino": 903091,
+      "mode": "0o644",
+      "sha256": "9800de3cbf35063ed6cfb61ada5f1316a2cddc83faa52e364c93cf1d7d517e5b",
+      "type": "file"
+    },
+    "templates/rust/Cargo.toml": {
+      "ino": 903098,
+      "mode": "0o644",
+      "sha256": "f1a2f16d5f0823026ab5c1272514701bd448b56d371b4c1b14f9cbd6942c111d",
+      "type": "file"
+    },
+    "templates/rust/flake.nix": {
+      "ino": 903097,
+      "mode": "0o644",
+      "sha256": "6990229c502ecf0eaa2c57cea50f96184a0c6880f69c8f0a95a6b3010368b1e0",
+      "type": "file"
+    },
+    "templates/rust/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/src/main.rs": {
+      "ino": 903094,
+      "mode": "0o644",
+      "sha256": "03135a30e2feee2ae38a0af5bb3aa2e8d81424d1b21e690c7dff52d89ffd1cb3",
+      "type": "file"
+    },
+    "templates/rust/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/vendor/cfg-if": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/vendor/cfg-if/.cargo-checksum.json": {
+      "ino": 903064,
+      "mode": "0o644",
+      "sha256": "82eff63d9ee5824ef77e3ac2b7771c8f3dbcbe15da135bc366498a72aa825a14",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/.cargo_vcs_info.json": {
+      "ino": 903074,
+      "mode": "0o644",
+      "sha256": "ad1a083c000b6022a05855a9f2a99993a0415ea20ef074ebff48da8deed5283c",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/.github": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/vendor/cfg-if/.github/dependabot.yml": {
+      "ino": 903090,
+      "mode": "0o644",
+      "sha256": "828e3ecefdc555a5210a5bdffd5621ef3625ceb35c7fc91a0b4faef6f9921b75",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/.github/workflows": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/vendor/cfg-if/.github/workflows/main.yaml": {
+      "ino": 903088,
+      "mode": "0o644",
+      "sha256": "1db40c2a6c2addb69e8ee48f4e8edc5faaa205145945d061b1c30917d14037dc",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/.github/workflows/publish.yaml": {
+      "ino": 903089,
+      "mode": "0o644",
+      "sha256": "7e460ab355a07549ac284f9062b83db5f077ad62fbf49835b4a3770b8dfdb5ac",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/CHANGELOG.md": {
+      "ino": 903069,
+      "mode": "0o644",
+      "sha256": "6b441001a1f4c3c1bf54a1a52a37bfecfd235dfd79605c32d83ef99da2c5af7b",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/Cargo.lock": {
+      "ino": 903070,
+      "mode": "0o644",
+      "sha256": "0075c497b36065d8af4834ab452d792931cfdf729edf1cacc61958807a7463c4",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/Cargo.toml": {
+      "ino": 903079,
+      "mode": "0o644",
+      "sha256": "d646663ec1bd4e8e795bd6a386cff9c374880d6237bbfa36bbac08b7f26ce65c",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/Cargo.toml.orig": {
+      "ino": 903065,
+      "mode": "0o644",
+      "sha256": "41073cdac43584a3d0c2589ae5ad315281497d6b9f17288208f69e04c5630408",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/LICENSE-APACHE": {
+      "ino": 903082,
+      "mode": "0o644",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/LICENSE-MIT": {
+      "ino": 903067,
+      "mode": "0o644",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/README.md": {
+      "ino": 903076,
+      "mode": "0o644",
+      "sha256": "d16553c2dc0028d196c2ceb82e1685932061daacd3e0240339d9e393695c1e71",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/vendor/cfg-if/src/lib.rs": {
+      "ino": 903073,
+      "mode": "0o644",
+      "sha256": "2fe40504f7a897ac6b742a85bdf8c4b5b2c6de87cdd72d0cf49fa50585ac9955",
+      "type": "file"
+    },
+    "templates/rust/vendor/cfg-if/tests": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "templates/rust/vendor/cfg-if/tests/xcrate.rs": {
+      "ino": 903078,
+      "mode": "0o644",
+      "sha256": "bcec148e69db81b1a618bdd6f96a25d9a0442e6ecc692fe28f1206d9bffc006a",
+      "type": "file"
+    },
+    "termuxpkgs": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs.sha256": {
+      "ino": 902990,
+      "mode": "0o644",
+      "sha256": "a070e5ee0c81801fbd2fa0111694fea8f2e6112434a25bf544fee538948b8af0",
+      "type": "file"
+    },
+    "termuxpkgs/README.md": {
+      "ino": 903357,
+      "mode": "0o644",
+      "sha256": "727a5ff75bf095bca120e4856f78387541e22ba6b767ff39ec34dd0b0ca889ab",
+      "type": "file"
+    },
+    "termuxpkgs/default.nix": {
+      "ino": 903361,
+      "mode": "0o644",
+      "sha256": "97040f9747392d0b07a77a5fc9107b23972454b9931ed4e678d5092e8c4d467a",
+      "type": "file"
+    },
+    "termuxpkgs/examples": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-flake": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-flake/Makefile": {
+      "ino": 903174,
+      "mode": "0o644",
+      "sha256": "3105dd08de8a17f37de40c906777fc16995f390a91ab094632be036a0264b8bd",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-flake/flake.nix": {
+      "ino": 903173,
+      "mode": "0o644",
+      "sha256": "1d0944f92a161e0f3f6ea900f0977dc49f764a5cfc1044a172c06b2340d432af",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-flake/hello.c": {
+      "ino": 903170,
+      "mode": "0o644",
+      "sha256": "34b98f26b8ee70ebf1b341a1ddbc12a5d469cfee3e8d26f6576958002cc76342",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-flake/libmsg.c": {
+      "ino": 903171,
+      "mode": "0o644",
+      "sha256": "8b65cd56ffc8897ca7415b8585ed9b13ec9866bb4f989fe49623a7e88986567e",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-go/flake.nix": {
+      "ino": 903223,
+      "mode": "0o644",
+      "sha256": "35a6990b0036ae613736749c88b13eb6fcf98d3d876c454160cfe8d2c634f065",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/go.mod": {
+      "ino": 903220,
+      "mode": "0o644",
+      "sha256": "2e9cf616d5c6f06a077e3b98421a6693173e7896956c9a39b2dbfe32a1f0ee22",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/go.sum": {
+      "ino": 903222,
+      "mode": "0o644",
+      "sha256": "0bc3ed6c0782aa9090e414e133f44c5f4cb8bc2ff942b89fc3298c52eee332fd",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/main.go": {
+      "ino": 903221,
+      "mode": "0o644",
+      "sha256": "2627d5676957ea56754bc8357846e5fc1313263681d46604779af49860bbaf52",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/CHANGELOG.md": {
+      "ino": 903195,
+      "mode": "0o644",
+      "sha256": "e4edc025a0776ce0c480c6eeddbe55d2dbc94694065b19b367bb3e24b4c0e1f0",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/CONTRIBUTING.md": {
+      "ino": 903203,
+      "mode": "0o644",
+      "sha256": "c1e068afdc267d5cd61688fdcd16ba53b9ee2cde273053ab2991e95cbf419497",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/CONTRIBUTORS": {
+      "ino": 903211,
+      "mode": "0o644",
+      "sha256": "d69e90a1901a669b3cc34dc07e99d60c8627d73c88dd374de488fec4fefd7118",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/LICENSE": {
+      "ino": 903201,
+      "mode": "0o644",
+      "sha256": "0a8d61ed3cbfd5312326e8126c31ce9c627a283adc99131b56896d29ada04b2d",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/README.md": {
+      "ino": 903207,
+      "mode": "0o644",
+      "sha256": "af83b920f323cc6e0296cfe01154a4e8a902fc6630d3154925d919f77b1c624c",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/dce.go": {
+      "ino": 903209,
+      "mode": "0o644",
+      "sha256": "6a4b89e7f6165a673e76f00bebaabf8d0d7eb4356a672c6cb771d95a45fb2695",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/doc.go": {
+      "ino": 903193,
+      "mode": "0o644",
+      "sha256": "0b286e2af61ede9f58d2455781ea254284c477b7fce2447aab3203992cc51f9f",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/hash.go": {
+      "ino": 903192,
+      "mode": "0o644",
+      "sha256": "afe975c3f3e8b9a972c66165f06e978cc5c2f8ea5a4809dae4c46b4cfebbadce",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/marshal.go": {
+      "ino": 903204,
+      "mode": "0o644",
+      "sha256": "933eb226d049268e17809fd37f777c650b9ec8cb3fa988534b792610a64dcc43",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/node.go": {
+      "ino": 903218,
+      "mode": "0o644",
+      "sha256": "73a93d192ca24078e0f93b8c1675e13adb442421252d3974d697b0821c4832cf",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/node_js.go": {
+      "ino": 903194,
+      "mode": "0o644",
+      "sha256": "334b6ac9f50339341696319aaf9b912ea8007d0aacf0e909a48a0bb02d982d6d",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/node_net.go": {
+      "ino": 903202,
+      "mode": "0o644",
+      "sha256": "78e274b465de8da8690f4ab06281f41025b142c1d093e337fda1d6726b35662b",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/null.go": {
+      "ino": 903212,
+      "mode": "0o644",
+      "sha256": "791638f42d54fcf07ac752df6b2df92593f7da308f944465e2cda443dc3346cf",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/sql.go": {
+      "ino": 903216,
+      "mode": "0o644",
+      "sha256": "29281b11e8f97f1ddf73d087854cb401ba42a87c4f59ce45fc69763a4d927f2f",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/time.go": {
+      "ino": 903200,
+      "mode": "0o644",
+      "sha256": "e07999a07de5b667dd1dd5792b544ea933e7e839eca03b3469527f86a8bc2881",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/util.go": {
+      "ino": 903196,
+      "mode": "0o644",
+      "sha256": "755f50afafb13dd89ae6177da7eb6dc31ae650ece2f9ba52821021e9f8de044e",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/uuid.go": {
+      "ino": 903208,
+      "mode": "0o644",
+      "sha256": "0edec8e34c6b6fe0db31b71a29069a09ed832e3fd04ee0175916b58f2b60e5c1",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/version1.go": {
+      "ino": 903197,
+      "mode": "0o644",
+      "sha256": "38a2c229a2aad4bb72d45529304f210b1f31e8ef60bbd2605690a10f0d8a8242",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/version4.go": {
+      "ino": 903206,
+      "mode": "0o644",
+      "sha256": "f252aeb4028659d83cbf7b037d4524f7c9b76cde1fdca1f6f7de310dab6f4dcd",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/version6.go": {
+      "ino": 903217,
+      "mode": "0o644",
+      "sha256": "013cc9f4a9e606746d38d53f8e651b9222f5042fde567484588ec1d7a0c54905",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/github.com/google/uuid/version7.go": {
+      "ino": 903210,
+      "mode": "0o644",
+      "sha256": "8002748cc22a032c3782b42f7653a947189b8566c50d246b4a3beb2e075f8d62",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-go/vendor/modules.txt": {
+      "ino": 903219,
+      "mode": "0o644",
+      "sha256": "3a9486f89470f3ab688c982e3e4fd5e5f8a4a734c6b4da8d9a3ac6eaae8be832",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-java": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-java/flake.nix": {
+      "ino": 903168,
+      "mode": "0o644",
+      "sha256": "42281e8d636925c2550d858ae87c9139c8978cc27d11a6d3d889277f64c8f3f5",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-java/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-java/src/Main.java": {
+      "ino": 903167,
+      "mode": "0o644",
+      "sha256": "8fdc1d24a3ba67f3105c3ac922e3fae7134c586611b3032d55df58a3c21a8c75",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-node": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-node/flake.nix": {
+      "ino": 903183,
+      "mode": "0o644",
+      "sha256": "fb42274d542dabd40c6d3a0654ac98b58533093755f62bbfd36d344e2c4d5ba1",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-node/index.js": {
+      "ino": 903179,
+      "mode": "0o644",
+      "sha256": "56850dfecea8ff8c08992fb10f6379eebdaa72e9401c0ebd11d28cc6bafdfdd2",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-node/package-lock.json": {
+      "ino": 903181,
+      "mode": "0o644",
+      "sha256": "c6977187f598da951389a1da651030d037615e67d7ed82b9a28b321d7f30920a",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-node/package.json": {
+      "ino": 903182,
+      "mode": "0o644",
+      "sha256": "60f91c607003c5fc195db0416cb619d3f942fb0d03423aea7756a6a2ab382d4c",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-node/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-node/vendor/ms-2.1.3.tgz.b64": {
+      "ino": 903178,
+      "mode": "0o644",
+      "sha256": "7a92b34852aa4f22603d58922d75090893560fbb00e06bf094025fbba069ba56",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-node/verify.js": {
+      "ino": 903180,
+      "mode": "0o644",
+      "sha256": "bc88b1c229cdeb4a50ae128d870f0930c644d95dfdd527c7550e53fa5f6bbe95",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/.cargo": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/.cargo/config.toml": {
+      "ino": 903160,
+      "mode": "0o644",
+      "sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/Cargo.lock": {
+      "ino": 903155,
+      "mode": "0o644",
+      "sha256": "9800de3cbf35063ed6cfb61ada5f1316a2cddc83faa52e364c93cf1d7d517e5b",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/Cargo.toml": {
+      "ino": 903164,
+      "mode": "0o644",
+      "sha256": "f1a2f16d5f0823026ab5c1272514701bd448b56d371b4c1b14f9cbd6942c111d",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/flake.nix": {
+      "ino": 903161,
+      "mode": "0o644",
+      "sha256": "6990229c502ecf0eaa2c57cea50f96184a0c6880f69c8f0a95a6b3010368b1e0",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/src/main.rs": {
+      "ino": 903158,
+      "mode": "0o644",
+      "sha256": "03135a30e2feee2ae38a0af5bb3aa2e8d81424d1b21e690c7dff52d89ffd1cb3",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.cargo-checksum.json": {
+      "ino": 903130,
+      "mode": "0o644",
+      "sha256": "82eff63d9ee5824ef77e3ac2b7771c8f3dbcbe15da135bc366498a72aa825a14",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.cargo_vcs_info.json": {
+      "ino": 903141,
+      "mode": "0o644",
+      "sha256": "ad1a083c000b6022a05855a9f2a99993a0415ea20ef074ebff48da8deed5283c",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.github": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.github/dependabot.yml": {
+      "ino": 903154,
+      "mode": "0o644",
+      "sha256": "828e3ecefdc555a5210a5bdffd5621ef3625ceb35c7fc91a0b4faef6f9921b75",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.github/workflows": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.github/workflows/main.yaml": {
+      "ino": 903152,
+      "mode": "0o644",
+      "sha256": "1db40c2a6c2addb69e8ee48f4e8edc5faaa205145945d061b1c30917d14037dc",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/.github/workflows/publish.yaml": {
+      "ino": 903153,
+      "mode": "0o644",
+      "sha256": "7e460ab355a07549ac284f9062b83db5f077ad62fbf49835b4a3770b8dfdb5ac",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/CHANGELOG.md": {
+      "ino": 903136,
+      "mode": "0o644",
+      "sha256": "6b441001a1f4c3c1bf54a1a52a37bfecfd235dfd79605c32d83ef99da2c5af7b",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/Cargo.lock": {
+      "ino": 903137,
+      "mode": "0o644",
+      "sha256": "0075c497b36065d8af4834ab452d792931cfdf729edf1cacc61958807a7463c4",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/Cargo.toml": {
+      "ino": 903146,
+      "mode": "0o644",
+      "sha256": "d646663ec1bd4e8e795bd6a386cff9c374880d6237bbfa36bbac08b7f26ce65c",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/Cargo.toml.orig": {
+      "ino": 903131,
+      "mode": "0o644",
+      "sha256": "41073cdac43584a3d0c2589ae5ad315281497d6b9f17288208f69e04c5630408",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/LICENSE-APACHE": {
+      "ino": 903147,
+      "mode": "0o644",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/LICENSE-MIT": {
+      "ino": 903135,
+      "mode": "0o644",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/README.md": {
+      "ino": 903142,
+      "mode": "0o644",
+      "sha256": "d16553c2dc0028d196c2ceb82e1685932061daacd3e0240339d9e393695c1e71",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/src/lib.rs": {
+      "ino": 903140,
+      "mode": "0o644",
+      "sha256": "2fe40504f7a897ac6b742a85bdf8c4b5b2c6de87cdd72d0cf49fa50585ac9955",
+      "type": "file"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/tests": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/examples/hello-rust/vendor/cfg-if/tests/xcrate.rs": {
+      "ino": 903145,
+      "mode": "0o644",
+      "sha256": "bcec148e69db81b1a618bdd6f96a25d9a0442e6ecc692fe28f1206d9bffc006a",
+      "type": "file"
+    },
+    "termuxpkgs/lib.nix": {
+      "ino": 903122,
+      "mode": "0o644",
+      "sha256": "a9ea7729fa8dc41561657114338b8f070ce62a0fe8d0b9092084c818e4b58fa2",
+      "type": "file"
+    },
+    "termuxpkgs/overlays.nix": {
+      "ino": 903365,
+      "mode": "0o644",
+      "sha256": "bba343881b36c0dd89062e7aa8459dce787ccf6b872a9599b0b6e7f995b39637",
+      "type": "file"
+    },
+    "termuxpkgs/recipes": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/recipes/meson.nix": {
+      "ino": 903121,
+      "mode": "0o644",
+      "sha256": "8b611c97069b397983ce59e92830579e476a59647b0a0dfd00b2b0e1abd835a2",
+      "type": "file"
+    },
+    "termuxpkgs/setup.sh": {
+      "ino": 903356,
+      "mode": "0o755",
+      "sha256": "bc38c4a761475c93b2e3eb7ef89480f629d74eeebf3678ec63f6ef77d620da39",
+      "type": "file"
+    },
+    "termuxpkgs/templates": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/autotools": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/autotools/Makefile.am": {
+      "ino": 903293,
+      "mode": "0o644",
+      "sha256": "0ee3218d0fdc11b787afffbb7ed9c91f3a902f0329958c9f11988acf5a8d8e72",
+      "type": "file"
+    },
+    "termuxpkgs/templates/autotools/configure.ac": {
+      "ino": 903294,
+      "mode": "0o644",
+      "sha256": "33b5fdac7d5dbd6b2163bae0ca08ee540f03150ab06923db790f6fd5f131517d",
+      "type": "file"
+    },
+    "termuxpkgs/templates/autotools/flake.nix": {
+      "ino": 903296,
+      "mode": "0o644",
+      "sha256": "84a81375e2bf1bb0b74f57fb6037100cbaf6d5cabe1bb4d2353ff368f3182368",
+      "type": "file"
+    },
+    "termuxpkgs/templates/autotools/hello.c": {
+      "ino": 903295,
+      "mode": "0o644",
+      "sha256": "ffb48297eb694c433a97035477c532c63adfa1b71553a0ebc3affb3394af9447",
+      "type": "file"
+    },
+    "termuxpkgs/templates/cmake": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/cmake/CMakeLists.txt": {
+      "ino": 903280,
+      "mode": "0o644",
+      "sha256": "8361323a12f826c1817f8318bb39ef9cbbc79aa1e8dc4337c2f65ade50fa718d",
+      "type": "file"
+    },
+    "termuxpkgs/templates/cmake/flake.nix": {
+      "ino": 903283,
+      "mode": "0o644",
+      "sha256": "d0b94ef3a351b369cddafcc09b878a04ab864511d7dd4209f76ea37f08b25872",
+      "type": "file"
+    },
+    "termuxpkgs/templates/cmake/hello.c": {
+      "ino": 903279,
+      "mode": "0o644",
+      "sha256": "1c17c5109d85330d4a6d0b97b42e0e91de170b146569c1c458765d53b2a16ee2",
+      "type": "file"
+    },
+    "termuxpkgs/templates/cxx": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/cxx/flake.nix": {
+      "ino": 903331,
+      "mode": "0o644",
+      "sha256": "6ceaf0b679c6a78b5ebe96098f611bcbcb95a28cc1cddcc86dbd4423775fc4df",
+      "type": "file"
+    },
+    "termuxpkgs/templates/cxx/hello.cpp": {
+      "ino": 903330,
+      "mode": "0o644",
+      "sha256": "4b58558674d8bab1b523593a1295214285a676207cbc21825f8b9db85cfdf8f5",
+      "type": "file"
+    },
+    "termuxpkgs/templates/default": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/default/Makefile": {
+      "ino": 903345,
+      "mode": "0o644",
+      "sha256": "3105dd08de8a17f37de40c906777fc16995f390a91ab094632be036a0264b8bd",
+      "type": "file"
+    },
+    "termuxpkgs/templates/default/flake.nix": {
+      "ino": 903344,
+      "mode": "0o644",
+      "sha256": "1d0944f92a161e0f3f6ea900f0977dc49f764a5cfc1044a172c06b2340d432af",
+      "type": "file"
+    },
+    "termuxpkgs/templates/default/hello.c": {
+      "ino": 903342,
+      "mode": "0o644",
+      "sha256": "34b98f26b8ee70ebf1b341a1ddbc12a5d469cfee3e8d26f6576958002cc76342",
+      "type": "file"
+    },
+    "termuxpkgs/templates/default/libmsg.c": {
+      "ino": 903343,
+      "mode": "0o644",
+      "sha256": "8b65cd56ffc8897ca7415b8585ed9b13ec9866bb4f989fe49623a7e88986567e",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/go/flake.nix": {
+      "ino": 903277,
+      "mode": "0o644",
+      "sha256": "35a6990b0036ae613736749c88b13eb6fcf98d3d876c454160cfe8d2c634f065",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/go.mod": {
+      "ino": 903272,
+      "mode": "0o644",
+      "sha256": "2e9cf616d5c6f06a077e3b98421a6693173e7896956c9a39b2dbfe32a1f0ee22",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/go.sum": {
+      "ino": 903276,
+      "mode": "0o644",
+      "sha256": "0bc3ed6c0782aa9090e414e133f44c5f4cb8bc2ff942b89fc3298c52eee332fd",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/main.go": {
+      "ino": 903273,
+      "mode": "0o644",
+      "sha256": "2627d5676957ea56754bc8357846e5fc1313263681d46604779af49860bbaf52",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/go/vendor/github.com": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/CHANGELOG.md": {
+      "ino": 903242,
+      "mode": "0o644",
+      "sha256": "e4edc025a0776ce0c480c6eeddbe55d2dbc94694065b19b367bb3e24b4c0e1f0",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/CONTRIBUTING.md": {
+      "ino": 903251,
+      "mode": "0o644",
+      "sha256": "c1e068afdc267d5cd61688fdcd16ba53b9ee2cde273053ab2991e95cbf419497",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/CONTRIBUTORS": {
+      "ino": 903265,
+      "mode": "0o644",
+      "sha256": "d69e90a1901a669b3cc34dc07e99d60c8627d73c88dd374de488fec4fefd7118",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/LICENSE": {
+      "ino": 903248,
+      "mode": "0o644",
+      "sha256": "0a8d61ed3cbfd5312326e8126c31ce9c627a283adc99131b56896d29ada04b2d",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/README.md": {
+      "ino": 903254,
+      "mode": "0o644",
+      "sha256": "af83b920f323cc6e0296cfe01154a4e8a902fc6630d3154925d919f77b1c624c",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/dce.go": {
+      "ino": 903258,
+      "mode": "0o644",
+      "sha256": "6a4b89e7f6165a673e76f00bebaabf8d0d7eb4356a672c6cb771d95a45fb2695",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/doc.go": {
+      "ino": 903240,
+      "mode": "0o644",
+      "sha256": "0b286e2af61ede9f58d2455781ea254284c477b7fce2447aab3203992cc51f9f",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/hash.go": {
+      "ino": 903239,
+      "mode": "0o644",
+      "sha256": "afe975c3f3e8b9a972c66165f06e978cc5c2f8ea5a4809dae4c46b4cfebbadce",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/marshal.go": {
+      "ino": 903252,
+      "mode": "0o644",
+      "sha256": "933eb226d049268e17809fd37f777c650b9ec8cb3fa988534b792610a64dcc43",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/node.go": {
+      "ino": 903270,
+      "mode": "0o644",
+      "sha256": "73a93d192ca24078e0f93b8c1675e13adb442421252d3974d697b0821c4832cf",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/node_js.go": {
+      "ino": 903241,
+      "mode": "0o644",
+      "sha256": "334b6ac9f50339341696319aaf9b912ea8007d0aacf0e909a48a0bb02d982d6d",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/node_net.go": {
+      "ino": 903250,
+      "mode": "0o644",
+      "sha256": "78e274b465de8da8690f4ab06281f41025b142c1d093e337fda1d6726b35662b",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/null.go": {
+      "ino": 903266,
+      "mode": "0o644",
+      "sha256": "791638f42d54fcf07ac752df6b2df92593f7da308f944465e2cda443dc3346cf",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/sql.go": {
+      "ino": 903268,
+      "mode": "0o644",
+      "sha256": "29281b11e8f97f1ddf73d087854cb401ba42a87c4f59ce45fc69763a4d927f2f",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/time.go": {
+      "ino": 903247,
+      "mode": "0o644",
+      "sha256": "e07999a07de5b667dd1dd5792b544ea933e7e839eca03b3469527f86a8bc2881",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/util.go": {
+      "ino": 903243,
+      "mode": "0o644",
+      "sha256": "755f50afafb13dd89ae6177da7eb6dc31ae650ece2f9ba52821021e9f8de044e",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/uuid.go": {
+      "ino": 903257,
+      "mode": "0o644",
+      "sha256": "0edec8e34c6b6fe0db31b71a29069a09ed832e3fd04ee0175916b58f2b60e5c1",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/version1.go": {
+      "ino": 903246,
+      "mode": "0o644",
+      "sha256": "38a2c229a2aad4bb72d45529304f210b1f31e8ef60bbd2605690a10f0d8a8242",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/version4.go": {
+      "ino": 903253,
+      "mode": "0o644",
+      "sha256": "f252aeb4028659d83cbf7b037d4524f7c9b76cde1fdca1f6f7de310dab6f4dcd",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/version6.go": {
+      "ino": 903269,
+      "mode": "0o644",
+      "sha256": "013cc9f4a9e606746d38d53f8e651b9222f5042fde567484588ec1d7a0c54905",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/github.com/google/uuid/version7.go": {
+      "ino": 903259,
+      "mode": "0o644",
+      "sha256": "8002748cc22a032c3782b42f7653a947189b8566c50d246b4a3beb2e075f8d62",
+      "type": "file"
+    },
+    "termuxpkgs/templates/go/vendor/modules.txt": {
+      "ino": 903271,
+      "mode": "0o644",
+      "sha256": "3a9486f89470f3ab688c982e3e4fd5e5f8a4a734c6b4da8d9a3ac6eaae8be832",
+      "type": "file"
+    },
+    "termuxpkgs/templates/java": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/java/flake.nix": {
+      "ino": 903339,
+      "mode": "0o644",
+      "sha256": "42281e8d636925c2550d858ae87c9139c8978cc27d11a6d3d889277f64c8f3f5",
+      "type": "file"
+    },
+    "termuxpkgs/templates/java/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/java/src/Main.java": {
+      "ino": 903336,
+      "mode": "0o644",
+      "sha256": "8fdc1d24a3ba67f3105c3ac922e3fae7134c586611b3032d55df58a3c21a8c75",
+      "type": "file"
+    },
+    "termuxpkgs/templates/meson": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/meson/flake.nix": {
+      "ino": 903351,
+      "mode": "0o644",
+      "sha256": "f7f1f0b144fc81a2ab3044703a2c79dd3cb94290bc40206d19d390ee2bce7f24",
+      "type": "file"
+    },
+    "termuxpkgs/templates/meson/hello.c": {
+      "ino": 903348,
+      "mode": "0o644",
+      "sha256": "3d57edb34215422a189db209f2f7053832879cef5b64877b37831e990b78f458",
+      "type": "file"
+    },
+    "termuxpkgs/templates/meson/meson.build": {
+      "ino": 903350,
+      "mode": "0o644",
+      "sha256": "c60ceb5dd8a883df76fc9f12744fa6865502332f52b09e06b29d20a8337f9509",
+      "type": "file"
+    },
+    "termuxpkgs/templates/node": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/node/flake.nix": {
+      "ino": 903291,
+      "mode": "0o644",
+      "sha256": "fb42274d542dabd40c6d3a0654ac98b58533093755f62bbfd36d344e2c4d5ba1",
+      "type": "file"
+    },
+    "termuxpkgs/templates/node/index.js": {
+      "ino": 903287,
+      "mode": "0o644",
+      "sha256": "56850dfecea8ff8c08992fb10f6379eebdaa72e9401c0ebd11d28cc6bafdfdd2",
+      "type": "file"
+    },
+    "termuxpkgs/templates/node/package-lock.json": {
+      "ino": 903289,
+      "mode": "0o644",
+      "sha256": "c6977187f598da951389a1da651030d037615e67d7ed82b9a28b321d7f30920a",
+      "type": "file"
+    },
+    "termuxpkgs/templates/node/package.json": {
+      "ino": 903290,
+      "mode": "0o644",
+      "sha256": "60f91c607003c5fc195db0416cb619d3f942fb0d03423aea7756a6a2ab382d4c",
+      "type": "file"
+    },
+    "termuxpkgs/templates/node/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/node/vendor/ms-2.1.3.tgz.b64": {
+      "ino": 903286,
+      "mode": "0o644",
+      "sha256": "7a92b34852aa4f22603d58922d75090893560fbb00e06bf094025fbba069ba56",
+      "type": "file"
+    },
+    "termuxpkgs/templates/node/verify.js": {
+      "ino": 903288,
+      "mode": "0o644",
+      "sha256": "bc88b1c229cdeb4a50ae128d870f0930c644d95dfdd527c7550e53fa5f6bbe95",
+      "type": "file"
+    },
+    "termuxpkgs/templates/python": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/python/flake.nix": {
+      "ino": 903233,
+      "mode": "0o644",
+      "sha256": "c15286b6c1230b0d97042375f824d6b79aab18c3565053d44894abeadbfe6dde",
+      "type": "file"
+    },
+    "termuxpkgs/templates/python/tp_python.py": {
+      "ino": 903232,
+      "mode": "0o644",
+      "sha256": "ffd00c1b2ebbd65496c940d92fecb8cfdac100d12dc467590f66b4e104bd0317",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/.cargo": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/.cargo/config.toml": {
+      "ino": 903326,
+      "mode": "0o644",
+      "sha256": "77e9219c27274120197571fd165cbe4121963b5ad3bc0b20b383c86ef0ce6c2b",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/Cargo.lock": {
+      "ino": 903322,
+      "mode": "0o644",
+      "sha256": "9800de3cbf35063ed6cfb61ada5f1316a2cddc83faa52e364c93cf1d7d517e5b",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/Cargo.toml": {
+      "ino": 903328,
+      "mode": "0o644",
+      "sha256": "f1a2f16d5f0823026ab5c1272514701bd448b56d371b4c1b14f9cbd6942c111d",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/flake.nix": {
+      "ino": 903327,
+      "mode": "0o644",
+      "sha256": "6990229c502ecf0eaa2c57cea50f96184a0c6880f69c8f0a95a6b3010368b1e0",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/src/main.rs": {
+      "ino": 903324,
+      "mode": "0o644",
+      "sha256": "03135a30e2feee2ae38a0af5bb3aa2e8d81424d1b21e690c7dff52d89ffd1cb3",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.cargo-checksum.json": {
+      "ino": 903301,
+      "mode": "0o644",
+      "sha256": "82eff63d9ee5824ef77e3ac2b7771c8f3dbcbe15da135bc366498a72aa825a14",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.cargo_vcs_info.json": {
+      "ino": 903308,
+      "mode": "0o644",
+      "sha256": "ad1a083c000b6022a05855a9f2a99993a0415ea20ef074ebff48da8deed5283c",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.github": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.github/dependabot.yml": {
+      "ino": 903321,
+      "mode": "0o644",
+      "sha256": "828e3ecefdc555a5210a5bdffd5621ef3625ceb35c7fc91a0b4faef6f9921b75",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.github/workflows": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.github/workflows/main.yaml": {
+      "ino": 903318,
+      "mode": "0o644",
+      "sha256": "1db40c2a6c2addb69e8ee48f4e8edc5faaa205145945d061b1c30917d14037dc",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/.github/workflows/publish.yaml": {
+      "ino": 903319,
+      "mode": "0o644",
+      "sha256": "7e460ab355a07549ac284f9062b83db5f077ad62fbf49835b4a3770b8dfdb5ac",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/CHANGELOG.md": {
+      "ino": 903304,
+      "mode": "0o644",
+      "sha256": "6b441001a1f4c3c1bf54a1a52a37bfecfd235dfd79605c32d83ef99da2c5af7b",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/Cargo.lock": {
+      "ino": 903305,
+      "mode": "0o644",
+      "sha256": "0075c497b36065d8af4834ab452d792931cfdf729edf1cacc61958807a7463c4",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/Cargo.toml": {
+      "ino": 903314,
+      "mode": "0o644",
+      "sha256": "d646663ec1bd4e8e795bd6a386cff9c374880d6237bbfa36bbac08b7f26ce65c",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/Cargo.toml.orig": {
+      "ino": 903302,
+      "mode": "0o644",
+      "sha256": "41073cdac43584a3d0c2589ae5ad315281497d6b9f17288208f69e04c5630408",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/LICENSE-APACHE": {
+      "ino": 903315,
+      "mode": "0o644",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/LICENSE-MIT": {
+      "ino": 903303,
+      "mode": "0o644",
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/README.md": {
+      "ino": 903309,
+      "mode": "0o644",
+      "sha256": "d16553c2dc0028d196c2ceb82e1685932061daacd3e0240339d9e393695c1e71",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/src": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/src/lib.rs": {
+      "ino": 903307,
+      "mode": "0o644",
+      "sha256": "2fe40504f7a897ac6b742a85bdf8c4b5b2c6de87cdd72d0cf49fa50585ac9955",
+      "type": "file"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/tests": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/templates/rust/vendor/cfg-if/tests/xcrate.rs": {
+      "ino": 903311,
+      "mode": "0o644",
+      "sha256": "bcec148e69db81b1a618bdd6f96a25d9a0442e6ecc692fe28f1206d9bffc006a",
+      "type": "file"
+    },
+    "termuxpkgs/tests": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "termuxpkgs/tests/eval-smoke.sh": {
+      "ino": 903360,
+      "mode": "0o755",
+      "sha256": "89b1eeee3554e9406ec504ff65d8a4177e90dfee5d95cc146be94b32c73df68e",
+      "type": "file"
+    }
+  },
+  "home_markers": {
+    ".termux-nix-candidate": {
+      "exists": true,
+      "type": "other"
+    },
+    ".termux-nix-candidate-backup": {
+      "exists": true,
+      "ino": 863230,
+      "mode": "0o600",
+      "sha256": "63afcf6999b9c93acf6538d6c44e19eabb2776c18cdf6c583b87662b7216b4ce",
+      "type": "file"
+    },
+    ".termux-nix-candidate-store": {
+      "exists": true,
+      "ino": 863231,
+      "mode": "0o600",
+      "sha256": "a3702866eeb84e64450dd6e860002e70b9d750cd25a77da1ffd20700a152aef2",
+      "type": "file"
+    },
+    "termux-nix-candidate-flake": {
+      "exists": true,
+      "type": "other"
+    }
+  },
+  "nix_bin": {
+    "nix-bootstrap-init": {
+      "ino": 903769,
+      "mode": "0o755",
+      "sha256": "b2ca3f54a61febda7fe4381ab84b2b0c3daa44e0018607e8d4b8ecbb5f2801e9",
+      "type": "file"
+    },
+    "termux-nix": {
+      "ino": 903771,
+      "mode": "0o755",
+      "sha256": "b5ca4126b08762edcdd1932a7c923017c327148b7994c38b73baae7a15d640a1",
+      "type": "file"
+    },
+    "termux-nix-activate": {
+      "ino": 903772,
+      "mode": "0o755",
+      "sha256": "b6df36f3f2de2cc9d40cdcd9fda1dbef1e85faa8a4f82ea2cc8cd52514016200",
+      "type": "file"
+    },
+    "termux-nix-bootstrap": {
+      "ino": 903773,
+      "mode": "0o755",
+      "sha256": "1056b161c619846cf5f1ee98cc49aaad6a31d9f96d09929017edab4063b7b5ca",
+      "type": "file"
+    },
+    "termux-nix-profile-hook": {
+      "ino": 903774,
+      "mode": "0o755",
+      "sha256": "fc8aca8e05d117d34b643706943f4863132b32636f739a2d1a4031b149437fb7",
+      "type": "file"
+    },
+    "termux-nix-reconcile.py": {
+      "ino": 903775,
+      "mode": "0o755",
+      "sha256": "d00fd316f32c6da057cd751ebb12905659602bf83800532eccb771ff600f3ef6",
+      "type": "file"
+    }
+  },
+  "profile": {
+    "exists": true,
+    "ino": 903697,
+    "mode": "0o777",
+    "resolved": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment",
+    "target": "default-1-link",
+    "type": "link"
+  },
+  "shims": {
+    "dpkg": {
+      "exists": false
+    },
+    "dpkg-query": {
+      "exists": false
+    },
+    "dpkg-query.pre-termux-nix": {
+      "exists": false
+    },
+    "dpkg.pre-termux-nix": {
+      "exists": false
+    },
+    "pkg": {
+      "exists": true,
+      "ino": 832362,
+      "mode": "0o755",
+      "sha256": "a1e8a720c8a90a249b087bdf78623cc372a7f9bfdd9a454115bd5fa3b20cdf09",
+      "type": "file"
+    },
+    "py3clean": {
+      "exists": true,
+      "ino": 903787,
+      "mode": "0o777",
+      "resolved": "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/bin/py3clean",
+      "target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/bin/py3clean",
+      "type": "link"
+    },
+    "py3clean.pre-termux-nix": {
+      "exists": false
+    },
+    "py3compile": {
+      "exists": true,
+      "ino": 903786,
+      "mode": "0o777",
+      "resolved": "/data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/bin/py3compile",
+      "target": "/data/data/com.termux/files/usr/nix/store/7hhnsb48cr1n8hpwcnf2r8rjjrv6yvr7-user-environment/bin/py3compile",
+      "type": "link"
+    },
+    "py3compile.pre-termux-nix": {
+      "exists": false
+    },
+    "update-alternatives": {
+      "exists": true,
+      "ino": 903788,
+      "mode": "0o755",
+      "sha256": "dbe1664eecfb98e11d9f84d7c0e7d1cf0e38411251c3e7fd5df64a2b44130a21",
+      "type": "file"
+    },
+    "update-alternatives.pre-termux-nix": {
+      "exists": false
+    }
+  },
+  "state_dir": {
+    "activate.lock": {
+      "ino": 861354,
+      "mode": "0o600",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "type": "file"
+    },
+    "bootstrap-swap.tsv": {
+      "ino": 903785,
+      "mode": "0o600",
+      "sha256": "863a2cb8b1bd1f9ba3718a1a1323d2283676f3677e23a3500acf6a7794a7c0f9",
+      "type": "file"
+    },
+    "failsafe": {
+      "mode": "0o755",
+      "type": "dir"
+    },
+    "failsafe/contents.txt": {
+      "ino": 903779,
+      "mode": "0o644",
+      "sha256": "5965fb85e45329dea0f1de2a4b9613b96abcd75685dd3e677188a84436cc8c59",
+      "type": "file"
+    },
+    "failsafe/manifest.tsv": {
+      "ino": 903777,
+      "mode": "0o644",
+      "sha256": "32f4b8f40f87a689fea2697ae28f12837c2d80dcaee6557d051ea689c3dadbb1",
+      "type": "file"
+    },
+    "failsafe/usr-critical.tar": {
+      "ino": 903781,
+      "mode": "0o644",
+      "sha256": "654d3ef3321c0acb3fd8312a18759b50a0cd9e23e46dbcbf95f26fa8f5c467de",
+      "type": "file"
+    },
+    "failsafe/usr-critical.tar.sha256": {
+      "ino": 903778,
+      "mode": "0o644",
+      "sha256": "1030c33285305ec56a8ca9eeb101a42091cc010db313ad97e290712c204e9b89",
+      "type": "file"
+    },
+    "lock.flock": {
+      "ino": 824146,
+      "mode": "0o600",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "type": "file"
+    },
+    "manager": {
+      "ino": 903782,
+      "mode": "0o644",
+      "sha256": "21d2013e3081f1e455fdd5ba6230a8620c3cfc9a9c31981d857fe3891f79449e",
+      "type": "file"
+    },
+    "rescue-swap": {
+      "ino": 903784,
+      "mode": "0o755",
+      "sha256": "8c7c42f71217395f96cb0a0b7252adf73f65744c379ea2feb2da5ac9ef855de8",
+      "type": "file"
+    }
+  }
+}
