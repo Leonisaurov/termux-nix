@@ -83,7 +83,7 @@ commits M20 en `789c24c`):
 - **Alcanzabilidad dry-run**: `scripts/cache-reachability.py` 18 tests;
   corrida real 3 índices/9971 assets → 9966 paths protegidos, 0 huérfanos,
   0 candidatos, `delete_capable=false`.
-- **Transacción**: `TERMUX_NIX_FAULT_AT` 13 puntos SIGKILL y tests Python+Bash;
+- **Transacción**: `TERMUX_NIX_FAULT_AT` 14 puntos SIGKILL (incluye `before-maint-migrate` para el límite M21→M22) y tests Python+Bash;
   8 fallos Bash preexistentes de `NoopFastPathTests` comparados contra
   baseline `73afef8` (no ocultos).
 - **Tests locales M20**: `Ran 93 tests in 24.935s / OK`, `Ran 77 tests in

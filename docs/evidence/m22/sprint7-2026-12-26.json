@@ -1,0 +1,139 @@
+{
+  "sprint": 7,
+  "date_local": "2026-12-26",
+  "objective": "Cualificar ciclo M21->candidato M22 por ruta de producción en fixture aislado: actualización, migración legacy, operación normal/idempotencia, rollback, --restore y fallos deterministas.",
+  "commit_base": "704fd58d4361da0593aa25a5922112eab8d07ba5",
+  "commit_sprint7_code": "2f6fe5674523073806900095099a1b5339f2d068",
+  "not_done": [
+    "no se tocaron pins/ ni v0.4.0-m22 ni releases",
+    "no se promovió candidato",
+    "no se reconstruyó Nix/LLVM/Neovim/OpenSSL/bootstrap/catálogo",
+    "no se relanzó la suite completa de 282 tests",
+    "no se borró el path kpdls333 ni se ejecutó GC",
+    "no se mutó el dispositivo físico"
+  ],
+  "production_changes": {
+    "files": [
+      "scripts/device-candidate-install.sh",
+      "scripts/termux-nix",
+      "scripts/termux-nix-activate",
+      "docs/TESTING-MATRIX.md"
+    ],
+    "sha256": {
+      "scripts/device-candidate-install.sh": "5c0752ee59640cf772c7227530104b1ecc7ed03de48274527eb337dbf3dea4dc",
+      "scripts/termux-nix": "a3c9c2f3b7578792cde92178b7eb06c85c0c1dd15e84112b4a424f8cd1968516",
+      "scripts/termux-nix-activate": "d7ab10750414b515f0b9405fc409cca46343cef7669f90da2d8f85880a2b4c97",
+      "scripts/tools-payload.py": "7906b1e51201aaca04704a3d81e3e3ae19a130e026c9dc10f50f598c3437ad6c",
+      "tests/test_m21_m22_upgrade.py": "89c0c3a764cef41bc608d270f3caf9be9f7b6318dad3bdb3c36f1d9ffa383fa1"
+    },
+    "summary": [
+      "device-candidate-install.sh: elige termux-nix más reciente por versión, deriva arch, respalda estado/etc/flake/perfil, detecta gestor M21 legacy (sin s1_plan_run), retira termux-nix viejo con pkg remove --force antes de pkg install para evitar conflicto real de ficheros, verifica payload completo contra payload-sha256, poda generación intermedia para rollback directo a M21, itera rollback al perfil previo, finaliza con activación/migración M22 y --restore restaura estado/etc.",
+      "termux-nix: sync_own_tools valida manifiesto payload-sha256 y falla cerrando sin tocar nix/bin; compatible con payload M21 sin manifiesto; elimina helpers termux-nix*/nix-bootstrap-init obsoletos ausentes del payload; after_profile_change falla cerrando si el payload es inválido.",
+      "termux-nix-activate: nuevo punto TERMUX_NIX_FAULT_AT=before-maint-migrate (14 puntos SIGKILL)."
+    ]
+  },
+  "fixture": {
+    "file": "tests/test_m21_m22_upgrade.py",
+    "isolation": "TMPDIR=/var/tmp, prefijo/store/perfil temporales; no usa dispositivo",
+    "m21_source": "git show v0.3.0-m21:scripts/... (payload real sin payload-sha256)",
+    "production_scripts": "copia del repo adaptada solo en shebang bash de Termux",
+    "fake_tools": "FAKE_NIX_UPGRADE modela conflicto real de ficheros; FAKE_NIX_STORE_UPGRADE soporta --add-fixed --recursive sha256; pkg despacha al termux-nix instalado"
+  },
+  "host_tests": {
+    "new_suite": {
+      "command": "TMPDIR=/var/tmp python3 -m unittest tests.test_m21_m22_upgrade -v",
+      "result": "Ran 8 tests in 29.663s OK",
+      "log": "/var/tmp/sprint7-upgrade-tests.log"
+    },
+    "targeted": {
+      "modules": [
+        "tests.test_m21_m22_upgrade",
+        "tests.test_tools_payload",
+        "tests.test_activation_lifecycle",
+        "tests.test_activation_fault_recovery",
+        "tests.test_m13_profile.PayloadIntegrationTests"
+      ],
+      "result": "Ran 37 tests in 74.139s OK"
+    },
+    "static_checks": [
+      "bash -n scripts/device-candidate-install.sh scripts/termux-nix scripts/termux-nix-activate",
+      "python3 -m py_compile scripts/tools-payload.py scripts/build-candidate-flake.py tests/test_m21_m22_upgrade.py",
+      "git diff --check"
+    ],
+    "static_result": "OK"
+  },
+  "functional_results": {
+    "upgrade": [
+      "candidate store contains nix-support/payload-sha256 matching payload bytes and current source",
+      "profile element termux-nix points to candidate; 3 elements; no M21 store paths",
+      "all M22 helpers installed in $PREFIX/nix/bin match manifest; no stale helpers",
+      "maintenance.migrated exists; maintenance.log.tsv records ok legacy-pkg/postinst/configure; legacy postinst ran once; pending file header-only",
+      "activation.current equals resolved profile; derived cache valid (meta.json/index.bin, noop_safe=true, generation/sha match)",
+      "flake regenerated from current source",
+      "preserved user/protected files, modified conffile v1-user, managed symlinks and bin/pkg"
+    ],
+    "idempotence": [
+      "two subsequent termux-nix activate calls leave journal byte-identical, no duplicate elements, cache/payload/profile intact",
+      "second candidate install via M22 S1 manager replaces entry without duplicates, removes termux-nix-stale-extra, does not rerun legacy postinst"
+    ],
+    "rollback": [
+      "pkg rollback returns to original M21 generation and profile_json, live_bin equals baseline, M22 helpers absent",
+      "restored M21 engine still activates successfully",
+      "device-candidate-install.sh --restore BACKUP returns exact pre-candidate state without maintenance.migrated or activate-cache and with user conffile intact"
+    ]
+  },
+  "fault_cases": [
+    {
+      "boundary": "before_payload_install",
+      "injection": "FAKE_NIX_STORE_FAIL_ADD=1",
+      "observed": "rc!=0 at nix-store --add-fixed; profile/bin/flake/state snapshot identical; no candidate store, backup or legacy postinst run",
+      "recovery": "retry install"
+    },
+    {
+      "boundary": "after_payload_before_migration",
+      "injection": "TERMUX_NIX_FAULT_AT=before-maint-migrate",
+      "observed": "M22 payload installed and verified; no maintenance.migrated, pending file, postinst or cache",
+      "recovery": "termux-nix activate --on-collision keep completes migration/cache"
+    },
+    {
+      "boundary": "during_migration",
+      "injection": "TERMUX_NIX_FAULT_AT=before-maint-script",
+      "observed": "maintenance.migrated present; pending row legacy-pkg/postinst; postinst not yet run; no cache",
+      "recovery": "termux-nix activate retries once; pending empty"
+    },
+    {
+      "boundary": "during_activation_after_migration",
+      "injection": "TERMUX_NIX_FAULT_AT=after-unlink",
+      "observed": "migration and legacy postinst already ran; no cache",
+      "recovery": "termux-nix activate reconciles and rebuilds cache"
+    },
+    {
+      "boundary": "after_activation_before_final_metadata",
+      "injection": "TERMUX_NIX_FAULT_AT=after-link",
+      "observed": "migration/postinst ran; no cache",
+      "recovery": "termux-nix activate completes without duplicating postinst or entries"
+    }
+  ],
+  "kpdls333_read_only": {
+    "device": "SM-G781U RFCNB036HWV",
+    "default_chain": "default -> default-9-link -> 4f8235pvz8x5zvjvbxxy6iwsx82lm31n-profile",
+    "default_termux_nix": "mf59r43v4fkazy6v7v9yllwxrzwcckca-termux-nix-803.78403d953b1a",
+    "generation_15": "default-15-link -> qn1d9wbyq04j4fcs207bm8hmsafna4dl-profile",
+    "generation_15_termux_nix": "kpdls333icm2r1k2rql9g3rlzw3gzi7k-termux-nix-803.78403d953b1a.candidate.20261226T054715Z",
+    "direct_gcroot_to_kpdls333": false,
+    "conclusion": "referenciado por una generación de perfil (GC root); no es huérfano obsoleto demostrado; no se borró ni se ejecutó GC"
+  },
+  "physical_android": {
+    "adb_connected": true,
+    "serial": "RFCNB036HWV",
+    "status": "pending",
+    "reason": "la instalación viva no es línea base M21 limpia (metadatos/gestor M22 estables, maintenance.migrated presente); no se alteró el perfil estable ni se montó prefijo M21 aislado en dispositivo en esta sesión",
+    "sprint7_device_mutations": "solo lectura (inspección ADB)",
+    "note": "Sprint 6 validó físicamente payload/activación, no el ciclo de actualización M21->M22"
+  },
+  "next_steps": [
+    "Cuando se autorice, cualificar M21->M22 en dispositivo sobre línea base M21 aislada/segura y restaurar.",
+    "Evaluar promoción/release solo con autorización explícita.",
+    "Cualquier limpieza de kpdls333 debe seguir el ciclo normal de Nix (historial de perfil/rollback + GC), no borrado manual."
+  ]
+}

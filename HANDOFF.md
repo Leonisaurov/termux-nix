@@ -4,6 +4,57 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Sprint 7 (2026-12-26, sesión 49): ciclo M21 → candidato M22, rollback y fallos deterministas
+
+- **Estado Git**: base `origin/main` = `704fd58`; commit de código
+  `2f6fe56` (`scripts/device-candidate-install.sh`, `scripts/termux-nix`,
+  `scripts/termux-nix-activate`, tests de payload/ciclo/fallos y nuevo
+  `tests/test_m21_m22_upgrade.py`) y este bloque documental/evidencia. Árbol
+  limpio; `pins/`, `v0.4.0-m22` y releases intactos; candidato NO promovido;
+  sin rebuild de Nix/LLVM/Neovim/OpenSSL/bootstrap/catálogo ni suite completa.
+- **Cambios de producción**: el instalador de candidato elige la versión
+  `termux-nix` más reciente, deriva `arch`, respalda perfil/estado/etc/flake,
+  detecta gestor M21 legacy (sin `s1_plan_run`), retira la entrada previa con
+  `pkg remove --force` antes de `pkg install` (evita el conflicto real de
+  ficheros de Nix), verifica todo el payload contra `payload-sha256`, poda la
+  generación intermedia para que `pkg rollback` vuelva a M21, itera
+  `rollback_to_backup_profile`, completa la migración M22 con
+  `termux-nix activate`, y `--restore` repone estado y `nix/etc`. `sync_own_tools`
+  valida el manifiesto (falla cerrando; M21 sin manifiesto sigue compatible),
+  limpia helpers `termux-nix*` obsoletos; `after_profile_change` falla cerrando
+  ante payload inválido. Motor: punto de fallo `before-maint-migrate` (14).
+- **Pruebas locales** (`TMPDIR=/var/tmp`): nuevo `tests.test_m21_m22_upgrade`
+  **8 OK** (29.663 s); batería enfocada upgrade + payload + lifecycle +
+  fault_recovery + `PayloadIntegrationTests` **37 OK** (74.139 s); `bash -n`,
+  `py_compile`, `git diff --check` OK.
+- **Fixture aislado**: estado M21 realista con payload del tag `v0.3.0-m21`
+  (sin manifiesto), flake/catálogo, perfil moderno, journal legacy, paquete
+  legacy con conffile/postinst, ficheros de usuario y protegidos, y los scripts
+  de producción de `device-candidate-install.sh`/`termux-nix`/motor. Verifica
+  candidato seleccionado, manifiesto/fuente, helpers M22, migración legacy
+  (`maintenance.migrated`, log, postinst una vez, pendientes vacío), caché
+  válida, preservación de usuario/protegidos/conffile, activación normal
+  idempotente, segunda instalación por S1 sin duplicados ni helpers obsoletos,
+  `pkg rollback` a M21 operativo y `--restore` exacto. Fallos deterministas
+  probados en: antes de payload (`nix-store` falla, sin mutación), tras payload
+  antes de migración (`before-maint-migrate`), durante migración
+  (`before-maint-script` con pendiente reintentada), durante activación
+  (`after-unlink`) y tras activar antes de metadatos (`after-link`); todos
+  recuperan con `termux-nix activate` y conservan payload/manifiesto/perfil/usuario.
+- **`kpdls333…` (solo lectura)**: `default-15-link -> qn1d9w…-profile` conserva
+  en su elemento `termux-nix` al candidato `kpdls333…`; no hay GC-root directo
+  en `var/nix/gcroots`, pero los enlaces de generación del perfil son roots, así
+  que no es huérfano obsoleto demostrado. No se borró ni se ejecutó GC.
+- **Dispositivo físico**: ADB conectado (`RFCNB036HWV`, SM-G781U), solo
+  inspección de lectura; su perfil vivo no es línea base M21 limpia (gestor/
+  metadatos M22 estables, `maintenance.migrated` presente). Validación física
+  del ciclo M21→M22 **pendiente**; no se alteró el estado estable. Sprint 6
+  sigue siendo la evidencia física de payload/activación, no de este ciclo.
+- **Evidencia**: `docs/evidence/m22/sprint7-2026-12-26.md` y `.json`.
+  **Siguiente**: con autorización explícita, cualificar M21→M22 en dispositivo
+  con línea base M21 aislada/segura y restaurar; decidir promoción/release solo
+  entonces; cualquier limpieza de `kpdls333…` por ciclo normal de Nix.
+
 ## Sprint 6 (2026-12-25/26, sesión 48): fix en payload, instalado con pkg y ejecutado en dispositivo
 
 - **Estado Git**: base `origin/main` = `265e30c`; commit de código `3e7d520`
