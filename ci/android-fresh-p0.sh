@@ -317,8 +317,9 @@ if [ -f "$helper_bin" ] && [ -f "$helper_state" ] \
 else
     bad "helper termux-nix-maint-compat ausente/sin --compare-versions"
 fi
+TERMUX_VERSION=0.118.0
 rc_cmp_old=0
-TERMUX_VERSION=0.118.0 timeout 30 "$PREFIX/bin/dpkg" \
+timeout 30 "$PREFIX/bin/dpkg" \
     --compare-versions "$TERMUX_VERSION" lt 0.119.0 \
     > "$LOGS/dpkg-compare-old.log" 2>&1 || rc_cmp_old=$?
 if [ "$rc_cmp_old" -eq 0 ]; then
@@ -327,8 +328,9 @@ else
     bad "fachada dpkg --compare-versions 0.118.0 lt 0.119.0 (rc=$rc_cmp_old)"
     cat "$LOGS/dpkg-compare-old.log" 2>/dev/null | head -10 || true
 fi
+TERMUX_VERSION=0.119.0-beta.3
 rc_cmp_beta=0
-TERMUX_VERSION=0.119.0-beta.3 timeout 30 "$PREFIX/bin/dpkg" \
+timeout 30 "$PREFIX/bin/dpkg" \
     --compare-versions "$TERMUX_VERSION" lt 0.119.0 \
     > "$LOGS/dpkg-compare-beta.log" 2>&1 || rc_cmp_beta=$?
 if [ "$rc_cmp_beta" -eq 1 ]; then
@@ -337,6 +339,7 @@ else
     bad "fachada dpkg --compare-versions 0.119.0-beta.3 lt 0.119.0 (rc=$rc_cmp_beta)"
     cat "$LOGS/dpkg-compare-beta.log" 2>/dev/null | head -10 || true
 fi
+unset TERMUX_VERSION
 if grep -Eq 'operación no soportada por la fachada.*--compare-versions|compare-versions.*no soportada' \
         "$first_log" "$mlog" "$HOME/p0-install.log" 2>/dev/null; then
     bad "error de compatibilidad --compare-versions en logs de instalación fresca"
