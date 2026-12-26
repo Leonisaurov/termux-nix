@@ -60,6 +60,7 @@ fallidas reales (no se convierten en SKIP ni se borran).
 | `final/m22decl-aarch64-51445981195.{log,json}` | `51445981195` | declarativo rc3 MicroVM final: PASS 59 PASS/0 SKIP/0 FAIL, `exit_code=0`, SELinux enforcing, sin reintentos #2176 |
 | `final/candidate-bench-rc3-51409500793.{log,json}` | `51409500793` | benchmark rc3 vs baseline M21: `BENCH FAILS=0`, 4 intentos válidos/3 seleccionados, 22 ops, 0/22 regresiones >15% (activación −92.9..−93.6%) |
 | `final/p0-microvm-aarch64-51504552199.{log,json}` | `51504552199` | P0/E1–E7 MicroVM aarch64 4 KiB rc3 final sobre `0f6be35` (`skip_avd=true`): **PASS 97 PASS/0 SKIP/0 FAIL**, `exit_code=0`, SELinux enforcing, `pty=true`, `max_rss_kb=4491420`, sin reintentos #2176; rootfs 6 GiB y `gencat </dev/null` |
+| `audit-2026-12-26.md` | — | auditoría técnica final M22 sobre `201bd6d`: 3 defectos corregidos (compactación de journal y rollback, `--restore` sin `state/`, recuperación automática ante fallo de `pkg`), 5 tests de regresión; 200 tests OK en 9 módulos + perf aislado OK; evidencia Sprint 8 física intacta; sin promoción/tags/pins cambios |
 
 Límites: teléfono físico aarch64 B6 desconectado; 16 KiB sin PASS operativo;
 slice funcional Pacman `wireshark-qt` no construido (BLOQUEADO en

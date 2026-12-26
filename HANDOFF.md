@@ -4,6 +4,54 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Auditoría técnica final M22 (2026-12-26, sesión 52): 3 defectos corregidos
+
+- **Base/estado**: rama `main`, base `201bd6d` (árbol limpio, `origin/main`
+  igual); este bloque añade fixes, tests y evidencia de auditoría. Evidencia
+  Sprint 8 física preservada sin cambios; `pins/`, `v0.4.0-m22`, tags,
+  releases y base estable M21 intactos; candidato NO promovido; sin acciones
+  en teléfono físico, rebuilds, GC ni borrado de store paths/backups.
+- **Defectos reproducidos y corregidos**:
+  1. `scripts/termux-nix-activate`: la compactación del journal (>5000 líneas)
+     conservaba solo la última entrada por ruta y rompía `--rollback`/
+     `deactivate` en cadenas `symlink`→`relink` (dejaba enlaces gestionados
+     huérfanos) y `replaced`+`relink` (perdía backup). Ahora colapsa cadenas
+     simples preservando estado inicial/final, mantiene tipos complejos y
+     paridad Python/Bash. Tests: `test_compact_journal_conserva_rollback_completo`,
+     `test_compact_journal_replaced_relink_restaura_backup`.
+  2. `scripts/device-candidate-install.sh`: `--restore` no limpiaba estado si
+     el backup no tenía `state/` (prefijo sin estado previo). El backup crea
+     siempre `backup/state` y el restore limpia/restaura journal, caché y
+     marcadores. Test: `test_restore_limpia_estado_candidato_sin_state_previo`.
+  3. `scripts/device-candidate-install.sh`: el rollback automático ante fallo
+     de `pkg remove`/`install`/verificación solo restauraba perfil y flake y
+     dejaba journal parcial, temporales y shims del candidato. Se factorizan
+     `restore_state_from_backup`/`restore_payload_files_from_backup` y
+     `recover_after_failed_install` aplica el alcance completo de `--restore`.
+     Tests: `test_fallo_en_pkg_restaura_estado_y_shims_automaticamente`,
+     `test_restore_recupera_tras_fallo_de_instalacion`.
+- **Pruebas locales (código final)**:
+  `TMPDIR=/var/tmp python3 -m unittest tests.test_m21_m22_upgrade
+  tests.test_maint_parity tests.test_activation
+  tests.test_activation_rollback_safety tests.test_activation_cache
+  tests.test_activation_cache_integrity tests.test_activation_fault_recovery
+  tests.test_activation_lifecycle tests.test_tools_payload -v` →
+  **200 tests OK** (428.630 s). `tests.test_activation_perf -v` aislado →
+  **1 test OK** (32.054 s; en la corrida combinada de 10 módulos falló solo
+  el umbral `wall_noop=5.142s < 5.0s` por carga del host, 200/201 OK).
+  `bash -n`, `python3 -m py_compile`, `git diff --check` OK.
+- **Hashes**: `termux-nix` `a3c9c2f3…` y `termux-nix-maint-compat.py`
+  `060c257e…` sin cambios; `termux-nix-activate` `352fcf64…` (antes
+  `b5abecfe…`); `device-candidate-install.sh` `8238ef64…` (antes
+  `09517ea9…`). Payload temporal de verificación `payload-sha256`
+  `62574e51…` (no añadido al store).
+- **Riesgo/recomendación**: la evidencia física Sprint 8 es de los hashes
+  previos; los scripts modificados están validados solo en fixtures locales.
+  Candidato **no listo para promoción automática**; sí auditado para la
+  decisión separada de release tras revalidar los hashes nuevos en CI/AVD o
+  dispositivo físico si la política lo exige. Ver
+  `docs/evidence/m22/audit-2026-12-26.md`.
+
 ## Sprint 8 físico (2026-12-26, sesión 51): M21 → M22 CUALIFICADO en Android físico
 
 - **Estado Git**: base `07314f5` (`docs(m22): sprint 8 bloqueado…`, histórico

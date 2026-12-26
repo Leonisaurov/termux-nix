@@ -700,6 +700,81 @@ class M21ToM22UpgradeTests(unittest.TestCase):
                          "v1-user\n")
         fx.assert_preserved(self)
 
+    def test_fallo_en_pkg_restaura_estado_y_shims_automaticamente(self):
+        # Regresión de auditoría: el rollback automático ante fallo de
+        # `pkg remove/install` solo devolvía perfil y flake; dejaba journal
+        # parcial, temporales y el shim de update-alternatives del candidato.
+        fx = self.fx
+        dpkg = fx.prefix / "bin" / "dpkg"
+        dpkg.write_text("REAL-DPKG\n")
+        dpkg.chmod(0o755)
+        ua = fx.prefix / "bin" / "update-alternatives"
+        ua.write_text("REAL-UA\n")
+        ua.chmod(0o755)
+        baseline = fx.snapshot()
+
+        r = fx.run_candidate_install(
+            expect_rc=None, env={"TERMUX_NIX_FAULT_AT": "after-link"})
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("falló pkg remove", r.stderr)
+        self.assertEqual(fx.snapshot(), baseline)
+        self.assertEqual(ua.read_text(), "REAL-UA\n")
+        self.assertFalse((fx.prefix / "bin" / "update-alternatives.pre-termux-nix").exists())
+        self.assertEqual(dpkg.read_text(), "REAL-DPKG\n")
+        self.assertFalse((fx.home / ".termux-nix-candidate-backup").exists())
+        fx.assert_preserved(self)
+
+    def test_restore_limpia_estado_candidato_sin_state_previo(self):
+        # Regresión de auditoría: un prefijo sin state_dir antes del
+        # candidato no dejaba backup/state; --restore debe limpiar igualmente
+        # journal, caché y marcadores creados por el candidato.
+        fx = self.fx
+        shutil.rmtree(fx.state)
+        baseline = fx.snapshot()
+        self.assertEqual(baseline["state"], {})
+
+        fx.run_candidate_install()
+        self.assertTrue((fx.state / "activation.tsv").is_file())
+        self.assertTrue((fx.state / "maintenance.migrated").is_file())
+        self.assertTrue((fx.state / "activate-cache").is_dir())
+        backup = Path(
+            (fx.home / ".termux-nix-candidate-backup").read_text().strip())
+        self.assertTrue((backup / "state").is_dir())
+
+        fx.run_restore(backup)
+        self.assertEqual(fx.snapshot(), baseline)
+        self.assertFalse((fx.state / "activation.tsv").exists())
+        self.assertFalse((fx.state / "maintenance.migrated").exists())
+        self.assertFalse((fx.state / "activate-cache").exists())
+
+    def test_restore_recupera_tras_fallo_de_instalacion(self):
+        # Interrupción real del candidato (pkg install mata la activación por
+        # FAULT_AT): --restore debe dejar el prefijo equivalente a la línea
+        # base, incluidos perfil, flake, estado y shims.
+        fx = self.fx
+        (fx.prefix / "bin" / "dpkg").write_text("REAL-DPKG\n")
+        (fx.prefix / "bin" / "dpkg").chmod(0o755)
+        ua = fx.prefix / "bin" / "update-alternatives"
+        ua.write_text("REAL-UA\n")
+        ua.chmod(0o755)
+        baseline = fx.snapshot()
+
+        r = fx.run_candidate_install(
+            expect_rc=None, env={"TERMUX_NIX_FAULT_AT": "after-link"})
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        backup = fx.last_backup()
+        self.assertIsNotNone(backup)
+        self.assertTrue((backup / "prefix-shims" / "manifest.tsv").is_file())
+
+        fx.run_restore(backup)
+        self.assertEqual(fx.snapshot(), baseline)
+        self.assertFalse((fx.state / "maintenance.migrated").exists())
+        self.assertFalse((fx.state / "activate-cache").exists())
+        self.assertEqual((fx.prefix / "bin" / "dpkg").read_text(),
+                         "REAL-DPKG\n")
+        self.assertEqual((fx.prefix / "bin" / "update-alternatives").read_text(),
+                         "REAL-UA\n")
+
     def test_restore_devuelve_shims_previos_y_retira_los_propios(self):
         fx = self.fx
         # Estado M21 realista: py3compile ya es un symlink al store, dpkg y

@@ -695,6 +695,57 @@ class DeltaTests(ActivationBase):
         self.assertFalse((self.prefix / "bin/keep").exists())
         self.assertFalse((self.prefix / "bin/change").exists())
 
+    def test_compact_journal_conserva_rollback_completo(self):
+        # Regresión de auditoría: compactar symlink->relink en solo relink
+        # dejaba el enlace restaurado a la generación anterior tras
+        # --rollback/deactivate en lugar de retirarlo.
+        header = "kind\tpath\tsource\tsha256\tbackup"
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            b = ActivationBase("run")
+            b.setUp()
+            try:
+                env = {**b.env, **extra}
+                a = b.generation("aaa-a", {"bin/tool": "a"})
+                b.run_engine(a, env=env)
+                with b.journal.open("a", encoding="utf-8") as fh:
+                    for _ in range(3000):
+                        fh.write(header + "\n")
+                        fh.write(f"present\t{b.prefix}/bin/tool\t"
+                                 f"{a}/bin/tool\t-\t-\n")
+                gb = b.generation("bbb-b", {"bin/tool": "b"})
+                b.run_engine(gb, "--upgrade-from", str(a), env=env)
+                lines = b.journal.read_text(encoding="utf-8").splitlines()
+                self.assertLess(len(lines), 10, tag)
+                self.assertEqual(lines[0], header)
+                b.run_engine(rollback=True, env=env)
+                self.assertFalse((b.prefix / "bin/tool").exists()
+                                 or (b.prefix / "bin/tool").is_symlink(),
+                                 tag)
+            finally:
+                b.tearDown()
+
+    def test_compact_journal_replaced_relink_restaura_backup(self):
+        # Regresión de auditoría: replaced(backup APT)->relink no puede
+        # perder el backup original al compactar; rollback debe devolver el
+        # fichero previo a termux-nix.
+        header = "kind\tpath\tsource\tsha256\tbackup"
+        target = self.prefix / "bin" / "tool"
+        target.write_text("APT\n")
+        a = self.generation("aaa-a", {"bin/tool": "a"})
+        self.run_engine(a, "--on-collision", "replace")
+        with self.journal.open("a", encoding="utf-8") as fh:
+            for _ in range(3000):
+                fh.write(header + "\n")
+                fh.write(f"present\t{target}\t{a}/bin/tool\t-\t-\n")
+        gb = self.generation("bbb-b", {"bin/tool": "b"})
+        self.run_engine(gb, "--upgrade-from", str(a))
+        lines = self.journal.read_text(encoding="utf-8").splitlines()
+        self.assertLess(len(lines), 10)
+        self.run_engine(rollback=True)
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(target.read_text(), "APT\n")
+
     def test_delta_failure_keeps_previous_activation(self):
         a = self.generation("aaa-old", {"bin/old": "o"})
         b = self.generation("bbb-new", {"bin/aaa-new": "n",

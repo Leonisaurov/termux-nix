@@ -2135,8 +2135,10 @@ def mode_rollback_simple(argv):
 
 
 def mode_compact(argv):
-    # compact journal: conserva la última aparición de cada path en su orden
-    # original (misma semántica que el bucle bash de compact_journal).
+    # compact journal: conserva el estado final y el historial necesario para
+    # un rollback completo (misma semántica que el bucle bash de
+    # compact_journal). Los registros simples de enlaces se colapsan; el resto
+    # se conserva íntegro.
     journal = os.fsencode(argv[0])
     header = b'kind\tpath\tsource\tsha256\tbackup'
     tmp = journal + (b'.compact.%d' % os.getpid())
@@ -2149,39 +2151,109 @@ def mode_compact(argv):
         lines = len(content)
         if lines < 1 or content[0] != header or lines <= 5000:
             return 0
-        last = {}
-        rels = {}
-        kinds = {}
-        last_div = {}
+        # Agrupar por path. La compactación debe preservar el resultado del
+        # rollback completo (deactivate/--rollback), que reproduce el
+        # historial: symlink->relink no puede quedarse solo en relink
+        # (restauraría la generación anterior en vez de retirar el enlace).
+        # Las cadenas simples de enlaces se colapsan en un único registro con
+        # el estado final y el estado previo inicial; los demás tipos
+        # (conffiles, materialized, mantenimiento, etc.) se conservan.
+        recs = {}
+        info = {}
         for i in range(1, lines):
             line = content[i]
-            if line == header:
+            if line == header or not line:
                 continue
-            idx = line.find(b'\t')
-            kind = line[:idx] if idx >= 0 else line
-            rest = line[idx + 1:] if idx >= 0 else line
-            idx2 = rest.find(b'\t')
-            rel = rest[:idx2] if idx2 >= 0 else rest
-            rels[i] = rel
-            kinds[i] = kind
-            last[rel] = i
-            if kind == b'materialized-diverted':
-                last_div[rel] = i
-        uniq = len(last)
+            parts = line.split(b'\t')
+            kind = parts[0] if parts else b''
+            path = parts[1] if len(parts) > 1 else b''
+            source = parts[2] if len(parts) > 2 else b''
+            sha = parts[3] if len(parts) > 3 else b'-'
+            backup = parts[4] if len(parts) > 4 else b'-'
+            recs[i] = (kind, path, source, sha, backup, line)
+            st = info.get(path)
+            if st is None:
+                st = {'last': i, 'last_kind': kind, 'last_rec_source': source,
+                      'ntr': 0, 'chain': 'none', 'first_kind': b'',
+                      'first_sha': b'-', 'first_backup': b'-',
+                      'has_collision': False, 'last_ntr': -1,
+                      'last_ntr_source': b''}
+                info[path] = st
+            st['last'] = i
+            st['last_kind'] = kind
+            st['last_rec_source'] = source
+            if kind in (b'present', b'collision'):
+                if kind == b'collision':
+                    st['has_collision'] = True
+                continue
+            st['ntr'] += 1
+            st['last_ntr'] = i
+            st['last_ntr_source'] = source
+            if st['ntr'] == 1:
+                st['first_kind'] = kind
+                st['first_sha'] = sha
+                st['first_backup'] = backup
+                if kind in (b'symlink', b'relink'):
+                    st['chain'] = 'single'
+                elif kind == b'replaced':
+                    st['chain'] = 'repl'
+                else:
+                    st['chain'] = 'other'
+            else:
+                if st['chain'] == 'single' and kind in (b'symlink', b'relink'):
+                    pass
+                elif st['chain'] == 'repl' and kind == b'relink':
+                    pass
+                else:
+                    st['chain'] = 'other'
+        uniq = len(info)
         if uniq <= 0 or lines <= uniq + 1000:
+            return 0
+        out_lines = []
+        for i in range(1, lines):
+            rec = recs.get(i)
+            if rec is None:
+                continue
+            kind, path, source, sha, backup, line = rec
+            st = info[path]
+            if st['ntr'] == 0:
+                if st['last'] == i:
+                    out_lines.append(line)
+                continue
+            simple = st['chain'] in ('single', 'repl') \
+                and not st['has_collision']
+            if st['last_kind'] == b'present' \
+                    and st['last_rec_source'] != st['last_ntr_source']:
+                # Un present final con otro source cambia el inventario.
+                simple = False
+            if simple:
+                if i != st['last_ntr']:
+                    continue
+                last_source = st['last_ntr_source']
+                if st['chain'] == 'single':
+                    if st['first_kind'] == b'symlink':
+                        out_lines.append(
+                            b'symlink\t' + path + b'\t' + last_source
+                            + b'\t-\t-')
+                    else:
+                        out_lines.append(
+                            b'relink\t' + path + b'\t' + last_source
+                            + b'\t-\t' + st['first_backup'])
+                else:
+                    out_lines.append(
+                        b'replaced\t' + path + b'\t' + last_source + b'\t'
+                        + st['first_sha'] + b'\t' + st['first_backup'])
+            else:
+                out_lines.append(line)
+        if len(out_lines) >= len(recs):
             return 0
         with open(tmp, 'wb') as out:
             out.write(header + b'\n')
-            for i in range(1, lines):
-                line = content[i]
-                if line == header:
-                    continue
-                if last.get(rels[i]) == i or (
-                        kinds.get(i) == b'materialized-diverted'
-                        and last_div.get(rels[i]) == i):
-                    out.write(line + b'\n')
+            for line in out_lines:
+                out.write(line + b'\n')
         os.replace(tmp, journal)
-        note_s('journal compactado: %d -> %d entradas' % (lines, uniq))
+        note_s('journal compactado: %d -> %d entradas'
+               % (lines, len(out_lines)))
     except OSError:
         try:
             if os.path.lexists(tmp):
@@ -4474,12 +4546,18 @@ activate() {
 # medido en el teléfono, 10 operaciones dejaron 38.371 entradas y la
 # activación las recorría todas, así que la latencia crecía con el uso.
 # Se conserva la última aparición de cada path, en su orden original, cuando
-# el journal duplica el inventario. Semánticamente equivalente para
-# apply_delta y --rollback (ambos aplican la última operación por path).
+# el journal duplica el inventario. Debe ser equivalente para apply_delta
+# (estado final) y para --rollback/deactivate (historial completo): las
+# cadenas simples de enlaces se colapsan con su estado inicial y final; el
+# resto de tipos se conserva íntegro.
 compact_journal() {
-    local lines uniq tmp i path
-    local -a content=() paths=() kinds=()
-    local -A last=() last_div=()
+    local lines uniq tmp i path path_line rest kind source sha backup
+    local ntr_count rec_count kept simple
+    local -a content=() paths=() kinds=() sources=() shas=() backups=()
+    local -a keep=() collapse=()
+    local -A last=() last_kind=() last_rec_source=() ntr=() chain=() \
+        first_kind=() first_sha=() first_backup=() has_coll=() \
+        last_ntr=() last_ntr_source=()
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ -f "$JOURNAL" ] || return 0
     # Fast path en Python cuando hay PY_HELPER (mismo resultado que el bucle
@@ -4498,14 +4576,63 @@ compact_journal() {
     # apunte a la última y la compactación deje una entrada de datos al
     # principio (rompiendo el fast path y el formato del journal).
     [ "${content[0]}" = "$header" ] || return 0
+    rec_count=0
     for ((i = 1; i < lines; i++)); do
         [ "${content[$i]}" = "$header" ] && continue
-        kinds[i]=${content[$i]%%$'\t'*}
-        path=${content[$i]#*$'\t'}
-        paths[i]=${path%%$'\t'*}
-        last[${paths[$i]}]=$i
-        [ "${kinds[i]}" = materialized-diverted ] \
-            && last_div[${paths[$i]}]=$i
+        [ -n "${content[$i]}" ] || continue
+        rec_count=$((rec_count + 1))
+        path_line=${content[$i]}
+        kind=${path_line%%$TAB*}
+        rest=${path_line#*$TAB}
+        path=${rest%%$TAB*}
+        rest=${rest#*$TAB}
+        source=${rest%%$TAB*}
+        rest=${rest#*$TAB}
+        sha=${rest%%$TAB*}
+        backup=${rest#*$TAB}
+        kinds[i]=$kind
+        paths[i]=$path
+        sources[i]=$source
+        shas[i]=$sha
+        backups[i]=$backup
+        if [ -z "${last[$path]+x}" ]; then
+            ntr[$path]=0
+            chain[$path]=none
+            first_kind[$path]=''
+            first_sha[$path]='-'
+            first_backup[$path]='-'
+            has_coll[$path]=0
+            last_ntr[$path]=-1
+            last_ntr_source[$path]=''
+        fi
+        last[$path]=$i
+        last_kind[$path]=$kind
+        last_rec_source[$path]=$source
+        if [ "$kind" = present ] || [ "$kind" = collision ]; then
+            [ "$kind" = collision ] && has_coll[$path]=1
+            continue
+        fi
+        ntr_count=$(( ${ntr[$path]} + 1 ))
+        ntr[$path]=$ntr_count
+        last_ntr[$path]=$i
+        last_ntr_source[$path]=$source
+        if [ "$ntr_count" -eq 1 ]; then
+            first_kind[$path]=$kind
+            first_sha[$path]=$sha
+            first_backup[$path]=$backup
+            case "$kind" in
+                symlink|relink) chain[$path]=single ;;
+                replaced) chain[$path]=repl ;;
+                *) chain[$path]=other ;;
+            esac
+        elif [ "${chain[$path]}" = single ]; then
+            case "$kind" in
+                symlink|relink) ;;
+                *) chain[$path]=other ;;
+            esac
+        elif [ "${chain[$path]}" = repl ]; then
+            [ "$kind" = relink ] || chain[$path]=other
+        fi
     done
     uniq=${#last[@]}
     # Compactar solo si hay redundancia real: un delta re-registra el
@@ -4513,19 +4640,64 @@ compact_journal() {
     # materializados). El umbral relativo 2x de M11 no se alcanzaba en el
     # teléfono (11.932 líneas con ~6.000 paths) y el journal no se compactaba.
     [ "$uniq" -gt 0 ] && [ "$lines" -gt $((uniq + 1000)) ] || return 0
+    # Preservar el resultado del rollback completo: las cadenas simples de
+    # enlaces se colapsan en un registro con estado final y previo inicial;
+    # el resto de tipos se conserva íntegro.
+    kept=0
+    for ((i = 1; i < lines; i++)); do
+        [ -n "${paths[$i]+x}" ] || continue
+        path=${paths[$i]}
+        if [ "${ntr[$path]}" -eq 0 ]; then
+            if [ "${last[$path]}" = "$i" ]; then
+                keep[i]=1; kept=$((kept + 1))
+            fi
+            continue
+        fi
+        simple=0
+        if { [ "${chain[$path]}" = single ] || [ "${chain[$path]}" = repl ]; } \
+                && [ "${has_coll[$path]}" -eq 0 ]; then
+            simple=1
+        fi
+        if [ "${last_kind[$path]}" = present ] \
+                && [ "${last_rec_source[$path]}" != "${last_ntr_source[$path]}" ]; then
+            simple=0
+        fi
+        if [ "$simple" -eq 1 ]; then
+            if [ "${last_ntr[$path]}" = "$i" ]; then
+                keep[i]=1; collapse[i]=1; kept=$((kept + 1))
+            fi
+        else
+            keep[i]=1; kept=$((kept + 1))
+        fi
+    done
+    [ "$kept" -lt "$rec_count" ] || return 0
     tmp=$JOURNAL.compact.$$
     printf '%s\n' "$header" > "$tmp" || return 0
     for ((i = 1; i < lines; i++)); do
-        [ "${content[$i]}" = "$header" ] && continue
-        if [ "${last[${paths[$i]}]}" = "$i" ] \
-                || { [ "${kinds[i]}" = materialized-diverted ] \
-                    && [ "${last_div[${paths[$i]}]}" = "$i" ]; }; then
+        [ "${keep[$i]:-0}" = 1 ] || continue
+        path=${paths[$i]}
+        if [ "${collapse[$i]:-0}" = 1 ]; then
+            if [ "${chain[$path]}" = single ]; then
+                if [ "${first_kind[$path]}" = symlink ]; then
+                    printf 'symlink\t%s\t%s\t-\t-\n' \
+                        "$path" "${last_ntr_source[$path]}" >> "$tmp"
+                else
+                    printf 'relink\t%s\t%s\t-\t%s\n' \
+                        "$path" "${last_ntr_source[$path]}" \
+                        "${first_backup[$path]}" >> "$tmp"
+                fi
+            else
+                printf 'replaced\t%s\t%s\t%s\t%s\n' \
+                    "$path" "${last_ntr_source[$path]}" \
+                    "${first_sha[$path]}" "${first_backup[$path]}" >> "$tmp"
+            fi
+        else
             printf '%s\n' "${content[$i]}" >> "$tmp"
         fi
     done
     [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
     mv "$tmp" "$JOURNAL"
-    note "journal compactado: $lines -> ${uniq} entradas"
+    note "journal compactado: $lines -> $kept entradas"
 }
 
 # Índice de activación (caché derivada, nunca autoritativa): manifiestos de

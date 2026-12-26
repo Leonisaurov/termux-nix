@@ -200,46 +200,27 @@ restore_prefix_shims() {
   fi
 }
 
-if [ "${1:-}" = "--restore" ]; then
-  backup=${2:-}
-  [ -n "$backup" ] && [ -d "$backup" ] || die "falta BACKUP_DIR"
-  [ -d "$backup/termux-flake" ] || die "backup sin termux-flake"
-  # Restaurar primero el flake y después el perfil (generación previa real),
-  # para que la activación y sync_own_tools usen el flake y el payload
-  # originales.
-  rm -rf "$FLAKE_DIR.new"
-  cp -a "$backup/termux-flake" "$FLAKE_DIR.new"
-  rm -rf "$FLAKE_DIR"
-  mv "$FLAKE_DIR.new" "$FLAKE_DIR"
-  if [ -f "$backup/profile-prev" ]; then
-    prev_target=$(cat "$backup/profile-prev")
-    cur=$(readlink -f "$PROFILE" 2>/dev/null || true)
-    tries=0
-    while [ -n "$prev_target" ] && [ "$cur" != "$prev_target" ] && [ "$tries" -lt 6 ]; do
-      "$PREFIX/bin/pkg" rollback >>"$backup/restore-rollback.log" 2>&1 || break
-      tries=$((tries + 1))
-      cur=$(readlink -f "$PROFILE" 2>/dev/null || true)
-    done
-    if [ -n "$prev_target" ] && [ "$cur" != "$prev_target" ]; then
-      die "no se pudo volver a la generación previa ($cur != $prev_target)"
-    fi
-  fi
+restore_state_from_backup() {
   # Restaurar el estado de activación/mantenimiento previo al candidato
   # (journal, caché derivada, marcadores); locks se conservan del proceso vivo.
-  if [ -d "$backup/state" ]; then
-    state_dir=$NIX_ROOT/var/lib/termux-nix
-    mkdir -p "$state_dir"
+  # Siempre se limpia el estado actual, aunque el backup no tuviera state/
+  # (prefijo sin estado previo): el candidato pudo crear journal/caché.
+  local state_dir=$NIX_ROOT/var/lib/termux-nix
+  if [ -d "$state_dir" ]; then
     find "$state_dir" -mindepth 1 -maxdepth 1 \
       ! -name 'lock.flock' ! -name 'activate.lock' \
       -exec rm -rf -- {} + 2>/dev/null || true
+  fi
+  if [ -d "$backup/state" ]; then
+    mkdir -p "$state_dir"
     cp -a "$backup/state/." "$state_dir"/ 2>/dev/null || true
   fi
-  # Restaura exactamente los shims/ficheros previos del prefijo que la
-  # migración de mantenimiento pudo sustituir (py3compile, py3clean, dpkg,
-  # dpkg-query, update-alternatives y sus respaldos .pre-termux-nix).
-  restore_prefix_shims
+}
+
+restore_payload_files_from_backup() {
   # Verificación/fallback de scripts de nix/bin y etc del payload
   # (sync_own_tools debería haberlos restaurado desde el payload del perfil).
+  local f name tmp
   if [ -d "$backup/termux-nix-bin" ]; then
     mkdir -p "$BIN_DIR"
     for f in "$backup"/termux-nix-bin/*; do
@@ -266,6 +247,38 @@ if [ "${1:-}" = "--restore" ]; then
       fi
     done
   fi
+}
+
+if [ "${1:-}" = "--restore" ]; then
+  backup=${2:-}
+  [ -n "$backup" ] && [ -d "$backup" ] || die "falta BACKUP_DIR"
+  [ -d "$backup/termux-flake" ] || die "backup sin termux-flake"
+  # Restaurar primero el flake y después el perfil (generación previa real),
+  # para que la activación y sync_own_tools usen el flake y el payload
+  # originales.
+  rm -rf "$FLAKE_DIR.new"
+  cp -a "$backup/termux-flake" "$FLAKE_DIR.new"
+  rm -rf "$FLAKE_DIR"
+  mv "$FLAKE_DIR.new" "$FLAKE_DIR"
+  if [ -f "$backup/profile-prev" ]; then
+    prev_target=$(cat "$backup/profile-prev")
+    cur=$(readlink -f "$PROFILE" 2>/dev/null || true)
+    tries=0
+    while [ -n "$prev_target" ] && [ "$cur" != "$prev_target" ] && [ "$tries" -lt 6 ]; do
+      "$PREFIX/bin/pkg" rollback >>"$backup/restore-rollback.log" 2>&1 || break
+      tries=$((tries + 1))
+      cur=$(readlink -f "$PROFILE" 2>/dev/null || true)
+    done
+    if [ -n "$prev_target" ] && [ "$cur" != "$prev_target" ]; then
+      die "no se pudo volver a la generación previa ($cur != $prev_target)"
+    fi
+  fi
+  restore_state_from_backup
+  # Restaura exactamente los shims/ficheros previos del prefijo que la
+  # migración de mantenimiento pudo sustituir (py3compile, py3clean, dpkg,
+  # dpkg-query, update-alternatives y sus respaldos .pre-termux-nix).
+  restore_prefix_shims
+  restore_payload_files_from_backup
   note "restaurado $backup"
   exit 0
 fi
@@ -302,8 +315,8 @@ for name in "${PREFIX_SHIM_NAMES[@]}"; do
   fi
 done
 state_dir=$NIX_ROOT/var/lib/termux-nix
+mkdir -p "$backup/state"
 if [ -d "$state_dir" ]; then
-  mkdir -p "$backup/state"
   cp -a "$state_dir"/. "$backup/state"/ 2>/dev/null || true
   rm -f "$backup/state/lock.flock" "$backup/state/activate.lock" \
     "$backup/state"/.sync.* 2>/dev/null || true
@@ -327,6 +340,16 @@ rollback_to_backup_profile() {
 restore_live_flake() {
   rm -rf "$FLAKE_DIR"
   cp -a "$backup/termux-flake" "$FLAKE_DIR" || true
+}
+
+recover_after_failed_install() {
+  # Mismo alcance que --restore: perfil/flake, estado, shims y scripts del
+  # payload. Ante fallo de pkg/verificación no se deja residuo del candidato.
+  rollback_to_backup_profile || true
+  restore_live_flake || true
+  restore_state_from_backup
+  restore_prefix_shims
+  restore_payload_files_from_backup
 }
 
 link_basename() {
@@ -407,20 +430,17 @@ if [ "$legacy_replace" -eq 1 ]; then
   pre_remove_link=$(readlink "$PROFILE" 2>/dev/null || true)
   note "gestor anterior sin plan S1: retirando termux-nix previo con pkg remove"
   if ! "$PREFIX/bin/pkg" remove --force termux-nix >>"$backup/candidate-install.log" 2>&1; then
-    rollback_to_backup_profile || true
-    restore_live_flake
+    recover_after_failed_install
     die "falló pkg remove del termux-nix previo; ver $backup/candidate-install.log"
   fi
   after_remove_link=$(readlink "$PROFILE" 2>/dev/null || true)
 fi
 if ! "$PREFIX/bin/pkg" install "$new_store" >>"$backup/candidate-install.log" 2>&1; then
-  rollback_to_backup_profile || true
-  restore_live_flake
+  recover_after_failed_install
   die "falló pkg install del payload; ver $backup/candidate-install.log"
 fi
 if ! verify_installed_payload "$new_store"; then
-  rollback_to_backup_profile || true
-  restore_live_flake
+  recover_after_failed_install
   die "el payload instalado no coincide con su manifiesto; ver $backup/candidate-install.log"
 fi
 if [ "$legacy_replace" -eq 1 ] && [ -n "$after_remove_link" ] \
