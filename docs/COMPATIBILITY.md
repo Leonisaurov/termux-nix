@@ -625,3 +625,29 @@ nueva se anota cuando termine el run.
   teléfono físico sí quedó validado para el flujo M21→M22 y el smoke, pero
   la matriz AVD/MicroVM rc3 no se relanzó para los nuevos bytes de bootstrap;
   detalle en `docs/releases/v0.4.1-m22.md`.
+
+## Actualización M22 correctiva `v0.4.2-m22` (2026-12-26)
+
+- **`v0.4.2-m22` promovida estable** desde `v0.4.2-m22-rc1` con bytes
+  idénticos; `releases/latest=v0.4.2-m22`, tag en el commit cualificado
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50` y pin
+  `pins/termux-nix-v0.4.2-m22.json` (mismos snapshots/agregador que
+  `v0.4.0-m22`). Bootstraps reconstruidos con `bootstrap.yml` desde
+  `5088563917c1`: gestor `termux-nix 852.5088563917c1`; corrige
+  `dpkg --compare-versions` en la fachada de mantenimiento (incluido
+  `TERMUX_VERSION=0.119.0-beta.3 lt 0.119.0`) y limpia ShellCheck de
+  `termux-nix-activate` (SC2295/SC2034).
+- **Validación limpia focalizada:** **PASS** en SM-G781U `RFCNB036HWV`
+  (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux enforcing, Termux
+  `0.119.0-beta.3`) con el bootstrap aarch64 `v0.4.2-m22-rc1` (idéntico a
+  `v0.4.2-m22`): `pm clear` autorizado + prerrequisitos + `prepare`/`install
+  --swap --yes` rc=0; helper `7af8df8a…c294`; fachada
+  `dpkg --compare-versions` operativa; `pkg install hello` con 10 eventos de
+  mantenimiento `ok` y 0 errores de compatibilidad; `nix profile add
+  termux#neovim` rc=0; `NVIM v0.13.0`, edición headless real y LuaJIT/LPeg
+  OK. Evidencia en `docs/evidence/m22/final/clean-install-v0.4.2-2026-12-26/`.
+- **Límites sin cambios:** B22 16 KiB **NO VERIFICADO**, Pacman
+  `wireshark-qt` BLOQUEADO, B13/B14 abiertos, B2 sandbox desactivado. No se
+  repitió la campaña M22 completa ni la matriz AVD/MicroVM; la evidencia
+  nueva es la instalación limpia focalizada del bootstrap correctivo. Detalle
+  en `docs/releases/v0.4.2-m22.md`.

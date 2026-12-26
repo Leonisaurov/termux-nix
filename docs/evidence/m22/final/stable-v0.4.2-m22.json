@@ -1,0 +1,117 @@
+{
+  "schema": 1,
+  "kind": "termux-nix-stable-promotion",
+  "authorization": "explicit author instruction 2026-12-26; qualified commit 5088563; focused physical clean-install validation; bootstrap rebuilt via bootstrap.yml",
+  "source_release": {
+    "tag": "v0.4.2-m22-rc1",
+    "tag_commit": "5088563917c1ede8b7ed6cf00436c108faf3fb50",
+    "prerelease": true,
+    "assets": 11,
+    "build_runs": {
+      "x86_64": 52004088987,
+      "aarch64": 52004092271
+    }
+  },
+  "stable_release": {
+    "tag": "v0.4.2-m22",
+    "target_commitish": "5088563917c1ede8b7ed6cf00436c108faf3fb50",
+    "draft": false,
+    "prerelease": false,
+    "published_at": "2026-12-26T23:14:26Z",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/tag/v0.4.2-m22"
+  },
+  "promotion_run": 52023341632,
+  "pin": "pins/termux-nix-v0.4.2-m22.json",
+  "assets": [
+    {
+      "name": "bootstrap-aarch64.tar.gz",
+      "size": 112885152,
+      "digest": "sha256:d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-aarch64.tar.gz.json",
+      "size": 1079,
+      "digest": "sha256:9689122fc89c69a23b9c5037ff15b6ffa2ff513f9e49553638fa9589d7df5bcc",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-aarch64.tar.gz.json.sig",
+      "size": 64,
+      "digest": "sha256:6aa1d9975850257291e36edf4daec22cf1f19ec789afad85de0afd2ad5494207",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-aarch64.tar.gz.sha256",
+      "size": 65,
+      "digest": "sha256:43b984d937627bd3099047cfd4a92fbea065fabff7840096a51d22c11428e390",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-x86_64.tar.gz",
+      "size": 114934862,
+      "digest": "sha256:7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-x86_64.tar.gz.json",
+      "size": 1076,
+      "digest": "sha256:2f29876417a1828be9177a232d0caf24685930aa84d30f5d8047994ccb4be447",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-x86_64.tar.gz.json.sig",
+      "size": 64,
+      "digest": "sha256:517899d2b0efc2a028c97f2017fea427d43d77b11a578655b7639f5259bd3790",
+      "matches_rc1": true
+    },
+    {
+      "name": "bootstrap-x86_64.tar.gz.sha256",
+      "size": 65,
+      "digest": "sha256:279f0d00f709379e6f59ff23feaf9f506ec440753fd071d496dbc90b2695e16e",
+      "matches_rc1": true
+    },
+    {
+      "name": "cache-public.key",
+      "size": 59,
+      "digest": "sha256:a006ee6f1b9a6a10562141fe864a89b7e76ab7f81e12990e662f1f9475f855f9",
+      "matches_rc1": true
+    },
+    {
+      "name": "catalog-metadata.pub.pem",
+      "size": 113,
+      "digest": "sha256:911384bf118ec74ac4abdb68b89132048ac754dd7ac2243752a559ceac823740",
+      "matches_rc1": true
+    },
+    {
+      "name": "termux-nix-bootstrap",
+      "size": 34516,
+      "digest": "sha256:f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa",
+      "matches_rc1": true
+    }
+  ],
+  "verified": {
+    "all_assets_names_sizes_digests_match_rc1": true,
+    "bootstrap_script_matches_repo": true,
+    "public_keys_match_repo": true,
+    "stable_bootstrap_x86_64_sig": "verified with catalog-metadata.pub.pem",
+    "stable_bootstrap_aarch64_sig": "verified with catalog-metadata.pub.pem",
+    "termux_nix_version": "852.5088563917c1",
+    "embedded_helper_sha256": "7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294",
+    "embedded_activate_sha256": "cf00c4b6c3f6279bfc78f1a1a18688373bac79121d7e5b8955bfee8a77a7fa26",
+    "releases_latest": "v0.4.2-m22",
+    "previous_releases_intact": [
+      "v0.4.1-m22",
+      "v0.4.0-m22",
+      "v0.3.0-m21"
+    ]
+  },
+  "physical_clean_install_validation": {
+    "result": "PASS",
+    "device": "SM-G781U RFCNB036HWV Android 13 SDK 33 aarch64",
+    "bootstrap_tag": "v0.4.2-m22-rc1",
+    "bootstrap_aarch64_sha256": "d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc",
+    "evidence": "docs/evidence/m22/final/clean-install-v0.4.2-2026-12-26/",
+    "scope": "focused fresh-install only; full M22 campaign and AVD/MicroVM matrix not repeated"
+  }
+}

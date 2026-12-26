@@ -1,17 +1,17 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-26T19:47:47Z",
+  "generated_at": "2026-12-26T23:16:53Z",
   "repository": "Leonisaurov/termux-nix",
   "repository_url": "https://github.com/Leonisaurov/termux-nix",
   "pages_url": "https://leonisaurov.github.io/termux-nix/",
-  "previous_release": "v0.4.0-m22",
+  "previous_release": "v0.4.1-m22",
   "release": {
-    "tag": "v0.4.1-m22",
+    "tag": "v0.4.2-m22",
     "kind": "stable",
-    "url": "https://github.com/Leonisaurov/termux-nix/releases/tag/v0.4.1-m22",
+    "url": "https://github.com/Leonisaurov/termux-nix/releases/tag/v0.4.2-m22",
     "bootstrap_name": "termux-nix-bootstrap",
-    "bootstrap_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/termux-nix-bootstrap",
-    "metadata_key_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/catalog-metadata.pub.pem"
+    "bootstrap_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/termux-nix-bootstrap",
+    "metadata_key_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/catalog-metadata.pub.pem"
   },
   "nix": {
     "version": "2.36.0",
@@ -22,12 +22,12 @@
     "x86_64": {
       "available": true,
       "asset": "bootstrap-x86_64.tar.gz",
-      "url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-x86_64.tar.gz",
-      "manifest_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-x86_64.tar.gz.json",
-      "manifest_sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-x86_64.tar.gz.json.sig",
-      "sha256_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-x86_64.tar.gz.sha256",
-      "sha256": "0e558a8b2f9eed562224f227ba5d8f44ae832c2a04d101f23ad81ef097f6c5f3",
-      "size": 114848675,
+      "url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-x86_64.tar.gz",
+      "manifest_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-x86_64.tar.gz.json",
+      "manifest_sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-x86_64.tar.gz.json.sig",
+      "sha256_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-x86_64.tar.gz.sha256",
+      "sha256": "7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c",
+      "size": 114934862,
       "size_human": "110 MB",
       "catalog": {
         "apt_packages": 3064,
@@ -44,12 +44,12 @@
     "aarch64": {
       "available": true,
       "asset": "bootstrap-aarch64.tar.gz",
-      "url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-aarch64.tar.gz",
-      "manifest_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-aarch64.tar.gz.json",
-      "manifest_sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-aarch64.tar.gz.json.sig",
-      "sha256_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.1-m22/bootstrap-aarch64.tar.gz.sha256",
-      "sha256": "1847772bd118bd324f4a61d4bc42748caad489c5d8c4617edda96d586161a00d",
-      "size": 112868885,
+      "url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-aarch64.tar.gz",
+      "manifest_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-aarch64.tar.gz.json",
+      "manifest_sig_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-aarch64.tar.gz.json.sig",
+      "sha256_url": "https://github.com/Leonisaurov/termux-nix/releases/download/v0.4.2-m22/bootstrap-aarch64.tar.gz.sha256",
+      "sha256": "d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc",
+      "size": 112885152,
       "size_human": "108 MB",
       "catalog": {
         "apt_packages": 3069,
@@ -223,7 +223,7 @@
   },
   "compatibility": {
     "avd": "AVD x86_64 · Android 13 (API 33)",
-    "phone": "Teléfono aarch64 · Android 13 (API 33) · validación base sobre v0.4.0-m22",
+    "phone": "Teléfono aarch64 · Android 13 (API 33) · validación base sobre v0.4.1-m22",
     "page_4k": "Validado",
     "page_16k": "Experimental (APK oficial pendiente upstream)",
     "s1": "Predeterminado",

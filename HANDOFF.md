@@ -4,6 +4,53 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Release estable correctiva M22 `v0.4.2-m22` publicada (2026-12-26, sesión 59)
+
+- **Estado Git**: release publicada desde el commit cualificado
+  `5088563917c1ede8b7ed6cf00436c108faf3fb50` (corrección
+  `dpkg --compare-versions` + ShellCheck), promovida byte a byte desde
+  `v0.4.2-m22-rc1` mediante `promote-release.yml` run `52023341632`
+  (success). Bootstraps reconstruidos con `bootstrap.yml` runs
+  `52004088987` (x86_64) y `52004092271` (aarch64). `releases/latest` es
+  **`v0.4.2-m22`**, `isDraft=false`, `isPrerelease=false`; tag en
+  `5088563917c1`.
+- **Artefactos**: `x86_64` `bootstrap-x86_64.tar.gz` sha256
+  `7f5846898258bfa51b0813135916d7fb1c4d0716a5f7bbae1d3cb9abb046409c`
+  (114934862 B), `aarch64` `bootstrap-aarch64.tar.gz` sha256
+  `d253e93fde955f6b8dd4c6e59de099eca6701602ae9546f8f960593938ac4cbc`
+  (112885152 B); 11 assets byte a byte idénticos a `v0.4.2-m22-rc1`,
+  firmas Ed25519 `.json.sig` y sha256 verificados, `termux-nix-bootstrap` y
+  claves idénticos al repo, `own_packages.termux-nix=852.5088563917c1`,
+  helper embarcado `7af8df8a5776160a29f6bb02cfc3b5764b7cfa472f8d11ace2d7b20727ccc294`
+  y activador `cf00c4b6c3f6279bfc78f1a1a18688373bac79121d7e5b8955bfee8a77a7fa26`
+  en ambos tarballs.
+- **Validación física limpia focalizada (PASS)**: SM-G781U `RFCNB036HWV`
+  (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux enforcing, Termux
+  `0.119.0-beta.3`); `pm clear` autorizado + prerrequisitos + `prepare`
+  (firma/manifiesto/sha256 verificados) + `install --swap --yes` rc=0;
+  helper correcto instalado; fachada `dpkg --compare-versions`
+  (`0.119.0-beta.3 lt 0.119.0` → rc=1 sin error, `0.118.0 lt 0.119.0` →
+  rc=0); `pkg install hello` con activación real y 10 eventos de
+  mantenimiento `ok`, 0 fallos y sin error de compatibilidad; `nix profile
+  add termux#neovim` rc=0 en 21 s; `NVIM v0.13.0`, edición headless real y
+  LuaJIT/LPeg OK. Evidencia en
+  `docs/evidence/m22/final/clean-install-v0.4.2-2026-12-26/`.
+- **Metadata/docs**: `pins/termux-nix-v0.4.2-m22.json`, `site/data.json`
+  regenerado (`release.tag=v0.4.2-m22`, `previous_release=v0.4.1-m22`),
+  `docs/evidence/m22/final/stable-v0.4.2-m22.json`,
+  `docs/releases/v0.4.2-m22.md`, `docs/releases/v0.4.2-m22-rc1.md`,
+  `README.md` y `docs/COMPATIBILITY.md` actualizados. `v0.4.1-m22` y
+  `v0.3.0-m21` intactas (assets/tags sin cambios).
+- **Límites**: no se repitió la campaña M22 completa ni la matriz
+  AVD/MicroVM; evidencia nueva = instalación limpia focalizada del bootstrap
+  correctivo en dispositivo físico. B22 16 KiB NO VERIFICADO, Pacman
+  `wireshark-qt` BLOQUEADO, B13/B14 y B2 sin cambios. El teléfono queda con
+  la instalación limpia de `v0.4.2-m22-rc1` (assets idénticos a la estable),
+  sin GC ni limpieza manual de backups/generaciones.
+- **Siguiente**: mantenimiento ordinario; no reabrir artefactos inmutables ni
+  modificar releases históricas. Si se autoriza, limpiar generaciones/backups
+  antiguos del dispositivo por el ciclo normal de Nix.
+
 ## Corrección `dpkg --compare-versions` sobre `v0.4.1-m22` (2026-12-26, sesión 58)
 
 - **Estado**: corrección en `main` sobre `9cc7d2c` (release `v0.4.1-m22`
