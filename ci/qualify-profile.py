@@ -554,7 +554,7 @@ class Qualifier:
             self.ok("eval termux#vim devuelve wrapper repair (instalación "
                     "omitida en este entorno)")
 
-    def run(self) -> int:
+    def qualify(self) -> int:
         self.load_flake()
         self.setup_home()
         if self.args.mode == "bootstrap":
@@ -594,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     q = Qualifier(args)
     try:
-        return q.run()
+        return q.qualify()
     except SystemExit as exc:
         # Dejar reporte parcial para diagnóstico si se pidió.
         if q.report_path and not q.report_path.exists():

@@ -310,5 +310,17 @@ class BootstrapParityWiringTests(unittest.TestCase):
         self.assertNotIn("termux-apt-to-nix.py", before_profile)
 
 
+class QualifyProfileScriptTests(unittest.TestCase):
+    def test_ejecutor_de_comandos_y_entrada_no_colisionan(self):
+        import inspect
+        mod = load_module("qualify_profile_test",
+                          ROOT / "ci" / "qualify-profile.py")
+        sig = inspect.signature(mod.Qualifier.run)
+        self.assertEqual(list(sig.parameters)[1], "cmd")
+        self.assertIn("timeout", sig.parameters)
+        self.assertTrue(hasattr(mod.Qualifier, "qualify"))
+        self.assertIsNot(mod.Qualifier.run, mod.Qualifier.qualify)
+
+
 if __name__ == "__main__":
     unittest.main()
