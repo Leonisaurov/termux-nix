@@ -232,6 +232,7 @@ def build_plan(files: list[str], root: Path = ROOT) -> dict:
         if f.replace("\\", "/") in {
             "scripts/gen-flake.py", "ci/flake-eval.sh",
             "scripts/gen-remote-flake.py", "scripts/catalog-flake-gap.py",
+            "scripts/resolve-snapshot-asset.py",
             "scripts/termux-apt-to-nix.py",
             "ci/flake-commands.sh", "ci/flake-remote.sh",
             "ci/flake-remote-official.sh",

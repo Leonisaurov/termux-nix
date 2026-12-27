@@ -4,6 +4,13 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Estabilización baseline: flake-eval resuelve Release por snapshot (2026-12-27, sesión 61)
+
+- **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689d757985cc84cf03f33d6fa2ef6a730006`; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
+- **Causa raíz run `52076687277`**: `flake-eval` fijaba `releases/download/catalog-snapshots/flake-<arch>-<sid>.tar.gz`, pero el snapshot firmado vigente de Pages (`faec40c8…` x86_64, `9967d7e2…` aarch64) vive en `catalog-snapshots-2` (tope de 1000 assets, B13/B14) y el índice `snapshots-<arch>.json` registra `release=catalog-snapshots-2`. Los assets existen y responden HTTP 200; el defecto es del workflow (introducido en `d1d9f82`, previo al baseline), no de la distribución pública.
+- **Corrección**: `scripts/resolve-snapshot-asset.py` fail-closed resuelve `release`/assets desde `snapshots-<arch>.json`; `flake-eval.yml` descarga el índice, resuelve la URL y mantiene verificación Ed25519 de snapshot/flake y sha256/tamaño; `impact.py`/`ci-plan.py` cablean el script a `flake-eval`; `tests/test_snapshot_asset_resolution.py` cubre resolución y workflow; `docs/CI-PIPELINE.md` actualizado. Tests locales focalizados OK; CI de la rama pendiente.
+- **Siguiente**: verificar `flake-eval` de la rama en GitHub Actions; no requiere publicación ni autorización pública. Para integrar a `main`, esperar autorización explícita. Baseline listo para los workstreams de auditoría (B13/B14, retención y publicación siguen como hallazgos previos).
+
 ## Migración legacy y candidato bootstrap cualificado (2026-12-27, sesión 60)
 
 - **Estado Git**: rama `fix/bootstrap-catalog-derivation-parity`, HEAD de código

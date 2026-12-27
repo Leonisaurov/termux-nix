@@ -143,11 +143,15 @@ def classify(path: str) -> Impact:
                 targets={"cache"})
 
     elif p in {"scripts/gen-flake.py", "ci/flake-eval.sh",
-               "scripts/gen-remote-flake.py", "scripts/catalog-flake-gap.py"}:
+               "scripts/gen-remote-flake.py", "scripts/catalog-flake-gap.py",
+               "scripts/resolve-snapshot-asset.py"}:
         imp.add(components={"flake"}, levels={"estatico", "eval"},
                 targets={"flake-eval"})
         if p == "scripts/gen-remote-flake.py":
             imp.reevaluate = True
+        if p == "scripts/resolve-snapshot-asset.py":
+            imp.notes.append(
+                f"{p}: resuelve el Release del snapshot firmado; evalúa flake sin build")
 
     elif p in {"ci/flake-commands.sh", "ci/flake-remote.sh",
                "ci/flake-remote-official.sh",
