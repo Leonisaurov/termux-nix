@@ -38,6 +38,7 @@ PAYLOAD_BIN = (
     "nix-bootstrap-init",
     "termux-nix-profile-hook",
     "termux-nix-reconcile.py",
+    "termux-nix-migrate-profile.py",
     "termux-nix-maint-compat.py",
     "termux-nix-closure.py",
     "termux-nix-env.py",

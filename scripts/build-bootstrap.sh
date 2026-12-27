@@ -27,6 +27,10 @@ set -euo pipefail
 : "${ARCH:?}" "${WORK:?}" "${OUT:?}" "${CACHE_URL:?}" "${PUBLIC_KEY_FILE:?}"
 : "${PACKAGES_INDEX:?}" "${NIX_DEB:?}" "${LIBBLAKE3_DEB:?}"
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
+# URL de la cache que queda escrita en nix.conf y en el manifiesto firmado.
+# Por defecto coincide con la usada para ensamblar; en candidatos staging se
+# puede ensamblar contra un mirror local (CACHE_URL) y publicar la URL final.
+CONFIG_CACHE_URL=${CONFIG_CACHE_URL:-$CACHE_URL}
 MAX_JOBS=${MAX_JOBS:-2}
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
@@ -577,7 +581,7 @@ allow-symlinked-store = true
 auto-optimise-store = false
 system = ${ARCH}-android
 ssl-cert-file = $PREFIX/etc/tls/cert.pem
-substituters = $CACHE_URL
+substituters = $CONFIG_CACHE_URL
 trusted-public-keys = $public_key
 require-sigs = true
 connect-timeout = 60
@@ -728,7 +732,7 @@ tar --hard-dereference -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$P
 mv "$OUT.tmp" "$OUT"
 sha=$(sha256sum "$OUT" | cut -d' ' -f1)
 printf '%s\n' "$sha" > "$OUT.sha256"
-python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CACHE_URL" "$public_key" "$WORK/own-paths.tsv" <<'PY'
+python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CONFIG_CACHE_URL" "$public_key" "$WORK/own-paths.tsv" <<'PY'
 import json, os, sys
 out, sha, arch, generation, cache, key, own_file = sys.argv[1:8]
 own = []

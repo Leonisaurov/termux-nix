@@ -15,6 +15,7 @@
 #   termux-nix bootstrap <prepare|install|rollback|status> [args...]
 #   termux-nix doctor [--fix] [--json]   diagnostico/reparacion no destructiva
 #   termux-nix reconcile [--json]        alias de doctor --fix
+#   termux-nix migrate-profile [--dry-run] [--json]  migra perfil legacy a flake canónico
 #   termux-nix env <plan|apply|diff|rollback|show|run|list>  perfiles declarativos
 #
 # Todo el estado vive en $PREFIX/nix. Fuera de el solo estan los shims de
@@ -4720,6 +4721,133 @@ cmd_reconcile() {
         python3 "$script" "${pass[@]}"
 }
 
+cmd_migrate_profile() {
+    local dry=0 json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --dry-run) dry=1; shift ;;
+            --json) json=1; shift ;;
+            -h|--help)
+                printf 'uso: termux-nix migrate-profile [--dry-run] [--json]\n'
+                return 0 ;;
+            *) die "opción desconocida de migrate-profile: $1" ;;
+        esac
+    done
+    command -v python3 >/dev/null 2>&1 \
+        || die "falta python3 para migrar el perfil"
+    profile_modern || die "se requiere el backend nix profile para migrar"
+    local prev system helper fdir plan tmp changed
+    prev=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    [ -f "$prev/manifest.json" ] || die "el perfil no tiene manifest.json v3"
+    fdir=$(flake_dir) || die "falta el flake local (termux#...)"
+    system="${TERMUX_NIX_ARCH:-$(uname -m 2>/dev/null || true)}-android"
+    helper=$NIX_ROOT/bin/termux-nix-migrate-profile.py
+    if [ ! -f "$helper" ]; then
+        helper=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/termux-nix-migrate-profile.py
+    fi
+    [ -f "$helper" ] || die "falta termux-nix-migrate-profile.py (reinstala el payload)"
+    lock_acquire
+    tmp="$STATE_DIR/.migrate.$$"
+    rm -rf "$tmp"
+    mkdir -p "$tmp/actions"
+    trap 'rm -rf "${tmp:-}"; lock_release 2>/dev/null || true' EXIT
+    plan=$tmp/plan.json
+    if ! python3 "$helper" plan --manifest "$prev/manifest.json" \
+            --flake-dir "$fdir" --catalog-tsv "$CATALOG" \
+            --store-dir "$NIX_ROOT/store" --system "$system" \
+            --out "$plan" --actions-dir "$tmp/actions"; then
+        rm -rf "$tmp"; lock_release
+        die "no se pudo planificar la migración del perfil"
+    fi
+    changed=$(cat "$tmp/actions/changed" 2>/dev/null || printf '0')
+    if [ "$changed" != 1 ]; then
+        note "perfil ya canónico (sin cambios)"
+        if [ "$json" -eq 1 ]; then cat "$plan"; fi
+        rm -rf "$tmp"; lock_release
+        return 0
+    fi
+    if [ "$dry" -eq 1 ]; then
+        if [ "$json" -eq 1 ]; then cat "$plan"; else
+            printf 'termux-nix: migración planificada (dry-run)\n'
+            python3 - "$plan" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1]))
+c = p.get("counts", {})
+print("  legacy migrados: %s -> %s elementos de flake (%s altas)" % (
+    c.get("legacy_migrated", 0), c.get("flake_targets", 0),
+    c.get("flake_installables", 0)))
+print("  retiradas del perfil: %s; propias conservadas: %s; preservadas: %s" % (
+    c.get("remove_elements", 0), c.get("own_keep", 0), c.get("preserved", 0)))
+PY
+        fi
+        rm -rf "$tmp"; lock_release
+        return 0
+    fi
+    local -a remove_elems=() add_installables=()
+    mapfile -t remove_elems < "$tmp/actions/remove.txt"
+    mapfile -t add_installables < "$tmp/actions/add.txt"
+    local bak="$STATE_DIR/profile-migrations/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    mkdir -p "$bak"
+    cp "$prev/manifest.json" "$bak/manifest.before.json"
+    profile_generation_links > "$bak/links.before" 2>/dev/null || true
+    local links_before=$tmp/links.before links_snap=$tmp/links.snap
+    profile_generation_links > "$links_before"
+    profile_links_snapshot "$links_snap"
+    TX_OLD_TARGET=$prev
+    if [ ${#remove_elems[@]} -gt 0 ]; then
+        if ! nix_tool_diag "nix profile remove (migración)" \
+                nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
+            rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
+            profile_links_restore "$links_snap" || true
+            rm -rf "$tmp"; lock_release
+            die "falló retirar elementos legacy; el perfil no se modificó"
+        fi
+    fi
+    if [ ${#add_installables[@]} -gt 0 ]; then
+        if ! nix_tool_diag "nix profile add (migración)" \
+                nix profile add --profile "$PROFILE" --option max-jobs 0 \
+                "${add_installables[@]}"; then
+            rollback_profile_to "$prev" || true
+            tx_cleanup_intermediate "$links_before" || true
+            profile_links_restore "$links_snap" || true
+            rm -rf "$tmp"; lock_release
+            die "falló añadir elementos canónicos; perfil revertido"
+        fi
+    fi
+    profile_paths_invalidate
+    local new
+    new=$(profile_current_path) || {
+        rollback_profile_to "$prev" || true
+        tx_cleanup_intermediate "$links_before" || true
+        profile_links_restore "$links_snap" || true
+        rm -rf "$tmp"; lock_release
+        die "no hay generación activa tras migrar"
+    }
+    if ! python3 "$helper" verify --plan "$plan" \
+            --manifest "$new/manifest.json" --flake-dir "$fdir" \
+            --catalog-tsv "$CATALOG" --store-dir "$NIX_ROOT/store" \
+            --system "$system"; then
+        rollback_profile_to "$prev" || true
+        tx_cleanup_intermediate "$links_before" || true
+        profile_links_restore "$links_snap" || true
+        rm -rf "$tmp"; lock_release
+        die "verificación de migración falló; perfil revertido"
+    fi
+    tx_cleanup_intermediate "$links_before"
+    profile_links_restore "$links_snap" || true
+    cp "$new/manifest.json" "$bak/manifest.after.json"
+    profile_generation_links > "$bak/links.after" 2>/dev/null || true
+    after_profile_change "$prev" 1
+    if [ "$json" -eq 1 ]; then cat "$plan"; else
+        printf 'termux-nix: perfil migrado y activado (generación %s)\n' \
+            "$(basename "$new")"
+        printf 'termux-nix: respaldo en %s\n' "$bak"
+    fi
+    rm -rf "$tmp"
+    lock_release
+}
+
 cmd_env() {
     local script=$NIX_ROOT/bin/termux-nix-env.py
     if [ ! -f "$script" ]; then
@@ -4745,6 +4873,7 @@ main() {
         s2) cmd_s2 "$@" ;;
         doctor) cmd_reconcile "$@" ;;
         reconcile|repair) cmd_reconcile --fix "$@" ;;
+        migrate-profile|migrate) cmd_migrate_profile "$@" ;;
         env) cmd_env "$@" ;;
         bootstrap)
             local engine=$NIX_ROOT/bin/termux-nix-bootstrap
