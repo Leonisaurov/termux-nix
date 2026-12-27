@@ -293,6 +293,13 @@ class BootstrapParityWiringTests(unittest.TestCase):
                       text)
         self.assertIn("estabilizar perfil tras activar el prefijo", text)
         self.assertIn('--upgrade-from "$generation"', text)
+        # La estabilización no debe reañadir los store paths propios planos:
+        # Nix 2.36 los duplicaría (nix-1, ...) y cambiaría el manifest.
+        stabilize = text.split("estabilizar perfil tras activar el prefijo", 1)[1]
+        stabilize = stabilize.split("write_conf()", 1)[0]
+        self.assertIn('"${installables[@]}"', stabilize.split("for _attempt", 1)[1])
+        self.assertNotIn('"$nix_store_path" "$blake3_store_path" "$tools_store_path"',
+                         stabilize)
         self.assertIn("manifest_sha=$(sha256sum", text)
         self.assertIn("final_manifest_sha", text)
         self.assertIn("la estabilización del perfil cambió el manifest verificado",

@@ -520,12 +520,14 @@ if [ "$bootstrap_mode" = flake ]; then
   # que producirá cualquier `nix profile add termux#<semilla>` repetido, sin
   # crear una generación nueva con el mismo manifest. Se activa el delta y se
   # exige que el manifest final sea byte-idéntico al ya verificado.
+  # Solo se reañaden los elementos flake (se reconocen como ya añadidos); los
+  # propios ya están en el manifest: readd de un store path plano no se
+  # reconoce y crearía duplicados `nix-1`, `libblake3-termux-1`, etc.
   echo "== estabilizar perfil tras activar el prefijo"
   stable=0
   for _attempt in 1 2 3; do
     if ! NIX_CONF_DIR="$NIX_CONF_DIR" nix profile add --profile "$PROFILE" \
-        --option max-jobs 0 "${installables[@]}" \
-        "$nix_store_path" "$blake3_store_path" "$tools_store_path"; then
+        --option max-jobs 0 "${installables[@]}"; then
       die "nix profile add falló al estabilizar el perfil"
     fi
     link=$(readlink "$PROFILE")
