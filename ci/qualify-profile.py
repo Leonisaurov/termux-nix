@@ -364,10 +364,24 @@ class Qualifier:
         after_data, after_sha = self.manifest()
         if after_sha != before_sha:
             self.fail("adición repetida de fish modificó el manifest")
-        if self.current_profile_link().resolve() != before_target:
-            self.fail("adición repetida cambió la generación activa")
+        after_target = self.current_profile_link().resolve()
+        if after_target != before_target:
+            link = self.current_profile_link()
+            links = sorted(p.name + " -> " + os.readlink(p)
+                           for p in link.parent.iterdir()
+                           if p.is_symlink()
+                           and p.name.startswith(link.name + "-"))
+            self.fail(
+                f"adición repetida cambió la generación activa: "
+                f"{before_target} -> {after_target}; "
+                f"enlaces={links}; "
+                f"stdout={proc.stdout[-1000:]!r} "
+                f"stderr={proc.stderr[-1000:]!r}")
         if self.generation_count() != before_gens:
-            self.fail("adición repetida creó una generación nueva")
+            self.fail(f"adición repetida creó una generación nueva "
+                      f"({before_gens} -> {self.generation_count()}); "
+                      f"stdout={proc.stdout[-1000:]!r} "
+                      f"stderr={proc.stderr[-1000:]!r}")
         self.ok("nix profile add termux#fish repetido es idempotente "
                 "(manifest byte-idéntico, sin nueva generación)")
         self.facts["manifest_sha_after_repeat"] = after_sha
