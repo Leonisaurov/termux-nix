@@ -286,9 +286,16 @@ class BootstrapParityWiringTests(unittest.TestCase):
         self.assertIn("semillas no resueltas", text)
         self.assertIn("done < \"$WORK/direct-seeds.tsv\"", text)
         # Los elementos de flake se instalan como termux#<attr> junto a los
-        # payloads propios, en una sola generación.
+        # payloads propios, en una generación que se estabiliza tras activar
+        # el prefijo para que una adición repetida no cree otra generación.
         self.assertIn('installables+=("termux#$attr")', text)
         self.assertIn('"$nix_store_path" "$blake3_store_path" "$tools_store_path"',
+                      text)
+        self.assertIn("estabilizar perfil tras activar el prefijo", text)
+        self.assertIn('--upgrade-from "$generation"', text)
+        self.assertIn("manifest_sha=$(sha256sum", text)
+        self.assertIn("final_manifest_sha", text)
+        self.assertIn("la estabilización del perfil cambió el manifest verificado",
                       text)
         # Verificación de manifest v3: attrPath, originalUrl y url local.
         for needle in ("attrPath", "originalUrl", "path:" , "storePaths",

@@ -454,6 +454,8 @@ if len(elements) != expected_total:
 print("perfil verificado: %d semillas de flake + %d propios (%d elementos)" % (
     len(expected), len(expected_own), len(elements)))
 MN
+  manifest_sha=$(sha256sum "$generation/manifest.json" | cut -d' ' -f1)
+  [ -n "$manifest_sha" ] || die "no se pudo hashear el manifest del perfil"
 else
   python3 "$REPO_ROOT/scripts/termux-apt-to-nix.py" \
     --index "$PACKAGES_INDEX" --arch "$ARCH" "${seed_args[@]}" \
@@ -507,6 +509,50 @@ TERMUX_NIX_ACTIVATE_HOST_TOOLS=1 bash "$PREFIX/nix/bin/termux-nix-activate" \
   --protect "$PREFIX/nix" \
   --protect "$PREFIX/var"
 cleanup_fakes
+
+if [ "$bootstrap_mode" = flake ]; then
+  # Nix construye el árbol de enlaces del perfil en un store path cuyo NAR
+  # incluye los symlinks internos de los paquetes que resuelven. Antes de
+  # activar $PREFIX, symlinks absolutos de paquetes Termux (p. ej.
+  # bin/bzless -> $PREFIX/bin/less) cuelgan y buildProfile los omite; tras
+  # activar el prefijo dejan de colgar. Reconstruir la misma siembra con el
+  # prefijo ya activo fija una generación estable cuyo árbol coincide con el
+  # que producirá cualquier `nix profile add termux#<semilla>` repetido, sin
+  # crear una generación nueva con el mismo manifest. Se activa el delta y se
+  # exige que el manifest final sea byte-idéntico al ya verificado.
+  echo "== estabilizar perfil tras activar el prefijo"
+  stable=0
+  for _attempt in 1 2 3; do
+    if ! NIX_CONF_DIR="$NIX_CONF_DIR" nix profile add --profile "$PROFILE" \
+        --option max-jobs 0 "${installables[@]}" \
+        "$nix_store_path" "$blake3_store_path" "$tools_store_path"; then
+      die "nix profile add falló al estabilizar el perfil"
+    fi
+    link=$(readlink "$PROFILE")
+    case "$link" in /*) ;; *) link=$(dirname "$PROFILE")/$link ;; esac
+    new_generation=$(readlink "$link")
+    [ -n "$new_generation" ] \
+      || die "no se pudo determinar la generación estabilizada del perfil"
+    if [ "$new_generation" = "$generation" ]; then
+      stable=1
+      break
+    fi
+    TERMUX_NIX_ACTIVATE_HOST_TOOLS=1 bash "$PREFIX/nix/bin/termux-nix-activate" \
+      --prefix "$PREFIX" --generation "$new_generation" \
+      --journal "$STATE_DIR/activation.tsv" --upgrade-from "$generation" \
+      --on-collision replace --skip-maint \
+      --protect "$PREFIX/nix" \
+      --protect "$PREFIX/var" \
+      || die "falló la activación delta de la generación estabilizada"
+    generation=$new_generation
+  done
+  [ "$stable" -eq 1 ] \
+    || die "el perfil no se estabilizó tras 3 reconstrucciones"
+  final_manifest_sha=$(sha256sum "$generation/manifest.json" | cut -d' ' -f1)
+  [ "$final_manifest_sha" = "$manifest_sha" ] \
+    || die "la estabilización del perfil cambió el manifest verificado"
+  note "generación final: $generation"
+fi
 
 write_conf() {
   # Si la activación dejó un enlace (o el directorio entero) del store, se
