@@ -56,6 +56,38 @@ def safe_version(version: str) -> str:
     return version.replace(":", "_").replace("~", "_")
 
 
+def package_metadata_rev(name: str, pkg: dict) -> str:
+    """Revisión de la metadata de un paquete que influye en su derivación.
+
+    Cubre nombre, versión, arquitectura, sistema, URL/SHA256 del .deb,
+    dependencias (en orden, porque forman la lista de inputDrvs) y la receta
+    por paquete. Un cambio en cualquiera de estos campos invalida su
+    derivación y, por propagación, las de sus dependientes.
+    """
+    import hashlib
+    payload = {
+        "pname": pkg.get("pname", name),
+        "version": pkg.get("version", ""),
+        "arch": pkg.get("arch", ""),
+        "system": pkg.get("system", ""),
+        "url": pkg.get("url", ""),
+        "sha256": pkg.get("sha256", ""),
+        "depends": list(pkg.get("depends", [])),
+        "recipe_version": pkg.get("recipe_version", 1),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def catalog_metadata_rev(spec: dict) -> str:
+    """Digest canónico de la metadata de todos los paquetes del spec."""
+    import hashlib
+    revs = {name: package_metadata_rev(name, pkg)
+            for name, pkg in sorted(spec.items())}
+    raw = json.dumps(revs, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def parse_done(path: Path) -> dict[tuple[str, str], dict]:
     entries: dict[tuple[str, str], dict] = {}
     if not path.exists():
@@ -75,6 +107,7 @@ def parse_done(path: Path) -> dict[tuple[str, str], dict]:
             "recipe": None,
             "abi": None,
             "deps": [],
+            "metadata_rev": None,
             "legacy": len(parts) < 7,
         }
         if len(parts) >= 7:
@@ -86,6 +119,8 @@ def parse_done(path: Path) -> dict[tuple[str, str], dict]:
             entry["recipe"] = parts[7] or None
         if len(parts) >= 9:
             entry["abi"] = parts[8] or None
+        if len(parts) >= 10:
+            entry["metadata_rev"] = parts[9] or None
         entries[(name, arch)] = entry
     return entries
 
@@ -248,6 +283,9 @@ def cmd_select(args: argparse.Namespace) -> int:
             reasons[name] = "conversor"
         elif entry["recipe"] and entry["recipe"] != str(args.recipe_version):
             reasons[name] = "receta"
+        elif entry["metadata_rev"] and \
+                entry["metadata_rev"] != package_metadata_rev(name, pkg):
+            reasons[name] = "metadata"
         elif args.abi and entry["abi"] and entry["abi"] != args.abi:
             reasons[name] = "abi"
 
@@ -426,10 +464,13 @@ def cmd_record(args: argparse.Namespace) -> int:
             continue
         row = [e["name"], e["output"], e["arch"], e["version"] or "",
                e["sha256"] or "", e["conv"] or "", " ".join(e["deps"]),
-               e["recipe"] or "", e["abi"] or ""]
-        # No añadir columnas 8-9 vacías a entradas de 7 columnas previas.
-        if not e["recipe"] and not e["abi"]:
+               e["recipe"] or "", e["abi"] or "",
+               e.get("metadata_rev") or ""]
+        # No añadir columnas 8-10 vacías a entradas de 7 columnas previas.
+        if not e["recipe"] and not e["abi"] and not e.get("metadata_rev"):
             row = row[:7]
+        elif not e.get("metadata_rev"):
+            row = row[:9]
         lines[(name, arch)] = "\t".join(row)
     new = 0
     for name, out in realised.items():
@@ -443,7 +484,8 @@ def cmd_record(args: argparse.Namespace) -> int:
             name, out, args.arch, pkg.get("version", ""),
             pkg.get("sha256", ""), args.converter_rev, " ".join(deps),
             str(getattr(args, "recipe_version", "1")),
-            getattr(args, "abi", "") or ""])
+            getattr(args, "abi", "") or "",
+            package_metadata_rev(name, pkg)])
         new += 1
     tmp = done_path.with_suffix(done_path.suffix + ".tmp")
     with open(tmp, "w") as fh:

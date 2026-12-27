@@ -920,6 +920,63 @@ class GenFlakeTests(unittest.TestCase):
         expected = self.mod.sha256_hex(expected_preserved.encode())
         self.assertEqual(hi["demo-app"], expected)
 
+    def test_provenance_emitida_coherente_y_sensible_a_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            out = tmp / "flake"
+            self.mod.generate(pj, "x86_64", None, out,
+                              "2026-01-01T00:00:00Z",
+                              converter_rev="conv-9", recipe_version="3")
+            data = json.loads((out / "catalog.json").read_text())
+            prov = data["provenance"]
+            self.assertEqual(set(prov), {
+                "schema", "arch", "system", "storeDir", "converterRev",
+                "recipeVersion", "metadataRev", "derivationRev", "closureRev",
+                "hiddenDrvsRev", "catalogId"})
+            self.assertEqual(prov["converterRev"], "conv-9")
+            self.assertEqual(prov["recipeVersion"], "3")
+            self.assertEqual(
+                prov, self.mod.catalog_provenance(data, "conv-9", "3"))
+            base = prov["catalogId"]
+            # Conversor y receta forman parte de la identidad del catálogo.
+            self.assertNotEqual(
+                base, self.mod.catalog_provenance(data, "conv-8", "3")["catalogId"])
+            self.assertNotEqual(
+                base, self.mod.catalog_provenance(data, "conv-9", "2")["catalogId"])
+            # Metadata distinta cambia metadataRev y catalogId, no la
+            # identidad de derivación.
+            meta = json.loads(json.dumps(data))
+            meta["packages"]["hello"]["meta"]["description"] = "otra"
+            p2 = self.mod.catalog_provenance(meta, "conv-9", "3")
+            self.assertNotEqual(prov["metadataRev"], p2["metadataRev"])
+            self.assertEqual(prov["derivationRev"], p2["derivationRev"])
+            self.assertNotEqual(base, p2["catalogId"])
+            # Cambiar el drv/outPath de un paquete cambia derivationRev.
+            ident = json.loads(json.dumps(data))
+            ident["packages"]["hello"]["outPath"] += "-x"
+            p3 = self.mod.catalog_provenance(ident, "conv-9", "3")
+            self.assertNotEqual(prov["derivationRev"], p3["derivationRev"])
+            # drvs ocultos y deps externas entran en hiddenDrvsRev.
+            hidden = json.loads(json.dumps(data))
+            hidden["hiddenDrvs"] = {
+                "/data/data/com.termux/files/usr/nix/store/" + "h" * 32 +
+                "-oculto.drv": {"name": "oculto.drv",
+                                "content": "Derive([], [], [], \"a\", \"\", [])",
+                                "deps": []}}
+            pe = self.mod.catalog_provenance(hidden, "conv-9", "3")
+            self.assertNotEqual(prov["hiddenDrvsRev"], pe["hiddenDrvsRev"])
+            ext = json.loads(json.dumps(data))
+            ext["extDeps"] = {"dep": {"content": "x", "deps": []}}
+            px = self.mod.catalog_provenance(ext, "conv-9", "3")
+            self.assertNotEqual(pe["hiddenDrvsRev"], px["hiddenDrvsRev"])
+            # Arquitectura/store dir distintos no comparten catalogId.
+            other = json.loads(json.dumps(data))
+            other["storeDir"] = "/otro/store"
+            self.assertNotEqual(
+                base, self.mod.catalog_provenance(other, "conv-9", "3")["catalogId"])
+
     def test_checkpoint_snapshot_reconstruye_deps_antiguas(self):
         # --checkpoint-tsv usa las rutas de deps del snapshot y metadatos base
         # aunque el índice vivo haya actualizado una dependencia.

@@ -735,13 +735,37 @@ phase_c_checks() {
     local prof_dir="$PREFIX/nix/var/nix/profiles"
     local profile="$prof_dir/default"
     local legacy_target legacy_links_before legacy_paths_file legacy_prev_link=''
+    local legacy_manifest=''
     legacy_links_before=$(profile_generation_links "$profile")
     legacy_target=$(profile_target "$profile" 2>/dev/null || true)
     legacy_paths_file="$HOME/android-full-legacy-paths-before.txt"
     if [ -n "$legacy_target" ] && [ -f "$legacy_target/manifest.nix" ]; then
+        legacy_manifest=manifest.nix
         ok "perfil legacy: generación previa con manifest.nix ($legacy_target)"
     elif [ -n "$legacy_target" ] && [ -f "$legacy_target/manifest.json" ]; then
-        bad "perfil legacy: el bootstrap ya usa manifest.json; actualizar la aserción de migración"
+        legacy_manifest=manifest.json
+        if python3 - "$legacy_target/manifest.json" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(2)
+els = data.get("elements")
+if data.get("version") != 3 or not isinstance(els, dict):
+    sys.exit(3)
+fish = els.get("fish")
+if not isinstance(fish, dict):
+    sys.exit(4)
+if not str(fish.get("attrPath", "")).endswith(".fish"):
+    sys.exit(5)
+if fish.get("originalUrl") not in ("flake:termux", "termux"):
+    sys.exit(6)
+PY
+        then
+            ok "perfil bootstrap moderno: generación previa con manifest.json v3 ($legacy_target)"
+        else
+            bad "perfil bootstrap moderno: manifest.json v3 sin elementos canónicos de flake"
+        fi
     else
         bad "perfil legacy: falta manifest.nix/manifest.json en '${legacy_target:-vacío}'"
     fi
@@ -797,10 +821,18 @@ PY
     else
         bad "migración legacy: manifest.json ausente o sin los store paths previos"
     fi
+    local _prev_manifest_ok=0
+    if [ -n "$legacy_target" ]; then
+        if [ "$legacy_manifest" = manifest.nix ] && [ -f "$legacy_target/manifest.nix" ]; then
+            _prev_manifest_ok=1
+        elif [ "$legacy_manifest" = manifest.json ] && [ -f "$legacy_target/manifest.json" ]; then
+            _prev_manifest_ok=1
+        fi
+    fi
     if [ -n "$legacy_target" ] && [ -n "$legacy_prev_link" ] \
             && [ -L "$prof_dir/$legacy_prev_link" ] \
             && [ "$(profile_target "$prof_dir/$legacy_prev_link" 2>/dev/null || true)" = "$legacy_target" ] \
-            && [ -f "$legacy_target/manifest.nix" ] \
+            && [ "$_prev_manifest_ok" -eq 1 ] \
             && [ -n "$new_target" ] && [ "$new_target" != "$legacy_target" ]; then
         ok "migración legacy: generación previa enlazada y recuperable ($legacy_prev_link -> $legacy_target)"
     else

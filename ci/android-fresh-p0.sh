@@ -455,12 +455,34 @@ else
 fi
 fish_store=$(awk -F'\t' '$1 == "fish" { print $3; exit }' "$CONF_DIR/catalog.tsv" 2>/dev/null || true)
 if [ -n "$fish_store" ] \
-        && run_nix 3600 profile add --profile "$PROFILE" --option max-jobs 0 "$fish_store" \
+        && run_nix 3600 profile add --profile "$PROFILE" termux#fish \
             > "$LOGS/nix-profile-add-fish.log" 2>&1; then
-    ok "nix profile add <store fish del catálogo> (E2 flex/cierre S1 nativo)"
+    ok "nix profile add termux#fish (E2 flex/cierre S1 nativo)"
 else
     bad "nix profile add fish nativo (E2)"
     tail -n 50 "$LOGS/nix-profile-add-fish.log" 2>/dev/null || true
+fi
+prof_fish=$(profile_json || true)
+if [ -n "$fish_store" ] && [ -n "$prof_fish" ] \
+        && python3 - "$prof_fish" "$fish_store" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+want = sys.argv[2]
+el = (data.get("elements") or {}).get("fish")
+if not isinstance(el, dict) or not el.get("active", True):
+    sys.exit(2)
+if (el.get("storePaths") or []) != [want]:
+    sys.exit(3)
+attr = str(el.get("attrPath", ""))
+if not attr.endswith(".fish"):
+    sys.exit(4)
+if el.get("originalUrl") not in ("flake:termux", "termux"):
+    sys.exit(5)
+PY
+then
+    ok "fish del perfil coincide con outPath del catálogo (paridad derivación)"
+else
+    bad "fish del perfil no coincide con el catálogo/attr del flake"
 fi
 if [ -x "$PREFIX/bin/fish" ] \
         && [ "$(timeout 30 "$PREFIX/bin/fish" -c 'echo fish-ok' 2>/dev/null)" = "fish-ok" ]; then

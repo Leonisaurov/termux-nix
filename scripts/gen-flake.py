@@ -1255,7 +1255,9 @@ def _s2_needed_s1(recipe: dict, packages: dict,
 def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     out_dir: Path, generated: str | None, autonomy,
                     reuse_flake_tar: Path,
-                    s2_packages: Path | None = None) -> dict:
+                    s2_packages: Path | None = None,
+                    converter_rev: str = "",
+                    recipe_version: str = "") -> dict:
     """Reconstruye el catálogo con el índice APT vivo y usa el flake base
     solo como respaldo para paquetes cuya reconstrucción viva no coincide con
     catalog.tsv (deriva upstream).
@@ -1576,6 +1578,8 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
     }
+    catalog_data["provenance"] = catalog_provenance(
+        catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
     with (out_dir / "packages.tsv").open("w", encoding="utf-8") as fh:
@@ -1650,7 +1654,9 @@ def _url_from_drv_content(content: str) -> str:
 def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                        out_dir: Path, generated: str | None, autonomy,
                        reuse_flake_tar: Path, checkpoint_tsv: Path,
-                       s2_packages: Path | None = None) -> dict:
+                       s2_packages: Path | None = None,
+                       converter_rev: str = "",
+                       recipe_version: str = "") -> dict:
     """Genera el flake desde el checkpoint del catálogo, no desde el índice
     APT vivo (que puede haber derivado).
 
@@ -2192,6 +2198,8 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     }
     if hidden_drvs:
         catalog_data["hiddenDrvs"] = hidden_drvs
+    catalog_data["provenance"] = catalog_provenance(
+        catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
     with (out_dir / "packages.tsv").open("w", encoding="utf-8") as fh:
@@ -2231,12 +2239,88 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
     return report
 
 
+
+def catalog_provenance(catalog_data: dict, converter_rev: str = "",
+                       recipe_version: str = "") -> dict:
+    """Huella de procedencia e identidad del catálogo emitido.
+
+    Ata la metadata de paquetes, las derivaciones, el cierre de dependencias
+    y los drvs ocultos a las revisiones de conversor y receta. Cualquier
+    cambio en esos inputs cambia `catalogId`, de modo que un snapshot y un
+    catálogo.tsv de otra generación no pueden mezclarse silenciosamente.
+    """
+    pkgs = catalog_data.get("packages") or {}
+    hidden = catalog_data.get("hiddenDrvs") or {}
+    ext_deps = catalog_data.get("extDeps") or {}
+
+    def canon(value) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+    def digest(value) -> str:
+        return sha256_hex(canon(value).encode())
+
+    metadata = {}
+    identity = {}
+    closure = {}
+    for attr in sorted(pkgs):
+        p = pkgs[attr]
+        meta = p.get("meta") if isinstance(p.get("meta"), dict) else {}
+        metadata[attr] = {
+            "aptName": p.get("aptName", ""),
+            "pname": p.get("pname", ""),
+            "version": p.get("version", ""),
+            "arch": p.get("arch", ""),
+            "deps": p.get("deps") or [],
+            "meta": meta,
+        }
+        identity[attr] = {
+            "outPath": p.get("outPath", ""),
+            "drvPath": p.get("drvPath", ""),
+            "publishedDrvPath": p.get("publishedDrvPath", ""),
+            "drvSha256": sha256_hex(str(p.get("drvContent", "")).encode()),
+            "deps": p.get("deps") or [],
+            "hiddenInputs": p.get("hiddenInputs") or [],
+        }
+        closure[attr] = sorted(p.get("deps") or [])
+    metadata_rev = digest(metadata)
+    derivation_rev = digest(identity)
+    closure_rev = digest(closure)
+    # Drvs ocultos y dependencias externas (flake de una fuente): forman
+    # parte de la identidad de derivación aunque no se expongan como attrs.
+    hidden_rev = digest({"hiddenDrvs": hidden, "extDeps": ext_deps})
+    catalog_id = digest({
+        "arch": catalog_data.get("arch", ""),
+        "system": catalog_data.get("system", ""),
+        "storeDir": catalog_data.get("storeDir", ""),
+        "converterRev": converter_rev,
+        "recipeVersion": recipe_version,
+        "metadataRev": metadata_rev,
+        "derivationRev": derivation_rev,
+        "closureRev": closure_rev,
+        "hiddenDrvsRev": hidden_rev,
+    })
+    return {
+        "schema": 1,
+        "arch": catalog_data.get("arch", ""),
+        "system": catalog_data.get("system", ""),
+        "storeDir": catalog_data.get("storeDir", ""),
+        "converterRev": converter_rev,
+        "recipeVersion": recipe_version,
+        "metadataRev": metadata_rev,
+        "derivationRev": derivation_rev,
+        "closureRev": closure_rev,
+        "hiddenDrvsRev": hidden_rev,
+        "catalogId": catalog_id,
+    }
+
 def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
              out_dir: Path, generated: str | None,
              autonomy=None, s2_packages: Path | None = None,
              reuse_flake_tar: Path | None = None,
              source_flake: bool = False,
-             checkpoint_tsv: Path | None = None) -> dict:
+             checkpoint_tsv: Path | None = None,
+             converter_rev: str = "",
+             recipe_version: str = "") -> dict:
     # source_flake (M21): flake de UNA fuente opt-in. Solo se exponen los
     # paquetes del catalog.tsv por fuente; las dependencias hacia
     # termux-main (presentes en el manifiesto combinado pero fuera de ese
@@ -2247,11 +2331,15 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     if reuse_flake_tar is not None and checkpoint_tsv is not None:
         return _generate_snapshot(packages_json, arch, catalog_tsv, out_dir,
                                   generated, autonomy, reuse_flake_tar,
-                                  checkpoint_tsv, s2_packages=s2_packages)
+                                  checkpoint_tsv, s2_packages=s2_packages,
+                                  converter_rev=converter_rev,
+                                  recipe_version=recipe_version)
     if reuse_flake_tar is not None:
         return _generate_reuse(packages_json, arch, catalog_tsv, out_dir,
                                generated, autonomy, reuse_flake_tar,
-                               s2_packages=s2_packages)
+                               s2_packages=s2_packages,
+                               converter_rev=converter_rev,
+                               recipe_version=recipe_version)
     packages = json.loads(packages_json.read_text())
     system = f"{arch}-android"
     drvs = reconstruct(packages, system)
@@ -2462,6 +2550,8 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
     }
     if source_flake and ext_table:
         catalog_data["extDeps"] = ext_table
+    catalog_data["provenance"] = catalog_provenance(
+        catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
         json.dumps(catalog_data, sort_keys=True, separators=(",", ":")) + "\n")
     # Índice ligero para que pkg sepa qué paquetes del catálogo están expuestos
@@ -2523,6 +2613,10 @@ def main() -> int:
                     help="catalog-done-<arch>.tsv firmado: reconstrucción fiel al snapshot publicado (con --reuse-flake-tar)")
     ap.add_argument("--source-flake", action="store_true",
                     help="flake de una fuente opt-in M21: deps de main como extDeps (sin attr), sin cambiar main")
+    ap.add_argument("--converter-rev", default="",
+                    help="revisión del conversor embebida en provenance")
+    ap.add_argument("--recipe-version", default="",
+                    help="revisión de receta embebida en provenance")
     args = ap.parse_args()
 
     autonomy = None
@@ -2533,7 +2627,9 @@ def main() -> int:
                       s2_packages=args.s2_packages,
                       reuse_flake_tar=args.reuse_flake_tar,
                       source_flake=args.source_flake,
-                      checkpoint_tsv=args.checkpoint_tsv)
+                      checkpoint_tsv=args.checkpoint_tsv,
+                      converter_rev=args.converter_rev,
+                      recipe_version=args.recipe_version)
     summary = {k: v for k, v in report.items() if k != "skipped_detail"}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if report["skipped"]:

@@ -112,7 +112,142 @@ trap cleanup_fakes EXIT
 echo "== store"
 nix-store --init
 
-echo "== catálogo de semillas"
+METADATA_PUBKEY_FILE=${METADATA_PUBKEY_FILE:-$REPO_ROOT/keys/catalog-metadata.pub.pem}
+[ -f "$METADATA_PUBKEY_FILE" ] || die "falta la clave pública de metadatos: $METADATA_PUBKEY_FILE"
+
+# Verifica un componente contra snapshot.json (sha256+tamaño) si el
+# publicador lo sirve; fail-closed ante discrepancia.
+snapshot_check_file() { # snapshot.json archivo nombre_componente
+  python3 - "$1" "$2" "$3" <<'SNAP'
+import hashlib, json, os, sys
+snap_path, path, name = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    snap = json.load(open(snap_path))
+except Exception as exc:
+    sys.exit(f"snapshot.json ilegible: {exc}")
+meta = (snap.get("components") or {}).get(name)
+if not isinstance(meta, dict):
+    sys.exit(f"snapshot sin componente {name}")
+if not os.path.isfile(path):
+    sys.exit(f"falta {path}")
+h = hashlib.sha256()
+size = 0
+with open(path, "rb") as fh:
+    while True:
+        b = fh.read(1 << 20)
+        if not b:
+            break
+        h.update(b)
+        size += len(b)
+if h.hexdigest() != meta.get("sha256"):
+    sys.exit(f"sha256 no coincide con snapshot para {name}")
+if "size" in meta and int(meta["size"]) != size:
+    sys.exit(f"tamaño no coincide con snapshot para {name}")
+SNAP
+}
+
+echo "== snapshot, flake y catálogo publicados (antes de sembrar el perfil)"
+snapshot_verified=0
+snapshot_file=$WORK/snapshot.json
+if curl -fsSL --retry 3 -o "$snapshot_file" "$CACHE_URL/snapshot.json"; then
+  # Si snapshot.json existe, su firma es obligatoria: un .sig ausente o
+  # inválido no degrada al modo legacy (fail-closed).
+  curl -fsSL --retry 3 -o "$snapshot_file.sig" "$CACHE_URL/snapshot.json.sig" \
+    || die "snapshot.json publicado sin firma (.sig)"
+  openssl pkeyutl -verify -pubin -inkey "$METADATA_PUBKEY_FILE" \
+    -rawin -in "$snapshot_file" -sigfile "$snapshot_file.sig" >/dev/null \
+    || die "la firma de snapshot.json no es válida"
+  python3 - "$snapshot_file" "$ARCH" <<'SNAP' \
+    || die "snapshot.json no corresponde a la arquitectura $ARCH"
+import json, sys
+snap = json.load(open(sys.argv[1]))
+if snap.get("schema") != 1 or snap.get("arch") != sys.argv[2]:
+    sys.exit("snapshot arch/schema inesperado")
+SNAP
+  snapshot_verified=1
+  note "snapshot publicado verificado (arch=$ARCH)"
+else
+  rm -f "$snapshot_file" "$snapshot_file.sig"
+  note "AVISO: la cache no publica snapshot.json; bootstrap sin atado de snapshot"
+fi
+
+# Flake del catálogo (registro local `termux`): tarball firmado con la clave
+# de metadatos. Si existe, su firma y (cuando hay snapshot) su pertenencia al
+# snapshot son obligatorias.
+flake_registry_line=''
+flake_dir=$PREFIX/nix/etc/termux-flake
+if curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz" \
+    "$CACHE_URL/termux-flake.tar.gz"; then
+  curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz.sig" \
+    "$CACHE_URL/termux-flake.tar.gz.sig" \
+    || die "termux-flake.tar.gz publicado sin firma (.sig)"
+  openssl pkeyutl -verify -pubin -inkey "$METADATA_PUBKEY_FILE" \
+    -rawin -in "$WORK/termux-flake.tar.gz" \
+    -sigfile "$WORK/termux-flake.tar.gz.sig" >/dev/null \
+    || die "la firma de termux-flake.tar.gz no es válida"
+  if [ "$snapshot_verified" -eq 1 ]; then
+    snapshot_check_file "$snapshot_file" "$WORK/termux-flake.tar.gz" \
+      "termux-flake.tar.gz" \
+      || die "termux-flake.tar.gz no pertenece al snapshot publicado"
+  fi
+  rm -rf "$flake_dir"
+  mkdir -p "$flake_dir"
+  tar -xzf "$WORK/termux-flake.tar.gz" -C "$flake_dir"
+  [ -f "$flake_dir/flake.nix" ] \
+    || die "termux-flake.tar.gz sin flake.nix"
+  python3 - "$PREFIX/nix/etc/flake-registry.json" "$flake_dir" <<'PY'
+import json, sys
+catalog = sys.argv[2]
+json.dump({
+    "version": 2,
+    "flakes": [
+        {"from": {"type": "indirect", "id": fid},
+         "to": {"type": "path", "path": catalog}}
+        for fid in ("termux", "templates")
+    ],
+}, open(sys.argv[1], "w"), indent=2)
+PY
+  flake_registry_line="flake-registry = $PREFIX/nix/etc/flake-registry.json"
+  note "flake del catálogo instalado en $flake_dir (registro termux y templates)"
+else
+  [ "$snapshot_verified" -ne 1 ] \
+    || die "snapshot publicado sin termux-flake.tar.gz"
+  note "AVISO: la cache no publica termux-flake.tar.gz; bootstrap sin flake local"
+fi
+
+# Catálogo completo publicado. En modo snapshot/flake es obligatorio; en modo
+# legacy (cache sin snapshot ni flake) puede generarse desde el conversor.
+catalog_downloaded=0
+if curl -fsSL --retry 3 -o "$WORK/catalog.tsv" "$CACHE_URL/catalog.tsv"; then
+  if [ "$snapshot_verified" -eq 1 ]; then
+    snapshot_check_file "$snapshot_file" "$WORK/catalog.tsv" "catalog.tsv" \
+      || die "catalog.tsv no pertenece al snapshot publicado"
+  fi
+  if curl -fsSL --retry 3 -o "$WORK/catalog.tsv.sig" \
+      "$CACHE_URL/catalog.tsv.sig"; then
+    openssl pkeyutl -verify -pubin -inkey "$METADATA_PUBKEY_FILE" \
+      -rawin -in "$WORK/catalog.tsv" \
+      -sigfile "$WORK/catalog.tsv.sig" >/dev/null \
+      || die "la firma de catalog.tsv no es válida"
+  else
+    rm -f "$WORK/catalog.tsv.sig"
+    [ "$snapshot_verified" -ne 1 ] \
+      || die "catalog.tsv publicado sin firma (.sig)"
+  fi
+  catalog_downloaded=1
+elif [ "$snapshot_verified" -eq 1 ]; then
+  die "snapshot publicado sin catalog.tsv"
+fi
+if [ -f "$flake_dir/flake.nix" ]; then
+  [ "$catalog_downloaded" -eq 1 ] \
+    || die "flake publicado sin catalog.tsv: no se puede verificar coherencia"
+  bootstrap_mode=flake
+else
+  bootstrap_mode=legacy
+  note "AVISO: sin flake publicado; se usa el flujo legacy de semillas por conversor"
+fi
+
+echo "== catálogo de semillas y coherencia"
 if [ -n "${SEEDS:-}" ]; then
   read -r -a seeds <<< "$SEEDS"
 else
@@ -121,35 +256,27 @@ else
   # en dispositivos sin renameat2 nativo desde otro binario.
   printf '%s\n' "${seeds[@]}" | grep -qxF python || seeds+=(python)
 fi
+[ ${#seeds[@]} -gt 0 ] || die "sin semillas"
 seed_args=()
 for seed in "${seeds[@]}"; do seed_args+=(--seed "$seed"); done
-python3 "$REPO_ROOT/scripts/termux-apt-to-nix.py" \
-  --index "$PACKAGES_INDEX" --arch "$ARCH" "${seed_args[@]}" \
-  --out-dir "$WORK/catalog"
 
-# Solo las semillas realmente resueltas por el conversor (alguna puede no
-# existir o ser virtual en el índice).
-mapfile -t seeds < <(python3 -c 'import json,sys; print("\n".join(sorted(json.load(open(sys.argv[1])))))' "$WORK/catalog/packages.json")
-[ ${#seeds[@]} -gt 0 ] || die "el conversor no resolvió ninguna semilla"
-
-echo "== derivaciones de semillas (${#seeds[@]})"
-seed_expr='['
-for seed in "${seeds[@]}"; do seed_expr+=" \"$seed\""; done
-seed_expr+=' ]'
-nix-instantiate --expr \
-  "let c = import $WORK/catalog/default.nix; in map (n: c.\${n}) $seed_expr" \
-  > "$WORK/seed-drvs.txt"
-mapfile -t seed_drvs < "$WORK/seed-drvs.txt"
-[ "${#seed_drvs[@]}" -gt 0 ] || die "sin derivaciones de semillas"
-
-echo "== realizar cierre desde la cache (solo NAR necesarios)"
-nix-store --realise "${seed_drvs[@]}" > "$WORK/seed-outputs.txt"
-mapfile -t seed_outputs < "$WORK/seed-outputs.txt"
-note "salidas de semillas: ${#seed_outputs[@]}"
-: > "$WORK/seed-outputs.tsv"
-for ((i = 0; i < ${#seeds[@]}; i++)); do
-  printf '%s\t%s\n' "${seeds[$i]}" "${seed_outputs[$i]}" >> "$WORK/seed-outputs.tsv"
-done
+if [ "$bootstrap_mode" = flake ]; then
+  parity_args=(--flake-dir "$flake_dir" --catalog-tsv "$WORK/catalog.tsv" \
+               --arch "$ARCH" --store-dir "$PREFIX/nix/store" \
+               --own-name nix --own-name libblake3 --own-name termux-nix)
+  for seed in "${seeds[@]}"; do parity_args+=(--seed "$seed"); done
+  python3 "$REPO_ROOT/scripts/termux-catalog-parity.py" verify \
+    "${parity_args[@]}" \
+    --strict-catalog --require-provenance \
+    || die "catálogo publicado y flake no son coherentes (fail-closed)"
+  resolve_args=(--flake-dir "$flake_dir" --out "$WORK/seed-resolved.tsv")
+  for seed in "${seeds[@]}"; do resolve_args+=(--seed "$seed"); done
+  python3 "$REPO_ROOT/scripts/termux-catalog-parity.py" resolve-seeds \
+    "${resolve_args[@]}" \
+    || die "no se pudieron resolver las semillas desde el flake firmado"
+  # El Nix de ensamblado resuelve `termux#...` contra el flake extraído.
+  printf '%s\n' "$flake_registry_line" >> "$NIX_CONF_DIR/nix.conf"
+fi
 
 # Payloads de nuestros .deb como store paths: se activan como cualquier
 # paquete y Nix los conoce (sin depender de APT/DPKG). Llevan termux-meta
@@ -208,20 +335,163 @@ printf 'nix\t%s\t%s\nlibblake3\t%s\t%s\ntermux-nix\t%s\t%s\n' \
   "$tools_version" "$tools_store_path" > "$WORK/own-paths.tsv"
 [ "${OWN_PATHS_OUT:-$WORK/own-paths.tsv}" = "$WORK/own-paths.tsv" ] || cp "$WORK/own-paths.tsv" "$OWN_PATHS_OUT"
 
-echo "== perfil por defecto"
 PROFILE=$PREFIX/nix/var/nix/profiles/default
 mkdir -p "$(dirname "$PROFILE")"
-nix-env -p "$PROFILE" -i "${seed_outputs[@]}" "$nix_store_path" "$blake3_store_path" "$tools_store_path"
-link=$(readlink "$PROFILE")
-case "$link" in /*) ;; *) link=$(dirname "$PROFILE")/$link ;; esac
-generation=$(readlink "$link")
-note "generación: $generation"
+if [ "$bootstrap_mode" = flake ]; then
+  echo "== perfil por defecto (elementos canónicos del flake firmado)"
+  # El perfil contiene solo las semillas declaradas (no su cierre): el cierre
+  # se sustituye al store como dependencias, igual que en el flujo anterior.
+  python3 - "$WORK/seed-resolved.tsv" "$WORK/direct-seeds.tsv" "${seeds[@]}" <<'SEEDFILTER'
+import sys
+resolved_path, out_path = sys.argv[1], sys.argv[2]
+seeds = set(sys.argv[3:])
+rows = {}
+for line in open(resolved_path, encoding="utf-8"):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) == 6:
+        rows[parts[0]] = line.rstrip("\n")
+missing = sorted(s for s in seeds if s not in rows)
+if missing:
+    sys.exit("semillas no resueltas: " + ", ".join(missing))
+with open(out_path, "w", encoding="utf-8") as fh:
+    for s in sorted(seeds):
+        fh.write(rows[s] + "\n")
+SEEDFILTER
+  : > "$WORK/expected-flake.tsv"
+  installables=()
+  while IFS=$'\t' read -r apt attr out_path drv_path pub_drv_path ver; do
+    [ -n "$attr" ] || continue
+    installables+=("termux#$attr")
+    printf '%s\t%s\n' "$attr" "$out_path" >> "$WORK/expected-flake.tsv"
+  done < "$WORK/direct-seeds.tsv"
+  [ ${#installables[@]} -gt 0 ] || die "sin elementos de semillas resueltos"
+  # Una sola generación: semillas como elementos de flake (misma identidad
+  # que `nix profile add termux#<attr>`) + payloads propios.
+  if ! NIX_CONF_DIR="$NIX_CONF_DIR" nix profile add --profile "$PROFILE" \
+      --option max-jobs 0 "${installables[@]}" \
+      "$nix_store_path" "$blake3_store_path" "$tools_store_path"; then
+    die "nix profile add falló al sembrar el perfil"
+  fi
+  link=$(readlink "$PROFILE")
+  case "$link" in /*) ;; *) link=$(dirname "$PROFILE")/$link ;; esac
+  generation=$(readlink "$link")
+  [ -n "$generation" ] || die "no se pudo determinar la generación del perfil"
+  note "generación: $generation"
+  python3 - "$generation/manifest.json" "$WORK/expected-flake.tsv" \
+      "$nix_store_path" "$blake3_store_path" "$tools_store_path" "$flake_dir" \
+      "$ARCH-android" <<'MN'
+import json, os, sys
+(manifest_path, expected_path, own_nix, own_blake3, own_tools, flake_dir,
+ system) = sys.argv[1:8]
+try:
+    data = json.load(open(manifest_path))
+except Exception as exc:
+    sys.exit(f"manifest.json ilegible: {exc}")
+if data.get("version") != 3 or not isinstance(data.get("elements"), dict):
+    sys.exit("manifest.json no es v3")
+elements = data["elements"]
+expected = {}
+for line in open(expected_path):
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) == 2:
+        expected[parts[0]] = parts[1]
+if len(expected) < 1:
+    sys.exit("sin elementos esperados")
+# Nix usa como clave el nombre del attr, salvo caracteres como `+` donde
+# coloca `flake:termux#packages.<sistema>.<attr>`; se empareja por attrPath.
+by_attr = {}
+for name, el in elements.items():
+    if not isinstance(el, dict):
+        continue
+    attr_path = str(el.get("attrPath", "") or "")
+    if not attr_path:
+        continue
+    attr = attr_path.rsplit(".", 1)[-1]
+    if attr in by_attr:
+        sys.exit(f"attr duplicado en perfil: {attr}")
+    by_attr[attr] = (name, el)
+for attr, out_path in sorted(expected.items()):
+    found = by_attr.get(attr)
+    if found is None:
+        sys.exit(f"elemento de semilla ausente en perfil: {attr}")
+    name, el = found
+    if not el.get("active", True):
+        sys.exit(f"elemento de semilla inactivo en perfil: {attr}")
+    paths = el.get("storePaths") or []
+    if paths != [out_path]:
+        sys.exit(f"storePaths de {attr} difiere del flake: {paths} != {[out_path]}")
+    attr_path = str(el.get("attrPath", ""))
+    if attr_path != f"packages.{system}.{attr}":
+        sys.exit(f"attrPath de {attr} inesperado: {attr_path!r}")
+    if el.get("originalUrl") not in ("flake:termux", "termux"):
+        sys.exit(f"originalUrl de {attr} inesperado: {el.get('originalUrl')!r}")
+    url = str(el.get("url", ""))
+    if not url.startswith("path:" + flake_dir):
+        sys.exit(f"url de {attr} no apunta al flake local: {url!r}")
+extra_attrs = sorted(set(by_attr) - set(expected))
+if extra_attrs:
+    sys.exit("elementos inesperados en perfil: " + ", ".join(extra_attrs))
+expected_own = {
+    "nix": own_nix,
+    "libblake3-termux": own_blake3,
+    "termux-nix": own_tools,
+}
+own_elems = {}
+for name, el in elements.items():
+    if not isinstance(el, dict) or el.get("attrPath"):
+        continue
+    paths = el.get("storePaths") or []
+    if len(paths) != 1:
+        sys.exit(f"elemento propio con storePaths inesperado: {name}: {paths}")
+    if name in own_elems:
+        sys.exit(f"elemento propio duplicado: {name}")
+    own_elems[name] = paths[0]
+if own_elems != expected_own:
+    sys.exit(f"elementos propios del perfil inesperados: {own_elems} != {expected_own}")
+expected_total = len(expected) + len(expected_own)
+if len(elements) != expected_total:
+    sys.exit(f"perfil con elementos extra: {len(elements)} != {expected_total}")
+print("perfil verificado: %d semillas de flake + %d propios (%d elementos)" % (
+    len(expected), len(expected_own), len(elements)))
+MN
+else
+  python3 "$REPO_ROOT/scripts/termux-apt-to-nix.py" \
+    --index "$PACKAGES_INDEX" --arch "$ARCH" "${seed_args[@]}" \
+    --out-dir "$WORK/catalog"
+  # Solo las semillas realmente resueltas por el conversor (alguna puede no
+  # existir o ser virtual en el índice).
+  mapfile -t seeds < <(python3 -c 'import json,sys; print("\n".join(sorted(json.load(open(sys.argv[1])))))' "$WORK/catalog/packages.json")
+  [ ${#seeds[@]} -gt 0 ] || die "el conversor no resolvió ninguna semilla"
+  echo "== derivaciones de semillas legacy (${#seeds[@]})"
+  seed_expr='['
+  for seed in "${seeds[@]}"; do seed_expr+=" \"$seed\""; done
+  seed_expr+=' ]'
+  seed_drvs_out=$(nix-instantiate --expr \
+    "let c = import $WORK/catalog/default.nix; in map (n: c.\${n}) $seed_expr")
+  mapfile -t seed_drvs <<< "$seed_drvs_out"
+  [ "${#seed_drvs[@]}" -gt 0 ] || die "sin derivaciones de semillas"
+  echo "== realizar cierre desde la cache (solo NAR necesarios)"
+  mapfile -t seed_outputs < <(nix-store --realise "${seed_drvs[@]}")
+  note "salidas de semillas: ${#seed_outputs[@]}"
+  : > "$WORK/seed-outputs.tsv"
+  for ((i = 0; i < ${#seeds[@]}; i++)); do
+    printf '%s\t%s\n' "${seeds[$i]}" "${seed_outputs[$i]}" >> "$WORK/seed-outputs.tsv"
+  done
+  echo "== perfil por defecto (legacy nix-env)"
+  nix-env -p "$PROFILE" -i "${seed_outputs[@]}" \
+    "$nix_store_path" "$blake3_store_path" "$tools_store_path"
+  link=$(readlink "$PROFILE")
+  case "$link" in /*) ;; *) link=$(dirname "$PROFILE")/$link ;; esac
+  generation=$(readlink "$link")
+  [ -n "$generation" ] || die "no se pudo determinar la generación del perfil"
+  note "generación: $generation"
+fi
 
 echo "== scripts de termux-nix"
-# Copia directa: la generación de nix-env no incorpora el árbol nix/ del
-# payload (gen/nix/ vacío), así que el perfil no puede activarlos. Quedan
-# también como paquete propio instalado: tras cada cambio de perfil,
-# `pkg` resincroniza estos archivos desde su store path (sync_own_tools).
+# Copia directa: la generación del perfil no incorpora el árbol nix/ del
+# payload, así que el perfil no puede activarlos. Quedan también como
+# paquete propio instalado: tras cada cambio de perfil, `pkg` resincroniza
+# estos archivos desde su store path (sync_own_tools).
 mkdir -p "$PREFIX/nix/bin"
 for src in "$tools_store_path"/nix/bin/*; do
   install -m 755 "$src" "$PREFIX/nix/bin/$(basename "$src")"
@@ -237,108 +507,6 @@ TERMUX_NIX_ACTIVATE_HOST_TOOLS=1 bash "$PREFIX/nix/bin/termux-nix-activate" \
   --protect "$PREFIX/nix" \
   --protect "$PREFIX/var"
 cleanup_fakes
-
-echo "== configuración final"
-ls -ld "$PREFIX/etc" "$PREFIX/etc/nix" "$PREFIX/etc/nix/nix.conf" 2>/dev/null || true
-mkdir -p "$PREFIX/nix/etc" "$PREFIX/etc/nix"
-
-# Verifica un componente contra snapshot.json (sha256+tamaño) si el
-# publicador lo sirve; fail-closed ante discrepancia.
-snapshot_check_file() { # snapshot.json archivo nombre_componente
-  python3 - "$1" "$2" "$3" <<'SNAP'
-import hashlib, json, os, sys
-snap_path, path, name = sys.argv[1], sys.argv[2], sys.argv[3]
-try:
-    snap = json.load(open(snap_path))
-except Exception as exc:
-    sys.exit(f"snapshot.json ilegible: {exc}")
-meta = (snap.get("components") or {}).get(name)
-if not isinstance(meta, dict):
-    sys.exit(f"snapshot sin componente {name}")
-if not os.path.isfile(path):
-    sys.exit(f"falta {path}")
-h = hashlib.sha256()
-size = 0
-with open(path, "rb") as fh:
-    while True:
-        b = fh.read(1 << 20)
-        if not b:
-            break
-        h.update(b)
-        size += len(b)
-if h.hexdigest() != meta.get("sha256"):
-    sys.exit(f"sha256 no coincide con snapshot para {name}")
-if "size" in meta and int(meta["size"]) != size:
-    sys.exit(f"tamaño no coincide con snapshot para {name}")
-SNAP
-}
-
-snapshot_verified=0
-snapshot_file=$WORK/snapshot.json
-if curl -fsSL --retry 3 -o "$snapshot_file" "$CACHE_URL/snapshot.json"; then
-  # Si snapshot.json existe, su firma es obligatoria: un .sig ausente o
-  # inválido no degrada al modo legacy (fail-closed).
-  curl -fsSL --retry 3 -o "$snapshot_file.sig" "$CACHE_URL/snapshot.json.sig" \
-    || die "snapshot.json publicado sin firma (.sig)"
-  openssl pkeyutl -verify -pubin -inkey "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
-    -rawin -in "$snapshot_file" -sigfile "$snapshot_file.sig" >/dev/null \
-    || die "la firma de snapshot.json no es válida"
-  python3 - "$snapshot_file" "$ARCH" <<'SNAP' \
-    || die "snapshot.json no corresponde a la arquitectura $ARCH"
-import json, sys
-snap = json.load(open(sys.argv[1]))
-if snap.get("schema") != 1 or snap.get("arch") != sys.argv[2]:
-    sys.exit("snapshot arch/schema inesperado")
-SNAP
-  snapshot_verified=1
-  note "snapshot publicado verificado (arch=$ARCH)"
-else
-  rm -f "$snapshot_file" "$snapshot_file.sig"
-  note "AVISO: la cache no publica snapshot.json; bootstrap sin atado de snapshot"
-fi
-
-# Flake del catálogo (registro local `termux`): tarball firmado con la clave
-# de metadatos. Si la cache aún no lo publica se omite con aviso (no rompe el
-# bootstrap); si existe, la firma es obligatoria.
-flake_registry_line=''
-if curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz" \
-    "$CACHE_URL/termux-flake.tar.gz"; then
-  curl -fsSL --retry 3 -o "$WORK/termux-flake.tar.gz.sig" \
-    "$CACHE_URL/termux-flake.tar.gz.sig" \
-    || die "termux-flake.tar.gz publicado sin firma (.sig)"
-  openssl pkeyutl -verify -pubin -inkey "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
-    -rawin -in "$WORK/termux-flake.tar.gz" \
-    -sigfile "$WORK/termux-flake.tar.gz.sig" >/dev/null \
-    || die "la firma de termux-flake.tar.gz no es válida"
-  if [ "$snapshot_verified" -eq 1 ]; then
-    snapshot_check_file "$snapshot_file" "$WORK/termux-flake.tar.gz" \
-      "termux-flake.tar.gz" \
-      || die "termux-flake.tar.gz no pertenece al snapshot publicado"
-  fi
-  rm -rf "$PREFIX/nix/etc/termux-flake"
-  mkdir -p "$PREFIX/nix/etc/termux-flake"
-  tar -xzf "$WORK/termux-flake.tar.gz" -C "$PREFIX/nix/etc/termux-flake"
-  [ -f "$PREFIX/nix/etc/termux-flake/flake.nix" ] \
-    || die "termux-flake.tar.gz sin flake.nix"
-  python3 - "$PREFIX/nix/etc/flake-registry.json" "$PREFIX/nix/etc/termux-flake" <<'PY'
-import json, sys
-catalog = sys.argv[2]
-json.dump({
-    "version": 2,
-    "flakes": [
-        {"from": {"type": "indirect", "id": fid},
-         "to": {"type": "path", "path": catalog}}
-        for fid in ("termux", "templates")
-    ],
-}, open(sys.argv[1], "w"), indent=2)
-PY
-  flake_registry_line="flake-registry = $PREFIX/nix/etc/flake-registry.json"
-  note "flake del catálogo instalado en $PREFIX/nix/etc/termux-flake (registro termux y templates)"
-else
-  [ "$snapshot_verified" -ne 1 ] \
-    || die "snapshot publicado sin termux-flake.tar.gz"
-  note "AVISO: la cache no publica termux-flake.tar.gz; bootstrap sin flake local"
-fi
 
 write_conf() {
   # Si la activación dejó un enlace (o el directorio entero) del store, se
@@ -379,24 +547,20 @@ EOF
 }
 write_conf "$PREFIX/nix/etc/nix.conf"
 write_conf "$PREFIX/etc/nix/nix.conf"
-install -m 644 "$REPO_ROOT/keys/catalog-metadata.pub.pem" \
+install -m 644 "$METADATA_PUBKEY_FILE" \
   "$PREFIX/nix/etc/catalog-metadata.pub.pem"
 install -m 644 "$REPO_ROOT/scripts/essential.txt" \
   "$PREFIX/nix/etc/essential.txt"
 
-# Catálogo pkg del bootstrap: el completo publicado para la arquitectura.
-if curl -fsSL --retry 3 -o "$WORK/catalog.tsv" "$CACHE_URL/catalog.tsv"; then
-  if [ "$snapshot_verified" -eq 1 ]; then
-    snapshot_check_file "$snapshot_file" "$WORK/catalog.tsv" "catalog.tsv" \
-      || die "catalog.tsv no pertenece al snapshot publicado"
-  fi
-  cp "$WORK/catalog.tsv" "$PREFIX/nix/etc/catalog.tsv"
-elif [ "$snapshot_verified" -eq 1 ]; then
-  die "snapshot publicado sin catalog.tsv"
-else
+# Catálogo pkg del bootstrap: en modo flake es el publicado y ya verificado
+# contra el snapshot; en legacy se usa el descargado si existe o se genera
+# desde el conversor de semillas.
+if [ "$catalog_downloaded" -ne 1 ]; then
+  [ "$bootstrap_mode" = legacy ] \
+    || die "sin catalog.tsv publicado para el flake"
   note "aviso: no se pudo descargar catalog.tsv; se usa solo el de semillas"
   python3 - "$WORK/catalog/packages.json" "$WORK/seed-outputs.tsv" \
-      "$PREFIX/nix/etc/catalog.tsv" <<'PY'
+      "$WORK/catalog.tsv" <<'PY'
 import json, sys
 spec = json.load(open(sys.argv[1]))
 out = {}
@@ -408,6 +572,7 @@ with open(sys.argv[3], "w") as fh:
         fh.write(f"{name}\t{spec[name]['version']}\t{out[name]}\n")
 PY
 fi
+cp "$WORK/catalog.tsv" "$PREFIX/nix/etc/catalog.tsv"
 [ -s "$PREFIX/nix/etc/catalog.tsv" ] || die "catalog.tsv vacío"
 # Filas de paquetes propios (nix/libblake3/termux-nix): sustituyen cualquier
 # fila previa con ese nombre en el catálogo descargado.
