@@ -21,16 +21,25 @@ on:
         description: 'URL pública final para el manifiesto/nix.conf (vacío: Pages del repo)'
         default: ''
         required: false
+  push:
+    branches:
+      - fix/bootstrap-catalog-derivation-parity
+    paths:
+      - '.github/workflows/candidate-bootstrap.yml'
+      - 'scripts/build-bootstrap.sh'
+      - 'scripts/tools-payload.py'
+      - 'scripts/termux-nix'
+      - 'scripts/termux-nix-migrate-profile.py'
 
 permissions:
   contents: read
 
 concurrency:
-  group: candidate-bootstrap-${{ inputs.arch || 'aarch64' }}-${{ github.ref }}
+  group: candidate-bootstrap-${{ github.event.inputs.arch || 'aarch64' }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  ARCH: ${{ inputs.arch || 'aarch64' }}
+  ARCH: ${{ github.event.inputs.arch || 'aarch64' }}
   PREFIX: /data/data/com.termux/files/usr
 
 jobs:
@@ -113,7 +122,7 @@ jobs:
         id: fixture
         env:
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
-          CONFIG_CACHE_URL_INPUT: ${{ inputs.config_cache_url }}
+          CONFIG_CACHE_URL_INPUT: ${{ github.event.inputs.config_cache_url }}
         run: |
           set -euo pipefail
           [ -n "${METADATA_SECRET_KEY:-}" ] \
