@@ -4722,11 +4722,11 @@ cmd_reconcile() {
 }
 
 cmd_migrate_profile() {
-    local dry=0 json=0
+    local dry_run=0 json_out=0
     while [ $# -gt 0 ]; do
         case "$1" in
-            --dry-run) dry=1; shift ;;
-            --json) json=1; shift ;;
+            --dry-run) dry_run=1; shift ;;
+            --json) json_out=1; shift ;;
             -h|--help)
                 printf 'uso: termux-nix migrate-profile [--dry-run] [--json]\n'
                 return 0 ;;
@@ -4762,12 +4762,12 @@ cmd_migrate_profile() {
     changed=$(cat "$tmp/actions/changed" 2>/dev/null || printf '0')
     if [ "$changed" != 1 ]; then
         note "perfil ya canónico (sin cambios)"
-        if [ "$json" -eq 1 ]; then cat "$plan"; fi
+        if [ "$json_out" -eq 1 ]; then cat "$plan"; fi
         rm -rf "$tmp"; lock_release
         return 0
     fi
-    if [ "$dry" -eq 1 ]; then
-        if [ "$json" -eq 1 ]; then cat "$plan"; else
+    if [ "$dry_run" -eq 1 ]; then
+        if [ "$json_out" -eq 1 ]; then cat "$plan"; else
             printf 'termux-nix: migración planificada (dry-run)\n'
             python3 - "$plan" <<'PY'
 import json, sys
@@ -4786,7 +4786,8 @@ PY
     local -a remove_elems=() add_installables=()
     mapfile -t remove_elems < "$tmp/actions/remove.txt"
     mapfile -t add_installables < "$tmp/actions/add.txt"
-    local bak="$STATE_DIR/profile-migrations/$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    local bak
+    bak="$STATE_DIR/profile-migrations/$(date -u +%Y%m%dT%H%M%SZ)-$$"
     mkdir -p "$bak"
     cp "$prev/manifest.json" "$bak/manifest.before.json"
     profile_generation_links > "$bak/links.before" 2>/dev/null || true
@@ -4839,7 +4840,7 @@ PY
     cp "$new/manifest.json" "$bak/manifest.after.json"
     profile_generation_links > "$bak/links.after" 2>/dev/null || true
     after_profile_change "$prev" 1
-    if [ "$json" -eq 1 ]; then cat "$plan"; else
+    if [ "$json_out" -eq 1 ]; then cat "$plan"; else
         printf 'termux-nix: perfil migrado y activado (generación %s)\n' \
             "$(basename "$new")"
         printf 'termux-nix: respaldo en %s\n' "$bak"
