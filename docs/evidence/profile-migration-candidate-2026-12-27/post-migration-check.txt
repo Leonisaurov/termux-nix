@@ -1,0 +1,72 @@
+elements 130 flake_attrs 127
+own {'libblake3-termux': ['/data/data/com.termux/files/usr/nix/store/qd5q06gsmma1c3df9j1mq81jmx86g0wd-libblake3-termux'], 'nix': ['/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux'], 'termux-nix': ['/data/data/com.termux/files/usr/nix/store/d7i9pic0aah9j5ib7i7yy8ngw89k0kwj-termux-nix-852.5088563917c1']}
+hello True neovim True
+bc /data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64 packages.aarch64-android.bc flake:termux path:/data/data/com.termux/fil
+fish /data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64 packages.aarch64-android.fish flake:termux path:/data/data/com.termux/fil
+flex /data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64 packages.aarch64-android.flex flake:termux path:/data/data/com.termux/fil
+libarchive /data/data/com.termux/files/usr/nix/store/w05mzy29xffyf705k7q2qcdzpx74vrqy-termux-libarchive-3.8.11-1-aarch64 packages.aarch64-android.libarchive flake:termux path:/data/data/com.termux/fil
+libgit2 /data/data/com.termux/files/usr/nix/store/5b8sgkahsi0vjcdgm3wqvb7n56kkladj-termux-libgit2-1.9.8-aarch64 packages.aarch64-android.libgit2 flake:termux path:/data/data/com.termux/fil
+liblz4 /data/data/com.termux/files/usr/nix/store/9154a9a7b9w3k5p3fkpr26fsqvdi7z3l-termux-liblz4-1.11.1-aarch64 packages.aarch64-android.liblz4 flake:termux path:/data/data/com.termux/fil
+legacy_left ['termux-am', 'termux-am-socket', 'termux-core', 'termux-exec', 'termux-keyring', 'termux-licenses', 'termux-tools']
+dup_bins {}
+links ['default', 'default-1-link', 'default-2-link', 'default-4-link', 'default-6-link', 'default.lock', 'per-user']
+== fish --version
+fish, version 4.10.0
+== bc --version
+bc 1.08.2
+Copyright 1991-1994, 1997, 1998, 2000, 2004, 2006, 2008, 2012-2018, 2024 Free Software Foundation, Inc.
+== flex --version
+flex 2.7.24
+== bsdtar --version
+sh: 1: bsdtar: not found
+== hello
+Hello, world!
+== nvim --version
+NVIM v0.13.0
+Build type: Release
+== migrate available
+termux-nix: cambia el gestor de paquetes de Termux entre APT y Nix
+(modalidad coexistencia) y expone un frontend `pkg` sobre Nix.
+
+Uso:
+  termux-nix status
+  termux-nix switch --to nix|apt [--force]
+  termux-nix switch --rollback
+  termux-nix activate [--on-collision keep|replace|fail] [--dry-run]
+  termux-nix activate --principal   modo principal: sustituye usr/ (con failsafe)
+  termux-nix deactivate
+  termux-nix rescue                restaura el failsafe de archivos críticos
+  termux-nix pkg <comando> [args...]
+  termux-nix s2 <run|install|remove|list|build> <nombre|attr> [args...]
+  termux-nix bootstrap <prepare|install|rollback|status> [args...]
+  termux-nix doctor [--fix] [--json]   diagnostico/reparacion no destructiva
+  termux-nix reconcile [--json]        alias de doctor --fix
+  termux-nix env <plan|apply|diff|rollback|show|run|list>  perfiles declarativos
+
+Todo el estado vive en $PREFIX/nix. Fuera de el solo estan los shims de
+$PREFIX/bin/pkg (revierte con `switch --to apt`, `--rollback` o `deactivate`)
+y $PREFIX/bin/update-alternatives (lo restaura o retira `switch_to_apt` y
+`--rollback`), ademas de lo que active S1.
+RC=0
+removing 'termux-zlib'
+removing 'termux-zstd'
+removed 125 packages, kept 5 packages
+migrate-profile: verificado
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/lib/libtermux-exec-ld-preload.so
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+termux-nix: perfil migrado y activado (generación 8az195kig47472qy327x9pw1v1z0f2rk-profile)
+termux-nix: respaldo en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/profile-migrations/20261227T055554Z-5687
+cb0d53f1c9500a518e24da6d5431ec8aa0ae99f718fa165f7539587e9fcb1fc1  /data/data/com.termux/files/usr/nix/var/nix/profiles/default/manifest.json
+fish, version 4.10.0
+bc 1.08.2
+flex 2.7.24
+Hello, world!
+NVIM v0.13.0
+---
+RC=0
+before=/data/data/com.termux/files/usr/nix/store/8az195kig47472qy327x9pw1v1z0f2rk-profile
+after=/data/data/com.termux/files/usr/nix/store/8az195kig47472qy327x9pw1v1z0f2rk-profile
+generation_unchanged=yes
+warning: 'fish' is already added
+termux-nix-activate: enlace reparado: /data/data/com.termux/files/usr/lib/libtermux-exec-ld-preload.so
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 0)

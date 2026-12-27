@@ -1,0 +1,33 @@
+--- execs
+Hello, world!
+NVIM v0.13.0
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+fish, version 4.10.0
+14
+flex 2.7.24
+bsdtar 3.8.11 - libarchive 3.8.11 zlib/1.4 liblzma/5.8.5 bz2lib/1.0.8 libxml2/2.15.4 openssl/4.1.1 libb2/bundled 
+bsd-in.txt
+manifest_sha d60193be3e097aabf517a41afcfbb0356d6033638b3b1449e2471477aeeee7cf
+identity fish elements 1 out_ok True attrPath packages.aarch64-android.fish
+identity bc elements 1 out_ok True attrPath packages.aarch64-android.bc
+identity flex elements 1 out_ok True attrPath packages.aarch64-android.flex
+identity libarchive elements 1 out_ok True attrPath packages.aarch64-android.libarchive
+identity bsdtar elements 1 out_ok True attrPath packages.aarch64-android.bsdtar
+identity vim elements 1 out_ok True attrPath packages.aarch64-android.vim
+identity neovim elements 1 out_ok True attrPath packages.aarch64-android.neovim
+identity hello elements 1 out_ok True attrPath packages.aarch64-android.hello
+identity libsodium elements 1 out_ok True attrPath packages.aarch64-android.libsodium
+duplicate_bin_providers {}
+attrPath_duplicates 0
+own_keys ['libblake3-termux', 'nix', 'termux-libandroid-spawn', 'termux-libmsgpack', 'termux-libpixman', 'termux-libunibilium', 'termux-libuv', 'termux-libvterm', 'termux-lua51', 'termux-lua51-lpeg', 'termux-luajit', 'termux-luv', 'termux-nix', 'termux-tree-sitter', 'termux-tree-sitter-c', 'termux-tree-sitter-diff', 'termux-tree-sitter-lua', 'termux-tree-sitter-markdown', 'termux-tree-sitter-parsers', 'termux-tree-sitter-query', 'termux-tree-sitter-vim', 'termux-tree-sitter-vimdoc', 'termux-utf8proc']
+total_elements 133
+generation_link b5zwbjxbdnzjhcw9lsac0hk3k4nyr888-profile
+bin_symlinks 455 broken 0
+scripts_bad_interpreter 0
+bin fish exists True exec True
+bin bc exists True exec True
+bin flex exists True exec True
+bin bsdtar exists True exec True
+bin vim exists True exec True
+bin nvim exists True exec True
+bin hello exists True exec True

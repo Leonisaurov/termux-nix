@@ -1,0 +1,30 @@
+session_home=/data/data/com.termux/files/home
+/data/data/com.termux/files/usr/nix/store/xjx3gigvx2zy2ww4yg3wwycwsf4d5vxh-profile
+803b692b2029ba953de10149e1a73fb16b17ce4ab6c92f8d04e8ae51c45fb583  /data/data/com.termux/files/usr/nix/var/nix/profiles/default/manifest.json
+--- after_restart
+Hello, world!
+fish, version 4.10.0
+14
+flex 2.7.24
+bsdtar 3.8.11 - libarchive 3.8.11 zlib/1.4 liblzma/5.8.5 bz2lib/1.0.8 libxml2/2.15.4 openssl/4.1.1 libb2/bundled 
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+NVIM v0.13.0
+--- config
+global flake:termux path:/data/data/com.termux/files/usr/nix/etc/termux-flake
+global flake:templates path:/data/data/com.termux/files/usr/nix/etc/termux-flake
+system = aarch64-android
+substituters = https://leonisaurov.github.io/termux-nix/cache/aarch64
+require-sigs = true
+--- checks
+profile_elements 133 sha 803b692b2029ba953de10149e1a73fb16b17ce4ab6c92f8d04e8ae51c45fb583
+default_link default-8-link
+activation_current /data/data/com.termux/files/usr/nix/store/xjx3gigvx2zy2ww4yg3wwycwsf4d5vxh-profile
+duplicate_bin_providers {}
+attrPath_duplicates 0
+bin fish exists True exec True resolved /data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch6
+bin bc exists True exec True resolved /data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch6
+bin flex exists True exec True resolved /data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch6
+bin bsdtar exists True exec True resolved /data/data/com.termux/files/usr/nix/store/bxv8b931vdxyzijfhm5zg16grj5k2m0p-termux-bsdtar-3.8.11-1-aa
+bin vim exists True exec True resolved /data/data/com.termux/files/usr/nix/store/mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch
+bin nvim exists True exec True resolved /data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aa
+bin hello exists True exec True resolved /data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aar

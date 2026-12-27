@@ -1,0 +1,15 @@
+RC=running
+OK: flake y catalog.tsv coherentes en outPath: 2928 paquetes
+OK: perfil bootstrap verificado: 106 semillas + 3 propios (109 elementos)
+IDENTITY fish: out=/data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64 drv=/data/data/com.termux/files/usr/nix/store/wqri1hh4p5ydfamc40c57i4sqqcqpsd4-termux-fish-4.10.0-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/6yjr94292vy9kyxjvnb4kpj18lq8fdkn-termux-fish-4.10.0-aarch64.drv version=4.10.0 closure=14
+OK: audit fish: identidad canónica, eval, catálogo y cierre
+IDENTITY bc: out=/data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64 drv=/data/data/com.termux/files/usr/nix/store/d3vcq1hwnxhslb8cxzd5yf07ma9rk4h7-termux-bc-1.08.2-1-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/sqp54zkv0ich45a2qrf9simh79qrv7iw-termux-bc-1.08.2-1-aarch64.drv version=1.08.2-1 closure=6
+OK: audit bc: identidad canónica, eval, catálogo y cierre
+IDENTITY flex: out=/data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64 drv=/data/data/com.termux/files/usr/nix/store/xy5a8mki7j18dwx8rg6z7v95f44z1m7m-termux-flex-2.7.24-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/cb67jbcxzkxf8z0xdzcx1av3pl06ag33-termux-flex-2.7.24-aarch64.drv version=2.7.24 closure=2
+OK: audit flex: identidad canónica, eval, catálogo y cierre
+IDENTITY libarchive: out=/data/data/com.termux/files/usr/nix/store/w05mzy29xffyf705k7q2qcdzpx74vrqy-termux-libarchive-3.8.11-1-aarch64 drv=/data/data/com.termux/files/usr/nix/store/8hazgnvqxsxczi5iy9hry22m1yb2af60-termux-libarchive-3.8.11-1-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/nnalq1rrhca20xh8rgj6hnm6xkcz7c36-termux-libarchive-3.8.11-1-aarch64.drv version=3.8.11-1 closure=10
+OK: audit libarchive: identidad canónica, eval, catálogo y cierre
+IDENTITY libsodium: out=/data/data/com.termux/files/usr/nix/store/appsm1vmigmf26408zvpbv57fp42c0f5-termux-libsodium-1.0.23-aarch64 drv=/data/data/com.termux/files/usr/nix/store/0drf00ybn4q78zhhb2vh2m2pninwrsda-termux-libsodium-1.0.23-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/2vyg1bn0zkrih4y8xhcfaw9snahfhcra-termux-libsodium-1.0.23-aarch64.drv version=1.0.23 closure=1
+OK: audit libsodium: identidad canónica, eval, catálogo y cierre
+IDENTITY vim-eval: base=/data/data/com.termux/files/usr/nix/store/dz5bfipqyyv1h1m9bda7za0lwn58adp1-termux-vim-9.2.1550-aarch64 repair=/data/data/com.termux/files/usr/nix/store/mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair drv=/data/data/com.termux/files/usr/nix/store/wkv7ci55prk953zdig7haxw44f8nj0b0-termux-vim-9.2.1550-aarch64-termux-repair.drv
+OK: eval termux#vim devuelve el wrapper termux-repair

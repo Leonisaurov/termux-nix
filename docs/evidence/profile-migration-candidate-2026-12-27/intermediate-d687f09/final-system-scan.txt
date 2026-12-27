@@ -1,0 +1,14 @@
+--- nix_etc
+total 384
+-rw-r--r--. 1 u0_a780 u0_a780    113 Dec 27 00:13 catalog-metadata.pub.pem
+-rw-r--r--. 1 u0_a780 u0_a780 371373 Dec 27 00:06 catalog.tsv
+-rw-r--r--. 1 u0_a780 u0_a780    623 Dec 27 00:13 essential.txt
+-rw-r--r--. 1 u0_a780 u0_a780    451 Dec 27 00:06 flake-registry.json
+-rw-r--r--. 1 u0_a780 u0_a780    995 Dec 27 00:06 nix.conf
+drwxr-xr-x. 4 u0_a780 u0_a780   3488 Dec 31  1969 termux-flake
+--- broken_bin_symlinks
+symlinks 455 broken 0 nonlink 6
+scripts_bad_interpreter 0
+--- snapshot_provenance_device
+arch aarch64 system aarch64-android packages 2928
+provenance {"arch": "aarch64", "catalogId": "2aceed19cc475ff18dff06f8a3f43d08c6f2e367330cf9e736db4a617abe3f41", "closureRev": "a88c8e52e8346b191325647a3f8287a8e48931023f4e2e44292e1011b86ba83a", "converterRev": "apt-semantics-2", "derivationRev": "50b4008e3799c5d9000f588ebe378b88d3cc3959127bcc6174f0aa14461e1171", "hiddenDrvsRev": "f2ee2409a5ec5887d2bb8cd646269042076227d2cb31f264b824eeb40d0e257a", "metadataRev": "738d49cd86188347e6ca1715a9c3f07cd3fc012cb78609960d72196e44b28e9e", "recipeVersion": "1", "schema": 1, "storeDir": "/data/data/com.termux/files/usr/nix/store", "system": "aarch64-android"}

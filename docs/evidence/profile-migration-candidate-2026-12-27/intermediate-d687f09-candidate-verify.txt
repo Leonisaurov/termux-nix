@@ -1,0 +1,14 @@
+snapshot 3ef4db3a7354c88839661dfd858a09a6134e3121ae26ad68c54afb6e71241854 generated 2026-12-27T06:06:15Z arch aarch64
+snapshot_id_recomputed 3ef4db3a7354c88839661dfd858a09a6134e3121ae26ad68c54afb6e71241854 match True
+provenance {"arch": "aarch64", "catalogId": "2aceed19cc475ff18dff06f8a3f43d08c6f2e367330cf9e736db4a617abe3f41", "closureRev": "a88c8e52e8346b191325647a3f8287a8e48931023f4e2e44292e1011b86ba83a", "converterRev": "apt-semantics-2", "derivationRev": "50b4008e3799c5d9000f588ebe378b88d3cc3959127bcc6174f0aa14461e1171", "hiddenDrvsRev": "f2ee2409a5ec5887d2bb8cd646269042076227d2cb31f264b824eeb40d0e257a", "metadataRev": "738d49cd86188347e6ca1715a9c3f07cd3fc012cb78609960d72196e44b28e9e", "recipeVersion": "1", "schema": 1, "storeDir": "/data/data/com.termux/files/usr/nix/store", "system": "aarch64-android"}
+packages 2928
+component catalog.tsv sha_match True size_match True
+component catalog.tsv.sig sha_match True size_match True
+component termux-flake.tar.gz sha_match True size_match True
+component termux-flake.tar.gz.sig sha_match True size_match True
+bootstrap_manifest_sha c7c5f82590148386ad61834f92e98d4797c3d2b53605866fb0ae26830eea411e sha_match True
+bootstrap_substituter https://leonisaurov.github.io/termux-nix/cache/aarch64
+bootstrap_generation /data/data/com.termux/files/usr/nix/store/vn2nf1m5c111l4656g81n3fq7fbgcd6m-profile
+bootstrap_own_packages [{'name': 'nix', 'store_path': '/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux', 'version': '2.36.0-3'}, {'name': 'libblake3', 'store_path': '/data/data/com.termux/files/usr/nix/store/qd5q06gsmma1c3df9j1mq81jmx86g0wd-libblake3-termux', 'version': '1.8.9-1'}, {'name': 'termux-nix', 'store_path': '/data/data/com.termux/files/usr/nix/store/87w1vf08fsarc4xlwkygbqdqclgfk8xj-termux-nix-865.d687f09e7448', 'version': '865.d687f09e7448'}]
+parity: ok paquetes=2928 propios=3 semillas=106 filas_catalogo=2928
+c7c5f82590148386ad61834f92e98d4797c3d2b53605866fb0ae26830eea411e  /tmp/opencode/candidate-artifacts2/candidate-bootstrap-aarch64-52066464053/candidate-bundle/bootstrap-aarch64.tar.gz

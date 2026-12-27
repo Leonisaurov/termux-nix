@@ -1,0 +1,9 @@
+RC=running
+OK: audit libarchive: identidad canónica, eval, catálogo y cierre
+IDENTITY libsodium: out=/data/data/com.termux/files/usr/nix/store/appsm1vmigmf26408zvpbv57fp42c0f5-termux-libsodium-1.0.23-aarch64 drv=/data/data/com.termux/files/usr/nix/store/0drf00ybn4q78zhhb2vh2m2pninwrsda-termux-libsodium-1.0.23-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/2vyg1bn0zkrih4y8xhcfaw9snahfhcra-termux-libsodium-1.0.23-aarch64.drv version=1.0.23 closure=1
+OK: audit libsodium: identidad canónica, eval, catálogo y cierre
+IDENTITY vim-eval: base=/data/data/com.termux/files/usr/nix/store/dz5bfipqyyv1h1m9bda7za0lwn58adp1-termux-vim-9.2.1550-aarch64 repair=/data/data/com.termux/files/usr/nix/store/mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair drv=/data/data/com.termux/files/usr/nix/store/wkv7ci55prk953zdig7haxw44f8nj0b0-termux-vim-9.2.1550-aarch64-termux-repair.drv
+OK: eval termux#vim devuelve el wrapper termux-repair
+OK: nix profile add termux#fish repetido es idempotente (manifest byte-idéntico, sin nueva generación)
+OK: segunda adición repetida de fish sigue siendo idempotente
+OK: nix profile remove fish elimina solo fish y conserva el store

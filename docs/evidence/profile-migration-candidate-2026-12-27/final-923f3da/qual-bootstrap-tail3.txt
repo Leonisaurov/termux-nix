@@ -1,0 +1,9 @@
+RC=0
+OK: audit bc: identidad canónica, eval, catálogo y cierre
+IDENTITY flex: out=/data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64 drv=/data/data/com.termux/files/usr/nix/store/xy5a8mki7j18dwx8rg6z7v95f44z1m7m-termux-flex-2.7.24-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/cb67jbcxzkxf8z0xdzcx1av3pl06ag33-termux-flex-2.7.24-aarch64.drv version=2.7.24 closure=2
+OK: audit flex: identidad canónica, eval, catálogo y cierre
+IDENTITY libarchive: out=/data/data/com.termux/files/usr/nix/store/w05mzy29xffyf705k7q2qcdzpx74vrqy-termux-libarchive-3.8.11-1-aarch64 drv=/data/data/com.termux/files/usr/nix/store/8hazgnvqxsxczi5iy9hry22m1yb2af60-termux-libarchive-3.8.11-1-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/nnalq1rrhca20xh8rgj6hnm6xkcz7c36-termux-libarchive-3.8.11-1-aarch64.drv version=3.8.11-1 closure=10
+OK: audit libarchive: identidad canónica, eval, catálogo y cierre
+IDENTITY libsodium: out=/data/data/com.termux/files/usr/nix/store/appsm1vmigmf26408zvpbv57fp42c0f5-termux-libsodium-1.0.23-aarch64 drv=/data/data/com.termux/files/usr/nix/store/0drf00ybn4q78zhhb2vh2m2pninwrsda-termux-libsodium-1.0.23-aarch64.drv publishedDrv=/data/data/com.termux/files/usr/nix/store/2vyg1bn0zkrih4y8xhcfaw9snahfhcra-termux-libsodium-1.0.23-aarch64.drv version=1.0.23 closure=1
+OK: audit libsodium: identidad canónica, eval, catálogo y cierre
+QUALIFY OK: 17 comprobaciones (mode=bootstrap, arch=aarch64)

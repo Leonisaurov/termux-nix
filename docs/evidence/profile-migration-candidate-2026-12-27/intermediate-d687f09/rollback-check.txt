@@ -1,0 +1,16 @@
+RC=0
+switching profile from version 7 to 6
+termux-nix-activate: mantenimiento: prerm de mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair (upgrade)
+termux-nix-activate: mantenimiento: prerm de pzcqpcf7msc2w9xpk1wrzs9d1i4rdq7g-termux-lua51-5.1.5-10-aarch64 (remove)
+termux-nix-activate: mantenimiento: prerm de q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64 (remove)
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/bin/vim
+termux-nix-activate: mantenimiento: postinst de mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair (configure)
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 10)
+after_rollback=/data/data/com.termux/files/usr/nix/store/s87v6zp461s4s5qfjwxx080iccskxprq-profile
+49171241f34c4d7215d0c7fe70895c81916ecb54b01aa5278647fe3f5785ec5d  /data/data/com.termux/files/usr/nix/var/nix/profiles/default/manifest.json
+elements 111 vim True neovim False hello False fish True
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+---
+nvim_absent
+hello_absent
+fish, version 4.10.0
