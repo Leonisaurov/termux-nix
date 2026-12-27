@@ -550,11 +550,22 @@ else
   index_sha256=$(sha256sum "$index" | cut -d' ' -f1)
 fi
 python3 - "$state_file" "$arch" "$prefix/nix/store" "$converter_rev" \
-    "$index_sha256" "$recipe_version" "$abi" "$manifest_dir" <<'PY'
+    "$index_sha256" "$recipe_version" "$abi" "$manifest_dir" \
+    "$catalog_dir/packages.json" "$repo_root/scripts/catalog-checkpoint.py" <<'PY'
+import importlib.util
 import json
 import sys
 
-path, arch, store_dir, conv, index_sha, recipe_version, abi, manifest_dir = sys.argv[1:9]
+(path, arch, store_dir, conv, index_sha, recipe_version, abi, manifest_dir,
+ packages_json_path, checkpoint_script) = sys.argv[1:11]
+try:
+    spec = importlib.util.spec_from_file_location(
+        "catalog_checkpoint", checkpoint_script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    metadata_rev = mod.catalog_metadata_rev(json.load(open(packages_json_path)))
+except Exception:
+    metadata_rev = ""
 try:
     state = json.load(open(path))
     if not isinstance(state, dict):
@@ -565,6 +576,10 @@ state["arch"] = arch
 state["store_dir"] = store_dir
 state["converter_rev"] = conv
 state["recipe_version"] = recipe_version
+if metadata_rev:
+    state["metadata_rev"] = metadata_rev
+else:
+    state.pop("metadata_rev", None)
 if abi:
     state["abi"] = abi
 if manifest_dir:

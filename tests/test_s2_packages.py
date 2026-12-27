@@ -1355,6 +1355,58 @@ class PublishAndWorkflowTests(unittest.TestCase):
         self.assertNotIn("git push", text)
         self.assertNotIn("android-emulator", text)
 
+    def test_workflow_s2_package_publicacion_solo_dispatch_explicito(self):
+        """Un push o un dispatch con publish=false nunca publican."""
+        text = WORKFLOW.read_text(encoding="utf-8")
+        publish_cond = (
+            "${{ github.event_name == 'workflow_dispatch' "
+            "&& inputs.publish == true }}"
+        )
+        self.assertNotIn("github.event_name == 'push'", text)
+        self.assertNotIn("|| inputs.publish", text)
+        self.assertEqual(text.count(publish_cond), 2)
+        self.assertIn("default: false", text)
+        try:
+            import yaml
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            doc = yaml.safe_load(text)
+            root = doc.get("on", doc.get(True))
+            self.assertIn("push", root)
+            self.assertIn("workflow_dispatch", root)
+            publish_input = root["workflow_dispatch"]["inputs"]["publish"]
+            self.assertIs(publish_input["default"], False)
+            self.assertEqual(publish_input["type"], "boolean")
+            # La validación y la construcción automáticas siguen activas.
+            self.assertNotIn("if", doc["jobs"]["validate"])
+            self.assertNotIn("if", doc["jobs"]["build"])
+            build_steps = doc["jobs"]["build"]["steps"]
+            guarded = {
+                step.get("name"): step.get("if")
+                for step in build_steps
+                if step.get("name") in {
+                    "Firmar y publicar cache S2",
+                    "Marcar publicación",
+                }
+            }
+            self.assertEqual(
+                set(guarded),
+                {"Firmar y publicar cache S2", "Marcar publicación"},
+            )
+            for cond in guarded.values():
+                self.assertEqual(cond, publish_cond)
+            for step in build_steps:
+                run = step.get("run", "")
+                if "publish-s2.sh" in run or "nix store sign" in run:
+                    self.assertEqual(step.get("if"), publish_cond)
+            self.assertEqual(
+                doc["jobs"]["pages"]["if"],
+                "${{ github.event_name == 'workflow_dispatch' "
+                "&& inputs.publish == true "
+                "&& needs.build.outputs.published == 'true' }}",
+            )
+
     def test_android_s2_p1_publicado_estatico(self):
         script = ROOT / "ci" / "android-s2.sh"
         self.assertTrue(script.is_file())

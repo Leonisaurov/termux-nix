@@ -4,6 +4,47 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Migración legacy y candidato bootstrap cualificado (2026-12-27, sesión 60)
+
+- **Estado Git**: rama `fix/bootstrap-catalog-derivation-parity`, HEAD de código
+  `923f3da12f0158bf7821b6fa1b9c9bd95b6b0405`, pusheada; `main`, tags y
+  releases públicas intactas. Commits: `053dfeb`, `7d6a59f`, `d687f09`,
+  `81697af`, `923f3da`.
+- **Implementación**: migración de perfil legacy a flake canónico
+  (`scripts/termux-nix-migrate-profile.py`, `termux-nix migrate-profile`,
+  tests `tests/test_profile_migration.py` 5 OK); `CONFIG_CACHE_URL` en
+  `build-bootstrap.sh`; workflow `candidate-bootstrap.yml` que firma con clave
+  de producción y solo conserva artefacto de CI; `scripts/system-seeds.txt`
+  con 106 semillas (añadidos `gdbm`, `libcrypt`, `libexpat`,
+  `ncurses-ui-libs`, `openssl3` para cerrar el perfil sembrado).
+- **Migración legacy real**: perfil de 130 elementos → 125 legacy convertidos
+  a flake canónico, 3 propios y `hello`/`neovim` preservados; rollback
+  restaura el manifiesto previo y reaplicar es idempotente. Evidencia en
+  `docs/evidence/profile-migration-candidate-2026-12-27/`.
+- **Candidato y runs finales**: `candidate-bootstrap` run `52067866535`
+  success (aarch64, snapshot `ae2c5672adc83bbfb27067f363d4a7d96223e96e27047b11eb2f71e902a0436c`,
+  generated `2026-12-27T06:19:57Z`, 2928 paquetes, `catalogId=2aceed19…`);
+  `bootstrap-parity-qual` `52067866618` success; `lint` `52067866574`
+  success. `bootstrap-aarch64.tar.gz` sha256
+  `d5021a422bee0e2501361ae8aeabfdb76e954f5bee62417dad896bdbb8f17ef1`;
+  `termux-nix-bootstrap`
+  `f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa`;
+  firmas Ed25519 y hashes verificados.
+- **Cualificación física limpia final (PASS)**: SM-G781U `RFCNB036HWV`,
+  `pm clear com.termux` autorizado, prerrequisitos, `prepare`/`install --swap
+  --yes` rc=0; 17/17 comprobaciones del cualificador con 106 semillas + 3
+  propios. Vim/Neovim/hello/bsdtar instalados y ejecutados, cierre de Vim con
+  `libsodium`, `pkg upgrade` no-op, `pkg rollback` y reinstalación,
+  persistencia tras reinicio de sesión, sin duplicados binarios ni enlaces
+  rotos. Estado final del teléfono: 133 elementos, `default-8-link`,
+  manifiesto
+  `d60193be3e097aabf517a41afcfbb0356d6033638b3b1449e2471477aeeee7cf`.
+  Evidencia en `docs/evidence/profile-migration-candidate-2026-12-27/final-923f3da/`.
+- **Límites/siguiente**: no se fusionó a `main` ni se publicó/promovió nada;
+  los artefactos candidatos quedan solo en CI y evidencia local hasta
+  autorización explícita. No reabrir artefactos inmutables de `v0.4.2-m22`.
+  B22 16 KiB, Pacman `wireshark-qt`, B13/B14 y B2 sin cambios.
+
 ## Release estable correctiva M22 `v0.4.2-m22` publicada (2026-12-26, sesión 59)
 
 - **Estado Git**: release publicada desde el commit cualificado

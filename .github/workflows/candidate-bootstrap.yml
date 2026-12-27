@@ -1,0 +1,294 @@
+name: candidate-bootstrap
+
+# Genera artefactos candidatos equivalentes a producción SIN publicar nada:
+# parte del snapshot público firmado, añade procedencia al catálogo del flake,
+# deriva el catalog.tsv canónico, firma snapshot/flake/catalog con la clave de
+# metadatos de producción (secreto TERMUX_CATALOG_METADATA_KEY) y ensambla un
+# bootstrap firmado con la misma clave contra un proxy local. El manifiesto
+# del bootstrap apunta a la URL pública final de la cache (CONFIG_CACHE_URL)
+# para que el artefacto sea instalable de extremo a extremo cuando se autorice
+# su publicación; mientras tanto solo se conserva como artefacto de Actions.
+# No toca releases, Pages ni metadatos públicos.
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: 'Arquitectura'
+        type: choice
+        options: [aarch64, x86_64]
+        default: aarch64
+      config_cache_url:
+        description: 'URL pública final para el manifiesto/nix.conf (vacío: Pages del repo)'
+        default: ''
+        required: false
+  push:
+    branches:
+      - fix/bootstrap-catalog-derivation-parity
+    paths:
+      - '.github/workflows/candidate-bootstrap.yml'
+      - 'scripts/build-bootstrap.sh'
+      - 'scripts/tools-payload.py'
+      - 'scripts/termux-nix'
+      - 'scripts/termux-nix-migrate-profile.py'
+      - 'scripts/system-seeds.txt'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-bootstrap-${{ github.event.inputs.arch || 'aarch64' }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ARCH: ${{ github.event.inputs.arch || 'aarch64' }}
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Preparar prefijo lógico de Termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+
+      - name: Índice APT de Termux
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-$ARCH/Packages"
+          bash scripts/verify-termux-index.sh "$ARCH" \
+            "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/verify-index" >/dev/null
+
+      - name: .deb de Nix y libblake3
+        id: debs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/debs"
+          gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP/debs" --clobber \
+            --pattern "SHA256SUMS-$ARCH" \
+            --pattern "SHA256SUMS-$ARCH.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
+            -sigfile "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH.sig" >/dev/null \
+            || { echo "firma de SHA256SUMS-$ARCH no válida" >&2; exit 1; }
+          mapfile -t debs < <(awk '$2 ~ /\.deb$/ { print $2 }' \
+            "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH")
+          [ ${#debs[@]} -gt 0 ] || { echo "sin .deb en SHA256SUMS-$ARCH" >&2; exit 1; }
+          for name in "${debs[@]}"; do
+            gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/debs" --clobber --pattern "$name"
+          done
+          (cd "$RUNNER_TEMP/debs" && sha256sum -c "SHA256SUMS-$ARCH")
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^nix_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS debe listar exactamente un nix_*.deb" >&2; exit 1; }
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^libblake3_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS debe listar exactamente un libblake3_*.deb" >&2; exit 1; }
+          awk '$2 ~ /\.deb$/ { print $2 }' \
+            "$RUNNER_TEMP/debs/SHA256SUMS-$ARCH" \
+            > "$RUNNER_TEMP/debs/verified-debs.txt"
+          nix_deb=$(awk '$0 ~ /^nix_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")
+          blake3_deb=$(awk '$0 ~ /^libblake3_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")
+          echo "nix_deb=$RUNNER_TEMP/debs/$nix_deb" >> "$GITHUB_OUTPUT"
+          echo "blake3_deb=$RUNNER_TEMP/debs/$blake3_deb" >> "$GITHUB_OUTPUT"
+
+      - name: Preparar fixture candidata firmada con clave de producción
+        id: fixture
+        env:
+          METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
+          CONFIG_CACHE_URL_INPUT: ${{ github.event.inputs.config_cache_url }}
+        run: |
+          set -euo pipefail
+          [ -n "${METADATA_SECRET_KEY:-}" ] \
+            || { echo "FAIL: falta el secreto TERMUX_CATALOG_METADATA_KEY" >&2; exit 1; }
+          key="$RUNNER_TEMP/prod-metadata.key"
+          printf '%s\n' "$METADATA_SECRET_KEY" > "$key"
+          chmod 600 "$key"
+          # La clave privada debe corresponder a la pública del repo.
+          got=$(openssl pkey -in "$key" -pubout 2>/dev/null \
+            | openssl pkey -pubin -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          want=$(openssl pkey -pubin -in keys/catalog-metadata.pub.pem \
+            -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)
+          [ -n "$got" ] && [ "$got" = "$want" ] \
+            || { echo "FAIL: la clave de producción no coincide con keys/catalog-metadata.pub.pem" >&2; exit 1; }
+          public_base="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)/cache/$ARCH"
+          public_url=${CONFIG_CACHE_URL_INPUT:-$public_base}
+          echo "public_cache_url=$public_url" >> "$GITHUB_OUTPUT"
+          work="$RUNNER_TEMP/candidate-work"
+          fixture="$RUNNER_TEMP/candidate-fixture"
+          rm -rf "$work" "$fixture" "$RUNNER_TEMP/proxy.port"
+          python3 ci/prepare-parity-fixture.py \
+            --arch "$ARCH" --upstream-url "$public_url" \
+            --work-dir "$work" --fixture-dir "$fixture" \
+            --metadata-key "$key" --repo-root "$GITHUB_WORKSPACE"
+          for f in snapshot.json termux-flake.tar.gz catalog.tsv; do
+            openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+              -rawin -in "$fixture/$f" -sigfile "$fixture/$f.sig" >/dev/null \
+              || { echo "FAIL: firma candidata inválida con clave pública de producción: $f" >&2; exit 1; }
+          done
+          echo "fixture candidata verificada con la clave pública de producción"
+          python3 - "$fixture" "$work/flake-src/catalog.json" \
+            "$RUNNER_TEMP/candidate-info.json" "$ARCH" "$public_url" <<'PY'
+          import hashlib, json, os, sys
+          fixture, catalog_json, out, arch, cache_url = sys.argv[1:6]
+          snap = json.load(open(os.path.join(fixture, "snapshot.json")))
+          cat = json.load(open(catalog_json))
+          prov = cat.get("provenance") or {}
+
+          def sha(name):
+              h = hashlib.sha256()
+              with open(os.path.join(fixture, name), "rb") as fh:
+                  for chunk in iter(lambda: fh.read(1 << 20), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          info = {
+              "arch": arch,
+              "cache_url": cache_url,
+              "snapshot": snap.get("snapshot"),
+              "generated": snap.get("generated"),
+              "provenance_present": bool(prov),
+              "catalog_id": prov.get("catalogId"),
+              "components": {name: sha(name) for name in (
+                  "snapshot.json", "snapshot.json.sig", "termux-flake.tar.gz",
+                  "termux-flake.tar.gz.sig", "catalog.tsv", "catalog.tsv.sig")},
+          }
+          open(out, "w").write(json.dumps(info, indent=2, sort_keys=True) + "\n")
+          print(json.dumps(info, indent=2, sort_keys=True))
+          PY
+          nohup python3 ci/parity-fixture-proxy.py \
+            --fixture-dir "$fixture" --upstream-url "$public_url" \
+            --port-file "$RUNNER_TEMP/proxy.port" \
+            > "$RUNNER_TEMP/proxy.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/proxy.pid"
+          for _ in $(seq 1 100); do
+            [ -s "$RUNNER_TEMP/proxy.port" ] && break
+            sleep 0.1
+          done
+          [ -s "$RUNNER_TEMP/proxy.port" ] || { cat "$RUNNER_TEMP/proxy.log" >&2; exit 1; }
+          port=$(cat "$RUNNER_TEMP/proxy.port")
+          curl -fsS "http://127.0.0.1:$port/snapshot.json" >/dev/null
+          echo "port=$port" >> "$GITHUB_OUTPUT"
+          echo "proxy local de candidato listo en 127.0.0.1:$port"
+
+      - name: Construir bootstrap candidato con clave de producción
+        env:
+          CACHE_URL: http://127.0.0.1:${{ steps.fixture.outputs.port }}
+          CONFIG_CACHE_URL: ${{ steps.fixture.outputs.public_cache_url }}
+          WORK: ${{ runner.temp }}/bootstrap-work
+          OUT: ${{ runner.temp }}/bootstrap-${{ env.ARCH }}.tar.gz
+          PUBLIC_KEY_FILE: ${{ github.workspace }}/keys/cache-public.key
+          METADATA_PUBKEY_FILE: ${{ github.workspace }}/keys/catalog-metadata.pub.pem
+          METADATA_KEY_FILE: ${{ runner.temp }}/prod-metadata.key
+          PACKAGES_INDEX: ${{ runner.temp }}/Packages
+          NIX_DEB: ${{ steps.debs.outputs.nix_deb }}
+          LIBBLAKE3_DEB: ${{ steps.debs.outputs.blake3_deb }}
+        run: |
+          set -euo pipefail
+          bash scripts/build-bootstrap.sh 2>&1 | tee "$RUNNER_TEMP/build-bootstrap.log"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem \
+            -rawin -in "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" \
+            -sigfile "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig" >/dev/null \
+            || { echo "FAIL: firma del manifiesto de bootstrap inválida" >&2; exit 1; }
+          python3 - "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" \
+            "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256" \
+            "$(cat "$RUNNER_TEMP/candidate-fixture/snapshot.json")" \
+            "$CONFIG_CACHE_URL" <<'PY'
+          import json, sys
+          manifest = json.load(open(sys.argv[1]))
+          want_sha = open(sys.argv[2]).read().strip()
+          snap = json.loads(sys.argv[3])
+          cache_url = sys.argv[4]
+          if manifest.get("sha256") != want_sha:
+              sys.exit("manifest sha256 no coincide con el .sha256")
+          if manifest.get("substituter") != cache_url:
+              sys.exit(f"substituter del manifiesto inesperado: {manifest.get('substituter')!r}")
+          if not snap.get("snapshot"):
+              sys.exit("snapshot candidato sin identificador")
+          open(sys.argv[1] + ".checked", "w").write(
+              json.dumps({"manifest_sha256": want_sha, "snapshot": snap["snapshot"]}) + "\n")
+          PY
+          echo "bootstrap candidato construido y firmado"
+
+      - name: Empaquetar bundle candidato
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/candidate-bundle"
+          rm -rf "$bundle"; mkdir -p "$bundle"
+          cp "$RUNNER_TEMP/candidate-fixture"/{snapshot.json,snapshot.json.sig,termux-flake.tar.gz,termux-flake.tar.gz.sig,catalog.tsv,catalog.tsv.sig} "$bundle/"
+          cp "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz" \
+             "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.sha256" \
+             "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json" \
+             "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.sig" \
+             "$RUNNER_TEMP/bootstrap-$ARCH.tar.gz.json.checked" \
+             "$RUNNER_TEMP/candidate-info.json" \
+             "$RUNNER_TEMP/build-bootstrap.log" "$bundle/"
+          (cd "$bundle" && sha256sum snapshot.json snapshot.json.sig \
+            termux-flake.tar.gz termux-flake.tar.gz.sig catalog.tsv \
+            catalog.tsv.sig "bootstrap-$ARCH.tar.gz" \
+            "bootstrap-$ARCH.tar.gz.json" \
+            "bootstrap-$ARCH.tar.gz.json.sig" > SHA256SUMS)
+          # Cache candidato autocontenido (metadatos firmados) para auditoría.
+          tar -czf "$RUNNER_TEMP/candidate-cache-$ARCH.tar.gz" -C "$RUNNER_TEMP" \
+            "candidate-fixture"
+          sha256sum "$RUNNER_TEMP/candidate-cache-$ARCH.tar.gz" \
+            > "$RUNNER_TEMP/candidate-cache-$ARCH.tar.gz.sha256"
+          cp "$RUNNER_TEMP/candidate-cache-$ARCH.tar.gz" \
+             "$RUNNER_TEMP/candidate-cache-$ARCH.tar.gz.sha256" "$bundle/"
+          ls -lh "$bundle"
+
+      - name: Subir artefactos candidatos (sin publicar)
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-bootstrap-${{ env.ARCH }}-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            ${{ runner.temp }}/candidate-bundle
+            ${{ runner.temp }}/candidate-info.json
+
+      - name: Subir evidencia del proxy
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-bootstrap-${{ env.ARCH }}-${{ github.run_id }}-logs
+          if-no-files-found: warn
+          retention-days: 90
+          path: |
+            ${{ runner.temp }}/proxy.log
+            ${{ runner.temp }}/fixture-work/flake-src/catalog.json
+
+      - name: Detener proxy
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/proxy.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/proxy.pid")" 2>/dev/null || true
+          fi
+          rm -f "$RUNNER_TEMP/prod-metadata.key"

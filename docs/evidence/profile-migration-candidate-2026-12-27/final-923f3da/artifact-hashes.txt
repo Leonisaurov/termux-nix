@@ -1,0 +1,2 @@
+f692db9d04bac24a04c87655cd0c783c1adef8efdafea6436c256f924ded09aa  /tmp/opencode/candidate-serve/termux-nix-bootstrap
+d5021a422bee0e2501361ae8aeabfdb76e954f5bee62417dad896bdbb8f17ef1  /tmp/opencode/candidate-serve/bootstrap-aarch64.tar.gz

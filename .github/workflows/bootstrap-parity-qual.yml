@@ -1,0 +1,249 @@
+name: bootstrap-parity-qual
+
+# Cualificación de paridad bootstrap <-> Flake firmado sobre un runner
+# efímero Ubuntu con Nix 2.36.0 oficial. Construye una fixture de snapshot
+# firmada con clave efímera a partir del snapshot público ya firmado (añade
+# procedencia y catálogo canónico), ejecuta build-bootstrap.sh contra ella y
+# valida el perfil resultante y el ciclo de vida de fish/auditoría. No publica
+# releases ni cache. La instalación real de Vim (wrapper repair Android) se
+# cualifica en dispositivo Android; aquí solo se evalúa su wrapper.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/bootstrap-catalog-derivation-parity
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bootstrap-parity-qual-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PREFIX: /data/data/com.termux/files/usr
+
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+            /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Instalar Nix 2.36.0 oficial
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /nix
+          sudo chown "$(id -u):$(id -g)" /nix
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nix.tar.xz" \
+            https://releases.nixos.org/nix/nix-2.36.0/nix-2.36.0-x86_64-linux.tar.xz
+          tar -xf "$RUNNER_TEMP/nix.tar.xz" -C /nix --strip-components=1
+          NIX_BIN=$(ls -d /nix/store/*-nix-2.36.0/bin | head -1)
+          echo "$NIX_BIN" >> "$GITHUB_PATH"
+          "$NIX_BIN/nix" --version
+
+      - name: Preparar prefijo lógico de Termux
+        run: |
+          set -euo pipefail
+          sudo mkdir -p "$PREFIX"
+          sudo chown -R "$(id -u):$(id -g)" /data/data
+
+      - name: Índice APT de Termux
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/Packages" \
+            "https://packages-cf.termux.dev/apt/termux-main/dists/stable/main/binary-${{ matrix.arch }}/Packages"
+          bash scripts/verify-termux-index.sh "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/verify-index" >/dev/null
+
+      - name: .deb de Nix y libblake3
+        id: debs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/debs"
+          gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+            --dir "$RUNNER_TEMP/debs" --clobber \
+            --pattern "SHA256SUMS-${{ matrix.arch }}" \
+            --pattern "SHA256SUMS-${{ matrix.arch }}.sig"
+          openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
+            -in "$RUNNER_TEMP/debs/SHA256SUMS-${{ matrix.arch }}" \
+            -sigfile "$RUNNER_TEMP/debs/SHA256SUMS-${{ matrix.arch }}.sig" >/dev/null \
+            || { echo "firma de SHA256SUMS-${{ matrix.arch }} no válida" >&2; exit 1; }
+          mapfile -t debs < <(awk '$2 ~ /\.deb$/ { print $2 }' \
+            "$RUNNER_TEMP/debs/SHA256SUMS-${{ matrix.arch }}")
+          [ ${#debs[@]} -gt 0 ] || { echo "sin .deb en SHA256SUMS" >&2; exit 1; }
+          for name in "${debs[@]}"; do
+            gh release download nix-debs --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/debs" --clobber --pattern "$name"
+          done
+          (cd "$RUNNER_TEMP/debs" && sha256sum -c "SHA256SUMS-${{ matrix.arch }}")
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^nix_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS debe listar exactamente un nix_*.deb" >&2; exit 1; }
+          [ "$(printf '%s\n' "${debs[@]}" | grep -c '^libblake3_.*\.deb$')" -eq 1 ] \
+            || { echo "SHA256SUMS debe listar exactamente un libblake3_*.deb" >&2; exit 1; }
+          awk '$2 ~ /\.deb$/ { print $2 }' \
+            "$RUNNER_TEMP/debs/SHA256SUMS-${{ matrix.arch }}" \
+            > "$RUNNER_TEMP/debs/verified-debs.txt"
+          nix_deb=$(awk '$0 ~ /^nix_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")
+          blake3_deb=$(awk '$0 ~ /^libblake3_/ { print; exit }' "$RUNNER_TEMP/debs/verified-debs.txt")
+          echo "nix_deb=$RUNNER_TEMP/debs/$nix_deb" >> "$GITHUB_OUTPUT"
+          echo "blake3_deb=$RUNNER_TEMP/debs/$blake3_deb" >> "$GITHUB_OUTPUT"
+          ls -l "$RUNNER_TEMP/debs"
+
+      - name: Generar fixture firmada con procedencia y arrancar proxy
+        id: fixture
+        run: |
+          set -euo pipefail
+          arch="${{ matrix.arch }}"
+          upstream="https://leonisaurov.github.io/termux-nix/cache/$arch"
+          work="$RUNNER_TEMP/fixture-work"
+          fixture="$RUNNER_TEMP/fixture"
+          rm -rf "$work" "$fixture" "$RUNNER_TEMP/metadata.key" \
+            "$RUNNER_TEMP/metadata.pub.pem" "$RUNNER_TEMP/proxy.port"
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/metadata.key" >/dev/null 2>&1
+          openssl pkey -in "$RUNNER_TEMP/metadata.key" -pubout \
+            -out "$RUNNER_TEMP/metadata.pub.pem" >/dev/null 2>&1
+          python3 ci/prepare-parity-fixture.py \
+            --arch "$arch" --upstream-url "$upstream" \
+            --work-dir "$work" --fixture-dir "$fixture" \
+            --metadata-key "$RUNNER_TEMP/metadata.key" \
+            --repo-root "$GITHUB_WORKSPACE"
+          for f in snapshot.json termux-flake.tar.gz catalog.tsv; do
+            openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/metadata.pub.pem" \
+              -rawin -in "$fixture/$f" -sigfile "$fixture/$f.sig" >/dev/null \
+              || { echo "firma de fixture inválida: $f" >&2; exit 1; }
+          done
+          echo "fixture verificada con clave efímera"
+          nohup python3 ci/parity-fixture-proxy.py \
+            --fixture-dir "$fixture" --upstream-url "$upstream" \
+            --port-file "$RUNNER_TEMP/proxy.port" \
+            > "$RUNNER_TEMP/proxy.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/proxy.pid"
+          for _ in $(seq 1 100); do
+            [ -s "$RUNNER_TEMP/proxy.port" ] && break
+            sleep 0.1
+          done
+          [ -s "$RUNNER_TEMP/proxy.port" ] || { cat "$RUNNER_TEMP/proxy.log" >&2; exit 1; }
+          port=$(cat "$RUNNER_TEMP/proxy.port")
+          curl -fsS "http://127.0.0.1:$port/snapshot.json" >/dev/null
+          curl -fsS "http://127.0.0.1:$port/nix-cache-info" >/dev/null
+          echo "port=$port" >> "$GITHUB_OUTPUT"
+          echo "proxy local listo en 127.0.0.1:$port"
+
+      - name: Construir bootstrap y cualificar perfil (comandos exactos)
+        env:
+          ARCH: ${{ matrix.arch }}
+          CACHE_URL: http://127.0.0.1:${{ steps.fixture.outputs.port }}
+          WORK: ${{ runner.temp }}/bootstrap-work
+          OUT: ${{ runner.temp }}/bootstrap-${{ matrix.arch }}.tar.gz
+          PUBLIC_KEY_FILE: ${{ github.workspace }}/keys/cache-public.key
+          METADATA_PUBKEY_FILE: ${{ runner.temp }}/metadata.pub.pem
+          METADATA_KEY_FILE: ${{ runner.temp }}/metadata.key
+          PACKAGES_INDEX: ${{ runner.temp }}/Packages
+          NIX_DEB: ${{ steps.debs.outputs.nix_deb }}
+          LIBBLAKE3_DEB: ${{ steps.debs.outputs.blake3_deb }}
+        run: |
+          set -euo pipefail
+          curl -fsS "$CACHE_URL/snapshot.json" >/dev/null
+          bash scripts/build-bootstrap.sh 2>&1 | tee "$RUNNER_TEMP/build-bootstrap.log"
+          python3 ci/qualify-profile.py \
+            --mode bootstrap --prefix "$PREFIX" --arch "$ARCH" \
+            --home "$RUNNER_TEMP/qual-home" \
+            --seeds-file scripts/system-seeds.txt \
+            --nix-conf-dir "$PREFIX/nix/etc" --strict-catalog \
+            --report "$RUNNER_TEMP/qualify-report.json" \
+            2>&1 | tee "$RUNNER_TEMP/qualify.log"
+          cp "$(readlink -f "$RUNNER_TEMP/qual-home/.nix-profile")/manifest.json" \
+            "$RUNNER_TEMP/profile-manifest.json"
+
+      - name: Gate negativo de paridad/procedencia (fail-closed)
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/negative"
+          rm -rf "$work"; mkdir -p "$work"
+          python3 - "$PREFIX/nix/etc/catalog.tsv" "$work/bad-catalog.tsv" <<'PY'
+          import sys
+          src, dst = sys.argv[1], sys.argv[2]
+          lines = open(src).read().splitlines()
+          out = []
+          changed = False
+          for line in lines:
+              parts = line.split("\t")
+              if len(parts) == 3 and parts[0] == "fish" and not changed:
+                  parts[2] = parts[2][:-1] + ("a" if parts[2][-1] != "a" else "b")
+                  line = "\t".join(parts)
+                  changed = True
+              out.append(line)
+          if not changed:
+              raise SystemExit("no se encontró fish en catalog.tsv")
+          open(dst, "w").write("\n".join(out) + "\n")
+          PY
+          if python3 scripts/termux-catalog-parity.py verify \
+              --flake-dir "$PREFIX/nix/etc/termux-flake" \
+              --catalog-tsv "$work/bad-catalog.tsv" \
+              --arch "$ARCH" --store-dir "$PREFIX/nix/store" \
+              --own-name nix --own-name libblake3 --own-name termux-nix \
+              --seeds-file scripts/system-seeds.txt --seed python \
+              --strict-catalog --require-provenance; then
+            echo "FAIL: parity aceptó catalog.tsv manipulado" >&2
+            exit 1
+          fi
+          echo "OK: parity rechazó catalog.tsv manipulado"
+          cp -a "$PREFIX/nix/etc/termux-flake" "$work/bad-flake"
+          python3 - "$work/bad-flake/catalog.json" <<'PY'
+          import json, sys
+          path = sys.argv[1]
+          data = json.load(open(path))
+          data["packages"]["fish"]["meta"]["description"] = "manipulado"
+          open(path, "w").write(json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n")
+          PY
+          if python3 scripts/termux-catalog-parity.py verify \
+              --flake-dir "$work/bad-flake" \
+              --catalog-tsv "$PREFIX/nix/etc/catalog.tsv" \
+              --arch "$ARCH" --store-dir "$PREFIX/nix/store" \
+              --own-name nix --own-name libblake3 --own-name termux-nix \
+              --seeds-file scripts/system-seeds.txt --seed python \
+              --strict-catalog --require-provenance; then
+            echo "FAIL: parity aceptó metadata manipulada con provenance" >&2
+            exit 1
+          fi
+          echo "OK: parity rechazó metadata manipulada (provenance.metadataRev)"
+
+      - name: Subir evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-qual-${{ matrix.arch }}-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/build-bootstrap.log
+            ${{ runner.temp }}/qualify.log
+            ${{ runner.temp }}/qualify-report.json
+            ${{ runner.temp }}/profile-manifest.json
+            ${{ runner.temp }}/bootstrap-${{ matrix.arch }}.tar.gz.json
+            ${{ runner.temp }}/bootstrap-${{ matrix.arch }}.tar.gz.json.sig
+            ${{ runner.temp }}/bootstrap-${{ matrix.arch }}.tar.gz.sha256
+
+      - name: Detener proxy
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/proxy.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/proxy.pid")" 2>/dev/null || true
+          fi

@@ -130,8 +130,9 @@ class CompatGateTests(unittest.TestCase):
         payload_scripts = [
             "termux-nix", "termux-nix-activate", "termux-nix-bootstrap",
             "nix-bootstrap-init", "termux-nix-profile-hook",
-            "termux-nix-reconcile.py", "termux-nix-maint-compat.py",
-            "termux-nix-closure.py", "termux-nix-env.py",
+            "termux-nix-reconcile.py", "termux-nix-migrate-profile.py",
+            "termux-nix-maint-compat.py", "termux-nix-closure.py",
+            "termux-nix-env.py",
         ]
         (base / "tools-payload.py").write_text(
             "import argparse, shutil\n"

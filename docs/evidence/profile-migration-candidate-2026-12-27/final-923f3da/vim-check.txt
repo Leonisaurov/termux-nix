@@ -1,0 +1,11 @@
+--- vim version
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+Included patches: 1-228, 230-1550
+Compiled by Termux
+--- vim edit
+vim_rc=0
+vim-ok
+--- libsodium-closure
+vim repair /data/data/com.termux/files/usr/nix/store/mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair rc 0 closure 7 libsodium_expected /data/data/com.termux/files/usr/nix/store/appsm1vmigmf26408zvpbv57fp42c0f5-termux-libsodium-1.0.23-aarch64 libsodium_in_closure True all_exist True
+elements 111 own ['libblake3-termux', 'nix', 'termux-libpixman', 'termux-nix']
+duplicate_bin_providers {}

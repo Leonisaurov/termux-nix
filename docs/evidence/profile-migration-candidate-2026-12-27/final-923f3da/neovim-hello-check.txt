@@ -1,0 +1,18 @@
+--- execs
+Hello, world!
+NVIM v0.13.0
+Build type: Release
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+fish, version 4.10.0
+14
+flex_compiled_ok
+nvim_headless_rc=0
+nvim-ok
+elements 132 sha 38d4e6b0085bae19004058ba369433511cf7bc2ba912260e6b9872d995a1958b
+own ['libblake3-termux', 'nix', 'termux-libandroid-spawn', 'termux-libmsgpack', 'termux-libpixman', 'termux-libunibilium', 'termux-libuv', 'termux-libvterm', 'termux-lua51', 'termux-lua51-lpeg', 'termux-luajit', 'termux-luv', 'termux-nix', 'termux-tree-sitter', 'termux-tree-sitter-c', 'termux-tree-sitter-diff', 'termux-tree-sitter-lua', 'termux-tree-sitter-markdown', 'termux-tree-sitter-parsers', 'termux-tree-sitter-query', 'termux-tree-sitter-vim', 'termux-tree-sitter-vimdoc', 'termux-utf8proc']
+fish fish ['/data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64'] flake:termux
+hello hello ['/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64'] flake:termux
+neovim neovim ['/data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64'] flake:termux
+vim vim ['/data/data/com.termux/files/usr/nix/store/mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair'] flake:termux
+duplicate_bin_providers {}
+generations ['default-1-link', 'default-2-link', 'default-3-link', 'default-4-link', 'default-6-link', 'default-7-link']

@@ -5,6 +5,9 @@ name: s2-package
 # publicada firmada (sustituye origen/cierre sin compilar paquetes Termux),
 # verifica las referencias con `nix-store -q --references` y publica los
 # outputs firmados en la cache HTTP plana (índice + NAR + manifiesto S2).
+# En push a main solo valida/construye y conserva la evidencia como artefacto
+# privado de Actions; la firma y publicación pública (Releases, cache y Pages)
+# exige `workflow_dispatch` explícito con `publish=true`.
 # No declara `verified-s2`: eso exige evidencia P1 y revisión en la receta.
 on:
   workflow_dispatch:
@@ -19,9 +22,9 @@ on:
         default: ''
         required: false
       publish:
-        description: 'Firmar y publicar los outputs en la cache/release'
+        description: 'Firmar y publicar los outputs en la cache/release (solo workflow_dispatch)'
         type: boolean
-        default: true
+        default: false
   push:
     branches: [main]
     paths:
@@ -542,7 +545,7 @@ jobs:
           retention-days: 14
 
       - name: Firmar y publicar cache S2
-        if: ${{ github.event_name == 'push' || inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_SECRET_KEY: ${{ secrets.TERMUX_CACHE_SECRET_KEY }}
@@ -617,12 +620,12 @@ jobs:
 
       - name: Marcar publicación
         id: publish-result
-        if: ${{ github.event_name == 'push' || inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
         run: echo "published=true" >> "$GITHUB_OUTPUT"
 
   pages:
     needs: build
-    if: ${{ needs.build.outputs.published == 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && needs.build.outputs.published == 'true' }}
     runs-on: ubuntu-24.04
     concurrency:
       group: pages

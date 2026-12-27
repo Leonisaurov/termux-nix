@@ -366,6 +366,52 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(doc4["failed_reverify"], 1)
         self.assertEqual(doc4["retry_due"], 0)
 
+    def test_metadata_distinta_invalida_sin_cambiar_version_ni_sha(self):
+        # Registra todas las dependencias con huella completa y luego cambia
+        # solo un campo de metadata que afecta a la derivación (url).
+        realised = self.dir / "realised.tsv"
+        realised.write_text(
+            f"alpha\t{store('alpha', '1.0')}\n"
+            f"beta\t{store('beta', '2.0')}\n"
+            f"gamma\t{store('gamma', '3.0')}\n")
+        proc = subprocess.run(
+            ["python3", str(SCRIPT), "record", "--packages-json", str(self.spec),
+             "--done-file", str(self.done), "--arch", "x86_64",
+             "--converter-rev", "rev1", "--realised", str(realised)],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+        rows = [l.split("\t") for l in self.done.read_text().splitlines()]
+        self.assertTrue(all(len(r) == 10 for r in rows), rows)
+        self.assertEqual(self.select(), [])
+        changed = json.loads(self.spec.read_text())
+        changed["alpha"]["url"] = "https://example.invalid/alpha-nuevo.deb"
+        self.spec.write_text(json.dumps(changed))
+        reasons = self.dir / "reasons.txt"
+        self.assertEqual(self.select("--reasons-out", str(reasons)),
+                         ["alpha", "beta", "gamma"])
+        doc = dict(line.split("\t", 1)
+                   for line in reasons.read_text().splitlines())
+        self.assertEqual(doc.get("alpha"), "metadata")
+        self.assertEqual(doc.get("beta"), "dep:alpha")
+        self.assertEqual(doc.get("gamma"), "dep:beta")
+
+    def test_catalog_metadata_rev_es_determinista_y_sensible(self):
+        spec = importlib.util.spec_from_file_location("catalog_cp_test", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        base = mod.catalog_metadata_rev(SPEC)
+        self.assertEqual(base, mod.catalog_metadata_rev(dict(SPEC)))
+        self.assertEqual(
+            mod.package_metadata_rev("alpha", SPEC["alpha"]),
+            mod.package_metadata_rev("alpha", dict(SPEC["alpha"])))
+        # Cambiar una dependencia o la receta de un paquete cambia el digest.
+        changed = json.loads(json.dumps(SPEC))
+        changed["alpha"]["recipe_version"] = 3
+        self.assertNotEqual(base, mod.catalog_metadata_rev(changed))
+        changed = json.loads(json.dumps(SPEC))
+        changed["alpha"]["depends"] = ["gamma"]
+        self.assertNotEqual(base, mod.catalog_metadata_rev(changed))
+
     def test_catalog_tsv(self):
         self.write_v2(
             ("alpha", store("alpha", "1.0"), "x86_64", "1.0", "aa", "rev1", ""),

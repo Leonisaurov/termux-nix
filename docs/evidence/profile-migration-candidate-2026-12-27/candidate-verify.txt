@@ -1,0 +1,13 @@
+snapshot b2fcbd2862965a96c43737ca922de1e70a03d9e877c94a82791360479183a8a3 generated 2026-12-27T05:55:48Z arch aarch64
+snapshot_id_recomputed b2fcbd2862965a96c43737ca922de1e70a03d9e877c94a82791360479183a8a3 match True
+provenance {"arch": "aarch64", "catalogId": "2aceed19cc475ff18dff06f8a3f43d08c6f2e367330cf9e736db4a617abe3f41", "closureRev": "a88c8e52e8346b191325647a3f8287a8e48931023f4e2e44292e1011b86ba83a", "converterRev": "apt-semantics-2", "derivationRev": "50b4008e3799c5d9000f588ebe378b88d3cc3959127bcc6174f0aa14461e1171", "hiddenDrvsRev": "f2ee2409a5ec5887d2bb8cd646269042076227d2cb31f264b824eeb40d0e257a", "metadataRev": "738d49cd86188347e6ca1715a9c3f07cd3fc012cb78609960d72196e44b28e9e", "recipeVersion": "1", "schema": 1, "storeDir": "/data/data/com.termux/files/usr/nix/store", "system": "aarch64-android"}
+packages 2928
+component catalog.tsv sha_match True size_match True
+component catalog.tsv.sig sha_match True size_match True
+component termux-flake.tar.gz sha_match True size_match True
+component termux-flake.tar.gz.sig sha_match True size_match True
+bootstrap_manifest_sha 6a949f36722a1407ed27883805817b779ed637ba92b446bc044039ab6baf5147 sha_match True
+bootstrap_substituter https://leonisaurov.github.io/termux-nix/cache/aarch64
+bootstrap_generation /data/data/com.termux/files/usr/nix/store/4a4jwrwgjpciz13xixxh4z3ql35m31z2-profile
+bootstrap_own_packages [{'name': 'nix', 'store_path': '/data/data/com.termux/files/usr/nix/store/wg4apzcajf5zs3xm21b5rg17hj0ll8nr-nix-2.36.0-termux', 'version': '2.36.0-3'}, {'name': 'libblake3', 'store_path': '/data/data/com.termux/files/usr/nix/store/qd5q06gsmma1c3df9j1mq81jmx86g0wd-libblake3-termux', 'version': '1.8.9-1'}, {'name': 'termux-nix', 'store_path': '/data/data/com.termux/files/usr/nix/store/kh3cblnrvg2932ms1fzrpqvgva7nnq42-termux-nix-864.7d6a59f9b1b7', 'version': '864.7d6a59f9b1b7'}]
+parity: ok paquetes=2928 propios=3 semillas=101 filas_catalogo=2928

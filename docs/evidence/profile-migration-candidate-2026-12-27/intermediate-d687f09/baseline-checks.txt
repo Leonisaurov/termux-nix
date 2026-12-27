@@ -1,0 +1,25 @@
+profile /data/data/com.termux/files/usr/nix/store/vn2nf1m5c111l4656g81n3fq7fbgcd6m-profile elements 109 sha fa842f7698449e98d2a1fcd77bc3cbffbe7dc53da0b2dea152f547cd608ab7ae
+own ['libblake3-termux', 'nix', 'termux-nix']
+flake_attrs 106 fish fish hello False vim False
+duplicate_bin_providers {}
+generations ['default-1-link', 'default-2-link', 'default-3-link', 'default-4-link']
+--- registry
+global flake:termux path:/data/data/com.termux/files/usr/nix/etc/termux-flake
+global flake:templates path:/data/data/com.termux/files/usr/nix/etc/termux-flake
+--- conf
+system = aarch64-android
+substituters = https://leonisaurov.github.io/termux-nix/cache/aarch64
+trusted-public-keys = termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw=
+require-sigs = true
+flake-registry = /data/data/com.termux/files/usr/nix/etc/flake-registry.json
+--- versions
+fish, version 4.10.0
+bc 1.08.2
+flex 2.7.24
+/data/data/com.termux/files/usr/bin/bash: line 30: bsdtar: command not found
+tar (GNU tar) 1.35
+14
+fish_ok_com.termux.fish
+flex_fail
+/data/data/com.termux/files/usr/bin/bash: line 33: which: command not found
+tar (GNU tar) 1.35

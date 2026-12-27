@@ -927,6 +927,11 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     reuse_args=(--reuse-flake-tar "$REUSE_FLAKE_TAR")
     [ -f "$DONE_FILE" ] && reuse_args+=(--checkpoint-tsv "$DONE_FILE")
   fi
+  state_json="$WORK/catalog-state-$ARCH.json"
+  converter_rev=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("converter_rev",""))' "$state_json" 2>/dev/null || true)
+  recipe_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("recipe_version",""))' "$state_json" 2>/dev/null || true)
+  [ -n "$converter_rev" ] || die "estado del catálogo sin converter_rev: $state_json"
+  [ -n "$recipe_version" ] || die "estado del catálogo sin recipe_version: $state_json"
   python3 "$SCRIPT_DIR/gen-flake.py" \
     --packages-json "$PACKAGES_JSON" \
     --catalog-tsv "$INDEX/catalog.tsv" \
@@ -934,6 +939,8 @@ if [ "$all_processed" -eq 1 ] && [ -n "${PACKAGES_JSON:-}" ] \
     --out-dir "$flake_dir" \
     --generated "$flake_generated" \
     --report "$WORK/flake-report-$ARCH.json" \
+    --converter-rev "$converter_rev" \
+    --recipe-version "$recipe_version" \
     "${s2_args[@]}" "${reuse_args[@]}"
   if [ -z "${REUSE_FLAKE_TAR:-}" ]; then
     # Fail-closed: nunca sustituir un flake completo por uno parcial porque
@@ -948,6 +955,29 @@ if skipped:
     raise SystemExit(1)
 PY
   fi
+  # Coherencia catálogo<->flake: catalog.tsv se deriva del catálogo ya
+  # expuesto por el flake firmado (+ paquetes propios) y se valida contra
+  # packages.tsv, provenance y semillas. Nunca se publican filas de una
+  # generación distinta (versiones/outPaths divergentes u omitidas).
+  parity_own_args=()
+  if [ -s "$INDEX/own-catalog.tsv" ]; then
+    parity_own_args=(--own-paths "$INDEX/own-catalog.tsv")
+  fi
+  python3 "$SCRIPT_DIR/termux-catalog-parity.py" write-catalog \
+    --flake-dir "$flake_dir" "${parity_own_args[@]}" \
+    --out "$INDEX/catalog.tsv.canonical" \
+    || die "no se pudo derivar catalog.tsv del flake"
+  python3 "$SCRIPT_DIR/termux-catalog-parity.py" verify \
+    --flake-dir "$flake_dir" \
+    --catalog-tsv "$INDEX/catalog.tsv.canonical" \
+    --arch "$ARCH" --store-dir "$store_dir" \
+    "${parity_own_args[@]}" \
+    --seeds-file "$SCRIPT_DIR/system-seeds.txt" --seed python \
+    --strict-catalog --require-provenance \
+    || die "catálogo y flake no son coherentes (fail-closed)"
+  mv -f "$INDEX/catalog.tsv.canonical" "$INDEX/catalog.tsv"
+  cp "$INDEX/catalog.tsv" "$CATALOG_OUT"
+  note "catalog.tsv derivado del flake: $(wc -l < "$INDEX/catalog.tsv") filas coherentes"
   tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
     -czf "$INDEX/termux-flake.tar.gz" -C "$flake_dir" .
   rm -rf "$flake_dir"

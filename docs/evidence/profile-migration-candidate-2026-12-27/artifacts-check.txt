@@ -1,0 +1,7 @@
+b89da315e65560c4f8e03e5d46e6e00762413309a19e41d36a6669bb3fd2f5df  /data/data/com.termux/files/usr/tmp/mig-pre/manifest.before.json
+cb0d53f1c9500a518e24da6d5431ec8aa0ae99f718fa165f7539587e9fcb1fc1  /data/data/com.termux/files/usr/nix/var/nix/profiles/default/manifest.json
+fish -> /data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64/bin/fish
+bc -> /data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64/bin/bc
+flex -> /data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64/bin/flex
+hello -> /data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64/bin/hello
+nvim -> /data/data/com.termux/files/usr/nix/store/q83vmzlxg74i3vj61xn4gr5w4kl834sa-termux-neovim-0.13.0-1-aarch64/bin/nvim

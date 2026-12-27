@@ -1,0 +1,25 @@
+session_home=/data/data/com.termux/files/home
+/data/data/com.termux/files/usr/nix/store/b5zwbjxbdnzjhcw9lsac0hk3k4nyr888-profile
+d60193be3e097aabf517a41afcfbb0356d6033638b3b1449e2471477aeeee7cf  /data/data/com.termux/files/usr/nix/var/nix/profiles/default/manifest.json
+--- after_restart
+Hello, world!
+fish, version 4.10.0
+14
+flex 2.7.24
+bsdtar 3.8.11 - libarchive 3.8.11 zlib/1.4 liblzma/5.8.5 bz2lib/1.0.8 libxml2/2.15.4 openssl/4.1.1 libb2/bundled 
+VIM - Vi IMproved 9.2 (2026 Feb 14, compiled Dec 19 2026 20:05:09)
+NVIM v0.13.0
+--- config
+global flake:termux path:/data/data/com.termux/files/usr/nix/etc/termux-flake
+global flake:templates path:/data/data/com.termux/files/usr/nix/etc/termux-flake
+system = aarch64-android
+substituters = https://leonisaurov.github.io/termux-nix/cache/aarch64
+require-sigs = true
+--- checks
+profile_elements 133 sha d60193be3e097aabf517a41afcfbb0356d6033638b3b1449e2471477aeeee7cf
+default_link default-8-link
+activation_current /data/data/com.termux/files/usr/nix/store/b5zwbjxbdnzjhcw9lsac0hk3k4nyr888-profile
+duplicate_bin_providers {}
+attrPath_duplicates 0
+arch aarch64 system aarch64-android packages 2928
+provenance {"arch": "aarch64", "catalogId": "2aceed19cc475ff18dff06f8a3f43d08c6f2e367330cf9e736db4a617abe3f41", "closureRev": "a88c8e52e8346b191325647a3f8287a8e48931023f4e2e44292e1011b86ba83a", "converterRev": "apt-semantics-2", "derivationRev": "50b4008e3799c5d9000f588ebe378b88d3cc3959127bcc6174f0aa14461e1171", "hiddenDrvsRev": "f2ee2409a5ec5887d2bb8cd646269042076227d2cb31f264b824eeb40d0e257a", "metadataRev": "738d49cd86188347e6ca1715a9c3f07cd3fc012cb78609960d72196e44b28e9e", "recipeVersion": "1", "schema": 1, "storeDir": "/data/data/com.termux/files/usr/nix/store", "system": "aarch64-android"}

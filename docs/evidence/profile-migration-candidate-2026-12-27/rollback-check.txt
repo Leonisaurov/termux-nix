@@ -1,0 +1,8 @@
+RC=0
+switching profile from version 6 to 4
+termux-nix-activate: se conserva (cambió): /data/data/com.termux/files/usr/lib/libtermux-exec-ld-preload.so
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+b89da315e65560c4f8e03e5d46e6e00762413309a19e41d36a6669bb3fd2f5df  /data/data/com.termux/files/usr/nix/var/nix/profiles/default/manifest.json
+/data/data/com.termux/files/usr/nix/store/6d80r42bbwy68y598da31gvliv4nf8am-profile
+fish, version 4.10.0
+Hello, world!
