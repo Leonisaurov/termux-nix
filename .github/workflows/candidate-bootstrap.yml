@@ -30,6 +30,7 @@ on:
       - 'scripts/tools-payload.py'
       - 'scripts/termux-nix'
       - 'scripts/termux-nix-migrate-profile.py'
+      - 'scripts/system-seeds.txt'
 
 permissions:
   contents: read

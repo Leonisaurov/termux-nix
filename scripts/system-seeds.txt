@@ -11,6 +11,12 @@
 # verificación de dependencias del gestor lo exige (M10.1).
 # Si una dependencia los arrastra, la activación no debe pisar bin/pkg (shim
 # de termux-nix) ni var/ (base de dpkg).
+#
+# gdbm, libcrypt, libexpat, ncurses-ui-libs y openssl3 son proveedores del
+# cierre de las semillas actuales (separados en el catálogo actual). Deben
+# estar explícitos para que el perfil sembrado sea completo y una operación
+# repetida (p. ej. `nix profile add termux#fish`) no complete el cierre ni
+# cree una generación nueva.
 attr
 bash
 bc
@@ -31,6 +37,7 @@ findutils
 fish
 flex
 gawk
+gdbm
 gpgv
 grep
 gzip
@@ -47,8 +54,10 @@ libassuan
 libbz2
 libc++
 libcap-ng
+libcrypt
 libcurl
 libevent
+libexpat
 libffi
 libgc
 libgcrypt
@@ -83,11 +92,13 @@ m4
 mandoc
 nano
 ncurses
+ncurses-ui-libs
 ncurses-utils
 net-tools
 nlohmann-json
 openssl
 openssl-tool
+openssl3
 p11-kit
 patch
 pcre2
