@@ -797,15 +797,13 @@ FLAKE_NIX = '''{
         };
       libDrvsFor = name:
         map (item: basePackages.${item.key}.drvPath) (libClosureFor name);
-      libDirsFor = name:
-        builtins.concatStringsSep ":" (map
-          (item: "${basePackages.${item.key}.outPath}/lib")
-          (builtins.filter (item: item.key != name
-            && builtins.pathExists "${basePackages.${item.key}.outPath}/lib")
-            (libClosureFor name)));
-      mkRepairWrapperScript = runtime_lib_export: preload_line: extra_lines: exec_rel: orig: ''
+      # Los directorios lib/ del cierre se filtran en repair-runtime.sh
+      # (tiempo de build, con los outputs ya realizados). Comprobar su
+      # existencia en evaluación forzaría sustituir/validar outputs base en
+      # modo offline y fallaría por los .deb ausentes del store del runner.
+      mkRepairWrapperScript = preload_line: extra_lines: exec_rel: orig: ''
         #!/data/data/com.termux/files/usr/bin/bash
-        export LD_LIBRARY_PATH="${runtime_lib_export}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_LIBRARY_PATH="__TERMUX_REPAIR_OUT__/lib__TERMUX_REPAIR_LIBS__''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         ${preload_line}
         ${extra_lines}
         exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${exec_rel}" "$@"
@@ -825,18 +823,13 @@ FLAKE_NIX = '''{
         wrapper_script=''${wrapper_script//__TERMUX_REPAIR_OUT__/$out}
         printf '%s' "$wrapper_script" > "$out/bin/$main_name"
         chmod 0755 "$out/bin/$main_name"
-        bash "$repair_helper" "$out" "$closure_paths" "$parser_dir" "$lua_root" "$lua_ver" "$prune_paths"
+        bash "$repair_helper" "$out" "$closure_paths" "$parser_dir" "$lua_root" "$lua_ver" "$prune_paths" "$out/bin/$main_name"
       '';
       repairNames = builtins.filter (n:
         basePackages.${n}.meta.symlinkRepair or false)
         (builtins.attrNames basePackages);
       mkRepairWrapper = name: orig:
         let
-          runtime_lib_path = libDirsFor name;
-          runtime_lib_export =
-            if runtime_lib_path == ""
-            then "__TERMUX_REPAIR_OUT__/lib"
-            else "__TERMUX_REPAIR_OUT__/lib:" + runtime_lib_path;
           repairMeta = orig.meta.repair or {};
           repairExec = repairMeta.executable or orig.meta.mainProgramPath;
           repairMain = repairMeta.mainProgram or orig.meta.mainProgram;
@@ -888,7 +881,7 @@ FLAKE_NIX = '''{
             orig = "${orig.outPath}";
             main_rel = repairExec;
             main_name = repairMain;
-            wrapper_script = mkRepairWrapperScript runtime_lib_export preload_line extra_lines repairExec orig;
+            wrapper_script = mkRepairWrapperScript preload_line extra_lines repairExec orig;
             repair_helper = "${./termuxpkgs/repair-runtime.sh}";
             closure_paths = closure_paths;
             parser_dir = parser_dir;

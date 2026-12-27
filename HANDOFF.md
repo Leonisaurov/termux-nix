@@ -4,6 +4,14 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Estabilización baseline: reparación offline y CI de flake-eval (2026-12-27, sesión 62)
+
+- **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689` + `4f1c7e8` + commit de repair; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
+- **Segunda causa raíz (visible tras `4f1c7e8`)**: en run `52079285721`, `flake-eval` ya genera el flake desde `catalog-snapshots-2` y pasa el probe, pero `ci/flake-commands.sh` falla con `FAILS=3` (pre-eval `neovim`/`vim` + `nix flake check --no-build`) porque `builtins.pathExists` de `187aa33` en `libDirsFor` fuerza outputs base durante evaluación offline y sus `.drv` referencian `.deb` ausentes del store del runner. El run verde previo `51237903860` (`256fc2d`) es anterior a `187aa33`.
+- **Corrección**: `gen-flake.py` deja de evaluar `builtins.pathExists` y emite `__TERMUX_REPAIR_LIBS__` en el wrapper; `repair-runtime.sh` filtra en build-time los `lib/` existentes del cierre y sustituye el marcador. Se mantiene el arreglo de dispositivo (no incluir `lib/` inexistentes) y todas las verificaciones del workflow.
+- **Regresión**: `tests/test_gen_flake.py` y `tests/test_repair_package.py`; localmente **114 OK** (incluye tests de snapshot release, impacto/ci-plan, flake y repair), `bash -n`/`py_compile`/`git diff --check` OK.
+- **Siguiente**: verificar `flake-eval` de la rama en GitHub Actions; no requiere publicación ni autorización pública. Para integrar a `main`, esperar autorización explícita. Sin cambios en B13/B14, retención o distribución pública.
+
 ## Estabilización baseline: flake-eval resuelve Release por snapshot (2026-12-27, sesión 61)
 
 - **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689d757985cc84cf03f33d6fa2ef6a730006`; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
