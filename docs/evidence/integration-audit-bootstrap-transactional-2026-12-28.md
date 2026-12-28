@@ -131,3 +131,48 @@ persistencia tras reinicio de Termux, y restauración del backup
 - La evidencia física de A corresponde a su artefacto (`d416391`), no al
   combinado: no sustituye la sesión física combinada anterior.
 - Sin merge a `main`, sin releases/cachés/Pages; `v0.4.2-m22` intacta.
+
+## Disposición final del pin termuxpkgs (comparación equivalente en `main`)
+
+Run `52351980488` sobre `main` sin cambios (`296fedf993bc6a180eed4ad15
+759d2a0d5e8280b`), mismos inputs de cualificación:
+
+- Job AVD x86_64: `FAIL: termuxpkgs publicado 523ae931… != esperado
+  6eba6646…`, `RESULTADO: FAILS=1` con 71 PASS declarativos — idéntico al
+  fallo del candidato combinado (MicroVM `52268365497` y AVD de A/C).
+- Diff `296fedf..6e43b59` en `nix/termuxpkgs`, `scripts/termuxpkgs-hash.py`
+  y `.github/workflows/m22-declarative.yml`: **0 líneas** (verificado).
+
+**Veredicto: inconsistencia preexistente de la distribución pública, no
+regresión de la integración A+C ni error del fixture.** El hash publicado
+en Pages (`523ae9313db79e27bcb700039fcb853442134a2c59a34b84f6103b203e8b502e`)
+no coincide con el esperado computado desde el árbol del repo
+(`6eba6646ea66d1d211c9b72f71e7ef83fba8985a61611110a11019d1086ee383`) ya en
+`main` sin cambios. La corrección pertenece al propietario del
+snapshot/publicación (Workstream F): republicar el snapshot termuxpkgs
+coherente o corregir el cálculo del pin esperado. No se ha tocado ninguna
+fuente de la rama de integración para «poner verde» el gate, ni se han
+modificado snapshots, releases, cachés ni Pages.
+
+Nota: el fallo de arranque del emulador AVD del run combinado
+(`52268365497`, «bootstrap de Termux no quedó ejecutable a tiempo») no se
+reprodujo en el run equivalente de `main` (arrancó y llegó a los checks
+declarativos); es un flake de harness en una sola ocurrencia, no atribuible
+al SHA combinado — el código del candidato no se ejecuta en esa fase.
+
+## Veredicto de merge-readiness (PR #7)
+
+- **Listo para merge tras revisión humana**, con dos dependencias externas
+  documentadas ajenas a A+C: (1) el pin termuxpkgs (Workstream F) — el gate
+  `m22-declarative` seguirá en rojo en `main` hasta su corrección, con o
+  sin esta integración; (2) el resto de la sesión física combinada
+  (swap firmado con EXT_LOCK, `nix profile rollback` nativo en dispositivo)
+  si el propietario exige evidencia completa combinada antes del merge.
+- SHA cualificado: `6e43b594f73bdb09c54b544607e9e05354abeda9` (+ evidencia
+  documental `6e7616f…`). Programa local: 383 tests focales OK. CI verde
+  salvo el pin preexistente.
+- Disposiciones: 20/21 FIXED/verificadas (A: 11, C: 9); PERF-005
+  PARTIALLY FIXED, diferido a Workstream E (sin cambio); H-006 refutado,
+  no reabierto; NPS-007 corregido en fuente por PR #3.
+- Sin merge ejecutado desde esta sesión: `main` y la distribución pública
+  permanecen sin cambios.
