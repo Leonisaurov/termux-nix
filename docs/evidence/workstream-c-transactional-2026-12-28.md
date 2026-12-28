@@ -9,14 +9,14 @@ Branch: `fix/audit-transactional-state-recovery` (separate worktree, not merged 
 | ID | Disposition | Summary |
 |---|---|---|
 | REL-003 | FIXED (local) | `profile_links_restore` returns failure; transaction branches no longer discard rollback rc with `\|\| true` claiming "not modified": on restore failure cleanup is skipped, evidence kept, explicit diagnostic. Hook `restore_on_failure` returns 1 when nothing restored; activation branch falls back to previous generation. |
-| H-001 | FIXED (patch; needs CI build) | `CmdProfileRollback` now acquires `<profile>.lock` before `switchGeneration` and holds it across hook activation (env flag avoids self-deadlock); hook skips fd7 when `TERMUX_NIX_PROFILE_LOCKED=1`. Native build pending in GitHub Actions. |
-| H-002 | PARTIALLY FIXED | flock hierarchy preserved ($PROFILE.lock → state lock.flock → activate.lock). Legacy dir-lock fallback hardened: ownership-checked release, atomic stale reclaim via rename, empty/missing pid recovery, empty lockfile check. Dir mode still does not hold `$PROFILE.lock` (modern backend fails closed without flock; legacy kept for tests). |
-| H-003 | PARTIALLY FIXED | maint-compat no longer mixes journal store paths when the active profile manifest is resolvable (journal fallback only for missing manifest/fresh postinst). `activation.current`/global `maintenance.migrated` marker not yet generation-bound (deferred; wrapper checks preserved). |
+| H-001 | FIXED | `CmdProfileRollback` acquires `<profile>.lock` before `switchGeneration`, held across hook activation (env flag avoids self-deadlock); hook skips fd7 when already locked. Native build SUCCESS in CI (52250124940). Runtime contract tests (fake nix emulating the patched sequence, real hook+engine): completes without deadlock, competitor flock blocked during engine, lock free afterwards, fd7 fallback and external-flag routes covered (5 tests). |
+| H-002 | FIXED | `$PROFILE.lock` is always flock-held when flock exists, including legacy dir mode (dir mode replaces only the state lock). Without flock, profile-mutating legacy ops fail closed instead of falsely exporting `TERMUX_NIX_PROFILE_LOCKED=1`; `pkg update` (non-mutating) may use dir state lock with flag=0. Dir-lock reclaim/release hardened (ownership-checked, rename-based). |
+| H-003 | FIXED | Generation-consistency contract: missing engine fails after restoring previous generation (no silent success); `activation.current` and `maintenance.migrated` published atomically with checked errors; `cmd_activate` dies on profile/`activation.current` mismatch with active journal (explicit `--generation` overrides); post-activation profile==marker==generation verified in hook and wrapper; `TERMUX_NIX_PROFILE` exported to maintenance. maint-compat journal mixing fix retained. |
 | H-004 | FIXED (local) | Manager writes atomic; pkg backup tmp+mv verified; switch verifies shim hash instead of manager+journal presence; interrupted apt-restore completes idempotently both directions; commit order pkg → manager → journal removal. |
-| H-005 | FIXED (local) | `sync_own_tools` stages all payload files first, checks every copy/move, removes stale helpers only after staging succeeds, publishes nix/etc atomically, fails closed when profile exists but cannot load. Multi-file atomicity remains per-file rename after full staging (no generation swap). |
+| H-005 | FIXED | `sync_own_tools` stages all payload files first, checks every copy/move, removes stale helpers only after staging succeeds, publishes nix/etc atomically, fails closed when profile exists but cannot load. `install_self()` now follows the same staged/verified contract and preserves the live script on failure; secondary sync failure after auto-update reactivation dies instead of warning. Multi-file atomicity remains per-file rename after full staging (no generation swap). |
 | H-007 | FIXED (local) | Compact refuses malformed (!=5 fields) lines leaving journal untouched (Python+bash parity); fsync temp+dir on compact/replace; torn final line sanitized before delta append; record writes fsynced. |
 | H-008 | FIXED (local) | Pending tx journal (`tx.json`) under env lock with before link/links/spec/history; recovery on next entry; first-apply failure removes created profile; no-op spec change appends history; rollback mismatch restores prior link; parent-dir fsync. |
-| PERF-005 | FIXED (local, narrow) | `write_maint_shims` skips rewriting identical executable shims. Hook remove+add intermediate generations retained (single visible generation cleanup already existed); broad activation perf deferred to Workstream E. |
+| PERF-005 | PARTIALLY FIXED / DEFERRED to Workstream E | Original mechanism (multiple intermediate Nix profile mutations during dependency reconciliation in the hook's closure plan: remove then add, intermediate generations cleaned up afterwards) is NOT corrected here — only the visible-generation cleanup that predated this branch exists. Shim-rewrite idempotence (`write_maint_shims` skips identical shims) is a separate small optimization, not the PERF-005 mechanism. Broad profile-mutation reduction owned by Workstream E. |
 | TN-001 | FIXED | maint-compat skips inactive/non-dict manifest elements, guards non-list/str storePaths. |
 
 H-006 (activation-cache index-validation bypass): not reopened, per instructions — refuted previously; no cache changes.
@@ -46,6 +46,39 @@ Invariant: successful operation ⇒ profile generation == `activation.current` =
   MicroVM aarch64 job still running at PR creation (follow-up).
 - PR: https://github.com/Leonisaurov/termux-nix/pull/6 (not merged; owner approval required).
 - No physical Android validation this workstream yet; affected scenarios (switch interruption, env tx recovery, journal torn-tail) need device/AVD rerun coordinated with Workstream A/owner. Prior physical evidence preserved untouched.
+
+## Completion round (2026-12-28)
+
+- Local battery after H-001/H-002/H-003/H-005 closure: **309 tests OK**
+  (m22_env, maint_parity, bootstrap_switch, tools_payload, m13_profile,
+  activation*, lifecycle); `bash -n`, `git diff --check` OK.
+- termuxpkgs pin failure: baseline run `51445981195` on `main` (2026-12-23,
+  commit 296fedf lineage) was full SUCCESS incl. both jobs; the pin diverged
+  afterwards because the published snapshot rotated (published `523ae931…` vs
+  repo-tree hash `6eba6646…` computed by the workflow). Independent of
+  Workstream C (no diff in the workflow or `nix/termuxpkgs`); does not
+  invalidate the declarative checks in run 52250128799 (all PASS), but the
+  run's overall conclusion stays failure — not suppressed. Fix belongs to the
+  snapshot/publication owner (re-pin or regenerate), not to C; public assets
+  untouched here.
+- MicroVM aarch64 job of 52250128799 still in_progress after ~5h at last
+  check (harness timeout 18000s) — follow-up; its result must be recorded
+  before merge qualification is claimed complete.
+- Workstream A compatibility (`fix/audit-bootstrap-integrity-recovery` f946d63):
+  `git merge-tree` A×C is clean (rc=0); only shared file is
+  `tests/test_bootstrap_switch.py` with disjoint, compatible additions. No
+  production overlap. Contracts are name-disjoint in the shared state dir.
+  Risks for integration (owned by A/owner, not fixed here): A takes no locks
+  during bootstrap swap/rollback (outside C's PROFILE.lock→lock.flock→
+  activate.lock hierarchy — race if concurrent with C activation); A rollback
+  over a post-bootstrap C-activated profile conserves the newer profile
+  target by design, which can leave the profile pointing at the abandoned
+  prefix's store after prefix rollback. Combined qualification list:
+  full suite on merged tree; native build + bootstrap rebuild from merged
+  scripts; microvm-swap-smoke on merged artifact; E2E bootstrap→switch→
+  install→bootstrap-rollback coherence check; combined fault injection;
+  lock concurrency in AVD; m22-declarative after pin reconciliation; single
+  coordinated physical-device session for the merged artifact only.
 
 ## Not changed
 
