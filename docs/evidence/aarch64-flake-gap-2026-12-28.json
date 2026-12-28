@@ -757,6 +757,26 @@
       "head_sha": "7bda88e2954e1a7c0d5f0b4092883d6fabc80588",
       "id": 52246424107
     },
+    "final_verified_run": {
+      "artifact_id": 18029478623,
+      "artifact_size_bytes": 5558315,
+      "artifact_zip_sha256": "b9d754ad7ae9e3de6e8fb6fd3b27dcdcee6675165ae56e21f5d400bed9d632cd",
+      "checks": [
+        "verified signature and exact pinned current snapshot/index bytes",
+        "confirmed fixture version and DEB SHA-256 for bat, less, ncurses, pcre2",
+        "built exact four-package set from signed index without public cache substituter",
+        "verified every staged NAR using ephemeral public key; pcre2 is a fourth staged NAR",
+        "removed only pcre2 narinfo from a copied cache; nix copy of the valid path failed because no substituter could provide it",
+        "imported all four signed paths into the empty logical Termux store",
+        "generated flake evaluated bat.outPath equal to signed staged store path; nix build and recursive nix path-info succeeded"
+      ],
+      "head_sha": "478a4c2688574245fe7202a378961b81f3467f09",
+      "id": 52247028318,
+      "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
+      "inrelease_sha256": "697b34fb6f501c62f387610a4d408e98369ca5624701aa80959d8cb6185268c3",
+      "runtime": "No isolated ARM64 Termux device/runtime was available; bat --version and file-output execution were not performed.",
+      "snapshot": "0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e"
+    },
     "generator_tsv_failure_run": {
       "artifact_id": 18029902104,
       "artifact_zip_sha256": "04ac58f020b6fd5377539ff7f4854740460281230836eddcd21dfd3701543952",
@@ -811,7 +831,7 @@
     },
     "workflow_change": {
       "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
-      "ci_status": "Run 52246796830 passed the positive signed four-path empty-store import, evaluation and realization, but its negative test used a malformed prefixed path. Run 52246920296 repeated the positive pass; the missing-narinfo assertion accidentally removed an absolute-path-derived filename, so Nix still found pcre2. Current commit derives the hash from the store-path basename and removes the exact narinfo; one final run pending.",
+      "ci_status": "PASS: run 52247028318, artifact 18029478623, exact current signed snapshot 0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e / index SHA-256 185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e. All four package builds and temporary signatures verified; missing-pcre2 narinfo negative control failed with the expected no-substituter error; full signed cache import, generated flake outPath comparison, nix build, and recursive closure verification passed.",
       "file": ".github/workflows/bat-aarch64-qual.yml",
       "local_checks": [
         "workflow YAML parsed and all run blocks passed bash -n",
