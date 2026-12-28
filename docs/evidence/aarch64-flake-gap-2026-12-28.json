@@ -725,6 +725,53 @@
       "reason": "sin fila en checkpoint"
     }
   ],
+  "pcre2_current_snapshot_followup": {
+    "current_exact_deb_identities": {
+      "bat": {
+        "sha256": "ae16a3e2cc368278de8aa7eebcf58426b7ecb0edc547c1ddb253dc7799e39f6e",
+        "version": "0.27.0"
+      },
+      "less": {
+        "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
+        "version": "710"
+      },
+      "ncurses": {
+        "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+        "version": "6.6.20260307+really6.5.20250830-1"
+      },
+      "pcre2": {
+        "sha256": "969ac071b689f7b18aff3443270be8ad87d10c55378de7d0acae86399fb292ee",
+        "version": "10.50"
+      }
+    },
+    "previous_failure_detail": {
+      "artifact_id": 18030086915,
+      "artifact_zip_sha256": "bb2eb9e5e60aafcacbb6cdd913c9c97f9c02dd391cba25048a9e0c676c389269",
+      "failure": "The local Nix binary-cache import attempt did not make the public pcre2 path valid; the command ended with Nix error: path /data/data/com.termux/files/usr/nix/store/im59n9sz3mah2kf5filx6d5r32q8112j-termux-pcre2-10.50-aarch64 is not valid. No evaluation or realization was reached.",
+      "resolution_attempt": "Avoid relying on a public narinfo/local cache translation: rebuild pcre2 from the current signed DEB index into the same isolated ephemeral-signed staging cache as the other three paths.",
+      "run": 52245525528
+    },
+    "verified_source": {
+      "command": "GNUPGHOME=/tmp/gnupg-nix-gap python3 scripts/repo-sources.py fetch --source termux-main --arch aarch64 --out-dir /tmp/bat-current-signed --include-disabled",
+      "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
+      "inrelease_sha256": "697b34fb6f501c62f387610a4d408e98369ca5624701aa80959d8cb6185268c3",
+      "signing_key_fingerprint": "CC72CF8BA7DBFA0182877D045A897D96E57CF20C",
+      "snapshot": "0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e",
+      "verified": true
+    },
+    "workflow_change": {
+      "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
+      "ci_status": "not yet run for this correction",
+      "file": ".github/workflows/bat-aarch64-qual.yml",
+      "local_checks": [
+        "workflow YAML parsed and all run blocks passed bash -n",
+        "git diff --check",
+        "build-catalog.sh --dry-run selected exactly bat, less, ncurses, pcre2 from the verified index"
+      ],
+      "runtime_status": "no isolated ARM64 Termux runtime available; no bat execution claim",
+      "scope": "PR-only, read-only permissions, no production secret references, bounded to bat/less/ncurses/pcre2, ephemeral signing only"
+    }
+  },
   "published_base": {
     "catalog_rows": 3072,
     "catalog_sha256": "3dc82a76ae0041989f1fce68d10bb2fa400861514442f0d69fb1ecdab4b7ec3d",
