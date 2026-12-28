@@ -5,7 +5,9 @@ Rama: `fix/audit-native-android-runtime` (worktree aislado
 
 - Baseline `origin/main`: `071dcca5b8df755ff1d1cbbe398d38aca4c5e46e`
   (merge PR #7, integración A+C).
-- HEAD de este informe: `__EVIDENCE_HEAD__`.
+- HEAD de código cualificado en CI: `6be65f4928f1135b5577b0f0c13e30188324a3ca`
+  (commit inicial de correcciones `e13334b606d993ceec6d85a631bde8eecdec9d5b`;
+  el commit de este documento es posterior y solo añade evidencia).
 - Alcance de código: `scripts/gen-flake.py`, `nix/termuxpkgs/` (setup,
   repair, default), validación de `.deb` y regresiones nativas. Scripts
   propiedad de Workstream B no se modificaron. `scripts/s2-adapt.py` se dejó
@@ -116,6 +118,25 @@ Comandos ligeros (sin Nix, Docker, emulador ni dispositivo):
 - `git diff --check` → OK.
 - `python3 -m unittest tests.test_native_runtime tests.test_repair_package tests.test_termuxpkgs tests.test_s2_align tests.test_s2_adapt tests.test_gen_flake -v` → **95 OK, 1 skipped** (skip por ausencia de Nix local en el test existente de Nix).
 - `python3 -m unittest tests.test_validate_catalog.ValidateCatalogTests.test_integridad_datos_repo_y_receta_s2_real tests.test_validate_catalog.ValidateCatalogTests.test_s2_scripts_conjunto_canonico_desde_scripts_dir -v` → **2 OK** (integridad de bindings S2 preservada tras revertir `s2-adapt.py`).
+
+## CI sobre el SHA exacto
+
+Workflows no publicadores disparados por push de rama (sin releases,
+snapshots, cachés ni Pages):
+
+- **lint `52395224947`** — SUCCESS (shell: syntax check, unit tests,
+  ShellCheck). El primer intento en `e13334b` (`52393600199`) falló solo por
+  los dos tests de integridad de bindings S2 al tocar `scripts/s2-adapt.py`;
+  se revirtió ese archivo en `6be65f4` y el run sobre el SHA corregido quedó
+  verde.
+- **flake-eval `52395224550`** — SUCCESS en ambos jobs: `flake-eval (x86_64)`
+  y `flake-eval (aarch64)` (validación estática, generación de flake contra
+  snapshot publicado, comandos de flake, remoto/lockfiles, CLI y canarios S2).
+- No se ejecutó build/publicación de `.deb` (`build.yml` publica release en
+  dispatch), ni emulador/AVD, ni MicroVM, ni dispositivo físico en esta
+  sesión. `build.yml` no se disparó porque el diff no toca `packages/**`.
+  Resultado de arquitectura: sólo evaluación de flake x86_64 y aarch64; no
+  hay ejecución nativa Android nueva que acreditar.
 
 ## 4 KiB vs 16 KiB (evidencia y hueco exacto)
 
