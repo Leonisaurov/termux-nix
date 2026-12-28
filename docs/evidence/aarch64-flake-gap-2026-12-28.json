@@ -1,0 +1,616 @@
+{
+  "arch": "aarch64",
+  "checkpoint_state": {
+    "converter_rev": "apt-semantics-2",
+    "index_sha256": "a712f53f8eacf27ba7f1c4631eec4e659254f6aae429c55884a3babdd4e9ed43",
+    "recipe_version": "1",
+    "signature_status": "detached signature not present in fetched release assets; do not treat state as independently signature-verified"
+  },
+  "date": "2026-12-28",
+  "generator_attempt": {
+    "command_mode": "gen-flake.py metadata-only with reuse flake and catalog-done checkpoint",
+    "packages": 2501,
+    "reason_counts": {
+      "catalog differs from checkpoint": 9,
+      "dependencia no construible: elfutils": 1,
+      "dependencia no construible: ladspa-sdk": 1,
+      "dependencia no construible: libdwarf": 1,
+      "no matching live/base metadata": 132
+    },
+    "skipped": 574
+  },
+  "limitations": [
+    "Current signed APT index differs from checkpoint index; full current-generation output is not a qualified replacement for the published snapshot.",
+    "No NAR closure/build/publication was performed."
+  ],
+  "missing_vs_published_flake": [
+    {
+      "name": "android-tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ani-cli",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ant",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apksigner",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apr-util-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-file",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-ftparchive",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-show-versions",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-transport-tor",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "asymptote",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "at-spi2-core",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "azure-cli",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "bash-completion",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "bat",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "beanshell",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "bftpd",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "blackbox",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "boxes",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "btrfs-progs",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "build-essential",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cadaver",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cava",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cgdb",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "check",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "check-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "chroma-visualizer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "chromaprint",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "chrony",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ckermit",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "composer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "corkscrew",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cpio",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cpptrace",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ctypes-sh",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cups",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cups-pdf",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cups-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "d8",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dbus-python",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dcraw",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "debootstrap",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dex2jar",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dirb",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "djvulibre-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dmtx-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dopewars",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dpkg-perl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dpkg-scanpackages",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dvdauthor",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "e2fsprogs",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "e2tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ebook-tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "editorconfig-core-c",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "editorconfig-core-c-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "elfutils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "elixir",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "enblend",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "enscript",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "espeak-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "eza",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/rddby5dbj3ir124qnjaa5arbq6qkgrh5-termux-eza-0.23.5-aarch64 != /data/data/com.termux/files/usr/nix/store/4gjkr73dqsfrgqzxciyhs7jng0n5ipsl-termux-eza-0.23.5-1-aarch64)"
+    },
+    {
+      "name": "fdroidcl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fff",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ffmpegthumbnailer",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/49lwbb61jk670wbk59zbvi7gk055gksw-termux-ffmpegthumbnailer-2.4.2-aarch64 != /data/data/com.termux/files/usr/nix/store/hzdcyakhkdg23krs6522mjnx82ixfl1x-termux-ffmpegthumbnailer-2.4.3-aarch64)"
+    },
+    {
+      "name": "finch",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "finch-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fribidi-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "frobtads",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "frotz",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fwknop",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fwknop-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "g-ir-scanner",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "garage",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gauche",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gauche-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gdb",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gegl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gexiv2",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "girara",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "git-cliff",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/iw463f8cyxcw9jhp59d558mjqy1jbkrl-termux-git-cliff-2.14.2-aarch64 != /data/data/com.termux/files/usr/nix/store/q20vh94qqr93jy671hssigga5jphqpd4-termux-git-cliff-2.14.2-1-aarch64)"
+    },
+    {
+      "name": "git-extras",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "git-sizer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gitflow-avh",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gl2ps",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gleam",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "global",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/g05jiafvmdc9g03lm4ldwysp6k4szk3r-termux-global-6.7-aarch64 != /data/data/com.termux/files/usr/nix/store/vrrm300kczr1c39z1ysfbbjnzqg7pddf-termux-global-7.0-aarch64)"
+    },
+    {
+      "name": "gmic",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gmic-gm",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnunet",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnuplot",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnurl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnurl-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnutls",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "go-findimagedupes",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gogs",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gomp",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gpgme-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "graphviz-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "groff",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "groovy",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/ahf2zfblwncw6h829fyc6n8dn707mx3d-termux-groovy-6.0.0-aarch64 != /data/data/com.termux/files/usr/nix/store/kbdbwcm6g8a71yh3d8hnaq16k812xcng-termux-groovy-6.0.2-aarch64)"
+    },
+    {
+      "name": "gsf-tools",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/3g2mgn107z5qn9pvr55a38jzyaqb65xw-termux-gsf-tools-1.14.61-aarch64 != /data/data/com.termux/files/usr/nix/store/2g4jnrvx251bgscxf3q87qj6fz66vp5z-termux-gsf-tools-1.14.62-aarch64)"
+    },
+    {
+      "name": "harfbuzz-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hash-slinger",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hnterm",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hollywood",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "html-xml-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "httpie",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hub",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ices",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "immer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "indi",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ircd-irc2",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "iredis",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "iwyu",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jack-example-tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jadx",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jadx-x",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jbig2enc",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jbig2enc-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jftui",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jigdo",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jp2a",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jpegoptim",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "k2pdfopt",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "knot-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "kotlin",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "kubecolor",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ladspa-sdk",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lager",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ldc",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ldd",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ledger",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lensfun",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "leptonica-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lesspipe",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lgogdownloader",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libaccounts-glib",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libao-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libapt-pkg-perl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libblake3",
+      "reason": "sin fila en checkpoint"
+    },
+    {
+      "name": "libdwarf",
+      "reason": "dependencia no construible: elfutils"
+    },
+    {
+      "name": "libdwarf-static",
+      "reason": "dependencia no construible: libdwarf"
+    },
+    {
+      "name": "nix",
+      "reason": "sin fila en checkpoint"
+    },
+    {
+      "name": "rubberband-ladspa",
+      "reason": "dependencia no construible: ladspa-sdk"
+    },
+    {
+      "name": "termux-nix",
+      "reason": "sin fila en checkpoint"
+    }
+  ],
+  "published_base": {
+    "catalog_rows": 3072,
+    "catalog_sha256": "3dc82a76ae0041989f1fce68d10bb2fa400861514442f0d69fb1ecdab4b7ec3d",
+    "flake_exposed": 2928,
+    "flake_sha256": "bfbc5a4ac8a0f4e956ef7d7c3a5eee04e7aef00db0b6526e4ef0db59a639b1eb",
+    "snapshot": "9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8"
+  },
+  "signed_live_main_fetch": {
+    "index_sha256": "a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4",
+    "snapshot": "ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87"
+  },
+  "status": "metadata-only; no publication"
+}
