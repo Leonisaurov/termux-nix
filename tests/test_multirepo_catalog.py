@@ -544,6 +544,17 @@ class SelectivePacmanImportTests(unittest.TestCase):
             {"name": "pac-no-dep", "version": "1.0-1"},
             {"name": "pac-broken", "version": "1.0-1",
              "depends": ["ghostdep>=1.0"]},
+            {"name": "pac-old-virtual", "version": "1.0-1",
+             "depends": ["pac-virtual-target>=2.0"]},
+            {"name": "pac-virtual-target", "version": "1.0-1"},
+            {"name": "pac-virtual-provider", "version": "1.0-1",
+             "provides": ["pac-virtual-target=2.0"]},
+            {"name": "pac-unversioned-provider", "version": "99.0-1",
+             "provides": ["pac-unversioned"]},
+            {"name": "pac-unversioned-constrained", "version": "1.0-1",
+             "depends": ["pac-unversioned>=2.0"]},
+            {"name": "pac-unversioned-any", "version": "1.0-1",
+             "depends": ["pac-unversioned"]},
             {"name": "hello", "version": "9.6-1",
              "depends": ["libiconv>=1.7"]},
             {"name": "libiconv", "version": "1.17-1"},
@@ -572,7 +583,7 @@ class SelectivePacmanImportTests(unittest.TestCase):
         self.assertEqual(list(doc["packages"]),
                          ["termux-pacman-main/pac-no-dep"])
         self.assertEqual(doc["counts"]["selected_packages"], 1)
-        self.assertEqual(doc["counts"]["index_packages"], 7)
+        self.assertEqual(doc["counts"]["index_packages"], 13)
         self.assertLess(doc["counts"]["selected_packages"],
                         doc["counts"]["index_packages"])
         entry = doc["packages"]["termux-pacman-main/pac-no-dep"]
@@ -589,6 +600,25 @@ class SelectivePacmanImportTests(unittest.TestCase):
         entry = doc["packages"]["termux-pacman-main/pac-only"]
         kinds = [g["resolved"]["kind"] for g in entry["dependency_resolution"]]
         self.assertEqual(kinds, ["pacman", "pacman"])
+
+    def test_cierre_pacman_usa_provider_versionado_tras_literal_antiguo(self):
+        _, doc = self.run_import(include=["pac-old-virtual"])
+        self.assertIn("termux-pacman-main/pac-virtual-provider", doc["packages"])
+        self.assertNotIn("termux-pacman-main/pac-virtual-target", doc["packages"])
+        entry = doc["packages"]["termux-pacman-main/pac-old-virtual"]
+        self.assertEqual(entry["dependency_resolution"][0]["resolved"], {
+            "kind": "pacman",
+            "qualified": "termux-pacman-main/pac-virtual-provider",
+            "name": "pac-virtual-target",
+        })
+
+    def test_cierre_pacman_no_hereda_version_del_provider(self):
+        _, doc = self.run_import(include=["pac-unversioned-any"])
+        self.assertIn("termux-pacman-main/pac-unversioned-provider",
+                      doc["packages"])
+        with self.assertRaises(mc.CatalogError) as ctx:
+            self.run_import(include=["pac-unversioned-constrained"])
+        self.assertIn("pac-unversioned>=2.0", str(ctx.exception))
 
     def test_reutiliza_catalogo_si_satisface_version(self):
         _, doc = self.run_import(include=["pac-old"])

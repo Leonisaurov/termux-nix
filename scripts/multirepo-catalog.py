@@ -1080,16 +1080,14 @@ def selective_pacman_import(config_path: Path, sources_dir: Path, arch: str,
         for rid in allowed_repo_ids(sid):
             repo = repos[rid]
             pkg = repo["packages"].get(dep_name)
-            if pkg is not None:
-                if version_satisfies("pacman", "pacman", pkg["version"],
-                                     op, wanted):
-                    return f"{rid}/{dep_name}", pkg
-                continue
+            if pkg is not None and version_satisfies(
+                    "pacman", "pacman", pkg["version"], op, wanted):
+                return f"{rid}/{dep_name}", pkg
+            # Keep literal-name preference, but try providers in the same repo
+            # if the literal package does not satisfy the requested version.
             for key, pver in provider_index.get(rid, {}).get(dep_name, []):
                 provider = by_qualified[key][1]
-                version = pver or provider["version"]
-                if not op or not wanted or version_satisfies(
-                        "pacman", "pacman", version, op, wanted):
+                if version_satisfies("pacman", "pacman", pver, op, wanted):
                     return key, provider
         return None
 

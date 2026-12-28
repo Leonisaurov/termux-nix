@@ -26,6 +26,12 @@ limitaciones, siguiente paso. Nunca se marca `validado` sin evidencia.
   aplica a dependencias y conflictos, mientras que relaciones sin restricción
   siguen aceptando el provider. Regresiones cubren Debian y Pacman, además de
   providers versionados que coexisten con un nombre literal.
+- **Pacman-import**: `pacman-compare.run_selective_import()` llama al CLI
+  `pacman-import --select-missing`; sus dependencias recorren el matcher
+  `pacman_match`. Se alineó esa ruta y se añadieron casos de cierre por
+  provider versionado tras literal viejo y provider sin versión con
+  restricciones y sin ellas. `_catalog_match` ya revisa nombres y `Provides`
+  en listas separadas, así que no se cambió.
 
 ## 2026-12-07 — Sesión 1: auditoría, investigación y PoC de build nativo
 

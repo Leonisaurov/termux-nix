@@ -24,6 +24,11 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   una dependencia `virtual-target (>= 2.0)`. Las pruebas de providers sin
   versión cubren Debian y Pacman; la ruta de conflictos cubre providers
   versionados y no versionados.
+- `pacman-import` usa el mismo contrato al expandir cierres: prueba un
+  provider después de un candidato literal que no cumple y nunca sustituye
+  una versión ausente en `Provides` por la versión del paquete. El matcher de
+  presencia del catálogo ya revisa nombres concretos y versiones declaradas
+  en `Provides` por separado.
 
 ## 0001 — Meson: tratar Android como Linux
 
