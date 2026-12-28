@@ -27,6 +27,25 @@
     "apt_converter": "scripts/termux-apt-to-nix.py --seed bat",
     "arch": "aarch64",
     "candidate": "bat",
+    "ci": {
+      "artifact_download": "GitHub Actions artifact retained; local gh download was denied by artifact blob endpoint, so artifact bytes were not independently re-read in this environment",
+      "artifact_id": 18020287948,
+      "artifact_name": "bat-aarch64-qualification-52221695355",
+      "artifact_size_bytes": 3530884,
+      "catalog_done_sha256": "c94a0a6c32c9b7a1bc1705ebf325264e2ba31fa6f7e3f8f1b72520dea5085466",
+      "conclusion": "success",
+      "ephemeral_public_key_sha256": "5696b84d03222ecb83397c53d8ee52302fbe99ab46d414e1c8db00ea23ea8016",
+      "head_sha": "0da7ed52012dd30d637867fa3563b61414851700",
+      "new_signed_store_paths": [
+        "/data/data/com.termux/files/usr/nix/store/55ahqzjqsyfs96bqhq7gw3glh17glzwc-termux-bat-0.27.0-aarch64",
+        "/data/data/com.termux/files/usr/nix/store/0ybar0rb2jv0lzgc9zbwhxkxqxfdijs3-termux-ncurses-6.6.20260307+really6.5.20250830-1-aarch64",
+        "/data/data/com.termux/files/usr/nix/store/nb5b2vj76nra4x30ry51vxkw0x40lrv8-termux-less-710-aarch64"
+      ],
+      "pull_request": 4,
+      "run_id": 52221695355,
+      "signature_verification": "workflow passed nix store verify --all --sigs-needed 1 using the temporary public key; build log reports 3 signatures added and 3 paths copied",
+      "workflow": "bat-aarch64-qual.yml"
+    },
     "closure": [
       {
         "abi": "bionic",
