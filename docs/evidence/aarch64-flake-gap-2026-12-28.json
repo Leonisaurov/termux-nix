@@ -744,6 +744,19 @@
         "version": "10.50"
       }
     },
+    "failed_rebuild_run": {
+      "artifact_id": 18028819164,
+      "artifact_zip_sha256": "68653852df1abaadf8db4394dff6cae84793cf2c4586d5f09fbeacf9bd3e9879",
+      "completed_steps": [
+        "current signed index verification",
+        "four package build from signed DEBs",
+        "temporary cache signature verification"
+      ],
+      "correction": "chmod -R u+w the runner-only disposable store, then remove and import into empty store.",
+      "failure": "The import/eval step tried to rm immutable paths left in the disposable Termux store by build-catalog; rm reported permission denied. No failure from package resolution or NAR signing.",
+      "head_sha": "7bda88e2954e1a7c0d5f0b4092883d6fabc80588",
+      "id": 52246424107
+    },
     "previous_failure_detail": {
       "artifact_id": 18030086915,
       "artifact_zip_sha256": "bb2eb9e5e60aafcacbb6cdd913c9c97f9c02dd391cba25048a9e0c676c389269",
@@ -761,7 +774,7 @@
     },
     "workflow_change": {
       "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
-      "ci_status": "not yet run for this correction",
+      "ci_status": "Run 52246424107 built and signature-verified all four paths, then the empty-store step failed while removing immutable built paths (permission denied). The workflow now chmods only its disposable store before removal; rerun pending.",
       "file": ".github/workflows/bat-aarch64-qual.yml",
       "local_checks": [
         "workflow YAML parsed and all run blocks passed bash -n",

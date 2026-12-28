@@ -119,9 +119,13 @@ jobs:
           export NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $ephemeral"
           store="$NIX_STORE_DIR"
+          # build-catalog leaves store paths immutable; make only this
+          # disposable runner store writable before replacing it with empty.
+          if [ -d "$store" ]; then chmod -R u+w "$store"; fi
           rm -rf "$store"; mkdir -p "$store"
           missing="$RUNNER_TEMP/missing-pcre2-cache"
           cp -a "$out/cache" "$missing"
+          chmod u+w "$missing"
           pcre2=$(awk -F '\t' '$1=="pcre2"{print $2}' "$out/expected-paths.tsv")
           hash=${pcre2%%-*}
           rm -f "$missing/$hash.narinfo"
