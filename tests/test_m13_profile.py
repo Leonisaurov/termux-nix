@@ -1213,6 +1213,86 @@ class HookTests(ModernBase):
         self.assertNotIn(str(old), paths)
         self.assertTrue(self.engine_log.exists())
 
+    def test_rollback_con_lock_externo_no_toma_fd7(self):
+        # Con TERMUX_NIX_PROFILE_LOCKED=1 el llamador ya sujeta el lock del
+        # perfil: el hook no debe intentar abrir <profile>.lock en fd7. Si lo
+        # hiciera, fallaría porque el camino es un directorio.
+        (self.profiles / "default.lock").mkdir()
+        env = dict(self.env)
+        env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+        r = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.engine_log.exists())
+        # Sin la variable, la ruta fd7 se intenta y falla al abrir el lock.
+        env.pop("TERMUX_NIX_PROFILE_LOCKED")
+        r2 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
+                            capture_output=True, text=True, env=env)
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertIn("lock del perfil", r2.stderr)
+
+    def test_fallo_cierre_sin_restauracion_posible_lo_informa(self):
+        # prev apunta a una generación inexistente y no queda ningún enlace
+        # de generación anterior: restore_on_failure debe devolver 1 y el
+        # fallo debe propagarse con un error explícito.
+        self._make_closure_fail_nix()
+        hello, dep = self.hello, self.dep
+        (self.profiles / "default-1-link").unlink()
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello}\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        r = self.run_hook("add", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ERROR: no se pudo restaurar", r.stderr)
+        self.assertIn("generación fallida", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-2-link")
+
+    def test_fallo_activacion_prev_stale_usa_generacion_anterior(self):
+        # Si el prev registrado ya no existe, la reversión de activación debe
+        # caer a la generación anterior existente como restore_on_failure.
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.fake_root / "fail").write_text("1")
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse((self.profiles / "default-2-link").exists())
+        self.assertIn("restaurada la generación anterior", r.stderr)
+
+    def test_fallo_activacion_sin_restauracion_posible_lo_informa(self):
+        (self.profiles / "default-1-link").unlink()
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.fake_root / "fail").write_text("1")
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ERROR: no se pudo restaurar el perfil", r.stderr)
+        self.assertIn("generación fallida", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-2-link")
+
+    def test_patch_rollback_toma_lock_antes_de_switch(self):
+        patch = (ROOT / "packages" / "nix" /
+                 "0008-termux-profile-hook.patch").read_text()
+        self.assertIn("#include <cstdlib>", patch)
+        hunks = patch.split("\n@@")
+        rollback_hunk = next(
+            h for h in hunks
+            if 'termuxActivateProfile(*profile, "rollback")' in h)
+        lock_pos = rollback_hunk.index(
+            "termuxLockProfile(profileLock, *profile);")
+        setenv_pos = rollback_hunk.index(
+            'setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1)')
+        activation_pos = rollback_hunk.index(
+            'termuxActivateProfile(*profile, "rollback")')
+        self.assertLess(lock_pos, setenv_pos)
+        self.assertLess(setenv_pos, activation_pos)
+        self.assertIn("switchGeneration(*profile, version, dryRun);",
+                      rollback_hunk[setenv_pos:activation_pos])
+        self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',
+                      rollback_hunk)
+
 
 class BootstrapWiringTests(unittest.TestCase):
     def test_bootstrap_instala_hook_y_enlaza_perfil_por_defecto(self):

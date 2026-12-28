@@ -154,15 +154,20 @@ for cand in "$(command -v flock 2>/dev/null || true)" "$PREFIX/bin/flock"; do
     [ -n "$cand" ] && [ -x "$cand" ] && { LOCK_CMD=$cand; break; }
 done
 [ -n "$LOCK_CMD" ] || die "falta flock (util-linux); no se puede serializar el perfil/estado"
-# rollback: el switchGeneration de Nix ya soltó el lock del perfil antes de
-# invocar el hook; se toma aquí (mismo fichero <profile>.lock) y se mantiene
-# durante la activación/reversión. add/remove/upgrade ya lo sujetan en Nix.
-if [ "$cmd" = rollback ]; then
+# rollback: si el llamador (pkg o CmdProfileRollback del parche 0008) ya
+# sujeta el lock del perfil y exporta TERMUX_NIX_PROFILE_LOCKED=1, no se
+# vuelve a tomar aquí (evita autointerbloqueo en otro fd). En otro caso
+# (rollback directo sin el parche), se toma el mismo fichero <profile>.lock
+# y se mantiene durante la activación/reversión. add/remove/upgrade ya lo
+# sujetan en Nix.
+if [ "$cmd" = rollback ] && [ "${TERMUX_NIX_PROFILE_LOCKED:-}" != 1 ]; then
     while :; do
         exec 7>>"$profile_arg.lock" || die "no se pudo abrir el lock del perfil"
         "$LOCK_CMD" -w 600 7 || die "tiempo agotado esperando el lock del perfil"
+        printf '%s\n' "$$" >&7 || true
         if [ -e /proc/self/fd/7 ] \
                 && { [ ! -e "$profile_arg.lock" ] \
+                     || [ ! -s "$profile_arg.lock" ] \
                      || [ ! /proc/self/fd/7 -ef "$profile_arg.lock" ]; }; then
             exec 7>&-
             continue
@@ -241,7 +246,7 @@ remove_intermediate_link() { # final_or_restored_target
 }
 
 restore_on_failure() {
-    local restored=''
+    local restored='' failed=0
     if [ -n "$prev" ] && restore_profile_to_target "$profile_arg" "$prev"; then
         restored=$prev
     fi
@@ -252,10 +257,20 @@ restore_on_failure() {
         # Sin generación previa restaurable no se borra el enlace al que
         # apunta el perfil (dejaría un $profile colgante); solo intermedios.
         restored=$(resolve_link "$profile_arg" 2>/dev/null || true)
+        failed=1
     fi
     cleanup_new_links "$before_dir" "$before_base" "$restored"
     remove_intermediate_link "$restored"
-    return 0
+    return "$failed"
+}
+
+# Revierte el perfil tras un fallo de complete_closure y propaga siempre el
+# fallo de la transacción; si además falla la restauración, lo hace explícito.
+restore_on_failure_or_fail() {
+    if ! restore_on_failure; then
+        note "ERROR: no se pudo restaurar una generación previa válida; el perfil puede apuntar a la generación fallida"
+    fi
+    return 1
 }
 
 run_closure_plan() { # helper py profile
@@ -393,20 +408,20 @@ complete_closure() {
     done
     if ! { [ -n "$nix_bin" ] && [ -n "$nix_store" ] && [ -n "$py" ]; }; then
         note "faltan herramientas de Nix/python para completar el cierre"
-        restore_on_failure
+        restore_on_failure_or_fail
         return 1
     fi
     local helper
     if ! helper=$(find_closure_helper); then
         note "falta termux-nix-closure.py; no se puede verificar el perfil"
-        restore_on_failure
+        restore_on_failure_or_fail
         return 1
     fi
     local prev_snap=$STATE_DIR/.hook-prev.$$
     : > "$prev_snap"
     if ! run_closure_plan "$helper" "$py" "$profile"; then
         rm -f "$prev_snap"
-        restore_on_failure
+        restore_on_failure_or_fail
         return 1
     fi
 
@@ -418,7 +433,7 @@ complete_closure() {
     if ! list_profile_paths "$profile" > "$cur_paths"; then
         note "no se pudo leer el perfil tras el plan; se revierte"
         rm -f "$prev_snap" "$cur_paths"
-        restore_on_failure
+        restore_on_failure_or_fail
         return 1
     fi
     if ! "$py" "$helper" verify --prefix "$PREFIX" \
@@ -427,7 +442,7 @@ complete_closure() {
             --prev "$prev_snap" --candidates-file "$cur_paths"; then
         note "transacción rechazada (conflictos/dependencias); se revierte el perfil"
         rm -f "$prev_snap" "$cur_paths"
-        restore_on_failure
+        restore_on_failure_or_fail
         return 1
     fi
     rm -f "$prev_snap" "$cur_paths"
@@ -476,17 +491,20 @@ if ! "$engine" "${args[@]}"; then
     failed_path=''
     failed_target=''
     restored_target=''
-    if [ -n "$prev" ]; then
-        if restore_profile_to_target "$profile_arg" "$prev"; then
-            restored_target=$prev
-        else
+    if [ -n "$prev" ] && restore_profile_to_target "$profile_arg" "$prev"; then
+        restored_target=$prev
+    else
+        if [ -n "$prev" ]; then
             note "AVISO: no se encontró el generation de $prev para revertir"
         fi
-    else
-        # Bootstrap sin activation.current (primer cambio): volver a la
-        # generación anterior existente en lugar de dejar un perfil colgante.
+        # Sin generation de prev (o sin activation.current en el bootstrap),
+        # volver a la generación anterior existente en lugar de dejar un
+        # perfil colgante o apuntando a la fallida.
         if restored_target=$(restore_previous_generation "$profile_arg"); then
             note "restaurada la generación anterior ($restored_target)"
+        else
+            restored_target=''
+            note "ERROR: no se pudo restaurar el perfil tras el fallo de activación; puede apuntar a la generación fallida"
         fi
     fi
     # En rollback el enlace recién activado apunta a una generación previa que
