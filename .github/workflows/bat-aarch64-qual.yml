@@ -124,6 +124,56 @@ jobs:
           nix store verify --store "file://$out/cache" --all --sigs-needed 1 \
             --option trusted-public-keys "$(cat "$out/public.key")"
           sha256sum "$out"/catalog-done.tsv "$out"/public.key
+          python3 - "$out/catalog-done.tsv" "$out/catalog.tsv" <<'PY'
+          import sys
+          want = {"bat", "less", "ncurses", "pcre2"}
+          rows = {}
+          for line in open(sys.argv[1], encoding="utf-8"):
+              fields = line.rstrip("\n").split("\t")
+              if fields[0] in want:
+                  rows[fields[0]] = (fields[3], fields[1])
+          assert set(rows) == want, rows
+          with open(sys.argv[2], "w", encoding="utf-8") as f:
+              for name in sorted(rows):
+                  version, out_path = rows[name]
+                  f.write(f"{name}\t{version}\t{out_path}\n")
+          PY
+          flake="$RUNNER_TEMP/bat-flake"
+          python3 scripts/gen-flake.py \
+            --packages-json "$RUNNER_TEMP/bat-plan/packages.json" \
+            --catalog-tsv "$out/catalog.tsv" --arch aarch64 \
+            --out-dir "$flake" --generated 2026-12-28T00:00:00Z \
+            --converter-rev apt-semantics-2 --recipe-version 1 \
+            --report "$RUNNER_TEMP/bat-flake-report.json"
+          python3 - "$RUNNER_TEMP/bat-flake-report.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          assert d["packages"] == 4 and d["skipped"] == 0, d
+          PY
+          bat_path=$(awk -F '\t' '$1 == "bat" {print $2}' "$out/catalog-done.tsv")
+          less_path=$(awk -F '\t' '$1 == "less" {print $2}' "$out/catalog-done.tsv")
+          ncurses_path=$(awk -F '\t' '$1 == "ncurses" {print $2}' "$out/catalog-done.tsv")
+          pcre2_path=$(awk -F '\t' '$1 == "pcre2" {print $2}' "$out/catalog-done.tsv")
+          test -n "$bat_path" && test -n "$less_path" \
+            && test -n "$ncurses_path" && test -n "$pcre2_path"
+          # Start with an empty disposable store and import only this closure.
+          rm -rf "$PREFIX/nix/store"
+          mkdir -p "$PREFIX/nix/store"
+          NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $(cat keys/cache-public.key) $(cat "$out/public.key")" \
+            nix copy --from "file://$out/cache" "$bat_path" "$less_path" "$ncurses_path"
+          NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $(cat keys/cache-public.key) $(cat "$out/public.key")" \
+            nix copy --from "$pages/cache/aarch64" "$pcre2_path"
+          trusted="$(cat keys/cache-public.key) $(cat "$out/public.key")"
+          NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $trusted" nix store verify --all --sigs-needed 1
+          evaluated=$(NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $trusted" nix eval --raw "$flake#packages.aarch64-android.bat.outPath")
+          test "$evaluated" = "$bat_path"
+          NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $trusted" nix build "$flake#packages.aarch64-android.bat" --no-link
+          nix path-info "$bat_path"
       - name: Retain temporary canary evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -138,5 +188,8 @@ jobs:
             ${{ runner.temp }}/bat-canary/metrics-aarch64.json
             ${{ runner.temp }}/bat-canary/public.key
             ${{ runner.temp }}/bat-canary/cache/**
+            ${{ runner.temp }}/bat-canary/catalog.tsv
+            ${{ runner.temp }}/bat-flake/**
+            ${{ runner.temp }}/bat-flake-report.json
           retention-days: 7
           if-no-files-found: warn
