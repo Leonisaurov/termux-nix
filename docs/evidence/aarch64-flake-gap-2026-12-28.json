@@ -1,0 +1,959 @@
+{
+  "arch": "aarch64",
+  "checkpoint_state": {
+    "converter_rev": "apt-semantics-2",
+    "index_sha256": "a712f53f8eacf27ba7f1c4631eec4e659254f6aae429c55884a3babdd4e9ed43",
+    "recipe_version": "1",
+    "signature_status": "detached signature not present in fetched release assets; do not treat state as independently signature-verified"
+  },
+  "date": "2026-12-28",
+  "empty_store_import_followup": {
+    "constraints": [
+      "No production signing key or publication used.",
+      "Artifact was downloaded via GitHub connector and ZIP SHA-256 recorded.",
+      "No ARM64 runtime test was available."
+    ],
+    "current_index_drift_run": {
+      "id": 52244673560,
+      "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
+      "result": "workflow refused stale pinned input; no rebuild",
+      "snapshot": "0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e"
+    },
+    "latest_import_eval_run": {
+      "blocked": "pcre2 did not become valid in the empty local store; evaluation/realization was not reached",
+      "head_sha": "2216a7dd52b554980a2bd9bb33e256cdea4c7037",
+      "id": 52245525528,
+      "result": "failure",
+      "verified": [
+        "source artifact download",
+        "staging flake generation",
+        "temporary-cache signatures for bat/less/ncurses"
+      ]
+    },
+    "source_artifact_id": 18020287948,
+    "source_artifact_zip_sha256": "f64858d2a6e55eb33eb276b7a53f66fc7dadc12673edaf334d31c5718af2c4e9",
+    "source_canary_run": 52221695355
+  },
+  "generator_attempt": {
+    "command_mode": "gen-flake.py metadata-only with reuse flake and catalog-done checkpoint",
+    "packages": 2501,
+    "reason_counts": {
+      "catalog differs from checkpoint": 9,
+      "dependencia no construible: elfutils": 1,
+      "dependencia no construible: ladspa-sdk": 1,
+      "dependencia no construible: libdwarf": 1,
+      "no matching live/base metadata": 132
+    },
+    "skipped": 574
+  },
+  "limitations": [
+    "Current signed APT index differs from checkpoint index; full current-generation output is not a qualified replacement for the published snapshot.",
+    "No NAR closure/build/publication was performed."
+  ],
+  "metadata_canary": {
+    "apt_converter": "scripts/termux-apt-to-nix.py --seed bat",
+    "arch": "aarch64",
+    "candidate": "bat",
+    "ci": {
+      "artifact_download": "GitHub Actions artifact retained; local gh download was denied by artifact blob endpoint, so artifact bytes were not independently re-read in this environment",
+      "artifact_id": 18020287948,
+      "artifact_name": "bat-aarch64-qualification-52221695355",
+      "artifact_size_bytes": 3530884,
+      "catalog_done_sha256": "c94a0a6c32c9b7a1bc1705ebf325264e2ba31fa6f7e3f8f1b72520dea5085466",
+      "conclusion": "success",
+      "ephemeral_public_key_sha256": "5696b84d03222ecb83397c53d8ee52302fbe99ab46d414e1c8db00ea23ea8016",
+      "head_sha": "0da7ed52012dd30d637867fa3563b61414851700",
+      "new_signed_store_paths": [
+        "/data/data/com.termux/files/usr/nix/store/55ahqzjqsyfs96bqhq7gw3glh17glzwc-termux-bat-0.27.0-aarch64",
+        "/data/data/com.termux/files/usr/nix/store/0ybar0rb2jv0lzgc9zbwhxkxqxfdijs3-termux-ncurses-6.6.20260307+really6.5.20250830-1-aarch64",
+        "/data/data/com.termux/files/usr/nix/store/nb5b2vj76nra4x30ry51vxkw0x40lrv8-termux-less-710-aarch64"
+      ],
+      "pull_request": 4,
+      "run_id": 52221695355,
+      "signature_verification": "workflow passed nix store verify --all --sigs-needed 1 using the temporary public key; build log reports 3 signatures added and 3 paths copied",
+      "workflow": "bat-aarch64-qual.yml"
+    },
+    "closure": [
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [
+          "less"
+        ],
+        "name": "bat",
+        "sha256": "ae16a3e2cc368278de8aa7eebcf58426b7ecb0edc547c1ddb253dc7799e39f6e",
+        "version": "0.27.0"
+      },
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [
+          "ncurses",
+          "pcre2"
+        ],
+        "name": "less",
+        "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
+        "version": "710"
+      },
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [],
+        "name": "ncurses",
+        "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+        "version": "6.6.20260307+really6.5.20250830-1"
+      },
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [],
+        "name": "pcre2",
+        "sha256": "969ac071b689f7b18aff3443270be8ad87d10c55378de7d0acae86399fb292ee",
+        "version": "10.50"
+      }
+    ],
+    "conversion_report": {
+      "arch": "aarch64",
+      "closure_conflicts": [],
+      "cycles": [],
+      "packages": {
+        "bat": "0.27.0",
+        "less": "710",
+        "ncurses": "6.6.20260307+really6.5.20250830-1",
+        "pcre2": "10.50"
+      },
+      "seeds": [
+        "bat"
+      ],
+      "selected": 4,
+      "semantics_rev": "apt-semantics-2",
+      "unresolved": [],
+      "version_violations": [],
+      "virtual": []
+    },
+    "limitations": [
+      "No NAR fetch/build, signing, installation, or publication was performed.",
+      "The signed source index verifies package metadata and hashes; local conversion does not verify downloaded .deb bytes."
+    ],
+    "published_state": {
+      "catalog_contains_bat": true,
+      "catalog_outPath": "/data/data/com.termux/files/usr/nix/store/3fd7c0kdylj5bwja2wss41wdav14m0hx-termux-bat-0.27.0-aarch64",
+      "catalog_version": "0.27.0",
+      "flake_packages_tsv_contains_bat": false,
+      "note": "Existing catalog output path is historical published metadata and is not reused as the result of this conversion. New Nix outPath requires a build."
+    },
+    "result": "PASS metadata conversion and exact dependency closure; no build or publication",
+    "source": "termux-main",
+    "source_index_sha256": "a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4",
+    "source_snapshot": "ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87"
+  },
+  "missing_vs_published_flake": [
+    {
+      "name": "android-tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ani-cli",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ant",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apksigner",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apr-util-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-file",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-ftparchive",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-show-versions",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "apt-transport-tor",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "asymptote",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "at-spi2-core",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "azure-cli",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "bash-completion",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "bat",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "beanshell",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "bftpd",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "blackbox",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "boxes",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "btrfs-progs",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "build-essential",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cadaver",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cava",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cgdb",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "check",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "check-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "chroma-visualizer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "chromaprint",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "chrony",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ckermit",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "composer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "corkscrew",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cpio",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cpptrace",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ctypes-sh",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cups",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cups-pdf",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "cups-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "d8",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dbus-python",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dcraw",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "debootstrap",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dex2jar",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dirb",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "djvulibre-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dmtx-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dopewars",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dpkg-perl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dpkg-scanpackages",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "dvdauthor",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "e2fsprogs",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "e2tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ebook-tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "editorconfig-core-c",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "editorconfig-core-c-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "elfutils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "elixir",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "enblend",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "enscript",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "espeak-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "eza",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/rddby5dbj3ir124qnjaa5arbq6qkgrh5-termux-eza-0.23.5-aarch64 != /data/data/com.termux/files/usr/nix/store/4gjkr73dqsfrgqzxciyhs7jng0n5ipsl-termux-eza-0.23.5-1-aarch64)"
+    },
+    {
+      "name": "fdroidcl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fff",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ffmpegthumbnailer",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/49lwbb61jk670wbk59zbvi7gk055gksw-termux-ffmpegthumbnailer-2.4.2-aarch64 != /data/data/com.termux/files/usr/nix/store/hzdcyakhkdg23krs6522mjnx82ixfl1x-termux-ffmpegthumbnailer-2.4.3-aarch64)"
+    },
+    {
+      "name": "finch",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "finch-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fribidi-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "frobtads",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "frotz",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fwknop",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "fwknop-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "g-ir-scanner",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "garage",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gauche",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gauche-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gdb",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gegl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gexiv2",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "girara",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "git-cliff",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/iw463f8cyxcw9jhp59d558mjqy1jbkrl-termux-git-cliff-2.14.2-aarch64 != /data/data/com.termux/files/usr/nix/store/q20vh94qqr93jy671hssigga5jphqpd4-termux-git-cliff-2.14.2-1-aarch64)"
+    },
+    {
+      "name": "git-extras",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "git-sizer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gitflow-avh",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gl2ps",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gleam",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "global",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/g05jiafvmdc9g03lm4ldwysp6k4szk3r-termux-global-6.7-aarch64 != /data/data/com.termux/files/usr/nix/store/vrrm300kczr1c39z1ysfbbjnzqg7pddf-termux-global-7.0-aarch64)"
+    },
+    {
+      "name": "gmic",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gmic-gm",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnunet",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnuplot",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnurl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnurl-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gnutls",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "go-findimagedupes",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gogs",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gomp",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "gpgme-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "graphviz-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "groff",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "groovy",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/ahf2zfblwncw6h829fyc6n8dn707mx3d-termux-groovy-6.0.0-aarch64 != /data/data/com.termux/files/usr/nix/store/kbdbwcm6g8a71yh3d8hnaq16k812xcng-termux-groovy-6.0.2-aarch64)"
+    },
+    {
+      "name": "gsf-tools",
+      "reason": "catalog.tsv difiere del checkpoint (/data/data/com.termux/files/usr/nix/store/3g2mgn107z5qn9pvr55a38jzyaqb65xw-termux-gsf-tools-1.14.61-aarch64 != /data/data/com.termux/files/usr/nix/store/2g4jnrvx251bgscxf3q87qj6fz66vp5z-termux-gsf-tools-1.14.62-aarch64)"
+    },
+    {
+      "name": "harfbuzz-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hash-slinger",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hnterm",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hollywood",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "html-xml-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "httpie",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "hub",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ices",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "immer",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "indi",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ircd-irc2",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "iredis",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "iwyu",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jack-example-tools",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jadx",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jadx-x",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jbig2enc",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jbig2enc-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jftui",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jigdo",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jp2a",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "jpegoptim",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "k2pdfopt",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "knot-utils",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "kotlin",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "kubecolor",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ladspa-sdk",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lager",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ldc",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ldd",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "ledger",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lensfun",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "leptonica-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lesspipe",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "lgogdownloader",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libaccounts-glib",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libao-static",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libapt-pkg-perl",
+      "reason": "sin metadatos coincidentes (vivo/base)"
+    },
+    {
+      "name": "libblake3",
+      "reason": "sin fila en checkpoint"
+    },
+    {
+      "name": "libdwarf",
+      "reason": "dependencia no construible: elfutils"
+    },
+    {
+      "name": "libdwarf-static",
+      "reason": "dependencia no construible: libdwarf"
+    },
+    {
+      "name": "nix",
+      "reason": "sin fila en checkpoint"
+    },
+    {
+      "name": "rubberband-ladspa",
+      "reason": "dependencia no construible: ladspa-sdk"
+    },
+    {
+      "name": "termux-nix",
+      "reason": "sin fila en checkpoint"
+    }
+  ],
+  "pcre2_current_snapshot_followup": {
+    "current_exact_deb_identities": {
+      "bat": {
+        "sha256": "ae16a3e2cc368278de8aa7eebcf58426b7ecb0edc547c1ddb253dc7799e39f6e",
+        "version": "0.27.0"
+      },
+      "less": {
+        "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
+        "version": "710"
+      },
+      "ncurses": {
+        "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+        "version": "6.6.20260307+really6.5.20250830-1"
+      },
+      "pcre2": {
+        "sha256": "969ac071b689f7b18aff3443270be8ad87d10c55378de7d0acae86399fb292ee",
+        "version": "10.50"
+      }
+    },
+    "failed_rebuild_run": {
+      "artifact_id": 18028819164,
+      "artifact_zip_sha256": "68653852df1abaadf8db4394dff6cae84793cf2c4586d5f09fbeacf9bd3e9879",
+      "completed_steps": [
+        "current signed index verification",
+        "four package build from signed DEBs",
+        "temporary cache signature verification"
+      ],
+      "correction": "chmod -R u+w the runner-only disposable store, then remove and import into empty store.",
+      "failure": "The import/eval step tried to rm immutable paths left in the disposable Termux store by build-catalog; rm reported permission denied. No failure from package resolution or NAR signing.",
+      "head_sha": "7bda88e2954e1a7c0d5f0b4092883d6fabc80588",
+      "id": 52246424107
+    },
+    "final_verified_run": {
+      "artifact_id": 18029478623,
+      "artifact_size_bytes": 5558315,
+      "artifact_zip_sha256": "b9d754ad7ae9e3de6e8fb6fd3b27dcdcee6675165ae56e21f5d400bed9d632cd",
+      "checks": [
+        "verified signature and exact pinned current snapshot/index bytes",
+        "confirmed fixture version and DEB SHA-256 for bat, less, ncurses, pcre2",
+        "built exact four-package set from signed index without public cache substituter",
+        "verified every staged NAR using ephemeral public key; pcre2 is a fourth staged NAR",
+        "removed only pcre2 narinfo from a copied cache; nix copy of the valid path failed because no substituter could provide it",
+        "imported all four signed paths into the empty logical Termux store",
+        "generated flake evaluated bat.outPath equal to signed staged store path; nix build and recursive nix path-info succeeded"
+      ],
+      "head_sha": "478a4c2688574245fe7202a378961b81f3467f09",
+      "id": 52247028318,
+      "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
+      "inrelease_sha256": "697b34fb6f501c62f387610a4d408e98369ca5624701aa80959d8cb6185268c3",
+      "runtime": "No isolated ARM64 Termux device/runtime was available; bat --version and file-output execution were not performed.",
+      "snapshot": "0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e"
+    },
+    "generator_tsv_failure_run": {
+      "artifact_id": 18029902104,
+      "artifact_zip_sha256": "04ac58f020b6fd5377539ff7f4854740460281230836eddcd21dfd3701543952",
+      "correction": "expected-paths.tsv now writes name/version/outPath and import/eval reads column 3 for paths.",
+      "head_sha": "6e4417677360b12a952bde2cac587f05624aef08",
+      "id": 52246672109,
+      "observed": "gen-flake report skipped all four as output mismatch; row[1] held the version (e.g. 710) while gen-flake expects row[1] to equal the reconstructed output path.",
+      "source_contract": "scripts/gen-flake.py load_catalog stores (parts[1], parts[2]) and snapshot/reuse generation compares row[1] with outPath; therefore staging catalog TSV must be name, version, outPath."
+    },
+    "negative_control_mapping_run": {
+      "correction": "pcre2_base=${pcre2##*/}; hash=${pcre2_base%%-*}; rm -f \"$missing/$hash.narinfo\"",
+      "failure": "negative test reported missing pcre2 unexpectedly imported because rm targeted a path-derived string rather than <store-hash>.narinfo",
+      "head_sha": "9b266cfe2017b8e2d41c5de6ff000389a94409ec",
+      "id": 52246920296
+    },
+    "positive_empty_store_run": {
+      "artifact_id": 18031040245,
+      "artifact_zip_sha256": "967eb1f0e320223db2970d20f90c7180b6a95389e35288b45927c1caa97465d6",
+      "head_sha": "242575737bf52cc9da459a8f3b9025e046c831fc",
+      "id": 52246796830,
+      "negative_control": "failed before import, but target was incorrectly double-prefixed; not accepted as valid negative evidence",
+      "paths": {
+        "bat": "/data/data/com.termux/files/usr/nix/store/55ahqzjqsyfs96bqhq7gw3glh17glzwc-termux-bat-0.27.0-aarch64",
+        "less": "/data/data/com.termux/files/usr/nix/store/nb5b2vj76nra4x30ry51vxkw0x40lrv8-termux-less-710-aarch64",
+        "ncurses": "/data/data/com.termux/files/usr/nix/store/0ybar0rb2jv0lzgc9zbwhxkxqxfdijs3-termux-ncurses-6.6.20260307+really6.5.20250830-1-aarch64",
+        "pcre2": "/data/data/com.termux/files/usr/nix/store/im59n9sz3mah2kf5filx6d5r32q8112j-termux-pcre2-10.50-aarch64"
+      },
+      "result": "positive path passed: exact current snapshot and index digest verified, four packages staged from signed index, ephemeral signatures checked, empty-store imports passed, generated flake eval matched bat outPath, nix build and recursive path-info passed"
+    },
+    "previous_failure_detail": {
+      "artifact_id": 18030086915,
+      "artifact_zip_sha256": "bb2eb9e5e60aafcacbb6cdd913c9c97f9c02dd391cba25048a9e0c676c389269",
+      "failure": "The local Nix binary-cache import attempt did not make the public pcre2 path valid; the command ended with Nix error: path /data/data/com.termux/files/usr/nix/store/im59n9sz3mah2kf5filx6d5r32q8112j-termux-pcre2-10.50-aarch64 is not valid. No evaluation or realization was reached.",
+      "resolution_attempt": "Avoid relying on a public narinfo/local cache translation: rebuild pcre2 from the current signed DEB index into the same isolated ephemeral-signed staging cache as the other three paths.",
+      "run": 52245525528
+    },
+    "tsv_mapping_failure_run": {
+      "artifact_id": 18030421939,
+      "artifact_zip_sha256": "71351740f66386764fd6ae581d0b79bfaa2e71409271809a9797706fc13ef7fd",
+      "correction": "write f[1] storePath to staging TSV column 2 and f[3] version to column 3.",
+      "head_sha": "809f490e2595291fe078a0d22791817f6774d130",
+      "id": 52246536451,
+      "reproduction": "catalog-done.tsv fields are name, storePath, arch, version, sha256, ...; the workflow had written version as column 2, so nix copy tried paths ending in 10.50 and 0.27.0."
+    },
+    "verified_source": {
+      "command": "GNUPGHOME=/tmp/gnupg-nix-gap python3 scripts/repo-sources.py fetch --source termux-main --arch aarch64 --out-dir /tmp/bat-current-signed --include-disabled",
+      "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
+      "inrelease_sha256": "697b34fb6f501c62f387610a4d408e98369ca5624701aa80959d8cb6185268c3",
+      "signing_key_fingerprint": "CC72CF8BA7DBFA0182877D045A897D96E57CF20C",
+      "snapshot": "0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e",
+      "verified": true
+    },
+    "workflow_change": {
+      "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
+      "ci_status": "PASS: run 52247028318, artifact 18029478623, exact current signed snapshot 0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e / index SHA-256 185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e. All four package builds and temporary signatures verified; missing-pcre2 narinfo negative control failed with the expected no-substituter error; full signed cache import, generated flake outPath comparison, nix build, and recursive closure verification passed.",
+      "file": ".github/workflows/bat-aarch64-qual.yml",
+      "local_checks": [
+        "workflow YAML parsed and all run blocks passed bash -n",
+        "git diff --check",
+        "build-catalog.sh --dry-run selected exactly bat, less, ncurses, pcre2 from the verified index"
+      ],
+      "runtime_status": "no isolated ARM64 Termux runtime available; no bat execution claim",
+      "scope": "PR-only, read-only permissions, no production secret references, bounded to bat/less/ncurses/pcre2, ephemeral signing only"
+    }
+  },
+  "published_base": {
+    "catalog_rows": 3072,
+    "catalog_sha256": "3dc82a76ae0041989f1fce68d10bb2fa400861514442f0d69fb1ecdab4b7ec3d",
+    "flake_exposed": 2928,
+    "flake_sha256": "bfbc5a4ac8a0f4e956ef7d7c3a5eee04e7aef00db0b6526e4ef0db59a639b1eb",
+    "snapshot": "9967d7e238e8789ace986f6afec10c1ac28bffcd649942cd28e99818108a7dd8"
+  },
+  "signed_live_main_fetch": {
+    "index_sha256": "a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4",
+    "snapshot": "ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87"
+  },
+  "staging_canary_candidates": {
+    "corrective_route": "Upstream must publish matching static library package versions or a matching dependency package version. Do not relax exact Depends constraints locally.",
+    "items": [
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "6.0.5",
+        "depends_expression": null,
+        "name": "assimp-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "834a9431e71d40e082ffd596dd889708c5eb7650d367b86bde5fdf04e6bc61c6",
+        "source": "termux-glibc",
+        "version": "5.3.1"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "15.1.0-1",
+        "depends_expression": null,
+        "name": "gcc-libs-dev-glibc32-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "e3629b6f4f76597b92659ac973cd19b8b8bc5e9716d98c321228acf32cbfbabf",
+        "source": "termux-glibc",
+        "version": "15.1.0"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "1.6.1",
+        "depends_expression": null,
+        "name": "libopus-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "a3f9dbb8f0d03e0c85d833bff310fc982682461a7decb3af5762ec539c0009fe",
+        "source": "termux-glibc",
+        "version": "1.4"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "1.7.2-1",
+        "depends_expression": null,
+        "name": "libpam-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "93ea9009174340bda52a8d02f7bb8791f0efaad32dd62e5a4bf57a1553b9b261",
+        "source": "termux-glibc",
+        "version": "1.6.1"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "19.1.0",
+        "depends_expression": null,
+        "name": "spirv-llvm-translator-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "44c44cf0f58538652bcc583b7ab4143998ef55ce6295a8d63db45ba7b4167e31",
+        "source": "termux-glibc",
+        "version": "17.0.0"
+      },
+      {
+        "abi": "bionic",
+        "dependency_abi": "bionic",
+        "dependency_version_available": "6.8.5",
+        "depends_expression": null,
+        "name": "cinnamon-settings-daemon-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "7b02a8b9315ea75c82fbea7a53ad3eba68d0ddbb6ae6fa139396dc51861daa6f",
+        "source": "termux-x11",
+        "version": "6.6.4"
+      },
+      {
+        "abi": "bionic",
+        "dependency_abi": "bionic",
+        "dependency_version_available": "1.4.0-2",
+        "depends_expression": null,
+        "name": "ghostty-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "614415ab2239bdd65eeab44a468440ba95b4646622f42d2e8729e6a5866fe2e5",
+        "source": "termux-x11",
+        "version": "1.4.0-1"
+      }
+    ],
+    "prior_fix_scope": "a3d7977282ce75b4caf1d59a5edfbf24b0f023c1 changes scripts/multirepo-catalog.py selective_pacman_import provider matching only; it does not alter Debian APT dependency resolution, so it is not applicable to these rows.",
+    "repo_pilot": {
+      "cinnamon-settings-daemon-static": "blocked: broken: restricci\u00f3n de versi\u00f3n no satisfecha",
+      "libpam-glibc-static": "blocked: broken: restricci\u00f3n de versi\u00f3n no satisfecha"
+    },
+    "result": "all seven APT candidates are upstream version-mismatched; none has a valid closure in the fetched indexes"
+  },
+  "status": "metadata-only; no publication"
+}

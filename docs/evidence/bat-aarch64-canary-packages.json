@@ -1,0 +1,119 @@
+{
+  "bat": {
+    "pname": "bat",
+    "version": "0.27.0",
+    "arch": "aarch64",
+    "system": "aarch64-android",
+    "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/b/bat/bat_0.27.0_aarch64.deb",
+    "sha256": "ae16a3e2cc368278de8aa7eebcf58426b7ecb0edc547c1ddb253dc7799e39f6e",
+    "depends": [
+      "less"
+    ],
+    "provides": [],
+    "recommends": [],
+    "conflicts": [],
+    "breaks": [],
+    "replaces": [],
+    "essential": false,
+    "broken": false,
+    "description": "A cat(1) clone with wings",
+    "homepage": "https://github.com/sharkdp/bat"
+  },
+  "less": {
+    "pname": "less",
+    "version": "710",
+    "arch": "aarch64",
+    "system": "aarch64-android",
+    "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/l/less/less_710_aarch64.deb",
+    "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
+    "depends": [
+      "ncurses",
+      "pcre2"
+    ],
+    "provides": [],
+    "recommends": [],
+    "conflicts": [],
+    "breaks": [],
+    "replaces": [
+      {
+        "name": "lazyread",
+        "op": null,
+        "version": null
+      }
+    ],
+    "essential": true,
+    "broken": false,
+    "description": "Terminal pager program used to view the contents of a text file one screen at a time",
+    "homepage": "https://www.greenwoodsoftware.com/less/"
+  },
+  "ncurses": {
+    "pname": "ncurses",
+    "version": "6.6.20260307+really6.5.20250830-1",
+    "arch": "aarch64",
+    "system": "aarch64-android",
+    "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830-1_aarch64.deb",
+    "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+    "depends": [],
+    "provides": [],
+    "recommends": [],
+    "conflicts": [],
+    "breaks": [
+      {
+        "name": "ncurses-dev",
+        "op": null,
+        "version": null
+      },
+      {
+        "name": "ncurses-utils",
+        "op": "<<",
+        "version": "6.1.20190511-4"
+      }
+    ],
+    "replaces": [
+      {
+        "name": "ncurses-dev",
+        "op": null,
+        "version": null
+      },
+      {
+        "name": "ncurses-utils",
+        "op": "<<",
+        "version": "6.1.20190511-4"
+      }
+    ],
+    "essential": false,
+    "broken": false,
+    "description": "Library for text-based user interfaces in a terminal-independent manner",
+    "homepage": "https://invisible-island.net/ncurses/"
+  },
+  "pcre2": {
+    "pname": "pcre2",
+    "version": "10.50",
+    "arch": "aarch64",
+    "system": "aarch64-android",
+    "url": "https://packages-cf.termux.dev/apt/termux-main/pool/main/p/pcre2/pcre2_10.50_aarch64.deb",
+    "sha256": "969ac071b689f7b18aff3443270be8ad87d10c55378de7d0acae86399fb292ee",
+    "depends": [],
+    "provides": [],
+    "recommends": [],
+    "conflicts": [],
+    "breaks": [
+      {
+        "name": "pcre2-dev",
+        "op": null,
+        "version": null
+      }
+    ],
+    "replaces": [
+      {
+        "name": "pcre2-dev",
+        "op": null,
+        "version": null
+      }
+    ],
+    "essential": false,
+    "broken": false,
+    "description": "Perl 5 compatible regular expression library",
+    "homepage": "https://pcre2project.github.io/pcre2/"
+  }
+}

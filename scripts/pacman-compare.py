@@ -158,6 +158,17 @@ def compare_component(mc, apt_repo: dict, pac_repo: dict) -> dict:
     }
 
 
+def _source_summary(repo: dict) -> dict:
+    """Compact, truthful source metadata for comparison summaries."""
+    return {
+        "format": repo["format"],
+        "snapshot": repo["snapshot"],
+        "index_sha256": repo["meta"].get("index_sha256"),
+        "package_count": len(repo["packages"]),
+        "verified": bool(repo["verified"]),
+    }
+
+
 def build_comparison(config_path: Path, sources_dir: Path, arch: str,
                      components: dict[str, tuple[str, str]] | None = None,
                      allow_unverified: bool = False) -> dict:
@@ -186,12 +197,7 @@ def build_comparison(config_path: Path, sources_dir: Path, arch: str,
         apt_by_comp[comp] = set(apt_repo["packages"])
         pac_by_comp[comp] = set(pac_repo["packages"])
         for sid, repo in ((apt_sid, apt_repo), (pac_sid, pac_repo)):
-            snapshots[sid] = {
-                "format": repo["format"],
-                "snapshot": repo["snapshot"],
-                "index_sha256": repo["meta"].get("index_sha256"),
-                "verified": bool(repo["verified"]),
-            }
+            snapshots[sid] = _source_summary(repo)
     apt_all = set().union(*apt_by_comp.values()) if apt_by_comp else set()
     pac_all = set().union(*pac_by_comp.values()) if pac_by_comp else set()
     moves = []

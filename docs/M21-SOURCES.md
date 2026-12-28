@@ -53,7 +53,14 @@ comprueba narinfo 200 + NAR 206 de todo su cierre. La fuente principal
 | `termux-tur-nightly` | 1 | 1 | Gate publicado y verificado |
 | `termux-tur-on-device` | 3 | 3 | Gate publicado; cierre cruzado con `termux-tur/moarvm` |
 | `termux-tur-hacking` | 2 | 2 | Gate publicado; cierre cruzado con `termux-root` y `termux-tur` |
-| `termux-pacman-*` | — | — | No publicado como canal; comparación/importación selectiva |
+| `termux-pacman-*` | — | — | No publicado como canal; comparación y uso selectivo futuro |
+
+La comparación firmada del 2026-12-28 (`m22-pacman`, run `52211616271`)
+no encontró nombres exclusivos de Pacman en la unión. `v4l-utils` aparece
+como APT root y Pacman main, por lo que cruza componentes; `wireshark-qt`
+ya no es exclusivo. Quedaron 148 nombres APT-only en x86_64 y 147 en
+aarch64. Son conteos de índices, no de paquetes instalados o ejecutados.
+Se conserva `sync=false` y la configuración actual de las fuentes Pacman.
 
 Los conteos son filas de catálogo firmado, no una afirmación de que cada
 paquete se haya ejecutado individualmente en Android. La validación

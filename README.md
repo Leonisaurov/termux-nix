@@ -20,8 +20,14 @@
 > y `NVIM v0.13.0` con arranque real; evidencia en
 > `docs/evidence/m22/final/clean-install-v0.4.2-2026-12-26/`.
 > `releases/latest` es **`v0.4.2-m22`**. **Límites:** 16 KiB (B22) **NO
-> VERIFICADO**; Pacman `wireshark-qt` BLOQUEADO; B13/B14 de hosting/API
-> siguen abiertos; sandbox B2 desactivado. Notas estables:
+> VERIFICADO**; B13/B14 de hosting/API
+> siguen abiertos; sandbox B2 desactivado. Pacman sigue inventariado para
+> comparación y uso selectivo futuro, no como canal de producción. La
+> comparación firmada del 2026-12-28 (run `52211616271`) halló cero nombres
+> Pacman exclusivos en la unión; `v4l-utils` cruza APT root/Pacman main y
+> `wireshark-qt` ya no es exclusivo. Hubo 148/147 nombres APT-only
+> (x86_64/aarch64); esto mide índices, no instalación ni ejecución.
+> Notas estables:
 > `docs/releases/v0.4.2-m22.md`; histórico `docs/releases/v0.4.1-m22.md`,
 > `docs/releases/v0.4.0-m22.md`, `docs/M22-RELEASE-READINESS-AUDIT.md`,
 > `docs/M22-RC3-REPORT.md` y `docs/evidence/m22/`.
@@ -128,7 +134,9 @@ helper, fachada, mantenimiento real, `nix profile add termux#neovim`,
 `NVIM v0.13.0` y arranque real). Evidencia en
 `docs/evidence/m22/final/clean-install-v0.4.2-2026-12-26/` y
 `docs/releases/v0.4.2-m22.md`. Límites sin cambios: B22 16 KiB NO
-VERIFICADO, Pacman `wireshark-qt` BLOQUEADO, B13/B14 y B2.
+VERIFICADO, B13/B14 y B2. La comparación firmada del 2026-12-28 registró
+cero nombres Pacman exclusivos en la unión (148/147 APT-only por
+x86_64/aarch64); no afirma cobertura instalada o ejecutada.
 
 La **Release estable `v0.4.1-m22`** (2026-12-26, commit
 `33d49fcb05c2`, gestor `849.33d49fcb05c2`, pin
