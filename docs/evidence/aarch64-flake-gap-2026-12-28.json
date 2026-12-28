@@ -766,6 +766,20 @@
       "observed": "gen-flake report skipped all four as output mismatch; row[1] held the version (e.g. 710) while gen-flake expects row[1] to equal the reconstructed output path.",
       "source_contract": "scripts/gen-flake.py load_catalog stores (parts[1], parts[2]) and snapshot/reuse generation compares row[1] with outPath; therefore staging catalog TSV must be name, version, outPath."
     },
+    "positive_empty_store_run": {
+      "artifact_id": 18031040245,
+      "artifact_zip_sha256": "967eb1f0e320223db2970d20f90c7180b6a95389e35288b45927c1caa97465d6",
+      "head_sha": "242575737bf52cc9da459a8f3b9025e046c831fc",
+      "id": 52246796830,
+      "negative_control": "failed before import, but target was incorrectly double-prefixed; not accepted as valid negative evidence",
+      "paths": {
+        "bat": "/data/data/com.termux/files/usr/nix/store/55ahqzjqsyfs96bqhq7gw3glh17glzwc-termux-bat-0.27.0-aarch64",
+        "less": "/data/data/com.termux/files/usr/nix/store/nb5b2vj76nra4x30ry51vxkw0x40lrv8-termux-less-710-aarch64",
+        "ncurses": "/data/data/com.termux/files/usr/nix/store/0ybar0rb2jv0lzgc9zbwhxkxqxfdijs3-termux-ncurses-6.6.20260307+really6.5.20250830-1-aarch64",
+        "pcre2": "/data/data/com.termux/files/usr/nix/store/im59n9sz3mah2kf5filx6d5r32q8112j-termux-pcre2-10.50-aarch64"
+      },
+      "result": "positive path passed: exact current snapshot and index digest verified, four packages staged from signed index, ephemeral signatures checked, empty-store imports passed, generated flake eval matched bat outPath, nix build and recursive path-info passed"
+    },
     "previous_failure_detail": {
       "artifact_id": 18030086915,
       "artifact_zip_sha256": "bb2eb9e5e60aafcacbb6cdd913c9c97f9c02dd391cba25048a9e0c676c389269",
@@ -791,7 +805,7 @@
     },
     "workflow_change": {
       "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
-      "ci_status": "The signed four-package build succeeded in runs 52246424107, 52246536451, and 52246672109. Empty-store work exposed cleanup permissions, then a staging TSV ordering mismatch with gen-flake.py (which expects name/version/storePath). The latest branch corrects the schema and reads store paths from column 3; another PR run is pending.",
+      "ci_status": "Run 52246796830 passed current signed-source validation, built/signature-verified all four packages from that signed index, imported all four into the cleared logical Termux store, and passed flake evaluation, nix build, and recursive path-info. Its negative-control command used a malformed double-prefixed path; current commit fixes it to test the real pcre2 store path against a cache missing only the pcre2 narinfo. One final CI run is pending.",
       "file": ".github/workflows/bat-aarch64-qual.yml",
       "local_checks": [
         "workflow YAML parsed and all run blocks passed bash -n",

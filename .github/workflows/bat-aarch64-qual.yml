@@ -130,7 +130,7 @@ jobs:
           hash=${pcre2%%-*}
           rm -f "$missing/$hash.narinfo"
           if nix copy --from "file://$missing" \
-              "/data/data/com.termux/files/usr/nix/store/$pcre2"; then
+              "$pcre2"; then
             echo 'missing pcre2 unexpectedly imported' >&2; exit 1
           fi
           nix copy --from "file://$out/cache" \
