@@ -1,0 +1,6 @@
+PREPARE_RC=0
+termux-nix-bootstrap: firma del manifiesto verificada (production)
+termux-nix-bootstrap: manifiesto válido: artefacto bootstrap-aarch64.tar.gz, tamaño 72279145, sha256 8aaa2fc30d4bc17daa2ceb466b518fff0e7f5b03c2e940bc8db3c5fb218703b4
+termux-nix-bootstrap: sha256 adicional verificado: 8aaa2fc30d4bc17daa2ceb466b518fff0e7f5b03c2e940bc8db3c5fb218703b4
+termux-nix-bootstrap: frescura (prepare): instalación inicial sin procedencia previa
+termux-nix-bootstrap: bootstrap preparado en /data/data/com.termux/files/usr-n (sha256 8aaa2fc30d4bc17daa2ceb466b518fff0e7f5b03c2e940bc8db3c5fb218703b4)

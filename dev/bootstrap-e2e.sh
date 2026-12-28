@@ -49,7 +49,7 @@ if [ -e "$dest" ]; then
     mv "$dest" "$dest.old.$$" || { echo "no se puede apartar $dest" >&2; exit 1; }
 fi
 if ! bash "$host/scripts/termux-nix-bootstrap" prepare --artifact "$artifact" \
-        ${sha:+--sha256 "$sha"} --dest "$dest"; then
+        --development-policy ${sha:+--sha256 "$sha"} --dest "$dest"; then
     echo "FAIL prepare"
     exit 1
 fi
@@ -77,7 +77,7 @@ for lib in libbionic-compat.so libuidshim.so; do
 done
 
 echo "== swap"
-if ! bash "$host/scripts/termux-nix-bootstrap" install --swap --yes; then
+if ! bash "$host/scripts/termux-nix-bootstrap" install --swap --yes --development-policy; then
     fail "install --swap (se intenta rescate)"
     bash "$host/scripts/termux-nix-bootstrap" rollback --yes >>"$log" 2>&1 || true
     echo "== resumen: $passes PASS / $fails FAIL"

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """P0.C: paridad del adaptador nativo de mantenimiento (E1) sin Nix real."""
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "scripts" / "termux-nix-maint-compat.py"
@@ -351,6 +353,50 @@ class MaintParityTests(unittest.TestCase):
         self.assertIn(
             f"materialized\t{sp}\t{storetree}\t-\t-",
             journal.read_text().splitlines())
+
+    def test_candidate_store_dirs_excluye_inactivos_y_journal_ajeno(self):
+        mod = load_helper()
+        active = self.make_pkg("activo", "1.0")
+        inactive = self.make_pkg("inactivo", "2.0")
+        from_journal = self.make_pkg("journalpkg", "3.0")
+        gen = self.store / "generacion-manifest"
+        gen.mkdir()
+        manifest = {
+            "elements": {
+                "ok": {
+                    "active": True,
+                    "storePaths": [str(active), "b64:no-es-ruta", 123],
+                },
+                "off": {
+                    "active": False,
+                    "storePaths": [str(inactive)],
+                },
+                "raro": "no-dict",
+                "sin-lista": {"storePaths": "no-lista"},
+            }
+        }
+        (gen / "manifest.json").write_text(json.dumps(manifest),
+                                           encoding="utf-8")
+        profiles = self.prefix / "nix/var/nix/profiles"
+        profiles.mkdir(parents=True)
+        (profiles / "default").symlink_to(gen)
+        # Journal con un store path de otra generación: no debe mezclarse
+        # cuando el manifest del perfil activo es resoluble.
+        journal = self.state / "activation.tsv"
+        journal.write_text(
+            "kind\tpath\tsource\tsha256\tbackup\n"
+            f"symlink\t{self.prefix}/bin/tool\t{from_journal}/bin/tool\t-\t-\n",
+            encoding="utf-8")
+        with mock.patch.dict(os.environ, self.env, clear=False):
+            dirs = mod.candidate_store_dirs()
+        self.assertIn(str(active), dirs)
+        self.assertNotIn(str(inactive), dirs)
+        self.assertNotIn(str(from_journal), dirs)
+        # Sin manifest (postinst de activación fresca) el journal es fallback.
+        (gen / "manifest.json").unlink()
+        with mock.patch.dict(os.environ, self.env, clear=False):
+            dirs_fallback = mod.candidate_store_dirs()
+        self.assertIn(str(from_journal), dirs_fallback)
 
 
 if __name__ == "__main__":

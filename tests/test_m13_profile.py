@@ -992,6 +992,49 @@ class HookTests(ModernBase):
         self.assertEqual(r.returncode, 0)
         self.assertFalse(self.engine_log.exists())
 
+    def test_hook_falla_cerrado_con_lock_externo_de_bootstrap_ocupado(self):
+        import fcntl
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            journal = self.state / "activation.tsv"
+            journal_before = journal.read_text()
+            current = self.state / "activation.current"
+            current_before = current.read_text()
+            link_before = os.readlink(self.profile)
+            r = self.run_hook("remove", check=False)
+            self.assertNotEqual(r.returncode, 0,
+                                "el hook debe fallar con bootstrap en curso")
+            self.assertIn("bootstrap transaction in progress", r.stderr)
+            self.assertEqual(journal.read_text(), journal_before)
+            self.assertEqual(current.read_text(), current_before)
+            self.assertEqual(os.readlink(self.profile), link_before)
+            self.assertFalse(self.engine_log.exists(),
+                             "no debe activarse nada con bootstrap en curso")
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
+    def test_hook_respeta_lock_externo_ya_poseido_por_el_llamador(self):
+        import fcntl
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        old = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED")
+        self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = "1"
+        try:
+            r = self.run_hook("remove", check=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(self.engine_log.exists())
+        finally:
+            if old is None:
+                self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED", None)
+            else:
+                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = old
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
     def test_remove_activa_delta_y_actualiza_current(self):
         before = os.readlink(self.profile)
         self.run_hook("remove")
@@ -1212,6 +1255,131 @@ class HookTests(ModernBase):
         self.assertIn(str(vim), paths)
         self.assertNotIn(str(old), paths)
         self.assertTrue(self.engine_log.exists())
+
+    def test_rollback_con_lock_externo_no_toma_fd7(self):
+        # Con TERMUX_NIX_PROFILE_LOCKED=1 el llamador ya sujeta el lock del
+        # perfil: el hook no debe intentar abrir <profile>.lock en fd7. Si lo
+        # hiciera, fallaría porque el camino es un directorio.
+        (self.profiles / "default.lock").mkdir()
+        env = dict(self.env)
+        env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+        r = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.engine_log.exists())
+        # Sin la variable, la ruta fd7 se intenta y falla al abrir el lock.
+        env.pop("TERMUX_NIX_PROFILE_LOCKED")
+        r2 = subprocess.run(["bash", str(HOOK), str(self.profile), "rollback"],
+                            capture_output=True, text=True, env=env)
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertIn("lock del perfil", r2.stderr)
+
+    def test_fallo_cierre_sin_restauracion_posible_lo_informa(self):
+        # prev apunta a una generación inexistente y no queda ningún enlace
+        # de generación anterior: restore_on_failure debe devolver 1 y el
+        # fallo debe propagarse con un error explícito.
+        self._make_closure_fail_nix()
+        hello, dep = self.hello, self.dep
+        (self.profiles / "default-1-link").unlink()
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.flake_dir / "packages.tsv").write_text(
+            f"hello\thello\t{hello}\n")
+        self.set_closure({str(hello): [str(dep)], str(dep): []})
+        r = self.run_hook("add", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ERROR: no se pudo restaurar", r.stderr)
+        self.assertIn("generación fallida", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-2-link")
+
+    def test_fallo_activacion_prev_stale_usa_generacion_anterior(self):
+        # Si el prev registrado ya no existe, la reversión de activación debe
+        # caer a la generación anterior existente como restore_on_failure.
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.fake_root / "fail").write_text("1")
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse((self.profiles / "default-2-link").exists())
+        self.assertIn("restaurada la generación anterior", r.stderr)
+
+    def test_fallo_activacion_sin_restauracion_posible_lo_informa(self):
+        (self.profiles / "default-1-link").unlink()
+        (self.state / "activation.current").write_text(
+            "/nonexistent/generation\n")
+        (self.fake_root / "fail").write_text("1")
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ERROR: no se pudo restaurar el perfil", r.stderr)
+        self.assertIn("generación fallida", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-2-link")
+
+    def test_motor_ausente_falla_y_restaura_generacion_anterior(self):
+        # Sin termux-nix-activate el perfil cambió pero el prefijo no se
+        # activó: el hook debe fallar (no salir 0) y revertir el perfil a la
+        # generación anterior registrada.
+        self.engine.unlink()
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("falta", r.stderr)
+        self.assertIn("termux-nix-activate", r.stderr)
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertFalse((self.profiles / "default-2-link").exists())
+        self.assertEqual(
+            self.state.joinpath("activation.current").read_text().strip(),
+            str(self.gen1))
+
+    def test_fallo_publicacion_activation_current_propaga(self):
+        # La publicación del marcador es tmp+mv atómico: si el mv falla, el
+        # hook debe fallar (no dejar un aviso) y conservar el marcador
+        # anterior sin temporales residuales.
+        shim = self.base / "mv-shim"
+        shim.mkdir()
+        real_mv = shutil.which("mv")
+        fake_mv = shim / "mv"
+        fake_mv.write_text(
+            "#!/bin/sh\n"
+            "last=''\n"
+            "for a in \"$@\"; do last=$a; done\n"
+            "case \"$last\" in *activation.current) exit 1 ;; esac\n"
+            f"exec \"{real_mv}\" \"$@\"\n")
+        fake_mv.chmod(0o755)
+        self.env["PATH"] = f"{shim}:{self.env['PATH']}"
+        before = self.state.joinpath("activation.current").read_text()
+        r = self.run_hook("remove", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no se pudo publicar", r.stderr)
+        self.assertIn("activation.current", r.stderr)
+        self.assertEqual(self.state.joinpath("activation.current").read_text(),
+                         before)
+        self.assertFalse(list(
+            self.state.glob(".activation.current.tmp.*")))
+        self.assertFalse(list(self.state.glob("activation.current.tmp.*")))
+
+    def test_patch_rollback_toma_lock_antes_de_switch(self):
+        patch = (ROOT / "packages" / "nix" /
+                 "0008-termux-profile-hook.patch").read_text()
+        self.assertIn("#include <cstdlib>", patch)
+        hunks = patch.split("\n@@")
+        rollback_hunk = next(
+            h for h in hunks
+            if 'termuxActivateProfile(*profile, "rollback")' in h)
+        lock_pos = rollback_hunk.index(
+            "termuxLockProfile(profileLock, *profile);")
+        setenv_pos = rollback_hunk.index(
+            'setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1)')
+        activation_pos = rollback_hunk.index(
+            'termuxActivateProfile(*profile, "rollback")')
+        # SM-G781U 2026-12-28: el flag debe fijarse ANTES de adquirir el
+        # lock; en orden inverso switchGeneration->lockProfile se bloquea
+        # contra el fd propio («waiting for lock on profile»).
+        self.assertLess(setenv_pos, lock_pos)
+        self.assertLess(lock_pos, activation_pos)
+        self.assertIn("switchGeneration(*profile, version, dryRun);",
+                      rollback_hunk[setenv_pos:activation_pos])
+        self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',
+                      rollback_hunk)
 
 
 class BootstrapWiringTests(unittest.TestCase):
@@ -1615,3 +1783,329 @@ class PayloadIntegrationTests(ModernBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------
+# H-001: contrato runtime de CmdProfileRollback parcheado (0008).
+#
+# El fake `nix profile rollback` de arriba no sujetaba el lock del perfil. Aquí
+# se sustituye SOLO esa rama por una que reproduce el contrato del parche:
+#   1. adquirir `<profile>.lock` con flock (PathLocks);
+#   2. exportar TERMUX_NIX_PROFILE_LOCKED=1;
+#   3. switchGeneration (intercambio del symlink del perfil);
+#   4. invocar el hook REAL manteniendo el lock;
+#   5. liberar el lock al salir.
+# El hook y el motor son los reales del repo (el motor es un fake controlable).
+# ---------------------------------------------------------------------------
+
+_FAKE_NIX_ROLLBACK_ORIGINAL = '''    if sub == "rollback":
+        current = None
+        if default_profile.is_symlink():
+            target = Path(os.readlink(default_profile))
+            m = re.match(r"default-(\\d+)-link$", target.name)
+            if m:
+                current = int(m.group(1))
+        candidates = [n for n, _p in generation_links() if current is None or n < current]
+        if not candidates:
+            sys.exit("fake nix: no hay generación anterior")
+        dst = f"default-{max(candidates)}-link"
+        tmp = profile_dir / f".default.tmp.{os.getpid()}"
+        if tmp.exists() or tmp.is_symlink():
+            tmp.unlink()
+        os.symlink(dst, str(tmp))
+        os.replace(str(tmp), str(default_profile))
+        log({"cmd": "profile rollback", "profile": profile, "to": dst})
+        run_port_hook("rollback")
+        sys.exit(0)
+'''
+
+_FAKE_NIX_ROLLBACK_PATCHED = '''    if sub == "rollback":
+        import fcntl, subprocess, time
+        current = None
+        if default_profile.is_symlink():
+            target = Path(os.readlink(default_profile))
+            m = re.match(r"default-(\\d+)-link$", target.name)
+            if m:
+                current = int(m.group(1))
+        candidates = [n for n, _p in generation_links() if current is None or n < current]
+        if not candidates:
+            sys.exit("fake nix: no hay generación anterior")
+        dst = f"default-{max(candidates)}-link"
+        # (1) PathLocks::lockProfile(<profile>.lock) ANTES de switchGeneration.
+        lock_path = Path(str(profile) + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fd = os.open(str(lock_path),
+                          os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        os.write(lock_fd, (str(os.getpid()) + "\\n").encode())
+        try:
+            # (3) switchGeneration equivalente.
+            tmp = profile_dir / f".default.tmp.{os.getpid()}"
+            if tmp.exists() or tmp.is_symlink():
+                tmp.unlink()
+            os.symlink(dst, str(tmp))
+            os.replace(str(tmp), str(default_profile))
+            log({"cmd": "profile rollback", "profile": profile, "to": dst})
+            marker = os.environ.get("FAKE_ROLLBACK_LOCK_MARKER")
+            if marker:
+                Path(marker).write_text(str(os.getpid()) + "\\n")
+            # (2)+(4) hook REAL con el flag y con el lock aún sujeto.
+            env = dict(os.environ)
+            env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+            env.pop("TERMUX_NIX_NO_ACTIVATE", None)
+            hook = Path(os.environ.get("PREFIX", "/data/data/com.termux/files/usr")) / "nix/bin/termux-nix-profile-hook"
+            if hook.is_file():
+                try:
+                    r = subprocess.run(
+                        ["bash", str(hook), str(default_profile), "rollback"],
+                        env=env,
+                        timeout=float(os.environ.get("FAKE_ROLLBACK_HOOK_TIMEOUT", "20")))
+                except subprocess.TimeoutExpired:
+                    sys.exit("fake nix: hook bloqueado (timeout): posible interbloqueo")
+                if r.returncode != 0:
+                    sys.exit(r.returncode)
+            done = os.environ.get("FAKE_ROLLBACK_HOOK_DONE")
+            if done:
+                Path(done).write_text("1\\n")
+        finally:
+            # (5) liberación del lock (sin desenlazar el fichero; flock(2)).
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            os.close(lock_fd)
+        sys.exit(0)
+'''
+
+assert _FAKE_NIX_ROLLBACK_ORIGINAL in FAKE_NIX
+FAKE_NIX_PATCHED_ROLLBACK = FAKE_NIX.replace(
+    _FAKE_NIX_ROLLBACK_ORIGINAL, _FAKE_NIX_ROLLBACK_PATCHED, 1)
+
+
+class PatchedRollbackLockContractTests(ModernBase):
+    """Contrato runtime del rollback nativo parcheado y del hook."""
+
+    def setUp(self):
+        super().setUp()
+        self.gen2 = self.store / "fakegen-2"
+        (self.gen2 / "bin").mkdir(parents=True)
+        self.hello, self.dep = self.install_base_hello()
+        (self.gen2 / "bin" / "hello").symlink_to(
+            self.hello / "bin" / "hello")
+        (self.gen2 / "manifest.json").write_text(json.dumps({
+            "version": 3,
+            "elements": {"hello": {
+                "storePaths": [str(self.hello)], "active": True, "priority": 5,
+                "attrPath": "packages.x86_64-android.hello",
+                "originalUrl": "flake:termux"}}}))
+        (self.profiles / "default-2-link").symlink_to(self.gen2)
+        (self.profiles / "default").unlink()
+        (self.profiles / "default").symlink_to("default-2-link")
+        # Estado coherente: gen2 es la generación activa.
+        (self.state / "activation.current").write_text(str(self.gen2) + "\n")
+        (self.state / "activation.tsv").write_text(
+            "kind\tpath\tsource\tsha256\tbackup\n")
+        # Motor controlable: registra args, puede sondear el lock, y puede
+        # quedarse esperando a un marcador de liberación (engine lento).
+        self.engine.write_text(
+            "#!/usr/bin/env bash\n"
+            "printf '%s\\n' \"$*\" >> \"$FAKE_ENGINE_LOG\"\n"
+            "if [ -n \"${FAKE_ENGINE_LOCK_PROBE:-}\" ]; then\n"
+            "    if flock -n \"$FAKE_ENGINE_LOCK_PROBE\" -c true 2>/dev/null; then\n"
+            "        printf '%s\\n' acquired > \"$FAKE_ENGINE_PROBE_OUT\"\n"
+            "    else\n"
+            "        printf '%s\\n' blocked > \"$FAKE_ENGINE_PROBE_OUT\"\n"
+            "    fi\n"
+            "fi\n"
+            "if [ -n \"${FAKE_ENGINE_STARTED:-}\" ]; then\n"
+            "    printf '%s\\n' \"$$\" > \"$FAKE_ENGINE_STARTED\"\n"
+            "fi\n"
+            "if [ -n \"${FAKE_ENGINE_RELEASE:-}\" ]; then\n"
+            "    n=0\n"
+            "    while [ ! -f \"$FAKE_ENGINE_RELEASE\" ] && [ $n -lt 400 ]; do\n"
+            "        sleep 0.05; n=$((n + 1))\n"
+            "    done\n"
+            "fi\n"
+            "if [ -f \"$FAKE_ENGINE_FAIL\" ]; then exit 1; fi\n"
+            "exit 0\n")
+        self.engine.chmod(0o755)
+        self.engine_log = self.fake_root / "engine.log"
+        self.env.update({
+            "FAKE_ENGINE_LOG": str(self.engine_log),
+            "FAKE_ENGINE_FAIL": str(self.fake_root / "fail"),
+        })
+        # Sitio con la rama rollback que emula el parche 0008.
+        self.nix.write_text(FAKE_NIX_PATCHED_ROLLBACK)
+        self.nix.chmod(0o755)
+        self.profile_lock = Path(str(self.profile) + ".lock")
+
+    def _run_timeout(self, cmd, timeout=25, env=None):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True,
+                                  env=env if env is not None else self.env,
+                                  timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.fail(f"tiempo agotado (posible interbloqueo): {' '.join(cmd)}")
+
+    def _lock_free(self, path):
+        r = subprocess.run(["flock", "-n", str(path), "-c", "true"],
+                           capture_output=True, text=True)
+        return r.returncode == 0
+
+    def _wait_file(self, path, proc=None, timeout=10.0):
+        import time
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if path.exists():
+                return True
+            if proc is not None and proc.poll() is not None:
+                return False
+            time.sleep(0.05)
+        return path.exists()
+
+    def test_rollback_parcheado_serializa_hook_y_libera_lock(self):
+        # Hook completa con timeout; activación actualizada; generación
+        # correcta; competidor bloqueado durante el hook; lock libre al final.
+        probe_out = self.fake_root / "probe.out"
+        marker = self.fake_root / "lock.marker"
+        done = self.fake_root / "hook.done"
+        self.env.update({
+            "FAKE_ENGINE_LOCK_PROBE": str(self.profile_lock),
+            "FAKE_ENGINE_PROBE_OUT": str(probe_out),
+            "FAKE_ROLLBACK_LOCK_MARKER": str(marker),
+            "FAKE_ROLLBACK_HOOK_DONE": str(done),
+            "FAKE_ROLLBACK_HOOK_TIMEOUT": "15",
+        })
+        r = self._run_timeout(
+            [str(self.nix), "profile", "rollback", "--profile",
+             str(self.profile)], timeout=25)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        # El lock estaba sujeto por el rollback parcheado al invocar el hook.
+        self.assertTrue(marker.exists())
+        self.assertEqual(probe_out.read_text().strip(), "blocked")
+        self.assertTrue(done.exists())
+        # Hook completó y activó la generación restaurada.
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertEqual(os.path.realpath(self.profile), str(self.gen1))
+        self.assertEqual(
+            (self.state / "activation.current").read_text().strip(),
+            str(self.gen1))
+        args = self.engine_log.read_text()
+        self.assertIn(f"--generation {self.gen1}", args)
+        self.assertIn(f"--upgrade-from {self.gen2}", args)
+        # Contrato: switch + hook terminaron y el lock quedó libre.
+        self.assertTrue(self._lock_free(self.profile_lock))
+
+    def test_rollback_parcheado_bloquea_escritor_concurrente_durante_engine(self):
+        started = self.fake_root / "engine.started"
+        release = self.fake_root / "engine.release"
+        self.env.update({
+            "FAKE_ENGINE_STARTED": str(started),
+            "FAKE_ENGINE_RELEASE": str(release),
+            "FAKE_ROLLBACK_HOOK_TIMEOUT": "20",
+        })
+        proc = subprocess.Popen(
+            [str(self.nix), "profile", "rollback", "--profile",
+             str(self.profile)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            env=self.env, start_new_session=True)
+        try:
+            self.assertTrue(self._wait_file(started, proc=proc, timeout=10),
+                            "el hook/engine no llegó a ejecutarse")
+            # Mientras el hook corre (engine lento), el lock sigue sujeto por
+            # el rollback nativo: un escritor competidor no puede tomarlo.
+            self.assertTrue(self.profile_lock.exists())
+            self.assertFalse(self._lock_free(self.profile_lock),
+                             "flock -n no debería adquirir el lock durante el hook")
+            release.write_text("go\n")
+            try:
+                _out, err = proc.communicate(timeout=20)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                self.fail("rollback parcheado no terminó tras liberar el engine")
+            self.assertEqual(proc.returncode, 0, err)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        # Tras terminar, lock libre y estado activado correctamente.
+        self.assertTrue(self._lock_free(self.profile_lock))
+        self.assertEqual(os.readlink(self.profile), "default-1-link")
+        self.assertEqual(
+            (self.state / "activation.current").read_text().strip(),
+            str(self.gen1))
+
+    def test_rollback_hook_con_flag_externo_no_toma_fd7_y_completa(self):
+        # Ruta de pkg: el llamador ya sujeta el lock y exporta el flag; el
+        # hook no debe abrir <profile>.lock (directorio => fallo si lo intenta)
+        # y debe completar la activación.
+        (self.profiles / "default.lock").mkdir()
+        (self.state / "activation.current").write_text(str(self.gen1) + "\n")
+        env = dict(self.env)
+        env["TERMUX_NIX_PROFILE_LOCKED"] = "1"
+        r = self._run_timeout(
+            ["bash", str(HOOK), str(self.profile), "rollback"],
+            timeout=25, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(
+            (self.state / "activation.current").read_text().strip(),
+            str(self.gen2))
+        self.assertEqual(os.readlink(self.profile), "default-2-link")
+        args = self.engine_log.read_text()
+        self.assertIn(f"--generation {self.gen2}", args)
+        self.assertIn(f"--upgrade-from {self.gen1}", args)
+
+    def test_rollback_hook_sin_flag_toma_fd7_y_completa(self):
+        # Ruta negativa (rollback directo sin el parche): sin el flag, el hook
+        # adquiere fd7 sobre <profile>.lock, completa y lo libera al salir.
+        (self.state / "activation.current").write_text(str(self.gen1) + "\n")
+        r = self._run_timeout(
+            ["bash", str(HOOK), str(self.profile), "rollback"], timeout=25)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.profile_lock.exists())
+        self.assertTrue(self.profile_lock.read_text().strip().isdigit(),
+                        "fd7 debió registrar el PID en el lock del perfil")
+        self.assertEqual(
+            (self.state / "activation.current").read_text().strip(),
+            str(self.gen2))
+        self.assertEqual(os.readlink(self.profile), "default-2-link")
+        args = self.engine_log.read_text()
+        self.assertIn(f"--generation {self.gen2}", args)
+        self.assertIn(f"--upgrade-from {self.gen1}", args)
+        self.assertTrue(self._lock_free(self.profile_lock))
+
+    def test_rollback_hook_sin_flag_espera_lock_externo(self):
+        # Prueba directa de que la ruta sin flag serializa contra otro proceso.
+        (self.state / "activation.current").write_text(str(self.gen1) + "\n")
+        ready = self.fake_root / "holder.ready"
+        holder = subprocess.Popen(
+            ["bash", "-c",
+             'exec 9>>"$1"; flock 9; : > "$2"; sleep 1.5',
+             "_", str(self.profile_lock), str(ready)],
+            start_new_session=True)
+        try:
+            self.assertTrue(self._wait_file(ready, timeout=10))
+            proc = subprocess.Popen(
+                ["bash", str(HOOK), str(self.profile), "rollback"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                env=self.env, start_new_session=True)
+            try:
+                import time
+                time.sleep(0.4)
+                self.assertIsNone(proc.poll(),
+                                  "el hook sin flag no debe completar con el lock ocupado")
+                holder.wait(timeout=10)
+                _out, err = proc.communicate(timeout=20)
+                self.assertEqual(proc.returncode, 0, err)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                self.fail("el hook no completó tras liberarse el lock")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+        finally:
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait()
+        self.assertEqual(
+            (self.state / "activation.current").read_text().strip(),
+            str(self.gen2))
+        self.assertTrue(self._lock_free(self.profile_lock))

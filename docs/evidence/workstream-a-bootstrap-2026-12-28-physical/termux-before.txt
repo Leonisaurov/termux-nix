@@ -1,0 +1,12 @@
+uid=10780(u0_a780) gid=10780(u0_a780) groups=10780(u0_a780),1077(external_storage),3003(inet),9997(everybody),20780(u0_a780_cache),50780(all_a780) context=u:r:untrusted_app_27:s0:c12,c259,c512,c768
+Linux localhost 4.19.113-27223811 #1 SMP PREEMPT Fri Sep 19 18:50:57 KST 2025 aarch64 Android
+PREFIX=/data/data/com.termux/files/usr
+HOME=/data/data/com.termux/files/home
+Seccomp:	2
+TERMUX_VERSION=0.119.0-beta.3
+/data/data/com.termux/files/usr/bin/nix
+drwxr-xr-x. 12 u0_a780 u0_a780  3488 Dec 28 01:48 /data/data/com.termux/files/usr
+drwxr-xr-x.  2 u0_a780 u0_a780 24576 Dec 28 01:48 /data/data/com.termux/files/usr/bin
+Filesystem       Size Used Avail Use% Mounted on
+/dev/block/sda37 108G 105G  2.0G  99% /data/user/0
+/dev/block/sda37 108G 105G  2.0G  99% /data/user/0

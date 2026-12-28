@@ -150,53 +150,74 @@ def candidate_store_dirs() -> list[str]:
     if not profile:
         profile = os.path.join(prefix(), "nix", "var", "nix", "profiles",
                                "default")
+    # El manifest del perfil activo es la fuente autoritativa cuando se puede
+    # resolver (TN-001/H-003). Solo si falta (postinst de activación fresca)
+    # se recurre al journal.
+    manifest_ok = False
     try:
         gen = os.path.realpath(profile)
         mf = os.path.join(gen, "manifest.json")
         if os.path.isfile(mf):
             with open(mf, encoding="utf-8", errors="replace") as fh:
                 data = json.load(fh)
-            elements = data.get("elements", {}) if isinstance(data, dict) else {}
-            for el in elements.values():
-                for p in el.get("storePaths", []) or []:
-                    add(p)
+            if isinstance(data, dict):
+                manifest_ok = True
+                elements = data.get("elements", {})
+                if isinstance(elements, dict):
+                    for el in elements.values():
+                        if not isinstance(el, dict):
+                            continue
+                        if el.get("active", True) is False:
+                            continue
+                        store_paths = el.get("storePaths")
+                        if not isinstance(store_paths, list):
+                            continue
+                        for p in store_paths:
+                            if isinstance(p, str):
+                                add(p)
     except (OSError, ValueError):
         pass
 
     # 2. Journal de activación (necesario durante el postinst de una
     #    activación fresca, antes de que el perfil/manifest esté disponible).
-    journal = os.environ.get("TERMUX_NIX_JOURNAL") or os.path.join(
-        state_dir(), "activation.tsv")
-    try:
-        with open(journal, encoding="utf-8", errors="replace") as fh:
-            for line in fh:
-                if line.startswith("kind\t"):
-                    continue
-                parts = line.rstrip("\n").split("\t")
-                if len(parts) < 3:
-                    continue
-                kind, path, source = parts[0], parts[1], parts[2]
-                if kind not in ("symlink", "relink", "present",
-                                "conffile-new", "conffile-replaced"):
-                    continue
-                if source.startswith("b64:") or source.startswith("f:"):
-                    continue
-                # Los records de activación apuntan a la generación, cuyos
-                # ficheros son symlinks al store path real del paquete.
-                try:
-                    src_real = os.path.realpath(source)
-                    tgt_real = os.path.realpath(path)
-                except OSError:
-                    src_real, tgt_real = source, path
-                pkgdir = _store_pkg_dir(src_real, store, canonical)
-                if pkgdir:
-                    add(pkgdir)
-                # También rutas del propio journal por si el target es store
-                pkgdir = _store_pkg_dir(tgt_real, store, canonical)
-                if pkgdir:
-                    add(pkgdir)
-    except OSError:
-        pass
+    #    El journal no lleva cabeceras de generación (su cabecera es solo
+    #    kind/path/source/sha256/backup), así que no es posible atribuir sus
+    #    records a la generación activa cuando activation.current apunta a
+    #    otra; para no mezclar store paths de generaciones distintas se usa
+    #    únicamente cuando el manifest del perfil no está resoluble.
+    if not manifest_ok:
+        journal = os.environ.get("TERMUX_NIX_JOURNAL") or os.path.join(
+            state_dir(), "activation.tsv")
+        try:
+            with open(journal, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if line.startswith("kind\t"):
+                        continue
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) < 3:
+                        continue
+                    kind, path, source = parts[0], parts[1], parts[2]
+                    if kind not in ("symlink", "relink", "present",
+                                    "conffile-new", "conffile-replaced"):
+                        continue
+                    if source.startswith("b64:") or source.startswith("f:"):
+                        continue
+                    # Los records de activación apuntan a la generación, cuyos
+                    # ficheros son symlinks al store path real del paquete.
+                    try:
+                        src_real = os.path.realpath(source)
+                        tgt_real = os.path.realpath(path)
+                    except OSError:
+                        src_real, tgt_real = source, path
+                    pkgdir = _store_pkg_dir(src_real, store, canonical)
+                    if pkgdir:
+                        add(pkgdir)
+                    # También rutas del propio journal por si el target es store
+                    pkgdir = _store_pkg_dir(tgt_real, store, canonical)
+                    if pkgdir:
+                        add(pkgdir)
+        except OSError:
+            pass
     return found
 
 

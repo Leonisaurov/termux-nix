@@ -34,6 +34,11 @@ CONF_DIR="$NIX_ROOT/etc"
 CATALOG="$CONF_DIR/catalog.tsv"
 REPOS_STATE="$CONF_DIR/repos.enabled"
 PROFILE=${TERMUX_NIX_PROFILE:-$NIX_ROOT/var/nix/profiles/default}
+# Lock externo fuera del prefijo (hermano del tx de termux-nix-bootstrap):
+# sobrevive al swap de inodos del prefijo.
+EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
+BOOTSTRAP_LOCK_TIMEOUT=${TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT:-600}
+case "$BOOTSTRAP_LOCK_TIMEOUT" in ''|*[!0-9]*) BOOTSTRAP_LOCK_TIMEOUT=600 ;; esac
 PKG_TARGET="$PREFIX/bin/pkg"
 SELF="$NIX_ROOT/bin/termux-nix"
 FAILSAFE_DIR="$STATE_DIR/failsafe"
@@ -111,14 +116,33 @@ manager() {
 }
 
 install_self() {
-    local src=$1
-    [ -f "$src" ] || die "no se encuentra el script origen: $src"
-    mkdir -p "$(dirname "$SELF")"
-    if [ ! -f "$SELF" ] || ! cmp -s "$src" "$SELF"; then
-        cp "$src" "$SELF.tmp"
-        chmod 755 "$SELF.tmp"
-        mv "$SELF.tmp" "$SELF"
+    local src=$1 dir tmp
+    [ -f "$src" ] || { note "no se encuentra el script origen: $src"; return 1; }
+    dir=$(dirname "$SELF")
+    mkdir -p "$dir" || {
+        note "no se pudo crear el directorio de instalación: $dir"
+        return 1
+    }
+    if [ -f "$SELF" ] && cmp -s "$src" "$SELF"; then
+        return 0
     fi
+    # Publicación por etapas: copia y verifica en un temporal dentro de
+    # NIX_ROOT; solo si coincide se mueve sobre el script vivo. Un fallo de
+    # copia/permisos/mv conserva la versión anterior sin truncarla.
+    tmp="$SELF.tmp.$$"
+    if ! cp "$src" "$tmp" 2>/dev/null \
+            || ! chmod 755 "$tmp" 2>/dev/null \
+            || ! cmp -s "$src" "$tmp"; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo preparar $SELF (copia incompleta)"
+        return 1
+    fi
+    if ! mv -f "$tmp" "$SELF" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo publicar $SELF"
+        return 1
+    fi
+    return 0
 }
 
 NIX_TOOL_CAND=''
@@ -499,7 +523,7 @@ profile_links_snapshot() { # outfile
 }
 
 profile_links_restore() { # snapshot
-    local snap=$1 name target path dir restored=0
+    local snap=$1 name target path dir restored=0 failed=0
     [ -s "$snap" ] || return 0
     dir=$(dirname "$PROFILE")
     while IFS=$'\t' read -r name target; do
@@ -514,10 +538,16 @@ profile_links_restore() { # snapshot
         # `ln -s` sin -f: si otro proceso creó el enlace en carrera no se pisa.
         if ln -s "$target" "$path" 2>/dev/null; then
             restored=$((restored + 1))
+        else
+            failed=$((failed + 1))
         fi
     done < "$snap"
     if [ "$restored" -gt 0 ]; then
         note "restauradas $restored generaciones del perfil"
+    fi
+    if [ "$failed" -gt 0 ]; then
+        note "AVISO: no se pudieron restaurar $failed enlaces de generación del perfil"
+        return 1
     fi
     return 0
 }
@@ -789,6 +819,7 @@ version_newer() { # instalada candidata: 0 si la instalada ya es >= candidata
 # auto-actualizar nix: tras --set, nix_tool resolvería el nuevo).
 TX_NIX_ENV=''
 LOCK_MODE=''
+PROFILE_LOCK_HELD=0
 
 tx_capture_tools() {
     nix_tool_path_set nix-env
@@ -805,32 +836,136 @@ nix_env_rollback() {
 }
 
 
-lock_acquire() {
-    local dir=$STATE_DIR/lock waited=0 pid=''
+# Libera el directorio-lock SOLO si el pid registrado es el de este proceso:
+# tras recuperar un lock obsoleto, otro proceso puede ser el dueño vigente.
+lock_dir_release_owned() {
+    local dir=$STATE_DIR/lock p=''
+    [ -f "$dir/pid" ] || return 0
+    p=$(cat "$dir/pid" 2>/dev/null || true)
+    [ "$p" = "$$" ] || return 0
+    rm -f "$dir/pid"
+    rmdir "$dir" 2>/dev/null || true
+}
+
+# Aparta un directorio-lock obsoleto con rename atómico (mv -T) antes de
+# borrarlo, para no hacer `rm -rf` sobre un directorio que otro proceso pudo
+# haber reclamado en carrera. Si el pid reaparece vivo, se intenta devolver.
+lock_dir_reclaim_stale() { # dir
+    local dir=$1 stale pid2 n=0
+    while :; do
+        stale="$dir.stale.$$.$n"
+        [ -e "$stale" ] || break
+        n=$((n + 1))
+    done
+    mv -T "$dir" "$stale" 2>/dev/null || return 1
+    pid2=$(cat "$stale/pid" 2>/dev/null || true)
+    if [ -n "$pid2" ] && [ "$pid2" != "$$" ] && kill -0 "$pid2" 2>/dev/null; then
+        if [ ! -e "$dir" ]; then
+            mv -T "$stale" "$dir" 2>/dev/null || true
+        fi
+        return 1
+    fi
+    rm -rf "$stale"
+    return 0
+}
+
+# Detecta una transacción de termux-nix-bootstrap pendiente o en curso.
+# Fases terminales: committed/rolled-back/recovered/restored. Cualquier otra
+# (o un tx sin fase legible) bloquea por seguridad para no intercalar
+# operaciones de pkg/Nix con un swap/rollback/recover del prefijo.
+bootstrap_tx_pending() {
+    local tx phase
+    tx="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap-tx"
+    [ -f "$tx" ] || return 1
+    phase=$(sed -n 's/^phase=//p' "$tx" 2>/dev/null | tail -n 1)
+    case "$phase" in
+        committed|rolled-back|recovered|restored) return 1 ;;
+    esac
+    BOOTSTRAP_TX_PHASE=${phase:-desconocida}
+    BOOTSTRAP_TX_FILE=$tx
+    return 0
+}
+
+lock_acquire() { # [profile_mutating=1]
+    local dir=$STATE_DIR/lock waited=0 pid='' empty_tries=0
+    local mutate_profile=${1:-1}
+    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ]; then
+        if bootstrap_tx_pending; then
+            die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
+        fi
+    fi
+    BOOTSTRAP_EXT_LOCK_HELD=0
+    # Jerarquía: EXT_LOCK -> $PROFILE.lock -> $STATE_DIR/lock.flock.
+    # Sin flock disponible se mantiene la política existente (fail-closed en
+    # backend moderno o mutación; solo el fallback dir legado no mutante sigue).
+    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ] \
+            && command -v flock >/dev/null 2>&1; then
+        exec 7>>"$EXT_LOCK" \
+            || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
+        if ! flock -w "$BOOTSTRAP_LOCK_TIMEOUT" 7; then
+            exec 7>&- || true
+            die "otro proceso lleva más de ${BOOTSTRAP_LOCK_TIMEOUT}s operando sobre el bootstrap ($EXT_LOCK)"
+        fi
+        # Revalidar traza tras obtener el lock externo (cierra la carrera con
+        # un bootstrap que empezó entre la comprobación previa y el flock).
+        if bootstrap_tx_pending; then
+            exec 7>&- || true
+            die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
+        fi
+        export TERMUX_NIX_BOOTSTRAP_LOCKED=1
+        BOOTSTRAP_EXT_LOCK_HELD=1
+    fi
     mkdir -p "$STATE_DIR" "$(dirname "$PROFILE")"
+    PROFILE_LOCK_HELD=0
     # flock se libera solo cuando el proceso muere (incluido SIGKILL).
     # Se toma en orden fijo perfil -> estado: `nix profile` (parche 0008)
     # toma $PROFILE.lock y luego el hook toma el lock de estado, así que el
     # orden evita interbloqueos entre pkg y la CLI nativa.
-    if [ "${TERMUX_NIX_LOCK_MODE:-}" != dir ] && command -v flock >/dev/null 2>&1; then
+    # El lock del perfil se toma SIEMPRE con flock cuando está disponible;
+    # TERMUX_NIX_LOCK_MODE=dir (legado/tests) solo sustituye el lock de
+    # estado, nunca el de $PROFILE.lock, para seguir coordinando con Nix.
+    if command -v flock >/dev/null 2>&1; then
         while :; do
             exec 8>>"$PROFILE.lock"
             if ! flock -w 600 8; then
                 exec 8>&-
                 die "otro proceso lleva más de 600s operando sobre el perfil ($PROFILE.lock)"
             fi
+            # Deja constancia de nuestro PID como hace Nix; un fichero vacío
+            # en la ruta no corresponde a un lock inicializado y se reintenta.
+            if ! printf '%s\n' "$$" >&8; then
+                exec 8>&-
+                continue
+            fi
             # Nix desenlaza su .lock al soltar (PathLocks setDeletion): si el
-            # fichero desapareció o el fd apunta a un inodo ya no enlazado,
-            # se reintenta con el lock vigente (fail-closed, no se asume
-            # exclusión sobre un inodo borrado).
+            # fichero desapareció, quedó vacío o el fd apunta a un inodo ya no
+            # enlazado, se reintenta con el lock vigente (fail-closed, no se
+            # asume exclusión sobre un inodo borrado).
             if [ -e /proc/self/fd/8 ] \
                     && { [ ! -e "$PROFILE.lock" ] \
+                         || [ ! -s "$PROFILE.lock" ] \
                          || [ ! /proc/self/fd/8 -ef "$PROFILE.lock" ]; }; then
                 exec 8>&-
                 continue
             fi
             break
         done
+        PROFILE_LOCK_HELD=1
+    else
+        # En el backend moderno no hay fallback sin flock: coordinarse con
+        # `nix profile` exige el mismo flock que usa Nix.
+        if profile_modern; then
+            die "falta flock (util-linux) para coordinar $PROFILE.lock; no se opera el perfil"
+        fi
+        # Backend legado sin flock: solo se permite el directorio-lock para
+        # operaciones que no mutan $PROFILE (p. ej. actualizar catálogo). Una
+        # mutación del perfil no puede fingir TERMUX_NIX_PROFILE_LOCKED=1.
+        if [ "$mutate_profile" = 1 ]; then
+            die "falta flock (util-linux) para bloquear $PROFILE.lock; no se muta el perfil"
+        fi
+    fi
+    if [ "${TERMUX_NIX_LOCK_MODE:-}" != dir ] \
+            && [ "$PROFILE_LOCK_HELD" = 1 ]; then
         exec 9>>"$STATE_DIR/lock.flock"
         if ! flock -w 600 9; then
             exec 9>&-; exec 8>&-
@@ -840,27 +975,44 @@ lock_acquire() {
         export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
-    # En el backend moderno no hay fallback sin flock: coordinarse con
-    # `nix profile` exige el mismo flock que usa Nix.
-    if profile_modern; then
-        die "falta flock (util-linux) para coordinar $PROFILE.lock; no se opera el perfil"
-    fi
-    # Fallback sin flock (solo backend legado/tests): directorio-lock.
+    # Fallback por directorio (solo backend legado/tests), para el estado.
     while :; do
         if mkdir "$dir" 2>/dev/null; then
-            printf '%s\n' "$$" > "$dir/pid"
+            if ! printf '%s\n' "$$" > "$dir/pid" 2>/dev/null; then
+                rmdir "$dir" 2>/dev/null || true
+                continue
+            fi
             LOCK_MODE=dir
-            trap 'rm -f "$STATE_DIR/lock/pid"; rmdir "$STATE_DIR/lock" 2>/dev/null || true' EXIT
-            export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
+            trap 'lock_dir_release_owned' EXIT
+            if [ "$PROFILE_LOCK_HELD" = 1 ]; then
+                export TERMUX_NIX_PROFILE_LOCKED=1
+            else
+                export TERMUX_NIX_PROFILE_LOCKED=0
+            fi
+            export TERMUX_NIX_NO_ACTIVATE=1
             return 0
         fi
+        pid=''
         if [ -f "$dir/pid" ]; then
             pid=$(cat "$dir/pid" 2>/dev/null || true)
         fi
         if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
             note "lock obsoleto de $pid; se recupera"
-            rm -rf "$dir"
-            continue
+            if lock_dir_reclaim_stale "$dir"; then
+                empty_tries=0
+                continue
+            fi
+        elif [ -z "$pid" ]; then
+            # Directorio sin pid (creador muerto entre mkdir y escritura, o
+            # lock huérfano): dar un margen acotado y reclamar con rename.
+            empty_tries=$((empty_tries + 1))
+            if [ "$empty_tries" -ge 3 ]; then
+                note "lock sin dueño en $dir; se recupera"
+                if lock_dir_reclaim_stale "$dir"; then
+                    empty_tries=0
+                    continue
+                fi
+            fi
         fi
         waited=$((waited + 1))
         [ "$waited" -le 120 ] || die "otro pkg lleva más de 120s operando ($dir)"
@@ -874,8 +1026,19 @@ lock_release() {
             exec 9>&-
             exec 8>&-
             ;;
-        dir) rm -f "$STATE_DIR/lock/pid"; rmdir "$STATE_DIR/lock" 2>/dev/null || true ;;
+        dir)
+            lock_dir_release_owned
+            if [ "${PROFILE_LOCK_HELD:-0}" = 1 ]; then
+                exec 8>&-
+            fi
+            ;;
     esac
+    if [ "${BOOTSTRAP_EXT_LOCK_HELD:-0}" = 1 ]; then
+        exec 7>&- || true
+        unset TERMUX_NIX_BOOTSTRAP_LOCKED
+    fi
+    BOOTSTRAP_EXT_LOCK_HELD=0
+    PROFILE_LOCK_HELD=0
     unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''
     trap - EXIT
@@ -897,11 +1060,32 @@ exec "\$PREFIX/bin/apt-get" "\$@"
 EOF
 }
 
+write_manager() { # value
+    local val=$1 tmp="$MANAGER_FILE.tmp.$$"
+    mkdir -p "$(dirname "$MANAGER_FILE")" || die "no se pudo crear $(dirname "$MANAGER_FILE")"
+    if ! printf '%s\n' "$val" > "$tmp" || ! mv -f "$tmp" "$MANAGER_FILE"; then
+        rm -f "$tmp"
+        die "no se pudo escribir $MANAGER_FILE"
+    fi
+}
+
 switch_to_nix() {
-    local force=$1 orig_sha shim_sha mode tmp
+    local force=$1 orig_sha shim_sha mode tmp cur_sha bak_tmp
     if [ "$(manager)" = nix ] && [ -f "$JOURNAL" ]; then
-        note "ya está activo Nix como gestor de pkg"
-        return 0
+        shim_sha=$(journal_get shim_sha256 || true)
+        orig_sha=$(journal_get original_sha256 || true)
+        cur_sha=$(sha256_file "$PKG_TARGET" 2>/dev/null || true)
+        if [ -n "$shim_sha" ] && [ "$cur_sha" = "$shim_sha" ]; then
+            note "ya está activo Nix como gestor de pkg"
+            return 0
+        fi
+        if [ -n "$orig_sha" ] && [ "$cur_sha" = "$orig_sha" ]; then
+            # Restauración a APT interrumpida (pkg ya original, manager nix,
+            # journal presente): completar el switch a Nix reinstalando shim.
+            note "restauración a APT interrumpida; se completa el switch a Nix"
+        elif [ "$force" -ne 1 ]; then
+            die "pkg cambió desde el switch; revisa $PKG_TARGET o usa --force"
+        fi
     fi
     if [ ! -x "$PROFILE/bin/nix" ] && [ ! -x "$PREFIX/bin/nix" ] \
             && ! command -v nix >/dev/null 2>&1; then
@@ -912,11 +1096,20 @@ switch_to_nix() {
             && grep -q 'pkg shim instalado por termux-nix' "$PKG_TARGET"; then
         die "$PKG_TARGET ya es un shim sin journal; restaura pkg a mano"
     fi
-    install_self "$0"
+    install_self "$0" || die "no se pudo instalar $SELF"
 
     mkdir -p "$BACKUP_DIR"
-    if [ ! -f "$BACKUP_DIR/pkg" ]; then
-        cp -p "$PKG_TARGET" "$BACKUP_DIR/pkg"
+    if [ ! -s "$BACKUP_DIR/pkg" ]; then
+        bak_tmp="$BACKUP_DIR/pkg.tmp.$$"
+        if ! cp -p "$PKG_TARGET" "$bak_tmp" || [ ! -s "$bak_tmp" ] \
+                || ! cmp -s "$PKG_TARGET" "$bak_tmp"; then
+            rm -f "$bak_tmp"
+            die "no se pudo respaldar $PKG_TARGET"
+        fi
+        mv -f "$bak_tmp" "$BACKUP_DIR/pkg" || {
+            rm -f "$bak_tmp"
+            die "no se pudo guardar el respaldo del pkg original"
+        }
     fi
     orig_sha=$(sha256_file "$BACKUP_DIR/pkg")
     mode=$(stat -c '%a' "$PKG_TARGET")
@@ -932,10 +1125,10 @@ switch_to_nix() {
         printf 'original_sha256=%s\n' "$orig_sha"
         printf 'shim_sha256=%s\n' "$shim_sha"
         printf 'created=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    } > "$JOURNAL.tmp"
-    mv "$JOURNAL.tmp" "$JOURNAL"
+    } > "$JOURNAL.tmp.$$"
+    mv "$JOURNAL.tmp.$$" "$JOURNAL"
     mv -f "$tmp" "$PKG_TARGET"
-    printf 'nix\n' > "$MANAGER_FILE"
+    write_manager nix
     note "pkg ahora despacha a Nix; APT sigue en su sitio (escape: pkg --apt ...)"
 }
 
@@ -993,16 +1186,25 @@ restore_maint_shims() {
 }
 
 switch_to_apt() {
-    local force=$1 target backup shim_sha current tmp
+    local force=$1 target backup shim_sha orig_sha current tmp
     [ -f "$JOURNAL" ] || die "no hay ningún switch que revertir"
     target=$(journal_get target) || die "journal sin target"
     backup=$(journal_get backup) || die "journal sin backup"
     shim_sha=$(journal_get shim_sha256) || die "journal sin shim_sha256"
+    orig_sha=$(journal_get original_sha256 || true)
     [ -f "$backup" ] || die "falta el backup del pkg original: $backup"
 
     current=$(sha256_file "$target" 2>/dev/null || true)
-    if [ "$current" != "$shim_sha" ] && [ "$force" -ne 1 ]; then
+    if [ "$current" != "$shim_sha" ] \
+            && { [ -z "$orig_sha" ] || [ "$current" != "$orig_sha" ]; } \
+            && [ "$force" -ne 1 ]; then
         die "pkg cambió desde el switch; revisa $target o usa --force"
+    fi
+    if [ -n "$orig_sha" ] && [ "$current" = "$orig_sha" ] \
+            && [ "$current" != "$shim_sha" ]; then
+        # Restauración interrumpida: el pkg ya es el original; limpiar de
+        # forma idempotente el journal y el gestor.
+        note "pkg ya restaurado; se completa la vuelta a APT"
     fi
 
     # El shim de alternatives también es de termux-nix: al volver a APT se
@@ -1012,10 +1214,13 @@ switch_to_apt() {
     restore_maint_shims
 
     tmp="$target.termux-nix.restore.$$"
-    cp -p "$backup" "$tmp"
-    mv -f "$tmp" "$target"
+    cp -p "$backup" "$tmp" || { rm -f "$tmp"; die "no se pudo preparar la restauración de $target"; }
+    mv -f "$tmp" "$target" || { rm -f "$tmp"; die "no se pudo restaurar $target"; }
+    # Orden de commit idempotente: primero el binario, luego manager=apt y
+    # solo al final se retira el journal. Un corte en cualquier punto se
+    # recupera reejecutando switch --to apt.
+    write_manager apt
     rm -f "$JOURNAL"
-    printf 'apt\n' > "$MANAGER_FILE"
     note "pkg vuelve a despachar a APT"
 }
 
@@ -1056,6 +1261,22 @@ profile_current_path() {
 
 activation_journal() { printf '%s\n' "$STATE_DIR/activation.tsv"; }
 
+write_activation_current() { # generation
+    local gen=$1 marker=$STATE_DIR/activation.current tmp
+    mkdir -p "$STATE_DIR" 2>/dev/null || {
+        note "no se pudo crear $STATE_DIR"
+        return 1
+    }
+    tmp="$marker.tmp.$$"
+    if ! printf '%s\n' "$gen" > "$tmp" 2>/dev/null \
+            || ! mv -f "$tmp" "$marker" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo publicar $marker para la generación $gen"
+        return 1
+    fi
+    return 0
+}
+
 activation_engine() {
     local engine=$NIX_ROOT/bin/termux-nix-activate
     [ -x "$engine" ] || return 1
@@ -1071,7 +1292,13 @@ activation_engine() {
 # resincroniza (vuelve a los scripts de esa generación).
 sync_own_tools() {
     local p f tmp name best='' best_ver='' cur_ver
-    profile_load || return 0
+    if ! profile_load; then
+        if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
+            note "no se pudo cargar el perfil $PROFILE"
+            return 1
+        fi
+        return 0
+    fi
     # Un perfil legado puede conservar más de un store path de termux-nix
     # (p. ej. el payload viejo y el candidato nuevo): recorrer todos y
     # quedarse con la versión más reciente, nunca con la primera.
@@ -1139,33 +1366,86 @@ sync_own_tools() {
             }
         done < "$manifest"
     fi
-    mkdir -p "$NIX_ROOT/bin" "$CONF_DIR"
-    # Retira helpers gestionados que el payload elegido ya no contiene (p. ej.
-    # al hacer rollback a un payload anterior). Nada ajeno a termux-nix*.
+    local stage="$NIX_ROOT/.sync-stage.$$"
+    mkdir -p "$NIX_ROOT/bin" "$CONF_DIR" || {
+        note "no se pudo preparar el directorio de destino del payload"
+        return 1
+    }
+    rm -rf "$stage"
+    if ! mkdir -p "$stage/bin" "$stage/etc"; then
+        note "no se pudo crear el directorio temporal del payload"
+        rm -rf "$stage"
+        return 1
+    fi
+    # Fase 1: copiar TODO el payload a un directorio temporal bajo NIX_ROOT.
+    # Si cualquier copia falla no se ha tocado nix/bin ni nix/etc.
+    for f in "$best"/nix/bin/*; do
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        if ! cp "$f" "$stage/bin/$name" 2>/dev/null \
+                || ! chmod 755 "$stage/bin/$name" 2>/dev/null; then
+            note "no se pudo preparar el payload: fallo copiando $name"
+            rm -rf "$stage"
+            return 1
+        fi
+    done
+    for f in "$best"/nix/etc/catalog-metadata.pub.pem "$best"/nix/etc/essential.txt; do
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        if ! cp "$f" "$stage/etc/$name" 2>/dev/null; then
+            note "no se pudo preparar el payload: fallo copiando $name"
+            rm -rf "$stage"
+            return 1
+        fi
+    done
+    # Fase 2: retirar helpers gestionados que el payload elegido ya no
+    # contiene (p. ej. al hacer rollback a un payload anterior). Nada ajeno a
+    # termux-nix*.
     for f in "$NIX_ROOT/bin"/termux-nix* "$NIX_ROOT/bin/nix-bootstrap-init"; do
         [ -e "$f" ] || [ -L "$f" ] || continue
         [ -f "$f" ] || continue
         name=${f##*/}
-        [ -f "$best/nix/bin/$name" ] || rm -f "$f"
+        if [ ! -f "$best/nix/bin/$name" ]; then
+            if ! rm -f "$f"; then
+                note "no se pudo retirar el helper obsoleto $name"
+                rm -rf "$stage"
+                return 1
+            fi
+        fi
     done
-    for f in "$best"/nix/bin/*; do
+    # Fase 3: mover cada fichero preparado a su destino final (rename atómico).
+    for f in "$stage"/bin/*; do
         [ -f "$f" ] || continue
-        tmp=$NIX_ROOT/bin/.sync.$$.tmp
-        cp "$f" "$tmp" && chmod 755 "$tmp" && mv "$tmp" "$NIX_ROOT/bin/$(basename "$f")"
+        name=${f##*/}
+        if ! mv -f "$f" "$NIX_ROOT/bin/$name"; then
+            note "no se pudo instalar el script $name"
+            rm -rf "$stage"
+            return 1
+        fi
     done
-    for f in "$best"/nix/etc/catalog-metadata.pub.pem "$best"/nix/etc/essential.txt; do
-        [ -f "$f" ] && cp "$f" "$CONF_DIR/$(basename "$f")"
+    for f in "$stage"/etc/*; do
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        tmp="$CONF_DIR/.sync.$$.tmp"
+        if ! mv -f "$f" "$tmp" 2>/dev/null || ! mv -f "$tmp" "$CONF_DIR/$name"; then
+            rm -f "$tmp"
+            note "no se pudo instalar $name en $CONF_DIR"
+            rm -rf "$stage"
+            return 1
+        fi
     done
+    rm -rf "$stage"
     return 0
 }
 
 activate_generation() { # generation previous mode
-    local gen=$1 prev=$2 mode=$3 engine journal current
+    local gen=$1 prev=$2 mode=$3 engine journal current profile_gen
     # Todo $PREFIX/nix queda fuera de la activación: la generación puede
     # traer ficheros nix/* (payload propio) y respaldar $PREFIX/nix dentro
     # de sí mismo rompe el cp. Lo gestionan sync_own_tools y la config.
     local -a protect=(--protect "$NIX_ROOT" --protect "$PREFIX/etc/nix")
     journal=$(activation_journal)
+    export TERMUX_NIX_PROFILE="$PROFILE"
     engine=$(activation_engine) \
         || { note "falta el motor de activación ($NIX_ROOT/bin/termux-nix-activate)"; return 1; }
     # $PREFIX/nix/bin (el propio gestor) nunca lo pisa la activación: lo
@@ -1185,7 +1465,12 @@ activate_generation() { # generation previous mode
             --on-collision "$mode" --protect "$PKG_TARGET" \
             --protect "$PREFIX/var" "${protect[@]}" || return 1
     fi
-    printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
+    profile_gen=$(profile_current_path 2>/dev/null || true)
+    if [ "$profile_gen" != "$gen" ]; then
+        note "activación incoherente tras el motor: el perfil es ${profile_gen:-ninguno}, se esperaba $gen"
+        return 1
+    fi
+    write_activation_current "$gen" || return 1
 }
 
 # ¿Quedan enlaces del prefijo apuntando a ficheros del store que no son
@@ -1323,8 +1608,9 @@ after_profile_change() { # previous generation [cleanup_new=0]
         if [ "$cleanup_new" -eq 1 ]; then
             failed_link=$(readlink "$PROFILE" 2>/dev/null || true)
         fi
-        rollback_profile_to "$prev" \
-            || note "AVISO: no se pudo revertir el perfil; revisa con termux-nix status"
+        if ! rollback_or_die "$prev" "activación"; then
+            die "falló la activación y no se pudo revertir el perfil; el perfil puede apuntar a una generación nueva"
+        fi
         if [ "$cleanup_new" -eq 1 ] && [ -n "$failed_link" ]; then
             case "$failed_link" in
                 /*) failed_path=$failed_link ;;
@@ -1363,7 +1649,7 @@ after_profile_change() { # previous generation [cleanup_new=0]
                 --protect "$PKG_TARGET" --protect "$PREFIX/var" \
                 --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
                 || note "AVISO: la re-activación no completó; revisa con termux-nix status"
-            sync_own_tools || note "AVISO: no se pudo resincronizar el payload de termux-nix"
+            sync_own_tools || die "no se pudo resincronizar el payload de termux-nix"
         fi
     fi
 }
@@ -1443,21 +1729,24 @@ cmd_rescue() {
 }
 
 cmd_activate() {
-    local mode=keep gen upgrade='' engine principal=0
+    local mode=keep gen upgrade='' engine principal=0 gen_override=''
+    local profile_gen journal after marker
     local -a dry=() extra=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --on-collision) mode=${2-}; shift 2 ;;
             --principal) principal=1; shift ;;
             --dry-run) dry=(--dry-run); shift ;;
+            --generation) gen_override=${2-}; shift 2 ;;
             -h|--help)
-                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--principal] [--dry-run]\n'
+                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--principal] [--dry-run] [--generation STORE_PATH]\n'
                 return 0 ;;
             *) die "opción desconocida: $1" ;;
         esac
     done
+    export TERMUX_NIX_PROFILE="$PROFILE"
     if [ "$principal" -eq 1 ]; then
-        local gen rel missing=()
+        local rel missing=()
         gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
         for rel in "${PRINCIPAL_MIN[@]}"; do
             [ -e "$gen/$rel" ] || missing+=("$rel")
@@ -1468,17 +1757,35 @@ cmd_activate() {
         mode=replace
         [ ${#dry[@]} -gt 0 ] || create_failsafe
     fi
-    gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    profile_gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    gen=$profile_gen
+    [ -z "$gen_override" ] || gen=$gen_override
+    journal=$(activation_journal)
     [ ! -f "$STATE_DIR/activation.current" ] \
-        || upgrade=$(cat "$STATE_DIR/activation.current")
+        || upgrade=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
+    if [ -n "$upgrade" ] && [ "$upgrade" != "$profile_gen" ] \
+            && [ -f "$journal" ] && [ -z "$gen_override" ]; then
+        die "activación incoherente: el perfil apunta a $profile_gen pero activation.current apunta a $upgrade con journal activo; usa --generation para forzar"
+    fi
     [ -z "$upgrade" ] || extra=(--upgrade-from "$upgrade")
     engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
     "$engine" --prefix "$PREFIX" --generation "$gen" \
-        --journal "$(activation_journal)" --on-collision "$mode" \
+        --journal "$journal" --on-collision "$mode" \
         --protect "$PKG_TARGET" --protect "$PREFIX/var" \
         --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
         "${extra[@]}" "${dry[@]}"
-    [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
+    if [ ${#dry[@]} -eq 0 ]; then
+        if [ -z "$gen_override" ]; then
+            after=$(profile_current_path 2>/dev/null || true)
+            [ "$after" = "$gen" ] \
+                || die "el perfil cambió durante la activación (esperado $gen, actual ${after:-ninguno})"
+        fi
+        write_activation_current "$gen" \
+            || die "no se pudo publicar $STATE_DIR/activation.current"
+        marker=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
+        [ "$marker" = "$gen" ] \
+            || die "activation.current no quedó apuntando a $gen"
+    fi
 }
 
 cmd_deactivate() {
@@ -1691,6 +1998,32 @@ s1_plan_for_active() { # prev_snapshot active_path...
     return "$rc"
 }
 
+# Revierte el perfil tras un fallo de transacción. Devuelve 1 si no se pudo
+# revertir; el llamador debe entonces conservar la evidencia (no llamar a
+# tx_cleanup_intermediate) y no afirmar que el perfil no se modificó.
+rollback_or_die() { # prev context
+    local prev=$1 context=${2:-transacción}
+    if rollback_profile_to "$prev"; then
+        return 0
+    fi
+    note "ERROR: no se pudo revertir el perfil tras fallo de $context; el perfil puede apuntar a una generación nueva"
+    return 1
+}
+
+# Revierte el perfil y, solo si la reversión tuvo éxito, limpia las
+# generaciones intermedias. Si la reversión falla, muere sin borrar
+# tx_cleanup_intermediate/evidencia y sin afirmar que el perfil no cambió.
+tx_revert_failed() { # prev links_before-or-empty context
+    local prev=$1 links_before=${2:-} context=$3
+    if ! rollback_or_die "$prev" "$context"; then
+        die "$context: no se pudo revertir el perfil; puede apuntar a una generación nueva"
+    fi
+    if [ -n "$links_before" ]; then
+        tx_cleanup_intermediate "$links_before" || true
+    fi
+    return 0
+}
+
 # Revierte el perfil a la generación cuyo destino es target.
 rollback_profile_to() { # generation (store path)
     local target=$1 cur i=0
@@ -1798,7 +2131,7 @@ pkg_install_legacy() {
     timing_mark install_nix_env
     if ! install_missing_closure "$prev_snap" "${specs[@]}"; then
         note "falló completar el cierre (Conflicts/dependencias); se revierte el perfil"
-        rollback_profile_to "$prev" || true
+        tx_revert_failed "$prev" "" "instalación"
         rm -f "$prev_snap"
         lock_release
         die "instalación abortada: no se pudo completar el cierre de dependencias"
@@ -1812,7 +2145,7 @@ pkg_install_legacy() {
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
-        rollback_profile_to "$prev" || true
+        tx_revert_failed "$prev" "" "instalación"
         rm -f "$prev_snap"
         lock_release
         die "instalación rechazada (Conflicts/dependencias)"
@@ -2307,7 +2640,9 @@ pkg_update() {
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
     mkdir -p "$CONF_DIR"
-    lock_acquire
+    # pkg update no muta $PROFILE (solo catálogo/config); puede usar el
+    # fallback por directorio sin reclamar el lock del perfil.
+    lock_acquire 0
     timing_mark lock
     if ! repo_sync_recover; then
         lock_release
@@ -2673,7 +3008,7 @@ pkg_upgrade_legacy() {
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
-        rollback_profile_to "$prev" || true
+        tx_revert_failed "$prev" "" "upgrade"
         rm -f "$prev_snap"
         lock_release
         die "upgrade rechazado (Conflicts/dependencias)"
@@ -2719,7 +3054,7 @@ pkg_reinstall_legacy() {
         new_paths=("${_PROFILE_PATHS[@]}")
         if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
             note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
-            rollback_profile_to "$prev" || true
+            tx_revert_failed "$prev" "" "reinstall"
             rm -f "$prev_snap"
             lock_release
             die "reinstall rechazado (Conflicts/dependencias)"
@@ -2996,8 +3331,7 @@ pkg_install_modern() {
     TX_OLD_TARGET=$prev
     if [ ${#plan_remove[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile remove" nix profile remove --profile "$PROFILE" "${plan_remove[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló retirar entradas reemplazadas"
             rm -f "$prev_snap" "$links_before"
             die "falló retirar entradas reemplazadas; el perfil no se modificó"
         fi
@@ -3005,8 +3339,7 @@ pkg_install_modern() {
     if ! nix_tool_diag "nix profile add" nix profile add --profile "$PROFILE" \
             "${dl_opts[@]}" "${profile_opts[@]}" \
             "${installables[@]}" "${missing[@]}"; then
-        rollback_profile_to "$prev" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev" "$links_before" "falló nix profile add"
         rm -f "$prev_snap" "$links_before"
         die "falló nix profile add; el perfil no se modificó"
     fi
@@ -3018,8 +3351,7 @@ pkg_install_modern() {
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "instalación rechazada (Conflicts/dependencias, ver arriba); se revierte el perfil"
-        rollback_profile_to "$prev" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev" "$links_before" "instalación"
         rm -f "$prev_snap" "$links_before"
         die "instalación rechazada (Conflicts/dependencias)"
     fi
@@ -3255,8 +3587,7 @@ pkg_upgrade_modern() {
     TX_OLD_TARGET=$prev
     if [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile remove (upgrade)" nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló nix profile remove en upgrade"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile remove en upgrade"
@@ -3264,8 +3595,7 @@ pkg_upgrade_modern() {
     fi
     if [ ${#add_installables[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile add (upgrade)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${add_installables[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló nix profile add en upgrade"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile add en upgrade; perfil revertido"
@@ -3278,16 +3608,14 @@ pkg_upgrade_modern() {
     up_active=("${_PROFILE_PATHS[@]}")
     if ! s1_plan_for_active "$prev_snap" "${up_active[@]}"; then
         note "upgrade rechazado (plan S1/Conflictos/dependencias); se revierte el perfil"
-        rollback_profile_to "$prev" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev" "$links_before" "upgrade"
         profile_links_restore "$links_snap"
         rm -f "$prev_snap" "$links_before" "$links_snap"
         die "upgrade rechazado (Conflicts/dependencias)"
     fi
     if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile remove (plan upgrade)" nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló retirar entradas del plan en upgrade"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló retirar entradas del plan en upgrade; perfil revertido"
@@ -3295,8 +3623,7 @@ pkg_upgrade_modern() {
     fi
     if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile add (plan upgrade)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló completar el cierre en upgrade"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló completar el cierre en upgrade; perfil revertido"
@@ -3310,8 +3637,7 @@ pkg_upgrade_modern() {
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "upgrade rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
-        rollback_profile_to "$prev" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev" "$links_before" "upgrade"
         profile_links_restore "$links_snap"
         rm -f "$prev_snap" "$links_before" "$links_snap"
         die "upgrade rechazado (Conflicts/dependencias)"
@@ -3396,8 +3722,7 @@ pkg_reinstall_modern() {
         done
         if [ ${#remove_elems[@]} -gt 0 ]; then
             if ! nix_tool_diag "nix profile remove (reinstall)" nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
-                rollback_profile_to "$prev_orig" || true
-                tx_cleanup_intermediate "$links_before" || true
+                tx_revert_failed "$prev_orig" "$links_before" "falló nix profile remove en reinstall"
                 profile_links_restore "$links_snap"
                 rm -f "$prev_snap" "$links_before" "$links_snap"
                 die "falló nix profile remove en reinstall"
@@ -3413,8 +3738,7 @@ pkg_reinstall_modern() {
         fi
         [ -n "$sel_src" ] && repo_substituters_add dl_opts "$sel_src"
         if ! nix_tool_diag "nix profile add (reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "$want"; then
-            rollback_profile_to "$prev_orig" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev_orig" "$links_before" "falló nix profile add en reinstall"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "falló nix profile add en reinstall; perfil revertido"
@@ -3425,16 +3749,14 @@ pkg_reinstall_modern() {
         re_active=("${_PROFILE_PATHS[@]}")
         if ! s1_plan_for_active "$prev_snap" "${re_active[@]}"; then
             note "reinstall rechazado (plan S1/Conflictos/dependencias); se revierte el perfil"
-            rollback_profile_to "$prev_orig" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev_orig" "$links_before" "reinstall"
             profile_links_restore "$links_snap"
             rm -f "$prev_snap" "$links_before" "$links_snap"
             die "reinstall rechazado (Conflicts/dependencias)"
         fi
         if [ ${#S1_PLAN_REMOVE[@]} -gt 0 ]; then
             if ! nix_tool_diag "nix profile remove (plan reinstall)" nix profile remove --profile "$PROFILE" "${S1_PLAN_REMOVE[@]}"; then
-                rollback_profile_to "$prev_orig" || true
-                tx_cleanup_intermediate "$links_before" || true
+                tx_revert_failed "$prev_orig" "$links_before" "falló retirar entradas del plan en reinstall"
                 profile_links_restore "$links_snap"
                 rm -f "$prev_snap" "$links_before" "$links_snap"
                 die "falló retirar entradas del plan en reinstall"
@@ -3442,8 +3764,7 @@ pkg_reinstall_modern() {
         fi
         if [ ${#S1_PLAN_ADD[@]} -gt 0 ]; then
             if ! nix_tool_diag "nix profile add (plan reinstall)" nix profile add --profile "$PROFILE" "${dl_opts[@]}" "${S1_PLAN_ADD[@]}"; then
-                rollback_profile_to "$prev_orig" || true
-                tx_cleanup_intermediate "$links_before" || true
+                tx_revert_failed "$prev_orig" "$links_before" "falló cierre en reinstall"
                 profile_links_restore "$links_snap"
                 rm -f "$prev_snap" "$links_before" "$links_snap"
                 die "falló cierre en reinstall"
@@ -3459,8 +3780,7 @@ pkg_reinstall_modern() {
     new_paths=("${_PROFILE_PATHS[@]}")
     if ! verify_transaction "$prev_snap" "${new_paths[@]}"; then
         note "reinstall rechazado (Conflicts/dependencias, ver arriba); se revierte el perfil"
-        rollback_profile_to "$prev_orig" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev_orig" "$links_before" "reinstall"
         profile_links_restore "$links_snap"
         rm -f "$prev_snap" "$links_before" "$links_snap"
         die "reinstall rechazado (Conflicts/dependencias)"
@@ -4798,8 +5118,7 @@ PY
     if [ ${#remove_elems[@]} -gt 0 ]; then
         if ! nix_tool_diag "nix profile remove (migración)" \
                 nix profile remove --profile "$PROFILE" "${remove_elems[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló retirar elementos legacy"
             profile_links_restore "$links_snap" || true
             rm -rf "$tmp"; lock_release
             die "falló retirar elementos legacy; el perfil no se modificó"
@@ -4809,8 +5128,7 @@ PY
         if ! nix_tool_diag "nix profile add (migración)" \
                 nix profile add --profile "$PROFILE" --option max-jobs 0 \
                 "${add_installables[@]}"; then
-            rollback_profile_to "$prev" || true
-            tx_cleanup_intermediate "$links_before" || true
+            tx_revert_failed "$prev" "$links_before" "falló añadir elementos canónicos"
             profile_links_restore "$links_snap" || true
             rm -rf "$tmp"; lock_release
             die "falló añadir elementos canónicos; perfil revertido"
@@ -4819,8 +5137,7 @@ PY
     profile_paths_invalidate
     local new
     new=$(profile_current_path) || {
-        rollback_profile_to "$prev" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev" "$links_before" "migración"
         profile_links_restore "$links_snap" || true
         rm -rf "$tmp"; lock_release
         die "no hay generación activa tras migrar"
@@ -4829,8 +5146,7 @@ PY
             --manifest "$new/manifest.json" --flake-dir "$fdir" \
             --catalog-tsv "$CATALOG" --store-dir "$NIX_ROOT/store" \
             --system "$system"; then
-        rollback_profile_to "$prev" || true
-        tx_cleanup_intermediate "$links_before" || true
+        tx_revert_failed "$prev" "$links_before" "migración"
         profile_links_restore "$links_snap" || true
         rm -rf "$tmp"; lock_release
         die "verificación de migración falló; perfil revertido"

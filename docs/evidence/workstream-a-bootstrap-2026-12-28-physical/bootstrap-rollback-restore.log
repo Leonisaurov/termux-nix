@@ -1,0 +1,85 @@
+359cf6ac301e7cc6f12e366bf298f7a24fa86ac8b81b46ec6f7072e684fc12c5  /data/data/com.termux/files/home/preserve-home-marker.txt
+5477b6cb54b24334e938ed6aaa910bf7d04c1882843547b394a74065248cd679  /data/data/com.termux/files/home/.config/termux-nix-test/preserve.txt
+a25f58935bebc48bc174e959ebcfc683a6801999d2f48d058dfb02dcaa95fa97  /data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt
+BOOTSTRAP_ROLLBACK_RC=0
+termux-nix-bootstrap: rollback hecho: /data/data/com.termux/files/usr-n vuelve a ser el prefijo activo
+== after rollback
+drwx------. 10 u0_a780 u0_a780 3488 Dec 28 02:50 /data/data/com.termux/files/usr
+drwxr-xr-x. 11 u0_a780 u0_a780 3488 Dec 28 02:59 /data/data/com.termux/files/usr-n
+active_has_nix=no
+/data/data/com.termux/files/home/preserve-home-marker.txt: OK
+/data/data/com.termux/files/home/.config/termux-nix-test/preserve.txt: OK
+/data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt: FAILED open or read
+a25f58935bebc48bc174e959ebcfc683a6801999d2f48d058dfb02dcaa95fa97  /data/data/com.termux/files/usr-n/etc/preserve-prefix-marker.txt
+no_nix_in_active
+prefix: /data/data/com.termux/files/usr
+nuevo:  /data/data/com.termux/files/usr-n (existe)
+journal: ninguno
+transacción: /data/data/com.termux/files/.usr.bootstrap-tx
+  tx_version=1
+  txid=20261228T085204Z.8881
+  active=/data/data/com.termux/files/usr
+  candidate=/data/data/com.termux/files/usr-n
+  backup=/data/data/com.termux/files/usr-n.old.20261228T085204Z.8881
+  restore=/data/data/com.termux/files/usr-n.restore.20261228T085204Z.8881
+  artifact_sha256=42e9253bee6d5db75c374d2c5c73b58f4f8c3e985a132b321f94eab68cadfe94
+  manifest_sha256=42e9253bee6d5db75c374d2c5c73b58f4f8c3e985a132b321f94eab68cadfe94
+  old_artifact_sha256=
+  mode=exchange
+  committed_at=2026-12-28T08:52:08Z
+  phase=rolled-back
+  rolled_back_at=2026-12-28T08:59:52Z
+  updated_at=2026-12-28T08:59:52Z
+BOOTSTRAP_RESTORE_RC=0
+termux-nix-bootstrap: manifiesto válido: artefacto bootstrap-aarch64.tar.gz, tamaño 72279145, sha256 8aaa2fc30d4bc17daa2ceb466b518fff0e7f5b03c2e940bc8db3c5fb218703b4
+termux-nix-bootstrap: frescura (install): instalación inicial sin procedencia previa
+termux-nix-bootstrap: intercambiando /data/data/com.termux/files/usr <-> /data/data/com.termux/files/usr-n
+bash-ok
+nix (Nix) 2.36.0
+termux-nix-bootstrap: perfil por defecto de Nix: /data/data/com.termux/files/home/.nix-profile -> /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+termux-nix-bootstrap: bootstrap instalado: /data/data/com.termux/files/usr usa el prefijo nuevo
+termux-nix-bootstrap: el anterior está en /data/data/com.termux/files/usr-n; para volver: termux-nix-bootstrap rollback
+== after restore
+drwxr-xr-x. 11 u0_a780 u0_a780 3488 Dec 28 02:59 /data/data/com.termux/files/usr
+drwx------. 10 u0_a780 u0_a780 3488 Dec 28 02:50 /data/data/com.termux/files/usr-n
+active_has_nix=yes
+/data/data/com.termux/files/home/preserve-home-marker.txt: OK
+/data/data/com.termux/files/home/.config/termux-nix-test/preserve.txt: OK
+/data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt: OK
+a25f58935bebc48bc174e959ebcfc683a6801999d2f48d058dfb02dcaa95fa97  /data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt
+home-marker-1798448391
+user-config-marker
+nix (Nix) 2.36.0
+Hello, world!
+fish, version 4.10.0
+PKG_VERSION_RC=1
+prefix: /data/data/com.termux/files/usr
+nuevo:  /data/data/com.termux/files/usr-n (existe)
+journal: /data/data/com.termux/files/usr/nix/var/lib/termux-nix/bootstrap-swap.tsv
+  old_prefix=/data/data/com.termux/files/usr-n
+  new_prefix=/data/data/com.termux/files/usr
+  artifact_sha256=8aaa2fc30d4bc17daa2ceb466b518fff0e7f5b03c2e940bc8db3c5fb218703b4
+  manifest_sha256=42e9253bee6d5db75c374d2c5c73b58f4f8c3e985a132b321f94eab68cadfe94
+  prepared_at=2026-12-28T08:59:58Z
+  txid=20261228T085957Z.19258
+  phase=done
+  swapped_at=2026-12-28T09:00:01Z
+transacción: /data/data/com.termux/files/.usr.bootstrap-tx
+  tx_version=1
+  txid=20261228T085957Z.19258
+  active=/data/data/com.termux/files/usr
+  candidate=/data/data/com.termux/files/usr-n
+  backup=/data/data/com.termux/files/usr-n.old.20261228T085957Z.19258
+  restore=/data/data/com.termux/files/usr-n.restore.20261228T085957Z.19258
+  updated_at=2026-12-28T08:59:59Z
+  artifact_sha256=42e9253bee6d5db75c374d2c5c73b58f4f8c3e985a132b321f94eab68cadfe94
+  manifest_sha256=42e9253bee6d5db75c374d2c5c73b58f4f8c3e985a132b321f94eab68cadfe94
+  old_artifact_sha256=
+  mode=exchange
+  phase=committed
+  committed_at=2026-12-28T09:00:01Z
+procedencia: /data/data/com.termux/files/usr/nix/var/lib/termux-nix/bootstrap-provenance.tsv
+  provenance_version=1
+  auth_policy=production
+sha256sum: /data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt: No such file or directory
+sha256sum: WARNING: 1 listed file could not be read

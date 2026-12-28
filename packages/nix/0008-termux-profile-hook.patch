@@ -1,13 +1,14 @@
 diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 --- a/src/nix/profile.cc
 +++ b/src/nix/profile.cc
-@@ -20,6 +20,10 @@
+@@ -20,6 +20,11 @@
  #include <iomanip>
  
  #include "nix/util/strings.hh"
 +#include "nix/util/environment-variables.hh"
 +#include "nix/util/processes.hh"
 +
++#include <cstdlib>
 +#include <memory>
  
  namespace nix {
@@ -115,12 +116,32 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
      }
  };
  
-@@ -955,6 +1013,8 @@
+@@ -955,6 +1013,27 @@
      void run(ref<Store> store) override
      {
-         switchGeneration(*profile, version, dryRun);
-+        if (!dryRun)
+-        switchGeneration(*profile, version, dryRun);
++        if (dryRun) {
++            switchGeneration(*profile, version, dryRun);
++            return;
++        }
++        auto previousLockFlag = getEnv("TERMUX_NIX_PROFILE_LOCKED");
++        setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1);
++        std::unique_ptr<PathLocks> profileLock;
++        termuxLockProfile(profileLock, *profile);
++        try {
++            switchGeneration(*profile, version, dryRun);
 +            termuxActivateProfile(*profile, "rollback");
++        } catch (...) {
++            if (previousLockFlag)
++                setenv("TERMUX_NIX_PROFILE_LOCKED", previousLockFlag->c_str(), 1);
++            else
++                unsetenv("TERMUX_NIX_PROFILE_LOCKED");
++            throw;
++        }
++        if (previousLockFlag)
++            setenv("TERMUX_NIX_PROFILE_LOCKED", previousLockFlag->c_str(), 1);
++        else
++            unsetenv("TERMUX_NIX_PROFILE_LOCKED");
      }
  };
  

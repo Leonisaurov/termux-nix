@@ -3456,3 +3456,115 @@ class HostToolsFlagTests(unittest.TestCase):
         )
         self.assertIn("LD_LIBRARY_PATH=$PREFIX/lib", activate)
 
+
+class JournalIntegrityTests(ActivationBase):
+    """H-007 (integridad del journal) y PERF-005 (shims idempotentes)."""
+
+    header = "kind\tpath\tsource\tsha256\tbackup"
+
+    def test_torn_tail_truncated_before_delta_append(self):
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            b = ActivationBase("run")
+            b.setUp()
+            try:
+                env = {**b.env, **extra}
+                a = b.generation("aaa-a", {"bin/tool": "a"})
+                b.run_engine(a, env=env)
+                target = b.prefix / "bin/tool"
+                # Línea final incompleta (sin \n), como tras un corte.
+                with b.journal.open("a", encoding="utf-8") as fh:
+                    fh.write(f"relink\t{target}\t{a}/bin/tool")
+                gb = b.generation("bbb-b", {"bin/tool": "b"})
+                b.run_engine(gb, "--upgrade-from", str(a), env=env)
+                lines = b.journal.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(lines[0], self.header, tag)
+                for line in lines[1:]:
+                    self.assertEqual(
+                        len(line.split("\t")), 5,
+                        f"{tag}: línea inválida tras sanear: {line!r}")
+                self.assertEqual(os.readlink(target), str(gb / "bin/tool"),
+                                 tag)
+                b.run_engine(rollback=True, env=env)
+                self.assertFalse(target.exists() or target.is_symlink(), tag)
+            finally:
+                b.tearDown()
+
+    def test_compact_refuses_malformed_lines_and_keeps_journal(self):
+        for tag, extra in (("fast", {"TERMUX_NIX_ACTIVATE_PYTHON": "1"}),
+                           ("slow", {"TERMUX_NIX_ACTIVATE_PYTHON": "0"})):
+            b = ActivationBase("run")
+            b.setUp()
+            try:
+                env = {**b.env, **extra}
+                a = b.generation("aaa-a", {"bin/tool": "a"})
+                b.run_engine(a, env=env)
+                with b.journal.open("a", encoding="utf-8") as fh:
+                    for _ in range(3000):
+                        fh.write(self.header + "\n")
+                        fh.write(f"present\t{b.prefix}/bin/tool\t"
+                                 f"{a}/bin/tool\t-\t-\n")
+                    fh.write("basura\tmalformada\n")
+                gb = b.generation("bbb-b", {"bin/tool": "b"})
+                b.run_engine(gb, "--upgrade-from", str(a), env=env)
+                lines = b.journal.read_text(encoding="utf-8").splitlines()
+                self.assertIn("basura\tmalformada", lines, tag)
+                self.assertGreater(len(lines), 5000, tag)
+                self.assertEqual(
+                    sum(1 for l in lines if l.startswith("present\t")),
+                    3000, tag)
+                self.assertEqual(lines[0], self.header, tag)
+            finally:
+                b.tearDown()
+
+    def test_compacted_vs_uncompacted_replaced_relink_rollback(self):
+        results = {}
+        for tag, compact in (("plain", False), ("compacted", True)):
+            b = ActivationBase("run")
+            b.setUp()
+            try:
+                target = b.prefix / "bin/tool"
+                target.write_text("APT\n")
+                a = b.generation("aaa-a", {"bin/tool": "a"})
+                b.run_engine(a, "--on-collision", "replace")
+                if compact:
+                    with b.journal.open("a", encoding="utf-8") as fh:
+                        for _ in range(3000):
+                            fh.write(self.header + "\n")
+                            fh.write(f"present\t{target}\t{a}/bin/tool\t-\t-\n")
+                gb = b.generation("bbb-b", {"bin/tool": "b"})
+                b.run_engine(gb, "--upgrade-from", str(a))
+                if compact:
+                    lines = b.journal.read_text(
+                        encoding="utf-8").splitlines()
+                    self.assertLess(len(lines), 10, tag)
+                b.run_engine(rollback=True)
+                results[tag] = (
+                    target.is_symlink(),
+                    target.read_bytes() if target.exists() else None,
+                    b.journal.exists(),
+                )
+            finally:
+                b.tearDown()
+        self.assertEqual(results["plain"], results["compacted"])
+        self.assertEqual(results["plain"][1], b"APT\n")
+
+    def test_second_activation_does_not_rewrite_identical_shims(self):
+        gen = self.generation("abc-pkg", {"bin/tool": "x"})
+        self.run_engine(gen)
+        names = ("py3compile", "py3clean", "dpkg", "dpkg-query")
+        before = {}
+        for name in names:
+            pub = self.prefix / "bin" / name
+            self.assertTrue(pub.is_file(), name)
+            self.assertFalse(pub.is_symlink(), name)
+            st = pub.stat()
+            before[name] = (st.st_ino, st.st_mtime_ns)
+        self.run_engine(gen, "--upgrade-from", str(gen))
+        for name in names:
+            pub = self.prefix / "bin" / name
+            st = pub.stat()
+            self.assertEqual((st.st_ino, st.st_mtime_ns), before[name],
+                             f"shim reescrito: {name}")
+            self.assertIn(f"termux-nix maint compat shim: {name}",
+                          pub.read_text())

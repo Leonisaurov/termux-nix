@@ -1,0 +1,3 @@
+BAD_SIGNATURE_RC=1
+termux-nix-bootstrap: la firma del manifiesto NO es válida
+DEST_CREATED=no

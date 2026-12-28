@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests de nix-bootstrap-init y termux-nix con herramientas nix simuladas."""
+import fcntl
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -329,6 +331,59 @@ class SwitchTests(ScriptTest):
         self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
         self.assertFalse((self.nix_root / "var/lib/termux-nix/switch.journal").exists())
 
+    def test_install_self_fallo_cp_conserva_script_vivo(self):
+        live = self.nix_root / "bin" / "termux-nix"
+        live.parent.mkdir(parents=True, exist_ok=True)
+        live.write_text("OLD-LIVE\n")
+        live.chmod(0o755)
+        real_cp = shutil.which("cp")
+        fake_cp = self.fakebin / "cp"
+        fake_cp.write_text(
+            "#!/bin/sh\n"
+            "last=''\n"
+            "for a in \"$@\"; do last=$a; done\n"
+            "case \"$last\" in *termux-nix.tmp.*) exit 1 ;; esac\n"
+            f"exec \"{real_cp}\" \"$@\"\n")
+        fake_cp.chmod(0o755)
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "nix",
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no se pudo preparar", result.stderr)
+        self.assertEqual(live.read_text(), "OLD-LIVE\n")
+        self.assertFalse(list((self.nix_root / "bin").glob(
+            "termux-nix.tmp.*")))
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+        self.assertFalse((self.nix_root / "var/lib/termux-nix/manager").exists())
+
+    def test_switch_to_apt_completa_restauracion_interrumpida(self):
+        # Corte tras restaurar pkg pero antes de manager=apt/borrar journal:
+        # pkg ya es el original, manager sigue en nix y el journal existe.
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        state = self.nix_root / "var/lib/termux-nix"
+        self.pkg.write_text(ORIGINAL_PKG)
+        self.pkg.chmod(0o700)
+        (state / "manager").write_text("nix\n")
+        self.assertTrue((state / "switch.journal").is_file())
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "apt")
+        self.assertIn("se completa la vuelta a APT", result.stderr)
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+        self.assertFalse((state / "switch.journal").exists())
+        self.assertEqual((state / "manager").read_text().strip(), "apt")
+
+    def test_switch_to_nix_completa_restauracion_interrumpida(self):
+        # Estado interrumpido con manager=nix+journal pero pkg ya restaurado:
+        # switch --to nix no debe devolver "ya está activo"; reinstala el shim.
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        state = self.nix_root / "var/lib/termux-nix"
+        self.pkg.write_text(ORIGINAL_PKG)
+        self.pkg.chmod(0o700)
+        (state / "manager").write_text("nix\n")
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.assertNotIn("ya está activo", result.stderr)
+        self.assertIn('exec "$TN" pkg', self.pkg.read_text())
+        self.assertEqual((state / "manager").read_text().strip(), "nix")
+        self.assertTrue((state / "switch.journal").is_file())
+
     def test_status_reports_shim(self):
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
         result = self.run_script(TERMUX_NIX, "status")
@@ -385,6 +440,24 @@ class PkgFrontendTests(PkgFrontendBase):
         self.assertIn("lock obsoleto", result.stderr)
         self.assertFalse(lock.exists())
 
+    def test_empty_pid_dir_lock_is_recovered(self):
+        # Directorio-lock sin pid (o con pid vacío) por corte entre mkdir y
+        # la escritura del pid: se reclama con rename tras intentos acotados.
+        state = self.nix_root / "var" / "lib" / "termux-nix"
+        env = {**self.env, "TERMUX_NIX_LOCK_MODE": "dir"}
+        for empty_pid in (False, True):
+            lock = state / "lock"
+            lock.mkdir(parents=True)
+            if empty_pid:
+                (lock / "pid").write_text("")
+            result = subprocess.run(
+                ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("lock sin dueño", result.stderr)
+            self.assertFalse(lock.exists())
+
     def test_live_dir_lock_still_blocks(self):
         # El fallback no puede convertirse en "ignorar el lock": un dueño vivo
         # (este mismo proceso) debe bloquear la operación.
@@ -409,6 +482,139 @@ class PkgFrontendTests(PkgFrontendBase):
             except subprocess.TimeoutExpired:
                 proc.kill()
 
+
+    def test_dir_mode_holds_profile_lock_when_flock_available(self):
+        # TERMUX_NIX_LOCK_MODE=dir solo sustituye el lock de estado: el lock
+        # del perfil ($PROFILE.lock) se toma igualmente con flock para seguir
+        # coordinado con `nix profile`/el hook.
+        lib = self.base / "lib.sh"
+        src = TERMUX_NIX.read_text().replace('\nmain "$@"\n', "\n")
+        lib.write_text(src)
+        marker = self.base / "locked"
+        env = {**self.env, "TERMUX_NIX_LOCK_MODE": "dir"}
+        proc = subprocess.Popen(
+            ["bash", "-c",
+             f'source "{lib}"; lock_acquire; : > "{marker}"; sleep 30'],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not marker.exists():
+                if proc.poll() is not None:
+                    self.fail(f"lock_acquire falló en modo dir (rc={proc.returncode})")
+                if time.monotonic() > deadline:
+                    self.fail("lock_acquire no completó en modo dir")
+                time.sleep(0.05)
+            state = self.nix_root / "var" / "lib" / "termux-nix"
+            self.assertTrue((state / "lock").is_dir())
+            profile_lock = Path(str(self.profile) + ".lock")
+            self.assertTrue(profile_lock.is_file())
+            held = subprocess.run(
+                ["flock", "-n", str(profile_lock), "true"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(
+                held.returncode, 0,
+                "modo dir no retuvo $PROFILE.lock con flock")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+    def _path_without_flock(self):
+        bin_dir = self.base / "noflock-bin"
+        bin_dir.mkdir()
+        for src_dir in ("/usr/bin", "/bin"):
+            p = Path(src_dir)
+            if not p.is_dir():
+                continue
+            for entry in p.iterdir():
+                if entry.name == "flock":
+                    continue
+                dst = bin_dir / entry.name
+                if dst.exists() or dst.is_symlink():
+                    continue
+                try:
+                    dst.symlink_to(entry)
+                except OSError:
+                    pass
+        return str(bin_dir)
+
+    def test_dir_mode_without_flock_refuses_profile_mutation(self):
+        # Backend legado sin flock: una operación que muta $PROFILE no puede
+        # seguir con el directorio-lock reclamando TERMUX_NIX_PROFILE_LOCKED=1.
+        env = {
+            **self.env,
+            "TERMUX_NIX_LOCK_MODE": "dir",
+            "PATH": f"{self.fakebin}:{self._path_without_flock()}",
+        }
+        result = subprocess.run(
+            ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0,
+                            "pkg install sin flock debió fallar cerrado")
+        self.assertIn("falta flock", result.stderr)
+        self.assertNotIn("nix-env install", self.log_text())
+        state = self.nix_root / "var" / "lib" / "termux-nix"
+        self.assertFalse((state / "lock").exists())
+
+    def test_refuses_pkg_while_bootstrap_tx_pending(self):
+        tx = self.prefix.parent / f".{self.prefix.name}.bootstrap-tx"
+        for phase in ("prepared", "exchanging", "exchanged", "swapped",
+                      "reverting", "restore_failed"):
+            with self.subTest(phase=phase):
+                tx.write_text(f"tx_version=1\nphase={phase}\n")
+                before = self.log_text()
+                result = subprocess.run(
+                    ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+                    env=self.env, capture_output=True, text=True, check=False)
+                self.assertNotEqual(result.returncode, 0,
+                                    f"pkg no debe operar con tx {phase}")
+                self.assertIn("bootstrap transaction in progress",
+                              result.stderr)
+                self.assertEqual(self.log_text(), before,
+                                 f"se invocó nix con tx {phase}")
+        # Un tx sin fase legible también bloquea (fail-closed).
+        tx.write_text("tx_version=1\n")
+        result = subprocess.run(
+            ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+            env=self.env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("bootstrap transaction in progress", result.stderr)
+
+    def test_refuses_pkg_while_bootstrap_ext_lock_held(self):
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            env = {**self.env, "TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT": "1"}
+            before = self.log_text()
+            t0 = time.monotonic()
+            result = subprocess.run(
+                ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+                env=env, capture_output=True, text=True, check=False)
+            elapsed = time.monotonic() - t0
+            self.assertNotEqual(result.returncode, 0,
+                                "pkg debe fallar con lock externo retenido")
+            self.assertIn("operando sobre el bootstrap", result.stderr)
+            self.assertLess(elapsed, 15,
+                            "timeout corto no respetado con lock externo")
+            self.assertEqual(self.log_text(), before,
+                             "se invocó nix con el lock externo retenido")
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
+    def test_allows_pkg_with_terminal_bootstrap_tx_phases(self):
+        tx = self.prefix.parent / f".{self.prefix.name}.bootstrap-tx"
+        for phase in ("committed", "rolled-back", "recovered", "restored"):
+            with self.subTest(phase=phase):
+                tx.write_text(f"tx_version=1\nphase={phase}\n")
+                self.run_script(TERMUX_NIX, "pkg", "install", "hello")
 
     def test_install_resolves_catalog_and_lists(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
@@ -507,6 +713,20 @@ class PkgTransactionTests(PkgFrontendBase):
         self.assertEqual(os.path.basename(os.readlink(self.profile)),
                          "default-1-link")
 
+    def test_cmd_activate_incoherente_con_activation_current_muere(self):
+        gen2 = self.nix_root / "store" / "generation-2"
+        (gen2 / "bin").mkdir(parents=True)
+        link2 = self.profile.parent / "default-2-link"
+        link2.symlink_to(gen2)
+        self.profile.unlink()
+        self.profile.symlink_to("default-2-link")
+        before = self.current.read_text()
+        result = self.run_script(TERMUX_NIX, "activate", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("incoherente", result.stderr)
+        self.assertIn("--generation", result.stderr)
+        self.assertEqual(self.current.read_text(), before)
+
     def journal_text(self):
         return (self.nix_root / "var/lib/termux-nix/activation.tsv").read_text()
 
@@ -601,7 +821,6 @@ class BootstrapTests(ScriptTest):
         artifact = self._cache(profile_path)
         self.run_script(BOOTSTRAP, "--cache", str(artifact),
                         "--termux-nix", str(TERMUX_NIX))
-
         conf = (self.nix_root / "etc" / "nix.conf").read_text()
         self.assertIn("substituters = file://" + str(artifact / "cache"), conf)
         self.assertIn("trusted-public-keys = termux-test:AAAA", conf)
@@ -613,6 +832,25 @@ class BootstrapTests(ScriptTest):
         self.assertTrue((self.nix_root / "bin" / "termux-nix").is_file())
         self.assertTrue((self.nix_root / "etc" / "catalog.tsv").is_file())
         self.assertTrue((self.nix_root / "var/lib/termux-nix/bootstrap.state").is_file())
+
+    def test_init_blocks_when_profile_lock_held(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        lock_path = Path(str(self.profile) + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lock_path, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            env = {**self.env, "TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT": "1"}
+            result = subprocess.run(
+                ["bash", str(BOOTSTRAP), "--cache", str(artifact)],
+                env=env, capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("operando sobre el perfil", result.stderr)
+            self.assertNotIn("nix-env", self.log_text())
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
 
     def test_init_is_idempotent_for_config(self):
         artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment")
@@ -680,6 +918,174 @@ class BootstrapTests(ScriptTest):
         result = self.run_script(BOOTSTRAP, "--cache", str(cache), "--no-profile", check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("falta la clave pública", result.stderr)
+
+    def test_rollback_restores_owned_files_when_unchanged(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        catalog = self.base / "catalog.tsv"
+        catalog.write_text("nuevo\t1.0\t/data/data/com.termux/files/usr/nix/store/new-cat\n")
+        (self.nix_root / "etc").mkdir(parents=True)
+        (self.nix_root / "bin").mkdir(parents=True)
+        old_catalog = "viejo\t0.9\t/data/data/com.termux/files/usr/nix/store/old-cat\n"
+        old_script = "#!/bin/sh\necho gestor-anterior\n"
+        (self.nix_root / "etc" / "catalog.tsv").write_text(old_catalog)
+        (self.nix_root / "bin" / "termux-nix").write_text(old_script)
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+                        "--catalog", str(catalog), "--termux-nix", str(TERMUX_NIX),
+                        "--no-profile")
+        self.assertEqual((self.nix_root / "etc" / "catalog.tsv").read_text(),
+                         catalog.read_text())
+        self.assertNotEqual((self.nix_root / "bin" / "termux-nix").read_text(),
+                            old_script)
+        self.assertTrue((self.nix_root / "bin" / "termux-nix-activate").exists())
+        journal = self.nix_root / "var" / "lib" / "termux-nix" / "bootstrap.journal"
+        self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+        text = journal.read_text()
+        self.assertIn("owned_catalog_path=", text)
+        self.assertIn("owned_bin_termux_nix_backup=", text)
+        self.assertIn("owned_bin_termux_nix_intended_sha256=", text)
+
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertEqual((self.nix_root / "etc" / "catalog.tsv").read_text(),
+                         old_catalog)
+        self.assertEqual((self.nix_root / "bin" / "termux-nix").read_text(),
+                         old_script)
+        self.assertFalse((self.nix_root / "bin" / "termux-nix-activate").exists())
+        self.assertFalse(journal.exists())
+
+    def test_rollback_preserves_unrelated_config_and_user_edits(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        home = self.base / "home"
+        home.mkdir()
+        etc = self.nix_root / "etc"
+        etc.mkdir(parents=True)
+        (etc / "nix.conf").write_text("config usuario\n")
+        (etc / "extra.conf").write_text("extra usuario\n")
+        sysdir = self.prefix / "etc" / "nix"
+        sysdir.mkdir(parents=True)
+        (sysdir / "nix.conf").write_text("sys usuario\n")
+        (sysdir / "extra-sys.conf").write_text("extra sys\n")
+        (self.nix_root / "bin").mkdir()
+        (self.nix_root / "bin" / "user-tool").write_text("user tool\n")
+
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+                        "--termux-nix", str(TERMUX_NIX), "--force", "--no-profile")
+        self.assertNotEqual((etc / "nix.conf").read_text(), "config usuario\n")
+        self.assertNotEqual((sysdir / "nix.conf").read_text(), "sys usuario\n")
+        self.assertEqual((etc / "extra.conf").read_text(), "extra usuario\n")
+        self.assertEqual((sysdir / "extra-sys.conf").read_text(), "extra sys\n")
+        self.assertEqual((self.nix_root / "bin" / "user-tool").read_text(),
+                         "user tool\n")
+
+        # Cambios del usuario posteriores al bootstrap en ficheros gestionados
+        # y ficheros ajenos: el rollback no debe pisarlos ni borrarlos.
+        (etc / "nix.conf").write_text("edit usuario posterior\n")
+        (etc / "catalog.tsv").write_text("edicion usuario catalogo\n")
+        (self.nix_root / "bin" / "termux-nix").write_text("edicion usuario gestor\n")
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertEqual((etc / "nix.conf").read_text(),
+                         "edit usuario posterior\n")
+        self.assertEqual((etc / "catalog.tsv").read_text(),
+                         "edicion usuario catalogo\n")
+        self.assertEqual((self.nix_root / "bin" / "termux-nix").read_text(),
+                         "edicion usuario gestor\n")
+        self.assertEqual((etc / "extra.conf").read_text(), "extra usuario\n")
+        self.assertEqual((sysdir / "extra-sys.conf").read_text(), "extra sys\n")
+        self.assertEqual((sysdir / "nix.conf").read_text(), "sys usuario\n")
+        self.assertEqual((self.nix_root / "bin" / "user-tool").read_text(),
+                         "user tool\n")
+        self.assertTrue(sysdir.is_dir())
+
+    def test_managed_target_symlink_is_not_replaced(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        etc = self.nix_root / "etc"
+        etc.mkdir(parents=True)
+        user_cfg = self.base / "user-nix.conf"
+        user_cfg.write_text("user config\n")
+        (etc / "nix.conf").symlink_to(user_cfg)
+        result = self.run_script(
+            BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+            "--no-profile", "--force", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no se reemplaza", result.stderr)
+        self.assertTrue((etc / "nix.conf").is_symlink())
+        self.assertEqual(user_cfg.read_text(), "user config\n")
+
+    def test_rollback_restores_regular_profile_file(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        self.profile.parent.mkdir(parents=True)
+        self.profile.write_text("perfil legado\n")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.assertTrue(self.profile.is_symlink())
+        self.assertTrue((self.profile.parent / "default-1-link").is_symlink())
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertFalse(self.profile.is_symlink())
+        self.assertEqual(self.profile.read_text(), "perfil legado\n")
+        self.assertFalse((self.profile.parent / "default-1-link").exists())
+
+    def test_rollback_owns_home_profile_link(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        home = self.base / "home"
+        home.mkdir()
+        link = home / ".nix-profile"
+        link.symlink_to(self.base / "perfil-personal")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.assertEqual(link.readlink(), self.profile)
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.readlink(), self.base / "perfil-personal")
+
+
+class BootstrapInitSymlinkTests(ScriptTest):
+    def init_library(self):
+        text = BOOTSTRAP.read_text(encoding="utf-8")
+        cut = text.index("\nmain() {")
+        lib = self.base / "init-lib.sh"
+        lib.write_text(text[:cut] + "\n", encoding="utf-8")
+        return lib
+
+    def run_lib(self, body, timeout=5):
+        lib = self.init_library()
+        return subprocess.run(
+            ["bash", "-c", f"source '{lib}'\n{body}"],
+            env=self.env, capture_output=True, text=True,
+            timeout=timeout, check=False)
+
+    def test_resolve_path_bounded_cycles_and_limit(self):
+        a = self.base / "a-link"
+        b = self.base / "b-link"
+        a.symlink_to(b.name)
+        b.symlink_to(a.name)
+        r = self.run_lib(f"resolve_path_bounded '{a}'\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+        r = self.run_lib(f"PROFILE='{a}'\nprofile_current_path\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+
+        d = self.base / "d"
+        d.mkdir()
+        target = d / "target"
+        target.mkdir()
+        prev = target
+        chain = self.base / "chain"
+        chain.mkdir()
+        for i in range(41):
+            link = chain / f"l{i}"
+            link.symlink_to(prev.name if prev.parent == chain else str(prev))
+            prev = link
+        r = self.run_lib(f"resolve_path_bounded '{prev}' 40\n")
+        self.assertNotEqual(r.returncode, 0)
+        r = self.run_lib(f"resolve_path_bounded '{chain / 'l39'}' 40\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), str(target))
+        r = self.run_lib(f"PROFILE='{chain / 'l39'}'\nprofile_current_path\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), str(target))
 
 
 if __name__ == "__main__":
