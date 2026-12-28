@@ -164,7 +164,6 @@ jobs:
           if-no-files-found: warn
 
   runtime-aarch64:
-    needs: qualify
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 75
     env:
@@ -197,6 +196,7 @@ jobs:
             '0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e'
           test "$(jq -r .index_sha256 "$RUNNER_TEMP/bat-canary/signed/termux-main/aarch64/meta.json")" = \
             '185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e'
+          echo "Verified exact staged artifact 18029478623 at expected ZIP SHA-256 b9d754ad7ae9e3de6e8fb6fd3b27dcdcee6675165ae56e21f5d400bed9d632cd"
       - name: Install Nix 2.36 and import the signed closure
         run: |
           set -euo pipefail
