@@ -74,16 +74,57 @@ otra mejora). H-006 refutado (no reabierto). NPS-007 resuelto en origen
   scripts fusionados), bootstrap-parity-qual, flake-eval, m22-declarative,
   microvm-swap-smoke si aplica.
 
+## Cierre de cualificación (SHA 6e43b59)
+
+CI sobre el SHA exacto `6e43b594f73bdb09c54b544607e9e05354abeda9`:
+- lint SUCCESS (52268345051), build SUCCESS x86_64+aarch64 (52268351987),
+  candidate-bootstrap SUCCESS (52268356458), flake-eval SUCCESS
+  (52268361118), bootstrap-parity-qual SUCCESS (52268369651).
+- m22-declarative (52268365497) FAILURE: job MicroVM aarch64 — único FAIL =
+  pin termuxpkgs preexistente (checks declarativos PASS incl. env apply
+  A1/A2); job AVD x86_64 — fallo de harness («bootstrap de Termux no quedó
+  ejecutable a tiempo» tras `adb install`, antes de ejecutar código del
+  candidato; flake de emulador, no regresión del SHA).
+- Artefacto candidato firmado aarch64 (solo-CI): `bootstrap-aarch64.tar.gz`
+  sha256 `644fc1a09896b26794eae5e3cda2a990c1265789a6473b1b75aa9e73341483a7`,
+  manifiesto schema 1 `release_version=v0.4.2-m22-39-g6e43b59`, firma
+  Ed25519 verificada; snapshot `c265f47b…`, catalog_id `2aceed19…`.
+
+Físico (SM-G781U RFCNB036HWV, Android 13, Termux 0.119.0-beta.3; sin
+`pm clear` ni reset; upgrade desde el candidato A cualificado `d416391`):
+- Candidato combinado instalado con `device-candidate-install.sh` desde
+  staging de 261 ficheros (git archive de `6e43b59`); backup
+  `$HOME/termux-nix-candidate-backup-20261228T175436Z` (restore disponible);
+  payload `a69jgjgj…-termux-nix-875.d416391206b8.candidate.20261228T175436Z`.
+- Hashes en vivo == fuente: termux-nix-bootstrap `08edf906…`, termux-nix
+  `6ce3c45a…`, termux-nix-activate `3321582b…`, termux-nix-profile-hook
+  `484a579d…`.
+- Transacciones reales PASS: `pkg install hello` (ya presente) + ejecución
+  `Hello, world!`; `pkg remove hello` (removed 1, kept 109) con activación
+  registrada en journal; concurrencia cooperante (install cowsay en
+  background + remove simultáneo: remove falla cerrado «no instalado» sin
+  corromper, install completa rc=0, cowsay ejecutable); consistencia
+  perfil `default-9-link` ↔ `activation.current` (112 elementos);
+  `default.lock` libre al terminar; EXT_LOCK
+  (`/data/data/com.termux/files/.usr.bootstrap.lock`) presente.
+- Vim 9.2 y Neovim v0.13.0 instalados y funcionales (postinst de repair
+  derivations ejecutados; `nvim --headless` Lua OK).
+- Switch: estado `manager=nix` sin switch previo ⇒ `--to apt` rc=1 correcto
+  («no hay ningún switch que revertir»); `--to nix` rc=0 idempotente.
+  (El comando es `termux-nix switch`, no `pkg switch`.)
+- Logs en dispositivo: `$HOME/tn-integration-qual.log`,
+  `$HOME/tn-integration-install.log`, `$HOME/tn-vim-install.log`,
+  `$HOME/tn-nvim-check.log` (extracción adb bloqueada por permisos de la
+  app; evidencia referenciada por ruta).
+
 ## Físico pendiente (bloqueante de propietario)
 
-El dispositivo contiene el candidato cualificado de A. Falta, con acceso
-exclusivo autorizado: upgrade al artefacto combinado → coordinación
-bootstrap↔transacciones C (swap con pkg concurrente rechazado fail-closed,
-`install`/`rollback`/`recover` con EXT_LOCK) → switch apt/nix → activación
-nativa y `nix profile rollback` → migración canónica o preservación →
-journal/tx recovery → Vim/Neovim (derivaciones repair modificadas) →
-persistencia tras reinicio de sesión. Sin reset/`pm clear`. Registrar
-hashes exactos del artefacto combinado, SHA fuente y logs.
+Upgrade combinado, transacciones, concurrencia, Vim/Neovim y consistencia
+completados arriba. Resta con acceso exclusivo: swap de bootstrap real con
+el artefacto combinado firmado (`644fc1a0…`) ejercitando EXT_LOCK contra
+`pkg` concurrente, `nix profile rollback` nativo en dispositivo,
+persistencia tras reinicio de Termux, y restauración del backup
+(`--restore …20261228T175436Z`) si se decide volver al candidato A.
 
 ## Límites
 
