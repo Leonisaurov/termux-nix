@@ -1,0 +1,4 @@
+hello
+LIST_HELLO_RC=0
+/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64
+hello_elements 1 storePaths ['/data/data/com.termux/files/usr/nix/store/f5yblrg454rdwys7317vvjp0yj1kklxl-termux-hello-2.12.3-1-aarch64']

@@ -1,0 +1,16 @@
+PREFIX=/data/data/com.termux/files/usr
+uid=10780(u0_a780) gid=10780(u0_a780) groups=10780(u0_a780),1077(external_storage),3003(inet),9997(everybody),20780(u0_a780_cache),50780(all_a780) context=u:r:untrusted_app_27:s0:c12,c259,c512,c768
+/dev/block/sda37 108G 102G  5.5G  95% /data/user/0
+total 57
+drwx------. 10 u0_a780 u0_a780  3488 Dec 28 02:50 .
+drwxrwx--x.  4 u0_a780 u0_a780  3488 Dec 28 02:50 ..
+drwx------.  2 u0_a780 u0_a780 24576 Dec 28 02:50 bin
+drwx------.  9 u0_a780 u0_a780  3488 Dec 28 02:50 etc
+drwx------. 27 u0_a780 u0_a780  4096 Dec 28 02:50 include
+drwx------.  9 u0_a780 u0_a780  8192 Dec 28 02:50 lib
+drwx------.  8 u0_a780 u0_a780  3488 Dec 28 02:50 libexec
+drwx------. 26 u0_a780 u0_a780  3488 Dec 28 02:50 share
+drwx------.  2 u0_a780 u0_a780  3488 Dec 28 02:50 tmp
+no-nix-prefix
+/data/data/com.termux/files/usr/bin/pkg
+/data/data/com.termux/files/usr/bin/curl

@@ -1,0 +1,6 @@
+SM-G781U
+13
+33
+arm64-v8a
+4096
+Enforcing

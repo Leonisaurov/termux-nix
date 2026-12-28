@@ -681,6 +681,174 @@ class BootstrapTests(ScriptTest):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("falta la clave pública", result.stderr)
 
+    def test_rollback_restores_owned_files_when_unchanged(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        catalog = self.base / "catalog.tsv"
+        catalog.write_text("nuevo\t1.0\t/data/data/com.termux/files/usr/nix/store/new-cat\n")
+        (self.nix_root / "etc").mkdir(parents=True)
+        (self.nix_root / "bin").mkdir(parents=True)
+        old_catalog = "viejo\t0.9\t/data/data/com.termux/files/usr/nix/store/old-cat\n"
+        old_script = "#!/bin/sh\necho gestor-anterior\n"
+        (self.nix_root / "etc" / "catalog.tsv").write_text(old_catalog)
+        (self.nix_root / "bin" / "termux-nix").write_text(old_script)
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+                        "--catalog", str(catalog), "--termux-nix", str(TERMUX_NIX),
+                        "--no-profile")
+        self.assertEqual((self.nix_root / "etc" / "catalog.tsv").read_text(),
+                         catalog.read_text())
+        self.assertNotEqual((self.nix_root / "bin" / "termux-nix").read_text(),
+                            old_script)
+        self.assertTrue((self.nix_root / "bin" / "termux-nix-activate").exists())
+        journal = self.nix_root / "var" / "lib" / "termux-nix" / "bootstrap.journal"
+        self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+        text = journal.read_text()
+        self.assertIn("owned_catalog_path=", text)
+        self.assertIn("owned_bin_termux_nix_backup=", text)
+        self.assertIn("owned_bin_termux_nix_intended_sha256=", text)
+
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertEqual((self.nix_root / "etc" / "catalog.tsv").read_text(),
+                         old_catalog)
+        self.assertEqual((self.nix_root / "bin" / "termux-nix").read_text(),
+                         old_script)
+        self.assertFalse((self.nix_root / "bin" / "termux-nix-activate").exists())
+        self.assertFalse(journal.exists())
+
+    def test_rollback_preserves_unrelated_config_and_user_edits(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        home = self.base / "home"
+        home.mkdir()
+        etc = self.nix_root / "etc"
+        etc.mkdir(parents=True)
+        (etc / "nix.conf").write_text("config usuario\n")
+        (etc / "extra.conf").write_text("extra usuario\n")
+        sysdir = self.prefix / "etc" / "nix"
+        sysdir.mkdir(parents=True)
+        (sysdir / "nix.conf").write_text("sys usuario\n")
+        (sysdir / "extra-sys.conf").write_text("extra sys\n")
+        (self.nix_root / "bin").mkdir()
+        (self.nix_root / "bin" / "user-tool").write_text("user tool\n")
+
+        self.run_script(BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+                        "--termux-nix", str(TERMUX_NIX), "--force", "--no-profile")
+        self.assertNotEqual((etc / "nix.conf").read_text(), "config usuario\n")
+        self.assertNotEqual((sysdir / "nix.conf").read_text(), "sys usuario\n")
+        self.assertEqual((etc / "extra.conf").read_text(), "extra usuario\n")
+        self.assertEqual((sysdir / "extra-sys.conf").read_text(), "extra sys\n")
+        self.assertEqual((self.nix_root / "bin" / "user-tool").read_text(),
+                         "user tool\n")
+
+        # Cambios del usuario posteriores al bootstrap en ficheros gestionados
+        # y ficheros ajenos: el rollback no debe pisarlos ni borrarlos.
+        (etc / "nix.conf").write_text("edit usuario posterior\n")
+        (etc / "catalog.tsv").write_text("edicion usuario catalogo\n")
+        (self.nix_root / "bin" / "termux-nix").write_text("edicion usuario gestor\n")
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertEqual((etc / "nix.conf").read_text(),
+                         "edit usuario posterior\n")
+        self.assertEqual((etc / "catalog.tsv").read_text(),
+                         "edicion usuario catalogo\n")
+        self.assertEqual((self.nix_root / "bin" / "termux-nix").read_text(),
+                         "edicion usuario gestor\n")
+        self.assertEqual((etc / "extra.conf").read_text(), "extra usuario\n")
+        self.assertEqual((sysdir / "extra-sys.conf").read_text(), "extra sys\n")
+        self.assertEqual((sysdir / "nix.conf").read_text(), "sys usuario\n")
+        self.assertEqual((self.nix_root / "bin" / "user-tool").read_text(),
+                         "user tool\n")
+        self.assertTrue(sysdir.is_dir())
+
+    def test_managed_target_symlink_is_not_replaced(self):
+        artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment",
+                               with_env=False)
+        etc = self.nix_root / "etc"
+        etc.mkdir(parents=True)
+        user_cfg = self.base / "user-nix.conf"
+        user_cfg.write_text("user config\n")
+        (etc / "nix.conf").symlink_to(user_cfg)
+        result = self.run_script(
+            BOOTSTRAP, "--cache", str(artifact), "--public-key", "k:AAAA",
+            "--no-profile", "--force", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no se reemplaza", result.stderr)
+        self.assertTrue((etc / "nix.conf").is_symlink())
+        self.assertEqual(user_cfg.read_text(), "user config\n")
+
+    def test_rollback_restores_regular_profile_file(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        self.profile.parent.mkdir(parents=True)
+        self.profile.write_text("perfil legado\n")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.assertTrue(self.profile.is_symlink())
+        self.assertTrue((self.profile.parent / "default-1-link").is_symlink())
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertFalse(self.profile.is_symlink())
+        self.assertEqual(self.profile.read_text(), "perfil legado\n")
+        self.assertFalse((self.profile.parent / "default-1-link").exists())
+
+    def test_rollback_owns_home_profile_link(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        home = self.base / "home"
+        home.mkdir()
+        link = home / ".nix-profile"
+        link.symlink_to(self.base / "perfil-personal")
+        self.run_script(BOOTSTRAP, "--cache", str(artifact))
+        self.assertEqual(link.readlink(), self.profile)
+        self.run_script(BOOTSTRAP, "--rollback")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.readlink(), self.base / "perfil-personal")
+
+
+class BootstrapInitSymlinkTests(ScriptTest):
+    def init_library(self):
+        text = BOOTSTRAP.read_text(encoding="utf-8")
+        cut = text.index("\nmain() {")
+        lib = self.base / "init-lib.sh"
+        lib.write_text(text[:cut] + "\n", encoding="utf-8")
+        return lib
+
+    def run_lib(self, body, timeout=5):
+        lib = self.init_library()
+        return subprocess.run(
+            ["bash", "-c", f"source '{lib}'\n{body}"],
+            env=self.env, capture_output=True, text=True,
+            timeout=timeout, check=False)
+
+    def test_resolve_path_bounded_cycles_and_limit(self):
+        a = self.base / "a-link"
+        b = self.base / "b-link"
+        a.symlink_to(b.name)
+        b.symlink_to(a.name)
+        r = self.run_lib(f"resolve_path_bounded '{a}'\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+        r = self.run_lib(f"PROFILE='{a}'\nprofile_current_path\n")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stdout, "")
+
+        d = self.base / "d"
+        d.mkdir()
+        target = d / "target"
+        target.mkdir()
+        prev = target
+        chain = self.base / "chain"
+        chain.mkdir()
+        for i in range(41):
+            link = chain / f"l{i}"
+            link.symlink_to(prev.name if prev.parent == chain else str(prev))
+            prev = link
+        r = self.run_lib(f"resolve_path_bounded '{prev}' 40\n")
+        self.assertNotEqual(r.returncode, 0)
+        r = self.run_lib(f"resolve_path_bounded '{chain / 'l39'}' 40\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), str(target))
+        r = self.run_lib(f"PROFILE='{chain / 'l39'}'\nprofile_current_path\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), str(target))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,21 @@
+GET SHA256SUMS
+GET bootstrap-aarch64.tar.gz
+GET bootstrap-aarch64.tar.gz.json
+GET bootstrap-aarch64.tar.gz.json.sig
+GET bootstrap-aarch64.tar.gz.sha256
+GET termux-nix-bootstrap
+GET nix-bootstrap-init
+bootstrap-aarch64.tar.gz: OK
+bootstrap-aarch64.tar.gz.json: OK
+bootstrap-aarch64.tar.gz.json.sig: OK
+bootstrap-aarch64.tar.gz.sha256: OK
+termux-nix-bootstrap: OK
+nix-bootstrap-init: OK
+total 70M
+-rw-------. 1 u0_a780 u0_a780  557 Dec 28 02:51 SHA256SUMS
+-rw-------. 1 u0_a780 u0_a780  69M Dec 28 02:51 bootstrap-aarch64.tar.gz
+-rw-------. 1 u0_a780 u0_a780 1.2K Dec 28 02:51 bootstrap-aarch64.tar.gz.json
+-rw-------. 1 u0_a780 u0_a780   64 Dec 28 02:51 bootstrap-aarch64.tar.gz.json.sig
+-rw-------. 1 u0_a780 u0_a780   65 Dec 28 02:51 bootstrap-aarch64.tar.gz.sha256
+-rwx------. 1 u0_a780 u0_a780  33K Dec 28 02:51 nix-bootstrap-init
+-rwx------. 1 u0_a780 u0_a780  80K Dec 28 02:51 termux-nix-bootstrap

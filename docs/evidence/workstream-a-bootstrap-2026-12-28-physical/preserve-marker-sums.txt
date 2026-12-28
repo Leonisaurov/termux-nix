@@ -1,0 +1,3 @@
+359cf6ac301e7cc6f12e366bf298f7a24fa86ac8b81b46ec6f7072e684fc12c5  /data/data/com.termux/files/home/preserve-home-marker.txt
+5477b6cb54b24334e938ed6aaa910bf7d04c1882843547b394a74065248cd679  /data/data/com.termux/files/home/.config/termux-nix-test/preserve.txt
+a25f58935bebc48bc174e959ebcfc683a6801999d2f48d058dfb02dcaa95fa97  /data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt

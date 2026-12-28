@@ -62,6 +62,122 @@ en Termux Runtime; en Android real es independiente). Termux oficial no permite
 automatizar la sesión failsafe, así que el swap corre desde una sesión normal
 con el prefijo anterior conservado y `rescue-swap` como red de seguridad.
 
+## Contrato de autenticación, frescura y recuperación (endurecimiento)
+
+Contrato explícito implementado en `scripts/termux-nix-bootstrap` y
+`scripts/nix-bootstrap-init` (sin cambiar la distribución pública):
+
+- **Autenticación (SEC-001/SEC-002/SEC-004).** Las URLs exigen siempre
+  `--manifest` firmado con la clave Ed25519 de producción embarcada
+  (`keys/catalog-metadata.pub.pem`) y `--sha256` se comprueba si se aporta. Un
+  artefacto local también exige manifiesto firmado por defecto; el flujo de
+  desarrollo debe declarar `--development-policy` (y `--dev-pubkey FILE` para
+  firmas de prueba), que nunca se aplica a URLs. El manifiesto se valida como
+  JSON estricto (sin claves duplicadas/NaN, ≤1 MiB) con esquema versionado
+  (`schema_version` ausente = legacy 0, o 1): claves permitidas, nombre
+  `*.tar.gz` seguro, sha256 de 64 hex minúsculas, tamaño positivo, arquitectura
+  del host, `created_at` ISO-8601 y `release_version` semántica; los manifiestos
+  históricos siguen siendo válidos. La descarga del manifiesto precede a la del
+  artefacto; el artefacto se copia a un temporal privado y su hash se revalida
+  tras extraer. La procedencia (manifiesto, firma y hashes) queda dentro del
+  prefijo (`nix/var/lib/termux-nix/bootstrap-provenance.tsv`,
+  `bootstrap-artifact.json[.sig]`) y en `$DEST.provenance`/`$DEST.sha256`, y se
+  revalida antes de `install`; `install` exige `--development-policy` si el
+  prefijo preparado es de desarrollo. No se deja un `$DEST` parcial si falla la
+  confirmación de la procedencia.
+
+- **Frescura/downgrade (SEC-003).** Si hay una instalación activa, se compara
+  el manifiesto candidato con el instalado por `sha256` (mismo artefacto),
+  `release_version` y `created_at`; un candidato más antiguo o sin orden
+  verificable se rechaza salvo `--allow-downgrade` explícito. La procedencia de
+  desarrollo omite la frescura con aviso y queda registrada como
+  `development-unverified`.
+
+- **Transacción y recuperación (REL-001/REL-002).** La transacción persiste en
+  `$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap-tx` (modo 600), fuera
+  de ambos prefijos, con fases `preparing/exchanging/exchanged/swapped/
+  committed/restored/restore_failed/recovered/rolled-back`; el journal del
+  swap y `rescue-swap` siguen en `$PREFIX/nix/var/lib/termux-nix`. `recover`
+  y `rollback` son idempotentes y una restauración fallida conserva la
+  transacción, el journal y los directorios para reintentar sin dejar el
+  prefijo nuevo a medias. `restore_tx_paths` compensa movimientos parciales y
+  distingue árboles nuevos/antiguos por la marca txid. El journal de
+  `nix-bootstrap-init` registra propiedad write-ahead (`owned_*`) de cada
+  fichero gestionado (config, scripts, catálogo, perfil y `~/.nix-profile`):
+  hash previsto, backup y hash del original. El rollback solo restaura o
+  elimina ficheros que siguen siendo los escritos por el bootstrap; conserva
+  ediciones del usuario, ficheros ajenos en directorios compartidos y no hace
+  `rm -rf` de configuración. Las escrituras de config/scripts/perfil usan
+  temporal + `mv` atómico y verificación de hash.
+
+- **Recursos y resolución de enlaces (PERF-003/TN-003/PERF-006/GEN-003).**
+  `prepare` valida el gzip (`gzip -t`) y admite el tamaño extraído del
+  manifiesto (`uncompressed_size`, calculado con `gzip -l`/reintento
+  `gzip -dc | wc -c` si falta o hay wrap de 4 GiB); la admisión de espacio
+  incluye copia temporal si comparte sistema de archivos, 5 % de sobrecarga y
+  reserva fija. `check_links` recorre el árbol en una sola pasada `find` con
+  patrones `-lname` deduplicados. La resolución de rutas usa
+  `resolve_path_bounded` con máximo 40 saltos y fallo determinista en ciclos o
+  cadenas excesivas; `profile_current_path` de `nix-bootstrap-init` usa la
+  misma cota.
+
+- **Regresión.** `tests/test_bootstrap_prefix.py` cubre manifiestos firmados,
+  metadatos inválidos, compatibilidad histórica, políticas de desarrollo,
+  frescura/downgrade, admisión de espacio, gzip corrupto, límites de symlinks,
+  instalación/rollback normales, recuperación fallida e idempotente y
+  preservación de datos; `tests/test_bootstrap_switch.py` cubre propiedad,
+  backups, ediciones del usuario, ficheros ajenos, perfil regular y symlinks
+  acotados en `nix-bootstrap-init`.
+
+## Contrato de manifiesto para Workstream F
+
+`scripts/build-bootstrap.sh` emite `schema_version: 1` y
+`scripts/termux-nix-bootstrap` lo valida antes de consumir el artefacto.
+Cualquier flujo de distribución, actualización o publicación (Workstream F)
+debe preservar este contrato:
+
+- **Ficheros y firma.** El manifiesto `<artefacto>.json` se firma como
+  `<artefacto>.json.sig` con Ed25519 sobre los bytes exactos del JSON, usando
+  `TERMUX_CATALOG_METADATA_KEY` (solo CI). La clave pública de producción es
+  `keys/catalog-metadata.pub.pem` / `CATALOG_METADATA_PUB` embarcada; no se
+  acepta una firma o clave de desarrollo en el flujo normal. El manifiesto
+  debe corresponder al artefacto y al `.sha256` publicación tras publicación;
+  nunca se reutiliza un manifiesto firmado con bytes distintos.
+- **Esquema y claves.** JSON UTF-8 estricto (sin claves duplicadas, `NaN` ni
+  infinitos; máximo 1 MiB), objeto raíz y solo claves permitidas:
+  `schema_version` (ausente = legacy 0, o 1), `artifact`, `sha256`, `size`,
+  `arch`, `generation`, `store_dir`, `substituter`, `public_key`,
+  `own_packages`, `created_at`, `release_version` y `uncompressed_size`
+  opcional. `build-bootstrap.sh` emite todas las claves de schema 1 excepto
+  `uncompressed_size` cuando no es calculable.
+- **Valores.** `artifact` es un basename seguro `*.tar.gz` sin `/`, `\` ni
+  `..`; `sha256` son 64 hex minúsculas que coinciden con el artefacto y su
+  `.sha256`; `size` es el tamaño real del artefacto; `arch` coincide con el
+  host; `store_dir` es
+  `/data/data/com.termux/files/usr/nix/store`; `substituter` es la URL pública
+  de la cache de esa arquitectura y `public_key` la clave de cache declarada;
+  `own_packages` es una lista de objetos exactos
+  `{name, version, store_path}`; `created_at` es ISO-8601 UTC parseable;
+  `release_version` tiene forma semántica (`v?X.Y...`); `uncompressed_size`
+  es entero `0..10^15` y, si existe, debe coincidir con el tamaño extraído.
+  Añadir claves o cambiar su semántica exige subir `schema_version` y
+  actualizar el validador antes de emitirlas.
+- **Autenticación y frescura.** El manifiesto firmado se obtiene/verifica
+  antes del artefacto (máximo 1 MiB); el artefacto remoto se copia a un
+  temporal privado, se revalida su hash y se guarda procedencia (manifiesto,
+  firma y hashes) dentro del prefijo y en sidecars. `install` revalida firma,
+  esquema, procedencia y frescura. Un candidato más antiguo o sin
+  `release_version`/`created_at` verificables frente a la instalación activa
+  se rechaza salvo `--allow-downgrade`; el mismo `sha256` se acepta como
+  `same`. Workstream F no debe eliminar esos campos, reordenar/reescribir el
+  JSON después de firmar ni publicar manifiestos sin firma o con el
+  artefacto alterado.
+- **Compatibilidad.** Los manifiestos históricos sin `schema_version` (por
+  ejemplo los firmados `v0.4.0-m22-rc2`/`rc3`) deben seguir verificando y
+  parseándose como legacy 0; un candidato schema 1 con orden verificable se
+  clasifica como `upgrade` frente a ellos. Las publicaciones candidatas y los
+  artefactos de calificación no deben tocar releases estables ni `latest`.
+
 ## Uso (laboratorio)
 
 1. Descargar el artefacto de cache (`cache/`, `public.key`, `bootstrap.env`,

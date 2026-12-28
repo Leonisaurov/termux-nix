@@ -31,7 +31,7 @@ for c in /system/bin/mv /system/bin/xbin/mv /system/bin/linker64 /system/bin/sh;
 done
 
 # Prefijo sintético (estructura bootstrap, binarios /system/bin/sh).
-rm -rf "$DEST" "$DEST.sha256"
+rm -rf "$DEST" "$DEST.sha256" "$DEST.provenance"
 mkdir -p "$DEST/bin" "$DEST/nix/bin" "$DEST/nix/etc" \
     "$DEST/nix/store/00000000000000000000000000000000-nix-2.36.0/bin" \
     "$DEST/nix/var/nix/db" "$DEST/nix/var/nix/profiles"
@@ -74,6 +74,40 @@ done
 : > "$DEST/nix/var/nix/db/db.sqlite"
 : > "$DEST/nix/var/nix/profiles/default"
 printf 'sandbox = false\n' > "$DEST/nix/etc/nix.conf"
+# Procedencia de desarrollo coherente con el fixture sintético (no se
+# ejecutó prepare, pero install revalida la procedencia antes del swap).
+state="$DEST/nix/var/lib/termux-nix"
+mkdir -p "$state"
+chmod 700 "$state"
+sha0=$(printf '%064d' 0)
+arch=$(uname -m)
+cat > "$state/bootstrap-artifact.json" <<EOF
+{
+  "arch": "$arch",
+  "artifact": "bootstrap-$arch.tar.gz",
+  "sha256": "$sha0",
+  "size": 1
+}
+EOF
+msha=$(sha256sum "$state/bootstrap-artifact.json" | awk '{print $1}')
+{
+    printf 'provenance_version=1\n'
+    printf 'auth_policy=development\n'
+    printf 'artifact=bootstrap-%s.tar.gz\n' "$arch"
+    printf 'artifact_sha256=%s\n' "$sha0"
+    printf 'artifact_size=1\n'
+    printf 'manifest_sha256=%s\n' "$msha"
+    printf 'signature_sha256=\n'
+    printf 'manifest_schema=0\n'
+    printf 'generation=\n'
+    printf 'created_at=\n'
+    printf 'release_version=\n'
+    printf 'freshness=development-unverified\n'
+} > "$state/bootstrap-provenance.tsv"
+chmod 600 "$state/bootstrap-provenance.tsv"
+cp "$state/bootstrap-provenance.tsv" "$DEST.provenance"
+printf '%s\n' "$sha0" > "$DEST.sha256"
+chmod 600 "$DEST.provenance" "$DEST.sha256"
 
 BOOT=/data/data/com.termux/files/usr/bin/termux-nix-bootstrap
 [ -f "$BOOT" ] || { bad "falta $BOOT"; finish; }
@@ -81,7 +115,7 @@ export HOME=/data/data/com.termux/files/home
 mkdir -p "$HOME"
 # TERMUX_NIX_FORCE_MV=1 reproduce el dispositivo sin renameat2/python3.
 if timeout 300 env TERMUX_NIX_FORCE_MV=1 "$PREFIX/bin/bash" "$BOOT" \
-        install --swap --yes --dest "$DEST" > "$HOME/swap-smoke.log" 2>&1; then
+        install --swap --yes --development-policy --dest "$DEST" > "$HOME/swap-smoke.log" 2>&1; then
     ok "bootstrap install --swap (mv portable) rc=0"
 else
     bad "bootstrap install --swap falló"

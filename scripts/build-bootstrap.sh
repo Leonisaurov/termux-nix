@@ -732,15 +732,43 @@ tar --hard-dereference -czf "$OUT.tmp" -C "$(dirname "$PREFIX")" "$(basename "$P
 mv "$OUT.tmp" "$OUT"
 sha=$(sha256sum "$OUT" | cut -d' ' -f1)
 printf '%s\n' "$sha" > "$OUT.sha256"
-python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CONFIG_CACHE_URL" "$public_key" "$WORK/own-paths.tsv" <<'PY'
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+  created_at=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)
+else
+  created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+fi
+release_version=${BOOTSTRAP_RELEASE_VERSION:-}
+if [ -z "$release_version" ]; then
+  candidate=$(git -C "$REPO_ROOT" describe --tags --match 'v[0-9]*' --always 2>/dev/null || true)
+  case "$candidate" in
+    v[0-9]*|[0-9]*)
+      if printf '%s\n' "$candidate" | grep -Eq '^v?[0-9]+(\.[0-9]+)+([-+][A-Za-z0-9.-]+)?$'; then
+        release_version=$candidate
+      fi
+      ;;
+  esac
+  [ -n "$release_version" ] || release_version=0.0.0-dev
+fi
+uncompressed_size=$(gzip -l "$OUT" 2>/dev/null | awk 'NR == 2 { print $2 }')
+case "$uncompressed_size" in
+  ''|*[!0-9]*) uncompressed_size=0 ;;
+esac
+if [ "$uncompressed_size" -lt "$(stat -c %s "$OUT")" ] \
+    || [ "$uncompressed_size" -ge 4294967295 ]; then
+  uncompressed_size=0
+fi
+python3 - "$OUT" "$sha" "$ARCH" "$generation" "$CONFIG_CACHE_URL" "$public_key" \
+  "$WORK/own-paths.tsv" "$created_at" "$release_version" "$uncompressed_size" <<'PY'
 import json, os, sys
 out, sha, arch, generation, cache, key, own_file = sys.argv[1:8]
+created_at, release_version, uncompressed = sys.argv[8:11]
 own = []
 for line in open(own_file):
     parts = line.rstrip("\n").split("\t")
     if len(parts) == 3:
         own.append({"name": parts[0], "version": parts[1], "store_path": parts[2]})
 manifest = {
+    "schema_version": 1,
     "artifact": os.path.basename(out),
     "sha256": sha,
     "size": os.path.getsize(out),
@@ -750,7 +778,11 @@ manifest = {
     "substituter": cache,
     "public_key": key,
     "own_packages": own,
+    "created_at": created_at,
+    "release_version": release_version,
 }
+if int(uncompressed) > 0:
+    manifest["uncompressed_size"] = int(uncompressed)
 with open(out + ".json", "w") as fh:
     json.dump(manifest, fh, indent=2, sort_keys=True)
     fh.write("\n")

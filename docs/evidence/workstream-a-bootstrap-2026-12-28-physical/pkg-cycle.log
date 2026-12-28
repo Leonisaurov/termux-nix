@@ -1,0 +1,23 @@
+PKG_INSTALL_RC=0
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+HELLO_RC=0
+Hello, world!
+PKG_UPGRADE_RC=0
+termux-nix: todo está ya en la versión del catálogo
+elements_before_rollback 110
+hello_present_before True
+PKG_ROLLBACK_RC=0
+switching profile from version 5 to 4
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+elements_after_rollback 109
+hello_present_after False
+HELLO_AFTER_ROLLBACK_RC=127
+/data/data/com.termux/files/usr/bin/bash: line 18: /data/data/com.termux/files/usr/bin/hello: No such file or directory
+PKG_REINSTALL_RC=0
+termux-nix-activate: upgrade registrado en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv (colisiones conservadas: 7)
+Hello, world!
+HELLO_FINAL_RC=0
+elements_final 110
+manifest_sha c4639f293d9137bd6405068fdc856fe160d895640a5ecfb6876f6b44888014ca
+hello_final_present True
+fish_final_present True

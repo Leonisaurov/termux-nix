@@ -1,0 +1,4 @@
+/data/data/com.termux/files/usr/bin/python3
+Python 3.14.11
+lrwxrwxrwx. 1 u0_a780 u0_a780 122 Dec 28 02:14 /data/data/com.termux/files/usr/bin/python3 -> /data/data/com.termux/files/usr/nix/store/s4s04jfinw9ja66mqm9ln2fjmkacf1nm-termux-python-3.14.11-aarch64/bin/python3.14
+lrwxrwxrwx. 1 u0_a780 u0_a780 122 Dec 28 02:14 /data/data/com.termux/files/usr/bin/env -> /data/data/com.termux/files/usr/nix/store/g76fvrsic41dampq49md2hfmd40abv10-termux-coreutils-9.12-1-aarch64/bin/coreutils
