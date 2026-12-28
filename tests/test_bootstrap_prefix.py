@@ -305,6 +305,70 @@ class SignedManifestTests(BootstrapBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "unverified")
 
+    def test_production_signed_historical_manifests(self):
+        if not shutil.which("openssl"):
+            self.skipTest("openssl no disponible")
+        pubkey = ROOT / "keys" / "catalog-metadata.pub.pem"
+        self.assertTrue(pubkey.is_file())
+        for rel in ("rc2", "rc3"):
+            for arch in ("aarch64", "x86_64"):
+                with self.subTest(rel=rel, arch=arch):
+                    base = (ROOT / "docs/evidence/m22/final" /
+                            f"{rel}-bootstrap/bootstrap-{arch}.tar.gz")
+                    manifest = Path(str(base) + ".json")
+                    sig = Path(str(manifest) + ".sig")
+                    self.assertTrue(manifest.is_file())
+                    self.assertTrue(sig.is_file())
+                    r = subprocess.run(
+                        ["openssl", "pkeyutl", "-verify", "-pubin",
+                         "-inkey", str(pubkey), "-rawin", "-in",
+                         str(manifest), "-sigfile", str(sig)],
+                        capture_output=True, text=True, check=False)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    doc = json.loads(manifest.read_text(encoding="utf-8"))
+                    self.assertNotIn("schema_version", doc)
+                    out = self.base / f"{rel}-{arch}.fields"
+                    r = self.run_lib(
+                        f"manifest_parse '{manifest}' '{out}' ''\n"
+                        "printf 'schema=%s\\n' "
+                        "\"$(manifest_field '" + str(out) +
+                        "' schema_version)\"\n"
+                        "printf 'sha=%s\\n' \"$(manifest_field '" +
+                        str(out) + "' sha256)\"\n")
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertIn("schema=0", r.stdout)
+                    self.assertIn(f"sha={doc['sha256']}", r.stdout)
+
+    def test_generated_manifest_contract_accepted(self):
+        # Manifiesto con el conjunto completo de claves que emite
+        # build-bootstrap.sh (schema_version=1) y uncompressed_size.
+        doc = dict(self.doc, uncompressed_size=4096)
+        man = self.base / "generated-contract.json"
+        self.write_manifest(man, doc, self.key)
+        out = self.base / "generated.fields"
+        r = self.run_lib(
+            f"manifest_parse '{man}' '{out}' '{self.arch}'\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        expected = {
+            "schema_version": "1",
+            "artifact": doc["artifact"],
+            "sha256": doc["sha256"],
+            "size": str(doc["size"]),
+            "arch": doc["arch"],
+            "generation": doc["generation"],
+            "store_dir": doc["store_dir"],
+            "substituter": doc["substituter"],
+            "public_key": doc["public_key"],
+            "created_at": doc["created_at"],
+            "release_version": doc["release_version"],
+            "uncompressed_size": "4096",
+        }
+        for key, value in expected.items():
+            r = self.run_lib(
+                f"printf '%s' \"$(manifest_field '{out}' '{key}')\"\n")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, value, key)
+
     def test_explicit_development_policy_contract(self):
         r = self.run_bootstrap(
             "prepare", "--artifact", str(self.artifact),

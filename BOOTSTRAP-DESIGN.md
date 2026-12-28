@@ -129,6 +129,55 @@ Contrato explícito implementado en `scripts/termux-nix-bootstrap` y
   backups, ediciones del usuario, ficheros ajenos, perfil regular y symlinks
   acotados en `nix-bootstrap-init`.
 
+## Contrato de manifiesto para Workstream F
+
+`scripts/build-bootstrap.sh` emite `schema_version: 1` y
+`scripts/termux-nix-bootstrap` lo valida antes de consumir el artefacto.
+Cualquier flujo de distribución, actualización o publicación (Workstream F)
+debe preservar este contrato:
+
+- **Ficheros y firma.** El manifiesto `<artefacto>.json` se firma como
+  `<artefacto>.json.sig` con Ed25519 sobre los bytes exactos del JSON, usando
+  `TERMUX_CATALOG_METADATA_KEY` (solo CI). La clave pública de producción es
+  `keys/catalog-metadata.pub.pem` / `CATALOG_METADATA_PUB` embarcada; no se
+  acepta una firma o clave de desarrollo en el flujo normal. El manifiesto
+  debe corresponder al artefacto y al `.sha256` publicación tras publicación;
+  nunca se reutiliza un manifiesto firmado con bytes distintos.
+- **Esquema y claves.** JSON UTF-8 estricto (sin claves duplicadas, `NaN` ni
+  infinitos; máximo 1 MiB), objeto raíz y solo claves permitidas:
+  `schema_version` (ausente = legacy 0, o 1), `artifact`, `sha256`, `size`,
+  `arch`, `generation`, `store_dir`, `substituter`, `public_key`,
+  `own_packages`, `created_at`, `release_version` y `uncompressed_size`
+  opcional. `build-bootstrap.sh` emite todas las claves de schema 1 excepto
+  `uncompressed_size` cuando no es calculable.
+- **Valores.** `artifact` es un basename seguro `*.tar.gz` sin `/`, `\` ni
+  `..`; `sha256` son 64 hex minúsculas que coinciden con el artefacto y su
+  `.sha256`; `size` es el tamaño real del artefacto; `arch` coincide con el
+  host; `store_dir` es
+  `/data/data/com.termux/files/usr/nix/store`; `substituter` es la URL pública
+  de la cache de esa arquitectura y `public_key` la clave de cache declarada;
+  `own_packages` es una lista de objetos exactos
+  `{name, version, store_path}`; `created_at` es ISO-8601 UTC parseable;
+  `release_version` tiene forma semántica (`v?X.Y...`); `uncompressed_size`
+  es entero `0..10^15` y, si existe, debe coincidir con el tamaño extraído.
+  Añadir claves o cambiar su semántica exige subir `schema_version` y
+  actualizar el validador antes de emitirlas.
+- **Autenticación y frescura.** El manifiesto firmado se obtiene/verifica
+  antes del artefacto (máximo 1 MiB); el artefacto remoto se copia a un
+  temporal privado, se revalida su hash y se guarda procedencia (manifiesto,
+  firma y hashes) dentro del prefijo y en sidecars. `install` revalida firma,
+  esquema, procedencia y frescura. Un candidato más antiguo o sin
+  `release_version`/`created_at` verificables frente a la instalación activa
+  se rechaza salvo `--allow-downgrade`; el mismo `sha256` se acepta como
+  `same`. Workstream F no debe eliminar esos campos, reordenar/reescribir el
+  JSON después de firmar ni publicar manifiestos sin firma o con el
+  artefacto alterado.
+- **Compatibilidad.** Los manifiestos históricos sin `schema_version` (por
+  ejemplo los firmados `v0.4.0-m22-rc2`/`rc3`) deben seguir verificando y
+  parseándose como legacy 0; un candidato schema 1 con orden verificable se
+  clasifica como `upgrade` frente a ellos. Las publicaciones candidatas y los
+  artefactos de calificación no deben tocar releases estables ni `latest`.
+
 ## Uso (laboratorio)
 
 1. Descargar el artefacto de cache (`cache/`, `public.key`, `bootstrap.env`,
