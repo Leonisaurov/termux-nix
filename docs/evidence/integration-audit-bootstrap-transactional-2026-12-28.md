@@ -154,13 +154,32 @@ Con acceso exclusivo vía Termux Bridge (`tx exec`, SM-G781U `RFCNB036HWV`):
 - Logs en dispositivo: `$HOME/tn-swap-combined2.log`,
   `$HOME/tn-rollback-native.log`.
 
+## Físico — revalidación H-001 con parche 0008 corregido (2026-12-28, sesión 3)
+
+- Build CI con la corrección: `52371434897` SUCCESS (aarch64+x86_64).
+  Nuevo artefacto firmado solo-CI: `bootstrap-aarch64.tar.gz` sha256
+  `ad80f5788cf656e7868ce71fed536b2073bd33cd1d50d40c91e420160266399e`,
+  `release_version=v0.4.2-m22-43-g71791f9`, firma Ed25519 verificada
+  (run `52380176895`).
+- Swap firmado en dispositivo PASS (prepare+install --swap rc=0;
+  procedencia activa `ad80f578…`); el `usr-n` previo se conserva en
+  `$HOME/usr-n-prev2-backup-20261228`.
+- **`nix profile rollback` nativo directo PASS:** completa rc=0 sin
+  cuelgue, activa la generación destino vía hook (journal registrado) y
+  `activation.current` == generación real del perfil (CONSISTENT),
+  locks libres. Verificado dos veces (gen 3→2 y 3→2). El primer chequeo
+  de consistencia del script comparaba contra `storePaths` del manifest
+  (criterio erróneo del script de prueba, no del sistema); el criterio
+  correcto (generación real) da CONSISTENT.
+- H-001 queda FIXED con evidencia runtime en dispositivo real con el
+  binario corregido.
+
 ## Físico pendiente (bloqueante de propietario)
 
-Resta tras recompilar el parche 0008 corregido: revalidar `nix profile
-rollback` nativo directo en dispositivo, y —si se decide— restaurar el
+Nada bloqueante: swap firmado, EXT_LOCK, persistencia y rollback nativo
+verificados en físico con el artefacto corregido. Opcional: restaurar el
 backup (`--restore …20261228T175436Z`) o conservar el combinado firmado
-ya instalado. El swap firmado, EXT_LOCK y la persistencia ya están
-verificados arriba.
+ya instalado (estado actual recomendado).
 
 ## Límites
 
@@ -200,13 +219,12 @@ al SHA combinado — el código del candidato no se ejecuta en esa fase.
 
 ## Veredicto de merge-readiness (PR #7)
 
-- **NO listo para merge todavía:** (1) el hallazgo H-001 runtime exige
-  recompilar el parche 0008 corregido (orden flag/lock) y revalidar el
-  rollback nativo en dispositivo — el artefacto firmado actual no lo
-  incluye; (2) el pin termuxpkgs (Workstream F) seguirá en rojo en `main`
-  hasta su corrección. El swap firmado con EXT_LOCK y la persistencia ya
-  están verificados en físico. Tras la recompilación CI, el merge queda
-  sujeto solo a revisión humana y a la aceptación del pin rojo preexistente.
+- **Listo para merge tras revisión humana:** el hallazgo H-001 runtime
+  quedó corregido (parche 0008), recompilado en CI (`52371434897`) y
+  revalidado en dispositivo con el artefacto firmado corregido
+  (`ad80f578…`). Único rojo restante: el pin termuxpkgs preexistente
+  (Workstream F), reproducible en `main` sin cambios — el merge no lo
+  introduce ni lo agrava; requiere aceptación explícita o corrección F.
 - SHA cualificado: `6e43b594f73bdb09c54b544607e9e05354abeda9` (+ evidencia
   documental `6e7616f…`). Programa local: 383 tests focales OK. CI verde
   salvo el pin preexistente.
