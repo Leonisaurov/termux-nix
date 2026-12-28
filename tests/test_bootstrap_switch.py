@@ -329,6 +329,35 @@ class SwitchTests(ScriptTest):
         self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
         self.assertFalse((self.nix_root / "var/lib/termux-nix/switch.journal").exists())
 
+    def test_switch_to_apt_completa_restauracion_interrumpida(self):
+        # Corte tras restaurar pkg pero antes de manager=apt/borrar journal:
+        # pkg ya es el original, manager sigue en nix y el journal existe.
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        state = self.nix_root / "var/lib/termux-nix"
+        self.pkg.write_text(ORIGINAL_PKG)
+        self.pkg.chmod(0o700)
+        (state / "manager").write_text("nix\n")
+        self.assertTrue((state / "switch.journal").is_file())
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "apt")
+        self.assertIn("se completa la vuelta a APT", result.stderr)
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+        self.assertFalse((state / "switch.journal").exists())
+        self.assertEqual((state / "manager").read_text().strip(), "apt")
+
+    def test_switch_to_nix_completa_restauracion_interrumpida(self):
+        # Estado interrumpido con manager=nix+journal pero pkg ya restaurado:
+        # switch --to nix no debe devolver "ya está activo"; reinstala el shim.
+        self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        state = self.nix_root / "var/lib/termux-nix"
+        self.pkg.write_text(ORIGINAL_PKG)
+        self.pkg.chmod(0o700)
+        (state / "manager").write_text("nix\n")
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "nix")
+        self.assertNotIn("ya está activo", result.stderr)
+        self.assertIn('exec "$TN" pkg', self.pkg.read_text())
+        self.assertEqual((state / "manager").read_text().strip(), "nix")
+        self.assertTrue((state / "switch.journal").is_file())
+
     def test_status_reports_shim(self):
         self.run_script(TERMUX_NIX, "switch", "--to", "nix")
         result = self.run_script(TERMUX_NIX, "status")
@@ -384,6 +413,24 @@ class PkgFrontendTests(PkgFrontendBase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("lock obsoleto", result.stderr)
         self.assertFalse(lock.exists())
+
+    def test_empty_pid_dir_lock_is_recovered(self):
+        # Directorio-lock sin pid (o con pid vacío) por corte entre mkdir y
+        # la escritura del pid: se reclama con rename tras intentos acotados.
+        state = self.nix_root / "var" / "lib" / "termux-nix"
+        env = {**self.env, "TERMUX_NIX_LOCK_MODE": "dir"}
+        for empty_pid in (False, True):
+            lock = state / "lock"
+            lock.mkdir(parents=True)
+            if empty_pid:
+                (lock / "pid").write_text("")
+            result = subprocess.run(
+                ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("lock sin dueño", result.stderr)
+            self.assertFalse(lock.exists())
 
     def test_live_dir_lock_still_blocks(self):
         # El fallback no puede convertirse en "ignorar el lock": un dueño vivo

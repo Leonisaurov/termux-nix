@@ -594,6 +594,8 @@ class Ctx(object):
     def rec_sha(self, kind, path, source, sha, backup=b'-'):
         self.rf.write(b(kind) + b'\t' + b(path) + b'\t' + b(source)
                       + b'\t' + b(sha) + b'\t' + b(backup) + b'\n')
+        self.rf.flush()
+        os.fsync(self.rf.fileno())
 
     def is_protected(self, target):
         for p in self.prot:
@@ -2134,6 +2136,43 @@ def mode_rollback_simple(argv):
     return 0
 
 
+def _fsync_dir(path):
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def mode_sanitize_tail(argv):
+    # sanitize-tail journal: elimina la última línea incompleta (sin \n) de
+    # forma durable. Si el journal termina en \n no lo toca.
+    journal = os.fsencode(argv[0])
+    try:
+        with open(journal, 'r+b') as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            if size == 0:
+                return 0
+            f.seek(size - 1)
+            if f.read(1) == b'\n':
+                return 0
+            f.seek(0)
+            data = f.read()
+            f.truncate(data.rfind(b'\n') + 1)
+            f.flush()
+            os.fsync(f.fileno())
+        _fsync_dir(os.path.dirname(journal) or b'.')
+    except OSError:
+        pass
+    return 0
+
+
 def mode_compact(argv):
     # compact journal: conserva el estado final y el historial necesario para
     # un rollback completo (misma semántica que el bucle bash de
@@ -2148,6 +2187,14 @@ def mode_compact(argv):
         content = data.split(b'\n')
         if content and content[-1] == b'':
             content.pop()
+        # Integridad: cualquier línea no vacía que no sea la cabecera debe
+        # tener exactamente 5 campos. Si hay una línea malformada se rechaza
+        # la compactación sin tocar el journal.
+        for line in content:
+            if not line or line == header:
+                continue
+            if line.count(b'\t') != 4:
+                return 1
         lines = len(content)
         if lines < 1 or content[0] != header or lines <= 5000:
             return 0
@@ -2165,11 +2212,11 @@ def mode_compact(argv):
             if line == header or not line:
                 continue
             parts = line.split(b'\t')
-            kind = parts[0] if parts else b''
-            path = parts[1] if len(parts) > 1 else b''
-            source = parts[2] if len(parts) > 2 else b''
-            sha = parts[3] if len(parts) > 3 else b'-'
-            backup = parts[4] if len(parts) > 4 else b'-'
+            kind = parts[0]
+            path = parts[1]
+            source = parts[2]
+            sha = parts[3]
+            backup = parts[4]
             recs[i] = (kind, path, source, sha, backup, line)
             st = info.get(path)
             if st is None:
@@ -2251,7 +2298,10 @@ def mode_compact(argv):
             out.write(header + b'\n')
             for line in out_lines:
                 out.write(line + b'\n')
+            out.flush()
+            os.fsync(out.fileno())
         os.replace(tmp, journal)
+        _fsync_dir(os.path.dirname(journal) or b'.')
         note_s('journal compactado: %d -> %d entradas'
                % (lines, len(out_lines)))
     except OSError:
@@ -2857,7 +2907,9 @@ def main():
     elif mode == 'diff-run':
         mode_diff_run(argv)
     elif mode == 'compact':
-        mode_compact(argv)
+        sys.exit(mode_compact(argv))
+    elif mode == 'sanitize-tail':
+        sys.exit(mode_sanitize_tail(argv))
     elif mode == 'rollback-simple':
         sys.exit(mode_rollback_simple(argv))
     elif mode == 'index-write':
@@ -3513,14 +3565,22 @@ SHIM
             fi
             note "$name previo conservado en $bak"
         fi
-        tmp=$PREFIX/bin/.$name.$$
-        if cp "$TOOL_DIR/$name" "$tmp" 2>/dev/null \
-                && chmod 755 "$tmp" \
-                && mv -Tf "$tmp" "$pub" 2>/dev/null; then
+        # Idempotente: si el shim público ya es idéntico, ejecutable y no es
+        # un symlink, no se reescribe (reescribirlo cambiaba inodo/mtime de
+        # $PREFIX/bin en cada activación).
+        if [ -f "$pub" ] && [ ! -L "$pub" ] && [ -x "$pub" ] \
+                && cmp -s "$TOOL_DIR/$name" "$pub" 2>/dev/null; then
             :
         else
-            rm -f "$tmp" 2>/dev/null || true
-            note "aviso: no se pudo instalar $pub"
+            tmp=$PREFIX/bin/.$name.$$
+            if cp "$TOOL_DIR/$name" "$tmp" 2>/dev/null \
+                    && chmod 755 "$tmp" \
+                    && mv -Tf "$tmp" "$pub" 2>/dev/null; then
+                :
+            else
+                rm -f "$tmp" 2>/dev/null || true
+                note "aviso: no se pudo instalar $pub"
+            fi
         fi
     done
 }
@@ -4553,6 +4613,7 @@ activate() {
 # resto de tipos se conserva íntegro.
 compact_journal() {
     local lines uniq tmp i path path_line rest kind source sha backup
+    local tabs _py jdir
     local ntr_count rec_count kept simple
     local -a content=() paths=()
     local -a keep=() collapse=()
@@ -4581,8 +4642,18 @@ compact_journal() {
     for ((i = 1; i < lines; i++)); do
         [ "${content[$i]}" = "$header" ] && continue
         [ -n "${content[$i]}" ] || continue
-        rec_count=$((rec_count + 1))
         path_line=${content[$i]}
+        # Integridad: cada registro debe tener exactamente 5 campos
+        # (4 tabuladores). Si alguna línea está malformada no se compacta.
+        tabs=0
+        rest=$path_line
+        while [ "${rest#*"$TAB"}" != "$rest" ]; do
+            rest=${rest#*"$TAB"}
+            tabs=$((tabs + 1))
+            [ "$tabs" -le 4 ] || break
+        done
+        [ "$tabs" -eq 4 ] || return 0
+        rec_count=$((rec_count + 1))
         kind=${path_line%%"$TAB"*}
         rest=${path_line#*"$TAB"}
         path=${rest%%"$TAB"*}
@@ -4693,7 +4764,41 @@ compact_journal() {
         fi
     done
     [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
+    _py=${PYTHON3:-}
+    if [ -z "$_py" ]; then
+        _py=$(command -v python3 2>/dev/null || true)
+    fi
+    if [ -n "$_py" ]; then
+        "$_py" -I -B -c 'import os, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY)
+except OSError:
+    raise SystemExit(0)
+try:
+    os.fsync(fd)
+except OSError:
+    pass
+finally:
+    os.close(fd)
+' "$tmp" >/dev/null 2>&1 || true
+    fi
     mv "$tmp" "$JOURNAL"
+    if [ -n "$_py" ]; then
+        jdir=${JOURNAL%/*}
+        [ "$jdir" != "$JOURNAL" ] || jdir=.
+        "$_py" -I -B -c 'import os, sys
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY)
+except OSError:
+    raise SystemExit(0)
+try:
+    os.fsync(fd)
+except OSError:
+    pass
+finally:
+    os.close(fd)
+' "$jdir" >/dev/null 2>&1 || true
+    fi
     note "journal compactado: $lines -> $kept entradas"
 }
 
@@ -4814,6 +4919,76 @@ delta_remove_obsolete_conffile() { # rel (paso 1b compartido fast/fallback)
     else
         note "conffile obsoleto modificado, se conserva: $target"
     fi
+}
+
+# Elimina una última línea incompleta (sin \n) del journal antes de anexar
+# un delta: un corte a mitad de escritura no debe dejar una línea parcial
+# pegada al siguiente registro. Durable (fsync del fichero y su directorio).
+sanitize_journal_tail() { # journal
+    local j=$1
+    [ -f "$j" ] || return 0
+    if [ -n "$PY_HELPER" ]; then
+        "$PYTHON3" -I -B "$PY_HELPER" sanitize-tail "$j" \
+            >/dev/null 2>&1 || true
+        return 0
+    fi
+    local py=${PYTHON3:-}
+    if [ -z "$py" ]; then
+        py=$(command -v python3 2>/dev/null || true)
+    fi
+    if [ -n "$py" ]; then
+        "$py" -I -B -c 'import os, sys
+p = os.fsencode(sys.argv[1])
+try:
+    with open(p, "r+b") as f:
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        if size == 0:
+            raise SystemExit(0)
+        f.seek(size - 1)
+        if f.read(1) == b"\n":
+            raise SystemExit(0)
+        f.seek(0)
+        data = f.read()
+        f.truncate(data.rfind(b"\n") + 1)
+        f.flush()
+        os.fsync(f.fileno())
+    d = os.path.dirname(p) or b"."
+    try:
+        fd = os.open(d, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+except OSError:
+    pass
+' "$j" >/dev/null 2>&1 || true
+        return 0
+    fi
+    # Fallback sin python: detectar última línea sin salto de línea y
+    # reescribir solo las líneas completas.
+    local line='' rc=0 incomplete=0 tmp
+    while true; do
+        IFS= read -r line
+        rc=$?
+        if [ "$rc" -ne 0 ]; then
+            [ -n "$line" ] && incomplete=1
+            break
+        fi
+    done < "$j"
+    [ "$incomplete" -eq 1 ] || return 0
+    tmp=$j.sanitize.$$
+    : > "$tmp" || { rm -f "$tmp" 2>/dev/null || true; return 0; }
+    while true; do
+        IFS= read -r line
+        rc=$?
+        [ "$rc" -eq 0 ] || break
+        printf '%s\n' "$line"
+    done < "$j" > "$tmp"
+    mv -f "$tmp" "$j" 2>/dev/null || { rm -f "$tmp" 2>/dev/null || true; return 0; }
+    return 0
 }
 
 apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal A
@@ -5123,6 +5298,7 @@ apply_delta() { # upgrade Nix→Nix: aplica solo el diff A→B sobre el journal 
     if [ "$DRY_RUN" -eq 1 ]; then
         cat "$delta"
     elif [ "$delta_has_records" -eq 1 ]; then
+        sanitize_journal_tail "$JOURNAL"
         cat "$delta" >> "$JOURNAL"
         fault_point after-journal-append
     fi
@@ -6568,6 +6744,7 @@ try:
                             + b'\t-\t-\n')
                 jf.write(line)
                 jf.flush()
+                os.fsync(jf.fileno())
                 if kind == b'relink':
                     replace_symlink(source, target)
                 else:
