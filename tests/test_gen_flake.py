@@ -251,7 +251,15 @@ class GenFlakeTests(unittest.TestCase):
             "sha256": "0" * 64, "depends": [],
             "description": "libc++", "homepage": "",
         }
-        pkgs = {"neovim": neovim, "luajit": luajit, "libc++": libcxx}
+        spawn = {
+            "pname": "libandroid-spawn", "version": "0.3", "arch": "x86_64",
+            "system": "x86_64-android",
+            "url": "https://example.invalid/spawn.deb",
+            "sha256": "0" * 64, "depends": ["libc++"],
+            "description": "spawn", "homepage": "",
+        }
+        pkgs = {"neovim": neovim, "luajit": luajit, "libc++": libcxx,
+                "libandroid-spawn": spawn}
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             pj = tmp / "packages.json"
@@ -267,9 +275,13 @@ class GenFlakeTests(unittest.TestCase):
             self.assertEqual(rep["preloadPackage"], "luajit")
             self.assertEqual(rep["env"]["VIMRUNTIME"], "share/nvim/runtime")
             self.assertEqual(rep["parserDir"], "share/nvim/runtime/parser")
-            self.assertIn("extraDeps", rep)
-            self.assertIn("libc++", rep["extraDeps"])
-            self.assertIn("data.packages.${name}.meta.repair", flake)
+            # NPS-008: la dependencia de runtime pertenece al proveedor
+            # libandroid-spawn, no a un parche del wrapper de neovim.
+            self.assertNotIn("extraDeps", rep)
+            spawn_meta = data["packages"]["libandroid-spawn"]["meta"]
+            self.assertEqual(spawn_meta["runtimeDeps"], ["libc++"])
+            self.assertIn("runtimeDeps", flake)
+            self.assertIn("orig.meta.repair", flake)
             self.assertIn("preload_lib", flake)
             self.assertIn("repairMeta.env", flake)
             self.assertIn("LUA_CPATH", flake)
@@ -279,6 +291,12 @@ class GenFlakeTests(unittest.TestCase):
             # por $out y ejecuta libexec/nvim/nvim (no el shim upstream).
             self.assertIn("__TERMUX_REPAIR_OUT__/${exec_rel}", flake)
             self.assertIn("__TERMUX_REPAIR_LIBS__", flake)
+            # NPS-014: wrapper aislado; no concatena entorno heredado.
+            self.assertIn(
+                'unset LD_LIBRARY_PATH LD_PRELOAD VIMRUNTIME LUA_PATH '
+                'LUA_CPATH LUA_PATH_5_1 LUA_CPATH_5_1', flake)
+            self.assertNotIn("${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}", flake)
+            self.assertNotIn("${LD_PRELOAD:+:$LD_PRELOAD}", flake)
             # No forzar sustitución de outputs base en evaluación offline:
             # el filtrado de lib/ existentes se hace en repair-runtime.sh.
             self.assertNotIn("builtins.pathExists", flake)
@@ -746,6 +764,88 @@ class GenFlakeTests(unittest.TestCase):
             s2 = json.loads((out / "s2-packages.json").read_text())
             self.assertEqual(s2["packages"]["s2-aspnetcore"]["origin"],
                              "aspnetcore-runtime-10.0")
+
+    def test_nps015_traza_referencia_logica_y_rechaza_entrada_base(self):
+        # Función de traza: un inputDrv inmutable antiguo no coincide con el
+        # drvPath del proveedor lógico seleccionado actualmente.
+        store = "/data/data/com.termux/files/usr/nix/store/"
+        old_drv = store + "9" * 32 + "-termux-dep-0.9-x86_64.drv"
+        new_drv = store + "b" * 32 + "-termux-dep-1.0-x86_64.drv"
+        old_out = store + "a" * 32 + "-termux-dep-0.9-x86_64"
+        content = self.mod.aterm_drv(
+            drv_name="termux-app-1.0-x86_64", system="x86_64-android",
+            out_path=store + "c" * 32 + "-termux-app-1.0-x86_64",
+            out_env=store + "c" * 32 + "-termux-app-1.0-x86_64",
+            input_drvs=[(old_drv, ["out"])], input_srcs=[],
+            args=["-c", "true"])
+        trace = self.mod.trace_logical_references(
+            {"deps": ["dep"], "drvContent": content}, {"dep": new_drv})
+        self.assertFalse(trace["ok"])
+        self.assertIn(old_drv, trace["stale"])
+        self.assertIn(new_drv, trace["missing"])
+        ok_trace = self.mod.trace_logical_references(
+            {"deps": ["dep"], "drvContent": content}, {"dep": old_drv})
+        self.assertTrue(ok_trace["ok"])
+        del old_out
+
+        # Generación con reutilización: la entrada base con inputDrv obsoleto
+        # se omite con diagnóstico explícito, no se conserva como hiddenDrv.
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            base_dir = tmp / "base"
+            self.mod.generate(pj, "x86_64", None, base_dir,
+                              "2026-01-01T00:00:00Z")
+            cpath = base_dir / "catalog.json"
+            cdata = json.loads(cpath.read_text())
+            hello = cdata["packages"]["hello"]
+            stale_drv = (store + "9" * 32 + "-termux-libiconv-0.9-x86_64.drv")
+            hello["drvContent"] = hello["drvContent"].replace(
+                cdata["packages"]["libiconv"]["drvPath"], stale_drv)
+            cpath.write_text(json.dumps(cdata, sort_keys=True,
+                                        separators=(",", ":")) + "\n")
+            base_tar = tmp / "base.tar.gz"
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            empty = tmp / "empty.json"
+            empty.write_text("{}")
+            cat = tmp / "catalog.tsv"
+            cat.write_text(
+                f"hello\t2.12.3-1\t{hello['outPath']}\n"
+                f"libiconv\t1.19.1\t"
+                f"{cdata['packages']['libiconv']['outPath']}\n")
+            out = tmp / "out"
+            report = self.mod.generate(
+                empty, "x86_64", cat, out, "2026-02-02T00:00:00Z",
+                reuse_flake_tar=base_tar)
+            self.assertIn("hello", report["skipped_detail"])
+            self.assertIn("proveedor lógico",
+                          report["skipped_detail"]["hello"])
+            out_cat = json.loads((out / "catalog.json").read_text())
+            self.assertNotIn("hello", out_cat["packages"])
+            self.assertIn("libiconv", out_cat["packages"])
+            self.assertNotIn("hiddenDrvs", out_cat)
+
+    def test_nps006_contrato_builder_s1_declarado(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({"hello": HELLO, "libiconv": LIBICONV}))
+            out = tmp / "flake"
+            self.mod.generate(pj, "x86_64", None, out,
+                              "2026-01-01T00:00:00Z")
+            data = json.loads((out / "catalog.json").read_text())
+            contract = data["s1BuilderContract"]
+            self.assertEqual(contract["schema"], 1)
+            self.assertEqual(contract["stage"], "parity-locked-s1")
+            self.assertFalse(contract["pinned"])
+            self.assertIn("bash", contract["mutablePrefixTools"])
+            self.assertIn("Recipe v4", contract["migration"])
+            flake = (out / "flake.nix").read_text()
+            self.assertIn("s1BuilderContract = data.s1BuilderContract", flake)
 
     def test_reuse_hash_inputs_puede_calcular_solo_raices_sanas(self):
         # Una entrada histórica inconsistente (dependiente de un drv ya

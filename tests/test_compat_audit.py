@@ -533,6 +533,80 @@ class CompatAuditCliTests(unittest.TestCase):
                 self.assertTrue(doc["compatible"], doc["findings"])
                 self.assertEqual(doc["findings"], [])
 
+    def test_and009_rutas_en_banderas_unidas_y_separadas(self):
+        attacks = [
+            ("I-unida", {"args": ["-I/usr/include"]}, "args[0]",
+             "drv-flag-path-outside-allowlist"),
+            ("I-unida-shell", {"args": ["-I/bin/sh"]}, "args[0]",
+             "drv-linux-binary-path"),
+            ("L-unida-store", {
+                "args": ["-L/nix/store/" + "a" * 32 + "-foreign/lib"],
+            }, "args[0]", "drv-foreign-store-ref"),
+            ("isystem-separada", {
+                "args": ["-isystem", "/usr/include"],
+            }, "args[1]", "drv-flag-path-outside-allowlist"),
+            ("L-separada", {"args": ["-L", "/lib"]}, "args[1]",
+             "drv-flag-path-outside-allowlist"),
+            ("sysroot-unida", {
+                "args": ["--sysroot=/nix/store/" + "b" * 32 + "-sys"],
+            }, "args[0]", "drv-foreign-store-ref"),
+            ("sysroot-separada", {
+                "args": ["--sysroot", "/bin/bash"],
+            }, "args[1]", "drv-linux-binary-path"),
+            ("wl-rpath", {
+                "args": ["-Wl,-rpath,/nix/store/" + "c" * 32 + "-lib"],
+            }, "args[0]", "drv-foreign-store-ref"),
+            ("wl-L-unida", {
+                "args": ["-Wl,-L/usr/lib"],
+            }, "args[0]", "drv-flag-path-outside-allowlist"),
+            ("env-joined", {
+                "env": {
+                    "PATH": f"{PREFIX}/bin",
+                    "NIX_CFLAGS_COMPILE": "-I/usr/include -L/bin",
+                },
+            }, "env.NIX_CFLAGS_COMPILE",
+             "drv-flag-path-outside-allowlist"),
+            ("traversal-en-banderas", {
+                "args": ["-I", f"{PREFIX}/include/../../bin"],
+            }, "args[1]", "drv-path-traversal"),
+        ]
+        for name, overrides, field, expected_code in attacks:
+            with self.subTest(name=name):
+                drv = make_drv(**overrides)
+                path = self.write_json(
+                    f"flags/{name}.json", {drv_path(): drv})
+                proc = self.run_cli(
+                    "derivations", "--json", "--arch", "x86_64", str(path))
+                self.assertEqual(proc.returncode, 1, proc.stdout)
+                doc = json.loads(proc.stdout)
+                self.assertFalse(doc["compatible"])
+                self.assertTrue(any(
+                    f["code"] == expected_code and f["field"] == field
+                    for f in doc["findings"]),
+                    (name, doc["findings"]))
+
+    def test_and009_banderas_legitimas_siguen_compatibles(self):
+        drv = make_drv(
+            args=[
+                "-I$PREFIX/include",
+                f"-L{STORE}/{'d' * 32}-lib/lib",
+                "-isystem", f"{PREFIX}/include",
+                f"--sysroot={STORE}/{'e' * 32}-sysroot",
+                "-Wl,-rpath,$ORIGIN/../lib",
+            ],
+            env={
+                "PATH": f"{PREFIX}/bin",
+                "CFLAGS": f"-I{PREFIX}/include -L{STORE}/{'d' * 32}-lib/lib",
+            },
+        )
+        path = self.write_json("flags/ok.json", {drv_path(): drv})
+        proc = self.run_cli(
+            "derivations", "--json", "--arch", "x86_64", str(path))
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        doc = json.loads(proc.stdout)
+        self.assertTrue(doc["compatible"], doc["findings"])
+        self.assertEqual(doc["findings"], [])
+
     def test_entrada_no_utf8_y_json_profundo_fail_closed(self):
         bad = self.tmp / "bad-utf8.json"
         bad.write_bytes(b"\xff\xfe\x00")

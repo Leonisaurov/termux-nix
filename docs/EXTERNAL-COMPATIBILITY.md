@@ -47,6 +47,15 @@ la siguiente:
      builder/args/env, `/system/bin//sh`) siguen siendo compatibles; en
      `outputs`/inputs se exige además `normpath(valor)==valor`;
    - builder dentro de la allowlist documentada abajo;
+   - rutas en banderas de compilador/enlazador (AND-009): se analizan
+     argumentos separados (`-I /path`, `-isystem /path`, `--sysroot /path`),
+     unidos (`-I/path`, `-L/path`) y `--bandera=/path`, incluyendo
+     `-Wl,...`/`-Wp,...` y `-Xlinker`. Las rutas absolutas deben quedar en la
+     allowlist (`$PREFIX`, store configurado, `/system`, `/dev/null` y
+     descriptores estándar de `/dev`); una ruta fuera de ella es
+     `drv-flag-path-outside-allowlist` y un componente `..` es
+     `drv-path-traversal`. `$ORIGIN/../lib` en `-rpath`/`-rpath-link` es
+     relativo de runtime válido y no se confunde con traversal del build;
    - whitelist fail-closed de claves: documento
      `{"derivations", "version"}`; objeto derivación
      `{"name", "system", "builder", "args", "env", "outputs", "inputDrvs",
@@ -87,6 +96,25 @@ la siguiente:
      `rebuild-required`, `special`, glibc explícita (`PT_INTERP`/`DT_NEEDED`),
      `e_machine` distinto si `--arch` aplica y raíces sin ningún ELF/script
      reconocible. **Nunca ejecuta el payload** y no convierte nada a S2.
+   - **Compatibilidad versionada del adaptador S2 (AND-003…008)**: los
+     bindings públicos `s2/packages.json` fijan el sha256 de
+     `scripts/s2-adapt.py` v1
+     (`c3345721066700c2d8ebe4a6341d84f724d37ba059961188ef040fd06758be57`)
+     y permanecen intactos; no se altera ningún check de integridad. La
+     corrección vive en una implementación candidata privada,
+     `scripts/s2-adapt-v2.py` (`ADAPTER_VERSION = 2`, sha256
+     `13cb105cb06a68f44a6cacf1241ebf5a506f5feed6843df5c0ee83698e2029e8`),
+     probada con bindings/fixtures candidatos privados
+     (`tests/fixtures/s2-adapter-v2-candidate-bindings.json`) y con la
+     regresión `tests/test_s2_adapt_v2.py`. El adaptador v2 convierte
+     `DT_RPATH` legado a `DT_RUNPATH` y valida etiquetas dinámicas, conserva
+     intérpretes válidos al envolver, preserva argumentos opcionales de
+     shebang y `env -S`, resuelve cadenas de symlinks y aísla
+     `LD_LIBRARY_PATH`/`LD_PRELOAD`, y calcula `$ORIGIN` por directorio del
+     objeto. **Promoción pendiente de Workstream F**: una nueva generación de
+     bindings firmados S2 con el adaptador v2, su evidencia de caché y la
+     validación del contrato de publicación; mientras tanto lo público sigue
+     siendo v1 y las correcciones S2 no se declaran publicadas.
 
 ## Diferencias duras con el ecosistema Nix GNU/Linux
 
@@ -275,12 +303,12 @@ Implementa (`scripts/compat-audit.py`, Python stdlib, offline, sin red):
   bytes; no ejecutan el payload, no siguen symlinks y no demuestran
   comportamiento. Un binario glibc estático sin marcas ELF reconocibles o un
   script que invoque herramientas glibc por nombre relativo pueden requerir
-  revisión humana/validación real. Además, una ruta absoluta pegada a una
-  bandera sin separador (p. ej. `-I/bin/sh`, `-L/usr/lib`) no forma un token
-  de ruta absoluto para el lookbehind del analizador
-  (`scripts/compat-audit.py:65-66`), por lo que ese caso queda fuera de la
-  detección automática y exige revisión humana; la validación con Nix real y
-  AVD sigue pendiente de CI (no se declara compatibilidad verificada).
+  revisión humana/validación real. Las rutas en banderas unidas y separadas
+  (`-I`, `-L`, `-isystem`, `--sysroot`, `-Wl,...`, `-Xlinker`) se validan
+  (AND-009), pero construcciones arbitrarias generadas en tiempos de ejecución
+  o mediante variables de shell expandidas dinámicamente no se pueden
+  enumerar estáticamente; la validación con Nix real y AVD sigue pendiente de
+  CI (no se declara compatibilidad verificada).
 - **`--store-dir /nix/store`**: es una configuración lógica explícita para
   auditar ese store; no implica compatibilidad Termux/Android.
 

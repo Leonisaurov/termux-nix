@@ -38,6 +38,7 @@ import json
 import os
 import posixpath
 import re
+import shlex
 import stat
 import sys
 from pathlib import Path
@@ -193,12 +194,16 @@ def _snippet(text: str, start: int, end: int, radius: int = 48) -> str:
 def _scan_text_field(entry: str, field: str, text: str, store_dir: str,
                      findings: list) -> None:
     raw_text = text
-    traversal = TRAVERSAL_TEXT_RE.search(raw_text)
+    # `$ORIGIN/../lib` es una ruta relativa de runtime válida para RUNPATH/
+    # RPATH; no es una ruta del sistema de archivos del build.
+    traversal_text = re.sub(
+        r"\$(?:\{ORIGIN\}|ORIGIN)(?:/\.\.)+", "$ORIGIN", raw_text)
+    traversal = TRAVERSAL_TEXT_RE.search(traversal_text)
     if traversal:
         findings.append(_finding(
             "error", "drv-path-traversal", entry,
             f"componente `..` no permitido en ruta: "
-            f"{_snippet(raw_text, traversal.start(), traversal.end())}",
+            f"{_snippet(traversal_text, traversal.start(), traversal.end())}",
             field,
         ))
     # Normaliza tokens de ruta absolutos antes de escanear: evita que el
@@ -253,6 +258,145 @@ def _scan_text_field(entry: str, field: str, text: str, store_dir: str,
             f"{_snippet(text, match.start(), match.end())}",
             field,
         ))
+
+
+# Banderas de compilador/enlazador que llevan una ruta (AND-009).
+# Se reconocen forma exacta + argumento separado, forma unida `-I/path` y
+# forma `--flag=/path`. El orden importa: prefijos largos antes que `-I`/`-L`.
+_SHORT_PATH_FLAGS = (
+    "-isystem", "-idirafter", "-iquote", "-isysroot", "-iprefix",
+    "-iwithprefixbefore", "-iwithprefix", "-include", "-imacros",
+    "-rpath-link", "-rpath", "-I", "-L", "-F", "-B",
+)
+_LONG_PATH_FLAGS = (
+    "--sysroot", "--include-directory", "--library-directory",
+)
+
+
+def _split_flag_tokens(text: str) -> list[str]:
+    """Divide un campo en tokens tipo shell sin ejecutar nada."""
+    try:
+        return shlex.split(text, posix=True)
+    except ValueError:
+        return text.replace("\n", " ").replace("\t", " ").split()
+
+
+def _flag_paths_in_tokens(
+        tokens: list[str]) -> list[tuple[str, str, int, int]]:
+    """Extrae (bandera, ruta, idx_bandera, idx_valor) de tokens."""
+    out: list[tuple[str, str, int, int]] = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+
+        if tok.startswith(("-Wl,", "-Wp,")):
+            for flag, value, _fi, _vi in _flag_paths_in_tokens(
+                    tok[4:].split(",")):
+                out.append((flag, value, i, i))
+            i += 1
+            continue
+        if tok == "-Xlinker" and nxt is not None and not nxt.startswith("-"):
+            out.append(("-Xlinker", nxt, i, i + 1))
+            i += 2
+            continue
+
+        handled = False
+        for flag in _LONG_PATH_FLAGS:
+            if tok == flag and nxt is not None and not nxt.startswith("-"):
+                out.append((flag, nxt, i, i + 1))
+                i += 2
+                handled = True
+                break
+            if tok.startswith(flag + "="):
+                out.append((flag, tok[len(flag) + 1:], i, i))
+                i += 1
+                handled = True
+                break
+        if handled:
+            continue
+
+        for flag in _SHORT_PATH_FLAGS:
+            if tok == flag and nxt is not None and not nxt.startswith("-"):
+                out.append((flag, nxt, i, i + 1))
+                i += 2
+                handled = True
+                break
+            if tok.startswith(flag) and len(tok) > len(flag):
+                rest = tok[len(flag):]
+                if flag in ("-include", "-imacros", "-iprefix",
+                            "-iwithprefix", "-iwithprefixbefore",
+                            "-rpath", "-rpath-link") and rest.startswith("-"):
+                    continue
+                if rest.startswith("="):
+                    rest = rest[1:]
+                if rest:
+                    out.append((flag, rest, i, i))
+                    i += 1
+                    handled = True
+                    break
+        if handled:
+            continue
+        i += 1
+    return out
+
+
+def _flag_path_allowed(path: str, prefix: str, store_dir: str) -> bool:
+    """Allowlist para rutas absolutas en banderas de compilación/enlace."""
+    if not path.startswith("/"):
+        return True
+    norm = _norm_abs_path(path)
+    pref = prefix.rstrip("/") or "/"
+    sd = store_dir.rstrip("/") or "/"
+    if norm == pref or norm.startswith(pref + "/"):
+        return True
+    if norm == sd or norm.startswith(sd + "/"):
+        return True
+    if norm.startswith("/system/") or norm == "/system":
+        return True
+    if norm in ("/dev/null", "/dev/stdin", "/dev/stdout", "/dev/stderr"):
+        return True
+    return False
+
+
+def _audit_flag_paths_tokens(entry: str, tokens: list[str],
+                             fields: list[str], prefix: str,
+                             store_dir: str, findings: list) -> None:
+    """Valida rutas unidas o separadas en banderas (AND-009)."""
+    rpath_flags = {"-rpath", "-rpath-link", "--rpath", "--rpath-link"}
+    for flag, value, flag_idx, value_idx in _flag_paths_in_tokens(tokens):
+        field = fields[value_idx] if value_idx < len(fields) else fields[-1]
+        flag_field = (fields[flag_idx]
+                      if flag_idx < len(fields) else field)
+        if not value or value == "-":
+            continue
+        if flag in rpath_flags and value.startswith("$"):
+            # Rutas de runtime como $ORIGIN/../lib son legítimas.
+            continue
+        if _has_dotdot_component(value):
+            findings.append(_finding(
+                "error", "drv-path-traversal", entry,
+                f"componente `..` en ruta de bandera {flag}: {value!r}",
+                flag_field if flag_field else field,
+            ))
+            continue
+        if value.startswith("$"):
+            continue
+        if not _flag_path_allowed(value, prefix, store_dir):
+            findings.append(_finding(
+                "error", "drv-flag-path-outside-allowlist", entry,
+                f"ruta {value!r} de {flag} fuera de la allowlist "
+                f"({prefix.rstrip('/')}, {store_dir}, /system)",
+                field,
+            ))
+        _scan_text_field(entry, field, value, store_dir, findings)
+
+
+def _audit_flag_paths(entry: str, field: str, text: str, prefix: str,
+                      store_dir: str, findings: list) -> None:
+    tokens = _split_flag_tokens(text)
+    _audit_flag_paths_tokens(
+        entry, tokens, [field] * len(tokens), prefix, store_dir, findings)
 
 
 def _builder_allowed(builder: str, prefix: str, store_dir: str) -> bool:
@@ -572,9 +716,27 @@ def _validate_derivation_object(entry_id: str, drv: dict,
     for index, value in enumerate(args):
         _scan_text_field(display_id, f"args[{index}]", value,
                          store_dir, findings)
+    if args:
+        _audit_flag_paths_tokens(
+            display_id, list(args), [f"args[{i}]" for i in range(len(args))],
+            prefix, store_dir, findings)
     for key in sorted(env):
-        _scan_text_field(display_id, f"env.{key}", env[key],
-                         store_dir, findings)
+        field = f"env.{key}"
+        _scan_text_field(display_id, field, env[key], store_dir, findings)
+        _audit_flag_paths(display_id, field, env[key], prefix, store_dir,
+                          findings)
+    # Deduplica hallazgos idénticos (p. ej. ruta separada vista por el
+    # escaneo de texto y por el validador de banderas).
+    deduped: list[dict] = []
+    seen: set[tuple[str, str, str, str, str]] = set()
+    for f in findings:
+        key = (f["severity"], f["code"], f["entry"], f["field"],
+               f["detail"])
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(f)
+    findings[:] = deduped
 
     entry = {
         "kind": "derivation",

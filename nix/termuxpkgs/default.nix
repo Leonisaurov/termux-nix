@@ -366,14 +366,32 @@ let
       buildInputs = args.buildInputs or [ ];
       nativeBuildInputs = args.nativeBuildInputs or [ ];
       propagatedBuildInputs = args.propagatedBuildInputs or [ ];
-      inputPkgs = buildInputs ++ nativeBuildInputs ++ propagatedBuildInputs;
+      # NPS-010: roles separados. No se fusionan las tres listas en un único
+      # PATH/LD_LIBRARY_PATH:
+      #   - nativeBuildInputs: herramientas ejecutadas durante el build
+      #     (host/toolchain) -> PATH y libs para ejecutarlas.
+      #   - buildInputs: librerías/headers objetivo usados al compilar y
+      #     enlazar -> solo libs de build, nunca bins en PATH.
+      #   - propagatedBuildInputs: dependencias de runtime que los
+      #     consumidores deben heredar -> libs de build y variables de rol
+      #     explícitas para que el cierre las propague.
+      nativeBuildInputBins = map binPathOf nativeBuildInputs;
+      buildInputBins = map binPathOf buildInputs;
+      propagatedBuildInputBins = map binPathOf propagatedBuildInputs;
+      nativeBuildInputLibPath =
+        builtins.concatStringsSep ":" (map libPathOf nativeBuildInputs);
+      buildInputLibPath =
+        builtins.concatStringsSep ":" (map libPathOf buildInputs);
+      propagatedBuildInputLibPath =
+        builtins.concatStringsSep ":" (map libPathOf propagatedBuildInputs);
 
-      pathValue = ccWrapperBin + ":" + basePath + (
-        if inputPkgs == [ ] then ""
-        else ":" + builtins.concatStringsSep ":" (map binPathOf inputPkgs)
-      );
+      pathValue = builtins.concatStringsSep ":"
+        ([ ccWrapperBin ] ++ [ basePath ] ++ nativeBuildInputBins);
 
-      inputLibPath = builtins.concatStringsSep ":" (map libPathOf inputPkgs);
+      inputLibPath = builtins.concatStringsSep ":"
+        (builtins.filter (p: p != "")
+          [ nativeBuildInputLibPath buildInputLibPath
+            propagatedBuildInputLibPath ]);
       ldLibraryPath =
         if inputLibPath == ""
         then runtimeLibPath
@@ -473,6 +491,21 @@ let
         buildInputs = coerceEnvValue buildInputs;
         nativeBuildInputs = coerceEnvValue nativeBuildInputs;
         propagatedBuildInputs = coerceEnvValue propagatedBuildInputs;
+        # Variables de rol separadas (no sustituyen los nombres clásicos).
+        TERMUXPKGS_NATIVE_BUILD_INPUTS = coerceEnvValue nativeBuildInputs;
+        TERMUXPKGS_BUILD_INPUTS = coerceEnvValue buildInputs;
+        TERMUXPKGS_PROPAGATED_BUILD_INPUTS =
+          coerceEnvValue propagatedBuildInputs;
+        TERMUXPKGS_NATIVE_BUILD_INPUT_BIN_PATH =
+          builtins.concatStringsSep ":" nativeBuildInputBins;
+        TERMUXPKGS_BUILD_INPUT_BIN_PATH =
+          builtins.concatStringsSep ":" buildInputBins;
+        TERMUXPKGS_PROPAGATED_BUILD_INPUT_BIN_PATH =
+          builtins.concatStringsSep ":" propagatedBuildInputBins;
+        TERMUXPKGS_NATIVE_BUILD_INPUT_LIB_PATH = nativeBuildInputLibPath;
+        TERMUXPKGS_BUILD_INPUT_LIB_PATH = buildInputLibPath;
+        TERMUXPKGS_PROPAGATED_BUILD_INPUT_LIB_PATH =
+          propagatedBuildInputLibPath;
         configureFlags = coerceEnvValue configureFlagsArg;
         makeFlags = coerceEnvValue makeFlagsArg;
         installFlags = coerceEnvValue installFlagsArg;
@@ -541,6 +574,11 @@ let
         inherit pname version;
         meta = finalMeta;
         passthru = passthru;
+        dependencyRoles = {
+          nativeBuildInputs = nativeBuildInputs;
+          buildInputs = buildInputs;
+          propagatedBuildInputs = propagatedBuildInputs;
+        };
         overrideAttrs = f: mkDerivation (oldAttrs // (f oldAttrs));
       };
     in result;

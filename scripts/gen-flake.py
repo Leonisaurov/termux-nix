@@ -134,9 +134,9 @@ REPAIR_REQUIREMENTS = {
     "neovim": {
         "executable": "libexec/nvim/nvim",
         "mainProgram": "nvim",
-        # libandroid-spawn (dep del cierre) necesita libc++_shared.so; el
-        # paquete base no la declara como dependencia de runtime.
-        "extraDeps": ["libc++"],
+        # La dependencia de runtime libc++ pertenece al proveedor
+        # libandroid-spawn (ver RUNTIME_DEPENDENCY_OWNERS), no al wrapper de
+        # la aplicación. El wrapper no añade parches de dependencias ajenas.
         "preloadPackage": "luajit",
         "preloadPath": "lib/libluajit.so",
         "env": {"VIMRUNTIME": "share/nvim/runtime"},
@@ -145,6 +145,71 @@ REPAIR_REQUIREMENTS = {
         "luaVersion": "5.1",
     },
 }
+
+# NPS-008: modelo de propiedad de dependencias de runtime. Una librería que
+# necesita otra biblioteca compartida para cargar (p. ej. libandroid-spawn ->
+# libc++_shared.so) declara la dependencia en su propio proveedor, no en un
+# wrapper de aplicación que la consume. El catálogo puede publicar
+# ``runtimeDeps`` por paquete desde Workstream B; hasta que lo haga, este
+# registro explícito del propietario conserva el contrato sin tocar la
+# derivación S1 ni su outPath/hashInput.
+RUNTIME_DEPENDENCY_OWNERS = {
+    "libandroid-spawn": ["libc++"],
+}
+
+# NPS-006: contrato explícito de herramientas del builder S1. Las derivaciones
+# S1 publicadas usan el bash y las herramientas mutables de $PREFIX/bin; su
+# ATerm/outPath está fijado por la cache firmada, así que cambiarlas ahora
+# rompería la paridad canónica. Este contrato declara las herramientas y deja
+# la migración a inputs inmutables como etapa explícita (recipe v4 / nueva
+# generación de catálogo), no como una falsa corrección de la evaluación
+# offline.
+S1_BUILDER_CONTRACT = {
+    "schema": 1,
+    "stage": "parity-locked-s1",
+    "pinned": False,
+    "builder": f"{PREFIX}/bin/bash",
+    "path": f"{PREFIX}/bin",
+    "mutablePrefixTools": [
+        "bash", "cp", "dpkg-deb", "find", "mkdir", "printf", "rm",
+    ],
+    "requiredToolPackages": [
+        "bash", "coreutils", "findutils", "dpkg",
+    ],
+    "reason": (
+        "La paridad con .drv/outPath firmados de la cache S1 fija el builder "
+        "y PATH al prefijo Termux mutable; cambiarlos invalida la sustitución "
+        "desde la cache publicada."
+    ),
+    "migration": (
+        "Recipe v4 debe declarar crew/inputs inmutables del store para bash, "
+        "coreutils, findutils y dpkg-deb y reconstruir una generación nueva "
+        "del catálogo con la cache/firma correspondientes; la evaluación "
+        "offline no corrige esta dependencia mutable."
+    ),
+}
+
+
+def s1_builder_contract() -> dict:
+    """Copia JSON-serializable del contrato del builder S1 (NPS-006)."""
+    return json.loads(json.dumps(S1_BUILDER_CONTRACT, sort_keys=True))
+
+
+def runtime_deps_for_pname(pname: str, pkg: dict | None = None) -> list[str]:
+    """Dependencias de runtime que posee el proveedor ``pname`` (NPS-008)."""
+    declared = None
+    if isinstance(pkg, dict):
+        declared = pkg.get("runtimeDeps")
+    if declared is not None:
+        if not isinstance(declared, list) or any(
+                not isinstance(x, str) or not x for x in declared):
+            raise SystemExit(
+                f"gen-flake: runtimeDeps inválido en {pname!r}: {declared!r}")
+        deps = list(dict.fromkeys(declared))
+    else:
+        deps = list(RUNTIME_DEPENDENCY_OWNERS.get(pname, []))
+    return sorted(dict.fromkeys(deps))
+
 
 # Ruta real del ejecutable dentro del output del paquete. No se asume `bin/`:
 # los paquetes originales de Termux usan alternatives (vim mueve el binario a
@@ -503,6 +568,9 @@ def package_meta(pkg: dict, system: str,
         meta["mainProgram"] = main
         main_path = MAIN_PROGRAM_PATHS.get(pkg["pname"], "bin/" + main)
         meta["mainProgramPath"] = main_path
+    runtime_deps = runtime_deps_for_pname(pkg["pname"], pkg)
+    if runtime_deps:
+        meta["runtimeDeps"] = runtime_deps
     req = REPAIR_REQUIREMENTS.get(pkg["pname"])
     if req:
         # La derivación termux-repair copia el output base y reemplaza
@@ -785,15 +853,21 @@ FLAKE_NIX = '''{
       # paquete original con el ejecutable principal en bin/ y elimina solo
       # enlaces que siguen colgando (sin tocar el store ni el NAR original).
       libClosureFor = name:
-        let extra = (data.packages.${name}.meta.repair or {}).extraDeps or [ ];
+        let
+          runtimeDepsFor = n:
+            if builtins.hasAttr n data.packages
+            then (data.packages.${n}.meta.runtimeDeps or [ ])
+            else [ ];
+          extra = runtimeDepsFor name;
         in builtins.genericClosure {
           startSet = [ { key = name; } ] ++ map (d: { key = d; }) extra;
           operator = item:
-            map (d: { key = d; }) (builtins.filter
-              (d: builtins.hasAttr d basePackages)
-              (if builtins.hasAttr item.key data.packages
-               then data.packages.${item.key}.deps or [ ]
-               else [ ]));
+            let deps = (if builtins.hasAttr item.key data.packages
+                        then data.packages.${item.key}.deps or [ ]
+                        else [ ])
+                       ++ runtimeDepsFor item.key;
+            in map (d: { key = d; }) (builtins.filter
+              (d: builtins.hasAttr d basePackages) deps);
         };
       libDrvsFor = name:
         map (item: basePackages.${item.key}.drvPath) (libClosureFor name);
@@ -801,9 +875,24 @@ FLAKE_NIX = '''{
       # (tiempo de build, con los outputs ya realizados). Comprobar su
       # existencia en evaluación forzaría sustituir/validar outputs base en
       # modo offline y fallaría por los .deb ausentes del store del runner.
+      # NPS-014: entorno de aplicación aislado y acotado al cierre. El
+      # wrapper elimina valores heredados del llamador (LD_LIBRARY_PATH,
+      # LD_PRELOAD y variables Lua/Vim) en vez de concatenarlos; fija solo
+      # las rutas del output/cierre declarado por el paquete. Los comandos
+      # auxiliares (readlink) se ejecutan antes de exportar variables para
+      # que no hereden LD_PRELOAD/LD_LIBRARY_PATH de la aplicación.
       mkRepairWrapperScript = preload_line: extra_lines: exec_rel: orig: ''
         #!/data/data/com.termux/files/usr/bin/bash
-        export LD_LIBRARY_PATH="__TERMUX_REPAIR_OUT__/lib__TERMUX_REPAIR_LIBS__''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        self=$0
+        while [ -L "$self" ]; do
+          link=$(readlink -- "$self") || break
+          case "$link" in
+            /*) self=$link ;;
+            *) self="$(dirname -- "$self")/$link" ;;
+          esac
+        done
+        unset LD_LIBRARY_PATH LD_PRELOAD VIMRUNTIME LUA_PATH LUA_CPATH LUA_PATH_5_1 LUA_CPATH_5_1
+        export LD_LIBRARY_PATH="__TERMUX_REPAIR_OUT__/lib__TERMUX_REPAIR_LIBS__"
         ${preload_line}
         ${extra_lines}
         exec -a "''${0##*/}" "__TERMUX_REPAIR_OUT__/${exec_rel}" "$@"
@@ -844,7 +933,7 @@ FLAKE_NIX = '''{
           preload_line =
             if preload_lib == ""
             then ""
-            else ''export LD_PRELOAD="${preload_lib}''${LD_PRELOAD:+:$LD_PRELOAD}"'';
+            else ''export LD_PRELOAD="${preload_lib}"'';
           env_line = k:
             ''export ${k}="__TERMUX_REPAIR_OUT__/${repairMeta.env.${k}}" '';
           repair_env_lines = builtins.concatStringsSep "\n"
@@ -976,6 +1065,7 @@ FLAKE_NIX = '''{
     in {
       packages.${system} = packages;
       legacyPackages.${system} = packages;
+      s1BuilderContract = data.s1BuilderContract or { };
       s2Packages.${system} = s2Packages;
       s2Aliases.${system} = s2Aliases;
       checks.${system} = canaries;
@@ -1127,6 +1217,64 @@ def _parse_drv_inputs(content: str) -> tuple[list[tuple[str, list[str]]],
     except (SyntaxError, ValueError, TypeError) as exc:
         raise SystemExit(
             f"gen-flake: drvContent base inválido: {exc}") from exc
+
+
+def trace_logical_references(entry: dict,
+                             selected_drv_by_attr: dict[str, str]) -> dict:
+    """NPS-015: traza dependencias lógicas declaradas contra los inputDrv
+    inmutables realmente embebidos en el ``drvContent`` de una entrada base.
+
+    Una entrada base reutilizada puede referenciar un .drv antiguo de una
+    dependencia cuyo proveedor lógico seleccionado en el snapshot actual es
+    otro. Materializar ese .drv antiguo como hiddenDrv ocultaría que la
+    derivación ya construida conserva la referencia inmutable antigua; por
+    eso se reporta como desajuste y la entrada no se reutiliza.
+    """
+    deps = [str(d) for d in (entry.get("deps") or [])]
+    content = entry.get("drvContent")
+    if not isinstance(content, str) or not content.startswith("Derive("):
+        raise SystemExit(
+            "gen-flake: entrada base sin drvContent válido para trazar "
+            "referencias lógicas")
+    input_drvs, _srcs, _system, _args = _parse_drv_inputs(content)
+    embedded = [str(path) for path, _outs in input_drvs]
+    expected: dict[str, str] = {}
+    unselected: list[str] = []
+    for dep in deps:
+        selected = selected_drv_by_attr.get(dep)
+        if selected:
+            expected[dep] = selected
+        else:
+            unselected.append(dep)
+    expected_paths = set(expected.values())
+    embedded_set = set(embedded)
+    stale = sorted(path for path in embedded if path not in expected_paths)
+    missing = sorted(path for path in expected_paths
+                     if path not in embedded_set)
+    ok = not stale and not missing and not unselected
+    return {
+        "ok": ok,
+        "deps": deps,
+        "embedded": sorted(embedded),
+        "expected": expected,
+        "stale": stale,
+        "missing": missing,
+        "unselectedDeps": sorted(unselected),
+    }
+
+
+def _format_logical_reference_mismatch(trace: dict) -> str:
+    parts: list[str] = []
+    if trace["stale"]:
+        parts.append("inputDrv ajeno al proveedor seleccionado: "
+                     + ", ".join(trace["stale"]))
+    if trace["missing"]:
+        parts.append("falta inputDrv del proveedor seleccionado: "
+                     + ", ".join(trace["missing"]))
+    if trace["unselectedDeps"]:
+        parts.append("dependencia lógica sin proveedor seleccionado: "
+                     + ", ".join(trace["unselectedDeps"]))
+    return "; ".join(parts) or "desajuste de referencias lógicas"
 
 
 def _reuse_hash_inputs(entries: dict,
@@ -1363,6 +1511,31 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         used_attrs[attr] = apt_name
         candidates[apt_name] = {"attr": attr, "entry": chosen,
                                 "deps": chosen["deps"]}
+    # NPS-015: una entrada base reutilizada solo es válida si sus inputDrv
+    # inmutables corresponden exactamente a los proveedores lógicos
+    # seleccionados actualmente. Si no, se rechaza en vez de conservar la
+    # referencia antigua como hiddenDrv.
+    selected_by_attr: dict[str, str] = {}
+    for c in candidates.values():
+        selected_by_attr[c["attr"]] = c["entry"]["drvPath"]
+    rejected_logical: dict[str, str] = {}
+    for apt_name in list(candidates):
+        c = candidates[apt_name]
+        if c["entry"].get("source") != "base":
+            continue
+        trace = trace_logical_references(c["entry"], selected_by_attr)
+        # Si falta el proveedor de una dependencia declarada, el cierre de
+        # abajo lo reporta como "dependencia no expuesta" (comportamiento
+        # estable); NPS-015 rechaza cuando sí hay proveedor seleccionado y
+        # la referencia inmutable no coincide con él.
+        if trace["ok"] or trace["unselectedDeps"]:
+            continue
+        reason = (
+            "referencia inmutable no reemplazada por proveedor lógico "
+            "seleccionado: " + _format_logical_reference_mismatch(trace))
+        skipped[apt_name] = reason
+        rejected_logical[apt_name] = reason
+        del candidates[apt_name]
     changed = True
     while changed:
         changed = False
@@ -1432,6 +1605,15 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
     if s2_rebuilt:
         s2_mod = _load_s2_package_module()
         recipe = s2_mod.load_recipe(Path(s2_packages))
+        for spec in (recipe.get("packages") or {}).values():
+            names = [spec.get("origin", "")]
+            names.extend(spec.get("closureDeps") or [])
+            names.extend(spec.get("tools") or [])
+            for dep_name in names:
+                if dep_name in rejected_logical:
+                    raise SystemExit(
+                        f"gen-flake: entrada base {dep_name!r} requerido por "
+                        f"S2 rechazada: {rejected_logical[dep_name]}")
         s2_packages_map: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
         for attr, e in exposed.items():
@@ -1574,6 +1756,7 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
+        "s1BuilderContract": s1_builder_contract(),
     }
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
@@ -1920,6 +2103,32 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
                       if str(d) != name]
         candidates[name] = {"attr": attr, "info": info,
                             "deps": deps_attrs}
+    # NPS-015: trazar referencias lógicas antes de materializar hiddenDrvs.
+    # Una entrada base con un inputDrv inmutable que no es el drvPath del
+    # proveedor lógico seleccionado no se reutiliza silenciosamente.
+    selected_by_attr: dict[str, str] = {}
+    for c in candidates.values():
+        selected_by_attr[c["attr"]] = c["info"]["drv_path"]
+    for name in list(candidates):
+        c = candidates[name]
+        info = c["info"]
+        if info.get("source") != "base":
+            continue
+        trace_entry = {
+            "deps": c["deps"],
+            "drvContent": info.get("drv_content"),
+        }
+        trace = trace_logical_references(trace_entry, selected_by_attr)
+        if trace["ok"] or trace["unselectedDeps"]:
+            continue
+        reason = ("referencia inmutable no reemplazada por proveedor lógico "
+                  "seleccionado: " + _format_logical_reference_mismatch(trace))
+        if catalog is not None and name in catalog:
+            raise SystemExit(
+                f"gen-flake: entrada base de catálogo {name!r} rechazada: "
+                + reason)
+        skipped[name] = reason
+        del candidates[name]
     # Una entrada base reutilizada puede contener en su drvContent un
     # inputDrv de una versión histórica de su dependencia que ya no está
     # seleccionada en este snapshot (p.ej. una dependencia reconstruida con
@@ -2192,6 +2401,7 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
+        "s1BuilderContract": s1_builder_contract(),
     }
     if hidden_drvs:
         catalog_data["hiddenDrvs"] = hidden_drvs
@@ -2544,6 +2754,7 @@ def generate(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "count": len(exposed),
         "packages": exposed,
         "appOverrides": APP_OVERRIDES,
+        "s1BuilderContract": s1_builder_contract(),
     }
     if source_flake and ext_table:
         catalog_data["extDeps"] = ext_table
