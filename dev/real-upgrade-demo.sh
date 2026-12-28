@@ -52,7 +52,7 @@ if [ -f "$dest/nix/var/lib/termux-nix/bootstrap-swap.tsv" ]; then
 fi
 [ -e "$dest" ] && mv "$dest" "$dest.old.$$"
 bash "$host/scripts/termux-nix-bootstrap" prepare --artifact "$artifact" \
-    ${sha:+--sha256 "$sha"} --dest "$dest" >>"$log" 2>&1 || { echo "FAIL prepare A"; exit 1; }
+    --development-policy ${sha:+--sha256 "$sha"} --dest "$dest" >>"$log" 2>&1 || { echo "FAIL prepare A"; exit 1; }
 pass prepare
 if [ -L /system ] && [ ! -e "$dest/opt/aosp" ]; then
     system_target=$(readlink -f /system)
@@ -62,7 +62,7 @@ fi
 for lib in libbionic-compat.so libuidshim.so; do
     [ -e "$PREFIX/lib/$lib" ] && [ ! -e "$dest/lib/$lib" ] && cp -a "$PREFIX/lib/$lib" "$dest/lib/$lib"
 done
-bash "$host/scripts/termux-nix-bootstrap" install --swap --yes >>"$log" 2>&1 \
+bash "$host/scripts/termux-nix-bootstrap" install --swap --yes --development-policy >>"$log" 2>&1 \
     || { echo "FAIL swap A"; exit 1; }
 pass "swap A"
 

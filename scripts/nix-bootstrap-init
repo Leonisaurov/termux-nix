@@ -71,13 +71,30 @@ STATE_DIR="$NIX_ROOT/var/lib/termux-nix"
 CONF_DIR="$NIX_ROOT/etc"
 PROFILE=${PROFILE_ARG:-$NIX_ROOT/var/nix/profiles/default}
 JOURNAL="$STATE_DIR/bootstrap.journal"
+MAX_SYMLINKS=40
 
 journal_get() {
     [ -f "$JOURNAL" ] || return 1
     sed -n "s/^$1=//p" "$JOURNAL" | tail -n1
 }
 
-journal_add() { printf '%s\n' "$1" >> "$JOURNAL"; }
+journal_add() {
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    printf '%s\n' "$1" >> "$JOURNAL"
+    chmod 600 "$JOURNAL" 2>/dev/null || true
+}
+
+sha256_file() {
+    [ -f "$1" ] || return 1
+    sha256sum -- "$1" | awk '{print $1}'
+}
+
+journal_value_ok() {
+    case "$1" in
+        *$'\n'*|*$'\r'*|*$'\t'*) return 1 ;;
+    esac
+    return 0
+}
 
 env_get() {
     local file=$1 key=$2 value
@@ -88,42 +105,400 @@ env_get() {
     printf '%s\n' "$value"
 }
 
-do_rollback() {
-    local config_backup sys_config_backup main_created sys_created profile_existed profile_before
-    [ -f "$JOURNAL" ] || die "no hay journal de bootstrap en $JOURNAL"
-    config_backup=$(journal_get config_backup || true)
-    main_created=$(journal_get main_created || true)
-    if [ -n "$config_backup" ] && [ -f "$config_backup" ]; then
-        cp -p "$config_backup" "$CONF_DIR/nix.conf"
-        note "nix.conf restaurado desde $config_backup"
-    elif [ "$main_created" = 1 ]; then
-        rm -f "$CONF_DIR/nix.conf"
-        note "nix.conf creado por bootstrap retirado"
+# Resolución acotada de enlaces simbólicos (GEN-003): máximo MAX_SYMLINKS
+# saltos, detección determinista de ciclos y fallo controlado.
+resolve_path_bounded() { # path [max_links]
+    local path=$1 max=${2:-$MAX_SYMLINKS} links=0 resolved="/" rem part candidate target
+    journal_value_ok "$path" || return 1
+    case "$path" in
+        /*) ;;
+        *) path="$PWD/$path" ;;
+    esac
+    rem=${path#/}
+    while [ -n "$rem" ]; do
+        part=${rem%%/*}
+        if [ "$part" = "$rem" ]; then
+            rem=''
+        else
+            rem=${rem#*/}
+        fi
+        part=${part#./}
+        case "$part" in
+            ''|.) continue ;;
+            ..) resolved=$(dirname -- "$resolved"); continue ;;
+        esac
+        candidate="${resolved%/}/$part"
+        if [ -L "$candidate" ]; then
+            links=$((links + 1))
+            [ "$links" -le "$max" ] || return 1
+            target=$(readlink -- "$candidate" 2>/dev/null) || return 1
+            [ -n "$target" ] || return 1
+            journal_value_ok "$target" || return 1
+            case "$target" in
+                /*)
+                    resolved="/"
+                    rem="${target#/}${rem:+/$rem}"
+                    ;;
+                *)
+                    rem="$target${rem:+/$rem}"
+                    ;;
+            esac
+            continue
+        fi
+        resolved="${resolved%/}/$part"
+    done
+    printf '%s\n' "${resolved:-/}"
+}
+
+profile_current_path() {
+    [ -L "$PROFILE" ] || return 1
+    resolve_path_bounded "$PROFILE" "$MAX_SYMLINKS"
+}
+
+# ---------------------- Propiedad de ficheros gestionados (GEN-002) ----------
+# Cada fichero gestionado se registra en el journal ANTES de escribirlo
+# (write-ahead) con acción, backup si existía, hash del contenido previsto y
+# modo. Tras escribirlo se registra el hash real. El rollback solo restaura o
+# elimina si el contenido actual sigue siendo el escrito por el bootstrap;
+# cualquier cambio del usuario se conserva.
+
+owned_plan() { # name target intended_sha [mode]
+    local name=$1 target=$2 intended=$3 mode=${4:-}
+    local action=created backup='' backup_sha=''
+    journal_value_ok "$target" || die "ruta no soportada en journal: $target"
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        if [ -L "$target" ] || [ ! -f "$target" ]; then
+            die "no se reemplaza $target: no es un fichero regular"
+        fi
+        mkdir -p "$STATE_DIR"
+        chmod 700 "$STATE_DIR" 2>/dev/null || true
+        backup=$(mktemp "$STATE_DIR/owned.$name.before.XXXXXX") \
+            || die "no se pudo crear backup de $target"
+        cp -p -- "$target" "$backup" \
+            || { rm -f -- "$backup"; die "no se pudo respaldar $target"; }
+        backup_sha=$(sha256_file "$backup") \
+            || { rm -f -- "$backup"; die "no se pudo calcular sha256 de $backup"; }
+        action=overwrote
     fi
-    sys_config_backup=$(journal_get sys_config_backup || true)
-    sys_created=$(journal_get sys_created || true)
-    if [ -n "$sys_config_backup" ] && [ -f "$sys_config_backup" ]; then
-        mkdir -p "$PREFIX/etc/nix"
-        cp -p "$sys_config_backup" "$PREFIX/etc/nix/nix.conf"
-        note "nix.conf (sysconfdir) restaurado desde $sys_config_backup"
-    elif [ "$sys_created" = 1 ]; then
-        rm -f "$PREFIX/etc/nix/nix.conf"
-        rm -rf "$PREFIX/etc/nix" 2>/dev/null || true
-        note "nix.conf (sysconfdir) creado por bootstrap retirado"
+    journal_add "owned_${name}_path=$target"
+    journal_add "owned_${name}_action=$action"
+    [ -n "$mode" ] && journal_add "owned_${name}_mode=$mode"
+    journal_add "owned_${name}_intended_sha256=$intended"
+    if [ -n "$backup" ]; then
+        journal_add "owned_${name}_backup=$backup"
+        journal_add "owned_${name}_backup_sha256=$backup_sha"
     fi
-    profile_existed=$(journal_get profile_existed || printf '1\n')
-    if [ "$profile_existed" = 0 ]; then
-        rm -f "$PROFILE"
-        rm -f "$PROFILE"-*-link
-        note "perfil $PROFILE retirado (generaciones eliminadas)"
-    else
-        profile_before=$(journal_get profile_before || true)
-        if [ -n "$profile_before" ]; then
-            ln -sfn "$profile_before" "$PROFILE"
-            note "perfil restaurado a $profile_before"
+    journal_add "owned_${name}_state=prepared"
+}
+
+owned_commit() { # name src target [mode]
+    local name=$1 src=$2 target=$3 mode=${4:-}
+    local intended tmp actual dir
+    intended=$(journal_get "owned_${name}_intended_sha256") || return 1
+    dir=$(dirname -- "$target")
+    mkdir -p -- "$dir" || return 1
+    tmp="$target.tmp.$$"
+    cp -- "$src" "$tmp" || { rm -f -- "$tmp"; return 1; }
+    if [ -n "$mode" ]; then
+        chmod "$mode" -- "$tmp" || { rm -f -- "$tmp"; return 1; }
+    fi
+    if ! mv -f -- "$tmp" "$target"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    actual=$(sha256_file "$target") || return 1
+    if [ "$actual" != "$intended" ]; then
+        note "AVISO: hash escrito no coincide para $target"
+        return 1
+    fi
+    journal_add "owned_${name}_written_sha256=$actual"
+    journal_add "owned_${name}_state=written"
+    return 0
+}
+
+owned_names() {
+    [ -f "$JOURNAL" ] || return 0
+    sed -n 's/^owned_\([A-Za-z0-9_]*\)_path=.*/\1/p' "$JOURNAL" \
+        | awk '!seen[$0]++'
+}
+
+owned_restore_one() { # name -> 0 si restaurado/no aplica; 1 si faltó backup
+    local name=$1 path action intended backup backup_sha cur tmp
+    path=$(journal_get "owned_${name}_path" || true)
+    [ -n "$path" ] || return 0
+    action=$(journal_get "owned_${name}_action" || printf created)
+    intended=$(journal_get "owned_${name}_intended_sha256" || true)
+    backup=$(journal_get "owned_${name}_backup" || true)
+    backup_sha=$(journal_get "owned_${name}_backup_sha256" || true)
+    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+        if [ "$action" = created ]; then
+            note "$path ya ausente (creado por bootstrap)"
+        else
+            note "AVISO: $path ausente; no se restaura para conservar cambios del usuario"
+        fi
+        return 0
+    fi
+    if [ -L "$path" ] || [ ! -f "$path" ]; then
+        note "AVISO: $path ya no es un fichero regular; se conserva"
+        return 0
+    fi
+    cur=$(sha256_file "$path" || true)
+    case "$action" in
+        created)
+            if [ -n "$cur" ] && [ "$cur" = "$intended" ]; then
+                rm -f -- "$path" || return 1
+                note "$path retirado (creado por bootstrap y sin cambios)"
+            else
+                note "AVISO: $path fue modificado tras el bootstrap; se conserva"
+            fi
+            ;;
+        overwrote)
+            if [ -n "$cur" ] && [ "$cur" = "$intended" ]; then
+                if [ -z "$backup" ] || [ ! -f "$backup" ]; then
+                    note "AVISO: falta backup de $path; no se puede restaurar"
+                    return 1
+                fi
+                tmp="$path.restore.$$"
+                if ! cp -p -- "$backup" "$tmp"; then
+                    rm -f -- "$tmp"
+                    note "AVISO: no se pudo preparar la restauración de $path"
+                    return 1
+                fi
+                if ! mv -f -- "$tmp" "$path"; then
+                    rm -f -- "$tmp"
+                    note "AVISO: no se pudo restaurar $path"
+                    return 1
+                fi
+                note "$path restaurado desde $backup"
+            elif [ -n "$cur" ] && [ -n "$backup_sha" ] && [ "$cur" = "$backup_sha" ]; then
+                note "$path ya restaurado"
+            else
+                note "AVISO: $path fue modificado tras el bootstrap; se conserva"
+            fi
+            ;;
+        *)
+            note "AVISO: acción desconocida para $path; se conserva"
+            ;;
+    esac
+    return 0
+}
+
+owned_install_file() { # name src target [mode]
+    local name=$1 src=$2 target=$3 mode=${4:-} sha cur
+    sha=$(sha256_file "$src") || die "no se pudo leer $src"
+    if [ -f "$target" ] && [ ! -L "$target" ]; then
+        cur=$(sha256_file "$target" || true)
+        if [ "$cur" = "$sha" ]; then
+            [ -n "$mode" ] && chmod "$mode" -- "$target" 2>/dev/null || true
+            return 0
         fi
     fi
-    rm -f "$JOURNAL"
+    owned_plan "$name" "$target" "$sha" "$mode"
+    owned_commit "$name" "$src" "$target" "$mode" \
+        || die "no se pudo escribir $target"
+}
+
+profile_record_new_links() { # profile before_snapshot_file
+    local profile=$1 before=$2 l b existing tab=$'\t'
+    local -a before_links=()
+    if [ -n "$before" ] && [ -f "$before" ]; then
+        while IFS= read -r -d '' b; do
+            before_links+=("$b")
+        done < "$before"
+    fi
+    shopt -s nullglob
+    for l in "$profile"-*-link; do
+        [ -L "$l" ] || continue
+        existing=0
+        for b in "${before_links[@]}"; do
+            if [ "$b" = "$l" ]; then existing=1; break; fi
+        done
+        [ "$existing" -eq 0 ] || continue
+        local target
+        target=$(readlink -- "$l" 2>/dev/null || true)
+        if journal_value_ok "$l" && journal_value_ok "$target"; then
+            journal_add "profile_new_link=${l}${tab}${target}"
+        fi
+    done
+    shopt -u nullglob
+}
+
+profile_remove_new_links() {
+    local lp lt
+    [ -f "$JOURNAL" ] || return 0
+    while IFS=$'\t' read -r lp lt; do
+        [ -n "$lp" ] || continue
+        if [ -L "$lp" ] && [ "$(readlink -- "$lp" 2>/dev/null || true)" = "$lt" ]; then
+            rm -f -- "$lp" 2>/dev/null || true
+        fi
+    done < <(sed -n 's/^profile_new_link=//p' "$JOURNAL")
+}
+
+profile_restore() {
+    local p existed before_type before written cur links_before tmp
+    if journal_get profile_path >/dev/null 2>&1; then
+        p=$(journal_get profile_path || true)
+    else
+        p=$(journal_get profile || printf '%s' "$PROFILE")
+    fi
+    [ -n "$p" ] || return 0
+    existed=$(journal_get profile_existed || printf '1\n')
+    before_type=$(journal_get profile_before_type || true)
+    before=$(journal_get profile_before || true)
+    written=$(journal_get profile_written_target || true)
+    links_before=$(journal_get profile_links_before || true)
+    if [ "$existed" = 0 ]; then
+        if [ -L "$p" ] || [ -e "$p" ]; then
+            if [ -L "$p" ] && [ -n "$written" ] \
+                    && [ "$(readlink -- "$p" 2>/dev/null || true)" = "$written" ]; then
+                rm -f -- "$p" || return 1
+                profile_remove_new_links
+                note "perfil $p retirado (creado por bootstrap)"
+            elif [ -L "$p" ] && [ -n "$written" ]; then
+                note "AVISO: $p fue modificado tras el bootstrap; se conserva"
+            elif [ -z "$written" ]; then
+                note "AVISO: no consta perfil escrito en $p; se conserva"
+            else
+                note "AVISO: $p no es un enlace simbólico; se conserva"
+            fi
+        else
+            profile_remove_new_links
+            note "perfil $p ya ausente"
+        fi
+    else
+        if [ "$before_type" = symlink ] || { [ -z "$before_type" ] && [ -n "$before" ]; }; then
+            if [ ! -L "$p" ]; then
+                if [ -e "$p" ]; then
+                    note "AVISO: $p ya no es un enlace simbólico; se conserva"
+                else
+                    note "AVISO: $p ausente; no se restaura"
+                fi
+            else
+                cur=$(readlink -- "$p" 2>/dev/null || true)
+                if [ -n "$written" ] && [ "$cur" = "$written" ]; then
+                    ln -sfn "$before" "$p" || return 1
+                    profile_remove_new_links
+                    note "perfil restaurado a $before"
+                elif [ "$cur" = "$before" ]; then
+                    profile_remove_new_links
+                    note "perfil $p ya restaurado"
+                else
+                    note "AVISO: $p fue modificado tras el bootstrap; se conserva"
+                fi
+            fi
+        elif [ "$before_type" = file ]; then
+            if [ -n "$written" ] && [ -L "$p" ] \
+                    && [ "$(readlink -- "$p" 2>/dev/null || true)" = "$written" ]; then
+                if [ -z "$before" ] || [ ! -f "$before" ]; then
+                    note "AVISO: falta backup del perfil anterior; se conserva"
+                    return 1
+                fi
+                tmp="$p.restore.$$"
+                if cp -p -- "$before" "$tmp" && mv -f -- "$tmp" "$p"; then
+                    profile_remove_new_links
+                    note "perfil restaurado desde $before"
+                else
+                    rm -f -- "$tmp"
+                    note "AVISO: no se pudo restaurar el perfil anterior"
+                    return 1
+                fi
+            elif [ -e "$p" ] && [ ! -L "$p" ] && [ -f "$p" ] \
+                    && [ -n "$before" ] && cmp -s -- "$before" "$p"; then
+                profile_remove_new_links
+                note "perfil $p ya restaurado"
+            else
+                note "AVISO: $p fue modificado tras el bootstrap; se conserva"
+            fi
+        else
+            note "AVISO: $p existía y no era un fichero/enlace gestionable; se conserva"
+        fi
+    fi
+    [ -n "$links_before" ] && [ -f "$links_before" ] && rm -f -- "$links_before" 2>/dev/null || true
+    [ -n "$before" ] && [ "$before_type" = file ] && rm -f -- "$before" 2>/dev/null || true
+    return 0
+}
+
+home_profile_restore() {
+    local path action before written cur
+    path=$(journal_get home_profile_path || true)
+    [ -n "$path" ] || return 0
+    action=$(journal_get home_profile_action || printf created)
+    before=$(journal_get home_profile_before || true)
+    written=$(journal_get home_profile_written || true)
+    if [ -z "$written" ]; then
+        return 0
+    fi
+    if [ ! -L "$path" ]; then
+        if [ -e "$path" ]; then
+            note "AVISO: $path ya no es un enlace simbólico; se conserva"
+        else
+            note "enlace $path ya ausente"
+        fi
+        return 0
+    fi
+    cur=$(readlink -- "$path" 2>/dev/null || true)
+    if [ "$cur" != "$written" ]; then
+        note "AVISO: $path fue modificado tras el bootstrap; se conserva"
+        return 0
+    fi
+    if [ "$action" = created ]; then
+        rm -f -- "$path" || return 1
+        note "enlace $path retirado (creado por bootstrap)"
+    else
+        ln -sfn "$before" "$path" || return 1
+        note "enlace $path restaurado a $before"
+    fi
+    return 0
+}
+
+do_rollback() {
+    local failed=0 name config_backup sys_config_backup main_created sys_created
+    local profile_existed profile_before sys_action sys_path has_owned=0
+    [ -f "$JOURNAL" ] || die "no hay journal de bootstrap en $JOURNAL"
+
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        has_owned=1
+        owned_restore_one "$name" || failed=1
+    done < <(owned_names)
+
+    sys_action=$(journal_get owned_config_sys_action || true)
+    sys_path=$(journal_get owned_config_sys_path || true)
+    if [ "$sys_action" = created ] && [ -n "$sys_path" ]; then
+        rmdir -- "$(dirname -- "$sys_path")" 2>/dev/null || true
+    fi
+
+    # Compatibilidad con journals anteriores sin entradas owned_*.
+    if [ "$has_owned" -eq 0 ]; then
+        config_backup=$(journal_get config_backup || true)
+        main_created=$(journal_get main_created || true)
+        if [ -n "$config_backup" ] && [ -f "$config_backup" ]; then
+            cp -p -- "$config_backup" "$CONF_DIR/nix.conf" || failed=1
+            note "nix.conf restaurado desde $config_backup"
+        elif [ "$main_created" = 1 ]; then
+            rm -f "$CONF_DIR/nix.conf"
+            note "nix.conf creado por bootstrap retirado"
+        fi
+        sys_config_backup=$(journal_get sys_config_backup || true)
+        sys_created=$(journal_get sys_created || true)
+        if [ -n "$sys_config_backup" ] && [ -f "$sys_config_backup" ]; then
+            mkdir -p "$PREFIX/etc/nix"
+            cp -p -- "$sys_config_backup" "$PREFIX/etc/nix/nix.conf" || failed=1
+            note "nix.conf (sysconfdir) restaurado desde $sys_config_backup"
+        elif [ "$sys_created" = 1 ]; then
+            rm -f "$PREFIX/etc/nix/nix.conf"
+            rmdir "$PREFIX/etc/nix" 2>/dev/null || true
+            note "nix.conf (sysconfdir) creado por bootstrap retirado"
+        fi
+    fi
+
+    profile_restore || failed=1
+    home_profile_restore || failed=1
+
+    if [ "$failed" -ne 0 ]; then
+        die "rollback del bootstrap incompleto; se conserva el journal en $JOURNAL"
+    fi
+    rm -f -- "$JOURNAL"
     note "rollback del bootstrap completado; los store paths no se borran (nix-collect-garbage)"
 }
 
@@ -149,23 +524,12 @@ resolve_tool() { # $1 = nix-store|nix-env
 
 nix_run() { NIX_CONF_DIR="$CONF_DIR" "$NIX_BIN" "$@"; }
 
-profile_current_path() {
-    local link=$PROFILE target
-    [ -L "$link" ] || return 1
-    while [ -L "$link" ]; do
-        target=$(readlink "$link")
-        case "$target" in
-            /*) link=$target ;;
-            *) link=$(dirname "$link")/$target ;;
-        esac
-    done
-    printf '%s\n' "$link"
-}
-
 write_config() {
     local want=$CONF_DIR/nix.conf.new
     local sys=$PREFIX/etc/nix/nix.conf
     local main=$CONF_DIR/nix.conf
+    local main_same=0 sys_same=0 main_existed=0 sys_existed=0
+    local main_sha=''
     mkdir -p "$CONF_DIR" "$PREFIX/etc/nix"
     {
         printf '# Nix for Termux: configuración del bootstrap (nix-bootstrap-init).\n'
@@ -190,8 +554,6 @@ write_config() {
         printf 'http-connections = 2\n'
     } > "$want"
 
-    local main_same=0 sys_same=0 main_existed=0 sys_existed=0
-    local bk_main='' bk_sys=''
     [ -f "$main" ] && main_existed=1
     [ -f "$sys" ] && sys_existed=1
     [ "$main_existed" -eq 1 ] && cmp -s "$want" "$main" && main_same=1
@@ -207,74 +569,35 @@ write_config() {
             rm -f "$want"
             die "nix.conf existe y difiere; usa --force para reemplazarlo"
         fi
-        # Copias únicas: no sobrescribir backups referenciados por journals
-        # de bootstraps anteriores.
-        if [ "$main_existed" -eq 1 ] && [ "$main_same" -eq 0 ]; then
-            bk_main=$(mktemp "$STATE_DIR/nix.conf.before.XXXXXX") \
-                || { rm -f "$want"; die "no se pudo crear backup de $main"; }
-            cp -p "$main" "$bk_main" || { rm -f "$want" "$bk_main"; die "no se pudo respaldar $main"; }
-        fi
-        if [ "$sys_existed" -eq 1 ] && [ "$sys_same" -eq 0 ]; then
-            bk_sys=$(mktemp "$STATE_DIR/nix.conf.sys.before.XXXXXX") \
-                || { rm -f "$want" "$bk_main"; die "no se pudo crear backup de $sys"; }
-            cp -p "$sys" "$bk_sys" || { rm -f "$want" "$bk_sys" "$bk_main"; die "no se pudo respaldar $sys"; }
-        fi
     fi
-    local tmp_sys=$PREFIX/etc/nix/.nix.conf.new.$$
-    local tmp_main=$CONF_DIR/.nix.conf.new.$$
-    if ! cp "$want" "$tmp_sys" || ! cp "$want" "$tmp_main"; then
-        rm -f "$want" "$tmp_sys" "$tmp_main"
-        [ -n "$bk_main" ] && rm -f "$bk_main"
-        [ -n "$bk_sys" ] && rm -f "$bk_sys"
-        die "no se pudo preparar nix.conf temporal"
+    main_sha=$(sha256_file "$want") || { rm -f "$want"; die "no se pudo leer nix.conf temporal"; }
+    # Write-ahead: se registra propiedad y backups antes de mutar nada.
+    if [ "$main_same" -eq 0 ]; then
+        owned_plan config_main "$main" "$main_sha" ""
+    fi
+    if [ "$sys_same" -eq 0 ]; then
+        owned_plan config_sys "$sys" "$main_sha" ""
+    fi
+    local rc=0
+    if [ "$sys_same" -eq 0 ]; then
+        owned_commit config_sys "$want" "$sys" "" || rc=1
+    fi
+    if [ "$rc" -eq 0 ] && [ "$main_same" -eq 0 ]; then
+        owned_commit config_main "$want" "$main" "" || rc=1
+    fi
+    if [ "$rc" -ne 0 ]; then
+        # Compensar lo ya escrito para no dejar configs desincronizadas.
+        [ "$main_same" -eq 0 ] && owned_restore_one config_main || true
+        [ "$sys_same" -eq 0 ] && owned_restore_one config_sys || true
+        rm -f "$want"
+        die "no se pudo escribir nix.conf"
     fi
     rm -f "$want"
-    if [ "$sys_same" -eq 0 ]; then
-        mv -f "$tmp_sys" "$sys" || {
-            rm -f "$tmp_sys" "$tmp_main"
-            [ -n "$bk_main" ] && rm -f "$bk_main"
-            [ -n "$bk_sys" ] && rm -f "$bk_sys"
-            die "no se pudo escribir $sys"
-        }
-    else
-        rm -f "$tmp_sys"
-    fi
-    if [ "$main_same" -eq 0 ]; then
-        if ! mv -f "$tmp_main" "$main"; then
-            rm -f "$tmp_main"
-            # Revertir sys para no dejar configs desincronizadas.
-            if [ -n "$bk_sys" ]; then
-                cp -p "$bk_sys" "$sys" || true
-            elif [ "$sys_existed" -eq 0 ]; then
-                rm -f "$sys"
-            fi
-            [ -n "$bk_main" ] && rm -f "$bk_main"
-            [ -n "$bk_sys" ] && rm -f "$bk_sys"
-            die "no se pudo escribir $main"
-        fi
-    else
-        rm -f "$tmp_main"
-    fi
-    # Journal solo tras completar ambas escrituras.
-    if [ "$main_same" -eq 0 ]; then
-        if [ -n "$bk_main" ]; then
-            journal_add "config_backup=$bk_main"
-        else
-            journal_add "main_created=1"
-        fi
-    fi
-    if [ "$sys_same" -eq 0 ]; then
-        if [ -n "$bk_sys" ]; then
-            journal_add "sys_config_backup=$bk_sys"
-        else
-            journal_add "sys_created=1"
-        fi
-    fi
     note "nix.conf sincronizado en $main y $sys"
 }
 
 install_termux_nix() {
-    local dir name src
+    local dir name src key
     if [ -n "$TERMUX_NIX_SRC" ]; then
         dir=$(dirname "$TERMUX_NIX_SRC")
     else
@@ -287,18 +610,21 @@ install_termux_nix() {
             [ "$name" = termux-nix ] && die "no existe --termux-nix: $src"
             continue
         fi
-        cp "$src" "$NIX_ROOT/bin/$name.tmp"
-        chmod 755 "$NIX_ROOT/bin/$name.tmp"
-        mv "$NIX_ROOT/bin/$name.tmp" "$NIX_ROOT/bin/$name"
+        key=$(printf '%s' "$name" | tr -c 'A-Za-z0-9_' '_')
+        owned_install_file "bin_$key" "$src" "$NIX_ROOT/bin/$name" 755
         note "$name instalado en $NIX_ROOT/bin/$name"
     done
     # Datos del gestor junto a los scripts si están disponibles (el paquete
     # propio termux-nix los resincroniza en cada cambio de perfil).
     mkdir -p "$CONF_DIR"
-    [ -f "$dir/../scripts/essential.txt" ] \
-        && cp "$dir/../scripts/essential.txt" "$CONF_DIR/essential.txt"
-    [ -f "$dir/../keys/catalog-metadata.pub.pem" ] \
-        && cp "$dir/../keys/catalog-metadata.pub.pem" "$CONF_DIR/catalog-metadata.pub.pem"
+    if [ -f "$dir/../scripts/essential.txt" ]; then
+        owned_install_file etc_essential "$dir/../scripts/essential.txt" \
+            "$CONF_DIR/essential.txt"
+    fi
+    if [ -f "$dir/../keys/catalog-metadata.pub.pem" ]; then
+        owned_install_file etc_catalog_metadata "$dir/../keys/catalog-metadata.pub.pem" \
+            "$CONF_DIR/catalog-metadata.pub.pem"
+    fi
 }
 
 import_catalog() {
@@ -306,24 +632,45 @@ import_catalog() {
     [ -f "$src" ] || src=$CACHE_DIR/catalog.tsv
     [ -f "$src" ] || return 0
     mkdir -p "$CONF_DIR"
-    if [ -f "$CONF_DIR/catalog.tsv" ] && ! cmp -s "$src" "$CONF_DIR/catalog.tsv"; then
-        cp -p "$CONF_DIR/catalog.tsv" "$STATE_DIR/catalog.tsv.before"
-        journal_add "catalog_backup=$STATE_DIR/catalog.tsv.before"
-    fi
-    cp "$src" "$CONF_DIR/catalog.tsv"
+    owned_install_file catalog "$src" "$CONF_DIR/catalog.tsv"
     note "catálogo importado: $CONF_DIR/catalog.tsv"
 }
 
 link_default_profile() {
-    local home=${HOME:-} link target
+    local home=${HOME:-} link target current action before=''
+    local written=''
     [ -n "$home" ] && [ -d "$home" ] || return 0
     link=$home/.nix-profile
     target=$PREFIX/nix/var/nix/profiles/default
     { [ -e "$target" ] || [ -L "$target" ]; } || return 0
     if [ -L "$link" ] || [ ! -e "$link" ]; then
+        if [ -L "$link" ]; then
+            current=$(readlink -- "$link" 2>/dev/null || true)
+            if [ "$current" = "$target" ]; then
+                note "perfil por defecto de Nix ya enlazado: $link -> $target"
+                return 0
+            fi
+            action=overwrote
+            before=$current
+        else
+            action=created
+        fi
+        if ! journal_value_ok "$link" || ! journal_value_ok "$target"; then
+            note "AVISO: ruta con caracteres no soportados; no se enlaza $link"
+            return 0
+        fi
+        journal_add "home_profile_path=$link"
+        journal_add "home_profile_action=$action"
+        [ "$action" = overwrote ] && journal_add "home_profile_before=$before"
+        journal_add "home_profile_intended=$target"
+        journal_add "home_profile_state=prepared"
         if ln -sfn "$target" "$link"; then
+            written=$(readlink -- "$link" 2>/dev/null || true)
+            journal_add "home_profile_written=$written"
+            journal_add "home_profile_state=written"
             note "perfil por defecto de Nix: $link -> $target"
         else
+            journal_add "home_profile_state=failed"
             note "AVISO: no se pudo crear el enlace $link"
         fi
     else
@@ -333,12 +680,15 @@ link_default_profile() {
 
 main() {
     local store_dir profile_existed=0 profile_before='' path
+    local profile_before_type='' profile_links_before='' profile_written=''
+    local l
     [ "$ROLLBACK" -eq 1 ] && { do_rollback; return; }
 
     [ -n "$CACHE" ] || die "falta --cache (o NIX_BOOTSTRAP_CACHE)"
     resolve_nix
     mkdir -p "$NIX_ROOT/store" "$NIX_ROOT/var/nix" "$NIX_ROOT/var/log/nix" \
         "$STATE_DIR" "$CONF_DIR"
+    chmod 700 "$STATE_DIR" 2>/dev/null || true
 
     local artifact_dir=
     CACHE_DIR=
@@ -409,13 +759,40 @@ main() {
         done
 
         mkdir -p "$(dirname "$PROFILE")"
-        if [ -e "$PROFILE" ] || [ -L "$PROFILE" ]; then
+        chmod 700 "$STATE_DIR" 2>/dev/null || true
+        profile_links_before=$(mktemp "$STATE_DIR/profile-links.before.XXXXXX") \
+            || die "no se pudo crear snapshot de generaciones del perfil"
+        : > "$profile_links_before"
+        shopt -s nullglob
+        for l in "$PROFILE"-*-link; do
+            { [ -e "$l" ] || [ -L "$l" ]; } || continue
+            printf '%s\0' "$l" >> "$profile_links_before"
+        done
+        shopt -u nullglob
+        profile_before_type=other
+        if [ -L "$PROFILE" ]; then
             profile_existed=1
-            profile_before=$(readlink "$PROFILE" || true)
+            profile_before_type=symlink
+            profile_before=$(readlink -- "$PROFILE" 2>/dev/null || true)
+        elif [ -e "$PROFILE" ]; then
+            if [ -f "$PROFILE" ]; then
+                profile_before_type=file
+                profile_before=$(mktemp "$STATE_DIR/profile.before.XXXXXX") \
+                    || die "no se pudo respaldar el perfil existente"
+                cp -p -- "$PROFILE" "$profile_before" \
+                    || die "no se pudo respaldar el perfil existente"
+            else
+                profile_before_type=other
+            fi
+            profile_existed=1
         fi
+        journal_add "profile_path=$PROFILE"
         journal_add "profile=$PROFILE"
         journal_add "profile_existed=$profile_existed"
-        [ "$profile_existed" -eq 1 ] && journal_add "profile_before=$profile_before"
+        journal_add "profile_before_type=$profile_before_type"
+        [ -n "$profile_before" ] && journal_add "profile_before=$profile_before"
+        journal_add "profile_links_before=$profile_links_before"
+        journal_add "profile_state=prepared"
 
         if [ ${#PROFILE_PATHS[@]} -gt 0 ]; then
             NIX_CONF_DIR="$CONF_DIR" "$(resolve_tool nix-env)" -p "$PROFILE" \
@@ -447,6 +824,12 @@ main() {
             NIX_CONF_DIR="$CONF_DIR" "$(resolve_tool nix-env)" -p "$PROFILE" \
                 -i "$nix_pkg"
         fi
+
+        profile_written=''
+        [ -L "$PROFILE" ] && profile_written=$(readlink -- "$PROFILE" 2>/dev/null || true)
+        journal_add "profile_written_target=$profile_written"
+        journal_add "profile_state=written"
+        profile_record_new_links "$PROFILE" "$profile_links_before"
 
         if [ -x "$PROFILE/bin/nix" ]; then
             NIX_CONF_DIR="$CONF_DIR" "$PROFILE/bin/nix" --version

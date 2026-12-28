@@ -6,19 +6,41 @@
 #   termux-nix-bootstrap prepare --artifact FILE|URL [opciones]
 #   termux-nix-bootstrap install [--swap] [--yes]
 #   termux-nix-bootstrap rollback [--yes]
+#   termux-nix-bootstrap recover [--yes]
 #   termux-nix-bootstrap cleanup --dest DIR --yes
 #   termux-nix-bootstrap status
 #
 # Opciones de prepare:
 #   --artifact FILE|URL   bootstrap (tar.gz) local o remoto
-#   --manifest FILE|URL   manifiesto firmado del bootstrap (.json):
-#                         OBLIGATORIO con URL (M10.1): su firma (sobre
-#                         <manifest>.sig, clave de metadatos embarcada)
-#                         y el sha256 que declara se verifican; sin él
-#                         no se acepta un artefacto remoto. Con fichero
-#                         local es opcional.
-#   --sha256 HEX          hash esperado adicional (opcional)
+#   --manifest FILE|URL   manifiesto JSON de bootstrap y su firma <manifest>.sig
+#                         (clave de metadatos embarcada). OBLIGATORIO en el
+#                         flujo normal, para URL y para fichero local.
+#   --sha256 HEX          hash esperado adicional (opcional; si hay manifiesto
+#                         debe coincidir con el que declara)
 #   --dest DIR            prefijo nuevo (default $PREFIX-n)
+#   --development-policy  política explícita SOLO para desarrollo local:
+#                         permite artefactos locales sin manifiesto firmado
+#                         (y --dev-pubkey). Nunca se aplica a URLs.
+#   --dev-pubkey FILE     clave pública ed25519 de pruebas; exige
+#                         --development-policy y artefacto local
+#   --allow-downgrade     autoriza explícitamente reemplazar una instalación
+#                         por un artefacto más antiguo o sin orden verificable
+#
+# Política de autenticación (SEC-001/SEC-002/SEC-003/SEC-004):
+#   - URLs: manifiesto firmado obligatorio con la clave de metadatos
+#     embarcada; se valida la firma Ed25519, el esquema JSON estructurado
+#     (legacy sin schema_version o schema_version=1), arquitectura, nombre,
+#     tamaño y sha256 del artefacto. La descarga del manifiesto precede al
+#     artefacto y el artefacto se consume desde una copia privada temporal
+#     cuyo hash se vuelve a comprobar tras la extracción.
+#   - Ficheros locales: mismo contrato firmado por defecto. Un flujo de
+#     desarrollo debe declarar --development-policy (y --dev-pubkey si firma
+#     con una clave de prueba); el aviso queda en stderr y en la procedencia.
+#   - Frescura: si la instalación activa y el candidato tienen versión o
+#     created_at se exige que el candidato no sea más antiguo; un reemplazo
+#     antiguo o sin orden verificable exige --allow-downgrade explícito.
+#   - La procedencia verificada (manifiesto, firma, hashes) se guarda dentro
+#     del prefijo preparado y se revalida antes del swap.
 #
 # El bootstrap contiene el usr-n completo: árbol activado, nix/store con su
 # base de datos, perfiles y generaciones, catálogo y bin/pkg nativo. Los
@@ -26,14 +48,24 @@
 # no es ejecutable por sí solo y no se valida ejecutándolo.
 #
 # install:
-#   1. valida la estructura de $DEST y que no haya enlaces al prefijo temporal;
-#   2. escribe el journal y el script de rescate dentro de $DEST;
+#   1. valida la estructura de $DEST, su procedencia y la frescura;
+#   2. escribe el journal, el rescate y la transacción persistente
+#      ($(dirname $PREFIX)/.$(basename $PREFIX).bootstrap-tx) fuera de ambos
+#      prefijos, para que una interrupción (incluida SIGKILL) sea recuperable;
 #   3. intercambia $PREFIX <-> $DEST (renameat2 RENAME_EXCHANGE con python3;
-#      si no hay python3, doble mv con trap de reversión);
+#      si no, doble mv con estado persistente y recuperación por `recover`);
 #   4. verifica el prefijo nuevo (bash, nix, pkg) y revierte si falla.
 #
-# El prefijo anterior queda en $DEST y se recupera con `rollback` (o con el
-# rescue-swap que queda en el nuevo prefijo). No se borra nada automáticamente.
+# Recursos (PERF-003/TN-003): la admisión de espacio usa el tamaño firmado
+# del manifiesto para el comprimido y `uncompressed_size` si el manifiesto lo
+# declara; en manifiestos históricos valida `gzip -t` y el ISIZE de gzip
+# (si es sospechoso de wrap de 4 GiB recalcula con `gzip -dc | wc -c`).
+# Presupuesta 5% de sobrecarga del sistema de archivos y una reserva fija;
+# cuenta copia temporal y extracción si comparten sistema de archivos.
+#
+# El prefijo anterior queda en $DEST y se recupera con `rollback`, `recover`
+# o con el rescue-swap que queda en el nuevo prefijo. No se borra nada
+# automáticamente.
 set -euo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
@@ -46,18 +78,89 @@ CATALOG_METADATA_PUB='MCowBQYDK2VwAyEAfNaV/CbLir2EoRvFeyoA/77Wck1k8Mkx2hYe24H47i
 SWAP=0
 YES=0
 VERIFY_TIMEOUT=30
-# Estado para recuperar el swap por mv si llega una señal a mitad.
+DEVELOPMENT_POLICY=0
+DEV_PUBKEY=''
+ALLOW_DOWNGRADE=0
+MAX_SYMLINKS=40
+# Estado para recuperar el swap por mv si llega una señal a mitad (legacy
+# directo, usado por tests unitarios de recover_mv_swap).
 SWAP_STATE=''
 SWAP_MV=''
 SWAP_A=''
 SWAP_B=''
 SWAP_BAK=''
+# Transacción persistente fuera de ambos prefijos (sobrevive a SIGKILL).
+TX_FILE="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap-tx"
+# Archivos temporales de verificación.
+VERIFY_TMP=''
 
 die() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; }
 
+cleanup_verify_tmp() {
+    if [ -n "${VERIFY_TMP:-}" ]; then
+        rm -rf -- "$VERIFY_TMP" 2>/dev/null || true
+        VERIFY_TMP=''
+    fi
+}
+verify_die() { cleanup_verify_tmp; die "$@"; }
+
+# Resolución acotada de enlaces simbólicos (GEN-003): máximo 40 saltos,
+# detección de ciclos y fallo controlado sin cuelgues ni rutas inventadas.
+resolve_path_bounded() { # path [max_links]
+    local path=$1 max=${2:-$MAX_SYMLINKS} links=0 resolved="/" rem part candidate target
+    case "$path" in
+        /*) ;;
+        *) path="$PWD/$path" ;;
+    esac
+    rem=${path#/}
+    while [ -n "$rem" ]; do
+        part=${rem%%/*}
+        if [ "$part" = "$rem" ]; then
+            rem=''
+        else
+            rem=${rem#*/}
+        fi
+        part=${part#./}
+        case "$part" in
+            ''|.) continue ;;
+            ..) resolved=$(dirname -- "$resolved"); continue ;;
+        esac
+        candidate="${resolved%/}/$part"
+        if [ -L "$candidate" ]; then
+            links=$((links + 1))
+            [ "$links" -le "$max" ] || return 1
+            target=$(readlink -- "$candidate" 2>/dev/null) || return 1
+            [ -n "$target" ] || return 1
+            case "$target" in
+                /*)
+                    resolved="/"
+                    rem="${target#/}${rem:+/$rem}"
+                    ;;
+                *)
+                    rem="$target${rem:+/$rem}"
+                    ;;
+            esac
+            continue
+        fi
+        resolved="${resolved%/}/$part"
+    done
+    printf '%s\n' "${resolved:-/}"
+}
+
 canon_path() {
-    readlink -f "$1" 2>/dev/null || printf '%s\n' "$1"
+    local out
+    out=$(resolve_path_bounded "$1" "$MAX_SYMLINKS") || return 1
+    printf '%s\n' "$out"
+}
+
+host_arch() {
+    local m
+    m=$(uname -m 2>/dev/null || printf unknown)
+    case "$m" in
+        armv8l|armv7l) printf 'armv7l\n' ;;
+        *) printf '%s\n' "$m" ;;
+    esac
 }
 
 free_kb() { # dir -> KB disponibles (df -Pk)
@@ -66,27 +169,69 @@ free_kb() { # dir -> KB disponibles (df -Pk)
     case "$out" in ''|*[!0-9]*) printf '0\n' ;; *) printf '%s\n' "$out" ;; esac
 }
 
-uncompressed_bytes() { # artifact tar.gz -> tamaño aproximado extraído
-    local bytes
-    bytes=$(gzip -l "$1" 2>/dev/null | awk 'NR == 2 { print $2 }')
-    case "$bytes" in ''|*[!0-9]*) bytes=$(( $(stat -c %s "$1") * 4 )) ;; esac
-    printf '%s\n' "$bytes"
+same_fs() { # dir1 dir2 -> 0 si comparten dispositivo
+    local a b
+    a=$(stat -c %d "$1" 2>/dev/null) || return 1
+    b=$(stat -c %d "$2" 2>/dev/null) || return 1
+    [ "$a" = "$b" ]
 }
 
-check_space() { # dir bytes contexto
-    local dir=$1 bytes=$2 what=${3:-extracción} need avail reserve=4096
-    need=$(( (bytes + 1023) / 1024 + reserve ))
+# Admisión de espacio con sobrecarga documentada del sistema de archivos y
+# reserva fija (en KB). `bytes` es el total que se escribirá.
+check_space() { # dir bytes contexto [reserve_kb]
+    local dir=$1 bytes=$2 what=${3:-extracción} reserve=${4:-16384}
+    local need overhead avail
+    case "$bytes" in
+        ''|*[!0-9]*) die "tamaño inválido en la admisión de espacio: $bytes" ;;
+    esac
+    need=$(( (bytes + 1023) / 1024 ))
+    overhead=$(( (need * 5 + 99) / 100 ))
+    need=$(( need + overhead + reserve ))
     avail=$(free_kb "$dir")
     if [ "$avail" -lt "$need" ]; then
-        die "espacio insuficiente en $dir para $what (necesario ${need} KB, disponible ${avail} KB)"
+        die "espacio insuficiente en $dir para $what (necesario ${need} KB, disponible ${avail} KB; incluye 5% de sobrecarga y reserva de ${reserve} KB)"
     fi
+}
+
+# Tamaño extraído: confía en uncompressed_size firmado si existe; si no,
+# valida el gzip completo y usa ISIZE (con detección de wrap de 32 bits).
+uncompressed_bytes() { # artifact [trusted_size]
+    local artifact=$1 trusted=${2:-} bytes comp
+    comp=$(stat -c %s -- "$artifact" 2>/dev/null) \
+        || die "no se pudo leer el tamaño de $artifact"
+    if [ -n "$trusted" ]; then
+        case "$trusted" in ''|*[!0-9]*) die "uncompressed_size inválido en el manifiesto" ;; esac
+        printf '%s\n' "$trusted"
+        return 0
+    fi
+    command -v gzip >/dev/null 2>&1 \
+        || die "falta gzip: no se puede validar el tamaño extraído"
+    gzip -t -- "$artifact" >/dev/null 2>&1 \
+        || die "extracción fallida: el artefacto gzip está corrupto (gzip -t)"
+    bytes=$(gzip -l -- "$artifact" 2>/dev/null | awk 'NR == 2 { print $2 }')
+    case "$bytes" in
+        ''|*[!0-9]*) die "no se pudo obtener el tamaño extraído con gzip -l" ;;
+    esac
+    if [ "$bytes" -ge 4294967295 ] || [ "$bytes" -lt "$comp" ]; then
+        note "ISIZE de gzip implausible (wrap o corrupto); recalculando tamaño extraído"
+        bytes=$(gzip -dc -- "$artifact" 2>/dev/null | wc -c | tr -d ' ')
+        case "$bytes" in
+            ''|*[!0-9]*) die "no se pudo recalcular el tamaño extraído" ;;
+        esac
+    fi
+    printf '%s\n' "$bytes"
 }
 
 usage() {
     awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 }
 
-sha256_file() { sha256sum "$1" | cut -d' ' -f1; }
+sha256_file() {
+    local out
+    out=$(sha256sum -- "$1" | awk '{ print $1 }')
+    [ -n "$out" ] || die "no se pudo calcular sha256 de $1"
+    printf '%s\n' "$out"
+}
 
 # El journal se escribe en el prefijo NUEVO antes del swap, para que tras el
 # intercambio quede en $PREFIX (el nuevo). En rollback se lee de $PREFIX.
@@ -118,6 +263,526 @@ journal_set() { # clave valor
     chmod 600 "$journal" 2>/dev/null || true
 }
 
+# ---------------------- Transacción persistente (REL-001/002) ----------------
+tx_safe_mv() {
+    if [ -n "${STABLE_MV_HELPER:-}" ] && [ -x "$STABLE_MV_HELPER" ]; then
+        printf '%s\n' "$STABLE_MV_HELPER"
+        return 0
+    fi
+    local c other=${SWAP_B:-${DEST:-}}
+    if [ -z "$other" ] && [ -f "$TX_FILE" ]; then
+        other=$(tx_get candidate 2>/dev/null || true)
+    fi
+    c=$(find_stable_mv "$PREFIX" "$other" 2>/dev/null || true)
+    if [ -n "$c" ]; then
+        printf '%s\n' "$c"
+        return 0
+    fi
+    c=$(command -v mv 2>/dev/null || true)
+    [ -n "$c" ] || return 1
+    printf '%s\n' "$c"
+}
+
+tx_get() { # clave -> valor (última ocurrencia)
+    local key=$1 line val=''
+    [ -f "$TX_FILE" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key="*) val=${line#"$key="} ;;
+        esac
+    done < "$TX_FILE"
+    [ -n "$val" ] || return 1
+    printf '%s\n' "$val"
+}
+
+tx_set() { # clave valor (atómico, solo builtins + mv estable)
+    local key=$1 val=$2 line tmp mvbin
+    [ -f "$TX_FILE" ] || die "no hay transacción de bootstrap activa"
+    tmp=${TX_FILE}.tmp.$$
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key="*) ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$TX_FILE" > "$tmp"
+    printf '%s=%s\n' "$key" "$val" >> "$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mvbin=$(tx_safe_mv) || die "no hay mv estable para actualizar la transacción"
+    "$mvbin" -f -- "$tmp" "$TX_FILE" \
+        || die "no se pudo actualizar la transacción $TX_FILE"
+    chmod 600 "$TX_FILE" 2>/dev/null || true
+}
+
+tx_begin() { # txid
+    local txid=$1 tmp mvbin
+    mkdir -p "$(dirname "$TX_FILE")" || die "no se pudo crear el directorio de transacción"
+    tmp=${TX_FILE}.tmp.$$
+    {
+        printf 'tx_version=1\n'
+        printf 'txid=%s\n' "$txid"
+        printf 'phase=prepared\n'
+        printf 'active=%s\n' "$PREFIX"
+        printf 'candidate=%s\n' "$DEST"
+        printf 'backup=%s.old.%s\n' "$DEST" "$txid"
+        printf 'restore=%s.restore.%s\n' "$DEST" "$txid"
+        printf 'updated_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mvbin=$(tx_safe_mv) || die "no hay mv estable para escribir la transacción"
+    "$mvbin" -f -- "$tmp" "$TX_FILE" \
+        || die "no se pudo escribir la transacción $TX_FILE"
+    chmod 600 "$TX_FILE" 2>/dev/null || true
+}
+
+# ---------------------- Validación de manifiesto ----------------------------
+write_prod_pubkey() { # destino
+    {
+        printf '%s\n' '-----BEGIN PUBLIC KEY-----'
+        printf '%s\n' "$CATALOG_METADATA_PUB"
+        printf '%s\n' '-----END PUBLIC KEY-----'
+    } > "$1"
+}
+
+# Valida estructura JSON versionada y tipos; escribe campos seguros en
+# `outfile` (clave=valor, sin controles ni saltos de línea).
+manifest_parse() { # manifest outfile host_arch
+    local mfile=$1 out=$2 arch=$3
+    command -v python3 >/dev/null 2>&1 \
+        || die "falta python3: necesario para validar el manifiesto"
+    if ! python3 - "$mfile" "$out" "$arch" <<'PY'
+import json, re, sys
+from datetime import datetime, timezone
+
+path, out, host_arch = sys.argv[1:4]
+try:
+    raw = open(path, "rb").read()
+except Exception as exc:
+    sys.exit(f"manifiesto ilegible: {exc}")
+if len(raw) > 1024 * 1024:
+    sys.exit("manifiesto demasiado grande")
+
+def no_dups(pairs):
+    d = {}
+    for k, v in pairs:
+        if k in d:
+            raise ValueError(f"clave duplicada: {k}")
+        d[k] = v
+    return d
+
+def no_const(value):
+    raise ValueError(f"constante JSON no permitida: {value}")
+
+try:
+    text = raw.decode("utf-8")
+    doc = json.loads(text, object_pairs_hook=no_dups,
+                     parse_constant=no_const)
+except Exception as exc:
+    sys.exit(f"manifiesto inválido (JSON): {exc}")
+if not isinstance(doc, dict):
+    sys.exit("manifiesto inválido: la raíz debe ser un objeto")
+
+ALLOWED = {
+    "schema_version", "artifact", "sha256", "size", "arch", "generation",
+    "store_dir", "substituter", "public_key", "own_packages", "created_at",
+    "release_version", "uncompressed_size",
+}
+unknown = sorted(set(doc) - ALLOWED)
+if unknown:
+    sys.exit(f"manifiesto inválido: claves no soportadas: {', '.join(unknown)}")
+
+schema = doc.get("schema_version", 0)
+if type(schema) is not int or schema not in (0, 1):
+    sys.exit(f"manifiesto inválido: schema_version no soportada: {schema!r}")
+
+def need_str(key, required=True):
+    if key not in doc:
+        if required:
+            sys.exit(f"manifiesto inválido: falta {key}")
+        return None
+    val = doc[key]
+    if not isinstance(val, str) or not val:
+        sys.exit(f"manifiesto inválido: {key} debe ser cadena no vacía")
+    if any(ord(c) < 32 or ord(c) == 127 for c in val) or "\t" in val:
+        sys.exit(f"manifiesto inválido: {key} contiene caracteres de control")
+    return val
+
+artifact = need_str("artifact")
+if "/" in artifact or "\\" in artifact or artifact in (".", "..") \
+        or not re.match(r"^[A-Za-z0-9._+-]+\.tar\.gz$", artifact):
+    sys.exit("manifiesto inválido: artifact no es un nombre tar.gz seguro")
+
+sha = need_str("sha256")
+if not re.match(r"^[0-9a-f]{64}$", sha):
+    sys.exit("manifiesto inválido: sha256 debe ser 64 hex minúsculas")
+
+if "size" not in doc:
+    sys.exit("manifiesto inválido: falta size")
+size = doc["size"]
+if type(size) is not int or size < 1 or size > 10**15:
+    sys.exit("manifiesto inválido: size debe ser entero positivo")
+
+arch = need_str("arch")
+if not re.match(r"^[A-Za-z0-9_]+$", arch):
+    sys.exit("manifiesto inválido: arch no válido")
+if host_arch and arch != host_arch:
+    sys.exit(f"arquitectura del manifiesto ({arch}) no coincide con la del host ({host_arch})")
+
+generation = need_str("generation", required=False)
+if generation is not None and "\n" in generation:
+    sys.exit("manifiesto inválido: generation contiene saltos de línea")
+for key in ("store_dir", "substituter", "public_key"):
+    need_str(key, required=False)
+
+created = need_str("created_at", required=False)
+if created is not None:
+    if not re.match(
+            r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$",
+            created):
+        sys.exit("manifiesto inválido: created_at no es ISO-8601 UTC")
+    try:
+        datetime.fromisoformat(created.replace("Z", "+00:00"))
+    except Exception:
+        sys.exit("manifiesto inválido: created_at no se puede interpretar")
+
+release_version = need_str("release_version", required=False)
+if release_version is not None and not re.match(
+        r"^v?[0-9]+(?:\.[0-9]+)+(?:[-+][A-Za-z0-9.-]+)?$", release_version):
+    sys.exit("manifiesto inválido: release_version no válida")
+
+if "uncompressed_size" in doc:
+    usz = doc["uncompressed_size"]
+    if type(usz) is not int or usz < 0 or usz > 10**15:
+        sys.exit("manifiesto inválido: uncompressed_size debe ser entero >= 0")
+
+if "own_packages" in doc:
+    pkgs = doc["own_packages"]
+    if not isinstance(pkgs, list) or len(pkgs) > 10000:
+        sys.exit("manifiesto inválido: own_packages debe ser lista")
+    for item in pkgs:
+        if not isinstance(item, dict) or set(item) != {"name", "version", "store_path"}:
+            sys.exit("manifiesto inválido: entrada own_packages mal formada")
+        for k in ("name", "version", "store_path"):
+            v = item[k]
+            if not isinstance(v, str) or not v or any(ord(c) < 32 for c in v):
+                sys.exit(f"manifiesto inválido: own_packages.{k} no válido")
+
+fields = {
+    "schema_version": schema,
+    "artifact": artifact,
+    "sha256": sha,
+    "size": size,
+    "arch": arch,
+}
+for key in ("generation", "store_dir", "substituter", "public_key",
+            "created_at", "release_version", "uncompressed_size"):
+    if key in doc:
+        fields[key] = doc[key]
+with open(out, "w", encoding="utf-8") as fh:
+    for key in sorted(fields):
+        fh.write(f"{key}={fields[key]}\n")
+PY
+    then
+        return 1
+    fi
+    chmod 600 "$out" 2>/dev/null || true
+}
+
+manifest_field() { # fields_file clave
+    local file=$1 key=$2 line val=''
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key="*) val=${line#"$key="} ;;
+        esac
+    done < "$file"
+    [ -n "$val" ] || return 1
+    printf '%s\n' "$val"
+}
+
+manifest_assert_artifact() { # fields actual_sha actual_size artifact_basename
+    local fields=$1 actual=$2 asize=$3 aname=$4
+    local want_sha want_size want_art
+    want_sha=$(manifest_field "$fields" sha256) || die "el manifiesto no declara sha256"
+    want_size=$(manifest_field "$fields" size) || die "el manifiesto no declara size"
+    want_art=$(manifest_field "$fields" artifact) || die "el manifiesto no declara artifact"
+    [ "$want_art" = "$aname" ] \
+        || die "el manifiesto declara otro artefacto ($want_art, recibido $aname)"
+    [ "$want_size" = "$asize" ] \
+        || die "tamaño del artefacto no coincide (manifiesto $want_size, real $asize)"
+    [ "$want_sha" = "$actual" ] \
+        || die "el sha256 del manifiesto ($want_sha) no coincide con el artefacto ($actual)"
+    note "manifiesto válido: artefacto $want_art, tamaño $want_size, sha256 $want_sha"
+}
+
+manifest_fetch_verify() { # fuente tmp keymode(production|development)
+    local src=$1 tmp=$2 keymode=$3
+    local mfile=$tmp/manifest.json sigfile=$tmp/manifest.json.sig
+    local pubfile=$tmp/verify-pubkey.pem fields=$tmp/manifest.fields msize
+    case "$src" in
+        http://*|https://*)
+            curl -fsSL --retry 3 --max-filesize 1048576 -o "$mfile" "$src" \
+                || die "no se pudo descargar el manifiesto: $src"
+            curl -fsSL --retry 3 --max-filesize 1048576 -o "$sigfile" "$src.sig" \
+                || die "no se pudo descargar la firma del manifiesto"
+            ;;
+        *)
+            [ -f "$src" ] || die "no existe el manifiesto: $src"
+            [ -f "$src.sig" ] || die "falta la firma del manifiesto: $src.sig"
+            msize=$(stat -c %s -- "$src" 2>/dev/null) || die "no se pudo leer $src"
+            [ "$msize" -le 1048576 ] || die "manifiesto demasiado grande: $src"
+            cp -- "$src" "$mfile" || die "no se pudo copiar el manifiesto"
+            cp -- "$src.sig" "$sigfile" || die "no se pudo copiar la firma"
+            ;;
+    esac
+    msize=$(stat -c %s -- "$mfile" 2>/dev/null) || die "no se pudo leer el manifiesto"
+    [ "$msize" -le 1048576 ] || die "manifiesto demasiado grande"
+    [ -s "$sigfile" ] || die "la firma del manifiesto está vacía"
+    command -v openssl >/dev/null 2>&1 \
+        || die "falta openssl: no se puede verificar el manifiesto"
+    if [ "$keymode" = development ]; then
+        [ -n "$DEV_PUBKEY" ] || die "falta --dev-pubkey para verificar el manifiesto de desarrollo"
+        [ -f "$DEV_PUBKEY" ] || die "no existe --dev-pubkey: $DEV_PUBKEY"
+        cp -- "$DEV_PUBKEY" "$pubfile" || die "no se pudo copiar la clave de desarrollo"
+        openssl pkey -pubin -in "$pubfile" -noout >/dev/null 2>&1 \
+            || die "la clave pública de desarrollo no es válida"
+    else
+        write_prod_pubkey "$pubfile"
+    fi
+    openssl pkeyutl -verify -pubin -inkey "$pubfile" -rawin \
+        -in "$mfile" -sigfile "$sigfile" >/dev/null 2>&1 \
+        || die "la firma del manifiesto NO es válida"
+    note "firma del manifiesto verificada ($keymode)"
+    manifest_parse "$mfile" "$fields" "$(host_arch)" \
+        || die "manifiesto inválido: $mfile"
+    VM_FILE=$mfile
+    VM_SIG=$sigfile
+    VM_FIELDS=$fields
+    VM_SHA=$(sha256_file "$mfile")
+    VM_SIG_SHA=$(sha256_file "$sigfile")
+}
+
+# Compara frescura candidato vs manifiesto instalado (SEC-003).
+freshness_classify() { # candidate_manifest installed_manifest
+    local cand=$1 inst=$2
+    command -v python3 >/dev/null 2>&1 || die "falta python3 para evaluar frescura"
+    python3 - "$cand" "$inst" <<'PY'
+import json, re, sys
+from datetime import datetime, timezone
+
+cand_path, inst_path = sys.argv[1:3]
+
+def load(path):
+    try:
+        with open(path, "rb") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+def verkey(value):
+    if not isinstance(value, str):
+        return None
+    v = value[1:] if value.startswith("v") else value
+    core, *rest = re.split(r"[-+]", v, 1)
+    nums = []
+    for part in core.split("."):
+        if not part.isdigit():
+            return None
+        nums.append(int(part))
+    pre = rest[0] if rest else ""
+    return nums, pre
+
+def vcmp(a, b):
+    ca, pa = a
+    cb, pb = b
+    n = max(len(ca), len(cb))
+    ca = ca + [0] * (n - len(ca))
+    cb = cb + [0] * (n - len(cb))
+    if ca != cb:
+        return 1 if ca > cb else -1
+    if pa == pb:
+        return 0
+    if pa == "":
+        return 1
+    if pb == "":
+        return -1
+    return 1 if pa > pb else -1
+
+def dt(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        d = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=timezone.utc)
+        return d.timestamp()
+    except Exception:
+        return None
+
+inst = load(inst_path) if inst_path else None
+if inst is None:
+    print("initial")
+    sys.exit(0)
+cand = load(cand_path)
+if cand is None:
+    print("unknown")
+    sys.exit(0)
+if cand.get("sha256") == inst.get("sha256"):
+    print("same")
+    sys.exit(0)
+
+cv, iv = verkey(cand.get("release_version")), verkey(inst.get("release_version"))
+cd, idt = dt(cand.get("created_at")), dt(inst.get("created_at"))
+c_ord = cv is not None or cd is not None
+i_ord = iv is not None or idt is not None
+if not c_ord:
+    print("unverified")
+    sys.exit(0)
+if not i_ord:
+    print("upgrade")
+    sys.exit(0)
+if cv is not None and iv is not None:
+    c = vcmp(cv, iv)
+    if c < 0:
+        print("downgrade"); sys.exit(0)
+    if c > 0:
+        print("upgrade"); sys.exit(0)
+    if cd is not None and idt is not None:
+        if cd < idt:
+            print("downgrade")
+        elif cd > idt:
+            print("upgrade")
+        else:
+            print("same_version")
+    else:
+        print("same_version")
+    sys.exit(0)
+if cd is not None and idt is not None:
+    if cd < idt:
+        print("downgrade")
+    elif cd > idt:
+        print("upgrade")
+    else:
+        print("same_version")
+    sys.exit(0)
+print("unverified")
+PY
+}
+
+enforce_freshness() { # candidate_manifest contexto
+    local cand=$1 context=${2:-instalación}
+    local installed_manifest="$PREFIX/nix/var/lib/termux-nix/bootstrap-artifact.json"
+    local cls
+    if [ ! -f "$installed_manifest" ]; then
+        note "frescura ($context): instalación inicial sin procedencia previa"
+        return 0
+    fi
+    cls=$(freshness_classify "$cand" "$installed_manifest")
+    case "$cls" in
+        initial|same)
+            note "frescura ($context): $cls" ;;
+        upgrade)
+            note "frescura ($context): actualización verificada" ;;
+        same_version)
+            note "frescura ($context): misma versión/fecha, reemplazo permitido" ;;
+        downgrade|unverified|unknown)
+            if [ "$ALLOW_DOWNGRADE" -ne 1 ]; then
+                case "$cls" in
+                    downgrade) die "política de frescura ($context): el artefacto es más antiguo que la instalación activa; usa --allow-downgrade para autorizarlo" ;;
+                    *) die "política de frescura ($context): no se puede verificar que el artefacto sea más reciente que la instalación activa; usa --allow-downgrade para autorizarlo" ;;
+                esac
+            fi
+            note "AVISO: frescura ($context): $cls autorizado con --allow-downgrade" ;;
+        *)
+            die "política de frescura ($context): clasificación inesperada: $cls" ;;
+    esac
+}
+
+write_provenance_file() { # dst auth artifact sha size manifest_sha sig_sha schema gen created version freshness
+    local dst=$1 auth=$2 art=$3 sha=$4 size=$5 msha=$6 ssha=$7 schema=$8
+    local gen=${9:-} created=${10:-} version=${11:-} freshness=${12:-}
+    {
+        printf 'provenance_version=1\n'
+        printf 'auth_policy=%s\n' "$auth"
+        printf 'artifact=%s\n' "$art"
+        printf 'artifact_sha256=%s\n' "$sha"
+        printf 'artifact_size=%s\n' "$size"
+        printf 'manifest_sha256=%s\n' "$msha"
+        printf 'signature_sha256=%s\n' "$ssha"
+        printf 'manifest_schema=%s\n' "$schema"
+        printf 'generation=%s\n' "$gen"
+        printf 'created_at=%s\n' "$created"
+        printf 'release_version=%s\n' "$version"
+        printf 'freshness=%s\n' "$freshness"
+        printf 'prepared_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    } > "$dst"
+    chmod 600 "$dst" 2>/dev/null || true
+}
+
+prov_get() { # provenance_file clave
+    local file=$1 key=$2 line val=''
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key="*) val=${line#"$key="} ;;
+        esac
+    done < "$file"
+    [ -n "$val" ] || return 1
+    printf '%s\n' "$val"
+}
+
+# Revalida la procedencia de $DEST antes de consumirlo (SEC-002).
+verify_prepared_provenance() { # dest
+    local dest=$1 sidecar="$1.provenance" inside="$1/nix/var/lib/termux-nix/bootstrap-provenance.tsv"
+    local sha_file="$1.sha256" st="$1/nix/var/lib/termux-nix"
+    local auth art sha size msha ssha schema
+    [ -f "$sha_file" ] && [ ! -L "$sha_file" ] \
+        || verify_die "falta $sha_file regular; repite prepare"
+    [ -f "$sidecar" ] && [ ! -L "$sidecar" ] \
+        || verify_die "falta $sidecar regular; repite prepare"
+    [ -f "$inside" ] && [ ! -L "$inside" ] \
+        || verify_die "falta procedencia dentro de $dest; repite prepare"
+    cmp -s -- "$sidecar" "$inside" \
+        || verify_die "la procedencia de $dest no coincide con su copia externa"
+    auth=$(prov_get "$inside" auth_policy) || verify_die "procedencia sin auth_policy"
+    case "$auth" in production|development) ;; *) verify_die "auth_policy desconocida: $auth" ;; esac
+    art=$(prov_get "$inside" artifact) || verify_die "procedencia sin artifact"
+    sha=$(prov_get "$inside" artifact_sha256) || verify_die "procedencia sin artifact_sha256"
+    size=$(prov_get "$inside" artifact_size) || verify_die "procedencia sin artifact_size"
+    msha=$(prov_get "$inside" manifest_sha256) || verify_die "procedencia sin manifest_sha256"
+    ssha=$(prov_get "$inside" signature_sha256 || true)
+    schema=$(prov_get "$inside" manifest_schema || printf '0')
+    printf '%s\n' "$sha" > "${VERIFY_TMP}/sidecar.sha.tmp"
+    cmp -s -- "${VERIFY_TMP}/sidecar.sha.tmp" "$sha_file" \
+        || verify_die "$sha_file no coincide con la procedencia"
+    local mfile="$st/bootstrap-artifact.json" sigfile="$st/bootstrap-artifact.json.sig"
+    [ -f "$mfile" ] && [ ! -L "$mfile" ] \
+        || verify_die "falta manifiesto verificado en $st"
+    [ "$(sha256_file "$mfile")" = "$msha" ] \
+        || verify_die "el manifiesto preparado no coincide con su hash registrado"
+    if [ "$auth" = development ] && [ "$DEVELOPMENT_POLICY" -ne 1 ]; then
+        verify_die "$dest se preparó con --development-policy; pasa --development-policy también a install"
+    fi
+    if [ "$auth" = production ]; then
+        [ -f "$sigfile" ] && [ ! -L "$sigfile" ] \
+            || verify_die "falta firma del manifiesto en $st"
+        [ "$(sha256_file "$sigfile")" = "$ssha" ] \
+            || verify_die "la firma preparada no coincide con su hash registrado"
+        write_prod_pubkey "${VERIFY_TMP}/prod.pub.pem"
+        command -v openssl >/dev/null 2>&1 \
+            || verify_die "falta openssl para revalidar el manifiesto"
+        openssl pkeyutl -verify -pubin -inkey "${VERIFY_TMP}/prod.pub.pem" -rawin \
+            -in "$mfile" -sigfile "$sigfile" >/dev/null 2>&1 \
+            || verify_die "la firma del manifiesto preparado NO es válida"
+    fi
+    manifest_parse "$mfile" "${VERIFY_TMP}/manifest.fields" "$(host_arch)" \
+        || verify_die "el manifiesto preparado no pasa la validación estructurada"
+    manifest_assert_artifact "${VERIFY_TMP}/manifest.fields" "$sha" "$size" "$art" >/dev/null
+    [ "$(manifest_field "${VERIFY_TMP}/manifest.fields" schema_version)" = "$schema" ] \
+        || verify_die "schema_version de procedencia no coincide con el manifiesto"
+    VERIFY_MANIFEST_FILE=$mfile
+    VERIFY_MANIFEST_AUTH=$auth
+}
+
 require_structure() {
     local dir=$1 rel missing=()
     # Un enlace al prefijo final es válido aunque cuelgue antes del swap.
@@ -134,131 +799,235 @@ require_structure() {
     fi
 }
 
-check_links() { # ningún enlace debe apuntar al prefijo temporal ni al destino
-    local dir=$1 bad=0 link target root pat links
-    for root in "$dir" "$DEST"; do
+# Una sola pasada de find (PERF-006) y patrones -lname para raíces únicas.
+check_links() { # dir [extra_root...]
+    local dir=$1 bad=0 link target root pat
+    shift || true
+    local -a patterns=()
+    for root in "$dir" "${DEST:-}" "$@"; do
         [ -n "$root" ] || continue
-        # find -lname lee el destino del enlace dentro de find (sin lanzar un
-        # readlink por cada enlace: bajo emulación TCG esto ahorra decenas de
-        # minutos en un store con miles de enlaces). Escapamos los
-        # metacaracteres glob del prefijo para mantener la semántica literal
-        # de `case "$target" in "$root"/*)`.
+        case "$root" in
+            "$dir") ;;
+        esac
         pat=$root
         pat=${pat//\\/\\\\}
         pat=${pat//\*/\\*}
         pat=${pat//\?/\\?}
         pat=${pat//\[/\\[}
         pat=${pat//\]/\\]}
-        if links=$(find "$dir" -type l -lname "$pat/*" -print 2>/dev/null); then
-            while IFS= read -r link; do
-                [ -n "$link" ] || continue
-                target=$(readlink "$link" 2>/dev/null) || target='?'
-                printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
-                bad=1
-            done <<< "$links"
+        local dup=0 existing
+        for existing in "${patterns[@]+"${patterns[@]}"}"; do
+            [ "$existing" = "$pat" ] && dup=1 && break
+        done
+        [ "$dup" -eq 0 ] && patterns+=("$pat")
+    done
+    local min_args=()
+    for pat in "${patterns[@]+"${patterns[@]}"}"; do
+        if [ ${#min_args[@]} -eq 0 ]; then
+            min_args=(-lname "$pat/*")
         else
-            # Fallback portable si find no implementa -lname.
-            while IFS= read -r link; do
-                target=$(readlink "$link" 2>/dev/null) || continue
+            min_args+=(-o -lname "$pat/*")
+        fi
+    done
+    local links=''
+    if [ ${#min_args[@]} -gt 0 ] \
+            && links=$(find "$dir" -type l \( "${min_args[@]}" \) -print 2>/dev/null); then
+        while IFS= read -r link; do
+            [ -n "$link" ] || continue
+            if ! target=$(readlink -- "$link" 2>/dev/null); then
+                printf 'enlace ilegible: %s\n' "$link" >&2
+                bad=1
+                continue
+            fi
+            printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
+            bad=1
+        done <<< "$links"
+    else
+        # Fallback portable si find no implementa -lname o falla.
+        while IFS= read -r link; do
+            [ -n "$link" ] || continue
+            if ! target=$(readlink -- "$link" 2>/dev/null); then
+                printf 'enlace ilegible: %s\n' "$link" >&2
+                bad=1
+                continue
+            fi
+            for root in "$dir" "${DEST:-}" "$@"; do
+                [ -n "$root" ] || continue
                 case "$target" in
                     "$root"/*)
                         printf 'enlace al prefijo temporal: %s -> %s\n' "$link" "$target" >&2
                         bad=1
                         ;;
                 esac
-            done < <(find "$dir" -type l 2>/dev/null)
-        fi
-    done
+            done
+        done < <(find "$dir" -type l 2>/dev/null)
+    fi
     [ "$bad" -eq 0 ] || die "hay enlaces al prefijo temporal ($dir); el bootstrap no es válido para el swap"
 }
 
-verify_manifest() { # manifest-or-url actual-sha tmpdir
-    local man=$1 actual=$2 tmp=$3 mfile=$tmp/manifest.json mpub
-    command -v openssl >/dev/null 2>&1 \
-        || die "falta openssl: no se puede verificar el manifiesto"
-    case "$man" in
-        http://*|https://*)
-            curl -fsSL --retry 3 -o "$mfile" "$man" \
-                || die "no se pudo descargar el manifiesto: $man"
-            curl -fsSL --retry 3 -o "$mfile.sig" "$man.sig" \
-                || die "no se pudo descargar la firma del manifiesto"
-            ;;
-        *)
-            [ -f "$man" ] || die "no existe el manifiesto: $man"
-            [ -f "$man.sig" ] || die "falta la firma del manifiesto: $man.sig"
-            cp "$man" "$mfile"; cp "$man.sig" "$mfile.sig"
-            ;;
-    esac
-    mpub=$tmp/catalog-metadata.pub.pem
-    { printf '%s\n' '-----BEGIN PUBLIC KEY-----'
-      printf '%s\n' "$CATALOG_METADATA_PUB"
-      printf '%s\n' '-----END PUBLIC KEY-----'
-    } > "$mpub"
-    openssl pkeyutl -verify -pubin -inkey "$mpub" -rawin \
-        -in "$mfile" -sigfile "$mfile.sig" >/dev/null 2>&1 \
-        || die "la firma del manifiesto NO es válida"
-    note "firma del manifiesto verificada"
-    local want
-    want=$(sed -n 's/.*"sha256" *: *"\([0-9a-f]*\)".*/\1/p' "$mfile" | head -1)
-    [ -n "$want" ] || die "el manifiesto no declara sha256"
-    [ "$want" = "$actual" ] \
-        || die "el sha256 del manifiesto ($want) no coincide con el artefacto ($actual)"
-    note "sha256 del manifiesto verificado: $actual"
+artifact_basename() { # file|URL
+    local x=$1
+    if [[ "$x" == *://* ]]; then
+        x=${x%%[?#]*}
+        x=${x%/}
+    fi
+    basename -- "$x"
 }
 
 cmd_prepare() {
-    local artifact actual tmp tmp_base stage extract root special count ubytes
-    artifact=$ARTIFACT
-    [ -n "$artifact" ] || die "falta --artifact"
+    local artifact_source tmp_base extract root special count ubytes
+    local actual actual_size art_basename comp_size trusted_u need_bytes
+    local is_remote=0 signed=0 keymode=production freshness='n/a'
+    local schema gen created version state prov auth_label
+    local prov_side sha_side prov_tmp sha_tmp
+    artifact_source=$ARTIFACT
+    [ -n "$artifact_source" ] || die "falta --artifact"
     [ -n "$DEST" ] || DEST=$PREFIX-n
     case "$DEST" in /*) ;; *) die "--dest debe ser una ruta absoluta: $DEST" ;; esac
-    if [ "$(canon_path "$(dirname "$DEST")")/$(basename "$DEST")" = "$(canon_path "$PREFIX")" ]; then
-        die "--dest no puede ser el prefijo activo ($PREFIX)"
+    if [ -n "$SHA256" ]; then
+        case "$SHA256" in *[!0-9a-f]*|'') die "--sha256 debe ser 64 hex minúsculas" ;; esac
+        [ ${#SHA256} -eq 64 ] || die "--sha256 debe ser 64 hex minúsculas"
     fi
+    local cdest cprefix
+    cdest=$(canon_path "$DEST") || die "no se pudo resolver --dest: $DEST"
+    cprefix=$(canon_path "$PREFIX") || die "no se pudo resolver PREFIX: $PREFIX"
+    [ "$cdest" != "$cprefix" ] || die "--dest no puede ser el prefijo activo ($PREFIX)"
     if [ -e "$DEST" ] || [ -L "$DEST" ]; then
         die "$DEST ya existe; retíralo o usa --dest"
     fi
-    mkdir -p "$(dirname "$DEST")"
+    mkdir -p "$(dirname "$DEST")" || die "no se pudo crear $(dirname "$DEST")"
     tmp_base=${TMPDIR:-$PREFIX/tmp}
-    mkdir -p "$tmp_base"
+    mkdir -p "$tmp_base" || die "no se pudo crear $tmp_base"
     tmp=''
     stage=''
     cleanup_prepare() {
-        [ -n "$stage" ] && rm -rf "$stage" 2>/dev/null || true
-        [ -n "$tmp" ] && rm -rf "$tmp" 2>/dev/null || true
+        [ -n "${stage:-}" ] && rm -rf -- "$stage" 2>/dev/null || true
+        [ -n "${tmp:-}" ] && rm -rf -- "$tmp" 2>/dev/null || true
+        stage=''
+        tmp=''
     }
     trap 'cleanup_prepare' EXIT INT TERM
     tmp=$(mktemp -d -p "$tmp_base" termux-bootstrap.XXXXXX)
-    case "$artifact" in
+    chmod 700 "$tmp"
+
+    case "$artifact_source" in
         http://*|https://*)
-            # M10.1: un artefacto remoto sin manifiesto firmado no se
-            # acepta (el sha256 suelto viene del mismo origen que el
-            # artefacto y no autentica nada por sí solo).
+            is_remote=1
+            # Política de desarrollo nunca se aplica a URLs.
+            [ "$DEVELOPMENT_POLICY" -eq 0 ] && [ -z "$DEV_PUBKEY" ] \
+                || die "la política de desarrollo solo aplica a artefactos locales; una URL exige manifiesto firmado de producción"
             [ -n "$MANIFEST" ] || die "con URL hace falta --manifest URL (manifiesto firmado, obligatorio)"
-            check_space "$tmp_base" "$(( 64 * 1024 * 1024 ))" "descarga del bootstrap"
-            curl -fsSL --retry 3 -o "$tmp/artifact" "$artifact" \
-                || die "no se pudo descargar $artifact"
+            manifest_fetch_verify "$MANIFEST" "$tmp" production
+            signed=1
+            art_basename=$(artifact_basename "$artifact_source")
+            VM_FIELDS=$VM_FIELDS
+            [ "$(manifest_field "$VM_FIELDS" artifact)" = "$art_basename" ] \
+                || die "el manifiesto declara otro artefacto ($(manifest_field "$VM_FIELDS" artifact), URL $art_basename)"
+            local want_size
+            want_size=$(manifest_field "$VM_FIELDS" size) || die "el manifiesto no declara size"
+            check_space "$tmp_base" "$want_size" "descarga del bootstrap" 8192
+            curl -fsSL --retry 3 --max-filesize "$want_size" \
+                -o "$tmp/artifact" "$artifact_source" \
+                || die "no se pudo descargar $artifact_source"
             artifact=$tmp/artifact
+            actual_size=$(stat -c %s -- "$artifact")
+            actual=$(sha256_file "$artifact")
+            manifest_assert_artifact "$VM_FIELDS" "$actual" "$actual_size" "$art_basename"
             ;;
-        *://*) die "protocolo no soportado: $artifact" ;;
+        *://*) die "protocolo no soportado: $artifact_source" ;;
+        *)
+            [ -f "$artifact_source" ] || die "no existe el artefacto: $artifact_source"
+            art_basename=$(artifact_basename "$artifact_source")
+            local local_size manifest_size=''
+            local_size=$(stat -c %s -- "$artifact_source") \
+                || die "no se pudo leer el tamaño de $artifact_source"
+            if [ -n "$MANIFEST" ]; then
+                [ -z "$DEV_PUBKEY" ] || [ "$DEVELOPMENT_POLICY" -eq 1 ] \
+                    || die "--dev-pubkey requiere --development-policy"
+                keymode=production
+                if [ -n "$DEV_PUBKEY" ]; then keymode=development; fi
+                # Verificar firma/estructura del manifiesto ANTES de copiar el
+                # artefacto: no se consume espacio por datos no autenticados.
+                manifest_fetch_verify "$MANIFEST" "$tmp" "$keymode"
+                signed=1
+                manifest_size=$(manifest_field "$VM_FIELDS" size) \
+                    || die "el manifiesto no declara size"
+                [ "$local_size" = "$manifest_size" ] \
+                    || die "tamaño del artefacto no coincide (manifiesto $manifest_size, real $local_size)"
+                check_space "$tmp_base" "$manifest_size" "copia local del bootstrap" 8192
+                # Copia privada antes de verificar y extraer (evita TOCTOU local).
+                cp -- "$artifact_source" "$tmp/artifact" \
+                    || die "no se pudo copiar el artefacto local"
+                attribute_check=$(stat -c '%F' "$tmp/artifact" 2>/dev/null || true)
+                [ "$attribute_check" = "regular file" ] \
+                    || die "el artefacto debe ser un fichero regular: $artifact_source"
+                artifact=$tmp/artifact
+                actual_size=$(stat -c %s -- "$artifact")
+                actual=$(sha256_file "$artifact")
+                manifest_assert_artifact "$VM_FIELDS" "$actual" "$actual_size" "$art_basename"
+            elif [ "$DEVELOPMENT_POLICY" -eq 1 ]; then
+                check_space "$tmp_base" "$local_size" "copia local del bootstrap" 8192
+                cp -- "$artifact_source" "$tmp/artifact" \
+                    || die "no se pudo copiar el artefacto local"
+                attribute_check=$(stat -c '%F' "$tmp/artifact" 2>/dev/null || true)
+                [ "$attribute_check" = "regular file" ] \
+                    || die "el artefacto debe ser un fichero regular: $artifact_source"
+                artifact=$tmp/artifact
+                actual_size=$(stat -c %s -- "$artifact")
+                actual=$(sha256_file "$artifact")
+                note "AVISO: política de desarrollo: artefacto local sin manifiesto firmado ($art_basename)"
+                signed=0
+                python3 - "$tmp/dev-manifest.json" "$art_basename" "$actual" "$actual_size" "$(host_arch)" <<'PY'
+import json, sys
+out, art, sha, size, arch = sys.argv[1:6]
+doc = {"artifact": art, "sha256": sha, "size": int(size), "arch": arch}
+with open(out, "w", encoding="utf-8") as fh:
+    json.dump(doc, fh, indent=2, sort_keys=True)
+    fh.write("\n")
+PY
+                VM_FILE=$tmp/dev-manifest.json
+                VM_SIG=''
+                VM_SIG_SHA=''
+                VM_FIELDS=$tmp/dev-manifest.fields
+                manifest_parse "$VM_FILE" "$VM_FIELDS" "$(host_arch)" \
+                    || die "manifiesto de desarrollo inválido"
+                VM_SHA=$(sha256_file "$VM_FILE")
+                note "AVISO: política de desarrollo sin --sha256; hash del artefacto: $actual"
+            else
+                die "un artefacto local requiere --manifest FILE firmado (o --development-policy explícito para desarrollo local)"
+            fi
+            ;;
     esac
-    [ -f "$artifact" ] || die "no existe el artefacto: $artifact"
-    actual=$(sha256_file "$artifact")
+
     if [ -n "$SHA256" ]; then
-        [ "$actual" = "$SHA256" ] || die "sha256 no coincide: esperado $SHA256, real $actual"
-        note "sha256 verificado: $actual"
-    else
-        note "AVISO: sin --sha256; hash del artefacto: $actual"
+        [ "$actual" = "$SHA256" ] \
+            || die "sha256 no coincide: esperado $SHA256, real $actual"
+        note "sha256 adicional verificado: $actual"
+    elif [ "$signed" -eq 0 ]; then
+        note "AVISO: política de desarrollo sin --sha256; hash del artefacto: $actual"
     fi
 
-    if [ -n "$MANIFEST" ]; then
-        verify_manifest "$MANIFEST" "$actual" "$tmp"
+    if [ "$signed" -eq 1 ] && [ "$keymode" = production ]; then
+        enforce_freshness "$VM_FILE" prepare
+        freshness=$(freshness_classify "$VM_FILE" "$PREFIX/nix/var/lib/termux-nix/bootstrap-artifact.json" 2>/dev/null || printf 'initial')
+    elif [ "$DEVELOPMENT_POLICY" -eq 1 ]; then
+        freshness='development-unverified'
     fi
 
-    # Comprobar espacio antes de extraer; el staging es un mktemp en el mismo
-    # sistema de archivos que $DEST para que el mv final sea atómico.
-    ubytes=$(uncompressed_bytes "$artifact")
-    check_space "$(dirname "$DEST")" "$ubytes" "extracción del bootstrap"
+    # Comprobar espacio antes de extraer; cuenta la copia temporal si está en
+    # el mismo sistema de archivos que el staging del destino.
+    schema=$(manifest_field "$VM_FIELDS" schema_version || printf '0')
+    gen=$(manifest_field "$VM_FIELDS" generation || true)
+    created=$(manifest_field "$VM_FIELDS" created_at || true)
+    version=$(manifest_field "$VM_FIELDS" release_version || true)
+    trusted_u=$(manifest_field "$VM_FIELDS" uncompressed_size || true)
+    comp_size=$(stat -c %s -- "$artifact")
+    ubytes=$(uncompressed_bytes "$artifact" "$trusted_u")
+    need_bytes=$ubytes
+    if same_fs "$tmp_base" "$(dirname "$DEST")"; then
+        need_bytes=$((need_bytes + comp_size))
+    fi
+    check_space "$(dirname "$DEST")" "$need_bytes" "extracción del bootstrap"
     stage=$(mktemp -d -p "$(dirname "$DEST")" ".$(basename "$DEST").tmp.XXXXXX")
     extract=$stage/extract
     mkdir -p "$extract"
@@ -267,6 +1036,8 @@ cmd_prepare() {
     # uid del runner (en el dispositivo manda el usuario que instala).
     tar -xp --hard-dereference --no-same-owner -f "$artifact" -C "$extract" \
         || die "extracción fallida"
+    [ "$(sha256_file "$artifact")" = "$actual" ] \
+        || die "el artefacto cambió durante la extracción"
     # Acepta el prefijo en la raíz del tar o bajo usr/.
     if [ ! -e "$extract/bin/bash" ] && [ ! -L "$extract/bin/bash" ] \
             && { [ -e "$extract/usr/bin/bash" ] || [ -L "$extract/usr/bin/bash" ]; }; then
@@ -275,24 +1046,64 @@ cmd_prepare() {
         root=$extract
     fi
     require_structure "$root"
-    check_links "$root"
+    check_links "$root" "$DEST"
     # No aceptar nodos de dispositivo, fifos ni sockets; retirar setuid/setgid
-    # del árbol extraído (nunca se toca el store activo).
+    # del árbol extraído (nunca se toca el store activo). Una sola pasada para
+    # listar tipos especiales/permisos (PERF-006).
     special=$(find "$root" \( ! -type f ! -type d ! -type l \) -print -quit 2>/dev/null || true)
     [ -z "$special" ] \
         || die "el bootstrap contiene un tipo de archivo especial no permitido: $special"
-    count=$(find "$root" -type f \( -perm -4000 -o -perm -2000 \) 2>/dev/null | wc -l)
+    local suid_list=$tmp/suid.list
+    find "$root" -type f \( -perm -4000 -o -perm -2000 \) -print0 > "$suid_list" 2>/dev/null || true
+    count=$(tr -cd '\0' < "$suid_list" | wc -c | tr -d ' ')
     if [ "${count:-0}" -gt 0 ]; then
-        find "$root" -type f \( -perm -4000 -o -perm -2000 \) \
-            -exec chmod ug-s {} + 2>/dev/null \
-            || die "no se pudieron limpiar los permisos setuid/setgid del bootstrap"
+        while IFS= read -r -d '' special; do
+            chmod ug-s -- "$special" 2>/dev/null \
+                || die "no se pudieron limpiar los permisos setuid/setgid del bootstrap"
+        done < "$suid_list"
         note "permisos setuid/setgid retirados de $count ficheros del bootstrap"
     fi
-    mv "$root" "$DEST" || die "no se pudo colocar el bootstrap en $DEST"
-    printf '%s\n' "$actual" > "$DEST.sha256"
-    chmod 600 "$DEST.sha256" 2>/dev/null || true
-    rm -rf "$stage"; stage=''
-    rm -rf "$tmp"; tmp=''
+
+    # Persistir procedencia verificada dentro del árbol preparado.
+    state=$root/nix/var/lib/termux-nix
+    mkdir -p "$state"
+    chmod 700 "$state" 2>/dev/null || true
+    cp -- "$VM_FILE" "$state/bootstrap-artifact.json" \
+        || die "no se pudo guardar el manifiesto verificado"
+    if [ "$signed" -eq 1 ]; then
+        cp -- "$VM_SIG" "$state/bootstrap-artifact.json.sig" \
+            || die "no se pudo guardar la firma del manifiesto"
+        chmod 600 "$state/bootstrap-artifact.json.sig" 2>/dev/null || true
+    else
+        rm -f -- "$state/bootstrap-artifact.json.sig"
+    fi
+    chmod 600 "$state/bootstrap-artifact.json" 2>/dev/null || true
+    if [ "$signed" -eq 1 ] && [ "$keymode" = production ]; then
+        auth_label=production
+    else
+        auth_label=development
+    fi
+    write_provenance_file "$state/bootstrap-provenance.tsv" "$auth_label" \
+        "$art_basename" "$actual" "$actual_size" "$VM_SHA" "${VM_SIG_SHA:-}" \
+        "$schema" "$gen" "$created" "$version" "$freshness"
+
+    mv -- "$root" "$DEST" || die "no se pudo colocar el bootstrap en $DEST"
+    state=$DEST/nix/var/lib/termux-nix
+    prov_side="$DEST.provenance"
+    sha_side="$DEST.sha256"
+    prov_tmp="$prov_side.tmp.$$"
+    sha_tmp="$sha_side.tmp.$$"
+    if ! cp -- "$state/bootstrap-provenance.tsv" "$prov_tmp" \
+            || ! printf '%s\n' "$actual" > "$sha_tmp" \
+            || ! mv -f -- "$prov_tmp" "$prov_side" \
+            || ! mv -f -- "$sha_tmp" "$sha_side"; then
+        rm -f -- "$prov_tmp" "$sha_tmp" "$prov_side" "$sha_side" 2>/dev/null || true
+        rm -rf -- "$DEST" 2>/dev/null || true
+        die "no se pudo confirmar la procedencia en $DEST; prepare no dejó un prefijo parcial"
+    fi
+    chmod 600 "$sha_side" "$prov_side" 2>/dev/null || true
+    rm -rf -- "$stage"; stage=''
+    rm -rf -- "$tmp"; tmp=''
     trap - EXIT INT TERM
     note "bootstrap preparado en $DEST (sha256 $actual)"
 }
@@ -314,14 +1125,155 @@ link_default_profile() {
     fi
 }
 
+# ---------------------- Recuperación de la transacción ----------------------
+is_new_tree() { # dir txid
+    local marker=$1/nix/var/lib/termux-nix/bootstrap-install.txid val=''
+    [ -f "$marker" ] || return 1
+    IFS= read -r val < "$marker" || true
+    [ "$val" = "$2" ]
+}
+
+# Restaura el prefijo original en active y el candidato en candidate a partir
+# de los directorios que existan; idempotente y guiado por la transacción
+# persistente (no depende de variables de proceso).
+restore_tx_paths() { # txfile
+    local txfile=$1 txid active candidate backup restore
+    txid=$(tx_get_from "$txfile" txid) || return 1
+    active=$(tx_get_from "$txfile" active) || return 1
+    candidate=$(tx_get_from "$txfile" candidate) || return 1
+    backup=$(tx_get_from "$txfile" backup || true)
+    restore=$(tx_get_from "$txfile" restore || true)
+    local old_tree='' new_tree='' p
+    local -a paths=("$active" "$candidate")
+    [ -n "$backup" ] && paths+=("$backup")
+    [ -n "$restore" ] && paths+=("$restore")
+    for p in "${paths[@]}"; do
+        [ -n "$p" ] || continue
+        [ -e "$p" ] || [ -L "$p" ] || continue
+        [ -d "$p" ] || { note "AVISO: $p no es directorio durante la recuperación"; return 1; }
+        if is_new_tree "$p" "$txid"; then
+            if [ -n "$new_tree" ] && [ "$new_tree" != "$p" ]; then
+                note "AVISO: dos árboles nuevos en $new_tree y $p; no se restaura"
+                return 1
+            fi
+            new_tree=$p
+        else
+            if [ -n "$old_tree" ] && [ "$old_tree" != "$p" ]; then
+                note "AVISO: dos árboles antiguos en $old_tree y $p; no se restaura"
+                return 1
+            fi
+            old_tree=$p
+        fi
+    done
+    [ -n "$old_tree" ] || { note "AVISO: no se encontró el prefijo anterior para recuperar"; return 1; }
+    [ -n "$new_tree" ] || { note "AVISO: no se encontró el prefijo nuevo en la transacción"; return 1; }
+    if [ "$old_tree" = "$active" ] && [ "$new_tree" = "$candidate" ]; then
+        return 0
+    fi
+    local mvbin
+    mvbin=$(tx_safe_mv) || { note "AVISO: no hay mv estable para recuperar"; return 1; }
+    local orig_new=$new_tree orig_old=$old_tree hold=''
+    [ -n "$restore" ] && hold=$restore || hold="${candidate}.restore.$$"
+    # Si el árbol nuevo ocupa el slot activo, se aparta temporalmente.
+    if [ "$new_tree" = "$active" ]; then
+        [ ! -e "$hold" ] && [ ! -L "$hold" ] \
+            || { note "AVISO: $hold ya existe; no se restaura"; return 1; }
+        "$mvbin" "$new_tree" "$hold" \
+            || { note "AVISO: no se pudo apartar el árbol nuevo de $active"; return 1; }
+        new_tree=$hold
+    fi
+    if [ "$old_tree" != "$active" ]; then
+        if [ -e "$active" ] || [ -L "$active" ]; then
+            note "AVISO: $active existe y no es el árbol anterior; no se restaura"
+            if [ "$new_tree" = "$hold" ]; then
+                "$mvbin" "$hold" "$active" || true
+            fi
+            return 1
+        fi
+        if ! "$mvbin" "$old_tree" "$active"; then
+            note "AVISO: no se pudo mover el árbol anterior a $active; compensando"
+            if [ "$new_tree" = "$hold" ]; then
+                "$mvbin" "$hold" "$active" || true
+            fi
+            return 1
+        fi
+        old_tree=$active
+    fi
+    if [ "$new_tree" != "$candidate" ]; then
+        if [ -e "$candidate" ] || [ -L "$candidate" ]; then
+            note "AVISO: $candidate existe y no es el árbol nuevo; no se restaura"
+            if [ "$old_tree" = "$active" ] && [ "$orig_old" != "$active" ]; then
+                "$mvbin" "$active" "$orig_old" || true
+            fi
+            if [ "$new_tree" = "$hold" ]; then
+                "$mvbin" "$hold" "$active" || true
+            fi
+            return 1
+        fi
+        if ! "$mvbin" "$new_tree" "$candidate"; then
+            note "AVISO: no se pudo colocar el árbol nuevo en $candidate; compensando"
+            if [ "$old_tree" = "$active" ] && [ "$orig_old" != "$active" ]; then
+                "$mvbin" "$active" "$orig_old" || true
+            fi
+            if [ "$new_tree" = "$hold" ]; then
+                "$mvbin" "$hold" "$active" || true
+            fi
+            return 1
+        fi
+    fi
+    return 0
+}
+
+tx_get_from() { # archivo clave
+    local file=$1 key=$2 line val=''
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$key="*) val=${line#"$key="} ;;
+        esac
+    done < "$file"
+    [ -n "$val" ] || return 1
+    printf '%s\n' "$val"
+}
+
+tx_restore_current() {
+    restore_tx_paths "$TX_FILE"
+}
+
+recover_signal_tx() {
+    trap '' INT TERM
+    note "señal recibida durante el swap; recuperando el prefijo original"
+    if restore_tx_paths "$TX_FILE"; then
+        tx_set phase restored 2>/dev/null || true
+        tx_set updated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null || true
+        note "prefijo original restaurado tras la señal"
+    else
+        tx_set phase restore_failed 2>/dev/null || true
+        note "AVISO: recuperación incompleta; la transacción queda en $TX_FILE para recover"
+    fi
+    cleanup_stable_mv
+    exit 130
+}
+
 cmd_install() {
     local dest journal rescue rescue_content
     [ -n "$DEST" ] || DEST=$PREFIX-n
     dest=$DEST
     [ -d "$dest" ] || die "no existe $dest; ejecuta prepare"
     [ -L "$dest" ] && die "$dest es un enlace simbólico; usa un directorio real"
+    VERIFY_TMP=$(mktemp -d -p "${TMPDIR:-$PREFIX/tmp}" termux-verify.XXXXXX) \
+        || die "no se pudo crear directorio temporal de verificación"
+    chmod 700 "$VERIFY_TMP"
+    trap 'cleanup_verify_tmp' EXIT INT TERM
     require_structure "$dest"
     check_links "$dest"
+    verify_prepared_provenance "$dest"
+    if [ "$VERIFY_MANIFEST_AUTH" = production ]; then
+        enforce_freshness "$VERIFY_MANIFEST_FILE" install
+    else
+        note "AVISO: artefacto preparado con política de desarrollo; frescura no verificada"
+    fi
+    cleanup_verify_tmp
     if [ "$SWAP" -ne 1 ]; then
         note "estructura válida en $dest; usa --swap para intercambiarlo con $PREFIX"
         return 0
@@ -329,13 +1281,21 @@ cmd_install() {
     [ -d "$PREFIX" ] || die "no existe el prefijo actual $PREFIX"
     [ -L "$PREFIX" ] && die "el prefijo activo $PREFIX es un enlace simbólico; no se puede intercambiar"
     local cprefix cdest
-    cprefix=$(canon_path "$PREFIX")
-    cdest=$(canon_path "$dest")
+    cprefix=$(canon_path "$PREFIX") || die "no se pudo resolver $PREFIX"
+    cdest=$(canon_path "$dest") || die "no se pudo resolver $dest"
     [ "$cdest" != "$cprefix" ] || die "$dest es el prefijo activo"
     case "$cdest/" in "$cprefix"/*) die "$dest está dentro del prefijo activo" ;; esac
     case "$cprefix/" in "$cdest"/*) die "$dest contiene al prefijo activo" ;; esac
     if [ "$(stat -c %d "$PREFIX" 2>/dev/null || true)" != "$(stat -c %d "$dest" 2>/dev/null || true)" ]; then
         die "$PREFIX y $dest deben estar en el mismo sistema de archivos para el swap"
+    fi
+    if [ -f "$TX_FILE" ]; then
+        local prev_phase
+        prev_phase=$(tx_get phase || true)
+        case "$prev_phase" in
+            committed|restored|recovered|rolled-back) ;;
+            *) die "hay una transacción de bootstrap pendiente (fase $prev_phase) en $TX_FILE; ejecuta termux-nix-bootstrap recover --yes" ;;
+        esac
     fi
     if [ "$YES" -ne 1 ]; then
         printf 'Se intercambiará %s <-> %s. El anterior quedará en %s.\n' \
@@ -346,12 +1306,29 @@ cmd_install() {
     fi
     check_space "$(dirname "$dest")" "$(( 16 * 1024 * 1024 ))" "journal y rescate del swap"
 
+    local candidate_sha candidate_manifest_sha old_sha txid
+    candidate_sha=$(sha256_file "$dest/nix/var/lib/termux-nix/bootstrap-artifact.json")
+    candidate_manifest_sha=$(prov_get "$dest/nix/var/lib/termux-nix/bootstrap-provenance.tsv" manifest_sha256 || printf '?')
+    old_sha=''
+    if [ -f "$PREFIX/nix/var/lib/termux-nix/bootstrap-provenance.tsv" ]; then
+        old_sha=$(prov_get "$PREFIX/nix/var/lib/termux-nix/bootstrap-provenance.tsv" artifact_sha256 || true)
+    fi
+    txid="$(date -u +%Y%m%dT%H%M%SZ).$$"
+
     JOURNAL_ROOT=$dest
     journal_set phase prepared
     journal_set old_prefix "$dest"
     journal_set new_prefix "$PREFIX"
     journal_set artifact_sha256 "$(cat "$dest.sha256" 2>/dev/null || printf '?')"
+    journal_set manifest_sha256 "$candidate_manifest_sha"
     journal_set prepared_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    journal_set txid "$txid"
+
+    # Marca de identidad del árbol nuevo para recuperación determinista.
+    mkdir -p "$dest/nix/var/lib/termux-nix"
+    chmod 700 "$dest/nix/var/lib/termux-nix" 2>/dev/null || true
+    printf '%s\n' "$txid" > "$dest/nix/var/lib/termux-nix/bootstrap-install.txid"
+    chmod 600 "$dest/nix/var/lib/termux-nix/bootstrap-install.txid" 2>/dev/null || true
 
     # Rescate: se ejecuta con el bash del prefijo anterior (que tras el swap
     # vive en $dest) y deshace el intercambio sin depender del prefijo nuevo.
@@ -419,30 +1396,45 @@ EOF
     printf '%s\n' "$rescue_content" > "$rescue"
     chmod 700 "$rescue"
 
+    tx_begin "$txid"
+    tx_set artifact_sha256 "$candidate_sha"
+    tx_set manifest_sha256 "$candidate_manifest_sha"
+    tx_set old_artifact_sha256 "$old_sha"
+    # mode se decide antes de mutar; exchanging/mv_* son fases persistentes.
+    tx_set mode exchange
+    tx_set phase exchanging
+
     note "intercambiando $PREFIX <-> $dest"
-    trap 'recover_mv_swap' INT TERM
-    if ! exchange_paths "$PREFIX" "$dest"; then
-        # Fallback sin python3 o sin renameat2: doble mv con reversión y
-        # trap de señal; se usa mv estable fuera de ambos prefijos.
+    trap 'recover_signal_tx' INT TERM
+    if exchange_paths "$PREFIX" "$dest"; then
+        tx_set phase exchanged
+        trap - INT TERM
+    else
+        tx_set mode mv
+        tx_set phase mv_prepared
         local rc=0
         swap_with_mv "$PREFIX" "$dest" || rc=$?
         trap - INT TERM
-        if [ "$rc" -eq 1 ]; then
+        if [ "$rc" -eq 0 ]; then
+            tx_set phase swapped
+        elif [ "$rc" -eq 1 ]; then
+            tx_set phase restored
             die "swap fallido; prefijo original restaurado"
-        elif [ "$rc" -ne 0 ]; then
-            die "swap fallido durante el intercambio; revisa $dest y usa el rescue-swap"
+        else
+            tx_set phase restore_failed
+            die "swap fallido durante el intercambio; la transacción queda en $TX_FILE; usa recover o el rescue-swap"
         fi
-    else
-        trap - INT TERM
     fi
     # Tras el intercambio el journal vive en el prefijo nuevo ($PREFIX).
     JOURNAL_ROOT=$PREFIX
     journal_set phase swapped
+    tx_set phase swapped
 
     if ! verify_prefix; then
         note "la verificación del prefijo nuevo falló; revirtiendo"
+        tx_set phase reverting
+        trap 'recover_signal_tx' INT TERM
         local reverted=0
-        trap 'recover_mv_swap' INT TERM
         # python3 puede existir solo en el prefijo anterior: se antepone su
         # bin para el intercambio atómico.
         if ( PATH="$dest/bin:$PATH"; do_exchange "$PREFIX" "$dest" ); then
@@ -450,6 +1442,7 @@ EOF
         fi
         trap - INT TERM
         if [ "$reverted" -eq 1 ]; then
+            tx_set phase restored
             # El journal viajó con el prefijo nuevo a $dest (inactivo).
             JOURNAL_ROOT=$dest
             if [ -f "$(journal_path)" ]; then
@@ -457,10 +1450,22 @@ EOF
             fi
             die "swap revertido: el prefijo anterior sigue activo"
         fi
-        die "reversión fallida: el prefijo nuevo sigue activo; usa el rescue-swap en $PREFIX/nix/var/lib/termux-nix/rescue-swap"
+        # Fallback de recuperación por transacción persistente (mv).
+        if restore_tx_paths "$TX_FILE"; then
+            tx_set phase restored
+            JOURNAL_ROOT=$dest
+            if [ -f "$(journal_path)" ]; then
+                journal_set phase reverted
+            fi
+            die "swap revertido: el prefijo anterior sigue activo"
+        fi
+        tx_set phase restore_failed
+        die "reversión fallida: el prefijo nuevo sigue activo; la transacción queda en $TX_FILE; usa termux-nix-bootstrap recover --yes o el rescue-swap en $PREFIX/nix/var/lib/termux-nix/rescue-swap"
     fi
     journal_set phase done
     journal_set swapped_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    tx_set phase committed
+    tx_set committed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     link_default_profile
     note "bootstrap instalado: $PREFIX usa el prefijo nuevo"
     note "el anterior está en $dest; para volver: termux-nix-bootstrap rollback"
@@ -504,6 +1509,7 @@ find_stable_mv() { # a b -> ruta de mv fuera de ambos prefijos
     case "$c" in
         /*)
             for root in "$a" "$b"; do
+                [ -n "$root" ] || continue
                 case "$c" in
                     "$root"/*) return 1 ;;
                 esac
@@ -574,6 +1580,7 @@ run_swap_mv() {
         "$SWAP_MV" "$@"
     fi
 }
+
 make_stable_mv() { # a b -> helper fuera de a/b con basename mv
     local a=$1 b=$2 cand resolved dir hdir helper rc needs=0 a_real b_real
     a_real=$(readlink -f "$a" 2>/dev/null || printf '%s' "$a")
@@ -618,14 +1625,23 @@ make_stable_mv() { # a b -> helper fuera de a/b con basename mv
     return 1
 }
 
-# Doble mv con estado para que un fallo o una señal restaure el prefijo
-# original. Devuelve 0 si el swap se hace, 1 si falla y queda restaurado,
+tx_mark_mv() { # fase
+    if [ -f "$TX_FILE" ]; then
+        tx_set phase "$1" 2>/dev/null || true
+        tx_set updated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null || true
+    fi
+}
+
+# Doble mv con estado persistente (tx) y variables para el trap; una
+# interrupción se recupera por `recover` aunque sea SIGKILL.
+# Devuelve 0 si el swap se hace, 1 si falla y queda restaurado,
 # 2 si falla y no se pudo restaurar.
 swap_with_mv() { # a b
-    local a=$1 b=$2 mv_bin bak tmp d rel
+    local a=$1 b=$2 mv_bin bak rel
     mv_bin=$(make_stable_mv "$a" "$b") || return 1
     STABLE_MV_HELPER=$mv_bin
-    bak=$b.old.$$
+    txid=$(tx_get txid || printf unknown)
+    bak=${DEST}.old.${txid}
     SWAP_MV=$mv_bin
     SWAP_A=$a
     SWAP_B=$b
@@ -648,23 +1664,33 @@ swap_with_mv() { # a b
     fi
     trap 'recover_mv_swap' INT TERM
     SWAP_STATE=moving_a
+    tx_mark_mv mv_moving_a
     if ! run_swap_mv "$a" "$bak"; then
         SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
     fi
+    tx_mark_mv mv_moved_a
     SWAP_STATE=moving_b
+    tx_mark_mv mv_moving_b
     if ! run_swap_mv "$b" "$a"; then
         run_swap_mv "$bak" "$a" || true
+        tx_mark_mv mv_restore_after_b
         SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
     fi
+    tx_mark_mv mv_moved_b
     SWAP_STATE=moving_bak
+    tx_mark_mv mv_moving_bak
     if ! run_swap_mv "$bak" "$b"; then
-        tmp=$b.restore.$$
+        local tmp
+        tmp=${b}.restore.$$
         if run_swap_mv "$a" "$tmp" && run_swap_mv "$bak" "$a" \
                 && run_swap_mv "$tmp" "$b"; then
+            tx_mark_mv mv_restore_after_bak
             SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 1
         fi
+        tx_mark_mv mv_restore_failed
         SWAP_STATE=''; SWAP_LD_LIBRARY_PATH=''; trap - INT TERM; cleanup_stable_mv; return 2
     fi
+    tx_mark_mv mv_swapped
     SWAP_STATE=''
     SWAP_LD_LIBRARY_PATH=''
     trap - INT TERM
@@ -672,9 +1698,22 @@ swap_with_mv() { # a b
     return 0
 }
 
+# Trap de señal del camino mv: usa la transacción persistente; conserva la
+# función heredada para llamadas directas de tests con SWAP_*.
 recover_mv_swap() {
     # Ignorar señales mientras se intenta dejar el estado consistente.
     trap '' INT TERM
+    if [ -f "$TX_FILE" ]; then
+        if restore_tx_paths "$TX_FILE"; then
+            tx_mark_mv restored
+            note "prefijo original restaurado tras la señal"
+        else
+            tx_mark_mv restore_failed
+            note "AVISO: recuperación incompleta; transacción conservada en $TX_FILE"
+        fi
+        cleanup_stable_mv
+        exit 130
+    fi
     local rc=0 old tmp
     case "$SWAP_STATE" in
         moving_a)
@@ -687,10 +1726,8 @@ recover_mv_swap() {
             ;;
         moving_b)
             if [ ! -e "$SWAP_A" ] && [ -e "$SWAP_B" ] && [ -e "$SWAP_BAK" ]; then
-                # El segundo mv aún no se aplicó: restaurar el original.
                 run_swap_mv "$SWAP_BAK" "$SWAP_A" || rc=$?
             elif [ -e "$SWAP_A" ] && [ ! -e "$SWAP_B" ] && [ -e "$SWAP_BAK" ]; then
-                # El segundo mv ya se aplicó: deshacer b->a y bak->a.
                 if run_swap_mv "$SWAP_A" "$SWAP_B"; then
                     run_swap_mv "$SWAP_BAK" "$SWAP_A" || rc=$?
                 else
@@ -702,9 +1739,6 @@ recover_mv_swap() {
             fi
             ;;
         moving_bak)
-            # Estado normal: a=nuevo, old=bak (tercer mv pendiente) o b
-            # (tercer mv ya aplicado). Restaurar siempre el prefijo original:
-            # a=nuevo->b, old->a.
             if [ -e "$SWAP_A" ]; then
                 if [ -e "$SWAP_BAK" ] && [ ! -e "$SWAP_B" ]; then
                     old=$SWAP_BAK
@@ -782,18 +1816,115 @@ verify_prefix() {
     [ "$ok" -eq 1 ]
 }
 
+cmd_recover() {
+    local phase
+    [ -f "$TX_FILE" ] || die "no hay transacción de bootstrap en $TX_FILE"
+    phase=$(tx_get phase || true)
+    case "$phase" in
+        committed|rolled-back|recovered)
+            note "transacción ya completada (fase $phase); nada que recuperar"
+            return 0 ;;
+        restored)
+            note "transacción ya restaurada (fase $phase); recuperación idempotente"
+            return 0 ;;
+        restore_failed)
+            note "reintentando recuperación de una restauración fallida (fase restore_failed)" ;;
+    esac
+    [ "$YES" -eq 1 ] || {
+        printf 'Se restaurará el prefijo original según %s (fase %s). ¿Continuar? [s/N] ' \
+            "$TX_FILE" "$phase"
+        read -r answer
+        case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
+    }
+    local old_active new_candidate
+    old_active=$(tx_get active || true)
+    new_candidate=$(tx_get candidate || true)
+    if [ "$phase" = exchanging ] || [ "$phase" = prepared ]; then
+        # El exchange atómico pudo haberse completado o no: restore_tx_paths
+        # inspecciona las marcas txid de ambos árboles.
+        :
+    fi
+    local mvbin
+    mvbin=$(tx_safe_mv 2>/dev/null || true)
+    if [ -n "$mvbin" ]; then SWAP_MV=$mvbin; fi
+    if restore_tx_paths "$TX_FILE"; then
+        tx_set phase recovered
+        tx_set recovered_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        tx_set updated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        # Actualizar journal si el árbol nuevo quedó en candidate.
+        if [ -n "$new_candidate" ] && [ -f "$new_candidate/nix/var/lib/termux-nix/bootstrap-swap.tsv" ]; then
+            JOURNAL_ROOT=$new_candidate
+            journal_set phase recovered 2>/dev/null || true
+        fi
+        note "recuperación completada: $old_active es el prefijo activo y $new_candidate queda como candidato"
+        return 0
+    fi
+    tx_set phase restore_failed
+    tx_set updated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    die "no se pudo recuperar el prefijo original; la transacción y los directorios se conservan en $TX_FILE"
+}
+
 cmd_rollback() {
     local old phase
-    old=$(journal_get old_prefix || true)
-    phase=$(journal_get phase || true)
-    [ -n "$old" ] || die "no hay journal de bootstrap-swap"
-    # `prepared` en el prefijo activo indica que el swap ocurrió pero la
-    # actualización del journal se interrumpió; también es recuperable.
-    case "$phase" in
-        prepared|done|swapped) ;;
-        *) die "el journal no está en fase de swap ($phase)" ;;
-    esac
-    [ -d "$old/bin" ] || die "no existe el prefijo anterior en $old"
+    if [ -f "$TX_FILE" ]; then
+        phase=$(tx_get phase || true)
+        case "$phase" in
+            committed)
+                old=$(tx_get candidate || true)
+                [ -n "$old" ] || old=$(tx_get_from "$TX_FILE" candidate || true)
+                ;;
+            rolled-back|restored|recovered)
+                note "rollback ya aplicado (fase $phase); nada que hacer"
+                return 0 ;;
+            *)
+                die "hay una transacción pendiente (fase $phase); usa termux-nix-bootstrap recover --yes" ;;
+        esac
+    else
+        old=$(journal_get old_prefix || true)
+        phase=$(journal_get phase || true)
+        [ -n "$old" ] || die "no hay journal de bootstrap-swap"
+        case "$phase" in
+            prepared|done|swapped) ;;
+            *) die "el journal no está en fase de swap ($phase)" ;;
+        esac
+        [ -d "$old/bin" ] || die "no existe el prefijo anterior en $old"
+    fi
+    if [ -f "$TX_FILE" ]; then
+        old=$(tx_get candidate || true)
+        journal_phase=$(journal_get phase || true)
+        case "$journal_phase" in
+            done|swapped|prepared) ;;
+            rolled-back) note "rollback ya aplicado (journal $journal_phase); nada que hacer"; return 0 ;;
+        esac
+        local active_c
+        active_c=$(tx_get active || true)
+        [ -n "$old" ] || die "la transacción no declara el prefijo anterior"
+        [ -d "$old/bin" ] || die "no existe el prefijo anterior en $old"
+        if [ "$YES" -ne 1 ]; then
+            printf 'Se devolverá %s y el actual quedará en %s. ¿Continuar? [s/N] ' \
+                "$old" "$active_c"
+            read -r answer
+            case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
+        fi
+        # Restaurar vía transacción persistente.
+        local saved_dest=$DEST
+        DEST=$old
+        if restore_tx_paths "$TX_FILE"; then
+            tx_set phase rolled-back
+            tx_set rolled_back_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            tx_set updated_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            DEST=$saved_dest
+            JOURNAL_ROOT=$old
+            if [ -f "$(journal_path)" ]; then
+                journal_set phase rolled-back
+            fi
+            note "rollback hecho: $old vuelve a ser el prefijo activo"
+            return 0
+        fi
+        DEST=$saved_dest
+        tx_set phase restore_failed
+        die "no se pudo deshacer el swap; el prefijo nuevo sigue activo; transacción conservada en $TX_FILE"
+    fi
     if [ "$YES" -ne 1 ]; then
         printf 'Se devolverá %s y el actual quedará en %s. ¿Continuar? [s/N] ' \
             "$old" "$PREFIX"
@@ -815,8 +1946,8 @@ cmd_cleanup() {
     case "$dest" in /*) ;; *) die "--dest debe ser una ruta absoluta: $dest" ;; esac
     [ -L "$dest" ] && die "no se elimina un enlace simbólico: $dest"
     [ -d "$dest" ] || die "no existe el directorio inactivo: $dest"
-    dest_c=$(canon_path "$dest")
-    prefix_c=$(canon_path "$PREFIX")
+    dest_c=$(canon_path "$dest") || die "no se pudo resolver $dest (enlaces acíclicos acotados)"
+    prefix_c=$(canon_path "$PREFIX") || die "no se pudo resolver $PREFIX"
     [ "$dest_c" != "$prefix_c" ] || die "no se elimina el prefijo activo: $dest"
     case "$prefix_c/" in "$dest_c"/*)
         die "no se elimina un directorio que contiene al prefijo activo: $dest" ;;
@@ -825,7 +1956,7 @@ cmd_cleanup() {
         die "no se elimina un directorio dentro del prefijo activo: $dest" ;;
     esac
     if [ -n "${HOME:-}" ] && [ -d "${HOME:-}" ]; then
-        home_c=$(canon_path "$HOME")
+        home_c=$(canon_path "$HOME") || die "no se pudo resolver HOME"
         [ "$dest_c" != "$home_c" ] || die "no se elimina HOME: $dest"
         case "$home_c/" in "$dest_c"/*)
             die "no se elimina un directorio que contiene HOME: $dest" ;;
@@ -841,7 +1972,8 @@ cmd_cleanup() {
     journal=$(journal_path)
     if [ -f "$journal" ]; then
         old=$(journal_get old_prefix || true)
-        if [ -n "$old" ] && [ "$(canon_path "$old")" = "$dest_c" ]; then
+        if [ -n "$old" ] && old_c=$(canon_path "$old" 2>/dev/null || true) \
+                && [ "$old_c" = "$dest_c" ]; then
             die "no se elimina $dest: es el prefijo anterior del swap activo (respaldo de rollback/APT)"
         fi
     fi
@@ -859,6 +1991,7 @@ cmd_cleanup() {
         find "$dest" -type d -exec chmod u+w {} + 2>/dev/null || true
     fi
     rm -rf -- "$dest" || die "no se pudo eliminar $dest"
+    rm -f -- "$dest.sha256" "$dest.provenance" 2>/dev/null || true
     note "prefijo inactivo eliminado: $dest"
 }
 
@@ -874,15 +2007,27 @@ cmd_status() {
     else
         printf 'journal: ninguno\n'
     fi
+    if [ -f "$TX_FILE" ]; then
+        printf 'transacción: %s\n' "$TX_FILE"
+        sed 's/^/  /' "$TX_FILE"
+    fi
+    local inst="$PREFIX/nix/var/lib/termux-nix/bootstrap-provenance.tsv"
+    if [ -f "$inst" ]; then
+        printf 'procedencia: %s\n' "$inst"
+        sed 's/^/  /' "$inst"
+    fi
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        prepare|install|rollback|cleanup|status) cmd=$1; shift ;;
+        prepare|install|rollback|recover|cleanup|status) cmd=$1; shift ;;
         --artifact) ARTIFACT=${2-}; shift 2 ;;
         --sha256) SHA256=${2-}; shift 2 ;;
         --manifest) MANIFEST=${2-}; shift 2 ;;
         --dest) DEST=${2-}; shift 2 ;;
+        --dev-pubkey) DEV_PUBKEY=${2-}; shift 2 ;;
+        --development-policy) DEVELOPMENT_POLICY=1; shift ;;
+        --allow-downgrade) ALLOW_DOWNGRADE=1; shift ;;
         --swap) SWAP=1; shift ;;
         --yes|-y) YES=1; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -894,6 +2039,7 @@ case "${cmd:-}" in
     prepare) cmd_prepare ;;
     install) cmd_install ;;
     rollback) cmd_rollback ;;
+    recover) cmd_recover ;;
     cleanup) cmd_cleanup ;;
     status) cmd_status ;;
     *) usage; exit 2 ;;
