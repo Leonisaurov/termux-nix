@@ -61,9 +61,11 @@ Invariant: successful operation ⇒ profile generation == `activation.current` =
   run's overall conclusion stays failure — not suppressed. Fix belongs to the
   snapshot/publication owner (re-pin or regenerate), not to C; public assets
   untouched here.
-- MicroVM aarch64 job of 52250128799 still in_progress after ~5h at last
-  check (harness timeout 18000s) — follow-up; its result must be recorded
-  before merge qualification is claimed complete.
+- MicroVM aarch64 job of 52250128799: **failure, same single pin FAIL**
+  (`termuxpkgs publicado 523ae931… != esperado 6eba6646…`, `FAILS=1`, all
+  other declarative checks PASS inside the enforcing MicroVM). The run's
+  overall conclusion therefore stays failure in both jobs, solely due to
+  the pre-existing pin divergence; no C-attributable failure observed.
 - Workstream A compatibility (`fix/audit-bootstrap-integrity-recovery` f946d63):
   `git merge-tree` A×C is clean (rc=0); only shared file is
   `tests/test_bootstrap_switch.py` with disjoint, compatible additions. No
