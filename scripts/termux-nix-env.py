@@ -110,6 +110,10 @@ def lock_path(name: str) -> Path:
     return profile_state(name) / "lock"
 
 
+def tx_path(name: str) -> Path:
+    return profile_state(name) / "tx.json"
+
+
 def validate_spec(raw) -> dict:
     if not isinstance(raw, dict):
         raise EnvError("spec debe ser un objeto JSON", 2)
@@ -317,6 +321,15 @@ def write_json_atomic(path: Path, value) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
+        # Fsync del directorio padre para que el rename sea durable.
+        try:
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
     except Exception:
         try:
             os.unlink(tmp)
@@ -356,6 +369,148 @@ def _profile_link(name: str) -> str | None:
     if os.path.islink(profile):
         return os.readlink(profile)
     return None
+
+
+def _generation_links(name: str) -> list[str]:
+    """Enlaces de generación (<perfil>-N-link) presentes en el directorio."""
+    profile = profile_path(name)
+    parent = profile.parent
+    prefix_name = profile.name + "-"
+    out: list[str] = []
+    try:
+        if parent.is_dir():
+            for entry in sorted(parent.iterdir(), key=lambda e: e.name):
+                if (entry.name.startswith(prefix_name)
+                        and entry.name.endswith("-link")
+                        and entry.is_symlink()):
+                    out.append(str(entry))
+    except OSError:
+        pass
+    return out
+
+
+def _restore_profile_link(name: str, target: str | None) -> bool:
+    """Fija el enlace del perfil a ``target`` (o lo borra si es None)."""
+    profile = profile_path(name)
+    try:
+        if target is None:
+            if os.path.lexists(profile):
+                os.unlink(profile)
+            return not os.path.lexists(profile)
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        tmp = profile.parent / f".{profile.name}.restore.{os.getpid()}"
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        os.symlink(target, tmp)
+        os.replace(tmp, profile)
+        return _profile_link(name) == target
+    except OSError:
+        return False
+
+
+def _read_json_snapshot(path: Path):
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _cleanup_new_links(name: str, before_links: list[str],
+                       keep_target: str | None = None) -> None:
+    """Elimina enlaces de generación creados tras la instantánea previa."""
+    keep = {os.path.normpath(p) for p in before_links
+            if isinstance(p, str)}
+    keep_base = os.path.basename(keep_target) if keep_target else None
+    for link in _generation_links(name):
+        if os.path.normpath(link) in keep:
+            continue
+        if keep_base and os.path.basename(link) == keep_base:
+            continue
+        if keep_target:
+            try:
+                if os.path.realpath(link) == os.path.realpath(keep_target):
+                    continue
+            except OSError:
+                pass
+        try:
+            os.unlink(link)
+        except OSError:
+            pass
+
+
+def _transaction_snapshot(name: str, op: str) -> dict:
+    return {
+        "schema": 1,
+        "op": op,
+        "before_link": _profile_link(name),
+        "before_links": _generation_links(name),
+        "before_spec": _read_json_snapshot(spec_path_default(name)),
+        "before_history": _read_json_snapshot(history_path(name)),
+    }
+
+
+def _write_transaction(name: str, tx: dict) -> None:
+    write_json_atomic(tx_path(name), tx)
+
+
+def _clear_transaction(name: str) -> None:
+    try:
+        os.unlink(tx_path(name))
+    except OSError:
+        pass
+
+
+def _recover_transaction(name: str) -> bool:
+    """Recupera una transacción pendiente (tx.json) bajo ProfileLock.
+
+    Restaura el enlace del perfil (o lo elimina si before_link era None),
+    retira enlaces de generación nuevos conservando before_links, restaura
+    spec/history e elimina tx.json.
+    """
+    txp = tx_path(name)
+    if not txp.is_file():
+        return False
+    try:
+        tx = json.loads(txp.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        tx = None
+    if not isinstance(tx, dict):
+        _clear_transaction(name)
+        return False
+    before_link = tx.get("before_link")
+    if not isinstance(before_link, str) or not before_link:
+        before_link = None
+    raw_links = tx.get("before_links")
+    before_links = ([p for p in raw_links if isinstance(p, str)]
+                    if isinstance(raw_links, list) else [])
+    _cleanup_new_links(name, before_links, before_link)
+    _restore_profile_link(name, before_link)
+    spec_file = spec_path_default(name)
+    before_spec = tx.get("before_spec")
+    if before_spec is None:
+        try:
+            if os.path.lexists(spec_file):
+                os.unlink(spec_file)
+        except OSError:
+            pass
+    else:
+        write_json_atomic(spec_file, before_spec)
+    hist_file = history_path(name)
+    before_history = tx.get("before_history")
+    if before_history is None:
+        try:
+            if os.path.lexists(hist_file):
+                os.unlink(hist_file)
+        except OSError:
+            pass
+    else:
+        write_json_atomic(hist_file, before_history)
+    _clear_transaction(name)
+    return True
 
 
 def _rollback_to_link(name: str, target: str | None) -> bool:
@@ -408,24 +563,59 @@ def cmd_plan(args) -> int:
 def cmd_apply(args) -> int:
     name = validate_name(args.profile)
     spec_source = Path(args.spec) if args.spec else spec_path_default(name)
-    spec = load_spec_file(spec_source)
     if not args.yes:
+        spec = load_spec_file(spec_source)
         plan = make_plan(name, spec)
         print(format_plan(plan))
         raise EnvError("aplicar modifica el perfil; repite con --yes", 2)
     with ProfileLock(name):
+        _recover_transaction(name)
+        spec = load_spec_file(spec_source)
         plan = make_plan(name, spec)
         if not args.json:
             print(format_plan(plan))
         if plan["noop"]:
             # Actualiza la declaración aunque no cambie el perfil (p.ej. vars).
-            write_json_atomic(spec_path_default(name), spec)
+            old_spec = None
+            if spec_path_default(name).is_file():
+                try:
+                    old_spec = load_saved_spec(name)
+                except EnvError:
+                    old_spec = None
+            if old_spec == spec:
+                write_json_atomic(spec_path_default(name), spec)
+            else:
+                # La spec declarada cambia sin tocar el perfil: registra la
+                # entrada para que rollback no se salte este estado declarado.
+                tx = _transaction_snapshot(name, "apply-noop")
+                _write_transaction(name, tx)
+                try:
+                    history = read_history(name)
+                    entry = {
+                        "appliedAt": datetime.datetime.now(
+                            datetime.timezone.utc)
+                        .strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "link": _profile_link(name),
+                        "paths": plan["desired"],
+                        "resolved": plan["resolved"],
+                        "spec": spec,
+                    }
+                    history.append(entry)
+                    write_json_atomic(history_path(name), history)
+                    write_json_atomic(spec_path_default(name), spec)
+                except Exception:
+                    _recover_transaction(name)
+                    raise
+                _clear_transaction(name)
             if args.json:
                 print(json.dumps(dict(plan, applied=False, noop=True),
                                  indent=2, sort_keys=True))
             return 0
         profile = profile_path(name)
-        before_link = _profile_link(name)
+        tx = _transaction_snapshot(name, "apply")
+        before_link = tx["before_link"]
+        before_links = tx["before_links"]
+        _write_transaction(name, tx)
         try:
             before_paths = active_paths(name)
         except EnvError:
@@ -457,11 +647,20 @@ def cmd_apply(args) -> int:
                     "el perfil activo no coincide con el conjunto deseado tras apply")
         except EnvError:
             ok = False
+            if before_link is None:
+                # Primer apply: no hay generación previa a la que volver;
+                # retira el perfil y los enlaces de generación creados y
+                # re-propaga el error original.
+                _cleanup_new_links(name, before_links)
+                _restore_profile_link(name, None)
+                _recover_transaction(name)
+                raise
             restored = _rollback_until(name, before_link, before_paths)
             if not restored:
                 raise EnvError(
                     "apply falló y no se pudo restaurar la generación previa; "
                     "revisa `nix profile list --profile` y el historial")
+            _clear_transaction(name)
             raise
         if not ok:
             return 1
@@ -477,6 +676,7 @@ def cmd_apply(args) -> int:
         history.append(entry)
         write_json_atomic(history_path(name), history)
         write_json_atomic(spec_path_default(name), spec)
+        _clear_transaction(name)
         result = dict(plan, applied=True, noop=False)
         if args.json:
             print(json.dumps(result, indent=2, sort_keys=True))
@@ -491,6 +691,7 @@ def cmd_rollback(args) -> int:
     if not args.yes:
         raise EnvError("rollback modifica el perfil; repite con --yes", 2)
     with ProfileLock(name):
+        _recover_transaction(name)
         history = read_history(name)
         if len(history) < 2:
             raise EnvError(
@@ -502,16 +703,26 @@ def cmd_rollback(args) -> int:
         target_paths = sorted(target_entry.get("paths") or [])
         if not isinstance(target_link, str) or not target_link:
             raise EnvError("historial declarativo sin enlace de generación objetivo")
+        tx = _transaction_snapshot(name, "rollback")
+        before_link = tx["before_link"]
+        _write_transaction(name, tx)
         if not _rollback_to_link(name, target_link):
+            _restore_profile_link(name, before_link)
+            _clear_transaction(name)
             raise EnvError(
                 f"no se pudo volver a la generación {target_link} con nix profile rollback")
         now_paths = active_paths(name)
         if now_paths != target_paths:
+            # Restaura el enlace pre-rollback antes de fallar para no dejar
+            # el perfil en una generación incoherente con el historial.
+            _restore_profile_link(name, before_link)
+            _clear_transaction(name)
             raise EnvError(
                 "la generación tras rollback no coincide con el estado declarado anterior")
         history.pop()
         write_json_atomic(history_path(name), history)
         write_json_atomic(spec_path_default(name), target_entry.get("spec"))
+        _clear_transaction(name)
         result = {
             "schema": 1,
             "profile": str(profile),

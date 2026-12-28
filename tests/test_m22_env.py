@@ -269,6 +269,110 @@ class DeclarativeEnvTests(unittest.TestCase):
         self.assertEqual(show["spec"]["variables"], {"FOO": "one"})
         self.assertEqual(show["historyGenerations"], 1)
 
+    def test_primer_apply_fallido_no_deja_perfil_ni_tx(self):
+        v1 = self.spec("v1.json", ["pkgA", "pkgB"], {"FOO": "one"})
+        proc = self.run_cli(
+            "apply", "--profile", "dev", "--spec", v1, "--yes", expect=1,
+            env={"FAKE_NIX_FAIL_ON": f"add:{self.outs['pkgB']}"})
+        # Re-propaga el error original, sin error de restauración.
+        self.assertIn("add", proc.stderr)
+        self.assertNotIn("no se pudo restaurar", proc.stderr)
+        profile = self.nix_root / "var/nix/profiles/declarative/dev"
+        self.assertFalse(os.path.lexists(profile))
+        self.assertIsNone(self.profile_link("dev"))
+        tx = self.nix_root / "var/lib/termux-nix/envs/dev/tx.json"
+        self.assertFalse(tx.exists())
+        show = json.loads(self.run_cli(
+            "show", "--profile", "dev", "--json").stdout)
+        self.assertEqual(show["historyGenerations"], 0)
+
+    def test_apply_interrumpido_se_recupera_en_siguiente_apply(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        link1 = self.profile_link("dev")
+        prof_dir = self.nix_root / "var/nix/profiles/declarative"
+        state = self.nix_root / "var/lib/termux-nix/envs/dev"
+        old_gen_file = prof_dir / "dev-1-link"
+        old_gen_file.symlink_to(self.outs["pkgA"])
+        hist_file = state / "history.json"
+        spec_file = state / "spec.json"
+        hist1 = json.loads(hist_file.read_text(encoding="utf-8"))
+        spec1 = json.loads(spec_file.read_text(encoding="utf-8"))
+        # Simula un apply interrumpido: tx.json presente, perfil apuntando a
+        # una generación nueva y spec/history parcialmente actualizados.
+        tx = {
+            "schema": 1, "op": "apply",
+            "before_link": link1,
+            "before_links": [str(old_gen_file)],
+            "before_spec": spec1,
+            "before_history": hist1,
+        }
+        (state / "tx.json").write_text(json.dumps(tx), encoding="utf-8")
+        new_gen_file = prof_dir / "dev-2-link"
+        new_gen_file.symlink_to(self.outs["pkgB"])
+        profile = prof_dir / "dev"
+        profile.unlink()
+        profile.symlink_to("dev-2-link")
+        spec_file.write_text(json.dumps(dict(
+            spec1, variables={"FOO": "interrupted"})), encoding="utf-8")
+        hist_file.write_text(json.dumps(hist1 + [{
+            "link": "dev-2-link", "paths": [self.outs["pkgB"]],
+            "spec": spec1}]), encoding="utf-8")
+        # El siguiente apply recupera antes de planificar (v1 ya coincide).
+        out = self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        self.assertIn("NO-OP", out.stdout)
+        self.assertEqual(self.profile_link("dev"), link1)
+        self.assertTrue(old_gen_file.is_symlink())
+        self.assertFalse(os.path.lexists(new_gen_file))
+        self.assertFalse((state / "tx.json").exists())
+        show = json.loads(self.run_cli(
+            "show", "--profile", "dev", "--json").stdout)
+        self.assertEqual(show["historyGenerations"], 1)
+        self.assertEqual(show["spec"]["variables"], {"FOO": "one"})
+
+    def test_noop_con_spec_distinta_registra_historial_y_rollback(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        v1b = self.spec("v1b.json", ["pkgA"], {"FOO": "oneB"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        link1 = self.profile_link("dev")
+        out = self.run_cli("apply", "--profile", "dev", "--spec", v1b, "--yes")
+        self.assertIn("NO-OP", out.stdout)
+        self.assertEqual(self.profile_link("dev"), link1)
+        show = json.loads(self.run_cli(
+            "show", "--profile", "dev", "--json").stdout)
+        self.assertEqual(show["historyGenerations"], 2)
+        self.assertEqual(show["spec"]["variables"], {"FOO": "oneB"})
+        self.run_cli("rollback", "--profile", "dev", "--yes")
+        self.assertEqual(self.profile_link("dev"), link1)
+        show2 = json.loads(self.run_cli(
+            "show", "--profile", "dev", "--json").stdout)
+        self.assertEqual(show2["historyGenerations"], 1)
+        self.assertEqual(show2["spec"]["variables"], {"FOO": "one"})
+
+    def test_rollback_mismatch_restaura_enlace_previo(self):
+        v1 = self.spec("v1.json", ["pkgA"], {"FOO": "one"})
+        v2 = self.spec("v2.json", ["pkgB"], {"FOO": "two"})
+        self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
+        self.run_cli("apply", "--profile", "dev", "--spec", v2, "--yes")
+        link2 = self.profile_link("dev")
+        state = self.nix_root / "var/lib/termux-nix/envs/dev"
+        hist_file = state / "history.json"
+        hist = json.loads(hist_file.read_text(encoding="utf-8"))
+        hist[-2]["paths"] = [self.outs["pkgC"]]
+        hist_file.write_text(json.dumps(hist), encoding="utf-8")
+        proc = self.run_cli(
+            "rollback", "--profile", "dev", "--yes", expect=1)
+        self.assertIn("no coincide", proc.stderr)
+        # El enlace pre-rollback debe quedar restaurado y el historial intacto.
+        self.assertEqual(self.profile_link("dev"), link2)
+        kept = json.loads(hist_file.read_text(encoding="utf-8"))
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(kept[-1]["spec"]["variables"], {"FOO": "two"})
+        self.assertEqual(
+            json.loads((state / "spec.json").read_text(
+                encoding="utf-8"))["variables"], {"FOO": "two"})
+        self.assertFalse((state / "tx.json").exists())
+
     def test_run_aplica_variables_y_path_del_perfil(self):
         v1 = self.spec("v1.json", ["pkgA"], {"FOO": "bar"})
         self.run_cli("apply", "--profile", "dev", "--spec", v1, "--yes")
