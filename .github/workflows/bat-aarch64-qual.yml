@@ -115,7 +115,12 @@ jobs:
             --remote-inventory "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json" \
             --remote-inventory-sig "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json.sig" \
             --remote-inventory-pubkey keys/catalog-metadata.pub.pem
-          grep -q '^bat\t' "$out/catalog-done.tsv"
+          python3 - "$out/catalog-done.tsv" <<'PY'
+          import sys
+          rows = [line.rstrip("\n").split("\t", 1)[0]
+                  for line in open(sys.argv[1], encoding="utf-8")]
+          assert "bat" in rows, rows
+          PY
           nix store verify --store "file://$out/cache" --all --sigs-needed 1 \
             --option trusted-public-keys "$(cat "$out/public.key")"
           sha256sum "$out"/catalog-done.tsv "$out"/public.key
