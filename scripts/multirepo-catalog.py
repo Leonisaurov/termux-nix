@@ -104,7 +104,7 @@ def compare_versions(fmt: str, a: str, b: str) -> int:
 
 
 def version_satisfies(declaring_fmt: str, candidate_fmt: str,
-                      version: str, op: str | None,
+                      version: str | None, op: str | None,
                       wanted: str | None) -> bool:
     """Compara según el formato del candidato y el operador del declarante.
 
@@ -114,6 +114,8 @@ def version_satisfies(declaring_fmt: str, candidate_fmt: str,
     """
     if not op or not wanted:
         return True
+    if version is None:
+        return False
     c = compare_versions(candidate_fmt, version, wanted)
     if declaring_fmt == "debian":
         return {
@@ -436,10 +438,6 @@ class Resolver:
                 present.append(sid)
         return present
 
-    def _candidate_version(self, repo: dict, pkg: dict,
-                           provided_version: str | None) -> str:
-        return provided_version or pkg["version"]
-
     def try_dep(self, owner: dict, dep_name: str, op: str | None,
                 wanted: str | None) -> dict:
         """Prueba una dependencia concreta sin mutar el informe.
@@ -458,9 +456,11 @@ class Resolver:
         # Prefer literal package names, but do not let an old literal package
         # mask a versioned virtual provider that satisfies the constraint.
         candidates: list[tuple[dict, dict, str | None]] = [
-            (repo, pkg, None) for repo, pkg in real
+            (repo, pkg, pkg["version"]) for repo, pkg in real
         ]
-        seen_candidates = {(repo["id"], pkg["name"], None)
+        # None is meaningful for an unversioned Provides. Do not substitute
+        # the provider package's own version for its declared virtual version.
+        seen_candidates = {(repo["id"], pkg["name"], pkg["version"])
                            for repo, pkg in real}
         for repo in eligible:
             for provider_name, pver in repo["providers"].get(dep_name, []):
@@ -486,7 +486,7 @@ class Resolver:
         first_violating = None
         violations = []
         for repo, pkg, pver in candidates:
-            version = self._candidate_version(repo, pkg, pver)
+            version = pver
             if version_satisfies(owner["format"], repo["format"], version,
                                  op, wanted):
                 return {"candidate": self.q(repo["id"], pkg["name"]),
@@ -501,7 +501,8 @@ class Resolver:
                 "candidate": pkg["name"],
                 "candidate_repo": repo["id"],
                 "candidate_qualified": self.q(repo["id"], pkg["name"]),
-                "found": version,
+                "found": (version if version is not None
+                          else "sin versión declarada en Provides"),
             })
         return {"candidate": first_violating, "satisfied": False,
                 "existed": True, "violations": violations, "denied": None}
@@ -513,14 +514,18 @@ class Resolver:
             pkg = repo["packages"].get(target)
             if pkg is not None:
                 real.append((repo, pkg, pkg["version"]))
-        if real:
-            return real
         out = []
+        seen = set()
+        for repo, pkg, version in real:
+            out.append((repo, pkg, version))
+            seen.add((repo["id"], pkg["name"], version))
         for repo in eligible:
             for provider_name, pver in repo["providers"].get(target, []):
                 pkg = repo["packages"].get(provider_name)
-                if pkg is not None:
-                    out.append((repo, pkg, pver or pkg["version"]))
+                key = (repo["id"], pkg["name"], pver) if pkg else None
+                if pkg is not None and key not in seen:
+                    out.append((repo, pkg, pver))
+                    seen.add(key)
         return out
 
     def resolve_repo(self, repo: dict) -> tuple[dict, dict]:

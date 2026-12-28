@@ -15,10 +15,15 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   alternativa virtual versionada.
 - Corrección: conserva la prioridad de candidatos literales y después prueba
   providers; un provider que cumple el operador y la versión satisface la
-  dependencia. Si ninguno cumple, se conserva el diagnóstico de versión.
+  dependencia. Una versión ausente en `Provides` no se reemplaza por la versión
+  propia del paquete: solo satisface relaciones sin restricción de versión.
+  Los conflictos consideran nombres literales y providers, con la misma regla
+  de versión.
 - Regresión: `test_proveedor_versionado_satisface_si_paquete_literal_es_antiguo`
   usa `virtual-target (= 1.0-1)`, un provider con `virtual-target (= 2.0)` y
-  una dependencia `virtual-target (>= 2.0)`.
+  una dependencia `virtual-target (>= 2.0)`. Las pruebas de providers sin
+  versión cubren Debian y Pacman; la ruta de conflictos cubre providers
+  versionados y no versionados.
 
 ## 0001 — Meson: tratar Android como Linux
 

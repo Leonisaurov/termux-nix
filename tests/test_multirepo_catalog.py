@@ -65,6 +65,12 @@ MAIN_INDEX = "\n".join([
             provides="virtual-target (= 2.0)"),
     deb_pkg("uses-provider-fallback", "1.0-1",
             depends="virtual-target (>= 2.0)"),
+    deb_pkg("unversioned-provider", "99.0-1",
+            provides="virtual-unversioned-target"),
+    deb_pkg("uses-unversioned-unconstrained", "1.0-1",
+            depends="virtual-unversioned-target"),
+    deb_pkg("uses-unversioned-constrained", "1.0-1",
+            depends="virtual-unversioned-target (>= 2.0)"),
     deb_pkg("uses-system", "1.0-1", depends="sh, libc"),
     deb_pkg("needs-ghost", "1.0-1", depends="ghost"),
     deb_pkg("arm-only", "1.0-1", arch="aarch64"),
@@ -80,6 +86,10 @@ X11_INDEX = "\n".join([
     deb_pkg("x-needs-root", "1.0-1", depends="rootpkg"),
     deb_pkg("x-alt", "1.0-1", depends="ghost | only-x11"),
     deb_pkg("x-conflict", "1.0-1", conflicts="hello (>= 1.0)"),
+    deb_pkg("x-conflict-provider", "1.0-1",
+            conflicts="virtual-target (>= 2.0)"),
+    deb_pkg("x-conflict-unversioned", "1.0-1",
+            conflicts="virtual-unversioned-target (>= 2.0)"),
 ]) + "\n"
 
 ROOT_INDEX = "\n".join([
@@ -147,6 +157,12 @@ PACMAN_RECORDS = [
         "optdepends": ["bash: scripts"],
     },
     {"name": "libiconv", "version": "1.17-1", "arch": "x86_64"},
+    {"name": "pac-unversioned-provider", "version": "99.0-1",
+     "arch": "x86_64", "provides": ["pac-virtual"]},
+    {"name": "pac-versioned-user", "version": "1.0-1",
+     "arch": "x86_64", "depends": ["pac-virtual>=2.0"]},
+    {"name": "pac-unversioned-user", "version": "1.0-1",
+     "arch": "x86_64", "depends": ["pac-virtual"]},
     {"name": "wrongarch", "version": "1.0-1", "arch": "aarch64"},
 ]
 
@@ -233,13 +249,13 @@ class ConverterFixtureMixin:
 class NamespaceAndIdentityTests(ConverterFixtureMixin, unittest.TestCase):
     def test_resumen_y_conteos_por_repo(self):
         self.assertEqual(self.summary["summary"]["repos"], 5)
-        self.assertEqual(self.summary["summary"]["packages"], 32)
+        self.assertEqual(self.summary["summary"]["packages"], 40)
         self.assertEqual(
             {sid: len(m) for sid, m in self.manifests.items()},
-            {"termux-main": 11, "termux-x11": 9, "termux-root": 4,
-             "termux-glibc": 6, "termux-pacman-main": 2})
+            {"termux-main": 14, "termux-x11": 11, "termux-root": 4,
+             "termux-glibc": 6, "termux-pacman-main": 5})
         self.assertNotIn("packages", self.catalog)
-        self.assertEqual(self.catalog["summary"]["packages"], 32)
+        self.assertEqual(self.catalog["summary"]["packages"], 40)
         for sid in ALL_FIXTURE_SOURCES:
             self.assertIn(sid, self.catalog["repos"])
             self.assertEqual(self.catalog["repos"][sid]["repo"], sid)
@@ -360,6 +376,37 @@ class ResolutionPolicyTests(ConverterFixtureMixin, unittest.TestCase):
         self.assertNotIn("restricción de versión no satisfecha",
                          user["broken_reasons"])
 
+    def test_proveedor_sin_version_no_hereda_version_del_paquete(self):
+        main = self.manifests["termux-main"]
+        unconstrained = main["uses-unversioned-unconstrained"]
+        self.assertEqual(unconstrained["depends_qualified"],
+                         ["termux-main/unversioned-provider"])
+        self.assertFalse(unconstrained["broken"])
+        constrained = main["uses-unversioned-constrained"]
+        self.assertEqual(constrained["depends_qualified"],
+                         ["termux-main/unversioned-provider"])
+        self.assertTrue(constrained["broken"])
+        self.assertIn("restricción de versión no satisfecha",
+                      constrained["broken_reasons"])
+        violations = self.reports["termux-main"]["version_violations"]
+        self.assertTrue(any(
+            v["package"] == "uses-unversioned-constrained"
+            and v["found"] == "sin versión declarada en Provides"
+            for v in violations))
+
+    def test_conflicts_considera_provider_versionado_y_ignora_no_versionado(self):
+        conflicts = self.reports["termux-x11"]["closure_conflicts"]
+        versioned = [
+            c for c in conflicts
+            if c["package"] == "x-conflict-provider"
+            and c["other_qualified"] == "termux-main/virtual-provider"
+        ]
+        self.assertEqual(len(versioned), 1)
+        self.assertFalse(any(
+            c["package"] == "x-conflict-unversioned"
+            and c["other_qualified"] == "termux-main/unversioned-provider"
+            for c in conflicts))
+
     def test_virtuales_de_sistema_y_dependencia_ausente(self):
         main = self.manifests["termux-main"]
         self.assertFalse(main["uses-system"]["broken"])
@@ -432,6 +479,19 @@ class ResolutionPolicyTests(ConverterFixtureMixin, unittest.TestCase):
 
 
 class PacmanAdapterIntegrationTests(ConverterFixtureMixin, unittest.TestCase):
+    def test_pacman_provider_unversioned_no_hereda_version_del_paquete(self):
+        manifest = self.manifests["termux-pacman-main"]
+        any_user = manifest["pac-unversioned-user"]
+        self.assertFalse(any_user["broken"])
+        self.assertEqual(any_user["depends_qualified"],
+                         ["termux-pacman-main/pac-unversioned-provider"])
+        versioned_user = manifest["pac-versioned-user"]
+        self.assertTrue(versioned_user["broken"])
+        self.assertEqual(versioned_user["depends_qualified"],
+                         ["termux-pacman-main/pac-unversioned-provider"])
+        self.assertIn("restricción de versión no satisfecha",
+                      versioned_user["broken_reasons"])
+
     def test_repo_pacman_se_importa_sin_concatenar(self):
         manifest = self.manifests["termux-pacman-main"]
         hello = manifest["hello"]
@@ -730,8 +790,8 @@ class GuardAndDeterminismTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         summary = json.loads(proc.stdout)
         self.assertEqual(summary["arch"], "x86_64")
-        self.assertEqual(summary["repos"]["termux-main"]["selected"], 11)
-        self.assertEqual(summary["repos"]["termux-x11"]["selected"], 9)
+        self.assertEqual(summary["repos"]["termux-main"]["selected"], 14)
+        self.assertEqual(summary["repos"]["termux-x11"]["selected"], 11)
         self.assertTrue((out / "catalog.json").is_file())
         self.assertTrue((out / "repos" / "termux-main" / "repo.json").is_file())
         self.assertTrue((out / "repos" / "termux-x11" / "report.json").is_file())

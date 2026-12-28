@@ -20,6 +20,12 @@ limitaciones, siguiente paso. Nunca se marca `validado` sin evidencia.
   `fix/flake-eval-snapshot-release-resolution`; no se detectó el fallback en
   esos refs. Corrección aislada en `fix/m21-provider-version-fallback`, sin
   cambios a referencias protegidas.
+- **Revisión de borde**: Debian Policy §7.5 y libalpm confirman que `Provides`
+  sin versión no satisface dependencias versionadas ni causa conflictos
+  versionados; usar la versión propia del paquete era incorrecto. Esa regla se
+  aplica a dependencias y conflictos, mientras que relaciones sin restricción
+  siguen aceptando el provider. Regresiones cubren Debian y Pacman, además de
+  providers versionados que coexisten con un nombre literal.
 
 ## 2026-12-07 — Sesión 1: auditoría, investigación y PoC de build nativo
 
