@@ -112,11 +112,19 @@ jobs:
           NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $trusted" \
             nix copy --from "file://$art/cache" "$bat" "$less" "$ncurses"
-          NIX_CONFIG="experimental-features = nix-command flakes
-          trusted-public-keys = $trusted" nix path-info --store "$pages/cache/aarch64" "$pcre2"
+          public_cache="$RUNNER_TEMP/pcre2-cache"
+          mkdir -p "$public_cache/nar"
+          pcre2_hash=${pcre2##*/}; pcre2_hash=${pcre2_hash%%-*}
+          curl -fsSL "$pages/cache/aarch64/$pcre2_hash.narinfo" \
+            -o "$public_cache/$pcre2_hash.narinfo"
+          nar_url=$(awk '$1 == "URL:" {print $2}' "$public_cache/$pcre2_hash.narinfo")
+          test -n "$nar_url"
+          curl -fsSL --retry 3 "$nar_url" -o "$public_cache/nar/${nar_url##*/}"
+          printf 'StoreDir: %s\nWantMassQuery: 1\nPriority: 40\n' \
+            "$NIX_STORE_DIR" > "$public_cache/nix-cache-info"
           NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $trusted" \
-            nix copy --from "$pages/cache/aarch64" --to local "$pcre2"
+            nix copy --from "file://$public_cache" "$pcre2"
           nix path-info "$pcre2"
           NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $trusted" nix store verify --all --sigs-needed 1
