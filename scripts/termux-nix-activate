@@ -4052,12 +4052,22 @@ maint_check_legacy_pkg() { # pkgdir
     fi
 }
 
+publish_maintenance_migrated() {
+    local marker=$ACT_STATE_DIR/maintenance.migrated tmp
+    mkdir -p "$ACT_STATE_DIR" 2>/dev/null \
+        || die "no se pudo crear $ACT_STATE_DIR"
+    tmp="$marker.tmp.$$"
+    if ! : > "$tmp" 2>/dev/null || ! mv -f "$tmp" "$marker" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        die "no se pudo publicar $marker"
+    fi
+}
+
 maint_migrate_legacy() {
     [ "$DRY_RUN" -eq 0 ] || return 0
     [ "$SKIP_MAINT" -eq 0 ] || return 0
     local marker=$ACT_STATE_DIR/maintenance.migrated
     [ -f "$marker" ] && return 0
-    mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
     if [ -f "$JOURNAL" ]; then
         local store cstore kind path source sha backup pkgdir
         local -A seen=()
@@ -4134,7 +4144,7 @@ PY
             note "mantenimiento M21: scripts compatibles marcados pendientes para reintento idempotente"
         fi
     fi
-    : > "$marker" 2>/dev/null || true
+    publish_maintenance_migrated
 }
 
 maint_retry_pending() {
@@ -4586,8 +4596,7 @@ activate() {
     if [ "$DRY_RUN" -eq 0 ] && [ "$SKIP_MAINT" -eq 0 ]; then
         # Una activación fresca ya ejecuta los postinst actuales: la
         # migración de journals M21 solo aplica a journals preexistentes.
-        mkdir -p "$ACT_STATE_DIR" 2>/dev/null || true
-        : > "$ACT_STATE_DIR/maintenance.migrated" 2>/dev/null || true
+        publish_maintenance_migrated
     fi
     note "activación registrada en $JOURNAL (colisiones conservadas: $COLLISIONS)"
     timing_start # compact

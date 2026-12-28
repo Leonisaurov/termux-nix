@@ -470,27 +470,9 @@ new_target=$(resolve_link "$profile_arg" 2>/dev/null || true)
 # se salía sin activar y un enlace borrado/cambiado quedaba roto en $PREFIX.
 
 engine=$NIX_ROOT/bin/termux-nix-activate
-if [ ! -x "$engine" ]; then
-    note "aviso: falta $engine; el perfil cambió pero \$PREFIX no se activa"
-    exit 0
-fi
-
-journal=$STATE_DIR/activation.tsv
-args=(--prefix "$PREFIX" --generation "$new_target" --journal "$journal" \
-      --on-collision keep \
-      --protect "$PREFIX/bin/pkg" --protect "$PREFIX/var" --protect "$NIX_ROOT")
-if [ -n "$prev" ] && [ -d "$prev" ] && [ -f "$journal" ]; then
-    args+=(--upgrade-from "$prev")
-elif [ -f "$journal" ] && [ -z "$prev" ]; then
-    die "hay una activación previa sin generación anterior registrada; ejecuta pkg status"
-fi
-
-if ! "$engine" "${args[@]}"; then
-    note "la activación falló; se revierte el perfil a la generación anterior"
+restore_failed_activation() {
+    local failed_link failed_path='' failed_target='' restored_target=''
     failed_link=$(readlink "$profile_arg" 2>/dev/null || true)
-    failed_path=''
-    failed_target=''
-    restored_target=''
     if [ -n "$prev" ] && restore_profile_to_target "$profile_arg" "$prev"; then
         restored_target=$prev
     else
@@ -524,7 +506,43 @@ if ! "$engine" "${args[@]}"; then
             fi
         fi
     fi
+}
+
+publish_activation_current() { # target
+    local target=$1 marker=$STATE_DIR/activation.current tmp
+    tmp="$marker.tmp.$$"
+    if ! printf '%s\n' "$target" > "$tmp" 2>/dev/null \
+            || ! mv -f "$tmp" "$marker" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        die "no se pudo publicar $marker para la generación $target"
+    fi
+}
+
+if [ ! -x "$engine" ]; then
+    note "falta $engine; el perfil cambió pero \$PREFIX no se activa; se revierte el perfil a la generación anterior"
+    restore_failed_activation
     exit 1
 fi
-printf '%s\n' "$new_target" > "$STATE_DIR/activation.current"
+
+journal=$STATE_DIR/activation.tsv
+args=(--prefix "$PREFIX" --generation "$new_target" --journal "$journal" \
+      --on-collision keep \
+      --protect "$PREFIX/bin/pkg" --protect "$PREFIX/var" --protect "$NIX_ROOT")
+if [ -n "$prev" ] && [ -d "$prev" ] && [ -f "$journal" ]; then
+    args+=(--upgrade-from "$prev")
+elif [ -f "$journal" ] && [ -z "$prev" ]; then
+    die "hay una activación previa sin generación anterior registrada; ejecuta pkg status"
+fi
+
+if ! "$engine" "${args[@]}"; then
+    note "la activación falló; se revierte el perfil a la generación anterior"
+    restore_failed_activation
+    exit 1
+fi
+[ -f "$journal" ] || die "el motor terminó sin materializar el journal $journal"
+current_target=$(resolve_link "$profile_arg" 2>/dev/null || true)
+if [ "$current_target" != "$new_target" ]; then
+    die "el perfil cambió durante la activación (esperado $new_target, actual ${current_target:-ninguno}); no se publica activation.current"
+fi
+publish_activation_current "$new_target"
 exit 0

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests de nix-bootstrap-init y termux-nix con herramientas nix simuladas."""
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -329,6 +330,30 @@ class SwitchTests(ScriptTest):
         self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
         self.assertFalse((self.nix_root / "var/lib/termux-nix/switch.journal").exists())
 
+    def test_install_self_fallo_cp_conserva_script_vivo(self):
+        live = self.nix_root / "bin" / "termux-nix"
+        live.parent.mkdir(parents=True, exist_ok=True)
+        live.write_text("OLD-LIVE\n")
+        live.chmod(0o755)
+        real_cp = shutil.which("cp")
+        fake_cp = self.fakebin / "cp"
+        fake_cp.write_text(
+            "#!/bin/sh\n"
+            "last=''\n"
+            "for a in \"$@\"; do last=$a; done\n"
+            "case \"$last\" in *termux-nix.tmp.*) exit 1 ;; esac\n"
+            f"exec \"{real_cp}\" \"$@\"\n")
+        fake_cp.chmod(0o755)
+        result = self.run_script(TERMUX_NIX, "switch", "--to", "nix",
+                                 check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no se pudo preparar", result.stderr)
+        self.assertEqual(live.read_text(), "OLD-LIVE\n")
+        self.assertFalse(list((self.nix_root / "bin").glob(
+            "termux-nix.tmp.*")))
+        self.assertEqual(self.pkg.read_text(), ORIGINAL_PKG)
+        self.assertFalse((self.nix_root / "var/lib/termux-nix/manager").exists())
+
     def test_switch_to_apt_completa_restauracion_interrumpida(self):
         # Corte tras restaurar pkg pero antes de manager=apt/borrar journal:
         # pkg ya es el original, manager sigue en nix y el journal existe.
@@ -457,6 +482,85 @@ class PkgFrontendTests(PkgFrontendBase):
                 proc.kill()
 
 
+    def test_dir_mode_holds_profile_lock_when_flock_available(self):
+        # TERMUX_NIX_LOCK_MODE=dir solo sustituye el lock de estado: el lock
+        # del perfil ($PROFILE.lock) se toma igualmente con flock para seguir
+        # coordinado con `nix profile`/el hook.
+        lib = self.base / "lib.sh"
+        src = TERMUX_NIX.read_text().replace('\nmain "$@"\n', "\n")
+        lib.write_text(src)
+        marker = self.base / "locked"
+        env = {**self.env, "TERMUX_NIX_LOCK_MODE": "dir"}
+        proc = subprocess.Popen(
+            ["bash", "-c",
+             f'source "{lib}"; lock_acquire; : > "{marker}"; sleep 30'],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not marker.exists():
+                if proc.poll() is not None:
+                    self.fail(f"lock_acquire falló en modo dir (rc={proc.returncode})")
+                if time.monotonic() > deadline:
+                    self.fail("lock_acquire no completó en modo dir")
+                time.sleep(0.05)
+            state = self.nix_root / "var" / "lib" / "termux-nix"
+            self.assertTrue((state / "lock").is_dir())
+            profile_lock = Path(str(self.profile) + ".lock")
+            self.assertTrue(profile_lock.is_file())
+            held = subprocess.run(
+                ["flock", "-n", str(profile_lock), "true"],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertNotEqual(
+                held.returncode, 0,
+                "modo dir no retuvo $PROFILE.lock con flock")
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+    def _path_without_flock(self):
+        bin_dir = self.base / "noflock-bin"
+        bin_dir.mkdir()
+        for src_dir in ("/usr/bin", "/bin"):
+            p = Path(src_dir)
+            if not p.is_dir():
+                continue
+            for entry in p.iterdir():
+                if entry.name == "flock":
+                    continue
+                dst = bin_dir / entry.name
+                if dst.exists() or dst.is_symlink():
+                    continue
+                try:
+                    dst.symlink_to(entry)
+                except OSError:
+                    pass
+        return str(bin_dir)
+
+    def test_dir_mode_without_flock_refuses_profile_mutation(self):
+        # Backend legado sin flock: una operación que muta $PROFILE no puede
+        # seguir con el directorio-lock reclamando TERMUX_NIX_PROFILE_LOCKED=1.
+        env = {
+            **self.env,
+            "TERMUX_NIX_LOCK_MODE": "dir",
+            "PATH": f"{self.fakebin}:{self._path_without_flock()}",
+        }
+        result = subprocess.run(
+            ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0,
+                            "pkg install sin flock debió fallar cerrado")
+        self.assertIn("falta flock", result.stderr)
+        self.assertNotIn("nix-env install", self.log_text())
+        state = self.nix_root / "var" / "lib" / "termux-nix"
+        self.assertFalse((state / "lock").exists())
+
     def test_install_resolves_catalog_and_lists(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
         log = self.log_text()
@@ -553,6 +657,20 @@ class PkgTransactionTests(PkgFrontendBase):
         self.assertIn("--rollback", self.log_text())
         self.assertEqual(os.path.basename(os.readlink(self.profile)),
                          "default-1-link")
+
+    def test_cmd_activate_incoherente_con_activation_current_muere(self):
+        gen2 = self.nix_root / "store" / "generation-2"
+        (gen2 / "bin").mkdir(parents=True)
+        link2 = self.profile.parent / "default-2-link"
+        link2.symlink_to(gen2)
+        self.profile.unlink()
+        self.profile.symlink_to("default-2-link")
+        before = self.current.read_text()
+        result = self.run_script(TERMUX_NIX, "activate", check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("incoherente", result.stderr)
+        self.assertIn("--generation", result.stderr)
+        self.assertEqual(self.current.read_text(), before)
 
     def journal_text(self):
         return (self.nix_root / "var/lib/termux-nix/activation.tsv").read_text()

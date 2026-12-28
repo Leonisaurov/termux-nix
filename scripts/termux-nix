@@ -111,14 +111,33 @@ manager() {
 }
 
 install_self() {
-    local src=$1
-    [ -f "$src" ] || die "no se encuentra el script origen: $src"
-    mkdir -p "$(dirname "$SELF")"
-    if [ ! -f "$SELF" ] || ! cmp -s "$src" "$SELF"; then
-        cp "$src" "$SELF.tmp"
-        chmod 755 "$SELF.tmp"
-        mv "$SELF.tmp" "$SELF"
+    local src=$1 dir tmp
+    [ -f "$src" ] || { note "no se encuentra el script origen: $src"; return 1; }
+    dir=$(dirname "$SELF")
+    mkdir -p "$dir" || {
+        note "no se pudo crear el directorio de instalación: $dir"
+        return 1
+    }
+    if [ -f "$SELF" ] && cmp -s "$src" "$SELF"; then
+        return 0
     fi
+    # Publicación por etapas: copia y verifica en un temporal dentro de
+    # NIX_ROOT; solo si coincide se mueve sobre el script vivo. Un fallo de
+    # copia/permisos/mv conserva la versión anterior sin truncarla.
+    tmp="$SELF.tmp.$$"
+    if ! cp "$src" "$tmp" 2>/dev/null \
+            || ! chmod 755 "$tmp" 2>/dev/null \
+            || ! cmp -s "$src" "$tmp"; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo preparar $SELF (copia incompleta)"
+        return 1
+    fi
+    if ! mv -f "$tmp" "$SELF" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo publicar $SELF"
+        return 1
+    fi
+    return 0
 }
 
 NIX_TOOL_CAND=''
@@ -795,6 +814,7 @@ version_newer() { # instalada candidata: 0 si la instalada ya es >= candidata
 # auto-actualizar nix: tras --set, nix_tool resolvería el nuevo).
 TX_NIX_ENV=''
 LOCK_MODE=''
+PROFILE_LOCK_HELD=0
 
 tx_capture_tools() {
     nix_tool_path_set nix-env
@@ -844,14 +864,19 @@ lock_dir_reclaim_stale() { # dir
     return 0
 }
 
-lock_acquire() {
+lock_acquire() { # [profile_mutating=1]
     local dir=$STATE_DIR/lock waited=0 pid='' empty_tries=0
+    local mutate_profile=${1:-1}
     mkdir -p "$STATE_DIR" "$(dirname "$PROFILE")"
+    PROFILE_LOCK_HELD=0
     # flock se libera solo cuando el proceso muere (incluido SIGKILL).
     # Se toma en orden fijo perfil -> estado: `nix profile` (parche 0008)
     # toma $PROFILE.lock y luego el hook toma el lock de estado, así que el
     # orden evita interbloqueos entre pkg y la CLI nativa.
-    if [ "${TERMUX_NIX_LOCK_MODE:-}" != dir ] && command -v flock >/dev/null 2>&1; then
+    # El lock del perfil se toma SIEMPRE con flock cuando está disponible;
+    # TERMUX_NIX_LOCK_MODE=dir (legado/tests) solo sustituye el lock de
+    # estado, nunca el de $PROFILE.lock, para seguir coordinando con Nix.
+    if command -v flock >/dev/null 2>&1; then
         while :; do
             exec 8>>"$PROFILE.lock"
             if ! flock -w 600 8; then
@@ -877,6 +902,22 @@ lock_acquire() {
             fi
             break
         done
+        PROFILE_LOCK_HELD=1
+    else
+        # En el backend moderno no hay fallback sin flock: coordinarse con
+        # `nix profile` exige el mismo flock que usa Nix.
+        if profile_modern; then
+            die "falta flock (util-linux) para coordinar $PROFILE.lock; no se opera el perfil"
+        fi
+        # Backend legado sin flock: solo se permite el directorio-lock para
+        # operaciones que no mutan $PROFILE (p. ej. actualizar catálogo). Una
+        # mutación del perfil no puede fingir TERMUX_NIX_PROFILE_LOCKED=1.
+        if [ "$mutate_profile" = 1 ]; then
+            die "falta flock (util-linux) para bloquear $PROFILE.lock; no se muta el perfil"
+        fi
+    fi
+    if [ "${TERMUX_NIX_LOCK_MODE:-}" != dir ] \
+            && [ "$PROFILE_LOCK_HELD" = 1 ]; then
         exec 9>>"$STATE_DIR/lock.flock"
         if ! flock -w 600 9; then
             exec 9>&-; exec 8>&-
@@ -886,12 +927,7 @@ lock_acquire() {
         export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
         return 0
     fi
-    # En el backend moderno no hay fallback sin flock: coordinarse con
-    # `nix profile` exige el mismo flock que usa Nix.
-    if profile_modern; then
-        die "falta flock (util-linux) para coordinar $PROFILE.lock; no se opera el perfil"
-    fi
-    # Fallback sin flock (solo backend legado/tests): directorio-lock.
+    # Fallback por directorio (solo backend legado/tests), para el estado.
     while :; do
         if mkdir "$dir" 2>/dev/null; then
             if ! printf '%s\n' "$$" > "$dir/pid" 2>/dev/null; then
@@ -900,7 +936,12 @@ lock_acquire() {
             fi
             LOCK_MODE=dir
             trap 'lock_dir_release_owned' EXIT
-            export TERMUX_NIX_PROFILE_LOCKED=1 TERMUX_NIX_NO_ACTIVATE=1
+            if [ "$PROFILE_LOCK_HELD" = 1 ]; then
+                export TERMUX_NIX_PROFILE_LOCKED=1
+            else
+                export TERMUX_NIX_PROFILE_LOCKED=0
+            fi
+            export TERMUX_NIX_NO_ACTIVATE=1
             return 0
         fi
         pid=''
@@ -937,8 +978,14 @@ lock_release() {
             exec 9>&-
             exec 8>&-
             ;;
-        dir) lock_dir_release_owned ;;
+        dir)
+            lock_dir_release_owned
+            if [ "${PROFILE_LOCK_HELD:-0}" = 1 ]; then
+                exec 8>&-
+            fi
+            ;;
     esac
+    PROFILE_LOCK_HELD=0
     unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''
     trap - EXIT
@@ -996,7 +1043,7 @@ switch_to_nix() {
             && grep -q 'pkg shim instalado por termux-nix' "$PKG_TARGET"; then
         die "$PKG_TARGET ya es un shim sin journal; restaura pkg a mano"
     fi
-    install_self "$0"
+    install_self "$0" || die "no se pudo instalar $SELF"
 
     mkdir -p "$BACKUP_DIR"
     if [ ! -s "$BACKUP_DIR/pkg" ]; then
@@ -1161,6 +1208,22 @@ profile_current_path() {
 
 activation_journal() { printf '%s\n' "$STATE_DIR/activation.tsv"; }
 
+write_activation_current() { # generation
+    local gen=$1 marker=$STATE_DIR/activation.current tmp
+    mkdir -p "$STATE_DIR" 2>/dev/null || {
+        note "no se pudo crear $STATE_DIR"
+        return 1
+    }
+    tmp="$marker.tmp.$$"
+    if ! printf '%s\n' "$gen" > "$tmp" 2>/dev/null \
+            || ! mv -f "$tmp" "$marker" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        note "no se pudo publicar $marker para la generación $gen"
+        return 1
+    fi
+    return 0
+}
+
 activation_engine() {
     local engine=$NIX_ROOT/bin/termux-nix-activate
     [ -x "$engine" ] || return 1
@@ -1323,12 +1386,13 @@ sync_own_tools() {
 }
 
 activate_generation() { # generation previous mode
-    local gen=$1 prev=$2 mode=$3 engine journal current
+    local gen=$1 prev=$2 mode=$3 engine journal current profile_gen
     # Todo $PREFIX/nix queda fuera de la activación: la generación puede
     # traer ficheros nix/* (payload propio) y respaldar $PREFIX/nix dentro
     # de sí mismo rompe el cp. Lo gestionan sync_own_tools y la config.
     local -a protect=(--protect "$NIX_ROOT" --protect "$PREFIX/etc/nix")
     journal=$(activation_journal)
+    export TERMUX_NIX_PROFILE="$PROFILE"
     engine=$(activation_engine) \
         || { note "falta el motor de activación ($NIX_ROOT/bin/termux-nix-activate)"; return 1; }
     # $PREFIX/nix/bin (el propio gestor) nunca lo pisa la activación: lo
@@ -1348,7 +1412,12 @@ activate_generation() { # generation previous mode
             --on-collision "$mode" --protect "$PKG_TARGET" \
             --protect "$PREFIX/var" "${protect[@]}" || return 1
     fi
-    printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
+    profile_gen=$(profile_current_path 2>/dev/null || true)
+    if [ "$profile_gen" != "$gen" ]; then
+        note "activación incoherente tras el motor: el perfil es ${profile_gen:-ninguno}, se esperaba $gen"
+        return 1
+    fi
+    write_activation_current "$gen" || return 1
 }
 
 # ¿Quedan enlaces del prefijo apuntando a ficheros del store que no son
@@ -1527,7 +1596,7 @@ after_profile_change() { # previous generation [cleanup_new=0]
                 --protect "$PKG_TARGET" --protect "$PREFIX/var" \
                 --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
                 || note "AVISO: la re-activación no completó; revisa con termux-nix status"
-            sync_own_tools || note "AVISO: no se pudo resincronizar el payload de termux-nix"
+            sync_own_tools || die "no se pudo resincronizar el payload de termux-nix"
         fi
     fi
 }
@@ -1607,21 +1676,24 @@ cmd_rescue() {
 }
 
 cmd_activate() {
-    local mode=keep gen upgrade='' engine principal=0
+    local mode=keep gen upgrade='' engine principal=0 gen_override=''
+    local profile_gen journal after marker
     local -a dry=() extra=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --on-collision) mode=${2-}; shift 2 ;;
             --principal) principal=1; shift ;;
             --dry-run) dry=(--dry-run); shift ;;
+            --generation) gen_override=${2-}; shift 2 ;;
             -h|--help)
-                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--principal] [--dry-run]\n'
+                printf 'uso: termux-nix activate [--on-collision keep|replace|fail] [--principal] [--dry-run] [--generation STORE_PATH]\n'
                 return 0 ;;
             *) die "opción desconocida: $1" ;;
         esac
     done
+    export TERMUX_NIX_PROFILE="$PROFILE"
     if [ "$principal" -eq 1 ]; then
-        local gen rel missing=()
+        local rel missing=()
         gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
         for rel in "${PRINCIPAL_MIN[@]}"; do
             [ -e "$gen/$rel" ] || missing+=("$rel")
@@ -1632,17 +1704,35 @@ cmd_activate() {
         mode=replace
         [ ${#dry[@]} -gt 0 ] || create_failsafe
     fi
-    gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    profile_gen=$(profile_current_path) || die "no hay generación activa en $PROFILE"
+    gen=$profile_gen
+    [ -z "$gen_override" ] || gen=$gen_override
+    journal=$(activation_journal)
     [ ! -f "$STATE_DIR/activation.current" ] \
-        || upgrade=$(cat "$STATE_DIR/activation.current")
+        || upgrade=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
+    if [ -n "$upgrade" ] && [ "$upgrade" != "$profile_gen" ] \
+            && [ -f "$journal" ] && [ -z "$gen_override" ]; then
+        die "activación incoherente: el perfil apunta a $profile_gen pero activation.current apunta a $upgrade con journal activo; usa --generation para forzar"
+    fi
     [ -z "$upgrade" ] || extra=(--upgrade-from "$upgrade")
     engine=$(activation_engine) || die "falta el motor de activación (reinstala el bootstrap)"
     "$engine" --prefix "$PREFIX" --generation "$gen" \
-        --journal "$(activation_journal)" --on-collision "$mode" \
+        --journal "$journal" --on-collision "$mode" \
         --protect "$PKG_TARGET" --protect "$PREFIX/var" \
         --protect "$NIX_ROOT" --protect "$PREFIX/etc/nix" \
         "${extra[@]}" "${dry[@]}"
-    [ ${#dry[@]} -gt 0 ] || printf '%s\n' "$gen" > "$STATE_DIR/activation.current"
+    if [ ${#dry[@]} -eq 0 ]; then
+        if [ -z "$gen_override" ]; then
+            after=$(profile_current_path 2>/dev/null || true)
+            [ "$after" = "$gen" ] \
+                || die "el perfil cambió durante la activación (esperado $gen, actual ${after:-ninguno})"
+        fi
+        write_activation_current "$gen" \
+            || die "no se pudo publicar $STATE_DIR/activation.current"
+        marker=$(cat "$STATE_DIR/activation.current" 2>/dev/null || true)
+        [ "$marker" = "$gen" ] \
+            || die "activation.current no quedó apuntando a $gen"
+    fi
 }
 
 cmd_deactivate() {
@@ -2497,7 +2587,9 @@ pkg_update() {
     if [ "$TIMING" -eq 1 ]; then t_total=$_TIMING_T0; fi
     cache=$(cache_base_url) || die "no hay substituter HTTP en $CONF_DIR/nix.conf"
     mkdir -p "$CONF_DIR"
-    lock_acquire
+    # pkg update no muta $PROFILE (solo catálogo/config); puede usar el
+    # fallback por directorio sin reclamar el lock del perfil.
+    lock_acquire 0
     timing_mark lock
     if ! repo_sync_recover; then
         lock_release
