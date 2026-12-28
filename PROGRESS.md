@@ -3,6 +3,41 @@
 Formato por sesión: objetivo, comandos, salida, fallos, causa raíz,
 limitaciones, siguiente paso. Nunca se marca `validado` sin evidencia.
 
+## 2026-12-28 — Merge final A+C a main (PR #7)
+
+### Objetivo
+Integrar PR #7 en `main` con merge commit normal, preservando la evidencia
+física y sin tocar la distribución pública.
+
+### Comandos y salida
+- Verificación: refs remotas (`main=296fedf`, integración=`62dcd5f`), PR #7
+  `OPEN/CLEAN/MERGEABLE`; `git diff 71791f9..62dcd5f` = solo
+  `docs/evidence/integration-audit-bootstrap-transactional-2026-12-28.md`;
+  diff `main..HEAD`: 67 ficheros, solo `packages/nix/0008-*.patch` en
+  `packages/` y cero rutas de Pages (`site/`, pins, generadores).
+- Workflows: `publish`/`promote-release`/`cache`/`bootstrap` solo
+  `workflow_dispatch`; `pages` exige push a main CON rutas de Pages
+  (ausentes). Post-merge solo `build` (`52385322161`) + `lint`
+  (`52385322110`) por el parche en `packages/nix/`.
+- Merge: `gh pr merge 7 --merge` → `MERGED`, merge commit
+  `071dcca5b8df755ff1d1cbbe398d38aca4c5e46e` (padres `296fedf` + `62dcd5f`).
+  Ancestros A/C/`71791f9` verificados con `merge-base --is-ancestor`.
+  Tag `v0.4.2-m22` = `5088563917c1ede8b7ed6cf00436c108faf3fb50` (sin cambios).
+
+### Fallos y causa raíz
+Ninguno en el merge. El rojo persistente del pin termuxpkgs es preexistente
+(reproducido en `296fedf` sin cambios, runs `52351980488` AVD+MicroVM) y
+queda documentado como responsabilidad del Workstream F; no se suprimió.
+
+### Limitaciones
+- CI post-merge en curso al registrar esta sesión; `m22-declarative`
+  seguirá en rojo por el pin hasta la corrección F.
+- PERF-005 diferido a Workstream E; H-006 refutado (no reabrir).
+
+### Siguiente paso
+Workstreams E y F parten de la baseline `071dcca`. Sin publicación de
+releases/cachés/Pages autorizada ni ejecutada.
+
 ## 2026-12-07 — Sesión 1: auditoría, investigación y PoC de build nativo
 
 ### Objetivo

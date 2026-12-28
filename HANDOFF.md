@@ -4,6 +4,36 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## MERGE A+C a main (2026-12-28, sesión de integración final)
+
+- **Baseline autoritativo de `main`:**
+  `071dcca5b8df755ff1d1cbbe398d38aca4c5e46e` (merge commit, dos padres:
+  `296fedf993bc6a180eed4ad15759d2a0d5e8280b` + cabeza de PR #7,
+  `62dcd5f5e9f966151e0384c6a3e2f38ed147d8cc`). PR #7 MERGED con merge
+  commit normal (sin squash/rebase/force-push); historias completas de
+  Workstream A (`6082a12`), Workstream C (`959644e`), reconciliación
+  (`b46f8eb`) y corrección nativa H-001 (`71791f9`) son ancestras
+  verificadas. Ramas originales e integración preservadas para trazabilidad.
+- **Evidencia:** `71791f9..62dcd5f` solo toca el doc de evidencia de
+  integración (cero cambios de producción sin cualificar). Cualificación
+  física: swap firmado, EXT_LOCK, persistencia y rollback nativo
+  revalidados en SM-G781U con el artefacto corregido `ad80f578…`
+  (detalle: `docs/evidence/integration-audit-bootstrap-transactional-2026-12-28.md`).
+- **Disposiciones:** A 11/11 verificadas; C 9/10 (PERF-005 parcialmente
+  corregido, diferido a Workstream E); H-001 FIXED con runtime físico;
+  H-006 refutado (no reabrir); NPS-007 resuelto por PR #3.
+- **Pin termuxpkgs:** mismatch preexistente reproducido en `main`
+  (`296fedf`) sin cambios (runs AVD+MicroVM, `FAILS=1`, resto PASS);
+  NO suprimido. Responsabilidad del Workstream F (snapshot/publicación).
+  El gate `m22-declarative` seguirá en rojo hasta su corrección.
+- **Disparadores post-merge:** el diff no toca rutas de Pages (sin deploy);
+  publish/promote/cache/bootstrap son `workflow_dispatch` (no automáticos).
+  Solo `build`+`lint` por push a main (parche 0008 en `packages/nix/`).
+- **Distribución pública intacta:** tag `v0.4.2-m22` (`50885639…`) sin
+  cambios; sin releases/assets/cachés/Pages modificados por el merge.
+- **Siguiente:** Workstream F (pin termuxpkgs) y Workstream E (PERF-005)
+  parten de esta baseline `071dcca`.
+
 ## Estabilización baseline: reparación offline y CI de flake-eval (2026-12-27, sesión 62)
 
 - **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689` + `4f1c7e8` + commit de repair; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
