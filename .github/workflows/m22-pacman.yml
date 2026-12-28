@@ -68,7 +68,7 @@ jobs:
               "schema": 1,
               "arch": compare.get("arch"),
               "sources": {
-                  k: {"verified": v.get("verified"), "packages": len(v.get("packages") or {})}
+                  k: {"verified": v.get("verified"), "packages": v.get("package_count", 0)}
                   for k, v in (compare.get("sources") or {}).items()
               },
               "components": {

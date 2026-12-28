@@ -190,6 +190,7 @@ def build_comparison(config_path: Path, sources_dir: Path, arch: str,
                 "format": repo["format"],
                 "snapshot": repo["snapshot"],
                 "index_sha256": repo["meta"].get("index_sha256"),
+                "package_count": len(repo["packages"]),
                 "verified": bool(repo["verified"]),
             }
     apt_all = set().union(*apt_by_comp.values()) if apt_by_comp else set()
