@@ -30,8 +30,9 @@ Ninguno en el merge. El rojo persistente del pin termuxpkgs es preexistente
 queda documentado como responsabilidad del Workstream F; no se suprimió.
 
 ### Limitaciones
-- CI post-merge en curso al registrar esta sesión; `m22-declarative`
-  seguirá en rojo por el pin hasta la corrección F.
+- CI post-merge cerrada: `build` `52385322161` success y `lint`
+  `52385322110` success sobre `071dcca`; sin workflows de publicación.
+- `m22-declarative` seguirá en rojo por el pin hasta la corrección F.
 - PERF-005 diferido a Workstream E; H-006 refutado (no reabrir).
 
 ### Siguiente paso

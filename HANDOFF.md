@@ -33,6 +33,9 @@ criterios de aceptación.
   cambios; sin releases/assets/cachés/Pages modificados por el merge.
 - **Siguiente:** Workstream F (pin termuxpkgs) y Workstream E (PERF-005)
   parten de esta baseline `071dcca`.
+- **CI post-merge:** `build` `52385322161` completed/success
+  (x86_64+aarch64) y `lint` `52385322110` completed/success sobre `071dcca`.
+  Sin otros workflows disparados (sin publicación).
 
 ## Estabilización baseline: reparación offline y CI de flake-eval (2026-12-27, sesión 62)
 
