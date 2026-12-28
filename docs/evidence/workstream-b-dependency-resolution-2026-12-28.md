@@ -7,6 +7,15 @@
 - Branch: `fix/audit-repository-dependency-resolution`.
 - Workstream: B of the consolidated audit remediation program (resolver,
   Pacman adapter, repository config/snapshot/CLI consistency).
+- Production commits in this qualification:
+  - `b7f2099` — resolver, Pacman adapter and snapshot/config consistency
+    corrections plus regression suite.
+  - `4c4195d` — accept alpm version comparators in Pacman `Provides` metadata
+    (fix for real TUR metadata caught by `m22-pacman`).
+  - `07df000` — complete virtual-provider traversal, explicit platform
+    virtuals, bounded closure convergence/final collision validation,
+    runtime/build cycle separation in converter and closure planner, and
+    `SEMANTICS_REV` bump.
 - Isolation: local `main` checkout untouched; no public release, snapshot,
   Pages, cache, tag, `v0.4.2-m22` or device changes; no local Docker/QEMU/
   MicroVM/emulator/Android execution.
@@ -24,7 +33,7 @@ hierarchy; profile migration; bootstrap/catalog derivation parity; signed
 snapshot asset resolution; publication guards; physical-device evidence.
 `H-006` and `NPS-007` were not reopened. `termuxpkgs` pins and the canonical
 signed flake/catalog contracts were not hidden or altered (the pin mismatch
-remains visible and out of scope; see §11).
+remains visible and out of scope).
 
 ## 3. Branch reconciliation matrix (selective integration only)
 
@@ -37,30 +46,32 @@ remains visible and out of scope; see §11).
 
 No branch was merged wholesale; no remote branch was modified or deleted.
 
-## 4. Disposition of the 17 findings
+## 4. Authoritative disposition of the 17 findings
 
-The finding IDs are not defined in repository audit files; dispositions map
-the prompt requirements to implemented code and regression tests.
+Labels used below: **source-corrected** (named mechanism fixed in source with
+local regressions; qualification status in §8), **partial/conditional**
+(known limitation documented, not claimed complete), **boundary** (corrected
+inside Workstream B, external ownership explicitly coordinated).
 
-| ID | Disposition | Implementation | Regression evidence | State |
-|---|---|---|---|---|
-| NPS-001 | Corrected | Capability index keeps literal packages plus all `Provides` (versioned/unversioned); consistent provider indexing for Debian/Pacman; unversioned capability cannot satisfy a version constraint; legacy converter no longer inherits package version for `Provides`. | `ResolverSemanticsTests::test_provides_sin_version_no_satisface_restriccion`, fixture provider tests, `ConverterRegressionTests::test_provides_sin_version_no_satisface_restriccion`. | Implemented, locally tested |
-| NPS-002 | Corrected | Failed OR/alternative candidates no longer poison a group; complete candidate options are collected per group; diagnostics emitted only when no alternative satisfies. | `test_grupo_or_con_alternativa_ausente_resuelve_la_sana`, `test_alternativa_fallida_no_contamina_grupo_y_virtual_con_restriccion`. | Implemented, locally tested |
-| NPS-003 | Corrected | Greedy fixpoint over the loaded multirepo closure: a broken package/provider does not block a healthy provider; partial pilot rejects seeds with broken cross-source closure while retaining independent seeds. | `test_proveedor_broken_no_bloquea_proveedor_sano`, `test_plan_parcial_aisla_broken_transitivo_en_fuente_cruzada`. | Implemented, locally tested |
-| NPS-004 | Corrected | Final consistency validation verifies every manifest edge exists and covers each declared dependency group (including self-`Provides`), plus final hard errors in selective Pacman import and closure planner. | Fixture build consistency, `test_falla_cerrado_sin_dependencia`, closure plan suite, selective import tests. | Implemented, locally tested |
-| NPS-005 | Corrected | Missing vs satisfied virtual dependencies are distinguished: unconstrained system virtuals satisfy groups; constrained virtuals or absent capabilities are explicit broken/missing diagnostics. | `test_virtual_de_sistema_satisfecho_y_virtual_con_restriccion_roto`, `test_dependencia_ausente_con_diagnostico_explicito`, converter virtual/missing test. | Implemented, locally tested |
-| NPS-009 | Corrected | Runtime/build dependency graphs are separated (`Build-Depends`, `build-depends-indep/arch`, Pacman `makedepends`); runtime cycles and build cycles are reported separately and build deps never enter runtime closure/cycles. | `test_dependencias_de_build_no_contaminan_ciclos_de_runtime`; closure runtime-cycle validation. | Implemented, locally tested |
-| NPS-013 | Corrected | Resolver output carries explicit package/repo/version/capability/dependency/provider/constraint/diagnostic fields (`depends_qualified`, `broken_reasons`, `unresolved_groups`, `version_violations`, `missing_alternatives`, `cross_abi_denied`, `consistency_errors`, `build_depends`). | Resolver fixtures and `ResolverSemanticsTests`. | Implemented, locally tested |
-| NPS-016 | Corrected | Selective Pacman import matches literals then same-repo providers against the declarable `Provides` version (no package-version fallback), validates empty/source groups and final closure consistency. | Existing pacman-import tests plus final consistency checks in `scripts/multirepo-catalog.py`. | Implemented, locally tested |
-| TNX-001 | Corrected | Legacy converter selects literal/providers without version inheritance and enqueues providers that satisfy the declared constraint; conflict checks use declared provider versions only. | `test_provides_sin_version_no_satisface_restriccion`, `test_versioned_provides_resolution`. | Implemented, locally tested |
-| TNX-002 | Corrected | Legacy OR alternatives try all candidates and only emit version violations if no candidate satisfies; version-constrained alternatives prefer satisfying providers. | `test_alternativa_fallida_no_contamina_grupo_y_virtual_con_restriccion`, `test_alternative_fallback_when_first_missing`. | Implemented, locally tested |
-| TNX-003 | Corrected | Legacy unsourced dependencies are split into satisfied system virtuals (unconstrained unknown capability) and `missing_dependencies` (constrained virtual or catalogo ausente); owner marked broken. Not related to `TN-003`. | `test_alternativa_fallida_no_contamina_grupo_y_virtual_con_restriccion`, `test_version_satisfies_none_no_cumple_restriccion`. | Implemented, locally tested |
-| TNX-004 | Corrected | Build metadata separated from runtime in catalog and closure entries; runtime closure checks reject unsatisfied runtime dependencies/conflicts/cycles without counting build dependencies. | `test_dependencias_de_build_no_contaminan_ciclos_de_runtime`, `tests/test_closure_plan.py`. | Implemented, locally tested |
-| TNX-R01 | Corrected | Version/release/epoch comparison uses Debian/Pacman semantics; `version_satisfies(..., None, constraint)` fails closed; OR groups in Pacman metadata are preserved per line instead of flattened. | `VersionTests`, `PacmanAdapterRegressionTests`, converter version tests. | Implemented, locally tested |
-| TNX-R02 | Corrected | Closure final consistency revalidates dependencies/conflicts and runtime cycles; Pacman signature verification accepts subkeys only when pinned primary fingerprint matches and still requires `VALIDSIG`/success under the existing trust policy (also applied to InRelease). | `test_verify_detached_signature_acepta_subclave_de_primaria`, `test_verify_inrelease_propaga_timeout_y_acepta_subclave`, `test_closure_plan.py`. | Implemented, locally tested |
-| GEN-006 | Corrected | `base_url` is mandatory in config; invalid/missing types produce controlled `SourceError` (no raw `KeyError`); `priority` rejects bool; aliases/key_file/format validated. | `test_config_base_url_obligatoria_y_errores_controlados`. | Implemented, locally tested |
-| GEN-007 | Corrected | Snapshot refresh is staged in a temporary generation and swapped only after index/signature verification and package counting; failures preserve prior index/sig/meta; `fetch-all` counts packages inside the atomic generation; inventory writes are atomic. | `test_fetch_source_atomico_preserva_snapshot_previo_al_fallar`, `test_load_db_...`, zstd test. | Implemented, locally tested |
-| GEN-008 | Corrected | JSON and human `list` honor the same `--include-disabled` filtering; InRelease verification receives the configured timeout; batch inventory records failures and preserves previous verified metadata for failed sources; comparison counts are truthful. | `test_list_json_y_humano_filtran_igual_include_disabled`, `test_fetch_all_inventario_incluye_fallos_y_meta_previo`, `test_verify_inrelease_propaga_timeout_y_acepta_subclave`, `test_source_summary_reports_index_package_count`. | Implemented, locally tested |
+| ID | Mechanism / authoritative definition | Implementation commit(s) | Regression assertion(s) | Remaining uncovered path | State |
+|---|---|---|---|---|---|
+| NPS-001 | Unversioned virtual providers must not satisfy versioned dependencies (`termux-apt-to-nix.py` `candidates_for()`/resolution; multirepo resolver; closure planner). | `b7f2099` (resolver/closure versioned capability check, converter no version inheritance); `07df000` (explicit provider options and platform behavior). | `tests.test_converter.ConverterRegressionTests.test_version_satisfies_none_no_cumple_restriccion`, `test_provides_sin_version_no_satisface_restriccion`; `tests.test_multirepo_catalog.ResolverSemanticsTests.test_provides_sin_version_no_satisface_restriccion`; `tests.test_closure_plan.ClosurePlanTests.test_nps001_provee_sin_version_no_satisface_restriccion_en_closure`. | None identified in the three selection paths; real fetched TUR/Debian metadata is exercised by `m22-pacman` CI, but host-Python backend differences remain host-dependent (covered by TNX-R02 controlled failure). | Source-corrected |
+| NPS-002 | A rejected version-incompatible alternative must not mark a package broken if another eligible alternative satisfies; violation only when no alternative satisfies. | `b7f2099` (resolver OR groups, converter alternatives); `07df000` (converter per-group analysis and healthy-option selection, broken propagation). | `tests.test_converter.ConverterRegressionTests.test_alternativa_fallida_no_contamina_grupo_y_virtual_con_restriccion`, `test_alternative_fallback_when_first_missing`; `tests.test_multirepo_catalog.ResolverSemanticsTests.test_grupo_or_con_alternativa_ausente_resuelve_la_sana`, `test_proveedor_broken_no_bloquea_proveedor_sano`; `test_nps004_resuelve_proveedor_por_capacidad_versionada` in closure suite. | Global coordinated changes across multiple independent packages are not solved by backtracking (see NPS-016); selective Pacman subset import still chooses first resolvable alternative/provider rather than exploring the full subset search space. | Source-corrected |
+| NPS-003 | Catalog expansion must traverse the complete eligible provider set of a virtual capability, not only the first provider / a selection among already-included packages. | `07df000` (legacy converter `enqueue_all_providers`, seed virtual expansion and all satisfying providers queued; broken-provider propagation); `b7f2099` (multirepo resolver complete provider indexing/fixpoint; partial pilot isolation). | `tests.test_converter.ConverterRegressionTests.test_expansion_recorre_todos_los_proveedores_y_evita_roto`; `tests.test_multirepo_catalog.ResolverSemanticsTests.test_proveedor_broken_no_bloquea_proveedor_sano`; `tests.test_repo_pilot` partial cross-source isolation tests. | Selective Pacman import (`pacman-import`) is a subset closure whose group expansion currently stops at the first resolvable alternative/provider; full-catalog resolver/converter expansion traverses all eligible providers. No device installation of the resulting store paths was performed. | Source-corrected (catalog expansion); subset-import limitation noted |
+| NPS-004 | Closure planner must index/resolve by capability, not only package name; installation-time dependency satisfaction must be verified. | `b7f2099` (`entry_has_provide`, `options_for_group` scanning all candidates by capability/Provides, final consistency in `plan_closure`); `07df000` (capability regression and final validation). | `tests.test_closure_plan.ClosurePlanTests.test_nps004_resuelve_proveedor_por_capacidad_versionada`, `test_nps001_provee_sin_version_no_satisface_restriccion_en_closure`, `tests.test_repo_pilot` manifest/closure tests. | Closure planner is validated against synthetic/prebuilt store metadata locally and in CI unit tests; no profile mutation/installation was executed on the physical device (out of scope). | Source-corrected |
+| NPS-005 | Closure planning must terminate boundedly, fail explicitly on budget exhaustion, and validate final dependencies/conflicts/collisions before authorizing profile mutation. | `07df000` (`converged` flag, `--max-rounds`/automatic budget, explicit non-convergence error, independent final validation of dependencies, conflicts, runtime cycles and file collisions; `converged` in JSON output). | `tests.test_closure_plan.ClosurePlanTests.test_nps005_presupuesto_agotado_falla_explicito`, `test_colision_de_archivos_entre_seleccionados_rechaza`, `test_dependencia_exacta_incompatible_rechaza_con_cadena`, plus final consistency checks in `plan_closure`. | Final validation proves consistency of the chosen set, not global solver completeness (NPS-016); profile mutation itself is outside this workstream run. | Source-corrected (consistency/boundedness); global completeness limited by NPS-016 |
+| NPS-009 | Unknown dependencies must not disappear as virtual; require explicit platform capability handling and unsatisfied dependency reporting. | `07df000` (legacy converter `PLATFORM_VIRTUAL_DEPENDENCIES = {sh, libc}` aligned with `sources/repos.json:system_virtual_dependencies`; unknown unconstrained deps become explicit missing diagnostics/broken owner); `b7f2099` (resolver uses only explicit config virtuals and reports unresolved groups/missing alternatives). | `tests.test_converter.ConverterRegressionTests.test_dependencia_desconocida_no_se_convierte_en_virtual`, `test_capacidades_de_plataforma_alineadas_con_repos_json`; `tests.test_multirepo_catalog.ResolverSemanticsTests.test_virtual_de_sistema_satisfecho_y_virtual_con_restriccion_roto`, `test_dependencia_ausente_con_diagnostico_explicito`; `tests.test_repo_sources` config validation. | Platform capabilities are an explicit static allowlist (`sh`, `libc`); no runtime probing of device capabilities is done (by design, keeps resolution deterministic and fail-closed). | Source-corrected |
+| NPS-013 | Circular dependency handling must distinguish valid runtime cycles from impossible build cycles, consistently between converter and derivation reconstruction. | `b7f2099` (build deps separated from runtime graph/cycles in resolver/closure; `build_depends_groups`; build deps never enter runtime closure); `07df000` (converter reports `runtime_cycles` and `build_cycles` separately; closure planner reports valid runtime cycles in `runtime_cycles` without treating them as fatal profile-plan errors; warning text states Workstream D boundary). | `tests.test_converter.ConverterRegressionTests.test_ciclos_runtime_y_build_se_reportan_separados`; `tests.test_multirepo_catalog.ResolverSemanticsTests.test_dependencias_de_build_no_contaminan_ciclos_de_runtime`; `tests.test_closure_plan.ClosurePlanTests.test_nps013_ciclo_runtime_valido_se_informa_no_es_error`, `test_nps009_dependencia_de_build_no_participa_en_planificacion`. | **Boundary with Workstream D:** `scripts/gen-flake.py reconstruct()` still rejects any cycle in `depends` because Nix derivation `inputDrvs` cannot be cyclic; Workstream B did not modify D independently. `runtime_cycles` from converter must be treated by D/consumers as metadata, while `build_cycles` are invalid for reconstruction. | Source-corrected in B; D integration boundary documented |
+| NPS-016 | Greedy highest-version selection plus iterative corrections is not a globally complete solver; coordinated multi-package changes must be handled or limitation documented accurately. | `b7f2099` (greedy selection + bounded fixpoint + final consistency/diagnostics); `07df000` (explicit bounded convergence failure and docstring stating non-global completeness). | Final consistency/version/diagnostic tests in `ResolverSemanticsTests`, `ClosurePlanTests`, and legacy converter suite; non-convergence test `test_nps005_presupuesto_agotado_falla_explicito`. No test claims completeness. | **Limitation documented, not fully fixed:** no SAT/backtracking solver over coordinated choices across multiple packages. Greedy per-group selection can fail or report a broken package when a global assignment requiring coordinated changes exists. Evidence must not claim complete resolution. | Partial/conditional (limitation documented) |
+| TNX-001 | Pacman split/base package metadata family. | `b7f2099` (`pacman_db.py` parses `base`/`pkgbase`, `split_package`, `.db` split metadata, package archive metadata). | `tests.test_pacman_db` `test_pkg_archive_pkgbase_split_y_operaciones_no_soportadas`, `test_load_db_lee_desc_depends_y_elige_mayor_version`; `tests.test_multirepo_catalog.test_repo_pacman_se_importa_sin_concatenar`. | Original literal audit title not recovered; ID retained as mechanism family. Adapter parses metadata only; it does not execute pacman or install packages. | Source-corrected (mechanism family) |
+| TNX-002 | Pacman version/release/epoch comparison family. | `b7f2099` (`parse_version`/`compare_versions` epoch/pkgver/pkgrel and tilde; version satisfaction in resolver/import). | `tests.test_pacman_db.VersionTests.test_compare_versions_epoch_y_pkgrel`, `test_parse_version`, `test_version_satisfies`, `test_version_satisfies_requires_declared_version`; `tests.test_pacman_compare.test_normaliza_epoch_y_release_de_empaquetado`. | Original literal audit title not recovered; comparison is pure Python deterministic, not a live `vercmp` differential beyond real metadata comparison CI. | Source-corrected (mechanism family) |
+| TNX-003 | OpenPGP signing subkeys accepted only under the pinned primary fingerprint. | `b7f2099` (`verify_detached_signature` checks pinned primary from `VALIDSIG`, `verify_package_pgpsig`; InRelease path accepts subkey under pinned primary and propagates timeout). | `tests.test_pacman_db` `test_verify_detached_signature_acepta_subclave_de_primaria` (and wrong-primary rejection); `tests.test_repo_sources.test_verify_inrelease_propaga_timeout_y_acepta_subclave`. | Requires `gpg` and keys in environment; real signed source verification is exercised by `m22-pacman` CI, not by local fake signatures only. | Source-corrected (mechanism family) |
+| TNX-004 | Install-script / unsupported Pacman operations must be reported rather than dropped. | `b7f2099` (`parse_install` extracts known hooks, records unsupported functions/commands; package archive records unreadable/empty `.INSTALL` as unsupported operations). | `tests.test_pacman_db` `test_pkg_archive_pkgbase_split_y_operaciones_no_soportadas`, `test_parse_pkg_archive_metadatos_scripts_conffiles_alternativas`. | Unsupported operations are explicitly reported, not translated/executed; actual hook execution semantics remain outside the metadata adapter. | Source-corrected (mechanism family) |
+| TNX-R01 | OR alternatives must not be lost when flattened; downstream OR-group consumption must be verified, not just parser output. | `b7f2099` (`parse_dep_groups` preserves logical OR groups per line in `.db`/desc; `normalize_record`/`parse_pacman_packages` propagate `depends_groups`); `07df000` downstream integration tests. | `tests.test_pacman_db` `test_parse_dep_groups_preserva_or_y_operadores_alpm`, `test_load_db_depends_separado_preserva_grupos_or`; `tests.test_multirepo_catalog.PacmanAdapterIntegrationTests.test_tnx_r01_or_pacman_se_consume_en_resolver_downstream`, `test_tnx_r01_import_selectivo_consume_grupo_or_pacman`; Debian OR tests in `ResolverSemanticsTests`. | Selective import consumes OR groups but picks first resolvable alternative without backtracking across provider health; full resolver fixpoint and converter carry the complete option sets. | Source-corrected (parser + downstream resolver/import); subset limitation noted |
+| TNX-R02 | zstd archive support must not depend silently on host Python/backend; equivalent parsing via supported backends and controlled failure when none available. | `b7f2099` (adapter fallback `compression.zstd` / `zstandard` / `zstd` binary, explicit error); `07df000` (resource leak fix and backend-equivalence/controlled-failure regressions). | `tests.test_pacman_db` `test_zstd_db_se_lee_o_falla_explicito`, `test_tnx_r02_zstd_backends_equivalentes_y_fallo_controlado` (Python `zstandard` fallback equivalence, binary fallback equivalence, corrupt binary error, no-backend error). | Unit test uses controlled fake decompressed payload to exercise dispatch without host dependency; real `.db`/`.pkg.tar.zst` parsing is exercised by `m22-pacman` CI where `zstd` binary is explicitly installed. | Source-corrected |
+| GEN-006 | Missing mandatory `base_url` must fail controlled validation. | `b7f2099` (`repo-sources.py` schema validation requires `base_url`, checks types, controlled `SourceError`). | `tests.test_repo_sources.test_config_base_url_obligatoria_y_errores_controlados`, `test_config_real_valida_y_claves_coinciden`. | None identified; config fixture uses local test paths. | Source-corrected |
+| GEN-007 | Failed local snapshot refresh must not leave inconsistent/partial generations. | `b7f2099` (staging directory, verify index/signature/count before atomic swap; previous generation preserved on failure; inventory atomic). | `tests.test_repo_sources.test_fetch_source_atomico_preserva_snapshot_previo_al_fallar`, `test_fetch_all_inventario_incluye_fallos_y_meta_previo`. | Real network refresh not run locally; `m22-pacman` CI performs signed fetch of real sources. No public snapshots were modified. | Source-corrected |
+| GEN-008 | JSON and human source listing must apply the same source filters (`--include-disabled`). | `b7f2099` (`repo-sources.py list` applies shared filter; JSON and human output use same selected set; InRelease timeout/inventory parity). | `tests.test_repo_sources.test_list_json_y_humano_filtran_igual_include_disabled`, `test_cli_list_json_y_index_url`, `test_verify_inrelease_propaga_timeout_y_acepta_subclave`. | Display-only CLI paths covered by unit/subprocess tests; no publication/Pages action performed. | Source-corrected |
 
 ## 5. Pacman adapter details
 
@@ -77,8 +88,8 @@ the prompt requirements to implemented code and regression tests.
   `zstandard`, or the `zstd` binary; absent all three it raises an explicit
   unsupported error instead of silently ignoring compression. The declaring
   comparison workflow `.github/workflows/m22-pacman.yml` installs/checks the
-  `zstd` binary explicitly; unit tests skip only when neither Python module
-  nor binary is available in the local environment.
+  `zstd` binary explicitly; local tests cover backend dispatch with controlled
+  payloads and controlled failure when no backend is available.
 - OpenPGP detached signatures accept a signing subkey only when the
   `VALIDSIG` primary-key fingerprint equals the pinned primary fingerprint;
   wrong primary keys, bad signatures and failures still fail closed.
@@ -102,119 +113,138 @@ the prompt requirements to implemented code and regression tests.
   inventory atomically, includes failures, and retains prior metadata for
   failed/unfetched attempted sources.
 
-## 7. Root causes and commit traceability
+## 7. Revision provenance, root causes and commit traceability
 
-- Provider/version semantics originally dropped alternatives when a literal
-  existed, inherited package versions for unversioned `Provides`, flattened
-  Pacman OR groups, and had no final consistency/complete provider fixpoint.
-  Fixed in the Workstream B commit set, incorporating the reviewed commits
-  `0d39909`, `5080f5a`, `a3d7977` and `f63fac9`; comparison reporting from
-  `a939b1a`/`096d33c`.
-- Subkey rejection was caused by comparing only `VALIDSIG` field 2 (signer
-  fingerprint) with the pinned primary; InRelease had the same defect.
-- Non-atomic refresh wrote index/signature/meta in place before counting;
-  `base_url` was indexed before validation; `list --json` ignored
-  `--include-disabled`; batch inventory discarded failed sources' prior
-  metadata and `verify_inrelease` omitted timeout propagation.
+- `SEMANTICS_REV` was advanced from `apt-semantics-2` to `apt-semantics-3`
+  in `07df000` because converter selection/dependency semantics changed
+  (complete virtual-provider traversal, versioned `Provides` satisfaction,
+  OR-group health handling, explicit platform virtual allowlist). This is
+  intentionally a revision-contract change without editing public snapshots:
+  `scripts/build-catalog.sh` records `--semantics-rev`, and
+  `scripts/repo-sync.py` obtains `converter_semantics_rev()` and includes it
+  (together with `system_virtual_dependencies`) in `policy_fingerprint`, so
+  old (`apt-semantics-2`) and new (`apt-semantics-3`) catalog/checkpoint
+  provenance are distinguishable. Existing public evidence and historical
+  test fixture strings with `apt-semantics-2` were left untouched.
+- Root causes corrected:
+  - Provider/version semantics dropped alternatives when a literal existed,
+    inherited package versions for unversioned `Provides`, flattened Pacman
+    OR groups, and lacked complete provider traversal/final consistency.
+  - Legacy converter expansion only enqueued the first provider; unknown
+    unconstrained dependencies were silently treated as virtual instead of
+    explicit platform capabilities; OR analysis could let a broken provider
+    mask a healthy one.
+  - Closure planner lacked explicit convergence failure/budget exhaustion and
+    independent final file-collision validation; runtime cycles were treated
+    as fatal instead of valid runtime metadata separate from build cycles.
+  - Pacman `Provides` with alpm comparators (real TUR `mesa<22.3.3-2`) was
+    over-rejected until `4c4195d`.
+  - Subkey rejection was caused by comparing only `VALIDSIG` field 2 (signer
+    fingerprint) with the pinned primary; InRelease had the same defect.
+  - Non-atomic refresh wrote index/signature/meta in place before counting;
+    `base_url` was indexed before validation; `list --json` ignored
+    `--include-disabled`; batch inventory discarded failed sources' prior
+    metadata and `verify_inrelease` omitted timeout propagation.
 
 ## 8. Tests executed locally
 
 Commands (no Docker/QEMU/emulator/device):
 
 ```
+python3 -m unittest tests.test_converter tests.test_closure_plan tests.test_pacman_db tests.test_multirepo_catalog tests.test_repo_sync tests.test_repo_sources -q
+python3 -m unittest tests.test_repo_pilot tests.test_pacman_compare tests.test_recover_catalog_deps tests.test_incremental_recovery tests.test_catalog_checkpoint tests.test_gen_flake -q
 python3 -m py_compile scripts/*.py tests/*.py
-python3 -m unittest tests.test_multirepo_catalog -v
-python3 -m unittest tests.test_pacman_db -v
-python3 -m unittest tests.test_repo_sources -v
-python3 -m unittest tests.test_converter -v
-python3 -m unittest tests.test_repo_pilot -v
-python3 -m unittest tests.test_closure_plan -v
-python3 -m unittest tests.test_pacman_compare -v
-python3 -m unittest discover -s tests -q
 git diff --check
 ```
 
-Result summary: targeted modules passed (resolver 35 tests, Pacman 15,
-repo-sources 19, converter 15, pilot 28, closure plan, pacman compare 4);
-full discovery passed: **1324 tests, OK (skipped=1)** in 856.405 s. After the
-final hardening edits (`_count_packages` explicit Pacman error, CI zstd
-declaration, `.pkg.tar.zst` regression), the affected modules
-(`tests.test_pacman_db`, `tests.test_repo_sources`) passed again (34 tests),
-`py_compile` and `git diff --check` were clean. Local execution used no
-Docker/QEMU/MicroVM/emulator or physical device.
+Result summary on final production changes:
+- Focused Workstream B modules: **133 tests OK** (5.6–12.2 s; offline
+  expected messages from repo-sync failure-path tests only). This includes
+  new regressions for NPS-003/004/005/009/013, TNX-R01 downstream OR
+  consumption, TNX-R02 backend equivalence/controlled failure, platform
+  allowlist alignment and converter `apt-semantics-3`.
+- Broader related modules (pilot, compare, catalog recovery/checkpoint,
+  gen-flake): **117 tests OK** in 11.461 s.
+- `py_compile` and `git diff --check`: clean.
+- Historical baseline full discovery before these final hardening edits:
+  **1324 tests, OK (skipped=1)** in 856.405 s (recorded in earlier evidence).
+  Local execution used no Docker/QEMU/MicroVM/emulator or physical device.
 
 ## 9. CI qualification runs
 
 GitHub Actions runs on branch `fix/audit-repository-dependency-resolution`
 (no release/Pages/snapshot/tag publication was triggered):
 
-- Baseline implementation commit `b7f2099`:
-  - `lint` push **52395132725**: success (8m-class job; unit tests + ShellCheck).
-  - `catalog` push **52395133072**: success, validation-only (`allow_catalog_build=false`,
-    `catalog_action=check`; no catalog build/release job).
-  - `flake-eval` push **52395132809**: success; matrix `x86_64` and `aarch64`
-    both success.
-  - `m22-pacman` workflow_dispatch **52395142199**: **failure**, both arches,
-    caught real TUR metadata `Provides: mesa<22.3.3-2` being over-rejected by
-    the new operator check (root cause fixed in `4c4195d`, regression test
-    added).
-- Corrected code commit `4c4195d` (`fix(pacman): accept alpm comparators in
-  Provides metadata`):
-  - `lint` push **52395452858**: success (9m26s), Unit tests + ShellCheck.
-  - `lint` pull_request (PR #8) **52395463009**: success (8m12s).
-  - `m22-pacman` workflow_dispatch **52395465819**: success for both
-    architectures, all 10 fetched signed sources verified:
-    - `x86_64`: 20s; sources verified counts include `termux-main=3068`,
-      `termux-pacman-main=3063`, `termux-pacman-tur=436`,
-      `termux-tur=690`, `termux-glibc=414`, `termux-pacman-glibc=409`,
-      `termux-x11=1209`, `termux-pacman-x11=1201`, `termux-root=99`,
-      `termux-pacman-root=98`; `union.apt_only=154`, `pacman_only=0`,
-      selective import selected 0 (no new missing packages).
-    - `aarch64`: 14s; `termux-main=3073`,
-      `termux-pacman-main=3068`, `termux-pacman-tur=436`,
-      `termux-tur=697`, `termux-glibc=415`, `termux-pacman-glibc=410`,
-      `termux-x11=1215`, `termux-pacman-x11=1207`, `termux-root=99`,
-      `termux-pacman-root=98`; `union.apt_only=153`, `pacman_only=0`,
-      selective import selected 0.
-  - Evidence artifacts uploaded by run `52395465819`:
-    `m22-pacman-x86_64-52395465819` and `m22-pacman-aarch64-52395465819`
-    (`compare-*.json`, `import-missing-*.json`, `summary-*.json`).
-- The docs-only evidence update after `4c4195d` is validated by the normal
-  `lint` push/pull_request workflow on the final PR head; no code path changes
-  are introduced by that docs commit.
+- Historical implementation commits:
+  - `b7f2099`: `lint` push **52395132725** success; validation-only `catalog`
+    push **52395133072** success; `flake-eval` push **52395132809** success
+    x86_64/aarch64; `m22-pacman` dispatch **52395142199** **failure** due real
+    TUR `Provides: mesa<22.3.3-2` (fixed in `4c4195d`).
+  - `4c4195d`: `lint` push **52395452858** success; PR lint **52395463009**
+    success; `m22-pacman` dispatch **52395465819** success both arches
+    (x86_64: `termux-main=3068`, `termux-pacman-main=3063`,
+    `termux-pacman-tur=436`, `termux-tur=690`, `union.apt_only=154`,
+    `pacman_only=0`; aarch64: `termux-main=3073`,
+    `termux-pacman-main=3068`, `termux-pacman-tur=436`,
+    `termux-tur=697`, `union.apt_only=153`, `pacman_only=0`; artifacts
+    `m22-pacman-x86_64-52395465819`, `m22-pacman-aarch64-52395465819`).
+- Final changed production SHA `07df00052dcee6eee08ebaf8320171c9dd8ac6d0`:
+  - `catalog` push **52401588966**: success (validation-only impact path, no
+    catalog build/release publication).
+  - `flake-eval` push **52401588939**: success; `plan` + matrix `x86_64` and
+    `aarch64` both success.
+  - `lint` push **52401589016**: success (11m14s; Syntax check + Unit tests
+    + ShellCheck). PR `pull_request` **52401595111**: success.
+  - `m22-pacman` dispatch **52401628631**: success both arches, all 10
+    fetched signed sources verified (`verified: true` in artifacts):
+    - `x86_64`: `termux-main=3068`, `termux-pacman-main=3063`,
+      `termux-pacman-tur=436`, `termux-tur=690`, `termux-glibc=414`,
+      `termux-pacman-glibc=409`, `termux-x11=1209`,
+      `termux-pacman-x11=1201`, `termux-root=99`, `termux-pacman-root=98`;
+      `union.apt_only=154`, `pacman_only=0`.
+    - `aarch64`: `termux-main=3073`, `termux-pacman-main=3068`,
+      `termux-pacman-tur=436`, `termux-tur=697`, `termux-glibc=415`,
+      `termux-pacman-glibc=410`, `termux-x11=1215`,
+      `termux-pacman-x11=1207`, `termux-root=99`, `termux-pacman-root=98`;
+      `union.apt_only=153`, `pacman_only=0`.
+    - Evidence artifacts: `m22-pacman-x86_64-52401628631` and
+      `m22-pacman-aarch64-52401628631` (`compare-*.json`,
+      `import-missing-*.json`, `summary-*.json`).
 
 ## 10. Identity, canonical contract and D/F coordination
 
 - Package identity fields (`repo/name/arch/package_arch/version/provenance/
   artifact_sha256/abi`) and signed snapshot IDs are unchanged in shape; the
-  multirepo resolver report semantics revision advances from
-  `m21-multirepo-1:<format>` to `m21-multirepo-2:<format>` to mark the new
-  resolution/consistency semantics.
-- Legacy converter `SEMANTICS_REV` remains `apt-semantics-2`; existing signed
-  catalog/flake contracts were not rewritten, and `termuxpkgs` pin mismatch is
-  not hidden or altered.
+  multirepo resolver report semantics revision is
+  `m21-multirepo-2:<format>` to mark the new resolution/consistency
+  semantics.
+- Legacy converter `SEMANTICS_REV` advances to `apt-semantics-3` for
+  provenance distinction as described in §7; public signed snapshots and
+  public catalog/flake contracts were not rewritten.
 - Workstream D (catalog/flake publication) and F (integration/release)
   coordination: no publication, snapshot promotion, cache/Pages updates or
   release edits were performed; D/F must consume the corrected resolver and
-  snapshot semantics only after owner review/merge. No overlap with Workstream
-  A/C ownership, auth, transactions or device evidence.
+  snapshot semantics only after owner review/merge. In particular, D must
+  preserve the runtime-cycle vs build-cycle boundary (`runtime_cycles`
+  metadata vs impossible cyclic Nix derivation inputs) when reconstructing
+  derivations; Workstream B did not make independent D changes. No overlap
+  with Workstream A/C ownership, auth, transactions or device evidence.
 
 ## 11. Remaining qualification, PR and invariants
 
-- Remaining: review/merge approval by owner; publish/deploy qualification is
-  intentionally out of scope and remains with D/F and public release owners.
-  The physical device was not used for this workstream (not needed for
+- Remaining: owner review/merge; publish/deploy qualification is intentionally
+  out of scope and remains with D/F and public release owners. NPS-016 remains
+  explicitly partial/conditional (no global backtracking solver). The
+  physical device was not used for this workstream (not needed for
   repository/resolver behavior; no Android/SELinux claims made).
 - PR: https://github.com/Leonisaurov/termux-nix/pull/8 (base `main`, head
-  `fix/audit-repository-dependency-resolution`, state OPEN). Merge readiness:
-  code commit `4c4195d` has green `lint` (push + PR), `m22-pacman`
-  (x86_64/aarch64), `flake-eval` (x86_64/aarch64), and validation-only
-  `catalog`; only the docs-only evidence commit following it remains to be
-  covered by the automatic PR lint check. No blocking code failure remains.
+  `fix/audit-repository-dependency-resolution`, state OPEN). Production
+  implementation `07df000` has final CI qualification recorded in §9; the
+  following evidence/docs commit is non-production and preserves the same
+  production SHA.
 - Public invariants: remote `main` remains at
   `071dcca5b8df755ff1d1cbbe398d38aca4c5e46e`; `v0.4.2-m22`, Releases, Pages,
   cache/snapshots and tags were not modified; no public release or snapshot
   was replaced; no branch was deleted or rewritten; no `termuxpkgs` pin
-  mismatch was hidden. One earlier Workstream B `m22-pacman` run on superseded
-  commit `b7f2099` failed due to real TUR `Provides` metadata and was fixed in
-  `4c4195d`; it did not publish anything.
+  mismatch was hidden. The earlier failed `m22-pacman` run on superseded
+  commit `b7f2099` did not publish anything.
