@@ -337,6 +337,57 @@ def build_plan(config_path: Path, pilots_path: Path, catalog_dir: Path,
                 raise PilotError(
                     f"{sid}: modo parcial sin semillas sanas tras aislar "
                     f"{', '.join(sorted(bad))}")
+
+        def reaches_broken_cross_source(seed: str) -> bool:
+            """Whether a seed's reachable closure enters a broken other repo.
+
+            Partial isolation is rooted at the gate's seed boundary. A broken
+            package in a permitted dependency source must reject every seed
+            whose transitive closure reaches it, while leaving unrelated gate
+            seeds available for planning. This also catches a path that
+            crosses back into the target source at a package already excluded
+            above.
+            """
+            pending = [(sid, seed)]
+            seen: set[str] = set()
+            while pending:
+                repo, name = pending.pop()
+                qualified = f"{repo}/{name}"
+                if qualified in seen:
+                    continue
+                seen.add(qualified)
+                if repo == sid and name in excluded:
+                    return True
+                if repo == "termux-main":
+                    continue
+                manifest = target if repo == sid else load_manifest(repo)
+                pkg = manifest.get(name)
+                if pkg is None:
+                    # Preserve the regular planner's precise missing-package
+                    # failure rather than classifying it as partial damage.
+                    continue
+                if pkg.get("broken"):
+                    return repo != sid
+                for dep in pkg.get("depends_qualified") or []:
+                    d_repo, d_name = split_qualified(dep)
+                    if d_repo == "termux-main":
+                        continue
+                    allowed(repo, d_repo, dep, name)
+                    pending.append((d_repo, d_name))
+            return False
+
+        if partial:
+            cross_broken_seeds = sorted(
+                seed for seed in seeds if reaches_broken_cross_source(seed))
+            if cross_broken_seeds:
+                excluded.update(cross_broken_seeds)
+                broken_seeds = sorted(set(broken_seeds) | set(cross_broken_seeds))
+                seeds = [seed for seed in seeds if seed not in cross_broken_seeds]
+                if not seeds:
+                    raise PilotError(
+                        f"{sid}: modo parcial sin semillas sanas tras aislar "
+                        f"cierre cruzado broken de "
+                        f"{', '.join(cross_broken_seeds)}")
     closure: dict[str, dict] = {}
     main_deps: dict[str, dict] = {}
     repo_deps: dict[str, dict] = {}
@@ -1191,7 +1242,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--full", action="store_true",
                    help="semillas = todo el repo convertido (infra general, no solo gate)")
     p.add_argument("--partial", action="store_true",
-                   help="aislar paquetes corruptos/broken y su cierre inverso (TUR)")
+                   help="aislar paquetes broken y semillas con cierre cruzado inválido")
 
     p = sub.add_parser("coverage", help="informe de cobertura exacta por fuente")
     p.add_argument("--catalog-dir", required=True, type=Path)

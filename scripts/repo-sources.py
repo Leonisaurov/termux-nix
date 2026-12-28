@@ -28,6 +28,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -37,8 +38,8 @@ DEBIAN_FORMAT = "debian"
 PACMAN_FORMAT = "pacman"
 SOURCE_ID_RE = __import__("re").compile(r"^[a-z0-9][a-z0-9-]*$")
 REQUIRED_FIELDS = (
-    "format", "architectures", "key_file", "key_fingerprint", "priority",
-    "abi", "trust", "stability", "sync", "default_enabled",
+    "format", "base_url", "architectures", "key_file", "key_fingerprint",
+    "priority", "abi", "trust", "stability", "sync", "default_enabled",
     "allowed_dependencies",
 )
 
@@ -93,11 +94,13 @@ def validate_config(doc: dict, config_path: Path | None = None,
         if missing:
             raise SourceError(f"{sid}: faltan campos {missing}")
         fmt = src["format"]
-        if fmt not in (DEBIAN_FORMAT, PACMAN_FORMAT):
+        if not isinstance(fmt, str) or fmt not in (DEBIAN_FORMAT, PACMAN_FORMAT):
             raise SourceError(f"{sid}: format no soportado: {fmt!r}")
         if not isinstance(src["base_url"], str) or not src["base_url"].startswith(
                 ("https://", "http://", "file://")):
             raise SourceError(f"{sid}: base_url inválida")
+        if not isinstance(src["key_file"], str) or not src["key_file"]:
+            raise SourceError(f"{sid}: key_file debe ser una ruta no vacía")
         if not isinstance(src["architectures"], list) or not src["architectures"]:
             raise SourceError(f"{sid}: architectures debe ser una lista no vacía")
         for arch in src["architectures"]:
@@ -108,10 +111,14 @@ def validate_config(doc: dict, config_path: Path | None = None,
         if not isinstance(src["key_fingerprint"], str) or not src[
                 "key_fingerprint"].isalnum() or len(src["key_fingerprint"]) < 16:
             raise SourceError(f"{sid}: key_fingerprint inválido")
-        if not isinstance(src["priority"], int):
+        if isinstance(src["priority"], bool) or not isinstance(
+                src["priority"], int):
             raise SourceError(f"{sid}: priority debe ser entero")
         if not isinstance(src["abi"], str) or not src["abi"]:
             raise SourceError(f"{sid}: abi vacío")
+        for text_field in ("trust", "stability"):
+            if not isinstance(src[text_field], str) or not src[text_field]:
+                raise SourceError(f"{sid}: {text_field} debe ser texto no vacío")
         if src["abi"] not in ("bionic", "glibc", "linux-host"):
             raise SourceError(f"{sid}: abi desconocido: {src['abi']!r}")
         if not isinstance(src["sync"], bool) or not isinstance(
@@ -129,7 +136,12 @@ def validate_config(doc: dict, config_path: Path | None = None,
         else:
             if not isinstance(src.get("db_name"), str) or not src["db_name"]:
                 raise SourceError(f"{sid}: falta db_name para Pacman")
-        for alias in src.get("aliases", []) or []:
+        aliases = src.get("aliases", [])
+        if aliases is None:
+            aliases = []
+        if not isinstance(aliases, list):
+            raise SourceError(f"{sid}: aliases debe ser una lista")
+        for alias in aliases:
             if not isinstance(alias, str) or not alias:
                 raise SourceError(f"{sid}: alias inválido: {alias!r}")
             if alias in sources or alias in seen_aliases:
@@ -275,17 +287,27 @@ def verify_detached_signature(data_path: Path, sig_path: Path,
              str(sig_path), str(data_path)],
             capture_output=True, text=True, env=env)
         valid = ""
+        primary = ""
         for line in res.stdout.splitlines():
             if line.startswith("[GNUPG:] VALIDSIG "):
-                valid = line.split()[2]
+                fields = line.split()
+                valid = fields[2] if len(fields) > 2 else ""
+                # Si firmó una subclave, el fingerprint primario aparece al
+                # final; si no, el firmante es la propia primaria.
+                primary = fields[11] if len(fields) > 11 else valid
                 break
         if res.returncode != 0 or not valid:
             raise SourceError(
                 f"firma PGP no válida ({data_path.name}): "
                 f"{(res.stderr or res.stdout).strip()[:300]}")
-        if valid != expected_fpr:
+        if valid != expected_fpr and primary != expected_fpr:
             raise SourceError(
-                f"firma de {data_path.name} hecha por {valid}, "
+                f"firma de {data_path.name} hecha por {valid} "
+                f"(primaria {primary or 'desconocida'}), "
+                f"esperado {expected_fpr}")
+        if primary and primary != expected_fpr:
+            raise SourceError(
+                f"firma de {data_path.name} con primaria {primary}, "
                 f"esperado {expected_fpr}")
         return valid
 
@@ -319,7 +341,8 @@ def parse_inrelease(text: str) -> dict:
 
 def verify_inrelease(index_bytes: bytes, src: dict, arch: str,
                      config_path: Path | None = None,
-                     index_rel: str | None = None) -> dict:
+                     index_rel: str | None = None,
+                     timeout: float = 60.0) -> dict:
     """Verifica el InRelease de una fuente Debian y el SHA256 de Packages.
 
     Devuelve metadatos de la verificación. No toca el disco fuera de un
@@ -328,7 +351,7 @@ def verify_inrelease(index_bytes: bytes, src: dict, arch: str,
     if not shutil.which("gpg"):
         raise SourceError("falta gpg para verificar InRelease")
     urls = debian_urls(src, arch)
-    inrelease_bytes = fetch_bytes(urls["inrelease"])
+    inrelease_bytes = fetch_bytes(urls["inrelease"], timeout=timeout)
     key_path = source_key_path(src, config_path)
     with tempfile.TemporaryDirectory(prefix="termux-m21-inrelease-") as tmp:
         home = Path(tmp) / "gnupg"
@@ -343,14 +366,26 @@ def verify_inrelease(index_bytes: bytes, src: dict, arch: str,
             ["gpg", "--batch", "--status-fd", "1", "--verify", str(inrel_path)],
             capture_output=True, text=True, env=env)
         valid = ""
+        primary = ""
         for line in res.stdout.splitlines():
             if line.startswith("[GNUPG:] VALIDSIG "):
-                valid = line.split()[2]
+                fields = line.split()
+                valid = fields[2] if len(fields) > 2 else ""
+                primary = fields[11] if len(fields) > 11 else valid
                 break
-        if res.returncode != 0 or valid != src["key_fingerprint"]:
+        expected = src["key_fingerprint"]
+        if res.returncode != 0 or not valid:
             raise SourceError(
                 f"InRelease de {src.get('base_url')} no verificado con "
-                f"{src['key_fingerprint']}: {(res.stderr or res.stdout).strip()[:300]}")
+                f"{expected}: {(res.stderr or res.stdout).strip()[:300]}")
+        if valid != expected and primary != expected:
+            raise SourceError(
+                f"InRelease de {src.get('base_url')} firmado por {valid} "
+                f"(primaria {primary or 'desconocida'}), esperado {expected}")
+        if primary and primary != expected:
+            raise SourceError(
+                f"InRelease de {src.get('base_url')} con primaria {primary}, "
+                f"esperado {expected}")
     parsed = parse_inrelease(inrelease_bytes.decode("utf-8", "replace"))
     rel = index_rel or f"{src['component']}/binary-{arch}/Packages"
     expected = parsed["sha256"].get(rel)
@@ -391,10 +426,79 @@ def _display_base_url(url: str) -> str:
     return url
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Escribe un fichero de forma atómica en su mismo directorio."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}-{uuid.uuid4().hex}")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def _atomic_replace_dir(stage: Path, dest: Path) -> None:
+    """Sustituye ``dest`` por la generación ``stage`` preservando la previa."""
+    backup = dest.parent / f".{dest.name}.old-{os.getpid()}-{uuid.uuid4().hex}"
+    moved_old = False
+    try:
+        if dest.exists():
+            os.rename(dest, backup)
+            moved_old = True
+        os.rename(stage, dest)
+    except BaseException:
+        if moved_old and not dest.exists() and backup.exists():
+            try:
+                os.rename(backup, dest)
+            except OSError:
+                pass
+        raise
+    else:
+        if moved_old and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+
+
+def _count_packages(src: dict, index_path: Path) -> int:
+    if src["format"] == DEBIAN_FORMAT:
+        data = index_path.read_text(errors="replace")
+        return data.count("\nPackage: ") + (
+            1 if data.startswith("Package: ") else 0)
+    # Pacman .db (posiblemente zstd): usar siempre el adaptador y fallar de
+    # forma explícita si no puede leerla; nunca contar parcialmente.
+    try:
+        pdb = _load_pacman_db()
+    except Exception as exc:  # noqa: BLE001
+        raise SourceError(
+            f"no se pudo cargar el adaptador Pacman: {exc}") from exc
+    try:
+        return len(pdb.load_db(index_path))
+    except Exception as exc:  # noqa: BLE001
+        raise SourceError(
+            f"no se pudo contar paquetes Pacman en {index_path.name}: "
+            f"{exc}") from exc
+
+
+def _load_pacman_db():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("pacman_db.py")
+    spec = importlib.util.spec_from_file_location("pacman_db_sources", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def fetch_source(doc: dict, sid: str, arch: str, out_dir: Path,
                  config_path: Path | None = None,
                  verify: bool = True, include_disabled: bool = False,
-                 timeout: float = 60.0) -> dict:
+                 timeout: float = 60.0, count_packages: bool = False) -> dict:
     src = source_meta(doc, sid)
     if not src.get("sync", False) and not include_disabled:
         raise SourceError(
@@ -404,93 +508,115 @@ def fetch_source(doc: dict, sid: str, arch: str, out_dir: Path,
         raise SourceError(f"{sid}: arquitectura {arch} no soportada")
     urls = index_urls(src, arch)
     dest = Path(out_dir) / sid / arch
-    dest.mkdir(parents=True, exist_ok=True)
-    index_name = "Packages" if src["format"] == DEBIAN_FORMAT else src["db_name"] + ".db"
-    index_path = dest / index_name
-    if src["format"] == DEBIAN_FORMAT:
-        data = fetch_bytes(urls["index"], timeout=timeout)
-        if verify:
-            check = verify_inrelease(data, src, arch, config_path,
-                                     f"{src['component']}/binary-{arch}/Packages")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    # Generación nueva en un directorio de staging oculto; dest solo se
+    # sustituye cuando todo (descarga, verificación, conteo y meta) es válido.
+    stage = Path(tempfile.mkdtemp(prefix=f".{arch}.stage-",
+                                  dir=str(dest.parent)))
+    try:
+        index_name = "Packages" if src["format"] == DEBIAN_FORMAT else src["db_name"] + ".db"
+        index_path = stage / index_name
+        if src["format"] == DEBIAN_FORMAT:
+            data = fetch_bytes(urls["index"], timeout=timeout)
+            if verify:
+                check = verify_inrelease(
+                    data, src, arch, config_path,
+                    f"{src['component']}/binary-{arch}/Packages",
+                    timeout=timeout)
+            else:
+                check = {"verified": False, "index_sha256": _sha256_bytes(data)}
+            index_path.write_bytes(data)
+            meta = {
+                "schema": 1,
+                "source": sid,
+                "arch": arch,
+                "format": "debian",
+                "url": urls["index"],
+                "index_path": index_name,
+                "index_sha256": _sha256_bytes(data),
+                "size": len(data),
+                "distribution": src["distribution"],
+                "component": src["component"],
+                "architectures": src["architectures"],
+                "key_file": src["key_file"],
+                "key_fingerprint": src["key_fingerprint"],
+                "abi": src["abi"],
+                "priority": src["priority"],
+                "trust": src["trust"],
+                "stability": src["stability"],
+                "verification": "inrelease" if verify else "unverified",
+                "verified": bool(check.get("verified")),
+                "inrelease_sha256": check.get("inrelease_sha256", ""),
+                "inrelease_fields": check.get("inrelease_fields", {}),
+                "upstream": src.get("upstream", {}),
+                "policy": src.get("policy", {}),
+                "notes": src.get("notes", ""),
+            }
         else:
-            check = {"verified": False, "index_sha256": _sha256_bytes(data)}
-        index_path.write_bytes(data)
-        meta = {
-            "schema": 1,
-            "source": sid,
-            "arch": arch,
-            "format": "debian",
-            "url": urls["index"],
-            "index_path": index_name,
-            "index_sha256": _sha256_bytes(data),
-            "size": len(data),
-            "distribution": src["distribution"],
-            "component": src["component"],
-            "architectures": src["architectures"],
-            "key_file": src["key_file"],
-            "key_fingerprint": src["key_fingerprint"],
-            "abi": src["abi"],
-            "priority": src["priority"],
-            "trust": src["trust"],
-            "stability": src["stability"],
-            "verification": "inrelease" if verify else "unverified",
-            "verified": bool(check.get("verified")),
-            "inrelease_sha256": check.get("inrelease_sha256", ""),
-            "inrelease_fields": check.get("inrelease_fields", {}),
-            "upstream": src.get("upstream", {}),
-            "policy": src.get("policy", {}),
-            "notes": src.get("notes", ""),
-        }
-    else:
-        data = fetch_bytes(urls["index"], timeout=timeout)
-        sig = fetch_bytes(urls["sig"], timeout=timeout)
-        index_path.write_bytes(data)
-        sig_path = dest / (src["db_name"] + ".db.sig")
-        sig_path.write_bytes(sig)
-        if verify:
-            fpr = verify_detached_signature(
-                index_path, sig_path, source_key_path(src, config_path),
-                src["key_fingerprint"])
-            check = {"verified": True, "key_fingerprint": fpr}
-        else:
-            check = {"verified": False, "key_fingerprint": ""}
-        meta = {
-            "schema": 1,
-            "source": sid,
-            "arch": arch,
-            "format": "pacman",
-            "url": urls["index"],
-            "index_path": index_name,
-            "sig_path": sig_path.name,
-            "index_sha256": _sha256_bytes(data),
-            "size": len(data),
-            "db_name": src["db_name"],
-            "distribution": src.get("distribution", ""),
-            "component": src.get("component", src["db_name"]),
-            "architectures": src["architectures"],
-            "key_file": src["key_file"],
-            "key_fingerprint": src["key_fingerprint"],
-            "abi": src["abi"],
-            "priority": src["priority"],
-            "trust": src["trust"],
-            "stability": src["stability"],
-            "verification": "db-sig" if verify else "unverified",
-            "verified": bool(check.get("verified")),
-            "upstream": src.get("upstream", {}),
-            "policy": src.get("policy", {}),
-            "notes": src.get("notes", ""),
-        }
-        if verify:
-            meta["sig_sha256"] = _sha256_bytes(sig)
-    meta["snapshot"] = snapshot_id(meta)
-    meta_path = dest / "meta.json"
-    meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n",
-                         encoding="utf-8")
-    return meta
+            data = fetch_bytes(urls["index"], timeout=timeout)
+            sig = fetch_bytes(urls["sig"], timeout=timeout)
+            index_path.write_bytes(data)
+            sig_path = stage / (src["db_name"] + ".db.sig")
+            sig_path.write_bytes(sig)
+            if verify:
+                fpr = verify_detached_signature(
+                    index_path, sig_path, source_key_path(src, config_path),
+                    src["key_fingerprint"])
+                check = {"verified": True, "key_fingerprint": fpr}
+            else:
+                check = {"verified": False, "key_fingerprint": ""}
+            meta = {
+                "schema": 1,
+                "source": sid,
+                "arch": arch,
+                "format": "pacman",
+                "url": urls["index"],
+                "index_path": index_name,
+                "sig_path": sig_path.name,
+                "index_sha256": _sha256_bytes(data),
+                "size": len(data),
+                "db_name": src["db_name"],
+                "distribution": src.get("distribution", ""),
+                "component": src.get("component", src["db_name"]),
+                "architectures": src["architectures"],
+                "key_file": src["key_file"],
+                "key_fingerprint": src["key_fingerprint"],
+                "abi": src["abi"],
+                "priority": src["priority"],
+                "trust": src["trust"],
+                "stability": src["stability"],
+                "verification": "db-sig" if verify else "unverified",
+                "verified": bool(check.get("verified")),
+                "upstream": src.get("upstream", {}),
+                "policy": src.get("policy", {}),
+                "notes": src.get("notes", ""),
+            }
+            if verify:
+                meta["sig_sha256"] = _sha256_bytes(sig)
+        if count_packages:
+            meta["packages"] = _count_packages(src, index_path)
+        meta["snapshot"] = snapshot_id(meta)
+        (stage / "meta.json").write_text(
+            json.dumps(meta, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8")
+        _atomic_replace_dir(stage, dest)
+        # Evitar que finally borre el stage ya renombrado.
+        stage = None
+        return meta
+    finally:
+        if stage is not None and stage.exists():
+            shutil.rmtree(stage, ignore_errors=True)
 
 
-def inventory_document(doc: dict, metas: list[dict] | None = None) -> dict:
-    """Inventario legible por máquina: configuración + conteos verificados."""
+def inventory_document(doc: dict, metas: list[dict] | None = None,
+                       include_disabled: bool = True,
+                       failures: list[dict] | None = None) -> dict:
+    """Inventario legible por máquina: configuración + conteos verificados.
+
+    ``include_disabled=False`` filtra las fuentes ``sync=false`` igual que
+    ``list`` humano; las fallidas se conservan aparte y no borran metadatos
+    previos de la misma fuente/arquitectura.
+    """
     metadatas = {}
     for meta in metas or []:
         metadatas.setdefault(meta["source"], {})[meta["arch"]] = {
@@ -505,6 +631,8 @@ def inventory_document(doc: dict, metas: list[dict] | None = None) -> dict:
         }
     rows = {}
     for sid, src in sorted(doc["sources"].items()):
+        if not include_disabled and not src["sync"]:
+            continue
         rows[sid] = {
             "format": src["format"],
             "abi": src["abi"],
@@ -529,6 +657,7 @@ def inventory_document(doc: dict, metas: list[dict] | None = None) -> dict:
         "updated": doc.get("updated", ""),
         "repo_metapackages": doc.get("repo_metapackages", {}),
         "sources": rows,
+        "failures": list(failures or []),
     }
 
 
@@ -546,7 +675,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_list(args: argparse.Namespace) -> int:
     doc = load_config(args.config)
-    inv = inventory_document(doc)
+    inv = inventory_document(doc, include_disabled=args.include_disabled)
     if args.json:
         print(json.dumps(inv, indent=2, sort_keys=True))
         return 0
@@ -598,46 +727,49 @@ def cmd_fetch_all(args: argparse.Namespace) -> int:
     out = Path(args.out_dir)
     arches = [args.arch] if args.arch else list(SUPPORTED_ARCHES)
     metas: list[dict] = []
-    failures = []
+    failures: list[dict] = []
+    attempted: list[tuple[str, str]] = []
     for sid, src in sorted(doc["sources"].items()):
         if not src["sync"] and not args.all:
             continue
         for arch in arches:
             if arch not in src["architectures"]:
                 continue
+            attempted.append((sid, arch))
             try:
                 meta = fetch_source(doc, sid, arch, out, cfg_path,
                                     verify=not args.no_verify,
                                     include_disabled=args.all,
-                                    timeout=args.timeout)
-                # Conteo de paquetes para inventario (sin interpretar deps).
-                if src["format"] == DEBIAN_FORMAT:
-                    data = (out / sid / arch / meta["index_path"]).read_text(
-                        errors="replace")
-                    meta["packages"] = data.count("\nPackage: ") + (
-                        1 if data.startswith("Package: ") else 0)
-                else:
-                    import tarfile
-                    with tarfile.open(out / sid / arch / meta["index_path"]) as tf:
-                        meta["packages"] = sum(
-                            1 for m in tf.getmembers()
-                            if m.name.endswith("/desc"))
-                meta_path = out / sid / arch / "meta.json"
-                meta_path.write_text(
-                    json.dumps(meta, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8")
+                                    timeout=args.timeout,
+                                    count_packages=True)
                 metas.append(meta)
                 print(f"OK {sid} {arch}: {meta['packages']} paquetes "
                       f"snapshot={meta['snapshot'][:12]}…", file=sys.stderr)
             except Exception as exc:  # noqa: BLE001
-                failures.append((sid, arch, str(exc)))
+                failures.append({"source": sid, "arch": arch,
+                                 "error": str(exc)})
                 print(f"FALLO {sid} {arch}: {exc}", file=sys.stderr)
-    if metas or args.inventory_out:
+    # Inventario coherente: incluye los metadatos actuales y, si una fuente
+    # falló o no se re-descargó, conserva los de su snapshot previo en disco.
+    by_key = {(m["source"], m["arch"]): m for m in metas}
+    for sid, arch in attempted:
+        if (sid, arch) in by_key:
+            continue
+        old_path = out / sid / arch / "meta.json"
+        if old_path.is_file():
+            try:
+                old = json.loads(old_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if old.get("source") == sid and old.get("arch") == arch:
+                by_key[(sid, arch)] = old
+    inventory_metas = [by_key[k] for k in sorted(by_key)]
+    if inventory_metas or args.inventory_out:
         inv_path = Path(args.inventory_out) if args.inventory_out else (
             out / "inventory.json")
-        inv_path.write_text(json.dumps(
-            inventory_document(doc, metas), indent=2, sort_keys=True) + "\n",
-            encoding="utf-8")
+        inv_doc = inventory_document(doc, inventory_metas, failures=failures)
+        _atomic_write_text(
+            inv_path, json.dumps(inv_doc, indent=2, sort_keys=True) + "\n")
         print(f"inventario: {inv_path}", file=sys.stderr)
     if failures:
         print(f"{len(failures)} fuente(s) fallaron", file=sys.stderr)
@@ -659,8 +791,7 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     inv = inventory_document(doc, metas)
     text = json.dumps(inv, indent=2, sort_keys=True) + "\n"
     if args.out:
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(text, encoding="utf-8")
+        _atomic_write_text(Path(args.out), text)
     else:
         print(text, end="")
     return 0

@@ -104,16 +104,19 @@ def compare_versions(fmt: str, a: str, b: str) -> int:
 
 
 def version_satisfies(declaring_fmt: str, candidate_fmt: str,
-                      version: str, op: str | None,
+                      version: str | None, op: str | None,
                       wanted: str | None) -> bool:
     """Compara según el formato del candidato y el operador del declarante.
 
     Para Debian se conserva la semántica histórica de ``termux-apt-to-nix.py``
     (``<`` equivale a ``<=`` y ``>`` a ``>=``; ``<<``/``>>`` son estrictos).
-    Para Pacman los operadores son los de alpm/pacman.
+    Para Pacman los operadores son los de alpm/pacman. Una capacidad sin
+    versión declarada (``None``) no satisface una restricción de versión.
     """
     if not op or not wanted:
         return True
+    if version is None or version == "":
+        return False
     c = compare_versions(candidate_fmt, version, wanted)
     if declaring_fmt == "debian":
         return {
@@ -180,6 +183,14 @@ def parse_debian_packages(path: Path, src: dict, sid: str, arch: str) -> dict:
                 for field in ("Pre-Depends", "Depends")
                 for group in apt.parse_dep_field(raw.get(field, ""))
             ],
+            # Dependencias de build solo como metadatos: no entran en el
+            # grafo de runtime ni en los ciclos de runtime.
+            "build_depends_groups": [
+                group
+                for field in ("Build-Depends", "Build-Depends-Indep",
+                              "Build-Depends-Arch")
+                for group in apt.parse_dep_field(raw.get(field, ""))
+            ],
             "provides": apt.parse_versioned_field(raw.get("Provides", "")),
             "recommends": apt.parse_versioned_field(raw.get("Recommends", "")),
             "conflicts": apt.parse_versioned_field(raw.get("Conflicts", "")),
@@ -220,19 +231,10 @@ def parse_debian_packages(path: Path, src: dict, sid: str, arch: str) -> dict:
 
 
 def _pacman_dep_groups(raw_items: list[str] | None) -> list[list[tuple[str, str | None, str | None]]]:
-    groups = []
-    for raw in raw_items or []:
-        line = str(raw).strip()
-        if not line:
-            continue
-        alts: list[tuple[str, str | None, str | None]] = []
-        for token in line.split():
-            for alt in token.split("|"):
-                if not alt.strip():
-                    continue
-                name, op, ver = pac.split_dep(alt)
-                if name:
-                    alts.append((name, op, ver))
+    """Grupos OR lógicos de depends Pacman (cada línea es un grupo)."""
+    groups: list[list[tuple[str, str | None, str | None]]] = []
+    for group in pac.parse_dep_groups(raw_items or []):
+        alts = [(alt["name"], alt["op"], alt["version"]) for alt in group]
         if alts:
             groups.append(alts)
     return groups
@@ -259,6 +261,11 @@ def parse_pacman_packages(path: Path, src: dict, sid: str, arch: str) -> dict:
         if not sha256:
             raise CatalogError(f"{sid}: paquete {name!r} sin SHA256SUM")
         provides = pac.parse_dep_field(rec.get("provides") or [])
+        for spec in provides:
+            if spec.get("op") not in (None, "="):
+                raise CatalogError(
+                    f"{sid}: Provides con operador no soportado en {name!r}: "
+                    f"{spec.get('op')}")
         record = {
             "name": name,
             "version": version,
@@ -269,7 +276,17 @@ def parse_pacman_packages(path: Path, src: dict, sid: str, arch: str) -> dict:
             "description": rec.get("desc", ""),
             "homepage": rec.get("url", ""),
             "essential": False,
-            "depends_groups": _pacman_dep_groups(rec.get("depends") or []),
+            "base": rec.get("base", ""),
+            "split_package": bool(
+                rec.get("base") and rec.get("base") != name),
+            "depends_groups": (
+                [[(alt["name"], alt["op"], alt["version"]) for alt in group]
+                 for group in rec.get("depends_groups") or []
+                 if group]
+                if rec.get("depends_groups") else
+                _pacman_dep_groups(rec.get("depends") or [])),
+            "build_depends_groups": _pacman_dep_groups(
+                rec.get("makedepends") or []),
             "provides": provides,
             "recommends": pac.parse_dep_field(rec.get("optdepends") or []),
             "conflicts": pac.parse_dep_field(rec.get("conflicts") or []),
@@ -393,7 +410,23 @@ def source_selection(config: dict, requested: list[str] | None,
 
 
 class Resolver:
-    """Resolver determinista multirrepo con espacios de nombres cualificados."""
+    """Resolver determinista multirrepo con espacios de nombres cualificados.
+
+    Semántica:
+      - Las capacidades (nombre literal + ``Provides`` versionados o sin
+        versión) se indexan de forma consistente y una capacidad sin versión
+        declarada no satisface restricciones de versión.
+      - Cada grupo OR se evalúa con todos sus candidatos (literales primero y
+        proveedores después, por prioridad de repo) y se conservan todas las
+        alternativas que satisfacen la restricción.
+      - Selección greedy completa: un paquete broken (por restricción, ausencia
+        o dependencia a otro broken) no bloquea una alternativa/proveedor sano;
+        el punto fijo se calcula sobre todo el multirrepo cargado.
+      - Validación final de consistencia: cada arista del manifiesto debe
+        apuntar a un paquete existente y satisfacer la restricción declarada.
+      - Dependencias de build (``Build-Depends``/``makedepends``) son
+        metadatos separados y no contaminan el grafo/ciclos de runtime.
+    """
 
     def __init__(self, config: dict, repos: dict[str, dict]):
         self.config = config
@@ -436,270 +469,513 @@ class Resolver:
                 present.append(sid)
         return present
 
-    def _candidate_version(self, repo: dict, pkg: dict,
-                           provided_version: str | None) -> str:
-        return provided_version or pkg["version"]
+    def _candidate_list(self, owner: dict, dep_name: str
+                        ) -> list[tuple[dict, dict, str | None]]:
+        """Candidatos completos: literales primero, luego proveedores.
 
-    def try_dep(self, owner: dict, dep_name: str, op: str | None,
-                wanted: str | None) -> dict:
-        """Prueba una dependencia concreta sin mutar el informe.
-
-        Devuelve ``candidate`` (cualificado si existe), ``satisfied``,
-        ``existed``, ``violations`` (solo si ningún candidato satisface) y
-        ``denied`` (nombre presente solo en repos excluidos por política).
-        Un candidato violado se devuelve para conservar la arista (M10.1).
+        Cada elemento es ``(repo, pkg, version_para_restriccion)``. Para un
+        literal se usa ``pkg["version"]``; para un proveedor, la versión
+        declarada en ``Provides`` (``None`` si no declara versión y nunca se
+        hereda la del paquete proveedor).
         """
         eligible = self._allowed_repos(owner, dep_name)
-        real: list[tuple[dict, dict]] = []
+        candidates: list[tuple[dict, dict, str | None]] = []
+        seen: set[tuple[str, str, str | None]] = set()
         for repo in eligible:
             pkg = repo["packages"].get(dep_name)
             if pkg is not None:
-                real.append((repo, pkg))
-        candidates: list[tuple[dict, dict, str | None]] = []
-        if real:
-            for repo, pkg in real:
-                candidates.append((repo, pkg, None))
-        else:
-            for repo in eligible:
-                for provider_name, pver in repo["providers"].get(dep_name, []):
-                    pkg = repo["packages"].get(provider_name)
-                    if pkg is not None:
-                        candidates.append((repo, pkg, pver))
+                key = (repo["id"], pkg["name"], pkg["version"])
+                if key not in seen:
+                    candidates.append((repo, pkg, pkg["version"]))
+                    seen.add(key)
+        for repo in eligible:
+            for provider_name, pver in repo["providers"].get(dep_name, []):
+                pkg = repo["packages"].get(provider_name)
+                if pkg is None:
+                    continue
+                key = (repo["id"], pkg["name"], pver)
+                if key not in seen:
+                    candidates.append((repo, pkg, pver))
+                    seen.add(key)
+        return candidates
+
+    def try_dep(self, owner: dict, dep_name: str, op: str | None,
+                wanted: str | None) -> dict:
+        """Prueba una dependencia concreta sin mutar el informe."""
+        candidates = self._candidate_list(owner, dep_name)
         if not candidates:
-            denied = None
             present = self._disallowed_presence(owner, dep_name)
-            if present:
-                denied = {
-                    "dependency": dep_name,
-                    "present_in": present,
-                    "policy": owner["config"].get("cross_abi_policy", "deny"),
-                    "allowlist": owner["config"].get("cross_abi_allowlist", []),
-                }
+            denied = {
+                "dependency": dep_name,
+                "present_in": present,
+                "policy": owner["config"].get("cross_abi_policy", "deny"),
+                "allowlist": owner["config"].get("cross_abi_allowlist", []),
+            } if present else None
             return {"candidate": None, "satisfied": False, "existed": False,
-                    "violations": [], "denied": denied}
-        first_violating = None
+                    "violations": [], "denied": denied, "options": []}
+        options = []
         violations = []
-        for repo, pkg, pver in candidates:
-            version = self._candidate_version(repo, pkg, pver)
+        first_violating = None
+        for repo, pkg, version in candidates:
+            qualified = self.q(repo["id"], pkg["name"])
             if version_satisfies(owner["format"], repo["format"], version,
                                  op, wanted):
-                return {"candidate": self.q(repo["id"], pkg["name"]),
-                        "satisfied": True, "existed": True,
-                        "violations": [], "denied": None}
-            if first_violating is None:
-                first_violating = self.q(repo["id"], pkg["name"])
-            violations.append({
-                "dependency": dep_name,
-                "op": op,
-                "wanted": wanted,
-                "candidate": pkg["name"],
-                "candidate_repo": repo["id"],
-                "candidate_qualified": self.q(repo["id"], pkg["name"]),
-                "found": version,
-            })
+                options.append({
+                    "qualified": qualified,
+                    "repo": repo["id"],
+                    "name": pkg["name"],
+                    "dep": dep_name,
+                    "version": version,
+                    "provided": version is not None and
+                    dep_name != pkg["name"],
+                })
+            else:
+                if first_violating is None:
+                    first_violating = qualified
+                violations.append({
+                    "dependency": dep_name,
+                    "op": op,
+                    "wanted": wanted,
+                    "candidate": pkg["name"],
+                    "candidate_repo": repo["id"],
+                    "candidate_qualified": qualified,
+                    "found": (version if version is not None
+                              else "sin versión declarada en Provides"),
+                })
+        if options:
+            return {"candidate": options[0]["qualified"], "satisfied": True,
+                    "existed": True, "violations": [], "denied": None,
+                    "options": options}
         return {"candidate": first_violating, "satisfied": False,
-                "existed": True, "violations": violations, "denied": None}
+                "existed": True, "violations": violations, "denied": None,
+                "options": []}
 
     def candidate_version_for_conflicts(self, owner: dict, target: str):
         eligible = self._allowed_repos(owner, target)
-        real = []
+        out = []
+        seen = set()
         for repo in eligible:
             pkg = repo["packages"].get(target)
             if pkg is not None:
-                real.append((repo, pkg, pkg["version"]))
-        if real:
-            return real
-        out = []
+                key = (repo["id"], pkg["name"], pkg["version"])
+                if key not in seen:
+                    out.append((repo, pkg, pkg["version"]))
+                    seen.add(key)
         for repo in eligible:
             for provider_name, pver in repo["providers"].get(target, []):
                 pkg = repo["packages"].get(provider_name)
-                if pkg is not None:
-                    out.append((repo, pkg, pver or pkg["version"]))
+                key = (repo["id"], pkg["name"], pver) if pkg else None
+                if pkg is not None and key not in seen:
+                    out.append((repo, pkg, pver))
+                    seen.add(key)
         return out
 
-    def resolve_repo(self, repo: dict) -> tuple[dict, dict]:
-        sid = repo["id"]
-        manifest: dict[str, dict] = {}
-        version_violations: list[dict] = []
-        closure_conflicts: list[dict] = []
-        unresolved_groups: list[dict] = []
-        broken_reasons: dict[str, set[str]] = {}
-        missing_alternatives: set[str] = set()
-        cross_abi_denied: list[dict] = []
-        cross_edges: dict[str, int] = {}
-        declared_virtual: set[str] = set()
-        qualified_dep_graph: dict[str, list[str]] = {}
-        dep_declarations: list[tuple[str, list]] = []
-
-        for name in repo["order"]:
-            pkg = repo["packages"][name]
-            dep_names: list[str] = []
-            dep_qualified: list[str] = []
-            for group in pkg["depends_groups"]:
-                saw_candidate = False
-                first_violating = None
-                resolved = None
-                group_violations: list[dict] = []
-                group_denied: list[dict] = []
-                for dep, op, ver in group:
-                    attempt = self.try_dep(repo, dep, op, ver)
-                    if attempt["existed"]:
-                        saw_candidate = True
-                    if attempt["denied"] is not None:
-                        denied = {"package": self.q(sid, name),
-                                  "package_name": name,
-                                  "package_qualified": self.q(sid, name),
-                                  "declared_by": self.q(sid, name),
-                                  **attempt["denied"]}
-                        group_denied.append(denied)
-                        cross_abi_denied.append(denied)
-                    if attempt["satisfied"]:
-                        resolved = attempt["candidate"]
-                        group_violations = []
-                        break
-                    if attempt["candidate"] is not None and first_violating is None:
-                        first_violating = attempt["candidate"]
-                    group_violations.extend(attempt["violations"])
-                if resolved is None and first_violating is not None:
-                    resolved = first_violating
-                    broken_reasons.setdefault(name, set()).add(
-                        "restricción de versión no satisfecha")
-                if resolved is None and not saw_candidate:
-                    names = [dep for dep, _o, _v in group]
-                    unresolved_groups.append({
-                        "package": name,
-                        "package_qualified": self.q(sid, name),
-                        "group": [{"name": d, "op": o, "version": v}
-                                  for d, o, v in group],
-                        "reason": ("virtual de sistema"
-                                   if all(d in self.system_virtual for d in names)
-                                   else "sin candidato en repos permitidos"),
+    def _analyze_package(self, repo: dict, name: str) -> list[dict]:
+        """Analiza cada grupo de dependencias de runtime de un paquete."""
+        pkg = repo["packages"][name]
+        analyses: list[dict] = []
+        for group in pkg["depends_groups"]:
+            options: list[dict] = []
+            violations: list[dict] = []
+            denied: list[dict] = []
+            violating_edges: list[str] = []
+            system_alts: list[tuple[str, str | None, str | None]] = []
+            system_unconstrained = False
+            all_system = True
+            seen_opt: set[str] = set()
+            for dep, op, ver in group:
+                if dep in self.system_virtual:
+                    system_alts.append((dep, op, ver))
+                    if not op and not ver:
+                        system_unconstrained = True
+                else:
+                    all_system = False
+                attempt = self.try_dep(repo, dep, op, ver)
+                if attempt["denied"] is not None:
+                    denied.append({
+                        "package": self.q(repo["id"], name),
+                        "package_name": name,
+                        "package_qualified": self.q(repo["id"], name),
+                        "declared_by": self.q(repo["id"], name),
+                        **attempt["denied"],
                     })
-                    for dep in names:
-                        missing_alternatives.add(dep)
-                        declared_virtual.add(dep)
+                if attempt["satisfied"]:
+                    for opt in attempt["options"]:
+                        if opt["qualified"] not in seen_opt:
+                            options.append(opt)
+                            seen_opt.add(opt["qualified"])
+                elif attempt["violations"]:
+                    violations.extend(attempt["violations"])
+                    if attempt["candidate"] is not None:
+                        violating_edges.append(attempt["candidate"])
+            analyses.append({
+                "raw": [{"name": d, "op": o, "version": v}
+                        for d, o, v in group],
+                "options": options,
+                "violations": violations,
+                "violating_edges": violating_edges,
+                "denied": denied,
+                "system_alts": system_alts,
+                "system_unconstrained": system_unconstrained,
+                "all_system": all_system,
+                # "options" | "system" | "virtual" | "violation" | "missing"
+                "kind": ("options" if options else
+                         "virtual" if all_system and system_alts else
+                         "system" if system_unconstrained else
+                         "violation" if violations else "missing"),
+            })
+        return analyses
+
+    def _resolve_repos(self, sids: list[str]) -> dict:
+        analyses: dict[str, dict[str, list[dict]]] = {}
+        info: dict[str, dict] = {}
+        static_broken: dict[str, set[str]] = {}
+        unresolved_groups: dict[str, list[dict]] = {}
+        missing_alternatives: dict[str, set[str]] = {}
+        declared_virtual: dict[str, set[str]] = {}
+        cross_abi_denied: dict[str, list[dict]] = {}
+        version_violations: dict[str, list[dict]] = {}
+        for sid in sids:
+            repo = self.repos[sid]
+            analyses[sid] = {}
+            unresolved_groups[sid] = []
+            missing_alternatives[sid] = set()
+            declared_virtual[sid] = set()
+            cross_abi_denied[sid] = []
+            version_violations[sid] = []
+            for name in repo["order"]:
+                pkg = repo["packages"][name]
+                qualified = self.q(sid, name)
+                info[qualified] = {"sid": sid, "name": name, "pkg": pkg}
+                groups = self._analyze_package(repo, name)
+                analyses[sid][name] = groups
+                reasons = static_broken.setdefault(qualified, set())
+                for group in groups:
+                    cross_abi_denied[sid].extend(group["denied"])
+                    kind = group["kind"]
+                    if kind == "options" or kind == "system":
+                        continue
+                    if kind == "virtual":
+                        # Grupo compuesto solo por virtuales de sistema: se
+                        # satisface sin arista si alguna alternativa no tiene
+                        # restricción; si todas la tienen, un virtual del
+                        # sistema (sin versión) no puede satisfacerla.
+                        constrained = not group["system_unconstrained"]
+                        unresolved_groups[sid].append({
+                            "package": name,
+                            "package_qualified": qualified,
+                            "group": group["raw"],
+                            "reason": ("virtual de sistema con restricción "
+                                       "de versión" if constrained else
+                                       "virtual de sistema"),
+                        })
+                        for alt in group["raw"]:
+                            d = alt["name"]
+                            missing_alternatives[sid].add(d)
+                            declared_virtual[sid].add(d)
+                        if constrained:
+                            reasons.add("restricción de versión no satisfecha")
+                        continue
+                    if kind == "violation":
+                        reasons.add("restricción de versión no satisfecha")
+                        for item in group["violations"]:
+                            item = dict(item)
+                            item["package"] = name
+                            item["package_qualified"] = qualified
+                            version_violations[sid].append(item)
+                        continue
+                    # missing: sin candidato en repos permitidos.
+                    names = [alt["name"] for alt in group["raw"]]
+                    any_denied = bool(group["denied"])
                     non_system = [d for d in names
                                   if d not in self.system_virtual]
+                    unresolved_groups[sid].append({
+                        "package": name,
+                        "package_qualified": qualified,
+                        "group": group["raw"],
+                        "reason": "sin candidato en repos permitidos",
+                    })
+                    for d in names:
+                        missing_alternatives[sid].add(d)
+                        declared_virtual[sid].add(d)
                     if non_system:
-                        if group_denied:
-                            broken_reasons.setdefault(name, set()).add(
-                                "dependencia no permitida por política de fuentes")
-                        else:
-                            broken_reasons.setdefault(name, set()).add(
-                                "dependencia ausente en repos permitidos")
-                for item in group_violations:
-                    item["package"] = name
-                    item["package_qualified"] = self.q(sid, name)
-                    version_violations.append(item)
-                if resolved and resolved != self.q(sid, name):
-                    target_repo, _, target_name = resolved.partition("/")
-                    if resolved not in dep_qualified:
-                        dep_names.append(target_name)
-                        dep_qualified.append(resolved)
-                    if target_repo != sid:
-                        cross_edges[target_repo] = cross_edges.get(target_repo, 0) + 1
-            dep_declarations.append((name, dep_names, dep_qualified))
-            qualified_dep_graph[self.q(sid, name)] = list(dep_qualified)
-            # conflictos del cierre (mismo criterio que el conversor legado)
-            for kind in ("conflicts", "breaks"):
-                for spec_ in pkg.get(kind, []):
-                    for cand_repo, cand_pkg, cand_ver in \
-                            self.candidate_version_for_conflicts(repo, spec_["name"]):
-                        if cand_repo["id"] == sid and cand_pkg["name"] == name:
-                            continue
-                        if version_satisfies(repo["format"], cand_repo["format"],
-                                             cand_ver, spec_.get("op"),
-                                             spec_.get("version")):
-                            closure_conflicts.append({
-                                "package": name,
-                                "package_qualified": self.q(sid, name),
-                                "kind": kind,
-                                "other": cand_pkg["name"],
-                                "other_qualified": self.q(cand_repo["id"], cand_pkg["name"]),
-                                "op": spec_.get("op"),
-                                "version": spec_.get("version"),
-                                "found": cand_ver,
-                            })
+                        reasons.add(
+                            "dependencia no permitida por política de fuentes"
+                            if any_denied else
+                            "dependencia ausente en repos permitidos")
+        # Punto fijo global: un paquete está broken si alguna de sus opciones
+        # de dependencia solo ofrece paquetes broken (y no hay virtual de
+        # sistema que satisfaga el grupo).
+        broken: dict[str, set[str]] = {q: set(r) for q, r in static_broken.items()}
+        for _round in range(max(4, len(info) + 4)):
+            changed = False
+            for qualified, meta in info.items():
+                sid = meta["sid"]
+                name = meta["name"]
+                for group in analyses[sid][name]:
+                    if group["kind"] != "options":
+                        continue
+                    usable = False
+                    for opt in group["options"]:
+                        if opt["qualified"] == qualified:
+                            usable = True
+                            break
+                        if not broken.get(opt["qualified"]):
+                            usable = True
+                            break
+                    if not usable:
+                        reason = "dependencia apunta a paquete broken en el cierre"
+                        if reason not in broken[qualified]:
+                            broken[qualified].add(reason)
+                            changed = True
+            if not changed:
+                break
 
-        for name, dep_names, dep_qualified in dep_declarations:
-            pkg = repo["packages"][name]
-            identity = package_identity(
-                sid, name, repo["arch"], pkg["package_arch"], pkg["version"],
-                repo["snapshot"], pkg["sha256"], repo["abi"])
-            reasons = sorted(broken_reasons.get(name, set()))
-            entry = {
-                # Campos compatibles con el manifiesto histórico (gen-flake).
-                "pname": name,
-                "version": pkg["version"],
-                "arch": pkg["package_arch"],
-                "system": f"{repo['arch']}-android",
-                "url": pkg["url"],
-                "sha256": pkg["sha256"],
-                "depends": dep_names,
-                "provides": pkg["provides"],
-                "recommends": pkg["recommends"],
-                "conflicts": pkg["conflicts"],
-                "breaks": pkg["breaks"],
-                "replaces": pkg["replaces"],
-                "essential": pkg["essential"],
-                "broken": bool(reasons),
-                "description": pkg["description"],
-                "homepage": pkg["homepage"],
-                # Campos M21 (identidad compuesta y dependencias cualificadas).
-                "name": name,
-                "repo": sid,
-                "abi": repo["abi"],
-                "catalog_arch": repo["arch"],
-                "format": repo["format"],
-                "qualified": self.q(sid, name),
-                "filename": pkg["filename"],
-                "depends_qualified": dep_qualified,
-                "identity": identity,
-                "id": identity_id(identity),
-                "broken_reasons": reasons,
-            }
-            if repo["format"] == "pacman":
-                entry["license"] = pkg.get("license", [])
-                entry["extra"] = {
-                    "packager": pkg.get("packager", ""),
-                    "builddate": pkg.get("builddate", ""),
-                    "pgpsig": pkg.get("pgpsig", ""),
+        result = {"manifests": {}, "reports": {}, "cycles": [], "graph": {},
+                  "build_graph": {}, "build_cycles": [], "consistency_errors": []}
+        for sid in sids:
+            repo = self.repos[sid]
+            manifest: dict[str, dict] = {}
+            dep_declarations: list[tuple[str, list[str], list[str]]] = []
+            qualified_dep_graph: dict[str, list[str]] = {}
+            qualified_build_graph: dict[str, list[str]] = {}
+            cross_edges: dict[str, int] = {}
+            closure_conflicts: list[dict] = []
+            final_consistency: list[dict] = []
+            for name in repo["order"]:
+                qualified = self.q(sid, name)
+                pkg = repo["packages"][name]
+                dep_names: list[str] = []
+                dep_qualified: list[str] = []
+                for group in analyses[sid][name]:
+                    resolved = None
+                    kind = group["kind"]
+                    if kind == "options":
+                        for opt in group["options"]:
+                            if opt["qualified"] == qualified:
+                                resolved = qualified
+                                break
+                            if not broken.get(opt["qualified"]):
+                                resolved = opt["qualified"]
+                                break
+                        if resolved is None:
+                            resolved = group["options"][0]["qualified"]
+                    elif kind == "violation":
+                        if group["violating_edges"]:
+                            resolved = group["violating_edges"][0]
+                    if resolved and resolved != qualified:
+                        target_repo, _, target_name = resolved.partition("/")
+                        if resolved not in dep_qualified:
+                            dep_names.append(target_name)
+                            dep_qualified.append(resolved)
+                        if target_repo != sid:
+                            cross_edges[target_repo] =                                 cross_edges.get(target_repo, 0) + 1
+                dep_declarations.append((name, dep_names, dep_qualified))
+                qualified_dep_graph[qualified] = list(dep_qualified)
+                # Grafo de build solo informativo (para ciclos de build).
+                build_edges: list[str] = []
+                for group in pkg.get("build_depends_groups") or []:
+                    for dep, _op, _ver in group:
+                        for repo2 in self._allowed_repos(repo, dep):
+                            if dep in repo2["packages"]:
+                                target = self.q(repo2["id"], dep)
+                                if target != qualified and target not in build_edges:
+                                    build_edges.append(target)
+                                break
+                qualified_build_graph[qualified] = build_edges
+                # Conflictos del cierre (mismo criterio que el conversor legado).
+                for conflict_kind in ("conflicts", "breaks"):
+                    for spec_ in pkg.get(conflict_kind, []):
+                        for cand_repo, cand_pkg, cand_ver in \
+                                self.candidate_version_for_conflicts(repo, spec_["name"]):
+                            if cand_repo["id"] == sid and cand_pkg["name"] == name:
+                                continue
+                            if version_satisfies(repo["format"], cand_repo["format"],
+                                                 cand_ver, spec_.get("op"),
+                                                 spec_.get("version")):
+                                closure_conflicts.append({
+                                    "package": name,
+                                    "package_qualified": qualified,
+                                    "kind": conflict_kind,
+                                    "other": cand_pkg["name"],
+                                    "other_qualified": self.q(cand_repo["id"], cand_pkg["name"]),
+                                    "op": spec_.get("op"),
+                                    "version": spec_.get("version"),
+                                    "found": cand_ver,
+                                })
+
+            for name, dep_names, dep_qualified in dep_declarations:
+                pkg = repo["packages"][name]
+                qualified = self.q(sid, name)
+                identity = package_identity(
+                    sid, name, repo["arch"], pkg["package_arch"], pkg["version"],
+                    repo["snapshot"], pkg["sha256"], repo["abi"])
+                reasons = sorted(broken.get(qualified, set()))
+                entry = {
+                    "pname": name,
+                    "version": pkg["version"],
+                    "arch": pkg["package_arch"],
+                    "system": f"{repo['arch']}-android",
+                    "url": pkg["url"],
+                    "sha256": pkg["sha256"],
+                    "depends": dep_names,
+                    "provides": pkg["provides"],
+                    "recommends": pkg["recommends"],
+                    "conflicts": pkg["conflicts"],
+                    "breaks": pkg["breaks"],
+                    "replaces": pkg["replaces"],
+                    "essential": pkg["essential"],
+                    "broken": bool(reasons),
+                    "description": pkg["description"],
+                    "homepage": pkg["homepage"],
+                    "name": name,
+                    "repo": sid,
+                    "abi": repo["abi"],
+                    "catalog_arch": repo["arch"],
+                    "format": repo["format"],
+                    "qualified": qualified,
+                    "filename": pkg["filename"],
+                    "depends_qualified": dep_qualified,
+                    "build_depends": [
+                        [{"name": d, "op": o, "version": v} for d, o, v in g]
+                        for g in (pkg.get("build_depends_groups") or [])
+                    ],
+                    "identity": identity,
+                    "id": identity_id(identity),
+                    "broken_reasons": reasons,
                 }
-            manifest[name] = entry
+                if repo["format"] == "pacman":
+                    entry["license"] = pkg.get("license", [])
+                    entry["base"] = pkg.get("base", "")
+                    entry["split_package"] = bool(pkg.get("split_package"))
+                    entry["extra"] = {
+                        "packager": pkg.get("packager", ""),
+                        "builddate": pkg.get("builddate", ""),
+                        "pgpsig": pkg.get("pgpsig", ""),
+                        "base": pkg.get("base", ""),
+                    }
+                manifest[name] = entry
 
-        # Grafo cualificado para ciclos (se calcula en el agregado).
-        repo["dep_graph"] = qualified_dep_graph
-        repo["cross_edges"] = cross_edges
-        # Los virtuales/faltantes se reportan con la convención histórica.
-        virtual = sorted(d for d in declared_virtual
-                         if d in self.system_virtual or d in missing_alternatives)
-        report = {
-            "schema": SCHEMA,
-            "arch": repo["arch"],
-            "repo": sid,
-            "seeds": [],
-            "semantics_rev": f"m21-multirepo-1:{repo['format']}",
-            "selected": len(manifest),
-            "unresolved": sorted(
-                f"{e['name']} (arch {e['arch']})" for e in repo["excluded"]),
-            "excluded_arch": repo["excluded"],
-            "dropped_duplicates": repo["dropped"],
-            "virtual": virtual,
-            "system_virtual": sorted(d for d in declared_virtual
-                                     if d in self.system_virtual),
-            "missing_alternatives": sorted(
-                d for d in missing_alternatives if d not in self.system_virtual),
-            "version_violations": version_violations,
-            "closure_conflicts": closure_conflicts,
-            "cross_abi_denied": self._dedup_denied(cross_abi_denied),
-            "unresolved_groups": unresolved_groups,
-            "cycles": [],
-            "broken_packages": sorted(
-                name for name, e in manifest.items() if e["broken"]),
-            "cross_repo_depends": dict(sorted(cross_edges.items())),
-            "packages": {name: e["version"] for name, e in sorted(manifest.items())},
-        }
-        return manifest, report
+            # Validación final de consistencia: cada arista debe existir en su
+            # repo y satisfacer al menos una restricción del grupo declarado.
+            for name in repo["order"]:
+                entry = manifest[name]
+                qualified = entry["qualified"]
+                pkg = repo["packages"][name]
+                for edge in entry["depends_qualified"]:
+                    target_repo, _, target_name = edge.partition("/")
+                    target_pkg = None
+                    target_repo_obj = self.repos.get(target_repo)
+                    if target_repo_obj is not None:
+                        target_pkg = target_repo_obj["packages"].get(target_name)
+                    if target_pkg is None:
+                        final_consistency.append({
+                            "package_qualified": entry["qualified"],
+                            "dependency": edge,
+                            "reason": "arista final apunta a paquete inexistente",
+                        })
+                        entry["broken"] = True
+                        if "validación final de consistencia fallida" not in entry["broken_reasons"]:
+                            entry["broken_reasons"] = sorted(set(entry["broken_reasons"]) | {
+                                "validación final de consistencia fallida"})
+                for group in pkg["depends_groups"]:
+                    if not any(entry["depends_qualified"]):
+                        # Sin aristas: solo es consistente si el grupo es
+                        # virtual de sistema (sin restricción) o no tenía
+                        # candidatos (ya marcado broken si procedía).
+                        continue
+                    # Revalidar solo cuando hay aristas candidatas del grupo.
+                    group_opts = set()
+                    for dep, op, ver in group:
+                        attempt = self.try_dep(repo, dep, op, ver)
+                        for opt in attempt["options"]:
+                            group_opts.add(opt["qualified"])
+                        if dep in self.system_virtual and not op and not ver:
+                            group_opts.add(None)
+                    if group_opts and not (
+                            qualified in group_opts or any(
+                                e in group_opts for e in entry["depends_qualified"])):
+                        # El grupo no está cubierto por ninguna arista final
+                        # ni por el propio paquete (auto-Provides).
+                        has_virtual = None in group_opts
+                        if not has_virtual:
+                            final_consistency.append({
+                                "package_qualified": entry["qualified"],
+                                "dependency": [{"name": d, "op": o, "version": v}
+                                               for d, o, v in group],
+                                "reason": "grupo sin arista consistente en el cierre final",
+                            })
+                            entry["broken"] = True
+                            entry["broken_reasons"] = sorted(set(entry["broken_reasons"]) | {
+                                "validación final de consistencia fallida"})
+            repo["dep_graph"] = qualified_dep_graph
+            repo["build_dep_graph"] = qualified_build_graph
+            repo["cross_edges"] = cross_edges
+            virtual = sorted(d for d in declared_virtual[sid]
+                             if d in self.system_virtual or
+                             d in missing_alternatives[sid])
+            dedup_denied = self._dedup_denied(cross_abi_denied[sid])
+            report = {
+                "schema": SCHEMA,
+                "arch": repo["arch"],
+                "repo": sid,
+                "seeds": [],
+                "semantics_rev": f"m21-multirepo-2:{repo['format']}",
+                "selected": len(manifest),
+                "unresolved": sorted(
+                    f"{e['name']} (arch {e['arch']})" for e in repo["excluded"]),
+                "excluded_arch": repo["excluded"],
+                "dropped_duplicates": repo["dropped"],
+                "virtual": virtual,
+                "system_virtual": sorted(d for d in declared_virtual[sid]
+                                         if d in self.system_virtual),
+                "missing_alternatives": sorted(
+                    d for d in missing_alternatives[sid]
+                    if d not in self.system_virtual),
+                "version_violations": version_violations[sid],
+                "closure_conflicts": closure_conflicts,
+                "cross_abi_denied": dedup_denied,
+                "unresolved_groups": unresolved_groups[sid],
+                "cycles": [],
+                "build_cycles": [],
+                "consistency_errors": [
+                    e for e in final_consistency
+                    if e["package_qualified"].startswith(sid + "/")
+                ],
+                "broken_packages": sorted(
+                    name for name, e in manifest.items() if e["broken"]),
+                "cross_repo_depends": dict(sorted(cross_edges.items())),
+                "packages": {name: e["version"] for name, e in sorted(manifest.items())},
+            }
+            result["manifests"][sid] = manifest
+            result["reports"][sid] = report
+            result["graph"].update(qualified_dep_graph)
+            result["build_graph"].update(qualified_build_graph)
+            result["consistency_errors"].extend(
+                e for e in final_consistency
+                if e["package_qualified"].startswith(sid + "/"))
+        cycles = apt.find_cycles(result["graph"])
+        build_cycles = apt.find_cycles(result["build_graph"])
+        result["cycles"] = cycles
+        result["build_cycles"] = build_cycles
+        for sid, report in result["reports"].items():
+            prefix = sid + "/"
+            report["cycles"] = [
+                cyc for cyc in cycles
+                if any(node.startswith(prefix) for node in cyc)
+            ]
+            report["build_cycles"] = [
+                cyc for cyc in build_cycles
+                if any(node.startswith(prefix) for node in cyc)
+            ]
+        return result
+
+    def resolve_repo(self, repo: dict) -> tuple[dict, dict]:
+        result = self._resolve_repos([repo["id"]])
+        return result["manifests"][repo["id"]], result["reports"][repo["id"]]
+
+    def resolve_all(self) -> dict:
+        return self._resolve_repos(sorted(self.repos))
 
     @staticmethod
     def _dedup_denied(items: list[dict]) -> list[dict]:
@@ -712,28 +988,6 @@ class Resolver:
             seen.add(key)
             out.append(item)
         return out
-
-    def resolve_all(self) -> dict:
-        manifests = {}
-        reports = {}
-        graph: dict[str, list[str]] = {}
-        for sid in sorted(self.repos):
-            repo = self.repos[sid]
-            manifest, report = self.resolve_repo(repo)
-            manifests[sid] = manifest
-            reports[sid] = report
-            graph.update(repo.get("dep_graph", {}))
-        cycles = apt.find_cycles(graph)
-        # reportar solo ciclos con nodos de cada repo + agregado
-        for sid, report in reports.items():
-            prefix = sid + "/"
-            report["cycles"] = [
-                cyc for cyc in cycles
-                if any(node.startswith(prefix) for node in cyc)
-            ]
-        return {"manifests": manifests, "reports": reports,
-                "cycles": cycles, "graph": graph}
-
 
 def repo_metadata(repo: dict, manifest: dict, report: dict) -> dict:
     src = repo["config"]
@@ -1065,21 +1319,19 @@ def selective_pacman_import(config_path: Path, sources_dir: Path, arch: str,
         return present
 
     def pacman_match(sid: str, dep_name: str, op: str | None,
-                     wanted: str | None) -> tuple[str, dict] | None:
+                     wanted: str | None) -> tuple[str, dict, str | None] | None:
         for rid in allowed_repo_ids(sid):
             repo = repos[rid]
             pkg = repo["packages"].get(dep_name)
-            if pkg is not None:
-                if version_satisfies("pacman", "pacman", pkg["version"],
-                                     op, wanted):
-                    return f"{rid}/{dep_name}", pkg
-                continue
+            if pkg is not None and version_satisfies(
+                    "pacman", "pacman", pkg["version"], op, wanted):
+                return f"{rid}/{dep_name}", pkg, pkg["version"]
+            # Mantener preferencia por nombre literal, pero probar proveedores
+            # del mismo repo si el literal no satisface la versión.
             for key, pver in provider_index.get(rid, {}).get(dep_name, []):
                 provider = by_qualified[key][1]
-                version = pver or provider["version"]
-                if not op or not wanted or version_satisfies(
-                        "pacman", "pacman", version, op, wanted):
-                    return key, provider
+                if version_satisfies("pacman", "pacman", pver, op, wanted):
+                    return key, provider, pver
         return None
 
     def seed_for(spec: str, automatic: bool = False) -> str:
@@ -1154,7 +1406,7 @@ def selective_pacman_import(config_path: Path, sources_dir: Path, arch: str,
                     break
                 hit = pacman_match(sid, dep_name, op, wanted)
                 if hit is not None:
-                    target_key, _ = hit
+                    target_key, _target_pkg, found_version = hit
                     resolved = {
                         "kind": "pacman",
                         "qualified": target_key,
@@ -1176,6 +1428,28 @@ def selective_pacman_import(config_path: Path, sources_dir: Path, arch: str,
             })
         chosen[key] = {"groups": groups_out}
         resolution[key] = groups_out
+    # Validación final de consistencia del cierre elegido: cada referencia
+    # Pacman debe estar seleccionada y cada grupo debe tener una resolución
+    # válida (catálogo, sistema o paquete importado).
+    consistency_errors: list[str] = []
+    for key, entry in chosen.items():
+        for group in entry["groups"]:
+            resolved = group["resolved"]
+            kind = resolved["kind"]
+            if kind == "pacman" and resolved["qualified"] not in chosen:
+                consistency_errors.append(
+                    f"{key}: dependencia {resolved['qualified']} no está en el cierre")
+            if kind == "catalog":
+                q = resolved["qualified"]
+                repo_id, _, name = q.partition("/")
+                if name not in catalog_names and resolved["name"] not in catalog_provides:
+                    consistency_errors.append(
+                        f"{key}: referencia a catálogo inexistente {q}")
+            if not group.get("alternatives"):
+                consistency_errors.append(f"{key}: grupo de dependencias vacío")
+    if consistency_errors:
+        raise CatalogError(
+            "cierre selectivo inconsistente: " + "; ".join(consistency_errors))
     if not chosen:
         raise CatalogError("importación selectiva vacía: nada que importar")
     packages_out: dict[str, dict] = {}

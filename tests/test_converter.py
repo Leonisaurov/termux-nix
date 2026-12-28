@@ -183,5 +183,63 @@ class GenerationTests(unittest.TestCase):
             self.assertEqual(manifest["hello"]["depends"], ["libiconv"])
 
 
+
+class ConverterRegressionTests(unittest.TestCase):
+    PKG = ("Package: {n}\nArchitecture: aarch64\nVersion: {v}\n{extra}"
+           "Filename: pool/{n}.deb\nSHA256: s{n}\n\n")
+
+    def run_converter(self, text, *extra):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        index = base / "Packages"
+        index.write_text(text)
+        out = base / "catalog"
+        subprocess.run(
+            [sys.executable, str(SCRIPT), "--index", str(index), "--arch",
+             "aarch64", "--out-dir", str(out), *extra],
+            check=True, capture_output=True, text=True,
+        )
+        return (json.loads((out / "packages.json").read_text()),
+                json.loads((out / "report.json").read_text()))
+
+    def test_version_satisfies_none_no_cumple_restriccion(self):
+        self.assertFalse(conv.version_satisfies(None, ">=", "1.0"))
+        self.assertTrue(conv.version_satisfies(None, None, None))
+
+    def test_provides_sin_version_no_satisface_restriccion(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: virt (>= 2.0)\n")
+                + self.PKG.format(n="prov", v="1.0",
+                                  extra="Provides: virt\n"))
+        manifest, report = self.run_converter(text, "--seed", "app")
+        self.assertTrue(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], ["prov"])
+        self.assertEqual(len(report["version_violations"]), 1)
+        self.assertIsNone(report["version_violations"][0]["found"])
+
+    def test_alternativa_fallida_no_contamina_grupo_y_virtual_con_restriccion(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: mksh | good\n")
+                + self.PKG.format(n="good", v="1.0", extra="")
+                + self.PKG.format(n="app2", v="1.0",
+                                  extra="Depends: sh (>= 1.0)\n")
+                + self.PKG.format(n="app3", v="1.0",
+                                  extra="Depends: sh\n"))
+        manifest, report = self.run_converter(
+            text, "--seed", "app", "--seed", "app2", "--seed", "app3")
+        self.assertFalse(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], ["good"])
+        self.assertTrue(manifest["app2"]["broken"])
+        self.assertFalse(manifest["app3"]["broken"])
+        self.assertIn("sh", report["virtual"])
+        self.assertEqual(report["version_violations"], [])
+        missing = [m for m in report["missing_dependencies"]
+                   if m["package"] == "app2"]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]["dependency"], "sh")
+        self.assertIn("restricción", missing[0]["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

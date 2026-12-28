@@ -144,6 +144,9 @@ def cmpv(a, b):
 def satisfies(ver, op, wanted):
     if not op or not wanted:
         return True
+    if ver is None or ver == "":
+        # Una capacidad sin versión declarada no satisface una restricción.
+        return False
     c = cmpv(ver, wanted)
     return {
         "<<": c < 0, "<": c <= 0, "<=": c <= 0, "=": c == 0,
@@ -207,8 +210,14 @@ def entry_of(path, name=None, ver=None):
     e.provides = {}
     for group in field(path, "provides"):
         for n, _o, v in group:
-            e.provides[n] = v
+            if n not in e.provides:
+                e.provides[n] = v
     e.depends = field(path, "depends") + field(path, "pre-depends")
+    # Dependencias de build: metadatos separados, nunca forman parte del
+    # grafo de runtime ni de sus ciclos.
+    e.build_depends = (
+        field(path, "build-depends") + field(path, "build-depends-indep")
+        + field(path, "build-depends-arch") + field(path, "makedepends"))
     e.conflicts = field(path, "conflicts") + field(path, "breaks")
     return e
 
@@ -306,7 +315,7 @@ def verify(args):
         for e in universe:
             if e.name == depname:
                 yield e, e.version
-            elif depname in e.provides:
+            if depname in e.provides:
                 yield e, e.provides[depname]
 
     def alt_satisfied(dep, op, ver):
@@ -582,9 +591,14 @@ def meta_arch(path):
 
 
 def entry_has_provide(e, dep, op=None, ver=None):
-    """¿La entrada provee ``dep`` satisfaciendo (op, ver)?"""
-    if e.name == dep:
-        return satisfies(e.version, op, ver)
+    """¿La entrada provee ``dep`` satisfaciendo (op, ver)?
+
+    Se comprueban tanto el nombre propio como ``Provides``: un paquete con
+    nombre literal que no satisface la versión todavía puede satisfacerla
+    mediante una capacidad versionada declarada en ``Provides``.
+    """
+    if e.name == dep and satisfies(e.version, op, ver):
+        return True
     if dep in e.provides:
         pv = e.provides[dep]
         if pv is None or pv == "":
@@ -604,9 +618,8 @@ def select_group_satisfied(group, selected_entries):
 def conflict_pair(owner, target):
     for group in owner.conflicts:
         for d, o, v in group:
-            if target.name == d or d in target.provides:
-                if entry_has_provide(target, d, o, v):
-                    return True
+            if entry_has_provide(target, d, o, v):
+                return True
     return False
 
 
@@ -854,19 +867,31 @@ def plan_closure(args):
                 return True
         return False
 
+    all_alt_entries = [e for ents in alt_by_name.values() for e in ents]
+
     def options_for_group(group, selected, exclude_name=None):
+        """Todos los candidatos que satisfacen alguna alternativa del grupo.
+
+        Busca por capacidad (nombre propio o ``Provides``) en todo el
+        universo de candidatos, no solo en entradas cuyo nombre coincide con
+        la dependencia; así un proveedor virtual puede seleccionarse.
+        """
         opts = []
         for dep, op, ver in group:
-            for e in alt_by_name.get(dep, []) + ([fixed[dep]]
-                                                if dep in fixed else []):
+            for e in all_alt_entries + list(fixed.values()):
                 if exclude_name and e.name == exclude_name:
                     continue
                 if entry_has_provide(e, dep, op, ver):
                     opts.append(e)
-        # Preferir: no fijo no aplica aquí, mayor versión, menor path.
         uniq = {e.path: e for e in opts}
+
         def rank(e):
-            return (0 if e.name in fixed else 1, e.path)
+            # Preferir el proveedor ya fijado/seleccionado, luego el que ya
+            # está en selected, y por último orden determinista por nombre
+            # y path (versión mayor ya viene acotada por la restricción).
+            return (0 if e.name in fixed else 1,
+                    0 if e in selected else 1,
+                    e.name, e.path)
         return sorted(uniq.values(), key=rank)
 
     last_errors = []
@@ -883,33 +908,31 @@ def plan_closure(args):
             for group in e.depends:
                 if select_group_satisfied(group, sel_entries):
                     continue
-                # Buscar un proveedor alternativo que satisfaga el grupo.
+                # Buscar un proveedor alternativo completo que satisfaga el
+                # grupo (nombre propio o Provides versionado).
                 target_e = None
                 replace_fixed = None
-                for dep, op, ver in group:
-                    for cand in alt_by_name.get(dep, []):
-                        if not entry_has_provide(cand, dep, op, ver):
+                for cand in options_for_group(group, sel_entries):
+                    if any((conflict_pair(cand, x) or conflict_pair(x, cand))
+                           for x in sel_entries
+                           if x.name != cand.name and x.path != cand.path):
+                        continue
+                    if cand.path in (x.path for x in sel_entries):
+                        continue
+                    if cand.name in fixed:
+                        old = fixed[cand.name]
+                        if old.path == cand.path:
                             continue
-                        if any((conflict_pair(cand, x)
-                                or conflict_pair(x, cand))
-                               for x in sel_entries
-                               if x.name != cand.name):
+                        # Un paquete explícito no se cambia en silencio; una
+                        # dependencia automática solo puede subir en el mismo
+                        # canal/ABI (nunca downgrade).
+                        if old.explicit or old.channel != cand.channel \
+                                or cmpv(cand.version, old.version) <= 0:
                             continue
-                        if dep in fixed:
-                            old = fixed[dep]
-                            if old.path == cand.path:
-                                continue
-                            # Un paquete explícito no se cambia en silencio;
-                            # una dependencia automática solo puede subir en
-                            # el mismo canal/ABI (nunca downgrade).
-                            if old.explicit or old.channel != cand.channel \
-                                    or cmpv(cand.version, old.version) <= 0:
-                                continue
-                            replace_fixed = (dep, old, cand)
-                        else:
-                            target_e = cand
-                        break
-                    if target_e is not None or replace_fixed is not None:
+                        replace_fixed = (cand.name, old, cand)
+                    else:
+                        target_e = cand
+                    if replace_fixed is not None or target_e is not None:
                         break
                 if replace_fixed is not None:
                     dep_name, old, cand = replace_fixed
@@ -1024,6 +1047,75 @@ def plan_closure(args):
         last_errors = round_errors
         break
 
+    # Validación final de consistencia: el cierre seleccionado debe satisfacer
+    # todas las dependencias (incluidos proveedores virtuales) y no contener
+    # conflictos declarados.
+    final_selected = dict(fixed)
+    for name, e in choices.items():
+        if name not in fixed:
+            final_selected[name] = e
+    final_entries = list(final_selected.values())
+    final_errors = []
+    for e in sorted(final_entries, key=lambda x: (x.name, x.path)):
+        for group in e.depends:
+            if not select_group_satisfied(group, final_entries):
+                deps = ", ".join(f"{d} ({o or ''} {v or ''})".strip()
+                                 for d, o, v in group)
+                final_errors.append(
+                    f"consistencia final: {e.name} {e.version} requiere {deps}")
+        for group in e.conflicts:
+            for target in final_entries:
+                if target.path == e.path:
+                    continue
+                for dep, op, ver in group:
+                    if entry_has_provide(target, dep, op, ver):
+                        final_errors.append(
+                            f"consistencia final: conflicto {e.name} -> "
+                            f"{target.name} {target.version}")
+    # Ciclos de runtime (las dependencias de build no participan).
+    dep_names = {}
+    for e in final_entries:
+        targets = []
+        for group in e.depends:
+            for target in final_entries:
+                if target.path == e.path:
+                    continue
+                if any(entry_has_provide(target, d, o, v)
+                       for d, o, v in group):
+                    if target.name not in targets:
+                        targets.append(target.name)
+        dep_names[e.name] = targets
+    color = {name: 0 for name in dep_names}
+    stack = []
+    runtime_cycles = []
+
+    def visit_cycle(node):
+        color[node] = 1
+        stack.append(node)
+        for nxt in dep_names.get(node, []):
+            if nxt not in color:
+                continue
+            if color[nxt] == 1:
+                idx = stack.index(nxt)
+                cyc = stack[idx:] + [nxt]
+                if cyc not in runtime_cycles:
+                    runtime_cycles.append(cyc)
+            elif color[nxt] == 0:
+                visit_cycle(nxt)
+        stack.pop()
+        color[node] = 2
+    for node in sorted(dep_names):
+        if color[node] == 0:
+            visit_cycle(node)
+    for cyc in runtime_cycles:
+        final_errors.append(
+            "ciclo de dependencias de runtime: " + " -> ".join(cyc))
+    if final_errors:
+        existing = set(errors)
+        existing.update(last_errors)
+        for err in final_errors:
+            if err not in existing:
+                last_errors.append(err)
     if last_errors:
         errors.extend(last_errors)
 

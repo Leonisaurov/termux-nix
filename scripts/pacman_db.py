@@ -16,7 +16,18 @@ Formatos cubiertos:
     pre_upgrade, post_upgrade, pre_remove, post_remove) y archivos de
     configuración declarados en ``backup``;
   - archivos alternativos ``share/pacman-alternatives/*.alt`` (sintaxis
-    ``group:name:priority:link:root`` y funciones ``alter_group_*``).
+    ``group:name:priority:link:root`` y funciones ``alter_group_*``);
+  - paquetes divididos (``%BASE%``) y campos adicionales (``build_depends``);
+  - compresión zstd (``.db``/``.pkg.tar.zst``) usando zstandard del entorno o
+    el binario ``zstd``; si ninguno está disponible falla de forma explícita;
+  - operaciones no soportadas (scripts desconocidos, operadores de versión
+    ajenos a alpm, formatos de archivo desconocidos) se reportan/fallan en
+    vez de ignorarse en silencio.
+
+Las entradas ``depends`` de una base Pacman son tokens por línea; ``a|b`` es
+un grupo OR lógico y se conserva como grupo (no se aplana a dependencias
+independientes). ``parse_dep_field`` conserva la vista plana histórica para
+campos como ``provides``/``conflicts``/``optdepends``.
 """
 from __future__ import annotations
 
@@ -141,9 +152,13 @@ def compare_versions(a: str, b: str) -> int:
     return _rpmvercmp(ra, rb)
 
 
-def version_satisfies(version: str, op: str | None, wanted: str | None) -> bool:
+def version_satisfies(version: str | None, op: str | None,
+                      wanted: str | None) -> bool:
     if not op or not wanted:
         return True
+    if version is None or version == "":
+        # Una capacidad sin versión declarada no satisface una restricción.
+        return False
     c = compare_versions(version, wanted)
     return {
         "=": c == 0,
@@ -154,8 +169,11 @@ def version_satisfies(version: str, op: str | None, wanted: str | None) -> bool:
     }.get(op, False)
 
 
-def split_dep(token: str) -> tuple[str, str | None, str | None]:
-    """Token de dependencia Pacman -> (nombre, op, versión)."""
+UNSUPPORTED_DEP_OPS = ("!=", "==", "<>", "~=", "=>", "=<")
+_NAME_RE = re.compile(r"^[A-Za-z0-9_+@.-]+$")
+
+
+def _split_dep_alt(token: str) -> tuple[str, str | None, str | None]:
     token = token.strip()
     # optdepends: "foo: descripción" (el nombre puede llevar ops, p. ej.
     # "foo>=1.0: descripción"); se descarta la descripción tras ":".
@@ -163,21 +181,65 @@ def split_dep(token: str) -> tuple[str, str | None, str | None]:
         head, _, tail = token.partition(":")
         if not tail or tail[0].isspace():
             token = head.strip()
-    token = token.split("|")[0].strip()
+    for bad_op in UNSUPPORTED_DEP_OPS:
+        if bad_op in token:
+            raise PacmanError(
+                f"operador de dependencia no soportado en {token!r}: {bad_op}")
     for op in VERSION_OPS:
         if op in token:
             name, _, ver = token.partition(op)
-            return name.strip(), op, ver.strip() or None
+            name = name.strip()
+            if not _NAME_RE.match(name):
+                raise PacmanError(
+                    f"dependencia Pacman inválida {token!r}: nombre {name!r}")
+            return name, op, ver.strip() or None
+    if not token:
+        return "", None, None
+    if not _NAME_RE.match(token):
+        raise PacmanError(f"dependencia Pacman inválida: {token!r}")
     return token, None, None
 
 
+def split_dep(token: str) -> tuple[str, str | None, str | None]:
+    """Primera alternativa de un token Pacman -> (nombre, op, versión)."""
+    return _split_dep_alt(token.strip().split("|")[0])
+
+
+def parse_dep_groups(value: str | list[str] | None) -> list[list[dict]]:
+    """Dependencias Pacman preservando grupos OR lógicos (``a|b``).
+
+    Cada línea del campo es un grupo; ``|`` separa alternativas dentro del
+    mismo grupo. Los campos de descripción de ``optdepends`` se descartan al
+    analizar cada alternativa.
+    """
+    if value is None:
+        return []
+    items = value if isinstance(value, list) else [value]
+    groups: list[list[dict]] = []
+    for raw in items:
+        line = str(raw).strip()
+        if not line:
+            continue
+        alts = []
+        for alt in line.split("|"):
+            if not alt.strip():
+                continue
+            name, op, ver = _split_dep_alt(alt)
+            if name:
+                alts.append({"name": name, "op": op, "version": ver})
+        if alts:
+            groups.append(alts)
+    return groups
+
+
 def parse_dep_field(value: str | list[str] | None) -> list[dict]:
-    """Convierte una lista de dependencias Pacman en registros con op/versión.
+    """Vista plana de dependencias Pacman en registros con op/versión.
 
     Acepta una entrada por línea (formato de ``desc``/``.PKGINFO``) con
     alternativas ``a|b`` y descripciones de ``optdepends`` (``a: texto``).
     Sin descripción, separa también tokens separados por espacios o comas,
-    como en las líneas plegadas de índices Debian.
+    como en las líneas plegadas de índices Debian. Para ``depends`` usa
+    ``parse_dep_groups`` si necesitas conservar los grupos OR.
     """
     if value is None:
         return []
@@ -195,7 +257,7 @@ def parse_dep_field(value: str | list[str] | None) -> list[dict]:
             for alt in token.split("|"):
                 if not alt.strip():
                     continue
-                name, op, ver = split_dep(alt)
+                name, op, ver = _split_dep_alt(alt)
                 if name:
                     out.append({"name": name, "op": op, "version": ver})
     return out
@@ -235,7 +297,9 @@ def parse_desc(text: str) -> dict:
         "license": many("LICENSE"),
         "groups": many("GROUPS"),
         "depends": many("DEPENDS"),
+        "depends_groups": parse_dep_groups(many("DEPENDS")),
         "makedepends": many("MAKEDEPENDS"),
+        "makedepends_groups": parse_dep_groups(many("MAKEDEPENDS")),
         "optdepends": many("OPTDEPENDS"),
         "provides": many("PROVIDES"),
         "conflicts": many("CONFLICTS"),
@@ -244,35 +308,128 @@ def parse_desc(text: str) -> dict:
     }
 
 
+def _zstd_decompress_file(path: Path) -> bytes:
+    """Descomprime un archivo zstd para alimentar tarfile.
+
+    Orden: módulo ``compression.zstd`` (Python >= 3.14 compilado con zstd),
+    ``zstandard`` del entorno, o el binario ``zstd``. Si nada está disponible
+    falla de forma explícita (no se ignora la compresión).
+    """
+    try:
+        from compression import zstd as _zstd  # type: ignore
+        return _zstd.decompress(path.read_bytes())
+    except ImportError:
+        pass
+    try:
+        import zstandard as _zstd_mod  # type: ignore
+        with _zstd_mod.ZstdDecompressor().stream_reader(path.open("rb")) as r:
+            return r.read()
+    except ImportError:
+        pass
+    if shutil.which("zstd"):
+        res = subprocess.run(["zstd", "-dc", str(path)],
+                             capture_output=True, check=False)
+        if res.returncode == 0:
+            return res.stdout
+        raise PacmanError(
+            f"zstd falló al descomprimir {path.name}: "
+            f"{res.stderr.decode('utf-8', 'replace').strip()[:200]}")
+    raise PacmanError(
+        f"{path.name}: compresión zstd no soportada en este Python "
+        f"(sin compression.zstd/zstandard ni binario zstd)")
+
+
+def _open_tar(path: Path):
+    """Abre un tar Pacman comprimido (xz/gzip/bzip2/zstd) o falla explícito."""
+    path = Path(path)
+    try:
+        return tarfile.open(path, "r:*")
+    except tarfile.ReadError as exc:
+        # tarfile sin zstd deja ReadError; detectar por magia zstd o extensión.
+        head = path.read_bytes()[:4]
+        if head == b"\x28\xb5\x2f\xfd" or path.name.endswith(".zst"):
+            import io as _io
+            data = _zstd_decompress_file(path)
+            try:
+                return tarfile.open(fileobj=_io.BytesIO(data), mode="r:")
+            except tarfile.TarError as exc2:
+                raise PacmanError(
+                    f"archivo zstd inválido {path.name}: {exc2}") from exc2
+        raise PacmanError(f"archivo tar Pacman ilegible {path.name}: {exc}") from exc
+
+
+def _tar_member_base_identity(member_name: str) -> str:
+    """Devuelve el nombre de directorio ``<name>-<ver>`` de un miembro .db."""
+    parts = member_name.rstrip("/").split("/")
+    return parts[-2] if len(parts) >= 2 else ""
+
+
 def load_db(path: Path) -> dict[str, dict]:
-    """Lee un ``.db`` Pacman y devuelve nombre -> registro normalizado."""
+    """Lee un ``.db`` Pacman y devuelve nombre -> registro normalizado.
+
+    En un ``.db`` estándar cada paquete tiene ``<name>-<ver>/desc`` y
+    ``<name>-<ver>/depends``; se indexan por directorio para no mezclar
+    registros de paquetes distintos y se unen ambos ficheros. Se conserva la
+    versión mayor por nombre y los campos ``base``/``makedepends`` (paquetes
+    divididos).
+    """
     result: dict[str, dict] = {}
-    with tarfile.open(path, "r:*") as tf:
+    by_dir: dict[str, dict] = {}
+    tf = _open_tar(path)
+    try:
         for member in tf.getmembers():
             base = member.name.rstrip("/").split("/")[-1]
             if base not in ("desc", "depends") or not member.isfile():
                 continue
+            dirname = _tar_member_base_identity(member.name) or member.name
             fh = tf.extractfile(member)
             if fh is None:
                 continue
             text = fh.read().decode("utf-8", "replace")
-            d = parse_desc(text)
-            if not d["name"]:
+            d = by_dir.setdefault(dirname, {})
+            parsed = parse_desc(text)
+            if base == "desc":
+                # desc es la fuente de identidad; depends puede haber llegado
+                # antes y se conserva.
+                prev_depends = d.get("depends") or []
+                prev_groups = d.get("depends_groups") or []
+                for key in ("name", "version", "base", "desc", "url", "arch",
+                            "filename", "sha256", "md5sum", "csize", "isize",
+                            "packager", "builddate", "pgpsig", "license",
+                            "groups", "raw_fields"):
+                    if parsed.get(key) not in (None, "", [], {}):
+                        d[key] = parsed[key]
+                d["depends"] = list(dict.fromkeys(
+                    list(prev_depends) + list(parsed.get("depends") or [])))
+                d["depends_groups"] = prev_groups + [
+                    g for g in parsed.get("depends_groups") or []
+                    if g not in prev_groups]
+                for key in ("makedepends", "optdepends", "provides",
+                            "conflicts", "replaces"):
+                    if parsed.get(key):
+                        d[key] = list(dict.fromkeys(
+                            list(d.get(key) or []) + list(parsed[key])))
+            else:
+                for key in ("depends", "makedepends", "optdepends", "provides",
+                            "conflicts", "replaces"):
+                    if parsed.get(key):
+                        d[key] = list(dict.fromkeys(
+                            list(d.get(key) or []) + list(parsed[key])))
+        for d in by_dir.values():
+            if not d.get("name"):
                 continue
-            # En .db estándar, desc y depends pueden estar separados; unir.
-            if base == "depends":
-                extra = parse_desc("%DEPENDS%\n" + text.split("%DESC%")[0])
-                for key in ("depends", "optdepends", "provides", "conflicts",
-                            "replaces"):
-                    if extra.get(key):
-                        d.setdefault(key, [])
-                        d[key] = list(dict.fromkeys(d.get(key, []) + extra[key]))
+            d.setdefault("depends", [])
+            d.setdefault("makedepends", [])
+            d["depends_groups"] = parse_dep_groups(d.get("depends") or [])
+            d["makedepends_groups"] = parse_dep_groups(
+                d.get("makedepends") or [])
             d["id"] = f"{d['name']}-{d['version']}"
             old = result.get(d["name"])
             if old is None or compare_versions(d["version"], old["version"]) > 0:
                 result[d["name"]] = d
+    finally:
+        tf.close()
     return result
-
 
 def _parse_pkginfo(text: str) -> dict:
     scalar: dict[str, str] = {}
@@ -292,15 +449,21 @@ def _parse_pkginfo(text: str) -> dict:
     return {"scalar": scalar, "multi": multi}
 
 
-def _parse_install_script(text: str) -> dict[str, str]:
-    """Extrae funciones shell ``func() { ... }`` de un ``.INSTALL`` Pacman."""
+def parse_install_script(text: str) -> dict:
+    """Extrae funciones shell de ``.INSTALL`` y lista operaciones no soportadas.
+
+    Devuelve ``{"scripts": {hook: body}, "unsupported": [...]}``. Las
+    funciones oficiales de mantenimiento se conservan; cualquier otra función
+    u operación fuera del contrato Pacman se registra en ``unsupported`` en
+    vez de ignorarse en silencio.
+    """
     scripts: dict[str, str] = {}
+    unsupported: list[dict] = []
     pattern = re.compile(
         r"(?m)^\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*\)\s*\{")
+    lines = text.splitlines()
     for m in pattern.finditer(text):
         name = m.group(1)
-        if name not in MAINT_SCRIPTS:
-            continue
         depth = 1
         i = m.end()
         while i < len(text) and depth:
@@ -309,8 +472,40 @@ def _parse_install_script(text: str) -> dict[str, str]:
             elif text[i] == "}":
                 depth -= 1
             i += 1
-        scripts[name] = text[m.end():i - 1].strip()
-    return scripts
+        line_no = text[:m.start()].count("\n") + 1
+        body = text[m.end():i - 1].strip()
+        if name in MAINT_SCRIPTS:
+            scripts[name] = body
+        else:
+            unsupported.append({
+                "kind": "install-script-function",
+                "name": name,
+                "line": line_no,
+                "reason": "función de .INSTALL no soportada por el adaptador",
+            })
+    # Llamadas/órdenes shell que el adaptador no puede ejecutar de forma
+    # portable (solo se reportan; no se ejecuta nada).
+    for idx, line in enumerate(lines, 1):
+        stripped = line.strip()
+        if stripped.startswith("#") or not stripped:
+            continue
+        for forbidden, reason in (
+            ("systemctl", "systemd no existe en Termux/Android"),
+            ("ldconfig", "ldconfig no se ejecuta en el adaptador"),
+        ):
+            if re.search(r"\b" + re.escape(forbidden) + r"\b", stripped):
+                unsupported.append({
+                    "kind": "install-script-command",
+                    "name": forbidden,
+                    "line": idx,
+                    "reason": reason,
+                })
+    return {"scripts": scripts, "unsupported": unsupported}
+
+
+def _parse_install_script(text: str) -> dict[str, str]:
+    """Compatibilidad: solo el mapa de scripts de mantenimiento conocidos."""
+    return parse_install_script(text)["scripts"]
 
 
 def parse_alt_file(text: str) -> list[dict]:
@@ -344,7 +539,8 @@ def parse_pkg_archive(path: Path) -> dict:
     permisos del payload.
     """
     path = Path(path)
-    with tarfile.open(path, "r:*") as tf:
+    tf = _open_tar(path)
+    try:
         members = tf.getmembers()
         by_name = {_tar_member_name(m.name): m for m in members}
         pkginfo = {}
@@ -380,33 +576,67 @@ def parse_pkg_archive(path: Path) -> dict:
                 "size": int(m.size),
                 "link": m.linkname if (m.issym() or m.islnk()) else "",
             })
-        scripts = _parse_install_script(install)
+        parsed_install = parse_install_script(install)
+        scripts = parsed_install["scripts"]
+        unsupported = list(parsed_install["unsupported"])
+        if not install and ".INSTALL" in by_name:
+            unsupported.append({
+                "kind": "install-script-empty",
+                "name": ".INSTALL",
+                "line": 0,
+                "reason": ".INSTALL vacío o ilegible",
+            })
+        # Archivos especiales/metadatos que el adaptador no sabe procesar.
+        for m in members:
+            name = _tar_member_name(m.name)
+            if name in (".PKGINFO", ".INSTALL", ".MTREE", ".BUILDINFO",
+                        ".CHANGELOG") or name.endswith(".sig"):
+                continue
+            if name.endswith((".install", ".hook")) or name.startswith("usr/share/libalpm/"):
+                unsupported.append({
+                    "kind": "package-operation-file",
+                    "name": name,
+                    "line": 0,
+                    "reason": "archivo de operación/gancho no soportado",
+                })
         clean_alts = [a for a in alternatives if "_file" not in a]
         raw_alts = [a for a in alternatives if "_file" in a]
         scalar = pkginfo.get("scalar", {})
         multi = pkginfo.get("multi", {})
+        depends_groups = parse_dep_groups(multi.get("depend") or [])
+        makedepends_groups = parse_dep_groups(multi.get("makedepend") or [])
         return {
             "name": scalar.get("pkgname", ""),
             "version": scalar.get("pkgver", ""),
+            "base": multi.get("pkgbase", [""])[0] if multi.get("pkgbase") else "",
+            "split_package": bool(
+                multi.get("pkgbase")
+                and multi["pkgbase"][0]
+                and multi["pkgbase"][0] != scalar.get("pkgname", "")),
             "desc": scalar.get("pkgdesc", ""),
             "url": scalar.get("url", ""),
             "arch": scalar.get("arch", ""),
             "packager": scalar.get("packager", ""),
             "builddate": scalar.get("builddate", ""),
             "depends": parse_dep_field(multi.get("depend") or []),
+            "depends_groups": depends_groups,
+            "build_depends": parse_dep_field(multi.get("makedepend") or []),
+            "build_depends_groups": makedepends_groups,
             "optdepends": parse_dep_field(multi.get("optdepend") or []),
             "provides": parse_dep_field(multi.get("provides") or []),
             "conflicts": parse_dep_field(multi.get("conflict") or []),
             "replaces": parse_dep_field(multi.get("replaces") or []),
-            "backup": multi.get("backup") or [],
             "conffiles": multi.get("backup") or [],
             "scripts": scripts,
+            "unsupported_operations": unsupported,
             "alternatives": clean_alts,
             "alternative_files": raw_alts,
             "files": files,
             "license": multi.get("license") or [],
             "groups": multi.get("group") or [],
         }
+    finally:
+        tf.close()
 
 
 def verify_detached_signature(data_path: Path, sig_path: Path,
@@ -443,14 +673,29 @@ def verify_detached_signature(data_path: Path, sig_path: Path,
              str(sig_path), str(data_path)],
             capture_output=True, text=True, env=env)
         valid = ""
+        primary = ""
         for line in res.stdout.splitlines():
             if line.startswith("[GNUPG:] VALIDSIG "):
-                valid = line.split()[2]
+                fields = line.split()
+                valid = fields[2] if len(fields) > 2 else ""
+                # El fingerprint primario aparece al final si firmó una
+                # subclave; si no, el propio firmante es la primaria.
+                primary = fields[11] if len(fields) > 11 else valid
                 break
-        if res.returncode != 0 or valid != expected_fpr:
+        if res.returncode != 0 or not valid:
             raise PacmanError(
                 f"firma Pacman inválida para {data_path.name}: "
                 f"{(res.stderr or res.stdout).strip()[:300]}")
+        if valid != expected_fpr and primary != expected_fpr:
+            raise PacmanError(
+                f"firma Pacman de {data_path.name} hecha por {valid} "
+                f"(primaria {primary or 'desconocida'}), esperado {expected_fpr}")
+        # La confianza sigue fijada a la primaria configurada; una subclave
+        # solo se acepta si gpg confirma que pertenece a esa primaria.
+        if primary and primary != expected_fpr:
+            raise PacmanError(
+                f"firma Pacman de {data_path.name} con primaria {primary}, "
+                f"esperado {expected_fpr}")
         return valid
 
 
@@ -474,6 +719,33 @@ def normalize_record(rec: dict, source: str, arch: str,
     """Convierte un registro de ``.db`` Pacman al modelo común del resolvedor."""
     filename = rec.get("filename") or f"{rec['name']}-{rec['version']}-{rec['arch']}.pkg.tar.xz"
     url = (base_url.rstrip("/") + "/" + arch + "/" + filename) if base_url else filename
+    depends_groups = (
+        rec.get("depends_groups") if isinstance(rec.get("depends_groups"),
+                                                list) else None)
+    if depends_groups is None:
+        raw_dep = rec.get("depends")
+        if isinstance(raw_dep, list) and raw_dep and isinstance(raw_dep[0],
+                                                               dict):
+            # Lista ya normalizada de parse_dep_field: cada dict es un token;
+            # se agrupan por nombre repetido no es posible; conservar como
+            # grupos unitarios y aplanar para compatibilidad.
+            depends_groups = [[d] for d in raw_dep if isinstance(d, dict)]
+            depends_flat = list(raw_dep)
+        else:
+            depends_groups = parse_dep_groups(raw_dep)
+            depends_flat = parse_dep_field(raw_dep)
+    else:
+        depends_groups = [
+            [d for d in (g if isinstance(g, list) else [g])
+             if isinstance(d, dict)]
+            for g in depends_groups
+        ]
+        depends_groups = [g for g in depends_groups if g]
+        depends_flat = (
+            list(rec.get("depends"))
+            if isinstance(rec.get("depends"), list)
+            and (not rec["depends"] or isinstance(rec["depends"][0], dict))
+            else [alt for group in depends_groups for alt in group])
     return {
         "name": rec["name"],
         "version": rec["version"],
@@ -481,7 +753,12 @@ def normalize_record(rec: dict, source: str, arch: str,
         "filename": filename,
         "sha256": rec.get("sha256", ""),
         "url": url,
-        "depends": parse_dep_field(rec.get("depends")),
+        "depends": depends_flat,
+        "depends_groups": depends_groups,
+        "build_depends": (
+            parse_dep_field(rec.get("makedepends"))
+            if not isinstance(rec.get("build_depends"), list)
+            else rec.get("build_depends")),
         "pre_depends": [],
         "recommends": parse_dep_field(rec.get("optdepends")),
         "provides": parse_dep_field(rec.get("provides")),

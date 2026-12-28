@@ -119,9 +119,13 @@ def compare_versions(a: str, b: str) -> int:
     return c if c else _verrevcmp(ra, rb)
 
 
-def version_satisfies(version: str, op: str | None, wanted: str | None) -> bool:
+def version_satisfies(version: str | None, op: str | None,
+                      wanted: str | None) -> bool:
     if not op or not wanted:
         return True
+    if version is None or version == "":
+        # Una capacidad sin versión declarada no satisface una restricción.
+        return False
     c = compare_versions(version, wanted)
     # dpkg: '<' y '>' a secas son obsoletos y equivalen a '<=' y '>='.
     return {
@@ -258,19 +262,37 @@ def main() -> int:
     selected: dict[str, dict] = {}
     unresolved: list[str] = []
     virtual: set[str] = set()
+    missing_dependencies: list[dict] = []
     queued: set[str] = set()
     queue = list(by_name) if args.all else list(args.seed)
     queued.update(queue)
+
+    def enqueue(cand: str) -> None:
+        if cand and cand in by_name and cand not in selected and cand not in queued:
+            queued.add(cand)
+            queue.append(cand)
+
+    def satisfying_providers(dep: str, op: str | None,
+                             ver: str | None) -> list[str]:
+        out = []
+        for provider, pver in provides.get(dep, []):
+            if provider not in by_name:
+                continue
+            if version_satisfies(pver, op, ver):
+                out.append(provider)
+        return out
+
     while queue:
         name = queue.pop(0)
         if name in selected:
             continue
         pkg = by_name.get(name)
-        if pkg is None and name in provides:
-            for provider, _pv in provides[name]:
-                if provider in by_name:
-                    pkg = by_name[provider]
-                    break
+        if pkg is None:
+            # Un proveedor virtual se resuelve por capacidad; si la versión
+            # declarada en Provides no satisface, no se selecciona a ciegas.
+            provs = satisfying_providers(name, None, None)
+            if provs:
+                pkg = by_name[provs[0]]
         if pkg is None:
             # Virtual del sistema (sh, libc, ...): no es un paquete del
             # catálogo; se registra aparte en vez de contarlo como roto.
@@ -280,26 +302,46 @@ def main() -> int:
             unresolved.append(f"{name} (arch {pkg.get('Architecture')})")
             continue
         selected[pkg["Package"]] = pkg
-        # Se encolan TODAS las alternativas de cada grupo: elegir solo la
-        # primera perdía dependencias cuando esta no estaba disponible.
+        # Se encolan todas las alternativas potencialmente válidas de cada
+        # grupo; para capacidades virtuales se prefiere un proveedor que
+        # satisfaga la restricción, sin heredar la versión del paquete.
         for field in ("Pre-Depends", "Depends"):
             for group in parse_dep_field(pkg.get(field, "")):
-                for dep, _op, _ver in group:
-                    cand = dep
-                    if cand not in by_name and cand in provides:
-                        cand = provides[cand][0][0]
-                    if cand and cand not in selected and cand not in queued:
-                        queued.add(cand)
-                        queue.append(cand)
+                for dep, op, ver in group:
+                    literal = by_name.get(dep)
+                    if literal is not None and version_satisfies(
+                            literal["Version"], op, ver):
+                        enqueue(dep)
+                        continue
+                    provs = satisfying_providers(dep, op, ver)
+                    if provs:
+                        enqueue(provs[0])
+                        continue
+                    # Sin candidato que satisfaga: encolar uno para que la
+                    # resolución registre la violación/ausencia explícita.
+                    if literal is not None:
+                        enqueue(dep)
+                    elif dep in provides:
+                        for provider, _pv in provides[dep]:
+                            if provider in by_name:
+                                enqueue(provider)
+                                break
 
     def candidates_for(dep: str) -> list[tuple[str, str | None]]:
-        """[(paquete, versión a comprobar)] para un nombre real o virtual."""
+        """[(paquete, versión a comprobar)] para un nombre real o virtual.
+
+        Un proveedor sin versión en ``Provides`` se comprueba con ``None``
+        (nunca con la versión del paquete proveedor).
+        """
+        out: list[tuple[str, str | None]] = []
+        seen: set[str] = set()
         if dep in selected:
-            return [(dep, selected[dep]["Version"])]
-        out = []
+            out.append((dep, selected[dep]["Version"]))
+            seen.add(dep)
         for provider, pver in provides.get(dep, []):
-            if provider in selected:
-                out.append((provider, pver or selected[provider]["Version"]))
+            if provider in selected and provider not in seen:
+                out.append((provider, pver))
+                seen.add(provider)
         return out
 
     # Resolución con restricciones: se prueba cada alternativa y se exige que
@@ -313,23 +355,55 @@ def main() -> int:
         # queda marcado broken y la instalación lo rechaza con la
         # violación a la vista, en vez de perder la dependencia en
         # silencio (caso real: octomap-static -> octomap (= 1.10.1)).
+        # Las alternativas fallidas no contaminan el grupo si otra cumple.
         saw_candidate = False
         first_violating = None
+        pending_violations: list[dict] = []
+        missing_in_group: list[tuple[str, str | None, str | None]] = []
         for dep, op, ver in group:
-            for cand, cand_ver in candidates_for(dep):
+            cands = candidates_for(dep)
+            if not cands:
+                missing_in_group.append((dep, op, ver))
+                continue
+            for cand, cand_ver in cands:
                 saw_candidate = True
                 if version_satisfies(cand_ver, op, ver):
                     return cand
                 if first_violating is None:
                     first_violating = cand
-                version_violations.append({
+                pending_violations.append({
                     "package": owner, "dependency": dep, "op": op,
                     "wanted": ver, "candidate": cand, "found": cand_ver,
                 })
-        if not saw_candidate:
-            virtual.update(dep for dep, _o, _v in group)
+        if saw_candidate:
+            version_violations.extend(pending_violations)
+            return first_violating
+        # Sin candidato seleccionado: distinguir un virtual del sistema
+        # (sin restricción) de una dependencia ausente o con restricción
+        # de versión que ningún virtual satisface.
+        satisfied_virtual = False
+        group_missing = []
+        for dep, op, ver in missing_in_group:
+            known = dep in by_name or dep in provides
+            if not op and not ver and not known:
+                virtual.add(dep)
+                satisfied_virtual = True
+            else:
+                item = {
+                    "package": owner, "dependency": dep, "op": op,
+                    "wanted": ver,
+                    "reason": ("virtual sin versión no satisface restricción"
+                               if (op or ver) else
+                               "dependencia ausente del catálogo"),
+                }
+                group_missing.append(item)
+                missing_dependencies.append(item)
+        # Una alternativa virtual de sistema sin restricción satisface el
+        # grupo; si no, la ausencia se refleja en el informe y el owner
+        # queda broken (sin arista inventada).
+        if satisfied_virtual:
             return None
-        return first_violating
+        return None
 
     manifest = {}
     for name, pkg in sorted(selected.items()):
@@ -365,6 +439,7 @@ def main() -> int:
             manifest[name]["recipe_version"] = args.recipe_version
 
     broken_owners = {v["package"] for v in version_violations}
+    broken_owners.update(item["package"] for item in missing_dependencies)
     for bname in broken_owners:
         if bname in manifest:
             manifest[bname]["broken"] = True
@@ -404,6 +479,7 @@ def main() -> int:
         "selected": len(manifest),
         "unresolved": sorted(set(unresolved)),
         "virtual": sorted(virtual),
+        "missing_dependencies": missing_dependencies,
         "version_violations": version_violations,
         "closure_conflicts": closure_conflicts,
         "cycles": cycles,

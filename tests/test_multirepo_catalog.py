@@ -724,5 +724,127 @@ class GuardAndDeterminismTests(unittest.TestCase):
         self.assertTrue((out / "repos" / "termux-x11" / "report.json").is_file())
 
 
+
+class ResolverSemanticsTests(unittest.TestCase):
+    """Regresiones de capacidades, alternativas, proveedores y ciclos."""
+
+    def _pkg(self, name, version="1.0-1", depends=None, provides=None,
+             build_depends=None):
+        return {
+            "name": name, "version": version, "package_arch": "x86_64",
+            "filename": f"{name}.deb", "url": f"file:///x/{name}.deb",
+            "sha256": "a" * 64, "description": "", "homepage": "",
+            "essential": False,
+            "depends_groups": depends or [],
+            "build_depends_groups": build_depends or [],
+            "provides": provides or [], "recommends": [], "conflicts": [],
+            "breaks": [], "replaces": [],
+        }
+
+    def _resolve(self, packages, providers=None, system_virtual=None):
+        repo = {
+            "id": "r", "arch": "x86_64", "format": "debian",
+            "abi": "bionic", "priority": 50, "snapshot": "snap-r",
+            "verified": True, "verification": "inrelease", "meta": {},
+            "packages": packages, "order": list(packages),
+            "providers": providers or {}, "dropped": [], "excluded": [],
+            "index_packages": len(packages),
+            "config": {"allowed_dependencies": ["r"]},
+        }
+        config = {
+            "sources": {"r": repo["config"]},
+            "system_virtual_dependencies": system_virtual or [],
+        }
+        resolver = mc.Resolver(config, {"r": repo})
+        return resolver.resolve_all(), repo
+
+    def test_grupo_or_con_alternativa_ausente_resuelve_la_sana(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[[("missing", None, None),
+                                              ("good", None, None)]]),
+            "good": self._pkg("good"),
+        }
+        result, _ = self._resolve(pkgs)
+        entry = result["manifests"]["r"]["app"]
+        self.assertFalse(entry["broken"])
+        self.assertEqual(entry["depends_qualified"], ["r/good"])
+        self.assertEqual(result["reports"]["r"]["missing_alternatives"], [])
+
+    def test_proveedor_broken_no_bloquea_proveedor_sano(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[[("virt", None, None)]]),
+            "badprov": self._pkg(
+                "badprov", depends=[[("absent-dep", None, None)]]),
+            "goodprov": self._pkg("goodprov"),
+        }
+        providers = {"virt": [("badprov", None), ("goodprov", None)]}
+        result, _ = self._resolve(pkgs, providers)
+        manifest = result["manifests"]["r"]
+        self.assertTrue(manifest["badprov"]["broken"])
+        self.assertFalse(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends_qualified"], ["r/goodprov"])
+
+    def test_provides_sin_version_no_satisface_restriccion(self):
+        pkgs = {
+            "app": self._pkg("app", depends=[[("virt", ">=", "2.0")]]),
+            "app2": self._pkg("app2", depends=[[("virt", None, None)]]),
+            "prov": self._pkg("prov", provides=[
+                {"name": "virt", "op": None, "version": None}]),
+        }
+        providers = {"virt": [("prov", None)]}
+        result, _ = self._resolve(pkgs, providers)
+        manifest = result["manifests"]["r"]
+        self.assertTrue(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["broken_reasons"],
+                         ["restricción de versión no satisfecha"])
+        viols = result["reports"]["r"]["version_violations"]
+        self.assertEqual(viols[0]["found"],
+                         "sin versión declarada en Provides")
+        self.assertFalse(manifest["app2"]["broken"])
+        self.assertEqual(manifest["app2"]["depends_qualified"], ["r/prov"])
+
+    def test_virtual_de_sistema_satisfecho_y_virtual_con_restriccion_roto(self):
+        pkgs = {
+            "ok": self._pkg("ok", depends=[[("sh", None, None)]]),
+            "bad": self._pkg("bad", depends=[[("sh", ">=", "1.0")]]),
+        }
+        result, _ = self._resolve(pkgs, system_virtual=["sh"])
+        manifest = result["manifests"]["r"]
+        self.assertFalse(manifest["ok"]["broken"])
+        self.assertEqual(manifest["ok"]["depends_qualified"], [])
+        self.assertTrue(manifest["bad"]["broken"])
+        self.assertEqual(manifest["bad"]["broken_reasons"],
+                         ["restricción de versión no satisfecha"])
+        report = result["reports"]["r"]
+        self.assertIn("sh", report["system_virtual"])
+        reasons = [u["reason"] for u in report["unresolved_groups"]
+                   if u["package"] == "bad"]
+        self.assertIn("virtual de sistema con restricción de versión", reasons)
+
+    def test_dependencias_de_build_no_contaminan_ciclos_de_runtime(self):
+        pkgs = {
+            "a": self._pkg("a", build_depends=[[("b", None, None)]]),
+            "b": self._pkg("b", build_depends=[[("a", None, None)]]),
+        }
+        result, _ = self._resolve(pkgs)
+        self.assertEqual(result["cycles"], [])
+        self.assertTrue(result["build_cycles"])
+        flat = {n for cyc in result["build_cycles"] for n in cyc}
+        self.assertEqual(flat, {"r/a", "r/b"})
+        self.assertEqual(result["manifests"]["r"]["a"]["depends_qualified"], [])
+        self.assertEqual(result["manifests"]["r"]["a"]["build_depends"],
+                         [[{"name": "b", "op": None, "version": None}]])
+
+    def test_dependencia_ausente_con_diagnostico_explicito(self):
+        pkgs = {"app": self._pkg("app", depends=[[("ghost", None, None)]])}
+        result, _ = self._resolve(pkgs)
+        entry = result["manifests"]["r"]["app"]
+        self.assertTrue(entry["broken"])
+        self.assertEqual(entry["broken_reasons"],
+                         ["dependencia ausente en repos permitidos"])
+        self.assertEqual(result["reports"]["r"]["missing_alternatives"],
+                         ["ghost"])
+
+
 if __name__ == "__main__":
     unittest.main()

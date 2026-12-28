@@ -8,6 +8,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +28,19 @@ def make_tar(path: Path, entries: dict[str, tuple[bytes, int]]) -> None:
             info.size = len(data)
             info.mode = mode
             tf.addfile(info, io.BytesIO(data))
+
+
+def compress_zstd(raw: bytes) -> bytes:
+    """Comprime con zstd del Python o binario; skip si no hay soporte."""
+    try:
+        from compression import zstd as _zstd  # type: ignore
+        return _zstd.compress(raw)
+    except ImportError:
+        if not pdb.shutil.which("zstd"):
+            raise unittest.SkipTest("sin zstd en el entorno Python/binario")
+        res = subprocess.run(["zstd", "-c"], input=raw,
+                             capture_output=True, check=True)
+        return res.stdout
 
 
 DESC = """\
@@ -261,6 +276,142 @@ editor : nano : 10 : bin/vi : /usr/bin/nano
             self.assertEqual(files["usr/bin/demo-link"]["link"], "demo")
             self.assertNotIn(".PKGINFO", files)
             self.assertNotIn(".INSTALL", files)
+
+
+
+class PacmanAdapterRegressionTests(unittest.TestCase):
+    def test_parse_dep_groups_preserva_or_y_operadores_alpm(self):
+        groups = pdb.parse_dep_groups(["libfoo>=1.0", "bar|baz=2.0"])
+        self.assertEqual(len(groups), 2)
+        self.assertEqual(groups[0][0]["name"], "libfoo")
+        self.assertEqual(groups[1][0]["name"], "bar")
+        self.assertEqual(groups[1][1]["name"], "baz")
+        self.assertEqual(groups[1][1]["op"], "=")
+        with self.assertRaises(pdb.PacmanError):
+            pdb.parse_dep_field(["foo!=1.0"])
+
+    def test_version_satisfies_requires_declared_version(self):
+        self.assertFalse(pdb.version_satisfies(None, ">=", "1.0"))
+        self.assertFalse(pdb.version_satisfies("", "=", "1.0"))
+        self.assertTrue(pdb.version_satisfies(None, None, None))
+
+    def test_load_db_depends_separado_preserva_grupos_or(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "main.db"
+            with tarfile.open(db, "w") as tf:
+                data = DESC.encode()
+                info = tarfile.TarInfo("hello-2.12.3-1/desc")
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+                dep = b"%DEPENDS%\nalpha|beta>=2.0\ngamma\n"
+                info = tarfile.TarInfo("hello-2.12.3-1/depends")
+                info.size = len(dep)
+                tf.addfile(info, io.BytesIO(dep))
+            loaded = pdb.load_db(db)
+            rec = loaded["hello"]
+            or_groups = [g for g in rec["depends_groups"]
+                         if [a["name"] for a in g] == ["alpha", "beta"]]
+            self.assertEqual(len(or_groups), 1)
+            self.assertEqual(or_groups[0][1]["op"], ">=")
+            self.assertEqual(len(rec["depends_groups"]), 5)
+            norm = pdb.normalize_record(rec, "s", "x86_64",
+                                        "https://example.test/repo")
+            or_norm = [g for g in norm["depends_groups"]
+                       if [a["name"] for a in g] == ["alpha", "beta"]]
+            self.assertEqual(len(or_norm), 1)
+            self.assertEqual(or_norm[0][1]["op"], ">=")
+
+    def test_pkg_archive_pkgbase_split_y_operaciones_no_soportadas(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = Path(tmp) / "demo-1.0-1-x86_64.pkg.tar.xz"
+            pkginfo = b"pkgname = demo\npkgbase = demo-base\npkgver = 1.0-1\narch = x86_64\n"
+            install = b"""\
+post_install() {
+  echo ok
+}
+helper() {
+  systemctl restart demo
+}
+"""
+            make_tar(pkg, {
+                ".PKGINFO": (pkginfo, 0o644),
+                ".INSTALL": (install, 0o644),
+                "usr/share/libalpm/hooks/demo.hook": (b"hook", 0o644),
+                "usr/bin/demo": (b"x", 0o755),
+            })
+            parsed = pdb.parse_pkg_archive(pkg)
+            self.assertEqual(parsed["base"], "demo-base")
+            self.assertTrue(parsed["split_package"])
+            kinds = {u["kind"] for u in parsed["unsupported_operations"]}
+            self.assertIn("install-script-function", kinds)
+            self.assertIn("install-script-command", kinds)
+            self.assertIn("package-operation-file", kinds)
+            self.assertEqual(set(parsed["scripts"]), {"post_install"})
+
+    def test_verify_detached_signature_acepta_subclave_de_primaria(self):
+        primary = "A" * 40
+        sub = "B" * 40
+        verify_line = (f"[GNUPG:] VALIDSIG {sub} 2026-01-01 1700000000 0 "
+                       f"4 0 22 8 00 {primary}\n")
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            if "--show-keys" in cmd:
+                return SimpleNamespace(
+                    returncode=0, stderr="",
+                    stdout=f"pub:u:255:22:key:1:0:\nfpr:::::::::{primary}:\n")
+            if "--import" in cmd:
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stderr="",
+                                   stdout=verify_line)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "main.db"
+            sig = Path(tmp) / "main.db.sig"
+            key = Path(tmp) / "key.pub"
+            data.write_bytes(b"x")
+            sig.write_bytes(b"y")
+            key.write_bytes(b"z")
+            with mock.patch.object(pdb.shutil, "which", return_value="/usr/bin/gpg"), \
+                    mock.patch.object(pdb.subprocess, "run", side_effect=fake_run):
+                got = pdb.verify_detached_signature(data, sig, key, primary)
+                self.assertEqual(got, sub)
+                bad_primary = "C" * 40
+                verify_line = (f"[GNUPG:] VALIDSIG {sub} 2026-01-01 1700000000 0 "
+                               f"4 0 22 8 00 {bad_primary}\n")
+                with self.assertRaises(pdb.PacmanError):
+                    pdb.verify_detached_signature(data, sig, key, primary)
+
+    def test_zstd_db_se_lee_o_falla_explicito(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            data = DESC.encode()
+            info = tarfile.TarInfo("hello-2.12.3-1/desc")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "main.db"
+            db.write_bytes(compress_zstd(buf.getvalue()))
+            loaded = pdb.load_db(db)
+            self.assertEqual(loaded["hello"]["version"], "2.12.3-1")
+
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tf:
+                pkginfo = b"pkgname = demo\npkgver = 1.0-1\narch = x86_64\n"
+                for name, data in ((".PKGINFO", pkginfo),
+                                   ("usr/bin/demo", b"#!/bin/sh\n")):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    info.mode = 0o755
+                    tf.addfile(info, io.BytesIO(data))
+            pkg = Path(tmp) / "demo-1.0-1-x86_64.pkg.tar.zst"
+            pkg.write_bytes(compress_zstd(buf.getvalue()))
+            parsed = pdb.parse_pkg_archive(pkg)
+            self.assertEqual(parsed["name"], "demo")
+            self.assertEqual(parsed["version"], "1.0-1")
+            self.assertEqual({f["path"] for f in parsed["files"]},
+                             {"usr/bin/demo"})
 
 
 if __name__ == "__main__":

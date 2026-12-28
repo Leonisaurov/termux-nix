@@ -14,6 +14,14 @@ spec.loader.exec_module(pc)
 
 
 class PacmanCompareTests(unittest.TestCase):
+    def test_source_summary_reports_index_package_count(self):
+        summary = pc._source_summary({
+            "format": "debian", "snapshot": "snap", "meta": {},
+            "packages": {"one": {}, "two": {}}, "verified": True,
+        })
+        self.assertEqual(summary["package_count"], 2)
+        self.assertTrue(summary["verified"])
+
     def test_normaliza_epoch_y_release_de_empaquetado(self):
         self.assertEqual(pc.normalize_apt_version("2:1.11-2-0"), "1.11-2")
         self.assertEqual(pc.normalize_pacman_version("1:2.3.4-5.1"), "2.3.4")
