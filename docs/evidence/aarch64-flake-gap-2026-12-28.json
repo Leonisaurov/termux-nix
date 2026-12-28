@@ -766,6 +766,12 @@
       "observed": "gen-flake report skipped all four as output mismatch; row[1] held the version (e.g. 710) while gen-flake expects row[1] to equal the reconstructed output path.",
       "source_contract": "scripts/gen-flake.py load_catalog stores (parts[1], parts[2]) and snapshot/reuse generation compares row[1] with outPath; therefore staging catalog TSV must be name, version, outPath."
     },
+    "negative_control_mapping_run": {
+      "correction": "pcre2_base=${pcre2##*/}; hash=${pcre2_base%%-*}; rm -f \"$missing/$hash.narinfo\"",
+      "failure": "negative test reported missing pcre2 unexpectedly imported because rm targeted a path-derived string rather than <store-hash>.narinfo",
+      "head_sha": "9b266cfe2017b8e2d41c5de6ff000389a94409ec",
+      "id": 52246920296
+    },
     "positive_empty_store_run": {
       "artifact_id": 18031040245,
       "artifact_zip_sha256": "967eb1f0e320223db2970d20f90c7180b6a95389e35288b45927c1caa97465d6",
@@ -805,7 +811,7 @@
     },
     "workflow_change": {
       "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
-      "ci_status": "Run 52246796830 passed current signed-source validation, built/signature-verified all four packages from that signed index, imported all four into the cleared logical Termux store, and passed flake evaluation, nix build, and recursive path-info. Its negative-control command used a malformed double-prefixed path; current commit fixes it to test the real pcre2 store path against a cache missing only the pcre2 narinfo. One final CI run is pending.",
+      "ci_status": "Run 52246796830 passed the positive signed four-path empty-store import, evaluation and realization, but its negative test used a malformed prefixed path. Run 52246920296 repeated the positive pass; the missing-narinfo assertion accidentally removed an absolute-path-derived filename, so Nix still found pcre2. Current commit derives the hash from the store-path basename and removes the exact narinfo; one final run pending.",
       "file": ".github/workflows/bat-aarch64-qual.yml",
       "local_checks": [
         "workflow YAML parsed and all run blocks passed bash -n",

@@ -127,7 +127,8 @@ jobs:
           cp -a "$out/cache" "$missing"
           chmod u+w "$missing"
           pcre2=$(awk -F '\t' '$1=="pcre2"{print $3}' "$out/expected-paths.tsv")
-          hash=${pcre2%%-*}
+          pcre2_base=${pcre2##*/}
+          hash=${pcre2_base%%-*}
           rm -f "$missing/$hash.narinfo"
           if nix copy --from "file://$missing" \
               "$pcre2"; then
