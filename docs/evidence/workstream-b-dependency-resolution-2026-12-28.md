@@ -145,8 +145,43 @@ Docker/QEMU/MicroVM/emulator or physical device.
 
 ## 9. CI qualification runs
 
-Pending push/CI execution; update this section with exact run IDs per
-architecture.
+GitHub Actions runs on branch `fix/audit-repository-dependency-resolution`
+(no release/Pages/snapshot/tag publication was triggered):
+
+- Baseline implementation commit `b7f2099`:
+  - `lint` push **52395132725**: success (8m-class job; unit tests + ShellCheck).
+  - `catalog` push **52395133072**: success, validation-only (`allow_catalog_build=false`,
+    `catalog_action=check`; no catalog build/release job).
+  - `flake-eval` push **52395132809**: success; matrix `x86_64` and `aarch64`
+    both success.
+  - `m22-pacman` workflow_dispatch **52395142199**: **failure**, both arches,
+    caught real TUR metadata `Provides: mesa<22.3.3-2` being over-rejected by
+    the new operator check (root cause fixed in `4c4195d`, regression test
+    added).
+- Corrected code commit `4c4195d` (`fix(pacman): accept alpm comparators in
+  Provides metadata`):
+  - `lint` push **52395452858**: success (9m26s), Unit tests + ShellCheck.
+  - `lint` pull_request (PR #8) **52395463009**: success (8m12s).
+  - `m22-pacman` workflow_dispatch **52395465819**: success for both
+    architectures, all 10 fetched signed sources verified:
+    - `x86_64`: 20s; sources verified counts include `termux-main=3068`,
+      `termux-pacman-main=3063`, `termux-pacman-tur=436`,
+      `termux-tur=690`, `termux-glibc=414`, `termux-pacman-glibc=409`,
+      `termux-x11=1209`, `termux-pacman-x11=1201`, `termux-root=99`,
+      `termux-pacman-root=98`; `union.apt_only=154`, `pacman_only=0`,
+      selective import selected 0 (no new missing packages).
+    - `aarch64`: 14s; `termux-main=3073`,
+      `termux-pacman-main=3068`, `termux-pacman-tur=436`,
+      `termux-tur=697`, `termux-glibc=415`, `termux-pacman-glibc=410`,
+      `termux-x11=1215`, `termux-pacman-x11=1207`, `termux-root=99`,
+      `termux-pacman-root=98`; `union.apt_only=153`, `pacman_only=0`,
+      selective import selected 0.
+  - Evidence artifacts uploaded by run `52395465819`:
+    `m22-pacman-x86_64-52395465819` and `m22-pacman-aarch64-52395465819`
+    (`compare-*.json`, `import-missing-*.json`, `summary-*.json`).
+- The docs-only evidence update after `4c4195d` is validated by the normal
+  `lint` push/pull_request workflow on the final PR head; no code path changes
+  are introduced by that docs commit.
 
 ## 10. Identity, canonical contract and D/F coordination
 
@@ -170,7 +205,16 @@ architecture.
   intentionally out of scope and remains with D/F and public release owners.
   The physical device was not used for this workstream (not needed for
   repository/resolver behavior; no Android/SELinux claims made).
-- PR: pending branch push; URL and merge readiness recorded below.
-- Public invariants: `main`, `v0.4.2-m22`, Releases, Pages, cache/snapshots and
-  tags unchanged; no public release or snapshot was replaced; no branch was
-  deleted or rewritten; no `termuxpkgs` pin mismatch was hidden.
+- PR: https://github.com/Leonisaurov/termux-nix/pull/8 (base `main`, head
+  `fix/audit-repository-dependency-resolution`, state OPEN). Merge readiness:
+  code commit `4c4195d` has green `lint` (push + PR), `m22-pacman`
+  (x86_64/aarch64), `flake-eval` (x86_64/aarch64), and validation-only
+  `catalog`; only the docs-only evidence commit following it remains to be
+  covered by the automatic PR lint check. No blocking code failure remains.
+- Public invariants: remote `main` remains at
+  `071dcca5b8df755ff1d1cbbe398d38aca4c5e46e`; `v0.4.2-m22`, Releases, Pages,
+  cache/snapshots and tags were not modified; no public release or snapshot
+  was replaced; no branch was deleted or rewritten; no `termuxpkgs` pin
+  mismatch was hidden. One earlier Workstream B `m22-pacman` run on superseded
+  commit `b7f2099` failed due to real TUR `Provides` metadata and was fixed in
+  `4c4195d`; it did not publish anything.
