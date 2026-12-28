@@ -7,6 +7,33 @@
     "signature_status": "detached signature not present in fetched release assets; do not treat state as independently signature-verified"
   },
   "date": "2026-12-28",
+  "empty_store_import_followup": {
+    "constraints": [
+      "No production signing key or publication used.",
+      "Artifact was downloaded via GitHub connector and ZIP SHA-256 recorded.",
+      "No ARM64 runtime test was available."
+    ],
+    "current_index_drift_run": {
+      "id": 52244673560,
+      "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
+      "result": "workflow refused stale pinned input; no rebuild",
+      "snapshot": "0b68c876a4b2d4cb1c1317e2be2dc3dd66b2507b761ca7c8dbed8edbd2f9e70e"
+    },
+    "latest_import_eval_run": {
+      "blocked": "pcre2 did not become valid in the empty local store; evaluation/realization was not reached",
+      "head_sha": "2216a7dd52b554980a2bd9bb33e256cdea4c7037",
+      "id": 52245525528,
+      "result": "failure",
+      "verified": [
+        "source artifact download",
+        "staging flake generation",
+        "temporary-cache signatures for bat/less/ncurses"
+      ]
+    },
+    "source_artifact_id": 18020287948,
+    "source_artifact_zip_sha256": "f64858d2a6e55eb33eb276b7a53f66fc7dadc12673edaf334d31c5718af2c4e9",
+    "source_canary_run": 52221695355
+  },
   "generator_attempt": {
     "command_mode": "gen-flake.py metadata-only with reuse flake and catalog-done checkpoint",
     "packages": 2501,
