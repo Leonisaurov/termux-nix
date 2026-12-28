@@ -15,6 +15,8 @@ on:
   push:
     paths:
       - 'scripts/gen-flake.py'
+      - 'scripts/resolve-snapshot-asset.py'
+      - 'tests/test_snapshot_asset_resolution.py'
       - 'scripts/termux-apt-to-nix.py'
       - 'scripts/classify-autonomy.py'
       - 'scripts/s2-adapt.py'
@@ -188,10 +190,23 @@ jobs:
             -in "$RUNNER_TEMP/snapshot.json" -sigfile "$RUNNER_TEMP/snapshot.json.sig" >/dev/null
           SNAPSHOT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["snapshot"])' \
             "$RUNNER_TEMP/snapshot.json")
-          FLAKE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/catalog-snapshots/flake-$ARCH-$SNAPSHOT.tar.gz"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" "$FLAKE_URL"
+          # El índice mutable snapshots-<arch>.json (Release catalog-snapshots)
+          # registra en cada entrada el Release de sus assets inmutables
+          # (`release`: catalog-snapshots o catalog-snapshots-2 por el tope de
+          # 1000 assets, B13/B14). La URL debe resolverse con ese release, no
+          # con un tag fijo; firma/sha256 se verifican contra snapshot.json.
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/snapshots-$ARCH.json" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/catalog-snapshots/snapshots-$ARCH.json"
+          resolved=$(python3 scripts/resolve-snapshot-asset.py \
+            --snapshots-index "$RUNNER_TEMP/snapshots-$ARCH.json" \
+            --arch "$ARCH" --snapshot "$SNAPSHOT")
+          IFS=$'\t' read -r SNAPSHOT_RELEASE FLAKE_ASSET FLAKE_SIG_ASSET \
+            <<< "$resolved"
+          FLAKE_BASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$SNAPSHOT_RELEASE"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
+            "$FLAKE_BASE_URL/$FLAKE_ASSET"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/base-flake-$ARCH.tar.gz.sig" \
-            "$FLAKE_URL.sig"
+            "$FLAKE_BASE_URL/$FLAKE_SIG_ASSET"
           openssl pkeyutl -verify -pubin -inkey keys/catalog-metadata.pub.pem -rawin \
             -in "$RUNNER_TEMP/base-flake-$ARCH.tar.gz" \
             -sigfile "$RUNNER_TEMP/base-flake-$ARCH.tar.gz.sig" >/dev/null

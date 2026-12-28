@@ -150,6 +150,7 @@ class ImpactTests(unittest.TestCase):
         casos = {
             "scripts/gen-remote-flake.py": {"flake"},
             "scripts/catalog-flake-gap.py": {"flake"},
+            "scripts/resolve-snapshot-asset.py": {"flake"},
             "scripts/s2-package.py": {"flake", "s2"},
             "scripts/s2-extra.py": {"flake", "s2"},
             "ci/flake-remote-official.sh": {"flake"},

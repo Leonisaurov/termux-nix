@@ -2,9 +2,12 @@
 # repair-runtime.sh: normaliza el árbol copiado por termux-repair y expone
 # recursos del cierre sin depender de $PREFIX mutable ni de paquetes globales.
 # Uso:
-#   repair-runtime.sh OUT CLOSURE_PATHS PARSER_DIR LUA_ROOT LUA_VERSION PRUNE_PATHS
+#   repair-runtime.sh OUT CLOSURE_PATHS PARSER_DIR LUA_ROOT LUA_VERSION PRUNE_PATHS [WRAPPER]
 # CLOSURE_PATHS y PRUNE_PATHS son listas separadas por espacios (los store
 # paths de Nix no tienen espacios). Debe ejecutarse con bash -e.
+# WRAPPER (opcional): script del wrapper donde sustituir __TERMUX_REPAIR_LIBS__
+# por los directorios lib/ existentes del cierre. Se filtra aquí, en build,
+# para no forzar outputs base durante la evaluación offline del flake.
 set -euo pipefail
 
 out=${1:?out}
@@ -13,6 +16,7 @@ parser_dir=${3:-}
 lua_root=${4:-}
 lua_ver=${5:-}
 prune_paths=${6:-}
+wrapper_path=${7:-}
 prefix=/data/data/com.termux/files/usr
 
 # El wrapper siempre exporta LD_LIBRARY_PATH="$out/lib:...": garantizar que
@@ -26,6 +30,18 @@ if [ -n "$closure_paths" ]; then
 fi
 if [ "${#deps[@]}" -gt 0 ]; then
   mapfile -t deps < <(printf '%s\n' "${deps[@]}" | LC_ALL=C sort -u)
+fi
+
+if [ -n "$wrapper_path" ] && [ -f "$wrapper_path" ]; then
+  lib_export=""
+  for dep in "${deps[@]}"; do
+    [ -d "$dep/lib" ] || continue
+    lib_export="$lib_export:$dep/lib"
+  done
+  IFS= read -r -d '' wrapper_content < "$wrapper_path" || true
+  wrapper_content=${wrapper_content//__TERMUX_REPAIR_LIBS__/$lib_export}
+  printf '%s' "$wrapper_content" > "$wrapper_path"
+  chmod 0755 "$wrapper_path"
 fi
 
 is_under() { # path root

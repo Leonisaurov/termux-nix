@@ -273,8 +273,12 @@ justificadas (sin builds); cambios del conversor también reevalúan;
 docs/tests/workflows salen con `has_flake_eval=false` y el job se salta. En
 manual, `arch` fija la matriz.
 La matriz del job es `fromJSON(needs.plan.outputs.matrix)`. Instala
-Nix 2.36 oficial con el store lógico de Termux, genera el flake desde el
-índice APT verificado y el `catalog.tsv` publicado, y ejecuta
+Nix 2.36 oficial con el store lógico de Termux, verifica `snapshot.json`
+firmado de Pages, resuelve con `scripts/resolve-snapshot-asset.py` el Release
+que registra `snapshots-<arch>.json` para el snapshot (`catalog-snapshots` o
+`catalog-snapshots-2`, B13/B14), descarga el flake tarball y `catalog.tsv`
+verificando firma y sha256 contra el snapshot firmado, genera el flake con
+`--reuse-flake-tar`, y ejecuta
 `ci/flake-eval.sh`: `nix flake show`, `nix search termux hello` (sin `.deb`
 ni materializar el catálogo), `nix eval` de metadatos, `nix build
 termux#hello` comprobando que devuelve el MISMO store path publicado y añade

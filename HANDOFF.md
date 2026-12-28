@@ -4,6 +4,21 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## Estabilización baseline: reparación offline y CI de flake-eval (2026-12-27, sesión 62)
+
+- **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689` + `4f1c7e8` + commit de repair; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
+- **Segunda causa raíz (visible tras `4f1c7e8`)**: en run `52079285721`, `flake-eval` ya genera el flake desde `catalog-snapshots-2` y pasa el probe, pero `ci/flake-commands.sh` falla con `FAILS=3` (pre-eval `neovim`/`vim` + `nix flake check --no-build`) porque `builtins.pathExists` de `187aa33` en `libDirsFor` fuerza outputs base durante evaluación offline y sus `.drv` referencian `.deb` ausentes del store del runner. El run verde previo `51237903860` (`256fc2d`) es anterior a `187aa33`.
+- **Corrección**: `gen-flake.py` deja de evaluar `builtins.pathExists` y emite `__TERMUX_REPAIR_LIBS__` en el wrapper; `repair-runtime.sh` filtra en build-time los `lib/` existentes del cierre y sustituye el marcador. Se mantiene el arreglo de dispositivo (no incluir `lib/` inexistentes) y todas las verificaciones del workflow.
+- **Regresión**: `tests/test_gen_flake.py` y `tests/test_repair_package.py`; localmente **114 OK** (incluye tests de snapshot release, impacto/ci-plan, flake y repair), `bash -n`/`py_compile`/`git diff --check` OK.
+- **Siguiente**: verificar `flake-eval` de la rama en GitHub Actions; no requiere publicación ni autorización pública. Para integrar a `main`, esperar autorización explícita. Sin cambios en B13/B14, retención o distribución pública.
+
+## Estabilización baseline: flake-eval resuelve Release por snapshot (2026-12-27, sesión 61)
+
+- **Estado Git**: rama `fix/flake-eval-snapshot-release-resolution` sobre `0e6b689d757985cc84cf03f33d6fa2ef6a730006`; sin fusionar a `main`, sin publicar/promover releases ni tocar assets/tags/Pages/`v0.4.2-m22`.
+- **Causa raíz run `52076687277`**: `flake-eval` fijaba `releases/download/catalog-snapshots/flake-<arch>-<sid>.tar.gz`, pero el snapshot firmado vigente de Pages (`faec40c8…` x86_64, `9967d7e2…` aarch64) vive en `catalog-snapshots-2` (tope de 1000 assets, B13/B14) y el índice `snapshots-<arch>.json` registra `release=catalog-snapshots-2`. Los assets existen y responden HTTP 200; el defecto es del workflow (introducido en `d1d9f82`, previo al baseline), no de la distribución pública.
+- **Corrección**: `scripts/resolve-snapshot-asset.py` fail-closed resuelve `release`/assets desde `snapshots-<arch>.json`; `flake-eval.yml` descarga el índice, resuelve la URL y mantiene verificación Ed25519 de snapshot/flake y sha256/tamaño; `impact.py`/`ci-plan.py` cablean el script a `flake-eval`; `tests/test_snapshot_asset_resolution.py` cubre resolución y workflow; `docs/CI-PIPELINE.md` actualizado. Tests locales focalizados OK; CI de la rama pendiente.
+- **Siguiente**: verificar `flake-eval` de la rama en GitHub Actions; no requiere publicación ni autorización pública. Para integrar a `main`, esperar autorización explícita. Baseline listo para los workstreams de auditoría (B13/B14, retención y publicación siguen como hallazgos previos).
+
 ## Migración legacy y candidato bootstrap cualificado (2026-12-27, sesión 60)
 
 - **Estado Git**: rama `fix/bootstrap-catalog-derivation-parity`, HEAD de código

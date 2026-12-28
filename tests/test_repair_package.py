@@ -386,6 +386,38 @@ class RepairScriptBehaviorTests(unittest.TestCase):
             second = tree_manifest(out)
             self.assertEqual(first, second)
 
+    def test_filtra_lib_del_cierre_en_wrapper(self):
+        script = self._repair_script()
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix = base / "prefix"
+            (prefix / "bin").mkdir(parents=True)
+            (prefix / "bin" / "vim").write_text("prefix-vim\n")
+            outside = base / "outside.txt"
+            outside.write_text("fuera\n")
+            orig = base / "orig"
+            self._make_orig(orig, prefix, outside)
+            withlib = base / "with-lib"
+            (withlib / "lib").mkdir(parents=True)
+            nolib = base / "no-lib"
+            nolib.mkdir()
+            out = base / "out"
+            proc = self._run(
+                script, orig, out,
+                extra={
+                    "wrapper_script": (
+                        "#!/data/data/com.termux/files/usr/bin/bash\n"
+                        'export LD_LIBRARY_PATH="__TERMUX_REPAIR_OUT__/lib'
+                        '__TERMUX_REPAIR_LIBS__${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"\n'
+                        'exec "__TERMUX_REPAIR_OUT__/libexec/vim/vim" "$@"\n'),
+                    "closure_paths": f"{withlib} {nolib}",
+                })
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            content = (out / "bin" / "vim").read_text()
+            self.assertNotIn("__TERMUX_REPAIR_LIBS__", content)
+            self.assertIn(f"{out}/lib:{withlib}/lib", content)
+            self.assertNotIn(f"{nolib}/lib", content)
+
 
 if __name__ == "__main__":
     unittest.main()

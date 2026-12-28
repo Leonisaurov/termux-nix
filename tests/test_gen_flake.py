@@ -278,6 +278,13 @@ class GenFlakeTests(unittest.TestCase):
             # El wrapper no apunta a $PREFIX mutable: reemplaza el placeholder
             # por $out y ejecuta libexec/nvim/nvim (no el shim upstream).
             self.assertIn("__TERMUX_REPAIR_OUT__/${exec_rel}", flake)
+            self.assertIn("__TERMUX_REPAIR_LIBS__", flake)
+            # No forzar sustitución de outputs base en evaluación offline:
+            # el filtrado de lib/ existentes se hace en repair-runtime.sh.
+            self.assertNotIn("builtins.pathExists", flake)
+            helper = (out / "termuxpkgs" / "repair-runtime.sh").read_text()
+            self.assertIn('[ -d "$dep/lib" ]', helper)
+            self.assertIn("__TERMUX_REPAIR_LIBS__", helper)
             self.assertTrue(
                 (out / "termuxpkgs" / "repair-runtime.sh").is_file())
 
