@@ -117,14 +117,50 @@ Físico (SM-G781U RFCNB036HWV, Android 13, Termux 0.119.0-beta.3; sin
   `$HOME/tn-nvim-check.log` (extracción adb bloqueada por permisos de la
   app; evidencia referenciada por ruta).
 
+## Físico — swap firmado y hallazgo H-001 runtime (2026-12-28, sesión 2)
+
+Con acceso exclusivo vía Termux Bridge (`tx exec`, SM-G781U `RFCNB036HWV`):
+
+- **Swap de bootstrap firmado PASS:** `prepare` (firma Ed25519 production
+  verificada) + `install --swap --yes` rc=0 del artefacto combinado
+  (`bootstrap-aarch64.tar.gz` sha256 `644fc1a0…`, `release_version=
+  v0.4.2-m22-39-g6e43b59`). Procedencia activa tras el swap:
+  `artifact_sha256=644fc1a0…`, `freshness=upgrade`, `prepared_at=
+  2026-12-28T19:25:21Z`; journal `phase=done`; EXT_LOCK libre al terminar.
+  El `$PREFIX-n` anterior se movió a `$HOME/usr-n-prev-backup-20261228`
+  (autorizado por el propietario; reversible). `pkg install cowsay`
+  concurrente durante el swap completó sin corrupción (rc=0, serializado
+  por EXT_LOCK — no hubo rechazo porque el swap fue más rápido que el
+  arranque del competidor).
+- **Persistencia PASS:** tras reinicio de sesión/bridge, gen
+  `default-4-link` ↔ `activation.current` consistentes, `manager=nix`,
+  `hello`/`cowsay` ejecutables.
+- **HALLAZGO (bloqueante de merge hasta recompilar 0008):** `nix profile
+  rollback` nativo directo entra en bucle «waiting for lock on profile»
+  consumiendo CPU (PID con fd del `<profile>.lock` abierto, estado R,
+  reproducido dos veces; locks libres para terceros). Causa raíz: en el
+  parche 0008 el flag `TERMUX_NIX_PROFILE_LOCKED=1` se fijaba **después**
+  de `termuxLockProfile`, de modo que `switchGeneration`→`lockProfile`
+  intentaba readquirir el mismo flock contra su propio fd. Los tests de
+  contrato emulaban la secuencia a mano sin pasar por el `nix` real, por
+  eso no lo cazaron. Corrección en origen: flag antes que lock
+  (`packages/nix/0008-termux-profile-hook.patch`, `docs/PATCHES.md`,
+  test de orden en `tests/test_m13_profile.py` — 60 OK en local). Requiere
+  recompilación CI del paquete nix y revalidación en dispositivo antes de
+  merge (el artefacto firmado actual lleva el binario sin corregir; el
+  rollback vía `pkg` no se ve afectado porque `pkg` ya fija el flag).
+  El perfil quedó intacto en gen 4 tras matar el proceso atascado
+  (`kill -9`), con journal consistente; no hubo corrupción.
+- Logs en dispositivo: `$HOME/tn-swap-combined2.log`,
+  `$HOME/tn-rollback-native.log`.
+
 ## Físico pendiente (bloqueante de propietario)
 
-Upgrade combinado, transacciones, concurrencia, Vim/Neovim y consistencia
-completados arriba. Resta con acceso exclusivo: swap de bootstrap real con
-el artefacto combinado firmado (`644fc1a0…`) ejercitando EXT_LOCK contra
-`pkg` concurrente, `nix profile rollback` nativo en dispositivo,
-persistencia tras reinicio de Termux, y restauración del backup
-(`--restore …20261228T175436Z`) si se decide volver al candidato A.
+Resta tras recompilar el parche 0008 corregido: revalidar `nix profile
+rollback` nativo directo en dispositivo, y —si se decide— restaurar el
+backup (`--restore …20261228T175436Z`) o conservar el combinado firmado
+ya instalado. El swap firmado, EXT_LOCK y la persistencia ya están
+verificados arriba.
 
 ## Límites
 
@@ -164,12 +200,13 @@ al SHA combinado — el código del candidato no se ejecuta en esa fase.
 
 ## Veredicto de merge-readiness (PR #7)
 
-- **Listo para merge tras revisión humana**, con dos dependencias externas
-  documentadas ajenas a A+C: (1) el pin termuxpkgs (Workstream F) — el gate
-  `m22-declarative` seguirá en rojo en `main` hasta su corrección, con o
-  sin esta integración; (2) el resto de la sesión física combinada
-  (swap firmado con EXT_LOCK, `nix profile rollback` nativo en dispositivo)
-  si el propietario exige evidencia completa combinada antes del merge.
+- **NO listo para merge todavía:** (1) el hallazgo H-001 runtime exige
+  recompilar el parche 0008 corregido (orden flag/lock) y revalidar el
+  rollback nativo en dispositivo — el artefacto firmado actual no lo
+  incluye; (2) el pin termuxpkgs (Workstream F) seguirá en rojo en `main`
+  hasta su corrección. El swap firmado con EXT_LOCK y la persistencia ya
+  están verificados en físico. Tras la recompilación CI, el merge queda
+  sujeto solo a revisión humana y a la aceptación del pin rojo preexistente.
 - SHA cualificado: `6e43b594f73bdb09c54b544607e9e05354abeda9` (+ evidencia
   documental `6e7616f…`). Programa local: 383 tests focales OK. CI verde
   salvo el pin preexistente.

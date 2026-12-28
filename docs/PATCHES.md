@@ -137,9 +137,11 @@ el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
   actualizaciones. Parche: `termuxLockProfile` toma el mismo `flock` de
   `<profile>.lock` (vía `lockProfile`) al inicio de add/remove/upgrade y,
   para `rollback` con `!dryRun`, antes de `switchGeneration`; en rollback el
-  lock se conserva durante la activación y se exporta
-  `TERMUX_NIX_PROFILE_LOCKED=1` mientras tanto (restaurando el valor previo
-  al salir) para que `lockProfile` no se autointerbloquee en otro fd. Si el
+  flag `TERMUX_NIX_PROFILE_LOCKED=1` se fija ANTES de adquirir el lock (si
+  no, `switchGeneration`→`lockProfile` se autointerbloquea contra el fd
+  propio: bug runtime reproducido en dispositivo SM-G781U 2026-12-28) y se
+  restaura el valor previo al salir; el lock se conserva durante la
+  activación. Si el
   llamador ya lo tiene (`TERMUX_NIX_PROFILE_LOCKED=1`, p. ej. `pkg`), se omite
   para no interbloquear; `lockProfile` de `profiles.cc` respeta la misma
   variable para que `nix profile rollback` lanzado por `pkg` no se bloquee.

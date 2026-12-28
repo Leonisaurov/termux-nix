@@ -1371,8 +1371,11 @@ class HookTests(ModernBase):
             'setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1)')
         activation_pos = rollback_hunk.index(
             'termuxActivateProfile(*profile, "rollback")')
-        self.assertLess(lock_pos, setenv_pos)
-        self.assertLess(setenv_pos, activation_pos)
+        # SM-G781U 2026-12-28: el flag debe fijarse ANTES de adquirir el
+        # lock; en orden inverso switchGeneration->lockProfile se bloquea
+        # contra el fd propio («waiting for lock on profile»).
+        self.assertLess(setenv_pos, lock_pos)
+        self.assertLess(lock_pos, activation_pos)
         self.assertIn("switchGeneration(*profile, version, dryRun);",
                       rollback_hunk[setenv_pos:activation_pos])
         self.assertIn('unsetenv("TERMUX_NIX_PROFILE_LOCKED")',

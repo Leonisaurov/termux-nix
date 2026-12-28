@@ -124,10 +124,10 @@ diff --git a/src/nix/profile.cc b/src/nix/profile.cc
 +            switchGeneration(*profile, version, dryRun);
 +            return;
 +        }
-+        std::unique_ptr<PathLocks> profileLock;
-+        termuxLockProfile(profileLock, *profile);
 +        auto previousLockFlag = getEnv("TERMUX_NIX_PROFILE_LOCKED");
 +        setenv("TERMUX_NIX_PROFILE_LOCKED", "1", 1);
++        std::unique_ptr<PathLocks> profileLock;
++        termuxLockProfile(profileLock, *profile);
 +        try {
 +            switchGeneration(*profile, version, dryRun);
 +            termuxActivateProfile(*profile, "rollback");
