@@ -776,7 +776,7 @@ main() {
             profile_before=$(readlink -- "$PROFILE" 2>/dev/null || true)
         elif [ -e "$PROFILE" ]; then
             if [ -f "$PROFILE" ]; then
-                profile_before_type=file
+                profile_before_type='file'
                 profile_before=$(mktemp "$STATE_DIR/profile.before.XXXXXX") \
                     || die "no se pudo respaldar el perfil existente"
                 cp -p -- "$PROFILE" "$profile_before" \
