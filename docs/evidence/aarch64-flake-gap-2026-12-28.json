@@ -23,6 +23,84 @@
     "Current signed APT index differs from checkpoint index; full current-generation output is not a qualified replacement for the published snapshot.",
     "No NAR closure/build/publication was performed."
   ],
+  "metadata_canary": {
+    "apt_converter": "scripts/termux-apt-to-nix.py --seed bat",
+    "arch": "aarch64",
+    "candidate": "bat",
+    "closure": [
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [
+          "less"
+        ],
+        "name": "bat",
+        "sha256": "ae16a3e2cc368278de8aa7eebcf58426b7ecb0edc547c1ddb253dc7799e39f6e",
+        "version": "0.27.0"
+      },
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [
+          "ncurses",
+          "pcre2"
+        ],
+        "name": "less",
+        "sha256": "bff261b48553bcde3a93e0d7c2a51dbb1b7e5025767a1ee9a1cb4459a3789499",
+        "version": "710"
+      },
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [],
+        "name": "ncurses",
+        "sha256": "117239b4b6c9b759c558ef59951084213645a247d6cb3069288e3d76d8a61d57",
+        "version": "6.6.20260307+really6.5.20250830-1"
+      },
+      {
+        "abi": "bionic",
+        "broken": false,
+        "depends": [],
+        "name": "pcre2",
+        "sha256": "969ac071b689f7b18aff3443270be8ad87d10c55378de7d0acae86399fb292ee",
+        "version": "10.50"
+      }
+    ],
+    "conversion_report": {
+      "arch": "aarch64",
+      "closure_conflicts": [],
+      "cycles": [],
+      "packages": {
+        "bat": "0.27.0",
+        "less": "710",
+        "ncurses": "6.6.20260307+really6.5.20250830-1",
+        "pcre2": "10.50"
+      },
+      "seeds": [
+        "bat"
+      ],
+      "selected": 4,
+      "semantics_rev": "apt-semantics-2",
+      "unresolved": [],
+      "version_violations": [],
+      "virtual": []
+    },
+    "limitations": [
+      "No NAR fetch/build, signing, installation, or publication was performed.",
+      "The signed source index verifies package metadata and hashes; local conversion does not verify downloaded .deb bytes."
+    ],
+    "published_state": {
+      "catalog_contains_bat": true,
+      "catalog_outPath": "/data/data/com.termux/files/usr/nix/store/3fd7c0kdylj5bwja2wss41wdav14m0hx-termux-bat-0.27.0-aarch64",
+      "catalog_version": "0.27.0",
+      "flake_packages_tsv_contains_bat": false,
+      "note": "Existing catalog output path is historical published metadata and is not reused as the result of this conversion. New Nix outPath requires a build."
+    },
+    "result": "PASS metadata conversion and exact dependency closure; no build or publication",
+    "source": "termux-main",
+    "source_index_sha256": "a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4",
+    "source_snapshot": "ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87"
+  },
   "missing_vs_published_flake": [
     {
       "name": "android-tools",
