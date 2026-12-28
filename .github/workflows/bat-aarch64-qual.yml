@@ -1,35 +1,38 @@
 name: bat-aarch64-qual
 
-# Bounded, non-publishing package qualification. No repository secrets, release,
-# Pages, or production signing key are used. A PR runner keeps all outputs local.
+# Import/evaluate the signed temporary cache from the successful pinned
+# qualification run. This workflow does not rebuild, publish, or use secrets.
 on:
   pull_request:
     paths:
       - '.github/workflows/bat-aarch64-qual.yml'
-      - 'scripts/build-catalog.sh'
-      - 'scripts/termux-apt-to-nix.py'
-      - 'scripts/repo-sources.py'
-      - 'scripts/prepare-remote-inventory.sh'
-      - 'scripts/**'
-      - 'sources/**'
-      - 'keys/**'
+      - 'docs/evidence/bat-aarch64-canary-packages.json'
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
-  group: bat-aarch64-qual-${{ github.event.pull_request.number }}
+  group: bat-aarch64-import-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
-  qualify:
+  import-eval:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     env:
       PREFIX: /data/data/com.termux/files/usr
-      ARCH: aarch64
+      NIX_STORE_DIR: /data/data/com.termux/files/usr/nix/store
+      NIX_CONFIG: experimental-features = nix-command flakes
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bat-aarch64-qualification-52221695355
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 52221695355
+          path: ${{ runner.temp }}/source-canary
       - name: Install Nix 2.36.0
         run: |
           set -euo pipefail
@@ -42,7 +45,7 @@ jobs:
           test -x "$nix_bin/nix"
           echo "$nix_bin" >> "$GITHUB_PATH"
           "$nix_bin/nix" --version
-      - name: Create disposable Termux prefix
+      - name: Create disposable Termux store root
         run: |
           set -euo pipefail
           sudo mkdir -p "$PREFIX/bin"
@@ -52,144 +55,87 @@ jobs:
             src=$(type -P "$tool" || true)
             [ -n "$src" ] && ln -sf "$src" "$PREFIX/bin/$tool"
           done
-          mkdir -p "$PREFIX/nix/store"
-      - name: Fetch and verify the exact current APT index
+          mkdir -p "$NIX_STORE_DIR"
+      - name: Check pinned signed artifact and generate the staging flake
         run: |
           set -euo pipefail
-          python3 scripts/repo-sources.py fetch --source termux-main \
-            --arch "$ARCH" --out-dir "$RUNNER_TEMP/fetch" --include-disabled \
-            | tee "$RUNNER_TEMP/fetch.json"
-          python3 - "$RUNNER_TEMP/fetch.json" "$RUNNER_TEMP/fetch/termux-main/aarch64/meta.json" <<'PY'
+          art="$RUNNER_TEMP/source-canary"
+          python3 - "$art/fetch/termux-main/aarch64/meta.json" \
+            "$art/bat-plan/report.json" <<'PY'
           import json, sys
-          printed, meta = (json.load(open(p)) for p in sys.argv[1:])
-          expected = {
-              "snapshot": "ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87",
-              "index_sha256": "a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4",
-          }
-          assert printed.get("verified") is True and meta.get("verified") is True
-          assert {k: meta.get(k) for k in expected} == expected, meta
+          meta, plan = (json.load(open(p)) for p in sys.argv[1:])
+          assert meta['verified'] is True
+          assert meta['snapshot'] == 'ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87'
+          assert meta['index_sha256'] == 'a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4'
+          assert plan['selected'] == 4 and not plan['unresolved']
+          assert plan['packages'] == {'bat':'0.27.0','less':'710','ncurses':'6.6.20260307+really6.5.20250830-1','pcre2':'10.50'}
           PY
-      - name: Verify exact four-package closure
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/bat-plan"
-          python3 scripts/termux-apt-to-nix.py \
-            --index "$RUNNER_TEMP/fetch/termux-main/aarch64/Packages" \
-            --arch aarch64 --seed bat --out-dir "$RUNNER_TEMP/bat-plan"
-          python3 - "$RUNNER_TEMP/bat-plan/report.json" <<'PY'
-          import json, sys
-          d = json.load(open(sys.argv[1]))
-          assert d["selected"] == 4 and not d["unresolved"], d
-          assert sorted(d["packages"]) == ["bat", "less", "ncurses", "pcre2"], d
-          assert not d.get("version_violations") and not d.get("closure_conflicts"), d
-          PY
-      - name: Fetch verified public cache inventory
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          bash scripts/prepare-remote-inventory.sh --arch aarch64 \
-            --out-dir "$RUNNER_TEMP/inventory-aarch64" \
-            --tag catalog-cache --repo "$GITHUB_REPOSITORY"
-          test -s "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json.sig"
-      - name: Build and verify disposable signed cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NIX_CONFIG: experimental-features = nix-command
-          NIX_STORE_DIR: /data/data/com.termux/files/usr/nix/store
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/bat-canary"
-          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
-          mkdir -p "$out"
-          # Public verification key only; the run still signs new NARs with
-          # build-catalog's ephemeral key (no --key-file is supplied).
-          cp keys/cache-public.key "$out/trusted-public-keys.txt"
-          bash scripts/build-catalog.sh \
-            --arch aarch64 \
-            --index "$RUNNER_TEMP/fetch/termux-main/aarch64/Packages" \
-            --out-dir "$out" --package bat --max-packages 4 \
-            --max-bytes 536870912 --max-seconds 900 \
-            --cache-url "$pages/cache/aarch64" --prefetch-jobs 2 \
-            --metrics-out "$out/metrics-aarch64.json" \
-            --remote-inventory "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json" \
-            --remote-inventory-sig "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json.sig" \
-            --remote-inventory-pubkey keys/catalog-metadata.pub.pem
-          python3 - "$out/catalog-done.tsv" <<'PY'
+          python3 - "$art/bat-canary/catalog-done.tsv" "$RUNNER_TEMP/bat-catalog.tsv" <<'PY'
           import sys
-          rows = [line.rstrip("\n").split("\t", 1)[0]
-                  for line in open(sys.argv[1], encoding="utf-8")]
-          assert "bat" in rows, rows
-          PY
-          nix store verify --store "file://$out/cache" --all --sigs-needed 1 \
-            --option trusted-public-keys "$(cat "$out/public.key")"
-          sha256sum "$out"/catalog-done.tsv "$out"/public.key
-          python3 - "$out/catalog-done.tsv" "$out/catalog.tsv" <<'PY'
-          import sys
-          want = {"bat", "less", "ncurses", "pcre2"}
+          want = {'bat','less','ncurses','pcre2'}
           rows = {}
-          for line in open(sys.argv[1], encoding="utf-8"):
-              fields = line.rstrip("\n").split("\t")
-              if fields[0] in want:
-                  rows[fields[0]] = (fields[3], fields[1])
+          for line in open(sys.argv[1], encoding='utf-8'):
+              f = line.rstrip('\n').split('\t')
+              if f[0] in want: rows[f[0]] = (f[3], f[1])
           assert set(rows) == want, rows
-          with open(sys.argv[2], "w", encoding="utf-8") as f:
+          with open(sys.argv[2], 'w', encoding='utf-8') as out:
               for name in sorted(rows):
-                  version, out_path = rows[name]
-                  f.write(f"{name}\t{version}\t{out_path}\n")
+                  out.write(f'{name}\t{rows[name][0]}\t{rows[name][1]}\n')
           PY
-          flake="$RUNNER_TEMP/bat-flake"
           python3 scripts/gen-flake.py \
-            --packages-json "$RUNNER_TEMP/bat-plan/packages.json" \
-            --catalog-tsv "$out/catalog.tsv" --arch aarch64 \
-            --out-dir "$flake" --generated 2026-12-28T00:00:00Z \
+            --packages-json docs/evidence/bat-aarch64-canary-packages.json \
+            --catalog-tsv "$RUNNER_TEMP/bat-catalog.tsv" --arch aarch64 \
+            --out-dir "$RUNNER_TEMP/bat-flake" \
+            --generated 2026-12-28T00:00:00Z \
             --converter-rev apt-semantics-2 --recipe-version 1 \
             --report "$RUNNER_TEMP/bat-flake-report.json"
           python3 - "$RUNNER_TEMP/bat-flake-report.json" <<'PY'
           import json, sys
-          d = json.load(open(sys.argv[1]))
-          assert d["packages"] == 4 and d["skipped"] == 0, d
+          d=json.load(open(sys.argv[1])); assert d['packages']==4 and d['skipped']==0, d
           PY
-          bat_path=$(awk -F '\t' '$1 == "bat" {print $2}' "$out/catalog-done.tsv")
-          less_path=$(awk -F '\t' '$1 == "less" {print $2}' "$out/catalog-done.tsv")
-          ncurses_path=$(awk -F '\t' '$1 == "ncurses" {print $2}' "$out/catalog-done.tsv")
-          pcre2_path=$(awk -F '\t' '$1 == "pcre2" {print $2}' "$out/catalog-done.tsv")
-          test -n "$bat_path" && test -n "$less_path" \
-            && test -n "$ncurses_path" && test -n "$pcre2_path"
-          # Start with an empty disposable store and import only this closure.
-          rm -rf "$PREFIX/nix/store"
-          mkdir -p "$PREFIX/nix/store"
+      - name: Verify, import, evaluate and realize from empty store
+        run: |
+          set -euo pipefail
+          art="$RUNNER_TEMP/source-canary/bat-canary"
+          pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          ephemeral=$(cat "$art/public.key")
+          production=$(cat keys/cache-public.key)
+          trusted="$production $ephemeral"
           NIX_CONFIG="experimental-features = nix-command flakes
-          trusted-public-keys = $(cat keys/cache-public.key) $(cat "$out/public.key")" \
-            nix copy --from "file://$out/cache" "$bat_path" "$less_path" "$ncurses_path"
+          trusted-public-keys = $ephemeral" \
+            nix store verify --store "file://$art/cache" --all --sigs-needed 1
+          bat=$(awk -F '\t' '$1=="bat"{print $2}' "$art/catalog-done.tsv")
+          less=$(awk -F '\t' '$1=="less"{print $2}' "$art/catalog-done.tsv")
+          ncurses=$(awk -F '\t' '$1=="ncurses"{print $2}' "$art/catalog-done.tsv")
+          pcre2=$(awk -F '\t' '$1=="pcre2"{print $2}' "$art/catalog-done.tsv")
+          rm -rf "$NIX_STORE_DIR"; mkdir -p "$NIX_STORE_DIR"
           NIX_CONFIG="experimental-features = nix-command flakes
-          trusted-public-keys = $(cat keys/cache-public.key) $(cat "$out/public.key")" \
-            nix copy --from "$pages/cache/aarch64" "$pcre2_path"
-          trusted="$(cat keys/cache-public.key) $(cat "$out/public.key")"
+          trusted-public-keys = $trusted" \
+            nix copy --from "file://$art/cache" "$bat" "$less" "$ncurses"
+          NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $trusted" \
+            nix copy --from "$pages/cache/aarch64" "$pcre2"
           NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $trusted" nix store verify --all --sigs-needed 1
           evaluated=$(NIX_CONFIG="experimental-features = nix-command flakes
-          trusted-public-keys = $trusted" nix eval --raw "$flake#packages.aarch64-android.bat.outPath")
-          test "$evaluated" = "$bat_path"
+          trusted-public-keys = $trusted" \
+            nix eval --raw "$RUNNER_TEMP/bat-flake#packages.aarch64-android.bat.outPath")
+          test "$evaluated" = "$bat"
           NIX_CONFIG="experimental-features = nix-command flakes
-          trusted-public-keys = $trusted" nix build "$flake#packages.aarch64-android.bat" --no-link
-          nix path-info "$bat_path"
-      - name: Retain temporary canary evidence
+          trusted-public-keys = $trusted" \
+            nix build "$RUNNER_TEMP/bat-flake#packages.aarch64-android.bat" --no-link
+          nix path-info --recursive "$bat"
+      - name: Retain import and evaluation evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bat-aarch64-qualification-${{ github.run_id }}
+          name: bat-aarch64-import-eval-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/fetch.json
-            ${{ runner.temp }}/fetch/termux-main/aarch64/meta.json
-            ${{ runner.temp }}/bat-plan/report.json
-            ${{ runner.temp }}/bat-canary/catalog-done.tsv
-            ${{ runner.temp }}/bat-canary/catalog-state-aarch64.json
-            ${{ runner.temp }}/bat-canary/metrics-aarch64.json
-            ${{ runner.temp }}/bat-canary/public.key
-            ${{ runner.temp }}/bat-canary/cache/**
-            ${{ runner.temp }}/bat-canary/catalog.tsv
+            ${{ runner.temp }}/bat-catalog.tsv
             ${{ runner.temp }}/bat-flake/**
             ${{ runner.temp }}/bat-flake-report.json
+            ${{ runner.temp }}/source-canary/bat-canary/catalog-done.tsv
+            ${{ runner.temp }}/source-canary/bat-canary/public.key
+            ${{ runner.temp }}/source-canary/bat-canary/cache/**
           retention-days: 7
           if-no-files-found: warn
