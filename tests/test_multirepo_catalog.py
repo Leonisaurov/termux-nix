@@ -419,6 +419,22 @@ class ResolutionPolicyTests(ConverterFixtureMixin, unittest.TestCase):
 
 
 class PacmanAdapterIntegrationTests(ConverterFixtureMixin, unittest.TestCase):
+    def test_pacman_provides_con_comparadores_alpm_reales(self):
+        records = [
+            {"name": "mesa-zink-dev", "version": "22.0.5-5", "arch": "any",
+             "provides": ["mesa<22.3.3-2", "ndk-sysroot<25b-3"]},
+            {"name": "consumer", "version": "1.0-1",
+             "depends": ["mesa>=22.0"]},
+        ]
+        src = CFG_DOC["sources"]["termux-pacman-main"]
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "main.db"
+            db.write_bytes(pacman_db(records))
+            parsed = mc.parse_pacman_packages(
+                db, src, "termux-pacman-main", "x86_64")
+        providers = parsed["providers"]["mesa"]
+        self.assertIn(("mesa-zink-dev", "22.3.3-2"), providers)
+
     def test_repo_pacman_se_importa_sin_concatenar(self):
         manifest = self.manifests["termux-pacman-main"]
         hello = manifest["hello"]

@@ -262,7 +262,10 @@ def parse_pacman_packages(path: Path, src: dict, sid: str, arch: str) -> dict:
             raise CatalogError(f"{sid}: paquete {name!r} sin SHA256SUM")
         provides = pac.parse_dep_field(rec.get("provides") or [])
         for spec in provides:
-            if spec.get("op") not in (None, "="):
+            # alpm admite Provides con comparadores (p. ej. el TUR real publica
+            # ``mesa<22.3.3-2`` en %PROVIDES%); el operador no restringe la
+            # capacidad: la versión declarada es la que se compara después.
+            if spec.get("op") not in (None, *pac.VERSION_OPS):
                 raise CatalogError(
                     f"{sid}: Provides con operador no soportado en {name!r}: "
                     f"{spec.get('op')}")

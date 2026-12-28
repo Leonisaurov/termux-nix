@@ -82,6 +82,11 @@ the prompt requirements to implemented code and regression tests.
 - OpenPGP detached signatures accept a signing subkey only when the
   `VALIDSIG` primary-key fingerprint equals the pinned primary fingerprint;
   wrong primary keys, bad signatures and failures still fail closed.
+- `%PROVIDES%` accepts alpm version comparators (real TUR metadata publishes
+  e.g. `mesa<22.3.3-2`); the declared version is exposed as the capability
+  version, while unsupported operators remain rejected by the dependency
+  parser. This was verified against the fetched `termux-pacman-tur` x86_64
+  `.db` (436 packages parsed, `mesa` providers indexed).
 
 ## 6. Repository config, atomic snapshots and CLI details
 
