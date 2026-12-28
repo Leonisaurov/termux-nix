@@ -4,22 +4,24 @@ Rama: `fix/audit-bootstrap-integrity-recovery` (PR #5 abierto, sin merge ni
 publicación). Base `296fedf993bc6a180eed4ad15759d2a0d5e8280b`.
 Implementación: `79c4c0b`; corrección ShellCheck SC2209: `d416391`.
 El artefacto candidato firmado corresponde a `d416391206b83eef759bac04d593a453250a3be8`.
+Evidencia física AArch64 (fresh install autorizada con `pm clear`):
+`docs/evidence/workstream-a-bootstrap-2026-12-28-physical/`.
 
 ## Matriz de disposición corregida (11 entradas)
 
 | ID | Implementación (código) | Evidencia de cualificación | Estado |
 |---|---|---|---|
-| SEC-001 | Manifiesto firmado Ed25519 obligatorio por defecto (URL y local); `--development-policy`/`--dev-pubkey` solo desarrollo local; nunca URL; `install` exige la misma política para procedencia de desarrollo. | `tests/test_bootstrap_prefix.py::SignedManifestTests::test_explicit_development_policy_contract`; lint CI `52253039757`; paridad CI `52256039949`. | Implementado y calificado en unitarios/CI |
-| SEC-002 | Firma verificada antes de consumir/copiar; copia temporal privada sin TOCTOU; hash revalidado tras extraer; procedencia persistida dentro del prefijo y sidecars, revalidada antes del swap; límites 1 MiB/JSON estricto. | `SignedManifestTests::test_valid_signed_artifact_and_tamper_rejected`, `test_invalid_and_incomplete_metadata_rejected`, `test_prepare_rejects_bad_sha256`; candidato firmado con clave de producción verificado; paridad CI. | Implementado y calificado en unitarios/CI; swap físico pendiente |
-| SEC-003 | Frescura por `sha256`, `release_version` y `created_at`; bloqueo de downgrade y candidatos sin orden salvo `--allow-downgrade`; `development-unverified` explícito. | `test_freshness_classify_and_enforce_downgrade_policy`; `test_historical_manifest_compatibility`; lint CI `52253039757`. | Implementado y calificado en unitarios |
-| SEC-004 | Validador JSON estricto (sin duplicados/NaN, ≤1 MiB), schema legacy 0/schema 1, claves permitidas, nombre `*.tar.gz` seguro, sha256, tamaño, arch, `created_at`, `release_version`, `own_packages`, `uncompressed_size`; históricos válidos. | `test_invalid_and_incomplete_metadata_rejected`, `test_generated_manifest_contract_accepted`, `test_production_signed_historical_manifests`; manifiesto candidato verificado con validador y firma de producción. | Implementado y calificado en unitarios; compatibilidad histórica firmada rc2/rc3 verificada |
-| REL-001 | Transacción persistente fuera de ambos prefijos (`$(dirname $PREFIX)/.$(basename $PREFIX).bootstrap-tx`, modo 600), fases, journal y `rescue-swap`. | `SwapTests::test_swap_then_rollback`, `test_swap_with_forced_mv_fallback`, `test_journal_and_rescue_permissions`, `test_rollback_without_journal_fails`; lint CI. | Implementado y calificado en unitarios/CI |
-| REL-002 | `prepare` sin `$DEST` parcial; compensación y `recover`/`rollback` idempotentes; restauración fallida conserva tx/journal para reintento; señales recuperables. | `test_install_verify_failure_restores_old_prefix`, `test_swap_failure_restores_old_prefix`, `test_signal_recovery_restores_original_in_all_states`, `test_rollback_failure_keeps_new_prefix_active`, `test_failed_restoration_retains_tx_then_recover_is_idempotent`, `test_recover_and_rollback_idempotent_after_success`, `test_rollback_recovers_interrupted_prepared_phase`, `test_prepare_cleans_stage_on_failed_extraction`; lint CI. | Implementado y calificado con fallos sintéticos en unitarios/CI |
-| PERF-003 | Admisión de recursos: tamaño comprimido firmado, `uncompressed_size` o `gzip -t`/`gzip -l`, copia temporal contada si comparte FS, 5 % sobrecarga y reserva fija; recheck de hash y límites tras extraer. | `test_space_admission_uses_uncompressed_and_overhead`, `test_prepare_rejects_insufficient_space`, `test_corrupt_gzip_diagnosed_before_extraction`, `test_prepare_strips_setuid_and_rejects_fifo`; verificación de `uncompressed_size` del candidato (282603520 = `gzip -l`); lint CI. | Implementado y calificado en unitarios/CI |
-| TN-003 | Estimación del tamaño descomprimido de gzip (no propiedad de ficheros): confía en `uncompressed_size` firmado; si falta valida `gzip -t` y usa ISIZE de `gzip -l`, detecta wrap/corrupción (`>= 4294967295` o menor que comprimido) y recalcula con `gzip -dc \| wc -c`; alimenta la admisión de espacio junto con PERF-003. | `test_space_admission_uses_uncompressed_and_overhead`, `test_corrupt_gzip_diagnosed_before_extraction`, `test_generated_manifest_contract_accepted`, `test_historical_manifest_compatibility`; candidato schema 1 con `uncompressed_size` validado. | Implementado y calificado en unitarios/CI |
-| PERF-006 | `check_links` en una sola pasada `find` con patrones deduplicados y fallback portable. | `test_prepare_rejects_links_to_temp_prefix`, `test_prepare_accepts_links_to_final_prefix`, `test_prepare_strips_setuid_and_rejects_fifo`; lint CI. | Implementado y calificado en unitarios/CI |
-| GEN-002 | Propiedad explícita de config/scripts/catálogo/perfil/`~/.nix-profile` con journal write-ahead, hashes y backups; escrituras atómicas tmp+mv; rollback conserva ediciones del usuario, ficheros ajenos y configuración no gestionada. | `tests/test_bootstrap_switch.py` (propiedad, backups, ediciones del usuario, ficheros ajenos, perfil regular y symlinks); lint CI. | Implementado y calificado en unitarios/CI |
-| GEN-003 | `resolve_path_bounded` con máximo 40 saltos, fallo determinista en ciclos/cadenas largas; aplicado en bootstrap e `nix-bootstrap-init`. | `test_prepare_symlink_resolution_boundaries`, `test_resolve_rejects_cyclic_and_preserves_boundary`; lint CI. | Implementado y calificado en unitarios/CI |
+| SEC-001 | Manifiesto firmado Ed25519 obligatorio por defecto (URL y local); `--development-policy`/`--dev-pubkey` solo desarrollo local; nunca URL; `install` exige la misma política para procedencia de desarrollo. | `test_explicit_development_policy_contract`; lint CI `52253039757`/`52256527869`; paridad CI `52256039949`; **físico:** `prepare` con firma de producción (`production`) rc=0. | Implementado y calificado en unitarios/CI y físico (firma producción) |
+| SEC-002 | Firma verificada antes de consumir/copiar; copia temporal privada sin TOCTOU; hash revalidado tras extraer; procedencia persistida dentro del prefijo y sidecars, revalidada antes del swap; límites 1 MiB/JSON estricto. | `test_valid_signed_artifact_and_tamper_rejected`, `test_invalid_and_incomplete_metadata_rejected`, `test_prepare_rejects_bad_sha256`; candidato firmado de producción; **físico:** manifiesto manipulado sin firma/firma copiada rechazado (rc=1, sin crear `$PREFIX-bad`); procedencia revalidada en rollback/restore; paridad CI. | Implementado y calificado en unitarios/CI y físico (rechazo fail-closed y swap real) |
+| SEC-003 | Frescura por `sha256`, `release_version` y `created_at`; bloqueo de downgrade y candidatos sin orden salvo `--allow-downgrade`; `development-unverified` explícito. | `test_freshness_classify_and_enforce_downgrade_policy`; `test_historical_manifest_compatibility`; lint CI; **físico:** frescura `initial` en `prepare`/`install` y `install` de restauración. | Implementado y calificado en unitarios; frescura inicial/restauración en físico |
+| SEC-004 | Validador JSON estricto (sin duplicados/NaN, ≤1 MiB), schema legacy 0/schema 1, claves permitidas, nombre `*.tar.gz` seguro, sha256, tamaño, arch, `created_at`, `release_version`, `own_packages`, `uncompressed_size`; históricos válidos. | `test_invalid_and_incomplete_metadata_rejected`, `test_generated_manifest_contract_accepted`, `test_production_signed_historical_manifests`; manifiesto candidato verificado con validador y firma de producción; **físico:** schema 1 aceptado por el instalador. | Implementado y calificado en unitarios y físico; históricos firmados rc2/rc3 verificados |
+| REL-001 | Transacción persistente fuera de ambos prefijos (`$(dirname $PREFIX)/.$(basename $PREFIX).bootstrap-tx`, modo 600), fases, journal y `rescue-swap`. | `SwapTests::test_swap_then_rollback`, `test_swap_with_forced_mv_fallback`, `test_journal_and_rescue_permissions`, `test_rollback_without_journal_fails`; lint CI; **físico:** swap inicial, `status` con fases `done`/`committed` y `rolled-back`, y transacción restaurada. | Implementado y calificado en unitarios/CI y físico |
+| REL-002 | `prepare` sin `$DEST` parcial; compensación y `recover`/`rollback` idempotentes; restauración fallida conserva tx/journal para reintento; señales recuperables. | `test_install_verify_failure_restores_old_prefix`, `test_swap_failure_restores_old_prefix`, `test_signal_recovery_restores_original_in_all_states`, `test_rollback_failure_keeps_new_prefix_active`, `test_failed_restoration_retains_tx_then_recover_is_idempotent`, `test_recover_and_rollback_idempotent_after_success`, `test_rollback_recovers_interrupted_prepared_phase`, `test_prepare_cleans_stage_on_failed_extraction`; lint CI; **físico:** `rollback --yes` rc=0 y `install --swap --yes --dest` de restauración rc=0; `pkg rollback` rc=0. | Implementado y calificado con fallos sintéticos en unitarios/CI y rollback/restore físico |
+| PERF-003 | Admisión de recursos: tamaño comprimido firmado, `uncompressed_size` o `gzip -t`/`gzip -l`, copia temporal contada si comparte FS, 5 % sobrecarga y reserva fija; recheck de hash y límites tras extraer. | `test_space_admission_uses_uncompressed_and_overhead`, `test_prepare_rejects_insufficient_space`, `test_corrupt_gzip_diagnosed_before_extraction`, `test_prepare_strips_setuid_and_rejects_fifo`; `uncompressed_size` candidato 282603520 = `gzip -l`; lint CI; **físico:** `prepare`/`install` con admisión de espacio y tamaño firmado. | Implementado y calificado en unitarios/CI y físico (admisión real de prepare/install) |
+| TN-003 | Estimación del tamaño descomprimido de gzip (no propiedad de ficheros): confía en `uncompressed_size` firmado; si falta valida `gzip -t` y usa ISIZE de `gzip -l`, detecta wrap/corrupción (`>= 4294967295` o menor que comprimido) y recalcula con `gzip -dc \| wc -c`; alimenta la admisión de espacio junto con PERF-003. | `test_space_admission_uses_uncompressed_and_overhead`, `test_corrupt_gzip_diagnosed_before_extraction`, `test_generated_manifest_contract_accepted`, `test_historical_manifest_compatibility`; candidato schema 1 con `uncompressed_size` validado; **físico:** candidato schema 1 con `uncompressed_size` y `gzip -l` coincidentes; preparación/instalación real. | Implementado y calificado en unitarios/CI y físico (ruta schema 1; fallback histórico/gzip en unitarios) |
+| PERF-006 | `check_links` en una sola pasada `find` con patrones deduplicados y fallback portable. | `test_prepare_rejects_links_to_temp_prefix`, `test_prepare_accepts_links_to_final_prefix`, `test_prepare_strips_setuid_and_rejects_fifo`; lint CI; **físico:** prepare/install del árbol real con enlaces al prefijo final. | Implementado y calificado en unitarios/CI y físico (prepare/install real) |
+| GEN-002 | Propiedad explícita de config/scripts/catálogo/perfil/`~/.nix-profile` con journal write-ahead, hashes y backups; escrituras atómicas tmp+mv; rollback conserva ediciones del usuario, ficheros ajenos y configuración no gestionada. | `tests/test_bootstrap_switch.py` (propiedad, backups, ediciones del usuario, ficheros ajenos, perfil regular y symlinks); lint CI; **físico:** marcadores de usuario en `$HOME`/`$HOME/.config`/`$PREFIX/etc` preservados a través de swap rollback/restore y reinicio de sesión; `pkg rollback` conserva el perfil esperado. | Implementado y calificado en unitarios/CI y físico (preservación de recursos de usuario) |
+| GEN-003 | `resolve_path_bounded` con máximo 40 saltos, fallo determinista en ciclos/cadenas largas; aplicado en bootstrap e `nix-bootstrap-init`. | `test_prepare_symlink_resolution_boundaries`, `test_resolve_rejects_cyclic_and_preserves_boundary`; lint CI; **físico:** preparación e instalación real del árbol de enlaces del candidato. | Implementado y calificado en unitarios/CI y físico (resolución de enlaces del artefacto real) |
 
 Nota de reconciliación: el cuerpo anterior del PR mapeaba TN-003 a ownership.
 El código (`scripts/termux-nix-bootstrap`, comentario `PERF-003/TN-003`) y
@@ -60,9 +62,11 @@ descomprimido de gzip; ownership es GEN-002. Esta matriz corrige el mapeo.
   de trayectoria/symlink usan `resolve_path_bounded` (40 saltos). En el swap se
   admite además una reserva de 16 MB para journal y rescate.
 - **Distinción:** estas medidas están implementadas y cubiertas por pruebas
-  unitarias/CI más la verificación estática del candidato firmado. No está
-  ejecutada todavía la instalación/swap real en Android físico (pendiente de
-  autorización del propietario y disponibilidad exclusiva del dispositivo).
+  unitarias/CI y, en el dispositivo físico, por la preparación e instalación
+  reales del candidato firmado (admisión de espacio/tamaño, extracción,
+  verificación de procedencia y swap). Las rutas sintéticas de fallo de
+  espacio, gzip corrupto, tipos especiales, symlinks límite y fallos de
+  swap/restauración siguen cubiertas por la suite unitaria/CI.
 
 ## Artefacto candidato firmado (AArch64)
 
@@ -95,17 +99,30 @@ descomprimido de gzip; ownership es GEN-002. Esta matriz corrige el mapeo.
   `nix/etc/nix.conf`, `nix/etc/catalog.tsv`.
 - Firma de los metadatos candidatos `snapshot.json`, `catalog.tsv` y
   `termux-flake.tar.gz` verificada con la clave pública de producción.
-- Cualificación física en Android AArch64: **pendiente**. No se ha ejecutado
-  ninguna operación sobre el teléfono físico; requiere confirmación explícita
-  de disponibilidad exclusiva del propietario antes de instalar/probar.
+- Cualificación física en Android AArch64: **PASS** en SM-G781U
+  `RFCNB036HWV` (Android 13 SDK 33, aarch64, 4 KiB, Seccomp 2, SELinux
+  enforcing, Termux `0.119.0-beta.3`). Fresh install autorizada con `pm clear
+  com.termux`, prerrequisitos, transferencia con hashes OK, `prepare` con
+  firma de producción rc=0, `install --swap --yes` rc=0 (`nix 2.36.0`),
+  `qualify-profile.py --mode bootstrap --strict-catalog` **17/17 OK**,
+  manifiesto manipulado rechazado fail-closed (rc=1, sin `$PREFIX-bad`),
+  `pkg install hello` rc=0 (`Hello, world!`), `pkg upgrade` no-op rc=0,
+  `pkg rollback` rc=0 (110→109, `hello` ausente), reinstalación rc=0,
+  `termux-nix-bootstrap rollback --yes` rc=0 y `install --swap --yes --dest
+  $PREFIX-n` de restauración rc=0 con marcadores de usuario preservados, y
+  persistencia tras reinicio de sesión. Detalle y logs en
+  `docs/evidence/workstream-a-bootstrap-2026-12-28-physical/`.
 
 ## Cualificación CI
 
 - **Lint/unitarios** run `52253039757` (success, commit `d416391`):
   sintaxis bash, `py_compile`, `python3 -m unittest discover -s tests -v`
-  (**1261 tests OK**) y ShellCheck de los scripts seleccionados. Después se
-  añadieron 2 tests de regresión (históricos firmados y contrato de manifiesto
-  generado); el commit de pruebas/docs se valida en el lint posterior.
+  (**1261 tests OK**) y ShellCheck de los scripts seleccionados.
+- **Lint/unitarios con tests nuevos** run `52256527869` (success, commit
+  `f946d63`): sintaxis bash, `unittest discover` (**1263 tests OK**,
+  incluye `test_production_signed_historical_manifests` y
+  `test_generated_manifest_contract_accepted`) y ShellCheck OK. El commit
+  final de evidencia física se valida en el lint posterior.
 - **Paridad bootstrap/catálogo** run `52256039949` (success, commit `d416391`,
   matriz aarch64 + x86_64):
   - `qualify (aarch64)`: **17 comprobaciones OK**, perfil bootstrap con
@@ -145,10 +162,20 @@ esquema y actualizar el validador antes de publicar.
   activación, entornos declarativos ni cambio de gestor; los cambios se
   limitan a bootstrap e init. Workstream C puede necesitar el mismo teléfono
   físico para su cualificación.
-- **Límites:** no hay validación física AArch64 todavía; no se publicó nada;
-  PR #5 sigue abierto sin merge; no se modificó `v0.4.2-m22` ni assets/cache/
-  Pages. Los builds pesados se hicieron en GitHub Actions; no se ejecutaron
-  emuladores locales ni QEMU/Docker local.
-- **Recomendación:** mantener PR #5 abierto y no promover/publicar hasta
-  completar la cualificación física AArch64 autorizada con el artefacto
-  `8aaa2fc3…` (commit `d416391`) y revisar el commit documental/test.
+- **Límites:** la cualificación física cubre el bootstrap candidato
+  (`8aaa2fc3…`, commit `d416391`), perfil bootstrap, `pkg`/frontend Nix,
+  rechazo fail-closed de manifiesto manipulado, rollback/restore y
+  preservación de recursos de usuario; las rutas sintéticas adicionales
+  siguen cubiertas por unitarios/CI. Observación no funcional: el campo
+  `artifact_sha256` del fichero de transacción guarda el sha256 del manifiesto
+  copiado; journal y procedencia guardan el sha256 correcto del artefacto, sin
+  efecto en prepare/install/rollback/restore. No se publicó nada; PR #5 sigue
+  abierto sin merge; no se modificó `v0.4.2-m22` ni assets/cache/Pages. Los
+  builds pesados se hicieron en GitHub Actions; no se ejecutaron emuladores
+  locales ni QEMU/Docker local.
+- **Recomendación:** PR #5 está listo para revisión y aprobación del
+  propietario; no mergear ni promover/publicar sin esa aprobación. El
+  candidato cualificado es `8aaa2fc3…` (commit `d416391`); el commit final de
+  evidencia documental solo añade docs/logs y debe quedar validado por lint.
+  Distribución pública sin cambios (`v0.4.2-m22`, Releases, Pages, assets y
+  tags de cache intactos).

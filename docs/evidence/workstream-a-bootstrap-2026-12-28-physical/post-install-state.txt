@@ -1,0 +1,61 @@
+PREFIX=/data/data/com.termux/files/usr
+drwxr-xr-x. 10 u0_a780 u0_a780 3488 Dec 28 02:51 /data/data/com.termux/files/usr
+drwx------. 10 u0_a780 u0_a780 3488 Dec 28 02:50 /data/data/com.termux/files/usr-n
+total 755
+drwxr-xr-x. 2 u0_a780 u0_a780   3488 Dec 28 02:14 .
+drwxr-xr-x. 6 u0_a780 u0_a780   3488 Dec 28 02:14 ..
+-rwxr-xr-x. 1 u0_a780 u0_a780  33424 Dec 28 02:14 nix-bootstrap-init
+-rwxr-xr-x. 1 u0_a780 u0_a780 196298 Dec 28 02:14 termux-nix
+-rwxr-xr-x. 1 u0_a780 u0_a780 246882 Dec 28 02:14 termux-nix-activate
+-rwxr-xr-x. 1 u0_a780 u0_a780  81869 Dec 28 02:14 termux-nix-bootstrap
+-rwxr-xr-x. 1 u0_a780 u0_a780  40855 Dec 28 02:14 termux-nix-closure.py
+-rwxr-xr-x. 1 u0_a780 u0_a780  24164 Dec 28 02:14 termux-nix-env.py
+-rwxr-xr-x. 1 u0_a780 u0_a780  44926 Dec 28 02:14 termux-nix-maint-compat.py
+NIX_PROFILE=/data/data/com.termux/files/usr/nix/store/47srsc5xaavwyxarc3fqd89mrkpp0jg3-profile
+/data/data/com.termux/files/usr/bin/nix
+nix (Nix) 2.36.0
+termux-nix: cambia el gestor de paquetes de Termux entre APT y Nix
+(modalidad coexistencia) y expone un frontend `pkg` sobre Nix.
+
+Uso:
+  termux-nix status
+  termux-nix switch --to nix|apt [--force]
+  termux-nix switch --rollback
+  termux-nix activate [--on-collision keep|replace|fail] [--dry-run]
+  termux-nix activate --principal   modo principal: sustituye usr/ (con failsafe)
+  termux-nix deactivate
+  termux-nix rescue                restaura el failsafe de archivos críticos
+  termux-nix pkg <comando> [args...]
+  termux-nix s2 <run|install|remove|list|build> <nombre|attr> [args...]
+  termux-nix bootstrap <prepare|install|rollback|status> [args...]
+  termux-nix doctor [--fix] [--json]   diagnostico/reparacion no destructiva
+  termux-nix reconcile [--json]        alias de doctor --fix
+  termux-nix migrate-profile [--dry-run] [--json]  migra perfil legacy a flake canónico
+  termux-nix env <plan|apply|diff|rollback|show|run|list>  perfiles declarativos
+
+Todo el estado vive en $PREFIX/nix. Fuera de el solo estan los shims de
+# Nix for Termux: bootstrap independiente (termux-nix).
+experimental-features = nix-command flakes
+build-users-group =
+sandbox = false
+filter-syscalls = false
+allow-symlinked-store = true
+auto-optimise-store = false
+system = aarch64-android
+ssl-cert-file = /data/data/com.termux/files/usr/etc/tls/cert.pem
+substituters = https://leonisaurov.github.io/termux-nix/cache/aarch64
+trusted-public-keys = termux-catalog:uBAnBNJofT62+/hOuvI1ZWMc8s7+RSJLK2U2TbEqtIw=
+require-sigs = true
+connect-timeout = 60
+stalled-download-timeout = 300
+filetransfer-retry-attempts = 5
+narinfo-cache-negative-ttl = 0
+# Red conservadora: HTTP/2 y muchas conexiones concurrentes se cuelgan o
+# truncan contra los assets grandes de GitHub en Android (medido en AVD y
+# telefono fisico). HTTP/1.1 con 2 conexiones es mas lento en redes ideales
+# pero completa la descarga del toolchain sin reintentos manuales.
+http2 = false
+http-connections = 2
+flake-registry = /data/data/com.termux/files/usr/nix/etc/flake-registry.json
+2931 /data/data/com.termux/files/usr/nix/etc/catalog.tsv
+/dev/block/sda37 108G 102G  5.0G  96% /data/user/0

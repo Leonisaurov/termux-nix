@@ -1,0 +1,107 @@
+{
+  "catalog_version_mismatches": [],
+  "checks": [
+    "flake y catalog.tsv coherentes en outPath: 2928 paquetes",
+    "perfil bootstrap verificado: 106 semillas + 3 propios (109 elementos)",
+    "audit fish: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit bc: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit flex: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit libarchive: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit libsodium: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "eval termux#vim devuelve el wrapper termux-repair",
+    "nix profile add termux#fish repetido es idempotente (manifest byte-id\u00e9ntico, sin nueva generaci\u00f3n)",
+    "segunda adici\u00f3n repetida de fish sigue siendo idempotente",
+    "nix profile remove fish elimina solo fish y conserva el store",
+    "nix profile add termux#fish reinstala fish can\u00f3nico",
+    "audit fish: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit bc: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit flex: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit libarchive: identidad can\u00f3nica, eval, cat\u00e1logo y cierre",
+    "audit libsodium: identidad can\u00f3nica, eval, cat\u00e1logo y cierre"
+  ],
+  "generation_count": 4,
+  "identities": {
+    "bc": {
+      "attr": "bc",
+      "attrPath": "packages.aarch64-android.bc",
+      "closureCount": 6,
+      "deps": [
+        "readline",
+        "flex"
+      ],
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/d3vcq1hwnxhslb8cxzd5yf07ma9rk4h7-termux-bc-1.08.2-1-aarch64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/yy0l32qb0qbvmmkagdlgzxclw8j76xcp-termux-bc-1.08.2-1-aarch64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/sqp54zkv0ich45a2qrf9simh79qrv7iw-termux-bc-1.08.2-1-aarch64.drv",
+      "version": "1.08.2-1"
+    },
+    "fish": {
+      "attr": "fish",
+      "attrPath": "packages.aarch64-android.fish",
+      "closureCount": 14,
+      "deps": [
+        "bc",
+        "libandroid-support",
+        "libc++",
+        "mandoc",
+        "ncurses",
+        "ncurses-utils",
+        "pcre2"
+      ],
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/wqri1hh4p5ydfamc40c57i4sqqcqpsd4-termux-fish-4.10.0-aarch64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/6zxynngyzqcf2smy73j7mabcwd0si15v-termux-fish-4.10.0-aarch64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/6yjr94292vy9kyxjvnb4kpj18lq8fdkn-termux-fish-4.10.0-aarch64.drv",
+      "version": "4.10.0"
+    },
+    "flex": {
+      "attr": "flex",
+      "attrPath": "packages.aarch64-android.flex",
+      "closureCount": 2,
+      "deps": [
+        "m4"
+      ],
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/xy5a8mki7j18dwx8rg6z7v95f44z1m7m-termux-flex-2.7.24-aarch64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/2vpwr3yxj7n1i5fc40syffa4nw18a29b-termux-flex-2.7.24-aarch64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/cb67jbcxzkxf8z0xdzcx1av3pl06ag33-termux-flex-2.7.24-aarch64.drv",
+      "version": "2.7.24"
+    },
+    "libarchive": {
+      "attr": "libarchive",
+      "attrPath": "packages.aarch64-android.libarchive",
+      "closureCount": 10,
+      "deps": [
+        "openssl",
+        "libbz2",
+        "libiconv",
+        "liblzma",
+        "libxml2",
+        "zlib"
+      ],
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/8hazgnvqxsxczi5iy9hry22m1yb2af60-termux-libarchive-3.8.11-1-aarch64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/w05mzy29xffyf705k7q2qcdzpx74vrqy-termux-libarchive-3.8.11-1-aarch64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/nnalq1rrhca20xh8rgj6hnm6xkcz7c36-termux-libarchive-3.8.11-1-aarch64.drv",
+      "version": "3.8.11-1"
+    },
+    "libsodium": {
+      "attr": "libsodium",
+      "attrPath": "packages.aarch64-android.libsodium",
+      "closureCount": 1,
+      "deps": [],
+      "drvPath": "/data/data/com.termux/files/usr/nix/store/0drf00ybn4q78zhhb2vh2m2pninwrsda-termux-libsodium-1.0.23-aarch64.drv",
+      "outPath": "/data/data/com.termux/files/usr/nix/store/appsm1vmigmf26408zvpbv57fp42c0f5-termux-libsodium-1.0.23-aarch64",
+      "publishedDrvPath": "/data/data/com.termux/files/usr/nix/store/2vyg1bn0zkrih4y8xhcfaw9snahfhcra-termux-libsodium-1.0.23-aarch64.drv",
+      "version": "1.0.23"
+    },
+    "vim-eval": {
+      "attrPath": "packages.aarch64-android.vim",
+      "baseOutPath": "/data/data/com.termux/files/usr/nix/store/dz5bfipqyyv1h1m9bda7za0lwn58adp1-termux-vim-9.2.1550-aarch64",
+      "repairDrvPath": "/data/data/com.termux/files/usr/nix/store/wkv7ci55prk953zdig7haxw44f8nj0b0-termux-vim-9.2.1550-aarch64-termux-repair.drv",
+      "repairOutPath": "/data/data/com.termux/files/usr/nix/store/mmxmbzc7rdkih6k00qkl83k227d3wrx4-termux-vim-9.2.1550-aarch64-termux-repair"
+    }
+  },
+  "manifest_sha_after_readd": "7f119af63d30610817329b30cca923bd79464a4e3d74399f763aae3fe9f640e4",
+  "manifest_sha_after_remove": "f65901261ba1c0f889ba67d4c6c2d2f280790af4e9c8917b3da69349e7d7ee7e",
+  "manifest_sha_after_repeat": "7f119af63d30610817329b30cca923bd79464a4e3d74399f763aae3fe9f640e4",
+  "manifest_sha_initial": "7f119af63d30610817329b30cca923bd79464a4e3d74399f763aae3fe9f640e4",
+  "profile_generation_store_path": "/data/data/com.termux/files/usr/nix/store/47srsc5xaavwyxarc3fqd89mrkpp0jg3-profile",
+  "profile_store_path": "/data/data/com.termux/files/usr/nix/store/47srsc5xaavwyxarc3fqd89mrkpp0jg3-profile"
+}
