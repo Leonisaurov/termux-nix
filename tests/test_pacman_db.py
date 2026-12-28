@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests del adaptador de metadatos Pacman sin ejecutar pacman/alpm (M21)."""
+import builtins
 import importlib.util
 import io
 import json
@@ -412,6 +413,91 @@ helper() {
             self.assertEqual(parsed["version"], "1.0-1")
             self.assertEqual({f["path"] for f in parsed["files"]},
                              {"usr/bin/demo"})
+
+    def test_tnx_r02_zstd_backends_equivalentes_y_fallo_controlado(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            data = DESC.encode()
+            info = tarfile.TarInfo("hello-2.12.3-1/desc")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+        tar_bytes = buf.getvalue()
+        real_import = builtins.__import__
+
+        def no_stdlib_compression(name, *args, **kwargs):
+            if name in ("compression", "compression.zstd"):
+                raise ImportError(name)
+            return real_import(name, *args, **kwargs)
+
+        class _Reader:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return tar_bytes
+
+        class _Decompressor:
+            def stream_reader(self, fh):
+                return _Reader()
+
+        fake_zstandard = SimpleNamespace(
+            ZstdDecompressor=lambda: _Decompressor())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "main.db"
+            # Cabecera mágica zstd + datos opacos: obliga a usar un backend
+            # de descompresión en lugar de que tarfile lo detecte.
+            db.write_bytes(b"\x28\xb5\x2f\xfd" + b"opaque-zstd-payload")
+
+            # 1) Backend Python zstandard, sin compression.zstd.
+            with mock.patch("builtins.__import__",
+                            side_effect=no_stdlib_compression), \
+                    mock.patch.dict(sys.modules,
+                                    {"zstandard": fake_zstandard}), \
+                    mock.patch.object(pdb.shutil, "which", return_value=None):
+                via_py = pdb.load_db(db)
+            self.assertEqual(via_py["hello"]["version"], "2.12.3-1")
+
+            # 2) Binario zstd, sin módulos Python: mismo resultado parseado.
+            fake_run = SimpleNamespace(returncode=0, stdout=tar_bytes,
+                                       stderr=b"")
+            with mock.patch("builtins.__import__",
+                            side_effect=no_stdlib_compression), \
+                    mock.patch.dict(sys.modules, {"zstandard": None}), \
+                    mock.patch.object(pdb.shutil, "which",
+                                      return_value="/usr/bin/zstd"), \
+                    mock.patch.object(pdb.subprocess, "run",
+                                      return_value=fake_run) as run:
+                via_bin = pdb.load_db(db)
+            self.assertEqual(via_bin, via_py)
+            self.assertEqual(run.call_args.args[0][0], "zstd")
+
+            # 3) Fallo del binario zstd: error explícito, no silencioso.
+            bad_run = SimpleNamespace(returncode=1, stdout=b"",
+                                      stderr=b"corrupt stream")
+            with mock.patch("builtins.__import__",
+                            side_effect=no_stdlib_compression), \
+                    mock.patch.dict(sys.modules, {"zstandard": None}), \
+                    mock.patch.object(pdb.shutil, "which",
+                                      return_value="/usr/bin/zstd"), \
+                    mock.patch.object(pdb.subprocess, "run",
+                                      return_value=bad_run):
+                with self.assertRaisesRegex(pdb.PacmanError,
+                                            "zstd falló al descomprimir"):
+                    pdb.load_db(db)
+
+            # 4) Ningún backend disponible: fallo controlado explícito.
+            with mock.patch("builtins.__import__",
+                            side_effect=no_stdlib_compression), \
+                    mock.patch.dict(sys.modules, {"zstandard": None}), \
+                    mock.patch.object(pdb.shutil, "which", return_value=None):
+                with self.assertRaisesRegex(
+                        pdb.PacmanError,
+                        "compresión zstd no soportada"):
+                    pdb.load_db(db)
 
 
 if __name__ == "__main__":

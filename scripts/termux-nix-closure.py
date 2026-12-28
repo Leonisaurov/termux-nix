@@ -895,7 +895,11 @@ def plan_closure(args):
         return sorted(uniq.values(), key=rank)
 
     last_errors = []
-    for _round in range(max(4, len(alt_by_name) + 4)):
+    configured_rounds = getattr(args, "max_rounds", 0) or 0
+    budget = (configured_rounds if configured_rounds > 0
+              else max(4, len(alt_by_name) + 4))
+    converged = False
+    for _round in range(budget):
         selected = dict(fixed)
         for name, e in choices.items():
             if name not in fixed:
@@ -1045,11 +1049,18 @@ def plan_closure(args):
                 f"conflicto de archivos en {args.prefix}/{rel}{abi}: {detail}")
 
         last_errors = round_errors
+        converged = True
         break
+    if not converged:
+        last_errors.append(
+            f"planificador no convergió tras {budget} iteraciones "
+            "(presupuesto agotado); no se autoriza mutar el perfil")
 
     # Validación final de consistencia: el cierre seleccionado debe satisfacer
-    # todas las dependencias (incluidos proveedores virtuales) y no contener
-    # conflictos declarados.
+    # todas las dependencias (incluidos proveedores virtuales), no contener
+    # conflictos declarados ni colisiones de archivos aplicables. Esta
+    # comprobación es independiente del bucle iterativo y también se aplica
+    # cuando el presupuesto se agota sin converger.
     final_selected = dict(fixed)
     for name, e in choices.items():
         if name not in fixed:
@@ -1072,7 +1083,11 @@ def plan_closure(args):
                         final_errors.append(
                             f"consistencia final: conflicto {e.name} -> "
                             f"{target.name} {target.version}")
-    # Ciclos de runtime (las dependencias de build no participan).
+    # Ciclos de runtime (las dependencias de build no participan). Un ciclo
+    # de runtime es metadato válido de paquetes preconstruidos y no impide
+    # activar el perfil; se informa sin convertirlo en error fatal. Los ciclos
+    # imposibles de construir pertenecen a la reconstrucción Nix de
+    # derivaciones (Workstream D), no al planificador de perfil.
     dep_names = {}
     for e in final_entries:
         targets = []
@@ -1107,9 +1122,29 @@ def plan_closure(args):
     for node in sorted(dep_names):
         if color[node] == 0:
             visit_cycle(node)
-    for cyc in runtime_cycles:
+    # Colisiones reales de ficheros entre la selección final (revalidación
+    # independiente del bucle; aplica también si se agotó el presupuesto).
+    final_owners = {}
+    for e in final_entries:
+        for rel in path_files(e.path):
+            final_owners.setdefault(rel, []).append(e)
+    for rel, group in sorted(final_owners.items()):
+        uniq = []
+        seenp = set()
+        for e in group:
+            if e.path in seenp:
+                continue
+            seenp.add(e.path)
+            uniq.append(e)
+        if len(uniq) < 2:
+            continue
+        detail = ", ".join(
+            f"{e.name} {e.version} [{e.channel}] ({e.path})"
+            for e in uniq)
+        channels = {e.channel for e in uniq}
+        abi = " (ABI/procedencia incompatible)" if len(channels) > 1 else ""
         final_errors.append(
-            "ciclo de dependencias de runtime: " + " -> ".join(cyc))
+            f"conflicto de archivos en {args.prefix}/{rel}{abi}: {detail}")
     if final_errors:
         existing = set(errors)
         existing.update(last_errors)
@@ -1144,6 +1179,8 @@ def plan_closure(args):
     active_known = base_path_set | req_path_set
     add = sorted(p for p in selected_paths if p not in active_known)
     result["add"] = add
+    result["converged"] = converged
+    result["runtime_cycles"] = runtime_cycles
     result["remove"] = sorted(set(remove))
     result["selected"] = [
         {"name": e.name, "version": e.version, "channel": e.channel,
@@ -1187,6 +1224,8 @@ def main(argv=None):
     pp.add_argument("--requested-file", required=True)
     pp.add_argument("--closure-file", required=True)
     pp.add_argument("--out", default="")
+    pp.add_argument("--max-rounds", type=int, default=0,
+                    help="límite acotado de iteraciones (0=automático)")
     args = ap.parse_args(argv)
     if args.cmd == "verify":
         return verify(args)

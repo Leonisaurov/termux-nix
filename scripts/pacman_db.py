@@ -322,8 +322,9 @@ def _zstd_decompress_file(path: Path) -> bytes:
         pass
     try:
         import zstandard as _zstd_mod  # type: ignore
-        with _zstd_mod.ZstdDecompressor().stream_reader(path.open("rb")) as r:
-            return r.read()
+        with path.open("rb") as fh:
+            with _zstd_mod.ZstdDecompressor().stream_reader(fh) as r:
+                return r.read()
     except ImportError:
         pass
     if shutil.which("zstd"):

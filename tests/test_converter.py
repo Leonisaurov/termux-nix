@@ -240,6 +240,70 @@ class ConverterRegressionTests(unittest.TestCase):
         self.assertEqual(missing[0]["dependency"], "sh")
         self.assertIn("restricción", missing[0]["reason"])
 
+    def test_expansion_recorre_todos_los_proveedores_y_evita_roto(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: virt\n")
+                + self.PKG.format(n="badprov", v="1.0",
+                                  extra="Provides: virt\nDepends: absent\n")
+                + self.PKG.format(n="goodprov", v="1.0",
+                                  extra="Provides: virt\n"))
+        manifest, report = self.run_converter(text, "--seed", "app")
+        self.assertIn("badprov", manifest)
+        self.assertIn("goodprov", manifest)
+        self.assertTrue(manifest["badprov"]["broken"])
+        self.assertFalse(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], ["goodprov"])
+
+    def test_dependencia_desconocida_no_se_convierte_en_virtual(self):
+        text = (self.PKG.format(n="app", v="1.0",
+                                extra="Depends: ghost\n")
+                + self.PKG.format(n="ok", v="1.0", extra="Depends: sh, libc\n"))
+        manifest, report = self.run_converter(
+            text, "--seed", "app", "--seed", "ok")
+        self.assertTrue(manifest["app"]["broken"])
+        self.assertEqual(manifest["app"]["depends"], [])
+        self.assertNotIn("ghost", report["virtual"])
+        missing = [m for m in report["missing_dependencies"]
+                   if m["package"] == "app"]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0]["dependency"], "ghost")
+        self.assertIn("capacidad de plataforma", missing[0]["reason"])
+        self.assertFalse(manifest["ok"]["broken"])
+        self.assertIn("sh", report["virtual"])
+        self.assertIn("libc", report["virtual"])
+
+    def test_ciclos_runtime_y_build_se_reportan_separados(self):
+        text = (self.PKG.format(n="a", v="1.0", extra="Depends: b\n")
+                + self.PKG.format(n="b", v="1.0", extra="Depends: a\n")
+                + self.PKG.format(n="x", v="1.0", extra="Build-Depends: y\n")
+                + self.PKG.format(n="y", v="1.0", extra="Build-Depends: x\n"))
+        manifest, report = self.run_converter(
+            text, "--seed", "a", "--seed", "x", "--seed", "y")
+        self.assertTrue(report["runtime_cycles"])
+        self.assertEqual(report["runtime_cycles"], report["cycles"])
+        self.assertTrue(report["build_cycles"])
+        flat_runtime = {n for cyc in report["runtime_cycles"] for n in cyc}
+        flat_build = {n for cyc in report["build_cycles"] for n in cyc}
+        self.assertEqual(flat_runtime, {"a", "b"})
+        self.assertEqual(flat_build, {"x", "y"})
+        self.assertEqual(manifest["a"]["depends"], ["b"])
+        self.assertEqual(manifest["x"]["depends"], [])
+
+    def test_semantics_rev_cambio_por_nueva_resolucion(self):
+        self.assertEqual(conv.SEMANTICS_REV, "apt-semantics-3")
+        manifest, report = self.run_converter(
+            self.PKG.format(n="solo", v="1.0", extra=""), "--seed", "solo")
+        self.assertEqual(report["semantics_rev"], "apt-semantics-3")
+
+    def test_capacidades_de_plataforma_alineadas_con_repos_json(self):
+        import json
+        cfg = json.loads(
+            (Path(__file__).resolve().parents[1] / "sources" / "repos.json")
+            .read_text())
+        self.assertEqual(
+            set(conv.PLATFORM_VIRTUAL_DEPENDENCIES),
+            set(cfg.get("system_virtual_dependencies") or []))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -435,6 +435,58 @@ class PacmanAdapterIntegrationTests(ConverterFixtureMixin, unittest.TestCase):
         providers = parsed["providers"]["mesa"]
         self.assertIn(("mesa-zink-dev", "22.3.3-2"), providers)
 
+    def test_tnx_r01_or_pacman_se_consume_en_resolver_downstream(self):
+        records = [
+            {"name": "app", "version": "1.0-1",
+             "depends": ["absent|good>=2.0"]},
+            {"name": "good", "version": "2.1-1"},
+        ]
+        src = CFG_DOC["sources"]["termux-pacman-main"]
+        sid = "termux-pacman-main"
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "main.db"
+            db.write_bytes(pacman_db(records))
+            parsed = mc.parse_pacman_packages(db, src, sid, "x86_64")
+        self.assertEqual(
+            [[a[0] for a in group]
+             for group in parsed["packages"]["app"]["depends_groups"]],
+            [["absent", "good"]])
+        repo = {
+            "id": sid, "arch": "x86_64", "format": "pacman",
+            "abi": src["abi"], "priority": 50, "snapshot": "snap-r",
+            "verified": True, "verification": "detached", "meta": {},
+            "packages": parsed["packages"], "order": parsed["order"],
+            "providers": parsed["providers"], "dropped": [],
+            "excluded": [], "index_packages": parsed["index_packages"],
+            "config": {"allowed_dependencies": [sid]},
+        }
+        config = {"sources": {sid: repo["config"]},
+                  "system_virtual_dependencies": []}
+        result = mc.Resolver(config, {sid: repo}).resolve_all()
+        entry = result["manifests"][sid]["app"]
+        self.assertFalse(entry["broken"])
+        self.assertEqual(entry["depends_qualified"], [f"{sid}/good"])
+        self.assertEqual(result["reports"][sid]["missing_alternatives"], [])
+
+    def test_tnx_r01_import_selectivo_consume_grupo_or_pacman(self):
+        write_source(self.sources, "termux-pacman-main", "x86_64",
+                     pacman_db([
+                         {"name": "pac-or", "version": "1.0-1",
+                          "depends": ["ghost>=9.0|or-good>=1.0"]},
+                         {"name": "or-good", "version": "1.1-1"},
+                     ]))
+        out = self.root / "or-import.json"
+        summary = mc.selective_pacman_import(
+            CONFIG, self.sources, "x86_64", ["termux-pacman-main"], out,
+            catalog_dirs=[str(self.out)], include=["pac-or"],
+            include_disabled=True)
+        doc = json.loads(out.read_text())
+        self.assertIn("termux-pacman-main/pac-or", doc["packages"])
+        self.assertIn("termux-pacman-main/or-good", doc["packages"])
+        self.assertEqual(
+            summary["selected_packages"],
+            ["termux-pacman-main/or-good", "termux-pacman-main/pac-or"])
+
     def test_repo_pacman_se_importa_sin_concatenar(self):
         manifest = self.manifests["termux-pacman-main"]
         hello = manifest["hello"]

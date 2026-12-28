@@ -429,6 +429,14 @@ class Resolver:
         apuntar a un paquete existente y satisfacer la restricción declarada.
       - Dependencias de build (``Build-Depends``/``makedepends``) son
         metadatos separados y no contaminan el grafo/ciclos de runtime.
+
+    Límite explícito (NPS-016): la selección greedy por grupo + punto fijo
+    acotado con correcciones y validación final es consistente al terminar,
+    pero no es un solver globalmente completo; no hace backtracking conjunto
+    sobre combinaciones de varios paquetes para garantizar que exista una
+    asignación satisfactoria alternativa si la elegida falla por restricciones
+    cruzadas. Esta limitación se documenta y no se presenta como resolución
+    completa.
     """
 
     def __init__(self, config: dict, repos: dict[str, dict]):

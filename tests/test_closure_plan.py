@@ -38,7 +38,8 @@ class ClosurePlanTests(unittest.TestCase):
             (c / kind).write_text(body)
         return path
 
-    def plan(self, base_rows, requested, closure, expect_ok=True):
+    def plan(self, base_rows, requested, closure, expect_ok=True,
+             max_rounds=None):
         f_base = self.base / "base.tsv"
         f_req = self.base / "req.txt"
         f_clo = self.base / "clo.txt"
@@ -48,12 +49,13 @@ class ClosurePlanTests(unittest.TestCase):
             for n, v, p, flag in base_rows))
         f_req.write_text("".join(p + "\n" for p in requested))
         f_clo.write_text("".join(p + "\n" for p in closure))
-        proc = subprocess.run(
-            [sys.executable, str(PLAN), "plan", "--prefix", PREFIX,
-             "--store", str(self.store), "--catalog", str(self.catalog),
-             "--base", str(f_base), "--requested-file", str(f_req),
-             "--closure-file", str(f_clo), "--out", str(f_out)],
-            capture_output=True, text=True)
+        cmd = [sys.executable, str(PLAN), "plan", "--prefix", PREFIX,
+               "--store", str(self.store), "--catalog", str(self.catalog),
+               "--base", str(f_base), "--requested-file", str(f_req),
+               "--closure-file", str(f_clo), "--out", str(f_out)]
+        if max_rounds is not None:
+            cmd += ["--max-rounds", str(max_rounds)]
+        proc = subprocess.run(cmd, capture_output=True, text=True)
         if expect_ok:
             self.assertEqual(proc.returncode, 0, proc.stderr)
         else:
@@ -220,6 +222,74 @@ class ClosurePlanTests(unittest.TestCase):
         selected = {x["path"] for x in data["selected"]}
         self.assertIn(str(new), selected)
         self.assertNotIn(str(old), selected)
+
+    def test_nps004_resuelve_proveedor_por_capacidad_versionada(self):
+        # El proveedor no tiene el nombre de la capacidad: solo la aporta
+        # mediante Provides (>= 2.0), y la versión más alta elegida por
+        # nombre no la aporta; el planificador debe buscar por capacidad en
+        # todos los candidatos y cambiar la elección.
+        root = self.pkg("root-1.0-x86_64", "root", "1.0", {"bin/root": "r"},
+                        control={"depends": "virt (>= 2.0)\n"})
+        prov_new = self.pkg("prov-2.0-x86_64", "prov", "2.0",
+                            {"bin/prov": "new"})
+        prov_old = self.pkg("prov-1.0-x86_64", "prov", "1.0",
+                            {"bin/prov": "old"},
+                            control={"provides": "virt (= 3.0)\n"})
+        proc, data, _ = self.plan(
+            [], [str(root)], [str(root), str(prov_new), str(prov_old)])
+        self.assertEqual(proc.stderr, "")
+        self.assertTrue(data["converged"])
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(prov_old), selected)
+        self.assertNotIn(str(prov_new), selected)
+
+    def test_nps001_provee_sin_version_no_satisface_restriccion_en_closure(self):
+        root = self.pkg("root-1.0-x86_64", "root", "1.0", {"bin/root": "r"},
+                        control={"depends": "virt (>= 2.0)\n"})
+        prov = self.pkg("prov-1.0-x86_64", "prov", "1.0",
+                        {"bin/prov": "p"},
+                        control={"provides": "virt\n"})
+        proc, data, _ = self.plan(
+            [], [str(root)], [str(root), str(prov)], expect_ok=False)
+        self.assertIn("dependencia:", proc.stderr)
+        self.assertIn("virt", proc.stderr)
+
+    def test_nps005_presupuesto_agotado_falla_explicito(self):
+        root = self.pkg("root-1.0-x86_64", "root", "1.0", {"bin/root": "r"},
+                        control={"depends": "foo (= 1.0)\n"})
+        foo_new = self.pkg("foo-2.0-x86_64", "foo", "2.0", {"lib/foo": "new"})
+        foo_old = self.pkg("foo-1.0-x86_64", "foo", "1.0", {"lib/foo": "old"})
+        proc, data, _ = self.plan(
+            [], [str(root)], [str(root), str(foo_new), str(foo_old)],
+            max_rounds=1, expect_ok=False)
+        self.assertIn("no convergió tras 1 iteraciones", proc.stderr)
+        self.assertIn("presupuesto agotado", proc.stderr)
+        self.assertFalse(data["converged"])
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(foo_old), selected)
+        # Con presupuesto suficiente converge y no hay error.
+        proc2, data2, _ = self.plan(
+            [], [str(root)], [str(root), str(foo_new), str(foo_old)])
+        self.assertEqual(proc2.stderr, "")
+        self.assertTrue(data2["converged"])
+
+    def test_nps013_ciclo_runtime_valido_se_informa_no_es_error(self):
+        a = self.pkg("a-1.0-x86_64", "a", "1.0", {"bin/a": "a"},
+                     control={"depends": "b\n"})
+        b = self.pkg("b-1.0-x86_64", "b", "1.0", {"bin/b": "b"},
+                     control={"depends": "a\n"})
+        proc, data, _ = self.plan(
+            [], [str(a)], [str(a), str(b)])
+        self.assertEqual(proc.stderr, "")
+        self.assertTrue(data["converged"])
+        self.assertTrue(data["runtime_cycles"])
+
+    def test_nps009_dependencia_de_build_no_participa_en_planificacion(self):
+        a = self.pkg("a-1.0-x86_64", "a", "1.0", {"bin/a": "a"},
+                     control={"build-depends": "ghost\n"})
+        proc, data, _ = self.plan([], [str(a)], [str(a)])
+        self.assertEqual(proc.stderr, "")
+        self.assertEqual(data["add"], [])
 
 
 if __name__ == "__main__":

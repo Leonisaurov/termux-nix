@@ -25,7 +25,16 @@ PREFIX = "/data/data/com.termux/files/usr"
 # Revisión de la semántica de selección/resolución. El checkpoint usa esto
 # (no el hash del archivo): subirla solo cuando cambie qué paquetes entran en
 # el cierre o con qué dependencias, nunca por comentarios o tests.
-SEMANTICS_REV = "apt-semantics-2"
+# apt-semantics-3: recorrido completo de proveedores virtuales, satisfacción
+# versionada de Provides, alternativas OR sin contaminar grupos sanos y
+# capacidades de plataforma explícitas (solo sh/libc sin restricción).
+SEMANTICS_REV = "apt-semantics-3"
+
+# Capacidades virtuales que la plataforma Termux/Android aporta sin paquete
+# del catálogo. Debe mantenerse alineada con
+# sources/repos.json:system_virtual_dependencies; cualquier otro nombre
+# desconocido se reporta como dependencia ausente, no como virtual.
+PLATFORM_VIRTUAL_DEPENDENCIES = frozenset({"sh", "libc"})
 
 
 def parse_packages(path: Path) -> list[dict[str, str]]:
@@ -272,6 +281,12 @@ def main() -> int:
             queued.add(cand)
             queue.append(cand)
 
+    def enqueue_all_providers(dep: str) -> None:
+        # Travesía completa: todos los proveedores elegibles de la capacidad
+        # entran al catálogo de trabajo; no se elige solo el primero.
+        for provider, _pver in provides.get(dep, []):
+            enqueue(provider)
+
     def satisfying_providers(dep: str, op: str | None,
                              ver: str | None) -> list[str]:
         out = []
@@ -287,24 +302,23 @@ def main() -> int:
         if name in selected:
             continue
         pkg = by_name.get(name)
+        if pkg is None and name in provides:
+            # Semilla virtual: expandir todos los proveedores reales.
+            enqueue_all_providers(name)
+            continue
         if pkg is None:
-            # Un proveedor virtual se resuelve por capacidad; si la versión
-            # declarada en Provides no satisface, no se selecciona a ciegas.
-            provs = satisfying_providers(name, None, None)
-            if provs:
-                pkg = by_name[provs[0]]
-        if pkg is None:
-            # Virtual del sistema (sh, libc, ...): no es un paquete del
-            # catálogo; se registra aparte en vez de contarlo como roto.
-            virtual.add(name)
+            if name in PLATFORM_VIRTUAL_DEPENDENCIES:
+                virtual.add(name)
+            else:
+                unresolved.append(f"{name} (ausente del catálogo)")
             continue
         if pkg.get("Architecture") not in (args.arch, "all"):
             unresolved.append(f"{name} (arch {pkg.get('Architecture')})")
             continue
         selected[pkg["Package"]] = pkg
         # Se encolan todas las alternativas potencialmente válidas de cada
-        # grupo; para capacidades virtuales se prefiere un proveedor que
-        # satisfaga la restricción, sin heredar la versión del paquete.
+        # grupo; para capacidades virtuales se encolan TODOS los proveedores
+        # que satisfacen la restricción, sin heredar la versión del paquete.
         for field in ("Pre-Depends", "Depends"):
             for group in parse_dep_field(pkg.get(field, "")):
                 for dep, op, ver in group:
@@ -315,17 +329,16 @@ def main() -> int:
                         continue
                     provs = satisfying_providers(dep, op, ver)
                     if provs:
-                        enqueue(provs[0])
+                        for provider in provs:
+                            enqueue(provider)
                         continue
-                    # Sin candidato que satisfaga: encolar uno para que la
-                    # resolución registre la violación/ausencia explícita.
+                    # Sin candidato que satisfaga: encolar los candidatos
+                    # existentes para que la resolución registre la
+                    # violación/ausencia explícita (nunca inventar virtual).
                     if literal is not None:
                         enqueue(dep)
                     elif dep in provides:
-                        for provider, _pv in provides[dep]:
-                            if provider in by_name:
-                                enqueue(provider)
-                                break
+                        enqueue_all_providers(dep)
 
     def candidates_for(dep: str) -> list[tuple[str, str | None]]:
         """[(paquete, versión a comprobar)] para un nombre real o virtual.
@@ -349,70 +362,115 @@ def main() -> int:
     # alternativa conocida pero no seleccionada ya no aborta el grupo.
     version_violations: list[dict] = []
 
-    def resolve(group, owner: str) -> str | None:
-        # Si ninguna alternativa satisface la versión, se conserva la
-        # arista al primer candidato que la viola (M10.1): el paquete
-        # queda marcado broken y la instalación lo rechaza con la
-        # violación a la vista, en vez de perder la dependencia en
-        # silencio (caso real: octomap-static -> octomap (= 1.10.1)).
-        # Las alternativas fallidas no contaminan el grupo si otra cumple.
-        saw_candidate = False
-        first_violating = None
-        pending_violations: list[dict] = []
-        missing_in_group: list[tuple[str, str | None, str | None]] = []
-        for dep, op, ver in group:
-            cands = candidates_for(dep)
-            if not cands:
-                missing_in_group.append((dep, op, ver))
-                continue
-            for cand, cand_ver in cands:
-                saw_candidate = True
-                if version_satisfies(cand_ver, op, ver):
-                    return cand
-                if first_violating is None:
-                    first_violating = cand
-                pending_violations.append({
-                    "package": owner, "dependency": dep, "op": op,
-                    "wanted": ver, "candidate": cand, "found": cand_ver,
+    def analyze_groups(name: str, pkg: dict) -> list[dict]:
+        analyses: list[dict] = []
+        for field in ("Pre-Depends", "Depends"):
+            for group in parse_dep_field(pkg.get(field, "")):
+                options: list[str] = []
+                pending_violations: list[dict] = []
+                missing: list[tuple[str, str | None, str | None]] = []
+                for dep, op, ver in group:
+                    cands = candidates_for(dep)
+                    if not cands:
+                        missing.append((dep, op, ver))
+                        continue
+                    for cand, cand_ver in cands:
+                        if version_satisfies(cand_ver, op, ver):
+                            if cand not in options:
+                                options.append(cand)
+                        else:
+                            pending_violations.append({
+                                "package": name, "dependency": dep, "op": op,
+                                "wanted": ver, "candidate": cand,
+                                "found": cand_ver,
+                            })
+                platform_alts = [
+                    (dep, op, ver) for dep, op, ver in missing
+                    if dep in PLATFORM_VIRTUAL_DEPENDENCIES]
+                platform_ok = any(
+                    not op and not ver for _dep, op, ver in platform_alts)
+                if options:
+                    kind = "options"
+                elif platform_ok:
+                    kind = "platform"
+                elif pending_violations:
+                    kind = "violation"
+                else:
+                    kind = "missing"
+                analyses.append({
+                    "options": options,
+                    "violations": pending_violations,
+                    "missing": missing,
+                    "platform_alts": platform_alts,
+                    "platform_ok": platform_ok,
+                    "kind": kind,
                 })
-        if saw_candidate:
-            version_violations.extend(pending_violations)
-            return first_violating
-        # Sin candidato seleccionado: distinguir un virtual del sistema
-        # (sin restricción) de una dependencia ausente o con restricción
-        # de versión que ningún virtual satisface.
-        satisfied_virtual = False
-        group_missing = []
-        for dep, op, ver in missing_in_group:
-            known = dep in by_name or dep in provides
-            if not op and not ver and not known:
-                virtual.add(dep)
-                satisfied_virtual = True
-            else:
-                item = {
-                    "package": owner, "dependency": dep, "op": op,
-                    "wanted": ver,
-                    "reason": ("virtual sin versión no satisface restricción"
-                               if (op or ver) else
-                               "dependencia ausente del catálogo"),
-                }
-                group_missing.append(item)
-                missing_dependencies.append(item)
-        # Una alternativa virtual de sistema sin restricción satisface el
-        # grupo; si no, la ausencia se refleja en el informe y el owner
-        # queda broken (sin arista inventada).
-        if satisfied_virtual:
-            return None
-        return None
+        return analyses
+
+    package_analyses = {
+        name: analyze_groups(name, pkg)
+        for name, pkg in selected.items()
+    }
+    # Paquetes rotos por grupo no satisfacible; se propaga a quien solo tiene
+    # opciones rotas para que un proveedor sano no quede tapado por el orden.
+    broken_packages: set[str] = set()
+    for name, analyses in package_analyses.items():
+        if any(g["kind"] in ("violation", "missing") for g in analyses):
+            broken_packages.add(name)
+    for _round in range(max(4, len(selected) + 4)):
+        changed = False
+        for name, analyses in package_analyses.items():
+            if name in broken_packages:
+                continue
+            for g in analyses:
+                if g["kind"] != "options":
+                    continue
+                if any(opt == name or opt not in broken_packages
+                       for opt in g["options"]):
+                    continue
+                broken_packages.add(name)
+                changed = True
+                break
+        if not changed:
+            break
 
     manifest = {}
     for name, pkg in sorted(selected.items()):
         deps = []
-        for field in ("Pre-Depends", "Depends"):
-            for group in parse_dep_field(pkg.get(field, "")):
-                dep = resolve(group, name)
-                if dep and dep not in deps and dep != name:
-                    deps.append(dep)
+        for g in package_analyses[name]:
+            kind = g["kind"]
+            if kind == "options":
+                chosen = next(
+                    (opt for opt in g["options"]
+                     if opt == name or opt not in broken_packages),
+                    g["options"][0])
+                if chosen and chosen not in deps and chosen != name:
+                    deps.append(chosen)
+            elif kind == "platform":
+                for dep, op, ver in g["platform_alts"]:
+                    if not op and not ver:
+                        virtual.add(dep)
+            elif kind == "violation":
+                version_violations.extend(g["violations"])
+                chosen = g["violations"][0]["candidate"]
+                if chosen and chosen not in deps and chosen != name:
+                    deps.append(chosen)
+            elif kind == "missing":
+                for dep, op, ver in g["missing"]:
+                    known = dep in by_name or dep in provides
+                    if dep in PLATFORM_VIRTUAL_DEPENDENCIES and (op or ver):
+                        reason = ("capacidad de plataforma sin versión no "
+                                  "satisface restricción")
+                    elif known:
+                        reason = ("dependencia conocida sin candidato "
+                                  "seleccionado que satisfaga la restricción")
+                    else:
+                        reason = ("dependencia ausente del catálogo y no es "
+                                  "capacidad de plataforma declarada")
+                    missing_dependencies.append({
+                        "package": name, "dependency": dep, "op": op,
+                        "wanted": ver, "reason": reason,
+                    })
         manifest[name] = {
             "pname": name,
             "version": pkg["Version"],
@@ -438,9 +496,7 @@ def main() -> int:
             # alterar su manifiesto ni sus store paths.
             manifest[name]["recipe_version"] = args.recipe_version
 
-    broken_owners = {v["package"] for v in version_violations}
-    broken_owners.update(item["package"] for item in missing_dependencies)
-    for bname in broken_owners:
+    for bname in broken_packages:
         if bname in manifest:
             manifest[bname]["broken"] = True
 
@@ -461,7 +517,34 @@ def main() -> int:
                             "version": spec_["version"], "found": cand_ver,
                         })
 
+    # Ciclos: los de runtime son metadatos válidos del formato Debian y se
+    # separan de los de build. La reconstrucción de derivaciones Nix no puede
+    # materializar ciclos como inputDrvs; ese límite pertenece al contrato de
+    # reconstrucción (Workstream D), no se confunde con un ciclo de build.
     cycles = find_cycles({name: p["depends"] for name, p in manifest.items()})
+    build_graph: dict[str, list[str]] = {}
+    for name, pkg in selected.items():
+        edges: list[str] = []
+        for field in ("Build-Depends", "Build-Depends-Indep",
+                      "Build-Depends-Arch"):
+            for group in parse_dep_field(pkg.get(field, "")):
+                for dep, op, ver in group:
+                    literal = by_name.get(dep)
+                    cand = None
+                    if literal is not None and literal["Package"] in selected \
+                            and version_satisfies(
+                                literal["Version"], op, ver):
+                        cand = literal["Package"]
+                    else:
+                        provs = [p for p in satisfying_providers(dep, op, ver)
+                                 if p in selected]
+                        if provs:
+                            cand = provs[0]
+                    if cand and cand != name and cand not in edges:
+                        edges.append(cand)
+                        break
+        build_graph[name] = edges
+    build_cycles = find_cycles(build_graph)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "packages.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -483,6 +566,8 @@ def main() -> int:
         "version_violations": version_violations,
         "closure_conflicts": closure_conflicts,
         "cycles": cycles,
+        "runtime_cycles": cycles,
+        "build_cycles": build_cycles,
         "packages": {k: v["version"] for k, v in sorted(manifest.items())},
     }
     if version_violations:
@@ -492,8 +577,12 @@ def main() -> int:
         print(f"WARNING: {len(closure_conflicts)} conflictos dentro del "
               "cierre seleccionado", file=sys.stderr)
     if cycles:
-        print("WARNING: ciclos de dependencias (Nix no puede construir ciclos):", cycles,
-              file=sys.stderr)
+        print("WARNING: ciclos de dependencias de runtime (metadatos Debian "
+              "válidos; la reconstrucción Nix de derivaciones debe resolver "
+              "este límite de Workstream D):", cycles, file=sys.stderr)
+    if build_cycles:
+        print("WARNING: ciclos de dependencias de build (inválidos para "
+              "reconstrucción):", build_cycles, file=sys.stderr)
     (args.out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps({k: report[k] for k in ("arch", "seeds", "selected", "unresolved")}, indent=2))
     return 0
