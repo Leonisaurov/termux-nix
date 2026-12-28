@@ -612,5 +612,107 @@
     "index_sha256": "a0ca32469f05751bd9606ca0d78c4e70b8990be952850a272227ae198cba96d4",
     "snapshot": "ff5fc164ad35e880183e1eff4881369058fda18e6c6a2630847fee65d2c8bb87"
   },
+  "staging_canary_candidates": {
+    "corrective_route": "Upstream must publish matching static library package versions or a matching dependency package version. Do not relax exact Depends constraints locally.",
+    "items": [
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "6.0.5",
+        "depends_expression": null,
+        "name": "assimp-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "834a9431e71d40e082ffd596dd889708c5eb7650d367b86bde5fdf04e6bc61c6",
+        "source": "termux-glibc",
+        "version": "5.3.1"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "15.1.0-1",
+        "depends_expression": null,
+        "name": "gcc-libs-dev-glibc32-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "e3629b6f4f76597b92659ac973cd19b8b8bc5e9716d98c321228acf32cbfbabf",
+        "source": "termux-glibc",
+        "version": "15.1.0"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "1.6.1",
+        "depends_expression": null,
+        "name": "libopus-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "a3f9dbb8f0d03e0c85d833bff310fc982682461a7decb3af5762ec539c0009fe",
+        "source": "termux-glibc",
+        "version": "1.4"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "1.7.2-1",
+        "depends_expression": null,
+        "name": "libpam-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "93ea9009174340bda52a8d02f7bb8791f0efaad32dd62e5a4bf57a1553b9b261",
+        "source": "termux-glibc",
+        "version": "1.6.1"
+      },
+      {
+        "abi": "glibc",
+        "dependency_abi": "glibc",
+        "dependency_version_available": "19.1.0",
+        "depends_expression": null,
+        "name": "spirv-llvm-translator-glibc-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "44c44cf0f58538652bcc583b7ab4143998ef55ce6295a8d63db45ba7b4167e31",
+        "source": "termux-glibc",
+        "version": "17.0.0"
+      },
+      {
+        "abi": "bionic",
+        "dependency_abi": "bionic",
+        "dependency_version_available": "6.8.5",
+        "depends_expression": null,
+        "name": "cinnamon-settings-daemon-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "7b02a8b9315ea75c82fbea7a53ad3eba68d0ddbb6ae6fa139396dc51861daa6f",
+        "source": "termux-x11",
+        "version": "6.6.4"
+      },
+      {
+        "abi": "bionic",
+        "dependency_abi": "bionic",
+        "dependency_version_available": "1.4.0-2",
+        "depends_expression": null,
+        "name": "ghostty-static",
+        "repo_pilot_result": [
+          "restricci\u00f3n de versi\u00f3n no satisfecha"
+        ],
+        "sha256": "614415ab2239bdd65eeab44a468440ba95b4646622f42d2e8729e6a5866fe2e5",
+        "source": "termux-x11",
+        "version": "1.4.0-1"
+      }
+    ],
+    "prior_fix_scope": "a3d7977282ce75b4caf1d59a5edfbf24b0f023c1 changes scripts/multirepo-catalog.py selective_pacman_import provider matching only; it does not alter Debian APT dependency resolution, so it is not applicable to these rows.",
+    "repo_pilot": {
+      "cinnamon-settings-daemon-static": "blocked: broken: restricci\u00f3n de versi\u00f3n no satisfecha",
+      "libpam-glibc-static": "blocked: broken: restricci\u00f3n de versi\u00f3n no satisfecha"
+    },
+    "result": "all seven APT candidates are upstream version-mismatched; none has a valid closure in the fetched indexes"
+  },
   "status": "metadata-only; no publication"
 }
