@@ -140,6 +140,8 @@ Run `52351980488` sobre `main` sin cambios (`296fedf993bc6a180eed4ad15
 - Job AVD x86_64: `FAIL: termuxpkgs publicado 523ae931… != esperado
   6eba6646…`, `RESULTADO: FAILS=1` con 71 PASS declarativos — idéntico al
   fallo del candidato combinado (MicroVM `52268365497` y AVD de A/C).
+- Job MicroVM aarch64: mismo `FAIL` de pin, `RESULTADO: FAILS=1`
+  (run cerrado en failure). Comparación equivalente completa en ambos jobs.
 - Diff `296fedf..6e43b59` en `nix/termuxpkgs`, `scripts/termuxpkgs-hash.py`
   y `.github/workflows/m22-declarative.yml`: **0 líneas** (verificado).
 
