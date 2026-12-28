@@ -113,8 +113,11 @@ jobs:
           trusted-public-keys = $trusted" \
             nix copy --from "file://$art/cache" "$bat" "$less" "$ncurses"
           NIX_CONFIG="experimental-features = nix-command flakes
+          trusted-public-keys = $trusted" nix path-info --store "$pages/cache/aarch64" "$pcre2"
+          NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $trusted" \
-            nix copy --from "$pages/cache/aarch64" "$pcre2"
+            nix copy --from "$pages/cache/aarch64" --to local "$pcre2"
+          nix path-info "$pcre2"
           NIX_CONFIG="experimental-features = nix-command flakes
           trusted-public-keys = $trusted" nix store verify --all --sigs-needed 1
           evaluated=$(NIX_CONFIG="experimental-features = nix-command flakes
