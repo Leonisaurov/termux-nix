@@ -43,7 +43,7 @@ reconstrucción de tiempos desde Git y GitHub Actions.
 | Objetivo M22 | Estado | Evidencia / matiz |
 |---|---|---|
 | M22.0 auditoría y baseline | Completado | `docs/M22-ROADMAP.md`, baseline `c6f2935`. |
-| M22.1 reverificación 404/410, transición atómica y sync rolling | Parcial (funcional; un fallo programado abierto) | Implementación y tests; `repo-sync` dispatch/schedule reales verdes `50964995825`, `51052971627`; el schedule `51324933075` falló por paquete cross-source de TUR (`POST-RELEASE`, §5). |
+| M22.1 reverificación 404/410, transición atómica y sync rolling | Parcial (fix cross-source probado localmente; schedule aún no repetido) | Implementación y tests; `repo-sync` dispatch/schedule reales verdes `50964995825`, `51052971627`; el schedule `51324933075` falló por paquete cross-source de TUR. Resolución local `POST-RELEASE-001`; ver §5.3 y `docs/evidence/post-release-ledger.md`. |
 | M22.2 S2 ≥8 paquetes, ≥4 familias, ambas arquitecturas 4 KiB, binding y P1 | Completado | 12 paquetes `verified-s2` x86_64/aarch64; P1 rc3 AVD 113 PASS/0 SKIP y MicroVM 109/0 (`51409483154`); builds reproducibles. |
 | M22.3 flakes declarativos (lock, dos versiones S2, update selectivo, rollback/GC) | Completado | rc3 declarativo AVD 63/0 y MicroVM 59/0 (`51445981195`); `nix flake init/new`, `nix develop/run`, `termux-nix env`, GC/rollback. |
 | M22.4 termuxpkgs y compatibilidad externa desde flake publicado, aarch64 | Completado en el alcance declarado | rc3 declarativo en AVD/MicroVM: `termuxpkgs 523ae931…`, plantillas `default`/`cxx`/`python`, proyecto externo cJSON. Matriz completa M15 de 10 plantillas: evidencia histórica m19 AVD; no se relanzó entera en rc3 (§4). |
@@ -157,6 +157,18 @@ reconstrucción de tiempos desde Git y GitHub Actions.
   `POST-RELEASE`; siguiente acción mínima: aislar el cierre inverso cross-source
   de paquetes broken en `--partial` (o excluir explícitamente la entrada
   upstream con fixture) y añadir test de regresión.
+- **Resolución local `POST-RELEASE-001` (base `0e6b689`, 2026-12-28):**
+  `scripts/repo-pilot.py` ahora recorre el cierre de cada semilla en modo
+  `--partial` y excluye solo semillas que alcanzan una dependencia broken en
+  otra fuente (también a través de intermediarios); las semillas sanas siguen
+  planificándose. El cierre exportado no contiene la dependencia rota y las
+  rutas inválidas restantes conservan el rechazo fail-closed. Fixture sintético
+  root → `termux-x11/xapp-wrapper` → broken `termux-x11/xapp`; negativa strict
+  y positiva partial verificadas por `python3 -m unittest tests.test_repo_pilot
+  -v` (**28 OK**), incluyendo invocación real `repo-pilot.py plan --partial
+  --json`. No se ejecutó `repo-sync` ni se publicaron catálogos. El siguiente
+  paso es observar el próximo schedule ordinario; no relanzar ni despachar
+  `repo-sync` desde esta auditoría.
 - **Canal rolling de Pages vs release estable:** `cache/<arch>/snapshot.json`
   es el canal firmado vigente y ya sirve los snapshots rc3
   `faec40c8…`/`9967d7e2…` aunque `releases/latest` siga `v0.3.0-m21`. Esto es
@@ -228,7 +240,7 @@ reconstrucción de tiempos desde Git y GitHub Actions.
 | Pacman `wireshark-qt` | `ACCEPTED LIMITATION` | Metadata/importación verificadas; build funcional requiere presupuesto/slice pequeño. |
 | B13/B14 hosting/API NAR | `ACCEPTED LIMITATION` | Workaround `catalog-snapshots-2` operativo; sin hosting propio/archivo garantizado/GC física. |
 | B2 sandbox Nix | `ACCEPTED LIMITATION` | Sin user namespaces en Termux/Android; `sandbox=false` documentado. |
-| `repo-sync` schedule `51324933075` fallo plan cross-source | `POST-RELEASE` | No afecta bytes rc3; corregir `--partial` cross-source con test antes del próximo drenaje TUR on-device. |
+| `POST-RELEASE-001` `repo-sync` schedule `51324933075` fallo plan cross-source | **FIX LOCAL; CI PENDIENTE** | `repo-pilot --partial` y regresión sintética pasan; sin cambios a releases/catálogos. Siguiente: observar el próximo schedule ordinario antes de un drenaje TUR on-device. |
 | `pkg_install_legacy` mensaje rollback, `nix_tool_diag` nombre predecible, `notes` “Candidato M21” heredado | `POST-RELEASE` | Hardening/documentación sin cambiar bytes rc3. |
 | Matriz M15 10 plantillas no relanzada completa en rc3 | `POST-RELEASE` | Evidencia histórica m19 + rc3 cxx/python/S2 P1 verdes; opcional revalidar en próxima campaña. |
 | Incidente reportado `pacman -Syu` openssl/coreutils | `POST-RELEASE` (sin evidencia) | No existe en el repo; aportar log de dispositivo para investigar; independiente de `wireshark-qt`. |

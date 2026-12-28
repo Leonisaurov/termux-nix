@@ -4,6 +4,21 @@
 entrada: estado, decisiones que no se reabren, y el siguiente hito con pasos y
 criterios de aceptación.
 
+## POST-RELEASE-001: partial cross-source closure (2026-12-28, sesión 61)
+
+- **Base**: checkout autenticado y limpio de `main` en
+  `0e6b689d757985cc84cf03f33d6fa2ef6a730006`.
+- **Fix**: `repo-pilot --partial` preflighta el cierre transitivo de cada
+  semilla y elimina solo las semillas que alcanzan dependencias broken en una
+  fuente cruzada. Los cierres inválidos restantes siguen fallando cerrado.
+- **Evidencia local**: fixture root → `termux-x11/xapp-wrapper` → broken
+  `termux-x11/xapp`; strict falla y CLI partial conserva la semilla
+  independiente sin `repo_deps` broken. `tests.test_repo_pilot`: **28 OK**.
+- **Sin publicación**: no se disparó `repo-sync`; no cambió release/catálogo.
+  El workflow `repo-sync` tiene schedule y dispatch, así que el siguiente paso
+  es observar el schedule ordinario y revisar el plan TUR, sin despachar un
+  drenaje manual. Ledger `docs/evidence/post-release-ledger.md`.
+
 ## Migración legacy y candidato bootstrap cualificado (2026-12-27, sesión 60)
 
 - **Estado Git**: rama `fix/bootstrap-catalog-derivation-parity`, HEAD de código
