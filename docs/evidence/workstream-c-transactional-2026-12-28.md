@@ -36,7 +36,15 @@ Invariant: successful operation ⇒ profile generation == `activation.current` =
 - `bash -n` on termux-nix/hook/activate OK; `py_compile` env/maint-compat OK; `git diff --check` OK.
 - `tests.test_m22_env test_maint_parity test_bootstrap_switch test_tools_payload HookTests ProfileLinksRestoreTests`: **92 OK**.
 - `tests.test_activation test_activation_rollback_safety test_activation_fault_recovery test_activation_cache test_activation_cache_integrity test_activation_lifecycle test_m13_profile`: **224 OK**.
-- C++ patch 0008 NOT compiled locally (no local native builds per policy) — GitHub Actions build required.
+- C++ patch 0008 NOT compiled locally (no local native builds per policy).
+- GitHub Actions: lint SUCCESS (`52250117880`); native build SUCCESS x86_64+aarch64
+  (`52250124940`, patch 0008 compiles); `m22-declarative` AVD job (`52250128799`):
+  all declarative checks PASS (apply A1/A2, rollback, GC, A/B coexistence); the
+  single FAIL is a pre-existing pin divergence — published termuxpkgs tree
+  `523ae931…` ≠ repo-tree hash `6eba6646…` computed by the workflow. This branch
+  does not touch the workflow or `nix/termuxpkgs` (diff vs baseline = 0 there).
+  MicroVM aarch64 job still running at PR creation (follow-up).
+- PR: https://github.com/Leonisaurov/termux-nix/pull/6 (not merged; owner approval required).
 - No physical Android validation this workstream yet; affected scenarios (switch interruption, env tx recovery, journal torn-tail) need device/AVD rerun coordinated with Workstream A/owner. Prior physical evidence preserved untouched.
 
 ## Not changed
