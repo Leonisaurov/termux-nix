@@ -1226,9 +1226,11 @@ def trace_logical_references(entry: dict,
 
     Una entrada base reutilizada puede referenciar un .drv antiguo de una
     dependencia cuyo proveedor lógico seleccionado en el snapshot actual es
-    otro. Materializar ese .drv antiguo como hiddenDrv ocultaría que la
-    derivación ya construida conserva la referencia inmutable antigua; por
-    eso se reporta como desajuste y la entrada no se reutiliza.
+    otro. La derivación ya construida conserva esa referencia inmutable: no
+    se sustituye por el proveedor lógico ni se oculta. El .drv antiguo se
+    materializa como hiddenDrv y la discrepancia queda trazada en el paquete
+    (embeddedInputDrvs / historicalInputDrvs); si la referencia no se puede
+    materializar, el flujo falla cerrado o omite la entrada.
     """
     deps = [str(d) for d in (entry.get("deps") or [])]
     content = entry.get("drvContent")
@@ -1275,6 +1277,22 @@ def _format_logical_reference_mismatch(trace: dict) -> str:
         parts.append("dependencia lógica sin proveedor seleccionado: "
                      + ", ".join(trace["unselectedDeps"]))
     return "; ".join(parts) or "desajuste de referencias lógicas"
+
+
+def logical_reference_metadata(trace: dict) -> dict | None:
+    """Metadatos trazables cuando la referencia inmutable difiere del
+    proveedor lógico seleccionado (NPS-015)."""
+    if trace["ok"]:
+        return None
+    if not trace["stale"] and not trace["missing"]:
+        return None
+    return {
+        "declaredDeps": trace["deps"],
+        "embeddedInputDrvs": trace["embedded"],
+        "selectedProviderDrvs": trace["expected"],
+        "historicalInputDrvs": trace["stale"],
+        "missingProviderDrvs": trace["missing"],
+    }
 
 
 def _reuse_hash_inputs(entries: dict,
@@ -1487,6 +1505,8 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     "hash_input": "",
                     "source": "base",
                     "base_key": base_key,
+                    "hiddenInputs": [str(h) for h in
+                                     (bentry.get("hiddenInputs") or [])],
                 }
         if chosen is None:
             if base_pair is not None:
@@ -1511,31 +1531,14 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         used_attrs[attr] = apt_name
         candidates[apt_name] = {"attr": attr, "entry": chosen,
                                 "deps": chosen["deps"]}
-    # NPS-015: una entrada base reutilizada solo es válida si sus inputDrv
-    # inmutables corresponden exactamente a los proveedores lógicos
-    # seleccionados actualmente. Si no, se rechaza en vez de conservar la
-    # referencia antigua como hiddenDrv.
+    # NPS-015: trazar y preservar referencias inmutables de entradas base.
+    # La selección lógica actual no sustituye el inputDrv ya embebido; si
+    # difiere, se materializa como hiddenDrv desde el flake base y se anota
+    # la traza en el paquete, sin ocultar la referencia histórica.
     selected_by_attr: dict[str, str] = {}
     for c in candidates.values():
-        selected_by_attr[c["attr"]] = c["entry"]["drvPath"]
-    rejected_logical: dict[str, str] = {}
-    for apt_name in list(candidates):
-        c = candidates[apt_name]
-        if c["entry"].get("source") != "base":
-            continue
-        trace = trace_logical_references(c["entry"], selected_by_attr)
-        # Si falta el proveedor de una dependencia declarada, el cierre de
-        # abajo lo reporta como "dependencia no expuesta" (comportamiento
-        # estable); NPS-015 rechaza cuando sí hay proveedor seleccionado y
-        # la referencia inmutable no coincide con él.
-        if trace["ok"] or trace["unselectedDeps"]:
-            continue
-        reason = (
-            "referencia inmutable no reemplazada por proveedor lógico "
-            "seleccionado: " + _format_logical_reference_mismatch(trace))
-        skipped[apt_name] = reason
-        rejected_logical[apt_name] = reason
-        del candidates[apt_name]
+        if isinstance(c["entry"].get("drvPath"), str):
+            selected_by_attr[c["attr"]] = c["entry"]["drvPath"]
     changed = True
     while changed:
         changed = False
@@ -1549,6 +1552,92 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
                     + ", ".join(sorted(missing)))
                 del candidates[apt_name]
                 changed = True
+    # NPS-015 (reuse): materializar como hiddenDrvs los inputDrv históricos
+    # embebidos en entradas base que no son el drvPath del proveedor lógico
+    # seleccionado; fallar cerrado si no se pueden reproducir con toFile.
+    base_drv_map: dict[str, dict] = {}
+    for bentry in old_pkgs.values():
+        if isinstance(bentry, dict) and isinstance(bentry.get("drvPath"), str):
+            base_drv_map[bentry["drvPath"]] = bentry
+    for hpath, hentry in (base_cat.get("hiddenDrvs") or {}).items():
+        if not isinstance(hpath, str) or not isinstance(hentry, dict):
+            continue
+        hname = hentry.get("name")
+        hcontent = hentry.get("content")
+        if isinstance(hname, str) and hname.endswith(".drv"):
+            hname = hname[:-4]
+        if isinstance(hname, str) and hname and isinstance(hcontent, str):
+            base_drv_map.setdefault(hpath, {
+                "drvPath": hpath, "name": hname, "drvContent": hcontent})
+    hidden_drvs: dict[str, dict] = {}
+    unmaterializable: dict[str, str] = {}
+
+    def resolve_hidden(drv_path: str, stack: set[str]) -> None:
+        if drv_path in hidden_drvs:
+            return
+        if drv_path in stack:
+            raise SystemExit(f"ciclo hiddenDrvs en {drv_path}")
+        bentry = base_drv_map.get(drv_path)
+        if not isinstance(bentry, dict):
+            raise SystemExit(
+                f"inputDrv histórico {drv_path} ausente del flake base")
+        content = bentry.get("drvContent")
+        name = bentry.get("name")
+        if not isinstance(content, str) or not content.startswith("Derive(") \
+                or not isinstance(name, str) or not name:
+            raise SystemExit(
+                f"entrada base sin drvContent/name válido para {drv_path}")
+        calc = make_store_path(
+            "text", "sha256:" + sha256_hex(content.encode()), name + ".drv")
+        if calc != drv_path:
+            raise SystemExit(
+                f"drvPath histórico no reproducible con toFile: "
+                f"{drv_path} != {calc}")
+        stack = set(stack)
+        stack.add(drv_path)
+        refs = sorted(set(re.findall(r'"(/data/[^"]+\.drv)"', content)))
+        for ref in refs:
+            resolve_hidden(ref, stack)
+        hidden_drvs[drv_path] = {
+            "name": name + ".drv",
+            "content": content,
+            "deps": refs,
+        }
+
+    for apt_name in list(candidates):
+        c = candidates[apt_name]
+        entry = c["entry"]
+        if entry.get("source") != "base":
+            continue
+        trace = trace_logical_references(entry, selected_by_attr)
+        if trace["stale"] or trace["missing"]:
+            c["logical_trace"] = trace
+        refs = re.findall(r'"(/data/[^"]+\.drv)"',
+                          str(entry.get("drvContent") or ""))
+        drv_by_attr = {
+            cand["attr"]: cand["entry"]["drvPath"]
+            for cand in candidates.values()
+            if isinstance(cand["entry"].get("drvPath"), str)
+        }
+        allowed = {
+            drv_by_attr[d] for d in c["deps"] if d in drv_by_attr
+        }
+        missing_refs = sorted(
+            {r for r in refs if r not in allowed}
+            | (set(entry.get("hiddenInputs") or []) - allowed))
+        if not missing_refs:
+            continue
+        try:
+            for ref in missing_refs:
+                resolve_hidden(ref, set())
+        except SystemExit as exc:
+            reason = f"inputDrv histórico no materializable: {exc}"
+            skipped[apt_name] = reason
+            unmaterializable[apt_name] = reason
+            del candidates[apt_name]
+            continue
+        c["hidden_inputs"] = missing_refs
+
     exposed: dict[str, dict] = {}
     for apt_name in sorted(candidates):
         c = candidates[apt_name]
@@ -1586,6 +1675,12 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             "deps": c["deps"],
             "meta": package_meta(pkg_like, system, autonomy=autonomy_value),
         }
+        if c.get("hidden_inputs"):
+            exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
+        logical_meta = (logical_reference_metadata(c["logical_trace"])
+                        if c.get("logical_trace") else None)
+        if logical_meta:
+            exposed[attr]["logicalReferences"] = logical_meta
     for name in sorted(autonomy_entries):
         if name not in packages and name not in base_by_apt:
             autonomy_ignored.setdefault(
@@ -1610,10 +1705,11 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
             names.extend(spec.get("closureDeps") or [])
             names.extend(spec.get("tools") or [])
             for dep_name in names:
-                if dep_name in rejected_logical:
+                if dep_name in unmaterializable:
                     raise SystemExit(
-                        f"gen-flake: entrada base {dep_name!r} requerido por "
-                        f"S2 rechazada: {rejected_logical[dep_name]}")
+                        f"gen-flake: entrada base {dep_name!r} requerido "
+                        f"por S2 no materializable: "
+                        f"{unmaterializable[dep_name]}")
         s2_packages_map: dict[str, dict] = {}
         s2_exposed: dict[str, dict] = {}
         for attr, e in exposed.items():
@@ -1758,6 +1854,8 @@ def _generate_reuse(packages_json: Path, arch: str, catalog_tsv: Path | None,
         "appOverrides": APP_OVERRIDES,
         "s1BuilderContract": s1_builder_contract(),
     }
+    if hidden_drvs:
+        catalog_data["hiddenDrvs"] = hidden_drvs
     catalog_data["provenance"] = catalog_provenance(
         catalog_data, converter_rev, recipe_version)
     (out_dir / "catalog.json").write_text(
@@ -2104,31 +2202,21 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         candidates[name] = {"attr": attr, "info": info,
                             "deps": deps_attrs}
     # NPS-015: trazar referencias lógicas antes de materializar hiddenDrvs.
-    # Una entrada base con un inputDrv inmutable que no es el drvPath del
-    # proveedor lógico seleccionado no se reutiliza silenciosamente.
+    # La selección lógica actual no reemplaza el inputDrv inmutable ya
+    # embebido: si difiere se conserva como hiddenDrv y se anota la traza.
     selected_by_attr: dict[str, str] = {}
     for c in candidates.values():
-        selected_by_attr[c["attr"]] = c["info"]["drv_path"]
-    for name in list(candidates):
-        c = candidates[name]
+        if isinstance(c["info"].get("drv_path"), str):
+            selected_by_attr[c["attr"]] = c["info"]["drv_path"]
+    for name, c in candidates.items():
         info = c["info"]
         if info.get("source") != "base":
             continue
-        trace_entry = {
-            "deps": c["deps"],
-            "drvContent": info.get("drv_content"),
-        }
-        trace = trace_logical_references(trace_entry, selected_by_attr)
-        if trace["ok"] or trace["unselectedDeps"]:
-            continue
-        reason = ("referencia inmutable no reemplazada por proveedor lógico "
-                  "seleccionado: " + _format_logical_reference_mismatch(trace))
-        if catalog is not None and name in catalog:
-            raise SystemExit(
-                f"gen-flake: entrada base de catálogo {name!r} rechazada: "
-                + reason)
-        skipped[name] = reason
-        del candidates[name]
+        trace = trace_logical_references(
+            {"deps": c["deps"], "drvContent": info.get("drv_content")},
+            selected_by_attr)
+        if trace["stale"] or trace["missing"]:
+            c["logical_trace"] = trace
     # Una entrada base reutilizada puede contener en su drvContent un
     # inputDrv de una versión histórica de su dependencia que ya no está
     # seleccionada en este snapshot (p.ej. una dependencia reconstruida con
@@ -2265,6 +2353,10 @@ def _generate_snapshot(packages_json: Path, arch: str, catalog_tsv: Path | None,
         }
         if c.get("hidden_inputs"):
             exposed[attr]["hiddenInputs"] = c["hidden_inputs"]
+        logical_meta = (logical_reference_metadata(c["logical_trace"])
+                        if c.get("logical_trace") else None)
+        if logical_meta:
+            exposed[attr]["logicalReferences"] = logical_meta
     for name in sorted(autonomy_entries):
         if name not in built and name not in packages:
             autonomy_ignored.setdefault(
@@ -2487,6 +2579,7 @@ def catalog_provenance(catalog_data: dict, converter_rev: str = "",
             "drvSha256": sha256_hex(str(p.get("drvContent", "")).encode()),
             "deps": p.get("deps") or [],
             "hiddenInputs": p.get("hiddenInputs") or [],
+            "logicalReferences": p.get("logicalReferences") or {},
         }
         closure[attr] = sorted(p.get("deps") or [])
     metadata_rev = digest(metadata)

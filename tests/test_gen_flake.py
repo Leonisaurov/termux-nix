@@ -765,13 +765,19 @@ class GenFlakeTests(unittest.TestCase):
             self.assertEqual(s2["packages"]["s2-aspnetcore"]["origin"],
                              "aspnetcore-runtime-10.0")
 
-    def test_nps015_traza_referencia_logica_y_rechaza_entrada_base(self):
+    def test_nps015_traza_referencia_logica_y_preserva_entrada_base(self):
         # Función de traza: un inputDrv inmutable antiguo no coincide con el
         # drvPath del proveedor lógico seleccionado actualmente.
         store = "/data/data/com.termux/files/usr/nix/store/"
-        old_drv = store + "9" * 32 + "-termux-dep-0.9-x86_64.drv"
-        new_drv = store + "b" * 32 + "-termux-dep-1.0-x86_64.drv"
         old_out = store + "a" * 32 + "-termux-dep-0.9-x86_64"
+        old_content = self.mod.aterm_drv(
+            drv_name="termux-dep-0.9-x86_64", system="x86_64-android",
+            out_path=old_out, out_env=old_out, input_drvs=[], input_srcs=[],
+            args=["-c", "true"])
+        old_drv = self.mod.make_store_path(
+            "text", "sha256:" + self.mod.sha256_hex(old_content.encode()),
+            "termux-dep-0.9-x86_64.drv")
+        new_drv = store + "b" * 32 + "-termux-dep-1.0-x86_64.drv"
         content = self.mod.aterm_drv(
             drv_name="termux-app-1.0-x86_64", system="x86_64-android",
             out_path=store + "c" * 32 + "-termux-app-1.0-x86_64",
@@ -786,10 +792,10 @@ class GenFlakeTests(unittest.TestCase):
         ok_trace = self.mod.trace_logical_references(
             {"deps": ["dep"], "drvContent": content}, {"dep": old_drv})
         self.assertTrue(ok_trace["ok"])
-        del old_out
 
-        # Generación con reutilización: la entrada base con inputDrv obsoleto
-        # se omite con diagnóstico explícito, no se conserva como hiddenDrv.
+        # Generación con reutilización: el inputDrv histórico se materializa
+        # como hiddenDrv, no se sustituye en drvContent y queda trazado como
+        # referencia lógica histórica distinta del proveedor seleccionado.
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             pj = tmp / "packages.json"
@@ -800,9 +806,17 @@ class GenFlakeTests(unittest.TestCase):
             cpath = base_dir / "catalog.json"
             cdata = json.loads(cpath.read_text())
             hello = cdata["packages"]["hello"]
-            stale_drv = (store + "9" * 32 + "-termux-libiconv-0.9-x86_64.drv")
+            selected_drv = cdata["packages"]["libiconv"]["drvPath"]
             hello["drvContent"] = hello["drvContent"].replace(
-                cdata["packages"]["libiconv"]["drvPath"], stale_drv)
+                selected_drv, old_drv)
+            hello["hiddenInputs"] = [old_drv]
+            cdata["hiddenDrvs"] = {
+                old_drv: {
+                    "name": "termux-dep-0.9-x86_64.drv",
+                    "content": old_content,
+                    "deps": [],
+                },
+            }
             cpath.write_text(json.dumps(cdata, sort_keys=True,
                                         separators=(",", ":")) + "\n")
             base_tar = tmp / "base.tar.gz"
@@ -821,13 +835,46 @@ class GenFlakeTests(unittest.TestCase):
             report = self.mod.generate(
                 empty, "x86_64", cat, out, "2026-02-02T00:00:00Z",
                 reuse_flake_tar=base_tar)
-            self.assertIn("hello", report["skipped_detail"])
-            self.assertIn("proveedor lógico",
-                          report["skipped_detail"]["hello"])
+            self.assertEqual(report["skipped"], 0)
             out_cat = json.loads((out / "catalog.json").read_text())
-            self.assertNotIn("hello", out_cat["packages"])
+            self.assertIn("hello", out_cat["packages"])
             self.assertIn("libiconv", out_cat["packages"])
-            self.assertNotIn("hiddenDrvs", out_cat)
+            hello_out = out_cat["packages"]["hello"]
+            self.assertIn(old_drv, hello_out["drvContent"])
+            self.assertNotIn(selected_drv, hello_out["drvContent"])
+            self.assertEqual(hello_out["hiddenInputs"], [old_drv])
+            refs = hello_out["logicalReferences"]
+            self.assertEqual(refs["historicalInputDrvs"], [old_drv])
+            self.assertEqual(refs["selectedProviderDrvs"]["libiconv"],
+                             selected_drv)
+            self.assertIn(selected_drv, refs["missingProviderDrvs"])
+            self.assertEqual(
+                out_cat["hiddenDrvs"][old_drv]["content"], old_content)
+            self.assertEqual(
+                out_cat["hiddenDrvs"][old_drv]["name"],
+                "termux-dep-0.9-x86_64.drv")
+
+            # Si la referencia histórica no está en el flake base no se puede
+            # materializar: la entrada se omite con diagnóstico, no se oculta.
+            cdata.pop("hiddenDrvs")
+            cpath.write_text(json.dumps(cdata, sort_keys=True,
+                                        separators=(",", ":")) + "\n")
+            base_bad = tmp / "base-bad.tar.gz"
+            with tarfile.open(base_bad, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            out_bad = tmp / "out-bad"
+            report_bad = self.mod.generate(
+                empty, "x86_64", cat, out_bad, "2026-02-02T00:00:00Z",
+                reuse_flake_tar=base_bad)
+            self.assertIn("hello", report_bad["skipped_detail"])
+            self.assertIn("inputDrv histórico no materializable",
+                          report_bad["skipped_detail"]["hello"])
+            bad_cat = json.loads((out_bad / "catalog.json").read_text())
+            self.assertNotIn("hello", bad_cat["packages"])
+            self.assertIn("libiconv", bad_cat["packages"])
+            self.assertNotIn("hiddenDrvs", bad_cat)
 
     def test_nps006_contrato_builder_s1_declarado(self):
         with tempfile.TemporaryDirectory() as tmp:
