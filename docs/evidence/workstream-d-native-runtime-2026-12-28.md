@@ -7,9 +7,11 @@ Rama: `fix/audit-native-android-runtime` (worktree aislado
   (merge PR #7, integración A+C).
 - HEAD de este informe: `__EVIDENCE_HEAD__`.
 - Alcance de código: `scripts/gen-flake.py`, `nix/termuxpkgs/` (setup,
-  repair, default), adaptadores nativos D (`scripts/s2-adapt.py`), validación
-  de `.deb` y regresiones nativas. Scripts propiedad de Workstream B no se
-  modificaron.
+  repair, default), validación de `.deb` y regresiones nativas. Scripts
+  propiedad de Workstream B no se modificaron. `scripts/s2-adapt.py` se dejó
+  intacto: sus `binding.scripts` sha256 forman parte de los datos publicados
+  de S2 (`s2/packages.json`) y cambiarlo invalidaría esa integridad sin
+  regenerar/publicar bindings (fuera de alcance).
 
 > **Límite de trazabilidad de definiciones**: el programa consolidado de
 > auditoría referencia 17 hallazgos históricos (NPS-006/007/008/010/011/012/014/015
@@ -40,7 +42,7 @@ cualificación de runtime requerida.
 | NPS-014 | `repair-runtime.sh`: contención canónica de symlinks (`realpath`), limpieza sin escape lexical `${out}/../fuera`, no crear `out/lib` a través de symlink | **FIXED** | `test_enlace_absoluto_lexical_pero_fuera_de_out_se_elimina` |
 | NPS-015 | Diagnóstico de alineación 16 KiB: `s2-align.py` (permite `p_align=0` según ELF) frente a `validate-deb.sh` estricto para distribuibles; distinción documentada | **GAP** de runtime 16 KiB; diagnóstico **FIXED** | `tests/test_s2_align.py` (13 OK) y `ValidateDebTests`; sin infraestructura Android 16 KiB real para ejecutar (ver abajo) |
 | AND-001 | Shebang: interpretar `#!` solo tras comprobar prefijo binario, preservar modo/inodo y fallar si la reescritura no puede aplicarse | **FIXED** | `tests/test_native_runtime.py::SetupFixupTests` |
-| AND-002 | Shebang `#!/usr/bin/env -S <interp> [args]` reconocido en `setup.sh` y `s2-adapt.py`, conservando argumentos | **FIXED** | `test_patch_shebangs...`, `test_shebang_map_and_interpreter` |
+| AND-002 | Shebang `#!/usr/bin/env -S <interp> [args]` reconocido en `setup.sh`, conservando argumentos | **FIXED** (en `termuxpkgs`; `s2-adapt.py` intacto por integridad de bindings S2) | `test_patch_shebangs_conserva_argumentos_y_sin_newline` |
 | AND-003 | Rechazo de intérpretes ELF no Bionic/relativos o glibc/musl (`ld-linux*`, `ld-musl*`, `/lib*`, `/usr/lib*`) | **FIXED** | `test_rechaza_interprete_glibc` |
 | AND-004 | Extracción ELF `fixup`: validar y reescribir también librerías compartidas sin bit ejecutable; no depender de `find -perm -u+x` | **FIXED** | `test_fixup_acepta_x86_64_y_strip_compartida_sin_ejec`, `test_patchelf_...` |
 | AND-005 | `repair-runtime.sh`: validar `prune_paths`, `parser_dir` y `lua_root` (relativas, sin `..`, dentro de `$out`) y fallar cerrado | **FIXED** | `test_rechaza_podas_y_rutas_de_parser_lua_que_escapan` |
@@ -73,15 +75,15 @@ cualificación de runtime requerida.
    - Alineación `p_align` de 64 bits: ≥ 16 KiB y potencia de 2; se documenta
      que aquí `p_align=0` se rechaza deliberadamente, a diferencia de
      `s2-align.py`.
-4. **`scripts/s2-adapt.py`**
-   - `resolve_interpreter` reconoce `env -S` y preserva argumentos.
+4. **`scripts/s2-adapt.py`** — sin cambios: se revirtió el intento de añadir
+   `env -S` porque `binding.scripts` de S2 fija el sha256 del script real;
+   modificar el script exige regenerar bindings publicados (fuera de alcance).
 5. **`scripts/gen-flake.py`**
    - Guarda explícita de precondiciones en el script de reparación.
 6. **Regresiones nuevas**
    - `tests/test_native_runtime.py` (10 tests): shebangs, dictamen de
      arquitectura, strip de `.so`, patchelf por ELF/fallo fatal, intérprete
      glibc, contención de repair, parsers/Lua, validación de `.deb`.
-   - `tests/test_s2_adapt.py`: caso `env -S python3 -u`.
 
 ## Reconciliación de ramas históricas
 
@@ -110,9 +112,10 @@ cualificación de runtime requerida.
 Comandos ligeros (sin Nix, Docker, emulador ni dispositivo):
 
 - `bash -n nix/termuxpkgs/setup.sh nix/termuxpkgs/repair-runtime.sh scripts/validate-deb.sh` → OK.
-- `python3 -m py_compile scripts/gen-flake.py scripts/s2-adapt.py tests/test_native_runtime.py tests/test_s2_adapt.py` → OK.
+- `python3 -m py_compile scripts/gen-flake.py tests/test_native_runtime.py tests/test_s2_adapt.py` → OK.
 - `git diff --check` → OK.
-- `python3 -m unittest tests.test_native_runtime tests.test_repair_package tests.test_termuxpkgs tests.test_s2_align tests.test_s2_adapt tests.test_gen_flake -v` → **97 OK, 1 skipped** (skip por ausencia de Nix local en el test existente de Nix).
+- `python3 -m unittest tests.test_native_runtime tests.test_repair_package tests.test_termuxpkgs tests.test_s2_align tests.test_s2_adapt tests.test_gen_flake -v` → **95 OK, 1 skipped** (skip por ausencia de Nix local en el test existente de Nix).
+- `python3 -m unittest tests.test_validate_catalog.ValidateCatalogTests.test_integridad_datos_repo_y_receta_s2_real tests.test_validate_catalog.ValidateCatalogTests.test_s2_scripts_conjunto_canonico_desde_scripts_dir -v` → **2 OK** (integridad de bindings S2 preservada tras revertir `s2-adapt.py`).
 
 ## 4 KiB vs 16 KiB (evidencia y hueco exacto)
 
