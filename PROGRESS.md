@@ -3,6 +3,24 @@
 Formato por sesión: objetivo, comandos, salida, fallos, causa raíz,
 limitaciones, siguiente paso. Nunca se marca `validado` sin evidencia.
 
+## 2026-12-28 — Fallback a provider versionado en M21
+
+- **Objetivo**: corregir resolución de dependencia cuando un paquete literal
+  existe pero no alcanza la versión pedida y un provider permitido sí la
+  satisface.
+- **Causa raíz**: `Resolver.try_dep` solo incluía candidatos `Provides` cuando
+  no había paquete literal. Por eso `virtual-target (= 1.0-1)` bloqueaba al
+  provider `virtual-target (= 2.0)` para una dependencia `>= 2.0`.
+- **Cambio**: mantener candidatos literales primero y probar providers después;
+  documentado en `docs/PATCHES.md`. Regresión añadida al fixture multirepo.
+- **Pruebas**: `python3 -m unittest tests.test_multirepo_catalog
+  tests.test_repo_pilot tests.test_repo_source_closure tests.test_repo_ux` →
+  76 OK; `py_compile` y `git diff --check` OK.
+- **Alcance**: el defecto aparece en `main`, `continuation/m21-multirepo` y
+  `fix/flake-eval-snapshot-release-resolution`; no se detectó el fallback en
+  esos refs. Corrección aislada en `fix/m21-provider-version-fallback`, sin
+  cambios a referencias protegidas.
+
 ## 2026-12-07 — Sesión 1: auditoría, investigación y PoC de build nativo
 
 ### Objetivo

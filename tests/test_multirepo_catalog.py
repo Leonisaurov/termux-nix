@@ -60,6 +60,11 @@ MAIN_INDEX = "\n".join([
     deb_pkg("pulseaudio", "17.0-1"),
     deb_pkg("bash", "5.2-1"),
     deb_pkg("uses-provider", "1.0-1", depends="greeter (>= 1.0)"),
+    deb_pkg("virtual-target", "1.0-1"),
+    deb_pkg("virtual-provider", "1.0-1",
+            provides="virtual-target (= 2.0)"),
+    deb_pkg("uses-provider-fallback", "1.0-1",
+            depends="virtual-target (>= 2.0)"),
     deb_pkg("uses-system", "1.0-1", depends="sh, libc"),
     deb_pkg("needs-ghost", "1.0-1", depends="ghost"),
     deb_pkg("arm-only", "1.0-1", arch="aarch64"),
@@ -228,13 +233,13 @@ class ConverterFixtureMixin:
 class NamespaceAndIdentityTests(ConverterFixtureMixin, unittest.TestCase):
     def test_resumen_y_conteos_por_repo(self):
         self.assertEqual(self.summary["summary"]["repos"], 5)
-        self.assertEqual(self.summary["summary"]["packages"], 29)
+        self.assertEqual(self.summary["summary"]["packages"], 32)
         self.assertEqual(
             {sid: len(m) for sid, m in self.manifests.items()},
-            {"termux-main": 8, "termux-x11": 9, "termux-root": 4,
+            {"termux-main": 11, "termux-x11": 9, "termux-root": 4,
              "termux-glibc": 6, "termux-pacman-main": 2})
         self.assertNotIn("packages", self.catalog)
-        self.assertEqual(self.catalog["summary"]["packages"], 29)
+        self.assertEqual(self.catalog["summary"]["packages"], 32)
         for sid in ALL_FIXTURE_SOURCES:
             self.assertIn(sid, self.catalog["repos"])
             self.assertEqual(self.catalog["repos"][sid]["repo"], sid)
@@ -346,6 +351,14 @@ class ResolutionPolicyTests(ConverterFixtureMixin, unittest.TestCase):
         self.assertEqual(glibc["guser"]["depends_qualified"],
                          ["termux-glibc/gself"])
         self.assertFalse(glibc["guser"]["broken"])
+
+    def test_proveedor_versionado_satisface_si_paquete_literal_es_antiguo(self):
+        user = self.manifests["termux-main"]["uses-provider-fallback"]
+        self.assertEqual(user["depends_qualified"],
+                         ["termux-main/virtual-provider"])
+        self.assertFalse(user["broken"])
+        self.assertNotIn("restricción de versión no satisfecha",
+                         user["broken_reasons"])
 
     def test_virtuales_de_sistema_y_dependencia_ausente(self):
         main = self.manifests["termux-main"]
@@ -717,7 +730,7 @@ class GuardAndDeterminismTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         summary = json.loads(proc.stdout)
         self.assertEqual(summary["arch"], "x86_64")
-        self.assertEqual(summary["repos"]["termux-main"]["selected"], 8)
+        self.assertEqual(summary["repos"]["termux-main"]["selected"], 11)
         self.assertEqual(summary["repos"]["termux-x11"]["selected"], 9)
         self.assertTrue((out / "catalog.json").is_file())
         self.assertTrue((out / "repos" / "termux-main" / "repo.json").is_file())

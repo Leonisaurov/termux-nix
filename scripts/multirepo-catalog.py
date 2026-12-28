@@ -455,16 +455,22 @@ class Resolver:
             pkg = repo["packages"].get(dep_name)
             if pkg is not None:
                 real.append((repo, pkg))
-        candidates: list[tuple[dict, dict, str | None]] = []
-        if real:
-            for repo, pkg in real:
-                candidates.append((repo, pkg, None))
-        else:
-            for repo in eligible:
-                for provider_name, pver in repo["providers"].get(dep_name, []):
-                    pkg = repo["packages"].get(provider_name)
-                    if pkg is not None:
-                        candidates.append((repo, pkg, pver))
+        # Prefer literal package names, but do not let an old literal package
+        # mask a versioned virtual provider that satisfies the constraint.
+        candidates: list[tuple[dict, dict, str | None]] = [
+            (repo, pkg, None) for repo, pkg in real
+        ]
+        seen_candidates = {(repo["id"], pkg["name"], None)
+                           for repo, pkg in real}
+        for repo in eligible:
+            for provider_name, pver in repo["providers"].get(dep_name, []):
+                pkg = repo["packages"].get(provider_name)
+                if pkg is None:
+                    continue
+                key = (repo["id"], pkg["name"], pver)
+                if key not in seen_candidates:
+                    candidates.append((repo, pkg, pver))
+                    seen_candidates.add(key)
         if not candidates:
             denied = None
             present = self._disallowed_presence(owner, dep_name)

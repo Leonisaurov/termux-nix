@@ -5,6 +5,21 @@ Se aplican sobre Nix 2.36.0. Aún no están formalizados como archivos `.patch`;
 el PoC los aplica sobre la copia de build. Al crear la receta se convierten en
 `packages/nix/*.patch` numerados.
 
+## Resolver M21 — fallback a providers versionados
+
+- Archivo: `scripts/multirepo-catalog.py` (`Resolver.try_dep`).
+- Síntoma: una dependencia con versión queda marcada `broken` aunque haya un
+  paquete permitido que la satisface mediante `Provides`.
+- Causa: el resolver solo buscaba providers si no existía ningún paquete con
+  el nombre literal. Un paquete literal demasiado antiguo ocultaba la
+  alternativa virtual versionada.
+- Corrección: conserva la prioridad de candidatos literales y después prueba
+  providers; un provider que cumple el operador y la versión satisface la
+  dependencia. Si ninguno cumple, se conserva el diagnóstico de versión.
+- Regresión: `test_proveedor_versionado_satisface_si_paquete_literal_es_antiguo`
+  usa `virtual-target (= 1.0-1)`, un provider con `virtual-target (= 2.0)` y
+  una dependencia `virtual-target (>= 2.0)`.
+
 ## 0001 — Meson: tratar Android como Linux
 
 - Archivos: `src/libutil/meson.build`, `src/libstore/meson.build`,
