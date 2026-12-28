@@ -92,7 +92,7 @@ jobs:
           rows = {}
           for line in open(sys.argv[1], encoding='utf-8'):
               f=line.rstrip('\n').split('\t')
-              if f[0] in want: rows[f[0]]=(f[1], f[3])
+              if f[0] in want: rows[f[0]]=(f[3], f[1])
           assert set(rows)==want, rows
           with open(sys.argv[2], 'w') as out:
               for name in sorted(rows): out.write(f'{name}\t{rows[name][0]}\t{rows[name][1]}\n')
@@ -126,7 +126,7 @@ jobs:
           missing="$RUNNER_TEMP/missing-pcre2-cache"
           cp -a "$out/cache" "$missing"
           chmod u+w "$missing"
-          pcre2=$(awk -F '\t' '$1=="pcre2"{print $2}' "$out/expected-paths.tsv")
+          pcre2=$(awk -F '\t' '$1=="pcre2"{print $3}' "$out/expected-paths.tsv")
           hash=${pcre2%%-*}
           rm -f "$missing/$hash.narinfo"
           if nix copy --from "file://$missing" \
@@ -134,12 +134,12 @@ jobs:
             echo 'missing pcre2 unexpectedly imported' >&2; exit 1
           fi
           nix copy --from "file://$out/cache" \
-            "$(awk -F '\t' '$1=="bat"{print $2}' "$out/expected-paths.tsv")" \
-            "$(awk -F '\t' '$1=="less"{print $2}' "$out/expected-paths.tsv")" \
-            "$(awk -F '\t' '$1=="ncurses"{print $2}' "$out/expected-paths.tsv")" \
-            "$(awk -F '\t' '$1=="pcre2"{print $2}' "$out/expected-paths.tsv")"
+            "$(awk -F '\t' '$1=="bat"{print $3}' "$out/expected-paths.tsv")" \
+            "$(awk -F '\t' '$1=="less"{print $3}' "$out/expected-paths.tsv")" \
+            "$(awk -F '\t' '$1=="ncurses"{print $3}' "$out/expected-paths.tsv")" \
+            "$(awk -F '\t' '$1=="pcre2"{print $3}' "$out/expected-paths.tsv")"
           nix store verify --all --sigs-needed 1
-          bat=$(awk -F '\t' '$1=="bat"{print $2}' "$out/expected-paths.tsv")
+          bat=$(awk -F '\t' '$1=="bat"{print $3}' "$out/expected-paths.tsv")
           evaluated=$(nix eval --raw "$RUNNER_TEMP/bat-flake#packages.aarch64-android.bat.outPath")
           test "$evaluated" = "$bat"
           nix build "$RUNNER_TEMP/bat-flake#packages.aarch64-android.bat" --no-link

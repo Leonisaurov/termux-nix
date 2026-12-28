@@ -757,6 +757,15 @@
       "head_sha": "7bda88e2954e1a7c0d5f0b4092883d6fabc80588",
       "id": 52246424107
     },
+    "generator_tsv_failure_run": {
+      "artifact_id": 18029902104,
+      "artifact_zip_sha256": "04ac58f020b6fd5377539ff7f4854740460281230836eddcd21dfd3701543952",
+      "correction": "expected-paths.tsv now writes name/version/outPath and import/eval reads column 3 for paths.",
+      "head_sha": "6e4417677360b12a952bde2cac587f05624aef08",
+      "id": 52246672109,
+      "observed": "gen-flake report skipped all four as output mismatch; row[1] held the version (e.g. 710) while gen-flake expects row[1] to equal the reconstructed output path.",
+      "source_contract": "scripts/gen-flake.py load_catalog stores (parts[1], parts[2]) and snapshot/reuse generation compares row[1] with outPath; therefore staging catalog TSV must be name, version, outPath."
+    },
     "previous_failure_detail": {
       "artifact_id": 18030086915,
       "artifact_zip_sha256": "bb2eb9e5e60aafcacbb6cdd913c9c97f9c02dd391cba25048a9e0c676c389269",
@@ -782,7 +791,7 @@
     },
     "workflow_change": {
       "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
-      "ci_status": "The current signed-index run built and signature-verified all four paths. Run 52246424107 then failed clearing immutable paths; run 52246536451 cleared them, but exposed that the workflow reversed catalog-done fields (version vs store path). Both corrections are in the current branch; next bounded rerun pending.",
+      "ci_status": "The signed four-package build succeeded in runs 52246424107, 52246536451, and 52246672109. Empty-store work exposed cleanup permissions, then a staging TSV ordering mismatch with gen-flake.py (which expects name/version/storePath). The latest branch corrects the schema and reads store paths from column 3; another PR run is pending.",
       "file": ".github/workflows/bat-aarch64-qual.yml",
       "local_checks": [
         "workflow YAML parsed and all run blocks passed bash -n",
