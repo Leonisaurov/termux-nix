@@ -134,7 +134,7 @@ class ToolsPayloadTests(unittest.TestCase):
         self.assertNotIn(".termux-nix-candidate/scripts", text)
         self.assertNotIn("cand_store/scripts", text)
 
-    def run_sync(self, *profile_paths):
+    def run_sync(self, *profile_paths, extra_path=None):
         state = self.base / "profile.txt"
         state.write_text("".join(f"{p}\n" for p in profile_paths))
         fake = (self.prefix / "nix/var/nix/profiles/default/bin/nix-env")
@@ -147,6 +147,8 @@ class ToolsPayloadTests(unittest.TestCase):
         fake.chmod(0o755)
         src = SCRIPT.read_text().rsplit("\nmain ", 1)[0]
         env = dict(os.environ, PREFIX=str(self.prefix))
+        if extra_path is not None:
+            env["PATH"] = f"{extra_path}:{env['PATH']}"
         return subprocess.run(
             ["bash", "-s"], input=src + "\nsync_own_tools\n",
             capture_output=True, text=True, env=env)
@@ -226,6 +228,26 @@ class ToolsPayloadTests(unittest.TestCase):
             self.assertEqual((live / name).read_bytes(),
                              (new / "nix/bin" / name).read_bytes())
         self.assertNotIn("TAMPER", (live / "termux-nix-activate").read_text())
+
+    def test_sync_own_tools_fallo_cp_conserva_tools_y_devuelve_error(self):
+        new = self.build("2" * 32, version="2.0")
+        live = self.prefix / "nix/bin"
+        live.mkdir(parents=True, exist_ok=True)
+        (live / "termux-nix").write_text("PREV\n")
+        stale = live / "termux-nix-old-helper"
+        stale.write_text("STALE\n")
+        fakebin = self.base / "fakebin"
+        fakebin.mkdir()
+        fake_cp = fakebin / "cp"
+        fake_cp.write_text("#!/bin/sh\nexit 1\n")
+        fake_cp.chmod(0o755)
+        proc = self.run_sync(new, extra_path=fakebin)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("fallo copiando", proc.stderr)
+        # Nada se tocó: ni scripts viejos ni helpers obsoletos.
+        self.assertEqual((live / "termux-nix").read_text(), "PREV\n")
+        self.assertEqual(stale.read_text(), "STALE\n")
+        self.assertFalse(list((self.prefix / "nix").glob(".sync-stage.*")))
 
 
 if __name__ == "__main__":
