@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests de nix-bootstrap-init y termux-nix con herramientas nix simuladas."""
+import fcntl
 import os
 import shutil
 import subprocess
@@ -561,6 +562,60 @@ class PkgFrontendTests(PkgFrontendBase):
         state = self.nix_root / "var" / "lib" / "termux-nix"
         self.assertFalse((state / "lock").exists())
 
+    def test_refuses_pkg_while_bootstrap_tx_pending(self):
+        tx = self.prefix.parent / f".{self.prefix.name}.bootstrap-tx"
+        for phase in ("prepared", "exchanging", "exchanged", "swapped",
+                      "reverting", "restore_failed"):
+            with self.subTest(phase=phase):
+                tx.write_text(f"tx_version=1\nphase={phase}\n")
+                before = self.log_text()
+                result = subprocess.run(
+                    ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+                    env=self.env, capture_output=True, text=True, check=False)
+                self.assertNotEqual(result.returncode, 0,
+                                    f"pkg no debe operar con tx {phase}")
+                self.assertIn("bootstrap transaction in progress",
+                              result.stderr)
+                self.assertEqual(self.log_text(), before,
+                                 f"se invocó nix con tx {phase}")
+        # Un tx sin fase legible también bloquea (fail-closed).
+        tx.write_text("tx_version=1\n")
+        result = subprocess.run(
+            ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+            env=self.env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("bootstrap transaction in progress", result.stderr)
+
+    def test_refuses_pkg_while_bootstrap_ext_lock_held(self):
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            env = {**self.env, "TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT": "1"}
+            before = self.log_text()
+            t0 = time.monotonic()
+            result = subprocess.run(
+                ["bash", str(TERMUX_NIX), "pkg", "install", "hello"],
+                env=env, capture_output=True, text=True, check=False)
+            elapsed = time.monotonic() - t0
+            self.assertNotEqual(result.returncode, 0,
+                                "pkg debe fallar con lock externo retenido")
+            self.assertIn("operando sobre el bootstrap", result.stderr)
+            self.assertLess(elapsed, 15,
+                            "timeout corto no respetado con lock externo")
+            self.assertEqual(self.log_text(), before,
+                             "se invocó nix con el lock externo retenido")
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
+    def test_allows_pkg_with_terminal_bootstrap_tx_phases(self):
+        tx = self.prefix.parent / f".{self.prefix.name}.bootstrap-tx"
+        for phase in ("committed", "rolled-back", "recovered", "restored"):
+            with self.subTest(phase=phase):
+                tx.write_text(f"tx_version=1\nphase={phase}\n")
+                self.run_script(TERMUX_NIX, "pkg", "install", "hello")
+
     def test_install_resolves_catalog_and_lists(self):
         self.run_script(TERMUX_NIX, "pkg", "install", "hello")
         log = self.log_text()
@@ -766,7 +821,6 @@ class BootstrapTests(ScriptTest):
         artifact = self._cache(profile_path)
         self.run_script(BOOTSTRAP, "--cache", str(artifact),
                         "--termux-nix", str(TERMUX_NIX))
-
         conf = (self.nix_root / "etc" / "nix.conf").read_text()
         self.assertIn("substituters = file://" + str(artifact / "cache"), conf)
         self.assertIn("trusted-public-keys = termux-test:AAAA", conf)
@@ -778,6 +832,25 @@ class BootstrapTests(ScriptTest):
         self.assertTrue((self.nix_root / "bin" / "termux-nix").is_file())
         self.assertTrue((self.nix_root / "etc" / "catalog.tsv").is_file())
         self.assertTrue((self.nix_root / "var/lib/termux-nix/bootstrap.state").is_file())
+
+    def test_init_blocks_when_profile_lock_held(self):
+        profile_path = "/data/data/com.termux/files/usr/nix/store/x-user-environment"
+        artifact = self._cache(profile_path)
+        lock_path = Path(str(self.profile) + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(lock_path, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            env = {**self.env, "TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT": "1"}
+            result = subprocess.run(
+                ["bash", str(BOOTSTRAP), "--cache", str(artifact)],
+                env=env, capture_output=True, text=True, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("operando sobre el perfil", result.stderr)
+            self.assertNotIn("nix-env", self.log_text())
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
 
     def test_init_is_idempotent_for_config(self):
         artifact = self._cache("/data/data/com.termux/files/usr/nix/store/x-user-environment")

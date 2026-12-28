@@ -992,6 +992,49 @@ class HookTests(ModernBase):
         self.assertEqual(r.returncode, 0)
         self.assertFalse(self.engine_log.exists())
 
+    def test_hook_falla_cerrado_con_lock_externo_de_bootstrap_ocupado(self):
+        import fcntl
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            journal = self.state / "activation.tsv"
+            journal_before = journal.read_text()
+            current = self.state / "activation.current"
+            current_before = current.read_text()
+            link_before = os.readlink(self.profile)
+            r = self.run_hook("remove", check=False)
+            self.assertNotEqual(r.returncode, 0,
+                                "el hook debe fallar con bootstrap en curso")
+            self.assertIn("bootstrap transaction in progress", r.stderr)
+            self.assertEqual(journal.read_text(), journal_before)
+            self.assertEqual(current.read_text(), current_before)
+            self.assertEqual(os.readlink(self.profile), link_before)
+            self.assertFalse(self.engine_log.exists(),
+                             "no debe activarse nada con bootstrap en curso")
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
+    def test_hook_respeta_lock_externo_ya_poseido_por_el_llamador(self):
+        import fcntl
+        ext = self.prefix.parent / f".{self.prefix.name}.bootstrap.lock"
+        fh = open(ext, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        old = self.env.get("TERMUX_NIX_BOOTSTRAP_LOCKED")
+        self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = "1"
+        try:
+            r = self.run_hook("remove", check=False)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(self.engine_log.exists())
+        finally:
+            if old is None:
+                self.env.pop("TERMUX_NIX_BOOTSTRAP_LOCKED", None)
+            else:
+                self.env["TERMUX_NIX_BOOTSTRAP_LOCKED"] = old
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+
     def test_remove_activa_delta_y_actualiza_current(self):
         before = os.readlink(self.profile)
         self.run_hook("remove")

@@ -154,6 +154,16 @@ for cand in "$(command -v flock 2>/dev/null || true)" "$PREFIX/bin/flock"; do
     [ -n "$cand" ] && [ -x "$cand" ] && { LOCK_CMD=$cand; break; }
 done
 [ -n "$LOCK_CMD" ] || die "falta flock (util-linux); no se puede serializar el perfil/estado"
+# Lock externo del bootstrap (fuera del prefijo, hermano del tx): si un
+# bootstrap está en curso se falla cerrado antes de tocar perfil/estado o el
+# journal. Si el llamador ya lo posee (TERMUX_NIX_BOOTSTRAP_LOCKED=1), se
+# reutiliza esa posesión. Se mantiene sujeto hasta el fin del proceso.
+if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ]; then
+    EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
+    exec 6>>"$EXT_LOCK" || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
+    "$LOCK_CMD" -n 6 \
+        || die "bootstrap transaction in progress (lock externo del bootstrap ocupado: $EXT_LOCK)"
+fi
 # rollback: si el llamador (pkg o CmdProfileRollback del parche 0008) ya
 # sujeta el lock del perfil y exporta TERMUX_NIX_PROFILE_LOCKED=1, no se
 # vuelve a tomar aquí (evita autointerbloqueo en otro fd). En otro caso

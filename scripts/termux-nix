@@ -34,6 +34,11 @@ CONF_DIR="$NIX_ROOT/etc"
 CATALOG="$CONF_DIR/catalog.tsv"
 REPOS_STATE="$CONF_DIR/repos.enabled"
 PROFILE=${TERMUX_NIX_PROFILE:-$NIX_ROOT/var/nix/profiles/default}
+# Lock externo fuera del prefijo (hermano del tx de termux-nix-bootstrap):
+# sobrevive al swap de inodos del prefijo.
+EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
+BOOTSTRAP_LOCK_TIMEOUT=${TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT:-600}
+case "$BOOTSTRAP_LOCK_TIMEOUT" in ''|*[!0-9]*) BOOTSTRAP_LOCK_TIMEOUT=600 ;; esac
 PKG_TARGET="$PREFIX/bin/pkg"
 SELF="$NIX_ROOT/bin/termux-nix"
 FAILSAFE_DIR="$STATE_DIR/failsafe"
@@ -864,9 +869,52 @@ lock_dir_reclaim_stale() { # dir
     return 0
 }
 
+# Detecta una transacción de termux-nix-bootstrap pendiente o en curso.
+# Fases terminales: committed/rolled-back/recovered/restored. Cualquier otra
+# (o un tx sin fase legible) bloquea por seguridad para no intercalar
+# operaciones de pkg/Nix con un swap/rollback/recover del prefijo.
+bootstrap_tx_pending() {
+    local tx phase
+    tx="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap-tx"
+    [ -f "$tx" ] || return 1
+    phase=$(sed -n 's/^phase=//p' "$tx" 2>/dev/null | tail -n 1)
+    case "$phase" in
+        committed|rolled-back|recovered|restored) return 1 ;;
+    esac
+    BOOTSTRAP_TX_PHASE=${phase:-desconocida}
+    BOOTSTRAP_TX_FILE=$tx
+    return 0
+}
+
 lock_acquire() { # [profile_mutating=1]
     local dir=$STATE_DIR/lock waited=0 pid='' empty_tries=0
     local mutate_profile=${1:-1}
+    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ]; then
+        if bootstrap_tx_pending; then
+            die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
+        fi
+    fi
+    BOOTSTRAP_EXT_LOCK_HELD=0
+    # Jerarquía: EXT_LOCK -> $PROFILE.lock -> $STATE_DIR/lock.flock.
+    # Sin flock disponible se mantiene la política existente (fail-closed en
+    # backend moderno o mutación; solo el fallback dir legado no mutante sigue).
+    if [ "${TERMUX_NIX_BOOTSTRAP_LOCKED:-}" != 1 ] \
+            && command -v flock >/dev/null 2>&1; then
+        exec 7>>"$EXT_LOCK" \
+            || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
+        if ! flock -w "$BOOTSTRAP_LOCK_TIMEOUT" 7; then
+            exec 7>&- || true
+            die "otro proceso lleva más de ${BOOTSTRAP_LOCK_TIMEOUT}s operando sobre el bootstrap ($EXT_LOCK)"
+        fi
+        # Revalidar traza tras obtener el lock externo (cierra la carrera con
+        # un bootstrap que empezó entre la comprobación previa y el flock).
+        if bootstrap_tx_pending; then
+            exec 7>&- || true
+            die "bootstrap transaction in progress (fase $BOOTSTRAP_TX_PHASE en $BOOTSTRAP_TX_FILE); espera a que termine o ejecuta termux-nix-bootstrap recover --yes"
+        fi
+        export TERMUX_NIX_BOOTSTRAP_LOCKED=1
+        BOOTSTRAP_EXT_LOCK_HELD=1
+    fi
     mkdir -p "$STATE_DIR" "$(dirname "$PROFILE")"
     PROFILE_LOCK_HELD=0
     # flock se libera solo cuando el proceso muere (incluido SIGKILL).
@@ -985,6 +1033,11 @@ lock_release() {
             fi
             ;;
     esac
+    if [ "${BOOTSTRAP_EXT_LOCK_HELD:-0}" = 1 ]; then
+        exec 7>&- || true
+        unset TERMUX_NIX_BOOTSTRAP_LOCKED
+    fi
+    BOOTSTRAP_EXT_LOCK_HELD=0
     PROFILE_LOCK_HELD=0
     unset TERMUX_NIX_PROFILE_LOCKED TERMUX_NIX_NO_ACTIVATE
     LOCK_MODE=''

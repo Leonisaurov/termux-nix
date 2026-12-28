@@ -72,6 +72,51 @@ CONF_DIR="$NIX_ROOT/etc"
 PROFILE=${PROFILE_ARG:-$NIX_ROOT/var/nix/profiles/default}
 JOURNAL="$STATE_DIR/bootstrap.journal"
 MAX_SYMLINKS=40
+# Lock externo fuera del prefijo (hermano del TX de termux-nix-bootstrap).
+EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
+LOCK_TIMEOUT=${TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT:-600}
+case "$LOCK_TIMEOUT" in ''|*[!0-9]*) LOCK_TIMEOUT=600 ;; esac
+
+# Coordinación con termux-nix (misma jerarquía que C y el hook):
+# EXT_LOCK -> $PROFILE.lock -> $STATE_DIR/lock.flock. Se toma antes de mutar
+# el prefijo/perfil y se mantiene durante toda la operación; fail-closed si
+# falta flock o no se puede abrir el lock externo.
+init_lock_acquire() {
+    local pl="$PROFILE.lock" sl="$STATE_DIR/lock.flock" d
+    command -v flock >/dev/null 2>&1 \
+        || die "falta flock (util-linux) para coordinar el perfil con termux-nix; no se muta el perfil"
+    mkdir -p -- "$(dirname "$EXT_LOCK")" \
+        || die "no se pudo crear $(dirname "$EXT_LOCK") para el lock externo"
+    exec 7>>"$EXT_LOCK" \
+        || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
+    if ! flock -w "$LOCK_TIMEOUT" 7; then
+        exec 7>&- || true
+        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el bootstrap ($EXT_LOCK)"
+    fi
+    for d in "$(dirname "$pl")" "$(dirname "$sl")"; do
+        mkdir -p -- "$d" || die "no se pudo crear $d para los locks"
+    done
+    exec 8>>"$pl" || die "no se pudo abrir el lock del perfil: $pl"
+    if ! flock -w "$LOCK_TIMEOUT" 8; then
+        exec 8>&- || true
+        exec 7>&- || true
+        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el perfil ($pl)"
+    fi
+    printf '%s\n' "$$" >&8 2>/dev/null || true
+    exec 9>>"$sl" || die "no se pudo abrir el lock de estado: $sl"
+    if ! flock -w "$LOCK_TIMEOUT" 9; then
+        exec 8>&- || true
+        exec 9>&- || true
+        exec 7>&- || true
+        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el estado ($sl)"
+    fi
+}
+
+init_lock_release() {
+    exec 9>&- || true
+    exec 8>&- || true
+    exec 7>&- || true
+}
 
 journal_get() {
     [ -f "$JOURNAL" ] || return 1
@@ -334,6 +379,10 @@ profile_remove_new_links() {
     done < <(sed -n 's/^profile_new_link=//p' "$JOURNAL")
 }
 
+# Contrato de rollback: los perfiles creados o modificados DESPUÉS de la
+# instalación del bootstrap se conservan por diseño; no se restauran a la
+# generación del bootstrap. Solo se deshace exactamente lo que escribió el
+# bootstrap si sigue intacto. Es intencional.
 profile_restore() {
     local p existed before_type before written cur links_before tmp
     if journal_get profile_path >/dev/null 2>&1; then
@@ -682,10 +731,16 @@ main() {
     local store_dir profile_existed=0 profile_before='' path
     local profile_before_type='' profile_links_before='' profile_written=''
     local l
-    [ "$ROLLBACK" -eq 1 ] && { do_rollback; return; }
+    if [ "$ROLLBACK" -eq 1 ]; then
+        init_lock_acquire
+        do_rollback
+        init_lock_release
+        return
+    fi
 
     [ -n "$CACHE" ] || die "falta --cache (o NIX_BOOTSTRAP_CACHE)"
     resolve_nix
+    init_lock_acquire
     mkdir -p "$NIX_ROOT/store" "$NIX_ROOT/var/nix" "$NIX_ROOT/var/log/nix" \
         "$STATE_DIR" "$CONF_DIR"
     chmod 700 "$STATE_DIR" 2>/dev/null || true
@@ -853,6 +908,7 @@ main() {
         printf 'date=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     } > "$STATE_DIR/bootstrap.state"
 
+    init_lock_release
     note "bootstrap completado"
     note "  store:   $store_dir"
     note "  perfil:  $PROFILE"

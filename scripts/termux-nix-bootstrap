@@ -66,6 +66,10 @@
 # El prefijo anterior queda en $DEST y se recupera con `rollback`, `recover`
 # o con el rescue-swap que queda en el nuevo prefijo. No se borra nada
 # automáticamente.
+#
+# Contrato de rollback de perfiles: los perfiles (y enlaces de generación)
+# creados o modificados DESPUÉS de instalar el bootstrap se conservan por
+# diseño; no se restauran a la generación del bootstrap. Es intencional.
 set -euo pipefail
 
 PREFIX=${PREFIX:-/data/data/com.termux/files/usr}
@@ -91,11 +95,66 @@ SWAP_B=''
 SWAP_BAK=''
 # Transacción persistente fuera de ambos prefijos (sobrevive a SIGKILL).
 TX_FILE="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap-tx"
+# Lock externo fuera del prefijo (hermano de TX_FILE): sobrevive al swap de
+# inodos, así que coordina también procesos anteriores/posteriores al swap.
+EXT_LOCK="$(dirname "$PREFIX")/.$(basename "$PREFIX").bootstrap.lock"
+# Espera máxima de flock (segundos); override solo para tests.
+LOCK_TIMEOUT=${TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT:-600}
+case "$LOCK_TIMEOUT" in ''|*[!0-9]*) LOCK_TIMEOUT=600 ;; esac
 # Archivos temporales de verificación.
 VERIFY_TMP=''
 
 die() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; exit 1; }
 note() { printf 'termux-nix-bootstrap: %s\n' "$*" >&2; }
+
+# Coordinación con termux-nix: mismo orden de jerarquía que C y el hook,
+# EXT_LOCK -> $PREFIX/nix/var/nix/profiles/default.lock
+# -> $PREFIX/nix/var/lib/termux-nix/lock.flock.
+# EXT_LOCK vive fuera del prefijo (hermano de TX_FILE), de modo que los
+# procesos anteriores y posteriores al swap comparten el mismo inodo; los
+# locks internos viajan con el prefijo al intercambiarse. Se toman sobre las
+# rutas VIVAS de $PREFIX justo antes de intercambiar, revertir o recuperar.
+# Fail-closed si falta flock o no se puede abrir el lock externo.
+# Solo las operaciones que mutan el prefijo piden estos locks (prepare,
+# status e install sin --swap no los necesitan).
+bootstrap_lock_acquire() {
+    local pl="$PREFIX/nix/var/nix/profiles/default.lock"
+    local sl="$PREFIX/nix/var/lib/termux-nix/lock.flock"
+    local d
+    command -v flock >/dev/null 2>&1 \
+        || die "falta flock (util-linux) para coordinar el prefijo con termux-nix; no se muta el prefijo"
+    mkdir -p -- "$(dirname "$EXT_LOCK")" \
+        || die "no se pudo crear $(dirname "$EXT_LOCK") para el lock externo"
+    exec 7>>"$EXT_LOCK" \
+        || die "no se pudo abrir el lock externo del bootstrap: $EXT_LOCK"
+    if ! flock -w "$LOCK_TIMEOUT" 7; then
+        exec 7>&- || true
+        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el bootstrap ($EXT_LOCK)"
+    fi
+    for d in "$(dirname "$pl")" "$(dirname "$sl")"; do
+        mkdir -p -- "$d" || die "no se pudo crear $d para los locks"
+    done
+    exec 8>>"$pl" || die "no se pudo abrir el lock del perfil: $pl"
+    if ! flock -w "$LOCK_TIMEOUT" 8; then
+        exec 8>&- || true
+        exec 7>&- || true
+        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el perfil ($pl)"
+    fi
+    printf '%s\n' "$$" >&8 2>/dev/null || true
+    exec 9>>"$sl" || die "no se pudo abrir el lock de estado: $sl"
+    if ! flock -w "$LOCK_TIMEOUT" 9; then
+        exec 8>&- || true
+        exec 9>&- || true
+        exec 7>&- || true
+        die "otro proceso lleva más de ${LOCK_TIMEOUT}s operando sobre el estado ($sl)"
+    fi
+}
+
+bootstrap_lock_release() {
+    exec 9>&- || true
+    exec 8>&- || true
+    exec 7>&- || true
+}
 
 cleanup_verify_tmp() {
     if [ -n "${VERIFY_TMP:-}" ]; then
@@ -1305,9 +1364,12 @@ cmd_install() {
         case "$answer" in y|Y|s|S|si|sí|Si|Sí) ;; *) die "cancelado" ;; esac
     fi
     check_space "$(dirname "$dest")" "$(( 16 * 1024 * 1024 ))" "journal y rescate del swap"
+    bootstrap_lock_acquire
 
     local candidate_sha candidate_manifest_sha old_sha txid
-    candidate_sha=$(sha256_file "$dest/nix/var/lib/termux-nix/bootstrap-artifact.json")
+    # artifact_sha256 identifica el tarball verificado, no el manifiesto JSON
+    # (ese es manifest_sha256 y se conserva aparte).
+    candidate_sha=$(prov_get "$dest/nix/var/lib/termux-nix/bootstrap-provenance.tsv" artifact_sha256 || printf '?')
     candidate_manifest_sha=$(prov_get "$dest/nix/var/lib/termux-nix/bootstrap-provenance.tsv" manifest_sha256 || printf '?')
     old_sha=''
     if [ -f "$PREFIX/nix/var/lib/termux-nix/bootstrap-provenance.tsv" ]; then
@@ -1343,6 +1405,19 @@ set -eu
 NEW=@NEW@
 OLD=@OLD@
 [ -d "$OLD/bin" ] || { echo "rescue: no hay prefijo anterior en $OLD" >&2; exit 1; }
+# Best-effort: intenta el lock externo sin bloquear; un rescate nunca espera.
+EXT_LOCK="$(dirname "$NEW")/.$(basename "$NEW").bootstrap.lock"
+if command -v flock >/dev/null 2>&1; then
+    if exec 7>>"$EXT_LOCK"; then
+        if ! flock -n 7 2>/dev/null; then
+            echo "rescue: AVISO: bootstrap en curso (lock externo ocupado); continúa sin él" >&2
+        fi
+    else
+        echo "rescue: AVISO: no se pudo abrir el lock externo $EXT_LOCK; continúa sin él" >&2
+    fi
+else
+    echo "rescue: AVISO: falta flock; continúa sin lock externo" >&2
+fi
 exec "$OLD/bin/bash" -c '
     set -eu
     NEW=$1; OLD=$2
@@ -1467,6 +1542,7 @@ EOF
     tx_set phase committed
     tx_set committed_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     link_default_profile
+    bootstrap_lock_release
     note "bootstrap instalado: $PREFIX usa el prefijo nuevo"
     note "el anterior está en $dest; para volver: termux-nix-bootstrap rollback"
 }
@@ -1836,6 +1912,7 @@ cmd_recover() {
         read -r answer
         case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
     }
+    bootstrap_lock_acquire
     local old_active new_candidate
     old_active=$(tx_get active || true)
     new_candidate=$(tx_get candidate || true)
@@ -1856,6 +1933,7 @@ cmd_recover() {
             JOURNAL_ROOT=$new_candidate
             journal_set phase recovered 2>/dev/null || true
         fi
+        bootstrap_lock_release
         note "recuperación completada: $old_active es el prefijo activo y $new_candidate queda como candidato"
         return 0
     fi
@@ -1906,6 +1984,7 @@ cmd_rollback() {
             read -r answer
             case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
         fi
+        bootstrap_lock_acquire
         # Restaurar vía transacción persistente.
         local saved_dest=$DEST
         DEST=$old
@@ -1918,6 +1997,7 @@ cmd_rollback() {
             if [ -f "$(journal_path)" ]; then
                 journal_set phase rolled-back
             fi
+            bootstrap_lock_release
             note "rollback hecho: $old vuelve a ser el prefijo activo"
             return 0
         fi
@@ -1931,12 +2011,14 @@ cmd_rollback() {
         read -r answer
         case "$answer" in y|Y|s|S|si|sí) ;; *) die "cancelado" ;; esac
     fi
+    bootstrap_lock_acquire
     if ! do_exchange "$PREFIX" "$old"; then
         die "no se pudo deshacer el swap; el prefijo nuevo sigue activo"
     fi
     # El journal viaja dentro del prefijo nuevo, ahora en $old.
     JOURNAL_ROOT=$old
     journal_set phase rolled-back
+    bootstrap_lock_release
     note "rollback hecho: $old vuelve a ser el prefijo activo"
 }
 

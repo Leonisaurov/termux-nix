@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests del bootstrap de prefijo independiente (termux-nix-bootstrap)."""
+import fcntl
 import hashlib
 import json
 import os
@@ -112,6 +113,39 @@ class BootstrapBase(unittest.TestCase):
         return subprocess.run(["bash", "-c", f"source '{lib}'\n{body}"],
                               env=self.env, capture_output=True, text=True,
                               timeout=timeout, check=False)
+
+    def kv(self, path):
+        values = {}
+        for line in Path(path).read_text().splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value
+        return values
+
+    def hold_lock(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fh = open(path, "a+")
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fh
+
+    def path_without_flock(self):
+        bin_dir = self.base / "noflock-bin"
+        bin_dir.mkdir()
+        for src_dir in ("/usr/bin", "/bin"):
+            p = Path(src_dir)
+            if not p.is_dir():
+                continue
+            for entry in p.iterdir():
+                if entry.name == "flock":
+                    continue
+                dst = bin_dir / entry.name
+                if dst.exists() or dst.is_symlink():
+                    continue
+                try:
+                    dst.symlink_to(entry)
+                except OSError:
+                    pass
+        return str(bin_dir)
 
 
 class SignedManifestTests(BootstrapBase):
@@ -751,6 +785,103 @@ class SwapTests(BootstrapBase):
         self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
         self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
 
+    def test_swap_tx_artifact_sha256_is_tarball_not_manifest(self):
+        self.prepare()
+        tarball = self.base / "bootstrap.tar.gz"
+        tarball_sha = hashlib.sha256(tarball.read_bytes()).hexdigest()
+        prov = self.kv(self.dest / "nix/var/lib/termux-nix/"
+                       "bootstrap-provenance.tsv")
+        self.assertEqual(prov["artifact_sha256"], tarball_sha)
+        self.assertNotEqual(prov["artifact_sha256"], prov["manifest_sha256"])
+        self.run_bootstrap("install", "--swap", "--yes", "--dest", str(self.dest),
+                           "--development-policy")
+        tx = self.kv(self.base / ".usr.bootstrap-tx")
+        self.assertEqual(tx["artifact_sha256"], tarball_sha)
+        self.assertEqual(tx["artifact_sha256"], prov["artifact_sha256"])
+        self.assertNotEqual(tx["artifact_sha256"], prov["manifest_sha256"])
+        self.assertEqual(tx["manifest_sha256"], prov["manifest_sha256"])
+        # La procedencia del prefijo activo también declara el tarball.
+        active_prov = self.kv(self.prefix / "nix/var/lib/termux-nix/"
+                              "bootstrap-provenance.tsv")
+        self.assertEqual(active_prov["artifact_sha256"], tarball_sha)
+
+    def test_legacy_tx_manifest_hash_still_recoverable(self):
+        # Transacciones legacy (en dispositivo) guardaban en artifact_sha256
+        # el hash del manifiesto. recover no debe validarlo ni romperse.
+        self.prepare()
+        self.run_bootstrap("install", "--swap", "--yes",
+                           "--dest", str(self.dest),
+                           "--development-policy")
+        tx = self.base / ".usr.bootstrap-tx"
+        prov = self.kv(self.prefix / "nix/var/lib/termux-nix/"
+                       "bootstrap-provenance.tsv")
+        lines = []
+        for line in tx.read_text().splitlines():
+            if line.startswith("artifact_sha256="):
+                line = "artifact_sha256=" + prov["manifest_sha256"]
+            lines.append(line)
+        tx.write_text("\n".join(lines) + "\n")
+        self.assertEqual(self.kv(tx)["artifact_sha256"], prov["manifest_sha256"])
+        env = self._fail_move_dest_to_prefix()
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "rollback", "--yes"], env=env,
+            capture_output=True, text=True, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("phase=restore_failed", tx.read_text())
+        self.assertEqual(self.kv(tx)["artifact_sha256"], prov["manifest_sha256"])
+        r = self.run_bootstrap("recover", "--yes")
+        self.assertIn("recuperación completada", r.stderr)
+        self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
+        self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
+        self.assertIn("phase=recovered", tx.read_text())
+
+    def test_swap_lock_contention_fails_closed(self):
+        self.prepare()
+        tx = self.base / ".usr.bootstrap-tx"
+        cases = [
+            (self.base / ".usr.bootstrap.lock",
+             "operando sobre el bootstrap"),
+            (self.prefix / "nix/var/nix/profiles/default.lock",
+             "operando sobre el perfil"),
+            (self.prefix / "nix/var/lib/termux-nix/lock.flock",
+             "operando sobre el estado"),
+        ]
+        for lock_path, message in cases:
+            with self.subTest(lock=str(lock_path)):
+                fh = self.hold_lock(lock_path)
+                try:
+                    env = {**self.env,
+                           "TERMUX_NIX_BOOTSTRAP_LOCK_TIMEOUT": "1"}
+                    r = subprocess.run(
+                        ["bash", str(SCRIPT), "install", "--swap", "--yes",
+                         "--dest", str(self.dest), "--development-policy"],
+                        env=env, capture_output=True, text=True, check=False)
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn(message, r.stderr)
+                    self.assertTrue((self.prefix / "bin" /
+                                     "marca-vieja").exists())
+                    self.assertEqual((self.dest / "marca").read_text(),
+                                     "nuevo\n")
+                    self.assertFalse(tx.exists(),
+                                     "no debe abrir tx si el lock falla")
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    fh.close()
+
+    def test_swap_without_flock_fails_closed(self):
+        self.prepare()
+        # PATH sin flock: la operación mutante debe fallar cerrada.
+        env = {**self.env, "PATH": self.path_without_flock()}
+        r = subprocess.run(
+            ["bash", str(SCRIPT), "install", "--swap", "--yes",
+             "--dest", str(self.dest), "--development-policy"],
+            env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("falta flock", r.stderr)
+        self.assertTrue((self.prefix / "bin" / "marca-vieja").exists())
+        self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
+        self.assertFalse((self.base / ".usr.bootstrap-tx").exists())
+
     def test_swap_with_forced_mv_fallback(self):
         # Sin renameat2/python3: doble mv con rutas absolutas del prefijo.
         self.prepare()
@@ -813,9 +944,12 @@ class SwapTests(BootstrapBase):
         self.assertFalse((self.prefix / "marca").exists())
         self.assertEqual((self.dest / "marca").read_text(), "nuevo\n")
         # El prefijo antiguo (APT) no recibe estado Nix; el journal revertido
-        # queda con el prefijo nuevo inactivo.
-        self.assertFalse(
-            (self.prefix / "nix" / "var" / "lib" / "termux-nix").exists())
+        # queda con el prefijo nuevo inactivo. Los ficheros lock de
+        # coordinación pueden existir (no son estado Nix).
+        state = self.prefix / "nix" / "var" / "lib" / "termux-nix"
+        self.assertFalse((state / "bootstrap-swap.tsv").exists())
+        self.assertFalse((state / "bootstrap-provenance.tsv").exists())
+        self.assertFalse((state / "bootstrap-install.txid").exists())
         journal = self.dest / "nix" / "var" / "lib" / "termux-nix" / "bootstrap-swap.tsv"
         self.assertIn("phase=reverted", journal.read_text())
 
