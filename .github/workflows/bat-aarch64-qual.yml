@@ -101,6 +101,10 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/bat-canary"
           pages="https://$(echo "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr 'A-Z' 'a-z').github.io/$(echo "$GITHUB_REPOSITORY" | cut -d/ -f2)"
+          mkdir -p "$out"
+          # Public verification key only; the run still signs new NARs with
+          # build-catalog's ephemeral key (no --key-file is supplied).
+          cp keys/cache-public.key "$out/trusted-public-keys.txt"
           bash scripts/build-catalog.sh \
             --arch aarch64 \
             --index "$RUNNER_TEMP/fetch/termux-main/aarch64/Packages" \
@@ -111,10 +115,10 @@ jobs:
             --remote-inventory "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json" \
             --remote-inventory-sig "$RUNNER_TEMP/inventory-aarch64/inventory-aarch64.json.sig" \
             --remote-inventory-pubkey keys/catalog-metadata.pub.pem
-          grep -q '^bat\t' "$out/catalog-done-aarch64.tsv"
+          grep -q '^bat\t' "$out/catalog-done.tsv"
           nix store verify --store "file://$out/cache" --all --sigs-needed 1 \
             --option trusted-public-keys "$(cat "$out/public.key")"
-          sha256sum "$out"/catalog-done-aarch64.tsv "$out"/public.key
+          sha256sum "$out"/catalog-done.tsv "$out"/public.key
       - name: Retain temporary canary evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -124,7 +128,7 @@ jobs:
             ${{ runner.temp }}/fetch.json
             ${{ runner.temp }}/fetch/termux-main/aarch64/meta.json
             ${{ runner.temp }}/bat-plan/report.json
-            ${{ runner.temp }}/bat-canary/catalog-done-aarch64.tsv
+            ${{ runner.temp }}/bat-canary/catalog-done.tsv
             ${{ runner.temp }}/bat-canary/catalog-state-aarch64.json
             ${{ runner.temp }}/bat-canary/metrics-aarch64.json
             ${{ runner.temp }}/bat-canary/public.key
