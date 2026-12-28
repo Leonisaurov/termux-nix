@@ -5220,3 +5220,10 @@ remoto (`result/bin/hello`) funcionan.
 - **Fixture**: `root -> termux-x11/xapp-wrapper -> broken termux-x11/xapp`, junto con `root-independent`. Strict falla; CLI `repo-pilot.py plan --partial --json` conserva solo `root-independent` y no exporta deps cross-source rotas.
 - **Comprobación**: `python3 -m unittest tests.test_repo_pilot -v` → 28 OK. `python3 -m py_compile scripts/repo-pilot.py tests/test_repo_pilot.py` OK; `git diff --check` OK. No se ejecutó workflow ni hubo publicación de catálogo; el próximo paso es observar el schedule ordinario.
 - **Ledger**: `docs/evidence/post-release-ledger.md`, ID estable `POST-RELEASE-001`.
+
+
+### POST-RELEASE-002 — actualización de comparación Pacman
+
+- Dispatch único del workflow metadata-only `m22-pacman.yml` sobre `f63fac9e` (`52211616271`): success x86_64+aarch64, 10/10 fuentes firmadas verificadas en ambas arches.
+- Paquetes exclusivos en la unión: **0** en ambas; `apt_only=148` x86_64 / `147` aarch64. `v4l-utils` solo aparece en Pacman `main` pero está en APT `root`; no requiere importación. El planner selective-import devuelve 0 seleccionados/0 refs y `wireshark-qt` ya no es candidato exclusive.
+- Sin build, conversión ni publicación Pacman; el resultado es cobertura de índices firmados y nombres, no validación instalada/ejecutada en Android. Artefactos/run y siguiente paso en `docs/evidence/post-release-ledger.md` y §3 de `docs/M22-PACMAN-16K-REPORT.md`.

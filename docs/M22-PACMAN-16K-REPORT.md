@@ -63,3 +63,35 @@ S2. La alineación ELF/APK estática existe como comprobación auxiliar
 (`ci/verify-apk-16k.sh` y tests), pero **no es PASS operativo**. La línea
 estable de 4 KiB no se bloquea por este defecto de emulación; no se ha
 debilitado ningún invariante ni se ha declarado 16 KiB compatible.
+
+## 3. Fresh signed comparison (2026-12-28)
+
+The metadata-only `m22-pacman.yml` workflow was run once on reviewed ref
+`fix/repo-pilot-partial-cross-source` at `f63fac9e`; run **`52211616271`**
+succeeded on both architectures. The workflow has `contents: read`, fetches and
+verifies signed source indexes, converts the APT reference catalog, runs the
+selective-import planner, and stores JSON artifacts. It has no publish step or
+production secrets.
+
+- All 10 APT/Pacman source indexes verified on both architectures.
+- x86_64: union `apt_only=148`, `pacman_only=[]`. aarch64: union
+  `apt_only=147`, `pacman_only=[]`.
+- Component-only difference: `v4l-utils` is Pacman-only in `main` on both
+  architectures, but the combined comparison identifies it in APT `root`, so
+  it is a component move, not a missing package.
+- Selective import skipped on both architectures: `selected_packages=0`,
+  `index_packages=0`, `reused_catalog_refs=0`. `wireshark-qt` is no longer a
+  Pacman-exclusive candidate in this fresh comparison.
+- Evidence artifacts: x86_64 `18017285372`
+  (`sha256:2e853ee953ce2dc379ff18b8670a372cb747cd6bab1b48acc5c79146f7f6241a`),
+  aarch64 `18016631304`
+  (`sha256:11cc6f3d6581d81a99bafa62686fe5f48290c739b3f19467e24c3a53769034bd`).
+
+This establishes **signed index coverage and cross-source name presence only**.
+It does not establish a Pacman import, build, install, upgrade, rollback, or
+execution on Android. No package or dependency closure is a current import
+candidate, so no conversion was launched. If a future signed comparison
+produces a genuinely union-exclusive package, inspect its verified metadata
+and dependency closure first, reuse existing APT catalog references where
+possible, and qualify it in an isolated staging catalog before considering any
+conversion or device work.
