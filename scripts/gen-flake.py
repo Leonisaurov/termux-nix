@@ -814,6 +814,10 @@ FLAKE_NIX = '''{
       # normaliza enlaces al prefijo mutable, expone parsers Tree-sitter y
       # módulos Lua del cierre, y poda alias colgantes declarados.
       repairScript = ''
+        if [ -z "$out" ] || [ -z "$orig" ] || [ -z "$main_name" ] || [ ! -d "$orig" ]; then
+          echo "termux-repair: faltan out/orig/main_name válidos" >&2
+          exit 1
+        fi
         umask 022
         mkdir -p "$out"
         cp -R "$orig/." "$out/"

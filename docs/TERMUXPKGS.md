@@ -223,12 +223,18 @@ mínimos. `toolchain` contiene las derivaciones `sysroot`, `resourceDir`,
     `ninja -C build install` / `meson install -C build`, o `mkdir -p $out`.
     Crea todos los directorios de `outputs`.
   - `fixupPhase`: `patchShebangs` (reescribe `#!/bin/sh` y `#!/bin/bash` a la
-    ruta del bash del store, y `#!/usr/bin/env <interp>` resolviendo
-    `<interp>` con `command -v` en el PATH del store; si no se resuelve avisa
-    y conserva el shebang), `strip --strip-unneeded` de ELF si
-    `dontStrip != 1`, y `patchelf` de rpath/interpreter solo si se define
+    ruta del bash del store conservando argumentos directos como `-e`,
+    `#!/usr/bin/env <interp>`/`env -S <interp>` resolviendo `<interp>` con
+    `command -v` en el PATH del store; si no se resuelve avisa y conserva el
+    shebang; reescribe in-place sin romper CRLF/ficheros sin salto final),
+    valida que todo ELF corresponda a `TERMUXPKGS_SYSTEM` aunque
+    `dontStrip`/`dontPatchELF` estén activos, hace `strip --strip-unneeded`
+    de ELF EXEC/DYN (incluidas bibliotecas sin bit ejecutable) si
+    `dontStrip != 1`, y aplica `patchelf` de rpath a todo ELF EXEC/DYN y de
+    interpreter solo a ficheros con `PT_INTERP` cuando se define
     `env.termuxpkgs_rpath` / `termuxpkgs_interpreter` y
-    `dontPatchELF != 1`.
+    `dontPatchELF != 1`. Un intérprete no Android/Bionic o un fallo de
+    `patchelf` es fatal.
   - Hooks: `preUnpack/postUnpack/.../postFixup/postPhases`, y fases
     personalizadas vía argumentos `buildPhase`, `installPhase`, etc. (se
     pasan como `termuxpkgs_custom_<fase>` y `runHook` las evaluúa).

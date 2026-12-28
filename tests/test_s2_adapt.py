@@ -379,6 +379,21 @@ class S2AdaptTests(unittest.TestCase):
             (out2 / "bin/py").read_text().splitlines()[0],
             f"#!{PREFIX}/nix/store/bbb-python/bin/python3")
 
+        root3 = self.tmp / "orig3"
+        root3.mkdir()
+        write_file(root3, "bin/py-s",
+                   "#!/usr/bin/env -S python3 -u\nprint(1)\n", 0o755)
+        proc3 = self.run_adapt(
+            "--root", str(root3),
+            "--interpreter",
+            f"python3={PREFIX}/nix/store/bbb-python/bin/python3",
+            "--stage-parent", str(self.new_stage_parent("sm3")))
+        self.assertEqual(proc3.returncode, 0, proc3.stderr)
+        out3 = Path(proc3.stdout.strip())
+        self.assertEqual(
+            (out3 / "bin/py-s").read_text().splitlines()[0],
+            f"#!{PREFIX}/nix/store/bbb-python/bin/python3 -u")
+
     def test_dangling_nix_store_rewrites_fail_closed(self):
         # --map/--interpreter/--text-map hacia /nix/store colgante con store
         # configurado en $PREFIX/nix/store: el adaptado sería rebuild-required

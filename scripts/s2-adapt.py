@@ -181,12 +181,16 @@ def resolve_interpreter(interp: str, args: list[str],
                         maps: list[tuple[str, str]]) -> tuple[str | None, list[str]]:
     """Resuelve un intérprete de shebang a store/ruta mapeada."""
     if interp in ("/usr/bin/env", "env"):
-        if not args:
+        env_args = list(args)
+        # `#!/usr/bin/env -S <interp> [args]` (env --split-string).
+        if env_args and env_args[0] == "-S":
+            env_args = env_args[1:]
+        if not env_args:
             return None, []
-        name = args[0]
+        name = env_args[0]
         if name in interpreters:
-            return interpreters[name], args[1:]
-        return None, args[1:]
+            return interpreters[name], env_args[1:]
+        return None, env_args[1:]
     base = os.path.basename(interp)
     if base in interpreters:
         return interpreters[base], args

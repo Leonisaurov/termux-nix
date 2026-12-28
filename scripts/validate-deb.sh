@@ -43,11 +43,15 @@ while IFS= read -r -d '' f; do
     hdr=$(readelf -h "$f")
     # El path del intérprete aparece en la línea "[Requesting program
     # interpreter: ...]", no necesariamente en la línea siguiente a INTERP.
-    interp=$(readelf -l "$f" | grep -o '/system/bin/linker[0-9]*' | head -1 || true)
+    interp=$(readelf -lW "$f" | sed -n 's/.*Requesting program interpreter: \(.*\)]/\1/p' | head -1 || true)
     dyn=$(readelf -d "$f" 2>/dev/null || true)
     if ! grep -q "$MACHINE_RE" <<<"$hdr"; then
         echo "ERROR arch: $f"; grep Machine <<<"$hdr"; FAIL=1
     fi
+    is_elf64=0
+    if grep -q 'ELF64' <<<"$hdr"; then is_elf64=1; fi
+    expected_interp=/system/bin/linker
+    if [ "$is_elf64" = 1 ]; then expected_interp=/system/bin/linker64; fi
     # Ejecutable: ET_EXEC, o ET_DYN sin SONAME y que no es una extensión
     # compartida (*.so). Las librerías no llevan PT_INTERP.
     is_exe=0
@@ -64,17 +68,24 @@ while IFS= read -r -d '' f; do
         file "$f" 2>/dev/null || true
         head -c 64 "$f" | od -An -tx1 | head -2 || true
         FAIL=1
+    elif [ -n "$interp" ] && [ "$interp" != "$expected_interp" ]; then
+        echo "ERROR PT_INTERP no Android ($interp, esperado $expected_interp): $f"; FAIL=1
     fi
     # Android 15+ / Google Play: binarios de 64 bits alineados a 16 KiB.
-    if grep -q 'ELF64' <<<"$hdr"; then
+    # A diferencia de s2-align.py (que acepta p_align=0 como "sin alineación
+    # declarada" en la convención ELF), la validación de un .deb distribuible
+    # es deliberadamente estricta: p_align=0 tampoco garantiza 16 KiB.
+    if [ "$is_elf64" = 1 ]; then
         while IFS= read -r align; do
             [ -n "$align" ] || continue
-            if [ $((align)) -lt 16384 ]; then
-                echo "ERROR alineación LOAD < 16 KiB ($align): $f"; FAIL=1
+            if [ $((align)) -lt 16384 ] || [ $((align & (align - 1))) -ne 0 ]; then
+                printf 'ERROR alineación LOAD < 16 KiB o no potencia de 2 (%s): %s\n' \
+                    "$align" "$f"
+                FAIL=1
             fi
         done < <(readelf -lW "$f" | awk '/^  LOAD/{print $NF}' | sort -u)
     fi
-    if grep -qE 'Shared library: \[(libc\.so\.6|ld-linux|libpthread\.so\.0|libdl\.so\.2)\]' <<<"$dyn"; then
+    if grep -qE 'Shared library: \[(libc\.so\.6|libm\.so\.6|librt\.so\.1|libpthread\.so\.0|libdl\.so\.2|libresolv\.so\.2|ld-linux[^]]*)\]' <<<"$dyn"; then
         echo "ERROR dependencia glibc: $f"; grep -E 'NEEDED' <<<"$dyn" | head; FAIL=1
     fi
     if [ "$REQUIRE_RPATH" = 1 ] && [ "$is_exe" = 1 ] \
