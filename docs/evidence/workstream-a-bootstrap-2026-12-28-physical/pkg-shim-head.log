@@ -1,0 +1,9 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# pkg shim del bootstrap termux-nix: despacha al frontend Nix.
+PREFIX=/data/data/com.termux/files/usr
+TN="$PREFIX/nix/bin/termux-nix"
+[ -x "$TN" ] || { echo "pkg: falta $TN" >&2; exit 1; }
+exec "$TN" pkg "$@"
+===
+/data/data/com.termux/files/usr/bin/pkg
+/data/data/com.termux/files/usr/bin/pkg

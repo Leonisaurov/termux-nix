@@ -1,0 +1,29 @@
+PREFIX=/data/data/com.termux/files/usr
+nix (Nix) 2.36.0
+Hello, world!
+fish, version 4.10.0
+gestor:   nix
+perfil:   /data/data/com.termux/files/usr/nix/var/nix/profiles/default
+nix:      /data/data/com.termux/files/usr/nix/var/nix/profiles/default/bin/nix
+switch:   nix nativo (bootstrap usr-n)
+pkg:      shim del bootstrap verificado
+catálogo: /data/data/com.termux/files/usr/nix/etc/catalog.tsv (2931 paquetes)
+activación: 5131 entradas en /data/data/com.termux/files/usr/nix/var/lib/termux-nix/activation.tsv
+359cf6ac301e7cc6f12e366bf298f7a24fa86ac8b81b46ec6f7072e684fc12c5  /data/data/com.termux/files/home/preserve-home-marker.txt
+5477b6cb54b24334e938ed6aaa910bf7d04c1882843547b394a74065248cd679  /data/data/com.termux/files/home/.config/termux-nix-test/preserve.txt
+a25f58935bebc48bc174e959ebcfc683a6801999d2f48d058dfb02dcaa95fa97  /data/data/com.termux/files/usr/etc/preserve-prefix-marker.txt
+manifest_elements 110 sha c4639f293d9137bd6405068fdc856fe160d895640a5ecfb6876f6b44888014ca
+hello_present True
+fish_present True
+prefix: /data/data/com.termux/files/usr
+nuevo:  /data/data/com.termux/files/usr-n (existe)
+journal: /data/data/com.termux/files/usr/nix/var/lib/termux-nix/bootstrap-swap.tsv
+  old_prefix=/data/data/com.termux/files/usr-n
+  new_prefix=/data/data/com.termux/files/usr
+  artifact_sha256=8aaa2fc30d4bc17daa2ceb466b518fff0e7f5b03c2e940bc8db3c5fb218703b4
+  manifest_sha256=42e9253bee6d5db75c374d2c5c73b58f4f8c3e985a132b321f94eab68cadfe94
+  prepared_at=2026-12-28T08:59:58Z
+  txid=20261228T085957Z.19258
+  phase=done
+  swapped_at=2026-12-28T09:00:01Z
+transacción: /data/data/com.termux/files/.usr.bootstrap-tx
