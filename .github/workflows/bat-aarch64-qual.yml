@@ -92,7 +92,7 @@ jobs:
           rows = {}
           for line in open(sys.argv[1], encoding='utf-8'):
               f=line.rstrip('\n').split('\t')
-              if f[0] in want: rows[f[0]]=(f[3], f[1])
+              if f[0] in want: rows[f[0]]=(f[1], f[3])
           assert set(rows)==want, rows
           with open(sys.argv[2], 'w') as out:
               for name in sorted(rows): out.write(f'{name}\t{rows[name][0]}\t{rows[name][1]}\n')

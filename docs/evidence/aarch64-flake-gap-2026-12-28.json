@@ -764,6 +764,14 @@
       "resolution_attempt": "Avoid relying on a public narinfo/local cache translation: rebuild pcre2 from the current signed DEB index into the same isolated ephemeral-signed staging cache as the other three paths.",
       "run": 52245525528
     },
+    "tsv_mapping_failure_run": {
+      "artifact_id": 18030421939,
+      "artifact_zip_sha256": "71351740f66386764fd6ae581d0b79bfaa2e71409271809a9797706fc13ef7fd",
+      "correction": "write f[1] storePath to staging TSV column 2 and f[3] version to column 3.",
+      "head_sha": "809f490e2595291fe078a0d22791817f6774d130",
+      "id": 52246536451,
+      "reproduction": "catalog-done.tsv fields are name, storePath, arch, version, sha256, ...; the workflow had written version as column 2, so nix copy tried paths ending in 10.50 and 0.27.0."
+    },
     "verified_source": {
       "command": "GNUPGHOME=/tmp/gnupg-nix-gap python3 scripts/repo-sources.py fetch --source termux-main --arch aarch64 --out-dir /tmp/bat-current-signed --include-disabled",
       "index_sha256": "185de225dfc34be35f87c66f6b9f04711b7ef34d829594a348f5a27c192b5c5e",
@@ -774,7 +782,7 @@
     },
     "workflow_change": {
       "behavior": "fetch and verify the pinned current snapshot, compare exact current DEB identities, build the four packages from the signed index without a public cache substituter, verify the four ephemeral signatures, assert a missing-pcre2 cache fails, import into an empty logical Termux store, evaluate and realize the generated flake",
-      "ci_status": "Run 52246424107 built and signature-verified all four paths, then the empty-store step failed while removing immutable built paths (permission denied). The workflow now chmods only its disposable store before removal; rerun pending.",
+      "ci_status": "The current signed-index run built and signature-verified all four paths. Run 52246424107 then failed clearing immutable paths; run 52246536451 cleared them, but exposed that the workflow reversed catalog-done fields (version vs store path). Both corrections are in the current branch; next bounded rerun pending.",
       "file": ".github/workflows/bat-aarch64-qual.yml",
       "local_checks": [
         "workflow YAML parsed and all run blocks passed bash -n",
