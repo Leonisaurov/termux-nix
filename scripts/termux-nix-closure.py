@@ -905,7 +905,10 @@ def plan_closure(args):
     greedy_skipped = [dict(x) for x in skipped]
     pre_error_count = len(errors)
     initial_selected = dict(greedy_fixed)
-    initial_required_names = set(initial_selected)
+    for name, e in greedy_choices.items():
+        if name not in initial_selected:
+            initial_selected[name] = e
+    initial_required_names = set(greedy_fixed)
     mutable_auto_names = {
         b.name for b in base_s1
         if not b.explicit and b.name not in req_by_name
@@ -1129,6 +1132,18 @@ def plan_closure(args):
             domain_by_name[name] = sorted(
                 domain_by_name[name], key=cmp_to_key(entry_cmp))
 
+        # Solo pueden retirarse entradas automáticas que participan como
+        # candidatas de algún grupo de dependencias; un path de cierre
+        # ajeno (sin grupo que lo requiera) nunca se descarta en silencio
+        # para ocultar una colisión o conflicto.
+        droppable_names = set()
+        for e in all_search_entries:
+            for group in e.depends:
+                for dep, op, ver in group:
+                    for cand in all_search_entries:
+                        if entry_has_provide(cand, dep, op, ver):
+                            droppable_names.add(cand.name)
+
         def can_apply(sel, cand):
             name = cand.name
             if name in immutable_names:
@@ -1221,7 +1236,8 @@ def plan_closure(args):
                         if search_exhausted:
                             return None
                     if (ent.name in sel and
-                            ent.name not in initial_required_names):
+                            ent.name not in initial_required_names and
+                            ent.name in droppable_names):
                         branched = True
                         new = dict(sel)
                         del new[ent.name]
@@ -1269,7 +1285,9 @@ def plan_closure(args):
                             return found
                         if search_exhausted:
                             return None
-                    if e.name in sel and e.name not in initial_required_names:
+                    if (e.name in sel and
+                            e.name not in initial_required_names and
+                            e.name in droppable_names):
                         new = dict(sel)
                         del new[e.name]
                         found = search(new)

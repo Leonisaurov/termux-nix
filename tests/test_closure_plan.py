@@ -191,6 +191,17 @@ class ClosurePlanTests(unittest.TestCase):
         self.assertIn("conflicto de archivos", proc.stderr)
         self.assertIn("shared", proc.stderr)
 
+    def test_busqueda_no_descarta_cierre_ajeno_para_ocultar_colision(self):
+        hello = self.pkg("aaaa-hello-2.12-x86_64", "hello", "2.12",
+                         {"bin/hello": "#!/bin/sh\necho hello\n"})
+        libfoo = self.pkg("bbbb-libfoo-1.0-x86_64", "libfoo", "1.0",
+                          {"bin/hello": "#!/bin/sh\necho colision\n"})
+        proc, data, _ = self.plan(
+            [], [str(hello)], [str(hello), str(libfoo)], expect_ok=False)
+        self.assertIn("conflicto de archivos", proc.stderr)
+        self.assertEqual(data["resolution_status"], "unsatisfiable")
+        self.assertIn("libfoo", proc.stderr)
+
     def test_e2_actualizacion_automatica_sin_explicito_vs_eliminacion(self):
         # Misma versión canal: si el activo es dependencia automática (flag 0)
         # y el cierre trae una instancia equivalente, se conserva el activo
