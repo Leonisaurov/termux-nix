@@ -120,34 +120,74 @@ Por tanto:
 
 ## 5. Resultados físicos (candidato bootstrap coherente y S2 v2)
 
-**NO EJECUTADO — bloqueado por ausencia de dispositivo.** Durante toda la
-sesión `adb devices -l` no listó dispositivos, `lsusb` no mostró Samsung
-(`04e8`) y `tx status` respondió `no hay dispositivo adb online`. El teléfono
-SM-G781U `RFCNB036HWV` es compartido y se desconecta a propósito; no se
-ejecutó ninguna orden en dispositivo, no se modificó Termux ni su prefijo,
-no se tocó SELinux/root/particiones y no se hizo `pm clear`.
+**EJECUTADO en SM-G781U `RFCNB036HWV`** (Android 13, aarch64, PAGE_SIZE 4096
+en Python, SELinux enforcing, uid 10780; sin root, sin tocar SELinux, sin
+`pm clear` y sin borrar datos de usuario). El teléfono fue liberado por el
+owner para la sesión; los logs crudos quedan en
+`docs/evidence/workstream-f3-2026-12-30-physical/`.
 
-Quedan por ejecutar, con artefactos ya disponibles y staging reversible:
-
-1. Bundle aarch64 F1 (`bootstrap-aarch64.tar.gz` sha256
-   `a08d00ee1d792459981f4ef091566ff9ba0fda0c3d6e127403b48c3d78cfc6f5`,
-   manifest/sidecar y `candidate-info` firmados) con su flake/catálogo
-   coherentes; se comprobó estáticamente en `catalog.json` del bundle que
+1. **Verificación en dispositivo**: bundle aarch64 F1 copiado a
+   `$HOME/f3-qual/bundle`; `sha256sum -c SHA256SUMS` OK; firmas Ed25519 con
+   `openssl pkeyutl -verify` y `catalog-metadata.pub.pem` OK para
+   `candidate-info.json`, `snapshot.json`, `termux-flake.tar.gz` y
+   `catalog.tsv`; manifest `bootstrap-aarch64.tar.gz.json` sha256
+   `7ccbe11ad2dcf94f36d197a78d2a006417ef48bc66454fea633eac23c6fc1f08`.
+   Export S2 v2: `SHA256SUMS` OK; bindings sha256
+   `66e0dda7259ca9abf48e3f9d32899eaaa3cff4ce46f1e4185f8769ca1e780d90`;
+   índice `packages-aarch64.json` sha256
+   `6202dd82e7801dcb6c369a73ee4dae8c530f21b4159641c4f4cc26eaf87c17c3`.
+2. **Bootstrap coherente**: `termux-nix-bootstrap prepare --artifact
+   bootstrap-aarch64.tar.gz --manifest bootstrap-aarch64.tar.gz.json
+   --sha256 a08d00ee1d792459981f4ef091566ff9ba0fda0c3d6e127403b48c3d78cfc6f5
+   --dest /data/data/com.termux/files/usr-f3` rc=0 (firma de producción
+   verificada, manifiesto válido, sha adicional verificado, frescura
+   `upgrade`). `install --dest ... --swap --yes` rc=0: `$PREFIX` pasa al
+   candidato y el prefijo B+D anterior queda intacto en `usr-f3`. Procedencia
+   activa: `artifact_sha256=a08d00ee…`, `manifest_schema=1`,
+   `release_version=v0.4.2-m22-66-gbfde358`, generación
+   `adm8cg5jr8pb49p7grwg0kq905mdf6j4-profile`; Nix 2.36.0 y perfil
+   `$HOME/.nix-profile -> $PREFIX/nix/var/nix/profiles/default` operativos;
+   243 entradas en el store.
+   El `catalog.json` embebido en `$PREFIX/nix/etc/termux-flake` coincide
+   (sha256 `83d23376b3216d5215698c7dea76f4222a827958871604370ceffca2b815cbf3`)
+   con el extraído del bundle firmado: 2928 paquetes,
    `libandroid-spawn.meta.runtimeDeps=["libc++"]`, `vim`/`neovim` conservan
-   `deps`/`meta.repair` y el inventario incluye los 2928 paquetes del flake.
-2. Flujo físico agrupado y reanudable (log en `$HOME/f3-qual/`): verificar
-   firmas/procedencia en dispositivo, `prepare` en `$PREFIX-n` y
-   `install --swap --yes` preservando el prefijo B+D anterior como respaldo,
-   comprobar `runtimeDeps`/`declaredDeps`, `libandroid-spawn`/libc++,
-   Vim/Neovim, symlinks de perfil y aislamiento de wrappers; rollback al
-   entorno B+D.
-3. Matriz nativa finita S2 v2 aarch64: importar el export privado en el store
-   del candidato, verificar `outPath`/`narHash`, ejecutar los 12 binarios vía
-   symlinks de perfil/wrappers, comprobar RUNPATH Android, resolución de
-   librerías nativas y preservación de intérprete; sin tocar bindings
-   públicos.
-4. Matriz x86_64/emulador Android 4 KiB y gate funcional Neovim en Android
-   real/emulador: no ejecutados (ver §7).
+   `deps` y `meta.repair`, y `libc++` está realizado en el store
+   (`3xc4qnjl…-termux-libc++-30-aarch64`). Los outPaths de
+   `libandroid-spawn`, `vim` repair y `neovim` repair del catálogo no están
+   realizados en el store del bootstrap, por lo que no se ejecutó el gate
+   funcional de Vim/Neovim (sigue pendiente en §7). Symlinks de perfil
+   comprobados: `$PREFIX/bin/{bash,nix,brotli,dos2unix}` existen y apuntan a
+   targets existentes del store.
+3. **Matriz nativa S2 v2 aarch64**: `nix-store --import` del export privado
+   importó 26 paths; los 12 `outPath` firmados están presentes y
+   `nix-store --verify-path` OK. Todos los binarios ejecutables son ELF con
+   intérprete `/system/bin/linker64`; las librerías no llevan intérprete; sin
+   `DT_NEEDED` de glibc; `DT_RUNPATH` es `$ORIGIN/../lib` y/o rutas de store
+   del candidato (`termux-libandroid-support-29-1`, `termux-zlib-1.4`,
+   `termux-pcre2-10.50`, `termux-ncurses`, `termux-libbz2-1.0.8-8`), todas
+   presentes en ese store; no hay wrappers shell en `bin/` y los symlinks
+   internos (`mac2unix -> dos2unix`, `unix2mac -> unix2dos`) quedan dentro del
+   paquete. Pruebas funcionales: brotli roundtrip OK, dos2unix CRLF→LF OK,
+   pigz roundtrip OK, ripgrep 16.0.0 `--version` y búsqueda OK, sl arranca
+   (rc=124 por timeout esperado), zip crea archivo y se lee con `zipfile` OK;
+   `dlopen` OK para `libandroid-support.so`, `libbz2.so.1.0.8`,
+   `libexpat.so.1.14.0`, `libffi.so`, `liblzma.so.5.8.5` y `libz.so.1.4`.
+   Resultado: 12/12 paquetes verificados, `checks_failed=[]`,
+   `packages_with_warnings=[]`; `matrix.json` sha256
+   `054adae1abd0aedb16d60792f9474ab5ad26d414c00615f2e505a873f621c21b`.
+   Los 12 outputs S2 se ejecutaron directamente desde el store (no se
+   añadieron a un perfil Nix); las comprobaciones de symlinks de perfil son
+   del perfil base del candidato.
+4. **Rollback y limpieza**: `termux-nix-bootstrap rollback --yes` rc=0;
+   vuelve el prefijo B+D activo en `usr` con `artifact_sha256`
+   `01600cbda97c87e85890ab9c22f65dfe69b86d12159636ed2c7f453899d824a5`,
+   `release_version=v0.4.2-m22-62-g20df428`, generación
+   `hqkqci173m2sxkiqb05687k6jkmpd80v-profile`, Nix 2.36.0 y perfil correcto.
+   `$HOME/bd-flake`, `$HOME/tn-bd-src` y el respaldo preexistente
+   `$PREFIX-n` quedaron intactos. Se eliminó únicamente nuestro prefijo
+   inactivo `usr-f3` con `cleanup --dest ... --yes` (rc=0) y nuestro staging
+   `$HOME/f3-qual`; espacio libre final ~1.3G, sin borrar datos de usuario.
 
 ## 6. Evaluación de política de release sobre candidatos reales
 
@@ -172,13 +212,24 @@ evidencia de producción firmada).
   `authorized_for_publication` se permite. `s2-v2-promotion` real rc=2 por
   falta de cualificación nativa; `source-binding` de `v0.4.2-m22` verifica
   contra `5088563917c1ede8b7ed6cf00436c108faf3fb50` y rechaza otro commit.
+- La sesión física posterior (§5) no cambia esta evaluación: no hay firma de
+  producción de la evidencia de cualificación y los casos obligatorios no
+  ejercitados siguen sin acreditar. El contrato de promoción S2 v2 generado
+  antes de la sesión sigue `nativeExecutionQualified=false`; no se fabrican
+  pases ni se publica.
 
 ## 7. Casos de cualificación no disponibles
 
-- **SM-G781U / Android físico 4 KiB**: sesión física bloqueada por
-  desconexión ADB; no ejecutados bootstrap coherente ni S2 v2 nativa aarch64.
-- **Android emulador 4 KiB (x86_64/aarch64) y gate Neovim Android**: no
-  ejecutados en esta sesión; no se reclama pase.
+- **SM-G781U / Android físico 4 KiB**: ejecutado en alcance acotado (§5):
+  bootstrap coherente con firmas/procedencia/flake y swap/rollback, y matriz
+  nativa S2 v2 aarch64 12/12. No cubre el gate funcional Neovim ni los casos
+  de política `bootstrap-fresh-install`, `bootstrap-migration` y
+  `s2-v1-compat` como pruebas completas.
+- **Gate funcional Vim/Neovim en Android**: no ejecutado; en el candidato
+  bootstrap solo se verificó la metadata coherente del catálogo y `libc++`
+  realizado, no los outPaths repair de Vim/Neovim.
+- **Android emulador 4 KiB (x86_64/aarch64)**: no ejecutado en esta sesión;
+  no se reclama pase.
 - **Android 16 KiB**: sin infraestructura ni dispositivo 16 KiB; gate
   `android-16k` BLOCKED, no acreditable; SM-G781U es 4 KiB y no se declara
   16 KiB.
@@ -196,7 +247,8 @@ evidencia de producción firmada).
 | B+D integración | Implementado; CI/evidencia previa preservada | branch `279bf4f3…`; sin cambios en esta sesión |
 | F1 candidatos bootstrap x86_64/aarch64 | Construido/verificado; aplicable | runs `52735352023`/`52735356865`; firmas/procedencia OK |
 | F1 repair-package | Construido/verificado; aplicable | run `52735361266`, `skipped=0`, `vim` reproducible |
-| S2 v2 privado aarch64 | Construido, firmado, reproducible, NARs privados exportados; cualificación nativa pendiente | run `52832005764`, 12/12 identidades; `nativeExecutionQualified=false` |
+| Bootstrap coherente físico SM-G781U 4 KiB | Ejecutado: prepare/swap/firmas/procedencia/flake OK; rollback OK | §5; logs en `docs/evidence/workstream-f3-2026-12-30-physical/` |
+| S2 v2 privado aarch64 | Construido, firmado, reproducible, NARs exportados; matriz nativa física aarch64 12/12 OK | run `52832005764`; §5; contrato previo sigue `nativeExecutionQualified=false` hasta evidencia firmada |
 | S2 v2 privado x86_64 | Construido/firmado F1; aplicable | run `52735370187`; sin ejecución física |
 | Candidato schema 2 | Construido/verificado privado; no elegible | runs `52832010589`/`52830544884`; publicación omitida |
 | Política de release | Implementada y probada localmente; evaluación real incompleta | `qualification_incomplete`, rc=2; sin firma de evidencia de producción |
@@ -207,25 +259,33 @@ evidencia de producción firmada).
 
 ## 9. Estado del dispositivo y rutas de recuperación
 
-- Último estado: sin dispositivo ADB (`adb devices` vacío, `tx status` sin
-  dispositivo online). El teléfono puede reconectarse después; la sesión
-  física debe ejecutarse con `setsid`, log persistente y pasos reanudables.
-- No se alteró el entorno B+D instalado; cualquier sesión futura debe usar
-  staging en `$PREFIX-n` y `install --swap --yes` preservando el prefijo
-  anterior, con rollback (`termux-nix-bootstrap rollback`/rescue) y sin
-  borrar datos de usuario ni `pm clear`.
-- Artefactos listos en host: bundle aarch64 F1 y export S2 v2 en
-  `/tmp/opencode/f3/artifacts/` (descargables de nuevo desde run
-  `52735356865` y `52832005764`); evidencia de política en
+- Estado final de la sesión: B+D activo de nuevo en `/data/data/com.termux/files/usr`
+  (`artifact_sha256=01600cbda97c87e85890ab9c22f65dfe69b86d12159636ed2c7f453899d824a5`,
+  `release_version=v0.4.2-m22-62-g20df428`, Nix 2.36.0); nuestro candidato
+  inactivo `usr-f3` y nuestro staging `$HOME/f3-qual` fueron eliminados; el
+  respaldo preexistente `$PREFIX-n`, `$HOME/bd-flake` y `$HOME/tn-bd-src`
+  siguen intactos; ~1.3G libres. El teléfono es compartido y puede
+  desconectarse otra vez.
+- Rutas de recuperación: la sesión usó staging en
+  `/data/data/com.termux/files/usr-f3` (sin sobrescribir `$PREFIX-n`) con
+  `install --swap --yes`, `rollback --yes` y `cleanup --dest ... --yes`.
+  Cualquier sesión futura debe repetir ese flujo con `setsid`, log
+  persistente, pasos reanudables y sin borrar datos de usuario ni `pm clear`.
+- Evidencia cruda de la sesión en
+  `docs/evidence/workstream-f3-2026-12-30-physical/`; artefactos fuente en
+  host en `/tmp/opencode/f3/artifacts/` (descargables de nuevo desde runs
+  `52735356865` y `52832005764`) y evaluación de política en
   `/tmp/opencode/f3/real-evidence/`.
 
 ## 10. Readiness PR #10 / PR #11
 
-- PR #10 (B+D) y PR #11 (F) siguen abiertos con sus cabezas esperadas; F3
-  empujó `9871402939248a3d145312fab856a7e96c24b154` a
-  `fix/audit-snapshot-candidate-integrity` y no fusionó nada.
-- PR #11 no está listo para promoción/publicación estable: faltan ejecución
-  física/Android 4 KiB y evidencia firmada completa; x86_64/16 KiB y casos
-  no ejercitados permanecen explícitamente sin acreditar. No se mergeó a
-  `main`, no se publicó ni promovió ningún release y no se tocó
-  `v0.4.2-m22`.
+- PR #10 (B+D) y PR #11 (F) siguen abiertos con sus cabezas esperadas;
+  `fix/audit-snapshot-candidate-integrity` tiene producción F3
+  `9871402939248a3d145312fab856a7e96c24b154` y commit de evidencia
+  `0fd1ea4d151098132649f153059997dc910e10af`, más la actualización
+  documental de esta sesión; no se fusionó nada.
+- PR #11 no está listo para promoción/publicación estable: ya se ejecutó la
+  sesión física 4 KiB acotada, pero siguen faltando evidencia firmada completa
+  de producción y casos no ejercitados (Neovim funcional, emulador, migración,
+  S2 v1 compat, x86_64 nativo, 16 KiB). No se mergeó a `main`, no se publicó
+  ni promovió ningún release y no se tocó `v0.4.2-m22`.
