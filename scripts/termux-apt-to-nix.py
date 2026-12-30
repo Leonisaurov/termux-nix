@@ -237,6 +237,49 @@ def find_cycles(graph: dict[str, list[str]]) -> list[list[str]]:
     return cycles
 
 
+def break_runtime_cycle_edges(graph: dict[str, list[str]]) -> tuple[
+        dict[str, list[str]], dict[str, list[str]]]:
+    """Corta de forma determinista las aristas de retorno de ciclos runtime.
+
+    Devuelve ``(kept, dropped)`` conservando el orden original de cada lista.
+    Un ciclo runtime es metadato Debian válido, pero Nix no puede representar
+    ``inputDrvs`` cíclicos: la arista que cierra el ciclo (destino gris en un
+    DFS con raíces ordenadas) se omite del grafo de construcción Nix y se
+    registra aparte. Las dependencias declaradas de runtime no se tocan.
+    """
+    color = {node: 0 for node in graph}
+    kept: dict[str, list[str]] = {node: [] for node in graph}
+    dropped: dict[str, list[str]] = {}
+    for root in sorted(graph):
+        if color[root] != 0:
+            continue
+        color[root] = 1
+        stack: list[tuple[str, int]] = [(root, 0)]
+        while stack:
+            node, idx = stack[-1]
+            deps = graph.get(node, [])
+            if idx >= len(deps):
+                color[node] = 2
+                stack.pop()
+                continue
+            dep = deps[idx]
+            stack[-1] = (node, idx + 1)
+            if dep == node:
+                dropped.setdefault(node, []).append(dep)
+                continue
+            if dep not in graph:
+                kept[node].append(dep)
+                continue
+            if color[dep] == 1:
+                dropped.setdefault(node, []).append(dep)
+                continue
+            kept[node].append(dep)
+            if color[dep] == 0:
+                color[dep] = 1
+                stack.append((dep, 0))
+    return kept, dropped
+
+
 def main() -> int:
     if "--semantics-rev" in sys.argv:
         print(SEMANTICS_REV)
@@ -500,6 +543,26 @@ def main() -> int:
         if bname in manifest:
             manifest[bname]["broken"] = True
 
+    # NPS-013: los ciclos runtime son válidos como metadatos, pero Nix no
+    # admite inputDrvs cíclicos. El corte determinista se registra en el
+    # manifiesto solo para los paquetes afectados (los catálogos acíclicos
+    # conservan bytes y derivaciones idénticas). default.nix usa
+    # nixInputDepends cuando está presente.
+    dep_graph = {
+        name: [d for d in entry.get("depends", [])
+               if d != name and d in manifest]
+        for name, entry in manifest.items()
+    }
+    nix_kept, nix_dropped = break_runtime_cycle_edges(dep_graph)
+    for name, dropped in sorted(nix_dropped.items()):
+        if dropped:
+            manifest[name]["nixInputDepends"] = nix_kept[name]
+            manifest[name]["cycleDroppedDeps"] = dropped
+    cycle_back_edges = {
+        name: dropped for name, dropped in sorted(nix_dropped.items())
+        if dropped
+    }
+
     # Conflictos dentro del cierre: A declara Conflicts/Breaks sobre B (con
     # versión si aplica) y B está seleccionado -> violación registrada, no
     # silenciosa. No se elimina nadie: el operador decide en publicación.
@@ -568,6 +631,7 @@ def main() -> int:
         "cycles": cycles,
         "runtime_cycles": cycles,
         "build_cycles": build_cycles,
+        "nix_cycle_back_edges": cycle_back_edges,
         "packages": {k: v["version"] for k, v in sorted(manifest.items())},
     }
     if version_violations:
@@ -593,7 +657,7 @@ let
   prefix = "{PREFIX}";
   spec = builtins.fromJSON (builtins.readFile ./packages.json);
 
-  importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ], ... }}:
+  importDeb = {{ pname, version, arch, system, url, sha256, depends ? [ ], nixInputDepends ? null, ... }}:
     let
       # Nix rechaza ':' y '~' en nombres de store path (p. ej. 1:2.3, 0.13~dev).
       safeVersion = builtins.replaceStrings [ ":" "~" ] [ "_" "_" ] version;
@@ -601,7 +665,11 @@ let
         inherit url sha256;
         name = "termux-${{pname}}-${{safeVersion}}-${{arch}}.deb";
       }};
-      depPaths = map (d: "${{built.${{d}}}}") depends;
+      # NPS-013: depends conserva el grafo runtime completo; los inputDrvs
+      # Nix usan nixInputDepends (acíclico) cuando el conversor cortó aristas
+      # de un ciclo runtime válido.
+      effectiveDepends = if nixInputDepends != null then nixInputDepends else depends;
+      depPaths = map (d: "${{built.${{d}}}}") effectiveDepends;
     in
     derivation {{
       name = "termux-${{pname}}-${{safeVersion}}-${{arch}}";

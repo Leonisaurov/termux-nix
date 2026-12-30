@@ -80,9 +80,61 @@ class GenFlakeTests(unittest.TestCase):
         self.assertTrue(drvs["2048-c"]["out_path"].endswith("-" + name))
         self.assertTrue(drvs["2048-c"]["drv_path"].endswith("-" + name + ".drv"))
 
-    def test_ciclo_es_error(self):
+    def test_nps013_ciclo_runtime_valido_sin_inputdrvs_ciclicos(self):
+        # NPS-013: un ciclo runtime es metadato válido; reconstruct() debe
+        # cortar la arista de retorno de forma determinista sin crear
+        # inputDrvs cíclicos y conservar declared_deps completo.
         a = dict(HELLO, pname="a", depends=["b"])
         b = dict(LIBICONV, pname="b", depends=["a"])
+        drvs = self.mod.reconstruct({"a": a, "b": b}, "x86_64-android")
+        self.assertEqual(drvs["a"]["deps"], ["b"])
+        self.assertEqual(drvs["b"]["deps"], [])
+        self.assertEqual(drvs["b"]["declared_deps"], ["a"])
+        self.assertEqual(drvs["b"]["dropped_cycle_deps"], ["a"])
+        # grafo efectivo acíclico
+        self.assertIsNone(self.mod._find_cycle(
+            {n: list(d["deps"]) for n, d in drvs.items()}))
+        # determinismo
+        drvs2 = self.mod.reconstruct({"b": b, "a": a}, "x86_64-android")
+        self.assertEqual(drvs["b"]["drv_path"], drvs2["b"]["drv_path"])
+        # el corte ya registrado por el conversor se respeta
+        b2 = dict(b, nixInputDepends=[])
+        drvs3 = self.mod.reconstruct({"a": a, "b": b2}, "x86_64-android")
+        self.assertEqual(drvs3["b"]["drv_path"], drvs["b"]["drv_path"])
+        # nixInputDepends cíclico inválido falla cerrado
+        a_bad = dict(a, nixInputDepends=["b"])
+        b_bad = dict(b, nixInputDepends=["a"])
+        with self.assertRaises(SystemExit):
+            self.mod.reconstruct({"a": a_bad, "b": b_bad}, "x86_64-android")
+
+    def test_nps013_generar_catalogo_ciclo_runtime_expone_metadatos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            pj = tmp / "packages.json"
+            pj.write_text(json.dumps({
+                "a": dict(HELLO, pname="a", depends=["b"]),
+                "b": dict(LIBICONV, pname="b", depends=["a"]),
+            }))
+            out = tmp / "flake"
+            report = self.mod.generate(pj, "x86_64", None, out,
+                                       "2026-01-01T00:00:00Z")
+            self.assertEqual(report["packages"], 2)
+            data = json.loads((out / "catalog.json").read_text())
+            a = data["packages"]["a"]
+            b = data["packages"]["b"]
+            self.assertEqual(a["deps"], ["b"])
+            self.assertEqual(b["deps"], [])
+            self.assertNotIn("declaredDeps", a)
+            self.assertEqual(b["declaredDeps"], ["a"])
+            self.assertEqual(b["droppedRuntimeDeps"], ["a"])
+            flake = (out / "flake.nix").read_text()
+            self.assertIn("declaredDeps", flake)
+
+    def test_nps013_ciclo_de_build_es_error(self):
+        a = dict(HELLO, pname="a", depends=[],
+                 build_depends=[[{"name": "b", "op": None, "version": None}]])
+        b = dict(LIBICONV, pname="b", depends=[],
+                 build_depends=[[{"name": "a", "op": None, "version": None}]])
         with self.assertRaises(SystemExit):
             self.mod.reconstruct({"a": a, "b": b}, "x86_64-android")
 
@@ -854,8 +906,49 @@ class GenFlakeTests(unittest.TestCase):
                 out_cat["hiddenDrvs"][old_drv]["name"],
                 "termux-dep-0.9-x86_64.drv")
 
+            # NPS-015 (B+D): con metadatos cualificados de Workstream B en el
+            # flake base, la traza usa el proveedor lógico cualificado y
+            # expone el cierre runtime efectivo sin sustituir la referencia
+            # histórica embebida.
+            cdata["packages"]["hello"]["qualified"] = "termux-main/hello"
+            cdata["packages"]["libiconv"]["qualified"] = "termux-main/libiconv"
+            cdata["packages"]["hello"]["dependsQualified"] = {
+                "libiconv": "termux-main/libiconv"}
+            cdata["packages"]["libiconv"]["provides"] = ["libiconv-cap"]
+            cpath.write_text(json.dumps(cdata, sort_keys=True,
+                                        separators=(",", ":")) + "\n")
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
+            out2 = tmp / "out2"
+            self.mod.generate(
+                empty, "x86_64", cat, out2, "2026-02-02T00:00:00Z",
+                reuse_flake_tar=base_tar)
+            out_cat2 = json.loads((out2 / "catalog.json").read_text())
+            hello2 = out_cat2["packages"]["hello"]
+            refs2 = hello2["logicalReferences"]
+            self.assertEqual(
+                refs2["providerSources"]["libiconv"], "qualified-provider")
+            self.assertEqual(
+                refs2["selectedProviderQualified"]["libiconv"],
+                "termux-main/libiconv")
+            self.assertEqual(refs2["historicalInputDrvs"], [old_drv])
+            self.assertIn(old_drv, refs2["effectiveRuntimeClosure"])
+            self.assertIn(selected_drv, refs2["effectiveRuntimeClosure"])
+            self.assertIn(old_drv, hello2["hiddenInputs"])
+            self.assertIn(old_drv, out_cat2["hiddenDrvs"])
+
             # Si la referencia histórica no está en el flake base no se puede
             # materializar: la entrada se omite con diagnóstico, no se oculta.
+            cdata["hiddenDrvs"].pop(old_drv, None)
+            cdata["packages"]["hello"].pop("hiddenInputs", None)
+            cpath.write_text(json.dumps(cdata, sort_keys=True,
+                                        separators=(",", ":")) + "\n")
+            with tarfile.open(base_tar, "w:gz") as tf:
+                for name in ("catalog.json", "s2-packages.json",
+                             "s2-packages.tsv"):
+                    tf.add(base_dir / name, arcname="./" + name)
             cdata.pop("hiddenDrvs")
             cpath.write_text(json.dumps(cdata, sort_keys=True,
                                         separators=(",", ":")) + "\n")

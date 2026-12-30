@@ -198,6 +198,27 @@ class Entry:
     pass
 
 
+def termux_deps_refs(path):
+    """Referencias de store inmutables declaradas en nix-support/termux-deps.
+
+    Es el grafo exacto de inputDrv/outPath con el que se construyó el paquete
+    (no se deduce del nombre/versión lógico). Un proveedor lógico más nuevo
+    no reemplaza estas referencias ya embebidas.
+    """
+    f = Path(path) / "nix-support" / "termux-deps"
+    if not f.is_file():
+        return []
+    out = []
+    try:
+        text = f.read_text(errors="replace")
+    except OSError:
+        return []
+    for tok in text.split():
+        if tok and tok not in out:
+            out.append(tok)
+    return out
+
+
 def entry_of(path, name=None, ver=None):
     e = Entry()
     e.path = str(path)
@@ -220,6 +241,7 @@ def entry_of(path, name=None, ver=None):
         field(path, "build-depends") + field(path, "build-depends-indep")
         + field(path, "build-depends-arch") + field(path, "makedepends"))
     e.conflicts = field(path, "conflicts") + field(path, "breaks")
+    e.nix_refs = termux_deps_refs(path)
     return e
 
 
@@ -1476,6 +1498,66 @@ def plan_closure(args):
 
     active_known = base_path_set | req_path_set
     add = sorted(p for p in selected_paths if p not in active_known)
+    # NPS-015: trazar proveedores lógicos seleccionados contra las
+    # referencias inmutables realmente embebidas en cada entrada. Nunca se
+    # sustituye una referencia histórica por el proveedor lógico más nuevo:
+    # se conserva y se hace explícita; si una referencia embebida no existe
+    # en el store, se falla cerrado.
+    logical_refs = {}
+    preserved_refs = set()
+    for e in sorted(final_entries, key=lambda x: (x.name, x.path)):
+        selected_providers = {}
+        for group in e.depends:
+            for dep, op, ver in group:
+                for target in final_entries:
+                    if target.path == e.path:
+                        continue
+                    if entry_has_provide(target, dep, op, ver):
+                        selected_providers.setdefault(dep, [])
+                        if target.path not in selected_providers[dep]:
+                            selected_providers[dep].append(target.path)
+        embedded = sorted(e.nix_refs)
+        provider_paths = {p for paths in selected_providers.values()
+                          for p in paths}
+        historical = sorted(p for p in embedded if p not in provider_paths)
+        missing_provider = sorted(
+            p for p in provider_paths if p not in set(embedded))
+        store_root = str(args.store).rstrip("/") + os.sep
+        missing_embedded = sorted(
+            p for p in historical
+            if p.startswith(store_root) and not os.path.isdir(p))
+        for p in historical:
+            preserved_refs.add(p)
+        trace = {
+            "declaredDeps": [" ".join(
+                f"{d} ({o or ''} {v or ''})".strip()
+                for d, o, v in g) for g in e.depends],
+            "embeddedInputDrvs": embedded,
+            "selectedProviderDrvs": selected_providers,
+            "historicalInputDrvs": historical,
+            "missingProviderDrvs": missing_provider,
+            "effectiveRuntimeClosure": sorted(
+                set(embedded) | provider_paths),
+            "ok": not historical and not missing_provider and not missing_embedded,
+        }
+        if historical or missing_provider:
+            logical_refs[e.name] = trace
+        if missing_embedded:
+            final_errors.append(
+                "referencia lógica histórica ausente en el store: "
+                + f"{e.name}: " + ", ".join(missing_embedded))
+    if final_errors:
+        existing = set(errors)
+        existing.update(last_errors)
+        for err in final_errors:
+            if err not in existing:
+                last_errors.append(err)
+    if last_errors:
+        errors.extend(last_errors)
+    if resolution_status == "solution" and (errors or final_errors):
+        resolution_status = "unsatisfiable"
+    result["logicalReferences"] = logical_refs
+    result["preservedReferences"] = sorted(preserved_refs)
     result["add"] = add
     result["converged"] = converged
     result["resolution_status"] = resolution_status

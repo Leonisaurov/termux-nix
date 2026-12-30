@@ -288,6 +288,27 @@ class ConverterRegressionTests(unittest.TestCase):
         self.assertEqual(flat_build, {"x", "y"})
         self.assertEqual(manifest["a"]["depends"], ["b"])
         self.assertEqual(manifest["x"]["depends"], [])
+        # NPS-013: metadatos runtime intactos; el corte de inputDrvs Nix es
+        # determinista y queda registrado en el manifiesto/default.nix.
+        self.assertEqual(manifest["b"]["depends"], ["a"])
+        self.assertEqual(manifest["b"]["nixInputDepends"], [])
+        self.assertEqual(manifest["b"]["cycleDroppedDeps"], ["a"])
+        self.assertNotIn("nixInputDepends", manifest["a"])
+        self.assertEqual(report["nix_cycle_back_edges"], {"b": ["a"]})
+        self.assertIn("nixInputDepends", conv.DEFAULT_NIX)
+        self.assertIn("effectiveDepends", conv.DEFAULT_NIX)
+
+    def test_manifiesto_aciclico_conserva_contrato_sin_campos_de_ciclo(self):
+        manifest, report = self.run_converter(
+            self.PKG.format(n="app", v="1.0", extra="Depends: dep\n")
+            + self.PKG.format(n="dep", v="1.0", extra=""),
+            "--seed", "app")
+        self.assertEqual(report["runtime_cycles"], [])
+        self.assertEqual(report["nix_cycle_back_edges"], {})
+        self.assertEqual(manifest["app"]["depends"], ["dep"])
+        for entry in manifest.values():
+            self.assertNotIn("nixInputDepends", entry)
+            self.assertNotIn("cycleDroppedDeps", entry)
 
     def test_semantics_rev_cambio_por_nueva_resolucion(self):
         self.assertEqual(conv.SEMANTICS_REV, "apt-semantics-3")

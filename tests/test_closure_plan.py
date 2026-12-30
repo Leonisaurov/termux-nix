@@ -297,6 +297,42 @@ class ClosurePlanTests(unittest.TestCase):
         self.assertTrue(data["converged"])
         self.assertTrue(data["runtime_cycles"])
 
+    def test_nps015_preserva_referencia_inmutable_historica(self):
+        old = self.pkg("old-libsodium-1.0.22-aarch64", "libsodium", "1.0.22",
+                       {"lib/libsodium.so": "old"}, arch="aarch64")
+        new = self.pkg("new-libsodium-1.0.23-aarch64", "libsodium", "1.0.23",
+                       {"lib/libsodium.so": "new"}, arch="aarch64")
+        app = self.pkg("app-vim-9.1-aarch64", "vim", "9.1",
+                       {"bin/vim": "vim"}, arch="aarch64",
+                       control={"depends": "libsodium (>= 1.0.18)\n"})
+        (app / "nix-support" / "termux-deps").write_text(str(old) + "\n")
+        proc, data, _ = self.plan(
+            [], [str(app)], [str(app), str(old), str(new)])
+        self.assertEqual(proc.stderr, "")
+        selected = {x["path"] for x in data["selected"]}
+        self.assertIn(str(new), selected)
+        self.assertNotIn(str(old), selected)
+        refs = data["logicalReferences"]["vim"]
+        self.assertEqual(refs["embeddedInputDrvs"], [str(old)])
+        self.assertEqual(refs["selectedProviderDrvs"]["libsodium"],
+                         [str(new)])
+        self.assertEqual(refs["historicalInputDrvs"], [str(old)])
+        self.assertIn(str(old), refs["effectiveRuntimeClosure"])
+        self.assertIn(str(new), refs["effectiveRuntimeClosure"])
+        self.assertEqual(data["preservedReferences"], [str(old)])
+
+    def test_nps015_referencia_embebida_ausente_falla_cerrado(self):
+        app = self.pkg("app-vim-9.1-aarch64", "vim", "9.1",
+                       {"bin/vim": "vim"}, arch="aarch64")
+        missing = str(self.store / "missing-libsodium-0.9-aarch64")
+        (app / "nix-support" / "termux-deps").write_text(missing + "\n")
+        proc, data, _ = self.plan(
+            [], [str(app)], [str(app)], expect_ok=False)
+        self.assertIn("referencia lógica histórica ausente", proc.stderr)
+        self.assertNotEqual(data.get("resolution_status"), "solution")
+        self.assertIn(missing, data.get("logicalReferences", {}).get(
+            "vim", {}).get("historicalInputDrvs", []))
+
     def test_nps009_dependencia_de_build_no_participa_en_planificacion(self):
         a = self.pkg("a-1.0-x86_64", "a", "1.0", {"bin/a": "a"},
                      control={"build-depends": "ghost\n"})
