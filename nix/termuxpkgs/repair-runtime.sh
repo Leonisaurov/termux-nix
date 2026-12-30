@@ -19,10 +19,6 @@ prune_paths=${6:-}
 wrapper_path=${7:-}
 prefix=/data/data/com.termux/files/usr
 
-# El wrapper siempre exporta LD_LIBRARY_PATH="$out/lib:...": garantizar que
-# exista aunque el output base no traiga directorio lib/.
-mkdir -p -- "$out/lib"
-
 deps=()
 if [ -n "$closure_paths" ]; then
   # shellcheck disable=SC2206
@@ -31,6 +27,12 @@ fi
 if [ "${#deps[@]}" -gt 0 ]; then
   mapfile -t deps < <(printf '%s\n' "${deps[@]}" | LC_ALL=C sort -u)
 fi
+
+out_real=$(realpath -m -- "$out")
+deps_real=()
+for dep in "${deps[@]}"; do
+  deps_real+=("$(realpath -m -- "$dep")")
+done
 
 if [ -n "$wrapper_path" ] && [ -f "$wrapper_path" ]; then
   lib_export=""
@@ -44,21 +46,48 @@ if [ -n "$wrapper_path" ] && [ -f "$wrapper_path" ]; then
   chmod 0755 "$wrapper_path"
 fi
 
-is_under() { # path root
+is_under() { # canonical_path canonical_root
+  [ "$1" = "$2" ] && return 0
   case "$1" in
-    "$2"|"$2"/*) return 0 ;;
+    "$2"/*) return 0 ;;
   esac
   return 1
 }
 
-allowed_target() { # path
-  local target=$1 dep
-  [ -e "$target" ] || return 1
-  is_under "$target" "$out" && return 0
-  for dep in "${deps[@]}"; do
-    is_under "$target" "$dep" && return 0
+allowed_canonical() { # canonical_existing_path
+  local canon=$1 dep_real
+  is_under "$canon" "$out_real" && return 0
+  for dep_real in "${deps_real[@]}"; do
+    is_under "$canon" "$dep_real" && return 0
   done
   return 1
+}
+
+allowed_target() { # path (resuelve symlinks antes de comprobar contención)
+  local target=$1 canon
+  [ -e "$target" ] || return 1
+  canon=$(realpath -e -- "$target" 2>/dev/null || true)
+  [ -n "$canon" ] || return 1
+  allowed_canonical "$canon"
+}
+
+path_under_out() { # ruta candidata (puede no existir; sin escapar por ..)
+  local candidate
+  candidate=$(realpath -m -- "$1" 2>/dev/null || true)
+  [ -n "$candidate" ] || return 1
+  is_under "$candidate" "$out_real"
+}
+
+safe_rel_path() { # ruta relativa de salida (rechaza absolutas/..)
+  local p=$1
+  [ -n "$p" ] || return 1
+  case "$p" in
+    /*) return 1 ;;
+  esac
+  case "/$p/" in
+    */../*|*/./*) return 1 ;;
+  esac
+  return 0
 }
 
 # 1. Enlaces absolutos al prefijo mutable: si el fichero está en el propio
@@ -72,16 +101,20 @@ if [ -d "$out" ]; then
       "$prefix"/*)
         rel=${target#"$prefix"/}
         if [ -f "$out/$rel" ]; then
-          resolved=$(realpath --relative-to="$(dirname -- "$link")" "$out/$rel")
-          ln -sfn -- "$resolved" "$link"
-          continue
+          resolved=$(realpath -e -- "$out/$rel" 2>/dev/null || true)
+          if [ -n "$resolved" ] && allowed_canonical "$resolved"; then
+            rel_link=$(realpath -m --relative-to="$(dirname -- "$link")" "$resolved")
+            ln -sfn -- "$rel_link" "$link"
+            continue
+          fi
         fi
         for dep in "${deps[@]}"; do
           if [ -f "$dep/$rel" ]; then
             resolved=$(realpath -e -- "$dep/$rel" 2>/dev/null || true)
-            [ -n "$resolved" ] || resolved="$dep/$rel"
-            ln -sfn -- "$resolved" "$link"
-            break
+            if [ -n "$resolved" ] && allowed_canonical "$resolved"; then
+              ln -sfn -- "$resolved" "$link"
+              break
+            fi
           fi
         done
         ;;
@@ -104,8 +137,8 @@ if [ -d "$out" ]; then
         changed=1
         continue
       fi
-      resolved=$(realpath -m -- "$link")
-      if allowed_target "$resolved"; then
+      resolved=$(realpath -m -- "$link" 2>/dev/null || true)
+      if [ -n "$resolved" ] && allowed_target "$resolved"; then
         continue
       fi
       rm -f -- "$link"
@@ -113,6 +146,11 @@ if [ -d "$out" ]; then
     done < <(find "$out" -type l -print0 2>/dev/null)
     [ "$changed" -eq 0 ] && break
   done
+  # El wrapper siempre exporta LD_LIBRARY_PATH="$out/lib:...": garantizar
+  # ese directorio tras la limpieza, sin crear a través de un symlink.
+  if [ ! -L "$out/lib" ]; then
+    mkdir -p -- "$out/lib"
+  fi
 fi
 
 # 3. Poda de alias colgantes conocidos de paquetes divididos (p. ej. llvm).
@@ -120,6 +158,10 @@ if [ -n "$prune_paths" ]; then
   # shellcheck disable=SC2206
   prunes=($prune_paths)
   for rel in "${prunes[@]}"; do
+    if ! safe_rel_path "$rel" || ! path_under_out "$out/$rel"; then
+      echo "repair-runtime: error: ruta de poda fuera de \$out: $rel" >&2
+      exit 1
+    fi
     rm -f -- "$out/$rel"
   done
 fi
@@ -128,6 +170,10 @@ fi
 #    vim.treesitter.language.add() los descubra automáticamente sin rutas
 #    manuales (Neovim busca parser/<lang>.* en runtimepath).
 if [ -n "$parser_dir" ]; then
+  if ! safe_rel_path "$parser_dir" || ! path_under_out "$out/$parser_dir"; then
+    echo "repair-runtime: error: parser_dir fuera de \$out: $parser_dir" >&2
+    exit 1
+  fi
   rm -rf -- "$out/$parser_dir"
   mkdir -p -- "$out/$parser_dir"
   shopt -s nullglob
@@ -140,8 +186,11 @@ if [ -n "$parser_dir" ]; then
         continue
       fi
       resolved=$(realpath -e -- "$so" 2>/dev/null || true)
-      if [ -n "$resolved" ] && [ -f "$resolved" ]; then
+      if [ -n "$resolved" ] && [ -f "$resolved" ] &&
+         allowed_canonical "$resolved"; then
         ln -s -- "$resolved" "$out/$parser_dir/$base"
+      else
+        echo "repair-runtime: aviso: parser fuera del cierre ignorado: $so" >&2
       fi
     done
   done
@@ -151,6 +200,10 @@ fi
 #    paquete; el wrapper añade LUA_CPATH/LUA_PATH apuntando ahí. Se resuelven
 #    los symlinks que los paquetes Termux dejan apuntando a $PREFIX.
 if [ -n "$lua_root" ] && [ -n "$lua_ver" ]; then
+  if ! safe_rel_path "$lua_root" || ! path_under_out "$out/$lua_root"; then
+    echo "repair-runtime: error: lua_root fuera de \$out: $lua_root" >&2
+    exit 1
+  fi
   lroot="$out/$lua_root"
   mkdir -p -- "$lroot/share/lua/$lua_ver" "$lroot/lib/lua/$lua_ver"
   for dep in "${deps[@]}"; do
@@ -186,9 +239,12 @@ if [ -n "$lua_root" ] && [ -n "$lua_ver" ]; then
         else
           resolved=$(realpath -e -- "$src" 2>/dev/null || true)
         fi
-        if [ -n "$resolved" ] && [ -f "$resolved" ]; then
+        if [ -n "$resolved" ] && [ -f "$resolved" ] &&
+           allowed_canonical "$resolved"; then
           mkdir -p -- "$(dirname -- "$dest")"
           ln -s -- "$resolved" "$dest"
+        else
+          echo "repair-runtime: aviso: módulo Lua fuera del cierre ignorado: $src" >&2
         fi
       done < <(find "$dep/$sub" \( -type f -o -type l \) -print0 2>/dev/null | LC_ALL=C sort -z)
     done

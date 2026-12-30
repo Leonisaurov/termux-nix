@@ -24,7 +24,8 @@ _spec.loader.exec_module(align_mod)
 
 
 def build_elf(*, load_align=0x1000, bits=64, endian="little", e_type=3,
-              loads=True):
+              loads=True, offset=0, vaddr=0, filesz=None, memsz=None,
+              extra=b""):
     """Genera un ELF mínimo con un PT_LOAD (o ninguno) y su p_align."""
     fmt = "<" if endian == "little" else ">"
     ident = (
@@ -37,22 +38,28 @@ def build_elf(*, load_align=0x1000, bits=64, endian="little", e_type=3,
     phentsize = 56 if bits == 64 else 32
     phnum = 1 if loads else 0
     total = ehsize + (phentsize if loads else 0)
+    if filesz is None:
+        filesz = total
+    if memsz is None:
+        memsz = filesz
     phdr = b""
     if bits == 64:
         if loads:
             phdr = struct.pack(
-                fmt + "IIQQQQQQ", 1, 5, 0, 0, 0, total, total, load_align)
+                fmt + "IIQQQQQQ", 1, 5, offset, vaddr, 0, filesz, memsz,
+                load_align)
         header = struct.pack(
             fmt + "HHIQQQIHHHHHH", e_type, 183, 1, 0, ehsize, 0, 0,
             ehsize, phentsize, phnum, 0, 0, 0)
     else:
         if loads:
             phdr = struct.pack(
-                fmt + "IIIIIIII", 1, 0, 0, 0, total, total, 5, load_align)
+                fmt + "IIIIIIII", 1, offset, vaddr, 0, filesz, memsz, 5,
+                load_align)
         header = struct.pack(
             fmt + "HHIIIIIHHHHHH", e_type, 40, 1, 0, ehsize, 0, 0,
             ehsize, phentsize, phnum, 0, 0, 0)
-    return ident + header + phdr
+    return ident + header + phdr + extra
 
 
 def write_file(root: Path, rel: str, content) -> Path:
@@ -238,6 +245,72 @@ class S2AlignTests(unittest.TestCase):
         # Raíz ordenada y hallazgo determinista.
         self.assertEqual([f["file"] for f in doc["roots"][0]["findings"]],
                          ["bin/z"])
+
+    def test_and001_bounds_y_congruencia_se_validan(self):
+        # Bounds: p_offset+p_filesz sale del fichero; filesz > memsz.
+        write_file(self.root, "bin/fuera",
+                   build_elf(load_align=0x4000, filesz=0x10000,
+                             memsz=0x10000))
+        write_file(self.root, "bin/invertido",
+                   build_elf(load_align=0x4000, filesz=0x200, memsz=0x100))
+        # Congruencia: vaddr no congruente con offset módulo página/align.
+        write_file(self.root, "bin/desc",
+                   build_elf(load_align=0x4000, offset=0x1000,
+                             vaddr=0x2000, filesz=0x100, memsz=0x100))
+        write_file(self.root, "bin/ok", build_elf(load_align=0x4000))
+        proc = self.run_cli(str(self.root))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        res = doc["roots"][0]
+        self.assertFalse(res["aligned"])
+        by_file: dict[str, set[str]] = {}
+        for f in res["findings"]:
+            by_file.setdefault(f["file"], set()).add(f["type"])
+        self.assertIn("elf-segment-bounds", by_file["bin/fuera"])
+        self.assertIn("elf-segment-bounds", by_file["bin/invertido"])
+        self.assertIn("elf-segment-congruence", by_file["bin/desc"])
+        self.assertNotIn("bin/ok", by_file)
+        self.assertTrue(all(f["class"] == "rebuild-required"
+                            for f in res["findings"]))
+
+    def test_and001_congruencia_p_align_mayor_que_pagina(self):
+        # p_align 0x8000: offset 0/vaddr 0x4000 son congruentes módulo
+        # página 0x4000 pero no módulo p_align 0x8000.
+        write_file(self.root, "bin/mal",
+                   build_elf(load_align=0x8000, offset=0,
+                             vaddr=0x4000, filesz=0x40, memsz=0x40))
+        write_file(self.root, "bin/bien",
+                   build_elf(load_align=0x8000, offset=0,
+                             vaddr=0, filesz=0x40, memsz=0x40))
+        proc = self.run_cli(str(self.root))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        doc = json.loads(proc.stdout)
+        findings = doc["roots"][0]["findings"]
+        self.assertEqual([f["file"] for f in findings], ["bin/mal"])
+        self.assertEqual(findings[0]["type"], "elf-segment-congruence")
+
+    def test_and002_strict_exit_status_y_modo_informe(self):
+        write_file(self.root, "bin/tool", build_elf(load_align=0x1000))
+        report = self.run_cli(str(self.root))
+        self.assertEqual(report.returncode, 0, report.stderr)
+        strict = self.run_cli("--strict", str(self.root))
+        self.assertEqual(strict.returncode, 1, strict.stderr)
+        self.assertEqual(strict.stdout, report.stdout)
+        ok_root = self.tmp / "ok"
+        write_file(ok_root, "bin/tool", build_elf(load_align=0x4000))
+        clean = self.run_cli("--strict", str(ok_root))
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        # Un error de escaneo también falla en estricto.
+        if os.geteuid() != 0:
+            bad = self.tmp / "bad"
+            bad.mkdir()
+            write_file(bad, "bin/tool", build_elf(load_align=0x4000))
+            try:
+                os.chmod(bad, 0)
+                err = self.run_cli("--strict", str(bad))
+                self.assertEqual(err.returncode, 1, err.stderr)
+            finally:
+                os.chmod(bad, 0o755)
 
     def test_scan_dir_y_errores_de_uso(self):
         store = self.tmp / "store"

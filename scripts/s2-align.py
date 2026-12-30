@@ -14,10 +14,20 @@ errores de acceso/escaneo (directorios o ficheros ilegibles) se emiten como
 hallazgos ``scan-error``/``elf-unreadable`` de clase ``rebuild-required``,
 nunca como ``aligned:true``.
 
+Valida además los límites de cada PT_LOAD (``p_offset + p_filesz`` dentro
+del fichero, ``p_filesz <= p_memsz``, sin desbordamiento de ``p_vaddr +
+p_memsz``) y la congruencia dirección/offset para la página solicitada
+(``p_vaddr % page_size == p_offset % page_size`` y, si ``p_align > 1``,
+módulo ``p_align``).
+
 Salida: JSON determinista en stdout (y en --out si se indica) con hallazgos
-``elf-align-4k`` de clase ``rebuild-required``, mismo formato que los
-findings de ``classify-autonomy.py`` (``class``, ``file``, ``type``,
-``detail``). Códigos: 0 escaneo completado; 2 uso o entrada inválida.
+``elf-align-4k``, ``elf-segment-bounds`` y ``elf-segment-congruence`` de clase
+``rebuild-required``, mismo formato que los findings de
+``classify-autonomy.py`` (``class``, ``file``, ``type``, ``detail``).
+Códigos: 0 escaneo completado (modo informe por defecto); 1 hallazgos en
+``--strict`` (cualificación); 2 uso o entrada inválida. El modo informe
+histórico se conserva; los consumidores que exijan cualificación deben usar
+``--strict``.
 """
 from __future__ import annotations
 
@@ -51,6 +61,8 @@ def parse_elf_load_aligns(data: bytes) -> dict:
         "endian": None,
         "e_type": None,
         "load_aligns": [],
+        "loads": [],
+        "file_size": len(data),
     }
     if len(data) < 4 or data[:4] != ELF_MAGIC:
         result["error"] = "no es ELF (magic inválido)"
@@ -100,19 +112,30 @@ def parse_elf_load_aligns(data: bytes) -> dict:
         return result
 
     aligns: list[int] = []
+    loads: list[dict] = []
     for idx in range(e_phnum):
         off = e_phoff + idx * e_phentsize
         if bits == 64:
             packed = struct.unpack_from(fmt + "IIQQQQQQ", data, off)
-            p_type = packed[0]
-            p_align = packed[7]
+            p_type, p_flags, p_offset, p_vaddr, _p_paddr, p_filesz, \
+                p_memsz, p_align = packed
         else:
             packed = struct.unpack_from(fmt + "IIIIIIII", data, off)
-            p_type = packed[0]
-            p_align = packed[7]
+            p_type, p_offset, p_vaddr, _p_paddr, p_filesz, p_memsz, \
+                p_flags, p_align = packed
         if p_type == PT_LOAD:
             aligns.append(p_align)
+            loads.append({
+                "index": idx,
+                "flags": p_flags,
+                "offset": p_offset,
+                "vaddr": p_vaddr,
+                "filesz": p_filesz,
+                "memsz": p_memsz,
+                "align": p_align,
+            })
     result["load_aligns"] = aligns
+    result["loads"] = loads
     result["ok"] = True
     return result
 
@@ -124,6 +147,50 @@ def _align_ok(align: int, page_size: int) -> bool:
     if align < page_size or align % page_size != 0:
         return False
     return (align & (align - 1)) == 0
+
+
+def _validate_load(seg: dict, file_size: int, page_size: int,
+                   bits: int) -> list[tuple[str, str]]:
+    """Valida límites y congruencia de un PT_LOAD (AND-001)."""
+    issues: list[tuple[str, str]] = []
+    off = seg["offset"]
+    vaddr = seg["vaddr"]
+    filesz = seg["filesz"]
+    memsz = seg["memsz"]
+    align = seg["align"]
+    idx = seg["index"]
+    if filesz > memsz:
+        issues.append((
+            "elf-segment-bounds",
+            f"PT_LOAD[{idx}] p_filesz (0x{filesz:x}) > p_memsz "
+            f"(0x{memsz:x})",
+        ))
+    if off > file_size or filesz > file_size - off:
+        issues.append((
+            "elf-segment-bounds",
+            f"PT_LOAD[{idx}] fuera del fichero: p_offset 0x{off:x} + "
+            f"p_filesz 0x{filesz:x} > tamaño 0x{file_size:x}",
+        ))
+    limit = 1 << bits
+    if vaddr >= limit or memsz > limit - vaddr:
+        issues.append((
+            "elf-segment-bounds",
+            f"PT_LOAD[{idx}] desborda el espacio de direcciones: "
+            f"p_vaddr 0x{vaddr:x} + p_memsz 0x{memsz:x}",
+        ))
+    if align > 1 and (vaddr - off) % align != 0:
+        issues.append((
+            "elf-segment-congruence",
+            f"PT_LOAD[{idx}] p_vaddr 0x{vaddr:x} y p_offset 0x{off:x} no "
+            f"son congruentes módulo p_align 0x{align:x}",
+        ))
+    if page_size > 0 and (vaddr - off) % page_size != 0:
+        issues.append((
+            "elf-segment-congruence",
+            f"PT_LOAD[{idx}] p_vaddr 0x{vaddr:x} y p_offset 0x{off:x} no "
+            f"son congruentes módulo página 0x{page_size:x}",
+        ))
+    return issues
 
 
 def _walk_files(root: Path, scan_errors: list[dict]):
@@ -230,6 +297,22 @@ def check_root(root: Path | str,
                 f"{page_size} (0x{page_size:x}; se requiere 0 o potencia "
                 "de 2 múltiplo de la página)",
             ))
+        # AND-001: límites y congruencia dirección/offset por segmento.
+        seen: set[tuple[str, str]] = set()
+        for seg in info.get("loads", []):
+            for kind, detail in _validate_load(
+                    seg, info.get("file_size", 0), page_size,
+                    info.get("bits", 64)):
+                key = (kind, detail)
+                if key in seen:
+                    continue
+                seen.add(key)
+                findings.append({
+                    "class": "rebuild-required",
+                    "file": rel,
+                    "type": kind,
+                    "detail": detail,
+                })
     for err in scan_errors:
         findings.append({
             "class": "rebuild-required",
@@ -326,6 +409,10 @@ def main(argv: list[str] | None = None) -> int:
                          "múltiplo de la página")
     ap.add_argument("--out", type=Path, default=None,
                     help="escribe el JSON a este archivo")
+    ap.add_argument("--strict", action="store_true",
+                    help="cualificación: salir con 1 si hay hallazgos o "
+                         "errores de escaneo (el modo por defecto es informe "
+                         "y sale con 0)")
     args = ap.parse_args(argv)
 
     roots, error = _collect_roots(args.roots, args.opt_roots, args.scan_dirs)
@@ -344,6 +431,8 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
     sys.stdout.write(text)
+    if args.strict and any(not root["aligned"] for root in doc["roots"]):
+        return 1
     return 0
 
 

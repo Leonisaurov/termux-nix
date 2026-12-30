@@ -42,8 +42,9 @@ class CompatGateTests(unittest.TestCase):
         base = Path(tmp.name)
         pkgs = {
             "vim": pkg("vim"),
-            "neovim": pkg("neovim", ["luajit", "libc++"]),
+            "neovim": pkg("neovim", ["luajit", "libandroid-spawn"]),
             "luajit": pkg("luajit"),
+            "libandroid-spawn": pkg("libandroid-spawn", ["libc++"]),
             "libc++": pkg("libc++"),
             "openssl": pkg("openssl"),
             "openssl-tool": pkg("openssl-tool", ["openssl"]),
@@ -89,7 +90,8 @@ class CompatGateTests(unittest.TestCase):
         (vim_rep / "libexec/vim/vim").chmod(0o755)
         (vim_rep / "bin/vim").write_text(
             "#!/data/data/com.termux/files/usr/bin/bash\n"
-            f'export LD_LIBRARY_PATH="{vim_rep}/lib:{libdir}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"\n'
+            "unset LD_LIBRARY_PATH LD_PRELOAD\n"
+            f'export LD_LIBRARY_PATH="{vim_rep}/lib:{libdir}"\n'
             f'exec -a "${{0##*/}}" "{vim_rep}/libexec/vim/vim" "$@"\n')
         (vim_rep / "bin/vim").chmod(0o755)
         nv_rep = store / ("n" * 32 + "-termux-neovim-1.0-aarch64-termux-repair")
@@ -113,8 +115,9 @@ class CompatGateTests(unittest.TestCase):
         (lua_c / "lpeg.so").write_text("lpeg\n")
         (nv_rep / "bin/nvim").write_text(
             "#!/data/data/com.termux/files/usr/bin/bash\n"
-            f'export LD_LIBRARY_PATH="{nv_rep}/lib:{libdir}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"\n'
-            f'export LD_PRELOAD="{luajit_dir}/libluajit.so${{LD_PRELOAD:+:$LD_PRELOAD}}"\n'
+            "unset LD_LIBRARY_PATH LD_PRELOAD VIMRUNTIME LUA_PATH LUA_CPATH\n"
+            f'export LD_LIBRARY_PATH="{nv_rep}/lib:{libdir}"\n'
+            f'export LD_PRELOAD="{luajit_dir}/libluajit.so"\n'
             f'export VIMRUNTIME="{rt}"\n'
             f'export LUA_PATH="{lua_l}/?.lua:{lua_l}/?/init.lua"\n'
             f'export LUA_PATH_5_1="$LUA_PATH"\n'

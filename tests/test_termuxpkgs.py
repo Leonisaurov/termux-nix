@@ -262,6 +262,43 @@ class TermuxpkgsStaticTests(unittest.TestCase):
         # Los paquetes del cierre son opcionales; requiredTools sigue aparte.
         self.assertIn("requiredTools", text)
 
+    def test_nps010_roles_de_dependencias_separados(self):
+        text = (TP / "default.nix").read_text()
+        # PATH de herramientas de build solo con nativeBuildInputs.
+        self.assertIn("nativeBuildInputBins = map binPathOf nativeBuildInputs;",
+                      text)
+        self.assertIn('pathValue = builtins.concatStringsSep ":"',
+                      text)
+        self.assertIn("([ ccWrapperBin ] ++ [ basePath ] ++ nativeBuildInputBins)",
+                      text)
+        self.assertNotIn(
+            "inputPkgs = buildInputs ++ nativeBuildInputs ++ propagatedBuildInputs",
+            text)
+        # buildInputs/propagated no aportan binarios a PATH; sí libs de build.
+        self.assertIn("buildInputBins = map binPathOf buildInputs;", text)
+        self.assertIn(
+            "propagatedBuildInputBins = map binPathOf propagatedBuildInputs;",
+            text)
+        self.assertIn('TERMUXPKGS_NATIVE_BUILD_INPUT_BIN_PATH =', text)
+        self.assertIn('TERMUXPKGS_BUILD_INPUT_BIN_PATH =', text)
+        self.assertIn('TERMUXPKGS_PROPAGATED_BUILD_INPUT_BIN_PATH =', text)
+        for var in (
+            "TERMUXPKGS_NATIVE_BUILD_INPUTS",
+            "TERMUXPKGS_BUILD_INPUTS",
+            "TERMUXPKGS_PROPAGATED_BUILD_INPUTS",
+            "TERMUXPKGS_NATIVE_BUILD_INPUT_LIB_PATH",
+            "TERMUXPKGS_BUILD_INPUT_LIB_PATH",
+            "TERMUXPKGS_PROPAGATED_BUILD_INPUT_LIB_PATH",
+        ):
+            self.assertIn(var, text)
+        # Roles inspeccionables en el resultado y compatibilidad de env clásico.
+        self.assertIn("dependencyRoles = {", text)
+        self.assertIn("LD_LIBRARY_PATH = ldLibraryPath;", text)
+        self.assertIn("buildInputs = coerceEnvValue buildInputs;", text)
+        self.assertIn("nativeBuildInputs = coerceEnvValue nativeBuildInputs;", text)
+        self.assertIn("propagatedBuildInputs = coerceEnvValue propagatedBuildInputs;",
+                      text)
+
     def test_android_m15_flujo_publicado_y_proyectos_reales(self):
         text = CI_M15.read_text()
         self.assertIn("RESULTADO: FAILS=%s", text)

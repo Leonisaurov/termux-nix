@@ -83,16 +83,38 @@ is_elf() {
     [ "$magic" = "7f454c46" ]
 }
 
+termuxpkgs_rewrite_shebang() {
+    local f="$1" newline="$2" tmp
+    tmp="${f}.termuxpkgs-shebang.$$"
+    if ! TERMUXPKGS_SHEBANG="$newline" awk '
+        NR == 1 { print ENVIRON["TERMUXPKGS_SHEBANG"]; next }
+        { print }
+    ' "$f" > "$tmp"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    # Reescribir in-place para conservar modo, inodo y enlaces internos.
+    if ! cat -- "$tmp" > "$f"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    rm -f -- "$tmp"
+}
+
 patchShebangs() {
     local root="$1"
     local bash_path
     bash_path="$(command -v bash || true)"
     [ -n "$bash_path" ] || return 0
     [ -d "$root" ] || return 0
-    find "$root" -type f -perm -u+x -print0 |
     while IFS= read -r -d '' f; do
+        # Evitar leer binarios enormes: comprobar solo el prefijo "#!".
+        local magic=""
+        IFS= read -r -n 2 magic < "$f" || true
+        [ "$magic" = "#!" ] || continue
         local first=""
-        IFS= read -r first < "$f" || continue
+        IFS= read -r first < "$f" || true
+        first="${first%$'\r'}"
         case "$first" in
             '#!'*) ;;
             *) continue ;;
@@ -108,6 +130,11 @@ patchShebangs() {
         case "$interp" in
             /usr/bin/env|/bin/env)
                 local envrest="${args#"${args%%[![:space:]]*}"}"
+                # /usr/bin/env -S <interp> [args]: descartar -S.
+                if [ "$envrest" = "-S" ] || [[ "$envrest" == "-S "[![:space:]]* ]]; then
+                    envrest="${envrest#-S}"
+                    envrest="${envrest#"${envrest%%[![:space:]]*}"}"
+                fi
                 local name="${envrest%%[[:space:]]*}"
                 local envargs=""
                 if [ "$name" != "$envrest" ]; then
@@ -127,14 +154,69 @@ patchShebangs() {
                 fi
                 ;;
             /bin/sh|/usr/bin/sh|/bin/bash|/usr/bin/bash)
-                newline="#!${bash_path}"
+                # Conservar argumentos del intérprete (p. ej. "-e").
+                newline="#!${bash_path}${args}"
                 ;;
             *)
                 continue
                 ;;
         esac
-        sed -i "1s|^#!.*|${newline}|" "$f"
-    done
+        termuxpkgs_rewrite_shebang "$f" "$newline" || {
+            echo "termuxpkgs: error: no se pudo reescribir el shebang de $f" >&2
+            return 1
+        }
+    done < <(find "$root" -type f -perm -u+x -print0)
+}
+
+termuxpkgs_elf_machine_ok() {
+    local f="$1" system="${TERMUXPKGS_SYSTEM:-}"
+    [ -n "$system" ] || return 0
+    local expected=""
+    case "${system%%-*}" in
+        x86_64) expected='X86-64' ;;
+        aarch64) expected='AArch64' ;;
+        i686|i386) expected='80386' ;;
+        arm|armv7l) expected='ARM' ;;
+        *) return 0 ;;
+    esac
+    if ! command -v readelf >/dev/null 2>&1; then
+        echo "termuxpkgs: aviso: readelf no está en PATH; no se valida arquitectura ELF de $f" >&2
+        return 0
+    fi
+    local machine
+    machine="$(readelf -h "$f" 2>/dev/null | awk -F: '/Machine:/{gsub(/^[ \t]+/,"",$2); print $2; exit}')"
+    if [ -z "$machine" ]; then
+        echo "termuxpkgs: error: no se pudo leer ELF Machine de $f" >&2
+        return 1
+    fi
+    case "$machine" in
+        *"$expected"*) return 0 ;;
+    esac
+    echo "termuxpkgs: error: ELF de arquitectura '$machine' no corresponde a '$system' en $f" >&2
+    return 1
+}
+
+termuxpkgs_elf_is_runnable() {
+    local f="$1"
+    if command -v readelf >/dev/null 2>&1; then
+        readelf -h "$f" 2>/dev/null | grep -qE 'Type:[[:space:]]+(EXEC|DYN)'
+    else
+        return 0
+    fi
+}
+
+termuxpkgs_patch_interpreter_ok() {
+    local interp="$1"
+    case "$interp" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    case "$interp" in
+        *ld-linux*|*ld-musl*|/lib/*|/lib64/*|/usr/lib/*|/usr/lib64/*)
+            return 1
+            ;;
+    esac
+    return 0
 }
 
 unpack_one() {
@@ -372,30 +454,48 @@ fixupPhase() {
             if [ "${dontPatchShebang:-}" != "1" ]; then
                 patchShebangs "$path"
             fi
-            if [ "${dontStrip:-}" != "1" ] && command -v strip >/dev/null 2>&1; then
-                find "$path" -type f -perm -u+x -print0 |
+            if [ -n "${TERMUXPKGS_SYSTEM:-}" ] && command -v readelf >/dev/null 2>&1; then
                 while IFS= read -r -d '' f; do
                     if is_elf "$f"; then
-                        strip --strip-unneeded "$f" 2>/dev/null ||
-                            echo "termuxpkgs: aviso: strip falló en $f" >&2
+                        termuxpkgs_elf_machine_ok "$f" || return 1
                     fi
-                done
+                done < <(find "$path" -type f -print0)
+            fi
+            if [ "${dontStrip:-}" != "1" ] && command -v strip >/dev/null 2>&1; then
+                while IFS= read -r -d '' f; do
+                    if is_elf "$f"; then
+                        if termuxpkgs_elf_is_runnable "$f"; then
+                            strip --strip-unneeded "$f" 2>/dev/null ||
+                                echo "termuxpkgs: aviso: strip falló en $f" >&2
+                        fi
+                    fi
+                done < <(find "$path" -type f -print0)
             fi
             if [ "${dontPatchELF:-}" != "1" ] && command -v patchelf >/dev/null 2>&1; then
                 if [ -n "${termuxpkgs_rpath:-}" ] || [ -n "${termuxpkgs_interpreter:-}" ]; then
-                    find "$path" -type f -perm -u+x -print0 |
+                    if [ -n "${termuxpkgs_interpreter:-}" ] &&
+                        ! termuxpkgs_patch_interpreter_ok "${termuxpkgs_interpreter}"; then
+                        echo "termuxpkgs: error: intérprete ELF no Android/Bionic: ${termuxpkgs_interpreter}" >&2
+                        return 1
+                    fi
                     while IFS= read -r -d '' f; do
                         if is_elf "$f"; then
+                            termuxpkgs_elf_is_runnable "$f" || continue
                             if [ -n "${termuxpkgs_rpath:-}" ]; then
-                                patchelf --set-rpath "${termuxpkgs_rpath}" "$f" 2>/dev/null ||
-                                    echo "termuxpkgs: aviso: patchelf rpath falló en $f" >&2
+                                if ! patchelf --set-rpath "${termuxpkgs_rpath}" "$f" 2>/dev/null; then
+                                    echo "termuxpkgs: error: patchelf --set-rpath falló en $f" >&2
+                                    return 1
+                                fi
                             fi
-                            if [ -n "${termuxpkgs_interpreter:-}" ]; then
-                                patchelf --set-interpreter "${termuxpkgs_interpreter}" "$f" 2>/dev/null ||
-                                    echo "termuxpkgs: aviso: patchelf interpreter falló en $f" >&2
+                            if [ -n "${termuxpkgs_interpreter:-}" ] &&
+                                patchelf --print-interpreter "$f" >/dev/null 2>&1; then
+                                if ! patchelf --set-interpreter "${termuxpkgs_interpreter}" "$f" 2>/dev/null; then
+                                    echo "termuxpkgs: error: patchelf --set-interpreter falló en $f" >&2
+                                    return 1
+                                fi
                             fi
                         fi
-                    done
+                    done < <(find "$path" -type f -print0)
                 fi
             fi
         done

@@ -204,8 +204,15 @@ class Gate:
             errs.append("neovim sin parserDir Tree-sitter")
         if not neovim_rep.get("luaVersion"):
             errs.append("neovim sin luaVersion")
-        if "libc++" not in (neovim_rep.get("extraDeps") or []):
-            errs.append("neovim sin extraDeps libc++")
+        if "extraDeps" in neovim_rep:
+            errs.append("neovim declara extraDeps de aplicación (la propiedad "
+                        "es del proveedor libandroid-spawn)")
+        spawn_rep = ((pkgs.get("libandroid-spawn") or {}).get("meta") or {})
+        if "libc++" not in (spawn_rep.get("runtimeDeps") or []):
+            errs.append("libandroid-spawn sin runtimeDeps libc++")
+        for dep in spawn_rep.get("runtimeDeps") or []:
+            if dep not in pkgs:
+                errs.append(f"libandroid-spawn: runtimeDep {dep} ausente del catálogo")
         self.check("editors_metadata", errs)
 
     def find_repair(self, pname, explicit):
@@ -251,9 +258,8 @@ class Gate:
         for line in text.splitlines():
             if line.startswith("export LD_LIBRARY_PATH="):
                 val = line.split("=", 1)[1].strip().strip('"')
-                val = val.replace("${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}", "")
-                if val.endswith("$LD_LIBRARY_PATH"):
-                    val = val[:-len("$LD_LIBRARY_PATH")]
+                if "${LD_LIBRARY_PATH" in val or "$LD_LIBRARY_PATH" in val:
+                    errs.append(f"{name}: LD_LIBRARY_PATH hereda entorno del llamador")
                 val = val.rstrip(":")
                 dirs = [d for d in val.split(":") if d]
                 if not dirs:
@@ -267,9 +273,8 @@ class Gate:
                         lib_dirs.append(Path(d))
             if line.startswith("export LD_PRELOAD="):
                 val = line.split("=", 1)[1].strip().strip('"')
-                val = val.replace("${LD_PRELOAD:+:$LD_PRELOAD}", "")
-                if val.endswith("$LD_PRELOAD"):
-                    val = val[:-len("$LD_PRELOAD")]
+                if "${LD_PRELOAD" in val or "$LD_PRELOAD" in val:
+                    errs.append(f"{name}: LD_PRELOAD hereda entorno del llamador")
                 val = val.rstrip(":")
                 if not val:
                     errs.append(f"{name}: LD_PRELOAD vacío")
