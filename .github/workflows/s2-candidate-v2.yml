@@ -503,6 +503,59 @@ jobs:
           print(json.dumps(doc, indent=2, sort_keys=True))
           PY
 
+      - name: Exportar NARs privados S2 v2 (sin publicar)
+        run: |
+          set -euo pipefail
+          # Transporte privado de los artefactos construidos para cualificación
+          # física en dispositivo. No toca cache/bindings públicos ni publica.
+          flake="$RUNNER_TEMP/termux-flake-$ARCH"
+          outdir="$RUNNER_TEMP/s2-candidate-v2-nars-$ARCH"
+          rm -rf "$outdir" && mkdir -p "$outdir"
+          mapfile -t outs < <(python3 - "$flake/s2-packages.json" <<'PY'
+          import json, os, sys
+          data = json.load(open(sys.argv[1]))
+          for attr in sorted(data.get("packages") or {}):
+              out = data["packages"][attr]["outPath"]
+              if os.path.exists(out):
+                  print(out)
+          PY
+          )
+          [ "${#outs[@]}" -gt 0 ] || {
+            echo "sin outPaths S2 v2 construidos para exportar" >&2; exit 1; }
+          mapfile -t closure < <(
+            nix-store --query --requisites "${outs[@]}" | LC_ALL=C sort -u
+          )
+          nix-store --export "${closure[@]}" \
+            > "$outdir/s2-candidate-v2-nars-$ARCH.export"
+          (cd "$outdir" && sha256sum "s2-candidate-v2-nars-$ARCH.export" \
+            > SHA256SUMS)
+          python3 - "$flake/s2-packages.json" "$outdir/packages-$ARCH.json" <<'PY'
+          import json, os, sys
+          data = json.load(open(sys.argv[1]))
+          pkgs = {}
+          for attr, entry in sorted((data.get("packages") or {}).items()):
+              out = entry.get("outPath")
+              if out and os.path.exists(out):
+                  pkgs[attr] = {
+                      "attr": attr,
+                      "outPath": out,
+                      "narHash": entry.get("narHash"),
+                      "drvPath": entry.get("drvPath"),
+                  }
+          if not pkgs:
+              raise SystemExit("sin paquetes S2 v2 para índice de exportación")
+          json.dump({
+              "schema": 1,
+              "kind": "termux-nix-private-s2-candidate-nars",
+              "arch": os.environ.get("ARCH", ""),
+              "privateOnly": True,
+              "published": False,
+              "packages": pkgs,
+          }, open(sys.argv[2], "w"), indent=2, sort_keys=True)
+          print(f"NARs privados exportados: {len(pkgs)} paquetes")
+          PY
+          ls -lh "$outdir"
+
       - name: Firmar bindings candidatos privados v2 y verificar
         env:
           METADATA_SECRET_KEY: ${{ secrets.TERMUX_CATALOG_METADATA_KEY }}
@@ -610,6 +663,7 @@ jobs:
             ${{ runner.temp }}/s2-verify-repro-${{ matrix.arch }}
             ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/s2-packages.json
             ${{ runner.temp }}/termux-flake-${{ matrix.arch }}/s2-packages.tsv
+            ${{ runner.temp }}/s2-candidate-v2-nars-${{ matrix.arch }}
           if-no-files-found: error
           retention-days: 30
 

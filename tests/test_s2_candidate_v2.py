@@ -339,6 +339,8 @@ class CandidateBindingsTests(unittest.TestCase):
         self.assertIn("--candidate-adapter-v2", wf)
         self.assertIn("--require-adapter-version 2", wf)
         self.assertIn("s2-candidate-v2-bindings.py", wf)
+        self.assertIn("nix-store --export", wf)
+        self.assertIn("s2-candidate-v2-nars-${{ matrix.arch }}", wf)
         self.assertNotIn("publish-s2.sh", wf)
         self.assertNotIn("gh release", wf)
         self.assertNotIn("TERMUX_CACHE_SECRET_KEY", wf)
